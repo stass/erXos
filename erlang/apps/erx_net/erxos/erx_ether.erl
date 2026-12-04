@@ -21,10 +21,12 @@ plain messages, each `{erx_ether, Ref, What, Value}`:
 **The network domain's side** is the mint, start_mint/1, which names itself the mint of one
 lent interface's service and starts a facet for each grant to a domain other than the
 system domain, ending with the mint and with this domain's connection to the grantee. The
-facet passes only an offer whose fields offer/1 admits; it starts the interface's link, a
-temporary child of `erx_net_interfaces` under the interface's name, whose driver runs
-erx_net_ether over the offering process. A second offer while that link lives is answered
-`busy`, and the link's end, the lender's end among its causes, frees the name for the next.
+facet passes only an offer whose fields offered/1 admits; it makes the link's reference
+and starts the interface's link, a temporary child of `erx_net_interfaces` under the
+interface's name, whose driver runs erx_net_ether over the offering process. A second
+offer while that link lives is answered `busy`, and the link's end, the lender's end among
+its causes, frees the name for the next. erx_net_admit takes the mint's requests and the
+driver's messages out of their envelopes (mint/3, lent/2).
 
 **The decoder**, decode/3, is the driver's check of one message from the lender, a pure
 function of the message, the link's reference and its MTU, bounded before it walks a list.
@@ -33,18 +35,14 @@ function of the message, the link's reference and its MTU, bounded before it wal
 -behaviour(erx_facet).
 
 -include("generated/erx_abi.hrl").
+-include("erx_net_eth.hrl").
 
 -export([offer/2]).
--export([start_mint/1, offer/1, decode/3]).
+-export([start_mint/1, offered/1, decode/3]).
 -export([mint_init/2]).
 -export([init/1, admit/3]).
 
 -export_type([offered/0, decoded/0]).
-
-%% An offer starts a link: its driver, its interface and its DHCP client. A link starts
-%% without waiting on any device, so this bounds only a facet that has stopped answering.
--define(OFFER_MS, 10000).
--define(ETHER_HDR_LEN, 14).
 
 -type offered() :: #{lladdr := <<_:48>>, mtu := ?ERX_ETHER_MTU_MIN..?ERX_ETHER_MTU_MAX,
                      credit := 1..?ERX_ETHER_CREDIT_MAX}.
@@ -58,14 +56,15 @@ function of the message, the link's reference and its MTU, bounded before it wal
 -doc """
 Offers the medium to the network domain through Facet: the link's driver, the reference
 its messages carry and the credit the driver grants, the offer's own; `busy` while a link
-of this name lives; `badarg` for an offer offer/1 refuses; `failed` when the link did not
-start. A facet that has ended fails the call: the caller's domain restarts and is granted
-a new one.
+of this name lives; `badarg` for an offer offered/1 refuses; `failed` when the link did not
+start. The call waits as long as the facet lives, as every call of the stack does, since
+a link starts without waiting on any device; a facet that has ended fails the call, and
+the caller's domain restarts and is granted a new one.
 """.
 -spec offer(pid(), offered()) ->
           {ok, #{driver := pid(), ref := reference(), credit := pos_integer()}} | {error, term()}.
 offer(Facet, Offer) when is_pid(Facet) ->
-    gen_server:call(Facet, {offer, Offer}, ?OFFER_MS).
+    gen_server:call(Facet, {offer, Offer}, infinity).
 
 %%% The network domain's side: the mint and its facets
 
@@ -87,19 +86,17 @@ mint_init(Parent, #{name := Name} = Interface) ->
 
 mint(System, #{name := Name} = Interface) ->
     receive
-        {erx_origin, System, {erx_facet_mint, Tag, Name, Grantee, Principal, Limits}}
-          when is_integer(Tag), Tag > 0, is_integer(Grantee), Grantee > 0, is_binary(Principal), is_map(Limits) ->
-            _ = erx_facet:minted(Tag, grant(System, Grantee, Limits, Interface)),
-            mint(System, Interface);
-        _Other ->
+        Message ->
+            case erx_net_admit:mint(System, Name, Message) of
+                {ok, Tag, Grantee, Limits} -> _ = erx_facet:minted(Tag, grant(Grantee, Limits, Interface));
+                {refused, Reason, Tag} -> _ = erx_facet:minted(Tag, {error, Reason});
+                unknown -> ok
+            end,
             mint(System, Interface)
     end.
 
-%% The facet for Grantee, over this domain's connection to it, or the refusal: a medium is
-%% lent by a driving domain, never by the system domain.
-grant(System, System, _Limits, _Interface) ->
-    {error, eperm};
-grant(_System, Grantee, Limits, Interface) ->
+%% The facet for Grantee, over this domain's connection to it.
+grant(Grantee, Limits, Interface) ->
     case erx_connections:connection(Grantee) of
         {ok, Connection} ->
             erx_facet:start(?MODULE, Limits#{grantee => Grantee, ends_with => [Connection, self()],
@@ -114,27 +111,28 @@ init(#{grantee := _, exports := _, interface := _} = Grant) ->
 
 -doc false.
 admit({offer, Offer}, Lender, S) ->
-    case offer(Offer) of
-        {ok, Offered} -> start_link(Offered, Lender, S);
+    case offered(Offer) of
+        {ok, Offered} -> start_interface(Offered, Lender, S);
         error -> {refuse, badarg, S}
     end;
 admit(_Request, _Lender, S) ->
     {refuse, badarg, S}.
 
-%% Starts the link of an admitted offer, whose driver tells the facet its pid and reference
-%% from its transport's init, before the start returns.
-start_link(#{credit := Credit} = Offered, Lender,
-           #{grantee := Grantee, exports := Exports, interface := #{name := Name} = Interface} = S) ->
-    Tag = make_ref(),
-    Medium = Offered#{medium => Lender, lender => Grantee, exports => Exports, started => {self(), Tag}},
+%% Starts the link of an admitted offer under a reference made here, and answers its
+%% driver, the link supervisor's child `driver`, which runs once the start returns.
+start_interface(#{credit := Credit} = Offered, Lender,
+                #{grantee := Grantee, exports := Exports, interface := #{name := Name} = Interface} = S) ->
+    Ref = make_ref(),
+    Medium = Offered#{medium => Lender, lender => Grantee, exports => Exports, ref => Ref},
     Link = #{id => Name, type => supervisor, restart => temporary,
              start => {erx_net_sup, start_link_sup, [Interface#{transport => {erx_net_ether, Medium}}]}},
     case supervisor:start_child(erx_net_interfaces, Link) of
         {ok, Sup} when is_pid(Sup) ->
-            receive
-                {Tag, Driver, Ref} -> {reply, {ok, #{driver => Driver, ref => Ref, credit => Credit}}, S}
-            after 0 ->
-                {refuse, failed, S}
+            case lists:keyfind(driver, 1, supervisor:which_children(Sup)) of
+                {driver, Driver, worker, _} when is_pid(Driver) ->
+                    {reply, {ok, #{driver => Driver, ref => Ref, credit => Credit}}, S};
+                _Ended ->
+                    {refuse, failed, S}
             end;
         {error, {already_started, _}} ->
             {refuse, busy, S};
@@ -144,16 +142,17 @@ start_link(#{credit := Credit} = Offered, Lender,
 
 -doc """
 The offer as the network domain admits it: a map of exactly `lladdr`, a 6-byte unicast
-address; `mtu`, from ether_mtu_min to ether_mtu_max; and `credit`, from 1 to
+address other than zero, as `wlan0`'s own address is (docs/design-wifi.md, "The chip",
+"The address"); `mtu`, from ether_mtu_min to ether_mtu_max; and `credit`, from 1 to
 ether_credit_max frames (abi/services/ether.txt). Anything else is `error`.
 """.
--spec offer(term()) -> {ok, offered()} | error.
-offer(#{lladdr := <<Group:8, _:40>>, mtu := Mtu, credit := Credit} = Offer)
-  when map_size(Offer) =:= 3, Group band 1 =:= 0,
+-spec offered(term()) -> {ok, offered()} | error.
+offered(#{lladdr := <<Group:8, _:40>> = Lladdr, mtu := Mtu, credit := Credit} = Offer)
+  when map_size(Offer) =:= 3, Group band 1 =:= 0, Lladdr =/= <<0:48>>,
        is_integer(Mtu), Mtu >= ?ERX_ETHER_MTU_MIN, Mtu =< ?ERX_ETHER_MTU_MAX,
        is_integer(Credit), Credit >= 1, Credit =< ?ERX_ETHER_CREDIT_MAX ->
     {ok, Offer};
-offer(_Offer) ->
+offered(_Offer) ->
     error.
 
 %%% The decoder

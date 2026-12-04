@@ -57,7 +57,7 @@ The network domain holds and drives the device, the manifest's holder of the `ne
 -define(QUEUE_SIZE, 64).
 -define(IRQ_LINE, 0).
 -define(HDR, ?ERX_VIRTIO_NET_HDR_SIZE).
--define(ETHER_HDR_LEN, 14).
+-include("erx_net_eth.hrl").
 -define(MAX_MTU, 1500).
 -define(MIN_MTU, 68).
 %% Every buffer of both queues holds a header and the largest frame the MTU allows.

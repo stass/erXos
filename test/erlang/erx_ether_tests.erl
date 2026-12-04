@@ -12,6 +12,7 @@
 
 -behaviour(erx_net_runtime).
 -export([serve/1, start_grant/2, children/1]).
+-export([export/3, owner/1]).
 
 -define(LENDER, 7).
 -define(MAC, <<16#02, 0, 0, 0, 0, 16#01>>).
@@ -23,19 +24,23 @@ serve(_MaxRequest) -> ok.
 start_grant(_Grantee, _Limits) -> {error, enotsup}.
 children(_Interfaces) -> [].
 
+%% The started facet's exports module: every local caller is the lender's domain's.
+export(_Pid, _Rights, _Peer) -> ok.
+owner(_PidOrAlias) -> ?LENDER.
+
 %% --- The offer's check -------------------------------------------------------------
 
 offer_admits_exactly_the_interfaces_ranges_test() ->
-    ?assertEqual({ok, offer()}, erx_ether:offer(offer())),
-    ?assertMatch({ok, _}, erx_ether:offer((offer())#{mtu := 1280, credit := 256})),
-    ?assertMatch({ok, _}, erx_ether:offer((offer())#{mtu := 1500, credit := 1})),
+    ?assertEqual({ok, offer()}, erx_ether:offered(offer())),
+    ?assertMatch({ok, _}, erx_ether:offered((offer())#{mtu := 1280, credit := 256})),
+    ?assertMatch({ok, _}, erx_ether:offered((offer())#{mtu := 1500, credit := 1})),
     Refused = [(offer())#{lladdr := <<16#03, 0, 0, 0, 0, 1>>},     % a group address
                (offer())#{lladdr := <<255, 255, 255, 255, 255, 255>>},
-               (offer())#{lladdr := <<2, 0, 0, 0, 1>>},
+               (offer())#{lladdr := <<2, 0, 0, 0, 1>>}, (offer())#{lladdr := <<0:48>>},
                (offer())#{mtu := 1279}, (offer())#{mtu := 1501}, (offer())#{mtu := 1500.0},
                (offer())#{credit := 0}, (offer())#{credit := 257},
                (offer())#{extra => 1}, maps:remove(credit, offer()), [], {offer, offer()}],
-    [?assertEqual({Offer, error}, {Offer, erx_ether:offer(Offer)}) || Offer <- Refused].
+    [?assertEqual({Offer, error}, {Offer, erx_ether:offered(Offer)}) || Offer <- Refused].
 
 %% --- The decoder -------------------------------------------------------------------
 
@@ -64,10 +69,10 @@ decode_reads_each_message_of_the_link_test() ->
 
 %% The transport's init in the case's process, with the case as the facet.
 transport(Credit) ->
-    Tag = make_ref(),
+    Ref = make_ref(),
     {ok, Info, T} = erx_net_ether:init((offer())#{credit := Credit, medium => self(), lender => ?LENDER,
-                                               exports => erx_dist, started => {self(), Tag}}),
-    receive {Tag, Driver, Ref} -> ?assertEqual(self(), Driver), {Info, Ref, T} after 0 -> error(not_started) end.
+                                               exports => erx_dist, ref => Ref}),
+    {Info, Ref, T}.
 
 lent(Ref, What, Value) -> {erx_origin, ?LENDER, {erx_ether, Ref, What, Value}}.
 
@@ -105,12 +110,11 @@ driver_test_() ->
 %% and its interface; answers the driver, the link's reference and the transmit credit.
 driver(Credit, Medium) ->
     flush(),
-    Tag = make_ref(),
+    Ref = make_ref(),
     {ok, Driver} = erx_net_driver:start_link(wlan0, erx_net_ether,
                                              (offer())#{credit := Credit, medium => Medium, lender => ?LENDER,
-                                                     exports => erx_dist, started => {self(), Tag}}),
+                                                     exports => erx_dist, ref => Ref}),
     unlink(Driver),
-    Ref = receive {Tag, Driver, R} -> R after 1000 -> error(not_started) end,
     {ok, #{state := down}, Tx} = erx_net_driver:attach(Driver, erx_net_credit:new(64)),
     {Driver, Ref, Tx}.
 
@@ -178,7 +182,8 @@ facet_test_() ->
      fun(Stack) -> proc_lib:stop(Stack, shutdown, infinity) end,
      fun(_) ->
              [{timeout, 15, ?_test(an_offer_starts_a_temporary_link_and_its_end_frees_the_name())},
-              ?_test(the_facet_refuses_what_it_does_not_admit())]
+              ?_test(the_facet_refuses_what_it_does_not_admit()),
+              {timeout, 10, ?_test(an_offer_through_a_started_facet_answers_the_lender())}]
      end}.
 
 facet() ->
@@ -213,6 +218,37 @@ the_facet_refuses_what_it_does_not_admit() ->
     ?assertEqual({refuse, badarg, S}, erx_ether:admit({offer, (offer())#{credit := 300}}, lender(), S)),
     ?assertEqual({refuse, badarg, S}, erx_ether:admit(offer, lender(), S)),
     ?assertEqual([], [C || {wlan0, _, _, _} = C <- supervisor:which_children(erx_net_interfaces)]).
+
+%% The facet as the mint starts it (erx_facet:start/3), the case its grantee's offering
+%% process: the call arrives in the grantee's envelope and the answer goes to its alias.
+an_offer_through_a_started_facet_answers_the_lender() ->
+    {ok, Facet} = erx_facet:start(erx_ether, #{grantee => ?LENDER, ends_with => [self()], exports => erx_dist,
+                                               interface => #{name => wlan0, ip4 => #{addr => <<10, 0, 0, 2>>, plen => 24}}},
+                                  #{exports => ?MODULE}),
+    Alias = alias(),
+    Facet ! {erx_origin, ?LENDER, {'$gen_call', {self(), [alias | Alias]}, {offer, offer()}}},
+    {ok, #{driver := Driver, ref := Ref, credit := 2}} =
+        receive {[alias | Alias], Reply} -> Reply after 5000 -> none end,
+    Driver ! lent(Ref, frames, [<<1>>]),
+    ?assertEqual({erx_ether, Ref, credit, 1}, receive {erx_ether, Ref, credit, _} = C -> C after 1000 -> none end),
+    exit(Facet, kill),
+    exit(Driver, kill),
+    ?assertEqual([], links_gone()).
+
+%% --- The mint's requests (erx_net_admit:mint/3) ---------------------------------------
+
+-define(SYSTEM, 1).
+
+the_mint_takes_its_own_services_requests_test() ->
+    Request = {erx_facet_mint, 3, wlan0, ?LENDER, <<"wifi">>, #{max_heap_size => 4096}},
+    ?assertEqual({ok, 3, ?LENDER, #{max_heap_size => 4096}},
+                 erx_net_admit:mint(?SYSTEM, wlan0, {erx_origin, ?SYSTEM, Request})),
+    ?assertEqual({refused, eperm, 3},
+                 erx_net_admit:mint(?SYSTEM, wlan0, {erx_origin, ?SYSTEM, setelement(4, Request, ?SYSTEM)})),
+    [?assertEqual(unknown, erx_net_admit:mint(?SYSTEM, wlan0, Message))
+     || Message <- [{erx_origin, ?SYSTEM, setelement(3, Request, net)}, {erx_origin, ?LENDER, Request}, Request,
+                    {erx_origin, ?SYSTEM, setelement(2, Request, 0)}, {erx_origin, ?SYSTEM, setelement(4, Request, 0)},
+                    {erx_origin, ?SYSTEM, setelement(5, Request, wifi)}, {erx_origin, ?SYSTEM, setelement(6, Request, [])}]].
 
 %% --- Helpers -------------------------------------------------------------------------
 

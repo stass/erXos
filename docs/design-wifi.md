@@ -2439,11 +2439,11 @@ An offer starts the interface's link, a `temporary` child of
 whose medium is the offering process, then `erx_net_if` and, as the
 network domain's configuration says for the name, `erx_dhcp4`. The
 network domain's configuration keeps `wlan0`'s addressing under its
-name, with `ether` as its transport. The new driver makes `Ref` with
-`make_ref/0` when it starts, and the facet's answer carries it with the
-driver's pid, so the offering process learns both from the call that
-made them, and the driver knows the offering process as the facet
-request's sender. Every message of the link carries `Ref`; each side
+name, with `ether` as its transport. The facet makes `Ref` with
+`make_ref/0` for the link it starts and hands it to the new driver,
+and its answer carries `Ref` with the driver's pid, so the offering
+process learns both from the call that made them, and the driver knows
+the offering process as the facet request's sender. Every message of the link carries `Ref`; each side
 drops and counts, as `stale`, a message whose `Ref` is not that of the
 link it is part of, so nothing sent to a link that ended acts on the
 offer that replaced it. The offering process and the driver then
@@ -2472,7 +2472,10 @@ the receiving check bounds one message, not what a lender that ignores
 its credit queues across messages ([TODO.md](../TODO.md)). A frames message
 holds at most `ether_credit_max` entries, the bound the decoder checks
 before it walks the list. A message in another domain's envelope is
-dropped as `stranger`, and one of no message's shape as `malformed`.
+dropped as `stranger`, and one of no message's shape as `malformed`;
+the network domain's admission path, `erx_net_admit`, takes the
+envelope off the lender's messages and the mint's requests, as it does
+for the `net` service ([design-network-stack.md](design-network-stack.md#build-checks)).
 The transport's row in the stack's driver table: `link` `ethernet`,
 `lladdr` and `mtu` from the offer, `state` from the link messages,
 `down` until the first, `tx_limit` the credit the offering process
@@ -2689,7 +2692,7 @@ storage domain's or a link's, or the next choice.
 | `sdio` `{error, {0, needs_attach}, []}` | a list after a device error, before the next attach |
 | the chip process's end at bring-up, named in its log line | `{wait, Name}` for a row of the waits' table ("Waits") past its bound; `{control_timeout, Name}`; `readback` for a firmware or NVRAM that reads back otherwise; `{nvram, too_large \| macaddr}` for an NVRAM text `erx_bwfm_nvram` refuses; `too_large` for files that do not fit the RAM; `{erom, Reason}` for a ROM `erx_bwfm_chip` refuses; `{firmware, short}` for a firmware without its first word, the reset vector; `{files, Name, Reason}` for a file the process cannot read; `{clm_refused, Chunk, Status}`; `{chip, Id, Rev}` for a chip that is not the 43455 |
 | `ether` `{error, busy}` | a second offer of a name whose link lives |
-| `ether` `{error, badarg}` | an address that is not unicast, an MTU outside 1,280 to 1,500, a credit outside 1 to 256 |
+| `ether` `{error, badarg}` | an address that is not unicast or is zero ([The chip](#the-chip), "The address"), an MTU outside 1,280 to 1,500, a credit outside 1 to 256 |
 | the key holder's `{error, full}` | a `set` for a new SSID at 16 entries |
 | the key holder's `{error, no_secret \| sae_only \| no_pmk \| no_commit \| no_entry \| bad_element}` | an operation whose entry, mark or exchange does not allow it ([Credentials](#credentials)) |
 | the key holder's `{error, unavailable}` | the holder not answering, a `set` or `forget` it cannot publish (a trial boot's change), a development file that cannot be read or replaced, or a random generator that gave no usable SAE values in a hundred draws |

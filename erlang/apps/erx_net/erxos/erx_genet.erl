@@ -77,7 +77,7 @@ drives it.
 -define(BUFFER, erx_genet_core:buffer()).
 -define(IRQ_LINE, 0).
 -define(PHY_ADDRESS, 1).
--define(ETHER_HDR_LEN, 14).
+-include("erx_net_eth.hrl").
 -define(MTU, 1500).
 -define(BATCH_BYTES, 65536).
 %% The names interfaces/0 gives the devices it finds, in record order, as FreeBSD names its

@@ -128,7 +128,7 @@ The sequences follow FreeBSD 975e3605ebb1, `sys/arm64/broadcom/genet/if_genet.c`
 %% (the GENET facts record, "Stopping the DMA and confirming it stopped").
 -define(FRAME_US, 2000).
 %% An Ethernet header: destination, source and type.
--define(ETHER_HDR_LEN, 14).
+-include("erx_net_eth.hrl").
 %% The device NIF's limit on a transmit post's pieces.
 -define(MAX_PIECES, ?ERX_GENET_PIECES_MAX).
 -define(OWN_PIECES, (?MAX_PIECES - 1)).

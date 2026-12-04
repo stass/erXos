@@ -48,7 +48,7 @@ dropping on any of them the design takes), and the padding, turned on by
 
 %% The padding before the frame, counted in the length field.
 -define(PAD, 2).
--define(ETHER_HDR_LEN, 14).
+-include("erx_net_eth.hrl").
 %% The status word's bits, RX_DESC_STATUS's fields in hw/svd/genet/genet.svd.
 -define(STATUS_EOP, ?ERX_HW_GENET_RX_DESC_STATUS_EOP_MASK).
 -define(STATUS_SOP, ?ERX_HW_GENET_RX_DESC_STATUS_SOP_MASK).

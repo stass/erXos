@@ -2,7 +2,7 @@
 %% SPDX-License-Identifier: BSD-2-Clause
 
 %% fuzz_ether (tools/fuzz/erx_ether.rb): random terms of the `ether` messages' shapes and
-%% beside them, through erx_ether:decode/3 and erx_ether:offer/1, each answer compared with
+%% beside them, through erx_ether:decode/3 and erx_ether:offered/1, each answer compared with
 %% a reference that reads the message with the plain list and map functions, so a bound,
 %% a range or a reference the decoder gets wrong differs from it. Neither function may
 %% raise on any term.
@@ -11,9 +11,12 @@
 -export([run/1]).
 
 -define(ROUNDS, 20000).
--define(CREDIT_MAX, 256).
--define(MTU_MIN, 1280).
--define(MTU_MAX, 1500).
+-include("generated/erx_abi.hrl").
+-include("erx_net_eth.hrl").
+
+-define(CREDIT_MAX, ?ERX_ETHER_CREDIT_MAX).
+-define(MTU_MIN, ?ERX_ETHER_MTU_MIN).
+-define(MTU_MAX, ?ERX_ETHER_MTU_MAX).
 
 run([Seed]) ->
     rand:seed(exsss, {20, 26, list_to_integer(Seed)}),
@@ -70,7 +73,8 @@ frames_list() ->
 frame() ->
     case rand:uniform(10) of
         1 -> any_term(1);
-        2 -> binary:copy(<<0>>, pick([?MTU_MIN + 13, ?MTU_MIN + 14, ?MTU_MIN + 15, ?MTU_MAX + 14, ?MTU_MAX + 15]));
+        2 -> binary:copy(<<0>>, pick([?MTU_MIN + ?ETHER_HDR_LEN - 1, ?MTU_MIN + ?ETHER_HDR_LEN, ?MTU_MIN + ?ETHER_HDR_LEN + 1,
+                                           ?MTU_MAX + ?ETHER_HDR_LEN, ?MTU_MAX + ?ETHER_HDR_LEN + 1]));
         _ -> rand:bytes(rand:uniform(64))
     end.
 
@@ -90,8 +94,8 @@ decode_reference(_Message, _Ref, _Mtu) ->
 message_reference(frames, Frames, Mtu) ->
     case is_list(Frames) andalso proper(Frames) andalso length(Frames) =< ?CREDIT_MAX of
         true ->
-            Kept = [F || F <- Frames, is_binary(F), byte_size(F) =< Mtu + 14],
-            Dropped = [reason(F, Mtu) || F <- Frames, not (is_binary(F) andalso byte_size(F) =< Mtu + 14)],
+            Kept = [F || F <- Frames, is_binary(F), byte_size(F) =< Mtu + ?ETHER_HDR_LEN],
+            Dropped = [reason(F, Mtu) || F <- Frames, not (is_binary(F) andalso byte_size(F) =< Mtu + ?ETHER_HDR_LEN)],
             {frames, Kept, Dropped};
         false ->
             {drop, malformed}
@@ -119,7 +123,7 @@ proper(List) ->
 
 offer_round() ->
     Offer = offer(),
-    Answer = erx_ether:offer(Offer),
+    Answer = erx_ether:offered(Offer),
     Expected = offer_reference(Offer),
     Answer =:= Expected orelse error({offer, Offer, Answer, Expected}),
     case Answer of
@@ -128,7 +132,7 @@ offer_round() ->
     end.
 
 offer() ->
-    Base = #{lladdr => pick([<<(rand:uniform(256) - 1), (rand:bytes(5))/binary>>, <<2, 0, 0, 0, 0, 1>>, <<((rand:uniform(128) - 1) * 2), (rand:bytes(5))/binary>>,
+    Base = #{lladdr => pick([<<(rand:uniform(256) - 1), (rand:bytes(5))/binary>>, <<2, 0, 0, 0, 0, 1>>, <<0:48>>, <<((rand:uniform(128) - 1) * 2), (rand:bytes(5))/binary>>,
                              <<16#02, (rand:bytes(5))/binary>>, rand:bytes(rand:uniform(8)), any_term(1)]),
              mtu => pick([?MTU_MIN - 1, ?MTU_MIN, ?MTU_MAX, ?MTU_MAX + 1, 1400, ?MTU_MIN + rand:uniform(?MTU_MAX - ?MTU_MIN), 1400.0, any_term(1)]),
              credit => pick([0, 1, 64, rand:uniform(?CREDIT_MAX), ?CREDIT_MAX, ?CREDIT_MAX + 1, any_term(1)])},
@@ -142,8 +146,8 @@ offer() ->
 offer_reference(Offer) when is_map(Offer) ->
     Keys = lists:sort(maps:keys(Offer)) =:= [credit, lladdr, mtu],
     case Keys andalso {maps:get(lladdr, Offer), maps:get(mtu, Offer), maps:get(credit, Offer)} of
-        {<<First, _:5/binary>>, Mtu, Credit}
-          when First rem 2 =:= 0, is_integer(Mtu), is_integer(Credit) ->
+        {<<First, _:5/binary>> = Lladdr, Mtu, Credit}
+          when First rem 2 =:= 0, Lladdr =/= <<0, 0, 0, 0, 0, 0>>, is_integer(Mtu), is_integer(Credit) ->
             case lists:member(Mtu, lists:seq(?MTU_MIN, ?MTU_MAX))
                  andalso lists:member(Credit, lists:seq(1, ?CREDIT_MAX)) of
                 true -> {ok, Offer};

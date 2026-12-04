@@ -7159,8 +7159,9 @@ Each with a test proving it catches a violation:
   `{spawn_opt, [{async_dist, false}]}`, and nothing else sets
   `async_dist`, so a socket process is refused at the busy limit in any
   runtime, whatever its `+pad` default;
-* in `erx_net`, only `erx_net_admit:mint/2` admits a mint, and it
-  refuses the system domain's id as a grantee ([The grant](#the-grant));
+* in `erx_net`, only `erx_net_admit:mint/2` and `mint/3`, the latter
+  for a lent interface's service, admit a mint, and each refuses the
+  system domain's id as a grantee ([The grant](#the-grant));
 * in `erx_net` and `erx_net_client`, only `erx_net_admit` and
   `erx_sock_admit` match a tuple tagged `erx_origin`, so each side of
   the socket protocol takes the envelope off in one place; D18's source

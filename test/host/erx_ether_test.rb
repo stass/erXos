@@ -14,7 +14,8 @@ class ErxEtherTest < Minitest::Test
 
   ETHER = 'erlang/apps/erx_net/erxos/erx_ether.erl'
   TRANSPORT = 'erlang/apps/erx_net/erxos/erx_net_ether.erl'
-  SOURCES = ['erlang/apps/erx/src/erx_facet.erl', ETHER, TRANSPORT].freeze
+  ADMIT = 'erlang/apps/erx_net/src/erx_net_admit.erl'
+  SOURCES = ['erlang/apps/erx/src/erx.erl', 'erlang/apps/erx/src/erx_facet.erl', ETHER, TRANSPORT].freeze
   EXTRA = %w[stand_in/erx_dist].freeze
 
   # Each fault: the module's source, the text replaced and its replacement, and the case
@@ -22,9 +23,17 @@ class ErxEtherTest < Minitest::Test
   FAULTS = {
     # A message of another link taken as this one's: a frame sent to a link that ended would
     # act on the offer that replaced it.
-    stale_ref_accepted: [TRANSPORT, "ref = Ref, mtu = Mtu} = T) ->\n    lent(erx_ether:decode(Message, Ref, Mtu), T);",
-                         "mtu = Mtu} = T) ->\n    lent(erx_ether:decode(Message, element(2, Message), Mtu), T);",
+    stale_ref_accepted: [TRANSPORT, '{lent, Lent} -> act(erx_ether:decode(Lent, Ref, Mtu), T);',
+                         '{lent, Lent} -> act(erx_ether:decode(setelement(2, Lent, Ref), Ref, Mtu), T);',
                          /a_stale_message_is_dropped_and_counted/],
+    # Another domain's message taken as the lender's: any domain could feed the link.
+    stranger_taken: [ADMIT, "lent(Lender, {erx_origin, D, Message}) when D =:= Lender ->",
+                     "lent(Lender, {erx_origin, D, Message}) when is_integer(D), is_integer(Lender) ->",
+                     /transport_drops_a_message_of_another_link_or_domain/],
+    # A credit return past what is outstanding, taken: the driver would hold more of the
+    # lender's credit than it granted.
+    credit_return_unbounded: [TRANSPORT, 'when Free + N =< Credit ->', 'when Free + N =< Credit + 1 ->',
+                              /transmits_stay_within_the_lenders_credit/],
     # A frames message past the credit the driver granted, taken: the driver's mailbox is
     # no longer bounded by its credit.
     past_the_credit_taken: [TRANSPORT, 'Units when Units > Credit ->', 'Units when Units > Credit + 1 ->',
@@ -44,7 +53,16 @@ class ErxEtherTest < Minitest::Test
     group_address: [ETHER, 'Group band 1 =:= 0,', 'Group band 0 =:= 0,',
                     /offer_admits_exactly_the_interfaces_ranges/],
     # The MTU's upper bound dropped.
-    mtu_unbounded: [ETHER, 'Mtu =< ?ERX_ETHER_MTU_MAX,', 'Mtu > 0,', /offer_admits_exactly_the_interfaces_ranges/]
+    mtu_unbounded: [ETHER, 'Mtu =< ?ERX_ETHER_MTU_MAX,', 'Mtu > 0,', /offer_admits_exactly_the_interfaces_ranges/],
+    # The credit's upper bound dropped: a frames message's bound would be the lender's.
+    credit_unbounded: [ETHER, 'Credit =< ?ERX_ETHER_CREDIT_MAX ->', 'Credit > 0 ->',
+                       /offer_admits_exactly_the_interfaces_ranges/],
+    # The all-zero address admitted.
+    zero_address: [ETHER, 'Lladdr =/= <<0:48>>,', 'Lladdr =/= <<1:48>>,', /offer_admits_exactly_the_interfaces_ranges/],
+    # A mint request of another service taken as this interface's.
+    other_service_minted: [ADMIT, "{erx_origin, D, {erx_facet_mint, Tag, Service, Grantee, Principal, Limits}})\n  when",
+                           "{erx_origin, D, {erx_facet_mint, Tag, Named, Grantee, Principal, Limits}})\n  when is_atom(Named), is_atom(Service),",
+                           /the_mint_takes_its_own_services_requests/]
   }.freeze
 
   def test_ether_passes_under_eunit

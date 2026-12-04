@@ -49,8 +49,6 @@ VLAN tags arrive as EtherTypes the classifier does not act on.
 
 -export_type([error_reason/0]).
 
--define(ETHER_HDR_LEN, 14).
-
 -doc "Why a frame is refused: too short to hold the header.".
 -type error_reason() :: too_short.
 

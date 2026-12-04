@@ -10,7 +10,7 @@ require_relative '../lib/erx/generated'
 
 # fuzz_ether (test/erlang/erx_ether_fuzz.erl): random terms of the `ether` interface's
 # messages and offers, and terms of no such shape, through erx_ether:decode/3 and
-# erx_ether:offer/1 against a reference written with the plain list and map functions,
+# erx_ether:offered/1 against a reference written with the plain list and map functions,
 # compiled from source and run alone on stock's emulator (ERX_ERL and ERX_ERLC, the
 # oracle's), so it needs no hosted build. It runs the module as it is, then a copy whose
 # frames list may hold one entry past its bound, which the target must catch.
@@ -20,6 +20,7 @@ module ErxEtherFuzz
   FUZZ = File.join(ROOT, 'test/erlang/erx_ether_fuzz.erl')
   Erx::Generated.ensure(root: ROOT)
   INCLUDE = Erx::Generated.path('erlang/apps/erx/include', root: ROOT)
+  NET_INCLUDE = File.join(ROOT, 'erlang/apps/erx_net/include')
   BOUNDED = 'case bounded(Frames, ?ERX_ETHER_CREDIT_MAX) of'
   UNBOUNDED = 'case bounded(Frames, ?ERX_ETHER_CREDIT_MAX + 1) of'
   DEADLINE_SECONDS = '240'
@@ -43,7 +44,7 @@ module ErxEtherFuzz
     Dir.mktmpdir('erx-ether-fuzz') do |work|
       path = File.join(work, 'erx_ether.erl')
       File.binwrite(path, text)
-      output, status = Open3.capture2e(ENV.fetch('ERX_ERLC'), '-I', INCLUDE, '-o', work, path, FUZZ,
+      output, status = Open3.capture2e(ENV.fetch('ERX_ERLC'), '-I', INCLUDE, '-I', NET_INCLUDE, '-o', work, path, FUZZ,
                                        stdin_data: '')
       raise output unless status.success?
 

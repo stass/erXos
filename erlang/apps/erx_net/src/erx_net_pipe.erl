@@ -47,8 +47,8 @@ mode of a process end (false when absent).
 -export_type([far/0]).
 
 -include("erx_net_frame.hrl").
+-include("erx_net_eth.hrl").
 
--define(ETHER_HDR_LEN, 14).
 -define(ACTIVE, 64).
 -define(BATCH_BYTES, 65536).
 -define(MTU_DEFAULT, 1500).

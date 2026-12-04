@@ -63,25 +63,32 @@ from 1 to 64 MiB, or
 
 A body of any other shape, or a request of another kind, is refused (`shape`).
 
-**The mint.** mint/2 takes a message the network service's mint received: only
-`{erx_facet_mint, Tag, net, Grantee, Principal, Limits}` in the system domain's envelope,
-with a positive `Tag`, a domain id `Grantee`, a principal's name and a map of limits, is a
-mint request; anything
-else is `unknown` (docs/design-system.md, "Facets a configured domain serves"). A
+**The mint.** mint/3 takes a message the mint of the service `Service` received: only
+`{erx_facet_mint, Tag, Service, Grantee, Principal, Limits}` in the system domain's
+envelope, with a positive `Tag`, a domain id `Grantee`, a principal's name and a map of
+limits, is a mint request; anything else is `unknown` (docs/design-system.md, "Facets a
+configured domain serves"). mint/2 is the network service's, `net`. A
 request whose `Grantee` is the system domain's own id is refused, `{refused, eperm,
 Tag}`, for the mint to answer and count: the system domain never holds the grant
 (docs/design-network-stack.md, "The grant"). A request's `ports` and `listen`, each the
 list of ports a manifest's set states (abi/services/net.txt), become the grant's lists of
 ranges, each port `P` the range `{P, P}`, which the grant judges as it judges any range
 (erx_net_grant_core:bind_ports/3), so an element that is not a port allows nothing. The
-mint's counts, `counts`, are asked only bare and from a process of this node, as the
-grant's are.
+  mint's counts, `counts`, are asked only bare and from a process of this node, as the
+  grant's are. A lent interface's mint (erx_ether) takes its requests through mint/3 under
+  the interface's name, and refuses the system domain's id alike: a medium is lent by a
+  driving domain (docs/design-wifi.md, "The `ether` interface and `wlan0`").
+
+**A lent medium.** lent/2 takes a message the driver of a lent interface received, whose
+lender is the domain `Lender`: the message the lender sent, out of its envelope, for the
+interface's decoder (erx_ether:decode/3); `stranger` for one in another domain's envelope;
+or `local` for one of this node, which arrives bare.
 
 The operation schema's generator will produce these checks from `abi/services/net.txt`;
 until it exists they are written here with its signatures.
 """.
 
--export([request/2, request/4, mint/2, domain/1]).
+-export([request/2, request/4, mint/2, mint/3, lent/2, domain/1]).
 
 -export_type([origin/0, kind/0, request/0, grant_request/0]).
 
@@ -223,17 +230,42 @@ system domain as the grantee, a call of the mint's counts, or `unknown`.
 -spec mint(pos_integer(), term()) ->
           {ok, pos_integer(), pos_integer(), map()} | {refused, eperm, pos_integer()}
           | {counts, gen_server:from()} | unknown.
-mint(System, {erx_origin, D, {erx_facet_mint, Tag, net, Grantee, Principal, Limits}})
+mint(_System, {'$gen_call', {Pid, _} = From, counts}) when is_pid(Pid), node(Pid) =:= node() ->
+    {counts, From};
+mint(System, Message) ->
+    case mint(System, net, Message) of
+        {ok, Tag, Grantee, Limits} -> {ok, Tag, Grantee, maps:map(fun grant_limit/2, Limits)};
+        Other -> Other
+    end.
+
+-doc """
+Takes `Message`, received by the mint of the service `Service` in a domain whose system
+domain's id is `System`: the mint request it carries, its refusal when it names the
+system domain as the grantee, or `unknown`.
+""".
+-spec mint(pos_integer(), atom(), term()) ->
+          {ok, pos_integer(), pos_integer(), map()} | {refused, eperm, pos_integer()} | unknown.
+mint(System, Service, {erx_origin, D, {erx_facet_mint, Tag, Service, Grantee, Principal, Limits}})
   when D =:= System, is_integer(Tag), Tag > 0, is_integer(Grantee), Grantee > 0, is_binary(Principal),
        is_map(Limits) ->
     case Grantee =:= System of
         true -> {refused, eperm, Tag};
-        false -> {ok, Tag, Grantee, maps:map(fun grant_limit/2, Limits)}
+        false -> {ok, Tag, Grantee, Limits}
     end;
-mint(_System, {'$gen_call', {Pid, _} = From, counts}) when is_pid(Pid), node(Pid) =:= node() ->
-    {counts, From};
-mint(_System, _Message) ->
+mint(_System, _Service, _Message) ->
     unknown.
+
+-doc """
+Takes `Message`, received by the driver of a medium the domain `Lender` lends: the
+lender's message out of its envelope, `stranger` for another domain's, or `local`.
+""".
+-spec lent(pos_integer(), term()) -> {lent, term()} | stranger | local.
+lent(Lender, {erx_origin, D, Message}) when D =:= Lender ->
+    {lent, Message};
+lent(_Lender, {erx_origin, _Stranger, _Message}) ->
+    stranger;
+lent(_Lender, _Local) ->
+    local.
 
 %% A manifest's limit as the grant holds it: a set of ports as their one-port ranges. The
 %% length guard fails for an improper list, which passes unchanged, and the grant takes it

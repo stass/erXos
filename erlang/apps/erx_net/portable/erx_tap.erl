@@ -48,7 +48,7 @@ absent). The link is `up` from `init` on.
 
 -include("erx_net_frame.hrl").
 
--define(ETHER_HDR_LEN, 14).
+-include("erx_net_eth.hrl").
 -define(MTU_DEFAULT, 1500).
 -define(TX_LIMIT_DEFAULT, 256).
 

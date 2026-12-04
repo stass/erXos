@@ -6,6 +6,9 @@
 %% the stack's classifier acts on those named below and drops the rest.
 -record(eth, {dst :: <<_:48>>, src :: <<_:48>>, type :: 0..16#FFFF}).
 
+%% The header's length: two addresses and the EtherType (net/ethernet.h, ETHER_HDR_LEN).
+-define(ETHER_HDR_LEN, 14).
+
 %% EtherTypes (net/ethernet.h).
 -define(ETHERTYPE_IP, 16#0800).
 -define(ETHERTYPE_ARP, 16#0806).
