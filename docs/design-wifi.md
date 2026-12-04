@@ -1176,11 +1176,17 @@ from the air that carries the event ethertype would be read as an event.
 Under the split, nothing a radio peer sends becomes a firmware event:
 what the air sends arrives on the data channel.
 
-**Control.** One BCDC request is in flight at a time, with a request id
+**Control.** Requests come only through the chip process, which makes
+them in order and keeps them in one queue of at most
+`bwfm_control_requests`, 13, the bring-up's longest burst, its settings
+("Settings", below); a request past the bound ends the process. One BCDC
+request is on the wire at a time, the queue's oldest, with a request id
 the reply must carry, and a reply of a length the request did not allow
-is refused. A second request while one is in flight is refused to its
-caller as `busy`. A reply missing for 2.5 s, brcmfmac's wait
-(`sdio.c:40`), ends the process. Callers are `erx_bwfm_mlme`, for
+is refused; the next goes when it is answered. A control frame that
+arrives while the request's frame still waits for SDPCM's window answers
+nothing sent, and is dropped as unsolicited. A reply missing for 2.5 s,
+brcmfmac's wait (`sdio.c:40`), counted from when its request goes on the
+wire, ends the process. Callers are `erx_bwfm_mlme`, for
 the station's requests, and the
 process's own bring-up; a variable's name and value are built by the
 caller from the generated layouts and never parsed back but by those
@@ -3061,8 +3067,10 @@ code under test ran.
   data frame, a glom, a bad header, a closed and an opened window, a
   mailbox word, a read-ahead pair and a frame refused after its header,
   and random longer ones, keep a
-  read last in its list, one trigger and at most 32 frames a pass, one
-  request in flight with a second answered `busy`, every control frame
+  read and an end each last by their type, one trigger and at most 32
+  frames a pass, one request on the wire and the rest queued in order up
+  to `bwfm_control_requests`, a reply while the request is held dropped
+  as unsolicited, every control frame
   inside the last grant, and a deadline that ends the process only for
   the request in flight; a request held until a frame opens the window;
   a flood read 32 frames a pass; an earlier request's deadline ignored;

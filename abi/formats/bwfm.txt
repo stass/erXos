@@ -284,6 +284,10 @@ limit bwfm_control_ms u32 2500
 # BRCMF_DCMD_SMLEN bytes (common.c:283, 378, 401), a value its ISC copy does not define;
 # 256 is erXos's choice, the firmware cutting a longer text at it.
 limit bwfm_text_bytes u32 256
+# The control requests the chip process may have made and not had answered, the one in
+# flight and those waiting behind it: the bring-up makes its 13 settings at once, its
+# longest burst (docs/design-wifi.md, "Control" and "Settings").
+limit bwfm_control_requests u32 13
 
 # The clmload header: the flags, the download type, the chunk's length and a CRC, then
 # the chunk; the first chunk flagged as the beginning, the last as the end, every one

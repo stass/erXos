@@ -20,7 +20,7 @@ require_relative '../fixtures/erlang_build'
 # save-and-restore below PMU revision 17, the revision without its mask, the PMU's
 # capabilities read without the common core's PMU bit), and the running firmware's (the
 # control deadline removed, the 32-frame cap of a notice removed, the firmware's text logged
-# past its first NUL), and the bus core's (two requests in flight at once, `more` and `rearm`
+# past its first NUL), and the bus core's (two requests on the wire at once, a reply to a held request taken, requests without their bound or newest first, `more` and `rearm`
 # both sent, the window ignored, a deadline matched by its name alone, a refused frame keeping
 # the read-ahead, a version mismatch logged at every ready bit).
 class ErxBwfmTest < Minitest::Test
@@ -132,12 +132,13 @@ class ErxBwfmTest < Minitest::Test
               from: '{ok, Text} -> text_line(<<"firmware ver ">>, Text);',
               to: '{ok, _Text} -> text_line(<<"firmware ver ">>, Value);',
               case_name: 'firmware_version_reaches_the_log_as_one_record_test_'),
-    Fault.new(name: 'two requests in flight at once', source: BCDC,
-              from: 'request(Kind, Command, Payload, Tag, #control{id = Id, pending = none}) ->',
-              to: 'request(Kind, Command, Payload, Tag, #control{id = Id}) ->',
+    Fault.new(name: 'two requests on the wire at once', source: BUS,
+              from: '{none, {{value, {Kind, Name, Buffer}}, Behind}} ->',
+              to: '{_, {{value, {Kind, Name, Buffer}}, Behind}} ->',
               case_name: 'every_sequence_of_four_inputs_keeps_the_invariants_test_'),
     Fault.new(name: '`more` and `rearm` both sent', source: BUS,
-              from: '{[Trigger | Send] ++ Reply, Sent}', to: '{[Trigger, rearm | Send] ++ Reply, Sent}',
+              from: '{[Trigger | Send] ++ Reply ++ Asked, done, Asking}',
+              to: '{[Trigger, rearm | Send] ++ Reply ++ Asked, done, Asking}',
               case_name: 'every_sequence_of_four_inputs_keeps_the_invariants_test_'),
 Fault.new(name: 'a deadline matched by its name alone', source: BUS,
           from: '{Name, Asked} -> throw({stop, {control_timeout, Name}});',
@@ -151,6 +152,15 @@ Fault.new(name: 'a version mismatch logged at every ready bit', source: BUS,
           from: 'First = Mismatch andalso not maps:is_key(version_mismatch, Bus#bus.counts),',
           to: 'First = Mismatch,',
           case_name: 'a_version_mismatch_is_logged_once_and_counted_each_time_test'),
+    Fault.new(name: 'a reply to a request still held taken', source: BUS,
+              from: "route({control, _Bytes}, #bus{held = Held} = Bus) when Held =/= none ->\n    count({bcdc, unsolicited}, Bus);\n", to: '',
+              case_name: 'a_reply_to_a_held_request_is_unsolicited_test'),
+    Fault.new(name: 'requests queued without their bound', source: BUS,
+              from: 'case outstanding(Bus) < ?ERX_BWFM_CONTROL_REQUESTS of', to: 'case true of',
+              case_name: 'a_request_past_the_bound_ends_the_process_test'),
+    Fault.new(name: 'requests sent newest first', source: BUS,
+              from: 'queue:in({Kind, Name, Buffer}, Waiting)', to: 'queue:in_r({Kind, Name, Buffer}, Waiting)',
+              case_name: 'requests_wait_in_order_test'),
     Fault.new(name: 'the window ignored', source: SDPCM,
               from: "    case open(Window) of\n        0 ->\n            no_credit;",
               to: "    case open(Window) + 1 of\n        0 ->\n            no_credit;",

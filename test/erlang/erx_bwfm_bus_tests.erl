@@ -5,16 +5,20 @@
 %% (docs/design-wifi.md, "The bus" and "Control"), driven by a model chip that answers the
 %% reads the core asks for: function 2 is a queue of frames, a read taking the head whole
 %% (zeros past its end) or its first bytes; the interrupt status and the mailbox's data
-%% word; each frame carrying the grant, the largest sequence number the chip takes.
+%% word; each frame carrying the grant, the largest sequence number the chip takes. The
+%% frames are erx_bwfm_fake's, built byte by byte.
 %%
 %% Every sequence of four inputs, and random longer ones, keep the core's invariants:
 %%
-%% * a read is the last action of a list, and so is the end;
 %% * each pass ends with exactly one trigger, `rearm` or `more`, and reads at most 32 frames;
-%% * one request in flight: a second is answered `busy`, and no control frame is written
-%%   while an earlier one waits for its reply;
+%% * requests queue in order up to `bwfm_control_requests`; one is on the wire at a time, its
+%%   deadline armed as it goes, and no control frame is written while an earlier one waits
+%%   for its reply;
+%% * a reply is delivered only for a request whose frame was sent;
 %% * every control frame written is inside the window the chip granted last;
 %% * a deadline ends the process only for the request in flight.
+%%
+%% That a read is last and an end alone is the shape of next/2's answer.
 
 -module(erx_bwfm_bus_tests).
 
@@ -23,6 +27,7 @@
 
 -define(SDIO, 16#18002000).
 -define(LIST, ?ERX_BWFM_LIST_FRAMES).
+-define(BOUND, ?ERX_BWFM_CONTROL_REQUESTS).
 %% The chip's grant before any window event: 255 closes the window once the first request,
 %% which the host's own start lets go, has gone.
 -define(GRANT, 255).
@@ -39,11 +44,13 @@
     grant = ?GRANT :: byte(),                % what the chip's next frames grant
     granted = 0 :: byte(),                   % the grant of the last frame the core read whole
     writes = [] :: [{byte(), non_neg_integer()}],  % the control frames written: sequence, id
-    asked = 0 :: non_neg_integer(),          % the requests the core took
+    asked = 0 :: non_neg_integer(),          % the requests put in flight
+    made = 0 :: non_neg_integer(),           % the requests made and not answered
     inflight = none :: none | held | sent,   % the request in flight, and whether its frame went
+    replies = [] :: [atom()],                % the requests answered, by their name
     frames = 0 :: non_neg_integer(),         % frames the pass started to read
     reads = [] :: [non_neg_integer()],       % function 2's read lengths, oldest first
-    logged = 0 :: non_neg_integer(),         % the version actions
+    logged = 0 :: non_neg_integer(),         % the version effects
     triggers = 0 :: non_neg_integer(),       % rearm and more in the pass
     stopped = none :: none | term()
 }).
@@ -71,9 +78,9 @@ random_sequences_keep_the_invariants_test_() ->
 no_credit_holds_a_request_until_the_window_opens_test() ->
     {Bus, Chip} = run([request, reply, notice]),
     ?assertMatch([_], Chip#chip.writes),
-    {Held, Holding} = erx_bwfm_bus:next({request, get, v, <<0:32>>}, Bus),
+    {Held, done, Holding} = erx_bwfm_bus:next({request, get, v, <<0:32>>}, Bus),
     ?assertEqual([{deadline, 2}], Held),
-    Asking = {Holding, Chip#chip{asked = 2, inflight = held}},
+    Asking = {Holding, Chip#chip{asked = 2, made = 1, inflight = held}},
     {_, Waiting} = run([notice, notice], Asking),
     ?assertMatch([_], Waiting#chip.writes),
     {_, Opened} = run([open, notice], Asking),
@@ -89,25 +96,46 @@ a_flood_is_read_32_frames_a_pass_test() ->
     ?assertEqual([?LIST, ?LIST, 70 - 2 * ?LIST], [C1#chip.frames, C2#chip.frames, C3#chip.frames]),
     ?assertEqual(#{unexpected_event => 70}, erx_bwfm_bus:counts(Bus3)).
 
-%% A second request while one is in flight is answered busy and changes nothing.
-a_second_request_is_answered_busy_test() ->
-    {Bus, _} = run([request]),
-    ?assertEqual({[{reply, w, busy}], Bus}, erx_bwfm_bus:next({request, set, w, <<>>}, Bus)).
+%% A request made while one is in flight waits, and goes, with its deadline, once the
+%% first is answered; the replies come in the order of the requests.
+requests_wait_in_order_test() ->
+    {Bus, Chip} = run([{request, a}, {request, b}, {request, c}, open]),
+    ?assertEqual({1, 3}, {Chip#chip.asked, Chip#chip.made}),
+    {_, Answered} = run([reply, notice, reply, notice, reply, notice], {Bus, Chip}),
+    ?assertEqual([a, b, c], Answered#chip.replies),
+    ?assertEqual([0, 1, 2], [Id || {_Seq, Id} <- Answered#chip.writes]).
+
+%% Requests past the bound end the process, naming the request.
+a_request_past_the_bound_ends_the_process_test() ->
+    {Bus, Chip} = run(lists:duplicate(?BOUND, request)),
+    ?assertEqual(none, Chip#chip.stopped),
+    ?assertMatch({[], {stop, {control, w, too_many}}, _}, erx_bwfm_bus:next({request, set, w, <<>>}, Bus)).
+
+%% A reply that arrives while the request's frame is still held answers nothing sent: it
+%% is dropped as unsolicited, and the request stays in flight.
+a_reply_to_a_held_request_is_unsolicited_test() ->
+    {Bus, Chip} = run([request, reply, notice, request]),
+    ?assertEqual(held, Chip#chip.inflight),
+    Held = Chip#chip{rx = [{frame(?ERX_BWFM_CHANNEL_CONTROL, reply(1), 0, ?GRANT), ?GRANT}],
+                     status = ?ERX_BWFM_INT_FRAME},
+    {Dropped, After} = input(notice, Bus, Held),
+    ?assertEqual(#{{bcdc, unsolicited} => 1}, erx_bwfm_bus:counts(Dropped)),
+    ?assertEqual({held, [v]}, {After#chip.inflight, After#chip.replies}).
 
 %% The deadline of the request in flight ends the process; one whose request was answered
 %% is ignored.
 deadline_ends_only_the_request_in_flight_test() ->
     {Bus, _} = run([request]),
-    ?assertEqual({[{stop, {control_timeout, v}}], Bus}, erx_bwfm_bus:next({deadline, 1}, Bus)),
+    ?assertEqual({[], {stop, {control_timeout, v}}, Bus}, erx_bwfm_bus:next({deadline, 1}, Bus)),
     {Answered, _} = run([request, reply, notice]),
-    ?assertEqual({[], Answered}, erx_bwfm_bus:next({deadline, 1}, Answered)).
+    ?assertEqual({[], done, Answered}, erx_bwfm_bus:next({deadline, 1}, Answered)).
 
 %% An earlier request's deadline, whose timer was not cancelled, is ignored while a
 %% later request is in flight.
 an_earlier_deadline_is_ignored_test() ->
     {Bus, _} = run([request, reply, notice, request]),
-    ?assertEqual({[], Bus}, erx_bwfm_bus:next({deadline, 1}, Bus)),
-    ?assertMatch({[{stop, {control_timeout, v}}], _}, erx_bwfm_bus:next({deadline, 2}, Bus)).
+    ?assertEqual({[], done, Bus}, erx_bwfm_bus:next({deadline, 1}, Bus)),
+    ?assertMatch({[], {stop, {control_timeout, v}}, _}, erx_bwfm_bus:next({deadline, 2}, Bus)).
 
 %% A frame refused after its header ends the read-ahead the frame before it gave: the
 %% next read is a header.
@@ -131,8 +159,8 @@ a_version_mismatch_is_logged_once_and_counted_each_time_test() ->
 %% A read answered in another shape ends the process.
 a_malformed_answer_ends_the_process_test() ->
     {Bus, _} = run([]),
-    {_, Reading} = erx_bwfm_bus:next(notice, Bus),
-    ?assertMatch({[{stop, {bus, malformed}}], _}, erx_bwfm_bus:next({ran, [<<0:16>>]}, Reading)).
+    {[], {read, _}, Reading} = erx_bwfm_bus:next(notice, Bus),
+    ?assertMatch({[], {stop, {bus, malformed}}, _}, erx_bwfm_bus:next({ran, [<<0:16>>]}, Reading)).
 
 %%% The driver
 
@@ -152,24 +180,25 @@ run(Inputs, Start) ->
 
 input(notice, Bus, Chip) ->
     pass(erx_bwfm_bus:next(notice, Bus), Chip#chip{frames = 0, triggers = 0});
-input(request, Bus, #chip{inflight = none, asked = Asked} = Chip) ->
-    {[{deadline, Tag} | Actions], Next} = erx_bwfm_bus:next({request, get, v, <<0:32>>}, Bus),
-    ?assertEqual(Asked + 1, Tag),
-    ?assertEqual([], [A || A <- Actions, not is_tuple(A) orelse element(1, A) =/= write]),
-    {Next, apply_all(Actions, Chip#chip{asked = Tag, inflight = held})};
 input(request, Bus, Chip) ->
-    ?assertEqual({[{reply, v, busy}], Bus}, erx_bwfm_bus:next({request, get, v, <<0:32>>}, Bus)),
-    {Bus, Chip};
+    input({request, v}, Bus, Chip);
+input({request, Name}, Bus, #chip{made = ?BOUND} = Chip) ->
+    ?assertMatch({[], {stop, {control, Name, too_many}}, _}, erx_bwfm_bus:next({request, get, Name, <<0:32>>}, Bus)),
+    {Bus, Chip#chip{stopped = too_many}};
+input({request, Name}, Bus, #chip{made = Made} = Chip) ->
+    {Effects, done, Next} = erx_bwfm_bus:next({request, get, Name, <<0:32>>}, Bus),
+    ?assertEqual([], [E || E <- Effects, not is_tuple(E) orelse not lists:member(element(1, E), [deadline, write])]),
+    {Next, apply_all(Effects, Chip#chip{made = Made + 1})};
 input(deadline, Bus, #chip{asked = 0} = Chip) ->
     {Bus, Chip};
 input(deadline, Bus, #chip{inflight = none, asked = Asked} = Chip) ->
-    ?assertEqual({[], Bus}, erx_bwfm_bus:next({deadline, Asked}, Bus)),
+    ?assertEqual({[], done, Bus}, erx_bwfm_bus:next({deadline, Asked}, Bus)),
     {Bus, Chip};
 input(deadline, Bus, #chip{asked = Asked} = Chip) ->
-    ?assertEqual({[{stop, {control_timeout, v}}], Bus}, erx_bwfm_bus:next({deadline, Asked}, Bus)),
+    ?assertEqual({[], {stop, {control_timeout, v}}, Bus}, erx_bwfm_bus:next({deadline, Asked}, Bus)),
     {Bus, Chip#chip{stopped = {control_timeout, v}}};
 input(stale_deadline, Bus, #chip{asked = Asked} = Chip) when Asked >= 2 ->
-    ?assertEqual({[], Bus}, erx_bwfm_bus:next({deadline, Asked - 1}, Bus)),
+    ?assertEqual({[], done, Bus}, erx_bwfm_bus:next({deadline, Asked - 1}, Bus)),
     {Bus, Chip};
 input(stale_deadline, Bus, Chip) ->
     {Bus, Chip};
@@ -183,36 +212,32 @@ input(open, Bus, Chip) ->
 input(Frame, Bus, Chip) ->
     {Bus, queue(Frame, Chip)}.
 
-%% A pass carried to its end: each list checked, its reads answered by the chip.
-pass({Actions, Bus}, Chip) ->
-    {Reads, Others} = lists:partition(fun({read, _}) -> true; (_) -> false end, Actions),
-    ?assert(Reads =:= [] orelse lists:last(Actions) =:= hd(Reads)),
-    ?assert(length(Reads) =< 1),
-    ?assertNot(Actions =/= [] andalso lists:keymember(stop, 1, lists:droplast(Actions))),
-    Applied = apply_all(Others, Chip),
-    case {Reads, Applied} of
-        {_, #chip{stopped = Why}} when Why =/= none ->
-            {Bus, Applied};
-        {[{read, Steps}], _} ->
+%% A pass carried to its end: each list's effects applied, its read answered by the chip.
+pass({Effects, Then, Bus}, Chip) ->
+    Applied = apply_all(Effects, Chip),
+    case Then of
+        {stop, Why} ->
+            {Bus, Applied#chip{stopped = Why}};
+        {read, Steps} ->
             {Answers, Read} = answer(Steps, Applied),
             pass(erx_bwfm_bus:next({ran, Answers}, Bus), Read);
-        {[], #chip{triggers = Triggers, frames = Frames}} ->
-            ?assertEqual(1, Triggers),
-            ?assert(Frames =< ?LIST),
+        done ->
+            ?assertEqual(1, Applied#chip.triggers),
+            ?assert(Applied#chip.frames =< ?LIST),
             {Bus, Applied}
     end.
 
-apply_all(Actions, Chip) ->
-    lists:foldl(fun apply_one/2, Chip, Actions).
+apply_all(Effects, Chip) ->
+    lists:foldl(fun apply_one/2, Chip, Effects).
 
-apply_one({stop, Why}, Chip) ->
-    Chip#chip{stopped = Why};
 apply_one(Trigger, #chip{triggers = Triggers} = Chip) when Trigger =:= rearm; Trigger =:= more ->
     Chip#chip{triggers = Triggers + 1};
-apply_one({reply, v, Answer}, #chip{inflight = Inflight} = Chip) ->
-    ?assertNotEqual(none, Inflight),
-    ?assertNotEqual(busy, Answer),
-    Chip#chip{inflight = none};
+apply_one({deadline, Tag}, #chip{inflight = Inflight, asked = Asked} = Chip) ->
+    ?assertEqual({none, Asked + 1}, {Inflight, Tag}),
+    Chip#chip{asked = Tag, inflight = held};
+apply_one({reply, Name, _Answer}, #chip{inflight = Inflight, made = Made, replies = Replies} = Chip) ->
+    ?assertEqual(sent, Inflight),
+    Chip#chip{inflight = none, made = Made - 1, replies = Replies ++ [Name]};
 apply_one({version, _}, #chip{logged = Logged} = Chip) ->
     Chip#chip{logged = Logged + 1};
 apply_one({write, Steps}, Chip) ->
@@ -291,31 +316,25 @@ frames(glom, Grant, _Chip) ->
     [First | Rest] = [byte_size(S) || S <- Subframes],
     Lengths = [12 + First | Rest],
     Descriptor = frame(?ERX_BWFM_CHANNEL_GLOM bor 16#80, << <<L:16/little>> || L <- Lengths >>, 0, Grant),
-    Super = header(?ERX_BWFM_CHANNEL_GLOM, lists:sum(Lengths), 0, Grant),
+    Super = erx_bwfm_fake:sdpcm_header(?ERX_BWFM_CHANNEL_GLOM, lists:sum(Lengths), #{grant => Grant}),
     [{iolist_to_binary([Descriptor, Super | Subframes]), Grant}].
 
+%% A frame on Channel: the next frame's length in 16-byte units, the data right after the
+%% headers, and the grant.
 frame(Channel, Payload, Next, Grant) ->
-    <<(header(Channel, 12 + byte_size(Payload), Next, Grant))/binary, Payload/binary>>.
-
-%% The hardware and software headers: the length and its complement, the channel, the
-%% next frame's length in 16-byte units, the data right after, and the grant.
-header(Channel, Length, Next, Grant) ->
-    <<Length:16/little, (bnot Length band 16#FFFF):16/little, 0, Channel, Next, 12, 0, Grant, 0:16>>.
+    Headers = erx_bwfm_fake:sdpcm_header(Channel, 12 + byte_size(Payload), #{next => Next, grant => Grant}),
+    <<Headers/binary, Payload/binary>>.
 
 %% A data frame of Length bytes that passes its header's check and is refused for its data
 %% offset, past the frame; its grant must not move the window.
 refused(Length, Grant) ->
-    <<Length:16/little, (bnot Length band 16#FFFF):16/little, 0, ?ERX_BWFM_CHANNEL_DATA, 0, 255, 0, Grant, 0:16,
-      0:((Length - 12) * 8)>>.
+    Headers = erx_bwfm_fake:sdpcm_header(?ERX_BWFM_CHANNEL_DATA, Length, #{offset => 255, grant => Grant}),
+    <<Headers/binary, 0:((Length - 12) * 8)>>.
 
-%% A control reply to the request of Id, its body within what the request allows.
+%% A control reply to the get of Id, its body within what the request allows.
 reply(Id) ->
-    Header = erx_abi_layout:encode(bwfm_bcdc_control,
-                                   #{command => ?ERX_BWFM_COMMAND_GET_VAR, length => 4,
-                                     flags => #{error => 0, set => 0, interface => 0,
-                                                id => Id band ?ERX_BWFM_BCDC_CONTROL_FLAGS_ID_MAX},
-                                     status => 0}),
-    <<Header/binary, "v7", 0, 0>>.
+    Flags = (Id band ?ERX_BWFM_BCDC_CONTROL_FLAGS_ID_MAX) bsl 16,
+    erx_bwfm_fake:bcdc_reply(?ERX_BWFM_COMMAND_GET_VAR, 4, Flags, 0, <<"v7", 0, 0>>).
 
 data() ->
     <<(erx_bwfm_bcdc:data_header(0))/binary, 16#ff:48, 2, 0, 0, 0, 0, 1, 16#08, 0>>.

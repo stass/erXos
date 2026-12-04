@@ -165,7 +165,7 @@ act({{wait, Ms}, Boot}, State) ->
     {noreply, State#state{phase = {waiting, Boot, erlang:start_timer(Ms, self(), waited)}}};
 act({{up, #{rev := Rev, sdio := Sdio}}, done}, State) ->
     log("CYW43455 rev ~b", [Rev]),
-    effect(fun(Running) -> arm(Sdio, Running) end, State#state{phase = running});
+    effects(fun(Running) -> arm(Sdio, Running) end, State#state{phase = running});
 act({{fail, Why}, done}, State) ->
     log("bring-up failed: ~0p", [Why]),
     {stop, {shutdown, Why}, State}.
@@ -174,42 +174,45 @@ act({{fail, Why}, done}, State) ->
 
 %% The bus armed and the conversation's first request, `ver`, made.
 arm(Sdio, State) ->
-    ask(get, ver, <<0:(?ERX_BWFM_TEXT_BYTES * 8)>>, carry(erx_bwfm_bus:start(Sdio), State)).
+    ask(get, ver, <<0:(?ERX_BWFM_TEXT_BYTES * 8)>>, carry(start(erx_bwfm_bus:start(Sdio)), State)).
 
 %% The bus core's answer to Input carried out.
 bus(Input, #state{bus = Bus} = State) ->
-    effect(fun(Running) -> carry(erx_bwfm_bus:next(Input, Bus), Running) end, State).
+    effects(fun(Running) -> carry(erx_bwfm_bus:next(Input, Bus), Running) end, State).
 
 %% A request of the firmware conversation.
 ask(Kind, Name, Buffer, #state{bus = Bus} = State) ->
     carry(erx_bwfm_bus:next({request, Kind, Name, Buffer}, Bus), State).
 
-%% The core's actions carried out in order; a read's answers are its next input, and the
-%% end it names ends the process.
-carry({Actions, Bus}, State) ->
-    lists:foldl(fun action/2, State#state{bus = Bus}, Actions).
+%% The core's effects carried out in order, then what follows them: a read whose
+%% answers are its next input, nothing, or the end it names.
+carry({Effects, Then, Bus}, State) ->
+    then(Then, lists:foldl(fun effect/2, State#state{bus = Bus}, Effects)).
 
-action({read, Steps}, #state{bus = Bus} = State) ->
+then({read, Steps}, #state{bus = Bus} = State) ->
     carry(erx_bwfm_bus:next({ran, run(State, Steps)}, Bus), State);
-action({write, Steps}, State) ->
+then(done, State) ->
+    State;
+then({stop, Why}, _State) ->
+    throw({stop, Why}).
+
+effect({write, Steps}, State) ->
     _ = run(State, Steps),
     State;
-action(rearm, State) ->
+effect(rearm, State) ->
     _ = run(State, [rearm]),
     State;
-action(more, State) ->
+effect(more, State) ->
     self() ! more,
     State;
-action({deadline, Asked}, State) ->
+effect({deadline, Asked}, State) ->
     _ = erlang:start_timer(?ERX_BWFM_CONTROL_MS, self(), {control, Asked}),
     State;
-action({version, Version}, State) ->
+effect({version, Version}, State) ->
     log("the firmware's protocol version is ~b, the host's ~b", [Version, ?ERX_BWFM_SDPCM_VERSION]),
     State;
-action({reply, Name, Answer}, State) ->
-    took(Name, Answer, State);
-action({stop, Why}, _State) ->
-    throw({stop, Why}).
+effect({reply, Name, Answer}, State) ->
+    took(Name, Answer, State).
 
 %% The firmware conversation's answers: `ver`'s text logged as one record of its bytes
 %% before the first NUL; a refused request ends the process.
@@ -222,14 +225,16 @@ took(ver, {ok, Value}, State) ->
 took(_Name, {ok, _Value}, State) ->
     State;
 took(Name, {error, Status}, _State) ->
-    throw({stop, {control, Name, Status}});
-took(Name, busy, _State) ->
-    throw({stop, {control, Name, busy}}).
+    throw({stop, {control, Name, Status}}).
 
 %%% Effects
 
+start({Effects, Bus}) ->
+    {Effects, done, Bus}.
+
+
 %% A step of the running firmware, whose failures end the process with their reason.
-effect(Step, State) ->
+effects(Step, State) ->
     try Step(State) of
         Next -> {noreply, Next}
     catch

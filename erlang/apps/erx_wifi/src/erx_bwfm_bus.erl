@@ -5,9 +5,9 @@
 -moduledoc """
 The bus and control of a running firmware as a pure core (docs/design-wifi.md,
 "The chip", its "The bus" and "Control"): for each input the chip process
-hands it, the actions the process carries out next, in order. erx_bwfm keeps
-only the effects: it runs the lists, arms the timers, sends itself `more` and
-takes the replies.
+hands it, the effects the process carries out, in order, and what it does
+then. erx_bwfm keeps only the effects: it runs the lists, arms the timers,
+sends itself `more` and takes the replies.
 
 The inputs are a notice (the card's interrupt, or the `more` a capped notice
 left), the answers of the read it asked for, a control request, and a
@@ -19,36 +19,41 @@ so a frame that arrives after the clear raises the next notice; then function
 frame's read-ahead, checked by erx_bwfm_sdpcm and routed by its channel. A pass
 ends with exactly one trigger for the next: `rearm` once function 2 has nothing
 more, or `more` at the cap and no rearm, so a card still asserting its
-interrupt adds no second trigger. Then a request the window held is sent, and
-the reply the pass took is delivered.
+interrupt adds no second trigger. Then a request the window held is sent, the
+reply the pass took is delivered, and the next request waiting goes in flight.
 
-Control: one BCDC request in flight, erx_bwfm_bcdc's, under the caller's name
-and the count of requests made, which tags its deadline, so a deadline that
-fires after its request was answered names no request and is ignored. A second
-request while one is in flight is answered `busy`. The request's frame goes as
-soon as SDPCM's window lets it; the frame is held until then. A deadline's timer
-is not cancelled when its request is answered: its tag no longer matches.
+What follows the effects is the input's `then`: a read whose answers the
+process owes the core before any other input, nothing, or the process's end.
+So a read is last and an end is alone by the type, not by the order of a list.
 
-The process owes the core the answers of a read before any other input: a read
-is the last action of its list, and a pass ends before the next notice or request.
+Control: the requests come only from the chip process, in the order it makes
+them, and wait in a queue of at most `bwfm_control_requests`, the one in
+flight among them; a request past the bound ends the process. One is in
+flight on the wire, erx_bwfm_bcdc's, under the caller's name and the count of
+requests sent, which tags its deadline, armed as it goes in flight, so a
+deadline that fires after its request was answered names no request and is
+ignored. A request's frame goes as soon as SDPCM's window lets it; the frame
+is held until then, and a control frame that arrives while it is held answers
+nothing sent and is dropped as `{bcdc, unsolicited}`. A deadline's timer is not
+cancelled when its request is answered: its tag no longer matches.
 
 What the bus drops is counted by its tagged reason: a frame erx_bwfm_sdpcm
 refuses, a control frame that is not the reply in flight, an event frame
 erx_bwfm_event refuses or, with no connection to take it, `unexpected_event`,
 and a data frame while the port is closed, `port_closed`; and the data word's
 ready and halt bits and a protocol version other than the host's, the first
-mismatch also as a `version` action for the log, so a firmware cannot fill the
+mismatch also as a `version` effect for the log, so a firmware cannot fill the
 kernel log with it (brcmfmac sdio.c:1143-1152).
 
-A read whose answers do not have the shape it asked for, and a request too long
-for a frame, end the process with a `stop` action.
+A read whose answers do not have the shape it asked for, a request too long
+for a frame and a request past the queue's bound end the process.
 """.
 
 -include("generated/erx_abi.hrl").
 
 -export([start/1, next/2, counts/1]).
 
--export_type([bus/0, input/0, action/0, answer/0, reason/0]).
+-export_type([bus/0, input/0, effect/0, then/0, kind/0, answer/0, reason/0]).
 
 %% The interrupt status bits the bus takes and clears: the host mailbox's and the chip's
 %% activity (if_bwfm_sdio.c:716-720).
@@ -63,7 +68,7 @@ for a frame, end the process with a `stop` action.
     await = none :: none | status | mailbox | header | {rest, binary(), pos_integer()}
                   | {ahead, pos_integer()} | {glom, [pos_integer(), ...], pos_integer()},
     left = ?ERX_BWFM_LIST_FRAMES :: 0..?ERX_BWFM_LIST_FRAMES,
-    reply = [] :: [action()]
+    reply = [] :: [effect()]
 }).
 
 -record(bus, {
@@ -72,40 +77,48 @@ for a frame, end the process with a `stop` action.
     ahead = 0 :: non_neg_integer(),                  % the next frame's read-ahead
     control = erx_bwfm_bcdc:new() :: erx_bwfm_bcdc:control(),  % its tag {Name, Asked}
     held = none :: none | binary(),                  % its frame, while the window holds it
-    asked = 0 :: non_neg_integer(),                  % the requests made
+    waiting = queue:new() :: queue:queue({kind(), atom(), binary()}),  % behind it, oldest first
+    asked = 0 :: non_neg_integer(),                  % the requests sent
     pass = idle :: idle | #pass{},
     counts = #{} :: #{term() => pos_integer()}
 }).
--doc "The bus of a running firmware: its window, the request in flight, the pass and the drops.".
+-doc "The bus of a running firmware: its window, the requests, the pass and the drops.".
 -opaque bus() :: #bus{}.
 
 -doc """
+A control request's kind: a variable read or set by its name, or a set command
+of its number, whose name only tags the reply.
+""".
+-type kind() :: get | set | {set, non_neg_integer()}.
+-doc """
 What the chip process hands the core: a notice, the answers of the read the
-core asked for, a control request of a variable Name with its Buffer, or the
+core asked for, a control request of Kind under Name with its Buffer, or the
 deadline of the request Asked.
 """.
--type input() :: notice | {ran, [term()]} | {request, get | set, atom(), binary()} | {deadline, pos_integer()}.
+-type input() :: notice | {ran, [term()]} | {request, kind(), atom(), binary()} | {deadline, pos_integer()}.
 -doc """
-What the chip process does next: a list whose answers are the core's next
-input (`read`, always the last action) or only end the process when refused
-(`write`); a trigger, `rearm` or `more`; a control deadline to arm; the
-firmware's protocol version to log; a reply to the request Name; the end of the
-process.
+What the chip process carries out: a list whose answers only end the process
+when refused; a trigger, `rearm` or `more`; a control deadline to arm; the
+firmware's protocol version to log; a reply to the request Name.
 """.
--type action() :: {read, [erx_sdio:step(), ...]} | {write, [erx_sdio:step(), ...]} | rearm | more
-                | {deadline, pos_integer()} | {version, non_neg_integer()} | {reply, atom(), answer()}
-                | {stop, reason()}.
--doc "A reply: the firmware's value or error status, or `busy` for a second request.".
--type answer() :: {ok, binary()} | {error, integer()} | busy.
+-type effect() :: {write, [erx_sdio:step(), ...]} | rearm | more | {deadline, pos_integer()}
+                | {version, non_neg_integer()} | {reply, atom(), answer()}.
+-doc """
+What the process does after the effects: run a list whose answers are the
+core's next input, wait for the next input, or end.
+""".
+-type then() :: {read, [erx_sdio:step(), ...]} | done | {stop, reason()}.
+-doc "A reply: the firmware's value or error status.".
+-type answer() :: {ok, binary()} | {error, integer()}.
 -doc "Why the bus ends the process.".
--type reason() :: {bus, malformed} | {control_timeout, atom()} | {control, atom(), too_long}.
+-type reason() :: {bus, malformed} | {control_timeout, atom()} | {control, atom(), too_long | too_many}.
 
 -doc """
 The bus of the firmware whose SDIO core is at Sdio, and the list that arms it:
 function 1's window left on the SDIO core for every list after it, then the
 card's interrupt rearmed.
 """.
--spec start(non_neg_integer()) -> {[action()], bus()}.
+-spec start(non_neg_integer()) -> {[effect()], bus()}.
 start(Sdio) ->
     {[{write, [{write, 1, ?ERX_BWFM_F1_WINDOW_LOW, (Sdio bsr 8) band 16#80},
                {write, 1, ?ERX_BWFM_F1_WINDOW_MID, (Sdio bsr 16) band 16#FF},
@@ -113,13 +126,13 @@ start(Sdio) ->
                rearm]}],
      #bus{sdio = Sdio}}.
 
--doc "The actions that follow Input, and the bus after it.".
--spec next(input(), bus()) -> {[action()], bus()}.
+-doc "The effects that follow Input, what the process does then, and the bus after it.".
+-spec next(input(), bus()) -> {[effect()], then(), bus()}.
 next(Input, Bus) ->
     try
         step(Input, Bus)
     catch
-        throw:{stop, Why} -> {[{stop, Why}], Bus}
+        throw:{stop, Why} -> {[], {stop, Why}, Bus}
     end.
 
 -doc "What the bus dropped, each tagged reason with its count, and the data word's bits counted.".
@@ -133,20 +146,18 @@ step(notice, #bus{pass = idle} = Bus) ->
     await(status, [core_read(Bus, ?ERX_BWFM_SDIO_INT_STATUS)], Bus#bus{pass = #pass{}});
 step({ran, Results}, #bus{pass = #pass{await = Await} = Pass} = Bus) ->
     ran(Await, Results, Bus#bus{pass = Pass#pass{await = none}});
-step({request, Kind, Name, Buffer}, #bus{pass = idle, control = Control, asked = Asked} = Bus) ->
-    Command = case Kind of get -> ?ERX_BWFM_COMMAND_GET_VAR; set -> ?ERX_BWFM_COMMAND_SET_VAR end,
-    Payload = <<(atom_to_binary(Name))/binary, 0, Buffer/binary>>,
-    case erx_bwfm_bcdc:request(Kind, Command, Payload, {Name, Asked + 1}, Control) of
-        {ok, Frame, Next} ->
-            {Send, Sent} = send(Bus#bus{control = Next, held = Frame, asked = Asked + 1}),
-            {[{deadline, Asked + 1} | Send], Sent};
-        busy ->
-            {[{reply, Name, busy}], Bus}
+step({request, Kind, Name, Buffer}, #bus{waiting = Waiting} = Bus) ->
+    case outstanding(Bus) < ?ERX_BWFM_CONTROL_REQUESTS of
+        true ->
+            {Effects, Asking} = ask(Bus#bus{waiting = queue:in({Kind, Name, Buffer}, Waiting)}),
+            {Effects, done, Asking};
+        false ->
+            throw({stop, {control, Name, too_many}})
     end;
 step({deadline, Asked}, #bus{control = Control} = Bus) ->
     case erx_bwfm_bcdc:pending(Control) of
         {Name, Asked} -> throw({stop, {control_timeout, Name}});
-        _AnsweredOrAnother -> {[], Bus}
+        _AnsweredOrAnother -> {[], done, Bus}
     end.
 
 %% The answers of the read the pass waited on.
@@ -218,17 +229,20 @@ taken({none, Window}, Bus) ->
 counted(#bus{pass = #pass{left = Left} = Pass} = Bus) ->
     frames(Bus#bus{pass = Pass#pass{left = Left - 1}}).
 
-%% A control frame is the reply in flight or dropped; an event frame goes to
+%% A control frame is the reply in flight or dropped, and so is one while the request's
+%% frame is still held, since it answers nothing sent; an event frame goes to
 %% erx_bwfm_event and, with no connection to take it, is counted; a data frame is
 %% counted while the port is closed.
 route(empty, Bus) ->
     Bus;
+route({control, _Bytes}, #bus{held = Held} = Bus) when Held =/= none ->
+    count({bcdc, unsolicited}, Bus);
 route({control, Bytes}, #bus{control = Control, pass = Pass} = Bus) ->
     Tag = erx_bwfm_bcdc:pending(Control),
     case erx_bwfm_bcdc:reply(Bytes, Control) of
         {{reply, Answer}, Next} ->
             {Name, _Asked} = Tag,
-            Bus#bus{control = Next, held = none, pass = Pass#pass{reply = [{reply, Name, Answer}]}};
+            Bus#bus{control = Next, pass = Pass#pass{reply = [{reply, Name, Answer}]}};
         {{drop, Reason}, Next} ->
             count(Reason, Bus#bus{control = Next})
     end;
@@ -240,11 +254,12 @@ route({event, Bytes}, Bus) ->
 route({data, _Bytes}, Bus) ->
     count(port_closed, Bus).
 
-%% The pass's end: its one trigger, then the request the window held, if it now lets it
-%% go, and the reply the pass took.
+%% The pass's end: its one trigger, the request the window held if it now lets it go,
+%% the reply the pass took, and the next request waiting, now that none is in flight.
 finish(Trigger, #bus{pass = #pass{reply = Reply}} = Bus) ->
     {Send, Sent} = send(Bus#bus{pass = idle}),
-    {[Trigger | Send] ++ Reply, Sent}.
+    {Asked, Asking} = ask(Sent),
+    {[Trigger | Send] ++ Reply ++ Asked, done, Asking}.
 
 %% The data word's ready and halt bits counted; at a ready bit, the firmware's protocol
 %% version compared with the host's and a mismatch counted, the first also logged.
@@ -259,6 +274,30 @@ host_word(Word, Bus) ->
     {[{version, Version} || First], lists:foldl(fun count/2, Bus, Bits)}.
 
 %%% Control
+
+%% The oldest request waiting put in flight, with its deadline, when none is; its frame
+%% sent if the window lets it go.
+ask(#bus{control = Control, waiting = Waiting, asked = Asked} = Bus) ->
+    case {erx_bwfm_bcdc:pending(Control), queue:out(Waiting)} of
+        {none, {{value, {Kind, Name, Buffer}}, Behind}} ->
+            {Command, Payload} = command(Kind, Name, Buffer),
+            Set = case Kind of get -> get; _ -> set end,
+            {ok, Frame, Next} = erx_bwfm_bcdc:request(Set, Command, Payload, {Name, Asked + 1}, Control),
+            {Send, Sent} = send(Bus#bus{control = Next, held = Frame, waiting = Behind, asked = Asked + 1}),
+            {[{deadline, Asked + 1} | Send], Sent};
+        _InFlightOrNoneWaiting ->
+            {[], Bus}
+    end.
+
+%% A request's BCDC command and payload: a variable's name, its zero and its buffer, or
+%% a command's buffer alone.
+command(get, Name, Buffer) -> {?ERX_BWFM_COMMAND_GET_VAR, <<(atom_to_binary(Name))/binary, 0, Buffer/binary>>};
+command(set, Name, Buffer) -> {?ERX_BWFM_COMMAND_SET_VAR, <<(atom_to_binary(Name))/binary, 0, Buffer/binary>>};
+command({set, Command}, _Name, Buffer) -> {Command, Buffer}.
+
+%% The requests made and not answered: the one in flight and those waiting.
+outstanding(#bus{control = Control, waiting = Waiting}) ->
+    queue:len(Waiting) + case erx_bwfm_bcdc:pending(Control) of none -> 0; _ -> 1 end.
 
 %% The request in flight sent once the window lets it go.
 send(#bus{held = none} = Bus) ->
@@ -276,12 +315,12 @@ send(#bus{held = Frame, window = Window, control = Control} = Bus) ->
 
 %%% Helpers
 
-%% The actions of a read the pass waits on.
+%% A read the pass waits on, after no effects.
 await(What, Steps, #bus{pass = Pass} = Bus) ->
-    {[{read, Steps}], Bus#bus{pass = Pass#pass{await = What}}}.
+    {[], {read, Steps}, Bus#bus{pass = Pass#pass{await = What}}}.
 
-prepend(First, {Actions, Bus}) ->
-    {First ++ Actions, Bus}.
+prepend(First, {Effects, Then, Bus}) ->
+    {First ++ Effects, Then, Bus}.
 
 word([<<Word:32/little>>]) -> Word;
 word(_Results) -> throw({stop, {bus, malformed}}).

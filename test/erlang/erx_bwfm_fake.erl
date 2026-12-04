@@ -53,6 +53,8 @@ an empty frame that carries the new grant.
 %% The card and the test's knobs.
 -export([card/1, configure/3, event/2, events/2, data/2, glom/2, raw/2, sent/1, log/1, event_frame/1]).
 %% The firmware's model, which the stand-in card calls as the chip.
+%% The frames the chip sends, built byte by byte, for every test of the bus.
+-export([sdpcm_header/3, bcdc_reply/5]).
 -export([firmware/1, started/1, core_read/2, core_write/3, f2_read/2, f2_write/2, level/1, gone/1, info/2]).
 
 -define(CHIPCOMMON, 16#18000000).
@@ -271,7 +273,7 @@ control(Fault, Command, Length, Flags, Name, Body, #{vars := Vars} = Fw) ->
             _ ->
                 {0, Body, note({command, Command, Body}, Fw)}
         end,
-    Reply = fun(S) -> reply(Command, Length, Flags, S, Answer) end,
+    Reply = fun(S) -> bcdc_reply(Command, Length, Flags, S, Answer) end,
     case Fault of
         pass -> queue([{control, Reply(Status)}], Next);
         {error, Error} -> queue([{control, Reply(Error)}], Next);
@@ -283,7 +285,7 @@ wrong(Reply) -> [Reply].
 
 %% A BCDC reply: the request's command, length and flags, the error bit set with a
 %% nonzero status, then the body.
-reply(Command, Length, Flags, Status, Body) ->
+bcdc_reply(Command, Length, Flags, Status, Body) ->
     Error = case Status of 0 -> 0; _ -> 1 end,
     <<Command:32/little, Length:32/little, (Flags bor Error):32/little, Status:32/little-signed, Body/binary>>.
 
@@ -333,10 +335,20 @@ channel(data) -> ?ERX_BWFM_CHANNEL_DATA.
 frame(Channel, Payload, Fw) ->
     <<(header(Channel, ?HEADERS + byte_size(Payload), Fw))/binary, Payload/binary>>.
 
-%% The hardware and software headers: the length and its complement, the sequence
-%% number, the channel, no read-ahead, the data right after, and the grant.
+%% The chip's next frame's headers: its sequence number and its grant.
 header(Channel, Length, #{seq := Seq} = Fw) ->
-    <<Length:16/little, (bnot Length band 16#FFFF):16/little, Seq, Channel, 0, ?HEADERS, 0, (grant(Fw)), 0:16>>.
+    sdpcm_header(Channel, Length, #{seq => Seq, grant => grant(Fw)}).
+
+-doc """
+The hardware and software headers of a frame of Length bytes on Channel: the
+length and its complement, then Fields' sequence number, the next frame's length
+in 16-byte units (`next`), the data's offset and the grant, by default 0, 0, the
+headers' length and 0.
+""".
+sdpcm_header(Channel, Length, Fields) ->
+    #{seq := Seq, next := Next, offset := Offset, grant := Grant} =
+        maps:merge(#{seq => 0, next => 0, offset => ?HEADERS, grant => 0}, Fields),
+    <<Length:16/little, (bnot Length band 16#FFFF):16/little, Seq, Channel, Next, Offset, 0, Grant, 0:16>>.
 
 grant(#{expect := Expect, window := Window}) -> (Expect + Window) band 16#FF.
 
