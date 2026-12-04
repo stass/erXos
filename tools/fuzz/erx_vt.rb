@@ -7,6 +7,8 @@ require 'open3'
 require 'optparse'
 require 'tmpdir'
 require_relative '../lib/erx/generated'
+require_relative '../lib/erx/fuzz_seed'
+require_relative '../lib/erx/fuzz_warm'
 
 # The fuzz target of erx_vt:feed/2, the terminal emulator's parser of a program's output
 # (docs/design-display.md, "Verification and testing"). It is compiled from source with the
@@ -14,73 +16,63 @@ require_relative '../lib/erx/generated'
 # oracle's), as the module is and then as copies that each break one guarantee, each of
 # which must fail with the property that guards it: that shows the streams reach every
 # bound and that the checks catch a break.
+# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
+# must fail with the verdict the fault breaks.
+# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
+# must fail with the verdict the fault breaks.
+# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
+# must fail with the verdict the fault breaks.
+# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
+# must fail with the verdict the fault breaks.
 module ErxVtFuzz
   ROOT = File.expand_path('../..', __dir__)
-  MODULE_SOURCE = File.join(ROOT, 'erlang/apps/erx_win/src/erx_vt.erl')
-  TARGET_SOURCE = File.join(ROOT, 'test/erlang/erx_vt_fuzz.erl')
-  # The width table and erx_present, by which erx_vt reads erx: links, with erx_schema.
-  GENERATED = %w[erlang/apps/erx_win/src/erx_vt_width.erl erlang/apps/erx/src/generated/erx_present.erl
-                 erlang/apps/erx/src/generated/erx_schema.erl].freeze
-  # Where erx_vt's generated/erx_abi.hrl is found, in the generated tree.
-  INCLUDE = 'erlang/apps/erx/include'
-  # A broken guarantee: the text that keeps it, what replaces it, and the property that
-  # must then fail, as the target names it.
-  Seed = Data.define(:text, :broken, :property)
-  SEEDED = {
-    'the 16-parameter bound' => Seed.new(text: 'when Count >= ?MAX_PARAMS -> P#parser{current = none}',
-                                         broken: 'when Count >= 4 * ?MAX_PARAMS -> P#parser{current = none}',
-                                         property: 'parser_over_bound'),
-    'the 4 KiB OSC bound' => Seed.new(text: 'Longer when byte_size(Longer) > ?MAX_OSC -> overflow',
-                                      broken: 'Longer when byte_size(Longer) > 2 * ?MAX_OSC -> overflow',
-                                      property: 'parser_over_bound'),
-    'the repair of a split width-2 cell' => Seed.new(text: 'list_to_tuple(repair(Edited, Blank))',
-                                                     broken: 'list_to_tuple(Edited)',
-                                                     property: 'wide_cell_unpaired'),
-    'UTF-8 carried between calls' => Seed.new(text: 'more -> VT#vt{lifetime = (VT#vt.lifetime)#lifetime{utf8 = Bytes}}',
-                                              broken: 'more -> VT',
-                                              property: 'split_differs'),
-    'the 256-link bound' => Seed.new(text: 'Kept = maps:remove(Id - ?MAX_LINKS, Links),', broken: 'Kept = Links,',
-                                     property: 'links_over_bound')
-  }.freeze
+  TARGET = 'erx_vt_fuzz'
   DEADLINE_SECONDS = '600'
+
+  SEEDS = [
+    Erx::FuzzSeed::Seed.new(name: 'vt-the-16-parameter-bound-dropped', fault: 'the 16-parameter bound dropped',
+                            from: 'when Count >= ?MAX_PARAMS -> P#parser{current = none}', to: 'when Count >= 4 * ?MAX_PARAMS -> P#parser{current = none}',
+                            verdict: 'fuzz_failure,parser_over_bound'),
+    Erx::FuzzSeed::Seed.new(name: 'vt-the-4-kib-osc-bound-dropped', fault: 'the 4 KiB OSC bound dropped',
+                            from: 'Longer when byte_size(Longer) > ?MAX_OSC -> overflow', to: 'Longer when byte_size(Longer) > 2 * ?MAX_OSC -> overflow',
+                            verdict: 'fuzz_failure,parser_over_bound'),
+    Erx::FuzzSeed::Seed.new(name: 'vt-the-repair-of-a-split-width-2-cell-dropped', fault: 'the repair of a split width-2 cell dropped',
+                            from: 'list_to_tuple(repair(Edited, Blank))', to: 'list_to_tuple(Edited)',
+                            verdict: 'fuzz_failure,wide_cell_unpaired'),
+    Erx::FuzzSeed::Seed.new(name: 'vt-utf-8-not-carried-between-calls', fault: 'UTF-8 not carried between calls',
+                            from: 'more -> VT#vt{lifetime = (VT#vt.lifetime)#lifetime{utf8 = Bytes}}', to: 'more -> VT',
+                            verdict: 'fuzz_failure,split_differs'),
+    Erx::FuzzSeed::Seed.new(name: 'vt-the-256-link-bound-dropped', fault: 'the 256-link bound dropped',
+                            from: 'Kept = maps:remove(Id - ?MAX_LINKS, Links),', to: 'Kept = Links,',
+                            verdict: 'fuzz_failure,links_over_bound')
+  ].freeze
 
   module_function
 
   def run(seed:)
     Erx::Generated.ensure(root: ROOT)
-    source = File.binread(MODULE_SOURCE)
-    output, status = fuzz(source, seed: seed)
-    abort(output) unless status.success? && output.match?(/^fuzz: \d+ rounds ok$/)
-    SEEDED.each do |guarantee, planted|
-      raise "no #{guarantee} (#{planted.text}) in #{MODULE_SOURCE}" unless source.include?(planted.text)
-
-      output, status = fuzz(source.sub(planted.text, planted.broken), seed: seed)
-      unless !status.success? && output.include?("fuzz_failure,#{planted.property}")
-        abort("erx_vt without #{guarantee} did not fail #{planted.property}:\n#{output[0, 4000]}")
-      end
+    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT)
+    output = Erx::FuzzSeed.prove(seeds: SEEDS, sources: closure.sources, passes: /^fuzz: \d+ rounds ok$/) do |planted|
+      fuzz(closure, planted, seed: seed)
     end
-    puts "erx_vt:feed/2 keeps its invariants, and copies without #{SEEDED.keys.join(', ')} do not"
+    puts "erx_vt:feed/2 keeps its invariants, and its 5 seeded faults each fail their verdict"
   end
 
-  # In a directory of its own, which also takes the crash dump of a failed round.
-  def fuzz(module_text, seed:)
+  # In a directory of its own, which also takes the crash dump of a failed round. The
+  # seeded copy may leave a variable unused, so nothing here compiles with -Werror.
+  def fuzz(closure, planted, seed:)
     Dir.mktmpdir('erx-vt-fuzz') do |work|
-      module_path = File.join(work, 'erx_vt.erl')
-      File.binwrite(module_path, module_text)
-      generated = GENERATED.map { |path| Erx::Generated.path(path, root: ROOT) }
-      output, status = Open3.capture2e('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERLC'),
-                                       '-I', Erx::Generated.path(INCLUDE, root: ROOT), '-o', work,
-                                       *generated, module_path, TARGET_SOURCE, stdin_data: '')
-      raise output unless status.success?
-
-      Open3.capture2e('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
-                      '-run', 'erx_vt_fuzz', 'run', seed.to_s, '-s', 'init', 'stop', chdir: work, stdin_data: '')
+      closure.compile(work: work, planted: planted)
+      output, status = Open3.capture2e('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
+                      '-run', TARGET, 'run', seed.to_s, '-s', 'init', 'stop', chdir: work, stdin_data: '')
+      # A failed round may print raw bytes, which FuzzSeed matches as text.
+      [output.scrub, status]
     end
   end
 end
 
 if $PROGRAM_NAME == __FILE__
-  seed = 1
-  OptionParser.new { |flags| flags.on('--seed N', Integer) { |value| seed = value } }.parse!
-  ErxVtFuzz.run(seed: seed)
+  options = { seed: 1 }
+  OptionParser.new { |flags| flags.on('--seed N', Integer) { |value| options[:seed] = value } }.parse!
+  ErxVtFuzz.run(seed: options.fetch(:seed))
 end

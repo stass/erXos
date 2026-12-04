@@ -63,6 +63,7 @@ fields(Bytes) ->
     require(Type =:= ?ERX_EAPOL_TYPE_KEY, type),
     require(?EAPOL_HEADER + BodyLength =< byte_size(Bytes), body_length),
     require(Descriptor =:= ?ERX_EAPOL_KEY_DESCRIPTOR_RSN, descriptor),
+    %% erx-seed: wpa-key-the-key-data-length-s-bound-by-the-eapol
     require(?ERX_EAPOL_KEY_SIZE + DataLength =< ?EAPOL_HEADER + BodyLength, data_length),
     <<Frame:(?ERX_EAPOL_KEY_SIZE + DataLength)/binary, _/binary>> = Bytes,
     <<_:?ERX_EAPOL_KEY_SIZE/binary, Data/binary>> = Frame,

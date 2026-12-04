@@ -368,6 +368,7 @@ decode(<<>>, VT) ->
 decode(Bytes, VT) ->
     case next_point(Bytes) of
         {Point, Rest} -> decode(Rest, step(Point, VT));
+        %% erx-seed: vt-utf-8-not-carried-between-calls
         more -> VT#vt{lifetime = (VT#vt.lifetime)#lifetime{utf8 = Bytes}}
     end.
 
@@ -483,6 +484,7 @@ param(#parser{current = Current} = P, Digit) ->
     P#parser{current = Value}.
 
 close_param(#parser{current = none} = P) -> P;
+%% erx-seed: vt-the-16-parameter-bound-dropped
 close_param(#parser{count = Count} = P) when Count >= ?MAX_PARAMS -> P#parser{current = none};
 close_param(#parser{params = Params, count = Count, current = Current} = P) ->
     Value = case Current of empty -> 0; N -> N end,
@@ -500,6 +502,7 @@ osc_append(link_overflow, _Point) -> link_overflow;
 osc_append(Text, Point) when byte_size(Text) >= ?MAX_OSC - 3 ->
     case <<Text/binary, Point/utf8>> of
         <<"8;", _/binary>> = Longer when byte_size(Longer) > ?MAX_OSC -> link_overflow;
+        %% erx-seed: vt-the-4-kib-osc-bound-dropped
         Longer when byte_size(Longer) > ?MAX_OSC -> overflow;
         Longer -> Longer
     end;
@@ -760,6 +763,7 @@ plain_text(Text) -> lists:all(fun(B) -> B >= 16#20 andalso B =< 16#7E end, binar
 %% Ids increase from 1 and RIS keeps the next one, so the table holds a
 %% run of consecutive ids and the oldest is the one 256 below the new one.
 open_link(Type, Text, #vt{links = Links, lifetime = #lifetime{next_link = Id} = L} = VT) ->
+    %% erx-seed: vt-the-256-link-bound-dropped
     Kept = maps:remove(Id - ?MAX_LINKS, Links),
     VT#vt{links = Kept#{Id => {Type, Text}}, lifetime = L#lifetime{next_link = Id + 1}, link = Id}.
 
@@ -1004,6 +1008,7 @@ edit_row(#vt{cursor = {Row, Col, _}, cols = Cols} = VT, Fun, At) ->
     Blank = blank(VT),
     {Wrapped, Cells} = row(VT, Row),
     Edited = lists:sublist(Fun(tuple_to_list(Cells), At, Blank), Cols),
+    %% erx-seed: vt-the-repair-of-a-split-width-2-cell-dropped
     (put_row(VT, Row, {Wrapped, list_to_tuple(repair(Edited, Blank))}))#vt{cursor = {Row, Col, false}}.
 
 insert_cells(List, Col, N, Blank) ->

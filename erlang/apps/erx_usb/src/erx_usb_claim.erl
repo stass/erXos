@@ -240,6 +240,7 @@ pipe(Speed, #{address := Address, type := Type, max_packet := MaxPacket, interva
     Burst = burst(Type, Speed, MaxPacket, Companion),
     Payload = payload(Type, Speed, PacketSize * (Burst + 1), Companion),
     check(Payload >= 1, zero_interval_payload),
+    %% erx-seed: usb-desc-a-payload-admitted-past-its-queue-block-s
     check(Payload =< buffer(Type), endpoint_too_large),
     #{address => Address, type => Type, packet_size => PacketSize, burst => Burst,
       payload => Payload, interval_exponent => interval_exponent(Type, Speed, Interval)}.

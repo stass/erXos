@@ -7,62 +7,53 @@ require 'open3'
 require 'optparse'
 require 'tmpdir'
 require_relative '../lib/erx/generated'
+require_relative '../lib/erx/fuzz_seed'
+require_relative '../lib/erx/fuzz_warm'
 require_relative 'package_seeds'
 
 # The fuzz target of erx_pkg_header, the package decoder (test/erlang/erx_pkg_header_fuzz.erl):
 # well-formed package files written through the ABI codec (Erx::PackageSeeds), Erlang and
 # native, over images of 1, 3 and 129 blocks, and mutations of them, decode without a
 # crash, and every file accepted has the shape the decoder promises. Compiled from source
-# and run on stock's emulator (ERX_ERL and ERX_ERLC, the oracle's). It runs the decoder as
-# it is, then each seeded fault applied to a copy, which the target must fail with the
-# failure named for it: that shows the mutations reach each check and the properties read
-# what they claim.
+# with every module it calls (Erx::FuzzWarm.closure) and run on stock's emulator (ERX_ERL
+# and ERX_ERLC, the oracle's). It runs the decoder as it is, then each seeded fault planted
+# at its erx-seed marker, which the target must fail with the failure named for it: that
+# shows the mutations reach each check and the properties read what they claim.
 module ErxPkgHeaderFuzz
   ROOT = File.expand_path('../..', __dir__)
-  # The generated sources and headers named here are in build/gen.
-  Erx::Generated.ensure(root: ROOT)
-  DECODER = File.join(ROOT, 'erlang/apps/erx/src/erx_pkg_header.erl')
-  SOURCES = [File.join(ROOT, 'otp/erts/preloaded/src/erx_verity_tree.erl'),
-             File.join(ROOT, 'build/gen/erlang/apps/erx/src/generated/erx_pkg_reader.erl'),
-             File.join(ROOT, 'erlang/apps/erx/src/erx_abi_reader.erl'),
-             File.join(ROOT, 'test/erlang/erx_pkg_header_fuzz.erl')].freeze
-  INCLUDE = File.join(ROOT, 'build/gen/erlang/apps/erx/include')
+  TARGET = 'erx_pkg_header_fuzz'
+  # erx_verity_tree is a preloaded module, outside the closure's source index.
+  STAND_INS = %w[otp/erts/preloaded/src/erx_verity_tree.erl].freeze
   DEADLINE_SECONDS = '300'
   # Image sizes and the tree each takes: 128 hashes to a block.
   IMAGES = { 1 => 0, 3 => 1, 129 => 3 }.freeze
 
-  # A fault, the text of erx_pkg_header it replaces and the replacement, and the failure
-  # the target must report for it.
-  Seed = Data.define(:fault, :anchor, :replacement, :failure)
-
   SEEDS = [
-    Seed.new(fault: "a decoder that takes the header's tree length as written",
-             anchor: 'check(TreeBlocks =:= WantTree,', replacement: 'check(is_integer(WantTree),', failure: 'tree'),
-    Seed.new(fault: 'a decoder whose file may run on past the tree',
-             anchor: 'check(Length =:= End,', replacement: 'check(Length >= End,', failure: 'length'),
-    Seed.new(fault: 'a decoder that skips the padding',
-             anchor: 'check(Padding =:= <<0:(byte_size(Padding) * 8)>>,', replacement: 'check(is_binary(Padding),',
-             failure: 'padding'),
-    Seed.new(fault: "a decoder that does not bound the image's boundary by the bytes read",
-             anchor: 'check(ImageOffset =< byte_size(Bytes), {header, short}),', replacement: '',
-             failure: 'crash'),
-    Seed.new(fault: 'a decoder that takes the bytes read for as many as the file has',
-             anchor: 'check(byte_size(Read) >= Want, {header, short}),', replacement: '', failure: 'crash')
+    Erx::FuzzSeed::Seed.new(name: 'pkg-header-tree-length', fault: "a decoder that takes the header's tree length as written",
+                            from: 'check(TreeBlocks =:= WantTree,', to: 'check(is_integer(WantTree),',
+                            verdict: 'fuzz failure: tree'),
+    Erx::FuzzSeed::Seed.new(name: 'pkg-header-file-length', fault: 'a decoder whose file may run on past the tree',
+                            from: 'check(Length =:= End,', to: 'check(Length >= End,', verdict: 'fuzz failure: length'),
+    Erx::FuzzSeed::Seed.new(name: 'pkg-header-padding', fault: 'a decoder that skips the padding',
+                            from: 'check(Padding =:= <<0:(byte_size(Padding) * 8)>>,', to: 'check(is_binary(Padding),',
+                            verdict: 'fuzz failure: padding'),
+    Erx::FuzzSeed::Seed.new(name: 'pkg-header-image-boundary',
+                            fault: "a decoder that does not bound the image's boundary by the bytes read",
+                            from: 'check(ImageOffset =< byte_size(Bytes), {header, short}),', to: '',
+                            verdict: 'fuzz failure: crash'),
+    Erx::FuzzSeed::Seed.new(name: 'pkg-header-bytes-read',
+                            fault: 'a decoder that takes the bytes read for as many as the file has',
+                            from: 'check(byte_size(Read) >= Want, {header, short}),', to: '',
+                            verdict: 'fuzz failure: crash')
   ].freeze
 
   module_function
 
   def run(seed:)
-    source = File.binread(DECODER)
-    SEEDS.each do |fault|
-      raise "no anchor for #{fault.fault} in #{DECODER}" unless source.scan(fault.anchor).size == 1
-    end
-
-    output, status = fuzz(source, seed: seed)
-    abort(output) unless status.success? && output.match?(/^fuzz: \d+ inputs ok, [1-9]\d* accepted$/)
-    SEEDS.each do |fault|
-      output, status = fuzz(source.sub(fault.anchor, fault.replacement), seed: seed)
-      abort("#{fault.fault} passed:\n#{output}") if status.success? || !output.include?("fuzz failure: #{fault.failure}")
+    Erx::Generated.ensure(root: ROOT)
+    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT, stand_ins: STAND_INS)
+    Erx::FuzzSeed.prove(seeds: SEEDS, sources: closure.sources, passes: /^fuzz: \d+ inputs ok, [1-9]\d* accepted$/) do |planted|
+      fuzz(closure, planted, seed: seed)
     end
     puts "erx_pkg_header decodes its seeds and every mutation cleanly, and each of #{SEEDS.size} seeded faults fails"
   end
@@ -74,29 +65,25 @@ module ErxPkgHeaderFuzz
     end
   end
 
-  # In a directory of its own, which also takes the crash dump of a failed run.
-  def fuzz(decoder_text, seed:)
+  # In a directory of its own, which also takes the crash dump of a failed run and the
+  # package files the target reads.
+  def fuzz(closure, planted, seed:)
     Dir.mktmpdir('erx-pkg-header-fuzz') do |work|
       seeds = samples.map do |sample|
         File.binwrite(File.join(work, "#{sample.name}.bin"), sample.prefix)
         "{\"#{sample.name}.bin\", #{sample.length}}.\n"
       end
       File.write(File.join(work, 'seeds.term'), seeds.join)
-      decoder = File.join(work, 'erx_pkg_header.erl')
-      File.binwrite(decoder, decoder_text)
-      output, status = Open3.capture2e('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERLC'), '-I', INCLUDE, '-o', work, decoder, *SOURCES,
-                                       stdin_data: '')
-      raise output unless status.success?
-
+      closure.compile(work: work, planted: planted)
       Open3.capture2e({ 'ERX_PKG_SEEDS' => work }, 'gtimeout', '-k', '10', DEADLINE_SECONDS,
-                      ENV.fetch('ERX_ERL'), '-noshell', '-pa', work, '-run', 'erx_pkg_header_fuzz', 'run', seed.to_s,
+                      ENV.fetch('ERX_ERL'), '-noshell', '-pa', work, '-run', TARGET, 'run', seed.to_s,
                       chdir: work, stdin_data: '')
     end
   end
 end
 
 if $PROGRAM_NAME == __FILE__
-  seed = 1
-  OptionParser.new { |flags| flags.on('--seed N', Integer) { |value| seed = value } }.parse!
-  ErxPkgHeaderFuzz.run(seed: seed)
+  options = { seed: 1 }
+  OptionParser.new { |flags| flags.on('--seed N', Integer) { |value| options[:seed] = value } }.parse!
+  ErxPkgHeaderFuzz.run(seed: options.fetch(:seed))
 end

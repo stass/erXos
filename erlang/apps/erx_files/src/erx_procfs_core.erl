@@ -73,6 +73,7 @@ is read, and no atom is made.
 """.
 -spec child(path(), binary()) -> {ok, path()} | error.
 child(Path, Name) when is_binary(Name), byte_size(Name) > 0, byte_size(Name) =< ?ERX_INSPECT_NAME_MAX ->
+    %% erx-seed: procfs-a-name-holding-a-slash-taken
     case binary:match(Name, <<"/">>) of
         nomatch -> resolved(length(Path) + 1, erx_schema:resolve_text(text(Path, Name)));
         _ -> error

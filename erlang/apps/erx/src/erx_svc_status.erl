@@ -101,6 +101,7 @@ line({line, Text}, Seen) ->
     case binary:split(Text, <<"\t">>) of
         [Name, Escaped] ->
             Valid = is_identifier(Name) andalso not is_map_key(Name, Seen)
+                %% erx-seed: svc-status-a-value-taken-without-the-field-escape-s
                 andalso element(1, erx_text:unescape_field(Escaped)) =:= ok,
             case Valid of
                 true -> {{Name, Escaped}, Seen#{Name => []}};

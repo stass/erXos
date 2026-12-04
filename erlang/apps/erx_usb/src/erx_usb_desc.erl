@@ -212,6 +212,7 @@ device_head_fields(_) ->
 total_length(<<?ERX_USB_CONFIGURATION_DESCRIPTOR_SIZE, ?ERX_USB_DESCRIPTOR_TYPE_CONFIGURATION, Total:16/little,
                _/binary>> = Bytes)
   when byte_size(Bytes) >= ?ERX_USB_CONFIGURATION_DESCRIPTOR_SIZE ->
+    %% erx-seed: usb-desc-wtotallength-left-unbounded
     check(Total =< ?ERX_USB_CONFIG_MAX, descriptor_too_long),
     check(Total >= ?ERX_USB_CONFIGURATION_DESCRIPTOR_SIZE, malformed_descriptor),
     Total;
@@ -269,6 +270,7 @@ interface(<<_, _, Number, Alternate, _Endpoints, Class, Subclass, Protocol, _/bi
 endpoint(_, #walk{current = none}) ->
     refuse(malformed_descriptor);
 endpoint(<<_, _, Address, Attributes, MaxPacket:16/little, Interval, _/binary>>, W) ->
+    %% erx-seed: usb-desc-an-endpoint-numbered-0-admitted
     check(Address band ?ERX_USB_ENDPOINT_NUMBER_MASK =/= 0, endpoint_zero),
     Endpoint = #{address => Address band (?ERX_USB_ENDPOINT_DIR_IN bor ?ERX_USB_ENDPOINT_NUMBER_MASK),
                  type => transfer_type(Attributes band ?ERX_USB_ENDPOINT_TYPE_MASK),
@@ -305,6 +307,7 @@ hub_fields(<<Length, ?ERX_USB_DESCRIPTOR_TYPE_HUB, Ports, Characteristics:16/lit
              _/binary>> = Bytes)
   when Length >= ?ERX_USB_HUB_DESCRIPTOR_HEAD, byte_size(Bytes) >= ?ERX_USB_HUB_DESCRIPTOR_HEAD ->
     check(Ports >= 1, malformed_descriptor),
+    %% erx-seed: usb-desc-a-hub-s-ports-left-unbounded
     check(Ports =< ?ERX_USB_HUB_PORTS_MAX, too_many_ports),
     #{ports => Ports, power_good => PowerGood,
       think_time => (Characteristics band ?ERX_USB_HUB_TT_THINK_MASK) bsr ?ERX_USB_HUB_TT_THINK_SHIFT};

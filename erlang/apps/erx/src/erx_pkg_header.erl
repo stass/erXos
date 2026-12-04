@@ -228,6 +228,7 @@ signed(Bytes, #{header_length := HeaderLength, key := Key, signature := Signatur
 decode_file(Length, Read) ->
     check(Length =< ?ERX_PKG_BYTES_MAX, {too_large, Length}),
     Want = min(Length, ?ERX_PKG_HEADER_MAX),
+    %% erx-seed: pkg-header-bytes-read
     check(byte_size(Read) >= Want, {header, short}),
     %% A copy, so a decoded string never keeps a longer read alive.
     Bytes = binary:copy(binary:part(Read, 0, Want)),
@@ -236,13 +237,17 @@ decode_file(Length, Read) ->
       tree_blocks := TreeBlocks, salt := Salt, root_hash := RootHash} =
         Header = reader_answer(erx_pkg_reader:header(View)),
     ImageOffset = block_boundary(HeaderLength),
+    %% erx-seed: pkg-header-image-boundary
     check(ImageOffset =< byte_size(Bytes), {header, short}),
     Padding = binary:part(Bytes, HeaderLength, ImageOffset - HeaderLength),
+    %% erx-seed: pkg-header-padding
     check(Padding =:= <<0:(byte_size(Padding) * 8)>>, {header, padding}),
     WantTree = erx_verity_tree:blocks(ImageBlocks),
+    %% erx-seed: pkg-header-tree-length
     check(TreeBlocks =:= WantTree, {header, {tree, TreeBlocks, WantTree}}),
     TreeOffset = ImageOffset + ImageBlocks * ?BLOCK,
     End = TreeOffset + TreeBlocks * ?BLOCK,
+    %% erx-seed: pkg-header-file-length
     check(Length =:= End, {length, Length, End}),
     Layout = #{image_offset => ImageOffset,
                image_length => ImageBlocks * ?BLOCK,
