@@ -410,6 +410,8 @@ conversation_runs_to_the_description_test_() ->
         ?assertEqual(#{id => 16#4345, rev => 6, firmware => <<"wl0: fake 7.45.0 FWID 01-0\n">>,
                        clm => <<"fake clm 1">>, cap => [<<"ap">>, <<"sta">>, <<"wme">>, <<"802.11d">>, <<"802.11h">>, <<"mfp">>],
                        mfp => false, address => {chip, <<2, 0, 0, 0, 0, 1>>}}, description(Chip, 100)),
+        %% The station is sent the description the process holds, once.
+        ?assertEqual([description(Chip, 100)], sent_descriptions()),
         Log = erx_bwfm_fake:log(Card),
         ?assertEqual([clm(2676)], [Clm || {clm, Clm} <- Log]),
         ?assertEqual([], [Bad || {bad, _} = Bad <- Log]),
@@ -604,7 +606,7 @@ files_are_read_once_each_test_() ->
             true = code:add_patha(filename:join(App, "ebin")),
             Host = host(cyw43455(#{})),
             _ = erlang:trace_pattern({file, read_file, 1}, true, [call_count]),
-            {ok, Chip} = erx_bwfm:start_link(#{facet => fun() -> {ok, facet(Test)} end, pace => ?PACE,
+            {ok, Chip} = erx_bwfm:start_link(#{facet => fun() -> {ok, facet(Test)} end, pace => ?PACE, station => self(),
                                                entropy => fun(6) -> <<1, 2, 3, 4, 5, 6>> end}),
             _ = description(Chip, 100),
             ?assertEqual({call_count, 3}, erlang:trace_info({file, read_file, 1}, call_count)),
@@ -725,6 +727,12 @@ ram_bytes({read, 1, _, Length, incr}) when Length > 4 -> Length;
 ram_bytes(_Step) -> 0.
 
 %% The chip process's description once the conversation ends, read from its state.
+%% The descriptions the chip process sent the station, the test process, so far.
+sent_descriptions() ->
+    receive {chip, Description} -> [Description | sent_descriptions()]
+    after 0 -> []
+    end.
+
 description(Chip, 0) -> error({no_description, Chip});
 description(Chip, Tries) ->
     State = sys:get_state(Chip),
@@ -772,7 +780,7 @@ lending(Test) ->
         Host = host(Card),
         process_flag(trap_exit, true),
         {ok, Chip} = erx_bwfm:start_link(#{facet => fun() -> {ok, facet(Self)} end, files => fun() -> {ok, files(70000)} end,
-                                           pace => ?PACE, offer_ms => ?OFFER_MS, lend => fun() -> Facet end,
+                                           pace => ?PACE, offer_ms => ?OFFER_MS, lend => fun() -> Facet end, station => Self,
                                            entropy => fun(6) -> <<1, 2, 3, 4, 5, 6>> end}),
         _ = description(Chip, 100),
         try
@@ -906,7 +914,7 @@ chip(Facet, Files) ->
 chip(Facet, Files, Lend) ->
     process_flag(trap_exit, true),
     {ok, Chip} = erx_bwfm:start_link(#{facet => Facet, files => fun() -> {ok, Files} end, pace => ?PACE,
-                                       lend => Lend,
+                                       lend => Lend, station => self(),
                                        entropy => fun(6) -> <<1, 2, 3, 4, 5, 6>> end}),
     Chip.
 

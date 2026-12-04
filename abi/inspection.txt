@@ -91,6 +91,23 @@ inspection 1
   # how many pairings failed for it; the list holds a reason only once one has.
   tuple bt_pair_failure @bt_pair_reason count
   list bt_pair_failures bt_pair_failure 14
+  # The WiFi chip (docs/design-wifi.md, "Control and inspection"): its id and
+  # revision, and its texts as the firmware sent them, cut at their first NUL,
+  # never UTF-8 checked: each sink escapes them. A count's reason is its tag's
+  # words, such as "sdpcm checksum", and the list holds a reason only once
+  # something has been counted for it.
+  integer wifi_chip_id 0 @bwfm_chip_id_mask
+  integer wifi_chip_rev 0 @bwfm_chip_rev_mask
+  text wifi_text @bwfm_text_bytes
+  list wifi_cap wifi_text 128
+  text wifi_address 17
+  atoms wifi_address_source chip random
+  text wifi_country 2
+  atoms wifi_radio up down
+  atoms wifi_radio_reason no_country
+  text wifi_count_reason 32
+  tuple wifi_count wifi_count_reason count
+  list wifi_counts wifi_count 64
   list urgency_counts count 64
   list proc_ids proc_id 1000
   tuple location module_name name arity file_name line_number
@@ -298,6 +315,24 @@ inspection 1
     attr identity bt_address reporters runtime visible all build all projections shell,host,proc,web
     attr level bt_bond_level reporters runtime visible all build all projections shell,host,proc,web
 
+  # The WiFi chip and its radio, reported by the runtime of the configured
+  # domain wifi: the chip and the radio from the station's view, the counts
+  # from the chip process's, since that process started (docs/design-wifi.md,
+  # "Control and inspection"). A country not yet set reads {error, unset}.
+  kind wifi
+    attr chip wifi_chip_id reporters runtime visible any build all projections shell,host,proc,web
+    attr revision wifi_chip_rev reporters runtime visible any build all projections shell,host,proc,web
+    attr firmware wifi_text reporters runtime visible any build all projections shell,host,proc,web
+    attr clm wifi_text reporters runtime visible any build all projections shell,host,proc,web
+    attr cap wifi_cap reporters runtime visible any build all projections shell,host,proc,web
+    attr mfp boolean reporters runtime visible any build all projections shell,host,proc,web
+    attr address wifi_address reporters runtime visible any build all projections shell,host,proc,web
+    attr address_source wifi_address_source reporters runtime visible any build all projections shell,host,proc,web
+    attr country wifi_country reporters runtime visible any build all projections shell,host,proc,web
+    attr radio wifi_radio reporters runtime visible any build all projections shell,host,proc,web
+    attr radio_reason wifi_radio_reason reporters runtime visible any build all projections shell,host,proc,web
+    attr counts wifi_counts reporters runtime visible all build all projections shell,host,proc,web
+
   # A CPU clock of the frequency service, erx_cpufreq, by its manifest name.
   kind cpu_clock
     attr cpus cpu_mask reporters service visible any build all projections shell,host,proc,web
@@ -419,6 +454,8 @@ inspection 1
   path bt_connection bt connections *bt_connection_id
   path listing bt bonds
   path bt_bond bt bonds *bt_bond_id
+  path wifi wifi
+    served_by wifi
   # The machine's devices, named as /dev names them; a device of role usb has
   # its stack's tree below it (docs/design-usb.md, "The root").
   path listing devices

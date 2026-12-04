@@ -785,11 +785,12 @@ its restart.
 
 ```text
 erx_wifi_sup  (one_for_all, intensity 0: restarts nothing)
- |- erx_bwfm            the chip process: the card through wifi_sdio,
- |                      SDPCM and BCDC, events, data frames, the medium
  |- erx_wifi_station    the station: the choice, the join machine with
  |                      the supplicant and SAE, the memory, the port,
- |                      what /proc shows
+ |                      what /proc shows; first, so the chip process
+ |                      finds it
+ |- erx_bwfm            the chip process: the card through wifi_sdio,
+ |                      SDPCM and BCDC, events, data frames, the medium
  |- erx_wifi_fs         the wifi tree: ctl
  |- erx_wifi_keys_dev   development builds only: the key holder, serving
                         wpa_admin to root's session
@@ -1160,9 +1161,9 @@ checks (`if_bwfm_sdio.c:1249`). Transmission takes at most the
 window between it and the next sequence number, at most 32 frames a list
 (`if_bwfm_sdio.c:1077-1093`).
 
-The process answers `erx_bwfm:counts/0` with every drop count of the
-bus and the mailbox's ready and halt bits counted, the source of the
-chip's counters at `/proc`.
+The process answers `erx_bwfm:counts/1` with every drop count of the
+bus and the medium and the mailbox's ready and halt bits counted, within
+the caller's wait, the source of the chip's counts at `/proc`.
 
 **The channel is the frame's kind.** `erx_bwfm_sdpcm` returns each frame,
 and each glom subframe by its own software header, tagged with its
@@ -2382,16 +2383,26 @@ secret, and none changes the holder's entries: those are `wpa_admin`'s
 ([Credentials](#credentials)).
 
 **What `/proc` shows.** The station reports three inspection paths,
-declared in `abi/inspection.txt` as machine paths with the station as
-their reporter, as the clock service reports `time`
-([design-time.md](design-time.md#what-proc-shows)), each attribute with
-its readers:
+declared in `abi/inspection.txt` as paths the configured domain `wifi`
+serves (`served_by wifi`), which the domain's runtime reports through
+`erx_wifi_records`, its collector, from the station's view and the chip
+process's counts, as the Bluetooth domain reports `bt`
+([design-live.md](design-live.md#the-proc-tree), "A path a configured
+domain serves"); each source is asked within a third of
+`inspect_agent_wait`. Each attribute has its readers:
 
 | Path | Every session reads (`visible any`) | Only the machine-wide scope reads (`visible all`) |
 | --- | --- | --- |
-| `wifi` | the chip (id, revision, firmware and CLM versions, `cap`, hardware address, country), the radio, the join machine's state, `want`, and the joined BSS with its SSID, channel, AKM, PMF and signal: what `ifconfig wlan0` shows any FreeBSD user | the reason of the last join's end and the counters by reason |
+| `wifi` | the chip (id, revision, firmware and CLM versions, `cap`, `mfp`, hardware address and its source, `chip` or `random`, country), the radio and why it is down, the join machine's state, `want`, and the joined BSS with its SSID, channel, AKM, PMF and signal: what `ifconfig wlan0` shows any FreeBSD user | the reason of the last join's end, the counters by reason, and the chip process's counts, `erx_bwfm:counts/1`'s, each reason as its tag's words (`sdpcm checksum`) |
 | `wifi scan` | each BSS's SSID, address, channel, signal, capabilities and elements: what `ifconfig wlan0 list scan` lists to any user, and anyone in range of the radio sees | each BSS's verdict ([Choosing a network](#choosing-a-network)) |
 | `wifi networks` | nothing | one record for each known network: its SSID, whether a block, a secret or both make it known, which secrets the holder has for it and never the secret, the SAE-only mark and its state, its priority, and its secret's hold and until when |
+
+Nothing stands in for a value the station does not have: before the
+chip's description has come each of the chip's attributes is
+`unknown`; while no country is set the country is the error `unset`,
+never a default, and the radio is `down` with the reason `no_country`;
+a source that misses its wait gives `{timeout, Wait}` and one not
+running `unknown`, for its own attributes alone.
 
 What a session may not read is what tells which networks the machine
 has secrets for and how its joins have failed: the verdicts, the saved

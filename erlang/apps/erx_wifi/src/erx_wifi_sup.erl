@@ -5,8 +5,9 @@
 -moduledoc """
 The WiFi application and its top supervisor (docs/design-wifi.md, "The WiFi
 domain"). The domain row's `-eval` starts the application, permanent, once init
-holds the ready answer's facets; the supervisor starts the chip process,
-erx_bwfm, which waits for its `wifi_sdio` facet in the registry.
+holds the ready answer's facets; the supervisor starts the station, erx_wifi_station,
+and then the chip process, erx_bwfm, which waits for its `wifi_sdio` facet in the
+registry and sends the station the chip's description, so the station runs first.
 
 The supervisor is one_for_all with intensity 0: it restarts nothing. The end of
 any of its processes ends it, so the permanent application stops and the domain
@@ -33,4 +34,5 @@ start_link() ->
 
 init([]) ->
     {ok, {#{strategy => one_for_all, intensity => 0, period => 1},
-          [#{id => erx_bwfm, start => {erx_bwfm, start_link, [#{}]}}]}}.
+          [#{id => erx_wifi_station, start => {erx_wifi_station, start_link, []}},
+           #{id => erx_bwfm, start => {erx_bwfm, start_link, [#{}]}}]}}.

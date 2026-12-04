@@ -395,6 +395,7 @@ scoped_machine_path([processes]) -> true;
 scoped_machine_path([time]) -> true;
 scoped_machine_path([cpufreq]) -> true;
 scoped_machine_path([cpufreq, _Clock]) -> true;
+scoped_machine_path([wifi]) -> true;
 scoped_machine_path(_Path) -> false.
 
 answer(true, Owner) -> {ok, Owner};

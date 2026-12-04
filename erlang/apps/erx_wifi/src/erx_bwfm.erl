@@ -70,13 +70,14 @@ service, paced by its row's restarts, is granted a new facet and attaches afresh
 
 -include("generated/erx_abi.hrl").
 
--export([start_link/1, counts/0]).
+-export([start_link/1, counts/0, counts/1]).
 -export([init/1, handle_continue/2, handle_call/3, handle_cast/2, handle_info/2]).
 
 -record(state, {
     facet :: fun(() -> {ok, pid()}),   % waits for the wifi_sdio facet in the registry
     files :: fun(() -> {ok, erx_bwfm_boot:files()} | {error, term()}),
     entropy :: fun((6) -> <<_:48>>),   % the random address's bytes
+    station :: pid() | atom(),         % where the chip's description goes
     pause :: erx_ladder:pause(),       % before the next attach of an absent peer
     %% Where the process is: attaching (the first, or the next after a pause), the
     %% bring-up waiting on its timer, or the firmware running over the bus.
@@ -102,19 +103,26 @@ function that answers `{ok, Facet}` once the registry holds the `wifi_sdio` face
 the firmware, NVRAM and CLM bytes (read from `priv` by default), `entropy`, a
 function that answers six random bytes (erx_bytes:entropy/1 by default), `lend`, a
 function that answers the `wlan0` facet or `undefined` (erx_facets:find/1 by default),
-`pace`, the pause's first wait and cap in ms, for the attach and the offer alike, and
-`offer_ms`, the offer's deadline (`wifi_offer_ms` by default).
+`pace`, the pause's first wait and cap in ms, for the attach and the offer alike,
+`offer_ms`, the offer's deadline (`wifi_offer_ms` by default), and `station`, where the
+chip's description goes (erx_wifi_station's registered name by default).
 """.
 -spec start_link(#{facet => fun(() -> {ok, pid()}), files => fun(() -> {ok, erx_bwfm_boot:files()} | {error, term()}),
                    entropy => fun((6) -> <<_:48>>), lend => fun(() -> pid() | undefined),
-                   pace => {pos_integer(), pos_integer()}, offer_ms => pos_integer()}) -> {ok, pid()}.
+                   pace => {pos_integer(), pos_integer()}, offer_ms => pos_integer(),
+                   station => pid() | atom()}) -> {ok, pid()}.
 start_link(Options) ->
     gen_server:start_link({local, ?MODULE}, ?MODULE, Options, []).
 
 -doc "What the bus and the medium dropped, each tagged reason with its count, and the data word's bits counted.".
 -spec counts() -> #{term() => pos_integer()}.
 counts() ->
-    gen_server:call(?MODULE, counts).
+    counts(5000).
+
+-doc "counts/0's answer within Wait milliseconds, or an exit as gen_server:call/3's.".
+-spec counts(timeout()) -> #{term() => pos_integer()}.
+counts(Wait) ->
+    gen_server:call(?MODULE, counts, Wait).
 
 init(Options) ->
     {First, Cap} = maps:get(pace, Options, {?ERX_WIFI_ATTACH_PAUSE_MS, ?ERX_WIFI_ATTACH_PAUSE_MAX_MS}),
@@ -124,6 +132,7 @@ init(Options) ->
     Find = maps:get(lend, Options, fun() -> erx_facets:find(wlan0) end),
     Lend = erx_bwfm_lend:new(#{pace => {First, Cap}, offer_ms => maps:get(offer_ms, Options, ?ERX_WIFI_OFFER_MS)}),
     {ok, #state{facet = Facet, files = Files, entropy = Entropy, find = Find, lend = Lend,
+                station = maps:get(station, Options, erx_wifi_station),
                 pause = erx_ladder:pause(First, Cap)},
      {continue, attach}}.
 
@@ -290,12 +299,15 @@ effect({reply, _Name, Answer}, {Requests, #state{talk = Talk} = State}) ->
 %% What the conversation answers carried out: each note logged, the firmware's text as
 %% one record of its bytes, unchanged, since the kernel log escapes them, the address
 %% with its source, a setting passed over with its status; then its next request kept
-%% for the core, the description held, or the end.
-talked(Notes, Next, Requests, State) ->
+%% for the core, the description held and sent to the station before wlan0 is offered,
+%% or the end. The station is a registered name, so a station not running ends the
+%% process (badarg) rather than leave /proc without its chip.
+talked(Notes, Next, Requests, #state{station = Station} = State) ->
     lists:foreach(fun note/1, Notes),
     case Next of
         {ask, Kind, Name, Buffer} -> {Requests ++ [{request, Kind, Name, Buffer}], State};
         {chip, #{address := {_Source, Mac}} = Description} ->
+            Station ! {chip, Description},
             {Requests, lend_step({chip, Mac}, State#state{chip = Description})};
         {fail, Why} -> throw({stop, Why})
     end.
