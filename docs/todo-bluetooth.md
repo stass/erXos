@@ -301,9 +301,15 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   reads every characteristic and subscribes to the notifying ones (its writes are answered Unlikely Error without an
   app), and has its Pairing Request answered Pairing Failed, Pairing Not Supported (a run before stage 4's pairing;
   with stage 4 `board_peer.py` wants that answer with no `btpair` window open, and the link kept up).
-  Still open on the board: the echo
-  through decision 7's planned `bleuart` service (the serial item above); a NUS write
-  and its notification answered by it; and pairing, which runs on the Pi 4's pairing card (`tools/erx pack
+  `bleuart` reaches `rc` through the login facet's `root_line` in the Bluetooth suite's `-bleuart` cell on QEMU,
+  where a Bumble central's NUS writes reach root's shell and its output comes back as notifications; the host tests
+  relay a client's bytes to its tty and the tty's output back over stand-ins for the serial handler, the line and
+  the tty (`test/host/erx_bleuart_test.rb`), and check `root_line` itself (`test/host/erx_login_test.rb`).
+  On the board, blew driven by `tools/ble_board_check.rb` passed every bleuart row (prompt and `echo`, `ps`, `top`
+  with Ctrl-C, reconnection) on build n2753-79b4f426a284.
+  Still open on the board: (a) that run's logs are not in erxos-history (its pi4/2026-11-25-pi-run-1 booted a build
+  without `bleuart`); (b) `test/bt/peer/bleuart_peer.py shell` over the dongle against a development card, which
+  has run only `absent`, on that older build; and (c) pairing, which runs on the Pi 4's pairing card (`tools/erx pack
   --bondcheck`, `BtDomain.pairing_card_manifest`), whose `bondcheck` answers a read on an unencrypted link
   Insufficient Authentication, with a phone and with a peer that starts pairing itself, as the Bumble peer's Pairing
   Request does (whether macOS starts pairing only at an Insufficient Authentication answer is unverified, and blew has
