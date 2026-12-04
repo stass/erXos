@@ -1678,7 +1678,7 @@ website's browser demo runs 0.1's image.
   isolation is hardened and reviewed only for the first release build; SSH's network-facing code, OTP's transport and authentication included, running in root's own session with root's authority, so a flaw in it reached before login is root's session ([design-ssh.md](design-ssh.md#stages), stage 1); root's session holding a read-only grant of the card's login keys (`login_keys`) for its first-boot import, so the keys are readable in a session beside the system domain, until the SSH domain of 0.3 removes the grant ([design-ssh.md](design-ssh.md#invariants), H8); the DMA handover
   evidence not recorded for the boards; and a host key made on a weak
   seed ([design-ssh.md](design-ssh.md#host-keys)) when a boot's seed is
-  the counter alone
+  short and its banner says `quality: low`
   ([TODO.md](../TODO.md)).
 
 **Exit criteria.** 0.1 is published without these of its criteria,

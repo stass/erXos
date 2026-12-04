@@ -372,9 +372,10 @@ OpenSSL's one seed path is `getrandom`, in musl, over the seam's
   bits, as from any operating system source. Whether the kernel's seed
   deserves that is reported by `entropy_quality`; a release build never
   runs on a weak seed. A development build on Fiasco leaves
-  `entropy_quality` unreported, and its banner names the `/chosen` seeds
-  it mixed or says it seeds from the counter alone; keys made on a
-  boot without a seed are as weak as the counter, which
+  `entropy_quality` unreported, and its banner names the seeds it mixed
+  and says `quality: low` when they give fewer than 32 bytes together,
+  the rule by which a release refuses; keys made on such a boot are as
+  weak as its seed, which
   [design-ssh.md](design-ssh.md#host-keys) records for the host key.
 * **Reseeding** follows OpenSSL's own intervals, each a call through the
   same path; on Fiasco each is a request to the root's generator

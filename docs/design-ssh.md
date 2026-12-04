@@ -335,11 +335,20 @@ The machine has one SSH host key, Ed25519, and offers only it.
   the host key facet, so this arrangement never reaches a release.
 
 Either way the key persists across reboots and updates and changes only
-at a fresh installation (S7). A key made on a boot whose seed is weak,
-as a development boot's on Fiasco is when its device tree carries no seed and its RNG200 gives none, is as
-guessable as that seed; the daemon logs `host key made on a weak seed`
-once at each start while it uses such a key, a residual recorded in
-`TODO.md`.
+at a fresh installation (S7). A key made on a boot whose seed is short
+is as guessable as that seed, and stays so after every later reboot. On
+Fiasco the seed is short when the sources other than the counter give
+fewer than 32 bytes together: in deterministic mode, which leaves out
+QEMU's seeds, and on a board whose firmware gives fewer than 32 bytes of
+seed and whose RNG200 fails. That boot's console then prints
+`erx: entropy: quality: low, ...`, by the same rule by which a release
+refuses the seed
+([design-fiasco.md](design-fiasco.md#the-call-table), the
+`erx_entropy_read` row). That line is the only signal: the daemon
+neither records nor reports the seed a key was made on, so a later
+boot's banner says nothing about an existing key, and a banner that
+names its sources does not certify that they gave strong entropy. It is
+a residual recorded in `TODO.md`.
 
 ### Logging in
 
@@ -393,9 +402,9 @@ machine's host key. Each requirement follows:
   the principal made at another server nor a login the SSH domain watched
   here earlier, in this boot or a past one, opens a session. Across boots
   the facet's cookies, 128 bits from the kernel's generator, do not repeat
-  while that generator is well seeded; on a weak seed, as on a Fiasco
-  boot whose device tree carries none, they are as guessable as the seed,
-  a residual recorded in `TODO.md`.
+  while that generator is well seeded; on a short seed, as on a boot
+  whose banner says `quality: low` ([Host keys](#host-keys)), they are as
+  guessable as the seed, a residual recorded in `TODO.md`.
 * **Binding to this machine.** An exchange whose host key is another
   host's answers `no_match`, so a signature made for any other server,
   whoever chose its cookie, opens nothing here.

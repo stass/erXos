@@ -18,7 +18,8 @@ require_relative '../fixtures/generated_tree'
 # board's included, hold fewer than 32 bytes prints the entropy line and the refusal and
 # ends the machine as ERX_FIASCO_END_UNSEEDED (off; the end path resets a trial boot), as
 # does a rule nobody set; a development image, a test root's
-# included, prints the line and goes on. Each seeded fault must change an answer.
+# included, prints the line and goes on. The line says "quality: low" whenever the seed
+# is short by the refusal's own rule. Each seeded fault must change an answer.
 class FiascoEntropyTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   DRIVER = 'test/fixtures/fiasco_entropy_driver.c'
@@ -29,7 +30,7 @@ class FiascoEntropyTest < Minitest::Test
   COUNTER = 'console erx: entropy: quality: low, from the counter alone'
   TIMED_OUT = "#{COUNTER}, since the RNG200 gave too few words within 100 ms".freeze
   REFUSED = 'console erx: entropy: refused: a release does not run without a seed'
-  KASLR = 'console erx: entropy: from /chosen/kaslr-seed (8 bytes) and the counter'
+  KASLR = 'console erx: entropy: quality: low, from /chosen/kaslr-seed (8 bytes) and the counter'
 
   # name => [requests, answers], each run by a driver of its own, as each is one boot.
   BOOTS = {
@@ -42,7 +43,7 @@ class FiascoEntropyTest < Minitest::Test
       [['rule release', 'init 32 8 none'],
        ['console erx: entropy: from /chosen/rng-seed (32 bytes), /chosen/kaslr-seed (8 bytes) and the counter', 'goes on']],
     'a release one byte short' =>
-      [['rule release', 'init 31 0 none'], ['console erx: entropy: from /chosen/rng-seed (31 bytes) and the counter', REFUSED, 'seeds erased',
+      [['rule release', 'init 31 0 none'], ['console erx: entropy: quality: low, from /chosen/rng-seed (31 bytes) and the counter', REFUSED, 'seeds erased',
                                                'end off']],
     'a release with 32 bytes from /chosen together' =>
       [['rule release', 'init 24 8 none'],
@@ -79,7 +80,8 @@ class FiascoEntropyTest < Minitest::Test
     'the release minimum one byte high' => [LINE, 'board_bytes < ERX_ENTROPY_SEED_MIN', 'board_bytes <= ERX_ENTROPY_SEED_MIN'],
     'the board read only when /chosen holds no seed' =>
       [LINE, 'seed_bytes(chosen->length) < ERX_ENTROPY_SEED_MIN', 'seed_bytes(chosen->length) == 0'],
-    'the board\'s words not counted' => [LINE, 'board == ERX_BOARD_READ ? ERX_RNG200_SEED_BYTES : 0', '((void)board, 0)']
+    'the board\'s words not counted' => [LINE, 'board == ERX_BOARD_READ ? ERX_RNG200_SEED_BYTES : 0', '((void)board, 0)'],
+    'quality: low only on the counter alone' => [LINE, 'if (erx_entropy_short(seeded, board))', 'if (left == 0)']
   }.freeze
 
   def setup

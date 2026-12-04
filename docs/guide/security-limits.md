@@ -101,10 +101,16 @@ or read on it.
   ([design-ssh.md](../design-ssh.md#roots-login-keys-on-the-medium),
   H8). Until then the keys are only as sound as the storage domain that
   reads the card's file and serves them.
-* **The host key may be weak.** When a boot's random seed is only a
-  counter, as on a Raspberry Pi 4 whose firmware gives none, the host key
-  made at the first boot is as guessable as that seed. The SSH daemon logs
-  `host key made on a weak seed` when it happens
+* **The host key may be weak.** When a boot's random seed is short,
+  fewer than 32 bytes from every source but the counter together, the
+  host key made during that boot is as guessable as that seed, and stays
+  so after every reboot. That happens in deterministic mode and on a
+  board whose firmware gives fewer than 32 bytes of seed and whose RNG200
+  fails. The boot console then prints `erx: entropy: quality: low, ...`;
+  look for it on the boot that makes the key. The SSH daemon neither
+  records nor reports the seed a key was made on, so a later boot's
+  banner says nothing about an existing key, and a banner that names its
+  sources does not certify strong entropy
   ([design-ssh.md](../design-ssh.md#host-keys);
   [TODO item](../todo-session.md#security-residuals)).
 * **A flood of unauthenticated SSH connections can refuse others.** It

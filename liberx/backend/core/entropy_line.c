@@ -17,11 +17,15 @@
  * Neither accelerator has the random-number instruction, so a boot that mixed no seed
  * starts from the counter alone, and anyone who can guess its timing can guess every
  * byte: that line says so, and why when the board's generator failed. The other lines
- * name each source that went in and its length. None judges a source, so the machine
- * page's entropy quality stays unreported; a release counts only the bytes.
+ * name each source that went in and its length. A line whose sources are short by the
+ * rule a release refuses on (erx_entropy_short) says "quality: low"; that rule counts
+ * only bytes and judges no source, so a line without it certifies nothing, and the
+ * machine page's entropy quality stays unreported.
  */
-#define LINE_COUNTER	"erx: entropy: quality: low, from the counter alone"
-#define LINE_FROM	"erx: entropy: from "
+#define LINE_START	"erx: entropy: "
+#define LINE_LOW	"quality: low, "
+#define LINE_COUNTER	"from the counter alone"
+#define LINE_FROM	"from "
 #define LINE_BOARD	"the RNG200"
 #define LINE_LAST	" bytes) and the counter\n"
 
@@ -30,7 +34,7 @@ _Static_assert(ERX_DT_SEED_MAX <= 9999 && ERX_RNG200_SEED_BYTES <= 9999, "a leng
 
 static size_t	line_append(char *, size_t, const char *);
 static size_t	line_append_decimal(char *, size_t, size_t);
-static size_t	line_counter(char *, erx_board_seed_t);
+static size_t	line_counter(char *, size_t, erx_board_seed_t);
 static size_t	line_source(char *, size_t, const char *, size_t, size_t);
 static size_t	seed_bytes(const size_t length[ERX_DT_SEEDS]);
 
@@ -44,9 +48,12 @@ erx_entropy_line(char line[ERX_ENTROPY_LINE_MAX], const erx_rng_seeded_t *seeded
 
 	for (size_t seed = 0; seed < ERX_DT_SEEDS; seed++)
 		left += seeded->length[seed] != 0;
+	used = line_append(line, 0, LINE_START);
+	if (erx_entropy_short(seeded, board))
+		used = line_append(line, used, LINE_LOW);
 	if (left == 0)
-		return (line_counter(line, board));
-	used = line_append(line, 0, LINE_FROM);
+		return (line_counter(line, used, board));
+	used = line_append(line, used, LINE_FROM);
 	for (size_t seed = 0; seed < ERX_DT_SEEDS; seed++) {
 		if (seeded->length[seed] == 0)
 			continue;
@@ -100,22 +107,22 @@ line_source(char *line, size_t used, const char *name, size_t bytes, size_t left
 	return (line_append(line, used, left == 0 ? LINE_LAST : " bytes), "));
 }
 
-/* The line of a boot in which nothing but the counter went in, and why the board gave nothing. */
+/* The rest of the line of a boot in which nothing but the counter went in, and why the board gave nothing. */
 static size_t
-line_counter(char *line, erx_board_seed_t board)
+line_counter(char *line, size_t used, erx_board_seed_t board)
 {
 	switch (board) {
 	case ERX_BOARD_TIMED_OUT:
-		return (line_append(line, 0, LINE_COUNTER ", since " LINE_BOARD " gave too few words within 100 ms\n"));
+		return (line_append(line, used, LINE_COUNTER ", since " LINE_BOARD " gave too few words within 100 ms\n"));
 	case ERX_BOARD_UNREADABLE:
-		return (line_append(line, 0, LINE_COUNTER ", since " LINE_BOARD " could not be read\n"));
+		return (line_append(line, used, LINE_COUNTER ", since " LINE_BOARD " could not be read\n"));
 	case ERX_BOARD_REPEATED:
-		return (line_append(line, 0, LINE_COUNTER ", since " LINE_BOARD "'s words repeated\n"));
+		return (line_append(line, used, LINE_COUNTER ", since " LINE_BOARD "'s words repeated\n"));
 	case ERX_BOARD_NONE:
 	case ERX_BOARD_READ:	/* its words went in, so the line names them instead */
 		break;
 	}
-	return (line_append(line, 0, LINE_COUNTER "\n"));
+	return (line_append(line, used, LINE_COUNTER "\n"));
 }
 
 /* Appends text to the line's used bytes, as much as fits, and returns the bytes used. */

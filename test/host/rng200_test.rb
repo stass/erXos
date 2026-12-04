@@ -112,10 +112,10 @@ class Rng200Test < Minitest::Test
       'line 0 0 unreadable' => 'line erx: entropy: quality: low, from the counter alone, since the RNG200 could not be read',
       'line 0 0 repeated' => 'line erx: entropy: quality: low, from the counter alone, since the RNG200\'s words repeated',
       # A repeated read counts nothing, so the line names /chosen's short seed alone.
-      'line 0 8 repeated' => 'line erx: entropy: from /chosen/kaslr-seed (8 bytes) and the counter',
+      'line 0 8 repeated' => 'line erx: entropy: quality: low, from /chosen/kaslr-seed (8 bytes) and the counter',
       'line 32 8 none' => 'line erx: entropy: from /chosen/rng-seed (32 bytes), /chosen/kaslr-seed (8 bytes) and the counter',
       'line 1024 0 none' => 'line erx: entropy: from /chosen/rng-seed (1024 bytes) and the counter',
-      'line 0 8 none' => 'line erx: entropy: from /chosen/kaslr-seed (8 bytes) and the counter',
+      'line 0 8 none' => 'line erx: entropy: quality: low, from /chosen/kaslr-seed (8 bytes) and the counter',
       # Every source that went in is named: /chosen's short seeds, then the board's words.
       'line 0 8 read' => 'line erx: entropy: from /chosen/kaslr-seed (8 bytes), the RNG200 (32 bytes) and the counter',
       'line 24 8 read' =>

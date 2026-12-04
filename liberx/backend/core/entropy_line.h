@@ -60,8 +60,9 @@ typedef enum erx_board_seed {
 
 /*
  * Writes the line for the seeds seeded mixed and the board's words when board is
- * ERX_BOARD_READ, or, when nothing went in, for why the board gave nothing;
- * newline-terminated, not NUL-terminated. Returns its bytes.
+ * ERX_BOARD_READ, or, when nothing went in, for why the board gave nothing; it says
+ * "quality: low" exactly when erx_entropy_short holds. Newline-terminated, not
+ * NUL-terminated. Returns its bytes.
  */
 size_t	erx_entropy_line(char line[ERX_ENTROPY_LINE_MAX], const erx_rng_seeded_t *seeded,
 	    erx_board_seed_t board);

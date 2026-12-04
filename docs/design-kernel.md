@@ -6725,8 +6725,9 @@ takes as a cold start ([design-time.md](design-time.md#steps)).
   ([design.md](design.md#dependencies)); the generator around them is
   the C17 core `kernel/core/rng.c`.
 * **Seed.** At boot, `/chosen/rng-seed` and `/chosen/kaslr-seed` where
-  the firmware wrote them; when it wrote neither, 32 bytes from the
-  board's random generator where the platform layer drives one
+  the firmware wrote them; when they hold fewer than 32 bytes together,
+  the least a release runs on, 32 bytes from the board's random
+  generator where the platform layer drives one
   ([design-platforms.md](design-platforms.md#entropy-sources)), for which
   it waits at most 100 ms; and counter jitter. Each source is mixed on
   its own and hashes within one chunk: `rng-seed` is 32 bytes under QEMU,
@@ -6753,7 +6754,7 @@ Its quality:
 
 | Quality | When | Then |
 | --- | --- | --- |
-| `good` | the boot seed came from `rng-seed` or the board's generator, or a holder of `ENTROPY` on the root resource has passed `ERX_ENTROPY_CREDIT` to `erx_entropy_add` with bytes from a source its configuration trusts | normal operation |
+| `good` | the boot's seeds, `rng-seed`, `kaslr-seed` and the board generator's read, gave at least 32 bytes together, or a holder of `ENTROPY` on the root resource has passed `ERX_ENTROPY_CREDIT` to `erx_entropy_add` with bytes from a source its configuration trusts | normal operation |
 | `weak` | neither | the banner says so; a release build stops the boot, because every space's keys and placement would come from a weak seed, and a development build continues |
 | `fixed` | deterministic mode, which release builds refuse | the seed is a constant, and the banner says so |
 

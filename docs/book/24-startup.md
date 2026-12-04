@@ -844,10 +844,12 @@ Either way the root task seeds its generator in step 5 of section
 24.2.2, prints a line naming each source that went in, and erases its
 own record of the seeds once its threads run.
 
-What if the counter is the only source? A development build prints
-`erx: entropy: quality: low, from the counter alone` and goes on. A
-release build counts the bytes that went in from sources other than
-the counter, and with fewer than 32 prints
+What if the seeds are short? When the sources other than the counter
+give fewer than 32 bytes together, the line starts with `quality: low`,
+as `erx: entropy: quality: low, from the counter alone` does when the
+counter is the only source, and a development build goes on. A
+release build counts the same bytes by the same rule, and with fewer
+than 32 prints
 `erx: entropy: refused: a release does not run without a seed` and
 powers off before any domain starts, so no domain makes a key from a
 guessable seed. It powers off rather than resets, since every boot of
