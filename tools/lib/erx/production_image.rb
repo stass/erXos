@@ -1044,7 +1044,7 @@ module Erx
       # The root's entropy line (liberx/backend/core/entropy_line.c), by what its generator
       # mixed: QEMU virt's tree carries /chosen's rng-seed and kaslr-seed, unless deterministic
       # mode's dtb-randomness=off leaves them out (Qemu::MACHINES), and a boot without them
-      # starts from the counter alone, since the tree names no RNG200. A boot that pins neither takes any seeded line or that one.
+      # starts from the counter alone, since the tree names no RNG200. A boot that pins neither takes any line from seeds of 32 bytes or more, or that one.
       ENTROPY_SEEDED = %r{\Aerx: entropy: from /chosen/rng-seed \([1-9][0-9]* bytes\), /chosen/kaslr-seed \([1-9][0-9]* bytes\) and the counter\r?\n\z}n
       ENTROPY_COUNTER = /\Aerx: entropy: quality: low, from the counter alone\r?\n\z/n
       ENTROPY = { seeded: ENTROPY_SEEDED, counter: ENTROPY_COUNTER, either: Regexp.union(%r{\Aerx: entropy: from /chosen/[ -~]* and the counter\r?\n\z}n, ENTROPY_COUNTER) }.freeze

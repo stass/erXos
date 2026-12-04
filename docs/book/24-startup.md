@@ -845,7 +845,7 @@ Either way the root task seeds its generator in step 5 of section
 own record of the seeds once its threads run.
 
 What if the seeds are short? When the sources other than the counter
-give fewer than 32 bytes together, the line starts with `quality: low`,
+give fewer than 32 bytes together, the line says `quality: low`,
 as `erx: entropy: quality: low, from the counter alone` does when the
 counter is the only source, and a development build goes on. A
 release build counts the same bytes by the same rule, and with fewer

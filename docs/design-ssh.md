@@ -338,9 +338,10 @@ Either way the key persists across reboots and updates and changes only
 at a fresh installation (S7). A key made on a boot whose seed is short
 is as guessable as that seed, and stays so after every later reboot. On
 Fiasco the seed is short when the sources other than the counter give
-fewer than 32 bytes together: in deterministic mode, which leaves out
-QEMU's seeds, and on a board whose firmware gives fewer than 32 bytes of
-seed and whose RNG200 fails. That boot's console then prints
+fewer than 32 bytes together, for example in deterministic mode, which
+leaves out QEMU's seeds, under QEMU's `raspi4b` model, whose RNG200 the
+root never reads, and on a board whose firmware gives fewer than 32
+bytes of seed and whose RNG200 fails. That boot's console then prints
 `erx: entropy: quality: low, ...`, by the same rule by which a release
 refuses the seed
 ([design-fiasco.md](design-fiasco.md#the-call-table), the

@@ -461,14 +461,16 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   others. It refuses; it admits no one.
 * [Low] SSH on a weak seed ([design-ssh.md](design-ssh.md#host-keys)):
   on a boot whose seed is short, fewer than 32 bytes from every source but
-  the counter together (`erx_entropy_short`, which also makes the boot
-  console print `erx: entropy: quality: low, ...`: deterministic mode, and a
-  board whose firmware gives fewer than 32 bytes of seed and whose RNG200
-  fails), a host key made during that boot is as guessable as the seed and
-  stays so after reboot, and the login facet's cookies are
+  the counter together (`erx_entropy_short`), a host key made during that
+  boot is as guessable as the seed and stays so after reboot, and the login
+  facet's cookies are
   only as unique across boots as the seed, so a key login that a
   compromised SSH domain recorded opens a session again on a later boot
   whose generator repeats that cookie, as a deterministic-mode boot does.
+  Such a boot's console prints `erx: entropy: quality: low, ...`; it
+  happens, for example, in deterministic mode, under QEMU's `raspi4b`
+  model, and on a board whose firmware gives fewer than 32 bytes of seed
+  and whose RNG200 fails.
   The daemon neither records nor reports a key's creation seed, so only
   the banner of the boot that made the key tells; a later boot's banner
   says nothing about an existing key. Release builds refuse a short seed.

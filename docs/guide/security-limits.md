@@ -104,9 +104,9 @@ or read on it.
 * **The host key may be weak.** When a boot's random seed is short,
   fewer than 32 bytes from every source but the counter together, the
   host key made during that boot is as guessable as that seed, and stays
-  so after every reboot. That happens in deterministic mode and on a
-  board whose firmware gives fewer than 32 bytes of seed and whose RNG200
-  fails. The boot console then prints `erx: entropy: quality: low, ...`;
+  so after every reboot. That happens, for example, in deterministic
+  mode, under QEMU's `raspi4b` model, and on a board whose firmware gives
+  fewer than 32 bytes of seed and whose RNG200 fails. The boot console then prints `erx: entropy: quality: low, ...`;
   look for it on the boot that makes the key. The SSH daemon neither
   records nor reports the seed a key was made on, so a later boot's
   banner says nothing about an existing key, and a banner that names its
