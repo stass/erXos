@@ -111,23 +111,23 @@ the_firmwares_abort_ends_the_scan_aborted_test() ->
     ?assertMatch({[{indicate, {scan_end, Ref, aborted}}], _}, next({escan_result, ?ABORT, {1, []}}, M1)).
 
 %% A status that is neither success, partial nor abort is no evidence of an end: its
-%% records pass, it is counted by its number, and the scan goes on.
+%% records pass, it is counted by its name, and the scan goes on.
 an_unknown_status_is_counted_and_the_scan_goes_on_test() ->
     {Ref, M1} = scanning(),
     {Other, M2} = next({escan_result, 5, {1, [bss(1)]}}, M1),
     ?assertEqual([{indicate, {scan_result, Ref, bss(1)}}], Other),
-    ?assertEqual(#{{escan_status, 5} => 1}, erx_bwfm_mlme:counts(M2)),
+    ?assertEqual(#{{escan_status, no_ack} => 1}, erx_bwfm_mlme:counts(M2)),
     ?assertMatch({[{indicate, {scan_end, Ref, ok}}], _}, next({escan_result, ?SUCCESS, {1, []}}, M2)).
 
-%% A firmware that sends arbitrary statuses grows the counts by at most a byte's worth:
-%% a status past a byte is counted as `other`, an event's and a refusal's alike.
-statuses_past_a_byte_are_counted_as_other_test() ->
+%% A firmware that sends arbitrary statuses cannot grow the counts: a status bwfm.txt
+%% does not name is counted as `other`, and a refusal by its request alone.
+unnamed_statuses_are_counted_as_other_test() ->
     {_Ref, M1} = scanning(),
-    {_, M2} = feed_all([{escan_result, Status, {1, []}} || Status <- [255, 256, 70000, 16#ffffffff]], M1),
-    ?assertEqual(#{{escan_status, 255} => 1, {escan_status, other} => 3}, erx_bwfm_mlme:counts(M2)),
+    {_, M2} = feed_all([{escan_result, Status, {1, []}} || Status <- [14, 17, 255, 16#ffffffff]], M1),
+    ?assertEqual(#{{escan_status, other} => 4}, erx_bwfm_mlme:counts(M2)),
     {_, M3} = feed_all([{escan_result, ?SUCCESS, {1, []}}, {request, {scan, make_ref(), #{ssids => []}}},
                         {reply, {error, -16#7fffffff}}], M2),
-    ?assertMatch(#{{escan_refused, other} := 1}, erx_bwfm_mlme:counts(M3)).
+    ?assertMatch(#{escan_refused := 1}, erx_bwfm_mlme:counts(M3)).
 
 %% Another sync id's results and data the decoder refused reach no scan.
 other_sync_ids_and_refused_data_are_dropped_test() ->
@@ -144,7 +144,7 @@ a_refused_escan_ends_the_scan_aborted_at_once_test() ->
     {Refused, M2} = next({reply, {error, -4}}, M1),
     ?assertEqual([{indicate, {scan_end, Ref, aborted}}], Refused),
     ?assertEqual({[], done, M2}, erx_bwfm_mlme:next(deadline, ?SCAN_MS, M2)),
-    ?assertEqual(#{{escan_refused, -4} => 1}, erx_bwfm_mlme:counts(M2)).
+    ?assertEqual(#{escan_refused => 1}, erx_bwfm_mlme:counts(M2)).
 
 %%% The deadline
 

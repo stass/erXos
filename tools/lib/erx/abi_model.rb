@@ -183,7 +183,7 @@ module Erx
                    signal_set fault errno termios service command unit prefix wait].freeze
       # What a prefixed file may declare: the kinds whose every generated name
       # begins with the name declared.
-      PREFIXED_KINDS = %w[limit layout].freeze
+      PREFIXED_KINDS = %w[limit enum layout].freeze
       # A capability alternative's keywords (Contracts.parse_capability).
       CAPABILITY_ANY = 'any'
       CAPABILITY_NULL = 'null'
@@ -413,7 +413,8 @@ module Erx
       # chokepoint that refuses the prefix's generated names outside their owners
       # sees every name of the file, and a name added without it is refused here
       # rather than missed there (abi/formats/bwfm.txt). Such a file holds only
-      # limits and layouts, whose generated names all begin with the declared name.
+      # limits, enums and layouts, whose generated names all hold the declared name
+      # (an enum's guard macro as ERX_IS_NAME).
       def validate_prefixes(declarations)
         declarations.group_by { |declaration| declaration.line.path }.each_value do |file|
           prefixes = file.select { |declaration| declaration.kind == 'prefix' }
@@ -426,7 +427,7 @@ module Erx
           file.each do |declaration|
             next if declaration.kind == 'prefix'
             unless PREFIXED_KINDS.include?(declaration.kind)
-              declaration.fail!("a prefixed file declares only #{PREFIXED_KINDS.join(' and ')}")
+              declaration.fail!("a prefixed file declares only #{PREFIXED_KINDS.join(', ')}")
             end
             next if declaration.args.first.to_s.start_with?(prefix)
 

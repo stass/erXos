@@ -162,15 +162,27 @@ the_counts_hold_the_station_s_test() ->
         record(station(#{counts => #{bss_dropped => 936}}), {ok, {self(), #{{ind_dropped, scan_result} => 4}}}),
     ?assertEqual({runtime, {ok, [{<<"bss_dropped">>, 936}, {<<"ind_dropped scan_result">>, 4}]}}, Counts).
 
-%% The seam's core counts a firmware status by its number (erx_bwfm_mlme's counted/1), so a
-%% count's tag may end in an integer or `other`; /proc/wifi still answers, the number as
-%% its decimal words.
-a_firmware_status_count_reads_as_its_number_test() ->
-    Chip = #{{escan_status, 5} => 1, {escan_refused, -4} => 2, {abort_refused, other} => 3},
+%% The seam's core counts a firmware status by its name; /proc/wifi shows the names.
+a_firmware_status_count_reads_as_its_name_test() ->
+    Chip = #{{escan_status, no_ack} => 1, escan_refused => 2, {escan_status, other} => 3},
     #{attrs := #{counts := Counts}} = record(station(#{counts => #{}}), {ok, {self(), Chip}}),
-    ?assertEqual({runtime, {ok, [{<<"abort_refused other">>, 3}, {<<"escan_refused -4">>, 2},
-                                 {<<"escan_status 5">>, 1}]}},
+    ?assertEqual({runtime, {ok, [{<<"escan_refused">>, 2}, {<<"escan_status no_ack">>, 1},
+                                 {<<"escan_status other">>, 3}]}},
                  Counts).
+
+%% However many distinct statuses the firmware sends, in events and in refusals, the
+%% seam's core keeps few enough count keys for /proc/wifi's list to hold them all.
+any_firmware_statuses_fit_the_wifi_record_test() ->
+    Refusals = [[{request, {scan, make_ref(), #{ssids => []}}}, {reply, {error, -Status}}]
+                || Status <- lists:seq(1, 100)],
+    Events = [{escan_result, Status, {101, []}} || Status <- lists:seq(9, 200)],
+    Inputs = [{request, {credit, ?ERX_WIFI_IND_CREDIT}}] ++ lists:append(Refusals)
+             ++ [{request, {scan, make_ref(), #{ssids => []}}}, {reply, {ok, <<>>}} | Events],
+    Mlme = lists:foldl(fun(Input, M) -> {_, done, Next} = erx_bwfm_mlme:next(Input, 0, M), Next end,
+                       erx_bwfm_mlme:new(), Inputs),
+    #{attrs := #{counts := Counts}} =
+        record(station(#{counts => #{}}), {ok, {self(), erx_bwfm_mlme:counts(Mlme)}}),
+    ?assertMatch({runtime, {ok, [_ | _]}}, Counts).
 
 %% Before the first scan `wifi scan` is an empty listing.
 an_empty_listing_before_a_scan_test() ->

@@ -1401,7 +1401,7 @@ firmware does both:
 | --- | --- | --- |
 | `{chip, Chip}` | none: the device's description, sent once, before any other indication | the bring-up's reads: chip id and revision, the firmware's and the CLM's version strings, `cap`'s words, whether `mfp` answered, and `wlan0`'s address ([The chip](#the-chip), "The address") |
 | `started`, `{start_refused, Status}` | | `country` and `up` answered; or `country` refused, the interface left down ([The country](#the-country)) |
-| `{scan_result, Ref, Bss}`, `{scan_end, Ref, ok \| aborted \| timeout}` | MLME-SCAN.confirm | escan result events carrying the kept sync id: status 8, partial, carries records, possibly none; 0, success, ends the scan `ok`; 4, abort, ends it `aborted` (`bwfmreg.h:736-751`), where OpenBSD, which ends a scan only on success, ignores an abort while scanning (`bwfm.c:2616-2633`); any other status is counted by its number and the scan goes on, since a status erXos does not know is no evidence of an end; an escan the firmware refuses ends `aborted` at once; `timeout` is the chip process's own (below) |
+| `{scan_result, Ref, Bss}`, `{scan_end, Ref, ok \| aborted \| timeout}` | MLME-SCAN.confirm | escan result events carrying the kept sync id: status 8, partial, carries records, possibly none; 0, success, ends the scan `ok`; 4, abort, ends it `aborted` (`bwfmreg.h:736-751`), where OpenBSD, which ends a scan only on success, ignores an abort while scanning (`bwfm.c:2616-2633`); any other status is counted by its name and the scan goes on, since a status erXos does not know is no evidence of an end; an escan the firmware refuses ends `aborted` at once; `timeout` is the chip process's own (below) |
 | `{connect_confirm, Ref, {ok, Sent} \| {failed, Status}}` | MLME-ASSOCIATE.confirm | the join's outcome and link-up events, for the BSS's address; `Sent` is the elements the firmware put in its association request, read from `assoc_info` and `assoc_req_ies` as brcmfmac reads them (`cfg80211.c:6494-6531`) |
 | `{auth_request, Ref}` | the request for external authentication | the firmware's external-authentication request event, for the BSS's address |
 | `{auth_frame, Ref, Frame}`, `{auth_tx, Ref, ok \| failed}` | MLME-AUTHENTICATE's frames | the received-frame event from that BSS; the transmit status of the kept packet id |
@@ -1483,11 +1483,12 @@ whose escan still waits behind the chip process's earlier requests has
 nothing to abort, and its escan is withdrawn instead. A firmware
 that never ends a scan costs one scan, not the radio.
 
-A status word of the firmware's, an event's or a refused request's, is
-counted by its number while it fits in a byte, which holds every
-status the firmware defines (`bwfmreg.h:736-752`), and as `other`
-past it, so a firmware that sends arbitrary statuses cannot grow the
-counts without bound.
+The counts' keys are a closed set, so a firmware that sends arbitrary
+statuses cannot grow them past the list `/proc/wifi` shows: an
+event's status is counted by its name in `bwfmreg.h:736-752`
+(`escan_status no_networks`), a number not named there as `other`,
+and a refused escan or abort by its request alone (`escan_refused`),
+since no source erXos reads names a control reply's statuses.
 
 Sync ids are the escan's 16 bits (`bwfmreg.h:565`). The chip process
 takes them in turn, skipping 0, which is the abort's and never a
@@ -2570,7 +2571,7 @@ domain serves"); each source is asked within a third of
 
 | Path | Every session reads (`visible any`) | Only the machine-wide scope reads (`visible all`) |
 | --- | --- | --- |
-| `wifi` | the chip (id, revision, firmware and CLM versions, `cap`, `mfp`, country), the radio and why it is down (`no_firmware`, `no_country`, `starting` or `country_refused`), the join machine's state, `want`, and the joined BSS with its SSID, channel, AKM, PMF and signal: what `ifconfig wlan0` shows any FreeBSD user | `wlan0`'s hardware address and its source, `chip` or `random`; the reason of the last join's end, the counters by reason, `bss_dropped` among them, and the chip process's counts, `ind_dropped` among them, `erx_bwfm:counts/1`'s, each reason as its tag's words (`sdpcm checksum`), a firmware status as its number (`escan_status 5`) |
+| `wifi` | the chip (id, revision, firmware and CLM versions, `cap`, `mfp`, country), the radio and why it is down (`no_firmware`, `no_country`, `starting` or `country_refused`), the join machine's state, `want`, and the joined BSS with its SSID, channel, AKM, PMF and signal: what `ifconfig wlan0` shows any FreeBSD user | `wlan0`'s hardware address and its source, `chip` or `random`; the reason of the last join's end, the counters by reason, `bss_dropped` among them, and the chip process's counts, `ind_dropped` among them, `erx_bwfm:counts/1`'s, each reason as its tag's words (`sdpcm checksum`), a firmware status as its name (`escan_status no_networks`) |
 | `wifi scan` | a listing, one record for each BSS of the table keyed by its address, `hw_address`, as `bt connections` lists its records ([design-bluetooth.md](design-bluetooth.md#inspection)): its SSID, text of at most 32 bytes; its channel, signal and noise in dBm, beacon interval, capability bits and rates; and its elements, the element bytes as the access point sent them, at most what one BSS record of `bwfm_bss_info_max` (2,048 bytes) holds: what `ifconfig wlan0 list scan` lists to any user, and anyone in range of the radio sees | each BSS's verdict ([Choosing a network](#choosing-a-network)) |
 | `wifi networks` | nothing | one record for each known network: its SSID, whether a block, a secret or both make it known, which secrets the holder has for it and never the secret, the SAE-only mark and its state, its priority, and its secret's hold and until when |
 

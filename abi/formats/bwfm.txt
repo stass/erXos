@@ -388,12 +388,28 @@ layout bwfm_event_frame packed_be 1 72
   field address u8 48 count 6
   padding 54 18
 limit bwfm_user_subtype_event u16 1
-# The statuses of an escan_result event the chip process names: success ends the scan,
-# abort ends it aborted, partial carries results (reg:736-752). Any other is counted by
-# its number (docs/design-wifi.md, "The seam to the station").
-limit bwfm_event_status_success u32 0
-limit bwfm_event_status_abort u32 4
-limit bwfm_event_status_partial u32 8
+# The statuses of an event (reg:736-752): of an escan_result, success ends the scan,
+# abort ends it aborted and partial carries results; any other is counted by its name,
+# and a number not named here as `other`, so a firmware's statuses cannot grow the
+# counts (docs/design-wifi.md, "The seam to the station"). quiet_11h is the header's
+# 11HQUIET, whose name starts with a digit.
+enum bwfm_event_status u32
+  value success 0
+  value fail 1
+  value timeout 2
+  value no_networks 3
+  value abort 4
+  value no_ack 5
+  value unsolicited 6
+  value attempt 7
+  value partial 8
+  value newscan 9
+  value newassoc 10
+  value quiet_11h 11
+  value suppress 12
+  value nochans 13
+  value cs_abort 15
+  value error 16
 
 # The escan request in the one form the pinned firmware takes: it refuses scan_ver, so
 # its parameters are version 0's, 72 bytes, which the request itself numbers version 1

@@ -207,15 +207,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   same set is unreachable from the tree. When W3 gives `ssid` its grammar,
   the parser produces every `erx_wifi_sta:command()` and the station alone
   answers `enotsup`.
-* [Medium] WiFi, the chip process's counts can outgrow `/proc/wifi`'s list
-  (`erlang/apps/erx_wifi/src/erx_bwfm_mlme.erl` counted/1; `abi/inspection.txt`
-  `list wifi_counts wifi_count 64`): the seam's core counts `escan_status`,
-  `escan_refused` and `abort_refused` by the firmware's status number, up to 257
-  keys each, so a firmware that reports more than about 60 distinct statuses makes
-  the `wifi` record fail its schema and `/proc/wifi` answer `failed` as a whole
-  until the domain restarts. Make the key set closed and small by construction
-  (the statuses `bwfmreg.h` names by number, any other as `other`), or derive the
-  list's bound from the producers' key sets.
 * [Low] WiFi, `eio` for definite refusals: `country` with the radio down for
   `no_firmware` answers `eio` (`erx_wifi_sta.erl`, ctl/4 and the `no_firmware`
   event), and docs/design-wifi.md's errno table gives `ssid` while the radio is

@@ -148,10 +148,8 @@ chip_counts() ->
         Chip -> {Chip, erx_bwfm:counts(?WAIT)}
     end.
 
-%% A count's tag as words: atoms, and the firmware status numbers the seam's core counts by
-%% (erx_bwfm_mlme's counted/1, `escan_status 5`), in decimal.
+%% A count's tag as words (`escan_status no_networks`).
 words(Reason) when is_atom(Reason) -> atom_to_binary(Reason);
-words(Status) when is_integer(Status) -> integer_to_binary(Status);
 words({Layer, Reason}) -> <<(words(Layer))/binary, " ", (words(Reason))/binary>>.
 
 %% The record of a scanned BSS with its verdict, keyed by its address in colon form.

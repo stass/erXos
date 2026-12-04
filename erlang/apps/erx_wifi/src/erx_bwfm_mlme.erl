@@ -29,7 +29,7 @@ each with the chip process's monotonic time in ms when it is handed over.
   counted as `scan_ssids`, so no escan outgrows a control frame.
 * An escan_result event carrying the kept sync id gives a `scan_result` for each
   of its records, then by its status: success ends the scan `ok`, abort ends it
-  `aborted`, partial carries on, and any other status is counted by its number
+  `aborted`, partial carries on, and any other status is counted by its name
   and the scan carries on, since a status not known here is no evidence of an
   end. An event of any other sync id, the abort's echo among them, is dropped
   as `unexpected_event`, and data erx_bwfm_bss refused is counted by its reason,
@@ -48,10 +48,12 @@ each with the chip process's monotonic time in ms when it is handed over.
 
 Each scan is answered by exactly one `scan_end`, which forgets its sync id.
 
-The firmware's status words are counted by their number while they fit in a
-byte, signed for a control reply's and unsigned for an event's, which holds every
-status the firmware defines, and as `other` past it, so a firmware that sends
-arbitrary statuses cannot grow the counts without bound.
+The counts' keys are a closed set, so a firmware that sends arbitrary statuses
+cannot grow them past what /proc/wifi lists: an event's status is counted by its
+name in bwfm.txt's `bwfm_event_status` (`{escan_status, no_networks}`), any number
+it does not name as `other`, and a refused escan or abort by its request alone
+(`escan_refused`, `abort_refused`), since no source names a control reply's
+statuses.
 
 Credit: the core starts with none; the station grants `wifi_ind_credit` units
 when the chip process first describes itself and returns spent ones with
@@ -185,14 +187,14 @@ answered(up, {error, Status}, _Mlme) ->
     throw({stop, {control, up, Status}});
 answered({escan, _Id}, {ok, _}, Mlme) ->
     {[], Mlme};
-answered({escan, Id}, {error, Status}, #mlme{scan = #scan{id = Id}} = Mlme) ->
-    finish(aborted, count({escan_refused, counted(Status)}, Mlme));
-answered({escan, _Ended}, {error, Status}, Mlme) ->
-    {[], count({escan_refused, counted(Status)}, Mlme)};
+answered({escan, Id}, {error, _Status}, #mlme{scan = #scan{id = Id}} = Mlme) ->
+    finish(aborted, count(escan_refused, Mlme));
+answered({escan, _Ended}, {error, _Status}, Mlme) ->
+    {[], count(escan_refused, Mlme)};
 answered(abort, {ok, _}, Mlme) ->
     {[], Mlme};
-answered(abort, {error, Status}, Mlme) ->
-    {[], count({abort_refused, counted(Status)}, Mlme)}.
+answered(abort, {error, _Status}, Mlme) ->
+    {[], count(abort_refused, Mlme)}.
 
 %% The kept scan's results, each spending a unit of credit or dropped without one.
 results(Records, Mlme) ->
@@ -212,7 +214,7 @@ ended(?ERX_BWFM_EVENT_STATUS_ABORT, Mlme) ->
 ended(?ERX_BWFM_EVENT_STATUS_PARTIAL, Mlme) ->
     {[], Mlme};
 ended(Status, Mlme) ->
-    {[], count({escan_status, counted(Status)}, Mlme)}.
+    {[], count({escan_status, status_name(Status)}, Mlme)}.
 
 %%% The deadline
 
@@ -276,9 +278,12 @@ escan(Id, Channels, Ssids) ->
 ssid(Ssid) ->
     #{length => byte_size(Ssid), ssid => <<Ssid/binary, 0:((32 - byte_size(Ssid)) * 8)>>}.
 
-%% A firmware status as a count names it: its number while it fits in a byte, else `other`.
-counted(Status) when Status >= -128, Status =< 255 -> Status;
-counted(_Status) -> other.
+%% An event's status as a count names it: its name in bwfm_event_status, else `other`.
+status_name(Status) ->
+    case lists:keyfind(Status, 2, ?ERX_BWFM_EVENT_STATUS_MEMBERS) of
+        {Name, Status} -> Name;
+        false -> other
+    end.
 
 count(Reason, #mlme{counts = Counts} = Mlme) ->
     Mlme#mlme{counts = maps:update_with(Reason, fun(N) -> N + 1 end, 1, Counts)}.
