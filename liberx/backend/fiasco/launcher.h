@@ -10,6 +10,7 @@
 
 #include "erx/cdefs.h"
 #include "erx/pack.h"
+#include "liberx/backend/fiasco/thread_offsets.h"
 
 /* The archive's entry at this path, or ERX_EINVAL. */
 int	erx_fiasco_launcher_find(const erx_pack_view_t *view, const char *path, uint32_t *entry) ERX_WARN_UNUSED_RESULT;
@@ -30,10 +31,11 @@ int	erx_fiasco_launch_start(uint64_t task, uint64_t pc, uint64_t argument) ERX_W
 
 /*
  * Writes the starting registers erx_thread_create reads into the calling thread's
- * public UTCB: pc, argument in the first register, everything else 0.
- * erx_fiasco_launch_start does this before its create.
+ * public UTCB: pc, and args in the argument registers erx_task_main receives,
+ * everything else 0. erx_fiasco_launch_start does this, with its argument first and
+ * the rest 0, before its create.
  */
-void	erx_fiasco_launch_set_registers(uint64_t pc, uint64_t argument);
+void	erx_fiasco_launch_set_registers(uint64_t pc, const uint64_t args[static ERX_FIASCO_START_ARGS]);
 
 /*
  * Waits for the task to end, by a stop or a fault, and takes its status. Its pages

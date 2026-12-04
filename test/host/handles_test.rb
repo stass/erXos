@@ -92,6 +92,12 @@ class HandlesTest < Minitest::Test
     'the admission loop going on past a refusal' => [ADMIT_LOOP, ADMIT_LOOP.sub(' && status == ERX_OK', ''),
                                                      'a request whose first two arguments are refused answered ' \
                                                      'otherwise than the first\'s'],
+  # The root's own budget set keyed on the budget a space is charged to, not on the caller being the root.
+  'the root budget set given by the budget charged' => [
+    'erx_kind_default_mask(caller_root(facts) ? ERX_KIND_FIASCO_ROOT_BUDGET :',
+    'erx_kind_default_mask(facts->budget == 0 ? ERX_KIND_FIASCO_ROOT_BUDGET :',
+    "a task's ERX_CAP_SELF charged to the root's budget is not that budget with ALLOC alone"
+  ],
     'the null value admitted where the field does not admit it' => [
       "\tif (value == ERX_CAP_NULL && field->null) {\n", "\tif (value == ERX_CAP_NULL) {\n",
       'ERX_CAP_NULL was admitted where the field does not admit it'

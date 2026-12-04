@@ -245,7 +245,7 @@ case_first_thread_handle(void)
 	if (result == ERX_OK)
 		result = erx_image_map(space, 0, program_entry, &pc);
 	if (result == ERX_OK) {
-		erx_fiasco_launch_set_registers(pc, MODE_YIELD);
+		erx_fiasco_launch_set_registers(pc, (const uint64_t[ERX_FIASCO_START_ARGS]){ MODE_YIELD });
 		result = erx_thread_create(ERX_CAP_SELF, space, 0, ERX_THREAD_CLASS_WORKER, &thread);
 	}
 	/* Each step's answer, said in order, against what it must be. */

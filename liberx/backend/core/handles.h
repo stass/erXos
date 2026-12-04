@@ -142,7 +142,8 @@ typedef struct erx_backend_admit_plan {
  * threads live. An own thread's handle is thread_base plus its index (the backend's
  * wire gives both), and threads_live has a bit for each of threads indices. Each record
  * is its index plus one, 0 for the root's own space and budget, which have none, and
- * for no home group.
+ * for no home group. space is 0 for the root alone, the one fact that names it; budget
+ * is 0 also for a task the root charges to its own budget.
  */
 typedef struct erx_backend_admit_facts {
 	uint32_t	space;		/* its space's record */

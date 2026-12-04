@@ -1046,12 +1046,17 @@ case_admission_reserved(void)
 	check(ADMIT(&a, takes_group, false, ERX_CAP_SELF, &out) == ERX_EINVAL, "a home group was admitted with none", 0);
 	a.facts.budget = 0;
 	check(ADMIT(&a, takes_budget, false, ERX_CAP_SELF, &out) == ERX_OK &&
-	    admitted_is(&out, ERX_BACKEND_NAMED_ROOT_BUDGET, ERX_K_BUDGET, 0, 0, ROOT_BUDGET),
-	    "ERX_CAP_SELF charged to the root's budget is not that budget", 0);
+	    admitted_is(&out, ERX_BACKEND_NAMED_ROOT_BUDGET, ERX_K_BUDGET, 0, 0, OWN_BUDGET),
+	    "a task's ERX_CAP_SELF charged to the root's budget is not that budget with ALLOC alone", 0);
+	check(ADMIT(&a, takes_budget_spaces, false, ERX_CAP_SELF, &out) == ERX_ERIGHTS,
+	    "a task charged to the root's budget carried the root's ERX_HR_SPACES", 0);
 	a.facts.space = 0;
 	check(ADMIT(&a, takes_space, false, ERX_CAP_SELF, &out) == ERX_OK &&
 	    admitted_is(&out, ERX_BACKEND_NAMED_ROOT_SPACE, ERX_K_SPACE, 0, 0,
 	    ERX_HR_MAP | ERX_HR_THREADS | ERX_HR_CAPS | ERX_HR_STOP), "the root's ERX_CAP_SELF is not its own space", 0);
+	check(ADMIT(&a, takes_budget_spaces, false, ERX_CAP_SELF, &out) == ERX_OK &&
+	    admitted_is(&out, ERX_BACKEND_NAMED_ROOT_BUDGET, ERX_K_BUDGET, 0, 0, ROOT_BUDGET),
+	    "the root's ERX_CAP_SELF is not its own budget with the root's set", 0);
 	close_tables(&a.objects, &a.handles);
 }
 

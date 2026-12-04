@@ -31,6 +31,13 @@
 #define MODE_CARVE	20	/* carves through a budget entry without CARVE and one without SPACES: ends with the checks it missed */
 #define MODE_MASK	UINT64_C(0xff)
 #define SLOT_SHIFT	8u
+/*
+ * The argument register that holds the budget the root passed a task that makes spaces
+ * (MODE_CREATOR, MODE_SHRINK, MODE_RIGHTS) with ALLOC and SPACES, or that also carves
+ * (MODE_MAKER) with CARVE too: a test task's own budget, ERX_CAP_SELF, carries ALLOC alone, which only
+ * the root's exceeds (docs/design-fiasco.md, "Reserved values").
+ */
+#define BUDGET_ARG	1u
 /* MODE_CLOCK's second handle, above the first at SLOT_SHIFT. */
 #define CLOCK_OTHER_SHIFT	32u
 /* Where MODE_CLOCK reserves a page to map the time page. */
@@ -120,7 +127,8 @@
 /*
  * MODE_MAKER's argument: the handle of the slice of the program's entry the root passed
  * it. Its child reports under MAKER_LABEL, its second program, MODE_RINGER, under
- * RINGER_LABEL, and the budget it carves from its own holds MAKER_PAGES as guarantee and cap.
+ * RINGER_LABEL, and the budget it carves from the one the root passed it (BUDGET_ARG) holds
+ * MAKER_PAGES as guarantee and cap.
  */
 #define MAKER_SLICE_SHIFT	8u
 #define MAKER_LABEL	UINT64_C(7)

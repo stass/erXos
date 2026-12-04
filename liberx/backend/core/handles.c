@@ -30,6 +30,7 @@ static int	field_admit(const erx_backend_grow_table_t *, const erx_backend_handl
 		    const erx_backend_admit_field_t *, uint64_t, erx_backend_admitted_t *);
 static int	reserved_admit(const erx_backend_admit_facts_t *, const erx_backend_admit_alternative_t *, uint64_t,
 		    erx_backend_admitted_t *);
+static bool	caller_root(const erx_backend_admit_facts_t *);
 static int	entry_admit(const erx_backend_grow_table_t *, const erx_backend_handles_t *, const erx_backend_admit_field_t *,
 		    uint64_t, erx_backend_admitted_t *);
 static int	handle_lookup(const erx_backend_grow_table_t *, const erx_backend_handles_t *, uint64_t,
@@ -280,8 +281,9 @@ field_admit(const erx_backend_grow_table_t *objects, const erx_backend_handles_t
  * ERX_CAP_SELF names the own space, the own budget or the home group, and
  * ERX_CAP_SELF_THREAD and an own thread's handle a thread, each with the rights its
  * kind carries: reserved_space and reserved_thread, as on erXos's kernel, and the
- * wire's fiasco_own_budget (a record's, ALLOC alone) or fiasco_root_budget (the root's
- * own), fiasco_home_group and fiasco_own_thread. NOT_RESERVED for any other value, and for every value on a type that
+ * wire's fiasco_own_budget (in a task, ALLOC alone, whichever budget the task is charged
+ * to) or fiasco_root_budget (in the root alone: caller_root), fiasco_home_group and
+ * fiasco_own_thread. NOT_RESERVED for any other value, and for every value on a type that
  * gives none a meaning, ERX_BACKEND_TYPE_ANY's included; ERX_EINVAL for a home group or
  * an own thread that is not there; then ERX_ERIGHTS for a right the alternative needs
  * that the value lacks.
@@ -297,21 +299,17 @@ reserved_admit(const erx_backend_admit_facts_t *facts, const erx_backend_admit_a
 	case ERX_K_SPACE:
 		if (value != ERX_CAP_SELF)
 			return (NOT_RESERVED);
-		argument->named = facts->space == 0 ? ERX_BACKEND_NAMED_ROOT_SPACE : ERX_BACKEND_NAMED_RECORD;
-		argument->index = facts->space == 0 ? 0 : facts->space - 1;
+		argument->named = caller_root(facts) ? ERX_BACKEND_NAMED_ROOT_SPACE : ERX_BACKEND_NAMED_RECORD;
+		argument->index = caller_root(facts) ? 0 : facts->space - 1;
 		argument->rights = erx_kind_default_mask(ERX_KIND_RESERVED_SPACE);
 		break;
 	case ERX_K_BUDGET:
 		if (value != ERX_CAP_SELF)
 			return (NOT_RESERVED);
-		if (facts->budget == 0) {
-			argument->named = ERX_BACKEND_NAMED_ROOT_BUDGET;
-			argument->rights = erx_kind_default_mask(ERX_KIND_FIASCO_ROOT_BUDGET);
-			break;
-		}
-		argument->named = ERX_BACKEND_NAMED_RECORD;
-		argument->index = facts->budget - 1;
-		argument->rights = erx_kind_default_mask(ERX_KIND_FIASCO_OWN_BUDGET);
+		argument->named = facts->budget == 0 ? ERX_BACKEND_NAMED_ROOT_BUDGET : ERX_BACKEND_NAMED_RECORD;
+		argument->index = facts->budget == 0 ? 0 : facts->budget - 1;
+		argument->rights = erx_kind_default_mask(caller_root(facts) ? ERX_KIND_FIASCO_ROOT_BUDGET :
+		    ERX_KIND_FIASCO_OWN_BUDGET);
 		break;
 	case ERX_K_GROUP:
 		if (value != ERX_CAP_SELF)
@@ -340,6 +338,18 @@ reserved_admit(const erx_backend_admit_facts_t *facts, const erx_backend_admit_a
 		return (NOT_RESERVED);
 	}
 	return (rights_hold(argument->rights, alternative->rights) ? ERX_OK : ERX_ERIGHTS);
+}
+
+/*
+ * Whether the caller is the root: the one fact that decides what a reserved value
+ * carries beyond a task's. Only the root's space has no record (object_facts refuses
+ * a task without one), so the budget a space is charged to never decides it: a task
+ * the root charges to its own budget is a task.
+ */
+static bool
+caller_root(const erx_backend_admit_facts_t *facts)
+{
+	return (facts->space == 0);
 }
 
 /* An entry of the caller's table, through the one lookup with the field's types and rights. */

@@ -104,14 +104,15 @@ erx_fiasco_launch_make(uint32_t entry, uint32_t flags, uint64_t *task, uint64_t 
 }
 
 void
-erx_fiasco_launch_set_registers(uint64_t pc, uint64_t argument)
+erx_fiasco_launch_set_registers(uint64_t pc, const uint64_t args[static ERX_FIASCO_START_ARGS])
 {
 	erx_fiasco_start_t start = { 0 };
 	const uint64_t *const words = (const uint64_t *)(const void *)&start;
 	erx_utcb_t *const utcb = erx_utcb_self();
 
 	start.regs.pc = pc;
-	start.regs.gpr[0] = argument;
+	for (size_t arg = 0; arg < ERX_FIASCO_START_ARGS; arg++)
+		start.regs.gpr[arg] = args[arg];
 	for (size_t word = 0; word < sizeof(start) / sizeof(uint64_t); word++)
 		atomic_store_explicit(&utcb->mr[word], words[word], memory_order_relaxed);
 }
@@ -123,7 +124,7 @@ erx_fiasco_launch_start(uint64_t task, uint64_t pc, uint64_t argument)
 	int64_t ignored;
 	int status;
 
-	erx_fiasco_launch_set_registers(pc, argument);
+	erx_fiasco_launch_set_registers(pc, (const uint64_t[ERX_FIASCO_START_ARGS]){ argument });
 	status = erx_thread_create(ERX_CAP_SELF, task, 0, ERX_THREAD_CLASS_WORKER, &thread);
 	if (status == ERX_OK)
 		status = erx_thread_start(thread);

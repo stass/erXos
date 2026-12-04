@@ -57,6 +57,8 @@ handle_close(uint64_t handle)
 #define SETTLE_NS	UINT64_C(200000000)
 /* The handle table of each task the root makes. */
 #define TASK_CAP_LIMIT	64u
+/* A task_budget's guarantee and cap, room for MODE_MAKER's carve of MAKER_PAGES. */
+#define TASK_BUDGET_PAGES	(4 * MAKER_PAGES)
 /* Each case's labels and statuses, so a record shows which space and which stop it came from. */
 #define REVOKE_LABEL	UINT64_C(0x5e0000000000a000)
 #define REVOKE_STATUS	77
@@ -79,6 +81,8 @@ static uint64_t program_pc;
 
 static void	item_put(size_t, uint64_t, uint32_t, bool);
 static uint64_t	item_word(size_t, size_t);
+static bool	task_budget(uint64_t, uint32_t, uint64_t *, uint64_t *);
+static int64_t	task_finish(uint64_t, uint64_t, uint64_t);
 
 static void
 say(const char *text)
@@ -137,17 +141,6 @@ task_make(uint64_t *space, uint64_t addr, uint64_t pages)
 {
 	return (erx_fiasco_launch_make(program_entry, 0, space, &program_pc) == ERX_OK &&
 	    erx_vm_reserve(*space, addr, pages * PAGE, ERX_VM_FIXED | ERX_VM_NOREPLACE, NULL) == ERX_OK);
-}
-
-static int64_t
-task_finish(uint64_t space, uint64_t argument)
-{
-	int64_t status = INT64_MIN;
-
-	if (erx_fiasco_launch_start(space, program_pc, argument) != ERX_OK ||
-	    erx_fiasco_task_join_until(space, erx_fiasco_clock_ns() + WAIT_NS, &status) != ERX_OK)
-		return (INT64_MIN);
-	return (status);
 }
 
 /* A task the case does not start: stopped and joined, so nothing of it remains. */
@@ -272,7 +265,7 @@ case_between_tasks(void)
 	passed = passed && task_make(&writer, SHARED_ADDR, SHARED_PAGES) &&
 	    erx_vm_map(writer, SHARED_ADDR, SHARED_PAGES * PAGE, mem, 0, ERX_PROT_RW) == ERX_OK &&
 	    handle_close(mem) == ERX_OK;
-	writer_status = task_finish(writer, MODE_WRITER);
+	writer_status = task_finish(writer, MODE_WRITER, ERX_CAP_NULL);
 	say_count("writer_status", (uint64_t)writer_status);
 	passed = passed && writer_status == 0;
 	after_writer = erx_fiasco_vm_free_pages();
@@ -280,7 +273,7 @@ case_between_tasks(void)
 	say_count("pages_expected", reader_cost + object_cost);
 	passed = passed && before - after_writer == reader_cost + object_cost;
 	say_case("writer_released", passed);
-	passed = passed && task_finish(reader, MODE_READER) == 0 && erx_fiasco_vm_free_pages() == before;
+	passed = passed && task_finish(reader, MODE_READER, ERX_CAP_NULL) == 0 && erx_fiasco_vm_free_pages() == before;
 	say_case("between_tasks", passed);
 }
 
@@ -463,15 +456,15 @@ static void
 case_created(void)
 {
 	const uint64_t before = erx_fiasco_vm_free_pages();
-	uint64_t space = 0, other = 0, slice = 0, thread = 0;
+	uint64_t space = 0, other = 0, slice = 0, thread = 0, budget = ERX_CAP_NULL, held = ERX_CAP_NULL;
 	int64_t status = INT64_MIN, other_status = INT64_MIN;
 	bool passed = erx_image_slice(ERX_CAP_SELF, 0, program_entry, 1, &slice) == ERX_OK &&
 	    erx_fiasco_launch_make(program_entry, 0, &other, &program_pc) == ERX_OK;
 
 	if (passed) {
-		erx_fiasco_launch_set_registers(program_pc, FIRST_TAG << SLOT_SHIFT | MODE_FIRST);
+		erx_fiasco_launch_set_registers(program_pc, (const uint64_t[ERX_FIASCO_START_ARGS]){ FIRST_TAG << SLOT_SHIFT | MODE_FIRST });
 		passed = erx_thread_create(ERX_CAP_SELF, other, 0, ERX_THREAD_CLASS_WORKER, &thread) == ERX_OK &&
-		    erx_fiasco_launch_make(program_entry, 0, &space, &program_pc) == ERX_OK;
+		    erx_fiasco_launch_make(program_entry, 0, &space, &program_pc) == ERX_OK && task_budget(space, ERX_HR_SPACES, &budget, &held);
 	}
 	if (passed) {
 		item_put(0, slice, ERX_HR_READ | ERX_HR_MAP, false);
@@ -480,7 +473,7 @@ case_created(void)
 	}
 	if (passed)
 		status = task_finish(space, MODE_CREATOR | item_word(0, 1) << CREATOR_SLICE_SHIFT |
-		    (uint64_t)program_entry << CREATOR_ENTRY_SHIFT | thread << CREATOR_THREAD_SHIFT);
+		    (uint64_t)program_entry << CREATOR_ENTRY_SHIFT | thread << CREATOR_THREAD_SHIFT, held);
 	else if (space != 0)
 		task_drop(space);
 	if (thread != 0 && erx_thread_start(thread) == ERX_OK)
@@ -489,7 +482,8 @@ case_created(void)
 		task_drop(other);
 	say_count("created_status", (uint64_t)status);
 	say_count("created_other_status", (uint64_t)other_status);
-	passed = (slice == 0 || handle_close(slice) == ERX_OK) && passed;
+	passed = (slice == 0 || handle_close(slice) == ERX_OK) && (budget == ERX_CAP_NULL || handle_close(budget) == ERX_OK) &&
+	    passed;
 	say_case("created", passed && status == 0 && other_status == FIRST_STATUS &&
 	    erx_fiasco_vm_free_pages() == before);
 }
@@ -572,15 +566,37 @@ case_stop_steps(void)
 	    erx_fiasco_vm_free_pages() == before);
 }
 
-/* Starts the first thread of a task the launcher made, in group, at the program's entry with the argument. */
+/*
+ * Starts the first thread of a task the launcher made, in group, at the program's entry
+ * with the argument, and with budget, the value of a task_budget or ERX_CAP_NULL, at BUDGET_ARG.
+ */
 static bool
-group_start(uint64_t space, uint64_t group, uint64_t argument)
+group_start(uint64_t space, uint64_t group, uint64_t argument, uint64_t budget)
 {
 	uint64_t thread;
 
-	erx_fiasco_launch_set_registers(program_pc, argument);
+	erx_fiasco_launch_set_registers(program_pc,
+	    (const uint64_t[ERX_FIASCO_START_ARGS]){ [0] = argument, [BUDGET_ARG] = budget });
 	return (erx_thread_create(ERX_CAP_SELF, space, group, ERX_THREAD_CLASS_WORKER, &thread) == ERX_OK &&
 	    erx_thread_start(thread) == ERX_OK);
+}
+
+/*
+ * Runs a task the launcher made to its end, its first thread started with argument and
+ * budget (group_start), and takes its status; INT64_MIN when it does not start or does
+ * not end within WAIT_NS, and then the task is stopped, so nothing of it remains.
+ */
+static int64_t
+task_finish(uint64_t space, uint64_t argument, uint64_t budget)
+{
+	int64_t status = INT64_MIN;
+
+	if (!group_start(space, ERX_CAP_NULL, argument, budget) ||
+	    erx_fiasco_task_join_until(space, erx_fiasco_clock_ns() + WAIT_NS, &status) != ERX_OK) {
+		task_drop(space);
+		return (INT64_MIN);
+	}
+	return (status);
 }
 
 /*
@@ -610,7 +626,7 @@ case_groups(void)
 	    erx_thread_create(ERX_CAP_SELF, ERX_CAP_SELF, second, ERX_THREAD_CLASS_WORKER, &thread) == ERX_ENOTSUP &&
 	    erx_object_destroy(own) == ERX_ENOTSUP && erx_object_destroy(second) == ERX_OK;
 	if (passed && erx_fiasco_launch_make(program_entry, 0, &space, &program_pc) == ERX_OK) {
-		if (!group_start(space, domain, MODE_GROUP))
+		if (!group_start(space, domain, MODE_GROUP, ERX_CAP_NULL))
 			task_drop(space);
 		else if (erx_fiasco_task_join_until(space, erx_fiasco_clock_ns() + WAIT_NS, &status) != ERX_OK)
 			status = INT64_MIN;
@@ -638,7 +654,7 @@ case_first_thread(void)
 		say_case("first_thread", false);
 		return;
 	}
-	erx_fiasco_launch_set_registers(program_pc, FIRST_TAG << SLOT_SHIFT | MODE_FIRST);
+	erx_fiasco_launch_set_registers(program_pc, (const uint64_t[ERX_FIASCO_START_ARGS]){ FIRST_TAG << SLOT_SHIFT | MODE_FIRST });
 	if (erx_thread_create(ERX_CAP_SELF, space, 0, ERX_THREAD_CLASS_WORKER, &thread) != ERX_OK ||
 	    erx_thread_create(ERX_CAP_SELF, space, 0, ERX_THREAD_CLASS_WORKER, &refused) != ERX_ENOTSUP ||
 	    erx_thread_start(thread) != ERX_OK) {
@@ -809,6 +825,24 @@ item_passed(size_t item, uint32_t rights)
 }
 
 /*
+ * A budget the root carves from its own for a task that makes spaces or carves, and
+ * passes into space with ALLOC and rights, those the task's mode needs beyond it: a test
+ * task's own budget carries ALLOC alone (BUDGET_ARG in modes.h). held is its value in the task's table, a young entry's;
+ * the case closes budget, the root's handle, once the task has ended.
+ */
+static bool
+task_budget(uint64_t space, uint32_t rights, uint64_t *budget, uint64_t *held)
+{
+	if (erx_budget_create(ERX_CAP_SELF, ERX_BUDGET_WALL, TASK_BUDGET_PAGES, TASK_BUDGET_PAGES, budget) != ERX_OK)
+		return (false);
+	item_put(0, *budget, ERX_HR_ALLOC | rights, false);
+	if (erx_cap_pass(ERX_CAP_SELF, space, 1) != ERX_OK || !item_typed(0, ERX_K_BUDGET, ERX_HR_ALLOC | rights))
+		return (false);
+	*held = item_word(0, 1);
+	return (true);
+}
+
+/*
  * Whether a pass into task of one item naming handle, its descriptor naming the type
  * the handle must have (a checked pass) or else setting a bit no descriptor defines, is
  * refused with status and leaves the item as written.
@@ -876,7 +910,7 @@ case_passing(void)
 
 	passed = handle_close(mem) == ERX_OK && passed;
 	if (task != 0)
-		status = task_finish(task, MODE_HOLDER | held << SLOT_SHIFT);
+		status = task_finish(task, MODE_HOLDER | held << SLOT_SHIFT, ERX_CAP_NULL);
 	if (small != 0)
 		task_drop(small);
 	say_count("holder_status", (uint64_t)status);
@@ -926,7 +960,7 @@ case_doorbells(void)
 	passed = passed && erx_cap_pass(ERX_CAP_SELF, task, 2) == ERX_OK &&
 	    erx_msg_item_desc_type_get(item_word(0, 0)) == ERX_K_IRQ && erx_msg_item_desc_type_get(item_word(1, 0)) == ERX_K_IRQ;
 	argument = MODE_BELL | (item_word(0, 1) & HANDLE_MASK) << BELL_SHIFT | (item_word(1, 1) & HANDLE_MASK) << BACK_SHIFT;
-	if (passed && group_start(task, domain, argument)) {
+	if (passed && group_start(task, domain, argument, ERX_CAP_NULL)) {
 		if (erx_fiasco_task_join_until(task, erx_fiasco_clock_ns() + WAIT_NS, &status) != ERX_OK)
 			status = INT64_MIN;
 	} else if (task != 0) {
@@ -957,14 +991,14 @@ static void
 case_made(void)
 {
 	const uint64_t before = erx_fiasco_vm_free_pages();
-	uint64_t domain = ERX_CAP_NULL, slice = ERX_CAP_NULL, task = 0;
+	uint64_t domain = ERX_CAP_NULL, slice = ERX_CAP_NULL, budget = ERX_CAP_NULL, task = 0, held = ERX_CAP_NULL;
 	int64_t status = INT64_MIN;
 	bool passed = erx_group_create(ERX_CAP_SELF, 0, &domain) == ERX_OK && erx_image_slice(ERX_CAP_SELF, 0, program_entry, 1, &slice) == ERX_OK &&
-	    erx_fiasco_launch_make(program_entry, 0, &task, &program_pc) == ERX_OK;
+	    erx_fiasco_launch_make(program_entry, 0, &task, &program_pc) == ERX_OK && task_budget(task, ERX_HR_SPACES | ERX_HR_CARVE, &budget, &held);
 
 	item_put(0, slice, ERX_HR_READ | ERX_HR_MAP, false);
 	passed = passed && erx_cap_pass(ERX_CAP_SELF, task, 1) == ERX_OK;
-	if (passed && group_start(task, domain, MODE_MAKER | (item_word(0, 1) & HANDLE_MASK) << MAKER_SLICE_SHIFT)) {
+	if (passed && group_start(task, domain, MODE_MAKER | (item_word(0, 1) & HANDLE_MASK) << MAKER_SLICE_SHIFT, held)) {
 		if (erx_fiasco_task_join_until(task, erx_fiasco_clock_ns() + MADE_WAIT_NS, &status) != ERX_OK)
 			status = INT64_MIN;
 	} else if (task != 0) {
@@ -972,7 +1006,7 @@ case_made(void)
 	}
 	say_count("made_status", (uint64_t)status);
 	passed = passed && status == 0 && erx_object_destroy(domain) == ERX_ESTALE;
-	passed = handle_close(slice) == ERX_OK && passed;
+	passed = handle_close(slice) == ERX_OK && (budget == ERX_CAP_NULL || handle_close(budget) == ERX_OK) && passed;
 	say_case("made", passed && erx_fiasco_vm_free_pages() == before);
 }
 
@@ -1009,7 +1043,7 @@ case_budget_held(void)
 		    item_typed(0, ERX_K_BUDGET, ERX_HR_ALLOC) && item_typed(1, ERX_K_GROUP, ERX_HR_ATTACH | ERX_HR_SIGNAL));
 	passed = passed && say_step(name, "moved_stale",
 		    handle_close(budget) == ERX_ESTALE && handle_close(group) == ERX_ESTALE);
-	erx_fiasco_launch_set_registers(program_pc, FIRST_TAG << SLOT_SHIFT | MODE_FIRST);
+	erx_fiasco_launch_set_registers(program_pc, (const uint64_t[ERX_FIASCO_START_ARGS]){ FIRST_TAG << SLOT_SHIFT | MODE_FIRST });
 	passed = passed && say_step(name, "thread_start",
 		    erx_thread_create(ERX_CAP_SELF, space, 0, ERX_THREAD_CLASS_WORKER, &thread) == ERX_OK &&
 		    erx_thread_start(thread) == ERX_OK);
@@ -1068,7 +1102,7 @@ case_slices(uint32_t first)
 		passed = erx_cap_pass(ERX_CAP_SELF, space, 1) == ERX_OK;
 	}
 	if (passed)
-		status = task_finish(space, MODE_RELEASE | item_word(0, 1) << SLOT_SHIFT);
+		status = task_finish(space, MODE_RELEASE | item_word(0, 1) << SLOT_SHIFT, ERX_CAP_NULL);
 	else if (space != 0)
 		task_drop(space);
 	say_count("release_status", (uint64_t)status);
@@ -1164,7 +1198,7 @@ case_code_objects(void)
 	    erx_vm_map(space, CODE_ADDR, PAGE, code, 0, ERX_PROT_RX) == ERX_OK;
 	if (passed) {
 		started = true;
-		passed = task_finish(space, MODE_CODE_RUN) == CODE_STATUS;
+		passed = task_finish(space, MODE_CODE_RUN, ERX_CAP_NULL) == CODE_STATUS;
 	}
 	if (space != 0 && !started)
 		task_drop(space);
@@ -1272,14 +1306,14 @@ case_call_rights(void)
 	};
 	const uint64_t before = erx_fiasco_vm_free_pages();
 	uint64_t slice = 0, code = 0, open = 0, sealed = 0, run = 0, stage = 0, stage_addr = 0, table = 0, table_addr = 0;
-	uint64_t space = 0;
+	uint64_t space = 0, budget = ERX_CAP_NULL, held = ERX_CAP_NULL;
 	int64_t status = INT64_MIN;
 	bool passed = code_stage(&stage, &stage_addr) && erx_mem_create_paged(ERX_CAP_SELF, PAGE, ERX_MEM_CODE, &code) == ERX_OK &&
 	    erx_mem_supply(code, 0, stage, 0, CODE_BYTES) == ERX_OK && erx_mem_seal(code) == ERX_OK &&
 	    erx_mem_create_paged(ERX_CAP_SELF, PAGE, 0, &open) == ERX_OK && erx_mem_create_paged(ERX_CAP_SELF, PAGE, 0, &sealed) == ERX_OK &&
 	    erx_mem_create_contiguous(ERX_CAP_SELF, 0, PAGE, 0, &run) == ERX_OK &&
 	    erx_image_slice(ERX_CAP_SELF, 0, program_entry, 1, &slice) == ERX_OK && copy_object(PAGE, &table, &table_addr) &&
-	    task_make(&space, SHARED_ADDR, 1);
+	    task_make(&space, SHARED_ADDR, 1) && task_budget(space, ERX_HR_SPACES, &budget, &held);
 	const uint64_t objects[RIGHTS_HANDLES] = { slice, slice, code, code, code, open, sealed, run, run };
 
 	/* In rounds of at most ERX_MSG_CAPS items, the most one pass takes. */
@@ -1296,7 +1330,7 @@ case_call_rights(void)
 	}
 	passed = passed && erx_vm_map(space, SHARED_ADDR, PAGE, table, 0, ERX_PROT_R) == ERX_OK;
 	if (passed)
-		status = task_finish(space, MODE_RIGHTS);
+		status = task_finish(space, MODE_RIGHTS, held);
 	else if (space != 0)
 		task_drop(space);
 	say_count("call_rights_missed", (uint64_t)status);
@@ -1309,7 +1343,8 @@ case_call_rights(void)
 	passed = (stage == 0 || handle_close(stage) == ERX_OK) && (code == 0 || handle_close(code) == ERX_OK) &&
 	    (open == 0 || handle_close(open) == ERX_OK) && (sealed == 0 || handle_close(sealed) == ERX_OK) &&
 	    (run == 0 || handle_close(run) == ERX_OK) && (slice == 0 || handle_close(slice) == ERX_OK) &&
-	    (table == 0 || handle_close(table) == ERX_OK) && passed;
+	    (table == 0 || handle_close(table) == ERX_OK) && (budget == ERX_CAP_NULL || handle_close(budget) == ERX_OK) &&
+	    passed;
 	say_case("call_rights", passed && erx_fiasco_vm_free_pages() == before);
 }
 
@@ -1463,7 +1498,7 @@ case_clock(void)
 	/* The task's first entries are young, so both values fit the argument's fields. */
 	passed = passed && time_held >> (CLOCK_OTHER_SHIFT - SLOT_SHIFT) == 0 && other_held >> (64 - CLOCK_OTHER_SHIFT) == 0;
 	if (task != 0 && passed)
-		status = task_finish(task, MODE_CLOCK | time_held << SLOT_SHIFT | other_held << CLOCK_OTHER_SHIFT);
+		status = task_finish(task, MODE_CLOCK | time_held << SLOT_SHIFT | other_held << CLOCK_OTHER_SHIFT, ERX_CAP_NULL);
 	else if (task != 0)
 		task_drop(task);
 	say_count("clock_status", (uint64_t)status);
@@ -1486,11 +1521,11 @@ static void
 case_rights_shrink(void)
 {
 	const uint32_t read = ERX_HR_READ | ERX_HR_MAP;
-	uint64_t slice = ERX_CAP_NULL, task = 0, time_held, slice_held;
+	uint64_t slice = ERX_CAP_NULL, task = 0, budget = ERX_CAP_NULL, held = ERX_CAP_NULL, time_held, slice_held;
 	int64_t status = INT64_MIN, offset = 0;
 	bool cold = true;
 	bool passed = set_exact(CLOCK_HELD_NS) && erx_image_slice(ERX_CAP_SELF, 0, program_entry, 1, &slice) == ERX_OK &&
-	    task_make(&task, SHARED_ADDR, SHARED_PAGES);
+	    task_make(&task, SHARED_ADDR, SHARED_PAGES) && task_budget(task, ERX_HR_SPACES, &budget, &held);
 
 	item_put(0, erx_fiasco_time_object(), read | ERX_HR_DUP, false);
 	item_put(1, slice, read, false);
@@ -1501,12 +1536,13 @@ case_rights_shrink(void)
 	passed = passed && time_held >> (SHRINK_SLICE_SHIFT - SLOT_SHIFT) == 0 &&
 	    slice_held >> (SHRINK_SLICE_SHIFT - SLOT_SHIFT) == 0;
 	if (task != 0 && passed)
-		status = task_finish(task, MODE_SHRINK | time_held << SLOT_SHIFT | slice_held << SHRINK_SLICE_SHIFT);
+		status = task_finish(task, MODE_SHRINK | time_held << SLOT_SHIFT | slice_held << SHRINK_SLICE_SHIFT, held);
 	else if (task != 0)
 		task_drop(task);
 	say_count("rights_shrink_status", (uint64_t)status);
 	passed = passed && status == 0 && erx_time_offset(&offset, &cold) && !cold && (uint64_t)offset == CLOCK_HELD_NS;
-	passed = (slice == ERX_CAP_NULL || handle_close(slice) == ERX_OK) && passed;
+	passed = (slice == ERX_CAP_NULL || handle_close(slice) == ERX_OK) && (budget == ERX_CAP_NULL || handle_close(budget) == ERX_OK) &&
+	    passed;
 	say_case("rights_shrink", passed);
 }
 
@@ -1537,7 +1573,7 @@ case_carve(void)
 	passed = passed && carve_held >> (CARVE_NO_SPACES_SHIFT - SLOT_SHIFT) == 0 &&
 	    spaces_held >> (CARVE_NO_SPACES_SHIFT - SLOT_SHIFT) == 0;
 	if (task != 0 && passed)
-		status = task_finish(task, MODE_CARVE | carve_held << SLOT_SHIFT | spaces_held << CARVE_NO_SPACES_SHIFT);
+		status = task_finish(task, MODE_CARVE | carve_held << SLOT_SHIFT | spaces_held << CARVE_NO_SPACES_SHIFT, ERX_CAP_NULL);
 	else if (task != 0)
 		task_drop(task);
 	say_count("carve_status", (uint64_t)status);

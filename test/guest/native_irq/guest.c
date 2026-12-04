@@ -676,7 +676,7 @@ holder_run(const uint64_t objects[HOLDER_HANDLES])
 	argument = holder_pass(task, objects, masks);
 	/* Before the registers, which erx_thread_create takes from the same UTCB words. */
 	moved_check(task);
-	erx_fiasco_launch_set_registers(pc, argument);
+	erx_fiasco_launch_set_registers(pc, (const uint64_t[ERX_FIASCO_START_ARGS]){ argument });
 	if (erx_thread_create(ERX_CAP_SELF, task, group, ERX_THREAD_CLASS_WORKER, &thread) != ERX_OK || erx_thread_start(thread) != ERX_OK)
 		fail("erx: irq: the holder's first thread did not start FAILED\n");
 	if (erx_fiasco_task_join(task, &status) != ERX_OK)

@@ -406,8 +406,8 @@ the same in every call, so a row states only whether its field admits `ERX_CAP_N
 | Value | Argument's type | Names | Rights it carries |
 | --- | --- | --- | --- |
 | `ERX_CAP_SELF` | space | the caller's own space | `reserved_space`'s: `MAP`, `THREADS`, `CAPS`, `STOP`, as on erXos's kernel |
-| `ERX_CAP_SELF` | budget | in a task charged to a budget record, that record | `fiasco_own_budget`'s: `ALLOC` |
-| `ERX_CAP_SELF` | budget | in the root, and in a task charged to it, the root's own budget | `fiasco_root_budget`'s: `ALLOC`, `SPACES`, `CARVE`, `INSPECT`, `DUP`, `GIVE` |
+| `ERX_CAP_SELF` | budget | in a task, the budget its space is charged to: a budget record, or the root's own budget for a test task the launcher makes | `fiasco_own_budget`'s: `ALLOC` |
+| `ERX_CAP_SELF` | budget | in the root, the root's own budget | `fiasco_root_budget`'s: `ALLOC`, `SPACES`, `CARVE`, `INSPECT`, `DUP`, `GIVE` |
 | `ERX_CAP_SELF` | group | the caller's home group; `ERX_EINVAL` when it has none | `fiasco_home_group`'s: `SIGNAL` |
 | `ERX_CAP_SELF_THREAD` | thread | the calling thread | `reserved_thread`'s: `CONFIGURE`, as on erXos's kernel |
 | an own-task thread value, `ERX_FIASCO_THREAD_HANDLE_BASE` plus an index | thread | the caller's thread at that index ([Thread creation](#thread-creation)); `ERX_EINVAL` when the index holds none | `fiasco_own_thread`'s: `CONTROL`, `CONFIGURE` |
@@ -426,8 +426,10 @@ erXos's kernel. A sub-space holds the same `ALLOC` on the budget its creator cha
 not the creator installs a handle to it, as a session installs one in each program. The root's own budget carries what a carved budget holds less `DESTROY`, since no
 task destroys the budget it is charged to, and less `CODE`, since no create here reads a budget's
 `CODE` (`mem_create_paged`'s row below), so a budget carved under it holds that set and the
-`DESTROY` every carve gives; a test task the launcher charges to the root's own budget names it
-with the same rights. The home group carries only what binding an IRQ object to it needs. An own-task
+`DESTROY` every carve gives. Which set `ERX_CAP_SELF` carries follows from the caller alone, the
+root or a task, never from the budget the caller is charged to, so a test task the launcher charges
+to the root's own budget names it with `ALLOC` alone, and one that makes spaces or carves takes a
+budget the root carves and passes it. The home group carries only what binding an IRQ object to it needs. An own-task
 thread value stands for the capability erXos's kernel's `erx_thread_create` gives its caller, of
 the `new_thread` kind, less `INSPECT`, `DUP`, `GIVE` and `DESTROY`: it names no entry, so nothing
 copies, passes, inspects or deletes through it, as through the kernel's reserved values, where
