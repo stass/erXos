@@ -4,12 +4,13 @@
  */
 
 /*
- * erx_boot_manifest_read over the reader's view of raw bytes, in a buffer of exactly their size. A refusal names
- * its reason. What it accepts names a system node and arguments inside the buffer, and goes
- * on as an entry takes it: into a page from erx_boot_info_build, which the reader must
- * accept and which must say the same. Read again without the host link, the same bytes give
- * the same records less the host link's. Every record's words, a framebuffer row's among
- * them, fit the room erx/boot_words.h gives its form.
+ * erx_boot_manifest_read over the reader's view of raw bytes, in a buffer of exactly their size.
+ * A refusal names its reason. What it accepts names a system node and arguments inside the
+ * buffer, and goes on as an entry takes it: its system share through erx_grant_effective, then
+ * into a page from erx_boot_info_build, which the reader must accept and which must say the
+ * same. Read again without the host link, the same bytes give the same records less the host
+ * link's. Every record's words, a framebuffer row's among them, fit the room erx/boot_words.h
+ * gives its form.
  */
 
 #include <stdbool.h>
@@ -20,6 +21,7 @@
 
 #include "erx/abi.h"
 #include "erx/core/boot_handoff.h"
+#include "erx/grant.h"
 #include "liberx/backend/core/boot_manifest.h"
 #include "liberx/backend/core/manifest_dma.h"
 
@@ -29,11 +31,25 @@ int LLVMFuzzerTestOneInput(const uint8_t *, size_t);
 
 static uint8_t page[4096];
 
+/*
+ * The page an entry builds from the manifest: the system share goes in as every entry takes it,
+ * through erx_grant_effective, here on a machine with every CPU. A share it refuses (a period out
+ * of range, a quota of 0) stops the entry, so it builds no page.
+ */
 static void
-check_the_page_says_the_same(const erx_boot_manifest_t *manifest)
+check_the_page_says_the_same(const erx_share_t *system_share, const erx_boot_manifest_t *manifest)
 {
+	erx_grant_effective_t effective;
+	const char *const refused = erx_grant_effective(system_share, UINT64_MAX, &effective);
+
+	if (refused != NULL) {
+		if (refused[0] == '\0')
+			abort();
+		return;
+	}
 	const erx_boot_inputs_t inputs = {
 		.flags = ERX_BOOT_ROOT,
+		.effective = effective,
 		.node = manifest->node,
 		.node_len = manifest->node_len,
 		.args = &manifest->system_args,
@@ -187,7 +203,7 @@ LLVMFuzzerTestOneInput(const uint8_t *bytes, size_t length)
 		if (args[at] != '\0' && (args[at] < 0x20 || args[at] > 0x7e))
 			abort();
 	}
-	check_the_page_says_the_same(&manifest);
+	check_the_page_says_the_same(&view->header.system_share, &manifest);
 	check_without_the_hostlink(&accepted, &manifest);
 	check_the_words_fit(&manifest);
 	return (0);
