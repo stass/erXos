@@ -77,17 +77,17 @@ goes to the document of the subsystem its component pointer names.
   One `erx_facet:mint_request/3`, in the module that owns the mint protocol, takes it;
   each mint keeps only its own checks (net's `counts` and port ranges).
 * [Runtime](docs/todo-runtime.md#bugs-by-subsystem): ERTS and OTP, musl and the C library seam, the device NIF, time, tracing, crypto and the runtime build.
-  198 items (2 High, 94 Medium, 102 Low).
+  199 items (2 High, 95 Medium, 102 Low).
 * [erXos's kernel](docs/todo-kernel.md#bugs-by-subsystem): erXos's own kernel (Phase 2, Track K): the C17 cores, the chokepoint checks, the scheduler and the kernel ABI generator.
   56 items (1 Critical, 1 High, 43 Medium, 11 Low).
 * [Fiasco](docs/todo-fiasco.md#bugs-by-subsystem): Fiasco, the release kernel, and `liberx`'s Fiasco backend: 0.2's work, the patches, the boot and the build.
-  69 items (1 High, 34 Medium, 34 Low).
+  74 items (1 High, 34 Medium, 39 Low).
 * [liberx and the ABI](docs/todo-liberx.md#bugs-by-subsystem): liberx and its program layer, the ABI and its generators, the domain library.
-  101 items (44 Medium, 57 Low).
+  102 items (45 Medium, 57 Low).
 * [Domains and the system manifest](docs/todo-domains.md#bugs-by-subsystem): the domain service, domains, the code service, facets, the system manifest and its checks, the funnel.
   67 items (1 High, 36 Medium, 30 Low).
 * [Network](docs/todo-network.md#bugs-by-subsystem): the network stack (`erx_net`), WiFi and HTTPS clients.
-  63 items (2 High, 28 Medium, 33 Low).
+  64 items (2 High, 29 Medium, 33 Low).
 * [USB](docs/todo-usb.md#bugs-by-subsystem): the USB stack and its class drivers.
   42 items (16 Medium, 26 Low).
 * [Bluetooth](docs/todo-bluetooth.md#bugs-by-subsystem): the Bluetooth host and controller, GATT and the security manager.
@@ -101,7 +101,7 @@ goes to the document of the subsystem its component pointer names.
 * [Apps and the start service](docs/todo-apps.md#bugs-by-subsystem): applications and packages, the demo apps.
   16 items (1 High, 8 Medium, 7 Low).
 * [Storage](docs/todo-storage.md#bugs-by-subsystem): storage: file systems, the storage domain, file clients, the object store, the image tree.
-  86 items (5 High, 46 Medium, 35 Low).
+  85 items (5 High, 45 Medium, 35 Low).
 * [Display and desktop](docs/todo-display.md#bugs-by-subsystem): the display stack, the window system, the desktop and LVGL in apps.
   23 items (9 Medium, 14 Low).
 * [Inspection and logging](docs/todo-inspection.md#bugs-by-subsystem): the inspector, /proc, logging and the live tree.
