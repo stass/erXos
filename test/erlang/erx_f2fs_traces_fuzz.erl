@@ -20,10 +20,16 @@
 %% compress to a few hundred KiB.
 -define(BOMB_BYTES, (64 bsl 20)).
 
+%% The backend module, named by an external fun so that the closure of the fuzz driver
+%% (tools/lib/erx/fuzz_warm.rb), which follows calls, finds its source.
+backend() ->
+    {module, Backend} = erlang:fun_info(fun erx_f2fs_backend_model:start/1, module),
+    Backend.
+
 run([Seed]) ->
     rand:seed(exsss, {13, 12, list_to_integer(Seed)}),
     ok = erx_fuzz_warm:closure(?MODULE),
-    Corpus = [{Ops, erx_f2fs_interp:run(Cell#{backend => erx_f2fs_backend_model}, Ops)}
+    Corpus = [{Ops, erx_f2fs_interp:run(Cell#{backend => backend()}, Ops)}
               || {Label, Cell, Ops} <- erx_f2fs_workload:corpus(), lists:member(Label, ["directories", "files"])],
     Workloads = [Ops || {Ops, _} <- Corpus],
     Traces = [as_the_guest_writes(Trace) || {_, Trace} <- Corpus],

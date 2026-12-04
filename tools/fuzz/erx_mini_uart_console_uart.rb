@@ -7,58 +7,52 @@ require 'open3'
 require 'optparse'
 require 'tmpdir'
 require_relative '../lib/erx/generated'
+require_relative '../lib/erx/fuzz_seed'
+require_relative '../lib/erx/fuzz_warm'
 
 # The fuzz target of erx_mini_uart:console_uart/1, the parse of the console's device words
 # that the boot information carries to init's arguments on the Raspberry Pi 4, compiled from
-# source and run alone on stock's emulator (ERX_ERL and ERX_ERLC, the oracle's), so it needs
-# no hosted build. It runs the module as it is, then each seeded copy of MUTANTS, which must
-# fail: a copy that takes the first of several entries shows the reference reads
-# duplicates, one that accepts any clock shows it refuses an entry with a clock, which the
-# mini UART's row never carries, and one that takes a shared line for a direct one shows it
-# holds the entry to its line's mark.
+# source with every module it calls (Erx::FuzzWarm.closure) and run alone on stock's emulator
+# (ERX_ERL and ERX_ERLC, the oracle's), so it needs no hosted build. It runs the module as it
+# is, then each seeded copy, planted at its erx-seed marker, which must fail: a copy that takes
+# the first of several entries shows the reference reads duplicates, one that accepts any
+# clock shows it refuses an entry with a clock, which the mini UART's row never carries, and
+# one that takes a shared line for a direct one shows it refuses the difference.
 module ErxMiniUartConsoleUartFuzz
   ROOT = File.expand_path('../..', __dir__)
-  # The module includes the generated erx_hw_mini_uart.hrl, in build/gen.
-  Erx::Generated.ensure(root: ROOT)
-  INCLUDE = Erx::Generated.path('erlang/apps/erx/include', root: ROOT)
-  MODULE_SOURCE = File.join(ROOT, 'erlang/apps/erx_uart/src/erx_mini_uart.erl')
-  TARGET_SOURCE = File.join(ROOT, 'test/erlang/erx_mini_uart_console_uart_fuzz.erl')
-  # What each seeded copy says, the text it replaces and the text it plants.
-  MUTANTS = {
-    'taking the first of several entries' => ['[[Base, Size, Line, Mark, Clock | _]] ->', '[[Base, Size, Line, Mark, Clock | _] | _] ->'],
-    'accepting any clock' => ['{{ok, B}, {ok, S}, {ok, L}, {ok, 0}, {ok, Sharing}} ->',
-                              '{{ok, B}, {ok, S}, {ok, L}, {ok, _}, {ok, Sharing}} ->'],
-    'reading a shared line as direct' => ['marked(shared, Line) -> {shared, Line}.', 'marked(shared, Line) -> Line.']
-  }.freeze
+  TARGET = 'erx_mini_uart_console_uart_fuzz'
+
   DEADLINE_SECONDS = '120'
+
+  # Each verdict is matched with its opening brace where it has one, so one is not read inside another.
+  SEEDS = [
+    Erx::FuzzSeed::Seed.new(name: 'mini-uart-first-entry', fault: 'taking the first of several entries',
+                            from: 'Clock | _]]', to: 'Clock | _] | _]', verdict: 'disagrees_with_reference'),
+    Erx::FuzzSeed::Seed.new(name: 'mini-uart-any-clock', fault: 'accepting any clock', from: '{ok, 0}', to: '{ok, _}',
+                            verdict: 'disagrees_with_reference'),
+    Erx::FuzzSeed::Seed.new(name: 'mini-uart-shared-line', fault: 'reading a shared line as direct',
+                            from: '{shared, Line}.', to: 'Line.', verdict: 'disagrees_with_reference')
+  ].freeze
 
   module_function
 
   def run(seed:)
-    source = File.binread(MODULE_SOURCE)
-    MUTANTS.each_value { |from, _to| raise "#{from.inspect} is not in #{MODULE_SOURCE}" unless source.include?(from) }
-
-    output, status = fuzz(source, seed: seed)
-    abort(output) unless status.success? && output.match?(/^fuzz: \d+ rounds ok, \d+ accepted$/)
-    MUTANTS.each do |name, (from, to)|
-      output, status = fuzz(source.sub(from, to), seed: seed)
-      abort("#{name} passed:\n#{output}") if status.success? || !output.include?('disagrees_with_reference')
+    Erx::Generated.ensure(root: ROOT)
+    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT)
+    output = Erx::FuzzSeed.prove(seeds: SEEDS, sources: closure.sources, passes: /^fuzz: \d+ rounds ok, \d+ accepted$/) do |planted|
+      fuzz(closure, planted, seed: seed)
     end
-    puts "erx_mini_uart:console_uart/1 agrees with its reference, and no seeded copy does (#{MUTANTS.keys.join('; ')})"
+    puts output[/^fuzz: .*$/]
+    puts 'erx_mini_uart:console_uart/1 agrees with its reference, and no seeded copy does ' \
+         "(#{SEEDS.map(&:fault).join('; ')})"
   end
 
   # In a directory of its own, which also takes the crash dump of a failed round.
-  def fuzz(module_text, seed:)
+  def fuzz(closure, planted, seed:)
     Dir.mktmpdir('erx-mini-uart-fuzz') do |work|
-      module_path = File.join(work, 'erx_mini_uart.erl')
-      File.binwrite(module_path, module_text)
-      output, status = Open3.capture2e(ENV.fetch('ERX_ERLC'), '-I', INCLUDE, '-o', work, module_path, TARGET_SOURCE,
-                                       stdin_data: '')
-      raise output unless status.success?
-
+      closure.compile(work: work, planted: planted)
       Open3.capture2e('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
-                      '-run', 'erx_mini_uart_console_uart_fuzz', 'run', seed.to_s, '-s', 'init', 'stop',
-                      chdir: work, stdin_data: '')
+                      '-run', TARGET, 'run', seed.to_s, '-s', 'init', 'stop', chdir: work, stdin_data: '')
     end
   end
 end

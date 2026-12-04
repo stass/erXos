@@ -120,6 +120,7 @@ boot_sector(<<Jump:3/binary, _Oem:8/binary, BytesPerSector:16/little, PerCluster
 
 %% The type from the count of clusters, the data area starting after Before
 %% sectors and the root directory's.
+%% erx-seed: media-probe-zero-size
 fat_type(BytesPerSector, PerCluster, _Total, _Before, _RootEntries) when BytesPerSector =:= 0; PerCluster =:= 0 ->
     none;
 fat_type(BytesPerSector, PerCluster, Total, Before, RootEntries) ->
@@ -241,6 +242,7 @@ contents(Volume, First, Size) ->
 %% The cursor over the chain: Cluster is the next of the Left clusters to read, Seen
 %% the clusters read so far and Data their sectors, each last first.
 chain(Volume = #volume{read = Read, clusters = Clusters}, Cluster, Left, Seen, Data) ->
+    %% erx-seed: fat-read-link-range
     Cluster >= 2 andalso Cluster < Clusters + 2 orelse fail(does_not_read),
     lists:member(Cluster, Seen) andalso fail(does_not_read),
     Sectors = [sector(Read, data_sector(Cluster)) | Data],

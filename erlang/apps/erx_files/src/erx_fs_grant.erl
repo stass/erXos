@@ -329,6 +329,7 @@ handle_frame(Frame, #grant{aliases = Live} = Grant) ->
     case decode(Frame, Grant) of
         drop ->
             dropped(Grant);
+        %% erx-seed: fs-grant-alias-only
         {_, Alias, _, _} when is_map_key(Alias, Live) ->
             dropped(Grant);
         Taken ->
@@ -747,6 +748,7 @@ end_fid(Alias, Fid, Request, Answer, #grant{fids = Fids, aliases = Live} = Grant
                               answer = Answer, waits = length(Waits)},
             Grant1 = live_ending(Alias, Grant#grant{fids = Rest}),
             case Waits of
+                %% erx-seed: fs-grant-clunk-waits
                 [] ->
                     run_clunk(Fid, Ending, Grant1);
                 [_ | _] ->
@@ -842,6 +844,7 @@ decode_frame(Frame, #grant{client = Client, rights = Rights}) ->
 %% creation; a node of another machine connected to an exposed domain chooses
 %% its own creation (a security residual in TODO.md).
 of_client(Name, own) -> node(Name) =:= node();
+%% erx-seed: fs-grant-owner
 of_client(Name, Client) -> erx_dist:owner(Name) =:= Client.
 
 %% A flush and a clunk or a remove are admitted at any bound, since each ends
@@ -854,6 +857,7 @@ admit(Alias, _, {flush, Old} = Request, #grant{aliases = Live} = Grant) ->
         #{Old := #live{what = {keeper, _}}} -> finish(Alias, Request, ok, Grant);
         #{Old := #live{what = {flush, _}}} -> finish(Alias, Request, ok, Grant);
         #{Old := #live{flush = none} = Entry} -> flush_waits(Alias, Old, Entry, Grant);
+        %% erx-seed: fs-grant-second-flush
         #{Old := #live{}} -> dropped(Grant);
         #{} -> finish(Alias, Request, ok, Grant)
     end;
@@ -925,6 +929,7 @@ flush_at_keeper(Alias, #grant{aliases = Live, effects = Effects} = Grant) ->
           when is_reference(KeeperAlias) ->
             Flushed = Entry#live{what = Held#held{flushed = true}},
             Grant#grant{aliases = Live#{Alias := Flushed},
+                        %% erx-seed: fs-grant-flush-keeper
                         effects = [{flush, Keeper, KeeperAlias} | Effects]};
         #{} ->
             Grant
@@ -1336,6 +1341,7 @@ recount(Old, New, #grant{named = Named, loose = Loose} = Grant) ->
 new_fid_admissible(Fid, #grant{fids = Fids, closing = Closing, pool = Pool}) ->
     if
         is_map_key(Fid, Fids) orelse is_map_key(Fid, Closing) -> {error, einval};
+        %% erx-seed: fs-grant-fid-pool
         map_size(Fids) + map_size(Closing) >= Pool -> {error, emfile};
         true -> ok
     end.

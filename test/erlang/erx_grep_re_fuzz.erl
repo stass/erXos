@@ -34,7 +34,8 @@ run([Seed]) ->
             io:format("fuzz: ~b inputs ok~n", [length(Inputs) * 3]);
         _ ->
             [io:format("~s ~p ~p~n", [Marker, Syntax, Pattern]) || {Marker, Syntax, Pattern} <- lists:sublist(Failures, 20)],
-            io:format("fuzz: ~b failures~n", [length(Failures)])
+            io:format("fuzz: ~b failures~n", [length(Failures)]),
+            erlang:halt(1)
     end.
 
 bounds() ->

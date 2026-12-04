@@ -52,6 +52,7 @@ system's own frames and fails with `badarg` on one outside the bounds.
 -define(HEADER, ?ERX_HOSTLINK_FRAME_SIZE).
 -define(CRC, ?ERX_HOSTLINK_CRC_SIZE).
 -define(BODY_MAX, ?ERX_HOSTLINK_BODY_MAX).
+%% erx-seed: hostlink-frame-bound
 -define(ENCODED_MAX, ?ERX_HOSTLINK_ENCODED_MAX).
 -define(U32_MAX, 16#FFFFFFFF).
 
@@ -198,6 +199,7 @@ check(_Receives, Decoded) when byte_size(Decoded) > ?HEADER + ?BODY_MAX + ?CRC -
 check(Receives, Decoded) ->
     CoveredSize = byte_size(Decoded) - ?CRC,
     <<Covered:CoveredSize/binary, Crc:32/little>> = Decoded,
+    %% erx-seed: hostlink-frame-crc
     case erx_bytes:crc32c(0, Covered) of
         Crc ->
             <<Header:?HEADER/binary, Body/binary>> = Covered,

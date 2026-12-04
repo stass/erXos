@@ -108,6 +108,7 @@ words decoded).
 -spec traces(binary(), [[erx_f2fs_model:op()]]) -> {ok, [erx_f2fs_interp:trace()]} | {error, term()}.
 traces(Bytes, Workloads) ->
     try
+        %% erx-seed: f2fs-traces-size-bound
         decoded_size(Bytes) =< ?TRACES_BYTES orelse throw(too_large),
         %% A trace's atoms are those the interpreter, the model, the listing
         %% and the workload name, and Linux's errors, which erl_posix_msg
@@ -148,12 +149,14 @@ trace(_Trace, _Workload) ->
 %% the request's call can give, and a current listing exactly after a sync
 %% or a remount (erx_f2fs_interp's listings), since this backend takes no
 %% durable one.
+%% erx-seed: f2fs-traces-workload
 events([#{op := Op} = Event | Events], [Op | Ops], Index) ->
     Keys = case Op =:= sync orelse Op =:= remount of
                true -> [committed, current, index, op, reply];
                false -> [committed, index, op, reply]
            end,
     case Event of
+        %% erx-seed: f2fs-traces-event-shape
         #{index := Index, committed := 0, reply := Reply} when map_size(Event) =:= length(Keys) ->
             lists:all(fun(Key) -> is_map_key(Key, Event) end, Keys) andalso is_list(maps:get(current, Event, []))
                 orelse throw({event_shape, Index}),

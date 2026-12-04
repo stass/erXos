@@ -371,6 +371,7 @@ continued(#partial{head = #{total := Total} = Head, got = Got, pieces = Pieces, 
 
 %% A piece with MORE set is a full PIECE_MAX and leaves bytes for the last; the last piece
 %% ends exactly at total.
+%% erx-seed: hostlink-stream-piece
 fits(Got, true, Piece, Total) -> byte_size(Piece) =:= ?PIECE_MAX andalso Got + ?PIECE_MAX < Total;
 fits(Got, false, Piece, Total) -> Got + byte_size(Piece) =:= Total.
 

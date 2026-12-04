@@ -43,6 +43,7 @@ not compile, too long or nested too deep (erx_cmd_grep:compile/2).
 
 -type syntax() :: bre | ere | fixed.
 
+%% erx-seed: grep-re-bound
 -define(MAX_PATTERN, 4096).
 -define(MAX_DEPTH, 64).
 -define(MAX_REPEAT, 255).
@@ -161,6 +162,7 @@ escape(<<C, Rest/binary>>, P) ->
     case gnu_escape(C) of
         {char, Source} -> {char, Source, Rest, P};
         {anchor, Source} -> {anchor, Source, Rest, P};
+        %% erx-seed: grep-re-escaped-letter
         none when C >= $a, C =< $z; C >= $A, C =< $Z -> refuse(<<"trailing backslash (\\)">>);
         none -> {char, literal(C), Rest, P}
     end.
@@ -292,6 +294,7 @@ until(Bytes, Close, Message) ->
 
 %% A byte as itself: a letter or digit bare, anything else as `\xHH`.
 literal(C) when C >= $a, C =< $z; C >= $A, C =< $Z; C >= $0, C =< $9 -> <<C>>;
+%% erx-seed: grep-re-literal
 literal(C) -> iolist_to_binary(io_lib:format("\\x~2.16.0B", [C])).
 
 refuse(Message) -> throw({refused, Message}).

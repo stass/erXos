@@ -4,63 +4,55 @@
 # frozen_string_literal: true
 # erx-gate: fuzz seeded deadline=600
 
-# Runs test/erlang/erx_grep_re_fuzz.erl, the fuzz target of grep's pattern
-# translator (erlang/apps/erx_shell/src/erx_grep_re.erl, docs/design-shell.md,
-# "Text commands"), against the translator as it is and against copies with
-# a seeded fault, each of which must fail it: a bound of 8 KiB, a literal
-# written raw, and an escaped letter such as `\d` passed through to `re`.
-
 require 'open3'
 require 'optparse'
 require 'tmpdir'
+require_relative '../lib/erx/generated'
+require_relative '../lib/erx/fuzz_seed'
+require_relative '../lib/erx/fuzz_warm'
 
+# The fuzz target of grep's pattern translator (test/erlang/erx_grep_re_fuzz.erl over
+# erlang/apps/erx_shell/src/erx_grep_re.erl, docs/design-shell.md, "Text commands"),
+# compiled from source with every module it calls (Erx::FuzzWarm.closure). It runs the
+# translator as it is, then copies planted at an erx-seed marker with a seeded fault, each
+# of which must fail it: a bound of 8 KiB, a literal written raw, and an escaped letter
+# such as `\d` passed through to `re`.
 module ErxGrepReFuzz
   ROOT = File.expand_path('../..', __dir__)
-  TRANSLATOR_SOURCE = File.join(ROOT, 'erlang/apps/erx_shell/src/erx_grep_re.erl')
-  TARGET_SOURCE = File.join(ROOT, 'test/erlang/erx_grep_re_fuzz.erl')
+  TARGET = 'erx_grep_re_fuzz'
+
   DEADLINE_SECONDS = '300'
-  PASSED = /^fuzz: \d+ inputs ok$/
 
-  Fault = Data.define(:what, :anchor, :replacement, :markers)
-
-  FAULTS = [
-    Fault.new(what: 'a translator whose bound is 8 KiB', anchor: '-define(MAX_PATTERN, 4096).',
-              replacement: '-define(MAX_PATTERN, 8192).', markers: %w[over_size_accepted]),
-    Fault.new(what: 'a translator that writes a literal byte raw',
-              anchor: 'literal(C) -> iolist_to_binary(io_lib:format("\\\\x~2.16.0B", [C])).',
-              replacement: 'literal(C) -> <<C>>.', markers: %w[compile_failed start_option not_ascii]),
-    Fault.new(what: 'a translator that passes an escaped letter through',
-              anchor: 'none when C >= $a, C =< $z; C >= $A, C =< $Z -> refuse(<<"trailing backslash (\\\\)">>);',
-              replacement: 'none when C >= $a, C =< $z; C >= $A, C =< $Z -> {char, [$\\\\, C], Rest, P};',
-              markers: %w[raw_escape compile_failed])
+  # Each verdict is matched with its opening brace where it has one, so one is not read inside another.
+  SEEDS = [
+    Erx::FuzzSeed::Seed.new(name: 'grep-re-bound', fault: 'a translator whose bound is 8 KiB', from: '4096', to: '8192',
+                            verdict: 'over_size_accepted'),
+    Erx::FuzzSeed::Seed.new(name: 'grep-re-literal', fault: 'a translator that writes a literal byte raw',
+                            from: 'iolist_to_binary(io_lib:format("\\\\x~2.16.0B", [C]))', to: '<<C>>',
+                            verdict: %w[compile_failed start_option not_ascii]),
+    Erx::FuzzSeed::Seed.new(name: 'grep-re-escaped-letter', fault: 'a translator that passes an escaped letter through',
+                            from: 'refuse(<<"trailing backslash (\\\\)">>)', to: '{char, [$\\\\, C], Rest, P}',
+                            verdict: %w[raw_escape compile_failed])
   ].freeze
 
   module_function
 
   def run(seed:)
-    text = File.binread(TRANSLATOR_SOURCE)
-    output, status = fuzz(text, seed: seed)
-    abort(output) unless status.success? && output.match?(PASSED)
-    FAULTS.each do |fault|
-      raise "no #{fault.anchor} in erx_grep_re" unless text.include?(fault.anchor)
-
-      output, = fuzz(text.sub(fault.anchor) { fault.replacement }, seed: seed)
-      abort("#{fault.what} passed:\n#{output}") if output.match?(PASSED) || fault.markers.none? { |marker| output.include?(marker) }
+    Erx::Generated.ensure(root: ROOT)
+    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT)
+    output = Erx::FuzzSeed.prove(seeds: SEEDS, sources: closure.sources, passes: /^fuzz: \d+ inputs ok$/) do |planted|
+      fuzz(closure, planted, seed: seed)
     end
-    puts 'erx_grep_re translates or refuses every pattern within its bound into a source re compiles, ' \
-         'and none of a translator with twice the bound, one writing literals raw or one passing `\d` through does'
+    puts output[/^fuzz: .*$/]
+    puts 'erx_grep_re translates or refuses every pattern within its bound into a source re compiles, and none of a translator with twice the bound, one writing literals raw or one passing `\\d` through does'
   end
 
-  # In a directory of its own, which also takes the crash dump of a failed run.
-  def fuzz(translator_text, seed:)
+  # In a directory of its own, which also takes the crash dump of a failed round.
+  def fuzz(closure, planted, seed:)
     Dir.mktmpdir('erx-grep-re-fuzz') do |work|
-      translator = File.join(work, 'erx_grep_re.erl').tap { |path| File.binwrite(path, translator_text) }
-      output, status = Open3.capture2e(ENV.fetch('ERX_ERLC'), '-o', work, translator, TARGET_SOURCE, stdin_data: '')
-      raise output unless status.success?
-
+      closure.compile(work: work, planted: planted)
       Open3.capture2e('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
-                      '-run', 'erx_grep_re_fuzz', 'run', seed.to_s, '-s', 'init', 'stop',
-                      chdir: work, stdin_data: '')
+                      '-run', TARGET, 'run', seed.to_s, '-s', 'init', 'stop', chdir: work, stdin_data: '')
     end
   end
 end
