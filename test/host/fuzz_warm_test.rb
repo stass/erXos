@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require 'minitest/autorun'
+require 'fileutils'
 require 'tmpdir'
 require_relative '../../tools/lib/erx/fuzz_drivers'
 require_relative '../../tools/lib/erx/fuzz_warm'
@@ -67,5 +68,82 @@ class FuzzWarmTest < Minitest::Test
     Dir[File.join(ROOT, 'test/erlang/*.erl')]
       .select { |path| File.read(path).include?('erx_fuzz_warm:') && File.basename(path) != 'erx_fuzz_warm.erl' }
       .map { |path| path.delete_prefix("#{ROOT}/") }
+  end
+
+  # A tree in work: a fuzz module that calls a, which calls b and OTP's lists; c is
+  # called by nobody; d is a NIF module with a host stand-in.
+  def write_tree(root)
+    {
+      'test/erlang/t_fuzz.erl' => "-module(t_fuzz).\n-export([run/0]).\nrun() -> a_mod:f(), d_mod:g().\n",
+      'erlang/apps/a/src/a_mod.erl' => "-module(a_mod).\n-include(\"a.hrl\").\n-export([f/0]).\nf() -> b_mod:f() + ?A.\n",
+      'erlang/apps/a/include/a.hrl' => "-define(A, 1).\n",
+      'erlang/apps/b/src/deep/b_mod.erl' => "-module(b_mod).\n-export([f/0]).\nf() -> length(lists:reverse([1])).\n",
+      'erlang/apps/b/src/c_mod.erl' => "-module(c_mod).\n-export([f/0]).\nf() -> 3.\n",
+      'erlang/apps/b/src/d_mod.erl' => "-module(d_mod).\n-export([g/0]).\ng() -> erlang:nif_error(x).\n",
+      'test/erlang/host_d/d_mod.erl' => "-module(d_mod).\n-export([g/0]).\ng() -> 4.\n"
+    }.each do |relative, text|
+      FileUtils.mkdir_p(File.dirname(File.join(root, relative)))
+      File.write(File.join(root, relative), text)
+    end
+  end
+
+  def with_erl
+    erl = ENV.fetch('ERX_ERL', File.join(ROOT, 'build/oracle/jit/install/bin/erl'))
+    skip 'no stock erl (ERX_ERL or the oracle build)' unless File.executable?(erl)
+    original = ENV.fetch('ERX_ERL', nil)
+    begin
+      ENV['ERX_ERL'] = erl
+      yield
+    ensure
+      ENV['ERX_ERL'] = original
+    end
+  end
+
+  # The closure is what the code calls: the module a calls, found under a nested
+  # directory, is in it; one nobody calls is not; OTP's are not; a stand-in replaces
+  # the tree's module; and a's include directory is on the path.
+  def test_closure_follows_the_calls_of_the_compiled_modules
+    with_erlc do |work|
+      with_erl do
+        write_tree(work)
+        closure = Erx::FuzzWarm.closure(target: 't_fuzz', root: work, stand_ins: ['test/erlang/host_d/d_mod.erl'])
+        relative = closure.sources.map { |path| path.delete_prefix("#{work}/") }.sort
+        assert_equal %w[erlang/apps/a/src/a_mod.erl erlang/apps/b/src/deep/b_mod.erl test/erlang/host_d/d_mod.erl
+                        test/erlang/t_fuzz.erl], relative
+        assert_includes closure.includes, File.join(work, 'erlang/apps/a/include')
+      end
+    end
+  end
+
+  # A planted copy compiles from work/planted and still finds the header beside its
+  # original; the compiled module is the planted one.
+  def test_closure_compiles_a_planted_copy
+    with_erlc do |work|
+      with_erl do
+        write_tree(work)
+        File.write(File.join(work, 'erlang/apps/a/src/a_local.hrl'), "-define(L, 2).\n")
+        a = File.join(work, 'erlang/apps/a/src/a_mod.erl')
+        closure = Erx::FuzzWarm.closure(target: 't_fuzz', root: work, stand_ins: ['test/erlang/host_d/d_mod.erl'])
+        out = File.join(work, 'out')
+        Dir.mkdir(out)
+        planted = "-module(a_mod).\n-include(\"a_local.hrl\").\n-export([f/0]).\nf() -> ?L.\n"
+        closure.compile(work: out, planted: { a => planted })
+        assert File.file?(File.join(out, 'a_mod.beam'))
+        assert_equal planted, File.read(File.join(out, 'planted/a_mod.erl'))
+      end
+    end
+  end
+
+  # Two sources of one module name leave the closure unable to tell which a call means.
+  def test_closure_refuses_a_module_defined_twice
+    with_erlc do |work|
+      with_erl do
+        write_tree(work)
+        FileUtils.mkdir_p(File.join(work, 'erlang/apps/e/src'))
+        File.write(File.join(work, 'erlang/apps/e/src/b_mod.erl'), "-module(b_mod).\n")
+        error = assert_raises(Erx::Error) { Erx::FuzzWarm.closure(target: 't_fuzz', root: work) }
+        assert_match(/defined twice/, error.message)
+      end
+    end
   end
 end

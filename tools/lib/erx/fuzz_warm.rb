@@ -4,6 +4,10 @@
 
 require_relative 'error'
 require_relative 'runner'
+require_relative 'generated'
+require 'fileutils'
+require 'open3'
+require 'tmpdir'
 
 module Erx
   # The compile step of the Erlang fuzz targets. A target calls
@@ -31,5 +35,85 @@ module Erx
     rescue CommandError => error
       raise Error, "erlc #{error.result.fetch('state')}:\n#{File.read(error.result.fetch('log'), LOG_BYTES)}"
     end
+
+    # The sources a fuzz target compiles and the include path they compile with, both
+    # derived rather than listed: the target's module, every module of erXos's tree a
+    # compiled module calls (read from the imports of its compiled file, as
+    # erx_fuzz_warm:closure/1 reads them to load), and every module those call in
+    # turn. A called module the tree does not have (OTP's) is the emulator's.
+    # includes is every application's include directory, in the tree and in
+    # build/gen, and the directory of every source, so a planted copy compiled from
+    # elsewhere still finds the headers beside its original.
+    Closure = Data.define(:sources, :includes) do
+      # Compiles the closure into work, each path of planted (Erx::FuzzSeed.plant's
+      # result) from its planted text, written to work/planted.
+      def compile(work:, planted: {})
+        sources = self.sources.map do |path|
+          next path unless planted.key?(path)
+
+          File.join(work, 'planted', File.basename(path)).tap do |copy|
+            FileUtils.mkdir_p(File.dirname(copy))
+            File.binwrite(copy, planted.fetch(path))
+          end
+        end
+        FuzzWarm.compile(work: work, sources: sources, include: includes)
+      end
+    end
+
+    # Where the tree's Erlang modules are: each application's sources and its erXos
+    # layer (not erx_net's portable layer, which a standalone erx_net build takes),
+    # the shared test modules, and the generated sources under build/gen.
+    SOURCE_GLOBS = %w[erlang/apps/*/src/**/*.erl erlang/apps/*/erxos/*.erl test/erlang/*.erl].freeze
+    CALLEES_SECONDS = 60
+
+    # target: the fuzz module's name; root: the tree, whose build/gen the caller has
+    # made with Erx::Generated.ensure; stand_ins: paths relative to root that replace
+    # the tree's module of the same name, as a host build of a NIF module does.
+    def closure(target:, root:, stand_ins: [])
+      index = source_index(root).merge(stand_ins.to_h { |path| [File.basename(path, '.erl'), File.join(root, path)] })
+      raise Error, "fuzz target #{target}: no module of that name in the tree" unless index.key?(target)
+
+      includes = apps_includes(root)
+      sources = Dir.mktmpdir('erx-fuzz-closure') { |work| follow(work, index, [target], {}, includes) }
+      Closure.new(sources: sources.freeze, includes: (includes + sources.map { File.dirname(_1) }).uniq.freeze)
+    end
+
+    # Compiles pending, then each module they call that the index has and that is not
+    # found yet, until no new one is called. found maps module to source.
+    def follow(work, index, pending, found, includes)
+      found = found.merge(pending.to_h { |name| [name, index.fetch(name)] })
+      compile(work: work, sources: pending.map { |name| found.fetch(name) },
+              include: (includes + found.values.map { File.dirname(_1) }).uniq)
+      called = callees(work, pending).select { |name| index.key?(name) && !found.key?(name) }
+      called.empty? ? found.values : follow(work, index, called, found, includes)
+    end
+
+    def callees(work, modules)
+      output, status = Open3.capture2e('gtimeout', '-k', '10', CALLEES_SECONDS.to_s, ENV.fetch('ERX_ERL'), '-noshell',
+                                       '-pa', work, '-run', 'erx_fuzz_warm', 'callees', *modules, '-s', 'init', 'stop',
+                                       chdir: work, stdin_data: '')
+      raise Error, "erx_fuzz_warm:callees failed:\n#{output[0, LOG_BYTES]}" unless status.success?
+
+      output.lines.map(&:chomp).uniq
+    end
+
+    # Module name to source, over SOURCE_GLOBS and build/gen; a name two sources
+    # define is refused, since the closure could not tell which one a call means.
+    def source_index(root)
+      generated = Generated.path('erlang/apps', root: root)
+      paths = SOURCE_GLOBS.flat_map { |glob| Dir.glob(glob, base: root).map { File.join(root, _1) } } +
+              Dir.glob('**/*.erl', base: generated).map { File.join(generated, _1) }
+      by_name = paths.group_by { |path| File.basename(path, '.erl') }
+      twice = by_name.select { |_name, defining| defining.size > 1 }
+      raise Error, "modules defined twice: #{twice.values.flatten.join(', ')}" unless twice.empty?
+
+      by_name.transform_values(&:first)
+    end
+
+    def apps_includes(root)
+      [File.join(root, 'erlang/apps/*/include'), File.join(Generated.path('erlang/apps', root: root), '*/include')]
+        .flat_map { |glob| Dir.glob(glob) }.sort
+    end
+    private_class_method :follow, :callees, :source_index, :apps_includes
   end
 end

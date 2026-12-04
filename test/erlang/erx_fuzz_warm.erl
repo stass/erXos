@@ -12,7 +12,7 @@
 %% imports and is not followed.
 
 -module(erx_fuzz_warm).
--export([closure/1]).
+-export([closure/1, callees/1]).
 
 -spec closure(module()) -> ok.
 closure(Module) ->
@@ -28,6 +28,15 @@ load([Module | Rest], Loaded) ->
         {module, Module} -> load(imports(Module) ++ Rest, Loaded#{Module => true});
         {error, _} -> load(Rest, Loaded#{Module => true})
     end.
+
+%% Prints the modules the compiled files of Names (module names, as -run passes them)
+%% call, one per line: the fuzz drivers' compile step (tools/lib/erx/fuzz_warm.rb)
+%% follows them to find the sources a target needs, so it reads the same imports this
+%% module loads by.
+-spec callees([string()]) -> ok.
+callees(Names) ->
+    Called = lists:usort(lists:append([imports(list_to_atom(Name)) || Name <- Names])),
+    lists:foreach(fun(Module) -> io:format("~s~n", [Module]) end, Called).
 
 %% The modules the compiled file of Module calls; a preloaded module has no file to read.
 imports(Module) ->
