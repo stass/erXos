@@ -35,7 +35,9 @@ run([Target, Seed]) ->
     Failures = lists:filtermap(fun(_) -> Check() end, lists:seq(1, ?INPUTS)),
     case Failures of
         [] -> io:format("fuzz: ~b inputs ok~n", [?INPUTS]);
-        [First | _] -> io:format("fuzz: ~b failed, first ~p~n", [length(Failures), First])
+        [First | _] ->
+            io:format("fuzz: ~b failed, first ~p~n", [length(Failures), First]),
+            erlang:halt(1)
     end.
 
 check(config) -> fun() -> config(answer()) end;
