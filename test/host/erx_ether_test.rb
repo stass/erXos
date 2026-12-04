@@ -16,6 +16,7 @@ class ErxEtherTest < Minitest::Test
   TRANSPORT = 'erlang/apps/erx_net/erxos/erx_net_ether.erl'
   ADMIT = 'erlang/apps/erx_net/src/erx_net_admit.erl'
   RUNTIME = 'erlang/apps/erx_net/erxos/erx_net_erxos.erl'
+  LENDER = 'erlang/apps/erx_net_client/src/erx_ether_lender.erl'
   # erx_net_erxos for the mints its children start from the domain's declaration
   # (erx_serves), each mint reading the system domain's id (erx_kernel_records).
   SOURCES = ['erlang/apps/erx/src/erx.erl', 'erlang/apps/erx/src/erx_facet.erl',
@@ -28,8 +29,8 @@ class ErxEtherTest < Minitest::Test
   FAULTS = {
     # A message of another link taken as this one's: a frame sent to a link that ended would
     # act on the offer that replaced it.
-    stale_ref_accepted: [TRANSPORT, '{lent, Lent} -> lender_message(erx_ether:decode(Lent, Ref, Mtu), T);',
-                         '{lent, Lent} -> lender_message(erx_ether:decode(setelement(2, Lent, Ref), Ref, Mtu), T);',
+    stale_ref_accepted: [TRANSPORT, '{lent, Lent} -> lender_message(erx_ether_message:decode(Lent, Ref, Mtu, lender), T);',
+                         '{lent, Lent} -> lender_message(erx_ether_message:decode(setelement(2, Lent, Ref), Ref, Mtu, lender), T);',
                          /a_stale_message_is_dropped_and_counted/],
     # Another domain's message taken as the lender's: any domain could feed the link.
     stranger_taken: [ADMIT, "lent(Lender, {erx_origin, D, Message}) when D =:= Lender ->",
@@ -54,6 +55,14 @@ class ErxEtherTest < Minitest::Test
     # The driver's state taken as up from the offer, before the lender says so.
     up_from_the_offer: [TRANSPORT, 'state => down, tx_limit => Credit,', 'state => up, tx_limit => Credit,',
                         /transport_is_down_until_the_lenders_first_link_message/],
+    # The link a lender gave up kept: its late answer leaves the name held, and every later
+    # offer of the lender is busy.
+    old_link_kept: [ETHER, '_ = supervisor:terminate_child(erx_net_interfaces, Name),', '_ = Name,',
+                    /the_lenders_next_offer_replaces_its_late_link/],
+    # A driver of another node than the facet's taken: the network domain could have the
+    # lender message a process of its own domain without an envelope.
+    driver_node_unchecked: [LENDER, 'is_pid(Driver), node(Driver) =:= Node,', 'is_pid(Driver), is_atom(Node),',
+                            /the_lender_takes_only_a_driver_of_the_facets_node/],
     # A group address admitted.
     group_address: [ETHER, 'Group band 1 =:= 0,', 'Group band 0 =:= 0,',
                     /offer_admits_exactly_the_interfaces_ranges/],

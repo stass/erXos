@@ -51,22 +51,34 @@ decode_reads_each_message_of_the_link_test() ->
     Ref = make_ref(),
     Long = binary:copy(<<0>>, 1515),
     ?assertEqual({frames, [<<1>>, binary:copy(<<0>>, 1514)], [too_long, malformed]},
-                 erx_ether:decode({erx_ether, Ref, frames, [<<1>>, Long, x, binary:copy(<<0>>, 1514)]}, Ref, 1500)),
-    ?assertEqual({frames, [], []}, erx_ether:decode({erx_ether, Ref, frames, []}, Ref, 1500)),
-    ?assertMatch({frames, _, []}, erx_ether:decode({erx_ether, Ref, frames, lists:duplicate(256, <<1>>)}, Ref, 1500)),
-    ?assertEqual({drop, malformed}, erx_ether:decode({erx_ether, Ref, frames, lists:duplicate(257, <<1>>)}, Ref, 1500)),
-    ?assertEqual({drop, malformed}, erx_ether:decode({erx_ether, Ref, frames, [<<1>> | <<2>>]}, Ref, 1500)),
-    ?assertEqual({credit, 1}, erx_ether:decode({erx_ether, Ref, credit, 1}, Ref, 1500)),
-    ?assertEqual({credit, 256}, erx_ether:decode({erx_ether, Ref, credit, 256}, Ref, 1500)),
-    [?assertEqual({drop, malformed}, erx_ether:decode({erx_ether, Ref, credit, N}, Ref, 1500)) || N <- [0, 257, -1, a]],
-    ?assertEqual({link, up}, erx_ether:decode({erx_ether, Ref, link, up}, Ref, 1500)),
-    ?assertEqual({link, down}, erx_ether:decode({erx_ether, Ref, link, down}, Ref, 1500)),
-    ?assertEqual({drop, malformed}, erx_ether:decode({erx_ether, Ref, link, sideways}, Ref, 1500)),
-    ?assertEqual({drop, stale}, erx_ether:decode({erx_ether, make_ref(), frames, [<<1>>]}, Ref, 1500)),
-    ?assertEqual({drop, stale}, erx_ether:decode({erx_ether, make_ref(), link, up}, Ref, 1500)),
-    [?assertEqual({drop, malformed}, erx_ether:decode(M, Ref, 1500))
+                 erx_ether_message:decode({erx_ether, Ref, frames, [<<1>>, Long, x, binary:copy(<<0>>, 1514)]}, Ref, 1500, lender)),
+    ?assertEqual({frames, [], []}, erx_ether_message:decode({erx_ether, Ref, frames, []}, Ref, 1500, lender)),
+    ?assertMatch({frames, _, []}, erx_ether_message:decode({erx_ether, Ref, frames, lists:duplicate(256, <<1>>)}, Ref, 1500, lender)),
+    ?assertEqual({drop, malformed}, erx_ether_message:decode({erx_ether, Ref, frames, lists:duplicate(257, <<1>>)}, Ref, 1500, lender)),
+    ?assertEqual({drop, malformed}, erx_ether_message:decode({erx_ether, Ref, frames, [<<1>> | <<2>>]}, Ref, 1500, lender)),
+    ?assertEqual({credit, 1}, erx_ether_message:decode({erx_ether, Ref, credit, 1}, Ref, 1500, lender)),
+    ?assertEqual({credit, 256}, erx_ether_message:decode({erx_ether, Ref, credit, 256}, Ref, 1500, lender)),
+    [?assertEqual({drop, malformed}, erx_ether_message:decode({erx_ether, Ref, credit, N}, Ref, 1500, lender)) || N <- [0, 257, -1, a]],
+    ?assertEqual({link, up}, erx_ether_message:decode({erx_ether, Ref, link, up}, Ref, 1500, lender)),
+    ?assertEqual({link, down}, erx_ether_message:decode({erx_ether, Ref, link, down}, Ref, 1500, lender)),
+    ?assertEqual({drop, malformed}, erx_ether_message:decode({erx_ether, Ref, link, sideways}, Ref, 1500, lender)),
+    ?assertEqual({drop, stale}, erx_ether_message:decode({erx_ether, make_ref(), frames, [<<1>>]}, Ref, 1500, lender)),
+    ?assertEqual({drop, stale}, erx_ether_message:decode({erx_ether, make_ref(), link, up}, Ref, 1500, lender)),
+    [?assertEqual({drop, malformed}, erx_ether_message:decode(M, Ref, 1500, lender))
      || M <- [{erx_ether, Ref, other, 1}, {erx_ether, Ref, frames}, {other, Ref, link, up}, ok, <<>>,
               {erx_ether, make_ref(), other, 1}]].
+
+%% The driver's messages read by the same decoder: no `link` from the driver, so one of the
+%% link is malformed and one under another reference too, as the lender reads them.
+decode_reads_the_drivers_messages_as_the_lender_does_test() ->
+    Ref = make_ref(),
+    ?assertEqual({frames, [<<1>>], [too_long]}, erx_ether_message:decode({erx_ether, Ref, frames, [<<1>>, binary:copy(<<0>>, 1515)]}, Ref, 1500, driver)),
+    ?assertEqual({credit, 3}, erx_ether_message:decode({erx_ether, Ref, credit, 3}, Ref, 1500, driver)),
+    ?assertEqual({drop, malformed}, erx_ether_message:decode({erx_ether, Ref, link, up}, Ref, 1500, driver)),
+    ?assertEqual({drop, malformed}, erx_ether_message:decode({erx_ether, make_ref(), link, up}, Ref, 1500, driver)),
+    ?assertEqual({drop, stale}, erx_ether_message:decode({erx_ether, make_ref(), credit, 1}, Ref, 1500, driver)),
+    ?assertEqual({drop, stale}, erx_ether_message:decode({erx_ether, make_ref(), frames, []}, none, 1500, driver)),
+    ?assertEqual({drop, malformed}, erx_ether_message:decode({erx_ether, none, frames, []}, none, 1500, driver)).
 
 %% --- The transport: what the link's messages do ------------------------------------
 
@@ -247,12 +259,15 @@ facet_test_() ->
      fun(Stack) -> proc_lib:stop(Stack, shutdown, infinity) end,
      fun(_) ->
              [{timeout, 15, ?_test(an_offer_starts_a_temporary_link_and_its_end_frees_the_name())},
+              {timeout, 15, ?_test(the_lenders_next_offer_replaces_its_late_link())},
               ?_test(the_facet_refuses_what_it_does_not_admit()),
               {timeout, 10, ?_test(an_offer_through_a_started_facet_answers_the_lender())}]
      end}.
 
-facet() ->
-    {ok, S} = erx_ether:init(#{grantee => ?LENDER, exports => erx_dist, max_request => 256, max_heap_size => ?HEAP,
+facet() -> facet(?LENDER).
+
+facet(Grantee) ->
+    {ok, S} = erx_ether:init(#{grantee => Grantee, exports => erx_dist, max_request => 256, max_heap_size => ?HEAP,
                                interface => #{name => wlan0, ip4 => #{addr => <<10, 0, 0, 2>>, plen => 24}}}),
     S.
 
@@ -262,18 +277,37 @@ lender() -> spawn(fun() -> receive stop -> ok end end).
 an_offer_starts_a_temporary_link_and_its_end_frees_the_name() ->
     S = facet(),
     Lender = lender(),
-    {reply, {ok, #{driver := Driver, ref := Ref, credit := 2}}, S} = erx_ether:admit({offer, offer()}, Lender, S),
+    {reply, {ok, #{driver := Driver, ref := Ref, credit := 2}}, _} = erx_ether:admit({offer, offer()}, Lender, S),
     ?assert(is_process_alive(Driver)),
     ?assertMatch([{wlan0, Link, supervisor, _}] when is_pid(Link),
                  [C || {wlan0, _, _, _} = C <- supervisor:which_children(erx_net_interfaces)]),
-    ?assertEqual({refuse, busy, S}, erx_ether:admit({offer, offer()}, lender(), S)),
+    Other = facet(?LENDER + 1),
+    ?assertEqual({refuse, busy, Other}, erx_ether:admit({offer, offer()}, lender(), Other)),
     Lender ! stop,
     ?assertEqual([], links_gone()),
     Again = lender(),
-    {reply, {ok, #{driver := Driver2, ref := Ref2}}, S} = erx_ether:admit({offer, offer()}, Again, S),
+    {reply, {ok, #{driver := Driver2, ref := Ref2}}, _} = erx_ether:admit({offer, offer()}, Again, S),
     ?assertNotEqual(Ref, Ref2),
     ?assertNotEqual(Driver, Driver2),
     Again ! stop,
+    ?assertEqual([], links_gone()).
+
+%% An offer answered after the lender's deadline leaves a link the lender gave up; the
+%% lender's next offer, from the domain that holds the name, ends that link and starts its
+%% own, so no stale link holds the name. Another domain's offer meanwhile is busy.
+the_lenders_next_offer_replaces_its_late_link() ->
+    S = facet(),
+    GaveUp = lender(),
+    {reply, {ok, #{driver := Late, ref := LateRef}}, Held} = erx_ether:admit({offer, offer()}, GaveUp, S),
+    Other = facet(?LENDER + 1),
+    ?assertEqual({refuse, busy, Other}, erx_ether:admit({offer, offer()}, lender(), Other)),
+    Lender = lender(),
+    {reply, {ok, #{driver := Driver, ref := Ref}}, _} = erx_ether:admit({offer, offer()}, Lender, Held),
+    ?assertNotEqual(LateRef, Ref),
+    ?assertNot(is_process_alive(Late)),
+    ?assert(is_process_alive(Driver)),
+    GaveUp ! stop,
+    Lender ! stop,
     ?assertEqual([], links_gone()).
 
 the_facet_refuses_what_it_does_not_admit() ->
@@ -378,3 +412,46 @@ polled(Read, Done, Deadline) ->
         true -> Value;
         false -> timer:sleep(10), polled(Read, Done, Deadline)
     end.
+
+%% --- The lender's side (erx_ether_lender) ---------------------------------------------
+
+%% The facet's answer, from another domain, is checked once: an answer of another shape is
+%% `malformed`, never taken.
+the_lender_checks_the_facets_answer_test() ->
+    [?assertEqual({error, malformed}, answered(Reply)) || Reply <- [{ok, garbage}, {error, other}, ok, [x]]].
+
+%% The answer a stand-in facet gives an offer, as the lender reads it.
+answered(Reply) ->
+    Facet = spawn(fun() -> receive {'$gen_call', From, {offer, _}} -> gen_server:reply(From, Reply) end end),
+    Asked = erx_ether_lender:offer(Facet, offer()),
+    receive Message -> erx_ether_lender:answer(Message, Asked) after 5000 -> no_answer end.
+
+%% The facet's answer naming a driver of another node than the facet's, its own lender's
+%% included when the facet is another domain's, or a credit other than the offer's, is
+%% malformed; a refusal of the set is taken as it is.
+the_lender_takes_only_a_driver_of_the_facets_node_test() ->
+    ?assertEqual({error, malformed}, answered({ok, #{driver => far_pid(), ref => make_ref(), credit => 2}})),
+    ?assertEqual({error, malformed}, answered({ok, #{driver => self(), ref => make_ref(), credit => 3}})),
+    ?assertEqual({error, malformed}, answered({ok, #{driver => self(), ref => x, credit => 2}})),
+    ?assertMatch({ok, #{credit := 2}}, answered({ok, #{driver => self(), ref => make_ref(), credit => 2}})),
+    [?assertEqual({error, Why}, answered({error, Why})) || Why <- [busy, badarg, failed]],
+    %% A facet of another node answering with a driver of the lender's own node.
+    Asked = erx_ether_lender:offer(far_pid(), offer()),
+    {asked, Request, _, _} = Asked,
+    _ = receive {'DOWN', _, _, _, _} -> ok after 0 -> ok end,
+    ?assertEqual({error, malformed},
+                 erx_ether_lender:answer({[alias | Request], {ok, #{driver => self(), ref => make_ref(), credit => 2}}}, Asked)).
+
+%% The driver's messages reach the lender only in the domain's envelope; a bare one of this
+%% node, of the link's shape or not, is another's.
+the_lender_reads_the_drivers_messages_in_their_envelope_test() ->
+    Ref = make_ref(),
+    ?assertEqual({credit, 1}, erx_ether_lender:message({erx_origin, 3, {erx_ether, Ref, credit, 1}}, Ref, 1500)),
+    ?assertEqual({drop, stale}, erx_ether_lender:message({erx_origin, 3, {erx_ether, make_ref(), credit, 1}}, none, 1500)),
+    ?assertEqual({drop, malformed}, erx_ether_lender:message({erx_origin, 3, {erx_ether, x, credit, 1}}, Ref, 1500)),
+    ?assertEqual(other, erx_ether_lender:message({erx_ether, Ref, credit, 1}, Ref, 1500)),
+    ?assertEqual(other, erx_ether_lender:message({erx_origin, 3, other}, Ref, 1500)).
+
+%% A pid of a node this one never reaches.
+far_pid() ->
+    binary_to_term(<<131, 88, 118, 3:16, "a@b", 1:32, 0:32, 1:32>>).

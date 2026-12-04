@@ -6,7 +6,7 @@
 The transport of a medium another erXos domain lends through the `ether` interface
 (docs/design-network-stack.md, "The driver"; docs/design-wifi.md, "The `ether` interface
 and `wlan0`"): its medium is the offering process, the lender, in the lending domain, and
-the link's messages are erx_ether's.
+the link's messages are erx_ether_message's.
 
 * **The start.** `init/1` exports the driver toward the lending domain with send alone,
   monitors the lender and the facet that started the link, and sets the driver's heap
@@ -19,7 +19,7 @@ the link's messages are erx_ether's.
   layer finishes a checksum.
 * **Receiving.** Only a message in the lending domain's envelope is the lender's; one
   from any other domain is dropped as `stranger`; erx_net_admit:lent/2 tells which and
-  takes the envelope off. erx_ether:decode/3 reads the lender's message: a message
+  takes the envelope off. erx_ether_message:decode/4 reads the lender's message: a message
   under another reference is dropped as `stale`, so nothing sent to a link that ended acts
   on the one that replaced it, and a malformed one as `malformed`. A frames message holds
   at most the credit the driver granted, the offer's own, else it is dropped whole as
@@ -75,7 +75,7 @@ init(#{lladdr := Lladdr, mtu := Mtu, credit := Credit, medium := Medium, lender 
 -doc false.
 event(Message, #ether{lender = Lender, ref = Ref, mtu = Mtu} = T) ->
     case erx_net_admit:lent(Lender, Message) of
-        {lent, Lent} -> lender_message(erx_ether:decode(Lent, Ref, Mtu), T);
+        {lent, Lent} -> lender_message(erx_ether_message:decode(Lent, Ref, Mtu, lender), T);
         stranger -> {[{dropped, stranger}], T};
         local -> local(Message, T)
     end.
@@ -128,5 +128,4 @@ one(_DelayedRunOrZoned, T) ->
     {{drop, malformed}, T}.
 
 send({What, Value}, #ether{medium = Medium, ref = Ref}) ->
-    Medium ! {erx_ether, Ref, What, Value},
-    ok.
+    erx_ether_message:send(Medium, Ref, {What, Value}).

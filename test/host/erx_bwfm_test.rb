@@ -10,7 +10,8 @@ require_relative '../fixtures/erlang_build'
 # (test/erlang/erx_bwfm_tests.erl; docs/design-wifi.md, "The chip" and "Failure handling"):
 # erx_bwfm_boot driven over the SDIO host and the stand-in card playing a CYW43455 chip,
 # then erx_bwfm over the same, and erx_bwfm_bus, the bus's pure core, over a model chip
-# (test/erlang/erx_bwfm_bus_tests.erl), compiled from source on stock's emulator. Then each seeded fault is planted and
+# (test/erlang/erx_bwfm_bus_tests.erl) and erx_bwfm_lend, the lending's
+# (test/erlang/erx_bwfm_lend_tests.erl), compiled from source on stock's emulator. Then each seeded fault is planted and
 # must fail its case: the recovery's (an absent host paced, never given up on, its wait
 # logged once; the attachment's end taken; an ended facet no absent peer) and the
 # bring-up's (a wait without its bound, a reset timeout ignored, KSO without its rewrite,
@@ -26,11 +27,12 @@ require_relative '../fixtures/erlang_build'
 class ErxBwfmTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   APPLICATIONS = %w[erx erx_net_client erx_blk erx_wifi].freeze
-  TESTS = %w[test/erlang/erx_bwfm_tests.erl test/erlang/erx_bwfm_bus_tests.erl test/erlang/erx_bwfm_chip_tests.erl
+  TESTS = %w[test/erlang/erx_bwfm_tests.erl test/erlang/erx_bwfm_lend_tests.erl test/erlang/erx_bwfm_bus_tests.erl test/erlang/erx_bwfm_chip_tests.erl
                  test/erlang/erx_sdio_standin.erl test/erlang/erx_bwfm_fake.erl test/erlang/erx_bwfm_fake_tests.erl
                  test/erlang/erx_fault_plan.erl test/erlang/stand_in/erx_device.erl test/erlang/stand_in/erx_irq_line.erl].freeze
   LOG = { 'erlang/apps/erx/src/erx_log.erl' => File.read(File.join(ROOT, 'test/fixtures/erx_log_standin.erl')) }.freeze
   BWFM = 'erlang/apps/erx_wifi/src/erx_bwfm.erl'
+  LEND = 'erlang/apps/erx_wifi/src/erx_bwfm_lend.erl'
   BUS = 'erlang/apps/erx_wifi/src/erx_bwfm_bus.erl'
   BOOT = 'erlang/apps/erx_wifi/src/erx_bwfm_boot.erl'
   TALK = 'erlang/apps/erx_wifi/src/erx_bwfm_talk.erl'
@@ -41,23 +43,36 @@ class ErxBwfmTest < Minitest::Test
   # Each fault: the module, the text replaced, its replacement, and the one case that must
   # fail with it.
   Fault = Data.define(:name, :source, :from, :to, :case_name)
-FAULTS = [
-  Fault.new(name: 'the offer without its deadline', source: BWFM,
-            from: 'erlang:start_timer(?ERX_WIFI_OFFER_MS, self(), offer)', to: 'make_ref()',
-            case_name: 'an_unanswered_offer_is_given_up_and_made_again_test_'),
-  Fault.new(name: 'the re-offer pause removed', source: BWFM,
-            from: '_ = erlang:send_after(Ms, self(), offer)', to: '_ = erlang:send_after(0 * Ms, self(), offer)',
-            case_name: 'wlan0_is_offered_and_offered_again_after_its_link_ends_test_'),
-  Fault.new(name: 'the re-offer sending link down first', source: BWFM,
-            from: 'ok = erx_ether_lender:link(Driver, Ref, link_state(Port))', to: 'ok = erx_ether_lender:link(Driver, Ref, down)',
-            case_name: 'a_new_link_learns_the_ports_state_first_test_'),
-  Fault.new(name: "the driver's frames kept with the port closed", source: BWFM,
-            from: 'N -> ok = erx_ether_lender:credit(Driver, Ref, N), drop(port_closed, N, State)',
-            to: 'N -> drop(port_closed, N - N, State)',
-            case_name: 'frames_from_the_driver_are_dropped_while_the_port_is_closed_test_'),
-  Fault.new(name: 'frames past the credit taken', source: BWFM,
-            from: 'when length(Frames) =< ?ERX_WIFI_ETHER_CREDIT ->', to: 'when length(Frames) =< ?ERX_ETHER_CREDIT_MAX ->',
-            case_name: 'frames_from_the_driver_are_dropped_while_the_port_is_closed_test_'),
+  FAULTS = [
+    Fault.new(name: 'the offer without its deadline', source: BWFM,
+              from: 'erlang:start_timer(Ms, self(), lend)}, State)', to: 'make_ref()}, State)',
+              case_name: 'an_unanswered_offer_is_given_up_and_made_again_test_'),
+    Fault.new(name: 'the re-offer pause removed', source: LEND,
+              from: 'Log ++ [{pause, Ms}]', to: 'Log ++ [{pause, 1}]',
+              case_name: 'an_absent_peer_is_offered_again_after_the_pause_test_'),
+    Fault.new(name: "a pause's timer matched by its stage alone", source: LEND,
+              from: 'next({timeout, Timer}, #lend{stage = {pausing, Timer}, offer = Offer',
+              to: 'next({timeout, _Timer}, #lend{stage = {pausing, _}, offer = Offer',
+              case_name: 'an_absent_peer_is_offered_again_after_the_pause_test_'),
+    Fault.new(name: 'every wait logged', source: LEND,
+              from: 'Waiting#lend{logged = true}}', to: 'Waiting#lend{logged = false}}',
+              case_name: 'an_absent_peer_is_offered_again_after_the_pause_test_'),
+    Fault.new(name: 'an answer of no shape not counted', source: LEND,
+              from: 'count({offer, malformed}, 1, L)', to: 'L',
+              case_name: 'a_malformed_answer_is_counted_test'),
+    Fault.new(name: 'badarg taken for an absent peer', source: LEND,
+              from: 'answered({error, badarg}, L) ->', to: 'answered({error, never}, L) ->',
+              case_name: 'badarg_ends_the_chip_process_test'),
+    Fault.new(name: 'the re-offer sending link down first', source: LEND,
+              from: '{[{link, Driver, Ref, link_state(Port)}, {monitor, Driver}',
+              to: '{[{link, Driver, Ref, down}, {monitor, Driver}',
+              case_name: 'a_link_learns_the_ports_state_first_test'),
+    Fault.new(name: "the driver's frames kept with the port closed", source: LEND,
+              from: '{[{credit, Driver, Ref, Units}], count(', to: '{[], count(',
+              case_name: 'the_drivers_messages_are_counted_test'),
+    Fault.new(name: 'frames past the credit taken', source: LEND,
+              from: 'Units when Units > ?ERX_WIFI_ETHER_CREDIT ->', to: 'Units when Units > ?ERX_ETHER_CREDIT_MAX ->',
+              case_name: 'the_drivers_messages_are_counted_test'),
     Fault.new(name: 'an absent host given up on', source: BWFM,
               from: '{error, Absent} when Absent =:= failed; Absent =:= busy ->',
               to: "{error, failed} ->\n            {stop, {shutdown, failed}, State};\n" \
@@ -237,7 +252,7 @@ FAULTS = [
   def test_bring_up_passes_under_eunit
     Dir.mktmpdir('erx-bwfm-test') do |work|
       ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS, replaced: LOG)
-      output, status = eunit(work, '[erx_bwfm_tests, erx_bwfm_bus_tests, erx_bwfm_fake_tests]')
+      output, status = eunit(work, '[erx_bwfm_tests, erx_bwfm_lend_tests, erx_bwfm_bus_tests, erx_bwfm_fake_tests]')
       assert ErlangBuild.eunit_passed?(output, status), output
     end
   end

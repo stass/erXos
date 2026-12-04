@@ -11,13 +11,8 @@ interface.
 **The lender's side** is erx_ether_lender, in the client application every domain boots:
 an offer to the facet the lending domain holds, whose answer names the link's driver, the
 reference every message of the link carries, and the credit the driver grants the lender,
-in frames. The lender and the driver then exchange
-plain messages, each `{erx_ether, Ref, What, Value}`:
-
-* `frames`, a list of Ethernet frames without their frame check sequence, each a binary,
-  both ways, within the credit the receiver granted, one unit per frame;
-* `credit`, units returned as the receiver passes frames on, both ways;
-* `link`, `up` or `down`, from the lender only: the latest state of its medium.
+in frames. The lender and the driver then exchange plain messages, whose one shape and
+decoder are erx_ether_message's.
 
 **The network domain's side** is the mint, start_mint/1, which names itself the mint of one
 lent interface's service and starts a facet for each grant to a domain other than the
@@ -26,32 +21,27 @@ facet passes only an offer whose fields offered/1 admits; it makes the link's re
 and starts the interface's link, a temporary child of `erx_net_interfaces` under the
 interface's name, whose driver runs erx_net_ether over the offering process, under the
 grant's `max_heap_size` and ending with the facet; a grant without one starts no
-facet. A second
-offer while that link lives is answered `busy`, and the link's end, the lender's end among
-its causes, frees the name for the next. erx_net_admit takes the mint's requests and the
-driver's messages out of their envelopes (mint/3, lent/2).
-
-**The decoder**, decode/3, is the driver's check of one message from the lender, a pure
-function of the message, the link's reference and its MTU, bounded before it walks a list.
+facet. An
+offer through the facet that started the link which holds the name ends that link and
+starts its own, so a link its lender gave up, answered past the lender's deadline, never
+holds the name; an offer through another domain's facet while that link lives is
+answered `busy`. The link's end, the lender's end among its causes, frees the name for
+the next. erx_net_admit takes the mint's requests and the driver's messages out of their
+envelopes (mint/3, lent/2).
 """.
 
 -behaviour(erx_facet).
 
 -include("generated/erx_abi.hrl").
--include("erx_net_eth.hrl").
 
--export([start_mint/1, offered/1, decode/3]).
+-export([start_mint/1, offered/1]).
 -export([mint_init/2]).
 -export([init/1, admit/3]).
 
--export_type([offered/0, decoded/0]).
+-export_type([offered/0]).
 
 -type offered() :: #{lladdr := <<_:48>>, mtu := ?ERX_ETHER_MTU_MIN..?ERX_ETHER_MTU_MAX,
                      credit := 1..?ERX_ETHER_CREDIT_MAX}.
--type decoded() :: {frames, [binary()], Dropped :: [too_long | malformed]}
-                 | {credit, 1..?ERX_ETHER_CREDIT_MAX}
-                 | {link, up | down}
-                 | {drop, stale | malformed}.
 
 %%% The network domain's side: the mint and its facets
 
@@ -95,7 +85,7 @@ grant(Grantee, Limits, Interface) ->
 %% A grant without max_heap_size starts no facet, so no driver runs unbounded.
 -doc false.
 init(#{grantee := _, exports := _, interface := _, max_heap_size := _} = Grant) ->
-    {ok, maps:with([grantee, exports, interface, max_heap_size], Grant)}.
+    {ok, (maps:with([grantee, exports, interface, max_heap_size], Grant))#{link => none}}.
 
 -doc false.
 admit({offer, Offer}, Lender, S) ->
@@ -109,28 +99,41 @@ admit(_Request, _Lender, S) ->
 %% Starts the link of an admitted offer under a reference made here, and answers its
 %% driver, the link supervisor's child `driver`, which runs under the grant's heap limit
 %% and ends with this facet. The link is temporary, so a reference names one driver's
-%% life: a link that ended is never started again under it.
-start_interface(#{credit := Credit} = Offered, Lender,
-                #{grantee := Grantee, exports := Exports, interface := #{name := Name} = Interface,
-                  max_heap_size := Words} = S) ->
+%% life: a link that ended is never started again under it. The link this facet started
+%% last, which is its grantee's, is ended by the grantee's next offer, which takes its
+%% place; another grantee's link that holds the name makes the offer `busy`.
+start_interface(Offered, Lender, #{interface := #{name := Name}, link := Held} = S) ->
+    case start_link(Offered, Lender, S) of
+        {error, {already_started, Held}} ->
+            _ = supervisor:terminate_child(erx_net_interfaces, Name),
+            started(start_link(Offered, Lender, S), Offered, S);
+        Started ->
+            started(Started, Offered, S)
+    end.
+
+start_link(Offered, Lender, #{grantee := Grantee, exports := Exports, interface := Interface,
+                              max_heap_size := Words}) ->
     Ref = make_ref(),
     Medium = Offered#{medium => Lender, lender => Grantee, exports => Exports, ref => Ref,
                       facet => self(), max_heap_size => Words},
-    Link = #{id => Name, type => supervisor, restart => temporary,
+    Link = #{id => maps:get(name, Interface), type => supervisor, restart => temporary,
              start => {erx_net_sup, start_link_sup, [Interface#{transport => {erx_net_ether, Medium}}]}},
     case supervisor:start_child(erx_net_interfaces, Link) of
-        {ok, Sup} when is_pid(Sup) ->
-            case lists:keyfind(driver, 1, children(Sup)) of
-                {driver, Driver, worker, _} when is_pid(Driver) ->
-                    {reply, {ok, #{driver => Driver, ref => Ref, credit => Credit}}, S};
-                _Ended ->
-                    {refuse, failed, S}
-            end;
-        {error, {already_started, _}} ->
-            {refuse, busy, S};
-        _NotStarted ->
-            {refuse, failed, S}
+        {ok, Sup} when is_pid(Sup) -> {ok, Sup, Ref};
+        Other -> Other
     end.
+
+started({ok, Sup, Ref}, #{credit := Credit}, S) ->
+    case lists:keyfind(driver, 1, children(Sup)) of
+        {driver, Driver, worker, _} when is_pid(Driver) ->
+            {reply, {ok, #{driver => Driver, ref => Ref, credit => Credit}}, S#{link := Sup}};
+        _Ended ->
+            {refuse, failed, S}
+    end;
+started({error, {already_started, _Other}}, _Offered, S) ->
+    {refuse, busy, S};
+started(_NotStarted, _Offered, S) ->
+    {refuse, failed, S}.
 
 %% The children of a link supervisor, none once it has ended: a link whose driver ends in
 %% its first moments is answered as started and may be gone by the time it is asked.
@@ -153,56 +156,3 @@ offered(#{lladdr := <<Group:8, _:40>> = Lladdr, mtu := Mtu, credit := Credit} = 
     {ok, Offer};
 offered(_Offer) ->
     error.
-
-%%% The decoder
-
--doc """
-One message of the link Ref, with its envelope taken off, as the driver reads it:
-
-* `{frames, Kept, Dropped}`: of a list of at most ether_credit_max entries, each binary of
-  at most the MTU and the Ethernet header, in order, and the reason for each other entry,
-  `too_long` or `malformed` for one that is no binary;
-* `{credit, N}` for N from 1 to ether_credit_max;
-* `{link, up | down}`;
-* `{drop, stale}` for a message of the link's shape under another reference, a link that
-  ended; `{drop, malformed}` for anything else, a frames list that is longer than its
-  bound or improper included.
-
-The credit a message may use, and the credit it may return, are the transport's to check
-against what it granted and sent (erx_net_ether).
-""".
--spec decode(term(), reference(), pos_integer()) -> decoded().
-decode({erx_ether, Ref, What, Value}, Ref, Mtu) ->
-    message(What, Value, Mtu);
-decode({erx_ether, Other, What, _Value}, _Ref, _Mtu)
-  when is_reference(Other), (What =:= frames orelse What =:= credit orelse What =:= link) ->
-    {drop, stale};
-decode(_Message, _Ref, _Mtu) ->
-    {drop, malformed}.
-
-message(frames, Frames, Mtu) ->
-    case bounded(Frames, ?ERX_ETHER_CREDIT_MAX) of
-        true -> frames(Frames, Mtu + ?ETHER_HDR_LEN, [], []);
-        false -> {drop, malformed}
-    end;
-message(credit, N, _Mtu) when is_integer(N), N >= 1, N =< ?ERX_ETHER_CREDIT_MAX ->
-    {credit, N};
-message(link, State, _Mtu) when State =:= up; State =:= down ->
-    {link, State};
-message(_What, _Value, _Mtu) ->
-    {drop, malformed}.
-
-%% Whether List is a proper list of at most Max entries, walking no more than Max + 1 cells.
-bounded([], _Max) -> true;
-bounded([_ | _], 0) -> false;
-bounded([_ | Rest], Max) -> bounded(Rest, Max - 1);
-bounded(_Improper, _Max) -> false.
-
-frames([], _Most, Kept, Dropped) ->
-    {frames, lists:reverse(Kept), lists:reverse(Dropped)};
-frames([Frame | Rest], Most, Kept, Dropped) when is_binary(Frame), byte_size(Frame) =< Most ->
-    frames(Rest, Most, [Frame | Kept], Dropped);
-frames([Frame | Rest], Most, Kept, Dropped) when is_binary(Frame) ->
-    frames(Rest, Most, Kept, [too_long | Dropped]);
-frames([_NotBinary | Rest], Most, Kept, Dropped) ->
-    frames(Rest, Most, Kept, [malformed | Dropped]).

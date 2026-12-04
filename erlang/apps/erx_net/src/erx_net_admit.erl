@@ -81,7 +81,7 @@ driving domain (docs/design-wifi.md, "The `ether` interface and `wlan0`").
 
 **A lent medium.** lent/2 takes a message the driver of a lent interface received, whose
 lender is the domain `Lender`: the message the lender sent, out of its envelope, for the
-interface's decoder (erx_ether:decode/3); `stranger` for one in another domain's envelope;
+link's decoder (erx_ether_message:decode/4); `stranger` for one in another domain's envelope;
 or `local` for one of this node, which arrives bare.
 
 The operation schema's generator will produce these checks from `abi/services/net.txt`

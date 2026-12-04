@@ -23,6 +23,8 @@
 %% above bit 19 that the identity ignores.
 -define(CHIP_ID(Rev), (16#4345 bor (Rev bsl 16) bor (16#1 bsl 28))).
 -define(PACE, {20, 80}).
+%% The offer's deadline in the lending cases, shorter than wifi_offer_ms.
+-define(OFFER_MS, 300).
 %% The synthetic chip: its ROM's page, its cores' bases and wrappers, and the CR4's four
 %% banks, one of 64 blocks of 8 KiB and three of 1 KiB blocks, 800 KiB in all.
 -define(ROM, 16#18109000).
@@ -670,29 +672,34 @@ an_unanswered_offer_is_given_up_and_made_again_test_() ->
         {First, _, _Unanswered} = next_offer(),
         ?assert(is_map(erx_bwfm:counts())),
         {At, _, From} = next_offer(),
-        ?assert(At - First >= ?ERX_WIFI_OFFER_MS),
-        ok = await_line(<<"erx_bwfm: the network domain did not answer wlan0's offer in 5000 ms">>, 20),
+        ?assert(At - First >= ?OFFER_MS),
+        ok = await_line(<<"erx_bwfm: wlan0 not lent: the network domain did not answer its offer in 300 ms; "
+                          "offering again after a pause">>, 20),
         {Driver, Ref} = lend(From),
         ?assertEqual({erx_ether, Ref, link, down}, from_driver(Driver))
     end).
 
-%% A link made after another learns the port's state first, whatever it is: `up` once the
-%% station has opened the port.
-a_new_link_learns_the_ports_state_first_test_() ->
+%% A refusal and an answer of no shape are an absent peer, the next offer after the pause,
+%% the answer counted; an offer refused badarg ends the chip process.
+refusals_are_paced_and_badarg_ends_test_() ->
     lending(fun(_Card, Chip) ->
-        {_, _, From} = next_offer(),
-        {Driver, Ref} = lend(From),
-        {erx_ether, Ref, link, down} = from_driver(Driver),
-        _ = sys:replace_state(Chip, fun open_port/1),
-        exit(Driver, kill),
-        {_, _, Again} = next_offer(),
-        {Next, Renewed} = lend(Again),
-        ?assertEqual({erx_ether, Renewed, link, up}, from_driver(Next))
+        {_, _, Busy} = next_offer(),
+        gen_server:reply(Busy, {error, busy}),
+        Refused = erlang:monotonic_time(millisecond),
+        {At, _, Odd} = next_offer(),
+        ?assert(At - Refused >= element(1, ?PACE)),
+        gen_server:reply(Odd, {ok, #{driver => self(), ref => make_ref()}}),
+        {_, _, Bad} = next_offer(),
+        ?assertMatch(#{{offer, malformed} := 1}, erx_bwfm:counts()),
+        MRef = monitor(process, Chip),
+        gen_server:reply(Bad, {error, badarg}),
+        ?assertEqual({shutdown, {offer, badarg}}, receive {'DOWN', MRef, _, _, Why} -> Why after 5000 -> alive end)
     end).
 
 %% While the port is closed the driver's frames are dropped, each counted, and their credit
 %% returned at once; frames past the credit and a credit return are over it and return
-%% nothing; an ended link's message is stale; one of no shape is malformed.
+%% nothing, each entry counted; an ended link's message is stale; one of no shape is
+%% malformed.
 frames_from_the_driver_are_dropped_while_the_port_is_closed_test_() ->
     lending(fun(_Card, Chip) ->
         {_, _, From} = next_offer(),
@@ -705,7 +712,8 @@ frames_from_the_driver_are_dropped_while_the_port_is_closed_test_() ->
         Chip ! {erx_origin, 3, {erx_ether, Ref, frames, lists:duplicate(?ERX_WIFI_ETHER_CREDIT + 1, ethernet(60))}},
         Chip ! {erx_origin, 3, {erx_ether, Ref, frames, not_a_list}},
         ?assertEqual(1, await_count({ether, malformed}, 1, 100)),
-        ?assertMatch(#{{ether, port_closed} := 2, {ether, stale} := 1, {ether, over_credit} := 2}, erx_bwfm:counts()),
+        ?assertMatch(#{{ether, port_closed} := 2, {ether, stale} := 1,
+                       {ether, over_credit} := ?ERX_WIFI_ETHER_CREDIT + 2}, erx_bwfm:counts()),
         ?assertEqual([], [Message || {driver, _, Message} <- drain()])
     end).
 
@@ -762,7 +770,10 @@ lending(Test) ->
         Facet = spawn(fun() -> net_facet(Self) end),
         Card = cyw43455(#{}),
         Host = host(Card),
-        Chip = chip(fun() -> {ok, facet(Self)} end, files(70000), fun() -> Facet end),
+        process_flag(trap_exit, true),
+        {ok, Chip} = erx_bwfm:start_link(#{facet => fun() -> {ok, facet(Self)} end, files => fun() -> {ok, files(70000)} end,
+                                           pace => ?PACE, offer_ms => ?OFFER_MS, lend => fun() -> Facet end,
+                                           entropy => fun(6) -> <<1, 2, 3, 4, 5, 6>> end}),
         _ = description(Chip, 100),
         try
             Test(Card, Chip)
@@ -785,26 +796,25 @@ next_offer() ->
     receive {offer, At, Offer, From} -> {At, Offer, From} after 10000 -> error(no_offer) end.
 
 %% The offer From answered with a new link: a stand-in driver that passes every message it
-%% gets to the test, and the link's reference.
+%% gets to the test, and ends with it, and the link's reference.
 lend(From) ->
     Test = self(),
-    Driver = spawn(fun() -> driver(Test) end),
+    Driver = spawn(fun() -> _ = monitor(process, Test), driver(Test) end),
     Ref = make_ref(),
     gen_server:reply(From, {ok, #{driver => Driver, ref => Ref, credit => ?ERX_WIFI_ETHER_CREDIT}}),
     {Driver, Ref}.
 
 driver(Test) ->
-    receive Message -> Test ! {driver, self(), Message}, driver(Test) end.
+    receive
+        {'DOWN', _, process, Test, _} -> ok;
+        Message -> Test ! {driver, self(), Message}, driver(Test)
+    end.
 
 from_driver(Driver) ->
     receive {driver, Driver, Message} -> Message after 5000 -> error(nothing_from_the_driver) end.
 
 %% The port opened in the chip process's state, as the station's request will open it:
 %% the one `closed` the state's fields hold.
-open_port(State) ->
-    [Index] = [I || {I, closed} <- lists:enumerate(tuple_to_list(State))],
-    setelement(Index, State, open).
-
 %% The lengths of function 2's reads in the lists the chip process sent, from its trace.
 f2_reads(Messages) ->
     [Length || {trace, _, send, {'$gen_call', _, {run, _, Steps}}, _} <- Messages,
