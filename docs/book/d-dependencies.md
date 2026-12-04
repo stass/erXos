@@ -260,8 +260,9 @@ its exact license, where the build reads it and which
 kinds of build take it. Its rows are Doom's archive, a demo program that is never
 part of the system, in development builds only, and Cypress's files
 for the Pi 4's radio chip, each a data file of the application that
-loads it: the Bluetooth controller's patch, which is built, and the
-WiFi firmware, NVRAM and CLM files, which are designed
+loads it: the Bluetooth controller's patch and the WiFi firmware,
+NVRAM and CLM files, each recorded with its license, which is
+accepted automatically
 ([design.md, Licenses and notices](../design.md#licenses-and-notices)).
 
 The design admits a few more files by name and place, outside every

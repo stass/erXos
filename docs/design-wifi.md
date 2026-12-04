@@ -1009,9 +1009,19 @@ nvram 'brcmfmac43455-sdio.txt' clm 'cyfmac43455-sdio.clm_blob'`, the
 packer takes only the file its `deps.lock` pin fetched and verified,
 under that name, with no directory part, and the chip process reads
 each with `file:read_file/1` from `code:priv_dir(erx_wifi)` at
-bring-up. Which commit of firmware-nonfree is pinned, and which license
-text goes with the files, are [open](#open-decisions). Until they are
-pinned no image supplies the files, and a row that names no firmware is
+bring-up. The pins are firmware-nonfree's at `b1833f18`
+([Sources](#sources)), under Cypress's driver license,
+`LicenseRef-Cypress-driver`: the `binary-redist-Cypress` stanza of
+firmware-nonfree's `copyright` (from line 2139) is word for word the
+text of the Bluetooth patch's `LICENCE.cypress`, so that pin,
+`cypress-bt-license`, is the files' notice too
+([design-bluetooth.md](design-bluetooth.md#the-bring-up)). The license
+is recorded with the pinned files and accepted automatically, as
+FreeBSD's ports accept a vendor firmware's license
+(`net/wifi-firmware-kmod/Makefile.inc` line 20, `LICENSE_PERMS` with
+`auto-accept`): mirroring and packaging the files are allowed, selling
+them is not. A row that
+names no firmware, as an image without the WiFi domain's files has, is
 a defined state, not a failure: the bring-up stops once the chip is
 identified, after W0's line `CYW43455 rev N`, the station reports the
 radio `down` with the reason `no_firmware` at `/proc/wifi`, and the chip
@@ -3933,25 +3943,7 @@ it was chosen over:
 
 ## Open decisions
 
-1. **The firmware's pin and the license text that goes with it.**
-   [Sources](#sources) names firmware-nonfree at `5d2295b6`, whose
-   standard image has the SHA-256 `d608f866...`; the copy the research
-   read is of commit `b1833f18`, whose standard image is `eaff8d2b...`
-   and whose NVRAM and CLM blob hash as the pinned ones do. The files'
-   license is the `binary-redist-Cypress` stanza of firmware-nonfree's
-   `copyright` (from line 2139), headed "Cypress Wireless Connectivity
-   Devices Driver End User License Agreement (Source and Binary
-   Distribution)". Options: keep `5d2295b6`, or move the pin to the
-   commit a fetch is made from and edit Sources; and for the notice,
-   reuse the Bluetooth patch's license text and identifier,
-   `LicenseRef-Cypress-driver`, if the two texts are the same, or pin
-   the stanza's own text as the files' notice. Accepting the license is
-   a person's act, made by running the fetch step; no agent runs it.
-   Recommendation: pin the commit the fetch is made from, and reuse the
-   Bluetooth patch's identifier only if a comparison shows the two texts
-   identical. It blocks the files' rows in the packer and the board run,
-   nothing else.
-2. **A stable `wlan0` address, if the board needs one.** Only if F17
+1. **A stable `wlan0` address, if the board needs one.** Only if F17
    shows the chip answering an address that cannot be its own (the
    NVRAM's shared one, Broadcom's default, zero or a group address;
    [The chip](#the-chip), "The address") does the chip process make a
@@ -4064,18 +4056,27 @@ cited as "SDIO" by section and printed page; read as a reference and not
 copied.
 
 **Raspberry Pi firmware-nonfree**, branch `trixie` at commit
-`5d2295b633d94641253e16ba90fc847436fc9d4a`, from
+`b1833f18a816cf8fd73ca86e27f9eecea11bf991` (2026-11-23, "Update 43455
+(Pi 5, 4B, 3B+) firmware to 7.45.286"), from
 `https://raw.githubusercontent.com/RPi-Distro/firmware-nonfree/`, the
-files the fetch step pins:
+files the fetch step pins (`deps.lock`'s
+`cypress-wifi-cyfmac43455-firmware`, `cypress-wifi-cyfmac43455-clm` and
+`cypress-wifi-brcmfmac43455-nvram`) and those the design reads:
 
 | File in `debian/` | SHA-256 |
 | --- | --- |
-| `added-firmware/cypress/cyfmac43455-sdio-standard.bin` | `d608f866582519c0a28d86db43040f4f1b98dd1d153e72e9752586546b4a36c3` |
+| `added-firmware/cypress/cyfmac43455-sdio-standard.bin` | `eaff8d2b6d2501bb5c477ba343900c7487af915898eac13bc91b33b1285dadce` |
 | `added-firmware/cypress/cyfmac43455-sdio.clm_blob` | `9823842cae9fb9a5dd1e5fb31f595516ec7deee341354bef30bb3026eee29cc1` |
 | `added-firmware/brcm/brcmfmac43455-sdio.txt` | `ca709be81a78bdb6932936374f39943acbd7af07fae6151011127599a3ce9e3d` |
 | `added-firmware/cypress/README.txt` | `d0d4baf89f30ffa4eb4b7af2a27818a6e1cb6e70bd1d82ffe854b0c6cc50f02f` |
 | `copyright` (the Cypress license, l.2139 onward) | `07082fd0bb65e32c73af39a2292dd6c83f169be7427d338ba1fe34f9b86c0e30` |
 | `rpi-brcmfmac.conf` | `2b47d6bb8dbe491be5e7f9b9b2862d12eb82eab6628319a239b1a127d1c22499` |
+
+**FreeBSD ports**, `freebsd/freebsd-ports` at commit
+`1d778b26492de5de0143c4555e8de86ce2cdadfb`:
+`net/wifi-firmware-kmod/Makefile.inc`
+(`922a7e7427783b1062cb344daaa71ccfc47055c7c395ee38d8860ed23b96fcbe`),
+line 20, how a vendor firmware's license is accepted.
 
 ***BCM2711 ARM Peripherals***, build 2022-01-18
 (`d6e16ea089a1716e80621f99a26e130a2379f0a81d945dc22e4f80dc49dcdc78`):

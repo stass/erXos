@@ -1610,9 +1610,12 @@ license does not ask for, so a recipient reads the terms the file comes
 under. QEMU `virt`'s manifests name no patch, so the QEMU images and
 the browser demo carry none. The license is accepted for this one file
 ([Decisions](#decisions), 4;
-[design.md](design.md#licenses-and-notices)). Its preamble binds
-whoever downloads the file, so every host whose fetch step fetches it
-accepts the license too.
+[design.md](design.md#licenses-and-notices)). The license is recorded
+with the pinned file and accepted automatically, as FreeBSD's ports
+accept a vendor firmware's license (`net/wifi-firmware-kmod/Makefile.inc`
+line 20, `LICENSE_PERMS` with `auto-accept`;
+[design-wifi.md](design-wifi.md#sources)): mirroring and packaging the
+file are allowed, selling it is not.
 
 Both pins are `file` sources of `deps.lock`, status `permanent`, each
 with the SHA-256 of [Sources](#sources): `cypress-bt-bcm4345c0`, file

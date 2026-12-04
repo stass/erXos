@@ -4,9 +4,9 @@
 > host in the storage domain, the chip process's bring-up, its bus and
 > control, the lending of `wlan0` to the network domain, and `/proc/wifi`'s
 > chip and radio. On the Raspberry Pi 4 the host and the bring-up
-> identify the chip, `CYW43455 rev 6`; no image carries the firmware
-> files yet, so there the bring-up stops at the chip's identity and the
-> radio is down for `no_firmware`. Built as pure Erlang cores with host
+> identify the chip, `CYW43455 rev 6`; the Pi 4's images carry the
+> firmware files, and the bring-up past the chip's identity is not yet
+> run on the board. Built as pure Erlang cores with host
 > tests, driving no radio: the station's choice of a network, its join
 > machine, its failure memory, the request module `erx_wifi_keys`, the
 > public half of the WPA3 SAE exchange, the EAPOL-Key codec and the WPA
@@ -190,9 +190,10 @@ WiFi domain replaces the link it holds, so a link it gave up on never
 keeps the name.
 
 Section 18.1 is built and tested on the host over a stand-in chip,
-and on the Raspberry Pi 4 as far as the chip's identity: the image
-carries no firmware files until their pin is chosen, so the bring-up
-stops there and `/proc/wifi` shows the radio down for `no_firmware`.
+and on the Raspberry Pi 4 as far as the chip's identity. The Pi 4's
+images carry the chip's firmware, NVRAM text and CLM blob as data files
+of `erx_wifi`; an image whose row names none stops the bring-up there,
+and `/proc/wifi` shows the radio down for `no_firmware`.
 
 ## 18.2 The station: three pure parts
 
