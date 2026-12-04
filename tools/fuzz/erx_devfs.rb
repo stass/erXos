@@ -23,7 +23,8 @@ module ErxDevfsFuzz
   GENERATED = %w[erlang/apps/erx/src/generated/erx_schema.erl erlang/apps/erx/src/erx_text_tables.erl]
               .map { |source| Erx::Generated.path(source, root: ROOT) }.freeze
   INCLUDE = Erx::Generated.path('erlang/apps/erx/include', root: ROOT)
-  SOURCES = %w[erlang/apps/erx/src/erx_text.erl test/erlang/erx_devfs_fuzz.erl].freeze
+  SOURCES = %w[erlang/apps/erx/src/erx_inspector.erl erlang/apps/erx/src/erx_text.erl
+                test/erlang/erx_devfs_fuzz.erl].freeze
   EXACT_RESET = '<<"reset\n">> -> {ok, restart};'
   PREFIX_RESET = '<<"reset", _/binary>> -> {ok, restart};'
   DEADLINE_SECONDS = '120'

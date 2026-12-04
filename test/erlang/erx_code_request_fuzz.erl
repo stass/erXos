@@ -15,12 +15,15 @@
 -module(erx_code_request_fuzz).
 -export([run/1]).
 
+-include("generated/erx_abi.hrl").
+
 -define(ROUNDS, 20000).
 %% The fewest rounds that must be accepted, so a change to the generator cannot leave the
 %% accepting path untried.
 -define(MIN_ACCEPTED, ?ROUNDS div 10).
--define(MANIFEST_MAX, 1024).
--define(PIECE_MAX, 65536).
+%% The bounds abi/services/code.txt states, which the reader takes from the same header.
+-define(MANIFEST_MAX, ?ERX_CODE_MODULES_MAX).
+-define(PIECE_MAX, ?ERX_CODE_PIECE_MAX).
 
 run([Seed]) ->
     rand:seed(exsss, {20, 26, list_to_integer(Seed)}),
