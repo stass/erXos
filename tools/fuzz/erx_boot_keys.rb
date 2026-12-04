@@ -23,10 +23,11 @@ module ErxBootKeysFuzz
 
   # Each verdict is matched with its opening brace where it has one, so one is not read inside another.
   SEEDS = [
-    Erx::FuzzSeed::Seed.new(name: 'boot-keys-blob-name',
-                            fault: 'a blob taken whose algorithm name is not ssh-ed25519',
-                            from: 'Name =:= ?ERX_SSH_ED25519_NAME_BYTES',
-                            to: 'is_binary(Name)', verdict: ['{not_a_key_blob,', '{differs,'])
+    Erx::FuzzSeed::Seed.new(name: 'boot-keys-blob-layout',
+                            fault: 'any 51 bytes taken as a key, without the blob layout checked',
+                            from: 'key_blob(<<?ERX_SSH_ED25519_NAME_SIZE:32,',
+                            to: "key_blob(<<_:19/binary, Key:32/binary>>) -> {ok, Key};\n" \
+                                'key_blob(<<?ERX_SSH_ED25519_NAME_SIZE:32,', verdict: ['{not_a_key_blob,', '{differs,'])
   ].freeze
 
   module_function

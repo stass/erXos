@@ -80,9 +80,9 @@ decoder takes a key by it, and a reader of the login_keys tree, whose file is th
 blobs end to end, cuts it at blob_size/0.
 """.
 -spec key_blob(term()) -> {ok, key()} | {error, badarg}.
+%% erx-seed: boot-keys-blob-layout
 key_blob(<<?ERX_SSH_ED25519_NAME_SIZE:32, Name:?ERX_SSH_ED25519_NAME_SIZE/binary,
            ?ERX_SSH_ED25519_KEY_SIZE:32, Key:?ERX_SSH_ED25519_KEY_SIZE/binary>>)
-  %% erx-seed: boot-keys-blob-name
   when Name =:= ?ERX_SSH_ED25519_NAME_BYTES ->
     {ok, Key};
 key_blob(_) ->
