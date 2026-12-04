@@ -32,8 +32,8 @@ the elements, and this module decides from their values.
 -export([choose/1, admit/4, default_block/0]).
 -export_type([view/0, block/0, bss/0, verdict/0, candidate/0, akm/0, pmf/0, keys/0]).
 
--type bssid() :: <<_:48>>.
--type ssid() :: binary().
+-type bssid() :: erx_wifi_mlme:bssid().
+-type ssid() :: erx_wifi_mlme:ssid().
 -type akm() :: erx_wifi_elements:akm().
 -type pmf() :: none | capable | required.
 %% A network block of the configuration, every key filled in: open (`[none]`) or
@@ -45,12 +45,9 @@ the elements, and this module decides from their values.
 %% What admit/4 knows of an SSID's secrets: which the names list, and whether the
 %% names or the station's marks make it SAE-only; `unavailable` lists none.
 -type keys() :: unavailable | #{psk := boolean(), sae := boolean(), sae_only := boolean()}.
-%% The RSN element's values, as erx_wifi_elements reads them.
--type rsn() :: erx_wifi_elements:rsn().
-%% A scanned BSS: `open` without the privacy bit, `legacy` with it and no RSN element
-%% (WEP or WPA1), else its RSN element; `h2e` is the RSNXE's hash-to-element bit.
--type bss() :: #{bssid := bssid(), ssid := ssid(), signal := integer(),
-                 security := open | legacy | {rsn, rsn()}, h2e := boolean(), _ => _}.
+%% A scanned BSS, the scan's record, of which the choice reads the address, the SSID,
+%% the signal and the security fields.
+-type bss() :: erx_wifi_mlme:bss().
 -type chip() :: #{sae_ext := boolean(), mfp := boolean()}.
 -type want() :: any | {only, ssid()} | {open, ssid()} | none.
 -type view() :: #{blocks := #{ssid() => block()}, names := unavailable | {ok, #{ssid() => entry()}},

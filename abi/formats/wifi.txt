@@ -38,3 +38,14 @@ limit wifi_attach_pause_max_ms u32 30000
 # that stopped answering.
 limit wifi_ether_credit u32 64
 limit wifi_offer_ms u32 5000
+# The scan (docs/design-wifi.md, "The seam to the station" and "Scanning and
+# the lifecycle"), each erXos's choice: the chip process ends a scan the firmware has not
+# ended wifi_scan_ms after it started it; while idle and wanting a network the station
+# scans every wifi_scan_min, doubling to wifi_scan_max while no scan yields a pick; it
+# keeps at most wifi_bss_max BSSIDs of a scan, the strongest; and it grants the chip
+# process wifi_ind_credit indications the air can repeat. The times are in ms.
+limit wifi_scan_ms u32 10000
+limit wifi_scan_min u32 1000
+limit wifi_scan_max u32 60000
+limit wifi_bss_max u32 64
+limit wifi_ind_credit u32 32

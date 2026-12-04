@@ -39,8 +39,8 @@ the memory, so no failure moves a join to a weaker AKM.
 %% arithmetic small however long a BSS keeps failing.
 -define(DOUBLINGS_MAX, 16).
 
--type bssid() :: <<_:48>>.
--type ssid() :: binary().
+-type bssid() :: erx_wifi_mlme:bssid().
+-type ssid() :: erx_wifi_mlme:ssid().
 %% How a join ended, as erx_wifi_join classes it: all the memory reads.
 -type class() :: secret | bss | none.
 -type hold() :: #{count := pos_integer(), until := integer()}.

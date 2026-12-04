@@ -1287,8 +1287,10 @@ ends the bring-up as `{control, version, Status}`, as OpenBSD's attach
 fails on it (`bwfm.c:256-259`). A BSS record carries a version of its
 own, seen only in a scan's results: a record of another version than
 the pinned firmware's is dropped and counted as `bss_version`, never
-decoded. Which forms the firmware answers is F19 of
-[Facts](#facts-this-design-does-not-have).
+decoded. The pinned firmware refuses `scan_ver` and answers the io
+type 2, so the chip process sends version 0's escan parameters, reads
+802.11ac chanspecs and takes BSS records of version 109 (F19 of
+[Facts](#facts-this-design-does-not-have)).
 
 **Settings.** Before the station's first command the process sets what
 OpenBSD's `bwfm_init` sets (`bwfm.c:435-578`): the event mask, the
@@ -2477,9 +2479,9 @@ takes effect at the next WiFi domain start; a changed `country=` that
 radio stays down with the
 reason `no_country` at `/proc`, the chip's interface stays down, and
 `ctl`'s `scan` and `ssid` fail with `eio`. The firmware's behaviour
-with no country set, which country its CLM blob then applies and
-whether it transmits under it, is not verified for the pinned firmware
-(F10); until it is, nothing transmits without a country.
+with no country set is not verified for the pinned firmware: its
+`country` reads `US` then, but whether it transmits under it is not
+known (F10); until it is, nothing transmits without a country.
 
 ### Control and inspection
 
@@ -3176,7 +3178,7 @@ naming this list, when one is against it.
 | **F7.** Byte-mode CMD53 limits and delays after function enable | settled by the facts record (facts 24 to 30) | byte mode within 512 bytes and the function's block size, as [The `sdio` interface](#the-sdio-interface) has it; the chip process's waits and their bounds ([The chip](#the-chip), "Waits") |
 | **F8.** Whether the Pi's firmware build offers `sae_ext` and the events 187 to 190, and `mfp`, and whether its external authentication and PMF work | the offer settled by the board: the pinned 7.45.286 build's `cap` names `sae_ext` and `mfp`, and `mfp` is answered; the events 187 to 190 are not shown by `cap`, and the exchange and PMF wait for W5, on the board | without them SAE networks are not candidates and WPA3 is reported unsupported; another licensed Cypress build is looked for before anything else ([SAE](#sae-and-protected-management-frames)) |
 | **F9.** Whether the firmware sends message 4 before applying a key requested after it | W4 on the board | the chip process keeps the order; if the firmware does not, the station waits for message 4's transmission before installing, a change to the station alone |
-| **F10.** What the firmware does with no country set, which country its CLM blob then applies, and whether it takes `country` while its interface is down | the board, with the pinned firmware and CLM blob | nothing transmits until a country is configured; if `country` is not taken while down, the order becomes `up`, `country`, then the first scan, still with no scan or join before the country, and a refused `country` is followed by `down` before `{start_refused, Status}`, so the interface is down again when the station hears it |
+| **F10.** What the firmware does with no country set, which country its CLM blob then applies, and whether `country` set while its interface is down takes effect | the board: with the pinned firmware and CLM blob the variable reads `{"US", 0, "US"}` before any set, a `country` set while the interface is down answers status 0, and the code reads back after `up` as it was set; a get answers the whole 20-byte buffer it was asked with, the value at its start (`~/erxos-history/board/2026-12-04-wifi-w2-probe/` (README and `console-probe-boot.log`, history commit `b62acc0`)); since the default is already `US`, whether a set while down takes effect is open, and its probe is a second code on the board | nothing transmits until a country is configured; the order is `country`, then `up`; if a code set while down does not take effect, the order becomes `up`, `country`, then the first scan, still with no scan or join before the country, and a refused `country` is followed by `down` before `{start_refused, Status}`, so the interface is down again when the station hears it |
 | **F11.** How a wrong PSK shows on this firmware: no message 3 until the deadline, or a deauthentication, and with which reason | W4 on the board, under the test access point's `wpa2-wrong` profile | both end the join in `keys` after message 2, the `secret` class either way ([Joining](#joining)); the reason at `/proc` is whichever the board shows |
 | **F12.** Whether a message 1 can reach the host before the event that confirms the association | W4 on the board; iwd and Fuchsia each keep one early EAPOL frame for this order (iwd fact 41; `state/mod.rs:124-126`) | a message 1 in `joining` is dropped and the access point's retransmission is taken in `keys`; if the board shows the early frame, the join machine keeps one EAPOL frame from `joining` and replays it at the confirmation, a change to the machine alone |
 | **F13.** Whether the firmware scans while associated | W2 and W3 on the board | a scan runs while the port is open; if the firmware refuses one, `scan` fails with `ebusy` there as it does during a join |
@@ -3185,7 +3187,7 @@ naming this list, when one is against it.
 | **F16.** The legacy controller's Host Controller version | settled by the board: the specification code of its Host Controller Version register reads 2, version 3.00 (Host Controller 2.3.16, p.138), on every attach of the 2026-12-03 run (the SDIO host's base-clock line, `~/erxos-scratch/logs-w0/step6d/console.txt`:352, 368, 382) | the divider takes the 10-bit mode, as for EMMC2: 249,987,312 Hz to 400 kHz by 626 gives 399,340 Hz, the identification clock the same run's stop line names (:353) |
 | **F17.** Whether `cur_etheraddr` answers an address of the board's own or the NVRAM text's `macaddr`, which is the same on every Pi | settled by the board: the board's own, the Pi's Ethernet address with its last octet one higher, not the NVRAM text's, so `wlan0`'s address is the chip's and stable across starts; neither the tree nor the firmware's wiki says, and the board's WiFi node carries no address (fact 9). The firmware's board MAC address, tag `0x00010003` of its mailbox (the firmware wiki's "Mailbox property interface", lines 80-87), is the board's own address, which no domain but the root reaches | an answer that could be the board's own is `wlan0`'s address, marked `chip`; the NVRAM's, Broadcom's default, zero or a group address is replaced by a random one at each start of the domain, marked `random` ([The chip](#the-chip), "The address"), so no two Pis use the address they all share, and two random addresses meet only by chance. A stable address in that case is [open](#open-decisions) |
 | **F18.** Which SDIO device id the chip's CIS reports, 4345 or 43455's | the board; the facts record names the ids and not their values (its open questions), and the host reads no CIS | nothing: the watermark is 8 under either id, the value both drivers write for a chip without brcmfmac's 43455 case ([Context](#what-a-fullmac-chip-leaves-to-the-host), step 3). brcmfmac's `0x60` with the message-busy control is a tuning of the receive path for that one id, and waits for [Performance](#performance)'s measurements |
-| **F19.** The escan's forms on the pinned firmware: what `scan_ver` answers, the io type `BWFM_C_GET_VERSION` answers, the `version` of each BSS record (`bwfmreg.h:346-376`), and whether the escan's end events, success and abort, carry the results header with its sync id | the early W2 board probe, with F10, before the chip's escan decoding is written | the chip process decodes the forms the probe records and ends the bring-up on any other ([The chip](#the-chip), "The scan's forms"); if the end events carry no sync id, an end event ends the one scan in flight, and the echo of an abort sent at a timeout can end the next scan early, `aborted`, which costs that scan and no more |
+| **F19.** The escan's forms on the pinned firmware: what `scan_ver` answers, the io type `BWFM_C_GET_VERSION` answers, the `version` of each BSS record (`bwfmreg.h:346-376`), and whether the escan's end events carry the results header with its sync id | settled by the board for all but the abort: `scan_ver` is refused, status -23, so the escan's parameters are version 0's, 72 bytes, which the firmware takes; the io type is 2, 802.11ac, whose chanspecs the records carry (among them `0x1001`, channel 1 at 20 MHz in 2.4 GHz, and `0xe02a`, `0xe06a` and `0xe19b`, 80 MHz blocks of 5 GHz centred on 42, 106 and 155); each partial event, status 8, carries the results header (`buflen` the event's data length, `version` 109, the sync id, `bss_count` 1) and one BSS record of version 109 whose length is the rest of the data; the success event, status 0, carries the header alone, with the sync id and `bss_count` 0. Two records had `ctl_ch` 0 (`~/erxos-history/board/2026-12-04-wifi-w2-probe/` (README and `console-probe-boot.log`, history commit `b62acc0`)). No abort was seen | the chip process decodes these forms and ends the bring-up on any other ([The chip](#the-chip), "The scan's forms"); a BSS record of a version other than 109 is dropped as `bss_version`; the channel comes from the chanspec, never `ctl_ch`; an end event ends only the scan whose sync id it carries; an abort event without the kept sync id is dropped as `unexpected_event`, and the scan then ends at its `timeout`, which costs that scan and no more |
 | **F20.** Whether the firmware, refusing a `country` while its interface is up, keeps the country it had | the board | `country CC` fails with `ebusy` while the radio is up ([The country](#the-country)), so a refused change never leaves the radio on a country nobody knows; once this is settled, a change while up can be the one `country` request brcmfmac makes (`cfg80211.c:8462`) |
 
 Drive strength, block sizes and save-and-restore are settled by
@@ -3999,8 +4001,9 @@ the whole of `etc`, since a grant roots at a directory, and the
 machine's other settings would reach a domain that parses the air.
 
 **The firmware's default country.** Joining at once on a board with no
-country configured, under whatever the CLM blob applies, which is not
-verified for the pinned firmware (F10). Requiring a country costs one
+country configured, under the `US` the firmware's `country` reads
+before any is set, whose effect on what it transmits is not verified
+(F10). Requiring a country costs one
 configuration line and keeps the chip from transmitting under rules
 nobody chose.
 

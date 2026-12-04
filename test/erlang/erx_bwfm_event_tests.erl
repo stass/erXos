@@ -7,6 +7,7 @@
 
 -module(erx_bwfm_event_tests).
 -include_lib("eunit/include/eunit.hrl").
+-include("generated/erx_abi.hrl").
 
 -define(E, erx_bwfm_event).
 -define(ADDRESS, <<2, 0, 0, 0, 0, 1>>).
@@ -108,3 +109,76 @@ flip(Bytes, At) ->
 
 pick(List) ->
     lists:nth(rand:uniform(length(List)), List).
+
+%% The escan's layouts (abi/formats/bwfm.txt) against the records the Pi 4's firmware,
+%% 7.45.286, sent and took (docs/design-wifi.md, F19), built byte by byte, little-endian,
+%% from bwfmreg.h:347-376 and 510-583, so an offset, width or signedness the layouts got
+%% wrong fails here.
+
+%% A BSS record's fixed part: a 5 GHz 80 MHz record of the probe's chanspec, a signal
+%% and a noise below zero, its elements after the fixed part, and the bytes no reader
+%% takes written as the firmware writes them, not zero: the decoder refuses padding
+%% that is not zero, so a field declared padding would refuse every real record.
+bss_info_reads_the_fixed_part_test() ->
+    Ssid = <<"home">>,
+    Rates = <<16#82, 16#84, 16#8b, 16#96, 0:96>>,
+    Record = <<109:32/little, 432:32/little, ?ADDRESS/binary, 100:16/little, 16#0411:16/little,
+               (byte_size(Ssid)), Ssid/binary, 0:(28 * 8), 0, 4:32/little, Rates/binary,
+               16#e02a:16/little, 0:16, 3, 0, -60:16/little-signed, -92:8/signed, 1, 0:16, 0:32, 36, 0:24,
+               0:32, 16#80, 0:24, 0:128, 128:16/little, 0:16, 304:32/little, 25:16/little, 16#5a5a:16>>,
+    ?assertEqual(?ERX_BWFM_BSS_INFO_SIZE, byte_size(Record)),
+    ?assertMatch({ok, #{version := ?ERX_BWFM_BSS_VERSION, length := 432, bssid := ?ADDRESS,
+                        beacon_period := 100, capability := 16#0411, ssid_len := 4, nrates := 4,
+                        rates := Rates,
+                        chanspec := #{channel := 42, sideband := 0, bandwidth := ?ERX_BWFM_CHANSPEC_BW_80,
+                                      radio_band := ?ERX_BWFM_CHANSPEC_BAND_5G},
+                        rssi := -60, phy_noise := -92, ctl_ch := 36, ie_offset := 128, ie_length := 304}},
+                 erx_abi_layout:decode(bwfm_bss_info, Record)),
+    {ok, #{ssid := Bytes}} = erx_abi_layout:decode(bwfm_bss_info, Record),
+    ?assertEqual(<<Ssid/binary, 0:(28 * 8)>>, Bytes).
+
+%% The probe's chanspecs: channel 1 at 20 MHz in 2.4 GHz, and 80 MHz blocks of 5 GHz
+%% whose control channel is the first, or, at sideband 1, the second of the block.
+chanspecs_are_the_80211ac_encoding_test() ->
+    Chanspec = fun(Word) ->
+                       {ok, #{chanspec := Fields}} =
+                           erx_abi_layout:decode(bwfm_bss_info, <<0:(72 * 8), Word:16/little, 0:(54 * 8)>>),
+                       Fields
+               end,
+    ?assertEqual(#{channel => 1, sideband => 0, bandwidth => ?ERX_BWFM_CHANSPEC_BW_20,
+                   radio_band => ?ERX_BWFM_CHANSPEC_BAND_2G}, Chanspec(16#1001)),
+    ?assertEqual(#{channel => 106, sideband => 0, bandwidth => ?ERX_BWFM_CHANSPEC_BW_80,
+                   radio_band => ?ERX_BWFM_CHANSPEC_BAND_5G}, Chanspec(16#e06a)),
+    ?assertEqual(#{channel => 155, sideband => 1, bandwidth => ?ERX_BWFM_CHANSPEC_BW_80,
+                   radio_band => ?ERX_BWFM_CHANSPEC_BAND_5G}, Chanspec(16#e19b)).
+
+%% The results' header of a partial event and of the success event, which carries the
+%% header alone, the sync id included.
+escan_results_header_carries_the_sync_id_test() ->
+    Header = fun(Buflen, Count) -> <<Buflen:32/little, 109:32/little, 16#1234:16/little, Count:16/little>> end,
+    ?assertEqual({ok, #{buflen => 444, version => ?ERX_BWFM_BSS_VERSION, sync_id => 16#1234, bss_count => 1}},
+                 erx_abi_layout:decode(bwfm_escan_results, Header(444, 1))),
+    ?assertEqual({ok, #{buflen => ?ERX_BWFM_ESCAN_RESULTS_SIZE, version => ?ERX_BWFM_BSS_VERSION,
+                        sync_id => 16#1234, bss_count => 0}},
+                 erx_abi_layout:decode(bwfm_escan_results, Header(12, 0))).
+
+%% The request the firmware took: version 0's 72 bytes, a passive start with the
+%% broadcast BSSID, any BSS type, every count and time the firmware's default, and no
+%% channel or SSID after it (bwfm.c:2158-2192).
+escan_params_encode_the_request_the_firmware_took_test() ->
+    Default = ?ERX_BWFM_SCAN_COUNT_DEFAULT,
+    Params = #{version => ?ERX_BWFM_ESCAN_VERSION, action => ?ERX_BWFM_ESCAN_ACTION_START, sync_id => 16#1234,
+               ssid => #{length => 0, ssid => <<0:256>>}, bssid => <<16#ffffffffffff:48>>,
+               bss_type => ?ERX_BWFM_BSS_TYPE_ANY, scan_type => ?ERX_BWFM_SCAN_TYPE_PASSIVE,
+               nprobes => Default, active_time => Default, passive_time => Default, home_time => Default,
+               channel_num => #{channels => 0, ssids => 0}},
+    ?assertEqual(<<1:32/little, 1:16/little, 16#1234:16/little, 0:(36 * 8), 16#ffffffffffff:48, 2, 1,
+                   16#ffffffff:32, 16#ffffffff:32, 16#ffffffff:32, 16#ffffffff:32, 0:32>>,
+                 erx_abi_layout:encode(bwfm_escan_params, Params)).
+
+%% The country the probe set and read back: "US", revision 0, "US".
+country_encodes_the_probes_bytes_test() ->
+    Country = #{country_abbrev => <<"US", 0, 0>>, rev => 0, ccode => <<"US", 0, 0>>},
+    Bytes = <<"US", 0, 0, 0:32, "US", 0, 0>>,
+    ?assertEqual(Bytes, erx_abi_layout:encode(bwfm_country, Country)),
+    ?assertEqual({ok, Country}, erx_abi_layout:decode(bwfm_country, Bytes)).

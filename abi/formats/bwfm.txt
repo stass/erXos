@@ -10,8 +10,9 @@
 #
 # The facts are OpenBSD 8.0's ISC-licensed driver (docs/design-wifi.md, "Sources"):
 # h: sys/dev/sdmmc/if_bwfm_sdio.h, c: sys/dev/sdmmc/if_bwfm_sdio.c,
-# reg: sys/dev/ic/bwfmreg.h, bwfm.c: sys/dev/ic/bwfm.c, at the line cited; and FreeBSD
-# 95719d8's ISC-licensed brcmfmac, sdio.c and chip.c, where named so.
+# reg: sys/dev/ic/bwfmreg.h, bwfm.c: sys/dev/ic/bwfm.c, bwfmvar.h: sys/dev/ic/bwfmvar.h,
+# at the line cited; and FreeBSD 95719d8's ISC-licensed brcmfmac, sdio.c, chip.c and
+# fwil_types.h, where named so.
 prefix bwfm
 
 # Function 1's registers (h:31-32, 41-44, 67-72): the pull-up control written 0 after
@@ -298,6 +299,30 @@ limit bwfm_join_pref_rssi u8 1
 limit bwfm_join_pref_rssi_delta u8 4
 limit bwfm_join_pref_rssi_boost u8 8
 limit bwfm_join_pref_band_5g u8 1
+# The scan's dwell-time commands and the times a station sets, in ms: 40 a channel, 40 a
+# channel while unassociated and 120 a passive channel (reg:302-309; bwfmvar.h:63-65;
+# bwfm.c:523-537).
+limit bwfm_command_set_scan_channel_time u32 185
+limit bwfm_command_set_scan_unassoc_time u32 187
+limit bwfm_command_set_scan_passive_time u32 258
+limit bwfm_scan_channel_ms u32 40
+limit bwfm_scan_unassoc_ms u32 40
+limit bwfm_scan_passive_ms u32 120
+# The command whose answer is the io type, and the one that brings the interface up,
+# with 1 (reg:247-248; bwfm.c:256-260, 598). The pinned firmware answers the io type 2,
+# the 802.11ac encoding of a chanspec (bwfmvar.h:176-177; docs/design-wifi.md, F19),
+# the one encoding the chip process decodes.
+limit bwfm_command_get_version u32 1
+limit bwfm_command_up u32 2
+limit bwfm_io_type_d11ac u32 2
+# The country variable: the code in a NUL-padded 4-byte country_abbrev, the revision,
+# and the code again in a 4-byte ccode (FreeBSD brcmfmac fwil_types.h:146, 764-768). A
+# get answers the whole buffer it was asked with, the name's 8 bytes and the value's
+# 12, with the value at its start (docs/design-wifi.md, F10).
+layout bwfm_country wire_le 4 12
+  field country_abbrev u8 0 count 4
+  field rev i32 4
+  field ccode u8 8 count 4
 # The event mask: one bit per event, OpenBSD's 18 bytes for events below 139
 # (bwfmreg.h:731-733); the extended mask's header, its version, the set-mask command,
 # the mask's length and a zero, then a mask that reaches the Cypress events 187 to 190,
@@ -363,3 +388,119 @@ layout bwfm_event_frame packed_be 1 72
   field address u8 48 count 6
   padding 54 18
 limit bwfm_user_subtype_event u16 1
+# The statuses of an escan_result event the chip process names: success ends the scan,
+# abort ends it aborted, partial carries results (reg:736-752). Any other is counted by
+# its number (docs/design-wifi.md, "The seam to the station").
+limit bwfm_event_status_success u32 0
+limit bwfm_event_status_abort u32 4
+limit bwfm_event_status_partial u32 8
+
+# The escan request in the one form the pinned firmware takes: it refuses scan_ver, so
+# its parameters are version 0's, 72 bytes, which the request itself numbers version 1
+# (docs/design-wifi.md, F19; reg:510-570). The request's version, its action, start,
+# and the sync id its results echo; the SSID probed for, unused, since the SSIDs follow
+# the channel list; the broadcast BSSID; the BSS type, any; the scan type, passive or
+# active; the probe count and three dwell times, each -1 for the settings' times
+# (bwfm.c:2138-2192); and the counts of the channels, 16-bit chanspecs whose list is
+# padded to 4 bytes, and of the SSIDs, each a bwfm_ssid, that follow the fixed part in
+# that order. A scan is stopped by a second start whose one channel is the chanspec
+# 0xffff (bwfm.c:2265-2288).
+layout bwfm_ssid wire_le 4 36
+  field length u32 0
+  field ssid u8 4 count 32
+layout bwfm_escan_params wire_le 4 72
+  field version u32 0
+  field action u16 4
+  field sync_id u16 6
+  field ssid bwfm_ssid 8
+  field bssid u8 44 count 6
+  field bss_type u8 50
+  field scan_type u8 51
+  field nprobes i32 52
+  field active_time i32 56
+  field passive_time i32 60
+  field home_time i32 64
+  field channel_num u32 68
+    bits channels 0 15
+    bits ssids 16 31
+limit bwfm_escan_version u32 1
+limit bwfm_escan_action_start u16 1
+limit bwfm_chanspec_abort u16 0xffff
+limit bwfm_bss_type_any u8 2
+limit bwfm_scan_type_active u8 0
+limit bwfm_scan_type_passive u8 1
+limit bwfm_scan_count_default i32 -1
+
+# An escan_result event's data: the results' header, which states the data's length,
+# their version, the sync id and the count of BSS records that follow (reg:578-583).
+# Each is the firmware's word, checked before it is used: the length against the
+# event's, the count against the records there. On the pinned firmware each partial
+# event carries one record and the success event the header alone, sync id included
+# (docs/design-wifi.md, F19).
+layout bwfm_escan_results wire_le 4 12
+  field buflen u32 0
+  field version u32 4
+  field sync_id u16 8
+  field bss_count u16 10
+# The version the results' header and each BSS record carry on the pinned firmware,
+# brcmfmac's BRCMF_BSS_INFO_VERSION (fwil_types.h:21; docs/design-wifi.md, F19); a
+# record of another is dropped, never decoded.
+limit bwfm_bss_version u32 109
+# A BSS record's fixed part (reg:347-376): its version and length; the BSSID, beacon
+# interval and capability; the SSID's length and bytes; the rate count and its 16-byte
+# array; the chanspec, in the 802.11ac encoding: the channel, the control sideband's
+# index in the bandwidth, the bandwidth and the band (reg:210-234); the signal in dBm,
+# signed as bwfm.c:2817 reads it, and the noise in dBm, brcmfmac's s8
+# (fwil_types.h:332); the information elements' offset from the record's start and
+# length. Every byte is a field, since the decoder refuses padding that is not zero and
+# the firmware writes these: the fields of OpenBSD's struct are kept, read or not, and
+# pad5, after snr, is the struct's own alignment. ctl_ch is not read: the probe saw
+# records whose ctl_ch was 0 (F19), so the channel comes from the chanspec. Every
+# count, length and offset is the firmware's word, checked before use against the
+# record and the event: the record's length against what remains and
+# bwfm_bss_info_max, ssid_len against the SSID's 32 bytes, nrates against the 16 rates,
+# and ie_offset and ie_length inside the record (docs/design-wifi.md, "Untrusted
+# input").
+layout bwfm_bss_info wire_le 4 128
+  field version u32 0
+  field length u32 4
+  field bssid u8 8 count 6
+  field beacon_period u16 14
+  field capability u16 16
+  field ssid_len u8 18
+  field ssid u8 19 count 32
+  field pad0 u8 51
+  field nrates u32 52
+  field rates u8 56 count 16
+  field chanspec u16 72
+    bits channel 0 7
+    bits sideband 8 10
+    bits bandwidth 11 13
+    bits radio_band 14 15
+  field atim_window u16 74
+  field dtim_period u8 76
+  field pad1 u8 77
+  field rssi i16 78
+  field phy_noise i8 80
+  field n_cap u8 81
+  field pad2 u16 82
+  field nbss_cap u32 84
+  field ctl_ch u8 88
+  field pad3 u8 89 count 3
+  field reserved32 u32 92
+  field flags u8 96
+  field reserved u8 97 count 3
+  field basic_mcs u8 100 count 16
+  field ie_offset u16 116
+  field pad4 u16 118
+  field ie_length u32 120
+  field snr u16 124
+  field pad5 u16 126
+limit bwfm_bss_info_max u32 2048
+# The chanspec's band and bandwidth values, in the 802.11ac encoding (reg:220-232).
+limit bwfm_chanspec_band_2g u16 0
+limit bwfm_chanspec_band_5g u16 3
+limit bwfm_chanspec_bw_20 u16 2
+limit bwfm_chanspec_bw_40 u16 3
+limit bwfm_chanspec_bw_80 u16 4
+limit bwfm_chanspec_bw_160 u16 5
