@@ -15,12 +15,14 @@ it counts only a declared reason and sums what it merges, and no producer of
 -define(HOLDERS, [erx_bwfm_bus, erx_bwfm_mlme, erx_bwfm_lend, erx_bwfm, erx_wifi_sta, erx_wifi_records]).
 
 %% Each declared reason counts; a count adds, adding none changes nothing, and the list
-%% is in the reasons' order.
+%% is sorted by reason name.
 counting_test() ->
     {ok, {atoms, Declared}} = erx_schema:type(wifi_count_reason),
     All = lists:foldl(fun erx_wifi_counts:bump/2, erx_wifi_counts:new(), Declared),
     ?assertEqual([{Reason, 1} || Reason <- lists:sort(Declared)], erx_wifi_counts:to_list(All)),
-    Counts = erx_wifi_counts:add(ready, 0, erx_wifi_counts:add(port_closed, 3, erx_wifi_counts:bump(ready, erx_wifi_counts:new()))),
+    Once = erx_wifi_counts:bump(ready, erx_wifi_counts:new()),
+    Thrice = erx_wifi_counts:add(port_closed, 3, Once),
+    Counts = erx_wifi_counts:add(ready, 0, Thrice),
     ?assertEqual([{port_closed, 3}, {ready, 1}], erx_wifi_counts:to_list(Counts)),
     ?assertEqual(3, erx_wifi_counts:count(port_closed, Counts)),
     ?assertEqual(0, erx_wifi_counts:count(over_credit, Counts)).

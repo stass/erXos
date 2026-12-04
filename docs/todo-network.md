@@ -207,6 +207,15 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   same set is unreachable from the tree. When W3 gives `ssid` its grammar,
   the parser produces every `erx_wifi_sta:command()` and the station alone
   answers `enotsup`.
+* [Low] WiFi, erx_wifi_join keeps its own count map of its checks, which
+  docs/design-wifi.md lists among `/proc/wifi`'s counts: when the station wires the
+  join, its checks join `wifi_count_reason` and it counts through erx_wifi_counts, and
+  the holders' lists in erx_wifi_counts_tests and erx_wifi_records_tests take it.
+* [Low] WiFi, erx_wifi_records_tests' `every_counted_reason_is_declared_test` reads the
+  reasons a producer counts by literal, `{drop, Reason}` and reason/1; a reason counted
+  from any other expression passes it, and erx_wifi_counts refuses it only at run time,
+  stopping the chip process at its first count. The test should refuse a counting call
+  whose reason is not one of those shapes.
 * [Low] WiFi, `wifi_scan_answer_ms` (`abi/formats/wifi.txt`), which `ifconfig wlan0
   scan` waits, is one holder call plus `wifi_scan_ms`: it leaves out the chip process's
   latency before it takes the scan (an SDIO list in progress, up to 2.5 s for a control

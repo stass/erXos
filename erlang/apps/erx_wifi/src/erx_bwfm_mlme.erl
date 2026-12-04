@@ -283,7 +283,7 @@ ssid(Ssid) ->
 %% escan_status_@bwfm_event_status, so every name the enum gives is a declared reason.
 reason(Status) ->
     case erx_abi_enums:name(bwfm_event_status, Status) of
-        {ok, Name} -> binary_to_atom(<<"escan_status_", (atom_to_binary(Name))/binary>>);
+        {ok, Name} -> binary_to_existing_atom(<<"escan_status_", (atom_to_binary(Name))/binary>>);
         error -> escan_status_other
     end.
 

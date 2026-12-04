@@ -11,7 +11,7 @@ This module is the counts' one owner. A producer holds a counts() it does not lo
 inside and counts only through bump/2 and add/3, which refuse a reason the schema does
 not declare, so the counts hold at most one entry for each declared reason, the bound
 of `/proc/wifi`'s list. merge/2 sums two producers' counts, and to_list/1 gives them
-to the record in the reasons' order.
+to the record sorted by reason name.
 """.
 
 -include("generated/erx_abi.hrl").
@@ -51,7 +51,7 @@ count(Reason, Counts) ->
 merge(Counts, More) ->
     maps:merge_with(fun(_Reason, Count, Other) -> Count + Other end, Counts, More).
 
--doc "Each reason counted with its count, in the reasons' order.".
+-doc "Each reason counted with its count, sorted by reason name.".
 -spec to_list(counts()) -> [{reason(), pos_integer()}].
 to_list(Counts) ->
     lists:sort(maps:to_list(Counts)).

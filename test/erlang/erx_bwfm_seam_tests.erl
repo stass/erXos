@@ -87,7 +87,7 @@ a_flood_passes_within_the_credit_test_() ->
         ?assertEqual(?ERX_WIFI_IND_CREDIT, length(indications(?ERX_WIFI_IND_CREDIT))),
         ?assertEqual({scan_end, Ref, ok}, indication(?WAIT)),
         ?assertEqual(none, indication(200)),
-        ?assertEqual(1000 - ?ERX_WIFI_IND_CREDIT, maps:get(ind_dropped_scan_result, erx_bwfm:counts()))
+        ?assertEqual(1000 - ?ERX_WIFI_IND_CREDIT, erx_wifi_counts:count(ind_dropped_scan_result, erx_bwfm:counts()))
     end).
 
 %% The card gone in the middle of a scan ends the chip process, and with it the domain.
@@ -105,7 +105,7 @@ a_refused_escan_result_is_counted_by_its_check_test_() ->
         Chip ! {scan, Ref, #{ssids => []}},
         ?assertMatch([{scan_result, Ref, _}], indications(1)),
         ?assertEqual({scan_end, Ref, ok}, indication(?WAIT)),
-        ?assertEqual(1, maps:get(bss_version, erx_bwfm:counts()))
+        ?assertEqual(1, erx_wifi_counts:count(bss_version, erx_bwfm:counts()))
     end).
 
 %%% The scan's counts (docs/design-wifi.md, "Performance")

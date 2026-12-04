@@ -1492,7 +1492,7 @@ event's status is counted by its name in `bwfmreg.h:736-752`
 `escan_status_other`,
 and a refused escan or abort by its request alone (`escan_refused`),
 since no source erXos reads names a control reply's statuses.
-Every count of the chip process and of the station is kept by one
+Every count of the chip process and of the station's scan is kept by one
 module, erx_wifi_counts, which counts only a member of
 `abi/inspection.txt`'s `wifi_count_reason`; that type takes the status
 names as `escan_status_@bwfm_event_status`, so each name

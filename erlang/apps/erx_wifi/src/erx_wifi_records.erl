@@ -128,8 +128,8 @@ chip(none) ->
 chip_keys() ->
     [chip, revision, firmware, clm, cap, mfp, address, address_source].
 
-%% The counts, the chip process's and the station's, each reason with its count, in the
-%% reasons' order, a reason both count summed. They are whole only when both sources
+%% The counts, the chip process's and the station's, each reason with its count, sorted
+%% by reason name, a reason both count summed. They are whole only when both sources
 %% answered, and otherwise the missing source's status. `keeper` is the chip process's alone.
 counts({ok, #{counts := Station}}, {ok, {Keeper, Chip}}) ->
     #{counts => {ok, erx_wifi_counts:to_list(erx_wifi_counts:merge(Chip, Station))},
