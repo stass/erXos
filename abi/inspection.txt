@@ -111,6 +111,28 @@ inspection 1
   text wifi_count_reason 32
   tuple wifi_count wifi_count_reason count
   list wifi_counts wifi_count 64
+  # `want` as the station holds it (docs/design-wifi.md, "Scanning and the
+  # lifecycle"): "any", "none", or "only" or "open", one space and the SSID's
+  # bytes. A BSS of the last scan's table (docs/design-wifi.md, "Control and
+  # inspection"), keyed by its address as a hw_address: its SSID and its
+  # elements as the access point sent them, never UTF-8 checked, the elements
+  # at most one BSS record's bytes; its signal and noise in dBm, its beacon
+  # interval in time units, its capability field and its rates' octets as the
+  # record holds them; and its verdict as the choice's words, such as
+  # "candidate sae required", "held secret_failed" or "refused no_secret", a
+  # hold without its end, which is a time of the station's clock.
+  unit dbm "dBm"
+  unit tu "TU"
+  text wifi_want 37
+  text wifi_ssid 32
+  integer wifi_channel 1 255
+  integer wifi_dbm -0x8000 0x7fff unit dbm
+  integer wifi_beacon 0 0xffff unit tu
+  integer wifi_word 0 0xffff
+  integer wifi_octet 0 255
+  list wifi_rates wifi_octet 16
+  text wifi_elements @bwfm_bss_info_max
+  text wifi_verdict 64
   list urgency_counts count 64
   list proc_ids proc_id 1000
   tuple location module_name name arity file_name line_number
@@ -319,8 +341,9 @@ inspection 1
     attr level bt_bond_level reporters runtime visible all build all projections shell,host,proc,web
 
   # The WiFi chip and its radio, reported by the runtime of the configured
-  # domain wifi: the chip and the radio from the station's view, the counts
-  # from the chip process's, since that process started, which keeper names (docs/design-wifi.md,
+  # domain wifi: the chip, the radio and `want` from the station's view, the
+  # counts from the chip process's and the station's, since the chip process,
+  # which keeper names, and the station started together (docs/design-wifi.md,
   # "Control and inspection"). A country not yet set reads {error, unset}.
   kind wifi
     attr chip wifi_chip_id reporters runtime visible any build all projections shell,host,proc,web
@@ -334,8 +357,24 @@ inspection 1
     attr country wifi_country reporters runtime visible any build all projections shell,host,proc,web
     attr radio wifi_radio reporters runtime visible any build all projections shell,host,proc,web
     attr radio_reason wifi_radio_reason reporters runtime visible any build all projections shell,host,proc,web
+    attr want wifi_want reporters runtime visible any build all projections shell,host,proc,web
     attr counts wifi_counts reporters runtime visible all build all projections shell,host,proc,web
     attr keeper proc_id reporters runtime visible all build all projections shell,host,proc,web
+
+  # A BSS of the station's last scan: to every session what anyone in range of
+  # the radio sees; to the machine-wide scope alone its verdict, which tells
+  # which networks the machine has secrets for.
+  kind wifi_bss
+    attr bssid hw_address reporters runtime visible any build all projections shell,host,proc,web
+    attr ssid wifi_ssid reporters runtime visible any build all projections shell,host,proc,web
+    attr channel wifi_channel reporters runtime visible any build all projections shell,host,proc,web
+    attr signal wifi_dbm reporters runtime visible any build all projections shell,host,proc,web
+    attr noise wifi_dbm reporters runtime visible any build all projections shell,host,proc,web
+    attr beacon wifi_beacon reporters runtime visible any build all projections shell,host,proc,web
+    attr capability wifi_word reporters runtime visible any build all projections shell,host,proc,web
+    attr rates wifi_rates reporters runtime visible any build all projections shell,host,proc,web
+    attr elements wifi_elements reporters runtime visible any build all projections shell,host,proc,web
+    attr verdict wifi_verdict reporters runtime visible all build all projections shell,host,proc,web
 
   # A CPU clock of the frequency service, erx_cpufreq, by its manifest name.
   kind cpu_clock
@@ -460,6 +499,8 @@ inspection 1
   path bt_bond bt bonds *bt_bond_id
   path wifi wifi
     served_by wifi
+  path listing wifi scan
+  path wifi_bss wifi scan *hw_address
   # The machine's devices, named as /dev names them; a device of role usb has
   # its stack's tree below it (docs/design-usb.md, "The root").
   path listing devices

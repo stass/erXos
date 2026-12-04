@@ -44,10 +44,18 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   table's `[devices, Name, registers]`, reported by the driver's domain's runtime, already conflicts with
   the wider rule. Settle which rule holds and make the check and the text agree, with a seeded sample at
   depth two.
-* [Low] inspection, a served listing's entries (`erx_inspect_worker.erl` answer/2, `erx_inspect_agent.erl`
-  answer/2): `{entries, Path}` below a served path is answered locally, `{error, unsupported}`, while the
-  agent would answer it; and an agent whose runtime has no collector for its served path answers the whole
-  record `{error, unsupported}`, where design-live.md says each attribute reads `{error, unavailable}`.
+* [Medium] inspection, a served listing's entries (`erx_inspect_worker.erl` answer/2, `erx_inspect_agent.erl`
+  answer/2): `{entries, Path}` below a served path is answered locally, `{error, unsupported}` or
+  `{error, unavailable}`, while the agent would answer it; and an agent whose runtime has no collector for its
+  served path answers the whole record `{error, unsupported}`, where design-live.md says each attribute reads
+  `{error, unavailable}`. `ifconfig wlan0 list scan` reads `/proc/wifi/scan` through `erx_inspector`, so
+  until the worker routes a served `entries` to the agent (checking each record's path against the listing's)
+  it reads one `inspect` per BSS, each a view call to the station, where docs/design-wifi.md "Performance"
+  states one `entries` call.
+* [Low] inspection, `erx_bt_records` (`erlang/apps/erx_bt/src/erx_bt_records.erl` entries/1): a bond store
+  that misses its wait answers `{error, unavailable}`, which `erx_inspect_worker:check/3` does not take, so
+  `/proc/bt/bonds` reads as an agent's malformed answer (`{error, invalid}`) instead of an unknown listing.
+  Answer as `erx_wifi_records` does: the listing partial and empty, a bond `{error, failed}`.
 * [Medium] tracing, `erx:trace/1` outside the system domain (`erlang/apps/erx/src/erx.erl`, `-define(TRACE_SCOPE, all)`;
   `erlang/apps/erx/src/erx_trace.erl`, `domains/0` and `domain_of/1`): the trace scope is the constant `all` and
   the traceable domains the constant `[?SYSTEM_DOMAIN]`, on the premise that every shell runs in the system

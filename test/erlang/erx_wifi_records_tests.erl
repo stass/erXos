@@ -35,12 +35,14 @@ the_description_test() ->
                  maps:from_list([{Key, Value} || Key <- ?CHIP_KEYS, {runtime, Value} <- [maps:get(Key, Attrs)]])).
 
 %% A source that misses its wait gives {timeout, Wait}, one not running gives unknown, each
-%% for its own attributes only.
+%% for its own attributes only; the counts, which both sources give, are the station's
+%% status when it misses, and the chip process stays their keeper.
 missed_sources_test() ->
     #{attrs := Late} = record({timeout, 166}, {ok, {self(), #{ready => 1}}}),
     ?assertEqual([{timeout, 166}],
-                 lists:usort([V || Key <- [country, radio, radio_reason | ?CHIP_KEYS], {runtime, V} <- [maps:get(Key, Late)]])),
-    ?assertEqual({runtime, {ok, [{<<"ready">>, 1}]}}, maps:get(counts, Late)),
+                 lists:usort([V || Key <- [country, radio, radio_reason, want | ?CHIP_KEYS], {runtime, V} <- [maps:get(Key, Late)]])),
+    ?assertEqual({runtime, {timeout, 166}}, maps:get(counts, Late)),
+    ?assertEqual({runtime, {ok, erx_inspector:proc_id(self())}}, maps:get(keeper, Late)),
     #{attrs := Gone} = record(view(none), unknown),
     ?assertEqual({runtime, unknown}, maps:get(counts, Gone)),
     ?assertEqual({runtime, unknown}, maps:get(keeper, Gone)),
@@ -123,15 +125,14 @@ the_largest_answers_fit_test() ->
 
 %% With no firmware configured the radio is down for it.
 no_firmware_test() ->
-    #{attrs := Attrs} = record({ok, #{chip => none, country => none, radio => {down, no_firmware}}},
-                               {ok, {self(), #{}}}),
+    #{attrs := Attrs} = record(station(#{radio => {down, no_firmware}}), {ok, {self(), #{}}}),
     ?assertEqual({runtime, {ok, no_firmware}}, maps:get(radio_reason, Attrs)).
 
 %% The radio while its start is in flight, after a refused country, and up with the
 %% country the firmware took, which has no reason.
 the_radio_through_its_start_test() ->
     Attrs = fun(Country, Radio) ->
-                    #{attrs := A} = record({ok, #{chip => none, country => Country, radio => Radio}}, {ok, {self(), #{}}}),
+                    #{attrs := A} = record(station(#{country => Country, radio => Radio}), {ok, {self(), #{}}}),
                     maps:with([country, radio, radio_reason], A)
             end,
     ?assertEqual(#{country => {runtime, {error, unset}}, radio => {runtime, {ok, down}},
@@ -141,6 +142,129 @@ the_radio_through_its_start_test() ->
     ?assertEqual(#{country => {runtime, {ok, <<"DE">>}}, radio => {runtime, {ok, up}},
                    radio_reason => {runtime, {error, unset}}}, Attrs(<<"DE">>, up)).
 
+%% `want` is shown as it is: any, none, or the one network as `only` or `open` and its
+%% SSID's bytes, which the sinks escape.
+want_is_shown_as_it_is_test() ->
+    Want = fun(W) ->
+                   #{attrs := #{want := Shown}} = record(station(#{want => W}), {ok, {self(), #{}}}),
+                   Shown
+           end,
+    ?assertEqual({runtime, {ok, <<"any">>}}, Want(any)),
+    ?assertEqual({runtime, {ok, <<"none">>}}, Want(none)),
+    ?assertEqual({runtime, {ok, <<"only home">>}}, Want({only, <<"home">>})),
+    Longest = binary:copy(<<255>>, 32),
+    ?assertEqual({runtime, {ok, <<"open ", Longest/binary>>}}, Want({open, Longest})).
+
+%% The counts are the chip process's and the station's in one list, `bss_dropped` among
+%% them, each by its words.
+the_counts_hold_the_station_s_test() ->
+    #{attrs := #{counts := Counts}} =
+        record(station(#{counts => #{bss_dropped => 936}}), {ok, {self(), #{{ind_dropped, scan_result} => 4}}}),
+    ?assertEqual({runtime, {ok, [{<<"bss_dropped">>, 936}, {<<"ind_dropped scan_result">>, 4}]}}, Counts).
+
+%% Before the first scan `wifi scan` is an empty listing.
+an_empty_listing_before_a_scan_test() ->
+    ?assertEqual([], scan_records([])),
+    {ok, Listing} = erx_inspector:listing([wifi, scan], {ok, scan_records([])}),
+    ?assertMatch(#{kind := listing, children := []}, Listing).
+
+%% After a scan, one record a BSS keyed by its address in colon form, in the table's
+%% order, with the fields as the station holds them and the verdict as its words.
+one_record_a_bss_after_a_scan_test() ->
+    Table = [{bss(1, <<"cafe">>, <<0, 4, "cafe">>), {candidate, sae, required}},
+             {bss(2, <<"home">>, <<>>), {held, secret_failed, 1000}},
+             {bss(3, <<"lab">>, <<>>), {refused, no_secret}}],
+    [First | _] = Records = scan_records(Table),
+    ?assertEqual([<<"02:11:22:33:44:01">>, <<"02:11:22:33:44:02">>, <<"02:11:22:33:44:03">>],
+                 [Id || #{id := Id} <- Records]),
+    ?assertMatch(#{kind := wifi_bss, path := [wifi, scan, <<"02:11:22:33:44:01">>]}, First),
+    #{attrs := Attrs} = First,
+    ?assertEqual(#{bssid => {ok, <<"02:11:22:33:44:01">>}, ssid => {ok, <<"cafe">>}, channel => {ok, 6},
+                   signal => {ok, -41}, noise => {ok, -92}, beacon => {ok, 100}, capability => {ok, 16#0431},
+                   rates => {ok, [16#82, 16#84, 16#8b, 16#96, 12, 18, 24, 36]}, elements => {ok, <<0, 4, "cafe">>},
+                   verdict => {ok, <<"candidate sae required">>}},
+                 #{Key => Value || Key := {runtime, Value} <- Attrs}),
+    ?assertEqual([<<"candidate sae required">>, <<"held secret_failed">>, <<"refused no_secret">>],
+                 [V || #{attrs := #{verdict := {runtime, {ok, V}}}} <- Records]),
+    {ok, Listing} = erx_inspector:listing([wifi, scan], {ok, Records}),
+    ?assertEqual([Id || #{id := Id} <- Records], maps:get(children, Listing)).
+
+%% A scoped reader reaches the listing and each BSS and sees every attribute but the
+%% verdict, which tells which networks the machine has secrets for.
+a_scoped_reader_sees_no_verdict_test() ->
+    [Record] = scan_records([{bss(1, <<"cafe">>, <<>>), unknown}]),
+    Id = <<"02:11:22:33:44:01">>,
+    [?assertEqual({ok, machine}, erx_inspector:declared_reachable(Path, erx_schema:resolve(Path), [7]))
+     || Path <- [[wifi, scan], [wifi, scan, Id]]],
+    #{attrs := Scoped} = erx_inspector:scoped(Record, machine, [7]),
+    #{attrs := All} = erx_inspector:scoped(Record, machine, all),
+    ?assertEqual([verdict], maps:keys(All) -- maps:keys(Scoped)),
+    ?assertEqual({runtime, {ok, <<"unknown">>}}, maps:get(verdict, All)).
+
+%% An SSID and element bytes reach the record as the access point sent them, controls,
+%% escapes and a bidirectional override included, and the `/proc` sink escapes them.
+ssid_and_elements_reach_the_sink_escaped_test() ->
+    Ssid = <<27, "]8;;x", 7, 16#e2, 16#80, 16#ae, "\n", 16#9b>>,
+    Elements = <<0, (byte_size(Ssid)), Ssid/binary, 221, 3, 27, "[2J">>,
+    [#{attrs := Attrs} = Record] = scan_records([{bss(1, Ssid, Elements), unknown}]),
+    ?assertEqual({runtime, {ok, Ssid}}, maps:get(ssid, Attrs)),
+    ?assertEqual({runtime, {ok, Elements}}, maps:get(elements, Attrs)),
+    Status = erx_procfs_core:status({ok, Record}, development),
+    ?assertEqual([], [B || <<B>> <= Status, B < 32, B =/= $\t, B =/= $\n]),
+    ?assertEqual([], [B || <<B>> <= Status, B >= 16#7f]),
+    ?assertEqual(10, length(binary:split(Status, <<"\n">>, [global, trim_all]))).
+
+%% The largest BSS the station keeps fits its record: an SSID of 32 bytes, 16 rates,
+%% elements of a whole BSS record's bytes, the weakest signal and the widest fields; so
+%% does every verdict the choice gives.
+the_largest_bss_fits_test() ->
+    Largest = (bss(255, binary:copy(<<255>>, 32), binary:copy(<<221>>, ?ERX_BWFM_BSS_INFO_MAX)))#{
+                 signal := -16#8000, noise := -16#80, channel := 255, beacon := 16#ffff, capability := 16#ffff,
+                 rates := binary:copy(<<255>>, 16)},
+    Verdicts = [joined, unknown, {held, bss, 0}, {held, secret_failed, -5}]
+               ++ [{candidate, Akm, Pmf} || Akm <- [psk, psk_sha256, sae, none], Pmf <- [none, capable, required]]
+               ++ [{refused, Reason} || Reason <- [not_wanted, no_secret, keys_unavailable, sae_only, no_sae_ext,
+                                                     no_h2e, pmf_required, pmf_unavailable, akm_unsupported,
+                                                     cipher_unsupported, not_open]],
+    ?assertEqual(length(Verdicts), length(scan_records([{Largest, Verdict} || Verdict <- Verdicts]))).
+
+%% A read of `wifi scan`, of one of its BSSs or of `wifi` asks the station once; a BSS
+%% the table does not hold is out of scope. A station that does not answer leaves the
+%% listing partial and empty and a BSS of it failed, statuses the inspection worker
+%% takes (erx_inspect_worker:check/3). Each stand-in ends whatever the case's outcome.
+a_read_asks_the_station_once_test_() ->
+    {timeout, 30, fun() ->
+        Station = standin_station(element(2, station(#{table => [{bss(1, <<"cafe">>, <<>>), unknown}]}))),
+        try
+            ?assertMatch({ok, #{kind := listing, children := [<<"02:11:22:33:44:01">>]}},
+                         erx_wifi_records:collect([wifi, scan])),
+            ?assertEqual(1, asked()),
+            ?assertMatch({ok, #{kind := wifi_bss, id := <<"02:11:22:33:44:01">>}},
+                         erx_wifi_records:collect([wifi, scan, <<"02:11:22:33:44:01">>])),
+            ?assertEqual(1, asked()),
+            ?assertEqual({error, scope}, erx_wifi_records:collect([wifi, scan, <<"02:11:22:33:44:09">>])),
+            ?assertEqual(1, asked()),
+            {ok, _} = erx_wifi_records:collect([wifi]),
+            ?assertEqual(1, asked())
+        after
+            ended(Station)
+        end,
+        Mute = spawn(fun() -> receive never -> ok end end),
+        try
+            true = register(erx_wifi_station, Mute),
+            {ok, Listing} = erx_wifi_records:collect([wifi, scan]),
+            ?assertMatch(#{kind := listing, children := {partial, []}}, Listing),
+            ?assertEqual({partial, []}, erx_wifi_records:entries([wifi, scan])),
+            Failed = erx_wifi_records:collect([wifi, scan, <<"02:11:22:33:44:01">>]),
+            ?assertEqual({error, failed}, Failed),
+            [?assertEqual({ok, Answer}, erx_inspect_worker:check(Query, 9, Answer))
+             || {Query, Answer} <- [{{inspect, [wifi, scan], #{}}, {ok, Listing}},
+                                    {{inspect, [wifi, scan, <<"02:11:22:33:44:01">>], #{}}, Failed}]]
+        after
+            ended(Mute)
+        end
+    end}.
+
 %%% Helpers
 
 record(Station, Counts) ->
@@ -148,7 +272,49 @@ record(Station, Counts) ->
     Record.
 
 view(Chip) ->
-    {ok, #{chip => Chip, country => none, radio => {down, no_country}}}.
+    station(#{chip => Chip}).
+
+%% The station's view: no chip, no country, wanting any network, no scan yet and no
+%% counts, with Fields in place of those.
+station(Fields) ->
+    {ok, maps:merge(#{chip => none, country => none, radio => {down, no_country}, want => any, table => [],
+                      counts => #{}}, Fields)}.
+
+scan_records(Table) ->
+    {ok, Records} = erx_wifi_records:scan(station(#{table => Table})),
+    Records.
+
+bss(Last, Ssid, Elements) ->
+    #{bssid => <<16#02, 16#11, 16#22, 16#33, 16#44, Last>>, ssid => Ssid, signal => -40 - Last, noise => -92,
+      channel => 6, beacon => 100, capability => 16#0431, rates => <<16#82, 16#84, 16#8b, 16#96, 12, 18, 24, 36>>,
+      elements => Elements, security => open, h2e => false}.
+
+%% A stand-in station, registered under the station's name, that answers each view call
+%% with View and tells the test of each call.
+standin_station(View) ->
+    Test = self(),
+    Pid = spawn(fun Loop() ->
+                        receive
+                            {'$gen_call', From, view} ->
+                                Test ! view_asked,
+                                gen_server:reply(From, View),
+                                Loop()
+                        end
+                end),
+    true = register(erx_wifi_station, Pid),
+    Pid.
+
+%% Pid killed and gone, its registered name with it.
+ended(Pid) ->
+    Watch = monitor(process, Pid),
+    exit(Pid, kill),
+    receive {'DOWN', Watch, process, Pid, _} -> ok end.
+
+%% How many view calls the stand-in has answered since the last count.
+asked() ->
+    receive view_asked -> 1 + asked()
+    after 0 -> 0
+    end.
 
 description(Firmware) ->
     #{id => 16#4345, rev => 6, firmware => Firmware, clm => <<"clm 1">>, cap => [<<"sta">>, <<"mfp">>], mfp => true,

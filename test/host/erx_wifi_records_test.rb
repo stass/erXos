@@ -8,10 +8,11 @@ require 'tmpdir'
 require_relative '../../tools/lib/erx/abi'
 require_relative '../fixtures/erlang_build'
 
-# Runs test/erlang/erx_wifi_records_tests.erl, the collector of /proc/wifi
-# (erx_wifi_records), the station that is its source (erx_wifi_station) and the
-# supervisor's order, on stock's emulator (ERX_ERL and ERX_ERLC). Then each seeded
-# fault, applied to a copy of its source, must fail the case named for it
+# Runs test/erlang/erx_wifi_records_tests.erl, the collector of /proc/wifi and
+# /proc/wifi/scan (erx_wifi_records), the station that is its source
+# (erx_wifi_station) and the supervisor's order, on stock's emulator (ERX_ERL and
+# ERX_ERLC). Then each seeded fault, applied to a copy of its source, must fail the
+# case named for it
 # (docs/design-wifi.md, "Control and inspection"). A fault in abi/inspection.txt is
 # applied to a copy of abi/, from which erx_schema is generated afresh.
 class ErxWifiRecordsTest < Minitest::Test
@@ -20,6 +21,7 @@ class ErxWifiRecordsTest < Minitest::Test
   DEADLINE_SECONDS = '300'
   RECORDS = 'erlang/apps/erx_wifi/src/erx_wifi_records.erl'
   SUP = 'erlang/apps/erx_wifi/src/erx_wifi_sup.erl'
+  PROCFS = 'erlang/apps/erx_files/src/erx_procfs_core.erl'
   INSPECTION = 'abi/inspection.txt'
   SCHEMA = File.join(Erx::Generated::OUTPUT, Erx::ABI::InspectionEmitter::ERLANG_PATH)
 
@@ -44,7 +46,14 @@ class ErxWifiRecordsTest < Minitest::Test
                      "\n" '           #{id => erx_bwfm, start => {erx_bwfm, start_link, [#{}]}}]',
              replacement: '[#{id => erx_bwfm, start => {erx_bwfm, start_link, [#{}]}},' \
                           "\n" '           #{id => erx_wifi_station, start => {erx_wifi_station, start_link, []}}]',
-             catching_case: 'the_station_starts_before_the_chip_test')
+             catching_case: 'the_station_starts_before_the_chip_test'),
+    Seed.new(fault: 'the verdict visible to a session', file: INSPECTION,
+             anchor: 'attr verdict wifi_verdict reporters runtime visible all',
+             replacement: 'attr verdict wifi_verdict reporters runtime visible any',
+             catching_case: 'a_scoped_reader_sees_no_verdict_test'),
+    Seed.new(fault: 'an SSID unescaped by the /proc sink', file: PROCFS,
+             anchor: '[erx_text:escape_field(Field) || Field <- Fields]', replacement: 'Fields',
+             catching_case: 'ssid_and_elements_reach_the_sink_escaped_test')
   ].freeze
 
   def test_records_cases_pass_under_eunit

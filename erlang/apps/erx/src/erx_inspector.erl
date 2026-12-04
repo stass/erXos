@@ -386,9 +386,9 @@ reachable(Path, Scope) ->
 %% the clock, of which scoped/3 drops the `visible all` attributes that name
 %% another domain or a server (docs/design-time.md, "What /proc shows"), and
 %% the CPU clocks, whose every attribute is `visible any`
-%% (docs/design-frequency.md, "The inspection record"), and the WiFi chip, of
-%% which scoped/3 keeps only the `visible any` attributes (docs/design-wifi.md,
-%% "Control and inspection").
+%% (docs/design-frequency.md, "The inspection record"), and the WiFi chip and
+%% its scan's BSSs, of which scoped/3 keeps only the `visible any` attributes
+%% (docs/design-wifi.md, "Control and inspection").
 scoped_machine_path([]) -> true;
 scoped_machine_path([cpus]) -> true;
 scoped_machine_path([cpus, _Index]) -> true;
@@ -398,6 +398,8 @@ scoped_machine_path([time]) -> true;
 scoped_machine_path([cpufreq]) -> true;
 scoped_machine_path([cpufreq, _Clock]) -> true;
 scoped_machine_path([wifi]) -> true;
+scoped_machine_path([wifi, scan]) -> true;
+scoped_machine_path([wifi, scan, _Bssid]) -> true;
 scoped_machine_path(_Path) -> false.
 
 answer(true, Owner) -> {ok, Owner};
