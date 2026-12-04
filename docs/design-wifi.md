@@ -2443,7 +2443,8 @@ name, with `ether` as its transport. The facet makes `Ref` with
 `make_ref/0` for the link it starts and hands it to the new driver,
 and its answer carries `Ref` with the driver's pid, so the offering
 process learns both from the call that made them, and the driver knows
-the offering process as the facet request's sender. Every message of the link carries `Ref`; each side
+the offering process as the facet request's sender. Every message of
+the link carries `Ref`; each side
 drops and counts, as `stale`, a message whose `Ref` is not that of the
 link it is part of, so nothing sent to a link that ended acts on the
 offer that replaced it. The offering process and the driver then

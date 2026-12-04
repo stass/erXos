@@ -74,18 +74,19 @@ Tag}`, for the mint to answer and count: the system domain never holds the grant
 list of ports a manifest's set states (abi/services/net.txt), become the grant's lists of
 ranges, each port `P` the range `{P, P}`, which the grant judges as it judges any range
 (erx_net_grant_core:bind_ports/3), so an element that is not a port allows nothing. The
-  mint's counts, `counts`, are asked only bare and from a process of this node, as the
-  grant's are. A lent interface's mint (erx_ether) takes its requests through mint/3 under
-  the interface's name, and refuses the system domain's id alike: a medium is lent by a
-  driving domain (docs/design-wifi.md, "The `ether` interface and `wlan0`").
+mint's counts, `counts`, are asked only bare and from a process of this node, as the
+grant's are. A lent interface's mint (erx_ether) takes its requests through mint/3 under
+the interface's name, and refuses the system domain's id alike: a medium is lent by a
+driving domain (docs/design-wifi.md, "The `ether` interface and `wlan0`").
 
 **A lent medium.** lent/2 takes a message the driver of a lent interface received, whose
 lender is the domain `Lender`: the message the lender sent, out of its envelope, for the
 interface's decoder (erx_ether:decode/3); `stranger` for one in another domain's envelope;
 or `local` for one of this node, which arrives bare.
 
-The operation schema's generator will produce these checks from `abi/services/net.txt`;
-until it exists they are written here with its signatures.
+The operation schema's generator will produce these checks from `abi/services/net.txt`
+and, for mint/3 and lent/2, `abi/services/ether.txt`; until it exists they are written
+here with its signatures.
 """.
 
 -export([request/2, request/4, mint/2, mint/3, lent/2, domain/1]).

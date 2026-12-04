@@ -65,7 +65,7 @@ init(#{lladdr := Lladdr, mtu := Mtu, credit := Credit, medium := Medium, lender 
 -doc false.
 event(Message, #ether{lender = Lender, ref = Ref, mtu = Mtu} = T) ->
     case erx_net_admit:lent(Lender, Message) of
-        {lent, Lent} -> act(erx_ether:decode(Lent, Ref, Mtu), T);
+        {lent, Lent} -> lender_message(erx_ether:decode(Lent, Ref, Mtu), T);
         stranger -> {[{dropped, stranger}], T};
         local -> local(Message, T)
     end.
@@ -76,7 +76,7 @@ local(_Msg, T) ->
     {[], T}.
 
 %% What one decoded message of the lender does.
-act({frames, Kept, Dropped}, #ether{rx_credit = Credit} = T) ->
+lender_message({frames, Kept, Dropped}, #ether{rx_credit = Credit} = T) ->
     case length(Kept) + length(Dropped) of
         Units when Units > Credit ->
             {[{dropped, over_credit} || _ <- lists:seq(1, Units)], T};
@@ -86,13 +86,13 @@ act({frames, Kept, Dropped}, #ether{rx_credit = Credit} = T) ->
             ok = send({credit, Units}, T),
             {[{dropped, Reason} || Reason <- Dropped] ++ [{frames, Kept}], T}
     end;
-act({credit, N}, #ether{tx_credit = Credit, tx_free = Free} = T) when Free + N =< Credit ->
+lender_message({credit, N}, #ether{tx_credit = Credit, tx_free = Free} = T) when Free + N =< Credit ->
     {[writable], T#ether{tx_free = Free + N}};
-act({credit, _N}, T) ->
+lender_message({credit, _N}, T) ->
     {[{dropped, over_credit}], T};
-act({link, State}, T) ->
+lender_message({link, State}, T) ->
     {[{link, State}], T};
-act({drop, Reason}, T) ->
+lender_message({drop, Reason}, T) ->
     {[{dropped, Reason}], T}.
 
 -doc false.

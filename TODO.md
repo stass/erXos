@@ -71,6 +71,11 @@ goes to the document of the subsystem its component pointer names.
 
 ## Bugs by subsystem
 
+* [Medium] erx_facet mint requests: the shape `{erx_origin, System, {erx_facet_mint, Tag,
+  Service, Grantee, Principal, Limits}}` is parsed in seven places (erx_net_admit:mint/3,
+  erx_driver_ctl, erx_winfs, erx_blk_drive, erx_sdio, erx_ble_facet, erx_session_line).
+  One `erx_facet:mint_request/3`, in the module that owns the mint protocol, takes it;
+  each mint keeps only its own checks (net's `counts` and port ranges).
 * [Runtime](docs/todo-runtime.md#bugs-by-subsystem): ERTS and OTP, musl and the C library seam, the device NIF, time, tracing, crypto and the runtime build.
   198 items (2 High, 94 Medium, 102 Low).
 * [erXos's kernel](docs/todo-kernel.md#bugs-by-subsystem): erXos's own kernel (Phase 2, Track K): the C17 cores, the chokepoint checks, the scheduler and the kernel ABI generator.
@@ -110,6 +115,13 @@ goes to the document of the subsystem its component pointer names.
 
 ## Security residuals
 
+* [Medium] The WiFi chip process's offer (erx_ether:offer/2) waits with `infinity`,
+  as every call of the stack does, so a network domain that lives but whose facet stops
+  answering holds the chip process, which is also the medium, for good. When the chip
+  process is built, it offers from a helper process or with `gen_server:send_request/2`
+  under its own `erx_ladder` deadline (docs/design-recovery.md), with a stand-in facet
+  that stops answering and a test of that rung (docs/design-wifi.md, "The `ether`
+  interface and `wlan0`").
 * [Medium] erx_net_ether, the lent link's receive credit: the driver checks that one
   frames message holds no more than the credit it granted and returns its units at once,
   so a lender that sends without waiting for its credit queues without bound in the

@@ -67,7 +67,7 @@ decode_reads_each_message_of_the_link_test() ->
 
 %% --- The transport: what the link's messages do ------------------------------------
 
-%% The transport's init in the case's process, with the case as the facet.
+%% The transport's init in the case's process, the case its lender.
 transport(Credit) ->
     Ref = make_ref(),
     {ok, Info, T} = erx_net_ether:init((offer())#{credit := Credit, medium => self(), lender => ?LENDER,

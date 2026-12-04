@@ -23,8 +23,8 @@ class ErxEtherTest < Minitest::Test
   FAULTS = {
     # A message of another link taken as this one's: a frame sent to a link that ended would
     # act on the offer that replaced it.
-    stale_ref_accepted: [TRANSPORT, '{lent, Lent} -> act(erx_ether:decode(Lent, Ref, Mtu), T);',
-                         '{lent, Lent} -> act(erx_ether:decode(setelement(2, Lent, Ref), Ref, Mtu), T);',
+    stale_ref_accepted: [TRANSPORT, '{lent, Lent} -> lender_message(erx_ether:decode(Lent, Ref, Mtu), T);',
+                         '{lent, Lent} -> lender_message(erx_ether:decode(setelement(2, Lent, Ref), Ref, Mtu), T);',
                          /a_stale_message_is_dropped_and_counted/],
     # Another domain's message taken as the lender's: any domain could feed the link.
     stranger_taken: [ADMIT, "lent(Lender, {erx_origin, D, Message}) when D =:= Lender ->",

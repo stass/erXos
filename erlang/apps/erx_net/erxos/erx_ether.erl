@@ -119,7 +119,8 @@ admit(_Request, _Lender, S) ->
     {refuse, badarg, S}.
 
 %% Starts the link of an admitted offer under a reference made here, and answers its
-%% driver, the link supervisor's child `driver`, which runs once the start returns.
+%% driver, the link supervisor's child `driver`. The link is temporary, so a reference
+%% names one driver's life: a link that ended is never started again under it.
 start_interface(#{credit := Credit} = Offered, Lender,
                 #{grantee := Grantee, exports := Exports, interface := #{name := Name} = Interface} = S) ->
     Ref = make_ref(),
@@ -128,7 +129,7 @@ start_interface(#{credit := Credit} = Offered, Lender,
              start => {erx_net_sup, start_link_sup, [Interface#{transport => {erx_net_ether, Medium}}]}},
     case supervisor:start_child(erx_net_interfaces, Link) of
         {ok, Sup} when is_pid(Sup) ->
-            case lists:keyfind(driver, 1, supervisor:which_children(Sup)) of
+            case lists:keyfind(driver, 1, children(Sup)) of
                 {driver, Driver, worker, _} when is_pid(Driver) ->
                     {reply, {ok, #{driver => Driver, ref => Ref, credit => Credit}}, S};
                 _Ended ->
@@ -138,6 +139,13 @@ start_interface(#{credit := Credit} = Offered, Lender,
             {refuse, busy, S};
         _NotStarted ->
             {refuse, failed, S}
+    end.
+
+%% The children of a link supervisor, none once it has ended: a link whose driver ends in
+%% its first moments is answered as started and may be gone by the time it is asked.
+children(Sup) ->
+    try supervisor:which_children(Sup)
+    catch exit:_Ended -> []
     end.
 
 -doc """
