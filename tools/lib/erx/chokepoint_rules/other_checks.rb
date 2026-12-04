@@ -87,7 +87,7 @@ module Erx
           test: 'test/host/net_checks_test.rb'
         ),
         Chokepoints::Elsewhere.new(
-          name: 'net-origin', rule: 'in erx_net and erx_net_client, only erx_net_admit and erx_sock_admit name erx_origin, ' \
+          name: 'net-origin', rule: 'in erx_net and erx_net_client, only erx_net_admit, erx_sock_admit and erx_ether_lender name erx_origin, ' \
                                     'the envelope of a message from another domain',
           design: 'docs/design-network-stack.md#build-checks', check: 'NetChecks, in Checks',
           test: 'test/host/net_checks_test.rb'

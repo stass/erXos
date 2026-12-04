@@ -5356,7 +5356,9 @@ is started without `{erx_serve, any}`, so a call from another domain is
 an unknown message too, and the stub refuses a socket used from another
 domain with `{error, einval}` by comparing nodes. The stack is erXos's own
 application, outside D18's source check over OTP's modules, so the
-stack's own build check names `erx_sock_admit` and `erx_net_admit` as the
+stack's own build check names `erx_sock_admit`, `erx_net_admit` and
+`erx_ether_lender`, the `ether` lender's side
+([design-wifi.md](design-wifi.md#the-ether-interface-and-wlan0)), as the
 only modules of its two applications that match `erx_origin`
 ([Build checks](#build-checks)).
 

@@ -1222,7 +1222,10 @@ header. Ethertype `0x888e` is EAPOL and goes to the station as an
 frame, `0x886c` included, goes to the medium's client while the port is
 open and is dropped, counted as `port_closed`, while it is not. Frames
 from the medium's client go to the chip only while the port is open,
-and are dropped, counted as `port_closed`, with their credit returned, while it is not. The process
+and are dropped, counted as `port_closed`, with their credit returned, while it is not; the
+medium's drops are tagged `ether`, beside `{ether, port_closed}` a message of an ended link
+as `stale`, one of no shape as `malformed`, and frames past the credit, or a credit
+returned while the process has sent the client no frames, as `over_credit`. The process
 grants the medium's client `wifi_ether_credit`, 64 frames, in its offer
 ([The `ether` interface](#the-ether-interface-and-wlan0)): two lists of
 the bus's 32 frames, so the next list's frames are waiting while one
@@ -2531,7 +2534,18 @@ process waits between offers by `erx_ladder`'s pause, the one its
 attach takes, `wifi_attach_pause_ms` doubled up to
 `wifi_attach_pause_max_ms`, and starts the pause afresh once an offer is
 answered ([design-recovery.md](design-recovery.md#the-ladder), "Waiting
-on an absent peer is a pause").
+on an absent peer is a pause"). The chip process never waits in the
+call: it sends the offer and keeps its own deadline, `wifi_offer_ms`,
+5 s, since a link starts without waiting on any device, so a facet
+that lives but stops answering never holds the process that is also
+the medium. An offer unanswered by then is given up, its late answer
+never delivered, and made again after the pause, as one refused
+`busy` or `failed`, or a facet not yet installed; one refused
+`badarg` is the chip process's own fault and ends it. The lender's side of the
+interface, the offer and the driver's messages taken out of their
+envelope by the link's reference, is `erx_ether_lender`, in the
+client application every domain boots, so the WiFi domain lends its
+medium without loading the network stack.
 
 The chip process offers once its firmware runs: `wlan0`'s address
 ([The chip](#the-chip), "The address"), an MTU of 1,500 and a credit of

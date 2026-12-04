@@ -535,7 +535,9 @@ agree again. A card that does not answer at bring-up is reported, and
 the WiFi domain stops. A restart of the network domain instead keeps
 the association: the WiFi domain offers the medium again and tells the
 new link the port's state, so the link comes back up without a new
-join.
+join. It waits for the network domain's answer only up to its own
+deadline, so a network domain that stops answering never stalls the
+radio; an offer unanswered is made again after a pause.
 
 A break of the WiFi domain's parsers gives an attacker the medium,
 which a radio attacker already has, the keys of the association in

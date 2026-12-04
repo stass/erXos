@@ -115,13 +115,13 @@ goes to the document of the subsystem its component pointer names.
 
 ## Security residuals
 
-* [Medium] The WiFi chip process's offer (erx_ether:offer/2) waits with `infinity`,
-  as every call of the stack does, so a network domain that lives but whose facet stops
-  answering holds the chip process, which is also the medium, for good. When the chip
-  process is built, it offers from a helper process or with `gen_server:send_request/2`
-  under its own `erx_ladder` deadline (docs/design-recovery.md), with a stand-in facet
-  that stops answering and a test of that rung (docs/design-wifi.md, "The `ether`
-  interface and `wlan0`").
+* [Low] An offer of `wlan0` answered after the chip process's deadline (`wifi_offer_ms`)
+  starts a link whose answer the chip process never sees: that link's driver monitors
+  the chip process and stays `down`, and every later offer is answered `busy` until the
+  network domain's facet ends. Only a network domain slower than 5 s to start a link
+  reaches it; ending the chip process at the deadline, which ends the late link with
+  it, is the fix if one is seen (erlang/apps/erx_wifi/src/erx_bwfm.erl; docs/design-wifi.md,
+  "The `ether` interface and `wlan0`").
 * [Medium] The lent link's driver (erlang/apps/erx_net/erxos/erx_net_ether.erl), what a
   lender can make the network domain spend: the driver runs under the `wlan0` facet
   row's heap limit and ends with the facet, but does not charge the facet's reduction

@@ -50,8 +50,8 @@ module Erx
   #   erlang:iolist_to_iovec/1 only in the functions COPY_SITES lists, so a
   #   payload byte is copied only where the fast path's design says
   #   (docs/design-network-stack.md, "Copies");
-  # * origin: in erx_net and erx_net_client, only erx_net_admit and
-  #   erx_sock_admit name the atom erx_origin, bare or quoted, so only they take
+  # * origin: in erx_net and erx_net_client, only erx_net_admit,
+  #   erx_sock_admit and erx_ether_lender, the ether lender's side, name the atom erx_origin, bare or quoted, so only they take
   #   apart the envelope of a message from another domain (D18).
   #
   # Like the chokepoints' Erlang rules these read the source text with comments removed, and
@@ -110,7 +110,8 @@ module Erx
 
     # The modules that may name the envelope of a message from another domain,
     # one on each side of the stack (design-network-stack.md, "Build checks").
-    ORIGIN_OWNERS = %W[#{APPLICATION}/src/erx_net_admit.erl #{CLIENT_APPLICATION}/src/erx_sock_admit.erl].freeze
+    ORIGIN_OWNERS = %W[#{APPLICATION}/src/erx_net_admit.erl #{CLIENT_APPLICATION}/src/erx_sock_admit.erl
+                       #{CLIENT_APPLICATION}/src/erx_ether_lender.erl].freeze
 
     # The one client module that reads the application's environment, and so
     # the `grant` key (design-network-stack.md, "Answers from the grant").
