@@ -23,6 +23,7 @@ name. A name that passes holds no byte a terminal acts on.
 
 -doc "Whether Name is a host name: labels of `res_hnok`, 253 bytes in all, no trailing dot.".
 -spec host_name(term()) -> boolean().
+%% erx-seed: ntpd-flags-name-bound
 host_name(Name) when is_binary(Name), byte_size(Name) =< ?MAX_NAME ->
     lists:all(fun label/1, binary:split(Name, <<".">>, [global]));
 host_name(_) ->

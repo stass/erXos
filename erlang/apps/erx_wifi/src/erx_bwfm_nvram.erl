@@ -44,6 +44,7 @@ convert(Text) ->
         Mac = macaddr(binary:split(Body, <<0>>, [global])),
         Padded = <<Body/binary, 0:((4 - byte_size(Body) rem 4) * 8)>>,
         Words = byte_size(Padded) div 4,
+        %% erx-seed: bwfm-nvram-words
         {ok, <<Padded/binary, Words:16/little, (bnot Words):16/little>>, Mac}
     catch
         throw:Reason -> {error, {nvram, Reason}}

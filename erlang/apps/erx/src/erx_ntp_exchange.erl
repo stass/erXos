@@ -50,6 +50,7 @@ classify/4 is the pure decision over one datagram.
 -doc "Whether Names is a server list: 1 to 8 names, each a host name or dotted-decimal IPv4 literal.".
 -spec servers([binary()]) -> boolean().
 servers(Names) ->
+    %% erx-seed: ntpd-flags-ninth-entry
     Names =/= [] andalso length(Names) =< ?MAX_SERVERS
         andalso lists:all(fun erx_host_name:host_name/1, Names).
 

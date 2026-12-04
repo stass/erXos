@@ -7,47 +7,47 @@ require 'open3'
 require 'optparse'
 require 'tmpdir'
 require_relative '../lib/erx/generated'
+require_relative '../lib/erx/fuzz_seed'
 require_relative '../lib/erx/fuzz_warm'
 
 # The fuzz target of the line tree's ctl file, erx_line_fs:parse/1
-# (test/erlang/erx_line_ctl_fuzz.erl), compiled from source and run alone on stock's
-# emulator (ERX_ERL and ERX_ERLC, the oracle's), so it needs no hosted build. It runs
-# the sources as they are, then a copy of erx_line_fs that also takes `off`, which must
-# fail: the line's one word is reset.
+# (test/erlang/erx_line_ctl_fuzz.erl): the line's one word is reset. Compiled from source with
+# every module it calls (Erx::FuzzWarm.closure) and run alone on stock's emulator (ERX_ERL and
+# ERX_ERLC, the oracle's), so it needs no hosted build. It runs the sources as they are, then,
+# for each seeded fault, the sources with the fault planted at its erx-seed marker, which must
+# fail with the verdict the fault breaks.
 module ErxLineCtlFuzz
   ROOT = File.expand_path('../..', __dir__)
-  TREE = 'erlang/apps/erx_uart/src/erx_line_fs.erl'
-  FUZZ = 'test/erlang/erx_line_ctl_fuzz.erl'
-  CLAUSE = 'parse(?ERX_LINE_CTL_RESET_BYTES) -> {ok, reset};'
-  SEEDED = "parse(<<\"off\">>) -> {ok, reset};\n#{CLAUSE}".freeze
+  TARGET = 'erx_line_ctl_fuzz'
   DEADLINE_SECONDS = '120'
-  VERDICT = 'disagrees_with_writer'
+
+  # Each verdict is matched with its opening brace where it has one, so one is not read inside another.
+  SEEDS = [
+    Erx::FuzzSeed::Seed.new(name: 'line-fs-reset',
+                            fault: 'a parse that also takes off',
+                            from: 'parse(?ERX_LINE_CTL_RESET_BYTES)',
+                            to: 'parse(Word) when Word =:= ?ERX_LINE_CTL_RESET_BYTES; Word =:= <<"off">>', verdict: 'disagrees_with_writer')
+  ].freeze
 
   module_function
 
   def run(seed:)
     Erx::Generated.ensure(root: ROOT)
-    tree = File.binread(File.join(ROOT, TREE))
-    raise "no clause #{CLAUSE} in #{TREE}" unless tree.scan(CLAUSE).size == 1
-
-    output, status = fuzz(tree, seed: seed)
-    abort(output) unless status.success? && output.match?(/^fuzz: \d+ rounds ok, \d+ accepted$/)
-    output, status = fuzz(tree.sub(CLAUSE, SEEDED), seed: seed)
-    abort("a parse that takes off passed:\n#{output}") if status.success? || !output.include?(VERDICT)
-    puts 'erx_line_fs takes reset alone, and a parse that also takes off does not pass'
+    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT)
+    passes = /^fuzz: \d+ rounds ok, \d+ accepted$/
+output = Erx::FuzzSeed.prove(seeds: SEEDS, sources: closure.sources, passes: passes) do |planted|
+      fuzz(closure, planted, seed: seed)
+    end
+    puts output[/^fuzz: .*$/]
+    puts "erx_line_fs takes reset alone, and #{SEEDS.size} seeded faults each fail their verdict"
   end
 
   # In a directory of its own, which also takes the crash dump of a failed round.
-  def fuzz(tree_text, seed:)
+  def fuzz(closure, planted, seed:)
     Dir.mktmpdir('erx-line-ctl-fuzz') do |work|
-      tree_path = File.join(work, File.basename(TREE))
-      File.binwrite(tree_path, tree_text)
-      include = Erx::Generated.path('erlang/apps/erx/include', root: ROOT)
-      Erx::FuzzWarm.compile(work: work, sources: [tree_path, File.join(ROOT, FUZZ)], include: include)
-
+      closure.compile(work: work, planted: planted)
       Open3.capture2e('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
-                      '-run', 'erx_line_ctl_fuzz', 'run', seed.to_s, '-s', 'init', 'stop',
-                      chdir: work, stdin_data: '')
+                      '-run', TARGET, 'run', seed.to_s, '-s', 'init', 'stop', chdir: work, stdin_data: '')
     end
   end
 end

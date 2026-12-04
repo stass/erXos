@@ -7,57 +7,57 @@ require 'open3'
 require 'optparse'
 require 'tmpdir'
 require_relative '../lib/erx/generated'
+require_relative '../lib/erx/fuzz_seed'
+require_relative '../lib/erx/fuzz_warm'
 
-# The fuzz target of erx_pl011:console_uart/1, the parse of the console's device words that
-# the boot information carries to init's arguments, compiled from source and run alone on
+# The fuzz target of erx_pl011:console_uart/1, the parse of the console's device words that the
+# boot information carries to init's arguments (test/erlang/erx_pl011_console_uart_fuzz.erl).
+# The first fault shows the reference reads duplicates, the second that it refuses an entry
+# whose clock would divide nothing, the third that it holds the entry to its line's mark.
+# Compiled from source with every module it calls (Erx::FuzzWarm.closure) and run alone on
 # stock's emulator (ERX_ERL and ERX_ERLC, the oracle's), so it needs no hosted build. It runs
-# the module as it is, then each seeded copy of MUTANTS, which must fail: a copy that takes
-# the first of several entries shows the reference reads duplicates, one that accepts a
-# clock of 0 Hz shows it refuses an entry whose clock would divide nothing, and one that
-# takes a shared line for a direct one shows it holds the entry to its line's mark.
+# the sources as they are, then, for each seeded fault, the sources with the fault planted at
+# its erx-seed marker, which must fail with the verdict the fault breaks.
 module ErxPl011ConsoleUartFuzz
   ROOT = File.expand_path('../..', __dir__)
-  # The module includes the generated erx_hw_pl011.hrl, in build/gen.
-  Erx::Generated.ensure(root: ROOT)
-  INCLUDE = Erx::Generated.path('erlang/apps/erx/include', root: ROOT)
-  MODULE_SOURCE = File.join(ROOT, 'erlang/apps/erx_uart/src/erx_pl011.erl')
-  TARGET_SOURCE = File.join(ROOT, 'test/erlang/erx_pl011_console_uart_fuzz.erl')
-  # What each seeded copy says, the text it replaces and the text it plants.
-  MUTANTS = {
-    'taking the first of several entries' => ['[[Base, Size, Line, Mark, Clock | _]] ->', '[[Base, Size, Line, Mark, Clock | _] | _] ->'],
-    'accepting a clock of 0 Hz' => ["{{ok, _}, {ok, _}, {ok, _}, {ok, 0}, _} ->\n" \
-                                    "                    {error, {bad_console_uart, \"the console's clock is 0 Hz\"}};\n", ''],
-    'reading a shared line as direct' => ['marked(shared, Line) -> {shared, Line}.', 'marked(shared, Line) -> Line.']
-  }.freeze
+  TARGET = 'erx_pl011_console_uart_fuzz'
   DEADLINE_SECONDS = '120'
+
+  # Each verdict is matched with its opening brace where it has one, so one is not read inside another.
+  SEEDS = [
+    Erx::FuzzSeed::Seed.new(name: 'pl011-console-first-entry',
+                            fault: 'the first of several entries taken',
+                            from: '[[Base, Size, Line, Mark, Clock | _]] ->',
+                            to: '[[Base, Size, Line, Mark, Clock | _] | _] ->', verdict: 'disagrees_with_reference'),
+    Erx::FuzzSeed::Seed.new(name: 'pl011-console-zero-clock',
+                            fault: 'a clock of 0 Hz accepted',
+                            from: '{ok, 0}',
+                            to: '{ok, 0, none}', verdict: 'disagrees_with_reference'),
+    Erx::FuzzSeed::Seed.new(name: 'pl011-console-shared-line',
+                            fault: 'a shared line read as a direct one',
+                            from: '{shared, Line}',
+                            to: 'Line', verdict: 'disagrees_with_reference')
+  ].freeze
 
   module_function
 
   def run(seed:)
-    source = File.binread(MODULE_SOURCE)
-    MUTANTS.each_value { |from, _to| raise "#{from.inspect} is not in #{MODULE_SOURCE}" unless source.include?(from) }
-
-    output, status = fuzz(source, seed: seed)
-    abort(output) unless status.success? && output.match?(/^fuzz: \d+ rounds ok, \d+ accepted$/)
-    MUTANTS.each do |name, (from, to)|
-      output, status = fuzz(source.sub(from, to), seed: seed)
-      abort("#{name} passed:\n#{output}") if status.success? || !output.include?('disagrees_with_reference')
+    Erx::Generated.ensure(root: ROOT)
+    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT)
+    passes = /^fuzz: \d+ rounds ok, \d+ accepted$/
+output = Erx::FuzzSeed.prove(seeds: SEEDS, sources: closure.sources, passes: passes) do |planted|
+      fuzz(closure, planted, seed: seed)
     end
-    puts "erx_pl011:console_uart/1 agrees with its reference, and no seeded copy does (#{MUTANTS.keys.join('; ')})"
+    puts output[/^fuzz: .*$/]
+    puts "erx_pl011:console_uart/1 agrees with its reference, and #{SEEDS.size} seeded faults each fail their verdict"
   end
 
   # In a directory of its own, which also takes the crash dump of a failed round.
-  def fuzz(module_text, seed:)
-    Dir.mktmpdir('erx-pl011-fuzz') do |work|
-      module_path = File.join(work, 'erx_pl011.erl')
-      File.binwrite(module_path, module_text)
-      output, status = Open3.capture2e(ENV.fetch('ERX_ERLC'), '-I', INCLUDE, '-o', work, module_path, TARGET_SOURCE,
-                                       stdin_data: '')
-      raise output unless status.success?
-
+  def fuzz(closure, planted, seed:)
+    Dir.mktmpdir('erx-pl011-console-uart-fuzz') do |work|
+      closure.compile(work: work, planted: planted)
       Open3.capture2e('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
-                      '-run', 'erx_pl011_console_uart_fuzz', 'run', seed.to_s, '-s', 'init', 'stop',
-                      chdir: work, stdin_data: '')
+                      '-run', TARGET, 'run', seed.to_s, '-s', 'init', 'stop', chdir: work, stdin_data: '')
     end
   end
 end

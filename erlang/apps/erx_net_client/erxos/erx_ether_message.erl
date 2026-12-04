@@ -93,6 +93,7 @@ sends(lender, link) -> true;
 sends(_Sender, _What) -> false.
 
 message(frames, Frames, Mtu) ->
+    %% erx-seed: ether-frames-bound
     case bounded(Frames, ?ERX_ETHER_CREDIT_MAX) of
         true -> frames(Frames, Mtu + ?ETHER_HDR_LEN, [], []);
         false -> {drop, malformed}

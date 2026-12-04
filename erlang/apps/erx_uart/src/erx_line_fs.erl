@@ -40,6 +40,7 @@ longer than `line_ctl_max` included.
 """.
 -spec parse(binary()) -> {ok, reset} | {error, einval}.
 parse(Bytes) when byte_size(Bytes) > ?ERX_LINE_CTL_MAX -> {error, einval};
+%% erx-seed: line-fs-reset
 parse(?ERX_LINE_CTL_RESET_BYTES) -> {ok, reset};
 parse(Bytes) when Bytes =:= <<(?ERX_LINE_CTL_RESET_BYTES)/binary, "\n">> -> {ok, reset};
 parse(Bytes) when is_binary(Bytes) -> {error, einval}.

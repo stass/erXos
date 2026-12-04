@@ -3,69 +3,57 @@
 # frozen_string_literal: true
 # erx-gate: fuzz seeded deadline=600
 
-# Runs test/erlang/erx_ntpd_flags_fuzz.erl, the fuzz target of ntpd's start flags
-# reader, erx_ntp_core:servers/1, and the server-list rule it applies,
-# erx_ntp_exchange:servers/1, with the host-name rule that one applies,
-# erx_host_name:host_name/1 (docs/design-time.md, "Verification and testing"),
-# on stock's emulator (ERX_ERL and ERX_ERLC), and then once with each seeded fault,
-# which must fail the run with the property it breaks.
-
 require 'open3'
 require 'optparse'
 require 'tmpdir'
+require_relative '../lib/erx/generated'
+require_relative '../lib/erx/fuzz_seed'
+require_relative '../lib/erx/fuzz_warm'
 
+# The fuzz target of ntpd's start flags reader, erx_ntp_core:servers/1, and the server-list rule
+# it applies, erx_ntp_exchange:servers/1, with the host-name rule that one applies,
+# erx_host_name:host_name/1 (test/erlang/erx_ntpd_flags_fuzz.erl, docs/design-time.md,
+# "Verification and testing"). Compiled from source with every module it calls
+# (Erx::FuzzWarm.closure) and run alone on stock's emulator (ERX_ERL and ERX_ERLC, the
+# oracle's), so it needs no hosted build. It runs the sources as they are, then, for each seeded
+# fault, the sources with the fault planted at its erx-seed marker, which must fail with the
+# verdict the fault breaks.
 module ErxNtpdFlagsFuzz
   ROOT = File.expand_path('../..', __dir__)
-  CORE = 'erlang/apps/erx_ntpd/src/erx_ntp_core.erl'
-  # The seeded faults go into the rules' modules: the server-list rule, which ntpd's core
-  # and ntpctl share, and the host-name rule it applies, which the resolver's check and
-  # the DHCP client share too.
-  RULE = 'erlang/apps/erx/src/erx_ntp_exchange.erl'
-  HOST_NAME = 'erlang/apps/erx_net_client/src/erx_host_name.erl'
-  TARGET = 'test/erlang/erx_ntpd_flags_fuzz.erl'
-  Fault = Data.define(:name, :source, :from, :to, :failure)
-  FAULTS = [
-    Fault.new(name: 'a host-name rule without the 253-byte bound', source: HOST_NAME,
-              from: 'host_name(Name) when is_binary(Name), byte_size(Name) =< ?MAX_NAME ->',
-              to: 'host_name(Name) when is_binary(Name) ->', failure: 'entry_out_of_rule'),
-    Fault.new(name: 'a reader that accepts a ninth entry', source: RULE,
-              from: 'length(Names) =< ?MAX_SERVERS', to: 'length(Names) =< ?MAX_SERVERS + 1',
-              failure: 'entry_count')
-  ].freeze
+  TARGET = 'erx_ntpd_flags_fuzz'
   DEADLINE_SECONDS = '180'
+
+  # Each verdict is matched with its opening brace where it has one, so one is not read inside another.
+  SEEDS = [
+    Erx::FuzzSeed::Seed.new(name: 'ntpd-flags-name-bound',
+                            fault: 'a host-name rule without the 253-byte bound',
+                            from: ', byte_size(Name) =< ?MAX_NAME',
+                            to: '', verdict: 'entry_out_of_rule'),
+    Erx::FuzzSeed::Seed.new(name: 'ntpd-flags-ninth-entry',
+                            fault: 'a reader that accepts a ninth entry',
+                            from: 'length(Names) =< ?MAX_SERVERS',
+                            to: 'length(Names) =< ?MAX_SERVERS + 1', verdict: 'entry_count')
+  ].freeze
 
   module_function
 
   def run(seed:)
-    sources = [RULE, HOST_NAME].to_h { |path| [path, File.binread(File.join(ROOT, path))] }
-    FAULTS.each do |fault|
-      raise "#{fault.source} lacks #{fault.from}" unless sources.fetch(fault.source).scan(fault.from).size == 1
+    Erx::Generated.ensure(root: ROOT)
+    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT)
+    passes = /^fuzz: \d+ rounds ok, \d+ accepted$/
+output = Erx::FuzzSeed.prove(seeds: SEEDS, sources: closure.sources, passes: passes) do |planted|
+      fuzz(closure, planted, seed: seed)
     end
-
-    output, status = fuzz(sources, seed: seed)
-    abort(output) unless status.success? && output.match?(/^fuzz: \d+ rounds ok, \d+ accepted$/)
-    FAULTS.each do |fault|
-      faulty = sources.fetch(fault.source).sub(fault.from) { fault.to }
-      output, status = fuzz(sources.merge(fault.source => faulty), seed: seed)
-      abort("#{fault.name} passed:\n#{output}") if status.success? || !output.include?(fault.failure)
-    end
-    puts 'erx_ntp_core:servers/1 keeps the server-list rule on any flags, and each seeded fault fails'
+    puts output[/^fuzz: .*$/]
+    puts "erx_ntp_core:servers/1 keeps the server-list rule on any flags, and #{SEEDS.size} seeded faults each fail their verdict"
   end
 
-  # In a directory of its own, which also takes the crash dump of a failed round. sources
-  # maps each rule module's root-relative path to the text compiled for it.
-  def fuzz(sources, seed:)
+  # In a directory of its own, which also takes the crash dump of a failed round.
+  def fuzz(closure, planted, seed:)
     Dir.mktmpdir('erx-ntpd-flags-fuzz') do |work|
-      written = sources.map do |path, text|
-        File.join(work, File.basename(path)).tap { |copy| File.binwrite(copy, text) }
-      end
-      output, status = Open3.capture2e(ENV.fetch('ERX_ERLC'), '-o', work, *written, File.join(ROOT, CORE),
-                                       File.join(ROOT, TARGET), stdin_data: '')
-      raise output unless status.success?
-
+      closure.compile(work: work, planted: planted)
       Open3.capture2e('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
-                      '-run', 'erx_ntpd_flags_fuzz', 'run', seed.to_s, '-s', 'init', 'stop',
-                      chdir: work, stdin_data: '')
+                      '-run', TARGET, 'run', seed.to_s, '-s', 'init', 'stop', chdir: work, stdin_data: '')
     end
   end
 end

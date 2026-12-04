@@ -193,8 +193,10 @@ spec() ->
 -spec console_uart([[string()]]) -> {ok, erx_device:spec()} | {error, {atom(), string()}}.
 console_uart(Arguments) ->
     case [Words || ["console", "pl011" | Words] <- Arguments] of
+        %% erx-seed: pl011-console-first-entry
         [[Base, Size, Line, Mark, Clock | _]] ->
             case {number(Base, 64), number(Size, 64), number(Line, 32), number(Clock, 32), mark(Mark)} of
+                %% erx-seed: pl011-console-zero-clock
                 {{ok, _}, {ok, _}, {ok, _}, {ok, 0}, _} ->
                     {error, {bad_console_uart, "the console's clock is 0 Hz"}};
                 {{ok, B}, {ok, S}, {ok, L}, {ok, C}, {ok, Sharing}} ->
@@ -221,6 +223,7 @@ mark("shared") -> {ok, shared};
 mark(_Word) -> error.
 
 marked(direct, Line) -> Line;
+%% erx-seed: pl011-console-shared-line
 marked(shared, Line) -> {shared, Line}.
 
 %% Digits only, at most as many as the field's largest value has, so no word builds a large
