@@ -119,7 +119,7 @@ module Erx
     # ("The client"). The WiFi client, erx_wifi_client, likewise: ifconfig walks a BSS's
     # elements through its erx_wifi_elements (docs/design-wifi.md, "Control and
     # inspection"). No session script takes erx_bt or erx_wifi, the stacks.
-    SESSION_BASE = [*DOMAIN_BASE, 'erx_bt_client', 'erx_wifi_client', 'erx_shell', 'erx_session'].freeze
+    SESSION_BASE = [*DOMAIN_BASE, 'erx_wifi_client', 'erx_bt_client', 'erx_shell', 'erx_session'].freeze
     # The applications the system release ships, in release order: an allow-list, so an
     # application reaches the system domain only by being named here: OTP's, the base
     # every domain boots, the applications the system domain runs, and erx_session, which
@@ -220,7 +220,7 @@ module Erx
     # * wifi, the WiFi domain's (docs/design-wifi.md, "The WiFi domain"): crypto, which
     #   the supplicant's key arithmetic calls, erx_blk, a library application, whose
     #   erx_sdio is the sdio interface's client, erx_wifi_client, the library of its
-    #   element walker, and erx_wifi, both started
+    #   element walker, which starts nothing, and erx_wifi; erx_blk and erx_wifi are started
     #   (SCRIPT_START_TYPES), so that erx_wifi names the mint of the wifi tree before
     #   init's ready report; the row's -eval starts the rest of the stack. The Raspberry Pi 4's development
     #   manifest names it for its WiFi domain.

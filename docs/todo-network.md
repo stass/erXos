@@ -207,6 +207,13 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   same set is unreachable from the tree. When W3 gives `ssid` its grammar,
   the parser produces every `erx_wifi_sta:command()` and the station alone
   answers `enotsup`.
+* [Medium] WiFi, the union of the count keys can pass `/proc/wifi`'s list
+  (`abi/inspection.txt` `list wifi_counts wifi_count 64`): each producer's keys are a
+  closed set, but erx_bwfm_mlme's (38), erx_bwfm_bus's (23), erx_bwfm_lend's (7) and
+  the station's `bss_dropped` come to 69, nearly all driven by the firmware or an
+  access point, so a long-lived chip process can still make `/proc/wifi` answer
+  `failed` as a whole. Declare the count reasons once (an enum or one closed type)
+  and derive the list's bound from its size.
 * [Low] WiFi, `eio` for definite refusals: `country` with the radio down for
   `no_firmware` answers `eio` (`erx_wifi_sta.erl`, ctl/4 and the `no_firmware`
   event), and docs/design-wifi.md's errno table gives `ssid` while the radio is

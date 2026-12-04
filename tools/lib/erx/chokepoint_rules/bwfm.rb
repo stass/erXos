@@ -6,9 +6,9 @@ module Erx
   module ChokepointRules
     # Only the chip process and its cores name a chip register, command or event
     # number: every name of abi/formats/bwfm.txt is under its prefix bwfm, which
-    # the ABI generator holds, so its macros are ?ERX_BWFM_* and its layouts' atoms
-    # bwfm_* (an enum's guard ?ERX_IS_BWFM_*), and nothing above the seam to the station can come to depend on the
-    # one chip (docs/design-wifi.md, "The seam to the station"). Strings are kept,
+    # the ABI generator holds, so its macros are ?ERX_BWFM_* (an enum's guard
+    # ?ERX_IS_BWFM_*) and its layouts' and enums' atoms bwfm_*, and nothing above the
+    # seam to the station can come to depend on the one chip (docs/design-wifi.md, "The seam to the station"). Strings are kept,
     # since a string can become a layout's atom.
     declare_group(
       rules: [

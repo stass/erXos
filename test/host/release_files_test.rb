@@ -130,7 +130,8 @@ class ReleaseFilesTest < Minitest::Test
   # driver and F2FS run in the storage domain alone, the network stack in the
   # network domain alone, the web line in a session alone, the display's applications in
   # the display domain alone and the client side of the window system in display clients
-  # alone, the Bluetooth stack in the Bluetooth domain alone, and ntpd and bleuart each
+  # alone, the Bluetooth stack in the Bluetooth domain alone, the WiFi client in sessions
+  # and the WiFi domain alone, and ntpd and bleuart each
   # in its own session alone. The network client is not among them: the system release ships and starts it,
   # so a socket call there answers {error, eacces} rather than raising undef.
   # They are named here, not taken from the allow-list, so that adding one to
@@ -138,7 +139,7 @@ class ReleaseFilesTest < Minitest::Test
   def test_the_system_release_ships_no_domain_only_application
     paths = entries.map { |entry| entry.fetch('path') }
     release = File.read(File.join(@scratch, 'release/boot/start/start.rel'))
-    only = %w[asn1 crypto public_key ssh ssl inets erx_blk erx_fat erx_f2fs erx_storage erx_media erx_memdraw erx_display erx_fb erx_usb erx_win erx_ui
+    only = %w[asn1 crypto public_key ssh ssl inets erx_blk erx_wifi_client erx_fat erx_f2fs erx_storage erx_media erx_memdraw erx_display erx_fb erx_usb erx_win erx_ui
               erx_desk erx_web erx_net erx_wifi erx_bt_client erx_web_line erx_tty_line erx_app erx_bt erx_bleuart erx_ntpd erx_pcie]
     assert_equal Erx::ReleaseFiles::APPLICATIONS - Erx::ReleaseFiles::SYSTEM_APPLICATIONS, only
     only.each do |application|
@@ -377,6 +378,16 @@ class ReleaseFilesTest < Minitest::Test
     release = boot_release_file('session')
     assert_includes release, "{erx_bt_client,\"#{VERSION}\"}", 'the session script carries erx_bt_pair'
     refute_match(/\{erx_bt,/, release, 'the session script starts no Bluetooth stack')
+  end
+
+  # ifconfig walks a scanned BSS's elements through erx_wifi_client's erx_wifi_elements
+  # (docs/design-wifi.md, "Interfaces"), so the session script carries the WiFi client, a
+  # library that starts no process, and not erx_wifi, whose start brings up the chip.
+  def test_the_session_script_carries_the_wifi_client_and_not_the_stack
+    domain_entries(Erx::ReleaseFiles.domain([Erx::ProductionImage.domain_boot('session')]))
+    release = boot_release_file('session')
+    assert_includes release, "{erx_wifi_client,\"#{VERSION}\"}", 'the session script carries erx_wifi_elements'
+    refute_match(/\{erx_wifi,/, release, 'the session script starts no WiFi stack')
   end
 
   # newfs_msdos, a command of every session's shell, runs FAT's read core and the

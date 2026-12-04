@@ -1484,7 +1484,7 @@ nothing to abort, and its escan is withdrawn instead. A firmware
 that never ends a scan costs one scan, not the radio.
 
 The counts' keys are a closed set, so a firmware that sends arbitrary
-statuses cannot grow them past the list `/proc/wifi` shows: an
+statuses cannot grow them without bound: an
 event's status is counted by its name in `bwfmreg.h:736-752`
 (`escan_status no_networks`), a number not named there as `other`,
 and a refused escan or abort by its request alone (`escan_refused`),

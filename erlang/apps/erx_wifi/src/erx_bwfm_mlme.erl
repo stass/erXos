@@ -49,7 +49,7 @@ each with the chip process's monotonic time in ms when it is handed over.
 Each scan is answered by exactly one `scan_end`, which forgets its sync id.
 
 The counts' keys are a closed set, so a firmware that sends arbitrary statuses
-cannot grow them past what /proc/wifi lists: an event's status is counted by its
+cannot grow them without bound: an event's status is counted by its
 name in bwfm.txt's `bwfm_event_status` (`{escan_status, no_networks}`), any number
 it does not name as `other`, and a refused escan or abort by its request alone
 (`escan_refused`, `abort_refused`), since no source names a control reply's

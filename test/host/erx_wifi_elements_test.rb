@@ -11,7 +11,7 @@ require_relative '../fixtures/erlang_build'
 # Then each seeded fault, applied to a copy of the walker, must fail the case named
 # for it.
 class ErxWifiElementsTest < Minitest::Test
-  APPLICATIONS = %w[erx erx_wifi].freeze
+  APPLICATIONS = %w[erx erx_wifi_client].freeze
   TESTS = %w[test/erlang/erx_wifi_elements_tests.erl].freeze
   DEADLINE_SECONDS = '120'
   WALKER = 'erlang/apps/erx_wifi_client/src/erx_wifi_elements.erl'
