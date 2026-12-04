@@ -22,10 +22,11 @@
 %% * return/2 answers a failed status as failed, and a success as decoded exactly when
 %%   it has its command's layout's length, the values read back as written, but for a
 %%   Long Term Key reply's return naming a reserved handle, which is malformed.
-%% * parse/1 gives records whose encodings are the file byte for byte, each of Write
-%%   RAM or Launch RAM; a written patch back as written; a patch whose last record is
-%%   cut refused as truncated at that record; and a refusal's offset and opcode as the
-%%   file has them.
+%% * parse/1 gives records whose encodings are the file byte for byte, Write RAM records
+%%   ended by one Launch RAM; a written patch back as written; a patch whose last record
+%%   is cut refused as truncated at that record, one with its Launch RAM before a Write
+%%   RAM refused at the Launch RAM, and one without a Launch RAM refused as having none;
+%%   and a refusal's offset and opcode as the file has them.
 %%
 %% Every number is written out here, apart from erx_hci's code, so a layout misread
 %% there disagrees with this module. The seed comes from make check-fuzz.
@@ -103,30 +104,45 @@ round_of(patch) ->
     Expected =:= none orelse Said =:= Expected orelse error({patch_read_wrongly, Input, Said}),
     accepted(patch, Said).
 
-%% A patch of Write RAM and Launch RAM records, as written, with its last record cut
-%% short, mutated, or replaced by random bytes.
+%% A patch as docs/design-bluetooth.md ("The bring-up", step 4) has it, Write RAM records
+%% ended by one Launch RAM: as written; with its last record cut short; with its Launch
+%% RAM moved before a Write RAM or left out; mutated; or replaced by random bytes.
 patch_case() ->
-    Records = [{pick([16#FC4C, 16#FC4E]), bytes(rand:uniform(256) - 1)} || _ <- lists:seq(1, rand:uniform(6))],
-    File = encode_patch(Records),
-    case rand:uniform(6) of
-        N when N =< 3 -> {File, {ok, Records}};
+    Writes = [{16#FC4C, bytes(rand:uniform(256) - 1)} || _ <- lists:seq(1, rand:uniform(6) - 1)],
+    Launch = {16#FC4E, bytes(rand:uniform(256) - 1)},
+    File = encode_patch(Writes ++ [Launch]),
+    case rand:uniform(8) of
+        %% Without a Write RAM there is nothing to move the launch before or to leave.
+        N when N =< 3; Writes =:= [], N =< 6 -> {File, {ok, Writes ++ [Launch]}};
         4 ->
-            {_, Last} = lists:last(Records),
+            {_, Last} = Launch,
             Start = byte_size(File) - 3 - byte_size(Last),
             Cut = rand:uniform(2 + byte_size(Last)),
             {binary:part(File, 0, byte_size(File) - Cut), {error, {truncated, Start}}};
-        5 -> {mutate(File), none};
-        6 -> {bytes(rand:uniform(64) - 1), none}
+        5 ->
+            {Before, After} = lists:split(rand:uniform(length(Writes)) - 1, Writes),
+            {encode_patch(Before ++ [Launch | After]), {error, {launch_not_last, byte_size(encode_patch(Before))}}};
+        6 -> {encode_patch(Writes), {error, no_launch}};
+        7 -> {mutate(File), none};
+        8 -> {bytes(rand:uniform(64) - 1), none}
     end.
 
 encode_patch(Records) ->
     iolist_to_binary([<<Opcode:16/little, (byte_size(Payload)), Payload/binary>> || {Opcode, Payload} <- Records]).
 
-check_patch(Input, {ok, Records}) ->
-    Known = lists:all(fun({Opcode, _}) -> Opcode =:= 16#FC4C orelse Opcode =:= 16#FC4E end, Records),
-    Known andalso encode_patch(Records) =:= Input orelse error({patch_accepted_wrongly, Input, Records});
+check_patch(Input, {ok, [_ | _] = Records}) ->
+    Shaped = writes_only(encode_patch(lists:droplast(Records))) andalso element(1, lists:last(Records)) =:= 16#FC4E,
+    Shaped andalso encode_patch(Records) =:= Input orelse error({patch_accepted_wrongly, Input, Records});
 check_patch(<<>>, {error, empty}) ->
     ok;
+check_patch(Input, {error, no_launch}) ->
+    writes_only(Input) orelse error({patch_refused_wrongly, Input, no_launch});
+check_patch(Input, {error, {launch_not_last, Offset}}) ->
+    case Input of
+        <<Before:Offset/binary, 16#FC4E:16/little, Length, _:Length/binary, Rest/binary>> when Rest =/= <<>> ->
+            writes_only(Before) orelse error({patch_refused_wrongly, Input, {launch_not_last, Offset}});
+        _ -> error({patch_refused_wrongly, Input, {launch_not_last, Offset}})
+    end;
 check_patch(Input, {error, {truncated, Offset}}) when Offset < byte_size(Input) ->
     ok;
 check_patch(Input, {error, {foreign_opcode, Offset, Opcode}}) ->
@@ -136,6 +152,11 @@ check_patch(Input, {error, {foreign_opcode, Offset, Opcode}}) ->
     end;
 check_patch(Input, Said) ->
     error({patch_refused_wrongly, Input, Said}).
+
+%% Whole Write RAM records and nothing else, none included.
+writes_only(<<>>) -> true;
+writes_only(<<16#FC4C:16/little, Length, _:Length/binary, Rest/binary>>) -> writes_only(Rest);
+writes_only(_) -> false.
 
 no_atoms(Input, Read) ->
     Atoms = erlang:system_info(atom_count),

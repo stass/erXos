@@ -21,7 +21,7 @@ module ErxBtHciFuzz
   HCI = 'erlang/apps/erx_bt/src/erx_hci.erl'
   PATCH = 'erlang/apps/erx_bt/src/erx_bt_patch.erl'
   FUZZ = 'test/erlang/erx_bt_hci_fuzz.erl'
-  # Each of the four runs takes about two seconds; each run is under this
+  # Each run takes about two seconds; each run is under this
   # deadline, and tools/erx gives the whole runner 300.
   DEADLINE_SECONDS = '60'
 
@@ -36,6 +36,14 @@ module ErxBtHciFuzz
               replacement: "parse(<<Opcode:16/little, _Length, Payload/binary>>, _Offset, Records) ->\n" \
                            "    lists:reverse([{Opcode, Payload} | Records]);\n" \
                            "parse(_Bytes, Offset, _Records) ->\n    throw({truncated, Offset}).",
+              verdict: '{patch_accepted_wrongly,'),
+    Fault.new(fault: 'the records after a Launch RAM dropped, so half a patch is sent',
+              module_path: PATCH,
+              anchor: "parse(<<?ERX_BT_PATCH_LAUNCH_RAM:16/little, Length, _Payload:Length/binary, _Rest/binary>>, " \
+                      "Offset, _Records) ->\n    throw({launch_not_last, Offset});",
+              replacement: "parse(<<?ERX_BT_PATCH_LAUNCH_RAM:16/little, Length, Payload:Length/binary, _Rest/binary>>, " \
+                           "_Offset, Records) ->\n" \
+                           "    lists:reverse([{?ERX_BT_PATCH_LAUNCH_RAM, Payload} | Records]);",
               verdict: '{patch_accepted_wrongly,'),
     Fault.new(fault: 'the ACL bound removed from split/1',
               module_path: H4,
