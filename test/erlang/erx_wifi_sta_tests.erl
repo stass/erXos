@@ -71,14 +71,14 @@ a_country_is_answered_when_the_chip_process_answers_test() ->
 
 a_country_written_before_the_chip_is_described_is_handed_once_it_is_test() ->
     {Starting, Waiting} = step(erx_wifi_sta:new(), {ctl, writer(c), {country, ?CC}}),
-    ?assertEqual([{timer, chip, ?ERX_SVC_WAIT_MAX}], Waiting),
+    ?assertEqual([{timer, chip, ?ERX_WIFI_DESCRIBE_MS}], Waiting),
     ?assertEqual({down, starting}, radio(Starting)),
     {Described, Actions} = step(Starting, {chip, description()}),
     ?assertEqual([{chip, {credit, 32}}, {chip, {start, ?CC}}], Actions),
     ?assertMatch({_, []}, step(Described, {chip, description()})),
     ?assertEqual({Described, []}, step(Described, {deadline, chip})).
 
-%% A chip that does not describe itself within the writer's longest wait refuses the
+%% A chip that does not describe itself within `wifi_describe_ms` refuses the
 %% write `etimedout`, a definite answer, since no country reached the chip process, and
 %% leaves the radio as it was, so the next `country` starts afresh instead of `ebusy`.
 a_country_waits_for_the_chip_within_a_deadline_test() ->

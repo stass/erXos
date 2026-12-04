@@ -59,3 +59,8 @@ limit wifi_scan_ssids u32 16
 # The chip process's own latency, the transport and further holder calls are not in it
 # (docs/todo-network.md).
 limit wifi_scan_answer_ms u32 12000
+# How long the station holds a `country` written before the chip has described itself
+# (docs/design-wifi.md, "The country") before it refuses it `etimedout`, erXos's choice:
+# within svc_wait_max, which `ifconfig wlan0 country` waits, less 2 s for the write's
+# way there and the answer's way back, so the refusal reaches the writer.
+limit wifi_describe_ms u32 3000

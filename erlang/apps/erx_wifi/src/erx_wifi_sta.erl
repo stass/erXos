@@ -13,12 +13,12 @@ The radio is down until the chip process has been handed a country and has answe
 `no_country` before a `ctl` `country CC`, `starting` from that command until the chip
 process answers `started` or `{start_refused, Status}`, and `country_refused` after a
 refusal; `no_firmware` where the chip process found none configured, which no country
-changes and a `country` write answers `enxio`, a definite refusal. The country is
-handed as `{start, Country}` once the chip has described itself, and the `ctl` write is
-answered with the chip process's answer, so no answer reports a country the firmware
-did not take. A write before the chip has described itself waits
-for it at most `svc_wait_max`, the longest its writer waits, and is then refused
-`etimedout`, the radio back to `no_country`: nothing reached the chip process, so the
+changes. With no firmware a `country` write answers `enxio`, a definite refusal. The
+country is handed as `{start, Country}` once the chip has described itself, and the
+`ctl` write is answered with the chip process's answer, so no answer reports a country
+the firmware did not take. A write before the chip has described itself waits for it
+at most `wifi_describe_ms`, within the `svc_wait_max` `ifconfig` waits, and is then
+refused `etimedout`, the radio back to `no_country`: nothing reached the chip process, so the
 refusal is definite. While a start is in flight or the radio is up a `country` write
 answers `ebusy` (F20).
 
@@ -42,7 +42,7 @@ Of `ctl`'s commands only `scan` and `country` are served; every other answers `e
 """.
 
 -export([new/0, step/3, view/1]).
--export_type([state/0, event/0, action/0, timer/0, ctx/0, command/0, answer/0, view/0]).
+-export_type([state/0, event/0, action/0, deadline/0, ctx/0, command/0, answer/0, view/0]).
 
 -include("generated/erx_abi.hrl").
 
@@ -64,11 +64,11 @@ description or its report that no firmware is configured, a `ctl` command with i
 writer, or a timer's deadline: the next scan's, or the chip's description's.
 """.
 -type event() :: erx_wifi_mlme:indication() | {chip, erx_bwfm_talk:description()}
-               | {radio, {down, no_firmware}} | {ctl, from(), command()} | {deadline, timer()}.
--doc "A timer the process keeps for the station, one of each.".
--type timer() :: scan | chip.
+               | {radio, {down, no_firmware}} | {ctl, from(), command()} | {deadline, deadline()}.
+-doc "A deadline the process keeps a timer for, one timer each.".
+-type deadline() :: scan | chip.
 -doc "What a step asks of the process.".
--type action() :: {chip, erx_wifi_mlme:request()} | {reply, from(), answer()} | {timer, timer(), pos_integer()}
+-type action() :: {chip, erx_wifi_mlme:request()} | {reply, from(), answer()} | {timer, deadline(), pos_integer()}
                 | {log, {start_refused, integer()}}.
 -doc "The step's inputs from the process: the time in milliseconds and a fresh reference.".
 -type ctx() :: #{now := integer(), ref := reference()}.
@@ -173,11 +173,11 @@ ctl({country, _}, From, #{radio := {down, no_firmware}} = State, _Ctx) ->
     %% "device not configured", as for a scan with the radio down.
     {State, replies([From], {error, enxio})};
 ctl({country, Country}, From, #{radio := {down, _}, chip := Chip} = State, _Ctx) ->
-    Start = case Chip of
-                none -> [{timer, chip, ?ERX_SVC_WAIT_MAX}];
-                #{} -> [{chip, {start, Country}}]
-            end,
-    {State#{radio := {starting, Country, [From]}}, Start};
+    Actions = case Chip of
+                  none -> [{timer, chip, ?ERX_WIFI_DESCRIBE_MS}];
+                  #{} -> [{chip, {start, Country}}]
+              end,
+    {State#{radio := {starting, Country, [From]}}, Actions};
 ctl({country, _}, From, State, _Ctx) ->
     {State, replies([From], {error, ebusy})};
 ctl(_Command, From, State, _Ctx) ->

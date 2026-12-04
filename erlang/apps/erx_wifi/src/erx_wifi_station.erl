@@ -6,7 +6,7 @@
 The station (docs/design-wifi.md, "The station"): the process around erx_wifi_sta's
 pure step, which decides everything. The process performs the step's actions, sending a
 request to the chip process, answering a `ctl` writer or logging a refused start; owns
-the step's timers, one of each kind (erx_wifi_sta:timer()); and gives each step the
+the step's timers, one for each deadline (erx_wifi_sta:deadline()); and gives each step the
 time and a fresh reference.
 
 erx_wifi_sup starts it before the chip process, which sends it `{chip, Description}`
@@ -87,7 +87,10 @@ act({reply, From, Answer}, Station) ->
     gen_server:reply(From, Answer),
     Station;
 act({timer, Kind, Ms}, #{timers := Timers} = Station) ->
-    is_map_key(Kind, Timers) andalso erlang:cancel_timer(map_get(Kind, Timers)),
+    case Timers of
+        #{Kind := Old} -> erlang:cancel_timer(Old);
+        #{} -> ok
+    end,
     Station#{timers := Timers#{Kind => erlang:start_timer(Ms, self(), Kind)}};
 act({log, {start_refused, Status}}, Station) ->
     logger:notice("wifi: the firmware refused the country, status ~b", [Status]),

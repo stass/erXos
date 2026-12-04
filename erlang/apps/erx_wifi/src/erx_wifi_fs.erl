@@ -16,7 +16,7 @@ once, since the command is handed to the station, and runs `erx_wifi_station:ctl
 process linked to it, which sends back the station's answer, so a scan in flight blocks
 no other request. The answer settles the write: `ok` writes the line, an error fails it.
 A flush of the write waits for that answer, which the station gives within the scan's
-deadline or the chip's answer to the start; a grant that ends drops its writes
+deadline, the chip's description's (`wifi_describe_ms`) or the chip's answer to the start; a grant that ends drops its writes
 unanswered, and the station's answer for one reaches no one. The station's end ends
 the linked process, this one with it, and so the domain (erx_wifi_top).
 

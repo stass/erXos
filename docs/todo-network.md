@@ -216,7 +216,11 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   for `names` after the scan, so a slow holder can still turn a completed scan into
   `outcome unknown`. It fails safe. State every term once the holder exists (W4), and
   derive the sum and `svc_command_max`, the largest command bound, in the generator,
-  whose `limit` takes only literals today.
+  whose `limit` takes only literals today. `country` has the same gap: `ifconfig
+  wlan0 country` waits `svc_wait_max`, but a country written just before the chip's
+  description waits up to `wifi_describe_ms` for it and then the start's control
+  requests, so it too can read `outcome unknown`; give it a `wifi_country_answer_ms`
+  derived the same way.
 * [Low] WiFi, `eio` for definite refusals: docs/design-wifi.md's errno table gives
   `ssid` while the radio is down, and `names` when the key holder answers
   `unavailable`, `eio`, where docs/design-app-trees.md reserves `eio` on a `ctl` for
