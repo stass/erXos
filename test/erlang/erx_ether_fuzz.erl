@@ -2,10 +2,12 @@
 %% SPDX-License-Identifier: BSD-2-Clause
 
 %% fuzz_ether (tools/fuzz/erx_ether.rb): random terms of the `ether` messages' shapes and
-%% beside them, through erx_ether:decode/3 and erx_ether:offered/1, each answer compared with
-%% a reference that reads the message with the plain list and map functions, so a bound,
-%% a range or a reference the decoder gets wrong differs from it. Neither function may
-%% raise on any term.
+%% beside them, through the link's one decoder, erx_ether_message:decode/4, as each side
+%% reads the other's, through the lender's reader of the driver's messages in their
+%% envelope, erx_ether_lender:message/3, and through erx_ether:offered/1, each answer
+%% compared with a reference that reads the message with the plain list and map
+%% functions, so a bound, a range, a sender's set or a reference the decoder gets wrong
+%% differs from it. None of them may raise on any term.
 -module(erx_ether_fuzz).
 
 -export([run/1]).
@@ -21,8 +23,10 @@
 run([Seed]) ->
     rand:seed(exsss, {20, 26, list_to_integer(Seed)}),
     %% Each target with the least share of its rounds that must be accepted: an offer is
-    %% accepted only when its three fields all are, about one round in twelve.
-    Targets = [{decode, fun decode_round/0, ?ROUNDS div 10}, {offer, fun offer_round/0, ?ROUNDS div 20}],
+    %% accepted only when its three fields all are, about one round in twelve, and the
+    %% lender's reader reads a message only in its envelope, about one in twenty.
+    Targets = [{decode, fun decode_round/0, ?ROUNDS div 10}, {lender, fun lender_round/0, ?ROUNDS div 40},
+               {offer, fun offer_round/0, ?ROUNDS div 20}],
     lists:foreach(fun({Name, Round, Floor}) ->
                           Accepted = length([ok || _ <- lists:seq(1, ?ROUNDS), Round() =:= accepted]),
                           Accepted >= Floor orelse error({too_few_accepted, Name, Accepted}),
@@ -30,19 +34,42 @@ run([Seed]) ->
                   end, Targets),
     io:format("fuzz: ~p rounds ok, ~p targets~n", [?ROUNDS * length(Targets), length(Targets)]).
 
-%% --- decode/3 ----------------------------------------------------------------------
+%% --- erx_ether_message:decode/4 -------------------------------------------------------
 
 decode_round() ->
-    Ref = make_ref(),
-    Mtu = pick([?MTU_MIN, ?MTU_MAX, ?MTU_MIN + rand:uniform(?MTU_MAX - ?MTU_MIN)]),
+    Ref = pick([make_ref(), make_ref(), make_ref(), none]),
+    Mtu = mtu(),
+    Sender = pick([lender, driver]),
     Message = message(Ref),
-    Answer = erx_ether:decode(Message, Ref, Mtu),
-    Expected = decode_reference(Message, Ref, Mtu),
-    Answer =:= Expected orelse error({decode, Message, Answer, Expected}),
-    case Answer of
-        {drop, _} -> refused;
-        _ -> accepted
-    end.
+    Answer = erx_ether_message:decode(Message, Ref, Mtu, Sender),
+    Expected = decode_reference(Message, Ref, Mtu, Sender),
+    Answer =:= Expected orelse error({decode, Sender, Message, Answer, Expected}),
+    accepted(Answer).
+
+%% --- erx_ether_lender:message/3 -------------------------------------------------------
+
+lender_round() ->
+    Ref = pick([make_ref(), make_ref(), none]),
+    Mtu = mtu(),
+    Message = message(Ref),
+    Received = case rand:uniform(4) of
+                   1 -> Message;
+                   2 -> {erx_origin, any_term(0), any_term(2)};
+                   _ -> {erx_origin, pick([3, any_term(0)]), Message}
+               end,
+    Answer = erx_ether_lender:message(Received, Ref, Mtu),
+    Expected = case Received of
+                   {erx_origin, _, {erx_ether, _, _, _} = Inner} -> decode_reference(Inner, Ref, Mtu, driver);
+                   _ -> other
+               end,
+    Answer =:= Expected orelse error({decode, lender, Received, Answer, Expected}),
+    accepted(Answer).
+
+accepted({drop, _}) -> refused;
+accepted(other) -> refused;
+accepted(_Read) -> accepted.
+
+mtu() -> pick([?MTU_MIN, ?MTU_MAX, ?MTU_MIN + rand:uniform(?MTU_MAX - ?MTU_MIN)]).
 
 message(Ref) ->
     case rand:uniform(8) of
@@ -81,15 +108,20 @@ frame() ->
 improper([]) -> <<>>;
 improper(List) -> lists:droplast(List) ++ lists:last(List).
 
-decode_reference({erx_ether, Ref, What, Value}, Ref, Mtu) ->
-    message_reference(What, Value, Mtu);
-decode_reference({erx_ether, Other, What, _}, _Ref, _Mtu) ->
-    case is_reference(Other) andalso lists:member(What, [frames, credit, link]) of
-        true -> {drop, stale};
-        false -> {drop, malformed}
+%% A message of the link Sender sends under the link's reference is read; one it sends under
+%% another reference is stale; anything else is malformed.
+decode_reference({erx_ether, Got, What, Value}, Ref, Mtu, Sender) ->
+    Sent = lists:member(What, sends(Sender)),
+    if
+        Sent, is_reference(Ref), Got =:= Ref -> message_reference(What, Value, Mtu);
+        Sent, is_reference(Got), Got =/= Ref -> {drop, stale};
+        true -> {drop, malformed}
     end;
-decode_reference(_Message, _Ref, _Mtu) ->
+decode_reference(_Message, _Ref, _Mtu, _Sender) ->
     {drop, malformed}.
+
+sends(lender) -> [frames, credit, link];
+sends(driver) -> [frames, credit].
 
 message_reference(frames, Frames, Mtu) ->
     case is_list(Frames) andalso proper(Frames) andalso length(Frames) =< ?CREDIT_MAX of

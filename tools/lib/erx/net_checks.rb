@@ -109,8 +109,8 @@ module Erx
     # and an optional parenthesis.
     SHIFT = /\bbsl\b\s*\(?\s*(?=\d)/
 
-    # The modules that may name the envelope of a message from another domain,
-    # one on each side of the stack (design-network-stack.md, "Build checks").
+    # The modules that may name the envelope of a message from another domain: the
+    # stack's, the sockets' and the ether lender's (design-network-stack.md, "Build checks").
     ORIGIN_OWNERS = %W[#{APPLICATION}/src/erx_net_admit.erl #{CLIENT_APPLICATION}/src/erx_sock_admit.erl
                        #{CLIENT_APPLICATION}/src/erx_ether_lender.erl].freeze
 

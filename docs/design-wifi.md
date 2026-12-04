@@ -2435,7 +2435,7 @@ medium. So the name, and the right to offer it, are the manifest's.
 
 | Operation | Request | Answer |
 | --- | --- | --- |
-| `offer` | `#{lladdr := <<_:48>>, mtu := 1280..1500, credit := 1..256}` | `{ok, #{driver := pid(), ref := Ref, credit := pos_integer()}}`; `{error, busy}` while an offer of this name lives; `{error, badarg}`; `{error, failed}` when the link does not start |
+| `offer` | `#{lladdr := <<_:48>>, mtu := 1280..1500, credit := 1..256}` | `{ok, #{driver := pid(), ref := Ref, credit := pos_integer()}}`; `{error, busy}` while another domain's link of this name lives; `{error, badarg}`; `{error, failed}` when the link does not start |
 
 An offer starts the interface's link, a `temporary` child of
 `erx_net_interfaces`: `erx_net_driver` over the transport `erx_net_ether`,
@@ -2508,7 +2508,11 @@ the driver never holds more of the lender's credit than it granted;
 the receiving check bounds one message, and the driver's heap limit
 what a lender that ignores its credit queues across messages. A frames message
 holds at most `ether_credit_max` entries, the bound the decoder checks
-before it walks the list. A message in another domain's envelope is
+before it walks the list. Both sides read the link's messages with one
+decoder, `erx_ether_message`, the module that owns their shape, so they
+agree on which message is `stale`, one the sender sends under another
+reference, and which `malformed`, a `link` message from the driver
+among them. A message in another domain's envelope is
 dropped as `stranger`, and one of no message's shape as `malformed`;
 the network domain's admission path, `erx_net_admit`, takes the
 envelope off the lender's messages and the mint's requests, as it does
@@ -2525,27 +2529,44 @@ The offering process's end ends the link: the driver's transport answers
 `{stop, far_end}` and the link supervisor, temporary, is not started
 again; a later offer starts it anew. The facet's end ends it the same
 way, `{stop, facet}`; the driver's kill at its heap limit ends it at
-once, without the driver's hold.
+once, without the driver's hold. An offer through the facet whose link
+holds the name, the lender's domain's own, ends that link and starts its
+own in its place, so a link whose lender gave up on it, its answer
+arriving past the lender's deadline, never holds the name, and nothing
+waits for it to end; an offer through another domain's facet while the
+link lives is answered `busy`.
 The driver's end, the network
 domain's end included, ends the medium's client: the chip process keeps
 its association and offers again once the network domain's facet
 answers. An absent network domain is an absent peer, so the chip
 process waits between offers by `erx_ladder`'s pause, the one its
 attach takes, `wifi_attach_pause_ms` doubled up to
-`wifi_attach_pause_max_ms`, and starts the pause afresh once an offer is
-answered ([design-recovery.md](design-recovery.md#the-ladder), "Waiting
+`wifi_attach_pause_max_ms`, and starts the pause afresh once an offer
+makes a link ([design-recovery.md](design-recovery.md#the-ladder), "Waiting
 on an absent peer is a pause"). The chip process never waits in the
 call: it sends the offer and keeps its own deadline, `wifi_offer_ms`,
 5 s, since a link starts without waiting on any device, so a facet
 that lives but stops answering never holds the process that is also
 the medium. An offer unanswered by then is given up, its late answer
 never delivered, and made again after the pause, as one refused
-`busy` or `failed`, or a facet not yet installed; one refused
-`badarg` is the chip process's own fault and ends it. The lender's side of the
+`busy` or `failed`, one whose facet ended, one answered in no shape of
+the interface's, which the chip process counts, or a facet not yet
+installed, which it waits for silently; the first of any other run of
+waits is logged with its reason. One refused `badarg` is the chip
+process's own fault and ends it. The answer comes from another domain
+and is checked once, on the lender's side: a driver on the facet's
+node, so never a process of the lender's own domain, a reference, and
+the credit offered, or a refusal of the table's set; anything else is
+an answer of no shape. The lender's side of the
 interface, the offer and the driver's messages taken out of their
 envelope by the link's reference, is `erx_ether_lender`, in the
 client application every domain boots, so the WiFi domain lends its
-medium without loading the network stack.
+medium without loading the network stack. The chip process's lending is
+a pure core, `erx_bwfm_lend`, whose timers are matched by their
+references, around the effects the chip process carries out; it counts
+what it drops of the driver's messages as the driver counts the
+lender's: one per frame of a frames message it reads, past the credit
+or not, and one per other message it drops.
 
 The chip process offers once its firmware runs: `wlan0`'s address
 ([The chip](#the-chip), "The address"), an MTU of 1,500 and a credit of
@@ -2784,7 +2805,7 @@ the host:
 | `erx_wpa_conf` | `wpa_supplicant.conf` | `fuzz_wpa_conf` |
 | `erx_wifi_fs` | `ctl` commands | `fuzz_wifi_ctl` |
 | `erx_wpa_holder` | the requests of `wpa_key` and `wpa_admin`, at the holder; a development build's `keys` file | `fuzz_wpa_holder` |
-| `erx_ether` | the `ether` messages, at the driver | `fuzz_ether` |
+| `erx_ether_message` | the `ether` messages, at the driver and at the lender | `fuzz_ether` |
 
 Every layout they read is declared once: `abi/formats/sdio.txt` (the
 CMD52 and CMD53 fields, R4 and R5, the CCCR and FBR offsets and which
