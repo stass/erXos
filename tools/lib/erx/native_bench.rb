@@ -47,7 +47,8 @@ module Erx
     SEED_PROTECT_IGNORED = '-DERX_BENCH_SEED_PROTECT_IGNORED'
     VM_UNFAULTED = 'the read-only page took the write'
     # The root requests a connect and a disconnect of the domain library take on their
-    # path (docs/design-bench.md, "6. `connect`"), the connect benchmark's counting test,
+    # path (docs/design-bench.md, "6. `connect`: a connection's setup by the domain library"),
+    # the connect benchmark's counting test,
     # and the reason of a cell whose call took more, which the root is built with
     # (ERX_BENCH_CONNECT_REQUESTS, ERX_BENCH_DISCONNECT_REQUESTS, ERX_BENCH_OVERCOUNT).
     CONNECT_REQUESTS = 10
