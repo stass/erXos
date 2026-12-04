@@ -96,6 +96,7 @@ sample(#{leap := Leap, stratum := Stratum, reference_time := Reference, receive_
     require(Delay >= 0, delay),
     Distance = (max(erx_ntp_wire:short_ns(RootDelay), 0) + Delay) div 2
         + erx_ntp_wire:short_ns(RootDispersion),
+    %% erx-seed: ntp-wire-checks-without-the-distance-bound
     require(Distance < ?ERX_CLOCK_DISTANCE_MAX_NS, distance),
     W = ((T2 - M1) + (T3 - M4)) div 2,
     require(W >= 0 andalso W =< ?ERX_TIME_OFFSET_MAX, timestamps),

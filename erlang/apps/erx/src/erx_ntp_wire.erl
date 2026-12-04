@@ -53,6 +53,7 @@ decode(<<Leap:2, Version:3, Mode:3, Stratum:8, Poll:8/signed, Precision:8/signed
            precision => Precision, root_delay => RootDelay, root_dispersion => RootDispersion,
            reference_id => ReferenceId, reference_time => Reference, originate_time => Originate,
            receive_time => Receive, transmit_time => Transmit}};
+%% erx-seed: ntp-wire-a-decode-without-its-length-check
 decode(_) ->
     {error, short}.
 

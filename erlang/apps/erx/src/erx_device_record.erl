@@ -174,9 +174,16 @@ record_volume(Arguments) ->
 image_record(Arguments) when not is_list(Arguments) ->
     bad("the boot records are not a list");
 image_record(Arguments) ->
+    %% erx-seed: device-record-taking-the-first-of-two-system-image-records
     case [Words || ["system_image" | Words] <- Arguments] of
+        %% erx-seed: device-record-reading-any-sixth-word-as-the-record-volume
         [[Length, TreeOffset, TreeLength, Salt, Root | Windows]] when Windows =:= []; Windows =:= ["record_volume"] ->
-            case {numbers([Length, TreeOffset, TreeLength]), hex(Salt, 1, ?ERX_VERITY_SALT_SIZE), hex(Root, ?ERX_VERITY_HASH_SIZE, ?ERX_VERITY_HASH_SIZE)} of
+            %% erx-seed: device-record-taking-a-salt-of-no-bytes
+            case {numbers([Length, TreeOffset, TreeLength]), hex(Salt, 1,
+                %% erx-seed: device-record-taking-a-salt-of-33-bytes
+                ?ERX_VERITY_SALT_SIZE),
+                %% erx-seed: device-record-taking-a-root-hash-of-any-length
+                hex(Root, ?ERX_VERITY_HASH_SIZE, ?ERX_VERITY_HASH_SIZE)} of
                 {{ok, [L, O, T]}, {ok, S}, {ok, R}} ->
                     {ok, #{image_offset => 0, image_length => L, tree_offset => O, tree_length => T, salt => S,
                            root_hash => R}, Windows =/= []};
@@ -224,11 +231,14 @@ drives(Role, Arguments) when Role =:= usb; Role =:= block ->
 %% Each drive record's words as {RoleWord, Number}, then the set's bounds (drive_set/1).
 drive_records([], Drives) ->
     drive_set(Drives);
+%% erx-seed: device-record-taking-any-drive-role-word
 drive_records([[RoleWord, Word] | Rest], Drives) when RoleWord =:= "usb"; RoleWord =:= "block" ->
+    %% erx-seed: device-record-taking-mf-none-as-a-drive-number
     case at_most(Word, ?ERX_MF_NONE - 1) of
         {ok, Number} -> drive_records(Rest, [{RoleWord, Number} | Drives]);
         error -> bad("a drive record's number is not a decimal below mf_none")
     end;
+%% erx-seed: device-record-making-an-unknown-drive-role-word-an-atom
 drive_records([[_, _] | _], _Drives) ->
     bad("a drive record's role is neither usb nor block");
 drive_records([_ | _], _Drives) ->
@@ -236,10 +246,13 @@ drive_records([_ | _], _Drives) ->
 
 drive_set(Drives) ->
     Numbers = [Number || {_, Number} <- Drives],
+    %% erx-seed: device-record-keeping-a-drive-number-named-twice
     case {length(lists:usort(Numbers)) =:= length(Numbers), length([usb || {"usb", _} <- Drives]),
           length([block || {"block", _} <- Drives])} of
         {false, _, _} -> bad("two drive records name one number");
+        %% erx-seed: device-record-taking-five-usb-drives
         {_, Usb, _} when Usb > ?ERX_USB_DRIVES_MAX -> bad("more than usb_drives_max drive records are usb");
+        %% erx-seed: device-record-taking-two-block-drives
         {_, _, Block} when Block > 1 -> bad("more than one drive record is block");
         _ -> {ok, Drives}
     end.
@@ -285,7 +298,11 @@ collect(Parse, [Record | Rest], Specs) ->
 framebuffer([Window, Offset, Size, Width, Height, Stride, Format | _]) ->
     case {numbers([Window, Offset, Size]), [number(Word, 32) || Word <- [Width, Height, Stride]], format(Format)} of
         {{ok, [W, O, S]}, [{ok, X}, {ok, Y}, {ok, R}], {ok, F, Bits}}
-          when S > 0, X > 0, Y > 0, R > 0, R * 8 >= X * Bits, R * Y =< S ->
+          when S > 0, X > 0, Y > 0, R > 0,
+          %% erx-seed: device-record-taking-a-stride-short-of-a-row
+          R * 8 >= X * Bits,
+          %% erx-seed: device-record-taking-rows-past-the-bytes
+          R * Y =< S ->
             {ok, #{window => {object, W, O, S}, width => X, height => Y, stride => R, format => F}};
         {{ok, _}, [{ok, _}, {ok, _}, {ok, _}], {ok, _, _}} ->
             bad("a framebuffer record's geometry does not fit its bytes");
@@ -305,6 +322,7 @@ format("a8b8g8r8") -> {ok, a8b8g8r8, 32};
 format("a8r8g8b8") -> {ok, a8r8g8b8, 32};
 format("r5g6b5") -> {ok, r5g6b5, 16};
 format("r5g5b5a1") -> {ok, r5g5b5a1, 16};
+%% erx-seed: device-record-reading-r8g8b8-as-16-bits-a-pixel
 format("r8g8b8") -> {ok, r8g8b8, 24};
 format("x1r5g5b5") -> {ok, x1r5g5b5, 16};
 format("x2r10g10b10") -> {ok, x2r10g10b10, 32};
@@ -317,8 +335,11 @@ format(_Word) -> error.
 %% device's row in the manifest's device table, as a device record's.
 spec(Peripheral, {"given", [Path, Window, Offset, Size, Line, Mark, Memory, MemorySize, Clock, Coherent, Mac, Index
                             | _]}) ->
+    %% erx-seed: device-record-reading-a-given-index-as-64-bits-wide
     case {numbers([Window, Offset, Size, Line, Memory, MemorySize]), {number(Clock, 32), number(Index, 32)},
+          %% erx-seed: device-record-reading-a-hardware-address-as-64-bits-wide
           mark(Mark), coherent(Coherent), number(Mac, 48), path(Path)} of
+        %% erx-seed: device-record-taking-a-null-line-marked-shared
         {{ok, [_, _, _, ?ERX_CAP_NULL, _, _]}, {{ok, _}, {ok, _}}, {ok, shared}, {ok, _}, {ok, _}, {ok, _}} ->
             bad("a given device record marks no line shared");
         {{ok, [W, O, S, L, M, MS]}, {{ok, C}, {ok, I}}, {ok, Sharing}, {ok, Co}, {ok, A}, {ok, P}} ->
@@ -339,6 +360,7 @@ spec(Peripheral, {"given", [Path, Window, Offset, Size, Line, Mark, Memory, Memo
 spec(_Peripheral, {"given", _}) ->
     bad("a given device record has fewer than a path, ten numbers and a line mark");
 spec(Peripheral, {"device", [Path, Base, Size, Line, Mark, Clock, Index, Off, On | _]}) ->
+    %% erx-seed: device-record-reading-a-line-as-64-bits-wide
     case {number(Base, 64), number(Size, 64), number(Line, 32), {number(Clock, 32), number(Index, 32)}, mark(Mark), path(Path)} of
         {{ok, B}, {ok, S}, {ok, L}, {{ok, C}, {ok, I}}, {ok, Sharing}, {ok, P}} ->
             power(Off, On, #{peripheral => Peripheral, path => P, window => {physical, B, S}, lines => [marked(Sharing, L)],
@@ -370,6 +392,7 @@ spec(Peripheral, {"function", [Bridge, Bus, Device, Function, Line, Mark, Memory
         {ok, [BridgeN, BusN, DeviceN, FunctionN, LineH, MemoryH, Bytes, AddressN, DataN, TableBarN, TableOffsetN,
               Entries]} ?=
             need(all([number(Bridge, 32), number(Bus, 8), at_most(Device, ?ERX_PCIE_DEVICE_MAX),
+                      %% erx-seed: device-record-reading-a-function-number-as-8-bits-wide
                       at_most(Function, ?ERX_PCIE_FUNCTION_MAX), number(Line, 64), number(Memory, 64),
                       number(MemorySize, 64), number(Address, 64), number(Data, 32), number(TableBar, 8),
                       number(TableOffset, 32), number(TableSize, 16)]),
@@ -399,6 +422,7 @@ route(_Word) -> error.
 
 %% As a given record's lines: none for the null handle, a function that raises no line, which
 %% no mark calls shared.
+%% erx-seed: device-record-taking-a-function-record-with-a-null-line
 function_lines(shared, ?ERX_CAP_NULL) -> bad("a function record marks no line shared");
 function_lines(Sharing, Line) -> {ok, given_lines(Sharing, Line)}.
 
@@ -413,6 +437,7 @@ function_windows(Words) ->
             bad("a function record's BAR handle, offset or size is not a decimal number of 64 bits");
         {ok, Numbers} ->
             Placed = [{Bar, W, O, S} || {Bar, {W, O, S}} <- lists:enumerate(0, triples(Numbers)), W =/= ?ERX_CAP_NULL],
+            %% erx-seed: device-record-taking-a-placed-bar-of-8-bytes
             Sized = lists:all(fun({_, _, _, S}) -> S >= 4 andalso S =< ?ERX_PCIE_BAR_SIZE_LOG2_MAX end, Placed),
             case {Placed, Sized} of
                 {_, false} ->
@@ -442,6 +467,7 @@ regions([], _Windows, Regions) ->
 regions([{Name, Words} | Rest], Windows, Regions) ->
     maybe
         {ok, [Bar, Offset, Length, Stride]} ?=
+            %% erx-seed: device-record-reading-a-region-offset-as-64-bits-wide
             need(all([number(Word, Bits) || {Word, Bits} <- lists:zip(Words, [8, 32, 32, 32])]),
                  region_text(Name, "is not a BAR of 8 bits and an offset, length and stride of 32")),
         {ok, Kept} ?= region(Name, {Bar, Offset, Length, Stride}, Windows, Regions),
@@ -450,10 +476,13 @@ regions([{Name, Words} | Rest], Windows, Regions) ->
 
 region(_Name, {0, 0, 0, 0}, _Windows, Regions) ->
     {ok, Regions};
+%% erx-seed: device-record-taking-an-absent-region-with-a-nonzero-field
 region(Name, {_Bar, _Offset, 0, _Stride}, _Windows, _Regions) ->
     bad(region_text(Name, "is absent but not all zero"));
+%% erx-seed: device-record-taking-a-region-in-a-bar-the-record-does
 region(Name, {Bar, _Offset, _Length, _Stride}, Windows, _Regions) when not is_map_key(Bar, Windows) ->
     bad(region_text(Name, "lies in a BAR the record does not place"));
+%% erx-seed: device-record-taking-a-stride-on-the-isr-region
 region(Name, {_Bar, _Offset, _Length, Stride}, _Windows, _Regions) when Stride =/= 0, Name =/= notify ->
     bad(region_text(Name, "has a stride, which only notify has"));
 region(Name, Region, _Windows, Regions) ->
@@ -469,8 +498,13 @@ quads([]) -> [].
 %% the count a table's size field spells, its pcie_msix_entry_size-byte entries ending within
 %% that BAR. Any other route carries no table.
 with_msix(Spec, msix, Windows, #{bar := Bar, offset := Offset, entries := Entries} = Table) ->
+    %% erx-seed: device-record-taking-an-msi-x-table-in-a-bar-the-record
     case Windows of
-        #{Bar := {object, _, _, Size}} when Entries >= 1, Entries =< ?ERX_PCIE_MSIX_CONTROL_TABLE_SIZE + 1,
+        %% erx-seed: device-record-taking-an-msi-x-table-in-another-bar
+        #{Bar := {object, _, _, Size}}
+            %% erx-seed: device-record-taking-an-msi-x-table-of-no-entries
+            when Entries >= 1, Entries =< ?ERX_PCIE_MSIX_CONTROL_TABLE_SIZE + 1,
+                                            %% erx-seed: device-record-taking-an-msi-x-table-that-ends-past-its-bar
                                             Offset + Entries * ?ERX_PCIE_MSIX_ENTRY_SIZE =< Size ->
             {ok, Spec#{msix => Table}};
         _ ->
@@ -484,6 +518,7 @@ with_msix(Spec, _Route, _Windows, _Table) ->
 %% device tree allows in names, at most ERX_DEVICE_PATH_MAX bytes, so with its NUL it fits
 %% the word the writer reserves. The length is checked before the characters, so no word
 %% longer than the bound is copied.
+%% erx-seed: device-record-taking-a-path-a-byte-over-the-bound
 path([$/ | _] = Word) when length(Word) =< ?ERX_DEVICE_PATH_MAX ->
     case lists:all(fun node_char/1, Word) of
         true -> {ok, list_to_binary(Word)};
@@ -493,6 +528,7 @@ path(_Word) ->
     error.
 
 node_char(C) when C >= $a, C =< $z; C >= $A, C =< $Z; C >= $0, C =< $9 -> true;
+%% erx-seed: device-record-taking-a-space-in-a-path
 node_char(C) -> lists:member(C, ",._+-@/").
 
 coherent("0") -> {ok, false};
@@ -508,14 +544,17 @@ mark("shared") -> {ok, shared};
 mark(_Word) -> error.
 
 marked(direct, Line) -> Line;
+%% erx-seed: device-record-reading-a-shared-line-as-direct
 marked(shared, Line) -> {shared, Line}.
 
 %% A device whose node raises no line, a host bridge's such as QEMU virt's ECAM, has no line
 %% object, and its record names the null handle, marked direct (spec/2 refuses it shared).
+%% erx-seed: device-record-reading-a-null-line-handle-as-a-line
 given_lines(_Sharing, ?ERX_CAP_NULL) -> [];
 given_lines(Sharing, Line) -> [marked(Sharing, {object, Line})].
 
 %% A device that does no DMA has no memory object, and its record says 0 bytes.
+%% erx-seed: device-record-keeping-a-memory-key-of-0-bytes
 with_memory(Spec, _Memory, 0) -> Spec;
 with_memory(Spec, Memory, Bytes) -> Spec#{memory => {object, Memory, Bytes}}.
 

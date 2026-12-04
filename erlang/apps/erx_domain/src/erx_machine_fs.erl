@@ -71,6 +71,7 @@ empty write included.
 -spec parse(binary()) -> {ok, erx_machine:'end'()} | {error, einval}.
 parse(<<"reset">>) -> {ok, reset};
 parse(<<"reset\n">>) -> {ok, reset};
+%% erx-seed: machine-ctl-a-ctl-write-of-trial-taken-as-a-reset
 parse(<<"off">>) -> {ok, off};
 parse(<<"off\n">>) -> {ok, off};
 parse(Bytes) when is_binary(Bytes) -> {error, einval}.

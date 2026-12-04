@@ -57,6 +57,7 @@ decode(_Request) ->
 %% A proper list of at most ?ERX_INSPECT_PATH_MAX segments, walked no further than that.
 path([], _Count, _Literals) ->
     true;
+%% erx-seed: inspect-query-a-path-walk-without-its-16-segment-bound
 path([Segment | Rest], Count, Literals) when Count < ?ERX_INSPECT_PATH_MAX ->
     segment(Segment, Literals) andalso path(Rest, Count + 1, Literals);
 path(_Path, _Count, _Literals) ->

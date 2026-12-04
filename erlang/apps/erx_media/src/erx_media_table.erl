@@ -164,6 +164,7 @@ mbr(Slots, Medium = #medium{last = Last}) ->
     Listed = [#entry{number = Number, first = Start, last = Start + Length - 1, type = Type,
                      serve = case lists:member(Type, ?EXTENDED) of true -> extended; false -> yes end}
               || #slot{number = Number, type = Type, start = Start, length = Length} <- Slots,
+                 %% erx-seed: media-table-an-entry-starting-at-sector-1-skipped
                  Type =/= 0, Start =/= 0, Length =/= 0],
     case Listed of
         [] -> whole(Medium);
@@ -258,6 +259,7 @@ array({ok, Header = #header{table = Table, array_crc = Crc}}, Medium) ->
 metadata(#header{copy = Copy, first = First, last = Last} = Taken, Other, BackupLba) ->
     Known = [{0, 0}, {1, 1}, {BackupLba, BackupLba}, array_range(Taken) | other_array(Other)],
     lists:any(fun({From, To}) -> From =< Last andalso First =< To end, Known)
+        %% erx-seed: media-table-the-gpt-metadata-rule-dropped
         andalso fail({gpt_metadata, Copy}).
 
 other_array({ok, Header}) -> [array_range(Header)];
@@ -288,6 +290,7 @@ integrity(Listed, FirstUsable, LastUsable) ->
       fun(#entry{number = Number, first = First, last = Last}) ->
               First =< Last orelse fail({backwards, [Number]}),
               First >= FirstUsable orelse fail({before_the_first_usable_sector, [Number]}),
+              %% erx-seed: media-table-an-entry-let-end-past-the-medium
               Last =< LastUsable orelse fail({past_the_end, [Number]})
       end, Listed),
     Overlaps = [[A, B] || #entry{number = A, first = FirstA, last = LastA} <- Listed,

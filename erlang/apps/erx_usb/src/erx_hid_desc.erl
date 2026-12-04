@@ -212,6 +212,7 @@ field(Kind, Flags, P = #parse{globals = G, positions = Positions}) ->
     Kept = Kind =:= input andalso Size * Count > 0 andalso Flags band ?ERX_HID_FIELD_CONSTANT =:= 0,
     Next = P#parse{positions = Positions#{Key => Offset + Size * Count}},
     case Kept of
+        %% erx-seed: hid-desc-an-input-field-taken-wider-than-32-bits
         true when Size > ?ERX_HID_FIELD_BITS_MAX ->
             refuse(field_too_wide);
         true ->
@@ -239,6 +240,7 @@ global(?ERX_HID_GLOBAL_TAG_POP, _, P = #parse{stack = [Saved | Stack]}) ->
     P#parse{globals = Saved, stack = Stack};
 global(?ERX_HID_GLOBAL_TAG_REPORT_ID, {_, Id, _}, P = #parse{globals = G, ids = Ids}) when Id >= 1, Id =< 255 ->
     Named = lists:member(Id, Ids),
+    %% erx-seed: hid-desc-named-report-ids-left-unbounded
     check(Named orelse length(Ids) + 1 < ?ERX_HID_REPORT_IDS_MAX, too_many_report_ids),
     P#parse{globals = G#globals{id = Id}, ids = lists:usort([Id | Ids])};
 global(?ERX_HID_GLOBAL_TAG_REPORT_ID, _, _P) ->
@@ -294,5 +296,6 @@ layout(#parse{positions = Positions, fields = Fields}) ->
     check(not (Numbered andalso is_map_key(0, Reports)), mixed_report_ids),
     IdByte = case Numbered of true -> 1; false -> 0 end,
     Largest = lists:max([0 | [Bytes || _ := #{bytes := Bytes} <- Reports]]),
+    %% erx-seed: hid-desc-an-input-report-s-length-left-unbounded
     check(Largest + IdByte =< ?ERX_HID_INPUT_REPORT_MAX, report_too_large),
     #{reports => Reports, numbered => Numbered, largest => Largest}.

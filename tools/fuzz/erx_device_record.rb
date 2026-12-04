@@ -7,6 +7,8 @@ require 'open3'
 require 'optparse'
 require 'tmpdir'
 require_relative '../lib/erx/generated'
+require_relative '../lib/erx/fuzz_seed'
+require_relative '../lib/erx/fuzz_warm'
 
 # The fuzz target of erx_device_record:find/3, framebuffers/1, system_image/1 and drives/2, the parses
 # of the device, framebuffer, system_image and drive records that the boot information carries to init's arguments, compiled from source and run alone on stock's
@@ -27,89 +29,148 @@ require_relative '../lib/erx/generated'
 # record to its one shape. For drives, a reader that takes any role word, makes an unknown one an
 # atom, keeps a number named twice, takes mf_none as a number, or takes five usb records or two
 # block shows the reference holds a domain to its whole set of drives or none.
+# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
+# must fail with the verdict the fault breaks.
+# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
+# must fail with the verdict the fault breaks.
+# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
+# must fail with the verdict the fault breaks.
+# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
+# must fail with the verdict the fault breaks.
 module ErxDeviceRecordFuzz
   ROOT = File.expand_path('../..', __dir__)
-  MODULE_SOURCE = File.join(ROOT, 'erlang/apps/erx/src/erx_device_record.erl')
-  TARGET_SOURCE = File.join(ROOT, 'test/erlang/erx_device_record_fuzz.erl')
-  # What each seeded copy says, the text it replaces and the text it plants.
-  MUTANTS = {
-    'reading a line as 64 bits wide' => ['number(Line, 32)', 'number(Line, 64)'],
-    'keeping a memory key of 0 bytes' => ["with_memory(Spec, _Memory, 0) -> Spec;\n", ''],
-    'reading a shared line as direct' => ['marked(shared, Line) -> {shared, Line}.', 'marked(shared, Line) -> Line.'],
-    'reading a hardware address as 64 bits wide' => ['number(Mac, 48)', 'number(Mac, 64)'],
-    'reading a given index as 64 bits wide' => ["number(Index, 32)},\n          mark(Mark)", "number(Index, 64)},\n          mark(Mark)"],
-    'taking a null line marked shared' => ["{{ok, [_, _, _, ?ERX_CAP_NULL, _, _]}, {{ok, _}, {ok, _}}, {ok, shared},", "{{ok, [_, _, _, -1, _, _]}, {{ok, _}, {ok, _}}, {ok, shared},"],
-    'reading a null line handle as a line' => ["given_lines(_Sharing, ?ERX_CAP_NULL) -> [];\n", ''],
-    'taking a stride short of a row' => ['R * 8 >= X * Bits', 'R * 8 + 8 >= X * Bits'],
-    'taking rows past the bytes' => ['R * Y =< S', 'R * (Y - 1) =< S'],
-    'reading r8g8b8 as 16 bits a pixel' => ['{ok, r8g8b8, 24}', '{ok, r8g8b8, 16}'],
-    'taking a path a byte over the bound' => ['length(Word) =< ?ERX_DEVICE_PATH_MAX', 'length(Word) =< ?ERX_DEVICE_PATH_MAX + 1'],
-    'taking a space in a path' => ['lists:member(C, ",._+-@/")', 'lists:member(C, ",._+-@/ ")'],
-    'taking a root hash of any length' => ['hex(Root, ?ERX_VERITY_HASH_SIZE, ?ERX_VERITY_HASH_SIZE)', 'hex(Root, 1, 2 * ?ERX_VERITY_HASH_SIZE)'],
-    'taking a salt of no bytes' => ['hex(Salt, 1, ?ERX_VERITY_SALT_SIZE)', 'hex(Salt, 0, ?ERX_VERITY_SALT_SIZE)'],
-    'taking a salt of 33 bytes' => ['hex(Salt, 1, ?ERX_VERITY_SALT_SIZE)', 'hex(Salt, 1, ?ERX_VERITY_SALT_SIZE + 1)'],
-    'reading any sixth word as the record_volume window' => ['Windows =:= ["record_volume"] ->', 'length(Windows) =:= 1 ->'],
-    'taking the first of two system_image records' => ["case [Words || [\"system_image\" | Words] <- Arguments] of", "case lists:sublist([Words || [\"system_image\" | Words] <- Arguments], 1) of"],
-    'taking a placed BAR of 8 bytes' => ['S >= 4 andalso S =< ?ERX_PCIE_BAR_SIZE_LOG2_MAX', 'S >= 3 andalso S =< ?ERX_PCIE_BAR_SIZE_LOG2_MAX'],
-    'reading a function number as 8 bits wide' => ['at_most(Function, ?ERX_PCIE_FUNCTION_MAX)', 'number(Function, 8)'],
-    'taking a function record with a null line marked shared' => ["function_lines(shared, ?ERX_CAP_NULL) -> bad(\"a function record marks no line shared\");\n", ''],
-    'taking an MSI-X table in another BAR' => ['#{Bar := {object, _, _, Size}} when', '#{0 := {object, _, _, Size}} when'],
-    'taking an MSI-X table in a BAR the record does not place' => ['    case Windows of', '    case Windows#{Bar => {object, 0, 0, 1 bsl 32}} of'],
-    'taking an MSI-X table of no entries' => ['when Entries >= 1, Entries', 'when Entries >= 0, Entries'],
-    'taking an MSI-X table that ends past its BAR' => ['Offset + Entries * ?ERX_PCIE_MSIX_ENTRY_SIZE =< Size', 'Offset < Size'],
-    'taking any drive role word' => ['drive_records([[RoleWord, Word] | Rest], Drives) when RoleWord =:= "usb"; RoleWord =:= "block" ->',
-                                     'drive_records([[RoleWord, Word] | Rest], Drives) ->'],
-    'making an unknown drive role word an atom' => ["drive_records([[_, _] | _], _Drives) ->\n", "drive_records([[R, _] | _], _Drives) ->\n    _ = list_to_atom(R),\n"],
-    'keeping a drive number named twice' => ['length(lists:usort(Numbers)) =:= length(Numbers)', 'true'],
-    'taking mf_none as a drive number' => ['at_most(Word, ?ERX_MF_NONE - 1)', 'at_most(Word, ?ERX_MF_NONE)'],
-    'taking five usb drives' => ['Usb > ?ERX_USB_DRIVES_MAX ->', 'Usb > ?ERX_USB_DRIVES_MAX + 1 ->'],
-    'taking two block drives' => ['Block > 1 ->', 'Block > 2 ->'],
-    'taking a region in a BAR the record does not place' =>
-      ["region(Name, {Bar, _Offset, _Length, _Stride}, Windows, _Regions) when not is_map_key(Bar, Windows) ->\n" \
-       "    bad(region_text(Name, \"lies in a BAR the record does not place\"));\n", ''],
-    'taking a stride on the ISR region' => ['when Stride =/= 0, Name =/= notify ->', 'when Stride =/= 0, Name =/= notify, Name =/= isr ->'],
-    'taking an absent region with a nonzero field' =>
-      ["region(Name, {_Bar, _Offset, 0, _Stride}, _Windows, _Regions) ->\n" \
-       "    bad(region_text(Name, \"is absent but not all zero\"));\n", ''],
-    'reading a region offset as 64 bits wide' => ['lists:zip(Words, [8, 32, 32, 32])', 'lists:zip(Words, [8, 64, 32, 32])']
-  }.freeze
+  TARGET = 'erx_device_record_fuzz'
   DEADLINE_SECONDS = '120'
+
+  SEEDS = [
+    Erx::FuzzSeed::Seed.new(name: 'device-record-reading-a-line-as-64-bits-wide', fault: 'reading a line as 64 bits wide',
+                            from: 'number(Line, 32)', to: 'number(Line, 64)',
+                            verdict: 'disagrees_with_reference'),
+    Erx::FuzzSeed::Seed.new(name: 'device-record-keeping-a-memory-key-of-0-bytes', fault: 'keeping a memory key of 0 bytes',
+                            from: 'with_memory(Spec, _Memory, 0) ->', to: 'with_memory(Spec, _Memory, 0) when false ->',
+                            verdict: 'disagrees_with_reference'),
+    Erx::FuzzSeed::Seed.new(name: 'device-record-reading-a-shared-line-as-direct', fault: 'reading a shared line as direct',
+                            from: 'marked(shared, Line) -> {shared, Line}.', to: 'marked(shared, Line) -> Line.',
+                            verdict: 'disagrees_with_reference'),
+    Erx::FuzzSeed::Seed.new(name: 'device-record-reading-a-hardware-address-as-64-bits-wide', fault: 'reading a hardware address as 64 bits wide',
+                            from: 'number(Mac, 48)', to: 'number(Mac, 64)',
+                            verdict: 'disagrees_with_reference'),
+    Erx::FuzzSeed::Seed.new(name: 'device-record-reading-a-given-index-as-64-bits-wide', fault: 'reading a given index as 64 bits wide',
+                            from: 'number(Index, 32)', to: 'number(Index, 64)',
+                            verdict: 'disagrees_with_reference'),
+    Erx::FuzzSeed::Seed.new(name: 'device-record-taking-a-null-line-marked-shared', fault: 'taking a null line marked shared',
+                            from: '?ERX_CAP_NULL, _, _]}, {{ok, _}, {ok, _}}, {ok, shared},', to: '-1, _, _]}, {{ok, _}, {ok, _}}, {ok, shared},',
+                            verdict: 'disagrees_with_reference'),
+    Erx::FuzzSeed::Seed.new(name: 'device-record-reading-a-null-line-handle-as-a-line', fault: 'reading a null line handle as a line',
+                            from: 'given_lines(_Sharing, ?ERX_CAP_NULL) ->', to: 'given_lines(_Sharing, ?ERX_CAP_NULL) when false ->',
+                            verdict: 'disagrees_with_reference'),
+    Erx::FuzzSeed::Seed.new(name: 'device-record-taking-a-stride-short-of-a-row', fault: 'taking a stride short of a row',
+                            from: 'R * 8 >= X * Bits', to: 'R * 8 + 8 >= X * Bits',
+                            verdict: 'disagrees_with_reference'),
+    Erx::FuzzSeed::Seed.new(name: 'device-record-taking-rows-past-the-bytes', fault: 'taking rows past the bytes',
+                            from: 'R * Y =< S', to: 'R * (Y - 1) =< S',
+                            verdict: 'disagrees_with_reference'),
+    Erx::FuzzSeed::Seed.new(name: 'device-record-reading-r8g8b8-as-16-bits-a-pixel', fault: 'reading r8g8b8 as 16 bits a pixel',
+                            from: '{ok, r8g8b8, 24}', to: '{ok, r8g8b8, 16}',
+                            verdict: 'disagrees_with_reference'),
+    Erx::FuzzSeed::Seed.new(name: 'device-record-taking-a-path-a-byte-over-the-bound', fault: 'taking a path a byte over the bound',
+                            from: 'length(Word) =< ?ERX_DEVICE_PATH_MAX', to: 'length(Word) =< ?ERX_DEVICE_PATH_MAX + 1',
+                            verdict: 'disagrees_with_reference'),
+    Erx::FuzzSeed::Seed.new(name: 'device-record-taking-a-space-in-a-path', fault: 'taking a space in a path',
+                            from: 'lists:member(C, ",._+-@/")', to: 'lists:member(C, ",._+-@/ ")',
+                            verdict: 'disagrees_with_reference'),
+    Erx::FuzzSeed::Seed.new(name: 'device-record-taking-a-root-hash-of-any-length', fault: 'taking a root hash of any length',
+                            from: 'hex(Root, ?ERX_VERITY_HASH_SIZE, ?ERX_VERITY_HASH_SIZE)', to: 'hex(Root, 1, 2 * ?ERX_VERITY_HASH_SIZE)',
+                            verdict: 'disagrees_with_reference'),
+    Erx::FuzzSeed::Seed.new(name: 'device-record-taking-a-salt-of-no-bytes', fault: 'taking a salt of no bytes',
+                            from: 'hex(Salt, 1,', to: 'hex(Salt, 0,',
+                            verdict: 'disagrees_with_reference'),
+    Erx::FuzzSeed::Seed.new(name: 'device-record-taking-a-salt-of-33-bytes', fault: 'taking a salt of 33 bytes',
+                            from: '?ERX_VERITY_SALT_SIZE)', to: '?ERX_VERITY_SALT_SIZE + 1)',
+                            verdict: 'disagrees_with_reference'),
+    Erx::FuzzSeed::Seed.new(name: 'device-record-reading-any-sixth-word-as-the-record-volume', fault: 'reading any sixth word as the record_volume window',
+                            from: 'Windows =:= ["record_volume"] ->', to: 'length(Windows) =:= 1 ->',
+                            verdict: 'disagrees_with_reference'),
+    Erx::FuzzSeed::Seed.new(name: 'device-record-taking-the-first-of-two-system-image-records', fault: 'taking the first of two system_image records',
+                            from: 'case [Words || ["system_image" | Words] <- Arguments] of', to: 'case lists:sublist([Words || ["system_image" | Words] <- Arguments], 1) of',
+                            verdict: 'disagrees_with_reference'),
+    Erx::FuzzSeed::Seed.new(name: 'device-record-taking-a-placed-bar-of-8-bytes', fault: 'taking a placed BAR of 8 bytes',
+                            from: 'S >= 4 andalso S =< ?ERX_PCIE_BAR_SIZE_LOG2_MAX', to: 'S >= 3 andalso S =< ?ERX_PCIE_BAR_SIZE_LOG2_MAX',
+                            verdict: 'disagrees_with_reference'),
+    Erx::FuzzSeed::Seed.new(name: 'device-record-reading-a-function-number-as-8-bits-wide', fault: 'reading a function number as 8 bits wide',
+                            from: 'at_most(Function, ?ERX_PCIE_FUNCTION_MAX)', to: 'number(Function, 8)',
+                            verdict: 'disagrees_with_reference'),
+    Erx::FuzzSeed::Seed.new(name: 'device-record-taking-a-function-record-with-a-null-line', fault: 'taking a function record with a null line marked shared',
+                            from: 'function_lines(shared, ?ERX_CAP_NULL) ->', to: 'function_lines(shared, ?ERX_CAP_NULL) when false ->',
+                            verdict: 'disagrees_with_reference'),
+    Erx::FuzzSeed::Seed.new(name: 'device-record-taking-an-msi-x-table-in-another-bar', fault: 'taking an MSI-X table in another BAR',
+                            from: '#{Bar := {object, _, _, Size}}', to: '#{0 := {object, _, _, Size}}',
+                            verdict: 'disagrees_with_reference'),
+    Erx::FuzzSeed::Seed.new(name: 'device-record-taking-an-msi-x-table-in-a-bar-the-record', fault: 'taking an MSI-X table in a BAR the record does not place',
+                            from: 'case Windows of', to: 'case Windows#{Bar => {object, 0, 0, 1 bsl 32}} of',
+                            verdict: 'disagrees_with_reference'),
+    Erx::FuzzSeed::Seed.new(name: 'device-record-taking-an-msi-x-table-of-no-entries', fault: 'taking an MSI-X table of no entries',
+                            from: 'when Entries >= 1, Entries', to: 'when Entries >= 0, Entries',
+                            verdict: 'disagrees_with_reference'),
+    Erx::FuzzSeed::Seed.new(name: 'device-record-taking-an-msi-x-table-that-ends-past-its-bar', fault: 'taking an MSI-X table that ends past its BAR',
+                            from: 'Offset + Entries * ?ERX_PCIE_MSIX_ENTRY_SIZE =< Size', to: 'Offset < Size',
+                            verdict: 'disagrees_with_reference'),
+    Erx::FuzzSeed::Seed.new(name: 'device-record-taking-any-drive-role-word', fault: 'taking any drive role word',
+                            from: 'when RoleWord =:= "usb"; RoleWord =:= "block" ->', to: '->',
+                            verdict: 'disagrees_with_reference'),
+    Erx::FuzzSeed::Seed.new(name: 'device-record-making-an-unknown-drive-role-word-an-atom', fault: 'making an unknown drive role word an atom',
+                            from: 'drive_records([[_, _] | _], _Drives) ->', to: 'drive_records([[R, _] | _], _Drives) -> _ = list_to_atom(R),',
+                            verdict: 'disagrees_with_reference'),
+    Erx::FuzzSeed::Seed.new(name: 'device-record-keeping-a-drive-number-named-twice', fault: 'keeping a drive number named twice',
+                            from: 'length(lists:usort(Numbers)) =:= length(Numbers)', to: 'true',
+                            verdict: 'disagrees_with_reference'),
+    Erx::FuzzSeed::Seed.new(name: 'device-record-taking-mf-none-as-a-drive-number', fault: 'taking mf_none as a drive number',
+                            from: 'at_most(Word, ?ERX_MF_NONE - 1)', to: 'at_most(Word, ?ERX_MF_NONE)',
+                            verdict: 'disagrees_with_reference'),
+    Erx::FuzzSeed::Seed.new(name: 'device-record-taking-five-usb-drives', fault: 'taking five usb drives',
+                            from: 'Usb > ?ERX_USB_DRIVES_MAX ->', to: 'Usb > ?ERX_USB_DRIVES_MAX + 1 ->',
+                            verdict: 'disagrees_with_reference'),
+    Erx::FuzzSeed::Seed.new(name: 'device-record-taking-two-block-drives', fault: 'taking two block drives',
+                            from: 'Block > 1 ->', to: 'Block > 2 ->',
+                            verdict: 'disagrees_with_reference'),
+    Erx::FuzzSeed::Seed.new(name: 'device-record-taking-a-region-in-a-bar-the-record-does', fault: 'taking a region in a BAR the record does not place',
+                            from: 'when not is_map_key(Bar, Windows) ->', to: 'when false ->',
+                            verdict: 'disagrees_with_reference'),
+    Erx::FuzzSeed::Seed.new(name: 'device-record-taking-a-stride-on-the-isr-region', fault: 'taking a stride on the ISR region',
+                            from: 'when Stride =/= 0, Name =/= notify ->', to: 'when Stride =/= 0, Name =/= notify, Name =/= isr ->',
+                            verdict: 'disagrees_with_reference'),
+    Erx::FuzzSeed::Seed.new(name: 'device-record-taking-an-absent-region-with-a-nonzero-field', fault: 'taking an absent region with a nonzero field',
+                            from: 'region(Name, {_Bar, _Offset, 0, _Stride}, _Windows, _Regions) ->', to: 'region(Name, {_Bar, _Offset, 0, _Stride}, _Windows, _Regions) when false ->',
+                            verdict: 'disagrees_with_reference'),
+    Erx::FuzzSeed::Seed.new(name: 'device-record-reading-a-region-offset-as-64-bits-wide', fault: 'reading a region offset as 64 bits wide',
+                            from: 'lists:zip(Words, [8, 32, 32, 32])', to: 'lists:zip(Words, [8, 64, 32, 32])',
+                            verdict: 'disagrees_with_reference')
+  ].freeze
 
   module_function
 
   def run(seed:)
-    source = File.binread(MODULE_SOURCE)
-    MUTANTS.each_value { |from, _to| raise "#{from.inspect} is not in #{MODULE_SOURCE}" unless source.include?(from) }
-
-    output, status = fuzz(source, seed: seed)
-    abort(output) unless status.success? && output.match?(/^fuzz: \d+ rounds ok, \d+ accepted, \d+ functions accepted, \d+ framebuffers accepted, \d+ system images accepted, \d+ drive sets accepted$/)
-    MUTANTS.each do |name, (from, to)|
-      output, status = fuzz(source.sub(from, to), seed: seed)
-      abort("#{name} passed:\n#{output}") if status.success? || !output.include?('disagrees_with_reference')
+    Erx::Generated.ensure(root: ROOT)
+    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT)
+    output = Erx::FuzzSeed.prove(seeds: SEEDS, sources: closure.sources, passes: /^fuzz: \d+ rounds ok, \d+ accepted, \d+ functions accepted, \d+ framebuffers accepted, \d+ system images accepted, \d+ drive sets accepted$/) do |planted|
+      fuzz(closure, planted, seed: seed)
     end
-    puts "erx_device_record:find/3, for device and function records, framebuffers/1, system_image/1 and drives/2 agree with their references, and no seeded copy does (#{MUTANTS.keys.join('; ')})"
+    puts "erx_device_record:find/3, for device and function records, framebuffers/1, system_image/1 and drives/2 agree with their references, and its 34 seeded faults each fail their verdict"
   end
 
-  # In a directory of its own, which also takes the crash dump of a failed round.
-  def fuzz(module_text, seed:)
+  # In a directory of its own, which also takes the crash dump of a failed round. The
+  # seeded copy may leave a variable unused, so nothing here compiles with -Werror.
+  def fuzz(closure, planted, seed:)
     Dir.mktmpdir('erx-device-record-fuzz') do |work|
-      module_path = File.join(work, 'erx_device_record.erl')
-      File.binwrite(module_path, module_text)
-      # The generated erx_abi.hrl both modules include, which build/gen holds once ensured.
-      Erx::Generated.ensure(root: ROOT)
-      output, status = Open3.capture2e(ENV.fetch('ERX_ERLC'), '-I', Erx::Generated.path('erlang/apps/erx/include', root: ROOT),
-                                       '-o', work, module_path, TARGET_SOURCE, stdin_data: '')
-      raise output unless status.success?
-
+      closure.compile(work: work, planted: planted)
       Open3.capture2e('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
-                      '-run', 'erx_device_record_fuzz', 'run', seed.to_s, '-s', 'init', 'stop',
-                      chdir: work, stdin_data: '')
+                      '-run', TARGET, 'run', seed.to_s, '-s', 'init', 'stop', chdir: work, stdin_data: '')
     end
   end
 end
 
 if $PROGRAM_NAME == __FILE__
-  seed = 1
-  OptionParser.new { |flags| flags.on('--seed N', Integer) { |value| seed = value } }.parse!
-  ErxDeviceRecordFuzz.run(seed: seed)
+  options = { seed: 1 }
+  OptionParser.new { |flags| flags.on('--seed N', Integer) { |value| options[:seed] = value } }.parse!
+  ErxDeviceRecordFuzz.run(seed: options.fetch(:seed))
 end

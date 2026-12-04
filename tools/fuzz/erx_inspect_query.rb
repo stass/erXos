@@ -7,6 +7,7 @@ require 'open3'
 require 'optparse'
 require 'tmpdir'
 require_relative '../lib/erx/generated'
+require_relative '../lib/erx/fuzz_seed'
 require_relative '../lib/erx/fuzz_warm'
 
 # The fuzz target of the inspect facet's request decoder, erx_inspect_query:decode/1
@@ -15,47 +16,49 @@ require_relative '../lib/erx/fuzz_warm'
 # (ERX_ERL and ERX_ERLC, the oracle's), so it needs no hosted build. It runs the sources
 # as they are, then a copy of erx_inspect_query whose path walk has lost its 16-segment
 # bound, which must fail: a holder could then hand the worker a path of any length.
+# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
+# must fail with the verdict the fault breaks.
+# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
+# must fail with the verdict the fault breaks.
+# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
+# must fail with the verdict the fault breaks.
+# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
+# must fail with the verdict the fault breaks.
 module ErxInspectQueryFuzz
   ROOT = File.expand_path('../..', __dir__)
-  # The generated sources and headers named here are in build/gen.
-  Erx::Generated.ensure(root: ROOT)
-  DECODER = 'erlang/apps/erx/src/erx_inspect_query.erl'
-  GENERATED = [Erx::Generated.path('erlang/apps/erx/src/generated/erx_schema.erl', root: ROOT)].freeze
-  INCLUDE = Erx::Generated.path('erlang/apps/erx/include', root: ROOT)
-  TARGET = 'test/erlang/erx_inspect_query_fuzz.erl'
-  LENGTH_BOUND = 'path([Segment | Rest], Count, Literals) when Count < ?ERX_INSPECT_PATH_MAX ->'
-  NO_LENGTH_BOUND = 'path([Segment | Rest], Count, Literals) when is_integer(Count) ->'
+  TARGET = 'erx_inspect_query_fuzz'
   DEADLINE_SECONDS = '120'
+
+  SEEDS = [
+    Erx::FuzzSeed::Seed.new(name: 'inspect-query-a-path-walk-without-its-16-segment-bound', fault: 'a path walk without its 16-segment bound',
+                            from: 'when Count < ?ERX_INSPECT_PATH_MAX ->', to: 'when is_integer(Count) ->',
+                            verdict: 'accepted_out_of_bounds')
+  ].freeze
 
   module_function
 
   def run(seed:)
-    decoder = File.binread(File.join(ROOT, DECODER))
-    raise "no path-length bound in #{DECODER}" unless decoder.include?(LENGTH_BOUND)
-
-    output, status = fuzz(decoder, seed: seed)
-    abort(output) unless status.success? && output.match?(/^fuzz: \d+ rounds ok, \d+ accepted$/)
-    output, status = fuzz(decoder.sub(LENGTH_BOUND, NO_LENGTH_BOUND), seed: seed)
-    abort("a path past 16 segments passed:\n#{output}") if status.success? || !output.include?('accepted_out_of_bounds')
-    puts 'erx_inspect_query:decode/1 takes exactly the requests within the Bounds, and a path past 16 segments does not pass'
+    Erx::Generated.ensure(root: ROOT)
+    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT)
+    output = Erx::FuzzSeed.prove(seeds: SEEDS, sources: closure.sources, passes: /^fuzz: \d+ rounds ok, \d+ accepted$/) do |planted|
+      fuzz(closure, planted, seed: seed)
+    end
+    puts "erx_inspect_query:decode/1 takes exactly the requests within the Bounds, and a path past 16 segments does not pass, and its seeded fault fails its verdict"
   end
 
-  # In a directory of its own, which also takes the crash dump of a failed round.
-  def fuzz(decoder_text, seed:)
+  # In a directory of its own, which also takes the crash dump of a failed round. The
+  # seeded copy may leave a variable unused, so nothing here compiles with -Werror.
+  def fuzz(closure, planted, seed:)
     Dir.mktmpdir('erx-inspect-query-fuzz') do |work|
-      decoder_path = File.join(work, 'erx_inspect_query.erl')
-      File.binwrite(decoder_path, decoder_text)
-      Erx::FuzzWarm.compile(work: work, sources: [decoder_path, *GENERATED, File.join(ROOT, TARGET)], include: INCLUDE)
-
+      closure.compile(work: work, planted: planted)
       Open3.capture2e('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
-                      '-run', 'erx_inspect_query_fuzz', 'run', seed.to_s, '-s', 'init', 'stop',
-                      chdir: work, stdin_data: '')
+                      '-run', TARGET, 'run', seed.to_s, '-s', 'init', 'stop', chdir: work, stdin_data: '')
     end
   end
 end
 
 if $PROGRAM_NAME == __FILE__
-  seed = 1
-  OptionParser.new { |flags| flags.on('--seed N', Integer) { |value| seed = value } }.parse!
-  ErxInspectQueryFuzz.run(seed: seed)
+  options = { seed: 1 }
+  OptionParser.new { |flags| flags.on('--seed N', Integer) { |value| options[:seed] = value } }.parse!
+  ErxInspectQueryFuzz.run(seed: options.fetch(:seed))
 end
