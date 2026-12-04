@@ -37,13 +37,13 @@ module ErxBtHciFuzz
                            "    lists:reverse([{Opcode, Payload} | Records]);\n" \
                            "parse(_Bytes, Offset, _Records) ->\n    throw({truncated, Offset}).",
               verdict: '{patch_accepted_wrongly,'),
-    Fault.new(fault: 'the records after a Launch RAM dropped, so half a patch is sent',
+    Fault.new(fault: 'a Launch RAM before the last record read on as one more record, so the controller restarts mid-patch',
               module_path: PATCH,
               anchor: "parse(<<?ERX_BT_PATCH_LAUNCH_RAM:16/little, Length, _Payload:Length/binary, _Rest/binary>>, " \
                       "Offset, _Records) ->\n    throw({launch_not_last, Offset});",
-              replacement: "parse(<<?ERX_BT_PATCH_LAUNCH_RAM:16/little, Length, Payload:Length/binary, _Rest/binary>>, " \
-                           "_Offset, Records) ->\n" \
-                           "    lists:reverse([{?ERX_BT_PATCH_LAUNCH_RAM, Payload} | Records]);",
+              replacement: "parse(<<?ERX_BT_PATCH_LAUNCH_RAM:16/little, Length, Payload:Length/binary, Rest/binary>>, " \
+                           "Offset, Records) ->\n" \
+                           "    parse(Rest, Offset + 3 + Length, [{?ERX_BT_PATCH_LAUNCH_RAM, Payload} | Records]);",
               verdict: '{patch_accepted_wrongly,'),
     Fault.new(fault: 'the ACL bound removed from split/1',
               module_path: H4,

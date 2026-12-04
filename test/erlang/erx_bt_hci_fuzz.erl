@@ -23,9 +23,9 @@
 %%   it has its command's layout's length, the values read back as written, but for a
 %%   Long Term Key reply's return naming a reserved handle, which is malformed.
 %% * parse/1 gives records whose encodings are the file byte for byte, Write RAM records
-%%   ended by one Launch RAM; a written patch back as written; a patch whose last record
-%%   is cut refused as truncated at that record, one with its Launch RAM before a Write
-%%   RAM refused at the Launch RAM, and one without a Launch RAM refused as having none;
+%%   ended by one Launch RAM; a written patch back as written; a patch with a record cut
+%%   short refused as truncated at that record, one with a Launch RAM before a Write RAM
+%%   refused at that Launch RAM, and one without a Launch RAM refused as having none;
 %%   and a refusal's offset and opcode as the file has them.
 %%
 %% Every number is written out here, apart from erx_hci's code, so a layout misread
@@ -105,53 +105,74 @@ round_of(patch) ->
     accepted(patch, Said).
 
 %% A patch as docs/design-bluetooth.md ("The bring-up", step 4) has it, Write RAM records
-%% ended by one Launch RAM: as written; with its last record cut short; with its Launch
-%% RAM moved before a Write RAM or left out; mutated; or replaced by random bytes.
+%% ended by one Launch RAM: as written; with one of its records cut short and what follows
+%% gone; with a second Launch RAM before a Write RAM; without its Launch RAM; mutated; or
+%% replaced by random bytes. Without a Write RAM there is no second launch to place and
+%% nothing to leave without one, so those two cases give the patch as written.
 patch_case() ->
     Writes = [{16#FC4C, bytes(rand:uniform(256) - 1)} || _ <- lists:seq(1, rand:uniform(6) - 1)],
     Launch = {16#FC4E, bytes(rand:uniform(256) - 1)},
-    File = encode_patch(Writes ++ [Launch]),
+    Records = Writes ++ [Launch],
     case rand:uniform(8) of
-        %% Without a Write RAM there is nothing to move the launch before or to leave.
-        N when N =< 3; Writes =:= [], N =< 6 -> {File, {ok, Writes ++ [Launch]}};
-        4 ->
-            {_, Last} = Launch,
-            Start = byte_size(File) - 3 - byte_size(Last),
-            Cut = rand:uniform(2 + byte_size(Last)),
-            {binary:part(File, 0, byte_size(File) - Cut), {error, {truncated, Start}}};
+        N when N =< 3 -> {encode_patch(Records), {ok, Records}};
+        4 -> cut(Records);
+        N when N =< 6, Writes =:= [] -> {encode_patch(Records), {ok, Records}};
         5 ->
             {Before, After} = lists:split(rand:uniform(length(Writes)) - 1, Writes),
-            {encode_patch(Before ++ [Launch | After]), {error, {launch_not_last, byte_size(encode_patch(Before))}}};
+            {encode_patch(Before ++ [Launch | After] ++ [Launch]),
+             {error, {launch_not_last, byte_size(encode_patch(Before))}}};
         6 -> {encode_patch(Writes), {error, no_launch}};
-        7 -> {mutate(File), none};
+        7 -> {mutate(encode_patch(Records)), none};
         8 -> {bytes(rand:uniform(64) - 1), none}
     end.
+
+%% The records up to one of them, which loses 1 to 2 + its payload's length bytes from
+%% its end: refused as truncated where that record starts.
+cut(Records) ->
+    {Head, [{_, Payload} = Last | _]} = lists:split(rand:uniform(length(Records)) - 1, Records),
+    Whole = encode_patch(Head ++ [Last]),
+    Short = rand:uniform(2 + byte_size(Payload)),
+    {binary:part(Whole, 0, byte_size(Whole) - Short), {error, {truncated, byte_size(encode_patch(Head))}}}.
 
 encode_patch(Records) ->
     iolist_to_binary([<<Opcode:16/little, (byte_size(Payload)), Payload/binary>> || {Opcode, Payload} <- Records]).
 
+%% An accepted file: Write RAMs then one Launch RAM, each payload within its length octet,
+%% encoding to the file. A refusal: whole Write RAM records up to its offset, and there
+%% the thing it names.
 check_patch(Input, {ok, [_ | _] = Records}) ->
-    Shaped = writes_only(encode_patch(lists:droplast(Records))) andalso element(1, lists:last(Records)) =:= 16#FC4E,
+    Opcodes = [Opcode || {Opcode, _} <- Records],
+    Shaped = Opcodes =:= lists:duplicate(length(Records) - 1, 16#FC4C) ++ [16#FC4E]
+        andalso lists:all(fun({_, Payload}) -> byte_size(Payload) =< 255 end, Records),
     Shaped andalso encode_patch(Records) =:= Input orelse error({patch_accepted_wrongly, Input, Records});
 check_patch(<<>>, {error, empty}) ->
     ok;
 check_patch(Input, {error, no_launch}) ->
-    writes_only(Input) orelse error({patch_refused_wrongly, Input, no_launch});
-check_patch(Input, {error, {launch_not_last, Offset}}) ->
-    case Input of
-        <<Before:Offset/binary, 16#FC4E:16/little, Length, _:Length/binary, Rest/binary>> when Rest =/= <<>> ->
-            writes_only(Before) orelse error({patch_refused_wrongly, Input, {launch_not_last, Offset}});
-        _ -> error({patch_refused_wrongly, Input, {launch_not_last, Offset}})
-    end;
-check_patch(Input, {error, {truncated, Offset}}) when Offset < byte_size(Input) ->
-    ok;
-check_patch(Input, {error, {foreign_opcode, Offset, Opcode}}) ->
-    case Input of
-        <<_:Offset/binary, Opcode:16/little, _/binary>> when Opcode =/= 16#FC4C, Opcode =/= 16#FC4E -> ok;
-        _ -> error({patch_refused_wrongly, Input, Offset, Opcode})
-    end;
+    Input =/= <<>> andalso writes_only(Input) orelse error({patch_refused_wrongly, Input, no_launch});
+check_patch(Input, {error, {launch_not_last, Offset} = Reason}) -> refused(Input, Offset, Reason);
+check_patch(Input, {error, {truncated, Offset} = Reason}) -> refused(Input, Offset, Reason);
+check_patch(Input, {error, {foreign_opcode, Offset, _} = Reason}) -> refused(Input, Offset, Reason);
 check_patch(Input, Said) ->
     error({patch_refused_wrongly, Input, Said}).
+
+refused(Input, Offset, Reason) ->
+    case Input of
+        <<Before:Offset/binary, Rest/binary>> ->
+            writes_only(Before) andalso refused_at(Reason, Rest) orelse error({patch_refused_wrongly, Input, Reason});
+        _ -> error({patch_refused_wrongly, Input, Reason})
+    end.
+
+%% What the bytes at a refusal's offset must be: a Launch RAM with more after it; a record
+%% of a known opcode cut short, or a lone octet; an opcode the patch may not hold.
+refused_at({launch_not_last, _}, <<16#FC4E:16/little, Length, _:Length/binary, More/binary>>) -> More =/= <<>>;
+refused_at({truncated, _}, <<_>>) -> true;
+refused_at({truncated, _}, <<Opcode:16/little>>) -> known_opcode(Opcode);
+refused_at({truncated, _}, <<Opcode:16/little, Length, Payload/binary>>) ->
+    known_opcode(Opcode) andalso byte_size(Payload) < Length;
+refused_at({foreign_opcode, _, Opcode}, <<Opcode:16/little, _/binary>>) -> not known_opcode(Opcode);
+refused_at(_Reason, _Rest) -> false.
+
+known_opcode(Opcode) -> Opcode =:= 16#FC4C orelse Opcode =:= 16#FC4E.
 
 %% Whole Write RAM records and nothing else, none included.
 writes_only(<<>>) -> true;
