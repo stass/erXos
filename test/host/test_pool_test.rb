@@ -42,7 +42,7 @@ class TestPoolTest < Minitest::Test
 
       log = File.join(@directory, "#{name}.log")
       File.write(log, outcome)
-      raise Erx::CommandError, { 'state' => 'failed', 'log' => log } if outcome == :failed
+      raise Erx::CommandError, { 'argv' => argv, 'state' => 'failed', 'log' => log } if outcome == :failed
 
       { 'state' => 'succeeded', 'log' => log }
     ensure

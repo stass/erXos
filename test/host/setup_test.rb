@@ -200,7 +200,7 @@ class SetupDecisionsTest < Minitest::Test
 
     def run(argv, **_options)
       @commands << argv
-      raise Erx::CommandError, { 'state' => 'failed', 'log' => @log } unless @prefix
+      raise Erx::CommandError, { 'argv' => argv, 'state' => 'failed', 'log' => @log } unless @prefix
 
       File.write(@log, "#{@prefix}\n")
       { 'log' => @log }

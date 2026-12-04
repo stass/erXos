@@ -79,7 +79,7 @@ class LeafOutputsTest < Minitest::Test
           path = artifact.delete_prefix('-artifact_prefix=')
           File.binwrite(File.join(path, 'crash-fixture'), 'bounded crash input')
           File.binwrite(File.join(path, 'crash-oversized'), 'x' * 65_537)
-          raise Erx::CommandError, { 'state' => 'failed', 'log' => '/retained/command.log' }
+          raise Erx::CommandError, { 'argv' => argv, 'state' => 'failed', 'log' => '/retained/command.log' }
         end
         { 'state' => 'succeeded' }
       end

@@ -1,6 +1,7 @@
 # Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
+# erx-gate: sanitizers
 
 require 'fileutils'
 require 'minitest/autorun'
@@ -75,8 +76,10 @@ class HoldXTest < Minitest::Test
       FileUtils.mkdir_p(File.join(directory, 'erx/core'))
       File.write(File.join(directory, 'erx/core/abi_hold_commands.h'), plan.files.fetch('include/erx/core/abi_hold_commands.h'))
       binary = File.join(directory, 'driver')
+      sanitizers = ENV.fetch('ERX_SANITIZERS', '').split(',').reject(&:empty?)
+      flags = sanitizers.empty? ? [] : ["-fsanitize=#{sanitizers.join(',')}", '-fno-omit-frame-pointer', '-fno-sanitize-recover=all']
       execute(ENV.fetch('ERX_CLANG', 'clang'), '-std=c17', '-D_DEFAULT_SOURCE', '-Wall', '-Wextra', '-Werror',
-              '-fsanitize=address,undefined', '-I', directory, '-I', File.join(ROOT, 'include'), '-o', binary,
+              *flags, '-I', directory, '-I', File.join(ROOT, 'include'), '-o', binary,
               File.join(ROOT, 'kernel/core/hold_x.c'), File.join(ROOT, 'test/fixtures/hold_x_driver.c'))
       output, status = Open3.capture2('gtimeout', '-k', '10', '60', binary, stdin_data: input)
       assert status.success?, "the driver failed:\n#{output}"

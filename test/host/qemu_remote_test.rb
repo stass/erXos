@@ -65,7 +65,7 @@ class QemuRemoteTest < Minitest::Test
       File.write(log, output(name, stdin))
       tick if name == 'qemu-remote-poll'
       if @lost.fetch(name, 0..0).cover?(@tries[name] += 1)
-        raise Erx::CommandError, { 'state' => 'failed', 'log' => log, 'exit_status' => Erx::QemuRemote::SSH_LOST }
+        raise Erx::CommandError, { 'argv' => argv, 'state' => 'failed', 'log' => log, 'exit_status' => Erx::QemuRemote::SSH_LOST }
       end
       File.binwrite(stdout, poll(Shellwords.split(argv.last))) if name == 'qemu-remote-poll'
       { 'log' => log, 'state' => 'succeeded' }
@@ -308,6 +308,7 @@ class QemuRemoteTest < Minitest::Test
     remote_run(boot_serial: boot_serial, machine_end: true) do |_calls, report, error, directory|
       assert_nil report
       assert_kind_of Erx::CommandError, error
+      assert_match(/\Aqemu-system-aarch64 timed_out; log: /, error.message)
       assert_equal 'timed_out', JSON.parse(File.read(File.join(directory, 'report.json'))).fetch('state')
     end
   end
@@ -366,7 +367,7 @@ class QemuRemoteTest < Minitest::Test
         File.open(stdin, 'rb') { |input| IO.copy_stream(input, writer) } if stdin
         writer.close
         status = Process.wait2(pid).last
-        raise Erx::CommandError, { 'state' => 'failed', 'log' => log, 'exit_status' => status.exitstatus } unless status.success?
+        raise Erx::CommandError, { 'argv' => argv, 'state' => 'failed', 'log' => log, 'exit_status' => status.exitstatus } unless status.success?
       end
       { 'log' => log, 'state' => 'succeeded' }
     end

@@ -81,7 +81,7 @@ end
       runner.define_singleton_method(:run) do |argv, **options|
         commands << [argv, options]
         if fail_name && options.fetch(:name).start_with?(fail_name)
-          raise Erx::CommandError, { 'state' => 'failed', 'log' => '/evidence/failure.log' }
+          raise Erx::CommandError, { 'argv' => argv, 'state' => 'failed', 'log' => '/evidence/failure.log' }
         end
         { 'state' => 'succeeded', 'log' => log }
       end

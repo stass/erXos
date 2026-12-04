@@ -321,13 +321,13 @@ module Erx
           end
 
           # A stop that is satisfied ends the boot from inside the poll.
-          state = poll(serial) { |guest_seconds| return { 'log' => qemu_log, 'state' => 'succeeded' } if stop.call(guest_seconds) }
+          state = poll(serial) { |guest_seconds| return boot_record(qemu_argv, 'succeeded') if stop.call(guest_seconds) }
           next if state == :lost
           # Before the exit status: the last sample dates QEMU's exit, so a
           # boot that ended past its deadline times out, as it would have had
           # a poll seen it still running then.
-          raise CommandError, { 'log' => qemu_log, 'state' => 'timed_out' } if @guest_seconds && @guest_seconds >= deadline
-          return ended(state) unless state == :running
+          raise CommandError, boot_record(qemu_argv, 'timed_out') if @guest_seconds && @guest_seconds >= deadline
+          return ended(qemu_argv, state) unless state == :running
         end
       end
 
@@ -448,11 +448,15 @@ module Erx
 
       def unreadable_poll = raise(Unreachable, "remote host #{host.destination}: unreadable poll answer in #{File.join(@directory, 'remote-poll')}")
 
-      # The record of a boot whose start script exited with status, with QEMU's
-      # log fetched beside it, as the runner reads an exit: a nonzero status
-      # raises, the remote timeout's own (124, or 137 once it kills) is timed
+      # The record of the remote boot of qemu_argv in state, shaped as the
+      # runner's record of a local QEMU, so a CommandError names the program.
+      def boot_record(qemu_argv, state) = { 'argv' => qemu_argv, 'log' => qemu_log, 'state' => state }
+
+      # The record of the boot of qemu_argv whose start script exited with
+      # status, with QEMU's log fetched beside it, as the runner reads an exit:
+      # a nonzero status raises, the remote timeout's own (124, or 137 once it kills) is timed
       # out, and a boot the host could not set up or run is Unreachable.
-      def ended(status)
+      def ended(qemu_argv, status)
         begin
           step(@boot.log_argv, name: 'qemu-remote-log', deadline: 60, stdout: qemu_log)
         rescue Unreachable => e
@@ -461,7 +465,7 @@ module Erx
         raise Unreachable, "remote host #{host.destination}: the boot could not start (status #{status}); log: #{qemu_log}" if HOST_FAILURES.include?(status)
 
         state = { 0 => 'succeeded', 124 => 'timed_out', 137 => 'timed_out' }.fetch(status, 'failed')
-        record = { 'log' => qemu_log, 'state' => state, 'exit_status' => status }
+        record = boot_record(qemu_argv, state).merge('exit_status' => status)
         raise CommandError, record unless state == 'succeeded'
 
         record

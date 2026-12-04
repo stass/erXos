@@ -59,7 +59,7 @@ class OracleContainerTest < Minitest::Test
       @calls << [argv, options]
       path = File.join(@directory, "command-#{@calls.size}.log")
       File.write(path, JSON.generate(@image))
-      { 'state' => 'succeeded', 'log' => path }
+      { 'argv' => argv, 'state' => 'succeeded', 'log' => path }
     end
   end
 
@@ -177,7 +177,7 @@ class OracleContainerTest < Minitest::Test
                raise "unexpected fake-engine command #{name}"
              end
       File.write(path, body)
-      result = { 'state' => 'succeeded', 'log' => path }
+      result = { 'argv' => argv, 'state' => 'succeeded', 'log' => path }
       if (name == 'oracle-container-create' && partial_create) ||
          (name == 'oracle-export-create' && partial_export) ||
          (name == 'oracle-export-run' && export_failure) ||

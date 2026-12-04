@@ -200,7 +200,7 @@ class RecordingRunner
 
   def run(argv, **options)
     @runs << [argv, options]
-    raise Erx::CommandError, @failure if @failure
+    raise Erx::CommandError, @failure.merge('argv' => argv) if @failure
 
     {}
   end
