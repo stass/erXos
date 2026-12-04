@@ -14,7 +14,8 @@ class ErxNetSupTest < Minitest::Test
   include ErxNetEunit
 
   # erx_net_erxos is compiled for its units map, which the cases read from its children.
-  SOURCES = %w[erlang/apps/erx/src/erx_driver_ctl.erl erlang/apps/erx_net/erxos/erx_net_erxos.erl].freeze
+  SOURCES = %w[erlang/apps/erx/src/erx_driver_ctl.erl erlang/apps/erx/src/erx_serves.erl
+               erlang/apps/erx_net/erxos/erx_net_erxos.erl].freeze
 
   FAULTS = {
     # OTP's default intensity at the top: a tables crash restarts the tables, and the stack

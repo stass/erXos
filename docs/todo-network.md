@@ -913,3 +913,9 @@ handing call's socket process exit and its connection's, is not yet looked for. 
   reads them. An inspection scope for the holder of a service's
   administrative facet would close it, a change to design-live.md's
   scopes.
+* [Low] network, one addressing table for every interface (`erlang/apps/erx_net/src/erx_net_sup.erl`,
+  `start_link_sup/1`; docs/design-wifi.md, "The `ether` interface and `wlan0`"): a boot link takes its
+  addressing from its entry of the `interfaces` key and a lent link (`wlan0`) always takes DHCP, the
+  default, so no operator can give a lent interface a static address. One per-name table, as FreeBSD's
+  `ifconfig_IF` lines in rc.conf, read in `start_link_sup/1`, through which both boot and offered links
+  start, would give every interface its addressing from one place. Nothing needs a static `wlan0` yet.

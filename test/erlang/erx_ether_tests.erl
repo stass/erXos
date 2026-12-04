@@ -9,6 +9,7 @@
 -module(erx_ether_tests).
 
 -include_lib("eunit/include/eunit.hrl").
+-include("generated/erx_abi.hrl").
 
 -behaviour(erx_net_runtime).
 -export([serve/1, start_grant/2, children/1]).
@@ -16,6 +17,8 @@
 
 -define(LENDER, 7).
 -define(MAC, <<16#02, 0, 0, 0, 0, 16#01>>).
+%% The wlan0 facet row's heap limit in words (config/manifest/raspi4b-development.txt).
+-define(HEAP, 32768).
 %% The offer every case starts from: a unicast address, the largest MTU, a credit of 2.
 offer() -> #{lladdr => ?MAC, mtu => 1500, credit => 2}.
 
@@ -67,11 +70,13 @@ decode_reads_each_message_of_the_link_test() ->
 
 %% --- The transport: what the link's messages do ------------------------------------
 
-%% The transport's init in the case's process, the case its lender.
+%% The transport's init in the case's process, the case its lender and its facet, under a
+%% heap limit the case never reaches.
 transport(Credit) ->
     Ref = make_ref(),
     {ok, Info, T} = erx_net_ether:init((offer())#{credit := Credit, medium => self(), lender => ?LENDER,
-                                               exports => erx_dist, ref => Ref}),
+                                               exports => erx_dist, ref => Ref, facet => self(),
+                                               max_heap_size => 1 bsl 24}),
     {Info, Ref, T}.
 
 lent(Ref, What, Value) -> {erx_origin, ?LENDER, {erx_ether, Ref, What, Value}}.
@@ -103,17 +108,23 @@ driver_test_() ->
               ?_test(a_frames_message_past_the_credit_is_dropped_whole()),
               ?_test(transmits_stay_within_the_lenders_credit()),
               ?_test(a_stale_message_is_dropped_and_counted()),
-              {timeout, 10, ?_test(the_lenders_end_stops_the_driver_with_far_end())}]
+              {timeout, 10, ?_test(the_lenders_end_stops_the_driver_with_far_end())},
+              {timeout, 10, ?_test(the_facets_end_stops_the_driver())},
+              {timeout, 10, ?_test(a_lender_past_its_credit_is_killed_at_the_heap_limit())}]
      end}.
 
-%% A driver of wlan0 over the transport, the case its lender (unless Medium names another)
-%% and its interface; answers the driver, the link's reference and the transmit credit.
-driver(Credit, Medium) ->
+%% A driver of wlan0 over the transport, the case its lender (unless Medium names another),
+%% its facet (unless Facet names another) and its interface, under the facet row's heap
+%% limit; answers the driver, the link's reference and the transmit credit.
+driver(Credit, Medium) -> driver(Credit, Medium, self()).
+
+driver(Credit, Medium, Facet) ->
     flush(),
     Ref = make_ref(),
     {ok, Driver} = erx_net_driver:start_link(wlan0, erx_net_ether,
                                              (offer())#{credit := Credit, medium => Medium, lender => ?LENDER,
-                                                     exports => erx_dist, ref => Ref}),
+                                                     exports => erx_dist, ref => Ref, facet => Facet,
+                                                     max_heap_size => ?HEAP}),
     unlink(Driver),
     {ok, #{state := down}, Tx} = erx_net_driver:attach(Driver, erx_net_credit:new(64)),
     {Driver, Ref, Tx}.
@@ -170,6 +181,30 @@ the_lenders_end_stops_the_driver_with_far_end() ->
     Medium ! stop,
     ?assertEqual({shutdown, far_end}, receive {'DOWN', Monitor, _, _, Why} -> Why after 3000 -> none end).
 
+%% The facet that started the link ends: the driver ends with it, as every process a facet
+%% starts does.
+the_facets_end_stops_the_driver() ->
+    Facet = spawn(fun() -> receive stop -> ok end end),
+    {Driver, _Ref, _Tx} = driver(2, self(), Facet),
+    Monitor = monitor(process, Driver),
+    Facet ! stop,
+    ?assertEqual({shutdown, facet}, receive {'DOWN', Monitor, _, _, Why} -> Why after 3000 -> none end).
+
+%% A lender that sends without waiting for its credit queues frames messages faster than
+%% the driver takes them, here while the driver is held: each message is within the
+%% credit, so only the facet row's heap limit bounds the queue, and the driver is killed
+%% at it rather than holding the network domain's memory.
+a_lender_past_its_credit_is_killed_at_the_heap_limit() ->
+    {Driver, Ref, _Tx} = driver(2, self()),
+    Monitor = monitor(process, Driver),
+    ok = sys:suspend(Driver),
+    Frame = binary:copy(<<16#5a>>, 60),
+    [Driver ! lent(Ref, frames, [Frame, Frame]) || _ <- lists:seq(1, 4 * ?HEAP div 10)],
+    %% The kill may come while the resume is answered.
+    try sys:resume(Driver, 1000) catch exit:_Killed -> ok end,
+    ?assertEqual(killed, receive {'DOWN', Monitor, _, _, Why} -> Why after 3000 -> none end),
+    flush().
+
 %% --- The facet: an offer starts the link -----------------------------------------------
 
 facet_test_() ->
@@ -187,7 +222,7 @@ facet_test_() ->
      end}.
 
 facet() ->
-    {ok, S} = erx_ether:init(#{grantee => ?LENDER, exports => erx_dist, max_request => 256,
+    {ok, S} = erx_ether:init(#{grantee => ?LENDER, exports => erx_dist, max_request => 256, max_heap_size => ?HEAP,
                                interface => #{name => wlan0, ip4 => #{addr => <<10, 0, 0, 2>>, plen => 24}}}),
     S.
 
@@ -223,6 +258,7 @@ the_facet_refuses_what_it_does_not_admit() ->
 %% process: the call arrives in the grantee's envelope and the answer goes to its alias.
 an_offer_through_a_started_facet_answers_the_lender() ->
     {ok, Facet} = erx_facet:start(erx_ether, #{grantee => ?LENDER, ends_with => [self()], exports => erx_dist,
+                                               max_heap_size => ?HEAP,
                                                interface => #{name => wlan0, ip4 => #{addr => <<10, 0, 0, 2>>, plen => 24}}},
                                   #{exports => ?MODULE}),
     Alias = alias(),
@@ -232,8 +268,8 @@ an_offer_through_a_started_facet_answers_the_lender() ->
     Driver ! lent(Ref, frames, [<<1>>]),
     ?assertEqual({erx_ether, Ref, credit, 1}, receive {erx_ether, Ref, credit, _} = C -> C after 1000 -> none end),
     exit(Facet, kill),
-    exit(Driver, kill),
-    ?assertEqual([], links_gone()).
+    ?assertEqual([], links_gone()),
+    ?assertNot(is_process_alive(Driver)).
 
 %% --- The mint's requests (erx_net_admit:mint/3) ---------------------------------------
 
@@ -249,6 +285,47 @@ the_mint_takes_its_own_services_requests_test() ->
      || Message <- [{erx_origin, ?SYSTEM, setelement(3, Request, net)}, {erx_origin, ?LENDER, Request}, Request,
                     {erx_origin, ?SYSTEM, setelement(2, Request, 0)}, {erx_origin, ?SYSTEM, setelement(4, Request, 0)},
                     {erx_origin, ?SYSTEM, setelement(5, Request, wifi)}, {erx_origin, ?SYSTEM, setelement(6, Request, [])}]].
+
+%% --- The lent interfaces the domain declares (erx_net_erxos:children/1) -------------
+
+%% The domain's declaration: its own service net, and wlan0 and wifi_sdio, of which only
+%% wlan0 is of the ether interface.
+-define(DECLARED, [{<<"net">>, ?ERX_SERVICE_NET}, {<<"wlan0">>, ?ERX_SERVICE_ETHER},
+                   {<<"wifi_sdio">>, ?ERX_SERVICE_SDIO}]).
+
+%% Each ether service the declaration names starts its mint, named after it, which takes
+%% DHCP; a service of another interface starts none, whatever its name.
+a_declared_ether_service_starts_its_mint_test() ->
+    try
+        ?assertEqual([], lent_children([{<<"net">>, ?ERX_SERVICE_NET}, {<<"wlan0">>, ?ERX_SERVICE_SDIO}])),
+        [{wlan0, {M, F, A}}] = lent_children(?DECLARED),
+        ?assertEqual({erx_ether, start_mint, [#{name => wlan0, ip4 => dhcp}]}, {M, F, A}),
+        {ok, Mint} = apply(M, F, A),
+        unlink(Mint),
+        ?assertEqual(Mint, maps:get(wlan0, persistent_term:get({erx, provides}))),
+        exit(Mint, kill)
+    after
+        persistent_term:erase(erx_serves),
+        persistent_term:erase({erx, provides})
+    end.
+
+%% network_ctl's units are the stack's own interfaces: a declared wlan0 beside genet0
+%% leaves `net` genet0's link, where a lent name among them would leave `net` no link.
+the_units_never_see_a_lent_interface_test() ->
+    persistent_term:put(erx_serves, ?DECLARED),
+    try
+        Genet = #{name => genet0, ip4 => dhcp, transport => {erx_genet, #{}}},
+        {network_ctl, {erx_driver_ctl, start_mint, [network_ctl, Units]}} =
+            lists:keyfind(network_ctl, 1, erx_net_erxos:children([Genet])),
+        ?assertEqual(#{net => {erx_net_interfaces, genet0}}, Units)
+    after
+        persistent_term:erase(erx_serves)
+    end.
+
+%% The runtime's children for Declared, less the mints of net and network_ctl.
+lent_children(Declared) ->
+    persistent_term:put(erx_serves, Declared),
+    [Child || {Id, _} = Child <- erx_net_erxos:children([]), Id =/= net, Id =/= network_ctl].
 
 %% --- Helpers -------------------------------------------------------------------------
 

@@ -722,6 +722,28 @@ facet wifi_sdio
   reductions 100000
   period_ns 1000000000
   max_heap_size 65536
+# wlan0: the WiFi domain's medium, lent to the network domain through the `ether`
+# interface (docs/design-wifi.md, "The `ether` interface and `wlan0`"). This row is the one
+# source of the interface: the network domain starts its mint because the row declares
+# the service (erx_net_erxos:children/1), and no entry of its interfaces key names it, so
+# wlan0 exists only once the WiFi domain's chip process offers it, and takes DHCP. The
+# facet admits offer alone, one at a time (in_flight 1); max_request 1,024 holds an
+# offer's map many times over; reductions and period_ns are every interface's; and
+# max_heap_size, 256 KiB on a 64-bit runtime, two credits of wifi_ether_credit frames at
+# 1,514 bytes, is the link's driver's heap limit, at which it is killed, so a lender that
+# ignores its credit ends its own link and nothing else.
+service wlan0
+  server @domain.network
+  interface ether
+facet wlan0
+  grantee @domain.wifi
+  service @service.wlan0
+  operations none
+  max_request 1024
+  in_flight 1
+  reductions 100000
+  period_ns 1000000000
+  max_heap_size 32768
 facet line
   grantee @domain.bt
   service @service.line

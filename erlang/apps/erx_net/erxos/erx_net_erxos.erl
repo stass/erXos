@@ -12,6 +12,8 @@ The stack runs in the network domain, which serves each client domain its own gr
 
 -behaviour(erx_net_runtime).
 
+-include("generated/erx_abi.hrl").
+
 -export([serve/1, start_grant/2, children/1, mint_counts/0]).
 -export([start_mint/0, mint_init/1]).
 
@@ -31,7 +33,7 @@ start_grant(Grantee, Limits) ->
     erx_net_grant:start_link(Grantee, Limits).
 
 -doc """
-The mints of the two services the stack provides; the domain holds no grant of its own:
+The mints of the services the stack provides; the domain holds no grant of its own:
 
 * `net`, the network service's mint (start_mint/0);
 * `network_ctl`, the driver-control facet's mint (erx_driver_ctl), through which the
@@ -40,11 +42,25 @@ The mints of the two services the stack provides; the domain holds no grant of i
   the link stopped; a start builds its driver, interface and DHCP client again; neither
   touches a grant. The driver, a temporary child of the link, is not the controlled
   object: a stop would remove it for good.
+* one mint of each interface another domain lends this one (erx_ether:start_mint/1),
+  named after it: one for each `ether` service the domain's declaration names
+  (erx_serves:declared/0), the manifest's service row being the one source of the fact
+  that the interface exists and is lent (docs/design-wifi.md, "The `ether` interface
+  and `wlan0`"). Its link takes DHCP, the default of every interface. A lent interface
+  is never one of Interfaces, which are the stack's own: no link of it starts before
+  its offer, and the units never name it.
 """.
 -spec children([map()]) -> [{atom(), {module(), atom(), [term()]}}].
 children(Interfaces) ->
     [{net, {?MODULE, start_mint, []}},
-     {network_ctl, {erx_driver_ctl, start_mint, [network_ctl, units(Interfaces)]}}].
+     {network_ctl, {erx_driver_ctl, start_mint, [network_ctl, units(Interfaces)]}}
+     | [{Name, {erx_ether, start_mint, [#{name => Name, ip4 => dhcp}]}} || Name <- lent()]].
+
+%% The names of the interfaces lent to this domain, each an atom made from the
+%% declaration's words, which the packer took from the manifest's service rows, so the
+%% atoms are as many as the rows.
+lent() ->
+    [binary_to_atom(Name) || {Name, ?ERX_SERVICE_ETHER} <- erx_serves:declared()].
 
 %% The unit `net`, the one unit the network domain holds, is the link supervisor of its one
 %% interface, a permanent child of `erx_net_interfaces` under the name the transport gave

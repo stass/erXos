@@ -8,11 +8,15 @@ The transport of a medium another erXos domain lends through the `ether` interfa
 and `wlan0`"): its medium is the offering process, the lender, in the lending domain, and
 the link's messages are erx_ether's.
 
-* **The start.** `init/1` exports the driver toward the lending domain with send alone and
-  monitors the lender; the facet that started the link made its reference, and answers it
-  with the driver's pid. The link information is the offer's: `ethernet`, its address and
-  MTU, `down` until the lender's first link message, a `tx_limit` of the lender's credit
-  and `finish` `none`, since nothing beyond the frame layer finishes a checksum.
+* **The start.** `init/1` exports the driver toward the lending domain with send alone,
+  monitors the lender and the facet that started the link, and sets the driver's heap
+  limit, the grant's `max_heap_size`, counting the binaries it holds, so a lender that
+  sends past its credit has the driver killed rather than queueing without bound
+  (docs/design-domains.md, "Processes a facet starts"). The facet made the link's
+  reference, and answers it with the driver's pid. The link information is the offer's:
+  `ethernet`, its address and MTU, `down` until the lender's first link message, a
+  `tx_limit` of the lender's credit and `finish` `none`, since nothing beyond the frame
+  layer finishes a checksum.
 * **Receiving.** Only a message in the lending domain's envelope is the lender's; one
   from any other domain is dropped as `stranger`; erx_net_admit:lent/2 tells which and
   takes the envelope off. erx_ether:decode/3 reads the lender's message: a message
@@ -27,11 +31,13 @@ the link's messages are erx_ether's.
   as `over_credit`, so the lender never holds more than it granted. A frame longer than
   the MTU and the Ethernet header is dropped as `too_long`, and a delayed frame, a run or
   a zoned packet, which a `finish` of `none` never meets, as `malformed`.
-* **Ending.** The lender's end stops the medium with `far_end`.
+* **Ending.** The lender's end stops the medium with `far_end`, the facet's with `facet`;
+  past its heap limit the driver is killed.
 
 The configuration, made by the facet from the admitted offer (erx_ether:offered/1):
 `lladdr`, `mtu` and `credit`; `medium`, the lender's pid; `lender`, its domain;
-`exports`, the export table's module; and `ref`, the link's reference.
+`exports`, the export table's module; `ref`, the link's reference; `facet`, the facet's
+pid; and `max_heap_size`, the grant's heap limit in words.
 """.
 
 -behaviour(erx_net_driver).
@@ -41,6 +47,7 @@ The configuration, made by the facet from the admitted offer (erx_ether:offered/
 -include("erx_net_eth.hrl").
 
 -record(ether, {medium :: pid(),
+                facet :: pid(),
                 lender :: pos_integer(),
                 ref :: reference(),
                 mtu :: pos_integer(),
@@ -54,13 +61,16 @@ The configuration, made by the facet from the admitted offer (erx_ether:offered/
 
 -doc false.
 init(#{lladdr := Lladdr, mtu := Mtu, credit := Credit, medium := Medium, lender := Lender,
-       exports := Exports, ref := Ref}) ->
+       exports := Exports, ref := Ref, facet := Facet, max_heap_size := Words}) ->
+    _ = process_flag(max_heap_size, #{size => Words, kill => true, error_logger => false,
+                                      include_shared_binaries => true}),
     ok = Exports:export(self(), [send], Lender),
     _ = erlang:monitor(process, Medium),
+    _ = erlang:monitor(process, Facet),
     {ok, #{link => ethernet, lladdr => Lladdr, mtu => Mtu, state => down, tx_limit => Credit,
            finish => none},
-     #ether{medium = Medium, lender = Lender, ref = Ref, mtu = Mtu, rx_credit = Credit,
-            tx_credit = Credit, tx_free = Credit}}.
+     #ether{medium = Medium, facet = Facet, lender = Lender, ref = Ref, mtu = Mtu,
+            rx_credit = Credit, tx_credit = Credit, tx_free = Credit}}.
 
 -doc false.
 event(Message, #ether{lender = Lender, ref = Ref, mtu = Mtu} = T) ->
@@ -72,6 +82,8 @@ event(Message, #ether{lender = Lender, ref = Ref, mtu = Mtu} = T) ->
 
 local({'DOWN', _, process, Medium, _Reason}, #ether{medium = Medium}) ->
     {stop, far_end};
+local({'DOWN', _, process, Facet, _Reason}, #ether{facet = Facet}) ->
+    {stop, facet};
 local(_Msg, T) ->
     {[], T}.
 

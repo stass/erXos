@@ -23,7 +23,9 @@ lent interface's service and starts a facet for each grant to a domain other tha
 system domain, ending with the mint and with this domain's connection to the grantee. The
 facet passes only an offer whose fields offered/1 admits; it makes the link's reference
 and starts the interface's link, a temporary child of `erx_net_interfaces` under the
-interface's name, whose driver runs erx_net_ether over the offering process. A second
+interface's name, whose driver runs erx_net_ether over the offering process, under the
+grant's `max_heap_size` and ending with the facet; a grant without one starts no
+facet. A second
 offer while that link lives is answered `busy`, and the link's end, the lender's end among
 its causes, frees the name for the next. erx_net_admit takes the mint's requests and the
 driver's messages out of their envelopes (mint/3, lent/2).
@@ -105,9 +107,10 @@ grant(Grantee, Limits, Interface) ->
             Error
     end.
 
+%% A grant without max_heap_size starts no facet, so no driver runs unbounded.
 -doc false.
-init(#{grantee := _, exports := _, interface := _} = Grant) ->
-    {ok, maps:with([grantee, exports, interface], Grant)}.
+init(#{grantee := _, exports := _, interface := _, max_heap_size := _} = Grant) ->
+    {ok, maps:with([grantee, exports, interface, max_heap_size], Grant)}.
 
 -doc false.
 admit({offer, Offer}, Lender, S) ->
@@ -119,12 +122,15 @@ admit(_Request, _Lender, S) ->
     {refuse, badarg, S}.
 
 %% Starts the link of an admitted offer under a reference made here, and answers its
-%% driver, the link supervisor's child `driver`. The link is temporary, so a reference
-%% names one driver's life: a link that ended is never started again under it.
+%% driver, the link supervisor's child `driver`, which runs under the grant's heap limit
+%% and ends with this facet. The link is temporary, so a reference names one driver's
+%% life: a link that ended is never started again under it.
 start_interface(#{credit := Credit} = Offered, Lender,
-                #{grantee := Grantee, exports := Exports, interface := #{name := Name} = Interface} = S) ->
+                #{grantee := Grantee, exports := Exports, interface := #{name := Name} = Interface,
+                  max_heap_size := Words} = S) ->
     Ref = make_ref(),
-    Medium = Offered#{medium => Lender, lender => Grantee, exports => Exports, ref => Ref},
+    Medium = Offered#{medium => Lender, lender => Grantee, exports => Exports, ref => Ref,
+                      facet => self(), max_heap_size => Words},
     Link = #{id => Name, type => supervisor, restart => temporary,
              start => {erx_net_sup, start_link_sup, [Interface#{transport => {erx_net_ether, Medium}}]}},
     case supervisor:start_child(erx_net_interfaces, Link) of

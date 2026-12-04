@@ -15,7 +15,12 @@ class ErxEtherTest < Minitest::Test
   ETHER = 'erlang/apps/erx_net/erxos/erx_ether.erl'
   TRANSPORT = 'erlang/apps/erx_net/erxos/erx_net_ether.erl'
   ADMIT = 'erlang/apps/erx_net/src/erx_net_admit.erl'
-  SOURCES = ['erlang/apps/erx/src/erx.erl', 'erlang/apps/erx/src/erx_facet.erl', ETHER, TRANSPORT].freeze
+  RUNTIME = 'erlang/apps/erx_net/erxos/erx_net_erxos.erl'
+  # erx_net_erxos for the mints its children start from the domain's declaration
+  # (erx_serves), each mint reading the system domain's id (erx_kernel_records).
+  SOURCES = ['erlang/apps/erx/src/erx.erl', 'erlang/apps/erx/src/erx_facet.erl',
+             'erlang/apps/erx/src/erx_serves.erl', 'erlang/apps/erx/src/erx_kernel_records.erl',
+             ETHER, TRANSPORT, RUNTIME].freeze
   EXTRA = %w[stand_in/erx_dist].freeze
 
   # Each fault: the module's source, the text replaced and its replacement, and the case
@@ -62,7 +67,22 @@ class ErxEtherTest < Minitest::Test
     # A mint request of another service taken as this interface's.
     other_service_minted: [ADMIT, "{erx_origin, D, {erx_facet_mint, Tag, Service, Grantee, Principal, Limits}})\n  when",
                            "{erx_origin, D, {erx_facet_mint, Tag, Named, Grantee, Principal, Limits}})\n  when is_atom(Named), is_atom(Service),",
-                           /the_mint_takes_its_own_services_requests/]
+                           /the_mint_takes_its_own_services_requests/],
+    # The driver's heap limit not enforced: a lender that ignores its credit queues without
+    # bound in the network domain.
+    heap_limit_dropped: [TRANSPORT, 'kill => true, error_logger => false,', 'kill => false, error_logger => false,',
+                         /a_lender_past_its_credit_is_killed_at_the_heap_limit/],
+    # The facet not monitored: the driver outlives the grant that started it.
+    facet_monitor_dropped: [TRANSPORT, "    _ = erlang:monitor(process, Facet),\n", '',
+                            /the_facets_end_stops_the_driver/],
+    # The lent interfaces among the stack's own: network_ctl's unit `net` names no link
+    # beside a declared wlan0.
+    lent_in_interfaces: [RUNTIME, 'units(Interfaces)]}}', 'units(Interfaces ++ [#{name => N} || N <- lent()])]}}',
+                         /the_units_never_see_a_lent_interface/],
+    # A mint for a service of another interface: the domain would serve a name the
+    # manifest lends it under no ether row.
+    other_interface_lent: [RUNTIME, '{Name, ?ERX_SERVICE_ETHER} <- erx_serves:declared()',
+                           '{Name, _} <- erx_serves:declared()', /a_declared_ether_service_starts_its_mint/]
   }.freeze
 
   def test_ether_passes_under_eunit
