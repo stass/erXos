@@ -150,6 +150,7 @@ highest a name carries instead of writing a name this reads as `other`.
 -spec generation(term()) -> {state | new, pos_integer()} | other.
 generation("bonds." ++ Rest) ->
     case lists:splitwith(fun(C) -> is_integer(C) andalso C >= $0 andalso C =< $9 end, Rest) of
+        %% erx-seed: bt-state-a-file-name-with-a-leading-zero-read-as-a
         {[First | _] = Digits, Suffix} when First =/= $0, length(Digits) =< 18 -> suffix(Suffix, list_to_integer(Digits));
         _ -> other
     end;

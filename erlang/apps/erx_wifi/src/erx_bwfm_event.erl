@@ -92,6 +92,7 @@ event(<<Header:?ERX_BWFM_EVENT_FRAME_SIZE/binary, Rest/binary>>) ->
     Ethertype =:= ?ERX_BWFM_ETHERTYPE_EVENT orelse throw({drop, event_ethertype}),
     Oui =:= <<?ERX_BWFM_OUI:24>> orelse throw({drop, event_oui}),
     Subtype =:= ?ERX_BWFM_USER_SUBTYPE_EVENT orelse throw({drop, event_subtype}),
+    %% erx-seed: bwfm-event-a-data-length-past-the-frame-taken
     Length =< byte_size(Rest) orelse throw({drop, event_length}),
     {ok, #{kind => kind(Number), status => Status, reason => Reason, address => Address,
            data => binary_part(Rest, 0, Length)}};

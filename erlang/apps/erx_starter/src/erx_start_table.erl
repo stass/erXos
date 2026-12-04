@@ -324,6 +324,7 @@ One write to ctl as a command, or why it is refused; the start service
 answers every refusal `einval`. One trailing newline is allowed.
 """.
 -spec parse_ctl(binary()) -> {ok, command()} | {error, atom()}.
+%% erx-seed: apps-ctl-a-ctl-write-past-4-096-bytes-taken
 parse_ctl(Write) when byte_size(Write) > ?ERX_START_CTL_MAX ->
     {error, too_long};
 parse_ctl(Write) when is_binary(Write) ->

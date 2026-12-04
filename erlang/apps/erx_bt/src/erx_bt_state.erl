@@ -114,9 +114,11 @@ decode(Blob) ->
 
 state(<<?VERSION, Address:6/binary, Count, Rest/binary>>) ->
     erx_smp_crypto:static_random(Address) orelse refuse(address),
+    %% erx-seed: bt-state-the-bond-count-read-without-its-bound
     Count =< ?ERX_BT_BONDS_MAX orelse refuse({too_many_bonds, Count}),
     {Bonds, _} = repeat(Count, fun bond/1, Rest, trailing),
     distinct([Identity || #{identity := Identity} <- Bonds]) orelse refuse(duplicate_identity),
+    %% erx-seed: bt-state-the-decoder-s-check-for-a-shared-id-dropped
     distinct([Id || #{id := Id} <- Bonds]) orelse refuse(duplicate_id),
     #{address => Address, bonds => Bonds};
 state(<<?VERSION, _/binary>>) ->
@@ -155,6 +157,7 @@ repeat(Count, Read, Bytes, Left) ->
                                         {Item, Next} = Read(From),
                                         {[Item | Acc], Next}
                                 end, {[], Bytes}, lists:seq(1, Count)),
+    %% erx-seed: bt-state-octets-after-the-last-bond-taken
     Left =:= trailing andalso Rest =/= <<>> andalso refuse(trailing),
     {lists:reverse(Items), Rest}.
 

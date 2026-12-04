@@ -135,6 +135,7 @@ pair(A, B) -> (A - $0) * 10 + (B - $0).
 %% yy and cc. A field above its bound is refused, as setthetime refuses it.
 named(Pairs, Second) ->
     Named = maps:from_list(lists:zip(lists:sublist([minute, hour, day, month, yy, cc], length(Pairs)), Pairs)),
+    %% erx-seed: cmd-date-a-month-of-13-taken
     Bounds = #{minute => 59, hour => 23, day => 31, month => 12, yy => 99, cc => 99},
     case lists:all(fun({Field, Value}) -> Value =< map_get(Field, Bounds) end, maps:to_list(Named)) of
         true -> {ok, year(maps:without([yy, cc], Named#{second => Second}), Named)};

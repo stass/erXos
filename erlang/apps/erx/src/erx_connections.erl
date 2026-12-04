@@ -487,6 +487,7 @@ records(#{kernel := Kernel, system := SystemId} = Env, Held, Dropped) ->
             records(facets_installed(write(Valid, Env)), Held, Dropped);
         {erx_origin, SystemId, {erx_app, App}} when is_map(App), element(1, map_get(app, Env)) =:= waiting ->
             records(app_came(App, Env), Held, Dropped);
+        %% erx-seed: connections-install-an-installation-taken-from-any-domain
         {erx_origin, SystemId, {erx_facets_install, Tag, Name, Interface, Facet}} when is_integer(Tag) ->
             case erx_facets:is_name(Name) andalso erx_facets:is_interface(Interface)
                 andalso erx_facets:is_facet(Interface, Facet) of

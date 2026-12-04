@@ -7,6 +7,8 @@ require 'open3'
 require 'optparse'
 require 'tmpdir'
 require_relative '../lib/erx/generated'
+require_relative '../lib/erx/fuzz_seed'
+require_relative '../lib/erx/fuzz_warm'
 
 # The fuzz target of the block driver's parse of the boot medium's partition table,
 # erx_blk_table:admit/2, and of a window's check, place/3, compiled from source and run
@@ -14,42 +16,43 @@ require_relative '../lib/erx/generated'
 # build. It runs the module as it is, then a copy that admits a data partition running
 # past the medium's end, which must fail: that shows the reference holds the data
 # partition to the medium.
+# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
+# must fail with the verdict the fault breaks.
+# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
+# must fail with the verdict the fault breaks.
+# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
+# must fail with the verdict the fault breaks.
+# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
+# must fail with the verdict the fault breaks.
 module ErxBlkTableFuzz
   ROOT = File.expand_path('../..', __dir__)
-  # The generated sources and headers named here are in build/gen.
-  Erx::Generated.ensure(root: ROOT)
-  MODULE_SOURCE = File.join(ROOT, 'erlang/apps/erx_blk/src/erx_blk_table.erl')
-  SOURCES = [File.join(ROOT, 'test/erlang/erx_blk_table_fuzz.erl')].freeze
-  INCLUDE = File.join(ROOT, 'build/gen/erlang/apps/erx/include')
-  WITHIN = '?ERX_MEDIUM_DATA_START + Sectors =< grown_end(Capacity)'
-  ANYWHERE = 'true'
+  TARGET = 'erx_blk_table_fuzz'
   DEADLINE_SECONDS = '120'
+
+  SEEDS = [
+    Erx::FuzzSeed::Seed.new(name: 'blk-table-a-data-partition-admitted-past-the-grown-end', fault: 'a data partition admitted past the grown end',
+                            from: '?ERX_MEDIUM_DATA_START + Sectors =< grown_end(Capacity)', to: 'true',
+                            verdict: 'disagrees_with_reference')
+  ].freeze
 
   module_function
 
   def run(seed:)
-    source = File.binread(MODULE_SOURCE)
-    raise "no data partition bound in #{MODULE_SOURCE}" unless source.include?(WITHIN)
-
-    output, status = fuzz(source, seed: seed)
-    abort(output) unless status.success? && output.match?(/^fuzz: \d+ rounds ok, \d+ accepted$/)
-    output, status = fuzz(source.sub(WITHIN, ANYWHERE), seed: seed)
-    abort("admitting a data partition past the grown end passed:\n#{output}") if status.success? ||
-                                                                     !output.include?('disagrees_with_reference')
-    puts 'erx_blk_table:admit/2 agrees with its reference, and admitting a data partition past the grown end does not'
+    Erx::Generated.ensure(root: ROOT)
+    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT)
+    output = Erx::FuzzSeed.prove(seeds: SEEDS, sources: closure.sources, passes: /^fuzz: \d+ rounds ok, \d+ accepted$/) do |planted|
+      fuzz(closure, planted, seed: seed)
+    end
+    puts "erx_blk_table:admit/2 agrees with its reference, and admitting a data partition past the grown end does not, and its seeded fault fails its verdict"
   end
 
-  # In a directory of its own, which also takes the crash dump of a failed round.
-  def fuzz(module_text, seed:)
+  # In a directory of its own, which also takes the crash dump of a failed round. The
+  # seeded copy may leave a variable unused, so nothing here compiles with -Werror.
+  def fuzz(closure, planted, seed:)
     Dir.mktmpdir('erx-blk-table-fuzz') do |work|
-      module_path = File.join(work, 'erx_blk_table.erl')
-      File.binwrite(module_path, module_text)
-      output, status = Open3.capture2e(ENV.fetch('ERX_ERLC'), '-I', INCLUDE, '-o', work, module_path, *SOURCES, stdin_data: '')
-      raise output unless status.success?
-
+      closure.compile(work: work, planted: planted)
       Open3.capture2e('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
-                      '-run', 'erx_blk_table_fuzz', 'run', seed.to_s, '-s', 'init', 'stop',
-                      chdir: work, stdin_data: '')
+                      '-run', TARGET, 'run', seed.to_s, '-s', 'init', 'stop', chdir: work, stdin_data: '')
     end
   end
 end

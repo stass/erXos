@@ -7,6 +7,7 @@ require 'open3'
 require 'optparse'
 require 'tmpdir'
 require_relative '../lib/erx/generated'
+require_relative '../lib/erx/fuzz_seed'
 require_relative '../lib/erx/fuzz_warm'
 
 # The fuzz target of the start service's ctl file, erx_start_table:parse_ctl/1
@@ -14,49 +15,49 @@ require_relative '../lib/erx/fuzz_warm'
 # emulator (ERX_ERL and ERX_ERLC, the oracle's), so it needs no hosted build. It runs
 # the sources as they are, then a copy of erx_start_table without the 4,096-byte bound
 # on a write, which must fail: a longer write would then be read as a command.
+# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
+# must fail with the verdict the fault breaks.
+# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
+# must fail with the verdict the fault breaks.
+# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
+# must fail with the verdict the fault breaks.
+# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
+# must fail with the verdict the fault breaks.
 module ErxAppsCtlFuzz
   ROOT = File.expand_path('../..', __dir__)
-  CORE = 'erlang/apps/erx_starter/src/erx_start_table.erl'
-  # erx_ident, the identifier rule the core reads names with.
-  IDENT = 'erlang/apps/erx_domain/src/erx_ident.erl'
-  FUZZ = 'test/erlang/erx_apps_ctl_fuzz.erl'
-  BOUND = '?ERX_START_CTL_MAX'
-  NO_BOUND = '(1 bsl 30)'
+  TARGET = 'erx_apps_ctl_fuzz'
   DEADLINE_SECONDS = '120'
-  VERDICT = 'accepted_over_bound'
+
+  SEEDS = [
+    Erx::FuzzSeed::Seed.new(name: 'apps-ctl-a-ctl-write-past-4-096-bytes-taken', fault: 'a ctl write past 4,096 bytes taken',
+                            from: '?ERX_START_CTL_MAX', to: '(1 bsl 30)',
+                            verdict: 'accepted_over_bound')
+  ].freeze
 
   module_function
 
   def run(seed:)
     Erx::Generated.ensure(root: ROOT)
-    core = File.binread(File.join(ROOT, CORE))
-    raise "no bound in #{CORE}" if core.scan(BOUND).empty?
-
-    output, status = fuzz(core, seed: seed)
-    abort(output) unless status.success? && output.match?(/^fuzz: \d+ rounds ok, \d+ [a-z ]+$/)
-    output, status = fuzz(core.gsub(BOUND, NO_BOUND), seed: seed)
-    abort("an input past the bound passed:\n#{output}") if status.success? || !output.include?(VERDICT)
-    puts 'erx_start_table reads one ctl write of at most 4,096 bytes, and a longer one does not pass'
+    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT)
+    output = Erx::FuzzSeed.prove(seeds: SEEDS, sources: closure.sources, passes: /^fuzz: \d+ rounds ok, \d+ [a-z ]+$/) do |planted|
+      fuzz(closure, planted, seed: seed)
+    end
+    puts "erx_start_table reads one ctl write of at most 4,096 bytes, and a longer one does not pass, and its seeded fault fails its verdict"
   end
 
-  # In a directory of its own, which also takes the crash dump of a failed round.
-  def fuzz(core_text, seed:)
+  # In a directory of its own, which also takes the crash dump of a failed round. The
+  # seeded copy may leave a variable unused, so nothing here compiles with -Werror.
+  def fuzz(closure, planted, seed:)
     Dir.mktmpdir('erx-apps-ctl-fuzz') do |work|
-      core_path = File.join(work, File.basename(CORE))
-      File.binwrite(core_path, core_text)
-      sources = [core_path, *[IDENT, FUZZ].map { |source| File.join(ROOT, source) }]
-      include = Erx::Generated.path('erlang/apps/erx/include', root: ROOT)
-      Erx::FuzzWarm.compile(work: work, sources: sources, include: include)
-
+      closure.compile(work: work, planted: planted)
       Open3.capture2e('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
-                      '-run', 'erx_apps_ctl_fuzz', 'run', seed.to_s, '-s', 'init', 'stop',
-                      chdir: work, stdin_data: '')
+                      '-run', TARGET, 'run', seed.to_s, '-s', 'init', 'stop', chdir: work, stdin_data: '')
     end
   end
 end
 
 if $PROGRAM_NAME == __FILE__
-  seed = 1
-  OptionParser.new { |flags| flags.on('--seed N', Integer) { |value| seed = value } }.parse!
-  ErxAppsCtlFuzz.run(seed: seed)
+  options = { seed: 1 }
+  OptionParser.new { |flags| flags.on('--seed N', Integer) { |value| options[:seed] = value } }.parse!
+  ErxAppsCtlFuzz.run(seed: options.fetch(:seed))
 end

@@ -122,6 +122,7 @@ The event `Message` carries when it arrived in the envelope of `Origin`, the fac
 owner, or `unknown`.
 """.
 -spec event(non_neg_integer(), term()) -> {ok, event()} | unknown.
+%% erx-seed: bt-gatt-client-an-event-taken-from-any-domain-s-envelope
 event(Origin, {erx_origin, Origin, Event}) ->
     case is_event(Event) of
         true -> {ok, Event};
@@ -138,6 +139,7 @@ count of at most 512 and its accesses atoms; `ok`; or a refusal `{error, Reason}
 """.
 -spec answer(attach | set | notify | indicate | reply, term()) -> {ok, table()} | ok | {error, atom()}.
 answer(attach, {ok, Table} = Answer) when is_map(Table) ->
+    %% erx-seed: bt-gatt-client-an-attach-s-table-judged-by-one
     case lists:all(fun is_characteristic/1, maps:to_list(Table)) of
         true -> Answer;
         false -> {error, badarg}
@@ -159,6 +161,7 @@ attached(Service, {error, not_attached}) -> exit({not_attached, Service});
 attached(_Service, Answer) -> Answer.
 
 is_characteristic({Char, #{max := Max, access := Access} = Limits}) ->
+    %% erx-seed: bt-gatt-client-a-characteristic-s-maximum-unbounded-in-an
     is_atom(Char) andalso map_size(Limits) =:= 2 andalso is_integer(Max) andalso Max >= 0 andalso Max =< 512
         andalso is_map(Access) andalso lists:all(fun({A, L}) -> is_atom(A) andalso is_atom(L) end, maps:to_list(Access));
 is_characteristic(_Characteristic) ->
@@ -166,6 +169,7 @@ is_characteristic(_Characteristic) ->
 
 is_event({connected, Conn, #{level := Level, bond := Bond} = Info}) when map_size(Info) =:= 2 ->
     is_reference(Conn) andalso lists:member(Level, [open, encrypted, authenticated])
+        %% erx-seed: bt-gatt-client-a-connected-event-s-bond-taken-unread
         andalso (Bond =:= none orelse erx_bt_pair:is_bond_id(Bond));
 is_event({mtu, Conn, Mtu}) ->
     is_reference(Conn) andalso is_integer(Mtu) andalso Mtu >= ?ERX_ATT_MTU_DEFAULT;

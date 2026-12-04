@@ -342,6 +342,7 @@ entry(Entry) ->
 %% The data partition's length, the one value the medium chooses: from the layout's
 %% minimum to the grown end. Its record's other fields are compared with the rest.
 data_sectors(Capacity, [{_Status, _Type, _Start, Sectors} | _]) ->
+    %% erx-seed: blk-table-a-data-partition-admitted-past-the-grown-end
     case Sectors >= ?ERX_MEDIUM_DATA_SECTORS_MIN andalso ?ERX_MEDIUM_DATA_START + Sectors =< grown_end(Capacity) of
         true -> {ok, Sectors};
         false -> {error, {data_ebr, 1, sectors}}
