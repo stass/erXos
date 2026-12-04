@@ -39,13 +39,43 @@ or read on it.
   trusted base, so a flaw in the network, storage or USB domain, which
   parse packets, disk contents and USB input, reaches all memory. The
   evidence that the handover to the system is safe is also not yet
-  recorded for the boards
+  recorded for the boards. A device the firmware left running can write
+  memory until its driver resets it
   ([FD12](../design-fiasco.md#downsides-against-erxoss-kernel);
-  [TODO item](../todo-fiasco.md#security-residuals)).
+  [DMA](../design-platforms.md#dma);
+  [TODO items](../todo-fiasco.md#security-residuals)).
+* **A flood from the network can take CPU from other domains.** On
+  Fiasco the network domain's CPU share and its limit on incoming
+  traffic are records, not enforced, and no domain has a wall around it
+  ([TODO item](../todo-fiasco.md#security-residuals);
+  [downsides table](../design-fiasco.md#downsides-against-erxoss-kernel)).
+* **A hardware error can be blamed on the wrong domain, and some hangs
+  last until the power is cycled.** An error a device raises while a
+  domain is in the kernel, or from a write it posted earlier, is
+  reported to whichever thread runs next, so it can end another domain's
+  task. When a driver domain ends while its interrupt fires on another
+  CPU, that CPU can stop taking interrupts and hang without a message.
+  On the Raspberry Pi 4 the hardware watchdog is armed only once the
+  root's watchdog thread runs, so a hang in the firmware or early in
+  Fiasco's boot stays until you cycle the power
+  ([TODO item](../todo-fiasco.md#security-residuals);
+  [watchdog](../design-fiasco.md#the-watchdog)).
+* **On the Raspberry Pi 4, a kernel message can damage the console.**
+  Fiasco writes its own messages to the same UART the console driver
+  reads. A message written while the driver has paused input can hide
+  that the UART's buffer overran, so a damaged line is read as whole,
+  or can undo the pause or the resume, so the console stops reading
+  until output next polls the UART
+  ([TODO item](../../TODO.md#security-residuals)).
 * **The console logs root in with no login**, and the host link's web
   front end hands root's console line to a browser
   ([design-live.md](../design-live.md#the-console)). Whoever reaches the
-  console reaches root.
+  console reaches root, and every view the browser opens reads the
+  machine-wide paths of `/proc`, the kernel log among them
+  ([TODO item](../todo-web.md#security-residuals)). A person or
+  application that never enrolled can be enrolled by whoever reaches a
+  console line first
+  ([TODO item](../todo-session.md#security-residuals)).
 
 ## SSH and login
 
@@ -54,18 +84,23 @@ or read on it.
   as the machine to your SSH clients. The vault, after 0.2, closes it
   ([design-ssh.md](../design-ssh.md#login-keys);
   [TODO item](../todo-session.md#security-residuals)).
-* **SSH runs in root's session.** OTP's SSH daemon, its transport and
-  authentication included, runs with root's authority on port 2222, so a
-  flaw in it that is reached before login is root's session. A separate
-  SSH domain on port 22 comes in 0.3
-  ([design-ssh.md](../design-ssh.md#stages)).
+* **SSH runs in root's own session, with root's authority.** OTP's SSH
+  daemon, its transport and authentication included, is network-facing
+  code that runs in root's session on port 2222, so a flaw in it that is
+  reached before login is root's session. Root's session also holds a
+  read-only grant of the card's login keys, which the daemon reads at
+  boot to import them. A separate SSH domain on port 22 comes in 0.3 and
+  removes both ([design-ssh.md](../design-ssh.md#stages), H8;
+  [TODO items](../todo-session.md#security-residuals)).
 * **Root's session can write root's login keys, and so can anyone who
   holds the card.** Root's keys are the lines of
   `/root/.ssh/authorized_keys` on the data partition, which the first boot
   imports from the card. Whatever runs in root's session can add a key
   there that lasts, and whoever can write the card can make themselves
-  root ([design-ssh.md](../design-ssh.md#roots-login-keys-on-the-medium),
-  H8).
+  root. The 0.3 SSH domain reads the card's keys itself and the copy goes
+  ([design-ssh.md](../design-ssh.md#roots-login-keys-on-the-medium),
+  H8). Until then the keys are only as sound as the storage domain that
+  reads the card's file and serves them.
 * **The host key may be weak.** When a boot's random seed is only a
   counter, as on a Raspberry Pi 4 whose firmware gives none, the host key
   made at the first boot is as guessable as that seed. The SSH daemon logs
@@ -75,6 +110,39 @@ or read on it.
 * **A flood of unauthenticated SSH connections can refuse others.** It
   fills the 64 connection slots for 120 seconds at a time. It refuses; it
   lets no one in ([TODO item](../todo-session.md#security-residuals)).
+
+## Data on the card
+
+* **Root's session reaches the whole data partition.** A development
+  build gives root's sessions all of `/data`, read and write, past the
+  services that own parts of it. They can rewrite, truncate or forge the
+  system log's store, kernel records included, so its attribution holds
+  only for what no such session touched. They can put terminal controls
+  into a stored log file that `cat /var/log/messages` then writes to your
+  terminal. And they can add, change or remove an installed package under
+  `/data/packages`
+  ([log TODO item](../todo-inspection.md#security-residuals);
+  [package TODO item](../todo-apps.md#security-residuals);
+  [design-log.md](../design-log.md#the-store)).
+* **An installed package's signature is not checked.** No Ed25519
+  verifier runs on the machine yet, so the check only requires that the
+  package header names a trusted key, and a key is public. Anyone who
+  can write the data partition can make a package of their own accepted,
+  and it shows signer `unchecked`
+  ([TODO item](../todo-apps.md#security-residuals);
+  [design-packaging.md](../design-packaging.md#the-package)).
+* **A crash dump of the storage domain can hold file contents.** When
+  the volume fails, the domain halts and its crash dump goes to its crash
+  area. No process of the domain is marked sensitive, so the dump can
+  hold sectors of `/data`, whatever they contain
+  ([TODO item](../todo-storage.md#security-residuals)).
+* **Copying files to the card from a computer can break its boot
+  record.** A computer that writes the `ERXOS` volume, for
+  `authorized_keys` or its own metadata files, may put data beside the
+  boot-selection record, and a card pulled mid-copy can tear the record.
+  The card then does not boot until it is written again
+  ([TODO item](../todo-storage.md#security-residuals);
+  [design-storage.md](../design-storage.md#removable-media-fat)).
 
 ## Bluetooth
 
@@ -91,6 +159,28 @@ or read on it.
   with a copy of the card reads them, and a forgotten bond's keys can
   stay there until the next successful write
   ([TODO item](../todo-bluetooth.md#security-residuals)).
+
+## The console and your terminal
+
+* **A program's output reaches your terminal unchanged,** as on any UNIX
+  system, so what it prints can change the terminal's state. It can
+  switch on a keyboard mode in which `Ctrl-G` no longer arrives as the
+  console's menu key, so you cannot reach the menu until you reset the
+  terminal; a terminal that reports text a program chose, such as a
+  window title, lets the program type at the console line; and output
+  already sent to the line can still appear after `Ctrl-G` or `detach`,
+  where it can draw a false prompt
+  ([TODO items](../todo-shell.md#security-residuals)).
+
+## Host tools
+
+* **The board walk does not check the board's SSH host key.** A
+  development image makes a new key at every boot, so a host that
+  answers at the board's address could falsify the readings the walk
+  takes over SSH (temperature, throttling, the ARM clock) or answer
+  `reboot` with success while the board stays up. Benchmark numbers
+  come from the console log, and the SSH session forwards nothing
+  ([TODO item](../../TODO.md#security-residuals)).
 
 ## Time
 
@@ -121,11 +211,40 @@ degrades service, or leaks only what the link already carried.
 
 ## Not listed
 
-The security residuals of `TODO.md` that need a hostile program in a
-domain, a hostile peer domain, a hostile USB device or a crafted disk
-image (the per-domain limits of the Fiasco backend, a driver's interrupt
-storm, the storage domain's write authority, the USB domain's holdings)
-are left out: 0.2 runs trusted code only and its media are yours, so a
-user of 0.2 does not meet them. Those that belong to a release build or
-to erXos's own kernel close with them. All are in the
+Every security residual in [`TODO.md`](../../TODO.md#security-residuals)
+is either on this page or in one of these classes, which a user of 0.2
+does not meet:
+
+* **They need a hostile program or a hostile peer domain.** 0.2 runs
+  trusted code only. These are the per-domain limits of the Fiasco
+  backend and the rights of each handle, forged process identifiers and
+  message origins, group leaders and file-server answers across domains,
+  the funnel's queues, a driver's interrupt storm, device-window and
+  pin-window opens by system-domain code, the limits of a grant (sockets,
+  buffers, TIME-WAIT), a socket bound over another domain's wildcard
+  socket, an app that hears every phone's link events, a web domain that
+  floods its facet, and the storage domain's windows and write
+  authority.
+* **They need a hostile device, a crafted disk image or a hostile peer
+  on a link we do not offer.** Your media are yours: the FAT, F2FS and
+  USB parsers, a device that answers a sector differently twice, a PCIe
+  bridge the firmware set up, and the SD driver's cache option and board
+  probe, which are off by default or only a development setting.
+* **They close with a release build, the SSH domain or erXos's own
+  kernel.** The per-domain limits and the release manifest's checks
+  (clause 9 among them), the release stores for Bluetooth bonds, the
+  release clock decision, the package signature verifier, the SSH
+  domain and the vault of 0.3 and later, and every residual of erXos's
+  own kernel (Track K).
+* **They are about Wi-Fi.** Neither board manifest of 0.2 holds a Wi-Fi
+  domain, so its key holder and its SAE arithmetic are not in 0.2's
+  images. They apply when a manifest adds one.
+* **They are not exposures of the running system.** Design decisions
+  awaiting confirmation, checks and tests of the build tools, the web
+  site's missing Content Security Policy, and the display domain's
+  restart after a fault, which can fail for lack of memory until the
+  next boot: a bug that costs availability, not a way in, tracked in
+  [the domain residuals](../todo-domains.md#security-residuals).
+
+The residuals are recorded in the
 [security residuals index](../../TODO.md#security-residuals).
