@@ -97,11 +97,14 @@ a_refused_country_leaves_the_radio_down_test() ->
     ?assertMatch({_, [{reply, _, {error, enxio}}]}, step(Refused, {ctl, writer(s), scan})),
     ?assertMatch({_, [{chip, {start, <<"FR">>}}]}, step(Refused, {ctl, writer(c), {country, <<"FR">>}})).
 
+%% With no firmware configured the station refuses a country definitely, `enxio` as for
+%% `scan` while the radio is down, never `eio`, which a `ctl` writer reads as an outcome
+%% not known.
 no_firmware_refuses_a_country_test() ->
     Starting = steps(erx_wifi_sta:new(), [{ctl, writer(c), {country, ?CC}}]),
     {None, Actions} = step(Starting, {radio, {down, no_firmware}}),
-    ?assertEqual([{reply, writer(c), {error, eio}}], Actions),
-    ?assertEqual({None, [{reply, writer(d), {error, eio}}]}, step(None, {ctl, writer(d), {country, ?CC}})).
+    ?assertEqual([{reply, writer(c), {error, enxio}}], Actions),
+    ?assertEqual({None, [{reply, writer(d), {error, enxio}}]}, step(None, {ctl, writer(d), {country, ?CC}})).
 
 a_second_scan_waits_for_the_one_in_flight_test() ->
     {Up, Ref} = up(),

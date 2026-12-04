@@ -217,12 +217,13 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `outcome unknown`. It fails safe. State every term once the holder exists (W4), and
   derive the sum and `svc_command_max`, the largest command bound, in the generator,
   whose `limit` takes only literals today.
-* [Low] WiFi, `eio` for definite refusals: `country` with the radio down for
-  `no_firmware` answers `eio` (`erx_wifi_sta.erl`, ctl/4 and the `no_firmware`
-  event), and docs/design-wifi.md's errno table gives `ssid` while the radio is
-  down `eio` too, where docs/design-app-trees.md reserves `eio` on a `ctl` for an
-  outcome not known. Choose their errnos with W3's `ssid` grammar, as `scan`'s
-  `enxio` follows FreeBSD's net80211.
+* [Low] WiFi, `eio` for definite refusals: docs/design-wifi.md's errno table gives
+  `ssid` while the radio is down, and `names` when the key holder answers
+  `unavailable`, `eio`, where docs/design-app-trees.md reserves `eio` on a `ctl` for
+  an outcome not known. Choose their errnos with W3's `ssid` grammar, as `scan`'s and
+  `country`'s `enxio` follows FreeBSD's net80211; FreeBSD stores a desired SSID
+  whatever the interface's state (`ieee80211_ioctl.c:2782-2794` at 95719d8), so `ssid` may
+  be taken rather than refused.
 
 * [Medium] WiFi, the firmware files on the board (`erlang/apps/erx_wifi/src/erx_bwfm.erl`,
   `config/manifest/raspi4b-development.txt`; docs/design-wifi.md "The chip", "The files"):

@@ -3014,8 +3014,8 @@ storage domain's or a link's, or the next choice.
 | the key holder's refusal of a request | a field of the wrong length, a Rejected Groups list of an odd length, an AKM that is not one of the three, a `set` with neither secret; the facet ends the request with `badarg` |
 | `wlankey`'s refusals | a passphrase outside 8 to 63 printable ASCII characters and not 64 hexadecimal digits, an SAE password outside 1 to 128 bytes, an identifier over 64 bytes, an SSID outside 1 to 32 bytes; and the holder's `full` and `unavailable`, printed with the SSID |
 | `ctl` `einval` | a command that is not one of [the tree's](#control-and-inspection), `ssid` and `country` without a valid argument, a country other than two letters `A` to `Z`; and `country` when the firmware refuses it |
-| `ctl` `enxio` | `scan` while the radio is down |
-| `ctl` `eio` | `ssid` while the radio is down; `country` while it is down for `no_firmware`; `names` when the key holder answers `unavailable` |
+| `ctl` `enxio` | `scan` while the radio is down; `country` while it is down for `no_firmware`, which no country changes |
+| `ctl` `eio` | `ssid` while the radio is down; `names` when the key holder answers `unavailable` |
 | `ctl` `ebusy` | `scan` while a join or a rekey is in progress; `country` while a start is in flight or the radio is up |
 | `ctl` `etimedout` | `country` written before the chip has described itself, when it does not within `svc_wait_max` |
 | `ctl` `enotsup` | a command of [the tree's](#control-and-inspection) the build does not serve |

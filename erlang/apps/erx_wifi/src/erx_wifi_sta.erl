@@ -13,9 +13,10 @@ The radio is down until the chip process has been handed a country and has answe
 `no_country` before a `ctl` `country CC`, `starting` from that command until the chip
 process answers `started` or `{start_refused, Status}`, and `country_refused` after a
 refusal; `no_firmware` where the chip process found none configured, which no country
-changes. The country is handed as `{start, Country}` once the chip has described itself,
-and the `ctl` write is answered with the chip process's answer, so no answer reports a
-country the firmware did not take. A write before the chip has described itself waits
+changes and a `country` write answers `enxio`, a definite refusal. The country is
+handed as `{start, Country}` once the chip has described itself, and the `ctl` write is
+answered with the chip process's answer, so no answer reports a country the firmware
+did not take. A write before the chip has described itself waits
 for it at most `svc_wait_max`, the longest its writer waits, and is then refused
 `etimedout`, the radio back to `no_country`: nothing reached the chip process, so the
 refusal is definite. While a start is in flight or the radio is up a `country` write
@@ -56,7 +57,7 @@ Of `ctl`'s commands only `scan` and `country` are served; every other answers `e
 -type command() :: scan | {country, country()} | {ssid, ssid()} | {ssid_open, ssid()} | ssid_any
                  | leave | names | reconfigure.
 -doc "A `ctl` command's answer.".
--type answer() :: ok | {error, einval | eio | enxio | ebusy | etimedout | enotsup}.
+-type answer() :: ok | {error, einval | enxio | ebusy | etimedout | enotsup}.
 -doc """
 What a step takes: an indication of the chip process's (erx_wifi_mlme), the chip's
 description or its report that no firmware is configured, a `ctl` command with its
@@ -134,7 +135,7 @@ event({chip, Description}, #{chip := none, radio := Radio} = State, _Ctx) ->
 event({chip, Description}, State, _Ctx) ->
     {State#{chip := Description}, []};
 event({radio, {down, no_firmware} = Down}, #{radio := Radio} = State, _Ctx) ->
-    {State#{radio := Down}, replies(starters(Radio), {error, eio})};
+    {State#{radio := Down}, replies(starters(Radio), {error, enxio})};
 event(started, #{radio := {starting, Country, Writers}} = State, Ctx) ->
     {Up, Scan} = scan(State#{radio := up, country := Country}, [], Ctx),
     {Up, replies(Writers, ok) ++ Scan};
@@ -168,7 +169,9 @@ ctl(scan, From, State, _Ctx) ->
     %% ENXIO (ieee80211_ioctl.c, ieee80211_scanreq); eio on a ctl reads as "unknown".
     {State, replies([From], {error, enxio})};
 ctl({country, _}, From, #{radio := {down, no_firmware}} = State, _Ctx) ->
-    {State, replies([From], {error, eio})};
+    %% No firmware is configured, so the radio never runs: a definite refusal, ENXIO,
+    %% "device not configured", as for a scan with the radio down.
+    {State, replies([From], {error, enxio})};
 ctl({country, Country}, From, #{radio := {down, _}, chip := Chip} = State, _Ctx) ->
     Start = case Chip of
                 none -> [{timer, chip, ?ERX_SVC_WAIT_MAX}];
