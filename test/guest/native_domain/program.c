@@ -84,13 +84,18 @@ code_check(const erx_boot_info_t *info, const char *hex)
 
 /*
  * erx_space_create_domain is the root's alone (docs/design-fiasco.md, the admission
- * table's domain_space_create row): a domain's call answers ERX_ENOTSUP, and the space
- * value the stub writes only on success stays ERX_CAP_NULL. The request names what
- * the domain holds for each argument (its budget, its own space, a gate it makes for
- * the faults) and the app band, so that with the caller rule gone it would be judged
- * on those, not on a missing argument. That it made no task is what the root sees
- * after the run (guest.c, case_end): its table and pages as they were. HALT_STATUS,
- * else SPACE_STATUS, plus 1 when no grant or gate could be made to ask with.
+ * table's domain_space_create row): a domain's call answers ERX_ENOTSUP and makes no
+ * task, so the space value the stub writes only on success stays ERX_CAP_NULL. Each
+ * argument is one the domain's own rights admit: ERX_CAP_SELF as the budget, whose
+ * fiasco_own_budget kind carries ALLOC and SPACES (the installed budget holds SPACES
+ * only for a domain marked ERX_DOM_SPACES); its own space; a gate it makes for the
+ * faults; the app band. So with the caller rule gone the root makes the task and the
+ * stub returns its space, rather than admission refusing an argument. Fiasco's backend
+ * keeps no per-domain object count yet (the object limits belong to the release
+ * build), so the space returned is how the run sees a task made; the root's table and
+ * pages after the run (guest.c, case_end) show that nothing outlived the domain.
+ * HALT_STATUS when refused; else SPACE_STATUS plus 1 when no grant or gate could be
+ * made to ask with, plus 2 when the root made a space, and SPACE_STATUS otherwise.
  */
 static int64_t
 space_check(const erx_boot_info_t *info)
@@ -104,10 +109,12 @@ space_check(const erx_boot_info_t *info)
 	if (erx_grant_effective(&grant, info->cpuset, &effective) != NULL ||
 	    erx_gate_create(info->budget.raw, &gate) != ERX_OK)
 		return (SPACE_STATUS + 1);
-	status = erx_space_create_domain(info->budget.raw, ERX_CAP_SELF, gate, 0, 0, ERX_PROGRAM_CAP_LIMIT, &domain, &effective,
+	status = erx_space_create_domain(ERX_CAP_SELF, ERX_CAP_SELF, gate, 0, 0, ERX_PROGRAM_CAP_LIMIT, &domain, &effective,
 	    &space);
 	(void)erx_cap_close((erx_cap_t){ .raw = gate });
-	return (status == ERX_ENOTSUP && space == ERX_CAP_NULL ? HALT_STATUS : SPACE_STATUS);
+	if (status == ERX_ENOTSUP && space == ERX_CAP_NULL)
+		return (HALT_STATUS);
+	return (status == ERX_OK && space != ERX_CAP_NULL ? SPACE_STATUS + 2 : SPACE_STATUS);
 }
 
 /* Whether text begins with prefix. */

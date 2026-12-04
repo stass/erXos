@@ -71,12 +71,14 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   lines); no case shows where another domain's threads land, and no guest seed breaks the root's narrowing
   to the set
   ([design-runtime.md](design-runtime.md#cpus-and-threads)).
-* [High] 0.2 on Fiasco, `test/guest`: the last row of the band suite of
-  [the verification](design-fiasco.md#verification), root-only domain form, with its seeded failure in a guest;
-  it belongs with the domain admission work. The band row is `native_task`'s `band` case and base sharing the
-  `system_domain` suite's load, the sub-space band row the `programs` suite's `spin_band` case and the app
-  session band row the `kiosk` suite's band cells; the pure decisions and their seeds are host tests
-  (`test/host/fiasco_band_test.rb`, `test/host/dom_core_test.rb`).
+* [Medium] 0.2 on Fiasco, `abi/erx_abi.txt` and `liberx/backend/fiasco`: `ERX_CAP_SELF` as a budget carries
+  `fiasco_own_budget`'s rights, `SPACES` among them ([Handles](design-fiasco.md#handles)), in every task, so
+  a domain without `ERX_DOM_SPACES`, whose installed budget the domain library gives `ALLOC` alone
+  (`liberx/system/dom_core.c`, `erx_dom_grants`), still makes sub-spaces through `erx_space_create`
+  (`caller any`). [design-system.md](design-system.md#authority) gives a domain
+  `SPACES` only where the system domain allows it; either the own budget drops `SPACES` (and `CARVE`,
+  `DUP`, `GIVE`, which the installed budget also withholds) to what the domain's installed budget holds, or
+  the design states why the backend's own budget may hold more.
 * [Medium] 0.2 on Fiasco, `liberx/backend/fiasco`: whole-space pause and resume by the root, for `fork`'s copy
   and job control: the request answered only once every thread is held, the root never waiting for a thread;
   each thread not already held stopped by `ex_regs` with `Exr_cancel` and `Exr_trigger_exception`, its
