@@ -8,9 +8,10 @@ abi/services/ether.txt): a domain that drives a network medium lends it to the n
 domain, which serves one service of this interface per interface it lends, named after the
 interface.
 
-**The lender's side** is offer/2, a gen_server call to the facet the lending domain holds.
-Its answer names the link's driver, the reference every message of the link carries, and
-the credit the driver grants the lender, in frames. The lender and the driver then exchange
+**The lender's side** is erx_ether_lender, in the client application every domain boots:
+an offer to the facet the lending domain holds, whose answer names the link's driver, the
+reference every message of the link carries, and the credit the driver grants the lender,
+in frames. The lender and the driver then exchange
 plain messages, each `{erx_ether, Ref, What, Value}`:
 
 * `frames`, a list of Ethernet frames without their frame check sequence, each a binary,
@@ -39,7 +40,6 @@ function of the message, the link's reference and its MTU, bounded before it wal
 -include("generated/erx_abi.hrl").
 -include("erx_net_eth.hrl").
 
--export([offer/2]).
 -export([start_mint/1, offered/1, decode/3]).
 -export([mint_init/2]).
 -export([init/1, admit/3]).
@@ -52,21 +52,6 @@ function of the message, the link's reference and its MTU, bounded before it wal
                  | {credit, 1..?ERX_ETHER_CREDIT_MAX}
                  | {link, up | down}
                  | {drop, stale | malformed}.
-
-%%% The lender's side
-
--doc """
-Offers the medium to the network domain through Facet: the link's driver, the reference
-its messages carry and the credit the driver grants, the offer's own; `busy` while a link
-of this name lives; `badarg` for an offer offered/1 refuses; `failed` when the link did not
-start. The call waits as long as the facet lives, as every call of the stack does, since
-a link starts without waiting on any device; a facet that has ended fails the call, and
-the caller's domain restarts and is granted a new one.
-""".
--spec offer(pid(), offered()) ->
-          {ok, #{driver := pid(), ref := reference(), credit := pos_integer()}} | {error, term()}.
-offer(Facet, Offer) when is_pid(Facet) ->
-    gen_server:call(Facet, {offer, Offer}, infinity).
 
 %%% The network domain's side: the mint and its facets
 

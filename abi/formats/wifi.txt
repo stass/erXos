@@ -30,3 +30,11 @@ wait wifi f2_ready wifi_ready_bound_ms
 # hosts' starts, and the cap bounds how long WiFi stays down after the host returns.
 limit wifi_attach_pause_ms u32 1000
 limit wifi_attach_pause_max_ms u32 30000
+# wlan0's offer (docs/design-wifi.md, "The `ether` interface and `wlan0`"): the credit the
+# chip process grants the medium's client, two of the bus's 32-frame lists, and how long
+# it waits for the network domain's facet to answer an offer before it takes the offer
+# as unanswered, abandons it and offers again after erx_ladder's pause, erXos's choice:
+# a link starts without waiting on any device, so an answer later than this is a facet
+# that stopped answering.
+limit wifi_ether_credit u32 64
+limit wifi_offer_ms u32 5000

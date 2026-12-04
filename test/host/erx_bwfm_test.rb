@@ -25,7 +25,7 @@ require_relative '../fixtures/erlang_build'
 # the read-ahead, a version mismatch logged at every ready bit).
 class ErxBwfmTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
-  APPLICATIONS = %w[erx erx_blk erx_wifi].freeze
+  APPLICATIONS = %w[erx erx_net_client erx_blk erx_wifi].freeze
   TESTS = %w[test/erlang/erx_bwfm_tests.erl test/erlang/erx_bwfm_bus_tests.erl test/erlang/erx_bwfm_chip_tests.erl
                  test/erlang/erx_sdio_standin.erl test/erlang/erx_bwfm_fake.erl test/erlang/erx_bwfm_fake_tests.erl
                  test/erlang/erx_fault_plan.erl test/erlang/stand_in/erx_device.erl test/erlang/stand_in/erx_irq_line.erl].freeze
@@ -41,7 +41,23 @@ class ErxBwfmTest < Minitest::Test
   # Each fault: the module, the text replaced, its replacement, and the one case that must
   # fail with it.
   Fault = Data.define(:name, :source, :from, :to, :case_name)
-  FAULTS = [
+FAULTS = [
+  Fault.new(name: 'the offer without its deadline', source: BWFM,
+            from: 'erlang:start_timer(?ERX_WIFI_OFFER_MS, self(), offer)', to: 'make_ref()',
+            case_name: 'an_unanswered_offer_is_given_up_and_made_again_test_'),
+  Fault.new(name: 'the re-offer pause removed', source: BWFM,
+            from: '_ = erlang:send_after(Ms, self(), offer)', to: '_ = erlang:send_after(0 * Ms, self(), offer)',
+            case_name: 'wlan0_is_offered_and_offered_again_after_its_link_ends_test_'),
+  Fault.new(name: 'the re-offer sending link down first', source: BWFM,
+            from: 'ok = erx_ether_lender:link(Driver, Ref, link_state(Port))', to: 'ok = erx_ether_lender:link(Driver, Ref, down)',
+            case_name: 'a_new_link_learns_the_ports_state_first_test_'),
+  Fault.new(name: "the driver's frames kept with the port closed", source: BWFM,
+            from: 'N -> ok = erx_ether_lender:credit(Driver, Ref, N), drop(port_closed, N, State)',
+            to: 'N -> drop(port_closed, N - N, State)',
+            case_name: 'frames_from_the_driver_are_dropped_while_the_port_is_closed_test_'),
+  Fault.new(name: 'frames past the credit taken', source: BWFM,
+            from: 'when length(Frames) =< ?ERX_WIFI_ETHER_CREDIT ->', to: 'when length(Frames) =< ?ERX_ETHER_CREDIT_MAX ->',
+            case_name: 'frames_from_the_driver_are_dropped_while_the_port_is_closed_test_'),
     Fault.new(name: 'an absent host given up on', source: BWFM,
               from: '{error, Absent} when Absent =:= failed; Absent =:= busy ->',
               to: "{error, failed} ->\n            {stop, {shutdown, failed}, State};\n" \

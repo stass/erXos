@@ -32,6 +32,21 @@ sink, escapes every record's text, so the process hands the bytes over unchanged
 and in one record; the address is logged with its source, `chip` or `random`.
 What the bus drops is counted by the core and read with counts/0.
 
+Once the description is held, the process lends the medium, `wlan0`, to the network
+domain ("The `ether` interface and `wlan0`") through erx_ether_lender: it offers the
+address, an MTU of 1,500 and a credit of `wifi_ether_credit`, and takes an answer
+missing after `wifi_offer_ms` as unanswered, so a facet that stops answering never holds
+the process. An offer answered tells the link's driver the port's state, `link down`
+while the port is closed, at once and before anything else, and the process monitors
+the driver. A facet not installed, an offer refused `busy` or `failed`, one unanswered
+and the driver's end, the network domain's among them, are an absent peer: the process
+offers again after erx_ladder's pause, the attach's, which an offer answered starts
+afresh. While the port is closed, the frames the driver sends are dropped, each counted
+`{ether, port_closed}`, and their credit returned at once; a message of an ended link is
+counted `{ether, stale}`, one of no shape `{ether, malformed}`, and frames past the
+credit, or a credit return, since the process sends the driver no frames while the port
+is closed, `{ether, over_credit}`.
+
 Recovery (docs/design-wifi.md, "Failure handling"; docs/design-recovery.md):
 
 * a facet not yet installed is waited for in the registry, erx_facets:await/3
@@ -60,6 +75,9 @@ service, paced by its row's restarts, is granted a new facet and attaches afresh
 
 -include("generated/erx_abi.hrl").
 
+%% wlan0's MTU, Ethernet's (docs/design-wifi.md, "The `ether` interface and `wlan0`").
+-define(MTU, 1500).
+
 -export([start_link/1, counts/0]).
 -export([init/1, handle_continue/2, handle_call/3, handle_cast/2, handle_info/2]).
 
@@ -75,6 +93,16 @@ service, paced by its row's restarts, is granted a new facet and attaches afresh
     attached = none :: none | #{ref := reference(), attachment := pid(), monitor := reference()},
     %% The bus, once the firmware runs: erx_bwfm_bus, its pure core.
     bus = none :: none | erx_bwfm_bus:bus(),
+%% wlan0 lent to the network domain: the facet's finder, the pause between offers,
+%% where the offer stands (waiting out a pause, asked under its deadline, or a link
+%% with its driver), the port's state, which the link's state is, and what the
+%% medium dropped.
+lend :: fun(() -> pid() | undefined),
+lend_pause :: erx_ladder:pause(),
+lent = none :: none | pausing | {asking, gen_server:request_id(), reference()}
+             | #{driver := pid(), ref := reference(), monitor := reference()},
+port = closed :: closed | open,
+dropped = #{} :: #{{ether, atom()} => pos_integer()},
     %% The CLM blob until the conversation takes it, the conversation, and the chip's
     %% description once it ends.
     clm = <<>> :: binary(),
@@ -87,15 +115,17 @@ Starts the chip process, registered under its module's name. Options: `facet`, a
 function that answers `{ok, Facet}` once the registry holds the `wifi_sdio` facet
 (erx_facets:await/3 with no deadline by default), `files`, a function that answers
 the firmware, NVRAM and CLM bytes (read from `priv` by default), `entropy`, a
-function that answers six random bytes (erx_bytes:entropy/1 by default), and
-`pace`, the attach pause's first wait and cap in ms.
+function that answers six random bytes (erx_bytes:entropy/1 by default), `lend`, a
+function that answers the `wlan0` facet or `undefined` (erx_facets:find/1 by default),
+and `pace`, the pause's first wait and cap in ms, for the attach and the offer alike.
 """.
 -spec start_link(#{facet => fun(() -> {ok, pid()}), files => fun(() -> {ok, erx_bwfm_boot:files()} | {error, term()}),
-                   entropy => fun((6) -> <<_:48>>), pace => {pos_integer(), pos_integer()}}) -> {ok, pid()}.
+                   entropy => fun((6) -> <<_:48>>), lend => fun(() -> pid() | undefined),
+                   pace => {pos_integer(), pos_integer()}}) -> {ok, pid()}.
 start_link(Options) ->
     gen_server:start_link({local, ?MODULE}, ?MODULE, Options, []).
 
--doc "What the bus dropped, each tagged reason with its count, and the data word's bits counted.".
+-doc "What the bus and the medium dropped, each tagged reason with its count, and the data word's bits counted.".
 -spec counts() -> #{term() => pos_integer()}.
 counts() ->
     gen_server:call(?MODULE, counts).
@@ -105,39 +135,71 @@ init(Options) ->
     Facet = maps:get(facet, Options, fun() -> erx_facets:await(wifi_sdio, none, infinity) end),
     Files = maps:get(files, Options, fun priv_files/0),
     Entropy = maps:get(entropy, Options, fun erx_bytes:entropy/1),
-    {ok, #state{facet = Facet, files = Files, entropy = Entropy,
-                pause = erx_ladder:pause(First, Cap)}, {continue, attach}}.
+    Lend = maps:get(lend, Options, fun() -> erx_facets:find(wlan0) end),
+    {ok, #state{facet = Facet, files = Files, entropy = Entropy, lend = Lend,
+                pause = erx_ladder:pause(First, Cap), lend_pause = erx_ladder:pause(First, Cap)},
+     {continue, attach}}.
 
 handle_continue(attach, State) ->
     attach(State).
 
-handle_call(counts, _From, #state{bus = none} = State) ->
-    {reply, #{}, State};
-handle_call(counts, _From, #state{bus = Bus} = State) ->
-    {reply, erx_bwfm_bus:counts(Bus), State};
+handle_call(counts, _From, #state{bus = none, dropped = Dropped} = State) ->
+    {reply, Dropped, State};
+handle_call(counts, _From, #state{bus = Bus, dropped = Dropped} = State) ->
+    {reply, maps:merge(erx_bwfm_bus:counts(Bus), Dropped), State};
 handle_call(_Request, _From, State) ->
     {reply, {error, badarg}, State}.
 
 handle_cast(_Request, State) ->
     {noreply, State}.
 
-handle_info(attach, #state{phase = attaching, attached = none} = State) ->
+%% The offer's answer is recognized among every message while it is asked.
+handle_info(Message, #state{lent = {asking, Request, Timer}} = State) ->
+    case erx_ether_lender:answer(Message, Request) of
+        no_reply ->
+            info(Message, State);
+        Answer ->
+            _ = erlang:cancel_timer(Timer),
+            offered(Answer, State)
+    end;
+handle_info(Message, State) ->
+    info(Message, State).
+
+info(attach, #state{phase = attaching, attached = none} = State) ->
     attach(State);
-handle_info({timeout, Timer, waited}, #state{phase = {waiting, Boot, Timer}} = State) ->
+info({timeout, Timer, waited}, #state{phase = {waiting, Boot, Timer}} = State) ->
     act(erx_bwfm_boot:next(waited, now_ms(), Boot), State);
-handle_info({'DOWN', MRef, process, _Attachment, _Detached}, #state{attached = #{monitor := MRef}} = State) ->
+info({'DOWN', MRef, process, _Attachment, _Detached}, #state{attached = #{monitor := MRef}} = State) ->
     log("the card's attachment ended", []),
     {stop, {shutdown, detached}, State};
-handle_info({timeout, _Timer, {control, Asked}}, #state{phase = running} = State) ->
+info({timeout, _Timer, {control, Asked}}, #state{phase = running} = State) ->
     bus({deadline, Asked}, State);
-handle_info(more, #state{phase = running} = State) ->
+info(more, #state{phase = running} = State) ->
     bus(notice, State);
-handle_info(Message, #state{phase = running, attached = #{ref := Ref}} = State) ->
-    case erx_sdio:interrupt(Message, Ref) of
-        true -> bus(notice, State);
-        false -> {noreply, State}
+info({timeout, Timer, offer}, #state{lent = {asking, Request, Timer}} = State) ->
+    case erx_ether_lender:abandon(Request) of
+        timeout ->
+            log("the network domain did not answer wlan0's offer in ~b ms", [?ERX_WIFI_OFFER_MS]),
+            {noreply, lend_later(State)};
+        Answer ->
+            offered(Answer, State)
     end;
-handle_info(_Message, State) ->
+info(offer, #state{lent = pausing} = State) ->
+    {noreply, offer(State)};
+info({'DOWN', MRef, process, _Driver, _Why}, #state{lent = #{monitor := MRef}} = State) ->
+    log("wlan0's link ended; offering again after a pause", []),
+    {noreply, lend_later(State)};
+info(Message, #state{phase = running, attached = #{ref := Ref}} = State) ->
+    case erx_ether_lender:message(Message, link_ref(State)) of
+        other ->
+            case erx_sdio:interrupt(Message, Ref) of
+                true -> bus(notice, State);
+                false -> {noreply, State}
+            end;
+        Lent ->
+            {noreply, lent(Lent, State)}
+    end;
+info(_Message, State) ->
     %% The host's interrupt notices before the bus is armed, and anything else.
     {noreply, State}.
 
@@ -255,7 +317,7 @@ talked(Notes, Next, Requests, State) ->
     lists:foreach(fun note/1, Notes),
     case Next of
         {ask, Kind, Name, Buffer} -> {Requests ++ [{request, Kind, Name, Buffer}], State};
-        {chip, Description} -> {Requests, State#state{chip = Description}};
+        {chip, Description} -> {Requests, offer(State#state{chip = Description})};
         {fail, Why} -> throw({stop, Why})
     end.
 
@@ -265,6 +327,64 @@ note({address, Source, Mac}) ->
     log("address ~s (~s)", [lists:join($:, [io_lib:format("~2.16.0b", [B]) || <<B>> <= Mac]), Source]);
 note({passed_over, Name, Status}) ->
     log("the firmware refused ~s with ~b; passed over", [Name, Status]).
+
+%%% wlan0
+
+%% The offer of wlan0 to the network domain's facet, answered within wifi_offer_ms; a
+%% facet not yet installed is an absent peer.
+offer(#state{lend = Find, chip = #{address := {_Source, Mac}}} = State) ->
+    case Find() of
+        undefined ->
+            lend_later(State);
+        Facet ->
+            Request = erx_ether_lender:offer(Facet, #{lladdr => Mac, mtu => ?MTU, credit => ?ERX_WIFI_ETHER_CREDIT}),
+            State#state{lent = {asking, Request, erlang:start_timer(?ERX_WIFI_OFFER_MS, self(), offer)}}
+    end.
+
+%% The next offer after erx_ladder's pause.
+lend_later(#state{lend_pause = Pause} = State) ->
+    {Ms, Next} = erx_ladder:take_pause(Pause),
+    _ = erlang:send_after(Ms, self(), offer),
+    State#state{lent = pausing, lend_pause = Next}.
+
+%% An offer answered: the link told the port's state before anything else and its
+%% driver monitored, and the pause started afresh. An offer refused as badarg is the
+%% process's own fault and ends it; any other refusal is an absent peer.
+offered({ok, #{driver := Driver, ref := Ref}}, #state{port = Port, lend_pause = Pause} = State) ->
+    ok = erx_ether_lender:link(Driver, Ref, link_state(Port)),
+    log("wlan0 lent to the network domain", []),
+    {noreply, State#state{lent = #{driver => Driver, ref => Ref, monitor => monitor(process, Driver)},
+                          lend_pause = erx_ladder:reset_pause(Pause)}};
+offered({error, badarg}, State) ->
+    log("the network domain refused wlan0's offer as badarg", []),
+    {stop, {shutdown, {offer, badarg}}, State};
+offered({error, _Absent}, State) ->
+    {noreply, lend_later(State)}.
+
+link_state(closed) -> down;
+link_state(open) -> up.
+
+link_ref(#state{lent = #{ref := Ref}}) -> Ref;
+link_ref(_State) -> none.
+
+%% A message of the link, or of an ended one. While the port is closed the frames the
+%% driver sends are dropped and their credit returned at once; the process sends the
+%% driver no frames while the port is closed, so any credit return is over the credit.
+lent({frames, Frames}, #state{lent = #{driver := Driver, ref := Ref}, port = closed} = State)
+  when length(Frames) =< ?ERX_WIFI_ETHER_CREDIT ->
+    case length(Frames) of
+        0 -> State;
+        N -> ok = erx_ether_lender:credit(Driver, Ref, N), drop(port_closed, N, State)
+    end;
+lent({frames, _PastTheCredit}, State) ->
+    drop(over_credit, 1, State);
+lent({credit, _N}, State) ->
+    drop(over_credit, 1, State);
+lent({drop, Why}, State) ->
+    drop(Why, 1, State).
+
+drop(Why, N, #state{dropped = Dropped} = State) ->
+    State#state{dropped = maps:update_with({ether, Why}, fun(Count) -> Count + N end, N, Dropped)}.
 
 %%% Effects
 
