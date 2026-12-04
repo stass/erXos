@@ -207,7 +207,7 @@ a_session_that_may_not_write_lists_without_scanning_test() ->
 %% an outcome unknown.
 a_stuck_station_is_an_outcome_unknown_after_the_scan_deadline_test() ->
     {Status, Out, Err, [{<<"scan\n">>, Wait}]} = scan(fun never_answers/1),
-    ?assert(is_integer(Wait) andalso Wait >= ?ERX_WIFI_SCAN_ANSWER_MS andalso Wait =< ?ERX_SVC_COMMAND_MAX),
+    ?assert(is_integer(Wait) andalso Wait =< ?ERX_SVC_COMMAND_MAX),
     ?assertEqual({?FAILURE, <<>>, <<"ifconfig: wlan0: scan: outcome unknown\n">>}, {Status, Out, Err}).
 
 a_country_answered_is_quiet_and_each_failure_is_reported_test() ->

@@ -304,7 +304,7 @@ module Erx
           when 'list'
             line.fail!('expected list NAME TYPE MAX') unless words.size == 4
             InspectionType.new(name: name, form: 'list', element: reference(words[2], line),
-                               maximum: list_maximum(words[3], line), member: true)
+                               maximum: list_maximum(words[3], words[2], line), member: true)
           when 'tuple'
             elements = words.drop(2)
             line.fail!("a tuple holds 2 to #{MAX_TUPLE} values") unless elements.size.between?(2, MAX_TUPLE)
@@ -323,14 +323,17 @@ module Erx
           value
         end
 
-        # A list's MAX: a count, or the name of an atoms type, whose size it is, for a
-        # list that holds at most one element for each member of that closed set.
-        def list_maximum(word, line)
+        # A list's MAX: a count, or the name of an atoms type whose size it is. A list
+        # bounded so holds that type's atoms, or tuples keyed by one, so it has at most
+        # one element for each member of the closed set when its producer keys it.
+        def list_maximum(word, element, line)
           return count(word, line, MAX_LIST) if word.start_with?('@') || word.match?(/\A-?[0-9]/)
           line.fail!("#{word} is not an atoms type") unless @names[word] == 'atoms'
+          key = @names[element] == 'tuple' ? unquoted(line_of(element))[2] : element
+          line.fail!("a list bounded by #{word} holds #{word} or tuples keyed by it") unless key == word
 
           atoms = unquoted(line_of(word)).drop(2).size
-          line.fail!("bound must be 1 to #{MAX_LIST}") unless atoms <= MAX_LIST
+          line.fail!("atoms type #{word} has more than #{MAX_LIST} atoms for a list's bound") unless atoms <= MAX_LIST
           atoms
         end
 

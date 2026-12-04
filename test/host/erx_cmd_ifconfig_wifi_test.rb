@@ -45,7 +45,7 @@ class ErxCmdIfconfigWifiTest < Minitest::Test
              anchor: '-define(SCAN_WAIT, ?ERX_WIFI_SCAN_ANSWER_MS).',
              replacement: '-define(SCAN_WAIT, infinity).',
              catching_case: 'a_stuck_station_is_an_outcome_unknown_after_the_scan_deadline_test'),
-    Seed.new(fault: 'the scan waits past svc_command_max, so erx_svc_client refuses it unwritten',
+    Seed.new(fault: 'the scan waits past svc_command_max, a deadline erx_svc_client refuses',
              anchor: '-define(SCAN_WAIT, ?ERX_WIFI_SCAN_ANSWER_MS).',
              replacement: '-define(SCAN_WAIT, ?ERX_SVC_COMMAND_MAX + 1).',
              catching_case: 'a_stuck_station_is_an_outcome_unknown_after_the_scan_deadline_test')

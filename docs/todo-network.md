@@ -214,6 +214,14 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   access point, so a long-lived chip process can still make `/proc/wifi` answer
   `failed` as a whole. Declare the count reasons once (an enum or one closed type)
   and derive the list's bound from its size.
+* [Low] WiFi, `wifi_scan_answer_ms` (`abi/formats/wifi.txt`), which `ifconfig wlan0
+  scan` waits, is one holder call plus `wifi_scan_ms`: it leaves out the chip process's
+  latency before it takes the scan (an SDIO list in progress, up to 2.5 s for a control
+  request), the 9P open, write and clunk, holder calls queued before the write and one
+  for `names` after the scan, so a slow holder can still turn a completed scan into
+  `outcome unknown`. It fails safe. State every term once the holder exists (W4), and
+  derive the sum and `svc_command_max`, the largest command bound, in the generator,
+  whose `limit` takes only literals today.
 * [Low] WiFi, `eio` for definite refusals: `country` with the radio down for
   `no_firmware` answers `eio` (`erx_wifi_sta.erl`, ctl/4 and the `no_firmware`
   event), and docs/design-wifi.md's errno table gives `ssid` while the radio is

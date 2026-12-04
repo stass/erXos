@@ -166,6 +166,10 @@ class AbiInspectionTest < Minitest::Test
     assert_refused(attr + "  tuple why_count index index\n  list keyed why_count why_count\n",
                    /why_count is not an atoms type/)
     assert_refused(attr + "  list keyed index nothing\n", /nothing is not an atoms type/)
+    assert_refused(attr + "  atoms why short long\n  list keyed index why\n",
+                   /a list bounded by why holds why or tuples keyed by it/)
+    assert_refused(attr + "  atoms why short long\n  tuple why_count index why\n  list keyed why_count why\n",
+                   /a list bounded by why holds why or tuples keyed by it/)
   end
 
   # No form takes an arbitrary term or an atom from the input, and a name
