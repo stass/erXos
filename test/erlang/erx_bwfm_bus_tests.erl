@@ -194,7 +194,7 @@ a_firmware_halt_ends_the_process_test() ->
     ?assertEqual(firmware_halt, Ended#chip.stopped).
 
 %% An isolated header-first frame with the interrupt status set costs six lists between the
-%% domains (docs/design-wifi.md, "Costs"): the status, its clear, the header, the rest of the
+%% domains (docs/design-wifi.md, "Performance"): the status, its clear, the header, the rest of the
 %% frame, the empty header that ends the reads, and the rearm.
 a_received_frame_costs_six_lists_test() ->
     {Bus, Chip} = run([event]),
