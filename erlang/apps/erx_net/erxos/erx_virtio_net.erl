@@ -262,7 +262,9 @@ take(_T, Got, _Bytes) ->
 frames(Completions, Mtu) ->
     lists:foldr(fun(Bytes, Acc) -> frame(Bytes, Mtu, Acc) end, {[], []}, Completions).
 
+%% erx-seed: virtio-net-frame-minimum
 frame(<<_Header:?HDR/binary, Frame/binary>>, Mtu, {Drops, Frames}) when byte_size(Frame) >= ?ETHER_HDR_LEN ->
+    %% erx-seed: virtio-net-frame-mtu
     case byte_size(Frame) =< Mtu + ?ETHER_HDR_LEN of
         true -> {Drops, [Frame | Frames]};
         false -> {[{dropped, too_long} | Drops], Frames}

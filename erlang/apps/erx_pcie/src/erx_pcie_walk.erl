@@ -342,6 +342,7 @@ endpoint_outcome(Read, Sizes) ->
         [Field | _] ->
             {malformed, Field};
         [] ->
+            %% erx-seed: pcie-walk-bar-size
             case lists:any(fun(Log2) -> Log2 > ?ERX_PCIE_BAR_SIZE_LOG2_MAX end, maps:values(Sized)) of
                 true -> {unplaced, Read, Sized};
                 false -> {read, Read, Sized}
@@ -367,6 +368,7 @@ outside(Structures, Sized) ->
     [case Name of
          msix_table -> msix_table;
          Region -> {region, Region}
+     %% erx-seed: pcie-walk-structure-bound
      end || {Name, Bar, Offset, Length} <- Structures, not inside(Offset + Length, Bar, Sized)].
 
 inside(End, Bar, Sized) ->
@@ -380,6 +382,7 @@ inside(End, Bar, Sized) ->
 overlaps(Structures) ->
     Numbered = lists:enumerate(Structures),
     [{overlap, A, B} || {I, {A, BarA, OffsetA, LengthA}} <- Numbered, {J, {B, BarB, OffsetB, LengthB}} <- Numbered,
+                        %% erx-seed: pcie-walk-overlap
                         I < J, BarA =:= BarB, meet(OffsetA, OffsetA + LengthA, OffsetB, OffsetB + LengthB)].
 
 meet(StartA, EndA, StartB, EndB) -> StartA < EndB andalso StartB < EndA.

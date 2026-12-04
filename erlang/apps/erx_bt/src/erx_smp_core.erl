@@ -215,6 +215,7 @@ response(Mode) ->
 %% The phone's public key (2.3.5.6.1): on the curve before any key agreement, never the
 %% debug key, and never sharing erXos's X coordinate, so a reflected key fails.
 public_key({X, _} = Key, #{method := Method, fresh := #{private := Private, public := {OwnX, _} = Own} = Fresh} = P) ->
+    %% erx-seed: bt-smp-curve-check
     require(erx_smp_crypto:on_curve(Key), ?ERX_SMP_REASON_DHKEY_CHECK_FAILED, dhkey),
     require(Key =/= erx_smp_crypto:debug_key(), ?ERX_SMP_REASON_INVALID_PARAMETERS, invalid),
     require(X =/= OwnX, ?ERX_SMP_REASON_DHKEY_CHECK_FAILED, dhkey),

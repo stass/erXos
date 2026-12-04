@@ -64,10 +64,15 @@ Parses one write to `ctl`. Returns the present, or `{error, einval}` for
 anything outside the grammar or the checks.
 """.
 -spec parse(binary()) -> {ok, present()} | {error, einval}.
+%% erx-seed: winctl-line-bound
 parse(Bytes) when is_binary(Bytes), byte_size(Bytes) =< ?ERX_WINDOWS_LINE_MAX ->
     case words(strip_newline(Bytes)) of
         {ok, [<<"present">>, Offset, Width, Height | Coords]} ->
-            present(natural(Offset, ?MAX_OFFSET), natural(Width, ?ERX_WINDOWS_SIDE_MAX),
+            %% erx-seed: winctl-offset-bound
+            present(natural(Offset, ?MAX_OFFSET),
+                    %% erx-seed: winctl-width-bound
+                    natural(Width, ?ERX_WINDOWS_SIDE_MAX),
+                    %% erx-seed: winctl-height-bound
                     natural(Height, ?ERX_WINDOWS_SIDE_MAX), rects(Coords, []));
         _ ->
             {error, einval}
@@ -81,6 +86,7 @@ present({ok, Offset}, {ok, Width}, {ok, Height}, {ok, Rects}) when Width >= 1, H
     Buffer = {0, 0, Width, Height},
     Changed = case Rects of
                   [] -> [Buffer];
+                  %% erx-seed: winctl-clip
                   _ -> [R || R <- [intersect(R, Buffer) || R <- Rects], not is_empty(R)]
               end,
     {ok, #{offset => Offset, width => Width, height => Height, rects => Changed}};
@@ -113,10 +119,12 @@ separator(Byte) -> Byte =:= $\s orelse Byte =:= $\t.
 %% line's order: at most 16, each well formed.
 rects([], Acc) ->
     {ok, lists:reverse(Acc)};
+%% erx-seed: winctl-rect-count
 rects(_, Acc) when length(Acc) >= ?ERX_WINDOWS_PRESENT_RECTS ->
     error;
 rects([A, B, C, D | Rest], Acc) ->
     case [coordinate(Word) || Word <- [A, B, C, D]] of
+        %% erx-seed: winctl-rect-well-formed
         [{ok, X0}, {ok, Y0}, {ok, X1}, {ok, Y1}] when X0 =< X1, Y0 =< Y1 ->
             rects(Rest, [{X0, Y0, X1, Y1} | Acc]);
         _ ->
@@ -137,12 +145,14 @@ coordinate(<<$-, Digits/binary>>) -> in_range(digits(Digits), -1);
 coordinate(Digits) -> in_range(digits(Digits), 1).
 
 in_range({ok, Magnitude}, Sign) when Sign * Magnitude >= ?ERX_WINDOWS_COORD_MIN,
+                                     %% erx-seed: winctl-coord-max
                                      Sign * Magnitude =< ?ERX_WINDOWS_COORD_MAX ->
     {ok, Sign * Magnitude};
 in_range(_, _) ->
     error.
 
 digits(<<>>) -> error;
+%% erx-seed: winctl-digits
 digits(Digits) when byte_size(Digits) > ?MAX_DIGITS -> error;
 digits(Digits) ->
     case lists:all(fun(Byte) -> Byte >= $0 andalso Byte =< $9 end,

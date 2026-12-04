@@ -61,6 +61,7 @@ decode(<<Code, Data/binary>>) -> data(Code, Data).
 %% the last.
 data(?ERX_SMP_CODE_PAIRING_REQUEST, <<_:6/binary>> = Features) -> {pairing_request, features(Features)};
 data(?ERX_SMP_CODE_PAIRING_RESPONSE, <<_:6/binary>> = Features) -> {pairing_response, features(Features)};
+%% erx-seed: bt-smp-confirm-length
 data(?ERX_SMP_CODE_PAIRING_CONFIRM, <<Value:16/binary>>) -> {pairing_confirm, reversed(Value)};
 data(?ERX_SMP_CODE_PAIRING_RANDOM, <<Value:16/binary>>) -> {pairing_random, reversed(Value)};
 data(?ERX_SMP_CODE_PAIRING_FAILED, <<Reason>>) -> {pairing_failed, Reason};
@@ -72,6 +73,7 @@ data(?ERX_SMP_CODE_IDENTITY_ADDRESS_INFORMATION, <<Type, Address:6/binary>>) ->
     {identity_address_information, Type, reversed(Address)};
 data(?ERX_SMP_CODE_SECURITY_REQUEST, <<Auth>>) -> {security_request, Auth};
 data(?ERX_SMP_CODE_PAIRING_PUBLIC_KEY, <<X:32/binary, Y:32/binary>>) ->
+    %% erx-seed: bt-smp-key-octet-order
     {pairing_public_key, {reversed(X), reversed(Y)}};
 data(?ERX_SMP_CODE_PAIRING_DHKEY_CHECK, <<Value:16/binary>>) -> {pairing_dhkey_check, reversed(Value)};
 data(?ERX_SMP_CODE_PAIRING_KEYPRESS_NOTIFICATION, <<Type>>) -> {pairing_keypress_notification, Type};

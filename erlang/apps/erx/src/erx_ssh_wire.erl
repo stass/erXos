@@ -98,8 +98,10 @@ key_login(Input, KeyBlob, SignatureBlob) ->
 %% against what remains; badarg when one does not fit.
 strings(0, _Rest, Taken) ->
     lists:reverse(Taken);
+%% erx-seed: ssh-wire-length-bound
 strings(N, <<Length:32, Rest/binary>>, Taken) when Length =< byte_size(Rest) ->
     <<String:Length/binary, After/binary>> = Rest,
     strings(N - 1, After, [String | Taken]);
+%% erx-seed: ssh-wire-length-unchecked
 strings(_N, _Rest, _Taken) ->
     badarg.

@@ -6,60 +6,75 @@
 require 'open3'
 require 'optparse'
 require 'tmpdir'
+require_relative '../lib/erx/generated'
+require_relative '../lib/erx/fuzz_seed'
+require_relative '../lib/erx/fuzz_warm'
 
 # The fuzz target of erx_winctl:parse/1, the parser of a present written to a window's ctl
 # file, whose bytes come from a client (docs/design-display.md, "The window tree" and
-# "Verification and testing"). It is compiled from source and run alone on stock's
-# emulator (ERX_ERL and ERX_ERLC, the oracle's), as the module is and then as copies that
-# each drop one check, which must fail: without the 1,024-byte bound on a line, without
-# the top of the 16,384-pixel size for the width and for the height, without the offset's
-# bound below 2^63, without the 16-rectangle bound, without the top of the coordinate
-# range, without the check that a rectangle is well formed, without the clip to the
-# buffer, and without the 19-digit bound.
-# That shows the reference and the inputs reach each check.
+# "Verification and testing"). It is compiled from source with every module it calls
+# (Erx::FuzzWarm.closure) and run alone on stock's emulator (ERX_ERL and ERX_ERLC, the
+# oracle's), as the sources are and then, for each seeded fault, with the fault planted at
+# its erx-seed marker, which must fail with the verdict the fault breaks: a parser that
+# drops one check, the 1,024-byte bound on a line, the top of the 16,384-pixel size for the
+# width and for the height, the offset's bound below 2^63, the 16-rectangle bound, the top
+# of the coordinate range, the check that a rectangle is well formed, the clip to the buffer
+# or the 19-digit bound. That shows the reference and the inputs reach each check.
 module ErxWinctlFuzz
   ROOT = File.expand_path('../..', __dir__)
-  ABI_INCLUDE = File.join(ROOT, 'build/gen/erlang/apps/erx/include')
-  MODULE_SOURCE = File.join(ROOT, 'erlang/apps/erx_display/src/erx_winctl.erl')
-  TARGET_SOURCE = File.join(ROOT, 'test/erlang/erx_winctl_fuzz.erl')
-  SEEDED = {
-    'the 1,024-byte bound' => ['byte_size(Bytes) =< ?ERX_WINDOWS_LINE_MAX', 'byte_size(Bytes) >= 0'],
-    'the 16,384-pixel size' => ['natural(Width, ?ERX_WINDOWS_SIDE_MAX)', 'natural(Width, ?MAX_OFFSET)'],
-    'the 16,384-pixel height' => ['natural(Height, ?ERX_WINDOWS_SIDE_MAX)', 'natural(Height, ?MAX_OFFSET)'],
-    'the offset bound' => ['natural(Offset, ?MAX_OFFSET)', 'natural(Offset, 2 * ?MAX_OFFSET)'],
-    'the well-formed rectangle' => ['when X0 =< X1, Y0 =< Y1', 'when is_integer(X0)'],
-    'the 16-rectangle bound' => ['length(Acc) >= ?ERX_WINDOWS_PRESENT_RECTS', 'length(Acc) >= 64'],
-    'the coordinate range' => ['Sign * Magnitude =< ?ERX_WINDOWS_COORD_MAX', 'is_integer(Magnitude)'],
-    'the clip' => ['[intersect(R, Buffer) || R <- Rects]', 'Rects'],
-    'the 19-digit bound' => ['byte_size(Digits) > ?MAX_DIGITS', 'byte_size(Digits) < 0']
-  }.freeze
+  TARGET = 'erx_winctl_fuzz'
+  STAND_INS = [].freeze
+  # Each run is under this deadline, and tools/erx gives the whole runner its own.
   DEADLINE_SECONDS = '300'
+  # Each verdict is matched with its opening brace so one is not read inside another.
+  SEEDS = [
+    Erx::FuzzSeed::Seed.new(name: 'winctl-line-bound', fault: 'the 1,024-byte bound dropped',
+                            from: 'byte_size(Bytes) =< ?ERX_WINDOWS_LINE_MAX', to: 'byte_size(Bytes) >= 0',
+                            verdict: '{disagrees_with_reference,'),
+    Erx::FuzzSeed::Seed.new(name: 'winctl-width-bound', fault: 'the 16,384-pixel width dropped',
+                            from: 'natural(Width, ?ERX_WINDOWS_SIDE_MAX)', to: 'natural(Width, ?MAX_OFFSET)',
+                            verdict: '{disagrees_with_reference,'),
+    Erx::FuzzSeed::Seed.new(name: 'winctl-height-bound', fault: 'the 16,384-pixel height dropped',
+                            from: 'natural(Height, ?ERX_WINDOWS_SIDE_MAX)', to: 'natural(Height, ?MAX_OFFSET)',
+                            verdict: '{disagrees_with_reference,'),
+    Erx::FuzzSeed::Seed.new(name: 'winctl-offset-bound', fault: "the offset's bound below 2^63 dropped",
+                            from: 'natural(Offset, ?MAX_OFFSET)', to: 'natural(Offset, 2 * ?MAX_OFFSET)',
+                            verdict: '{disagrees_with_reference,'),
+    Erx::FuzzSeed::Seed.new(name: 'winctl-rect-well-formed', fault: 'the well-formed rectangle check dropped',
+                            from: 'when X0 =< X1, Y0 =< Y1', to: 'when is_integer(X0)',
+                            verdict: '{disagrees_with_reference,'),
+    Erx::FuzzSeed::Seed.new(name: 'winctl-rect-count', fault: 'the 16-rectangle bound dropped',
+                            from: 'length(Acc) >= ?ERX_WINDOWS_PRESENT_RECTS', to: 'length(Acc) >= 64',
+                            verdict: '{disagrees_with_reference,'),
+    Erx::FuzzSeed::Seed.new(name: 'winctl-coord-max', fault: 'the top of the coordinate range dropped',
+                            from: 'Sign * Magnitude =< ?ERX_WINDOWS_COORD_MAX', to: 'is_integer(Magnitude)',
+                            verdict: '{disagrees_with_reference,'),
+    Erx::FuzzSeed::Seed.new(name: 'winctl-clip', fault: 'the clip to the buffer dropped',
+                            from: '[intersect(R, Buffer) || R <- Rects]', to: 'Rects',
+                            verdict: '{disagrees_with_reference,'),
+    Erx::FuzzSeed::Seed.new(name: 'winctl-digits', fault: 'the 19-digit bound dropped',
+                            from: 'byte_size(Digits) > ?MAX_DIGITS', to: 'byte_size(Digits) < 0',
+                            verdict: '{disagrees_with_reference,')
+  ].freeze
 
   module_function
 
   def run(seed:)
-    source = File.binread(MODULE_SOURCE)
-    output, status = fuzz(source, seed: seed)
-    abort(output) unless status.success? && output.match?(/^fuzz: \d+ rounds ok$/)
-    SEEDED.each do |check, (text, wrong)|
-      raise "no #{check} (#{text}) in #{MODULE_SOURCE}" unless source.include?(text)
-
-      output, status = fuzz(source.sub(text, wrong), seed: seed)
-      abort("a parser without #{check} passed:\n#{output}") if status.success? || !output.include?('disagrees_with_reference')
+    Erx::Generated.ensure(root: ROOT)
+    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT, stand_ins: STAND_INS)
+    output = Erx::FuzzSeed.prove(seeds: SEEDS, sources: closure.sources, passes: /^fuzz: \d+ rounds ok$/) do |planted|
+      fuzz(closure, planted, seed: seed)
     end
-    puts "erx_winctl:parse/1 agrees with its reference, and parsers without #{SEEDED.keys.join(' or ')} do not"
+    puts output[/^fuzz: .*$/]
+    puts "erx_winctl:parse/1 agrees with its reference, and #{SEEDS.size} seeded faults each fail their verdict"
   end
 
   # In a directory of its own, which also takes the crash dump of a failed round.
-  def fuzz(module_text, seed:)
+  def fuzz(closure, planted, seed:)
     Dir.mktmpdir('erx-winctl-fuzz') do |work|
-      module_path = File.join(work, 'erx_winctl.erl')
-      File.binwrite(module_path, module_text)
-      output, status = Open3.capture2e('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERLC'), '-I', ABI_INCLUDE, '-o', work, module_path, TARGET_SOURCE, stdin_data: '')
-      raise output unless status.success?
-
+      closure.compile(work: work, planted: planted)
       Open3.capture2e('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
-                      '-run', 'erx_winctl_fuzz', 'run', seed.to_s, '-s', 'init', 'stop', chdir: work, stdin_data: '')
+                      '-run', TARGET, 'run', seed.to_s, '-s', 'init', 'stop', chdir: work, stdin_data: '')
     end
   end
 end

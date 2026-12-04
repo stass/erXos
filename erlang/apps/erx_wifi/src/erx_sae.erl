@@ -195,6 +195,7 @@ frame(_Sae, _Frame, _Now) ->
 %% `keying` or `confirmed` is dropped.
 peer_commit(#{phase := committed, ssid := Ssid, own := Own} = Sae, Body) ->
     {Peer, Elements} = commit_fields(Body),
+    %% erx-seed: sae-reflection
     not reflects(Peer, Own) orelse throw({drop, sae_reflected}),
     Rejected = rejected_groups(Elements, Sae),
     Groups = [Group || <<Group:16/little>> <= Rejected],
@@ -247,6 +248,7 @@ rejected_groups(Elements, #{identifier := Id}) ->
 %% The extension element Ext at the front of Bytes, its body and what follows, or
 %% `none` and Bytes when another element or nothing is there.
 optional_element(Ext, <<?ERX_IEEE80211_EID_EXTENSION, Length, Ext, Rest/binary>>)
+  %% erx-seed: sae-extension-bound
   when Length >= 1, byte_size(Rest) >= Length - 1 ->
     <<Body:(Length - 1)/binary, After/binary>> = Rest,
     {Body, After};

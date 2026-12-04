@@ -238,6 +238,7 @@ sized(_Index, 0, _Width) ->
 sized(Index, Bits, Width) ->
     Lowest = Bits band -Bits,
     Log2 = log2(Lowest),
+    %% erx-seed: pcie-cfg-sizing-mask
     case contiguous(Bits, Lowest, Width) of
         false -> {error, {bar_mask, Index}};
         true -> {ok, Log2}
@@ -443,15 +444,18 @@ msi(Snapshot, At) ->
 msix(_Snapshot, none, _Bars) ->
     none;
 msix(Snapshot, At, Bars) ->
+    %% erx-seed: pcie-cfg-msix-structure
     fits(At, ?ERX_PCIE_MSIX_PBA + 4, msix),
     Control = read(Snapshot, At + ?ERX_PCIE_MSIX_CONTROL, 2, msix),
     Table = read(Snapshot, At + ?ERX_PCIE_MSIX_TABLE, 4, msix),
     Indicator = Table band ?ERX_PCIE_MSIX_BIR_MASK,
     Offset = Table band bnot ?ERX_PCIE_MSIX_BIR_MASK,
     Entries = bits(Control, ?ERX_PCIE_MSIX_CONTROL_TABLE_SIZE) + 1,
+    %% erx-seed: pcie-cfg-msix-bar
     check(Indicator < ?ERX_PCIE_NORMAL_BARS
           andalso maps:get(kind, lists:nth(Indicator + 1, Bars)) =:= memory,
           msix_table_bar),
+    %% erx-seed: pcie-cfg-msix-table-end
     check(Offset + Entries * ?ERX_PCIE_MSIX_ENTRY_SIZE =< 1 bsl 32,
           msix_table_offset),
     #{offset => At,

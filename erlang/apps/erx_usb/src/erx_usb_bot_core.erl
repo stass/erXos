@@ -332,6 +332,7 @@ A CSW judged against its CBW's Tag and Length (BOT 1.0, 6.3): `{good, Residue}` 
 """.
 -spec csw(binary(), non_neg_integer(), non_neg_integer()) ->
           {good | failed, non_neg_integer()} | phase_error | not_meaningful | invalid.
+%% erx-seed: usb-bot-csw-length
 csw(<<?ERX_USB_BOT_CSW_SIGNATURE:32/little, Tag:32/little, Residue:32/little, Status>>, Tag, Length) ->
     if
         Status =:= ?ERX_USB_BOT_STATUS_PHASE_ERROR -> phase_error;
@@ -348,6 +349,7 @@ The units Get Max LUN's answer names: its one byte, the highest unit's number, a
 usb_bot_lun_max; a STALL or any other failure, a malformed answer included, means one unit.
 """.
 -spec max_lun({ok, binary()} | {error, term()}) -> {ok, 1..16} | {error, {max_lun, byte()}}.
+%% erx-seed: usb-bot-max-lun
 max_lun({ok, <<Max>>}) when Max =< ?ERX_USB_BOT_LUN_MAX -> {ok, Max + 1};
 max_lun({ok, <<Max>>}) -> {error, {max_lun, Max}};
 max_lun(_StallOrFailure) -> {ok, 1}.
