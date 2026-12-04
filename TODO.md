@@ -79,18 +79,29 @@ goes to the document of the subsystem its component pointer names.
   `"selector": 1` is placed but never proven, and `header_probe.rb` formats an unchecked
   base. One row reader that both call, normalizing the selector and checking base, size
   and line as u64 address ranges, removes both copies.
-* [Medium] check-fuzz's Erlang drivers (tools/fuzz/erx_*.rb): 112 of the 114 still
-  plant their seeded faults by copying source text as anchors and list the modules and
-  include directories they compile by hand, so an edit to a guarded line or a new call
-  stops check-fuzz; `git grep -L FuzzWarm.closure -- 'tools/fuzz/erx_*.rb'` lists them.
-  Convert each as erx_bt_link.rb and erx_virtio_input_core.rb are: an
-  `%% erx-seed: NAME` marker above each guarded line, an `Erx::FuzzSeed::Seed` whose
-  `from` is the smallest text of that line the fault changes and whose verdict keeps
-  its opening brace, `Erx::FuzzSeed.prove` running the clean and planted runs, and
-  `Erx::FuzzWarm.closure` naming only the fuzz module and any host stand-in
-  (test/erlang/host_*, stand_in, erx_pkg_stubs). A fault that spans lines is restated
-  on one; one in a generated module, or a driver whose target is not an Erlang module
-  of the tree, stays as it is. When none is left, `FuzzWarm.compile` becomes private.
+* [Medium] check-fuzz's Erlang drivers (tools/fuzz/erx_*.rb): 30 of the 114 still
+  plant their seeded faults by copying source text as anchors or list the modules they
+  compile by hand, so an edit to a guarded line or a new call stops check-fuzz;
+  `git grep -L FuzzWarm.closure -- 'tools/fuzz/erx_*.rb'` lists them. Those whose target
+  is generated, C or TypeScript stay as they are. The Erlang ones (fat, file_remote,
+  erofs, f2fs with its 63 seeds, quotes, manifest among them) are converted as
+  erx_bt_link.rb is: an `%% erx-seed: NAME` marker above each guarded line, an
+  `Erx::FuzzSeed::Seed`, `Erx::FuzzSeed.prove`, and `Erx::FuzzWarm.closure` naming only
+  the fuzz module, its host stand-ins and any module it calls through a variable
+  (`extra:`). The closure finds erXos's preloaded modules and OTP's kernel headers
+  itself, so file_remote and erofs name no include directory. erx_manifest's planted
+  run fails by disagreeing with the C reader, which the driver computes: its prove
+  block returns that comparison as the run's status. quotes' example sources join the
+  closure only through a stand-in or a source glob of the closure. When none is
+  left, `FuzzWarm.compile` becomes private.
+* [Low] rc.conf bound (erlang/apps/erx_starter/src/erx_start_table.erl): the
+  rc_conf fuzz seeds guard ?ERX_START_RC_CONF_MAX at parse_rc_conf and at set's input
+  and result, and erx_start_table_test.rb's seeded fault guards read_answered's; no
+  test guards rc_conf_limit/0, the byte cap erx_starter_rc:read_file reads rc.conf
+  with (erx_starter_rc.erl:113). A cap raised past the bound passes every test, since
+  the table still refuses the longer text, so what is lost is only the read's memory
+  bound. A seeded fault in erx_start_table_test.rb that raises it, caught by a test
+  that the reader stops at the bound plus one byte, would guard it.
 * [Low] erx-virtio-input-core fuzz (tools/fuzz/erx_virtio_input_core.rb): the wheel
   fault is caught as `out_of_bounds` or as `disagrees_with_reference`, by seed, since the
   target checks bounds each step and the reference only at the stream's end, so its seed

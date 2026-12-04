@@ -6,7 +6,6 @@ require 'minitest/autorun'
 require 'open3'
 require 'tmpdir'
 require_relative '../fixtures/erlang_build'
-require_relative '../../tools/fuzz/erx_clock_facet'
 
 # Runs the clock service's EUnit cases (docs/design-time.md, "Verification and
 # testing", decide, restart, the approximate start and facet decode):
@@ -101,15 +100,6 @@ class ErxClockTest < Minitest::Test
         refute status.success?, "#{fault.name}: the cases passed with it:\n#{output}"
         assert_match(/Failed: [1-9]/, output, fault.name)
       end
-    end
-  end
-
-  # The fuzz target's seeded faults run only at the milestone gate; their texts are
-  # checked here, at every landing, so an edit of the decoder updates them too.
-  def test_fuzz_seeds_still_name_the_decoder
-    text = File.read(File.join(ROOT, FACET))
-    ErxClockFacetFuzz::SEEDS.each do |fault|
-      assert_equal 1, text.scan(fault.from).size, "fuzz seed #{fault.name}: its text must occur once in #{FACET}"
     end
   end
 

@@ -6,7 +6,6 @@ require 'minitest/autorun'
 require 'open3'
 require 'tmpdir'
 require_relative '../fixtures/erlang_build'
-require_relative '../../tools/fuzz/erx_login_facet'
 
 # Runs test/erlang/erx_login_core_tests.erl, the login service's core against
 # docs/design-login.md's table of an owner's states, and test/erlang/erx_login_tests.erl,
@@ -75,13 +74,6 @@ class ErxLoginTest < Minitest::Test
       # failure's location.
       name = Regexp.escape(seed.catching_case)
       assert_match(/#{name}[^\n]*\*failed\*|\*failed\*\s*\nin function [^\n]*#{name}/, output, seed.fault)
-    end
-  end
-
-  def test_fuzz_seeds_still_name_the_facet
-    text = File.read(File.join(ErlangBuild::ROOT, ErxLoginFacetFuzz::FACET))
-    ErxLoginFacetFuzz::SEEDS.each do |fault|
-      assert_equal 1, text.scan(fault.from).size, "fuzz seed #{fault.name}: its text must occur once"
     end
   end
 

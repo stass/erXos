@@ -6,7 +6,6 @@ require 'minitest/autorun'
 require 'open3'
 require 'tmpdir'
 require_relative '../fixtures/erlang_build'
-require_relative '../../tools/fuzz/erx_ble_facet'
 
 # Runs test/erlang/erx_ble_facet_tests.erl, the cases of the ble facet, erx_ble_facet, in
 # front of the real registry, erx_gatt_srv, and of its mint below erx_bt_top
@@ -58,13 +57,6 @@ class ErxBleFacetTest < Minitest::Test
       refute status.success?, "#{seed.fault}: the cases passed"
       assert_match(/#{Regexp.escape(seed.catching_case)}(?:(?!erx_ble_facet_tests: ).)*?\*failed\*/m,
                    output, seed.fault)
-    end
-  end
-
-  def test_fuzz_seeds_still_name_the_facet
-    text = File.read(File.join(ErlangBuild::ROOT, FACET))
-    ErxBleFacetFuzz::SEEDS.each do |fault|
-      assert_equal 1, text.scan(fault.from).size, "fuzz seed #{fault.name}: its text must occur once in #{FACET}"
     end
   end
 
