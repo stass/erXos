@@ -896,7 +896,7 @@ background:
 
 | Boot | Cells |
 | --- | --- |
-| the native bench image, QEMU `virt` under HVF, four CPUs | `nullcall`: `root-same-space` and `root-cross-space` on the service's CPU, and `kernel`; `vm`: `reserve`, `commit`, `touch`, `protect`, `decommit` and `release` of one page, from a test task; `wake`: `wake-same-cpu`, `wake-cross-cpu` and `trigger-take` on one CPU, and `park-deadline` on one CPU, idle, for 2 s; `sched`: `share-equal` with four spinners on the last CPU, three 1 s windows |
+| the native bench image, QEMU `virt` under HVF, four CPUs | `nullcall`: `root-same-space` and `root-cross-space` on the service's CPU, and `kernel`; `vm`: `reserve`, `commit`, `touch`, `protect`, `decommit` and `release` of one page, from a test task; `wake`: `wake-same-cpu` and `wake-cross-cpu`, `trigger-take` on one CPU and across CPUs, and `park-deadline` on one CPU, idle, for 2 s; `sched`: `share-equal` with four spinners on the last CPU, three 1 s windows |
 | the same image in deterministic mode | `nullcall`'s two root cells and `vm`'s one-page `commit` and `protect`, 1,000 samples each |
 | the `xdomain` bench image, under HVF | `xdomain`: `local-rtt` and `xdomain-pingpong`; `wake`: `erlang-timer` at `normal`, idle, for 2 s |
 | [Linux's Erlang guest](#linuxs-erlang-guest), under HVF, one CPU | `xdomain`: `local-rtt` and `xdomain-pingpong` on stock OTP, recorded as Linux's. Its suite cell, `hvf-1cpu-linux-erlang-xdomain`, is `not_run`, the reason in the suite's notes, when the oracle's install export or Linux's fetched pins are missing |
@@ -4567,7 +4567,7 @@ it.
 | --- | --- | --- | --- |
 | `park-deadline` | an executor of the root's group parks with deadline k of the phase sweep ([Profiles](#profiles)) and stamps its return | `ERX_ETIMEDOUT`, not before its deadline | periodic, on the root service's CPU and on another |
 | `wake-same-cpu`, `wake-cross-cpu` | thread B parks with a deadline 1 s away; thread A, on B's CPU or another, sees B parked (`native_irq`'s handshake), stamps, calls `erx_executor_wake` for B's slot, and blocks; B stamps its return | B's park returns `ERX_OK`; a return of `ERX_ETIMEDOUT` is a lost wake | fast |
-| `trigger-take` | a thread stamps and fires a doorbell bound to the root's group with `erx_irq_trigger`; the parked executor's take returns its label and it stamps | the label the bind gave, once per fire | fast, same CPU and across CPUs |
+| `trigger-take` | a thread stamps and fires a doorbell bound to the root's group with `erx_irq_trigger`; the parked executor's take returns its label and it stamps; across CPUs the thread is a test task's, on the root's CPU, holding the doorbell, passed to it with its trigger right alone, and a page it shares with the root, so its ring crosses spaces as a doorbell between two domains does, and the two cells differ in the space as well as the CPU | the label the bind gave, once per fire | fast, same CPU and across CPUs |
 | `erlang-timer` | in an image with ERTS (the `xdomain` bench image at the landing gate), a process at `normal` and one at `high` each take a timer with an absolute deadline every millisecond (`erlang:start_timer/4` with `{abs, true}`) and stamp its message's receipt; ERTS's absolute deadlines are whole milliseconds, so this cell takes no phase sweep (`sweep: false`) and its lateness includes ERTS's own rounding; a message more than 1 s past its deadline is a lost wake | one message per deadline, none before it | periodic, placement `runtime` |
 | `gpio-edge` | the analyser's stimulus edge to the responder's response edge | a response for every stimulus | periodic, the Raspberry Pi 4 only |
 
@@ -4588,7 +4588,7 @@ the watch list's item on a doorbell from ring to wake.
 **What it needs.** A native bench guest, `test/guest/native_bench/`,
 whose root reuses `native_irq`'s park handshake and holder, and, for the
 full matrix's loaded cells, launches `native_task`'s program
-(`test/guest/native_task/program.c`) for their spinners; the guest C library of
+(`test/guest/native_task/program.c`) for their spinners, and its own ringing task (`test/guest/native_bench/wake_task.c`) for `trigger-take` across CPUs; the guest C library of
 `test/guest/bench/` (calibration, histogram, the `BENCH` line); an
 Erlang module `bench/erx_wake_bench.erl` typed into the image's shell
 as `g3` types its beam; the responders and the analyser's

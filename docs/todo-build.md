@@ -34,12 +34,12 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 * [High] benchmarks, `wake` ([design-bench.md](design-bench.md#1-wake-how-late-a-waiting-thread-runs)): the
   guest library of `test/guest/bench/` and the native bench guest `test/guest/native_bench/` with its runner
   `tools/lib/erx/native_bench.rb` exist: its root times `park-deadline`, the two wake handshakes and
-  `trigger-take` on two executors of its group and prints their `BENCH` lines and the `CLOCK` line, and its
+  `trigger-take` on two executors of its group, across CPUs rung by a task of its own, and prints their `BENCH` lines and the `CLOCK` line, and its
   build with `ERX_BENCH_SEED_LOST_WAKE` skips one wake; the `bench` suite boots and records the first, and
   `make check-native-seeds` fails unless the second loses its wake; `bench/erx_wake_bench.erl` times `erlang-timer` in the
   `xdomain` bench image. The native wake guest's build with `ERX_BENCH_SEED_TRIGGER_REQUEST` (the doorbell's root round trip) is
   not in `NativeBench::GUESTS`, since its fault shows only against an unseeded boot, which only a sensitivity run of the `bench` suite pairs; it prints no count of its executions.
-  Still to build: the cross-CPU `trigger-take` cell, and the load cells, whose
+  Still to build: the load cells, whose
   spinners are `native_task`'s program in new modes, which the landing matrix does not run yet.
 * [Medium] benchmarks, the landing run's record (`tools/lib/erx/native_bench.rb` `Landing`,
   `tools/lib/erx/bench_record.rb`): a `not_run` or `rejected` cell the host makes carries zero counts and batch 1,

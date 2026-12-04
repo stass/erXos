@@ -74,8 +74,9 @@ module Erx
     GUESTS = {
       # share-equal's spinners are native_task's MODE_SHARE.
       'sched' => Guest.new(root: %w[sched.c], task: [], seeds: [].freeze),
-      # The root skips one wake: wake-same-cpu fails with a lost wake.
-      'wake' => Guest.new(root: %w[wake.c], task: [], seeds: [
+      # The root skips one wake: wake-same-cpu fails with a lost wake. The task rings the
+      # doorbell for trigger-take across CPUs.
+      'wake' => Guest.new(root: %w[wake.c wake_ring.c nullcall_time.c], task: %w[wake_task.c wake_ring.c nullcall_time.c], seeds: [
         Seed.new(name: 'lost wake', root_flags: ['-DERX_BENCH_SEED_LOST_WAKE'], task_flags: [],
                  caught: ->(cells) { failed(cells, 'wake-same-cpu').any? { |cell| cell.counts.fetch('lost').positive? } })
       ].freeze),

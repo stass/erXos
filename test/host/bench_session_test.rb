@@ -112,7 +112,7 @@ class BenchSessionTest < Minitest::Test
     guests = [Guest.new('erxos'), Guest.new('linux')]
     plan = Session.plan(wake, systems: %w[erxos linux], guests: guests)
     steps = plan.steps.map { |step| [step.round, step.system, step.boot, step.cpus, step.cells.map(&:operation)] }
-    erxos = %w[wake-same-cpu wake-cross-cpu trigger-take park-deadline]
+    erxos = %w[wake-same-cpu wake-cross-cpu trigger-take trigger-take park-deadline]
     linux = %w[wake-same-cpu wake-cross-cpu park-deadline]
     assert_equal [[0, 'erxos', 'native', 1, erxos], [0, 'erxos', 'native', 4, erxos],
                   [0, 'linux', 'native', 1, linux], [0, 'linux', 'native', 4, linux]], steps

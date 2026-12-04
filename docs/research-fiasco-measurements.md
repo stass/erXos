@@ -2,8 +2,9 @@
 
 A point-in-time record of two measurements of
 [design-fiasco.md](design-fiasco.md#measurements) taken on QEMU `virt`:
-the doorbell from ring to wake on one CPU, before and after the direct
-trigger, and the null request. Taken 2026-12-04. The section "Not
+the doorbell from ring to wake on one CPU and across CPUs between two
+spaces, before and after the direct trigger, and the null request. Taken
+2026-12-04. The section "Not
 measured here" lists the rest of that list.
 
 ## Conditions
@@ -80,6 +81,57 @@ seeded 4-CPU boot's `wake-cross-cpu`, which the seed does not touch, was
 41,333 ns at the median against 7,583 ns unseeded, so its higher p99 is
 most likely load.
 
+## A doorbell from ring to wake, across CPUs and between two spaces
+
+Taken 2026-12-04 from 10:14 to 10:17 PST, after the sections above, on
+the same host, QEMU and compiler, with `erx.trace=0` and the same profile
+sizes. The host's one-minute load average was 23.09, 19.57 and 17.52 at
+the starts of the three runs. Baseline: erXos `da0354720` with the
+cross-CPU `trigger-take` cell of this change; raw data in the history
+repository, commit `3cf4461`: the session records
+`bench/qemu-hvf-Mac15,9-1cpu-erxos/20261204T181536Z-*` and
+`bench/qemu-hvf-Mac15,9-4cpu-erxos/20261204T181552Z-*`, and the two
+single boots, their runner and the diff they ran (the first runs, of the code before review, in its `superseded/`) in
+`bench/2026-12-04-doorbell-cross/`.
+
+Workload: `trigger-take` across CPUs
+(`test/guest/native_bench/wake_task.c`). The ringer is a test task on
+CPU 0, another space than the root's, holding only the doorbell, passed
+to it with `erx_cap_pass` and the trigger right alone, as the domain
+library passes a connection's bells (`liberx/system/dom_core.c`). The
+taker is an executor of the root's group parked on the last CPU. For each
+sample the root waits until the executor is parked, tells the task to
+ring, the task stamps and rings, and the executor stamps its take's
+return. The two stamps are corrected by the calibration of CPU 0 against
+the last CPU that `wake-cross-cpu` shares, taken before it and after
+`trigger-take`, and each cell's uncertainty is half that calibration's
+width, at most 83.3 ns (two ticks) in these boots. 10,000 samples after 1,000 of warm-up; 4 CPUs only, since a 1-CPU
+boot has no other CPU and reports the cell unsupported.
+
+*After* is the direct trigger. *Before* is the same image built with
+`-DERX_BENCH_SEED_TRIGGER_REQUEST` in the root and the task alike: each
+ring first makes nullcall's refused request to the root, from the task's
+space, and then triggers. It is the model of the section above, with its
+round trip now cross-space, as the service path's was; its other two
+differences from the service path stand.
+
+| Build | Boot | p50 | p99 | `wake-cross-cpu` p50 in the same boot |
+| --- | --- | --- | --- | --- |
+| after, direct trigger | single boot | 11,500.0 ns | 66,666.7 ns | 9,750.0 ns |
+| after, direct trigger | `tools/erx bench wake` session | 18,625.0 ns | 469,291.7 ns | 19,458.3 ns |
+| before (model), root round trip and trigger | single boot | 10,666.7 ns | 19,666.7 ns | 9,416.7 ns |
+
+Across CPUs, a ring costs what waking a parked thread on another CPU
+costs under HVF, 9 to 20 us at the median here: `wake-cross-cpu`, which
+no ring or task touches, moves by as much between boots as `trigger-take`
+does. The root round trip the direct trigger saves, a few hundred
+nanoseconds, is inside that spread, so these boots do not separate before
+from after across CPUs (the before's median is even the lower); on one CPU they do (the section above). The p99s
+follow the host's load, not the build. The same boots' `trigger-take` on
+one CPU repeated the section above: 333.3 ns at the median after, 541.7
+ns before. The session's Erlang boot did not run (the worktree's oracle
+had no completed build); only its `erlang-timer` cell is missing.
+
 ## A service round trip: the null request
 
 Workload: `tools/erx bench nullcall --systems erxos`, a request the root's
@@ -103,8 +155,6 @@ with the same-CPU rows.
 
 Each has an item in [todo-performance.md](todo-performance.md):
 
-* the doorbell across CPUs: the wake guest has no cross-CPU
-  `trigger-take` cell;
 * a connection's setup by the domain library: no `tools/erx bench`
   workload times it;
 * the boot with parks in place of spinning, `+sbwt none` against

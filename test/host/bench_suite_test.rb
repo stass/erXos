@@ -58,7 +58,7 @@ class BenchSuiteTest < Minitest::Test
 
   def test_the_wake_landing_cells_follow_the_matrix
     landing = Suite.benchmarks.fetch('wake').landing
-    assert_equal %w[park-deadline trigger-take wake-cross-cpu wake-same-cpu], landing.fetch('native').map(&:operation).sort
+    assert_equal %w[park-deadline trigger-take trigger-take wake-cross-cpu wake-same-cpu], landing.fetch('native').map(&:operation).sort
     assert_equal %w[erlang-timer], landing.fetch('xdomain').map(&:operation)
   end
 

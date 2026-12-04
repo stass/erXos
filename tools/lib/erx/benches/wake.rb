@@ -36,6 +36,7 @@ Erx::BenchSuite.declare_benchmark(
       cell.new(operation: 'wake-same-cpu', load: 'idle', placement: 'same-cpu', parameters: {}),
       cell.new(operation: 'wake-cross-cpu', load: 'idle', placement: 'cross-cpu', parameters: {}),
       cell.new(operation: 'trigger-take', load: 'idle', placement: 'same-cpu', parameters: {}),
+      cell.new(operation: 'trigger-take', load: 'idle', placement: 'cross-cpu', parameters: {}),
       cell.new(operation: 'park-deadline', load: 'idle', placement: 'service-cpu', parameters: {})
     ],
     'xdomain' => [
