@@ -1608,14 +1608,16 @@ manifest's manufacturer. Nothing in erXos reads it beyond splitting it
 into records. The image's notices carry the license's text, which the
 license does not ask for, so a recipient reads the terms the file comes
 under. QEMU `virt`'s manifests name no patch, so the QEMU images and
-the browser demo carry none. The license is accepted for this one file
+the browser demo carry none. The license is accepted for this file and
+the WiFi chip's three, each at its own path
 ([Decisions](#decisions), 4;
 [design.md](design.md#licenses-and-notices)). The license is recorded
 with the pinned file and accepted automatically, as FreeBSD's ports
 accept a vendor firmware's license (`net/wifi-firmware-kmod/Makefile.inc`
 line 20, `LICENSE_PERMS` with `auto-accept`;
-[design-wifi.md](design-wifi.md#sources)): mirroring and packaging the
-file are allowed, selling it is not.
+[design-wifi.md](design-wifi.md#sources)), a handling rule erXos
+adopts: its tokens let the file and the packages that carry it be
+mirrored, and not sold.
 
 Both pins are `file` sources of `deps.lock`, status `permanent`, each
 with the SHA-256 of [Sources](#sources): `cypress-bt-bcm4345c0`, file
@@ -4855,9 +4857,11 @@ list ([todo-performance.md](todo-performance.md)):
    peer's first ATT PDU without it (probes B-P3 and B-P4). The file
    ships unmodified, in `erx_bt`'s `priv` directory of the Pi 4's
    images only, under Cypress's Wireless Connectivity Devices Driver
-   End User License Agreement, which is accepted for this one file:
+   End User License Agreement, which is accepted for this file and the
+   WiFi chip's three:
    the dependency table of [design.md](design.md) lists it, and the
-   image license check admits that license for that file and no
+   image license check admits that license for those files, each at its
+   own path, and no
    other ("The Pi 4's patch and its license" in
    [The bring-up](#the-bring-up)). The cost is some eleven seconds of
    every bring-up at 115200 baud, on the watch list

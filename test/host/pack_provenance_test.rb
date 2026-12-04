@@ -577,7 +577,7 @@ class PackProvenanceTest < Minitest::Test
   end
 
   # Each of the Pi 4's WiFi files enters every build kind under Cypress's driver license at
-  # its own path alone; another license on it, or one file under another's path, is refused
+  # its own path alone; another license on it, or another file of its directory, is refused
   # (LicenseCheck::WIFI_FIRMWARE, WIFI_CLM, WIFI_NVRAM).
   def test_the_wifi_files_enter_under_their_license_at_their_paths_alone
     files = { 'cypress-wifi-cyfmac43455-firmware' => 'cyfmac43455-sdio-standard.bin',

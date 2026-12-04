@@ -279,7 +279,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   the Pi 4's images pack `BCM4345C0.hcd` into `erx_bt`'s `priv` from its `deps.lock` pin, tested on the host against
   a stand-in file only; no board run has loaded the patch, so whether the controller takes it in the mode every
   reset boots, and advertises after it, is unverified. A Pi 4 image builds only on a host whose fetch step has
-  fetched the pin, and that fetch accepts Cypress's driver license on that host.
+  fetched the pin; Cypress's driver license is recorded with it and accepted automatically.
 * [Medium] bluetooth, the line's service side (docs/design-bluetooth.md "The controller's line"): the keeper, `erx_line`,
   serves its tree's grants as the system domain's `line` service (`erx_facet:serve/2`, with its seeded fault in
   `test/host/erx_line_test.rb`), under the development manifest's `service line`, ungranted; the line grant's device is a

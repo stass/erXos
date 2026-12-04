@@ -156,7 +156,7 @@ end
     end
   end
 
-  # Seeded fault: the minimal image, a file of the same directory that the pin does not
+  # The minimal image, a file of the same directory that the pin does not
   # name, is refused rather than packed under the standard image's pin.
   def test_a_wifi_firmware_other_than_the_pinned_one_is_refused
     named = Erx::PrivFiles.named([['-erx_wifi', 'firmware', "'cyfmac43455-sdio-minimal.bin'"]])

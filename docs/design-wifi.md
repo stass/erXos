@@ -1011,16 +1011,17 @@ under that name, with no directory part, and the chip process reads
 each with `file:read_file/1` from `code:priv_dir(erx_wifi)` at
 bring-up. The pins are firmware-nonfree's at `b1833f18`
 ([Sources](#sources)), under Cypress's driver license,
-`LicenseRef-Cypress-driver`: the `binary-redist-Cypress` stanza of
-firmware-nonfree's `copyright` (from line 2139) is word for word the
+`LicenseRef-Cypress-driver`: `copyright` puts every
+`debian/added-firmware/*/*43455*` file under `binary-redist-Cypress`
+(lines 597-599), whose stanza (from line 2139) is word for word the
 text of the Bluetooth patch's `LICENCE.cypress`, so that pin,
 `cypress-bt-license`, is the files' notice too
 ([design-bluetooth.md](design-bluetooth.md#the-bring-up)). The license
 is recorded with the pinned files and accepted automatically, as
 FreeBSD's ports accept a vendor firmware's license
 (`net/wifi-firmware-kmod/Makefile.inc` line 20, `LICENSE_PERMS` with
-`auto-accept`): mirroring and packaging the files are allowed, selling
-them is not. A row that
+`auto-accept`), a handling rule erXos adopts: its tokens let the files
+and the packages that carry them be mirrored, and not sold. A row that
 names no firmware, as an image without the WiFi domain's files has, is
 a defined state, not a failure: the bring-up stops once the chip is
 identified, after W0's line `CYW43455 rev N`, the station reports the

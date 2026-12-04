@@ -194,6 +194,12 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Bugs by subsystem
 
+* [Medium] WiFi, the firmware files on the board (`erlang/apps/erx_wifi/src/erx_bwfm.erl`,
+  `config/manifest/raspi4b-development.txt`; docs/design-wifi.md "The chip", "The files"):
+  the Pi 4 images pack the CYW43455 firmware, NVRAM text and CLM blob from their `deps.lock`
+  pins, tested on the host against stand-in files only; no board run has loaded them, so the
+  bring-up past the chip identity, the CLM download and the chip address answer (F17) are
+  unverified. Every Pi 4 image build needs the three pins fetched, as the Bluetooth patch.
 * [Medium] network, Pi 4 Ethernet MDIO (`erlang/apps/erx_net/erxos/erx_mdio.erl`): `poll/3` decides
   each poll of the command register, up to 1,000 polls 10 us apart as FreeBSD does (`if_genet.c:1669,
   1684-1692`), but an Erlang timer cannot sleep 10 us, so `erx_genet` spins on the monotonic clock between

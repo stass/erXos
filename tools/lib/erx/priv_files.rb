@@ -8,7 +8,8 @@ require_relative 'manifest'
 module Erx
   # Third-party data files an application reads from its own priv/ directory, which an
   # image carries only when its manifest names them (docs/design-bluetooth.md, "The
-  # bring-up"; docs/design-wifi.md, "The chip"; docs/design.md, "Licenses and notices"). Each kind of file is a row of
+  # bring-up"; docs/design-wifi.md, "The chip"; docs/design.md, "Licenses and notices").
+  # Each kind of file is a row of
   # TABLE: the application, the application key of a domain row's arguments whose value
   # names the file (`-erx_bt patch 'BCM4345C0.hcd'`), the deps.lock file source that pins
   # it and the one that pins its license's text. The file packed is the one the fetch step
