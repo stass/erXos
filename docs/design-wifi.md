@@ -3740,7 +3740,9 @@ code under test ran.
   device name holds escape bytes written as its tag alone, since without
   `-v` no element's text is written. Seeded: an SSID printed raw; a WPS
   element's body written after its tag; `scan` written for a session without the tree; a column
-  wider than its format.
+  wider than its format. A station that never answers `scan` is an outcome unknown with
+  status 1 once the write's deadline, past `wifi_scan_ms`, runs out; seeded: the write
+  without a deadline.
 * **`erx_wpa_conf`**: the subset parsed, left-out keys read from the
   default block, every refusal with its line, `psk` refused as
   `secret_in_file`, SAE with `ieee80211w=0` and `NONE` beside another AKM

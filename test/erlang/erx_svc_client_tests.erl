@@ -322,5 +322,7 @@ a_bound_past_the_interfaces_limits_is_refused_test() ->
                      erx_svc_client:read(?MODULE, <<"app">>, <<"status">>, 64, infinity)),
         ?assertError(function_clause,
                      erx_svc_client:command(?MODULE, <<"app">>, <<"ping">>, infinity)),
+        ?assertError(function_clause,
+                     erx_svc_client:command(?MODULE, <<"app">>, <<"ping">>, 16#100000000)),
         ?assertEqual([], settled(opens))
     end).

@@ -51,13 +51,17 @@ are other errnos (docs/design-app-trees.md, "Reading with a deadline").
 -type name() :: binary().
 -doc "A relative path within a service's tree.".
 -type file() :: binary().
+%% The longest wait `receive ... after` takes; a longer one would fail only after the
+%% writer was spawned, so it is refused first.
+-define(COMMAND_WAIT_LIMIT, 16#FFFFFFFF).
+
 -doc "Milliseconds a read may wait, at most `svc_wait_max`.".
 -type deadline() :: 0..?ERX_SVC_WAIT_MAX.
--doc "Milliseconds a command may wait: finite, as long as the operation it starts.".
--type command_deadline() :: non_neg_integer().
+-doc "Milliseconds a command may wait: as long as the operation it starts, within what `receive ... after` takes.".
+-type command_deadline() :: 0..?COMMAND_WAIT_LIMIT.
 
 -define(DEADLINE(D), is_integer(D), D >= 0, D =< ?ERX_SVC_WAIT_MAX).
--define(COMMAND_DEADLINE(D), is_integer(D), D >= 0).
+-define(COMMAND_DEADLINE(D), is_integer(D), D >= 0, D =< ?COMMAND_WAIT_LIMIT).
 
 %%% The calls
 

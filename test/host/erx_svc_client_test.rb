@@ -35,7 +35,9 @@ class ErxSvcClientTest < Minitest::Test
      'a_hung_server_times_out_at_the_deadline_test'],
     ['does not link the reader to its caller', '[link, monitor]', '[monitor]',
      'the_callers_end_ends_the_reader_test'],
-    ['takes no bound on Deadline', 'D =< ?ERX_SVC_WAIT_MAX', 'true',
+    ['takes no bound on a read\'s Deadline', 'D =< ?ERX_SVC_WAIT_MAX', 'true',
+     'a_bound_past_the_interfaces_limits_is_refused_test'],
+    ['takes no bound on a command\'s Deadline', 'D =< ?COMMAND_WAIT_LIMIT', 'true',
      'a_bound_past_the_interfaces_limits_is_refused_test'],
     ['writes a line past svc_ctl_max', 'byte_size(Line) > ?ERX_SVC_CTL_MAX', 'false',
      'a_line_past_svc_ctl_max_is_refused_unwritten_test']

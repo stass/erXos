@@ -171,9 +171,9 @@ scan(Command) ->
 %% A station that answers Answer.
 answers(Answer) -> fun(_Wait) -> Answer end.
 
-%% A station that never answers, on a virtual clock: a finite wait runs out at once and
-%% the client answers `unknown`, as erx_svc_client:command/3 does at its deadline; a wait
-%% without one would never end, so the case fails instead of waiting.
+%% A station that never answers, as the command sees it: a finite wait ends in `unknown`,
+%% as erx_svc_client:command/3 answers at its deadline (erx_svc_client_tests time that
+%% out); a wait without a deadline would never end, so the case fails instead.
 never_answers(Wait) when is_integer(Wait) -> unknown;
 never_answers(Wait) -> error({waits_forever, Wait}).
 
