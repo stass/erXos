@@ -678,7 +678,7 @@ limits wifi
   grant @share.wifi
   spaces none
   lane 4096
-  connections 2
+  connections 3
   crash 0
   flags none
   runtime_limits @runtime_limits.wifi

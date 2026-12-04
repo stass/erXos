@@ -174,13 +174,16 @@ limits storage
   threads 32
   objects 32
   mappings 32
+# The network domain's limits. Its connections quota holds what property 20 of
+# docs/design-system.md counts on the board that joins it to the most domains, the
+# Raspberry Pi 4, where the WiFi domain holds the wlan0 facet it serves.
 limits network
   memory 37748736
   outer 1048576
   grant @share.users
   spaces none
   lane 65536
-  connections 7
+  connections 8
   crash 0
   flags none
   runtime_limits @runtime_limits.network
