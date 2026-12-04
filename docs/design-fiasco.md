@@ -5549,7 +5549,10 @@ QEMU version, compiler, flags, workload and baseline recorded as CLAUDE.md requi
   ([The release's Fiasco build](#the-releases-fiasco-build), FD32;
   [todo-performance.md](todo-performance.md));
 * **a connection's setup** by the domain library: its creations, placements and maps, since they
-  move through domain factories;
+  move through domain factories: six creations, two binds and six placements in two passes, 10 root
+  requests, and no map, since each party maps its sides itself; a disconnect, two destroys and six
+  closes, 8 requests, each figure a ceiling its cell counts
+  ([design-bench.md](design-bench.md#6-connect-a-connections-setup-by-the-domain-library));
 * **the urgent scheduler's receipts**, on the Raspberry Pi 4: from Fiasco's interrupt entry to the
   driver's process in each cell of the interrupt measurement, with each cell's longest
   ([Verification](#verification)), the cost of a wake of the urgent scheduler by another

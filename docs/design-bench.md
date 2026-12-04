@@ -44,7 +44,7 @@ Decisions every reader needs:
   inside any worktree of the erXos repository or in a repository that is not
   separate from it.
 * **The landing gate measures; it does not judge speed.** A `bench` QEMU
-  suite runs a fixed landing matrix of the five benchmarks in three boots
+  suite runs a fixed landing matrix of the six benchmarks in three boots
   the gate can reuse, and reports each against the newest recorded
   baseline. A cell fails for a hard limit, a wrong answer or a benchmark
   that did not run in full; a passing suite says the benchmarks ran, not
@@ -896,7 +896,7 @@ background:
 
 | Boot | Cells |
 | --- | --- |
-| the native bench image, QEMU `virt` under HVF, four CPUs | `nullcall`: `root-same-space` and `root-cross-space` on the service's CPU, and `kernel`; `vm`: `reserve`, `commit`, `touch`, `protect`, `decommit` and `release` of one page, from a test task; `wake`: `wake-same-cpu` and `wake-cross-cpu`, `trigger-take` on one CPU and across CPUs, and `park-deadline` on one CPU, idle, for 2 s; `sched`: `share-equal` with four spinners on the last CPU, three 1 s windows |
+| the native bench image, QEMU `virt` under HVF, four CPUs | `nullcall`: `root-same-space` and `root-cross-space` on the service's CPU, and `kernel`; `vm`: `reserve`, `commit`, `touch`, `protect`, `decommit` and `release` of one page, from a test task; `wake`: `wake-same-cpu` and `wake-cross-cpu`, `trigger-take` on one CPU and across CPUs, and `park-deadline` on one CPU, idle, for 2 s; `sched`: `share-equal` with four spinners on the last CPU, three 1 s windows; `connect`: `connect` and `disconnect` on the service's CPU, each counted against its figure |
 | the same image in deterministic mode | `nullcall`'s two root cells and `vm`'s one-page `commit` and `protect`, 1,000 samples each |
 | the `xdomain` bench image, under HVF | `xdomain`: `local-rtt` and `xdomain-pingpong`; `wake`: `erlang-timer` at `normal`, idle, for 2 s |
 | [Linux's Erlang guest](#linuxs-erlang-guest), under HVF, one CPU | `xdomain`: `local-rtt` and `xdomain-pingpong` on stock OTP, recorded as Linux's. Its suite cell, `hvf-1cpu-linux-erlang-xdomain`, is `not_run`, the reason in the suite's notes, when the oracle's install export or Linux's fetched pins are missing |
@@ -4557,7 +4557,8 @@ row reached the handler and the pipe row did not.
 ## The first five benchmarks
 
 IPC, the scheduler and memory come first. The order follows the failures
-each catches, most damaging first. Each has cells in the landing matrix
+each catches, most damaging first; `connect`, the cost of a connection
+between two domains on Fiasco, follows them. Each has cells in the landing matrix
 ([The gates](#the-gates)), and its full form runs at the gates that name
 it.
 
@@ -4803,6 +4804,57 @@ rule of [the one clock](#the-one-clock) the C guests follow too. The
 `CLOCK` line's rounding of a timed wait is 1 ms, the resolution of
 ERTS's timers. No Erlang cell stamps across CPUs, so the line
 calibrates no pair and its cycles per tick are `unknown`.
+
+### 6. `connect`: a connection's setup by the domain library
+
+| Operation | Exact act | Correct result | Profile |
+| --- | --- | --- | --- |
+| `connect` | the root's domain library joins two domains it created and never started with `erx_dom_lib_connect`, a lane of `ERX_LANE_MIN` each way and no pixel area, stamped around the call on the root's thread | `ERX_OK`, each party given its side, the peer side and the peer bell, in at most 10 root requests | expensive, on the service's CPU |
+| `disconnect` | `erx_dom_lib_disconnect` of that connection, stamped the same way | `ERX_OK`, in at most 8 root requests | expensive, on the service's CPU |
+
+The measurement of a connection's setup that
+[design-fiasco.md](design-fiasco.md#measurements) asks for. On Fiasco
+every step of a connection is a request to the root service, so its cost
+is counted as well as timed. A connect is its plan's steps
+(`erx_dom_plan_connect`, `liberx/system/dom_life.c`) applied by
+`erx_dom_lib_connect` (`liberx/system/dom_apply.c`): two child budgets
+carved from the parties' outer budgets, two sides and two bells charged
+to them, each bell bound to its party's group, and each party's three
+capabilities placed into its space in one pass (`erx_dom_install`): six
+creations, two binds and two passes of three placements each, 10
+requests. The library maps nothing: each party maps its sides itself
+once it runs, outside the library's path. A disconnect destroys the two
+child budgets, which deletes everything charged to them, and closes the
+library's six handles: 8 requests.
+
+The cells are the counting test of those figures. The guest reads the
+service's count of every message it received
+(`erx_fiasco_test_received`) before and after each call, outside the
+call's stamps; a call, the warm-up's included, that took more requests
+than its figure fails its cell. The figures are
+`NativeBench::CONNECT_REQUESTS` and `DISCONNECT_REQUESTS`
+(`tools/lib/erx/native_bench.rb`), which the root is built with, and the
+guest prints the largest count each call took. No other thread or task
+of the boot sends the service a request while the cells run. The seeded
+build (`ERX_BENCH_SEED_EXTRA_REQUEST`) makes nullcall's refused request
+inside each connect's count, and its `connect` cell must come back
+failed.
+
+The domains are made as the native_domain suite's root makes them, by
+the code both share (`test/guest/native_domain/library.c`): one
+built-in principal, the cycle probe's stand-in program as their runtime
+and that suite's one-file release. They never start, so nothing but the
+library touches what a connect makes.
+
+**What it catches.** A connection's setup growing a step or a request,
+and a slower factory create, placement or destroy on Fiasco. Beside the
+null request ([`nullcall`](#3-nullcall-the-decoder-refusal-round-trip))
+it shows what the bodies cost above the round trips they ride on.
+
+**What it needs.** The native bench guest with the domain library linked
+into its root (`NativeRoot::DOMAIN_LIBRARY_GUEST`) and the release file
+in its image. On erXos's kernel the creations and placements are kernel
+calls, and the figures become the kernel calls each operation makes.
 
 ### Next
 

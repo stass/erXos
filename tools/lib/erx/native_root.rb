@@ -75,6 +75,15 @@ module Erx
     DOMAIN_LIBRARY = %w[liberx/system/dom_core.c liberx/system/dom_life.c liberx/system/dom_apply.c
                         liberx/system/dom_args.c liberx/system/dom_boot.c liberx/system/dom_boot_view.c liberx/system/dom_install.c
                         liberx/system/dom_dump.c].freeze
+    # The domain library as a native root test brings it up (test/guest/native_domain/library.h),
+    # with what the library reads and sizes, and the one-file release its test domains are
+    # given, at its path in the boot image.
+    DOMAIN_LIBRARY_GUEST = [*DOMAIN_LIBRARY, 'liberx/backend/core/boot_info.c', 'liberx/backend/core/boot_manifest.c',
+                            'liberx/erx_lane.c', 'liberx/erx_etf.c', 'test/guest/native_domain/string.c',
+                            'test/guest/native_domain/library.c'].freeze
+    DOMAIN_TEST_RELEASE = { 'domains/native/release' => 'test/guest/native_domain/release.txt' }.freeze
+    # The release's path, which library.c finds it by.
+    DOMAIN_TEST_RELEASE_FLAG = "-DERX_DOMAIN_TEST_RELEASE=\"#{DOMAIN_TEST_RELEASE.keys.first}\"".freeze
     # The root's way to the archive: the record, the release every domain starts from
     # (erx_release_open), the launcher and the manifest's reader.
     LAUNCH = %W[#{BACKEND}/root_open.c liberx/release.c #{BACKEND}/root_handoff.c #{BACKEND}/launcher.c kernel/core/boot_args.c kernel/core/boot_handoff.c build/gen/liberx/generated/abi_reader.c].freeze
@@ -165,7 +174,7 @@ module Erx
                       liberx/erx_lane.c liberx/erx_funnel.c
                       liberx/erx_pipe_check.c liberx/erx_pipe_core.c liberx/erx_pipe_run.c
                       liberx/erx_etf.c test/guest/native_domain/guest.c
-                      test/guest/native_domain/string.c
+                      test/guest/native_domain/string.c test/guest/native_domain/library.c
                       liberx/backend/fiasco/program_task.c
                       liberx/program/program.c liberx/program/channel.c liberx/program/startup.c
                       liberx/program/fd.c liberx/program/fd_plan.c liberx/program/file.c liberx/program/data.c

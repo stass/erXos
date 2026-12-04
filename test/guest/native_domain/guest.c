@@ -8,7 +8,7 @@
  * (liberx/system/dom_apply.c) over the Fiasco backend. Each case creates a
  * domain from a request whose task runs program.c, and checks its end as the
  * library's fault gate reports it: a halt is HALT with the program's status, a
- * fault FAULT, a stop STOPPED. Every domain gets RELEASE as its release,
+ * fault FAULT, a stop STOPPED. Every domain gets the test release as its release,
  * which the program reads through its slice; one with a connection quota
  * reads a lane larger than its own, whose size its boot page must name. Then
  * a domain runs the ERTS image on the ERTS release to init, which says so and
@@ -64,39 +64,21 @@
 #include "liberx/backend/fiasco/time.h"
 #include "liberx/backend/fiasco/umtx.h"
 #include "liberx/backend/fiasco/vm.h"
+#include "test/guest/native_domain/library.h"
 #include "test/guest/native_domain/modes.h"
 
 #define PROGRAM		"boot/native-domain"
-#define RELEASE		"domains/native/release"
 #define ERTS		"runtimes/emu"
 #define JIT		"runtimes/jit"
 /* The domain release, whose boot script bin/erts.boot boots ERTS's domains. */
 #define ERTS_RELEASE	"domains/erxos/"
 #define ERTS_MEMORY	(UINT64_C(160) << 20)
-#define LIBRARY_MEMORY	(UINT64_C(256) << 20)
 /* Under the suite's 60 s per case: a BeamAsm domain boots and reloads for some seconds. */
 #define WAIT_NS		UINT64_C(50000000000)
-#define DOMAINS		4u
-#define CONNECTIONS	4u
-#define PRINCIPAL	1u
-#define MIB		(UINT64_C(1) << 20)
 #define STOP_STATUS	7
 
 void erx_fiasco_root_main(void);
 
-static erx_dom_t domains[DOMAINS];
-static erx_dom_connection_t connections[CONNECTIONS];
-static erx_dom_principal_t principals[1];
-static erx_dom_principal_held_t principals_held[1];
-static erx_dom_handles_t handles[DOMAINS];
-static erx_dom_code_t code[DOMAINS];
-static erx_dom_link_handles_t links[CONNECTIONS];
-static erx_dom_remains_t remains[2 * CONNECTIONS];
-static uint64_t remains_held[2 * CONNECTIONS];
-static erx_dom_file_t files[ERX_PACK_ENTRIES_MAX];
-static erx_dom_lib_t lib;
-static erx_dom_spec_t request;
-static uint32_t release;
 /* The ERTS domain release's run of entries in the boot image. */
 static uint32_t erts_release, erts_files;
 /*
@@ -187,7 +169,6 @@ typedef enum run_action {
 	RUN_ORIGINS,	/* starts it, then plays the system party of the origins case */
 	RUN_CRASH	/* starts it, waits, then reads its crash area (crash_read) */
 } run_action_t;
-static uint32_t next_id = ERX_SYSTEM_DOMAIN_ID + 1;
 
 static void
 say(const char *text)
@@ -219,114 +200,6 @@ say_count(const char *name, uint64_t value)
 	say(" ");
 	say(&line[used]);
 	say("\n");
-}
-
-/*
- * Every domain's and the principal's ceiling: a frame of the code protocol's
- * floor, below which an ERTS domain's code server ends it at its start
- * (erx_code_agent; docs/design-live.md, "The code server").
- */
-static erx_runtime_limits_t
-limits_default(void)
-{
-	return ((erx_runtime_limits_t){ .max_frame = ERX_CODE_LOAD_MAX_FRAME_MIN, .max_message_heap = MIB, .funnel_depth = 64,
-	    .exports = 64, .tmp = MIB, .overlay = MIB, .atoms = 65536, .foreign_atoms = 1024, .processes = 1024,
-	    .peer_held = MIB, .peer_held_total = 4 * MIB });
-}
-
-/*
- * The library's view of the boot image's files: each entry's kind, flags and span, and
- * an image entry's manifest read by erx_dom_boot_image, as the system domain's boot
- * reads it, so the BeamAsm manifest's ERX_IMAGE_JIT is what makes its spaces JIT.
- */
-static void
-files_from(const erx_pack_view_t *pack, uint32_t program)
-{
-	erx_pack_entry_t entry;
-	size_t head_len;
-
-	for (uint32_t index = 0; index < pack->header.nentries && index < ERX_PACK_ENTRIES_MAX; index++) {
-		if (!erx_pack_entry_at(pack, index, &entry))
-			continue;
-		files[index] = (erx_dom_file_t){ .kind = (uint8_t)entry.kind, .flags = (uint8_t)entry.flags,
-		    .offset = entry.data_off, .size = entry.data_size };
-		head_len = 0;
-		if (entry.data_off <= pack->length)
-			head_len = (size_t)(pack->length - entry.data_off < entry.data_size ?
-			    pack->length - entry.data_off : entry.data_size);
-		erx_dom_boot_image(&files[index], head_len == 0 ? NULL : pack->bytes + entry.data_off, head_len);
-	}
-	/* The stand-in program is an ELF file with no image manifest, which the test admits as an accepted image. */
-	files[program].kind = ERX_ENTRY_IMAGE;
-	files[program].image_ok = true;
-}
-
-/*
- * The view of one built-in principal, brought up as the root's library is, by
- * erx_dom_boot_up from a system page that names the system's group and the
- * time page, with the gate it makes bound to this thread.
- */
-static const char *
-library_up(void)
-{
-	/* Every CPU, so that a BeamAsm domain can run on each. */
-	const uint64_t cpus = erx_fiasco_cpus_online();
-	const erx_grant_t share = { .quota_ns = ERX_QUOTA_NONE, .cpuset = cpus,
-	    .capacity_mcpu = 1000 * (uint32_t)__builtin_popcountll(cpus), .slice_us = ERX_SLICE_MIN_US };
-	erx_boot_info_t system_page = { .budget = { .raw = ERX_CAP_SELF },
-	    .time_page = { .raw = erx_fiasco_time_object() } };
-
-	principals[0] = (erx_dom_principal_t){ .number = PRINCIPAL, .memory = LIBRARY_MEMORY, .domains_max = DOMAINS,
-	    .share = share, .default_limits = limits_default(), .ceiling_limits = limits_default() };
-	lib.view = (erx_dom_view_t){ .domains = domains, .max_domains = DOMAINS, .connections = connections,
-	    .max_connections = CONNECTIONS, .remains = remains, .max_remains = 2 * CONNECTIONS,
-	    .principals = principals, .nprincipals = 1, .files = files,
-	    .nfiles = ERX_PACK_ENTRIES_MAX, .native_limits = limits_default(), .system_grant = share,
-	    .system_lane = ERX_LANE_MIN, .next_connection = 1,
-	    .system_space = ERX_FIASCO_TASK_ROOT };
-	lib.handles = handles;
-	lib.code = code;
-	lib.links = links;
-	lib.remains_held = remains_held;
-	for (uint32_t row = 0; row < 2 * CONNECTIONS; row++)
-		remains_held[row] = ERX_CAP_NULL;
-	lib.host = "erxos";
-	lib.host_len = 5;
-	lib.cap_limit = 64;
-	lib.fail_step = UINT32_MAX;
-	lib.held.principals = principals_held;
-	if (erx_group_create(ERX_CAP_SELF, 0, &system_page.group.raw) != ERX_OK)
-		return ("erx: domain: no system group\n");
-	if (erx_dom_boot_up(&lib, &system_page, ERX_FIASCO_TASK_ROOT, cpus) != NULL)
-		return ("erx: domain: the library's budget, group or gate was refused\n");
-	if (erx_gate_bind(lib.held.gate, ERX_CAP_SELF_THREAD, 0) != ERX_OK)
-		return ("erx: domain: no fault gate\n");
-	return (NULL);
-}
-
-/* A request for a domain whose program does what word says, with RELEASE and a connections quota. */
-static const erx_dom_spec_t *
-request_for(const char *word, uint32_t program, uint32_t connections)
-{
-	const size_t length = strlen(word) + 1;
-
-	memset(&request, 0, sizeof(request));
-	request.id = next_id++;
-	request.principal = PRINCIPAL;
-	request.runtime = program;
-	request.release = release;
-	request.release_files = 1;
-	request.connections = connections;
-	request.memory = 2 * MIB;
-	request.outer = MIB;
-	request.grant = (erx_grant_t){ .quota_ns = ERX_QUOTA_NONE, .cpuset = 1, .capacity_mcpu = 1000,
-	    .slice_us = ERX_SLICE_MIN_US };
-	request.lane = ERX_LANE_MIN;
-	memcpy(request.strings, word, length);
-	request.args_len = (uint32_t)length;
-	request.name_len = 5;
-	memcpy(request.name, "guest", 5);
-	return (&request);
 }
 
 /* A request for a domain whose ERTS image boots the ERTS release with erts_args. */
@@ -453,7 +326,7 @@ boot_page_map(uint32_t id, uint32_t prot, const erx_dom_handles_t **held, uint64
 	*held = NULL;
 	for (uint32_t slot = 0; slot < DOMAINS; slot++)
 		if (domains[slot].id == id)
-			*held = &handles[slot];
+			*held = &lib.handles[slot];
 	if (*held == NULL || erx_vm_reserve(ERX_CAP_SELF, 0, ERX_PAGE_SIZE, 0, addr) != ERX_OK)
 		return (false);
 	if (erx_vm_map(ERX_CAP_SELF, *addr, ERX_PAGE_SIZE, (*held)->made[ERX_DOM_OBJ_BOOTINFO], 0, prot) == ERX_OK)
@@ -2925,20 +2798,18 @@ erx_fiasco_root_main(void)
 		reason = erx_fiasco_root_up((const void *)(uintptr_t)handoff.image.start, (size_t)handoff.image.size, 0,
 		    NULL, erx_entropy_rule(&handoff), NULL);
 	if (reason == NULL && (erx_fiasco_launcher_find(pack, PROGRAM, &program) != ERX_OK ||
-	    erx_fiasco_launcher_find(pack, RELEASE, &release) != ERX_OK ||
 	    erx_fiasco_launcher_find(pack, ERTS, &erts) != ERX_OK ||
 	    erx_fiasco_launcher_find(pack, JIT, &jit) != ERX_OK || !erts_release_find(pack)))
 		reason = "erx: domain: no program or release\n";
+	if (reason == NULL)
+		reason = library_up(pack, program);
 	if (reason == NULL) {
-		files_from(pack, program);
 		/* Each domain's page names the image's build, as the root's library gives it. */
 		lib.build_id = erx_boot_handoff_build_id(&handoff);
 		/* Only the BeamAsm manifest carries the JIT mark. */
 		if (!files[erts].image_ok || (files[erts].image_flags & ERX_IMAGE_JIT) != 0 || !files[jit].image_ok ||
 		    (files[jit].image_flags & ERX_IMAGE_JIT) == 0)
 			reason = "erx: domain: a runtime's image manifest was refused or has the wrong JIT mark\n";
-		else
-			reason = library_up();
 	}
 	if (reason != NULL) {
 		say(reason);

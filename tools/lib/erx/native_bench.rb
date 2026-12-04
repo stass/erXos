@@ -46,6 +46,15 @@ module Erx
     # its read-only page did not fault, which the root is built with (ERX_BENCH_UNFAULTED).
     SEED_PROTECT_IGNORED = '-DERX_BENCH_SEED_PROTECT_IGNORED'
     VM_UNFAULTED = 'the read-only page took the write'
+    # The root requests a connect and a disconnect of the domain library take on their
+    # path (docs/design-bench.md, "6. `connect`"), the connect benchmark's counting test,
+    # and the reason of a cell whose call took more, which the root is built with
+    # (ERX_BENCH_CONNECT_REQUESTS, ERX_BENCH_DISCONNECT_REQUESTS, ERX_BENCH_OVERCOUNT).
+    CONNECT_REQUESTS = 10
+    DISCONNECT_REQUESTS = 8
+    OVERCOUNT = 'more root requests than the design states'
+    # The connect seed's flag: one more request on each connect's path.
+    SEED_EXTRA_REQUEST = '-DERX_BENCH_SEED_EXTRA_REQUEST'
     # The hang seed's flag: the root spins forever once it has reported its first cell.
     SEED_HANG = '-DERX_BENCH_SEED_HANG'
 
@@ -55,8 +64,11 @@ module Erx
     Seed = Data.define(:name, :root_flags, :task_flags, :caught, :deadline_seconds) do
       def initialize(name:, root_flags:, task_flags:, caught:, deadline_seconds: nil) = super
     end
-    # A benchmark's guest: the files of GUEST its root and its task add, and its seeds.
-    Guest = Data.define(:root, :task, :seeds)
+    # A benchmark's guest: the files of GUEST its root and its task add, its seeds, the
+    # sources from elsewhere its root adds, and the files its image adds at their paths.
+    Guest = Data.define(:root, :task, :seeds, :root_sources, :files) do
+      def initialize(root:, task:, seeds:, root_sources: [], files: {}) = super
+    end
 
     # The cells of operation that came back failed.
     def self.failed(cells, operation) = cells.select { |cell| cell.operation == operation && cell.status == 'failed' }
@@ -97,7 +109,13 @@ module Erx
       'vm' => Guest.new(root: %w[vm.c], task: %w[vm_task.c], seeds: [
         Seed.new(name: 'protect ignored', root_flags: [], task_flags: [SEED_PROTECT_IGNORED],
                  caught: ->(cells) { failed(cells, 'protect').any? { |cell| cell.reason == VM_UNFAULTED } })
-      ].freeze)
+      ].freeze),
+      # The parties are made from the cycle probe's program on the native_domain suite's
+      # release. The seeded root makes one refused request inside each connect's count.
+      'connect' => Guest.new(root: %w[connect.c nullcall_time.c], task: [], seeds: [
+        Seed.new(name: 'an extra request', root_flags: [SEED_EXTRA_REQUEST], task_flags: [],
+                 caught: ->(cells) { failed(cells, 'connect').any? { |cell| cell.reason == OVERCOUNT } })
+      ].freeze, root_sources: NativeRoot::DOMAIN_LIBRARY_GUEST, files: NativeRoot::DOMAIN_TEST_RELEASE)
     }.freeze
     # The landing forms of the profiles the guest's cells take (docs/design-bench.md,
     # "Profiles"); the root is built with their sizes (flags).
@@ -175,7 +193,9 @@ module Erx
     # and a seed's flags for that side.
     def flags(seeded: [], deadline_seconds: LANDING_DEADLINE_SECONDS)
       ['-DERX_FIASCO_TEST_HOOKS', *profile_flags, "-DERX_BENCH_UNCOUNTED=\"#{NULLCALL_UNCOUNTED}\"",
-       "-DERX_BENCH_UNFAULTED=\"#{VM_UNFAULTED}\"", "-DERX_BENCH_DEADLINE_S=#{deadline_seconds}u", *seeded].freeze
+       "-DERX_BENCH_UNFAULTED=\"#{VM_UNFAULTED}\"", "-DERX_BENCH_DEADLINE_S=#{deadline_seconds}u",
+       "-DERX_BENCH_CONNECT_REQUESTS=#{CONNECT_REQUESTS}u", "-DERX_BENCH_DISCONNECT_REQUESTS=#{DISCONNECT_REQUESTS}u",
+       "-DERX_BENCH_OVERCOUNT=\"#{OVERCOUNT}\"", NativeRoot::DOMAIN_TEST_RELEASE_FLAG, *seeded].freeze
     end
 
     # The landing profiles' sizes as -D flags, which every bench guest's C, and the peer
@@ -293,7 +313,8 @@ module Erx
         build = File.join(@root, 'build', ['native-bench', *board_part, benchmark, *(seed && ['seeded', seed.name.tr(' ', '-')])].join('-'))
         native = NativeRoot.new(root: @root, source: @root, runner: @runner, compiler: @compiler, linker: @linker,
                                 platform: @platform, fiasco: fiasco)
-        root_task = native.build(name: 'bench-root', sources: [*ROOT_SOURCES, *guest.root.map { |file| "#{GUEST}/#{file}" }],
+        root_task = native.build(name: 'bench-root', sources: [*ROOT_SOURCES, *guest.root.map { |file| "#{GUEST}/#{file}" },
+                                                               *guest.root_sources],
                                  directory: File.join(build, 'root'), flags: flags)
         BootImage.new(root: @root, runner: @runner, compiler: @compiler, linker: @linker, platform: @platform)
                  .build(directory: File.join(build, 'image'), stand_in_root: root_task, programs: programs(native, guest, build, seed))
@@ -322,9 +343,10 @@ module Erx
         native_task = { NativeTask::PROGRAM_PATH => native.build_task(name: 'native-task', sources: NativeTask::PROGRAM_SOURCES,
                                                                       directory: File.join(build, 'native-task'),
                                                                       flags: ['-DERX_FIASCO_TEST_HOOKS']) }
-        return native_task if guest.task.empty?
+        files = guest.files.transform_values { |source| File.join(@root, source) }
+        return native_task.merge(files) if guest.task.empty?
 
-        native_task.merge(TASK_PATH => native.build_task(name: 'native-bench-task',
+        native_task.merge(files, TASK_PATH => native.build_task(name: 'native-bench-task',
                                                          sources: [*TASK_SOURCES, *guest.task.map { |file| "#{GUEST}/#{file}" }],
                                                          directory: File.join(build, 'task'),
                                                          flags: NativeBench.flags(seeded: seed ? seed.task_flags : [])))

@@ -777,11 +777,13 @@ and on the Raspberry Pi 4, the console's interrupt handled within 0.7 ms
 with no byte lost, and the SD controller's within 1 ms, both timed from
 the kernel's entry, which until the kernel stamps that entry leaves them
 partial rather than passed. The landing gate runs a fixed set of cells
-from five benchmarks as one more QEMU suite, with a target of about a
+from six benchmarks as one more QEMU suite, with a target of about a
 minute: `wake`, how late a waiting thread runs; `sched`, how a processor
 is shared; `nullcall`, the round trip of a request the root service
-refuses at its decoder; `vm`, what memory costs; and `xdomain`, a small
-message from one domain to another. A passing suite says the benchmarks
+refuses at its decoder; `vm`, what memory costs; `xdomain`, a small
+message from one domain to another; and `connect`, a connection between
+two domains set up and taken down, with the root requests each takes
+counted against a ceiling. A passing suite says the benchmarks
 ran and answered correctly; whether a change made the system slower is
 the comparison's question, and an inconclusive comparison leaves it open.
 

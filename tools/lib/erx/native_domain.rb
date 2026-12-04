@@ -31,9 +31,6 @@ module Erx
   module NativeDomain
     MEMORY_MIB = 512
     PROGRAM_PATH = 'boot/native-domain'
-    # The domains' release: one file, which program.c reads through its slice.
-    RELEASE_PATH = 'domains/native/release'
-    RELEASE_SOURCE = 'test/guest/native_domain/release.txt'
     # ERTS's image and the domain release, with its boot scripts bin/erts.boot and
     # bin/ssh.boot, the crypto and ssh_key cases' (ReleaseFiles::RELEASE_SCRIPTS), at the paths guest.c
     # finds them by. Both runtimes are image entries, as a domain runtime is in a system
@@ -49,14 +46,9 @@ module Erx
     JIT_PROBE = 'test/guest/native_domain/jit_probe.erl'
     JIT_TEST_PREFIX = "#{ERTS_RELEASE.prefix}test/"
     ERLC_DEADLINE = 120
-    SYSTEM = %w[liberx/system/dom_core.c liberx/system/dom_life.c liberx/system/dom_apply.c liberx/system/dom_args.c
-                liberx/system/dom_boot.c liberx/system/dom_boot_view.c liberx/system/dom_install.c
-                liberx/system/dom_dump.c
-                liberx/backend/core/boot_info.c liberx/backend/core/boot_manifest.c liberx/erx_lane.c liberx/erx_etf.c].freeze
     ROOT_SOURCES = [*NativeRoot::RUNTIME, *NativeRoot::VM, *NativeRoot::SERVICE, *NativeRoot::LAUNCH,
-                    BackendCore::REFUSED, *SYSTEM, 'test/guest/native_domain/string.c',
-                    'test/guest/native_domain/guest.c'].freeze
-    ROOT_FLAGS = %w[-DERX_DOM_TEST_HOOKS].freeze
+                    BackendCore::REFUSED, *NativeRoot::DOMAIN_LIBRARY_GUEST, 'test/guest/native_domain/guest.c'].freeze
+    ROOT_FLAGS = ['-DERX_DOM_TEST_HOOKS', NativeRoot::DOMAIN_TEST_RELEASE_FLAG].freeze
     PROGRAM_SOURCES = [*NativeRoot::TASK, 'test/guest/native_domain/program.c'].freeze
     CASES = %w[library warm halt fault stop lanes space_refused code offline erts logger crypto ssh_key erts_refused crash jit_reload jit_write_rx
                  jit_run_rw jit_crypto jit_ssh_key connection
@@ -153,7 +145,9 @@ module Erx
         runtime = native.build_domain_runtime_receipted(directory: File.join(@build, 'erts'),
                                                         archives: erts.domain_archives)
         root_task = native.build(name: 'domain-root', sources: ROOT_SOURCES, directory: File.join(@build, 'root'), flags: ROOT_FLAGS)
-        programs = { PROGRAM_PATH => program, RELEASE_PATH => File.join(@root, RELEASE_SOURCE),
+        # The domains' release, one file, which program.c reads through its slice.
+        test_release = NativeRoot::DOMAIN_TEST_RELEASE.transform_values { |source| File.join(@root, source) }
+        programs = { PROGRAM_PATH => program, **test_release,
                      **release(erts), **jit_modules }
         images = { ERTS_PATH => runtime.fetch(:program), JIT_PATH => jit_runtime(native, jit) }
         BootImage.new(root: @root, runner: @runner, compiler: @compiler, linker: @linker)

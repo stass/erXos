@@ -1,10 +1,10 @@
-# Fiasco measurements: the doorbell and the null request under HVF
+# Fiasco measurements: the doorbell, the null request and a connection under HVF
 
-A point-in-time record of two measurements of
+A point-in-time record of three measurements of
 [design-fiasco.md](design-fiasco.md#measurements) taken on QEMU `virt`:
 the doorbell from ring to wake on one CPU and across CPUs between two
-spaces, before and after the direct trigger, and the null request. Taken
-2026-12-04. The section "Not
+spaces, before and after the direct trigger, the null request, and a
+connection's setup by the domain library. Taken 2026-12-04. The section "Not
 measured here" lists the rest of that list.
 
 ## Conditions
@@ -151,12 +151,47 @@ time 10,000 single requests.
 The 4-CPU rows cross CPUs to the service thread; they are not comparable
 with the same-CPU rows.
 
+## A connection's setup by the domain library
+
+Workload: `tools/erx bench connect --systems erxos`
+([design-bench.md](design-bench.md#6-connect-a-connections-setup-by-the-domain-library)):
+the root's domain library connects two domains it created and never
+started, a lane of `ERX_LANE_MIN` each way and no pixel area, and
+disconnects them, each call stamped on its own on the root's thread on
+the service's CPU; 100 samples of each after 10 of warm-up. Taken
+2026-12-04 at 18:28 UTC with the host at one-minute load 14.05 (the
+same conditions as above otherwise: HVF, QEMU 11.1.3, Homebrew clang
+23.1.3 with the bench root's flags and the expensive profile's sizes
+`-DERX_BENCH_EXPENSIVE_WARMUP=10u -DERX_BENCH_EXPENSIVE_SAMPLES=100u`,
+`erx.trace=0`). Baseline: erXos `b644cf8dc`, the record's subject, a
+work-in-progress commit of the change that adds the bench, whose landed
+form differs from it only in the 4-CPU calibration and in how the
+library finds its release. Raw data: history
+repository, commit `04db93f`, the session record
+`bench/qemu-hvf-Mac15,9-1cpu-erxos/20261204T182845Z-*`.
+
+| Cell | Boot | min | p50 | max | root requests |
+| --- | --- | --- | --- | --- | --- |
+| `connect` | 1 CPU | 7,250.0 ns | 7,375.0 ns | 7,875.0 ns | 10 |
+| `disconnect` | 1 CPU | 8,083.3 ns | 8,208.3 ns | 13,083.3 ns | 8 |
+
+The request counts are the largest any call of the run took, warm-up
+included, and equal the figures the code's path gives: a connect's six
+creations, two binds and two passes of three placements, and a
+disconnect's two destroys and six closes. With 100 samples the record
+has no p99. A connect is about 30 null requests' worth of time on the
+service's CPU (`root-same-space`, 250.0 ns at the median), so its cost
+is in the bodies, Fiasco's factory creates, placements and destroys,
+not in the round trips. No before is taken: the bench runs only the
+library whose creations go through the domains' factories. The
+session's 4-CPU boot was refused, its `CLOCK` line carrying no
+calibration of the pair the boot asks for; the guest was changed to
+calibrate it after this run, and no 4-CPU boot was taken.
+
 ## Not measured here
 
 Each has an item in [todo-performance.md](todo-performance.md):
 
-* a connection's setup by the domain library: no `tools/erx bench`
-  workload times it;
 * the boot with parks in place of spinning, `+sbwt none` against
   `very_short`, which the design takes on the Raspberry Pi 4 (the HVF
   reading is in the item "a park for every idle moment");

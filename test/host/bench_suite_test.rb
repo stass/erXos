@@ -49,7 +49,7 @@ class BenchSuiteTest < Minitest::Test
   end
 
   def test_the_suite_cells_are_each_boots_benchmarks
-    assert_equal %w[hvf-4cpu-native-nullcall hvf-4cpu-native-sched hvf-4cpu-native-vm hvf-4cpu-native-wake
+    assert_equal %w[hvf-4cpu-native-connect hvf-4cpu-native-nullcall hvf-4cpu-native-sched hvf-4cpu-native-vm hvf-4cpu-native-wake
                     hvf-4cpu-xdomain-wake hvf-4cpu-xdomain-xdomain hvf-1cpu-linux-erlang-xdomain].sort, Suite.suite_cells.sort
     declared = Erx::QemuGate.suites.find { |suite| suite.name == 'bench' }
     assert_equal Suite.suite_cells, declared.cells
@@ -178,7 +178,7 @@ class BenchSuiteTest < Minitest::Test
       xdomain = Erx::XdomainBench::Landing.new(root: erxos, run: TimedOutRun.new(serial))
       ran = Suite.run(Struct.new(:root).new(erxos), history: history, native: NativeLanding.new, xdomain: xdomain,
                                                           linux_erlang: NOT_RUN)
-      assert_equal({ 'hvf-4cpu-native-nullcall' => 'not_run', 'hvf-4cpu-native-sched' => 'not_run',
+      assert_equal({ 'hvf-4cpu-native-connect' => 'not_run', 'hvf-4cpu-native-nullcall' => 'not_run', 'hvf-4cpu-native-sched' => 'not_run',
                      'hvf-4cpu-native-vm' => 'not_run', 'hvf-4cpu-native-wake' => 'not_run',
                      'hvf-4cpu-xdomain-wake' => 'timed_out',
                      'hvf-4cpu-xdomain-xdomain' => 'timed_out', 'hvf-1cpu-linux-erlang-xdomain' => 'not_run' },

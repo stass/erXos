@@ -71,6 +71,16 @@ class NativeBenchTest < Minitest::Test
     refute task.caught.call([cell('nullcall', 'root-cross-space', 'failed', reason: 'wrong result')])
   end
 
+  # The connect seed makes one request more on each connect's path: only connect failing
+  # by its count of requests shows it, not a wrong result or disconnect's count.
+  def test_the_connect_seed_is_caught_only_by_connect_over_its_count
+    caught = seed('connect', 'an extra request').caught
+    over = ->(operation) { cell('connect', operation, 'failed', reason: Erx::NativeBench::OVERCOUNT) }
+    assert caught.call([over.call('connect')])
+    refute caught.call([cell('connect', 'connect', 'failed', reason: 'wrong result'), over.call('disconnect')])
+    refute caught.call([cell('connect', 'connect', 'not_run')])
+  end
+
   # The vm seed makes the task's protects answer ERX_OK without calling the service: only
   # protect failing because its disposable task's write went through shows it, not a
   # failed untimed check or another cell.
@@ -92,17 +102,19 @@ class NativeBenchTest < Minitest::Test
 
   # Every image packs test/guest/native_task's program, which the root's cycle probe
   # launches before the cells (docs/design-bench.md, "The cycle counter"), beside the
-  # guest's own timing task where it has one.
+  # guest's own timing task where it has one, and the files the guest adds.
   def test_every_image_packs_the_cycle_probes_program
     native = Class.new do
       def build_task(name:, **) = "#{name}.elf"
     end.new
-    run = Erx::NativeBench::Run.allocate
+    run = Erx::NativeBench::Run.allocate.tap { |allocated| allocated.instance_variable_set(:@root, '/erxos') }
     packed = Erx::NativeBench::GUESTS.transform_values { |guest| run.send(:programs, native, guest, '/build', nil) }
     packed.each do |name, programs|
       assert_equal 'native-task.elf', programs[Erx::NativeTask::PROGRAM_PATH], name
-      own = Erx::NativeBench::GUESTS.fetch(name).task.empty? ? [] : [Erx::NativeBench::TASK_PATH]
-      assert_equal [Erx::NativeTask::PROGRAM_PATH, *own].sort, programs.keys.sort, name
+      guest = Erx::NativeBench::GUESTS.fetch(name)
+      own = guest.task.empty? ? [] : [Erx::NativeBench::TASK_PATH]
+      assert_equal [Erx::NativeTask::PROGRAM_PATH, *own, *guest.files.keys].sort, programs.keys.sort, name
+      guest.files.each { |path, source| assert_equal File.join('/erxos', source), programs.fetch(path), name }
     end
   end
 
