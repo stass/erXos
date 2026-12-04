@@ -16,7 +16,7 @@ class ErxEtherTest < Minitest::Test
   TRANSPORT = 'erlang/apps/erx_net/erxos/erx_net_ether.erl'
   ADMIT = 'erlang/apps/erx_net/src/erx_net_admit.erl'
   RUNTIME = 'erlang/apps/erx_net/erxos/erx_net_erxos.erl'
-  LENDER = 'erlang/apps/erx_net_client/src/erx_ether_lender.erl'
+  LENDER = 'erlang/apps/erx_net_client/erxos/erx_ether_lender.erl'
   # erx_net_erxos for the mints its children start from the domain's declaration
   # (erx_serves), each mint reading the system domain's id (erx_kernel_records).
   SOURCES = ['erlang/apps/erx/src/erx.erl', 'erlang/apps/erx/src/erx_facet.erl',

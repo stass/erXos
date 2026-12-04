@@ -2624,8 +2624,8 @@ the credit offered, or a refusal of the table's set; anything else is
 an answer of no shape. The lender's side of the
 interface, the offer and the driver's messages taken out of their
 envelope by the link's reference, is `erx_ether_lender`, in the
-client application every domain boots, so the WiFi domain lends its
-medium without loading the network stack. The chip process's lending is
+`erxos/` of the client application every domain boots, so the WiFi
+domain lends its medium without loading the network stack. The chip process's lending is
 a pure core, `erx_bwfm_lend`, whose timers are matched by their
 references, around the effects the chip process carries out; it counts
 what it drops of the driver's messages as the driver counts the
@@ -3616,8 +3616,9 @@ any machine.
   `erx_wpa_holder`, `erx_wpa_arith`, `erx_wifi_keys_dev` and `erx_wifi_fs`,
   over the report filter `erx_report` the domain takes at boot; `erx_wpa_secret` and the `wlankey` command;
   `erx_ether` and `erx_net_ether` in `erx_net`'s `erxos/`, beside the
-  other transports of erXos's own devices, since only erXos's domains
-  lend a medium; erXos's builds, its images and hosted mode, compile them
+  other transports of erXos's own devices, and `erx_ether_lender` and
+  `erx_ether_message` in `erx_net_client`'s `erxos/`, since only erXos's
+  domains lend a medium; erXos's builds, its images and hosted mode, compile them
   ([Verification](#verification), "The fake chip and its air")
   ([design-network-stack.md](design-network-stack.md#two-places-four-seams)).
 * Host tooling: the test access point's profiles and the harness

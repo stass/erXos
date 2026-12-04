@@ -19,8 +19,8 @@ require_relative '../lib/erx/generated'
 module ErxEtherFuzz
   ROOT = File.expand_path('../..', __dir__)
   ETHER = File.join(ROOT, 'erlang/apps/erx_net/erxos/erx_ether.erl')
-  MESSAGE = File.join(ROOT, 'erlang/apps/erx_net_client/src/erx_ether_message.erl')
-  LENDER = File.join(ROOT, 'erlang/apps/erx_net_client/src/erx_ether_lender.erl')
+  MESSAGE = File.join(ROOT, 'erlang/apps/erx_net_client/erxos/erx_ether_message.erl')
+  LENDER = File.join(ROOT, 'erlang/apps/erx_net_client/erxos/erx_ether_lender.erl')
   FUZZ = File.join(ROOT, 'test/erlang/erx_ether_fuzz.erl')
   Erx::Generated.ensure(root: ROOT)
   INCLUDE = Erx::Generated.path('erlang/apps/erx/include', root: ROOT)

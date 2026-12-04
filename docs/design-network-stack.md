@@ -4513,7 +4513,11 @@ and the NTP server list apply too ([Name resolution](#name-resolution)).
 It depends
 on `kernel` and `stdlib` alone, and its calls into erXos go through
 `erxos/erx_net_client_erxos`
-([Two places, four seams](#two-places-four-seams)).
+([Two places, four seams](#two-places-four-seams)). Its `erxos/` also
+holds the `ether` interface's lender side, `erx_ether_lender`, and the
+link's messages, `erx_ether_message`, which only an erXos domain that
+lends a medium uses
+([design-wifi.md](design-wifi.md#the-ether-interface-and-wlan0)).
 
 
 ### Provenance and notices
@@ -7197,7 +7201,7 @@ Each with a test proving it catches a violation:
   for the DHCP client's search list, so the rule has one copy; only
   `erxos/` (`erx_virtio_net`, `erx_genet` and its modules, `erx_ether`,
   `erx_net_ether`, `erx_net_erxos`,
-  `erx_net_client_erxos`)
+  `erx_net_client_erxos`, `erx_ether_lender`, `erx_ether_message`)
   calls erXos's modules or BIFs; and no include or file name reaches a
   path outside the app directory (N12);
 * no `binary_to_atom`, `list_to_atom` or `binary_to_term` in `erx_net`;

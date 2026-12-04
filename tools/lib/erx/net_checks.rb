@@ -112,7 +112,7 @@ module Erx
     # The modules that may name the envelope of a message from another domain: the
     # stack's, the sockets' and the ether lender's (design-network-stack.md, "Build checks").
     ORIGIN_OWNERS = %W[#{APPLICATION}/src/erx_net_admit.erl #{CLIENT_APPLICATION}/src/erx_sock_admit.erl
-                       #{CLIENT_APPLICATION}/src/erx_ether_lender.erl].freeze
+                       #{CLIENT_APPLICATION}/erxos/erx_ether_lender.erl].freeze
 
     # The one client module that reads the application's environment, and so
     # the `grant` key (design-network-stack.md, "Answers from the grant").
