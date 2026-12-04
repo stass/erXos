@@ -542,6 +542,12 @@ design does not have, to be deleted so no side-by-side table can show it under s
 
 ## Bugs by subsystem
 
+* [Medium] QEMU `medium_boot`, `tools/lib/erx/medium_boot.rb:325-342`: the comment says the default
+  room holds "two at once after a kill", but the system principal's reserve now keeps the configured
+  rows' restart memory, so the `DlKilled` then `DlJit` creates fit only if the killed domain has
+  retired before the next create. The suite passes today; either the comment is wrong or the order is
+  a race. Settle by sizing the case as `system_domain` does (`SystemDomain::ROOM`) or by waiting for
+  the kill's retirement before the next create, and correct the comment.
 * [Medium] host tests, `test/fixtures/erlang_build.rb` and each `test/host/*_test.rb` that lists its
   test modules (`TESTS`): the list is kept by hand, so a test module that starts calling another test
   module fails only when the case runs, with `undef` (`erx_f2fs_volume_test.rb` lacked
