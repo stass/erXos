@@ -91,7 +91,7 @@ a_literal_listing_asks_one_question_test() ->
 
 root_lists_what_the_scope_reaches_test() ->
     ?assertEqual([<<"status">>, <<"cpus">>, <<"groups">>, <<"budgets">>, <<"domains">>, <<"processes">>,
-                  <<"apps">>, <<"time">>, <<"cpufreq">>, <<"bt">>, <<"devices">>, <<"kernel">>],
+                  <<"apps">>, <<"time">>, <<"cpufreq">>, <<"bt">>, <<"wifi">>, <<"devices">>, <<"kernel">>],
                  names(erx_procfs_core:listing([], none, fun every/1))),
     ?assertEqual([<<"status">>, <<"processes">>], names(erx_procfs_core:listing([], none, fun processes_only/1))).
 

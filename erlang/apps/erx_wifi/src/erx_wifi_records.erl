@@ -16,7 +16,8 @@ and the address in its colon form with its source, `chip` or `random`. Before th
 description has come each of them is `unknown`. The country, while none is set, is
 `{error, unset}`, and the radio is `down` with the reason `no_country`. The counts are
 each tagged reason as its words, `sdpcm checksum` for `{sdpcm, checksum}`, with its count,
-in the words' order; the schema shows them to the machine-wide scope alone.
+in the words' order, and `keeper` names the chip process that counted them, since the
+counts start again with it; the schema shows both to the machine-wide scope alone.
 
 Each source is asked once per answer, within a third of inspect_agent_wait, so the agent
 answers within the worker's wait: an answer missing past it is `{timeout, Wait}`, and a
@@ -39,17 +40,17 @@ sources' answers as data.
 -doc "The record of Path, a path below `[wifi]` the schema declares.".
 -spec collect([erx_schema:segment()]) -> {ok, erx_schema:record()}.
 collect([wifi]) ->
-    wifi(ask(fun() -> erx_wifi_station:view(?WAIT) end), ask(fun() -> erx_bwfm:counts(?WAIT) end)).
+    wifi(ask(fun() -> erx_wifi_station:view(?WAIT) end), ask(fun chip_counts/0)).
 
 -doc "`[wifi]` has no listing below it.".
 -spec entries([erx_schema:segment()]) -> {error, unsupported}.
 entries(_Path) ->
     {error, unsupported}.
 
--doc "The record of `[wifi]` from the station's view Station and the chip process's counts Counts.".
--spec wifi(answer(erx_wifi_station:view()), answer(#{term() => pos_integer()})) -> {ok, erx_schema:record()}.
+-doc "The record of `[wifi]` from the station's view Station and the chip process and its counts, Counts.".
+-spec wifi(answer(erx_wifi_station:view()), answer({pid(), #{term() => pos_integer()}})) -> {ok, erx_schema:record()}.
 wifi(Station, Counts) ->
-    Attrs = maps:merge(station(Station), #{counts => counts(Counts)}),
+    Attrs = maps:merge(station(Station), counts(Counts)),
     {ok, #{children := {literals, Children}}} = erx_schema:resolve([wifi]),
     {ok, _} = erx_schema:validate_record(#{schema => erx_schema:schema(), path => [wifi], kind => wifi, id => wifi,
                                            attrs => #{Key => {runtime, Value} || Key := Value <- Attrs},
@@ -59,7 +60,7 @@ wifi(Station, Counts) ->
 %% the country and the radio from the station's own state.
 station({ok, #{chip := Chip, country := none, radio := {Radio, Reason}}}) ->
     (chip(Chip))#{country => {error, unset}, radio => {ok, Radio}, radio_reason => {ok, Reason}};
-station(Missed) ->
+station(Missed) when Missed =:= unknown; element(1, Missed) =:= timeout ->
     #{Key => Missed || Key <- [country, radio, radio_reason | chip_keys()]}.
 
 chip(#{id := Id, rev := Rev, firmware := Firmware, clm := Clm, cap := Cap, mfp := Mfp,
@@ -77,10 +78,19 @@ address(Mac) ->
     iolist_to_binary(lists:join($:, [io_lib:format("~2.16.0b", [Octet]) || <<Octet>> <= Mac])).
 
 %% The counts, each tagged reason as its words with its count, in the words' order.
-counts({ok, Counts}) ->
-    {ok, lists:sort([{words(Reason), Count} || Reason := Count <- Counts])};
+counts({ok, {Keeper, Counts}}) ->
+    #{counts => {ok, lists:sort([{words(Reason), Count} || Reason := Count <- Counts])},
+      keeper => {ok, erx_inspector:proc_id(Keeper)}};
 counts(Missed) ->
-    Missed.
+    #{counts => Missed, keeper => Missed}.
+
+%% The chip process and its counts, the process named since its counts count from its start
+%% (docs/design-live.md, "Which incarnation answered").
+chip_counts() ->
+    case whereis(erx_bwfm) of
+        undefined -> exit(noproc);
+        Chip -> {Chip, erx_bwfm:counts(?WAIT)}
+    end.
 
 words(Reason) when is_atom(Reason) -> atom_to_binary(Reason);
 words({Layer, Reason}) -> <<(words(Layer))/binary, " ", (words(Reason))/binary>>.

@@ -317,7 +317,7 @@ inspection 1
 
   # The WiFi chip and its radio, reported by the runtime of the configured
   # domain wifi: the chip and the radio from the station's view, the counts
-  # from the chip process's, since that process started (docs/design-wifi.md,
+  # from the chip process's, since that process started, which keeper names (docs/design-wifi.md,
   # "Control and inspection"). A country not yet set reads {error, unset}.
   kind wifi
     attr chip wifi_chip_id reporters runtime visible any build all projections shell,host,proc,web
@@ -332,6 +332,7 @@ inspection 1
     attr radio wifi_radio reporters runtime visible any build all projections shell,host,proc,web
     attr radio_reason wifi_radio_reason reporters runtime visible any build all projections shell,host,proc,web
     attr counts wifi_counts reporters runtime visible all build all projections shell,host,proc,web
+    attr keeper proc_id reporters runtime visible all build all projections shell,host,proc,web
 
   # A CPU clock of the frequency service, erx_cpufreq, by its manifest name.
   kind cpu_clock

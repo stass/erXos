@@ -399,6 +399,7 @@ dropped_header_is_counted_and_the_next_frame_read_test_() ->
 conversation_runs_to_the_description_test_() ->
     {timeout, 30, fun() ->
         capture_log(),
+        _Earlier = sent_descriptions(),
         Card = cyw43455(#{}),
         Host = host(Card),
         Chip = chip(),

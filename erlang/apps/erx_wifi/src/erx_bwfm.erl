@@ -30,7 +30,7 @@ the firmware's texts, `ver`, `clmver` and `cap`, is logged as one line,
 `firmware NAME TEXT`, of its bytes up to their first NUL: the kernel log, the one
 sink, escapes every record's text, so the process hands the bytes over unchanged
 and in one record; the address is logged with its source, `chip` or `random`.
-What the bus drops is counted by the core and read with counts/0.
+What the bus drops is counted by the core and read with counts/1.
 
 Once the description is held, the process lends the medium, `wlan0`, to the network
 domain ("The `ether` interface and `wlan0`") through erx_ether_lender, as erx_bwfm_lend,
