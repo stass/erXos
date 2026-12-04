@@ -87,6 +87,7 @@ decode(<<?ERX_ATT_OPCODE_READ_BY_TYPE_REQ, Start:16/little, End:16/little, Type/
     {request, {read_by_type, Start, End, Type}};
 decode(<<?ERX_ATT_OPCODE_READ_REQ, Handle:16/little>>) ->
     {request, {read, Handle}};
+%% erx-seed: bt-att-read-blob-offset
 decode(<<?ERX_ATT_OPCODE_READ_BLOB_REQ, Handle:16/little, Offset:16/little>>) ->
     {request, {read_blob, Handle, Offset}};
 decode(<<?ERX_ATT_OPCODE_READ_BY_GROUP_TYPE_REQ, Start:16/little, End:16/little, Type/binary>>)

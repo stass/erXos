@@ -34,8 +34,10 @@ without naming the behaviour, as erx_domain_facet does.
 
 -doc "The operation Request carries, or `{error, badarg}` for anything the interface does not take.".
 -spec decode(term()) -> {ok, operation()} | {error, badarg}.
+%% erx-seed: code-objects-create-size
 decode({create, Size} = Operation) when is_integer(Size), Size > 0, Size < 1 bsl 64 ->
     {ok, Operation};
+%% erx-seed: code-objects-drop-number
 decode({drop, Number} = Operation) when is_integer(Number), Number > 0, Number < 1 bsl 32 ->
     {ok, Operation};
 decode(_Request) ->

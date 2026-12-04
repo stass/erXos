@@ -114,7 +114,7 @@ module Erx
     # Module name to source, over SOURCE_GLOBS and build/gen; a name two sources
     # define is refused, since the closure could not tell which one a call means.
     def source_index(root)
-      generated = Generated.path('erlang/apps', root: root)
+      generated = File.join(root, Generated::OUTPUT)
       paths = SOURCE_GLOBS.flat_map { |glob| Dir.glob(glob, base: root).map { File.join(root, _1) } } +
               Dir.glob('**/*.erl', base: generated).map { File.join(generated, _1) }
       by_name = paths.group_by { |path| File.basename(path, '.erl') }

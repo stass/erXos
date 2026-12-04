@@ -126,6 +126,7 @@ match(<<Header:?CONTROL/binary, Body/binary>>, #control{pending = Pending}) ->
         end,
     case Pending of
         none -> throw({drop, bcdc_unsolicited});
+        %% erx-seed: bwfm-bcdc-reply-id
         {Waited, _, _} when Waited =/= Id -> throw({drop, bcdc_id});
         {_Waited, Allowed, _} -> byte_size(Body) =< Allowed orelse throw({drop, bcdc_length})
     end,

@@ -7,55 +7,51 @@ require 'open3'
 require 'optparse'
 require 'tmpdir'
 require_relative '../lib/erx/generated'
+require_relative '../lib/erx/fuzz_seed'
+require_relative '../lib/erx/fuzz_warm'
 
 # The fuzz target of the block driver's parse of what a device wrote,
-# erx_blk_request:decode/2, and of its request checks, compiled from source and run alone
-# on stock's emulator (ERX_ERL and ERX_ERLC, the oracle's), so it needs no hosted build. It
-# runs the module as it is, then a copy that accepts a read completion longer than the
-# request, which must fail: that shows the reference holds a completion to its exact size.
+# erx_blk_request:decode/2, and of its request checks, compiled from source with every module
+# it calls (Erx::FuzzWarm.closure) and run alone on stock's emulator (ERX_ERL and ERX_ERLC,
+# the oracle's), so it needs no hosted build. It runs the sources as they are, then a copy
+# planted at its erx-seed marker that accepts a read completion longer than the request,
+# which must fail: that shows the reference holds a completion to its exact size.
 module ErxBlkRequestFuzz
   ROOT = File.expand_path('../..', __dir__)
-  # The generated sources and headers named here are in build/gen.
-  Erx::Generated.ensure(root: ROOT)
-  MODULE_SOURCE = File.join(ROOT, 'erlang/apps/erx_blk/src/erx_blk_request.erl')
-  SOURCES = [File.join(ROOT, 'erlang/apps/erx_blk/src/erx_blk_write.erl'),
-             File.join(ROOT, 'test/erlang/erx_blk_request_fuzz.erl')].freeze
-  INCLUDE = File.join(ROOT, 'build/gen/erlang/apps/erx/include')
-  EXACT = '<<Data:Size/binary, Status:8>> ->'
-  TOO_LONG = '<<Data:Size/binary, Status:8, _/binary>> ->'
+  TARGET = 'erx_blk_request_fuzz'
+
   DEADLINE_SECONDS = '120'
+
+  # Each verdict is matched with its opening brace where it has one, so one is not read inside another.
+  SEEDS = [
+    Erx::FuzzSeed::Seed.new(name: 'blk-request-exact-completion', fault: 'a read completion longer than the request accepted',
+                            from: 'Status:8>>', to: 'Status:8, _/binary>>', verdict: 'disagrees_with_reference')
+  ].freeze
 
   module_function
 
   def run(seed:)
-    source = File.binread(MODULE_SOURCE)
-    raise "no exact read completion in #{MODULE_SOURCE}" unless source.include?(EXACT)
-
-    output, status = fuzz(source, seed: seed)
-    abort(output) unless status.success? && output.match?(/^fuzz: \d+ rounds ok, \d+ accepted$/)
-    output, status = fuzz(source.sub(EXACT, TOO_LONG), seed: seed)
-    abort("accepting a long read completion passed:\n#{output}") if status.success? ||
-                                                                     !output.include?('disagrees_with_reference')
+    Erx::Generated.ensure(root: ROOT)
+    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT)
+    output = Erx::FuzzSeed.prove(seeds: SEEDS, sources: closure.sources, passes: /^fuzz: \d+ rounds ok, \d+ accepted$/) do |planted|
+      fuzz(closure, planted, seed: seed)
+    end
+    puts output[/^fuzz: .*$/]
     puts 'erx_blk_request:decode/2 agrees with its reference, and accepting a long completion does not'
   end
 
   # In a directory of its own, which also takes the crash dump of a failed round.
-  def fuzz(module_text, seed:)
+  def fuzz(closure, planted, seed:)
     Dir.mktmpdir('erx-blk-request-fuzz') do |work|
-      module_path = File.join(work, 'erx_blk_request.erl')
-      File.binwrite(module_path, module_text)
-      output, status = Open3.capture2e(ENV.fetch('ERX_ERLC'), '-I', INCLUDE, '-o', work, module_path, *SOURCES, stdin_data: '')
-      raise output unless status.success?
-
+      closure.compile(work: work, planted: planted)
       Open3.capture2e('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
-                      '-run', 'erx_blk_request_fuzz', 'run', seed.to_s, '-s', 'init', 'stop',
-                      chdir: work, stdin_data: '')
+                      '-run', TARGET, 'run', seed.to_s, '-s', 'init', 'stop', chdir: work, stdin_data: '')
     end
   end
 end
 
 if $PROGRAM_NAME == __FILE__
-  options = { seed: 1 }
-  OptionParser.new { |flags| flags.on('--seed N', Integer) { |value| options[:seed] = value } }.parse!
-  ErxBlkRequestFuzz.run(seed: options.fetch(:seed))
+  seed = 1
+  OptionParser.new { |flags| flags.on('--seed N', Integer) { |value| seed = value } }.parse!
+  ErxBlkRequestFuzz.run(seed: seed)
 end

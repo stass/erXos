@@ -71,11 +71,13 @@ admit(Request, _From, #{grantee := Grantee} = State) ->
 %% A proper list of at most ?ERX_LOG_WRITE_MAX records, walked no further than that.
 records([], _Count) ->
     true;
+%% erx-seed: log-facet-record-walk
 records([Record | Rest], Count) when Count < ?ERX_LOG_WRITE_MAX ->
     record(Record) andalso records(Rest, Count + 1);
 records(_Records, _Count) ->
     false.
 
+%% erx-seed: log-facet-text-bound
 record({Level, Text}) when is_binary(Text), byte_size(Text) =< ?ERX_LOG_WRITE_TEXT_MAX ->
     erx_syslog_core:is_level(Level);
 record(_Record) ->

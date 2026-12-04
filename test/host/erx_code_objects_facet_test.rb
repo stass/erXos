@@ -57,11 +57,11 @@ class ErxCodeObjectsFacetTest < Minitest::Test
   end
 
   # The fuzz target's seeded faults run only at the milestone gate; their texts are
-  # checked here, so an edit of the decoder cannot leave the target unable to run.
+  # planted here, so an edit of the decoder cannot leave the target unable to run.
   def test_fuzz_seeds_still_name_the_decoder
-    text = File.read(File.join(ROOT, FACET))
-    ErxCodeObjectsFacetFuzz::SEEDS.each do |fault|
-      assert_equal 1, text.scan(fault.from).size, "fuzz seed #{fault.name}: its text must occur once in #{FACET}"
+    ErxCodeObjectsFacetFuzz::SEEDS.each do |seed|
+      planted = Erx::FuzzSeed.plant(seed, sources: [File.join(ROOT, FACET)])
+      assert_equal [File.join(ROOT, FACET)], planted.keys, "fuzz seed #{seed.name}"
     end
   end
 

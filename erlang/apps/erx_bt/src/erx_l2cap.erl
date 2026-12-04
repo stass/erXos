@@ -71,6 +71,7 @@ reassemble(Boundary, _Data, _Partial) -> {error, {bad_boundary, Boundary}}.
 %% The bytes of a frame so far, judged once its header is whole.
 frame(<<Length:16/little, Cid:16/little, Payload/binary>> = Bytes) ->
     case bound(Cid) of
+        %% erx-seed: bt-att-frame-bound
         Bound when Length > Bound -> {error, {too_long, Cid, Length}};
         _ when byte_size(Payload) =:= Length -> {frame, Cid, Payload};
         _ when byte_size(Payload) < Length -> {more, Bytes};

@@ -74,6 +74,7 @@ read(_Clock) ->
 -spec answer(non_neg_integer(), term()) ->
           {ok, erx_cpufreq_core:level()} | unsupported | {timeout, 1000} | {error, malformed | busy | failed}.
 answer(Id, {ok, <<Id:32/little, 0:32/little>>}) -> unsupported;
+%% erx-seed: cpufreq-vc-exact-answer
 answer(Id, {ok, <<Id:32/little, Hz:32/little>>}) -> {ok, (Hz + 500000) div 1000000};
 answer(_Id, {error, enotsup}) -> unsupported;
 answer(_Id, {error, eproto}) -> {error, malformed};

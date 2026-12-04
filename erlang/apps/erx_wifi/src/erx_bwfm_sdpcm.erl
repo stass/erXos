@@ -188,6 +188,7 @@ accept(_Short) ->
 %% (if_bwfm_sdio.c:1252-1255).
 kind(_Number, 0, _Offset, Frame) when byte_size(Frame) =:= ?HEADERS ->
     empty;
+%% erx-seed: bwfm-sdpcm-offset
 kind(_Number, _Descriptor, Offset, Frame) when Offset < ?HEADERS; Offset > byte_size(Frame) ->
     throw({drop, sdpcm_data_offset});
 kind(?ERX_BWFM_CHANNEL_CONTROL, 0, Offset, Frame) ->

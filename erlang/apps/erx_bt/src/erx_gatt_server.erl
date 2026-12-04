@@ -279,6 +279,7 @@ respond({read_by_group_type, Start, End, Type}, Server, #bearer{mtu = Mtu} = Bea
     ?SEND({read_by_group_type, fit(Groups, 4 + byte_size(element(3, hd(Groups))), Mtu - 2)}, Bearer);
 respond({read, Handle}, Server, #bearer{mtu = Mtu} = Bearer) ->
     Value = read(?ERX_ATT_OPCODE_READ_REQ, Handle, Server, Bearer),
+    %% erx-seed: bt-att-read-mtu
     ?SEND({read, binary:part(Value, 0, min(byte_size(Value), Mtu - 1))}, Bearer);
 respond({read_blob, Handle, Offset}, Server, #bearer{mtu = Mtu} = Bearer) ->
     Value = read(?ERX_ATT_OPCODE_READ_BLOB_REQ, Handle, Server, Bearer),

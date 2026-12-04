@@ -59,11 +59,11 @@ class ErxLogFacetTest < Minitest::Test
   end
 
   # The fuzz target's seeded faults run only at the milestone gate; their texts are
-  # checked here, at every landing, so an edit of the decoder updates them too.
+  # planted here, at every landing, so an edit of the decoder updates them too.
   def test_fuzz_seeds_still_name_the_decoder
-    text = File.read(File.join(ROOT, DECODER))
-    ErxLogFacetFuzz::SEEDS.each do |fault|
-      assert_equal 1, text.scan(fault.from).size, "fuzz seed #{fault.name}: its text must occur once in #{DECODER}"
+    ErxLogFacetFuzz::SEEDS.each do |seed|
+      planted = Erx::FuzzSeed.plant(seed, sources: [File.join(ROOT, DECODER)])
+      assert_equal [File.join(ROOT, DECODER)], planted.keys, "fuzz seed #{seed.name}"
     end
   end
 

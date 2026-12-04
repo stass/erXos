@@ -129,6 +129,7 @@ range(_Sector, _Count, _Max, _Capacity) ->
 decode({read, Count}, Bytes) ->
     Size = Count * ?ERX_VIRTIO_BLK_SECTOR_SIZE,
     case Bytes of
+        %% erx-seed: blk-request-exact-completion
         <<Data:Size/binary, Status:8>> ->
             case status(Status) of
                 ok -> {ok, Data};
