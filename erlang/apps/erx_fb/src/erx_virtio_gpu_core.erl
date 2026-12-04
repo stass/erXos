@@ -285,6 +285,7 @@ frame_start(Requests, Tag) when is_integer(Tag), Tag >= 0, Tag =< ?U64_MAX ->
 frame_step(F = #{todo := [Next = {_Place, {Segments, _Expect}} | Rest], inflight := Inflight, tag := Tag}, next) ->
     {F#{todo := Rest, inflight := Inflight#{Tag => Next}, tag := (Tag + 1) band ?U64_MAX}, [{post, Tag, Segments}]};
 frame_step(F = #{todo := [], inflight := Inflight, answers := Answers, tag := Tag}, next) ->
+    %% erx-seed: virtio-gpu-inflight
     case map_size(Inflight) of
         0 -> {F, [{done, [Answer || {_Place, Answer} <- lists:sort(maps:to_list(Answers))], Tag}]};
         _ -> {F, [wait]}
@@ -344,6 +345,7 @@ valid_geometry(_Geometry) ->
 %% A Plan 9 rectangle clipped to the screen, as origin and size; none when nothing is left.
 clip({X0, Y0, X1, Y1}, Width, Height)
   when is_integer(X0), is_integer(Y0), is_integer(X1), is_integer(Y1) ->
+    %% erx-seed: virtio-gpu-clip
     {Left, Top, Right, Bottom} = {max(X0, 0), max(Y0, 0), min(X1, Width), min(Y1, Height)},
     case Left < Right andalso Top < Bottom of
         true -> {ok, {Left, Top, Right - Left, Bottom - Top}};
@@ -375,6 +377,7 @@ answer(display_info, Data) -> {ok, [scanout(One) || <<One:?ERX_VIRTIO_GPU_DISPLA
 %% The answer's fence is the request's: a fenced request's answer carries the FENCE flag
 %% and its fence_id, and an unfenced request's no FENCE flag.
 fence_check({fence, FenceId}, Flags, FenceId, Result) when Flags band ?ERX_VIRTIO_GPU_FLAG_FENCE =/= 0 -> Result;
+%% erx-seed: virtio-gpu-fence
 fence_check(none, Flags, _FenceId, Result) when Flags band ?ERX_VIRTIO_GPU_FLAG_FENCE =:= 0 -> Result;
 fence_check(_Fence, Flags, FenceId, _Result) -> {error, {fence, Flags, FenceId}}.
 

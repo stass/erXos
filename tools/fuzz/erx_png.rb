@@ -7,38 +7,41 @@ require 'open3'
 require 'optparse'
 require 'tmpdir'
 require_relative '../lib/erx/generated'
+require_relative '../lib/erx/fuzz_seed'
+require_relative '../lib/erx/fuzz_warm'
 
 # The fuzz target of erx_png and erx_inflate, the PNG reader of the Erlang renderer and
 # its inflate (docs/design-display.md, "Verification and testing"): arbitrary bytes,
 # mutated PNGs and mutated zlib streams through test/erlang/erx_png_fuzz.erl, compiled
-# from source with the modules the reader calls and run alone on stock's emulator
-# (ERX_ERL and ERX_ERLC, the oracle's). It runs more rounds than the landing test,
-# test/host/erx_png_test.rb, which also plants the seeded faults.
+# from source with every module it calls (Erx::FuzzWarm.closure) and run alone on stock's
+# emulator (ERX_ERL and ERX_ERLC, the oracle's). It runs more rounds than the landing test,
+# test/host/erx_png_test.rb, which also plants the seeded faults; this driver plants none.
 module ErxPngFuzz
   ROOT = File.expand_path('../..', __dir__)
-  SOURCES = %w[erlang/apps/erx_win/src/erx_png.erl erlang/apps/erx_win/src/erx_inflate.erl
-               erlang/apps/erx_win/src/erx_draw_core.erl erlang/apps/erx_win/src/erx_draw_image.erl
-               erlang/apps/erx_memdraw/src/erx_chan.erl test/erlang/erx_png_encode.erl
-               test/erlang/erx_png_fuzz.erl].map { |path| File.join(ROOT, path) }.freeze
+  TARGET = 'erx_png_fuzz'
+
   DEADLINE_SECONDS = '900'
+
+  SEEDS = [].freeze
 
   module_function
 
-  # In a directory of its own, which also takes the crash dump of a failed round.
   def run(seed:)
     Erx::Generated.ensure(root: ROOT)
-    include = Erx::Generated.path('erlang/apps/erx/include', root: ROOT)
-    Dir.mktmpdir('erx-png-fuzz') do |work|
-      output, status = Open3.capture2e('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERLC'),
-                                       '-I', include, '-o', work,
-                                       *SOURCES, stdin_data: '')
-      abort(output) unless status.success?
+    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT)
+    output = Erx::FuzzSeed.prove(seeds: SEEDS, sources: closure.sources, passes: /^fuzz: \d+ rounds ok$/) do |planted|
+      fuzz(closure, planted, seed: seed)
+    end
+    puts output[/^fuzz: .*$/]
+    puts 'erx_png and erx_inflate read arbitrary, mutated and truncated input without a raise'
+  end
 
-      output, status = Open3.capture2e('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell',
-                                       '-pa', work, '-run', 'erx_png_fuzz', 'run', seed.to_s, '-s', 'init', 'stop',
-                                       chdir: work, stdin_data: '')
-      abort(output) unless status.success? && output.match?(/^fuzz: \d+ rounds ok$/)
-      puts output
+  # In a directory of its own, which also takes the crash dump of a failed round.
+  def fuzz(closure, planted, seed:)
+    Dir.mktmpdir('erx-png-fuzz') do |work|
+      closure.compile(work: work, planted: planted)
+      Open3.capture2e('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
+                      '-run', TARGET, 'run', seed.to_s, '-s', 'init', 'stop', chdir: work, stdin_data: '')
     end
   end
 end

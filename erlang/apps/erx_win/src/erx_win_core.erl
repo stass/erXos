@@ -79,6 +79,7 @@ ctl(Bytes) when is_binary(Bytes), byte_size(Bytes) >= 1 ->
         {ok, Code, Depth} ?= erx_chan:parse(Text),
         [N, D] ?= binary:split(Scale, <<"/">>),
         [{ok, Numerator}, {ok, Denominator}] ?= [in_range(digits(N), 1, 1), in_range(digits(D), 1, 1)],
+        %% erx-seed: win-core-palette
         {value, Named} ?= lists:search(fun(Name) -> atom_to_binary(Name) =:= Palette end, erx_theme:palettes()),
         {ok, #{chan => #{text => Text, code => Code, depth => Depth},
                scale => {Numerator, Denominator}, palette => Named}}
@@ -90,6 +91,7 @@ ctl(_) ->
 
 -doc "The window's place a read of `wctl` answers.".
 -spec wctl(binary()) -> {ok, placed()} | {error, eio}.
+%% erx-seed: win-core-wctl-length
 wctl(<<A:?CELL/binary, B:?CELL/binary, C:?CELL/binary, D:?CELL/binary, E:?CELL/binary, F:?CELL/binary>>) ->
     case {[number(Field, ?ERX_WINDOWS_COORD_MIN) || Field <- [A, B, C, D]], field(E), field(F)} of
         {[{ok, X0}, {ok, Y0}, {ok, X1}, {ok, Y1}], {ok, Focus}, {ok, Shown}} ->
@@ -102,8 +104,10 @@ wctl(_) ->
 
 -doc "The record a read of `mouse` answers.".
 -spec mouse(binary()) -> {ok, pointer()} | {error, eio}.
+%% erx-seed: win-core-mouse-length
 mouse(<<Kind, X:?CELL/binary, Y:?CELL/binary, Buttons:?CELL/binary, Msec:?CELL/binary>>)
   when Kind =:= $m; Kind =:= $r ->
+    %% erx-seed: win-core-buttons
     case [number(X, ?ERX_WINDOWS_COORD_MIN), number(Y, ?ERX_WINDOWS_COORD_MIN), number(Buttons, 0), number(Msec, 0)] of
         [{ok, Px}, {ok, Py}, {ok, Pb}, {ok, Pm}] -> {ok, {pointer_kind(Kind), Px, Py, Pb, Pm}};
         _ -> {error, eio}
@@ -191,6 +195,7 @@ resize({X0, Y0, X1, Y1}) ->
 %% A field of 12 bytes: spaces, then a token that fills the rest of 11, then one space.
 token(<<Field:?ERX_WINDOWS_FIELD/binary, $\s>>) ->
     case binary:split(Field, <<" ">>, [global, trim_all]) of
+        %% erx-seed: win-core-alignment
         [Token] when binary_part(Field, ?ERX_WINDOWS_FIELD - byte_size(Token), byte_size(Token)) =:= Token ->
             {ok, Token};
         _ ->
@@ -232,6 +237,7 @@ field(Field) ->
 %% place is refused.
 placed({X0, Y0, X1, Y1} = Rect, Focus, Shown)
   when is_boolean(Focus), (Shown =:= shown orelse Shown =:= hidden),
+       %% erx-seed: win-core-rectangle
        X0 =< X1, Y0 =< Y1, X1 - X0 =< ?ERX_WINDOWS_SIDE_MAX, Y1 - Y0 =< ?ERX_WINDOWS_SIDE_MAX ->
     {ok, #{rect => Rect, current => Focus, state => Shown}};
 placed(_, _, _) ->
@@ -244,6 +250,7 @@ pointer_kind($r) -> resized.
 runes(Text) ->
     case unicode:characters_to_list(Text, utf8) of
         Runes when is_list(Runes) ->
+            %% erx-seed: win-core-runes
             case lists:member(0, Runes) of
                 true -> error;
                 false -> {ok, Runes}

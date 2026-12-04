@@ -262,12 +262,15 @@ run(Rest, Run) ->
 %% ".." acts on the place once the run before it has joined the place.
 step(Place, Run, [], #st{slash = false} = St) ->
     last(Place ++ Run, St);
+%% erx-seed: path-last-dot
 step(Place, [], [Dot | Rest], St) ->
     dot(Place, Dot, Rest, St);
+%% erx-seed: path-run-dotdot
 step(Place, Run, Rest, St) ->
     walk(Place, Run, Rest, St).
 
 dot(Place, <<".">>, Rest, St) -> after_dot(Place, Rest, St);
+%% erx-seed: path-dotdot-to-server
 dot(Place, <<"..">>, Rest, St) -> after_dot(up(Place), Rest, St).
 
 after_dot(Place, [], St) -> last_dot(Place, St);
@@ -364,6 +367,7 @@ walked(Reply, Entry, Point, Below, Rest, St) ->
     case landing(Reply, root(Entry), Below) of
         all_directories ->
             passed(Point ++ Below, Rest, St);
+        %% erx-seed: path-link-dotdot
         {link, Joined, Name, After} ->
             follow(Entry, Point, Joined, Name, After ++ Rest, St);
         {other, _, _, _} ->
@@ -456,7 +460,9 @@ follow(_, _, _, _, _, #st{links = ?LINKS_MAX}) ->
     {error, eloop};
 follow(Entry, Point, Joined, Name, Rest, St) ->
     case (maps:get(read_link, St#st.callbacks))(Entry, root(Entry) ++ Joined ++ [Name]) of
+        %% erx-seed: path-link-text
         {ok, Text} when is_binary(Text) ->
+            %% erx-seed: path-link-namespace
             read(Text, Point ++ Joined, Rest, St#st{links = St#st.links + 1});
         {error, Posix} when is_atom(Posix) ->
             {error, Posix};

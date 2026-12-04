@@ -155,6 +155,7 @@ master({tty_taken, N}, L = #link{outstanding = {N, _Size}, hung_up = false}) ->
     fill(L#link{outstanding = none});
 master({tty_taken, _N}, L) ->
     {[], L};
+%% erx-seed: tty-link-input-bound
 master({tty_input, N, Bytes}, L) when is_binary(Bytes), byte_size(Bytes) =< ?MAX_INPUT ->
     numbered(N, [{input, Bytes} || Bytes =/= <<>>], L);
 master({tty_lost, N}, L) ->
@@ -165,6 +166,7 @@ master(Input, L = #link{hung_up = false, counts = Counts})
 master({tty_size, Rows, Columns}, L = #link{size = {Rows, Columns}}) ->
     {[], L};
 master({tty_size, Rows, Columns}, L)
+  %% erx-seed: tty-link-window-size
   when is_integer(Rows), Rows >= 1, Rows =< ?ERX_CONSOLE_SIDE_MAX,
        is_integer(Columns), Columns >= 1, Columns =< ?ERX_CONSOLE_SIDE_MAX ->
     {[{size, Rows, Columns}], L#link{size = {Rows, Columns}}};
@@ -210,6 +212,7 @@ since the master has it.
 -spec flush(link()) -> {[action()], link()}.
 flush(L = #link{waiting = Waiting}) ->
     Done = lists:append([done(Writer) || {Writer, _Left} <- queue:to_list(Waiting)]),
+    %% erx-seed: tty-link-flush
     {Done, L#link{held = <<>>, waiting = queue:new(), unowned = 0}}.
 
 -doc "Output stops: what is held waits until start/1; writes still fill it.".
@@ -228,6 +231,7 @@ there is a master, nothing is outstanding and output is not stopped.
 send(L = #link{outstanding = none, held = Held, next = N}) when Held =/= <<>> ->
     case flowing(L) of
         true -> {[{output, N, Held}, {resend_after, N}],
+                 %% erx-seed: tty-link-numbering
                  L#link{outstanding = {N, byte_size(Held)}, held = <<>>, next = N + 1}};
         false -> {[], L}
     end;
@@ -241,6 +245,7 @@ is stopped.
 """.
 -spec room(link()) -> erx_tty:room().
 room(L = #link{outstanding = Outstanding, stopped = Stopped}) ->
+    %% erx-seed: tty-link-room
     {?MAX_HELD - held(L), outstanding_size(Outstanding), Stopped}.
 
 -doc "The bytes held, the outstanding output among them; never more than 4 KiB.".
@@ -257,6 +262,7 @@ Whether what is held goes to a master: there is one and output is not
 stopped. While it does not, nothing would take the bytes.
 """.
 -spec flowing(link()) -> boolean().
+%% erx-seed: tty-link-stopped
 flowing(#link{master = Master, stopped = Stopped}) -> Master =:= present andalso not Stopped.
 
 -doc "The number of writers waiting.".
@@ -275,6 +281,7 @@ fill(L) ->
     fill(L, []).
 
 fill(L = #link{waiting = Waiting, held = Held, unowned = Unowned}, Done) ->
+    %% erx-seed: tty-link-held-bound
     Room = ?MAX_HELD - held(L),
     case queue:out(Waiting) of
         {{value, {Writer, Bytes}}, Rest} when Room > 0 ->
@@ -283,6 +290,7 @@ fill(L = #link{waiting = Waiting, held = Held, unowned = Unowned}, Done) ->
             Freed = case Writer of none -> Take; _ -> 0 end,
             Next = L#link{held = <<Held/binary, Taken/binary>>, unowned = Unowned - Freed},
             case Left of
+                %% erx-seed: tty-link-write-answer
                 <<>> -> fill(Next#link{waiting = Rest}, [done(Writer) | Done]);
                 _ -> {lists:append(lists:reverse(Done)),
                       Next#link{waiting = queue:in_r({Writer, Left}, Rest)}}

@@ -140,6 +140,7 @@ a literal of this module.
 
 -doc "Reads rc.conf's text into its settings and skipped lines, in file order.".
 -spec parse_rc_conf(binary()) -> {ok, [local()]} | {error, too_large}.
+%% erx-seed: rc-conf-parse-bound
 parse_rc_conf(Text) when byte_size(Text) > ?ERX_START_RC_CONF_MAX ->
     {error, too_large};
 parse_rc_conf(Text) when is_binary(Text) ->
@@ -591,6 +592,7 @@ it was; refused when the text read or the text written is over 64 KiB.
 """.
 -spec set(binary(), name(), #{field() => value()}) ->
           {ok, binary()} | {error, too_large | bad_setting}.
+%% erx-seed: rc-conf-set-bound
 set(Text, _Name, _Settings) when byte_size(Text) > ?ERX_START_RC_CONF_MAX ->
     {error, too_large};
 set(Text, Name, Settings) when is_binary(Text) ->
@@ -601,6 +603,7 @@ set(Text, Name, Settings) when is_binary(Text) ->
             Fields = [Field || Field <- ?FIELDS, maps:is_key(Field, Settings)],
             Written = lists:foldl(Assign, Lines, Fields),
             case iolist_to_binary(lists:join(<<"\n">>, Written)) of
+                %% erx-seed: rc-conf-set-result-bound
                 Out when byte_size(Out) > ?ERX_START_RC_CONF_MAX -> {error, too_large};
                 Out -> {ok, Out}
             end;

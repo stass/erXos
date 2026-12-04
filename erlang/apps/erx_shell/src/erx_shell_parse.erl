@@ -74,6 +74,7 @@ tree's depth is bounded by those levels and so is this parser's recursion.
               diagnostic/0, pos/0]).
 
 %% The bound on nesting (docs/design-shell.md, "Bounds").
+%% erx-seed: shell-parse-depth
 -define(MAX_DEPTH, 256).
 
 %% Whether End says if more source may follow.
@@ -95,6 +96,7 @@ tree's depth is bounded by those levels and so is this parser's recursion.
 %% whether the derivation still holds.
 -define(PARSE_HEAP, (8 * 1024 * 1024)).
 -define(PARSE_HEAP_PER_BYTE, 1024).
+%% erx-seed: shell-parse-unit-bound
 -define(MAX_COMMAND, (?PARSE_HEAP div 2 div ?PARSE_HEAP_PER_BYTE)).
 
 %% What next/2 makes of the source read so far.
@@ -260,10 +262,13 @@ window(Buffer, more) ->
     end.
 
 fits(Buffer) when byte_size(Buffer) < ?MAX_COMMAND -> true;
+%% erx-seed: shell-parse-fits-at-bound
 fits(Buffer) when byte_size(Buffer) =:= ?MAX_COMMAND -> binary:last(Buffer) =:= $\n;
+%% erx-seed: shell-parse-fits-over
 fits(Buffer) when is_binary(Buffer) -> false.
 
 cut(Buffer) ->
+    %% erx-seed: shell-parse-cut
     {binary_part(Buffer, 0, lines_end(Buffer, ?MAX_COMMAND)), cut}.
 
 %% The offset just past the last newline before End, or 0 if there is none.
@@ -707,6 +712,7 @@ part([{keyword, _, Keyword} | Tokens], _D) ->
 part([{'=', _, _} | Tokens], _D) ->
     {{word, <<"=">>}, Tokens};
 part([{dollar, At, _} | Tokens], D) ->
+    %% erx-seed: shell-parse-dollar
     D1 = enter(D, At),
     case name(Tokens, D1) of
         {Name, [{sub, _, _} | Rest]} ->

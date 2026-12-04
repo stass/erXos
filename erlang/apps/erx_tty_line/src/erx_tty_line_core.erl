@@ -57,7 +57,9 @@ request({open_tty, Channel, Run, Term, Rows, Columns}, Peer, Owner, #{ttys := Tt
   when is_pid(Channel), is_binary(Term), byte_size(Term) =< ?ERX_TTY_TERM_MAX,
        is_integer(Rows), Rows >= 0, Rows =< ?ERX_CONSOLE_SIDE_MAX,
        is_integer(Columns), Columns >= 0, Columns =< ?ERX_CONSOLE_SIDE_MAX ->
+    %% erx-seed: tty-line-channel-owner
     case {valid_run(Run), Owner(Channel) =:= Peer} of
+        %% erx-seed: tty-line-channel-limit
         {true, true} when map_size(Ttys) >= ?ERX_TTY_LINE_MAX_CHANNELS -> {error, limited};
         {true, true} -> {open_tty, Channel, tty(Run, Term, Rows, Columns)};
         _ -> {error, badarg}
@@ -88,6 +90,7 @@ term(Term) ->
         false -> erx_text_tables:term_default()
     end.
 
+%% erx-seed: tty-line-zero-side
 side(0, Default) -> Default;
 side(Side, _Default) -> Side.
 
@@ -100,6 +103,7 @@ erx_ssh_dev_channel, SSH's first stage in the session, checks its exec requests 
 valid_run(shell) -> true;
 valid_run({exec, Command})
   when is_binary(Command), byte_size(Command) >= 1, byte_size(Command) =< ?ERX_TTY_LINE_COMMAND_MAX ->
+    %% erx-seed: tty-line-command-nul
     binary:match(Command, <<0>>) =:= nomatch;
 valid_run(_Run) -> false.
 

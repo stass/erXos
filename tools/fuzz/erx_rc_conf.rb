@@ -7,50 +7,49 @@ require 'open3'
 require 'optparse'
 require 'tmpdir'
 require_relative '../lib/erx/generated'
+require_relative '../lib/erx/fuzz_seed'
 require_relative '../lib/erx/fuzz_warm'
 
 # The fuzz target of rc.conf, erx_start_table:parse_rc_conf/1 with merge/3 and set/3
-# over what it reads (test/erlang/erx_rc_conf_fuzz.erl), compiled from source and run
-# alone on stock's emulator (ERX_ERL and ERX_ERLC, the oracle's), so it needs no hosted
-# build. It runs the sources as they are, then a copy of erx_start_table without the
-# 64 KiB bound, which must fail: a file past the bound would then be read.
+# over what it reads (test/erlang/erx_rc_conf_fuzz.erl), compiled from source with every
+# module it calls (Erx::FuzzWarm.closure) and run alone on stock's emulator (ERX_ERL and
+# ERX_ERLC, the oracle's), so it needs no hosted build. It runs the sources as they are, then
+# each copy of erx_start_table planted at an erx-seed marker without the 64 KiB bound at that
+# line, which must fail: a file past the bound would then be read.
 module ErxRcConfFuzz
   ROOT = File.expand_path('../..', __dir__)
-  CORE = 'erlang/apps/erx_starter/src/erx_start_table.erl'
-  # erx_ident, the identifier rule the core reads names with.
-  IDENT = 'erlang/apps/erx_domain/src/erx_ident.erl'
-  FUZZ = 'test/erlang/erx_rc_conf_fuzz.erl'
-  BOUND = '?ERX_START_RC_CONF_MAX'
-  NO_BOUND = '(1 bsl 30)'
+  TARGET = 'erx_rc_conf_fuzz'
+
   DEADLINE_SECONDS = '120'
-  VERDICT = 'accepted_over_bound'
+
+  # Each verdict is matched with its opening brace where it has one, so one is not read inside another.
+  SEEDS = [
+    Erx::FuzzSeed::Seed.new(name: 'rc-conf-parse-bound', fault: 'the 64 KiB bound removed from parse_rc_conf',
+                            from: '?ERX_START_RC_CONF_MAX', to: '(1 bsl 30)', verdict: 'accepted_over_bound'),
+    Erx::FuzzSeed::Seed.new(name: 'rc-conf-set-bound', fault: 'the 64 KiB bound removed from set',
+                            from: '?ERX_START_RC_CONF_MAX', to: '(1 bsl 30)', verdict: 'accepted_over_bound'),
+    Erx::FuzzSeed::Seed.new(name: 'rc-conf-set-result-bound', fault: 'the 64 KiB bound removed from the result of set',
+                            from: '?ERX_START_RC_CONF_MAX', to: '(1 bsl 30)', verdict: 'accepted_over_bound')
+  ].freeze
 
   module_function
 
   def run(seed:)
     Erx::Generated.ensure(root: ROOT)
-    core = File.binread(File.join(ROOT, CORE))
-    raise "no bound in #{CORE}" if core.scan(BOUND).empty?
-
-    output, status = fuzz(core, seed: seed)
-    abort(output) unless status.success? && output.match?(/^fuzz: \d+ rounds ok, \d+ [a-z ]+$/)
-    output, status = fuzz(core.gsub(BOUND, NO_BOUND), seed: seed)
-    abort("an input past the bound passed:\n#{output}") if status.success? || !output.include?(VERDICT)
+    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT)
+    output = Erx::FuzzSeed.prove(seeds: SEEDS, sources: closure.sources, passes: /^fuzz: \d+ rounds ok, \d+ [a-z ]+$/) do |planted|
+      fuzz(closure, planted, seed: seed)
+    end
+    puts output[/^fuzz: .*$/]
     puts 'erx_start_table reads rc.conf within its 64 KiB bound, and a file past it does not pass'
   end
 
   # In a directory of its own, which also takes the crash dump of a failed round.
-  def fuzz(core_text, seed:)
+  def fuzz(closure, planted, seed:)
     Dir.mktmpdir('erx-rc-conf-fuzz') do |work|
-      core_path = File.join(work, File.basename(CORE))
-      File.binwrite(core_path, core_text)
-      sources = [core_path, *[IDENT, FUZZ].map { |source| File.join(ROOT, source) }]
-      include = Erx::Generated.path('erlang/apps/erx/include', root: ROOT)
-      Erx::FuzzWarm.compile(work: work, sources: sources, include: include)
-
+      closure.compile(work: work, planted: planted)
       Open3.capture2e('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
-                      '-run', 'erx_rc_conf_fuzz', 'run', seed.to_s, '-s', 'init', 'stop',
-                      chdir: work, stdin_data: '')
+                      '-run', TARGET, 'run', seed.to_s, '-s', 'init', 'stop', chdir: work, stdin_data: '')
     end
   end
 end

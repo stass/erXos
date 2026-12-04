@@ -39,7 +39,8 @@ run([Target, Seed]) ->
         [] -> io:format("fuzz: ~b inputs ok~n", [?INPUTS]);
         [First | _] ->
             Tags = lists:usort([element(1, Failure) || Failure <- Failures]),
-            io:format("fuzz: ~b failed, tags ~p, first ~P~n", [length(Failures), Tags, First, 20])
+            io:format("fuzz: ~b failed, tags ~p, first ~P~n", [length(Failures), Tags, First, 20]),
+            erlang:halt(1)
     end.
 
 check(decode) -> fun decode/0;

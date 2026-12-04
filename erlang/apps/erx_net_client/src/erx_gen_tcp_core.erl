@@ -775,6 +775,7 @@ decode(Bytes, #core{packet = Packet} = C) ->
 %% The answer of framing First, the oldest bytes held, with the pieces Newer after it.
 framed({ok, Data, Rest}, First, Newer, #core{held_bytes = Bytes} = C) ->
     Left = [Rest || Rest =/= <<>>] ++ Newer,
+    %% erx-seed: net-packet-held-after-packet
     {ok, Data, C#core{held = [Left || Left =/= []], held_bytes = Bytes - (byte_size(First) - byte_size(Rest)),
                       wait = none}};
 framed({more, Wait}, First, [], C) ->

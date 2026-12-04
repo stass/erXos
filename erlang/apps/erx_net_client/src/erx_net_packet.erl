@@ -42,6 +42,7 @@ bytes; or `{error, emsgsize}` for a packet longer than `longest`.
 -spec decode(type(), binary(), limits()) -> {ok, binary(), binary()} | {more, wait()} | {error, emsgsize}.
 decode(line, Bytes, #{longest := Longest, buffer := Buffer}) ->
     Window = binary:part(Bytes, 0, min(byte_size(Bytes), Buffer)),
+    %% erx-seed: net-packet-line-framing
     case erlang:decode_packet(line, Window, [{packet_size, Longest}, {line_length, Buffer}]) of
         {ok, Line, _} -> {ok, Line, binary:part(Bytes, byte_size(Line), byte_size(Bytes) - byte_size(Line))};
         {more, _} -> {more, {line, min(Buffer, Longest + 1)}};
