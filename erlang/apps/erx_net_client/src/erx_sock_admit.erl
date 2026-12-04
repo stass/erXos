@@ -207,6 +207,7 @@ body(tcp, {error, Reason}) ->
     end;
 body(udp, {datagram, {A, B, C, D}, Port, Data})
   when ?IS_BYTE(A), ?IS_BYTE(B), ?IS_BYTE(C), ?IS_BYTE(D), is_integer(Port), Port >= 0, Port =< 16#ffff,
+       %% erx-seed: net-sock-push-bound
        is_binary(Data), byte_size(Data) =< ?MAX_UDP ->
     {ok, {datagram, {A, B, C, D}, Port, Data}};
 body(icmp, {echo, {A, B, C, D}, Ttl, Seq, Data})
@@ -227,6 +228,7 @@ Checks `Result`, a socket's reply to a request of kind `Kind`, against that kind
 type; answers it rebuilt from its checked parts, or the check that refused it.
 """.
 -spec result(result_kind(), term()) -> {ok, term()} | {refused, check()}.
+%% erx-seed: net-sock-accept-node
 result({accept, Node}, {ok, Conn}) when is_pid(Conn), node(Conn) =:= Node ->
     {ok, {ok, Conn}};
 result({accept, _Node}, {ok, _}) ->
@@ -299,6 +301,7 @@ interfaces(_, _, _) ->
 interface(#{name := Name, lladdr := Lladdr, mtu := Mtu, link := Link, config := Config,
             addrs := Addrs})
   when (Lladdr =:= none orelse bit_size(Lladdr) =:= 48), is_binary(Name), byte_size(Name) >= 1,
+       %% erx-seed: net-sock-ifname-bound
        byte_size(Name) =< ?IFNAMSIZ, is_integer(Mtu), Mtu >= 1,
        Mtu =< 16#ffff, (Link =:= up orelse Link =:= down), (Config =:= static orelse Config =:= dhcp) ->
     maybe

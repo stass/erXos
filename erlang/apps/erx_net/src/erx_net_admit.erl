@@ -155,6 +155,7 @@ request({'$gen_call', {Pid, _} = From, Request}, local) when is_pid(Pid), node(P
     grant(Request, From);
 request({erx_origin, D, {'$gen_call', {Pid, [alias | Alias]} = From, Request}}, Grantee)
   when is_integer(Grantee), D =:= Grantee, is_pid(Pid), is_reference(Alias) ->
+    %% erx-seed: net-admit-reply-alias
     case domain(Pid) =:= Grantee andalso domain(Alias) =:= Grantee of
         true -> grant(Request, From);
         false -> unknown
@@ -249,6 +250,7 @@ system domain as the grantee, or `unknown`.
 mint(System, Service, {erx_origin, D, {erx_facet_mint, Tag, Service, Grantee, Principal, Limits}})
   when D =:= System, is_integer(Tag), Tag > 0, is_integer(Grantee), Grantee > 0, is_binary(Principal),
        is_map(Limits) ->
+    %% erx-seed: net-admit-mint-system
     case Grantee =:= System of
         true -> {refused, eperm, Tag};
         false -> {ok, Tag, Grantee, Limits}
@@ -303,6 +305,7 @@ body(_Kind, _Origin, _) ->
 %% `connect`, `listen` or `open` names is (docs/design-network-stack.md, "Sockets act for one
 %% domain"); the listener links to it and binds a connection to it.
 of_grantee({accept, SockProc, _}, local) -> node(SockProc) =:= node();
+%% erx-seed: net-admit-accept-domain
 of_grantee({accept, SockProc, _}, Grantee) -> domain(SockProc) =:= Grantee;
 of_grantee(_Request, _Origin) -> true.
 
@@ -316,6 +319,7 @@ call(tcp, peername) -> true;
 call(tcp_listen, {accept, SockProc, Timeout}) -> is_pid(SockProc) andalso timeout(Timeout);
 call(udp, {send_to, Ip, Port, Data}) ->
     is_tuple(Ip) andalso ?IS_IP4(Ip) andalso is_integer(Port) andalso Port >= 0 andalso Port =< 16#ffff
+        %% erx-seed: net-admit-send-to-bound
         andalso is_binary(Data) andalso byte_size(Data) =< ?MAX_UDP;
 call(udp, {send, Data}) -> is_binary(Data) andalso byte_size(Data) =< ?MAX_UDP;
 call(udp, {connect, Ip, Port}) ->

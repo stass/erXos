@@ -48,7 +48,8 @@ run([Target, Seed]) ->
         [] -> io:format("fuzz: ~b inputs ok~n", [?INPUTS]);
         [First | _] ->
             Tags = lists:usort([element(1, Failure) || Failure <- Failures]),
-            io:format("fuzz: ~b failed, tags ~p, first ~P~n", [length(Failures), Tags, First, 14])
+            io:format("fuzz: ~b failed, tags ~p, first ~P~n", [length(Failures), Tags, First, 14]),
+            halt(1)
     end.
 
 check(admit) ->
