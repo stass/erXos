@@ -296,7 +296,7 @@ talked(Notes, Next, Requests, State) ->
     case Next of
         {ask, Kind, Name, Buffer} -> {Requests ++ [{request, Kind, Name, Buffer}], State};
         {chip, #{address := {_Source, Mac}} = Description} ->
-            {Requests, lent({chip, Mac}, State#state{chip = Description})};
+            {Requests, lend_step({chip, Mac}, State#state{chip = Description})};
         {fail, Why} -> throw({stop, Why})
     end.
 
@@ -312,23 +312,23 @@ note({passed_over, Name, Status}) ->
 %% The core's answer to Input carried out, for a message: an action that ends the process
 %% ends it with its reason.
 lend(Input, State) ->
-    effects(fun(Running) -> lent(Input, Running) end, State).
+    effects(fun(Running) -> lend_step(Input, Running) end, State).
 
 %% The core's answer to Input carried out, in order; an action that makes a handle the
 %% core needs hands it back as the next input.
-lent(Input, #state{lend = Lend} = State) ->
+lend_step(Input, #state{lend = Lend} = State) ->
     {Actions, Next} = erx_bwfm_lend:next(Input, Lend),
     lists:foldl(fun lend_effect/2, State#state{lend = Next}, Actions).
 
 lend_effect({offer, Offer, Ms}, #state{find = Find} = State) ->
     case Find() of
-        undefined -> lent(no_facet, State);
-        Facet -> lent({asked, erx_ether_lender:offer(Facet, Offer), erlang:start_timer(Ms, self(), lend)}, State)
+        undefined -> lend_step(no_facet, State);
+        Facet -> lend_step({asked, erx_ether_lender:offer(Facet, Offer), erlang:start_timer(Ms, self(), lend)}, State)
     end;
 lend_effect({pause, Ms}, State) ->
-    lent({paused, erlang:start_timer(Ms, self(), lend)}, State);
+    lend_step({paused, erlang:start_timer(Ms, self(), lend)}, State);
 lend_effect({abandon, Asked}, State) ->
-    lent({answer, erx_ether_lender:abandon(Asked)}, State);
+    lend_step({answer, erx_ether_lender:abandon(Asked)}, State);
 lend_effect({cancel, Timer}, State) ->
     _ = erlang:cancel_timer(Timer),
     State;
