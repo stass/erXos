@@ -194,13 +194,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Bugs by subsystem
 
-* [Low] WiFi, a `country CC` write before the chip has described itself
-  (`erlang/apps/erx_wifi/src/erx_wifi_sta.erl`, the `starting` radio;
-  docs/design-wifi.md "Control and inspection"): the write, its flush and
-  its fid's clunk wait for the chip's description, which waits out a
-  missing `wifi_sdio` with a paced ladder and no deadline, and every later
-  `country` answers `ebusy` meanwhile. Give the wait the domain's start
-  deadline, or answer such a write `ebusy` at once.
 * [Low] WiFi, the commands the station does not serve are refused twice:
   `erx_wifi_fs:parse/2` answers `enotsup` for `ssid`, `leave`, `names` and
   `reconfigure` by their first word, and the station's catch-all for the

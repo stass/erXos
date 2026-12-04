@@ -2523,7 +2523,12 @@ answers it `ok` and brings the radio up; `{start_refused, Status}`, a
 `country_refused`, and the chip's interface down. A refused `up` ends
 the chip process as `{control, up, Status}`, as every setting of
 `bwfm_init` but those both drivers pass over does ([The chip](#the-chip),
-"Settings"). While a start is in flight or the radio is up, `country CC`
+"Settings"). A write that comes before the chip has described itself
+waits for the description at most `svc_wait_max`, the longest its writer
+waits ([design-app-trees.md](design-app-trees.md#reading-with-a-deadline)),
+and then fails with `etimedout`, the radio back to `no_country`: no
+country reached the chip process, so the refusal is definite, and the
+next write starts afresh. While a start is in flight or the radio is up, `country CC`
 fails with `ebusy`: whether the firmware keeps its country when it
 refuses a new one while up is not verified (F20), so a new country
 takes effect at the next WiFi domain start; a changed `country=` that
@@ -3012,6 +3017,7 @@ storage domain's or a link's, or the next choice.
 | `ctl` `enxio` | `scan` while the radio is down |
 | `ctl` `eio` | `ssid` while the radio is down; `country` while it is down for `no_firmware`; `names` when the key holder answers `unavailable` |
 | `ctl` `ebusy` | `scan` while a join or a rekey is in progress; `country` while a start is in flight or the radio is up |
+| `ctl` `etimedout` | `country` written before the chip has described itself, when it does not within `svc_wait_max` |
 | `ctl` `enotsup` | a command of [the tree's](#control-and-inspection) the build does not serve |
 | a BSS's verdict at `/proc` | `unknown`, `{held, bss \| secret_failed, Until}`, and the refusals `not_wanted`, `no_secret`, `keys_unavailable`, `sae_only`, `no_sae_ext`, `no_h2e`, `pmf_required`, `pmf_unavailable`, `akm_unsupported`, `cipher_unsupported` and `not_open` |
 | the station's reasons at `/proc` | `no_firmware`, `no_country`, `starting`, `country_refused`, `config {Line, Key}`, `config {Line, secret_in_file}`, `keys_unavailable`, and the last join's end: `connect {Status}`, `connect_timeout`, `sae {Status}`, `sae_confirm`, `sae_timeout`, `sae_rejected_group`, `connect_rsne`, `handshake {Check}`, `handshake_timeout`, `install_refused`, `disconnected {By, Reason}`, `short_link` |
@@ -3692,7 +3698,9 @@ code under test ran.
   `unavailable` and a WiFi domain restart, asked again until `kept`.
   The scan's cases: no scan before a country, and `scan` answering
   `enxio`; `country` answered once the chip process answers, the radio
-  `starting` meanwhile, then `up` and the first scan; a refused country
+  `starting` meanwhile, then `up` and the first scan; a `country` before
+  the chip's description answering `etimedout` at `svc_wait_max`, the
+  radio back to `no_country`; a refused country
   answering `einval` with the radio down for `country_refused`; `country`
   while starting or up answering `ebusy`; a second `scan` waiting for
   the one in flight, both answered at its end; a `timeout` end replacing

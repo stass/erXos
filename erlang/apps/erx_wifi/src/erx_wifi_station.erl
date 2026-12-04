@@ -6,7 +6,8 @@
 The station (docs/design-wifi.md, "The station"): the process around erx_wifi_sta's
 pure step, which decides everything. The process performs the step's actions, sending a
 request to the chip process, answering a `ctl` writer or logging a refused start; owns
-the one timer, the scan's; and gives each step the time and a fresh reference.
+the step's timers, one of each kind (erx_wifi_sta:timer()); and gives each step the
+time and a fresh reference.
 
 erx_wifi_sup starts it before the chip process, which sends it `{chip, Description}`
 once its firmware runs and before it offers `wlan0` ("The chip's description"), to the
@@ -55,7 +56,7 @@ ctl(Command) ->
     gen_server:call(?MODULE, {ctl, Command}, infinity).
 
 init(Options) ->
-    {ok, #{sta => erx_wifi_sta:new(), chip => maps:get(chip, Options, erx_bwfm), timer => none}}.
+    {ok, #{sta => erx_wifi_sta:new(), chip => maps:get(chip, Options, erx_bwfm), timers => #{}}}.
 
 handle_call(view, _From, #{sta := Sta} = Station) ->
     {reply, erx_wifi_sta:view(Sta), Station};
@@ -65,12 +66,13 @@ handle_call({ctl, Command}, From, Station) ->
 handle_cast(_Request, Station) ->
     {noreply, Station}.
 
-%% The scan timer's deadline, taken only from the timer last set: a cancelled one's
+%% A timer's deadline, taken only from the timer of its kind last set: a cancelled one's
 %% message may already be queued.
-handle_info({timeout, Timer, scan}, #{timer := Timer} = Station) ->
-    {noreply, step({deadline, scan}, Station#{timer := none})};
-handle_info({timeout, _Stale, scan}, Station) ->
-    {noreply, Station};
+handle_info({timeout, Timer, Kind}, #{timers := Timers} = Station) when is_reference(Timer) ->
+    case Timers of
+        #{Kind := Timer} -> {noreply, step({deadline, Kind}, Station#{timers := maps:remove(Kind, Timers)})};
+        #{} -> {noreply, Station}
+    end;
 handle_info(Indication, Station) ->
     {noreply, step(Indication, Station)}.
 
@@ -84,9 +86,9 @@ act({chip, Request}, #{chip := Chip} = Station) ->
 act({reply, From, Answer}, Station) ->
     gen_server:reply(From, Answer),
     Station;
-act({timer, scan, Ms}, #{timer := Old} = Station) ->
-    Old =:= none orelse erlang:cancel_timer(Old),
-    Station#{timer := erlang:start_timer(Ms, self(), scan)};
+act({timer, Kind, Ms}, #{timers := Timers} = Station) ->
+    is_map_key(Kind, Timers) andalso erlang:cancel_timer(map_get(Kind, Timers)),
+    Station#{timers := Timers#{Kind => erlang:start_timer(Ms, self(), Kind)}};
 act({log, {start_refused, Status}}, Station) ->
     logger:notice("wifi: the firmware refused the country, status ~b", [Status]),
     Station.
