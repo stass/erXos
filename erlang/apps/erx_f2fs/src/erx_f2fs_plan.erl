@@ -123,12 +123,14 @@ checkpoint(State0, Kind, Blocks) ->
         NodeValues = maps:from_list(Nodes),
         DentryWrites = [{Address, erx_f2fs_codec:encode_dentry_block(maps:get(Slot, DentryBlocks))}
                         || {Slot, Address} <- DentryPlaces],
+        %% erx-seed: f2fs-node-write-before
         NodeWrites = [{Address, erx_f2fs_core:encode_node(Super, completed(maps:get(Nid, NodeValues),
                                                                            fun(Footer) -> footer(Footer, Committed, Next) end))}
                       || {Nid, Address, Next} <- NodePlaces],
         {NatWrites, NatBitmap} = nat(Epoch, Blocks),
         {SitWrites, SitBitmap} = sit(Epoch),
         Header = header(Epoch, Kind, NatBitmap, SitBitmap),
+        %% erx-seed: f2fs-checkpoint-live-pack
         NewPack = other_pack(Super, Pack),
         PackBlocks = erx_f2fs_codec:encode_pack(Super, Header, maps:get(orphans, Epoch),
                                                 pack_summaries(Epoch, Kind)),
@@ -136,6 +138,7 @@ checkpoint(State0, Kind, Blocks) ->
         Phase1 = lists:keysort(1, DentryWrites ++ NodeWrites ++ NatWrites ++ SitWrites ++
                                   ssa(Epoch) ++ Body),
         {ok, Read} = decode_header(Super, PackBlocks),
+        %% erx-seed: f2fs-checkpoint-copy
         {ok, [Phase1, [{Last, Copy}]], erx_f2fs_core:committed(State2, Read, NewPack)}
     catch
         throw:{?MODULE, need, Addresses} -> {need, Addresses};
@@ -155,6 +158,7 @@ dentry({Owner, Index} = Slot, State, Blocks) ->
 node({Nid, _Kind, Ino}, State, Blocks) ->
     {[Address], State1} = allocate(State, ?WARM_NODE),
     Next = lists:nth(?WARM_NODE + 1, erx_f2fs_core:logs(State1)),
+    %% erx-seed: f2fs-node-nat-entry
     {{Nid, Address, Next}, result(erx_f2fs_core:set_node(State1, Nid, Ino, Address, Blocks))}.
 
 %% A node's value with its footer completed by Complete.
@@ -179,6 +183,7 @@ nat(#{volume := #{superblock := Super, checkpoint := #{nat_version_bitmap := Bit
     Grouped = group(fun({Nid, _}) -> Nid div PerBlock end, Entries),
     Current = [erx_f2fs_codec:current_block(nat, Super, Header, Index) || {Index, _} <- Grouped],
     Read = result(erx_f2fs_core:forms(Blocks, nat, Current)),
+    %% erx-seed: f2fs-nat-block-current
     Writes = [{erx_f2fs_codec:table_block(nat, Super, 1 - erx_f2fs_codec:bit(Bitmap, Index), Index),
                erx_f2fs_codec:encode_nat_block(
                  lists:foldl(fun({Nid, Entry}, Acc) -> replace(Acc, Nid rem PerBlock, Entry) end,
@@ -192,6 +197,7 @@ sit(#{volume := #{superblock := Super, checkpoint := #{sit_version_bitmap := Bit
       sit_segments := Segments}) ->
     PerBlock = ?ERX_F2FS_SIT_ENTRIES_PER_BLOCK,
     Indices = lists:usort([Segno div PerBlock || Segno <- Segments]),
+    %% erx-seed: f2fs-sit-block-current
     Writes = [{erx_f2fs_codec:table_block(sit, Super, 1 - erx_f2fs_codec:bit(Bitmap, Index), Index),
                erx_f2fs_codec:encode_sit_block(
                  [element(Segno + 1, Sit)

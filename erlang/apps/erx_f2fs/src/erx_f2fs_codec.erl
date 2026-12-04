@@ -523,6 +523,7 @@ each ([F 48], [F 59]); 214 in a block.
 """.
 -spec dentry_slots(non_neg_integer()) -> non_neg_integer().
 dentry_slots(Bytes) ->
+    %% erx-seed: f2fs-dentry-slots
     8 * Bytes div (8 * (?ERX_F2FS_DIR_ENTRY_SIZE + ?ERX_F2FS_NAME_SLOT_SIZE) + 1).
 
 -doc """
@@ -669,6 +670,7 @@ summary_block/1 answers the journal of a block erXos wrote as zeros.
 encode_summary_block(Entries, Type) ->
     erx_abi_packed:encode(erx_f2fs_summary_block,
                           #{entries => Entries, journal => empty_journal(),
+                            %% erx-seed: f2fs-summary-entry-type
                             entry_type => Type, check_sum => 0}).
 
 -doc """
@@ -837,6 +839,7 @@ read_superblock(Block) ->
     check_devices(Super),
     check_extensions(Super),
     check_reserved_inodes(Super),
+    %% erx-seed: f2fs-area-boundary
     check_areas(Super),
     Super.
 
@@ -1005,6 +1008,7 @@ version_bitmaps(#{sit_ver_bitmap_bytesize := SitBytes,
       _/binary>> = Block,
     case Payload of
         [] ->
+            %% erx-seed: f2fs-bitmap-room
             require(SitBytes + NatBytes =< HeaderRoom, bitmap_room),
             <<Sit:SitBytes/binary, Nat:NatBytes/binary, _/binary>> = Bitmaps,
             {Sit, Nat};
@@ -1035,6 +1039,7 @@ read_nat_journal(Journal) ->
     require_size(Journal, ?ERX_F2FS_NAT_JOURNAL_SIZE, journal_size),
     #{n_nats := Count, entries := Entries} =
         erx_abi_packed:decode(erx_f2fs_nat_journal, Journal),
+    %% erx-seed: f2fs-nat-journal-count
     require(Count =< ?ERX_F2FS_NAT_JOURNAL_ENTRIES, entry_count),
     lists:sublist(Entries, Count).
 
@@ -1059,6 +1064,7 @@ sit_entry(#{vblocks := VBlocks, valid_map := Map, mtime := Age}) ->
     <<Type:(16 - ?ERX_F2FS_SIT_VBLOCKS_BITS),
       Valid:?ERX_F2FS_SIT_VBLOCKS_BITS>> = <<VBlocks:16>>,
     require(Valid =< ?BLOCKS_PER_SEG, valid_blocks),
+    %% erx-seed: f2fs-sit-valid-count
     require(Valid =:= set_bits(Map), valid_map),
     require(Type < ?ERX_F2FS_SIT_TYPES, type),
     %% The map is copied out of its block, so a SIT held whole keeps 64
@@ -1150,6 +1156,7 @@ read_inode(Super, Nid, Block) ->
 %% that word, which reads as it is.
 bound_hash_depth(#{i_mode := Mode, i_current_depth := Depth} = Inode)
   when Mode band ?ERX_F2FS_MODE_TYPE_MASK =:= ?ERX_F2FS_MODE_DIR ->
+    %% erx-seed: f2fs-dir-depth
     Inode#{i_current_depth := min(Depth, ?ERX_F2FS_DIR_HASH_DEPTH_MAX)};
 bound_hash_depth(Inode) ->
     Inode.
@@ -1238,6 +1245,7 @@ check_extra_attributes(#{feature := Feature}, #{i_inline := Inline}, _Size)
     require(Feature band ?NEED_EXTRA_ATTR =:= 0, extra_attr);
 check_extra_attributes(#{feature := Feature}, _Inode, Size) ->
     require(Feature band ?ERX_F2FS_FEATURE_EXTRA_ATTR =/= 0, extra_attr),
+    %% erx-seed: f2fs-extra-isize-align
     require(Size rem ?ERX_F2FS_EXTRA_ISIZE_ALIGN =:= 0 andalso
                 Size >= ?ERX_F2FS_EXTRA_ISIZE_MIN andalso
                 Size =< ?ERX_F2FS_INODE_EXTRA_SIZE,
@@ -1402,6 +1410,7 @@ walk(<<1:1, Bits/bitstring>>, Records, Names, Slot, Read) ->
         #{name_len := Length} = Entry ->
             require(Length =< ?ERX_F2FS_NAME_LEN_MAX, name_len),
             Run = name_slots(Length),
+            %% erx-seed: f2fs-name-run
             require(Run =< 1 + bit_size(Bits), name_run),
             RecordBytes = Run * ?ERX_F2FS_DIR_ENTRY_SIZE,
             NameBytes = Run * ?ERX_F2FS_NAME_SLOT_SIZE,

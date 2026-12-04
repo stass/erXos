@@ -412,6 +412,7 @@ node_form(#{superblock := Super, checkpoint := Header, nat := Journal} = Volume,
         end,
     require(Address =/= ?ERX_F2FS_NULL_ADDR, {nat, free}),
     require(Owner =:= Ino, {nat, owner}),
+    %% erx-seed: f2fs-nat-main-area
     require(block_kind(Volume, Address) =:= node, {nat, block_addr}),
     [Node] = fetch(Blocks, node, [Address]),
     Node.
@@ -461,7 +462,9 @@ find_slot(_Volume, _Inode, _Block, _Blocks) ->
 checked_slot(_Volume, none) ->
     none;
 checked_slot(Volume, {_Nid, _Index, Address} = Slot) ->
+    %% erx-seed: f2fs-slot-address
     require(Address =:= ?ERX_F2FS_NULL_ADDR orelse Address =:= ?ERX_F2FS_NEW_ADDR orelse
+                %% erx-seed: f2fs-slot-log-segment
                 block_kind(Volume, Address) =:= data,
             {data, block_addr}),
     Slot.
@@ -742,6 +745,7 @@ owned(#{superblock := Super} = Volume, Slots, Blocks) ->
             || {Nid, Index, Address} <- Slots, real(Address)],
     Summaries = segment_summaries(Super, Held, lists:usort([S || {_, _, {S, _}} <- Real]), Blocks),
     lists:foreach(fun({Nid, Index, {Segno, Offset}}) ->
+                          %% erx-seed: f2fs-summary-owner
                           require(names(maps:get(Segno, Summaries), Offset, Nid, Index), {data, owner})
                   end, Real).
 
@@ -899,6 +903,7 @@ node_summaries(#{superblock := #{main_blkaddr := Main}, sit := Sit}, Logs, none,
          list_to_tuple([case Footers of
                             #{I := #{nid := Nid}} -> #{nid => Nid, version => 0, ofs_in_node => 0};
                             #{} -> ?NO_SUMMARY
+                        %% erx-seed: f2fs-summary-rebuild-end
                         end || I <- lists:seq(0, ?BLOCKS_PER_SEG - 1)])
      end || {Type, Segno, _, _} <- Logs, Type >= ?ERX_F2FS_LOG_HOT_NODE].
 
@@ -930,6 +935,7 @@ resume(#state{volume = #{superblock := #{main_blkaddr := Main, segs_per_sec := S
         true -> take_section(State, Type);
         false ->
             case element(NextSegno + 1, Sit) of
+                %% erx-seed: f2fs-log-resume
                 #{type := Type} when NextSegno =:= Segno -> put_log(State, Type, Next);
                 %% Empty: the mount refuses a log's own segment that holds a
                 %% valid block of another type (own_type/2, exact type), and a

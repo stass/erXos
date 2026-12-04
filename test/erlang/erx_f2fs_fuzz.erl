@@ -119,6 +119,7 @@
 run([Seed, Cases, ThirdParty, Lock]) ->
     rand:seed(exsss, list_to_integer(Seed)),
     Count = list_to_integer(Cases),
+    ok = erx_fuzz_warm:closure(?MODULE),
     load_corpus(ThirdParty, Lock),
     load_commits(),
     check_seeds(),
