@@ -123,13 +123,12 @@ attach_answer_is_checked_whole_test() ->
     demonitor(maps:get(monitor, Attached)),
     ?assertEqual({error, no_card}, attach_answering({error, no_card})),
     ?assertEqual({error, {device, timeout}}, attach_answering({error, {device, timeout}})),
-    ?assertEqual({error, {device, {status, 5}}}, attach_answering({error, {device, {status, 5}}})),
+    ?assertEqual({error, {device, {status, {power, off}}}}, attach_answering({error, {device, {status, {power, off}}}})),
     [?assertEqual({error, malformed}, attach_answering(Answer))
      || Answer <- [{ok, #{attachment => self()}}, {ok, maps:remove(ref, Valid)}, {ok, Valid#{ref := 1}},
                    {ok, Valid#{functions := 0}}, {ok, Valid#{functions := 8}}, {ok, Valid#{ocr := -1}},
                    {ok, Valid#{ocr := 16#1000000}}, {ok, Valid#{extra => 1}}, {ok, Valid#{attachment := ref}},
-                   ok, {ok, []}, {error, a, b}, {error, other}, {error, {device, "text"}},
-                   {error, {device, {status, [x]}}}]].
+                   ok, {ok, []}, {error, a, b}, {error, other}, {error, {other, x}}]].
 
 %% erx_sdio:attach/1 over a facet that answers Answer.
 attach_answering(Answer) ->

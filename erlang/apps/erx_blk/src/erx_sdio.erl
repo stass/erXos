@@ -103,11 +103,10 @@ attach(Facet) when is_pid(Facet) ->
     end.
 
 %% The refusals of an attach: the facet's own (erx_facet's `failed`, `busy`, `eperm`,
-%% `badarg`) and the host's (`no_card`, `busy`, a device error, whose detail is an
-%% atom or a status read from the controller).
+%% `badarg`) and the host's (`no_card`, `busy`, a device error, whose detail is the
+%% host's own term, erx_sdio_host:failure/0's, shown only through the log's escaping).
 refusal(Why) when Why =:= no_card; Why =:= busy; Why =:= failed; Why =:= eperm; Why =:= badarg -> true;
-refusal({device, Detail}) when is_atom(Detail) -> true;
-refusal({device, {status, Status}}) when is_atom(Status); is_integer(Status) -> true;
+refusal({device, _Detail}) -> true;
 refusal(_Other) -> false.
 
 -doc """

@@ -604,7 +604,7 @@ requests, as `erx_driver_ctl` is for driver control. The facet takes
 
 | Operation | Request | Answer |
 | --- | --- | --- |
-| `attach` | none | `{ok, #{ref := Ref, attachment := Attachment, monitor := Monitor, functions := 1..7, ocr := Ocr}}`: the card is reset, identified and selected, and the caller is its one client, `Ref` naming this attachment, `Attachment` its proxy in the storage domain, which takes its runs and whose end is the attachment's end, and `Monitor` the caller's monitor of it, which `erx_sdio:attach/1` sets before it returns; `{error, no_card}`; `{error, busy}` while another client is attached; `{error, {device, Detail}}`; `{error, failed}` while no host is registered or when the host ends before it answers |
+| `attach` | none | `{ok, #{ref := Ref, attachment := Attachment, monitor := Monitor, functions := 1..7, ocr := Ocr}}`: the card is reset, identified and selected, and the caller is its one client, `Ref` naming this attachment, `Attachment` its proxy in the storage domain, which takes its runs and whose end is the attachment's end, and `Monitor` the caller's monitor of it, which `erx_sdio:attach/1` sets before it returns; `{error, no_card}`; `{error, busy}` while another client is attached; `{error, {device, Detail}}`; `{error, failed}` while no host is registered or when the host ends before it answers, `{error, eperm}` or `{error, badarg}` from the facet; any other answer is `{error, malformed}` |
 | `run` | `{Ref, Steps}`, to `Attachment` | `{ok, Results}`, one result per step; or `{error, {Index, Reason}, Results}`, the steps before `Index` done and their results, nothing after it run; `{error, stale}` when `Ref` is not the living attachment's; `{error, busy}` past the grant's `in_flight` lists unanswered; `{error, failed}` when the attachment ends before it answers |
 
 The steps, each one command on the card but the last two:
@@ -2602,8 +2602,9 @@ or not, and one per other message it drops. Every message the chip
 process sends the network domain, the offer, the link's state and the
 credit it returns, is sent `nosuspend`, so a network domain that stops
 reading its lane never suspends the process that is also the medium: an
-offer the lane refuses is one never answered, given up at its deadline,
-and a refused link or credit message ends the link as the driver's end
+offer the lane refuses, busy or not connected, is refused at once with
+nothing sent and waited out as an absent peer, the offer made again after
+the pause, and a refused link or credit message ends the link as the driver's end
 does, the offer made again after the pause.
 
 The chip process offers once its firmware runs: `wlan0`'s address

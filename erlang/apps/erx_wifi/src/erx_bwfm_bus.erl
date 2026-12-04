@@ -85,7 +85,9 @@ long for a frame end the process.
     sdio :: non_neg_integer(),                       % the SDIO core's base
     window = erx_bwfm_sdpcm:new() :: erx_bwfm_sdpcm:window(),
     ahead = 0 :: non_neg_integer(),                  % the next frame's read-ahead
-    control = erx_bwfm_bcdc:new() :: erx_bwfm_bcdc:control(),  % its tag {Name, Asked, Due}
+    %% The control request in flight, tagged {Name, Asked, Due}: the caller's name, the
+    %% count of requests sent, which its timer names, and its absolute deadline in ms.
+    control = erx_bwfm_bcdc:new() :: erx_bwfm_bcdc:control(),
     held = none :: none | binary(),                  % its frame, while the window holds it
     waiting = queue:new() :: queue:queue({kind(), atom(), binary()}),  % behind it, oldest first
     asked = 0 :: non_neg_integer(),                  % the requests sent

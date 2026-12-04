@@ -439,7 +439,6 @@ the_lender_takes_only_a_driver_of_the_facets_node_test() ->
     %% lender's offer of a far facet, made by hand, since no send reaches a node this one
     %% is not connected to; the offer itself is refused, nothing sent.
     ?assertEqual(refused, erx_ether_lender:offer(far_pid(), offer())),
-    _ = receive {'DOWN', _, _, _, _} -> ok after 0 -> ok end,
     Request = make_ref(),
     Asked = {asked, Request, node(far_pid()), 2},
     ?assertEqual({error, malformed},
