@@ -936,7 +936,9 @@ list that makes the change ends with a read of the register, unless the
 row says the first read waits for the first poll; while the state is
 not reached, the process reads again every 10 ms (`wifi_wait_poll_ms`),
 a timer between `run` lists and never a step, so the SDIO host holds no
-list open while the chip settles. A wait that passes its bound, counted
+list open while the chip settles; the last timer is cut to what is left
+of the bound, so the last poll reads at the bound and a wait never ends
+a poll period early. A wait that passes its bound, counted
 from the answer of the list that made the change, ends the chip process
 with `{wait, Name}` in its log line. That is the WiFi stack's one rung,
 `domain_restart`, which reloads the firmware

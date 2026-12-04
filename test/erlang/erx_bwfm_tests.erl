@@ -156,6 +156,22 @@ a_state_read_past_its_bound_fails_the_wait_test() ->
     ?assertEqual({{fail, {wait, f1_ready}}, done}, erx_bwfm_boot:next({ok, [2]}, 10000, Polling)),
     ?assertMatch({{run, _}, _}, erx_bwfm_boot:next({ok, [2]}, Bound - 1, Polling)).
 
+%% A wait's last poll is read at its bound, not a poll period before it: a poll answered
+%% 3 ms short of the bound sleeps the 3 ms left, and the read at the bound still counts;
+%% one at the bound that has not reached the state sleeps 1 ms, and that timer, past the
+%% bound, fails the wait without another read.
+a_wait_polls_at_its_bound_test() ->
+    Bound = maps:get(f1_ready, erx_abi_waits:wifi()),
+    {{run, Change}, Boot} = erx_bwfm_boot:start(files(100)),
+    Unready = [ok || _ <- lists:droplast(Change)] ++ [0],
+    {{wait, _}, Sleeping} = erx_bwfm_boot:next({ok, Unready}, 0, Boot),
+    {{run, [_]}, Polling} = erx_bwfm_boot:next(waited, Bound - 13, Sleeping),
+    {{wait, 3}, Short} = erx_bwfm_boot:next({ok, [0]}, Bound - 3, Polling),
+    {{run, [_]}, Last} = erx_bwfm_boot:next(waited, Bound, Short),
+    ?assertMatch({{run, _}, _}, erx_bwfm_boot:next({ok, [2]}, Bound, Last)),
+    {{wait, 1}, Over} = erx_bwfm_boot:next({ok, [0]}, Bound, Last),
+    ?assertEqual({{fail, {wait, f1_ready}}, done}, erx_bwfm_boot:next(waited, Bound + 1, Over)).
+
 %% With no firmware configured the bring-up identifies the chip and ends there: its lists
 %% are the full bring-up's first ones, through the identity's, and nothing after them.
 no_files_identify_the_chip_test() ->

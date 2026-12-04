@@ -28,7 +28,7 @@ process owes the core before any other input, nothing, or the process's end.
 So a read is last and an end is alone by the type, not by the order of a list.
 
 Every input comes with the chip process's monotonic time in ms when it is handed
-over, and a control request in flight holds its absolute deadline,
+over, and a control request in flight holds its absolute deadline in its tag,
 `bwfm_control_ms` after the time it went in flight: a reply that the pass reads
 after it ends the process as `{control_timeout, Name}`, as its timer would, so a
 slow pass cannot stretch the deadline.
@@ -85,11 +85,10 @@ long for a frame end the process.
     sdio :: non_neg_integer(),                       % the SDIO core's base
     window = erx_bwfm_sdpcm:new() :: erx_bwfm_sdpcm:window(),
     ahead = 0 :: non_neg_integer(),                  % the next frame's read-ahead
-    control = erx_bwfm_bcdc:new() :: erx_bwfm_bcdc:control(),  % its tag {Name, Asked}
+    control = erx_bwfm_bcdc:new() :: erx_bwfm_bcdc:control(),  % its tag {Name, Asked, Due}
     held = none :: none | binary(),                  % its frame, while the window holds it
     waiting = queue:new() :: queue:queue({kind(), atom(), binary()}),  % behind it, oldest first
     asked = 0 :: non_neg_integer(),                  % the requests sent
-    due = none :: none | integer(),                  % the request in flight's deadline
     now = 0 :: integer(),                            % the time of the input taken
     pass = idle :: idle | #pass{},
     counts = #{} :: #{term() => pos_integer()}
@@ -163,7 +162,7 @@ step({request, Kind, Name, Buffer}, #bus{pass = idle, waiting = Waiting} = Bus) 
     {Effects, done, Asking};
 step({deadline, Asked}, #bus{control = Control} = Bus) ->
     case erx_bwfm_bcdc:pending(Control) of
-        {Name, Asked} -> throw({stop, {control_timeout, Name}});
+        {Name, Asked, _Due} -> throw({stop, {control_timeout, Name}});
         _AnsweredOrAnother -> {[], done, Bus}
     end.
 
@@ -249,16 +248,13 @@ route(empty, Bus) ->
     Bus;
 route({control, _Bytes}, #bus{held = Held} = Bus) when Held =/= none ->
     count({bcdc, unsolicited}, Bus);
-route({control, Bytes}, #bus{control = Control, pass = Pass, due = Due, now = Now} = Bus) ->
-    Tag = erx_bwfm_bcdc:pending(Control),
-    case erx_bwfm_bcdc:reply(Bytes, Control) of
-        {{reply, _Answer}, _Next} when Now > Due ->
-            {Name, _Asked} = Tag,
+route({control, Bytes}, #bus{control = Control, pass = Pass, now = Now} = Bus) ->
+    case {erx_bwfm_bcdc:reply(Bytes, Control), erx_bwfm_bcdc:pending(Control)} of
+        {{{reply, _Answer}, _Next}, {Name, _Asked, Due}} when Now > Due ->
             throw({stop, {control_timeout, Name}});
-        {{reply, Answer}, Next} ->
-            {Name, _Asked} = Tag,
-            Bus#bus{control = Next, due = none, pass = Pass#pass{reply = [{reply, Name, Answer}]}};
-        {{drop, Reason}, Next} ->
+        {{{reply, Answer}, Next}, {Name, _Asked, _Due}} ->
+            Bus#bus{control = Next, pass = Pass#pass{reply = [{reply, Name, Answer}]}};
+        {{{drop, Reason}, Next}, _Tag} ->
             count(Reason, Bus#bus{control = Next})
     end;
 route({event, Bytes}, Bus) ->
@@ -298,9 +294,9 @@ ask(#bus{control = Control, waiting = Waiting, asked = Asked, now = Now} = Bus) 
         {none, {{value, {Kind, Name, Buffer}}, Behind}} ->
             {Command, Payload} = command(Kind, Name, Buffer),
             Set = case Kind of get -> get; _ -> set end,
-            {ok, Frame, Next} = erx_bwfm_bcdc:request(Set, Command, Payload, {Name, Asked + 1}, Control),
-            {Send, Sent} = send(Bus#bus{control = Next, held = Frame, waiting = Behind, asked = Asked + 1,
-                                        due = Now + ?ERX_BWFM_CONTROL_MS}),
+            Tag = {Name, Asked + 1, Now + ?ERX_BWFM_CONTROL_MS},
+            {ok, Frame, Next} = erx_bwfm_bcdc:request(Set, Command, Payload, Tag, Control),
+            {Send, Sent} = send(Bus#bus{control = Next, held = Frame, waiting = Behind, asked = Asked + 1}),
             {[{deadline, Asked + 1} | Send], Sent};
         _InFlightOrNoneWaiting ->
             {[], Bus}
@@ -322,7 +318,7 @@ send(#bus{held = Frame, window = Window, control = Control} = Bus) ->
         no_credit ->
             {[], Bus};
         too_long ->
-            {Name, _Asked} = erx_bwfm_bcdc:pending(Control),
+            {Name, _Asked, _Due} = erx_bwfm_bcdc:pending(Control),
             throw({stop, {control, Name, too_long}})
     end.
 

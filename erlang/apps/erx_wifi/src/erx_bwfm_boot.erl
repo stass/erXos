@@ -28,7 +28,8 @@ answer it takes, a wait of the table, or a step that only decides (the size chec
 or expands into further operations (a core's reset). Every wait is a row of
 `erx_abi_waits:wifi/0`: the list that makes the change ends with a read of the
 register unless the row's first read waits for the first poll, each poll runs the
-row's list every `wifi_wait_poll_ms` as a timer between lists, and a wait whose
+row's list every `wifi_wait_poll_ms` as a timer between lists, the last timer cut to
+what is left of the bound so the last poll is read at it, and a wait whose
 timer or poll answer comes past its bound, counted from the answer of the
 list that made the change, fails the bring-up as `{wait, Name}` whatever that
 answer reads, so a late timer or a slow card cannot stretch the bound. There is no second outcome: a
@@ -115,10 +116,11 @@ next({error, {Index, Why}, _Results}, _Now, _Boot) ->
     fail({step, Index, Why});
 next({error, Why}, _Now, _Boot) ->
     fail(Why);
-next(waited, Now, #boot{doing = {sleeping, #wait{name = Name}, Deadline}}) when Now > Deadline ->
-    fail({wait, Name});
-next(waited, _Now, #boot{doing = {sleeping, #wait{poll = Steps} = Wait, Deadline}} = Boot) ->
-    {{run, Steps}, Boot#boot{doing = {{poll, Wait, Deadline}, Steps}}};
+next(waited, Now, #boot{doing = {sleeping, #wait{name = Name, poll = Steps} = Wait, Deadline}} = Boot) ->
+    case past(Now, Deadline) of
+        true -> fail({wait, Name});
+        false -> {{run, Steps}, Boot#boot{doing = {{poll, Wait, Deadline}, Steps}}}
+    end;
 next({ok, Results}, Now, #boot{doing = {Doing, Steps}} = Boot) ->
     try
         took(Doing, values(Steps, Results), Now, Boot)
@@ -149,16 +151,22 @@ took({list, Op}, Values, _Now, #boot{facts = Facts, todo = Todo} = Boot) ->
 took({change, #wait{name = Name} = Wait}, Values, Now, Boot) ->
     took({poll, Wait, Now + maps:get(Name, erx_abi_waits:wifi())}, Values, Now, Boot);
 %% A state read past the bound fails the wait even where it reached the state: the bound
-%% holds for when the card answered, not for when the poll was issued. One not reached by
-%% the bound fails it too.
-took({poll, #wait{name = Name}, Deadline}, _Values, Now, _Boot) when Now > Deadline ->
-    fail({wait, Name});
+%% holds for when the card answered, not for when the poll was issued. One short of the
+%% state sleeps a poll period, or what is left of the bound if less, so the last poll is
+%% read at the bound; one at the bound sleeps 1 ms, and its timer, past it, fails the wait.
 took({poll, #wait{name = Name, until = Until} = Wait, Deadline}, Values, Now, #boot{facts = Facts} = Boot) ->
-    case reached(Until, Values) of
-        {true, Value} -> advance(Boot#boot{facts = Facts#{Name => Value}});
-        false when Now >= Deadline -> fail({wait, Name});
-        false -> {{wait, ?ERX_WIFI_WAIT_POLL_MS}, Boot#boot{doing = {sleeping, Wait, Deadline}}}
+    case {past(Now, Deadline), reached(Until, Values)} of
+        {true, _Reached} -> fail({wait, Name});
+        {false, {true, Value}} -> advance(Boot#boot{facts = Facts#{Name => Value}});
+        {false, false} ->
+            Sleep = max(1, min(?ERX_WIFI_WAIT_POLL_MS, Deadline - Now)),
+            {{wait, Sleep}, Boot#boot{doing = {sleeping, Wait, Deadline}}}
     end.
+
+%% Whether an answer or a timer at Now comes past a wait's bound, Deadline: the one
+%% judgement of the bound, for the poll's answer and for the timer before it alike.
+past(Now, Deadline) ->
+    Now > Deadline.
 
 %% Whether the last value read reaches the wait's state; a list that reads nothing, the
 %% change of a row whose first read waits for the first poll, has not reached it yet.
