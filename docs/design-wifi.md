@@ -2436,10 +2436,38 @@ medium. So the name, and the right to offer it, are the manifest's.
 
 An offer starts the interface's link, a `temporary` child of
 `erx_net_interfaces`: `erx_net_driver` over the transport `erx_net_ether`,
-whose medium is the offering process, then `erx_net_if` and, as the
-network domain's configuration says for the name, `erx_dhcp4`. The
-network domain's configuration keeps `wlan0`'s addressing under its
-name, with `ether` as its transport. The facet makes `Ref` with
+whose medium is the offering process, then `erx_net_if` and
+`erx_dhcp4`: a lent link takes its address by DHCP, the default every
+interface of the network domain takes.
+
+The manifest's service row is the one source of the fact that `wlan0`
+exists and is lent. The network domain's runtime starts one mint of
+this interface for each `ether` service the domain's declaration names
+(`erx_serves:declared/0`; [design-system.md](design-system.md#facets-a-configured-domain-serves),
+"The declaration"), named after the service, as the storage domain
+starts the mint of `wifi_sdio`: `erx_net_erxos:children/1`, after the
+interfaces supervisor and before the domain's ready report
+([design-network-stack.md](design-network-stack.md#two-places-four-seams)).
+A lent name is never an entry of the stack's `interfaces` key, so no
+link of it starts at boot and the driver-control facet's units, which
+name the domain's own devices, never see it. Until an offer the
+interface is absent: `ifconfig` lists no `wlan0`, as FreeBSD's lists
+none before the interface is created, and the network domain holds
+only the mint and, once the domain service has asked for it, the facet.
+
+The facet row of `wlan0`, granted to the `wifi` domain, says operations
+`none`, as the interface declares, `in_flight` 1, one offer at a time,
+and `max_heap_size` 32,768 words, 256 KiB on a 64-bit runtime: room for
+two credits of `wifi_ether_credit` frames at 1,514 bytes, 193,792 bytes,
+the lender's frames queued toward the driver and the driver's own
+toward the lender. The link's driver runs with it, counting the
+binaries it holds, and monitors the facet and ends with it
+([design-domains.md](design-domains.md#facets), "Processes
+a facet starts"), so a lender that sends past its credit ends its own
+link, the driver killed at the limit, and nothing else of the network
+domain.
+
+The facet makes `Ref` with
 `make_ref/0` for the link it starts and hands it to the new driver,
 and its answer carries `Ref` with the driver's pid, so the offering
 process learns both from the call that made them, and the driver knows
@@ -2469,8 +2497,8 @@ message within it return at once, since the driver hands its batch on in
 the step that reads it; and a credit message returning more units than
 the driver has sent and not had back is dropped as `over_credit`, so
 the driver never holds more of the lender's credit than it granted;
-the receiving check bounds one message, not what a lender that ignores
-its credit queues across messages ([TODO.md](../TODO.md)). A frames message
+the receiving check bounds one message, and the driver's heap limit
+what a lender that ignores its credit queues across messages. A frames message
 holds at most `ether_credit_max` entries, the bound the decoder checks
 before it walks the list. A message in another domain's envelope is
 dropped as `stranger`, and one of no message's shape as `malformed`;
@@ -2487,7 +2515,9 @@ Ethernet header as `too_long` and one that is not a binary as
 
 The offering process's end ends the link: the driver's transport answers
 `{stop, far_end}` and the link supervisor, temporary, is not started
-again; a later offer starts it anew. The driver's end, the network
+again; a later offer starts it anew. The facet's end ends it the same
+way, `{stop, facet}`, and so does the driver's kill at its heap limit.
+The driver's end, the network
 domain's end included, ends the medium's client: the chip process keeps
 its association and offers again once the network domain's facet
 answers. An absent network domain is an absent peer, so the chip

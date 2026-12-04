@@ -169,6 +169,19 @@ protocol that hands a machine its address
 network domain parses no firmware format, holds no key and never
 calls `crypto`.
 
+The system manifest names the medium. Its service row `wlan0`, served
+by the network domain and granted to the WiFi domain, is the one place
+that says the interface exists and is lent
+([design-wifi.md, The `ether` interface and
+`wlan0`](../design-wifi.md#the-ether-interface-and-wlan0)). The network
+domain starts a listener for each such row and nothing else: until the
+WiFi domain offers its medium there is no `wlan0`, as on FreeBSD
+before the interface is created, and once it is offered it takes its
+address by DHCP, as every interface does. The link's driver, a process
+of the network domain, runs under the heap limit of the WiFi domain's
+facet row and ends with that facet, so a WiFi domain that sends past
+its credit ends its own link and nothing else.
+
 All of section 18.1 is designed and not built.
 
 ## 18.2 The station: three pure parts

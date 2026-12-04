@@ -584,7 +584,8 @@ erx_net_sup  (one_for_one, intensity 0: restarts nothing)
  |- erx_epmd                the port mapper for exposed domains
  |- the runtime's children  erx_net_runtime:children/1: the node's grant
                             `local`; on erXos also the mints of `net` and of
-                            `network_ctl`, the driver-control facet
+                            `network_ctl`, the driver-control facet, and
+                            one of each lent interface (wlan0, erx_ether)
 ```
 
 Every child of `erx_net_sup` is permanent, and the supervisor restarts
@@ -2417,7 +2418,7 @@ tap device or another medium (N12).
 
 | Seam | erXos's implementation | The portable one | Chosen by |
 | --- | --- | --- | --- |
-| the medium | the driver's transport `erx_virtio_net` or `erx_genet`, over the device NIF; `erx_net_ether`, over a medium another erXos domain lends | the transport `erx_net_pipe`, over `gen_udp` or a test process; `erx_tap`, over a tap device; `erx_netmap`, over netmap's rings | each interface's entry in the `interfaces` key |
+| the medium | the driver's transport `erx_virtio_net` or `erx_genet`, over the device NIF; `erx_net_ether`, over a medium another erXos domain lends | the transport `erx_net_pipe`, over `gen_udp` or a test process; `erx_tap`, over a tap device; `erx_netmap`, over netmap's rings | each interface's entry in the `interfaces` key; a lent interface's offer, made through the mint of an `ether` service the domain's declaration names ([design-wifi.md](design-wifi.md#the-ether-interface-and-wlan0)) |
 | the clock and entropy | `erx_net_clock` over ERTS's monotonic clock and `erx_bytes:entropy/1` | the same; in a test run, the virtual clock and its seeded generator | the `clock` key |
 | the per-byte primitives | `erx_bytes` of the `erx` application, BIFs of erXos's ERTS, those of the network over the C of `erx_net`'s `c_src/` | `erx_bytes` of `erx_net`'s `portable/` directory: the same C, loaded from `priv/erx_bytes_nif.so`, and `entropy/1` from `crypto:strong_rand_bytes/1` | the build: one of the two modules is present |
 | the runtime | `erx_net_erxos`: the request limit of erXos's ERTS, and `erx_facet` to run a grant | `erx_net_local`, in `portable/`: no envelopes, no limits, and a plain loop that runs a grant's callbacks | the `runtime` key |
@@ -2430,7 +2431,12 @@ arrives enveloped with its origin. `start_grant(Grantee, Limits)` starts
 a grant. `children(Interfaces)` names the runtime's own permanent
 children of `erx_net_sup`, started last
 ([The process tree](#the-process-tree)): the grant `local`, and on erXos
-the mints of `net` and `network_ctl`. A grant and every socket call
+the mints of `net` and `network_ctl` and one mint of each `ether`
+service the domain's declaration names, each the interface a domain
+lends under that name, `wlan0`
+([design-wifi.md](design-wifi.md#the-ether-interface-and-wlan0)), so a
+lent interface is never an entry of `Interfaces` and `network_ctl`'s
+units never see it. A grant and every socket call
 `serve/1` as they start, and `erx_net:mint_grant/4`
 ([The grant's contract](#the-grants-contract)) calls `start_grant/2`.
 
