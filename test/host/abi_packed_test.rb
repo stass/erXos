@@ -54,13 +54,15 @@ class AbiPackedTest < Minitest::Test
 
   # One sequence of each byte order. ies has a body of each kind: bounded bytes once
   # (name), a packed layout once (part), bytes of at least one byte that repeat
-  # (vendor), and bytes whose every length its u8 can count is accepted (any). tlv has
+  # (vendor), and bytes whose every length its u8 can count is accepted (any); its tag
+  # enum is wider than the sequence, with a member, spare, that has no element. tlv has
   # 16-bit big-endian tags and lengths.
   ELEMENTS_SAMPLE = <<~ABI
     enum ie_tag u8
       value name 0
       value part 1
       value any 2
+      value spare 3
       value vendor 221
     layout ie_part packed_le 1 3
       field kind u8 0
@@ -211,7 +213,6 @@ class AbiPackedTest < Minitest::Test
       'a storage that is not packed' => ['elements ies packed_le', 'elements ies wire_le', /packed storage/],
       'tags that are not an enum' => ['elements ies packed_le ie_tag u8', 'elements ies packed_le u8 u8', /enum over an unsigned/],
       'a signed length' => ['elements ies packed_le ie_tag u8', 'elements ies packed_le ie_tag i8', /length is an unsigned/],
-      'a member with no element' => ["  element any many bytes 0 255\n", '', /tag any has no element/],
       'a duplicate element' => ["  element any many bytes 0 255\n", "  element any many bytes 0 255\n" * 2, /duplicate element/],
       'tags out of order' => ["  element name once bytes 0 4\n  element part once ie_part\n",
                               "  element part once ie_part\n  element name once bytes 0 4\n", /ascending tag order/],
@@ -222,6 +223,8 @@ class AbiPackedTest < Minitest::Test
       'bounds out of order' => ['element name once bytes 0 4', 'element name once bytes 5 4', /minimum exceeds/],
       'a malformed body' => ['element name once bytes 0 4', 'element name once range 0 4', /expected bytes MIN MAX/],
       'a malformed end marker' => ['u8 end pad', 'u8 until pad', /\[end MEMBER\]/],
+      'a sequence of no element' => ["  element data many bytes 0 255\n  element pad many bytes 1 255\n", '', /at least one element/],
+      'an end marker with no element' => ["  element pad many bytes 1 255\n", '', /end marker pad has no element/],
       'an end marker of no member' => ['end pad', 'end pads', /end marker pads is not a member of kd_tag/],
       'an end marker that is also an empty element' => ['element pad many bytes 1 255', 'element pad many bytes 0 255', /at least one byte/]
     }.each do |label, (text, broken, message)|
@@ -235,16 +238,17 @@ class AbiPackedTest < Minitest::Test
     assert_match(/longer than its length can count/, refused(body))
   end
 
-  # The ies bytes hold an element of every kind and one of an unknown tag, 9, which
-  # decoding skips and encoding cannot write back. Each refusal is one malformed
-  # sequence: a header cut short, a length one past the bytes, a body each kind of bound
-  # refuses, and a second name; encode_elements/2 refuses each wrong input.
+  # The ies bytes hold an element of every kind, one of a tag outside the enum, 9, and
+  # one of spare, 3, a member with no element line; decoding skips both and encoding
+  # cannot write either back. Each refusal is one malformed sequence: a header cut
+  # short, a length one past the bytes, a body each kind of bound refuses, and a
+  # second name; encode_elements/2 refuses each wrong input.
   ELEMENTS_EXPRESSION = <<~ERLANG.tr("\n", ' ')
     Known = <<0,3,"abc", 1,3,1,2,0, 221,1,"v", 2,0, 221,2,"ww">>,
     <<Name:5/binary, Rest/binary>> = Known,
     Elements = [{name, <<"abc">>}, {part, \#{kind => 1, size => 2}}, {vendor, <<"v">>},
                 {any, <<>>}, {vendor, <<"ww">>}],
-    {ok, Elements} = erx_abi_packed:decode_elements(ies, <<Name/binary, 9,2,"zz", Rest/binary>>),
+    {ok, Elements} = erx_abi_packed:decode_elements(ies, <<Name/binary, 9,2,"zz", 3,1,"s", Rest/binary>>),
     Known = erx_abi_packed:encode_elements(ies, Elements),
     {ok, []} = erx_abi_packed:decode_elements(ies, <<>>),
     {error, truncated} = erx_abi_packed:decode_elements(ies, <<Known/binary, 0>>),
@@ -262,7 +266,7 @@ class AbiPackedTest < Minitest::Test
     Refused = fun(F) -> try F() of _ -> accepted catch error:_ -> refused end end,
     [refused = Refused(fun() -> erx_abi_packed:encode_elements(ies, Bad) end)
      || Bad <- [[{name, <<>>}, {name, <<>>}], [{name, <<"abcde">>}], [{vendor, <<>>}],
-                [{other, <<>>}], [{part, \#{kind => 1}}], [not_a_pair]]],
+                [{other, <<>>}], [{spare, <<>>}], [{part, \#{kind => 1}}], [not_a_pair]]],
     {ok, [{data, <<"a">>}]} = erx_abi_packed:decode_elements(kd, <<1,1,"a", 221,0, 7,9>>),
     {ok, [{data, <<"a">>}]} = erx_abi_packed:decode_elements(kd, <<1,1,"a", 221>>),
     {ok, [{pad, <<"p">>}, {data, <<>>}]} = erx_abi_packed:decode_elements(kd, <<221,1,"p", 1,0, 221,0,0>>),

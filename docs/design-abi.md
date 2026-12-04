@@ -375,9 +375,14 @@ LENGTH_TYPE [end MEMBER]` declares one:
 * `STORAGE` is `packed_le` or `packed_be`, the byte order of the tag and
   the length, and the storage of every layout a body names.
 * `TAG_ENUM` is an `enum` over an unsigned integer, whose base is the
-  tag's width. Its members are the sequence's known tags, exactly: each
+  tag's width. Each known tag of the sequence is one of its members and
   has one `element` line, in ascending tag order, so the closed set is
-  the enumeration's and the spec has one sorted form.
+  the `element` lines', each a member of the enumeration, and the spec
+  has one sorted form. The enumeration
+  may name more tags than the sequence knows, so the sequences over one
+  family of tags, such as the information element ids, share its one
+  enumeration; a tag it names without an `element` line is skipped like
+  any other unknown tag.
 * `LENGTH_TYPE` is an unsigned base integer, `u8` to `u64`, the length's
   width. The length counts the body's bytes alone.
 * `end MEMBER`, when present, names the end marker: a header of
@@ -385,9 +390,9 @@ LENGTH_TYPE [end MEMBER]` declares one:
   ends the sequence, and nothing after it is read. It is how a sender
   pads a sequence to a block size, as the padding of an EAPOL-Key
   frame's encrypted key data does (0xdd, then zero bytes); the encoder
-  writes no marker, and a sender appends its padding itself. MEMBER's
-  element has a body of at least one byte, which the model checks, so a
-  header of length zero is never also an element.
+  writes no marker, and a sender appends its padding itself. MEMBER has
+  an `element` line, whose body is at least one byte, which the model
+  checks, so a header of length zero is never also an element.
 
 Each member is `element MEMBER REPEAT LAYOUT` or `element MEMBER REPEAT
 bytes MIN MAX`. `REPEAT` is `once`, for an element that appears at most

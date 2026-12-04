@@ -107,6 +107,18 @@ limit wpa_key_info_error u16 0x0400
 limit wpa_key_info_request u16 0x0800
 limit wpa_key_info_encrypted u16 0x1000
 
+# The information elements of a BSS, tag, length and body records whose body is at
+# most 255 bytes, which erx_wifi_elements walks for the BSS decoder and ifconfig
+# (docs/design-wifi.md, "Control and inspection"). Of their ids it parses two, the RSN
+# element and the RSNXE (FreeBSD release/15.1.0 sys/net80211/ieee80211.h, lines 1420
+# and 1617, SHA-256 d0ed96adf7d3e5afcc4debe25c57286db4dd54381b7589549ffecf3a2d325c99,
+# BSD-2-Clause); every other element stays bytes. The key data's elements below are
+# these two and the vendor-specific element (line 1594).
+enum ieee80211_eid u8
+  value rsn 48
+  value vendor 221
+  value rsnxe 244
+
 # The key data's elements: the RSN element (ieee802_11_defs.h, line 344), the RSNXE
 # (line 495), and the vendor-specific element (line 488) that carries each KDE under
 # the 00-0f-ac OUI, ieee80211_oui below, with its data type (wpa_common.h, lines
@@ -116,11 +128,7 @@ limit wpa_key_info_encrypted u16 0x1000
 # marker, after which nothing is read. A lone last byte other than 0xdd, which
 # wpa_supplicant ignores, is refused as truncated. A vendor element too short for an
 # OUI and a type carries no KDE and is skipped.
-enum wpa_key_data_tag u8
-  value rsn 48
-  value vendor 221
-  value rsnxe 244
-elements wpa_key_data packed_le wpa_key_data_tag u8 end vendor
+elements wpa_key_data packed_le ieee80211_eid u8 end vendor
   element rsn once bytes 2 255
   element vendor many bytes 1 255
   element rsnxe once bytes 1 255
@@ -185,15 +193,6 @@ limit sae_send_confirm_max u16 0xffff
 limit sae_password_identifier_max u32 64
 limit sae_rejected_groups_max u32 254
 
-# The information elements of a BSS, tag, length and body records whose body is at
-# most 255 bytes, which erx_wifi_elements walks for the BSS decoder and ifconfig
-# (docs/design-wifi.md, "Control and inspection"). Of their ids it parses two, the RSN
-# element and the RSNXE (FreeBSD release/15.1.0 sys/net80211/ieee80211.h, lines 1420
-# and 1617, SHA-256 d0ed96adf7d3e5afcc4debe25c57286db4dd54381b7589549ffecf3a2d325c99,
-# BSD-2-Clause); every other element stays bytes.
-enum ieee80211_eid u8
-  value rsn 48
-  value rsnxe 244
 # An RSN element's body (ieee80211.h, lines 1858-1900; the same release's
 # ieee80211_hostap.c, ieee80211_parse_rsn, lines 1425-1552, SHA-256
 # fc95f9eb7a59bb643c05d63d4d31856590c44147f10daabe7325b8c261015e67): the version, 1, then the

@@ -106,9 +106,9 @@ key_data(Bytes) when is_binary(Bytes) ->
     end.
 
 take({rsn, Body}, Data) ->
-    Data#{rsn := <<?ERX_WPA_KEY_DATA_TAG_RSN, (byte_size(Body)), Body/binary>>};
+    Data#{rsn := <<?ERX_IEEE80211_EID_RSN, (byte_size(Body)), Body/binary>>};
 take({rsnxe, Body}, Data) ->
-    Data#{rsnxe := <<?ERX_WPA_KEY_DATA_TAG_RSNXE, (byte_size(Body)), Body/binary>>};
+    Data#{rsnxe := <<?ERX_IEEE80211_EID_RSNXE, (byte_size(Body)), Body/binary>>};
 take({vendor, <<?ERX_IEEE80211_OUI:24, Type, Kde/binary>>}, Data) when Type =:= ?ERX_WPA_KDE_TYPE_GTK ->
     require(byte_size(Kde) =:= ?ERX_WPA_GTK_KDE_SIZE, {length, gtk}),
     require(maps:get(gtk, Data) =:= none, {duplicate, gtk}),

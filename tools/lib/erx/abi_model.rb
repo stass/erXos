@@ -126,9 +126,10 @@ module Erx
     FieldBinding = Struct.new(:type, :args, keyword_init: true)
     # An element sequence (docs/design-abi.md, "Element sequences"): records
     # of a tag and a length, both of storage's byte order, each followed by a
-    # body of that many bytes, repeated to the end of the bytes. Every member
-    # of tag_type, an enum, is one known element, in tag order; a tag outside
-    # it is skipped. end_marker, nil or the known element the sequence names
+    # body of that many bytes, repeated to the end of the bytes. Every known element
+    # names a member of tag_type, an enum, which may list more tags than the
+    # sequence knows; the known elements are in tag order, and a tag that
+    # names no known element is skipped. end_marker, nil or the known element the sequence names
     # end marker, ends the walk where its header has length zero or its tag
     # is all that remains of the bytes.
     ElementSequence = Struct.new(:name, :storage, :tag_type, :length_type,
@@ -976,9 +977,10 @@ module Erx
 
       # `elements NAME STORAGE TAG_ENUM LENGTH_TYPE`: a packed storage, whose
       # byte order the tag and length take; an enum over an unsigned integer,
-      # whose members are exactly the known tags; and an unsigned base integer
-      # counting each body's bytes. One `element` line per member, in
-      # ascending tag order, so the spec has one sorted form. A trailing
+      # every known tag one of its members, though it may name more, so one
+      # enum serves every sequence over the same tags; and an unsigned base
+      # integer counting each body's bytes. One `element` line per known tag,
+      # in ascending tag order, so the spec has one sorted form. A trailing
       # `end MEMBER` names the end marker, whose element's body is at least
       # one byte, so that a header of length zero is never also an element.
       def validate_elements(declaration, types)
@@ -997,11 +999,10 @@ module Erx
         elements = declaration.members.map do |line|
           known_element(line, types, tag_type: tag_type, storage: storage, length_type: length_type)
         end
+        declaration.fail!('an element sequence has at least one element') if elements.empty?
         tags = elements.map(&:tag)
         declaration.fail!('duplicate element') unless tags.uniq.size == tags.size
         declaration.fail!('elements are not in ascending tag order') unless tags == tags.sort
-        missing = tag_type.members.keys - elements.map(&:name)
-        declaration.fail!("tag #{missing.min} has no element") unless missing.empty?
         stop = marker.empty? ? nil : end_marker_element(declaration, marker.last, elements, tag_type: tag_type)
         ElementSequence.new(name: name, storage: storage, tag_type: tag_type, length_type: length_type,
                             elements: elements.freeze, end_marker: stop, line: declaration.line).freeze
@@ -1010,6 +1011,7 @@ module Erx
       def end_marker_element(declaration, member, elements, tag_type:)
         declaration.fail!("end marker #{member} is not a member of #{tag_type.name}") unless tag_type.members.key?(member)
         stop = elements.find { |element| element.name == member }
+        declaration.fail!("end marker #{member} has no element") unless stop
         declaration.fail!('an end marker\'s element has a body of at least one byte') unless stop.minimum.positive?
         stop
       end
