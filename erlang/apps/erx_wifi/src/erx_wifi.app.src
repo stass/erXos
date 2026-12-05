@@ -21,15 +21,16 @@
 %% failure memory, erx_wifi_choose, erx_wifi_join and erx_wifi_memory, the key holder's
 %% requests, erx_wifi_keys, the reader of wpa_supplicant.conf, erx_wpa_conf, SAE's erx_sae,
 %% and the supplicant's erx_wpa_kdf, the key arithmetic over OTP's crypto, and erx_wpa_key,
-%% the EAPOL-Key codec.
+%% the EAPOL-Key codec. The key holder is erx_wpa_holder, its core, over erx_wpa_arith, and in a
+%% development build erx_wifi_keys_dev, its process.
 {application, erx_wifi,
  [{description, "erXos WiFi"},
   {vsn, "1"},
   {modules, [erx_bwfm, erx_bwfm_bcdc, erx_bwfm_boot, erx_bwfm_bss, erx_bwfm_bus, erx_bwfm_chip, erx_bwfm_event, erx_bwfm_lend, erx_bwfm_mlme, erx_bwfm_nvram,
              erx_bwfm_rsn, erx_bwfm_sdpcm, erx_bwfm_talk, erx_sae,
-             erx_wifi_choose, erx_wifi_counts, erx_wifi_fs, erx_wifi_fs_tree, erx_wifi_join, erx_wifi_keys, erx_wifi_memory, erx_wifi_mlme, erx_wifi_records, erx_wifi_sta, erx_wifi_station, erx_wifi_sup, erx_wifi_top,
-             erx_wpa_conf, erx_wpa_kdf, erx_wpa_key]},
-  {registered, [erx_bwfm, erx_wifi_fs, erx_wifi_station, erx_wifi_sup, erx_wifi_top, erx_wifi_tree_mint]},
+             erx_wifi_choose, erx_wifi_counts, erx_wifi_fs, erx_wifi_fs_tree, erx_wifi_join, erx_wifi_keys, erx_wifi_keys_dev, erx_wifi_memory, erx_wifi_mlme, erx_wifi_records, erx_wifi_sta, erx_wifi_station, erx_wifi_sup, erx_wifi_top,
+             erx_wpa_arith, erx_wpa_conf, erx_wpa_holder, erx_wpa_kdf, erx_wpa_key]},
+  {registered, [erx_bwfm, erx_wifi_fs, erx_wifi_keys_dev, erx_wifi_station, erx_wifi_sup, erx_wifi_top, erx_wifi_tree_mint]},
   {mod, {erx_wifi_top, []}},
   {applications, [kernel, stdlib, crypto, erx, erx_files, erx_blk, erx_wifi_client]},
   {runtime_dependencies, ["erx_net_client-1"]},

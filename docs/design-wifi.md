@@ -2346,7 +2346,8 @@ scalars of 32, an element of 64, a PMK of 32, hashed values of 48, an
 identifier of at most 64 bytes, a Rejected Groups list of an even
 length of at most 254, one of three AKMs; every value of the right
 length is a valid one, so the holder checks the lengths, refuses
-anything else, and parses nothing.
+anything else, an operation of the other facet included, with
+`{error, badarg}`, and parses nothing.
 
 **Giving a secret.** `wlankey` is a command of root's session, as
 `sshkeys` is a command of every session that reaches the vault through

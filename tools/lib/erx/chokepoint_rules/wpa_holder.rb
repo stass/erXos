@@ -1,0 +1,54 @@
+# Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+# SPDX-License-Identifier: BSD-2-Clause
+# frozen_string_literal: true
+
+module Erx
+  module ChokepointRules
+    # Only the key holder derives a key from a network's secret (docs/design-wifi.md,
+    # Invariants, WF5): the PTK's derivation and crypto's SAE functions are called only
+    # by erx_wpa_arith, the holder's arithmetic, and erx_wpa_arith only by
+    # erx_wpa_holder, its core. So no station code can derive a PTK itself or hold the
+    # PMK it would need. Doc strings may name either module, so strings are blanked.
+    WPA_HOLDER_SCOPE = ['erlang/**/*.erl'].freeze
+    declare_group(
+      rules: [
+        Chokepoints::ErlangForbidden.new(
+          name: 'wpa-keys-from-the-arithmetic',
+          rule: "only erx_wpa_arith derives a PTK (erx_wpa_kdf's ptk/6 and pairwise_key_bits/7) or calls " \
+                "crypto's SAE functions",
+          design: 'docs/design-wifi.md#invariants',
+          scope: WPA_HOLDER_SCOPE, strings: :blanked,
+          sites: %w[erlang/apps/erx_wifi/src/erx_wpa_arith.erl],
+          # A call or a fun, not a type such as erx_wpa_kdf:ptk().
+          pattern: %r{\b(?:erx_wpa_kdf:(?:ptk|pairwise_key_bits)|crypto:sae_(?:pt|commit|key))\s*(?:\((?!\s*\))|/\d)},
+          seed: { 'erlang/apps/erx_wifi/src/erx_wifi_join.erl' => "f(P) -> erx_wpa_kdf:ptk(2, P, A, S, N, M).\n",
+                  'erlang/apps/erx_wifi/src/erx_wifi_station.erl' => "f(T) -> crypto:sae_pt(secp256r1, T, T).\n" }
+        ),
+        Chokepoints::ErlangForbidden.new(
+          name: 'wpa-arithmetic-in-the-holder',
+          rule: 'only erx_wpa_holder calls erx_wpa_arith',
+          design: 'docs/design-wifi.md#where-the-holder-runs',
+          scope: WPA_HOLDER_SCOPE, strings: :blanked,
+          sites: %w[erlang/apps/erx_wifi/src/erx_wpa_holder.erl],
+          pattern: /\berx_wpa_arith:/,
+          seed: { 'erlang/apps/erx_wifi/src/erx_wifi_keys_dev.erl' => "f(K) -> erx_wpa_arith:ptk(psk, K, A, S, N, M).\n" }
+        ),
+        # The development holder's two entries name their facets, so the facet is the
+        # entry's, not the caller's word: the station reaches `wpa_key` only through
+        # erx_wifi_keys, which has no `set`, and `wpa_admin` only through the facet
+        # served to root's session, which lists itself here when it is built.
+        Chokepoints::ErlangForbidden.new(
+          name: 'wpa-holder-through-its-facets',
+          rule: "only erx_wifi_keys calls erx_wifi_keys_dev's request/1, and only the wpa_admin facet's " \
+                'server its admin/1',
+          design: 'docs/design-wifi.md#where-the-holder-runs',
+          scope: WPA_HOLDER_SCOPE, strings: :blanked,
+          sites: %w[erlang/apps/erx_wifi/src/erx_wifi_keys.erl],
+          pattern: /\berx_wifi_keys_dev:(?:request|admin)\b/,
+          seed: { 'erlang/apps/erx_wifi/src/erx_wifi_station.erl' => "f(S) -> erx_wifi_keys_dev:admin({forget, S}).\n",
+                  'erlang/apps/erx_wifi/src/erx_wifi_join.erl' => "f() -> erx_wifi_keys_dev:request(names).\n" }
+        )
+      ]
+    )
+  end
+end

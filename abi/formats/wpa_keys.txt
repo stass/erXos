@@ -1,0 +1,34 @@
+# Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+# SPDX-License-Identifier: BSD-2-Clause
+# The development key holder's file, `keys` in the WiFi domain's own tree on the data
+# volume (docs/design-wifi.md, "Where the holder runs"): erXos's own layout, which only
+# erx_wpa_holder reads and writes. The file is replaced whole, so it is one header and
+# then exactly as many entries as the header counts, at most wifi_networks_max, and
+# nothing after them.
+#
+# The header: the magic below, which names this layout, and the number of entries. A
+# file of an earlier layout has another magic and is refused, never misread.
+layout wpa_keys_header packed_le 1 8
+  field magic u32 0
+  field count u32 4
+limit wpa_keys_magic u32 0x314b5057
+
+# An entry, the holder's one entry for a network ("Credentials"): the SSID, its length
+# and then its bytes, zero after them; whether the entry is SAE-only, a mark the file
+# keeps only once it is written, so a mark read back is `kept`; the PMK, when the
+# secret is a passphrase or a raw PSK; PT, SEC1's uncompressed point of 65 bytes, and
+# its password identifier, of at most sae_password_identifier_max bytes, the length 0
+# meaning none, when there is an SAE secret. Each present flag is wpa_keys_absent or
+# wpa_keys_present, and an absent secret's bytes are zero, so one entry has one form.
+layout wpa_keys_entry packed_le 1 198
+  field ssid_length u8 0
+  field ssid u8 1 count 32
+  field marked u8 33
+  field has_pmk u8 34
+  field has_pt u8 35
+  field pmk u8 36 count 32
+  field pt u8 68 count 65
+  field identifier_length u8 133
+  field identifier u8 134 count 64
+limit wpa_keys_absent u8 0
+limit wpa_keys_present u8 1

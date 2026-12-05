@@ -718,10 +718,11 @@ handing call's socket process exit and its connection's, is not yet looked for. 
   `mask` and PWE material outlive `sae_commit/5` and `sae_key/5` in the holder's heap.
   The fix is in the tree's OpenSSL: `OPENSSL_clear_free` and `EC_POINT_clear_free` there,
   checked by a target build. It blocks release.
-* [Medium] WiFi, WF5's build check (`docs/design-wifi.md`, Invariants): nothing yet fails
-  the build when a module other than `erx_wpa_arith` (and `test/erlang/crypto_sae_tests.erl`)
-  calls `crypto:sae_pt/3`, `sae_commit/5` or `sae_key/5`; it lands with `erx_wpa_arith`,
-  as an allow-list with a test that plants a call from another module.
+* [Medium] WiFi, WF5's build check (`docs/design-wifi.md`, Invariants): the chokepoints
+  `wpa-keys-from-the-arithmetic` and `wpa-arithmetic-in-the-holder` hold the PTK and SAE
+  calls to `erx_wpa_arith` and it to `erx_wpa_holder`, but nothing yet holds
+  `crypto:pbkdf2_hmac/5` to `erx_wpa_secret`: `erx_wpa_kdf:pmk/2` calls it. It lands with
+  `erx_wpa_secret`, which takes the PMK's derivation from `erx_wpa_kdf`.
 * [Medium] WiFi, `crypto:sae_key/5`'s `badarg` on the peer's scalar or element carries
   PWE and `rand` in its stack trace's NIF frame (`otp/lib/crypto/c_src/ec.c`): the holder
   catches `error:badarg` without binding the stack trace, with a test that plants the leak.
@@ -864,8 +865,25 @@ handing call's socket process exit and its connection's, is not yet looked for. 
   - `erx_wifi_join` takes the station's own RSN element and RSNXE in the `join` request;
     `erx_wifi_elements:station_rsn/2` builds the RSN element from the candidate's AKM and PMF,
     but nothing calls it yet, and nothing builds the RSNXE;
-  - SAE's secret half is not built: the key holder (`erx_wpa_holder` over `erx_wpa_arith`)
-    and `wlankey`'s hashed values (`erx_wpa_secret`). `crypto`'s `sae_pt/3`, `sae_commit/5`
+  - the development key holder, `erx_wifi_keys_dev`, is built but not started:
+    `erx_wifi_sup` does not run it, no data-volume path for `keys` is granted, nothing serves
+    its `admin/1` to root's session, and `erx_wifi_keys` does not call its `request/1`.
+    Wiring it must start it only once the `wifi/` tree is mounted: it reads the file once,
+    and a missing file is an empty holder, so a start before the mount followed by a `set`
+    would write over the real file and lose its entries and marks;
+  - `erx_wifi_keys_dev:admin/1` waits the station's 2 s for `set` and `forget`, whose write
+    syncs the file and its directory; on a slow card `wlankey` reads `unavailable` for a
+    change the holder then makes. Give the administrator's entry a deadline of its own, or
+    have `wlankey` read `names` after an `unavailable`;
+  - `erx_wifi_keys` declares its own request, answer and PTK types and makes untagged
+    requests without `names` or `mark`, while `erx_wpa_holder` declares the holder's
+    protocol: one should name the other's types when the station is wired to the holder;
+  - SAE's secret half is not built: the key holder's SAE operations (`sae_commit`,
+    `sae_key`, SAE's `ptk` from its exchange, and `set` with the two hashed values, from
+    which `erx_wpa_arith` makes PT; `erx_wpa_holder` takes only a PMK in `set`, answers
+    `no_pmk` to every SAE `ptk` and refuses `sae_commit` and `sae_key` as `badarg`, though
+    the `keys` file and `names` carry PT and its identifier) and `wlankey`'s hashed
+    values (`erx_wpa_secret`). `crypto`'s `sae_pt/3`, `sae_commit/5`
     and `sae_key/5` ("OTP's `crypto`: SAE's arithmetic"), which the holder calls, are built
     (`test/host/crypto_sae_test.rb`, `crypto_sae_nif_test.rb`, fuzz target `crypto_sae`),
     but nothing calls them yet. `erx_sae`'s tests stand on
