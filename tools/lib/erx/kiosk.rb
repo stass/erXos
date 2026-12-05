@@ -340,9 +340,9 @@ module Erx
       'binary:part(KiText,0,min(byte_size(KiText),1000))'
     ].join(',').freeze
     BAND = '-band'
-    # One CPU: while the session share's cpuset is one CPU, a 4-CPU band cell measures what
+    # One CPU: while the session share's run is one seat, a 4-CPU band cell measures what
     # the 1-CPU cell does and costs a boot per run. A 4-CPU band cell returns when the
-    # session share spans CPUs.
+    # session share's run spans CPUs.
     BAND_CPUS = [1].freeze
     BAND_FIXTURE = 'test/fixtures/app_band'
     # The band cells' fixture package: its name and its declaration in BAND_FIXTURE.
