@@ -14,10 +14,10 @@ domain's inspection agent calls through erx_inspector for the paths the schema m
   revision, the firmware's and the CLM's texts and `cap`'s words, one space between
   them, as the bytes the firmware sent, which `/proc` and every other sink escape,
   `mfp`, and the address in its colon form with its source, `chip` or `random`. Before
-  the description has come each of them is `unknown`. The country, while none is set,
-  is `{error, unset}`; the radio is `up`, its reason `{error, unset}`, or `down` with
-  its reason: `no_country`, `starting`, `country_refused`, or `no_firmware` where the
-  chip process found no firmware configured. `want` is shown as the station holds it:
+  the description has come each of them is `unknown`. The country is left out while
+  none is set; the radio is `up`, with no reason, or `down` with its reason:
+  `no_country`, `starting`, `country_refused`, or `no_firmware` where the chip
+  process found no firmware configured. `want` is shown as the station holds it:
   `any`, `none`, or `only` or `open` and the SSID. The counts are the chip process's
   and the station's `bss_dropped`, each reason, a member of `wifi_count_reason`, with
   its count, in the reasons' order. `keeper` names the
@@ -26,9 +26,9 @@ domain's inspection agent calls through erx_inspector for the paths the schema m
   `keeper` to the machine-wide scope alone.
 * `[wifi]`'s join is the join machine's state; the BSS it joins or has joined, its
   SSID, its BSSID in colon form, its channel, AKM, PMF and signal as the choice took
-  them, each `{error, unset}` while it joins none; and `last_end`, how the last join
-  ended, its class and reason as words (`bss deadline joining`), `{error, unset}`
-  before any has. The schema shows `last_end` to the machine-wide scope alone.
+  them, each left out while it joins none; and `last_end`, how the last join ended,
+  its class and reason as words (`bss deadline joining`), left out before any has.
+  The schema shows `last_end` to the machine-wide scope alone.
 * `[wifi, scan]` lists the station's last scan, strongest first, one record a BSS
   keyed by its address in colon form, and `[wifi, scan, Address]` is that BSS: its
   SSID and its element bytes as the access point sent them, which every sink escapes;
@@ -36,19 +36,21 @@ domain's inspection agent calls through erx_inspector for the paths the schema m
   its verdict as the choice's words, as of the scan's end. The schema shows the verdict
   to the machine-wide scope alone. Before the first scan the listing is empty.
 * `[wifi]`'s `config` is the refusal of the last read of `/etc/wpa_supplicant.conf`
-  (conf_refusal/1), `{error, unset}` once a read was taken, to the machine-wide scope
+  (conf_refusal/1), left out once a read was taken, to the machine-wide scope
   alone.
 * `[wifi, networks]` lists the known networks, one record each keyed by its SSID, and
   `[wifi, networks, Ssid]` is that network: each SSID a block of the configuration or
   the key holder's names list, with what makes it known, `block`, `secret` or `both`;
-  its block's priority; the kinds of secret the names list for it, never a secret, and
-  its SAE-only mark; and the seconds its secret stays held, `{error, unset}` when it is
-  not. While the names are `unavailable` the blocks are listed, each known `{partial,
-  block}`, since a secret may make it known too, and so is each SSID whose secret is
-  held, known `{partial, secret}`; their secrets and marks are `{error, unavailable}`.
+  its block's priority, left out with no block; the kinds of secret the names list for
+  it, never a secret, and its SAE-only mark; and the seconds its secret stays held,
+  left out when it is not. While the names are `unavailable` the blocks are listed,
+  each known `{partial, block}`, since a secret may make it known too, and so is each
+  SSID whose secret is held, known `{partial, secret}`; their secrets and marks are `{error, unavailable}`.
   The schema shows the path to the machine-wide scope alone,
   since it tells which networks the machine knows.
 
+An attribute with no value to give is left out of its record, never a status
+(docs/design-live.md, "Inspection records"); a status says why a source gave none.
 Each source is asked once per answer, within a third of inspect_agent_wait, so the agent
 answers within the worker's wait: an answer missing past it is `{timeout, Wait}`, and a
 process that is not running is `unknown`, for every attribute it would have given. A
@@ -170,18 +172,17 @@ view() ->
 %% The station's attributes: the chip's from its description, unknown before it has come;
 %% the country, the radio and `want` from the station's own state.
 station({ok, #{chip := Chip, country := Country, radio := Radio, want := Want, conf_refused := Refused}}) ->
-    maps:merge(chip(Chip), (radio(Radio))#{country => country(Country), want => {ok, want(Want)},
-                                           config => config(Refused)});
+    merged([chip(Chip), radio(Radio), country(Country), config(Refused), #{want => {ok, want(Want)}}]);
 station(Missed) when Missed =:= unknown; element(1, Missed) =:= timeout ->
     #{Key => Missed || Key <- [country, radio, radio_reason, want, config | chip_keys()]}.
 
-config(none) -> {error, unset};
-config(Refusal) -> {ok, conf_refusal(Refusal)}.
+config(none) -> #{};
+config(Refusal) -> #{config => {ok, conf_refusal(Refusal)}}.
 
 %% The join's attributes: the join machine's state, the BSS it joins or has joined, and
 %% how the last join ended.
 join({ok, #{join := State, joined := Joined, last_end := LastEnd}}) ->
-    (joined(Joined))#{join => {ok, State}, last_end => last_end(LastEnd)};
+    merged([joined(Joined), last_end(LastEnd), #{join => {ok, State}}]);
 join(Missed) ->
     #{Key => Missed || Key <- [join, last_end | joined_keys()]}.
 
@@ -189,25 +190,25 @@ joined(#{bss := #{ssid := Ssid, bssid := Bssid, channel := Channel, signal := Si
     #{ssid => {ok, Ssid}, bssid => {ok, erx_bwfm:address_text(Bssid)}, channel => {ok, Channel},
       akm => {ok, Akm}, pmf => {ok, Pmf}, signal => {ok, Signal}};
 joined(none) ->
-    #{Key => {error, unset} || Key <- joined_keys()}.
+    #{}.
 
 joined_keys() ->
     [ssid, bssid, channel, akm, pmf, signal].
 
 %% How the last join ended: its class and its reason, a term of atoms and integers, as
 %% words, such as `bss deadline joining`.
-last_end(none) -> {error, unset};
-last_end(End) -> {ok, iolist_to_binary(lists:join(<<" ">>, words(End)))}.
+last_end(none) -> #{};
+last_end(End) -> #{last_end => {ok, iolist_to_binary(lists:join(<<" ">>, words(End)))}}.
 
 words(Atom) when is_atom(Atom) -> [atom_to_binary(Atom)];
 words(Integer) when is_integer(Integer) -> [integer_to_binary(Integer)];
 words(Tuple) when is_tuple(Tuple) -> lists:append([words(Term) || Term <- tuple_to_list(Tuple)]).
 
-country(none) -> {error, unset};
-country(Country) -> {ok, Country}.
+country(none) -> #{};
+country(Country) -> #{country => {ok, Country}}.
 
 %% The radio and why it is down; an up radio has no reason.
-radio(up) -> #{radio => {ok, up}, radio_reason => {error, unset}};
+radio(up) -> #{radio => {ok, up}};
 radio({down, Reason}) -> #{radio => {ok, down}, radio_reason => {ok, Reason}}.
 
 want(any) -> <<"any">>;
@@ -260,9 +261,8 @@ bss(#{bssid := Bssid, ssid := Ssid, channel := Channel, signal := Signal, noise 
 %% The record of the known network Ssid at Now, keyed by its SSID, from the view's
 %% blocks, names and secret holds.
 network(Ssid, #{blocks := Blocks, names := Names, secret_holds := Holds}, Now) ->
-    Attrs = (secrets(Ssid, Names))#{ssid => {ok, Ssid}, known => known(maps:is_key(Ssid, Blocks), Names, Ssid),
-                                    priority => priority(maps:find(Ssid, Blocks)),
-                                    hold => hold(maps:find(Ssid, Holds), Now)},
+    Attrs = merged([secrets(Ssid, Names), priority(maps:find(Ssid, Blocks)), hold(maps:find(Ssid, Holds), Now),
+                    #{ssid => {ok, Ssid}, known => known(maps:is_key(Ssid, Blocks), Names, Ssid)}]),
     {ok, Record} = erx_schema:validate_record(#{schema => erx_schema:schema(), path => [wifi, networks, Ssid],
                                                 kind => wifi_network, id => Ssid,
                                                 attrs => #{Key => {runtime, Value} || Key := Value <- Attrs},
@@ -280,8 +280,8 @@ known(Block, {ok, Entries}, Ssid) ->
         {false, true} -> {ok, secret}
     end.
 
-priority({ok, #{priority := Priority}}) -> {ok, Priority};
-priority(error) -> {error, unset}.
+priority({ok, #{priority := Priority}}) -> #{priority => {ok, Priority}};
+priority(error) -> #{}.
 
 %% The kinds of secret the names list for Ssid, and its SAE-only mark.
 secrets(_Ssid, unavailable) ->
@@ -293,9 +293,14 @@ secrets(Ssid, {ok, Entries}) ->
         #{} -> #{secrets => {ok, []}, sae_only => {ok, none}}
     end.
 
-%% The whole seconds the secret's hold has left at Now, rounded up, or unset.
-hold({ok, Until}, Now) when Until > Now -> {ok, (Until - Now + 999) div 1000};
-hold(_Ended, _Now) -> {error, unset}.
+%% The whole seconds the secret's hold has left at Now, rounded up; none once it has ended.
+hold({ok, Until}, Now) when Until > Now -> #{hold => {ok, (Until - Now + 999) div 1000}};
+hold(_Ended, _Now) -> #{}.
+
+%% The attributes of Maps in one map; the maps' keys are disjoint, each builder giving
+%% only its own attributes.
+merged(Maps) ->
+    lists:foldl(fun maps:merge/2, #{}, Maps).
 
 %% The station's clock: erx_wifi_station gives each step erlang:monotonic_time/1 in
 %% milliseconds, and this runtime is the station's.

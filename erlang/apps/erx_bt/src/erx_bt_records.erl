@@ -9,7 +9,8 @@ inspection agent calls through erx_inspector for the paths the schema marks `ser
 
 * `[bt]` is the controller and the counters. The controller's attributes are what
   `erx_bt_hci:facts/1` tells: the stage, the versions Read Local Version Information gave,
-  the address Read BD_ADDR gave, and the patch the row names once the bring-up is ready;
+  the address Read BD_ADDR gave, and the patch the row names once the bring-up is ready,
+  left out of the record when the row names none and the controller runs its ROM;
   `identity` is the store's identity address; `keeper` and the counters are
   erx_bt_counters's. A value the domain does not know, such as a version before the
   bring-up read it or anything of a controller process that is restarting, is `unknown`;
@@ -97,11 +98,11 @@ bond(#{id := Id, address := Address, level := Level}) ->
 %% each fact it read as the bare value the command returned (erx_bt_hci_core:facts/1).
 hci({ok, #{core := Core, ready := Ready}}) ->
     Version = maps:get(read_local_version, Core, unknown),
-    #{state => {ok, stage(Ready)},
+    (patch(Ready, application:get_env(erx_bt, patch)))#{
+      state => {ok, stage(Ready)},
       manufacturer => version(company, Version), hci_version => version(hci_version, Version),
       hci_subversion => version(hci_subversion, Version), lmp_version => version(lmp_version, Version),
       lmp_subversion => version(lmp_subversion, Version),
-      patch => patch(Ready, application:get_env(erx_bt, patch)),
       address => address(maps:get(read_bd_addr, Core, unknown))};
 hci(Missed) ->
     #{Key => Missed || Key <- [state, manufacturer, hci_version, hci_subversion, lmp_version, lmp_subversion,
@@ -114,10 +115,10 @@ version(Key, #{} = Version) -> {ok, maps:get(Key, Version)};
 version(_Key, _Unread) -> unknown.
 
 %% The patch file the row names, applied once the bring-up is ready; with no `patch` the
-%% controller runs its ROM, and there is no patch to name.
-patch(none, _Row) -> unknown;
-patch(_Ready, {ok, File}) -> {ok, unicode:characters_to_binary(filename:basename(File))};
-patch(_Ready, undefined) -> unsupported.
+%% controller runs its ROM, and there is no patch to name, so the record has none.
+patch(_Ready, undefined) -> #{};
+patch(none, _Row) -> #{patch => unknown};
+patch(_Ready, {ok, File}) -> #{patch => {ok, unicode:characters_to_binary(filename:basename(File))}}.
 
 %% An address the bring-up read, as the core keeps it, or the store's answer.
 address(<<_:48>> = Octets) -> {ok, erx_bt_pair:address_text(Octets)};

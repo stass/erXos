@@ -2667,16 +2667,24 @@ domain serves"); each source is asked within a third of
 
 | Path | Every session reads (`visible any`) | Only the machine-wide scope reads (`visible all`) |
 | --- | --- | --- |
-| `wifi` | the chip (id, revision, firmware and CLM versions, `cap`, `mfp`, country), the radio and why it is down (`no_firmware`, `no_country`, `starting` or `country_refused`), the join machine's state, `want`, and the joined BSS with its SSID, BSSID, channel, AKM, PMF and signal: what `ifconfig wlan0` shows any FreeBSD user | `wlan0`'s hardware address and its source, `chip` or `random`; `config`, the refusal of the configuration's last read as its line and key (`line 12 key_mgmt`) or the read's failure (`read eacces`), unset once a read was taken; the reason of the last join's end, the counters by reason, `bss_dropped` among them, and the chip process's counts, `ind_dropped_scan_result` among them, `erx_bwfm:counts/1`'s, each by its reason, a member of `abi/inspection.txt`'s `wifi_count_reason` (`sdpcm_checksum`, a firmware status as `escan_status_no_networks`); the producers count only through that type's generated guard, so the list holds at most one count a member |
+| `wifi` | the chip (id, revision, firmware and CLM versions, `cap`, `mfp`, country), the radio and why it is down (`no_firmware`, `no_country`, `starting` or `country_refused`), the join machine's state, `want`, and the joined BSS with its SSID, BSSID, channel, AKM, PMF and signal: what `ifconfig wlan0` shows any FreeBSD user | `wlan0`'s hardware address and its source, `chip` or `random`; `config`, the refusal of the configuration's last read as its line and key (`line 12 key_mgmt`) or the read's failure (`read eacces`), left out once a read was taken; the reason of the last join's end, the counters by reason, `bss_dropped` among them, and the chip process's counts, `ind_dropped_scan_result` among them, `erx_bwfm:counts/1`'s, each by its reason, a member of `abi/inspection.txt`'s `wifi_count_reason` (`sdpcm_checksum`, a firmware status as `escan_status_no_networks`); the producers count only through that type's generated guard, so the list holds at most one count a member |
 | `wifi scan` | a listing, one record for each BSS of the table keyed by its address, `hw_address`, as `bt connections` lists its records ([design-bluetooth.md](design-bluetooth.md#inspection)): its SSID, text of at most 32 bytes; its channel, signal and noise in dBm, beacon interval, capability bits and rates; and its elements, the element bytes as the access point sent them, at most what one BSS record of `bwfm_bss_info_max` (2,048 bytes) holds: what `ifconfig wlan0 list scan` lists to any user, and anyone in range of the radio sees | each BSS's verdict ([Choosing a network](#choosing-a-network)) |
 | `wifi networks` | nothing | one record for each known network: its SSID, whether a block, a secret or both make it known, which secrets the holder has for it and never the secret, the SAE-only mark and its state, its priority, and how long its secret stays held |
 
-Nothing stands in for a value the station does not have: before the
-chip's description has come each of the chip's attributes is
-`unknown`; while no country is set the country is the error `unset`,
-never a default, and the radio is `down` with the reason `no_country`;
-a source that misses its wait gives `{timeout, Wait}` and one not
-running `unknown`, for its own attributes alone.
+Nothing stands in for a value the station does not have
+([design-live.md](design-live.md#inspection-records), "A value, a
+status, or no attribute"): an attribute with no value to give is left
+out of the record, never shown as a default or a status. While no
+country is set the record has no country and the radio is `down`
+with the reason `no_country`; an up radio has no reason; while the
+station joins no BSS the joined BSS's six attributes are left out;
+`last_end` is left out before any join has ended, `config` once a read
+of the configuration was taken, and a network's priority when no
+block names it and its hold when no secret of it is held. A failed observation keeps its
+status: before the chip's description has come each of the chip's
+attributes is `unknown`, and a source that misses its wait gives
+`{timeout, Wait}` and one not running `unknown`, for its own
+attributes alone.
 
 What a session may not read is what tells which networks the machine
 has secrets for and how its joins have failed: the verdicts, the saved
@@ -3880,10 +3888,12 @@ code under test ran.
   listing before the first scan and one record a BSS after it, and a
   scoped reader sees each BSS without its verdict; an SSID and element
   bytes with control, escape and bidirectional characters reach the
-  console and `/proc` escaped; the country is the error `unset` while
-  none is set; a station that misses its wait gives `{timeout, W}`.
+  console and `/proc` escaped; a clean join's record has the radio's
+  reason, `last_end` and `config` left out and no `[error]` line, and
+  the country left out while none is set; a station that misses its wait gives `{timeout, W}`.
   Seeded: the verdict declared `visible any`; an SSID unescaped; the
-  country shown as a default while unset.
+  country shown as a default while unset; an up radio's reason shown
+  as a status.
 * **`erx_wifi_fs`**, over the tree with a stand-in station: `scan`
   answered at the scan's end; `country CC` answered when the station
   answers; `einval` for a malformed line and for a country other than

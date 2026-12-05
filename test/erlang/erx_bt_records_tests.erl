@@ -77,7 +77,9 @@ controller_during_bringup_test() ->
         ?assertEqual([connections, bonds], Children),
         ?assertEqual({runtime, {ok, bringup}}, maps:get(state, Attrs)),
         [?assertEqual({runtime, unknown}, maps:get(K, Attrs))
-         || K <- [manufacturer, hci_version, hci_subversion, lmp_version, lmp_subversion, patch, address]],
+         || K <- [manufacturer, hci_version, hci_subversion, lmp_version, lmp_subversion, address]],
+        %% A row that names no patch has none to apply, before the bring-up is ready too.
+        ?assertNot(maps:is_key(patch, Attrs)),
         ?assertEqual({runtime, {ok, <<"C0:01:02:03:04:5F">>}}, maps:get(identity, Attrs)),
         ?assertEqual({runtime, {ok, erx_inspector:proc_id(Keeper)}}, maps:get(keeper, Attrs)),
         ?assertEqual({runtime, {ok, 0}}, maps:get(framing_errors, Attrs))
@@ -85,7 +87,8 @@ controller_during_bringup_test() ->
 
 %% Once ready, the versions and the address the bring-up read; a controller process that
 %% is not running reads unknown and one that missed its wait a timeout, its counters
-%% still the keeper's.
+%% still the keeper's. A controller whose row names no patch runs its ROM, so there is
+%% no patch to name and the record has none.
 controller_ready_and_missing_test() ->
     with_keeper(fun(_Keeper) ->
         Version = #{hci_version => 12, hci_subversion => 300, lmp_version => 12, company => 15, lmp_subversion => 7},
@@ -94,8 +97,9 @@ controller_ready_and_missing_test() ->
         {ok, #{attrs := Ready}} = erx_bt_records:controller({ok, #{core => Core, ready => #{}}}, unknown,
                                                            erx_bt_counters:read()),
         ?assertMatch(#{state := {runtime, {ok, ready}}, manufacturer := {runtime, {ok, 15}},
-                       lmp_subversion := {runtime, {ok, 7}}, patch := {runtime, unsupported},
+                       lmp_subversion := {runtime, {ok, 7}},
                        address := {runtime, {ok, <<"C0:01:02:03:04:5F">>}}, identity := {runtime, unknown}}, Ready),
+        ?assertNot(maps:is_key(patch, Ready)),
         {ok, #{attrs := Gone}} = erx_bt_records:controller(unknown, {timeout, 250}, erx_bt_counters:read()),
         ?assertMatch(#{state := {runtime, unknown}, identity := {runtime, {timeout, 250}},
                        dropped_events := {runtime, {ok, 0}}}, Gone)

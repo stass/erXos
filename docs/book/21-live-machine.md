@@ -304,6 +304,10 @@ Every value carries one of six statuses:
 | `{timeout, Ms}` | the reporter did not answer within Ms milliseconds | `[timeout Ms]` |
 | `{error, Why}` | the collection failed | `[error]` |
 
+A status says why a reporter has no value; an attribute with no value
+to give, such as an up radio's down reason, is left out of the record
+rather than shown as one.
+
 `erx:i/1`, `/proc` files and `ntpctl` print a status other than `ok`
 in its brackets, as in the table. `top`
 prints a missing figure as `-` followed by its reason, such as

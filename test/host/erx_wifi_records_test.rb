@@ -46,8 +46,12 @@ class ErxWifiRecordsTest < Minitest::Test
              anchor: 'listing(unavailable) -> partial.', replacement: 'listing(unavailable) -> ok.',
              catching_case: 'the_known_networks_test'),
     Seed.new(fault: 'an unset country shown as a made-up one', file: RECORDS,
-             anchor: 'country(none) -> {error, unset};', replacement: 'country(none) -> {ok, <<"US">>};',
+             anchor: 'country(none) -> #{};', replacement: 'country(none) -> #{country => {ok, <<"US">>}};',
              catching_case: 'before_the_description_test'),
+    Seed.new(fault: "an up radio's reason shown as a status", file: RECORDS,
+             anchor: 'radio(up) -> #{radio => {ok, up}};',
+             replacement: 'radio(up) -> #{radio => {ok, up}, radio_reason => {error, unset}};',
+             catching_case: 'a_clean_join_has_no_status_line_test'),
     Seed.new(fault: 'the station started after the chip', file: SUP,
              anchor: '[#{id => erx_wifi_station, start => {erx_wifi_station, start_link, [maps:get(station, Options, #{})]}},' \
                      "\n" '           #{id => erx_bwfm, start => {erx_bwfm, start_link, [maps:get(chip, Options, #{})]}}]',

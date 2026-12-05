@@ -4047,7 +4047,9 @@ identity when resolved, the level, the MTU, subscriptions), each bond
 (id, identity address, level; never a key), and the counters: framing errors, dropped
 events and frames, refused PDUs, failed pairings by
 reason. A value the domain does not know, such as the version before the
-bring-up reached it, is `unknown`, never a guess.
+bring-up reached it, is `unknown`, never a guess. A controller whose row
+names no patch runs its ROM, and its record has no `patch`, since there
+is none to name ([design-live.md](design-live.md#inspection-records)).
 
 * **Who serves it.** The Bluetooth domain's runtime, through its
   inspection agent: the schema declares `path bt bt` with the mark

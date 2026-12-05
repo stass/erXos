@@ -393,25 +393,29 @@ optional(Label, {ok, Channel}) when is_integer(Channel) -> [Label, integer_to_bi
 optional(Label, {ok, Address}) when is_binary(Address) -> [Label, erx_text:escape_field(Address)];
 optional(_Label, _Missing) -> [].
 
-%% The SSID FreeBSD names: the joined BSS's; while none is joined the one `want` names,
-%% `only NAME` or `open NAME`, and the empty SSID for `want` `any` or `none`.
+%% The SSID FreeBSD names: the joined BSS's; while none is joined, which leaves the SSID
+%% out of the record, the one `want` names, `only NAME` or `open NAME`, and the empty
+%% SSID for `want` `any` or `none`.
 named_ssid({ok, Ssid}, _Want) when is_binary(Ssid) -> {ok, Ssid};
-named_ssid({error, unset}, {ok, <<"only ", Ssid/binary>>}) -> {ok, Ssid};
-named_ssid({error, unset}, {ok, <<"open ", Ssid/binary>>}) -> {ok, Ssid};
-named_ssid({error, unset}, {ok, Want}) when Want =:= <<"any">>; Want =:= <<"none">> -> {ok, <<>>};
+named_ssid(missing, {ok, <<"only ", Ssid/binary>>}) -> {ok, Ssid};
+named_ssid(missing, {ok, <<"open ", Ssid/binary>>}) -> {ok, Ssid};
+named_ssid(missing, {ok, Want}) when Want =:= <<"any">>; Want =:= <<"none">> -> {ok, <<>>};
 named_ssid(_Ssid, _Want) -> no_line.
 
 country_line(Attrs) ->
     case value(country, Attrs) of
         {ok, Country} when is_binary(Country) -> [<<"\tcountry ">>, erx_text:escape_field(Country), $\n];
-        _Unset -> []
+        _Missing -> []
     end.
 
-%% Key's value in a record's attributes, or `unknown` when the session is not shown it.
+%% Key's value in a record's attributes, or `missing` when the record has none to give.
+%% ifconfig reads only attributes the schema marks `visible any`, so no session's scope
+%% hides one: a missing attribute is one with no value (docs/design-live.md,
+%% "Inspection records"), never a failed read, which keeps its status.
 value(Key, Attrs) ->
     case Attrs of
         #{Key := {_Reporter, Value}} -> Value;
-        #{} -> unknown
+        #{} -> missing
     end.
 
 %% print_string in the C locale (ifieee80211.c:6006-6035): ssid_text/1's text, in double

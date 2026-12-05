@@ -94,9 +94,12 @@ ntpd_sample_test_() ->
      ?_assertEqual({error, <<"/proc/apps/ntpd: timeout">>},
                    Sample({ok, #{attrs => #{state => {service, {timeout, 500}}}}}, sampled())),
      ?_assertEqual({error, <<"/proc/apps/ntpd: state not visible">>}, Sample({ok, #{attrs => #{}}}, sampled())),
-     %% Running, but nothing sampled since the clock service started.
+     %% Running, but nothing sampled since the clock service started: the record leaves
+     %% the sample's attributes out, as erx_time_records gives it.
+     ?_assertEqual({error, <<"ntpd has no sample">>}, Sample(app(running), time(#{}))),
      ?_assertEqual({error, <<"ntpd has no sample">>},
-                   Sample(app(running), time(#{sample_wall_offset_ns => unknown, sample_from => unknown}))),
+                   Sample(app(running), erx_time_records:record({ok, #{cold => false, offset => 0, monotonic => 1000}},
+                                                                0, {ok, erx_clock_core:new(0, 0)}))),
      %% The record cannot be read: the node, or its attributes, answer no value.
      ?_assertEqual({error, <<"/proc/time: unavailable">>},
                    Sample(app(running), time(#{sample_wall_offset_ns => {error, unavailable},

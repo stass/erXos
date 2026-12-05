@@ -14,13 +14,14 @@ firmware's texts as bytes in the record and escaped by the `/proc` sink.
 
 -define(WAIT, (?ERX_INSPECT_AGENT_WAIT div 3)).
 -define(CHIP_KEYS, [chip, revision, firmware, clm, cap, mfp, address, address_source]).
+-define(JOINED_KEYS, [ssid, bssid, channel, akm, pmf, signal]).
 
-%% Before the description has come every chip attribute is unknown, the country is unset
-%% and the radio is down for no country; nothing made up stands in for any of them.
+%% Before the description has come every chip attribute is unknown, the country is left
+%% out and the radio is down for no country; nothing made up stands in for any of them.
 before_the_description_test() ->
     #{attrs := Attrs} = record(view(none), {ok, {self(), counts(#{})}}),
     ?assertEqual([unknown], lists:usort([Value || Key <- ?CHIP_KEYS, {runtime, Value} <- [maps:get(Key, Attrs)]])),
-    ?assertEqual({runtime, {error, unset}}, maps:get(country, Attrs)),
+    ?assertNot(maps:is_key(country, Attrs)),
     ?assertEqual({runtime, {ok, down}}, maps:get(radio, Attrs)),
     ?assertEqual({runtime, {ok, no_country}}, maps:get(radio_reason, Attrs)),
     ?assertEqual({runtime, {ok, []}}, maps:get(counts, Attrs)),
@@ -71,9 +72,11 @@ every_counted_reason_is_declared_test() ->
     ?assertEqual({[], []}, {Declared -- Counted, Counted -- Declared}).
 
 %% A scoped reader reaches `[wifi]` and sees every attribute but the hardware address with
-%% its source, a per-device identifier, and the counts; the machine-wide scope reads them all.
+%% its source, a per-device identifier, the counts, the configuration's refusal and the
+%% last join's end; the machine-wide scope reads them all.
 a_scoped_reader_sees_only_the_public_attributes_test() ->
-    Record = record(view(description(<<"wl0">>)), {ok, {self(), counts(#{ready => 1})}}),
+    Record = record(station(#{chip => description(<<"wl0">>), conf_refused => {read, eacces},
+                              last_end => {bss, {disconnected, ap, 7}}}), {ok, {self(), counts(#{ready => 1})}}),
     ?assertEqual({ok, machine}, erx_inspector:declared_reachable([wifi], erx_schema:resolve([wifi]), [7])),
     #{attrs := Scoped} = erx_inspector:scoped(Record, machine, [7]),
     #{attrs := All} = erx_inspector:scoped(Record, machine, all),
@@ -145,18 +148,17 @@ no_firmware_test() ->
     ?assertEqual({runtime, {ok, no_firmware}}, maps:get(radio_reason, Attrs)).
 
 %% The radio while its start is in flight, after a refused country, and up with the
-%% country the firmware took, which has no reason.
+%% country the firmware took, which has no reason; an unset country is left out.
 the_radio_through_its_start_test() ->
     Attrs = fun(Country, Radio) ->
                     #{attrs := A} = record(station(#{country => Country, radio => Radio}), {ok, {self(), counts(#{})}}),
                     maps:with([country, radio, radio_reason], A)
             end,
-    ?assertEqual(#{country => {runtime, {error, unset}}, radio => {runtime, {ok, down}},
-                   radio_reason => {runtime, {ok, starting}}}, Attrs(none, {down, starting})),
-    ?assertEqual(#{country => {runtime, {error, unset}}, radio => {runtime, {ok, down}},
-                   radio_reason => {runtime, {ok, country_refused}}}, Attrs(none, {down, country_refused})),
-    ?assertEqual(#{country => {runtime, {ok, <<"DE">>}}, radio => {runtime, {ok, up}},
-                   radio_reason => {runtime, {error, unset}}}, Attrs(<<"DE">>, up)).
+    ?assertEqual(#{radio => {runtime, {ok, down}}, radio_reason => {runtime, {ok, starting}}},
+                 Attrs(none, {down, starting})),
+    ?assertEqual(#{radio => {runtime, {ok, down}}, radio_reason => {runtime, {ok, country_refused}}},
+                 Attrs(none, {down, country_refused})),
+    ?assertEqual(#{country => {runtime, {ok, <<"DE">>}}, radio => {runtime, {ok, up}}}, Attrs(<<"DE">>, up)).
 
 %% `want` is shown as it is: any, none, or the one network as `only` or `open` and its
 %% SSID's bytes, which the sinks escape.
@@ -247,14 +249,16 @@ a_scoped_reader_sees_no_verdict_test() ->
     ?assertEqual({runtime, {ok, <<"unknown">>}}, maps:get(verdict, All)).
 
 %% The configuration's refusal is shown as its line and key, or the read's failure, and a
-%% taken configuration as unset: nothing stands in for a refusal there is not.
+%% taken configuration has none: nothing stands in for a refusal there is not.
 the_configuration_s_refusal_test() ->
     Config = fun(Refused) ->
-                 #{attrs := #{config := {runtime, Value}}} = record(station(#{conf_refused => Refused}),
-                                                                   {ok, {self(), counts(#{})}}),
-                 Value
+                 #{attrs := Attrs} = record(station(#{conf_refused => Refused}), {ok, {self(), counts(#{})}}),
+                 case Attrs of
+                     #{config := {runtime, Value}} -> Value;
+                     #{} -> left_out
+                 end
              end,
-    ?assertEqual({error, unset}, Config(none)),
+    ?assertEqual(left_out, Config(none)),
     ?assertEqual({ok, <<"line 3 key_mgmt">>}, Config({config, 3, <<"key_mgmt">>})),
     ?assertEqual({ok, <<"line 7 secret_in_file">>}, Config({config, 7, secret_in_file})),
     ?assertEqual({ok, <<"read eacces">>}, Config({read, eacces})),
@@ -272,11 +276,11 @@ the_known_networks_test() ->
     {partial, Records} = erx_wifi_records:networks(station(#{blocks => #{<<"home">> => Block(5), Ssid => Block(-1)}}), 0),
     ?assertEqual(lists:sort([Ssid, <<"home">>]), [Id || #{id := Id} <- Records]),
     ?assertEqual(#{ssid => {ok, <<"home">>}, known => {partial, block}, priority => {ok, 5},
-                   secrets => {error, unavailable}, sae_only => {error, unavailable}, hold => {error, unset}},
+                   secrets => {error, unavailable}, sae_only => {error, unavailable}},
                  network_attrs(<<"home">>, Records)),
     {partial, Held} = erx_wifi_records:networks(station(#{secret_holds => #{<<"lab">> => 5_000}}), 1_000),
     ?assertEqual({partial, []}, erx_wifi_records:networks(station(#{}), 0)),
-    ?assertEqual(#{ssid => {ok, <<"lab">>}, known => {partial, secret}, priority => {error, unset},
+    ?assertEqual(#{ssid => {ok, <<"lab">>}, known => {partial, secret},
                    secrets => {error, unavailable}, sae_only => {error, unavailable}, hold => {ok, 4}},
                  network_attrs(<<"lab">>, Held)),
     ?assertEqual({partial, []}, erx_wifi_records:networks(unknown, 0)),
@@ -297,15 +301,15 @@ the_known_networks_with_names_and_holds_test() ->
     {ok, Records} = erx_wifi_records:networks(View, Now),
     ?assertEqual([<<"cafe">>, <<"home">>, <<"lab">>], [Id || #{id := Id} <- Records]),
     ?assertEqual(#{ssid => {ok, <<"cafe">>}, known => {ok, block}, priority => {ok, 2}, secrets => {ok, []},
-                   sae_only => {ok, none}, hold => {error, unset}}, network_attrs(<<"cafe">>, Records)),
-    ?assertMatch(#{known := {ok, both}, secrets := {ok, [psk]}, hold := {error, unset}},
-                 network_attrs(<<"home">>, Records)),
-    ?assertEqual(#{ssid => {ok, <<"lab">>}, known => {ok, secret}, priority => {error, unset},
+                   sae_only => {ok, none}}, network_attrs(<<"cafe">>, Records)),
+    ?assertMatch(#{known := {ok, both}, secrets := {ok, [psk]}}, network_attrs(<<"home">>, Records)),
+    ?assertNot(maps:is_key(hold, network_attrs(<<"home">>, Records))),
+    ?assertEqual(#{ssid => {ok, <<"lab">>}, known => {ok, secret},
                    secrets => {ok, [psk, sae]}, sae_only => {ok, kept}, hold => {ok, 300}},
                  network_attrs(<<"lab">>, Records)).
 
 %% The joined BSS, as every session reads it, and how the last join ended, as only the
-%% machine-wide scope does: unset while no BSS is joined and before any join has ended.
+%% machine-wide scope does: left out while no BSS is joined and before any join has ended.
 the_join_and_its_end_test() ->
     Bss = bss(7, <<"home">>, <<>>),
     Joined = record(station(#{join => open, joined => #{bss => Bss, akm => none, pmf => none},
@@ -318,10 +322,27 @@ the_join_and_its_end_test() ->
     #{attrs := #{last_end := LastEnd}} = erx_inspector:scoped(Joined, machine, all),
     ?assertEqual({runtime, {ok, <<"bss disconnected ap 7">>}}, LastEnd),
     #{attrs := Idle} = record(station(#{}), {ok, {self(), counts(#{})}}),
-    ?assertEqual(#{join => {ok, idle}, ssid => {error, unset}, bssid => {error, unset}, last_end => {error, unset}},
-                 maps:with([join, ssid, bssid, last_end], #{K => V || K := {runtime, V} <- Idle})),
+    ?assertEqual(#{join => {ok, idle}},
+                 maps:with([join, last_end | ?JOINED_KEYS], #{K => V || K := {runtime, V} <- Idle})),
     #{attrs := Missed} = record(unknown, {ok, {self(), counts(#{})}}),
     ?assertEqual({runtime, unknown}, maps:get(bssid, Missed)).
+
+%% After a clean join of an open network nothing has failed, so the `/proc` status file a
+%% machine-wide reader gets has no status line: an up radio's reason, the end of a join
+%% before any has ended and the refusal of a taken configuration have no value to give and
+%% are left out of the record, while the joined BSS and an open network's AKM are values.
+a_clean_join_has_no_status_line_test() ->
+    Joined = #{bss => bss(7, <<"home">>, <<>>), akm => none, pmf => none},
+    Record = record(station(#{chip => description(<<"wl0: 7.45.0">>), country => <<"DE">>, radio => up,
+                              join => open, joined => Joined}), {ok, {self(), counts(#{})}}),
+    Status = erx_procfs_core:status({ok, Record}, development),
+    ?assertEqual(nomatch, binary:match(Status, <<"[error]">>)),
+    #{attrs := Attrs} = Record,
+    ?assertEqual([], [Key || Key := {_Reporter, Value} <- Attrs, not is_tuple(Value) orelse element(1, Value) =/= ok]),
+    ?assertEqual([], [Key || Key <- [radio_reason, last_end, config], maps:is_key(Key, Attrs)]),
+    Lines = binary:split(Status, <<"\n">>, [global, trim_all]),
+    ?assertEqual({runtime, {ok, none}}, maps:get(akm, Attrs)),
+    ?assertMatch([_], [Line || <<"ssid\thome\t", _/binary>> = Line <- Lines]).
 
 %% A joined SSID's control bytes reach the record as the air sent them, and the `/proc`
 %% sink escapes them.

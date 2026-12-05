@@ -13,7 +13,8 @@ The collector of `[time]`, the clock's record (docs/design-time.md,
 * Every other attribute is the clock service's record, reported by
   `service`, as erx_clock:record/1 answers it in this domain. A value the
   record holds as `none`, nothing sampled or stepped since the service
-  started, is `unknown`, since no type of the schema holds `none`. With no
+  started, has no value to give and is left out of the record
+  (docs/design-live.md, "Inspection records"). With no
   clock service running every such attribute is `{error, unavailable}`,
   and with one that does not answer within inspect_agent_wait
   milliseconds, `{timeout, inspect_agent_wait}`.
@@ -65,7 +66,7 @@ answer, checked whole by erx_schema:validate_record/1.
           {ok, erx_schema:record()}.
 record(Read, Floor, Service) ->
     {ok, Keys} = erx_schema:attributes(clock),
-    Attrs = #{Key => {service, value(Key, Service)} || Key <- Keys, Key =/= state},
+    Attrs = #{Key => {service, Value} || Key <- Keys, Key =/= state, Value <- value(Key, Service)},
     Record = #{schema => erx_schema:schema(), path => [time], kind => clock, id => time,
                attrs => Attrs#{state => {kernel, state(Read, Floor)}}, children => []},
     {ok, _} = erx_schema:validate_record(Record).
@@ -73,11 +74,15 @@ record(Read, Floor, Service) ->
 state({ok, Page}, Floor) -> {ok, erx_clock_core:state(Page, Floor)};
 state({error, limit}, _Floor) -> {error, limit}.
 
-%% Attribute Key's value from the service's answer: its record's, in the schema's type.
-value(Key, {ok, Record}) -> shown(Key, maps:get(Key, Record));
-value(_Key, Missed) -> Missed.
+%% Attribute Key's value from the service's answer, its record's in the schema's type,
+%% as a list of at most one: empty where the record holds `none` for Key, nothing yet.
+value(Key, {ok, Record}) ->
+    case maps:get(Key, Record) of
+        none -> [];
+        Value -> [shown(Key, Value)]
+    end;
+value(_Key, Missed) -> [Missed].
 
-shown(_Key, none) -> unknown;
 shown(server, Address) -> {ok, address(Address)};
 shown(Key, {ntp, Address}) when Key =:= sample_from; Key =:= step_from -> {ok, <<"ntp ", (address(Address))/binary>>};
 shown(Key, Kind) when Key =:= sample_from; Key =:= step_from -> {ok, atom_to_binary(Kind)};

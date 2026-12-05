@@ -935,7 +935,7 @@ restart.
 | --- | --- | --- |
 | `state` | page, boot | `unset` while `seq` and the offset are zero, so wall time is uptime counted from 1970-01-01, which a running clock service leaves only on a build without a date; `boot` while `seq` is zero and the offset is not, the boot's real-time clock reading or the hosted backend's host clock; `approximate` while the offset is the floor, as [the approximate start](#the-approximate-start) leaves it, or `unset` or `boot` where the setter refused the start, so wall time is the build's date plus the uptime; `set` once anything else has changed the page this boot |
 | `record_since` | record | monotonic time of the service's start, in seconds |
-| `sample_at` | record | wall time of the last sample, or `unknown` |
+| `sample_at` | record | wall time of the last sample |
 | `offset_ns` | record | the last sample's `D`, signed |
 | `sample_wall_offset_ns` | record | the last sample's `W`, the wall offset it gives, which `ntpctl step` sets ([Setting the clock from a server once](#setting-the-clock-from-a-server-once)) |
 | `sample_verdict` | record | the row of [Steps](#steps) the last sample took: `step`, `hold`, or its refusal, `floor` or `panic`; a step the setter then refused is `step`, with the refusal in `step_error` |
@@ -943,14 +943,14 @@ restart.
 | `distance_ns` | record | its distance |
 | `stratum`, `server` | record | its server's stratum and address |
 | `source` | record | the domain whose facet sent it, from the facet, never the request |
-| `step_at`, `step_ns` | record | the last applied step's wall time and size, or `unknown` |
-| `step_source` | record | the domain whose facet asked for the last applied step, a sample's or a set's, from the facet; or `unknown` |
-| `sample_from`, `step_from` | record | the kind of source of the last sample and of the last applied step, below; or `unknown` |
-| `step_error` | record | the setter's refusal of the last step it refused, `unsupported`, `limit` or `badarg`, or `unknown` |
+| `step_at`, `step_ns` | record | the last applied step's wall time and size |
+| `step_source` | record | the domain whose facet asked for the last applied step, a sample's or a set's, from the facet |
+| `sample_from`, `step_from` | record | the kind of source of the last sample and of the last applied step, below |
+| `step_error` | record | the setter's refusal of the last step it refused, `unsupported`, `limit` or `badarg` |
 | `steps`, `refused` | record | steps applied and samples refused, floor and panic, since `record_since` |
 
 After a restart of the service, `state` is still true, the record's
-attributes are `unknown` until the next sample, and the counts start from
+sample attributes are left out until the next sample, and the counts start from
 zero at the new `record_since`, so no count claims more history than the
 service has.
 
@@ -970,10 +970,12 @@ keeps its own state where its owner keeps it: a configured domain at a
 path of its own beside `/proc/time`, an app in its own tree, as ntpd
 does at `/svc/ntpd/status` ([What ntpd serves](#what-ntpd-serves)).
 
-A value the record does not hold yet is `unknown`, which `/proc` writes
-as `[unknown]`: the inspection schema has no `none` value, and an
-unknown attribute is the schema's own way to say that nothing is
-recorded.
+An attribute the record does not hold yet, nothing sampled, stepped or
+refused since `record_since`, has no value to give and is left out of
+`[time]`, so `/proc/time/status` has no line for it
+([design-live.md](design-live.md#inspection-records)): nothing failed,
+so no status stands for it. A clock service that is not running or does
+not answer still gives each of its attributes that status.
 
 ## What ntpd serves
 

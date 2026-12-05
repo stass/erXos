@@ -61,15 +61,17 @@ the_services_record_is_shown_test() ->
                  maps:from_list([{Key, Value} || Key := {service, Value} <- Attrs])).
 
 %% The keeper's reading is rtc; what nothing has recorded yet, `none` in the service's
-%% record, is shown as unknown, since the schema's types hold no `none`.
-an_empty_record_shows_rtc_and_unknowns_test() ->
+%% record, has no value to give: the service answered and nothing failed, so each such
+%% attribute is left out of the record, and no value renders as a status.
+an_empty_record_shows_rtc_and_leaves_out_the_rest_test() ->
     Record = (erx_clock_core:new(0, ?FLOOR))#{step_from := rtc},
     Attrs = attrs(page(false, 0), {ok, Record}),
     ?assertEqual({service, {ok, <<"rtc">>}}, maps:get(step_from, Attrs)),
     ?assertEqual({service, {ok, 0}}, maps:get(steps, Attrs)),
-    [?assertEqual({Key, {service, unknown}}, {Key, maps:get(Key, Attrs)})
-     || Key <- [sample_at, offset_ns, sample_wall_offset_ns, sample_verdict, sample_monotonic_ns, distance_ns, stratum, server, source, sample_from, step_at, step_ns,
-                step_source, step_error]].
+    ?assertEqual([], [Key || Key <- [sample_at, offset_ns, sample_wall_offset_ns, sample_verdict, sample_monotonic_ns,
+                                     distance_ns, stratum, server, source, sample_from, step_at, step_ns,
+                                     step_source, step_error], maps:is_key(Key, Attrs)]),
+    ?assertEqual([], [Key || Key := {_Reporter, Value} <- Attrs, not is_tuple(Value) orelse element(1, Value) =/= ok]).
 
 %% A service that is not running, or does not answer, is shown as such in every
 %% attribute it reports; the page's state is still shown.

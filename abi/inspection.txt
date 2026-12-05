@@ -366,7 +366,9 @@ inspection 1
   # domain wifi: the chip, the radio and `want` from the station's view, the
   # counts from the chip process's and the station's, since the chip process,
   # which keeper names, and the station started together (docs/design-wifi.md,
-  # "Control and inspection"). A country not yet set reads {error, unset}. The join's
+  # "Control and inspection"). An attribute with no value to give, such as a country
+  # not yet set, an up radio's reason or the joined BSS while none is joined, is left
+  # out of the record. The join's
   # state and the joined BSS (its SSID, BSSID, channel, AKM, PMF and signal) are what
   # `ifconfig wlan0` shows anyone; the last join's end, beside the counts, the
   # machine-wide scope alone.

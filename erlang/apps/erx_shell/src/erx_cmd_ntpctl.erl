@@ -128,13 +128,14 @@ running(App) ->
 
 %% Each sample sets every sample attribute together: sample_wall_offset_ns says
 %% whether there is one and sample_from whether it is ntpd's; server, its verdict
-%% and its time then hold values too.
+%% and its time then hold values too. sample_wall_offset_ns is `visible any`, so
+%% a record without it has no sample to give, not one hidden from the scope.
 sample(Time) ->
     case {read(Time, sample_wall_offset_ns), read(Time, sample_from)} of
         {{ok, W}, {ok, <<"ntp ", _/binary>>}} -> {ok, W};
         {{ok, _}, {ok, _OtherKind}} -> {error, <<"ntpd has no sample">>};
         {{ok, _}, From} -> {error, missed(<<"/proc/time">>, sample_from, From)};
-        {unknown, _} -> {error, <<"ntpd has no sample">>};
+        {missing, _} -> {error, <<"ntpd has no sample">>};
         {Offset, _} -> {error, missed(<<"/proc/time">>, sample_wall_offset_ns, Offset)}
     end.
 
@@ -154,7 +155,8 @@ applicable(W, Address, Verdict, AgeNs) ->
     {ok, W, {ntpd, Address, Verdict, AgeNs}}.
 
 %% Attribute Key of an inspector answer: its value or status, the whole answer's
-%% error, or `missing` where the caller's scope does not see it.
+%% error, or `missing` where the record has none: one with no value to give, or one
+%% the caller's scope does not see.
 read({ok, #{attrs := Attrs}}, Key) ->
     case Attrs of
         #{Key := {_Reporter, Value}} -> Value;

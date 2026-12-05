@@ -130,17 +130,19 @@ a_partial_listing_or_a_short_record_is_partial_test() ->
 %% ---------------------------------------------------------------------------
 
 the_country_line_while_one_is_set_test() ->
-    Wifi = fun(Country) -> {ok, #{kind => wifi, id => wifi, attrs => #{country => {runtime, Country}}}} end,
-    ?assertEqual(<<"\tcountry US\n">>, iolist_to_binary(erx_cmd_ifconfig:ieee80211_status(Wifi({ok, <<"US">>})))),
-    ?assertEqual(<<>>, iolist_to_binary(erx_cmd_ifconfig:ieee80211_status(Wifi({error, unset})))),
+    Wifi = fun(Attrs) -> {ok, #{kind => wifi, id => wifi, attrs => Attrs}} end,
+    ?assertEqual(<<"\tcountry US\n">>,
+                 iolist_to_binary(erx_cmd_ifconfig:ieee80211_status(Wifi(#{country => {runtime, {ok, <<"US">>}}})))),
+    ?assertEqual(<<>>, iolist_to_binary(erx_cmd_ifconfig:ieee80211_status(Wifi(#{})))),
+    ?assertEqual(<<>>, iolist_to_binary(erx_cmd_ifconfig:ieee80211_status(Wifi(#{country => {runtime, unknown}})))),
     ?assertEqual(<<>>, iolist_to_binary(erx_cmd_ifconfig:ieee80211_status({error, no_facet}))).
 
 %% `/proc`'s `wifi` as a session reads it: the joined BSS's attributes are `visible any`,
 %% the BSSID among them (Q9), so a scoped record gives them; Fields in place of a station
-%% that joins none and wants any network, with no country.
+%% that joins none and wants any network, with no country, whose record leaves the
+%% joined BSS and the country out.
 wifi(Fields) ->
-    Attrs = maps:merge(#{ssid => {error, unset}, channel => {error, unset}, bssid => {error, unset},
-                         want => {ok, <<"any">>}, country => {error, unset}}, Fields),
+    Attrs = maps:merge(#{want => {ok, <<"any">>}}, Fields),
     {ok, #{kind => wifi, id => wifi, attrs => #{Key => {runtime, Value} || Key := Value <- Attrs}}}.
 
 status_lines(Fields) ->
@@ -158,13 +160,15 @@ a_joined_bss_writes_its_ssid_channel_and_bssid_test() ->
 
 %% While no BSS is joined the line names the SSID `want` names, as FreeBSD names the
 %% desired SSID before it associates, quoted empty for any network; with neither the
-%% joined SSID nor `want` in the answer no ssid line is written.
+%% joined SSID nor `want` in the answer no ssid line is written, nor with a joined SSID
+%% that could not be read, which is not one left out.
 the_wanted_ssid_while_none_is_joined_test() ->
     ?assertEqual(<<"\tssid home\n">>, status_lines(#{want => {ok, <<"only home">>}})),
     ?assertEqual(<<"\tssid \"my net\"\n">>, status_lines(#{want => {ok, <<"open my net">>}})),
     ?assertEqual(<<"\tssid \"\"\n">>, status_lines(#{})),
     ?assertEqual(<<"\tssid \"\"\n">>, status_lines(#{want => {ok, <<"none">>}})),
     ?assertEqual(<<>>, status_lines(#{ssid => unknown, want => unknown})),
+    ?assertEqual(<<>>, status_lines(#{ssid => {error, failed}, want => {ok, <<"only home">>}})),
     ?assertEqual(<<>>, status_lines(#{ssid => {timeout, 333}, want => {timeout, 333}})).
 
 %% An SSID from the air with a control byte, a NUL or a byte past 0x7e is written whole
