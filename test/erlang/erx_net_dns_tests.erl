@@ -64,7 +64,7 @@ setup() ->
     true = ets:insert(erx_net_addrs, {{Me, ?OURS}, Me, 0,
                                       #{addr => ?OURS, plen => 24, ifname => en0, flags => [],
                                         broadcast => <<10, 0, 2, 255>>}}),
-    true = ets:insert(erx_net_routes, {{Me, <<10, 0, 2, 0>>, 24}, Me,
+    true = ets:insert(erx_net_routes, {{Me, <<10, 0, 2, 0>>, 24}, Me, 0,
                                        #{prefix => <<10, 0, 2, 0>>, plen => 24, gateway => none,
                                          ifname => en0, metric => 0}}),
     true = ets:insert(erx_net_neigh, {{Me, ?DNS}, <<2, 0, 0, 0, 0, 3>>, fresh, 0}),

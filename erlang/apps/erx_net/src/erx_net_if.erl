@@ -323,11 +323,9 @@ publish(#{iface := Iface, addrs := Addrs, routes := Routes},
                  credit => Sender},
     true = ets:insert(erx_net_ifs, {Name, Me, Row}),
     NewAddrs = [{{Me, A}, Me, Order, R} || {Order, #{addr := A} = R} <- Addrs],
-    NewRoutes = [{{Me, P, L}, Me, R} || #{prefix := P, plen := L} = R <- Routes],
     true = ets:insert(erx_net_addrs, NewAddrs),
-    true = ets:insert(erx_net_routes, NewRoutes),
+    ok = erx_net_tables:publish_routes(Me, Routes),
     delete_others(erx_net_addrs, ets:match(erx_net_addrs, {'$1', Me, '_', '_'}), NewAddrs),
-    delete_others(erx_net_routes, ets:match(erx_net_routes, {'$1', Me, '_'}), NewRoutes),
     _ = ets:update_counter(erx_net_gen, gen, 1),
     S.
 

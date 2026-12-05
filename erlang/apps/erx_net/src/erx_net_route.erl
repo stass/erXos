@@ -14,11 +14,14 @@ stored with the bits past their prefix cleared, so two rows for the same
 prefix written differently are one row.
 
 `lookup/2` returns the row with the longest prefix that contains the
-destination; among rows of equal prefix, the lowest metric, then the
-lowest interface name in Erlang's term order, so the answer does not
-depend on the order rows were written. `lookup/3` looks only at one
-interface's rows, as a scoped destination (a link-local address with its
-zone) needs.
+destination; among rows of equal prefix, the lowest metric, then the row
+put first: a row put again keeps its place, and a row deleted and put
+again takes the last. Fed in the order the interfaces installed their
+routes, as erx_net_tables gives them, the first interface to install a
+route keeps carrying its traffic, as the first DHCP interface to bind
+keeps the default route on FreeBSD (docs/design-network-stack.md,
+"Addresses and routes"). `lookup/3` looks only at one interface's rows,
+as a scoped destination (a link-local address with its zone) needs.
 
 A row's key includes no gateway, so an interface has one route per
 prefix: a second gateway for the same prefix on the same interface
@@ -46,14 +49,15 @@ to Gateway or, when it is `none`, directly to the destination on the link.
 -type row() :: #{prefix := erx_net_addr:addr(), plen := 0..128, ifname := term(),
                  gateway := erx_net_addr:addr() | none, metric := non_neg_integer()}.
 
--doc "A row as `erx_net_routes` holds it: the pid of the interface that wrote it, and the row.".
+-doc "A row as the configuration reads it from `erx_net_routes`: the pid of the interface that wrote it, and the row.".
 -type published() :: {pid(), row()}.
 
 -type key() :: {Prefix :: erx_net_addr:addr(), Plen :: 0..128, Ifname :: term()}.
 
 -doc """
 The rows by key, and an index from family and prefix length to the
-masked prefixes of that length and the keys of their rows.
+masked prefixes of that length and the keys of their rows, in the order
+they were put.
 """.
 -opaque table() :: #{gen := non_neg_integer(),
                      rows := #{key() => row()},
@@ -140,14 +144,17 @@ find_longest([Plen | Plens], Dst, Keep, Rows, Index) ->
         Candidates -> {ok, best(Candidates)}
     end.
 
+%% The lowest metric, and among equal metrics the row put first: Candidates come in the
+%% order their keys were put, which the stable sort keeps.
 best(Candidates) ->
-    [{_, Row} | _] = lists:keysort(1, [{{M, If}, R} || #{metric := M, ifname := If} = R <- Candidates]),
+    [{_, Row} | _] = lists:keysort(1, [{M, R} || #{metric := M} = R <- Candidates]),
     Row.
 
+%% A bucket holds a handful of keys, so appending keeps put order at no real cost.
 index_add({Prefix, Plen, _} = Key, #{index := Index} = T) ->
     Slot = {byte_size(Prefix), Plen},
     Bucket = maps:get(Slot, Index, #{}),
-    T#{index := Index#{Slot => Bucket#{Prefix => [Key | maps:get(Prefix, Bucket, [])]}}}.
+    T#{index := Index#{Slot => Bucket#{Prefix => maps:get(Prefix, Bucket, []) ++ [Key]}}}.
 
 index_remove({Prefix, Plen, _} = Key, #{index := Index} = T) ->
     Slot = {byte_size(Prefix), Plen},

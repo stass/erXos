@@ -328,7 +328,8 @@ and its checksum field, which holds the pseudo-header's sum, at byte `Start + Fi
 The configuration of the rows read from `erx_net_ifs`, `erx_net_addrs` and
 `erx_net_routes`. An address row (`erx_net_addr:published()`) or route row
 (`erx_net_route:published()`) is kept only when the pid it carries is the pid of its
-interface's row; the addresses are kept in the order their interfaces added them.
+interface's row; the addresses are kept in the order their interfaces added them, and
+the routes are put in the order given, which erx_net_tables makes their install order.
 """.
 -spec snapshot([iface()], [erx_net_addr:published()], [erx_net_route:published()]) ->
           snapshot().

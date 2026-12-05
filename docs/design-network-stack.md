@@ -649,7 +649,7 @@ one writer, the owner of the state it shows:
 | --- | --- | --- | --- |
 | `erx_net_ifs` | one per interface: its name and pid, which every other row it writes names; its two credits, for its driver's receive batches and for what senders hand it; its driver's pid and credit; its link (`ethernet`, or `none` for loopback), link-layer address, MTU and `finish`, from the driver's answer to the interface's attach ([The driver](#the-driver)); its IPv6 link MTU and hop limit | the interface | every sender; every interface's view |
 | `erx_net_addrs` | an address, with its interface's pid and the place the interface added it in | the interface that owns it | every interface's view; every sender's source choice; the grant's `addresses` check |
-| `erx_net_routes` | a route, with its interface's pid | the interface it leaves through | every sender |
+| `erx_net_routes` | a route, with its interface's pid and the moment the interface first published a route of that prefix ([Addresses and routes](#addresses-and-routes)) | the interface it leaves through | every sender |
 | `erx_net_neigh` | a neighbour the transmit path may address, keyed by the interface's pid and the IP address: its link-layer address, `fresh` or `stale`, and a hint count | the interface, from `erx_lltable`'s `publish` and `unpublish` actions | connections and datagram sockets |
 | `erx_net_gen` | one counter, the configuration generation | every writer of the first three tables; `erx_net_tables` | every reader of the first three tables |
 | `erx_net_demux` | a demultiplexing entry ([Ports and the demultiplexing table](#ports-and-the-demultiplexing-table)) | `erx_net_bind`, for the socket that holds it | interfaces, through `classify/2` |
@@ -2305,6 +2305,32 @@ forwarding tables. A sender keeps its path, built by `erx_net_frame`
 from the rows, with the configuration generation it was built at, and
 checks the generation on every output pass
 ([What owners publish](#what-owners-publish), [Framing](#framing)).
+
+A route is chosen by its destination alone. Among the rows of the
+longest matching prefix, the lowest metric wins, and among equal
+metrics the row installed first: each route row carries the moment its
+interface first published a route of that prefix, kept while the
+interface keeps one, through renewals and a lease's change of address,
+and a restarted interface process installs its routes afresh, after
+those of the interfaces that kept theirs. So with two interfaces on
+DHCP, the default route of the first to bind carries the traffic, as on
+FreeBSD, where `dhclient-script` adds a default route only when no
+other interface holds one and only for the first router
+(`is_default_interface`, `add_new_routes`;
+`sbin/dhclient/dhclient-script:142-185`, `:277-297`). The second
+interface's default route is kept unused and takes over when the
+first's goes (its lease ends, its link goes down or its process stops),
+where FreeBSD has no default route until the second interface binds
+again, since `dhclient-script` adds routes only for a new binding or a
+changed address (`dhclient-script:341-348`). Which interface a packet
+leaves through never depends on its source: a socket bound to one
+interface's address still leaves through the interface its
+destination's route names, as FreeBSD's `ip_output` looks its route up
+by destination only (`sys/netinet/ip_output.c:480`, `:519`) and
+`in_pcbladdr` uses that route only to choose an unbound socket's source
+(`sys/netinet/in_pcb.c:1192-1260`); FreeBSD's `ping -S` binds its
+socket to the source address and nothing more (`sbin/ping/ping.c:452`,
+`:554-576`).
 
 The network domain's configuration names each interface's mode:
 `static` with addresses, routes and name servers; `dhcp`, for which the

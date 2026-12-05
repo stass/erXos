@@ -714,12 +714,17 @@ handing call's socket process exit and its connection's, is not yet looked for. 
   a board took erl in the system domain evaluating fun-free expressions in the network domain. State
   the system observes is an inspection path declared in `abi/inspection.txt` and shown at `/proc`:
   declare one for the network stack's interfaces, leases, routes and neighbours.
-* [Medium] network stack, routing (`erx_dhcp4_core`, design-network-stack.md "Applying"): each DHCP
-  interface installs its own default route at the same metric, so with `genet0` and `wlan0` both up
-  there are two default routes, and the first interface's wins every tie. What a FreeBSD host does
-  with two DHCP interfaces, and whether it prefers one, is unverified: no source in `~/erxos-ref`
-  covers FreeBSD's routing. Read FreeBSD's `dhclient-script` and routing code, then decide whether a
-  second default route is refused, ranked by interface, or kept as is.
+* [Medium] network stack, routing (`erx_net_route`, design-network-stack.md "Addresses and
+  routes"): nothing can send to a remote host through an interface that does not hold the default
+  route (`wlan0` while `genet0` bound first). A route is chosen by destination alone, as on FreeBSD
+  (`ip_output.c:480`, `:519`), whose way is a static route added by root (`route add HOST
+  GATEWAY`, `sbin/route/route.c`); erXos has no way to add one, and root's session has no `route`
+  command to show the route a destination takes (`route -n get`). Adding routes is a control path
+  into the network domain that no design names yet (a `ctl` file of the stack's tree, or an
+  operation of the grant, root only): design it, then `route add`, `delete` and `-n get`. `ping -S`
+  (FreeBSD's `ping.c:452`, `:554-576`) sets only the source and is refused for an address the
+  stack does not hold; it needs a bound source in the echo socket's protocol (`erx_icmp_sock`,
+  `erx_gen_icmp`). Reading the table itself is the inspection item above.
 * [Low] WiFi, frame counts (`/proc/wifi`, `erx_bwfm`, the bus and the lender): none counts frames sent
   or received, only drops, and the firmware's own counters are not read, so that a frame reached the
   air can only be inferred from the path it shares with the ARP and DHCP frames that the access point

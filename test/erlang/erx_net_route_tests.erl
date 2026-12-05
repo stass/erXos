@@ -28,21 +28,30 @@ step(Size, T, Model) ->
            maps:get(plen, Row), maps:get(ifname, Row)},
     {T2, Model2} = case rand:uniform(3) of
                        3 -> {erx_net_route:delete(Key, T), maps:remove(Key, Model)};
-                       _ -> {erx_net_route:put(Row, T),
-                             Model#{Key => Row#{prefix := element(1, Key)}}}
+                       _ -> {erx_net_route:put(Row, T), model_put(Key, Row, Model)}
                    end,
     Dst = random_addr(Size),
     ?assertEqual(scan(Dst, maps:values(Model2)), erx_net_route:lookup(Dst, T2)),
     If = rand:uniform(3),
-    ?assertEqual(scan(Dst, [R || #{ifname := I} = R <- maps:values(Model2), I =:= If]),
+    ?assertEqual(scan(Dst, [PR || {_, #{ifname := I}} = PR <- maps:values(Model2), I =:= If]),
                  erx_net_route:lookup(Dst, If, T2)),
     {T2, Model2}.
 
-%% The model: every row containing Dst, longest prefix, then lowest
-%% metric, then lowest interface.
-scan(Dst, Rows) ->
-    Matches = [{{-L, M, I}, R} || #{prefix := P, plen := L, metric := M, ifname := I} = R <- Rows,
-                                  erx_net_addr:masked(Dst, L) =:= P],
+%% The model holds each key's row with the place it was first put in, which a
+%% later put of the same key keeps.
+model_put(Key, Row, Model) ->
+    Place = case Model of
+                #{Key := {P, _}} -> P;
+                #{} -> erlang:unique_integer([monotonic])
+            end,
+    Model#{Key => {Place, Row#{prefix := element(1, Key)}}}.
+
+%% Every row containing Dst, longest prefix, then lowest metric, then the row
+%% put first.
+scan(Dst, Placed) ->
+    Matches = [{{-L, M, Place}, R}
+               || {Place, #{prefix := P, plen := L, metric := M} = R} <- Placed,
+                  erx_net_addr:masked(Dst, L) =:= P],
     case lists:keysort(1, Matches) of
         [] -> none;
         [{_, R} | _] -> {ok, R}
@@ -72,6 +81,28 @@ generation_moves_only_on_change_test() ->
     ?assertEqual(3, erx_net_route:generation(T4)),
     ?assertEqual(none, erx_net_route:lookup(<<10, 0, 0, 1>>, T4)),
     ?assertEqual(T4, erx_net_route:delete({<<10, 0, 0, 0>>, 8, eth0}, T4)).
+
+%% Two interfaces' default routes at one metric: the one installed first carries
+%% the traffic whatever the names, keeps its place when written again, and the
+%% other takes over when it goes (design-network-stack.md, "Addresses and
+%% routes"; dhclient-script's is_default_interface).
+equal_routes_rank_by_install_order_test() ->
+    Default = fun(If, Gw) -> #{prefix => <<0:32>>, plen => 0, ifname => If,
+                               gateway => Gw, metric => 0} end,
+    Wlan = Default(wlan0, <<192, 168, 1, 1>>),
+    Genet = Default(genet0, <<10, 0, 0, 1>>),
+    Dst = <<8, 8, 8, 8>>,
+    T1 = erx_net_route:put(Genet, erx_net_route:put(Wlan, erx_net_route:new())),
+    ?assertMatch({ok, #{ifname := wlan0}}, erx_net_route:lookup(Dst, T1)),
+    T2 = erx_net_route:put(Wlan#{gateway := <<192, 168, 1, 254>>}, T1),
+    ?assertMatch({ok, #{ifname := wlan0}}, erx_net_route:lookup(Dst, T2)),
+    T3 = erx_net_route:delete({<<0:32>>, 0, wlan0}, T2),
+    ?assertMatch({ok, #{ifname := genet0}}, erx_net_route:lookup(Dst, T3)),
+    T4 = erx_net_route:put(Wlan, T3),
+    ?assertMatch({ok, #{ifname := genet0}}, erx_net_route:lookup(Dst, T4)),
+    %% A lower metric wins over an earlier place.
+    T5 = erx_net_route:put(Wlan, erx_net_route:put(Genet#{metric := 1}, erx_net_route:new())),
+    ?assertMatch({ok, #{ifname := wlan0}}, erx_net_route:lookup(Dst, T5)).
 
 bad_rows_refused_test() ->
     Row = #{prefix => <<10, 0, 0, 0>>, plen => 8, ifname => eth0, gateway => none, metric => 0},

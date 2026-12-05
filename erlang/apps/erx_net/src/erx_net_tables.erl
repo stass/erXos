@@ -11,7 +11,9 @@ deletion of a stopped writer's rows.
 * `erx_net_ifs`, `{Name, Pid, Iface}`: one per interface, `Iface` an
   `erx_net_frame:iface()` with the interface's credits and its driver's;
 * `erx_net_addrs`, `{{Pid, Addr}, Pid, Order, Row}` and `erx_net_routes`,
-  `{{Pid, Prefix, Plen}, Pid, Row}`: the addresses and routes each interface publishes;
+  `{{Pid, Prefix, Plen}, Pid, Since, Row}`: the addresses and routes each interface
+  publishes, a route with the moment its interface first published a route of that prefix
+  (publish_routes/2);
 * `erx_net_neigh`, `{{Pid, Ip}, LinkAddr, fresh | stale, Hints}`: the neighbours an
   interface's transmitters may address, and how many transmitters hinted a stale one since
   the interface wrote it, so that one hint is in flight per row;
@@ -52,7 +54,7 @@ then the rows, so a reader that raced a writer finds a newer generation at its n
 
 -export([start_link/0, register_driver/2, driver/1, register_interface/1, watch_holder/1,
          watch_grant/1, bind/2,
-         generation/0, configuration/0, interfaces/0, interface/1, neighbour/2, first_hint/2, demux/1,
+         publish_routes/2, generation/0, configuration/0, interfaces/0, interface/1, neighbour/2, first_hint/2, demux/1,
          tcp_isn/0, syncache_secrets/0, watch_resolver/1, resolver_moved/0]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
@@ -119,13 +121,37 @@ bind(Spec, Entry) ->
 generation() ->
     ets:lookup_element(?GEN, gen, 2).
 
+-doc """
+Writes interface Pid's complete `erx_net_routes` rows; called by the interface itself, which
+moves the configuration generation after. A route keeps the moment its interface first
+published a route of its prefix, through a renewal or a changed gateway, and a new one
+takes a moment after every other's, so the configuration ranks equal routes by install
+order (docs/design-network-stack.md, "Addresses and routes"). The interface's other rows
+are deleted last.
+""".
+-spec publish_routes(pid(), [erx_net_route:row()]) -> ok.
+publish_routes(Pid, Routes) ->
+    Rows = [{Key, Pid, since(Key), Row}
+            || #{prefix := Prefix, plen := Plen} = Row <- Routes, Key <- [{Pid, Prefix, Plen}]],
+    true = ets:insert(?ROUTES, Rows),
+    Keep = sets:from_list([Key || {Key, _, _, _} <- Rows], [{version, 2}]),
+    _ = [true = ets:delete(?ROUTES, Key)
+         || [Key] <- ets:match(?ROUTES, {'$1', Pid, '_', '_'}), not sets:is_element(Key, Keep)],
+    ok.
+
+since(Key) ->
+    case ets:lookup(?ROUTES, Key) of
+        [{_, _, Since, _}] -> Since;
+        [] -> erlang:unique_integer([monotonic])
+    end.
+
 -doc "The configuration generation and the snapshot of the rows read after it.".
 -spec configuration() -> {non_neg_integer(), erx_net_frame:snapshot()}.
 configuration() ->
     Gen = generation(),
     Ifs = [Iface || {_, _, Iface} <- ets:tab2list(?IFS)],
     Addrs = [{Pid, Order, Row} || {_, Pid, Order, Row} <- ets:tab2list(?ADDRS)],
-    Routes = [{Pid, Row} || {_, Pid, Row} <- ets:tab2list(?ROUTES)],
+    Routes = [{Pid, Row} || {_, Pid, _, Row} <- lists:keysort(3, ets:tab2list(?ROUTES))],
     {Gen, erx_net_frame:snapshot(Ifs, Addrs, Routes)}.
 
 -doc "Each published interface's name and the pid of the incarnation that wrote its row.".
@@ -257,7 +283,7 @@ handle_info({'DOWN', Ref, process, _, _}, Watched) ->
         {{interface, Pid}, Rest} ->
             ets:match_delete(?IFS, {'_', Pid, '_'}),
             ets:match_delete(?ADDRS, {'_', Pid, '_', '_'}),
-            ets:match_delete(?ROUTES, {'_', Pid, '_'}),
+            ets:match_delete(?ROUTES, {'_', Pid, '_', '_'}),
             ets:match_delete(?NEIGH, {{Pid, '_'}, '_', '_', '_'}),
             _ = ets:update_counter(?GEN, gen, 1),
             ok = notify_resolver(Rest),
