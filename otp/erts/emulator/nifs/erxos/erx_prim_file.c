@@ -83,7 +83,7 @@ static posix_errno_t erx_write_refusal(const efile_path_t *, enum efile_modes_t)
 static Sint64 erx_copy_out(erx_efile_t *, Sint64, SysIOVec *, int);
 static uint64_t erx_handle_size(const erx_efile_t *);
 static posix_errno_t erx_check_file(uint32_t);
-static void erx_fill_info(erx_release_fs_kind_t, uint32_t, efile_fileinfo_t *);
+static void erx_fill_info(const erx_release_fs_file_t *, efile_fileinfo_t *);
 
 /*
  * The table of names, read once from the one reader of the index. A table that
@@ -566,16 +566,16 @@ efile_truncate(efile_data_t *d)
 	return (0);
 }
 
-/* An archive records no owner, group or time, and a build is reproducible. */
+/*
+ * The information of a file of the release, entry, or of a directory, NULL. An archive
+ * records no owner, group or time, and a build is reproducible.
+ */
 static void
-erx_fill_info(erx_release_fs_kind_t kind, uint32_t file, efile_fileinfo_t *result)
+erx_fill_info(const erx_release_fs_file_t *entry, efile_fileinfo_t *result)
 {
-	const erx_release_fs_file_t *const entry = kind == ERX_RELEASE_FS_FILE ? &release_fs.files[file] : NULL;
-
 	sys_memzero(result, sizeof(*result));
 	result->size = entry != NULL ? (Sint64)entry->size : 0;
-	result->type = kind == ERX_RELEASE_FS_FILE ?
-	    EFILE_FILETYPE_REGULAR : EFILE_FILETYPE_DIRECTORY;
+	result->type = entry != NULL ? EFILE_FILETYPE_REGULAR : EFILE_FILETYPE_DIRECTORY;
 	result->mode = entry == NULL ? ERX_DIRECTORY_MODE : entry->program ? ERX_PROGRAM_MODE : ERX_FILE_MODE;
 	result->access = EFILE_ACCESS_READ;
 	result->links = 1;
@@ -592,8 +592,7 @@ efile_read_info(const efile_path_t *path, int follow_links, efile_fileinfo_t *re
 	error = erx_find_existing(path, &kind, &file);
 	if (error != 0)
 		return (error);
-	erx_fill_info(kind, kind == ERX_RELEASE_FS_FILE ?
-	    release_fs.files[file].size : 0, result);
+	erx_fill_info(kind == ERX_RELEASE_FS_FILE ? &release_fs.files[file] : NULL, result);
 	return (0);
 }
 
@@ -602,7 +601,7 @@ efile_read_handle_info(efile_data_t *d, efile_fileinfo_t *result)
 {
 	erx_efile_t *handle = (erx_efile_t *)d;
 
-	erx_fill_info(handle->kind, handle->file, result);
+	erx_fill_info(handle->kind == ERX_RELEASE_FS_FILE ? &release_fs.files[handle->file] : NULL, result);
 	return (0);
 }
 

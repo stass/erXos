@@ -131,7 +131,7 @@ module Erx
               'size' => File.size(snapshot),
               'source' => { 'kind' => 'artifact', 'id' => file.fetch(:path), 'sha256' => Digest::SHA256.file(snapshot).hexdigest } }
       if file.fetch(:program, false)
-        planner.call(snapshot, budget: BUDGET)
+        ElfPlanner.task!(planner.call(snapshot, budget: BUDGET), codec: codec)
         return row.merge('kind' => codec.member('entry_kind', 'program'))
       end
       return row unless file.fetch(:image, false)

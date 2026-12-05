@@ -62,7 +62,7 @@ check_entry(const erx_release_entry_t *entry, size_t length)
 	size_t start;
 
 	if ((entry->kind != ERX_ENTRY_FILE && entry->kind != ERX_ENTRY_IMAGE &&
-	    entry->kind != ERX_ENTRY_DIRECTORY) ||
+	    entry->kind != ERX_ENTRY_DIRECTORY && entry->kind != ERX_ENTRY_PROGRAM) ||
 	    (entry->kind == ERX_ENTRY_DIRECTORY && entry->size != 0) ||
 	    entry->offset > length || entry->size > length - entry->offset ||
 	    entry->path_length == 0 || entry->path_length >= sizeof(names.bytes))
@@ -103,7 +103,7 @@ check_table(void)
 		files[count] = (erx_release_fs_file_t){ .path = paths[count],
 		    .length = entry.path_length, .size = entry.size,
 		    .offset = entry.offset,
-		    .directory = entry.kind == ERX_ENTRY_DIRECTORY };
+		    .directory = entry.kind == ERX_ENTRY_DIRECTORY, .program = entry.kind == ERX_ENTRY_PROGRAM };
 	}
 	fs = (erx_release_fs_t){ .files = files, .count = count };
 	for (uint32_t index = 0; index < count; index++) {

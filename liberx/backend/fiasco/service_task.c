@@ -639,11 +639,11 @@ task_image_entry(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_memory_
  * Loads an entry of the image into a space the caller created: any task's call, as a
  * session starts a program from its release's slice. An entry loads in either of its
  * two forms: an image entry (a domain's runtime) by the manifest the pack tool wrote,
- * through erx_image_plan, or a file entry holding an ELF executable (the test
- * launcher's and a session's programs) through erx_elf_plan. Only a program linked at
+ * through erx_image_plan, or a program entry, an ELF executable (the test
+ * launcher's and a session's programs), through erx_elf_plan; any other entry is refused. Only a program linked at
  * fixed addresses can load, as there is no relocation here. An image entry's
  * read-only and read-execute segments are its slice's pages, shared by every space
- * that runs it; its writable segments, and every segment of a file entry, whose
+ * that runs it; its writable segments, and every segment of a program entry, whose
  * offsets are the ELF file's, are copied into the space.
  */
 int

@@ -952,7 +952,7 @@ end
     session = Erx::ProductionImage.domain_boot('session')
     release = Erx::ReleaseFiles.domain([session, Erx::ProductionImage.domain_boot('client')])
     parts = Erx::ProductionImage.toolkit_parts(release, codec: codec) { lvgl }
-    assert_equal [{ 'path' => 'domains/erxos/bin/erx-lvgl', 'kind' => codec.member('entry_kind', 'file'), 'flags' => 0,
+    assert_equal [{ 'path' => 'domains/erxos/bin/erx-lvgl', 'kind' => codec.member('entry_kind', 'program'), 'flags' => 0,
                     'id' => 'program-erx-lvgl', 'artifact' => lvgl.fetch(:program), 'receipt' => lvgl.fetch(:receipt) }],
                  parts.entries
     assert_equal lvgl.fetch(:inputs), parts.inputs

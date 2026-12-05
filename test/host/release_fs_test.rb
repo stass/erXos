@@ -137,7 +137,7 @@ class ReleaseFsTest < Minitest::Test
                          name: 'table_paths_pointed_early', fixture: TABLE_FIXTURE,
                          also: [['table[index].path = (const uint8_t *)paths.bytes + used;', '(void)used;']])
     refute_equal table_answer(entries: 300, reads: 301), table_line(early, 300, 40)
-    # A program entry that the table does not mark reports 0444, and runs nowhere.
+    # A program entry that the table does not mark reports 0444.
     unmarked = build_mutant(', .program = entry->kind == ERX_ENTRY_PROGRAM', '', name: 'table_program_unmarked',
                             fixture: TABLE_FIXTURE)
     refute_equal table_answer(entries: 300, reads: 301), table_line(unmarked, 300, 40)

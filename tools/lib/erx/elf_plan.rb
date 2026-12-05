@@ -23,6 +23,15 @@ module Erx
       @codec = codec
     end
 
+    # The plan itself when it is one the root can load as a task: linked at fixed
+    # addresses, as service_task.c's map requires, there being no relocation there.
+    def self.task!(plan, codec:)
+      raise Error, 'a program must be linked at fixed addresses' unless
+        plan.fetch('flags').anybits?(codec.member('image_flags', 'fixed'))
+
+      plan
+    end
+
     def call(path, budget:)
       record = @helper.run([path, budget.to_s], runner: @runner, name: "elf-plan", deadline: 30)
       self.class.decode(File.binread(record.fetch("log")), codec: @codec,

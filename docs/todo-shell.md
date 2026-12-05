@@ -74,8 +74,12 @@ handle table's counts"): a session short of entries is refused a copy with `elim
   QEMU case starts a file without an execute bit (`eacces`) and one with it.
 * [Medium] programs, `erx_prog_handler_core:image_check/3`: it and `prim_file`'s `erx_access/3` keep the
   X_OK rule (an `rx` entry and an execute bit) as two copies kept in step by comments, so `test -x` and a
-  start agree only while both are edited together. One predicate in a preloaded `erx_*` module that both
-  call removes the copy.
+  start agree only while both are edited together; `erx_shell_namespace:programs/1` and
+  `erx_desk_files_core` read the same bit a third and fourth time. One predicate in a preloaded `erx_*`
+  module that all call removes the copies.
+* [Low] programs, `dom_core.c`'s `dom_check_files`: it accepts a program entry in a domain release, but
+  neither `test/fixtures/dom_core_driver.c` nor `tools/fuzz/dom_core_fuzz.c` has a program row, so only a
+  QEMU domain with a program would show that clause dropped.
 
 ## Stopgap replacements
 

@@ -171,7 +171,7 @@ module Erx
           row['plan'] = plan
         elsif row.fetch('kind') == @codec.member('entry_kind', 'program')
           # Planned as the root plans it at a start, so a program that cannot load fails here.
-          @planner.call(target, budget: budget - total)
+        ElfPlanner.task!(@planner.call(target, budget: budget - total), codec: @codec)
           row['size'] = File.size(target)
         elsif row.fetch('kind') == @codec.member('entry_kind', 'file')
           row['size'] = File.size(target)

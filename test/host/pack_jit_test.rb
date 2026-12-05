@@ -91,8 +91,7 @@ class PackJitTest < Minitest::Test
     end
   end
 
-  # The snapshot's other entry kind without an artifact: an empty directory is its
-  # path, kind and flags, staged as an empty run with no file behind it.
+  # A program row is planned as the root plans it, so one that cannot load fails the pack.
   def test_a_program_the_planner_refuses_fails_the_pack
     error = assert_raises(Erx::Error) { snapshot(program, planner: RefusingPlan.new) }
     assert_includes error.message, 'elf-plan refused'
@@ -105,6 +104,8 @@ class PackJitTest < Minitest::Test
     assert_equal @codec.member('entry_kind', 'file'), snapshot(data, planner: RefusingPlan.new).first.fetch('kind')
   end
 
+  # The snapshot's other entry kind without an artifact: an empty directory is its
+  # path, kind and flags, staged as an empty run with no file behind it.
   def test_an_empty_directory_entry_is_an_empty_run_with_no_artifact
     directory = { 'path' => 'system/data', 'kind' => @codec.member('entry_kind', 'directory'), 'flags' => 0 }
     row = snapshot(directory).first

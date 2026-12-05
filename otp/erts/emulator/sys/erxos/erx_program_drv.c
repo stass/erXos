@@ -317,9 +317,9 @@ program_open_parse(const char *command, program_t *program)
 }
 
 /*
- * The index of the session release's file named by the spec's image, the entry
- * erx_image_map takes from the release's slice: ERX_OK, or ERX_EINVAL when no file of the
- * release has that name, or erx_release_entry's refusal. erx_release_entry numbers the
+ * The index of the session release's program entry named by the spec's image, the entry
+ * erx_image_map takes from the release's slice: ERX_OK, or ERX_EINVAL when no program of
+ * the release has that name, or erx_release_entry's refusal. erx_release_entry numbers the
  * files as the slice does.
  */
 static int

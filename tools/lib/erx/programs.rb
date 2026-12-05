@@ -162,7 +162,25 @@ module Erx
     end
 
     def cases(fault_answer:, rights:)
-      [Case.new(name: 'e2big', seconds: 60, answer: '{e2big,{error,e2big}}', expression: line(<<~ERLANG)),
+      # The release's own files, as the session's runtime reads them: a program entry
+      # 0555 with its own size, a boot script of the same bin/ 0444, and the programs
+      # /bin lists (erx_shell_namespace:release_programs/1) are by that mode alone.
+      # file_info's size is its second element, its mode its eighth.
+      [Case.new(name: 'release_modes', seconds: 60, answer: '{release_modes,365,true,292,true,false}',
+                expression: line(<<~ERLANG)),
+         (fun() ->
+            {ok, Names} = file:list_dir("/bin"),
+            [Boot | _] = [N || N <- Names, lists:suffix(".boot", N)],
+            {ok, P} = file:read_file_info("/bin/exit42"),
+            {ok, B} = file:read_file_info("/bin/" ++ Boot),
+            {ok, Bytes} = file:read_file("/bin/exit42"),
+            Listed = erx_shell_namespace:release_programs("/bin"),
+            {release_modes, element(8, P) band 8#777, element(2, P) =:= byte_size(Bytes),
+             element(8, B) band 8#777, lists:member(<<"exit42">>, Listed),
+             lists:member(list_to_binary(Boot), Listed)}
+          end)().
+       ERLANG
+       Case.new(name: 'e2big', seconds: 60, answer: '{e2big,{error,e2big}}', expression: line(<<~ERLANG)),
          (fun() -> {e2big, erx_program:start(#{spec('args', 6, argv: '[binary:copy(<<"a">>, 131072)]')})} end)().
        ERLANG
        Case.new(name: 'pipe_hand', seconds: 60, answer: '{pipe_hand,42}', expression: line(<<~ERLANG)),
