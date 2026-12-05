@@ -93,7 +93,7 @@ module Erx
     # each window. How long its gaps are is the sched benchmark's measurement, not a verdict.
     def judge_share(serial)
       lines = serial.b.split(/\r?\n/n).grep(/\AWINDOW /n)
-      windows = BenchMeasurement.windows(lines, windows: SHARE_WINDOWS, threads: SHARE_SPINNERS)
+      windows = BenchMeasurement.windows(lines, windows: SHARE_WINDOWS, workers: SHARE_SPINNERS)
       idle = BenchMeasurement.idle(windows)
       raise Error, "share: spinner #{idle.last} made no pass in window #{idle.first}" if idle
     end

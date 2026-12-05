@@ -684,4 +684,11 @@ end
     assert_equal [[Erx::ROOT, Erx::Runner, 'site']], installed
     assert_includes output, 'sources verified and extracted'
   end
+
+  # A board walk of a typed set (--set DIR) is held to the deadline the set's program was
+  # built with, which depends on its benchmark.
+  def test_a_typed_sets_board_deadline_is_its_benchmarks
+    require_relative '../../tools/lib/erx/board_run'
+    assert_equal Erx::PeerBench.run_deadline(Erx::BoardRun::ACCEL, benchmark: 'posix'), Erx::CLI.board_deadline('posix')
+  end
 end

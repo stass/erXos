@@ -3580,16 +3580,21 @@ record verifies.
 #### What the code does today
 
 `posix` times single acts into histograms (`posix_cells`,
-`bench/peer/erx_peer_bench.c:2471`), with its pipe peers as threads of
-the program; no cell starts a peer process, and none counts acts in a
-fixed time. The record knows four profiles (`PROFILES`,
-`tools/lib/erx/bench_record.rb:30`), and only a sustained cell reports
-windows, read as `WINDOW` lines whose place is a window and a worker
-(`WINDOW_PLACE`, `tools/lib/erx/bench_measurement.rb:84`). Every run of
-the program ends at one deadline, `PeerBench::RUN_DEADLINE_SECONDS`,
-300 s under HVF and on a board (`tools/lib/erx/peer_bench.rb:26-41`),
-and the program is built with the landing profiles' sizes
-(`NativeBench.profile_flags`, `tools/lib/erx/native_bench.rb:173-179`).
+`bench/peer/erx_peer_bench.c:2518`), with its pipe peers as threads of
+the program. `rate` counts acts in a fixed time (`rate_cells`,
+`bench/peer/erx_peer_bench.c:2813`): `pipe-self` and the three
+`copy-blocks` shapes have acts, at one copy and at N, the copies started
+with `posix_spawn`; every other row's cells are reported `unsupported`.
+The record knows five profiles (`PROFILES`,
+`tools/lib/erx/bench_record.rb:30`), and a sustained and a rate cell
+report windows (`WINDOWED`, `tools/lib/erx/bench_record.rb:33`), read as
+`WINDOW` lines whose place is a window and a worker (`WINDOW_PLACE`,
+`tools/lib/erx/bench_measurement.rb:93`). A run of the program ends at
+`PeerBench::RUN_DEADLINE_SECONDS`, 300 s under HVF and on a board, plus
+its rate cells' plans (`PeerBench.run_deadline`,
+`tools/lib/erx/peer_bench.rb:49`), and the program is built with the
+landing profiles' sizes (`NativeBench.profile_flags`,
+`tools/lib/erx/native_bench.rb:207`).
 The program calls no `fork` and no function of the `exec` family, which
 erXos's first-tier C library leaves out, so that a program calling them
 fails to link ([design-programs.md](design-programs.md#the-posix-lite-personality)).

@@ -76,9 +76,9 @@ module Erx
     # "The program's clock and placement"); a native-set or xdomain run asks. A posix run
     # on a system whose placement call is refused (pinned false, Genode's) is also told
     # "unpinned": it pins nothing and reports every cell that times a peer thread
-    # unsupported, on the same CPU or across CPUs.
+    # unsupported, on the same CPU or across CPUs. A rate run binds no copy, so it is never told.
     def arguments(name, cpus:, pinned: true)
-      return [name, cpus.to_s, *(pinned ? [] : ['unpinned'])] if BOOTS.fetch(name) == 'posix'
+      return [name, cpus.to_s, *(pinned || UNPINNED.include?(name) ? [] : ['unpinned'])] if BOOTS.fetch(name) == 'posix'
       raise Error, "bench: only a posix run is ever unpinned, not #{name}" unless pinned
 
       [name]

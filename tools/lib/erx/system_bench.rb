@@ -44,8 +44,10 @@ module Erx
     # A typed set's image only names its boot; the walk types the run at root's command
     # shell (docs/design-bench.md, "The program rows on the board").
     TYPED_START_WORDS = ['-pa', GUEST_PATH, '-run', STARTER, 'announce'].freeze
-    # The typed benchmarks this tree builds: rate joins when erx_peer_bench runs it, and
-    # erl and erl-rate when bench/erx_erl_bench.erl exists; steps already knows all four.
+    # The typed benchmarks this tree builds: rate joins once its sets are laid apart from
+    # posix's (each program is built with its own benchmark's run deadline, and every call
+    # lays its set in the one typed directory), and erl and erl-rate when
+    # bench/erx_erl_bench.erl exists; steps already knows all four.
     TYPED = %w[posix].freeze
     # A step a typed entry's walk types: line, ending with a carriage return, once it has
     # read the banner after names, the session's command shell's or the Erlang shell's.
@@ -229,8 +231,8 @@ module Erx
 
     # A typed set: the posix image of docs/design-bench.md, "How erXos runs the program",
     # built through PosixBench for the board's platform with erx_bench_boot added under
-    # GUEST_PATH, laid out as a system set is, its line starting only announce/0. One set
-    # serves every typed benchmark; the walk types the one it runs. accel (a key of
+    # GUEST_PATH, laid out as a system set is, its line starting only announce/0. A set
+    # serves the one typed benchmark name it is built for, which the walk types. accel (a key of
     # PeerBench::DEADLINE_FACTORS) is the one fact behind both run deadlines: the one the
     # program is compiled with and the laid set's, which the walk holds the run to. The
     # board's walk runs native; the QEMU stand-in's runs under TCG.

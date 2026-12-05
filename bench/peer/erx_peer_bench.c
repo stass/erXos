@@ -3828,12 +3828,13 @@ main(int argc, char **argv)
 		if (strcmp(argv[1], benchmarks[at].name) == 0)
 			chosen = at;
 	/*
-	 * A run given the CPU count takes it after the name, "unpinned" after it, and a
-	 * boot's name last.
+	 * A run given the CPU count takes it after the name, a posix run "unpinned" after it
+	 * (a rate run binds no copy, so it is never told), and a boot's name last.
 	 */
 	if (chosen < count && benchmarks[chosen].given_cpus) {
 		wanted = 3;
-		unpinned = argc > wanted && strcmp(argv[wanted], "unpinned") == 0;
+		unpinned = argc > wanted && strcmp(benchmarks[chosen].name, "posix") == 0 &&
+		    strcmp(argv[wanted], "unpinned") == 0;
 		wanted += unpinned;
 		if (argc > wanted && name_given(argv[wanted]))
 			boot_name = argv[wanted++];

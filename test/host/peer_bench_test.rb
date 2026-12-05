@@ -94,6 +94,7 @@ class PeerBenchTest < Minitest::Test
   # pair.
   def test_a_rate_run_is_unpinned_and_calibrates_no_pair
     assert_equal %w[rate 4], Erx::PeerBench.arguments('rate', cpus: 4)
+    assert_equal %w[rate 4], Erx::PeerBench.arguments('rate', cpus: 4, pinned: false)
     assert_empty Erx::PeerBench.asked('rate', cpus: 4, clock: 'counter').pairs
     refute Erx::PeerBench.pins?('rate')
     assert Erx::PeerBench.pins?('posix')
