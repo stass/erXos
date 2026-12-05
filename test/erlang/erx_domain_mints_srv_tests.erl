@@ -856,10 +856,12 @@ lines() ->
 %% answered only once the grant is installed.
 namespace() ->
     Started = start_session(),
+    Key = {{session, 7}, echo},
+    %% The start is asked by a process of its own, so session 7 exists only once its
+    %% grant is being introduced.
+    #{Key := {introducing, {5, 7}, _}} = wait(fun(#{Key := {introducing, _, _}}) -> true end),
     [PidA, Pid7] = [domain_pid(Id) || Id <- [5, 7]],
     erlang:trace(Pid7, true, ['receive', {tracer, self()}]),
-    Key = {{session, 7}, echo},
-    #{Key := {introducing, {5, 7}, _}} = wait(fun(#{Key := {introducing, _, _}}) -> true end),
     ?assertEqual(none, answer(Started, 200)),
     PidA ! {erx_origin, 5, {erx_connection_mapped, 7}},
     Pid7 ! {erx_origin, 7, {erx_connection_mapped, 5}},
