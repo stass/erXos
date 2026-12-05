@@ -272,6 +272,14 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   [todo-performance.md](todo-performance.md). Logs: `~/erxos-history/pi-stick-fat32-profile-2026-11-28`
   (host/, the counts; the ranked costs), `~/erxos-history/pi-xhci-imod-2026-11-28` (the board numbers, on a
   tree with IMOD written and the profile's timing probe).
+* [Medium] storage, clearing a FAT volume's dirty flag at mount is not built (`erx_media_volume:owned/1`,
+  `erx_fat_check`; [design-drives.md](design-drives.md#the-writable-rule), "A dirty flag with nothing
+  behind it", and [design-fsck-fat.md](design-fsck-fat.md#clearing-the-flag-at-mount)): `owned/1` takes
+  `erx_fat_alloc:writable/1`'s `{read_only, dirty}` as final, and `erx_fat_check` has no first-finding
+  mode, so a stick pulled without `eject` mounts read-only `dirty` until `fsck_fat -y`, even when the
+  dirty mark is its only finding. Seen on the Pi 4's scratch stick: `fsck_fat -n` found only the mark
+  (`~/erxos-history/pi4/2026-12-05-02-evidence`). Build the mode and the mount's `clean_mirrors` and
+  `clean` repair through `erx_fat_plan:apply/4`, with the design's tests.
 * [Medium] storage, the raw barrier's counters (`erx_media_raw_barrier`): `writers` and `sent` copy what the raw process's opens, queue and current request already hold, so every site that queues or answers a request must feed the barrier its event; a forgotten `answered` hands volumes back early. Make the barrier's test read the derived facts instead.
 * [Low] storage, the raw and fsck review's loose ends (`erx_media_drive.erl`, `test/erlang/erx_cmd_fsck_tests.erl`):
   the key `raw` names the held raw process, the answer's list of raw files and the table value `raw`
