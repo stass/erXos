@@ -39,8 +39,8 @@ module Erx
     # [type reference, maximum]. PRESENT is the presentation name the path
     # is marked with (docs/design-display.md, "Presentations"), or nil.
     # SERVED_BY is the name of the configured domain that serves the path,
-    # the mark of its top-level prefix, or nil (docs/design-live.md, "A path
-    # a configured domain serves").
+    # the mark of its top-level prefix, or nil (docs/design-live.md, "A service's
+    # path").
     InspectionPath = Struct.new(:kind, :segments, :entries, :append_only, :present,
                                 :visibility, :served_by, :literal_children, :variable_child,
                                 keyword_init: true)

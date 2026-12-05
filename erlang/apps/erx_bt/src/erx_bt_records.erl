@@ -4,7 +4,7 @@
 -module(erx_bt_records).
 -moduledoc """
 The collector of `/proc/bt` in the Bluetooth domain's runtime (docs/design-bluetooth.md,
-"Inspection"; docs/design-live.md, "A path a configured domain serves"), which the domain's
+"Inspection"; docs/design-live.md, "A service's path"), which the domain's
 inspection agent calls through erx_inspector for the paths the schema marks `served_by bt`.
 
 * `[bt]` is the controller and the counters. The controller's attributes are what

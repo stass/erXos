@@ -306,8 +306,8 @@ class AbiInspectionTest < Minitest::Test
     assert_refused(with(long), /a presentation's link is at most 4096 bytes/)
   end
 
-  # A top-level path a configured domain serves (docs/design-live.md, "A path
-  # a configured domain serves"): the mark is inherited below it, and each of
+  # A top-level service path a configured domain serves (docs/design-live.md,
+  # "A service's path"): the mark is inherited below it, and each of
   # the three refusals is seeded by a schema that breaks only it.
   SERVED = <<~INSPECTION
     inspection 1

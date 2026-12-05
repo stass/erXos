@@ -247,10 +247,10 @@ queried({inspect, Path, _Options}) -> Path;
 queried({entries, Path}) -> Path;
 queried({literals, Path}) -> Path.
 
-%% Whether Path is a path a configured domain serves (erx_schema:served_by/1)
-%% on a machine whose boot manifest, as the view gives it, configures no
-%% domain of its name, or a path below one (docs/design-live.md, "A path a
-%% configured domain serves"). With the view unknown it is never absent. An
+%% Whether Path is a service's path a configured domain serves
+%% (erx_schema:served_by/1) on a machine whose boot manifest, as the view
+%% gives it, configures no domain of its name, or a path below one
+%% (docs/design-live.md, "A service's path"). With the view unknown it is never absent. An
 %% absent path answers as a path outside the scope does, `{error, scope}`,
 %% so a reader the path's visibility refuses learns nothing of what the
 %% machine configures.
@@ -406,7 +406,7 @@ remote({inspect, Path, _Options} = Query, Domain, #{domains := Domains, known :=
 
 %% The answer to Query, a record or a listing's entries below a path the
 %% configured domain Name serves, from the agent of its living incarnation
-%% (docs/design-live.md, "A path a configured domain serves"): every query
+%% (docs/design-live.md, "A service's path"): every query
 %% that collects a served path comes here, so none is answered by this
 %% runtime's core, which has no collector for it; a literals query collects
 %% nothing and is decided from the schema (exists/2). That incarnation is found in the whole

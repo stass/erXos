@@ -536,7 +536,7 @@ enumerate(Path, _Scope) ->
 
 %% A path the schema marks as served by the configured domain Name, collected by
 %% Function of that domain's collector, `erx_NAME_records`, a module of the serving
-%% application (docs/design-live.md, "A path a configured domain serves"): a runtime
+%% application (docs/design-live.md, "A service's path"): a runtime
 %% without that application answers `{error, unavailable}`. The name is the schema's,
 %% so the atom is one the build already knows.
 served(Name, Function, Path) ->

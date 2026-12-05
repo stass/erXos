@@ -1991,8 +1991,7 @@ inspect_agent_of_another_incarnation_test() ->
 %% and state, and every kept death `ended`; a principal's gives its own only;
 %% a kept death of an id that lives again is listed living, never ended. A domain
 %% the manifest configures is marked configured, and one started on request or as a
-%% session is not, whatever its name (docs/design-live.md, "A path a configured
-%% domain serves").
+%% session is not, whatever its name (docs/design-live.md, "A service's path").
 inspect_view_test() ->
     Agent = self(),
     Domain = fun(Principal, Inspect, Name, Life, Origin) ->

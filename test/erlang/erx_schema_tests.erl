@@ -18,7 +18,7 @@ schema_test() ->
                   listing], erx_schema:kinds()).
 
 %% The configured domain that serves a top-level path, inherited below it
-%% (docs/design-live.md, "A path a configured domain serves"); no other path has one.
+%% (docs/design-live.md, "A service's path"); no other path has one.
 served_by_test() ->
     ?assertEqual({ok, <<"bt">>}, erx_schema:served_by([bt])),
     ?assertEqual({ok, <<"bt">>}, erx_schema:served_by([bt, bonds, <<"00ff">>])),

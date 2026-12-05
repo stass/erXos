@@ -380,8 +380,8 @@ a_scoped_caller_reads_only_its_domains_group_test() ->
      || D <- [?D + 1, ?D + 2], Kind <- [group, budget]],
     ?assertEqual({error, scope}, Ask(all, #{view => fun(_) -> unavailable end}, [domains, ?D, group])).
 
-%%% A path a configured domain serves (docs/design-live.md, "A path a configured
-%%% domain serves"): /proc/bt goes to the agent of the living incarnation of the
+%%% A service's path a configured domain serves (docs/design-live.md,
+%%% "A service's path"): /proc/bt goes to the agent of the living incarnation of the
 %%% configured domain bt, and never to a domain of that name started otherwise.
 
 %% Domain D named bt as the domain service's view gives it, configured or not.

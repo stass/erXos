@@ -22,8 +22,8 @@ only this runtime knows, its processes and the paths below them.
   _]`, and `[processes, P | _]` for a `P` of its own domain, every path
   the schema declares below a process included; a path the schema marks
   as served by a configured domain of its domain's name, its node's name
-  before the `@` (docs/design-live.md, "A path a configured domain
-  serves"), with every path below it; and the listing
+  before the `@` (docs/design-live.md, "A service's path"), with every
+  path below it; and the listing
   `{entries, [processes]}`, its own processes. Every other question is
   `{error, scope}`: a runtime describes only itself. Within that, the
   answer is its collectors' record at scope `all`, with only the

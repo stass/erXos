@@ -606,9 +606,9 @@ module Erx
           entries.join(",\n     ") + '].'
       end
 
-      # One clause for each top-level path a configured domain serves, which
-      # every path below it inherits (docs/design-live.md, "A path a
-      # configured domain serves").
+      # One clause for each top-level service path a configured domain serves,
+      # which every path below it inherits (docs/design-live.md, "A service's
+      # path").
       def served_by_function(inspection)
         clauses = inspection.paths.select { |path| path.served_by && path.segments.size == 1 }.map do |path|
           "served_by([#{atom(path.segments.first.literal)} | _]) ->\n    {ok, #{binary(path.served_by)}};"

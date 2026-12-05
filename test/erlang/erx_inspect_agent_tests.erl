@@ -82,7 +82,7 @@ answers_paths_below_its_processes_test() ->
 %% A path the schema marks as served by a configured domain is the agent's own
 %% when the mark names its domain, the node's name before the `@`, and every path
 %% below it with it; the agent of a domain of another name answers it
-%% {error, scope} (docs/design-live.md, "A path a configured domain serves").
+%% {error, scope} (docs/design-live.md, "A service's path").
 reports_the_paths_its_domain_serves_test() ->
     {Id, _Name} = self_domain(),
     Bt = {Id, <<"bt">>},

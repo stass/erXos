@@ -8,8 +8,8 @@ require_relative 'manifest_frontend'
 
 module Erx
   # The check that every `served_by NAME` mark of the inspection schema names a
-  # domain some system manifest configures (docs/design-live.md, "A path a
-  # configured domain serves"). A served path exists only on a machine whose boot
+  # domain some system manifest configures (docs/design-live.md, "A service's
+  # path"). A served path exists only on a machine whose boot
   # manifest has `domain NAME`, so a mark whose name no manifest in the tree
   # configures is a path no machine ever shows: a typo the runtime cannot report,
   # since there it reads only as absent. Every board need not configure the

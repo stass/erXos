@@ -188,8 +188,7 @@ start_app(Name, Start) when is_binary(Name), is_map(Start) ->
 The domains Scope covers, `all` or `{principal, P}`, each with its
 inspection agent, `none` or `ended`, and the service's report of it
 (erx_domain_core:inspect_view/2), and the names of the rows the boot
-manifest configures, whatever the scope (docs/design-live.md, "A path a
-configured domain serves"), for
+manifest configures, whatever the scope (docs/design-live.md, "A service's path"), for
 the inspector's query worker in the system domain. It waits at most
 inspect_agent_wait milliseconds, the worker's wait for one agent, and
 exits like gen_server:call/3 when the service does not answer.

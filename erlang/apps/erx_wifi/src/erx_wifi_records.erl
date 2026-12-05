@@ -4,7 +4,7 @@
 -module(erx_wifi_records).
 -moduledoc """
 The collector of `/proc/wifi` in the WiFi domain's runtime (docs/design-wifi.md, "Control
-and inspection"; docs/design-live.md, "A path a configured domain serves"), which the
+and inspection"; docs/design-live.md, "A service's path"), which the
 domain's inspection agent calls through erx_inspector for the paths the schema marks
 `served_by wifi`.
 
