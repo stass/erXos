@@ -199,6 +199,23 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   in the carry's `Requests`, and `hand/2` puts the former first. Harmless while a carry
   can add only a lending `forget`, but the order rests on that; one ordered queue both
   append to makes it hold by construction.
+* [Medium] WiFi key holder (`erx_wpa_holder:request/2`, `forget`): after a `forget`
+  answered `eio` (renamed, directory not synced), a retried `forget` finds the SSID
+  gone and answers `ok` with no write, though the entry's removal may still not be
+  durable; a retried `set` does publish. Keep an unsynced flag so the next request
+  publishes first. `erx_private_file:install/3`'s `{error, {unsynced, _}}` shape also
+  has no case of its own (a directory sync made to fail after the rename); only the
+  holder's `published/2` is tested with it.
+* [Low] WiFi seam core (`erx_bwfm_mlme`, `waiting`): the station's EAPOL frames
+  queued behind a control request in flight are bounded only by that request's
+  deadline, `bwfm_control_ms`, after which the process ends; the `wifi_ind_credit`
+  bound holds at the bus alone. Cap `{frame, _}` entries with the same limit, and
+  count the bus's forgotten connection frames under a reason of their own rather
+  than the core's `stale`.
+* [Low] WiFi design text (docs/design-wifi.md, the holder's facet and error tables,
+  the `wifi networks` row): `{error, eio}` for `set` and `forget`, and the `.partial`
+  networks listing while the holder's names are unavailable, appear only in the
+  failure table and the code.
 * [Low] WiFi records (`erx_wifi_records:network/3`): a network is named in `/proc`
   by its SSID, so the SSID `status` encodes to the entry `status`, which
   `erx_procfs_core:walk/3` takes as `/proc/wifi/networks`' own status file; that

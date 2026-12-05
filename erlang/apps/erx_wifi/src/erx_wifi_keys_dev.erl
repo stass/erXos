@@ -142,6 +142,10 @@ written(Path, Bytes) ->
     case erx_private_file:install(Path, erx_private_file:suffix(), Bytes) of
         ok ->
             ok;
+        {error, {unsynced, Reason}} = Error ->
+            logger:warning("wifi: the key holder's file ~ts replaced, its directory not synced (~p)",
+                           [Path, erx_report:reason_name(Reason)]),
+            Error;
         {error, Reason} = Error ->
             logger:warning("wifi: the key holder's file ~ts not written (~p)",
                            [Path, erx_report:reason_name(Reason)]),
