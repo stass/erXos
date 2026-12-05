@@ -1533,9 +1533,10 @@ module Erx
       # root's session's command shell (system_erlang_boot/1). Last the person kills the
       # console from that Erlang shell (CONSOLE_KILL): its supervisor starts it again, which
       # writes the slogan and logs root in again, whose new session's command shell takes the
-      # line, the shell a person meets at boot, and the Erlang shell started
-      # there answers a sum and writes a line through the master of the last application started
-      # that has one (APP_IO), the group leader of that application's processes, which reaches the
+      # line, the shell a person meets at boot. Ctrl-G there and the menu's `s` start the
+      # restarted console's system shell, and the Erlang shell erl starts there answers a sum
+      # and writes a line through the master of the last application started that has one
+      # (APP_IO), the group leader of that application's processes, which reaches the
       # restarted console's `user` (docs/design-live.md, "Failure handling, diagnostics and
       # debuggability").
       def self.console_checkpoints(machine:)
@@ -1610,7 +1611,9 @@ module Erx
                        /\ADomain 4 budget \(root pool\): [1-9][0-9]{0,3}[KMG] Used, - Guarantee \[unsupported\], - Cap \[unsupported\]\r*\n\z/n,
                        type: CONSOLE_KILL),
          SLOGAN.merge(name: 'restarted-slogan').freeze,
-         console_point('restarted-shell', RELEASE_SHELL.fetch(:pattern), type: ERL_LINE).merge(seconds: RELEASE_SHELL.fetch(:seconds)).freeze,
+         console_point('restarted-shell', RELEASE_SHELL.fetch(:pattern), type: CTRL_G).merge(seconds: RELEASE_SHELL.fetch(:seconds)).freeze,
+         console_point('restarted-menu', CTRL_G_MENU, type: 's'),
+         console_point('restarted-system-shell', /\A#{Regexp.escape(COMMAND_SHELL_BANNER)}\r*\n\z/n, type: ERL_LINE),
          console_point('restarted-erlang-shell', ERLANG_SHELL.fetch(:pattern), type: "1+2.\r"),
          console_point('restarted-sum-echo', /1\+2\.\r*\n\z/n),
          console_point('restarted-sum-answer', /\A3\r*\n\z/n, type: APP_IO),

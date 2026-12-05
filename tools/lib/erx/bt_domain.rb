@@ -610,23 +610,21 @@ module Erx
                                keystore: File.join(directory, 'copier.keys.json'))
     end
 
-    # The pairing cell's checkpoints: the production checkpoints, the last at the command
-    # shell, then root_1's shell, which root's login gives the line, where the display and
+    # The pairing cell's checkpoints: the production checkpoints, the last at root's
+    # session's command shell, which root's login gives the line, where the display and
     # nodisplay windows run (BtPairPeer::Cells.pairing) with the peers that peers starts,
     # then the refusal rows (BtPairPeer::Cells.refusals) and the forget
     # (BtPairPeer::Cells.forget), whose answer types Ctrl-G, whose menu's system shell runs the Erlang
     # shell and the restart line, and at its answer, the successor's facts, the display
-    # row's peer reconnects (BtPairPeer::Cells.reconnect). points must end at the command
-    # shell and type nothing there, since root_1 takes the line next.
+    # row's peer reconnects (BtPairPeer::Cells.reconnect). points must end at root's
+    # session's command shell and type nothing there.
     def pair_checkpoints(points, peers:, directory:)
       raise Error, 'the production checkpoints do not end at the shell' unless points.last.fetch(:name) == 'release-shell'
       raise Error, 'the production checkpoints type at the shell' if points.last.key?(:type)
 
       rows = pair_rows(directory)
       bonds = BtPairPeer::Cells::Bonds.new
-      root = { name: 'root_1-shell', pattern: SessionDomain.line(SessionDomain::SESSION_SHELL_BANNER),
-               seconds: SessionDomain::SESSION_SECONDS }.freeze
-      paired = BtPairPeer::Cells.refusals(BtPairPeer::Cells.pairing([*points, root], peers: peers, rows: rows, bonds: bonds),
+      paired = BtPairPeer::Cells.refusals(BtPairPeer::Cells.pairing(points, peers: peers, rows: rows, bonds: bonds),
                                           peers: peers, bonded: rows.first, bonds: bonds, **refusal_rows(directory))
       held, forgot = BtPairPeer::Cells.forget(paired.last, peers: peers, row: rows.last, kept: rows.first,
                                                            copier: copier(directory), bonds: bonds)

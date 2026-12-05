@@ -58,9 +58,10 @@ module Erx
 
     module_function
 
-    # The points from root's session shell on, over the serial log at serial.
-    def points(serial:)
-      [SessionDomain.session_shell('root_1-shell', "#{PROGRAM}\recho #{WHOLE}\r"),
+    # The production points, which end at root's session's command shell, and the ring's
+    # points from there on, over the serial log at serial.
+    def points(production, serial:)
+      [*SessionDomain.root_shell(production, "#{PROGRAM}\recho #{WHOLE}\r"),
        { name: 'console-ring-record', pattern: RECORD, type: "echo #{SETTLED}\r", seconds: RECORD_SECONDS }.freeze,
        { name: 'console-ring-settled', pattern: SessionDomain.line(SETTLED), type: "#{PROGRAM}\r", seconds: RECORD_SECONDS,
          verify: ->(_line) { check_settled(File.binread(serial)) } }.freeze,
@@ -148,10 +149,9 @@ module Erx
                                                   test_image: built.test_code)
         at = points.index { |point| point.fetch(:name) == 'image-identity' }
         raise Error, 'the production checkpoints name no image-identity' unless at
-        raise Error, 'the production checkpoints do not end at the shell' unless points.last.fetch(:name) == 'release-shell'
 
-        [*points[0..at], MediumBoot.boot_value_checkpoint(choice), *points[(at + 1)..],
-         *NativeConsoleRing.points(serial: serial)]
+        NativeConsoleRing.points([*points[0..at], MediumBoot.boot_value_checkpoint(choice), *points[(at + 1)..]],
+                                 serial: serial)
       end
     end
   end

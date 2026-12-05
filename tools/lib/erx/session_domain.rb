@@ -385,7 +385,8 @@ module Erx
     MACHINE_CTL_REFUSED = "echo trial > /svc/machine/ctl || echo machine-ctl-refused-$status\r"
 
     def machine_end_checkpoints(points, command:)
-      [*points, *machine_end_route(command), machine_end_point(command)]
+      typed, *route = machine_end_route(command)
+      [*root_shell(points, typed), *route, machine_end_point(command)]
     end
 
     # The last checkpoint of a boot that command ends: the end's console line. The root
@@ -403,14 +404,16 @@ module Erx
       raise Error, "#{command} ended through a crash" unless CrashFrame.read(log).status == :absent
     end
 
+    # What command's boot types at root's session's command shell, then the points from
+    # there to command's end.
     def machine_end_route(command)
       case command
       in 'reboot'
-        [session_shell('end-session-shell', MACHINE_CTL_REFUSED),
+        [MACHINE_CTL_REFUSED,
          { name: 'end-ctl-refused', pattern: line('machine-ctl-refused-invalid argument'), seconds: 60,
            type: "reboot\r" }.freeze]
       in 'halt'
-        [session_shell('end-session-shell', CTRL_G),
+        [CTRL_G,
          { name: 'end-menu', pattern: CTRL_G_MENU, seconds: 30, type: 's' }.freeze,
          { name: 'end-system-shell', pattern: MENU_LEFT, seconds: 30, type: "halt\r" }.freeze]
       end

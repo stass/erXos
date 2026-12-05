@@ -13,6 +13,7 @@ require_relative 'net_device'
 require_relative 'quotes_fixture'
 require_relative 'screen_reference'
 require_relative 'source_revision'
+require_relative 'session_domain'
 require_relative 'usb_boot'
 
 module Erx
@@ -449,14 +450,11 @@ module Erx
          verify: ->(_line) { check_svc_answer(serial: serial) } }.freeze]
     end
 
-    # The band cells' points from the shell's checkpoint on: once root's session has taken
-    # the console line from the system's command shell (ConsoleLines::SESSION_BANNER), erl
-    # typed at its command shell, BAND_EXPRESSION at its Erlang shell, and the answer
+    # The band cells' points from the shell's checkpoint on, root's session's command shell
+    # (ProductionImage::Run::RELEASE_SHELL): erl typed there, BAND_EXPRESSION at its Erlang shell, and the answer
     # checked (check_band).
     def band_points(shell)
-      [shell,
-       { name: 'session-shell', pattern: /\A#{Regexp.escape(ConsoleLines::SESSION_BANNER)}\r*\n\z/n, seconds: BAND_SECONDS,
-         type: ProductionImage::Run::ERL_LINE }.freeze,
+      [*SessionDomain.root_shell([shell], ProductionImage::Run::ERL_LINE),
        ProductionImage::Run::ERLANG_SHELL.merge(type: BAND_EXPRESSION).freeze,
        { name: 'band-answer', pattern: BAND_ANSWER, seconds: BAND_SECONDS, verify: ->(line) { check_band(line) } }.freeze]
     end
