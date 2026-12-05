@@ -84,6 +84,8 @@ an empty frame that carries the new grant.
 %% The fake's own answer to a variable it does not hold or a buffer too short for one,
 %% not a number taken from any firmware.
 -define(UNKNOWN, -1).
+%% The firmware's `join` event (1), which the station's mask does not ask for: no ABI row.
+-define(JOIN, 1).
 
 %%% The card
 
@@ -258,7 +260,7 @@ info({configure, air, Records}, Fw) -> {ok, Fw#{air := Records}};
 info({configure, peer, Peer}, Fw) -> {ok, Fw#{peer := Peer}};
 info({configure, refuse, Bssids}, Fw) -> {ok, Fw#{refuse := Bssids}};
 info({deauth, Reason}, #{joined := Bssid} = Fw) when Bssid =/= none ->
-    {ok, play([{6, 0, Reason, 0}, {16, 0, 0, 0}], Bssid, Fw#{joined := none})};
+    {ok, play([{?ERX_BWFM_EVENT_DEAUTH_IND, 0, Reason, 0}, {?ERX_BWFM_EVENT_LINK, 0, 0, 0}], Bssid, Fw#{joined := none})};
 info({configure, rule, Rule}, #{plan := Plan} = Fw) -> {ok, Fw#{plan := erx_fault_plan:add(Rule, Plan)}};
 info({queue, Items}, Fw) -> {ok, queue(Items, Fw)};
 info({late, Fun}, Fw) -> {ok, Fun(Fw)};
@@ -350,7 +352,7 @@ refused(_Name, _Status, Fw) ->
 played(<<"join">>, 0, #{vars := #{<<"join">> := <<_:56/binary, Bssid:6/binary, _/binary>>}} = Fw) ->
     join(Bssid, Fw);
 played(?ERX_BWFM_COMMAND_DISASSOC, 0, #{joined := Bssid} = Fw) when Bssid =/= none ->
-    play([{11, 0, 8, 0}, {16, 0, 0, 0}], Bssid, Fw#{joined := none});
+    play([{?ERX_BWFM_EVENT_DISASSOC, 0, 8, 0}, {?ERX_BWFM_EVENT_LINK, 0, 0, 0}], Bssid, Fw#{joined := none});
 played(Name, Status, Fw) ->
     scan(Name, Status, Fw).
 
@@ -359,12 +361,13 @@ played(Name, Status, Fw) ->
 %% bit, 59, 75, join (1) and set_ssid last, each of status 0, those the mask asks for.
 %% A BSS that refuses authentication fails the auth and ends the join with a set_ssid of
 %% status 1 and a zero address, as the board's failed authentication did; the auth's
-%% status, 1, is the fake's choice.
+%% status, 1, and its zero address are the fake's choice.
 join(Bssid, #{refuse := Refusing} = Fw) ->
     case lists:member(Bssid, Refusing) of
-        false -> play([{87, 0, 0, 0}, {3, 0, 0, 0}, {88, 0, 0, 0}, {7, 0, 0, 0}, {16, 0, 0, 1}, {59, 0, 0, 0},
-                       {75, 0, 0, 0}, {1, 0, 0, 0}, {0, 0, 0, 0}], Bssid, Fw#{joined := Bssid});
-        true -> play([{87, 0, 0, 0}, {3, 1, 0, 0}, {0, 1, 0, 0}], <<0:48>>, Fw)
+        false -> play([{87, 0, 0, 0}, {?ERX_BWFM_EVENT_AUTH, 0, 0, 0}, {88, 0, 0, 0}, {?ERX_BWFM_EVENT_ASSOC, 0, 0, 0},
+                       {?ERX_BWFM_EVENT_LINK, 0, 0, ?ERX_BWFM_EVENT_FLAG_LINK}, {59, 0, 0, 0}, {75, 0, 0, 0}, {?JOIN, 0, 0, 0},
+                       {?ERX_BWFM_EVENT_SET_SSID, 0, 0, 0}], Bssid, Fw#{joined := Bssid});
+        true -> play([{87, 0, 0, 0}, {?ERX_BWFM_EVENT_AUTH, 1, 0, 0}, {?ERX_BWFM_EVENT_SET_SSID, 1, 0, 0}], <<0:48>>, Fw)
     end.
 
 %% Events of {Type, Status, Reason, Flags} from Address, those the event mask the host

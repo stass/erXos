@@ -120,8 +120,9 @@ an_exception_in_the_event_path_restarts_the_domain_without_state_in_its_report_t
         Again = restart(Domain, fun() -> ok end),
         ?assertMatch(#{joined := #{bss := #{bssid := ?AP}}}, erx_wifi_station:view(?WAIT)),
         stop(Again),
-        ?assertNotEqual([], Reports),
-?assertEqual([], [Msg || #{msg := Msg} <- Reports, not summary(Msg)]),
+        ?assertMatch([_ | _], [R || #{msg := {report, #{label := {proc_lib, crash}, name := erx_wifi_station}}} = R
+                                    <- Reports]),
+        ?assertEqual([], [Msg || #{msg := Msg} <- Reports, not summary(Msg)]),
         Printed = iolist_to_binary(io_lib:format("~p", [Reports])),
         ?assertEqual(nomatch, binary:match(Printed, [?SSID, <<"p8">>])),
         ?assertEqual(nomatch, binary:match(Printed, <<"<<2,0,0,0,0,9>>">>))
@@ -194,12 +195,17 @@ stop(#{sup := Sup, host := Host, net := Net}) ->
 names() ->
     case persistent_term:get({?MODULE, names}, unavailable) of
         unavailable -> unavailable;
-        raise -> persistent_term:erase({?MODULE, names}), error(hosted_fault)
+        %% A reason and an argument that hold the network's name and BSS, as a parser's would.
+        raise -> persistent_term:erase({?MODULE, names}), error({hosted_fault, ?SSID, ?AP}, [?SSID, ?AP])
     end.
 
 %% Whether a logged message is the report filter's summary: a report of names alone.
 summary({report, Report}) when is_map(Report) ->
-    [] =:= maps:keys(Report) -- [label, process, name, class, reason, stack];
+    [] =:= maps:keys(Report) -- [label, process, name, class, reason, stack]
+        andalso is_atom(maps:get(reason, Report, none))
+        andalso lists:all(fun({M, F, A}) -> is_atom(M) andalso is_atom(F) andalso is_integer(A);
+                             (_Frame) -> false
+                          end, maps:get(stack, Report, []));
 summary(_Msg) ->
     false.
 
@@ -227,9 +233,9 @@ taken(Card, Name) -> taken(Card, Name, 250).
 
 taken(_Card, _Name, 0) -> error(not_taken);
 taken(Card, Name, Tries) ->
-    case lists:member({{control, Name}, {late, 300}}, erx_bwfm_fake:log(Card)) of
-        true -> ok;
-        false -> timer:sleep(20), taken(Card, Name, Tries - 1)
+    case [Fault || {{control, Taken}, Fault} <- erx_bwfm_fake:log(Card), Taken =:= Name] of
+        [_ | _] -> ok;
+        [] -> timer:sleep(20), taken(Card, Name, Tries - 1)
     end.
 
 %% The values of `country` the fake took, oldest first.
@@ -278,7 +284,7 @@ ipv4(Source, Destination, Body) ->
 %% client and the server here read, the rest zero.
 dhcp(Source, Destination, Op, Xid) ->
     {From, To, Offered} = case Op of 1 -> {68, 67, 0}; 2 -> {67, 68, 16#C0A80132} end,
-    Bootp = <<Op, 1, 6, 0, Xid:32, 0:64, 0:32, Offered:32, 0:64, ?OWN/binary, 0:(202 * 8), 99, 130, 83, 99, 255>>,
+    Bootp = <<Op, 1, 6, 0, Xid:32, 0:64, Offered:32, 0:64, ?OWN/binary, 0:(202 * 8), 99, 130, 83, 99, 255>>,
     Udp = <<From:16, To:16, (8 + byte_size(Bootp)):16, 0:16, Bootp/binary>>,
     ipv4(Source, Destination, <<16#45, 0, (20 + byte_size(Udp)):16, 0:32, 64, 17, 0:16, 0:32, 16#ffffffff:32,
                                 Udp/binary>>).
