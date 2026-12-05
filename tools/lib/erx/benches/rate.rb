@@ -5,7 +5,7 @@
 require_relative '../bench_suite'
 
 # The common OS benchmarks' rate cells in C (docs/design-bench.md, "The common OS
-# benchmarks' operations", "A rate cell", "The C rows"): erx_peer_bench's rate benchmark,
+# benchmarks' operations", "The construction: a rate cell", "The C rows"): erx_peer_bench's rate benchmark,
 # each operation one act of the kind UnixBench counts, run over and over for a fixed plan
 # by one copy or by one for each CPU of the posix boot, and scored as passes per second
 # of its windows. The copies are bound to no CPU, so every cell is unbound. Rows whose act

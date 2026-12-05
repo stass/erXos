@@ -414,7 +414,7 @@ module Erx
                             detail: detail(fields, profile: profile.name, samples: samples, swept: swept))
     end
 
-    # A windowed cell (docs/design-bench.md, "A sustained cell", "A rate cell"): its
+    # A windowed cell (docs/design-bench.md, "A sustained cell", "The construction: a rate cell"): its
     # samples are its windows, each worker's counts from the WINDOW lines before it, and it
     # carries no tick statistic. Its workers are a sustained cell's threads or a rate cell's
     # copies. A measured sustained cell in which a thread made no pass in a window is

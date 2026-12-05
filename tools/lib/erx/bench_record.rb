@@ -29,7 +29,7 @@ module Erx
     CLOCKS = %w[counter host virtual monotonic cycles].freeze
     PROFILES = %w[fast expensive periodic sustained rate].freeze
     # The profiles whose samples are windows, each worker's counts in each, which WINDOW lines
-    # carry, and what each window counts (docs/design-bench.md, "A sustained cell", "A rate cell").
+    # carry, and what each window counts (docs/design-bench.md, "A sustained cell", "The construction: a rate cell").
     WINDOWED = { 'sustained' => %w[iterations longest lost waited].freeze, 'rate' => %w[iterations].freeze }.freeze
     SYSTEMS = %w[erxos l4re linux genode-hw].freeze
     # A benchmark, operation, load cell or placement name, as a declaration gives it.
@@ -469,7 +469,7 @@ module Erx
                     'longest' => { 'value' => windows.flatten(1).map { |kept| kept.fetch('longest') }.max })
     end
 
-    # A rate cell's summary (docs/design-bench.md, "A rate cell"): its score, every copy's
+    # A rate cell's summary (docs/design-bench.md, "The construction: a rate cell"): its score, every copy's
     # passes over all windows divided by the windows' length in seconds, which the plan fixes
     # (their count times window-ms, never the warm-up), so it divides by no measured
     # interval; beside it the lowest and highest window's summed rate and each copy's share

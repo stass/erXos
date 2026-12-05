@@ -36,7 +36,7 @@ void	erx_bench_window_read(erx_bench_window_t *window, uint64_t start, uint64_t 
 erx_bench_window_t	erx_bench_window_empty(uint64_t length, uint64_t lost_after);
 
 /*
- * A rate cell's plan (docs/design-bench.md, "A rate cell"): its first window begins at
+ * A rate cell's plan (docs/design-bench.md, "The construction: a rate cell"): its first window begins at
  * first, the warm-up's end, and windows windows of length ticks each follow, so window k
  * is the same span of the counter for every copy.
  */

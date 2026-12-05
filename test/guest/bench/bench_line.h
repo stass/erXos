@@ -86,7 +86,7 @@ typedef struct {
 	/*
 	 * A windowed cell, sustained or rate: its samples are its windows, which its WINDOW lines
 	 * carry, and it has no histogram, extremes or largest samples (docs/design-bench.md, "A
-	 * sustained cell", "A rate cell").
+	 * sustained cell", "The construction: a rate cell").
 	 */
 	bool windowed;
 	uint64_t windows;
@@ -135,7 +135,7 @@ size_t erx_bench_line_window(char *buf, size_t size, uint32_t window, uint32_t w
     const erx_bench_window_t *kept);
 /*
  * A rate cell's WINDOW line for worker's window, worker a copy: the passes that ended in it,
- * and no interval (docs/design-bench.md, "A rate cell").
+ * and no interval (docs/design-bench.md, "The construction: a rate cell").
  */
 size_t erx_bench_line_rate_window(char *buf, size_t size, uint32_t window, uint32_t worker, uint64_t passes);
 /*

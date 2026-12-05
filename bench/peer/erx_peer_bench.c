@@ -3265,7 +3265,7 @@ posix_run(void)
 }
 
 /*
- * The rate benchmark (docs/design-bench.md, "A rate cell", "The C rows"): each cell runs
+ * The rate benchmark (docs/design-bench.md, "The construction: a rate cell", "The C rows"): each cell runs
  * one act over and over by one copy, or by one for each CPU the run is given, and counts
  * the passes each copy ends in each window of a fixed plan. Copy 0 is the program; copies
  * 1 to N-1 are the program started with posix_spawn in its copy mode, a pipe from copy 0

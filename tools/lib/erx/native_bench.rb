@@ -127,7 +127,7 @@ module Erx
       # Three 1 s windows after a 2 s warm-up, in milliseconds (docs/design-bench.md, "Profiles").
       'sustained' => BenchRecord::Profile.new(name: 'sustained', warmup: 2000, samples: 3, runs: 1),
       # Three windows of the cell's window-ms after a 1 s warm-up, in milliseconds
-      # (docs/design-bench.md, "A rate cell").
+      # (docs/design-bench.md, "The construction: a rate cell").
       'rate' => BenchRecord::Profile.new(name: 'rate', warmup: 1000, samples: 3, runs: 1)
     }.freeze
     # The guest's deadline in the landing form, from the start of its cells

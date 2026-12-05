@@ -7,7 +7,7 @@ require 'minitest/autorun'
 require_relative '../../tools/lib/erx/bench_measurement'
 require_relative '../../tools/lib/erx/peer_bench'
 
-# A rate cell (docs/design-bench.md, "A rate cell", "Their tests"): its WINDOW lines, one
+# A rate cell (docs/design-bench.md, "The construction: a rate cell", "Their tests"): its WINDOW lines, one
 # per window and copy, give a measured cell whose score is every copy's passes over the
 # windows' length; a copy's lines dropped reject the cell; a copy that completed no pass
 # makes it partial, and a copy the program saw start late keeps the partial status the

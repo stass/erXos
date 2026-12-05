@@ -21,7 +21,7 @@ module Erx
     # their threads are pinned.
     CALIBRATED = %w[native posix].freeze
     # The benchmarks whose runs bind no thread to a CPU on any system: an xdomain run's,
-    # and a rate run's, whose copies the system places (docs/design-bench.md, "A rate cell").
+    # and a rate run's, whose copies the system places (docs/design-bench.md, "The construction: a rate cell").
     UNPINNED = %w[xdomain rate].freeze
     # The program's one C file, which every system's build compiles.
     SOURCE = 'bench/peer/erx_peer_bench.c'
