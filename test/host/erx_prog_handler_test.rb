@@ -57,8 +57,13 @@ class ErxProgHandlerTest < Minitest::Test
   FILTER = '                                 Interface =/= ?ERX_SERVICE_WINDOWS].'
   MUTANTS = {
     'an image check that admits an entry without rx' =>
-      Mutant.new(file: CORE, original: 'image_check(#{rights := rx} = Entry, Names) ->',
-                 replacement: 'image_check(#{rights := _} = Entry, Names) ->', caught_by: 'an ro entry is eacces'),
+      Mutant.new(file: CORE, original: 'image_check(#{rights := rx} = Entry, Names, Info) ->',
+                 replacement: 'image_check(#{rights := _} = Entry, Names, Info) ->', caught_by: 'an ro entry is eacces'),
+    'an image check that ignores the execute bit' =>
+      Mutant.new(file: CORE,
+                 original: '#file_info{mode = Mode} when is_integer(Mode), Mode band 8#111 =/= 0 -> {ok, Entry, Names};',
+                 replacement: '#file_info{} -> {ok, Entry, Names};',
+                 caught_by: 'a file without an execute bit is eacces through rx'),
     'a resolve that follows a link beneath the mount' =>
       Mutant.new(file: CORE, original: 'unfollowed(_Entry, _Names) -> {error, eacces}.',
                  replacement: 'unfollowed(#{provider := {erofs, Fs}}, Names) -> erx_erofs:read_link(Fs, Names).',
@@ -294,6 +299,7 @@ class ErxProgHandlerTest < Minitest::Test
   HOLDERS = {
     'an ro entry is eacces' => 'resolve_test_',
     'a last link is never followed' => 'resolve_test_',
+    'a file without an execute bit is eacces through rx' => 'resolve_test_',
     'a_refused_windowed_start_ends_what_it_made' => 'handler_test_',
     'a_first_draw_the_connection_refuses_ends_the_program' => 'handler_test_',
     'read_longer_than_its_count_is_eio' => 'read_longer_than_its_count_is_eio_test',

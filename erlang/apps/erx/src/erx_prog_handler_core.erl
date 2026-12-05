@@ -522,26 +522,31 @@ add_child(#core{phase = running, pid = Own, children = Children} = C, Pid, Handl
 Resolve, step 4 of "Starting a program", for an executable file: the
 absolute `Path` through `Table`, the starter's namespace with each
 facet's grant in place and no display's facet (erx_facets:program_table/1),
-each provider walked by
-`Walk`, erx_path's `walk` callback. It answers `{ok, Entry, Names}`: the
+each provider walked by the
+callbacks' `walk`, erx_path's `walk` callback, and the file found read by
+their `info`, its `#file_info{}` from the entry's provider. It answers
+`{ok, Entry, Names}`: the
 entry the file lies on, whose provider is the grant it is read through,
 and the file's names from the provider's root, which the filler opens.
 A file is what the walk answers `other`, so the filler's open checks
 that it is a regular file. It answers `{error, enoent}` for no such file;
 `{error, eacces}` for a directory (an entry's top and the empty root
-included), for a file whose entry is not `rx`, the image check
-(docs/design-programs.md, "File objects"), and for any symbolic link on
-the way, which unfollowed/2 refuses; or the resolution's own error for a
+included), for a file whose entry is not `rx` or whose mode has no
+execute bit, the image check (docs/design-programs.md, "File objects";
+docs/design-app-model.md, "The execute bit"), and for any symbolic link on
+the way, which unfollowed/2 refuses; `info`'s error for a file whose
+attributes cannot be read; or the resolution's own error for a
 path it cannot read (`enotdir`, `enametoolong`, `einval`, `eio`).
 """.
 -spec resolve_image(binary(), erx_path:table(),
-                    fun((erx_path:entry(), [erx_path:name()]) -> erx_path:reply())) ->
+                    #{walk := fun((erx_path:entry(), [erx_path:name()]) -> erx_path:reply()),
+                      info := fun((erx_path:entry(), [erx_path:name()]) -> #file_info{} | {error, atom()})}) ->
           {ok, erx_path:entry(), [erx_path:name()]} | {error, atom()}.
-resolve_image(<<"/", _/binary>> = Path, Table, Walk) ->
+resolve_image(<<"/", _/binary>> = Path, Table, #{walk := Walk, info := Info}) ->
     Callbacks = #{walk => Walk, read_link => fun unfollowed/2},
     Lookup = erx_path:resolve(Path, lookup, #{follow => true, willbedir => false}, Table, [],
                               Callbacks),
-    image_at(Lookup, Walk).
+    image_at(Lookup, Walk, Info).
 
 %% No symbolic link is followed beneath a mount, the last name's included, so a
 %% package's link such as bin/x -> /bin/sh never starts a program outside the
@@ -553,33 +558,43 @@ unfollowed(_Entry, _Names) -> {error, eacces}.
 %% image check; a walk that did not pass every name goes back to the
 %% resolution, which answers it, a link through unfollowed/2. An entry's top,
 %% no names from the provider's root, is a directory without a walk.
-image_at({target, _Entry, [], _Resume}, _Walk) ->
+image_at({target, _Entry, [], _Resume}, _Walk, _Info) ->
     {error, eacces};
-image_at({target, Entry, Names, Resume}, Walk) ->
+image_at({target, Entry, Names, Resume}, Walk, Info) ->
     case Walk(Entry, Names) of
         {Kinds, ok} = Reply when length(Kinds) =:= length(Names) ->
             %% The one reading of a walk's kinds that every open makes.
             case erx_file_remote:passed(Kinds, follow) andalso lists:last(Kinds) of
-                other -> image_check(Entry, Names);
+                other -> image_check(Entry, Names, Info);
                 directory -> {error, eacces};
-                false -> image_at(Resume(Reply), Walk)
+                false -> image_at(Resume(Reply), Walk, Info)
             end;
         Reply ->
-            image_at(Resume(Reply), Walk)
+            image_at(Resume(Reply), Walk, Info)
     end;
-image_at({error, _} = Refused, _Walk) ->
+image_at({error, _} = Refused, _Walk, _Info) ->
     Refused;
-image_at({empty_root, _Place}, _Walk) ->
+image_at({empty_root, _Place}, _Walk, _Info) ->
     {error, eacces};
-image_at({top, _Entry}, _Walk) ->
+image_at({top, _Entry}, _Walk, _Info) ->
     {error, eacces}.
 
-%% The image check reads the entry alone, so it holds only where an entry's
-%% rights never exceed its grant's; an rx mount of erx_ns does not yet make
-%% that so, and design-files.md (F6) asks for the grant's rx as well (TODO.md,
-%% "files, the app mount's rights").
-image_check(#{rights := rx} = Entry, Names) -> {ok, Entry, Names};
-image_check(_Entry, _Names) -> {error, eacces}.
+%% The image check (docs/design-app-model.md, "The execute bit"): an entry that
+%% allows execution, then the file's own execute bit, any of the three, read from
+%% its server; a mode the server does not give allows none, as access(2) answers
+%% (prim_file's erx_access/3), so test -x predicts the start. The entry is
+%% checked first, so a start through any other entry asks the server nothing.
+%% It reads the entry, so it holds only where an entry's rights never exceed its
+%% grant's; an rx mount of erx_ns does not yet make that so, and design-files.md
+%% (F6) asks for the grant's rx as well (TODO.md, "files, the app mount's rights").
+image_check(#{rights := rx} = Entry, Names, Info) ->
+    case Info(Entry, Names) of
+        #file_info{mode = Mode} when is_integer(Mode), Mode band 8#111 =/= 0 -> {ok, Entry, Names};
+        #file_info{} -> {error, eacces};
+        {error, Errno} = Refused when is_atom(Errno) -> Refused
+    end;
+image_check(_Entry, _Names, _Info) ->
+    {error, eacces}.
 
 -doc """
 The names the session's export serves every program at `/dev` and `/etc`

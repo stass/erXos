@@ -41,10 +41,11 @@
 -export([read_file/1, write_file/2]).
 
 %% erXos: the namespace's table, for erx_ns, the runtime's fid counter, for
-%% erx_file_remote, and the walk of each provider, erx_path's walk callback, for the
-%% resolve of a program's image (erx_prog_handler_core:resolve_image/3).
+%% erx_file_remote, and the walk of each provider, erx_path's walk callback, and the
+%% attributes of the file a walk found, for the resolve of a program's image
+%% (erx_prog_handler_core:resolve_image/3).
 -export([erx_table/0, erx_mounts/0, erx_fid/0, erx_tmp_limit/0, erx_open_at/5, erx_call_at/3, erx_open_call/2,
-         erx_walk/2]).
+         erx_walk/2, erx_walked_info/2]).
 
 -export([read_link/1, read_link_all/1,
          read_link_info/1, read_link_info/2,
@@ -1045,6 +1046,13 @@ erx_walk(#{provider := release}, Names) -> release_walk_nif(Names);
 erx_walk(#{provider := {grant, Pid, Tree}, rights := Rights}, Names) -> erx_file_remote:walk({Pid, Tree, Rights}, Names);
 erx_walk(#{provider := {erofs, Fs}}, Names) -> erx_erofs:walk(Fs, Names);
 erx_walk(#{provider := ended}, _Names) -> {[], {error, eio}}.
+
+%% The #file_info{} of the file at Names on Entry, which a walk has already passed, read
+%% from the entry's provider without following a last link. A walk the provider's
+%% server stops short this time, the tree having changed since, answers eio.
+erx_walked_info(Entry, Names) ->
+    Changed = fun(_Reply) -> {error, eio} end,
+    element(2, erx_run_at({target, Entry, Names, Changed}, nofollow, erx_info_ops(0))).
 
 erx_link_text(#{provider := {grant, Pid, Tree}, rights := Rights}, Names) ->
     erx_file_remote:link_text({Pid, Tree, Rights}, Names);

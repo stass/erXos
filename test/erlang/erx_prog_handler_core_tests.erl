@@ -1262,7 +1262,20 @@ resolve_test_() ->
               {"a last link after a dot-dot is never followed",
                ?_assertEqual({error, eacces}, resolve(<<"/app/a/b/../../to-small">>, Rx))},
               {"a link on the way is never followed",
-               ?_assertEqual({error, eacces}, resolve(<<"/app/to-b/c/leaf">>, Rx))}]
+               ?_assertEqual({error, eacces}, resolve(<<"/app/to-b/c/leaf">>, Rx))},
+              {"a file without an execute bit is eacces through rx",
+               ?_assertEqual({error, eacces}, resolve(<<"/app/a/b/c/leaf">>, Rx, 8#644))},
+              {"any one execute bit is enough",
+               [?_assertMatch({ok, _, _}, resolve(<<"/app/a/b/c/leaf">>, Rx, Mode)) || Mode <- [8#100, 8#010, 8#001]]},
+              {"a mode the server does not give allows no execution",
+               ?_assertEqual({error, eacces}, resolve(<<"/app/a/b/c/leaf">>, Rx, undefined))},
+              {"an ro entry is eacces whatever the mode",
+               ?_assertEqual({error, eacces}, resolve(<<"/app/a/b/c/leaf">>, Ro, 8#755))},
+              {"a file whose attributes cannot be read gives that error",
+               ?_assertEqual({error, eio}, erx_prog_handler_core:resolve_image(
+                                             <<"/app/a/b/c/leaf">>, Rx,
+                                             #{walk => fun erofs_walk/2,
+                                               info => fun(_Entry, _Names) -> {error, eio} end}))}]
      end}.
 
 %% A start whose image is an absolute path resolves it first, through the starter's
@@ -1296,9 +1309,22 @@ mounted() ->
     {ok, Fs} = erx_erofs:mount_source(erx_erofs_tests:source(erx_erofs_tests:fixture("compact")), fun(_Line) -> ok end),
     Fs.
 
+%% Path resolved over Table on the fixture, the file there read as having Mode: the
+%% walk and the attributes are the reader's own, with the mode each case names, so a
+%% case states the bits it tests.
 resolve(Path, Table) ->
-    erx_prog_handler_core:resolve_image(Path, Table,
-                                        fun(#{provider := {erofs, Fs}}, Names) -> erx_erofs:walk(Fs, Names) end).
+    resolve(Path, Table, 8#555).
+
+resolve(Path, Table, Mode) ->
+    erx_prog_handler_core:resolve_image(
+      Path, Table,
+      #{walk => fun erofs_walk/2,
+        info => fun(#{provider := {erofs, Fs}}, Names) ->
+                        #file_info{} = Info = erx_erofs:file_info(Fs, Names),
+                        Info#file_info{mode = Mode}
+                end}).
+
+erofs_walk(#{provider := {erofs, Fs}}, Names) -> erx_erofs:walk(Fs, Names).
 
 running() ->
     {ok, C0, _} = new(?PID, []),

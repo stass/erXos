@@ -448,7 +448,8 @@ taken(#h{port = Port} = H, Slot, Data, Count, Write) ->
 %% (erx_facets:program_table/1).
 image(Path, Program) ->
     Table = erx_facets:program_table(Program),
-    erx_prog_handler_core:resolve_image(Path, Table, fun prim_file:erx_walk/2).
+    Callbacks = #{walk => fun prim_file:erx_walk/2, info => fun prim_file:erx_walked_info/2},
+    erx_prog_handler_core:resolve_image(Path, Table, Callbacks).
 
 %% The pipe server's inherit of End for program Pid from Holder: a session
 %% process names its end as it holds it, and a program its end's pipe and end
