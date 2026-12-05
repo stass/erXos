@@ -330,7 +330,7 @@ or text by its name's suffix, anything under `/proc`, and the rest.
 kind(_Dir, _Name, #file_info{type = directory}) -> folder;
 kind(_Dir, _Name, #file_info{type = symlink}) -> link;
 kind(Dir, Name, #file_info{type = regular, mode = Mode}) ->
-    case erx_file_remote:executable(Mode) of
+    case erx_prog_handler:executable(Mode) of
         true -> program;
         false -> by_name(Dir, Name)
     end;

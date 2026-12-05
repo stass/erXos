@@ -7,6 +7,7 @@
 # line, sorted.
 erx_gatt_serial:send/2
 erx_gatt_serial:start_link/2
+erx_prog_handler:executable/1
 erx_prog_handler:start/1
 erx_ui:close/1
 erx_ui:open/1

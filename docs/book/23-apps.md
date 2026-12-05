@@ -727,7 +727,8 @@ of chapter 13 ([section 13.7](13-native-programs.md#137-the-posix-lite-personali
 protocol, `/dev/kbd`, `/dev/mouse` and `/dev/wctl`. For Erlang: the
 widget toolkit's `erx_ui:open/1`, `tree/2` and `close/1` with the
 widget schema, `erx_win` and `erx_draw` for an app that draws itself,
-`erx_prog_handler:start/1`, and stock OTP. Not public: `liberx`'s
+`erx_prog_handler:start/1` with `executable/1`, which says whether a
+file's mode has the execute bit a start asks of it, and stock OTP. Not public: `liberx`'s
 kernel calls, every other `erx_*` function, the boot image and the
 manifest. `public.txt` lists the public functions, and a check refuses
 an example whose calls into erXos leave that list

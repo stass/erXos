@@ -1265,7 +1265,8 @@ link_text(Grant, Names) ->
 %% Whether a file's mode, as its server gives it, has an execute bit, any of the three:
 %% the file's half of the X_OK rule, runs/2. A mode the server does not give,
 %% undefined, has none, so a server that keeps no modes runs nothing. What lists or
-%% shows a file as a program asks it alone.
+%% shows a file as a program asks it alone, an app through its SDK face,
+%% erx_prog_handler:executable/1.
 -spec executable(non_neg_integer() | undefined) -> boolean().
 executable(Mode) ->
     is_integer(Mode) andalso Mode band 8#111 =/= 0.

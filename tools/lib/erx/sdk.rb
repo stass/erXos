@@ -23,13 +23,14 @@ module Erx
   # exports. DIR/host/erlang/ebin holds what the packer's file check calls outside the SDK's
   # applications: erx_bytes for stock OTP (test/erlang/host_bytes), the preloaded
   # erx_verity_tree, the hash tree's layout, and the preloaded erx_facets, the facet
-  # registry erx:cap/1 reads, for an app run on the host. No private key enters an SDK: its packer makes
+  # registry erx:cap/1 reads, for an app run on the host, and the preloaded erx_file_remote,
+  # whose execute-bit predicate the public erx_prog_handler:executable/1 answers with. No private key enters an SDK: its packer makes
   # its own development key on the host that uses it (Erx::PackageKey). DIR/sysroot and
   # DIR/share/erxos/sdk.mk are the native half a C program builds with (Erx::SdkSysroot).
   class Sdk
     PUBLIC = 'sdk/public.txt'
     HOST_MODULES = %w[test/erlang/host_bytes/erx_bytes.erl otp/erts/preloaded/src/erx_verity_tree.erl
-                      otp/erts/preloaded/src/erx_facets.erl].freeze
+                      otp/erts/preloaded/src/erx_facets.erl otp/erts/preloaded/src/erx_file_remote.erl].freeze
     # Where erx_verity_tree's generated ABI header lies.
     HOST_INCLUDE = 'build/gen/erlang/apps/erx/include'
     DEADLINE = 300
@@ -141,7 +142,8 @@ module Erx
       FileUtils.mkdir_p(host)
       # Stock erlc shortens a source path by its working directory as a string prefix
       # (compile.erl's shorten_filename/1), so it runs from a parent of its sources.
-      @runner.run([@erlc, '+deterministic', '-I', File.join(@root, HOST_INCLUDE), '-o', host,
+      @runner.run([@erlc, '+deterministic', '-I', File.join(@root, HOST_INCLUDE),
+                   '-I', File.join(@root, 'otp/lib/kernel/include'), '-o', host,
                    *HOST_MODULES.map { File.join(@root, it) }],
                   name: 'sdk-host-bytes', deadline: DEADLINE, chdir: @root, env: Oracle::CLEAN_ERLANG_ENV)
     end

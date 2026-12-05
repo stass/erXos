@@ -73,6 +73,17 @@ class SdkTest < Minitest::Test
     assert_match(/erx_draw is in no erXos application/, error.message)
   end
 
+# erx_prog_handler:executable/1 is public and pure, so an app's own host test calls it on
+# stock OTP with the SDK's ebins alone: the preloaded predicate it answers with comes in
+# the SDK's host ebin.
+def test_the_public_execute_bit_predicate_runs_on_the_host
+  ebins = [*Dir.glob(File.join(sdk, 'erlang/lib/*/ebin')), File.join(sdk, 'host/erlang/ebin')].flat_map { ['-pa', it] }
+  expression = 'io:format("~w", [[erx_prog_handler:executable(M) || M <- [8#755, 8#100, 8#644, undefined]]]), halt().'
+  output, status = Open3.capture2e(*DEADLINE, ENV.fetch('ERX_ERL'), '-noshell', *ebins, '-eval', expression, stdin_data: '')
+  assert status.success?, output
+  assert_equal '[true,true,false,false]', output.strip
+end
+
   def test_the_export_holds_the_public_applications_their_functions_and_its_record
     assert_equal %w[erx erx_bt_client erx_memdraw erx_ui erx_win], Dir.children(File.join(sdk, 'erlang/lib')).sort
     assert File.file?(File.join(sdk, 'erlang/lib/erx_ui/ebin/erx_ui.beam'))

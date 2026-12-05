@@ -97,7 +97,7 @@ read or a write cross the program's data area through the program
 driver (erx_program:data_read/3 and data_write/3).
 """.
 
--export([start/1, start/2, stop/1, serve/1]).
+-export([start/1, start/2, stop/1, serve/1, executable/1]).
 
 %% How long start/1 waits for the handler's answer.
 -define(START_MS, 30000).
@@ -197,6 +197,18 @@ started(Handler, Key, Spec, Timeout) ->
         receive {erx_prog_started, Handler, _} -> ok after 0 -> ok end,
         {error, timeout}
     end.
+
+-doc """
+Whether a file whose mode, as its server gives it, is `Mode` has an
+execute bit, any of the three: the file's half of the rule start/1's
+image check and `access(2)` follow; the other half is the entry the file
+is found through, which must allow execution. A mode the server does not
+give, `undefined`, has none. The predicate is erx_file_remote's,
+preloaded for prim_file; this is its face in the SDK.
+""".
+-spec executable(non_neg_integer() | undefined) -> boolean().
+executable(Mode) ->
+    erx_file_remote:executable(Mode).
 
 -doc """
 Stops the program the handler serves, when its starter calls it; its end
