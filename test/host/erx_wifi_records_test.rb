@@ -46,10 +46,10 @@ class ErxWifiRecordsTest < Minitest::Test
              anchor: 'country(none) -> {error, unset};', replacement: 'country(none) -> {ok, <<"US">>};',
              catching_case: 'before_the_description_test'),
     Seed.new(fault: 'the station started after the chip', file: SUP,
-             anchor: '[#{id => erx_wifi_station, start => {erx_wifi_station, start_link, []}},' \
-                     "\n" '           #{id => erx_bwfm, start => {erx_bwfm, start_link, [#{}]}}]',
-             replacement: '[#{id => erx_bwfm, start => {erx_bwfm, start_link, [#{}]}},' \
-                          "\n" '           #{id => erx_wifi_station, start => {erx_wifi_station, start_link, []}}]',
+             anchor: '[#{id => erx_wifi_station, start => {erx_wifi_station, start_link, [maps:get(station, Options, #{})]}},' \
+                     "\n" '           #{id => erx_bwfm, start => {erx_bwfm, start_link, [maps:get(chip, Options, #{})]}}]',
+             replacement: '[#{id => erx_bwfm, start => {erx_bwfm, start_link, [maps:get(chip, Options, #{})]}},' \
+                          "\n" '           #{id => erx_wifi_station, start => {erx_wifi_station, start_link, [maps:get(station, Options, #{})]}}]',
              catching_case: 'the_station_starts_before_the_chip_test'),
     Seed.new(fault: 'the verdict visible to a session', file: INSPECTION,
              anchor: 'attr verdict wifi_verdict reporters runtime visible all',

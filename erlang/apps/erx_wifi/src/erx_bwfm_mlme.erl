@@ -365,8 +365,9 @@ by(disassoc_ind) -> ap;
 by(_Kind) -> firmware.
 
 %% What a reply to one of the join's requests leads to. A refused setting or `join`
-%% fails the connect in every phase before its confirmation, a `set_ssid` taken early
-%% included, and ends the connection after it; any other reply of a connection since
+%% fails the connect in every phase before its confirmation: `pending`, and `reading`,
+%% which a `set_ssid` reported before the join's requests are all answered enters. After
+%% the confirmation a refused `join` ends the connection; any other reply of a connection since
 %% forgotten or replaced, or a setting, read or deletion taken, changes nothing.
 join_reply({connect, Ref}, {error, Status}, #mlme{conn = #conn{ref = Ref, phase = Phase}} = Mlme)
   when Phase =:= pending; Phase =:= reading ->

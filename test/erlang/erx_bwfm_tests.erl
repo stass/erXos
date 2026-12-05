@@ -1028,7 +1028,7 @@ from_driver(Driver) ->
 
 %% The port opened in the chip process's state, as the station's request will open it:
 %% the one `closed` the state's fields hold.
-%% The lengths of function 2's reads in the lists the chip process sent, from its trace.
+%% The lengths of function 2's reads in the lists the SDIO host received, from its trace.
 f2_reads(Messages) ->
     [Length || {trace, _, 'receive', {'$gen_call', _, {run, _, Steps}}} <- Messages,
                {read, 2, 0, Length, incr} <- Steps].

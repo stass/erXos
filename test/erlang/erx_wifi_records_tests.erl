@@ -124,7 +124,7 @@ collect_asks_the_processes_test_() ->
 %% The supervisor starts the station before the chip process, which sends it the
 %% description: a chip process first would find no station.
 the_station_starts_before_the_chip_test() ->
-    {ok, {_Flags, Children}} = erx_wifi_sup:init([]),
+    {ok, {_Flags, Children}} = erx_wifi_sup:init(#{}),
     ?assertEqual([erx_wifi_station, erx_bwfm], [Id || #{id := Id} <- Children]).
 
 %% Every description the driver accepts fits /proc's rows: `cap` as the most words its

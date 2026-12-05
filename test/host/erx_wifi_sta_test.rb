@@ -116,6 +116,9 @@ class ErxWifiStaTest < Minitest::Test
              failure: failed('a_scan_probes_for_the_blocks_with_scan_ssid')),
     Seed.new(fault: 'the station not sensitive', file: STATION,
              edits: [['    process_flag(sensitive, true),', '']],
+             failure: failed('the_station_is_sensitive')),
+    Seed.new(fault: 'an SNonce from a predictable source', file: STATION,
+             edits: [['fun crypto:strong_rand_bytes/1), timers', 'fun rand:bytes/1), timers']],
              failure: failed('the_station_is_sensitive'))
   ].freeze
 

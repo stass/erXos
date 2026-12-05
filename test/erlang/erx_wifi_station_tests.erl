@@ -39,12 +39,14 @@ read_conf_reads_at_most_one_byte_past_the_limit_test() ->
 
 %% The station is sensitive from its init on (docs/design-wifi.md, "What diagnostics
 %% carry"): process_info/2 reads none of its dictionary, which proc_lib fills for any
-%% other process.
+%% other process. Its SNonce comes from crypto's strong random bytes unless a test
+%% gives it another source.
 the_station_is_sensitive_test() ->
     process_flag(trap_exit, true),
     {ok, Station} = erx_wifi_station:start_link(#{chip => self(), conf => fun() -> {error, enoent} end}),
     try
-        ?assertEqual({dictionary, []}, process_info(Station, dictionary))
+        ?assertEqual({dictionary, []}, process_info(Station, dictionary)),
+        ?assertEqual(fun crypto:strong_rand_bytes/1, maps:get(entropy, sys:get_state(Station)))
     after
         gen_server:stop(Station)
     end.
