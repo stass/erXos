@@ -147,11 +147,10 @@ module Erx
         root_task = native.build(name: 'domain-root', sources: ROOT_SOURCES, directory: File.join(@build, 'root'), flags: ROOT_FLAGS)
         # The domains' release, one file, which program.c reads through its slice.
         test_release = NativeRoot::DOMAIN_TEST_RELEASE.transform_values { |source| File.join(@root, source) }
-        programs = { PROGRAM_PATH => program, **test_release,
-                     **release(erts), **jit_modules }
+        files = { **test_release, **release(erts), **jit_modules }
         images = { ERTS_PATH => runtime.fetch(:program), JIT_PATH => jit_runtime(native, jit) }
         BootImage.new(root: @root, runner: @runner, compiler: @compiler, linker: @linker)
-                 .build(directory: File.join(@build, 'image'), stand_in_root: root_task, programs: programs, images: images,
+                 .build(directory: File.join(@build, 'image'), stand_in_root: root_task, programs: { PROGRAM_PATH => program }, files: files, images: images,
                         jit: [JIT_PATH])
       end
 

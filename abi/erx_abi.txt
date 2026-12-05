@@ -240,10 +240,13 @@ flags pack_flags u32
   bit development 0
   bit unconfined_dma 1
   bit test_code 2
+# A program is a native executable a session starts from its release, the only
+# entry besides an image that the root maps as code.
 enum entry_kind u8
   value file 1
   value image 2
   value directory 3
+  value program 4
 flags entry_flags u8
   bit system 0
   bit seal 1

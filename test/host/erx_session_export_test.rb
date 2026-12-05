@@ -17,13 +17,18 @@ class ErxSessionExportTest < Minitest::Test
   # The applications the suite exercises, compiled whole (ErlangBuild), and the suite.
   APPLICATIONS = %w[erx_session].freeze
   TESTS = %w[test/erlang/stand_in/erx_win.erl
-             test/erlang/stand_in/erx_draw_conn.erl test/erlang/erx_session_export_tests.erl].freeze
+             test/erlang/stand_in/erx_draw_conn.erl erlang/apps/erx_shell/src/erx_shell_namespace.erl
+             test/erlang/erx_session_export_tests.erl].freeze
   TREE = 'erlang/apps/erx_session/src/erx_session_export.erl'
 
   Fault = Data.define(:name, :from, :to, :caught_by)
 
   # Each fault replaces one passage of the tree; the case named in caught_by must fail.
   FAULTS = [
+    Fault.new(name: 'a /bin that drops the release programs',
+              from: '                     ++ [{Name, {program, Name}} || Name <- Programs -- Commands]).',
+              to: '                     ++ []).',
+              caught_by: 'bin_lists_the_release_programs_beside_the_commands_test'),
     Fault.new(name: 'a read-only file opened for writing',
               from: '{write, _, true} -> handle(Node, write, Flags, Fs);',
               to: '{write, _, _} -> handle(Node, write, Flags, Fs);',

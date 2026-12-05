@@ -45,8 +45,9 @@
 
 #include "erx_fid.h"
 
-/* As stock reports them: st_mode, with the type's bits. */
+/* As stock reports them: st_mode, with the type's bits; only a program entry runs. */
 #define ERX_FILE_MODE		(S_IFREG | 0444)
+#define ERX_PROGRAM_MODE	(S_IFREG | 0555)
 #define ERX_DIRECTORY_MODE	(S_IFDIR | 0555)
 
 /*
@@ -82,7 +83,7 @@ static posix_errno_t erx_write_refusal(const efile_path_t *, enum efile_modes_t)
 static Sint64 erx_copy_out(erx_efile_t *, Sint64, SysIOVec *, int);
 static uint64_t erx_handle_size(const erx_efile_t *);
 static posix_errno_t erx_check_file(uint32_t);
-static void erx_fill_info(erx_release_fs_kind_t, uint64_t, efile_fileinfo_t *);
+static void erx_fill_info(erx_release_fs_kind_t, uint32_t, efile_fileinfo_t *);
 
 /*
  * The table of names, read once from the one reader of the index. A table that
@@ -567,14 +568,15 @@ efile_truncate(efile_data_t *d)
 
 /* An archive records no owner, group or time, and a build is reproducible. */
 static void
-erx_fill_info(erx_release_fs_kind_t kind, uint64_t size, efile_fileinfo_t *result)
+erx_fill_info(erx_release_fs_kind_t kind, uint32_t file, efile_fileinfo_t *result)
 {
+	const erx_release_fs_file_t *const entry = kind == ERX_RELEASE_FS_FILE ? &release_fs.files[file] : NULL;
+
 	sys_memzero(result, sizeof(*result));
-	result->size = (Sint64)size;
+	result->size = entry != NULL ? (Sint64)entry->size : 0;
 	result->type = kind == ERX_RELEASE_FS_FILE ?
 	    EFILE_FILETYPE_REGULAR : EFILE_FILETYPE_DIRECTORY;
-	result->mode = kind == ERX_RELEASE_FS_FILE ?
-	    ERX_FILE_MODE : ERX_DIRECTORY_MODE;
+	result->mode = entry == NULL ? ERX_DIRECTORY_MODE : entry->program ? ERX_PROGRAM_MODE : ERX_FILE_MODE;
 	result->access = EFILE_ACCESS_READ;
 	result->links = 1;
 }
@@ -600,7 +602,7 @@ efile_read_handle_info(efile_data_t *d, efile_fileinfo_t *result)
 {
 	erx_efile_t *handle = (erx_efile_t *)d;
 
-	erx_fill_info(handle->kind, erx_handle_size(handle), result);
+	erx_fill_info(handle->kind, handle->file, result);
 	return (0);
 }
 

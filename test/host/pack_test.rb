@@ -305,7 +305,7 @@ class PackTest < Minitest::Test
 
   def test_entry_values_and_the_string_table
     reject(mutated { |bytes| PackFixture.integer(bytes, PackFixture.entry_offset(0) + 24, 1, width: 8) }, 'entry_values')
-    reject(mutated { |bytes| PackFixture.integer(bytes, PackFixture.entry_offset(0) + 6, 4, width: 1) }, 'entry_values')
+    reject(mutated { |bytes| PackFixture.integer(bytes, PackFixture.entry_offset(0) + 6, 5, width: 1) }, 'entry_values')
     reject(mutated { |bytes| PackFixture.integer(bytes, PackFixture.entry_offset(0) + 6, 0, width: 1) }, 'entry_values')
     reject(mutated { |bytes| PackFixture.integer(bytes, PackFixture.entry_offset(1), 1 << 31) }, 'path_extent')
     reject(mutated { |bytes| PackFixture.integer(bytes, PackFixture.entry_offset(1), 0) }, 'path_extent')

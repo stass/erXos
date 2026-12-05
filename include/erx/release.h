@@ -19,11 +19,11 @@
  * the index unmapped, changes only what is behind this call.
  */
 
-/* A file, an executable image, or an empty directory, which has size 0. */
+/* A file, an executable image, a program, or an empty directory, which has size 0. */
 typedef struct erx_release_entry {
 	uint64_t	size;
 	uint64_t	offset;		/* from erx_release_addr() */
-	uint8_t		kind;		/* ERX_ENTRY_FILE, _IMAGE, _DIRECTORY */
+	uint8_t		kind;		/* ERX_ENTRY_FILE, _IMAGE, _DIRECTORY, _PROGRAM */
 	size_t		path_length;
 	uint8_t		path[ERX_PACK_PATH_MAX];	/* with no `system/` and no NUL */
 } erx_release_entry_t;

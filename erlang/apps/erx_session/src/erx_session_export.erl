@@ -21,7 +21,9 @@ program reaches of them.
   command of `/bin`, execute-only, never opens; a handler starts a command
   by its name.
 * **`/bin`** lists the session's Erlang commands
-  (erx_shell_namespace:commands/1).
+  (erx_shell_namespace:commands/1) and the release's programs
+  (erx_shell_namespace:release_programs/1), a command first where both hold
+  a name, as the shell resolves it; the node's kind tells which a name is.
 * **`/dev`** holds four character devices. `null` reads as empty and takes
   every write; `zero` reads as zeros and takes every write; `urandom` reads
   from the kernel's generator (erx_bytes:entropy/1) and takes no write; and
@@ -82,6 +84,7 @@ stand-in for the kernel's generator.
 """.
 -type args() :: #{principal := #{name := binary(), number := pos_integer()},
                   commands := [binary()],
+                  programs => [binary()],
                   entropy => fun((1..?ERX_ENTROPY_BYTES_MAX) -> binary())}
               | #{window := window(),
                   entropy => fun((1..?ERX_ENTROPY_BYTES_MAX) -> binary())}.
@@ -103,9 +106,9 @@ grant carries `clipboard`.
 -define(NOBODY, 65534).
 -define(IS_RELAYED(File), (File =:= kbd orelse File =:= mouse orelse File =:= wctl orelse File =:= label)).
 
-%% A directory, a command of /bin, a device of /dev or a file of /etc, or one of a
+%% A directory, a command or program of /bin, a device of /dev or a file of /etc, or one of a
 %% program's window files.
--type node_() :: root | bin | dev | etc | {command, binary()}
+-type node_() :: root | bin | dev | etc | {command, binary()} | {program, binary()}
                | null | zero | urandom | tty | passwd | group
                | draw | ctl | kbd | mouse | wctl | label | clipboard.
 -type access() :: read | write | read_write.
@@ -242,12 +245,17 @@ dirs(#{window := #{display := Display, clipboard := Clipboard}}) ->
     #{dev := Names} = erx_prog_handler_core:exported({window, Display}),
     #{root => [{<<"dev">>, dev}],
       dev => [{Name, binary_to_existing_atom(Name)} || Name <- Names, Clipboard orelse Name =/= <<"clipboard">>]};
-dirs(#{commands := Commands}) ->
+dirs(#{commands := Commands} = Args) ->
     #{dev := Devices, etc := Texts} = erx_prog_handler_core:exported(),
     #{root => [{<<"bin">>, bin}, {<<"dev">>, dev}, {<<"etc">>, etc}],
-      bin => [{Name, {command, Name}} || Name <- lists:usort(Commands)],
+      bin => bin(lists:usort(Commands), lists:usort(maps:get(programs, Args, []))),
       dev => [{Name, binary_to_existing_atom(Name)} || Name <- Devices],
       etc => [{Name, binary_to_existing_atom(Name)} || Name <- Texts]}.
+
+%% /bin's listing, sorted: each command, and each program no command names.
+bin(Commands, Programs) ->
+    lists:keysort(1, [{Name, {command, Name}} || Name <- Commands]
+                     ++ [{Name, {program, Name}} || Name <- Programs -- Commands]).
 
 %% A qid of Type whose path is drawn from the domain's counter; a counter spent
 %% to 2^64 - 1 fails the grant's start.
@@ -274,6 +282,7 @@ passwd_group(#{name := Name, number := Number}) ->
 %% allow. Every directory is r-x.
 -spec file(node_()) -> {file | char, 0..8#777}.
 file({command, _}) -> {file, 8#111};
+file({program, _}) -> {file, 8#111};
 file(Device) when Device =:= null; Device =:= zero; Device =:= tty -> {char, 8#666};
 file(urandom) -> {char, 8#444};
 file(Device) when Device =:= draw; Device =:= wctl; Device =:= label; Device =:= clipboard -> {char, 8#666};

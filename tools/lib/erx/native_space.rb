@@ -86,7 +86,7 @@ module Erx
         root_task = native.build(name: 'space-root', sources: ROOT_SOURCES, directory: File.join(@build, 'root'), flags: [])
         BootImage.new(root: @root, runner: @runner, compiler: @compiler, linker: @linker)
                  .build(directory: File.join(@build, 'image'), stand_in_root: root_task,
-                        programs: { PROGRAM_PATH => program, **release_files(File.join(@build, 'release')) },
+                        programs: { PROGRAM_PATH => program }, files: release_files(File.join(@build, 'release')),
                         images: { IMAGE_PATH => program })
       end
 

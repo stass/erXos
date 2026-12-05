@@ -48,7 +48,8 @@ module Erx
 
     # extra_files are further entries, { path:, snapshot: }, which the wire format
     # carries and the manifest's catalog binds like any other: file entries, or
-    # image entries planned as the root's is when the file says image: true.
+    # image entries planned as the root's is when the file says image: true, or
+    # program entries, planned and kept whole, when it says program: true.
     # first_stage is the path of the first stage the single boot file starts with.
     def build(root:, directory:, codec:, runner:, tools:, compiler:, linker:, external:, first_stage:, extra_files: [])
       directory = Erx::OutputDirectory.prepare(root: root, path: directory)
@@ -129,6 +130,10 @@ module Erx
       row = { 'path' => file.fetch(:path), 'kind' => codec.member('entry_kind', 'file'), 'flags' => 0, 'snapshot' => snapshot,
               'size' => File.size(snapshot),
               'source' => { 'kind' => 'artifact', 'id' => file.fetch(:path), 'sha256' => Digest::SHA256.file(snapshot).hexdigest } }
+      if file.fetch(:program, false)
+        planner.call(snapshot, budget: BUDGET)
+        return row.merge('kind' => codec.member('entry_kind', 'program'))
+      end
       return row unless file.fetch(:image, false)
 
       # As Pack#image_manifest does, the JIT mark goes into the manifest only; the plan stays the planner's.

@@ -28,6 +28,7 @@ typedef struct erx_release_fs_file {
 	uint64_t	 size;
 	uint64_t	 offset;	/* from the release's first byte */
 	bool		 directory;	/* an empty directory: size 0 */
+	bool		 program;	/* a program entry, which runs: mode 0555 */
 } erx_release_fs_file_t;
 
 typedef struct erx_release_fs {

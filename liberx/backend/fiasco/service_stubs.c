@@ -467,7 +467,7 @@ erx_fiasco_release_entry(uint64_t release, uint64_t index, bool check, erx_relea
 		path_length = reply.third;
 		if (path_length > sizeof(entry->path) || path_length < request.piece ||
 		    (reply.fourth != ERX_ENTRY_FILE && reply.fourth != ERX_ENTRY_IMAGE &&
-		    reply.fourth != ERX_ENTRY_DIRECTORY))
+		    reply.fourth != ERX_ENTRY_DIRECTORY && reply.fourth != ERX_ENTRY_PROGRAM))
 			return (ERX_ERANGE);
 		const size_t part = path_length - request.piece < ERX_UTCB_BYTES_MAX ? (size_t)(path_length - request.piece) :
 		    ERX_UTCB_BYTES_MAX;

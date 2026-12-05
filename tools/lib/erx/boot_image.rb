@@ -44,10 +44,12 @@ module Erx
     end
 
     # Rebuilds directory from nothing, so a stale archive cannot stand in. programs maps
-    # further archive paths to files, which a stand-in root loads; images maps paths to
+    # further archive paths to executables, packed as program entries, which a stand-in
+    # root loads; files maps paths to data, packed as file entries, which never run;
+    # images maps paths to
     # executables packed as image entries, as a domain runtime is, and jit names those of
     # them whose manifest marks ERX_IMAGE_JIT, as the BeamAsm runtime's does.
-    def build(directory:, stand_in_root: nil, programs: {}, images: {}, jit: [])
+    def build(directory:, stand_in_root: nil, programs: {}, files: {}, images: {}, jit: [])
       # The pack tools and the root compile against the generated tree.
       Generated.ensure(root: @root)
       OutputDirectory.fresh(root: @root, path: directory)
@@ -57,7 +59,7 @@ module Erx
       recipe = File.join(directory, 'recipe')
       fixture = StructuralPack.build(root: @root, directory: recipe, codec: @codec, runner: @runner, tools: tools,
                                      compiler: @compiler, linker: @linker, external: external,
-                                     extra_files: extra_files(taken.kernel, stand_in_root, programs, images, jit), first_stage: first_stage)
+                                     extra_files: extra_files(taken.kernel, stand_in_root, programs, files, images, jit), first_stage: first_stage)
       report = fixture.fetch('report')
       ProductionImage::Machine.development(@platform)
                               .check_single_file(File.size(report.fetch('single_path')), load_address: @fiasco.first_stage_address(@platform))
@@ -81,14 +83,15 @@ module Erx
 
     def first_stage = @fiasco.first_stage_path(@platform)
 
-    def extra_files(kernel, stand_in_root, programs, images, jit)
+    def extra_files(kernel, stand_in_root, programs, data, images, jit)
       stray = jit - images.keys
       raise Error, "jit names #{stray.join(', ')}, which images does not pack" unless stray.empty?
 
       files = [{ path: @codec.fixed_bytes('boot_kernel_path'), snapshot: kernel },
                { path: @codec.fixed_bytes('boot_sigma0_path'), snapshot: @fiasco.sigma0_path }]
       files << { path: @codec.fixed_bytes('boot_stand_in_root_path'), snapshot: stand_in_root } if stand_in_root
-      files.concat(programs.map { |path, file| { path: path, snapshot: file } })
+      files.concat(programs.map { |path, file| { path: path, snapshot: file, program: true } })
+      files.concat(data.map { |path, file| { path: path, snapshot: file } })
       files.concat(images.map { |path, file| { path: path, snapshot: file, image: true, jit: jit.include?(path) } })
       files.each { |file| raise Error, "#{file.fetch(:snapshot)} is not built" unless File.file?(file.fetch(:snapshot)) }
       files

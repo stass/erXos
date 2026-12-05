@@ -28,6 +28,7 @@
 #include "test/guest/native_task/modes.h"
 
 #define PROGRAM		"boot/native-task"
+#define DATA		"boot/native-task-data"
 #define RACE_ROUNDS	1000u
 /*
  * How many milliseconds the root waits, blocked, for a task's threads to be live (task_live).
@@ -190,6 +191,33 @@ case_write_refused(void)
 		result = ERX_EINVAL;
 	say_status(status);
 	say_case("write_refused", result == ERX_OK && status == 0 && counted);
+}
+
+/*
+ * The program's own bytes, packed as a data file entry (DATA): the root maps only an
+ * image or a program entry as code, so the map is ERX_EINVAL although the bytes plan.
+ */
+static void
+case_file_refused(const erx_pack_view_t *pack)
+{
+	uint64_t gate = ERX_CAP_NULL, space = 0, pc;
+	uint32_t data;
+	int64_t status = INT64_MIN;
+	int mapped = ERX_OK;
+	int result = erx_fiasco_launcher_find(pack, DATA, &data);
+
+	if (result == ERX_OK)
+		result = erx_gate_create(ERX_CAP_SELF, &gate);
+	if (result == ERX_OK)
+		result = erx_space_create(ERX_CAP_SELF, ERX_CAP_SELF, gate, 0, 0, erx_space_cap_limit_max(), &space);
+	if (result == ERX_OK) {
+		mapped = erx_image_map(space, 0, data, &pc);
+		(void)erx_space_stop(space, ERX_EINVAL);
+		(void)erx_fiasco_task_join(space, &status);
+	}
+	if (gate != ERX_CAP_NULL && erx_object_destroy(gate) != ERX_OK)
+		result = ERX_EINVAL;
+	say_case("file_refused", result == ERX_OK && mapped == ERX_EINVAL);
 }
 
 /* Passes one handle of the root's into space, as a copy with every right; the pass's answer. */
@@ -526,6 +554,7 @@ erx_fiasco_root_main(void)
 	case_ends("log", 0, MODE_LOG, 0);
 	case_ends("write", 0, MODE_WRITE, 0);
 	case_write_refused();
+	case_file_refused(pack);
 	case_first_thread_handle();
 	case_space_named();
 	case_ends("spin_stop", 0, MODE_SPIN_STOP, STATUS_SPIN_STOP);

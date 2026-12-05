@@ -323,7 +323,8 @@ module Erx
                                                                *guest.root_sources],
                                  directory: File.join(build, 'root'), flags: flags)
         BootImage.new(root: @root, runner: @runner, compiler: @compiler, linker: @linker, platform: @platform)
-                 .build(directory: File.join(build, 'image'), stand_in_root: root_task, programs: programs(native, guest, build, seed))
+                 .build(directory: File.join(build, 'image'), stand_in_root: root_task, programs: programs(native, guest, build, seed),
+                        files: guest.files.transform_values { |source| File.join(@root, source) })
       end
 
       private
@@ -349,10 +350,9 @@ module Erx
         native_task = { NativeTask::PROGRAM_PATH => native.build_task(name: 'native-task', sources: NativeTask::PROGRAM_SOURCES,
                                                                       directory: File.join(build, 'native-task'),
                                                                       flags: ['-DERX_FIASCO_TEST_HOOKS']) }
-        files = guest.files.transform_values { |source| File.join(@root, source) }
-        return native_task.merge(files) if guest.task.empty?
+        return native_task if guest.task.empty?
 
-        native_task.merge(files, TASK_PATH => native.build_task(name: 'native-bench-task',
+        native_task.merge(TASK_PATH => native.build_task(name: 'native-bench-task',
                                                          sources: [*TASK_SOURCES, *guest.task.map { |file| "#{GUEST}/#{file}" }],
                                                          directory: File.join(build, 'task'),
                                                          flags: NativeBench.flags(seeded: seed ? seed.task_flags : [])))

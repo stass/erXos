@@ -62,7 +62,7 @@ driver_entry(uint64_t index, erx_release_entry_t *entry)
 		return (ERX_ERANGE);
 	entry->size = 3 * index;
 	entry->offset = 7 * index;
-	entry->kind = index % 5 == 0 ? ERX_ENTRY_DIRECTORY : ERX_ENTRY_FILE;
+	entry->kind = index % 5 == 0 ? ERX_ENTRY_DIRECTORY : index % 5 == 1 ? ERX_ENTRY_PROGRAM : ERX_ENTRY_FILE;
 	entry->path_length = path_length;
 	driver_path(index, entry->path);
 	return (0);
@@ -119,7 +119,7 @@ driver_table_ok(const erx_release_fs_t *fs)
 		driver_path(index, path);
 		if (file->length != path_length || memcmp(file->path, path, path_length) != 0 ||
 		    file->size != 3 * (uint64_t)index || file->offset != 7 * (uint64_t)index ||
-		    file->directory != (index % 5 == 0))
+		    file->directory != (index % 5 == 0) || file->program != (index % 5 == 1))
 			return (false);
 	}
 	return (true);

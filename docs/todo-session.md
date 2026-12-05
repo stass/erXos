@@ -62,9 +62,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   the facets of the `windows` interface through an `erx_facets` reader.
 * [Medium] session, `erx_session_export`: the export serves the fixed tree alone. The tree of each of
   the session's local providers, named from the session's counter when it is mounted
-  (docs/design-files.md, "Narrowing for a program"), is not there; `/bin` lists the Erlang commands
-  alone, not the boot image's programs the command namespace lists, so `/bin/rc`, the shell
-  `/etc/passwd` names, is missing.
+  (docs/design-files.md, "Narrowing for a program"), is not there.
 * [Low] session, `erx_session_export`: its statfs answers devfs's type for a tree that also holds
   `/bin` and `/etc` (`abi/protocols/9p.txt`, `p9_magic`, one type per kind of tree), its files show
   uid 0 where the design's owner of a file its server records none for is `nobody`

@@ -194,7 +194,7 @@ module Erx
         File.open(filler, 'wb') { |file| file.truncate(FILLER_BYTES) }
         root_task = NativeRoot.new(root: @root, runner: @runner, compiler: @compiler, linker: @linker, platform: @platform)
                               .build_no_program(directory: File.join(@build, 'large-root'))
-        recipe.build(directory: File.join(@build, 'large'), stand_in_root: root_task, programs: { FILLER_PATH => filler })
+        recipe.build(directory: File.join(@build, 'large'), stand_in_root: root_task, files: { FILLER_PATH => filler })
       end
 
       def boot_moved(accel, built)

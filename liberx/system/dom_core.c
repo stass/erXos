@@ -409,7 +409,7 @@ dom_check_files(const erx_dom_spec_t *spec, const erx_dom_view_t *view,
 		return (ERX_EINVAL);
 	for (uint32_t index = spec->release; index < last; index++) {
 		file = &view->files[index];
-		if ((file->kind != ERX_ENTRY_FILE &&
+		if ((file->kind != ERX_ENTRY_FILE && file->kind != ERX_ENTRY_PROGRAM &&
 		    file->kind != ERX_ENTRY_DIRECTORY) ||
 		    (file->flags & (ERX_ENTRY_SYSTEM | ERX_ENTRY_SEAL)) != 0)
 			return (ERX_EINVAL);

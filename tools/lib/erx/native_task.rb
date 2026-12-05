@@ -22,6 +22,8 @@ module Erx
   module NativeTask
     MEMORY_MIB = 512
     PROGRAM_PATH = 'boot/native-task'
+    # The program's bytes again, as a data file entry, which file_refused maps.
+    DATA_PATH = 'boot/native-task-data'
     # The share case's spinners and windows, which the root is built with.
     SHARE_SPINNERS = 4
     SHARE_WINDOWS = 3
@@ -65,7 +67,7 @@ module Erx
        case_point('device_refused', seconds: 30), case_point('machine_end_refused', seconds: 30),
        case_point('pool_rounds', seconds: POOL_ROUNDS_SECONDS),
        case_point('log', seconds: 30),
-       case_point('write', seconds: 30), case_point('write_refused', seconds: 30),
+       case_point('write', seconds: 30), case_point('write_refused', seconds: 30), case_point('file_refused', seconds: 30),
        case_point('first_thread_handle', seconds: 30),
        case_point('space_named', seconds: 30),
        case_point('spin_stop', seconds: 60), case_point('band', seconds: 30),
@@ -184,7 +186,8 @@ module Erx
         program = native.build_task(name: 'native-task', sources: PROGRAM_SOURCES, directory: File.join(@build, 'program'), flags: flags)
         root_task = native.build(name: 'task-root', sources: ROOT_SOURCES, directory: File.join(@build, 'root'), flags: flags)
         BootImage.new(root: @root, runner: @runner, compiler: @compiler, linker: @linker)
-                 .build(directory: File.join(@build, 'image'), stand_in_root: root_task, programs: { PROGRAM_PATH => program })
+                 .build(directory: File.join(@build, 'image'), stand_in_root: root_task, programs: { PROGRAM_PATH => program },
+                        files: { DATA_PATH => program })
       end
     end
   end

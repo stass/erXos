@@ -662,7 +662,9 @@ erx_fiasco_task_image_map_body(const erx_fiasco_caller_t *caller, const erx_fias
 		status = task_image_entry(caller, image, entry, &index);
 	if (status != ERX_OK)
 		return (status);
-	if (task == caller->task || task_archive == NULL || !erx_pack_entry_at(task_archive, index, &file))
+	/* Only an image or a program maps as code: a file of data never runs, whatever its bytes. */
+	if (task == caller->task || task_archive == NULL || !erx_pack_entry_at(task_archive, index, &file) ||
+	    (file.kind != ERX_ENTRY_IMAGE && file.kind != ERX_ENTRY_PROGRAM))
 		return (ERX_EINVAL);
 	bytes = task_archive->bytes + file.data_off;
 	/* An image entry is read only once its slice exists, which takes its file's good verdict. */

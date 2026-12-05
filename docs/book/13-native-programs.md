@@ -235,8 +235,12 @@ server is Built.
 There is one `/bin`. In the design it is a directory the session
 serves, with one entry for every command a program may start: each
 program of the release's `bin/` directory and each Erlang command of
-the shell. As built, only the shell uses it: it runs a command name,
-or `/bin/NAME`, as the program `bin/NAME` of the session's release.
+the shell. A release file is a program only when the boot image's
+archive marks its entry so, and only such an entry shows an execute
+bit and maps as code, so a boot script beside the programs never
+runs, and `test -x` predicts what a start does. The session lists
+`/bin` that way; the shell runs a command name, or `/bin/NAME`, as the
+program `bin/NAME` of the session's release.
 
 In the design, starting a program is a right, which the shell gives by
 handing the program `/bin`. A program without it that asks is refused

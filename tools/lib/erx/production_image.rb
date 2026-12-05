@@ -220,10 +220,11 @@ module Erx
       ReleaseFiles::SYSTEM_APPLICATIONS.include?(TOOLKIT_APPLICATION)
 
     # The entry of the native program name in the domain release's bin/, from program, its
-    # build (NativeRoot#build_task_receipted's program and receipt): no system mark,
+    # build (NativeRoot#build_task_receipted's program and receipt), the one maker of a
+    # program entry, the kind the root alone maps as code beside an image: no system mark,
     # since only the system release's files carry it.
     def self.program_entry(name, program, codec:)
-      { 'path' => "#{ReleaseFiles::DOMAIN_PREFIX}bin/#{name}", 'kind' => codec.member('entry_kind', 'file'), 'flags' => 0,
+      { 'path' => "#{ReleaseFiles::DOMAIN_PREFIX}bin/#{name}", 'kind' => codec.member('entry_kind', 'program'), 'flags' => 0,
         'id' => "program-#{name}", 'artifact' => program.fetch(:program), 'receipt' => program.fetch(:receipt) }.freeze
     end
 

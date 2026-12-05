@@ -469,7 +469,7 @@ erx_entry_place(const erx_pack_entry_t *entry, uint64_t *cursor, size_t length)
 	uint64_t end, next;
 
 	if ((entry->kind != ERX_ENTRY_FILE && entry->kind != ERX_ENTRY_IMAGE &&
-	    entry->kind != ERX_ENTRY_DIRECTORY) ||
+	    entry->kind != ERX_ENTRY_DIRECTORY && entry->kind != ERX_ENTRY_PROGRAM) ||
 	    (entry->kind == ERX_ENTRY_DIRECTORY && entry->data_size != 0) ||
 	    (entry->flags & ~(ERX_ENTRY_SYSTEM | ERX_ENTRY_SEAL)) != 0 ||
 	    (entry->flags & (ERX_ENTRY_SYSTEM | ERX_ENTRY_SEAL)) ==

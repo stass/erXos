@@ -2923,7 +2923,7 @@ executable (`root_entry`), the build identifier (the first 8 bytes of
 the index run's hash with it and `index_hash` read as zeros), and
 `index_hash` itself. Entries are sorted by path, strictly ascending as
 byte strings; each holds its path (1 to 4,096 bytes in the string
-table), its kind (file, executable image or empty directory), its marks
+table), its kind (file, executable image, program or empty directory), its marks
 (`ERX_ENTRY_SYSTEM`, `ERX_ENTRY_SEAL`; others zero), a page-aligned data
 offset and size (0 for a directory), a manifest offset that is always 0,
 because an image's manifest starts its data and no other kind has one

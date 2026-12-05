@@ -304,7 +304,7 @@ erx_release_fs_append(const erx_release_fs_source_t *source,
 	table = files->bytes;
 	table[count] = (erx_release_fs_file_t){ .length = entry->path_length,
 	    .size = entry->size, .offset = entry->offset,
-	    .directory = entry->kind == ERX_ENTRY_DIRECTORY };
+	    .directory = entry->kind == ERX_ENTRY_DIRECTORY, .program = entry->kind == ERX_ENTRY_PROGRAM };
 	*used = paths_need;
 	return (0);
 }

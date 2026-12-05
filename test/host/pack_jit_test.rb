@@ -19,6 +19,12 @@ class PackJitTest < Minitest::Test
     def artifact_hash(path) = Digest::SHA256.file(path).hexdigest
   end
 
+  # A planner that refuses every file, as erx_elf_plan's host build refuses one that
+  # is not a loadable ELF.
+  class RefusingPlan
+    def call(_path, budget:) = raise(Erx::Error, "elf-plan refused (budget #{budget})")
+  end
+
   # A fixed image's plan, as erx_elf_plan gives one for a task.ld link.
   class FixedPlan
     def initialize(codec) = @codec = codec
@@ -87,6 +93,18 @@ class PackJitTest < Minitest::Test
 
   # The snapshot's other entry kind without an artifact: an empty directory is its
   # path, kind and flags, staged as an empty run with no file behind it.
+  def test_a_program_the_planner_refuses_fails_the_pack
+    error = assert_raises(Erx::Error) { snapshot(program, planner: RefusingPlan.new) }
+    assert_includes error.message, 'elf-plan refused'
+  end
+
+  def test_a_program_that_plans_is_kept_whole_and_a_data_file_is_never_planned
+    row = snapshot(program).first
+    assert_equal [@codec.member('entry_kind', 'program'), File.size(@artifact)], [row.fetch('kind'), row.fetch('size')]
+    data = program.merge('kind' => @codec.member('entry_kind', 'file'))
+    assert_equal @codec.member('entry_kind', 'file'), snapshot(data, planner: RefusingPlan.new).first.fetch('kind')
+  end
+
   def test_an_empty_directory_entry_is_an_empty_run_with_no_artifact
     directory = { 'path' => 'system/data', 'kind' => @codec.member('entry_kind', 'directory'), 'flags' => 0 }
     row = snapshot(directory).first
@@ -102,8 +120,12 @@ class PackJitTest < Minitest::Test
       'receipt' => 'unused', 'id' => 'jit-runtime', **(jit.nil? ? {} : { 'jit' => jit }) }
   end
 
-  def snapshot(*entries)
-    pack = Erx::Pack.new(root: ROOT, output_root: @directory, codec: @codec, planner: FixedPlan.new(@codec),
+  def program
+    entry.except('jit').merge('path' => 'bin/x', 'kind' => @codec.member('entry_kind', 'program'), 'id' => 'program-x')
+  end
+
+  def snapshot(*entries, planner: FixedPlan.new(@codec))
+    pack = Erx::Pack.new(root: ROOT, output_root: @directory, codec: @codec, planner: planner,
                          checker: self.class.tools.fetch('checker'), hasher: self.class.tools.fetch('hasher'),
                          runner: @runner, provenance: KnownProvenance.new)
     rows, _records = pack.send(:snapshot, entries, partition: [], workspace: @directory, budget: 1 << 20, build_kind: 'development')

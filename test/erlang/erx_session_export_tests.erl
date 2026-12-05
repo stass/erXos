@@ -6,12 +6,13 @@
 %% real erx_fs grants of each of the session's rights, for a made-up principal and
 %% command list, with a stand-in for the kernel's generator that reports to the test;
 %% erx_shell_namespace:commands/1, which names what /bin lists; and
-%% erx_session_sup:export_args/3, what the session starts the export from.
+%% erx_session_sup:export_args/4, what the session starts the export from.
 %% test/host/erx_session_export_test.rb runs them on stock's emulator.
 -module(erx_session_export_tests).
 
 -include_lib("eunit/include/eunit.hrl").
 -include("generated/erx_abi.hrl").
+-include_lib("kernel/include/file.hrl").
 
 -define(PRINCIPAL, #{name => <<"alice">>, number => 1001}).
 -define(COMMANDS, [<<"ls">>, <<"cat">>, <<"echo">>]).
@@ -79,6 +80,23 @@ the_root_lists_bin_dev_and_etc_test() ->
 bin_lists_the_commands_sorted_once_test() ->
     Fs = init(#{principal => ?PRINCIPAL, commands => [<<"ls">>, <<"cat">>, <<"ls">>]}),
     ?assertEqual([<<"cat">>, <<"ls">>], names([<<"bin">>], Fs)).
+
+%% The release's programs are listed beside the commands, a command first where both
+%% hold a name, and each is a start name alone, execute-only as a command is.
+bin_lists_the_release_programs_beside_the_commands_test() ->
+    Fs = init(#{principal => ?PRINCIPAL, commands => [<<"ls">>, <<"cat">>],
+                programs => [<<"rc">>, <<"ls">>, <<"exit42">>]}),
+    ?assertEqual([<<"cat">>, <<"exit42">>, <<"ls">>, <<"rc">>], names([<<"bin">>], Fs)),
+    ?assertEqual(mode([<<"bin">>, <<"cat">>], Fs), mode([<<"bin">>, <<"rc">>], Fs)).
+
+%% The release's bin, as the namespace reads it: programs only, by their execute bit,
+%% so a boot script beside them is never listed.
+the_namespace_lists_only_files_with_an_execute_bit_test() ->
+    Listing = [{<<"rc">>, #file_info{type = regular, mode = 8#100555}},
+               {<<"start.boot">>, #file_info{type = regular, mode = 8#100444}},
+               {<<"sub">>, #file_info{type = directory, mode = 8#40555}},
+               {<<"exit42">>, #file_info{type = regular, mode = 8#100555}}],
+    ?assertEqual([<<"exit42">>, <<"rc">>], erx_shell_namespace:programs(Listing)).
 
 a_walk_finds_only_the_trees_names_test() ->
     Fs = fs(),
@@ -392,10 +410,10 @@ the_rx_grant_lists_bin_and_refuses_writes_test() ->
 %% ---------------------------------------------------------------------------
 
 export_args_take_the_number_and_the_node_names_prefix_test() ->
-    ?assertEqual(#{principal => #{name => <<"root">>, number => 1}, commands => ?COMMANDS},
-                 erx_session_sup:export_args("1", 'root_1@erxos', ?COMMANDS)),
+    ?assertEqual(#{principal => #{name => <<"root">>, number => 1}, commands => ?COMMANDS, programs => [<<"rc">>]},
+                 erx_session_sup:export_args("1", 'root_1@erxos', ?COMMANDS, [<<"rc">>])),
     ?assertMatch(#{principal := #{name := <<"a_b">>, number := 1002}},
-                 erx_session_sup:export_args("1002", 'a_b_12@erxos', ?COMMANDS)).
+                 erx_session_sup:export_args("1002", 'a_b_12@erxos', ?COMMANDS, [])).
 
 %% A program's own /dev (docs/design-files.md, "A program's window"), over the
 %% stand-ins of test/erlang/stand_in for the window and the draw connection: the

@@ -169,6 +169,10 @@ module Erx
           row['image'] = image_manifest(plan, jit: entry.fetch('jit', false))
           row['size'] = plan.fetch('output_size')
           row['plan'] = plan
+        elsif row.fetch('kind') == @codec.member('entry_kind', 'program')
+          # Planned as the root plans it at a start, so a program that cannot load fails here.
+          @planner.call(target, budget: budget - total)
+          row['size'] = File.size(target)
         elsif row.fetch('kind') == @codec.member('entry_kind', 'file')
           row['size'] = File.size(target)
         else

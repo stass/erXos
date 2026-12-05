@@ -29,7 +29,10 @@ loading them but running no command body, with the applications the
 release ships.
 """.
 
--export([build/1, build/2, from_applications/1, lookup/2, whatis/2, commands/1]).
+-export([build/1, build/2, from_applications/1, lookup/2, whatis/2, commands/1, programs/1,
+         release_programs/1]).
+
+-include_lib("kernel/include/file.hrl").
 
 -export_type([table/0, entry/0, command/0, problem/0]).
 
@@ -157,3 +160,31 @@ nothing, so neither is listed.
 -spec commands(table()) -> [binary()].
 commands(Table) ->
     lists:sort([Name || Name := {erlang, _} <- Table]).
+
+-doc """
+The programs of the release's bin directory that `/bin` lists beside the
+Erlang commands (docs/design-programs.md, "What a program can start"):
+of `Listing`, each name of bin with its file's attributes, the regular
+files whose mode has an execute bit, sorted. The release marks a file so
+only when its archive entry is a program (docs/design-runtime.md,
+"Files"), so a boot script or any other file of bin is never listed.
+""".
+-spec programs([{binary(), #file_info{}}]) -> [binary()].
+programs(Listing) ->
+    lists:sort([Name || {Name, #file_info{type = regular, mode = Mode}} <- Listing,
+                        is_integer(Mode), Mode band 8#111 =/= 0]).
+
+-doc """
+The release's programs (programs/1) as the runtime's own namespace shows
+its bin directory, `Dir`; none where it has no such directory.
+""".
+-spec release_programs(file:filename()) -> [binary()].
+release_programs(Dir) ->
+    case prim_file:list_dir(Dir) of
+        {ok, Names} ->
+            programs([{unicode:characters_to_binary(Name), Info}
+                      || Name <- Names,
+                         {ok, Info} <- [prim_file:read_file_info(filename:join(Dir, Name))]]);
+        {error, _} ->
+            []
+    end.
