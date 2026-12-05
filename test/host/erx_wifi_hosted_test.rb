@@ -1,0 +1,84 @@
+# Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+# SPDX-License-Identifier: BSD-2-Clause
+# frozen_string_literal: true
+
+require 'minitest/autorun'
+require 'tmpdir'
+require_relative '../fixtures/erlang_build'
+
+# Runs the WiFi domain end to end in hosted mode (test/erlang/erx_wifi_hosted_tests.erl;
+# docs/design-wifi.md, "Verification", "The fake chip and its air"): erx_wifi_sup's
+# station and chip process over the fake chip, the configuration from a stand-in
+# `wifi_etc`, the test as the network domain's driver, compiled from source on stock's
+# emulator. Then each scenario's seeded fault is planted, and the scenario must fail.
+class ErxWifiHostedTest < Minitest::Test
+  ROOT = File.expand_path('../..', __dir__)
+  APPLICATIONS = %w[erx erx_net_client erx_blk erx_wifi_client erx_wifi].freeze
+  TESTS = %w[test/erlang/erx_wifi_hosted_tests.erl test/erlang/erx_bwfm_tests.erl test/erlang/erx_bwfm_bss_tests.erl
+             test/erlang/erx_bwfm_chip_tests.erl test/erlang/erx_sdio_standin.erl test/erlang/erx_bwfm_fake.erl
+             test/erlang/erx_fault_plan.erl test/erlang/stand_in/erx_device.erl
+             test/erlang/stand_in/erx_irq_line.erl].freeze
+  LOG = { 'erlang/apps/erx/src/erx_log.erl' => File.read(File.join(ROOT, 'test/fixtures/erx_log_standin.erl')) }.freeze
+  STATION = 'erlang/apps/erx_wifi/src/erx_wifi_station.erl'
+  STA = 'erlang/apps/erx_wifi/src/erx_wifi_sta.erl'
+  LEND = 'erlang/apps/erx_wifi/src/erx_bwfm_lend.erl'
+  MLME = 'erlang/apps/erx_wifi/src/erx_bwfm_mlme.erl'
+  REPORT = 'erlang/apps/erx/src/erx_report.erl'
+
+  Fault = Data.define(:name, :source, :from, :to, :case_name)
+  FAULTS = [
+    Fault.new(name: 'the configuration read short of its limit', source: STATION,
+              from: 'try read_upto(File, ?ERX_WIFI_CONF_MAX + 1, [])', to: 'try read_upto(File, 16, [])',
+              case_name: 'the_configuration_is_read_from_wifi_etc_test_'),
+    Fault.new(name: "no scan at the radio's start", source: STA,
+              from: 'replies(Writers, ok) ++ Scan};', to: 'replies(Writers, ok) ++ [Action || Action <- Scan, Action =:= none]};',
+              case_name: 'the_country_starts_the_radio_and_a_scan_finds_the_air_test_'),
+    Fault.new(name: "the chip's frames forwarded while the port is closed", source: LEND,
+              from: 'received(Frames, #lend{port = closed} = L) ->', to: 'received(Frames, #lend{port = never} = L) ->',
+              case_name: 'an_open_join_opens_the_port_to_frames_both_ways_test_'),
+    Fault.new(name: 'IPv4 not carried', source: LEND,
+              from: 'Type =:= ?ERX_WIFI_ETHERTYPE_IPV4 orelse ', to: '',
+              case_name: 'a_dhcp_offer_comes_through_the_air_test_'),
+    Fault.new(name: "the access point's deauthentication and the link's loss not ending the connection", source: MLME,
+              from: 'when Kind =:= deauth; Kind =:= deauth_ind; Kind =:= disassoc_ind; Kind =:= link, not Link ->',
+              to: 'when Kind =:= deauth; Kind =:= disassoc_ind ->',
+              case_name: 'the_access_points_deauth_ends_the_link_and_the_station_rejoins_test_'),
+    Fault.new(name: 'the configuration not read at the station\'s start', source: STATION,
+              from: '{noreply, step({conf, start, Conf()}, Station)}.',
+              to: '{noreply, step({conf, start, {error, enoent}}, Station)}.',
+              case_name: 'a_restarted_domain_keeps_the_country_and_rejoins_test_'),
+    Fault.new(name: 'the report filter left out: OTP reports pass whole', source: REPORT,
+              from: 'from_otp(#{domain := [otp | _]}) -> true;', to: 'from_otp(#{domain := [otp | _]}) -> false;',
+              case_name: 'an_exception_in_the_event_path_restarts_the_domain_without_state_in_its_report_test_')
+  ].freeze
+
+  def test_the_domain_runs_end_to_end
+    Dir.mktmpdir('erx-wifi-hosted') do |work|
+      ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS, replaced: LOG)
+      output, status = eunit(work, 'erx_wifi_hosted_tests')
+      assert ErlangBuild.eunit_passed?(output, status), output
+    end
+  end
+
+  def test_each_seeded_fault_is_caught
+    FAULTS.each do |fault|
+      text = File.read(File.join(ROOT, fault.source))
+      assert_equal 1, text.scan(fault.from).size, "#{fault.name}: its text must occur once in #{fault.source}"
+      Dir.mktmpdir('erx-wifi-hosted-fault') do |work|
+        ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS,
+                                  replaced: LOG.merge(fault.source => text.sub(fault.from, fault.to)))
+        output, status = eunit(work, fault.case_name)
+        refute status.success?, "#{fault.name} passed #{fault.case_name}:\n#{output}"
+      end
+    end
+  end
+
+  private
+
+  def eunit(work, cases)
+    spec = cases.match?(/_test_?\z/) ? ErlangBuild.eunit_spec(TESTS, cases) : "[#{cases}]"
+    ErlangBuild.capture_eunit('gtimeout', '-k', '10', '300', ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
+                              '-eval', ErlangBuild.eunit_eval(spec),
+                              chdir: work, stdin_data: '')
+  end
+end

@@ -16,14 +16,23 @@ recovery: the chip's state, the station's and the medium's are rebuilt together.
 """.
 -behaviour(supervisor).
 
--export([start_link/0, init/1]).
+-export([start_link/0, start_link/1, init/1]).
 
 -doc "Starts the supervisor, registered under its module's name.".
 -spec start_link() -> {ok, pid()}.
 start_link() ->
-    supervisor:start_link({local, ?MODULE}, ?MODULE, []).
+    start_link(#{}).
 
-init([]) ->
+-doc """
+Starts the supervisor with Options' `station` and `chip`, the options of
+erx_wifi_station:start_link/1 and erx_bwfm:start_link/1, which a hosted test sets to
+run the domain's processes over the fake chip.
+""".
+-spec start_link(#{station => map(), chip => map()}) -> {ok, pid()}.
+start_link(Options) ->
+    supervisor:start_link({local, ?MODULE}, ?MODULE, Options).
+
+init(Options) ->
     {ok, {#{strategy => one_for_all, intensity => 0, period => 1},
-          [#{id => erx_wifi_station, start => {erx_wifi_station, start_link, []}},
-           #{id => erx_bwfm, start => {erx_bwfm, start_link, [#{}]}}]}}.
+          [#{id => erx_wifi_station, start => {erx_wifi_station, start_link, [maps:get(station, Options, #{})]}},
+           #{id => erx_bwfm, start => {erx_bwfm, start_link, [maps:get(chip, Options, #{})]}}]}}.

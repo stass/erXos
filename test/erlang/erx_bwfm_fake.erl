@@ -30,7 +30,13 @@ scan (a sync id other than 0) is answered, then the air plays: each BSS record o
 scan's sync id, all queued at once, so the host reads them a list at a time, then the
 end, a success event (status 0) of the header alone. An `escan` of sync id 0, the
 abort, is answered and nothing more: what the firmware sends after an abort is
-unverified (F19). The frames the chip sends, each a
+unverified (F19). A `join` is answered, then ended in the order the Pi 4's firmware
+ended an open join (history commit 6bf17ff), or failed as it failed an authentication;
+`BWFM_C_DISASSOC` is answered, then followed by `disassoc` of reason 8 and the link's
+loss, as the board's were (it saw them before the answer too); an access point's
+deauthentication is deauth/2's. Of each, only the events the mask the host set asks
+for are sent. Each data frame the host sends goes to `peer`, the access point, whose
+answers are queued behind it. The frames the chip sends, each a
 whole SDPCM frame with the next sequence number and the window the chip
 grants, are read from a queue as a FIFO: a read takes the head frame's next
 bytes, zeros past its end, and a frame read to its end leaves the queue; a
@@ -61,7 +67,7 @@ an empty frame that carries the new grant.
 -include("generated/erx_abi.hrl").
 
 %% The card and the test's knobs.
--export([card/1, configure/3, event/2, events/2, data/2, glom/2, raw/2, sent/1, log/1, event_frame/1]).
+-export([card/1, configure/3, event/2, events/2, data/2, glom/2, raw/2, deauth/2, sent/1, log/1, event_frame/1]).
 %% The firmware's model, which the stand-in card calls as the chip.
 %% The frames the chip sends, built byte by byte, for every test of the bus.
 -export([sdpcm_header/3, bcdc_reply/5]).
@@ -115,7 +121,12 @@ card(Options) ->
                   corrupt => maps:get(corrupt, Options, none), sdio => ?SDIO,
                   cr4_wrapper => lists:last(?WRAPPERS), firmware => firmware(Options)}}).
 
--doc "Sets the firmware's `window` (0 stalls the host) or `air`, or adds a fault plan rule (`rule`).".
+-doc """
+Sets the firmware's `window` (0 stalls the host), `air`, `peer` (the access point's
+answers: a function from an Ethernet frame the host sent to the frames the access
+point sends back, queued behind it) or `refuse` (the BSSIDs that refuse
+authentication), or adds a fault plan rule (`rule`).
+""".
 configure(Card, Key, Value) -> call(Card, {configure, Key, Value}).
 -doc "Queues an event frame of Fields (event_frame/1).".
 event(Card, Fields) -> call(Card, {queue, [{event, Fields}]}).
@@ -127,6 +138,13 @@ data(Card, Ethernet) -> call(Card, {queue, [{data, Ethernet}]}).
 glom(Card, Subframes) -> call(Card, {queue, [{glom, Subframes}]}).
 -doc "Queues Bytes as they are, a frame the test built.".
 raw(Card, Bytes) -> call(Card, {queue, [{raw, Bytes}]}).
+-doc """
+The access point of the last join deauthenticates the station with Reason: a
+`deauth_ind` (6) of Reason, then a `link` (16) with the link bit clear, those the
+event mask asks for. The order is the fake's choice: the probe saw no access point
+leave.
+""".
+deauth(Card, Reason) -> call(Card, {deauth, Reason}).
 -doc "The Ethernet frames the host sent, oldest first.".
 sent(Card) -> call(Card, sent).
 -doc "What the firmware took and refused, oldest first.".
@@ -165,7 +183,8 @@ firmware(Options) ->
     #{plan => erx_fault_plan:new(maps:get(plan, Options, [])), started => false, gone => false,
       status => 0, mask => 0, mailbox => 0, rx => [], clm => [], partial => false, seq => 0, expect => 16#FF,
       granted => 0, io_type => maps:get(io_type, Options, 2), air => maps:get(air, Options, []),
-      window => maps:get(window, Options, 8), sent => [], log => [],
+      window => maps:get(window, Options, 8), sent => [], log => [], peer => fun(_Ethernet) -> [] end,
+      refuse => [], joined => none,
       vars => maps:merge(#{<<"ver">> => <<"wl0: fake 7.45.0 FWID 01-0\n">>, <<"clmver">> => <<"fake clm 1">>,
                            <<"cap">> => <<"ap sta wme 802.11d 802.11h mfp">>,
                            <<"cur_etheraddr">> => <<2, 0, 0, 0, 0, 1>>, <<"clmload_status">> => <<0:32>>},
@@ -236,6 +255,10 @@ f2_write(_Short, Fw) ->
 -doc "A message to the firmware from the test or from its own late answers.".
 info({configure, window, Window}, Fw) -> {ok, queue([empty], Fw#{window := Window})};
 info({configure, air, Records}, Fw) -> {ok, Fw#{air := Records}};
+info({configure, peer, Peer}, Fw) -> {ok, Fw#{peer := Peer}};
+info({configure, refuse, Bssids}, Fw) -> {ok, Fw#{refuse := Bssids}};
+info({deauth, Reason}, #{joined := Bssid} = Fw) when Bssid =/= none ->
+    {ok, play([{6, 0, Reason, 0}, {16, 0, 0, 0}], Bssid, Fw#{joined := none})};
 info({configure, rule, Rule}, #{plan := Plan} = Fw) -> {ok, Fw#{plan := erx_fault_plan:add(Rule, Plan)}};
 info({queue, Items}, Fw) -> {ok, queue(Items, Fw)};
 info({late, Fun}, Fw) -> {ok, Fun(Fw)};
@@ -255,7 +278,8 @@ taken(?ERX_BWFM_CHANNEL_DATA, <<Flags, _Priority, _Flags2, _Words, _/binary>>, F
     note({bad, bcdc_version}, Fw);
 taken(?ERX_BWFM_CHANNEL_DATA, <<_Flags, _Priority, _Flags2, Words, Rest/binary>>, Fw) when Words * 4 =< byte_size(Rest) ->
     <<_:Words/binary-unit:32, Ethernet/binary>> = Rest,
-    exchange(data, Fw, fun(pass, #{sent := Sent} = F) -> F#{sent := [Ethernet | Sent]};
+    exchange(data, Fw, fun(pass, #{sent := Sent, peer := Peer} = F) ->
+                                   queue([{data, Answer} || Answer <- Peer(Ethernet)], F#{sent := [Ethernet | Sent]});
                           (_Dropped, F) -> F
                        end);
 taken(Channel, _Payload, Fw) ->
@@ -293,7 +317,7 @@ control(Fault, Command, Length, Flags, Name, Body, #{vars := Vars} = Fw) ->
         end,
     Reply = fun(S) -> bcdc_reply(Command, Length, Flags, S, Answer) end,
     case Fault of
-        pass -> scan(Name, Status, queue([{control, Reply(Status)}], refused(Name, Status, Next)));
+        pass -> played(Name, Status, queue([{control, Reply(Status)}], refused(Name, Status, Next)));
         {error, Error} -> queue([{control, Reply(Error)}], refused(Name, Error, Next));
         {wrong_once, Wrong} -> queue([{control, R} || R <- wrong(erx_fault_plan:wrong_answer(Wrong, Reply(Status)))], Next)
     end.
@@ -321,6 +345,47 @@ refused(<<"clmload">>, Status, #{vars := Vars} = Fw) when Status =/= 0 ->
 refused(_Name, _Status, Fw) ->
     Fw.
 
+%% What the air plays after a request's answer: a scan, a join or the station's own
+%% disassociation.
+played(<<"join">>, 0, #{vars := #{<<"join">> := <<_:56/binary, Bssid:6/binary, _/binary>>}} = Fw) ->
+    join(Bssid, Fw);
+played(?ERX_BWFM_COMMAND_DISASSOC, 0, #{joined := Bssid} = Fw) when Bssid =/= none ->
+    play([{11, 0, 8, 0}, {16, 0, 0, 0}], Bssid, Fw#{joined := none});
+played(Name, Status, Fw) ->
+    scan(Name, Status, Fw).
+
+%% An open join of the BSS at Bssid as the Pi 4's firmware ends it (history commit
+%% 6bf17ff, pi4/2026-12-05-wifi-w3-probe): events 87, auth, 88, assoc, link with the link
+%% bit, 59, 75, join (1) and set_ssid last, each of status 0, those the mask asks for.
+%% A BSS that refuses authentication fails the auth and ends the join with a set_ssid of
+%% status 1 and a zero address, as the board's failed authentication did; the auth's
+%% status, 1, is the fake's choice.
+join(Bssid, #{refuse := Refusing} = Fw) ->
+    case lists:member(Bssid, Refusing) of
+        false -> play([{87, 0, 0, 0}, {3, 0, 0, 0}, {88, 0, 0, 0}, {7, 0, 0, 0}, {16, 0, 0, 1}, {59, 0, 0, 0},
+                       {75, 0, 0, 0}, {1, 0, 0, 0}, {0, 0, 0, 0}], Bssid, Fw#{joined := Bssid});
+        true -> play([{87, 0, 0, 0}, {3, 1, 0, 0}, {0, 1, 0, 0}], <<0:48>>, Fw)
+    end.
+
+%% Events of {Type, Status, Reason, Flags} from Address, those the event mask the host
+%% set asks for queued in order.
+play(Events, Address, Fw) ->
+    queue([{event, #{type => Type, status => Status, reason => Reason, flags => Flags, address => Address}}
+           || {Type, Status, Reason, Flags} <- Events, asked(Type, Fw)], Fw).
+
+%% Whether the mask the host set, `event_msgs` or `event_msgs_ext` behind its 4-byte
+%% header, has Type's bit: bit Type rem 8 of byte Type div 8 (OpenBSD's bwfm.c:491). No
+%% mask set asks for nothing.
+asked(Type, #{vars := Vars}) ->
+    Mask = case Vars of
+               #{<<"event_msgs_ext">> := <<_Header:4/binary, Ext/binary>>} -> Ext;
+               #{<<"event_msgs">> := Plain} -> Plain;
+               #{} -> <<>>
+           end,
+    Type div 8 < byte_size(Mask) andalso (binary:at(Mask, Type div 8) bsr (Type rem 8)) band 1 =:= 1.
+
+%% The air of an escan taken that starts a scan: its records as partial events, then its
+%% end under the `scan_end` exchange.
 %% The air of an escan taken that starts a scan: its records as partial events, then its
 %% end under the `scan_end` exchange.
 scan(<<"escan">>, 0, #{vars := #{<<"escan">> := <<_Version:32, _Action:16, SyncId:16/little, _/binary>>}} = Fw)
