@@ -50,6 +50,8 @@ class ErxProgHandlerTest < Minitest::Test
   # A seeded fault: the file it edits, the text it replaces and its replacement,
   # and the EUnit case that must catch it.
   Mutant = Data.define(:file, :original, :replacement, :caught_by)
+  # reach/2's line before its last, so a mutant of the last edits that line alone.
+  REACHED_ENDED = "        \#{Target := #child{state = {ended, _}}} -> ended;\n"
   # program_table/1's filter of the windows interface, which each display mutant replaces.
   FILTER = '                                 Interface =/= ?ERX_SERVICE_WINDOWS].'
   MUTANTS = {
@@ -144,14 +146,28 @@ class ErxProgHandlerTest < Minitest::Test
     'a stop asked again at every stop event' =>
       Mutant.new(file: CORE, original: 'stop(C, _Status) -> {C, []}.',
                  replacement: 'stop(C, Status) -> {C, [{end_program, Status}]}.', caught_by: 'stop_once_then_exit'),
-    'a kill that reaches a process beyond the program' =>
-      Mutant.new(file: CORE, original: 'reach(_C, _Target) -> none.', replacement: 'reach(_C, _Target) -> self.',
-                 caught_by: 'kill_beyond_reach_is_esrch'),
-    'a kill of itself answered ok without a signal sent' =>
-      Mutant.new(file: CORE, original: 'reply(C, kill, Slot, {error, enosys})', replacement: 'reply(C, kill, Slot, ok)',
-                 caught_by: 'kill_of_itself_with_another_signal_is_enosys'),
+    'a kill that reaches a process that is no child, as one that ended' =>
+      Mutant.new(file: CORE, original: "#{REACHED_ENDED}        \#{} -> none",
+                 replacement: "#{REACHED_ENDED}        \#{} -> ended", caught_by: 'kill_beyond_reach_is_esrch'),
+    'a kill of itself answered ok without its signal report' =>
+      Mutant.new(file: CORE, original: '{C1, Report} = queued(C, {erx_prog, 1, {signal, Signal, Pid}}),',
+                 replacement: '{C1, Report} = {C, []},',
+                 caught_by: 'kill_of_itself_sends_its_report_before_the_reply'),
+    'a child\'s end that sends no exit report' =>
+      Mutant.new(file: CORE, original: 'queued(Ended, {erx_prog, 1, {exit, N + 1, Pid, Status}});',
+                 replacement: '{Ended, []};', caught_by: 'an_ended_child_is_reported_to_its_parent_test'),
+    'a child forgotten at its end, before its parent waited' =>
+      Mutant.new(file: CORE,
+                 original: 'Ended = C#core{children = Children#{Pid := Child#child{count = N + 1, state = {ended, Status}}}},',
+                 replacement: 'Ended = C#core{children = maps:remove(Pid, Children#{Pid := Child})},',
+                 caught_by: 'a_child_is_forgotten_only_once_waited_test'),
+    'a waited with a stale count that takes the child' =>
+      Mutant.new(file: CORE, original: '#{Pid := #child{count = N, state = {ended, _}}} ->',
+                 replacement: '#{Pid := #child{count = Count, state = {ended, _}}} when Count =/= N; Count =:= N ->',
+                 caught_by: 'a_child_is_forgotten_only_once_waited_test'),
     'a continue signal taken for one of the program\'s own' =>
-      Mutant.new(file: CORE, original: 'when Action =:= stop; Action =:= continue ->', replacement: 'when Action =:= stop ->',
+      Mutant.new(file: CORE, original: 'default_action(Signal), [stop, continue]).',
+                 replacement: 'default_action(Signal), [stop]).',
                  caught_by: 'kill_of_itself_with_a_job_control_signal_is_eperm'),
     'a frame the grammar refuses read anyway' =>
       Mutant.new(file: CORE, original: '{error, _} -> stop(C, ?REFUSED_STATUS)', replacement: '{error, _} -> from_program(C, Frame)',
@@ -252,7 +268,7 @@ class ErxProgHandlerTest < Minitest::Test
     'owed_report_waits_for_room' => 'handler_test_',
     'stop_once_then_exit' => 'stop_once_then_exit_test',
     'kill_beyond_reach_is_esrch' => 'kill_beyond_reach_is_esrch_test_',
-    'kill_of_itself_with_another_signal_is_enosys' => 'kill_of_itself_with_another_signal_is_enosys_test',
+    'kill_of_itself_sends_its_report_before_the_reply' => 'kill_of_itself_sends_its_report_before_the_reply_test_',
     'kill_of_itself_with_a_job_control_signal_is_eperm' => 'kill_of_itself_with_a_job_control_signal_is_eperm_test_',
     'refused_frames_stop_the_program' => 'refused_frames_stop_the_program_test_',
     'pipe_asks_the_pipe_server_with_the_programs_flags' => 'pipe_asks_the_pipe_server_with_the_programs_flags_test_',

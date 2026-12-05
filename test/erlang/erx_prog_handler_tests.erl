@@ -52,6 +52,8 @@ handler_test_() ->
       fun a_start_past_its_deadline_frees_what_it_holds/1,
       fun notice_reaches_the_pipe_server/1,
       fun a_request_is_answered_on_its_slot/1,
+      fun a_kill_of_itself_is_its_report_then_ok/1,
+      fun a_signal_for_the_program_is_its_report/1,
       fun a_refused_frame_stops_the_program/1,
       fun a_pipe_is_made_and_installed/1,
       fun a_refused_install_undoes_the_pipe/1,
@@ -247,6 +249,29 @@ a_request_is_answered_on_its_slot(_) ->
     Killed = fake(send),
     [?_assertEqual({send, Port, {erx_prog, 1, 4, ok}}, Probed),
      ?_assertEqual({send, Port, {erx_prog, 1, 9, {error, esrch}}}, Killed),
+     ?_assert(is_process_alive(H))].
+
+%% A kill of itself with a signal other than sigkill is the program's
+%% report, then the reply.
+a_kill_of_itself_is_its_report_then_ok(_) ->
+    {H, Port, []} = started([]),
+    H ! {erx_channel, Port, {erx_prog, 1, 9, {kill, ?PID, sigterm}}},
+    Report = fake(send),
+    Reply = fake(send),
+    [?_assertEqual({send, Port, {erx_prog, 1, {signal, sigterm, ?PID}}}, Report),
+     ?_assertEqual({send, Port, {erx_prog, 1, 9, ok}}, Reply)].
+
+%% A signal for the program, from the command server or a parent's handler,
+%% and from the session for its job, is its report naming the sender, the
+%% session as 1.
+a_signal_for_the_program_is_its_report(_) ->
+    {H, Port, []} = started([]),
+    H ! {erx_signal, sigint, ?PID + 4},
+    Killed = fake(send),
+    H ! {erx_job, {signal, sighup}},
+    Job = fake(send),
+    [?_assertEqual({send, Port, {erx_prog, 1, {signal, sigint, ?PID + 4}}}, Killed),
+     ?_assertEqual({send, Port, {erx_prog, 1, {signal, sighup, 1}}}, Job),
      ?_assert(is_process_alive(H))].
 
 a_pipe_is_made_and_installed(_) ->

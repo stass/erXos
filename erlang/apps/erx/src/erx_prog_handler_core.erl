@@ -66,17 +66,47 @@ record, and the handler carries on until the program's end.
 **Requests** (docs/design-programs.md, "The program protocol"). A
 `{kill, Target, Signal}` and a `{probe, Target}` reach the processes the
 handler's policy lets the program reach: its own children, itself, and
-the processes its `signal` right names. This handler keeps no child
-record and its program holds no `signal` right, so a program reaches
-itself alone, and every other target is `esrch`, whether or not it
-exists, so a kill or a probe tells the program nothing of processes
-beyond its reach. A probe of itself is `ok`. A kill of itself with
-`sigkill` stops the program as a stop does and answers `ok`; with a stop
-or continue signal, which belong to the session's job control, it is
-`eperm`; with any other signal it is `enosys`, since the handler sends no
-`signal` report (TODO.md), and a kill answered `ok` must have signaled.
-A spawn and a readdir are `enosys`, which the handler does not serve
-(TODO.md), and a waited is `ok`, as for a child the record does not hold.
+the processes its `signal` right names. Its program holds no `signal`
+right, so a program reaches itself and the children its record holds,
+and every other target is `esrch`, whether or not it exists, so a kill
+or a probe tells the program nothing of processes beyond its reach. A
+probe of a target it reaches is `ok`. A kill with a stop or continue
+signal, which belong to the session's job control, is `eperm`, but for
+`sigtstp` the program sends itself. Otherwise a kill of itself with
+`sigkill` stops the program as a stop does, and with any other signal
+queues its `{signal, Signal, Pid}` report ahead of the `ok`, so the
+program takes the signal before its kill returns. A kill of a running
+child has the child's handler carry the signal out (`{signal_child,
+Handler, Signal, Pid}`), and a kill of a child that has ended but not
+been waited for answers `ok` and does nothing, as POSIX says of such a
+process. A spawn and a readdir are `enosys`, which the handler does not
+serve (TODO.md).
+
+**The child record** (docs/design-programs.md, "The program record"). Each
+child the program started is in the record from its reservation,
+add_child/4, until the program has waited for its end: its handler, its
+count of state changes and whether it has ended. The record holds at most
+the principal's `children` quota of children alive or not yet waited for,
+which add_child/4 is given, and a spawn past it is `eagain`. A child's
+end, `{child_ended, Handler, Status}`, which its handler's exit tells,
+counts one more state change and queues `{exit, N, Pid, Status}` to the
+program. A `{waited, Pid, N}` naming the ended child's latest count takes
+the child out of the record and its quota; one naming any other count,
+a child that runs, or a process that is no child changes nothing. Each is
+answered `ok`, so a program cannot lift its quota by naming a child that
+runs, and a stale `waited` takes nothing. The event executor's `waited`
+for a child `liberx` reaps itself is the same request ("Automatic
+reaping").
+
+**Signals for the program.** `{signal, Signal, Sender}` comes from the
+command server for a kill, from the session for the program's job, or
+from the parent's handler for the parent's kill. A `sigkill` stops the
+program. A `sigstop` does nothing here: the session's job control
+carries it out by pausing the job. Any other signal is queued as the
+`{signal, Signal, Sender}` report, checked once against the grammar,
+since its name and sender come from beyond the handler; one the grammar
+refuses is dropped, so a session bug cannot end the program with
+`SIGSYS`.
 
 **Files** (docs/design-programs.md, "Descriptors and files"). The core
 holds the program's namespace, narrowed from its starter's
@@ -165,7 +195,7 @@ session code and the program's own driver.
 -include("generated/erx_abi.hrl").
 -include_lib("kernel/include/file.hrl").
 
--export([new/3, step/2, phase/1, exported/0, exported/1, resolve_image/3, display/2, joined/3]).
+-export([new/3, step/2, add_child/4, phase/1, exported/0, exported/1, resolve_image/3, display/2, joined/3]).
 -export_type([core/0, event/0, action/0, starter_fd/0, files/0, program/0, dev/0]).
 
 %% A descriptor as the starter names it: a pipe end the starter holds, or a
@@ -194,7 +224,8 @@ session code and the program's own driver.
                | room
                | pipes_lost
                | stop
-               | {signal, atom()}
+               | {signal, atom(), Sender :: pos_integer()}
+               | {child_ended, Handler :: pid(), erx_prog:status()}
                | {exit_status, integer()}
                | port_closed
                | {file_opened, slot(), {ok, description()} | {error, atom()}}
@@ -255,6 +286,7 @@ session code and the program's own driver.
                 | {install_end, hand()}
                 | {forward, tuple()}
                 | {end_program, non_neg_integer()}
+                | {signal_child, Handler :: pid(), atom(), Sender :: pos_integer()}
                 | {open, slot(), binary(), non_neg_integer(), none | non_neg_integer(),
                    program(), erx_path:place()}
                 | {read, description(), slot(), pos_integer()}
@@ -284,6 +316,16 @@ session code and the program's own driver.
 -type outgoing() :: {frame, term()} | {hand, hand()}.
 %% A hand-off the pipe server made, for the driver to install.
 -type hand() :: {pipe_hand, pos_integer(), term()}.
+
+%% A child of the program in its record: the handler that serves it and
+%% carries out a kill of it, its count of state changes, and its end, once
+%% its handler's exit told it, until the program waits for it. In the first
+%% tier a child's one state change is its end, so the count is 0 or 1 and
+%% the status is kept only as the record's; the second tier's stops and
+%% continues add to both ("The program record").
+-record(child, {handler :: pid(),
+                count = 0 :: non_neg_integer(),
+                state = running :: running | {ended, erx_prog:status()}}).
 
 -record(core, {pid :: pos_integer(),
                phase = reserving :: resolving | reserving | running | {ended, reason()},
@@ -324,7 +366,10 @@ session code and the program's own driver.
                %% its reply, all within the steps of one event: the request's
                %% slot, the hand-offs still to install, the next first, and the
                %% values the installs gave, newest first.
-               piping = none :: none | {0..15, [hand()], [term()]}}).
+               piping = none :: none | {0..15, [hand()], [term()]},
+               %% running: the child record, each child the program started
+               %% and has not yet waited for the end of, by process id.
+               children = #{} :: #{pos_integer() => #child{}}}).
 -opaque core() :: #core{}.
 
 -define(IS_FD(N), (is_integer(N) andalso N >= 0 andalso N < ?ERX_PROG_FDS_MAX)).
@@ -385,6 +430,25 @@ new(Pid, Fds, #{table := Table, within := Within, cwd := Cwd, slots := Slots} = 
     end;
 new(_Pid, _Fds, _Files) ->
     {error, einval}.
+
+-doc """
+The running program's record with child `Pid`, whose handler is
+`Handler`, entered as its spawn is reserved (docs/design-programs.md,
+"The program record"); or `{error, eagain}` when the record already holds
+`Quota` children alive or not yet waited for, the principal's `children`
+quota ("Starting a program", step 3). `Pid` is the command server's, which
+never gives a process id twice within a session, so it names neither the
+program nor a child the record holds, and `Handler`, a new handler, serves
+no other child.
+""".
+-spec add_child(core(), pos_integer(), pid(), non_neg_integer()) -> {ok, core()} | {error, eagain}.
+add_child(#core{phase = running, pid = Own, children = Children} = C, Pid, Handler, Quota)
+  when ?IS_PID(Pid), Pid =/= Own, not is_map_key(Pid, Children), is_pid(Handler), is_integer(Quota) ->
+    [] = served_by(Children, Handler),
+    case map_size(Children) < Quota of
+        true -> {ok, C#core{children = Children#{Pid => #child{handler = Handler}}}};
+        false -> {error, eagain}
+    end.
 
 -doc """
 Resolve, step 4 of "Starting a program", for an executable file: the
@@ -749,12 +813,22 @@ step(#core{phase = running} = C, {frame, Frame}) ->
     end;
 step(#core{phase = running} = C, stop) ->
     stop(C, ?STOP_STATUS);
-%% A signal from the session, a kill or the program's job's. The protocol
-%% has no report that carries a signal into a program (TODO.md), and only
-%% sigkill ends a program whatever it set at run time, so sigkill stops it
-%% as a stop does and every other signal does nothing.
-step(#core{phase = running} = C, {signal, sigkill}) ->
+%% A signal for the program: the command server's for a kill, the session's
+%% for its job, or its parent's handler's. sigkill ends a program whatever
+%% it set at run time, so it stops the program as a stop does; sigstop is
+%% the session's job control, which pauses the job; any other signal is the
+%% program's to take, as its report.
+step(#core{phase = running} = C, {signal, sigkill, _Sender}) ->
     stop(C, ?STOP_STATUS);
+step(#core{phase = running} = C, {signal, sigstop, _Sender}) ->
+    {C, []};
+step(#core{phase = running} = C, {signal, Signal, Sender}) ->
+    case erx_prog_grammar:build_report({signal, Signal, Sender}) of
+        {ok, Frame} -> queued(C, Frame);
+        {error, _} -> {C, []}
+    end;
+step(#core{phase = running} = C, {child_ended, Handler, Status}) ->
+    child_ended(C, Handler, Status);
 step(#core{phase = running} = C, {exit_status, Status}) when is_integer(Status) ->
     {C#core{phase = {ended, {shutdown, {program_exit, erx_prog:status(Status)}}}, queue = queue:new()}, []};
 step(#core{phase = running} = C, port_closed) ->
@@ -813,14 +887,11 @@ from_program(C, {erx_prog, _, {drained, Pipe, End, Writer}}) ->
 from_program(C, {erx_prog, _, Slot, {pipe, Flags}}) ->
     {C#core{piping = {Slot, [], []}}, [{make_pipe, Flags}]};
 from_program(C, {erx_prog, _, Slot, {kill, Target, Signal}}) ->
-    case reach(C, Target) of
-        none -> reply(C, kill, Slot, {error, esrch});
-        self -> kill_self(C, Slot, Signal)
-    end;
+    kill(C, Slot, reach(C, Target), Signal);
 from_program(C, {erx_prog, _, Slot, {probe, Target}}) ->
     case reach(C, Target) of
         none -> reply(C, probe, Slot, {error, esrch});
-        self -> reply(C, probe, Slot, ok)
+        _Reached -> reply(C, probe, Slot, ok)
     end;
 from_program(C, {erx_prog, _, Slot, {file, lopen, Path, Flags}}) ->
     open(C, Slot, file_lopen, Path, Flags, none);
@@ -864,8 +935,13 @@ from_program(C, {erx_prog, _, Slot, {file, getattr, Open}}) ->
     on_open(C, Slot, file_getattr, Open, fun(Desc) -> {file_getattr, {getattr, Desc, Slot}} end);
 from_program(C, {erx_prog, _, Slot, {spawn, _Path, _Start}}) ->
     reply(C, spawn, Slot, {error, enosys});
-from_program(C, {erx_prog, _, Slot, {waited, _Pid, _N}}) ->
-    reply(C, waited, Slot, ok);
+from_program(#core{children = Children} = C, {erx_prog, _, Slot, {waited, Pid, N}}) ->
+    case Children of
+        #{Pid := #child{count = N, state = {ended, _}}} ->
+            reply(C#core{children = maps:remove(Pid, Children)}, waited, Slot, ok);
+        #{} ->
+            reply(C, waited, Slot, ok)
+    end;
 from_program(C, {erx_prog, _, Slot, {file, readdir, _Open, _Count, _Data}}) ->
     reply(C, file_readdir, Slot, {error, enosys});
 from_program(#core{opens = Opens} = C, {erx_prog, _, Slot, {file, clunk, Open}}) ->
@@ -1051,19 +1127,66 @@ file_reply(C, Case, Slot, {error, Errno}) ->
 file_reply(C, Case, Slot, Value) ->
     reply(C, Case, Slot, Value).
 
-%% A kill of the program itself. A signal whose default action in the
-%% signal table is stop or continue belongs to the session's job control.
-kill_self(C, Slot, Signal) ->
-    case {Signal, erx_abi_signals:default_action(Signal)} of
-        {_, Action} when Action =:= stop; Action =:= continue ->
-            reply(C, kill, Slot, {error, eperm});
-        {sigkill, _} ->
-            {C1, Stop} = stop(C, ?STOP_STATUS),
-            {C2, Sent} = reply(C1, kill, Slot, ok),
-            {C2, Stop ++ Sent};
-        _ ->
-            reply(C, kill, Slot, {error, enosys})
+%% A kill of Signal on Slot of the target reach/2 found: esrch beyond the
+%% program's reach, eperm for a signal of the session's job control, and
+%% otherwise the signal carried out.
+kill(C, Slot, none, _Signal) ->
+    reply(C, kill, Slot, {error, esrch});
+kill(C, Slot, Reached, Signal) ->
+    case job_control(Reached, Signal) of
+        true -> reply(C, kill, Slot, {error, eperm});
+        false -> carry_out(C, Slot, Reached, Signal)
     end.
+
+%% Whether the session's job control owns Signal for the target: a signal
+%% whose default action in the signal table is stop or continue, but for
+%% the sigtstp a program raises for itself.
+job_control(self, sigtstp) -> false;
+job_control(_Reached, Signal) -> lists:member(erx_abi_signals:default_action(Signal), [stop, continue]).
+
+%% A kill's signal carried out: sigkill stops the program itself, any other
+%% signal is its report; a running child's handler carries out its own; a
+%% child that has ended but not been waited for takes nothing.
+carry_out(C, Slot, self, sigkill) ->
+    {C1, Stop} = stop(C, ?STOP_STATUS),
+    {C2, Sent} = reply(C1, kill, Slot, ok),
+    {C2, Stop ++ Sent};
+carry_out(C, Slot, self, Signal) ->
+    signal_self(C, Slot, Signal);
+carry_out(C, Slot, {child, Handler}, Signal) ->
+    {C1, Sent} = reply(C, kill, Slot, ok),
+    {C1, [{signal_child, Handler, Signal, C#core.pid} | Sent]};
+carry_out(C, Slot, ended, _Signal) ->
+    reply(C, kill, Slot, ok).
+
+%% A kill of the program itself: its report, then the reply, so the program
+%% takes the signal before its kill returns.
+signal_self(#core{pid = Pid} = C, Slot, Signal) ->
+    {C1, Report} = queued(C, {erx_prog, 1, {signal, Signal, Pid}}),
+    {C2, Sent} = reply(C1, kill, Slot, ok),
+    {C2, Report ++ Sent}.
+
+%% The end of the child Handler serves, told by its handler's exit: one more
+%% state change, reported to the program. A handler the record does not
+%% hold is none of the program's, and a child that ended has had its end
+%% told. Status is erx_prog:status/1's, the child handler's own.
+child_ended(#core{children = Children} = C, Handler, Status) ->
+    case served_by(Children, Handler) of
+        [Pid] ->
+            case maps:get(Pid, Children) of
+                #child{count = N, state = running} = Child ->
+                    Ended = C#core{children = Children#{Pid := Child#child{count = N + 1, state = {ended, Status}}}},
+                    queued(Ended, {erx_prog, 1, {exit, N + 1, Pid, Status}});
+                #child{} ->
+                    {C, []}
+            end;
+        [] ->
+            {C, []}
+    end.
+
+%% The child Handler serves, which add_child/4 makes at most one.
+served_by(Children, Handler) ->
+    [Pid || Pid := #child{handler = H} <- Children, H =:= Handler].
 
 %% The install of a pipe's next hand-off, or once both are installed the
 %% reply that names the values they gave, the read end's first. Those come
@@ -1083,10 +1206,16 @@ pipe_errno(enfile) -> enfile;
 pipe_errno(eio) -> eio;
 pipe_errno(_Errno) -> enomem.
 
-%% Whom a kill or a probe of Target reaches: the program itself, or no one,
-%% as the handler keeps no child record and the program holds no signal right.
+%% Whom a kill or a probe of Target reaches: the program itself, a child of
+%% its record, running or ended, or no one, as the program holds no signal
+%% right.
 reach(#core{pid = Pid}, Pid) -> self;
-reach(_C, _Target) -> none.
+reach(#core{children = Children}, Target) ->
+    case Children of
+        #{Target := #child{handler = Handler, state = running}} -> {child, Handler};
+        #{Target := #child{state = {ended, _}}} -> ended;
+        #{} -> none
+    end.
 
 %% The reply Value to the request of case Request on Slot, queued behind the
 %% frames already waiting. Value is the handler's own, a constant or a value

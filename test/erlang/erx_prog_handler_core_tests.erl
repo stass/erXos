@@ -26,6 +26,8 @@ nothing follows the end.
 -include_lib("kernel/include/file.hrl").
 
 -define(PID, 21).
+%% A child of the program, by its process id.
+-define(CHILD, 40).
 -define(HAND(N), {pipe_hand, N, {pipe, read, {9, N}, #{lock => {hand, 1}}}}).
 -define(ASK(Slot, Request), {frame, {erx_prog, 1, Slot, Request}}).
 -define(ANSWER(Slot, Reply), {send, {erx_prog, 1, Slot, Reply}}).
@@ -109,27 +111,32 @@ notices_name_the_program_test_() ->
                    erx_prog_handler_core:step(C, {frame, {erx_prog, 1, {drained, 9, 1, 3}}})),
      ?_assertMatch({_, [{end_program, ?REFUSED}]}, erx_prog_handler_core:step(C, {frame, {erx_prog, 1, {closed, 0, 1}}}))].
 
-%% The handler keeps no child record and its program holds no signal
-%% right, so a program's kill and probe reach the program itself alone.
+%% A program's kill and probe reach the program itself and the children of
+%% its record, and no other process, as it holds no signal right.
 kill_of_itself_with_sigkill_stops_it_and_answers_ok_test() ->
     ?assertMatch({_, [{end_program, ?KILLED}, ?ANSWER(3, ok)]},
                  erx_prog_handler_core:step(running(), ?ASK(3, {kill, ?PID, sigkill}))).
 
 kill_beyond_reach_is_esrch_test_() ->
     [?_assertMatch({_, [?ANSWER(3, {error, esrch})]},
-                   erx_prog_handler_core:step(running(), ?ASK(3, {kill, Target, Signal})))
+                   erx_prog_handler_core:step(child(running(), ?CHILD), ?ASK(3, {kill, Target, Signal})))
      || Target <- [2, ?PID + 1, 16#7fffffff], Signal <- [sigterm, sigkill, sigstop]].
 
 kill_of_itself_with_a_job_control_signal_is_eperm_test_() ->
     [?_assertMatch({_, [?ANSWER(0, {error, eperm})]},
                    erx_prog_handler_core:step(running(), ?ASK(0, {kill, ?PID, Signal})))
-     || Signal <- [sigstop, sigtstp, sigttin, sigttou, sigcont]].
+     || Signal <- [sigstop, sigttin, sigttou, sigcont]].
 
-%% The handler sends no signal report (TODO.md), so a kill of itself
-%% with any other signal is refused, never ok.
-kill_of_itself_with_another_signal_is_enosys_test() ->
-    ?assertMatch({_, [?ANSWER(15, {error, enosys})]},
-                 erx_prog_handler_core:step(running(), ?ASK(15, {kill, ?PID, sigterm}))).
+%% A kill of itself with any other signal, sigtstp included, queues the
+%% program's report ahead of the reply, so it takes the signal before its
+%% kill returns.
+kill_of_itself_sends_its_report_before_the_reply_test_() ->
+    [?_test(begin
+                {C1, Report} = erx_prog_handler_core:step(running(), ?ASK(15, {kill, ?PID, Signal})),
+                ?assertEqual([{send, {erx_prog, 1, {signal, Signal, ?PID}}}], Report),
+                ?assertMatch({_, [?ANSWER(15, ok)]}, erx_prog_handler_core:step(C1, {sent, ok}))
+            end)
+     || Signal <- [sigterm, sigint, sigusr1, sigtstp]].
 
 %% A spawn and a readdir, which the handler does not serve, are enosys;
 %% a waited names no child the record holds, which changes nothing, so ok.
@@ -141,19 +148,223 @@ spawn_and_readdir_are_enosys_and_waited_is_ok_test() ->
                  erx_prog_handler_core:step(running(), ?ASK(2, {file, readdir, 0, 1, 0}))),
     ?assertMatch({_, [?ANSWER(3, ok)]}, erx_prog_handler_core:step(running(), ?ASK(3, {waited, 2, 1}))).
 
-%% Files: an open is relayed with the narrowed table and the working
-%% directory, and its answer becomes the lowest free open; a read, a write
-%% and a clunk go to the open's description; each answer comes back on the
-%% request's own slot.
-%% A signal from the session: sigkill stops the program as a stop does,
-%% once; every other signal does nothing, since no report carries one into
-%% the program.
+%% A signal for the program: sigkill stops it as a stop does, once; sigstop,
+%% the session's job control, does nothing; every other signal is its
+%% report, naming its sender.
 session_sigkill_stops_the_program_test_() ->
-    {C1, Stop} = erx_prog_handler_core:step(running(), {signal, sigkill}),
+    {C1, Stop} = erx_prog_handler_core:step(running(), {signal, sigkill, 1}),
     [?_assertEqual([{end_program, ?ERX_EXIT_SIGNAL + 9}], Stop),
-     ?_assertMatch({_, []}, erx_prog_handler_core:step(C1, {signal, sigkill}))
-     | [?_assertMatch({_, []}, erx_prog_handler_core:step(running(), {signal, Signal}))
-        || Signal <- [sigint, sigterm, sigchld, sigtstp, nosuch]]].
+     ?_assertMatch({_, []}, erx_prog_handler_core:step(C1, {signal, sigkill, 1})),
+     ?_assertMatch({_, []}, erx_prog_handler_core:step(running(), {signal, sigstop, 1})),
+%% A name outside the signal table, or a sender past the last process id,
+%% would fail the program's grammar, so the core drops it.
+?_assertMatch({_, []}, erx_prog_handler_core:step(running(), {signal, nosuch, 1})),
+?_assertMatch({_, []}, erx_prog_handler_core:step(running(), {signal, sigterm, ?ERX_PROG_PID_MAX + 1}))
+     | [?_assertEqual({send, {erx_prog, 1, {signal, Signal, Sender}}},
+                      hd(element(2, erx_prog_handler_core:step(running(), {signal, Signal, Sender}))))
+        || Signal <- [sigint, sigterm, sigchld, sigtstp, sigcont], Sender <- [1, ?PID + 3]]].
+
+%% The child record (docs/design-programs.md, "The program record"): a child
+%% enters it at its reservation, within the children quota.
+add_child_test_() ->
+    {ok, C1} = erx_prog_handler_core:add_child(running(), ?CHILD, handler(1), 2),
+    {ok, C2} = erx_prog_handler_core:add_child(C1, ?CHILD + 1, handler(2), 2),
+    [?_assertEqual({error, eagain}, erx_prog_handler_core:add_child(C2, ?CHILD + 2, handler(3), 2)),
+     ?_assertEqual({error, eagain}, erx_prog_handler_core:add_child(running(), ?CHILD, handler(1), 0)),
+     ?_assertError(function_clause, erx_prog_handler_core:add_child(C1, ?CHILD, handler(1), 2)),
+?_assertError({badmatch, _}, erx_prog_handler_core:add_child(C1, ?CHILD + 2, handler(1), 2)),
+     ?_assertError(function_clause, erx_prog_handler_core:add_child(running(), ?PID, handler(1), 2)),
+     ?_assertError(function_clause, erx_prog_handler_core:add_child(element(2, new(?PID, [])), ?CHILD,
+                                                                    handler(1), 2))].
+
+%% A child's end, told by its handler's exit, is the exit report of its
+%% first state change; a second telling, or a handler of no child, is none.
+an_ended_child_is_reported_to_its_parent_test() ->
+    C = child(running(), ?CHILD),
+    {C1, Report} = erx_prog_handler_core:step(C, {child_ended, handler(1), {signaled, sigsegv}}),
+    ?assertEqual([{send, {erx_prog, 1, {exit, 1, ?CHILD, {signaled, sigsegv}}}}], Report),
+    ?assertMatch({_, []}, erx_prog_handler_core:step(sent(C1), {child_ended, handler(1), {exited, 0}})),
+    ?assertMatch({_, []}, erx_prog_handler_core:step(C, {child_ended, handler(9), {exited, 0}})).
+
+%% A kill of a running child has its handler carry the signal out, and a
+%% stop or continue signal, sigtstp included, is eperm.
+kill_of_a_running_child_reaches_its_handler_test_() ->
+    C = child(running(), ?CHILD),
+    Handler = handler(1),
+    [?_assertMatch({_, [{signal_child, Handler, Signal, ?PID}, ?ANSWER(4, ok)]},
+                   erx_prog_handler_core:step(C, ?ASK(4, {kill, ?CHILD, Signal})))
+     || Signal <- [sigkill, sigterm, sigint, sighup]] ++
+    [?_assertMatch({_, [?ANSWER(4, {error, eperm})]}, erx_prog_handler_core:step(C, ?ASK(4, {kill, ?CHILD, Signal})))
+     || Signal <- [sigstop, sigtstp, sigttin, sigttou, sigcont]] ++
+    [?_assertMatch({_, [?ANSWER(4, ok)]}, erx_prog_handler_core:step(C, ?ASK(4, {probe, ?CHILD})))].
+
+%% An ended child stays in the record, reached by a kill that does nothing
+%% and by a probe, until a waited names its latest count; a stale count, or
+%% a waited of a child that runs, takes nothing. Once waited for it is
+%% gone: a kill or a probe of it is esrch, and its quota is free again.
+a_child_is_forgotten_only_once_waited_test() ->
+    Running = child(running(), ?CHILD),
+    Ended = sent(element(1, erx_prog_handler_core:step(Running, {child_ended, handler(1), {exited, 7}}))),
+    ?assertEqual({error, eagain}, erx_prog_handler_core:add_child(Ended, ?CHILD + 1, handler(2), 1)),
+    ?assertEqual(Running, waited(Running, ?CHILD, 1)),
+    ?assertMatch({_, [?ANSWER(4, ok)]}, erx_prog_handler_core:step(Ended, ?ASK(4, {kill, ?CHILD, sigterm}))),
+    ?assertMatch({_, [?ANSWER(4, ok)]}, erx_prog_handler_core:step(Ended, ?ASK(4, {probe, ?CHILD}))),
+    ?assertEqual(Ended, waited(Ended, ?CHILD, 2)),
+    ?assertEqual(Ended, waited(Ended, ?PID, 1)),
+    Reaped = waited(Ended, ?CHILD, 1),
+    ?assertMatch({_, [?ANSWER(4, {error, esrch})]}, erx_prog_handler_core:step(Reaped, ?ASK(4, {kill, ?CHILD, sigterm}))),
+    ?assertMatch({_, [?ANSWER(4, {error, esrch})]}, erx_prog_handler_core:step(Reaped, ?ASK(4, {probe, ?CHILD}))),
+    ?assertMatch({ok, _}, erx_prog_handler_core:add_child(Reaped, ?CHILD + 1, handler(2), 1)).
+
+%% Every state of a record of three children, each absent, running or
+%% ended, within a quota of two, and every event of the child protocol from
+%% each: a reservation, a child's end, a waited, a kill and a probe, each
+%% naming each child, the program itself or a stranger. The core's sends and
+%% other actions must be the model's, and the record the model's after it.
+exhaustive_child_record_test() ->
+    Explored = explore([#{}], sets:new([{version, 2}])),
+    %% Every state the quota allows: 3^3 less the three-child states.
+    ?assertEqual(27 - 8, sets:size(Explored)).
+
+explore([], Seen) ->
+    Seen;
+explore([M | Rest], Seen) ->
+    case sets:is_element(M, Seen) of
+        true ->
+            explore(Rest, Seen);
+        false ->
+            Next = [child_event(M, Event) || Event <- child_events(M)],
+            explore(Rest ++ Next, sets:add_element(M, Seen))
+    end.
+
+%% The children by process id, each with its handler's number.
+-define(KIDS, [{?CHILD, 1}, {?CHILD + 1, 2}, {?CHILD + 2, 3}]).
+-define(QUOTA, 2).
+
+child_events(M) ->
+    Targets = [?CHILD, ?CHILD + 1, ?CHILD + 2, ?PID, ?PID + 50],
+    [{add, Pid, N} || {Pid, N} <- ?KIDS, not is_map_key(Pid, M)] ++
+        [{child_ended, Kid, {exited, N}} || {_, N} = Kid <- ?KIDS ++ [{none, 9}]] ++
+        [?ASK(5, {waited, Pid, Count}) || Pid <- Targets, Count <- [1, 2]] ++
+        [?ASK(6, {kill, Pid, Signal}) || Pid <- Targets, Signal <- [sigterm, sigkill, sigtstp, sigstop, sigcont]] ++
+        [?ASK(7, {probe, Pid}) || Pid <- Targets].
+
+%% The core built for model M, stepped with Event against the model: what it
+%% sends and does, and its record after it, read back by kills (observed/2);
+%% the model after it.
+child_event(M, Event) ->
+    C = maps:fold(fun(Pid, State, Acc) -> modelled(Acc, Pid, State) end, running(), M),
+    {Expected, M1} = child_model(M, Event),
+    {Observed, C1} = drained(C, Event),
+    ?assertEqual({Event, Expected}, {Event, Observed}),
+    ?assertEqual({Event, M1}, {Event, maps:from_list([{Pid, State} || {Pid, _} <- ?KIDS,
+                                                                    State <- [observed(C1, Pid)], State =/= absent])}),
+    M1.
+
+%% Child Pid as a kill of it with sigterm finds it in C's record: absent when
+%% the kill is esrch, running when its handler carries it out, ended when it
+%% answers ok and does nothing.
+observed(C, Pid) ->
+    case erx_prog_handler_core:step(C, ?ASK(8, {kill, Pid, sigterm})) of
+        {_, [?ANSWER(8, {error, esrch})]} -> absent;
+        {_, [{signal_child, _, sigterm, ?PID}, ?ANSWER(8, ok)]} -> running;
+        {_, [?ANSWER(8, ok)]} -> ended
+    end.
+
+%% A core with child Pid in State: running, or ended with its exit report taken.
+modelled(C, Pid, State) ->
+    {Pid, N} = lists:keyfind(Pid, 1, ?KIDS),
+    C1 = child(C, Pid, handler(N)),
+    case State of
+        running -> C1;
+        ended -> sent(element(1, erx_prog_handler_core:step(C1, {child_ended, handler(N), {exited, N}})))
+    end.
+
+%% Event's actions with every frame they send taken in order, as
+%% {Frames, OtherActions}, a reservation's answer standing for its actions,
+%% and the core after them.
+drained(C, {add, Pid, N}) ->
+    case erx_prog_handler_core:add_child(C, Pid, handler(N), ?QUOTA) of
+        {ok, C1} -> {{[], [ok]}, C1};
+        {error, Errno} -> {{[], [Errno]}, C}
+    end;
+drained(C, {child_ended, {_Pid, N}, Status}) ->
+    drained(C, {child_ended, handler(N), Status});
+drained(C, Event) ->
+    {C1, Actions} = erx_prog_handler_core:step(C, Event),
+    drain(C1, Actions, [], []).
+
+drain(C, [], Frames, Other) ->
+    {{lists:reverse(Frames), lists:reverse(Other)}, C};
+drain(C, [{send, Frame} | Rest], Frames, Other) ->
+    {C1, More} = erx_prog_handler_core:step(C, {sent, ok}),
+    drain(C1, Rest ++ More, [Frame | Frames], Other);
+drain(C, [Action | Rest], Frames, Other) ->
+    drain(C, Rest, Frames, [Action | Other]).
+
+%% The model: what each event sends and does, and the record after it.
+child_model(M, {add, Pid, _N}) when map_size(M) < ?QUOTA -> {{[], [ok]}, M#{Pid => running}};
+child_model(M, {add, _Pid, _N}) -> {{[], [eagain]}, M};
+child_model(M, {child_ended, {Pid, _N}, Status}) ->
+    case maps:get(Pid, M, none) of
+        running -> {{[{erx_prog, 1, {exit, 1, Pid, Status}}], []}, M#{Pid := ended}};
+        _ -> {{[], []}, M}
+    end;
+child_model(M, ?ASK(Slot, {waited, Pid, Count})) ->
+    M1 = case {maps:get(Pid, M, none), Count} of
+             {ended, 1} -> maps:remove(Pid, M);
+             _ -> M
+         end,
+    {{[{erx_prog, 1, Slot, ok}], []}, M1};
+child_model(M, ?ASK(Slot, {kill, Pid, Signal})) ->
+    {{kill_frames(M, Slot, Pid, Signal), kill_actions(M, Pid, Signal)}, M};
+child_model(M, ?ASK(Slot, {probe, Pid})) ->
+    Reply = case Pid =:= ?PID orelse is_map_key(Pid, M) of
+                true -> ok;
+                false -> {error, esrch}
+            end,
+    {{[{erx_prog, 1, Slot, Reply}], []}, M}.
+
+%% A kill's outcome by its target and signal, written out: the program
+%% itself takes sigterm and sigtstp as reports and sigkill as a stop; a child
+%% of the record takes sigterm and sigkill; the rest is job control.
+kill_frames(_M, Slot, ?PID, Signal) when Signal =:= sigterm; Signal =:= sigtstp ->
+    [{erx_prog, 1, {signal, Signal, ?PID}}, {erx_prog, 1, Slot, ok}];
+kill_frames(_M, Slot, ?PID, sigkill) -> [{erx_prog, 1, Slot, ok}];
+kill_frames(_M, Slot, ?PID, _JobControl) -> [{erx_prog, 1, Slot, {error, eperm}}];
+kill_frames(M, Slot, Pid, Signal) ->
+    case {is_map_key(Pid, M), Signal} of
+        {false, _} -> [{erx_prog, 1, Slot, {error, esrch}}];
+        {true, sigterm} -> [{erx_prog, 1, Slot, ok}];
+        {true, sigkill} -> [{erx_prog, 1, Slot, ok}];
+        {true, _} -> [{erx_prog, 1, Slot, {error, eperm}}]
+    end.
+
+kill_actions(_M, ?PID, sigkill) ->
+    [{end_program, ?KILLED}];
+kill_actions(M, Pid, Signal) when Signal =:= sigterm; Signal =:= sigkill ->
+    case {maps:get(Pid, M, none), lists:keyfind(Pid, 1, ?KIDS)} of
+        {running, {Pid, N}} -> [{signal_child, handler(N), Signal, ?PID}];
+        _ -> []
+    end;
+kill_actions(_M, _Pid, _Signal) ->
+    [].
+
+%% Core C with child Pid, whose handler is handler(1) or Handler, within any quota.
+child(C, Pid) -> child(C, Pid, handler(1)).
+
+child(C, Pid, Handler) ->
+    {ok, C1} = erx_prog_handler_core:add_child(C, Pid, Handler, 16),
+    C1.
+
+%% A child's handler as the core holds it, which it never sends to.
+handler(N) -> list_to_pid("<0." ++ integer_to_list(10000 + N) ++ ".0>").
+
+%% C once a waited of Pid and Count was answered and its reply taken.
+waited(C, Pid, Count) ->
+    {C1, [?ANSWER(5, ok)]} = erx_prog_handler_core:step(C, ?ASK(5, {waited, Pid, Count})),
+    sent(C1).
+
 
 open_is_relayed_then_answered_with_an_open_test_() ->
     {C1, Relayed} = erx_prog_handler_core:step(running(), ?ASK(7, {file, lopen, <<"doom.wad">>, 0})),

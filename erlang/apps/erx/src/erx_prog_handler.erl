@@ -257,9 +257,13 @@ next_event(Port, Closed, Starter, Pid, Pipes) ->
         {erx_prog_stop, Starter} -> stop;
         {'DOWN', _, process, Starter, _} -> stop;
         {'DOWN', Pipes, process, _, _} -> pipes_lost;
-        %% The command server's, for a kill or the program's job.
-        {erx_signal, Signal, _Sender} -> {signal, Signal};
-        {erx_job, {signal, Signal}} -> {signal, Signal};
+        %% A child's end, which its handler's exit tells; the core knows
+        %% the handlers of the program's children and no other.
+        {'DOWN', _, process, Child, {shutdown, {program_exit, Status}}} -> {child_ended, Child, Status};
+        %% The command server's or a parent's handler's, for a kill, and the
+        %% session's, 1, for the program's job.
+        {erx_signal, Signal, Sender} -> {signal, Signal, Sender};
+        {erx_job, {signal, Signal}} -> {signal, Signal, 1};
         {erx_file_opened, Slot, Result} -> {file_opened, Slot, Result};
         {erx_file_done, Slot, Result} -> {file_done, Slot, Result};
         %% Nothing else is for the handler; it must not pile up.
@@ -350,6 +354,10 @@ act({forward, Notice}, H) ->
     %% A pipe server that is gone has forgotten the end; the handler's
     %% monitor tells the program.
     _ = try erx_pipe_srv:forward(Notice) catch exit:_ -> lost end,
+    H;
+act({signal_child, Child, Signal, Sender}, H) ->
+    %% The child's handler carries the kill out, as the command server's.
+    Child ! {erx_signal, Signal, Sender},
     H;
 act({end_program, Status}, #h{port = Port} = H) ->
     %% A program already ending refuses the stop; its exit status follows.

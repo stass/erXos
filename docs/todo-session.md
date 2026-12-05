@@ -133,10 +133,10 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   other than `kill` and `probe`, a program as a starter (step 3's checks of its table), the handler's side of
   the server's messages to a row's handler (`{erx_job, pause}` and `{erx_job, resume}`, carried out with the
   `job` cause, which no handler acts on, so `Ctrl-Z` pauses a line's Erlang processes and not its programs;
-  `{erx_signal, Signal, Sender}` and `{erx_job, {signal, Signal}}`, of which only `sigkill` acts, as a stop,
-  since the handler sends no `signal` report into a program: `Ctrl-C` ends a program
-  through its starter's end (`sigkill`), `kill -INT` or `-TERM` of a program answers `ok` and does nothing,
-  and `-STOP` and `-CONT` likewise; and
+  `{erx_signal, Signal, Sender}` and `{erx_job, {signal, Signal}}`: `sigkill` stops the program, `sigstop`
+  does nothing, and every other signal becomes the program's `signal` report, which `liberx`'s event
+  executor drops, so `kill -INT` or `-TERM` of a program answers `ok` and the program does not take the
+  signal; and
   `{erx_read, Alias, Keys}`, which no handler answers yet, so
   `erx_command_srv:read/2` gives every handler's value as `missing` after its whole wait), and the
   QEMU tests of hand-offs between domains (docs/design-pipes.md, "Verification and testing"). The programs
@@ -233,15 +233,16 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   with a quota of one lane, numbers up to 3 and two read ends did not finish in 3 minutes. A state key
   that identifies worlds equal up to renaming the two programs (symmetry reduction) may make a complete
   run, or a deeper one, affordable.
-* [Medium] session, `erx_prog_handler_core` (`kill`, `probe`): a program reaches itself alone.
-  The handler keeps no child record and the program holds no `signal` right, and it asks the
-  command server neither `{kill, Scope, Target, Signal, Sender}` nor `{probe, Scope, Target}`,
-  nor acts on the `{erx_signal, Signal, Sender}` the server sends a row's handler, so every other
-  target is `esrch` (docs/design-programs.md, "The program protocol"). A kill of
-  itself with a signal other than `sigkill` and the job-control ones is `enosys`: the protocol has
-  no `{signal, Signal, Sender}` report, and `liberx` raises none. Add the report to
-  `abi/protocols/prog.txt` with its raise in the event executor, then answer such a kill by
-  queueing the report ahead of the reply.
+* [Medium] session, `erx_prog_handler_core` (`kill`, `probe`): a program reaches itself and the
+  children of its record alone. The program holds no `signal` right, and the handler asks the
+  command server neither `{kill, Scope, Target, Signal, Sender}` nor `{probe, Scope, Target}`, so
+  every other target is `esrch` (docs/design-programs.md, "The program protocol").
+* [Medium] session, `erx_prog_handler` (child record): a child's end reaches its parent's handler
+  only as its handler's exit `{shutdown, {program_exit, Status}}`. A child handler that ends any
+  other way (`program_lost`, a crash, `{shutdown, {window, Errno}}`) sends its parent no `exit`
+  report and stays in the record, so the parent's `wait` never returns and the child holds a place
+  of the `children` quota until the parent ends. docs/design-programs.md ("A program's end") gives
+  no status for that end; `{signaled, sigkill}`, as a stop by the session reads, is the candidate.
 * [Low] session, `erx_prog_handler_core` (`pipe`): when the driver refuses the write end's install
   after the read end's, the handler closes both ends at the pipe server, but the read end's copies
   and its doorbell's bind stay in the program's table, untold to the program, until it ends; on
