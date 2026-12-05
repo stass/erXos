@@ -24,14 +24,15 @@ class ErxWifiHostedTest < Minitest::Test
   LEND = 'erlang/apps/erx_wifi/src/erx_bwfm_lend.erl'
   MLME = 'erlang/apps/erx_wifi/src/erx_bwfm_mlme.erl'
   REPORT = 'erlang/apps/erx/src/erx_report.erl'
+  SUP = 'erlang/apps/erx_wifi/src/erx_wifi_sup.erl'
 
   Fault = Data.define(:name, :source, :from, :to, :case_name)
   FAULTS = [
-    Fault.new(name: 'the configuration read short of its limit', source: STATION,
-              from: 'try read_upto(File, ?ERX_WIFI_CONF_MAX + 1, [])', to: 'try read_upto(File, 16, [])',
+    Fault.new(name: 'the configuration read to its limit, not one byte past it', source: STATION,
+              from: 'try read_upto(File, ?ERX_WIFI_CONF_MAX + 1, [])', to: 'try read_upto(File, ?ERX_WIFI_CONF_MAX, [])',
               case_name: 'the_configuration_is_read_from_wifi_etc_test_'),
-    Fault.new(name: "no scan at the radio's start", source: STA,
-              from: 'replies(Writers, ok) ++ Scan};', to: 'replies(Writers, ok) ++ [Action || Action <- Scan, Action =:= none]};',
+    Fault.new(name: 'a scan write answered without a scan', source: STA,
+              from: 'true -> scan(State, [From], Ctx);', to: 'true -> _ = Ctx, {State, replies([From], ok)};',
               case_name: 'the_country_starts_the_radio_and_a_scan_finds_the_air_test_'),
     Fault.new(name: "the chip's frames forwarded while the port is closed", source: LEND,
               from: 'received(Frames, #lend{port = closed} = L) ->', to: 'received(Frames, #lend{port = never} = L) ->',
@@ -43,12 +44,16 @@ class ErxWifiHostedTest < Minitest::Test
               from: 'when Kind =:= deauth; Kind =:= deauth_ind; Kind =:= disassoc_ind; Kind =:= link, not Link ->',
               to: 'when Kind =:= deauth; Kind =:= disassoc_ind ->',
               case_name: 'the_access_points_deauth_ends_the_link_and_the_station_rejoins_test_'),
-    Fault.new(name: 'the configuration not read at the station\'s start', source: STATION,
+    Fault.new(name: "the first start's configuration kept, the file not taken again at a restart", source: STATION,
               from: '{noreply, step({conf, start, Conf()}, Station)}.',
-              to: '{noreply, step({conf, start, {error, enoent}}, Station)}.',
-              case_name: 'a_restarted_domain_keeps_the_country_and_rejoins_test_'),
+              to: 'Read = persistent_term:get(erx_wifi_seed_conf, Conf()), ' \
+                  'persistent_term:put(erx_wifi_seed_conf, Read), {noreply, step({conf, start, Read}, Station)}.',
+              case_name: 'a_restarted_domain_reads_the_configuration_again_and_rejoins_test_'),
     Fault.new(name: 'the report filter left out: OTP reports pass whole', source: REPORT,
               from: 'from_otp(#{domain := [otp | _]}) -> true;', to: 'from_otp(#{domain := [otp | _]}) -> false;',
+              case_name: 'an_exception_in_the_event_path_restarts_the_domain_without_state_in_its_report_test_'),
+    Fault.new(name: 'the supervisor restarting a child, not ending the domain', source: SUP,
+              from: 'intensity => 0', to: 'intensity => 1',
               case_name: 'an_exception_in_the_event_path_restarts_the_domain_without_state_in_its_report_test_')
   ].freeze
 

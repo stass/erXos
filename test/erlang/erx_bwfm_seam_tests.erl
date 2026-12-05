@@ -104,15 +104,16 @@ the_status_shows_no_key_test_() ->
 %% station's own frame leaves for the BSS from wlan0's address. Its order against a
 %% request already queued is the unit cases' (erx_bwfm_mlme_connect_tests's message 4
 %% case, erx_bwfm_bus_tests's frame and request order): here the frame has left before
-%% the station's set_keys arrives.
+%% the station's set_keys arrives. The fake holds the join's end until the early frame
+%% is on its way.
 the_connections_eapol_passes_both_ways_test_() ->
-    station_test(#{}, fun(Card, Chip) ->
+    station_test(#{join => held}, fun(Card, Chip) ->
         Ap = bssid(9),
         Ref = make_ref(),
         Chip ! {connect, Ref, bss(Ap), none, none, #{rsn => none, rsnxe => none}},
-        joined(Card, 100),
+        Ap = erx_bwfm_fake:held(Card),
         ok = erx_bwfm_fake:data(Card, eapol(Ap, <<"early">>)),
-        ok = erx_bwfm_fake:event(Card, #{type => ?ERX_BWFM_EVENT_SET_SSID, address => Ap}),
+        ok = erx_bwfm_fake:confirm(Card),
         ?assertMatch([{connect_confirm, Ref, {ok, _}}, {eapol, Ref, <<"early">>}], indications(2)),
         ok = erx_bwfm_fake:data(Card, eapol(bssid(8), <<"other">>)),
         ?assertEqual(1, ?T:await_count(unexpected_eapol, 1, 100)),
@@ -301,14 +302,6 @@ bssid(N) ->
 bss(Address) ->
     #{bssid => Address, ssid => <<"home">>, signal => -50, noise => -90, channel => 6, beacon => 100,
       capability => 0, rates => <<>>, elements => <<>>, security => open, h2e => false}.
-
-%% Once the fake has taken the connect's `join`, within Tries polls.
-joined(_Card, 0) -> error(no_join);
-joined(Card, Tries) ->
-    case lists:member(<<"join">>, seam_requests(Card)) of
-        true -> ok;
-        false -> timer:sleep(20), joined(Card, Tries - 1)
-    end.
 
 %% An EAPOL frame of Body from Source to wlan0, and from Source to Destination.
 eapol(Source, Body) ->

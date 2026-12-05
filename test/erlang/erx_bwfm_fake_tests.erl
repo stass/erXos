@@ -6,7 +6,8 @@
 %% to a running firmware, and a small bus loop here, the cores' own calls in order
 %% (status read and cleared, the mailbox, function 2's frames header first, `rearm`),
 %% talks to the firmware through erx_bwfm_sdpcm, erx_bwfm_bcdc and erx_bwfm_event: control
-%% replies by id, events, data both ways, glom, the window, and each fault of the plan.
+%% replies by id, events, data both ways, glom, the window, and each fault of the plan;
+%% and the air's join, refused authentication and disassociation under the host's mask.
 
 -module(erx_bwfm_fake_tests).
 
@@ -16,6 +17,10 @@
 -define(CALL_MS, 30000).
 -define(SDIO, 16#18002000).
 -define(HEADERS, 12).
+-define(AP, <<2, 0, 0, 0, 0, 9>>).
+%% The events of a join and a leaving that have ABI rows.
+-define(KINDS, [?ERX_BWFM_EVENT_SET_SSID, ?ERX_BWFM_EVENT_AUTH, ?ERX_BWFM_EVENT_ASSOC, ?ERX_BWFM_EVENT_LINK,
+                ?ERX_BWFM_EVENT_DEAUTH_IND, ?ERX_BWFM_EVENT_DISASSOC]).
 
 %% The bring-up runs to `up` through the fake, and the firmware it started has raised the
 %% mailbox's firmware-ready bit: once the host's mask admits it and the client rearms, a
@@ -138,6 +143,81 @@ the_fake_refuses_a_frame_past_its_window_test() ->
     {ok, _} = run(Bus1, [{write, 2, 0, Frame(0), incr}, {write, 2, 0, Frame(1), incr}, {write, 2, 0, Frame(5), incr}]),
     ?assertMatch([{bad, {credit, 1, 1}}, {bad, {sequence, 5, 1}}], bad(Bus1)),
     done(Bus1).
+
+%%% The air
+
+%% A join's end is played as the mask the host set asks: under a mask of auth and
+%% set_ssid alone, those two of the firmware's events, in order, from the BSS.
+the_air_plays_only_what_the_mask_asks_for_test() ->
+    Bus = masked(up(#{}), [?ERX_BWFM_EVENT_AUTH, ?ERX_BWFM_EVENT_SET_SSID]),
+    {Events, Bus1} = join(Bus, ?AP),
+    ?assertEqual([{auth, 0, 0, ?AP}, {set_ssid, 0, 0, ?AP}], Events),
+    done(Bus1).
+
+%% A BSS that refuses authentication: the auth fails and a set_ssid of status 1 ends the
+%% join, both from no address, and nothing joins.
+a_refused_authentication_ends_the_join_test() ->
+    Bus = masked(up(#{}), ?KINDS),
+    ok = erx_bwfm_fake:configure(card(Bus), refuse, [?AP]),
+    {Events, Bus1} = join(Bus, ?AP),
+    ?assertEqual([{auth, 1, 0, <<0:48>>}, {set_ssid, 1, 0, <<0:48>>}], Events),
+    done(Bus1).
+
+%% The station's own disassociation of the BSS it joined: the answer, then `disassoc` of
+%% reason 8 and the link's loss, from the BSS.
+the_stations_disassociation_ends_the_link_test() ->
+    Bus = masked(up(#{}), ?KINDS),
+    {Joined, Bus1} = join(Bus, ?AP),
+    ?assertEqual([auth, assoc, link, set_ssid], [Kind || {Kind, 0, 0, ?AP} <- Joined]),
+    #{control := Control} = Bus1,
+    {ok, Request, Next} = erx_bwfm_bcdc:request(set, ?ERX_BWFM_COMMAND_DISASSOC, <<8:32/little, ?AP/binary>>,
+                                                disassoc, Control),
+    {Events, Bus2} = played(send(Bus1#{control := Next}, control, Request)),
+    ?assertEqual([{disassoc, 0, 8, ?AP}, {link, 0, 0, ?AP}], Events),
+    done(Bus2).
+
+%% A firmware of `join` `held`: confirm/1 with nothing held is refused, the join is
+%% answered and nothing more, held/1 names its BSS, and confirm/1 plays its end.
+a_held_join_ends_when_confirmed_test() ->
+    Bus = masked(up(#{join => held}), [?ERX_BWFM_EVENT_AUTH, ?ERX_BWFM_EVENT_SET_SSID]),
+    ?assertError({badmatch, {error, nothing_held}}, erx_bwfm_fake:confirm(card(Bus))),
+    {Answered, Bus1} = join(Bus, ?AP),
+    ?assertEqual([], Answered),
+    ?assertEqual(?AP, erx_bwfm_fake:held(card(Bus1))),
+    ok = erx_bwfm_fake:confirm(card(Bus1)),
+    ok = notice(Bus1),
+    {Frames, Bus2} = frames(Bus1),
+    ?assertEqual([{auth, 0, 0, ?AP}, {set_ssid, 0, 0, ?AP}], events(Frames)),
+    done(Bus2).
+
+%% The firmware's ready taken and its event mask set to Kinds' bits, as `event_msgs`:
+%% bit Kind rem 8 of byte Kind div 8.
+masked(Bus, Kinds) ->
+    Mask = << <<(lists:sum([1 bsl (Kind rem 8) || Kind <- Kinds, Kind div 8 =:= Byte]))>>
+              || Byte <- lists:seq(0, 23) >>,
+    {{reply, {ok, _}}, Next} = control(ready(Bus), set, <<"event_msgs">>, Mask),
+    Next.
+
+%% A join of Bssid, the BSSID at offset 56 of `join`'s value, and the events that end it.
+join(Bus, Bssid) ->
+    played(request(Bus, set, <<"join">>, <<0:(56 * 8), Bssid/binary, 0:16>>)).
+
+%% A request's reply, then the events the air played after it, each as its kind, status,
+%% reason and address.
+played(Sent) ->
+    ok = notice(Sent),
+    {[{control, Reply} | Played], #{control := Control} = Read} = frames(Sent),
+    {{reply, {ok, _}}, Answered} = erx_bwfm_bcdc:reply(Reply, Control),
+    {events(Played), Read#{control := Answered}}.
+
+%% Frames that must all be events that decode, each as its kind, status, reason and
+%% address.
+events(Frames) ->
+    lists:map(fun({event, Event}) ->
+                      {ok, #{kind := Kind, status := Status, reason := Reason, address := Address}} =
+                          erx_bwfm_event:decode(Event),
+                      {Kind, Status, Reason, Address}
+              end, Frames).
 
 %%% The bus, in the order the chip process takes it
 

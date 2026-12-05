@@ -32,8 +32,10 @@ end, a success event (status 0) of the header alone. An `escan` of sync id 0, th
 abort, is answered and nothing more: what the firmware sends after an abort is
 unverified (F19). A `join` is answered, then ended in the order the Pi 4's firmware
 ended an open join (history commit 6bf17ff), or failed as it failed an authentication;
-`BWFM_C_DISASSOC` is answered, then followed by `disassoc` of reason 8 and the link's
-loss, as the board's were (it saw them before the answer too); an access point's
+a firmware of `join` `held` answers a join and plays nothing until confirm/1 plays its
+end, so a test can act between the two (a second join while one is held is noted bad
+and plays nothing). `BWFM_C_DISASSOC` is answered, then followed by `disassoc` of
+reason 8 and the link's loss, as the board's were (it saw them before the answer too); an access point's
 deauthentication is deauth/2's. Of each, only the events the mask the host set asks
 for are sent. Each data frame the host sends goes to `peer`, the access point, whose
 answers are queued behind it. The frames the chip sends, each a
@@ -67,7 +69,8 @@ an empty frame that carries the new grant.
 -include("generated/erx_abi.hrl").
 
 %% The card and the test's knobs.
--export([card/1, configure/3, event/2, events/2, data/2, glom/2, raw/2, deauth/2, sent/1, log/1, event_frame/1]).
+-export([card/1, configure/3, event/2, events/2, data/2, glom/2, raw/2, deauth/2, held/1, confirm/1, sent/1, log/1,
+         event_frame/1]).
 %% The firmware's model, which the stand-in card calls as the chip.
 %% The frames the chip sends, built byte by byte, for every test of the bus.
 -export([sdpcm_header/3, bcdc_reply/5]).
@@ -97,7 +100,7 @@ unless given, a synthetic value). Options set the waits' lateness (`late`),
 the chip id, the ROM pointer, the banks, the common core's and the PMU's
 capabilities, the save-and-restore word, a byte stored corrupt, and the
 firmware's: `plan`, its erx_fault_plan rules, `window`, `vars`, overriding
-its variables, `io_type` and `air`.
+its variables, `io_type`, `air` and `join` (`played`, the default, or `held`).
 """.
 card(Options) ->
     Rom = iolist_to_binary(
@@ -147,6 +150,16 @@ event mask asks for. The order is the fake's choice: the probe saw no access poi
 leave.
 """.
 deauth(Card, Reason) -> call(Card, {deauth, Reason}).
+-doc "The BSSID of the join a firmware of `join` `held` has taken, once it has taken one.".
+held(Card) ->
+    case call(Card, {held, {self(), Card}}) of
+        waiting -> receive {firmware_held, Card, Bssid} -> Bssid after 5000 -> error(no_join) end;
+        {held, Bssid} -> Bssid;
+        {error, _} = Refused -> error(Refused)
+    end.
+-doc "Plays the end of the held join, as a firmware of `join` `played` plays it at once.".
+confirm(Card) ->
+    ok = call(Card, confirm).
 -doc "The Ethernet frames the host sent, oldest first.".
 sent(Card) -> call(Card, sent).
 -doc "What the firmware took and refused, oldest first.".
@@ -186,7 +199,7 @@ firmware(Options) ->
       status => 0, mask => 0, mailbox => 0, rx => [], clm => [], partial => false, seq => 0, expect => 16#FF,
       granted => 0, io_type => maps:get(io_type, Options, 2), air => maps:get(air, Options, []),
       window => maps:get(window, Options, 8), sent => [], log => [], peer => fun(_Ethernet) -> [] end,
-      refuse => [], joined => none,
+      refuse => [], joined => none, join => maps:get(join, Options, played), held => none, waiter => none,
       vars => maps:merge(#{<<"ver">> => <<"wl0: fake 7.45.0 FWID 01-0\n">>, <<"clmver">> => <<"fake clm 1">>,
                            <<"cap">> => <<"ap sta wme 802.11d 802.11h mfp">>,
                            <<"cur_etheraddr">> => <<2, 0, 0, 0, 0, 1>>, <<"clmload_status">> => <<0:32>>},
@@ -261,6 +274,11 @@ info({configure, peer, Peer}, Fw) -> {ok, Fw#{peer := Peer}};
 info({configure, refuse, Bssids}, Fw) -> {ok, Fw#{refuse := Bssids}};
 info({deauth, Reason}, #{joined := Bssid} = Fw) when Bssid =/= none ->
     {ok, play([{?ERX_BWFM_EVENT_DEAUTH_IND, 0, Reason, 0}, {?ERX_BWFM_EVENT_LINK, 0, 0, 0}], Bssid, Fw#{joined := none})};
+info({held, _Waiter}, #{join := played} = Fw) -> {{error, not_held}, Fw};
+info({held, Waiter}, #{held := none} = Fw) -> {waiting, Fw#{waiter := Waiter}};
+info({held, _Waiter}, #{held := Bssid} = Fw) -> {{held, Bssid}, Fw};
+info(confirm, #{held := none} = Fw) -> {{error, nothing_held}, Fw};
+info(confirm, #{held := Bssid} = Fw) -> {ok, join(Bssid, Fw#{held := none})};
 info({configure, rule, Rule}, #{plan := Plan} = Fw) -> {ok, Fw#{plan := erx_fault_plan:add(Rule, Plan)}};
 info({queue, Items}, Fw) -> {ok, queue(Items, Fw)};
 info({late, Fun}, Fw) -> {ok, Fun(Fw)};
@@ -347,10 +365,18 @@ refused(<<"clmload">>, Status, #{vars := Vars} = Fw) when Status =/= 0 ->
 refused(_Name, _Status, Fw) ->
     Fw.
 
-%% What the air plays after a request's answer: a scan, a join or the station's own
-%% disassociation.
+%% What the air plays after a request's answer: a scan, a join (held for confirm/1, its
+%% waiter told, where the join is `held`) or the station's own disassociation.
 played(<<"join">>, 0, #{vars := #{<<"join">> := <<_:56/binary, Bssid:6/binary, _/binary>>}} = Fw) ->
-    join(Bssid, Fw);
+    case Fw of
+        #{join := held, held := Held} when Held =/= none ->
+            note({bad, join_while_held}, Fw);
+        #{join := held, waiter := Waiter} ->
+            _ = [Pid ! {firmware_held, Card, Bssid} || {Pid, Card} <- [Waiter]],
+            Fw#{held := Bssid, waiter := none};
+        #{join := played} ->
+            join(Bssid, Fw)
+    end;
 played(?ERX_BWFM_COMMAND_DISASSOC, 0, #{joined := Bssid} = Fw) when Bssid =/= none ->
     play([{?ERX_BWFM_EVENT_DISASSOC, 0, 8, 0}, {?ERX_BWFM_EVENT_LINK, 0, 0, 0}], Bssid, Fw#{joined := none});
 played(Name, Status, Fw) ->
@@ -387,8 +413,6 @@ asked(Type, #{vars := Vars}) ->
            end,
     Type div 8 < byte_size(Mask) andalso (binary:at(Mask, Type div 8) bsr (Type rem 8)) band 1 =:= 1.
 
-%% The air of an escan taken that starts a scan: its records as partial events, then its
-%% end under the `scan_end` exchange.
 %% The air of an escan taken that starts a scan: its records as partial events, then its
 %% end under the `scan_end` exchange.
 scan(<<"escan">>, 0, #{vars := #{<<"escan">> := <<_Version:32, _Action:16, SyncId:16/little, _/binary>>}} = Fw)

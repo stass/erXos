@@ -218,6 +218,9 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   reads is not exercised on the host, whose files answer a read whole; and no
   test shows that a `reconfigure` with the radio `{down, no_firmware}` leaves it
   down. Add a reader that answers in pieces and that case.
+* [Medium] WiFi hosted cases (`test/erlang/erx_wifi_hosted_tests.erl`): they run on
+  stock OTP's emulator, not on erXos's ERTS over `liberx`'s hosted backend as
+  docs/design-wifi.md's "Verification" defines hosted mode; move them there once it runs.
 * [Low] `/proc/wifi/networks` is keyed by SSID (`abi/inspection.txt`,
   `*wifi_ssid`), whose bytes may be `/`, NUL or invalid UTF-8; that the `/proc`
   file server names such a segment through its `%XX` form is not yet checked by a
