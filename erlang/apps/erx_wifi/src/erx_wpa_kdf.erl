@@ -7,8 +7,7 @@
 The supplicant's key arithmetic (docs/design-wifi.md, "The supplicant"): the PTK
 from the PMK and the handshake's addresses and nonces, the EAPOL-Key MIC, and AES
 key unwrap of encrypted key data; the PMK itself is erx_wpa_secret's. Every per-byte
-step is
-OTP's crypto (OpenSSL); this module only arranges the bytes. What differs between
+step is OTP's crypto (OpenSSL); this module only arranges the bytes. What differs between
 the AKMs is the AKM table of abi/formats/ieee80211.txt, read through
 erx_abi_translations, so no AKM is named here.
 

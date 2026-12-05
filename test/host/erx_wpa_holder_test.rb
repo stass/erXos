@@ -46,8 +46,8 @@ class ErxWpaHolderTest < Minitest::Test
              replacement: 'marked(#{mark := none} = Entry) -> Entry;',
              failure: /the_mark_is_kept_once_written_and_pending_until_then_test.*failed/m),
     Seed.new(fault: 'a holder started before its tree takes the missing file for an empty one',
-             source: DEV, anchor: '{{error, enoent}, false} -> {error, no_tree};',
-             replacement: '{{error, enoent}, false} -> erx_wpa_holder:loaded(absent);',
+             source: DEV, anchor: 'missing(false) -> {error, no_tree}.',
+             replacement: 'missing(false) -> erx_wpa_holder:loaded(absent).',
              failure: /a_holder_started_before_its_tree_never_writes_it.*failed/m)
   ].freeze
 

@@ -16,8 +16,9 @@ module is the only caller of `crypto:pbkdf2_hmac/5` (chokepoint
 `wpa-passphrase-in-the-secret`).
 
 The function is pure and total: a refusal is an atom that names the rule, never a
-crash, so neither the passphrase nor the PMK reaches an error term, a stack trace or
-a crash report from here.
+crash, and a failure of crypto's call, whose stack trace would carry its arguments,
+is caught unbound and answered `derivation`, so neither the passphrase nor the PMK
+reaches an error term, a stack trace or a crash report from here.
 """.
 
 -include("generated/erx_abi.hrl").
@@ -29,15 +30,15 @@ a crash report from here.
 -doc """
 The PMK of the secret typed for the network Ssid: `{ok, Pmk}`; `{error, passphrase}`
 when the secret is neither a passphrase nor a raw PSK; `{error, ssid}` when the SSID
-is not 1 to ieee80211_ssid_max bytes.
+is not 1 to ieee80211_ssid_max bytes; `{error, derivation}` when crypto fails.
 """.
--spec pmk(binary(), binary()) -> {ok, <<_:256>>} | {error, passphrase | ssid}.
+-spec pmk(binary(), binary()) -> {ok, <<_:256>>} | {error, passphrase | ssid | derivation}.
 pmk(Secret, Ssid) when is_binary(Secret), is_binary(Ssid) ->
     case {form(Secret), byte_size(Ssid)} of
         {_, SsidSize} when SsidSize < 1; SsidSize > ?ERX_IEEE80211_SSID_MAX ->
             {error, ssid};
         {passphrase, _} ->
-            {ok, crypto:pbkdf2_hmac(sha, Secret, Ssid, ?ERX_WPA_PSK_ITERATIONS, ?ERX_WPA_PMK_SIZE)};
+            derived(Secret, Ssid);
         {raw, _} ->
             {ok, binary:decode_hex(Secret)};
         {none, _} ->
@@ -46,8 +47,18 @@ pmk(Secret, Ssid) when is_binary(Secret), is_binary(Ssid) ->
 pmk(_Secret, _Ssid) ->
     {error, passphrase}.
 
+%% The PBKDF2 of a passphrase. The exception is dropped and its stack trace, whose
+%% frame names the call's arguments, is never bound.
+derived(Passphrase, Ssid) ->
+    try crypto:pbkdf2_hmac(sha, Passphrase, Ssid, ?ERX_WPA_PSK_ITERATIONS, ?ERX_WPA_PMK_SIZE) of
+        Pmk -> {ok, Pmk}
+    catch
+        _:_ -> {error, derivation}
+    end.
+
 %% Which of the two forms Secret has, or none: a raw PSK is all hexadecimal digits,
-%% a passphrase all printable characters, each of its own lengths.
+%% a passphrase all printable characters, each of its own lengths. The bytes are
+%% walked in place, so no list copy of the passphrase is made.
 form(Secret) when byte_size(Secret) =:= ?HEX_DIGITS ->
     all(fun hex/1, Secret, raw);
 form(Secret) when byte_size(Secret) >= ?ERX_WPA_PASSPHRASE_MIN, byte_size(Secret) =< ?ERX_WPA_PASSPHRASE_MAX ->
@@ -55,11 +66,13 @@ form(Secret) when byte_size(Secret) >= ?ERX_WPA_PASSPHRASE_MIN, byte_size(Secret
 form(_Secret) ->
     none.
 
-all(Pred, Secret, Form) ->
-    case lists:all(Pred, binary_to_list(Secret)) of
-        true -> Form;
+all(Pred, <<C, Rest/binary>>, Form) ->
+    case Pred(C) of
+        true -> all(Pred, Rest, Form);
         false -> none
-    end.
+    end;
+all(_Pred, <<>>, Form) ->
+    Form.
 
 printable(C) -> C >= $\s andalso C =< $~.
 

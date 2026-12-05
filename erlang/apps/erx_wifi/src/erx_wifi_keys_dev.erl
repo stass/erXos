@@ -105,11 +105,10 @@ handle_info(_Message, State) ->
 %% before its tree is mounted must not take the missing file for an empty one, or its
 %% next set would replace the keys file the mount then shows (the data-loss rule).
 loaded(Path) ->
-    Loaded = case {read(Path), filelib:is_dir(filename:dirname(Path))} of
-                 {{ok, Bytes}, _} -> erx_wpa_holder:loaded(Bytes);
-                 {{error, enoent}, true} -> erx_wpa_holder:loaded(absent);
-                 {{error, enoent}, false} -> {error, no_tree};
-                 {{error, _} = Error, _} -> Error
+    Loaded = case read(Path) of
+                 {ok, Bytes} -> erx_wpa_holder:loaded(Bytes);
+                 {error, enoent} -> missing(filelib:is_dir(filename:dirname(Path)));
+                 {error, _} = Error -> Error
              end,
     case Loaded of
         {ok, Holder} ->
@@ -134,6 +133,10 @@ read(Path) ->
             file:close(File)
         end
     end.
+
+%% A missing file: an empty holder in its tree, no_tree without one.
+missing(true) -> erx_wpa_holder:loaded(absent);
+missing(false) -> {error, no_tree}.
 
 written(Path, Bytes) ->
     case erx_private_file:install(Path, erx_private_file:suffix(), Bytes) of

@@ -2005,20 +2005,20 @@ class ManifestCheckTest < Minitest::Test
     assert_equal [[@codec.member('mf_grantee', 'domain'), radio, 'bt_state', [@codec.member('files_rights', 'rw')]]], rows
   end
 
+  # The WiFi domain's development key holder (docs/design-wifi.md, "Where the holder
+  # runs"): the Pi's manifest serves wifi_state, and the build derives its one row,
+  # read-write to the domain named wifi and to nothing else, so no session reads the
+  # keys file through it.
+  def test_the_build_derives_one_wifi_state_row_rw_to_the_wifi_domain
+    view = @codec.open('manifest', admit(pi_shipped, pi_context).bytes)
+    wifi = view.each('domains').map { |row| view.string(row.fetch('name')) }.index('wifi')
+    rows = granted_rows(view).select { |row| row[2] == 'wifi_state' }
+    assert_equal [[@codec.member('mf_grantee', 'domain'), wifi, 'wifi_state', [@codec.member('files_rights', 'rw')]]], rows
+  end
+
   # The WiFi configuration is read-only to the WiFi domain and read-write to the session
   # templates granted the wifi tree, root's here, and reaches no other grantee
   # (docs/design-wifi.md, "The WiFi domain").
-# The WiFi domain's development key holder (docs/design-wifi.md, "Where the holder
-# runs"): the Pi's manifest serves wifi_state, and the build derives its one row,
-# read-write to the domain named wifi and to nothing else, so no session reads the
-# keys file through it.
-def test_the_build_derives_one_wifi_state_row_rw_to_the_wifi_domain
-  view = @codec.open('manifest', admit(pi_shipped, pi_context).bytes)
-  wifi = view.each('domains').map { |row| view.string(row.fetch('name')) }.index('wifi')
-  rows = granted_rows(view).select { |row| row[2] == 'wifi_state' }
-  assert_equal [[@codec.member('mf_grantee', 'domain'), wifi, 'wifi_state', [@codec.member('files_rights', 'rw')]]], rows
-end
-
   def test_the_build_derives_the_wifi_etc_rows_ro_to_wifi_and_rw_to_the_wifi_tree_s_holders
     view = @codec.open('manifest', admit(pi_shipped, pi_context).bytes)
     wifi = view.each('domains').map { |row| view.string(row.fetch('name')) }.index('wifi')
