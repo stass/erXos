@@ -553,7 +553,7 @@ first_window(Named) ->
 %% stands now, with no display's facet (erx_facets:program_table/1), joined with the
 %% session's export as the session holds it now (erx_prog_handler_core:joined/3), so
 %% a facet re-granted or an export restarted serves the next resolution.
-walked({Program, Dev}) ->
+walked({program, Program, Dev}) ->
     erx_prog_handler_core:joined(erx_facets:program_table(Program), Dev, export()).
 
 %% The handles of the session's grants of its shared export, the rw grant's for /dev

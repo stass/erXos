@@ -42,8 +42,8 @@ nothing follows the end.
 -define(EXPORT(Dev, Bin), #{dev => Dev, bin => Bin}).
 %% The program's table an open or a path call carries, with where its /dev names come
 %% from: the session's export until the program has a window, and its own /dev after.
--define(PROGRAM(Table), {erx_facets:program(Table), shared}).
--define(WINDOWED(Table), {erx_facets:program(Table), own}).
+-define(PROGRAM(Table), {program, erx_facets:program(Table), shared}).
+-define(WINDOWED(Table), {program, erx_facets:program(Table), own}).
 
 new_refuses_bad_specs_test_() ->
     [?_assertEqual({error, einval}, new(1, [])),

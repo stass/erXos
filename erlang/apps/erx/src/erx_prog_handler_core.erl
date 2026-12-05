@@ -362,8 +362,10 @@ session code and the program's own driver.
 %% which joined/3 joins with the program's table at each resolution, or the
 %% program's own /dev, a window's, which stands in its table at /dev.
 -type dev() :: shared | own.
--doc "A program's table as an open or a path call carries it, with where its /dev names come from (joined/3).".
--type program() :: {erx_facets:program(), dev()}.
+-doc "A program's table as an open, a path call or a spawn's resolve carries it, with where its /dev names
+come from (joined/3). Tagged, so Dialyzer keeps it apart from the bare erx_facets:program() a start's
+resolve carries in the same place of an action().".
+-type program() :: {program, erx_facets:program(), dev()}.
 %% The handles of the session's grants of its shared export (joined/3).
 -type export() :: #{dev := erx_fs:grant_handle() | none, bin := erx_fs:grant_handle() | none}.
 
@@ -1114,7 +1116,7 @@ access(?ERX_P9_O_RDWR) -> read_write;
 access(0) -> read.
 
 %% The program's table as an open or a path call carries it (program/0).
-program(#core{table = Table, dev = Dev}) -> {erx_facets:program(Table), Dev}.
+program(#core{table = Table, dev = Dev}) -> {program, erx_facets:program(Table), Dev}.
 
 %% Whether an open of Path opens the program's window first: no; {open, Named};
 %% or {refused, Errno} for a table a window start refuses (refusal/2). Path
