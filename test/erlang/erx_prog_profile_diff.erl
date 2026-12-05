@@ -369,7 +369,7 @@ request_valid() ->
 %% waited and slot 6 a readdir.
 -define(BUSY_CHILD, #{3 => spawn, 5 => waited, 6 => file_readdir}).
 
-%% A spawn's start whose descriptors name the requester's ends and opens.
+%% A spawn's least start: no argument, environment or descriptor.
 spawn_start() ->
     #{argv => [], env => [], cwd => <<"/">>, sigmask => [], sigignore => [], umask => 0, fds => []}.
 
@@ -386,8 +386,8 @@ child_valid() ->
                                fds => Every}}),
      request(waited_least, 1, {waited, 2, 1}),
      request(waited_max, 1, {waited, Max, 16#ffffffff}),
-     request(readdir_least, 2, {file, readdir, 0, 0, 1, 0}),
-     request(readdir_max, 2, {file, readdir, 16#ffff, ?OFF_MAX, 65536, 15}),
+     request(readdir_least, 2, {file, readdir, 0, 1, 0}),
+     request(readdir_max, 2, {file, readdir, 16#ffff, 65536, 15}),
      child_reply(spawn_ok, spawn, 3, {ok, 2}),
      child_reply(spawn_ok_max, spawn, 3, {ok, Max}),
      child_reply(spawn_eperm, spawn, 3, {error, eperm}),
@@ -419,6 +419,7 @@ child_mutations() ->
      {spawn_start_no_fds, Spawn(maps:remove(fds, S)), "key spawn_start"},
      {spawn_cwd_relative, Spawn(S#{cwd => <<"a">>}), "text cwd"},
      {spawn_fds_out_of_order, Spawn(S#{fds => [{1, null}, {0, null}]}), "order spawn_fds"},
+     %% 1025 ascending fds reach fd 1024 too; the length is judged first.
      {spawn_fds_past_max, Spawn(S#{fds => [{N, null} || N <- lists:seq(0, 1024)]}), "length spawn_fds"},
      {spawn_fd_past, Spawn(S#{fds => [{1024, null}]}), "range fd"},
      {spawn_dup_of_absent, Spawn(S#{fds => [{0, {dup, 1}}]}), "refers spawn_dup_target"},
@@ -432,10 +433,9 @@ child_mutations() ->
      {waited_count_past, {frame, request, {erx_prog, 1, 0, {waited, 2, 1 bsl 32}}}, "range state_count"},
      {waited_pid_one, {frame, request, {erx_prog, 1, 0, {waited, 1, 1}}}, "range process_id"},
      {waited_reply_error, Reply(5, {error, esrch}), "no_case waited_reply"},
-     {readdir_offset_negative, {frame, request, {erx_prog, 1, 0, {file, readdir, 0, -1, 1, 0}}},
-      "range file_offset"},
-     {readdir_count_zero, {frame, request, {erx_prog, 1, 0, {file, readdir, 0, 0, 0, 0}}}, "range io_count"},
-     {readdir_slot_past, {frame, request, {erx_prog, 1, 0, {file, readdir, 0, 0, 1, 16}}}, "range data_slot"},
+     {readdir_with_offset, {frame, request, {erx_prog, 1, 0, {file, readdir, 0, 0, 1, 0}}}, "no_case request"},
+     {readdir_count_zero, {frame, request, {erx_prog, 1, 0, {file, readdir, 0, 0, 0}}}, "range io_count"},
+     {readdir_slot_past, {frame, request, {erx_prog, 1, 0, {file, readdir, 0, 1, 16}}}, "range data_slot"},
      {readdir_reply_past, Reply(6, {ok, 65537}), "range io_done"},
      {exit_count_zero, Report({exit, 0, 2, {exited, 0}}), "range state_count"},
      {exit_status_past, Report({exit, 1, 2, {exited, 256}}), "range exit_code"},

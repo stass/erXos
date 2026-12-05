@@ -1175,35 +1175,44 @@ handler gave at `open` and checks on every request against the program's
 own table.
 
 **Listing a directory.** `getdents`, through which `readdir` and
-`scandir` page, is `{file, readdir, Open, Offset, Count, Slot}` on a
-directory's open: `Offset` is the offset of the entry the listing resumes
-after, 0 at its start, an `off_t`; `Count` and `Slot` are a read's. The
-handler sends 9P2000.L's `readdir` for the open's fid
-([design-files.md](design-files.md#the-file-protocol)) and writes the
-entries into the slot as 9P2000.L packs them, each its qid, its offset,
-its type and its name; the reply is `{ok, Bytes}`, the bytes written, 0 at
-the end of the directory, or `{error, Errno}`, and an entry whose offset is
-past `OFF_MAX` is `eoverflow`, as a `getattr`'s value past its field is.
-So the wire stays 9P2000.L's and the handler copies bytes as a read does:
-the next offset is the last entry's own, which `liberx` reads from the
-slot. `liberx` turns the entries into musl's `struct dirent`, `d_ino`
-from the qid's path, `d_off` from the offset and `d_type` from the type,
-as many as fit the caller's buffer, and keeps the offset of the last one
-it gave as the directory's position, which `telldir`, `seekdir` and
-`lseek` read and set; entries that did not fit are read again from there.
-It reads the slot as untrusted input, every entry bounds-checked, with a
-fuzz target. A directory's listing shows the mount points directly below
-it, as [design-files.md](design-files.md#resolving-a-path) ("Listings
-across mounts") says, the handler being the client: it drops a provider's
-entry whose name is such a mount point, which hides it, and after the
-provider's last page answers an entry of kind directory for each one,
-with the qid a walk of its name reaches. The open's description keeps the
-offset `End` at which its provider answered its end, answering those
-entries in that same reply, and gives them the offsets `End` + 1 to `End` + k, within `OFF_MAX`; a request
-at `End` or at one of them is answered from them and asks no provider. A
-directory of the empty root has no provider, so its `End` is 0 and its
-listing only those entries, the names leading to the mount points below
-it, as the empty root's rule says.
+`scandir` page, is `{file, readdir, Open, Count, Slot}` on a directory's
+open, shaped as a read: the open's description holds the directory's
+position, 0 at its start, which `lseek`, and so `seekdir` and
+`rewinddir`, set with `{local, seek}`, so every holder of the description
+shares it. The handler sends 9P2000.L's `readdir` for the open's fid from
+that position ([design-files.md](design-files.md#the-file-protocol)),
+writes the entries into the slot as 9P2000.L packs them, each its qid,
+its offset, its type and its name, and moves the position to the last
+entry's offset; the reply is `{ok, Bytes}`, the bytes written, 0 only at
+the end of the directory, or `{error, Errno}`. A `Count` below one entry
+of the largest shape, 24 bytes and a 255-byte name, is `einval`, so a
+page the provider answers empty is its end. So the wire stays
+9P2000.L's and the handler copies bytes as a read does. `liberx` turns
+the entries into musl's `struct dirent`, `d_ino` from the qid's path,
+`d_off` from the offset and `d_type` from the type, and asks for a
+`Count` whose entries, so converted, fit the caller's buffer, eight
+ninths of it, since a `struct dirent` takes at most 3 bytes more than
+the packed entry of at least 24 bytes it comes from; so it keeps every
+entry a reply carries, and a listing of B packed bytes costs the
+round trips of the provider's pages and one more for the end. A buffer
+below one `struct dirent` of a 255-byte name is `EINVAL`. It reads the
+slot as untrusted input, every entry bounds-checked, with a fuzz target.
+A directory's listing shows the mount points of the program's table
+directly below it, as [design-files.md](design-files.md#resolving-a-path)
+("Listings across mounts") says, the handler being the client: it drops
+a provider's entry whose name is such a mount point, which hides it, and
+asks the provider again from the dropped entry's offset while a page
+holds no other entry, at most once more for each such mount point. Once
+the provider answers its end, the handler answers an entry of kind
+directory for each mount point, with the qid its grant's root was
+admitted with, at the offsets `2^62` + 1 to `2^62` + k, which no
+provider gives: a provider's entry at an offset of `2^62` or more is
+`eoverflow`, and so is one past `OFF_MAX`, which leaves the listing there.
+A position from `2^62` up is answered from the mount points after it and
+asks no provider, so the description keeps no state of its own for a
+listing. A directory of the empty root has no provider, so its listing is
+only those entries, the names leading to the mount points below it, as
+the empty root's rule says.
 
 **Files passed on.** A **pass** is the handler's alone: an open file
 passes to a program as an open of its own in the receiver's table that

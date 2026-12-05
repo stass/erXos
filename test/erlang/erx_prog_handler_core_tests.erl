@@ -125,20 +125,20 @@ kill_of_itself_with_a_job_control_signal_is_eperm_test_() ->
                    erx_prog_handler_core:step(running(), ?ASK(0, {kill, ?PID, Signal})))
      || Signal <- [sigstop, sigtstp, sigttin, sigttou, sigcont]].
 
-%% The handler sends no signal report yet (TODO.md), so a kill of itself
+%% The handler sends no signal report (TODO.md), so a kill of itself
 %% with any other signal is refused, never ok.
 kill_of_itself_with_another_signal_is_enosys_test() ->
     ?assertMatch({_, [?ANSWER(15, {error, enosys})]},
                  erx_prog_handler_core:step(running(), ?ASK(15, {kill, ?PID, sigterm}))).
 
-%% A spawn and a readdir, which the handler does not serve yet, are enosys;
+%% A spawn and a readdir, which the handler does not serve, are enosys;
 %% a waited names no child the record holds, which changes nothing, so ok.
 spawn_and_readdir_are_enosys_and_waited_is_ok_test() ->
     Start = #{argv => [], env => [], cwd => <<"/">>, sigmask => [], sigignore => [], umask => 0, fds => []},
     ?assertMatch({_, [?ANSWER(1, {error, enosys})]},
                  erx_prog_handler_core:step(running(), ?ASK(1, {spawn, <<"/bin/cat">>, Start}))),
     ?assertMatch({_, [?ANSWER(2, {error, enosys})]},
-                 erx_prog_handler_core:step(running(), ?ASK(2, {file, readdir, 0, 0, 1, 0}))),
+                 erx_prog_handler_core:step(running(), ?ASK(2, {file, readdir, 0, 1, 0}))),
     ?assertMatch({_, [?ANSWER(3, ok)]}, erx_prog_handler_core:step(running(), ?ASK(3, {waited, 2, 1}))).
 
 %% Files: an open is relayed with the narrowed table and the working

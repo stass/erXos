@@ -96,7 +96,7 @@ module ProgProfileMutations
                                         sigignore: %i[sigpipe], umask: 0o22,
                                         fds: [t(0, t(:pipe, t(2, 3))), t(1, t(:dup, 0)), t(2, t(:open, 7)),
                                               t(3, t(:socketpair, t(3, 1), t(4, 1))), t(4, :null)] })],
-    ['request', t(:waited, 2, 1)], ['request', t(:file, :readdir, 7, 0, 65_536, 15)],
+    ['request', t(:waited, 2, 1)], ['request', t(:file, :readdir, 7, 65_536, 15)],
     ['reply', t(:ok, 2), '3:spawn'], ['reply', t(:error, :eagain), '3:spawn'], ['reply', :ok, '3:waited'],
     ['reply', t(:ok, 0), '3:file_readdir'], ['reply', t(:error, :eoverflow), '3:file_readdir'],
     ['report', t(:exit, 1, 2, t(:exited, 255))], ['report', t(:exit, 2, 3, t(:signaled, :sigkill))],

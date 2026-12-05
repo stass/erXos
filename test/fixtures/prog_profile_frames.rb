@@ -282,7 +282,7 @@ module ProgProfileFrames
            slotted('request-spawn', 'request', 0, tuple(atom('spawn'), binary('/bin/cat'), spawn_start)),
            slotted('request-waited', 'request', 1, tuple(atom('waited'), small(2), small(1))),
            slotted('request-readdir', 'request', 2,
-                   tuple(atom('file'), atom('readdir'), small(7), small(0), int(65_536), small(15))),
+                   tuple(atom('file'), atom('readdir'), small(7), int(65_536), small(15))),
            slotted('reply-spawn-ok', 'reply', 3, tuple(atom('ok'), small(2)), busy: '3:spawn'),
            slotted('reply-waited', 'reply', 4, atom('ok'), busy: '4:waited'),
            slotted('reply-readdir-ok', 'reply', 5, tuple(atom('ok'), int(65_536)), busy: '5:file_readdir')].freeze

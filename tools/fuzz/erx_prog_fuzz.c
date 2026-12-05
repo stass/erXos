@@ -532,7 +532,6 @@ read_request(const erx_prog_request_t *r)
 			abort();
 		return;
 	case ERX_PROG_REQUEST_FILE_READDIR:
-		read_offset(r->u.file_readdir.file_offset);
 		read_io(r->u.file_readdir.io_count, r->u.file_readdir.data_slot);
 		return;
 	case ERX_PROG_REQUEST_FILE_PREAD:

@@ -594,11 +594,10 @@ put_request(uint8_t slot, const erx_prog_request_t *r, uint8_t *out,
 		put_u64(&w, r->u.waited.state_count);
 		break;
 	case ERX_PROG_REQUEST_FILE_READDIR:
-		erx_etf_put_tuple(&w, 6);
+		erx_etf_put_tuple(&w, 5);
 		put_atom(&w, "file");
 		put_atom(&w, "readdir");
 		put_u64(&w, r->u.file_readdir.open);
-		erx_etf_put_integer(&w, r->u.file_readdir.file_offset);
 		put_u64(&w, r->u.file_readdir.io_count);
 		put_u64(&w, r->u.file_readdir.data_slot);
 		break;

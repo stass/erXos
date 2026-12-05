@@ -74,9 +74,9 @@ beyond its reach. A probe of itself is `ok`. A kill of itself with
 `sigkill` stops the program as a stop does and answers `ok`; with a stop
 or continue signal, which belong to the session's job control, it is
 `eperm`; with any other signal it is `enosys`, since the handler sends no
-`signal` report yet (TODO.md), and a kill answered `ok` must have signaled.
-A spawn and a readdir are `enosys` until the handler serves them, and a
-waited is `ok`, as for a child the record does not hold.
+`signal` report (TODO.md), and a kill answered `ok` must have signaled.
+A spawn and a readdir are `enosys`, which the handler does not serve
+(TODO.md), and a waited is `ok`, as for a child the record does not hold.
 
 **Files** (docs/design-programs.md, "Descriptors and files"). The core
 holds the program's namespace, narrowed from its starter's
@@ -866,7 +866,7 @@ from_program(C, {erx_prog, _, Slot, {spawn, _Path, _Start}}) ->
     reply(C, spawn, Slot, {error, enosys});
 from_program(C, {erx_prog, _, Slot, {waited, _Pid, _N}}) ->
     reply(C, waited, Slot, ok);
-from_program(C, {erx_prog, _, Slot, {file, readdir, _Open, _Offset, _Count, _Data}}) ->
+from_program(C, {erx_prog, _, Slot, {file, readdir, _Open, _Count, _Data}}) ->
     reply(C, file_readdir, Slot, {error, enosys});
 from_program(#core{opens = Opens} = C, {erx_prog, _, Slot, {file, clunk, Open}}) ->
     case maps:take(Open, Opens) of

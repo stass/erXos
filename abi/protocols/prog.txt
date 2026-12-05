@@ -67,12 +67,10 @@
 #   device's as an ino_t, a dev_t and a dev_t (st_ino, st_dev, st_rdev). The handler answers EOVERFLOW for a server's
 #   value past its field, as FreeBSD's freebsd11_stat answers an nlink past
 #   its old nlink_t (docs/design-programs.md, "Descriptors and files").
-# * A readdir names a directory's open, the offset of the entry the listing
-#   resumes after, 0 at its start, as an off_t, and a count and a slot as a
-#   read does. Its reply's count is the bytes of 9P2000.L's packed entries
-#   the handler wrote to the slot, 0 at the end of the directory; liberx
-#   reads each entry's offset from those bytes, so the reply carries no
-#   other (docs/design-programs.md, "Descriptors and files").
+# * A readdir is shaped as a read: the open's description holds the
+#   directory's position, and the reply's count is the bytes of 9P2000.L's
+#   packed entries the handler wrote to the slot, 0 at the end of the
+#   directory (docs/design-programs.md, "Descriptors and files").
 # * A child's count of state changes, N of waited and of an exit report, is
 #   a u32 from 1 (docs/design-programs.md, "The program protocol"); an exit
 #   status is 0 to 255.
@@ -400,9 +398,9 @@ protocol erx_prog
     reply getattr_reply
     case file =clunk open
     reply clunk_reply
-    # 9P2000.L's readdir of a directory's open, its entries packed into the
-    # slot as 9P2000.L packs them.
-    case file =readdir open file_offset io_count data_slot
+    # 9P2000.L's readdir of a directory's open at its description's
+    # position, its entries packed into the slot as 9P2000.L packs them.
+    case file =readdir open io_count data_slot
     reply io_reply
     # The path calls: 9P2000.L's mkdir, unlinkat, renameat and getattr,
     # each naming paths in place of a directory's fid and a name.

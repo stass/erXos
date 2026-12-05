@@ -128,7 +128,7 @@ requests() ->
      {spawn, <<"/bin/cat">>, spawn_start()},
      {spawn, binary:copy(<<"c">>, ?PATH_MAX), (spawn_start())#{argv => [], env => [], fds => []}},
      {waited, 2, 1}, {waited, 16#7fffffff, 16#ffffffff},
-     {file, readdir, 6, 0, 1, 0}, {file, readdir, 16#ffff, 16#7fffffffffffffff, 65536, 15}].
+     {file, readdir, 6, 1, 0}, {file, readdir, 16#ffff, 65536, 15}].
 
 %% A spawn's start: every kind of spawn descriptor, a dup naming an earlier one.
 spawn_start() ->
