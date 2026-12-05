@@ -374,6 +374,10 @@ report_grants({pipe_reader_gone, _Pipe, _End, _Reader}) ->
 report_grants({pipe_lost, _Pipe, _End}) ->
     [];
 report_grants(pipe_server_lost) ->
+    [];
+report_grants({exit, _Count, _Pid, _Status}) ->
+    [];
+report_grants({signal, _Signal, _Sender}) ->
     [].
 
 gone_writers(Pipe, End, #{writers := Writers}) ->

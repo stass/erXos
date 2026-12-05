@@ -865,11 +865,11 @@ channel, version 1. Its frame profile,
 [`abi/protocols/prog.txt`](../abi/protocols/prog.txt), declares the frames
 both sides check with decoders generated from it, which have fuzz targets
 ([design-abi.md](design-abi.md#program-protocol)): the startup message,
-`pipe`, `kill`, `probe`, the file operations that open, read, write,
-stat and clunk, the path calls `mkdir`, `unlinkat`, `renameat`, `stat`
+`spawn`, `pipe`, `kill`, `probe`, `waited`, the file operations that open, read, write,
+stat, clunk and `readdir`, the path calls `mkdir`, `unlinkat`, `renameat`, `stat`
 (the `getattr` of a path, named for the call it answers, since the grammar
 selects a case by its atoms), `access`, `chmod` and `truncate`, the calls
-on an open `fsync`, `ftruncate` and `fchmod`, `seek`, the notices and the pipe reports, with their
+on an open `fsync`, `ftruncate` and `fchmod`, `seek`, the notices, the `exit` and `signal` reports and the pipe reports, with their
 bounds. This section gives what every frame means, and the shapes of
 those the profile does not declare. A request has the form `{erx_prog, 1, Slot, Request}`,
 where `Slot`, from 0 to 15, is the reply slot the requesting thread waits
@@ -881,7 +881,7 @@ sent again. A request on a slot that already holds one ends the program
 
 | Request | Meaning | Reply |
 | --- | --- | --- |
-| `spawn` | `{spawn, Path, Start}`: start a command: `Path` is resolved through the program's namespace to an executable with `rx` ([What a program can start](#what-a-program-can-start)); `Start` is the startup message's map without what the session fills in (`pid`, `ppid`, `pgid`, `uid`, `data_area`, `image`), each descriptor written `{pipe, End}`, `{socketpair, End, End}`, `{open, Open}`, `{dup, Fd}` or `null`, naming ends and opens the starter holds | `{ok, Pid}`; `{error, eperm}` without the right to start commands; `{error, Errno}` |
+| `spawn` | `{spawn, Path, Start}`: start a command: `Path` is resolved through the program's namespace to an executable with `rx` ([What a program can start](#what-a-program-can-start)); `Start` is the startup message's map without what the session fills in (`pid`, `ppid`, `pgid`, `uid`, `spawn`, which the handler copies from the requester at step 5, `data_area`, `image`), each descriptor written `{pipe, End}`, `{socketpair, ReadEnd, WriteEnd}`, `{open, Open}`, `{dup, Fd}` or `null`, naming ends, each `{Pipe, End}` as a startup message's descriptor names it, and opens the starter holds | `{ok, Pid}`; `{error, eperm}` without the right to start commands; `{error, Errno}` |
 | `kill` | signal one of the requester's own children, the requester itself, or a process its `signal` right reaches, the target a process id; in the second tier, also a process group of the requester's own POSIX session, `{group, Pgid}` ([The terminal](#the-terminal)); never signal 0. When the requester is among the targets, its own report precedes the reply, so it takes the signal before `kill` returns, as POSIX requires | `ok`; `{error, esrch}` for any other target; `{error, eperm}` in the first tier for `sigstop`, `sigttin`, `sigttou` and `sigcont`, and for `sigtstp` to any target but the requester, which belong to the session's job control ([The terminal](#the-terminal)) |
 | `probe` | `kill` with signal 0: check that the target exists and that `kill` would reach it, sending nothing | `ok` where `kill` would signal a target; `esrch` wherever `kill` answers `esrch`, so a process beyond the requester's reach reads as absent |
 | `waited` | the program's `wait`, `waitpid` or `waitid` returned the state of child `Pid` whose count of state changes is `N` (a `waitid` with `WNOWAIT` sends none, [A program's end](#a-programs-end)); the event executor sends it for an exit `liberx` reaps itself (Automatic reaping, below). When `N` is the record's latest for `Pid`, the handler marks that state taken, and for an exit the child leaves the record and the `children` quota, after which a `kill` of it fails with `esrch`; so a program cannot lift its quota by naming a child that runs | `ok`, also when `N` is not the latest, which changes nothing |
@@ -964,8 +964,8 @@ answer:
 
 | Report | Meaning |
 | --- | --- |
-| `exit` | a child ended, by an exit status of 0 to 255 or by a signal, with the child's count of state changes ([A program's end](#a-programs-end)) |
-| `signal` | a signal for the program, any but `sigkill` and `sigstop`, with the process id of the program that sent it, or 1 for the session |
+| `exit` | `{exit, N, Pid, Status}`: child `Pid` ended, `Status` being `{exited, Code}` for an exit status of 0 to 255 or `{signaled, Signal}`, `N` the child's count of state changes ([A program's end](#a-programs-end)) |
+| `signal` | `{signal, Signal, Sender}`: a signal for the program, any but `sigkill` and `sigstop`, with the process id of the program that sent it, or 1 for the session |
 | `stopped`, `continued` | in the second tier, a child stopped by a stop signal or continued by `SIGCONT` ([The terminal](#the-terminal)); kept in the child table for `waitpid`'s `WUNTRACED` and `WCONTINUED` |
 | `ready` | a terminal or a socket the program watches is ready for the events named; for a terminal, the relay's report with the program's open in place of the relay's and without the relay's signal number, which the handler keeps ([The terminal](#the-terminal)) |
 | `server_gone` | the server of an open ended: the open's requests fail with `EIO` from then on |
@@ -1173,6 +1173,37 @@ are bounded by its slots and a large read is never refused for the
 area's size. An open is known to `liberx` by its number, which the
 handler gave at `open` and checks on every request against the program's
 own table.
+
+**Listing a directory.** `getdents`, through which `readdir` and
+`scandir` page, is `{file, readdir, Open, Offset, Count, Slot}` on a
+directory's open: `Offset` is the offset of the entry the listing resumes
+after, 0 at its start, an `off_t`; `Count` and `Slot` are a read's. The
+handler sends 9P2000.L's `readdir` for the open's fid
+([design-files.md](design-files.md#the-file-protocol)) and writes the
+entries into the slot as 9P2000.L packs them, each its qid, its offset,
+its type and its name; the reply is `{ok, Bytes}`, the bytes written, 0 at
+the end of the directory, or `{error, Errno}`, and an entry whose offset is
+past `OFF_MAX` is `eoverflow`, as a `getattr`'s value past its field is.
+So the wire stays 9P2000.L's and the handler copies bytes as a read does:
+the next offset is the last entry's own, which `liberx` reads from the
+slot. `liberx` turns the entries into musl's `struct dirent`, `d_ino`
+from the qid's path, `d_off` from the offset and `d_type` from the type,
+as many as fit the caller's buffer, and keeps the offset of the last one
+it gave as the directory's position, which `telldir`, `seekdir` and
+`lseek` read and set; entries that did not fit are read again from there.
+It reads the slot as untrusted input, every entry bounds-checked, with a
+fuzz target. A directory's listing shows the mount points directly below
+it, as [design-files.md](design-files.md#resolving-a-path) ("Listings
+across mounts") says, the handler being the client: it drops a provider's
+entry whose name is such a mount point, which hides it, and after the
+provider's last page answers an entry of kind directory for each one,
+with the qid a walk of its name reaches. The open's description keeps the
+offset `End` at which its provider answered its end, answering those
+entries in that same reply, and gives them the offsets `End` + 1 to `End` + k, within `OFF_MAX`; a request
+at `End` or at one of them is answered from them and asks no provider. A
+directory of the empty root has no provider, so its `End` is 0 and its
+listing only those entries, the names leading to the mount points below
+it, as the empty root's rule says.
 
 **Files passed on.** A **pass** is the handler's alone: an open file
 passes to a program as an open of its own in the receiver's table that

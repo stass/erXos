@@ -360,6 +360,69 @@ put_start(const erx_prog_start_t *s, uint8_t *out, size_t cap, size_t *len)
 	return (erx_etf_writer_done(&w, len));
 }
 
+/* A spawn's descriptor again: an end, a socketpair's ends, an open, a dup or null. */
+static void
+put_spawn_descriptor(erx_etf_writer_t *w, const erx_prog_spawn_descriptor_t *d)
+{
+	switch (d->which) {
+	case ERX_PROG_SPAWN_DESCRIPTOR_PIPE:
+		erx_etf_put_tuple(w, 2);
+		put_atom(w, "pipe");
+		put_pipe_end(w, &d->u.pipe.pipe_end);
+		break;
+	case ERX_PROG_SPAWN_DESCRIPTOR_SOCKETPAIR:
+		erx_etf_put_tuple(w, 3);
+		put_atom(w, "socketpair");
+		put_pipe_end(w, &d->u.socketpair.pipe_end_1);
+		put_pipe_end(w, &d->u.socketpair.pipe_end_2);
+		break;
+	case ERX_PROG_SPAWN_DESCRIPTOR_OPEN:
+		erx_etf_put_tuple(w, 2);
+		put_atom(w, "open");
+		put_u64(w, d->u.open.open);
+		break;
+	case ERX_PROG_SPAWN_DESCRIPTOR_DUP:
+		erx_etf_put_tuple(w, 2);
+		put_atom(w, "dup");
+		put_u64(w, d->u.dup.spawn_dup_target);
+		break;
+	default:
+		put_atom(w, "null");
+		break;
+	}
+}
+
+/* A spawn's start map again, from its struct and iterators. */
+static void
+put_spawn_start(erx_etf_writer_t *w, const erx_prog_spawn_start_t *s)
+{
+	erx_prog_spawn_fds_iter_t fds;
+	erx_prog_spawn_fd_entry_t entry;
+
+	erx_etf_put_map(w, 7);
+	put_atom(w, "argv");
+	put_argv(w, s->argv);
+	put_atom(w, "env");
+	put_env(w, s->env);
+	put_atom(w, "cwd");
+	put_text(w, s->cwd);
+	put_atom(w, "sigmask");
+	put_signals(w, s->sigmask);
+	put_atom(w, "sigignore");
+	put_signals(w, s->sigignore);
+	put_atom(w, "umask");
+	put_u64(w, s->umask);
+	put_atom(w, "fds");
+	fds = s->fds;
+	erx_etf_put_list(w, fds.view.left);
+	while (erx_prog_spawn_fds_next(&fds, &entry)) {
+		erx_etf_put_tuple(w, 2);
+		put_u64(w, entry.fd);
+		put_spawn_descriptor(w, &entry.spawn_descriptor);
+	}
+	erx_etf_put_nil(w);
+}
+
 static void
 put_end_state(erx_etf_writer_t *w, uint16_t state)
 {
@@ -455,6 +518,26 @@ put_report(const erx_prog_report_t *r, uint8_t *out, size_t cap, size_t *len)
 	case ERX_PROG_REPORT_PIPE_SERVER_LOST:
 		put_atom(&w, "pipe_server_lost");
 		break;
+	case ERX_PROG_REPORT_EXIT:
+		erx_etf_put_tuple(&w, 4);
+		put_atom(&w, "exit");
+		put_u64(&w, r->u.exit.state_count);
+		put_u64(&w, r->u.exit.process_id);
+		erx_etf_put_tuple(&w, 2);
+		if (r->u.exit.child_status.which == ERX_PROG_CHILD_STATUS_EXITED) {
+			put_atom(&w, "exited");
+			put_u64(&w, r->u.exit.child_status.u.exited.exit_code);
+		} else {
+			put_atom(&w, "signaled");
+			put_named(&w, "signal", r->u.exit.child_status.u.signaled.signal);
+		}
+		break;
+	case ERX_PROG_REPORT_SIGNAL:
+		erx_etf_put_tuple(&w, 3);
+		put_atom(&w, "signal");
+		put_named(&w, "signal", r->u.signal.signal);
+		put_u64(&w, r->u.signal.sender_id);
+		break;
 	default:
 		return (false);
 	}
@@ -497,6 +580,27 @@ put_request(uint8_t slot, const erx_prog_request_t *r, uint8_t *out,
 		put_atom(&w, "kill");
 		put_u64(&w, r->u.kill.process_id);
 		put_named(&w, "signal", r->u.kill.signal);
+		break;
+	case ERX_PROG_REQUEST_SPAWN:
+		erx_etf_put_tuple(&w, 3);
+		put_atom(&w, "spawn");
+		put_text(&w, r->u.spawn.file_path);
+		put_spawn_start(&w, &r->u.spawn.spawn_start);
+		break;
+	case ERX_PROG_REQUEST_WAITED:
+		erx_etf_put_tuple(&w, 3);
+		put_atom(&w, "waited");
+		put_u64(&w, r->u.waited.process_id);
+		put_u64(&w, r->u.waited.state_count);
+		break;
+	case ERX_PROG_REQUEST_FILE_READDIR:
+		erx_etf_put_tuple(&w, 6);
+		put_atom(&w, "file");
+		put_atom(&w, "readdir");
+		put_u64(&w, r->u.file_readdir.open);
+		erx_etf_put_integer(&w, r->u.file_readdir.file_offset);
+		put_u64(&w, r->u.file_readdir.io_count);
+		put_u64(&w, r->u.file_readdir.data_slot);
 		break;
 	case ERX_PROG_REQUEST_PROBE:
 		erx_etf_put_tuple(&w, 2);
@@ -665,7 +769,7 @@ put_ok_or_errno(erx_etf_writer_t *w, bool ok, int32_t errnum)
 	put_named(w, "errno", errnum);
 }
 
-/* A reply of {ok, Value} or {error, Errno}, an open's and a read's or write's. */
+/* A reply of {ok, Value} or {error, Errno}: an open's, a read's, a write's, a readdir's and a spawn's. */
 static void
 put_value_or_errno(erx_etf_writer_t *w, bool ok, uint32_t value, int32_t errnum)
 {
@@ -728,6 +832,17 @@ put_reply(uint8_t slot, const erx_prog_reply_t *r, uint8_t *out, size_t cap,
 		break;
 	case ERX_PROG_REQUEST_PROBE:
 		put_ok_or_errno(&w, r->u.probe.which == ERX_PROG_PROBE_REPLY_OK, r->u.probe.u.error.errnum);
+		break;
+	case ERX_PROG_REQUEST_SPAWN:
+		put_value_or_errno(&w, r->u.spawn.which == ERX_PROG_SPAWN_REPLY_OK,
+		    r->u.spawn.u.ok.process_id, r->u.spawn.u.error.errnum);
+		break;
+	case ERX_PROG_REQUEST_WAITED:
+		put_atom(&w, "ok");
+		break;
+	case ERX_PROG_REQUEST_FILE_READDIR:
+		put_value_or_errno(&w, r->u.file_readdir.which == ERX_PROG_IO_REPLY_OK,
+		    r->u.file_readdir.u.ok.io_done, r->u.file_readdir.u.error.errnum);
 		break;
 	case ERX_PROG_REQUEST_FILE_LOPEN:
 		put_value_or_errno(&w, r->u.file_lopen.which == ERX_PROG_OPEN_REPLY_OK,

@@ -11,7 +11,8 @@
  * scratch's offset from an aligned address; bits 6-7 the busy slots a
  * reply is judged by: none (0), every slot holding a kill (1), the even
  * slots holding one (2), or slot 0 holding a kill, slot 1 a probe, slot 2
- * a pipe and the others ids that name no request case (3).
+ * a pipe, slot 3 a spawn, slot 4 a waited, slot 5 a readdir and the others
+ * ids that name no request case (3).
  * The rest is the frame's bytes.
  *
  * For every input the harness checks the frame twice: with all the scratch
@@ -28,12 +29,17 @@
  * gone, and a mem range's first page and count from 1.  An accepted request
  * holds a kill of a process id from 2 and a signal of the signal table, a
  * probe of a process id from 2, a pipe of at most two flags, each cloexec
- * or nonblock, or a file request: a path within the frame of at most
- * prog_path_max bytes without a NUL, a mode to 07777, a count from 1 to a
- * data slot's bytes and a data slot to 15; an accepted reply came on a slot
+ * or nonblock, a spawn of a path and a start read as a start frame's is,
+ * each descriptor an end, a socketpair's ends, an open, a dup to 1023 or
+ * null, a waited of a process id and a count from 1, or a file request: a
+ * path within the frame of at most prog_path_max bytes without a NUL, a
+ * mode to 07777, an offset from 0, a count from 1 to a data slot's bytes
+ * and a data slot to 15; an accepted reply came on a slot
  * that holds its request, and holds ok, a pipe's two descriptors read as a
- * start frame's are, an open, a count to a data slot's bytes, or an errno
- * of the errno table.  The executor's read of a frame to the program over
+ * start frame's are, an open, a count to a data slot's bytes, a child's
+ * process id, or an errno of the errno table.  An accepted exit report names
+ * a count from 1, a process id and an exit status to 255 or a signal of the
+ * signal table, and a signal report a signal and a sender from 1.  The executor's read of a frame to the program over
  * reply slots holding those requests accepts exactly what the check does,
  * moves a reply's slot to answered so the same reply read again is
  * refused, and leaves the slots unchanged otherwise.
@@ -453,10 +459,136 @@ read_pipe_flags(erx_prog_pipe_flags_iter_t it)
 	check_end(left, n, more);
 }
 
+/* A spawn's start: its texts within the frame, and each descriptor of a known case. */
+static void
+read_spawn_start(const erx_prog_spawn_start_t *s)
+{
+	erx_prog_spawn_fds_iter_t it;
+	erx_prog_spawn_fd_entry_t entry;
+	const erx_prog_spawn_descriptor_t *d;
+	uint32_t left, n;
+	bool more;
+
+	read_argv(s->argv);
+	read_env(s->env);
+	check_text(s->cwd);
+	read_signals(s->sigmask);
+	read_signals(s->sigignore);
+	if (s->umask > 0777)
+		abort();
+	it = s->fds;
+	left = it.view.left;
+	for (n = 0; (more = erx_prog_spawn_fds_next(&it, &entry)) && n < left; n++) {
+		d = &entry.spawn_descriptor;
+		if (entry.fd > 1023)
+			abort();
+		switch (d->which) {
+		case ERX_PROG_SPAWN_DESCRIPTOR_PIPE:
+			check_ids(d->u.pipe.pipe_end.pipe_id, d->u.pipe.pipe_end.end_id);
+			break;
+		case ERX_PROG_SPAWN_DESCRIPTOR_SOCKETPAIR:
+			check_ids(d->u.socketpair.pipe_end_1.pipe_id, d->u.socketpair.pipe_end_1.end_id);
+			check_ids(d->u.socketpair.pipe_end_2.pipe_id, d->u.socketpair.pipe_end_2.end_id);
+			break;
+		case ERX_PROG_SPAWN_DESCRIPTOR_DUP:
+			if (d->u.dup.spawn_dup_target > 1023)
+				abort();
+			break;
+		case ERX_PROG_SPAWN_DESCRIPTOR_OPEN:
+		case ERX_PROG_SPAWN_DESCRIPTOR_NULL:
+			break;
+		default:
+			abort();
+		}
+	}
+	check_end(left, n, more);
+}
+
+/* An offset, which every request but a seek holds from 0. */
+static void
+read_offset(int64_t offset)
+{
+	if (offset < 0)
+		abort();
+}
+
+static void
+read_mode(uint16_t mode)
+{
+	if (mode > 07777)
+		abort();
+}
+
 static void
 read_request(const erx_prog_request_t *r)
 {
 	switch (r->which) {
+	case ERX_PROG_REQUEST_SPAWN:
+		read_path(r->u.spawn.file_path);
+		read_spawn_start(&r->u.spawn.spawn_start);
+		return;
+	case ERX_PROG_REQUEST_WAITED:
+		if (!is_process_id(r->u.waited.process_id) || r->u.waited.state_count < 1)
+			abort();
+		return;
+	case ERX_PROG_REQUEST_FILE_READDIR:
+		read_offset(r->u.file_readdir.file_offset);
+		read_io(r->u.file_readdir.io_count, r->u.file_readdir.data_slot);
+		return;
+	case ERX_PROG_REQUEST_FILE_PREAD:
+		read_offset(r->u.file_pread.file_offset);
+		read_io(r->u.file_pread.io_count, r->u.file_pread.data_slot);
+		return;
+	case ERX_PROG_REQUEST_FILE_PWRITE:
+		read_offset(r->u.file_pwrite.file_offset);
+		read_io(r->u.file_pwrite.io_count, r->u.file_pwrite.data_slot);
+		return;
+	case ERX_PROG_REQUEST_LOCAL_SEEK:
+		if (r->u.local_seek.whence > ERX_PROG_WHENCE_EOF)
+			abort();
+		return;
+	case ERX_PROG_REQUEST_FILE_GETATTR:
+	case ERX_PROG_REQUEST_FILE_FSYNC:
+		return;
+	case ERX_PROG_REQUEST_FILE_MKDIR:
+		read_path(r->u.file_mkdir.file_path);
+		read_mode(r->u.file_mkdir.file_mode);
+		return;
+	case ERX_PROG_REQUEST_FILE_UNLINKAT:
+		read_path(r->u.file_unlinkat.file_path);
+		if (r->u.file_unlinkat.unlink_flags != 0 && r->u.file_unlinkat.unlink_flags != 0x200)
+			abort();
+		return;
+	case ERX_PROG_REQUEST_FILE_RENAMEAT:
+		read_path(r->u.file_renameat.file_path_1);
+		read_path(r->u.file_renameat.file_path_2);
+		return;
+	case ERX_PROG_REQUEST_FILE_STAT:
+		read_path(r->u.file_stat.file_path);
+		if (r->u.file_stat.link > ERX_PROG_LINK_NOFOLLOW)
+			abort();
+		return;
+	case ERX_PROG_REQUEST_FILE_ACCESS:
+		read_path(r->u.file_access.file_path);
+		if (r->u.file_access.access_mode > 7 || r->u.file_access.link > ERX_PROG_LINK_NOFOLLOW)
+			abort();
+		return;
+	case ERX_PROG_REQUEST_FILE_CHMOD:
+		read_path(r->u.file_chmod.file_path);
+		read_mode(r->u.file_chmod.file_mode);
+		if (r->u.file_chmod.link > ERX_PROG_LINK_NOFOLLOW)
+			abort();
+		return;
+	case ERX_PROG_REQUEST_FILE_TRUNCATE:
+		read_path(r->u.file_truncate.file_path);
+		read_offset(r->u.file_truncate.file_offset);
+		return;
+	case ERX_PROG_REQUEST_FILE_FTRUNCATE:
+		read_offset(r->u.file_ftruncate.file_offset);
+		return;
+	case ERX_PROG_REQUEST_FILE_FCHMOD:
+		read_mode(r->u.file_fchmod.file_mode);
+		return;
 	case ERX_PROG_REQUEST_KILL:
 		if (!is_process_id(r->u.kill.process_id) || !named("signal", r->u.kill.signal))
 			abort();
@@ -506,6 +638,20 @@ read_reply(const uint16_t busy[ERX_PROFILE_SLOTS], uint8_t slot,
 	if (slot >= ERX_PROFILE_SLOTS || busy[slot] != r->request)
 		abort();
 	switch (r->request) {
+	case ERX_PROG_REQUEST_SPAWN:
+		read_ok_or_errno(r->u.spawn.which == ERX_PROG_SPAWN_REPLY_OK &&
+		    is_process_id(r->u.spawn.u.ok.process_id),
+		    r->u.spawn.which == ERX_PROG_SPAWN_REPLY_ERROR, r->u.spawn.u.error.errnum);
+		return;
+	case ERX_PROG_REQUEST_WAITED:
+		if (r->u.waited != ERX_PROG_WAITED_REPLY_OK)
+			abort();
+		return;
+	case ERX_PROG_REQUEST_FILE_READDIR:
+		read_ok_or_errno(r->u.file_readdir.which == ERX_PROG_IO_REPLY_OK &&
+		    r->u.file_readdir.u.ok.io_done <= ERX_PROG_DATA_SLOT_BYTES,
+		    r->u.file_readdir.which == ERX_PROG_IO_REPLY_ERROR, r->u.file_readdir.u.error.errnum);
+		return;
 	case ERX_PROG_REQUEST_KILL:
 		read_ok_or_errno(r->u.kill.which == ERX_PROG_KILL_REPLY_OK,
 		    r->u.kill.which == ERX_PROG_KILL_REPLY_ERROR, r->u.kill.u.error.errnum);
@@ -614,6 +760,12 @@ busy_slots(unsigned pattern, uint16_t busy[ERX_PROFILE_SLOTS])
 				busy[slot] = ERX_PROG_REQUEST_PROBE;
 			else if (slot == 2)
 				busy[slot] = ERX_PROG_REQUEST_PIPE;
+			else if (slot == 3)
+				busy[slot] = ERX_PROG_REQUEST_SPAWN;
+			else if (slot == 4)
+				busy[slot] = ERX_PROG_REQUEST_WAITED;
+			else if (slot == 5)
+				busy[slot] = ERX_PROG_REQUEST_FILE_READDIR;
 			else
 				busy[slot] = (uint16_t)(erx_prog_profile.kinds[
 				    erx_prog_profile.frames[ERX_PROG_FRAME_REQUEST].kind].ncases + slot);
@@ -681,6 +833,20 @@ read_report(const erx_prog_report_t *r)
 		check_ids(r->u.pipe_lost.pipe_id, r->u.pipe_lost.end_id);
 		return;
 	case ERX_PROG_REPORT_PIPE_SERVER_LOST:
+		return;
+	case ERX_PROG_REPORT_EXIT:
+		if (r->u.exit.state_count < 1 || !is_process_id(r->u.exit.process_id))
+			abort();
+		if (r->u.exit.child_status.which == ERX_PROG_CHILD_STATUS_SIGNALED &&
+		    named("signal", r->u.exit.child_status.u.signaled.signal))
+			return;
+		if (r->u.exit.child_status.which != ERX_PROG_CHILD_STATUS_EXITED)
+			abort();
+		return;
+	case ERX_PROG_REPORT_SIGNAL:
+		if (!named("signal", r->u.signal.signal) || r->u.signal.sender_id < 1 ||
+		    r->u.signal.sender_id > 0x7fffffffu)
+			abort();
 		return;
 	}
 	abort();

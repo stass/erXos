@@ -134,7 +134,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   the server's messages to a row's handler (`{erx_job, pause}` and `{erx_job, resume}`, carried out with the
   `job` cause, which no handler acts on, so `Ctrl-Z` pauses a line's Erlang processes and not its programs;
   `{erx_signal, Signal, Sender}` and `{erx_job, {signal, Signal}}`, of which only `sigkill` acts, as a stop,
-  since the program protocol has no report that carries a signal into a program: `Ctrl-C` ends a program
+  since the handler sends no `signal` report into a program yet: `Ctrl-C` ends a program
   through its starter's end (`sigkill`), `kill -INT` or `-TERM` of a program answers `ok` and does nothing,
   and `-STOP` and `-CONT` likewise; and
   `{erx_read, Alias, Keys}`, which no handler answers yet, so

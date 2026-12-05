@@ -22,7 +22,7 @@
 -define(REQUESTS, [kill, probe, pipe, file_lopen, file_lcreate, file_read, file_write, file_pread, file_pwrite,
                    file_getattr, file_clunk, local_seek, file_mkdir, file_unlinkat, file_renameat,
                    file_stat, file_access, file_chmod, file_truncate, file_fsync, file_ftruncate,
-                   file_fchmod]).
+                   file_fchmod, spawn, waited, file_readdir]).
 -define(DEPTH, 3).
 -define(PATH_MAX, 4096).
 
@@ -124,7 +124,18 @@ requests() ->
      {file, access, binary:copy(<<"a">>, ?PATH_MAX), 7, nofollow}, {file, chmod, <<"f">>, 8#7777, nofollow},
      {file, chmod, <<"/">>, 0, follow}, {file, truncate, <<"f">>, 16#7fffffffffffffff},
      {file, truncate, <<"f">>, 0}, {file, fsync, 16#ffff}, {file, ftruncate, 0, 16#7fffffffffffffff},
-     {file, fchmod, 3, 8#7777}].
+     {file, fchmod, 3, 8#7777},
+     {spawn, <<"/bin/cat">>, spawn_start()},
+     {spawn, binary:copy(<<"c">>, ?PATH_MAX), (spawn_start())#{argv => [], env => [], fds => []}},
+     {waited, 2, 1}, {waited, 16#7fffffff, 16#ffffffff},
+     {file, readdir, 6, 0, 1, 0}, {file, readdir, 16#ffff, 16#7fffffffffffffff, 65536, 15}].
+
+%% A spawn's start: every kind of spawn descriptor, a dup naming an earlier one.
+spawn_start() ->
+    #{argv => [<<"cat">>, <<"-n">>], env => [<<"HOME=/">>], cwd => <<"/home/u">>,
+      sigmask => [sigint], sigignore => [sigpipe], umask => 8#022,
+      fds => [{0, {pipe, {2, 3}}}, {1, {dup, 0}}, {2, {open, 7}},
+              {4, {socketpair, {3, 1}, {4, 1}}}, {8, null}, {1023, {open, 16#ffff}}]}.
 
 %% A reply of each case of each request's reply, with the request it answers; pipe's
 %% ends are the start value's fds 3 and 2.
@@ -142,6 +153,9 @@ replies() ->
      {file_stat, {ok, #{mode => 8#40755}}}, {file_stat, {error, enoent}}, {file_access, ok},
      {file_access, {error, eacces}}, {file_chmod, {error, erofs}}, {file_truncate, {error, eisdir}},
      {file_fsync, ok}, {file_ftruncate, {error, einval}}, {file_fchmod, ok},
+     {spawn, {ok, 2}}, {spawn, {ok, 16#7fffffff}}, {spawn, {error, eperm}}, {spawn, {error, eagain}},
+     {waited, ok}, {file_readdir, {ok, 0}}, {file_readdir, {ok, 65536}},
+     {file_readdir, {error, eoverflow}},
      {file_getattr, {ok, #{mode => 16#ffff, nlink => 16#ffffffff, size => 16#7fffffffffffffff,
                            atime => -16#8000000000000000, atime_nsec => 999999999,
                            mtime => 16#7fffffffffffffff, ctime => 0}}}].
@@ -232,7 +246,8 @@ notices() ->
 reports() ->
     [{pipe_writer, 1, 2, 3, 101, 102, 16384, 103, open}, {pipe_writer_gone, 1, 2, 3},
      {pipe_reader, 1, 2, 63, 101, gone}, {pipe_reader_gone, 1, 2, 0}, {pipe_lost, 1, 2},
-     pipe_server_lost].
+     pipe_server_lost, {exit, 1, 2, {exited, 0}}, {exit, 16#ffffffff, 16#7fffffff, {exited, 255}},
+     {exit, 3, 4, {signaled, sigkill}}, {signal, sigint, 1}, {signal, sigusr1, 16#7fffffff}].
 
 %% Term with one subterm, at a random depth, replaced by a random term, or a map's key
 %% removed or added.

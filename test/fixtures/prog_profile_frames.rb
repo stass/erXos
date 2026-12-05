@@ -221,6 +221,24 @@ module ProgProfileFrames
     end
   end
 
+  # A spawn's start map with every kind of a spawn's descriptor, a dup naming fd 0.
+  def self.spawn_start
+    pairs = { argv: list([binary('cat')]), env: NIL, cwd: binary('/'), sigmask: NIL,
+              sigignore: list([atom('sigpipe')]), umask: small(18),
+              fds: list([tuple(small(0), tuple(atom('pipe'), tuple(small(2), small(3)))),
+                         tuple(small(1), tuple(atom('dup'), small(0))),
+                         tuple(small(2), tuple(atom('open'), int(0xffff))),
+                         tuple(small(3), tuple(atom('socketpair'), tuple(small(3), small(1)), tuple(small(4), small(1)))),
+                         tuple(small(4), atom('null'))]) }
+    map(pairs.map { |key, value| [atom(key.to_s), value] })
+  end
+
+  # A request {erx_prog, 1, Slot, Value} and a reply on a busy slot, as seeds.
+  def self.slotted(name, frame, slot, value, busy: nil)
+    Seed.new(name: name, frame: frame, bytes: frame(tuple(atom('erx_prog'), small(1), small(slot), value)),
+             verdict: 'accept', busy: busy)
+  end
+
   SEEDS = [Seed.new(name: 'pipes', frame: 'start', bytes: start(BASE_PAIRS.merge(fds: pipes)), verdict: 'accept'),
            Seed.new(name: 'request', frame: 'request',
                     bytes: frame(tuple(atom('erx_prog'), small(1), small(0), atom('ok'))),
@@ -256,5 +274,16 @@ module ProgProfileFrames
                                                    atom('open'))],
                                   ['reader-gone', tuple(atom('pipe_reader_gone'), small(1), small(2), small(0))],
                                   ['lost', tuple(atom('pipe_lost'), small(1), small(2))],
-                                  ['server-lost', atom('pipe_server_lost')]])].freeze
+                                  ['server-lost', atom('pipe_server_lost')],
+                                  ['exit', tuple(atom('exit'), small(1), small(2), tuple(atom('exited'), small(255)))],
+                                  ['exit-signaled', tuple(atom('exit'), int(0x7fff_ffff), small(3),
+                                                          tuple(atom('signaled'), atom('sigkill')))],
+                                  ['signal', tuple(atom('signal'), atom('sigusr1'), small(1))]]),
+           slotted('request-spawn', 'request', 0, tuple(atom('spawn'), binary('/bin/cat'), spawn_start)),
+           slotted('request-waited', 'request', 1, tuple(atom('waited'), small(2), small(1))),
+           slotted('request-readdir', 'request', 2,
+                   tuple(atom('file'), atom('readdir'), small(7), small(0), int(65_536), small(15))),
+           slotted('reply-spawn-ok', 'reply', 3, tuple(atom('ok'), small(2)), busy: '3:spawn'),
+           slotted('reply-waited', 'reply', 4, atom('ok'), busy: '4:waited'),
+           slotted('reply-readdir-ok', 'reply', 5, tuple(atom('ok'), int(65_536)), busy: '5:file_readdir')].freeze
 end

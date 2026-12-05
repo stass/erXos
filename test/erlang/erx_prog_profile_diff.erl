@@ -19,7 +19,8 @@
 %% frame: its busy slots as SLOT:CASE pairs joined by commas, or "-") and Dir/expected
 %% (accept, or REASON KIND for a single-rule mutation).
 corpus([Dir]) ->
-    Cases = valid() ++ pipe_valid() ++ request_valid() ++ mutations() ++ pipe_mutations() ++ request_mutations(),
+    Cases = valid() ++ pipe_valid() ++ request_valid() ++ child_valid() ++ mutations() ++ pipe_mutations() ++
+            request_mutations() ++ child_mutations(),
     Lines = lists:map(fun encode/1, Cases),
     ok = file:write_file(filename:join(Dir, "requests"),
                          [[atom_to_list(Frame), " full ", busy_word(Frame, Busy), hex(Bytes), "\n"]
@@ -363,6 +364,85 @@ request_valid() ->
      reply(pipe_enomem, pipe, 9, {error, enomem}),
      {to_program_report, {frame, to_program, ?BUSY, Report}, "accept"},
      {to_program_reply, {frame, to_program, ?BUSY, Reply}, "accept"}].
+
+%% The busy slots of the child and readdir replies: slot 3 holds a spawn, slot 5 a
+%% waited and slot 6 a readdir.
+-define(BUSY_CHILD, #{3 => spawn, 5 => waited, 6 => file_readdir}).
+
+%% A spawn's start whose descriptors name the requester's ends and opens.
+spawn_start() ->
+    #{argv => [], env => [], cwd => <<"/">>, sigmask => [], sigignore => [], umask => 0, fds => []}.
+
+%% spawn, waited and readdir with their replies, and the exit and signal reports.
+child_valid() ->
+    Every = [{0, {pipe, {1, 1}}}, {1, {dup, 0}}, {2, {open, 16#ffff}}, {3, {socketpair, {2, 1}, {3, 2}}},
+             {4, null}, {1023, {dup, 2}}],
+    Max = 16#7fffffff,
+    [request(spawn_least, 0, {spawn, <<>>, spawn_start()}),
+     request(spawn_every_descriptor, 15,
+             {spawn, binary:copy(<<"p">>, 4096),
+              (spawn_start())#{argv => [<<"cat">>], env => [<<"A=1">>], cwd => <<"/home/u">>,
+                               sigmask => [sigint, sigterm], sigignore => [sigpipe], umask => 8#777,
+                               fds => Every}}),
+     request(waited_least, 1, {waited, 2, 1}),
+     request(waited_max, 1, {waited, Max, 16#ffffffff}),
+     request(readdir_least, 2, {file, readdir, 0, 0, 1, 0}),
+     request(readdir_max, 2, {file, readdir, 16#ffff, ?OFF_MAX, 65536, 15}),
+     child_reply(spawn_ok, spawn, 3, {ok, 2}),
+     child_reply(spawn_ok_max, spawn, 3, {ok, Max}),
+     child_reply(spawn_eperm, spawn, 3, {error, eperm}),
+     child_reply(waited_ok, waited, 5, ok),
+     child_reply(readdir_end, file_readdir, 6, {ok, 0}),
+     child_reply(readdir_full, file_readdir, 6, {ok, 65536}),
+     child_reply(readdir_eoverflow, file_readdir, 6, {error, eoverflow}),
+     report(exit_least, {exit, 1, 2, {exited, 0}}),
+     report(exit_max, {exit, 16#ffffffff, Max, {exited, 255}}),
+     report(exit_signaled, {exit, 2, 3, {signaled, sigkill}}),
+     report(signal_session, {signal, sigint, 1}),
+     report(signal_max, {signal, sigrtmax, Max})].
+
+child_reply(Name, Request, Slot, Value) ->
+    {ok, Frame} = erx_prog_grammar:build_reply(Request, Slot, Value),
+    {Name, {frame, reply, ?BUSY_CHILD, Frame}, "accept"}.
+
+%% One mutation for each rule of the child requests, their replies and reports.
+child_mutations() ->
+    S = spawn_start(),
+    Spawn = fun(Start) -> {frame, request, {erx_prog, 1, 0, {spawn, <<"/bin/cat">>, Start}}} end,
+    Reply = fun(Slot, Value) -> {frame, reply, ?BUSY_CHILD, {erx_prog, 1, Slot, Value}} end,
+    Report = fun(Value) -> {frame, report, {erx_prog, 1, Value}} end,
+    [{spawn_path_nul, {frame, request, {erx_prog, 1, 0, {spawn, <<"a", 0>>, S}}}, "text file_path"},
+     {spawn_path_long, {frame, request, {erx_prog, 1, 0, {spawn, binary:copy(<<"a">>, 4097), S}}},
+      "length file_path"},
+     {spawn_start_pid, Spawn(S#{pid => 2}), "key spawn_start"},
+     {spawn_start_spawn, Spawn(S#{spawn => true}), "key spawn_start"},
+     {spawn_start_no_fds, Spawn(maps:remove(fds, S)), "key spawn_start"},
+     {spawn_cwd_relative, Spawn(S#{cwd => <<"a">>}), "text cwd"},
+     {spawn_fds_out_of_order, Spawn(S#{fds => [{1, null}, {0, null}]}), "order spawn_fds"},
+     {spawn_fds_past_max, Spawn(S#{fds => [{N, null} || N <- lists:seq(0, 1024)]}), "length spawn_fds"},
+     {spawn_fd_past, Spawn(S#{fds => [{1024, null}]}), "range fd"},
+     {spawn_dup_of_absent, Spawn(S#{fds => [{0, {dup, 1}}]}), "refers spawn_dup_target"},
+     {spawn_dup_of_dup, Spawn(S#{fds => [{0, null}, {1, {dup, 0}}, {2, {dup, 1}}]}), "refers spawn_dup_target"},
+     {spawn_startup_descriptor, Spawn(S#{fds => [{0, {file, 7, read}}]}), "no_case spawn_descriptor"},
+     {spawn_pipe_end_zero, Spawn(S#{fds => [{0, {pipe, {0, 1}}}]}), "range pipe_id"},
+     {spawn_open_past, Spawn(S#{fds => [{0, {open, 16#10000}}]}), "range open"},
+     {spawn_reply_pid_one, Reply(3, {ok, 1}), "range process_id"},
+     {spawn_reply_ok, Reply(3, ok), "no_case spawn_reply"},
+     {waited_count_zero, {frame, request, {erx_prog, 1, 0, {waited, 2, 0}}}, "range state_count"},
+     {waited_count_past, {frame, request, {erx_prog, 1, 0, {waited, 2, 1 bsl 32}}}, "range state_count"},
+     {waited_pid_one, {frame, request, {erx_prog, 1, 0, {waited, 1, 1}}}, "range process_id"},
+     {waited_reply_error, Reply(5, {error, esrch}), "no_case waited_reply"},
+     {readdir_offset_negative, {frame, request, {erx_prog, 1, 0, {file, readdir, 0, -1, 1, 0}}},
+      "range file_offset"},
+     {readdir_count_zero, {frame, request, {erx_prog, 1, 0, {file, readdir, 0, 0, 0, 0}}}, "range io_count"},
+     {readdir_slot_past, {frame, request, {erx_prog, 1, 0, {file, readdir, 0, 0, 1, 16}}}, "range data_slot"},
+     {readdir_reply_past, Reply(6, {ok, 65537}), "range io_done"},
+     {exit_count_zero, Report({exit, 0, 2, {exited, 0}}), "range state_count"},
+     {exit_status_past, Report({exit, 1, 2, {exited, 256}}), "range exit_code"},
+     {exit_signal_unknown, Report({exit, 1, 2, {signaled, sigfoo}}), "range signal"},
+     {exit_status_bare, Report({exit, 1, 2, 0}), "shape child_status"},
+     {signal_sender_zero, Report({signal, sigint, 0}), "range sender_id"},
+     {signal_number, Report({signal, 2, 1}), "shape signal"}].
 
 request(Name, Slot, Value) ->
     {ok, Frame} = erx_prog_grammar:build_request(Slot, Value),

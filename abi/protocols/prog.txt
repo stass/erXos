@@ -67,6 +67,24 @@
 #   device's as an ino_t, a dev_t and a dev_t (st_ino, st_dev, st_rdev). The handler answers EOVERFLOW for a server's
 #   value past its field, as FreeBSD's freebsd11_stat answers an nlink past
 #   its old nlink_t (docs/design-programs.md, "Descriptors and files").
+# * A readdir names a directory's open, the offset of the entry the listing
+#   resumes after, 0 at its start, as an off_t, and a count and a slot as a
+#   read does. Its reply's count is the bytes of 9P2000.L's packed entries
+#   the handler wrote to the slot, 0 at the end of the directory; liberx
+#   reads each entry's offset from those bytes, so the reply carries no
+#   other (docs/design-programs.md, "Descriptors and files").
+# * A child's count of state changes, N of waited and of an exit report, is
+#   a u32 from 1 (docs/design-programs.md, "The program protocol"); an exit
+#   status is 0 to 255.
+# * A spawn's start is the startup message's map less what the session
+#   fills in: the requester's pid, ppid, pgid, its right to start commands,
+#   its data area and the image (docs/design-programs.md, "Starting a
+#   program", step 1). Each of its descriptors names an end or an open the
+#   requester holds, and a dup another descriptor of the same start; the
+#   handler checks the ends and opens against the requester's table.
+# * A signal report's sender is a program's pid, or 1 for the session. That
+#   it never names sigkill or sigstop, which the handler carries out itself,
+#   no grammar here states; the signal is one of the signal table's names.
 # * data_slot's bound is prog_data_slots_max - 1, written out, since a
 #   bound here names a limit or a number and no sum of them.
 #
@@ -187,6 +205,10 @@ protocol erx_prog
   integer time_nsec u32 in 0 999999999
   time file_time
   identity file_identity
+  integer state_count u32 in 1 0xffffffff
+  integer exit_code u8 in 0 255
+  integer sender_id u32 in 1 @prog_pid_max
+  integer spawn_dup_target u16 in 0 1023 refers spawn_fds
   total args @prog_args_max
   text arg max @prog_args_max utf8 refuse nul sum args
   text env_var max @prog_args_max utf8 refuse nul assign sum args
@@ -253,6 +275,35 @@ protocol erx_prog
     field data_area data_area
     field fds fds
     optional image image
+  # spawn's start (docs/design-programs.md, "The program protocol"): each
+  # descriptor names a pipe end, a socketpair's read and write ends or an
+  # open of the requester's table, another descriptor of the start, or none.
+  union spawn_descriptor
+    case pipe pipe_end
+    case socketpair pipe_end pipe_end
+    case open open
+    case dup spawn_dup_target
+    case null
+  tuple spawn_fd_entry fd spawn_descriptor
+  list spawn_fds spawn_fd_entry max @prog_fds_max ascending
+  map spawn_start
+    field argv argv
+    field env env
+    field cwd cwd
+    field sigmask signals
+    field sigignore signals
+    field umask umask
+    field fds spawn_fds
+  union spawn_reply
+    case ok process_id
+    case error errno
+  union waited_reply
+    case ok
+  # A child's end as its parent's wait sees it (docs/design-programs.md,
+  # "A program's end").
+  union child_status
+    case exited exit_code
+    case signaled signal
   # pipe's Flags, and its reply: the program's two new ends, each a
   # descriptor naming values in the program's table (docs/design-pipes.md,
   # "Making a pipe").
@@ -323,6 +374,12 @@ protocol erx_prog
     reply kill_reply
     case probe process_id
     reply probe_reply
+    # Start a command at Path with Start (docs/design-programs.md,
+    # "Starting a program"); waited marks child Pid's state N taken.
+    case spawn file_path spawn_start
+    reply spawn_reply
+    case waited process_id state_count
+    reply waited_reply
     # The file requests (docs/design-programs.md, "Descriptors and files"):
     # 9P2000.L's operations, each a case of its own after the atom file, a
     # path in place of a walked fid and the program's open in place of an
@@ -343,6 +400,10 @@ protocol erx_prog
     reply getattr_reply
     case file =clunk open
     reply clunk_reply
+    # 9P2000.L's readdir of a directory's open, its entries packed into the
+    # slot as 9P2000.L packs them.
+    case file =readdir open file_offset io_count data_slot
+    reply io_reply
     # The path calls: 9P2000.L's mkdir, unlinkat, renameat and getattr,
     # each naming paths in place of a directory's fid and a name.
     case file =mkdir file_path file_mode
@@ -380,6 +441,8 @@ protocol erx_prog
     case closed pipe_id end_id
     case drained pipe_id end_id wend
   union report
+    case exit state_count process_id child_status
+    case signal signal sender_id
     case pipe_writer pipe_id end_id wend cap cap lane_size cap end_state
     case pipe_writer_gone pipe_id end_id wend
     case pipe_reader pipe_id end_id rix cap end_state

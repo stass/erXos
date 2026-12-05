@@ -91,14 +91,24 @@ module ProgProfileMutations
     ['request', t(:file, :ftruncate, 0, 7)], ['request', t(:file, :fchmod, 0, 0o600)],
     ['request', t(:file, :renameat, 'a', 'b')], ['request', t(:file, :stat, 'l', :nofollow)],
     ['reply', :ok, '3:file_mkdir'], ['reply', t(:error, :enotempty), '3:file_unlinkat'],
-    ['reply', t(:ok, { mode: 0o40755 }), '3:file_stat']
+    ['reply', t(:ok, { mode: 0o40755 }), '3:file_stat'],
+    ['request', t(:spawn, '/bin/cat', { argv: %w[cat -n], env: ['HOME=/'], cwd: '/home/u', sigmask: %i[sigint],
+                                        sigignore: %i[sigpipe], umask: 0o22,
+                                        fds: [t(0, t(:pipe, t(2, 3))), t(1, t(:dup, 0)), t(2, t(:open, 7)),
+                                              t(3, t(:socketpair, t(3, 1), t(4, 1))), t(4, :null)] })],
+    ['request', t(:waited, 2, 1)], ['request', t(:file, :readdir, 7, 0, 65_536, 15)],
+    ['reply', t(:ok, 2), '3:spawn'], ['reply', t(:error, :eagain), '3:spawn'], ['reply', :ok, '3:waited'],
+    ['reply', t(:ok, 0), '3:file_readdir'], ['reply', t(:error, :eoverflow), '3:file_readdir'],
+    ['report', t(:exit, 1, 2, t(:exited, 255))], ['report', t(:exit, 2, 3, t(:signaled, :sigkill))],
+    ['report', t(:signal, :sigint, 1)]
   ].freeze
 
   module_function
 
   # The mutations of protocol (the erx_prog model of Erx::ABI), and the rules skipped.
-  # One generator walks each base; the start base alone carries the refers and total
-  # rules, and the first base of each frame gives that frame's truncation.
+  # One generator walks each base; a base that holds a refers rule's list and kind, or a
+  # text a total sums, carries that rule, and the first base of each frame gives that
+  # frame's truncation.
   def from(protocol)
     generators = BASES.map { |frame, base, busy| Generator.new(protocol, frame: frame, base: base, busy: busy) }
     held = generators.flat_map(&:kinds_held).uniq
@@ -106,7 +116,7 @@ module ProgProfileMutations
       Generator::Skip.new(why: "#{kind}: no base holds a value of it")
     end
     results = [*generators.flat_map(&:kind_results),
-               *generators.select { |generator| generator.frame == 'start' }.flat_map(&:refers_and_totals),
+               *generators.flat_map(&:refers_and_totals),
                *generators.uniq(&:frame).flat_map(&:wire_faults), *unreached].uniq
     mutations, skips = results.partition { |result| result.is_a?(Mutation) }
     [mutations, unreached_rules(mutations, skips)]
@@ -177,10 +187,13 @@ module ProgProfileMutations
     # A Mutation, or a Skip, for each rule of each kind the base holds, and the unique rule.
     def kind_results = [*kinds_held.flat_map { |kind| kind_mutations(kind) }, *unique]
 
-    # refers: a key its list lacks; each total: the last text summed into it grown until
-    # the sum is one past its maximum.
+    # refers: a key its list lacks, for each rule whose list and kind the base holds; each
+    # total the base sums a text into: the last such text grown until the sum is one past
+    # its maximum.
     def refers_and_totals
-      [*@protocol.fetch(:refers).map { |rule| refers(rule) }, *@protocol.fetch(:totals).keys.map { |name| total(name) }]
+      refers = @protocol.fetch(:refers).select { |rule| place(rule.fetch(:list)) && place(rule.fetch(:kind)) }
+      totals = @protocol.fetch(:totals).keys.select { |name| @places.any? { |item| @kinds.dig(item.kind, :sum) == name } }
+      [*refers.map { |rule| refers(rule) }, *totals.map { |name| total(name) }]
     end
 
     # Bytes no term of the wire grammar: the frame cut short by a byte.
