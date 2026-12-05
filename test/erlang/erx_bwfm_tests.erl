@@ -511,7 +511,7 @@ conversation_runs_to_the_description_test_() ->
                        <<"join_pref">> := <<4, 2, 8, 1, 1, 2, 0, 0>>}, Sets),
         Mask = maps:get(<<"event_msgs">>, Sets),
         ?assertEqual(18, byte_size(Mask)),
-        ?assertEqual([3, 5, 7, 11, 16, 25, 54, 69], [N || N <- lists:seq(0, 143), binary:at(Mask, N div 8) band (1 bsl (N rem 8)) =/= 0]),
+        ?assertEqual([0, 3, 5, 6, 7, 11, 12, 16, 25, 54, 69], [N || N <- lists:seq(0, 143), binary:at(Mask, N div 8) band (1 bsl (N rem 8)) =/= 0]),
         ?assert(lists:member({command, ?ERX_BWFM_COMMAND_SET_PM, <<2:32/little>>}, Log)),
         ?assertEqual([<<40:32/little>>, <<40:32/little>>, <<120:32/little>>],
                      [Ms || Command <- [?ERX_BWFM_COMMAND_SET_SCAN_CHANNEL_TIME, ?ERX_BWFM_COMMAND_SET_SCAN_UNASSOC_TIME,
@@ -540,7 +540,7 @@ a_shared_address_is_replaced_and_sae_ext_extends_the_mask_test_() ->
              Sets = [{Name, Value} || {set, Name, Value} <- erx_bwfm_fake:log(Card)],
              ?assertEqual({<<"cur_etheraddr">>, <<2, 2, 3, 4, 5, 6>>}, hd(Sets)),
              {_, <<1, 3, 25, 0, Mask:25/binary>>} = lists:keyfind(<<"event_msgs_ext">>, 1, Sets),
-             ?assertEqual([3, 5, 7, 11, 16, 25, 54, 69, 187, 188, 189, 190],
+             ?assertEqual([0, 3, 5, 6, 7, 11, 12, 16, 25, 54, 69, 187, 188, 189, 190],
                           [N || N <- lists:seq(0, 199), binary:at(Mask, N div 8) band (1 bsl (N rem 8)) =/= 0]),
              stop(Chip),
              stop(Host)

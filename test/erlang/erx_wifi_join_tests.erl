@@ -20,7 +20,6 @@
 -define(SPA, <<2, 0, 0, 0, 0, 2>>).
 -define(DEPTH, 5).
 -define(REPLAYS, 3).
--define(SHORT_LINK_MS, 10_000).
 
 %% ---- The exploration ----
 
@@ -137,7 +136,7 @@ prepare(wrong_confirm, #{ref := Ref} = W) -> {{set_keys_confirm, Ref, 1, ok}, W,
 prepare(leave, W) -> {leave, cause(leave, W), genuine};
 prepare(disconnected, #{ref := Ref} = W) -> {{disconnected, Ref, ap, 3}, W, genuine};
 prepare(later_disconnected, #{ref := Ref, now := Now} = W) ->
-    {{disconnected, Ref, ap, 3}, W#{now := Now + ?SHORT_LINK_MS + 1}, genuine};
+    {{disconnected, Ref, ap, 3}, W#{now := Now + ?ERX_WIFI_SHORT_LINK_MS + 1}, genuine};
 prepare(early_deadline, #{ref := Ref, join := Join, now := Now} = W) ->
     {{deadline, Ref}, W#{now := max(Now, erx_wifi_join:deadline(Join) - 1)}, genuine};
 prepare(deadline, #{ref := Ref, join := Join, now := Now} = W) ->
@@ -331,7 +330,7 @@ effect(_Other, _Event, W) ->
 %% "How a join ends", restated from what the station did rather than from its state.
 expected_class(#{cause := Cause}, _Now) when Cause =:= leave; Cause =:= unavailable -> none;
 expected_class(#{opened := Opened}, Now) when Opened =/= none ->
-    case Now - Opened < ?SHORT_LINK_MS of true -> bss; false -> none end;
+    case Now - Opened < ?ERX_WIFI_SHORT_LINK_MS of true -> bss; false -> none end;
 expected_class(#{sae_accepted := true}, _Now) -> bss;
 expected_class(#{sae_tested := true}, _Now) -> secret;
 expected_class(#{message_2 := Sent, proved := false}, _Now) when Sent > 0 -> secret;
@@ -619,3 +618,32 @@ no_key_is_derived_by_the_machine_test() ->
     ?assertEqual([], [Import || {erx_wpa_kdf, F, _} = Import <- Imports, F =/= mic, F =/= check_mic, F =/= unwrap]),
     ?assertEqual([], [Import || {crypto, _, _} = Import <- Imports]).
 
+
+%% Each end leaves the BSS with its 802.11 reason (abi/formats/ieee80211.txt): leaving
+%% for the lifecycle's leave, the handshake's timeout for its deadline, unspecified for
+%% an association request whose elements are not the station's and for a connect's
+%% deadline; an open join's confirmation carries `not_requested` and opens the port.
+leave_names_its_802_11_reason_test() ->
+    Ref = make_ref(),
+    Ctx = #{now => 0, random => <<0:256>>},
+    Join = fun(Akm, Rsn) ->
+                   Elements = #{rsn => Rsn, rsnxe => none},
+                   Request = #{candidate => #{bss => #{bssid => <<1, 2, 3, 4, 5, 6>>, ssid => <<"n">>},
+                                              akm => Akm, pmf => none},
+                               address => <<2, 0, 0, 0, 0, 1>>, own => Elements, scan => Elements},
+                   element(1, erx_wifi_join:step(erx_wifi_join:new(), {join, Ref, Request}, Ctx))
+           end,
+    Reason = fun(J, Event, Now) ->
+                     {_, Actions} = erx_wifi_join:step(J, Event, Ctx#{now := Now}),
+                     [R] = [R || {chip, {disconnect, _, R}} <- Actions],
+                     R
+             end,
+    Open = Join(none, none),
+    ?assertEqual(auth_leave, Reason(Open, leave, 0)),
+    ?assertEqual(unspecified, Reason(Open, {deadline, Ref}, ?ERX_WIFI_CONNECT_MS)),
+    ?assertMatch({_, [{chip, {port, Ref, open}}]},
+                 erx_wifi_join:step(Open, {connect_confirm, Ref, {ok, not_requested}}, Ctx)),
+    Psk = Join(psk, <<"rsn">>),
+    ?assertEqual(unspecified, Reason(Psk, {connect_confirm, Ref, {ok, #{rsn => <<"other">>, rsnxe => none}}}, 0)),
+    {Keys, []} = erx_wifi_join:step(Psk, {connect_confirm, Ref, {ok, #{rsn => <<"rsn">>, rsnxe => none}}}, Ctx),
+    ?assertEqual(handshake_timeout, Reason(Keys, {deadline, Ref}, 10_000)).

@@ -46,7 +46,7 @@ group key handshake", in their order.
 -type kind() :: join | leave | connect_confirm | auth_request | auth_frame | auth_tx | key | eapol
               | set_keys_confirm | disconnected | deadline.
 -type elements() :: erx_wifi_mlme:elements().
--type slot() :: pairwise | {gtk, 0..3} | {igtk, 4..5}.
+-type slot() :: erx_wifi_mlme:slot().
 -type held() :: #{key := <<_:128>>, id := non_neg_integer(), confirmed := boolean()}.
 -type ctx() :: #{now := integer(), random := <<_:256>>}.
 -type request() :: #{candidate := erx_wifi_choose:candidate(), address := <<_:48>>,
@@ -474,13 +474,14 @@ finish(Join, Class, Reason, _Ctx) ->
 
 %% The 802.11 reason, a name of ieee80211.txt's `ieee80211_reason`, the station leaves
 %% the BSS with for the way its join ended: leaving for the lifecycle's leave, an invalid
-%% element for a message 3 whose key data has a wrong length, the handshake's timeout for
-%% its deadline, a differing element when the access point's RSN element or the
-%% association request's is not the one expected, and unspecified for any other end.
+%% element for a message 3 or group message 1 whose key data has a wrong length, the
+%% handshake's timeout for its deadline, a differing element when message 3's RSN element
+%% is not the one the access point advertised, and unspecified for any other end, an
+%% association request whose elements are not the station's among them.
 leave_reason(left) -> auth_leave;
 leave_reason(key_length) -> ie_invalid;
 leave_reason({deadline, keys}) -> handshake_timeout;
-leave_reason(Differs) when Differs =:= rsn_element_differs; Differs =:= sent_rsn_differs -> ie_in_4way_differs;
+leave_reason(rsn_element_differs) -> ie_in_4way_differs;
 leave_reason(_Other) -> unspecified.
 
 %% The AKM's suite number in the AKM table of abi/formats/ieee80211.txt.

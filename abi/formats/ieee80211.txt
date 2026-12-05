@@ -201,10 +201,10 @@ enum ieee80211_status u16
   value sae_hash_to_element 126
 # The reason codes the station sends when it leaves a BSS, one for each way a join ends
 # (FreeBSD release/15.1.0 sys/net80211/ieee80211.h, lines 1967-1982): leaving, by the
-# lifecycle's leave; an invalid element, a message 3 whose key data's length is wrong;
-# the 4-way handshake's deadline met; the RSN element in message 3 not the one the
-# access point advertised, or the association request's not the station's; and
-# unspecified for every other end (docs/design-wifi.md, "How a join ends").
+# lifecycle's leave; an invalid element, a message 3 or group message 1 whose key data's
+# length is wrong; the 4-way handshake's deadline met; the RSN element in message 3 not
+# the one the access point advertised; and unspecified for every other end.
+# erx_wifi_join's leave_reason/1 maps each end once.
 enum ieee80211_reason u16
   value unspecified 1
   value auth_leave 3

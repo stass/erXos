@@ -14,7 +14,7 @@ through the generated codec of `bwfm_event`. The frame is taken only with the
 event ethertype, Broadcom's OUI and the event user subtype, as OpenBSD takes it
 (bwfm.c:2367-2374), and only when the message's data length fits the bytes after
 it; bytes past that length are the frame's padding. Its number must be one of
-the eight events of OpenBSD's station mask (bwfm.c:492-500); any other is
+the eleven events of kind/0 (bwfm.c:492-500; FreeBSD brcmfmac fweh.h:26-38); any other is
 dropped as `unknown`, counted and never acted on.
 
 A record holds the event's kind, status, reason and address, and its data, which

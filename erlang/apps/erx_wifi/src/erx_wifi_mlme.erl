@@ -30,7 +30,7 @@ security fields; `/proc` and ifconfig show the rest.
 
 -export([repeatable/1]).
 -export_type([request/0, indication/0, country/0, spec/0, scan_end/0, bss/0, bssid/0, ssid/0, akm/0, pmf/0,
-              elements/0, sent/0, install/0, reason/0]).
+              elements/0, sent/0, slot/0, install/0, reason/0]).
 
 -doc "A BSS's address.".
 -type bssid() :: <<_:48>>.
@@ -60,7 +60,7 @@ elements as the access point sent them, at most one record's worth.
 -doc "A join's AKM, `none` for an open network.".
 -type akm() :: erx_wifi_elements:akm() | none.
 -doc "A join's protected management frames.".
--type pmf() :: none | capable | required.
+-type pmf() :: erx_wifi_choose:pmf().
 -doc "The station's RSN element and RSNXE, each its bytes or absent.".
 -type elements() :: #{rsn := binary() | none, rsnxe := binary() | none}.
 -doc """
@@ -68,9 +68,10 @@ The elements the firmware put in its association request, or `not_requested` for
 open network's join, which reads none, so "not asked" is told from "asked, nothing sent".
 """.
 -type sent() :: elements() | not_requested.
+-doc "A key slot of the chip: the pairwise key, a GTK by its key id, an IGTK by its key id.".
+-type slot() :: pairwise | {gtk, 0..3} | {igtk, 4..5}.
 -doc "One key to install: its slot, the key and its receive counter.".
--type install() :: #{slot := pairwise | {gtk, 0..3} | {igtk, 4..5}, key := <<_:128>>,
-                     rsc := non_neg_integer()}.
+-type install() :: #{slot := slot(), key := <<_:128>>, rsc := non_neg_integer()}.
 -doc """
 The reason the station leaves a BSS with: a name of abi/formats/ieee80211.txt's
 `ieee80211_reason`, which the chip process sends as its number.
