@@ -62,12 +62,6 @@ static uint64_t free_at[VM_STEPS];
 static uint32_t program_entry;
 static vm_page_t *page;
 
-static int
-handle_close(uint64_t handle)
-{
-	return (erx_cap_close((erx_cap_t){ .raw = handle }));
-}
-
 /* Starts the timed task on cpu, the page mapped at VM_PAGE_ADDR in it; its space's handle. */
 static uint64_t
 timed_start(uint32_t cpu)
