@@ -46,12 +46,15 @@ frame() ->
       (often(pick(maps:keys(?KINDS)), fun() -> pick([1, 139, 187, rand:uniform(1 bsl 32) - 1]) end)):32,
       (rand:bytes(12))/binary, Length:32, (rand:bytes(24))/binary, Data/binary, Pad/binary>>.
 
-%% The BCDC data header: unnamed flag bits refused, then the data offset in words.
+%% The BCDC data header: unnamed flag bits refused, an interface other than wlan0's
+%% (flags2's low four bits), then the data offset in words.
 reference(Bytes) when byte_size(Bytes) < 4 ->
     {drop, bcdc_short};
 reference(<<Flags, Priority, Flags2, _/binary>>) when Flags band 3 =/= 0; Priority band 16#F8 =/= 0;
                                                      Flags2 band 16#F0 =/= 0 ->
     {drop, bcdc_flags};
+reference(<<_, _, Flags2, _/binary>>) when Flags2 band 16#0F =/= 0 ->
+    {drop, bcdc_interface};
 reference(<<_:3/binary, Words, Rest/binary>>) when Words * 4 > byte_size(Rest) ->
     {drop, bcdc_data_offset};
 reference(<<_:3/binary, Words, _:Words/binary-unit:32, Event/binary>>) ->

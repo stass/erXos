@@ -194,6 +194,18 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Bugs by subsystem
 
+* [Medium] WiFi lending, the driver's frames (`erx_bwfm_lend:refused/1`): only the
+  station sends EAPOL, but the check is a deny-list of ethertypes behind 802.1Q tags,
+  so an 802.1ad (`0x88a8`) or `0x9100` tag, or a length-field frame whose LLC/SNAP
+  header carries `0x888e`, still reaches the chip; whether the firmware sends either
+  as EAPOL is unverified. Fix by construction: an allow-list of the ethertypes `wlan0`
+  carries (IPv4, ARP, IPv6), every other frame counted and refused, the same rule on
+  receive so tagged EAPOL and `0x88c7` from the air stop reaching the network domain.
+* [Medium] WiFi chip process, bus inputs (`erx_bwfm.erl`, `hand/2`): the lending's
+  inputs wait in `bus_inputs` and the seam's, the station's EAPOL frames among them,
+  in the carry's `Requests`, and `hand/2` puts the former first. Harmless while a carry
+  can add only a lending `forget`, but the order rests on that; one ordered queue both
+  append to makes it hold by construction.
 * [Low] WiFi seam core (`erx_bwfm_mlme:step/3`): a `scan` while one runs, and the
   requests `port`, `auth_frame` and `auth_result`, have no clause; the station never
   sends a second scan and the chip process routes none of the other three yet, but

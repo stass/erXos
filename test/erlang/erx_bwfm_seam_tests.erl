@@ -101,8 +101,10 @@ the_status_shows_no_key_test_() ->
 %% The connection's EAPOL frames pass both ways through the chip process: one from its
 %% BSS before the confirmation is held and follows it, later ones go to the station
 %% within its credit, the rest counted, and one from another address is counted; the
-%% station's own frame leaves for the BSS from wlan0's address before the key the
-%% station installs after it.
+%% station's own frame leaves for the BSS from wlan0's address. Its order against a
+%% request already queued is the unit cases' (erx_bwfm_mlme_connect_tests's message 4
+%% case, erx_bwfm_bus_tests's frame and request order): here the frame has left before
+%% the station's set_keys arrives.
 the_connections_eapol_passes_both_ways_test_() ->
     station_test(#{}, fun(Card, Chip) ->
         Ap = bssid(9),
