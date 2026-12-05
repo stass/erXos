@@ -194,6 +194,19 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Bugs by subsystem
 
+* [High] WiFi, `ifconfig wlan0 scan` and `ifconfig wlan0 list scan` fail
+  with `list scan: unavailable` on the Pi 4 while `/proc/wifi/scan` lists
+  every BSS: `erx_inspect_worker:present/2` answers `{entries, Path}` with
+  the system domain's own `erx_inspector:entries/2`, whose `served/3` loads
+  `erx_wifi_records` where it does not exist, while `{inspect, Path, _}` of
+  a served path goes to the serving domain's agent. Entries of a served
+  path go to that agent as inspect does, with a worker test over a served
+  listing (`~/erxos-history/pi4/2026-12-04-wifi-scan/`, history commit
+  `87b13c0`).
+* [Low] WiFi, the bring-up counts one `unexpected_event` and the first scan
+  a second, on every boot of the Pi 4; which event it is is not shown.
+  Settled by logging the event's type once on the board.
+
 * [Low] WiFi, the commands the station does not serve are refused twice:
   `erx_wifi_fs:parse/2` answers `enotsup` for `ssid`, `leave`, `names` and
   `reconfigure` by their first word, and the station's catch-all for the
