@@ -20,7 +20,8 @@ selected format if it serves it, and applies the writable rule (writable/4), so 
 call made while it mounts waits for the mount. That decision is reading/2, a
 function of the reads it makes, which newfs_msdos also runs over the sectors of a
 format's plan (docs/design-newfs-msdos.md, "A plan, and the readers' verdict on
-it"). Its outcome is what `sN_mount` and
+it"); a dirty flag with nothing behind it the process then writes clean before it
+mounts the volume (cleaned/3). Its outcome is what `sN_mount` and
 `sN_ro_reason` show:
 
 * `rw`;
@@ -153,7 +154,10 @@ number answers `enfile`.
 %% The largest file FAT holds: 4 GiB less one byte.
 -define(FILE_MAX, 16#ffffffff).
 
--type mount() :: rw
+%% `rw_once_clean` is the rule's answer for a FAT volume whose dirty flag has nothing
+%% behind it: writable once the volume's process has written the flag clean
+%% (cleaned/3), which turns it into `rw` or `{ro, dirty}` before any outcome is shown.
+-type mount() :: rw | rw_once_clean
                | {ro, format | {also, erx_media_probe:name()} | flush | dirty | hard_error | mirror
                       | too_large | tree}
                | {none, format | unknown | {flush, atom()} | {failed, term()}}.
@@ -348,7 +352,7 @@ conditions hold, and before anything is written; Own only once the flush answere
 `ok`.
 """.
 -spec writable(erx_media_probe:name(), [erx_media_probe:name()], fun(() -> ok | {error, term()}),
-               fun(() -> ok | atom() | {none, term()})) -> mount().
+               fun(() -> ok | rw_once_clean | atom() | {none, term()})) -> mount().
 writable(Format, Also, Flush, Own) ->
     case {lists:member(Format, ?WRITTEN), Also} of
         {false, _} -> {ro, format};
@@ -359,6 +363,7 @@ writable(Format, Also, Flush, Own) ->
 flushed(ok, Own) ->
     case Own() of
         ok -> rw;
+        rw_once_clean -> rw_once_clean;
         {none, _} = Refused -> Refused;
         Reason -> {ro, Reason}
     end;
@@ -412,7 +417,8 @@ handle_continue(mount, #{proxy := Proxy, volume := #{length := Length} = Volume}
                       run_max => RunMax,
                       flush => fun() -> erx_media_medium:window(Proxy, flush) end,
                       blocks => erx_media_blocks:source(medium_read(Proxy), Volume, RunMax)},
-            {Outcome, Files} = reading(Reads, Length),
+            {Decided, Files} = reading(Reads, Length),
+            Outcome = cleaned(Decided, Files, Mounting),
             log_mount(Volume, Outcome, erlang:monotonic_time(millisecond) - Started),
             {noreply, serving(Files, Mounting#{outcome => Outcome, mount => Mount})};
         {none, Why} ->
@@ -1038,12 +1044,12 @@ reading(#{read := Read} = Reads, Length) ->
 mounted({error, Why}, _Reads, _Length) ->
     {#{format => unknown, mount => {none, {failed, Why}}}, none};
 mounted({ok, #{format := fat, also := Also, fat := Type}},
-        #{read_run := ReadRun, run_max := RunMax, flush := Flush}, Length)
+        #{read := Read, read_run := ReadRun, run_max := RunMax, flush := Flush}, Length)
   when Type =:= 16; Type =:= 32 ->
     case erx_fat:mount(ReadRun, Length, RunMax) of
         {ok, Fat} ->
             #{type := Mounted, label := Label, serial := Serial} = erx_fat:info(Fat),
-            Mount = writable(fat, Also, Flush, fun() -> owned(Fat) end),
+            Mount = writable(fat, Also, Flush, fun() -> owned(Fat, Read, Length) end),
             {#{format => fat, fat => Mounted, label => Label, serial => Serial, mount => Mount}, served(Mount, Fat)};
         {error, Finding} ->
             {#{format => fat, fat => Type, mount => {none, {failed, Finding}}}, none}
@@ -1080,14 +1086,41 @@ log_mount(#{number := Number}, #{format := Format} = Outcome, _Took) ->
 labelled(none) -> <<>>;
 labelled(Label) -> [<<", label ">>, Label].
 
-%% The writable rule's fourth condition: the volume's flags, then the ownership
-%% check, which runs only on a volume the flags admit and reads it whole, its FAT in
-%% runs as long as the window takes in one request (erx_media_medium:run_sectors/1).
-owned(Fat) ->
-    case erx_fat_alloc:writable(erx_fat:info(Fat)) of
-        {read_only, Reason} -> Reason;
-        ok -> checked(Fat)
+%% The writable rule's fourth condition over the volume Read reads, of Length sectors:
+%% the volume's flags, then the ownership check, which runs only on a volume the flags
+%% admit and reads it whole, its FAT in runs as long as the window takes in one request
+%% (erx_media_medium:run_sectors/1). A volume whose dirty flag is the only flag that
+%% fails is checked in the first-finding mode instead, which runs the ownership check
+%% at its end (docs/design-drives.md, "A dirty flag with nothing behind it"): nothing
+%% behind the flag answers `rw_once_clean`; a finding, a bound or a failed read `dirty`.
+owned(Fat, Read, Length) ->
+    Flags = erx_fat:info(Fat),
+    case {erx_fat_alloc:writable(Flags), erx_fat_alloc:writable(Flags#{clean := true})} of
+        {ok, ok} -> checked(Fat);
+        {{read_only, dirty}, ok} -> behind_the_flag(erx_fat_check:first_finding(Read, Length));
+        {{read_only, Reason}, _} -> Reason
     end.
+
+behind_the_flag(ok) -> rw_once_clean;
+behind_the_flag(_FindingOrRefusal) -> dirty.
+
+%% The read outcome, with a dirty flag that has nothing behind it written clean by the
+%% FAT server's own last steps (erx_fat_alloc:finish/2), `clean_mirrors` and `clean`:
+%% entry 1's clean value in the other FATs first and the first FAT last, each written
+%% and flushed through the window by the plans' one writer (applied/2). The volume then
+%% mounts rw; a read, write or flush that fails leaves it read-only `dirty`, with
+%% nothing more written. Any other outcome is the read one.
+cleaned(#{mount := rw_once_clean} = Outcome, Fat, State) ->
+    try
+        case erx_fat_alloc:finish(erx_fat_alloc:new(erx_fat:layout(Fat)), clean) of
+            {ok, Plan, finished} -> applied(Plan, State);
+            {error, Why} -> failed(Why)
+        end,
+        Outcome#{mount := rw}
+    catch throw:{?MODULE, failed, _Why} -> Outcome#{mount := {ro, dirty}}
+    end;
+cleaned(Outcome, _Fat, _State) ->
+    Outcome.
 
 %% The ownership check's outcome, the volume read as it was mounted.
 checked(Fat) ->

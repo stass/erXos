@@ -13,7 +13,9 @@
 %% of the volume, at most ?READS_PER_SECTOR times its count of sectors. Wherever a
 %% repair is answered, it is written to the volume, writing only sectors of the
 %% volume and reading as few as the check may, and a second check finds nothing but
-%% lost chains kept.
+%% lost chains kept. The first-finding mode, run on the volume first within the same
+%% bounds, agrees with the check: `ok` only where the check finds nothing but the
+%% dirty mark, else the check's first other finding, or its fatal finding or refusal.
 
 -module(erx_fat_check_fuzz).
 
@@ -113,21 +115,39 @@ repaired(Sectors, Data) ->
                (Index, _Bytes) ->
                     exit({write_outside, Index})
             end,
+    First = erx_fat_check:first_finding(Read, Sectors),
+    put(reads, 0),
     case erx_fat_check:check(Read, Sectors) of
         {ok, _Findings, Repair} = Answer when Repair =/= none ->
             put(reads, 0),
             ok = erx_fat_check:write(Repair, Read, Write, fun() -> ok end),
             put(reads, 0),
-            {Answer, erx_fat_check:check(Read, Sectors)};
+            {First, Answer, erx_fat_check:check(Read, Sectors)};
         Answer ->
-            {Answer, none}
+            {First, Answer, none}
     end.
 
 %% A check answered as the checker answers, and a second check, after its repair
 %% was written, finding nothing but lost chains kept.
-round_valid({Answer, none}) -> valid(Answer);
-round_valid({Answer, {ok, Again, _}}) -> valid(Answer) andalso [F || F <- Again, not kept(F)] =:= [];
-round_valid({_Answer, _Again}) -> false.
+round_valid({First, Answer, Again}) -> agrees(First, Answer) andalso repaired_valid(Answer, Again).
+
+repaired_valid(Answer, none) -> valid(Answer);
+repaired_valid(Answer, {ok, Again, _}) -> valid(Answer) andalso [F || F <- Again, not kept(F)] =:= [];
+repaired_valid(_Answer, _Again) -> false.
+
+%% The first-finding mode's answer against the check's. A finding ends the mode before
+%% the check would meet a bound, a FAT32 root that starts no chain or a repair that
+%% fails erx_fat:check/1, so the check may answer one of those where the mode found.
+agrees(First, {ok, Findings, _Repair}) ->
+    case {First, [F || F <- Findings, F =/= dirty]} of
+        {ok, []} -> true;
+        {{found, F}, [F | _]} -> true;
+        _ -> false
+    end;
+agrees({found, _F}, {refused, {bound, _}}) -> true;
+agrees({found, _F}, {refused, {not_writable, _}}) -> true;
+agrees({found, _F}, {fatal, root_not_chain}) -> true;
+agrees(First, Answer) -> First =:= Answer.
 
 valid({ok, Findings, _Repair}) -> is_list(Findings) andalso lists:all(fun(F) -> is_binary(erx_fat_check:message(F)) end, Findings);
 valid({fatal, Fatal}) -> is_binary(erx_fat_check:message(Fatal));

@@ -129,6 +129,75 @@ a_dirty_fat_volume_mounts_read_only_test() ->
         logger:remove_handler(?MODULE)
     end.
 
+%% A dirty flag with nothing behind it (docs/design-drives.md, "The writable rule"): a
+%% FAT32 stick pulled without eject, its flag set in both FATs as the FAT server's own
+%% dirty plan sets it and nothing else wrong. The check at mount finds nothing but the
+%% mark, so the volume's process writes entry 1 clean through the window, the second
+%% FAT first and the first FAT last, each write flushed, and mounts rw; the medium is
+%% then the clean image again.
+a_dirty_flag_with_nothing_behind_it_is_cleared_at_mount_test() ->
+    Clean = image("fat32.img"),
+    {Dirty, [First, Copy]} = fat32_entries(Clean, 1, fun dirty32/1),
+    Window = erx_ram_window:ram(Dirty, infinity),
+    {_Sup, {none, [{_, Volume}], 0}} = through(Window),
+    ?assertMatch(#{fat := 32, mount := rw}, erx_media_volume:outcome(Volume)),
+    #{medium := Medium, log := Log} = erx_ram_window:final(Window),
+    ?assertEqual([flush, {write, Copy, 1}, flush, {write, First, 1}, flush], Log),
+    ?assert(Medium =:= Clean).
+
+%% The flag with a fault behind it, a lost chain at the volume's last cluster, as a
+%% stick cut while a file grew leaves it: the check finds the chain, so the volume
+%% mounts read-only dirty and nothing is written.
+a_dirty_flag_with_a_lost_chain_behind_it_stays_read_only_test() ->
+    Clean = image("fat32.img"),
+    #{clusters := Clusters} = layout(Clean),
+    {Lost, _} = fat32_entries(Clean, Clusters + 1, fun(0) -> 16#0fffffff end),
+    {Damaged, _} = fat32_entries(Lost, 1, fun dirty32/1),
+    Window = erx_ram_window:ram(Damaged, infinity),
+    {_Sup, {none, [{_, Volume}], 0}} = through(Window),
+    ?assertMatch(#{mount := {ro, dirty}}, erx_media_volume:outcome(Volume)),
+    #{medium := Medium, log := Log} = erx_ram_window:final(Window),
+    ?assertEqual([flush], Log),
+    ?assert(Medium =:= Damaged).
+
+%% A dirty volume that the rule makes read-only before its state is read, here for a
+%% medium that cannot flush, is never written, its flag left as it was.
+a_dirty_volume_read_only_for_another_reason_is_not_written_test() ->
+    {Dirty, _} = fat32_entries(image("fat32.img"), 1, fun dirty32/1),
+    Window = erx_ram_window:start(Dirty, #{flush => {error, enotsup}}),
+    {_Sup, {none, [{_, Volume}], 0}} = through(Window),
+    ?assertMatch(#{mount := {ro, flush}}, erx_media_volume:outcome(Volume)),
+    #{medium := Medium, log := Log} = erx_ram_window:final(Window),
+    ?assertEqual([flush], Log),
+    ?assert(Medium =:= Dirty).
+
+%% A clearing whose write fails leaves the volume read-only dirty, serving its files.
+a_failed_clearing_leaves_the_volume_read_only_dirty_test() ->
+    {Dirty, _} = fat32_entries(image("fat32.img"), 1, fun dirty32/1),
+    {_Sup, {none, [{_, Volume}], 0}} = through(proxy(Dirty, ok)),
+    ?assertMatch(#{mount := {ro, dirty}}, erx_media_volume:outcome(Volume)),
+    ?assertMatch({ok, dir, _}, erx_media_volume:root(Volume)).
+
+%% Image's FAT layout, as erx_fat admits it.
+layout(Image) ->
+    {ok, Fat} = erx_fat:admission(fun(N) -> {ok, binary:part(Image, N * ?SECTOR, ?SECTOR)} end, sectors(Image)),
+    erx_fat:layout(Fat).
+
+%% The FAT32 Image with Cluster's entry changed by Update in every FAT, and the sector
+%% of that entry in each FAT, the first FAT's first.
+fat32_entries(Image, Cluster, Update) ->
+    #{type := 32, fat_start := FatStart, fats := Fats, fat_sectors := FatSectors} = layout(Image),
+    {Index, Offset} = erx_fat_alloc:entry_place(32, Cluster),
+    Sectors = [FatStart + Copy * FatSectors + Index || Copy <- lists:seq(0, Fats - 1)],
+    {lists:foldl(fun(Sector, Bytes) ->
+                         At = Sector * ?SECTOR + Offset,
+                         <<Before:At/binary, Old:32/little, After/binary>> = Bytes,
+                         <<Before/binary, (Update(Old)):32/little, After/binary>>
+                 end, Image, Sectors), Sectors}.
+
+%% A FAT32 entry 1 with its clean bit cleared.
+dirty32(Entry) -> Entry band bnot 16#08000000.
+
 %% A volume whose format is not served, or none, has no files, and no flush is sent.
 a_volume_not_served_has_no_mount_test() ->
     Exfat = proxy(<<0:24, "EXFAT   ", 0:((?SECTOR * 64) - 11)/unit:8>>, ok),

@@ -349,13 +349,18 @@ removal_cut(Base, Cut) ->
     _ = try removal(Pid) catch error:_Ended -> cut end,
     receive {'EXIT', Pid, _} -> ok after 0 -> finish(Pid) end,
     {Medium, _, _} = ram_final(Proxy),
-    Again = volume(ram(Medium, infinity), Medium),
+    Window = ram(Medium, infinity),
+    Again = volume(Window, Medium),
     ?assertEqual({Cut, []}, {Cut, unreadable(Again)}),
-    case maps:get(mount, erx_media_volume:outcome(Again)) of
-        rw -> ?assertMatch({Cut, {0, _}}, {Cut, erx_fat_alloc_tests:verify(Medium)});
-        Mount -> ?assertEqual({Cut, {ro, dirty}}, {Cut, Mount})
-    end,
-    finish(Again).
+    Mount = maps:get(mount, erx_media_volume:outcome(Again)),
+    finish(Again),
+    %% A cut that left the dirty flag with nothing behind it mounts rw, the mount having
+    %% written the flag clean, so the medium verified is the one the mount leaves.
+    {Mounted, _, _} = ram_final(Window),
+    case Mount of
+        rw -> ?assertMatch({Cut, {0, _}}, {Cut, erx_fat_alloc_tests:verify(Mounted)});
+        _ -> ?assertEqual({Cut, {ro, dirty}}, {Cut, Mount})
+    end.
 
 %% Directory Dir's entries on the FAT volume Pid, each name, kind and path, read a page
 %% at a time from offset 0 as the media tree reads them, or the volume's refusal.

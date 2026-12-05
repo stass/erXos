@@ -24,6 +24,9 @@ It writes nothing, and every byte it reads is untrusted input.
 * **The view.** Each finding is decided as if every earlier repair were made:
   every chain the checker ends is held as the FAT entry it writes, and every read
   of a FAT entry goes through those, so a later decision sees the earlier ones.
+* **The first-finding mode** (first_finding/2), the check a dirty volume's mount
+  runs: the same order, ended by its first finding other than the dirty mark, so it
+  holds no findings and no edits.
 * **Walks end.** Phase 1 ends one of every two chains that link to one cluster, and
   a repair only ever writes an end of chain, so no cluster is linked to twice; a
   walk starts only at a cluster nothing links to, so it never meets a cluster twice
@@ -48,10 +51,10 @@ It writes nothing, and every byte it reads is untrusted input.
 Names in paths are FreeBSD's: a long name's UTF-16 code units shown by their low
 byte, `?` for one beyond Latin-1, or else the short name as `NAME.EXT`. They are the
 medium's bytes, which the report escapes. Each answer leaves through one throw,
-`{erx_fat_check, Answer}`, caught at check/2.
+`{erx_fat_check, Answer}`, caught at check/2 or first_finding/2.
 """.
 
--export([check/2, write/4, message/1]).
+-export([check/2, first_finding/2, write/4, message/1]).
 -export_type([result/0, finding/0, fatal/0, refusal/0, repair/0]).
 
 -include("erx_fat_entry.hrl").
@@ -133,7 +136,8 @@ medium's bytes, which the report escapes. Each answer leaves through one throw,
 %% has walked; reached holds every cluster a walk kept in its chain. held counts the
 %% directories' bytes, findings' bytes theirs. lost_dir is the first cluster of the
 %% root's LOST.DIR; lost_slots its free slots and names the numbers its entries are
-%% named, read when the first lost chain is named.
+%% named, read when the first lost chain is named. mode is `first` in the first-finding
+%% mode (first_finding/2), in which a finding other than the dirty mark ends the check.
 -record(st, {read :: read_sector(),
              fat :: erx_fat:fat(),
              type :: 16 | 32,
@@ -158,7 +162,8 @@ medium's bytes, which the report escapes. Each answer leaves through one throw,
              fsinfo = none :: none | {non_neg_integer(), non_neg_integer()},
              copies = [] :: [pos_integer()],
              tails = [] :: [pos_integer()],
-             dirty = false :: boolean()}).
+             dirty = false :: boolean(),
+             mode = all :: all | first}).
 
 %% A directory on the walk's path: its first cluster (0 for FAT16's root), its name
 %% (root for the root), the subdirectory it was found as (none for the root), and
@@ -178,11 +183,26 @@ a volume the repair would leave failing erx_fat:check/1 as Why.
 """.
 -spec check(read_sector(), non_neg_integer()) -> result().
 check(Read, Sectors) ->
-    try examined(Read, Sectors)
+    try examined(Read, Sectors, all)
     catch throw:{?MODULE, Answer} -> Answer
     end.
 
-examined(Read, Sectors) ->
+-doc """
+The first-finding mode (docs/design-fsck-fat.md, "Clearing the flag at mount"): the
+check of check/2 in the same order, ended by its first finding other than the dirty
+mark, `{found, Finding}`; `ok` when there is none and erx_fat:check/1 passes over
+the volume, the dirty mark being then all there is to repair. It holds no findings
+and no edits. A fatal finding or a refusal met before any finding is answered as
+check/2 answers it; one check/2 meets only after a finding this mode never reaches.
+""".
+-spec first_finding(read_sector(), non_neg_integer()) -> ok | {found, finding()} | {fatal, fatal()} | {refused, refusal()}.
+first_finding(Read, Sectors) ->
+    try examined(Read, Sectors, first) of
+        {ok, [], none} -> ok
+    catch throw:{?MODULE, Answer} -> Answer
+    end.
+
+examined(Read, Sectors, Mode) ->
     Fat = admitted(erx_fat:admission(Read, Sectors)),
     #{type := Type, fat_start := FirstFat, fats := Fats, fat_sectors := FatSectors, clusters := Clusters,
       fsinfo := FsInfo} = erx_fat:layout(Fat),
@@ -192,7 +212,7 @@ examined(Read, Sectors) ->
     Clusters =< erx_fat:checked_clusters_max() orelse answer({refused, {bound, clusters}}),
     St = #st{read = Read, fat = Fat, type = Type, clusters = Clusters, cluster_bytes = ClusterBytes,
              first_fat = FirstFat, fats = Fats, fat_sectors = FatSectors,
-             cleared = cluster_set(Clusters), reached = cluster_set(Clusters)},
+             cleared = cluster_set(Clusters), reached = cluster_set(Clusters), mode = Mode},
     Phases = [fun(S) -> fsinfo_signature(S, FsInfo) end,
               fun(S) -> fat_header(S, Media) end,
               fun fat_pass/1,
@@ -949,6 +969,8 @@ fsinfo_hints(St = #st{fsinfo = {Hint, Next}, free = Free, clusters = Clusters}) 
 copies(St = #st{copies = Copies}) ->
     lists:foldl(fun(Copy, S) -> finding(S, {fat_copy_differs, Copy}) end, St, lists:sort(Copies)).
 
+%% The dirty mark, a finding but in the first-finding mode, which looks behind it.
+dirty(St = #st{mode = first}) -> St;
 dirty(St = #st{dirty = Dirty}) -> found_if(Dirty, dirty, St).
 
 %% ---------------------------------------------------------------------------
@@ -1032,6 +1054,8 @@ size_set(St, {Sector, Offset}, Size) -> edit(St, preparation, {Sector, Offset + 
 
 emptied(St, Place) -> size_set(first_set(St, preparation, Place, 0), Place, 0).
 
+%% erx-seed: fat-check-first-finding-passed
+finding(#st{mode = first}, Finding) -> answer({found, Finding});
 finding(St = #st{findings = Findings, finding_bytes = Bytes}, Finding) ->
     Total = Bytes + ?ITEM_BYTES + lists:sum([byte_size(Text) || Text <- tuple_list(Finding), is_binary(Text)]),
     Total =< ?HELD_BYTES_MAX orelse answer({refused, {bound, findings}}),

@@ -26,9 +26,13 @@ namespace only; the media domain mounts the stick's volumes itself, and
 ([design-drives.md](../design-drives.md#placing-a-volume)).
 
 A volume that mounts read-only names why on its `sN_ro_reason` line.
-`the FAT's dirty flag is set` says the volume may hold a change half
-made, as when a stick is pulled or the machine stops without an
-`eject`. `fsck_fat -n /media/raw/disk0/s1.data` lists what is wrong
+A stick pulled or a machine stopped without an `eject` leaves the FAT's
+dirty flag set. When the flag is all that is wrong, the mount checks
+the volume, writes the flag clean and mounts it `rw`
+([design-drives.md](../design-drives.md#the-writable-rule)).
+`the FAT's dirty flag is set` says the mount could not clear it: the
+check found more behind the flag, such as a change half made, or the
+volume could not be checked or written. `fsck_fat -n /media/raw/disk0/s1.data` lists what is wrong
 and writes nothing; `fsck_fat -y /media/raw/disk0/s1.data` repairs it,
 after which the volume mounts `rw`
 ([design-fsck-fat.md](../design-fsck-fat.md#options)).

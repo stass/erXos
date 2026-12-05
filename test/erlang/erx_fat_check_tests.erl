@@ -178,6 +178,26 @@ each_finding_test_() ->
                    end}
      || {Description, Type, Damage, Expected} <- cases()].
 
+%% The first-finding mode answers each case's first finding but the dirty mark, `ok`
+%% where the dirty mark is all there is, and a fatal finding or a refusal as the check
+%% answers it.
+first_finding_mode_test_() ->
+    Volumes = volumes(),
+    [{Description, fun() ->
+                           V = Damage(maps:get(Type, Volumes)),
+                           ?assertEqual(first_of(Expected(maps:get(Type, Volumes))),
+                                        erx_fat_check:first_finding(erx_fat_damage:read(V), erx_fat_damage:sectors(V)))
+                   end}
+     || {Description, Type, Damage, Expected} <- cases()].
+
+first_of({ok, Findings}) ->
+    case [F || F <- Findings, F =/= dirty] of
+        [] -> ok;
+        [F | _] -> {found, F}
+    end;
+first_of(Answer) ->
+    Answer.
+
 %% A clean volume has no finding, and the FAT server's own check agrees.
 clean_volumes_have_no_finding_test() ->
     maps:foreach(fun(_Type, V) ->
