@@ -87,7 +87,7 @@ class FuzzSeedTest < Minitest::Test
       clean = Erx::FuzzSeed.prove(seeds: [SEED], sources: paths, passes: /rounds ok/) do |planted|
         planted.empty? ? ["\xff fuzz: 9 rounds ok\n", Status.new(true)] : ["\xfe{over_share, 3}\n", Status.new(false)]
       end
-      assert_equal "� fuzz: 9 rounds ok\n", clean
+      assert_equal "\uFFFD fuzz: 9 rounds ok\n", clean
     end
   end
 
