@@ -2441,7 +2441,7 @@ once and stays narrowed whatever happens to its record:
   handshake. While the holder answers `unavailable` the station's own
   mark holds.
 * **Across restarts.** A restart of the WiFi domain loses the station's
-  marks, not the holder's: the names it reads at its start carry every
+  marks, not the holder's: the names it reads before its first choice carry every
   mark the holder recorded, `pending` ones included. A restart of the
   holder, or of the machine, keeps the `kept` ones.
 
@@ -2543,9 +2543,10 @@ against `erx_wpa_arith` over the vectors of
 [Verification](#verification), as every replacement of a stopgap does.
 
 **The names.** The station keeps the holder's last answer and gives it
-to the choice. It asks `names` at its start, before each choice, at
-`names` and at `reconfigure`, and takes the entries every `mark`
-answers. While the holder answers `unavailable` the names are
+to the choice. It asks `names` before each choice and at `ctl`'s
+`names`, and takes the entries every `mark` answers. A start, through the
+radio coming up, and a `reconfigure` each lead to a choice, which reads them, so
+neither needs a read of its own. While the holder answers `unavailable` the names are
 `unavailable`, never an empty list, so every protected network and
 every SSID that no block names reads `keys_unavailable`, and no open
 network is admitted but by a statement
@@ -2626,7 +2627,7 @@ station's end ends the file service with it, and so the domain:
 | `leave` | `want` becomes none; the station leaves its network | at once |
 | `country CC` | sets the country and starts the radio ([The country](#the-country)) | when the chip process has started the radio or refused the country |
 | `names` | reads the names again: every secret hold ends, a join the new names no longer admit is left, and an idle station scans and chooses; `wlankey` writes it after each change | when the holder has answered; a holder that answers `unavailable` fails it with `eagain`, since the holder's absence passes as it starts or unlocks, and one that misses its 2 s deadline with `etimedout`; a failed `names` changes nothing |
-| `reconfigure` | reads the configuration and the names again, clears the memory, leaves and chooses afresh | when the file is read; a file the station refuses, or cannot read, fails it with `einval` and changes nothing |
+| `reconfigure` | reads the configuration again, clears the memory, leaves and chooses afresh, the choice reading the names | when the file is read; a file the station refuses, or cannot read, fails it with `einval` and changes nothing |
 
 A malformed command fails the write with `einval`, and a command of the
 table the build does not serve with `enotsup`. The `ssid` commands are
