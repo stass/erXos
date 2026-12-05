@@ -69,7 +69,7 @@ rsn() -> <<48, 20, 1, 0, 0, 16#0f, 16#ac, 4, 1, 0, 0, 16#0f, 16#ac, 4, 1, 0, 0, 
 key_data_reads_the_elements_and_kdes_test() ->
     Data = <<(rsn())/binary, (gtk_kde(1, <<16#77:128>>))/binary, (igtk_kde(4, 9, <<16#88:128>>))/binary,
              221, 6, 16#50, 16#6f, 16#9a, 16#16, 1, 2>>,
-    ?assertEqual({ok, #{rsn => rsn(), rsnxe => none,
+    ?assertEqual({ok, #{rsn => rsn(), rsnxe => none, transition_disable => false,
                         gtk => #{id => 1, tx => true, key => <<16#77:128>>},
                         igtk => #{id => 4, ipn => 9, key => <<16#88:128>>}}},
                  erx_wpa_key:key_data(Data)).
@@ -131,3 +131,36 @@ message_4_and_group_2_carry_no_nonce_or_data_test() ->
     {ok, Group} = erx_wpa_key:decode(erx_wpa_key:build(group_2, ?ERX_IEEE80211_AKM_PSK, ?KCK, #{replay_counter => 9})),
     ?assertMatch(#{pairwise := false, secure := true, mic_present := true, data := <<>>, replay_counter := 9}, Group),
     ?assert(erx_wpa_kdf:check_mic(?ERX_IEEE80211_AKM_PSK, ?KCK, erx_wpa_key:mic_input(Group), maps:get(mic, Group))).
+
+%% A body that goes on after its key data: the frame is the whole body, not the
+%% Ethernet padding after it, and the MIC covers the bytes after the key data too, as
+%% an access point computes it over the whole body.
+the_mic_covers_the_whole_body_test() ->
+    Short = eapol(16#010a, 0, 3, <<0:256>>, <<0:64>>, <<0:128>>, <<1, 2, 3>>),
+    <<V, T, Length:16, Body/binary>> = Short,
+    Unsigned = <<V, T, (Length + 2):16, Body/binary, 9, 9>>,
+    Mic = erx_wpa_kdf:mic(?ERX_IEEE80211_AKM_PSK, ?KCK, Unsigned),
+    <<Head:81/binary, 0:128, Tail/binary>> = Unsigned,
+    Signed = <<Head/binary, Mic/binary, Tail/binary>>,
+    {ok, Key} = erx_wpa_key:decode(<<Signed/binary, 0, 0, 0>>),
+    ?assertEqual(<<1, 2, 3>>, maps:get(data, Key)),
+    ?assertEqual(Signed, maps:get(frame, Key)),
+    ?assertEqual(Unsigned, erx_wpa_key:mic_input(Key)),
+    ?assert(erx_wpa_kdf:check_mic(?ERX_IEEE80211_AKM_PSK, ?KCK, erx_wpa_key:mic_input(Key), Mic)).
+
+td_kde(Bits) -> <<221, (4 + byte_size(Bits)), 16#50, 16#6f, 16#9a, 16#20, Bits/binary>>.
+
+%% The Transition Disable KDE: bit 0 of its first byte, WPA3-Personal, whatever the
+%% other bits and bytes, from any one of several; a KDE without its byte of bits is
+%% skipped.
+key_data_reads_transition_disable_test_() ->
+    Gtk = gtk_kde(1, <<1:128>>),
+    [?_assertMatch({ok, #{transition_disable := true, gtk := #{id := 1}}},
+                   erx_wpa_key:key_data(<<Gtk/binary, (td_kde(<<1>>))/binary>>)),
+     ?_assertMatch({ok, #{transition_disable := true}}, erx_wpa_key:key_data(td_kde(<<16#ff, 0>>))),
+     ?_assertMatch({ok, #{transition_disable := false}}, erx_wpa_key:key_data(td_kde(<<16#fe>>))),
+     ?_assertMatch({ok, #{transition_disable := false}}, erx_wpa_key:key_data(td_kde(<<0, 1>>))),
+     ?_assertMatch({ok, #{transition_disable := false}}, erx_wpa_key:key_data(Gtk)),
+     ?_assertMatch({ok, #{transition_disable := false}}, erx_wpa_key:key_data(td_kde(<<>>))),
+     ?_assertMatch({ok, #{transition_disable := true}},
+                   erx_wpa_key:key_data(<<(td_kde(<<0>>))/binary, (td_kde(<<1>>))/binary>>))].

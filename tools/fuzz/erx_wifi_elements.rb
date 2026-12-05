@@ -13,11 +13,13 @@ require_relative '../lib/erx/fuzz_warm'
 # The fuzz target of erx_wifi_elements, the walker of information elements
 # (test/erlang/erx_wifi_elements_fuzz.erl; docs/design-wifi.md, "Untrusted input",
 # fuzz_wifi_elements): mutated elements from a hostile access point fail with an
-# error, never a crash. Compiled from source with every module it calls
-# (Erx::FuzzWarm.closure) and run on stock's emulator (ERX_ERL and ERX_ERLC, the
-# oracle's). It runs the walker as it is, then, for each seeded fault, with the fault
-# planted at its erx-seed marker: the element's length by the bytes that remain, or a
-# suite count by the RSN element, dropped, which the target must find as a crash.
+# error, never a crash, and the station's RSN element reads back as built. Compiled
+# from source with every module it calls (Erx::FuzzWarm.closure) and run on stock's
+# emulator (ERX_ERL and ERX_ERLC, the oracle's). It runs the walker as it is, then,
+# for each seeded fault, with the fault planted at its erx-seed marker: the element's
+# length by the bytes that remain, or a suite count by the RSN element, dropped, which
+# the target must find as a crash, and offered PMF built as required's bit alone,
+# which the round trip of the station's RSN element must find.
 module ErxWifiElementsFuzz
   ROOT = File.expand_path('../..', __dir__)
   TARGET = 'erx_wifi_elements_fuzz'
@@ -29,7 +31,11 @@ module ErxWifiElementsFuzz
                             from: ' when Length =< byte_size(Rest) ->', to: ' ->', verdict: '{crash,'),
     Erx::FuzzSeed::Seed.new(name: 'wifi-elements-suite-count',
                             fault: "a suite count by the RSN element dropped",
-                            from: ' when Count * 4 =< byte_size(Bytes) ->', to: ' ->', verdict: '{crash,')
+                            from: ' when Count * 4 =< byte_size(Bytes) ->', to: ' ->', verdict: '{crash,'),
+    Erx::FuzzSeed::Seed.new(name: 'wifi-elements-pmf-bits-swapped',
+                            fault: "offered PMF built as required's bit alone",
+                            from: '?ERX_IEEE80211_RSN_CAP_MFPC;', to: '?ERX_IEEE80211_RSN_CAP_MFPR;',
+                            verdict: 'station_rsn_reads_back')
   ].freeze
 
   module_function
@@ -42,8 +48,8 @@ module ErxWifiElementsFuzz
       fuzz(closure, planted, seed: seed)
     end
     puts output
-    puts "erx_wifi_elements refuses every mutated element list without a crash, " \
-         "and #{SEEDS.size} seeded faults each fail their verdict"
+    puts "erx_wifi_elements refuses every mutated element list without a crash, reads back " \
+         "the station's RSN element, and #{SEEDS.size} seeded faults each fail their verdict"
   end
 
   # In a directory of its own, which also takes the crash dump of a failed round.

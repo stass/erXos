@@ -12,7 +12,7 @@
 # h: sys/dev/sdmmc/if_bwfm_sdio.h, c: sys/dev/sdmmc/if_bwfm_sdio.c,
 # reg: sys/dev/ic/bwfmreg.h, bwfm.c: sys/dev/ic/bwfm.c, bwfmvar.h: sys/dev/ic/bwfmvar.h,
 # at the line cited; and FreeBSD 95719d8's ISC-licensed brcmfmac, sdio.c, chip.c and
-# fwil_types.h, where named so.
+# fwil_types.h, and FreeBSD 15.1.0's cfg80211.c and cfg80211.h, where named so.
 prefix bwfm
 
 # Function 1's registers (h:31-32, 41-44, 67-72): the pull-up control written 0 after
@@ -485,6 +485,53 @@ layout bwfm_ext_join_params wire_le 4 72
   padding 70 2
 limit bwfm_join_scan_type_default u8 0xff
 limit bwfm_command_disassoc u32 52
+
+# A protected join's security variables (reg:167-191): wpa_auth names the AKM, WPA2-PSK
+# or WPA2-PSK-SHA256 (bit 7 or 15), wsec the cipher, AES-CCM (bit 2), and mfp whether
+# management frame protection is offered or required. The station's RSN element goes to
+# the firmware as the variable wpaie (bwfm.c:1985-2060; brcmfmac cfg80211.c:2491).
+limit bwfm_wpa_auth_wpa2_psk u32 0x0080
+limit bwfm_wpa_auth_wpa2_psk_sha256 u32 0x8000
+limit bwfm_wsec_aes u32 0x0004
+limit bwfm_mfp_capable u32 1
+limit bwfm_mfp_required u32 2
+
+# A key, the value of the variable wsec_key (reg:629-650; brcmfmac fwil_types.h:558-575):
+# its index, its length and bytes, the firmware's algorithm, AES-CCM for the TK, GTK and
+# IGTK alike (brcmfmac cfg80211.c:2958-2966), flags, the receive counter with the flag
+# that says it is set, the counter's upper 32 bits in rxiv_hi and its lower 16 in rxiv_lo
+# (cfg80211.c:2919-2934), and the station address of a pairwise key, zero for a group
+# key. brcmfmac sets the primary flag on a key it is given no address for
+# (cfg80211.c:2898-2917). A key of length zero, with the primary flag, deletes the key
+# at its index (bwfm.c:2983-2993; cfg80211.c:2826-2860).
+layout bwfm_wsec_key wire_le 4 164
+  field index u32 0
+  field len u32 4
+  field data u8 8 count 32
+  padding 40 72
+  field algo u32 112
+  field flags u32 116
+  padding 120 12
+  field iv_initialized u32 132
+  padding 136 4
+  field rxiv_hi u32 140
+  field rxiv_lo u16 144
+  padding 146 10
+  field ea u8 156 count 6
+  padding 162 2
+limit bwfm_crypto_algo_aes_ccm u32 4
+limit bwfm_wsec_primary_key u32 0x0002
+
+# What a protected join's association request carried: the variable assoc_info answers
+# the lengths of the request's and the response's elements, and assoc_req_ies the
+# request's elements, each read into a buffer of bwfm_assoc_info_max bytes (brcmfmac
+# cfg80211.h:23, 271-274; cfg80211.c:6494-6531). The lengths are the firmware's words,
+# each checked against bwfm_assoc_info_max and the bytes the read answered before it is
+# used: brcmfmac checks req_len against a larger bound than it reads (cfg80211.c:6514-6531).
+layout bwfm_assoc_info wire_le 4 8
+  field req_len u32 0
+  field resp_len u32 4
+limit bwfm_assoc_info_max u32 512
 
 # An escan_result event's data: the results' header, which states the data's length,
 # their version, the sync id and the count of BSS records that follow (reg:578-583).

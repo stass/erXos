@@ -20,7 +20,7 @@ here, where it is made, and the holder checks lengths and parses nothing.
 -export([sae_commit/3, sae_key/4, ptk/6]).
 -export_type([request/0, answer/0, ptk/0]).
 
--type akm() :: psk | psk_sha256 | sae.
+-type akm() :: erx_abi_enums:ieee80211_akm().
 -type ptk() :: #{kck := <<_:128>>, kek := <<_:128>>, tk := <<_:128>>}.
 -type request() :: {sae_commit, #{ssid := binary(), spa := <<_:48>>, aa := <<_:48>>}}
                  | {sae_key, #{ssid := binary(), scalar := <<_:256>>, element := <<_:512>>,

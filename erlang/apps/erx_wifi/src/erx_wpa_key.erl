@@ -23,20 +23,26 @@ counter's order and its MIC's validity are the station's, which holds the keys.
 
 %% A decoded EAPOL-Key frame: Key Information's fields, the counters, the nonce and
 %% MIC as sent, the key data still as sent (encrypted when `encrypted`), and `frame`,
-%% the frame's bytes through its key data, which the MIC covers.
+%% the EAPOL frame through the end of its body, which the MIC covers whole, bytes
+%% after the key data included, as wpa_supplicant's does (rsn_supp/wpa.c, line 4005).
 -type key() :: #{descriptor_version := 0..7, pairwise := boolean(), install := boolean(), ack := boolean(),
                  mic_present := boolean(), secure := boolean(), error := boolean(),
                  request := boolean(), encrypted := boolean(), key_length := non_neg_integer(),
                  replay_counter := non_neg_integer(), nonce := <<_:256>>, rsc := non_neg_integer(),
                  mic := <<_:128>>, data := binary(), frame := binary()}.
 %% The key data the station uses: the RSN element and RSNXE, each a whole element
-%% with its header, as the scan's are compared byte for byte, and the GTK and IGTK
-%% KDEs, or none of each.
--type key_data() :: #{rsn := binary() | none, rsnxe := binary() | none,
+%% with its header, as the scan's are compared byte for byte, the GTK and IGTK KDEs,
+%% or none of each, and whether a Transition Disable KDE sets its WPA3-Personal bit.
+-type key_data() :: #{rsn := binary() | none, rsnxe := binary() | none, transition_disable := boolean(),
                       gtk := #{id := 0..3, tx := boolean(), key := <<_:128>>} | none,
                       igtk := #{id := 4..5, ipn := non_neg_integer(), key := <<_:128>>} | none}.
 -type error() :: short | version | type | body_length | descriptor | data_length
                | truncated | overrun | {length, atom()} | {duplicate, atom()} | {key_id, igtk}.
+%% What build/4 takes: message 2's fields, and the one field of message 4 and group
+%% message 2, the replay counter of the message each answers.
+-type message_2() :: #{replay_counter := non_neg_integer(), snonce := <<_:256>>, rsn := binary(),
+                       rsnxe := binary() | none, rekey := boolean()}.
+-type reply() :: #{replay_counter := non_neg_integer()}.
 
 -define(EAPOL_HEADER, ?ERX_EAPOL_KEY_OFF_DESCRIPTOR).
 
@@ -65,8 +71,9 @@ fields(Bytes) ->
     require(Descriptor =:= ?ERX_EAPOL_KEY_DESCRIPTOR_RSN, descriptor),
     %% erx-seed: wpa-key-the-key-data-length-s-bound-by-the-eapol
     require(?ERX_EAPOL_KEY_SIZE + DataLength =< ?EAPOL_HEADER + BodyLength, data_length),
-    <<Frame:(?ERX_EAPOL_KEY_SIZE + DataLength)/binary, _/binary>> = Bytes,
-    <<_:?ERX_EAPOL_KEY_SIZE/binary, Data/binary>> = Frame,
+    %% erx-seed: wpa-key-body-checked-short
+    <<Frame:(?EAPOL_HEADER + BodyLength)/binary, _/binary>> = Bytes,
+    <<_:?ERX_EAPOL_KEY_SIZE/binary, Data:DataLength/binary, _/binary>> = Frame,
     #{descriptor_version => Info band ?ERX_WPA_KEY_INFO_VERSION_MASK,
       pairwise => bit(Info, ?ERX_WPA_KEY_INFO_PAIRWISE),
       install => bit(Info, ?ERX_WPA_KEY_INFO_INSTALL),
@@ -80,7 +87,8 @@ fields(Bytes) ->
       mic => Mic, data => Data, frame => Frame}.
 
 -doc """
-The bytes the MIC covers: the frame with its MIC field zero.
+The bytes the MIC covers: the whole frame, its body after the key data included, with
+its MIC field zero.
 """.
 -spec mic_input(key()) -> binary().
 mic_input(#{frame := Frame}) ->
@@ -90,7 +98,10 @@ mic_input(#{frame := Frame}) ->
 -doc """
 Plain key data, as sent or as unwrapped, to the elements the station uses. A KDE of
 another type or OUI is skipped; a GTK or IGTK KDE of a length other than CCMP-128's
-and BIP-CMAC-128's, or a second one, is an error. The padding of encrypted key
+and BIP-CMAC-128's, or a second one, is an error. A Transition Disable KDE, which can
+only narrow what the station admits, is read whatever its length: any one with its
+WPA3-Personal bit set sets `transition_disable`, and one without its byte of bits
+is skipped as a KDE of another type is. The padding of encrypted key
 data, 0xdd then zero bytes, is the sequence's end marker in
 abi/formats/ieee80211.txt, so the walk reads nothing after its start.
 """.
@@ -101,7 +112,8 @@ key_data(Bytes) when is_binary(Bytes) ->
                        {ok, Known} -> Known;
                        {error, Rule} -> throw({malformed, Rule})
                    end,
-        {ok, lists:foldl(fun take/2, #{rsn => none, rsnxe => none, gtk => none, igtk => none}, Elements)}
+        None = #{rsn => none, rsnxe => none, transition_disable => false, gtk => none, igtk => none},
+        {ok, lists:foldl(fun take/2, None, Elements)}
     catch
         throw:{malformed, Broken} -> {error, Broken}
     end.
@@ -121,6 +133,14 @@ take({vendor, <<?ERX_IEEE80211_OUI:24, Type, Kde/binary>>}, Data) when Type =:= 
     #{key_id := Id, ipn := <<Ipn:48/little>>, igtk := Igtk} = erx_abi_packed:decode(erx_wpa_igtk_kde, Kde),
     require(Id >= ?ERX_WPA_IGTK_KEY_ID_MIN andalso Id =< ?ERX_WPA_IGTK_KEY_ID_MAX, {key_id, igtk}),
     Data#{igtk := #{id => Id, ipn => Ipn, key => Igtk}};
+take({vendor, <<?ERX_WFA_OUI:24, Type, Kde/binary>>}, Data)
+  when Type =:= ?ERX_WPA_KDE_TYPE_TRANSITION_DISABLE ->
+    case Kde of
+        %% erx-seed: wpa-key-transition-disable-from-type
+        <<Bits, _/binary>> -> Data#{transition_disable := bit(Bits, ?ERX_WPA_TRANSITION_DISABLE_WPA3_PERSONAL)
+                                                         orelse maps:get(transition_disable, Data)};
+        <<>> -> Data
+    end;
 take({vendor, _Other}, Data) ->
     Data.
 
@@ -134,7 +154,8 @@ installed. Message 4 and group message 2 carry neither nonce nor key data and se
 Secure. Each echoes the replay counter of the message it answers, as wpa_supplicant's
 replies do (rsn_supp/wpa.c, lines 655-690, 2420-2445 and 3140-3170).
 """.
--spec build(message_2 | message_4 | group_2, erx_wpa_kdf:akm(), <<_:128>>, map()) -> binary().
+-spec build(message_2, erx_wpa_kdf:akm(), <<_:128>>, message_2()) -> binary();
+           (message_4 | group_2, erx_wpa_kdf:akm(), <<_:128>>, reply()) -> binary().
 build(message_2, Akm, Kck, #{replay_counter := Counter, snonce := SNonce, rsn := Rsn, rsnxe := Rsnxe,
                              rekey := Rekey}) ->
     Secure = case Rekey of true -> ?ERX_WPA_KEY_INFO_SECURE; false -> 0 end,

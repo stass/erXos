@@ -164,6 +164,17 @@ enum wpa_kde_type u8
   value gtk 1
   value igtk 9
 
+# The Wi-Fi Alliance's Transition Disable KDE in message 3's key data: under the
+# Alliance's OUI, its type, then one byte of bits, of which the station reads bit 0,
+# WPA3-Personal, and ignores the rest (docs/design-wifi.md, "Transition Disable", citing
+# wpa_common.h, lines 155 and 468-471). A KDE of this OUI and type with no byte of bits
+# is skipped. UNVERIFIED: the OUI, the type and the bit have not been checked against a
+# source read for this file; hostapd's message 3 as the oracle (docs/design-wifi.md,
+# "Verification") settles them.
+limit wfa_oui u32 0x506f9a
+limit wpa_kde_type_transition_disable u8 0x20
+limit wpa_transition_disable_wpa3_personal u8 0x01
+
 # A GTK KDE's data after the OUI and type: the key id in bits 0-1 and Tx in bit 2 of
 # its first byte, a reserved byte, then the GTK, 16 bytes for CCMP-128 (wpa_common.h,
 # lines 362-367). An IGTK KDE's: the key id, 4 or 5, the IPN, the little-endian
@@ -274,6 +285,22 @@ enum ieee80211_cipher u8
   value ccmp 4
 limit ieee80211_rsn_cap_mfpr u16 0x0040
 limit ieee80211_rsn_cap_mfpc u16 0x0080
+# The station's own RSN element's body, in the order above with one suite of each kind:
+# the group and pairwise cipher, CCMP-128 alone, as the station's choice admits only that
+# (docs/design-wifi.md, "Choosing a network"), its AKM, and capabilities that carry only
+# MFPC and MFPR, from the candidate's PMF (docs/design-wifi.md, "Joining", the `join`
+# cell). Each suite is the standard's OUI, big-endian, then its type.
+layout erx_ieee80211_rsn_station packed_le 1 20
+  field version u16 0
+  field group_oui u8 2 count 3
+  field group u8 5
+  field pairwise_count u16 6
+  field pairwise_oui u8 8 count 3
+  field pairwise u8 11
+  field akm_count u16 12
+  field akm_oui u8 14 count 3
+  field akm u8 17
+  field capabilities u16 18
 # The RSNXE's first byte: the length of its capabilities less one in bits 0-3, and
 # SAE's hash-to-element in bit 5 (ieee802_11_defs.h, line 632, as docs/design-wifi.md,
 # "SAE and protected management frames", cites it).

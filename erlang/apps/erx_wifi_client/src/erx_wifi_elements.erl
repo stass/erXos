@@ -12,7 +12,8 @@ disagree on where an element ends.
 An element is an id byte, a length byte and that many bytes of body, repeated to the
 end of the bytes. walk/1 lists them all; read/1 parses the two the station's choice
 reads (erx_wifi_choose), the RSN element and the RSNXE, with the ids and fields of
-abi/formats/ieee80211.txt, and leaves every other element as bytes.
+abi/formats/ieee80211.txt, and leaves every other element as bytes. station_rsn/2
+builds the station's own RSN element, which read/1 reads back as it was built.
 
 The bytes are untrusted, so every read is bounded by what remains, and a malformed
 list fails the whole call with a named reason through one route, a `malformed` throw
@@ -30,14 +31,16 @@ caught at each entry; no binary it is handed raises.
 
 -include("generated/erx_abi.hrl").
 
--export([walk/1, read/1]).
--export_type([element/0, akm/0, rsn/0, cipher/0, read/0, error/0]).
+-export([walk/1, read/1, station_rsn/2]).
+-export_type([element/0, akm/0, pmf/0, rsn/0, cipher/0, read/0, error/0]).
 
 %% An element: its id and its body, a sub-binary of the bytes walked, which holds them
 %% all while it is kept.
 -type element() :: {Id :: byte(), Body :: binary()}.
 %% The AKMs the station supports, the members of ieee80211_akm.
--type akm() :: psk | psk_sha256 | sae.
+-type akm() :: erx_abi_enums:ieee80211_akm().
+%% Protected management frames as a join negotiates them: not offered, offered, or required.
+-type pmf() :: none | capable | required.
 %% A suite the station does not know, under any OUI, is `{other, Selector}`: its OUI
 %% and type as one big-endian 32-bit integer.
 -type other() :: {other, 0..16#ffffffff}.
@@ -151,3 +154,25 @@ h2e(<<Capabilities, _/binary>>) ->
     Capabilities band ?ERX_IEEE80211_RSNXE_H2E =/= 0;
 h2e(<<>>) ->
     malformed({rsnxe, truncated}).
+
+-doc """
+The station's own RSN element for an AKM and a PMF, its header included, in the layout
+erx_ieee80211_rsn_station: CCMP-128 as the group and pairwise cipher, the one AKM, and
+MFPC when PMF is offered, with MFPR when it is required.
+""".
+-spec station_rsn(akm(), pmf()) -> binary().
+station_rsn(Akm, Pmf) ->
+    Ccmp = erx_abi_enums:value(ieee80211_cipher, ccmp),
+    Body = erx_abi_packed:encode(erx_ieee80211_rsn_station,
+                                 #{version => ?ERX_IEEE80211_RSN_VERSION,
+                                   group_oui => <<?ERX_IEEE80211_OUI:24>>, group => Ccmp,
+                                   pairwise_count => 1, pairwise_oui => <<?ERX_IEEE80211_OUI:24>>, pairwise => Ccmp,
+                                   akm_count => 1, akm_oui => <<?ERX_IEEE80211_OUI:24>>,
+                                   akm => erx_abi_enums:value(ieee80211_akm, Akm),
+                                   capabilities => pmf_capabilities(Pmf)}),
+    <<?ERX_IEEE80211_EID_RSN, (byte_size(Body)), Body/binary>>.
+
+pmf_capabilities(none) -> 0;
+%% erx-seed: wifi-elements-pmf-bits-swapped
+pmf_capabilities(capable) -> ?ERX_IEEE80211_RSN_CAP_MFPC;
+pmf_capabilities(required) -> ?ERX_IEEE80211_RSN_CAP_MFPC bor ?ERX_IEEE80211_RSN_CAP_MFPR.

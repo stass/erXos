@@ -118,3 +118,19 @@ read_refuses_suite_counts_past_the_rsn_element_test_() ->
 
 read_refuses_a_malformed_walk_before_parsing_test() ->
     ?assertEqual({error, truncated}, erx_wifi_elements:read(<<(ie(244, <<16#20>>))/binary, 48>>)).
+
+%% The station's own RSN element: CCMP-128 as group and pairwise, the one AKM, and
+%% capabilities of MFPC alone when PMF is offered and MFPC with MFPR when required.
+station_rsn_is_the_standards_layout_test_() ->
+    [?_assertEqual(rsn(rsn_body(?CCMP, [?CCMP], [?PSK], <<0, 0>>)), erx_wifi_elements:station_rsn(psk, none)),
+     ?_assertEqual(rsn(rsn_body(?CCMP, [?CCMP], [<<?OUI, 6>>], <<16#80, 0>>)),
+                   erx_wifi_elements:station_rsn(psk_sha256, capable)),
+     ?_assertEqual(rsn(rsn_body(?CCMP, [?CCMP], [?SAE], <<16#c0, 0>>)), erx_wifi_elements:station_rsn(sae, required))].
+
+%% What station_rsn/2 builds, read/1 reads back as the AKM and PMF it was built from.
+station_rsn_reads_back_as_built_test_() ->
+    [?_assertEqual({ok, #{rsn => #{akms => [Akm], pairwise => [ccmp], group => ccmp,
+                                   mfpc => Pmf =/= none, mfpr => Pmf =:= required},
+                          h2e => false}},
+                   erx_wifi_elements:read(erx_wifi_elements:station_rsn(Akm, Pmf)))
+     || Akm <- [psk, psk_sha256, sae], Pmf <- [none, capable, required]].

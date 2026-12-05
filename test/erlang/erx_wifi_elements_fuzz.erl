@@ -7,6 +7,8 @@
 %% lengths rewritten, the bytes cut or extended), through walk/1 and read/1. Each
 %% returns {ok, _} or {error, _} and never raises; an accepted walk's elements are
 %% exactly the bytes given, in order; and read/1 accepts only what walk/1 accepts.
+%% Each round also builds the station's RSN element for a random AKM and PMF, which
+%% read/1 must read back as built.
 -module(erx_wifi_elements_fuzz).
 -export([run/1]).
 
@@ -23,6 +25,10 @@ run([Seed]) ->
     end.
 
 round_of() ->
+    {Akm, Pmf} = {pick([psk, psk_sha256, sae]), pick([none, capable, required])},
+    Built = guarded(station_rsn, fun() -> erx_wifi_elements:station_rsn(Akm, Pmf) end),
+    Expected = #{akms => [Akm], pairwise => [ccmp], group => ccmp, mfpc => Pmf =/= none, mfpr => Pmf =:= required},
+    check(erx_wifi_elements:read(Built) =:= {ok, #{rsn => Expected, h2e => false}}, station_rsn_reads_back, {Akm, Pmf}),
     Bytes = mutate(elements()),
     Walk = guarded(walk, fun() -> erx_wifi_elements:walk(Bytes) end),
     Read = guarded(read, fun() -> erx_wifi_elements:read(Bytes) end),

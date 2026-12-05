@@ -854,19 +854,16 @@ handing call's socket process exit and its connection's, is not yet looked for. 
     (a capture, or one built by hostapd's own code on the host) checked through `decode`,
     `mic_input` and `check_mic`, with a seeded fault; wpa_supplicant 2.12's tarball carries
     no such frame (its hwsim tests are not in it);
-  - `build/4` takes an untyped `map()`: a caller that leaves out a key gets a `function_clause`
-    whose arguments carry the KCK; a map type per message kind lets Dialyzer catch it;
-  - the MIC input ends at the key data, while wpa_supplicant covers the whole EAPOL body
-    (`wpa.c:4005`); a body longer than its key data fails the MIC (safe, but not
-    wpa_supplicant's behavior);
   - whether a second RSN element in message 3 is allowed is checked against the standard (the
     codec refuses it);
-  - the codec reads no Transition Disable KDE (the Wi-Fi Alliance's OUI, `wpa_common.h:155`),
-    so `erx_wifi_join` reports no `{transition_disable, SSID}` ("The 4-way handshake"), and
-    Verification's property and seed for it wait with it;
-  - `erx_wifi_join` takes the station's own RSN element and RSNXE in the `join` request; nothing
-    builds them from the candidate's AKM and PMF yet, which wants the RSN element's layout in
-    `abi/formats/ieee80211.txt`;
+  - `erx_wpa_key:key_data/1` reads the Transition Disable KDE, but `erx_wifi_join` reports no
+    `{transition_disable, SSID}` from it yet ("The 4-way handshake"), and Verification's
+    property and seed for it wait with it. The KDE's OUI (0x506f9a), type (0x20) and bit 0
+    in `abi/formats/ieee80211.txt` are unverified: check them against `wpa_common.h:155,
+    468-471` or a hostapd message 3;
+  - `erx_wifi_join` takes the station's own RSN element and RSNXE in the `join` request;
+    `erx_wifi_elements:station_rsn/2` builds the RSN element from the candidate's AKM and PMF,
+    but nothing calls it yet, and nothing builds the RSNXE;
   - SAE's secret half is not built: the key holder (`erx_wpa_holder` over `erx_wpa_arith`)
     and `wlankey`'s hashed values (`erx_wpa_secret`). `crypto`'s `sae_pt/3`, `sae_commit/5`
     and `sae_key/5` ("OTP's `crypto`: SAE's arithmetic"), which the holder calls, are built
@@ -906,9 +903,9 @@ handing call's socket process exit and its connection's, is not yet looked for. 
     confirmed slots as the port's opening is; the seed that removes `eapol`'s `open` cell
     is caught by liveness, not as an edge never taken, since the edge list is read from
     the seeded table;
-  - hand-copied facts: `-type akm()` repeats the `ieee80211_akm` enum (the generator could
-    emit a type per enum), and the 64- and 48-bit widths of the RSC, IPN and unwrap
-    semiblock are written beside their layout counts.
+  - hand-copied facts: `erx_wpa_kdf`'s integer `-type akm()` repeats the `ieee80211_akm`
+    enum's values (`erx_abi_enums:ieee80211_akm()` gives the names alone), and the 64- and
+    48-bit widths of the RSC, IPN and unwrap semiblock are written beside their layout counts.
 
 * [Low] WiFi station's choice (`erx_wifi_choose`;
   [design-wifi.md](design-wifi.md#choosing-a-network)), left by its first slice:

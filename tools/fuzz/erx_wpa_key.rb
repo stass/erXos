@@ -15,8 +15,9 @@ require_relative '../lib/erx/fuzz_warm'
 # access point fail with an error, never a crash. Compiled from source with the ABI
 # generator's erx_abi_packed and erx_abi_translations, which it writes into build/gen,
 # and run on stock's emulator (ERX_ERL and ERX_ERLC, the oracle's). It runs the codec as
-# it is, then with the key data length's bound by the EAPOL body dropped, which the
-# target must find as a crash.
+# it is, then with each seeded fault of SEEDS: the key data length's bound by the EAPOL
+# body dropped, which the target must find as a crash, and two faults the target must
+# find by the property it names.
 # Each seeded fault is planted at its erx-seed marker; the run of the planted copy
 # must fail with the verdict the fault breaks.
 module ErxWpaKeyFuzz
@@ -27,7 +28,12 @@ module ErxWpaKeyFuzz
   SEEDS = [
     Erx::FuzzSeed::Seed.new(name: 'wpa-key-the-key-data-length-s-bound-by-the-eapol', fault: "the key data length's bound by the EAPOL body dropped",
                             from: 'require(?ERX_EAPOL_KEY_SIZE + DataLength =< ?EAPOL_HEADER + BodyLength, data_length),', to: '',
-                            verdict: '{crash,')
+                            verdict: '{crash,'),
+    Erx::FuzzSeed::Seed.new(name: 'wpa-key-transition-disable-from-type', fault: 'the Transition Disable bit read from the KDE type byte',
+                            from: 'bit(Bits, ', to: 'bit(Type, ', verdict: 'transition_disable_bit'),
+    Erx::FuzzSeed::Seed.new(name: 'wpa-key-body-checked-short', fault: 'a body longer than its key data checked short',
+                            from: '(?EAPOL_HEADER + BodyLength)', to: '(?ERX_EAPOL_KEY_SIZE + DataLength)',
+                            verdict: 'mic_covers_the_body')
   ].freeze
 
   module_function
@@ -38,7 +44,7 @@ module ErxWpaKeyFuzz
     output = Erx::FuzzSeed.prove(seeds: SEEDS, sources: closure.sources, passes: /^fuzz: \d+ rounds ok, \d+ accepted$/) do |planted|
       fuzz(closure, planted, seed: seed)
     end
-    puts "erx_wpa_key refuses every mutated frame and key data without a crash, and finds the dropped bound, and its seeded fault fails its verdict"
+    puts "erx_wpa_key refuses every mutated frame and key data without a crash, and each seeded fault fails its verdict"
   end
 
   # In a directory of its own, which also takes the crash dump of a failed round. The

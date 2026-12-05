@@ -35,7 +35,7 @@ the elements, and this module decides from their values.
 -type bssid() :: erx_wifi_mlme:bssid().
 -type ssid() :: erx_wifi_mlme:ssid().
 -type akm() :: erx_wifi_elements:akm().
--type pmf() :: none | capable | required.
+-type pmf() :: erx_wifi_elements:pmf().
 %% A network block of the configuration, every key filled in: open (`[none]`) or
 %% protected (a non-empty list of AKMs), never both; SAE never with `ieee80211w` 0.
 -type block() :: #{key_mgmt := [none] | [akm(), ...], ieee80211w := 0..2, priority := integer(),
