@@ -708,6 +708,32 @@ handing call's socket process exit and its connection's, is not yet looked for. 
   ping prints nothing where FreeBSD's `pr_pack` prints `NN bytes from X: Destination Host Unreachable`
   and the like. Route an ICMP quote by its `{icmp_echo, inet, Ident}` key to the socket and print it.
 * [Low] cross-domain call admission, written twice (`erx:call_from/3` in `erlang/apps/erx/src/erx.erl`, which erx_facet asks; `erx_net_admit:request/2` in `erlang/apps/erx_net/src/erx_net_admit.erl`, over its own `domain/1`): N12 of [design-network-stack.md](design-network-stack.md#requirements) keeps `erx_net/src` from naming erx, so the network grant cannot ask `erx:call_from/3`, and a change to the rule is two edits. One source needs a choice: the runtime seam (`erx_net_runtime`) answering the check, the operation schema's generator emitting both, or N12 relaxed for this one function.
+* [Medium] network stack, inspection (`erx_net`, `abi/inspection.txt`,
+  [design-network-stack.md](design-network-stack.md)): no inspection path shows a DHCP interface's
+  lease, its routes or its ARP table, and root's session has no netstat, route or arp. Reading them on
+  a board took erl in the system domain evaluating fun-free expressions in the network domain. State
+  the system observes is an inspection path declared in `abi/inspection.txt` and shown at `/proc`:
+  declare one for the network stack's interfaces, leases, routes and neighbours.
+* [Medium] network stack, routing (`erx_dhcp4_core`, design-network-stack.md "Applying"): each DHCP
+  interface installs its own default route at the same metric, so with `genet0` and `wlan0` both up
+  there are two default routes, and the first interface's wins every tie. What a FreeBSD host does
+  with two DHCP interfaces, and whether it prefers one, is unverified: no source in `~/erxos-ref`
+  covers FreeBSD's routing. Read FreeBSD's `dhclient-script` and routing code, then decide whether a
+  second default route is refused, ranked by interface, or kept as is.
+* [Low] WiFi, frame counts (`/proc/wifi`, `erx_bwfm`, the bus and the lender): none counts frames sent
+  or received, only drops, and the firmware's own counters are not read, so that a frame reached the
+  air can only be inferred from the path it shares with the ARP and DHCP frames that the access point
+  answered. Add tx and rx frame counts at the chip, the bus and the lender, declared in
+  `abi/inspection.txt`.
+* [Medium] WiFi on a guest network, board step (the layer-3 ping on a Pi 4 over an open guest
+  network): the station joins, ARP and DHCP work both ways, and the access point answers ARP for the
+  gateway with its own address, yet pings and TCP connects (ports 7, 22, 53, 80, 443) to the gateway
+  get no answer, and neither the stack's nor the chip's drop counters show a loss. The likely cause is
+  the access point blocking the router itself from guests, not erXos. Not shown: that the chip sends
+  unicast data frames, and that the access point forwards wlan0's traffic outward. One of these
+  settles it: another client on the guest network pinging the gateway, a monitor-mode capture, or
+  one allowed public host reached through wlan0 with a host route.
+
 
 ## Security residuals
 

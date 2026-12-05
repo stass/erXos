@@ -558,6 +558,17 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `erx_mf_window_role_name`; only `boot_info_driver.c`'s longest-record check keeps them in step. Take the
   Erlang word from `?ERX_MF_WINDOW_ROLE_MEMBERS`, as `erx_blk_table:role/1` does, and have the ABI
   generator emit each enum member's name as a string macro the bounds can size.
+* [Medium] cross-domain calls, answers that hold a fun (`erpc:call` from the system domain,
+  [design-domains.md](design-domains.md) "The funnel"): an answer whose term holds a fun, a
+  `sys:get_state` of the WiFi chip process in this case, made the system domain end the answering
+  domain with `erx_lane_malformed`, and the WiFi domain restarted. design-domains.md names funs only
+  as node-global objects; it does not say what a frame holding one does. The grammar's "a tag outside
+  the grammar is malformed" ends the connection, which is right for a frame no correct runtime
+  writes, but the answering runtime wrote this one, in answer to the system domain's own request.
+  State the contract for funs in a frame, and have the answering domain's runtime refuse the reply
+  before writing it, as the sender's peer does for a spawn request's options (design-domains.md
+  "The funnel"), so that the caller gets an error and the domain stays up.
+
 
 ## Security residuals
 
