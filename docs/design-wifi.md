@@ -1431,7 +1431,7 @@ firmware does both:
 | Request | The standard's primitive | What `erx_bwfm` does |
 | --- | --- | --- |
 | `{start, Country}` | none: the radio's start | `country`, then `up` ([The country](#the-country)) |
-| `{scan, Ref, Spec}` | MLME-SCAN.request | an escan with a sync id it keeps for `Ref`; `Spec` names the SSIDs to probe for, those of blocks with `scan_ssid`: with none the scan is passive, as OpenBSD's is unless it looks for one network (`bwfm.c:2162-2173`), so the station sends no probe that a block did not ask for; a `Spec` of more than `wifi_networks_max` (16) SSIDs is answered `aborted` at once, with no escan, and counted as `scan_ssids`, so no escan outgrows a control frame |
+| `{scan, Ref, Spec}` | MLME-SCAN.request | an escan with a sync id it keeps for `Ref`; `Spec` names the SSIDs to probe for, those of blocks with `scan_ssid` or, in a scan's second pass, the network an `ssid` command names ([Scanning and the lifecycle](#scanning-and-the-lifecycle)): with none the scan is passive, as OpenBSD's is unless it looks for one network (`bwfm.c:2162-2173`), so the station sends no probe that a block or a command did not ask for; a `Spec` of more than `wifi_networks_max` (16) SSIDs is answered `aborted` at once, with no escan, and counted as `scan_ssids`, so no escan outgrows a control frame |
 | `{connect, Ref, Bss, AKM, PMF, Elements}` | MLME-JOIN, -AUTHENTICATE and -ASSOCIATE.request | of `Elements`, the station's RSN element and RSNXE, the RSN element in `wpaie`, then `wpa_auth`, `wsec`, `auth`, `mfp`, in OpenBSD's order and both drivers' place for `wpaie` (`bwfm.c:2005, 2030-2040`; `cfg80211.c:2491, 2520-2539`); of the rest only vendor-specific elements, which is all brcmfmac hands the firmware as the association request's elements (`cfg80211.c:2494, 4908`; F14), so a PSK join sends none and the RSNXE waits for W5's SAE join; an open join sets `wpaie` empty, as brcmfmac does for every connect without an RSN element (`cfg80211.c:2470-2491`), so no element of an earlier join lingers, and the four to zero; then `join` with the BSS's address and channel, a 20 MHz chanspec of its control channel, so the firmware's join scan does not sweep the band (`bwfm.c:1985-2060`), with brcmfmac's dwell times for a join given its channel, 320 ms active, 400 ms passive and a probe each 20 ms (`cfg80211.c:105-107, 2616-2635`; F28), so an open join is six control requests; a refused setting or `join` fails the connect, with no fallback to `BWFM_C_SET_SSID` such as both drivers keep (`bwfm.c:2053-2063`; `cfg80211.c:2644, 2668`) |
 | `{auth_frame, Ref, Frame}` | an Authentication frame of MLME-AUTHENTICATE, sent by the host | `mgmt_frame`, with a packet id it keeps |
 | `{auth_result, Ref, ok \| failed}` | the host's verdict on external authentication | `auth_status` |
@@ -1932,6 +1932,24 @@ owes the chip process.
   earliest hold of an admitted BSS ends; and otherwise, while `idle`
   with `want` not `none`, every `wifi_scan_min` (1 s) doubling to
   `wifi_scan_max` (60 s) for as long as no scan yields a pick.
+* **A scan probes only for what was asked for.** A probe request
+  carries an SSID on the air, so it names only a network the station
+  was told to look for. A scan's first pass probes for the SSIDs of the
+  blocks with `scan_ssid=1`, and is passive when there are none. When
+  an `ssid` command names a network whose block is the command's own
+  (`ssid NAME open` always, `ssid NAME` when no block of the file names
+  `NAME`), and the first pass neither probed for it nor found a BSS
+  that names it, a second pass probes for that SSID alone: a hidden
+  network, whose beacon carries an empty SSID, answers it. So the
+  station never probes for a network a passive pass sees, sends the
+  name the user typed only when it must, and a block of the file probes
+  as its `scan_ssid` says. The second pass merges into what the first
+  found, its writers wait for it, and the scan ends at its end; a scan
+  has at most two passes, so the backoff paces the probes with the
+  scans, and none starts once a join has the radio. A BSS that names
+  the network, refused or not, is the network found: while one access
+  point of a network beacons its name, its hidden ones are not probed
+  for.
 * **The names are read before every choice**, by the holder's `names`,
   so an entry the administrator gave or forgot takes effect at the next
   choice whether or not `names` was written to `ctl`; the command only
@@ -1941,7 +1959,10 @@ owes the chip process.
   The firmware reports a BSS once for each beacon or probe response it
   hears, and every report spends a unit of credit; the station merges
   them as they come, keeping for each BSSID the whole record of its
-  strongest report, an equal signal keeping the record it has, and never
+  strongest report, an equal signal keeping the record it has, with the
+  SSID another report named where the kept record's is a hidden
+  network's, empty or all zero bytes, as FreeBSD's net80211 lets a
+  report fill an empty SSID (`ieee80211_scan_sta.c:275-277`), and never
   more than `wifi_bss_max` (64) BSSIDs: a new BSSID, with 64 kept, takes
   the place of the weakest when it is stronger and is dropped otherwise,
   and `bss_dropped` counts each BSSID evicted or dropped. So the air
@@ -2641,8 +2662,8 @@ station's end ends the file service with it, and so the domain:
 | Command | Does | Answers |
 | --- | --- | --- |
 | `scan` | starts a scan, or waits for the one in flight | when the scan ends |
-| `ssid NAME` | `want` becomes that network alone, as a block or a secret knows it; its holds are cleared | at once |
-| `ssid NAME open` | `want` becomes the open network `NAME` alone: an open BSS of that SSID is admitted whatever a block or the names say, and nothing else; its holds are cleared | at once |
+| `ssid NAME` | `want` becomes that network alone, as a block or a secret knows it; its holds are cleared; with no block of that name, a scan that misses it probes for it ([Scanning and the lifecycle](#scanning-and-the-lifecycle)) | at once |
+| `ssid NAME open` | `want` becomes the open network `NAME` alone: an open BSS of that SSID is admitted whatever a block or the names say, and nothing else; its holds are cleared; a scan that misses it probes for it | at once |
 | `ssid -` | `want` becomes every known network, FreeBSD's way to clear the SSID (`ifconfig.8:2116-2123`) | at once |
 | `leave` | `want` becomes none; the station leaves its network | at once |
 | `country CC` | sets the country and starts the radio ([The country](#the-country)) | when the chip process has started the radio or refused the country |
@@ -3875,7 +3896,12 @@ code under test ran.
   while starting or up answering `ebusy`; a second `scan` waiting for
   the one in flight, both answered at its end; a `timeout` end replacing
   the table with what was found; a BSS reported twice kept once, as its
-  stronger report, an equal one keeping the first; 1,000 BSSs leaving
+  stronger report, an equal one keeping the first, and the name a
+  probe's answer gave kept over a stronger hidden beacon; a hidden
+  network `ssid NAME open` names probed for after a passive pass
+  misses it, and joined; a visible one joined with no probe sent; a
+  block with `scan_ssid=0` never probed for, under `any` or `ssid NAME`;
+  1,000 BSSs leaving
   the strongest 64, never more than 64 kept while the scan runs, and
   `bss_dropped` counting the rest; the backoff
   doubling from 1 s to 60 s while no scan yields a pick and starting
@@ -3883,7 +3909,10 @@ code under test ran.
   took any; with the names `unavailable`, every protected BSS
   `keys_unavailable` (WF16). Seeded: an unbounded table; the working
   set bounded only at the scan's end; the weakest
-  report kept; a duplicate counted as `bss_dropped`; a scan sent before
+  report kept; a duplicate counted as `bss_dropped`; the command's
+  network probed for whether or not a pass found it; a block of the
+  file probed for as the command's network; a hidden beacon's empty
+  SSID kept over a probe's answer; a scan sent before
   `started`; the backoff not doubling; the credit never returned (the
   chip's flood stops the scans); a hold at the first `secret` end; a
   `names` that keeps the hold; a held BSS joined when nothing else is in range; the mark added

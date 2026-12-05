@@ -26,9 +26,16 @@ One scan is in flight at a time, and only while the join machine is `idle` or `o
 `scan` write during a join answers `ebusy`, and one that finds a scan in flight waits
 for it with the others; all are answered `ok` at its end, however it ended. Each result
 is merged as it comes: per BSSID the whole record of the strongest report is kept, an
-equal signal keeping the one already kept, and never more than `wifi_bss_max` BSSIDs, a
-new one taking the weakest one's place only when it is stronger; `bss_dropped` counts
-each BSSID evicted or dropped.
+equal signal keeping the one already kept, with the SSID another report named where the
+kept one's is empty, and never more than `wifi_bss_max` BSSIDs, a new one taking the
+weakest one's place only when it is stronger; `bss_dropped` counts each BSSID evicted or
+dropped.
+
+A scan probes for the SSIDs of the blocks with `scan_ssid` and, in a second pass, for the
+network an `ssid` command names (erx_wifi_choose:commanded/2) when the first pass neither
+probed for it nor found a BSS that names it, so the station sends no probe that a block
+or a command did not ask for and none for a network a passive pass sees. The second pass
+merges into what the first found, and the scan ends at its end.
 
 A choice follows every scan's end, after the key holder's names are read: the station
 asks them with the action `{names, {choose, BSSs}}`, which the process answers at once
@@ -141,8 +148,12 @@ The radio: up, starting with the country handed to the chip process and the writ
 waiting for its answer, or down with its reason.
 """.
 -type radio() :: up | {starting, country(), [from()]} | {down, down()}.
--doc "A scan in flight: its reference, the writers waiting for its end, the BSSs found.".
--type scan() :: #{ref := reference(), waiters := [from()], found := #{bssid() => bss()}}.
+-doc """
+A scan in flight: its pass, the pass's reference and the SSIDs it probes for, the
+writers waiting for the scan's end, the BSSs found.
+""".
+-type scan() :: #{ref := reference(), pass := first | second, probed := [ssid()], waiters := [from()],
+                  found := #{bssid() => bss()}}.
 -doc """
 The station: the chip's description, the country the firmware took, the radio, `want`,
 the failure memory, the scan in flight, the last choice's table with its verdicts, the
@@ -227,8 +238,8 @@ event({start_refused, Status}, #{radio := {starting, _, Writers}} = State, _Ctx)
 event({scan_result, Ref, Bss}, #{scan := #{ref := Ref, found := Found} = Scan, counts := Counts} = State, _Ctx) ->
     {Kept, Dropped} = keep(Bss, Found),
     {State#{scan := Scan#{found := Kept}, counts := erx_wifi_counts:add(bss_dropped, Dropped, Counts)}, []};
-event({scan_end, Ref, _End}, #{scan := #{ref := Ref, waiters := Waiters, found := Found}} = State, _Ctx) ->
-    {State#{scan := none}, replies(Waiters, ok) ++ [{names, {choose, table(Found)}}]};
+event({scan_end, Ref, _End}, #{scan := #{ref := Ref} = Scan} = State, Ctx) ->
+    pass_ended(Scan, State, Ctx);
 event({names, {choose, Bsss}, Names}, State, Ctx) ->
     chain(State#{names := known(Names)}, [fun(S) -> recheck(S, Ctx) end, fun(S) -> choose(Bsss, S, Ctx) end]);
 event({names, {ctl, From}, unavailable}, State, _Ctx) ->
@@ -364,12 +375,40 @@ configured_country(Country, #{radio := {down, Down}, chip := Chip} = State)
 configured_country(_Country, State) ->
     {State, []}.
 
-%% A scan started with its waiting writers. It probes for the SSID of each configuration
-%% block with `scan_ssid`, so a hidden network answers, and for no other: with none such
-%% it is passive (docs/design-wifi.md, the `scan` row of "The MLME seam").
-scan(#{conf := #{blocks := Blocks}} = State, Waiters, #{ref := Ref}) ->
-    Ssids = lists:sort([Ssid || Ssid := #{scan_ssid := true} <- Blocks]),
-    {State#{scan := #{ref => Ref, waiters => Waiters, found => #{}}}, [{chip, {scan, Ref, #{ssids => Ssids}}}]}.
+%% A scan started with its waiting writers. Its first pass probes for the SSID of each
+%% configuration block with `scan_ssid`, so a hidden network answers, and for no other:
+%% with none such it is passive (docs/design-wifi.md, the `scan` row of "The MLME seam").
+scan(#{conf := #{blocks := Blocks}} = State, Waiters, Ctx) ->
+    pass(first, lists:sort([Ssid || Ssid := #{scan_ssid := true} <- Blocks]), #{waiters => Waiters, found => #{}},
+         State, Ctx).
+
+%% A pass of a scan probing for Ssids, under the step's fresh reference.
+pass(Pass, Ssids, Scan, State, #{ref := Ref}) ->
+    {State#{scan := Scan#{ref => Ref, pass => Pass, probed => Ssids}}, [{chip, {scan, Ref, #{ssids => Ssids}}}]}.
+
+%% A pass's end: the second pass when one is due, otherwise the scan's end, its writers
+%% answered and a choice over what it found.
+pass_ended(#{waiters := Waiters, found := Found} = Scan, State, Ctx) ->
+    case second_pass(Scan, State) of
+        none -> {State#{scan := none}, replies(Waiters, ok) ++ [{names, {choose, table(Found)}}]};
+        Ssid -> pass(second, [Ssid], Scan, State, Ctx)
+    end.
+
+%% The SSID a scan's second pass probes for, or none. It is the network an `ssid` command
+%% names (erx_wifi_choose:commanded/2), when the first pass neither probed for it nor
+%% found a BSS that names it, and the join machine still leaves the radio to a scan. So a
+%% hidden network the user named answers, a visible one is never probed for, and a scan
+%% has at most two passes.
+second_pass(#{pass := first, probed := Probed, found := Found}, #{want := Want, conf := #{blocks := Blocks}} = State) ->
+    Ssid = erx_wifi_choose:commanded(Want, Blocks),
+    Missed = Ssid =/= none andalso not lists:member(Ssid, Probed)
+        andalso not lists:member(Ssid, [Seen || _ := #{ssid := Seen} <- Found]),
+    case Missed andalso scannable(State) of
+        true -> Ssid;
+        false -> none
+    end;
+second_pass(#{pass := second}, _State) ->
+    none.
 
 %% A scan when one is due and may run: the radio up, none in flight, a network wanted,
 %% and the join machine `idle` or `open`.
@@ -458,12 +497,13 @@ known(timeout) -> unavailable;
 known(Names) -> Names.
 
 %% Found with Bss merged in, and how many BSSIDs that dropped: a known BSSID keeps the
-%% stronger report, a new one is kept while there is room and otherwise takes the
-%% weakest one's place when it is stronger.
+%% stronger report, with the SSID another report named where the stronger one's is empty,
+%% a new one is kept while there is room and otherwise takes the weakest one's place when
+%% it is stronger.
 keep(#{bssid := Bssid, signal := Signal} = Bss, Found) ->
     case Found of
-        #{Bssid := #{signal := Kept}} when Signal > Kept -> {Found#{Bssid := Bss}, 0};
-        #{Bssid := _} -> {Found, 0};
+        #{Bssid := #{signal := Kept} = Old} when Signal > Kept -> {Found#{Bssid := named(Bss, Old)}, 0};
+        #{Bssid := Old} -> {Found#{Bssid := named(Old, Bss)}, 0};
         #{} when map_size(Found) < ?ERX_WIFI_BSS_MAX -> {Found#{Bssid => Bss}, 0};
         #{} ->
             case lists:min([{Weak, Id} || Id := #{signal := Weak} <- Found]) of
@@ -471,6 +511,19 @@ keep(#{bssid := Bssid, signal := Signal} = Bss, Found) ->
                 _ -> {Found, 1}
             end
     end.
+
+%% The kept report of a BSSID, named by the other report when its own SSID is a hidden
+%% network's and the other's is not, so the name a probe's answer gave is never lost to
+%% a stronger beacon. FreeBSD's net80211 lets a report fill an empty SSID likewise
+%% (ieee80211_scan_sta.c:275-277); a report here does not say whether it was a beacon.
+named(#{ssid := Own} = Kept, #{ssid := Other}) ->
+    case hidden(Own) andalso not hidden(Other) of
+        true -> Kept#{ssid := Other};
+        false -> Kept
+    end.
+
+%% Whether an SSID is a hidden network's: empty, or every byte of it zero.
+hidden(Ssid) -> Ssid =:= <<0:(bit_size(Ssid))>>.
 
 %% The scan's table, strongest first, then by address.
 table(Found) ->

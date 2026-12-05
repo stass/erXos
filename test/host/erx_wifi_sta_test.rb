@@ -50,7 +50,7 @@ class ErxWifiStaTest < Minitest::Test
              edits: [['when Signal > Kept ->', 'when Signal < Kept ->']],
              failure: failed('a_bss_reported_twice_is_kept_once_as_its_stronger_report')),
     Seed.new(fault: 'a duplicate counted as bss_dropped',
-             edits: [['#{Bssid := _} -> {Found, 0};', '#{Bssid := _} -> {Found, 1};']],
+             edits: [['named(Old, Bss)}, 0};', 'named(Old, Bss)}, 1};']],
              failure: failed('a_bss_reported_twice_is_kept_once_as_its_stronger_report')),
     Seed.new(fault: 'a scan sent before started',
              edits: [['ctl(scan, From, #{radio := up, scan := none} = State, Ctx) ->',
@@ -112,8 +112,8 @@ class ErxWifiStaTest < Minitest::Test
                       'counts := erx_wifi_counts:add(bss_dropped, Dropped, Counts)}, []};']],
              failure: failed('a_bss_reported_twice_is_kept_once_as_its_stronger_report')),
     Seed.new(fault: 'a scan that probes for the blocks without scan_ssid',
-             edits: [['Ssids = lists:sort([Ssid || Ssid := #{scan_ssid := true} <- Blocks]),',
-                      'Ssids = lists:sort([Ssid || Ssid := #{scan_ssid := false} <- Blocks]),']],
+             edits: [['pass(first, lists:sort([Ssid || Ssid := #{scan_ssid := true} <- Blocks]),',
+                      'pass(first, lists:sort([Ssid || Ssid := #{scan_ssid := false} <- Blocks]),']],
              failure: failed('a_scan_probes_for_the_blocks_with_scan_ssid')),
     Seed.new(fault: "a scan's SSID bound below the blocks a configuration holds", file: MLME,
              edits: [['when length(Ssids) > ?ERX_WIFI_NETWORKS_MAX ->', 'when length(Ssids) > ?ERX_WIFI_NETWORKS_MAX - 1 ->']],
@@ -128,7 +128,17 @@ class ErxWifiStaTest < Minitest::Test
              failure: failed('the_station_is_sensitive')),
     Seed.new(fault: 'an SNonce from a predictable source', file: STATION,
              edits: [['fun crypto:strong_rand_bytes/1), timers', 'fun rand:bytes/1), timers']],
-             failure: failed('the_station_is_sensitive'))
+             failure: failed('the_station_is_sensitive')),
+    Seed.new(fault: "the command's network probed for whether or not a pass found it",
+             edits: [['case Missed andalso scannable(State) of', 'case true of']],
+             failure: failed('a_visible_network_a_command_names_is_joined_with_no_probe')),
+    Seed.new(fault: "a block of the file probed for as the command's network", file: CHOOSE,
+             edits: [['commanded({only, Ssid}, Blocks) when not is_map_key(Ssid, Blocks) -> Ssid;',
+                      'commanded({only, Ssid}, _Blocks) -> Ssid;']],
+             failure: failed('a_file_block_without_scan_ssid_is_never_probed')),
+    Seed.new(fault: "a hidden beacon's empty SSID kept over the name a probe's answer gave",
+             edits: [['true -> Kept#{ssid := Other};', 'true -> Kept;']],
+             failure: failed('a_hidden_network_a_command_names_is_probed_after_a_passive_miss_and_joined'))
   ].freeze
 
   def test_eunit_cases_pass

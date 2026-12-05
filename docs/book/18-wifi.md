@@ -273,8 +273,12 @@ failed only to the session that holds the `wifi` tree, root's, and to
 the machine-wide view, so a release build's root reads them too
 ([design-wifi.md, Control and inspection](../design-wifi.md#control-and-inspection)).
 `ifconfig wlan0
-ssid NAME` picks a network, and `ifconfig wlan0` shows the SSID,
-channel and BSSID of the one joined, as FreeBSD does; an SSID with a
+ssid NAME` picks a network; a hidden network, whose beacons carry no
+name, is found by a probe that carries `NAME`, sent only after a
+pass that did not probe for it has missed it, while a block of the configuration file
+probes for its network only when it sets `scan_ssid`, so the station
+puts on the air only names it was told to look for. `ifconfig wlan0`
+shows the SSID, channel and BSSID of the one joined, as FreeBSD does; an SSID with a
 byte outside printable ASCII is shown in hexadecimal, so nothing from
 the air reaches the terminal raw.
 

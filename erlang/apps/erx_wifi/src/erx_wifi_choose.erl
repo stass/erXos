@@ -29,7 +29,7 @@ The BSS records are the scan's, already parsed: the station's chip process reads
 the elements, and this module decides from their values.
 """.
 
--export([choose/1, admit/4, default_block/0]).
+-export([choose/1, admit/4, default_block/0, commanded/2]).
 -export_type([view/0, block/0, bss/0, verdict/0, candidate/0, akm/0, pmf/0, keys/0, want/0, names/0]).
 
 -type ssid() :: erx_wifi_mlme:ssid().
@@ -75,6 +75,19 @@ the access point can.
 -spec default_block() -> block().
 default_block() ->
     #{key_mgmt => [psk, psk_sha256, sae], ieee80211w => 1, priority => 0, scan_ssid => false}.
+
+-doc """
+The network an `ssid` command names when the command's own block stands for it, or
+`none`: `{open, SSID}`'s always, since its block stands whatever the configuration
+says, and `{only, SSID}`'s when no block of the configuration names the SSID. A scan
+probes for it once a pass misses it (docs/design-wifi.md, "Scanning and the
+lifecycle"). A block of the configuration keeps its `scan_ssid` as written, and `any`
+and `none` name no network.
+""".
+-spec commanded(want(), #{ssid() => block()}) -> ssid() | none.
+commanded({open, Ssid}, _Blocks) -> Ssid;
+commanded({only, Ssid}, Blocks) when not is_map_key(Ssid, Blocks) -> Ssid;
+commanded(_Want, _Blocks) -> none.
 
 -doc """
 Every BSS of the view's table with its verdict, in the table's order, and the pick:

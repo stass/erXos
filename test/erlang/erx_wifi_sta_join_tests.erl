@@ -203,6 +203,62 @@ an_open_bss_is_joined_only_on_a_statement_test() ->
     {_, Joined} = scanned(Stated, hd(scans(Stating)), [Stranger], 40),
     ?assertMatch([{_, <<1:48>>}], connects(Joined)).
 
+%% ---- Probes: the SSIDs a scan sends on the air ----
+
+%% The SSIDs each scan of Actions probes for, [] for a passive one.
+probes(Actions) -> [Ssids || {chip, {scan, _, #{ssids := Ssids}}} <- Actions].
+
+%% A hidden network's beacon carries an empty SSID, so a passive pass misses the network
+%% an `ssid` command names; a second pass probes for it, its answer names the BSS, and the
+%% BSS is joined. The beacon, though stronger, does not take the name the answer gave,
+%% whether its SSID is empty or zero bytes.
+a_hidden_network_a_command_names_is_probed_after_a_passive_miss_and_joined_test() ->
+    {Up, Scan} = up(<<"country=DE\n">>),
+    {Idle, _} = scanned(Up, Scan, [], 0),
+    {Stated, Stating} = step(Idle, {ctl, writer(o), {ssid_open, <<"hidden">>}}, 10),
+    ?assertEqual([[]], probes(Stating)),
+    {Missed, Probing} = scanned(Stated, hd(scans(Stating)), [bss(1, -48, <<>>), bss(2, -60, <<"cafe">>)], 20),
+    ?assertEqual([], connects(Probing)),
+    ?assertEqual([[<<"hidden">>]], probes(Probing)),
+    {Joining, Joined} = scanned(Missed, hd(scans(Probing)), [bss(1, -50, <<"hidden">>)], 30),
+    ?assertMatch([{_, <<1:48>>}], connects(Joined)),
+    ?assertEqual([], probes(Joined)),
+    ?assertEqual([<<"hidden">>, <<"cafe">>], [Ssid || {#{ssid := Ssid}, _} <- view(Joining, table)]),
+    %% `ssid NAME` names a network no block names: its probe is the command's too.
+    {Zeroed, _} = scanned(Missed, hd(scans(Probing)), [bss(1, -40, <<0, 0, 0, 0, 0, 0>>), bss(1, -50, <<"hidden">>)], 30),
+    ?assertEqual([<<"hidden">>, <<"cafe">>], [Ssid || {#{ssid := Ssid}, _} <- view(Zeroed, table)]),
+    {Only, Onlying} = step(Idle, {ctl, writer(n), {ssid, <<"secret">>}}, 10),
+    {_, OnlyProbing} = scanned(Only, hd(scans(Onlying)), [bss(1, -48, <<>>)], 20),
+    ?assertEqual([[<<"secret">>]], probes(OnlyProbing)).
+
+%% A network the command names that a passive pass finds is joined with no probe sent,
+%% and a second pass that misses it too ends the scan: the next waits for the backoff.
+a_visible_network_a_command_names_is_joined_with_no_probe_test() ->
+    {Up, Scan} = up(<<"country=DE\n">>),
+    {Idle, _} = scanned(Up, Scan, [], 0),
+    {Stated, Stating} = step(Idle, {ctl, writer(o), {ssid_open, <<"cafe">>}}, 10),
+    {_, Joined} = scanned(Stated, hd(scans(Stating)), [bss(1, -50, <<"cafe">>)], 20),
+    ?assertMatch([{_, <<1:48>>}], connects(Joined)),
+    ?assertEqual([[]], probes(Stating) ++ probes(Joined)),
+    {Missed, Probing} = scanned(Stated, hd(scans(Stating)), [], 20),
+    ?assertEqual([[<<"cafe">>]], probes(Probing)),
+    {_, Ended} = scanned(Missed, hd(scans(Probing)), [], 30),
+    ?assertEqual([], probes(Ended)),
+    ?assertMatch([{timer, scan, _}], [Timer || {timer, scan, _} = Timer <- Ended]).
+
+%% A block of the file probes as its scan_ssid says: with scan_ssid=0 never, whether
+%% every network is wanted or `ssid NAME` names it, however often a pass misses it.
+a_file_block_without_scan_ssid_is_never_probed_test() ->
+    {Up, Scan} = up(?CONF),
+    {Idle, Missing} = scanned(Up, Scan, [bss(1, -48, <<>>)], 0),
+    ?assertEqual([], probes(Missing)),
+    {Named, Naming} = step(Idle, {ctl, writer(n), {ssid, ?HOME}}, 10),
+    {_, Missed} = scanned(Named, hd(scans(Naming)), [bss(1, -48, <<>>)], 20),
+    ?assertEqual([[]], probes(Naming) ++ probes(Missed)),
+    {Due, Scanning} = step(Idle, {deadline, scan}, 1000),
+    {_, Again} = scanned(Due, hd(scans(Scanning)), [], 1000),
+    ?assertEqual([[]], probes(Scanning) ++ probes(Again)).
+
 a_join_the_view_no_longer_admits_is_left_test() ->
     {Open, Join} = open(),
     {Narrowed, Actions} = step(Open, {ctl, writer(w), {ssid, <<"other">>}}, 100),
@@ -271,10 +327,12 @@ every_event_in_every_state_keeps_the_invariants_test() ->
 invariants(Name, Event, Before, After, Actions) ->
     Where = {Name, Event},
     JoinAfter = view(After, join),
-    case scans(Actions) of
-        [] -> ok;
-        [_] -> ?assert(lists:member(JoinAfter, [idle, open]), Where),
-               ?assertEqual(none, maps:get(scan, Before), Where)
+    case {scans(Actions), Event, maps:get(scan, Before)} of
+        {[], _, _} -> ok;
+        %% A scan's second pass starts at its first pass's end, in its place.
+        {[_], {scan_end, Ref, _}, #{ref := Ref}} -> ?assert(lists:member(JoinAfter, [idle, open]), Where);
+        {[_], _, InFlight} -> ?assert(lists:member(JoinAfter, [idle, open]), Where),
+                              ?assertEqual(none, InFlight, Where)
     end,
     %% The radio is the join's while it joins, and an open port looks for nothing better.
     lists:member(JoinAfter, [idle, open]) orelse ?assertEqual(none, maps:get(scan, After), Where),
