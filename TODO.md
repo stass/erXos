@@ -71,9 +71,12 @@ goes to the document of the subsystem its component pointer names.
 
 ## Bugs by subsystem
 
-* [Medium] erXos's 4-CPU `posix` boot (`tools/erx bench posix --systems erxos`, HVF) ends at the
-  first cross-CPU cell, `pipe-rtt`, with `a thread could not be pinned` (`erx_peer_bench.c`'s
-  `pin_to`), so the session records no 4-CPU erXos run; the 1-CPU boot completes.
+* [Low] Fiasco backend affinity (liberx/backend/fiasco/service.c,
+  `erx_fiasco_thread_set_affinity_body`): no test sends a mask naming an online CPU outside
+  the caller's domain's set. function_api's `case_affinity_refused` refuses only CPU 63,
+  past every CPU, which a check against the online CPUs alone also refuses. A case in a
+  test domain whose share is narrower than the board pins the domain-set contract of
+  docs/design-runtime.md, "Affinity".
 * [Medium] Platform records (tools/lib/erx/device_reach.rb, manifest.rb): a device row's
   shape is checked in two places that differ. `DeviceReach` skips a row whose base or size
   is not an address and compares the selector as the string `dt`, while
