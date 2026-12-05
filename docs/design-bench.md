@@ -3490,7 +3490,13 @@ never subtracts from them.
 its pipes and file actions, as a shell would start it, so no shell is
 on either system's path; every command is toybox's applet of that name,
 built from the tree's toybox for each system, so the commands are the
-same code too.
+same code too. erXos's command shell runs Erlang commands under several
+of these names, which is what an erXos user runs; those are a later row
+of their own, and the shell rows run each system's own shell and
+commands ([Decisions](#the-common-benchmarks-rows)). The command set is
+one parameter of the cells, `commands`, and a system whose image holds no
+toybox applets reports these cells, and `spawn-wait` of `true`,
+`unsupported`, naming what is missing.
 
 | Operation | Act and correct result | Profile | erXos runs it |
 | --- | --- | --- | --- |
@@ -4539,12 +4545,6 @@ row reached the handler and the pipe row did not.
 
 ### Open decisions of the program benchmarks
 
-* **Toybox or erXos's own commands in the workloads.** erXos's command
-  shell runs Erlang commands under several of these names, which is what
-  an erXos user runs. Recommendation: toybox on both, so the row is one
-  act; the commands a user meets are a later row of their own. The
-  shell rows are not in question: they run each system's own shell and
-  commands ([Decisions](#the-common-benchmarks-rows)).
 * **The landing matrix.** Recommendation: `posix`, `rate`, `erl` and
   `erl-rate` run in comparison sessions and on demand, never at the
   landing gate, which keeps its three boots; a session's numbers are the

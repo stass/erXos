@@ -263,6 +263,17 @@ document's "residual risks accepted" paragraph.
 
 ## Planned features
 
+* [Medium] The `posix` benchmark's process and workload rows (docs/design-bench.md,
+  "Processes", "Whole workloads"; `bench/peer/erx_peer_bench.c`): the cells are built, but
+  toybox is not in the tree (docs/design.md's tree lists `toybox/`), so no image holds its
+  applets and `spawn-wait` of `true`, `pipeline` and `untar` are `unsupported` everywhere.
+  Still to build: toybox's import; Linux's initramfs and erXos's `posix` image gaining the
+  applets and `BenchCorpus`'s tree and archive at `/bench`, each image builder passing
+  `ERX_PEER_TOYBOX` and the corpus paths so one source states what the image holds; erXos's
+  `ERX_PEER_SELF`, the program's path in its release (the default is Linux's
+  `/erx_peer_bench`), from `PosixBench` before `posix_spawn` runs there; the seeded
+  `spawn-main` fault of the design's test table; and one Genode build, whose C library's
+  `posix_spawn`, `waitpid`, `opendir` and `mkdir` the file now uses, unverified.
 * [Medium] An app's runtime (docs/design-packaging.md, "An app's runtime"): the declaration's
   `runtime`, the header kind `erlang_jit`, the apps row's derived `jit_runtime`, admission, the
   registry and `erx_dom_plan_app_session` are built and host-tested, and the kiosk suite's

@@ -2511,10 +2511,11 @@ cycle_check(void)
  * Processes, directories and whole workloads (docs/design-bench.md, "Processes", "Files"
  * and "Whole workloads"). A child of the program is the program started again by
  * posix_spawn at ERX_PEER_SELF, where the system's image puts it, in a mode named after
- * CHILD: "main" stamps and writes the stamp and its process id to an inherited pipe,
- * "exit" exits EXIT_SELF at once, and "ring" passes a ring's token from one pipe to the
- * next. posix_spawn answers an error number, which is kept for the probe as pthread's are,
- * so on a system whose posix_spawn answers ENOSYS every cell that spawns is unsupported.
+ * CHILD: "main" stamps and writes the stamp and its process id to its standard output, a
+ * pipe, "exit" exits EXIT_SELF at once, and "ring" passes a ring's token from its
+ * standard input to its output. posix_spawn answers an error number, which is kept for
+ * the probe as pthread's are, so on a system whose posix_spawn answers ENOSYS every cell
+ * that spawns is unsupported.
  *
  * The workloads run toybox's applets from ERX_PEER_TOYBOX, the directory the system's
  * image puts them in, over the corpus tools/lib/erx/bench_corpus.rb generates: a tree of
@@ -2531,7 +2532,6 @@ cycle_check(void)
 #define EXIT_SELF	7
 #define RING_MOST	8u
 #define RING_BYTES_MOST	16384u
-#define RING_QUIT	'Q'
 #define POSIX_DIR	"/tmp/erx_peer_bench.d"
 #define DIR_FILES	1000u
 #define DIR_NAME_BYTES	40u
@@ -2559,13 +2559,51 @@ static uint8_t ring_area[RING_BYTES_MOST];
 /* The names of the directory rows' files, made untimed by their set-up. */
 static char dir_names[DIR_FILES][DIR_NAME_BYTES];
 
-/* Starts the program as a child in mode, given up to three more arguments; its id in *pid. */
+/*
+ * Starts path with argv, its standard input in and its output out where each is not -1,
+ * every other descriptor of the parent closed by its O_CLOEXEC, and SIGPIPE at its
+ * default, as a shell would start it; its id in *pid. Any of posix_spawn's calls failing
+ * is posix_spawn's refusal.
+ */
 static bool
-self_spawn(pid_t *pid, const char *mode, const char *a, const char *b, const char *c)
+spawned(pid_t *pid, const char *path, char *const argv[], int in, int out)
 {
-	char *argv[] = { (char *)"erx_peer_bench", (char *)CHILD, (char *)mode, (char *)a, (char *)b, (char *)c, NULL };
+	posix_spawn_file_actions_t actions;
+	posix_spawnattr_t attributes;
+	sigset_t pipe_signal;
+	int error;
 
-	return (pthread_ok("posix_spawn", posix_spawn(pid, ERX_PEER_SELF, NULL, NULL, argv, environ)));
+	sigemptyset(&pipe_signal);
+	sigaddset(&pipe_signal, SIGPIPE);
+	error = posix_spawn_file_actions_init(&actions);
+	if (error != 0)
+		return (pthread_ok("posix_spawn", error));
+	error = posix_spawnattr_init(&attributes);
+	if (error != 0) {
+		posix_spawn_file_actions_destroy(&actions);
+		return (pthread_ok("posix_spawn", error));
+	}
+	error = posix_spawnattr_setsigdefault(&attributes, &pipe_signal);
+	if (error == 0)
+		error = posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSIGDEF);
+	if (error == 0 && in >= 0)
+		error = posix_spawn_file_actions_adddup2(&actions, in, 0);
+	if (error == 0 && out >= 0)
+		error = posix_spawn_file_actions_adddup2(&actions, out, 1);
+	if (error == 0)
+		error = posix_spawn(pid, path, &actions, &attributes, argv, environ);
+	posix_spawnattr_destroy(&attributes);
+	posix_spawn_file_actions_destroy(&actions);
+	return (pthread_ok("posix_spawn", error));
+}
+
+/* Starts the program as a child in mode, given arg where it is not NULL, its standard input in and output out. */
+static bool
+self_spawn(pid_t *pid, const char *mode, const char *arg, int in, int out)
+{
+	char *const argv[] = { (char *)"erx_peer_bench", (char *)CHILD, (char *)mode, (char *)arg, NULL };
+
+	return (spawned(pid, ERX_PEER_SELF, argv, in, out));
 }
 
 /* Waits for child pid; whether it exited, its status in *status. */
@@ -2597,18 +2635,6 @@ reaped(pid_t pid, int want)
 	return (reaped_status(pid, &status) && (status == want || answer_invalid("the child's exit status", status)));
 }
 
-/* A descriptor number given as a child's argument, or -1. */
-static int
-fd_given(const char *text)
-{
-	char *end;
-	long fd;
-
-	errno = 0;
-	fd = strtol(text, &end, 10);
-	return (errno == 0 && end != text && *end == '\0' && fd >= 0 && fd < 1024 ? (int)fd : -1);
-}
-
 /* The clock a spawn-main child stamps with: the parent's, named by clock_choose. */
 static uint64_t (*child_clock(const char *name))(void)
 {
@@ -2623,53 +2649,55 @@ static uint64_t (*child_clock(const char *name))(void)
 #endif
 }
 
-/* spawn-main's child: CLOCK FD. Its stamp first, then its id, both written to FD. */
+/* spawn-main's child, given the parent's clock: its stamp first, then its id, both written to its standard output. */
 static int
-child_main(char **argv)
+child_main(const char *clock)
 {
-	const uint64_t stamp = child_clock(argv[3])();
-	const int fd = fd_given(argv[4]);
-#if defined(ERX_PEER_SEED_CHILD_PID)
-	/* The seeded fault: the child reports its id plus one, so the cell's check fails. */
-	const int64_t said[2] = { (int64_t)stamp, (int64_t)getpid() + 1 };
-#else
+	const uint64_t stamp = child_clock(clock)();
 	const int64_t said[2] = { (int64_t)stamp, (int64_t)getpid() };
-#endif
 
-	return (fd >= 0 && write_full(fd, said, sizeof(said)) ? 0 : 1);
+	return (write_full(1, said, sizeof(said)) ? 0 : 1);
 }
 
-/* A ring's member: IN OUT BYTES. Writes BYTES of its memory and passes each token on, until RING_QUIT. */
+/*
+ * A ring's member, given the bytes it writes: each token read from its standard input
+ * is passed on to its output after it writes that much of its memory, until the input
+ * ends, which the ring's end and a member's death alike make it do.
+ */
 static int
-child_ring(char **argv)
+child_ring(const char *arg)
 {
-	const int in = fd_given(argv[3]), out = fd_given(argv[4]);
-	const long bytes = atol(argv[5]);
+	char *end;
+	long bytes;
 	uint8_t token;
+	ssize_t got;
 
-	if (in < 0 || out < 0 || bytes < 0 || bytes > (long)RING_BYTES_MOST)
-		return (1);
-	while (read_full(in, &token, 1)) {
-		if (token != RING_QUIT)
-			memset(ring_area, token, (size_t)bytes);
-		if (!write_full(out, &token, 1))
+	errno = 0;
+	bytes = strtol(arg, &end, 10);
+	if (errno != 0 || end == arg || *end != '\0' || bytes < 0 || bytes > (long)RING_BYTES_MOST)
+		return (2);
+	while ((got = read(0, &token, 1)) != 0) {
+		if (got < 0 && errno == EINTR)
+			continue;
+		if (got < 0)
 			return (1);
-		if (token == RING_QUIT)
-			return (0);
+		memset(ring_area, token, (size_t)bytes);
+		if (!write_full(1, &token, 1))
+			return (1);
 	}
-	return (1);
+	return (0);
 }
 
-/* A child's run, argv[1] being CHILD: its mode and arguments; 2 for any other. */
+/* A child's run, argv[1] being CHILD: its mode and its one argument; 2 for any other. */
 static int
 child_run(int argc, char **argv)
 {
-	if (argc == 5 && strcmp(argv[2], "main") == 0)
-		return (child_main(argv));
+	if (argc == 4 && strcmp(argv[2], "main") == 0)
+		return (child_main(argv[3]));
 	if (argc == 3 && strcmp(argv[2], "exit") == 0)
 		return (EXIT_SELF);
-	if (argc == 6 && strcmp(argv[2], "ring") == 0)
-		return (child_ring(argv));
+	if (argc == 4 && strcmp(argv[2], "ring") == 0)
+		return (child_ring(argv[3]));
 	return (2);
 }
 
@@ -2679,60 +2707,65 @@ spawn_main_once(uint64_t *ticks)
 {
 	int64_t said[2];
 	int ends[2];
-	char fd[16];
 	pid_t pid = -1;
 	uint64_t start;
 	bool right;
 
-	if (!posix_ok("pipe", pipe(ends)))
+	if (!posix_ok("pipe2", pipe2(ends, O_CLOEXEC)))
 		return (false);
-	snprintf(fd, sizeof(fd), "%d", ends[1]);
 	start = clock_read();
-	right = self_spawn(&pid, "main", clock_name, fd, NULL);
+	right = self_spawn(&pid, "main", clock_name, -1, ends[1]);
 	close(ends[1]);
 	right = right && read_full(ends[0], said, sizeof(said));
 	close(ends[0]);
 	if (pid > 0)
 		right = reaped(pid, 0) && right;
-	if (right && said[1] != (int64_t)pid)
+	if (!right)
+		return (false);
+	if (said[1] != (int64_t)pid)
 		return (answer_invalid("the child's getpid", (long)said[1]));
-	if (right && (uint64_t)said[0] < start)
+	if ((uint64_t)said[0] < start)
 		return (answer_invalid("the child's stamp", (long)said[0]));
 	*ticks = (uint64_t)said[0] - start;
-	return (right);
+	return (true);
 }
 
 /*
- * spawn-main, printed beside the table's cells: an expensive cell whose samples are
- * taken by two processes, so it runs in the one-CPU form only.
+ * spawn-main, printed beside the table's cells: an expensive cell whose samples two
+ * processes stamp, so it runs in the one-CPU form only; its first sample is its probe,
+ * as expensive_run's is.
  */
+static peer_run_t
+spawn_main_run(void)
+{
+	peer_run_t run = { .batch = 1, .taken = 0, .status = "measured", .reason = NULL };
+	uint64_t ticks;
+
+	refusal.call = NULL;
+	if (!spawn_main_once(&ticks))
+		return (probe_refused());
+	for (uint32_t warm = 0; warm < ERX_BENCH_EXPENSIVE_WARMUP; warm++)
+		if (!spawn_main_once(&ticks))
+			return (run_wrong(run));
+	for (; run.taken < ERX_BENCH_EXPENSIVE_SAMPLES; run.taken++) {
+		if (!spawn_main_once(&ticks))
+			return (run_wrong(run));
+		samples[run.taken] = ticks;
+	}
+	return (run);
+}
+
 static void
 spawn_main_print(void)
 {
 	erx_bench_cell_t cell = peer_cell("spawn-main", "same-cpu");
-	peer_run_t run = { .batch = 1, .taken = 0, .status = "measured", .reason = NULL };
-	uint64_t ticks = 0;
 
-	cell.raw = samples;
 	if (cpus != 1) {
 		peer_print_unsupported("spawn-main", "same-cpu", TWO_PROCESSES);
 		return;
 	}
-	refusal.call = NULL;
-	if (!spawn_main_once(&ticks)) {
-		run_print(cell, probe_refused(), NULL);
-		return;
-	}
-	for (uint32_t warm = 0; warm < ERX_BENCH_EXPENSIVE_WARMUP && run.reason == NULL; warm++)
-		if (!spawn_main_once(&ticks))
-			run = run_wrong(run);
-	for (; run.reason == NULL && run.taken < ERX_BENCH_EXPENSIVE_SAMPLES; run.taken++) {
-		if (!spawn_main_once(&ticks))
-			run = run_wrong(run);
-		else
-			samples[run.taken] = ticks;
-	}
-	run_print(cell, run, NULL);
+	cell.raw = samples;
+	run_print(cell, spawn_main_run(), NULL);
 }
 
 /* spawn-wait of the program itself, which exits EXIT_SELF at once. */
@@ -2742,7 +2775,7 @@ spawn_wait_self(uint64_t at)
 	pid_t pid = -1;
 
 	(void)at;
-	return (self_spawn(&pid, "exit", NULL, NULL, NULL) && reaped(pid, EXIT_SELF));
+	return (self_spawn(&pid, "exit", NULL, -1, -1) && reaped(pid, EXIT_SELF));
 }
 
 /* The directory rows' fresh directory and the names of its files. */
@@ -2815,11 +2848,16 @@ read_dir(uint64_t at)
 	return (right && (names == (long)DIR_FILES || answer_invalid("readdir's names", names)));
 }
 
-/* ctx-ring's set-up: the ring's pipes and its other members, each given its pipes and the bytes it writes. */
+/*
+ * ctx-ring's set-up: the ring's pipes and its other members, member k reading pipe k - 1
+ * and writing pipe k as its standard input and output. This member keeps only the write
+ * end of pipe 0 and the read end of the last, so a member that dies ends the ring with
+ * an end of input or EPIPE, never a wait.
+ */
 static bool
 ring_begin(void)
 {
-	char in[16], out[16], bytes[24];
+	char bytes[24];
 
 	ring.started = 1;
 	ring.round = 0;
@@ -2828,32 +2866,32 @@ ring_begin(void)
 	if (posix.processes < 2 || posix.processes > RING_MOST || posix.bytes > RING_BYTES_MOST)
 		peer_fail("a ctx-ring cell's processes or bytes are out of range");
 	for (unsigned at = 0; at < posix.processes; at++)
-		if (!posix_ok("pipe", pipe(ring.pipes[at])))
+		if (!posix_ok("pipe2", pipe2(ring.pipes[at], O_CLOEXEC)))
 			return (false);
 	snprintf(bytes, sizeof(bytes), "%llu", (unsigned long long)posix.bytes);
 	for (; ring.started < posix.processes; ring.started++) {
-		snprintf(in, sizeof(in), "%d", ring.pipes[ring.started - 1][0]);
-		snprintf(out, sizeof(out), "%d", ring.pipes[ring.started][1]);
-		if (!self_spawn(&ring.pids[ring.started], "ring", in, out, bytes))
+		const unsigned k = ring.started;
+
+		if (!self_spawn(&ring.pids[k], "ring", bytes, ring.pipes[k - 1][0], ring.pipes[k][1]))
 			return (false);
+		descriptor_drop(&ring.pipes[k - 1][0]);
+		descriptor_drop(&ring.pipes[k][1]);
 	}
 	return (true);
 }
 
-/* The ring's end: the quit token passed round the members started, each reaped, every pipe closed. */
+/* The ring's end: every pipe end this member holds closed, so each member's input ends in turn, and each reaped. */
 static void
 ring_end(void)
 {
-	const uint8_t quit = RING_QUIT;
+	int status;
 
-	if (ring.started > 1 && ring.pipes[0][1] >= 0)
-		(void)write_full(ring.pipes[0][1], &quit, 1);
-	for (unsigned at = 1; at < ring.started; at++)
-		(void)reaped(ring.pids[at], 0);
 	for (unsigned at = 0; at < RING_MOST; at++) {
 		descriptor_drop(&ring.pipes[at][0]);
 		descriptor_drop(&ring.pipes[at][1]);
 	}
+	for (unsigned at = 1; at < ring.started; at++)
+		(void)reaped_status(ring.pids[at], &status);
 	ring.started = 0;
 }
 
@@ -2877,26 +2915,19 @@ ring_round(uint64_t at)
 #error "a build with toybox's applets passes the corpus's shape (PeerBench.flags)"
 #endif
 
+/* The corpus's key as a string; the build passes it as a bare word, which every build system keeps. */
+#define CORPUS_STRING_(word)	#word
+#define CORPUS_STRING(word)	CORPUS_STRING_(word)
+#define CORPUS_KEY	CORPUS_STRING(ERX_PEER_CORPUS_KEY)
+
 /* Starts toybox's applet argv[0], its standard input in and output out where each is not -1. */
 static bool
 applet_spawn(pid_t *pid, char *const argv[], int in, int out)
 {
-	posix_spawn_file_actions_t actions;
 	char path[PATH_BYTES];
-	int error;
 
 	snprintf(path, sizeof(path), "%s/%s", ERX_PEER_TOYBOX, argv[0]);
-	error = posix_spawn_file_actions_init(&actions);
-	if (error != 0)
-		return (pthread_ok("posix_spawn_file_actions_init", error));
-	if (in >= 0)
-		error = posix_spawn_file_actions_adddup2(&actions, in, 0);
-	if (error == 0 && out >= 0)
-		error = posix_spawn_file_actions_adddup2(&actions, out, 1);
-	if (error == 0)
-		error = posix_spawn(pid, path, &actions, NULL, argv, environ);
-	posix_spawn_file_actions_destroy(&actions);
-	return (pthread_ok("posix_spawn", error));
+	return (spawned(pid, path, argv, in, out));
 }
 
 /* spawn-wait of toybox's true, which exits 0. */
@@ -2919,13 +2950,15 @@ static bool
 pipeline_once(uint64_t at)
 {
 	char *const find[] = { (char *)"find", (char *)CORPUS_TREE, (char *)"-type", (char *)"f", NULL };
-	char *const xargs[] = { (char *)"xargs", (char *)"grep", (char *)"-l", (char *)ERX_PEER_CORPUS_KEY, NULL };
+	char *const xargs[] = { (char *)"xargs", (char *)"grep", (char *)"-l", (char *)CORPUS_KEY, NULL };
 	char *const wc[] = { (char *)"wc", (char *)"-l", NULL };
 	int names[2] = { -1, -1 }, found[2] = { -1, -1 }, count[2] = { -1, -1 };
 	pid_t pids[3] = { -1, -1, -1 };
 	char text[COUNT_BYTES];
 	size_t got = 0;
 	int xargs_status = 0;
+	char *end;
+	long counted;
 	bool right;
 
 	(void)at;
@@ -2955,8 +2988,11 @@ pipeline_once(uint64_t at)
 	    (xargs_status == 0 || xargs_status == 123 || answer_invalid("xargs's exit status", xargs_status)) && right;
 	if (pids[2] > 0)
 		right = reaped(pids[2], 0) && right;
-	return (right && (strtol(text, NULL, 10) == ERX_PEER_CORPUS_MATCHES ||
-	    answer_invalid("wc's count", strtol(text, NULL, 10))));
+	if (!right)
+		return (false);
+	counted = strtol(text, &end, 10);
+	return ((end != text && strcmp(end, "\n") == 0 && counted == ERX_PEER_CORPUS_MATCHES) ||
+	    answer_invalid("wc's count", counted));
 }
 
 /* Reads path whole into buf, PART_BYTES at most; its length in *n. */
@@ -3034,7 +3070,7 @@ untar_end(void)
 }
 #endif
 
-/* The cells, in tools/lib/erx/benches/posix.rb's order; mutex-handoff is posix_run's. */
+/* The cells, in tools/lib/erx/benches/posix.rb's order; mutex-handoff, spawn-main and the applets' are posix_run's. */
 
 #define PARAMS(...)							\
 	.params = (const erx_bench_param_t[]){ __VA_ARGS__ },		\

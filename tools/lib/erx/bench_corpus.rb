@@ -53,10 +53,12 @@ module Erx
       (blocks.join + ("\0" * (2 * BLOCK))).b
     end
 
-    # The program's flags for the corpus's shape (PeerBench.flags), from the tree itself.
+    # The program's flags for the corpus's shape (PeerBench.flags), from the tree itself; the
+    # key is a bare word, which the program makes a string, so no build system's quoting can
+    # change it.
     def flags(seed: SEED)
       ["-DERX_PEER_CORPUS_DIRS=#{DIRS}u", "-DERX_PEER_CORPUS_FILES=#{FILES}u",
-       "-DERX_PEER_CORPUS_MATCHES=#{matches(tree(seed: seed))}", %(-DERX_PEER_CORPUS_KEY="#{KEY}")].freeze
+       "-DERX_PEER_CORPUS_MATCHES=#{matches(tree(seed: seed))}", "-DERX_PEER_CORPUS_KEY=#{KEY}"].freeze
     end
 
     def header(name, size:, mode:, type:)
