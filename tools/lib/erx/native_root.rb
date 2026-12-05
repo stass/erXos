@@ -105,7 +105,7 @@ module Erx
     # for. The layer's descriptor table holds the pipe ends the startup message gives, run by
     # the pipe core (PIPE). The programs suite's programs are built from it.
     PROGRAM_LAYER = [*%w[liberx/program/program.c liberx/program/channel.c liberx/program/startup.c liberx/program/inbound.c
-                         liberx/program/pages.c liberx/program/fd.c liberx/program/fd_plan.c liberx/program/file.c
+                         liberx/program/pages.c liberx/program/fd.c liberx/program/fd_plan.c liberx/program/dirent.c liberx/program/file.c
                          liberx/program/data.c liberx/program/pipe.c liberx/program/wake.c
                          liberx/program/poll.c liberx/program/signal.c liberx/program/spawn.c
                          liberx/program/child.c liberx/program/wait.c
@@ -178,14 +178,15 @@ module Erx
                       test/guest/native_domain/string.c test/guest/native_domain/library.c
                       liberx/backend/fiasco/program_task.c
                       liberx/program/program.c liberx/program/channel.c liberx/program/startup.c
-                      liberx/program/fd.c liberx/program/fd_plan.c liberx/program/file.c liberx/program/data.c
+                      liberx/program/fd.c liberx/program/fd_plan.c liberx/program/dirent.c liberx/program/file.c liberx/program/data.c
                       liberx/program/pipe.c liberx/program/wake.c
                       liberx/program/poll.c liberx/program/signal.c liberx/program/spawn.c
                          liberx/program/child.c liberx/program/wait.c
                       liberx/program/spawn_plan.c liberx/program/spawn_request.c liberx/erx_profile.c
                       build/gen/liberx/generated/prog_profile.c test/guest/programs/args.c
                       test/guest/programs/bigargs.c test/guest/programs/note.c test/guest/programs/pipeio.c
-                      test/guest/programs/uiprobe.c test/guest/programs/fileio.c test/guest/programs/pathcalls.c test/guest/programs/rcio.c test/guest/programs/spawnio.c
+                      test/guest/programs/uiprobe.c test/guest/programs/fileio.c test/guest/programs/pathcalls.c test/guest/programs/dirio.c
+                      test/guest/programs/rcio.c test/guest/programs/spawnio.c
                       test/guest/programs/frontfill.c bench/peer/erx_peer_bench.c
                       display/lvgl/erx_lvgl.c build/gen/display/generated/erx_ui_wire.c].freeze
     # The native runtime's sysroot (NativeRuntime), whose header tree LIBC_SOURCES compile with.

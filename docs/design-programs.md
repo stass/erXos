@@ -1200,7 +1200,8 @@ ninths of it, since a `struct dirent` takes at most 3 bytes more than
 the packed entry of at least 24 bytes it comes from; so it keeps every
 entry a reply carries, and a listing of B packed bytes costs the
 round trips of the provider's pages and one more for the end. A buffer
-below one `struct dirent` of a 255-byte name is `EINVAL`. It reads the
+whose eight ninths fall below one packed entry of the largest shape, 314
+bytes, is `EINVAL`. It reads the
 slot as untrusted input, every entry bounds-checked, with a fuzz target.
 A directory's listing shows the mount points of the program's table
 directly below it, as [design-files.md](design-files.md#resolving-a-path)

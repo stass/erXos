@@ -1,0 +1,101 @@
+/*
+ * Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+/*
+ * The programs suite's program of directory listings (tools/lib/erx/programs.rb;
+ * docs/design-programs.md, "Listing a directory"): musl's opendir, readdir,
+ * telldir, seekdir and rewinddir page through getdents64 and lseek, each
+ * page one readdir request at the description's position.  argv[1] names a
+ * directory holding the files a and b, the directory sub and the mount point
+ * m of the program's table, which hides the server's m; argv[2] names a
+ * directory of the empty root whose one name below it is argv[3].  Step 1
+ * lists argv[1]: a, b and sub once each, of their kinds, and m once, a
+ * directory at an offset of 2^62 or more; step 2 seeks back to the second
+ * entry's position and reads it again; step 3 lists it again after
+ * rewinddir, the same count; step 4 opens argv[2], whose entries (step 5)
+ * are all directories, the names leading to the mount points below it, the
+ * session's /dev among them, and (step 6) hold argv[3] once.  It ends with 0, or with the number of the first step that does
+ * not agree.
+ */
+
+#define _DEFAULT_SOURCE
+
+#include <dirent.h>
+#include <stdio.h>
+#include <stdint.h>
+#include <string.h>
+
+int main(int, char **);
+
+/* The entries of dir from its position on, each name's count added to seen[] by its index in names[]. */
+static int
+listed(DIR *dir, const char *const *names, const unsigned char *types, int *seen, int count, int *mount_offset_ok)
+{
+	struct dirent *e;
+	int entries = 0, i;
+
+	while ((e = readdir(dir)) != NULL) {
+		entries++;
+		for (i = 0; i < count; i++) {
+			if (strcmp(e->d_name, names[i]) != 0)
+				continue;
+			if (e->d_type == types[i])
+				seen[i]++;
+			if (mount_offset_ok != NULL && strcmp(names[i], "m") == 0)
+				*mount_offset_ok = (uint64_t)e->d_off >= (UINT64_C(1) << 62);
+		}
+	}
+	return (entries);
+}
+
+int
+main(int argc, char **argv)
+{
+	static const char *const names[] = { "a", "b", "sub", "m" };
+	static const unsigned char types[] = { DT_REG, DT_REG, DT_DIR, DT_DIR };
+	int seen[4] = { 0 }, root_seen[1] = { 0 }, mount_ok = 0, entries, again, i;
+	const char *root_names[1];
+	static const unsigned char root_types[] = { DT_DIR };
+	struct dirent *e;
+	char second[256];
+	long at;
+	DIR *dir;
+
+	if (argc != 4 || (dir = opendir(argv[1])) == NULL)
+		return (1);
+	entries = listed(dir, names, types, seen, 4, &mount_ok);
+	for (i = 0; i < 4; i++) {
+		if (seen[i] != 1)
+			return (1);
+	}
+	if (!mount_ok)
+		return (1);
+	rewinddir(dir);
+	if (readdir(dir) == NULL || (at = telldir(dir)) < 0 || (e = readdir(dir)) == NULL)
+		return (2);
+	(void)snprintf(second, sizeof(second), "%s", e->d_name);
+	(void)readdir(dir);
+	seekdir(dir, at);
+	if ((e = readdir(dir)) == NULL || strcmp(e->d_name, second) != 0)
+		return (2);
+	rewinddir(dir);
+	memset(seen, 0, sizeof(seen));
+	again = listed(dir, names, types, seen, 4, NULL);
+	if (again != entries)
+		return (3);
+	(void)closedir(dir);
+	root_names[0] = argv[3];
+	if ((dir = opendir(argv[2])) == NULL)
+		return (4);
+	while ((e = readdir(dir)) != NULL) {
+		if (e->d_type != DT_DIR)
+			return (5);
+	}
+	rewinddir(dir);
+	if (listed(dir, root_names, root_types, root_seen, 1, NULL) < 1 || root_seen[0] != 1)
+		return (6);
+	(void)closedir(dir);
+	return (0);
+}

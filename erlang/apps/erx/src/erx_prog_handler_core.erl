@@ -79,7 +79,7 @@ program takes the signal before its kill returns. A kill of a running
 child has the child's handler carry the signal out (`{signal_child,
 Handler, Signal, Pid}`), and a kill of a child that has ended but not
 been waited for answers `ok` and does nothing, as POSIX says of such a
-process. A readdir is `enosys`, which the handler does not serve (TODO.md).
+process.
 
 **A spawn** (docs/design-programs.md, "Starting a program"). Step 3
 checks the request alone: the program's right to start commands, its
@@ -148,6 +148,10 @@ FreeBSD's `vn_open_cred` looks up `O_CREAT | O_DIRECTORY`.
 A `read`, `pread`, `write`, `pwrite`, `seek`, `getattr`, `fsync`, `ftruncate`, `fchmod`
 or `clunk` of an open not in
 the table is `ebadf`, and a data slot past the program's slots is `einval`.
+A `readdir` is a read of the directory's listing at the description's
+position (erx_prog_listing), its packed entries copied as a read's bytes; a
+`Count` below one entry of the largest shape is `einval`, so a page answered
+empty is the directory's end.
 A `pread` or `pwrite` names its own offset and a `seek` moves the
 description's, which the description does through file:position/2. A
 read's answer longer than the request's count is `eio` and is never copied; otherwise its
@@ -217,6 +221,9 @@ session code and the program's own driver.
 
 -include("generated/erx_abi.hrl").
 -include_lib("kernel/include/file.hrl").
+
+%% The least Count a readdir takes: one packed entry of the largest shape.
+-define(LISTING_PAGE_MIN, (?ERX_P9_DIRENT_FIXED + ?ERX_NAME_MAX)).
 
 -export([new/3, step/2, add_child/4, phase/1, exported/0, exported/1, resolve_image/3, display/2, joined/3]).
 -export_type([core/0, event/0, action/0, starter_fd/0, files/0, program/0, dev/0]).
@@ -299,8 +306,8 @@ session code and the program's own driver.
 %% the count copied (copied); a write's is answered with its count (count).
 -type pending() :: {open_reply, file_lopen | file_lcreate, kind(), access()} | file_clunk | file_getattr | local_seek | path_call()
                  | open_call()
-                 | {copy, file_read | file_pread, pos_integer(), slot()}
-                 | {copied, file_read | file_pread, non_neg_integer()}
+                 | {copy, file_read | file_pread | file_readdir, pos_integer(), slot()}
+                 | {copied, file_read | file_pread | file_readdir, non_neg_integer()}
                  | {count, file_write | file_pwrite, pos_integer()}.
 -type path_call() :: file_mkdir | file_unlinkat | file_renameat | file_stat | file_access | file_chmod
                    | file_truncate.
@@ -340,6 +347,7 @@ session code and the program's own driver.
                 | {open, slot(), binary(), non_neg_integer(), none | non_neg_integer(),
                    program(), erx_path:place()}
                 | {read, description(), slot(), pos_integer()}
+                | {readdir, description(), slot(), pos_integer()}
                 | {pread, description(), slot(), non_neg_integer(), pos_integer()}
                 | {write, description(), slot(), slot(), pos_integer()}
                 | {pwrite, description(), slot(), slot(), non_neg_integer(), pos_integer()}
@@ -1011,8 +1019,11 @@ from_program(#core{children = Children} = C, {erx_prog, _, Slot, {waited, Pid, N
         #{} ->
             reply(C, waited, Slot, ok)
     end;
-from_program(C, {erx_prog, _, Slot, {file, readdir, _Open, _Count, _Data}}) ->
-    reply(C, file_readdir, Slot, {error, enosys});
+from_program(C, {erx_prog, _, Slot, {file, readdir, _Open, Count, _Data}}) when Count < ?LISTING_PAGE_MIN ->
+    reply(C, file_readdir, Slot, {error, einval});
+from_program(C, {erx_prog, _, Slot, {file, readdir, Open, Count, Data}}) ->
+    on_open(C, Slot, file_readdir, Open, Data,
+            fun(Desc) -> {{copy, file_readdir, Count, Data}, {readdir, Desc, Slot, Count}} end);
 from_program(#core{opens = Opens} = C, {erx_prog, _, Slot, {file, clunk, Open}}) ->
     case maps:take(Open, Opens) of
         {{Desc, _Kind, _Access}, Rest} -> relay(C#core{opens = Rest}, Slot, file_clunk, {clunk, Desc, Slot});

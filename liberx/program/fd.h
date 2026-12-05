@@ -224,6 +224,12 @@ off_t	erx_prog_fd_lseek(int fd, off_t offset, int whence);
 ssize_t	erx_prog_fd_pread(int fd, void *buf, size_t len, off_t offset);
 ssize_t	erx_prog_fd_pwrite(int fd, const void *buf, size_t len, off_t offset);
 /*
+ * getdents64: -EBADF for an empty slot, -ENOTDIR for a pipe end, a mem range
+ * or null, which are no directories, and a file's listing otherwise
+ * (erx_prog_file_getdents).
+ */
+ssize_t	erx_prog_fd_getdents(int fd, void *buf, size_t len);
+/*
  * ioctl of slot fd, with the generic requests of FreeBSD's kern_ioctl:
  * FIOCLEX and FIONCLEX set and clear the slot's FD_CLOEXEC, FIONBIO sets or
  * clears O_NONBLOCK as the int at arg is nonzero or not, and FIOASYNC with

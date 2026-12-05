@@ -61,6 +61,7 @@ module Erx
                             liberx/program/startup.h liberx/program/inbound.c liberx/program/inbound.h
                             liberx/program/pages.c liberx/program/pages.h liberx/program/fd.c
                             liberx/program/fd.h liberx/program/fd_plan.c liberx/program/fd_plan.h
+                            liberx/program/dirent.c liberx/program/dirent.h
                             liberx/program/file.c liberx/program/file.h
                             liberx/program/data.c liberx/program/data.h
                             liberx/program/pipe.c liberx/program/pipe.h

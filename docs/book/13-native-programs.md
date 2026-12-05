@@ -647,7 +647,7 @@ descriptors. Table 13.2 says which parts run.
 
 | Area | Built | Designed |
 | --- | --- | --- |
-| descriptors | pipes and files, `dup`, `poll`, 64-bit offsets (`pread`, `pwrite`, `lseek`, `fstat`) | directory listings (`readdir`), record locks, sockets |
+| descriptors | pipes and files, `dup`, `poll`, 64-bit offsets (`pread`, `pwrite`, `lseek`, `fstat`), directory listings (`readdir`) | record locks, sockets |
 | processes | `exit` and its status; `kill` of itself with `SIGKILL`, and `kill(pid, 0)` of itself | `posix_spawn`, `wait`, `system` and `popen` through `rc` |
 | signals | `SIG_DFL`, `SIG_IGN`, `SIGPIPE`, faults as signals | handlers, masks, `sigwait` |
 | terminal | none: standard input from the terminal is at its end | `/dev/tty` with `termios` |

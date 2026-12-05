@@ -54,8 +54,8 @@
 %% This module and the grammar are preloaded and call only BIFs and preloaded modules
 %% (T6 of design-tmp.md), which test/host/erx_file_remote_test.rb checks with xref.
 %%
-%% Not yet done here (TODO.md): a listing's entries for the mount points below a
-%% directory.
+%% A listing's entries for the mount points below a directory are its caller's to add
+%% (erx_path:listing/3, erx_prog_listing).
 
 -module(erx_file_remote).
 
@@ -72,7 +72,7 @@
 -export_type([request_id/0]).
 -export([read_file_info/3, read_link/2, list_dir/2, write_file_info/3, set_attr/4, make_dir/2, make_dir/3,
          del_dir/2, delete/2, rename/3, make_link/3, make_symlink/3]).
--export([open/3, open_flags/4, open_fid/2, read_file/2, set_cwd/2, identity/2, statfs/2]).
+-export([open/3, open_flags/4, open_fid/2, read_file/2, set_cwd/2, identity/2, statfs/2, readdir/3]).
 %% An open file's operations, which file dispatches to by its descriptor's module.
 -export([close/1, read/2, read_line/1, pread/2, pread/3, write/2, pwrite/2, pwrite/3,
          position/2, truncate/1, set_open/2, sync/1, datasync/1, advise/4, allocate/3,
@@ -182,6 +182,23 @@ list_dir(Grant, {target, Names}) ->
             fun([Fid], [{ok, _Qid, Iounit}]) -> listing(Grant, Fid, unit(Iounit), 0, 0, []);
                (_, [{error, _} = Error]) -> Error
             end).
+
+%% A native program's page of an open directory (design-programs.md, Listing a directory):
+%% one readdir of its fid from Offset, of at most Count bytes and the open's unit, the
+%% entries as the server gave them, which its caller reads as untrusted. The open's own
+%% offset is its caller's to move. An open whose unit is below one entry of the largest
+%% shape, 24 bytes and a 255-byte name, answers eio, as its empty page would read as
+%% the directory's end.
+-spec readdir(#file_descriptor{}, non_neg_integer(), pos_integer()) ->
+          {ok, [{{byte(), non_neg_integer(), non_neg_integer()}, non_neg_integer(), byte(), binary()}]}
+          | {error, posix()}.
+readdir(Fd, Offset, Count) ->
+    on_open(Fd, fun(#{unit := Unit}) when Unit < ?ERX_P9_DIRENT_FIXED + ?ERX_NAME_MAX ->
+                        {error, eio};
+                   (#{grant := Grant, fid := Fid, unit := Unit}) ->
+                        [Reply] = exchange(Grant, [{readdir, Fid, Offset, min(Count, Unit)}]),
+                        Reply
+                end).
 
 %% A page at a time, each of the open's Unit bytes and from the offset the last entry of
 %% the one before gave, until an empty page (design-files.md, Open files and offsets).

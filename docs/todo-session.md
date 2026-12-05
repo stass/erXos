@@ -500,6 +500,13 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Planned features
 
+* [Medium] native programs' listings (`erx_prog_listing`, [design-programs.md](design-programs.md),
+  "Listing a directory"): a mount entry, and a name of the empty root, carries the qid `{QTDIR, 0, 0}`,
+  so `d_ino` is 0, since a program's table holds no root qid for its entries; the design gives a mount
+  entry the qid its grant's root was admitted with, and leaves a name of the empty root that is no
+  mount point without one. Carry the admitted root qid in the table entry (`erx_ns`) and settle the
+  empty root's names. A directory of the release slice or of an EROFS image answers a program's
+  readdir `enotsup` (`erx_file_description`), so a program with the release at `/` cannot list it.
 * [Low] login, user names ([design-login.md](design-login.md#operations)): move `erx_ident` into the `erx`
   application, its bound from `identifier_max`, so a front end's prompt checks a user name as the facet
   does; and bound the names of principals with a session template in the manifest check, since a

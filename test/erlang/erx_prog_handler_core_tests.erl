@@ -140,11 +140,8 @@ kill_of_itself_sends_its_report_before_the_reply_test_() ->
             end)
      || Signal <- [sigterm, sigint, sigusr1, sigtstp]].
 
-%% A spawn and a readdir, which the handler does not serve, are enosys;
-%% a waited names no child the record holds, which changes nothing, so ok.
-readdir_is_enosys_and_waited_is_ok_test() ->
-    ?assertMatch({_, [?ANSWER(2, {error, enosys})]},
-                 erx_prog_handler_core:step(running(), ?ASK(2, {file, readdir, 0, 1, 0}))),
+%% A waited that names no child the record holds changes nothing, so ok.
+waited_of_no_child_is_ok_test() ->
     ?assertMatch({_, [?ANSWER(3, ok)]}, erx_prog_handler_core:step(running(), ?ASK(3, {waited, 2, 1}))).
 
 %% Step 3 of a spawn, validate: each refusal is the reply and nothing else,
@@ -553,6 +550,26 @@ read_copies_then_answers_its_count_test() ->
     ?assertEqual([{read, desc, 3, 4}], Relayed),
     ?assertEqual([{copy_in, 3, 2, <<"wad!">>}], Copy),
     ?assertEqual([?ANSWER(3, {ok, 4})], Answer).
+
+%% A readdir is a read of the listing: its packed entries are copied into the
+%% slot and answered with their count, 0 at the end; a Count below one entry
+%% of the largest shape, 24 bytes and a 255-byte name, is einval.
+readdir_copies_then_answers_its_count_test() ->
+    C = opened(running(), 7, desc),
+    {C1, Relayed} = erx_prog_handler_core:step(C, ?ASK(3, {file, readdir, 0, 279, 2})),
+    {C2, Copy} = erx_prog_handler_core:step(C1, {file_done, 3, {ok, <<0:200>>}}),
+    {_, Answer} = erx_prog_handler_core:step(C2, {file_copied, 3, ok}),
+    ?assertEqual([{readdir, desc, 3, 279}], Relayed),
+    ?assertEqual([{copy_in, 3, 2, <<0:200>>}], Copy),
+    ?assertEqual([?ANSWER(3, {ok, 25})], Answer),
+    {C3, _} = erx_prog_handler_core:step(C, ?ASK(4, {file, readdir, 0, 279, 2})),
+    ?assertEqual({ok, 0}, answer(erx_prog_handler_core:step(C3, {file_done, 4, eof}))).
+
+readdir_below_one_largest_entry_is_einval_test() ->
+    ?assertMatch({_, [?ANSWER(3, {error, einval})]},
+                 erx_prog_handler_core:step(opened(running(), 7, desc), ?ASK(3, {file, readdir, 0, 278, 2}))),
+    ?assertMatch({_, [?ANSWER(4, {error, ebadf})]},
+                 erx_prog_handler_core:step(running(), ?ASK(4, {file, readdir, 5, 279, 2}))).
 
 read_at_the_end_answers_zero_test() ->
     {C1, _} = erx_prog_handler_core:step(opened(running(), 7, desc), ?ASK(3, {file, read, 0, 4, 2})),

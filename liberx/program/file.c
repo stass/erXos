@@ -28,6 +28,7 @@
 #include "erx/prog_profile.h"
 #include "liberx/program/channel.h"
 #include "liberx/program/data.h"
+#include "liberx/program/dirent.h"
 #include "liberx/program/fd.h"
 #include "liberx/program/file.h"
 #include "liberx/program/pages.h"
@@ -488,6 +489,37 @@ erx_prog_file_pwrite(erx_prog_file_t *file, const void *buf, size_t len, off_t o
 	const struct iovec entry = one_entry(buf, len);
 
 	return (transfer(file, &io_pwrite, &entry, 1, len, offset));
+}
+
+ssize_t
+erx_prog_file_getdents(erx_prog_file_t *file, void *buf, size_t len)
+{
+	const uint32_t count = erx_prog_dirent_count(len);
+	uint8_t value[VALUE_MAX];
+	const erx_prog_io_reply_t *answer;
+	erx_prog_reply_t reply;
+	erx_etf_writer_t w;
+	uint32_t slot;
+	ssize_t result;
+
+	if (count == 0)
+		return (-EINVAL);
+	slot = erx_prog_data_take();
+	value_start(&w, value, 5, "file", "readdir");
+	erx_etf_put_integer(&w, file->open);
+	erx_etf_put_integer(&w, count);
+	erx_etf_put_integer(&w, slot);
+	if ((result = request(ERX_PROG_REQUEST_FILE_READDIR, &w, value, &reply)) == 0) {
+		answer = &reply.u.file_readdir;
+		if (answer->which == ERX_PROG_IO_REPLY_ERROR)
+			result = -answer->u.error.errnum;
+		else if (answer->u.ok.io_done > count)
+			result = -EIO;
+		else
+			result = erx_prog_dirents(erx_prog_data_bytes(slot), answer->u.ok.io_done, buf, len);
+	}
+	erx_prog_data_give(slot);
+	return (result);
 }
 
 /* The protocol's name of an lseek whence: bof, cur or eof, or NULL for any other. */

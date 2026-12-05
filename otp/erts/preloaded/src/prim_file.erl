@@ -703,7 +703,11 @@ erx_resolve_from(Text, Op, Flags, Table, Place) ->
 %% (erx_file_remote:open_flags/4). The release and an EROFS image are read-only: an open
 %% there that writes answers erofs, an lcreate at an existing name on an image what an
 %% image answers, and an open that reads opens the file to read, a directory too under
-%% O_DIRECTORY. The open file's process is the caller.
+%% O_DIRECTORY. A directory of the empty root (erx_path:resolve/6) has no provider: an
+%% open that only reads it opens `empty_root`, and one that writes or creates answers as
+%% an open of any existing directory does. The open file's process is the caller. The
+%% answer names, beside the file, the mount points of Table its listing shows after the
+%% provider's entries (erx_path:listing/3), none for a file a create reached.
 erx_open_at(Path, Flags, Mode, Table, Cwd) ->
     Exclusive = Flags band ?ERX_P9_O_EXCL =/= 0,
     Directory = Flags band ?ERX_P9_O_DIRECTORY =/= 0,
@@ -716,7 +720,11 @@ erx_open_at(Path, Flags, Mode, Table, Cwd) ->
             remote => fun(Grant, Where) -> erx_file_remote:open_flags(Grant, Where, Flags, Mode) end,
             image => fun(Fs, Names) -> ReadOnly(fun() -> erx_erofs_file:open(Fs, Names, Read) end) end,
             image_exists => erx_open_exists([exclusive || Exclusive]),
-            top => erx_open_top([exclusive || Exclusive])},
+            top => erx_open_top([exclusive || Exclusive]),
+            empty_root => case Writes of
+                              true -> erx_open_top([exclusive || Exclusive]);
+                              false -> {ok, empty_root}
+                          end},
     Op = case Mode of
              none -> lookup;
              _ -> create
@@ -725,7 +733,15 @@ erx_open_at(Path, Flags, Mode, Table, Cwd) ->
                  true -> ?ERX_NOFOLLOW;
                  false -> ?ERX_FOLLOW
              end,
-    erx_at(Path, Op, Follow, Ops, Table, Cwd).
+    case erx_run_at((erx_resolver(Table, Cwd))(Path, Op, Follow), erx_mode(Follow), Ops) of
+        {Action, {ok, File}} -> {ok, File, erx_below(Action, Table)};
+        {_, Error} -> Error
+    end.
+
+%% The mount points a directory's listing shows after its provider's entries.
+erx_below({target, _, _, _} = Action, Table) -> erx_path:listing(Action, [], Table);
+erx_below({empty_root, _} = Action, Table) -> erx_path:listing(Action, [], Table);
+erx_below(_, _) -> [].
 
 %% erXos: a native program's path call (design-programs.md, Descriptors and files),
 %% resolved over the program's narrowed Table from its working directory Cwd as
@@ -859,6 +875,8 @@ erx_unlinked(Answer) -> Answer.
 
 %% The action an operation ran at, each walk that stopped handed to its resumption, and
 %% the operation's answer there.
+erx_run_at({empty_root, _} = Action, _Mode, #{empty_root := Answer}) ->
+    {Action, Answer};
 erx_run_at({error, _} = Error, _Mode, _Ops) ->
     {Error, Error};
 erx_run_at(Action, Mode, #{release := Local, remote := Remote} = Ops) ->

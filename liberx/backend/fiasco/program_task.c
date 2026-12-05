@@ -254,6 +254,9 @@ erx_fiasco_libc_fd(long n, const long args[6], long *result)
 	case SYS_pread64:
 		*result = erx_prog_fd_pread(fd, (void *)args[1], (size_t)args[2], (off_t)args[3]);
 		return (true);
+	case SYS_getdents64:
+		*result = erx_prog_fd_getdents(fd, (void *)args[1], (size_t)args[2]);
+		return (true);
 	case SYS_pwrite64:
 		*result = erx_prog_fd_pwrite(fd, (const void *)args[1], (size_t)args[2], (off_t)args[3]);
 		return (true);
@@ -266,7 +269,6 @@ erx_fiasco_libc_fd(long n, const long args[6], long *result)
 	case SYS_fallocate:
 	case SYS_fadvise64:
 	case SYS_readahead:
-	case SYS_getdents64:
 	case SYS_fchdir:
 	case SYS_fchown:
 	case SYS_fstatfs:

@@ -100,7 +100,54 @@ size_at(Path, Table) ->
     {ok, #file_info{size = Size}} = at({stat, Path, follow}, Table),
     Size.
 
+%% A directory opened through a description (erx_file_description:open/6) with Flags for
+%% slot 1: the description, or the open's error.
+opened(Path, Flags, Table) ->
+    _ = erx_file_description:open(1, Path, Flags, none, Table, []),
+    receive {erx_file_opened, 1, Answer} -> Answer after ?REPLY_BOUND -> error(no_open) end.
+
+%% Every entry of the description's listing from its position on, as {Name, Offset,
+%% Type}, a page at a time until the end's empty page.
+listed(D) ->
+    ok = erx_file_description:readdir(D, 2, 512),
+    receive
+        {erx_file_done, 2, eof} -> [];
+        {erx_file_done, 2, {ok, Bytes}} -> unpacked(Bytes) ++ listed(D)
+    after ?REPLY_BOUND -> error(no_page)
+    end.
+
+unpacked(<<_:13/binary, Offset:64/little, Type:8, Length:16/little, Name:Length/binary, Rest/binary>>) ->
+    [{Name, Offset, Type} | unpacked(Rest)];
+unpacked(<<>>) ->
+    [].
+
 %% Cases ------------------------------------------------------------------
+
+%% A program's listing (docs/design-programs.md, "Listing a directory"): a grant's
+%% directory lists its server's entries less a mount point's name, then the mount point
+%% as a directory at 2^62 + 1; a directory of the empty root, which this table has at
+%% /, lists only the names leading to the mount points, and an lseek back to 0 lists it
+%% again; an open of it that writes is eisdir.
+listing_shows_the_mount_points_below_a_directory_test() ->
+    with_tables(fun(T0) ->
+                        [Program] = [P || #{point := [<<"data">>], provider := {grant, P, _}} <- T0],
+                        [Other] = [P || #{point := [<<"other">>], provider := {grant, P, _}} <- T0],
+                        T = [entry([<<"data">>], {grant, Program, <<"tmp">>}, [<<"sub">>], rw),
+                             entry([<<"data">>, <<"e">>], {grant, Other, <<"tmp">>}, [], rw)],
+                        {ok, D} = opened(<<"/data">>, 16#10000, T),
+                        Listed = listed(D),
+                        {Served, [Mount]} = lists:split(length(Listed) - 1, Listed),
+                        ?assertEqual({<<"e">>, (1 bsl 62) + 1, 4}, Mount),
+                        ?assertEqual([<<"d">>, <<"f">>, <<"full">>, <<"l">>],
+                                     lists:sort([N || {N, _, _} <- Served] -- [<<".">>, <<"..">>])),
+                        ?assertEqual([], listed(D)),
+                        {ok, Root} = opened(<<"/">>, 16#10000, T),
+                        ?assertEqual([{<<"data">>, (1 bsl 62) + 1, 4}], listed(Root)),
+                        ok = erx_file_description:seek(Root, 3, 0, bof),
+                        receive {erx_file_done, 3, {ok, 0}} -> ok after ?REPLY_BOUND -> error(no_seek) end,
+                        ?assertEqual([{<<"data">>, (1 bsl 62) + 1, 4}], listed(Root)),
+                        ?assertEqual({error, eisdir}, opened(<<"/">>, 2, T))
+                end).
 
 %% Erlang's change_mode carries the sticky bit to the server as a program's chmod does,
 %% ALLPERMS whole, so `chmod +t` works from the shell (erx_file_remote's mode_attr/1).
@@ -269,20 +316,20 @@ truncate_answers_as_freebsd_test() ->
 %% to take a write, whatever the open's access; fsync answers once the server has.
 open_calls_answer_as_freebsd_test() ->
     with_tables(fun(T) ->
-                        {ok, W} = ?PRIM:erx_open_at(<<"/data/f">>, 2, none, T, []),
+                        {ok, W, _} = ?PRIM:erx_open_at(<<"/data/f">>, 2, none, T, []),
                         {ok, 2} = file:position(W, 2),
                         ?assertEqual(ok, ?PRIM:erx_open_call(W, {ftruncate, 1})),
                         ?assertEqual({ok, 2}, file:position(W, cur)),
                         ?assertEqual(1, size_at(<<"/data/f">>, T)),
                         ?assertEqual(ok, ?PRIM:erx_open_call(W, fsync)),
                         ok = file:close(W),
-                        {ok, R} = ?PRIM:erx_open_at(<<"/data/f">>, 0, none, T, []),
+                        {ok, R, _} = ?PRIM:erx_open_at(<<"/data/f">>, 0, none, T, []),
                         ?assertEqual({error, einval}, ?PRIM:erx_open_call(R, {ftruncate, 0})),
                         ?assertEqual(ok, ?PRIM:erx_open_call(R, {fchmod, 8#640})),
                         ok = file:close(R),
                         {ok, #file_info{mode = Mode}} = at({stat, <<"/data/f">>, follow}, T),
                         ?assertEqual(8#640, Mode band 8#7777),
-                        {ok, Ro} = ?PRIM:erx_open_at(<<"/ro/f">>, 0, none, T, []),
+                        {ok, Ro, _} = ?PRIM:erx_open_at(<<"/ro/f">>, 0, none, T, []),
                         ?assertEqual({error, erofs}, ?PRIM:erx_open_call(Ro, {fchmod, 8#777})),
                         ?assertEqual(ok, ?PRIM:erx_open_call(Ro, fsync)),
                         ok = file:close(Ro)

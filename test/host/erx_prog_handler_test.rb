@@ -31,8 +31,9 @@ class ErxProgHandlerTest < Minitest::Test
              test/erlang/host_bytes/erx_bytes.erl
              test/erlang/erx_erofs_tests.erl
              erlang/apps/erx_media/src/erx_media_blocks.erl erlang/apps/erx_media/src/erx_media_table.erl
-             test/erlang/erx_prog_handler_core_tests.erl test/erlang/erx_prog_handler_tests.erl].freeze
-  SUITES = %w[erx_prog_handler_core_tests erx_prog_handler_tests].freeze
+             test/erlang/erx_prog_handler_core_tests.erl test/erlang/erx_prog_handler_tests.erl
+             test/erlang/erx_prog_listing_tests.erl].freeze
+  SUITES = %w[erx_prog_handler_core_tests erx_prog_handler_tests erx_prog_listing_tests].freeze
   # The reader's fixture images, which the core's resolve cases mount at /app.
   FIXTURES = File.join(ROOT, 'test/fixtures/erofs')
   INCLUDES = %w[otp/lib/kernel/include].freeze

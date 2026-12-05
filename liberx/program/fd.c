@@ -847,6 +847,20 @@ erx_prog_fd_pread(int fd, void *buf, size_t len, off_t offset)
 }
 
 ssize_t
+erx_prog_fd_getdents(int fd, void *buf, size_t len)
+{
+	erx_prog_obj_t *obj;
+	ssize_t result = -ENOTDIR;
+
+	if ((obj = erx_prog_fd_get(fd)) == NULL)
+		return (-EBADF);
+	if (obj->kind == ERX_PROG_OBJ_FILE)
+		result = erx_prog_file_getdents(erx_prog_file_of(obj), buf, len);
+	erx_prog_obj_put(obj);
+	return (result);
+}
+
+ssize_t
 erx_prog_fd_pwrite(int fd, const void *buf, size_t len, off_t offset)
 {
 	erx_prog_obj_t *obj;

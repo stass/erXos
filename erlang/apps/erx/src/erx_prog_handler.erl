@@ -403,6 +403,9 @@ act({open, Slot, Path, Flags, Mode, Program, Cwd}, H) ->
 act({read, Description, Slot, Count}, H) ->
     ok = erx_file_description:read(Description, Slot, Count),
     H;
+act({readdir, Description, Slot, Count}, H) ->
+    ok = erx_file_description:readdir(Description, Slot, Count),
+    H;
 act({pread, Description, Slot, Offset, Count}, H) ->
     ok = erx_file_description:pread(Description, Slot, Offset, Count),
     H;

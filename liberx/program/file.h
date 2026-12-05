@@ -114,6 +114,15 @@ ssize_t	erx_prog_file_writev(erx_prog_file_t *file, const struct iovec *iov, int
 ssize_t	erx_prog_file_pread(erx_prog_file_t *file, void *buf, size_t len, off_t offset);
 ssize_t	erx_prog_file_pwrite(erx_prog_file_t *file, const void *buf, size_t len, off_t offset);
 /*
+ * getdents64: {file, readdir, Open, Count, Slot} at the description's
+ * position, which the handler moves past the entries it answers and lseek
+ * sets, its packed entries converted into len bytes at buf
+ * (liberx/program/dirent.h): the bytes written, 0 at the directory's end,
+ * -EINVAL for a buffer below what one entry of a 255-byte name needs, or a
+ * negative errno.
+ */
+ssize_t	erx_prog_file_getdents(erx_prog_file_t *file, void *buf, size_t len);
+/*
  * lseek: {local, seek, Open, Offset, Whence}, which moves the description's
  * offset as FreeBSD's vn_seek moves a regular file's.  The offset reached,
  * or a negative errno: -EINVAL for a whence other than SEEK_SET, SEEK_CUR

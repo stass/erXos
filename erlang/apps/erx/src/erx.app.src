@@ -104,6 +104,7 @@
              erx_process_records,
              erx_prog_handler,
              erx_prog_handler_core,
+             erx_prog_listing,
              erx_report,
              erx_runtime_records,
              erx_schema,
