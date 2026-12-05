@@ -2130,7 +2130,13 @@ one given the grant read-only reaches its files read-only. For a program
 started with a window, its own `/dev` tree stands where the export's
 `dev` does, and the names it takes at `/dev` are the export's four and
 its window's ([A program's window](#a-programs-window)), and nothing is
-joined with it.
+joined with it. The export's `bin`, the commands a program may start
+([design-programs.md](design-programs.md#what-a-program-can-start)),
+stands at `/bin` of a program whose table has an entry at its root and
+none at exactly `/bin`; a program narrowed to paths that leave out `/`
+and `/bin` has no `/bin`, so the narrowing, which the shell makes with
+the right to start commands, decides whether a program has one
+([design-shell.md](design-shell.md#starting-programs)).
 The handler makes the join from the program's table at each resolution,
 with the export's handle as the session holds it then: with no entry at
 exactly `/dev`, an entry there on the export's `dev`, and with a grant

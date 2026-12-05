@@ -5,16 +5,12 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Bugs by subsystem
 
-* [Medium] programs, the session's `/bin` in a program's table
-  (`erx_prog_handler_core:joined/3`, `bin_joined/2`): the export's `/bin` is joined into every
-  program's table that has no entry at exactly `/bin`, whatever its narrowing, so a program
-  narrowed `within [/tmp]` still lists the session's `/bin`, and one narrowed with `/bin` gets the
-  shell's read-only entry there, through which a spawn is `EACCES`. design-programs.md
-  ("What a program can start") says a program narrowed without `/bin` can start nothing, and
-  design-files.md ("Where the export and a grant meet") names `/etc` and `/dev` only. Decide
-  whether the join follows the start right (join `/bin` only for a program that holds it) or the
-  narrowing, and write the rule into design-files.md. No spawn is reachable that way today, since
-  every shell start passes `spawn => false`.
+* [Medium] programs, a narrowing that names `/bin` (`erx_prog_handler_core:narrowed/2`): `within`
+  with `/bin` among its paths makes the program's entry at `/bin` on the session's entry that
+  holds it, the shell's read-only one, so a spawn through it is `EACCES`, where
+  docs/design-shell.md ("Starting programs") says naming `/bin` keeps the program commands. The
+  narrowing should take `/bin` from the export's `rx` grant, as the join does for a whole table
+  (docs/design-files.md, "Where the export and a grant meet").
 * [Medium] login, a message grant's parameters (`erx_domain_srv:served_grant/3`): the row's
   parameters are merged into the grant map beside the keys the facet and its callback read
   (`behind`, `scope`, `worker`), which stay intact only because the domain service

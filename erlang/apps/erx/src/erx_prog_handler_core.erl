@@ -735,10 +735,12 @@ erx_facets:program_table/1 resolved it at this resolution, joined with
 the session's shared export as the session holds it now: `dev`, the handle
 of its `rw` grant (erx_session_export:shared/0), and `bin`, of its `rx`
 grant (erx_session_export:bin_grant/0), each `none` in a domain without one,
-where nothing is joined of it. With no entry at exactly `/bin`, `/bin` is
-the `rx` grant's `bin` directory, where a spawn finds the session's
-programs (erx_session_export:bin_image/2), whatever the program's `/dev`; an
-entry there, such as a narrowing's, takes its place. With no entry at exactly `/dev`,
+where nothing is joined of it. In a table with an entry at its root and none
+at exactly `/bin`, `/bin` is the `rx` grant's `bin` directory, where a spawn
+finds the session's programs (erx_session_export:bin_image/2), whatever the
+program's `/dev`; an entry there, such as a narrowing's, takes its place, and
+a table narrowed to paths that leave out `/` and `/bin` gets none, so the
+narrowing decides whether a program has `/bin`. With no entry at exactly `/dev`,
 `/dev` is the export's; with one, such as a grant the session mounts
 there, each of the export's devices is an entry of its own at
 `/dev/NAME`, which the resolver, taking the longest mount point, reaches
@@ -768,9 +770,9 @@ dev_joined(Table, shared, {Pid, Tree, Rights}) ->
 bin_joined(Table, none) ->
     Table;
 bin_joined(Table, {Pid, Tree, Rights}) ->
-    case [Entry || #{point := [<<"bin">>]} = Entry <- Table] of
-        [] -> Table ++ [#{point => [<<"bin">>], provider => {grant, Pid, Tree}, root => [<<"bin">>], rights => Rights}];
-        [_ | _] -> Table
+    case [Point || #{point := Point} <- Table, Point =:= [] orelse Point =:= [<<"bin">>]] of
+        [[]] -> Table ++ [#{point => [<<"bin">>], provider => {grant, Pid, Tree}, root => [<<"bin">>], rights => Rights}];
+        _ -> Table
     end.
 
 %% The starter's table narrowed: the whole table, or for each path the starter names

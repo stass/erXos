@@ -1005,7 +1005,9 @@ joined_test_() ->
      ?_assertEqual(?TABLE, erx_prog_handler_core:joined(?TABLE, shared, ?DEV(none)))].
 
 %% The session's rx grant stands at /bin, rooted at the export's bin, whatever the
-%% program's /dev, unless the table has an entry at exactly /bin; a spawn's path
+%% program's /dev, where the table reaches /bin from its root and has no entry at
+%% exactly /bin: a table narrowed without /bin gets none (docs/design-shell.md,
+%% "Starting programs"); a spawn's path
 %% resolved through it names [bin, Name] beneath the rx grant, which bin_image/2 tells
 %% apart as a command or a program (docs/design-programs.md, "What a program can start").
 bin_joined_test_() ->
@@ -1013,6 +1015,7 @@ bin_joined_test_() ->
     Rx = {Export, <<"export">>, rx},
     Bin = #{point => [<<"bin">>], provider => {grant, Export, <<"export">>}, root => [<<"bin">>], rights => rx},
     Own = #{point => [<<"bin">>], provider => {facet, apps}, root => [], rights => rx},
+    Tmp = #{point => [<<"tmp">>], provider => {grant, self(), <<"t">>}, root => [], rights => rw},
     Walk = fun(_Entry, Names) -> {[directory || _ <- tl(Names)] ++ [other], ok} end,
     Info = fun(_Entry, _Names) -> #file_info{type = regular, mode = 8#100555} end,
     Callbacks = #{walk => Walk, info => Info},
@@ -1028,6 +1031,7 @@ bin_joined_test_() ->
      [?_assertEqual(?TABLE ++ [Bin], erx_prog_handler_core:joined(?TABLE, own, ?EXPORT(none, Rx))),
       ?_assertEqual(?TABLE ++ [Bin], erx_prog_handler_core:joined(?TABLE, shared, ?EXPORT(none, Rx))),
       ?_assertEqual(?TABLE ++ [Own], erx_prog_handler_core:joined(?TABLE ++ [Own], own, ?EXPORT(none, Rx))),
+      ?_assertEqual([Tmp], erx_prog_handler_core:joined([Tmp], own, ?EXPORT(none, Rx))),
       ?_assertEqual({[<<"bin">>, <<"spawnio">>], {program, <<"spawnio">>}}, Spawned(<<"/bin/spawnio">>)),
       ?_assertEqual({[<<"bin">>, <<"ls">>], {command, <<"ls">>}}, Spawned(<<"/bin/ls">>)),
       ?_assertEqual(erx_session_export:bin_grant(), Rx)]}.
