@@ -5,6 +5,13 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Major initiatives
 
+* [High] liberx program layer, `liberx/program/startup.c` (`find_unsupported_fd`): a start whose
+  descriptors hold a `file` (or `tty`, `dir`, `dup`) entry is refused, and the program ends with
+  status 127 before main. A spawn hands its child an open on the same description
+  (`erx_prog_handler_core`, `{share, ...}`), so every `posix_spawn_file_actions_addopen`, and
+  any open a child inherits, ends the child 127: the programs suite's spawn case answers
+  `{exited, 247}` (check 7, 120 + 127). Install a `file` descriptor at start as an open of the
+  program's table, with its access, and teach the `erx_prog` fuzz oracle the kind.
 * [Medium] boot page, `tools/fuzz/boot_build_fuzz.c`: the builder target declares only uncapped
   grants, so the capped branch of `erx_grant_rate_mcpu` is never fuzzed, `request_t`'s
   `capacity_mcpu` reaches nothing on the page, and nothing asserts that every page the builder

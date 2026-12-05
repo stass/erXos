@@ -113,8 +113,10 @@ static int exited_echo(int s) { return (WIFEXITED(s) && WEXITSTATUS(s) == ECHO_S
 
 /*
  * Starts echo by posix_spawnp, its stdout OUT opened by a file action that
- * truncates what was there, and HELD, open in the parent, closed by another;
- * whether it exits ECHO_STATUS.
+ * truncates what was there, and HELD, open in the parent, closed by another:
+ * 0 when it exits ECHO_STATUS, else what failed, so the parent's status names
+ * it: 11 for the parent's own setup, 20 + the error of a file action or the
+ * spawn, 120 + the child's exit status, 250 for a child that did not exit.
  */
 static int
 spawnp_into_file(void)
@@ -122,16 +124,16 @@ spawnp_into_file(void)
 	posix_spawn_file_actions_t fa;
 	char *argv[] = { "spawnio", "echo", NULL };
 	pid_t pid;
-	int error, fd;
+	int error, fd, status;
 
 	if ((fd = open(OUT, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644)) < 0)
-		return (0);
+		return (11);
 	error = write(fd, STALE, sizeof(STALE) - 1) != (ssize_t)(sizeof(STALE) - 1);
 	if (dup2(fd, HELD) != HELD)
 		error = 1;
 	close(fd);
 	if (error || posix_spawn_file_actions_init(&fa) != 0)
-		return (0);
+		return (11);
 	error = posix_spawn_file_actions_addopen(&fa, 1, OUT, O_WRONLY | O_CREAT | O_TRUNC, 0644);
 	if (error == 0)
 		error = posix_spawn_file_actions_addclose(&fa, HELD);
@@ -139,7 +141,13 @@ spawnp_into_file(void)
 		error = posix_spawnp(&pid, "spawnio", &fa, NULL, argv, environ);
 	posix_spawn_file_actions_destroy(&fa);
 	close(HELD);
-	return (error == 0 && waited(pid, exited_echo));
+	if (error != 0)
+		return (20 + error);
+	if (waitpid(pid, &status, 0) != pid)
+		return (11);
+	if (!WIFEXITED(status))
+		return (250);
+	return (WEXITSTATUS(status) == ECHO_STATUS ? 0 : 120 + WEXITSTATUS(status));
 }
 static int exited_zero(int s) { return (WIFEXITED(s) && WEXITSTATUS(s) == 0); }
 static int killed(int s) { return (WIFSIGNALED(s) && WTERMSIG(s) == SIGKILL); }
@@ -149,6 +157,7 @@ parent(void)
 {
 	int p[2], q[2];
 	pid_t a, b;
+	int failed;
 
 	/* 1-2: one child, its output on a pipe through a file action. */
 	if (pipe2(p, O_CLOEXEC) != 0 || (a = start("echo", -1, p[1])) < 0)
@@ -178,8 +187,8 @@ parent(void)
 	close(p[1]);
 
 	/* 7-8: posix_spawnp of a /bin name; addopen with O_CREAT | O_TRUNC; addclose. */
-	if (!spawnp_into_file())
-		return (7);
+	if ((failed = spawnp_into_file()) != 0)
+		return (failed);
 	if ((a = open(OUT, O_RDONLY | O_CLOEXEC)) < 0 || !reads_line(a))
 		return (8);
 	close(a);
