@@ -29,7 +29,7 @@ larger file costs no more than that to refuse.
 -behaviour(gen_server).
 
 -export([start_link/0, start_link/1, view/1, ctl/1, read_conf/1]).
--export([init/1, handle_continue/2, handle_call/3, handle_cast/2, handle_info/2]).
+-export([init/1, handle_continue/2, handle_call/3, handle_cast/2, handle_info/2, format_status/1]).
 -export_type([view/0]).
 
 -include("generated/erx_abi.hrl").
@@ -127,10 +127,25 @@ handle_info({timeout, Timer, Kind}, #{timers := Timers} = Station) when is_refer
 handle_info(Indication, Station) ->
     {noreply, step(Indication, Station)}.
 
+%% The station's state holds the join machine's keys and nonces: a crash report and
+%% sys:get_status show none of it.
+format_status(#{state := Station} = Status) ->
+    Status#{state := Station#{sta := redacted}};
+format_status(Status) ->
+    Status.
+
+%% One step, its actions performed in order; a request to the key holder is answered
+%% after the step's other actions, so the answer's step, and the timers it sets, come
+%% after them and before anything else in the mailbox.
 step(Event, #{sta := Sta} = Station) ->
     {Next, Actions} = erx_wifi_sta:step(Sta, Event, #{now => erlang:monotonic_time(millisecond), ref => make_ref(),
                                                          random => crypto:strong_rand_bytes(32)}),
-    lists:foldl(fun act/2, Station#{sta := Next}, Actions).
+    {Asks, Others} = lists:partition(fun asks_holder/1, Actions),
+    lists:foldl(fun act/2, Station#{sta := Next}, Others ++ Asks).
+
+asks_holder({names, _For}) -> true;
+asks_holder({keys, _Ref, _Request}) -> true;
+asks_holder(_Action) -> false.
 
 act({chip, Request}, #{chip := Chip} = Station) ->
     Chip ! Request,

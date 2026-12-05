@@ -81,9 +81,9 @@ an_open_block_in_range_is_joined_and_its_port_opened_test() ->
 leave_closes_the_port_and_rejoins_nothing_test() ->
     {Open, Join} = open(),
     {Left, Actions} = step(Open, {ctl, writer(l), leave}, 100),
-    ?assertMatch([{reply, _, ok}, {chip, {port, Join, closed}}, {chip, {disconnect, Join, auth_leave}}, {chip, {scan, _, _}}],
-                 Actions),
-    {Ended, More} = scanned(Left, hd(scans(Actions)), [bss(1, -50)], 200),
+    ?assertMatch([{reply, _, ok}, {chip, {port, Join, closed}}, {chip, {disconnect, Join, auth_leave}}], Actions),
+    {Scanning, Scan} = step(Left, {ctl, writer(s), scan}, 150),
+    {Ended, More} = scanned(Scanning, hd(scans(Scan)), [bss(1, -50)], 200),
     ?assertEqual([], connects(More)),
     ?assertEqual([], [T || {timer, scan, _} = T <- More]),
     ?assertEqual({none, left}, view(Ended, last_end)).
@@ -96,6 +96,24 @@ an_ap_deauth_after_a_long_link_rejoins_at_once_test() ->
     ?assertEqual({none, {disconnected, ap, 3}}, view(Ended, last_end)),
     {_, More} = scanned(Ended, hd(scans(Actions)), [bss(1, -50)], Later),
     ?assertMatch([{_, <<1:48>>}], connects(More)).
+
+%% A port that stayed open `wifi_short_link` forgets its BSS's records: the next
+%% failure holds it 10 s again, not 20 s.
+a_long_link_forgets_the_bss_records_test() ->
+    {Open, Join} = open(),
+    {Ended, Actions} = step(Open, {disconnected, Join, ap, 3}, 1000),
+    {Held, _} = scanned(Ended, hd(scans(Actions)), [bss(1, -50)], 1000),
+    {Due, Scanning} = step(Held, {deadline, scan}, 11_000),
+    {Joining, Joins} = scanned(Due, hd(scans(Scanning)), [bss(1, -50)], 11_000),
+    [{Join2, _}] = connects(Joins),
+    {Reopened, _} = step(Joining, {connect_confirm, Join2, {ok, not_requested}}, 11_000),
+    Long = 11_000 + ?ERX_WIFI_SHORT_LINK_MS,
+    {Again, Ending} = step(Reopened, {disconnected, Join2, ap, 3}, Long),
+    {Joining3, Joins3} = scanned(Again, hd(scans(Ending)), [bss(1, -50)], Long),
+    [{Join3, _}] = connects(Joins3),
+    {Refused, Refusing} = step(Joining3, {connect_confirm, Join3, {failed, 1}}, Long),
+    {Held3, _} = scanned(Refused, hd(scans(Refusing)), [bss(1, -50)], Long),
+    ?assertEqual({held, bss, Long + 10_000}, verdict(Held3, 1)).
 
 an_ap_deauth_within_the_short_link_holds_the_bss_10_s_test() ->
     {Open, Join} = open(),
@@ -179,7 +197,7 @@ an_open_bss_is_joined_only_on_a_statement_test() ->
     ?assertEqual({reply, writer(n), ok}, hd(Scanning)),
     {Unknown, Nothing} = scanned(Listed, hd(scans(Scanning)), [Stranger], 20, {ok, #{}}),
     ?assertEqual([], connects(Nothing)),
-    ?assertEqual(unknown, verdict(Unknown, 1)),
+    ?assertEqual({refused, keys_unavailable}, verdict(Unknown, 1)),
     {Stated, Stating} = step(Unknown, {ctl, writer(o), {ssid_open, <<"cafe">>}}, 30),
     ?assertEqual({reply, writer(o), ok}, hd(Stating)),
     {_, Joined} = scanned(Stated, hd(scans(Stating)), [Stranger], 40),
@@ -258,6 +276,12 @@ invariants(Name, Event, Before, After, Actions) ->
         [_] -> ?assert(lists:member(JoinAfter, [idle, open]), Where),
                ?assertEqual(none, maps:get(scan, Before), Where)
     end,
+    %% The radio is the join's while it joins, and an open port looks for nothing better.
+    lists:member(JoinAfter, [idle, open]) orelse ?assertEqual(none, maps:get(scan, After), Where),
+    case {Event, view(Before, join)} of
+        {{deadline, scan}, open} -> ?assertEqual([], scans(Actions), Where);
+        _ -> ok
+    end,
     case connects(Actions) of
         [] -> ok;
         [_] -> ?assertEqual(joining, JoinAfter, Where)
@@ -293,3 +317,15 @@ walk(State, Now, Left, Reached) ->
     {Next, Actions} = step(State, Event, Later),
     invariants(walk, Event, State, Next, Actions),
     walk(Next, Later, Left - 1, [view(Next, join) | Reached]).
+
+%% A choice whose recheck leaves the join starts a scan with the end, and joins nothing
+%% until that scan ends: the radio has one task at a time. No command reaches this with
+%% an open join (each change of `want` rechecks at once), so `want` is set directly.
+a_choice_after_its_recheck_leaves_waits_for_the_scan_test() ->
+    {Open, Join} = open(),
+    Narrowed = Open#{want := {only, <<"cafe">>}},
+    {Chosen, Actions} = step(Narrowed, {names, {choose, [bss(2, -40, <<"cafe">>)]}, unavailable}, 100),
+    ?assertMatch([{chip, {port, Join, closed}}, {chip, {disconnect, Join, auth_leave}}, {chip, {scan, _, _}}],
+                 [Action || {chip, _} = Action <- Actions]),
+    ?assertEqual([], connects(Actions)),
+    ?assertEqual(idle, view(Chosen, join)).

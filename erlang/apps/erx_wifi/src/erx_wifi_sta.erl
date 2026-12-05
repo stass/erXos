@@ -78,8 +78,9 @@ firmware after the station starts: while the radio is down for `no_country` or
 of the domain (F20). The blocks are the choice's.
 
 A join request is built here for an open pick only: the station's own and the scan's
-RSN element and RSNXE of a protected one come with the key holder's wiring, before which
-the names are `unavailable` and no protected BSS is picked.
+RSN element and RSNXE of a protected one come with the key holder's wiring. Until then
+the choice reads the names as `unavailable`, whatever the holder answered, so no
+protected BSS is picked; the names the holder gave are kept and reported.
 """.
 
 -export([new/0, step/3, view/1]).
@@ -235,10 +236,12 @@ event({names, {ctl, From}, {ok, _} = Names}, #{memory := Memory} = State, Ctx) -
     {Next, Actions} = chain(State#{names := Names, memory := erx_wifi_memory:forget_secrets(Memory)},
                             [fun(S) -> recheck(S, Ctx) end, fun(S) -> rescan(S, Ctx) end]),
     {Next, replies([From], ok) ++ Actions};
-event({deadline, scan}, #{radio := up, scan := none, want := Want} = State, Ctx) when Want =/= none ->
-    case scannable(State) of
-        true -> scan(State, [], Ctx);
-        false -> {State, []}
+event({deadline, scan}, #{radio := up, scan := none, want := Want, join := Join} = State, Ctx) when Want =/= none ->
+    %% Periodic scans look for a network while there is none: an open port looks
+    %% for nothing better.
+    case erx_wifi_join:state(Join) of
+        idle -> scan(State, [], Ctx);
+        _Joined -> {State, []}
     end;
 event({deadline, chip}, #{chip := none, radio := {starting, _, Writers}} = State, _Ctx) ->
     {State#{radio := {down, no_country}}, replies(Writers, {error, etimedout})};
@@ -363,9 +366,9 @@ configured_country(_Country, State) ->
 scan(State, Waiters, #{ref := Ref}) ->
     {State#{scan := #{ref => Ref, waiters => Waiters, found => #{}}}, [{chip, {scan, Ref, #{ssids => []}}}]}.
 
-%% A scan when one is due and may run: the radio up, none in flight, and the join machine
-%% `idle` or `open`.
-rescan(#{radio := up, scan := none} = State, Ctx) ->
+%% A scan when one is due and may run: the radio up, none in flight, a network wanted,
+%% and the join machine `idle` or `open`.
+rescan(#{radio := up, scan := none, want := Want} = State, Ctx) when Want =/= none ->
     case scannable(State) of
         true -> scan(State, [], Ctx);
         false -> {State, []}
@@ -377,15 +380,16 @@ rescan(State, _Ctx) ->
 scannable(#{join := Join}) ->
     lists:member(erx_wifi_join:state(Join), [idle, open]).
 
-%% The choice over a scan's BSSs: the table replaced, and with the join machine idle its
-%% pick joined, or with none the next scan's timer.
-choose(Bsss, #{join := Join} = State, #{now := Now} = Ctx) ->
+%% The choice over a scan's BSSs: the table replaced, and with the radio free (the join
+%% machine idle, no scan in flight) its pick joined, or with none the next scan's timer.
+%% A join the recheck before the choice left has started a scan, whose end chooses.
+choose(Bsss, #{join := Join, scan := Scan} = State, #{now := Now} = Ctx) ->
     #{verdicts := Table, pick := Pick} = erx_wifi_choose:choose(choice_view(State, Bsss, Now)),
     Chosen = State#{table := Table},
-    case {erx_wifi_join:state(Join), Pick} of
-        {idle, none} -> backoff(Table, Chosen, Now);
-        {idle, Candidate} -> join(Candidate, Chosen#{backoff := ?ERX_WIFI_SCAN_MIN}, Ctx);
-        {_Joining, _Pick} -> {Chosen, []}
+    case {erx_wifi_join:state(Join), Scan, Pick} of
+        {idle, none, none} -> backoff(Table, Chosen, Now);
+        {idle, none, Candidate} -> join(Candidate, Chosen#{backoff := ?ERX_WIFI_SCAN_MIN}, Ctx);
+        {_Busy, _Scan, _Pick} -> {Chosen, []}
     end.
 
 %% The next scan's timer after a choice with no pick: the backoff, or the end of the
@@ -467,12 +471,14 @@ keep(#{bssid := Bssid, signal := Signal} = Bss, Found) ->
 table(Found) ->
     [Bss || {_, _, Bss} <- lists:sort([{-Signal, Id, Bss} || Id := #{signal := Signal} = Bss <- Found])].
 
-%% The choice's view: the configuration's blocks, the names, no marks, and as joined the
-%% candidate of a join whose port is open.
+%% The choice's view: the configuration's blocks, no marks, and as joined the candidate
+%% of a join whose port is open. The names it reads are `unavailable` whatever the
+%% holder answered, so every protected BSS is `keys_unavailable` and only an open one is
+%% picked, until the station builds a protected join's request.
 choice_view(#{chip := #{cap := Cap, mfp := Mfp}, want := Want, memory := Memory, conf := #{blocks := Blocks},
-              names := Names, join := Join, joined := Joined}, Bsss, Now) ->
+              join := Join, joined := Joined}, Bsss, Now) ->
     Open = lists:member(erx_wifi_join:state(Join), [open, rekey]),
-    #{blocks => Blocks, names => Names, marks => [], bsss => Bsss, memory => Memory, want => Want,
+    #{blocks => Blocks, names => unavailable, marks => [], bsss => Bsss, memory => Memory, want => Want,
       chip => #{sae_ext => lists:member(<<"sae_ext">>, Cap), mfp => Mfp},
       joined => case Open of true -> Joined; false -> none end, now => Now}.
 
