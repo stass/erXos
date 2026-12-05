@@ -53,6 +53,8 @@ and names in actions.
                  | {tty, open(), tcgetattr | winsize}
                  | {tty, open(), {tcsetattr, erx_tty:termios()}}
                  | {tty, open(), {tcsetattr, erx_tty:termios(), sigttou_ignored}}
+                 | {tty, open(), {tcsaflush, erx_tty:termios()}}
+                 | {tty, open(), {tcflush, tciflush | tcoflush | tcioflush}}
                  | {watch, open(), [spec()]}
                  | {tty_read, open(), 0..?MAX_BYTES, integer()}
                  | {tty_read_input, open(), integer()}
@@ -201,6 +203,9 @@ named({tty, Open, tcgetattr}) -> {ok, Open};
 named({tty, Open, winsize}) -> {ok, Open};
 named({tty, Open, {tcsetattr, _}}) -> {ok, Open};
 named({tty, Open, {tcsetattr, _, sigttou_ignored}}) -> {ok, Open};
+named({tty, Open, {tcsaflush, _}}) -> {ok, Open};
+named({tty, Open, {tcflush, Queue}})
+  when Queue =:= tciflush; Queue =:= tcoflush; Queue =:= tcioflush -> {ok, Open};
 named({watch, Open, [{read, Count}]})
   when is_integer(Count), Count >= 1, Count =< ?MAX_BYTES -> {ok, Open};
 named({watch, Open, [Kind]}) when Kind =:= in; Kind =:= out -> {ok, Open};
@@ -217,13 +222,13 @@ on_open(_Caller, {tty, _, tcgetattr}, _Made, #core{tty = Tty} = Core) ->
     {{ok, erx_tty:termios(Tty)}, [], Core};
 on_open(_Caller, {tty, _, winsize}, _Made, #core{tty = Tty} = Core) ->
     {{ok, erx_tty:winsize(Tty)}, [], Core};
-on_open(_Caller, {tty, _, {tcsetattr, Termios}}, Made, Core) ->
+on_open(_Caller, {tty, _, {tcsetattr, Termios, sigttou_ignored}}, _Made, Core) ->
+    change({tcsetattr, Termios}, Core);
+on_open(_Caller, {tty, _, Change}, Made, Core) ->
     case holds(Made, Core) of
-        true -> tcsetattr(Termios, Core);
+        true -> change(Change, Core);
         false -> {{background, false}, [], Core}
     end;
-on_open(_Caller, {tty, _, {tcsetattr, Termios, sigttou_ignored}}, _Made, Core) ->
-    tcsetattr(Termios, Core);
 on_open(_Caller, {watch, _, [{read, _}]}, #open{mode = write}, Core) ->
     {{error, ebadf}, [], Core};
 on_open(Caller, {watch, Open, [Spec]}, _Made, Core) ->
@@ -239,7 +244,24 @@ on_open(_Caller, {tty_read_input, Open, N}, Made, Core) ->
 on_open(_Caller, {write, _, Bytes}, _Made, Core) ->
     write(Bytes, Core).
 
-tcsetattr(Termios, #core{tty = Tty} = Core) ->
+%% A change the terminal's holder makes: `tcsetattr`; `tcsetattr` with
+%% TCSAFLUSH, which drops the input held and then sets, or changes nothing
+%% when the termios is refused, as FreeBSD's TIOCSETAF drains, flushes the
+%% input and sets (sys/kern/tty.c:1765-1771), output having taken its
+%% processing when it was written (erx_tty:output/3), so the drain holds
+%% already; and `tcflush`.
+change({tcsetattr, Termios}, #core{tty = Tty} = Core) ->
+    set(Termios, Tty, Core);
+change({tcsaflush, Termios}, #core{tty = Tty} = Core) ->
+    {[], Flushed} = erx_tty:flush(tciflush, Tty),
+    set(Termios, Flushed, Core);
+change({tcflush, Queue}, #core{tty = Tty} = Core) ->
+    {Actions, Tty1} = erx_tty:flush(Queue, Tty),
+    {Done, Core1} = carry(Actions, Core#core{tty = Tty1}),
+    {ok, Done, Core1}.
+
+%% Termios set on Tty, the tty of the moment or one the change flushed.
+set(Termios, Tty, Core) ->
     case settable(Termios, Tty) of
         {ok, Actions, Tty1} ->
             {Done, Core1} = carry(Actions, Core#core{tty = Tty1}),
@@ -337,11 +359,31 @@ plan({Tag, Termios}, Caller, Group, #core{tty = Tty, cooked = Cooked}) ->
 
 %% The one change of holder: the waits of opens that may no longer read
 %% park before the termios is set, so the old holder's waits are not
-%% checked under the new one; settle/1 arms the new holder's.
+%% checked under the new one; settle/1 arms the new holder's. Input typed
+%% with echo off leaves with the job that held the terminal (left/3).
 hand_over(Holder, Termios, Core0) ->
-    {Parked, Core1} = park(Core0#core{holder = Holder}),
-    {Set, Core2} = set_termios(Termios, Core1),
-    {Parked ++ Set, Core2}.
+    Core1 = left(Core0#core.holder, Holder, Core0),
+    {Parked, Core2} = park(Core1#core{holder = Holder}),
+    {Set, Core3} = set_termios(Termios, Core2),
+    {Parked ++ Set, Core3}.
+
+%% A job that leaves the terminal with ECHO clear takes the input it holds
+%% with it: what was typed unseen, a passphrase cut short by a kill, a
+%% crash or a return before its newline, never becomes the next holder's,
+%% the console line editor's keys among them. Input typed with echo on
+%% stays for the next holder, as typeahead does on FreeBSD, whose
+%% tcsetpgrp flushes nothing (sys/kern/tty.c:1922-1960).
+left({job, Tag, _, _}, {job, Tag, _, _}, Core) ->
+    Core;
+left({job, _, _, _}, _Next, #core{tty = Tty} = Core) ->
+    case lists:member(echo, maps:get(lflag, erx_tty:termios(Tty))) of
+        true -> Core;
+        false ->
+            {[], Flushed} = erx_tty:flush(tciflush, Tty),
+            Core#core{tty = Flushed}
+    end;
+left(console, _Next, Core) ->
+    Core.
 
 set_termios(keep, Core) ->
     {[], Core};

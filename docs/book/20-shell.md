@@ -497,6 +497,15 @@ table, which answers `{terminate, Tag}`; the shell ends `sort`'s
 stage. The line's status says it was interrupted, and the shell
 prompts again.
 
+A command that asks for a passphrase turns echo off with
+`TCSAFLUSH`, which drops what was typed before, and turns it back on
+the same way however it ends, as `readpassphrase(3)` does. A kill
+runs none of the command's code, so the relay covers it: when a job
+hands the terminal on with echo off, the input the tty holds goes
+with it, and half a passphrase never becomes keys at the shell's
+prompt. Input typed with echo on stays, so typing ahead of a busy
+command still works.
+
 ### 20.4.3 The console
 
 `erx_console` is the system domain's console service

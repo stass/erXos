@@ -198,8 +198,10 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   that the tty drops, and a visibility column, when a ported program needs them.
 * [Low] musl, `musl/include/termios.h`: `TCSANOW`, `TCIFLUSH` and `TCOOFF` and their siblings are FreeBSD's
   numbers (`include/termios.h:59-72`) copied by hand, and `TCSASOFT` is missing (musl's `tcsetattr` refuses
-  any action above `TCSAFLUSH`). No seam reads them yet: `tcflush` and `tcflow` fail with `ENOTTY` in a
-  program and `ENOSYS` in the root domain. Move them into `abi/termios.txt` when the program protocol
+  any action above `TCSAFLUSH`). No seam reads them yet: the terminal relay serves `tcflush` and `TCSAFLUSH`
+  (design-shell.md, "The terminal relay's protocol"), but the program protocol's `tty` message is not
+  built, so `tcgetattr`, `tcsetattr`, `tcflush` and `tcflow` fail with `ENOTTY` in a program and `ENOSYS`
+  in the root domain. Move them into `abi/termios.txt` when the program protocol
   carries them, so the seam's decoder reads the same numbers.
 * [Low] bootstrap, CPU feature words (`kernel/arch/aarch64/cpu_id.c`): only the boot CPU's identification
   registers are read, and every CPU is taken to have its features. QEMU `virt` and the Raspberry Pi boards

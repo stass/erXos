@@ -738,8 +738,6 @@ to the corpus and follow rc
 
 ## Security residuals
 
-* [High] Terminal relay, a secret typed without its newline (erx_session_relay_core.erl, erx_tty.erl): bytes a person typed with echo off stay in the tty when the job that read them ends before the newline, by a kill, a crash or a return, since only a signal key flushes the input. The console then takes the terminal with ICANON clear, so the partial line becomes keys of its line editor: shown at the prompt, kept in the scrollback, and run and kept in the history if Enter follows. FreeBSD readpassphrase(3) restores with TCSAFLUSH; erx_cmd:tty/2 has no flushing set and the relay drops nothing at a hand-over. Needs a design decision: a `tcsetattr` that flushes for the command's own restore, and the hand-over to the console dropping pending input when the leaving setting had ECHO clear, so a kill is covered by construction. Blocks wlankey (design-wifi.md, "Giving a secret"). A test whose console reads after the hand-over shows it.
-* [Medium] Terminal relay crash reports (erx_session_relay.erl): the gen_server has no format_status, so a crash of the relay logs its state, the tty's pending input among it, and its last message, which may be `{tty_input, N, Bytes}`; a passphrase being typed would reach the log. Redact the core and the input message in format_status/1.
 * [Low] shell, plain spawns that hold the shell's variables (design-shell.md, "Failure handling,
   diagnostics and debuggability"): every evaluator process starts through
   `erx_shell_runner:spawn_evaluator/3`, whose end names nothing, but a few processes that hold

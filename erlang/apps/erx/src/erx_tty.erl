@@ -82,7 +82,7 @@ and takes no flow control.
          input_room/1, lost/1, event_name/1,
          output/3, rendered/3, read_wait/3, poll_wait/2, cancel/2, timer/2, read/3, read_input/2,
          status/3,
-         hangup/1, waiting/1, dropped/1]).
+         hangup/1, flush/2, waiting/1, dropped/1]).
 -export_type([tty/0, termios/0, open/0, timer/0, room/0, action/0]).
 
 -include("generated/erx_abi.hrl").
@@ -264,6 +264,23 @@ waiter is ready, and from now on every read that finds no bytes returns
 -spec hangup(tty()) -> {[action()], tty()}.
 hangup(Tty) ->
     rewait(Tty#tty{hungup = true, ready = #units{}, line = #units{}, reprintpos = 0}).
+
+-doc """
+`tcflush`: `tciflush` drops the input the tty holds, the complete lines
+and the line being edited, with their losses, unreported, as FreeBSD's
+TIOCFLUSH empties the input queue (sys/kern/tty.c:1616-1636, :1962-1971);
+`tcoflush` returns `flush_output`, so the owner drops the output it holds
+and has not sent; `tcioflush` does both. Waiters keep waiting, now for
+input typed after the flush.
+""".
+-spec flush(tciflush | tcoflush | tcioflush, tty()) -> {[action()], tty()}.
+flush(tciflush, Tty) ->
+    {[], Tty#tty{ready = #units{}, line = #units{}, reprintpos = 0}};
+flush(tcoflush, Tty) ->
+    {[flush_output], Tty};
+flush(tcioflush, Tty) ->
+    {[], Flushed} = flush(tciflush, Tty),
+    flush(tcoflush, Flushed).
 
 -doc """
 The units a read can take now, FreeBSD's FIONREAD (ttydisc_bytesavail),
@@ -477,7 +494,7 @@ signal_key(Char, Actions, Tty) ->
             {[info | Started], Tty1};
         {signal, _} = Signal ->
             {Started, Tty0} = start(Actions, Tty),
-            {Flushed, Tty1} = flush(Started, Tty0),
+            {Flushed, Tty1} = signal_flush(Started, Tty0),
             {Echoed, Tty2} = echo(Char, Flushed, Tty1),
             {[Signal | Echoed], Tty2};
         _ ->
@@ -509,7 +526,7 @@ start(Actions, Tty) ->
 %% The owner drops what it holds for the master at flush_output, all but
 %% what it has sent and the master has not taken, so echo has the rest of
 %% the whole room.
-flush(Actions, Tty) ->
+signal_flush(Actions, Tty) ->
     case on(noflsh, Tty) of
         true -> {Actions, Tty};
         false ->

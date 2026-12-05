@@ -154,10 +154,15 @@ read(#{stdin := {pipe, Pipe}}) ->
         {bytes, Bytes} -> Bytes;
         eof -> eof
     end;
-read(#{stdin := {terminal, _}} = Ctx) ->
+read(#{stdin := {terminal, Relay}} = Ctx) ->
     {ok, Open} = watch(Ctx),
+    Gone = monitor(process, Relay),
     receive
+        %% The relay ended with its terminal: no byte comes again, as after
+        %% a hangup.
+        {'DOWN', Gone, process, Relay, _} -> eof;
         {ready, Open, [{read, ?TTY_READ}], N} ->
+            demonitor(Gone, [flush]),
             case read_ready(Open, N) of
                 %% Another reader of the job took the bytes, or a signal came
                 %% since the report: wait for the next report.
@@ -310,16 +315,20 @@ stop(#{job_control := Shell}) -> erx_shell:stop_own(Shell);
 stop(#{}) -> {error, enotsup}.
 
 -doc """
-`tcgetattr`, `{tcsetattr, Termios}` or `winsize` on the terminal that is
-standard input (docs/design-shell.md, "Interfaces"), as a program's
+`tcgetattr`, `{tcsetattr, Termios}`, `{tcsaflush, Termios}` (`tcsetattr`
+with TCSAFLUSH: the input held is dropped, then `Termios` is set),
+`{tcflush, Queue}` or `winsize` on the terminal that is standard input (docs/design-shell.md, "Interfaces"), as a program's
 handler asks them for a program: the terminal's `termios`, which
 `erx_tty:set/2` checks whole when it is set, or the size the master last
-reported. A `tcsetattr` from a job that does not hold the terminal stops
+reported. A command that reads with echo off sets and restores with
+`tcsaflush`, as FreeBSD's readpassphrase(3) does, so nothing typed
+unseen outlives its read. A `tcsetattr`, `tcsaflush` or `tcflush` from a job that does not hold the terminal stops
 the job with stop/1, as `SIGTTOU` stops a background process group, and
 is made once `fg` brings the job back. Any other standard input, and
 every call where the terminal is the console's own, answers `enotty`.
 """.
--spec tty(ctx(), tcgetattr | {tcsetattr, erx_tty:termios()} | winsize) ->
+-spec tty(ctx(), tcgetattr | {tcsetattr, erx_tty:termios()} | {tcsaflush, erx_tty:termios()}
+               | {tcflush, tciflush | tcoflush | tcioflush} | winsize) ->
           {ok, erx_tty:termios()} | ok | {ok, {pos_integer(), pos_integer()}}
           | {error, enotty | einval}.
 tty(Ctx, Request) ->

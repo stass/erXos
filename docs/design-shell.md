@@ -1128,7 +1128,17 @@ protocol](#the-terminal-relays-protocol):
   console takes the terminal back in its editing setting when the job ends
   or stops, as a UNIX shell does. Each of these changes is one
   `foreground` request, which hands the terminal over and sets the new
-  holder's `termios` together. Each time the console takes the terminal
+  holder's `termios` together. A job that hands the terminal on with
+  `ECHO` clear takes the input the tty holds with it: what was typed
+  unseen, a passphrase that a kill, a crash or a return cut short
+  before its newline among it, never becomes the next holder's, so it
+  never reaches the console's line editor, its screen, its scrollback
+  or its history. Input typed with echo on stays for the next holder,
+  as typeahead does on FreeBSD, whose `tcsetpgrp` flushes nothing
+  (`sys/kern/tty.c:1922-1960`) and whose `sh` sets its editing mode
+  with `TCSADRAIN` (libedit's `tty.c:1065`); the hand-over is the one
+  step every end of a job passes through, so the drop needs nothing
+  from the job. Each time the console takes the terminal
   back, the cooked `termios` takes in what the job left, by the rule
   FreeBSD's `sh` gets from libedit: a setting counts only when it is
   canonical, and `ECHO`, `ISIG` and `ICRNL` are among the flags it forces
@@ -1709,6 +1719,8 @@ instead, and the handler copies between the two.
 | `{tty, Open, tcgetattr}` | a process given the open | `{ok, Termios}` | nothing |
 | `{tty, Open, {tcsetattr, Termios}}` | a process given the open | `ok`; `{error, einval}` when `erx_tty:set/2` refuses `Termios` or `TOSTOP` is set; `{background, false}` when the open's holder does not hold the terminal, with nothing changed | on `ok`, the line discipline's waits are checked again under the new `termios` ([design-live.md](design-live.md#the-tty)) |
 | `{tty, Open, {tcsetattr, Termios, sigttou_ignored}}` | a program's handler, for a thread that ignores or blocks `SIGTTOU` ([design-programs.md](design-programs.md#the-terminal)) | as `{tcsetattr, Termios}`, but never `{background, Orphaned}`: the change is made whichever holder holds the terminal | as for `{tcsetattr, Termios}` |
+| `{tty, Open, {tcsaflush, Termios}}`, `tcsetattr` with `TCSAFLUSH` | a process given the open | as `{tcsetattr, Termios}` | on `ok`, the input the tty held is dropped and then `Termios` is set, in one step, as FreeBSD's `TIOCSETAF` drains the output, flushes the input and sets (`sys/kern/tty.c:1765-1771`); output takes its processing when it is written (`erx_tty:output/3`), so the drain holds already; with `{error, einval}` nothing is dropped |
+| `{tty, Open, {tcflush, Queue}}`, `Queue` being `tciflush`, `tcoflush` or `tcioflush` | a process given the open | `ok`; `{background, false}` as for `{tcsetattr, Termios}` | `erx_tty:flush/2`: `tciflush` drops the input the tty holds, `tcoflush` the output the relay holds and has not sent to the master, `tcioflush` both, as FreeBSD's `TIOCFLUSH` (`sys/kern/tty.c:1962-1971`) |
 | `{tty, Open, winsize}` | a process given the open | `{ok, {Rows, Columns}}`, the size the master last reported | nothing |
 | `{watch, Open, [Kind]}`, `Kind` being `{read, Count}`, `in` or `out`, `Count` from 1 to 4,096 the bytes the read will ask for | a process given the open | `ok`; `{error, ebadf}` for `{read, Count}` on a write-only open | one `{ready, Open, [Kind], N}` to the caller, `N` the relay's signal number when it sends the report ([A reader the signal ends](#the-terminal-relays-protocol)), when `read_wait`, `poll_wait` or room in the output says so; a read's wait is ready at `Count` bytes when `Count` is fewer than `VMIN`, as FreeBSD's read returns once its buffer is full (`sys/kern/tty_ttydisc.c:290`, `:331`, `:384`) |
 | `{tty_read, Open, Max, N}`, `Max` from 0 to 4,096, `N` the number of the report the reader received | a process given the open | `{error, ebadf}` on a write-only open, whatever `N`; otherwise `{ok, Bytes}`, each loss of input given as one NUL ([design-live.md](design-live.md#lost-input)); `eof` for the end of file, `Ctrl-D` at the start of a cooked line or any read that finds no bytes after a hangup; `{ok, <<>>}` for a raw read whose time ended with nothing; `eagain` when another reader took the bytes, the open may not read, or `N` is not the relay's signal number; a read of 0 bytes that passes those checks is answered `{ok, <<>>}` and waits for nothing | nothing |
@@ -1716,7 +1728,7 @@ instead, and the handler copies between the two.
 | `{write, Open, Bytes}` | a process given the open | `{ok, N}`, the count `output/3` took; `eagain` when it took none, or bytes wait ahead of it | nothing |
 | `{console_group, Group}` | the console of the session role, at its start and in each step that changes its current group | `ok` | the events made while the console holds the terminal carry `Group` from this step on, and its `interrupt` and `suspend` count for `Group` ([Terminal events](#the-terminal-relays-protocol)) |
 | `{status, Line}` | the shell's report process ([`Ctrl-T`](#ctrl-t-status-and-the-info-request)) | `ok`, whether `status/3` takes the line or drops it | nothing |
-| `{foreground, console, Signals}`, `{foreground, Tag, cooked, Signals}`, `{foreground, Tag, Termios, Signals}` or `{foreground, Tag, current, Signals}`, `Tag` being a job's tag and `Signals` being `{Group, Seen}`: the shell's own group and the number of signals the shell has carried out, 0 before the first | the shell | `{ok, Left, Sent}`, `Left` being the `termios` the previous holder left and `Sent` the number of signals made for `Group` ([One count per shell](#the-terminal-relays-protocol)); `{error, einval}` when `erx_tty:set/2` refuses `Termios`, `current` names a job that does not hold the terminal, or `Seen` is above the count of signals made for `Group`, with nothing changed; with `current`, which changes neither the holder nor the `termios`, `Left` is the `termios` of the moment | where the new holder's opens may read, their parked waits are armed and report at once where input waits; while the job `Tag` holds, the caller is the process its events go to and its signals count for `Group` |
+| `{foreground, console, Signals}`, `{foreground, Tag, cooked, Signals}`, `{foreground, Tag, Termios, Signals}` or `{foreground, Tag, current, Signals}`, `Tag` being a job's tag and `Signals` being `{Group, Seen}`: the shell's own group and the number of signals the shell has carried out, 0 before the first | the shell | `{ok, Left, Sent}`, `Left` being the `termios` the previous holder left and `Sent` the number of signals made for `Group` ([One count per shell](#the-terminal-relays-protocol)); `{error, einval}` when `erx_tty:set/2` refuses `Termios`, `current` names a job that does not hold the terminal, or `Seen` is above the count of signals made for `Group`, with nothing changed; with `current`, which changes neither the holder nor the `termios`, `Left` is the `termios` of the moment | when the holder that leaves is a job and the `termios` it leaves has `ECHO` clear, the input the tty holds is dropped first ([Modes across jobs](#the-terminal-relays-protocol)); where the new holder's opens may read, their parked waits are armed and report at once where input waits; while the job `Tag` holds, the caller is the process its events go to and its signals count for `Group` |
 
 Any other request is answered `{error, einval}`, and a request that names
 an open the relay did not make, or has closed, is answered
@@ -2542,7 +2554,8 @@ A command's terminal is its standard input when that is an open of the
 session's tty ([Pipelines](#pipelines)), and four calls reach it:
 
 ```erlang
--spec tty(ctx(), tcgetattr | {tcsetattr, erx_tty:termios()} | winsize) ->
+-spec tty(ctx(), tcgetattr | {tcsetattr, erx_tty:termios()} | {tcsaflush, erx_tty:termios()}
+               | {tcflush, tciflush | tcoflush | tcioflush} | winsize) ->
           {ok, erx_tty:termios()} | ok | {ok, {Rows, Columns}} |
           {error, enotty | einval}.
 -spec watch(ctx()) -> {ok, erx_session_relay:open()} | {error, enotty}.
@@ -2555,7 +2568,15 @@ session's tty ([Pipelines](#pipelines)), and four calls reach it:
   sends for a program ([design-programs.md](design-programs.md#the-terminal)):
   `tcgetattr` and `tcsetattr` read and set the tty's `termios`, which
   `erx_tty:set/2` checks whole, and `winsize` answers the size the master
-  last reported. A `tcsetattr` from a job that is not in the foreground
+  last reported. `{tcsaflush, Termios}` is `tcsetattr` with `TCSAFLUSH`,
+  which drops the input held and then sets, and `{tcflush, Queue}`
+  drops the input, the output or both. A command that reads with echo
+  off sets its setting and restores it with `tcsaflush`, in a
+  `try ... after`, as FreeBSD's readpassphrase(3) does
+  (`lib/libc/gen/readpassphrase.c:97`, `:147`), so a return or a
+  failure before the newline leaves nothing typed unseen behind it;
+  a kill is covered by the hand-over ([Modes across
+  jobs](#the-terminal-relays-protocol)). A `tcsetattr` from a job that is not in the foreground
   stops the job, as `stop/1` does, and is made once `fg` brings the job
   back: the relay answers it `{background, false}` and changes nothing,
   and `tty/2` calls `stop/1` and sends it again when that returns, as

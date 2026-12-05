@@ -15,9 +15,14 @@
 %% terminal with echo on: the terminal's one holder takes its termios with
 %% it, and the console's hand-over makes the cooked setting again from what
 %% the job left (erx_tty_modes:adopt/2), so whichever way the job ends the
-%% next one reads with echo. Within its own line a command sets echo back
-%% itself, in a `try ... after` as vi does (docs/design-vi.md); these cases
-%% leave it off to check the hand-over alone.
+%% next one reads with echo. Each case checks too that nothing typed unseen
+%% is left for the console's line editor: a job that leaves the terminal
+%% with echo off takes its input with it, so a kill mid-line drops the half
+%% typed; the `secret` cases leave echo off to check that hand-over alone.
+%% The `restored` cases set echo back as readpassphrase(3) does, with
+%% TCSAFLUSH in a `try ... after`, so a return or a crash before the
+%% newline drops the half typed too. The flush cases check `tcflush`'s three
+%% queues and `tcsetattr` with TCSAFLUSH on input and output both.
 -module(erx_cmd_tty_tests).
 -include_lib("eunit/include/eunit.hrl").
 
@@ -99,6 +104,41 @@ secret(Test, Then) ->
             end
     end.
 
+%% wlankey's read as readpassphrase(3) makes it: echo off with TCSAFLUSH,
+%% and back with TCSAFLUSH however the read ends. The command waits for
+%% `finish`, which the test sends once it has typed half a secret, and then
+%% returns or fails as Then says, before any newline.
+restored(Test, Then) ->
+    fun(Ctx) ->
+            {ok, #{lflag := Local} = Termios} = erx_cmd:tty(Ctx, tcgetattr),
+            ok = erx_cmd:tty(Ctx, {tcsaflush, Termios#{lflag := Local -- [echo]}}),
+            try
+                Test ! {self(), echo_off},
+                receive finish -> ok end,
+                case Then of
+                    returns -> finished;
+                    fails -> error(before_the_newline)
+                end
+            after
+                ok = erx_cmd:tty(Ctx, {tcsaflush, Termios})
+            end
+    end.
+
+%% The relay has taken every message sent to it so far.
+taken(Relay) ->
+    _ = sys:get_state(Relay),
+    ok.
+
+%% The console, holding the terminal, finds nothing to read.
+nothing_for_console(Relay) ->
+    {ok, Console} = ?RELAY:open_reader(Relay, console),
+    ok = ?RELAY:watch(Console, {read, 4096}),
+    receive
+        {ready, Console, _, N} -> error({left_for_the_console, ?RELAY:read(Console, 4096, N)})
+    after 200 ->
+        ok = ?RELAY:close(Console)
+    end.
+
 %% Every byte the master has been sent so far, each output taken.
 output(Relay) ->
     receive
@@ -117,15 +157,16 @@ echo_on(Termios) -> lists:member(echo, maps:get(lflag, Termios)).
 %% likes. Runs a secret read in a job, ends it with End, gives the terminal back to
 %% the console and then to the next job, and checks what the master saw and
 %% the next job's echo.
-secret_case(Then, End) ->
+secret_case(Body, End) ->
     with_relay(fun(Relay) ->
         Group = idle(),
         Leader = idle(),
         foreground(Relay, Leader, Group),
-        Cmd = command(Relay, Leader, secret(self(), Then)),
+        Cmd = command(Relay, Leader, Body),
         receive {Cmd, echo_off} -> ok after ?WAIT_MS -> error(echo_never_off) end,
         End(Relay, Cmd, Leader),
         console(Relay, Group),
+        nothing_for_console(Relay),
         Seen = output(Relay),
         ?assertEqual(nomatch, binary:match(Seen, <<"hunter2">>)),
         Next = idle(),
@@ -157,21 +198,21 @@ killed(Cmd) ->
 
 %% A command that returns once it has read the line.
 a_secret_read_that_returns_test() ->
-    secret_case(returns, fun(Relay, Cmd, _Leader) ->
+    secret_case(secret(self(), returns), fun(Relay, Cmd, _Leader) ->
                                  answered(Relay, Cmd),
                                  ended(Cmd, <<?SECRET/binary, "\n">>)
                          end).
 
 %% A command that fails after the read: its process ends with an error.
 a_secret_read_that_fails_test() ->
-    secret_case(fails, fun(Relay, Cmd, _Leader) ->
+    secret_case(secret(self(), fails), fun(Relay, Cmd, _Leader) ->
                                answered(Relay, Cmd),
                                ended(Cmd, {error, after_the_read})
                 end).
 
 %% A command killed while it waits for the line, half of it typed.
 a_secret_read_killed_test() ->
-    secret_case(returns, fun(Relay, Cmd, _Leader) ->
+    secret_case(secret(self(), returns), fun(Relay, Cmd, _Leader) ->
                         type(Relay, <<"hunter2">>),
                         killed(Cmd)
                 end).
@@ -179,13 +220,80 @@ a_secret_read_killed_test() ->
 %% The session's interrupt character while the command waits: the relay
 %% tells the shell, which ends the job.
 a_secret_read_interrupted_test() ->
-    secret_case(returns, fun(Relay, Cmd, Leader) ->
+    secret_case(secret(self(), returns), fun(Relay, Cmd, Leader) ->
                         type(Relay, <<"hunter2", 3>>),
                         receive {erx_tty_event, Leader, interrupt} -> ok
                         after ?WAIT_MS -> error(no_interrupt)
                         end,
                         killed(Cmd)
                 end).
+
+%% A command that sets echo back with TCSAFLUSH and returns with half a
+%% secret typed.
+a_restored_read_that_returns_before_its_newline_test() ->
+    secret_case(restored(self(), returns), fun(Relay, Cmd, _Leader) ->
+                        type(Relay, <<"hunter2">>),
+                        taken(Relay),
+                        Cmd ! finish,
+                        ended(Cmd, finished)
+                end).
+
+%% The same, failing with half a secret typed.
+a_restored_read_that_fails_before_its_newline_test() ->
+    secret_case(restored(self(), fails), fun(Relay, Cmd, _Leader) ->
+                        type(Relay, <<"hunter2">>),
+                        taken(Relay),
+                        Cmd ! finish,
+                        ended(Cmd, {error, before_the_newline})
+                end).
+
+%% Held input "abc", typed with no newline, and held output: "first" goes to
+%% the master and waits there untaken, so "second" stays in the relay. A
+%% command makes Request and reads a line, "x" typed after it. The line
+%% and what the master saw show what the request dropped.
+flush_case(Request) ->
+    with_relay(fun(Relay) ->
+        Group = idle(),
+        Leader = idle(),
+        foreground(Relay, Leader, Group),
+        {ok, Writer} = ?RELAY:open_writer(Relay, Leader),
+        {ok, 5} = ?RELAY:write(Writer, <<"first">>),
+        {ok, 6} = ?RELAY:write(Writer, <<"second">>),
+        type(Relay, <<"abc">>),
+        taken(Relay),
+        Test = self(),
+        Cmd = command(Relay, Leader,
+                      fun(Ctx) ->
+                              Made = case Request of
+                                         tcsaflush ->
+                                             {ok, Termios} = erx_cmd:tty(Ctx, tcgetattr),
+                                             erx_cmd:tty(Ctx, {tcsaflush, Termios});
+                                         _ ->
+                                             erx_cmd:tty(Ctx, Request)
+                                     end,
+                              Test ! {self(), Made},
+                              erx_cmd:read_line(Ctx)
+                      end),
+        receive {Cmd, Made} -> ?assertEqual(ok, Made) after ?WAIT_MS -> error(no_flush) end,
+        type(Relay, <<"x\r">>),
+        Line = receive {Cmd, Got} -> Got after ?WAIT_MS -> error(no_line) end,
+        Seen = output(Relay),
+        [exit(P, kill) || P <- [Group, Leader]],
+        {Line, binary:match(Seen, <<"second">>) =/= nomatch}
+    end).
+
+tcflush_of_input_test() ->
+    ?assertEqual({<<"x\n">>, true}, flush_case({tcflush, tciflush})).
+
+tcflush_of_output_test() ->
+    ?assertEqual({<<"abcx\n">>, false}, flush_case({tcflush, tcoflush})).
+
+tcflush_of_both_test() ->
+    ?assertEqual({<<"x\n">>, false}, flush_case({tcflush, tcioflush})).
+
+%% TCSAFLUSH drops held input and sends held output on.
+tcsetattr_with_tcsaflush_test() ->
+    ?assertEqual({<<"x\n">>, true}, flush_case(tcsaflush)).
 
 %% A line read with echo on is echoed, so the secret cases' check sees
 %% what echo would show.

@@ -600,6 +600,13 @@ on the host:
   holds, as FreeBSD's carrier loss flushes both queues
   (`sys/kern/tty_ttydisc.c:713-714`), makes every waiter ready, and makes
   every later read that finds no bytes an end of file.
+* `flush(Queue, Tty)`, for `tcflush` and `TCSAFLUSH`: `tciflush` drops
+  the input the tty holds, the complete lines and the line being
+  edited, with their losses and unreported, `tcoflush` returns
+  `flush_output`, so the owner drops the output it holds and has not
+  sent, and `tcioflush` does both, as FreeBSD's `TIOCFLUSH` empties
+  the queues (`sys/kern/tty.c:1616-1636`, `:1962-1971`). Waiters keep
+  waiting, for input typed after the flush.
 * `size(Rows, Columns, Tty)` takes a new window size, each from 1 to 65,535,
   and refuses any other. It returns `winch` when the size differs from the
   one the tty holds and nothing when it is the same, so only a change

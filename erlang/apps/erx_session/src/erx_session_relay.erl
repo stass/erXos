@@ -49,7 +49,7 @@ The relay is its console's line and ends with it.
 -export([start_link/3]).
 -export([open_reader/2, open_writer/2, close/1, tty/2, watch/2, read/3, read_input/2, write/2,
          console_group/2, status/2, foreground/3, foreground/4]).
--export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
+-export([init/1, handle_call/3, handle_cast/2, handle_info/2, format_status/1]).
 -export_type([open/0]).
 
 -define(NAME, erx_tty_owner).
@@ -322,3 +322,30 @@ carry_out_one(give_up_name, State) ->
 %% only with the reference held here.
 start_timer(Event, Ms, #state{timers = Timers} = State) ->
     State#state{timers = Timers#{Event => erlang:start_timer(Ms, self(), Event)}}.
+
+%% A crash report quotes no typed byte: the core, which holds the tty's
+%% input, is left out, a message that carries input keeps its number and
+%% loses its bytes, wherever it stands (the last message, the queue, the
+%% log), and a stack frame gives its arity, not its arguments. A
+%% passphrase being typed with echo off never reaches the log.
+format_status(Status) ->
+    maps:map(fun(state, State) -> State#state{core = redacted};
+                (Key, Messages) when Key =:= queue; Key =:= log -> [no_input(M) || M <- Messages];
+                (message, Message) -> no_input(Message);
+                (reason, Reason) -> no_arguments(Reason);
+                (_Key, Value) -> Value
+             end, Status).
+
+no_input({tty_input, N, _Bytes}) -> {tty_input, N, redacted};
+no_input({erx_origin, D, Message}) -> {erx_origin, D, no_input(Message)};
+no_input({in, Message}) -> {in, no_input(Message)};
+no_input({in, Message, From}) -> {in, no_input(Message), From};
+no_input(Message) -> Message.
+
+no_arguments({Reason, [{_, _, _, _} | _] = Stack}) ->
+    {Reason, [{M, F, arity(A), Where} || {M, F, A, Where} <- Stack]};
+no_arguments(Reason) ->
+    Reason.
+
+arity(Arguments) when is_list(Arguments) -> length(Arguments);
+arity(Arity) -> Arity.
