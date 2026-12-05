@@ -112,7 +112,10 @@ open_writer(Relay, Holder) -> call(Relay, {open, Holder, write}).
 -spec close(open()) -> ok | {error, ebadf}.
 close(Open) -> call(Open, {close, Open}).
 
--doc "`tcgetattr`, `winsize`, `{tcsetattr, T}` or `{tcsetattr, T, sigttou_ignored}` on Open.".
+-doc """
+`tcgetattr`, `winsize`, `{tcsetattr, T}`, `{tcsetattr, T, sigttou_ignored}`,
+`{tcsaflush, T}` or `{tcflush, Queue}` on Open.
+""".
 -spec tty(open(), term()) -> erx_session_relay_core:answer().
 tty(Open, Request) -> call(Open, {tty, Open, Request}).
 
@@ -325,27 +328,15 @@ start_timer(Event, Ms, #state{timers = Timers} = State) ->
 
 %% A crash report quotes no typed byte: the core, which holds the tty's
 %% input, is left out, a message that carries input keeps its number and
-%% loses its bytes, wherever it stands (the last message, the queue, the
-%% log), and a stack frame gives its arity, not its arguments. A
-%% passphrase being typed with echo off never reaches the log.
+%% loses its bytes, and the sys debug log, whose entries hold the state,
+%% is left out whole. A passphrase being typed never reaches the log.
 format_status(Status) ->
     maps:map(fun(state, State) -> State#state{core = redacted};
-                (Key, Messages) when Key =:= queue; Key =:= log -> [no_input(M) || M <- Messages];
                 (message, Message) -> no_input(Message);
-                (reason, Reason) -> no_arguments(Reason);
+                (log, _Log) -> [];
                 (_Key, Value) -> Value
              end, Status).
 
 no_input({tty_input, N, _Bytes}) -> {tty_input, N, redacted};
 no_input({erx_origin, D, Message}) -> {erx_origin, D, no_input(Message)};
-no_input({in, Message}) -> {in, no_input(Message)};
-no_input({in, Message, From}) -> {in, no_input(Message), From};
 no_input(Message) -> Message.
-
-no_arguments({Reason, [{_, _, _, _} | _] = Stack}) ->
-    {Reason, [{M, F, arity(A), Where} || {M, F, A, Where} <- Stack]};
-no_arguments(Reason) ->
-    Reason.
-
-arity(Arguments) when is_list(Arguments) -> length(Arguments);
-arity(Arity) -> Arity.

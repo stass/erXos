@@ -174,7 +174,7 @@ secret_case(Body, End) ->
         {ok, Open} = ?RELAY:open_reader(Relay, Next),
         {ok, Termios} = ?RELAY:tty(Open, tcgetattr),
         ?assert(echo_on(Termios)),
-        [exit(P, kill) || P <- [Group, Leader, Next]]
+        [exit(P, kill) || P <- [Group, Leader, Next, Cmd]]
     end).
 
 %% The command's own end, once it has read the line: what it read is the
@@ -227,6 +227,34 @@ a_secret_read_interrupted_test() ->
                         end,
                         killed(Cmd)
                 end).
+
+%% The console takes the terminal from a job whose secret read still waits,
+%% half of it typed: the hand-over drops it.
+a_secret_read_left_waiting_test() ->
+    secret_case(secret(self(), returns), fun(Relay, _Cmd, _Leader) ->
+                        type(Relay, <<"hunter2">>),
+                        taken(Relay)
+                end).
+
+%% A secret read killed with half of it typed, and the line's next command
+%% reading the terminal in the same job, with no hand-over between: the
+%% reader's end drops what it left.
+a_killed_secret_read_leaves_nothing_for_its_line_test() ->
+    with_relay(fun(Relay) ->
+        Group = idle(),
+        Leader = idle(),
+        foreground(Relay, Leader, Group),
+        Cmd = command(Relay, Leader, secret(self(), returns)),
+        receive {Cmd, echo_off} -> ok after ?WAIT_MS -> error(echo_never_off) end,
+        type(Relay, <<"hunter2">>),
+        taken(Relay),
+        killed(Cmd),
+        taken(Relay),
+        Next = command(Relay, Leader, fun erx_cmd:read_line/1),
+        type(Relay, <<"x\r">>),
+        ended(Next, <<"x\n">>),
+        [exit(P, kill) || P <- [Group, Leader]]
+    end).
 
 %% A command that sets echo back with TCSAFLUSH and returns with half a
 %% secret typed.

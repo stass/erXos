@@ -224,7 +224,8 @@ on_open(_Caller, {tty, _, winsize}, _Made, #core{tty = Tty} = Core) ->
     {{ok, erx_tty:winsize(Tty)}, [], Core};
 on_open(_Caller, {tty, _, {tcsetattr, Termios, sigttou_ignored}}, _Made, Core) ->
     change({tcsetattr, Termios}, Core);
-on_open(_Caller, {tty, _, Change}, Made, Core) ->
+on_open(_Caller, {tty, _, {Kind, _} = Change}, Made, Core)
+  when Kind =:= tcsetattr; Kind =:= tcsaflush; Kind =:= tcflush ->
     case holds(Made, Core) of
         true -> change(Change, Core);
         false -> {{background, false}, [], Core}
@@ -360,30 +361,35 @@ plan({Tag, Termios}, Caller, Group, #core{tty = Tty, cooked = Cooked}) ->
 %% The one change of holder: the waits of opens that may no longer read
 %% park before the termios is set, so the old holder's waits are not
 %% checked under the new one; settle/1 arms the new holder's. Input typed
-%% with echo off leaves with the job that held the terminal (left/3).
+%% with echo off leaves with the job that held the terminal (job_leaves/3).
 hand_over(Holder, Termios, Core0) ->
-    Core1 = left(Core0#core.holder, Holder, Core0),
+    Core1 = job_leaves(Core0#core.holder, Holder, Core0),
     {Parked, Core2} = park(Core1#core{holder = Holder}),
     {Set, Core3} = set_termios(Termios, Core2),
     {Parked ++ Set, Core3}.
 
-%% A job that leaves the terminal with ECHO clear takes the input it holds
-%% with it: what was typed unseen, a passphrase cut short by a kill, a
-%% crash or a return before its newline, never becomes the next holder's,
-%% the console line editor's keys among them. Input typed with echo on
-%% stays for the next holder, as typeahead does on FreeBSD, whose
+%% A job that leaves the terminal with ECHO clear takes the input the tty
+%% holds with it, as does a reader of the holder that ends while ECHO is
+%% clear (down/2), so what was typed unseen, a passphrase cut short by a
+%% kill, a crash or a return before its newline, never becomes the next
+%% holder's or the next command's: not the console line editor's keys,
+%% not a later reader's bytes. Input held when the job leaves with ECHO
+%% set stays for the next holder, as typeahead does on FreeBSD, whose
 %% tcsetpgrp flushes nothing (sys/kern/tty.c:1922-1960).
-left({job, Tag, _, _}, {job, Tag, _, _}, Core) ->
+job_leaves({job, Tag, _, _}, {job, Tag, _, _}, Core) ->
     Core;
-left({job, _, _, _}, _Next, #core{tty = Tty} = Core) ->
+job_leaves({job, _, _, _}, _Next, Core) ->
+    drop_unseen(Core);
+job_leaves(console, _Next, Core) ->
+    Core.
+
+drop_unseen(#core{tty = Tty} = Core) ->
     case lists:member(echo, maps:get(lflag, erx_tty:termios(Tty))) of
         true -> Core;
         false ->
             {[], Flushed} = erx_tty:flush(tciflush, Tty),
             Core#core{tty = Flushed}
-    end;
-left(console, _Next, Core) ->
-    Core.
+    end.
 
 set_termios(keep, Core) ->
     {[], Core};
@@ -510,9 +516,16 @@ on_event({down, Process}, Core) ->
     down(Process, Core).
 
 %% A process ended: the opens it made close, and if it is a group its
-%% numbers go; the console takes the terminal if a job under it held.
-down(Process, #core{opens = Opens} = Core0) ->
+%% numbers go; the console takes the terminal if a job under it held. A
+%% reader of the holder that ends while ECHO is clear takes the input held
+%% with it (job_leaves/3).
+down(Process, #core{opens = Opens} = Core) ->
     Made = lists:sort([Open || Open := #open{maker = Maker} <- Opens, Maker =:= Process]),
+    Core0 = case [O || O <- Made, (maps:get(O, Opens))#open.mode =:= read,
+                       holds(maps:get(O, Opens), Core)] of
+                [] -> Core;
+                _HolderReads -> drop_unseen(Core)
+            end,
     {Closed, Core1} = lists:foldl(fun(Open, {Acc, C}) ->
                                           {Cancelled, C1} = close(Open, C),
                                           {Acc ++ Cancelled, C1}

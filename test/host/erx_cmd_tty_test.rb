@@ -35,12 +35,17 @@ class ErxCmdTtyTest < Minitest::Test
                                  broken: 'erx_session_relay:open_reader(Relay, console)',
                                  case_names: %w[a_secret_read_that_returns_test]),
     # The hand-over keeps the input a job left with echo off, so half a secret
-    # typed before a kill becomes the console line editor's keys.
+    # typed for a read that still waits becomes the console line editor's keys.
     takeback_flush_removed: Fault.new(source: 'erlang/apps/erx_session/src/erx_session_relay_core.erl',
-                                      text: "            {[], Flushed} = erx_tty:flush(tciflush, Tty),\n" \
-                                            '            Core#core{tty = Flushed}',
-                                      broken: '            Core',
-                                      case_names: %w[a_secret_read_killed_test])
+                                      text: "job_leaves({job, _, _, _}, _Next, Core) ->\n    drop_unseen(Core);",
+                                      broken: "job_leaves({job, _, _, _}, _Next, Core) ->\n    Core;",
+                                      case_names: %w[a_secret_read_left_waiting_test]),
+    # A reader's end keeps the input it left with echo off, so the line's next
+    # command reads half a secret.
+    reader_end_flush_removed: Fault.new(source: 'erlang/apps/erx_session/src/erx_session_relay_core.erl',
+                                        text: '_HolderReads -> drop_unseen(Core)',
+                                        broken: '_HolderReads -> Core',
+                                        case_names: %w[a_killed_secret_read_leaves_nothing_for_its_line_test])
   }.freeze
 
   def test_the_cases_pass

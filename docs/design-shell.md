@@ -1133,7 +1133,10 @@ protocol](#the-terminal-relays-protocol):
   unseen, a passphrase that a kill, a crash or a return cut short
   before its newline among it, never becomes the next holder's, so it
   never reaches the console's line editor, its screen, its scrollback
-  or its history. Input typed with echo on stays for the next holder,
+  or its history; a reader of the holder that ends while `ECHO` is
+  clear takes it too, so a command killed inside its line leaves
+  nothing for the line's next command. Input held when the job leaves
+  with `ECHO` set stays for the next holder,
   as typeahead does on FreeBSD, whose `tcsetpgrp` flushes nothing
   (`sys/kern/tty.c:1922-1960`) and whose `sh` sets its editing mode
   with `TCSADRAIN` (libedit's `tty.c:1065`); the hand-over is the one
@@ -1728,7 +1731,7 @@ instead, and the handler copies between the two.
 | `{write, Open, Bytes}` | a process given the open | `{ok, N}`, the count `output/3` took; `eagain` when it took none, or bytes wait ahead of it | nothing |
 | `{console_group, Group}` | the console of the session role, at its start and in each step that changes its current group | `ok` | the events made while the console holds the terminal carry `Group` from this step on, and its `interrupt` and `suspend` count for `Group` ([Terminal events](#the-terminal-relays-protocol)) |
 | `{status, Line}` | the shell's report process ([`Ctrl-T`](#ctrl-t-status-and-the-info-request)) | `ok`, whether `status/3` takes the line or drops it | nothing |
-| `{foreground, console, Signals}`, `{foreground, Tag, cooked, Signals}`, `{foreground, Tag, Termios, Signals}` or `{foreground, Tag, current, Signals}`, `Tag` being a job's tag and `Signals` being `{Group, Seen}`: the shell's own group and the number of signals the shell has carried out, 0 before the first | the shell | `{ok, Left, Sent}`, `Left` being the `termios` the previous holder left and `Sent` the number of signals made for `Group` ([One count per shell](#the-terminal-relays-protocol)); `{error, einval}` when `erx_tty:set/2` refuses `Termios`, `current` names a job that does not hold the terminal, or `Seen` is above the count of signals made for `Group`, with nothing changed; with `current`, which changes neither the holder nor the `termios`, `Left` is the `termios` of the moment | when the holder that leaves is a job and the `termios` it leaves has `ECHO` clear, the input the tty holds is dropped first ([Modes across jobs](#the-terminal-relays-protocol)); where the new holder's opens may read, their parked waits are armed and report at once where input waits; while the job `Tag` holds, the caller is the process its events go to and its signals count for `Group` |
+| `{foreground, console, Signals}`, `{foreground, Tag, cooked, Signals}`, `{foreground, Tag, Termios, Signals}` or `{foreground, Tag, current, Signals}`, `Tag` being a job's tag and `Signals` being `{Group, Seen}`: the shell's own group and the number of signals the shell has carried out, 0 before the first | the shell | `{ok, Left, Sent}`, `Left` being the `termios` the previous holder left and `Sent` the number of signals made for `Group` ([One count per shell](#the-terminal-relays-protocol)); `{error, einval}` when `erx_tty:set/2` refuses `Termios`, `current` names a job that does not hold the terminal, or `Seen` is above the count of signals made for `Group`, with nothing changed; with `current`, which changes neither the holder nor the `termios`, `Left` is the `termios` of the moment | when the holder that leaves is a job and the `termios` it leaves has `ECHO` clear, the input the tty holds is dropped first ([Modes across jobs](#job-control)); where the new holder's opens may read, their parked waits are armed and report at once where input waits; while the job `Tag` holds, the caller is the process its events go to and its signals count for `Group` |
 
 Any other request is answered `{error, einval}`, and a request that names
 an open the relay did not make, or has closed, is answered
@@ -2576,7 +2579,7 @@ session's tty ([Pipelines](#pipelines)), and four calls reach it:
   (`lib/libc/gen/readpassphrase.c:97`, `:147`), so a return or a
   failure before the newline leaves nothing typed unseen behind it;
   a kill is covered by the hand-over ([Modes across
-  jobs](#the-terminal-relays-protocol)). A `tcsetattr` from a job that is not in the foreground
+  jobs](#job-control)). A `tcsetattr` from a job that is not in the foreground
   stops the job, as `stop/1` does, and is made once `fg` brings the job
   back: the relay answers it `{background, false}` and changes nothing,
   and `tty/2` calls `stop/1` and sends it again when that returns, as
