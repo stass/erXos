@@ -149,6 +149,10 @@ The station above it asks for standard 802.11 operations, `scan`,
 `connect`, `set_keys`, and names no firmware variable. The firmware's
 own supplicant is turned off, so every check
 of section 18.3 runs in Erlang, where it can be read and tested.
+One firmware event confirms a connect, and the chip process never
+passes the station an EAPOL frame of a connection before that
+confirmation: it holds the newest early one and passes it on right
+after, so a handshake never starts ahead of its join.
 
 ### 18.1.3 Three domains, one medium
 
@@ -242,7 +246,10 @@ radio is down meanwhile. The command is a line written to `ctl`, the one file of
 country while the radio is up, as busy, and applies it at the next
 start of the WiFi domain. A country set by the command lives only in
 the station, so a restart loses it; only a `country=` line of the
-configuration file survives one. Every scan then ends, by the firmware's report or by the
+configuration file survives one. A network named with `ssid` is
+taken whatever the radio's state and chosen from once the radio is up; a
+`names` the key holder cannot answer yet fails with `eagain`, to be
+tried again, and changes nothing. Every scan then ends, by the firmware's report or by the
 chip process's own deadline of 10 s, after which it stops the
 firmware's scan. The firmware reports an access point once for each
 beacon it hears; the station keeps the strongest report of each
