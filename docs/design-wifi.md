@@ -774,9 +774,11 @@ interpreter domain like the storage and network domains, running the
   the development key holder keeps its file.
 
 It serves one file tree, `wifi`, to root's session. It holds no device.
-The `wifi_etc` tree is granted read-write to the session templates the
-manifest grants the `wifi` tree, mounted there at `/etc/wifi`, so an
-administrator edits `/etc/wifi/wpa_supplicant.conf`. The tree is its own,
+The `wifi_etc` tree is granted to the session templates the manifest
+grants the `wifi` tree, with no more rights than that grant (read-write
+to one granted the tree read-write, read-only to one granted it
+read-only), mounted there at `/etc/wifi`, so an administrator edits
+`/etc/wifi/wpa_supplicant.conf`. The tree is its own,
 beside the machine's `etc` tree: the WiFi domain reads none of the
 machine's other settings, and no grant but these two reaches the WiFi
 configuration but the whole-volume `data` grant of the system domain,

@@ -223,7 +223,8 @@ bytes ssh_state_service 9 value 7373685f7374617465
 # The name of the WiFi configuration's service (docs/design-wifi.md, "The WiFi domain";
 # docs/design-storage.md, "Interfaces"): "wifi_etc", a files service of the storage domain
 # rooted at the data volume's wifi_etc/, whose two rows the build derives: read-only to
-# the domain named wifi and read-write to every session template granted the wifi tree.
+# the domain named wifi and to every session template granted the wifi tree, with no more
+# rights than that template's grant of the tree.
 bytes wifi_etc_service 8 value 776966695f657463
 # The name of the service that serves the `system` tree (docs/design-storage.md,
 # "The `system` tree"): "system", an instance of files whose server holds the

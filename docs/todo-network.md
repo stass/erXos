@@ -194,13 +194,10 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Bugs by subsystem
 
-* [Medium] WiFi configuration, `wifi_etc`'s derived rows (`tools/lib/erx/manifest.rb`,
-  `GranteesOf`): the `rw` row goes to every session template granted the `wifi`
-  tree, whatever that grant's rights, so a template granted `wifi` `ro` would
-  still write `/etc/wifi/wpa_supplicant.conf`. No manifest has such a grant. Fix:
-  derive the row's rights from the `wifi` grant's (`ro` gives `ro`), with a
-  manifest-check test of an `ro` holder; also a test that a domain-kind or app
-  template grantee gets no row.
+* [Low] WiFi configuration, `wifi_etc`'s derived rows (`tools/lib/erx/manifest.rb`,
+  `derived_grants`): no test pins that a configured domain or the app template granted
+  the `wifi` tree gets no `wifi_etc` row. The Pi manifest's domains each hold only
+  their own services, so the test needs a manifest whose domain may hold the tree.
 * [Low] WiFi station, configured country (`erx_wifi_sta:configured_country/2`):
   a start from `/etc/wpa_supplicant.conf` waits for the chip's description with
   no deadline, so a `ctl country` while it waits answers `ebusy` until the chip

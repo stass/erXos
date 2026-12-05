@@ -4331,8 +4331,9 @@ reported as a durable checkpoint.
   ([design-apps.md](design-apps.md#the-start-table)). On a board with
   WiFi it also serves the `wifi_etc` tree, a service directory of its
   own holding the WiFi configuration and no secret: read-only to the
-  WiFi domain's grant and read-write to the grants of the session
-  templates that hold the WiFi domain's `wifi` tree
+  WiFi domain's grant and, with no more rights than their grant of the
+  WiFi domain's `wifi` tree, to the grants of the session templates
+  that hold that tree
   ([design-wifi.md](design-wifi.md#the-wifi-domain)).
   In a development build it also serves the state trees `bt_state` and
   `ssh_state`, each a service directory of its own, `bt/` and `ssh/`,

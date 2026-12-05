@@ -2005,23 +2005,50 @@ class ManifestCheckTest < Minitest::Test
     assert_equal [[@codec.member('mf_grantee', 'domain'), radio, 'bt_state', [@codec.member('files_rights', 'rw')]]], rows
   end
 
-# The WiFi configuration is read-only to the WiFi domain and read-write to the session
-# templates granted the wifi tree, root's here, and reaches no other grantee
-# (docs/design-wifi.md, "The WiFi domain").
-def test_the_build_derives_the_wifi_etc_rows_ro_to_wifi_and_rw_to_the_wifi_tree_s_holders
-  view = @codec.open("manifest", admit(pi_shipped, pi_context).bytes)
-  wifi = view.each("domains").map { |row| view.string(row.fetch("name")) }.index("wifi")
-  root = granted_rows(view).find { |row| row[2] == "wifi" }
-  rows = granted_rows(view).select { |row| row[2] == "wifi_etc" }
-  assert_equal [[@codec.member("mf_grantee", "domain"), wifi, "wifi_etc", [@codec.member("files_rights", "ro")]],
-                [root[0], root[1], "wifi_etc", [@codec.member("files_rights", "rw")]]], rows
-end
+  # The WiFi configuration is read-only to the WiFi domain and read-write to the session
+  # templates granted the wifi tree, root's here, and reaches no other grantee
+  # (docs/design-wifi.md, "The WiFi domain").
+  def test_the_build_derives_the_wifi_etc_rows_ro_to_wifi_and_rw_to_the_wifi_tree_s_holders
+    view = @codec.open('manifest', admit(pi_shipped, pi_context).bytes)
+    wifi = view.each('domains').map { |row| view.string(row.fetch('name')) }.index('wifi')
+    root = granted_rows(view).find { |row| row[2] == 'wifi' }
+    rows = granted_rows(view).select { |row| row[2] == 'wifi_etc' }
+    assert_equal [[@codec.member('mf_grantee', 'domain'), wifi, 'wifi_etc', [@codec.member('files_rights', 'ro')]],
+                  [root[0], root[1], 'wifi_etc', [@codec.member('files_rights', 'rw')]]], rows
+  end
 
-def test_a_wifi_etc_row_the_manifest_writes_is_refused
-  facet = login_keys_facet(grantee: "@domain.wifi", rights: "  parameter rights rw\n").gsub("login_keys", "wifi_etc")
-  refused(Erx::Manifest::Invalid, "facet.service", pi_shipped + facet, pi_context,
-          message: /only the derived wifi_etc rows do/)
-end
+  # The wifi_etc rows of the session template granted the WiFi domain's wifi tree in the Pi
+  # manifest source, which holds that tree read-only, as granted_rows gives them.
+  def read_only_wifi_root_rows(source)
+    # root's grant of the wifi tree (wifi_root) is the facet the line facet follows.
+    rw_root = "max_heap_size 262144\n  parameter rights rw\nfacet line"
+    assert_includes source, rw_root
+    view = @codec.open('manifest', admit(source.sub(rw_root, rw_root.sub('rights rw', 'rights ro')), pi_context).bytes)
+    root = granted_rows(view).find { |row| row[2] == 'wifi' && row[3] == [@codec.member('svc_rights', 'ro')] }
+    [root, granted_rows(view).select { |row| row[2] == 'wifi_etc' && row.take(2) == root.take(2) }]
+  end
+
+  # A template granted the wifi tree read-only gets the WiFi configuration read-only: the
+  # derived row never allows more than the grant it follows ("configuration only narrows").
+  def test_a_read_only_wifi_grant_derives_a_read_only_wifi_etc_row
+    root, rows = read_only_wifi_root_rows(pi_shipped)
+    assert_equal [[root[0], root[1], 'wifi_etc', [@codec.member('files_rights', 'ro')]]], rows
+  end
+
+  # The row follows the WiFi domain's wifi tree alone: a read-write grant of another
+  # service that shares its name, a files service of the storage domain, widens nothing.
+  def test_a_namesake_of_the_wifi_tree_widens_no_wifi_etc_row
+    namesake = "service wifi_files\n  name \"wifi\"\n  server @domain.storage\n  interface files\n" +
+               login_keys_facet(grantee: '@session.system', rights: "  parameter rights rw\n").gsub('login_keys', 'wifi_files')
+    root, rows = read_only_wifi_root_rows(pi_shipped + namesake)
+    assert_equal [[root[0], root[1], 'wifi_etc', [@codec.member('files_rights', 'ro')]]], rows
+  end
+
+  def test_a_wifi_etc_row_the_manifest_writes_is_refused
+    facet = login_keys_facet(grantee: '@domain.wifi', rights: "  parameter rights rw\n").gsub('login_keys', 'wifi_etc')
+    refused(Erx::Manifest::Invalid, 'facet.service', pi_shipped + facet, pi_context,
+            message: /only the derived wifi_etc rows do/)
+  end
 
   def test_a_bt_state_row_the_manifest_writes_is_refused
     facet = login_keys_facet(grantee: '@domain.bt', rights: "  parameter rights rw\n").gsub('login_keys', 'bt_state')

@@ -547,18 +547,21 @@ module Erx
       # ble, so the bond keys follow the Bluetooth domain whatever its name.
       ServerOf = Data.define(:interface)
 
-      # The session templates granted a service of a name, the holders of a tree's
-      # configuration (docs/design-wifi.md, "The WiFi domain"): wifi_etc is read-write to
-      # every session template a source row grants the WiFi domain's wifi tree, so the
-      # administrator who controls the radio edits its configuration and no one else does.
-      GranteesOf = Data.define(:service)
+      # The session templates granted one tree, the service named service, of interface,
+      # that the domain named server serves: the holders of that tree's configuration
+      # (docs/design-wifi.md, "The WiFi domain"). wifi_etc goes to every session template
+      # a source row grants the WiFi domain's wifi tree, with no more rights than that
+      # grant (derived_grants), so the administrator who controls the radio edits its
+      # configuration and no one else does. The tree is named whole, not by its name
+      # alone, which a service of another interface or server may share.
+      GranteesOf = Data.define(:service, :interface, :server)
 
       # A row the build derives of a well-known service: its grantee, :system (the system
       # domain), :app_template, :user_templates (every session template but the app
       # template), a HolderDomain, a ServerOf or a GranteesOf, and its parameter values.
       Derived = Data.define(:grantee, :values) do
         def initialize(grantee:, values:)
-          raise Erx::Error, "Derived grantee #{grantee.inspect} is not one derived_grantees names" unless
+          raise Erx::Error, "Derived grantee #{grantee.inspect} is not one derived_grants names" unless
             %i[system app_template user_templates].include?(grantee) || [HolderDomain, ServerOf, GranteesOf].any? { |kind| grantee.is_a?(kind) }
 
           super
@@ -655,12 +658,13 @@ module Erx
                       source: :none, store: :development),
         # The WiFi configuration (docs/design-wifi.md, "The WiFi domain"): the data volume's
         # wifi_etc/, read-only to the WiFi domain, which parses it, so nothing the radio
-        # feeds it can write a network that outlives its restart, and read-write to the
-        # session templates that control the radio through its wifi tree; no grant but
-        # these and the whole-volume data grant reaches it.
+        # feeds it can write a network that outlives its restart, and, with no more rights
+        # than their grant of its wifi tree, to the session templates that control the radio
+        # through that tree; no grant but these and the whole-volume data grant reaches it.
         WellKnown.new(constant: 'wifi_etc_service', needs: :served, window: nil,
                       derived: [Derived.new(grantee: HolderDomain.new(name: 'wifi'), values: { 'rights' => 'ro' }),
-                                Derived.new(grantee: GranteesOf.new(service: 'wifi'), values: { 'rights' => 'rw' })],
+                                Derived.new(grantee: GranteesOf.new(service: 'wifi', interface: 'svc', server: 'wifi'),
+                                            values: { 'rights' => 'rw' })],
                       source: :none, store: :data),
         # Property 8's drive clauses (docs/design-drives.md, "Manifest rows" and "Links and
         # rights"): the media domain, the server of every drive window, serves every
@@ -2304,15 +2308,16 @@ module Erx
       # docs/design-files.md, "A user's home"): those of each service whose needs call
       # for them, in WELL_KNOWN's order. Each is named as its service is and takes
       # derived_quantities. Answers each row with its resolved parameter values, as
-      # normalize_facets builds a source row's.
+      # normalize_facets builds a source row's. sources pairs each source row with its
+      # resolved parameter values.
       def well_known_facets(tables, sources)
         service_rows = tables.fetch('services')
         WELL_KNOWN.select { |known| derives?(known, service_rows) }.flat_map do |known|
           required_by = known.needs == :apps ? 'an apps row' : "a #{name_of(known)} service"
           service = fetch_well_known(service_rows, known, required_by: required_by)
           known.derived.flat_map do |grant|
-            derived_grantees(grant.grantee, tables, sources, required_by: required_by)
-              .map { |grantee| derived_facet(service_rows, grantee, service, grant.values) }
+            derived_grants(grant, tables, sources, required_by: required_by)
+              .map { |grantee, values| derived_facet(service_rows, grantee, service, values) }
           end
         end
       end
@@ -2349,11 +2354,51 @@ module Erx
         end
       end
 
-      # The grantees, each [kind, index], that a derived row's grantee names; a
-      # HolderDomain names the domain of its name, a ServerOf the one configured domain
-      # that serves its interface, which a manifest with required_by holds, and a GranteesOf
-      # each session template a source row, of sources, grants a service of its name.
-      def derived_grantees(grantee, tables, sources, required_by:)
+      # The rows grant derives, each its grantee, [kind, index], with its parameter values.
+      # A HolderDomain names the domain of its name, a ServerOf the one configured domain
+      # that serves its interface, which a manifest with required_by holds, and each takes
+      # grant's values. A GranteesOf names each session template a source row, of sources,
+      # grants its one tree, and its rights are the meet of grant's and the template's
+      # grants of that tree, so the derived row allows no more than the grant it follows
+      # ("configuration only narrows").
+      def derived_grants(grant, tables, sources, required_by:)
+        if grant.grantee in GranteesOf(service:, interface:, server:)
+          trees = followed_trees(tables, service, interface, server)
+          return sources.select { |row, _| row.fetch('grantee_kind') == grantee_kind('session') && trees.include?(row.fetch('service')) }
+                        .group_by { |row, _| row.values_at('grantee_kind', 'grantee') }
+                        .map { |grantee, held| [grantee, grant.values.merge('rights' => granted_meet(grant.values, held))] }
+        end
+
+        derived_grantees(grant.grantee, tables, required_by: required_by).map { |grantee| [grantee, grant.values] }
+      end
+
+      # The indices of the services named service, of the interface abi/services declares
+      # as interface, that the domain named server serves: none when the manifest holds no
+      # such domain or tree.
+      def followed_trees(tables, service, interface, server)
+        domain = @indices.fetch('domain')[server]
+        number = fetch_interface(interface)
+        rows = tables.fetch('services')
+        rows.each_index.select do |index|
+          rows.fetch(index).values_at('name', 'interface', 'server') == [service, number, domain]
+        end
+      end
+
+      # The rights a GranteesOf row grants: the meet of the derived values' rights and the
+      # strongest right among a template's held grants of the followed tree, each
+      # [row, values]. That tree's rights are ro or rw, a grant that states none holding rw
+      # (abi/services/svc.txt); two rights that differ (rw and ro, rx and either) allow
+      # together only reading, so their meet is ro.
+      def granted_meet(values, held)
+        strongest = held.any? { |_, stated| stated.fetch('rights', 'rw') == 'rw' } ? 'rw' : 'ro'
+        values.fetch('rights') == strongest ? strongest : 'ro'
+      end
+
+      # The grantees, each [kind, index], that a derived row's grantee other than a
+      # GranteesOf names (derived_grants); a HolderDomain names the domain of its name and
+      # a ServerOf the one configured domain that serves its interface, which a manifest
+      # with required_by holds.
+      def derived_grantees(grantee, tables, required_by:)
         sessions = tables.fetch('sessions')
         case grantee
         in HolderDomain(name:)
@@ -2365,11 +2410,6 @@ module Erx
           invalid("a manifest with #{required_by} has one configured domain that serves the #{interface} interface",
                   'service.server') unless servers.size == 1 && servers.first != @codec.constant('mf_none')
           [[grantee_kind('domain'), servers.first]]
-        in GranteesOf(service:)
-          services = tables.fetch('services')
-          sources.select { |row| row.fetch('grantee_kind') == grantee_kind('session') }
-                 .select { |row| services.fetch(row.fetch('service')).fetch('name') == service }
-                 .map { |row| [row.fetch('grantee_kind'), row.fetch('grantee')] }.uniq
         in :system then [[grantee_kind('system'), 0]]
         in :app_template then [[grantee_kind('session'), app_template_index(tables)]]
         in :user_templates
@@ -2822,12 +2862,12 @@ module Erx
           invalid('facet names a service the manifest does not contain', 'facet.service') unless index
           facet_row(record, index, service_rows.fetch(index).fetch('interface'), tables.fetch('sessions'))
         end
-        known = well_known_facets(tables, sources)
+        source_packed = records('facet').zip(sources).map { |record, row| facet_parameters(record, row, tables) }
+        known = well_known_facets(tables, sources.zip(source_packed.map(&:first)))
         asked = app_service_facets(tables, app_services)
         derived = known + asked
         rows = sources + derived.map(&:first)
-        packed = records('facet').zip(sources).map { |record, row| facet_parameters(record, row, tables) } +
-                 derived.map { |row, values| pack_parameters(values, granted_parameters(row, tables)) }
+        packed = source_packed + derived.map { |row, values| pack_parameters(values, granted_parameters(row, tables)) }
         # Every row but the well-known services' own derived rows, before the name checks,
         # which a source row of a service the build derives a row of for the same grantee
         # would trip first.
