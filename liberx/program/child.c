@@ -65,11 +65,9 @@ erx_prog_children_start(erx_prog_children_t *c, uint32_t pid)
 bool
 erx_prog_children_end(erx_prog_children_t *c, uint32_t pid, uint32_t count, int status, bool reap)
 {
-	size_t at = entry_of(c, pid);
+	const size_t at = entry_of(c, pid);
 
-	if (at < ERX_PROG_CHILDREN_MAX && c->at[at].count >= count)
-		return (true);
-	if (at == ERX_PROG_CHILDREN_MAX && (at = free_entry(c)) == ERX_PROG_CHILDREN_MAX)
+	if (at == ERX_PROG_CHILDREN_MAX || c->at[at].state != ERX_PROG_CHILD_RUNS)
 		return (false);
 	c->at[at] = (erx_prog_child_t){ .state = reap ? ERX_PROG_CHILD_REAPING : ERX_PROG_CHILD_ENDED,
 	    .pid = pid, .count = count, .status = status };

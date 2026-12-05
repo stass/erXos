@@ -14,12 +14,12 @@
  * the host; wait.h keeps the program's one table under its lock.
  *
  * An entry is free, or a child that runs, has ended, or has ended and is
- * reaped by liberx itself (Automatic reaping).  Two frames feed it, in
- * either order, since the spawn's requester reads its {ok, Pid} after the
- * event executor may already have applied the child's exit report:
+ * reaped by liberx itself (Automatic reaping).  The event executor feeds
+ * it in channel order, where the spawn's {ok, Pid} precedes every report
+ * about the child (docs/design-programs.md, "Starting a program", step 9):
  *  - a start adds a running child unless the pid is there;
- *  - an exit adds the pid, or moves it, to ended or reaping, unless the
- *    table already holds a state of that count or later.
+ *  - an exit moves a running child to ended or reaping, once: an end is
+ *    final, so a reap in flight keeps its entry until its reply.
  * A wait sees running and ended children; a reaping child is the event
  * executor's until its {waited} is answered, and no wait sees it, so a
  * wait with every child reaped fails with ECHILD as POSIX requires.
@@ -67,8 +67,10 @@ int	erx_prog_child_signaled(int signo);
 bool	erx_prog_children_start(erx_prog_children_t *c, uint32_t pid);
 
 /*
- * An {exit, Count, Pid, Status} report: pid ended with status, reaped by
- * liberx when reap.  False, changing nothing, when the table is full.
+ * An {exit, Count, Pid, Status} report: running child pid ended with
+ * status, reaped by liberx when reap.  False, changing nothing, for a pid
+ * the table holds no running child of, which a session that keeps the
+ * protocol never reports.
  */
 bool	erx_prog_children_end(erx_prog_children_t *c, uint32_t pid, uint32_t count, int status,
 	    bool reap);

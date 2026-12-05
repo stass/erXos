@@ -21,7 +21,6 @@
 #include "liberx/program/signal.h"
 #include "liberx/program/spawn.h"
 #include "liberx/program/spawn_plan.h"
-#include "liberx/program/wait.h"
 
 /* What a spawn plans in: the table's snapshot and the plan, a run of pages of its own. */
 typedef struct spawn_work {
@@ -66,9 +65,6 @@ erx_prog_spawn(pid_t *pid, const erx_spawn_request_t *req)
 	error = erx_spawn_plan(req, &starter, &work->plan);
 	if (error == 0)
 		error = send_spawn(&work->plan, pid);
-	/* A full table is a handler past prog_children_max, whose exit report for the child is refused. */
-	if (error == 0)
-		(void)erx_prog_child_started((uint32_t)*pid);
 	for (int fd = 0; fd < (int)ERX_PROG_FDS_MAX; fd++)
 		if (work->table[fd].obj != NULL)
 			erx_prog_obj_put(work->table[fd].obj);

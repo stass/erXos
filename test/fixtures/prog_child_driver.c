@@ -7,8 +7,7 @@
  * The child table (liberx/program/child.h), exhaustively over every table
  * whose first three entries hold any state and pid of a small set, the
  * rest free, and once over a full table.  For each table the driver checks
- * every wait, start and exit against what child.h says of them, and that a
- * start and an exit of the same child give one table in either order.
+ * every wait, start and exit against what child.h says of them.
  * Prints "ok" or the first disagreement.
  */
 
@@ -119,33 +118,23 @@ check_frames(const erx_prog_children_t *c, size_t n)
 		    differ(c, &after, &at) != 1 || c->at[at].state != ERX_PROG_CHILD_FREE ||
 		    after.at[at].state != ERX_PROG_CHILD_RUNS || after.at[at].pid != pid || after.at[at].count != 0)
 			fail("a start did other than add a running child it did not hold", n);
-		for (uint32_t count = 1; count <= 3; count++) {
-			for (int reap = 0; reap < 2; reap++) {
-				size_t was = ERX_PROG_CHILDREN_MAX;
-				erx_prog_children_t ended = *c, other = *c;
+		for (int reap = 0; reap < 2; reap++) {
+			size_t was = ERX_PROG_CHILDREN_MAX;
+			erx_prog_children_t ended = *c;
 
-				for (size_t i = 0; i < USED; i++)
-					if (c->at[i].state != ERX_PROG_CHILD_FREE && c->at[i].pid == pid)
-						was = i;
-				if (!erx_prog_children_end(&ended, pid, count, 40 + (int)count, reap))
-					fail("an exit was refused with room", n);
-				if (was < ERX_PROG_CHILDREN_MAX && c->at[was].count >= count) {
-					if (differ(c, &ended, &at) != 0)
-						fail("an exit older than the state held changed the table", n);
-					continue;
-				}
-				if (differ(c, &ended, &at) != 1 || (was < ERX_PROG_CHILDREN_MAX && at != was) ||
-				    (was == ERX_PROG_CHILDREN_MAX && c->at[at].state != ERX_PROG_CHILD_FREE) ||
-				    ended.at[at].state != (reap ? ERX_PROG_CHILD_REAPING : ERX_PROG_CHILD_ENDED) ||
-				    ended.at[at].pid != pid || ended.at[at].count != count ||
-				    ended.at[at].status != 40 + (int)count)
-					fail("an exit did other than record the child's end", n);
-				/* A start the exit overtook changes nothing; one before it gives the same end. */
-				if (!erx_prog_children_start(&other, pid) ||
-				    !erx_prog_children_end(&other, pid, count, 40 + (int)count, reap) ||
-				    !erx_prog_children_start(&ended, pid) || (!held && differ(&ended, &other, &at) != 0))
-					fail("a start and an exit give two tables in their two orders", n);
+			for (size_t i = 0; i < USED; i++)
+				if (c->at[i].state != ERX_PROG_CHILD_FREE && c->at[i].pid == pid)
+					was = i;
+			/* An end is final, and only a running child has one. */
+			if (was == ERX_PROG_CHILDREN_MAX || c->at[was].state != ERX_PROG_CHILD_RUNS) {
+				if (erx_prog_children_end(&ended, pid, 9, 49, reap) || differ(c, &ended, &at) != 0)
+					fail("an exit of no running child was taken", n);
+				continue;
 			}
+			if (!erx_prog_children_end(&ended, pid, 9, 49, reap) || differ(c, &ended, &at) != 1 || at != was ||
+			    ended.at[at].state != (reap ? ERX_PROG_CHILD_REAPING : ERX_PROG_CHILD_ENDED) ||
+			    ended.at[at].pid != pid || ended.at[at].count != 9 || ended.at[at].status != 49)
+				fail("an exit did other than end the running child", n);
 		}
 	}
 }

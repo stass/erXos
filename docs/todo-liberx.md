@@ -426,6 +426,22 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 * [Medium] liberx program layer, `liberx/program/spawn.c` (`send_spawn`): still answers ENOSYS. It
   must encode `{spawn, Path, Start}` from the plan, make the `addopen` actions' opens first and name
   them `{open, Open}`, and refuse with E2BIG a frame past the 16 KiB outbound ring (the item below).
+* [Medium] liberx program layer, `liberx/program/channel.c` (`erx_prog_channel_executor_request`): the
+  executor is on no room waiters' list, so a worker's armed put can overwrite the need the executor
+  published for an owed reap, and the reap then waits for the next unrelated label while the handler's
+  `children` quota still holds the child. Keep the owed frame in the channel, put by any sender that
+  leaves the lane, or give the executor a waiter that brings it a label. No host case fills the lane
+  under a reap or runs a worker waiting for room beside one; add both with mutants of the put's slot
+  release and room wake.
+* [Medium] ABI and handler, `abi/protocols/prog.txt` (`prog_children_max`): nothing ties the handler's
+  `children` quota to the table size, so a handler past 64 ends the program with `SIGSYS` where a spawn
+  should fail with `EAGAIN`. Generate the limit into the handler and refuse at it.
+* [Low] liberx program layer, `liberx/program/signal.c` (`erx_prog_sig_report`): a session's signal
+  takes its default action whatever the program's mask, and the executor reads the dispositions under
+  their lock where design-programs.md has it read atomic words; both go with the signal machine.
+* [Low] liberx program layer, `liberx/program/wait.c` (`erx_prog_waitid`): check against FreeBSD's
+  `kern_wait6` whether `P_PGID` with id 0 names the caller's group, whether a NULL `info` is allowed,
+  and whether `wait4` takes `WEXITED` and `WNOWAIT`.
 * [Low] liberx program layer, `liberx/program/wait.c` (`erx_prog_wait4`): a given `struct rusage` is
   zeroed, since the handler reports no usage. Carry the child's CPU times in the `exit` report.
 * [Medium] ABI, `abi/protocols/prog.txt` (`pipe_reply`): its `ok` takes any two `descriptor`s, so

@@ -259,6 +259,8 @@ erx_prog_channel_executor_request(uint16_t request, const uint8_t *value, size_t
 	/* The slot awaits a reply only to a frame that went. */
 	if (status != ERX_LANE_PUT_DONE)
 		erx_prog_slot_release(&slots, slot);
+	/* As whole_put leaves: a need this put stored stands for none of the senders waiting. */
+	erx_prog_waitq_wake(&room_waiters);
 	(void)pthread_mutex_unlock(&lock);
 	switch (status) {
 	case ERX_LANE_PUT_DONE:

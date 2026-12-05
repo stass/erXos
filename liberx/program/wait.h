@@ -31,22 +31,22 @@
 #include "erx/prog_profile.h"
 
 /*
- * The spawn's {ok, Pid}: pid is a child.  False when the table is full,
- * which a handler within prog_children_max never makes.
+ * The executor's: the spawn's {ok, Pid}, read in channel order, makes pid a
+ * child.  False when the table is full, which a handler within
+ * prog_children_max never makes.
  */
 bool	erx_prog_child_started(uint32_t pid);
 
 /*
  * The executor's: applies an {exit, N, Pid, Status} report, reaped when
  * SIGCHLD is ignored or has SA_NOCLDWAIT, and wakes the waits.  False,
- * changing nothing, when the table is full: the handler passed
- * prog_children_max, and the frame is refused.
+ * changing nothing, for a pid that is no running child, and the frame is
+ * refused.
  */
 bool	erx_prog_child_report(const erx_prog_report_t *report);
 
 /*
- * The executor's, whenever it has applied a frame or found the inbound
- * lane empty: lets go of the reap its slot's reply answered, and sends the
+ * The executor's, whenever it finds the inbound lane empty: lets go of the reap its slot's reply answered, and sends the
  * next reap owed when the slot is free and the lane has room.
  */
 void	erx_prog_child_reap_flush(void);

@@ -202,6 +202,10 @@ later_apply(void)
 
 	if (!erx_prog_channel_frame(record_len, later_scratch, later_scratch_len, &got))
 		stop(ERX_PROG_STATUS_REFUSED);
+	/* A child enters the table in channel order, before any report about it (step 9). */
+	if (got.frame == ERX_PROG_FRAME_REPLY && got.u.reply.request == ERX_PROG_REQUEST_SPAWN &&
+	    got.u.reply.u.spawn.which == ERX_PROG_SPAWN_REPLY_OK && !erx_prog_child_started(got.u.reply.u.spawn.u.ok.process_id))
+		stop(ERX_PROG_STATUS_REFUSED);
 	if (got.frame != ERX_PROG_FRAME_REPORT)
 		return;
 	switch (got.u.report.which) {

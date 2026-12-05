@@ -28,7 +28,7 @@ class ProgChildTest < Minitest::Test
     'a wait sees a child that liberx reaps' =>
       ['(child->state != ERX_PROG_CHILD_RUNS && child->state != ERX_PROG_CHILD_ENDED)',
        '(child->state == ERX_PROG_CHILD_FREE)'],
-    'a late exit overwrites a later state' => ['c->at[at].count >= count', 'c->at[at].count > count'],
+    'an end is not final' => ['c->at[at].state != ERX_PROG_CHILD_RUNS', 'c->at[at].state == ERX_PROG_CHILD_FREE'],
     'a start overwrites an exit it came after' =>
       ["\tif (entry_of(c, pid) < ERX_PROG_CHILDREN_MAX)\n\t\treturn (true);\n", ''],
     'a wait with nothing ended takes a running child' =>
