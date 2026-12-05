@@ -258,8 +258,8 @@ offers its browser demo and its Raspberry Pi 4 card, a development
 build with the kiosk and its live quotes on the screen, SSH to `rc`, and
 Doom. The next milestone is
 [0.2, the first release](docs/plan.md#02-the-first-release-a-development-build),
-a development build on Fiasco with USB, FAT32, Bluetooth LE and
-erXos's F2FS. Every build is a development build and prints
+a development build on Fiasco with USB, FAT32, Bluetooth LE, Wi-Fi on the
+Pi 4, Doom and erXos's F2FS. Every build is a development build and prints
 `development build: trusted code only`. `tools/erx boot` builds an image
 and boots it in QEMU to the command shell:
 

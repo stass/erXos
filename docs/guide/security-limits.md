@@ -166,6 +166,23 @@ or read on it.
   stay there until the next successful write
   ([TODO item](../todo-bluetooth.md#security-residuals)).
 
+## Wi-Fi
+
+* **The Wi-Fi domain holds your networks' keys.** On the Pi 4 the key
+  holder is a process of the Wi-Fi domain itself, so a break of the
+  domain's frame parsers could read a network's password equivalents and
+  enroll a network. The keys sit unsealed in a file of the domain's
+  own tree on the data partition, readable by root's session and from a
+  copy of the card. Root's `wlankey` derives a passphrase in the
+  session, so the passphrase itself never enters the domain
+  ([design-wifi.md](../design-wifi.md#decisions);
+  [TODO item](../todo-network.md#security-residuals)).
+* **WPA3's arithmetic is not constant-time throughout.** A peer in radio
+  range who can time the machine's answers over the air could learn
+  something about a WPA3-SAE exchange
+  ([design-wifi.md](../design-wifi.md#security);
+  [TODO item](../todo-network.md#security-residuals)).
+
 ## The console and your terminal
 
 * **A program's output reaches your terminal unchanged,** as on any UNIX
@@ -242,9 +259,6 @@ does not meet:
   release clock decision, the package signature verifier, the SSH
   domain and the vault of 0.3 and later, and every residual of erXos's
   own kernel (Track K).
-* **They are about Wi-Fi.** Neither board manifest of 0.2 holds a Wi-Fi
-  domain, so its key holder and its SAE arithmetic are not in 0.2's
-  images. They apply when a manifest adds one.
 * **They are not exposures of the running system.** Design decisions
   awaiting confirmation, checks and tests of the build tools, the web
   site's missing Content Security Policy, and the display domain's

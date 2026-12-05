@@ -2159,7 +2159,7 @@ tree.
   publishes the downloads, parsed and verified as `deps.lock`'s sources
   are, under `build/examples/doom`, a root of their own, and takes only
   file, tar and zip downloads; no part of
-  `make check`, the landing gate or the milestone gate builds it. 0.1's
+  `make check`, the landing gate or the milestone gate builds it. 0.1's and 0.2's
   published media carry it as `/bin/doom`, a program of the domain
   release, not as a package: the published build, `tools/erx pack
   --published` (the published kind of [the shipped
@@ -2941,7 +2941,7 @@ Decisions:
     is the program's one end report, so no second launcher and no second
     end message exist ([design-programs.md](design-programs.md#the-handler)).
 13. **Doom is a demo app under `examples/`**, a submodule whose gitlink
-    is all the tree holds; 0.1's published media carry it as `/bin/doom`
+    is all the tree holds; 0.1's and 0.2's published media carry it as `/bin/doom`
     under the dependency status `example`, with its source offered
     ([Examples](#examples)).
 14. **No policy per signer**: the `apps` row offers its services to every

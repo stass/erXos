@@ -183,7 +183,7 @@ numbers are names; the table's order is the order.
 | 1b-I The Raspberry Pi 4 on Fiasco | the Pi 4 boots from its firmware to the shell on its console; a file synced on its SD card survives a power cut; its Ethernet carries UDP echo and a TCP transfer; the kiosk shows on its screen; a clock module on its header keeps the time across a power cut; every guarantee deferred | estimated per part before it starts; the designs give no figure | part (a): Phase 1; (b): 1b-E; (c): 1b-E and 1b-G; (d): 1b-C's part 3; (e): (a) and 1b-E | GR |
 | 1b-J The Raspberry Pi 5 on Fiasco | the Pi 5 boots from its firmware to the shell on its debug UART; its Ethernet carries UDP echo and a TCP transfer through RP1; a USB keyboard and stick work on RP1's hosts; every guarantee deferred | estimated per part before it starts; the designs give no figure | (a), (b): 1b-I's part (a); (c): 1b-I's part (b); (d): 1b-E; (f): 1b-G; (g): 1b-C's part 3; (h): Track U's part (a) | GR5 |
 | 0.1 The preview, erXos's first public preview | a development build's published card boots a Raspberry Pi 4 to the kiosk with live quotes on its screen, root reaches `rc` over SSH with the key on the card's record partition, sets the clock and runs `ps` and `top`, `/data` survives a power cut and a fault or a hang resets the board; the QEMU image of the same build does the same, and Doom, in both images, plays on QEMU with the virtio keyboard and runs its demo loop on the Pi | the clean-room interface header (its images keep the kernel debugger by decision, with its source offered; leaving it out is 0.2's), the end path's reset, the hardware watchdog on every boot, the set-time command and the login key's reader, each estimated before it starts; the milestones it takes carry their own figures | [0.1's dependencies](#01-the-preview) | |
-| 0.2 The first release, a development build | a development build on QEMU `virt` and the Raspberry Pi 4 reaches the console, the kiosk and SSH; a USB keyboard types into the kiosk, a USB stick's FAT32 volume is read and written at `/media`, a phone talks to the Pi 4 over Bluetooth LE through its open serial line and pairs and bonds with the board's pairing card, and `/data` is erXos's F2FS, formatted by the first boot | the backend's parts a development build uses and two Fiasco patches (the clean-room interface header, the debugger's removal and the stop in its place); the milestones it takes carry their own figures | 0.1, Phase 1b and track A, less the parts that follow 0.2, and the Fiasco forms of M9's kernel part's devices, track U, track B's demo path and M12's boards and storage | the gates of the milestones it takes: G12, G13, GN-board |
+| 0.2 The first release, a development build | a development build on QEMU `virt` and the Raspberry Pi 4 reaches the console, the kiosk and SSH; a USB keyboard types into the kiosk, a USB stick's FAT32 volume is read and written at `/media`, a phone talks to the Pi 4 over Bluetooth LE through its open serial line and pairs and bonds with the board's pairing card, the Pi 4 joins an open, a WPA2-PSK and, given the firmware's `sae_ext`, a WPA3-SAE network and passes `ping`, Doom plays from the published images, and `/data` is erXos's F2FS, formatted by the first boot | the backend's parts a development build uses and two Fiasco patches (the clean-room interface header, the debugger's removal and the stop in its place); the milestones it takes carry their own figures | 0.1, Phase 1b and track A, less the parts that follow 0.2, and the Fiasco forms of M9's kernel part's devices, track U, track B's demo path and M12's boards and storage, and 1b-I's part (f) | the gates of the milestones it takes: G12, G13, GN-board |
 | The first release build, on Fiasco | a release build on QEMU `virt` and the Raspberry Pi 4 boots without the development banner, asks for a login and runs an installed app whose code is untrusted, which reaches no other domain, stops at its memory wall and spins in its own band without delaying the display or a driver; the release notes carry the downsides against erXos's kernel | the backend's walls and limits on Fiasco's own mechanisms and two more Fiasco patches (writable or executable, eager FP switching), three if the null-request bench shows that FD32's hardening of its entry costs nothing measurable, estimated before it starts; the milestones it takes carry their own figures | 0.2, and the Fiasco forms of the rest of track P, M10, M12's updates, track D's parts 5 and 9 and M11's closure | the gates of the milestones it takes: GP, GD |
 | Track F Fiasco, improved to the decision | a closed IRQ handle whose slot was reused answers `ERX_ESTALE`; a debugger stops, reads and resumes a thread; a domain spinning in its band gets no more than its grant; a program borrows memory its session has free; a copy-on-write `fork` or a shared file mapping works on Fiasco through the root as pager; each stage removes or narrows its rows of the downsides | about 7,000 to 16,000 lines of C17 and C++ in the fork, the backend and the root, the scheduler stages' 2,000 to 4,050 among them (unverified estimates, none prototyped; [design-fiasco.md](design-fiasco.md#stages-beyond-bands)) | 0.2 | each stage by its tests, the scheduler stages by their before-and-after numbers on Fiasco over the workloads G8 names (E-S1, E-S3 to E-S9); then GF |
 | **Phase 2, if gate GF chooses erXos's kernel** | | | | |
@@ -1715,7 +1715,7 @@ and 1b-I's parts (a) to (d), with SSH's stage 1 over Ethernet in part (c).
 
 **Goal.** erXos's first release, a development build on Fiasco: the
 system of Phase 1b and track A, less the parts that follow 0.2, with USB and FAT32 complete, Bluetooth
-LE along track B's demo path, and erXos's F2FS on the data partition. Like every
+LE along track B's demo path, the Pi 4's Wi-Fi station, and erXos's F2FS on the data partition. Like every
 development build it runs trusted code only and its banner says so.
 What a release build needs, the Fiasco target's walls and limits, the
 release's Fiasco build and the security closure in its Fiasco form,
@@ -1728,7 +1728,12 @@ at `/media`, and a phone finds the machine over Bluetooth Low Energy
 and talks to it over its serial line, which is open and needs no pairing;
 pairing and bonding are shown on the Pi 4's pairing card, the board's
 test image that serves the bond check
-([design-bluetooth.md](design-bluetooth.md#on-the-board)). `/data`
+([design-bluetooth.md](design-bluetooth.md#on-the-board)). The Pi 4
+scans for access points and joins an open network, a WPA2-PSK network
+and, where its firmware offers `sae_ext`, a WPA3-SAE network, takes an
+address over DHCP and carries traffic on `wlan0`
+([design-wifi.md](design-wifi.md)). Doom, the example game, runs from
+the published images, as in 0.1's. `/data`
 is erXos's F2FS, which the card's first boot formats, and keeps its
 files through a power cut. On QEMU the block, network and console
 devices are virtio-pci functions whose interrupts are MSIs.
@@ -1771,10 +1776,15 @@ devices are virtio-pci functions whose interrupts are MSIs.
   ([design-files.md](design-files.md#building-binding-and-mounting)),
   and M13's installation, whose first boot formats erXos's F2FS on the
   data and vault partitions
-  ([design-storage.md](design-storage.md#the-first-boot)). Track A's
+  ([design-storage.md](design-storage.md#the-first-boot)); and Wi-Fi, 1b-I's
+  part (f), W0 to W5 of [design-wifi.md](design-wifi.md), the station
+  on the Pi 4's CYW43455 over the storage and network domains of the
+  board, with the key holder's development form; and Doom, the
+  `example` of [design.md](design.md#licenses-and-notices), in the
+  published images. Track A's
   part 3, installing an app at run time, and these parts of Phase 1b
   (toybox's applets and evi of 1b-B, the desktop of 1b-F,
-  1b-I's header and Wi-Fi in its parts (e) and (f), and the Raspberry
+  1b-I's header in its part (e), and the Raspberry
   Pi 5 of 1b-J) follow 0.2, and so does what track B's demo path does
   not need ([Track B](#track-b-bluetooth)), an installed app's `ble`
   grant, which waits for track A's part 3, among it; SSH's stages 2 and 3
@@ -1812,6 +1822,22 @@ devices are virtio-pci functions whose interrupts are MSIs.
   [design-f2fs.md](design-f2fs.md)) and erXos's `fsync` records are stage
   17, which follows 0.2. A home grant reaches only
   its user's home; a home rooted at the volume's root fails that test.
+* 1b-I's part (f), Wi-Fi, passes its tests: the join machine's
+  exhaustive exploration, the supplicant's vectors, the differential
+  against recorded exchanges, the scenarios against the scripted air
+  and the network stack's suites over the fake chip pass and catch
+  their seeded faults, and the Wi-Fi parsers' fuzz targets run their
+  budgets clean. On the Pi 4, a join to an open network and to a
+  WPA2-PSK network takes an address over DHCP and passes `ping`, and no
+  frame is sent before a country is configured. A WPA3-SAE network is
+  joined where the firmware's `cap` names `sae_ext`, and is otherwise
+  refused with `no_sae_ext` at `/proc`, never joined without SAE
+  ([design-wifi.md](design-wifi.md#sae-and-protected-management-frames)).
+* Doom starts from `rc` in each published image: on QEMU `virt` the
+  title shows and a key from the virtio keyboard reaches it, and on the
+  Pi 4 it runs its demo loop, as in 0.1's. Each image's
+  NOTICES carries Doom's license texts and its source is offered with
+  the image.
 * SSH's stage 1 passes the tests of 1b-G and 1b-I's part (c) on QEMU
   and over the Pi 4's Ethernet: the host's OpenSSH client reaches `rc`
   on port 2222 through `erx_ssh_dev`. `bleuart` reaches `rc` through the login
@@ -1843,6 +1869,15 @@ devices are virtio-pci functions whose interrupts are MSIs.
 * By hand, the getting-started steps for QEMU and for the Pi, run as
   written on a clean clone and with the published images, reach the
   console, the kiosk and SSH.
+* The cross-OS benchmark comparison on the 4 GB Raspberry Pi 4 is run
+  and published as a research record: the program rows against Linux
+  and L4Re for the kernel rows, and against the other systems
+  [design-bench.md](design-bench.md) names, together with high-level
+  workloads (network throughput in the manner of iperf, rows shaped
+  like UnixBench's, and real-world workloads), so that the release
+  says where erXos is slower than each system and by how much. The
+  record states each number's host, accelerator, versions, flags,
+  workload and baseline, as [design-bench.md](design-bench.md) does.
 * The measurements of
   [design-fiasco.md](design-fiasco.md#measurements) are recorded,
   the doorbell from ring to wake before and after among them, except
