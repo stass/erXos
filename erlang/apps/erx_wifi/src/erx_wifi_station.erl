@@ -7,7 +7,7 @@ The station (docs/design-wifi.md, "The station"): the process around erx_wifi_st
 pure step, which decides everything. The process performs the step's actions, sending a
 request to the chip process, answering a `ctl` writer or logging a refused start; owns
 the step's timers, one for each deadline (erx_wifi_sta:deadline()); and gives each step the
-time and a fresh reference.
+time, a fresh reference and 32 random bytes, the join's nonces.
 
 erx_wifi_sup starts it before the chip process, which sends it `{chip, Description}`
 once its firmware runs and before it offers `wlan0` ("The chip's description"), to the
@@ -46,10 +46,15 @@ start_link() ->
 
 -doc """
 Starts the station, registered under its module's name. Options: `chip`, where the
-station's requests go (erx_bwfm's registered name by default), and `conf`, what reads
-the configuration (read_conf/1 of `/etc/wpa_supplicant.conf` by default).
+station's requests go (erx_bwfm's registered name by default); `conf`, what reads the
+configuration (read_conf/1 of `/etc/wpa_supplicant.conf` by default); `names` and
+`keys`, what asks the key holder for its names and performs a join's request to it,
+each answering at once. No holder runs in the domain yet, so by default the names are
+`unavailable` and every request answers `{error, unavailable}`.
 """.
--spec start_link(#{chip => pid() | atom(), conf => fun(() -> erx_wifi_sta:read())}) -> {ok, pid()}.
+-spec start_link(#{chip => pid() | atom(), conf => fun(() -> erx_wifi_sta:read()),
+                   names => fun(() -> erx_wifi_sta:names()),
+                   keys => fun((erx_wifi_keys:request()) -> erx_wifi_keys:answer())}) -> {ok, pid()}.
 start_link(Options) ->
     gen_server:start_link({local, ?MODULE}, ?MODULE, Options, []).
 
@@ -93,7 +98,9 @@ read_upto(File, Left, Read) ->
 
 init(Options) ->
     Conf = maps:get(conf, Options, fun() -> read_conf(?CONF) end),
-    Station = #{sta => erx_wifi_sta:new(), chip => maps:get(chip, Options, erx_bwfm), conf => Conf, timers => #{}},
+    Station = #{sta => erx_wifi_sta:new(), chip => maps:get(chip, Options, erx_bwfm), conf => Conf,
+                names => maps:get(names, Options, fun() -> unavailable end),
+                keys => maps:get(keys, Options, fun(_Request) -> {error, unavailable} end), timers => #{}},
     {ok, Station, {continue, conf}}.
 
 %% The start's read comes after init/1 has answered, so the supervisor goes on to start the
@@ -121,7 +128,8 @@ handle_info(Indication, Station) ->
     {noreply, step(Indication, Station)}.
 
 step(Event, #{sta := Sta} = Station) ->
-    {Next, Actions} = erx_wifi_sta:step(Sta, Event, #{now => erlang:monotonic_time(millisecond), ref => make_ref()}),
+    {Next, Actions} = erx_wifi_sta:step(Sta, Event, #{now => erlang:monotonic_time(millisecond), ref => make_ref(),
+                                                         random => crypto:strong_rand_bytes(32)}),
     lists:foldl(fun act/2, Station#{sta := Next}, Actions).
 
 act({chip, Request}, #{chip := Chip} = Station) ->
@@ -138,6 +146,12 @@ act({timer, Kind, Ms}, #{timers := Timers} = Station) ->
     Station#{timers := Timers#{Kind => erlang:start_timer(Ms, self(), Kind)}};
 act({read_conf, From}, #{conf := Conf} = Station) ->
     step({conf, From, Conf()}, Station);
+%% The key holder's answers are the next step's event, before anything else the mailbox
+%% holds ("Concurrency and ordering").
+act({names, For}, #{names := Names} = Station) ->
+    step({names, For, Names()}, Station);
+act({keys, Ref, Request}, #{keys := Keys} = Station) ->
+    step({key, Ref, Keys(Request)}, Station);
 act({log, {start_refused, Status}}, Station) ->
     logger:notice("wifi: the firmware refused the country, status ~b", [Status]),
     Station;

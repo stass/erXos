@@ -30,9 +30,8 @@ the elements, and this module decides from their values.
 """.
 
 -export([choose/1, admit/4, default_block/0]).
--export_type([view/0, block/0, bss/0, verdict/0, candidate/0, akm/0, pmf/0, keys/0, want/0]).
+-export_type([view/0, block/0, bss/0, verdict/0, candidate/0, akm/0, pmf/0, keys/0, want/0, names/0]).
 
--type bssid() :: erx_wifi_mlme:bssid().
 -type ssid() :: erx_wifi_mlme:ssid().
 -type akm() :: erx_wifi_elements:akm().
 -type pmf() :: erx_wifi_elements:pmf().
@@ -50,9 +49,12 @@ the elements, and this module decides from their values.
 -type bss() :: erx_wifi_mlme:bss().
 -type chip() :: #{sae_ext := boolean(), mfp := boolean()}.
 -type want() :: any | {only, ssid()} | {open, ssid()} | none.
--type view() :: #{blocks := #{ssid() => block()}, names := unavailable | {ok, #{ssid() => entry()}},
+%% The key holder's last answer: which SSIDs it has which secrets for, or `unavailable`.
+-type names() :: unavailable | {ok, #{ssid() => entry()}}.
+%% `joined` is the join in progress or open as it was requested: its BSS, AKM and PMF.
+-type view() :: #{blocks := #{ssid() => block()}, names := names(),
                   marks := [ssid()], bsss := [bss()], memory := erx_wifi_memory:memory(), want := want(),
-                  chip := chip(), joined := bssid() | none, now := integer()}.
+                  chip := chip(), joined := candidate() | none, now := integer()}.
 -type reason() :: not_wanted | no_secret | keys_unavailable | sae_only | no_sae_ext | no_h2e | pmf_required
                 | pmf_unavailable | akm_unsupported | cipher_unsupported | not_open.
 -type verdict() :: joined | {candidate, akm() | none, pmf()} | {held, bss | secret_failed, integer()}
@@ -104,9 +106,11 @@ assess(#{bssid := Bssid, ssid := Ssid} = Bss, #{chip := Chip} = View) ->
             {Bss, Verdict, 0}
     end.
 
-%% An admitted BSS's verdict: the open port's BSS is `joined`, whatever the memory
-%% says of it; any other is held while the memory holds it.
-postponed(_Admission, Bssid, _Ssid, #{joined := Bssid}) ->
+%% An admitted BSS's verdict: the joined BSS is `joined` while it is admitted with the
+%% join's AKM and PMF, whatever the memory says of it; any other is held while the
+%% memory holds it.
+postponed(Admission, Bssid, _Ssid, #{joined := #{bss := #{bssid := Bssid}, akm := Akm, pmf := Pmf}})
+  when Admission =:= {Akm, Pmf} ->
     joined;
 postponed({Akm, Pmf}, Bssid, Ssid, #{memory := Memory, now := Now}) ->
     case erx_wifi_memory:held(Memory, {Bssid, Ssid}, Now) of

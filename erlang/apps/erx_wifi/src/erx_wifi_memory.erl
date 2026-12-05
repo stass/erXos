@@ -25,7 +25,7 @@ reads nothing of a network's security, and the choice's admission reads nothing 
 the memory, so no failure moves a join to a weaker AKM.
 """.
 
--export([new/0, fail/3, ok/2, held/3, forget_secrets/1]).
+-export([new/0, fail/3, ok/2, held/3, forget/3, forget_secrets/1]).
 -export_type([memory/0, class/0]).
 
 -define(BSS_FIRST, 10_000).
@@ -80,6 +80,15 @@ held(Memory, {Bssid, Ssid}, Now) ->
         {Secret, none} -> {secret_failed, Secret};
         {Secret, Bss} -> {secret_failed, max(Secret, Bss)}
     end.
+
+-doc """
+Forgets the records of SSID's network: its secret's and those of Bssids, the BSSs of
+the SSID the station knows of, as the `ctl` commands `ssid NAME` and `ssid NAME open`
+do.
+""".
+-spec forget(memory(), ssid(), [bssid()]) -> memory().
+forget(Memory, Ssid, Bssids) ->
+    maps:without([{secret, Ssid} | [{bss, Bssid} || Bssid <- Bssids]], Memory).
 
 -doc """
 Forgets every secret's record, as the `ctl` command `names` does once an

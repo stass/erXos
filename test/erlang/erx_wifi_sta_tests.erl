@@ -20,7 +20,18 @@ description() ->
 writer(Tag) -> {self(), Tag}.
 
 step(State, Event) -> step(State, Event, 0).
-step(State, Event, Now) -> erx_wifi_sta:step(State, Event, #{now => Now, ref => make_ref()}).
+step(State, Event, Now) -> step(State, Event, Now, unavailable).
+
+%% One step as erx_wifi_station takes it: a request for the key holder's names answered
+%% at once with Names, its actions in the request's place.
+step(State, Event, Now, Names) ->
+    {Next, Actions} = erx_wifi_sta:step(State, Event, #{now => Now, ref => make_ref(), random => <<0:256>>}),
+    lists:foldl(fun({names, For}, {Current, Done}) ->
+                        {Answered, More} = step(Current, {names, For, Names}, Now, Names),
+                        {Answered, Done ++ More};
+                   (Action, {Current, Done}) ->
+                        {Current, Done ++ [Action]}
+                end, {Next, []}, Actions).
 
 %% Steps State through Events, ignoring the actions.
 steps(State, Events) ->
@@ -251,9 +262,3 @@ a_reconfigure_wants_any_and_forgets_test() ->
     {Read, _} = step(Asked, {conf, From, {error, enoent}}),
     ?assertEqual(any, maps:get(want, erx_wifi_sta:view(Read))),
     ?assertEqual(erx_wifi_memory:new(), maps:get(memory, Read)).
-
-commands_not_served_answer_enotsup_test() ->
-    {Up, _} = up(),
-    [?assertEqual({State, [{reply, writer(x), {error, enotsup}}]}, step(State, {ctl, writer(x), Command}))
-     || State <- [erx_wifi_sta:new(), Up],
-        Command <- [{ssid, <<"net">>}, {ssid_open, <<"net">>}, ssid_any, leave, names]].

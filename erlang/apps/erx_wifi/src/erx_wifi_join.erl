@@ -33,7 +33,7 @@ group key handshake", in their order.
 
 -include("generated/erx_abi.hrl").
 
--export([new/0, table/0, step/3, state/1, deadline/1]).
+-export([new/0, table/0, step/3, state/1, deadline/1, opened/1]).
 -export_type([join/0, event/0, action/0, ctx/0]).
 
 %% The handshake's deadlines, in milliseconds ("Joining", "Deadlines"); the connect's,
@@ -82,6 +82,11 @@ state(#{state := State}) -> State.
 -spec deadline(join()) -> integer() | none.
 deadline(#{deadline := Deadline}) -> Deadline;
 deadline(#{}) -> none.
+
+-doc "When the join's port opened, or none while it has not.".
+-spec opened(join()) -> integer() | none.
+opened(#{opened := Opened}) -> Opened;
+opened(#{}) -> none.
 
 -doc """
 For each kind of event, its handler and, for each state where it applies, the states
