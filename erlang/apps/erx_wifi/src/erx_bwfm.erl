@@ -117,6 +117,10 @@ service, paced by its row's restarts, is granted a new facet and attaches afresh
     attached = none :: none | #{ref := reference(), attachment := pid(), monitor := reference()},
     %% The bus, once the firmware runs: erx_bwfm_bus, its pure core.
     bus = none :: none | erx_bwfm_bus:bus(),
+    %% The inputs for the bus that an effect made while the core was busy, oldest first:
+    %% the conversation's and the seam's requests and the lending's frames and forgets.
+    %% Only hand/2 gives them to the core, once it waits for its next input.
+    bus_inputs = [] :: [erx_bwfm_bus:input()],
     %% wlan0 lent to the network domain: the facet's finder and the lending's core.
     find :: fun(() -> pid() | undefined),
     lend :: erx_bwfm_lend:lend(),
@@ -231,6 +235,9 @@ info({set_keys, _Ref, _Id, _Keys} = Message, #state{phase = running, talk = none
     seam({request, Message}, State);
 info({delete_keys, _Ref} = Message, #state{phase = running, talk = none} = State) ->
     seam({request, Message}, State);
+%% The station's port: the gate on data frames, and wlan0's link.
+info({port, _Ref, Port}, #state{phase = running, talk = none} = State) when Port =:= open; Port =:= closed ->
+    lend({port, Port}, State);
 info({timeout, Timer, lend}, State) ->
     lend({timeout, Timer}, State);
 info({'DOWN', _MRef, process, Driver, _Why}, State) ->
@@ -317,15 +324,20 @@ arm(#{sdio := Sdio} = Chip, #state{clm = Clm, entropy = Entropy} = State) ->
 bus(Input, State) ->
     effects(fun(Running) -> step(Input, Running) end, State).
 
-%% Input handed to the core and its answer carried out; then the request the
-%% conversation made on hearing a reply among the effects, handed to the core only now
-%% that the core waits for its next input.
+%% Input handed to the core and its answer carried out; then the requests the
+%% conversation or the seam made on hearing a reply among the effects, and the lending's
+%% inputs, handed to the core only now that the core waits for its next input.
 step(Input, #state{bus = Bus, clock = Clock} = State) ->
     {Requests, Carried} = carry(erx_bwfm_bus:next(Input, Clock(), Bus), State),
     hand(Requests, Carried).
 
-hand(Requests, State) ->
-    lists:foldl(fun step/2, State, Requests).
+%% Requests added to the inputs waiting for the bus, then each handed to it in turn,
+%% oldest first, until none waits.
+hand(Requests, #state{bus_inputs = Waiting} = State) ->
+    case Waiting ++ Requests of
+        [] -> State;
+        [Input | Rest] -> step(Input, State#state{bus_inputs = Rest})
+    end.
 
 %% The core's effects carried out in order, then what follows them: a read whose
 %% answers are its next input, nothing, or the end it names. The effects run while the
@@ -367,7 +379,15 @@ effect({reply, _Name, Answer}, {Requests, #state{talk = Talk} = State}) ->
     {Notes, Next, Heard} = erx_bwfm_talk:heard(Answer, Talk),
     talked(Notes, Next, Requests, State#state{talk = Heard});
 effect({event, Event}, {Requests, State}) ->
-    seam_step(event(Event), Requests, State).
+    seam_step(event(Event), Requests, State);
+%% The data channel: an EAPOL frame to the seam's core, the pass's other frames to the
+%% lent link's, and the credit of the link's frames that left for the chip to it.
+effect({eapol, Frame}, {Requests, State}) ->
+    seam_step({eapol, Frame}, Requests, State);
+effect({data, Frames}, {Requests, State}) ->
+    {Requests, lend_step({received, Frames}, State)};
+effect({sent, Ref, N}, {Requests, State}) ->
+    {Requests, lend_step({sent, Ref, N}, State)}.
 
 %% What the conversation answers carried out: each note logged, the firmware's text as
 %% one record of its bytes, unchanged, since the kernel log escapes them, the address
@@ -473,7 +493,7 @@ tag(_Entry) -> term.
 %% The core's answer to Input carried out, for a message: an action that ends the process
 %% ends it with its reason.
 lend(Input, State) ->
-    effects(fun(Running) -> lend_step(Input, Running) end, State).
+    effects(fun(Running) -> hand([], lend_step(Input, Running)) end, State).
 
 %% The core's answer to Input carried out, in order; an action that makes a handle the
 %% core needs answers the input that hands it back, given to the core once every action
@@ -507,11 +527,22 @@ lend_effect({monitor, Driver}, {Inputs, State}) ->
     {Inputs, State};
 lend_effect({credit, Driver, Ref, N}, {Inputs, State}) ->
     {sent(erx_ether_lender:credit(Driver, Ref, N), Driver, Inputs), State};
+lend_effect({frames, Driver, Ref, Frames}, {Inputs, State}) ->
+    {sent(erx_ether_lender:frames(Driver, Ref, Frames), Driver, Inputs), State};
+%% The driver's frames to the bus, which hands back the credit of those that left, and a
+%% link whose frames the bus is to forget: inputs for the bus, handed to it by hand/2.
+lend_effect({transmit, _Ref, _Frames} = Input, {Inputs, State}) ->
+    {Inputs, bus_input(Input, State)};
+lend_effect({forget, _Ref} = Input, {Inputs, State}) ->
+    {Inputs, bus_input(Input, State)};
 lend_effect({log, Format, Arguments}, {Inputs, State}) ->
     log(Format, Arguments),
     {Inputs, State};
 lend_effect({stop, Why}, _Carried) ->
     throw({stop, Why}).
+
+bus_input(Input, #state{bus_inputs = Waiting} = State) ->
+    State#state{bus_inputs = Waiting ++ [Input]}.
 
 %% A message to the driver that its lane refused, rather than suspend the process, is the
 %% link's end: the core hears it as the driver's, and offers again after the pause.

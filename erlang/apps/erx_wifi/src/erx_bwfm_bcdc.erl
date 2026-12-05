@@ -36,11 +36,12 @@ Why a reply or a data frame was dropped, `bcdc_` first so that a count names its
 layer: shorter than its header (`bcdc_short`); a flag bit no range names
 (`bcdc_flags`); no request in flight (`bcdc_unsolicited`); another request's id
 (`bcdc_id`); longer than the request allows (`bcdc_length`); a data offset past
-the frame (`bcdc_data_offset`).
+the frame (`bcdc_data_offset`); a data or event frame of an interface other than
+wlan0's, the only one the chip process makes (`bcdc_interface`).
 """.
--type reason() :: bcdc_short | bcdc_flags | bcdc_unsolicited | bcdc_id | bcdc_length | bcdc_data_offset.
+-type reason() :: bcdc_short | bcdc_flags | bcdc_unsolicited | bcdc_id | bcdc_length | bcdc_data_offset | bcdc_interface.
 -doc "The reasons a data or event frame's header is dropped for, a subset of `reason/0`.".
--type data_reason() :: bcdc_short | bcdc_flags | bcdc_data_offset.
+-type data_reason() :: bcdc_short | bcdc_flags | bcdc_data_offset | bcdc_interface.
 
 -doc "No request in flight; the first id is 0.".
 -spec new() -> control().
@@ -82,11 +83,12 @@ reply(Bytes, Control) ->
 
 -doc """
 A data or event frame's BCDC header: the bytes after it and its data offset,
-which counts 4-byte words (bwfm.c:1776-1790).
+which counts 4-byte words (bwfm.c:1776-1790), for interface 0, wlan0.
 """.
 -spec data(binary()) -> {ok, binary()} | {drop, data_reason()}.
 data(<<Header:?DATA/binary, Rest/binary>>) ->
     case erx_abi_layout:decode(bwfm_bcdc_data, Header) of
+        {ok, #{flags2 := #{interface := Interface}}} when Interface =/= 0 -> {drop, bcdc_interface};
         {ok, #{data_offset := Words}} when Words * 4 =< byte_size(Rest) ->
             {ok, binary_part(Rest, Words * 4, byte_size(Rest) - Words * 4)};
         {ok, _} -> {drop, bcdc_data_offset};

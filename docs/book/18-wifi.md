@@ -204,7 +204,11 @@ facet row and ends with that facet, so a WiFi domain that sends past
 its credit ends its own link and nothing else. An absent or slow network
 domain is waited out with a pause between offers, and an offer from the
 WiFi domain replaces the link it holds, so a link it gave up on never
-keeps the name.
+keeps the name. Frames cross the link both ways only while the
+station holds the 802.1X port open, each way within the credit its
+receiver granted, and an EAPOL frame from the air goes to the station,
+never to the network domain, which cannot send one
+([design-wifi.md, The chip](../design-wifi.md#the-chip), "Data").
 
 Section 18.1 is built and tested on the host over a stand-in chip,
 and on the Raspberry Pi 4 as far as the chip's identity. The Pi 4's

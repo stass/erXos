@@ -34,7 +34,7 @@
 -define(GRANT, 255).
 
 -define(INPUTS, [notice, request, deadline, stale_deadline, reply, stale_reply, event, data, glom, bad, closed,
-                 open, mailbox, ahead, refused]).
+                 open, mailbox, ahead, refused, transmit]).
 
 %% The model chip and what the test saw of the core.
 -record(chip, {
@@ -45,6 +45,10 @@
     grant = ?GRANT :: byte(),                % what the chip's next frames grant
     granted = 0 :: byte(),                   % the grant of the last frame the core read whole
     writes = [] :: [{byte(), non_neg_integer()}],  % the control frames written: sequence, id
+    handed = [] :: [data | control],         % frames and requests handed to the core, not yet written, oldest first
+    data_writes = 0 :: non_neg_integer(),    % data frames written
+    order = [] :: [data | control],          % the channel of each frame written, oldest first
+    taken = [] :: [term()],                  % the events, EAPOL, data and sent effects, in order
     asked = 0 :: non_neg_integer(),          % the requests put in flight
     made = 0 :: non_neg_integer(),           % the requests made and not answered
     inflight = none :: none | held | sent,   % the request in flight, and whether its frame went
@@ -83,7 +87,7 @@ no_credit_holds_a_request_until_the_window_opens_test() ->
     ?assertMatch([_], Chip#chip.writes),
     {Held, done, Holding} = next({request, get, v, <<0:32>>}, Bus),
     ?assertEqual([{deadline, 2}], Held),
-    Asking = {Holding, Chip#chip{asked = 2, made = 1, inflight = held}},
+    Asking = {Holding, Chip#chip{asked = 2, made = 1, inflight = held, handed = [control]}},
     {_, Waiting} = run([notice, notice], Asking),
     ?assertMatch([_], Waiting#chip.writes),
     {_, Opened} = run([open, notice], Asking),
@@ -152,7 +156,7 @@ a_refused_frame_ends_the_read_ahead_test() ->
     {Read, Done} = input(notice, Bus, Queued),
     ?assertMatch([12, _, 48, 12 | _], Done#chip.reads),
     ?assertEqual(1, Done#chip.events),
-    ?assertEqual([{port_closed, 1}, {sdpcm_data_offset, 1}], erx_wifi_counts:to_list(erx_bwfm_bus:counts(Read))).
+    ?assertEqual([{sdpcm_data_offset, 1}], erx_wifi_counts:to_list(erx_bwfm_bus:counts(Read))).
 
 %% A firmware of another protocol version is logged once and counted at each ready bit.
 a_version_mismatch_is_logged_once_and_counted_each_time_test() ->
@@ -214,6 +218,74 @@ lists_of({Effects, Then, Bus}, Chip) ->
             Own
     end.
 
+%% A pass's EAPOL frames are taken in their order among its events, for the station, and
+%% its other data frames in one effect at its end, each the Ethernet frame behind its BCDC
+%% header and a sub-binary of the frame read, its bytes padded to a word, never a copy.
+a_pass_takes_eapol_in_order_and_its_data_in_one_effect_test() ->
+    {Bus, Chip} = run([]),
+    Data = frame(?ERX_BWFM_CHANNEL_DATA, <<(data())/binary, 0:(200 * 8)>>, 0, 0),
+    Frames = [Data, frame(?ERX_BWFM_CHANNEL_EVENT, erx_bwfm_fake:event_frame(#{}), 0, 0),
+              frame(?ERX_BWFM_CHANNEL_DATA, eapol(), 0, 0), Data],
+    {_, Done} = input(notice, Bus, Chip#chip{rx = [{Frame, 0, 1} || Frame <- Frames]}),
+    ?assertMatch([event, {eapol, <<_:12/binary, 16#888e:16, _/binary>>}, {data, [_, _]}], Done#chip.taken),
+    [_, _, {data, Forwarded}] = Done#chip.taken,
+    ?assertEqual([<<(ethernet())/binary, 0:(200 * 8)>>, <<(ethernet())/binary, 0:(200 * 8)>>], Forwarded),
+    Read = (byte_size(Data) + 3) band bnot 3,
+    ?assertEqual([Read, Read], [binary:referenced_byte_size(F) || F <- Forwarded]).
+
+%% A frame handed over before a request reaches the chip before the request's frame, both
+%% having waited for the window.
+a_frame_goes_before_a_later_request_test() ->
+    {_, Chip} = run([closed, notice, transmit, request, open, notice]),
+    ?assertEqual({[], sent}, {Chip#chip.handed, Chip#chip.inflight}),
+    ?assertEqual([data, control], Chip#chip.order).
+
+%% A request put in flight before a frame reaches the chip before the frame, both having
+%% waited for the window: a frame never overtakes a request made before it.
+a_request_goes_before_a_later_frame_test() ->
+    {_, Chip} = run([closed, notice, request, transmit, open, notice]),
+    ?assertEqual({[], sent}, {Chip#chip.handed, Chip#chip.inflight}),
+    ?assertEqual([control, data], Chip#chip.order).
+
+%% Forgetting a link, as its port closes or it ends, drops its frames still waiting for the
+%% window, counted `ether_port_closed`, and returns their credit; the station's still go.
+forgetting_a_link_drops_its_waiting_frames_test() ->
+    {Bus, Chip} = run([closed, notice]),
+    Ref = make_ref(),
+    {[], done, Queued} = next({transmit, Ref, [ethernet(), ethernet()]}, Bus),
+    {[], done, Both} = next({transmit, station, [ethernet()]}, Queued),
+    {[{sent, Ref, 2}], done, Forgot} = next({forget, Ref}, Both),
+    ?assertEqual(2, erx_wifi_counts:count(ether_port_closed, erx_bwfm_bus:counts(Forgot))),
+    ?assertEqual({[], done, Forgot}, next({forget, Ref}, Forgot)),
+    {_, Done} = run([open, notice], {Forgot, Chip#chip{handed = [data]}}),
+    ?assertEqual({[], 1, []}, {Done#chip.handed, Done#chip.data_writes, Done#chip.taken}).
+
+%% A data frame of an interface other than wlan0's, and one shorter than an Ethernet
+%% header, are dropped and counted.
+a_frame_of_another_interface_or_too_short_is_dropped_test() ->
+    {Bus, Chip} = run([]),
+    Other = erx_abi_layout:encode(bwfm_bcdc_data, #{flags => #{sum_good => 0, sum_needed => 0, version => ?ERX_BWFM_BCDC_VERSION},
+                                                   priority => #{user_priority => 0}, flags2 => #{interface => 1},
+                                                   data_offset => 0}),
+    Frames = [frame(?ERX_BWFM_CHANNEL_DATA, <<Other/binary, (ethernet())/binary>>, 0, 0),
+              frame(?ERX_BWFM_CHANNEL_DATA, <<(erx_bwfm_bcdc:data_header(0))/binary, 0:(13 * 8)>>, 0, 0)],
+    {Read, Done} = input(notice, Bus, Chip#chip{rx = [{Frame, 0, 1} || Frame <- Frames]}),
+    ?assertEqual([], Done#chip.taken),
+    ?assertEqual([{bcdc_interface, 1}, {ether_short, 1}], erx_wifi_counts:to_list(erx_bwfm_bus:counts(Read))).
+
+%% A link's frames go in lists of at most bwfm_list_frames as the window lets them, each
+%% list's credit returned with it; a frame too long for SDPCM is dropped, counted, and its
+%% credit returned too.
+a_links_frames_go_in_lists_and_return_their_credit_test() ->
+    {Bus, Chip} = run([closed, notice]),
+    Ref = make_ref(),
+    {[], done, Held} = next({transmit, Ref, lists:duplicate(40, ethernet()) ++ [<<0:(2048 * 8)>>]}, Bus),
+    Opened = queue(empty, Chip#chip{grant = (next_sequence(Chip) + 100) band 16#FF, handed = lists:duplicate(41, data)}),
+    {Sent, Done} = input(notice, Held, Opened),
+    ?assertEqual([{sent, Ref, ?LIST}, {sent, Ref, 40 - ?LIST + 1}], Done#chip.taken),
+    ?assertEqual({40, [data]}, {Done#chip.data_writes, Done#chip.handed}),
+    ?assertEqual(1, erx_wifi_counts:count(sdpcm_too_long, erx_bwfm_bus:counts(Sent))).
+
 %%% The driver
 
 %% The core's next answer at the model's start time.
@@ -262,6 +334,9 @@ input(closed, Bus, Chip) ->
     {Bus, queue(empty, Chip#chip{grant = next_sequence(Chip)})};
 input(open, Bus, Chip) ->
     {Bus, queue(empty, Chip#chip{grant = (next_sequence(Chip) + 8) band 16#FF})};
+input(transmit, Bus, #chip{handed = Handed} = Chip) ->
+    {Effects, done, Next} = next({transmit, station, [ethernet()]}, Bus),
+    {Next, apply_all(Effects, Chip#chip{handed = Handed ++ [data]})};
 input(Frame, Bus, Chip) ->
     {Bus, queue(Frame, Chip)}.
 
@@ -285,28 +360,45 @@ apply_all(Effects, Chip) ->
 
 apply_one(Trigger, #chip{triggers = Triggers} = Chip) when Trigger =:= rearm; Trigger =:= more ->
     Chip#chip{triggers = Triggers + 1};
-apply_one({deadline, Tag}, #chip{inflight = Inflight, asked = Asked} = Chip) ->
+apply_one({deadline, Tag}, #chip{inflight = Inflight, asked = Asked, handed = Handed} = Chip) ->
     ?assertEqual({none, Asked + 1}, {Inflight, Tag}),
-    Chip#chip{asked = Tag, inflight = held};
+    Chip#chip{asked = Tag, inflight = held, handed = Handed ++ [control]};
 apply_one({reply, Name, _Answer}, #chip{inflight = Inflight, made = Made, replies = Replies} = Chip) ->
     ?assertEqual(sent, Inflight),
     Chip#chip{inflight = none, made = Made - 1, replies = Replies ++ [Name]};
-apply_one({event, #{kind := _}}, #chip{events = Events} = Chip) ->
-    Chip#chip{events = Events + 1};
+apply_one({event, #{kind := _}}, #chip{events = Events, taken = Taken} = Chip) ->
+    Chip#chip{events = Events + 1, taken = Taken ++ [event]};
+apply_one({What, _} = Effect, #chip{taken = Taken} = Chip) when What =:= eapol; What =:= data ->
+    Chip#chip{taken = Taken ++ [Effect]};
+apply_one({sent, _Owner, _N} = Effect, #chip{taken = Taken} = Chip) ->
+    Chip#chip{taken = Taken ++ [Effect]};
 apply_one({version, _}, #chip{logged = Logged} = Chip) ->
     Chip#chip{logged = Logged + 1};
 apply_one({write, Steps}, Chip) ->
     lists:foldl(fun written/2, Chip, Steps).
 
-%% A control frame written: the one in flight, not sent before, inside the chip's grant.
+%% A data frame written: the oldest handed over, inside the chip's grant.
+written({write, 2, 0, <<_:4/binary, Seq, ?ERX_BWFM_CHANNEL_DATA, _/binary>>, incr},
+        #chip{granted = Granted, handed = Handed, data_writes = Data, order = Order} = Chip) ->
+    ?assertMatch([data | _], Handed),
+    ?assert(inside(Granted, Seq)),
+    Chip#chip{handed = tl(Handed), data_writes = Data + 1, order = Order ++ [data]};
+%% A control frame written: the one in flight, not sent before, the oldest handed over, so
+%% after every data frame handed over before it and before every one after, inside the
+%% chip's grant.
 written({write, 2, 0, <<_:4/binary, Seq, _:7/binary, _:8/binary, Flags:32/little, _/binary>>, incr},
-        #chip{inflight = Inflight, granted = Granted, writes = Writes} = Chip) ->
+        #chip{inflight = Inflight, granted = Granted, writes = Writes, handed = Handed, order = Order} = Chip) ->
     ?assertEqual(held, Inflight),
-    Open = (Granted - Seq) band 16#FF,
-    ?assert(Open >= 1 andalso Open =< 127),
-    Chip#chip{inflight = sent, writes = Writes ++ [{Seq, Flags bsr 16}]};
+    ?assertMatch([control | _], Handed),
+    ?assert(inside(Granted, Seq)),
+    Chip#chip{inflight = sent, handed = tl(Handed), writes = Writes ++ [{Seq, Flags bsr 16}], order = Order ++ [control]};
 written(_Step, Chip) ->
     Chip.
+
+%% Whether the sequence number Seq is inside the chip's grant.
+inside(Granted, Seq) ->
+    Open = (Granted - Seq) band 16#FF,
+    Open >= 1 andalso Open =< 127.
 
 %% The chip's answers to one list.
 answer([{read, 1, _, 4, incr}], #chip{status = Status} = Chip) ->
@@ -395,11 +487,18 @@ reply(Id) ->
     erx_bwfm_fake:bcdc_reply(?ERX_BWFM_COMMAND_GET_VAR, 4, Flags, 0, <<"v7", 0, 0>>).
 
 data() ->
-    <<(erx_bwfm_bcdc:data_header(0))/binary, 16#ff:48, 2, 0, 0, 0, 0, 1, 16#08, 0>>.
+    <<(erx_bwfm_bcdc:data_header(0))/binary, (ethernet())/binary>>.
+
+%% A broadcast IPv4 Ethernet frame's header, and an EAPOL frame from an access point.
+ethernet() ->
+    <<16#ff:48, 2, 0, 0, 0, 0, 1, 16#08, 0>>.
+
+eapol() ->
+    <<(erx_bwfm_bcdc:data_header(0))/binary, 2, 0, 0, 0, 0, 1, 2, 0, 0, 0, 0, 2, 16#88, 16#8e, 2, 3, 0, 0>>.
 
 last_id(#chip{writes = []}) -> 0;
 last_id(#chip{writes = Writes}) -> element(2, lists:last(Writes)).
 
 %% The sequence number of the host's next frame: 255 first, one more each frame written.
-next_sequence(#chip{writes = Writes}) ->
-    (16#FF + length(Writes)) band 16#FF.
+next_sequence(#chip{writes = Writes, data_writes = Data}) ->
+    (16#FF + length(Writes) + Data) band 16#FF.

@@ -29,7 +29,7 @@ lender's own.
 -include("generated/erx_abi.hrl").
 
 -export([offer/2, answer/2, abandon/1]).
--export([message/3, link/3, credit/3]).
+-export([message/3, link/3, credit/3, frames/3]).
 -export_type([asked/0, answer/0]).
 
 -doc "An offer sent and not yet answered: its request, the facet's node and the credit offered.".
@@ -127,6 +127,14 @@ message(_Message, _Ref, _Mtu) ->
 -spec link(pid(), reference(), up | down) -> ok | busy.
 link(Driver, Ref, State) when State =:= up; State =:= down ->
     erx_ether_message:send_nosuspend(Driver, Ref, {link, State}).
+
+-doc """
+Sends the driver Driver of the link Ref Frames, within the credit it granted;
+`busy` where its lane refused the message.
+""".
+-spec frames(pid(), reference(), [binary(), ...]) -> ok | busy.
+frames(Driver, Ref, Frames) ->
+    erx_ether_message:send_nosuspend(Driver, Ref, {frames, Frames}).
 
 -doc "Returns N units of the credit the driver Driver of the link Ref used; `busy` where its lane refused the message.".
 -spec credit(pid(), reference(), 1..?ERX_ETHER_CREDIT_MAX) -> ok | busy.

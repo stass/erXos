@@ -11,6 +11,8 @@
 
 -define(MAC, <<2, 0, 0, 0, 0, 1>>).
 -define(PACE, {100, 400}).
+%% A broadcast IPv4 frame: its Ethernet header and one byte.
+-define(FRAME, <<16#ff:48, 2, 0, 0, 0, 0, 1, 16#08, 0, 1>>).
 -define(OFFER, #{lladdr := ?MAC, mtu := ?ERX_ETHER_MTU_MAX, credit := ?ERX_WIFI_ETHER_CREDIT}).
 
 %% A lending asked its first offer: the actions of the description, and the core under the
@@ -102,7 +104,7 @@ the_drivers_end_is_an_absent_peer_test() ->
     Driver = spawn(fun() -> ok end),
     {_, Lent} = erx_bwfm_lend:next({answer, {ok, #{driver => Driver, ref => make_ref(), credit => 64}}}, Again),
     ?assertEqual({[], Lent}, erx_bwfm_lend:next({down, self()}, Lent)),
-    ?assertMatch({[{log, _, _}, {pause, 100}], _}, erx_bwfm_lend:next({down, Driver}, Lent)).
+    ?assertMatch({[{forget, _}, {log, _, _}, {pause, 100}], _}, erx_bwfm_lend:next({down, Driver}, Lent)).
 
 %% A link learns the port's state first, whatever it is, and each change after.
 a_link_learns_the_ports_state_first_test() ->
@@ -112,7 +114,7 @@ a_link_learns_the_ports_state_first_test() ->
     Ref = make_ref(),
     {[_Cancel, {link, Driver, Ref, up} | _], Lent} =
         erx_bwfm_lend:next({answer, {ok, #{driver => Driver, ref => Ref, credit => 64}}}, Open),
-    ?assertMatch({[{link, Driver, Ref, down}], _}, erx_bwfm_lend:next({port, closed}, Lent)).
+    ?assertMatch({[{link, Driver, Ref, down}, {forget, Ref}], _}, erx_bwfm_lend:next({port, closed}, Lent)).
 
 %% The driver's frames are dropped and their credit returned at once, each counted by the
 %% port's state or the decoder's reason; frames past the credit return nothing and count
@@ -136,5 +138,67 @@ the_drivers_messages_are_counted_test() ->
     {[], Malformed} = erx_bwfm_lend:next({message, {drop, malformed}}, Stale),
     ?assertEqual([{ether_malformed, 1}, {ether_stale, 1}], erx_wifi_counts:to_list(erx_bwfm_lend:dropped(Malformed))),
     {[{link, Driver, Ref, up}], Open} = erx_bwfm_lend:next({port, open}, Lent),
-    {[{credit, Driver, Ref, 1}], Unrouted} = erx_bwfm_lend:next({message, {frames, [<<1>>], []}}, Open),
-    ?assertEqual([{ether_unrouted, 1}], erx_wifi_counts:to_list(erx_bwfm_lend:dropped(Unrouted))).
+    ?assertMatch({[{transmit, Ref, [?FRAME]}, {credit, Driver, Ref, 1}], _},
+                 erx_bwfm_lend:next({message, {frames, [?FRAME], [malformed]}}, Open)).
+
+%% With the port open the driver's frames go to the bus, and their credit returns as the
+%% bus reports them gone, for the link that sent them only.
+the_drivers_frames_go_to_the_chip_while_the_port_is_open_test() ->
+    Driver = self(),
+    Ref = make_ref(),
+    {[{link, Driver, Ref, up}], Open} = erx_bwfm_lend:next({port, open}, lent(Driver, Ref)),
+    {[{transmit, Ref, [?FRAME, ?FRAME]}], Queued} = erx_bwfm_lend:next({message, {frames, [?FRAME, ?FRAME], []}}, Open),
+    ?assertEqual({[{credit, Driver, Ref, 2}], Open}, erx_bwfm_lend:next({sent, Ref, 2}, Queued)),
+    ?assertMatch({[], _}, erx_bwfm_lend:next({message, {frames, lists:duplicate(?ERX_WIFI_ETHER_CREDIT - 1, <<1>>), []}}, Queued)),
+    ?assertEqual({[], Open}, erx_bwfm_lend:next({sent, make_ref(), 2}, Open)).
+
+%% The chip's frames reach the driver only while the port is open, in one message, within
+%% the credit the driver granted; the rest are counted, and the driver's returns restore
+%% the credit up to its grant, one past it counted.
+the_chips_frames_reach_the_driver_within_its_credit_test() ->
+    Driver = self(),
+    Ref = make_ref(),
+    Lent = lent(Driver, Ref),
+    Frames = lists:duplicate(?ERX_WIFI_ETHER_CREDIT + 2, <<1>>),
+    {[], Closed} = erx_bwfm_lend:next({received, Frames}, Lent),
+    ?assertEqual([{port_closed, ?ERX_WIFI_ETHER_CREDIT + 2}], erx_wifi_counts:to_list(erx_bwfm_lend:dropped(Closed))),
+    {_, Open} = erx_bwfm_lend:next({port, open}, Lent),
+    {[{frames, Driver, Ref, Sent}], Spent} = erx_bwfm_lend:next({received, Frames}, Open),
+    ?assertEqual(?ERX_WIFI_ETHER_CREDIT, length(Sent)),
+    ?assertEqual([{ether_no_credit, 2}], erx_wifi_counts:to_list(erx_bwfm_lend:dropped(Spent))),
+    {[], Returned} = erx_bwfm_lend:next({message, {credit, 1}}, Spent),
+    ?assertMatch({[{frames, Driver, Ref, [<<2>>]}], _}, erx_bwfm_lend:next({received, [<<2>>, <<3>>]}, Returned)),
+    {[], Over} = erx_bwfm_lend:next({message, {credit, 1}}, Open),
+    ?assertEqual([{ether_over_credit, 1}], erx_wifi_counts:to_list(erx_bwfm_lend:dropped(Over))),
+    {[], Unlent} = erx_bwfm_lend:next({received, [<<1>>]}, element(2, erx_bwfm_lend:next({port, open}, element(2, asking())))),
+    ?assertEqual([{ether_no_credit, 1}], erx_wifi_counts:to_list(erx_bwfm_lend:dropped(Unlent))).
+
+%% Closing the port, or the link's end, has the bus forget the link's frames still waiting
+%% for the chip, whose credit then returns, so none reaches the chip with the port closed
+%% and the driver may send its whole grant again once the port reopens.
+closing_the_port_forgets_the_links_frames_at_the_bus_test() ->
+    Driver = self(),
+    Ref = make_ref(),
+    {_, Open} = erx_bwfm_lend:next({port, open}, lent(Driver, Ref)),
+    Grant = lists:duplicate(?ERX_WIFI_ETHER_CREDIT, ?FRAME),
+    {[{transmit, Ref, Grant}], Queued} = erx_bwfm_lend:next({message, {frames, Grant, []}}, Open),
+    {[{link, Driver, Ref, down}, {forget, Ref}], Closed} = erx_bwfm_lend:next({port, closed}, Queued),
+    {[{credit, Driver, Ref, ?ERX_WIFI_ETHER_CREDIT}], Forgotten} =
+        erx_bwfm_lend:next({sent, Ref, ?ERX_WIFI_ETHER_CREDIT}, Closed),
+    {_, Reopened} = erx_bwfm_lend:next({port, open}, Forgotten),
+    ?assertMatch({[{transmit, Ref, Grant}], _}, erx_bwfm_lend:next({message, {frames, Grant, []}}, Reopened)),
+    ?assertMatch({[{forget, Ref}, {log, _, _}, {pause, _}], _}, erx_bwfm_lend:next({down, Driver}, Queued)).
+
+%% Only the station's own key path sends EAPOL: the driver's frames of EAPOL's ethertype or
+%% RSN pre-authentication's, and any shorter than an Ethernet header, are dropped, counted,
+%% and their credit returned at once with the decoder's drops.
+the_driver_sends_no_eapol_test() ->
+    Driver = self(),
+    Ref = make_ref(),
+    {_, Open} = erx_bwfm_lend:next({port, open}, lent(Driver, Ref)),
+    Frames = [<<0:96, 16#888e:16, 1>>, ?FRAME, <<0:96, 16#88c7:16, 1>>, <<0:104>>],
+    {Actions, Sent} = erx_bwfm_lend:next({message, {frames, Frames, [too_long]}}, Open),
+    ?assertEqual([{transmit, Ref, [?FRAME]}, {credit, Driver, Ref, 4}], Actions),
+    ?assertEqual([{ether_eapol, 2}, {ether_short, 1}, {ether_too_long, 1}],
+                 erx_wifi_counts:to_list(erx_bwfm_lend:dropped(Sent))).
+

@@ -99,7 +99,7 @@ mutated_replies_never_crash_test() ->
                               {{reply, _}, _} -> ok
                           end,
                           case ?B:data(Bytes) of
-                              {drop, Reason2} -> ?assert(lists:member(Reason2, [bcdc_short, bcdc_flags, bcdc_data_offset]));
+                              {drop, Reason2} -> ?assert(lists:member(Reason2, [bcdc_short, bcdc_flags, bcdc_data_offset, bcdc_interface]));
                               {ok, _} -> ok
                           end
                   end, lists:seq(1, 2000)).

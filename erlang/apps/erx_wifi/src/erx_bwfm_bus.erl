@@ -42,15 +42,30 @@ caller, and the core has no bound of its own to keep. One is in flight on
 the wire, erx_bwfm_bcdc's, under the caller's name and the count of
 requests sent, which tags its deadline, armed as it goes in flight, so a
 deadline that fires after its request was answered names no request and is
-ignored. A request's frame goes as soon as SDPCM's window lets it; the frame
-is held until then, and a control frame that arrives while it is held answers
-nothing sent and is dropped as `bcdc_unsolicited`. A deadline's timer is not
-cancelled when its request is answered: its tag no longer matches.
+ignored. A request's frame joins the frames to the chip as it goes in flight
+and is held there until SDPCM's window lets it go; a control frame that arrives
+while it is held answers nothing sent and is dropped as `bcdc_unsolicited`. A
+deadline's timer is not cancelled when its request is answered: its tag no
+longer matches.
+
+Data: a data frame read is taken behind its BCDC header as a sub-binary of the
+frame read, not copied: one of EAPOL's ethertype in its order among the events,
+for the station; the pass's others in one `data` effect at its end, for the lent
+link, which decides on the port and the credit. Data frames to the chip come
+from the chip process, the station's and the lent link's, each with its owner.
+They and the requests' frames make one queue, in the order the chip process
+handed them over, and go, each data frame behind a BCDC header given as an
+iolist, in lists of at most `bwfm_list_frames` as SDPCM's window lets them, so a
+frame never overtakes a request made before it nor a request a frame; each
+link's frames that left are one `sent` effect. A link forgotten, as its port
+closes or it ends, has its frames still queued dropped, counted
+`ether_port_closed`, and their credit returned in one `sent` effect.
 
 What the bus drops is counted by its reason, a member of /proc/wifi's
 `wifi_count_reason`: a frame erx_bwfm_sdpcm
 refuses, a control frame that is not the reply in flight, an event frame
-erx_bwfm_event refuses, and a data frame while the port is closed, `port_closed`; and the data word's
+erx_bwfm_event refuses, a data frame whose BCDC header it refuses or shorter
+than an Ethernet header (`ether_short`); and the data word's
 ready bit and a protocol version other than the host's, the first mismatch also
 as a `version` effect for the log, so a firmware cannot fill the kernel log with
 it (brcmfmac sdio.c:1143-1152). The data word's halt bit is the firmware's
@@ -65,7 +80,8 @@ long for a frame end the process.
 
 -export([start/1, next/3, counts/1]).
 
--export_type([bus/0, input/0, effect/0, then/0, kind/0, answer/0, reason/0]).
+-export_type([bus/0, input/0, owner/0, effect/0, then/0, kind/0, answer/0, reason/0]).
+
 
 %% The interrupt status bits the bus takes and clears: the host mailbox's and the chip's
 %% activity (if_bwfm_sdio.c:716-720).
@@ -81,7 +97,8 @@ long for a frame end the process.
     await = none :: none | status | mailbox | header | {rest, binary(), pos_integer()}
                   | {ahead, pos_integer()} | {glom, [pos_integer(), ...], pos_integer()},
     left = ?ERX_BWFM_LIST_FRAMES :: 0..?ERX_BWFM_LIST_FRAMES,
-    taken = [] :: [effect()]
+    taken = [] :: [effect()],
+    data = [] :: [binary()]                          % the data frames it read, newest first
 }).
 
 -record(bus, {
@@ -91,8 +108,10 @@ long for a frame end the process.
     %% The control request in flight, tagged {Name, Asked, Due}: the caller's name, the
     %% count of requests sent, which its timer names, and its absolute deadline in ms.
     control = erx_bwfm_bcdc:new() :: erx_bwfm_bcdc:control(),
-    held = none :: none | binary(),                  % its frame, while the window holds it
     waiting = queue:new() :: queue:queue({kind(), atom(), binary()}),  % behind it, oldest first
+    %% The frames to the chip, oldest first: data frames by their owner, and the request
+    %% in flight's frame (`control`) while the window holds it.
+    tx = queue:new() :: queue:queue({owner() | control, binary()}),
     asked = 0 :: non_neg_integer(),                  % the requests sent
     now = 0 :: integer(),                            % the time of the input taken
     pass = idle :: idle | #pass{},
@@ -108,18 +127,27 @@ or set by its number, whose name only tags the reply.
 -type kind() :: get | set | {get | set, non_neg_integer()}.
 -doc """
 What the chip process hands the core: a notice, the answers of the read the
-core asked for, a control request of Kind under Name with its Buffer, or the
-deadline of the request Asked.
+core asked for, a control request of Kind under Name with its Buffer, the
+deadline of the request Asked, an owner's data frames to the chip, or a lent
+link whose frames still queued are to be dropped.
 """.
--type input() :: notice | {ran, [term()]} | {request, kind(), atom(), binary()} | {deadline, pos_integer()}.
+-type input() :: notice | {ran, [term()]} | {request, kind(), atom(), binary()} | {deadline, pos_integer()}
+               | {transmit, owner(), [binary()]} | {forget, reference()}.
+-doc """
+Whose data frames the bus sends: the station's, which hold no credit, or a lent
+link's, named by its reference, whose credit returns as they leave for the chip.
+""".
+-type owner() :: station | reference().
 -doc """
 What the chip process carries out: a list whose answers only end the process
 when refused; a trigger, `rearm` or `more`; a control deadline to arm; the
 firmware's protocol version to log; a reply to the request Name; an event
-erx_bwfm_event took, for erx_bwfm_mlme.
+erx_bwfm_event took, for erx_bwfm_mlme; an EAPOL frame, for the station; the pass's
+other data frames, for the lent link; and a lent link's frames written to the chip.
 """.
 -type effect() :: {write, [erx_sdio:step(), ...]} | rearm | more | {deadline, pos_integer()}
-                | {version, non_neg_integer()} | {reply, atom(), answer()} | {event, erx_bwfm_event:event()}.
+                | {version, non_neg_integer()} | {reply, atom(), answer()} | {event, erx_bwfm_event:event()}
+                | {eapol, binary()} | {data, [binary(), ...]} | {sent, reference(), pos_integer()}.
 -doc """
 What the process does after the effects: run a list whose answers are the
 core's next input, wait for the next input, or end.
@@ -166,6 +194,15 @@ step({ran, Results}, #bus{pass = #pass{await = Await} = Pass} = Bus) ->
 step({request, Kind, Name, Buffer}, #bus{pass = idle, waiting = Waiting} = Bus) ->
     {Effects, Asking} = ask(Bus#bus{waiting = queue:in({Kind, Name, Buffer}, Waiting)}),
     {Effects, done, Asking};
+step({transmit, Owner, Frames}, #bus{pass = idle, tx = Tx} = Bus) ->
+    Queued = lists:foldl(fun(Frame, Q) -> queue:in({Owner, Frame}, Q) end, Tx, Frames),
+    {Effects, Sent} = send(Bus#bus{tx = Queued}),
+    {Effects, done, Sent};
+step({forget, Ref}, #bus{pass = idle, tx = Tx} = Bus) ->
+    {Kept, Forgotten} = lists:partition(fun({Owner, _Frame}) -> Owner =/= Ref end, queue:to_list(Tx)),
+    Counted = Bus#bus{tx = queue:from_list(Kept),
+                      counts = erx_wifi_counts:add(ether_port_closed, length(Forgotten), Bus#bus.counts)},
+    {[{sent, Ref, length(Forgotten)} || Forgotten =/= []], done, Counted};
 step({deadline, Asked}, #bus{control = Control} = Bus) ->
     case erx_bwfm_bcdc:pending(Control) of
         {Name, Asked, _Due} -> throw({stop, {control_timeout, Name}});
@@ -248,13 +285,36 @@ counted(N, #bus{pass = #pass{left = Left} = Pass} = Bus) ->
 
 %% A control frame is the reply in flight or dropped, and so is one while the request's
 %% frame is still held, since it answers nothing sent; an event frame goes to
-%% erx_bwfm_event and, taken, to the chip process; a data frame is
-%% counted while the port is closed.
+%% erx_bwfm_event and, taken, to the chip process; a data frame's Ethernet frame,
+%% behind its BCDC header, is taken in its order among the events when its ethertype
+%% is EAPOL's, for the station, and gathered with the pass's other data frames
+%% otherwise, for the lent link. Each is a sub-binary of the bytes read.
 route(empty, Bus) ->
     Bus;
-route({control, _Bytes}, #bus{held = Held} = Bus) when Held =/= none ->
-    count(bcdc_unsolicited, Bus);
-route({control, Bytes}, #bus{control = Control, pass = Pass, now = Now} = Bus) ->
+route({control, Bytes}, #bus{tx = Tx} = Bus) ->
+    case lists:keymember(control, 1, queue:to_list(Tx)) of
+        true -> count(bcdc_unsolicited, Bus);
+        false -> reply(Bytes, Bus)
+    end;
+route({event, Bytes}, #bus{pass = #pass{taken = Taken} = Pass} = Bus) ->
+    case erx_bwfm_event:decode(Bytes) of
+        {ok, Event} -> Bus#bus{pass = Pass#pass{taken = [{event, Event} | Taken]}};
+        {drop, Reason} -> count(Reason, Bus)
+    end;
+route({data, Bytes}, #bus{pass = #pass{taken = Taken, data = Data} = Pass} = Bus) ->
+    case erx_bwfm_bcdc:data(Bytes) of
+        {ok, <<_:12/binary, ?ERX_WIFI_ETHERTYPE_EAPOL:16, _/binary>> = Frame} ->
+            Bus#bus{pass = Pass#pass{taken = [{eapol, Frame} | Taken]}};
+        {ok, <<_:14/binary, _/binary>> = Frame} ->
+            Bus#bus{pass = Pass#pass{data = [Frame | Data]}};
+        {ok, _ShorterThanItsHeader} ->
+            count(ether_short, Bus);
+        {drop, Reason} ->
+            count(Reason, Bus)
+    end.
+
+%% A control frame while the request in flight has gone: its reply, or dropped.
+reply(Bytes, #bus{control = Control, pass = Pass, now = Now} = Bus) ->
     case {erx_bwfm_bcdc:reply(Bytes, Control), erx_bwfm_bcdc:pending(Control)} of
         {{{reply, _Answer}, _Next}, {Name, _Asked, Due}} when Now > Due ->
             throw({stop, {control_timeout, Name}});
@@ -262,21 +322,16 @@ route({control, Bytes}, #bus{control = Control, pass = Pass, now = Now} = Bus) -
             Bus#bus{control = Next, pass = Pass#pass{taken = [{reply, Name, Answer} | Pass#pass.taken]}};
         {{{drop, Reason}, Next}, _Tag} ->
             count(Reason, Bus#bus{control = Next})
-    end;
-route({event, Bytes}, #bus{pass = #pass{taken = Taken} = Pass} = Bus) ->
-    case erx_bwfm_event:decode(Bytes) of
-        {ok, Event} -> Bus#bus{pass = Pass#pass{taken = [{event, Event} | Taken]}};
-        {drop, Reason} -> count(Reason, Bus)
-    end;
-route({data, _Bytes}, Bus) ->
-    count(port_closed, Bus).
+    end.
 
-%% The pass's end: its one trigger, the request the window held if it now lets it go,
-%% the reply and the events the pass took, in the order read, and the next request waiting, now that none is in flight.
-finish(Trigger, #bus{pass = #pass{taken = Taken}} = Bus) ->
+%% The pass's end: its one trigger, what the window now lets go, the reply, the events
+%% and the EAPOL frames the pass took, in the order read, its other data frames in one
+%% effect, and the next request waiting, now that none is in flight.
+finish(Trigger, #bus{pass = #pass{taken = Taken, data = Data}} = Bus) ->
     {Send, Sent} = send(Bus#bus{pass = idle}),
     {Asked, Asking} = ask(Sent),
-    {[Trigger | Send] ++ lists:reverse(Taken) ++ Asked, done, Asking}.
+    Received = lists:reverse(Taken) ++ [{data, lists:reverse(Data)} || Data =/= []],
+    {[Trigger | Send] ++ Received ++ Asked, done, Asking}.
 
 %% The data word's halt bit ends the process; its ready bit is counted, and the firmware's
 %% protocol version compared with the host's and a mismatch counted, the first also logged.
@@ -308,7 +363,8 @@ ask(#bus{control = Control, waiting = Waiting, asked = Asked, now = Now} = Bus) 
             Set = case Kind of get -> get; {get, _} -> get; _ -> set end,
             Tag = {Name, Asked + 1, Now + ?ERX_BWFM_CONTROL_MS},
             {ok, Frame, Next} = erx_bwfm_bcdc:request(Set, Command, Payload, Tag, Control),
-            {Send, Sent} = send(Bus#bus{control = Next, held = Frame, waiting = Behind, asked = Asked + 1}),
+            {Send, Sent} = send(Bus#bus{control = Next, tx = queue:in({control, Frame}, Bus#bus.tx),
+                                        waiting = Behind, asked = Asked + 1}),
             {[{deadline, Asked + 1} | Send], Sent};
         _InFlightOrNoneWaiting ->
             {[], Bus}
@@ -320,19 +376,57 @@ command(get, Name, Buffer) -> {?ERX_BWFM_COMMAND_GET_VAR, <<(atom_to_binary(Name
 command(set, Name, Buffer) -> {?ERX_BWFM_COMMAND_SET_VAR, <<(atom_to_binary(Name))/binary, 0, Buffer/binary>>};
 command({_GetOrSet, Command}, _Name, Buffer) -> {Command, Buffer}.
 
-%% The request in flight sent once the window lets it go.
-send(#bus{held = none} = Bus) ->
-    {[], Bus};
-send(#bus{held = Frame, window = Window, control = Control} = Bus) ->
-    case erx_bwfm_sdpcm:encode(control, Frame, Window) of
-        {ok, Bytes, Next} ->
-            {[{write, [{write, 2, 0, Bytes, incr}]}], Bus#bus{held = none, window = Next}};
-        no_credit ->
-            {[], Bus};
-        too_long ->
-            {Name, _Asked, _Due} = erx_bwfm_bcdc:pending(Control),
-            throw({stop, {control, Name, too_long}})
+%% What the window lets go: the frames queued, oldest first, the request in flight's
+%% among them in the order it went in flight, so a frame handed over before a request
+%% reaches the chip before it, as the station's EAPOL frames must reach it before the key
+%% requests that follow them (docs/design-wifi.md, "Concurrency and ordering"), and a
+%% frame handed over after a request reaches it after. A list holds at most
+%% `bwfm_list_frames` frames; each lent link's frames that left, written or dropped too
+%% long, are one `sent` effect, which returns their credit.
+send(Bus) ->
+    case to_chip(erx_bwfm_sdpcm:credit(Bus#bus.window), [], Bus) of
+        {[], Sent} ->
+            {[], Sent};
+        {Left, Sent} ->
+            {Effects, Rest} = send(Sent),
+            Writes = [Step || {_Owner, Step} <- Left, Step =/= none],
+            {[{write, Writes} || Writes =/= []] ++ credits(Left) ++ Effects, Rest}
     end.
+
+%% At most Room frames encoded, each with its owner, in the order they go: a data frame
+%% behind its BCDC header, the request's frame as it is. A data frame too long for SDPCM
+%% is dropped and counted, its step `none`; a request too long ends the process.
+to_chip(0, Left, Bus) ->
+    {lists:reverse(Left), Bus};
+to_chip(Room, Left, #bus{tx = Tx, window = Window} = Bus) ->
+    case queue:out(Tx) of
+        {{value, {Owner, Frame}}, Behind} ->
+            case encode(Owner, Frame, Window) of
+                {ok, Bytes, Next} ->
+                    Written = {Owner, {write, 2, 0, Bytes, incr}},
+                    to_chip(Room - 1, [Written | Left], Bus#bus{tx = Behind, window = Next});
+                too_long when Owner =:= control ->
+                    {Name, _Asked, _Due} = erx_bwfm_bcdc:pending(Bus#bus.control),
+                    throw({stop, {control, Name, too_long}});
+                too_long ->
+                    to_chip(Room, [{Owner, none} | Left], count(sdpcm_too_long, Bus#bus{tx = Behind}))
+            end;
+        {empty, _} ->
+            {lists:reverse(Left), Bus}
+    end.
+
+%% One queued frame as SDPCM carries it; Room, the window's credit, leaves it open.
+encode(control, Frame, Window) -> erx_bwfm_sdpcm:encode(control, Frame, Window);
+encode(_Owner, Frame, Window) -> erx_bwfm_sdpcm:encode(data, [erx_bwfm_bcdc:data_header(0), Frame], Window).
+
+%% Each lent link's frames that left, counted once a link.
+credits(Left) ->
+    Counts = lists:foldl(fun({Ref, _Step}, Acc) when is_reference(Ref) ->
+                                 maps:update_with(Ref, fun(N) -> N + 1 end, 1, Acc);
+                            ({_StationOrControl, _Step}, Acc) ->
+                                 Acc
+                         end, #{}, Left),
+    [{sent, Ref, N} || Ref := N <- Counts].
 
 %%% Helpers
 

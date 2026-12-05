@@ -49,7 +49,8 @@ send/3's message, sent without suspending the sender: `busy` where the lane to T
 domain refused it, so a process that must never wait on another domain, the lender's,
 learns the message did not go.
 """.
--spec send_nosuspend(pid(), reference(), {credit, 1..?ERX_ETHER_CREDIT_MAX} | {link, up | down}) -> ok | busy.
+-spec send_nosuspend(pid(), reference(), {frames, [binary()]} | {credit, 1..?ERX_ETHER_CREDIT_MAX} | {link, up | down}) ->
+          ok | busy.
 send_nosuspend(To, Ref, {What, Value}) ->
     case erlang:send(To, {erx_ether, Ref, What, Value}, [nosuspend]) of
         ok -> ok;

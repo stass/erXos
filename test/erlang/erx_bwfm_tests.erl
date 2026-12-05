@@ -855,6 +855,66 @@ frames_from_the_driver_are_dropped_while_the_port_is_closed_test_() ->
         ?assertEqual([], [Message || {driver, _, Message} <- drain()])
     end).
 
+%% Frames pass both ways only while the station holds the port open: the chip's in one
+%% message a pass, each a sub-binary of a list's read (no copy in the WiFi domain), and the
+%% driver's in one list to the chip, their credit returned as they leave; EAPOL from the
+%% air never reaches the network domain, and data never the station.
+frames_pass_both_ways_only_while_the_port_is_open_test_() ->
+    lending(fun(Card, Chip) ->
+        {_, _, From} = next_offer(),
+        {Driver, Ref} = lend(From),
+        {erx_ether, Ref, link, down} = from_driver(Driver),
+        ok = erx_bwfm_fake:data(Card, ethernet(60)),
+        ?assertEqual(1, await_count(port_closed, 1, 100)),
+        Chip ! {port, make_ref(), open},
+        {erx_ether, Ref, link, up} = from_driver(Driver),
+        erlang:trace(Chip, true, [send]),
+        Frames = [ethernet(N) || N <- [100, 200, 300]],
+        ok = erx_bwfm_fake:glom(Card, [{data, Frame} || Frame <- Frames]),
+        {erx_ether, Ref, frames, Forwarded} = from_driver(Driver),
+        ?assertEqual(Frames, Forwarded),
+        erlang:trace(Chip, false, [send]),
+        Lists = [lists:sum([Length || {read, 2, 0, Length, incr} <- Steps])
+                 || {trace, _, send, {'$gen_call', _, {run, _, Steps}}, _} <- drain()],
+        ?assert(lists:all(fun(Frame) -> lists:member(binary:referenced_byte_size(Frame), Lists) end, Forwarded)),
+        ok = erx_bwfm_fake:data(Card, eapol(64)),
+        ?assertEqual(1, await_count(unexpected_eapol, 1, 100)),
+        Out = [ethernet(N) || N <- [61, 62, 63]],
+        erlang:trace(Chip, true, [send]),
+        Chip ! {erx_origin, 3, {erx_ether, Ref, frames, Out}},
+        ?assertEqual({erx_ether, Ref, credit, 3}, from_driver(Driver)),
+        ?assertEqual(Out, erx_bwfm_fake:sent(Card)),
+        erlang:trace(Chip, false, [send]),
+        Writes = [length([S || {write, 2, 0, _, incr} = S <- Steps])
+                  || {trace, _, send, {'$gen_call', _, {run, _, Steps}}, _} <- drain()],
+        ?assertEqual([3], [N || N <- Writes, N > 0]),
+        Chip ! {port, make_ref(), closed},
+        {erx_ether, Ref, link, down} = from_driver(Driver),
+        Chip ! {erx_origin, 3, {erx_ether, Ref, frames, [ethernet(64)]}},
+        ?assertEqual({erx_ether, Ref, credit, 1}, from_driver(Driver)),
+        ok = erx_bwfm_fake:data(Card, ethernet(60)),
+        ?assertEqual(2, await_count(port_closed, 2, 100)),
+        ?assertEqual(Out, erx_bwfm_fake:sent(Card)),
+        Left = drain(),
+        ?assertEqual([], [M || {driver, _, M} <- Left] ++ [M || {eapol, _, _} = M <- Left]),
+        ended(Driver)
+    end).
+
+%% A flood from the air reaches the driver only within its credit, the rest counted.
+a_flood_from_the_air_stays_within_the_drivers_credit_test_() ->
+    lending(fun(Card, Chip) ->
+        {_, _, From} = next_offer(),
+        {Driver, Ref} = lend(From),
+        {erx_ether, Ref, link, down} = from_driver(Driver),
+        Chip ! {port, make_ref(), open},
+        {erx_ether, Ref, link, up} = from_driver(Driver),
+        [ok = erx_bwfm_fake:data(Card, ethernet(60)) || _ <- lists:seq(1, 1000)],
+        ?assertEqual(1000 - ?ERX_WIFI_ETHER_CREDIT, await_count(ether_no_credit, 1000 - ?ERX_WIFI_ETHER_CREDIT, 250)),
+        Got = lists:append([Frames || {driver, D, {erx_ether, _, frames, Frames}} <- drain(), D =:= Driver]),
+        ?assertEqual(?ERX_WIFI_ETHER_CREDIT, length(Got)),
+        ended(Driver)
+    end).
+
 %%% Helpers
 
 %% A RAM byte count of a step: a CMD53 of function 1 longer than a register's word.
@@ -1153,3 +1213,13 @@ stop(Pid) ->
     unlink(Pid),
     exit(Pid, kill),
     receive {'DOWN', MRef, process, Pid, _} -> ok end.
+
+%% The stand-in driver ended and its messages taken, so none reaches a later case.
+ended(Driver) ->
+    exit(Driver, kill),
+    _ = drain(),
+    ok.
+
+%% An EAPOL frame of Size bytes from an access point to wlan0's address.
+eapol(Size) ->
+    <<1, 2, 3, 4, 5, 6, 2, 0, 0, 0, 0, 2, 16#88, 16#8e, 0:((Size - 14) * 8)>>.

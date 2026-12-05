@@ -1277,16 +1277,26 @@ when it concerns the connection in flight
 ([The seam](#the-seam-to-the-station)).
 
 **Data.** A data-channel frame is an Ethernet frame behind its BCDC
-header. Ethertype `0x888e` is EAPOL and goes to the station as an
+header for interface 0, `wlan0`; one for another interface is dropped, counted as
+`bcdc_interface`, and one shorter than an Ethernet header as `ether_short`.
+Ethertype `0x888e` is EAPOL and goes to the station as an
 `eapol` indication, within the station's credit
 ([The seam](#the-seam-to-the-station)); any other
 frame, `0x886c` included, goes to the medium's client while the port is
-open and is dropped, counted as `port_closed`, while it is not. Frames
+open, within the credit the client granted in its answer, and is dropped,
+counted as `port_closed`, while it is not, and as `ether_no_credit` while it is
+open and no credit is left. Frames
 from the medium's client go to the chip only while the port is open,
-and are dropped, counted as `ether_port_closed`, with their credit returned, while it is not; the
+and are dropped, counted as `ether_port_closed`, with their credit returned, while it is not;
+as the port closes or the link ends, the bus drops the link's frames still waiting for the
+chip the same way, so none reaches it with the port closed. Only the station sends
+EAPOL: a frame from the medium's client of EAPOL's ethertype or RSN pre-authentication's,
+`0x88c7`, is dropped, counted as `ether_eapol`, and one shorter than an Ethernet header
+as `ether_short`, each with its credit returned. The
 medium's drops are named `ether_` first, beside `ether_port_closed` a message of an ended link
-as `ether_stale`, one of no shape as `ether_malformed`, and frames past the credit, or a credit
-returned while the process has sent the client no frames, as `ether_over_credit`. The process
+as `ether_stale`, one of no shape as `ether_malformed`, and frames past the credit, the grant
+less the client's frames still waiting for the chip, or credit returned past what the process
+has sent the client, as `ether_over_credit`. The process
 grants the medium's client `wifi_ether_credit`, 64 frames, in its offer
 ([The `ether` interface](#the-ether-interface-and-wlan0)): two lists of
 the bus's 32 frames, so the next list's frames are waiting while one
@@ -2982,7 +2992,9 @@ so that there PT, PWE and `rand` are never terms.
   run concurrently on separate controllers and share nothing at run
   time: the line is EMMC2's alone (WF11), so neither waits on the other.
 * **The chip process orders what it sends.** Frames and requests from
-  the station reach the bus in the order the station issued them, so
+  the station reach the bus in the order the station issued them, and
+  the bus keeps data frames and requests' frames in one queue, so neither
+  overtakes the other on the way to function 2; so
   message 4 is written to function 2 before the `wsec_key` request that
   follows it on the control channel, as brcmfmac waits for its pending
   EAPOL frames to reach the bus before it sends a key
@@ -3333,12 +3345,34 @@ naming this list, when one is against it.
 | **F27.** The forms of a WPA2 join's settings, keys and association reads on the pinned firmware, each UNVERIFIED until the board shows it: (a) that the security variables take effect set in OpenBSD's order, `wpaie`, `wpa_auth`, `wsec`, `auth`, `mfp`, where brcmfmac sets `auth` before `wsec` and `wpa_auth` twice, around `mfp` (`cfg80211.c:2520-2539, 2295-2299`); (b) that `iv_initialized` with a zero counter is taken for the pairwise key, for which brcmfmac sets the flag only when given a six-byte counter (`cfg80211.c:2919-2934`); (c) that a zero-length key at index 0 with the primary flag deletes the pairwise key and GTK id 0, or which of them; (d) that `assoc_req_ies` answers the request's elements alone, without its fixed fields, and `assoc_info`'s `req_len` counts those bytes, as brcmfmac hands them on as elements (`cfg80211.c:6514-6531`); (e) that each `wsec_key` is answered once, status 0 when the key is taken; (f) that an empty `wpaie` clears the element an earlier join set, which OpenBSD never sends (`bwfm.c:1995-2005`); (g) for W5, that the IGTK at index 4 or 5 under AES-CCM with the primary flag, as brcmfmac installs it (`cfg80211.c:2958-2962`), protects management frames | W4 on the board, (g) W5 | `erx_bwfm_rsn` encodes each as stated; a `connect` whose association reads fail its checks fails, and a `wsec_key` refused answers its install `refused`; a form the board contradicts is a change to `erx_bwfm_rsn` alone |
 | **F28.** The forms of a join's request and end on the pinned firmware, each UNVERIFIED until the board shows it: (a) that `join` takes the whole 72 bytes of its extended parameters, as OpenBSD sends them (`bwfm.c:2053`), where brcmfmac stops after the one chanspec, at 70 (`cfg80211.c:2591-2594`); (b) that brcmfmac's dwell times for a join given its channel, 320 ms active, 400 ms passive and 16 probes, suit the pinned firmware, where OpenBSD, giving no channel, leaves them to the firmware (`bwfm.c:2048-2052`); (c) that a 20 MHz chanspec of the control channel finds a BSS of 40 or 80 MHz, where brcmfmac gives the chanspec of the BSS's whole width; (d) that `deauth_ind` and `disassoc_ind` are the access point's and `deauth` and `link` the firmware's, the `By` of `disconnected`; (e) that `BWFM_C_DISASSOC` takes brcmfmac's scb_val, the reason and the BSS's address (`cfg80211.c:2701-2704`), where OpenBSD sends nothing (`bwfm.c:2965`); (f) that `assoc_info` and `assoc_req_ies` each answer within a read of `bwfm_assoc_info_max` bytes, as brcmfmac reads them (`cfg80211.c:6494-6531`) | W3 on the board, (f) W4 | `erx_bwfm_mlme` encodes each as stated; a form the board contradicts is a change to `erx_bwfm_mlme` and bwfm.txt alone |
 | **F26.** Join time, from `join` to the confirmation, and the DHCP lease's time, against the 10 s connect deadline | W3 on the board | `wifi_connect_ms` stays 10 s unless the board shows a join near it |
+| **F29.** The data channel's BCDC header as the pinned firmware writes it on a received frame (version 2 in its flags, the priority, a data offset of zero words) and the header a transmitted frame needs (version 2, priority 0, no checksum flags, interface 0, as OpenBSD writes it, `if_bwfm_sdio.c:1178-1182`), and whether the first DHCP frame of an open join passes, each UNVERIFIED until the board shows it | W3 on the board (probe B5) | `erx_bwfm_bcdc:data/1` honours any data offset that fits the frame and refuses one past it as `bcdc_data_offset`; a header the firmware refuses for transmit changes only `data_header/1` |
 
 Drive strength, block sizes and save-and-restore are settled by
 brcmfmac's ISC sources, and function 2's watermark by the value both
 drivers share ([Context](#what-a-fullmac-chip-leaves-to-the-host)).
 
 ## Performance
+
+**A data frame.** A received frame is copied once into the WiFi domain,
+in the storage domain's answer to the list that read it; `erx_bwfm_bus`
+takes it behind its SDPCM and BCDC headers as a sub-binary of that
+answer, with one exception: a frame read in two steps, its header first
+or past a block and not a whole number of them, is joined into one
+binary, one copy in the WiFi domain. The pass's frames for the network
+domain go in one `frames` message, its one copy into that domain, and
+an EAPOL frame goes to the station in its own message, a reference
+within the domain. A sent frame is copied once into the WiFi domain, in
+the driver's message; its BCDC header is an iolist beside it, and
+`erx_bwfm_sdpcm` builds the one binary the SDIO write step takes,
+headers, frame and padding, a copy in the WiFi domain; the list carries
+it to the storage domain, its one copy out, and the pass's frames go in
+one list. Each link's frames return their credit in one message a list.
+The least for a received frame is one copy fewer if the chip process
+ran in the network domain ([Alternatives considered](#alternatives-considered)); for a sent
+frame, the SDPCM copy moves to the storage domain if the `sdio` steps
+took iodata, which saves nothing. The counting tests: a forwarded frame
+references the bytes of the list that read it (`binary:referenced_byte_size`),
+one `frames` message a pass, one write list a batch of up to 32 frames.
 
 Every byte to and from the chip passes the legacy controller's data port
 as 32-bit register accesses in the storage domain, on a 4-bit bus at

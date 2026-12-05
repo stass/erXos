@@ -13,7 +13,7 @@
 -define(ADDRESS, <<2, 0, 0, 0, 0, 1>>).
 -define(KEYS, [address, data, kind, link, reason, status]).
 -define(REASONS, [event_short, event_ethertype, event_oui, event_subtype, event_length, event_unknown,
-                  bcdc_short, bcdc_flags, bcdc_data_offset]).
+                  bcdc_short, bcdc_flags, bcdc_data_offset, bcdc_interface]).
 
 %% An event frame as the fake chip sends it (erx_bwfm_fake:event_frame/1), from ?ADDRESS,
 %% then Data, with the fields Over replaces.

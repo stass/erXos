@@ -23,7 +23,10 @@ require_relative '../fixtures/erlang_build'
 # control deadline removed, the 32-frame cap of a notice removed, the firmware's text logged
 # past its first NUL), and the bus core's (two requests on the wire at once, a reply to a held request taken, requests without their bound or newest first, `more` and `rearm`
 # both sent, the window ignored, a deadline matched by its name alone, a refused frame keeping
-# the read-ahead, a version mismatch logged at every ready bit).
+# the read-ahead, a version mismatch logged at every ready bit), and the data path's (frames
+# kept or forwarded with the port closed, EAPOL routed to the network domain or taken from
+# it, a link's credit never returned or never spent, frames past the credit taken, a frame
+# and a request overtaking each other, a closed port's frames left at the bus).
 class ErxBwfmTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   APPLICATIONS = %w[erx erx_net_client erx_blk erx_wifi].freeze
@@ -97,10 +100,36 @@ class ErxBwfmTest < Minitest::Test
               to: '{[{link, Driver, Ref, down}, {monitor, Driver}',
               case_name: 'a_link_learns_the_ports_state_first_test'),
     Fault.new(name: "the driver's frames kept with the port closed", source: LEND,
-              from: '{[{credit, Driver, Ref, Units}], unsent(', to: '{[], unsent(',
+              from: '{[{credit, Driver, Ref, Units}], count(ether_port_closed', to: '{[], count(ether_port_closed',
               case_name: 'the_drivers_messages_are_counted_test'),
+    Fault.new(name: "the chip's frames forwarded while the port is closed", source: LEND,
+              from: 'received(Frames, #lend{port = closed} = L) ->', to: 'received(Frames, #lend{port = never} = L) ->',
+              case_name: 'frames_pass_both_ways_only_while_the_port_is_open_test_'),
+    Fault.new(name: 'EAPOL routed to the network domain', source: BUS,
+              from: '{ok, <<_:12/binary, ?ERX_WIFI_ETHERTYPE_EAPOL:16, _/binary>> = Frame} ->',
+              to: '{ok, <<_:12/binary, 0:16, _/binary>> = Frame} ->',
+              case_name: 'frames_pass_both_ways_only_while_the_port_is_open_test_'),
+    Fault.new(name: "a link's transmit credit never returned", source: BUS,
+              from: '[{sent, Ref, N} || Ref := N <- Counts].', to: '[{sent, Ref, 0} || Ref := _N <- Counts, false].',
+              case_name: 'a_links_frames_go_in_lists_and_return_their_credit_test'),
+    Fault.new(name: "the station's frame reordered after a control request", source: BUS,
+              from: 'tx = queue:in({control, Frame}, Bus#bus.tx)', to: 'tx = queue:in_r({control, Frame}, Bus#bus.tx)',
+              case_name: 'a_frame_goes_before_a_later_request_test'),
+    Fault.new(name: 'a frame overtaking a request made before it', source: BUS,
+              from: 'fun(Frame, Q) -> queue:in({Owner, Frame}, Q) end', to: 'fun(Frame, Q) -> queue:in_r({Owner, Frame}, Q) end',
+              case_name: 'a_request_goes_before_a_later_frame_test'),
+    Fault.new(name: "a closed port's frames left at the bus", source: LEND,
+              from: '[{forget, Ref} || Port =:= closed]', to: '[{forget, Ref} || Port =:= never]',
+              case_name: 'closing_the_port_forgets_the_links_frames_at_the_bus_test'),
+    Fault.new(name: "the driver's EAPOL sent to the chip", source: LEND,
+              from: 'when Type =:= ?ERX_WIFI_ETHERTYPE_EAPOL; Type =:= ?ERX_WIFI_ETHERTYPE_PREAUTH ->',
+              to: 'when Type =:= 0 ->', case_name: 'the_driver_sends_no_eapol_test'),
+    Fault.new(name: "the driver's credit never spent", source: LEND,
+              from: 'count(ether_no_credit, length(Unsent), L#lend{toward = Toward - length(Sent)})',
+              to: 'count(ether_no_credit, length(Unsent), L)',
+              case_name: 'a_flood_from_the_air_stays_within_the_drivers_credit_test_'),
     Fault.new(name: 'frames past the credit taken', source: LEND,
-              from: 'Units when Units > ?ERX_WIFI_ETHER_CREDIT ->', to: 'Units when Units > ?ERX_ETHER_CREDIT_MAX ->',
+              from: 'Units when Units > Granted - Queued ->', to: 'Units when Units > ?ERX_ETHER_CREDIT_MAX ->',
               case_name: 'the_drivers_messages_are_counted_test'),
     Fault.new(name: 'an absent host given up on', source: BWFM,
               from: '{error, Absent} when Absent =:= failed; Absent =:= busy ->',
@@ -206,8 +235,8 @@ class ErxBwfmTest < Minitest::Test
               to: '{_, {{value, {Kind, Name, Buffer}}, Behind}} ->',
               case_name: 'every_sequence_of_four_inputs_keeps_the_invariants_test_'),
     Fault.new(name: '`more` and `rearm` both sent', source: BUS,
-              from: '{[Trigger | Send] ++ lists:reverse(Taken) ++ Asked, done, Asking}',
-              to: '{[Trigger, rearm | Send] ++ lists:reverse(Taken) ++ Asked, done, Asking}',
+              from: '{[Trigger | Send] ++ Received ++ Asked, done, Asking}',
+              to: '{[Trigger, rearm | Send] ++ Received ++ Asked, done, Asking}',
               case_name: 'every_sequence_of_four_inputs_keeps_the_invariants_test_'),
     Fault.new(name: 'a deadline matched by its name alone', source: BUS,
               from: '{Name, Asked, _Due} -> throw({stop, {control_timeout, Name}});',
@@ -222,11 +251,10 @@ class ErxBwfmTest < Minitest::Test
               to: 'First = Mismatch,',
               case_name: 'a_version_mismatch_is_logged_once_and_counted_each_time_test'),
     Fault.new(name: 'a reply to a request still held taken', source: BUS,
-              from: "route({control, _Bytes}, #bus{held = Held} = Bus) when Held =/= none ->\n    count(bcdc_unsolicited, Bus);\n", to: '',
+              from: '        true -> count(bcdc_unsolicited, Bus);', to: '        true -> reply(Bytes, Bus);',
               case_name: 'a_reply_to_a_held_request_is_unsolicited_test'),
     Fault.new(name: 'a second request queued for the conversation', source: BWFM,
-              from: '    lists:foldl(fun step/2, State, Requests).',
-              to: '    lists:foldl(fun step/2, State, Requests ++ Requests).',
+              from: '    case Waiting ++ Requests of', to: '    case Waiting ++ Requests ++ Requests of',
               case_name: 'conversation_sends_each_request_once_test_'),
     Fault.new(name: "the conversation's request handed to the core inside its effects", source: BWFM,
               from: '{ask, Kind, Name, Buffer} -> {Requests ++ [{request, Kind, Name, Buffer}], State};',
@@ -318,8 +346,8 @@ class ErxBwfmTest < Minitest::Test
               to: "effect({reply, _Name, {error, S}}, {_Requests, #state{talk = none}}) ->\n    throw({stop, {control, seam, S}});\neffect({reply, _Name, Answer}, {Requests, #state{talk = none} = State}) ->\n    seam_step({reply, Answer}, Requests, State);",
               case_name: 'a_refused_country_leaves_the_radio_down_test_'),
     Fault.new(name: 'the window ignored', source: SDPCM,
-              from: "    case open(Window) of\n        0 ->\n            no_credit;",
-              to: "    case open(Window) + 1 of\n        0 ->\n            no_credit;",
+              from: '    min(open(Window), ?ERX_BWFM_LIST_FRAMES).',
+              to: '    ?ERX_BWFM_LIST_FRAMES.',
               case_name: 'every_sequence_of_four_inputs_keeps_the_invariants_test_')
   ].freeze
 

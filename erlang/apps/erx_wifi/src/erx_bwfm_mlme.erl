@@ -185,7 +185,7 @@ or the scan's deadline.
 """.
 -type input() :: {request, erx_wifi_mlme:request()} | {reply, erx_bwfm_bus:answer()}
                | {escan_result, non_neg_integer(), results()} | {event, erx_bwfm_event:event()}
-               | {eapol, erx_wifi_mlme:bssid(), binary()} | deadline.
+               | {eapol, erx_wifi_mlme:bssid(), binary()} | {eapol, binary()} | deadline.
 -doc """
 What the chip process carries out: a control request for the bus, an EAPOL frame
 for the data path to send to an address, an indication for the station, or a timer
@@ -287,6 +287,10 @@ step({event, #{kind := set_ssid, status := Status}}, _Now, #mlme{conn = #conn{ph
     connect_failed(Status, Mlme);
 step({event, _Event}, _Now, Mlme) ->
     {[], count(unexpected_event, Mlme)};
+%% An EAPOL frame from the air concerns a connection, and the core holds none: it is
+%% counted and never reaches the station.
+step({eapol, _Frame}, _Now, Mlme) ->
+    {[], count(unexpected_eapol, Mlme)};
 step(deadline, _Now, Mlme) ->
     {[], Mlme}.
 
