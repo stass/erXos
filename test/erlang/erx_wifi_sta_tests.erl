@@ -139,11 +139,20 @@ a_scan_end_replaces_the_table_with_what_it_found_test() ->
 
 a_bss_reported_twice_is_kept_once_as_its_stronger_report_test() ->
     {Up, Ref} = up(),
-    Merged = steps(Up, [{scan_result, Ref, bss(1, -70, <<"a">>)}, {scan_result, Ref, bss(1, -50, <<"b">>)},
-                        {scan_result, Ref, bss(1, -50, <<"c">>)}, {scan_result, Ref, bss(1, -80, <<"d">>)}]),
-    %% The table is replaced once a scan, at its end, never at a result.
+    %% The table is replaced once a scan, at its end, never at a result: one table/1 call.
+    _ = erlang:trace_pattern({erx_wifi_sta, table, 1}, true, [call_count]),
+    {Merged, Ended} =
+        try
+            M = steps(Up, [{scan_result, Ref, bss(1, -70, <<"a">>)}, {scan_result, Ref, bss(1, -50, <<"b">>)},
+                           {scan_result, Ref, bss(1, -50, <<"c">>)}, {scan_result, Ref, bss(1, -80, <<"d">>)}]),
+            ?assertEqual({call_count, 0}, erlang:trace_info({erx_wifi_sta, table, 1}, call_count)),
+            {E, _} = step(M, {scan_end, Ref, ok}),
+            ?assertEqual({call_count, 1}, erlang:trace_info({erx_wifi_sta, table, 1}, call_count)),
+            {M, E}
+        after
+            erlang:trace_pattern({erx_wifi_sta, table, 1}, false, [call_count])
+        end,
     ?assertEqual([], maps:get(table, erx_wifi_sta:view(Merged))),
-    {Ended, _} = step(Merged, {scan_end, Ref, ok}),
     ?assertEqual([bss(1, -50, <<"b">>)], table(Ended)),
     ?assertEqual([], erx_wifi_counts:to_list(maps:get(counts, erx_wifi_sta:view(Ended)))).
 
@@ -221,7 +230,18 @@ a_scan_probes_for_the_blocks_with_scan_ssid_test() ->
     ?assertEqual([#{ssids => [<<"also">>, <<"hidden">>]}], [Spec || {chip, {scan, _, Spec}} <- Actions]),
     {_, Passive} = step(steps(erx_wifi_sta:new(), [{chip, description()}, {ctl, writer(country), {country, ?CC}}]),
                         started),
-    ?assertEqual([#{ssids => []}], [Spec || {chip, {scan, _, Spec}} <- Passive]).
+    ?assertEqual([#{ssids => []}], [Spec || {chip, {scan, _, Spec}} <- Passive]),
+    %% A configuration of wifi_networks_max blocks, each with scan_ssid=1, probes for all
+    %% of them: the most a scan's Spec names, which the seam's core takes whole.
+    Full = conf(["country=DE" | lists:append([["network={", "ssid=\"n" ++ integer_to_list(N) ++ "\"",
+                                                "key_mgmt=NONE", "scan_ssid=1", "}"]
+                                               || N <- lists:seq(1, ?ERX_WIFI_NETWORKS_MAX)])]),
+    {_, FullActions} = step(steps(erx_wifi_sta:new(), [{conf, start, Full}, {chip, description()}]), started),
+    [#{ssids := Probed}] = [Spec || {chip, {scan, _, Spec}} <- FullActions],
+    ?assertEqual(?ERX_WIFI_NETWORKS_MAX, length(Probed)),
+    Mlme = element(3, erx_bwfm_mlme:next({request, {credit, 1}}, 0, erx_bwfm_mlme:new())),
+    ?assertMatch({[{request, set, escan, _}, {deadline, _}], done, _},
+                 erx_bwfm_mlme:next({request, {scan, make_ref(), #{ssids => Probed}}}, 0, Mlme)).
 
 %% A configured country starts the radio once the chip has described itself, as a country
 %% write does, but with no writer and no deadline; it is handed exactly once.

@@ -57,7 +57,7 @@ class ErxBwfmMlmeTest < Minitest::Test
              replacement: 'case lists:keytake({escan, -1}, 1, Waiting) of',
              catching_case: 'an_escan_never_sent_is_withdrawn_at_the_deadline_test'),
     Seed.new(fault: 'a Spec of any number of SSIDs taken',
-             anchor: 'when length(Ssids) > ?ERX_WIFI_SCAN_SSIDS ->',
+             anchor: 'when length(Ssids) > ?ERX_WIFI_NETWORKS_MAX ->',
              replacement: 'when length(Ssids) > 1000000 ->',
              catching_case: 'a_scan_of_too_many_ssids_ends_aborted_at_once_test'),
     Seed.new(fault: "the core starting with the station's whole credit",

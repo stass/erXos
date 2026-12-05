@@ -75,16 +75,16 @@ a_scan_naming_ssids_is_active_and_probes_for_them_test() ->
     ?assertEqual(<<(params(1, ?ERX_BWFM_SCAN_TYPE_ACTIVE, 0, 2))/binary,
                    4:32/little, "home", 0:(28 * 8), 4:32/little, "cafe", 0:(28 * 8)>>, Escan).
 
-%% A Spec of more SSIDs than wifi_scan_ssids is answered aborted at once, with no
-%% escan, and counted; one of wifi_scan_ssids is one escan.
+%% A Spec of more SSIDs than wifi_networks_max, the blocks a configuration holds, is answered aborted at once, with no
+%% escan, and counted; one of wifi_networks_max is one escan.
 a_scan_of_too_many_ssids_ends_aborted_at_once_test() ->
     Ref = make_ref(),
-    Ssids = [<<"ssid", (integer_to_binary(N))/binary>> || N <- lists:seq(1, ?ERX_WIFI_SCAN_SSIDS)],
+    Ssids = [<<"ssid", (integer_to_binary(N))/binary>> || N <- lists:seq(1, ?ERX_WIFI_NETWORKS_MAX)],
     {Over, M1} = next({request, {scan, Ref, #{ssids => [<<"one more">> | Ssids]}}}, granted()),
     ?assertEqual([{indicate, {scan_end, Ref, aborted}}], Over),
     ?assertEqual([{scan_ssids, 1}], erx_wifi_counts:to_list(erx_bwfm_mlme:counts(M1))),
     {[{request, set, escan, Escan}, {deadline, _}], _} = next({request, {scan, make_ref(), #{ssids => Ssids}}}, M1),
-    ?assertEqual(72 + 36 * ?ERX_WIFI_SCAN_SSIDS, byte_size(Escan)).
+    ?assertEqual(72 + 36 * ?ERX_WIFI_NETWORKS_MAX, byte_size(Escan)).
 
 %%% The scan's results and end
 

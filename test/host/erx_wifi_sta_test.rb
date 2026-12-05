@@ -20,6 +20,7 @@ class ErxWifiStaTest < Minitest::Test
   CHOOSE = 'erlang/apps/erx_wifi/src/erx_wifi_choose.erl'
   JOIN = 'erlang/apps/erx_wifi/src/erx_wifi_join.erl'
   STATION = 'erlang/apps/erx_wifi/src/erx_wifi_station.erl'
+  MLME = 'erlang/apps/erx_wifi/src/erx_bwfm_mlme.erl'
 
   # A fault: its edits to one source, erx_wifi_sta unless it names another, each an
   # anchor and its replacement, and the failure it must cause.
@@ -114,6 +115,14 @@ class ErxWifiStaTest < Minitest::Test
              edits: [['Ssids = lists:sort([Ssid || Ssid := #{scan_ssid := true} <- Blocks]),',
                       'Ssids = lists:sort([Ssid || Ssid := #{scan_ssid := false} <- Blocks]),']],
              failure: failed('a_scan_probes_for_the_blocks_with_scan_ssid')),
+    Seed.new(fault: "a scan's SSID bound below the blocks a configuration holds", file: MLME,
+             edits: [['when length(Ssids) > ?ERX_WIFI_NETWORKS_MAX ->', 'when length(Ssids) > ?ERX_WIFI_NETWORKS_MAX - 1 ->']],
+             failure: failed('a_scan_probes_for_the_blocks_with_scan_ssid')),
+    Seed.new(fault: 'the table computed at every result, though not kept',
+             edits: [['    {State#{scan := Scan#{found := Kept}, counts := erx_wifi_counts:add(bss_dropped, Dropped, Counts)}, []};',
+                      '    _ = table(Kept), {State#{scan := Scan#{found := Kept}, ' \
+                      'counts := erx_wifi_counts:add(bss_dropped, Dropped, Counts)}, []};']],
+             failure: failed('a_bss_reported_twice_is_kept_once_as_its_stronger_report')),
     Seed.new(fault: 'the station not sensitive', file: STATION,
              edits: [['    process_flag(sensitive, true),', '']],
              failure: failed('the_station_is_sensitive')),

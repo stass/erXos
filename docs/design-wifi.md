@@ -3162,7 +3162,7 @@ numbers, and the chip's deadlines), `abi/formats/wifi.txt` (the chip
 process's waits and pauses and `wifi_ether_credit`; the scan's
 deadline `wifi_scan_ms`, 10,000; the lifecycle's `wifi_scan_min`, 1,000,
 and `wifi_scan_max`, 60,000; `wifi_bss_max`, 64; `wifi_ind_credit`,
-32; `wifi_scan_ssids`, 16; and the station's bound for answering
+32, the bound on a scan's SSIDs being `wifi_networks_max`; and the station's bound for answering
 a `scan`, `wifi_scan_answer_ms`, 12,000),
 `abi/formats/ieee80211.txt` (element ids, RSN and RSNXE
 fields, suite selectors, the AKM table, EAPOL-Key frames and KDEs, the
@@ -3714,7 +3714,7 @@ code under test ran.
   dropped, then `timeout`; a late result after the timeout dropped; a
   second scan's results never reaching the first's `Ref`; sync ids
   wrapping past 65,535 without taking 0; no credit before the station
-  grants it; a `Spec` of more than `wifi_scan_ssids` SSIDs answered
+  grants it; a `Spec` of more than `wifi_networks_max` SSIDs answered
   `aborted` with no escan; a connect confirmed only by `set_ssid`
   success from its BSS, and failed while pending by `set_ssid` of
   another status from any address or by `link` with `no_networks`;

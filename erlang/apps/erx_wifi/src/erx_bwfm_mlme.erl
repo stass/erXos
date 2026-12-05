@@ -26,7 +26,7 @@ ms when it is handed over.
   fresh sync id kept for Ref. Sync ids are taken in turn from 1 to 65,535 and
   never 0, the abort's, so an id comes back only after 65,535 later scans. The
   station sends a scan only once its last has ended. A Spec naming more than
-  `wifi_scan_ssids` SSIDs is answered `aborted` at once, with no escan, and
+  `wifi_networks_max` SSIDs, one a configured block, is answered `aborted` at once, with no escan, and
   counted as `scan_ssids`, so no escan outgrows a control frame.
 * An escan_result event carrying the kept sync id gives a `scan_result` for each
   of its records, then by its status: success ends the scan `ok`, abort ends it
@@ -229,7 +229,7 @@ step({request, {start, Country}}, _Now, Mlme) ->
     Code = <<Country/binary, 0, 0>>,
     ask(country, set, country, erx_abi_layout:encode(bwfm_country, #{country_abbrev => Code, rev => 0, ccode => Code}),
         Mlme);
-step({request, {scan, Ref, #{ssids := Ssids}}}, _Now, Mlme) when length(Ssids) > ?ERX_WIFI_SCAN_SSIDS ->
+step({request, {scan, Ref, #{ssids := Ssids}}}, _Now, Mlme) when length(Ssids) > ?ERX_WIFI_NETWORKS_MAX ->
     {[{indicate, {scan_end, Ref, aborted}}], count(scan_ssids, Mlme)};
 step({request, {scan, Ref, #{ssids := Ssids}}}, Now, #mlme{scan = none, last_id = Last} = Mlme) ->
     Id = Last rem ?SYNC_ID_MAX + 1,

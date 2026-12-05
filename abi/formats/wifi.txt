@@ -51,17 +51,16 @@ limit wifi_ethertype_ipv6 u16 0x86dd
 # the lifecycle"), each erXos's choice: the chip process ends a scan the firmware has not
 # ended wifi_scan_ms after it started it; while idle and wanting a network the station
 # scans every wifi_scan_min, doubling to wifi_scan_max while no scan yields a pick; it
-# keeps at most wifi_bss_max BSSIDs of a scan, the strongest; it grants the chip
+# keeps at most wifi_bss_max BSSIDs of a scan, the strongest; and it grants the chip
 # process wifi_ind_credit indications the air can repeat, and its bus holds at most as many
-# of the station's frames; and a scan probes for at most
-# wifi_scan_ssids SSIDs, whose escan, 72 + 36 bytes an SSID, stays far within a control
+# of the station's frames. A scan probes for at most wifi_networks_max SSIDs, one a
+# configured block, whose escan, 72 + 36 bytes an SSID, stays far within a control
 # frame. The times are in ms.
 limit wifi_scan_ms u32 10000
 limit wifi_scan_min u32 1000
 limit wifi_scan_max u32 60000
 limit wifi_bss_max u32 64
 limit wifi_ind_credit u32 32
-limit wifi_scan_ssids u32 16
 # How long a `scan` written to ctl waits for the station's answer (docs/design-wifi.md,
 # "Scanning and the lifecycle"): the key holder's call the station may be in when the
 # write arrives, 2 s ("Concurrency and ordering"), before it takes the write and starts
