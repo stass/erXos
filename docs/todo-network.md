@@ -199,6 +199,13 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   in the carry's `Requests`, and `hand/2` puts the former first. Harmless while a carry
   can add only a lending `forget`, but the order rests on that; one ordered queue both
   append to makes it hold by construction.
+* [Low] WiFi records (`erx_wifi_records:network/3`): a network is named in `/proc`
+  by its SSID, so the SSID `status` encodes to the entry `status`, which
+  `erx_procfs_core:walk/3` takes as `/proc/wifi/networks`' own status file; that
+  network's record cannot be reached, and `%73tatus` is refused as not canonical. No
+  `/proc` rule escapes a name equal to a file the tree writes; the fix is the one
+  [todo-inspection.md](todo-inspection.md) records for a module named `status`, in
+  `erx_schema:segment_text/1`'s generator and `erx_procfs_core:child/2`.
 * [Low] WiFi seam core (`erx_bwfm_mlme:step/3`): a `scan` while one runs, and the
   requests `port`, `auth_frame` and `auth_result`, have no clause; the station never
   sends a second scan and the chip process routes none of the other three yet, but
