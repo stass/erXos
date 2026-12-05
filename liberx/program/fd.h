@@ -86,8 +86,10 @@ erx_prog_obj_nonblock(const erx_prog_obj_t *obj)
 /*
  * Builds the table from the startup message's descriptors, which the plan
  * accepted (startup.h): a null object of its own for each null, an end object set up from
- * its descriptor for a pipe's read or write end, and a mem object for a mem
- * range, which names memory the session already mapped and maps nothing.  The event executor
+ * its descriptor for a pipe's read or write end, a mem object for a mem
+ * range, which names memory the session already mapped and maps nothing, a
+ * file object for an open the handler made for the program, a file's or a
+ * directory's, and for a dup the object its target names.  The event executor
  * calls it before main, alone.  ERX_OK, or the status of the first
  * descriptor that could not be set up, after which the program stops.
  */

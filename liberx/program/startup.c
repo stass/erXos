@@ -85,8 +85,11 @@ read_signals(erx_prog_signals_iter_t it, erx_prog_sigset_t *set)
 
 /*
  * The first descriptor liberx cannot set up, or false when every one is null,
- * a pipe's read or write end or a mem range (fd.h), of which a program has at
- * most one (docs/design-programs.md#the-startup-message).
+ * a pipe's read or write end, a mem range, of which a program has at most
+ * one, an open of the handler's, a file's or a directory's, or a dup (fd.h,
+ * docs/design-programs.md#the-startup-message).  The check holds a dup's
+ * target to another descriptor of the start that is not a dup, which this
+ * walk takes or refuses in its own right.
  */
 static bool
 find_unsupported_fd(erx_prog_fds_iter_t it, uint16_t *fd)
@@ -99,6 +102,9 @@ find_unsupported_fd(erx_prog_fds_iter_t it, uint16_t *fd)
 		case ERX_PROG_DESCRIPTOR_NULL:
 		case ERX_PROG_DESCRIPTOR_PIPE_WRITE:
 		case ERX_PROG_DESCRIPTOR_PIPE_READ:
+		case ERX_PROG_DESCRIPTOR_FILE:
+		case ERX_PROG_DESCRIPTOR_DIR:
+		case ERX_PROG_DESCRIPTOR_DUP:
 			break;
 		case ERX_PROG_DESCRIPTOR_MEM:
 			if (mem_seen) {

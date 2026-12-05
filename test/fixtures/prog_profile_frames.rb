@@ -239,7 +239,13 @@ module ProgProfileFrames
              verdict: 'accept', busy: busy)
   end
 
+  # A spawned child's opens: a file, a directory and a dup of the file above it.
+  OPENS = list([tuple(small(1), tuple(atom('dup'), small(3))),
+                tuple(small(3), tuple(atom('file'), small(0), atom('write'))),
+                tuple(small(4), tuple(atom('dir'), int(65_535)))])
+
   SEEDS = [Seed.new(name: 'pipes', frame: 'start', bytes: start(BASE_PAIRS.merge(fds: pipes)), verdict: 'accept'),
+           Seed.new(name: 'opens', frame: 'start', bytes: start(BASE_PAIRS.merge(fds: OPENS)), verdict: 'accept'),
            Seed.new(name: 'request', frame: 'request',
                     bytes: frame(tuple(atom('erx_prog'), small(1), small(0), atom('ok'))),
                     verdict: 'no_case request'),

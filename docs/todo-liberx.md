@@ -5,13 +5,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Major initiatives
 
-* [High] liberx program layer, `liberx/program/startup.c` (`find_unsupported_fd`): a start whose
-  descriptors hold a `file` (or `tty`, `dir`, `dup`) entry is refused, and the program ends with
-  status 127 before main. A spawn hands its child an open on the same description
-  (`erx_prog_handler_core`, `{share, ...}`), so every `posix_spawn_file_actions_addopen`, and
-  any open a child inherits, ends the child 127: the programs suite's spawn case answers
-  `{exited, 247}` (check 7, 120 + 127). Install a `file` descriptor at start as an open of the
-  program's table, with its access, and teach the `erx_prog` fuzz oracle the kind.
 * [Medium] boot page, `tools/fuzz/boot_build_fuzz.c`: the builder target declares only uncapped
   grants, so the capped branch of `erx_grant_rate_mcpu` is never fuzzed, `request_t`'s
   `capacity_mcpu` reaches nothing on the page, and nothing asserts that every page the builder
@@ -366,12 +359,13 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   two of at least 16 and a mapping of `ERX_PIPE_RING_DATA` plus that size; P7's program ends must
   give the same. `test/host/pipe_run_test.rb` seeds no fault in `run_within` or `run_lane`'s check.
 * [Medium] liberx program layer, `liberx/program/startup.c` (`erx_prog_startup_plan`): a startup
-  message with a descriptor other than `null` or a pipe's read or write end ends the program with
-  status 127 before `main`, because liberx sets up no socketpair, file, tty, directory, socket or
-  `dup` yet. Each case replaces the refusal with its set-up when the file descriptors arrive
-  (docs/design-programs.md, "Descriptors and files").
+  message with a socketpair, tty or socket descriptor ends the program with status 127 before
+  `main`, because liberx sets none of them up yet. Each case replaces the refusal with its set-up
+  when its descriptors arrive (docs/design-programs.md, "Descriptors and files"). A file or
+  directory open a program starts with takes none of its description's status flags, so its
+  `F_GETFL` shows no `O_APPEND` or `O_NONBLOCK` until the start carries them.
 * [Medium] liberx program layer, `tools/fuzz/erx_prog_target.rb` and
-  `test/fixtures/prog_profile_frames.rb`: no seed holds a socketpair, file, directory or socket
+  `test/fixtures/prog_profile_frames.rb`: no seed holds a socketpair or socket
   descriptor, so a plan that wrongly accepts one of them passes `test/host/erx_prog_fuzz_test.rb`,
   and the harness's socketpair read branch has no seed to start from. Add a start-frame seed per
   kind as each case gets its set-up. The accepted set is also written in three places that must

@@ -282,20 +282,28 @@ env_bytes(erx_prog_env_iter_t it)
 
 /*
  * The fd of the first descriptor liberx cannot set up, or -1 when every one
- * is null, a pipe's read or write end or a mem range, the kinds startup.h names.
+ * is null, a pipe's read or write end, a file's or a directory's open, a dup
+ * or a mem range, at most one of them, the kinds startup.h names.
  */
 static int
 first_unsupported_fd(erx_prog_fds_iter_t it)
 {
 	erx_prog_fd_entry_t entry;
+	int mems = 0;
 
 	while (erx_prog_fds_next(&it, &entry)) {
 		switch (entry.descriptor.which) {
 		case ERX_PROG_DESCRIPTOR_NULL:
 		case ERX_PROG_DESCRIPTOR_PIPE_WRITE:
 		case ERX_PROG_DESCRIPTOR_PIPE_READ:
-		case ERX_PROG_DESCRIPTOR_MEM:
+		case ERX_PROG_DESCRIPTOR_FILE:
+		case ERX_PROG_DESCRIPTOR_DIR:
+		case ERX_PROG_DESCRIPTOR_DUP:
 			break;
+		case ERX_PROG_DESCRIPTOR_MEM:
+			if (mems++ == 0)
+				break;
+			return (entry.fd);
 		default:
 			return (entry.fd);
 		}

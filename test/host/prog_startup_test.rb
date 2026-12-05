@@ -14,7 +14,7 @@ require_relative '../fixtures/prog_profile_frames'
 # test/fixtures/prog_startup_driver.c: the hand-encoded start frames of
 # test/fixtures/prog_profile_frames.rb, and frames built here from their pieces, plan to the
 # argv, env and cwd written by hand, or end with status 127 for the check's refusal or a
-# descriptor other than null, a pipe's end or a mem range
+# descriptor other than null, a pipe's end, a mem range, a file's or a directory's open or a dup
 # (docs/design-programs.md#the-startup-message, docs/design-abi.md#program-protocol, Startup).
 class ProgStartupTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
@@ -32,6 +32,7 @@ class ProgStartupTest < Minitest::Test
   # name => [frame, expected answer]: a Hash of the go line's fields, or the refusal's words.
   def self.go(argv:, env:, cwd:, **fields) = { argv: argv, env: env, cwd: cwd, **fields }
   def self.mem(page, pages) = E.tuple(E.atom('mem'), page, pages)
+  def self.dup(target) = E.tuple(E.atom('dup'), E.small(target))
 
   BUILT = {
     base: [F.start(BASE), go(argv: ['prog'], env: ['HOME=/'], cwd: '/', pid: '2', ppid: '1', pgid: '2',
@@ -84,7 +85,23 @@ class ProgStartupTest < Minitest::Test
     tty_after_null: [F.start(BASE.merge(fds: E.list([E.tuple(E.small(0), E.atom('null')),
                                                      E.tuple(E.small(3), E.tuple(E.atom('tty'), E.small(1),
                                                                                  E.atom('read')))]))),
-                     %w[refused descriptor 3]]
+                     %w[refused descriptor 3]],
+    # An open a spawn or an inherited descriptor hands the program: a file with its access,
+    # a directory, and a dup naming either, below or above it.
+    opens: [F.start(BASE.merge(fds: E.list([E.tuple(E.small(1), dup(4)),
+                                            E.tuple(E.small(3), E.tuple(E.atom('file'), E.small(0),
+                                                                        E.atom('read_write'))),
+                                            E.tuple(E.small(4), E.tuple(E.atom('dir'), E.int(65_535))),
+                                            E.tuple(E.small(5), dup(3))]))),
+            go(argv: ['prog'], env: ['HOME=/'], cwd: '/', fds: %w[1 3 4 5])],
+    # The check holds a dup's target to a descriptor of the start that is not a dup, which the
+    # set-up relies on (fd.c).
+    dup_of_nothing: [F.start(BASE.merge(fds: E.list([E.tuple(E.small(0), E.atom('null')),
+                                                     E.tuple(E.small(1), dup(2))]))),
+                     %w[refused check refers dup_target]],
+    dup_of_dup: [F.start(BASE.merge(fds: E.list([E.tuple(E.small(0), E.atom('null')), E.tuple(E.small(1), dup(0)),
+                                                 E.tuple(E.small(2), dup(1))]))),
+                 %w[refused check refers dup_target]]
   }.freeze
 
   def setup
@@ -140,13 +157,18 @@ class ProgStartupTest < Minitest::Test
     return ['refused', 'check', *fixture.verdict.split] unless fixture.verdict == 'accept'
 
     fields = fixture.fields.items.last
-    other = fields.fetch(:fds).find { |entry| entry.items.last != :null && !sets_up?(entry.items.last) }
+    other = fields.fetch(:fds).find { |entry| !sets_up?(entry.items.last) }
     return ['refused', 'descriptor', other.items.first.to_s] if other
 
     { argv: fields.fetch(:argv), env: fields.fetch(:env), cwd: fields.fetch(:cwd) }
   end
 
-  def sets_up?(descriptor) = descriptor.respond_to?(:items) && descriptor.items.first(2).then { |head| head in [:pipe, :read | :write] | [:mem, Integer] }
+  # Whether liberx sets descriptor up: null, a pipe's end, a mem range, a file, a directory, or a
+  # dup, whose target the check holds to another descriptor of the start, set up in its own right.
+  def sets_up?(descriptor)
+    descriptor == :null || (descriptor.respond_to?(:items) &&
+                            descriptor.items.first(2).then { |head| head in [:pipe, :read | :write] | [:mem | :file | :dir | :dup, Integer] })
+  end
 
   # An answer line as the words of a refusal, without its offset, or the go line's
   # argv, env and cwd with its other fields, each text decoded from hex.

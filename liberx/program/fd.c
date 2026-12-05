@@ -231,16 +231,53 @@ mem_open(const erx_prog_descriptor_t *descriptor, erx_prog_mem_t **out)
 	return (ERX_OK);
 }
 
-/* One descriptor of the startup message into slot fd. */
+/*
+ * A file object for an open the handler made for the program before it
+ * started, with the description's access mode.  The description's status
+ * flags stay at the handler, so F_GETFL reads none of them here.
+ */
+static erx_prog_file_t *
+file_of_open(uint16_t open, uint16_t access)
+{
+	static const int modes[] = {
+		[ERX_PROG_ACCESS_READ] = O_RDONLY,
+		[ERX_PROG_ACCESS_WRITE] = O_WRONLY,
+		[ERX_PROG_ACCESS_READ_WRITE] = O_RDWR,
+	};
+	erx_prog_file_t *file;
+
+	if ((file = erx_prog_pages_take(sizeof(*file))) == NULL)
+		return (NULL);
+	*file = (erx_prog_file_t){
+		.obj = { .kind = ERX_PROG_OBJ_FILE },
+		.open = open,
+		.access = modes[access],
+	};
+	return (file);
+}
+
+/* One descriptor of the startup message, not a dup, into slot fd. */
 static int
 fd_setup_one(const erx_prog_fd_entry_t *entry)
 {
 	erx_pipe_end_t *end;
+	erx_prog_file_t *file;
 	erx_prog_mem_t *mem;
 	erx_prog_null_t *null;
 	int status;
 
 	switch (entry->descriptor.which) {
+	case ERX_PROG_DESCRIPTOR_FILE:
+	case ERX_PROG_DESCRIPTOR_DIR:
+		file = entry->descriptor.which == ERX_PROG_DESCRIPTOR_FILE ?
+		    file_of_open(entry->descriptor.u.file.open, entry->descriptor.u.file.access) :
+		    file_of_open(entry->descriptor.u.dir.open, ERX_PROG_ACCESS_READ);
+		if (file == NULL)
+			return (ERX_ENOMEM);
+		if (fd_install(entry->fd, &file->obj))
+			return (ERX_OK);
+		erx_prog_pages_give(file, sizeof(*file));
+		return (ERX_EINVAL);
 	case ERX_PROG_DESCRIPTOR_MEM:
 		if ((status = mem_open(&entry->descriptor, &mem)) != ERX_OK)
 			return (status);
@@ -273,14 +310,43 @@ fd_setup_one(const erx_prog_fd_entry_t *entry)
 	return (ERX_EINVAL);
 }
 
+/*
+ * A dup of the startup message: slot fd names the object of its target,
+ * which the check holds to another descriptor of the message that is not a
+ * dup, so the first pass of erx_prog_fd_setup filled it.
+ */
+static int
+fd_setup_dup(const erx_prog_fd_entry_t *entry)
+{
+	erx_prog_obj_t *obj;
+	bool ok;
+
+	table_take();
+	obj = slots[entry->descriptor.u.dup.dup_target].obj;
+	ok = obj != NULL && slots[entry->fd].obj == NULL;
+	if (ok) {
+		obj_hold(obj);
+		slots[entry->fd] = (erx_prog_slot_t){ .obj = obj };
+	}
+	(void)pthread_mutex_unlock(&table_lock);
+	return (ok ? ERX_OK : ERX_EINVAL);
+}
+
 int
 erx_prog_fd_setup(erx_prog_fds_iter_t fds)
 {
+	erx_prog_fds_iter_t dups = fds;
 	erx_prog_fd_entry_t entry;
 	int status;
 
+	/* The objects first, so that a dup may name a descriptor above its own. */
 	while (erx_prog_fds_next(&fds, &entry))
-		if ((status = fd_setup_one(&entry)) != ERX_OK)
+		if (entry.descriptor.which != ERX_PROG_DESCRIPTOR_DUP &&
+		    (status = fd_setup_one(&entry)) != ERX_OK)
+			return (status);
+	while (erx_prog_fds_next(&dups, &entry))
+		if (entry.descriptor.which == ERX_PROG_DESCRIPTOR_DUP &&
+		    (status = fd_setup_dup(&entry)) != ERX_OK)
 			return (status);
 	return (ERX_OK);
 }
