@@ -110,6 +110,10 @@ class ErxWifiStaTest < Minitest::Test
                       '    {State#{scan := Scan#{found := Kept}, table := table(Kept), ' \
                       'counts := erx_wifi_counts:add(bss_dropped, Dropped, Counts)}, []};']],
              failure: failed('a_bss_reported_twice_is_kept_once_as_its_stronger_report')),
+    Seed.new(fault: 'a scan that probes for the blocks without scan_ssid',
+             edits: [['Ssids = lists:sort([Ssid || Ssid := #{scan_ssid := true} <- Blocks]),',
+                      'Ssids = lists:sort([Ssid || Ssid := #{scan_ssid := false} <- Blocks]),']],
+             failure: failed('a_scan_probes_for_the_blocks_with_scan_ssid')),
     Seed.new(fault: 'the station not sensitive', file: STATION,
              edits: [['    process_flag(sensitive, true),', '']],
              failure: failed('the_station_is_sensitive'))

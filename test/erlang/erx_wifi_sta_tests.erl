@@ -210,6 +210,19 @@ no_file_is_no_country_and_no_blocks_test() ->
     ?assertEqual(#{}, blocks(Read)),
     ?assertEqual(none, refused(Read)).
 
+%% A scan probes for the SSIDs of the blocks with scan_ssid=1 and for no other, so a hidden
+%% network answers; with no such block it is passive.
+a_scan_probes_for_the_blocks_with_scan_ssid_test() ->
+    Conf = conf(["country=DE", "network={", "ssid=\"open\"", "key_mgmt=NONE", "}",
+                 "network={", "ssid=\"hidden\"", "key_mgmt=NONE", "scan_ssid=1", "}",
+                 "network={", "ssid=\"also\"", "key_mgmt=NONE", "scan_ssid=1", "}"]),
+    Described = steps(erx_wifi_sta:new(), [{conf, start, Conf}, {chip, description()}]),
+    {_, Actions} = step(Described, started),
+    ?assertEqual([#{ssids => [<<"also">>, <<"hidden">>]}], [Spec || {chip, {scan, _, Spec}} <- Actions]),
+    {_, Passive} = step(steps(erx_wifi_sta:new(), [{chip, description()}, {ctl, writer(country), {country, ?CC}}]),
+                        started),
+    ?assertEqual([#{ssids => []}], [Spec || {chip, {scan, _, Spec}} <- Passive]).
+
 %% A configured country starts the radio once the chip has described itself, as a country
 %% write does, but with no writer and no deadline; it is handed exactly once.
 a_configured_country_is_handed_once_the_chip_is_described_test() ->

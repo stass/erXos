@@ -364,10 +364,12 @@ configured_country(Country, #{radio := {down, Down}, chip := Chip} = State)
 configured_country(_Country, State) ->
     {State, []}.
 
-%% A scan started with its waiting writers. It is passive: no configuration block asks
-%% to probe for its SSID.
-scan(State, Waiters, #{ref := Ref}) ->
-    {State#{scan := #{ref => Ref, waiters => Waiters, found => #{}}}, [{chip, {scan, Ref, #{ssids => []}}}]}.
+%% A scan started with its waiting writers. It probes for the SSID of each configuration
+%% block with `scan_ssid`, so a hidden network answers, and for no other: with none such
+%% it is passive (docs/design-wifi.md, the `scan` row of "The MLME seam").
+scan(#{conf := #{blocks := Blocks}} = State, Waiters, #{ref := Ref}) ->
+    Ssids = lists:sort([Ssid || Ssid := #{scan_ssid := true} <- Blocks]),
+    {State#{scan := #{ref => Ref, waiters => Waiters, found => #{}}}, [{chip, {scan, Ref, #{ssids => Ssids}}}]}.
 
 %% A scan when one is due and may run: the radio up, none in flight, a network wanted,
 %% and the join machine `idle` or `open`.
