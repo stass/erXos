@@ -194,9 +194,16 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Bugs by subsystem
 
-* [Low] WiFi, the bring-up counts one `unexpected_event` and the first scan
-  a second, on every boot of the Pi 4; which event it is is not shown.
-  Settled by logging the event's type once on the board.
+* [Low] WiFi, the Pi 4 counts one `unexpected_event` after the bring-up, radio
+  still down, and a second at `up` (`country`), on every boot; the first scan
+  adds none (`~/erxos-history/pi4/2026-12-04-wifi-scan/` README, "Re-check",
+  history commit `607bbff`). `erx_bwfm_mlme` counts it for an event of a kind
+  it serves no request with, or an escan result of another sync id; of the
+  kinds the mask asks for, `interface` (E_IF) and `link` fit, and OpenBSD's
+  `bwfm_rx_event` passes both over silently (`bwfm.c:2600`, its default
+  case). Settled by logging the kind of each such event once on the board;
+  if the firmware always sends it, design-wifi.md names it and the core
+  passes it over uncounted.
 
 * [Low] WiFi, the commands the station does not serve are refused twice:
   `erx_wifi_fs:parse/2` answers `enotsup` for `ssid`, `leave`, `names` and
