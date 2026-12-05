@@ -10,7 +10,8 @@ require_relative '../fixtures/erlang_build'
 # Runs the EUnit cases of the system console's login (test/erlang/erx_console_login_tests.erl):
 # a login session that timed out starts again within a start row's default restart intensity,
 # and the line from boot holds no shell before root's session takes it, drops what is typed
-# with one line saying so, and starts the system shell from the menu's `s` or as the rescue.
+# with one line saying so, and starts the system shell from the menu's `s` or as the rescue,
+# which only a login by a system-shell principal gets.
 # They compile from source with warnings as errors on stock's emulator (ERX_ERL and ERX_ERLC,
 # which make check supplies). Each seeded fault breaks one decision of erx_console_boot and
 # must fail the console case that guards it, not only the core's own test.
@@ -25,7 +26,9 @@ class ErxConsoleLoginTest < Minitest::Test
     input_read: ['typed({held, quiet}) -> {drop_and_tell, {held, told}};', 'typed({held, quiet}) -> {read, open};',
                  'input_before_roots_session_is_dropped_and_said_once'],
     no_menu_shell: ['system_shell({held, _Told}) -> {start, open}.', 'system_shell({held, Told}) -> {none, {held, Told}}.',
-                    'the_menus_s_starts_the_system_shell']
+                    'the_menus_s_starts_the_system_shell'],
+    rescue_without_facet: ['false -> none', 'false -> shell',
+                           'a_login_without_the_system_shell_facet_gets_no_rescue']
   }.freeze
 
   def test_login_cases_pass_under_eunit
@@ -39,6 +42,8 @@ class ErxConsoleLoginTest < Minitest::Test
   def test_input_read_before_roots_session_fails = assert_seed_fails(:input_read)
 
   def test_a_menu_s_that_starts_no_shell_fails = assert_seed_fails(:no_menu_shell)
+
+  def test_a_rescue_regardless_of_the_facet_fails = assert_seed_fails(:rescue_without_facet)
 
   private
 

@@ -104,8 +104,8 @@
 %% hears the answer as a message, never waiting for a domain to boot. The session the
 %% login starts takes the line once its tty names itself, so the UART's first prompt is
 %% root's session's; one that cannot start, a principal with no session template or a
-%% runtime with no domain service among the causes, gives the line to the rescue shell
-%% after one line saying why. A session that ends while it has the line
+%% runtime with no domain service among the causes, says why in one line and gives the
+%% line to the rescue shell if its principal is a system-shell principal. A session that ends while it has the line
 %% gives it back after one line, `session root_1 ended: {halt,3}`, through the line
 %% escape, and when the login's session ends the console logs the principal in again.
 %%
@@ -189,6 +189,9 @@
 %% `login` says whether the console logs its line's principal in at boot (login/0), as the
 %% system console does, so its groups hold the line with no shell until that session takes
 %% it (erx_console_boot); false by default.
+%% `shell_principals` names the system-shell principals, of which a login's principal must
+%% be one for its failed session to give the line to the rescue shell (rescue/2); none by
+%% default, so a console a test or a session starts gives no rescue unless it says so.
 %% `size` is the terminal's first size (size()), 24 rows by 80 columns by default; the
 %% driver's size reports change it from then on.
 -type config() :: #{role := system | session,
@@ -202,6 +205,7 @@
                     first_shell := first_shell() | shell() | fun((terminal()) -> shell()),
                     on_shell_end => on_shell_end(),
                     login => boolean(),
+                    shell_principals => fun(() -> [pos_integer()]),
                     size => size(),
                     user => replace | take | none}.
 
@@ -264,6 +268,9 @@
                 %% the domain service names it; unknown until the service has named it
                 %% (line_principal/1, principal_and_start/3, {erx_console_principal, P}).
                 principal = unknown :: pos_integer() | unknown,
+                %% The system-shell principals, read when a login's session cannot start
+                %% (config(), rescue/2).
+                shell_principals :: fun(() -> [pos_integer()]),
                 %% Whether a typed Ctrl-G opens the menu (config()).
                 menu :: boolean(),
                 %% The sessions whose tty the console is the master of, by domain id.
@@ -331,6 +338,7 @@ start_link() ->
                        line_owners => fun() -> line_owners(driver_module()) end,
                        first_shell => first_shell(shell_arguments()),
                        login => line_login(driver_module()),
+                       shell_principals => fun() -> maps:get(roots, erx_build:system_facts()) end,
                        user => replace}, []).
 
 -doc """
@@ -423,8 +431,9 @@ console logs the line's principal in at the line, root at the UART in a developm
 build, which starts that principal's session (erx_domain:start_session/2). The session
 takes the line once its tty names itself, and is started again whenever it ends; one
 that does not report ready within the machine's boot timeout is started again within a
-start row's default restart intensity; if it cannot start, the line goes to the system
-domain's command shell, the rescue shell, after one line saying why. A console already
+start row's default restart intensity; if it cannot start, the line says why in one
+line and, if the principal is a system-shell principal, goes to the system domain's
+command shell, the rescue shell. A console already
 logging in ignores it.
 """.
 -spec login() -> ok.
@@ -521,6 +530,7 @@ init(Config = #{role := Role, driver := Start, first_shell := First}) ->
                            terminal = Terminal,
                            menu = Terminal andalso maps:get(menu, Config, Role =:= system),
                            principal = line_principal(Config),
+                           shell_principals = maps:get(shell_principals, Config, fun() -> [] end),
                            owner = maps:get(owner, Config, fun erx:owner/1),
                            endpoint = spawn(fun() -> facet_endpoint(Console) end),
                            reader = reader(Relay, Terminal)})}.
@@ -1480,12 +1490,19 @@ start_failed(Why, Reason, State0) ->
 
 %% The line, which the groups have, after Notice, given to the system domain's command
 %% shell, the rescue shell (docs/design-root-session.md, "When root's session cannot
-%% start"), started if none runs yet; every login at a console line is root's at a line of
-%% a development build, which holds the system-shell facet.
-rescue(Notice, State) ->
+%% start"), started if none runs yet, if the login holds the system-shell facet: its
+%% principal is one of the system manifest's system-shell principals, at the one line
+%% that logs in, the system console's UART (erx_console_boot:rescue/2, RS4). At any
+%% other login the line stays as it is, held if no shell runs, after Notice.
+rescue(Notice, State = #state{principal = Principal, shell_principals = ShellPrincipals}) ->
     ok = new_line(Notice, State#state.driver),
-    current(State) ! {self(), activate},
-    system_shell(State).
+    case erx_console_boot:rescue(Principal, ShellPrincipals()) of
+        shell ->
+            current(State) ! {self(), activate},
+            system_shell(State);
+        none ->
+            State
+    end.
 
 %% State with the system domain's command shell on its first group, started now if the
 %% groups held the line with none (erx_console_boot): the menu's `s` or the rescue.

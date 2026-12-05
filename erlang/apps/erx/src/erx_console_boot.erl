@@ -22,7 +22,7 @@ So no route but the menu or the rescue starts a shell in the system domain befor
 root's session has the line, and nothing typed before then reaches one.
 """.
 
--export([start/2, typed/1, system_shell/1, taken/1, waiting_line/0, dropped_line/0]).
+-export([start/2, typed/1, system_shell/1, taken/1, rescue/2, waiting_line/0, dropped_line/0]).
 -export_type([state/0]).
 
 %% `open`: the groups read the line's input. `{held, Told}`: no shell runs on them
@@ -63,6 +63,21 @@ starts the next, says again what it drops.
 -spec taken(state()) -> state().
 taken(open) -> open;
 taken({held, _Told}) -> {held, quiet}.
+
+-doc """
+Whether a login whose session cannot start gets the rescue shell
+(docs/design-root-session.md, "When root's session cannot start", RS4): only
+a login that holds the system-shell facet does, a login by one of the system
+manifest's system-shell principals, ShellPrincipals, at the one line that logs
+in, the system console's UART. Any other login, and one whose principal the
+console never learned, keeps the line held, as the menu's `s` alone opens it.
+""".
+-spec rescue(Principal :: pos_integer() | unknown, ShellPrincipals :: [pos_integer()]) -> shell | none.
+rescue(Principal, ShellPrincipals) ->
+    case lists:member(Principal, ShellPrincipals) of
+        true -> shell;
+        false -> none
+    end.
 
 -doc "The line a held console shows after its banner.".
 -spec waiting_line() -> binary().

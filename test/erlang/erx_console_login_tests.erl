@@ -30,7 +30,8 @@ login_test_() ->
       fun no_shell_runs_before_roots_session_takes_the_line/1,
       fun input_before_roots_session_is_dropped_and_said_once/1,
       fun the_menus_s_starts_the_system_shell/1,
-      fun a_login_that_cannot_start_gives_the_line_to_the_rescue_shell/1]}.
+      fun a_login_that_cannot_start_gives_the_line_to_the_rescue_shell/1,
+      fun a_login_without_the_system_shell_facet_gets_no_rescue/1]}.
 
 %% Every state of the line from boot, and what each event does in it.
 boot_line_test() ->
@@ -44,7 +45,10 @@ boot_line_test() ->
     ?assertEqual({none, open}, erx_console_boot:system_shell(open)),
     [?assertEqual({start, open}, erx_console_boot:system_shell({held, Told})) || Told <- [quiet, told]],
     ?assertEqual(open, erx_console_boot:taken(open)),
-    [?assertEqual({held, quiet}, erx_console_boot:taken({held, Told})) || Told <- [quiet, told]].
+    [?assertEqual({held, quiet}, erx_console_boot:taken({held, Told})) || Told <- [quiet, told]],
+    ?assertEqual(shell, erx_console_boot:rescue(1, [2, 1])),
+    [?assertEqual(none, erx_console_boot:rescue(P, [2])) || P <- [1, unknown]],
+    ?assertEqual(none, erx_console_boot:rescue(1, [])).
 
 %% The login's session comes up but its tty has not named itself, so it has not taken
 %% the line: no shell has started, and the line says what it waits for.
@@ -89,6 +93,17 @@ a_login_that_cannot_start_gives_the_line_to_the_rescue_shell(_Domain) ->
                ?assertEqual({start_session, 1}, next_start()),
                ?assert(written(<<"erx_console: the login session did not start: no_budget">>)),
                ?assertEqual(started, shell_started())
+           end).
+
+%% A login whose principal is not a system-shell principal, so it does not hold the
+%% system-shell facet: its session cannot start, the line says why and no shell starts
+%% (docs/design-root-session.md, RS4).
+a_login_without_the_system_shell_facet_gets_no_rescue(_Domain) ->
+    ?_test(begin
+               ok = start_held(refuse, []),
+               ?assertEqual({start_session, 1}, next_start()),
+               ?assert(written(<<"erx_console: the login session did not start: no_budget">>)),
+               ?assertEqual(none, shell_started())
            end).
 
 setup() ->
@@ -139,12 +154,17 @@ start_console(Mode) ->
     erx_console:login().
 
 %% A console that logs its line's principal in at boot, as the system console does, with
-%% the menu on a person's terminal, whose first shell tells the test when it starts.
+%% the menu on a person's terminal, whose first shell tells the test when it starts. Its
+%% principal, 1, is a system-shell principal unless ShellPrincipals says otherwise.
 start_held(Mode) ->
+    start_held(Mode, [1]).
+
+start_held(Mode, ShellPrincipals) ->
     process_flag(trap_exit, true),
     erx_domain_srv ! {mode, Mode, self()},
     {ok, _Console} = erx_console:start_link(#{role => system, name => erx_console, menu => true, login => true,
                                               principal => 1, owner => fun(_Pid) -> 0 end,
+                                              shell_principals => fun() -> ShellPrincipals end,
                                               driver => driver(self(), true),
                                               line_owners => fun() -> {ok, []} end,
                                               first_shell => {?MODULE, shell, [self()]}}),
