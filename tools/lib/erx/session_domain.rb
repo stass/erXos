@@ -345,6 +345,17 @@ module Erx
       [*points[0...-1], points.last.merge({ type: typed, verify: verify }.compact).freeze]
     end
 
+    # The production checkpoints on to the system domain's command shell, through the one
+    # route a development build's console gives before a login asks for it: Ctrl-G at
+    # root's session's command shell and the menu's `s` (docs/design-root-session.md, "The
+    # console line from boot"). erl is typed there, so ProductionImage::Run::ERLANG_SHELL,
+    # the system domain's Erlang shell, comes next.
+    def system_shell(points)
+      [*root_shell(points, ProductionImage::Run::CTRL_G),
+       { name: 'menu', pattern: CTRL_G_MENU, seconds: 30, type: 's' }.freeze,
+       { name: 'system-shell', pattern: MENU_LEFT, seconds: 30, type: ProductionImage::Run::ERL_LINE }.freeze]
+    end
+
     # The burst's lines in the serial log's text: raises unless the menu opened between its
     # first and last lines and, with each menu taken out, every line is there whole and in
     # order. The console ends a line it interrupts, so a burst line the menu cut is whole

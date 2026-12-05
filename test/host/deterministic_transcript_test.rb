@@ -15,7 +15,7 @@ class DeterministicTranscriptTest < Minitest::Test
     "ARM generic timer: 62500000 Hz (62.5 MHz) interval=62500 cnt=13542012 periodic mode\r\n",
     "erx: root task: watchdog off\r\n",
     "#3 0.500000 debug space 0: erx: erts: erl_start runs, 10 arguments\r\n",
-    "rc: the command shell; erl starts the Erlang shell\r\n"
+    "rc: the command shell; exit ends it\r\n"
   ].join.b.freeze
 
   def compare_failure(first, second)

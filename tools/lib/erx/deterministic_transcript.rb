@@ -2,18 +2,21 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
 
+require_relative 'console_lines'
 require_relative 'error'
 
 module Erx
   # Two deterministic-mode boots of one image must write the same serial transcript, byte
   # for byte (docs/design-fiasco.md, "Deterministic mode"). The compared span starts at the
-  # first line of erXos's banner and ends with the command shell's banner line: what comes
-  # before erXos's banner is bootstrap's, and the harness ends the guest on a poll some time
-  # after the command shell's line, so what follows it is cut wherever the poll fell.
+  # first line of erXos's banner and ends with the banner line of root's session's command
+  # shell, the first shell at the console (docs/design-root-session.md, "The console line
+  # from boot"): what comes before erXos's banner is bootstrap's, and the harness ends the
+  # guest on a poll some time after that line, so what follows it is cut wherever the poll
+  # fell.
   module DeterministicTranscript
     # The first line of the kernel's banner art (fiasco/kernel/src/kern/banner.cpp).
     BANNER = "             __  __\n"
-    SHELL = /\Arc: the command shell; erl starts the Erlang shell\r*\n\z/n
+    SHELL = /\A#{Regexp.escape(ConsoleLines::SESSION_BANNER)}\r*\n\z/n
     # The kernel's report of its timer, with the counter it read then: a span without it
     # would compare equal whether or not the guest's clock counts instructions.
     CLOCK = /\bcnt=[0-9]+\b/n

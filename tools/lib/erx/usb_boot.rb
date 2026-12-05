@@ -765,9 +765,9 @@ MEDIA_BODY = [
       client&.close
     end
 
-    # The production checkpoints to the system's command shell; root's session's command
-    # shell, which the console's login gives the line; through the Ctrl-G menu to the
-    # system's shell, where erl starts the Erlang shell; then the first line, first, and
+    # The production checkpoints to root's session's command shell, which the console's
+    # login gives the line; through the Ctrl-G menu to the system's shell
+    # (SessionDomain.system_shell), where erl starts the Erlang shell; then the first line, first, and
     # its answer, after which sends is called with socket, typing the key, and the second
     # line, typed, and its answer, after which next_line is typed. Given prelude, its line
     # is typed at the Erlang shell before first, and its answer read as the others are.
@@ -776,13 +776,7 @@ MEDIA_BODY = [
     # command shell and type nothing there, since root's session takes the line next.
     def self.first_key(points, socket:, sides:, side:, note:, next_line:, first: line, typed: typed_line, sends: method(:type_key),
                        prelude: nil, typed_seconds: TYPED_SECONDS)
-      raise Error, 'the production checkpoints do not end at the shell' unless points.last.fetch(:name) == 'release-shell'
-      raise Error, 'the production checkpoints type at the shell' if points.last.key?(:type)
-
-      [*SessionDomain.root_shell(points, ProductionImage::Run::CTRL_G),
-       { name: 'menu', pattern: ProductionImage::Run::CTRL_G_MENU, seconds: 30, type: 's' }.freeze,
-       { name: 'system-shell', pattern: ProductionImage::Run::MENU_LEFT, seconds: 30,
-         type: ProductionImage::Run::ERL_LINE }.freeze,
+      [*SessionDomain.system_shell(points),
        *(if prelude
            [ProductionImage::Run::ERLANG_SHELL.merge(type: prelude.line).freeze,
             { name: prelude.tag.tr('_', '-'), pattern: /\A#{PcieDomain::PROMPT}\{#{prelude.tag},/n, seconds: prelude.seconds,

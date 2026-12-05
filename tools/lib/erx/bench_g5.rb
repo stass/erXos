@@ -15,6 +15,7 @@ require_relative 'native_root'
 require_relative 'output_directory'
 require_relative 'production_image'
 require_relative 'qemu'
+require_relative 'session_domain'
 
 module Erx
   # Gate G5's BeamAsm measurements on Fiasco (docs/plan.md, G5): in ordinary domains
@@ -143,12 +144,10 @@ module Erx
         'erlang:halt(0)'
     end
 
-    # The checkpoints: the production boot to the command shell, the Erlang shell, the
-    # line, one domain's line per run and the G5DONE line.
+    # The checkpoints: the production boot to root's session's command shell, the Ctrl-G
+    # menu's system shell (SessionDomain.system_shell), its Erlang shell, the line, one domain's line per run and the G5DONE line.
     def self.checkpoints(points:, plan:, domain:, grant:)
-      raise Error, 'the production checkpoints do not end at the shell' unless points.last.fetch(:name) == 'release-shell'
-
-      [*points[0...-1], points.last.merge(type: ProductionImage::Run::ERL_LINE).freeze,
+      [*SessionDomain.system_shell(points),
        ProductionImage::Run::ERLANG_SHELL.merge(type: shell_line(plan, domain, grant: grant)).freeze,
        *runs(plan).each_index.map { |index| { name: "g5-domain-#{index + 1}", pattern: /\A#{NativeRoot::DOMAIN_RECORD}\{g5,/n, seconds: plan.wait_seconds }.freeze },
        { name: 'g5-done', pattern: /\AG5DONE /n, seconds: 600 + plan.wait_seconds }.freeze]

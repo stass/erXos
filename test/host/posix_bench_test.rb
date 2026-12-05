@@ -60,9 +60,9 @@ class PosixBenchTest < Minitest::Test
   def test_session_shell_types_the_program_with_the_boot_cpu_count
     assert_equal "erx_peer_bench posix 4\r", Erx::PosixBench.command('posix', 4)
     points = Erx::PosixBench.checkpoints([{ name: 'release-shell' }], benchmark: 'posix', cpus: 1, accel: 'hvf')
-    shell = points.find { |point| point[:name] == 'root-shell' }
+    shell = points.find { |point| point[:name] == 'release-shell' }
     assert_equal "erx_peer_bench posix 1\r", shell.fetch(:type)
-    assert_equal %w[release-shell root-shell bench-timing bench-done], points.map { |point| point[:name] }
+    assert_equal %w[release-shell bench-timing bench-done], points.map { |point| point[:name] }
     assert_match points.last.fetch(:pattern), "erx: bench: done\r\n"
   end
 

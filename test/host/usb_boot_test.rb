@@ -304,9 +304,9 @@ class UsbBootTest < Minitest::Test
       checkpoints = boot.checkpoints
       first = boot.suffix == '-devices' ? Erx::UsbBoot.line(devices: Erx::UsbBoot::DEVICE_COUNT) : Erx::UsbBoot.line
       points = checkpoints.call([shell], socket: @socket, bus: BUS, side: ->(_) {}, note: ->(_) {})
-      assert_equal %w[release-shell root_1-shell menu system-shell erlang-shell usb-enum],
-                   points.first(6).map { |point| point.fetch(:name) }
-      assert_equal [nil, "\a", 's', "erl\r", first], points.first(5).map { |point| point[:type] }
+      assert_equal %w[release-shell menu system-shell erlang-shell usb-enum],
+                   points.first(5).map { |point| point.fetch(:name) }
+      assert_equal ["\a", 's', "erl\r", first], points.first(4).map { |point| point[:type] }
       assert_raises(Erx::Error) { checkpoints.call([shell.merge(type: "x\r")], socket: @socket, bus: BUS, side: ->(_) {}, note: ->(_) {}) }
     end
   end

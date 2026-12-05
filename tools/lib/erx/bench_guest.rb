@@ -11,6 +11,7 @@ require_relative 'json_input'
 require_relative 'kernel_words'
 require_relative 'production_image'
 require_relative 'qemu'
+require_relative 'session_domain'
 
 module Erx
   # Gate G3's measurements on the development boot image: boot time to the command shell,
@@ -52,8 +53,6 @@ module Erx
       'wordsize=>erlang:system_info(wordsize)})]).'
     # The shell's answers: the value of a line that printed nothing worth reading is ok;
     # the load line prints its beam's digest; a workload prints its measurement.
-    # The boot checkpoint at which the first line is typed.
-    FIRST_LINE_AT = 'development-warning'
     SHELL_OK = /\Aok\r*\n\z/n
     BEAM_DIGEST = /\AG3BEAM [0-9a-f]{32}\r*\n\z/n
     MEASUREMENT = /\AG3 \{/n
@@ -117,21 +116,18 @@ module Erx
        end]
     end
 
-    # The transcript the harness follows: the boot to the command shell, the Erlang shell
-    # started there, then a checkpoint for each exchange's answer that types the next
-    # exchange's line.
+    # The transcript the harness follows: the boot to root's session's command shell,
+    # through the Ctrl-G menu to the system's command shell (SessionDomain.system_shell),
+    # the Erlang shell erl starts there, then a checkpoint for each exchange's answer that
+    # types the next exchange's line.
     def checkpoints(beam:, plan:, platform:) = transcript(exchanges(beam: beam, plan: plan), platform: platform)
 
     # The transcript for any exchanges typed at the Erlang shell, the first at its banner,
     # on platform's board.
     def transcript(steps, platform:)
-      boot = Qemu.boot_transcript(memory_mib: ProductionImage::Machine.development(platform).memory_mib).map do |point|
-        point.fetch(:name) == FIRST_LINE_AT ? point.merge(type: ProductionImage::Run::ERL_LINE).freeze : point
-      end
-      raise Error, "the boot transcript has no #{FIRST_LINE_AT} point to type at" unless
-        boot.any? { |point| point.key?(:type) }
-      [*boot, ProductionImage::Run::SLOGAN,
-       ProductionImage::Run::RELEASE_SHELL.merge(seconds: BOOT_SECONDS).freeze,
+      boot = Qemu.boot_transcript(memory_mib: ProductionImage::Machine.development(platform).memory_mib)
+      [*SessionDomain.system_shell([*boot, ProductionImage::Run::SLOGAN,
+                                    ProductionImage::Run::RELEASE_SHELL.merge(seconds: BOOT_SECONDS).freeze]),
        ProductionImage::Run::ERLANG_SHELL.merge(seconds: LOAD_SECONDS, type: steps.first.line).freeze,
        *answers(steps)].freeze
     end

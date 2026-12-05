@@ -1881,9 +1881,9 @@ module Erx
         end
       end
 
-      # Two boots in deterministic mode, to the command shell, whose transcripts must be the same
-      # byte for byte (DeterministicTranscript); the recipe is one CPU under TCG. The cell
-      # carries how many lines the two agreed on.
+      # Two boots in deterministic mode, to root's session's command shell, whose transcripts
+      # must be the same byte for byte (DeterministicTranscript); the recipe is one CPU under
+      # TCG. The cell carries how many lines the two agreed on.
       def deterministic(built)
         points = production_checkpoints(built, watchdog: 'off', cpus: 1, extra_arguments: DETERMINISTIC_LINE.scan('erx.arg=').size,
                                                 entropy: :counter)

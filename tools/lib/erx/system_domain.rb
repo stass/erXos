@@ -9,6 +9,7 @@ require_relative 'production_image'
 require_relative 'qemu'
 require_relative 'qemu_cells'
 require_relative 'runner'
+require_relative 'session_domain'
 
 module Erx
   # The system domain with ERTS domains running under it (docs/design-system.md,
@@ -745,15 +746,14 @@ module Erx
     # follow it.
     def service_kill_setup(domain, grant:) = "SdSpec=#{later_spec(domain, grant: grant)},#{ECHO_EXPRESSION},#{FOREIGN_ATOM_EXPRESSION},#{GROUP_LEADER_EXPRESSION}"
 
-    # The production checkpoints to the command shell, then the Erlang shell, the kill and
-    # the runtime's end: service_kill_setup typed as a shell part that prints the echo
-    # facet's and the foreign atoms' answers, then each of SERVICE_KILL_STEPS as one that
-    # prints the answer of its checkpoint. points must
-    # end at the command shell; domain is where the image's archive carries the configured
-    # rows' runtime and release.
+    # The production checkpoints to root's session's command shell and through the Ctrl-G
+    # menu to the system's (SessionDomain.system_shell), then the system's Erlang shell, the
+    # kill and the runtime's end: service_kill_setup typed as a shell part that prints the
+    # echo facet's and the foreign atoms' answers, then each of SERVICE_KILL_STEPS as one
+    # that prints the answer of its checkpoint. points must end at root's session's command
+    # shell and type nothing there; domain is where the image's archive carries the
+    # configured rows' runtime and release.
     def service_kill_checkpoints(points, domain:, grant:)
-      raise Error, 'the production checkpoints do not end at the shell' unless points.last.fetch(:name) == 'release-shell'
-
       echo = /\A#{PROMPT}#{Regexp.escape(ECHO_ANSWER)}\r*\n\z/n
       foreign = /\A#{PROMPT}#{Regexp.escape(FOREIGN_ATOM_ANSWER)}\r*\n\z/n
       leader = /\A#{PROMPT}#{Regexp.escape(GROUP_LEADER_ANSWER)}\r*\n\z/n
@@ -799,7 +799,7 @@ module Erx
       end
       parts = [ProductionImage::Run::ShellPart.new(expression: service_kill_setup(domain, grant: grant), answers: [echo_facet, foreign_atom, group_leader]),
                *steps]
-      [*points[0...-1], points.last.merge(type: ProductionImage::Run::ERL_LINE).freeze,
+      [*SessionDomain.system_shell(points),
        *ProductionImage::Run.shell_parts(ProductionImage::Run::ERLANG_SHELL, parts, name: 'service-kill'), ended].freeze
     end
 

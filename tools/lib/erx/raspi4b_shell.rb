@@ -367,8 +367,7 @@ module Erx
       QemuPlan.card_copy(inputs.fetch(:card), to: card)
       run = ProductionImage::Run
       shell = point('system-shell', run::MENU_LEFT)
-      points = [*release_checkpoints(CPUS),
-                point('root_1-shell', line(SessionDomain::SESSION_SHELL_BANNER), type: run::ERL_LINE),
+      points = [*SessionDomain.root_shell(release_checkpoints(CPUS), run::ERL_LINE),
                 run::ERLANG_SHELL.merge(name: 'root_1-erlang-shell', seconds: STEP_SECONDS, type: run::CTRL_G).freeze,
                 point('ctrl-g-menu', run::CTRL_G_MENU, type: SYSTEM_SHELL_KEY), *yield(shell)]
       directory = OutputDirectory.prepare(root: @root, path: File.join(@root, 'build/qemu', "raspi4b-system-shell-#{Process.pid}"))
@@ -438,8 +437,7 @@ module Erx
         raise Error, "raspi4b: the card's line names #{named} sectors, its file holds #{File.size(card) / SECTOR_BYTES}" unless
           named * SECTOR_BYTES == File.size(card)
       end
-      [*release_checkpoints(CPUS),
-       point('root_1-shell', line(SessionDomain::SESSION_SHELL_BANNER), type: run::ERL_LINE),
+      [*SessionDomain.root_shell(release_checkpoints(CPUS), run::ERL_LINE),
        shell.merge(name: 'root_1-erlang-shell', type: DATA_PROBE).freeze,
        point('data-written', /\A\{ok,true\}\r*\n\z/n, seconds: STEP_SECONDS + DATA_TRIES, type: run::CTRL_G),
        point('ctrl-g-menu', run::CTRL_G_MENU, type: SYSTEM_SHELL_KEY),
@@ -455,8 +453,7 @@ module Erx
     def shell_checkpoints
       shell = ProductionImage::Run::ERLANG_SHELL.merge(seconds: STEP_SECONDS)
       long = ProductionImage::Run::CONSOLE_LONG_BYTES
-      [*release_checkpoints(CPUS),
-       point('root_1-shell', line(SessionDomain::SESSION_SHELL_BANNER), type: ProductionImage::Run::ERL_LINE),
+      [*SessionDomain.root_shell(release_checkpoints(CPUS), ProductionImage::Run::ERL_LINE),
        shell.merge(name: 'root_1-erlang-shell', type: "1+1.\r").freeze,
        point('sum-echo', /1\+1\.\r*\n\z/n),
        point('sum-answer', /\A2\r*\n\z/n, type: "1+2\x7f3.\r"),
@@ -471,7 +468,8 @@ module Erx
        shell.merge(name: 'system-erlang-shell', type: HALT).freeze].freeze
     end
 
-    # The boot to the release and the system's command shell, with one scheduler per CPU.
+    # The boot to the release and root's session's command shell, which takes the line
+    # first, with one scheduler per CPU.
     def release_checkpoints(cpus)
       [*Qemu.boot_transcript(memory_mib: @model_mib),
        point('release-slogan', %r{\AErlang/OTP 29 .*\[smp:#{cpus}:#{cpus}\]}n, seconds: RELEASE_SECONDS),
