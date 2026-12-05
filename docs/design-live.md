@@ -2045,8 +2045,9 @@ the principal is the facet's, and a release build still gives no
 session scope `all`. So in a release build the session that holds a
 service's tree reads what running the service needs: the holder of
 `bluetooth` the controller's bring-up state, versions and counters and
-the bonds, and the holder of `wifi` the known networks and each
-scanned BSS's verdict, all of class `owner`; the hardware addresses of the
+the bonds, and the holder of `wifi` the known networks, each
+scanned BSS's verdict, the configuration's last refusal, the last
+join's end and the counts, all of class `owner`; the hardware addresses of the
 Bluetooth controller, its connections and `wlan0` stay `visible all`
 and are read at the system shell
 ([design-service-namespace.md](design-service-namespace.md#who-reads-it)). A path outside the scope and a path that names nothing get the
@@ -4714,9 +4715,9 @@ faults that must make its tests fail where it has any.
     cover;
   * in a release build, against the case in which the holder of
     `bluetooth` reads the controller's state and counters and none of
-    its addresses, and the holder of `wifi` the known networks and the
-    verdicts and not `wlan0`'s address: the controller's `state` or a
-    BSS's `verdict` declared `visible all`, and the controller's
+    its addresses, and the holder of `wifi` the known networks, the
+    verdicts and the counts and not `wlan0`'s address: the controller's
+    `state`, a BSS's `verdict` or `wifi`'s `counts` declared `visible all`, and the controller's
     `address` declared `owner`;
   * an admission path that takes a scope from a request's options;
   * a session start that mints the facet with the session's own domain

@@ -268,9 +268,9 @@ bounded however busy the air
 lifecycle](../design-wifi.md#scanning-and-the-lifecycle)).
 `ifconfig wlan0 scan` prints the table in FreeBSD's columns, reading it
 from `/svc/wifi`, which shows every session what anyone in radio
-range sees, and the verdicts and the known networks only to the
-session that holds the `wifi` tree, root's, and to the machine-wide
-view, so a release build's root reads them too
+range sees, and the verdicts, the known networks and why a join
+failed only to the session that holds the `wifi` tree, root's, and to
+the machine-wide view, so a release build's root reads them too
 ([design-wifi.md, Control and inspection](../design-wifi.md#control-and-inspection)).
 `ifconfig wlan0
 ssid NAME` picks a network, and `ifconfig wlan0` shows the SSID,

@@ -587,19 +587,23 @@ which the `bonds` file carried; every attribute of `bt` but its two
 hardware addresses, `address` and `identity`, takes `owner`: the
 bring-up state, the manufacturer, the versions and the patch, the
 counters and the `keeper` that names the incarnation they count
-since; and the known networks, every attribute of `wifi_network`,
-under `svc wifi networks`, which is `visible owner`, and each BSS's
-`verdict` take `owner`. So the session that commands a service reads
-what running it needs, in a release build too, where no session has
-scope `all`: an administrator who opens pairing windows reads
-`/svc/bluetooth/status`, and one who enrolls networks lists them and
-sees each BSS's verdict. The hardware addresses, which follow the
-machine across networks, stay `all`: `bt`'s two, `bt_connection`'s
-`peer` and `identity`, and `wifi`'s `address` and its source. Every
-other attribute keeps its class: `bt_connection`'s, under a listing
-that stays `visible all`, `wifi`'s `last_end`, `counts`, `config` and
-`keeper`, and `cpufreq`'s, so a session that holds neither tree reads
-of `wifi` and `cpufreq` what it reads today.
+since; the known networks, every attribute of `wifi_network`, under
+`svc wifi networks`, which is `visible owner`, and each BSS's
+`verdict` take `owner`; and so do `wifi`'s `config`, `last_end`,
+`counts` and `keeper`, WiFi's counterpart of Bluetooth's state and
+counters, which tell why a join failed, `keeper` because it names the
+incarnation of the chip process and the station that the counts count
+since, as Bluetooth's does. So the session that commands a service
+reads what running it needs, in a release build too, where no session
+has scope `all`: an administrator who opens pairing windows reads
+`/svc/bluetooth/status`, and one who enrolls networks lists them,
+sees each BSS's verdict and reads why a join failed. The hardware
+addresses, which follow the machine across networks, stay `all`:
+`bt`'s two, `bt_connection`'s `peer` and `identity`, and `wifi`'s
+`address` and its source. Every other attribute keeps its class:
+`bt_connection`'s, under a listing that stays `visible all`, and
+`cpufreq`'s, so a session that holds neither tree reads of `wifi` and
+`cpufreq` what it reads today.
 
 One mark is added, `files NAME...`, on a path `[svc, NAME]` alone: the
 files NAME's tree serves beside its records. The mark `served_by` is
@@ -824,8 +828,8 @@ service served would wait until `Ctrl-C`.
   that the session reads the service, not that it may command it.
 * **What a holder reads.** A class moves only from `all` to `owner`,
   and only for what running the service needs: Bluetooth's controller
-  state, versions, counters and `keeper`, and WiFi's known networks and
-  verdicts. No attribute becomes `any`, and the hardware addresses stay
+  state, versions, counters and `keeper`, and WiFi's known networks,
+  verdicts, `config`, `last_end`, `counts` and `keeper`. No attribute becomes `any`, and the hardware addresses stay
   `all`, so a session that holds a tree learns no identifier of the
   machine or of a peer that it did not read before
   ([The schema's `svc` branch](#the-schemas-svc-branch)).
@@ -875,7 +879,7 @@ the last two are host tests.
 | honest values | at a service's path, one case for each status: `unknown`, `partial`, `unsupported`, `timeout` and `error` each print as such | a default filled in for a missing attribute |
 | cost | a counting inspector and a counting tree server, the grant's build already kept: `cat /svc/wifi/status` makes 1 `literals` and 1 `inspect` and the worker asks the agent once; `cat /svc/start/rows/ntpd/status` and `cat /svc/cpufreq/clocks/arm/status` each make 1 `literals` and 1 `inspect`; the grant's first render makes 1 more, for the build, and its second none; `ls /svc` makes 1 `literals` and `ls /svc/wifi` 2; a command's read makes 1 `inspect`; `echo limit arm 600 > /svc/cpufreq/ctl` makes no query and 4 requests at the tree | an open that asks again what its walk took (2 `inspect`s); a walk that asks `literals` for `rows` or `clocks` (2 `literals`); the build asked at every open (a query on the second open) |
 | the bonds | a scoped holder of the Bluetooth tree reads `[svc, bluetooth, bonds]`; a session without it gets `{error, scope}`; the tree lists `ctl` and `pair`; `erx_bt_pair:bonds/0` lists the records in a domain with an inspect facet and answers `{error, no_facet}` in one without | `visible all` on the bonds, under which the holder's read fails; `bonds/0` reading a file of the tree, under which the second case answers a file error |
-| what a holder reads | a scoped facet whose grantee holds `bluetooth` reads `state`, `hci_version` and `failed_pairings` of `[svc, bluetooth]` and not `address` or `identity`; one whose grantee holds `wifi` lists `[svc, wifi, networks]` and reads each BSS's `verdict`, and not `wifi`'s `address`, `counts` or `config`; a facet whose grantee holds neither gets `{error, scope}` for both paths and no verdict | `state` left `all`, under which the holder's read is withheld; `address` made `owner`, under which the holder reads it; `svc wifi networks` left `visible all`, under which the holder's listing answers `{error, scope}` |
+| what a holder reads | a scoped facet whose grantee holds `bluetooth` reads `state`, `hci_version` and `failed_pairings` of `[svc, bluetooth]` and not `address` or `identity`; one whose grantee holds `wifi` lists `[svc, wifi, networks]` and reads each BSS's `verdict` and `wifi`'s `config`, `last_end` and `counts`, and not `wifi`'s `address`; a facet whose grantee holds neither gets `{error, scope}` for both paths and no verdict | `state` left `all`, under which the holder's read is withheld; `address` made `owner`, under which the holder reads it; `svc wifi networks` left `visible all`, under which the holder's listing answers `{error, scope}`; `wifi`'s `counts` left `all`, under which the holder's read is withheld |
 | `service` | `service cpufreq status` prints the record's lines; `service wifi scan` without the tree answers `permission denied` and writes nothing; `service -l` lists a stopped row and a configured domain of `boot_order`, neither of which has a directory at `/svc` | the record read from the file through `erx_svc_status:parse/1`, under which every line is `[invalid]`; `-l` built from `/svc`'s listing alone, under which the stopped row and the domain are missing |
 | end to end, on QEMU | in root's session, `limit arm 600` written to `/svc/cpufreq/ctl` shows as `cap` in `/svc/cpufreq/clocks/arm/status`; `ls /svc/start` shows `ctl`, `rows` and `status`; `/proc/svc` is `enoent` | covered by the host seeds |
 | a second session, on QEMU | a session without the trees reads `/svc/cpufreq/clocks/arm/status`, finds no `/svc/cpufreq/ctl`, and finds no `/svc/start` | the start table's paths left unmarked, under which the session lists it |
@@ -912,8 +916,8 @@ steps.
    attributes but the addresses of the class `owner`; the tree's `bonds`
    file goes, `erx_bt_pair:bonds/0` lists the records, and a template
    or package that lists them names `inspect` beside `bluetooth`.
-8. **WiFi.** `wifi` becomes `svc wifi`, its known networks and
-   verdicts of the class `owner`. With the last path moved,
+8. **WiFi.** `wifi` becomes `svc wifi`, its known networks, verdicts,
+   `config`, `last_end`, `counts` and `keeper` of the class `owner`. With the last path moved,
    `served_by`, its checks and the service rows of
    `scoped_machine_path/1` are deleted.
 9. **`service`.** `status` prints a described service's record, and
@@ -1023,8 +1027,9 @@ steps.
 9. **`/proc/time` and `/svc/machine` stay.**
 10. **The holder of a service's tree reads what running it needs**, in
     every build: the class `owner` for Bluetooth's controller state,
-    versions, counters and `keeper`, and for WiFi's known networks and
-    each BSS's verdict; the hardware addresses stay `all`, read in a
+    versions, counters and `keeper`, and for WiFi's known networks,
+    each BSS's verdict, the configuration's last refusal, the last
+    join's end, the counts and `keeper`; the hardware addresses stay `all`, read in a
     release build only at the system shell
     ([The schema's `svc` branch](#the-schemas-svc-branch)).
 11. **Devices stay where they are.** `/dev/NAME/status`, which the
