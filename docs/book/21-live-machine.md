@@ -7,7 +7,8 @@
 > over the system domain's processes and the root service's trace
 > ring; the host link with `tools/erx load`, `watch`, `files` and
 > `web`; the code store; loading into the system domain over the host
-> link socket, over SSH and as the shell's `load -s`; booting a domain
+> link socket, over SSH and as the shell's `load -s`; a record that leaves out an attribute with no
+> value to give, never showing it as an error; booting a domain
 > from its release slice; the log service to the console; the report
 > filter; the crash record on the console, and `tools/erx debug` over it. Designed: tracing other domains and the frames between
 > them; the host link's inspect, trace, source and console commands;

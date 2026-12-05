@@ -309,6 +309,10 @@ Eshell V17.1.1 (type help(). for help)
   the address. The domain service starts the manifest's domains
   and creates others on request; domains message each other as Erlang
   nodes do.
+* On the development manifests a session's share spans every CPU, so its
+  programs may pin a thread to any CPU. A program can therefore load, and
+  on the Pi 4 heat, the whole board; Fiasco has no quota to stop it
+  (FD15 in [design-fiasco.md](docs/design-fiasco.md)).
 * erXos's own kernel has begun as host-built C17 cores (object store,
   capability table, budgets, page funnel). None of it boots yet.
 
@@ -318,7 +322,9 @@ Eshell V17.1.1 (type help(). for help)
   show processes and kernel objects; a value Fiasco cannot measure
   reads as unsupported or partial.
 * `erx:inspect(Path, Options)` reads an inspection path with a wait of the
-  caller's own. Every session sees each CPU's record at `/proc/cpus/N`,
+  caller's own. A record leaves out an attribute that has no value to
+  give, such as a Wi-Fi radio's reason while it is up; it never shows one
+  as an error. Every session sees each CPU's record at `/proc/cpus/N`,
   whose idle time and ready threads read unsupported on Fiasco, and the
   clock's state at `/proc/time/status`: unset, boot, approximate or set,
   and `/proc/time` shows who set it.
@@ -354,6 +360,11 @@ Eshell V17.1.1 (type help(). for help)
 
 **Shell and commands**
 
+* At boot the console line holds no shell until root's session takes it:
+  it shows the slogan and `starting root's session`, and bytes typed before
+  then are dropped. Ctrl-G `s` opens the system domain's shell, which also
+  serves as the rescue when root's session cannot start and the login may
+  hold the system shell.
 * The console's shell is rc, written in Erlang, with job control. Its
   commands (`ls`, `cat`, `grep`, `ps`, `top`, `mount`, `dmesg`, `uname`,
   `ping`, `host` and others) are Erlang commands that follow FreeBSD's
@@ -373,9 +384,17 @@ Eshell V17.1.1 (type help(). for help)
   `erx_tty_link`) runs the line discipline `erx_tty` (cooked editing,
   signals for the foreground group, `termios` modes and timers, after
   FreeBSD's), a pure core with host tests; `erx_output` is not built.
-* Programs have pipes and a session process can start one. A program's
-  `kill` and `kill(pid, 0)` are answered by its handler, and a program
-  reaches only itself. The command shell runs a program of the session's
+* Programs have pipes and a session process can start one. A program
+  starts programs: `posix_spawn` and `posix_spawnp` hand a child its
+  descriptors (pipes, opens, `dup`s), a child starts only from a file of
+  the session's `/bin` that is a program with its execute bit set (an
+  Erlang command answers `ENOEXEC`, a file that may not run `EACCES`),
+  the argument list may hold 128 KiB (`ARG_MAX`), and `wait4`, `waitid`,
+  `kill` and the exit and signal reports of its children work, with
+  `SIGCHLD` ignored or `SA_NOCLDWAIT` reaping them. A program lists a
+  directory (`getdents64`), `/bin` included, and `/bin` is in every
+  program's table beside what its starter handed it. The programs suite
+  checks these on QEMU; `fork` and `exec` do not exist. The command shell runs a program of the session's
   `/bin` by name or as `/bin/NAME`, alone or in a pipeline with Erlang
   commands: its standard streams are pipes to the terminal and its
   neighbours, `$status` is its exit status or signal, and `Ctrl-C` ends
@@ -517,8 +536,15 @@ Eshell V17.1.1 (type help(). for help)
   list the nearby networks in FreeBSD's `ifconfig` columns. `/proc/wifi` shows
   the radio's state and counters, and `/proc/wifi/scan` shows each network with
   its verdict. A scan on the board finds 37 to 38 networks on 2.4 and 5 GHz in
-  3.7 to 4.6 seconds, and a second country code takes effect. No network is
-  joined: open networks, WPA2 and WPA3 are the next stages.
+  3.7 to 4.6 seconds, and a second country code takes effect.
+  The chip joins an open network at boot from `/etc/wifi/wpa_supplicant.conf`,
+  and joins again after the station leaves it and after the Wi-Fi domain is
+  killed. On the board this was tried on one open guest network: the
+  station joins and gets an address by DHCP, and the access point answers
+  ARP, but pings to the guest network's gateway get no answer, most likely
+  because the access point blocks the gateway from guests; traffic beyond
+  it is not shown. WPA2 and WPA3 have host tests over a stand-in chip and
+  are not tried on the board.
 
 **Display and input**
 

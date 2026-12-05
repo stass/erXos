@@ -7,7 +7,8 @@
 > steps and ERTS booting the system release; the domain service
 > starting the manifest's domains in boot order and restarting them
 > within their intensity; root's automatic session at the console in
-> a development build; the root service's watchdog, petted by
+> a development build, the console line holding no shell until that
+> session takes it, with `Ctrl-G` `s` for the system domain's shell; the root service's watchdog, petted by
 > `erx_watchdog`, and on the Pi 4 the code that arms the board's
 > hardware watchdog; one end path with a crash record on the console;
 > `reboot` and `halt`; seeding from the Pi 4's hardware random

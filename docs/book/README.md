@@ -1237,9 +1237,12 @@ POSIX.
 sub-space of its session and talks to one Erlang process, its handler;
 pipes in user space, made by the session's pipe server; programs in
 command-shell pipelines beside Erlang commands; files, `poll`, `dup`
-and `pipe`; a `kill` that reaches only the program itself; FreeBSD's
-signal and errno numbers. Designed: programs starting programs
-(`posix_spawn`, `wait`), executable files as images, catchable signals
+`pipe` and `getdents64`; `posix_spawn` with inherited descriptors,
+`wait4` and `waitid`, exit and signal reports, a 128 KiB `ARG_MAX`, the
+execute bit as the rule for starting a program, and `/bin` in every
+program's table; a `kill` that reaches the program and its children;
+FreeBSD's signal and errno numbers. Designed: executable files as images
+beyond the release's programs, catchable signals
 through vCPU upcalls, job control that pauses a program, terminal input
 and sockets for programs, toybox, the second tier, and the POSIX-lite
 personality as a whole.
@@ -1592,13 +1595,14 @@ a study in pure protocol cores.
 **Background needed.** Chapters 3 and 6 (state machines as pure cores),
 chapter 15 (drivers and devices), chapter 17 (the network stack).
 
-**Status.** Built as pure Erlang cores with host tests, driving no
-radio: the station's choice of a network, the join machine, the failure
-memory, `erx_wifi_keys`, the public half of SAE, the EAPOL-Key codec
-and the WPA key arithmetic. Designed: the SDIO host, the chip process
-and its firmware, the station's process, the key holder, SAE's three
-functions in `crypto`, the Transition Disable report, the `wlan0`
-medium and its tools. No WiFi driver runs on a board.
+**Status.** Built, with host tests over a stand-in chip: the SDIO host,
+the chip process, the station, a scan, and `/proc/wifi`; on the Pi 4 the
+scan and the join of an open network from `/etc/wifi/wpa_supplicant.conf`,
+at boot, after leaving it and after the WiFi domain is killed. Built with
+host tests and not tried on the board: WPA2 and WPA3, the key holder,
+the public half of SAE, the EAPOL-Key codec and the WPA key arithmetic.
+Designed: SAE's three functions in `crypto`, the Transition Disable
+report and the join words of `ifconfig wlan0`.
 
 1. **WiFi on the CYW43455.** What the chip offers, where its firmware is
    trusted and where it is not, and the driver's place beside the network

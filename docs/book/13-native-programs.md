@@ -4,11 +4,18 @@
 > in a sub-space of its session and talks to one Erlang process, its
 > handler. Pipes live in user space, made by the session's pipe server,
 > and programs join command-shell pipelines beside Erlang commands. A
-> program uses files, `poll`, `dup` and `pipe`. Its `kill` reaches only
-> itself, and only `SIGKILL` acts. It can leave a signal at its default
-> action or ignore it. Signal and errno numbers are FreeBSD's.
-> **Designed:** programs starting programs (`posix_spawn`, `wait`),
-> executable files as images, catchable signals, job control that
+> program uses files, `poll`, `dup`, `pipe` and `getdents64`. It starts
+> programs with `posix_spawn` and `posix_spawnp`, handing a child pipes,
+> opens and `dup`s, with an argument list of up to 128 KiB (`ARG_MAX`);
+> a child starts only from a program of the session's `/bin` whose
+> execute bit is set, and `/bin` is in every program's table. It waits
+> with `wait4` and `waitid` and receives its children's exit and signal
+> reports; the programs suite checks these on QEMU. Its `kill` reaches
+> itself and its children, and only `SIGKILL` acts. It can leave a signal
+> at its default action or ignore it. Signal and errno numbers are
+> FreeBSD's.
+> **Designed:** executable files as images beyond the release's programs,
+> catchable signals, job control that
 > pauses a program, terminal input and sockets for programs, toybox,
 > the second tier (`fork`, `exec`, shared libraries), and the
 > POSIX-lite personality as a whole.

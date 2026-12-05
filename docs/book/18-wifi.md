@@ -14,15 +14,18 @@
 > the country, `ifconfig wlan0 scan` and `list scan` list 37 to 38
 > networks on 2.4 and 5 GHz in 3.7 to 4.6 seconds, `/proc/wifi` and
 > `/proc/wifi/scan` show the radio and each network's verdict, and a
-> second country code takes effect. Built as pure Erlang cores with host tests, driving no
-> radio: the station's choice of a network, its join machine, its
-> failure memory, the request module `erx_wifi_keys`, the public half
-> of the WPA3 SAE exchange, the EAPOL-Key codec and the WPA key
-> arithmetic. Designed: joining, the key holder, SAE's three functions
-> in OTP's `crypto`, the Transition Disable report,
-> `wpa_supplicant.conf`, `wlankey` and the join words of
-> `ifconfig wlan0`. No WiFi
-> network is joined on a board.
+> second country code takes effect. The join is built and tried on the
+> board for an open network: the station reads
+> `/etc/wifi/wpa_supplicant.conf`, joins at boot, and joins again after
+> it leaves the network and after the WiFi domain is killed. On one open
+> guest network the station gets its address by DHCP and the access point
+> answers ARP, but pings to the gateway get no answer, most likely
+> because the access point blocks the gateway from guests; traffic beyond
+> it is not shown. Built with host tests over the stand-in chip, and not
+> tried on the board: WPA2 and WPA3, the key holder, the public half of
+> the WPA3 SAE exchange, the EAPOL-Key codec and the WPA key arithmetic.
+> Designed: SAE's three functions in OTP's `crypto`, the Transition
+> Disable report, `wlankey` and the join words of `ifconfig wlan0`.
 
 **Background needed.** [Chapter 3](03-erlang.md): processes, NIFs and
 supervisors. [Chapter 6](06-construction.md), section 6.3: state

@@ -7,7 +7,9 @@
 > programs; `within`, which starts a native program with read-only
 > grants of the paths it names alone; the line discipline `erx_tty`, a pure core with host
 > tests, run by each session tty's terminal relay; the console's lines
-> and `Ctrl-G` menu, which connects to a session or starts one; the
+> and `Ctrl-G` menu, which connects to a session or starts one and whose
+> `s` opens the system domain's shell (a console line holds no shell
+> until root's session takes it); the
 > start table with its settings in `/data/etc/rc.conf`, and `service`;
 > root's SSH login to `rc` in development builds; the session's side of
 > the SSH domain's line. Designed:
