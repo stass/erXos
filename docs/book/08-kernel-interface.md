@@ -1086,7 +1086,9 @@ A hostile domain could:
   and up to one wake, and nothing bounds the rate;
 * spin every thread it can create; at the app band's priority, below
   every configured domain's, it gets only what they leave of each CPU
-  it runs on, and no domain is guaranteed any share of CPU time;
+  it runs on, and no domain is guaranteed any share of CPU time; on
+  a Raspberry Pi 4, threads spinning on every core can heat the board
+  until its firmware lowers the clock, which slows every domain;
 * send requests and take faults as fast as its threads can, delaying
   every other domain's setup on the root service's one thread;
 * commit pages past its budget's limit, since budgets refuse nothing

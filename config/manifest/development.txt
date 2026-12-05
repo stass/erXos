@@ -36,8 +36,8 @@ share users
   ceiling 31
   flags none
 # A session's share spans every CPU, so a program's sched_setaffinity reaches each of
-# them (docs/design-runtime.md, "Affinity"); its capacity, under one CPU, still makes a
-# run of one seat at CPU 0, where every thread nothing pins sits.
+# them (docs/design-runtime.md, "Affinity"); its rate, 9 ms in every 10 ms, makes a run
+# of one seat at CPU 0, where every thread nothing pins sits.
 share session
   quota_ns 9000000
   period_ns 10000000

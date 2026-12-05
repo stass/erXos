@@ -10,9 +10,10 @@ require_relative '../../tools/lib/erx/manifest_frontend'
 # thread within its domain's CPU set and is refused outside it (docs/design-runtime.md,
 # "Affinity"), and a session's programs run in its domain, so a session whose grant held
 # one CPU refused every pin to another: erx_peer_bench's posix run stopped at its first
-# cross-CPU cell with "a thread could not be pinned". The set widens nothing else: the
-# share's capacity, under one CPU, still gives a run of one seat, so an unpinned thread
-# sits on CPU 0 as before.
+# cross-CPU cell with "a thread could not be pinned". The set is also what the session's
+# ERTS reports as logical_processors, so that counts every CPU; its schedulers follow the
+# share's run instead, which its rate, 9 ms in every 10 ms, keeps at one seat, so an
+# unpinned thread sits on CPU 0.
 class SessionCpusTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
 
@@ -20,8 +21,9 @@ class SessionCpusTest < Minitest::Test
     %w[qemu-virt raspi4b].each do |name|
       platform = Erx::Platform.load(root: ROOT, name: name)
       records = Erx::Manifest::Frontend.read(platform.manifest_source(ROOT)).records
-      limits = named(records, 'limits', records.fetch('session').find { |row| row.name == 'system' }.reference('limits'))
-      share = named(records, 'share', limits.reference('grant'))
+      session = named(records, 'session', 'system')
+      limits = referenced(records, 'limits', session.reference('limits'))
+      share = referenced(records, 'share', limits.reference('grant'))
       cpus = platform.record.fetch('cpuset')
       assert_equal cpus, share.decimal('cpuset') & cpus, "#{name}: root's session's share #{share.name} leaves out CPUs"
     end
@@ -29,8 +31,15 @@ class SessionCpusTest < Minitest::Test
 
   private
 
+  # The record of kind with the name, or a failure naming what is missing.
+  def named(records, kind, name)
+    records.fetch(kind, []).find { |row| row.name == name } or flunk("no #{kind} #{name}")
+  end
+
   # The record of kind a reference such as @limits.session names.
-  def named(records, kind, reference)
-    records.fetch(kind).find { |row| "@#{kind}.#{row.name}" == reference } or flunk("no #{reference}")
+  def referenced(records, kind, reference)
+    prefix = "@#{kind}."
+    flunk("#{reference} is not a reference to a #{kind}") unless reference.start_with?(prefix)
+    named(records, kind, reference.delete_prefix(prefix))
   end
 end

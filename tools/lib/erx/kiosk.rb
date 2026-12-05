@@ -126,8 +126,8 @@ module Erx
   # BAND_WINDOW_MS and keeps the most, alone; then starts one session of spinner through
   # the start tree's ctl, as `service spinner onestart` does, which binds a looping process
   # to every normal scheduler it has, waits for its line in the kernel log, and counts
-  # again beside it. Both sessions' grants name the session share's one CPU, so every
-  # scheduler of both runs on it, and the work beside the app must be at least nine tenths
+  # again beside it. Both sessions' grants make the session share's run of one seat, so
+  # every scheduler of both runs on CPU 0, and the work beside the app must be at least nine tenths
   # of the work alone (Kiosk.check_band). Seeded, by hand in the tree, a rebuilt image that
   # must fail the cells (Run#band boots them alone): erx_dom_plan_app_session keeping the
   # template's band, after which each of the app's schedulers takes its quantum in turn

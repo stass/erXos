@@ -199,8 +199,10 @@ because every read of a package is uncached
   are designed ([design-app-trees.md](design-app-trees.md)) and not
   built ([todo-apps.md](todo-apps.md)).
 * App sessions take the `limits session` record's CPU grant, the
-  `session` share, whose CPU set is CPU 0 alone
-  (`config/manifest/development.txt:38-44`, `:135-139`).
+  `session` share, whose CPU set is every CPU of the board and whose
+  rate, 9 ms in every 10 ms (900 mcpu), makes a run of one seat at
+  CPU 0
+  (`config/manifest/development.txt:38-51`, `:148-163`).
 * Every Raspberry Pi 4 image uses 1 GB of RAM (`TOTAL_MEM_MIB`,
   `tools/lib/erx/boot_partition.rb:111-115`).
 * A package whose license is not permissive enters only a local test
@@ -213,7 +215,7 @@ The lab trial's edits are none of this design. Each is replaced:
 | --- | --- |
 | the app template's runtime switched to BeamAsm | the runtime question, [OD2](#open-decisions) |
 | a session's `/tmp` raised to 64 MiB for the kernel and unit files | nothing: the kernels are read from `/app`, snapshots go to `/data` |
-| `limits session` granted `@share.users` | layout A needs one scheduler per domain; the CPU set is [OD8](#open-decisions) |
+| `limits session` granted `@share.users` | layout A needs one scheduler per domain, which the `session` share gives |
 | the `apps` row's memory and `root_memory` raised by hand | the declaration's `memory`, carved from `users` ([OD4](#open-decisions)) |
 | the Pi's RAM above 1 GiB in its platform record and builders | [OD6](#open-decisions) |
 | the card builder's `own_apps?` change | run-time install on a builder's own card |
@@ -635,7 +637,7 @@ Flags carry no authority.
 | a tree with `status`, `ctl` and files | `serves svc` | [design-app-trees.md](design-app-trees.md) | no ([todo-apps.md](todo-apps.md)) |
 | `service NAME CMD` | writes `CMD ...` to the app's `ctl` | [design-app-trees.md](design-app-trees.md#what-the-commands-show) | no: it lands with the first app whose tree has a `ctl`, which this is |
 | BeamAsm | none today | [OD2](#open-decisions) | no |
-| schedulers | layout A: one per domain, which any session has; layout B: two or more online in one node | the `limits session` record's share ([OD8](#open-decisions)) | yes |
+| schedulers | layout A: one per domain, which any session has; layout B: two or more online in one node | the `limits session` record's share | yes |
 | the Pi's RAM | 4 GB in use | [OD6](#open-decisions) | no |
 | installing at run time (the Pi) | `cp NAME.app /apps/` | [design-packaging.md](design-packaging.md#installing-updating-and-removing) | no: track A's part 3, after 0.2 |
 
@@ -710,12 +712,16 @@ together, an estimate the QEMU cells replace with measurements:
 A start that `users` cannot hold is refused with `no_memory`, and
 `/proc/svc` says so ([design-app-model.md](design-app-model.md#slices)).
 
-**CPU.** App sessions take the `session` share, CPU 0 alone on the
-development manifests, so in layout A both nodes run on CPU 0 and each
-machine runs at about half speed while the other is busy; layout B on
-that share has one scheduler for both. Neither is wrong, only slow; the
-status file shows `schedulers_online`, and [OD8](#open-decisions) is
-whether app sessions get more CPUs.
+**CPU.** App sessions take the `session` share. On the development
+manifests its CPU set is every CPU of the board, so ERTS's
+`logical_processors` counts them all and a program's
+`sched_setaffinity` may pin a thread to any of them
+([design-runtime.md](design-runtime.md#cpus-and-threads)); its rate,
+9 ms in every 10 ms (900 mcpu), makes a run of one seat, so each
+session's ERTS starts one scheduler, at CPU 0. In layout A both nodes
+therefore run on CPU 0 and each machine runs at about half speed
+while the other is busy; layout B on that share has one scheduler for both. Neither is
+wrong, only slow, and the status file shows `schedulers_online`.
 
 ## Costs
 
@@ -983,10 +989,6 @@ shared over 9p; `exec` over vsock, which needs kwtty in each guest.
   entry that runs the display's terminal over a byte stream rather than
   a tty; later, after the tree. The other way, a streaming file in
   `erx_svc` with a `cu`-like command, adds mechanism to every app tree.
-* **OD8. CPUs for app sessions.** App sessions run on the `session`
-  share, CPU 0 alone on the development manifests, so two machines share
-  one CPU. Recommended: give that share every CPU, as the `users` share
-  has, on the development manifests; the demo works either way.
 
 ## References
 
