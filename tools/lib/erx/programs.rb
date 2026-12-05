@@ -99,7 +99,8 @@ module Erx
 #   a two-program pipeline, and as a child it kills, and waits for each; by posix_spawnp of
 #   its bare name, found in /bin, with its output on a file an addopen creates and
 #   truncates and an addclose of a descriptor it holds; and it is refused /bin/ls, an
-#   Erlang command, with ENOEXEC and a file that may not run with EACCES, and it ends
+#   Erlang command, with ENOEXEC and a file that may not run with EACCES; it starts itself
+#   with a 100 KiB argument, a request liberx streams past its ring; and it ends
 #   with 0 (docs/design-programs.md, "Starting a program").
   # The shell then answers node() again.
   #

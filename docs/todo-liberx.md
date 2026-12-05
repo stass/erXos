@@ -5,6 +5,18 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Major initiatives
 
+* [Medium] liberx program layer, `test/host/prog_fd_test.rb`: no host test sets up a start with a
+  file, directory or dup descriptor (`erx_prog_fd_setup`, `fd_setup_dup`), so a single-pass set-up
+  that meets a dup below its target, or a dup that takes no reference and clunks its open twice,
+  passes every host test; the programs suite's spawn case is the only check. Add start frames with
+  each kind and a dup below and above its target, check `F_GETFL` and that the last close sends one
+  clunk, and seed the single-pass fault.
+* [Medium] programs protocol, `abi/protocols/prog.txt` (`open`, no `unique` in a start): a start
+  naming one open in two `file` or `dir` descriptors gets two file objects in liberx, each of which
+  clunks the open at its last close; after the first, the handler may give the number to a new
+  open, which the second close then clunks. It needs a handler bug, but answers wrong rather than
+  failing: make an open unique within a start's descriptors (the handler passes a repeated one as a
+  `dup`).
 * [Medium] boot page, `tools/fuzz/boot_build_fuzz.c`: the builder target declares only uncapped
   grants, so the capped branch of `erx_grant_rate_mcpu` is never fuzzed, `request_t`'s
   `capacity_mcpu` reaches nothing on the page, and nothing asserts that every page the builder

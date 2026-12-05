@@ -244,6 +244,8 @@ file_of_open(uint16_t open, uint16_t access)
 		[ERX_PROG_ACCESS_WRITE] = O_WRONLY,
 		[ERX_PROG_ACCESS_READ_WRITE] = O_RDWR,
 	};
+	_Static_assert(sizeof(modes) / sizeof(modes[0]) == ERX_PROG_ACCESS_READ_WRITE + 1,
+	    "the check holds access to the three modes");
 	erx_prog_file_t *file;
 
 	if ((file = erx_prog_pages_take(sizeof(*file))) == NULL)
@@ -321,14 +323,12 @@ fd_setup_dup(const erx_prog_fd_entry_t *entry)
 	erx_prog_obj_t *obj;
 	bool ok;
 
-	table_take();
-	obj = slots[entry->descriptor.u.dup.dup_target].obj;
-	ok = obj != NULL && slots[entry->fd].obj == NULL;
-	if (ok) {
-		obj_hold(obj);
-		slots[entry->fd] = (erx_prog_slot_t){ .obj = obj };
-	}
-	(void)pthread_mutex_unlock(&table_lock);
+	/* The executor sets the table up alone, so the target stays put between the two locks. */
+	obj = erx_prog_fd_get(entry->descriptor.u.dup.dup_target);
+	if (obj == NULL)
+		return (ERX_EINVAL);
+	ok = fd_install(entry->fd, obj);
+	erx_prog_obj_put(obj);
 	return (ok ? ERX_OK : ERX_EINVAL);
 }
 

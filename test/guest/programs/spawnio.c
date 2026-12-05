@@ -21,7 +21,10 @@
  *   without close-on-exec closed by another;
  * - /bin/ls, an Erlang command, which a program cannot start: ENOEXEC;
  * - the output file, which has no execute bit and lies on no entry that
- *   allows execution: EACCES.
+ *   allows execution: EACCES;
+ * - big, with one argument of BIG bytes, a request larger than the
+ *   channel's ring, which liberx streams: the child finds the argument
+ *   whole and exits 0.
  *
  * Every pipe is close-on-exec, so a child holds only the ends its file
  * actions dup2 onto its descriptors, and a reader sees its end of file.
@@ -47,6 +50,8 @@
 #define	STALE		"stale contents, longer than the line\n"
 #define	LINE		"hi\n"
 #define	LINE_LEN	(sizeof(LINE) - 1)
+/* big's argument: 100 KiB, past the 16 KiB lane and within ARG_MAX. */
+#define	BIG		(100 * 1024)
 
 extern char **environ;
 
@@ -150,6 +155,29 @@ spawnp_into_file(void)
 	return (WEXITSTATUS(status) == ECHO_STATUS ? 0 : 120 + WEXITSTATUS(status));
 }
 static int exited_zero(int s) { return (WIFEXITED(s) && WEXITSTATUS(s) == 0); }
+
+/* Starts self in mode big with an argument of BIG bytes: whether it exits 0. */
+static int
+spawn_big(void)
+{
+	static char arg[BIG + 1];
+	char *argv[] = { "spawnio", "big", arg, NULL };
+	pid_t pid;
+
+	memset(arg, 'x', BIG);
+	return (posix_spawn(&pid, self, NULL, NULL, argv, environ) == 0 && waited(pid, exited_zero));
+}
+
+/* Whether arg is big's: BIG bytes, each 'x'. */
+static int
+is_big(const char *arg)
+{
+	size_t n;
+
+	for (n = 0; arg[n] == 'x'; n++)
+		;
+	return (n == BIG && arg[n] == '\0');
+}
 static int killed(int s) { return (WIFSIGNALED(s) && WTERMSIG(s) == SIGKILL); }
 
 static int
@@ -200,6 +228,10 @@ parent(void)
 	/* 10: a file that may not run. */
 	if (refused(OUT) != EACCES)
 		return (10);
+
+	/* 11: a request past the ring, streamed. */
+	if (!spawn_big())
+		return (11);
 	return (0);
 }
 
@@ -209,6 +241,8 @@ main(int argc, char **argv)
 	char buf[64];
 	ssize_t n;
 
+	if (argc == 3 && strcmp(argv[1], "big") == 0)
+		return (is_big(argv[2]) ? 0 : 105);
 	if (argc != 2)
 		return (100);
 	if (strcmp(argv[1], "echo") == 0) {

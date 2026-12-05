@@ -31,7 +31,7 @@ class ProgFileTest < Minitest::Test
   FD = 'liberx/program/fd.c'
   FILE_C = 'liberx/program/file.c'
   DATA = 'liberx/program/data.c'
-  SOURCES = [FD, 'liberx/program/fd_plan.c', FILE_C, DATA, 'liberx/program/wake.c', 'liberx/program/pages.c', 'liberx/erx_profile.c',
+  SOURCES = [FD, 'liberx/program/fd_plan.c', FILE_C, 'liberx/program/dirent.c', DATA, 'liberx/program/wake.c', 'liberx/program/pages.c', 'liberx/erx_profile.c',
              'liberx/erx_etf.c', 'kernel/crypto/blake3/blake3.c', 'kernel/crypto/blake3/blake3_portable.c',
              'build/gen/liberx/generated/prog_profile.c', 'test/fixtures/prog_file_driver.c'].freeze
   FLAGS = ['-std=c17', '-Wall', '-Wextra', '-Werror', '-pedantic', '-O1', '-g', '-pthread'].freeze
@@ -309,7 +309,7 @@ class ProgFileTest < Minitest::Test
       ['lseek, pread, pwrite and fstat of a file', FILE_C, '.tv_sec = has ? time.seconds : 0', '.tv_sec = time.seconds'],
     'a slot taken is not marked taken' => ['two threads take turns at one data slot', DATA, "\ttaken |= UINT32_C(1) << slot;\n", ''],
     'a read answer past its count is copied' =>
-      ['a read answer past its count is EIO', FILE_C, "if (answer->u.ok.io_done > count)\n", "if (false)\n"],
+      ['a read answer past its count is EIO', FILE_C, "\tif (answer->u.ok.io_done > count)\n\t\treturn (-EIO);\n", "\tif (false)\n\t\treturn (-EIO);\n"],
     'the umask is not applied' =>
       ['flags as 9P2000.L values and the mode less the umask', FILE_C, 'mode & ~(mode_t)umask & 07777', 'mode & ~(mode_t)(umask & 0) & 07777'],
     'a part moves one entry of a vector, a request for each' =>

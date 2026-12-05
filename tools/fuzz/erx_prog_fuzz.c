@@ -283,7 +283,7 @@ env_bytes(erx_prog_env_iter_t it)
 /*
  * The fd of the first descriptor liberx cannot set up, or -1 when every one
  * is null, a pipe's read or write end, a file's or a directory's open, a dup
- * or a mem range, at most one of them, the kinds startup.h names.
+ * or a mem range, of which a start has at most one, the kinds startup.h names.
  */
 static int
 first_unsupported_fd(erx_prog_fds_iter_t it)
