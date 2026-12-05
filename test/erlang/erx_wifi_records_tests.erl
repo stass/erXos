@@ -263,17 +263,19 @@ the_configuration_s_refusal_test() ->
 
 %% The known networks while the names are unavailable: the configuration's blocks, one
 %% record each by SSID with its priority, an SSID's bytes as the file gave them, known at
-%% least by a block, its secrets and mark unavailable, never made up; with no view the
-%% listing is partial. The path is the machine-wide scope's alone.
+%% least by a block, its secrets and mark unavailable, never made up; the listing is
+%% partial, since a network known only by a secret not held is missing from it, and so is
+%% one with no view. The path is the machine-wide scope's alone.
 the_known_networks_test() ->
     Block = fun(Priority) -> #{key_mgmt => [psk], ieee80211w => 1, priority => Priority, scan_ssid => 0} end,
     Ssid = <<"a/b", 0, 255>>,
-    {ok, Records} = erx_wifi_records:networks(station(#{blocks => #{<<"home">> => Block(5), Ssid => Block(-1)}}), 0),
+    {partial, Records} = erx_wifi_records:networks(station(#{blocks => #{<<"home">> => Block(5), Ssid => Block(-1)}}), 0),
     ?assertEqual(lists:sort([Ssid, <<"home">>]), [Id || #{id := Id} <- Records]),
     ?assertEqual(#{ssid => {ok, <<"home">>}, known => {partial, block}, priority => {ok, 5},
                    secrets => {error, unavailable}, sae_only => {error, unavailable}, hold => {error, unset}},
                  network_attrs(<<"home">>, Records)),
-    {ok, Held} = erx_wifi_records:networks(station(#{secret_holds => #{<<"lab">> => 5_000}}), 1_000),
+    {partial, Held} = erx_wifi_records:networks(station(#{secret_holds => #{<<"lab">> => 5_000}}), 1_000),
+    ?assertEqual({partial, []}, erx_wifi_records:networks(station(#{}), 0)),
     ?assertEqual(#{ssid => {ok, <<"lab">>}, known => {partial, secret}, priority => {error, unset},
                    secrets => {error, unavailable}, sae_only => {error, unavailable}, hold => {ok, 4}},
                  network_attrs(<<"lab">>, Held)),

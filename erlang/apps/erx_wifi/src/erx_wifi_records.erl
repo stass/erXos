@@ -129,13 +129,18 @@ scan(_Missed) ->
 
 -doc """
 The records of the known networks in the station's view Station at Now, a time of the
-station's clock, by SSID; with no view, none, and the listing partial.
+station's clock, by SSID; with no view, none, and the listing partial. While the
+holder's names are unavailable the listing is partial too, since a network known only
+by a secret the station does not hold is missing from it.
 """.
 -spec networks(answer(erx_wifi_station:view()), integer()) -> {ok | partial, [erx_schema:record()]}.
 networks({ok, #{blocks := Blocks, names := Names, secret_holds := Holds} = View}, Now) ->
-    {ok, [network(Ssid, View, Now) || Ssid <- known_ssids(Blocks, Names, Holds)]};
+    {listing(Names), [network(Ssid, View, Now) || Ssid <- known_ssids(Blocks, Names, Holds)]};
 networks(_Missed, _Now) ->
     {partial, []}.
+
+listing({ok, _Entries}) -> ok;
+listing(unavailable) -> partial.
 
 %% The known SSIDs, sorted: each a block or the names list; while the names are
 %% unavailable, also each whose secret is held, since only a join with a secret holds one.
