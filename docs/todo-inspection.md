@@ -47,10 +47,11 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 * [Medium] inspection, an agent without a served path's collector (`erx_inspect_agent.erl` answer/2): an agent
   whose runtime has no collector for its served path answers the whole record `{error, unsupported}`, where
   design-live.md says each attribute reads `{error, unavailable}`.
-* [Low] inspection, `erx_bt_records` (`erlang/apps/erx_bt/src/erx_bt_records.erl` entries/1): a bond store
-  that misses its wait answers `{error, unavailable}`, which `erx_inspect_worker:check/3` does not take, so
-  `/proc/bt/bonds` reads as an agent's malformed answer (`{error, invalid}`) instead of an unknown listing.
-  Answer as `erx_wifi_records` does: the listing partial and empty, a bond `{error, failed}`.
+* [Low] inspection, `erx_bt_records` (`erlang/apps/erx_bt/src/erx_bt_records.erl`): a bond store
+  that misses its wait answers a bond's record `{error, unavailable}`, which `erx_inspect_worker:check/3` does
+  not take, so `/proc/bt/bonds/ID` reads as an agent's malformed answer (`{error, invalid}` in each
+  attribute); the listing already reads partial and empty. Answer a bond `{error, failed}`, as
+  `erx_wifi_records` does.
 * [Medium] tracing, `erx:trace/1` outside the system domain (`erlang/apps/erx/src/erx.erl`, `-define(TRACE_SCOPE, all)`;
   `erlang/apps/erx/src/erx_trace.erl`, `domains/0` and `domain_of/1`): the trace scope is the constant `all` and
   the traceable domains the constant `[?SYSTEM_DOMAIN]`, on the premise that every shell runs in the system

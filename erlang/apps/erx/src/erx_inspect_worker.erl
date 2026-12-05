@@ -9,7 +9,7 @@ runtime knows through erx_inspector's core and asks other domains' agents
 (erx_inspect_agent) for what only their runtimes know, then sends the one
 answer and exits. A top-level path the schema marks as served by a
 configured domain (erx_schema:served_by/1) it asks of that domain's living
-incarnation alone, every query of it, a record or a listing's entries
+incarnation alone, a record or a listing's entries alike
 (served_query/3); on a machine whose boot manifest configures
 no domain of that name, the path and every path below it name nothing
 (absent/2).
@@ -279,6 +279,8 @@ present(Query, #{scope := Scope, self := Self} = Context) ->
         {{root_object, Domain, Object}, {inspect, _Path, _Options}} -> root_object(Domain, Object, Context);
         {local, {inspect, [domains, Self], _Options}} -> domain_record(Self, Context);
         {local, {inspect, _Path, Options}} -> erx_inspector:inspect(Path, Scope, Options);
+        %% Only a served path's listing is an agent's to give: the other routes
+        %% name a record, no listing, whose entries the core answers.
         {_Route, {entries, _Path}} -> erx_inspector:entries(Path, Scope)
     end.
 
@@ -354,8 +356,8 @@ role_child(_Role, _Rest) -> named.
 %%   from D's agent (remote/3);
 %% * {root_object, D, Object}: a domain's group or budget, the root's
 %%   objects, collected here (root_object/3);
-%% * {served, Name}: a path the configured domain Name serves, every query of
-%%   it, a record or a listing's entries, from the agent
+%% * {served, Name}: a path the configured domain Name serves, its record or
+%%   a listing's entries, from the agent
 %%   of its living incarnation (served_query/3), on a machine where it is not
 %%   absent (absent/2, decided before any route);
 %% * local: every other path, and every path outside the scope, by the core.
@@ -399,14 +401,15 @@ remote({inspect, Path, _Options} = Query, Domain, #{domains := Domains, known :=
         false -> {error, scope};
         {Domain, ended, _Service} -> {error, scope};
         {Domain, none, Service} -> standin(Path, {Domain, Service}, unknown, Context);
-        {Domain, Agent, Service} -> agents(Query, Agent, {Domain, Service}, Context)
+        {Domain, Agent, Service} -> asked_of(Query, Agent, {Domain, Service}, Context)
     end.
 
 %% The answer to Query, a record or a listing's entries below a path the
 %% configured domain Name serves, from the agent of its living incarnation
 %% (docs/design-live.md, "A path a configured domain serves"): every query
-%% of a served path comes here, so none is answered by this runtime's core,
-%% which has no collector for it. That incarnation is found in the whole
+%% that collects a served path comes here, so none is answered by this
+%% runtime's core, which has no collector for it; a literals query collects
+%% nothing and is decided from the schema (exists/2). That incarnation is found in the whole
 %% machine's view whatever the scope, since the path's visibility has
 %% already decided that the reader reaches it; a domain of that name
 %% started on request or as a session is never asked. With no living
@@ -418,18 +421,29 @@ served_query(Query, Name, #{machine := Machine} = Context) ->
         unknown -> unanswered(Query, {none, served}, unknown, Context);
         none -> unanswered(Query, {none, served}, {error, unavailable}, Context);
         {Domain, none} -> unanswered(Query, {Domain, served}, unknown, Context);
-        {Domain, Agent} -> agents(Query, Agent, {Domain, served}, Context)
+        {Domain, Agent} -> asked_of(Query, Agent, {Domain, served}, Context)
     end.
 
 %% Query asked of Agent, the agent of the domain Of names, and its answer as
-%% the worker takes it (check/3); of a record's options only the offset
-%% goes to the agent.
-agents(Query, Agent, {Domain, _Service} = Of, Context) ->
-    Asked = case Query of
-                {inspect, Path, Options} -> {inspect, Path, maps:with([offset], Options)};
-                {entries, _Path} -> Query
-            end,
-    asked(Query, Of, checked(Asked, Domain, ask(Agent, Domain, Asked, Context)), Context).
+%% the worker takes it. A record is checked whole (check/3), only its offset
+%% among its options asked. A listing's entries are taken into the page one
+%% by one (entries_taken/5), each as the scope sees it before the page
+%% measures it, as a domain's processes are (merge/4); an answer not taken
+%% whole, an error and a missed wait leave it partial with no entry known.
+asked_of({inspect, Path, Options}, Agent, {Domain, _Service} = Of, Context) ->
+    Asked = {inspect, Path, maps:with([offset], Options)},
+    asked(Asked, Of, checked(Asked, Domain, ask(Agent, Domain, Asked, Context)), Context);
+asked_of({entries, Listing} = Query, Agent, {Domain, _Service} = Of, Context) ->
+    Seen = fun(Record) -> of_scoped(given(Record, Of), Of, Context) end,
+    case ask(Agent, Domain, Query, Context) of
+        {answer, Answer} ->
+            case entries_taken(Listing, Domain, Answer, Seen, erx_inspector:page()) of
+                {ok, Status, Page} -> erx_inspector:page_entries(Page, Status);
+                invalid -> unanswered(Query, Of, {error, invalid}, Context)
+            end;
+        {timeout, Status} ->
+            unanswered(Query, Of, Status, Context)
+    end.
 
 %% The living incarnation of the configured domain Name in the view, with its
 %% agent or none; a configured row runs one domain at a time.
@@ -441,13 +455,10 @@ serving(Name, {ok, #{domains := View}}) ->
 serving(_Name, unavailable) ->
     unknown.
 
-%% An agent's answer to Query of Of, a domain and the service's report of it,
-%% or `served` for a path the domain serves: a record, or a listing's
-%% entries, each as the scope sees it.
+%% An agent's record of Path for Of, a domain and the service's report of it,
+%% or `served` for a path the domain serves, as the scope sees it.
 asked({inspect, _Path, _Options}, Of, {answer, {ok, Record}}, Context) ->
     {ok, of_scoped(given(Record, Of), Of, Context)};
-asked({entries, _Path}, Of, {answer, {Status, Records}}, Context) when Status =:= ok; Status =:= partial ->
-    {Status, [of_scoped(given(Record, Of), Of, Context) || Record <- Records]};
 asked(_Query, _Of, {answer, {error, Reason}}, _Context) when Reason =:= scope; Reason =:= unsupported ->
     {error, Reason};
 asked(Query, Of, {answer, {error, failed}}, Context) ->

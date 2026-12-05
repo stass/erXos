@@ -2560,16 +2560,16 @@ memory and work, charged to it.
     record holds for the living incarnation of the configured domain
     of that name, which the inspect view marks as configured, so a
     domain started on request or a session that took the same name
-    is never asked. The route is decided once for every query of the
-    path, its record and a listing's entries alike, so the system
-    domain's own runtime, which holds no collector for a served path,
-    answers none of them. It finds that incarnation in the whole machine's
+    is never asked. The route is decided once for every query that
+    collects the path, its record and a listing's entries alike, so the
+    system domain's own runtime, which holds no collector for a served
+    path, answers none of them; its literals come from the schema. It finds that incarnation in the whole machine's
     view whatever the reader's scope, since the path's own visibility
     has already decided whether the reader reaches it. It asks and
     checks the answer as for a domain's own record (The wait, What the
     inspector believes): the path asked, or for a listing each entry's
-    path one segment below it; the kind and id the schema
-    gives it; only `runtime`'s attributes; and every `proc_id()` of
+    path one segment below it, as the reader's scope sees it; the kind and
+    id the schema gives it; only `runtime`'s attributes; and every `proc_id()` of
     another domain than the one asked dropped. A listing whose agent
     does not answer, or whose answer is not taken, is partial with no
     entry known.

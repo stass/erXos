@@ -466,14 +466,18 @@ a_served_paths_answer_names_its_incarnation_test() ->
 %% A BSS of the listing /proc/wifi/scan as an agent gives it.
 bss_record(Address) ->
     #{schema => erx_schema:schema(), path => [wifi, scan, Address], kind => wifi_bss, id => Address,
-      attrs => #{bssid => {runtime, {ok, Address}}, ssid => {runtime, {ok, <<"lab">>}}}, children => []}.
+      attrs => #{bssid => {runtime, {ok, Address}}, ssid => {runtime, {ok, <<"lab">>}},
+                 verdict => {runtime, {ok, <<"unknown">>}}}, children => []}.
 
 %% Domain D, the configured domain wifi, as the domain service's view gives it.
 wifi(D, Agent) ->
     {D, Agent, #{name => <<"wifi">>, principal => 1, state => running, configured => true}}.
 
 scan_entries(Agent) ->
-    erx_inspect_worker:call({entries, [wifi, scan]}, all, options([wifi(?D, Agent)], [<<"wifi">>])).
+    scan_entries(Agent, all).
+
+scan_entries(Agent, Scope) ->
+    erx_inspect_worker:call({entries, [wifi, scan]}, Scope, options([wifi(?D, Agent)], [<<"wifi">>])).
 
 %% Every query of a served path goes to the serving agent, a listing's entries as
 %% a record does: this runtime has no collector for /proc/wifi/scan (erx_wifi_records
@@ -486,6 +490,17 @@ a_served_listings_entries_are_the_agents_test() ->
     ?assertEqual([[wifi, scan, A] || A <- Addresses], [Path || #{path := Path} <- Records]),
     ?assertEqual([{runtime, {ok, <<"lab">>}}, {runtime, {ok, <<"lab">>}}],
                  [maps:get(ssid, Attrs) || #{attrs := Attrs} <- Records]).
+
+%% A served listing's entries are each as the reader's scope sees it, as an
+%% inspect of the entry would be: a principal's session reads each BSS without
+%% its verdict, which is visible to scope all alone.
+a_served_listings_entries_are_scoped_test() ->
+    Own = agent(?D, fun({entries, [wifi, scan]}) -> {ok, [bss_record(<<"02:00:00:00:00:01">>)]} end),
+    {ok, [#{attrs := Attrs}]} = scan_entries(Own, {principal, 1}),
+    ?assert(maps:is_key(ssid, Attrs)),
+    ?assertNot(maps:is_key(verdict, Attrs)),
+    {ok, [#{attrs := All}]} = scan_entries(Own),
+    ?assert(maps:is_key(verdict, All)).
 
 %% A served listing's entries are taken only when each is one entry below the
 %% listing asked; anything else, and an agent that does not answer, leaves the
