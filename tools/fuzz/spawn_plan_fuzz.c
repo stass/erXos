@@ -362,8 +362,9 @@ model_action(model_t *m, const spawn_case_t *c, size_t i)
 static int
 model_args(char *const *strings, size_t *bytes)
 {
+	/* Each string counts its bytes, its NUL and its pointer, as xargs budgets ARG_MAX. */
 	for (; *strings != NULL; strings++)
-		*bytes += strlen(*strings) + 1;
+		*bytes += strlen(*strings) + 1 + sizeof(char *);
 	return (*bytes > ERX_PROG_ARGS_MAX ? E2BIG : 0);
 }
 

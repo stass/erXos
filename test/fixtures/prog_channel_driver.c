@@ -28,9 +28,21 @@
  *		again and sleeps, then the smaller one publishes its own, takes
  *		the room and leaves: the larger is still woken once the reader
  *		frees its room
- *   large	a frame whose record is larger than the ring is refused with
- *		ERX_ERANGE and writes nothing; one that fills the ring exactly
- *		is written
+ *   large	a frame that fills the ring exactly is written whole; one byte
+ *		more, and one of ERX_PROG_FRAME_MAX, stream through the ring
+ *		and arrive whole, each byte put once; one past
+ *		ERX_PROG_FRAME_MAX is refused with ERX_ERANGE and writes nothing
+ *   defer	while a stream's record is open, another sender writes
+ *		nothing and sleeps; the stream's close wakes it, and its frame
+ *		arrives whole after the stream's
+ *   executor	the executor's send during a stream sends nothing and
+ *		answers ERX_EWOULDBLOCK; the stream's close wakes the
+ *		executor once, and its send then goes
+ *   step	the send's decision (erx_prog_send_next) over every input:
+ *		a sender other than the record's owner never puts while it
+ *		is open, the owner only puts parts and closes, a frame that
+ *		fits never streams and one that does not never goes whole,
+ *		and only a final put ends a send
  *   kill	erx_prog_kill sends {kill, Pid, Signal} on a slot and waits:
  *		a reply on another slot is refused, the reply on its slot
  *		is returned, an error negated, and a second one is refused
@@ -86,6 +98,7 @@
 #define HEADER		16	/* a frame record's header, as lane.h lays it out */
 #define WAIT_FRAME	5000
 #define TWO_FRAMES	300
+#define EXECUTOR_SLOT	5
 
 static pthread_mutex_t futex_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t futex_cond = PTHREAD_COND_INITIALIZER;
@@ -96,6 +109,9 @@ static _Thread_local unsigned wake_delay_us;
 
 static unsigned char *own_side, *peer_side;
 static erx_lane_reader_t session;
+/* The executor's wakes (erx_executor_wake), and the slot the last one named. */
+static _Atomic uint32_t executor_wakes;
+static _Atomic uint32_t executor_woken;
 static const char *running;
 
 int
@@ -132,6 +148,20 @@ erx_irq_trigger(uint64_t irq)
 {
 	(void)irq;
 	atomic_fetch_add(&rings, 1);
+	return (ERX_OK);
+}
+
+uint32_t
+erx_executor_slot(void)
+{
+	return (EXECUTOR_SLOT);
+}
+
+int
+erx_executor_wake(uint32_t slot)
+{
+	atomic_store(&executor_woken, slot);
+	atomic_fetch_add(&executor_wakes, 1);
 	return (ERX_OK);
 }
 
@@ -541,22 +571,181 @@ case_two(void)
 		fail("a frame past the senders' last");
 }
 
+static bool	record_ready(void);
+
+/* A streamed frame's bytes, at most ERX_PROG_FRAME_MAX + 1, built once by the sender before it sends. */
+typedef struct streamer {
+	unsigned	sender, seq;
+	size_t		len;
+	_Atomic int	status;
+	_Atomic bool	done;
+} streamer_t;
+
+static void *
+streamer_main(void *arg)
+{
+	streamer_t *const st = arg;
+	unsigned char *const frame = malloc(st->len);
+	const erx_lane_iov_t iov[] = {
+		{ .base = frame, .len = st->len / 2 },
+		{ .base = frame + st->len / 2, .len = st->len - st->len / 2 },
+	};
+
+	if (frame == NULL)
+		fail("malloc");
+	frame_fill(frame, st->sender, st->seq, st->len);
+	atomic_store(&st->status, erx_prog_channel_send(iov, 2));
+	atomic_store(&st->done, true);
+	free(frame);
+	return (NULL);
+}
+
+/* Reads the next whole record, waiting for it, in parts of 4 KiB at most; a send that never ends fails. */
+static uint32_t
+record_wait(unsigned char *buf, size_t room)
+{
+	uint32_t len;
+
+	for (unsigned idle = 0; !record_read(buf, room, 4096, &len); idle++) {
+		if (idle == 50000)
+			fail("a waiting sender was never woken");
+		pause_briefly();
+	}
+	return (len);
+}
+
+/*
+ * Streams frame seq of sender, len bytes, through a sender thread while
+ * this thread reads it, and checks it arrives whole as one record.
+ */
+static void
+stream_one(unsigned char *buf, unsigned seq, size_t len)
+{
+	streamer_t st = { .sender = 1, .seq = seq, .len = len };
+	pthread_t thread;
+
+	pthread_create(&thread, NULL, streamer_main, &st);
+	check_frame(buf, record_wait(buf, ERX_PROG_FRAME_MAX), 1, seq, len);
+	pthread_join(thread, NULL);
+	if (atomic_load(&st.status) != ERX_OK)
+		fail("a streamed send failed");
+}
+
 static void
 case_large(void)
 {
-	static unsigned char buf[ERX_PROGRAM_LANE];
-	const size_t fits = ERX_PROGRAM_LANE - HEADER;
+	unsigned char *const buf = malloc(ERX_PROG_FRAME_MAX);
+	const uint64_t start = session.pos;
 	uint32_t len;
 
-	if (send_one(1, 1, fits + 1) != ERX_ERANGE)
-		fail("a frame larger than the ring was not refused with ERX_ERANGE");
-	if (record_read(buf, sizeof(buf), sizeof(buf), &len))
-		fail("a refused frame wrote a record");
-	if (send_one(1, 2, fits) != ERX_OK)
+	if (buf == NULL)
+		fail("malloc");
+	if (send_one(1, 1, ERX_PROG_WHOLE_MAX) != ERX_OK || !record_read(buf, ERX_PROG_FRAME_MAX, 512, &len))
 		fail("a frame that fills the ring was not written");
-	if (!record_read(buf, sizeof(buf), sizeof(buf), &len))
-		fail("the frame that fills the ring is missing");
-	check_frame(buf, len, 1, 2, fits);
+	check_frame(buf, len, 1, 1, ERX_PROG_WHOLE_MAX);
+	stream_one(buf, 2, ERX_PROG_WHOLE_MAX + 1);
+	stream_one(buf, 3, ERX_PROG_FRAME_MAX);
+	/* Each byte crossed the lane once: the session read three records of exactly these lengths. */
+	if (session.pos - start != 3 * HEADER + ((ERX_PROG_WHOLE_MAX + 15) & ~(size_t)15) +
+	    ((ERX_PROG_WHOLE_MAX + 1 + 15) & ~(size_t)15) + ERX_PROG_FRAME_MAX)
+		fail("the lane carried more than the frames");
+	{
+		streamer_t st = { .sender = 1, .seq = 4, .len = ERX_PROG_FRAME_MAX + 1 };
+
+		streamer_main(&st);
+		if (atomic_load(&st.status) != ERX_ERANGE)
+			fail("a frame past ERX_PROG_FRAME_MAX was not refused with ERX_ERANGE");
+	}
+	if (record_ready())
+		fail("a refused frame wrote a record");
+	free(buf);
+}
+
+static void
+case_defer(void)
+{
+	unsigned char *const buf = malloc(ERX_PROG_FRAME_MAX);
+	streamer_t big = { .sender = 1, .seq = 1, .len = 4 * ERX_PROGRAM_LANE };
+	streamer_t small = { .sender = 2, .seq = 1, .len = 100 };
+	pthread_t threads[2];
+
+	if (buf == NULL)
+		fail("malloc");
+	/* The stream fills the ring and sleeps inside its record. */
+	pthread_create(&threads[0], NULL, streamer_main, &big);
+	sleeps_reach(1);
+	/* The other sender finds the record open, writes nothing, and sleeps for its close. */
+	pthread_create(&threads[1], NULL, streamer_main, &small);
+	sleeps_reach(2);
+	if (atomic_load(&small.done))
+		fail("a sender went while another's record was open");
+	check_frame(buf, record_wait(buf, ERX_PROG_FRAME_MAX), 1, 1, big.len);
+	check_frame(buf, record_wait(buf, ERX_PROG_FRAME_MAX), 2, 1, small.len);
+	for (unsigned at = 0; at < 2; at++)
+		pthread_join(threads[at], NULL);
+	if (atomic_load(&big.status) != ERX_OK || atomic_load(&small.status) != ERX_OK)
+		fail("a send failed");
+	free(buf);
+}
+
+static void
+case_executor(void)
+{
+	static const uint8_t value[] = { ERX_ETF_VERSION, 97, 7 };	/* 7 */
+	unsigned char *const buf = malloc(ERX_PROG_FRAME_MAX);
+	streamer_t big = { .sender = 1, .seq = 1, .len = 2 * ERX_PROGRAM_LANE };
+	pthread_t thread;
+	uint32_t len;
+
+	if (buf == NULL)
+		fail("malloc");
+	pthread_create(&thread, NULL, streamer_main, &big);
+	sleeps_reach(1);
+	if (erx_prog_channel_executor_request(ERX_PROG_REQUEST_WAITED, value, sizeof(value)) != ERX_EWOULDBLOCK)
+		fail("the executor's send went while another's record was open");
+	if (atomic_load(&executor_wakes) != 0)
+		fail("the executor was woken before the close");
+	check_frame(buf, record_wait(buf, ERX_PROG_FRAME_MAX), 1, 1, big.len);
+	pthread_join(thread, NULL);
+	if (atomic_load(&executor_wakes) != 1 || atomic_load(&executor_woken) != EXECUTOR_SLOT)
+		fail("the stream's close did not wake the executor once");
+	if (erx_prog_channel_executor_request(ERX_PROG_REQUEST_WAITED, value, sizeof(value)) != ERX_OK ||
+	    !record_read(buf, ERX_PROG_FRAME_MAX, 512, &len))
+		fail("the executor's send did not go after the close");
+	free(buf);
+}
+
+/* The send's decision over every input; each property names what it keeps from happening. */
+static void
+case_step(void)
+{
+	static const erx_lane_put_status_t puts[] = { 0, ERX_LANE_PUT_DONE, ERX_LANE_PUT_SHORT,
+	    ERX_LANE_PUT_REFUSED, ERX_LANE_PUT_MALFORMED };
+
+	for (unsigned bits = 0; bits < 8; bits++) {
+		for (size_t at = 0; at < sizeof(puts) / sizeof(puts[0]); at++) {
+			const erx_prog_send_seen_t seen = { .fits = bits & 1, .owner = bits & 2, .open = bits & 4,
+			    .put = puts[at] };
+			const erx_prog_send_step_t step = erx_prog_send_next(seen);
+			const bool more = seen.put == 0 || seen.put == ERX_LANE_PUT_SHORT;
+			const bool ends = step == ERX_PROG_SEND_RETURN || step == ERX_PROG_SEND_CLOSE;
+
+			if (seen.owner && !seen.open)
+				continue;	/* the owner's mark is set: not a state the send reaches */
+			if (ends == more)
+				fail("a send ends before its last put, or goes on after it");
+			if (seen.owner != (step == ERX_PROG_SEND_PART || step == ERX_PROG_SEND_CLOSE))
+				fail("only the open record's owner puts parts and closes it");
+			if (seen.open && !seen.owner && more && step != ERX_PROG_SEND_DEFER)
+				fail("a sender puts while another's record is open");
+			if (!seen.open && step == ERX_PROG_SEND_DEFER)
+				fail("a sender waits for a close with no record open");
+			if (seen.fits ? step == ERX_PROG_SEND_OPEN : step == ERX_PROG_SEND_PUT || step == ERX_PROG_SEND_ARM)
+				fail("a frame that fits streams, or one that does not goes whole");
+			if ((step == ERX_PROG_SEND_ARM) != (seen.fits && !seen.open && seen.put == ERX_LANE_PUT_SHORT))
+				fail("a whole frame waits for room without a short put, or puts again without one");
+		}
+	}
 }
 
 int
@@ -948,7 +1137,8 @@ main(int argc, char **argv)
 		void		(*run)(void);
 	} cases[] = {
 		{ "whole", case_whole }, { "first", case_first }, { "wait", case_wait }, { "waiters", case_waiters },
-		{ "cut", case_cut }, { "two", case_two }, { "large", case_large }, { "kill", case_kill },
+		{ "cut", case_cut }, { "two", case_two }, { "large", case_large }, { "defer", case_defer },
+		{ "executor", case_executor }, { "step", case_step }, { "kill", case_kill },
 		{ "probe", case_probe }, { "local", case_local }, { "slots", case_slots },
 		{ "keep", case_keep }, { "childwait", case_childwait }, { "reap", case_reap },
 	};

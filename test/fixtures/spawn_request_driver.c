@@ -10,8 +10,10 @@
  *   encode	a planned spawn's request, framed as the channel frames it,
  *		passes the protocol's own check, abi/protocols/prog.txt's
  *		generated grammar, and reads back as the plan made it;
- *   bound	a request of ERX_PROG_REQUEST_VALUE_MAX bytes is encoded and its
- *		frame goes whole into an empty program lane; one byte more is E2BIG;
+ *   bound	argv of ERX_PROG_ARGS_MAX, as two long strings or as the
+ *		most one-byte strings, is planned and its request, sized
+ *		without a buffer to the length it encodes to, fits a frame and
+ *		passes the protocol's check; one string more is E2BIG;
  *   opens	the opens go in the order the addopens apply, each against the
  *		working directory of its moment, and one a later action replaced
  *		is let go of at once;
@@ -196,45 +198,47 @@ case_encode(void)
 	puts("ok encode");
 }
 
+/* Plans argv, sizes its request without a buffer, encodes it and has the protocol judge it. */
+static void
+bound_fits(char *const *argv)
+{
+	static uint8_t frame[ERX_PROG_REQUEST_VALUE_MAX + ERX_PROG_ENVELOPE_MAX];
+	const erx_spawn_starter_t s = starter();
+	const erx_spawn_request_t req = { .path = "/bin/x", .argv = argv, .envp = no_strings };
+	erx_prog_request_t got;
+	size_t sized, len, frame_len;
+
+	check(erx_spawn_plan(&req, &s, &plan) == 0 && plan.args_bytes == ERX_PROG_ARGS_MAX);
+	check(erx_spawn_request_encode(&plan, NULL, NULL, &sized) == 0);
+	check(erx_spawn_request_encode(&plan, NULL, value, &len) == 0 && len == sized);
+	check(judged(value, len, &got, &frame_len, frame) && frame_len <= ERX_PROG_FRAME_MAX);
+}
+
 static void
 case_bound(void)
 {
-	static uint8_t frame[ERX_PROG_REQUEST_VALUE_MAX + ERX_PROG_ENVELOPE_MAX];
-	static char big[ERX_PROG_REQUEST_VALUE_MAX + 2];
-	char *const argv[] = { big, NULL };
+	enum { LONG = ERX_PROG_ARGS_MAX / 2 - 1 - sizeof(char *), SHORT = ERX_PROG_ARGS_MAX / ERX_SPAWN_ARG_COST(1) };
+	static char long_arg[LONG + 1];
+	static char *many[SHORT + 2];
+	static char last[sizeof(char *) + 2];
+	char *const two[] = { long_arg, long_arg, NULL };
+	char *const past[] = { long_arg, long_arg, "", NULL };
 	const erx_spawn_starter_t s = starter();
-	const erx_spawn_request_t req = { .path = "/bin/x", .argv = argv, .envp = no_strings };
-	const uint64_t side = erx_lane_side_bytes(ERX_PROGRAM_LANE);
-	void *own = aligned_alloc(4096, side), *peer = aligned_alloc(4096, side);
-	erx_lane_writer_t writer;
-	erx_lane_iov_t iov;
-	erx_lane_item_t item;
-	erx_lane_put_t put;
-	erx_prog_request_t got;
-	size_t base, len, frame_len;
+	erx_spawn_request_t req = { .path = "/bin/x", .argv = past, .envp = no_strings };
 
-	check(own != NULL && peer != NULL);
-	memset(own, 0, side);
-	memset(peer, 0, side);
-	check(erx_spawn_plan(&req, &s, &plan) == 0);
-	check(erx_spawn_request_encode(&plan, NULL, value, &base) == 0);
-	/* Each byte of the one argument is a byte of its binary. */
-	memset(big, 'a', ERX_PROG_REQUEST_VALUE_MAX - base);
-	check(erx_spawn_plan(&req, &s, &plan) == 0);
-	check(erx_spawn_request_encode(&plan, NULL, value, &len) == 0 && len == ERX_PROG_REQUEST_VALUE_MAX);
-	check(judged(value, len, &got, &frame_len, frame));
-	/* The longest frame, under the longest envelope, still goes into the lane whole. */
-	check(frame_len <= ERX_PROG_REQUEST_VALUE_MAX - 1 + ERX_PROG_ENVELOPE_MAX);
-	memset(frame + frame_len, 'b', ERX_PROG_REQUEST_VALUE_MAX - 1 + ERX_PROG_ENVELOPE_MAX - frame_len);
-	iov = (erx_lane_iov_t){ .base = frame, .len = ERX_PROG_REQUEST_VALUE_MAX - 1 + ERX_PROG_ENVELOPE_MAX };
-	item = (erx_lane_item_t){ .iov = &iov, .iovcnt = 1, .kind = ERX_REC_FRAME, .whole = true };
-	check(erx_lane_writer_init(&writer, own, peer, ERX_PROGRAM_LANE));
-	check(erx_lane_put(&writer, &item, &put) == ERX_LANE_PUT_DONE);
-	big[ERX_PROG_REQUEST_VALUE_MAX - base] = 'a';
-	check(erx_spawn_plan(&req, &s, &plan) == 0);
-	check(erx_spawn_request_encode(&plan, NULL, value, &len) == E2BIG);
-	free(own);
-	free(peer);
+	memset(long_arg, 'a', LONG);
+	bound_fits(two);
+	check(erx_spawn_plan(&req, &s, &plan) == E2BIG);
+	/* One-byte strings encode to six bytes each beside their count of ten, the most there can be. */
+	for (size_t at = 0; at < SHORT; at++)
+		many[at] = "a";
+	/* The last string takes up what is left, so the count reaches ARG_MAX exactly. */
+	memset(last, 'a', 1 + ERX_PROG_ARGS_MAX % ERX_SPAWN_ARG_COST(1));
+	many[SHORT - 1] = last;
+	bound_fits(many);
+	many[SHORT] = "a";
+	req.argv = many;
+	check(erx_spawn_plan(&req, &s, &plan) == E2BIG);
 	puts("ok bound");
 }
 

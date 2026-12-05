@@ -73,8 +73,8 @@ reply_copy(const erx_prog_reply_t *reply, void *arg)
 /*
  * Steps 1 and 2 past the plan: the opens, then {spawn, Path, Start} and
  * its reply in a closed wait.  The request is sized first, with each open
- * at its longest, so a spawn too big for the lane fails with E2BIG before
- * an open touches a file.
+ * at its longest and nothing written, so a spawn too big for a frame fails
+ * with E2BIG before an open touches a file; then it is encoded once.
  */
 static int
 send_spawn(const erx_spawn_request_t *req, const erx_spawn_starter_t *starter, spawn_work_t *work,
@@ -84,7 +84,7 @@ send_spawn(const erx_spawn_request_t *req, const erx_spawn_starter_t *starter, s
 	size_t len;
 	int error;
 
-	if ((error = erx_spawn_request_encode(&work->plan, NULL, work->value, &len)) != 0 ||
+	if ((error = erx_spawn_request_encode(&work->plan, NULL, NULL, &len)) != 0 ||
 	    (error = erx_spawn_opens_make(req, starter, &work->plan, &opener, &work->opens)) != 0)
 		return (error);
 	error = erx_spawn_request_encode(&work->plan, &work->opens, work->value, &len);

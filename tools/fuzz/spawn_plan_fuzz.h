@@ -17,8 +17,8 @@
 
 #include <erx/abi.h>
 
-/* The length of a string two of which, with their NULs, are ERX_PROG_ARGS_MAX bytes. */
-#define SPAWN_PLAN_FUZZ_BIG	(ERX_PROG_ARGS_MAX / 2 - 1)
+/* The length of a string two of which count ERX_PROG_ARGS_MAX bytes (ERX_SPAWN_ARG_COST). */
+#define SPAWN_PLAN_FUZZ_BIG	(ERX_PROG_ARGS_MAX / 2 - 1 - sizeof(char *))
 
 /*
  * Decodes one input into a spawn, plans it and replays it on the model,

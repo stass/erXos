@@ -258,7 +258,11 @@ struct erx_etf_writer {
 	bool			 failed;
 };
 
-/* Starts a term in buf with its version byte. */
+/*
+ * Starts a term in buf with its version byte.  A writer over a NULL buf
+ * only sizes: it writes nothing, and erx_etf_writer_done gives the length
+ * the term would take, failing as it would past cap.
+ */
 void erx_etf_writer_init(erx_etf_writer_t *writer, uint8_t *buf, size_t cap);
 /* The term's length, or false when a call failed. */
 bool erx_etf_writer_done(const erx_etf_writer_t *writer, size_t *len);

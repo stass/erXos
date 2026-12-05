@@ -1519,7 +1519,10 @@ writer_fail(erx_etf_writer_t *w)
 	w->failed = true;
 }
 
-/* Reserves head + tail bytes, or NULL after marking the writer failed. */
+/*
+ * Reserves head + tail bytes, or NULL after marking the writer failed; a
+ * sizing writer counts them and gets NULL, so the caller writes nothing.
+ */
 static uint8_t *
 put(erx_etf_writer_t *w, size_t head, size_t tail)
 {
@@ -1531,7 +1534,7 @@ put(erx_etf_writer_t *w, size_t head, size_t tail)
 		writer_fail(w);
 		return (NULL);
 	}
-	p = w->buf + w->len;
+	p = w->buf == NULL ? NULL : w->buf + w->len;
 	w->len += n;
 	return (p);
 }

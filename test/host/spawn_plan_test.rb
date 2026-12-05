@@ -35,8 +35,8 @@ class SpawnPlanTest < Minitest::Test
   # dup2 that keeps its source's FD_CLOEXEC, a mem range handed on, an object named
   # twice, and a ".." that cannot take back a component past the bound.
   MUTANTS = {
-    'argv and env one byte past ERX_PROG_ARGS_MAX pass' =>
-      [PLANNER, "\t\tif (len >= ERX_PROG_ARGS_MAX - *bytes)\n", "\t\tif (len > ERX_PROG_ARGS_MAX - *bytes)\n"],
+    'a string past ERX_PROG_ARGS_MAX is checked without its NUL and pointer' =>
+      [PLANNER, "\t\tif (ERX_SPAWN_ARG_COST(len) > ERX_PROG_ARGS_MAX - *bytes)\n", "\t\tif (len > ERX_PROG_ARGS_MAX - *bytes)\n"],
     'a descriptor with FD_CLOEXEC is handed on' =>
       [PLANNER, "\t\tif (cloexec[fd]) {\n\t\t\tslot->kind = ERX_SPAWN_FD_NONE;\n\t\t\tcontinue;\n\t\t}\n", "\t\t(void)cloexec[fd];\n"],
     'adddup2 keeps FD_CLOEXEC' =>

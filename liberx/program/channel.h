@@ -10,11 +10,16 @@
  * The channel's send: the only writer of a program's outbound lane
  * (docs/design-programs.md, "The channel" and "Pending operations"), which
  * a build check holds to channel.c.  Any worker may send; one lock orders
- * the senders and is never held across a wait.  A frame is written whole
- * under the lock, and a sender that finds too little room for the whole
- * frame lets go of the lock and waits, in an open wait, until the event
- * executor announces room; so frames of two senders never interleave, and
- * no sender keeps another from the lane while it waits.
+ * the senders and is never held across a wait.  A frame that fits the
+ * ring is written whole under the lock, and a sender that finds too little
+ * room for the whole frame lets go of the lock and waits, in an open wait,
+ * until the event executor announces room; so such a sender keeps no
+ * other from the lane while it waits.  A larger frame streams: its sender
+ * takes the lane's open record, a mark under the lock that every other
+ * sender reads as no room, puts what fits, and waits for room between
+ * puts in a closed wait, the half-written record being its obligation;
+ * at the record's last byte it lets go of the mark and wakes those the
+ * mark kept waiting.  So frames of two senders never interleave.
  *
  * The executor announces room with erx_prog_channel_room whenever it takes
  * the channel's label, which the session rings when its read crosses the
@@ -46,14 +51,37 @@
 
 /*
  * The longest request value the channel's send carries, whatever slot it
- * takes: the outbound lane's largest whole record, its area less one
- * record header (erx/lane.h), less the largest envelope, plus the value's
- * own version byte, whose place the envelope's takes.  A send writes each
- * frame whole, so a spawn whose request passes it fails with E2BIG, and
- * it is the ARG_MAX sysconf reports (docs/design-programs.md, "The
- * startup message").
+ * takes: the longest frame the session takes, ERX_PROG_FRAME_MAX, less the
+ * largest envelope, plus the value's own version byte, whose place the
+ * envelope's takes.
  */
-#define ERX_PROG_REQUEST_VALUE_MAX	(ERX_PROGRAM_LANE - ERX_LANE_REC_SIZE - ERX_PROG_ENVELOPE_MAX + 1)
+#define ERX_PROG_REQUEST_VALUE_MAX	(ERX_PROG_FRAME_MAX - ERX_PROG_ENVELOPE_MAX + 1)
+/* The longest frame the outbound lane takes whole: its area less one record header (erx/lane.h). */
+#define ERX_PROG_WHOLE_MAX	(ERX_PROGRAM_LANE - ERX_LANE_REC_SIZE)
+
+/*
+ * The send's decision (docs/design-programs.md, "The channel"), a pure
+ * function of what the sender sees under the lock, so that its every case
+ * is tested on the host.  Each step is one effect of channel.c's send.
+ */
+typedef enum erx_prog_send_step {
+	ERX_PROG_SEND_PUT = 1,	/* put the frame whole */
+	ERX_PROG_SEND_ARM,	/* the put was short: publish the need, and an open wait for room */
+	ERX_PROG_SEND_DEFER,	/* another sender's record is open: an open wait for its close */
+	ERX_PROG_SEND_OPEN,	/* the frame passes the ring: take the lane's open record */
+	ERX_PROG_SEND_PART,	/* put what fits of the open record, and a closed wait for room */
+	ERX_PROG_SEND_CLOSE,	/* let go of the open record, wake those it kept, and return */
+	ERX_PROG_SEND_RETURN	/* return the last put's status */
+} erx_prog_send_step_t;
+
+typedef struct erx_prog_send_seen {
+	bool			fits;	/* the frame fits the ring whole (ERX_PROG_WHOLE_MAX) */
+	bool			owner;	/* this sender holds the lane's open record */
+	bool			open;	/* a sender holds it, this one or another */
+	erx_lane_put_status_t	put;	/* the sender's last put, 0 before its first */
+} erx_prog_send_seen_t;
+
+erx_prog_send_step_t	erx_prog_send_next(erx_prog_send_seen_t seen);
 
 /*
  * Readies the send over the program's two sides of its channel, own_side
@@ -64,13 +92,14 @@
 bool	erx_prog_channel_open(void *own_side, const void *peer_side,
 	    uint64_t doorbell);
 /*
- * Writes the frame made of iov[0, iovcnt) whole into the outbound lane,
- * as one frame record, waiting for room for all of it when there is too
- * little, and rings the session's doorbell when the session waits for it.
- * ERX_OK when the frame is written; ERX_ERANGE, writing nothing, for a
- * frame whose record is larger than the ring or pieces the lane refuses
- * (erx_lane_put); ERX_EDEAD, writing nothing, once the session has broken
- * the lane, which no later send writes again.
+ * Writes the frame made of iov[0, iovcnt) into the outbound lane as one
+ * frame record, whole when it fits the ring and streamed when it does not,
+ * waiting for room as it needs, and rings the session's doorbell when the
+ * session waits for it.  ERX_OK when the frame is written; ERX_ERANGE,
+ * writing nothing, for a frame longer than ERX_PROG_FRAME_MAX or pieces the
+ * lane refuses (erx_lane_put); ERX_EDEAD once the session has broken the
+ * lane, which no later send writes again.  Nothing interrupts a stream:
+ * its waits are closed, so the lane is never left inside a record.
  */
 int	erx_prog_channel_send(const erx_lane_iov_t *iov, size_t iovcnt);
 /*
@@ -104,7 +133,8 @@ int	erx_prog_channel_request(uint16_t request, const uint8_t *value,
  * "Automatic reaping"): sends the request as erx_prog_channel_request does and returns
  * ERX_OK with the slot awaiting its reply; ERX_EWOULDBLOCK, sending nothing, while the slot awaits
  * an earlier reply or the lane has no room for the frame, whose need it publishes so that the
- * room's ring brings the executor a label to try again on; or the send's ERX_ERANGE or
+ * room's ring brings the executor a label to try again on, or while another sender's record is
+ * open, whose close wakes the executor (erx_executor_wake); or the send's ERX_ERANGE or
  * ERX_EDEAD.
  */
 int	erx_prog_channel_executor_request(uint16_t request, const uint8_t *value, size_t len);

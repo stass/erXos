@@ -125,7 +125,7 @@ typedef struct erx_spawn_fd {
  * executable's path, absolute and normalised against the working
  * directory the child starts in, as exec in FreeBSD's child resolves it;
  * argv and env, borrowed from the request, with
- * args_bytes their lengths with one NUL each; the working directory; the
+ * args_bytes what they count against ERX_PROG_ARGS_MAX; the working directory; the
  * child's mask and ignored signals, each a set of signals a program may
  * name, the mask never holding SIGKILL or SIGSTOP; the file mode creation
  * mask; and the child's descriptors, by number.  Every ERX_SPAWN_OPEN
@@ -133,6 +133,16 @@ typedef struct erx_spawn_fd {
  * descriptor of the child still names it, since open's effects on the file
  * (O_CREAT, O_TRUNC) happen either way.
  */
+/*
+ * What a string of argv or env of len bytes counts against
+ * ERX_PROG_ARGS_MAX, the ARG_MAX sysconf reports: its bytes, its NUL and
+ * its pointer, as FreeBSD's xargs budgets ARG_MAX.  The pointer covers the
+ * five bytes its encoding adds (docs/design-programs.md, "The startup
+ * message"), so the strings of a spawn within ARG_MAX never encode longer
+ * than ARG_MAX, and its request always fits ERX_PROG_FRAME_MAX.
+ */
+#define ERX_SPAWN_ARG_COST(len)	((len) + 1 + sizeof(char *))
+
 typedef struct erx_spawn_plan {
 	char			 path[ERX_PROG_PATH_MAX + 1];
 	char *const		*argv;

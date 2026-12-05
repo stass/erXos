@@ -390,12 +390,22 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   opens every function a program may call (docs/design-programs.md, "Verification and testing")
   is not built. Decide with it whether `erx_prog_startup_plan`, a pure function the layer exports
   for its own executor, counts as exported, or moves beside `elf_plan.c`.
-* [Medium] liberx program layer, `liberx/program/channel.c` (`erx_prog_channel_send`): the send
-  writes a frame whole under the lane's lock, so it refuses with `ERX_ERANGE` a frame whose record
-  is larger than the 16 KiB outbound ring, while a spawn's arguments reach 131,072 bytes
-  (`args_max`). How a request larger than the ring reaches the session is open for the request
-  work: a frame streamed under the lock breaks the rule that the lock is never held across a wait.
-* [Low] liberx program layer, `liberx/program/channel.c` (`whole_put`): a sender that finds room
+* [Medium] liberx program layer, `test/fixtures/prog_channel_driver.c`: the driver's reader polls,
+  so no case proves the ring a stream owes the session before its closed wait (`room_wait`'s
+  `ring_owed`), and no threaded case runs two streams of one length beside whole senders. Make
+  `large` read only after a ring, seed the dropped ring, and add a two-stream case like `two`.
+* [Medium] liberx program layer, `liberx/program/spawn_request.c` (`bound`): that a spawn within
+  `ARG_MAX` always fits its 192 KiB request rests on arithmetic; test it with path and cwd at
+  `ERX_PROG_PATH_MAX`, 1,024 pipe descriptors at their longest and both signal sets full. The
+  planner also does not check the startup message's own 192 KiB (docs/design-programs.md, "The
+  startup message"); the session refuses one past it with `e2big`.
+* [Low] liberx program layer, `liberx/program/channel.c` (`erx_prog_channel_executor_request`):
+  the executor and `frame_put` are the open record's two readers by enumeration; one under-lock
+  put step both use, and a refusal of `erx_prog_channel_send` on the executor, would make the
+  mark hold by construction.
+* [Low] musl, `musl/include/limits.h`: `ARG_MAX` 131072 and `prog_args_max` are two copies; a
+  `_Static_assert` in `posix_spawn` against `ERX_PROG_ARGS_MAX` would tie them.
+* [Low] liberx program layer, `liberx/program/channel.c` (`frame_put`): a sender that finds room
   takes it even while others wait, so a large frame can wait behind a steady stream of small
   ones for as long as the stream lasts. A queue of waiters under the lock, whose head alone
   publishes a need, would serve them in order.

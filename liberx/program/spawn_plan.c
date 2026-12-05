@@ -61,9 +61,9 @@ in_table(int fd)
 }
 
 /*
- * Adds the strings of a NULL-terminated array to *bytes, each with its NUL:
- * 0, or E2BIG once the total would pass ERX_PROG_ARGS_MAX, which *bytes
- * never does.
+ * Adds the strings of a NULL-terminated array to *bytes, each at
+ * ERX_SPAWN_ARG_COST: 0, or E2BIG once the total would pass
+ * ERX_PROG_ARGS_MAX, which *bytes never does.
  */
 static int
 count_args(char *const *strings, size_t *bytes)
@@ -71,9 +71,9 @@ count_args(char *const *strings, size_t *bytes)
 	for (; *strings != NULL; strings++) {
 		const size_t len = strnlen(*strings, ERX_PROG_ARGS_MAX);
 
-		if (len >= ERX_PROG_ARGS_MAX - *bytes)
+		if (ERX_SPAWN_ARG_COST(len) > ERX_PROG_ARGS_MAX - *bytes)
 			return (E2BIG);
-		*bytes += len + 1;
+		*bytes += ERX_SPAWN_ARG_COST(len);
 	}
 	return (0);
 }

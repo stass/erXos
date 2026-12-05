@@ -18,9 +18,8 @@ $(ERX_ABI_OBJS): CFLAGS_ALL += -I$(ERX_GEN)/include -isystem $(ERX_COMPILER_INCL
 $(ERX_SEAM_OBJS): $(wildcard $(ERX_ROOT)/liberx/backend/fiasco/*.h)
 $(ERX_SEAM_OBJS): CFLAGS_ALL += -I$(ERX_GEN) -I$(ERX_ROOT) -I$(ERX_ROOT)/include
 
-# posix_spawn and its file actions build the spawn planner's request (liberx/program/spawn_plan.h),
-# and sysconf reports the longest such request as ARG_MAX (liberx/program/channel.h).
-ERX_SPAWN_OBJS = $(filter obj/src/process/erxos/posix_spawn%,$(ALL_OBJS)) obj/src/conf/sysconf.o
+# posix_spawn and its file actions build the spawn planner's request (liberx/program/spawn_plan.h).
+ERX_SPAWN_OBJS = $(filter obj/src/process/erxos/posix_spawn%,$(ALL_OBJS))
 ERX_SPAWN_HEADERS = $(ERX_GEN)/include/erx/abi.h $(wildcard $(ERX_ROOT)/liberx/backend/fiasco/*.h) $(ERX_GEN)/include/erx/prog_profile.h $(wildcard $(ERX_ROOT)/liberx/program/*.h)
 $(ERX_SPAWN_OBJS): $(ERX_SPAWN_HEADERS) $(srcdir)/src/process/erxos/spawn_action.h
 $(ERX_SPAWN_OBJS): CFLAGS_ALL += -I$(ERX_GEN) -I$(ERX_GEN)/include -I$(ERX_ROOT) -I$(ERX_ROOT)/include -isystem $(ERX_COMPILER_INCLUDE)

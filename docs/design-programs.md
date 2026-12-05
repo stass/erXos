@@ -329,11 +329,22 @@ the whole frame: a sender that finds too little publishes the room it
 needs and joins the channel's [waiters](#the-event-executor) under the
 lock, then lets go of it and waits (P6), and puts again once the event
 executor, taking the channel's label, wakes the senders waiting for room
-under the same lock.
-So the frames of two workers never interleave, and no worker holds the
-lock while it waits; a sender that leaves while others wait wakes them,
-since the room it last asked for may have been theirs to wait on. The executor never sends into the
-outbound lane, since only it announces room there.
+under the same lock. A frame larger than the ring streams, as the
+session's frames do: its sender takes the lane's **open record**, a mark
+under the lock that every other sender reads as no room, puts what fits,
+rings the session, and between puts lets go of the lock and waits for
+room in a closed wait, since the half-written record is its obligation
+(P5); nothing interrupts a stream, so the lane is never left inside a
+record. At the record's last byte it lets go of the mark and wakes the
+senders the mark kept waiting. So the frames of two workers never
+interleave, and no worker holds the lock while it waits; a sender that
+leaves while others wait wakes them, since the room it last asked for may
+have been theirs to wait on. The executor never waits for room in the
+outbound lane, since only it announces room there: its own request
+([The program protocol](#the-program-protocol), "Automatic reaping")
+goes only when the lane has
+room and no record is open, and otherwise waits for the ring of that room
+or the close of the open record to bring it back.
 
 **Waking.** Each lane follows the wake handshake of every lane
 ([design-domains.md](design-domains.md#connections)): a party with
@@ -512,7 +523,8 @@ own last `munmap` ([Shared libraries and mappings of
 files](#shared-libraries-and-mappings-of-files)). Each list is bounded by
 the table it comes from, and the whole message by the 192 KiB below.
 
-The bounds: `argv` and `env` together at most 128 KiB, each string valid UTF-8 without NUL, and each `env`
+The bounds: `argv` and `env` together at most 128 KiB, the `ARG_MAX` that
+`sysconf` reports, each string valid UTF-8 without NUL, and each `env`
 string a non-empty name without `=`, an `=`, and a value; `cwd` a valid
 path of at most 4,096 bytes; at most 1,024 descriptors, each number once,
 each capability value once; each signal at most once in each set; and at
@@ -521,12 +533,25 @@ encoding (distinct values, each as long as any value's), so that whether
 a spawn fits depends on its spec alone and
 never on the values the install makes. A spawn whose strings pass 128 KiB,
 or whose message so counted passes 192 KiB, fails with `E2BIG`
-in its planner. A spawn's own request, `{spawn, Path, Start}`, is one
-frame the channel's send writes whole into the 16 KiB outbound lane, so
-a request longer than the lane's largest record, counted with each open
-at its longest encoding before any open is made, fails with `E2BIG`
-too; that length, less the longest envelope, is the `ARG_MAX` that
-`sysconf` reports (`ERX_PROG_REQUEST_VALUE_MAX`). The grammar and bounds are a frame profile of the ABI
+in its planner. The planner counts each string of `argv` and `env` as
+its bytes, its NUL and its pointer, as FreeBSD's `xargs` budgets
+`ARG_MAX`, which is stricter than the grammar's count of bytes and NULs,
+so every spawn it passes, the profile passes too; the pointer covers the
+five bytes a string's encoding adds to its bytes, so 128 KiB of strings
+encode to at most 128 KiB and two lists' framing, and with the path, the
+working directory, every descriptor and both signal sets at their longest
+the request of a spawn within `ARG_MAX` fits a frame of 192 KiB. This
+count is stricter than FreeBSD's kernel, which counts bytes and NULs
+alone, so a spawn of very many short strings that FreeBSD would start
+fails with `E2BIG`. A spawn's own request, `{spawn, Path, Start}`,
+is one frame of at most 192 KiB, which the channel streams through the
+16 KiB outbound lane ([The channel](#the-channel)); it is sized with each
+open at its longest encoding, writing nothing, before any open is made,
+then encoded once. So `liberx` copies each byte of a spawn's arguments
+twice, into the request as it encodes it and into the lane, and the
+session twice more, into its private copy of the record and into the
+terms it decodes from it, with one round trip for the request; a counting
+test checks that the lane carries each byte of a streamed frame once. The grammar and bounds are a frame profile of the ABI
 file ([design-files.md](design-files.md#interfaces)), from which `liberx`'s
 decoder is generated; the decoder has a fuzz target
 ([design-abi.md](design-abi.md#program-protocol)). The profile holds each

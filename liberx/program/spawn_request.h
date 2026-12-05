@@ -15,9 +15,11 @@
  * are decided here and tested on the host; spawn.c gives the opener its
  * requests to the handler.
  *
- * A request goes whole into the 16 KiB outbound lane, so a spawn whose
- * value passes ERX_PROG_REQUEST_VALUE_MAX fails with E2BIG.  Whether one
- * fits depends on its plan alone: the check encodes every open at its
+ * A request is one frame, which the channel streams through the outbound
+ * lane when it passes the ring, so a spawn whose value passes
+ * ERX_PROG_REQUEST_VALUE_MAX fails with E2BIG, though the planner's count
+ * of argv and env (ERX_SPAWN_ARG_COST) keeps every plan within it.  Whether
+ * one fits depends on its plan alone: the check sizes every open at its
  * longest, before any open is made, and the request the opens then make
  * is never longer.
  */
@@ -57,7 +59,8 @@ typedef struct erx_spawn_opener {
  * 0 and its length in *len, or E2BIG when it passes
  * ERX_PROG_REQUEST_VALUE_MAX.  opens names the open of each
  * ERX_SPAWN_FD_OPEN descriptor; NULL counts each at its longest encoding,
- * which no open's value passes.
+ * which no open's value passes.  A NULL value only sizes: nothing is
+ * written, and *len is the length the value would take.
  */
 int	erx_spawn_request_encode(const erx_spawn_plan_t *plan, const erx_spawn_opens_t *opens,
 	    uint8_t value[ERX_PROG_REQUEST_VALUE_MAX], size_t *len);

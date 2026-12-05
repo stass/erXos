@@ -5,10 +5,19 @@
 
 /*
  * The channel's send (channel.h).  The lane's writer state is guarded by
- * one mutex, which a sender holds from its first look at the room to the
- * record's last byte and lets go of before every wait.  The items it puts
- * are marked whole, so a put writes all of a frame or none of it, and the
- * writer is never left inside a record that another sender would find.
+ * one mutex, which a sender holds while it looks at the room and puts,
+ * and lets go of before every wait.  Each step is erx_prog_send_next's.
+ *
+ * A frame that fits the ring is put whole: a put writes all of it or none,
+ * so its sender is never inside a record while it waits.  A larger frame
+ * streams: its sender sets the stream's mark, the lane's open record,
+ * under the lock, and puts it in parts, which the lane takes as room
+ * frees, ringing the session before each wait so that it reads them.
+ * Every other sender reads the mark as no room and waits for the close,
+ * and the executor, which never waits, returns and is woken by the close;
+ * so no other record starts inside the open one.  The streamer's waits
+ * are closed: the open record is its obligation, and nothing may leave
+ * it half-written, which would stall every later send.
  *
  * The wait for room is a wait on an object (wake.h): a sender reads its
  * wake word, puts itself on the channel's waiters and puts armed, which
@@ -50,6 +59,12 @@ static erx_lane_writer_t outbound;
 static uint64_t doorbell;
 /* The senders waiting for room, under lock. */
 static erx_prog_waitq_t room_waiters;
+/* Under lock: the stream's mark, set while a sender holds the lane's open record. */
+static bool streaming;
+/* The senders waiting for the open record's close, under lock. */
+static erx_prog_waitq_t close_waiters;
+/* Under lock: the executor's slot while its send waits for the close, else ERX_NO_EXECUTOR_SLOT. */
+static uint32_t deferred_executor = ERX_NO_EXECUTOR_SLOT;
 /* The reply slots and the workers waiting on them, under lock. */
 static erx_prog_slots_t slots;
 static erx_prog_waitq_t reply_waiters[ERX_PROFILE_SLOTS];	/* a slot's requester */
@@ -72,6 +87,8 @@ bool
 erx_prog_channel_open(void *own_side, const void *peer_side, uint64_t bell)
 {
 	doorbell = bell;
+	streaming = false;
+	deferred_executor = ERX_NO_EXECUTOR_SLOT;
 	erx_prog_slots_init(&slots);
 	for (unsigned at = 0; at < ERX_PROFILE_SLOTS; at++)
 		slot_frame[at] = frames[at];
@@ -79,54 +96,145 @@ erx_prog_channel_open(void *own_side, const void *peer_side, uint64_t bell)
 	return (erx_lane_writer_init(&outbound, own_side, peer_side, ERX_PROGRAM_LANE));
 }
 
+erx_prog_send_step_t
+erx_prog_send_next(erx_prog_send_seen_t seen)
+{
+	const bool more = seen.put == 0 || seen.put == ERX_LANE_PUT_SHORT;
+
+	if (seen.owner)
+		return (more ? ERX_PROG_SEND_PART : ERX_PROG_SEND_CLOSE);
+	if (!more)
+		return (ERX_PROG_SEND_RETURN);
+	if (seen.open)
+		return (ERX_PROG_SEND_DEFER);
+	if (!seen.fits)
+		return (ERX_PROG_SEND_OPEN);
+	return (seen.put == 0 ? ERX_PROG_SEND_PUT : ERX_PROG_SEND_ARM);
+}
+
+/* Outside the lock: rings the session when a put owes it. A failed ring is the session's to miss. */
+static void
+ring_owed(bool *ring)
+{
+	if (*ring)
+		(void)erx_irq_trigger(doorbell);
+	*ring = false;
+}
+
 /*
- * Puts the item under the lock until the lane takes it whole or refuses it,
- * letting go of the lock while it waits for room, and returns DONE, REFUSED
- * or MALFORMED, never SHORT. What the last put did is in *put.
+ * Under the lock: publishes the room the rest of the item needs with an
+ * armed put and, still short, lets go of the lock, rings what the puts owe,
+ * since the session may wait for those bytes before it frees room, and
+ * waits until the executor announces room.  The wait is open for a whole
+ * frame, which has written nothing, and closed for a stream's part.
  */
 static erx_lane_put_status_t
-whole_put(const erx_lane_item_t *item, erx_lane_put_t *put)
+room_wait(const erx_lane_item_t *item, bool *ring)
 {
+	const uint32_t seen = erx_prog_wake_seen();
+	erx_prog_waiter_t me;
 	erx_lane_put_status_t status;
+	erx_lane_put_t put;
+
+	erx_prog_waitq_join(&room_waiters, &me);
+	status = erx_lane_put_armed(&outbound, item, &put);
+	*ring = *ring || put.ring;
+	if (status == ERX_LANE_PUT_SHORT) {
+		(void)pthread_mutex_unlock(&lock);
+		ring_owed(ring);
+		erx_prog_wake_sleep(seen, ERX_WAIT_FOREVER);
+		(void)pthread_mutex_lock(&lock);
+	}
+	erx_prog_waitq_leave(&room_waiters, &me);
+	return (status);
+}
+
+/* Under the lock: an open wait for the open record's close, the sender having written nothing. */
+static void
+close_wait(void)
+{
+	const uint32_t seen = erx_prog_wake_seen();
+	erx_prog_waiter_t me;
+
+	erx_prog_waitq_join(&close_waiters, &me);
+	(void)pthread_mutex_unlock(&lock);
+	erx_prog_wake_sleep(seen, ERX_WAIT_FOREVER);
+	(void)pthread_mutex_lock(&lock);
+	erx_prog_waitq_leave(&close_waiters, &me);
+}
+
+/*
+ * Puts the item, whole or streamed as fits says, until the lane takes its
+ * last byte or refuses it, taking the steps erx_prog_send_next decides,
+ * and returns DONE, REFUSED or MALFORMED, never SHORT.
+ */
+static erx_lane_put_status_t
+frame_put(const erx_lane_item_t *item, bool fits)
+{
+	erx_prog_send_seen_t seen = { .fits = fits };
+	uint32_t executor = ERX_NO_EXECUTOR_SLOT;
+	bool ring = false;
+	erx_lane_put_t put;
 
 	(void)pthread_mutex_lock(&lock);
-	/* A lane with room takes the frame without publishing a need, which would cost a ring. */
-	status = erx_lane_put(&outbound, item, put);
-	while (status == ERX_LANE_PUT_SHORT) {
-		const uint32_t seen = erx_prog_wake_seen();
-		erx_prog_waiter_t me;
-
-		erx_prog_waitq_join(&room_waiters, &me);
-		status = erx_lane_put_armed(&outbound, item, put);
-		if (status == ERX_LANE_PUT_SHORT) {
-			(void)pthread_mutex_unlock(&lock);
-			/* The open wait: the sender holds nothing of the channel's here. */
-			erx_prog_wake_sleep(seen, ERX_WAIT_FOREVER);
-			(void)pthread_mutex_lock(&lock);
+	for (;;) {
+		seen.open = streaming;
+		switch (erx_prog_send_next(seen)) {
+		case ERX_PROG_SEND_PUT:
+			/* A lane with room takes the frame without publishing a need, which would cost a ring. */
+			seen.put = erx_lane_put(&outbound, item, &put);
+			ring = put.ring;
+			continue;
+		case ERX_PROG_SEND_ARM:
+		case ERX_PROG_SEND_PART:
+			seen.put = room_wait(item, &ring);
+			continue;
+		case ERX_PROG_SEND_DEFER:
+			close_wait();
+			continue;
+		case ERX_PROG_SEND_OPEN:
+			streaming = seen.owner = true;
+			continue;
+		case ERX_PROG_SEND_CLOSE:
+			streaming = false;
+			erx_prog_waitq_wake(&close_waiters);
+			executor = deferred_executor;
+			deferred_executor = ERX_NO_EXECUTOR_SLOT;
+			break;
+		case ERX_PROG_SEND_RETURN:
+			break;
 		}
-		erx_prog_waitq_leave(&room_waiters, &me);
+		break;
 	}
 	/* This sender leaves: a need it published stands for none of those still waiting. */
 	erx_prog_waitq_wake(&room_waiters);
 	(void)pthread_mutex_unlock(&lock);
-	return (status);
+	/* The session may wait for the record's last bytes, and the executor for the close. */
+	ring_owed(&ring);
+	if (executor != ERX_NO_EXECUTOR_SLOT)
+		(void)erx_executor_wake(executor);
+	return (seen.put);
 }
 
 int
 erx_prog_channel_send(const erx_lane_iov_t *iov, size_t iovcnt)
 {
-	const erx_lane_item_t item = { .iov = iov, .iovcnt = iovcnt, .kind = ERX_REC_FRAME, .whole = true };
-	erx_lane_put_t put;
+	const erx_lane_item_t whole = { .iov = iov, .iovcnt = iovcnt, .kind = ERX_REC_FRAME, .whole = true };
+	erx_lane_item_t item = whole;
+	size_t len = 0;
 
-	switch (whole_put(&item, &put)) {
+	for (size_t at = 0; at < iovcnt; at++) {
+		if (__builtin_add_overflow(len, iov[at].len, &len) || len > ERX_PROG_FRAME_MAX)
+			return (ERX_ERANGE);
+	}
+	/* A frame past the ring goes in parts, the lane taking the same item at every put. */
+	item.whole = len <= ERX_PROG_WHOLE_MAX;
+	switch (frame_put(&item, item.whole)) {
 	case ERX_LANE_PUT_DONE:
-		/* The session may wait for this frame; a failed ring is the session's to miss. */
-		if (put.ring)
-			(void)erx_irq_trigger(doorbell);
 		return (ERX_OK);
 	case ERX_LANE_PUT_REFUSED:
 		return (ERX_ERANGE);
-	case ERX_LANE_PUT_SHORT:	/* whole_put never returns it */
+	case ERX_LANE_PUT_SHORT:	/* frame_put never returns it */
 	case ERX_LANE_PUT_MALFORMED:
 		break;
 	}
@@ -143,7 +251,7 @@ erx_prog_channel_room(void)
 
 /*
  * Under the lock, until the calling worker holds a slot for request: takes
- * a free one, or joins those waiting for one and waits, as whole_put waits
+ * a free one, or joins those waiting for one and waits, as room_wait waits
  * for room.
  */
 static unsigned
@@ -253,13 +361,19 @@ erx_prog_channel_executor_request(uint16_t request, const uint8_t *value, size_t
 		(void)pthread_mutex_unlock(&lock);
 		return (ERX_EWOULDBLOCK);
 	}
-	status = erx_lane_put(&outbound, &item, &put);
-	if (status == ERX_LANE_PUT_SHORT)
-		status = erx_lane_put_armed(&outbound, &item, &put);
+	if (erx_prog_send_next((erx_prog_send_seen_t){ .fits = true, .open = streaming }) == ERX_PROG_SEND_DEFER) {
+		/* Another sender's record is open: its close wakes the executor to try again. */
+		deferred_executor = erx_executor_slot();
+		status = ERX_LANE_PUT_SHORT;
+	} else {
+		status = erx_lane_put(&outbound, &item, &put);
+		if (status == ERX_LANE_PUT_SHORT)
+			status = erx_lane_put_armed(&outbound, &item, &put);
+	}
 	/* The slot awaits a reply only to a frame that went. */
 	if (status != ERX_LANE_PUT_DONE)
 		erx_prog_slot_release(&slots, slot);
-	/* As whole_put leaves: a need this put stored stands for none of the senders waiting. */
+	/* As frame_put leaves: a need this put stored stands for none of the senders waiting. */
 	erx_prog_waitq_wake(&room_waiters);
 	(void)pthread_mutex_unlock(&lock);
 	switch (status) {

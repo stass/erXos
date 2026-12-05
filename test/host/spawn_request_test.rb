@@ -12,8 +12,9 @@ require_relative '../../tools/lib/erx/generated'
 # A spawn's request and answer (liberx/program/spawn_request.c) through
 # test/fixtures/spawn_request_driver.c, under the address and undefined sanitizers: a
 # planned spawn's {spawn, Path, Start} passes the protocol's generated check of a request
-# frame and reads back as planned; a request of ERX_PROG_REQUEST_VALUE_MAX bytes goes into
-# an empty program lane whole and one byte more is E2BIG; the addopens are made in order
+# frame and reads back as planned; argv of ARG_MAX bytes as the planner counts them, a string's
+# bytes, NUL and pointer, is sized without a buffer and fits a frame, and one string more is
+# E2BIG; the addopens are made in order
 # against the working directory of their moment, one a later action replaced let go of at
 # once, and an open that fails lets go of every open before it; the reply's {ok, Pid} is
 # the child's pid and {error, Errno} the errno (docs/design-programs.md, "Starting a
@@ -22,7 +23,7 @@ class SpawnRequestTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   Erx::Generated.ensure(root: ROOT)
   REQUEST = 'liberx/program/spawn_request.c'
-  CHANNEL_H = 'liberx/program/channel.h'
+  PLAN_H = 'liberx/program/spawn_plan.h'
   SOURCES = [REQUEST, 'liberx/program/spawn_plan.c', 'liberx/erx_lane.c', 'liberx/erx_profile.c',
              'liberx/erx_etf.c', 'kernel/crypto/blake3/blake3.c', 'kernel/crypto/blake3/blake3_portable.c',
              'build/gen/liberx/generated/prog_profile.c', 'build/gen/liberx/generated/abi_reader.c',
@@ -41,12 +42,10 @@ class SpawnRequestTest < Minitest::Test
     'signals go out by number, not by name' =>
       [REQUEST, 'encode', "\tqsort(names, count, sizeof(names[0]), name_order);\n",
        "\tqsort(names, 0, sizeof(names[0]), name_order);\n"],
-    'a request one byte past the bound is written' =>
-      [REQUEST, 'bound', 'erx_etf_writer_init(&w, value, ERX_PROG_REQUEST_VALUE_MAX);',
-       'erx_etf_writer_init(&w, value, ERX_PROG_REQUEST_VALUE_MAX + 1);'],
-    'the bound forgets the record header' =>
-      [CHANNEL_H, 'bound', '(ERX_PROGRAM_LANE - ERX_LANE_REC_SIZE - ERX_PROG_ENVELOPE_MAX + 1)',
-       '(ERX_PROGRAM_LANE - ERX_PROG_ENVELOPE_MAX + 1)'],
+    'a string counts no pointer against ARG_MAX' =>
+      [PLAN_H, 'bound', '((len) + 1 + sizeof(char *))', '((len) + 1)'],
+    'the sizing writes past nothing but counts short' =>
+      ['liberx/erx_etf.c', 'bound', "\tw->len += n;\n\treturn (p);", "\tw->len += w->buf == NULL ? 0 : n;\n\treturn (p);"],
     'an open no descriptor names is kept' =>
       [REQUEST, 'opens', "\t\twalk->opener->close(walk->opener->arg, open);\n\t\treturn (0);\n", "\t\treturn (0);\n"],
     'a failed open leaves the opens before it' =>

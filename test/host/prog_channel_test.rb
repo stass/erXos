@@ -13,7 +13,10 @@ require_relative '../../tools/lib/erx/generated'
 # is written whole; a send without room for its whole frame writes nothing and waits until the
 # executor's announcement of room brings enough; a sender still waiting when another leaves is woken to
 # publish its need again; two senders' frames never interleave; a frame larger than
-# the ring is refused with ERX_ERANGE. A kill is a request on a reply slot that waits for its
+# the ring streams through it under the lane's open record, which keeps every other sender,
+# the executor's no-wait send among them, from the lane until its close wakes them, and a
+# frame past ERX_PROG_FRAME_MAX is refused with ERX_ERANGE; the send's decision holds its
+# properties over every input. A kill is a request on a reply slot that waits for its
 # reply, which only its own slot's reply ends, and a kill of signal 0 a probe on one; a kill with
 # no target in the request table is answered without one; with every worker slot held a
 # request waits for a free one; a reply's frame stays with its slot while its requester's callback
@@ -38,18 +41,29 @@ class ProgChannelTest < Minitest::Test
     thread: ['-fsanitize=thread']
   }.freeze
   COMPILER = ENV.fetch('ERX_CLANG', 'clang')
-  CASES = %w[whole first wait cut waiters two large kill probe local slots keep childwait reap].freeze
-  THREADED = %w[wait cut waiters two kill probe slots keep childwait].freeze
+  CASES = %w[whole first wait cut waiters two large defer executor step kill probe local slots keep childwait
+             reap].freeze
+  THREADED = %w[wait cut waiters two large defer executor kill probe slots keep childwait].freeze
 
   # A seeded fault, the case that catches it, and the edit that plants it.
   MUTANTS = {
-    'the lock is let go of inside a frame' => [CHANNEL, 'cut', '.iovcnt = iovcnt, .kind = ERX_REC_FRAME, .whole = true',
-                                               '.iovcnt = iovcnt, .kind = ERX_REC_FRAME, .whole = false'],
-    'a woken send does not look at the room again' => [CHANNEL, 'wait', 'while (status == ERX_LANE_PUT_SHORT) {',
-                                                       'if (status == ERX_LANE_PUT_SHORT) {'],
+    'a frame that fits the ring streams' => [CHANNEL, 'cut', 'item.whole = len <= ERX_PROG_WHOLE_MAX;',
+                                             'item.whole = false;'],
+    'a woken send does not look at the room again' =>
+      [CHANNEL, 'wait', 'const bool more = seen.put == 0 || seen.put == ERX_LANE_PUT_SHORT;',
+       'const bool more = seen.put == 0;'],
     'a sender that leaves does not wake those still waiting' =>
-      [CHANNEL, 'waiters', "\terx_prog_waitq_wake(&room_waiters);\n\t(void)pthread_mutex_unlock(&lock);\n\treturn (status);",
-       "\t(void)pthread_mutex_unlock(&lock);\n\treturn (status);"],
+      [CHANNEL, 'waiters', "\terx_prog_waitq_wake(&room_waiters);\n\t(void)pthread_mutex_unlock(&lock);\n\t/* The session",
+       "\t(void)pthread_mutex_unlock(&lock);\n\t/* The session"],
+    'the whole bound forgets the record header' =>
+      [CHANNEL, 'large', 'item.whole = len <= ERX_PROG_WHOLE_MAX;',
+       'item.whole = len <= ERX_PROG_WHOLE_MAX + ERX_LANE_REC_SIZE;'],
+    'a stream sets no mark' => [CHANNEL, 'defer', 'streaming = seen.owner = true;', 'seen.owner = true;'],
+    'a stream that closes wakes none of the senders it kept' =>
+      [CHANNEL, 'defer', "\t\t\terx_prog_waitq_wake(&close_waiters);\n", ''],
+    'a stream that closes does not wake the executor' =>
+      [CHANNEL, 'executor', "\tif (executor != ERX_NO_EXECUTOR_SLOT)\n\t\t(void)erx_executor_wake(executor);\n",
+       "\t(void)executor;\n"],
     'a requester returns before its reply' => [CHANNEL, 'kill', "\t\treply_wait(slot);\n", "\t\t(void)reply_wait;\n"],
     'a reply is read on a slot its request did not take' =>
       [CHANNEL, 'kill', "read = erx_prog_inbound_read(&slots,", "slots.busy[0] = slots.busy[1] = ERX_PROG_REQUEST_KILL;\n\tread = erx_prog_inbound_read(&slots,"],
