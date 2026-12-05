@@ -1511,7 +1511,7 @@ module Erx
           [given.fetch('device'), facet.fetch('grantee')] if grant_checker(service.fetch('interface')) == 'line_grant'
         end.to_h
         lambda do |device|
-          holder = unit_holder(tables, tables.fetch('devices').fetch(device).fetch('path'))
+          holder = unit_holder(tables, device)
           domain = holder == system ? line_grantee.fetch(device, system) : holder
           rescued = domain == system || (tables.fetch('domains').fetch(domain).fetch('flags') & rescue_flag) != 0
           rescued ? 'rescue' : 'normal'
@@ -1528,7 +1528,7 @@ module Erx
         tables.fetch('pins').count do |row|
           row.fetch('function') == alternate && row.fetch('state') == PinTable::DEFAULT &&
             row.fetch('pin') >= Pins::BANK0_PIN_COUNT &&
-            unit_holder(tables, tables.fetch('devices').fetch(row.fetch('device')).fetch('path')) == system
+            unit_holder(tables, row.fetch('device')) == system
         end
       end
 
@@ -1690,19 +1690,22 @@ module Erx
 
       def check_uarts(rows, console, hostlink)
         invalid('console and host link must differ', 'machine.hostlink') if !hostlink.empty? && hostlink == console
-        paths = rows.fetch('devices').select do |device|
-          device.fetch('selector') == @codec.member('mf_selector', 'dt') && device.fetch('role') == @codec.member('mf_device_role', 'uart')
-        end.map { |device| device.fetch('path') }
-        [console, hostlink].reject(&:empty?).each do |path|
-          field = path == console ? 'machine.console' : 'machine.hostlink'
-          invalid('UART is not placed', field) unless paths.include?(path)
-          invalid('UART is not assigned to the system domain', field) unless unit_holder(rows, path) == @codec.constant('mf_none')
+        uart_row = lambda do |path, field|
+          rows.fetch('devices').index do |device|
+            device.fetch('selector') == @codec.member('mf_selector', 'dt') && device.fetch('role') == device_role('uart') &&
+              device.fetch('path') == path
+          end || invalid('UART is not placed', field)
+        end
+        held = [[console, 'machine.console'], [hostlink, 'machine.hostlink']].reject { |path, _| path.empty? }.to_h do |path, field|
+          index = uart_row.call(path, field)
+          invalid('UART is not assigned to the system domain', field) unless unit_holder(rows, index) == @codec.constant('mf_none')
+          [index, field]
         end
         check_console_kind(rows, console)
         unless @context.platform['console'] == console && (@context.platform.fetch('hostlink', '') == hostlink)
           invalid('UART paths disagree with checked platform', 'machine.console')
         end
-        check_uart_lines(rows, console, hostlink.empty? ? {} : { hostlink => 'machine.hostlink' })
+        check_uart_lines(rows, console, held.reject { |_, field| field == 'machine.console' })
       end
 
       # Property 8's pin controller clause (docs/design-header-io.md, "The pin controller and
@@ -1824,26 +1827,33 @@ module Erx
       # Property 8's interrupt-line clause (docs/design-shared-devices.md, "Lines inside a
       # domain"): the console starts its own UART's driver, and the owner of its line when
       # the line is shared, and a line has one binder, so no other UART, the host link's or
-      # a line grant's, of others by path with the field that names it, is on the console's
-      # line; those UARTs may share lines with each other. Every UART here is a placed
-      # device-tree device (check_uarts, parameter_value).
+      # a line grant's, of others by device row with the field that names it, is on the
+      # console's line; those UARTs may share lines with each other. The console is a placed
+      # device-tree device (check_uarts).
       def check_uart_lines(rows, console, others)
         return if console.empty?
 
-        line_of = ->(path) { rows.fetch('devices').find { |device| device['path'] == path }.fetch('line') }
-        others.each do |path, field|
-          next unless line_of.call(path) == line_of.call(console)
+        devices = rows.fetch('devices')
+        line = devices.find { |device| device['path'] == console }.fetch('line')
+        others.each do |index, field|
+          next unless devices.fetch(index).fetch('line') == line
 
-          invalid("console #{console} and UART #{path} share interrupt line #{line_of.call(console)}", field)
+          invalid("console #{console} and #{placed_name(devices.fetch(index))} share interrupt line #{line}", field)
         end
       end
 
-      # The holder of the unit whose devices include the device at path.
-      def unit_holder(rows, path)
+      # The holder of the unit whose span holds the device row at index. A device is
+      # found by its row, never by its path, which a PCIe function has none of.
+      def unit_holder(rows, index)
         rows.fetch('units').find do |unit|
-          unit_devices(rows.fetch('devices'), unit).any? { |device| device['path'] == path }
+          span = unit.fetch('devices')
+          (span.fetch('first')...(span.fetch('first') + span.fetch('count'))).cover?(index)
         end.fetch('holder')
       end
+
+      # The name a window, an image or a device-valued facet parameter gives the device
+      # row (Manifest.device_name): its node path, or a PCIe function's place.
+      def placed_name(device) = Manifest.device_name(device, pci: device.fetch('selector') == @codec.member('mf_selector', 'pci'))
 
       def check_lane(value, field)
         unless value.between?(@codec.constant('lane_min'), @codec.constant('lane_max')) && (value & (value - 1)).zero?
@@ -3043,15 +3053,15 @@ module Erx
           named = "line grant #{row.fetch('name')}"
           invalid("#{named} is granted to no configured domain", 'facet.grantee') unless row.fetch('grantee_kind') == grantee_kind('domain')
           device = tables.fetch('devices').fetch(given.fetch('device'))
-          path = device.fetch('path')
+          name = placed_name(device)
           check_line_device(named, device, given)
-          invalid("#{named}'s device #{path} is the console's or the host link's", 'facet.parameter') if reserved.include?(path)
-          unless unit_holder(tables, path) == @codec.constant('mf_none')
-            invalid("#{named}'s device #{path} is not the system domain's", 'facet.parameter')
+          invalid("#{named}'s device #{name} is the console's or the host link's", 'facet.parameter') if reserved.include?(name)
+          unless unit_holder(tables, given.fetch('device')) == @codec.constant('mf_none')
+            invalid("#{named}'s device #{name} is not the system domain's", 'facet.parameter')
           end
           given.fetch('device')
         end
-        check_uart_lines(tables, console, named_devices.to_h { |index| [tables.fetch('devices').fetch(index).fetch('path'), 'facet.parameter'] })
+        check_uart_lines(tables, console, named_devices.to_h { |index| [index, 'facet.parameter'] })
         invalid('two line grants name one device', 'facet.parameter') unless named_devices.uniq.size == named_devices.size
         invalid('a manifest holds at most one line grant', 'facet.service') if grants.size > 1
         check_serial_devices(tables.fetch('devices'), named_devices)
@@ -3259,15 +3269,15 @@ module Erx
       # declaration holds to 115200, and flow, none or rts_cts; a virtio console's states
       # neither; a device of any other role is no line's.
       def check_line_device(named, device, given)
-        path = device.fetch('path')
+        name = placed_name(device)
         case device.fetch('role')
         when device_role('uart')
-          invalid("#{named}'s UART #{path} states no rate", 'facet.parameter') unless given.key?('rate')
+          invalid("#{named}'s UART #{name} states no rate", 'facet.parameter') unless given.key?('rate')
           invalid("#{named}'s flow is none or rts_cts", 'facet.parameter') unless %w[none rts_cts].include?(given['flow'])
         when device_role('serial')
-          invalid("#{named}'s device #{path} is no UART, so it states no rate or flow", 'facet.parameter') if given.key?('rate') || given.key?('flow')
+          invalid("#{named}'s device #{name} is no UART, so it states no rate or flow", 'facet.parameter') if given.key?('rate') || given.key?('flow')
         else
-          invalid("#{named}'s device #{path} names no UART or serial device", 'facet.parameter')
+          invalid("#{named}'s device #{name} names no UART or serial device", 'facet.parameter')
         end
       end
 
@@ -3279,7 +3289,7 @@ module Erx
         devices.each_with_index do |device, index|
           next unless device.fetch('role') == device_role('serial') && !named.include?(index)
 
-          invalid("serial device #{device.fetch('path')} is named by no line grant", 'devices.role')
+          invalid("serial device #{placed_name(device)} is named by no line grant", 'devices.role')
         end
       end
 
@@ -4470,9 +4480,8 @@ module Erx
       # holder is a configured domain are the boot view's to judge (property 12).
       def check_system_window(rows, tables)
         rows.select { |row| row.fetch('role') == system_role }.each do |row|
-          device = tables.fetch('devices').fetch(row.fetch('device')).fetch('path')
           invalid('a system window is held by the configured domain that holds its block device', 'window.holder') unless
-            row.fetch('holder') == unit_holder(tables, device)
+            row.fetch('holder') == unit_holder(tables, row.fetch('device'))
         end
       end
 
@@ -4498,7 +4507,7 @@ module Erx
       def named_device(name, devices, roles: nil)
         devices.index do |device|
           (roles.nil? || roles.any? { |role| device.fetch('role') == device_role(role) }) &&
-            Manifest.device_name(device, pci: device.fetch('selector') == @codec.member('mf_selector', 'pci')) == name
+            placed_name(device) == name
         end
       end
 

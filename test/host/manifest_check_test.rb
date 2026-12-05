@@ -598,6 +598,39 @@ class ManifestCheckTest < Minitest::Test
     end
   end
 
+  # A line grant names a virtio console that is a PCIe function by its place, as a window
+  # names one, and the line clause judges the function by its device row and names it by
+  # its place (docs/design-system.md, property 8). line_on_pci is the development manifest
+  # with unit moved onto the platform's PCI unit to (Manifest::Edit.moved_unit), the line
+  # unit added first for holder, and the grant of the line service to the web domain on
+  # device, when given. Seeds: a place the board has no function at; the block function's
+  # place, which is no serial device; the console function placed with no grant naming it
+  # (rule serial-device-granted); the function a configured domain holds; and the function
+  # on the system domain, which property 3 as Phase 1 keeps it refuses.
+  def line_on_pci(unit, to, device: nil, holder: nil)
+    units = @platform.fetch('units')
+    source = holder ? Erx::Manifest::Edit.with_unit(@source, unit, holder: holder, units: units) : @source
+    grant = device ? ManifestContextFixture.line_grant('lw', '@domain.web', device, floor: @codec.constant('files_max_frame_min'), rate: nil, flow: nil) : ''
+    Erx::Manifest::Edit.moved_unit(source, unit, to: to, units: units) + grant
+  end
+
+  def test_a_line_grant_names_a_function_by_its_place
+    line, block = %w[line-pci block-pci].map do |key|
+      Erx::Manifest.device_name(@platform.fetch('units').find { |unit| unit.fetch('key') == key }.fetch('devices').first, pci: true)
+    end
+    network = '@domain.network'
+    refused(Erx::Manifest::Invalid, 'facet.parameter', line_on_pci('line', 'line-pci', device: "#{BRIDGE}:0:9:0", holder: network),
+            message: /facet parameter device names no placed device/)
+    refused(Erx::Manifest::Invalid, 'facet.parameter', line_on_pci('block', 'block-pci', device: block),
+            message: /device #{Regexp.escape(block)} names no UART or serial device/)
+    refused(Erx::Manifest::Invalid, 'devices.role', line_on_pci('line', 'line-pci', holder: network),
+            message: /serial device #{Regexp.escape(line)} is named by no line grant/)
+    refused(Erx::Manifest::Invalid, 'facet.parameter', line_on_pci('line', 'line-pci', device: line, holder: network),
+            message: /device #{Regexp.escape(line)} is not the system domain's/)
+    refused(Erx::Manifest::Invalid, 'unit.holder', line_on_pci('line', 'line-pci', device: line, holder: 'system'),
+            message: /a PCIe function is held by a configured domain/)
+  end
+
   # The media domain of these manifests (docs/design-drives.md, "Manifest rows"): the
   # development manifest's usb domain, renamed media, without its usb_input and usb_ctl
   # services and their facets (usb_source has taken its unit and its pci facet already), so
@@ -1712,6 +1745,12 @@ class ManifestCheckTest < Minitest::Test
       source = changed(@source.sub(/(window system\n)  holder @domain.storage/, "\\1  holder #{holder}"))
       refused(Erx::Manifest::Invalid, 'window.holder', source, message: /a system window is held by the configured domain that holds its/)
     end
+    # The block device a PCIe function, beside the network domain's function in a unit
+    # whose name sorts first: the holder is the block function's unit's, found by its row.
+    pci = Erx::PcieDomain.manifest_source(ROOT, platform: Erx::Platform.load(root: ROOT, name: 'qemu-virt'))
+    source = pci.sub(/(window system\n)  holder @domain.storage/, '\1  holder @domain.network').sub("unit net\n", "unit a_net\n")
+    refute_equal pci, source
+    refused(Erx::Manifest::Invalid, 'window.holder', source, message: /a system window is held by the configured domain that holds its/)
   end
 
   # Property 19's eighth clause: the system tree's service is served by the system

@@ -885,12 +885,11 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `open` lowering bus mastering). Each lands with the seeded failure the design's table names. The console over
   PCI is the next item.
 * [Low] virtio console on PCI, `tools/lib/erx/manifest.rb` (`check_line_grants`), `docs/design-fiasco.md` rule 3
-  (`check_function`): a line's device must be the system domain's, but rule 3 lets only a configured domain
-  hold a PCIe function and the system domain holds no `pci` grant, so an image whose line unit is on `line-pci`
-  does not pack, and the `pcie` suite runs no console case (the line's bytes both ways over `virtio-serial-pci`).
-  A line grant also names its device by node path, which a PCI function has none of, so it needs
-  `Manifest.device_name`'s place name. One possible fix: the system domain holds its console function and
-  opens it through the PCIe domain's `pcie` facet.
+  (`check_function`): a line grant names a PCI function by its place, but a line's device must be the system
+  domain's, rule 3 lets only a configured domain hold a PCIe function, and the system domain holds no `pci`
+  facet for the driver's `open` and `master` (`erx_pci`), so an image whose line unit is on `line-pci` does not
+  pack, and the `pcie` suite runs no console case (the line's bytes both ways over `virtio-serial-pci`). One
+  possible fix: the system domain holds its console function and opens it through the PCIe domain's `pcie` facet.
 * [Medium] device layer, inspection (`abi/inspection.txt`, [design-live.md](design-live.md#paths)): the `[devices]`
   listing and each `[devices, Name]`, a `device_entry` record, are declared and nothing collects them, so
   `/proc/devices` lists nothing and `/proc/devices/C/status` reads `{error, unsupported}`; only `literals` of
