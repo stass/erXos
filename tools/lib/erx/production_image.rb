@@ -1106,6 +1106,27 @@ module Erx
          { name: names.fetch(:system), pattern: pattern.call(COMMAND_SHELL_BANNER), seconds: 60, type: ERL_LINE }.freeze]
       end
 
+      # The last of the production checkpoints (checkpoints), the boot's first shell, at
+      # which nothing is typed yet.
+      def self.boot_shell(points)
+        shell = points.last
+        raise Error, 'the production checkpoints do not end at the shell' unless shell.fetch(:name) == SHELL_NAMES.fetch(:shell)
+        raise Error, 'the production checkpoints type at the shell' if shell.key?(:type)
+
+        shell
+      end
+
+      # The production checkpoints on to the system domain's command shell with erl typed
+      # there (system_erlang): the boot's first shell itself when its manifest gives root
+      # no session, and otherwise through the one route a development build's console gives
+      # before a login asks for it, Ctrl-G at root's session's command shell and the menu's
+      # `s` (docs/design-root-session.md, "The console line from boot"). ERLANG_SHELL, the
+      # system domain's Erlang shell, comes next.
+      def self.system_shell(points)
+        boot_shell(points)
+        system_erlang(points)
+      end
+
       # root's session's command shell, the first shell of a boot whose manifest logs root
       # in (first_shell); erl typed there starts the Erlang shell in root's session's domain.
       RELEASE_SHELL = first_shell(root_session: true).last

@@ -157,7 +157,7 @@ end
   end
 
   def test_the_screen_is_read_at_the_shell
-    points = [{ name: 'boot' }.freeze, { name: 'release-shell', seconds: 60 }.freeze]
+    points = [{ name: 'boot' }.freeze, Erx::ProductionImage::Run.first_shell(root_session: false).last.merge(seconds: 60).freeze]
     side = ->(_suffix, &_check) {}
     *, shell, erlang, killed = Suite.checkpoints(points, platform: PLATFORM, socket: '/nonexistent/qmp.sock', references: '/nonexistent',
                                                          serial: '/nonexistent/serial.log', side: side)

@@ -747,7 +747,7 @@ module Erx
     def service_kill_setup(domain, grant:) = "SdSpec=#{later_spec(domain, grant: grant)},#{ECHO_EXPRESSION},#{FOREIGN_ATOM_EXPRESSION},#{GROUP_LEADER_EXPRESSION}"
 
     # The production checkpoints to root's session's command shell and through the Ctrl-G
-    # menu to the system's (SessionDomain.system_shell), then the system's Erlang shell, the
+    # menu to the system's (ProductionImage::Run.system_shell), then the system's Erlang shell, the
     # kill and the runtime's end: service_kill_setup typed as a shell part that prints the
     # echo facet's and the foreign atoms' answers, then each of SERVICE_KILL_STEPS as one
     # that prints the answer of its checkpoint. points must end at root's session's command
@@ -799,7 +799,7 @@ module Erx
       end
       parts = [ProductionImage::Run::ShellPart.new(expression: service_kill_setup(domain, grant: grant), answers: [echo_facet, foreign_atom, group_leader]),
                *steps]
-      [*SessionDomain.system_shell(points),
+      [*ProductionImage::Run.system_shell(points),
        *ProductionImage::Run.shell_parts(ProductionImage::Run::ERLANG_SHELL, parts, name: 'service-kill'), ended].freeze
     end
 

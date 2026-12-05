@@ -145,9 +145,9 @@ module Erx
     end
 
     # The checkpoints: the production boot to root's session's command shell, the Ctrl-G
-    # menu's system shell (SessionDomain.system_shell), its Erlang shell, the line, one domain's line per run and the G5DONE line.
+    # menu's system shell (ProductionImage::Run.system_shell), its Erlang shell, the line, one domain's line per run and the G5DONE line.
     def self.checkpoints(points:, plan:, domain:, grant:)
-      [*SessionDomain.system_shell(points),
+      [*ProductionImage::Run.system_shell(points),
        ProductionImage::Run::ERLANG_SHELL.merge(type: shell_line(plan, domain, grant: grant)).freeze,
        *runs(plan).each_index.map { |index| { name: "g5-domain-#{index + 1}", pattern: /\A#{NativeRoot::DOMAIN_RECORD}\{g5,/n, seconds: plan.wait_seconds }.freeze },
        { name: 'g5-done', pattern: /\AG5DONE /n, seconds: 600 + plan.wait_seconds }.freeze]

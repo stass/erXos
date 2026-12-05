@@ -44,7 +44,7 @@ class MediumBootTest < Minitest::Test
   end
 
   def test_the_boot_value_line_follows_the_image_line_and_must_name_the_slot
-    points = [{ name: 'banner' }, { name: 'image-identity' }, { name: 'root-identity' }, { name: 'release-shell' }]
+    points = [{ name: 'banner' }, { name: 'image-identity' }, { name: 'root-identity' }, Erx::ProductionImage::Run.first_shell(root_session: false).last]
     merged = Boot.checkpoints(points, Choice.new(slot: :b, offset: 0, length: 64), release: release, domain: DOMAIN, grant: GRANT)
     assert_equal %w[banner image-identity boot-value root-identity release-shell erlang-shell image-md5 data-list crc32c domain-lib-1 domain-lib] +
                  Boot::COMMAND_SHELL.map { |point| point.fetch(:name) }, merged.map { |point| point.fetch(:name) }

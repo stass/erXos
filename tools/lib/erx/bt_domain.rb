@@ -513,9 +513,7 @@ module Erx
     # and its answer, checked as the reset case, after which the scan runs again. points
     # must end at the command shell.
     def checkpoints(points, serial:, gatt:)
-      raise Error, 'the production checkpoints do not end at the shell' unless points.last.fetch(:name) == 'release-shell'
-
-      [*points[0...-1], points.last.merge(type: ProductionImage::Run::ERL_LINE).freeze,
+      [*ProductionImage::Run.system_shell(points),
        ProductionImage::Run::ERLANG_SHELL.merge(type: BtDomain.line).freeze,
        { name: 'bt-ready', pattern: ANSWER, seconds: READY_SECONDS, verify: ->(text) { check_ready(text) },
          type: BtDomain.echo_line }.freeze,

@@ -91,13 +91,12 @@ module Erx
       MediumBoot.manifest(Manifest::Edit.with_unit(source, UNIT_KEY, holder: HOLDER, units: units), row: DOMAIN_ROW)
     end
 
-    # The production checkpoints to the command shell, then the Erlang shell, the line,
-    # its answer and the runtime's end. points must end at the command shell.
+    # The production checkpoints on to the system domain's Erlang shell
+    # (ProductionImage::Run.system_shell), the line, its answer and the runtime's end.
+    # points must end at the boot's first shell.
     def checkpoints(points)
-      raise Error, 'the production checkpoints do not end at the shell' unless points.last.fetch(:name) == 'release-shell'
-
       answer = /\A#{PROMPT}#{Regexp.escape(ANSWER)}\r*\n\z/n
-      [*points[0...-1], points.last.merge(type: ProductionImage::Run::ERL_LINE).freeze,
+      [*ProductionImage::Run.system_shell(points),
        ProductionImage::Run::ERLANG_SHELL.merge(type: "#{LINE}\r").freeze,
        { name: 'device-given', pattern: START, seconds: 600,
          verify: ->(text) { raise Error, "the device reads gave #{text.inspect}" unless answer.match?(text) } }.freeze,

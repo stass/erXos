@@ -299,7 +299,7 @@ class UsbBootTest < Minitest::Test
   # the line, and goes through the Ctrl-G menu to the system's shell, where erl starts
   # the Erlang shell the lines are typed at.
   def test_each_boot_goes_from_root_s_session_to_the_system_s_erlang_shell
-    shell = { name: 'release-shell', pattern: /y/n, seconds: 30 }.freeze
+    shell = Erx::ProductionImage::Run::RELEASE_SHELL
     Erx::UsbBoot::BOOTS.each do |boot|
       checkpoints = boot.checkpoints
       first = boot.suffix == '-devices' ? Erx::UsbBoot.line(devices: Erx::UsbBoot::DEVICE_COUNT) : Erx::UsbBoot.line
@@ -340,7 +340,7 @@ class UsbBootTest < Minitest::Test
   # the off line's, whose stages are its cells, and ends at the machine's power-off line.
   def test_the_off_boot_ends_at_the_machine_s_power_off
     cells = []
-    points = Erx::UsbBoot.off_checkpoints([{ name: 'release-shell' }], socket: @socket, side: ->(cell) { cells << cell },
+    points = Erx::UsbBoot.off_checkpoints([Erx::ProductionImage::Run::RELEASE_SHELL], socket: @socket, side: ->(cell) { cells << cell },
                                                                        note: ->(_) {})
     assert_equal %w[usb-typed usb-off end-halt], points.map { |point| point[:name] }.last(3)
     assert_equal [Erx::UsbBoot.off_line, Erx::UsbBoot::OFF_HALT], points.last(3).first(2).map { |point| point.fetch(:type) }
@@ -352,11 +352,11 @@ class UsbBootTest < Minitest::Test
   # The restart boot ends at the second key's answer, whose typed stage is the second key's
   # cell, not the first's.
   def test_the_restart_boot_ends_at_the_second_key
-    points = Erx::UsbBoot.restart_checkpoints([{ name: 'release-shell' }], socket: @socket, side: ->(_) {}, note: ->(_) {})
+    points = Erx::UsbBoot.restart_checkpoints([Erx::ProductionImage::Run::RELEASE_SHELL], socket: @socket, side: ->(_) {}, note: ->(_) {})
     assert_equal %w[usb-enum usb-typed usb-restart usb-retyped], points.filter_map { |point| point[:name] }.last(4)
     assert_equal Erx::UsbBoot.retyped_line, points[-2].fetch(:type)
     cells = []
-    Erx::UsbBoot.restart_checkpoints([{ name: 'release-shell' }], socket: @socket, side: ->(cell) { cells << cell },
+    Erx::UsbBoot.restart_checkpoints([Erx::ProductionImage::Run::RELEASE_SHELL], socket: @socket, side: ->(cell) { cells << cell },
                                                                   note: ->(_) {})
                 .last.fetch(:verify).call('{usb_retyped,<<"{[{typed,true}],[]}">>}')
     assert_equal ['-restart-second-key'], cells
@@ -404,7 +404,7 @@ class UsbBootTest < Minitest::Test
   # before the first line is typed.
   def test_the_kiosk_keyboard_lines_parse_and_the_prelude_comes_first
     assert_lines_parse([Erx::Kiosk.kiosk_line, Erx::UsbBoot.line(devices: 1), Erx::Kiosk.keyboard_typed_line])
-    shell = { name: 'release-shell', pattern: /x/, seconds: 1 }.freeze
+    shell = Erx::ProductionImage::Run::RELEASE_SHELL
     points = Erx::Kiosk.keyboard_points(shell, socket: @socket, side: ->(_) {}, note: ->(_) {})
     typed = points.filter_map { |point| point[:type] }
     assert_equal [Erx::Kiosk.kiosk_line, Erx::UsbBoot.line(devices: 1)], typed.select { |line| line.end_with?(".\r") }.first(2)
@@ -459,7 +459,7 @@ class UsbBootTest < Minitest::Test
   # after the one before, and ends at the retyped answer, whose stage is its cell.
   def test_the_devices_boot_ends_at_the_retyped_answer
     cells = []
-    points = Erx::UsbBoot.device_checkpoints([{ name: 'release-shell' }], socket: @socket, bus: BUS,
+    points = Erx::UsbBoot.device_checkpoints([Erx::ProductionImage::Run::RELEASE_SHELL], socket: @socket, bus: BUS,
                                                                           side: ->(cell) { cells << cell }, note: ->(_) {})
     assert_equal %w[usb-typed dv-hub dv-gone dv-pressed dv-held dv-up dv-back dv-retyped], points.map { |point| point[:name] }.last(8)
     assert_equal [Erx::UsbBoot.hub_line, Erx::UsbBoot.detached_line, Erx::UsbBoot.pressed_line, Erx::UsbBoot.held_line, Erx::UsbBoot.up_line,

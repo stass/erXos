@@ -45,7 +45,7 @@ class DeviceGiveTest < Minitest::Test
 
   # The line follows the shell's last checkpoint, and the end is SystemDomain's.
   def test_the_line_follows_the_shell_and_the_runtime_ends
-    points = [{ name: 'boot' }.freeze, { name: 'release-shell' }.freeze]
+    points = [{ name: 'boot' }.freeze, Erx::ProductionImage::Run.first_shell(root_session: false).last]
     names = Suite.checkpoints(points).map { |point| point.fetch(:name) }
     assert_equal ['boot', 'release-shell', Erx::ProductionImage::Run::ERLANG_SHELL.fetch(:name),
                   'device-given', 'system-domain-ended'], names

@@ -130,13 +130,11 @@ module Erx
       [*loads, BenchGuest::Exchange.new('cells', run_line(asked), /\A#{Regexp.escape(DONE)}\r*\n\z/n, RUN_SECONDS)]
     end
 
-    # The production checkpoints to the command shell, which types erl there, the
-    # system's Erlang shell, which takes the first exchange's line, then each exchange's
-    # answer, which types the next one's.
+    # The production checkpoints on to the system's Erlang shell
+    # (ProductionImage::Run.system_shell), which takes the first exchange's line, then each
+    # exchange's answer, which types the next one's.
     def checkpoints(points, steps)
-      raise Error, 'the production checkpoints do not end at the shell' unless points.last.fetch(:name) == 'release-shell'
-
-      [*points[0...-1], points.last.merge(type: ProductionImage::Run::ERL_LINE).freeze,
+      [*ProductionImage::Run.system_shell(points),
        ProductionImage::Run::ERLANG_SHELL.merge(type: steps.first.line).freeze, *BenchGuest.answers(steps)].freeze
     end
 

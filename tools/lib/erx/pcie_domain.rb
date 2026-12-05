@@ -329,14 +329,13 @@ module Erx
       format("the PCIe domain's memory at rest: %<pages>d pool pages, %<mib>.1f MiB", pages: pages, mib: pages * 4096.0 / (1 << 20))
     end
 
-    # The production checkpoints to the command shell, then the Erlang shell, xhci's line and
+    # The production checkpoints on to the system domain's Erlang shell
+    # (ProductionImage::Run.system_shell), then xhci's line and
     # its three answers: the hold's, checked as the hold cell through side, the walk's,
     # checked as the walk cell, and the memory's, a note. Each case's check reads QMP's
-    # functions through functions, a callable. points must end at the command shell.
+    # functions through functions, a callable. points must end at the boot's first shell.
     def checkpoints(points, xhci:, functions:, side:, passed:, frame:, note:)
-      raise Error, 'the production checkpoints do not end at the shell' unless points.last.fetch(:name) == 'release-shell'
-
-      [*points[0...-1], points.last.merge(type: ProductionImage::Run::ERL_LINE).freeze,
+      [*ProductionImage::Run.system_shell(points),
        ProductionImage::Run::ERLANG_SHELL.merge(type: PcieDomain.line(xhci)).freeze,
        { name: 'pcie-hold', pattern: answer('pcie_hold'), seconds: HOLD_SECONDS,
          verify: ->(text) { side.call(HOLD_CELL) { check_hold(text, functions: functions.call, xhci: xhci) } } }.freeze,

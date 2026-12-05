@@ -339,31 +339,10 @@ module Erx
     # (ProductionImage::Run::RELEASE_SHELL), with typed typed there and verify, if given,
     # run on its line: the first prompt at the console is root's session's.
     def root_shell(points, typed, verify: nil)
-      shell = first_shell(points)
+      shell = ProductionImage::Run.boot_shell(points)
       raise Error, "the boot's first shell is not root's session's" unless shell.fetch(:pattern) == ProductionImage::Run::RELEASE_SHELL.fetch(:pattern)
 
       [*points[0...-1], shell.merge({ type: typed, verify: verify }.compact).freeze]
-    end
-
-    # The production checkpoints on to the system domain's command shell with erl typed
-    # there (ProductionImage::Run.system_erlang): the boot's first shell itself when its
-    # manifest gives root no session, and otherwise through the one route a development
-    # build's console gives before a login asks for it, Ctrl-G at root's session's command
-    # shell and the menu's `s` (docs/design-root-session.md, "The console line from boot").
-    # ProductionImage::Run::ERLANG_SHELL, the system domain's Erlang shell, comes next.
-    def system_shell(points)
-      first_shell(points)
-      ProductionImage::Run.system_erlang(points)
-    end
-
-    # The last of the production checkpoints, the boot's first shell, at which nothing is
-    # typed yet.
-    def first_shell(points)
-      shell = points.last
-      raise Error, 'the production checkpoints do not end at the shell' unless shell.fetch(:name) == 'release-shell'
-      raise Error, 'the production checkpoints type at the shell' if shell.key?(:type)
-
-      shell
     end
 
     # The burst's lines in the serial log's text: raises unless the menu opened between its

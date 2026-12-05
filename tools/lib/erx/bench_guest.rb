@@ -117,7 +117,7 @@ module Erx
     end
 
     # The transcript the harness follows: the boot to root's session's command shell,
-    # through the Ctrl-G menu to the system's command shell (SessionDomain.system_shell),
+    # through the Ctrl-G menu to the system's command shell (ProductionImage::Run.system_shell),
     # the Erlang shell erl starts there, then a checkpoint for each exchange's answer that
     # types the next exchange's line.
     def checkpoints(beam:, plan:, platform:) = transcript(exchanges(beam: beam, plan: plan), platform: platform)
@@ -126,7 +126,7 @@ module Erx
     # on platform's board.
     def transcript(steps, platform:)
       boot = Qemu.boot_transcript(memory_mib: ProductionImage::Machine.development(platform).memory_mib)
-      [*SessionDomain.system_shell([*boot, ProductionImage::Run::SLOGAN,
+      [*ProductionImage::Run.system_shell([*boot, ProductionImage::Run::SLOGAN,
                                     ProductionImage::Run::RELEASE_SHELL.merge(seconds: BOOT_SECONDS).freeze]),
        ProductionImage::Run::ERLANG_SHELL.merge(seconds: LOAD_SECONDS, type: steps.first.line).freeze,
        *answers(steps)].freeze

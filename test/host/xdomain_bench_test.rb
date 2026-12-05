@@ -66,7 +66,7 @@ class XdomainBenchTest < Minitest::Test
     assert_equal Bench::MODULES.map { |name| "{module,#{name}}=erpc:call(peer@erxos,code,load_binary," },
                  loads.map { |step| step.line[/\A\{module,[a-z_]+\}=erpc:call\(peer@erxos,code,load_binary,/] }
     assert_equal Bench.run_line(asked), steps.last.line
-    shell = { name: 'release-shell', pattern: /x/, seconds: 1 }.freeze
+    shell = Erx::ProductionImage::Run.first_shell(root_session: false).last
     points = Bench.checkpoints([{ name: 'boot', pattern: /y/, seconds: 1 }, shell], steps)
     assert_equal Erx::ProductionImage::Run::ERL_LINE, points[1].fetch(:type)
     assert_equal steps.first.line, points[2].fetch(:type)

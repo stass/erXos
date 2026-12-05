@@ -395,14 +395,12 @@ module Erx
     def checkpoints(points, choice, release:, domain:, grant:)
       at = points.index { |point| point.fetch(:name) == 'image-identity' }
       raise Error, 'the production checkpoints name no image-identity' unless at
-      raise Error, 'the production checkpoints do not end at the shell' unless points.last.fetch(:name) == 'release-shell'
 
       erlang, image_answer = image_checkpoints(ProductionImage::Run::ERLANG_SHELL, release)
       *data_list, data_list_answer = data_list_checkpoints(image_answer)
       *crc32c, crc32c_answer = crc32c_checkpoints(data_list_answer)
       *domain_lib, domain_lib_answer = domain_lib_checkpoints(crc32c_answer, domain, grant: grant)
-      [*points[0..at], boot_value_checkpoint(choice), *points[(at + 1)...-1],
-       points.last.merge(type: ProductionImage::Run::ERL_LINE).freeze, erlang,
+      [*ProductionImage::Run.system_shell([*points[0..at], boot_value_checkpoint(choice), *points[(at + 1)..]]), erlang,
        *data_list, *crc32c, *domain_lib, *command_shell_checkpoints(domain_lib_answer)].freeze
     end
 
@@ -947,12 +945,10 @@ module Erx
         def boot(cpus, built, manifest, paths, serial_copy)
           shell = ProductionImage::Run.checkpoints(built, root: @root, watchdog: MediumBoot::Run::WATCHDOG, cpus: cpus,
                                                           manifest_source: manifest, memory_mib: @machine.memory_mib)
-          raise Error, 'the production checkpoints do not end at the release shell' unless shell.last.fetch(:name) == 'release-shell'
-
           expression = Footprint.expression(runs: ReleaseFiles.domain_runs(paths),
                                             runtime: paths.index(ProductionImage::DOMAIN_RUNTIME_PATH.b),
                                             grant: MediumBoot.created_grant(manifest))
-          checkpoints = [*shell[0...-1], shell.last.merge(type: ProductionImage::Run::ERL_LINE).freeze,
+          checkpoints = [*ProductionImage::Run.system_shell(shell),
                          ProductionImage::Run::ERLANG_SHELL.merge(type: "#{expression}\r").freeze,
                          { name: 'fp-report', pattern: REPORT_START, seconds: 900,
                            verify: ->(text) { raise Error, "the report: #{text[0, 300].inspect}" unless REPORT.match?(text) },

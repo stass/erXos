@@ -399,9 +399,7 @@ module Erx
     # shell starts the Erlang shell, which types KILL_LINE, and its answer is the
     # lvgl-restart cell's (check_restart). points must end at the command shell.
     def checkpoints(points, platform:, socket:, references:, serial:, side:)
-      raise Error, 'the production checkpoints do not end at the shell' unless points.last.fetch(:name) == 'release-shell'
-
-      shell = points.last
+      shell = ProductionImage::Run.boot_shell(points)
       screen = lambda do |_text|
         await_screen(socket: socket, references: references, names: [PATTERN])
         log = await_client_line(serial)
@@ -421,7 +419,7 @@ module Erx
       end
       seconds = shell.fetch(:seconds) + (2 * WAIT_SECONDS) + (3 * CLIENT_WAIT_SECONDS) + LEASE_WAIT_SECONDS +
                 (2 * PROBE_WAIT_SECONDS) + 15
-      [*points[0...-1], shell.merge(seconds: seconds, verify: screen, type: ProductionImage::Run::ERL_LINE).freeze,
+      [*ProductionImage::Run.system_shell([*points[0...-1], shell.merge(seconds: seconds, verify: screen).freeze]),
        ProductionImage::Run::ERLANG_SHELL.merge(name: 'system-erlang-shell', type: KILL_LINE).freeze,
        { name: 'kiosk-killed', pattern: KILL_ANSWER, verify: restart,
          seconds: KILL_SECONDS + (2 * WAIT_SECONDS) + CLIENT_WAIT_SECONDS }.freeze].freeze

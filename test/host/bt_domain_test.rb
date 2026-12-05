@@ -172,7 +172,7 @@ class BtDomainTest < Minitest::Test
   # The echo cell runs the scan, the dump, the exchange and the serial row after the echo's
   # answer, then types the reset line, and scans again once the reset's answer came.
   def test_the_echo_cell_scans_again_after_the_reset
-    shell = { name: 'release-shell', pattern: /x/, seconds: 1 }.freeze
+    shell = Erx::ProductionImage::Run.first_shell(root_session: false).last
     ran = []
     gatt = Erx::BtDomain::GattRows.scripts(ROOT)
     points = Erx::BtDomain.checkpoints([shell], serial: ->(script = :serial) { ran << script }, gatt: gatt)

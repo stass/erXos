@@ -143,13 +143,13 @@ module Erx
       end
 
       # The production checkpoints to root's session's command shell, the Ctrl-G menu and
-      # its system shell entry (SessionDomain.system_shell), then the system's Erlang shell,
+      # its system shell entry (ProductionImage::Run.system_shell), then the system's Erlang shell,
       # the expression's answer, the load's and the crash record's first line. points must
       # end at root's session's command shell and type nothing there.
       def checkpoints(points)
         answer = /\A(?:(?:\([a-z0-9_]+@[a-z0-9_.-]+\))?[0-9]+> )?#{Regexp.escape(ANSWER)}\r*\n\z/n
         load_line = /\A#{Regexp.escape(LOAD_ANSWER)}\r*\n\z/n
-        [*SessionDomain.system_shell(points),
+        [*ProductionImage::Run.system_shell(points),
          ProductionImage::Run::ERLANG_SHELL.merge(type: "#{EXPRESSION}\r").freeze,
          { name: 'regrant', pattern: START, seconds: 600,
            verify: ->(text) { raise Error, "the re-grants gave #{text.inspect}" unless answer.match?(text) } }.freeze,
