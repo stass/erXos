@@ -814,9 +814,18 @@ ready report, and its top supervisor starts only the mint of the
 "Providers"), as the Bluetooth domain starts its control tree's
 ([design-bluetooth.md](design-bluetooth.md#the-bluetooth-domain)). The
 row's `-eval`, `ok=erx_wifi_top:start_stack()`, runs once init holds
-the ready answer's facets and starts the rest, so the station and the
-chip process start after the domain's ready report and find
-`wifi_sdio` installed or wait for it, and the file service last, after
+the domain's facets and starts the rest. It first waits in the registry
+([design-system.md](design-system.md#waiting-for-a-grant)) for
+`wifi_etc` and `wifi_state`, the development holder's: the storage
+domain's grants, which reach the WiFi domain once that domain is ready,
+whenever that is, while a path under a mount of a facet the registry
+does not hold answers `eio`. The wait has no deadline and logs a line
+for each grant not held at once, as an absent peer's wait never gives
+up ([design-recovery.md](design-recovery.md#wifi)), so the holder and
+the station start only once both are held, and neither reads a place
+no grant serves. Then it mounts them and starts the holder, then the
+station and the chip process, which finds `wifi_sdio` installed or
+waits for it, and the file service last, after
 the station it hands the tree's commands to; its start sends the mint
 the tree's outcome. Neither supervisor restarts anything: the end of
 any of their processes ends

@@ -9,7 +9,7 @@ report, and it starts only the domain's two mints, which must name themselves be
 report: of `ble`, `erx_ble_facet`, and of the control tree `bluetooth`, `erx_fs_mint`
 registered as `erx_bt_tree_mint` (erx_bt_fs:start_mint/0), whose grants wait for the
 window process that starts with the stack. The domain row's `-eval`,
-`ok=erx_bt_top:start_stack()`, which init runs once it holds the ready answer's facets,
+`ok=erx_bt_top:start_stack()`, which init runs once it holds the domain's facets,
 mounts each facet the domain holds that has
 a place in the namespace (erx_ns:mount_facets/1), the `line` grant at `/line` among them,
 and starts the rest of the stack, `erx_bt_sup`, below this supervisor; its controller

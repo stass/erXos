@@ -245,7 +245,9 @@ its state: `pause(First, Cap)`, `take_pause(Pause) -> {Ms, Pause}`, the
 wait to take now and the pause after it, and `reset_pause(Pause)`. The
 process arms its own timer with `Ms`; neither the climbing count nor
 the window rule paces such a wait, and a pause paces nothing a device
-does.
+does. A wait for a grant to reach the domain's registry takes no pause:
+the registry wait is answered at each installation and looks again on
+no timer ([design-system.md](design-system.md#waiting-for-a-grant)).
 
 ### Restarts are paced
 
@@ -682,6 +684,7 @@ state it forgot.
 | --- | --- | --- |
 | the chip: a bring-up wait past its bound, any row of the waits' table (function 1's ready bit, the ALP clock, a core's reset and its release, KSO, the HT clock, and function 2's ready bit, which is the firmware's ready signal), a control reply past 2.5 s, an NVRAM text the converter refuses, a read-back that differs, a refused CLM chunk, a command error | `domain_restart` alone, paced by the domain service's restarts of the row; the firmware is loaded afresh ([design-wifi.md](design-wifi.md#the-chip)) | the storage domain's data and line, the network domain's other links, the key holder's entries; `wlan0`'s link ends and is offered again |
 | the storage domain's `sdio` facet, absent or answering `failed` | an absent peer's pause, `wifi_attach_pause_ms` doubled to `wifi_attach_pause_max_ms` | as above |
+| the storage domain's `wifi_etc` and `wifi_state` grants, absent at the domain's start | the registry wait, with no deadline and a log line for each grant not held at once, before the holder and the station start ([design-wifi.md](design-wifi.md#the-wifi-domain)) | as above |
 | the network domain, as the `ether` facet's server | an absent peer's pause, the same one, between offers | the association; the link, offered again with a new reference and told the port's current state, so it comes up at once while the port is open |
 
 The chip's state, the station's and the medium's are one conversation,

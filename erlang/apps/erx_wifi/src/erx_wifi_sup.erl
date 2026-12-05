@@ -5,7 +5,7 @@
 -moduledoc """
 The WiFi stack's supervisor (docs/design-wifi.md, "The WiFi domain"), which
 erx_wifi_top:start_stack/0 starts from the domain row's `-eval` once init holds the
-ready answer's facets: the station, erx_wifi_station, and then the chip process,
+domain's facets and its storage grants: the station, erx_wifi_station, and then the chip process,
 erx_bwfm, which waits for its `wifi_sdio` facet in the registry and sends the station
 the chip's description, so the station runs first.
 

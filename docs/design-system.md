@@ -3370,7 +3370,9 @@ for it ([design-startup.md](design-startup.md#the-agent-report)). A
 configured grant arrives once its server is ready, whenever that is, so
 three kinds of process wait on one. A domain's own code waits for a facet to reach its registry: root's
 session's SSH daemon for its `net` and `data` facets
-([design-ssh.md](design-ssh.md#stages)), a display for each input tree
+([design-ssh.md](design-ssh.md#stages)), the WiFi domain's start for
+its `wifi_etc` and `wifi_state` grants
+([design-wifi.md](design-wifi.md#the-wifi-domain)), a display for each input tree
 and again after each re-grant
 ([design-display.md](design-display.md#the-display-device)). The
 system domain's own services wait for a grant or a server to settle: the
@@ -4731,7 +4733,7 @@ fails inside a start is a defect of the domain. No other child start of
 the domain waits on a device either: a mount, a mint's tree and an
 interface's attach run after their own starts
 ([design-recovery.md](design-recovery.md#restarts-are-paced)), so the
-domain's ready answer, after which its grants arrive, waits on no
+domain's ready report, after which its grants arrive, waits on no
 device. The facet reaches only the driver
 processes of its holder's own units, through the supervisor that already
 restarts them after a crash, so it adds no authority over a device.

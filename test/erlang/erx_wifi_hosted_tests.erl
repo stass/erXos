@@ -16,7 +16,9 @@
 -include_lib("eunit/include/eunit.hrl").
 -include("generated/erx_abi.hrl").
 
--export([log/2]).
+-behaviour(supervisor).
+
+-export([log/2, init/1]).
 
 -define(T, erx_bwfm_tests).
 -define(WAIT, 10000).
@@ -145,6 +147,54 @@ an_exception_in_the_event_path_restarts_the_domain_without_state_in_its_report_t
         ?assertEqual(nomatch, binary:match(Printed, <<"<<2,0,0,0,0,9>>">>))
     end).
 
+%% The storage domain's grants reach the WiFi domain after its start, as they do when the
+%% data partition mounts seconds after the domain starts: the
+%% stack's start (erx_wifi_top:start_stack/1) waits in the registry for `wifi_etc` and
+%% `wifi_state`, starting nothing before, and once both are installed mounts them, starts
+%% the key holder over `/data/wifi/keys` with `wifi_state` served, and the station, which
+%% reads the file through the grant, takes its country and joins with no command. A read
+%% before the grant answers eio, as a facet entry the registry holds no grant for does
+%% (erx_ns), so a start that did not wait would leave the radio down with no country.
+a_late_grant_is_waited_for_and_the_station_joins_from_the_file_test_() ->
+    {timeout, 60, fun() ->
+        Etc = etc(),
+        process_flag(trap_exit, true),
+        registry(fun() ->
+            Test = self(),
+            ?T:capture_log(),
+            {ok, Top} = supervisor:start_link(?MODULE, top),
+            Card = ?T:cyw43455(#{air => [open(?AP, -50)], join => played}),
+            Host = ?T:host(Card),
+            Net = spawn_link(fun() -> net_facet(Test) end),
+            Conf = fun() -> through(wifi_etc, fun() -> erx_wifi_station:read_conf(filename:join(Etc, "wpa_supplicant.conf")) end) end,
+            Options = #{top => Top, stack => stack(Test, Conf, Net),
+                        mount => fun(Source, Point, Rights) -> Test ! {mounted, Source, Point, Rights}, ok end,
+                        holder => fun(Path) -> Test ! {holder, Path, erx_facets:find(wifi_state)},
+                                               {ok, spawn_link(fun() -> receive never -> ok end end)} end},
+            Files = spawn_link(fun() -> receive never -> ok end end),
+            Starter = spawn_link(fun() -> Test ! {started, erx_wifi_top:start_stack(Options)} end),
+            try
+                ?assertEqual(waiting, receive {started, _} -> started after 300 -> waiting end),
+                ?assertEqual([undefined, undefined], [whereis(Name) || Name <- [erx_wifi_station, erx_bwfm]]),
+                erx_facets:install(#{Name => {?ERX_SERVICE_FILES, erx_facets:files(Files, atom_to_binary(Name), Rights)}
+                                     || {Name, Rights} <- [{wifi_etc, ro}, {wifi_state, rw}]}),
+                ?assertEqual({started, ok}, receive {started, _} = Started -> Started after ?WAIT -> none end),
+                ?assertEqual([{{facet, wifi_etc}, <<"/etc">>, [ro]}, {{facet, wifi_state}, <<"/data/wifi">>, [rw]}],
+                             [receive {mounted, S, P, R} -> {S, P, R} after 0 -> none end || _ <- [1, 2]]),
+                ?assertMatch({holder, <<"/data/wifi/keys">>, Pid} when is_pid(Pid),
+                             receive {holder, _, _} = Holder -> Holder after ?WAIT -> none end),
+                Ref = receive {lent, Lent} -> Lent after ?WAIT -> error(not_lent) end,
+                {erx_ether, Ref, link, down} = from_chip(Ref),
+                {erx_ether, Ref, link, up} = from_chip(Ref),
+                ?assertMatch([<<"DE", _/binary>> | _], countries(Card)),
+                ?assertMatch(#{country := <<"DE">>, joined := #{bss := #{bssid := ?AP}}}, erx_wifi_station:view(?WAIT))
+            after
+                _ = [?T:stop(Pid) || Pid <- [Starter, Top, Host, Net, Files], is_process_alive(Pid)],
+                _ = file:del_dir_r(Etc)
+            end
+        end)
+    end}.
+
 %%% The domain and the network domain's stand-in
 
 %% Test run over a domain started from a stand-in `wifi_etc` holding the configuration,
@@ -193,11 +243,7 @@ start(#{etc := Etc} = Options) ->
     Host = ?T:host(Card),
     Net = spawn_link(fun() -> net_facet(Test) end),
     Conf = filename:join(Etc, "wpa_supplicant.conf"),
-    {ok, Sup} = erx_wifi_sup:start_link(
-                  #{station => #{conf => fun() -> erx_wifi_station:read_conf(Conf) end, names => fun names/0},
-                    chip => #{facet => fun() -> {ok, ?T:facet(Test)} end, files => fun() -> {ok, ?T:files(70000)} end,
-                              pace => {20, 80}, lend => fun() -> Net end,
-                              entropy => fun(6) -> <<1, 2, 3, 4, 5, 6>> end}}),
+    {ok, Sup} = erx_wifi_sup:start_link(stack(Test, fun() -> erx_wifi_station:read_conf(Conf) end, Net)),
     Ref = receive {lent, Lent} -> Lent after ?WAIT -> error(not_lent) end,
     {erx_ether, Ref, link, down} = from_chip(Ref),
     Domain = Options#{card => Card, host => Host, net => Net, sup => Sup, ref => Ref},
@@ -205,6 +251,14 @@ start(#{etc := Etc} = Options) ->
         #{join := held} -> Domain;
         #{} -> {erx_ether, Ref, link, up} = from_chip(Ref), Domain
     end.
+
+%% erx_wifi_sup's options: the station reads its configuration with Conf and asks the key
+%% holder's stand-in; the chip process runs over the test's card and lends wlan0 to Net.
+stack(Test, Conf, Net) ->
+    #{station => #{conf => Conf, names => fun names/0},
+      chip => #{facet => fun() -> {ok, ?T:facet(Test)} end, files => fun() -> {ok, ?T:files(70000)} end,
+                pace => {20, 80}, lend => fun() -> Net end,
+                entropy => fun(6) -> <<1, 2, 3, 4, 5, 6>> end}}.
 
 %% The domain ended by End and started again, as the domain service restarts it, over a
 %% card powered afresh: the old card and its host stopped.
@@ -218,6 +272,45 @@ restart(#{host := Host, net := Net} = Domain, End) ->
 stop(#{sup := Sup, host := Host, net := Net}) ->
     _ = [?T:stop(Pid) || Pid <- [Sup, Host, Net], is_process_alive(Pid)],
     ok.
+
+%% Runs Case over a registry of facets as erx_facets keeps it before any install, and a
+%% stand-in for the connection agent, which answers a changed/1 request once an
+%% installation has followed the generation it names; both undone whatever Case does.
+registry(Case) ->
+    persistent_term:put({erx, facets}, erx_facets:value(0, #{})),
+    Agent = spawn(fun connection_agent/0),
+    true = register(erx_connections, Agent),
+    try Case()
+    after
+        ?T:stop(Agent),
+        persistent_term:erase({erx, facets})
+    end.
+
+connection_agent() ->
+    receive
+        {'$gen_call', From, {changed, Generation}} ->
+            spawn(fun() -> changed_after(From, Generation) end),
+            connection_agent()
+    end.
+
+changed_after(From, Generation) ->
+    case erx_facets:generation() > Generation of
+        true -> gen:reply(From, ok);
+        false -> timer:sleep(5), changed_after(From, Generation)
+    end.
+
+%% Read as a path under a facet's mount resolves: eio while the registry holds no grant
+%% of Name, as erx_ns answers an entry whose facet is not installed.
+through(Name, Read) ->
+    case erx_facets:find(Name) of
+        Grant when is_pid(Grant) -> Read();
+        _None -> {error, eio}
+    end.
+
+%% The test's supervisor in the place of erx_wifi_top, which the stack's start starts its
+%% children below: one_for_all and intensity 0, as the domain's.
+init(top) ->
+    {ok, {#{strategy => one_for_all, intensity => 0, period => 1}, []}}.
 
 %% The key holder's stand-in: `unavailable`, but an exception once where the case
 %% planted one.
