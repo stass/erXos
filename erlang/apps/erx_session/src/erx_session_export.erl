@@ -69,7 +69,7 @@ allow answers `ebadf`, as on UNIX.
 
 -include("generated/erx_abi.hrl").
 
--export([start_shared/2, shared/0, start_window/1, displays/0]).
+-export([start_shared/2, shared/0, bin_image/2, start_window/1, displays/0]).
 -export([init/1, root/1, walk/3, getattr/2, open/3, read/4, write/4, make/4,
          readdir/4, statfs/1, clunk/2]).
 
@@ -98,6 +98,8 @@ grant carries `clipboard`.
 -define(TREE, <<"export">>).
 %% Where the session's rw grant of the shared tree leaves its handle (shared/0).
 -define(SHARED, {?MODULE, shared}).
+%% The rx grant's handle and the Erlang commands its /bin lists.
+-define(BIN, {?MODULE, bin}).
 -define(NOBODY, 65534).
 -define(IS_RELAYED(File), (File =:= kbd orelse File =:= mouse orelse File =:= wctl orelse File =:= label)).
 
@@ -111,14 +113,18 @@ grant carries `clipboard`.
 -doc """
 One of the session's two grants of the shared tree, with `Rights`, as
 erx_fs:start_link/3 starts it, for the session's supervisor. The `rw` grant,
-which serves `/dev`, leaves its handle for shared/0, replacing a handle an
-earlier incarnation left.
+which serves `/dev`, leaves its handle for shared/0, and the `rx` grant, which
+serves `/bin`, its handle and the commands it lists for bin_image/2, each
+replacing what an earlier incarnation left.
 """.
 -spec start_shared(args(), rx | rw) -> {ok, pid(), erx_fs:grant_handle()} | {error, term()}.
 start_shared(Args, Rights) ->
     case erx_fs:start_link(?MODULE, Args, Rights) of
         {ok, _Pid, Handle} = Started when Rights =:= rw ->
             ok = persistent_term:put(?SHARED, Handle),
+            Started;
+        {ok, _Pid, Handle} = Started when Rights =:= rx ->
+            ok = persistent_term:put(?BIN, {Handle, maps:get(commands, Args, [])}),
             Started;
         Answer ->
             Answer
@@ -133,6 +139,26 @@ it has started.
 -spec shared() -> erx_fs:grant_handle() | none.
 shared() ->
     persistent_term:get(?SHARED, none).
+
+-doc """
+What a program's spawn of a path names when the path resolves to `Names`
+beneath `Provider` (erx_prog_handler_core:resolve_image/3): for a name of the
+`/bin` the session's `rx` grant serves, `{command, Name}` for an Erlang
+command and `{program, Name}` for any other, a program of the release
+(docs/design-programs.md, "What a program can start"); `none` for a path
+anywhere else, an executable file.
+""".
+-spec bin_image(term(), [binary()]) -> {command, binary()} | {program, binary()} | none.
+bin_image(Provider, Names) ->
+    case {persistent_term:get(?BIN, none), Names} of
+        {{{Pid, Tree, _Rights}, Commands}, [<<"bin">>, Name]} when Provider =:= {grant, Pid, Tree} ->
+            case lists:member(Name, Commands) of
+                true -> {command, Name};
+                false -> {program, Name}
+            end;
+        _ ->
+            none
+    end.
 
 -doc """
 A program's own `/dev` on a window of its own on `Display` (docs/design-files.md,

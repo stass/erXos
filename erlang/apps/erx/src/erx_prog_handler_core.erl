@@ -79,8 +79,26 @@ program takes the signal before its kill returns. A kill of a running
 child has the child's handler carry the signal out (`{signal_child,
 Handler, Signal, Pid}`), and a kill of a child that has ended but not
 been waited for answers `ok` and does nothing, as POSIX says of such a
-process. A spawn and a readdir are `enosys`, which the handler does not
-serve (TODO.md).
+process. A readdir is `enosys`, which the handler does not serve (TODO.md).
+
+**A spawn** (docs/design-programs.md, "Starting a program"). Step 3
+checks the request alone: the program's right to start commands, its
+start's `spawn` (`eperm`), its children quota, a quarter of the
+programs quota (`eagain`), and its descriptors (`ebadf` for an open it
+does not hold, an end or open named twice, or a dup of none). Step 4 resolves the path through the program's namespace
+(`{spawn_resolve, Path, Program}`): a program of the boot image goes on,
+an Erlang command is `enoexec`, since a program starts none, and an
+executable file is `enotsup` until the filler reads it. Step 5 asks the
+command server for the child's handler (`reserve_child`), enters the
+child in the record, starting, and sends that handler the child's start
+(`{start_child, Handler, Key, Spec}`), all within the event of the
+request, so the record holds the child before any other event. The
+reply, `{ok, Pid}` or the start's refusal, follows the child's handler's
+answer (`{child_started, Handler, Answer}`), so it precedes every report
+about the child, and the child's handler, which monitors its starter,
+undoes its own reservations on a refusal. A kill reaches a child while
+it starts: its handler builds the program within the event of its start,
+so the kill waits in its mailbox and meets the running program.
 
 **The child record** (docs/design-programs.md, "The program record"). Each
 child the program started is in the record from its reservation,
@@ -88,9 +106,11 @@ add_child/4, until the program has waited for its end: its handler, its
 count of state changes and whether it has ended. The record holds at most
 the principal's `children` quota of children alive or not yet waited for,
 which add_child/4 is given, and a spawn past it is `eagain`. A child's
-end, `{child_ended, Handler, Status}`, which its handler's exit tells,
-counts one more state change and queues `{exit, N, Pid, Status}` to the
-program. A `{waited, Pid, N}` naming the ended child's latest count takes
+end, `{child_down, Handler, Reason}`, its handler's exit, counts one
+more state change and queues `{exit, N, Pid, Status}` to the
+program, `Status` the one erx_prog:status/1 gave the handler's
+`{shutdown, {program_exit, Status}}`, or `{signaled, sigkill}` for any
+other end of the handler, as a stop by the session reads. A `{waited, Pid, N}` naming the ended child's latest count takes
 the child out of the record and its quota; one naming any other count,
 a child that runs, or a process that is no child changes nothing. Each is
 answered `ok`, so a program cannot lift its quota by naming a child that
@@ -202,9 +222,13 @@ session code and the program's own driver.
 %% window's buffer of Bytes in the area of the display domain Peer, which
 %% the handler allocates and lends to the program (docs/design-display.md,
 %% "The pixel area": a buffer mapped into a program belongs to its handler).
--type starter_fd() :: {0..1023, {pipe, term()} | {buffer, pos_integer(), pos_integer()}}.
+%% A program starter's descriptor may also be another descriptor of the start,
+%% `{dup, M}`, or none, `null`, which the start passes on as they are.
+-type starter_fd() :: {0..1023, {pipe, term()} | {buffer, pos_integer(), pos_integer()} | plain_fd()}.
+-type plain_fd() :: {dup, 0..1023} | null.
 %% A descriptor as erx_program:start/1 takes it.
--type program_fd() :: {0..1023, {pipe_hand, pos_integer(), term()} | {mem, pos_integer(), pos_integer()}}.
+-type program_fd() :: {0..1023, {pipe_hand, pos_integer(), term()} | {mem, pos_integer(), pos_integer()}
+                               | plain_fd()}.
 
 -type event() :: {resolved, {ok, erx_path:entry(), [erx_path:name()]} | {error, atom()}}
                | {holder, ok | {error, atom()}}
@@ -225,7 +249,10 @@ session code and the program's own driver.
                | pipes_lost
                | stop
                | {signal, atom(), Sender :: pos_integer()}
-               | {child_ended, Handler :: pid(), erx_prog:status()}
+               | {child_down, Handler :: pid(), Reason :: term()}
+               | {spawn_resolved, spawn_image()}
+               | {child_reserved, {ok, Handler :: pid(), pos_integer(), Key :: reference()} | {error, atom()}}
+               | {child_started, Handler :: pid(), {ok, list()} | {error, atom()}}
                | {exit_status, integer()}
                | port_closed
                | {file_opened, slot(), {ok, description()} | {error, atom()}}
@@ -243,7 +270,11 @@ session code and the program's own driver.
 %% it is an absolute path, and the program's `display` variable, when it has one.
 -type files() :: #{table := erx_path:table(), within := all | [{binary(), erx_abi_enums:files_rights()}],
                    cwd := binary(), slots := 1..?ERX_PROG_DATA_SLOTS_MAX, window => atom(),
-                   image => term(), display => binary()}.
+                   image => term(), display => binary(), spawn => boolean()}.
+%% What a spawn's path names (spawn_image/3): a program of the boot image, an
+%% Erlang command of /bin, an executable file, or the resolution's refusal.
+-type spawn_image() :: {program, binary()} | {command, binary()}
+                     | {file, erx_path:entry(), [erx_path:name()]} | {error, atom()}.
 -type slot() :: non_neg_integer().
 %% An open-file description, a session process the effect side made.
 -type description() :: pid().
@@ -287,6 +318,9 @@ session code and the program's own driver.
                 | {forward, tuple()}
                 | {end_program, non_neg_integer()}
                 | {signal_child, Handler :: pid(), atom(), Sender :: pos_integer()}
+                | {spawn_resolve, binary(), erx_facets:program()}
+                | reserve_child
+                | {start_child, Handler :: pid(), Key :: reference(), map()}
                 | {open, slot(), binary(), non_neg_integer(), none | non_neg_integer(),
                    program(), erx_path:place()}
                 | {read, description(), slot(), pos_integer()}
@@ -325,7 +359,7 @@ session code and the program's own driver.
 %% continues add to both ("The program record").
 -record(child, {handler :: pid(),
                 count = 0 :: non_neg_integer(),
-                state = running :: running | {ended, erx_prog:status()}}).
+                state = running :: {starting, slot()} | running | {ended, erx_prog:status()}}).
 
 -record(core, {pid :: pos_integer(),
                phase = reserving :: resolving | reserving | running | {ended, reason()},
@@ -369,12 +403,21 @@ session code and the program's own driver.
                piping = none :: none | {0..15, [hand()], [term()]},
                %% running: the child record, each child the program started
                %% and has not yet waited for the end of, by process id.
-               children = #{} :: #{pos_integer() => #child{}}}).
+               children = #{} :: #{pos_integer() => #child{}},
+               %% The program's right to start commands, its start's `spawn`.
+               spawn = false :: boolean(),
+               %% running: the spawn a request is making, from the request to
+               %% its child's reservation, all within the steps of one event:
+               %% the request's slot and start, and the image once resolved.
+               spawning = none :: none | {slot(), map()} | {slot(), map(), binary()}}).
 -opaque core() :: #core{}.
 
 -define(IS_FD(N), (is_integer(N) andalso N >= 0 andalso N < ?ERX_PROG_FDS_MAX)).
 -define(IS_POS(N), (is_integer(N) andalso N > 0)).
 -define(IS_PID(P), (is_integer(P) andalso P >= ?ERX_PROG_PID_MIN andalso P =< ?ERX_PROG_PID_MAX)).
+%% A principal's children quota, a quarter of its programs quota
+%% (docs/design-programs.md, "Quotas from measurements").
+-define(CHILDREN_QUOTA, (?ERX_PROGRAMS_QUOTA div 4)).
 -define(IS_HAND(H), (tuple_size(H) =:= 3 andalso element(1, H) =:= pipe_hand andalso ?IS_POS(element(2, H)))).
 %% A stop by the session reads as signaled SIGKILL (docs/design-programs.md,
 %% "A program's end").
@@ -420,7 +463,8 @@ new(Pid, Fds, #{table := Table, within := Within, cwd := Cwd, slots := Slots} = 
         {_, _, {error, _} = Refused} -> Refused;
         {true, {ok, Place}, {ok, Narrowed}} ->
             C = #core{pid = Pid, todo = Fds, window = Window, table = Narrowed, cwd = Place,
-                      slots = Slots, first = first(Window, Fds, Files)},
+                      slots = Slots, first = first(Window, Fds, Files),
+                      spawn = maps:get(spawn, Files, false) =:= true},
             case Files of
                 #{image := <<"/", _/binary>> = Image} ->
                     {ok, C#core{phase = resolving}, [{resolve, Image, erx_facets:program(Table)}]};
@@ -827,8 +871,17 @@ step(#core{phase = running} = C, {signal, Signal, Sender}) ->
         {ok, Frame} -> queued(C, Frame);
         {error, _} -> {C, []}
     end;
-step(#core{phase = running} = C, {child_ended, Handler, Status}) ->
-    child_ended(C, Handler, Status);
+step(#core{phase = running} = C, {child_down, Handler, Reason}) ->
+    child_down(C, Handler, Reason);
+%% A spawn's resolve, reservation and start (docs/design-programs.md,
+%% "Starting a program", steps 4 and 5), the first two within the event of
+%% its request.
+step(#core{phase = running, spawning = {Slot, _Start}} = C, {spawn_resolved, Image}) ->
+    spawn_resolved(C, Slot, Image);
+step(#core{phase = running, spawning = {Slot, Start, Image}} = C, {child_reserved, Reserved}) ->
+    child_reserved(C#core{spawning = none}, Slot, Start, Image, Reserved);
+step(#core{phase = running} = C, {child_started, Handler, Answer}) ->
+    child_started(C, Handler, Answer);
 step(#core{phase = running} = C, {exit_status, Status}) when is_integer(Status) ->
     {C#core{phase = {ended, {shutdown, {program_exit, erx_prog:status(Status)}}}, queue = queue:new()}, []};
 step(#core{phase = running} = C, port_closed) ->
@@ -933,8 +986,8 @@ from_program(C, {erx_prog, _, Slot, {file, fchmod, Open, Mode}}) ->
     open_call(C, Slot, file_fchmod, Open, {fchmod, Mode});
 from_program(C, {erx_prog, _, Slot, {file, getattr, Open}}) ->
     on_open(C, Slot, file_getattr, Open, fun(Desc) -> {file_getattr, {getattr, Desc, Slot}} end);
-from_program(C, {erx_prog, _, Slot, {spawn, _Path, _Start}}) ->
-    reply(C, spawn, Slot, {error, enosys});
+from_program(C, {erx_prog, _, Slot, {spawn, Path, Start}}) ->
+    spawn_asked(C, Slot, Path, Start);
 from_program(#core{children = Children} = C, {erx_prog, _, Slot, {waited, Pid, N}}) ->
     case Children of
         #{Pid := #child{count = N, state = {ended, _}}} ->
@@ -1166,23 +1219,132 @@ signal_self(#core{pid = Pid} = C, Slot, Signal) ->
     {C2, Sent} = reply(C1, kill, Slot, ok),
     {C2, Report ++ Sent}.
 
-%% The end of the child Handler serves, told by its handler's exit: one more
-%% state change, reported to the program. A handler the record does not
-%% hold is none of the program's, and a child that ended has had its end
-%% told. Status is erx_prog:status/1's, the child handler's own.
-child_ended(#core{children = Children} = C, Handler, Status) ->
-    case served_by(Children, Handler) of
-        [Pid] ->
-            case maps:get(Pid, Children) of
-                #child{count = N, state = running} = Child ->
-                    Ended = C#core{children = Children#{Pid := Child#child{count = N + 1, state = {ended, Status}}}},
-                    queued(Ended, {erx_prog, 1, {exit, N + 1, Pid, Status}});
-                #child{} ->
-                    {C, []}
+%% The end of the child Handler serves, told by its handler's exit, Reason.
+%% A handler the record does not hold is none of the program's, and a child
+%% that ended has had its end told. A child still starting, whose handler
+%% ended before it answered the start, was never the program's: it leaves the
+%% record and the spawn is eio, as a crashed handler's start/1 is. A running
+%% child's end is one more state change, reported to the program: the status
+%% erx_prog:status/1 gave its handler, or for any other end of its handler
+%% (a lost port, a crash, a window that failed) signaled sigkill, as a stop
+%% by the session reads, so the child leaves the quota once waited for
+%% (docs/design-programs.md, "A program's end").
+child_down(#core{children = Children} = C, Handler, Reason) ->
+    case [{Pid, Child} || Pid := #child{handler = H} = Child <- Children, H =:= Handler] of
+        [{Pid, #child{state = {starting, Slot}}}] ->
+            reply(C#core{children = maps:remove(Pid, Children)}, spawn, Slot, {error, eio});
+        [{Pid, #child{count = N, state = running} = Child}] ->
+            Status = case Reason of
+                         {shutdown, {program_exit, Exit}} -> Exit;
+                         _ -> {signaled, sigkill}
+                     end,
+            Ended = C#core{children = Children#{Pid := Child#child{count = N + 1, state = {ended, Status}}}},
+            queued(Ended, {erx_prog, 1, {exit, N + 1, Pid, Status}});
+        _ ->
+            {C, []}
+    end.
+
+%% Step 3 of "Starting a program", validate, from the request alone: the
+%% program's right to start commands (eperm), its children quota (eagain) and
+%% its descriptors (spawn_fds/2, ebadf). The programs quota is the port
+%% driver's, whose refusal of a start past it the child's handler answers. A
+%% spawn that passes resolves its path, step 4, within the same event.
+spawn_asked(#core{spawn = false} = C, Slot, _Path, _Start) ->
+    reply(C, spawn, Slot, {error, eperm});
+spawn_asked(#core{children = Children} = C, Slot, _Path, _Start)
+  when map_size(Children) >= ?CHILDREN_QUOTA ->
+    reply(C, spawn, Slot, {error, eagain});
+spawn_asked(#core{opens = Opens, table = Table} = C, Slot, Path, #{fds := Fds} = Start) ->
+    case spawn_fds(Fds, Opens) of
+        {ok, ChildFds} ->
+            {C#core{spawning = {Slot, Start#{fds := ChildFds}}},
+             [{spawn_resolve, Path, erx_facets:program(Table)}]};
+        {error, Errno} ->
+            reply(C, spawn, Slot, {error, Errno})
+    end.
+
+%% A spawn's descriptors as the child's start names them, each checked against
+%% the requester's table: a pipe end as `{pipe, End}`, which the pipe server
+%% refuses ebadf at the reservation unless the requester holds it; a dup and
+%% none as they are. ebadf for an end or open named twice, which a dup must
+%% name instead, for an open the requester does not hold, and for a dup of
+%% none, which names no end or open; the grammar refuses a dup of a dup. A socketpair's ends
+%% and an open the requester holds are enotsup: the child's start passes
+%% neither on (TODO.md, "a spawn's opens and socketpairs").
+spawn_fds(Fds, Opens) ->
+    Named = [Named || {_, {Kind, _} = Named} <- Fds, Kind =:= pipe orelse Kind =:= open],
+    Shared = length(lists:usort(Named)) =/= length(Named),
+    Bad = [N || {N, {open, Open}} <- Fds, not is_map_key(Open, Opens)]
+        ++ [N || {N, {dup, Target}} <- Fds, not names_something(lists:keyfind(Target, 1, Fds))],
+    Unsupported = [N || {N, Desc} <- Fds, element(1, Desc) =:= socketpair orelse element(1, Desc) =:= open],
+    if
+        Shared; Bad =/= [] -> {error, ebadf};
+        Unsupported =/= [] -> {error, enotsup};
+        true -> {ok, Fds}
+    end.
+
+%% Whether a dup's target names something to share: an end, a socketpair's
+%% ends or an open, and not none.
+names_something({_, {Kind, _}}) -> Kind =:= pipe orelse Kind =:= open;
+names_something({_, {socketpair, _, _}}) -> true;
+names_something({_, null}) -> false.
+
+%% What the spawn's path names: a program of the boot image is reserved, step
+%% 5; an Erlang command is enoexec, since a program starts none; an executable
+%% file is enotsup until the filler reads it (TODO.md); a refusal is the
+%% resolution's own.
+spawn_resolved(#core{spawning = {Slot, Start}} = C, Slot, {program, Name}) ->
+    {C#core{spawning = {Slot, Start, <<"bin/", Name/binary>>}}, [reserve_child]};
+spawn_resolved(C, Slot, Image) ->
+    Errno = case Image of
+                {command, _} -> enoexec;
+                {file, _Entry, _Names} -> enotsup;
+                {error, Refused} when is_atom(Refused) -> Refused
+            end,
+    checked_reply(C#core{spawning = none}, spawn, Slot, {error, Errno}, {error, eio}).
+
+%% The command server's answer to the reservation: the child enters the record,
+%% starting, and its handler is sent the start; a refusal, eagain once every id
+%% is spent, is the reply. add_child/4 takes the child, since spawn_asked/4
+%% checked the quota within the same event and the server never gives an id
+%% twice.
+child_reserved(C, Slot, Start, Image, {ok, Handler, Pid, Key}) ->
+    {ok, #core{children = #{Pid := Child} = Children} = C1} = add_child(C, Pid, Handler, ?CHILDREN_QUOTA),
+    Starting = C1#core{children = Children#{Pid := Child#child{state = {starting, Slot}}}},
+    {Starting, [{start_child, Handler, Key, child_spec(C, Start, Image)}]};
+child_reserved(C, Slot, _Start, _Image, {error, Errno}) when is_atom(Errno) ->
+    checked_reply(C, spawn, Slot, {error, Errno}, {error, eio}).
+
+%% The child's start as its handler builds it (erx_prog_handler:serve/1): the
+%% image, the request's start, the requester's narrowed table, whole, and its
+%% right to start commands, and the requester as the holder of the ends it
+%% hands on (docs/design-pipes.md, "Inherited ends").
+child_spec(#core{pid = Pid, table = Table, spawn = Spawn}, Start, Image) ->
+    (maps:with([argv, env, cwd, sigmask, sigignore, umask, fds], Start))#{
+      image => Image, spawn => Spawn, table => Table, holder => {program, Pid}}.
+
+%% The child's handler's answer to its start: the reply that introduces the
+%% child, before any report about it, or the start's refusal, after which the
+%% child leaves the record; the handler then ends normal, which changes nothing.
+child_started(#core{children = Children} = C, Handler, Answer) ->
+    case [{Pid, Slot} || Pid := #child{handler = H, state = {starting, Slot}} <- Children, H =:= Handler] of
+        [{Pid, Slot}] ->
+            case Answer of
+                {ok, _Offsets} ->
+                    Running = C#core{children = Children#{Pid := (maps:get(Pid, Children))#child{state = running}}},
+                    reply(Running, spawn, Slot, {ok, Pid});
+                {error, Errno} ->
+                    checked_reply(C#core{children = maps:remove(Pid, Children)}, spawn, Slot,
+                                  {error, spawn_errno(Errno)}, {error, eio})
             end;
         [] ->
             {C, []}
     end.
+
+%% A child start's refusal as the spawn's: the port driver's elimit, the
+%% session's programs quota, is eagain; every other errno is the start's own.
+spawn_errno(elimit) -> eagain;
+spawn_errno(Errno) -> Errno.
 
 %% The child Handler serves, which add_child/4 makes at most one.
 served_by(Children, Handler) ->
@@ -1212,6 +1374,7 @@ pipe_errno(_Errno) -> enomem.
 reach(#core{pid = Pid}, Pid) -> self;
 reach(#core{children = Children}, Target) ->
     case Children of
+        #{Target := #child{handler = Handler, state = {starting, _}}} -> {child, Handler};
         #{Target := #child{handler = Handler, state = running}} -> {child, Handler};
         #{Target := #child{state = {ended, _}}} -> ended;
         #{} -> none
@@ -1242,6 +1405,9 @@ reserve_next(#core{todo = [{_N, {pipe, End}} | _]} = C) ->
     {C, [{inherit, End}]};
 reserve_next(#core{todo = [{_N, {buffer, Peer, Bytes}} | _]} = C) ->
     {C, [{lend, Peer, Bytes}]};
+%% A dup and none reserve nothing; the start passes them on.
+reserve_next(#core{todo = [{N, Plain} | Todo], made = Made} = C) when Plain =:= null; element(1, Plain) =:= dup ->
+    reserve_next(C#core{todo = Todo, made = [{N, Plain} | Made]});
 reserve_next(#core{todo = [], window = {window, Display}} = C) ->
     {C, [{window, Display}]};
 reserve_next(#core{todo = [], made = Made} = C) ->
@@ -1288,4 +1454,6 @@ valid_fds(Fds) ->
 
 valid_fd({N, {pipe, _End}}) when ?IS_FD(N) -> true;
 valid_fd({N, {buffer, Peer, Bytes}}) when ?IS_FD(N), ?IS_POS(Peer), ?IS_POS(Bytes) -> true;
+valid_fd({N, {dup, M}}) when ?IS_FD(N), ?IS_FD(M) -> true;
+valid_fd({N, null}) when ?IS_FD(N) -> true;
 valid_fd(_) -> false.

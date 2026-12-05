@@ -110,6 +110,9 @@ driver (erx_program:data_read/3 and data_write/3).
             closed :: reference() | undefined,
             %% The starter, until it has start/1's answer.
             reply :: pid() | undefined,
+            %% The holder of the ends the starter hands on: the starter itself,
+            %% a session process, or the program whose handler it is.
+            holder :: {process, pid()} | {program, pos_integer()},
             pipes :: reference() | undefined}).
 
 -doc """
@@ -118,7 +121,8 @@ its starter: `{ok, Handler, Monitor, Offsets}`, `Monitor` the caller's
 monitor of the handler, whose `'DOWN'` reports the program's end, and
 `Offsets` each buffer's `{N, Offset}`; or `{error, Errno}`, with no
 monitor left: `einval` for a spec the program's start refuses, one that
-names a `pid`, `ppid` or `pgid`, or a descriptor of another form,
+names a `pid`, `ppid`, `pgid`, `table` or `holder`, which only a
+program's handler gives its child's start, or a descriptor of another form,
 `enotsup` in a domain that runs no command server, `eagain` once the
 server has given every process id, `ebadf` for a pipe end the caller
 does not hold, `emfile`
@@ -148,7 +152,8 @@ start(Spec) ->
 -doc "start/1 with a wait of `Timeout` milliseconds for the handler's answer.".
 -spec start(map(), timeout()) -> {ok, pid(), reference(), [{0..1023, non_neg_integer()}]} | {error, atom()}.
 start(Spec, Timeout) when is_map(Spec), not is_map_key(pid, Spec), not is_map_key(ppid, Spec),
-                          not is_map_key(pgid, Spec),
+                          not is_map_key(pgid, Spec), not is_map_key(table, Spec),
+                          not is_map_key(holder, Spec),
                           Timeout =:= infinity orelse is_integer(Timeout) andalso Timeout >= 0 ->
     Key = make_ref(),
     case erx_command_srv:handler({process, group_leader()}, Key) of
@@ -217,15 +222,19 @@ serve(#{starter := Starter, key := Key} = Init) ->
 %% serve/1's monitor of the starter stays, and the loop reads its 'DOWN'
 %% as a stop.
 init(Starter, #{pid := Pid} = Spec) ->
-    Files = (maps:merge(maps:with([window, image], Spec), display_variable(Spec)))#{
-              table => erx_file_description:table(),
+    %% A program's child takes its starter's narrowed table, whole; a session
+    %% process's program the runtime's mounts.
+    Files = (maps:merge(maps:with([window, image, spawn], Spec), display_variable(Spec)))#{
+              table => maps:get(table, Spec, erx_file_description:table()),
               within => maps:get(within, Spec, all),
               cwd => maps:get(cwd, Spec, undefined),
               slots => erx_program:slots(Spec)},
     case erx_prog_handler_core:new(Pid, maps:get(fds, Spec, []), Files) of
         {ok, Core, Actions} ->
-            H = #h{core = Core, starter = Starter, spec = maps:without([fds, within, window], Spec),
-                   reply = Starter, pipes = watch_pipes()},
+            H = #h{core = Core, starter = Starter,
+                   spec = maps:without([fds, within, window, table, holder], Spec),
+                   reply = Starter, pipes = watch_pipes(),
+                   holder = maps:get(holder, Spec, {process, Starter})},
             loop(perform(Actions, H));
         {error, _} = Refused ->
             Starter ! {erx_prog_started, self(), Refused},
@@ -257,9 +266,11 @@ next_event(Port, Closed, Starter, Pid, Pipes) ->
         {erx_prog_stop, Starter} -> stop;
         {'DOWN', _, process, Starter, _} -> stop;
         {'DOWN', Pipes, process, _, _} -> pipes_lost;
-        %% A child's end, which its handler's exit tells; the core knows
-        %% the handlers of the program's children and no other.
-        {'DOWN', _, process, Child, {shutdown, {program_exit, Status}}} -> {child_ended, Child, Status};
+        %% A child's end, which its handler's exit tells, and its handler's
+        %% answer to its start; the core knows the handlers of the program's
+        %% children and no other.
+        {'DOWN', _, process, Child, Reason} -> {child_down, Child, Reason};
+        {erx_prog_started, Child, Answer} -> {child_started, Child, Answer};
         %% The command server's or a parent's handler's, for a kill, and the
         %% session's, 1, for the program's job.
         {erx_signal, Signal, Sender} -> {signal, Signal, Sender};
@@ -291,14 +302,11 @@ perform([Action | Rest], H) ->
     end.
 
 act({resolve, Image, Program}, H) ->
-    %% Each facet's mount is read as the grant the registry holds now, as an open reads it,
-    %% with no display's facet (erx_facets:program_table/1).
-    Table = erx_facets:program_table(Program),
-    {event, {resolved, erx_prog_handler_core:resolve_image(Image, Table, fun prim_file:erx_walk/2)}, H};
+    {event, {resolved, image(Image, Program)}, H};
 act(holder, #h{spec = #{pid := Pid}} = H) ->
     {event, {holder, erx_pipe_nif:program_holder(Pid)}, H};
-act({inherit, End}, #h{starter = Starter, spec = #{pid := Pid}} = H) ->
-    Result = try erx_pipe_srv:forward({inherit, {process, Starter}, End, {program, Pid}})
+act({inherit, End}, #h{holder = Holder, spec = #{pid := Pid}} = H) ->
+    Result = try erx_pipe_srv:forward(inherit(Holder, End, Pid))
              catch exit:_ -> {error, enomem}
              end,
     case Result of
@@ -355,6 +363,22 @@ act({forward, Notice}, H) ->
     %% monitor tells the program.
     _ = try erx_pipe_srv:forward(Notice) catch exit:_ -> lost end,
     H;
+act({spawn_resolve, Path, Program}, H) ->
+    {event, {spawn_resolved, spawn_image(image(Path, Program))}, H};
+act(reserve_child, #h{spec = #{pid := Pid}} = H) ->
+    %% The key only this handler holds, which the child's handler takes its
+    %% start with (erx_prog_handler:serve/1).
+    Key = make_ref(),
+    Reserved = case erx_command_srv:handler({program, Pid}, Key) of
+                   {ok, Handler, Child} -> {ok, Handler, Child, Key};
+                   {error, _} = Refused -> Refused
+               end,
+    {event, {child_reserved, Reserved}, H};
+act({start_child, Handler, Key, Spec}, H) ->
+    %% Monitored before its start, so its end, the child's, always comes.
+    _ = monitor(process, Handler),
+    Handler ! {start, Key, Spec},
+    H;
 act({signal_child, Child, Signal, Sender}, H) ->
     %% The child's handler carries the kill out, as the command server's.
     Child ! {erx_signal, Signal, Sender},
@@ -405,6 +429,35 @@ taken(#h{port = Port} = H, Slot, Data, Count, Write) ->
         {error, Errno} ->
             {event, {file_done, Slot, {error, Errno}}, H}
     end.
+
+%% The image an absolute Path names through the program's table, each facet's mount read
+%% as the grant the registry holds now, as an open reads it, with no display's facet
+%% (erx_facets:program_table/1).
+image(Path, Program) ->
+    Table = erx_facets:program_table(Program),
+    erx_prog_handler_core:resolve_image(Path, Table, fun prim_file:erx_walk/2).
+
+%% The pipe server's inherit of End for program Pid from Holder: a session
+%% process names its end as it holds it, and a program its end's pipe and end
+%% numbers as its table holds them (docs/design-pipes.md, "Inherited ends").
+inherit({process, _} = Holder, End, Pid) -> {inherit, Holder, End, {program, Pid}};
+inherit({program, _} = Holder, {Pipe, End}, Pid) -> {inherit, Holder, Pipe, End, {program, Pid}}.
+
+%% What a spawn's resolved path names (docs/design-programs.md, "What a program
+%% can start"): a name of the session's /bin, which its export tells apart
+%% (erx_session_export:bin_image/2), or else an executable file; a refusal is
+%% the resolution's own. A domain without the session's application has no /bin
+%% of its own; only the undef of erx_session_export where it is not loaded says so.
+spawn_image({ok, #{provider := Provider} = Entry, Names}) ->
+    Bin = try erx_session_export:bin_image(Provider, Names)
+          catch error:undef:Stack -> absent(erx_session_export, Stack, none)
+          end,
+    case Bin of
+        none -> {file, Entry, Names};
+        Image -> Image
+    end;
+spawn_image({error, _} = Refused) ->
+    Refused.
 
 %% A call of the program driver on the program's port, or Ended, the driver's
 %% answer for a program that has ended, once the port is closed. The driver

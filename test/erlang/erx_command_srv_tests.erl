@@ -25,7 +25,8 @@ srv_test_() ->
       fun a_reservation_lasts_while_its_caller_lives/1,
       fun await_answers_when_the_last_row_goes/1,
       fun job_and_kill_reach_the_speakers/1,
-      fun read_gives_missing_for_a_silent_or_ended_speaker/1]}.
+      fun read_gives_missing_for_a_silent_or_ended_speaker/1,
+      fun a_programs_handler_starts_its_child/1]}.
 
 setup() ->
     {ok, Srv} = erx_command_srv:start_link(),
@@ -45,6 +46,25 @@ a_handler_is_spawned_outside_the_caller(_) ->
     [?_assertEqual(2, Pid),
      ?_assertEqual([#{pid => 2, ppid => 1, job => job_a, pgid => 2, handler => H}], Rows),
      ?_assertEqual([], Links)].
+
+%% A program's spawn (docs/design-programs.md, "Starting a program", step 5):
+%% its handler asks with the program as the starter, and the child's row has
+%% the program as its parent and the program's job and group; a starter the
+%% table does not name is esrch; a child's handler that the spawn abandons,
+%% killed before its start, drops its row.
+a_programs_handler_starts_its_child(_) ->
+    {ok, H, 2} = erx_command_srv:handler({process, job_a}, make_ref()),
+    {ok, Child, 3} = erx_command_srv:handler({program, 2}, make_ref()),
+    Rows = erx_command_srv:programs(),
+    Unknown = erx_command_srv:handler({program, 9}, make_ref()),
+    Watch = monitor(process, Child),
+    exit(Child, kill),
+    receive {'DOWN', Watch, process, Child, _} -> ok end,
+    Left = erx_command_srv:programs(),
+    exit(H, kill),
+    [?_assertMatch([_, #{pid := 3, ppid := 2, job := job_a, pgid := 2, handler := Child}], Rows),
+     ?_assertEqual({error, esrch}, Unknown),
+     ?_assertMatch([#{pid := 2}], Left)].
 
 a_handler_ends_with_its_starter_before_the_start(_) ->
     Self = self(),

@@ -2072,6 +2072,18 @@ no halt status from 0 to 255 reads as a signal:
 | a stop by its session: `SIGKILL`, its parent's end (`ERX_EXIT_PARENT`), its session's end | signaled `SIGKILL` | `sigkill` |
 | a halt with any other status, or the kernel's `ERX_EXIT_NOTHREAD` | exited 255 | `halt` and the status |
 
+A child's end reaches its parent's handler as its own handler's exit,
+`{shutdown, {program_exit, Status}}` with the status above. A child
+handler that ends any other way, with no status read (a port closed
+without one, a crash of the handler, a window that failed), ends the
+child as signaled `SIGKILL`, as a stop by the session reads: the parent's
+handler reports that end, so the parent's `wait` returns and the child
+leaves the `children` quota once waited for. A kill of a child whose
+handler has not yet taken its start is never lost: it waits in the
+handler's mailbox, and the handler builds the program within the step
+of its start, so the kill meets the running program after the start's
+answer (step 8 of [Starting a program](#starting-a-program)).
+
 The function is total over every record the kernel can post: the fault
 rows come from the fault table, which gives every fault kind its signal,
 so a fault kind added to the ABI file without one fails the generator. On

@@ -89,6 +89,11 @@ module Erx
 #   requests the handler resolves over the program's namespace, and its fsync, fdatasync,
 #   ftruncate and fchmod requests on an open, each answered as FreeBSD answers it, and it
 #   ends with 0.
+# * spawn runs test/guest/programs/spawnio.c with the right to start commands: it starts
+#   itself by its absolute path, /bin/spawnio, with a file action that dup2s a pipe end, as
+#   a two-program pipeline, and as a child it kills, and waits for each, and it ends with 0
+#   (docs/design-programs.md, "Starting a program"). It needs liberx's spawn and wait and
+#   /bin's programs, so it fails until both are in the tree.
   # The shell then answers node() again.
   #
   # The programs are file entries, so the backend copies their segments into the space
@@ -100,7 +105,7 @@ module Erx
     # them there as the toolkit's program, which every release that holds erx_ui carries
     # (ProductionImage.toolkit_parts); the image carries the client script, TOOLKIT_BOOT,
     # for it, which no domain of the suite boots.
-    PROGRAMS = %w[exit42 fault spin args bigargs note pipeio fileio pathcalls rcio].to_h { |name| [name, "test/guest/programs/#{name}.c"] }.freeze
+    PROGRAMS = %w[exit42 fault spin args bigargs note pipeio fileio pathcalls rcio spawnio].to_h { |name| [name, "test/guest/programs/#{name}.c"] }.freeze
     TOOLKIT_BOOT = ProductionImage.domain_boot('client')
     # How many rounds many runs: more than the 32 programs the gate worker's 64
     # registrations hold at once, for each way a program ends.
@@ -130,9 +135,9 @@ module Erx
     def handler_spec(name, **rest) = start_spec(name, '', **rest)
 
     def start_spec(name, ids, argv: "[<<\"#{name}\">>]", env: '[]', cwd: '<<"/">>', umask: '8#022', sigmask: '[]',
-                   fds: '[]')
+                   fds: '[]', spawn: 'false')
       "\#{#{ids}image => <<\"bin/#{name}\">>, argv => #{argv}, env => #{env}, " \
-        "cwd => #{cwd}, spawn => false, sigmask => #{sigmask}, sigignore => [], umask => #{umask}, fds => #{fds}}"
+        "cwd => #{cwd}, spawn => #{spawn}, sigmask => #{sigmask}, sigignore => [], umask => #{umask}, fds => #{fds}}"
     end
 
     # Each case's expression is a fun applied at once, so no case binds a shell variable
@@ -469,6 +474,13 @@ Case.new(name: 'fileio', seconds: 120, answer: '{fileio,{exited,0}}', expression
      {ok, H, Monitor, []} = erx_prog_handler:start(#{handler_spec('fileio', argv: '[<<"fileio">>, <<"/tmp/fileio">>]')}),
      Status = receive {'DOWN', Monitor, process, H, Why} -> case Why of {shutdown, {program_exit, S}} -> S; _ -> {lost, Why} end after #{WAIT_MS} -> timeout end,
      {fileio, Status}
+   end)().
+ERLANG
+Case.new(name: 'spawn', seconds: 120, answer: '{spawn,{exited,0}}', expression: line(<<~ERLANG)),
+  (fun() ->
+     {ok, H, Monitor, []} = erx_prog_handler:start(#{handler_spec('spawnio', argv: '[<<"spawnio">>, <<"/bin/spawnio">>]', spawn: 'true')}),
+     Status = receive {'DOWN', Monitor, process, H, Why} -> case Why of {shutdown, {program_exit, S}} -> S; _ -> {lost, Why} end after #{WAIT_MS} -> timeout end,
+     {spawn, Status}
    end)().
 ERLANG
 Case.new(name: 'pathcalls', seconds: 120, answer: '{pathcalls,{exited,0}}', expression: line(<<~ERLANG)),

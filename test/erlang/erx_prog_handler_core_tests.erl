@@ -28,6 +28,8 @@ nothing follows the end.
 -define(PID, 21).
 %% A child of the program, by its process id.
 -define(CHILD, 40).
+%% The path a spawn names.
+-define(CAT, <<"/bin/cat">>).
 -define(HAND(N), {pipe_hand, N, {pipe, read, {9, N}, #{lock => {hand, 1}}}}).
 -define(ASK(Slot, Request), {frame, {erx_prog, 1, Slot, Request}}).
 -define(ANSWER(Slot, Reply), {send, {erx_prog, 1, Slot, Reply}}).
@@ -140,13 +142,97 @@ kill_of_itself_sends_its_report_before_the_reply_test_() ->
 
 %% A spawn and a readdir, which the handler does not serve, are enosys;
 %% a waited names no child the record holds, which changes nothing, so ok.
-spawn_and_readdir_are_enosys_and_waited_is_ok_test() ->
-    Start = #{argv => [], env => [], cwd => <<"/">>, sigmask => [], sigignore => [], umask => 0, fds => []},
-    ?assertMatch({_, [?ANSWER(1, {error, enosys})]},
-                 erx_prog_handler_core:step(running(), ?ASK(1, {spawn, <<"/bin/cat">>, Start}))),
+readdir_is_enosys_and_waited_is_ok_test() ->
     ?assertMatch({_, [?ANSWER(2, {error, enosys})]},
                  erx_prog_handler_core:step(running(), ?ASK(2, {file, readdir, 0, 1, 0}))),
     ?assertMatch({_, [?ANSWER(3, ok)]}, erx_prog_handler_core:step(running(), ?ASK(3, {waited, 2, 1}))).
+
+%% Step 3 of a spawn, validate: each refusal is the reply and nothing else,
+%% so nothing is resolved, reserved or started (docs/design-programs.md,
+%% "Starting a program").
+spawn_without_the_right_is_eperm_test() ->
+    ?assertMatch({_, [?ANSWER(1, {error, eperm})]},
+                 erx_prog_handler_core:step(running(), ?ASK(1, {spawn, ?CAT, spawn_start([])}))).
+
+spawn_at_the_children_quota_is_eagain_test() ->
+    Full = lists:foldl(fun(N, C) -> {ok, C1} = erx_prog_handler_core:add_child(C, ?CHILD + N, handler(N), 8), C1 end,
+                       spawner(), lists:seq(1, ?ERX_PROGRAMS_QUOTA div 4)),
+    ?assertMatch({_, [?ANSWER(1, {error, eagain})]},
+                 erx_prog_handler_core:step(Full, ?ASK(1, {spawn, ?CAT, spawn_start([])}))).
+
+spawn_descriptors_are_checked_test_() ->
+    {C, Open} = lopen_answered(spawner(), self()),
+    Ask = fun(Fds) -> erx_prog_handler_core:step(C, ?ASK(1, {spawn, ?CAT, spawn_start(Fds)})) end,
+    [?_assertMatch({_, [?ANSWER(1, {error, ebadf})]}, Ask([{0, {open, Open + 1}}])),
+     ?_assertMatch({_, [?ANSWER(1, {error, ebadf})]}, Ask([{0, {pipe, {7, 1}}}, {1, {pipe, {7, 1}}}])),
+     ?_assertMatch({_, [?ANSWER(1, {error, ebadf})]}, Ask([{0, {open, Open}}, {1, {open, Open}}])),
+     ?_assertMatch({_, [?ANSWER(1, {error, ebadf})]}, Ask([{0, null}, {1, {dup, 0}}])),
+     %% A dup of a dup the grammar refuses, as any frame outside it.
+     ?_assertMatch({_, [{end_program, ?REFUSED}]}, Ask([{0, {pipe, {7, 1}}}, {1, {dup, 0}}, {2, {dup, 1}}])),
+     ?_assertMatch({_, [?ANSWER(1, {error, enotsup})]}, Ask([{0, {open, Open}}])),
+     ?_assertMatch({_, [?ANSWER(1, {error, enotsup})]}, Ask([{0, {socketpair, {7, 1}, {8, 2}}}])),
+     ?_assertMatch({_, [{spawn_resolve, ?CAT, _}]}, Ask([{0, {pipe, {7, 1}}}, {1, {dup, 0}}, {2, null}]))].
+
+%% Step 4, resolve: an Erlang command is enoexec, an executable file enotsup
+%% until the filler reads it, and a refusal is the resolution's; none reserves
+%% anything, and the next spawn starts afresh.
+spawn_resolution_refusals_test_() ->
+    [?_assertMatch({_, [?ANSWER(1, {error, Errno})]}, resolved(spawner(), Image))
+     || {Image, Errno} <- [{{command, <<"ls">>}, enoexec}, {{file, hd(?TABLE), [<<"x">>]}, enotsup},
+                           {{error, enoent}, enoent}, {{error, eacces}, eacces}]] ++
+    [?_assertMatch({_, [{spawn_resolve, _, _}]},
+                   erx_prog_handler_core:step(sent(element(1, resolved(spawner(), {command, <<"ls">>}))),
+                                              ?ASK(2, {spawn, ?CAT, spawn_start([])})))].
+
+%% Step 5, reserve: the command server's handler enters the record, starting,
+%% and gets the child's start; the reply waits for its answer, which comes
+%% before any report about the child. A kill reaches the child meanwhile.
+spawn_of_a_program_reserves_then_starts_it_test() ->
+    Fds = [{0, {pipe, {7, 1}}}, {1, {dup, 0}}, {2, null}],
+    {C1, [reserve_child]} = resolved(spawner(), {program, <<"cat">>}, Fds),
+    Key = make_ref(),
+    H = handler(1),
+    {C2, [{start_child, H, Key, Spec}]} = erx_prog_handler_core:step(C1, {child_reserved, {ok, H, ?CHILD, Key}}),
+    ?assertMatch(#{image := <<"bin/cat">>, fds := Fds, holder := {program, ?PID}, spawn := true,
+                   argv := [<<"cat">>], cwd := <<"/">>}, Spec),
+    ?assertEqual(?TABLE, maps:get(table, Spec)),
+    ?assertMatch({_, [{signal_child, H, sigterm, ?PID}, ?ANSWER(4, ok)]},
+                 erx_prog_handler_core:step(C2, ?ASK(4, {kill, ?CHILD, sigterm}))),
+    {C3, [?ANSWER(1, {ok, ?CHILD})]} = erx_prog_handler_core:step(C2, {child_started, H, {ok, []}}),
+    ?assertMatch({_, [{send, {erx_prog, 1, {exit, 1, ?CHILD, {exited, 0}}}}]},
+                 erx_prog_handler_core:step(sent(C3), {child_down, H, {shutdown, {program_exit, {exited, 0}}}})).
+
+%% A refused reservation or start is the reply, and the child leaves the
+%% record: a kill of it is esrch and its quota place is free again.
+spawn_refusals_after_the_reservation_test_() ->
+    {C1, [reserve_child]} = resolved(spawner(), {program, <<"cat">>}),
+    H = handler(1),
+    {C2, _} = erx_prog_handler_core:step(C1, {child_reserved, {ok, H, ?CHILD, make_ref()}}),
+    Gone = fun({C, _}) -> erx_prog_handler_core:step(sent(C), ?ASK(4, {kill, ?CHILD, sigterm})) end,
+    [?_assertMatch({_, [?ANSWER(1, {error, eagain})]},
+                   erx_prog_handler_core:step(C1, {child_reserved, {error, eagain}})),
+     ?_assertMatch({_, [?ANSWER(1, {error, eagain})]}, erx_prog_handler_core:step(C2, {child_started, H, {error, elimit}})),
+     ?_assertMatch({_, [?ANSWER(1, {error, ebadf})]}, erx_prog_handler_core:step(C2, {child_started, H, {error, ebadf}})),
+     ?_assertMatch({_, [?ANSWER(1, {error, eio})]}, erx_prog_handler_core:step(C2, {child_down, H, killed})),
+     ?_assertMatch({_, [?ANSWER(4, {error, esrch})]},
+                   Gone(erx_prog_handler_core:step(C2, {child_started, H, {error, ebadf}}))),
+     ?_assertMatch({_, [?ANSWER(4, {error, esrch})]}, Gone(erx_prog_handler_core:step(C2, {child_down, H, killed}))),
+     ?_assertMatch({_, []}, erx_prog_handler_core:step(element(1, erx_prog_handler_core:step(C2, {child_started, H, {error, ebadf}})),
+                                                       {child_down, H, normal}))].
+
+%% A child whose handler ends with no status (a lost port, a crash, a window
+%% that failed) ends signaled sigkill, as a stop by the session reads.
+a_child_handler_lost_ends_the_child_with_sigkill_test_() ->
+    [?_assertMatch({_, [{send, {erx_prog, 1, {exit, 1, ?CHILD, {signaled, sigkill}}}}]},
+                   erx_prog_handler_core:step(child(running(), ?CHILD), {child_down, handler(1), Reason}))
+     || Reason <- [program_lost, killed, {shutdown, {window, enodev}}, normal]].
+
+%% A dup and none reserve nothing and go to the start as they are.
+plain_descriptors_go_to_the_start_test() ->
+    {ok, C0, [holder]} = new(?PID, [{3, {pipe, e}}, {4, {dup, 3}}, {5, null}]),
+    {C1, [{inherit, e}]} = erx_prog_handler_core:step(C0, {holder, ok}),
+    ?assertEqual([{start, [{3, ?HAND(1)}, {4, {dup, 3}}, {5, null}]}],
+                 element(2, erx_prog_handler_core:step(C1, {reserved, ?HAND(1)}))).
 
 %% A signal for the program: sigkill stops it as a stop does, once; sigstop,
 %% the session's job control, does nothing; every other signal is its
@@ -181,10 +267,10 @@ add_child_test_() ->
 %% first state change; a second telling, or a handler of no child, is none.
 an_ended_child_is_reported_to_its_parent_test() ->
     C = child(running(), ?CHILD),
-    {C1, Report} = erx_prog_handler_core:step(C, {child_ended, handler(1), {signaled, sigsegv}}),
+    {C1, Report} = erx_prog_handler_core:step(C, {child_down, handler(1), {shutdown, {program_exit, {signaled, sigsegv}}}}),
     ?assertEqual([{send, {erx_prog, 1, {exit, 1, ?CHILD, {signaled, sigsegv}}}}], Report),
-    ?assertMatch({_, []}, erx_prog_handler_core:step(sent(C1), {child_ended, handler(1), {exited, 0}})),
-    ?assertMatch({_, []}, erx_prog_handler_core:step(C, {child_ended, handler(9), {exited, 0}})).
+    ?assertMatch({_, []}, erx_prog_handler_core:step(sent(C1), {child_down, handler(1), {shutdown, {program_exit, {exited, 0}}}})),
+    ?assertMatch({_, []}, erx_prog_handler_core:step(C, {child_down, handler(9), {shutdown, {program_exit, {exited, 0}}}})).
 
 %% A kill of a running child has its handler carry the signal out, and a
 %% stop or continue signal, sigtstp included, is eperm.
@@ -204,7 +290,7 @@ kill_of_a_running_child_reaches_its_handler_test_() ->
 %% gone: a kill or a probe of it is esrch, and its quota is free again.
 a_child_is_forgotten_only_once_waited_test() ->
     Running = child(running(), ?CHILD),
-    Ended = sent(element(1, erx_prog_handler_core:step(Running, {child_ended, handler(1), {exited, 7}}))),
+    Ended = sent(element(1, erx_prog_handler_core:step(Running, {child_down, handler(1), {shutdown, {program_exit, {exited, 7}}}}))),
     ?assertEqual({error, eagain}, erx_prog_handler_core:add_child(Ended, ?CHILD + 1, handler(2), 1)),
     ?assertEqual(Running, waited(Running, ?CHILD, 1)),
     ?assertMatch({_, [?ANSWER(4, ok)]}, erx_prog_handler_core:step(Ended, ?ASK(4, {kill, ?CHILD, sigterm}))),
@@ -277,7 +363,7 @@ modelled(C, Pid, State) ->
     C1 = child(C, Pid, handler(N)),
     case State of
         running -> C1;
-        ended -> sent(element(1, erx_prog_handler_core:step(C1, {child_ended, handler(N), {exited, N}})))
+        ended -> sent(element(1, erx_prog_handler_core:step(C1, {child_down, handler(N), {shutdown, {program_exit, {exited, N}}}})))
     end.
 
 %% Event's actions with every frame they send taken in order, as
@@ -289,7 +375,7 @@ drained(C, {add, Pid, N}) ->
         {error, Errno} -> {{[], [Errno]}, C}
     end;
 drained(C, {child_ended, {_Pid, N}, Status}) ->
-    drained(C, {child_ended, handler(N), Status});
+    drained(C, {child_down, handler(N), {shutdown, {program_exit, Status}}});
 drained(C, Event) ->
     {C1, Actions} = erx_prog_handler_core:step(C, Event),
     drain(C1, Actions, [], []).
@@ -1186,6 +1272,22 @@ opened(C, Slot, Desc) ->
 %% C once the frame out was taken.
 sent(C) ->
     element(1, erx_prog_handler_core:step(C, {sent, ok})).
+
+%% A running program with the right to start commands.
+spawner() ->
+    {ok, C0, _} = erx_prog_handler_core:new(?PID, [], (files())#{spawn => true}),
+    run(C0, [{holder, ok}, started]).
+
+spawn_start(Fds) ->
+    #{argv => [<<"cat">>], env => [], cwd => <<"/">>, sigmask => [], sigignore => [], umask => 0, fds => Fds}.
+
+%% The step that answers a spawn of ?CAT with Fds whose path resolved to Image.
+resolved(C, Image) ->
+    resolved(C, Image, []).
+
+resolved(C, Image, Fds) ->
+    {C1, [{spawn_resolve, ?CAT, _}]} = erx_prog_handler_core:step(C, ?ASK(1, {spawn, ?CAT, spawn_start(Fds)})),
+    erx_prog_handler_core:step(C1, {spawn_resolved, Image}).
 
 %% C with an lopen answered with Desc, and the open number the answer named.
 lopen_answered(C, Desc) ->

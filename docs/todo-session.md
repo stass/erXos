@@ -130,7 +130,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 * [Medium] session, `erx_prog_handler`: the handler starts a program for a session process with its pipe
   ends and a window's buffer, forwards its notices and reports, and tells the starter its end; the command
   server (`erx_command_srv`) assigns its process id and spawns it. What remains: the program's requests
-  other than `kill` and `probe`, a program as a starter (step 3's checks of its table), the handler's side of
+  other than `kill`, `probe`, `spawn` and `waited`, the handler's side of
   the server's messages to a row's handler (`{erx_job, pause}` and `{erx_job, resume}`, carried out with the
   `job` cause, which no handler acts on, so `Ctrl-Z` pauses a line's Erlang processes and not its programs;
   `{erx_signal, Signal, Sender}` and `{erx_job, {signal, Signal}}`: `sigkill` stops the program, `sigstop`
@@ -237,12 +237,17 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   children of its record alone. The program holds no `signal` right, and the handler asks the
   command server neither `{kill, Scope, Target, Signal, Sender}` nor `{probe, Scope, Target}`, so
   every other target is `esrch` (docs/design-programs.md, "The program protocol").
-* [Medium] session, `erx_prog_handler` (child record): a child's end reaches its parent's handler
-  only as its handler's exit `{shutdown, {program_exit, Status}}`. A child handler that ends any
-  other way (`program_lost`, a crash, `{shutdown, {window, Errno}}`) sends its parent no `exit`
-  report and stays in the record, so the parent's `wait` never returns and the child holds a place
-  of the `children` quota until the parent ends. docs/design-programs.md ("A program's end") gives
-  no status for that end; `{signaled, sigkill}`, as a stop by the session reads, is the candidate.
+* [Medium] session, `erx_prog_handler_core` (spawn), a spawn's opens and socketpairs: a spawn
+  that hands on an open of the requester (`{open, Open}`) or a socketpair's two ends answers `ENOTSUP`.
+  The handler's record keeps no open's kind and access, which the startup message names, and
+  `erx_program:start/1` takes one hand-off per descriptor. Record each open's kind and access when it
+  opens, give the child an open of its own on the same description (docs/design-programs.md,
+  "Starting a program", step 5), and let a start carry a socketpair's two hand-offs.
+* [Medium] session, `erx_prog_handler_core` (spawn), a windowed parent's child: a child takes its
+  parent's table whole, the parent's own window `/dev` included, but resolves as a program without a
+  window, joining the session's shared `/dev` names over it and keeping its first-open window. Decide
+  in docs/design-programs.md whether a child shares its parent's window, then pass the child the
+  parent's `dev` or strip the window's entry.
 * [Low] session, `erx_prog_handler_core` (`pipe`): when the driver refuses the write end's install
   after the read end's, the handler closes both ends at the pipe server, but the read end's copies
   and its doorbell's bind stay in the program's table, untold to the program, until it ends; on

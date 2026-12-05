@@ -249,7 +249,26 @@ class ErxProgHandlerTest < Minitest::Test
     'a clunk that does not free its number' =>
       Mutant.new(file: CORE, original: '{Desc, Rest} -> relay(C#core{opens = Rest}, Slot, file_clunk,',
                  replacement: '{Desc, _Rest} -> relay(C, Slot, file_clunk,',
-                 caught_by: 'opens_take_the_lowest_free_number_in_every_order_test_')
+                 caught_by: 'opens_take_the_lowest_free_number_in_every_order_test_'),
+    'a refused child start that keeps the child in the record (an undo skipped)' =>
+      Mutant.new(file: CORE, original: 'checked_reply(C#core{children = maps:remove(Pid, Children)}, spawn, Slot,',
+                 replacement: 'checked_reply(C, spawn, Slot,', caught_by: 'spawn_refusals_after_the_reservation_test_'),
+    'a spawn at the children quota that passes (a quota bypass)' =>
+      Mutant.new(file: CORE, original: 'when map_size(Children) >= ?CHILDREN_QUOTA ->',
+                 replacement: 'when map_size(Children) > ?CHILDREN_QUOTA ->',
+                 caught_by: 'spawn_at_the_children_quota_is_eagain_test'),
+    'a spawn naming an open outside the requester\'s table' =>
+      Mutant.new(file: CORE, original: 'Bad = [N || {N, {open, Open}} <- Fds, not is_map_key(Open, Opens)]',
+                 replacement: 'Bad = [N || {N, {open, Open}} <- Fds, false]',
+                 caught_by: 'spawn_descriptors_are_checked_test_'),
+    'a spawn that starts an Erlang command as a program' =>
+      Mutant.new(file: CORE, original: '= C, Slot, {program, Name}) ->',
+                 replacement: '= C, Slot, {Kind, Name}) when Kind =:= program; Kind =:= command ->',
+                 caught_by: 'spawn_resolution_refusals_test_'),
+    'a child handler lost that never ends the child' =>
+      Mutant.new(file: CORE, original: '                         _ -> {signaled, sigkill}',
+                 replacement: '                         _ -> erlang:error(lost)',
+                 caught_by: 'a_child_handler_lost_ends_the_child_with_sigkill_test_')
   }.freeze
 
   # The test function that runs each catching case that is not itself a case's name: a

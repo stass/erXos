@@ -72,11 +72,12 @@ its budget in pages, `slots`, its data area's 64 KiB slots (4 by default),
 and `fds`, its descriptors, `[]` by default: at most one window's buffer,
 `{N, {mem, Lease, Pages}}`, a lease the caller holds of the buffer's
 `Pages`, which the program finds as descriptor `N`, mapped at the buffer
-place (docs/design-display.md, The pixel area), and pipe ends, each
+place (docs/design-display.md, The pixel area), pipe ends, each
 `{N, {pipe_hand, Number, Descriptor}}`, the pipe server's hand-off `Number`
 to the caller, from 1 to 2^64-1, whose `Descriptor` writes each capability
 value as `{hand, I}`, the `I` running from 1 to their count, each once
-(docs/design-pipes.md, Hand-offs). The caller becomes the port's owner, so
+(docs/design-pipes.md, Hand-offs), and descriptors that name no capability,
+`{N, {dup, M}}` and `{N, null}`, carried as given. The caller becomes the port's owner, so
 only a lease it holds is taken; a lease the start does not take stays held,
 for the caller to give back. The driver takes each hand-off and installs its
 copies, and the startup message carries the descriptor with each `{hand, I}`
@@ -401,7 +402,7 @@ refused(Port, <<$e, _/binary>> = Status) ->
 %% place, in descriptor order, and the pid as the spec gives it; every other key the
 %% message needs comes from the spec, and a missing one is the builder's refusal.
 message(#{pid := Pid} = Spec, Data, Slots, {Buffer, Hands}) ->
-    Fds = buffer_fds(Buffer) ++
+    Fds = buffer_fds(Buffer) ++ [Fd || Fd <- maps:get(fds, Spec, []), plain(Fd)] ++
         [{N, fill(Descriptor, list_to_tuple(Values))} || {N, _Count, Descriptor, Values} <- Hands],
     maps:merge(maps:with(?MESSAGE_KEYS, Spec),
                #{pid => Pid, data_area => {Data, Slots}, fds => lists:keysort(1, Fds)}).
@@ -427,10 +428,12 @@ refusal(_) -> einval.
 natural(N) -> is_integer(N) andalso N >= 0.
 
 %% The spec's fds as {Buffer, Hands}: the window's buffer, none or {N, Lease, Pages}, and
-%% the hand-offs in order, as hands/1 gives them; badarg for fds that are not a list of at
-%% most one mem entry and of hand-offs.
+%% the hand-offs in order, as hands/1 gives them, the plain descriptors aside (plain/1);
+%% badarg for fds that are not a list of at most one mem entry, of hand-offs and of plain
+%% descriptors.
 fds(Fds) when is_list(Fds), length(Fds) =< ?ERX_PROG_FDS_MAX ->
-    {Mems, Pipes} = lists:partition(fun({_, {mem, _, _}}) -> true; (_) -> false end, Fds),
+    {Mems, Pipes} = lists:partition(fun({_, {mem, _, _}}) -> true; (_) -> false end,
+                                    [Fd || Fd <- Fds, not plain(Fd)]),
     case {buffer(Mems), hands(Pipes)} of
         {badarg, _} -> badarg;
         {_, badarg} -> badarg;
@@ -438,6 +441,12 @@ fds(Fds) when is_list(Fds), length(Fds) =< ?ERX_PROG_FDS_MAX ->
     end;
 fds(_) ->
     badarg.
+
+%% A descriptor that names no capability, which the startup message carries as
+%% the spec gives it: a dup of another descriptor of the start, or none.
+plain({N, {dup, Target}}) -> is_integer(N) andalso is_integer(Target);
+plain({N, null}) -> is_integer(N);
+plain(_) -> false.
 
 buffer([]) ->
     none;
