@@ -557,11 +557,11 @@ walked({Program, Dev}) ->
     erx_prog_handler_core:joined(erx_facets:program_table(Program), Dev, export()).
 
 %% The handles of the session's grants of its shared export, the rw grant's for /dev
-%% (erx_session_export:shared/0) and the rx grant's for /bin (bin/0), each none in a
+%% (erx_session_export:shared/0) and the rx grant's for /bin (bin_grant/0), each none in a
 %% domain without the session's application. Only the undef of erx_session_export
 %% where it is not loaded says so.
 export() ->
-    try #{dev => erx_session_export:shared(), bin => erx_session_export:bin()}
+    try #{dev => erx_session_export:shared(), bin => erx_session_export:bin_grant()}
     catch
         error:undef:Stack -> absent(erx_session_export, Stack, #{dev => none, bin => none})
     end.

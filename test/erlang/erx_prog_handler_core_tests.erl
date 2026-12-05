@@ -1030,7 +1030,7 @@ bin_joined_test_() ->
       ?_assertEqual(?TABLE ++ [Own], erx_prog_handler_core:joined(?TABLE ++ [Own], own, ?EXPORT(none, Rx))),
       ?_assertEqual({[<<"bin">>, <<"spawnio">>], {program, <<"spawnio">>}}, Spawned(<<"/bin/spawnio">>)),
       ?_assertEqual({[<<"bin">>, <<"ls">>], {command, <<"ls">>}}, Spawned(<<"/bin/ls">>)),
-      ?_assertEqual(erx_session_export:bin(), Rx)]}.
+      ?_assertEqual(erx_session_export:bin_grant(), Rx)]}.
 
 %% A grant the session mounts at /dev is one of the entries a window's /dev replaces
 %% (docs/design-files.md, "A program's window", step 4), so a read-only one refuses a

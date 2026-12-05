@@ -71,7 +71,7 @@ allow answers `ebadf`, as on UNIX.
 
 -include("generated/erx_abi.hrl").
 
--export([start_shared/2, shared/0, bin/0, bin_image/2, start_window/1, displays/0]).
+-export([start_shared/2, shared/0, bin_grant/0, bin_image/2, start_window/1, displays/0]).
 -export([init/1, root/1, walk/3, getattr/2, open/3, read/4, write/4, make/4,
          readdir/4, statfs/1, clunk/2]).
 
@@ -148,8 +148,8 @@ The handle of the session's `rx` grant of the shared tree, whose `/bin` every
 program's handler mounts at `/bin` in the program's table
 (erx_prog_handler_core:joined/3), or `none` before it has started.
 """.
--spec bin() -> erx_fs:grant_handle() | none.
-bin() ->
+-spec bin_grant() -> erx_fs:grant_handle() | none.
+bin_grant() ->
     case persistent_term:get(?BIN, none) of
         {Handle, _Commands} -> Handle;
         none -> none

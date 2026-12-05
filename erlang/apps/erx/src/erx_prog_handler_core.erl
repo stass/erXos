@@ -535,7 +535,8 @@ A file is what the walk answers `other`, so the filler's open checks
 that it is a regular file. It answers `{error, enoent}` for no such file;
 `{error, eacces}` for a directory (an entry's top and the empty root
 included), for a file whose entry is not `rx` or whose mode has no
-execute bit, the image check (docs/design-programs.md, "File objects";
+execute bit, the image check, read after the attributes, so `info`'s error comes first, as
+access(2) gives it (docs/design-programs.md, "File objects";
 docs/design-app-model.md, "The execute bit"), and for any symbolic link on
 the way, which unfollowed/2 refuses; `info`'s error for a file whose
 attributes cannot be read; or the resolution's own error for a
@@ -733,11 +734,11 @@ The table a resolution of a program's path walks (docs/design-files.md,
 erx_facets:program_table/1 resolved it at this resolution, joined with
 the session's shared export as the session holds it now: `dev`, the handle
 of its `rw` grant (erx_session_export:shared/0), and `bin`, of its `rx`
-grant (erx_session_export:bin/0), each `none` in a domain without one,
+grant (erx_session_export:bin_grant/0), each `none` in a domain without one,
 where nothing is joined of it. With no entry at exactly `/bin`, `/bin` is
 the `rx` grant's `bin` directory, where a spawn finds the session's
-programs (erx_session_export:bin_image/2), whatever the program's `/dev`.
-With no entry at exactly `/dev`,
+programs (erx_session_export:bin_image/2), whatever the program's `/dev`; an
+entry there, such as a narrowing's, takes its place. With no entry at exactly `/dev`,
 `/dev` is the export's; with one, such as a grant the session mounts
 there, each of the export's devices is an entry of its own at
 `/dev/NAME`, which the resolver, taking the longest mount point, reaches

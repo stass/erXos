@@ -231,6 +231,13 @@ class ErxProgHandlerTest < Minitest::Test
     'a program table that is table/1\'s, which a display installed after the start reaches' =>
       Mutant.new(file: FACETS, original: FILTER, replacement: '                                 true].',
                  caught_by: 'a_display_installed_after_the_start_is_left_out'),
+    # The session's /bin in a program's table (joined/3), over an entry the starter put at
+    # /bin; a spawn resolved without the join is caught by the QEMU spawn case alone.
+    'a /bin join that overrides the table\'s own /bin' =>
+      Mutant.new(file: CORE, original: "        [_ | _] -> Table\n    end.\n",
+                 replacement: "        [_ | _] -> Table ++ [\#{point => [<<\"bin\">>], provider => {grant, Pid, Tree}, " \
+                              "root => [<<\"bin\">>], rights => Rights}]\n    end.\n",
+                 caught_by: 'bin_joined_test_'),
     'a program image resolved through table/1, which refuses a program table' =>
       Mutant.new(file: HANDLER, original: 'image(Image, erx_facets:program_table(Program))',
                  replacement: 'image(Image, erx_facets:table(Program))',
