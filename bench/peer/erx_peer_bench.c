@@ -2760,11 +2760,13 @@ spawn_main_print(void)
 {
 	erx_bench_cell_t cell = peer_cell("spawn-main", "same-cpu");
 
+	cell.raw = samples;
 	if (cpus != 1) {
-		peer_print_unsupported("spawn-main", "same-cpu", TWO_PROCESSES);
+		cell.status = "unsupported";
+		cell.reason = TWO_PROCESSES;
+		peer_print(cell, samples, 0);
 		return;
 	}
-	cell.raw = samples;
 	run_print(cell, spawn_main_run(), NULL);
 }
 
@@ -3222,6 +3224,7 @@ applet_cells_run(void)
 
 		cell.params = applet_cells[at].params;
 		cell.nparams = applet_cells[at].nparams;
+		cell.raw = samples;
 		cell.status = "unsupported";
 		cell.reason = NO_TOYBOX;
 		peer_print(cell, samples, 0);

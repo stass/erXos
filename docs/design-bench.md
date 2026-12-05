@@ -3408,7 +3408,7 @@ the same act and a batch needs no `lseek` between its samples.
 | `read`, `write` | `pread` and `pwrite` of 4 KiB and of 64 KiB at offset 0; the count asked for, the read's bytes the pattern (checked after the loop) and the written bytes read back | fast | `erx_prog_fd_pread` and `erx_prog_fd_pwrite` (`program_task.c:239-244`): one request per 64 KiB slot (`liberx/program/file.h:68-80`), so both sizes are one request | yes | same act |
 | `read-seq`, `write-seq` | a 16 MiB file read, and written, from start to end in 64 KiB calls, one interval each; every count full | expensive | as `read` and `write`, 256 requests | yes, in the `posix` image, whose `/tmp` is raised to hold the files ([How erXos runs the program](#how-erxos-runs-the-program)); the development manifest's 2 MiB would refuse them | same act |
 | `copy` | the 16 MiB file read in 64 KiB parts and each written to a second file opened with `O_WRONLY`, `O_CREAT` and `O_TRUNC`, both closed, one interval; the copy reads back equal | expensive | as above; `O_TRUNC` reaches `lopen` (`liberx/program/file.c:92-93`). Neither side syncs: `fsync` answers `ENOSYS` on a held descriptor (`program_task.c:249`, `:301`) | yes | same act |
-| `create-unlink` | in a fresh directory, 1,000 empty files created and then unlinked, one interval; every call 0 | expensive | creation is `lcreate`; `mkdirat` and `unlinkat` answer `ENOSYS` (`program_task.c:304-306`, `:318`) | waits on the program layer's path calls (`mkdirat`, `unlinkat`) | same act |
+| `create-unlink` | in a fresh directory, 1,000 empty files created and then unlinked, one interval; every call 0 | expensive | creation is `lcreate`; the directory and each unlink are `erx_prog_file_mkdirat` and `erx_prog_file_unlinkat` (`program_task.c:324-329`) | yes | same act |
 | `readdir` | `opendir`, `readdir` to the end of a directory of 1,000 entries, `closedir`, one interval; 1,000 names besides `.` and `..` | expensive | `O_DIRECTORY` reaches `lopen` (`liberx/program/file.c:52-53`, `:98-99`), and `getdents64` answers `ENOSYS` (`program_task.c:257`, `:301`) | waits on the program layer's directory reads ([design-programs.md](design-programs.md#descriptors-and-files)) | same act |
 
 L4Re, for every file row: kernel rows only; none.
@@ -3501,7 +3501,7 @@ toybox applets reports these cells, and `spawn-wait` of `true`,
 | Operation | Act and correct result | Profile | erXos runs it |
 | --- | --- | --- | --- |
 | `pipeline` | three stages joined by pipes: `find` over a generated tree of 1,000 files in 50 directories, its names to `xargs grep -l KEY`, and that to `wc -l`, from the first spawn to the last `waitpid`; the count equals the generator's | expensive | waits on `posix_spawn`'s request, the child table and directory reads (`find` reads directories) |
-| `untar` | toybox's `tar xf` of a generated archive of 1,000 files in 50 directories into a fresh directory of `/tmp`, then `rm -r` of it untimed; every file's bytes equal the archive's | expensive | waits on `posix_spawn`'s request, the child table, `mkdirat` and `unlinkat` |
+| `untar` | toybox's `tar xf` of a generated archive of 1,000 files in 50 directories into a fresh directory of `/tmp`, then `rm -r` of it untimed; every file's bytes equal the archive's | expensive | waits on `posix_spawn`'s request and the child table |
 
 Same act on both systems, and L4Re: kernel rows only; none. The tree and
 the archive are made by one Ruby generator from a fixed seed, so every

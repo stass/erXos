@@ -71,6 +71,9 @@ goes to the document of the subsystem its component pointer names.
 
 ## Bugs by subsystem
 
+* [Medium] erXos's 4-CPU `posix` boot (`tools/erx bench posix --systems erxos`, HVF) ends at the
+  first cross-CPU cell, `pipe-rtt`, with `a thread could not be pinned` (`erx_peer_bench.c`'s
+  `pin_to`), so the session records no 4-CPU erXos run; the 1-CPU boot completes.
 * [Medium] Platform records (tools/lib/erx/device_reach.rb, manifest.rb): a device row's
   shape is checked in two places that differ. `DeviceReach` skips a row whose base or size
   is not an address and compares the selector as the string `dt`, while
