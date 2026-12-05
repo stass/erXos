@@ -122,8 +122,8 @@ a_restarted_domain_reads_the_configuration_again_and_rejoins_test_() ->
 %% as the station's step of a scan's end asks it for the choice's names, and the
 %% supervisor ends the chip process with the station. The domain restarts and joins
 %% again, and the reports the crash logged, through the report filter the domain's
-%% runtime takes at boot, are summaries of names alone (docs/design-log.md, "The report
-%% filter"): no state, last message or term of the station's, not the network's name,
+%% runtime takes at boot, are summaries of names alone (docs/design-log.md, "Reports
+%% carry no term"): no state, last message or term of the station's, not the network's name,
 %% not the BSS. The supervisor reports the one child it saw end, then its own end: it
 %% restarted nothing.
 an_exception_in_the_event_path_restarts_the_domain_without_state_in_its_report_test_() ->
@@ -262,7 +262,7 @@ countries(Card) ->
     [Value || {set, <<"country">>, Value} <- erx_bwfm_fake:log(Card)].
 
 %% The OTP reports logged while Run runs, through the report filter as the domain's
-%% runtime takes it at boot (docs/design-log.md, "The report filter"), until Crashed's
+%% runtime takes it at boot (docs/design-log.md, "Reports carry no term"), until Crashed's
 %% crash report has come, in whichever form the filter left it; the default handler off
 %% meanwhile, so EUnit's output shows none. Reports logged by a process whose end Run
 %% waits for, as the supervisor's, come before that end, so they are all here.
