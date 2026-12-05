@@ -20,9 +20,13 @@ require_relative '../../tools/lib/erx/peer_bench'
 class PeerBenchTest < Minitest::Test
   FIXTURES = File.expand_path('../fixtures/peer_bench/linux', __dir__)
   CPUS = { 'nullcall' => 4, 'wake' => 4, 'vm' => 16, 'sched' => 16, 'xdomain' => 16, 'posix' => 4 }.freeze
-  # The operations with no counterpart in the table, which the file reports unsupported.
+  # The cells the file reports unsupported: operations with no counterpart in the table, a
+  # cell that two processes stamp at more than one CPU, and the cells that run toybox's
+  # applets, which Linux's initramfs does not hold; a cell is named by its operation, or by
+  # its operation and parameters.
   UNSUPPORTED = { 'nullcall' => [], 'vm' => %w[reserve release], 'wake' => %w[trigger-take], 'sched' => [],
-                  'xdomain' => [], 'posix' => [] }.freeze
+                  'xdomain' => [], 'posix' => ['spawn-main', 'spawn-wait program=true', 'pipeline commands=toybox',
+                                                  'untar commands=toybox'] }.freeze
 
   def imported(name)
     lines = Erx::NativeBench.guest_lines(File.binread(File.join(FIXTURES, "#{name}.log")))
@@ -35,7 +39,8 @@ class PeerBenchTest < Minitest::Test
       assert_empty result[:refused], name
       refute_nil result[:clock], name
       result[:cells].each do |cell|
-        want = unsupported.include?(cell.operation) ? 'unsupported' : 'measured'
+        named = [cell.operation, *cell.conditions.parameters.map { |key, value| "#{key}=#{value}" }].join(' ')
+        want = (unsupported & [cell.operation, named]).empty? ? 'measured' : 'unsupported'
         assert_equal want, cell.status, "#{name} #{cell.operation} #{cell.conditions.placement}: #{cell.reason}"
       end
     end
