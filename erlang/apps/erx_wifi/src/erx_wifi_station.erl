@@ -132,11 +132,12 @@ handle_info(Indication, Station) ->
     {noreply, step(Indication, Station)}.
 
 %% The station's state holds the join machine's keys and nonces: a crash report and
-%% sys:get_status show none of it.
-format_status(#{state := Station} = Status) ->
-    Status#{state := Station#{sta := redacted}};
+%% sys:get_status show none of it, nor any message, which may carry an EAPOL frame.
 format_status(Status) ->
-    Status.
+    erx_report:status(Status, #{state => fun no_sta/1}).
+
+no_sta(#{sta := _} = Station) -> Station#{sta := redacted};
+no_sta(_Station) -> hidden.
 
 %% One step, its actions performed in order; a request to the key holder is answered
 %% after the step's other actions, so the answer's step, and the timers it sets, come

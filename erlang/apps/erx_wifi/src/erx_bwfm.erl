@@ -478,15 +478,11 @@ The process's status and crash report, which never show a key (docs/design-wifi.
 "Untrusted input"): a `set_keys`'s keys wait in the clear in the buffers of the seam's
 core and of the bus, in every state the debug log records and in the message a crash
 report names. So the status shows an allow-listed summary, not those terms: the
-state's phase, the chip's description and the counts; of the message and of each log
-entry, only its tag.
+state's phase, the chip's description and the counts; of the message, only its tag;
+and erx_report drops the debug log.
 """.
 format_status(Status) ->
-    maps:map(fun(state, State) -> summary(State);
-                (message, Message) -> tag(Message);
-                (log, Log) -> [tag(Entry) || Entry <- Log];
-                (_Key, Value) -> Value
-             end, Status).
+    erx_report:status(Status, #{state => fun summary/1, message => fun tag/1}).
 
 summary(#state{phase = Phase, chip = Chip, bus = Bus, mlme = Mlme}) ->
     Counts = [erx_bwfm_bus:counts(Bus) || Bus =/= none] ++ [erx_bwfm_mlme:counts(Mlme) || Mlme =/= none],
