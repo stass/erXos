@@ -9,7 +9,8 @@ runtime knows through erx_inspector's core and asks other domains' agents
 (erx_inspect_agent) for what only their runtimes know, then sends the one
 answer and exits. A top-level path the schema marks as served by a
 configured domain (erx_schema:served_by/1) it asks of that domain's living
-incarnation alone (served/4); on a machine whose boot manifest configures
+incarnation alone, every query of it, a record or a listing's entries
+(served_query/3); on a machine whose boot manifest configures
 no domain of that name, the path and every path below it name nothing
 (absent/2).
 
@@ -36,7 +37,8 @@ no domain of that name, the path and every path below it name nothing
   words is dropped as the funnel would drop it, and so reads as a timeout.
 * **What it believes** (check/3). An answer is taken only when it agrees
   with the question: for `inspect` its record's path is the path asked,
-  for `entries` each record's path is one process of the asked domain;
+  for `entries` each record's path is one entry of the listing asked, a
+  process of the asked domain for `[processes]` (entry_of/2);
   each record's id is its path's last segment; every attribute is one the
   schema lets `runtime` report, and the worker marks it `runtime`
   whatever the frame said; and the record passes
@@ -213,7 +215,7 @@ resolve(Ids, unavailable) when is_list(Ids) -> {Ids, [], false}.
 configured({ok, #{configured := Names}}) -> Names;
 configured(unavailable) -> unknown.
 
-%% The whole machine's view, which served/4 finds a serving incarnation in:
+%% The whole machine's view, which served_query/3 finds a serving incarnation in:
 %% the view the scope asked when that was the machine's, so presence and
 %% the incarnation come from one snapshot, or else asked when needed.
 machine(all, Answer, _View) -> fun() -> Answer end;
@@ -267,18 +269,18 @@ present({entries, [domains]}, Context) ->
     domains(Context);
 present({inspect, [domains] = Path, _Options}, Context) ->
     erx_inspector:children(Path, listed(Context));
-present({inspect, Path, Options}, #{scope := Scope, self := Self} = Context) ->
-    case route(Path, Context) of
-        {agent, Domain} -> remote(Path, Options, Domain, Context);
-        {root_object, Domain, Object} -> root_object(Domain, Object, Context);
-        {served, Name} -> served(Path, Options, Name, Context);
-        local when Path =:= [domains, Self] -> domain_record(Self, Context);
-        local -> erx_inspector:inspect(Path, Scope, Options)
-    end;
-present({entries, Path}, #{scope := Scope}) ->
-    erx_inspector:entries(Path, Scope);
 present({literals, Path}, #{scope := Scope} = Context) ->
-    erx_inspector:literals(Path, Scope, fun(Child) -> exists(Child, Context) end).
+    erx_inspector:literals(Path, Scope, fun(Child) -> exists(Child, Context) end);
+present(Query, #{scope := Scope, self := Self} = Context) ->
+    Path = queried(Query),
+    case {route(Path, Context), Query} of
+        {{served, Name}, _Query} -> served_query(Query, Name, Context);
+        {{agent, Domain}, {inspect, _Path, _Options}} -> remote(Query, Domain, Context);
+        {{root_object, Domain, Object}, {inspect, _Path, _Options}} -> root_object(Domain, Object, Context);
+        {local, {inspect, [domains, Self], _Options}} -> domain_record(Self, Context);
+        {local, {inspect, _Path, Options}} -> erx_inspector:inspect(Path, Scope, Options);
+        {_Route, {entries, _Path}} -> erx_inspector:entries(Path, Scope)
+    end.
 
 %% Whether the literal path Path, which the scope reaches, names something
 %% where the query would answer it, decided before anything is collected:
@@ -291,7 +293,7 @@ present({literals, Path}, #{scope := Scope} = Context) ->
 %% process's or a domain's own record, neither a literal path; one would be
 %% the agent's domain's while the view holds it living. A served path names
 %% something unless it is absent from this machine (absent/2): its record,
-%% or a stand-in's while no agent answers (served/4). A literal child adds
+%% or a stand-in's while no agent answers (served_query/3). A literal child adds
 %% a literal to its parent, so a child goes through a device only where its
 %% parent does, and the parent's query has read the table.
 exists(Path, Context) ->
@@ -349,11 +351,12 @@ role_child(_Role, _Rest) -> named.
 %% Where Path, within the scope, is answered when another runtime than this
 %% one knows it:
 %% * {agent, D}: a process or a domain's record, its runtime attributes
-%%   from D's agent (remote/4);
+%%   from D's agent (remote/3);
 %% * {root_object, D, Object}: a domain's group or budget, the root's
 %%   objects, collected here (root_object/3);
-%% * {served, Name}: a path the configured domain Name serves, from the agent
-%%   of its living incarnation (served/4), on a machine where it is not
+%% * {served, Name}: a path the configured domain Name serves, every query of
+%%   it, a record or a listing's entries, from the agent
+%%   of its living incarnation (served_query/3), on a machine where it is not
 %%   absent (absent/2, decided before any route);
 %% * local: every other path, and every path outside the scope, by the core.
 route(Path, #{scope := Scope, self := Self}) ->
@@ -390,34 +393,43 @@ kernel_record(budget, Domain) -> erx_kernel_records:budget(Domain).
 %% domain's agent, the rest given here. A domain the view does not hold, or
 %% one that ended, names nothing; one without an agent, or any domain when
 %% the view is unknown, has every runtime attribute unknown.
-remote(Path, Options, Domain, #{domains := Domains, known := Known} = Context) ->
+remote({inspect, Path, _Options} = Query, Domain, #{domains := Domains, known := Known} = Context) ->
     case lists:keyfind(Domain, 1, Domains) of
         false when not Known -> standin(Path, {Domain, none}, unknown, Context);
         false -> {error, scope};
         {Domain, ended, _Service} -> {error, scope};
         {Domain, none, Service} -> standin(Path, {Domain, Service}, unknown, Context);
-        {Domain, Agent, Service} ->
-            Query = {inspect, Path, maps:with([offset], Options)},
-            asked(Path, {Domain, Service}, checked(Query, Domain, ask(Agent, Domain, Query, Context)), Context)
+        {Domain, Agent, Service} -> agents(Query, Agent, {Domain, Service}, Context)
     end.
 
-%% The record of Path, which the configured domain Name serves, from the agent
-%% of its living incarnation (docs/design-live.md, "A path a configured domain
-%% serves"). That incarnation is found in the whole machine's view whatever
-%% the scope, since the path's visibility has already decided that the reader
-%% reaches it; a domain of that name started on request or as a session is
-%% never asked. With no living incarnation of the configured row, each
-%% runtime attribute is unavailable; with no agent yet, or the view
-%% unknown, unknown.
-served(Path, Options, Name, #{machine := Machine} = Context) ->
+%% The answer to Query, a record or a listing's entries below a path the
+%% configured domain Name serves, from the agent of its living incarnation
+%% (docs/design-live.md, "A path a configured domain serves"): every query
+%% of a served path comes here, so none is answered by this runtime's core,
+%% which has no collector for it. That incarnation is found in the whole
+%% machine's view whatever the scope, since the path's visibility has
+%% already decided that the reader reaches it; a domain of that name
+%% started on request or as a session is never asked. With no living
+%% incarnation of the configured row, each runtime attribute is
+%% unavailable; with no agent yet, or the view unknown, unknown; and a
+%% listing is partial with no entry known (unanswered/4).
+served_query(Query, Name, #{machine := Machine} = Context) ->
     case serving(Name, Machine()) of
-        unknown -> standin(Path, {none, served}, unknown, Context);
-        none -> standin(Path, {none, served}, {error, unavailable}, Context);
-        {Domain, none} -> standin(Path, {Domain, served}, unknown, Context);
-        {Domain, Agent} ->
-            Query = {inspect, Path, maps:with([offset], Options)},
-            asked(Path, {Domain, served}, checked(Query, Domain, ask(Agent, Domain, Query, Context)), Context)
+        unknown -> unanswered(Query, {none, served}, unknown, Context);
+        none -> unanswered(Query, {none, served}, {error, unavailable}, Context);
+        {Domain, none} -> unanswered(Query, {Domain, served}, unknown, Context);
+        {Domain, Agent} -> agents(Query, Agent, {Domain, served}, Context)
     end.
+
+%% Query asked of Agent, the agent of the domain Of names, and its answer as
+%% the worker takes it (check/3); of a record's options only the offset
+%% goes to the agent.
+agents(Query, Agent, {Domain, _Service} = Of, Context) ->
+    Asked = case Query of
+                {inspect, Path, Options} -> {inspect, Path, maps:with([offset], Options)};
+                {entries, _Path} -> Query
+            end,
+    asked(Query, Of, checked(Asked, Domain, ask(Agent, Domain, Asked, Context)), Context).
 
 %% The living incarnation of the configured domain Name in the view, with its
 %% agent or none; a configured row runs one domain at a time.
@@ -429,18 +441,29 @@ serving(Name, {ok, #{domains := View}}) ->
 serving(_Name, unavailable) ->
     unknown.
 
-%% An agent's answer for Path of Of, a domain and the service's report of it,
-%% or `served` for a path the domain serves.
-asked(_Path, Of, {answer, {ok, Record}}, Context) ->
+%% An agent's answer to Query of Of, a domain and the service's report of it,
+%% or `served` for a path the domain serves: a record, or a listing's
+%% entries, each as the scope sees it.
+asked({inspect, _Path, _Options}, Of, {answer, {ok, Record}}, Context) ->
     {ok, of_scoped(given(Record, Of), Of, Context)};
-asked(_Path, _Of, {answer, {error, Reason}}, _Context) when Reason =:= scope; Reason =:= unsupported ->
+asked({entries, _Path}, Of, {answer, {Status, Records}}, Context) when Status =:= ok; Status =:= partial ->
+    {Status, [of_scoped(given(Record, Of), Of, Context) || Record <- Records]};
+asked(_Query, _Of, {answer, {error, Reason}}, _Context) when Reason =:= scope; Reason =:= unsupported ->
     {error, Reason};
-asked(Path, Of, {answer, {error, failed}}, Context) ->
-    standin(Path, Of, {error, failed}, Context);
-asked(Path, Of, {timeout, Status}, Context) ->
+asked(Query, Of, {answer, {error, failed}}, Context) ->
+    unanswered(Query, Of, {error, failed}, Context);
+asked(Query, Of, {timeout, Status}, Context) ->
+    unanswered(Query, Of, Status, Context);
+asked(Query, Of, invalid, Context) ->
+    unanswered(Query, Of, {error, invalid}, Context).
+
+%% The answer to Query when its agent did not give one the worker takes:
+%% a record stands in with each runtime attribute Status (standin/4), and a
+%% listing is partial with no entry known.
+unanswered({inspect, Path, _Options}, Of, Status, Context) ->
     standin(Path, Of, Status, Context);
-asked(Path, Of, invalid, Context) ->
-    standin(Path, Of, {error, invalid}, Context).
+unanswered({entries, _Path}, _Of, _Status, _Context) ->
+    {partial, []}.
 
 %% The record of Path with each runtime attribute Status, as when its agent
 %% did not answer. Its children are the literals the schema declares, or,
@@ -534,7 +557,7 @@ gather({Domain, Agent}, {Status, Page}, Context) ->
 %% and an answer with any record not taken leaves the page as it was.
 merge(Domain, {answer, Answer}, {Status, Page}, Context) ->
     Seen = fun(Record) -> scoped(given(Record, {Domain, none}), Domain, Context) end,
-    case entries_taken(Domain, Answer, Seen, Page) of
+    case entries_taken([processes], Domain, Answer, Seen, Page) of
         {ok, Answered, Merged} -> {status(Status =:= ok andalso Answered =:= ok), Merged};
         invalid -> {partial, Page}
     end;
@@ -574,11 +597,11 @@ domain_entry(Domain, {Status, Page}, Context) ->
         false -> domain_taken(domain_record(Domain, Context), {Status, Page})
     end.
 
-%% This runtime's own domain's record from the core, another's as remote/4 gives it.
+%% This runtime's own domain's record from the core, another's as remote/3 gives it.
 domain_record(Self, #{self := Self, scope := Scope} = Context) ->
     own(erx_inspector:inspect([domains, Self], Scope, #{}), Context);
 domain_record(Domain, Context) ->
-    remote([domains, Domain], #{}, Domain, Context).
+    remote({inspect, [domains, Domain], #{}}, Domain, Context).
 
 domain_taken({ok, Record}, {Status, Page}) -> {Status, erx_inspector:page_add([Record], Page)};
 domain_taken({error, _Reason}, {_Status, Page}) -> {partial, Page}.
@@ -644,7 +667,7 @@ checked(_Query, _Domain, Missed) ->
 Answer as the worker takes it from the agent of Domain asked Query, or
 `invalid` when it disagrees with the question (docs/design-live.md, "What
 the inspector believes"). A record is taken only when its path is the one
-asked, or for `entries [processes]` a process of Domain; its id is its
+asked, or for `entries` an entry of the listing asked (entry_of/2); its id is its
 path's last segment; its attributes are ones `runtime` may report, marked
 `runtime`; and it passes erx_schema:validate_record/1. Every `proc_id()`
 of another domain is dropped from a taken record's attributes (owned/2).
@@ -658,31 +681,42 @@ check({inspect, Path, _Options}, Domain, {ok, Record}) ->
     end;
 check(_Query, _Domain, {error, Reason}) when Reason =:= scope; Reason =:= unsupported; Reason =:= failed ->
     {ok, {error, Reason}};
-check({entries, [processes]}, Domain, Answer) ->
-    case entries_taken(Domain, Answer, fun(Record) -> Record end, erx_inspector:page()) of
+check({entries, Listing}, Domain, Answer) ->
+    case entries_taken(Listing, Domain, Answer, fun(Record) -> Record end, erx_inspector:page()) of
         {ok, Status, Page} -> {ok, erx_inspector:page_entries(Page, Status)};
         invalid -> invalid
     end;
 check(_Query, _Domain, _Answer) ->
     invalid.
 
-%% The `entries [processes]` answer of Domain taken into Page, each record
+%% The `entries` answer of Domain for Listing taken into Page, each record
 %% as Seen makes it once it is taken: `{ok, Status, Page1}`, Status what
 %% the answer said of itself, or `invalid` when any record is not taken.
 %% So the worker holds the page and the one answer, never a second copy.
-entries_taken(_Domain, {error, Reason}, _Seen, Page)
+entries_taken(_Listing, _Domain, {error, Reason}, _Seen, Page)
   when Reason =:= scope; Reason =:= unsupported; Reason =:= failed ->
     {ok, partial, Page};
-entries_taken(Domain, {Status, Records}, Seen, Page) when Status =:= ok; Status =:= partial ->
-    IsEntry = fun([processes, {pid, D, _, _}]) -> D =:= Domain;
-                 (_Path) -> false
-              end,
-    case taken_into(Records, IsEntry, Domain, Seen, Page, 0) of
+entries_taken(Listing, Domain, {Status, Records}, Seen, Page) when Status =:= ok; Status =:= partial ->
+    case taken_into(Records, entry_of(Listing, Domain), Domain, Seen, Page, 0) of
         {ok, Page1} -> {ok, Status, Page1};
         invalid -> invalid
     end;
-entries_taken(_Domain, _Answer, _Seen, _Page) ->
+entries_taken(_Listing, _Domain, _Answer, _Seen, _Page) ->
     invalid.
+
+%% Whether a path is an entry of Listing as the agent of Domain may give it:
+%% for `[processes]` a process of Domain; for any other listing, which the
+%% worker asks only of the domain that serves it, a path one segment below it.
+entry_of([processes], Domain) ->
+    fun([processes, {pid, D, _, _}]) -> D =:= Domain;
+       (_Path) -> false
+    end;
+entry_of(Listing, _Domain) ->
+    fun(Path) -> below(Listing, Path) end.
+
+below([Segment | Listing], [Segment | Path]) -> below(Listing, Path);
+below([], [_Entry]) -> true;
+below(_Listing, _Path) -> false.
 
 %% A listing's records, a proper list of at most a page, each bound and
 %% added; a record past the page's room is still checked, then dropped.

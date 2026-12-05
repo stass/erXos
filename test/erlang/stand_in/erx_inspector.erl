@@ -6,7 +6,10 @@
 %% as erx_inspector:route/4 answers one outside the system domain, unless a
 %% test has set the persistent term `erx_inspector` to a fun from a path to
 %% the answer its facet would give, and `erx_inspector_entries` likewise for
-%% the entries of a listing.
+%% the entries of a listing. It stands for the facet's whole answer: where the
+%% system domain's query worker sends a query (a served path to the serving
+%% domain's agent, for a record and a listing's entries alike) is not tested
+%% through it, but by erx_inspect_worker_tests over that worker.
 
 -module(erx_inspector).
 

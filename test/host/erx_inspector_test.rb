@@ -80,6 +80,15 @@ class ErxInspectorTest < Minitest::Test
               from: 'configured(unavailable) -> unknown.',
               to: 'configured(unavailable) -> [].',
               tests: 'erx_inspect_worker_tests', caught_by: 'a_served_path_is_listed_where_configured_or_unknown_test'),
+    Fault.new(name: "a served listing's entries answered by the system domain's own core", file: WORKER,
+              from: '        {{served, Name}, _Query} -> served_query(Query, Name, Context);',
+              to: "        {{served, Name}, {inspect, _Path, _Options}} -> served_query(Query, Name, Context);\n" \
+                  '        {{served, _Name}, {entries, _Path}} -> erx_inspector:entries(Path, Scope);',
+              tests: 'erx_inspect_worker_tests', caught_by: 'a_served_listings_entries_are_the_agents_test'),
+    Fault.new(name: "a served listing's entries taken whatever their paths", file: WORKER,
+              from: '    fun(Path) -> below(Listing, Path) end.',
+              to: '    _ = fun below/2, fun(_Path) -> true end.',
+              tests: 'erx_inspect_worker_tests', caught_by: 'a_served_listings_entries_must_agree_with_the_listing_test'),
     Fault.new(name: 'a worker that asks every domain before it builds the page', file: WORKER,
               from: '{Listing, Page} = lists:foldl(fun(Other, Acc) -> gather(Other, Acc, Context) end, Start, Others),',
               to: '_ = fun gather/3, Asked = [{Domain, ask(Agent, Domain, {entries, [processes]}, Context)} || {Domain, Agent} <- Others, Agent =/= none], ' \

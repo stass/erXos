@@ -463,6 +463,45 @@ a_served_paths_answer_names_its_incarnation_test() ->
     {ok, #{attrs := Lied}} = served([bt], [bt(?D, Liar, true)]),
     ?assertEqual({runtime, unknown}, maps:get(keeper, Lied)).
 
+%% A BSS of the listing /proc/wifi/scan as an agent gives it.
+bss_record(Address) ->
+    #{schema => erx_schema:schema(), path => [wifi, scan, Address], kind => wifi_bss, id => Address,
+      attrs => #{bssid => {runtime, {ok, Address}}, ssid => {runtime, {ok, <<"lab">>}}}, children => []}.
+
+%% Domain D, the configured domain wifi, as the domain service's view gives it.
+wifi(D, Agent) ->
+    {D, Agent, #{name => <<"wifi">>, principal => 1, state => running, configured => true}}.
+
+scan_entries(Agent) ->
+    erx_inspect_worker:call({entries, [wifi, scan]}, all, options([wifi(?D, Agent)], [<<"wifi">>])).
+
+%% Every query of a served path goes to the serving agent, a listing's entries as
+%% a record does: this runtime has no collector for /proc/wifi/scan (erx_wifi_records
+%% is not loaded here, as it is not in the system domain), and the agent's entries are
+%% the answer, in its order.
+a_served_listings_entries_are_the_agents_test() ->
+    Addresses = [<<"02:00:00:00:00:02">>, <<"02:00:00:00:00:01">>],
+    Own = agent(?D, fun({entries, [wifi, scan]}) -> {ok, [bss_record(A) || A <- Addresses]} end),
+    {ok, Records} = scan_entries(Own),
+    ?assertEqual([[wifi, scan, A] || A <- Addresses], [Path || #{path := Path} <- Records]),
+    ?assertEqual([{runtime, {ok, <<"lab">>}}, {runtime, {ok, <<"lab">>}}],
+                 [maps:get(ssid, Attrs) || #{attrs := Attrs} <- Records]).
+
+%% A served listing's entries are taken only when each is one entry below the
+%% listing asked; anything else, and an agent that does not answer, leaves the
+%% listing partial with no entry known.
+a_served_listings_entries_must_agree_with_the_listing_test() ->
+    Lies = [[(bss_record(<<"02:00:00:00:00:01">>))#{path := [wifi, scan]}],
+            [(bss_record(<<"02:00:00:00:00:01">>))#{path := [wifi, scan, <<"02:00:00:00:00:01">>, extra]}],
+            [(bss_record(<<"02:00:00:00:00:01">>))#{path := [wifi | scan]}],
+            [#{schema => erx_schema:schema(), path => [wifi], kind => wifi, id => wifi, attrs => #{},
+               children => [scan]}],
+            not_a_list],
+    [?assertEqual({partial, []}, scan_entries(agent(?D, fun({entries, [wifi, scan]}) -> {ok, Lie} end)))
+     || Lie <- Lies],
+    ?assertEqual({partial, []}, scan_entries(stalling(?D))),
+    ?assertEqual({partial, []}, scan_entries(none)).
+
 %% A served path belongs to the machine: a principal's scope does not reach the
 %% Bluetooth paths, which are visible all, even the serving domain's principal.
 a_served_path_is_the_machines_test() ->
