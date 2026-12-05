@@ -13,12 +13,18 @@ require_relative '../fixtures/erlang_build'
 # must fail the case named for it.
 class ErxWifiStaTest < Minitest::Test
   STA = 'erlang/apps/erx_wifi/src/erx_wifi_sta.erl'
-  TESTS = %w[test/erlang/erx_wifi_sta_tests.erl test/erlang/erx_wifi_station_tests.erl].freeze
+  TESTS = %w[test/erlang/erx_wifi_sta_tests.erl test/erlang/erx_wifi_sta_join_tests.erl
+             test/erlang/erx_wifi_station_tests.erl].freeze
   ROOT = File.expand_path('../..', __dir__)
 
-  # A fault: its edits to erx_wifi_sta, each an anchor and its replacement, and the
-  # failure it must cause.
-  Seed = Data.define(:fault, :edits, :failure)
+  CHOOSE = 'erlang/apps/erx_wifi/src/erx_wifi_choose.erl'
+  JOIN = 'erlang/apps/erx_wifi/src/erx_wifi_join.erl'
+
+  # A fault: its edits to one source, erx_wifi_sta unless it names another, each an
+  # anchor and its replacement, and the failure it must cause.
+  Seed = Data.define(:fault, :edits, :failure, :file) do
+    def initialize(fault:, edits:, failure:, file: STA) = super
+  end
 
   # A case's name in EUnit's verbose report, marked failed on the same line.
   def self.failed(name) = /#{name}[^\n]*\*failed\*/
@@ -30,8 +36,7 @@ class ErxWifiStaTest < Minitest::Test
              failure: failed('a_thousand_bsss_leave_the_strongest_64')),
     Seed.new(fault: "the working set bounded only at the scan's end",
              edits: [[BOUND, '#{} when true ->'],
-                     ['choice_view(State, table(Found), Now)',
-                      'choice_view(State, lists:sublist(table(Found), 64), Now)']],
+                     ['{names, {choose, table(Found)}}', '{names, {choose, lists:sublist(table(Found), 64)}}']],
              failure: failed('a_thousand_bsss_leave_the_strongest_64')),
     Seed.new(fault: 'the weakest kept at the bound',
              edits: [['lists:min([{Weak, Id}', 'lists:max([{Weak, Id}']],
@@ -50,7 +55,7 @@ class ErxWifiStaTest < Minitest::Test
                       'ctl(scan, From, #{scan := none} = State, Ctx) ->']],
              failure: failed('a_country_is_answered_when_the_chip_process_answers')),
     Seed.new(fault: 'the backoff timer removed, so an idle station never scans again',
-             edits: [['[{timer, scan, Ms}]}', '[]}']],
+             edits: [['[{timer, scan, lists:min([Ms | Holds])}]}', '[{timer, scan, lists:min([Ms | Holds])} || false]}']],
              failure: failed('the_backoff_doubles_from_1_s_to_60_s')),
     Seed.new(fault: 'the backoff not doubling',
              edits: [['min(2 * Ms, ?ERX_WIFI_SCAN_MAX)', 'min(Ms, ?ERX_WIFI_SCAN_MAX)']],
@@ -61,7 +66,34 @@ class ErxWifiStaTest < Minitest::Test
     Seed.new(fault: 'a refused configuration clearing the one the station had',
              edits: [['{State#{conf_refused := Refusal}, [{log,',
                       '{State#{conf_refused := Refusal, conf := #{country => none, blocks => #{}}}, [{log,']],
-             failure: failed('a_refused_file_keeps_the_old_configuration'))
+             failure: failed('a_refused_file_keeps_the_old_configuration')),
+    Seed.new(fault: 'an open BSS joined from want any alone', file: CHOOSE,
+             edits: [['{none, unavailable} -> {verdict, {refused, keys_unavailable}};',
+                      '{none, unavailable} -> {wanted, ?OPEN_BLOCK, unavailable};']],
+             failure: failed('an_open_bss_is_joined_only_on_a_statement')),
+    Seed.new(fault: 'the port left open after an end', file: JOIN,
+             edits: [['[{chip, {port, Ref, closed}} || Opened =/= none]',
+                      '[{chip, {port, Ref, closed}} || Opened =:= no]']],
+             failure: failed('leave_closes_the_port_and_rejoins_nothing')),
+    Seed.new(fault: 'a scan sent during a join',
+             edits: [['lists:member(erx_wifi_join:state(Join), [idle, open]).', 'is_map(Join).']],
+             failure: failed('a_scan_during_a_join_is_ebusy_and_none_is_sent')),
+    Seed.new(fault: 'the memory not told of an end',
+             edits: [['false -> erx_wifi_memory:fail(Memory, {Class, Bssid, Ssid}, Now)', 'false -> Memory']],
+             failure: failed('the_weaker_bss_is_joined_when_the_stronger_refuses')),
+    Seed.new(fault: "the join's deadline never set as a timer",
+             edits: [['|| Deadline =/= none, Deadline =/= erx_wifi_join:deadline(Join)]', '|| Deadline =:= no]']],
+             failure: failed('an_open_block_in_range_is_joined_and_its_port_opened')),
+    Seed.new(fault: "the join's deadline never handed to the machine",
+             edits: [['Now >= Deadline -> join_step(', 'Now >= Deadline, false -> join_step(']],
+             failure: failed('the_connect_deadline_ends_the_join_and_holds_the_bss')),
+    Seed.new(fault: "the hold's end not taken as the next scan",
+             edits: [['lists:min([Ms | Holds])', 'lists:min([Ms | [H || H <- Holds, H < 0]])']],
+             failure: failed('the_next_scan_comes_at_the_hold_end_when_sooner')),
+    Seed.new(fault: 'a join the view no longer admits kept',
+             edits: [['#{verdicts := [_NotAdmitted]} -> leave(State, Ctx)',
+                      '#{verdicts := [_NotAdmitted]} -> {State, []}']],
+             failure: failed('a_join_the_view_no_longer_admits_is_left'))
   ].freeze
 
   def test_eunit_cases_pass
@@ -70,13 +102,12 @@ class ErxWifiStaTest < Minitest::Test
   end
 
   def test_each_seeded_fault_fails_its_case
-    text = File.read(File.join(ROOT, STA))
     SEEDS.each do |seed|
-      seeded = seed.edits.reduce(text) do |source, (anchor, replacement)|
+      seeded = seed.edits.reduce(File.read(File.join(ROOT, seed.file))) do |source, (anchor, replacement)|
         assert_equal 1, source.scan(anchor).size, "the seed no longer applies: #{seed.fault}"
         source.sub(anchor, replacement)
       end
-      output, status = eunit({ STA => seeded })
+      output, status = eunit({ seed.file => seeded })
       refute status.success?, "#{seed.fault} passed:\n#{output}"
       assert_match seed.failure, output, seed.fault
     end

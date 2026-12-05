@@ -1,0 +1,295 @@
+%% Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+%% SPDX-License-Identifier: BSD-2-Clause
+
+%% erx_wifi_sta's join branch (docs/design-wifi.md, "Scanning and the lifecycle",
+%% "Joining" and "Failure memory"), over the pure step with a scripted time: a scan's
+%% choice joins its pick, the port opens at an open network's confirmation, every end
+%% closes it, goes to the memory and scans; the recovery ladder of a failing BSS (an
+%% immediate scan, a hold of 10 s doubling, the backoff), each rung with the fault that
+%% drives it; and every event in every state of the lifecycle, and a seeded walk over
+%% them, against the lifecycle's invariants.
+-module(erx_wifi_sta_join_tests).
+
+-include_lib("eunit/include/eunit.hrl").
+-include("generated/erx_abi.hrl").
+
+-define(HOME, <<"home">>).
+-define(CONF, <<"country=DE\nnetwork={\n\tssid=\"home\"\n\tkey_mgmt=NONE\n}\n">>).
+
+description() ->
+    #{id => 16#4345, rev => 6, firmware => <<"fw">>, clm => <<"clm">>, cap => [<<"sta">>], mfp => true,
+      address => {chip, <<2, 0, 0, 0, 0, 1>>}}.
+
+writer(Tag) -> {self(), Tag}.
+
+bss(Id, Signal) -> bss(Id, Signal, ?HOME).
+bss(Id, Signal, Ssid) ->
+    #{bssid => <<Id:48>>, ssid => Ssid, signal => Signal, noise => -95, channel => 6, beacon => 100,
+      capability => 16#01, rates => <<>>, elements => <<>>, security => open, h2e => false}.
+
+%% One step as erx_wifi_station takes it: a request for the key holder's names answered
+%% at once with Names, its actions in the request's place.
+step(State, Event, Now) -> step(State, Event, Now, unavailable).
+step(State, Event, Now, Names) ->
+    {Next, Actions} = erx_wifi_sta:step(State, Event, #{now => Now, ref => make_ref(), random => <<0:256>>}),
+    lists:foldl(fun({names, For}, {Current, Done}) ->
+                        {Answered, More} = step(Current, {names, For, Names}, Now, Names),
+                        {Answered, Done ++ More};
+                   (Action, {Current, Done}) ->
+                        {Current, Done ++ [Action]}
+                end, {Next, []}, Actions).
+
+scans(Actions) -> [Ref || {chip, {scan, Ref, _}} <- Actions].
+connects(Actions) -> [{Ref, Bssid} || {chip, {connect, Ref, #{bssid := Bssid}, none, _, _}} <- Actions].
+view(State, Key) -> maps:get(Key, erx_wifi_sta:view(State)).
+verdict(State, Id) -> hd([Verdict || {#{bssid := <<I:48>>}, Verdict} <- view(State, table), I =:= Id]).
+
+%% A station configured with Conf, its radio up at time 0 and its first scan in flight.
+up(Conf) ->
+    {Read, []} = step(erx_wifi_sta:new(), {conf, start, {ok, Conf}}, 0),
+    {Described, _} = step(Read, {chip, description()}, 0),
+    {Up, Actions} = step(Described, started, 0),
+    {Up, hd(scans(Actions))}.
+
+%% The scan Ref ending at Now with Bsss found.
+scanned(State, Ref, Bsss, Now) -> scanned(State, Ref, Bsss, Now, unavailable).
+scanned(State, Ref, Bsss, Now, Names) ->
+    Found = lists:foldl(fun(Bss, S) -> element(1, step(S, {scan_result, Ref, Bss}, Now)) end, State, Bsss),
+    step(Found, {scan_end, Ref, ok}, Now, Names).
+
+%% A station joined to BSS 1 of `home` at time 0, its port open, and the join's reference.
+open() ->
+    {Up, Scan} = up(?CONF),
+    {Joining, Actions} = scanned(Up, Scan, [bss(1, -50)], 0),
+    [{Join, <<1:48>>}] = connects(Actions),
+    {Open, Opened} = step(Joining, {connect_confirm, Join, {ok, not_requested}}, 0),
+    ?assertEqual([{chip, {port, Join, open}}], Opened),
+    {Open, Join}.
+
+%% ---- Scenarios ----
+
+an_open_block_in_range_is_joined_and_its_port_opened_test() ->
+    {Up, Scan} = up(?CONF),
+    {Joining, Actions} = scanned(Up, Scan, [bss(1, -50)], 0),
+    [{Join, <<1:48>>}] = connects(Actions),
+    ?assert(lists:member({timer, join, ?ERX_WIFI_CONNECT_MS}, Actions)),
+    ?assertEqual(joining, view(Joining, join)),
+    {Open, _} = step(Joining, {connect_confirm, Join, {ok, not_requested}}, 0),
+    ?assertEqual(open, view(Open, join)),
+    ?assertMatch(#{bss := #{bssid := <<1:48>>}, akm := none}, view(Open, joined)).
+
+leave_closes_the_port_and_rejoins_nothing_test() ->
+    {Open, Join} = open(),
+    {Left, Actions} = step(Open, {ctl, writer(l), leave}, 100),
+    ?assertMatch([{reply, _, ok}, {chip, {port, Join, closed}}, {chip, {disconnect, Join, auth_leave}}, {chip, {scan, _, _}}],
+                 Actions),
+    {Ended, More} = scanned(Left, hd(scans(Actions)), [bss(1, -50)], 200),
+    ?assertEqual([], connects(More)),
+    ?assertEqual([], [T || {timer, scan, _} = T <- More]),
+    ?assertEqual({none, left}, view(Ended, last_end)).
+
+an_ap_deauth_after_a_long_link_rejoins_at_once_test() ->
+    {Open, Join} = open(),
+    Later = ?ERX_WIFI_SHORT_LINK_MS + 1,
+    {Ended, Actions} = step(Open, {disconnected, Join, ap, 3}, Later),
+    ?assertMatch([{chip, {port, Join, closed}}, {chip, {scan, _, _}}], Actions),
+    ?assertEqual({none, {disconnected, ap, 3}}, view(Ended, last_end)),
+    {_, More} = scanned(Ended, hd(scans(Actions)), [bss(1, -50)], Later),
+    ?assertMatch([{_, <<1:48>>}], connects(More)).
+
+an_ap_deauth_within_the_short_link_holds_the_bss_10_s_test() ->
+    {Open, Join} = open(),
+    {Ended, Actions} = step(Open, {disconnected, Join, ap, 3}, 1000),
+    ?assertEqual({bss, {disconnected, ap, 3}}, view(Ended, last_end)),
+    {Held, More} = scanned(Ended, hd(scans(Actions)), [bss(1, -50)], 1000),
+    ?assertEqual([], connects(More)),
+    ?assertEqual({held, bss, 11_000}, verdict(Held, 1)),
+    ?assert(lists:member({timer, scan, ?ERX_WIFI_SCAN_MIN}, More)),
+    {Again, Scanning} = step(Held, {deadline, scan}, 11_000),
+    {_, Joined} = scanned(Again, hd(scans(Scanning)), [bss(1, -50)], 11_000),
+    ?assertMatch([{_, <<1:48>>}], connects(Joined)).
+
+the_weaker_bss_is_joined_when_the_stronger_refuses_test() ->
+    {Up, Scan} = up(?CONF),
+    Both = [bss(1, -50), bss(2, -70)],
+    {Joining, Actions} = scanned(Up, Scan, Both, 0),
+    [{Join, <<1:48>>}] = connects(Actions),
+    {Refused, Ending} = step(Joining, {connect_confirm, Join, {failed, 1}}, 10),
+    ?assertMatch([{chip, {disconnect, Join, unspecified}}, {chip, {scan, _, _}}], Ending),
+    {_, More} = scanned(Refused, hd(scans(Ending)), Both, 20),
+    ?assertMatch([{_, <<2:48>>}], connects(More)).
+
+a_scan_during_a_join_is_ebusy_and_none_is_sent_test() ->
+    {Up, Scan} = up(?CONF),
+    {Joining, _} = scanned(Up, Scan, [bss(1, -50)], 0),
+    ?assertEqual({Joining, [{reply, writer(s), {error, ebusy}}]}, step(Joining, {ctl, writer(s), scan}, 10)),
+    ?assertEqual({Joining, []}, step(Joining, {deadline, scan}, ?ERX_WIFI_SCAN_MIN)).
+
+the_connect_deadline_ends_the_join_and_holds_the_bss_test() ->
+    {Up, Scan} = up(?CONF),
+    {Joining, Actions} = scanned(Up, Scan, [bss(1, -50)], 0),
+    [{Join, _}] = connects(Actions),
+    ?assertEqual({Joining, []}, step(Joining, {deadline, join}, ?ERX_WIFI_CONNECT_MS - 1)),
+    {Ended, Ending} = step(Joining, {deadline, join}, ?ERX_WIFI_CONNECT_MS),
+    ?assertMatch([{chip, {disconnect, Join, unspecified}}, {chip, {scan, _, _}}], Ending),
+    ?assertEqual({bss, {deadline, joining}}, view(Ended, last_end)),
+    {Held, _} = scanned(Ended, hd(scans(Ending)), [bss(1, -50)], ?ERX_WIFI_CONNECT_MS),
+    ?assertEqual({held, bss, ?ERX_WIFI_CONNECT_MS + 10_000}, verdict(Held, 1)).
+
+%% The recovery ladder of a BSS that always refuses: every end scans at once; the hold
+%% doubles from 10 s, so the attempts are paced and never stop; with nothing admitted
+%% the next scan is the backoff's or the hold's end, whichever is sooner.
+a_bss_that_keeps_refusing_is_tried_at_each_hold_end_test() ->
+    {Up, Scan} = up(?CONF),
+    Holds = lists:foldl(fun(_, {State, Ref, Now, Seen}) ->
+                                {Joining, Actions} = scanned(State, Ref, [bss(1, -50)], Now),
+                                [{Join, _}] = connects(Actions),
+                                {Ended, Ending} = step(Joining, {connect_confirm, Join, {failed, 1}}, Now),
+                                {Held, Timers} = scanned(Ended, hd(scans(Ending)), [bss(1, -50)], Now),
+                                {held, bss, Until} = verdict(Held, 1),
+                                [Ms] = [Ms || {timer, scan, Ms} <- Timers],
+                                ?assert(Ms =< Until - Now),
+                                {Due, Scanning} = step(Held, {deadline, scan}, Until),
+                                {Due, hd(scans(Scanning)), Until, [Until - Now | Seen]}
+                        end, {Up, Scan, 0, []}, lists:seq(1, 7)),
+    ?assertEqual([10_000, 20_000, 40_000, 80_000, 160_000, 300_000, 300_000], lists:reverse(element(4, Holds))).
+
+%% While the only BSS is held, the backoff doubles from 1 s, and the next scan comes at
+%% the hold's end once that is sooner than the backoff.
+the_next_scan_comes_at_the_hold_end_when_sooner_test() ->
+    {Up, Scan} = up(?CONF),
+    {Joining, Actions} = scanned(Up, Scan, [bss(1, -50)], 0),
+    [{Join, _}] = connects(Actions),
+    {Ended, Ending} = step(Joining, {connect_confirm, Join, {failed, 1}}, 0),
+    Timers = lists:foldl(fun(Now, {State, Ref, Seen}) ->
+                                 {Held, Chosen} = scanned(State, Ref, [bss(1, -50)], Now),
+                                 [Ms] = [Ms || {timer, scan, Ms} <- Chosen],
+                                 {Due, Scanning} = step(Held, {deadline, scan}, Now + Ms),
+                                 {Due, hd(scans(Scanning)), [Ms | Seen]}
+                         end, {Ended, hd(scans(Ending)), []}, [0, 1000, 3000, 7000]),
+    ?assertEqual([1000, 2000, 4000, 3000], lists:reverse(element(3, Timers))).
+
+an_open_bss_is_joined_only_on_a_statement_test() ->
+    {Up, Scan} = up(<<"country=DE\n">>),
+    Stranger = bss(1, -50, <<"cafe">>),
+    {Unavailable, None} = scanned(Up, Scan, [Stranger], 0),
+    ?assertEqual([], connects(None)),
+    ?assertEqual({refused, keys_unavailable}, verdict(Unavailable, 1)),
+    {Listed, Scanning} = step(Unavailable, {ctl, writer(n), names}, 10, {ok, #{}}),
+    ?assertEqual({reply, writer(n), ok}, hd(Scanning)),
+    {Unknown, Nothing} = scanned(Listed, hd(scans(Scanning)), [Stranger], 20, {ok, #{}}),
+    ?assertEqual([], connects(Nothing)),
+    ?assertEqual(unknown, verdict(Unknown, 1)),
+    {Stated, Stating} = step(Unknown, {ctl, writer(o), {ssid_open, <<"cafe">>}}, 30),
+    ?assertEqual({reply, writer(o), ok}, hd(Stating)),
+    {_, Joined} = scanned(Stated, hd(scans(Stating)), [Stranger], 40),
+    ?assertMatch([{_, <<1:48>>}], connects(Joined)).
+
+a_join_the_view_no_longer_admits_is_left_test() ->
+    {Open, Join} = open(),
+    {Narrowed, Actions} = step(Open, {ctl, writer(w), {ssid, <<"other">>}}, 100),
+    ?assertMatch([{reply, _, ok}, {chip, {port, Join, closed}}, {chip, {disconnect, Join, auth_leave}},
+                  {chip, {scan, _, _}}], Actions),
+    ?assertEqual(idle, view(Narrowed, join)),
+    {Open2, Join2} = open(),
+    {Asked, [{read_conf, From}]} = step(Open2, {ctl, writer(r), reconfigure}, 100),
+    {_, Reread} = step(Asked, {conf, From, {ok, <<"country=DE\n">>}}, 100),
+    ?assertMatch([{chip, {port, Join2, closed}}, {chip, {disconnect, Join2, auth_leave}}, {chip, {scan, _, _}},
+                  {reply, From, ok}], Reread),
+    {Kept, Scanning} = step(Open2, {ctl, writer(k), ssid_any}, 100),
+    ?assertEqual(open, view(Kept, join)),
+    ?assertEqual([], [Port || {chip, {port, _, _}} = Port <- Scanning]).
+
+names_answers_eagain_etimedout_or_ok_test() ->
+    {Up, Scan} = up(?CONF),
+    {Idle, _} = scanned(Up, Scan, [], 0),
+    ?assertEqual({Idle, [{reply, writer(n), {error, eagain}}]}, step(Idle, {ctl, writer(n), names}, 10, unavailable)),
+    ?assertEqual({Idle, [{reply, writer(n), {error, etimedout}}]}, step(Idle, {ctl, writer(n), names}, 10, timeout)),
+    {Listed, Actions} = step(Idle, {ctl, writer(n), names}, 10, {ok, #{}}),
+    ?assertMatch([{reply, _, ok}, {chip, {scan, _, _}}], Actions),
+    ?assertEqual({ok, #{}}, view(Listed, names)).
+
+a_stale_join_event_is_counted_not_acted_on_test() ->
+    {Open, _Join} = open(),
+    {Counted, []} = step(Open, {disconnected, make_ref(), ap, 3}, 100),
+    ?assertEqual(open, view(Counted, join)),
+    ?assertEqual(1, erx_wifi_counts:count(stale, view(Counted, counts))).
+
+%% ---- Every event in every state ----
+
+%% The lifecycle's states the join branch reaches with an open network, each with the
+%% references its events name: idle with and without a scan in flight, joining, and
+%% open with and without one.
+configurations() ->
+    {Up, Scan} = up(?CONF),
+    {Idle, _} = scanned(Up, Scan, [], 0),
+    {Joining, Actions} = scanned(Up, Scan, [bss(1, -50)], 0),
+    [{Join, _}] = connects(Actions),
+    {Open, _} = step(Joining, {connect_confirm, Join, {ok, not_requested}}, 0),
+    {OpenScanning, Scanning} = step(Open, {ctl, writer(s), scan}, 0),
+    [{idle_scanning, Up, Scan, none}, {idle, Idle, none, none}, {joining, Joining, none, Join},
+     {open, Open, none, Join}, {open_scanning, OpenScanning, hd(scans(Scanning)), Join}].
+
+events(Scan, Join) ->
+    Bsss = [bss(1, -50), bss(2, -70), bss(3, -40, <<"cafe">>)],
+    [{scan_result, Scan, Bss} || Bss <- Bsss] ++
+        [{scan_end, Scan, ok}, {connect_confirm, Join, {ok, not_requested}}, {connect_confirm, Join, {failed, 1}},
+         {disconnected, Join, ap, 3}, {disconnected, Join, firmware, 0}, {disconnected, make_ref(), ap, 3},
+         {deadline, join}, {deadline, scan}, {ctl, writer(make_ref()), scan}, {ctl, writer(make_ref()), leave},
+         {ctl, writer(make_ref()), {ssid, ?HOME}}, {ctl, writer(make_ref()), {ssid, <<"cafe">>}}, {ctl, writer(make_ref()), {ssid_open, <<"cafe">>}},
+         {ctl, writer(make_ref()), ssid_any}, {ctl, writer(make_ref()), names}, {ctl, writer(make_ref()), {country, <<"DE">>}}].
+
+every_event_in_every_state_keeps_the_invariants_test() ->
+    [begin
+         {Next, Actions} = step(State, Event, Now),
+         invariants(Name, Event, State, Next, Actions)
+     end
+     || {Name, State, Scan, Join} <- configurations(), Event <- events(Scan, Join),
+        Now <- [100, ?ERX_WIFI_CONNECT_MS, ?ERX_WIFI_SHORT_LINK_MS + 1]].
+
+%% What no step may do: scan while the join machine has the radio or with a scan in
+%% flight; connect more than once, or but from idle; leave a port open past the join's
+%% end, or open one but for the join; answer a writer twice.
+invariants(Name, Event, Before, After, Actions) ->
+    Where = {Name, Event},
+    JoinAfter = view(After, join),
+    case scans(Actions) of
+        [] -> ok;
+        [_] -> ?assert(lists:member(JoinAfter, [idle, open]), Where),
+               ?assertEqual(none, maps:get(scan, Before), Where)
+    end,
+    case connects(Actions) of
+        [] -> ok;
+        [_] -> ?assertEqual(joining, JoinAfter, Where)
+    end,
+    Ports = [{Ref, Port} || {chip, {port, Ref, Port}} <- Actions],
+    WasOpen = lists:member(view(Before, join), [open, rekey]),
+    IsOpen = lists:member(JoinAfter, [open, rekey]),
+    case {WasOpen, IsOpen} of
+        {true, false} -> ?assertMatch([{_, closed}], Ports, Where);
+        {false, true} -> ?assertMatch([{_, open}], Ports, Where);
+        {Same, Same} -> ?assertEqual([], Ports, Where)
+    end,
+    Replies = [From || {reply, From, _} <- Actions],
+    ?assertEqual(lists:usort(Replies), lists:sort(Replies), Where).
+
+%% A seeded walk over the same events, the time moving on by up to 15 s a step, the
+%% invariants checked at every step, the port's opens and closes alternating; the walks
+%% reach every state of the join machine an open network has.
+a_seeded_walk_keeps_the_invariants_test() ->
+    rand:seed(exsss, {16#e7, 16#05, 16#06}),
+    Start = element(2, hd(configurations())),
+    Reached = lists:usort(lists:append([walk(Start, 0, 60, []) || _ <- lists:seq(1, 200)])),
+    ?assertEqual([idle, joining, open], Reached).
+
+walk(_State, _Now, 0, Reached) ->
+    Reached;
+walk(State, Now, Left, Reached) ->
+    Scan = case maps:get(scan, State) of #{ref := Ref} -> Ref; none -> make_ref() end,
+    Join = case maps:get(join, State) of #{ref := none} -> make_ref(); #{ref := Ref2} -> Ref2 end,
+    Events = events(Scan, Join),
+    Event = lists:nth(rand:uniform(length(Events)), Events),
+    Later = Now + rand:uniform(15_000),
+    {Next, Actions} = step(State, Event, Later),
+    invariants(walk, Event, State, Next, Actions),
+    walk(Next, Later, Left - 1, [view(Next, join) | Reached]).
