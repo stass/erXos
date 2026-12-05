@@ -7,9 +7,18 @@ and of what runs on it (the kernel, the CPUs, memory, domains,
 processes, devices), and takes no commands. A device's files are under
 `/dev`.
 
-One question places anything: does `service` take its name? Then it is
-at `/svc/NAME`. Is it a device? Then it is at `/dev/NAME`. Otherwise it
-is the machine's, at `/proc`.
+One question places a file: whose is it? A service's state and
+commands are in the service's directory, `/svc/NAME`; a device's files
+are at `/dev/NAME`; and the machine's, with the system's record of
+everything that runs on it, are at `/proc`. A service is a tree of the
+interface `svc`: a manifest service's or an app's
+([What is a service](#what-is-a-service)). `service NAME` takes more
+names than these, and the others need no directory of their own: a
+start row is a record of the start service, at
+`/svc/start/rows/NAME`, and its app has a directory only while a
+session of it serves a tree; a configured domain is a record of the
+machine, at `/proc/domains/ID`
+([`service`](#service)).
 
 The design moves no mechanism and adds one rule. The state of a system
 service stays a typed record of the inspection schema, collected by the
@@ -94,7 +103,17 @@ service is a file tree its owner serves."
 * **A tree's grant is the command gate.** A service's tree is a facet
   of the interface `svc`, held by the grantees of its manifest rows, or
   for an app by every session whose template holds `start`
-  ([design-app-trees.md](design-app-trees.md#the-grant)).
+  ([design-app-trees.md](design-app-trees.md#the-grant)). The domain
+  service keeps a grant record for each grant it makes, keyed by the
+  grantee and the name the facet is installed under, and the record is
+  `installed` while the grantee holds the facet
+  ([design-system.md](design-system.md#facets-a-configured-domain-serves),
+  "One operation per grant").
+* **A tree's name says whose it is.** The domain service installs a
+  manifest service's facet under the `service` row's name, an atom, and
+  an app's under `{svc, Name}`, a pair, and no other code sets either
+  (AT2 of [design-app-trees.md](design-app-trees.md#invariants),
+  [The name](design-app-trees.md#the-name)).
 * **The manifest names each service's server.** A `service` row names
   the service and the domain that serves it, and each domain is started
   with the rows of the services it serves (`erx_serves:declared/0`,
@@ -157,10 +176,14 @@ service is a file tree its owner serves."
   and failed values as such. Moving a file weakens neither.
 * **SN-R5.** A reader can tell the system's report from an app's own
   words.
-* **SN-R6.** No reader sees more than it sees today, and no session
-  holds a grant or a connection it does not hold today.
-* **SN-R7.** Reading a service's state costs no more round trips than
-  reading it at `/proc` does.
+* **SN-R6.** No reader sees more than the grants it holds give it, and
+  no session holds a grant or a connection it does not hold today, with
+  one exception this design names: a holder of the Bluetooth tree that
+  lists the bonds does so through an inspect facet
+  ([The bonds](#the-bonds)).
+* **SN-R7.** Reading a service's state costs no more inspector queries
+  and round trips than reading the same record at `/proc` does, and
+  collects the record once.
 
 Outside this design: a drive's `status` and `ctl`, which stay under
 `/media/diskN` ([design-app-trees.md](design-app-trees.md#requirements));
@@ -217,22 +240,47 @@ Each requirement follows from that one placement:
    written by the same renderer in the reader's runtime.
 5. **Who says it (SN-R5).** Every line of a record carries its
    reporter. An app has no record: its `status` is a file of its own
-   tree, under a name no system service has
-   ([Whose words a file holds](#whose-words-a-file-holds)).
+   tree, which its installed name marks as an app's whatever the name
+   spells ([Whose words a file holds](#whose-words-a-file-holds)).
 6. **Nothing widens (SN-R6).** A service owns its paths, and the
-   existing class `owner` reads "whoever holds the service's tree".
-   Each attribute keeps the readers it has.
-7. **Cost (SN-R7).** The queries are those a `/proc` read makes
+   existing class `owner` reads "whoever holds the service's tree now",
+   from the grants the session was given, not those it could have been
+   ([Who reads it](#who-reads-it)). Each attribute keeps the readers it
+   has; the one grant that changes is a bonds reader's `inspect`
+   ([The bonds](#the-bonds)).
+7. **Cost (SN-R7).** The queries are those a `/proc` read makes, and
+   the view reuses what a walk has already learned
    ([Costs](#costs)).
 
 ### What is a service
 
-A service is something `service NAME` names: a `service` row of the
-interface `svc` in the system manifest (`start`, `machine`, `cpufreq`,
-`wifi`, `bluetooth`), or an app. The schema's `svc` branch describes a
-service when the system reports state about it, and names a service
-only by the name of its manifest row; a source check refuses a name no
-manifest in the tree declares as a service of interface `svc`.
+A service is a tree of the interface `svc`: a manifest service, a
+`service` row of that interface in the system manifest (`start`,
+`machine`, `cpufreq`, `wifi`, `bluetooth`), or an app whose session
+serves a tree. Which of the two a tree is follows from the name its
+facet is installed under, an atom for a manifest service and
+`{svc, Name}` for an app, never from its text: no rule of this design
+compares a tree's name with a list.
+
+The schema's `svc` branch describes a manifest service when the system
+reports state about it, under the name of its manifest row; a source
+check refuses a name no manifest in the tree declares as a service of
+interface `svc`. A described service's path exists on a machine only
+where the running manifest declares the service, so the view's `/svc`
+holds only the running manifest's services, whatever other boards
+declare.
+
+So an app may carry the name of a service this machine does not have.
+Admission reserves the names of the running manifest alone
+([design-packaging.md](design-packaging.md#admission), AT9), and an
+app named `bluetooth` is admitted on a board with no Bluetooth. Its
+tree is `{svc, <<"bluetooth">>}`, placed whole at `/svc/bluetooth`; the
+view has no `bluetooth`, since the manifest declares none; its
+`status` is the app's own words; and `service -l` gives it as an app.
+Reserving every name the schema describes would instead forbid such a
+name on every board for a service only some boards have, and would
+still leave the classification to a comparison of text that the
+installed name makes unnecessary.
 
 What takes no command by file is not a service and stays at `/proc`:
 the wall clock (`/proc/time`), the sensors, the installed packages, and
@@ -276,11 +324,46 @@ question asked after a restart.
 ### Who reads it
 
 A path under `[svc, NAME]` is owned by the service NAME. A scope
-**covers** a service when it is `all`, or when its grantee's session
-template holds a facet row of NAME, read-only or read-write. The
-domain service computes the services a template holds when it mints
-the inspect facet, from the manifest's facet rows, beside the
-principal: a scoped facet is `{principal, P, Services}`.
+**covers** a service when it is `all`, or when its grantee holds the
+service's tree now: the domain service's grant record of NAME for that
+grantee is `installed`, read-only or read-write. A scoped facet is
+`{principal, P, D}`, D its grantee's domain, fixed at the mint, and the
+inspector resolves at each query both the principal's domains and the
+services D holds, from the domain service's records, as it already
+resolves the domains ([design-live.md](design-live.md#the-inspect-service)).
+No set of services is computed at the mint or kept in the scope.
+
+Coverage is therefore the session's own authority, not what its
+template could have been given:
+
+* **A grant never given covers nothing.** The domain service makes a
+  grant record only for a grant the session receives. An app receives
+  the rows its admission kept, the board's offer intersected with the
+  app's request, less the machine's deny
+  ([design-app-model.md](design-app-model.md#what-an-app-holds),
+  [design-packaging.md](design-packaging.md#an-apps-session)). So an
+  app whose board offers `bluetooth` and which requests only `inspect`,
+  or one whose machine denies it `bluetooth`, has no record of
+  `bluetooth` and reads none of the service's `owner` paths and
+  attributes, while an app that holds the tree reads them, as any
+  holder does.
+* **A grant that ends takes its reads with it.** A manifest service's
+  tree is a facet of its server's incarnation (AT3 of
+  [design-app-trees.md](design-app-trees.md#invariants)). Nothing
+  uninstalls a facet, and no operation takes a tree from a living
+  session: its grant ends when that incarnation ends or the grantee
+  does, and either end takes the record out of `installed`
+  ([design-system.md](design-system.md#facets-a-configured-domain-serves),
+  "One operation per grant"). From the first query after the domain
+  service has seen the end, the service's `owner` paths answer
+  `{error, scope}` and its `owner` attributes are withheld; a snapshot already open stays as it was
+  read, as one does when an inspect facet is revoked. When the
+  server's next incarnation installs the grant again, the reads return
+  with `ctl`. A facet that exits on its own while both sides live, a
+  fault of its server, takes `ctl` with it at once and leaves the
+  record `installed` until that incarnation ends, so the reads it
+  covered last as long and never past the incarnation that granted
+  them.
 
 The schema's classes then mean, for a service's attribute or path,
 what they mean for a domain's:
@@ -300,9 +383,9 @@ every other caller, as a path that names nothing does.
 
 This one rule replaces two lists. The start table needs no tree of its
 own in a scope: its paths are `visible owner`, and a session that holds
-`start` covers the service `start`. And no service's path is named in
-`erx_inspector:scoped_machine_path/1`, which keeps the machine's own
-rows alone.
+the `start` tree covers the service `start`. And no service's path is
+named in `erx_inspector:scoped_machine_path/1`, which keeps the
+machine's own rows alone.
 
 ### The directory `/svc/NAME`
 
@@ -315,15 +398,21 @@ Every domain's namespace has one entry at `/svc`. At each resolution
    so a listing holds exactly the services, and under each exactly the
    records, that the caller's scope reaches on this machine.
 2. **A described service's files.** For each facet of interface `svc`
-   the registry holds under a name the schema describes, one entry at
-   `/svc/NAME/FILE` for each file the schema declares for NAME, on the
-   facet's grant and rooted at FILE, with the grant's rights and the
-   `links none` mark. The schema declares the files a described
-   service's tree serves beside its records (`files ctl`, `files ctl
-   pair`); the generator gives `erx_facets` the list.
-3. **Any other tree.** For each other facet of interface `svc`, an
-   app's or `machine`'s, one entry at `/svc/NAME` on the facet's grant,
-   the whole tree, as today.
+   the registry holds under an atom, a manifest service's, that the
+   schema describes, one entry at `/svc/NAME/FILE` for each file the
+   schema declares for NAME, on the facet's grant and rooted at FILE,
+   with the grant's rights and the `links none` mark. The schema
+   declares the files a described service's tree serves beside its
+   records (`files ctl`, `files ctl pair`), and the generator gives
+   that one list to both sides: `erx_facets` places the entries from
+   it, and the service's tree lists and walks exactly those names
+   (`erx_schema:files/1`), so no second list exists to drift from the
+   mark.
+3. **Any other tree.** For each other facet of interface `svc`, one
+   entry at `/svc/NAME` on the facet's grant, the whole tree, as
+   today: an app's, installed under `{svc, Name}` whatever its name
+   spells, and a manifest service's that the schema does not describe,
+   `machine`'s.
 
 The longest mount point decides, and a listing is its provider's
 entries and then each mount point below the directory
@@ -333,14 +422,18 @@ the scope reaches it, and `ctl` where the session holds the tree; and
 `ls /svc` shows the services whose state the session reads, the trees
 it holds and nothing else. A tree that ends takes its entries with it,
 so `ctl` leaves the directory while `status` stays and says the
-service is unavailable. This is the join of an export and a grant at
+service is unavailable; what the session read only as the tree's
+holder, the service's `owner` paths and attributes, leaves with `ctl`
+([Who reads it](#who-reads-it)). This is the join of an export and a grant at
 `/dev`, with the roles named by the schema: a tree's files are fixed
 names, and the view is the directory.
 
 The system domain holds no `svc` grant. It places its own trees with
-`erx_ns:mount_own/2`, which places a described service's tree file by
-file as a facet's is placed, so its shell reaches `/svc/start/ctl` and
-`/svc/start/status` by the paths a session uses.
+`erx_ns:mount_own/2`, from the services its declaration names
+(`erx_serves:declared/0`, the manifest's rows), so the same rule holds:
+a described service's tree file by file as a facet's is placed, and
+its shell reaches `/svc/start/ctl` and `/svc/start/status` by the paths
+a session uses.
 
 `/proc` is the same server's tree less the `svc` branch: `ls /proc`
 lists no `svc`, and `/proc/svc` answers `enoent`. A record therefore
@@ -355,12 +448,17 @@ has one file, and the name `svc` appears once in the namespace.
 | `/svc/APP/status`, `ctl` and an app's other files | the app | the app alone: its own words ([design-app-trees.md](design-app-trees.md#a-status-line)) |
 | `/proc/...` | the reader's own runtime | the inspector, as above |
 
-The two kinds of `status` cannot be confused by name. A name the
-schema describes is a manifest service's, and no app is admitted
-under a manifest service's name, nor may a session provide a tree
-under one (AT9 of
-[design-app-trees.md](design-app-trees.md#invariants)). So for a given
-NAME, `status` is always the system's record or always the app's file.
+The two kinds of `status` cannot be confused. Which one a directory
+holds follows from the tree's installed name, not from what the name
+spells: a manifest service's tree, an atom, is placed beside the view's
+records, and an app's, `{svc, Name}`, is placed whole and holds its
+own `status`. The view names a service only where the running
+manifest declares it, and no session provides a tree under the name of
+a service of the running manifest (AT9 of
+[design-app-trees.md](design-app-trees.md#invariants)). So on a given
+machine, NAME's `status` is always the system's record or always the
+app's file, and an app named after a service of another board is an
+app here ([What is a service](#what-is-a-service)).
 `service -l` prints each name's kind. A record's line has three
 fields, the third its reporter; an app's line has two. `service NAME
 status` and `ntpctl` show an app's words only as lines
@@ -369,12 +467,34 @@ so an app cannot dress a line as the system's in what those commands
 print. `cat` of an app's file passes its bytes, as it passes any
 file's ([design-app-trees.md](design-app-trees.md#decisions), 2).
 
-A system service's tree serves no readable state. The Bluetooth
-tree's `bonds` file is gone: the bonds are the records under
-`/svc/bluetooth/bonds`, of class `owner`, read by the sessions that
-hold the tree and by scope `all`: the readers of the tree's `bonds`
-file and of the records at `/proc/bt/bonds`, taken together. So `cat` in an administrator's
-session shows no byte of state that a radio-facing domain rendered.
+A system service's tree serves no readable state. So `cat` in an
+administrator's session shows no byte of state that a radio-facing
+domain rendered.
+
+### The bonds
+
+The Bluetooth tree serves no `bonds` file: the bonds are the records
+under `/svc/bluetooth/bonds`, of class `owner`, read by the sessions
+that hold the tree and by scope `all`, the readers of the tree's
+`bonds` file and of the records at `/proc/bt/bonds` taken together.
+`erx_bt_pair:bonds/0`, which `btpair` and a pairing app call, lists
+them through `erx_inspector`, so a reader of the bonds holds an
+inspect facet beside the tree, and in a domain that holds none it
+answers `{error, no_facet}`
+([design-bluetooth.md](design-bluetooth.md#the-client)).
+
+That is a change of grant for one kind of reader, which this design
+makes rather than keep a second list of bonds in the tree. Every
+default manifest grants `inspect` to every session template, so root's
+and an administrator's sessions, which `btpair` runs in, already hold
+it. A template or a package that holds the tree in order to list the
+bonds names `inspect` beside it: a start row's template by a facet
+row, an app by `needs bluetooth inspect`. An app's `inspect` reaches
+its own domains, what the schema shows every facet, and the `owner`
+state of the services whose trees it holds, never `all`
+([design-packaging.md](design-packaging.md#the-builds-check)). An app
+that only opens pairing windows needs no `inspect`, since a window's
+`bonded` line names the bond it made.
 
 ## Where each thing lives
 
@@ -410,17 +530,18 @@ second.
 | a top-level `/proc` name for each service with state (`svc`, `bt`, `wifi`, `cpufreq`), and its other name under `/svc` (`start`, `bluetooth`) | one name a service, the manifest row's |
 | `/proc/svc` beside `/svc` | one `svc` |
 | the mark `served_by DOMAIN`, `erx_schema:served_by/1`, the generator's three refusals for it and the source check of its names | a service's records are reported by its server, from the manifest's `service` row |
-| the start table's own tree in an inspect scope | the class `owner`, for every service |
+| the start table's own tree in an inspect scope, fixed when the facet is minted | the class `owner`, for every service, read at each query from the grants the session holds |
 | the rows of `scoped_machine_path/1` for each service a session reads | none: a service's paths are reached by their marks |
 | two lists of bonds, a file and a record, with two formats and two sets of readers | one record |
 | "there is no `status` file: its state is at `/proc`", in each service's design | every service's state is in its directory |
 | `service NAME status` printing a tree's own words for a system service where it has any | it prints the service's record |
-| | the schema's `svc` branch, its `files` mark, and a described service's tree placed file by file |
+| | the schema's `svc` branch, its `files` mark, which is also the tree's own listing, and a described service's tree placed file by file |
 
 Files deleted: the Bluetooth tree's `bonds`. Paths deleted from
 `/proc`: `svc`, `bt`, `wifi`, `cpufreq`. Added: one mark of the
-schema, and the placement of a described service's tree file by file
-in `erx_facets:table/1`.
+schema, the placement of a described service's tree file by file in
+`erx_facets:table/1`, and in `erx_procfs` the reuse of what a walk
+learned ([Reading state](#reading-state)), which `/proc` shares.
 
 ## Data model
 
@@ -485,9 +606,15 @@ with a sample that breaks only it:
   holds one of class `any`.
 
 It generates `erx_schema:service/1`, a path's service or `none`, and
-for `erx_facets` the table of described services and their files. A
-source check refuses a described service that no manifest under
-`config/manifest/` declares with `interface svc`.
+`erx_schema:files/1`, a described service's files, the one list of
+them: `erx_facets` places an entry for each, and the service's tree
+(`erx_starter_fs`, `erx_bt_fs_tree`, `erx_wifi_fs_tree` and the clocks' tree) lists and walks those
+names and no other, so a file the tree serves and the mark omits, or
+the reverse, cannot be written as a listing that disagrees; a name the
+mark adds and the tree's module does not serve answers the tree's own
+`enoent`, which that tree's tests reach. A source check refuses a
+described service that no manifest under `config/manifest/` declares
+with `interface svc`.
 
 A status line is `/proc`'s: name, value and reporter, separated by
 tabs, each through `erx_text:escape_field/1`.
@@ -496,12 +623,14 @@ tabs, each through `erx_text:escape_field/1`.
 
 `erx_domain_core:inspect_scope/4` takes the grantee's principal, the
 manifest's system-shell principals, its development flag and the
-services of interface `svc` that the manifest's facet rows grant the
-grantee's template, and answers `all` or `{principal, P, Services}`.
+grantee's domain id, and answers `all` or `{principal, P, D}`.
 `erx_inspector` gives a path `[svc, NAME | _]` the owner `{service,
-NAME}` and covers it when the scope is `all` or `Services` holds NAME.
-An app's tree, which the domain service grants by policy and no facet
-row names, is in no scope: an app has no record to cover.
+NAME}` and covers it when the scope is `all`, or when the domain
+service's view, read at the query, holds D's grant record of NAME in
+the state `installed`. The lookup is one more key in the records the
+query already reads for the principal's domains, in the system
+domain, so it adds no round trip. An app's tree, installed under
+`{svc, Name}`, is in no scope: an app has no record to cover.
 
 ### Paths as text
 
@@ -525,6 +654,33 @@ the inspect view: for `wifi` it asks that domain's agent and waits
 its own runtime. The scope's classes are applied before the record
 leaves the system domain.
 
+A deeper path asks no more, by three rules of the view, which is
+`/proc`'s server and so applies them at `/proc` too
+([design-live.md](design-live.md#the-proc-tree), "Snapshots"):
+
+* **A literal directory below a service's path asks nothing** when it
+  carries no `visible` mark of its own. The scope is the only fact that
+  decides whether a service's literal child exists, and the walk to its
+  parent has just shown that the scope reaches the parent, which is
+  all the child's visibility asks. So `rows`, `clocks`, `scan` and
+  `bonds` cost no query; `networks` and `connections`, marked `visible
+  all`, cost the `literals` query of their parent. Such a walk reads no
+  record, and every record still passes the scope at its own query, so
+  a walk that skips a query reveals only a name the schema fixes.
+* **A walk's record is the open's.** The walk to a variable child,
+  `ntpd` in `/svc/start/rows/ntpd`, learns that the child names
+  something only by collecting its record. The grant keeps that
+  answer of its latest such walk, rendered as the child's `status`, in
+  one of its 256 snapshots, and the open of that `status` takes it
+  without asking again; any other open asks as before, a later walk
+  replaces it, and with no snapshot free the walk keeps nothing. `cat`
+  walks and opens in two consecutive requests, so it collects the
+  record once. The snapshot is the record as of the walk.
+* **The build is asked once.** A `status` file is rendered for the
+  machine's build, which the kernel's record of the machine gives and
+  which does not change while the machine runs. Each grant asks it the
+  first time it renders a `status` and keeps it once the answer is `ok`.
+
 Commands do not read the file. `ifconfig` calls
 `erx_inspector:inspect([svc, wifi])`, `ntpctl` and `service`
 `[svc, start, rows, NAME]`, each one query, and print in FreeBSD's
@@ -544,16 +700,20 @@ that changes later, as each service's design says.
 
 ### `service`
 
-`service NAME status` for a service the schema describes writes `NAME
-is part of the system`, the serving domain's state where the session's
-scope reaches that domain's record, and then the service's record, the
+Which names `service` takes, how it resolves them, what `service -l`
+lists and what `service NAME status` prints are defined once, in
+[design-app-trees.md](design-app-trees.md#what-the-commands-show).
+`service` takes three kinds of name, and only the first is a
+directory of this design: a manifest service, which the session reads
+or holds at `/svc/NAME`; a start row, a record of the start service at
+`/svc/start/rows/NAME`, whose app has a directory only while a session
+of it serves a tree; and a configured domain, a record of the machine
+at `/proc/domains/ID`. What this design adds to `service`: a manifest
+service whose state the session reads is a name it resolves whether or
+not the session holds the tree, by the `[svc]` listing, which names
+only the running manifest's services; `status` prints its record, the
 lines `/svc/NAME/status` holds, from one `inspect` of `[svc, NAME]`;
-it prints nothing of the record where the scope reaches none of it.
-For an app's row it writes the row's state from
-`[svc, start, rows, NAME]` and then the app's words, as it does today.
-`service -l` lists every name `/svc` holds for the session; a
-described service is `system` where the schema says `service` or
-`kernel` reports its state and `domain` where `runtime` does.
+and a verb the session cannot write is refused as below.
 
 `service NAME CMD` for a described service whose tree the session does
 not hold answers `service: NAME: CMD: permission denied`, with status
@@ -566,25 +726,41 @@ any tree the session does not hold.
 
 `ls /svc` makes one `literals` query, for the view's directory, and
 adds the mount points below `/svc` from the domain's own table. `ls
-/svc/NAME` for a described service makes one `literals` query and adds
-the tree's files from the table; for any other tree it is one
-directory read of the tree, as today. A failed `literals` query shows
-every declared child, whose `status` says why, as under `/proc`.
+/svc/NAME` for a described service makes two `literals` queries, one
+of `[svc]` for the walk to NAME and one of `[svc, NAME]` for the
+listing, and adds the tree's files from the table; for any other tree
+it is one walk and one directory read of the tree, as today. A failed
+`literals` query shows every declared child, whose `status` says why,
+as under `/proc`.
 
 ## Costs
 
-| Operation | Copies | Round trips across domains | Least possible |
-| --- | --- | --- | --- |
-| a command reads a record of a service the system domain serves (`service`, `ntpctl`) | the record, encoded once | 1: the session and the system domain | 1 |
-| a command reads a record of a service a configured domain serves (`ifconfig`) | the record, encoded twice | 2: the session and the system domain, the system domain and the server | 1, with a grant and a connection from every reader to the server and the read gate in the server; the second trip buys one gate and a checked record |
-| `cat /svc/NAME/status` | as above, and the rendered text | the above, and 1 `literals` query for the walk | the same as at `/proc` today |
-| a write to `ctl` | the line | 1: the session and the server | 1 |
-| resolving a path under `/svc` | none | 0 | 0 |
-| `ls /svc` | the names | 1 `literals` query | 0, from the registry alone, which cannot know what the scope reads |
+The view is a server in the reader's own runtime, so its walk, open,
+reads and clunk are local requests that cross no domain; what crosses
+is each inspector query, one round trip between the session and the
+system domain, and for a configured domain's service one more between
+the system domain and the server's agent. A native program, such as a
+toybox applet, adds one round trip on its channel for each request, as
+for any file. A tree's file is reached across the domain that serves
+it, one round trip a request.
 
-No record is collected twice for one read, and no session gains a
+| Operation | Requests | Inspector queries | Further round trips | Copies | Least possible |
+| --- | --- | --- | --- | --- | --- |
+| `cat /svc/NAME/status` | walk, `lopen`, read to the end, clunk, all local | 2: `literals` of `[svc]` at the walk, `inspect` of `[svc, NAME]` at the open; the build at the grant's first render only | 1, the agent, for a configured domain's service | the record encoded once in the system domain (twice for a configured domain's), rendered once, and the bytes each read asks | 1 query that finds and collects the path at once |
+| `cat /svc/start/rows/NAME/status`, `/svc/cpufreq/clocks/CLOCK/status`, `/svc/bluetooth/bonds/ID/status` | as above | 2: `literals` of `[svc]` for the service, nothing for the literal directory, `inspect` of the row at the walk, which the open shows | as above | as above | 1 |
+| for comparison, a record at `/proc`, `/proc/domains/ID/status` | as above | 2: `literals` of `[]`, `inspect` of the domain at the walk, which the open shows | none | as above | 1 |
+| a command reads a record (`service`, `ntpctl`, `ifconfig`) | none | 1 `inspect` | 1, the agent, for a configured domain's service | the record, encoded once or twice | 1 |
+| a write to `/svc/NAME/ctl` | 4 at the tree's server: walk, `lopen`, write, clunk, the same whether the tree is placed whole or file by file | none | the requests, each 1 round trip unless the client sends the walk, the `lopen` and the write together ([design-files.md](design-files.md#pipelined-requests)) | the line | 1 |
+| resolving a path under `/svc` | none: the domain's own table | none | 0 | none | 0 |
+| `ls /svc` | walk, `lopen`, readdir, clunk, all local | 1: `literals` of `[svc]` | 0 | the names | 0, from the registry alone, which cannot know what the scope reads |
+| `ls /svc/NAME`, a described service | as above | 2: `literals` of `[svc]` and of `[svc, NAME]` | 0 | the names | 1 |
+
+So reading a service's state asks what reading it at `/proc` asks,
+whatever the depth, and collects each record once. No session gains a
 connection: the state travels on the connection to the system domain
-that the inspect facet already uses.
+that the inspect facet already uses. The second query of a `cat`, where one
+would do, is the walk's `literals`, which reads only the schema, the
+scope and the services the manifest declares, and collects nothing.
 
 ## Concurrency and failure
 
@@ -596,7 +772,7 @@ the service's own processes.
 | the server restarts | each attribute `[error]`, from `{error, unavailable}`, until the next incarnation's agent is ready; then `[unknown]` for what it has not learned | absent (`enoent`) until the next incarnation's grant is installed; an open descriptor answers `eio` |
 | the server hangs | each attribute `[timeout 500]`; the read returns | a write waits to its caller's deadline and is reported as of unknown outcome |
 | the session's inspect facet ends | `enoent` for every state file; open snapshots stay as read | unchanged |
-| the session's grant of the tree ends | unchanged | absent |
+| the session's grant of the tree ends, with the server's incarnation or the session | the `owner` paths `enoent` and the `owner` attributes withheld from the next query; the rest unchanged; open snapshots stay as read | absent |
 | the system domain's service has not started | `{error, failed}` or `unknown`, as its collector answers | absent |
 | a record is longer than 64 KiB, or a listing than a page | cut, with `[partial]` or `.partial` | |
 
@@ -616,15 +792,16 @@ service served would wait until `Ctrl-C`.
 | an agent's answer for a service its domain does not serve | dropped whole and counted; each attribute reads `{error, invalid}` |
 | a schema with `files status`, a variable segment directly below a service, `files` below a service's own path, a `runtime` kind outside the paths that admit one, or a service's unmarked path whose kind has attributes and none of class `any` | the generator fails the build |
 | a described service no manifest declares | the source check fails `make check` |
-| a described service's tree that serves a file its `files` mark does not name | the file is unreachable, and the tree's own test fails |
+| a walk in a described service's tree to a name its `files` mark does not give | `enoent`, from the tree, which lists and walks only the mark's names |
 
 ## Security
 
 * **The read gate is the inspect facet, alone.** A session reads a
   service's state through the scope minted for it in the system
   domain; holding a tree adds the class `owner` of that one service,
-  by the manifest's own rows, and nothing of another service, of
-  `/proc` or of any domain. No reader holds a grant at a
+  while the grant the session was given is installed, and nothing of
+  another service, of `/proc` or of any domain. A grant offered and not
+  given, denied or ended covers nothing. No reader holds a grant at a
   radio-facing domain in order to read.
 * **The command gate is the tree's grant, alone.** Nothing here gives
   a session a `ctl` it does not hold today. Seeing `/svc/NAME` shows
@@ -643,9 +820,14 @@ service served would wait until `Ctrl-C`.
   WiFi or Bluetooth domain can report false values, each marked
   `runtime`, and cannot put a control character on a reader's
   terminal or a line under another attribute's name.
+* **A name proves nothing.** Whether a tree is a manifest service's
+  or an app's is the form of the name the domain service installed it
+  under, never its text, so an app that takes the name of a service
+  this machine lacks is placed, listed and shown as an app.
 * **An app's words** are in the app's tree alone, under a name no
-  system service has, and are never relayed through the system
-  domain: the trusted base still reads no byte of an app's tree.
+  service of the running manifest has, and are never relayed through
+  the system domain: the trusted base still reads no byte of an app's
+  tree.
 * **A server's reach.** A domain reports only the services its own
   declaration names, and the worker asks only the server the manifest
   names, so a domain cannot answer for another service.
@@ -660,18 +842,20 @@ the last two are host tests.
 | What | Test | Seeded fault |
 | --- | --- | --- |
 | the schema's rules | the generator accepts the branch above and refuses each sample of [Data model](#the-schemas-svc-branch) | each sample breaks one rule; with that rule's check removed the sample is accepted and the test fails |
-| a service's owner | a scoped facet whose template holds `start` reads `[svc, start]` and its rows; one that does not gets `{error, scope}`; neither reads an `all` attribute | `covered` ignoring the scope's services, under which the first read fails; an owner of `machine` for a service's path, under which a session reads the start table |
+| a service's owner | over a domain service's view: a scoped facet whose grantee's record of `start` is `installed` reads `[svc, start]` and its rows; one with no record gets `{error, scope}`; neither reads an `all` attribute | `covered` ignoring the grantee's records, under which the first read fails; an owner of `machine` for a service's path, under which a session reads the start table |
+| coverage follows the grants given | over a domain service's view and an app's session plan: the app whose board offers `bluetooth` and which requests only `inspect` gets `{error, scope}` for `[svc, bluetooth, bonds]` (unrequested); the app whose machine denies it `bluetooth` gets the same (denied); a session whose record of `bluetooth` is `installed` reads the bonds, and after the record leaves `installed`, as the server's incarnation ends, its next query gets `{error, scope}` (revoked) | coverage from the template's facet rows, under which the unrequested and denied cases read the bonds; coverage computed once at the mint, under which the revoked case reads them |
 | the lists are gone | a scoped facet reads `[svc, cpufreq, clocks, arm]` and the `any` attributes of `[svc, wifi]` with no row for them in `scoped_machine_path/1` | a service's path treated as a machine path, under which both answer `{error, scope}` |
 | the route | the worker asks the agent of the domain the view names as `wifi`'s server, and no other; with no living incarnation each attribute is `{error, unavailable}` | a route by a fixed domain name, under which a view that names another server is asked wrongly |
 | the agent's bound | an agent answers `[svc, NAME]` only for a NAME its declaration serves | the bound removed, under which the agent answers and the worker's own check must drop it, tested apart |
 | one file a record | the view rooted at `[]` lists no `svc` and answers `enoent` for it; rooted at `svc` it lists the services `literals` names and renders a record as `/proc` does | the exclusion removed, under which `/proc/svc` is listed |
 | the directory | `erx_facets:table/1` with a `wifi` facet gives the view's entry and one at `/svc/wifi/ctl`, marked `nofollow`; without the facet, the view's entry alone; an app's facet, one entry at `/svc/APP`; the system domain's own mounts likewise | the tree mounted whole at `/svc/wifi`, under which `status` resolves to the tree and the test fails |
-| declared files | each described service's tree lists exactly the files its `files` mark names | a file added to the tree's table and not to the mark |
+| an app named after an absent service | on a manifest with no `bluetooth`, an app's facet `{svc, <<"bluetooth">>}` gives one entry at `/svc/bluetooth`, the whole tree; the view lists no `bluetooth`; `cat /svc/bluetooth/status` reads the app's file; `service -l` gives `bluetooth` as `app` | placement by the name's text against the schema's table, under which the tree is placed file by file and `status` answers `enoent` |
+| one list of files | each described service's tree lists exactly `erx_schema:files/1` of its name, and a walk to any other name is `enoent` | the tree's listing taken from a list of its own with one name more, under which the listing shows that name and the test fails |
 | escaping | a record whose text holds an escape character, a tab and a newline reads at `/svc/NAME/status` as the field escape writes it | the escape left out of the renderer |
 | honest values | at a service's path, one case for each status: `unknown`, `partial`, `unsupported`, `timeout` and `error` each print as such | a default filled in for a missing attribute |
-| cost | a counting inspector: `cat /svc/NAME/status` makes one `literals` and one `inspect` query and the worker asks one agent once; a command's read makes one query | a second query in the view's open, which the count refuses |
-| the bonds | a scoped holder of the Bluetooth tree reads `[svc, bluetooth, bonds]`; a session without it gets `{error, scope}`; the tree lists `ctl` and `pair` | `visible all` on the bonds, under which the holder's read fails |
-| `service` | `service cpufreq status` prints the record's lines; `service wifi scan` without the tree answers `permission denied` and writes nothing | the record read from the file through `erx_svc_status:parse/1`, under which every line is `[invalid]` |
+| cost | a counting inspector and a counting tree server, the grant's build already kept: `cat /svc/wifi/status` makes 1 `literals` and 1 `inspect` and the worker asks the agent once; `cat /svc/start/rows/ntpd/status` and `cat /svc/cpufreq/clocks/arm/status` each make 1 `literals` and 1 `inspect`; the grant's first render makes 1 more, for the build, and its second none; `ls /svc` makes 1 `literals` and `ls /svc/wifi` 2; a command's read makes 1 `inspect`; `echo limit arm 600 > /svc/cpufreq/ctl` makes no query and 4 requests at the tree | an open that asks again what its walk took (2 `inspect`s); a walk that asks `literals` for `rows` or `clocks` (2 `literals`); the build asked at every open (a query on the second open) |
+| the bonds | a scoped holder of the Bluetooth tree reads `[svc, bluetooth, bonds]`; a session without it gets `{error, scope}`; the tree lists `ctl` and `pair`; `erx_bt_pair:bonds/0` lists the records in a domain with an inspect facet and answers `{error, no_facet}` in one without | `visible all` on the bonds, under which the holder's read fails; `bonds/0` reading a file of the tree, under which the second case answers a file error |
+| `service` | `service cpufreq status` prints the record's lines; `service wifi scan` without the tree answers `permission denied` and writes nothing; `service -l` lists a stopped row and a configured domain of `boot_order`, neither of which has a directory at `/svc` | the record read from the file through `erx_svc_status:parse/1`, under which every line is `[invalid]`; `-l` built from `/svc`'s listing alone, under which the stopped row and the domain are missing |
 | end to end, on QEMU | in root's session, `limit arm 600` written to `/svc/cpufreq/ctl` shows as `cap` in `/svc/cpufreq/clocks/arm/status`; `ls /svc/start` shows `ctl`, `rows` and `status`; `/proc/svc` is `enoent` | covered by the host seeds |
 | a second session, on QEMU | a session without the trees reads `/svc/cpufreq/clocks/arm/status`, finds no `/svc/cpufreq/ctl`, and finds no `/svc/start` | the start table's paths left unmarked, under which the session lists it |
 
@@ -689,24 +873,29 @@ steps.
 1. **The schema.** The `svc` branch, the `files` mark and the
    generator's rules, with `erx_schema:service/1`. The branch is
    empty, so nothing moves.
-2. **The scope.** `inspect_scope/4` with the services a template
-   holds, and the owner `{service, NAME}` in `erx_inspector`.
+2. **The scope.** `inspect_scope/4` with the grantee's id, the owner
+   `{service, NAME}` in `erx_inspector`, and coverage from the
+   grantee's installed grant records, read at each query.
 3. **The route.** The inspect view carries each service's server; the
    worker and the agent route a service's path by it. `served_by`
    stays for the paths that have not moved.
-4. **The directory.** `erx_procfs`'s two roots, the `/svc` entry's
-   expansion and `mount_own/2`'s placement.
+4. **The directory.** `erx_procfs`'s two roots and its three rules of
+   [Reading state](#reading-state), the `/svc` entry's expansion by
+   installed name and `mount_own/2`'s placement, with
+   `erx_schema:files/1` the one list of a tree's files.
 5. **The start table.** `apps` becomes `svc start` and `svc start
    rows`, `files ctl`, the collector `erx_start_records`, and every
    reader: `service`, `ntpctl`, the find-and-act palette, the harness.
 6. **The CPU clocks.** `cpufreq` becomes `svc cpufreq clocks`.
 7. **Bluetooth.** `bt` becomes `svc bluetooth`; the tree's `bonds`
-   file goes and its readers list the records.
+   file goes, `erx_bt_pair:bonds/0` lists the records, and a template
+   or package that lists them names `inspect` beside `bluetooth`.
 8. **WiFi.** `wifi` becomes `svc wifi`. With the last path moved,
    `served_by`, its checks and the service rows of
    `scoped_machine_path/1` are deleted.
 9. **`service`.** `status` prints a described service's record, and
-   `-l` its kind.
+   `-l` lists as [design-app-trees.md](design-app-trees.md#what-the-commands-show)
+   defines it.
 
 ## Alternatives considered
 
@@ -752,6 +941,24 @@ steps.
   the directory one server's, and breaks on a file that is held open,
   as the pairing window is: every read, write and flush would be
   relayed.
+* **Coverage from the template's facet rows, computed at the mint.**
+  It reads one table, but an app holds only what its admission kept,
+  less the machine's deny, so the template's offer would let an app
+  read the `owner` state of a service it never asked for or was
+  denied, and a set fixed at the mint would outlive the grant it was
+  computed from. The grant records are the session's authority as it
+  stands, and the inspector already reads them at each query.
+* **Reserve every name the schema describes at admission.** It closes
+  the collision by a second list of names that must follow the schema,
+  forbids a name on every board for a service only some boards have,
+  and leaves placement and `service` comparing text with a table. The
+  installed name already says whose a tree is.
+* **Keep the bonds file for the holder of the tree**, so that listing
+  the bonds needs no `inspect`. It keeps two lists of the same bonds
+  in two formats with two sets of readers, and a tree that serves
+  state, whose bytes a radio-facing domain chose, to an
+  administrator's `cat`. The one reader it serves, a pairing app
+  without `inspect`, can ask for `inspect`.
 * **Keep `served_by` and add the place as a second mark.** Two marks
   that must agree: the domain that reports a service's state is the
   service's server by the meaning of the path, and the manifest
@@ -778,13 +985,19 @@ steps.
    the inspector and the reader's renderer stay the one way the system
    reports state; an app's words stay in its tree.
 3. **The view is the directory, and a tree's files are placed in
-   it**, by names the schema declares.
-4. **A service owns its paths**, and `owner` reads "holds the tree".
-5. **The server reports.** `served_by` goes.
-6. **The start table is the start service's state**, at `/svc/start`,
+   it**, by names the schema declares, which are also the tree's own
+   listing.
+4. **A service owns its paths**, and `owner` reads "holds the tree
+   now": the grantee's installed grant record, read at each query.
+5. **A tree's installed name says whose it is**, an atom a manifest
+   service's and `{svc, Name}` an app's; no name is reserved beyond
+   the running manifest's.
+6. **The server reports.** `served_by` goes.
+7. **The start table is the start service's state**, at `/svc/start`,
    so the name `svc` appears once.
-7. **The bonds are one record.**
-8. **`/proc/time` and `/svc/machine` stay.**
+8. **The bonds are one record**, read through `inspect`, which a
+   reader of the bonds holds beside the tree.
+9. **`/proc/time` and `/svc/machine` stay.**
 
 ## Open decisions
 

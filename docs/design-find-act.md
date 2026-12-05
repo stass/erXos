@@ -802,10 +802,11 @@ diagnostic from `act -r` or the palette.
   ([design-apps.md](design-apps.md#how-a-command-is-judged)): the
   session needs the `start` grant, which `service` declares, so a
   session without it is offered no app at all. The members come from
-  the `[svc, start, rows]` listing, which only an inspect facet of scope `all`
-  reads ([design-apps.md](design-apps.md#interfaces), "Inspection");
-  [decision 3](#decisions) is what a release build's administrator
-  sees.
+  the `[svc, start, rows]` listing, which a session reads while it
+  holds the `start` tree, as scope `all` does
+  ([design-apps.md](design-apps.md#interfaces), "Inspection"), the
+  grant a session needs to start an app, so a release build's
+  administrator lists them too ([decision 3](#decisions)).
 * **Handing an app a value waits for the powerbox.** Opening a person's
   file in an app of another principal needs a grant from one session to
   another, a new cross-domain facet
@@ -1110,24 +1111,21 @@ states. The alternatives:
 * **The palette drawn inside the window the gesture came from.**
   Rejected under [Alternatives considered](#alternatives-considered).
 
-**3. App names in a release build's palette follow design-apps'
-visibility.** The palette lists apps from the `[svc, start, rows]` listing, which
-only an inspect facet of scope `all` reads; in a release build no session
-holds one, so an administrator's palette, which may start apps, cannot
-list them. Which sessions may read the start table's row names is a
-question of who sees what in the inspector, and it belongs to
-design-apps and the inspection schema, not to the palette. The palette
-lists whatever the session's inspect facet shows and widens nothing. The
-gap is wider than the palette: `service -e` reads a row's
-`declared_enable` from `[svc, start, rows, Name]`, which the same scope guards
-([design-apps.md](design-apps.md#interfaces), "Inspection"), so one
-visibility rule serves both. Until design-apps gives one, development
-builds, where `root` holds scope `all`, list apps, and a release build's
-administrator types `service NAME onestart`. The alternative, a
-visibility class for the start table's row names declared here, readable
-by a facet whose principal holds the `start` grant, is rejected: it
-changes who sees what in the inspector, which design-apps owns, and the
-palette follows whatever that design decides.
+**3. App names in the palette follow the start table's visibility.**
+The palette lists apps from the `[svc, start, rows]` listing and offers
+`service NAME onestart` for each. The start table's paths are `visible
+owner`, read by scope `all` and by a session while it holds the `start`
+tree ([design-apps.md](design-apps.md#interfaces), "Inspection";
+[design-service-namespace.md](design-service-namespace.md#who-reads-it)),
+the grant a session needs to start an app, so the palette lists apps
+in every session that holds that tree, a release build's
+administrator's included, and in no other. `service
+-e`, which reads a row's `declared_enable` from `[svc, start, rows,
+Name]`, follows the same rule. The palette lists whatever the
+session's inspect facet shows and widens nothing. The alternative, a
+visibility class for the row names declared here, is rejected: who
+sees what in the inspector is design-apps' and the schema's to decide,
+and the palette follows it.
 
 ## References
 

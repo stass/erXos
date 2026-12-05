@@ -634,7 +634,11 @@ shows the passkey on its screen, or opens a window when its button is
 pressed. A board may also offer the tree to every installed app that
 asks, by naming it in its `apps` row, which makes each such app an
 administrator of all the bonds; the design prefers a grant to one
-named app. The tree is served by a mint the domain starts before it
+named app. The bonds themselves are the inspector's records, listed
+beside the tree at `/svc/bluetooth/bonds`, so whoever lists them does
+so through an inspect facet: root's and an administrator's sessions
+hold one, and an app that lists the bonds asks for `inspect` beside
+the tree. The tree is served by a mint the domain starts before it
 reports ready, as every mint must be, and its grants wait for the
 window process, which starts with the rest of the stack.
 A window admits one pairing, whichever side starts it: a phone, or the

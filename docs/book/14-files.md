@@ -728,8 +728,13 @@ records of the service, shown by the reader's own runtime as `status`
 and the directories beside it, so a write to `/svc/cpufreq/ctl` is read
 back at `/svc/cpufreq/clocks/arm/status`, a session that may not
 command a service still reads it, and `/proc` keeps the machine's
-([design-service-namespace.md](../design-service-namespace.md)). The
-built system shows those records at `/proc`. No link in a tree of the `svc` interface is
+([design-service-namespace.md](../design-service-namespace.md)).
+Whether a directory is a system service's or an app's follows from the
+name the domain service installed the tree under, the service row's
+name for a system service and a form of its own for an app, never from
+what the name spells, so an app that takes the name of a service its
+board lacks stays an app. The built system shows those records at
+`/proc`. No link in a tree of the `svc` interface is
 followed, so a tree cannot point a reader at another's. The system
 domain holds no `svc` facet; it mounts its own `start` and `machine`
 trees at the same paths, each entry keeping the interface the domain's

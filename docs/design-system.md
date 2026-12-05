@@ -2965,8 +2965,9 @@ service derives from its own records, with a pure function, each time it
 mints the grant or starts its facet, and carries in that mint. It is one
 mechanism, with six uses: `inspect`'s scope, which
 `erx_domain_core:inspect_scope/4` gives from the grantee's principal, the
-manifest's system-shell principals, its development flag and the services of
-interface `svc` whose trees the grantee's template holds
+manifest's system-shell principals, its development flag and the grantee's
+domain id, whose installed grants of interface `svc` the inspector reads
+at each query
 ([design-live.md](design-live.md#the-inspect-service)); the `windows`
 grant's `session`, the session mark the domain service fixes for the
 display's session and copies into every mint of that grant

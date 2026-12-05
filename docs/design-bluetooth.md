@@ -364,7 +364,7 @@ a declared protocol.
 | --- | --- | --- | --- |
 | says what a phone sees, what each access requires of the link, and what the machine advertises for the service | a declaration, `abi/gatt/NAME.txt`, which the board's manifest selects | configuration, checked when the image is built | [Declarations](#declarations-abigatt), [Advertising](#advertising) |
 | answers the phone | an Erlang process, the service's handler, over the `ble` facet: an `erx_gatt_service` callback module, or `erx_gatt_serial` for a byte stream; its package names the service in `gatt` | a declared protocol | [The `ble` facet](#the-ble-facet), [The client](#the-client) |
-| pairs phones, lists the bonds and forgets them | reads and writes of the control tree's `pair` and `ctl`, and reads of the bond records beside them, by a person at a shell (`btpair`, `cat`, `echo`) or by the one app the manifest gives the tree | a file tree, found at `/svc/bluetooth` | [The pairing window](#the-pairing-window), [Bonds and the store](#bonds-and-the-store) |
+| pairs phones, lists the bonds and forgets them | reads and writes of the control tree's `pair` and `ctl`, and reads of the bond records beside them through an inspect facet, by a person at a shell (`btpair`, `cat`, `echo`) or by the one app the manifest gives the tree | a file tree, found at `/svc/bluetooth` | [The pairing window](#the-pairing-window), [Bonds and the store](#bonds-and-the-store) |
 | watches the stack | nothing: the Bluetooth domain reports it | the records in `/svc/bluetooth`: `status`, `connections` and `bonds` | [Inspection](#inspection) |
 
 **What each kind of device uses.**
@@ -840,8 +840,16 @@ a session whose template holds no grant of it has no `/svc/bluetooth`
   each passkey, reads every bond's identity and forgets bonds; a holder
   of an `ro` grant reads the bond records and nothing else, since `pair`
   opens only for reading and writing and `ctl` only for writing, and a
-  holder of the tree is whom an inspect scope covers for this service
-  ([design-service-namespace.md](design-service-namespace.md#who-reads-it)). The tree
+  holder of the tree is whom an inspect scope covers for this service,
+  while it holds the tree
+  ([design-service-namespace.md](design-service-namespace.md#who-reads-it)).
+  The bonds are records, so a holder lists them through an inspect
+  facet as well: root's and an administrator's sessions hold one by the
+  default manifests' rows, and a template or package that holds the
+  tree to list the bonds names `inspect` beside it, an app by `needs
+  bluetooth inspect`; an app that only opens windows needs none, since
+  a window's `bonded` line names the bond it made
+  ([design-service-namespace.md](design-service-namespace.md#the-bonds)). The tree
   checks no name: there is no administrator flag beside the facet rows,
   as for `/svc/machine`
   ([design-system.md](design-system.md#a-sessions-request)).
@@ -2593,7 +2601,10 @@ lines in both directions, and the reading of them:
   recovery. The bonds are no file of the tree: `erx_bt_pair:bonds/0`
   lists them from the records under `[svc, bluetooth, bonds]`, through
   `erx_inspector`, which bounds and checks each record and gives at
-  most `bt_bonds_max` of them ([Bonds and the store](#bonds-and-the-store)). A read that gives no octet or more than it
+  most `bt_bonds_max` of them ([Bonds and the store](#bonds-and-the-store)),
+  read through its caller's inspect facet: in a domain that holds none
+  it answers `{error, no_facet}`, and in one whose scope does not cover
+  the service, `{error, scope}`. A read that gives no octet or more than it
   asked answers `{error, einval}`, and a file that ends inside a line
   `{error, truncated}`; the reader closes the file after either.
 

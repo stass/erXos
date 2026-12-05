@@ -388,8 +388,10 @@ its pairing window and a `ctl`. Each is served by its own
 service's tree holds no state: what the system reports of the service
 is the records of the schema's `svc` branch, which the reader's own
 runtime shows in the same directory as `status` and the directories
-beside it. The schema declares the files such a tree serves, and
-each is placed in the directory by its name
+beside it. The schema declares the files such a tree serves, each is
+placed in the directory by its name, and the tree lists and walks
+those names and no other, from the one generated list,
+`erx_schema:files/1`
 ([design-service-namespace.md](design-service-namespace.md#the-directory-svcname)).
 
 An app's tree is the flat directory `erx_svc` serves:
@@ -532,9 +534,11 @@ entry, so a read-only grant of `bluetooth` beside a writable one of
 `machine` gives each its own. The directory itself is the domain's own
 view of the inspector's `svc` branch, so it also lists each service
 whose state the domain's inspect scope reaches, and the tree of a
-service the schema describes is placed in that service's directory
-file by file, by the names the schema declares, where an app's tree
-and `machine`'s are the directory
+manifest service the schema describes, a facet installed under the
+service row's name, an atom, is placed in that service's directory
+file by file, by the names the schema declares, where an app's tree,
+installed under `{svc, Name}` whatever the name spells, and
+`machine`'s are the directory
 ([design-service-namespace.md](design-service-namespace.md#the-directory-svcname)).
 A domain that holds no tree and reads no service's state sees an empty
 directory.
@@ -913,34 +917,44 @@ its own, landing with it.
 
 ### What the commands show
 
-**`service` takes three kinds of names.** A name is `system` when the
-session holds a tree of that name served by the system domain, `domain`
-when it holds one served by a configured domain or names a configured
-domain itself, and `app` for a start row. `service` resolves NAME in
-that order, the system's names first:
+**`service` takes three kinds of names**, and this section is their
+one definition. Only the first is a directory at `/svc`: a start row is
+a record of the start service, and a configured domain a record of the
+machine, and neither needs a directory of its own
+([design-service-namespace.md](design-service-namespace.md)). `service`
+resolves NAME in this order, the system's names first:
 
-1. the trees of a manifest service that the domain's `/svc` lists: the
-   facets of interface `svc` its registry holds under a service row's
-   name, and, in the system domain, which holds none (AT8), the trees it
-   serves itself and mounts there with `mount_own/2` from its
-   declaration, `start` and `machine`. A tree is `system` when the
-   process serving it is of the system domain's node, as an own mount's
-   always is, and `domain` otherwise; the node is its server's, since no
-   `svc` facet is a facet in front of another ([Granting](#granting));
-2. a start row at `/svc/start/rows/NAME`;
-3. a configured domain of `/svc/start`'s `boot_order`.
+1. **a manifest service** at `/svc`: one whose tree the session holds,
+   a facet of interface `svc` its registry holds under the service
+   row's name, an atom, and in the system domain, which holds none
+   (AT8), the trees it serves itself and mounts there with
+   `mount_own/2` from its declaration, `start`, `machine` and
+   `cpufreq`; or one whose state the session reads without the tree, a
+   name the inspector's `literals` query of `[svc]` answers, which
+   names only the running manifest's services. Neither source can give
+   an app's name: an app's tree is installed under `{svc, Name}`. Its
+   kind is `system` when the system domain serves it and `domain` when
+   a configured domain does: for a held tree, from the node of the
+   process serving it, as an own mount's is always the system domain's,
+   since no `svc` facet is a facet in front of another
+   ([Granting](#granting)); for a service read only, from the reporter
+   its record's attributes carry, `service` or `kernel` for the system
+   domain and `runtime` for a configured domain;
+2. **a start row** at `/svc/start/rows/NAME`, kind `app`, whether or
+   not a session of it serves a tree now;
+3. **a configured domain** of `/svc/start`'s `boot_order`, kind
+   `domain`.
 
 A name none of these give answers
 `NAME: no service of that name in this session`, with status 1, true of
-a session that cannot see a tree another holds. A service the
-inspection schema describes is a system or domain name wherever the session reads
-its state, whether or not it holds the tree: `status` prints the
-service's record, and a verb the session cannot write answers
-`permission denied`
-([design-service-namespace.md](design-service-namespace.md#service)). Since a system name
-comes first, a line meant for the system's `wifi`, a passphrase among
-its arguments, never goes to an app of that name; AT9 already refuses
-such an app its tree.
+a session that cannot see a tree another holds. A manifest service
+whose state the session reads is resolved whether or not it holds the
+tree: `status` prints the service's record, and a verb the session
+cannot write answers `permission denied`
+([design-service-namespace.md](design-service-namespace.md#service)).
+Since a system name comes first, a line meant for the system's `wifi`,
+a passphrase among its arguments, never goes to an app of that name;
+AT9 already refuses such an app its tree.
 
 **`service NAME purge`** resolves nothing: it is for a name that no
 installed package holds any longer, which has no row and no tree. It
@@ -957,13 +971,17 @@ tree, and reading `/svc/start` needs the inspect scope that shows it. An
 operation whose grant the session lacks answers as for a name it does
 not hold.
 
-**`service -l`** prints every name the session can resolve, one a line,
-each with its kind, sorted by kind and then by name: the system's and
-the domains' trees its `/svc` holds, the start rows `/svc/start` shows it,
-and the configured domains of `boot_order`. A session that holds no
-`start` and no inspect scope of the start table lists only its trees.
-The kind tells a reader which trees the trusted base serves and which a
-configured domain or an app does.
+**`service -l`** prints every name `service NAME` resolves in the
+session, by the three steps above, one a line with its kind, each name
+once under the first step that gives it, sorted by kind and then by
+name: the manifest services whose trees the session holds or whose
+state it reads, the start rows `/svc/start/rows` shows it, and the
+configured domains of `boot_order`. So it lists more than `ls /svc`
+shows: a stopped row and a configured domain have no directory there.
+A session that reads none of the start table lists no row and no
+configured domain, and one that also reads no service's state and
+holds no tree lists nothing. The kind tells a reader which services the
+trusted base serves and which a configured domain or an app does.
 
 **`service NAME status`**:
 
@@ -1336,7 +1354,8 @@ Each test is paired with the fault that proves the code ran.
 * **`service` needs no `start`.** A session template granted
   `bluetooth` and neither `start` nor the start table's inspect scope:
   `service bluetooth status` writes `bluetooth is part of the system`
-  and the tree's lines, and no domain state. Seeded: `service` declaring
+  and the service's record as its scope reads it, the `owner`
+  attributes among them since it holds the tree, and no domain state. Seeded: `service` declaring
   `-erx_needs([start])`; the command is refused before it runs. Seeded:
   `service` reading `/proc/domains/ID` without checking the answer; it
   prints a refusal as a state.

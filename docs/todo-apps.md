@@ -12,15 +12,20 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `/proc/wifi`. Not needed for 0.2, and WiFi keeps `/proc/wifi` until its step. In the design's order,
   each step one change with its tests and seeded faults, and each path moving with every reader and
   writer of it (commands, `tools/lib/erx/*.rb`, the guide, README): (1) the schema's `svc` branch, the
-  `files` mark and the generator's rules, with `erx_schema:service/1`; (2) `inspect_scope/4` with the
-  services a template holds and the owner `{service, NAME}` in `erx_inspector`; (3) the inspect view
-  carrying each service's server, and the worker and the agent routing by it; (4) `erx_procfs`'s two
-  roots, the `/svc` entry's expansion in `erx_facets:table/1` and `mount_own/2` placing a described
-  service's tree file by file; (5) the start table, `apps` to `svc start` and `svc start rows`, with
-  `service`, `ntpctl`, the palette and the harness; (6) the CPU clocks, to `svc cpufreq clocks`; (7)
-  Bluetooth, to `svc bluetooth`, the tree's `bonds` file deleted and its readers listing the records;
-  (8) WiFi, to `svc wifi`, and with the last path moved `served_by`, its checks and the service rows of
-  `scoped_machine_path/1` deleted; (9) `service NAME status` printing a described service's record.
+  `files` mark and the generator's rules, with `erx_schema:service/1` and `erx_schema:files/1`; (2)
+  `inspect_scope/4` with the grantee's id, coverage from its installed grant records read at each query,
+  and the owner `{service, NAME}` in `erx_inspector`; (3) the inspect view carrying each service's server,
+  and the worker and the agent routing by it; (4) `erx_procfs`'s two roots and its reuse of what a walk
+  learned (no query for an unmarked literal directory below a service, the walk's record kept for the open,
+  the build asked once a grant), the `/svc` entry's expansion in `erx_facets:table/1` by installed name, and
+  `mount_own/2` placing a described service's tree file by file, each tree listing `erx_schema:files/1`;
+  (5) the start table, `apps` to `svc start` and `svc start rows`, with `service`, `ntpctl`, the palette and
+  the harness; (6) the CPU clocks, to `svc cpufreq clocks`; (7) Bluetooth, to `svc bluetooth`, the tree's
+  `bonds` file deleted, `erx_bt_pair:bonds/0` listing the records through `erx_inspector`, and a template or
+  package that lists them naming `inspect` beside `bluetooth`; (8) WiFi, to `svc wifi`, and with the last
+  path moved `served_by`, its checks and the service rows of `scoped_machine_path/1` deleted; (9) `service
+  NAME status` printing a described service's record and `service -l` listing as design-app-trees.md
+  defines it.
   Open with it, both for the release build: which attributes of Bluetooth and WiFi take the class
   `owner` (the design's open decision 1), and whether the device records move beside `/dev`
   ([todo-drivers.md](todo-drivers.md#planned-features)).
@@ -533,10 +538,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   a frame rate far below QEMU's. Unmeasured is where the time goes: the port's scaled frames written through
   `/dev/draw` in 64 KiB bands, the display's composition, or the driver's copy of each changed rectangle into the
   framebuffer. Measure frames a second on the board first ([docs/todo-performance.md](todo-performance.md)).
-* [Medium] apps, who may read the start table's row names in a release build ([design-apps.md](design-apps.md),
-  [design-find-act.md](design-find-act.md#decisions), decision 3): `[apps]` is visible only at scope `all`, so a
-  release build's palette lists no apps and `service -e` cannot read `declared_enable`; design-apps decides which
-  sessions see the row names, and the palette follows it.
 * [Low] `examples/dashboard`: the app draws its dial and ground for the dark palette (`?PALETTE` in
   `erx_dashboard.erl`) whatever its display chooses, since `erx_ui` does not tell an app its window's palette
   or size (`erx_win:info/1` has both); on a light display its text is dark on the dark ground. The ground is

@@ -921,7 +921,7 @@ path where a session finds its grant
 | `service NAME status`, `onestatus` | shows the row's state and reason from `/svc/start`, the row as the boot or its own last command applied it, or `installed`; a session `onestart` started belongs to no row and is not shown; then, while a session of the row serves its tree, kept or started by `onestart`, the app's own words, the lines of `/svc/NAME/status` its parser accepts, as a FreeBSD script's `status_postcmd` adds its own, read at a deadline ([design-app-trees.md](design-app-trees.md#what-the-commands-show)); the exit status is the row's |
 | `service NAME CMD [ARG ...]`, for any other CMD | refuses, with its usage line, a word that carries an rc.subr prefix (`fast`, `force`, `one`, `quiet`) or is an rc.subr keyword (`rcvar`, `enabled`, `delete`, `describe`, `extracommands`, `poll`) and is not one of its own verbs; otherwise, for a row whose session serves its tree, kept or started by `onestart`, writes `CMD ARG ...` to the app's own `/svc/NAME/ctl`, as a FreeBSD script's `extra_commands` run its own verbs, and answers from that write alone, status 0 when it succeeds and 1 otherwise ([design-app-trees.md](design-app-trees.md#what-the-commands-show)) |
 | `service -e` | prints the configured domains in boot order, then each row of the table whose `NAME_enable` is `YES` in `/etc/start.conf` as the command reads it, judged by `erx_start_settings:judge/2`, or whose declared default is `YES` where the file sets none: the configured state, as FreeBSD's `service -e` loads each script's variable from `rc.conf` itself (`usr.sbin/service/service.sh:148-160`); `/svc/start` shows the applied state, each row as the boot or its own last command applied it, and what runs |
-| `service -l` | prints every name the session can resolve, one a line, with its kind: `system` and `domain` for the service trees its `/svc` holds, `app` for each row `/svc/start` shows it, and the configured domains of `boot_order` ([design-app-trees.md](design-app-trees.md#what-the-commands-show)), as FreeBSD's `service -l` lists every script (`usr.sbin/service/service.8`, lines 101-103) |
+| `service -l` | prints every name the session can resolve, one a line, with its kind, as [design-app-trees.md](design-app-trees.md#what-the-commands-show) defines it: the manifest services it reads or holds, the start rows it reads and the configured domains of `boot_order`, as FreeBSD's `service -l` lists every script (`usr.sbin/service/service.8`, lines 101-103) |
 | `service -c [FILE]` | judges `/etc/start.conf`, or FILE, prints each problem with its line and the row's own name beside its variable, and exits 1 if there is one and 0 otherwise; it checks row names only where `/svc/start` lists the rows and says so where it does not ([Checking before it counts](#the-start-table)) |
 | `service NAME purge` | removes the data of a name that no installed package holds, admitted or refused, so a name a refused package holds keeps its data until `rm` removes the package, every signer's but the image's own, `apps/NAME/image`, which no purge removes; for a name of the image's packages, the data of every installed package the name held, shadowed or not: purging a shadowed package's name removes its data while the package itself stays on the data partition until it is removed ([design-packaging.md](design-packaging.md#where-an-apps-files-lie)) |
 
@@ -958,9 +958,9 @@ whose template holds no `start` grant has no `/svc/start`, no
 and shown in the service's own directory, at `/svc/start/status` and
 `/svc/start/rows/NAME/status`
 ([design-service-namespace.md](design-service-namespace.md)), to an
-inspect facet of scope `all` and to that of every session template that
-holds `start`: the paths are `visible owner`, and a scope covers the
-service `start` when its grantee holds the tree, so whoever may command
+inspect facet of scope `all` and to that of every session that holds
+the `start` tree: the paths are `visible owner`, and a scope covers the
+service `start` while its grantee holds the tree, so whoever may command
 the table sees it in a release build too, and no machine-wide inspection
 is widened ([design-live.md](design-live.md#the-inspect-service)): `[svc, start]`,
 of kind `start_table`, gives `boot_order`, the configured domains in

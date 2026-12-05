@@ -776,7 +776,8 @@ adding one never exposes it by default:
   `owner`, a facet whose scope covers the path's owner, which for a path
   the machine owns is a facet of scope `all`, and for a path a service
   owns, one under `[svc, NAME]`, a facet of scope `all` or one whose
-  grantee's session template holds NAME's tree
+  grantee holds NAME's tree, its grant record `installed` when the
+  query runs
   ([design-service-namespace.md](design-service-namespace.md#who-reads-it)); `all`, a facet of scope
   `all`; `system_shell`, only a call presenting the system-shell
   facet; or `display`, decided by the caller's principal and by no
@@ -866,8 +867,11 @@ A path's marks, at four spaces:
   and a service's path with no `visible` mark whose kind has
   attributes and none of class `any`. It generates
   `erx_schema:service/1`, which gives a path's service as `{ok,
-  Binary}`, or `none`, and the table of services and their files
-  that `erx_facets` reads. The path exists only on a machine whose
+  Binary}`, or `none`, and `erx_schema:files/1`, a described
+  service's files, the one list of them: `erx_facets` places an
+  entry for each in the directory of a tree installed under the
+  service's name, an atom, and the service's tree lists and walks
+  those names and no other. The path exists only on a machine whose
   boot manifest declares the service; the source check (`make
   check`, `Erx::ServiceNames`) refuses a service under `svc` that
   no manifest under `config/manifest/` declares with `interface

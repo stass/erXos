@@ -525,8 +525,11 @@ the packages are well formed**, beside those of
    template that holds a writable `start`
    ([design-system.md](design-system.md#the-manifest));
    when it names `inspect`, the scope `erx_domain_core:inspect_scope/4`
-   gives an app principal is its own, covering no service, never `all`,
-   which would show an app the other apps' domains;
+   gives an app principal is its own, covering the services whose trees
+   the app's session holds, the rows its admission kept less the
+   machine's deny and never one the template offers it did not request
+   ([design-service-namespace.md](design-service-namespace.md#who-reads-it)),
+   and never `all`, which would show an app the other apps' domains;
 2. wherever properties 4, 5, 17, 18 and 20 count a principal or a session
    template's rows, the app template counts as `max` principals with a
    `domains` quota of 1, each holding every facet row granted to it: the
@@ -1219,8 +1222,8 @@ third from the package the entry was registered from:
   facets answer: the place of the package's file, `{Facet, Names}`, the
   facet whose grant holds it and its names below that facet's tree
   (`{packages, [NAME.app]}`, at the root of the `packages` grant, or, for
-  a package of the image, `{system, [svc, start, rows, NAME.app]}` on the `system`
-  grant; neither service has a mount point in the
+  a package of the image, `{system, [NAME.app]}` at the root of the `system`
+  grant, the system partition's `apps/`; neither service has a mount point in the
   session's namespace, and what the session reaches through either
   grant, by `erx:cap/1` or by any entry its code puts in its table, is
   what the grant reaches: the `packages` grant, packages of

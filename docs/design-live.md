@@ -2028,8 +2028,10 @@ path with no `visible` mark by every facet, which reads its `visible
 any` attributes, as `[svc, wifi]` shows the WiFi chip's and radio's
 and `[svc, cpufreq, clocks, Clock]` a clock's record; and a path or
 an attribute marked `owner` by a facet whose scope covers the
-service, which is one whose grantee's session template holds the
-service's tree
+service, which is one whose grantee holds the service's tree now, its
+grant record `installed` in the domain service's view at the query: a
+grant the session was offered and not given covers nothing, and one
+that ends takes its reads with it
 ([design-service-namespace.md](design-service-namespace.md#who-reads-it)).
 So a scoped facet whose grantee holds the start service's tree,
 `start`, reaches `[svc, start]` and every `[svc, start, rows, Name]`:
@@ -2140,7 +2142,7 @@ wants sessions without it leaves the row out. They grant it to no
 configured domain: a configured service's principal is commonly the
 `system` principal, which the configured domains share
 ([design-system.md](design-system.md#identifiers)), so its `{principal, P,
-Services}` would reach far beyond the service, and a manifest grants it to one
+D}` would reach far beyond the service, and a manifest grants it to one
 only for a need of that domain's own. The web domain holds none; its views read through
 the session's ([design-web.md](design-web.md#overview)). The process
 that serves `inspect` in the system domain, the one every inspect facet
@@ -2154,22 +2156,24 @@ a configured domain's alike
 ([design-system.md](design-system.md#facets-a-configured-domain-serves),
 "Facets of the system domain's services"), with the scope
 that one pure function, `erx_domain_core:inspect_scope/4`, gives for the
-grantee's principal, the manifest's system-shell principals, its
-development flag and the services of interface `svc` that the
-manifest's facet rows grant the grantee's template:
+grantee's principal, the
+manifest's system-shell principals, its
+development flag and the grantee's domain id:
 `all` for a system-shell principal (`root` in a development build) in
-a development build, and otherwise `{principal, P, Services}`, the
-principal's domains and the services whose trees its template holds,
-which the scope covers
+a development build, and otherwise `{principal, P, D}`, which covers
+the principal's domains and the services whose trees the grantee D
+holds
 ([design-service-namespace.md](design-service-namespace.md#the-scope)), and with the grantee's principal itself, which a
 facet of scope `all` would otherwise not carry. Both are parameters the
 domain service computes at the mint ([design-system.md](design-system.md#facets-a-configured-domain-serves),
-"Parameters the domain service computes at the mint"). The inspector resolves `{principal, P, Services}` at each
+"Parameters the domain service computes at the mint"). The inspector resolves `{principal, P, D}` at each
 query from the domain service's records, its death records included,
 so a domain the principal starts later is in scope from its start and
 one that ended stays in scope while its record is kept, and a path of a
 domain that is not the principal's gets the answer of a path that names
-nothing. No other code decides a scope: the console and the web line
+nothing; and from the same records it takes the services D holds, each
+a grant record of D in the state `installed`, so a tree granted later
+is covered from its installation and one whose grant ended is not. No other code decides a scope: the console and the web line
 take what the session holds, and the host link's root has the scope of
 its configuration (below). A command
 domain gets the facet attenuated in front of its starter's, as any
@@ -2530,7 +2534,8 @@ memory and work, charged to it.
   log already escaped, shows each of its backslashes doubled. Only
   `/proc`'s generated content is escaped: `cat`, pipes and files still
   pass their bytes unchanged.
-* **Snapshots.** Opening a file runs one inspector query, or for an
+* **Snapshots.** Opening a file runs one inspector query, unless the
+  walk to it already collected the record (below), or for an
   append-only path's file one a page, at most 16, whose deadline
   is the inspector's own, `inspect_query_max`, and reads see that snapshot
   until the file is closed; a record is at most 64 KiB, and a larger one is
@@ -2542,7 +2547,23 @@ memory and work, charged to it.
   directory whose children the schema names, `/proc` itself and
   `/proc/domains/7` among them, is listed by one `literals` query, which
   collects no record, and a walk to such a child asks the same query of
-  its parent, so neither costs a listing's records; any other answer
+  its parent, so neither costs a listing's records. Below a service's
+  path, a literal child that carries no `visible` mark of its own is
+  walked with no query at all: the scope is the only fact that decides
+  it there, and the walk to its parent has shown that the scope reaches
+  the parent. A walk to a variable child, a domain's id or a start row's
+  name, learns that the child names something only by collecting its
+  record; the grant keeps that answer of its latest such walk, rendered
+  as the child's `status`, in one of its 256 snapshots, and the open of
+  that `status` takes it without asking again, so `cat`, which walks and
+  opens at once, collects the record once; any other open asks, a later
+  walk replaces it, and with no snapshot free the walk keeps nothing.
+  The build a `status` file is rendered for, which the kernel's record
+  of the machine gives and which does not change while the machine
+  runs, is asked by each grant the first time it renders a `status` and
+  kept once the answer is `ok`
+  ([design-service-namespace.md](design-service-namespace.md#reading-state)
+  counts what each read asks). Any other answer
   than `{ok, Literals}` or one that names nothing (`{error, scope}`,
   `{error, no_facet}`) shows every declared child, whose `status` then
   says why the query failed. A path a configured domain serves is
@@ -4673,13 +4694,17 @@ faults that must make its tests fail where it has any.
   marks a late event `late`.
 * **The inspect service and the runtime agent.** Seeded, each failing its
   case:
-  * `erx_domain_core:inspect_scope/4`, over every principal, build flag
-    and set of granted services: `all` for every principal of a
-    development build; `start` among the services of a grantee without
-    its tree;
-  * in a release build: a scope that ignores its services; a resolver
-    that lets a service's paths reach the domains they name, or reads
-    an `owner` attribute for a service the scope does not cover;
+  * `erx_domain_core:inspect_scope/4`, over every principal and build
+    flag: `all` for every principal of a development build; a scope
+    without its grantee's id;
+  * in a release build: a resolver that ignores the grantee's grant
+    records, or covers a service whose record is not `installed`, so
+    that an app reads `owner` state of a service its template offers
+    and it did not request, was denied or no longer holds; coverage
+    taken from the template's facet rows, or fixed at the mint; a
+    resolver that lets a service's paths reach the domains they name,
+    or reads an `owner` attribute for a service the scope does not
+    cover;
   * an admission path that takes a scope from a request's options;
   * a session start that mints the facet with the session's own domain
     as its scope, and one that mints `all` for every session;

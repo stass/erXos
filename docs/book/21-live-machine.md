@@ -246,6 +246,13 @@ start (`erlang/apps/erx/src/erx_inspect_facet.erl`). In a development
 build root's session holds a facet of scope `all`; in a release build
 only the system shell, at a console line marked secure, inspects the
 whole machine ([design-live.md, Inspection](../design-live.md#inspection)).
+The design adds the grantee's own domain to a scope, `{principal, P,
+D}`, for the state of a service: what the schema marks `owner` there is
+read by a session while it holds that service's tree, which the worker
+learns from the domain service's grant records at each query, as it
+learns the principal's domains. A tree an app was offered and not
+given, or one whose grant has ended, shows it nothing
+([design-service-namespace.md, Who reads it](../design-service-namespace.md#who-reads-it)).
 
 Two rules make scope hard to probe. A path outside the scope and a path
 that names nothing get the same answer, `{error, scope}`, so a scoped
