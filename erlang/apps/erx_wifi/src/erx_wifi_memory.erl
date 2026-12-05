@@ -25,7 +25,7 @@ reads nothing of a network's security, and the choice's admission reads nothing 
 the memory, so no failure moves a join to a weaker AKM.
 """.
 
--export([new/0, fail/3, ok/2, held/3, forget/3, forget_secrets/1]).
+-export([new/0, fail/3, ok/2, held/3, secret_holds/1, forget/3, forget_secrets/1]).
 -export_type([memory/0, class/0]).
 
 -define(BSS_FIRST, 10_000).
@@ -80,6 +80,15 @@ held(Memory, {Bssid, Ssid}, Now) ->
         {Secret, none} -> {secret_failed, Secret};
         {Secret, Bss} -> {secret_failed, max(Secret, Bss)}
     end.
+
+-doc """
+Each SSID whose secret has a record, with the time its hold ends, a time of the
+station's clock that may have passed: `/proc`'s `wifi networks` compares it with its
+own reading of that clock. The BSSs' records are not in it.
+""".
+-spec secret_holds(memory()) -> #{ssid() => integer()}.
+secret_holds(Memory) ->
+    #{Ssid => Until || {secret, Ssid} := #{until := Until} <- Memory}.
 
 -doc """
 Forgets the records of SSID's network: its secret's and those of Bssids, the BSSs of

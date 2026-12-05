@@ -147,11 +147,36 @@ a_line_over_svc_ctl_max_never_reaches_the_station_test() ->
     ?assertMatch({ok, ?ERX_SVC_CTL_MAX, _}, reply_within(Write, 1000)),
     stop(S).
 
-%% The table's commands W2 does not serve answer enotsup without reaching the station.
-commands_not_built_answer_enotsup_test() ->
+%% Every command of the table reaches the station as erx_wifi_sta:command() names it: an
+%% SSID of 32 bytes, bytes past 0x7f among them, is taken whole, a copy; `-` is every
+%% known network, and `open` alone a network of that name.
+every_command_of_the_table_reaches_the_station_test() ->
     #{grant := Grant} = S = service(),
-    Lines = [<<"ssid home">>, <<"ssid home open">>, <<"ssid -">>, <<"leave">>, <<"names">>, <<"reconfigure\n">>],
-    [?assertEqual({Line, {error, enotsup}}, {Line, write_now(Grant, Fid, Line)})
+    Longest = binary:copy(<<16#e9>>, ?ERX_IEEE80211_SSID_MAX),
+    Commands = [{<<"ssid home">>, {ssid, <<"home">>}}, {<<"ssid\thome open\n">>, {ssid_open, <<"home">>}},
+                {<<"ssid open">>, {ssid, <<"open">>}}, {<<"ssid -">>, ssid_any}, {<<"leave">>, leave},
+                {<<"names">>, names}, {<<"reconfigure\n">>, reconfigure},
+                {<<"ssid ", Longest/binary>>, {ssid, Longest}}],
+    [begin
+         _ = write(Grant, Fid, Line),
+         {Taken, From} = taken(1000),
+         ?assertEqual({Line, Command}, {Line, Taken}),
+         answer(From, ok)
+     end || {Fid, {Line, Command}} <- lists:zip(lists:seq(2, length(Commands) + 1), Commands)],
+    {ok, {ssid, Copy}} = erx_wifi_fs:parse(0, <<"ssid ", Longest/binary>>),
+    ?assertEqual(?ERX_IEEE80211_SSID_MAX, binary:referenced_byte_size(Copy)),
+    stop(S).
+
+%% An `ssid` line that names no SSID the table takes fails with einval and never reaches
+%% the station: a name past 32 bytes, one with a control byte or DEL, `-` with `open`, a
+%% missing or extra word; so do `leave`, `names` and `reconfigure` with a word after.
+malformed_ssid_lines_never_reach_the_station_test() ->
+    #{grant := Grant} = S = service(),
+    Lines = [<<"ssid ", (binary:copy(<<"a">>, ?ERX_IEEE80211_SSID_MAX + 1))/binary>>,
+             <<"ssid ho", 27, "[2Jme">>, <<"ssid home", 16#7f>>, <<"ssid ho\rme open">>, <<"ssid - open">>,
+             <<"ssid">>, <<"ssid home open now">>, <<"ssid home closed">>, <<"SSID home">>, <<"leave home">>,
+             <<"names now">>, <<"reconfigure all">>],
+    [?assertEqual({Line, {error, einval}}, {Line, write_now(Grant, Fid, Line)})
      || {Fid, Line} <- lists:zip(lists:seq(2, length(Lines) + 1), Lines)],
     ?assertEqual(none, taken(200)),
     stop(S).

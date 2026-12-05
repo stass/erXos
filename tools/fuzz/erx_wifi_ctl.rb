@@ -17,7 +17,8 @@ require_relative '../lib/erx/fuzz_warm'
 # calls (Erx::FuzzWarm.closure, erx_svc among them, whose ctl_line/2 bounds the line)
 # and run on stock's emulator (ERX_ERL and ERX_ERLC, the oracle's). It runs the parser
 # as it is, then, for each seeded fault, with the fault planted at its erx-seed marker:
-# the line's length by svc_ctl_max, or a country's letters by A to Z, dropped, which
+# the line's length by svc_ctl_max, a country's letters by A to Z, an SSID's length by
+# ieee80211_ssid_max, or an SSID's bytes by the control bytes and DEL, loosened, which
 # the target must find as a violation.
 module ErxWifiCtlFuzz
   ROOT = File.expand_path('../..', __dir__)
@@ -32,7 +33,14 @@ module ErxWifiCtlFuzz
     Erx::FuzzSeed::Seed.new(name: 'wifi-ctl-country-letters',
                             fault: "a country's letters by A to Z widened to a to z",
                             from: 'A =< $Z, B >= $A, B =< $Z ->',
-                            to: 'A =< $z, B >= $A, B =< $z ->', verdict: '{violation,')
+                                                    to: 'A =< $z, B >= $A, B =< $z ->', verdict: '{violation,'),
+    Erx::FuzzSeed::Seed.new(name: 'wifi-ctl-ssid-length',
+                            fault: "an SSID's length by ieee80211_ssid_max loosened by two",
+                            from: 'when byte_size(Name) =< ?ERX_IEEE80211_SSID_MAX,',
+                            to: 'when byte_size(Name) =< ?ERX_IEEE80211_SSID_MAX + 2,', verdict: '{violation,'),
+    Erx::FuzzSeed::Seed.new(name: 'wifi-ctl-ssid-controls',
+                            fault: "an SSID's bytes by the control bytes and DEL dropped",
+                            from: 'Byte < 16#20 orelse Byte =:= 16#7f]', to: 'Byte < 0]', verdict: '{violation,')
   ].freeze
 
   module_function

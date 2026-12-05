@@ -48,7 +48,15 @@ class ErxCmdIfconfigWifiTest < Minitest::Test
     Seed.new(fault: 'the scan waits past svc_command_max, a deadline erx_svc_client refuses',
              anchor: '-define(SCAN_WAIT, ?ERX_WIFI_SCAN_ANSWER_MS).',
              replacement: '-define(SCAN_WAIT, ?ERX_SVC_COMMAND_MAX + 1).',
-             catching_case: 'a_stuck_station_is_an_outcome_unknown_after_the_scan_deadline_test')
+             catching_case: 'a_stuck_station_is_an_outcome_unknown_after_the_scan_deadline_test'),
+    Seed.new(fault: 'an SSID printed raw on the ssid line, so a control byte from the air reaches the terminal',
+             anchor: '[<<"\tssid ">>, print_string(Ssid),',
+             replacement: '[<<"\tssid ">>, Ssid,',
+             catching_case: 'an_ssid_with_a_control_byte_is_written_in_hex_on_the_ssid_line_test'),
+    Seed.new(fault: 'an SSID with a space written, so `x open` reaches ctl as the open network x',
+             anchor: 'case binary:match(Name, [<<" ">>, <<"\t">>]) of',
+             replacement: 'case binary:match(Name, [<<"\n">>]) of',
+             catching_case: 'the_ssid_forms_are_written_or_refused_test')
   ].freeze
 
   def test_ifconfig_wifi_cases_pass_under_eunit

@@ -2654,7 +2654,7 @@ domain serves"); each source is asked within a third of
 | --- | --- | --- |
 | `wifi` | the chip (id, revision, firmware and CLM versions, `cap`, `mfp`, country), the radio and why it is down (`no_firmware`, `no_country`, `starting` or `country_refused`), the join machine's state, `want`, and the joined BSS with its SSID, BSSID, channel, AKM, PMF and signal: what `ifconfig wlan0` shows any FreeBSD user | `wlan0`'s hardware address and its source, `chip` or `random`; `config`, the refusal of the configuration's last read as its line and key (`line 12 key_mgmt`) or the read's failure (`read eacces`), unset once a read was taken; the reason of the last join's end, the counters by reason, `bss_dropped` among them, and the chip process's counts, `ind_dropped_scan_result` among them, `erx_bwfm:counts/1`'s, each by its reason, a member of `abi/inspection.txt`'s `wifi_count_reason` (`sdpcm_checksum`, a firmware status as `escan_status_no_networks`); the producers count only through that type's generated guard, so the list holds at most one count a member |
 | `wifi scan` | a listing, one record for each BSS of the table keyed by its address, `hw_address`, as `bt connections` lists its records ([design-bluetooth.md](design-bluetooth.md#inspection)): its SSID, text of at most 32 bytes; its channel, signal and noise in dBm, beacon interval, capability bits and rates; and its elements, the element bytes as the access point sent them, at most what one BSS record of `bwfm_bss_info_max` (2,048 bytes) holds: what `ifconfig wlan0 list scan` lists to any user, and anyone in range of the radio sees | each BSS's verdict ([Choosing a network](#choosing-a-network)) |
-| `wifi networks` | nothing | one record for each known network: its SSID, whether a block, a secret or both make it known, which secrets the holder has for it and never the secret, the SAE-only mark and its state, its priority, and its secret's hold and until when |
+| `wifi networks` | nothing | one record for each known network: its SSID, whether a block, a secret or both make it known, which secrets the holder has for it and never the secret, the SAE-only mark and its state, its priority, and how long its secret stays held |
 
 Nothing stands in for a value the station does not have: before the
 chip's description has come each of the chip's attributes is
@@ -2723,10 +2723,18 @@ where an element ends. `ifconfig wlan0 list scan` prints without scanning;
 `ifconfig wlan0 ssid NAME`, `ifconfig wlan0 ssid -` and `ifconfig wlan0
 country CC` write their commands, and `ifconfig wlan0 ssid NAME
 authmode open` writes `ssid NAME open`, with FreeBSD's `authmode`
-parameter (`ifconfig.8:1219-1230`; `ifieee80211.c:859-878`); and
-`ifconfig wlan0` adds FreeBSD's status lines (`ieee80211_status`,
-`:5164`) for the fields `wifi` shows the session, leaving out those it
-does not.
+parameter (`ifconfig.8:1219-1230`; `ifieee80211.c:859-878`). A NAME
+the `ctl` line cannot carry as one word, one with a space or a tab, is
+refused before any write, and so is one beginning `0x`, which FreeBSD
+reads as hexadecimal bytes (`get_string`, `:5950-5962`) and the line
+does not take. `ifconfig wlan0` adds FreeBSD's status lines
+(`ieee80211_status`, `:5164`) for the fields `wifi` shows the session,
+leaving out those it does not: the `ssid` line names the joined BSS's
+SSID, or while none is joined the one `want` names, as FreeBSD names
+the desired SSID before it associates
+(`ieee80211_ioctl.c:793-804`), written as `print_string` writes it in
+the C locale (`:6006-6035`), with the channel's number and the BSSID
+while one is joined.
 
 ## The `ether` interface and `wlan0`
 

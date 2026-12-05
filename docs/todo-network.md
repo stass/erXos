@@ -234,12 +234,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   if the firmware always sends it, design-wifi.md names it and the core
   passes it over uncounted.
 
-* [Low] WiFi, the commands the station does not serve are refused twice:
-  `erx_wifi_fs:parse/2` answers `enotsup` for `ssid`, `leave`, `names` and
-  `reconfigure` by their first word, and the station's catch-all for the
-  same set is unreachable from the tree. When W3 gives `ssid` its grammar,
-  the parser produces every `erx_wifi_sta:command()` and the station alone
-  answers `enotsup`.
 * [Low] WiFi, erx_wifi_join keeps its own count map of its checks, which
   docs/design-wifi.md lists among `/proc/wifi`'s counts: when the station wires the
   join, its checks join `wifi_count_reason` and it counts through erx_wifi_counts, and

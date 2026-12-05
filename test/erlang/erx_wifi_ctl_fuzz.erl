@@ -5,8 +5,10 @@
 %% at offset 0 (tools/fuzz/erx_wifi_ctl.rb; docs/design-wifi.md, "Untrusted input", fuzz_wifi_ctl):
 %% lines a writer of ctl sends, built from the table's commands and then mutated (bytes
 %% flipped or inserted, cases changed, words cut, the line padded past svc_ctl_max).
-%% parse/2 returns {ok, _} or {error, einval | enotsup} and never raises; an accepted
-%% line is at most svc_ctl_max bytes; and an accepted country is two letters A to Z that the line holds.
+%% parse/2 returns {ok, _} or {error, einval} and never raises; an accepted line is at
+%% most svc_ctl_max bytes; an accepted country is two letters A to Z that the line holds;
+%% and an accepted SSID is 1 to ieee80211_ssid_max bytes the line holds, none a control
+%% byte or DEL, never `-`.
 -module(erx_wifi_ctl_fuzz).
 -export([run/1]).
 
@@ -30,15 +32,18 @@ round_of() ->
             check(byte_size(Line) =< ?ERX_SVC_CTL_MAX, within_svc_ctl_max, Line),
             check(command(Command, Line), command_shape, Line),
             accepted;
-        {error, Error} when Error =:= einval; Error =:= enotsup ->
+        {error, einval} ->
             refused;
         Other ->
             erlang:error({answer, Other, Line})
     end.
 
-command(scan, _Line) -> true;
+command(Word, _Line) when Word =:= scan; Word =:= ssid_any; Word =:= leave; Word =:= names; Word =:= reconfigure -> true;
 command({country, <<A, B>> = Country}, Line) ->
     lists:all(fun(C) -> C >= $A andalso C =< $Z end, [A, B]) andalso binary:match(Line, Country) =/= nomatch;
+command({Which, Ssid}, Line) when Which =:= ssid; Which =:= ssid_open ->
+    byte_size(Ssid) >= 1 andalso byte_size(Ssid) =< ?ERX_IEEE80211_SSID_MAX andalso Ssid =/= <<"-">>
+        andalso [B || <<B>> <= Ssid, B < 16#20 orelse B =:= 16#7f] =:= [] andalso binary:match(Line, Ssid) =/= nomatch;
 command(_Command, _Line) -> false.
 
 guarded(Fun) ->
@@ -49,11 +54,17 @@ check(false, Property, Line) -> erlang:error({violation, Property, Line}).
 
 line() ->
     pick([<<"scan">>, <<"scan\n">>, <<"country ", (upper())/binary, (upper())/binary>>,
-          <<"country ", (upper())/binary, (upper())/binary, "\n">>, <<"ssid home">>, <<"leave">>,
+          <<"country ", (upper())/binary, (upper())/binary, "\n">>, <<"ssid home">>, <<"ssid home open\n">>,
+          <<"ssid -">>, <<"ssid ", (ssid())/binary>>, <<"ssid ", (ssid())/binary, " open">>, <<"leave">>,
           <<"names">>, <<"reconfigure">>, <<"\tcountry  ", (upper())/binary, (upper())/binary, " ">>,
           rand:bytes(rand:uniform(12))]).
 
 upper() -> <<($A + rand:uniform(26) - 1)>>.
+
+%% A name of 1 to 34 bytes, around ieee80211_ssid_max: lower-case letters, or any bytes.
+ssid() ->
+    Length = rand:uniform(?ERX_IEEE80211_SSID_MAX + 2),
+    pick([<< <<($a + rand:uniform(26) - 1)>> || _ <- lists:seq(1, Length) >>, rand:bytes(Length)]).
 
 mutate(Line) ->
     case rand:uniform(8) of

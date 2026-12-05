@@ -5,9 +5,10 @@
 -moduledoc """
 `ifconfig [-a] [interface]`: writes the network interfaces' state as FreeBSD's ifconfig
 does (sbin/ifconfig), every interface without an operand or under `-a`, and the one
-named otherwise. Of the parameters FreeBSD's takes it takes three, all of `wlan0`'s
-(docs/design-wifi.md, "Control and inspection", "`ifconfig`"): `scan`, `list scan` and
-`country CC`. Any other further operand, an address or a parameter to set, is a usage
+named otherwise. Of the parameters FreeBSD's takes it takes four, all of `wlan0`'s
+(docs/design-wifi.md, "Control and inspection", "`ifconfig`"): `scan`, `list scan`,
+`country CC` and `ssid NAME`, the last with FreeBSD's `authmode open` after it (or `ssid
+-`). Any other further operand, an address or a parameter to set, is a usage
 error, since interfaces are configured by the network domain's configuration and DHCP,
 not from the shell.
 
@@ -43,12 +44,28 @@ stack: ...`, with status 1.
 
 `wlan0` also shows the 802.11 lines of FreeBSD's ieee80211_status
 (sbin/ifconfig/ifieee80211.c:5164) for the fields `/proc`'s `wifi` shows the session,
-read through erx_inspector as ntpctl reads its records: the country, written as
-print_regdomain writes it without `-v` (`:4846-4852`), while one is set. The lines
-stand before the `status` line, as FreeBSD writes a wireless interface's; that order
-follows its address families' registration (ifconfig.c:925-929, `:954-966`), which the
-link sets and no source erXos reads states, so it is unverified. `wifi` gives a session
-no joined BSS, so no `ssid` line is written.
+read through erx_inspector as ntpctl reads its records:
+
+    	ssid home channel 6 bssid 02:11:22:33:44:07
+    	country US
+
+The `ssid` line names the SSID of the BSS the station joins or has joined, and while it
+joins none the SSID `want` names, or none for `any` and `none`, as FreeBSD names the
+desired SSID until it associates (net80211/ieee80211_ioctl.c:793-804); the SSID is
+written as print_string writes it in the C locale (`:6006-6035`): as it is when every
+byte is printable ASCII, in double quotes when it holds a space or is empty, and
+otherwise whole as `0x` and hexadecimal. Unlike FreeBSD's, which takes a NUL for
+printable and cuts the name there, a NUL is written in hexadecimal too, so every byte
+from the air reaches the terminal as printable ASCII; that form, which `list scan`
+shares, is an SSID's one escape. `channel` follows while a BSS is joined,
+without the frequency and the channel's flags FreeBSD writes in parentheses, since
+`/proc` gives the channel's number alone; `bssid` follows while one is joined. A
+`/proc` answer that gives neither the joined SSID nor `want` writes no `ssid` line. The
+country is written as print_regdomain writes it without `-v` (`:4846-4852`), while one
+is set. The lines stand before the `status` line, as FreeBSD writes a wireless
+interface's; that order follows its address families' registration
+(ifconfig.c:925-929, `:954-966`), which the link sets and no source erXos reads
+states, so it is unverified.
 
 The WiFi parameters reach the WiFi domain's tree, `/svc/wifi`, and `/proc`, not the
 stack, so they work while the stack lists no `wlan0`:
@@ -86,16 +103,24 @@ stack, so they work while the stack lists no `wlan0`:
   reports a refusal, `einval` for anything but two letters `A` to `Z` and `ebusy` while
   the radio is up among them, or an answer lost, with status 1. A session without the
   tree is told `wifi not running?`, as btpair tells one without its tree.
+* `wlan0 ssid NAME` writes `ssid NAME`, `wlan0 ssid NAME authmode open` writes `ssid
+  NAME open` (`authmode`, `:859-878`), and `wlan0 ssid -` writes `ssid -`, FreeBSD's
+  way to clear the SSID (ifconfig.8); each is answered at once and reported as
+  `country` is; `ssid ''` is `ssid -`, as FreeBSD takes the empty SSID for any. A NAME
+  FreeBSD reads otherwise than the `ctl` line would, one beginning `0x` (hexadecimal
+  bytes, get_string, `:5950-5962`) or a digit and `:` (an SSID's index, set80211ssid,
+  `:614-618`), one past 32 bytes, and one with a space or a tab, which the line cannot
+  carry as one word, is refused before writing and reported with status 1.
 
 The selection and the layout are a pure core, select/2, flags/1, interface/2,
 ieee80211_status/1 and list_scan/1, which the tests drive directly; scan/2 takes the write it
-makes as a function, and country/2 what the write answered; run/2 asks the stack, `/proc` and
-the tree and writes the lines.
+makes as a function, and answered/3 what a `country` or `ssid` write answered; run/2 asks the
+stack, `/proc` and the tree and writes the lines.
 """.
 
 -behaviour(erx_cmd).
 -erx_command(ifconfig).
--erx_usage("ifconfig [-a] [interface] | ifconfig wlan0 scan | list scan | country CC").
+-erx_usage("ifconfig [-a] [interface] | ifconfig wlan0 scan | list scan | country CC | ssid NAME [authmode open] | ssid -").
 %% The network stack is a service of the system domain: a session reaches it
 %% only through its net facet, which the shell checks for every operand, the WiFi
 %% parameters' too. They need no other facet declared: a session without the tree or
@@ -107,7 +132,7 @@ the tree and writes the lines.
 -include("generated/erx_abi.hrl").
 
 -export([run/2]).
--export([select/2, flags/1, interface/1, interface/2, ieee80211_status/1, list_scan/1, scan/2, country/2]).
+-export([select/2, flags/1, interface/1, interface/2, ieee80211_status/1, list_scan/1, scan/2, answered/3]).
 
 -export_type([interface/0]).
 
@@ -177,9 +202,45 @@ wlan([<<"scan">>], Ctx) ->
 wlan([<<"list">>, <<"scan">>], Ctx) ->
     listed(Ctx);
 wlan([<<"country">>, Country], Ctx) ->
-    country(erx_svc_client:command(<<"wifi">>, <<"country ", Country/binary, $\n>>, ?ERX_SVC_WAIT_MAX), Ctx);
+    command(<<"country">>, [<<"country ">>, Country], Ctx);
+wlan([<<"ssid">>, Clear], Ctx) when Clear =:= <<"-">>; Clear =:= <<>> ->
+    command(<<"ssid">>, <<"ssid -">>, Ctx);
+wlan([<<"ssid">>, Name], Ctx) ->
+    ssid(Name, [], Ctx);
+wlan([<<"ssid">>, Name, <<"authmode">>, <<"open">>], Ctx) ->
+    ssid(Name, <<" open">>, Ctx);
 wlan(_Parameters, _Ctx) ->
     {error, usage}.
+
+%% `ssid NAME`, Mode after it, written unless refused_ssid/1 refuses NAME.
+ssid(Name, Mode, Ctx) ->
+    case refused_ssid(Name) of
+        none -> command(<<"ssid">>, [<<"ssid ">>, Name, Mode], Ctx);
+        Why -> failed(Ctx, <<"wlan0: ssid">>, Why)
+    end.
+
+%% Why NAME is not written, or none: FreeBSD reads a NAME beginning `0x` as hexadecimal
+%% bytes (get_string, ifieee80211.c:5950-5962) and one beginning with a digit and `:` as
+%% an SSID's index (set80211ssid, `:614-618`), neither of which the ctl line takes; a
+%% NAME past IEEE80211_NWID_LEN is refused as get_string refuses it; and the line cannot
+%% carry a space or a tab inside one word.
+refused_ssid(<<"0", X, _/binary>>) when X =:= $x; X =:= $X ->
+    <<"hexadecimal SSIDs are not supported">>;
+refused_ssid(<<Digit, $:, _, _/binary>>) when Digit >= $0, Digit =< $9 ->
+    <<"SSID indexes are not supported">>;
+refused_ssid(Name) when byte_size(Name) > ?ERX_IEEE80211_SSID_MAX ->
+    <<"string too long">>;
+refused_ssid(Name) ->
+    case binary:match(Name, [<<" ">>, <<"\t">>]) of
+        nomatch -> none;
+        _Found -> <<"an SSID with a space or a tab is not supported">>
+    end.
+
+%% Line written to the tree's ctl, answered within svc_wait_max, and its answer reported
+%% under Parameter.
+command(Parameter, Line, Ctx) ->
+    Answer = erx_svc_client:command(<<"wifi">>, iolist_to_binary([Line, $\n]), ?ERX_SVC_WAIT_MAX),
+    answered(Parameter, Answer, Ctx).
 
 -doc """
 `ifconfig wlan0 scan` through Command, which writes a line to the tree's `ctl` once and
@@ -201,19 +262,20 @@ scan(Command, Ctx) ->
     end.
 
 -doc """
-`ifconfig wlan0 country CC` from Answer, what writing `country CC` answered: nothing for
-`ok`; a refusal, a tree `/svc` does not hold, or an answer lost, reported with status 1.
+`ifconfig wlan0 country CC` or `ifconfig wlan0 ssid ...` from Answer, what writing the
+Parameter's command answered: nothing for `ok`; a refusal, a tree `/svc` does not hold,
+or an answer lost, reported with status 1.
 """.
--spec country(ok | {error, file:posix()} | not_serving | unknown, erx_cmd:ctx()) ->
+-spec answered(binary(), ok | {error, file:posix()} | not_serving | unknown, erx_cmd:ctx()) ->
           ok | {error, {reported, binary()}}.
-country(ok, _Ctx) ->
+answered(_Parameter, ok, _Ctx) ->
     ok;
-country(not_serving, Ctx) ->
-    failed(Ctx, <<"wlan0: country">>, <<"wifi not running?">>);
-country(unknown, Ctx) ->
-    failed(Ctx, <<"wlan0: country">>, <<"outcome unknown">>);
-country({error, Reason}, Ctx) ->
-    failed(Ctx, <<"wlan0: country">>, Reason).
+answered(Parameter, not_serving, Ctx) ->
+    failed(Ctx, [<<"wlan0: ">>, Parameter], <<"wifi not running?">>);
+answered(Parameter, unknown, Ctx) ->
+    failed(Ctx, [<<"wlan0: ">>, Parameter], <<"outcome unknown">>);
+answered(Parameter, {error, Reason}, Ctx) ->
+    failed(Ctx, [<<"wlan0: ">>, Parameter], Reason).
 
 %% The last scan's BSSs from `/proc`, written.
 listed(Ctx) ->
@@ -304,14 +366,77 @@ hex(N, Width) ->
 %%% The 802.11 lines
 
 -doc """
-wlan0's 802.11 lines from Answer, `/proc`'s `wifi` as the session sees it: the country
-while one is set, and nothing for a field the answer does not give.
+wlan0's 802.11 lines from Answer, `/proc`'s `wifi` as the session sees it: the `ssid`
+line, with the channel and the BSSID while a BSS is joined, and the country while one
+is set; nothing for a field the answer does not give.
 """.
 -spec ieee80211_status(erx_inspector:answer()) -> iodata().
-ieee80211_status({ok, #{attrs := #{country := {_Reporter, {ok, Country}}}}}) when is_binary(Country) ->
-    [<<"\tcountry ">>, erx_text:escape_field(Country), $\n];
+ieee80211_status({ok, #{attrs := Attrs}}) ->
+    [ssid_line(Attrs), country_line(Attrs)];
 ieee80211_status(_Answer) ->
     [].
+
+%% `ssid NAME[ channel N][ bssid B]` (ifieee80211.c:5190-5222), or nothing when the
+%% answer gives neither the joined SSID nor `want`.
+ssid_line(Attrs) ->
+    case named_ssid(value(ssid, Attrs), value(want, Attrs)) of
+        no_line ->
+            [];
+        {ok, Ssid} ->
+            [<<"\tssid ">>, print_string(Ssid), optional(<<" channel ">>, value(channel, Attrs)),
+             optional(<<" bssid ">>, value(bssid, Attrs)), $\n]
+    end.
+
+%% Label and the value when Value is one: a channel's number, or an address through the
+%% field escape; nothing for a value the answer does not give.
+optional(Label, {ok, Channel}) when is_integer(Channel) -> [Label, integer_to_binary(Channel)];
+optional(Label, {ok, Address}) when is_binary(Address) -> [Label, erx_text:escape_field(Address)];
+optional(_Label, _Missing) -> [].
+
+%% The SSID FreeBSD names: the joined BSS's; while none is joined the one `want` names,
+%% `only NAME` or `open NAME`, and the empty SSID for `want` `any` or `none`.
+named_ssid({ok, Ssid}, _Want) when is_binary(Ssid) -> {ok, Ssid};
+named_ssid({error, unset}, {ok, <<"only ", Ssid/binary>>}) -> {ok, Ssid};
+named_ssid({error, unset}, {ok, <<"open ", Ssid/binary>>}) -> {ok, Ssid};
+named_ssid({error, unset}, {ok, Want}) when Want =:= <<"any">>; Want =:= <<"none">> -> {ok, <<>>};
+named_ssid(_Ssid, _Want) -> no_line.
+
+country_line(Attrs) ->
+    case value(country, Attrs) of
+        {ok, Country} when is_binary(Country) -> [<<"\tcountry ">>, erx_text:escape_field(Country), $\n];
+        _Unset -> []
+    end.
+
+%% Key's value in a record's attributes, or `unknown` when the session is not shown it.
+value(Key, Attrs) ->
+    case Attrs of
+        #{Key := {_Reporter, Value}} -> Value;
+        #{} -> unknown
+    end.
+
+%% print_string in the C locale (ifieee80211.c:6006-6035): ssid_text/1's text, in double
+%% quotes when the SSID is printable and holds a space or is empty.
+print_string(Ssid) ->
+    case ssid_text(Ssid) of
+        <<>> -> <<"\"\"">>;
+        Ssid -> case binary:match(Ssid, <<" ">>) of
+                    nomatch -> Ssid;
+                    _Space -> <<$", Ssid/binary, $">>
+                end;
+        Hex -> Hex
+    end.
+
+%% An SSID from the air as the terminal is given it, the one escape of an SSID on both
+%% the `ssid` line and `list scan`: the SSID itself when every byte is printable ASCII,
+%% `0x20` to `0x7e`, else `0x` and its bytes in hexadecimal, whole, as copy_essid and
+%% print_string in the C locale write it (`:3671-3702`, `:6006-6035`). A NUL, which
+%% print_string takes for the name's end, is not printable here. Its text is printable
+%% ASCII alone, which the console line's escape would pass unchanged.
+ssid_text(Ssid) ->
+    case lists:all(fun(Byte) -> Byte >= 16#20 andalso Byte =< 16#7e end, binary_to_list(Ssid)) of
+        true -> Ssid;
+        false -> <<"0x", (binary:encode_hex(Ssid, lowercase))/binary>>
+    end.
 
 -doc """
 The lines `ifconfig wlan0 list scan` writes for Entries, `/proc`'s `wifi scan` as the
@@ -351,14 +476,10 @@ row(#{attrs := #{bssid := {_, {ok, Bssid}}, ssid := {_, {ok, Ssid}}, channel := 
 row(_Record) ->
     short.
 
-%% copy_essid's text of an SSID (ifieee80211.c:3671-3702): the SSID itself when every
-%% byte is printable ASCII, else `0x` and its bytes in hexadecimal, whole; either cut to
-%% the column, 29 characters and `...`, past it.
+%% copy_essid's text of an SSID (ifieee80211.c:3671-3702): ssid_text/1's, cut to the
+%% column, 29 characters and `...`, past it.
 essid(Ssid) ->
-    Text = case lists:all(fun(Byte) -> Byte >= 16#20 andalso Byte =< 16#7e end, binary_to_list(Ssid)) of
-               true -> Ssid;
-               false -> <<"0x", (binary:encode_hex(Ssid, lowercase))/binary>>
-           end,
+    Text = ssid_text(Ssid),
     case byte_size(Text) > ?SSID_COLUMN of
         true -> <<(binary:part(Text, 0, ?SSID_COLUMN - 3))/binary, "...">>;
         false -> Text

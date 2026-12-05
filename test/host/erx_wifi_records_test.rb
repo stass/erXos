@@ -64,7 +64,26 @@ class ErxWifiRecordsTest < Minitest::Test
              catching_case: 'no_holder_keeps_its_own_count_map_test'),
     Seed.new(fault: 'an SSID unescaped by the /proc sink', file: PROCFS,
              anchor: '[erx_text:escape_field(Field) || Field <- Fields]', replacement: 'Fields',
-             catching_case: 'ssid_and_elements_reach_the_sink_escaped_test')
+             catching_case: 'ssid_and_elements_reach_the_sink_escaped_test'),
+    Seed.new(fault: "a known network's SSID shown to a session", file: INSPECTION,
+             anchor: "attr ssid wifi_ssid reporters runtime visible all build all projections shell,host,proc,web\n" \
+                     '    attr known',
+             replacement: "attr ssid wifi_ssid reporters runtime visible any build all projections shell,host,proc,web\n" \
+                          '    attr known',
+             catching_case: 'the_known_networks_test'),
+    Seed.new(fault: 'the joined BSSID kept from a session', file: INSPECTION,
+             anchor: 'attr bssid hw_address reporters runtime visible any build all projections shell,host,proc,web' \
+                     "\n" '    attr channel wifi_channel',
+             replacement: 'attr bssid hw_address reporters runtime visible all build all projections shell,host,proc,web' \
+                          "\n" '    attr channel wifi_channel',
+             catching_case: 'the_join_and_its_end_test'),
+    Seed.new(fault: 'a block made the whole of what is known while the names are unavailable', file: RECORDS,
+             anchor: 'known(true, unavailable, _Ssid) -> {partial, block};',
+             replacement: 'known(true, unavailable, _Ssid) -> {ok, block};',
+             catching_case: 'the_known_networks_test'),
+    Seed.new(fault: 'a secret hold shown once it has ended', file: RECORDS,
+             anchor: 'hold({ok, Until}, Now) when Until > Now ->', replacement: 'hold({ok, Until}, Now) when Until >= Now ->',
+             catching_case: 'the_known_networks_with_names_and_holds_test')
   ].freeze
 
   def test_records_cases_pass_under_eunit

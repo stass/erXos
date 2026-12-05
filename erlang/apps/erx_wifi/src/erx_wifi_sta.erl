@@ -102,7 +102,7 @@ protected BSS is picked; the names the holder gave are kept and reported.
 -type command() :: scan | {country, country()} | {ssid, ssid()} | {ssid_open, ssid()} | ssid_any
                  | leave | names | reconfigure.
 -doc "A `ctl` command's answer.".
--type answer() :: ok | {error, einval | enxio | ebusy | etimedout | eagain | enotsup}.
+-type answer() :: ok | {error, einval | enxio | ebusy | etimedout | eagain}.
 -doc "The configuration file as the process read it: its first bytes, or why it could not be.".
 -type read() :: {ok, binary()} | {error, atom()}.
 -doc "Why the configuration was not taken: erx_wpa_conf's refusal, or the read's failure.".
@@ -161,14 +161,15 @@ joins, and how the last join ended.
 What the station reports: the chip's description or `none`, the country the firmware
 took or `none`, the radio, `want`, the last choice's table with each BSS's verdict, the
 counts, the join machine's among them, the configuration's blocks and the refusal of its
-last read, the names, the join machine's state, the candidate it joins and how the last
-join ended.
+last read, the names, the end of each secret's hold, the join machine's state, the
+candidate it joins and how the last join ended.
 """.
 -type view() :: #{chip := none | erx_bwfm_talk:description(), country := none | country(),
                   blocks := #{ssid() => erx_wifi_choose:block()}, conf_refused := none | conf_refusal(),
                   radio := up | {down, down() | starting}, want := erx_wifi_choose:want(),
                   table := [{bss(), erx_wifi_choose:verdict()}], counts := erx_wifi_counts:counts(),
-                  names := erx_wifi_choose:names(), join := atom(), joined := none | candidate(),
+                  names := erx_wifi_choose:names(), secret_holds := #{ssid() => integer()},
+                  join := atom(), joined := none | candidate(),
                   last_end := none | {erx_wifi_memory:class(), term()}}.
 
 -doc "The station at its start: no chip, no country, no configuration, wanting any network.".
@@ -189,11 +190,12 @@ step(State, Event, Ctx) ->
 -doc "What the station reports of State.".
 -spec view(state()) -> view().
 view(#{chip := Chip, country := Country, radio := Radio, want := Want, table := Table, counts := Counts,
-       conf := #{blocks := Blocks}, conf_refused := Refused, names := Names,
+       conf := #{blocks := Blocks}, conf_refused := Refused, names := Names, memory := Memory,
        join := #{counts := JoinCounts} = Join, joined := Joined, last_end := LastEnd}) ->
     #{chip => Chip, country => Country, radio => view_radio(Radio), want => Want, table => Table,
       counts => erx_wifi_counts:merge(Counts, JoinCounts), blocks => Blocks, conf_refused => Refused,
-      names => Names, join => erx_wifi_join:state(Join), joined => Joined, last_end => LastEnd}.
+      names => Names, secret_holds => erx_wifi_memory:secret_holds(Memory), join => erx_wifi_join:state(Join),
+      joined => Joined, last_end => LastEnd}.
 
 view_radio({starting, _, _}) -> {down, starting};
 view_radio(Radio) -> Radio.

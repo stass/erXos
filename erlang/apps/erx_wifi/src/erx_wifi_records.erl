@@ -24,6 +24,11 @@ domain's inspection agent calls through erx_inspector for the paths the schema m
   chip process. The counts start again with it, and with the station too, since the
   supervisor starts and ends the two together. The schema shows the counts and
   `keeper` to the machine-wide scope alone.
+* `[wifi]`'s join is the join machine's state; the BSS it joins or has joined, its
+  SSID, its BSSID in colon form, its channel, AKM, PMF and signal as the choice took
+  them, each `{error, unset}` while it joins none; and `last_end`, how the last join
+  ended, its class and reason as words (`bss deadline joining`), `{error, unset}`
+  before any has. The schema shows `last_end` to the machine-wide scope alone.
 * `[wifi, scan]` lists the station's last scan, strongest first, one record a BSS
   keyed by its address in colon form, and `[wifi, scan, Address]` is that BSS: its
   SSID and its element bytes as the access point sent them, which every sink escapes;
@@ -34,9 +39,15 @@ domain's inspection agent calls through erx_inspector for the paths the schema m
   (conf_refusal/1), `{error, unset}` once a read was taken, to the machine-wide scope
   alone.
 * `[wifi, networks]` lists the known networks, one record each keyed by its SSID, and
-  `[wifi, networks, Ssid]` is that network: here the configuration's blocks, each known
-  by its `block` and with its priority. The schema shows the path to the machine-wide
-  scope alone, since it tells which networks the machine knows.
+  `[wifi, networks, Ssid]` is that network: each SSID a block of the configuration or
+  the key holder's names list, with what makes it known, `block`, `secret` or `both`;
+  its block's priority; the kinds of secret the names list for it, never a secret, and
+  its SAE-only mark; and the seconds its secret stays held, `{error, unset}` when it is
+  not. While the names are `unavailable` the blocks are listed, each known `{partial,
+  block}`, since a secret may make it known too, and so is each SSID whose secret is
+  held, known `{partial, secret}`; their secrets and marks are `{error, unavailable}`.
+  The schema shows the path to the machine-wide scope alone,
+  since it tells which networks the machine knows.
 
 Each source is asked once per answer, within a third of inspect_agent_wait, so the agent
 answers within the worker's wait: an answer missing past it is `{timeout, Wait}`, and a
@@ -48,7 +59,7 @@ answers as data.
 """.
 
 -export([collect/1, entries/1]).
--export([wifi/2, scan/1, networks/1, conf_refusal/1]).
+-export([wifi/2, scan/1, networks/2, conf_refusal/1]).
 -export_type([answer/1]).
 
 -include("generated/erx_abi.hrl").
@@ -79,9 +90,13 @@ collect([wifi, networks] = Path) ->
     erx_inspector:listing(Path, entries(Path));
 collect([wifi, networks, Ssid]) ->
     case view() of
-        {ok, #{blocks := #{Ssid := Block}}} -> {ok, network(Ssid, Block)};
-        {ok, #{}} -> {error, scope};
-        _Missed -> {error, failed}
+        {ok, #{blocks := Blocks, names := Names, secret_holds := Holds} = View} ->
+            case lists:member(Ssid, known_ssids(Blocks, Names, Holds)) of
+                true -> {ok, network(Ssid, View, station_clock())};
+                false -> {error, scope}
+            end;
+        _Missed ->
+            {error, failed}
     end.
 
 -doc "The records of the entries of the listing at Path: the last scan's BSSs, or the known networks.".
@@ -89,14 +104,14 @@ collect([wifi, networks, Ssid]) ->
 entries([wifi, scan]) ->
     scan(view());
 entries([wifi, networks]) ->
-    networks(view());
+    networks(view(), station_clock());
 entries(_Path) ->
     {error, unsupported}.
 
 -doc "The record of `[wifi]` from the station's view Station and the chip process and its counts, Counts.".
 -spec wifi(answer(erx_wifi_station:view()), answer({pid(), #{term() => pos_integer()}})) -> {ok, erx_schema:record()}.
 wifi(Station, Counts) ->
-    Attrs = maps:merge(maps:merge(station(Station), join()), counts(Station, Counts)),
+    Attrs = maps:merge(maps:merge(station(Station), join(Station)), counts(Station, Counts)),
     {ok, #{children := {literals, Children}}} = erx_schema:resolve([wifi]),
     {ok, _} = erx_schema:validate_record(#{schema => erx_schema:schema(), path => [wifi], kind => wifi, id => wifi,
                                            attrs => #{Key => {runtime, Value} || Key := Value <- Attrs},
@@ -113,14 +128,21 @@ scan(_Missed) ->
     {partial, []}.
 
 -doc """
-The records of the known networks in the station's view Station, by SSID; with no view,
-none, and the listing partial.
+The records of the known networks in the station's view Station at Now, a time of the
+station's clock, by SSID; with no view, none, and the listing partial.
 """.
--spec networks(answer(erx_wifi_station:view())) -> {ok | partial, [erx_schema:record()]}.
-networks({ok, #{blocks := Blocks}}) ->
-    {ok, [network(Ssid, Block) || {Ssid, Block} <- lists:sort(maps:to_list(Blocks))]};
-networks(_Missed) ->
+-spec networks(answer(erx_wifi_station:view()), integer()) -> {ok | partial, [erx_schema:record()]}.
+networks({ok, #{blocks := Blocks, names := Names, secret_holds := Holds} = View}, Now) ->
+    {ok, [network(Ssid, View, Now) || Ssid <- known_ssids(Blocks, Names, Holds)]};
+networks(_Missed, _Now) ->
     {partial, []}.
+
+%% The known SSIDs, sorted: each a block or the names list; while the names are
+%% unavailable, also each whose secret is held, since only a join with a secret holds one.
+known_ssids(Blocks, {ok, Entries}, _Holds) ->
+    lists:usort(maps:keys(Blocks) ++ maps:keys(Entries));
+known_ssids(Blocks, unavailable, Holds) ->
+    lists:usort(maps:keys(Blocks) ++ maps:keys(Holds)).
 
 -doc """
 A refusal of the configuration as `/proc` and the log show it: `line N KEY` for
@@ -151,9 +173,30 @@ station(Missed) when Missed =:= unknown; element(1, Missed) =:= timeout ->
 config(none) -> {error, unset};
 config(Refusal) -> {ok, conf_refusal(Refusal)}.
 
-%% The join's attributes: the station runs no join machine, so each is unsupported.
-join() ->
-    #{Key => unsupported || Key <- [join, ssid, bssid, channel, akm, pmf, signal, last_end]}.
+%% The join's attributes: the join machine's state, the BSS it joins or has joined, and
+%% how the last join ended.
+join({ok, #{join := State, joined := Joined, last_end := LastEnd}}) ->
+    (joined(Joined))#{join => {ok, State}, last_end => last_end(LastEnd)};
+join(Missed) ->
+    #{Key => Missed || Key <- [join, last_end | joined_keys()]}.
+
+joined(#{bss := #{ssid := Ssid, bssid := Bssid, channel := Channel, signal := Signal}, akm := Akm, pmf := Pmf}) ->
+    #{ssid => {ok, Ssid}, bssid => {ok, erx_bwfm:address_text(Bssid)}, channel => {ok, Channel},
+      akm => {ok, Akm}, pmf => {ok, Pmf}, signal => {ok, Signal}};
+joined(none) ->
+    #{Key => {error, unset} || Key <- joined_keys()}.
+
+joined_keys() ->
+    [ssid, bssid, channel, akm, pmf, signal].
+
+%% How the last join ended: its class and its reason, a term of atoms and integers, as
+%% words, such as `bss deadline joining`.
+last_end(none) -> {error, unset};
+last_end(End) -> {ok, iolist_to_binary(lists:join(<<" ">>, words(End)))}.
+
+words(Atom) when is_atom(Atom) -> [atom_to_binary(Atom)];
+words(Integer) when is_integer(Integer) -> [integer_to_binary(Integer)];
+words(Tuple) when is_tuple(Tuple) -> lists:append([words(Term) || Term <- tuple_to_list(Tuple)]).
 
 country(none) -> {error, unset};
 country(Country) -> {ok, Country}.
@@ -209,14 +252,50 @@ bss(#{bssid := Bssid, ssid := Ssid, channel := Channel, signal := Signal, noise 
                                                 children => []}),
     Record.
 
-%% The record of a known network, keyed by its SSID: here a block of the configuration.
-network(Ssid, #{priority := Priority}) ->
-    Attrs = #{ssid => Ssid, known => block, priority => Priority},
+%% The record of the known network Ssid at Now, keyed by its SSID, from the view's
+%% blocks, names and secret holds.
+network(Ssid, #{blocks := Blocks, names := Names, secret_holds := Holds}, Now) ->
+    Attrs = (secrets(Ssid, Names))#{ssid => {ok, Ssid}, known => known(maps:is_key(Ssid, Blocks), Names, Ssid),
+                                    priority => priority(maps:find(Ssid, Blocks)),
+                                    hold => hold(maps:find(Ssid, Holds), Now)},
     {ok, Record} = erx_schema:validate_record(#{schema => erx_schema:schema(), path => [wifi, networks, Ssid],
                                                 kind => wifi_network, id => Ssid,
-                                                attrs => #{Key => {runtime, {ok, Value}} || Key := Value <- Attrs},
+                                                attrs => #{Key => {runtime, Value} || Key := Value <- Attrs},
                                                 children => []}),
     Record.
+
+%% What makes a network known. With the names unavailable that is known only in part: a
+%% block may have a secret too, and a held secret is all that shows one.
+known(true, unavailable, _Ssid) -> {partial, block};
+known(false, unavailable, _Ssid) -> {partial, secret};
+known(Block, {ok, Entries}, Ssid) ->
+    case {Block, maps:is_key(Ssid, Entries)} of
+        {true, true} -> {ok, both};
+        {true, false} -> {ok, block};
+        {false, true} -> {ok, secret}
+    end.
+
+priority({ok, #{priority := Priority}}) -> {ok, Priority};
+priority(error) -> {error, unset}.
+
+%% The kinds of secret the names list for Ssid, and its SAE-only mark.
+secrets(_Ssid, unavailable) ->
+    #{secrets => {error, unavailable}, sae_only => {error, unavailable}};
+secrets(Ssid, {ok, Entries}) ->
+    case Entries of
+        #{Ssid := #{psk := Psk, sae := Sae, mark := Mark}} -> #{secrets => {ok, [psk || Psk] ++ [sae || Sae]},
+                                                               sae_only => {ok, Mark}};
+        #{} -> #{secrets => {ok, []}, sae_only => {ok, none}}
+    end.
+
+%% The whole seconds the secret's hold has left at Now, rounded up, or unset.
+hold({ok, Until}, Now) when Until > Now -> {ok, (Until - Now + 999) div 1000};
+hold(_Ended, _Now) -> {error, unset}.
+
+%% The station's clock: erx_wifi_station gives each step erlang:monotonic_time/1 in
+%% milliseconds, and this runtime is the station's.
+station_clock() ->
+    erlang:monotonic_time(millisecond).
 
 %% A verdict as the choice's words; a hold without its end, a time of the station's clock.
 verdict(Word) when is_atom(Word) -> atom_to_binary(Word);

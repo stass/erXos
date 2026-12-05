@@ -135,6 +135,46 @@ the_country_line_while_one_is_set_test() ->
     ?assertEqual(<<>>, iolist_to_binary(erx_cmd_ifconfig:ieee80211_status(Wifi({error, unset})))),
     ?assertEqual(<<>>, iolist_to_binary(erx_cmd_ifconfig:ieee80211_status({error, no_facet}))).
 
+%% `/proc`'s `wifi` as a session reads it: the joined BSS's attributes are `visible any`,
+%% the BSSID among them (Q9), so a scoped record gives them; Fields in place of a station
+%% that joins none and wants any network, with no country.
+wifi(Fields) ->
+    Attrs = maps:merge(#{ssid => {error, unset}, channel => {error, unset}, bssid => {error, unset},
+                         want => {ok, <<"any">>}, country => {error, unset}}, Fields),
+    {ok, #{kind => wifi, id => wifi, attrs => #{Key => {runtime, Value} || Key := Value <- Attrs}}}.
+
+status_lines(Fields) ->
+    iolist_to_binary(erx_cmd_ifconfig:ieee80211_status(wifi(Fields))).
+
+%% "\t" "ssid " print_string " channel %d" " bssid %s" (ifieee80211.c:5192-5220), with the
+%% frequency's parentheses left out, then LINE_BREAK's newline and the country's line.
+a_joined_bss_writes_its_ssid_channel_and_bssid_test() ->
+    ?assertEqual(<<"\tssid home channel 6 bssid 02:11:22:33:44:07\n\tcountry US\n">>,
+                 status_lines(#{ssid => {ok, <<"home">>}, channel => {ok, 6}, bssid => {ok, <<"02:11:22:33:44:07">>},
+                                want => {ok, <<"only home">>}, country => {ok, <<"US">>}})),
+    ?assertEqual(<<"\tssid \"cafe net\" channel 149 bssid 02:11:22:33:44:01\n">>,
+                 status_lines(#{ssid => {ok, <<"cafe net">>}, channel => {ok, 149},
+                                bssid => {ok, <<"02:11:22:33:44:01">>}})).
+
+%% While no BSS is joined the line names the SSID `want` names, as FreeBSD names the
+%% desired SSID before it associates, quoted empty for any network; with neither the
+%% joined SSID nor `want` in the answer no ssid line is written.
+the_wanted_ssid_while_none_is_joined_test() ->
+    ?assertEqual(<<"\tssid home\n">>, status_lines(#{want => {ok, <<"only home">>}})),
+    ?assertEqual(<<"\tssid \"my net\"\n">>, status_lines(#{want => {ok, <<"open my net">>}})),
+    ?assertEqual(<<"\tssid \"\"\n">>, status_lines(#{})),
+    ?assertEqual(<<"\tssid \"\"\n">>, status_lines(#{want => {ok, <<"none">>}})),
+    ?assertEqual(<<>>, status_lines(#{ssid => unknown, want => unknown})),
+    ?assertEqual(<<>>, status_lines(#{ssid => {timeout, 333}, want => {timeout, 333}})).
+
+%% An SSID from the air with a control byte, a NUL or a byte past 0x7e is written whole
+%% in hexadecimal, so no byte of it reaches the terminal raw.
+an_ssid_with_a_control_byte_is_written_in_hex_on_the_ssid_line_test() ->
+    Line = status_lines(#{ssid => {ok, <<"ho", 27, "]8;;x", 7, "me">>}, channel => {ok, 1}}),
+    ?assertEqual(<<"\tssid 0x686f1b5d383b3b7807", "6d65 channel 1\n">>, Line),
+    ?assertEqual(<<"\tssid 0x610062\n">>, status_lines(#{ssid => {ok, <<"a", 0, "b">>}})),
+    ?assertEqual(<<"\tssid 0xc3a9\n">>, status_lines(#{ssid => {ok, <<16#c3, 16#a9>>}})).
+
 the_802_11_lines_stand_before_the_status_line_test() ->
     Wlan = #{name => <<"wlan0">>, lladdr => <<2, 0, 0, 0, 0, 1>>, mtu => 1500, link => down, config => dhcp,
              addrs => []},
@@ -211,7 +251,7 @@ a_stuck_station_is_an_outcome_unknown_after_the_scan_deadline_test() ->
     ?assertEqual({?FAILURE, <<>>, <<"ifconfig: wlan0: scan: outcome unknown\n">>}, {Status, Out, Err}).
 
 a_country_answered_is_quiet_and_each_failure_is_reported_test() ->
-    Country = fun(Answer) -> {erx_cmd_ifconfig:country(Answer, ctx()), shown(out), shown(err)} end,
+    Country = fun(Answer) -> {erx_cmd_ifconfig:answered(<<"country">>, Answer, ctx()), shown(out), shown(err)} end,
     Failed = {error, {reported, <<"1">>}},
     ?assertEqual({ok, <<>>, <<>>}, Country(ok)),
     ?assertEqual({Failed, <<>>, <<"ifconfig: wlan0: country: file busy\n">>}, Country({error, ebusy})),
@@ -221,6 +261,26 @@ a_country_answered_is_quiet_and_each_failure_is_reported_test() ->
 a_country_without_the_tree_is_told_so_test() ->
     ?assertEqual({<<"1">>, <<>>, <<"ifconfig: wlan0: country: wifi not running?\n">>},
                  run_line(<<"ifconfig wlan0 country US">>)).
+
+%% Each `ssid` form is written to the tree, which this session does not hold; a name the
+%% ctl line cannot carry as one word, or FreeBSD's hexadecimal form, is refused before
+%% any write; `authmode` takes only `open`.
+the_ssid_forms_are_written_or_refused_test() ->
+    NotRunning = <<"ifconfig: wlan0: ssid: wifi not running?\n">>,
+    [?assertEqual({Line, {<<"1">>, <<>>, NotRunning}}, {Line, run_line(Line)})
+     || Line <- [<<"ifconfig wlan0 ssid home">>, <<"ifconfig wlan0 ssid -">>,
+                 <<"ifconfig wlan0 ssid home authmode open">>, <<"ifconfig wlan0 ssid ''">>]],
+    ?assertEqual({<<"1">>, <<>>, <<"ifconfig: wlan0: ssid: SSID indexes are not supported\n">>},
+                 run_line(<<"ifconfig wlan0 ssid 1:home">>)),
+    ?assertEqual({<<"1">>, <<>>, <<"ifconfig: wlan0: ssid: string too long\n">>},
+                 run_line(<<"ifconfig wlan0 ssid ", (binary:copy(<<"a">>, ?ERX_IEEE80211_SSID_MAX + 1))/binary>>)),
+    ?assertEqual({<<"1">>, <<>>, <<"ifconfig: wlan0: ssid: an SSID with a space or a tab is not supported\n">>},
+                 run_line(<<"ifconfig wlan0 ssid 'my open'">>)),
+    ?assertEqual({<<"1">>, <<>>, <<"ifconfig: wlan0: ssid: hexadecimal SSIDs are not supported\n">>},
+                 run_line(<<"ifconfig wlan0 ssid 0x686f6d65">>)),
+    [?assertMatch({Line, {_, <<>>, <<"usage: ", _/binary>>}}, {Line, run_line(Line)})
+     || Line <- [<<"ifconfig wlan0 ssid home authmode wpa">>, <<"ifconfig wlan0 ssid">>,
+                 <<"ifconfig wlan0 ssid home open">>, <<"ifconfig eth0 ssid home">>]].
 
 %% Whole command lines through the shell, in a session without the tree
 %% ---------------------------------------------------------------------------

@@ -263,7 +263,11 @@ bounded however busy the air
 lifecycle](../design-wifi.md#scanning-and-the-lifecycle)).
 `ifconfig wlan0 scan` prints the table in FreeBSD's columns, reading it
 from `/proc`, which shows every session what anyone in radio range
-sees and keeps the verdicts to the machine-wide view.
+sees and keeps the verdicts to the machine-wide view. `ifconfig wlan0
+ssid NAME` picks a network, and `ifconfig wlan0` shows the SSID,
+channel and BSSID of the one joined, as FreeBSD does; an SSID with a
+byte outside printable ASCII is shown in hexadecimal, so nothing from
+the air reaches the terminal raw.
 
 ### 18.2.1 The choice
 

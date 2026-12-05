@@ -261,21 +261,80 @@ the_configuration_s_refusal_test() ->
     Longest = {config, ?ERX_WIFI_CONF_MAX, too_many_networks},
     ?assertMatch({ok, _}, Config(Longest)).
 
-%% The known networks, here the configuration's blocks, one record each by SSID with its
-%% priority, an SSID's bytes as the file gave them; with no view the listing is partial.
-%% The path is the machine-wide scope's alone.
+%% The known networks while the names are unavailable: the configuration's blocks, one
+%% record each by SSID with its priority, an SSID's bytes as the file gave them, known at
+%% least by a block, its secrets and mark unavailable, never made up; with no view the
+%% listing is partial. The path is the machine-wide scope's alone.
 the_known_networks_test() ->
     Block = fun(Priority) -> #{key_mgmt => [psk], ieee80211w => 1, priority => Priority, scan_ssid => 0} end,
     Ssid = <<"a/b", 0, 255>>,
-    {ok, Records} = erx_wifi_records:networks(station(#{blocks => #{<<"home">> => Block(5), Ssid => Block(-1)}})),
-
+    {ok, Records} = erx_wifi_records:networks(station(#{blocks => #{<<"home">> => Block(5), Ssid => Block(-1)}}), 0),
     ?assertEqual(lists:sort([Ssid, <<"home">>]), [Id || #{id := Id} <- Records]),
-    [#{kind := wifi_network, attrs := Attrs} | _] = [R || #{id := <<"home">>} = R <- Records],
-    ?assertEqual(#{ssid => {ok, <<"home">>}, known => {ok, block}, priority => {ok, 5}},
-                 #{Key => Value || Key := {runtime, Value} <- Attrs}),
-    ?assertEqual({partial, []}, erx_wifi_records:networks(unknown)),
+    ?assertEqual(#{ssid => {ok, <<"home">>}, known => {partial, block}, priority => {ok, 5},
+                   secrets => {error, unavailable}, sae_only => {error, unavailable}, hold => {error, unset}},
+                 network_attrs(<<"home">>, Records)),
+    {ok, Held} = erx_wifi_records:networks(station(#{secret_holds => #{<<"lab">> => 5_000}}), 1_000),
+    ?assertEqual(#{ssid => {ok, <<"lab">>}, known => {partial, secret}, priority => {error, unset},
+                   secrets => {error, unavailable}, sae_only => {error, unavailable}, hold => {ok, 4}},
+                 network_attrs(<<"lab">>, Held)),
+    ?assertEqual({partial, []}, erx_wifi_records:networks(unknown, 0)),
+    ?assertEqual([#{} || _ <- Records], [Attrs || #{attrs := Attrs} <- [erx_inspector:scoped(R, machine, [7]) || R <- Records]]),
     [?assertEqual(error, erx_inspector:declared_reachable(Path, erx_schema:resolve(Path), [7]))
      || Path <- [[wifi, networks], [wifi, networks, <<"home">>]]].
+
+%% With the holder's names, a network is known by its block, its secret or both; the
+%% names give the kinds of secret and the SAE-only mark, never a secret; a held secret
+%% shows the whole seconds left, rounded up, and one whose hold has passed none.
+the_known_networks_with_names_and_holds_test() ->
+    Block = #{key_mgmt => [psk], ieee80211w => 1, priority => 2, scan_ssid => 0},
+    Names = {ok, #{<<"home">> => #{psk => true, sae => false, mark => none},
+                   <<"lab">> => #{psk => true, sae => true, mark => kept}}},
+    Now = 1_000_000,
+    View = station(#{blocks => #{<<"home">> => Block, <<"cafe">> => Block}, names => Names,
+                     secret_holds => #{<<"lab">> => Now + 299_001, <<"home">> => Now}}),
+    {ok, Records} = erx_wifi_records:networks(View, Now),
+    ?assertEqual([<<"cafe">>, <<"home">>, <<"lab">>], [Id || #{id := Id} <- Records]),
+    ?assertEqual(#{ssid => {ok, <<"cafe">>}, known => {ok, block}, priority => {ok, 2}, secrets => {ok, []},
+                   sae_only => {ok, none}, hold => {error, unset}}, network_attrs(<<"cafe">>, Records)),
+    ?assertMatch(#{known := {ok, both}, secrets := {ok, [psk]}, hold := {error, unset}},
+                 network_attrs(<<"home">>, Records)),
+    ?assertEqual(#{ssid => {ok, <<"lab">>}, known => {ok, secret}, priority => {error, unset},
+                   secrets => {ok, [psk, sae]}, sae_only => {ok, kept}, hold => {ok, 300}},
+                 network_attrs(<<"lab">>, Records)).
+
+%% The joined BSS, as every session reads it, and how the last join ended, as only the
+%% machine-wide scope does: unset while no BSS is joined and before any join has ended.
+the_join_and_its_end_test() ->
+    Bss = bss(7, <<"home">>, <<>>),
+    Joined = record(station(#{join => open, joined => #{bss => Bss, akm => none, pmf => none},
+                              last_end => {bss, {disconnected, ap, 7}}}), {ok, {self(), counts(#{})}}),
+    #{attrs := Scoped} = erx_inspector:scoped(Joined, machine, [7]),
+    ?assertEqual(#{join => {ok, open}, ssid => {ok, <<"home">>}, bssid => {ok, <<"02:11:22:33:44:07">>},
+                   channel => {ok, 6}, akm => {ok, none}, pmf => {ok, none}, signal => {ok, -47}},
+                 maps:with([join, ssid, bssid, channel, akm, pmf, signal], #{K => V || K := {runtime, V} <- Scoped})),
+    ?assertNot(maps:is_key(last_end, Scoped)),
+    #{attrs := #{last_end := LastEnd}} = erx_inspector:scoped(Joined, machine, all),
+    ?assertEqual({runtime, {ok, <<"bss disconnected ap 7">>}}, LastEnd),
+    #{attrs := Idle} = record(station(#{}), {ok, {self(), counts(#{})}}),
+    ?assertEqual(#{join => {ok, idle}, ssid => {error, unset}, bssid => {error, unset}, last_end => {error, unset}},
+                 maps:with([join, ssid, bssid, last_end], #{K => V || K := {runtime, V} <- Idle})),
+    #{attrs := Missed} = record(unknown, {ok, {self(), counts(#{})}}),
+    ?assertEqual({runtime, unknown}, maps:get(bssid, Missed)).
+
+%% A joined SSID's control bytes reach the record as the air sent them, and the `/proc`
+%% sink escapes them.
+a_joined_ssid_reaches_the_sink_escaped_test() ->
+    Ssid = <<27, "]8;;x", 7, 16#9b, "\n">>,
+    Record = record(station(#{join => joining, joined => #{bss => bss(1, Ssid, <<>>), akm => none, pmf => none}}),
+                    {ok, {self(), counts(#{})}}),
+    ?assertMatch(#{attrs := #{ssid := {runtime, {ok, Ssid}}}}, Record),
+    Status = erx_procfs_core:status({ok, Record}, development),
+    ?assertEqual([], [B || <<B>> <= Status, B < 32, B =/= $\t, B =/= $\n]),
+    ?assertEqual([], [B || <<B>> <= Status, B >= 16#7f]).
+
+network_attrs(Ssid, Records) ->
+    [#{kind := wifi_network, attrs := Attrs}] = [R || #{id := Id} = R <- Records, Id =:= Ssid],
+    #{Key => Value || Key := {runtime, Value} <- Attrs}.
 
 %% An SSID and element bytes reach the record as the access point sent them, controls,
 %% escapes and a bidirectional override included, and the `/proc` sink escapes them.
@@ -350,11 +409,12 @@ record(Station, Counts) ->
 view(Chip) ->
     station(#{chip => Chip}).
 
-%% The station's view: no chip, no country, wanting any network, no scan yet and no
-%% counts, with Fields in place of those.
+%% The station's view: no chip, no country, wanting any network, no scan yet, no counts,
+%% no names, no holds and no join, with Fields in place of those.
 station(Fields) ->
     {ok, maps:merge(#{chip => none, country => none, radio => {down, no_country}, want => any, table => [],
-                      counts => counts(#{}), blocks => #{}, conf_refused => none}, Fields)}.
+                      counts => counts(#{}), blocks => #{}, conf_refused => none, names => unavailable,
+                      secret_holds => #{}, join => idle, joined => none, last_end => none}, Fields)}.
 
 %% The counts of each reason in Map, as a producer holds them.
 counts(Map) ->

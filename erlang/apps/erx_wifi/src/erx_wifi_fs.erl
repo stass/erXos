@@ -6,7 +6,7 @@
 The WiFi domain's file service (docs/design-wifi.md, "Control and inspection"): the
 process, registered as `erx_wifi_fs`, that keeps the waiting `ctl` writes of the `wifi`
 tree, which `erx_fs` grants of `erx_wifi_fs_tree` serve, and the parser of a `ctl` line,
-parse/1.
+parse/2.
 
 **A write waits for the station.** The tree's callback parses the line and hands it here
 as a waiting request (docs/design-files.md, "Waiting requests"), since the station
@@ -30,6 +30,7 @@ every grant of the tree serves from that pid.
 -behaviour(gen_server).
 
 -include("erx_fs_waits.hrl").
+-include("generated/erx_abi.hrl").
 
 -export([parse/2, start_link/0, start_mint/0]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
@@ -38,12 +39,15 @@ every grant of the tree serves from that pid.
 What one `ctl` write of Bytes at Offset asks (docs/design-wifi.md, "Control and
 inspection"): the line erx_svc:ctl_line/2 takes, a write at offset 0 of at most
 `svc_ctl_max` bytes with no newline but a last one, its words separated by spaces and
-tabs. `scan` is `scan`; `country CC` is `{country, CC}` for two letters `A` to `Z`, a
-copy, so the station keeps no part of the write. The table's other commands, `ssid`,
-`leave`, `names` and `reconfigure`, are not served and answer `{error, enotsup}` by
-their first word; anything else is `{error, einval}`.
+tabs, as the station's erx_wifi_sta:command(). `scan`, `leave`, `names` and
+`reconfigure` are themselves; `country CC` is `{country, CC}` for two letters `A` to
+`Z`; `ssid -` is `ssid_any`, every known network, as FreeBSD's `-` clears the SSID
+(ifconfig.8); `ssid NAME` is `{ssid, NAME}` and `ssid NAME open` `{ssid_open, NAME}`,
+for a NAME of 1 to `ieee80211_ssid_max` bytes with no control byte or DEL, other than
+`-`. Each name is a copy, so the station keeps no part of the write. Anything else is
+`{error, einval}`.
 """.
--spec parse(non_neg_integer(), binary()) -> {ok, scan | {country, erx_wifi_mlme:country()}} | {error, einval | enotsup}.
+-spec parse(non_neg_integer(), binary()) -> {ok, erx_wifi_sta:command()} | {error, einval}.
 parse(Offset, Bytes) ->
     maybe
         {ok, Line} ?= erx_svc:ctl_line(Offset, Bytes),
@@ -53,9 +57,25 @@ parse(Offset, Bytes) ->
 command([<<"scan">>]) -> {ok, scan};
 %% erx-seed: wifi-ctl-country-letters
 command([<<"country">>, <<A, B>> = Country]) when A >= $A, A =< $Z, B >= $A, B =< $Z -> {ok, {country, binary:copy(Country)}};
-command([Word | _]) when Word =:= <<"ssid">>; Word =:= <<"leave">>; Word =:= <<"names">>; Word =:= <<"reconfigure">> ->
-    {error, enotsup};
+command([<<"ssid">>, <<"-">>]) -> {ok, ssid_any};
+command([<<"ssid">>, Name]) -> named(ssid, Name);
+command([<<"ssid">>, Name, <<"open">>]) -> named(ssid_open, Name);
+command([<<"leave">>]) -> {ok, leave};
+command([<<"names">>]) -> {ok, names};
+command([<<"reconfigure">>]) -> {ok, reconfigure};
 command(_Words) -> {error, einval}.
+
+%% `ssid`'s command for Name, a copy, when Name is an SSID a line can carry: at most
+%% ieee80211_ssid_max bytes, none a control byte or DEL, and not `-`, which names none.
+%% erx-seed: wifi-ctl-ssid-length
+named(Which, Name) when byte_size(Name) =< ?ERX_IEEE80211_SSID_MAX, Name =/= <<"-">> ->
+    %% erx-seed: wifi-ctl-ssid-controls
+    case [Byte || <<Byte>> <= Name, Byte < 16#20 orelse Byte =:= 16#7f] of
+        [] -> {ok, {Which, binary:copy(Name)}};
+        _Controls -> {error, einval}
+    end;
+named(_Which, _Name) ->
+    {error, einval}.
 
 -doc """
 Starts the service under `erx_wifi_top`, after the station, registered as `erx_wifi_fs`,

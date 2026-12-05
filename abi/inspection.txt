@@ -145,10 +145,16 @@ inspection 1
   # The configuration (docs/design-wifi.md, "Configuration, credentials and control"):
   # the refusal of the last read of /etc/wpa_supplicant.conf, "line N KEY" with KEY at
   # most 20 bytes of a-z, 0-9 and _, or "read REASON". A known network, keyed by its
-  # SSID: what makes it known (a block, a secret or both) and its block's priority.
+  # SSID: what makes it known (a block, a secret or both), its block's priority, the
+  # kinds of secret the key holder has for it (never a secret), its SAE-only mark, and
+  # the seconds its secret stays held.
   text wifi_config 40
   atoms wifi_known block secret both
   integer wifi_priority -0x80000000 0x7fffffff
+  atoms wifi_secret psk sae
+  list wifi_secrets wifi_secret 2
+  atoms wifi_sae_mark none pending kept
+  integer wifi_hold 1 0xffffffff unit s
   list urgency_counts count 64
   list proc_ids proc_id 1000
   tuple location module_name name arity file_name line_number
@@ -406,11 +412,16 @@ inspection 1
 
   # A network the station knows (docs/design-wifi.md, "Control and inspection"), to the
   # machine-wide scope alone, since which networks the machine knows is not a session's:
-  # its SSID, what makes it known, and its priority.
+  # its SSID, what makes it known, its priority, which secrets the key holder has for it
+  # and its SAE-only mark (unavailable while the holder's names are), and how long its
+  # secret stays held after a failure.
   kind wifi_network
     attr ssid wifi_ssid reporters runtime visible all build all projections shell,host,proc,web
     attr known wifi_known reporters runtime visible all build all projections shell,host,proc,web
     attr priority wifi_priority reporters runtime visible all build all projections shell,host,proc,web
+    attr secrets wifi_secrets reporters runtime visible all build all projections shell,host,proc,web
+    attr sae_only wifi_sae_mark reporters runtime visible all build all projections shell,host,proc,web
+    attr hold wifi_hold reporters runtime visible all build all projections shell,host,proc,web
 
   # A CPU clock of the frequency service, erx_cpufreq, by its manifest name.
   kind cpu_clock
