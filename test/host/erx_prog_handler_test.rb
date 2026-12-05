@@ -273,8 +273,8 @@ class ErxProgHandlerTest < Minitest::Test
       Mutant.new(file: CORE, original: 'checked_reply(C#core{children = maps:remove(Pid, Children)}, spawn, Slot,',
                  replacement: 'checked_reply(C, spawn, Slot,', caught_by: 'spawn_refusals_after_the_reservation_test_'),
     'a spawn at the children quota that passes (a quota bypass)' =>
-      Mutant.new(file: CORE, original: 'when map_size(Children) >= ?CHILDREN_QUOTA ->',
-                 replacement: 'when map_size(Children) > ?CHILDREN_QUOTA ->',
+      Mutant.new(file: CORE, original: 'map_size(Children) < min(Quota, ?ERX_PROG_CHILDREN_MAX).',
+                 replacement: 'map_size(Children) =< min(Quota, ?ERX_PROG_CHILDREN_MAX).',
                  caught_by: 'spawn_at_the_children_quota_is_eagain_test'),
     'a spawn naming an open outside the requester\'s table' =>
       Mutant.new(file: CORE, original: 'Bad = [N || {N, {open, Open}} <- Fds, not is_map_key(Open, Opens)]',
@@ -298,11 +298,11 @@ class ErxProgHandlerTest < Minitest::Test
                  caught_by: 'handed_open_is_the_childs_own_on_the_same_description_test_'),
     'a share the description does not count, so another holder\'s clunk closes the file' =>
       Mutant.new(file: DESCRIPTION,
-                 original: 'serve(File, maps:update_with(Handler, fun(N) -> N + 1 end, 1, Opens));',
-                 replacement: 'serve(File, Opens);', caught_by: 'shared_description_test'),
+                 original: 'serve(File, Dir, maps:update_with(Handler, fun(N) -> N + 1 end, 1, Opens));',
+                 replacement: 'serve(File, Dir, Opens);', caught_by: 'shared_description_test'),
     'a holder\'s end that keeps its opens, so the file never closes' =>
-      Mutant.new(file: DESCRIPTION, original: 'left(File, maps:remove(Handler, Opens))',
-                 replacement: 'left(File, Opens)', caught_by: 'shared_description_holder_end_test')
+      Mutant.new(file: DESCRIPTION, original: 'left(File, Dir, maps:remove(Handler, Opens))',
+                 replacement: 'left(File, Dir, Opens)', caught_by: 'shared_description_holder_end_test')
   }.freeze
 
   # The test function that runs each catching case that is not itself a case's name: a

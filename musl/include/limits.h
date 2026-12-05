@@ -1,3 +1,4 @@
+/* Modified by erXos: no ARG_MAX, as POSIX allows; sysconf(_SC_ARG_MAX) reports it. */
 #ifndef _LIMITS_H
 #define _LIMITS_H
 
@@ -46,7 +47,7 @@
 #endif
 #define PATH_MAX 4096
 #define NGROUPS_MAX 32
-/* erXos: no ARG_MAX here, as POSIX allows; sysconf(_SC_ARG_MAX) reports it. */
+/* erXos: no ARG_MAX here (see the notice above). */
 #define IOV_MAX 1024
 #define SYMLOOP_MAX 40
 #define WORD_BIT 32
