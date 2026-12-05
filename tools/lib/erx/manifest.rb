@@ -801,7 +801,10 @@ module Erx
         report = { 'root_image_private_bytes' => root_private_bytes, 'root_memory' => root_memory,
                    'dma_memory' => device_memory, 'promised_memory' => promised,
                    'effective_system_cpuset' => system_cpus,
-                   'effective_users_cpuset' => users_cpus, 'boot_pin_rows' => boot_pin_rows(rows) }.merge(placed_report)
+                   'effective_users_cpuset' => users_cpus, 'boot_pin_rows' => boot_pin_rows(rows),
+                   # Whether the console logs root in at boot (root_party), so that a boot's
+                   # first shell is root's session's rather than the rescue's system shell.
+                   'root_session' => !root_party(rows).nil? }.merge(placed_report)
         [{ 'header' => header, 'tables' => rows }, report]
       end
 

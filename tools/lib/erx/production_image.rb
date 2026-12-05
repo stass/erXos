@@ -1061,15 +1061,54 @@ module Erx
       NARROW_CPUSET = 3
       # erx_console's first line, which only a release that started `kernel` writes.
       SLOGAN = { name: 'release-slogan', pattern: %r{\AErlang/OTP 29 }n, seconds: 240 }.freeze
-      # The banner of root's session's command shell, which takes the line after the slogan
-      # and `starting root's session` and ends the boot (docs/design-root-session.md, "The
-      # console line from boot"); its prompt, `# `, ends no line. erl typed there starts the
-      # Erlang shell in root's session's domain.
-      RELEASE_SHELL = { name: 'release-shell', pattern: /\A#{Regexp.escape(ConsoleLines::SESSION_BANNER)}\r*\n\z/n,
-                        seconds: 120 }.freeze
-      # The banner of the system domain's command shell, which only the Ctrl-G menu's `s`
-      # starts at boot; erl typed there starts the Erlang shell in the system domain.
+      # The banner of the system domain's command shell, which at boot only the Ctrl-G
+      # menu's `s` or the rescue starts; erl typed there starts the Erlang shell in the
+      # system domain.
       COMMAND_SHELL_BANNER = 'rc: the command shell; erl starts the Erlang shell'
+      # The console's notice when root's session cannot start for want of a template, after
+      # which the rescue gives the line the system domain's command shell
+      # (docs/design-root-session.md, "When root's session cannot start").
+      RESCUE_NOTICE = 'erx_console: the login session did not start: no_template'
+      # The names of the points first_shell and system_erlang give, and those of a restarted
+      # console's (console_checkpoints).
+      SHELL_NAMES = { rescue: 'login-rescue', shell: 'release-shell', menu: 'menu', system: 'system-shell' }.freeze
+      RESTARTED_SHELL_NAMES = SHELL_NAMES.transform_values { |name| "restarted-#{name.delete_prefix('release-')}" }.freeze
+
+      # A whole console line of text, as a checkpoint's pattern.
+      def self.line_pattern(text) = /\A#{Regexp.escape(text)}\r*\n\z/n
+
+      # The image's manifest has a session template for the system principal, so the
+      # console logs root in at boot (the packer's manifest report, root_session).
+      def self.root_session?(built) = built.report.fetch('manifest').fetch('root_session')
+
+      # The points from the slogan to a boot's first shell, the last named names[:shell],
+      # which follow from its manifest (docs/design-root-session.md, "The console line from
+      # boot"): root's session's command shell where the console logs root in at boot,
+      # whose prompt, `# `, ends no line, and otherwise the rescue's notice and the system
+      # domain's command shell. pattern makes a line's checkpoint pattern from its text.
+      def self.first_shell(root_session:, pattern: method(:line_pattern), names: SHELL_NAMES)
+        return [{ name: names.fetch(:shell), pattern: pattern.call(ConsoleLines::SESSION_BANNER), seconds: 120 }.freeze] if root_session
+
+        [{ name: names.fetch(:rescue), pattern: pattern.call(RESCUE_NOTICE), seconds: 120 }.freeze,
+         { name: names.fetch(:shell), pattern: pattern.call(COMMAND_SHELL_BANNER), seconds: 30 }.freeze]
+      end
+
+      # points, which end at a boot's first shell (first_shell), on to the system domain's
+      # command shell with erl typed there: at the first shell itself when it is the
+      # system's, and otherwise through the one route root's session's line gives, Ctrl-G
+      # and the menu's `s`. ERLANG_SHELL, the system domain's Erlang shell, comes next.
+      def self.system_erlang(points, pattern: method(:line_pattern), names: SHELL_NAMES)
+        *before, shell = points
+        return [*before, shell.merge(type: ERL_LINE).freeze] if shell.fetch(:pattern) == pattern.call(COMMAND_SHELL_BANNER)
+
+        [*before, shell.merge(type: CTRL_G).freeze,
+         { name: names.fetch(:menu), pattern: pattern.call('erx_console: Ctrl-G menu'), seconds: 30, type: 's' }.freeze,
+         { name: names.fetch(:system), pattern: pattern.call(COMMAND_SHELL_BANNER), seconds: 60, type: ERL_LINE }.freeze]
+      end
+
+      # root's session's command shell, the first shell of a boot whose manifest logs root
+      # in (first_shell); erl typed there starts the Erlang shell in root's session's domain.
+      RELEASE_SHELL = first_shell(root_session: true).last
       # What the person types at the command shell for the Erlang shell, whose banner starts
       # with Eshell V and whose prompt, `1> `, ends no line.
       ERL_LINE = "erl\r"
@@ -1296,7 +1335,7 @@ module Erx
         fiasco.build(jobs: jobs) if build
         built = image(fiasco, directory: 'build/production-image/trace')
         run = boot(accel, count, built, memory_mib: @machine.memory_mib, machine_end: false,
-                                        points: Run.trace_checkpoints(machine: @machine, cpus: count), command_line: COMMAND_LINES[accel])
+                                        points: Run.trace_checkpoints(machine: @machine, cpus: count, built: built), command_line: COMMAND_LINES[accel])
         serial = File.binread(run.fetch('serial_log'))
         problems = Run.trace_problems(serial, cpus: count)
         raise Error, "the tracer's case: #{problems.join('; ')}" unless problems.empty?
@@ -1314,26 +1353,23 @@ module Erx
         built = image(fiasco, directory: 'build/production-image/trace')
         line = [COMMAND_LINES[accel], KernelWords::TRACE_OFF].compact.join(' ')
         run = boot(accel, count, built, memory_mib: @machine.memory_mib, machine_end: false,
-                                        points: Run.trace_off_checkpoints(machine: @machine), command_line: line)
+                                        points: Run.trace_off_checkpoints(machine: @machine, built: built), command_line: line)
         problems = Run.trace_off_problems(File.binread(run.fetch('serial_log')))
         raise Error, "the rings-off boot: #{problems.join('; ')}" unless problems.empty?
 
         { "#{accel}-#{count}cpu" => { serial: run.fetch('serial_log') }.freeze }
       end
 
-      # The boot transcript, the slogan and root's session's command shell, from which
-      # Ctrl-G's menu and its `s` start the system domain's command shell and erl its
-      # Erlang shell, for a case that works in the system domain. Nothing typed before
-      # root's session has the line reaches a shell.
-      def self.system_erlang_boot(machine:)
+      # The boot transcript, the slogan and built's first shell, on to the system domain's
+      # command shell with erl typed there (system_erlang), for a case that works in the
+      # system domain. Nothing typed before the first shell has the line reaches a shell.
+      def self.system_erlang_boot(machine:, built:)
         [*Qemu.boot_transcript(memory_mib: machine.memory_mib), SLOGAN,
-         console_point('release-shell', RELEASE_SHELL.fetch(:pattern), type: CTRL_G),
-         console_point('menu', CTRL_G_MENU, type: 's'),
-         console_point('system-shell', /\A#{Regexp.escape(COMMAND_SHELL_BANNER)}\r*\n\z/n, type: ERL_LINE)].freeze
+         *system_erlang(first_shell(root_session: root_session?(built)))].freeze
       end
 
-      def self.trace_off_checkpoints(machine:)
-        [*system_erlang_boot(machine: machine),
+      def self.trace_off_checkpoints(machine:, built:)
+        [*system_erlang_boot(machine: machine, built: built),
          console_point('shell', ERLANG_SHELL.fetch(:pattern), type: TRACE_OFF_READ),
          console_point('trace-off', /\{trace_off,\{/n, whole: TRACE_OFF_LINE)].freeze
       end
@@ -1409,7 +1445,7 @@ module Erx
          point('erts-start', /\A#{NativeRoot::DOMAIN_RECORD}erx: erts: erl_start runs/n,
                /\A#{NativeRoot::DOMAIN_RECORD}erx: erts: erl_start runs, #{arguments} arguments\r?\n\z/n, seconds: 60),
          point('erts-executors', /\A#{NativeRoot::DOMAIN_RECORD}erx: erts: \d+ schedulers and/n, /\A#{NativeRoot::DOMAIN_RECORD}erx: erts: #{count} schedulers and #{count} dirty CPU schedulers hold executor slots\r*\n\z/n, seconds: 60),
-         SLOGAN, RELEASE_SHELL].freeze
+         SLOGAN, *first_shell(root_session: root_session?(built))].freeze
       end
 
       # The root's on-board pins line (docs/design-header-io.md, "On-board pins"): when the
@@ -1450,14 +1486,12 @@ module Erx
       # second first: the report must then show it wake and every executor park again. The
       # report's lines fall between the console's writes, so the slogan and the two shells'
       # banners are looked for anywhere in a line, and its line may follow an unended prompt.
-      def self.idle_checkpoints(cpus:, root:, machine:)
+      def self.idle_checkpoints(cpus:, root:, machine:, built:)
         # Each scheduler and each dirty CPU scheduler holds an executor slot.
         executors = 2 * schedulers(machine.platform.manifest_source(root), cpus: cpus)
         [*Qemu.boot_transcript(memory_mib: machine.memory_mib),
          { name: 'release-slogan', pattern: beside_report('Erlang/OTP 29 '), seconds: 240 }.freeze,
-         { name: 'release-shell', pattern: beside_report(ConsoleLines::SESSION_BANNER), seconds: 120, type: CTRL_G }.freeze,
-         { name: 'menu', pattern: beside_report('erx_console: Ctrl-G menu'), seconds: 30, type: 's' }.freeze,
-         { name: 'system-shell', pattern: beside_report(COMMAND_SHELL_BANNER), seconds: 60, type: ERL_LINE }.freeze,
+         *system_erlang(first_shell(root_session: root_session?(built), pattern: method(:beside_report)), pattern: method(:beside_report)),
          { name: 'erlang-shell', pattern: beside_report('Eshell V'), seconds: 60, type: BUSY_EXPRESSION }.freeze,
          # The report's record may follow an unended prompt, so the line is looked for at its end only.
          { name: 'idle-parked', pattern: /erx: root task: group: parked #{executors} of #{executors}\r*\n\z/n,
@@ -1481,13 +1515,13 @@ module Erx
       # kernel, and the CPUs and the system domain's threads are listed whole. Each answer
       # types the next collector, the last types the summary, and the summary's line must
       # be exactly that.
-      def self.kernel_record_checkpoints(cpus:, machine:)
+      def self.kernel_record_checkpoints(cpus:, machine:, built:)
         typed = [*KERNEL_RECORD_ANSWERS.keys.map { |call| kernel_record_line_typed(call) },
                  KERNEL_RECORD_SUMMARY]
         answers = KERNEL_RECORD_ANSWERS.zip(typed.drop(1)).map do |(call, start), type|
           { name: "kernel-record-#{call}", pattern: start, seconds: EVAL_SECONDS, type: type }.freeze
         end
-        [*system_erlang_boot(machine: machine), ERLANG_SHELL.merge(type: typed.first).freeze, *answers,
+        [*system_erlang_boot(machine: machine, built: built), ERLANG_SHELL.merge(type: typed.first).freeze, *answers,
          { name: 'kernel-record-summary', pattern: /\A(?:(?:\([a-z0-9_]+@[a-z0-9_.-]+\))?[0-9]+> )?\{object_info,/n, seconds: EVAL_SECONDS,
            verify: whole_line(kernel_record_line(cpus: cpus), speaker: 'the kernel records read') }.freeze].freeze
       end
@@ -1529,18 +1563,18 @@ module Erx
       # reports partial, with the pool's scope below the tables, and the same statuses in
       # /proc: ls and cat through the command shell's evaluator, then file:read_file/1 of a
       # process's status file, which is size 0 and read to its end as stock reads one.
-      # The case runs in the system domain's Erlang shell, which the menu's `s` starts from
-      # root's session's command shell (system_erlang_boot/1). Last the person kills the
-      # console from that Erlang shell (CONSOLE_KILL): its supervisor starts it again, which
-      # writes the slogan and logs root in again, whose new session's command shell takes the
-      # line, the shell a person meets at boot. Ctrl-G there and the menu's `s` start the
-      # restarted console's system shell, and the Erlang shell erl starts there answers a sum
+      # The case runs in the system domain's Erlang shell, reached from the boot's first
+      # shell (system_erlang_boot). Last the person kills the console from that Erlang shell
+      # (CONSOLE_KILL): its supervisor starts it again, which writes the slogan and tries to
+      # log root in again, so the line has the same first shell a person meets at boot. The
+      # restarted console's system shell is reached from it the same way (system_erlang),
+      # and the Erlang shell erl starts there answers a sum
       # and writes a line through the master of the last application started that has one
       # (APP_IO), the group leader of that application's processes, which reaches the
       # restarted console's `user` (docs/design-live.md, "Failure handling, diagnostics and
       # debuggability").
-      def self.console_checkpoints(machine:)
-        [*system_erlang_boot(machine: machine),
+      def self.console_checkpoints(machine:, built:)
+        [*system_erlang_boot(machine: machine, built: built),
          console_point('shell', ERLANG_SHELL.fetch(:pattern), type: "1+1.\r"),
          console_point('sum-echo', /1\+1\.\r*\n\z/n),
          console_point('sum-answer', /\A2\r*\n\z/n, type: CTRL_G),
@@ -1611,9 +1645,7 @@ module Erx
                        /\ADomain 4 budget \(root pool\): [1-9][0-9]{0,3}[KMG] Used, - Guarantee \[unsupported\], - Cap \[unsupported\]\r*\n\z/n,
                        type: CONSOLE_KILL),
          SLOGAN.merge(name: 'restarted-slogan').freeze,
-         console_point('restarted-shell', RELEASE_SHELL.fetch(:pattern), type: CTRL_G).merge(seconds: RELEASE_SHELL.fetch(:seconds)).freeze,
-         console_point('restarted-menu', CTRL_G_MENU, type: 's'),
-         console_point('restarted-system-shell', /\A#{Regexp.escape(COMMAND_SHELL_BANNER)}\r*\n\z/n, type: ERL_LINE),
+         *system_erlang(first_shell(root_session: root_session?(built), names: RESTARTED_SHELL_NAMES), names: RESTARTED_SHELL_NAMES),
          console_point('restarted-erlang-shell', ERLANG_SHELL.fetch(:pattern), type: "1+2.\r"),
          console_point('restarted-sum-echo', /1\+2\.\r*\n\z/n),
          console_point('restarted-sum-answer', /\A3\r*\n\z/n, type: APP_IO),
@@ -1703,8 +1735,8 @@ module Erx
       # The line the kernel prints only with its rings on.
       TRACE_ON_LINE = 'kernel trace rings: on'
 
-      def self.trace_checkpoints(machine:, cpus:)
-        [*system_erlang_boot(machine: machine),
+      def self.trace_checkpoints(machine:, cpus:, built:)
+        [*system_erlang_boot(machine: machine, built: built),
          console_point('shell', ERLANG_SHELL.fetch(:pattern), type: kernel_read(cpus: cpus)),
          console_point('kernel-trace', /\{kernel_trace,(?:true|false),/n, whole: KERNEL_LINE, type: TRACE_START),
          console_point('trace-started', /\{workload,</n, type: TRACE_SEND),
@@ -2019,7 +2051,7 @@ module Erx
       def hostlink_directory(accel) = File.join(@root, 'build/qemu', "hl-#{accel}-#{Process.pid}")
 
       def console_boot(accel, count, built)
-        boot(accel, count, built, memory_mib: @machine.memory_mib, machine_end: false, points: Run.console_checkpoints(machine: @machine),
+        boot(accel, count, built, memory_mib: @machine.memory_mib, machine_end: false, points: Run.console_checkpoints(machine: @machine, built: built),
                                   command_line: [COMMAND_LINES[accel], CONSOLE_PLAIN_WORD].compact.join(' '))
       end
 
@@ -2056,13 +2088,13 @@ module Erx
       end
 
       def idle_boot(accel, count, built)
-        boot(accel, count, built, memory_mib: @machine.memory_mib, machine_end: false, points: Run.idle_checkpoints(cpus: count, root: @root, machine: @machine),
+        boot(accel, count, built, memory_mib: @machine.memory_mib, machine_end: false, points: Run.idle_checkpoints(cpus: count, root: @root, machine: @machine, built: built),
                                   command_line: [COMMAND_LINES[accel], GROUP_REPORT_WORD].compact.join(' '))
       end
 
       # The kernel-object records, read at the Erlang shell (Run.kernel_record_checkpoints).
       def kernel_records_boot(accel, count, built)
-        boot(accel, count, built, memory_mib: @machine.memory_mib, machine_end: false, points: Run.kernel_record_checkpoints(cpus: count, machine: @machine),
+        boot(accel, count, built, memory_mib: @machine.memory_mib, machine_end: false, points: Run.kernel_record_checkpoints(cpus: count, machine: @machine, built: built),
                                   command_line: COMMAND_LINES[accel])
       end
 

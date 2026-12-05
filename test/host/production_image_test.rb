@@ -563,9 +563,9 @@ class ProductionImageTest < Minitest::Test
   FakeBuilt = Struct.new(:build_id, :index_hash, :flags, :test_code, :report, keyword_init: true)
 
   # An image's identity and the manifest report's count of the rows the root writes at boot.
-  def fake_built(boot_pin_rows: 0, flags: 1, test_code: false)
+  def fake_built(boot_pin_rows: 0, flags: 1, test_code: false, root_session: true)
     FakeBuilt.new(build_id: 'aa', index_hash: 'bb', flags: flags, test_code: test_code,
-                  report: { 'manifest' => { 'boot_pin_rows' => boot_pin_rows } })
+                  report: { 'manifest' => { 'boot_pin_rows' => boot_pin_rows, 'root_session' => root_session } })
   end
 
   def checkpoints(built, **options)
@@ -621,7 +621,7 @@ def test_the_console_boots_reach_the_system_erlang_shell_through_the_menu
   assert_match run::RELEASE_SHELL.fetch(:pattern), session
   refute_match run::RELEASE_SHELL.fetch(:pattern), system
 
-  console = run.console_checkpoints(machine: DEVELOPMENT)
+  console = run.console_checkpoints(machine: DEVELOPMENT, built: fake_built)
   refute console.take_while { |point| point.fetch(:name) != 'release-shell' }.any? { |point| point.key?(:type) }
   *reached, shell = shells.call(console)
   assert_equal [[*names, 'shell'], [run::CTRL_G, 's', "erl\r", "1+1.\r"]],
@@ -638,7 +638,7 @@ def test_the_console_boots_reach_the_system_erlang_shell_through_the_menu
   assert_match left.fetch(:pattern), "\e\\\e[0m\r\n"
   refute_match left.fetch(:pattern), "Esc returns. #6 0.689895 debug space 1: erx_virtio_net: the network device is not driven\r\n"
 
-  *reached, erlang = shells.call(run.idle_checkpoints(cpus: 1, root: ROOT, machine: DEVELOPMENT))
+  *reached, erlang = shells.call(run.idle_checkpoints(cpus: 1, root: ROOT, machine: DEVELOPMENT, built: fake_built))
   assert_equal [[*names, 'erlang-shell'], [run::CTRL_G, 's', "erl\r", run::BUSY_EXPRESSION]],
                [[*reached, erlang].map { |point| point.fetch(:name) }, [*reached, erlang].map { |point| point.fetch(:type) }]
   # The group's report is a debug log record of the root's space, which the console writes
@@ -649,13 +649,33 @@ def test_the_console_boots_reach_the_system_erlang_shell_through_the_menu
   assert_match erlang.fetch(:pattern), "1> #{eshell}"
 end
 
+# A boot whose manifest gives root no session template ends at the rescue: the console's
+# notice that the login did not start, then the system domain's command shell
+# (docs/design-root-session.md, "When root's session cannot start"), where a case that
+# works in the system domain types erl at once, and so does a restarted console.
+def test_a_boot_without_root_s_session_ends_at_the_rescue_s_system_shell
+  run = Erx::ProductionImage::Run
+  sessionless = fake_built(root_session: false)
+  shell = checkpoints(sessionless).last(2)
+  assert_equal [%w[login-rescue release-shell], [false, false]], [shell.map { |point| point.fetch(:name) }, shell.map { |point| point.key?(:type) }]
+  ["erx_console: the login session did not start: no_template\r\n",
+   "rc: the command shell; erl starts the Erlang shell\r\n"].zip(shell).each { |line, point| assert_match point.fetch(:pattern), line }
+  refute_match shell.last.fetch(:pattern), "rc: the command shell; exit ends it\r\n"
+  assert_equal run::RELEASE_SHELL, checkpoints(fake_built).last
+
+  console = run.console_checkpoints(machine: DEVELOPMENT, built: sessionless)
+  typed = %w[login-rescue release-shell restarted-login-rescue restarted-shell].map { |name| console.find { |point| point.fetch(:name) == name }[:type] }
+  assert_equal [nil, "erl\r", nil, "erl\r"], typed
+  refute(console.any? { |point| %w[menu system-shell restarted-menu restarted-system-shell].include?(point.fetch(:name)) })
+end
+
   # erx:i()'s processes listing is an ordinary listing, which has no continuation: it is its
   # first page, marked [partial] when the page's 1,000 entries or inspect_reply_max cut it
   # (docs/design-live.md, "The inspect service" and "Bounds"). A production boot's processes pass
   # inspect_reply_max, so the header may end in [partial]; an empty listing and a listing
   # that failed whole still fail.
   def test_the_processes_listing_is_its_first_page_whole_or_cut
-    point = Erx::ProductionImage::Run.console_checkpoints(machine: DEVELOPMENT).find { |row| row.fetch(:name) == 'inspect-processes' }
+    point = Erx::ProductionImage::Run.console_checkpoints(machine: DEVELOPMENT, built: fake_built).find { |row| row.fetch(:name) == 'inspect-processes' }
     assert_match point.fetch(:pattern), "/processes  130 entries\r\n"
     assert_match point.fetch(:pattern), "/processes  423 entries [partial]\r\n"
     refute_match point.fetch(:pattern), "/processes  0 entries\r\n"
@@ -668,7 +688,7 @@ end
   # output still counts when each log line among it is whole; a lost byte still fails.
   def test_the_long_output_counts_with_log_lines_among_it
     long = Erx::ProductionImage::Run::CONSOLE_LONG_BYTES
-    point = Erx::ProductionImage::Run.console_checkpoints(machine: DEVELOPMENT).find { |row| row.fetch(:name) == 'long-output' }
+    point = Erx::ProductionImage::Run.console_checkpoints(machine: DEVELOPMENT, built: fake_built).find { |row| row.fetch(:name) == 'long-output' }
     kernel = "#22 15.032306 debug space 7: erx: erts: 1 schedulers and 1 dirty CPU schedulers hold executor slots\r\n"
     domain = "12.175759 warning domain 4 principal 2 system: erx_starter: rc.conf cannot be read (failure 2): eio\r\n"
     Dir.mktmpdir('erx-long-output-') do |directory|
@@ -691,7 +711,7 @@ end
     run = Erx::ProductionImage::Run
     trace_in = "    0.389727374 erts in pid=<4.158.0> domain=4 mfa=prim_eval:receive/2 [runtime]\r\n"
     redraw = "(system@erxos)3> #{"\b" * 17}\e[J"
-    verify = run.trace_checkpoints(machine: DEVELOPMENT, cpus: 4).find { |point| point.fetch(:name) == 'trace-workload-in' }.fetch(:verify)
+    verify = run.trace_checkpoints(machine: DEVELOPMENT, cpus: 4, built: fake_built).find { |point| point.fetch(:name) == 'trace-workload-in' }.fetch(:verify)
     verify.call(redraw + trace_in)
     ['<0.158.0>', '<5.158.0>'].each do |pid|
       assert_raises(Erx::Error) { verify.call(redraw + trace_in.sub('<4.158.0>', pid)) }
@@ -714,7 +734,7 @@ end
     end
     one_cpu = serial.sub('{kernel_trace,true,true,0,true,4}', '{kernel_trace,true,true,0,true,1}').gsub(' cpu=1 ', ' cpu=0 ')
     assert_equal [], run.trace_problems(one_cpu, cpus: 1)
-    verify = run.trace_checkpoints(machine: DEVELOPMENT, cpus: 4).find { |point| point.fetch(:name) == 'kernel-trace' }.fetch(:verify)
+    verify = run.trace_checkpoints(machine: DEVELOPMENT, cpus: 4, built: fake_built).find { |point| point.fetch(:name) == 'kernel-trace' }.fetch(:verify)
     verify.call("3> {kernel_trace,true,true,0,true,4}\r\n")
     assert_raises(Erx::Error) { verify.call("3> KR=lists:append([...]),{kernel_trace,true,true,0,true,4}.\r\n") }
   end
@@ -726,7 +746,7 @@ end
   # refused.
   def test_the_kernel_records_boot_reads_each_collector_and_holds_the_summary_to_the_table
     run = Erx::ProductionImage::Run
-    points = run.kernel_record_checkpoints(cpus: 4, machine: DEVELOPMENT)
+    points = run.kernel_record_checkpoints(cpus: 4, machine: DEVELOPMENT, built: fake_built)
     typed = points.filter_map { |point| point[:type] }.drop_while { |line| line != "erl\r" }
     calls = %w[machine cpus group budget threads].map { |call| run.kernel_record_line_typed(call) }
     assert_equal %(io:format("~w~n",[erx_kernel_records:group(erx_kernel_records:system_domain())]).\r), calls[2]
@@ -1437,7 +1457,7 @@ end
       archive = File.join(directory, 'image.pack')
       File.open(archive, 'wb') { |file| file.truncate(LOGGED_ARCHIVE) }
       built = FakeArchiveBuilt.new(build_id: 'aa', index_hash: 'bb', flags: 1, test_code: false, archive: archive,
-                                   report: { 'manifest' => { 'dma_memory' => LOGGED_DMA_MEMORY, 'boot_pin_rows' => 0 },
+                                   report: { 'manifest' => { 'dma_memory' => LOGGED_DMA_MEMORY, 'boot_pin_rows' => 0, 'root_session' => true },
                                              'archive_room' => { 'loaded_bytes' => LOGGED_LOADED } })
       points = Erx::ProductionImage::Run.checkpoints(built, root: ROOT, watchdog: '1,30,600', cpus: 1,
                                                      manifest_source: PLATFORM.manifest_source(ROOT),

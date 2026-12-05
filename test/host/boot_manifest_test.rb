@@ -751,6 +751,15 @@ end
   # packer's report counts the same rows, which the boot's checkpoint expects
   # (ProductionImage::Run.onboard_pins_points), so a record whose UART0 sits in a unit the
   # manifest does not place gives no row of UART0's to either.
+  # The packer reports whether the console logs root in at boot, from which the QEMU
+  # suites take a boot's first shell (ProductionImage::Run.first_shell): the development
+  # manifest's session template for the system principal gives root a session, and the
+  # same source without its templates (Manifest::Edit.without_sessions) gives none.
+  def test_the_report_says_whether_root_has_a_session_at_boot
+    assert admission.report.fetch('root_session')
+    refute admission(Erx::Manifest::Edit.without_sessions(@source)).report.fetch('root_session')
+  end
+
   def test_the_root_takes_only_the_held_controller_s_rows
     pi = admission(pi_source, platform: 'raspi4b')
     assert_equal 10, pi.report.fetch('boot_pin_rows')

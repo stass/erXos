@@ -13,7 +13,7 @@ class SessionDomainTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   # The manifest the session_domain cell boots, QEMU virt's development one.
   DEVELOPMENT_SOURCE = Erx::Platform.development(ROOT).manifest_source(ROOT).freeze
-  SHELL_POINTS = [{ name: 'release-shell', pattern: /x/n, seconds: 30 }].freeze
+  SHELL_POINTS = [Erx::ProductionImage::Run::RELEASE_SHELL].freeze
 
   def lines(range) = range.map { |number| Suite.burst_line(number) }.join
 
