@@ -19,6 +19,7 @@ require_relative '../lib/erx/fuzz_warm'
 module ErxQuotesFuzz
   ROOT = File.expand_path('../..', __dir__)
   TARGET = 'erx_quotes_fuzz'
+  SOURCE_GLOBS = %w[examples/dashboard/lib/erx_dashboard/{src,test}/*.erl].freeze
   DEADLINE_SECONDS = '300'
   # A price past the bound is shown (out_of_bounds, or bad_entries for a history's close), or one
   # past a float's range raises in price/1.
@@ -31,7 +32,7 @@ module ErxQuotesFuzz
   module_function
 
   def run(seed:)
-    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT)
+    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT, source_globs: SOURCE_GLOBS)
     passes = /^fuzz: \d+ rounds ok, \d+ bodies accepted, \d+ histories accepted$/
     Erx::FuzzSeed.prove(seeds: SEEDS, sources: closure.sources, passes: passes) do |planted|
       fuzz(closure, planted, seed: seed)

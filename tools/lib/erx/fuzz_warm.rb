@@ -67,12 +67,11 @@ module Erx
 
     # Where the tree's Erlang modules are: each application's sources and its erXos
     # layer (not erx_net's portable layer, which a standalone erx_net build takes),
-    # the shared test modules, the sources and tests of the examples' libraries (the
-    # dashboard's live quotes), the preloaded modules erXos adds to OTP (erx_*, which
+    # the shared test modules, the preloaded modules erXos adds to OTP (erx_*, which
     # stock's emulator lacks; OTP's own preloaded modules are the emulator's), and the
     # generated sources under build/gen.
     SOURCE_GLOBS = %w[erlang/apps/*/src/**/*.erl erlang/apps/*/erxos/*.erl test/erlang/*.erl
-                      examples/*/lib/*/{src,test}/*.erl otp/erts/preloaded/src/erx_*.erl].freeze
+                      otp/erts/preloaded/src/erx_*.erl].freeze
     # OTP's kernel headers (file.hrl), on the path of the preloaded modules as
     # otp/erts/preloaded/src/Makefile's KERNEL_INCLUDE puts them.
     KERNEL_INCLUDE = 'otp/lib/kernel/include'
@@ -82,10 +81,12 @@ module Erx
     # made with Erx::Generated.ensure; stand_ins: paths relative to root that replace
     # the tree's module of the same name, as a host build of a NIF module does; extra:
     # names of the tree's modules the target reaches only by a call whose module is a
-    # variable (a backend in a map, M:F(A)), which no compiled file names as a callee.
-    def closure(target:, root:, stand_ins: [], extra: [])
+    # variable (a backend in a map, M:F(A)), which no compiled file names as a callee;
+    # source_globs: globs relative to root of further sources the target's own module
+    # names (the build's tools never name an example, so its driver does).
+    def closure(target:, root:, stand_ins: [], extra: [], source_globs: [])
       root = File.expand_path(root)
-      index = source_index(root).merge(stand_ins.to_h { |path| [File.basename(path, '.erl'), File.join(root, path)] })
+      index = source_index(root, source_globs).merge(stand_ins.to_h { |path| [File.basename(path, '.erl'), File.join(root, path)] })
                                 .except(File.basename(SOURCE, '.erl'))
       missing = [target, *extra].reject { |name| index.key?(name) }
       raise Error, "fuzz target #{target}: no module named #{missing.join(', ')} in the tree" unless missing.empty?
@@ -121,11 +122,11 @@ module Erx
       output.lines.map(&:chomp).uniq
     end
 
-    # Module name to source, over SOURCE_GLOBS and build/gen; a name two sources
-    # define is refused, since the closure could not tell which one a call means.
-    def source_index(root)
+    # Module name to source, over SOURCE_GLOBS, source_globs and build/gen; a name two
+    # sources define is refused, since the closure could not tell which one a call means.
+    def source_index(root, source_globs)
       generated = File.join(root, Generated::OUTPUT)
-      paths = SOURCE_GLOBS.flat_map { |glob| Dir.glob(glob, base: root).map { File.join(root, _1) } } +
+      paths = (SOURCE_GLOBS + source_globs).flat_map { |glob| Dir.glob(glob, base: root).map { File.join(root, _1) } } +
               Dir.glob('**/*.erl', base: generated).map { File.join(generated, _1) }
       by_name = paths.group_by { |path| File.basename(path, '.erl') }
       twice = by_name.select { |_name, defining| defining.size > 1 }
