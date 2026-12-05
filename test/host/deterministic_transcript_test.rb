@@ -4,6 +4,7 @@
 
 require 'minitest/autorun'
 require_relative '../../tools/lib/erx/deterministic_transcript'
+require_relative '../../tools/lib/erx/production_image'
 
 # The comparison of two deterministic-mode transcripts. The boots themselves are the QEMU
 # gate's production_image suite, and the QEMU plan that runs them is qemu_test.rb's.
@@ -24,6 +25,17 @@ class DeterministicTranscriptTest < Minitest::Test
 
   def test_the_same_transcript_compares_equal
     assert_equal 5, Erx::DeterministicTranscript.compare(BOOT, BOOT.dup)
+  end
+
+  # A boot whose manifest gives root no session ends its span at the rescue's system shell,
+  # the first shell its checkpoints name (ProductionImage::Run.first_shell).
+  def test_the_span_ends_at_the_boot_s_own_first_shell
+    rescued = BOOT.sub("rc: the command shell; exit ends it\r\n",
+                       "erx_console: the login session did not start: no_template\r\n" \
+                       "rc: the command shell; erl starts the Erlang shell\r\n")
+    shell = Erx::ProductionImage::Run.first_shell(root_session: false).last.fetch(:pattern)
+    assert_equal 6, Erx::DeterministicTranscript.compare(rescued, rescued.dup, shell: shell)
+    assert_raises(Erx::Error) { Erx::DeterministicTranscript.compare(rescued, rescued.dup) }
   end
 
   def test_one_changed_byte_fails_with_its_line

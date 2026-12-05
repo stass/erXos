@@ -1102,7 +1102,7 @@ module Erx
         return [*before, shell.merge(type: ERL_LINE).freeze] if shell.fetch(:pattern) == pattern.call(COMMAND_SHELL_BANNER)
 
         [*before, shell.merge(type: CTRL_G).freeze,
-         { name: names.fetch(:menu), pattern: pattern.call('erx_console: Ctrl-G menu'), seconds: 30, type: 's' }.freeze,
+         { name: names.fetch(:menu), pattern: pattern.call(MENU_TITLE), seconds: 30, type: 's' }.freeze,
          { name: names.fetch(:system), pattern: pattern.call(COMMAND_SHELL_BANNER), seconds: 60, type: ERL_LINE }.freeze]
       end
 
@@ -1144,7 +1144,8 @@ module Erx
       # checkpoint is armed after the menu's title, so the close it sees is the one Esc causes.
       CTRL_G = "\a"
       ESC = "\e"
-      CTRL_G_MENU = /\Aerx_console: Ctrl-G menu\r*\n\z/n
+      MENU_TITLE = 'erx_console: Ctrl-G menu'
+      CTRL_G_MENU = line_pattern(MENU_TITLE)
       MENU_LEFT = /#{ConsoleLines::CLOSE.source}\r*\n\z/n
       ERLANG_SHELL = { name: 'erlang-shell', pattern: ConsoleLines::ERLANG_BANNER, seconds: 60 }.freeze
       # The Erlang shell's prompt, `N> ` or `(node)N> `, at the start of a line if it
@@ -1937,9 +1938,9 @@ module Erx
         end
       end
 
-      # Two boots in deterministic mode, to root's session's command shell, whose transcripts
-      # must be the same byte for byte (DeterministicTranscript); the recipe is one CPU under
-      # TCG. The cell carries how many lines the two agreed on.
+      # Two boots in deterministic mode, to the boot's first shell (Run.first_shell), whose
+      # transcripts must be the same byte for byte up to its line (DeterministicTranscript);
+      # the recipe is one CPU under TCG. The cell carries how many lines the two agreed on.
       def deterministic(built)
         points = production_checkpoints(built, watchdog: 'off', cpus: 1, extra_arguments: DETERMINISTIC_LINE.scan('erx.arg=').size,
                                                 entropy: :counter)
@@ -1947,7 +1948,7 @@ module Erx
           report = boot('tcg', 1, built, memory_mib: @machine.memory_mib, machine_end: false, command_line: DETERMINISTIC_LINE, points: points)
           File.binread(report.fetch('serial_log'))
         end
-        { lines: DeterministicTranscript.compare(first, second) }.freeze
+        { lines: DeterministicTranscript.compare(first, second, shell: points.last.fetch(:pattern)) }.freeze
       end
 
       # The pet at work: the machine outlives its deadlines, and once erx_watchdog stops being
