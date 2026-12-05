@@ -177,8 +177,12 @@ the_pick_is_the_highest_priority_then_the_strongest_and_never_held_test() ->
     ?assertMatch(#{pick := #{bss := Weak}, verdicts := [_, {_, {held, bss, 10000}}, _]},
                  erx_wifi_choose:choose(View#{memory := Held})),
     ?assertMatch(#{pick := none}, erx_wifi_choose:choose(View#{want := none})),
+    #{pick := Joined} = erx_wifi_choose:choose(View),
     ?assertMatch(#{pick := #{bss := Weak}, verdicts := [_, {_, joined}, _]},
-                 erx_wifi_choose:choose(View#{joined := <<2:48>>})).
+                 erx_wifi_choose:choose(View#{joined := Joined})),
+    %% Joined under another AKM, the BSS is no longer the join's: it is a candidate again.
+    ?assertMatch(#{verdicts := [_, {_, {candidate, _, _}}, _]},
+                 erx_wifi_choose:choose(View#{joined := Joined#{akm := sae}})).
 
 %% Generated views: a few SSIDs, BSSs of every security, every `want`, names
 %% unavailable or listing random secrets and marks, the station's marks, and a

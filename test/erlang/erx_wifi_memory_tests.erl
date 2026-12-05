@@ -69,6 +69,14 @@ the_ctl_names_command_ends_every_secret_hold_test() ->
     ?assertMatch({bss, _}, erx_wifi_memory:held(M, {?A, ?SSID}, 0)),
     ?assertMatch({bss, _}, erx_wifi_memory:held(fails(M, secret, ?A, [0]), {?A, ?SSID}, 0)).
 
+the_ctl_ssid_command_ends_the_network_holds_only_test() ->
+    Held = fails(fails(erx_wifi_memory:new(), secret, ?A, [0, 0, 0]), bss, ?B, [0]),
+    Other = erx_wifi_memory:fail(Held, {bss, <<9:48>>, <<"cafe">>}, 0),
+    M = erx_wifi_memory:forget(Other, ?SSID, [?A]),
+    ?assertEqual(none, erx_wifi_memory:held(M, {?A, ?SSID}, 0)),
+    ?assertEqual({bss, 10 * ?S}, erx_wifi_memory:held(M, {?B, ?SSID}, 0)),
+    ?assertEqual({bss, 10 * ?S}, erx_wifi_memory:held(M, {<<9:48>>, <<"cafe">>}, 0)).
+
 at_most_32_bss_records_dropping_the_one_whose_hold_ends_first_test() ->
     Bssids = [<<2, 0, 0, 0, 0, N>> || N <- lists:seq(1, 33)],
     M = lists:foldl(fun({N, Bssid}, Acc) -> erx_wifi_memory:fail(Acc, {bss, Bssid, ?SSID}, N) end,
