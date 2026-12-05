@@ -2245,19 +2245,24 @@ wpa_supplicant's format:
 * global `country=CC`; `ctrl_interface`, `ctrl_interface_group` and
   `update_config`, which configure wpa_supplicant's own control socket
   and are taken and ignored;
-* `network={ ... }` blocks with `ssid` (a quoted string or hexadecimal,
-  1 to 32 bytes), `scan_ssid`, `key_mgmt` (`NONE`, `WPA-PSK`,
+* `network={ ... }` blocks with `ssid` (a quoted string of printable
+  ASCII other than `"` and `\`, or hexadecimal, 1 to 32 bytes; no escape
+  is read, so no file means one SSID here and another to wpa_supplicant),
+  `scan_ssid`, `key_mgmt` (`NONE`, `WPA-PSK`,
   `WPA-PSK-SHA256` and `SAE`, a space-separated list), `ieee80211w` (0,
   1 or 2) and `priority`; a block whose `key_mgmt` allows `SAE` with
   `ieee80211w=0` is refused, since SAE never joins without PMF, and so
   is one whose `key_mgmt` names `NONE` beside another AKM, since a
   block is open or protected and an open AKM beside a protected one
   would let an impostor without protection be admitted
-  ([Choosing a network](#choosing-a-network)).
+  ([Choosing a network](#choosing-a-network)), and one that names
+  `NONE` with `ieee80211w` 1 or 2, protection no open network gives.
 
 **The default block.** A key a block leaves out has the default block's
 value: `key_mgmt=WPA-PSK WPA-PSK-SHA256 SAE`, `ieee80211w=1`,
-`priority=0` and `scan_ssid=0`. A network known only by its secret has
+`priority=0` and `scan_ssid=0`, except that an open block's
+`ieee80211w` is 0, as `want` `{open, SSID}`'s block has. A network
+known only by its secret has
 that block. wpa_supplicant's own defaults are `WPA-PSK WPA-EAP` and no
 PMF (`wpa_supplicant.conf:1107, 1109-1110`); under those a network
 given a passphrase and nothing else could never join a WPA3 access
@@ -2270,7 +2275,8 @@ The file holds no secret. `psk`, `sae_password` and `sae_password_id`
 are refused with the reason `{config, Line, secret_in_file}`, and the log
 line says that a network's secret is given with `wlankey`
 ([Credentials](#credentials)). Any other key, a value outside its range
-or a malformed line refuses the whole file with its line number and key,
+or a malformed line refuses the whole file with its line number and key
+(`syntax` for a line without one, `too_large` past the limit below),
 at `/proc` and in the log, and the station keeps the configuration it
 had, none at its start: a key the station does not understand may
 narrow what a block allows, so reading past it would read the file

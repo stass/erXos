@@ -425,8 +425,8 @@ the key method, the two addresses and the two nonces, and gets back
 the three keys. Only the administrator's facet can add, replace or
 forget a network. Nor does `wpa_supplicant.conf` hold a password: the
 station refuses a file with `psk` or `sae_password` in it. The
-request module is built; the holder, `wlankey`, the facets and the
-configuration reader are designed and not built.
+request module and the configuration reader are built; the holder,
+`wlankey` and the facets are designed and not built.
 
 ### 18.3.2 The four-way handshake, and each key installed once
 
