@@ -537,7 +537,7 @@ Eshell V17.1.1 (type help(). for help)
   the radio's state and counters, and `/proc/wifi/scan` shows each network with
   its verdict. A scan on the board finds 37 to 38 networks on 2.4 and 5 GHz in
   3.7 to 4.6 seconds, and a second country code takes effect.
-  The chip joins an open network at boot from `/etc/wifi/wpa_supplicant.conf`,
+  The station joins an open network at boot from `/etc/wifi/wpa_supplicant.conf`,
   and joins again after the station leaves it and after the Wi-Fi domain is
   killed. On the board this was tried on one open guest network: the
   station joins and gets an address by DHCP, and the access point answers

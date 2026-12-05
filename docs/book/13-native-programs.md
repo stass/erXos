@@ -256,11 +256,13 @@ with `EPERM`, and a child can do only what its starter handed it
 Capabilities carry authority, never the kind of program, so `xargs
 kill` works exactly when the program holds the right to signal.
 
-A program starting programs is designed and not built: the handler
-serves no start request. A program's image is always `bin/NAME` of the
-session's release, in the boot image, which no program can write. So a
-program never runs a file it could rewrite, because there is no other
-source of code.
+A program starts a program with `posix_spawn`: the handler resolves the
+path through the program's table and starts the program of the
+session's `/bin` that it names, an Erlang command answering `ENOEXEC`
+and a file without its execute bit `EACCES`. A program's image is always
+a program of the session's release, in the boot image, which no program
+can write. So a program never runs a file it could rewrite, because
+there is no other source of code.
 
 In the design a program may also run an executable file, reached
 through a **file grant**, an authority over part of a file tree handed
@@ -552,24 +554,25 @@ fault, whatever `sigaction` recorded.
 ### 13.6.2 `kill` reaches only the program itself
 
 A program's `kill` is a request to its handler, and the handler
-decides whom it reaches. In the design the targets are the program's
-children, itself, and the processes of a **`signal` right**, an
-authority to signal a set of processes that a starter may hand on. A
-program holds no such right and has no children, so it reaches itself
-alone. Every other target answers `ESRCH`, whether or not it exists,
+decides whom it reaches. The targets are the program's children,
+itself, and the processes of a **`signal` right**, an authority to
+signal a set of processes that a starter may hand on. A program holds
+no such right, so it reaches itself and the children it started. Every
+other target answers `ESRCH`, whether or not it exists,
 so a `kill` tells a program nothing about processes beyond its reach.
 `liberx` answers two targets without asking: a `pid` of 0 or less,
 which names a process group, fails with `ENOSYS`, and process 1 with
 `ESRCH`.
 
-Aimed at itself, `kill` acts only for `SIGKILL`:
-it stops the program and answers 0. A stop or continue signal belongs
-to the session's job control and fails with `EPERM`. Every other
-signal fails with `ENOSYS`: the protocol has no report that carries a
-signal into a program, and a `kill` that answered 0 must have
-signaled. `kill(pid, 0)`, which asks whether a `kill` would reach,
-answers 0 for the program itself. All of this is Built
-(`erx_prog_handler_core.erl`).
+`SIGKILL` stops the target and answers 0. Any other signal reaches the
+target as a signal report, and the target takes its default action or
+ignores it as it set; a program that signals itself takes the signal
+before its `kill` returns. A stop or continue signal belongs to the
+session's job control and fails with `EPERM`. `kill(pid, 0)`, which
+asks whether a `kill` would reach, answers 0 for a target that a `kill`
+would reach. A parent learns of a child's end from its exit report and
+takes it with `wait4` or `waitid`; after that its `kill` of the child
+answers `ESRCH`. All of this is Built (`erx_prog_handler_core.erl`).
 
 A process id alone does not let a program signal another program: on
 erXos a pid grants nothing, as an Erlang pid grants nothing
@@ -658,18 +661,18 @@ descriptors. Table 13.2 says which parts run.
 
 | Area | Built | Designed |
 | --- | --- | --- |
-| descriptors | pipes and files, `dup`, `poll`, 64-bit offsets (`pread`, `pwrite`, `lseek`, `fstat`), directory listings (`readdir`) | record locks, sockets |
-| processes | `exit` and its status; `kill` of itself with `SIGKILL`, and `kill(pid, 0)` of itself | `posix_spawn`, `wait`, `system` and `popen` through `rc` |
+| descriptors | pipes and files, `dup`, `poll`, 64-bit offsets (`pread`, `pwrite`, `lseek`, `fstat`), directory listings (`readdir`, `getdents64`) | record locks, sockets |
+| processes | `exit` and its status; `posix_spawn` and `posix_spawnp`, `wait4` and `waitid`; `kill` and `kill(pid, 0)` of itself and its children | `system` and `popen` through `rc` |
 | signals | `SIG_DFL`, `SIG_IGN`, `SIGPIPE`, faults as signals | handlers, masks, `sigwait` |
 | terminal | none: standard input from the terminal is at its end | `/dev/tty` with `termios` |
 
 *Table 13.2. The POSIX-lite personality. The personality as a whole is
 designed and not built ([the top-level README, Current status](../../README.md#current-status)).*
 
-Some designed rows exist in part: `liberx` holds the spawn planner, a
+`posix_spawn` is built in two halves: `liberx` holds the spawn planner, a
 pure function from what `posix_spawn` was asked for to the request it
-would send (`liberx/program/spawn_plan.c`), but no handler serves the
-request.
+sends (`liberx/program/spawn_plan.c`), and the program's handler plans
+and serves the request.
 
 ### 13.7.2 Why `posix_spawn`, not `fork`
 
@@ -773,7 +776,7 @@ one anchor, and its one way out is a channel to its handler, which
 checks every request against the program's own table. Pipes are rings
 in user space, one per writer; the session's pipe server records every
 end, so end of stream follows from its records. A program cannot catch
-a signal, and its `kill` reaches only itself.
+a signal, and its `kill` reaches only itself and its children.
 
 ## Where to read next
 
