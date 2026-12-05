@@ -17,9 +17,15 @@ A path call made while persistent_term names a process under
 {erx_prim_file_stand_in, hold} is withheld instead, as a server that has not
 answered yet: that process is sent `{held, Call, Caller}` and the call
 answers what a `{release, Answer}` to the caller brings.
+An open of a host file answers the place and mount points below it that
+persistent_term holds under {erx_prim_file_stand_in, below}, none by default,
+and the file read whole as a directory of the release, erx_dirents/1,
+answers the entries persistent_term holds under {erx_prim_file_stand_in,
+dirents} with the test's pid, `{Test, Entries}`, and tells the test
+`erx_dirents_read` each time.
 """.
 
--export([erx_mounts/0, erx_open_at/5, erx_call_at/3]).
+-export([erx_mounts/0, erx_open_at/5, erx_dirents/1, erx_call_at/3]).
 
 erx_mounts() ->
     persistent_term:get({erx_file_description, table},
@@ -30,11 +36,16 @@ erx_open_at(Path, _Flags, _Mode, Table, _Cwd) ->
         Host when is_list(Host) ->
             %% As prim_file answers an open: the file and the mount points below it.
             {ok, File} = file:open(Host, [read, write, binary, raw]),
-            {ok, File, []};
+            {ok, File, persistent_term:get({?MODULE, below}, {[], []})};
         undefined ->
             tell({open, Path, Table}),
             {error, enoent}
     end.
+
+erx_dirents(_File) ->
+    {Test, Entries} = persistent_term:get({?MODULE, dirents}),
+    Test ! erx_dirents_read,
+    {ok, Entries}.
 
 erx_call_at(Call, Table, _Cwd) ->
     case persistent_term:get({?MODULE, hold}, undefined) of

@@ -19,11 +19,14 @@
  * are all directories, the names leading to the mount points below it, the
  * session's /dev among them, and (step 6) hold argv[3] once.  Step 7 lists
  * argv[4], a directory of the release, which holds the regular file argv[5]
- * once.  It ends with 0, or with the number of the first step that does not
- * agree.
+ * once, and step 8 lists it again: every entry's d_ino is its own and not 0,
+ * and argv[5]'s is the st_ino a stat of it gives.  It ends with 0, or with
+ * the number of the first step that does not agree.
  */
 
 #define _DEFAULT_SOURCE
+
+#include <sys/stat.h>
 
 #include <dirent.h>
 #include <stdio.h>
@@ -31,6 +34,38 @@
 #include <string.h>
 
 int main(int, char **);
+
+/*
+ * Whether the directory path lists every entry with a d_ino of its own, not 0,
+ * and name with the st_ino a stat of it gives; a listing of more than
+ * INODES_MAX entries does not agree.
+ */
+static int
+inodes_agree(const char *path, const char *name)
+{
+	enum { INODES_MAX = 1024 };
+	static ino_t seen[INODES_MAX];
+	char file[256];
+	struct stat st;
+	struct dirent *e;
+	int count = 0, distinct = 1, named = 0;
+	DIR *dir;
+
+	if (snprintf(file, sizeof(file), "%s/%s", path, name) >= (int)sizeof(file) ||
+	    stat(file, &st) != 0 || (dir = opendir(path)) == NULL)
+		return (0);
+	while (distinct && (e = readdir(dir)) != NULL) {
+		distinct = count < INODES_MAX && e->d_ino != 0;
+		for (int i = 0; distinct && i < count; i++)
+			distinct = seen[i] != e->d_ino;
+		if (distinct)
+			seen[count++] = e->d_ino;
+		if (strcmp(e->d_name, name) == 0)
+			named = e->d_ino == st.st_ino;
+	}
+	(void)closedir(dir);
+	return (distinct && named);
+}
 
 /* The entries of dir from its position on, each name's count added to seen[] by its index in names[]. */
 static int
@@ -106,5 +141,7 @@ main(int argc, char **argv)
 	    listed(dir, release_names, release_types, release_seen, 1, NULL) < 1 || release_seen[0] != 1)
 		return (7);
 	(void)closedir(dir);
+	if (!inodes_agree(argv[4], argv[5]))
+		return (8);
 	return (0);
 }

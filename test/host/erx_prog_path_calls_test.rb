@@ -41,10 +41,9 @@ class ErxProgPathCallsTest < Minitest::Test
   # the entry after its offset, a page whose offsets run one ahead, and a mount entry
   # whose qid path is 0, as when the table held no qid for it.
   LISTING_FAULTS = {
-    'a skipped entry' => [LISTING, 'lists:nthtail(min(Offset, length(Entries)), Entries)',
-                          'lists:nthtail(min(Offset + 1, length(Entries)), Entries)'],
-    'a wrong next offset' => [LISTING, 'lists:enumerate(Offset + 1, After)', 'lists:enumerate(Offset + 2, After)'],
-    'a mount qid of 0' => [DESCRIPTION, '{Name, {?ERX_P9_QTDIR, 0, inode(', '{Name, {?ERX_P9_QTDIR, 0, 0 * inode(']
+    'a skipped entry' => [LISTING, 'taken(Offset + 1, Count, Size,', 'taken(Offset + 2, Count, Size,'],
+    'a wrong next offset' => [LISTING, '[{Qid, I, Type, Name} || I <- taken(', '[{Qid, I + 1, Type, Name} || I <- taken('],
+    'a mount qid of 0' => [DESCRIPTION, '{Name, {?ERX_P9_QTDIR, 0, stat_inode(', '{Name, {?ERX_P9_QTDIR, 0, 0 * stat_inode(']
   }.freeze
   IMAGE_CASE = 'an_image_directory_lists_as_its_reader_does_test'
 

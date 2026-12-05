@@ -53,12 +53,14 @@
 /*
  * An open file or directory of the release. file indexes release_fs.files only when
  * kind is ERX_RELEASE_FS_FILE: a directory, opened with [directory], indexes no file,
- * an empty directory's entry included, and every read of it is EISDIR.
+ * an empty directory's entry included, and every read of it is EISDIR. inode is the
+ * one erx_release_fs_inode answers for the path opened.
  */
 typedef struct erx_efile {
 	efile_data_t		common;
 	erx_release_fs_kind_t	kind;
 	uint32_t		file;
+	uint32_t		inode;
 	Sint64			position;
 } erx_efile_t;
 
@@ -83,7 +85,8 @@ static posix_errno_t erx_write_refusal(const efile_path_t *, enum efile_modes_t)
 static Sint64 erx_copy_out(erx_efile_t *, Sint64, SysIOVec *, int);
 static uint64_t erx_handle_size(const erx_efile_t *);
 static posix_errno_t erx_check_file(uint32_t);
-static void erx_fill_info(const erx_release_fs_file_t *, efile_fileinfo_t *);
+static void erx_fill_info(const erx_release_fs_file_t *, uint32_t,
+    efile_fileinfo_t *);
 
 /*
  * The table of names, read once from the one reader of the index. A table that
@@ -385,6 +388,7 @@ efile_open(const efile_path_t *path, enum efile_modes_t modes,
 	handle = (erx_efile_t *)enif_alloc_resource(nif_type, sizeof(*handle));
 	handle->kind = kind;
 	handle->file = kind == ERX_RELEASE_FS_FILE ? file : 0;
+	handle->inode = erx_release_fs_inode(&release_fs, path->bytes, path->length);
 	handle->position = 0;
 	EFILE_INIT_RESOURCE(&handle->common, modes);
 	*d = &handle->common;
@@ -567,13 +571,16 @@ efile_truncate(efile_data_t *d)
 }
 
 /*
- * The information of a file of the release, entry, or of a directory, NULL. An archive
- * records no owner, group or time, and a build is reproducible.
+ * The information of a file of the release, entry, or of a directory, NULL, whose
+ * inode erx_release_fs_inode answered. An archive records no owner, group or time,
+ * and a build is reproducible.
  */
 static void
-erx_fill_info(const erx_release_fs_file_t *entry, efile_fileinfo_t *result)
+erx_fill_info(const erx_release_fs_file_t *entry, uint32_t inode,
+    efile_fileinfo_t *result)
 {
 	sys_memzero(result, sizeof(*result));
+	result->inode = inode;
 	result->size = entry != NULL ? (Sint64)entry->size : 0;
 	result->type = entry != NULL ? EFILE_FILETYPE_REGULAR : EFILE_FILETYPE_DIRECTORY;
 	result->mode = entry == NULL ? ERX_DIRECTORY_MODE : entry->program ? ERX_PROGRAM_MODE : ERX_FILE_MODE;
@@ -592,7 +599,8 @@ efile_read_info(const efile_path_t *path, int follow_links, efile_fileinfo_t *re
 	error = erx_find_existing(path, &kind, &file);
 	if (error != 0)
 		return (error);
-	erx_fill_info(kind == ERX_RELEASE_FS_FILE ? &release_fs.files[file] : NULL, result);
+	erx_fill_info(kind == ERX_RELEASE_FS_FILE ? &release_fs.files[file] : NULL,
+	    erx_release_fs_inode(&release_fs, path->bytes, path->length), result);
 	return (0);
 }
 
@@ -601,7 +609,8 @@ efile_read_handle_info(efile_data_t *d, efile_fileinfo_t *result)
 {
 	erx_efile_t *handle = (erx_efile_t *)d;
 
-	erx_fill_info(handle->kind == ERX_RELEASE_FS_FILE ? &release_fs.files[handle->file] : NULL, result);
+	erx_fill_info(handle->kind == ERX_RELEASE_FS_FILE ? &release_fs.files[handle->file] : NULL,
+	    handle->inode, result);
 	return (0);
 }
 

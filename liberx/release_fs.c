@@ -131,6 +131,22 @@ erx_release_fs_lookup(const erx_release_fs_t *fs, const uint8_t *names,
 }
 
 uint32_t
+erx_release_fs_inode(const erx_release_fs_t *fs, const uint8_t *names,
+    size_t length)
+{
+	uint32_t first, depth;
+
+	if (!erx_release_fs_find(fs, names, length, &first))
+		first = erx_release_fs_first_at(fs, names, length, length > 0);
+	depth = length > 0 ? 1 : 0;
+	for (size_t index = 0; index < length; index++) {
+		if (names[index] == '/')
+			depth++;
+	}
+	return (first * (ERX_NS_NAMES_MAX + 1) + depth + 1);
+}
+
+uint32_t
 erx_release_fs_list_start(const erx_release_fs_t *fs, const uint8_t *names,
     size_t length)
 {
@@ -336,7 +352,7 @@ erx_release_fs_build(erx_release_fs_t *fs, const erx_release_fs_source_t *source
 		if (status == ERX_ERANGE)
 			break;
 		if (status == 0)
-			status = count == UINT32_MAX ? ERX_ELIMIT :
+			status = count == ERX_RELEASE_FS_FILES_MAX ? ERX_ELIMIT :
 			    erx_release_fs_append(source, &files, &paths, &used, count, entry);
 	}
 	if (status != ERX_ERANGE)

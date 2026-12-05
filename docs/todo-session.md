@@ -505,20 +505,16 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 ## Planned features
 
 * [Low] native programs' listings (`erx_file_description`, [design-programs.md](design-programs.md),
-  "Listing a directory"): an entry's `d_ino` is the `st_ino` a `stat` gives, and that is 0 for every
-  file of the release, which records no inode (`erx_fill_info`), for a name of the empty root that is
-  no mount point, and for a mount point whose grant has ended; a program that skips `d_ino` 0 as a
-  deleted entry, as FreeBSD's libc `readdir` does, misses them. Give the release's files and
-  directories, and the empty root's names, inode numbers that a `stat` and a listing both answer.
-* [Medium] native programs' listings (`erx_file_description`): each page of a release or EROFS
-  directory reads the whole directory again, so listing an untrusted image's directory of N entries
-  costs about N^2/100 entry decodes; and each page that reaches the mount entries stats every mount
-  point from its first on, with no deadline, so a pending or hung grant mounted below a directory
-  blocks its listing, and the description does not see its handler end meanwhile. Keep the entries
-  read once per open (the page shape is `erx_fs_node:listing/1`'s, which could move where both
-  applications reach it), stat only the mount entries that fit the page, and answer 0 for a pending
-  grant rather than waiting. A readdir of a regular file at a position of 2^62 or more answers the
-  end rather than `enotdir`.
+  "Listing a directory"): an entry's `d_ino` is the `st_ino` a `stat` gives, and that is 0 for a name
+  of the empty root that is no mount point, for a mount point whose grant has ended and for one whose
+  stat has not answered within the page's one-second deadline; a program that skips `d_ino` 0 as a
+  deleted entry, as FreeBSD's libc `readdir` does, misses them. Give the empty root's names inode
+  numbers that a `stat` and a listing both answer. A readdir of a regular file at a position of 2^62
+  or more answers the end rather than `enotdir`.
+* [Low] release and EROFS file identity (`erx_prim_file.c` `erx_fill_info`, `erx_erofs.erl`): both answer
+  `major_device` 0, so a release file and an EROFS file can share (`st_dev`, `st_ino`) and `cp`, `test -ef` or
+  fts's cycle check can take one for the other. Give the release and each mounted image a `st_dev` of its
+  own, as the namespace gives each remote tree.
 * [Low] login, user names ([design-login.md](design-login.md#operations)): move `erx_ident` into the `erx`
   application, its bound from `identifier_max`, so a front end's prompt checks a user name as the facet
   does; and bound the names of principals with a session template in the manifest check, since a

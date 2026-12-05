@@ -92,8 +92,9 @@ module Erx
 # * dirio runs test/guest/programs/dirio.c within /tmp and /tmp/dirio/m: it lists
 #   /tmp/dirio, whose m the mount point hides and lists after the server's entries, seeks
 #   back with telldir and seekdir, lists again after rewinddir, lists the empty root /,
-#   which holds tmp, and lists /bin, the release's, which holds dirio; m lists with the
-#   inode a stat of it gives, not 0, and it ends with 0.
+#   which holds tmp, and lists /bin, the release's, which holds dirio, each entry with an
+#   inode of its own that a stat of it gives; m lists with the inode a stat of it gives,
+#   not 0, and it ends with 0.
 # * spawn runs test/guest/programs/spawnio.c with the right to start commands: it starts
 #   itself by its absolute path, /bin/spawnio, with a file action that dup2s a pipe end, as
 #   a two-program pipeline, and as a child it kills, and waits for each; by posix_spawnp of

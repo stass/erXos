@@ -755,8 +755,8 @@ erx_named(Error, _Names) -> Error.
 %% on an EROFS image (design-programs.md, Listing a directory), the whole directory in
 %% its provider's order, without . and .., each its qid, its dirent type and its name:
 %% an image's as erx_erofs:dirents/2 answers them, the release's from its listing and
-%% each name's entry, a file or a directory, with a qid path of 0, the inode a stat on
-%% the release answers (design-runtime.md, the release file system).
+%% each name's entry, a file or a directory, with the inode a stat on the release
+%% answers as its qid path (design-runtime.md, the release file system).
 erx_dirents(#file_descriptor{module = erx_erofs_file} = Fd) ->
     erx_erofs_file:dirents(Fd);
 erx_dirents(#file_descriptor{module = ?MODULE} = Fd) ->
@@ -768,8 +768,8 @@ erx_dirents(#file_descriptor{module = ?MODULE} = Fd) ->
 
 erx_release_dirent(Names, Name) ->
     case read_info_nif(Names ++ [Name], 0) of
-        #file_info{type = directory} -> {{?ERX_P9_QTDIR, 0, 0}, ?ERX_P9_DT_DIR, Name};
-        #file_info{type = regular} -> {{0, 0, 0}, ?ERX_P9_DT_REG, Name};
+        #file_info{type = directory, inode = Inode} -> {{?ERX_P9_QTDIR, 0, Inode}, ?ERX_P9_DT_DIR, Name};
+        #file_info{type = regular, inode = Inode} -> {{0, 0, Inode}, ?ERX_P9_DT_REG, Name};
         _ -> {{0, 0, 0}, ?ERX_P9_DT_UNKNOWN, Name}
     end.
 

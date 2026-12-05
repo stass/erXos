@@ -19,7 +19,8 @@
  * names is the list's bytes, passed and stop erx_release_fs_walk's answer,
  * kind erx_release_fs_lookup's of the whole list as erx_release_fs_kind_t's
  * number, file the file's index or -1, and listing the directory's names
- * joined by `,`. An operand may be `-`, for empty.
+ * joined by `,`. `I` prints the inode of the list, a file or a directory
+ * of the table. An operand may be `-`, for empty.
  */
 
 #include <stdbool.h>
@@ -143,6 +144,11 @@ main(int argc, char **argv)
 			break;
 		case 'Q':
 			driver_answer();
+			break;
+		case 'I':
+			printf("%lu\n", (unsigned long)erx_release_fs_inode(
+			    &(erx_release_fs_t){ .files = files, .count = nfiles },
+			    names.bytes, names.length));
 			break;
 		case 'N':
 			fid = 0;

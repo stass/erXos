@@ -915,3 +915,73 @@ asked(Holder, Ask) when Holder =:= self() ->
 asked(Holder, Ask) ->
     Holder ! {ask, self(), Ask},
     receive {answered, Answer} -> Answer after 2000 -> timeout end.
+
+%% A release or image directory is read whole once for each open, however many
+%% pages its listing takes (docs/design-programs.md, "Listing a directory"): 100
+%% entries of 4-byte names in pages of 280 bytes, ten entries each, take eleven
+%% readdirs, the last the end, and one read of the directory.
+local_listing_reads_the_directory_once_test() ->
+    Names = [iolist_to_binary(io_lib:format("e~3..0B", [I])) || I <- lists:seq(1, 100)],
+    Entries = [{{0, 0, I}, ?ERX_P9_DT_REG, Name} || {I, Name} <- lists:enumerate(Names)],
+    listed_directory(Entries, {[<<"d">>], []},
+                     fun(Desc) ->
+                             Pages = paged(Desc, 280, []),
+                             ?assertEqual(10, length(Pages)),
+                             ?assertEqual(Names, [Name || Page <- Pages, {_, _, _, Name} <- dirents(Page)]),
+                             ?assertEqual(1, dirents_reads(0))
+                     end).
+
+%% A mount point whose server never answers its stat is listed all the same,
+%% once the stat's deadline passes, as a directory whose inode is 0, the one a
+%% stat that answers none gives; the listing does not wait on it, and the stat
+%% ends at the deadline.
+hung_mount_point_is_listed_with_inode_0_test() ->
+    listed_directory([], {[<<"d">>], [<<"m">>]},
+                     fun(Desc) ->
+                             withheld(fun() ->
+                                              erx_file_description:readdir(Desc, 9, 280),
+                                              Ended = monitor(process, held_runner()),
+                                              Answer = receive {erx_file_done, 9, A} -> A after 3000 -> timeout end,
+                                              ?assertEqual(killed, receive {'DOWN', Ended, process, _, Why} -> Why after 1000 -> timeout end),
+                                              ?assertMatch({ok, _}, Answer),
+                                              {ok, Page} = Answer,
+                                              ?assertEqual([{0, (1 bsl 62) + 1, ?ERX_P9_DT_DIR, <<"m">>}], dirents(Page)),
+                                              ?assertEqual(eof, asked(self(), fun(S) -> erx_file_description:readdir(Desc, S, 280) end))
+                                      end)
+                     end).
+
+%% Case with an open description of a release or image directory listing Entries,
+%% with Below the directory's place and the mount points below it.
+listed_directory(Entries, Below, Case) ->
+    Host = filename:join(os:getenv("TMPDIR", "/tmp"), "erx_listed_directory_" ++ os:getpid()),
+    ok = file:write_file(Host, <<>>),
+    persistent_term:put({erx_prim_file_stand_in, file}, Host),
+    persistent_term:put({erx_prim_file_stand_in, below}, Below),
+    persistent_term:put({erx_prim_file_stand_in, dirents}, {self(), Entries}),
+    try
+        Desc = erx_file_description:open(1, <<"/d">>, 0, none, [], []),
+        {ok, Desc} = receive {erx_file_opened, 1, Opened} -> Opened after 1000 -> timeout end,
+        Case(Desc),
+        ok = asked(self(), fun(S) -> erx_file_description:clunk(Desc, S) end)
+    after
+        [persistent_term:erase({erx_prim_file_stand_in, Key}) || Key <- [file, below, dirents]],
+        file:delete(Host)
+    end.
+
+%% The pages of a listing to its end.
+paged(Desc, Count, Pages) ->
+    case asked(self(), fun(S) -> erx_file_description:readdir(Desc, S, Count) end) of
+        {ok, Page} -> paged(Desc, Count, [Page | Pages]);
+        eof -> lists:reverse(Pages)
+    end.
+
+%% How many whole reads of a directory the stand-in was asked for.
+dirents_reads(N) ->
+    receive erx_dirents_read -> dirents_reads(N + 1) after 0 -> N end.
+
+%% A page's packed entries, each its qid path, its offset, its type and its name.
+dirents(<<_QType, _QVersion:32/little, QPath:64/little, Offset:64/little, Type, Size:16/little,
+          Name:Size/binary, Rest/binary>>) ->
+    [{QPath, Offset, Type, Name} | dirents(Rest)];
+dirents(<<>>) ->
+    [].

@@ -67,6 +67,14 @@ every open it held, and the last open's end closes the file.
 -include("generated/erx_abi.hrl").
 -include_lib("kernel/include/file.hrl").
 
+%% How long a page waits for the stats of the mount points it lists
+%% (docs/design-programs.md, "Listing a directory").
+-define(MOUNT_STAT_MS, 1000).
+%% The most entries a release or image directory's listing keeps, the most a
+%% tuple holds (MAX_ARITYVAL); a larger one, which only an image can hold, lists
+%% as eio rather than ending the description.
+-define(LISTING_MAX, 16#ffffff).
+
 -doc """
 The namespace a starter hands its program, before any narrowing: the
 runtime's mounts as they stand now (prim_file:erx_mounts/0). A facet's
@@ -215,25 +223,28 @@ init(Handler, Slot, Path, Flags, Mode, Table, Cwd) ->
     case prim_file:erx_open_at(Path, Flags, Mode, Table, Cwd) of
         {ok, empty_root, Below} ->
             Handler ! {erx_file_opened, Slot, {ok, self()}},
-            serve({empty_root, 0}, {Table, Below}, #{Handler => 1});
+            serve({empty_root, 0}, {Table, Below, unread}, #{Handler => 1});
         {ok, File, Below} ->
             Handler ! {erx_file_opened, Slot, {ok, self()}},
-            serve(File, {Table, Below}, #{Handler => 1});
+            serve(File, {Table, Below, unread}, #{Handler => 1});
         {error, Errno} ->
             Handler ! {erx_file_opened, Slot, {error, Errno}}
     end.
 
 %% Opens counts each holder's opens, every count at least 1. Dir is the
-%% program's table with the opened directory's place and the mount points
-%% below it, which a listing gives after its provider's entries.
+%% program's table, the opened directory's place with the mount points below
+%% it, which a listing gives after its provider's entries, and a release or
+%% image directory's entries as a tuple once a listing has read them, `unread`
+%% before: neither changes, so one read serves every page of the open, and
+%% the open holds the entries until its last close.
 serve(File, Dir, Opens) ->
     receive
         {request, From, Slot, clunk} ->
             clunked(File, Dir, Opens, From, Slot);
         {request, From, Slot, Request} ->
-            {Answer, Moved} = answer(Request, File, Dir),
+            {Answer, Moved, Listed} = answer(Request, File, Dir),
             From ! {erx_file_done, Slot, Answer},
-            serve(Moved, Dir, Opens);
+            serve(Moved, Listed, Opens);
         {share, Handler} ->
             link(Handler),
             serve(File, Dir, maps:update_with(Handler, fun(N) -> N + 1 end, 1, Opens));
@@ -243,10 +254,14 @@ serve(File, Dir, Opens) ->
 
 %% Answers Request from the listing, the empty root's own answers or the
 %% file's, and returns the file, its position moved by a readdir or by a
-%% seek of the empty root's.
-answer({readdir, Count}, File, Dir) -> listing(File, Dir, Count);
-answer(Request, {empty_root, _} = File, _Dir) -> empty_root(Request, File);
-answer(Request, File, _Dir) -> {served(Request, File), File}.
+%% seek of the empty root's, and Dir, with the entries a listing read.
+answer({readdir, Count}, File, Dir) ->
+    listing(File, Dir, Count);
+answer(Request, {empty_root, _} = File, Dir) ->
+    {Answer, Moved} = empty_root(Request, File),
+    {Answer, Moved, Dir};
+answer(Request, File, Dir) ->
+    {served(Request, File), File, Dir}.
 
 served({read, Count}, File) -> file:read(File, Count);
 served({write, Bytes}, File) -> file:write(File, Bytes);
@@ -313,52 +328,70 @@ empty_root({open_call, {ftruncate, _}}, File) -> {{error, einval}, File};
 empty_root({open_call, {fchmod, _}}, File) -> {{error, erofs}, File}.
 
 %% A page of the directory's listing at the description's position, of at most
-%% Count bytes, and the file with its position moved to the page's last entry
-%% (erx_prog_listing). Dir is the program's table and the directory's place and
-%% mount points, which erx_open_at/5 answered.
-listing({empty_root, Position} = File, {_, {_, Below}} = Dir, Count) ->
+%% Count bytes, the file with its position moved to the page's last entry
+%% (erx_prog_listing), and Dir with the entries the page read.
+listing({empty_root, Position} = File, {_, {_, Below}, _} = Dir, Count) ->
     listed(erx_prog_listing:start(Position, Count, {false, Below}), File, Dir, Count, 1);
-listing(File, {_, {_, Below}} = Dir, Count) ->
+listing(File, {_, {_, Below}, _} = Dir, Count) ->
     {ok, Position} = file:position(File, cur),
     listed(erx_prog_listing:start(Position, Count, {true, Below}), File, Dir, Count, 1).
 
-listed({ask, Offset}, File, {_, {_, Below}} = Dir, Count, Asked) ->
-    case provider_page(File, Offset, Count) of
-        {ok, Entries} ->
-            listed(erx_prog_listing:provider_page(Entries, Asked, Count, Below), File, Dir, Count, Asked + 1);
-        {error, _} = Error ->
-            {Error, File}
+listed({ask, Offset}, File, {_, {_, Below}, _} = Dir, Count, Asked) ->
+    case provider_page(File, Offset, Count, Dir) of
+        {{ok, Entries}, Listed} ->
+            listed(erx_prog_listing:provider_page(Entries, Asked, Count, Below), File, Listed, Count, Asked + 1);
+        {{error, _} = Error, Listed} ->
+            {Error, File, Listed}
     end;
-listed({mounts, First}, File, Dir, Count, Asked) ->
-    listed(erx_prog_listing:mount_page(First, Count, mount_qids(First, Dir)), File, Dir, Count, Asked);
-listed({page, Bytes, Last}, {empty_root, _}, _Below, _Count, _Asked) ->
-    {{ok, Bytes}, {empty_root, Last}};
-listed({page, Bytes, Last}, File, _Below, _Count, _Asked) ->
+listed({mounts, First, Names}, File, Dir, Count, Asked) ->
+    listed(erx_prog_listing:mount_page(First, Count, mount_qids(Names, Dir)), File, Dir, Count, Asked);
+listed({page, Bytes, Last}, {empty_root, _}, Dir, _Count, _Asked) ->
+    {{ok, Bytes}, {empty_root, Last}, Dir};
+listed({page, Bytes, Last}, File, Dir, _Count, _Asked) ->
     {ok, Last} = file:position(File, {bof, Last}),
-    {{ok, Bytes}, File};
-listed(eof, File, _Below, _Count, _Asked) ->
-    {eof, File};
-listed({error, _} = Error, File, _Below, _Count, _Asked) ->
-    {Error, File}.
+    {{ok, Bytes}, File, Dir};
+listed(eof, File, Dir, _Count, _Asked) ->
+    {eof, File, Dir};
+listed({error, _} = Error, File, Dir, _Count, _Asked) ->
+    {Error, File, Dir}.
 
-%% A provider's page from Offset: a grant's server answers a readdir, and the
-%% release's or an image's directory is read whole and paged as a server would.
-provider_page(#file_descriptor{module = erx_file_remote} = File, Offset, Count) ->
-    erx_file_remote:readdir(File, Offset, Count);
-provider_page(File, Offset, Count) ->
+%% A provider's page from Offset, and Dir: a grant's server answers a readdir,
+%% and the release's or an image's directory, read whole at the open's first
+%% page and kept in Dir, is paged as a server would.
+provider_page(#file_descriptor{module = erx_file_remote} = File, Offset, Count, Dir) ->
+    {erx_file_remote:readdir(File, Offset, Count), Dir};
+provider_page(File, Offset, Count, {Table, Below, unread} = Dir) ->
     case prim_file:erx_dirents(File) of
-        {ok, Entries} -> {ok, erx_prog_listing:local_page(Entries, Offset, Count)};
-        {error, _} = Error -> Error
+        {ok, Entries} when length(Entries) > ?LISTING_MAX -> {{error, eio}, Dir};
+        {ok, Entries} -> provider_page(File, Offset, Count, {Table, Below, list_to_tuple(Entries)});
+        {error, _} = Error -> {Error, Dir}
+    end;
+provider_page(_File, Offset, Count, {_, _, Entries} = Dir) ->
+    {{ok, erx_prog_listing:local_page(Entries, Offset, Count)}, Dir}.
+
+%% Each of Names, mount points below the directory, with the qid a stat of it
+%% over the program's table answers: its inode as the path, the st_ino a
+%% program's stat gives, or 0 where the stat answers none, fails, or has not
+%% answered MOUNT_STAT_MS after the page asked. The stats run at once, each in a
+%% process of its own, so a server that never answers delays the page by the
+%% deadline alone, and a stat still running then is ended.
+mount_qids(Names, {Table, {Place, _}, _}) ->
+    Deadline = erlang:monotonic_time(millisecond) + ?MOUNT_STAT_MS,
+    Stats = [{Name, stat_runner(path(Place ++ [Name]), Table)} || Name <- Names],
+    [{Name, {?ERX_P9_QTDIR, 0, stat_inode(Stat, Deadline)}} || {Name, Stat} <- Stats].
+
+%% A monitored process that ends with the stat of Path over Table as its reason.
+stat_runner(Path, Table) ->
+    spawn_monitor(fun() -> exit({stat, prim_file:erx_call_at({stat, Path, follow}, Table, [])}) end).
+
+stat_inode({Pid, Monitor}, Deadline) ->
+    receive
+        {'DOWN', Monitor, process, Pid, {stat, {ok, #file_info{inode = Inode}}}} when is_integer(Inode) -> Inode;
+        {'DOWN', Monitor, process, Pid, _} -> 0
+    after max(Deadline - erlang:monotonic_time(millisecond), 0) ->
+        exit(Pid, kill),
+        erlang:demonitor(Monitor, [flush]),
+        0
     end.
-
-%% Each mount point's name from the First on, with the qid a stat of it over the
-%% program's table answers: its inode as the path, the st_ino a program's stat
-%% gives, or 0 where the stat answers none or fails.
-mount_qids(First, {Table, {Place, Below}}) ->
-    [{Name, {?ERX_P9_QTDIR, 0, inode(prim_file:erx_call_at({stat, path(Place ++ [Name]), follow}, Table, []))}}
-     || Name <- lists:nthtail(First - 1, Below)].
-
-inode({ok, #file_info{inode = Inode}}) when is_integer(Inode) -> Inode;
-inode(_) -> 0.
 
 path(Names) -> iolist_to_binary([[<<"/">>, Name] || Name <- Names]).

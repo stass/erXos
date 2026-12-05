@@ -31,6 +31,12 @@ typedef struct erx_release_fs_file {
 	bool		 program;	/* a program entry, which runs: mode 0555 */
 } erx_release_fs_file_t;
 
+/*
+ * The most entries a table holds: every inode erx_release_fs_inode answers
+ * fits st_ino's 32 bits in prim_file's file information.
+ */
+#define ERX_RELEASE_FS_FILES_MAX	(UINT32_MAX / (ERX_NS_NAMES_MAX + 1))
+
 typedef struct erx_release_fs {
 	const erx_release_fs_file_t *files;
 	uint32_t	 count;
@@ -73,9 +79,9 @@ typedef struct erx_release_fs_source {
  * go into one array and their paths into another, each doubled as it fills,
  * and every file points into the paths once the last entry is read. The table
  * stays allocated for the caller's life. Returns 0, ERX_ENOMEM when an array
- * cannot grow, ERX_ELIMIT past 2^32 - 1 entries, or the source's own refusal
- * of an entry, which is never taken for the table's end; on a failure
- * everything is disposed of and *fs is unchanged.
+ * cannot grow, ERX_ELIMIT past ERX_RELEASE_FS_FILES_MAX entries, or the
+ * source's own refusal of an entry, which is never taken for the table's
+ * end; on a failure everything is disposed of and *fs is unchanged.
  */
 int		erx_release_fs_build(erx_release_fs_t *,
 		    const erx_release_fs_source_t *);
@@ -102,6 +108,17 @@ uint32_t	erx_release_fs_walk(const erx_release_fs_t *,
  */
 erx_release_fs_kind_t erx_release_fs_lookup(const erx_release_fs_t *,
 	    const uint8_t *, size_t, uint32_t *);
+/*
+ * The inode of `names`, a file or a directory lookup has found
+ * (design-runtime.md, Files): from the first entry at or below it, its own
+ * for a file or an empty directory, and its depth, the number of its names,
+ * as first * (ERX_NS_NAMES_MAX + 1) + depth + 1. Two paths with the same first
+ * entry both lead to that entry's path, so their depths differ: every file
+ * and directory has an inode of its own, never 0, the same for every build
+ * of the same index.
+ */
+uint32_t	erx_release_fs_inode(const erx_release_fs_t *, const uint8_t *,
+	    size_t);
 /* Where a listing of the directory `names` starts. */
 uint32_t	erx_release_fs_list_start(const erx_release_fs_t *, const uint8_t *,
 	    size_t);

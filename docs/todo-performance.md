@@ -101,12 +101,11 @@ of its run) are in the full list as it stood before it was grouped,
 
 * **[Low] programs, a directory listing's extra work** (`erx_file_description`,
   `prim_file:erx_open_at/5`): every open computes the mount points below the file it opened
-  (`erx_below/2`, a scan of the program's table) though only a readdir reads them; each page of a
-  release or EROFS directory reads the whole directory again (`prim_file:erx_dirents/1`, on the
-  release one entry lookup per name); and each page that reaches the mount entries asks a `stat` of
-  every mount point from its first on, one round trip each. Settled by counting table scans, directory
-  reads and stats while a program lists `/bin` and a 1,000-entry EROFS directory with 4 KiB buffers, and
-  timing `open` of a regular file with and without the scan on the 1-CPU QEMU virt cell under HVF.
+  (`erx_below/2`, a scan of the program's table) though only a readdir reads them, and the first page
+  of a release directory looks each name's entry up once more for its type and inode
+  (`prim_file:erx_dirents/1`). Settled by counting table scans and entry lookups while a program
+  lists `/bin` with 4 KiB buffers, and timing `open` of a regular file with and without the scan on
+  the 1-CPU QEMU virt cell under HVF.
 
 ## ERTS and the runtime
 * **[Low] crypto, SAE builds P-256 on every call.** `otp/lib/crypto/c_src/sae.c` makes the group with `EC_GROUP_new_by_curve_name`, reads its curve, and in the map recomputes Z and 1/a, on each of `sae_pt/3`, `sae_commit/5` and `sae_key/5`. Settled by timing 10,000 `sae_key/5` calls on the Raspberry Pi 4 with the group made once against made per call; a difference under a few percent of the call leaves it as is.

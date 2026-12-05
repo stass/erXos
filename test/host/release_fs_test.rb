@@ -34,6 +34,11 @@ class ReleaseFsTest < Minitest::Test
   DIRECTORIES = %w[d/k zz].freeze
   # The table's entries in sorted order, each a file or an empty directory.
   ENTRIES = (TREE + DIRECTORIES).sort.freeze
+  # Every file and directory the table holds, the top first.
+  NODES = ([''] + ENTRIES.flat_map do |entry|
+    names = entry.split('/')
+    (1..names.size).map { |depth| names.first(depth).join('/') }
+  end).uniq.freeze
   ALPHABET = ['', '.', '..', 'a/b', 'd', 'd-x', 'e', 'f', 'g', 'zz'].freeze
   DEPTH = 4
   # The rest of the tree's names, over shorter lists, so every entry is reached.
@@ -91,6 +96,19 @@ class ReleaseFsTest < Minitest::Test
   def test_a_refused_name_leaves_the_list_as_it_was
     answer = ask([['d', '..', 'e', 'a/b', '', 'i']]).first
     assert_equal [[true, false, true, false, false, true], 'd/e/i', KIND_FILE], [answer.accepted, answer.names, answer.kind]
+  end
+
+  # Every file and directory of the table, the top, the directories its paths imply
+  # and its empty directories included, has an inode of its own and never 0, so a
+  # stat's st_ino and a listing's d_ino tell them apart (design-runtime.md, Files).
+  # `d` and `d/e` lead to the same first entry, d/e/i, as `dd` and the file dd/j do,
+  # so a seed that drops the depth makes two of them one inode.
+  def test_every_file_and_directory_has_an_inode_of_its_own
+    inodes = inodes(@driver)
+    assert_equal NODES.size, inodes.uniq.size, NODES.zip(inodes).inspect
+    refute_includes inodes, 0
+    driver = build_mutant('+ depth + 1);', '+ (depth & 0) + 1);', name: 'inode_without_depth')
+    refute_equal NODES.size, inodes(driver).uniq.size, 'an inode without its depth went unnoticed'
   end
 
   # A fid draw (otp/erts/emulator/nifs/erxos/erx_fid.h) keeps the counter's low 32 bits
@@ -326,6 +344,17 @@ class ReleaseFsTest < Minitest::Test
       accepted = names.map { lines.next == '1' }
       parse(accepted, lines.next)
     end
+  end
+
+  # The inode the driver answers for each of NODES.
+  def inodes(driver)
+    commands = ENTRIES.map { |entry| "#{DIRECTORIES.include?(entry) ? 'D' : 'F'} #{hex(entry)}" } +
+               NODES.flat_map { |node| ['R', *node.split('/').map { |name| "A #{hex(name)}" }, 'I'] }
+    input = File.join(@directory, 'inodes')
+    File.write(input, "#{commands.join("\n")}\n")
+    record = @runner.run([driver, input], name: 'release-fs-inodes', deadline: 60)
+    lines = File.readlines(record.fetch('log'), chomp: true).each
+    NODES.map { |node| node.split('/').each { lines.next }.then { Integer(lines.next) } }
   end
 
   def parse(accepted, line)

@@ -37,7 +37,7 @@ a_mount_point_hides_the_providers_entry_test() ->
 %% The provider's end is followed by the mount points, from the first; then each is
 %% a directory at 2^62 + i.
 the_providers_end_lists_the_mount_points_test() ->
-    ?assertEqual({mounts, 1}, erx_prog_listing:provider_page([], 1, ?COUNT, [<<"m">>, <<"n">>])),
+    ?assertEqual({mounts, 1, [<<"m">>, <<"n">>]}, erx_prog_listing:provider_page([], 1, ?COUNT, [<<"m">>, <<"n">>])),
     ?assertEqual({[{<<"m">>, ?BASE + 1, ?DIR}, {<<"n">>, ?BASE + 2, ?DIR}], ?BASE + 2},
                  page(erx_prog_listing:mount_page(1, ?COUNT, [{<<"m">>, ?QID(7)}, {<<"n">>, ?QID(8)}]))),
     ?assertEqual(eof, erx_prog_listing:provider_page([], 1, ?COUNT, [])).
@@ -46,7 +46,7 @@ the_providers_end_lists_the_mount_points_test() ->
 %% and the end after the last.
 a_position_past_the_provider_asks_none_test() ->
     ?assertEqual({ask, 7}, erx_prog_listing:start(7, ?COUNT, {true, [<<"m">>]})),
-    ?assertEqual({mounts, 2}, erx_prog_listing:start(?BASE + 1, ?COUNT, {true, [<<"m">>, <<"n">>]})),
+    ?assertEqual({mounts, 2, [<<"n">>]}, erx_prog_listing:start(?BASE + 1, ?COUNT, {true, [<<"m">>, <<"n">>]})),
     ?assertEqual({[{<<"n">>, ?BASE + 2, ?DIR}], ?BASE + 2},
                  page(erx_prog_listing:mount_page(2, ?COUNT, [{<<"n">>, ?QID(8)}]))),
     ?assertEqual(eof, erx_prog_listing:start(?BASE + 2, ?COUNT, {true, [<<"m">>, <<"n">>]})).
@@ -54,7 +54,7 @@ a_position_past_the_provider_asks_none_test() ->
 %% A directory of the empty root has no provider: its listing is only the names
 %% below it, and the end.
 the_empty_root_lists_only_the_names_below_it_test() ->
-    ?assertEqual({mounts, 1}, erx_prog_listing:start(0, ?COUNT, {false, [<<"data">>]})),
+    ?assertEqual({mounts, 1, [<<"data">>]}, erx_prog_listing:start(0, ?COUNT, {false, [<<"data">>]})),
     ?assertEqual(eof, erx_prog_listing:start(?BASE + 1, ?COUNT, {false, [<<"data">>]})),
     ?assertEqual(eof, erx_prog_listing:start(0, ?COUNT, {false, []})).
 
@@ -68,13 +68,13 @@ a_mount_entry_carries_its_qid_test() ->
 %% after the offset asked that fit, none past the last; paging from each page's last
 %% offset visits every entry once, in order.
 a_whole_directory_pages_as_a_server_test() ->
-    Whole = [{?QID(I), ?REG, iolist_to_binary(io_lib:format("entry-~3..0b", [I]))} || I <- lists:seq(1, 40)],
+    Whole = list_to_tuple([{?QID(I), ?REG, iolist_to_binary(io_lib:format("entry-~3..0b", [I]))} || I <- lists:seq(1, 40)]),
     ?assertEqual([{?QID(1), 1, ?REG, <<"entry-001">>}, {?QID(2), 2, ?REG, <<"entry-002">>}],
                  erx_prog_listing:local_page(Whole, 0, 2 * (24 + 9))),
     ?assertEqual([{?QID(40), 40, ?REG, <<"entry-040">>}], erx_prog_listing:local_page(Whole, 39, ?COUNT)),
     ?assertEqual([], erx_prog_listing:local_page(Whole, 40, ?COUNT)),
     ?assertEqual([], erx_prog_listing:local_page(Whole, ?BASE - 1, ?COUNT)),
-    ?assertEqual([{Qid, I, Type, Name} || {I, {Qid, Type, Name}} <- lists:enumerate(Whole)],
+    ?assertEqual([{Qid, I, Type, Name} || {I, {Qid, Type, Name}} <- lists:enumerate(tuple_to_list(Whole))],
                  walked(Whole, 0, 100)).
 
 walked(Whole, Offset, Count) ->
@@ -101,12 +101,14 @@ a_bad_name_is_eio_test() ->
      || Name <- [<<>>, <<"a/b">>, <<"a", 0, "b">>, binary:copy(<<"n">>, 256)]].
 
 %% Mount entries fill the page while they fit, and the position moves to the last one
-%% that did, so the next page starts with the first that did not.
+%% that did, so the next page starts with the first that did not; the description
+%% stats only the mount points the page takes.
 mount_entries_fill_the_page_test() ->
-    Named = [{binary:copy(<<"x">>, 255), ?QID(1)}, {binary:copy(<<"y">>, 255), ?QID(2)}],
+    [{Name, _}, {Name2, _}] = Named = [{binary:copy(<<"x">>, 255), ?QID(1)}, {binary:copy(<<"y">>, 255), ?QID(2)}],
     {[{_, Offset, ?DIR}], Last} = page(erx_prog_listing:mount_page(1, erx_prog_listing:entry_max(), Named)),
     ?assertEqual({?BASE + 1, ?BASE + 1}, {Offset, Last}),
-    ?assertEqual({mounts, 2}, erx_prog_listing:start(Last, ?COUNT, {true, [Name || {Name, _} <- Named]})),
+    ?assertEqual({mounts, 1, [Name]}, erx_prog_listing:start(0, erx_prog_listing:entry_max(), {false, [N || {N, _} <- Named]})),
+    ?assertEqual({mounts, 2, [Name2]}, erx_prog_listing:start(Last, ?COUNT, {true, [N || {N, _} <- Named]})),
     ?assertMatch({[{<<"y", _/binary>>, _, ?DIR}], _},
                  page(erx_prog_listing:mount_page(2, erx_prog_listing:entry_max(), tl(Named)))).
 
