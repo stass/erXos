@@ -49,6 +49,9 @@ class ErxWpaHolderTest < Minitest::Test
              source: DEV, anchor: 'missing(false) -> {error, no_tree}.',
              replacement: 'missing(false) -> erx_wpa_holder:loaded(absent).',
              failure: /a_holder_started_before_its_tree_never_writes_it.*failed/m),
+    Seed.new(fault: 'a renamed but unsynced change taken as refused',
+             anchor: "#{'published({error, {unsynced, _Reason}}, #{unsynced := {Answer, State}}) -> {reply, Answer, State};'}\n",
+             replacement: '', failure: /a_change_renamed_but_not_synced_is_taken_and_answered_eio_test.*failed/m),
     Seed.new(fault: 'the holder not sensitive', source: DEV,
              anchor: '    process_flag(sensitive, true),', replacement: '',
              failure: /the_holder_is_sensitive.*failed/m)

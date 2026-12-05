@@ -35,6 +35,9 @@ Writes `Bytes` to `Path` followed by `Suffix`, and renames it to `Path`. `Path` 
 string or a binary, as `erx_ns:place/1` answers a grant's place. The directory of `Path`,
 which must exist (`made_dir/1` makes it), is narrowed to 0700 and synced after the
 rename. The first failure is the answer, and a temporary file this call made is deleted.
+A failure of that directory sync, after the rename, is `{error, {unsynced, Reason}}`:
+the new file is in place, but whether a power cut keeps it is unknown, so a caller
+that keeps the file's contents in memory takes the new ones.
 """.
 -spec install(file:filename_all(), string(), iodata()) -> ok | {error, term()}.
 install(Path, Suffix, Bytes) ->
@@ -45,7 +48,7 @@ install(Path, Suffix, Bytes) ->
         {ok, Device} ?= file:open(Temporary, [write, exclusive, binary]),
         case written_and_renamed(Device, Temporary, Path, Bytes) of
             ok ->
-                synced_dir(Dir);
+                unsynced(synced_dir(Dir));
             {error, _} = Error ->
                 _ = file:delete(Temporary),
                 Error
@@ -106,6 +109,9 @@ suffixed(Path, Suffix) when is_binary(Path) ->
     <<Path/binary, (unicode:characters_to_binary(Suffix, unicode, file:native_name_encoding()))/binary>>;
 suffixed(Path, Suffix) ->
     Path ++ Suffix.
+
+unsynced(ok) -> ok;
+unsynced({error, Reason}) -> {error, {unsynced, Reason}}.
 
 narrowed(Dir) ->
     kept_modes(file:change_mode(Dir, 8#700)).

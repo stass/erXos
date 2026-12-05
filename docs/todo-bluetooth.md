@@ -5,6 +5,11 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Bugs by subsystem
 
+* [Low] Bonding store, `erx_bt_state_file:put_named/3`: `erx_private_file:install/3` answers
+  `{error, {unsynced, _}}` when the new `bonds.N` is renamed into place but the directory
+  sync fails; the store answers `unavailable` as for a write that never landed, so memory
+  and the file disagree until the next write. Take the written state on `unsynced`, as
+  `erx_wpa_holder:published/2` does.
 * [Low] Bluetooth board check, `test/bt/board_peer.py` and `Erx::BleBumbleCheck.read_levels`: only reads follow the
   level `abi/gatt` declares on the link with no key; a write's read-back and a subscription's configuration write
   expect success, so a declaration such as `write open read encrypted` or `notify encrypted` fails a correct board.

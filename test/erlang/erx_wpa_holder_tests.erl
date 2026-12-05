@@ -118,6 +118,21 @@ an_unwritten_change_changes_nothing_test() ->
     ?assertEqual({reply, {error, unavailable}, State}, step(set(2), State, {error, enospc})),
     ?assertEqual({reply, {error, unavailable}, State}, step({wpa_admin, {forget, ssid(1)}}, State, {error, eio})).
 
+%% A write whose rename went through but whose directory sync failed left the new file in
+%% place, its durability unknown: the change is taken, as the file has it, and answered
+%% `eio`, so no later change writes back what it replaced; a mark stays `pending`, to be
+%% written again.
+a_change_renamed_but_not_synced_is_taken_and_answered_eio_test() ->
+    Unsynced = {error, {unsynced, eio}},
+    {reply, {error, eio}, Forgot} = step({wpa_admin, {forget, ssid(1)}}, with([1, 2]), Unsynced),
+    ?assertEqual([ssid(2)], [Ssid || #{ssid := Ssid} <- names(Forgot)]),
+    {publish, Bytes, _} = erx_wpa_holder:request(set(3), Forgot),
+    {ok, Read} = erx_wpa_holder:loaded(Bytes),
+    ?assertEqual([ssid(2), ssid(3)], [Ssid || #{ssid := Ssid} <- names(Read)]),
+    {reply, {error, eio}, Replaced} = step({wpa_admin, {set, #{ssid => ssid(2), pmk => pmk(9)}}}, Forgot, Unsynced),
+    ?assertEqual({ok, erx_wpa_arith:ptk(psk, pmk(9), ?AA, ?SPA, ?ANONCE, ?SNONCE)}, answer(ptk(2, psk), Replaced)),
+    ?assertMatch({reply, {ok, [#{mark := pending}]}, _}, step({wpa_key, {mark, ssid(2)}}, Replaced, Unsynced)).
+
 an_unavailable_holder_answers_unavailable_test() ->
     State = erx_wpa_holder:unavailable(),
     [?assertEqual({reply, {error, unavailable}, State}, erx_wpa_holder:request(Request, State))

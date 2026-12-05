@@ -21,7 +21,10 @@ A change the file must keep is a publication: request/2 answers `{publish, Bytes
 Pending}`, the process writes the bytes, and published/2 takes the write's outcome
 and Pending to the answer and the next state. `set` and `forget` take effect only once
 written, so the file and the memory agree; `mark` takes effect at once, `pending`, and
-is `kept` once a write has carried it, its own or any later one.
+is `kept` once a write has carried it, its own or any later one. A write renamed into
+place whose durability is unknown, `{error, {unsynced, _}}`, leaves the new file: the
+change takes effect, as the file has it, and is answered `eio`, its outcome unknown,
+with its marks still `pending`, so no later write puts back what it replaced.
 
 What leaves is what the protocol gives: `ptk` answers the PTK's keys and `names` each
 entry's SSID, which secrets it has, its identifier and its mark, never a key. Nothing
@@ -41,7 +44,8 @@ here logs, and no error term carries a request or an entry: a refusal is an atom
 -type entry() :: #{pmk := none | pmk(), sae := none | sae(), mark := mark()}.
 -opaque state() :: unavailable | #{entries := #{ssid() => entry()}}.
 %% A publication's two outcomes: the answer and state once written, and once not.
--opaque pending() :: #{written := {answer(), state()}, refused := {answer(), state()}}.
+-opaque pending() :: #{written := {answer(), state()}, unsynced := {answer(), state()},
+                       refused := {answer(), state()}}.
 
 -type akm() :: erx_abi_enums:ieee80211_akm().
 -type request() :: {wpa_key, names}
@@ -54,7 +58,7 @@ here logs, and no error term carries a request or an entry: a refusal is an atom
 -type name() :: #{ssid := ssid(), psk := boolean(), sae := boolean(), identifier := none | binary(),
                   mark := mark()}.
 -type answer() :: ok | {ok, [name()]} | {ok, erx_wpa_kdf:ptk()}
-                | {error, unavailable | full | no_entry | no_secret | sae_only | no_pmk | badarg}.
+                | {error, unavailable | full | no_entry | no_secret | sae_only | no_pmk | badarg | eio}.
 -type step() :: {reply, answer(), state()} | {publish, binary(), pending()}.
 %% Why a `keys` file did not decode: the rule it broke.
 -type refusal() :: short | magic | too_many | length | ssid | identifier | no_secret | duplicate
@@ -206,7 +210,7 @@ request({wpa_admin, {forget, Ssid}}, #{entries := Entries} = State) when ?SSID(S
     case Entries of
         #{Ssid := _} ->
             Forgotten = State#{entries := maps:remove(Ssid, Entries)},
-            publish(Forgotten, ok, {{error, unavailable}, State});
+            publish(Forgotten, ok, {error, eio}, {{error, unavailable}, State});
         #{} ->
             {reply, ok, State}
     end;
@@ -215,11 +219,13 @@ request(_Request, State) ->
 
 -doc """
 A publication's answer and next state from the write's outcome: on `ok` every mark
-the file now carries is `kept`; on an error the state is the one the request leaves
+the file now carries is `kept`; on `{unsynced, _}` the state is the one written, its
+marks as they were; on another error the state is the one the request leaves
 unwritten, which for `mark` still holds the mark, `pending`.
 """.
 -spec published(ok | {error, term()}, pending()) -> {reply, answer(), state()}.
 published(ok, #{written := {Answer, State}}) -> {reply, Answer, State};
+published({error, {unsynced, _Reason}}, #{unsynced := {Answer, State}}) -> {reply, Answer, State};
 published({error, _Reason}, #{refused := {Answer, State}}) -> {reply, Answer, State}.
 
 %% The mark is in memory before anything is written, and a write follows while any
@@ -227,7 +233,7 @@ published({error, _Reason}, #{refused := {Answer, State}}) -> {reply, Answer, St
 %% every later `mark`.
 publish_if_pending(#{entries := Entries} = Marked) ->
     case lists:any(fun(#{mark := Mark}) -> Mark =:= pending end, maps:values(Entries)) of
-        true -> publish(Marked, {ok, names(kept(Marked))}, {{ok, names(Marked)}, Marked});
+        true -> publish(Marked, {ok, names(kept(Marked))}, {ok, names(Marked)}, {{ok, names(Marked)}, Marked});
         false -> {reply, {ok, names(Marked)}, Marked}
     end.
 
@@ -237,12 +243,13 @@ marked(Entry) -> Entry.
 %% The entry's secrets replaced and its mark kept: a `set` never clears a mark.
 set(Ssid, Pmk, Mark, #{entries := Entries} = State) ->
     Set = State#{entries := Entries#{Ssid => #{pmk => Pmk, sae => none, mark => Mark}}},
-    publish(Set, ok, {{error, unavailable}, State}).
+    publish(Set, ok, {error, eio}, {{error, unavailable}, State}).
 
-%% The file of State, to be answered Answer with the marks kept once written, and as
-%% Refused says when not.
-publish(State, Answer, Refused) ->
-    {publish, encode(State), #{written => {Answer, kept(State)}, refused => Refused}}.
+%% The file of State, to be answered Answer with the marks kept once written, Unsynced
+%% with State itself once in place but not known to last, and as Refused says when not.
+publish(State, Answer, Unsynced, Refused) ->
+    {publish, encode(State), #{written => {Answer, kept(State)}, unsynced => {Unsynced, State},
+                               refused => Refused}}.
 
 %% Every mark a written file carries is kept.
 kept(#{entries := Entries} = State) ->

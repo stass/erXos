@@ -45,7 +45,7 @@ class ErxPrivateFileTest < Minitest::Test
              replacement: "                  ok\n",
              catching_case: 'install_calls_are_in_order_test'),
     Seed.new(fault: "the directory not synced after the rename, so a power cut loses the name",
-             anchor: "                synced_dir(Dir);",
+             anchor: "                unsynced(synced_dir(Dir));",
              replacement: "                ok;",
              catching_case: 'install_calls_are_in_order_test'),
     Seed.new(fault: "a failed install's file left behind",
