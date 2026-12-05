@@ -71,6 +71,7 @@ module Erx
                             liberx/program/child.c liberx/program/child.h
                             liberx/program/wait.c liberx/program/wait.h
                             liberx/program/spawn_plan.c liberx/program/spawn_plan.h
+                            liberx/program/spawn_request.c liberx/program/spawn_request.h
                             liberx/program/image.c]
     )
   end

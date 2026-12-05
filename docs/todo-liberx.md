@@ -423,9 +423,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `SYS_waitid`): the rows reach `erx_prog_kill` and `liberx/program/wait.c`, proved on the host only.
   Add `programs` QEMU cases of a kill and a probe round trip and of a wait for a started child once
   the handler answers `spawn`.
-* [Medium] liberx program layer, `liberx/program/spawn.c` (`send_spawn`): still answers ENOSYS. It
-  must encode `{spawn, Path, Start}` from the plan, make the `addopen` actions' opens first and name
-  them `{open, Open}`, and refuse with E2BIG a frame past the 16 KiB outbound ring (the item below).
 * [Medium] liberx program layer, `liberx/program/channel.c` (`erx_prog_channel_executor_request`): the
   executor is on no room waiters' list, so a worker's armed put can overwrite the need the executor
   published for an owed reap, and the reap then waits for the next unrelated label while the handler's

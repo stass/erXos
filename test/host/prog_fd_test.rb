@@ -32,7 +32,7 @@ class ProgFdTest < Minitest::Test
   FD = 'liberx/program/fd.c'
   PIPE = 'liberx/program/pipe.c'
   SPAWN = 'liberx/program/spawn.c'
-  SOURCES = [FD, 'liberx/program/fd_plan.c', PIPE, 'liberx/program/file.c', 'liberx/program/data.c', 'liberx/program/wake.c', 'liberx/program/poll.c', 'liberx/program/signal.c', SPAWN, 'liberx/program/pages.c', 'liberx/program/inbound.c', 'liberx/program/startup.c',
+  SOURCES = [FD, 'liberx/program/fd_plan.c', PIPE, 'liberx/program/file.c', 'liberx/program/data.c', 'liberx/program/wake.c', 'liberx/program/poll.c', 'liberx/program/signal.c', SPAWN, 'liberx/program/spawn_request.c', 'liberx/program/pages.c', 'liberx/program/inbound.c', 'liberx/program/startup.c',
              'liberx/erx_pipe_core.c', 'liberx/erx_pipe_check.c', 'liberx/erx_pipe_run.c',
              'liberx/erx_profile.c', 'liberx/erx_etf.c', 'kernel/crypto/blake3/blake3.c',
              'kernel/crypto/blake3/blake3_portable.c', 'build/gen/liberx/generated/prog_profile.c',
@@ -329,9 +329,10 @@ class ProgFdTest < Minitest::Test
                    ['close 1', '0'], ['close 3', '0'], ['notices', 'closed:7:2']],
     # posix_spawn plans over that snapshot (liberx/program/spawn.c): the planner sees the
     # FD_CLOEXEC fcntl set, which closes the slot in the child, and not on its dup; the
-    # send answers ENOSYS, and the references go with the spawn.
+    # handler's {error, enoent} is the spawn's errno, and the references go with the spawn.
     'spawn plans over the snapshot' =>
-      [*SET_UP, ['fcntl 1 setfd cloexec', '0'], ['dup 1', '3'], ['posix_spawn', "0:0 1:1 2:0 3:0 #{ENOSYS}"],
+      [*SET_UP, ['fcntl 1 setfd cloexec', '0'], ['dup 1', '3'], ["reply #{pipe_error('enoent')}", 'armed'],
+       ['posix_spawn', "0:0 1:1 2:0 3:0 #{Errno::ENOENT::Errno}"],
        ['close 1', '0'], ['close 3', '0'], ['notices', 'closed:7:2']],
     # Entries that sum to PIPE_BUF bytes are still one record, as a write of as many is.
     'writev of PIPE_BUF bytes' => [*SET_UP, ["fdwritev 1 #{'a' * 2048} #{'b' * 2048}", '4096'], ['wpos 1', RECORD_4096],

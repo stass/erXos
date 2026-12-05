@@ -170,6 +170,27 @@ fchdir_error(const erx_spawn_fd_t *fd)
 	return (ENOTDIR);
 }
 
+/*
+ * The one rule for the paths of a walk of the actions, the plan's and the
+ * opens' alike: an addopen's or addchdir's path joined into path against
+ * cwd, the child's working directory when the action applies, which an
+ * addchdir then moves there.  0, ENOENT for an empty path, or path_join's
+ * error.
+ */
+static int
+walk_path(const erx_spawn_action_t *action, char cwd[ERX_PROG_PATH_MAX + 1], char path[ERX_PROG_PATH_MAX + 1])
+{
+	int error;
+
+	if (action->path[0] == '\0')
+		return (ENOENT);
+	if ((error = path_join(cwd, action->path, path)) != 0)
+		return (error);
+	if (action->op == ERX_SPAWN_CHDIR)
+		memcpy(cwd, path, strlen(path) + 1);
+	return (0);
+}
+
 /* Applies one file action to the model of the child's table: 0 or its error (spawn_plan.h). */
 static int
 apply(const erx_spawn_action_t *action, erx_spawn_plan_t *plan, bool cloexec[ERX_PROG_FDS_MAX])
@@ -191,9 +212,7 @@ apply(const erx_spawn_action_t *action, erx_spawn_plan_t *plan, bool cloexec[ERX
 		return (0);
 	case ERX_SPAWN_OPEN:
 		/* The joined path only has to fit; the starter resolves it when it opens. */
-		if (action->path[0] == '\0')
-			return (ENOENT);
-		if ((error = path_join(plan->cwd, action->path, path)) != 0)
+		if ((error = walk_path(action, plan->cwd, path)) != 0)
 			return (error);
 		if (!has_empty_slot(plan))
 			return (EMFILE);
@@ -203,12 +222,7 @@ apply(const erx_spawn_action_t *action, erx_spawn_plan_t *plan, bool cloexec[ERX
 		cloexec[action->fd] = false;
 		return (0);
 	case ERX_SPAWN_CHDIR:
-		if (action->path[0] == '\0')
-			return (ENOENT);
-		if ((error = path_join(plan->cwd, action->path, path)) != 0)
-			return (error);
-		memcpy(plan->cwd, path, strlen(path) + 1);
-		return (0);
+		return (walk_path(action, plan->cwd, path));
 	case ERX_SPAWN_FCHDIR:
 		if (!in_table(action->fd) || plan->fds[action->fd].kind == ERX_SPAWN_FD_NONE)
 			return (EBADF);
@@ -324,5 +338,33 @@ erx_spawn_plan(const erx_spawn_request_t *req, const erx_spawn_starter_t *starte
 	if ((error = count_args(req->argv, &plan->args_bytes)) != 0 ||
 	    (error = count_args(req->envp, &plan->args_bytes)) != 0)
 		return (error);
+	return (0);
+}
+
+int
+erx_spawn_plan_opens(const erx_spawn_request_t *req, const erx_spawn_starter_t *starter,
+    erx_spawn_open_fn_t *fn, void *arg)
+{
+	char cwd[ERX_PROG_PATH_MAX + 1], path[ERX_PROG_PATH_MAX + 1];
+	int error;
+
+	if ((error = path_join(starter->cwd, "", cwd)) != 0)
+		return (error);
+	for (const erx_spawn_action_t *action = req->actions; action != NULL; action = action->next) {
+		switch (action->op) {
+		case ERX_SPAWN_CHDIR:
+			if ((error = walk_path(action, cwd, path)) != 0)
+				return (error);
+			break;
+		case ERX_SPAWN_OPEN:
+			if ((error = walk_path(action, cwd, path)) != 0 || (error = fn(action, path, arg)) != 0)
+				return (error);
+			break;
+		case ERX_SPAWN_CLOSE:
+		case ERX_SPAWN_DUP2:
+		case ERX_SPAWN_FCHDIR:
+			break;
+		}
+	}
 	return (0);
 }

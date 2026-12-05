@@ -52,8 +52,14 @@ typedef struct erx_prog_file {
 	int		 access;	/* O_RDONLY, O_WRONLY or O_RDWR, which F_GETFL reads */
 } erx_prog_file_t;
 
+_Static_assert(offsetof(erx_prog_file_t, obj) == 0, "a file's table head is its first member");
+
 /* The file obj heads; obj is of kind ERX_PROG_OBJ_FILE. */
-erx_prog_file_t	*erx_prog_file_of(erx_prog_obj_t *obj);
+static inline erx_prog_file_t *
+erx_prog_file_of(erx_prog_obj_t *obj)
+{
+	return ((erx_prog_file_t *)obj);
+}
 
 /*
  * openat(dirfd, path, flags, mode): a request to open path, or with O_CREAT
@@ -76,6 +82,18 @@ erx_prog_file_t	*erx_prog_file_of(erx_prog_obj_t *obj);
  * the table's), and O_LARGEFILE is every open's on a 64-bit target.
  */
 int	erx_prog_file_openat(int dirfd, const char *path, int flags, mode_t mode);
+
+/*
+ * An open of path, absolute and at most ERX_PROG_PATH_MAX bytes, with flags
+ * and mode under umask, as openat makes it, that no descriptor holds: 0
+ * and the handler's open in *open, or a negative errno.  A spawn's
+ * starter makes its child's addopens so (spawn_request.h) and lets go of
+ * each with erx_prog_file_clunk.
+ */
+int	erx_prog_file_open_bare(const char *path, int flags, mode_t mode, uint16_t umask,
+	    uint16_t *open);
+/* {file, clunk, Open} for an open erx_prog_file_open_bare made: 0, or a negative errno. */
+int	erx_prog_file_clunk(uint16_t open);
 
 /*
  * readv and writev of len bytes, 1 to SSIZE_MAX, the sum of the count

@@ -512,8 +512,7 @@ own last `munmap` ([Shared libraries and mappings of
 files](#shared-libraries-and-mappings-of-files)). Each list is bounded by
 the table it comes from, and the whole message by the 192 KiB below.
 
-The bounds: `argv` and `env` together at most 128 KiB, the `ARG_MAX` that
-`sysconf` reports, each string valid UTF-8 without NUL, and each `env`
+The bounds: `argv` and `env` together at most 128 KiB, each string valid UTF-8 without NUL, and each `env`
 string a non-empty name without `=`, an `=`, and a value; `cwd` a valid
 path of at most 4,096 bytes; at most 1,024 descriptors, each number once,
 each capability value once; each signal at most once in each set; and at
@@ -522,7 +521,12 @@ encoding (distinct values, each as long as any value's), so that whether
 a spawn fits depends on its spec alone and
 never on the values the install makes. A spawn whose strings pass 128 KiB,
 or whose message so counted passes 192 KiB, fails with `E2BIG`
-in its planner. The grammar and bounds are a frame profile of the ABI
+in its planner. A spawn's own request, `{spawn, Path, Start}`, is one
+frame the channel's send writes whole into the 16 KiB outbound lane, so
+a request longer than the lane's largest record, counted with each open
+at its longest encoding before any open is made, fails with `E2BIG`
+too; that length, less the longest envelope, is the `ARG_MAX` that
+`sysconf` reports (`ERX_PROG_REQUEST_VALUE_MAX`). The grammar and bounds are a frame profile of the ABI
 file ([design-files.md](design-files.md#interfaces)), from which `liberx`'s
 decoder is generated; the decoder has a fuzz target
 ([design-abi.md](design-abi.md#program-protocol)). The profile holds each

@@ -65,8 +65,8 @@ static uint8_t frames[ERX_PROFILE_SLOTS + 1][ERX_PROG_REPORT_MAX];
 static uint8_t *slot_frame[ERX_PROFILE_SLOTS];
 static uint8_t *spare;
 
-/* A request's envelope before its value, the version byte and {erx_prog, Version, Slot,: 17 bytes. */
-#define ENVELOPE_MAX	32
+_Static_assert(ERX_PROGRAM_LANE % ERX_LANE_REC_SIZE == 0,
+    "the lane's area is whole records' grains, so its largest whole record is the area less one header");
 
 bool
 erx_prog_channel_open(void *own_side, const void *peer_side, uint64_t bell)
@@ -189,20 +189,20 @@ reply_wait(unsigned slot)
  * {Tag, Version, Slot, Value}, the value's own version byte giving way to the envelope's.
  */
 static void
-request_iov(unsigned slot, const uint8_t *value, size_t len, uint8_t envelope[ENVELOPE_MAX],
+request_iov(unsigned slot, const uint8_t *value, size_t len, uint8_t envelope[ERX_PROG_ENVELOPE_MAX],
     erx_lane_iov_t iov[2])
 {
 	const erx_profile_frame_t *const frame = &erx_prog_profile.frames[ERX_PROG_FRAME_REQUEST];
 	erx_etf_writer_t writer;
 	size_t envelope_len;
 
-	erx_etf_writer_init(&writer, envelope, ENVELOPE_MAX);
+	erx_etf_writer_init(&writer, envelope, ERX_PROG_ENVELOPE_MAX);
 	erx_etf_put_tuple(&writer, 4);
 	erx_etf_put_atom(&writer, frame->tag, strlen(frame->tag));
 	erx_etf_put_integer(&writer, (int64_t)erx_prog_profile.version);
 	erx_etf_put_integer(&writer, slot);
 	if (!erx_etf_writer_done(&writer, &envelope_len))
-		envelope_len = 0;	/* not reached: ENVELOPE_MAX holds it */
+		envelope_len = 0;	/* not reached: ERX_PROG_ENVELOPE_MAX holds it */
 	iov[0] = (erx_lane_iov_t){ .base = envelope, .len = envelope_len };
 	iov[1] = (erx_lane_iov_t){ .base = value + 1, .len = len - 1 };
 }
@@ -212,7 +212,7 @@ erx_prog_channel_request(
 uint16_t request, const uint8_t *value, size_t len,
     erx_prog_reply_fn_t *fn, void *arg)
 {
-	uint8_t envelope[ENVELOPE_MAX];
+	uint8_t envelope[ERX_PROG_ENVELOPE_MAX];
 	erx_lane_iov_t iov[2];
 	unsigned slot;
 	int status;
@@ -241,7 +241,7 @@ int
 erx_prog_channel_executor_request(uint16_t request, const uint8_t *value, size_t len)
 {
 	const unsigned slot = ERX_PROG_EXECUTOR_SLOT;
-	uint8_t envelope[ENVELOPE_MAX];
+	uint8_t envelope[ERX_PROG_ENVELOPE_MAX];
 	erx_lane_iov_t iov[2];
 	const erx_lane_item_t item = { .iov = iov, .iovcnt = 2, .kind = ERX_REC_FRAME, .whole = true };
 	erx_lane_put_status_t status;

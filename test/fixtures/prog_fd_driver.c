@@ -1259,14 +1259,27 @@ erx_prog_self(void)
  * The planner spawn.c calls (liberx/program/spawn_plan.h), whose own tests are
  * test/host/spawn_plan_test.rb: prints the starter's table (print_slots) and
  * accepts the spawn with an all-zero plan, which names no descriptor
- * (ERX_SPAWN_FD_NONE), so spawn.c goes on to its send.
+ * (ERX_SPAWN_FD_NONE), with the request's argv and env, so spawn.c goes on to
+ * its send; a spawn here has no addopen.
  */
 int
 erx_spawn_plan(const erx_spawn_request_t *req, const erx_spawn_starter_t *starter, erx_spawn_plan_t *plan)
 {
-	(void)req;
 	print_slots(starter->table);
 	memset(plan, 0, sizeof(*plan));
+	plan->argv = req->argv;
+	plan->envp = req->envp;
+	return (0);
+}
+
+int
+erx_spawn_plan_opens(const erx_spawn_request_t *req, const erx_spawn_starter_t *starter,
+    erx_spawn_open_fn_t *fn, void *arg)
+{
+	(void)req;
+	(void)starter;
+	(void)fn;
+	(void)arg;
 	return (0);
 }
 

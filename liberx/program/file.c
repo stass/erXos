@@ -268,6 +268,23 @@ erx_prog_file_openat(int dirfd, const char *path, int flags, mode_t mode)
 	return (fd);
 }
 
+int
+erx_prog_file_open_bare(const char *path, int flags, mode_t mode, uint16_t umask, uint16_t *open)
+{
+	open_plan_t plan;
+	int status;
+
+	if ((status = open_plan(flags, mode, umask, &plan)) != 0)
+		return (status);
+	return (open_request(path, strlen(path), &plan, open));
+}
+
+int
+erx_prog_file_clunk(uint16_t open)
+{
+	return (clunk(open));
+}
+
 /*
  * The four requests that move bytes through a data slot: each one's id, its
  * operation's atom after file, whether its bytes come back into the slot,
@@ -443,12 +460,6 @@ one_entry(const void *buf, size_t len)
 {
 	/* transfer only reads the entry's bytes for a write. */
 	return ((struct iovec){ .iov_base = (void *)(uintptr_t)buf, .iov_len = len });
-}
-
-erx_prog_file_t *
-erx_prog_file_of(erx_prog_obj_t *obj)
-{
-	return ((erx_prog_file_t *)obj);
 }
 
 ssize_t

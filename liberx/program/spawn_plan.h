@@ -155,9 +155,23 @@ typedef struct erx_spawn_plan {
  * policy, and the file actions' errors above, the first action that fails
  * deciding among the errors a plan can see.  What only the opens and the
  * handler can find (a missing file, a working directory that is no
- * directory) comes later, from the send (TODO.md).
+ * directory) comes later, from the opens and the send (spawn_request.h).
  */
 int	erx_spawn_plan(const erx_spawn_request_t *req, const erx_spawn_starter_t *starter,
 	    erx_spawn_plan_t *plan);
+
+/* What erx_spawn_plan_opens calls for one addopen: 0, or an error that stops the walk. */
+typedef int erx_spawn_open_fn_t(const erx_spawn_action_t *open, const char *path, void *arg);
+
+/*
+ * Calls fn for each addopen of a spawn erx_spawn_plan accepted, in the
+ * order the actions apply, with its path absolute and normalised against
+ * the working directory the child has when it applies, after the
+ * addchdirs before it: 0, or the first error fn returns, after which it
+ * calls fn no more.  The opens are the starter's to make
+ * (docs/design-programs.md, "Starting a program", step 1).
+ */
+int	erx_spawn_plan_opens(const erx_spawn_request_t *req, const erx_spawn_starter_t *starter,
+	    erx_spawn_open_fn_t *fn, void *arg);
 
 #endif /* !LIBERX_PROGRAM_SPAWN_PLAN_H */

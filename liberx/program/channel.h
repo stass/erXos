@@ -36,9 +36,24 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <erx/abi.h>
 #include <erx/prog_profile.h>
 
 #include "erx/lane.h"
+
+/* A request's envelope before its value, the version byte and {erx_prog, Version, Slot,: 17 bytes. */
+#define ERX_PROG_ENVELOPE_MAX	32
+
+/*
+ * The longest request value the channel's send carries, whatever slot it
+ * takes: the outbound lane's largest whole record, its area less one
+ * record header (erx/lane.h), less the largest envelope, plus the value's
+ * own version byte, whose place the envelope's takes.  A send writes each
+ * frame whole, so a spawn whose request passes it fails with E2BIG, and
+ * it is the ARG_MAX sysconf reports (docs/design-programs.md, "The
+ * startup message").
+ */
+#define ERX_PROG_REQUEST_VALUE_MAX	(ERX_PROGRAM_LANE - ERX_LANE_REC_SIZE - ERX_PROG_ENVELOPE_MAX + 1)
 
 /*
  * Readies the send over the program's two sides of its channel, own_side

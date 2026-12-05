@@ -197,14 +197,13 @@ handle table's counts"): a session short of entries is refused a copy with `elim
   `erx_fiasco_libc_fd`; `liberx/program/fd.c`): `preadv`, `pwritev` and their `2` forms answer `ENOSYS` on a
   descriptor the table holds, where FreeBSD's `kern_preadv` answers as `pread` and `pwrite` do; `FIONREAD` on a pipe end is `ENOTTY`, where FreeBSD's `pipe_ioctl` gives the bytes
   readable; `F_GETOWN` and `F_SETOWN` are `EINVAL`. Answer each from the object's kind in the table.
-* [Medium] programs, the spawn's send (`liberx/program/spawn.c`, `send_spawn`; docs/design-programs.md, "Starting
-  a program", step 2) must settle, before it is written, what the plan alone cannot: each `addopen` made in action
-  order against the working directory of its turn, which a single walk of the actions must give both the planner
-  and the send, never two; each `addchdir` target checked in that order, as FreeBSD's `chdir` fails a spawn with
-  `ENOENT` or `ENOTDIR`; and argv or env strings that are not UTF-8, or an env entry without `=`, which FreeBSD's
-  `execve` takes but the startup message's grammar (`abi/protocols/prog.txt`, `arg` and `env_var`) refuses, so the
-  planner accepts a spawn the handler or the child then refuses. Either the protocol carries them as bytes or the
-  planner refuses them with a stated errno.
+* [Medium] programs, a spawn (`liberx/program/spawn_plan.c`; docs/design-programs.md, "Starting a program",
+  step 1) leaves to the handler what the plan alone cannot settle: each `addchdir` target checked in action order,
+  as FreeBSD's `chdir` fails a spawn with `ENOENT` or `ENOTDIR`, where the handler sees only the last; and argv or
+  env strings that are not UTF-8, or an env entry without `=`, which FreeBSD's `execve` takes but the startup
+  message's grammar (`abi/protocols/prog.txt`, `arg` and `env_var`) refuses, so the planner accepts a spawn whose
+  request the handler refuses as outside the grammar, ending the starter with `SIGSYS`. Either the protocol carries them as bytes or the planner refuses them with a
+  stated errno.
 * [Low] programs, `posix_spawn_file_actions_addfchdir_np` on a descriptor an earlier `addopen` of the same spawn
   made fails with `ENOTSUP` (`liberx/program/spawn_plan.c`, `fchdir_error`): the plan cannot tell before the open
   is made whether it is a directory. It fails safe. Let the plan's working directory be such an open, checked by

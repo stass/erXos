@@ -1,4 +1,5 @@
-/* Modified by erXos: _SC_RTSIG_MAX counts the realtime range of the generated bits/signum.h. */
+/* Modified by erXos: _SC_RTSIG_MAX counts the realtime range of the generated bits/signum.h,
+   and _SC_ARG_MAX is the longest spawn request a program's channel carries. */
 #include <unistd.h>
 #include <limits.h>
 #include <errno.h>
@@ -8,6 +9,7 @@
 #include <sys/auxv.h>
 #include "syscall.h"
 #include "libc.h"
+#include "liberx/program/channel.h"
 
 #define JT(x) (-256|(x))
 #define VER JT(1)
@@ -191,7 +193,7 @@ long sysconf(int name)
 	case VER & 255:
 		return _POSIX_VERSION;
 	case JT_ARG_MAX & 255:
-		return ARG_MAX;
+		return ERX_PROG_REQUEST_VALUE_MAX;
 	case JT_MQ_PRIO_MAX & 255:
 		return MQ_PRIO_MAX;
 	case JT_PAGE_SIZE & 255:
