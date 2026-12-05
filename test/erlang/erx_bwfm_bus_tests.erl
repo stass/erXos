@@ -253,12 +253,44 @@ forgetting_a_link_drops_its_waiting_frames_test() ->
     {Bus, Chip} = run([closed, notice]),
     Ref = make_ref(),
     {[], done, Queued} = next({transmit, Ref, [ethernet(), ethernet()]}, Bus),
-    {[], done, Both} = next({transmit, station, [ethernet()]}, Queued),
+    {[], done, Both} = next({transmit, {station, make_ref()}, [ethernet()]}, Queued),
     {[{sent, Ref, 2}], done, Forgot} = next({forget, Ref}, Both),
     ?assertEqual(2, erx_wifi_counts:count(ether_port_closed, erx_bwfm_bus:counts(Forgot))),
     ?assertEqual({[], done, Forgot}, next({forget, Ref}, Forgot)),
     {_, Done} = run([open, notice], {Forgot, Chip#chip{handed = [data]}}),
     ?assertEqual({[], 1, []}, {Done#chip.handed, Done#chip.data_writes, Done#chip.taken}).
+
+%% Forgetting a connection, as it ends, drops its EAPOL frames still waiting for the window,
+%% counted `stale`, returning no credit, so none reaches the chip after the connection's
+%% end, toward its old BSS; the next connection's and a lent link's still go.
+forgetting_a_connection_drops_its_waiting_frames_test() ->
+    {Bus, Chip} = run([closed, notice]),
+    {Old, New, Link} = {make_ref(), make_ref(), make_ref()},
+    {[], done, Queued} = next({transmit, {station, Old}, [ethernet(), ethernet()]}, Bus),
+    {[], done, Forgot} = next({forget, {station, Old}}, Queued),
+    ?assertEqual([{stale, 2}], erx_wifi_counts:to_list(erx_bwfm_bus:counts(Forgot))),
+    {[], done, Next} = next({transmit, {station, New}, [ethernet()]}, Forgot),
+    {[], done, Both} = next({transmit, Link, [ethernet()]}, Next),
+    {_, Done} = run([open, notice], {Both, Chip#chip{handed = [data, data]}}),
+    ?assertEqual({[], 2}, {Done#chip.handed, Done#chip.data_writes}).
+
+%% While the firmware holds the window shut, the station's frames wait up to the credit it
+%% grants the chip process, one frame an indication; the next is dropped and counted
+%% `eapol_queue_full`, however many the air's repeated message 1 draws from it. A lent
+%% link's frames are bounded by its own credit, not this.
+the_stations_waiting_frames_are_bounded_test() ->
+    {Bus, Chip} = run([closed, notice]),
+    Conn = {station, make_ref()},
+    Filled = lists:foldl(fun(_, B) -> {[], done, Q} = next({transmit, Conn, [ethernet()]}, B), Q end,
+                         Bus, lists:seq(1, ?ERX_WIFI_IND_CREDIT)),
+    {[], done, Over} = next({transmit, Conn, [ethernet(), ethernet()]}, Filled),
+    ?assertEqual([{eapol_queue_full, 2}], erx_wifi_counts:to_list(erx_bwfm_bus:counts(Over))),
+    {[], done, Lent} = next({transmit, make_ref(), [ethernet()]}, Over),
+    ?assertEqual([{eapol_queue_full, 2}], erx_wifi_counts:to_list(erx_bwfm_bus:counts(Lent))),
+    Opened = queue(empty, Chip#chip{grant = (next_sequence(Chip) + 100) band 16#FF,
+                                    handed = lists:duplicate(?ERX_WIFI_IND_CREDIT + 1, data)}),
+    {_, Done} = input(notice, Lent, Opened),
+    ?assertEqual({?ERX_WIFI_IND_CREDIT + 1, []}, {Done#chip.data_writes, Done#chip.handed}).
 
 %% A data frame of an interface other than wlan0's, and one shorter than an Ethernet
 %% header, are dropped and counted.
@@ -335,7 +367,7 @@ input(closed, Bus, Chip) ->
 input(open, Bus, Chip) ->
     {Bus, queue(empty, Chip#chip{grant = (next_sequence(Chip) + 8) band 16#FF})};
 input(transmit, Bus, #chip{handed = Handed} = Chip) ->
-    {Effects, done, Next} = next({transmit, station, [ethernet()]}, Bus),
+    {Effects, done, Next} = next({transmit, {station, make_ref()}, [ethernet()]}, Bus),
     {Next, apply_all(Effects, Chip#chip{handed = Handed ++ [data]})};
 input(Frame, Bus, Chip) ->
     {Bus, queue(Frame, Chip)}.

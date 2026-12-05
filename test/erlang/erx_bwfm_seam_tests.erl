@@ -126,6 +126,30 @@ the_connections_eapol_passes_both_ways_test_() ->
         ?assertEqual(1, ?T:await_count(ind_dropped_eapol, 1, 100))
     end).
 
+%% A frame of the station's that waits for a window the firmware holds shut and outlives
+%% its connection never reaches the chip: the station's leaving forgets it at the bus,
+%% counted `stale`. The access point's message 1, read behind the frame that shuts the
+%% window, is the barrier that the window is shut; a scan asked after it reopens is the
+%% barrier that everything queued before the scan has left.
+a_frame_waiting_past_its_connections_end_never_leaves_test_() ->
+    station_test(#{}, fun(Card, Chip) ->
+        Ap = bssid(9),
+        Ref = make_ref(),
+        Chip ! {connect, Ref, bss(Ap), none, none, #{rsn => none, rsnxe => none}},
+        ?assertMatch({connect_confirm, Ref, {ok, _}}, indication(?WAIT)),
+        ok = erx_bwfm_fake:configure(Card, window, 0),
+        ok = erx_bwfm_fake:data(Card, eapol(Ap, <<"message 1">>)),
+        ?assertEqual({eapol, Ref, <<"message 1">>}, indication(?WAIT)),
+        Chip ! {eapol, Ref, <<"message 2">>},
+        Chip ! {disconnect, Ref, auth_leave},
+        ?assertEqual(1, ?T:await_count(stale, 1, 100)),
+        ok = erx_bwfm_fake:configure(Card, window, 8),
+        Scan = make_ref(),
+        Chip ! {scan, Scan, #{ssids => []}},
+        ?assertEqual({scan_end, Scan, ok}, indication(?WAIT)),
+        ?assertEqual([], erx_bwfm_fake:sent(Card))
+    end).
+
 %% A flood of 1,000 records while the station returns none of its credit: the credit's
 %% 32 reach the station, the rest are dropped and counted, and the scan still ends.
 a_flood_passes_within_the_credit_test_() ->

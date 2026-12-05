@@ -90,13 +90,14 @@ The join ("One connection, and what tags an event" and "An early EAPOL frame"):
   BSS's address, end the connection: one `{disconnected, Ref, By, Reason}`, By `ap`
   for the two `_ind` events, which the access point's frames raise, else
   `firmware`, and the event's reason; then the connection is forgotten, with its
-  requests not yet sent, settings, reads, keys and EAPOL frames alike. A `join`
+  requests not yet sent, settings, reads, keys and EAPOL frames alike, and a
+  `forget` effect drops its EAPOL frames the data path still holds. A `join`
   refused after a late `set_ssid` of an earlier join confirmed the connect ends it
   the same way, `firmware` with reason 0. OpenBSD's `disassoc` and a `link` with the link
   bit concern the connection but end nothing.
 * `{disconnect, Ref, Reason}` for the connection sends `BWFM_C_DISASSOC` with the
-  reason's number and the BSS's address and forgets the connection, so the
-  station's own leaving is answered by no `disconnected`, whatever events it raises.
+  reason's number and the BSS's address and forgets the connection the same way, so
+  the station's own leaving is answered by no `disconnected`, whatever events it raises.
 * `{set_keys, Ref, Id, Keys}` for the connection sends one `wsec_key` per key and
   answers `{set_keys_confirm, Ref, Id, ok}` once the last is taken, or `refused` at
   the first refused, the id's other requests withdrawn: one confirmation per id.
@@ -189,10 +190,12 @@ or the scan's deadline.
                | {eapol, erx_wifi_mlme:bssid(), binary()} | deadline.
 -doc """
 What the chip process carries out: a control request for the bus, an EAPOL frame
-for the data path to send to an address, an indication for the station, or a timer
-that hands the core `deadline` at the absolute monotonic time Due in ms.
+of the connection Ref for the data path to send to an address, the connection's end,
+whose frames the data path still holds it drops, an indication for the station, or
+a timer that hands the core `deadline` at the absolute monotonic time Due in ms.
 """.
--type effect() :: {request, erx_bwfm_bus:kind(), atom(), binary()} | {eapol, erx_wifi_mlme:bssid(), binary()}
+-type effect() :: {request, erx_bwfm_bus:kind(), atom(), binary()}
+                | {eapol, reference(), erx_wifi_mlme:bssid(), binary()} | {forget, reference()}
                 | {indicate, erx_wifi_mlme:indication()} | {deadline, integer()}.
 -doc "What the process does after the effects: wait for the next input, or end.".
 -type then() :: done | {stop, reason()}.
@@ -255,14 +258,16 @@ step({request, {connect, Ref, Bss, Akm, Pmf, Elements}}, _Now, Mlme)
     #{bssid := Bssid, ssid := Ssid, channel := Channel} = Bss,
     Settings = [{{connect, Ref}, set, Name, Value} || {Name, Value} <- erx_bwfm_rsn:settings(Akm, Pmf, Elements)],
     Join = {{connect, Ref}, set, join, join(Ssid, Bssid, Channel)},
-    #mlme{waiting = Waiting} = Forgot = forget(Mlme),
-    send(Forgot#mlme{conn = #conn{ref = Ref, bssid = Bssid, protected = Akm =/= none},
-                     waiting = Waiting ++ Settings ++ [Join]});
+    {Forgets, #mlme{waiting = Waiting} = Forgot} = forget(Mlme),
+    then(Forgets, send(Forgot#mlme{conn = #conn{ref = Ref, bssid = Bssid, protected = Akm =/= none},
+                                   waiting = Waiting ++ Settings ++ [Join]}));
 step({request, {connect, _Ref, _Bss, _Akm, _Pmf, _Elements}}, _Now, Mlme) ->
-    {[], count(connect_akm, forget(Mlme))};
+    {Forgets, Forgot} = forget(Mlme),
+    {Forgets, count(connect_akm, Forgot)};
 step({request, {disconnect, Ref, Reason}}, _Now, #mlme{conn = #conn{ref = Ref, bssid = Bssid}} = Mlme) ->
     Value = erx_abi_layout:encode(bwfm_scb_val, #{val => erx_abi_enums:value(ieee80211_reason, Reason), ea => Bssid}),
-    ask(disassoc, {set, ?ERX_BWFM_COMMAND_DISASSOC}, disassoc, Value, forget(Mlme));
+    {Forgets, Forgot} = forget(Mlme),
+    then(Forgets, ask(disassoc, {set, ?ERX_BWFM_COMMAND_DISASSOC}, disassoc, Value, Forgot));
 step({request, {set_keys, Ref, Id, Keys}}, _Now, #mlme{conn = #conn{ref = Ref, bssid = Bssid}} = Mlme) ->
     install(Ref, Id, Bssid, Keys, Mlme);
 step({request, {delete_keys, _Ref}}, _Now, #mlme{installed = Installed, waiting = Waiting} = Mlme) ->
@@ -353,7 +358,7 @@ bss_event(#{kind := assoc, status := Status}, Mlme) when Status =/= ?ERX_BWFM_EV
     {[], count(assoc_failed, Mlme)};
 bss_event(#{kind := Kind, reason := Reason, link := Link}, #mlme{conn = #conn{ref = Ref}} = Mlme)
   when Kind =:= deauth; Kind =:= deauth_ind; Kind =:= disassoc_ind; Kind =:= link, not Link ->
-    {[{indicate, {disconnected, Ref, by(Kind), Reason}}], forget(Mlme)};
+    then([{indicate, {disconnected, Ref, by(Kind), Reason}}], forget(Mlme));
 bss_event(#{kind := Kind}, Mlme) when Kind =:= auth; Kind =:= assoc; Kind =:= disassoc; Kind =:= link ->
     {[], Mlme};
 bss_event(#{kind := _Other}, Mlme) ->
@@ -386,7 +391,7 @@ join_reply({assoc_req_ies, Ref, _Info}, {error, Status}, #mlme{conn = #conn{ref 
 join_reply({install, Ref, Id, last}, {ok, _}, Mlme) ->
     {[{indicate, {set_keys_confirm, Ref, Id, ok}}], Mlme};
 join_reply({connect, Ref}, {error, _Status}, #mlme{conn = #conn{ref = Ref, phase = confirmed}} = Mlme) ->
-    {[{indicate, {disconnected, Ref, firmware, 0}}], forget(Mlme)};
+    then([{indicate, {disconnected, Ref, firmware, 0}}], forget(Mlme));
 join_reply({install, Ref, Id, _More}, {error, _Status}, #mlme{waiting = Waiting} = Mlme) ->
     Left = [Request || Request <- Waiting, not of_install(Ref, Id, Request)],
     {[{indicate, {set_keys_confirm, Ref, Id, refused}}], Mlme#mlme{waiting = Left}};
@@ -420,11 +425,16 @@ connect_failed(Status, #mlme{conn = #conn{ref = Ref} = Conn} = Mlme) ->
     {[{indicate, {connect_confirm, Ref, {failed, Status}}}], Withdrawn#mlme{conn = Conn#conn{phase = failed, held = none}}}.
 
 %% No connection, and the requests of the one forgotten that are not yet sent
-%% withdrawn; its held frame goes with it.
+%% withdrawn; its held frame goes with it, and the data path drops its EAPOL frames
+%% still waiting there, so none reaches the chip after the connection's end.
 forget(#mlme{conn = none} = Mlme) ->
-    Mlme;
+    {[], Mlme};
 forget(#mlme{conn = #conn{ref = Ref}} = Mlme) ->
-    (withdraw(Ref, Mlme))#mlme{conn = none}.
+    {[{forget, Ref}], (withdraw(Ref, Mlme))#mlme{conn = none}}.
+
+%% Effects, then those of the step that follows them.
+then(Effects, {More, Mlme}) ->
+    {Effects ++ More, Mlme}.
 
 withdraw(Ref, #mlme{waiting = Waiting} = Mlme) ->
     Mlme#mlme{waiting = [Request || Request <- Waiting, of_connection(element(1, Request)) =/= Ref]}.
@@ -502,9 +512,9 @@ finish(End, #mlme{scan = #scan{ref = Ref}} = Mlme) ->
 ask(Purpose, Kind, Name, Buffer, #mlme{waiting = Waiting} = Mlme) ->
     send(Mlme#mlme{waiting = Waiting ++ [{Purpose, Kind, Name, Buffer}]}).
 
-send(#mlme{asked = none, waiting = [{{frame, _Ref}, Destination, Frame} | Waiting]} = Mlme) ->
+send(#mlme{asked = none, waiting = [{{frame, Ref}, Destination, Frame} | Waiting]} = Mlme) ->
     {Sent, Next} = send(Mlme#mlme{waiting = Waiting}),
-    {[{eapol, Destination, Frame} | Sent], Next};
+    {[{eapol, Ref, Destination, Frame} | Sent], Next};
 send(#mlme{asked = none, waiting = [{Purpose, Kind, Name, Buffer} | Waiting]} = Mlme) ->
     {[{request, Kind, Name, Buffer}], Mlme#mlme{asked = Purpose, waiting = Waiting}};
 send(Mlme) ->

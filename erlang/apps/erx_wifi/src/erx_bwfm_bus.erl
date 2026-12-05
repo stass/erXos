@@ -59,7 +59,13 @@ iolist, in lists of at most `bwfm_list_frames` as SDPCM's window lets them, so a
 frame never overtakes a request made before it nor a request a frame; each
 link's frames that left are one `sent` effect. A link forgotten, as its port
 closes or it ends, has its frames still queued dropped, counted
-`ether_port_closed`, and their credit returned in one `sent` effect.
+`ether_port_closed`, and their credit returned in one `sent` effect. The
+station's frames are its connection's, named by the connection's reference: a
+connection forgotten, as it ends, has its frames still queued dropped, counted
+`stale`, so none reaches the chip after its end; and at most `wifi_ind_credit`
+of the station's frames wait, since the station answers an indication with at
+most one frame, so one past them, which only a window the firmware holds shut
+lets pile up, is dropped and counted `eapol_queue_full`.
 
 What the bus drops is counted by its reason, a member of /proc/wifi's
 `wifi_count_reason`: a frame erx_bwfm_sdpcm
@@ -128,16 +134,17 @@ or set by its number, whose name only tags the reply.
 -doc """
 What the chip process hands the core: a notice, the answers of the read the
 core asked for, a control request of Kind under Name with its Buffer, the
-deadline of the request Asked, an owner's data frames to the chip, or a lent
-link whose frames still queued are to be dropped.
+deadline of the request Asked, an owner's data frames to the chip, or an owner
+whose frames still queued are to be dropped.
 """.
 -type input() :: notice | {ran, [term()]} | {request, kind(), atom(), binary()} | {deadline, pos_integer()}
-               | {transmit, owner(), [binary()]} | {forget, reference()}.
+               | {transmit, owner(), [binary()]} | {forget, owner()}.
 -doc """
-Whose data frames the bus sends: the station's, which hold no credit, or a lent
-link's, named by its reference, whose credit returns as they leave for the chip.
+Whose data frames the bus sends: the station's connection's, named by the
+connection's reference, which hold no credit, or a lent link's, named by its
+reference, whose credit returns as they leave for the chip.
 """.
--type owner() :: station | reference().
+-type owner() :: {station, reference()} | reference().
 -doc """
 What the chip process carries out: a list whose answers only end the process
 when refused; a trigger, `rearm` or `more`; a control deadline to arm; the
@@ -195,20 +202,37 @@ step({ran, Results}, #bus{pass = #pass{await = Await} = Pass} = Bus) ->
 step({request, Kind, Name, Buffer}, #bus{pass = idle, waiting = Waiting} = Bus) ->
     {Effects, Asking} = ask(Bus#bus{waiting = queue:in({Kind, Name, Buffer}, Waiting)}),
     {Effects, done, Asking};
-step({transmit, Owner, Frames}, #bus{pass = idle, tx = Tx} = Bus) ->
-    Queued = lists:foldl(fun(Frame, Q) -> queue:in({Owner, Frame}, Q) end, Tx, Frames),
-    {Effects, Sent} = send(Bus#bus{tx = Queued}),
+step({transmit, Owner, Frames}, #bus{pass = idle} = Bus) ->
+    Queued = lists:foldl(fun(Frame, Queuing) -> queued(Owner, Frame, Queuing) end, Bus, Frames),
+    {Effects, Sent} = send(Queued),
     {Effects, done, Sent};
-step({forget, Ref}, #bus{pass = idle, tx = Tx} = Bus) ->
-    {Kept, Forgotten} = lists:partition(fun({Owner, _Frame}) -> Owner =/= Ref end, queue:to_list(Tx)),
-    Counted = Bus#bus{tx = queue:from_list(Kept),
-                      counts = erx_wifi_counts:add(ether_port_closed, length(Forgotten), Bus#bus.counts)},
-    {[{sent, Ref, length(Forgotten)} || Forgotten =/= []], done, Counted};
+step({forget, Owner}, #bus{pass = idle, tx = Tx} = Bus) ->
+    {Kept, Forgotten} = lists:partition(fun({Queued, _Frame}) -> Queued =/= Owner end, queue:to_list(Tx)),
+    forgot(Owner, length(Forgotten), Bus#bus{tx = queue:from_list(Kept)});
 step({deadline, Asked}, #bus{control = Control} = Bus) ->
     case erx_bwfm_bcdc:pending(Control) of
         {Name, Asked, _Due} -> throw({stop, {control_timeout, Name}});
         _AnsweredOrAnother -> {[], done, Bus}
     end.
+
+%% A frame queued behind those waiting, or, the station's past the bound, dropped.
+queued(Owner, Frame, #bus{tx = Tx} = Bus) ->
+    case full(Owner, Tx) of
+        true -> count(eapol_queue_full, Bus);
+        false -> Bus#bus{tx = queue:in({Owner, Frame}, Tx)}
+    end.
+
+full({station, _Ref}, Tx) ->
+    length([Frame || {{station, _}, Frame} <- queue:to_list(Tx)]) >= ?ERX_WIFI_IND_CREDIT;
+full(_Link, _Tx) ->
+    false.
+
+%% N frames of Owner dropped from the queue: a connection's counted `stale`, a lent
+%% link's counted `ether_port_closed` and their credit returned.
+forgot({station, _Ref}, N, #bus{counts = Counts} = Bus) ->
+    {[], done, Bus#bus{counts = erx_wifi_counts:add(stale, N, Counts)}};
+forgot(Ref, N, #bus{counts = Counts} = Bus) ->
+    {[{sent, Ref, N} || N > 0], done, Bus#bus{counts = erx_wifi_counts:add(ether_port_closed, N, Counts)}}.
 
 %% The answers of the read the pass waited on.
 ran(status, Results, Bus) ->

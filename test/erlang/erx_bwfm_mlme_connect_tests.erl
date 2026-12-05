@@ -127,7 +127,7 @@ each_ending_event_ends_the_connection_once_test() ->
     [begin
          {Ref, M1} = connected(),
          {Ended, M2} = next(Event, M1),
-         ?assertEqual([{indicate, {disconnected, Ref, By, 7}}], Ended),
+         ?assertEqual([{indicate, {disconnected, Ref, By, 7}}, {forget, Ref}], Ended),
          {[], M3} = next(event(deauth, 0, ?X), M2),
          ?assertEqual([{unexpected_event, 1}], erx_wifi_counts:to_list(erx_bwfm_mlme:counts(M3)))
      end || {Event, By} <- [{event(deauth, 0, ?X, false, 7), firmware}, {event(deauth_ind, 0, ?X, false, 7), ap},
@@ -214,7 +214,7 @@ message_4_before_the_following_wsec_key_test() ->
     {[], M4} = next({request, {set_keys, Ref, 2, [#{slot => {gtk, 2}, key => ?KEY, rsc => 0}]}}, M3),
     {[{request, set, wsec_key, _}], M5} = next(?OK, M4),
     {Out, _} = next(?OK, M5),
-    ?assertMatch([{indicate, {set_keys_confirm, Ref, 1, ok}}, {eapol, ?X, <<"message 4">>},
+    ?assertMatch([{indicate, {set_keys_confirm, Ref, 1, ok}}, {eapol, Ref, ?X, <<"message 4">>},
                   {request, set, wsec_key, _}], Out).
 
 %%% Received EAPOL frames
@@ -256,7 +256,7 @@ an_end_withdraws_the_connections_keys_test() ->
     {Ref, M1} = connected(),
     Two = [#{slot => pairwise, key => ?KEY, rsc => 0}, #{slot => {gtk, 1}, key => ?KEY, rsc => 0}],
     {[{request, set, wsec_key, _}], M2} = next({request, {set_keys, Ref, 1, Two}}, M1),
-    {[{indicate, {disconnected, Ref, ap, 1}}], M3} = next(event(deauth_ind, 0, ?X, false, 1), M2),
+    {[{indicate, {disconnected, Ref, ap, 1}}, {forget, Ref}], M3} = next(event(deauth_ind, 0, ?X, false, 1), M2),
     ?assertMatch({[], _}, next(?OK, M3)).
 
 %% A late `set_ssid` of an earlier join confirms the new connect before its `join` is
@@ -266,7 +266,20 @@ a_join_refused_after_its_confirmation_ends_the_connection_test() ->
     {_, M1} = next({request, {connect, Ref, bss(?X, 6), none, none, none_elements()}}, granted()),
     M5 = lists:foldl(fun(_, M) -> element(2, next(?OK, M)) end, M1, lists:seq(1, 5)),
     {[{indicate, {connect_confirm, Ref, {ok, not_requested}}}], M6} = next(event(set_ssid, ?SUCCESS, ?X), M5),
-    ?assertEqual([{indicate, {disconnected, Ref, firmware, 0}}], effects(next({reply, {error, -1}}, M6))).
+    ?assertEqual([{indicate, {disconnected, Ref, firmware, 0}}, {forget, Ref}], effects(next({reply, {error, -1}}, M6))).
+
+%% The station's EAPOL frames go to the data path under their connection's reference, and
+%% every end of the connection, the station's own leaving and another connect among them,
+%% has the data path forget those still waiting for the window, before anything else.
+a_connections_end_forgets_its_frames_at_the_data_path_test() ->
+    {Ref, M1} = connected(),
+    ?assertEqual([{eapol, Ref, ?X, <<"message 2">>}], effects(next({request, {eapol, Ref, <<"message 2">>}}, M1))),
+    ?assertMatch([{forget, Ref}, {request, _, disassoc, _}],
+                 effects(next({request, {disconnect, Ref, auth_leave}}, M1))),
+    ?assertMatch([{forget, Ref}, {request, _, _, _}],
+                 effects(next({request, {connect, make_ref(), bss(?Y, 6), none, none, none_elements()}}, M1))),
+    ?assertEqual([{forget, Ref}],
+                 effects(next({request, {connect, make_ref(), bss(?Y, 6), sae, none, none_elements()}}, M1))).
 
 %%% Random sequences
 

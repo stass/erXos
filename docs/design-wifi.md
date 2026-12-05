@@ -1313,7 +1313,13 @@ runs, and the 64 frames the network driver hands a transport at once
 that credit, about 97 KiB at the MTU.
 The station's frames, EAPOL ones, go to the chip from `wlan0`'s address in the order the station
 sent them, before any control request the station sent after them
-([Concurrency](#concurrency-and-ordering)).
+([Concurrency](#concurrency-and-ordering)). Each belongs to its connection,
+named by the connection's reference: the connection's end, however it ends,
+drops those still waiting for SDPCM's window, counted `stale`, so none reaches
+the chip after it, toward the old BSS or during the next join. At most
+`wifi_ind_credit` of them wait, since the station answers an indication with at
+most one frame; one past them, which only a window the firmware holds shut while
+the air repeats message 1 lets pile up, is dropped and counted `eapol_queue_full`.
 
 **The scan's forms.** After `cap` and `mfp` the conversation reads the
 two answers an escan's layout depends on, as OpenBSD reads them
