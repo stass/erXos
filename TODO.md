@@ -266,6 +266,22 @@ document's "residual risks accepted" paragraph.
   with success while the board stays up, which stalls the walk. Benchmark numbers come from the
   console log, and the ssh forwards nothing. Boards run development builds only. A per-boot
   known-hosts entry made from the image's key closes it.
+* [Low] bench: the Linux peer's `wake.park-deadline` (`bench/peer/erx_peer_bench.c`,
+  `clock_nanosleep` to an absolute deadline) runs at the thread's default timer slack, which
+  prctl(2) documents as 50 us (not checked on the board), though the kernel table's row
+  compares the systems' timer resolution (docs/design-bench.md); `posix.nanosleep` keeps the
+  default on purpose. Setting `PR_SET_TIMERSLACK` to 1 ns for that cell alone and rerunning
+  the Linux kernel table on the board closes it.
+* [Medium] bench: the native guest's `vm` cells (`test/guest/native_bench/vm_task.c`
+  `cell_time`) batch as `erx_peer_bench`'s fast cells do but report no `total`, so a `vm`
+  cell whose median is under ten ticks loses its ratio (docs/design-bench.md, "Short
+  operations") with no mean shown in its place; keep the total in `vm_run_t` as `nullcall`
+  does. The Erlang guests' batched cells report none either.
+* [Low] bench: "a statistic is trusted to a tenth" lives in three places
+  (`BenchSideBySide::RESOLVED_TICKS`, `BenchRecord.uncertainty_bounded?`, the C guests'
+  uncertainty rule), and the coarse-median rule counts ticks, not the `CLOCK` line's
+  increments, as `erx_bench_batch_for` does (the "batching rule in increments" item of
+  docs/design-bench.md); one constant and increments for both close it.
 
 ## Planned features
 

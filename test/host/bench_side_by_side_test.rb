@@ -177,6 +177,20 @@ class BenchSideBySideTest < Minitest::Test
     assert_equal [false, 2r], [entry.unpinned, entry.ratio]
   end
 
+  # A median of whole ticks under ten is one the rounding of its batch means moves by more
+  # than a tenth (docs/design-bench.md, "Short operations"): it is shown, and takes no
+  # ratio on either side; ten ticks still does.
+  def test_a_median_under_ten_ticks_takes_no_ratio
+    coarse = ->(erxos, linux) { [boot('erxos', 1, [histogram('same', 'counter', erxos)], clock: ERXOS_CLOCK),
+                                 boot('linux', 1, [histogram('same', 'counter', linux)], clock: ERXOS_CLOCK)] }
+    first_row = ->(pair) { sides(BENCHMARK, pair, systems: %w[erxos linux]).first.rows.first }
+    ratio = ->(pair) { column(first_row.call(pair), 'linux').entries.first.ratio }
+    erxos, = column(first_row.call(coarse.call(1, 48)), 'erxos').entries
+    assert_equal ns(125 / 3r), erxos.values.fetch('p50')
+    assert_equal [nil, nil, 3 / 2r], [ratio.call(coarse.call(1, 48)), ratio.call(coarse.call(48, 9)),
+                                      ratio.call(coarse.call(10, 15))]
+  end
+
   def test_a_cross_cpu_cell_is_read_from_the_four_cpu_form
     cross = table.rows.last
     assert_equal [['measured', ns(2000)]], column(cross, 'erxos').entries.map { |entry| [entry.status, entry.values['p50']] }

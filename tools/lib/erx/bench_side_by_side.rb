@@ -38,8 +38,9 @@ module Erx
     # statistics its summary reports, the ARM clock in hertz its cycles were converted at
     # (nil when they were not), its median over erXos's run of the same round, nil unless
     # both are histograms in nanoseconds; unpinned when its run placed its threads where
-    # the system chose (unpinned?).
-    Entry = Data.define(:round, :status, :reason, :clock, :form, :values, :converted_hz, :ratio, :unpinned)
+    # the system chose (unpinned?); coarse when its median is under RESOLVED_TICKS whole
+    # ticks, which the rounding of its batch means moves by more than a tenth.
+    Entry = Data.define(:round, :status, :reason, :clock, :form, :values, :converted_hz, :ratio, :unpinned, :coarse)
     # One system in a row: what it runs for the operation (nil for erXos, whose cell the
     # row is; 'none' where the system has no counterpart, and then no entries), and its
     # runs' cells.
@@ -53,6 +54,10 @@ module Erx
     # The statistics a histogram's row shows, where its profile allows them.
     STATISTICS = %w[p50 p99 max].freeze
     NONE = 'none'
+    # A sample is its batch's ticks over the batch rounded down, so a median of k ticks may
+    # be up to one tick short: under ten ticks that is more than a tenth of it, the bound
+    # an uncertainty is held to (docs/design-bench.md, "Short operations").
+    RESOLVED_TICKS = 10
 
     module_function
 
@@ -132,7 +137,13 @@ module Erx
       hz = frequency(cell.conditions.clock, boot.clock, run)
       Entry.new(round: run.round, status: cell.status, reason: cell.reason, clock: cell.conditions.clock, form: cell.form,
                 values: values(cell, hz, cycles ? 'cycles' : 'ticks'), converted_hz: (hz if cycles), ratio: nil,
-                unpinned: unpinned?(run.record.environment))
+                unpinned: unpinned?(run.record.environment), coarse: coarse?(cell))
+    end
+
+    # Whether cell is a histogram whose median is a whole number of ticks under RESOLVED_TICKS.
+    def coarse?(cell)
+      p50 = cell.form == 'histogram' ? reported(cell.summary['p50']) : nil
+      !p50.nil? && p50 < RESOLVED_TICKS
     end
 
     # The frequency a cell counted on clock_name is converted to nanoseconds at, from its
@@ -179,10 +190,11 @@ module Erx
 
     # entry's median over erXos's, where both are histograms in nanoseconds, neither was
     # converted from cycles at a configured clock, and both runs placed their threads alike
-    # (an unpinned run is never set in a ratio beside a pinned one); a mean is never set in
-    # a ratio (docs/design-bench.md, "A mean").
+    # (an unpinned run is never set in a ratio beside a pinned one), and neither median is
+    # coarse; a mean is never set in a ratio (docs/design-bench.md, "A mean").
     def ratio(entry, erxos)
       return nil if erxos.nil? || entry.unpinned != erxos.unpinned || entry.converted_hz || erxos.converted_hz
+      return nil if entry.coarse || erxos.coarse
 
       own, base = [entry, erxos].map { |side| side&.form == 'histogram' ? side.values['p50'] : nil }
       own && base && base.unit == 'ns' && own.unit == 'ns' && base.amount.positive? ? own.amount / base.amount : nil
@@ -218,6 +230,7 @@ module Erx
       status = entry.reason ? "#{entry.status} (#{entry.reason})" : entry.status
       values = entry.values.map { |name, quantity| "#{name} #{quantity_text(quantity)}" }
       ratio = entry.ratio ? ["ratio #{format('%.2f', entry.ratio)}"] : []
+      ratio = ["median under #{RESOLVED_TICKS} ticks, no ratio"] if entry.coarse
       clock = entry.converted_hz ? "cycles, shown in ns at the #{entry.converted_hz / 1_000_000} MHz ARM clock its config.txt set, not measured" : entry.clock
       "#{[*(entry.unpinned ? ['unpinned'] : []), status, clock, entry.form].join(', ')}#{values.empty? ? '' : ": #{[*values, *ratio].join(', ')}"}"
     end
@@ -227,7 +240,7 @@ module Erx
       "#{amount.is_a?(Integer) ? amount : format('%.1f', amount)} #{quantity.unit}"
     end
 
-    private_class_method :unpinned?, :columns, :entry, :values, :reported, :mean, :amount, :ratio, :render_row, :parameters, :render_column,
+    private_class_method :unpinned?, :columns, :entry, :values, :reported, :mean, :amount, :ratio, :coarse?, :render_row, :parameters, :render_column,
                          :render_entry, :quantity_text
   end
 end

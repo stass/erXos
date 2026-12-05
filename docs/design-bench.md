@@ -455,10 +455,15 @@ that its samples rule out: below the batch times the least sum their
 histogram allows, or above the batch times the greatest sum plus the
 batch less one for each sample. Only a `fast` cell reports it, and never
 one with an uncertainty, whose samples are corrected and its total would
-not be. `nullcall`'s cells report it,
-so the side-by-side table sets their mean beside a counterpart's `mean`:
-both are an operation's share of a run timed whole, while the median is
-of rounded batch means. An
+not be. `nullcall`'s cells and every `fast` cell `erx_peer_bench` times
+in batches report it, so the side-by-side table sets their mean beside a
+counterpart's: both are an operation's share of a run timed whole,
+while the median is of rounded batch means. Rounding down, or the two
+clock reads of a lone operation, cost a sample up to one tick, so a
+median under ten ticks is moved by more than a tenth, the bound an
+uncertainty is held to: the table shows such a median, marked, but
+sets it in no ratio, on either side, and where its cell reports its
+total, its mean is the number to read. An
 operation timed as a handshake (`wake-same-cpu`, `wake-cross-cpu`,
 `trigger-take`) is exempt, because B must return before A pokes again,
 so its operations cannot run back to back: its declaration marks it a
@@ -2442,7 +2447,8 @@ mean where it reports its total, or the operation count and mean of a
 `mean`, and the counterpart's line. It prints nanoseconds for
 the clocks that have a frequency (`counter`, `monotonic`) and cycles for
 `cycles`, and sets a ratio only between two cells of clocks with a
-frequency. A cell in `cycles` gets no ratio and no conversion, whatever
+frequency, neither with a median under ten ticks
+([Short operations](#the-one-clock)). A cell in `cycles` gets no ratio and no conversion, whatever
 another boot's `CLOCK` line measured: a calibration describes only its
 own boot, and under HVF the next boot may run on other host cores. On
 the board a `cycles` cell is shown in nanoseconds at its own run's
@@ -3456,7 +3462,7 @@ which is no round trip of its own. A design that adds one adds its row.
 | `mutex-handoff` | B says it is about to lock a mutex A holds; A waits 100 us, stamps and unlocks; B stamps when its lock returns; across CPUs, under the cross-CPU rule of [the one clock](#the-one-clock); B always gets the lock | fast | musl's mutex over `futex`, which the seam hands back (`program_task.c:158`) to `erx_umtx_wait` and `erx_umtx_wake` (`syscall.c:90-104`): `liberx`'s wait table and the waiter's semaphore in the kernel (`liberx/backend/fiasco/umtx.c`) | yes; that a program's `pthread_create` runs is unverified, settled by the cell's probe | same act; whether B spins or sleeps is each system's own choice and part of its result | kernel rows only; none |
 | `cond-pingpong` | A and B take turns through one mutex and two condition variables; a sample is A's turn to B and back, same CPU and across CPUs; every turn seen in order | fast | as `mutex-handoff` | yes, as `mutex-handoff` | same act | kernel rows only; `nullcall.root-same-space` beside `ipcbench` is the nearest |
 | `thread-create-join` | `pthread_create` of a thread that returns at once, then `pthread_join`; both 0 and the thread's value returned | fast | `__clone` over `erx_thread_create`, `erx_fiasco_thread_set_clear_word` and `erx_thread_start` ([design-fiasco.md](design-fiasco.md#musl-over-the-backend)), the stack an anonymous `mmap`; the join a `futex` wait on the clear word | yes, as `mutex-handoff` | same act | kernel rows only; none |
-| `nanosleep` | `nanosleep` of 1 ms; a sample is the interval less 1 ms, and an interval under 1 ms is an early return, a wrong answer | expensive | `sleep_call` (`syscall.c:247-262`): a timed wait on a word nothing wakes | yes | same act; [`wake.park-deadline`](#1-wake-how-late-a-waiting-thread-runs) is the kernel table's absolute form of it | kernel rows only; none |
+| `nanosleep` | `nanosleep` of 1 ms; a sample is the interval less 1 ms, and an interval under 1 ms is an early return, a wrong answer | expensive | `sleep_call` (`syscall.c:247-262`): a timed wait on a word nothing wakes | yes | same act; [`wake.park-deadline`](#1-wake-how-late-a-waiting-thread-runs) is the kernel table's absolute form of it. Linux may end the wait up to its thread's timer slack late, which the row keeps at Linux's default, what a program there pays; erXos's timer is one-shot ([What the existing tools do](#what-the-existing-tools-do)) | kernel rows only; none |
 
 **Processes.**
 

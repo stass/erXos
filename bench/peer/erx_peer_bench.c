@@ -607,7 +607,9 @@ across_cell(erx_bench_cell_t cell, size_t (*sample)(erx_bench_cell_t *cell))
  * and ERX_BENCH_FAST_SAMPLES batches of the size the warm-up's median asks, a sample a
  * batch's mean, and an expensive run ERX_BENCH_EXPENSIVE_WARMUP operations and then
  * ERX_BENCH_EXPENSIVE_SAMPLES, each timed alone. A run's reason is NULL exactly when it
- * measured.
+ * measured. A fast run keeps its total, the ticks its timed batches spanned before any is
+ * divided, so the host derives a mean finer than a tick (docs/design-bench.md, "Short
+ * operations").
  */
 typedef struct {
 	bool (*prepare)(uint64_t at);
@@ -620,6 +622,8 @@ typedef struct {
 	size_t taken;
 	const char *status;
 	const char *reason;
+	bool has_total;
+	uint64_t total;
 } peer_run_t;
 
 static bool
@@ -726,10 +730,12 @@ fast_run(const peer_op_t *op)
 		erx_bench_hist_add(&scratch, ticks);
 	}
 	run.batch = erx_bench_batch_for(erx_bench_hist_median(&scratch));
+	run.has_total = true;
 	for (; run.taken < ERX_BENCH_FAST_SAMPLES; run.taken++) {
 		if (!batch_run(op, run.batch, &ticks))
 			return (run_wrong(run));
 		samples[run.taken] = ticks / run.batch;
+		run.total += ticks;
 	}
 	return (run);
 }
@@ -753,7 +759,10 @@ expensive_run(const peer_op_t *op)
 	return (run);
 }
 
-/* Prints cell as run left it, failed when its untimed check is false; an expensive cell carries its raw samples. */
+/*
+ * Prints cell as run left it, failed when its untimed check is false; an expensive cell
+ * carries its raw samples, and a measured fast cell its total.
+ */
 static void
 run_print(erx_bench_cell_t cell, peer_run_t run, bool (*check)(void))
 {
@@ -764,6 +773,8 @@ run_print(erx_bench_cell_t cell, peer_run_t run, bool (*check)(void))
 		cell.status = "failed";
 		cell.reason = "the untimed check failed";
 	}
+	cell.has_total = run.has_total && cell.reason == NULL;
+	cell.total = run.total;
 	cell.nraw = cell.raw != NULL ? run.taken : 0;
 	peer_print(cell, samples, run.taken);
 }
