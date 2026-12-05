@@ -1851,9 +1851,12 @@ devices are virtio-pci functions whose interrupts are MSIs.
   cases of the walls, the limits, the pause, the release configuration,
   the system-call fuzz campaign's full budget and the hostile suites are
   the first release build's.
-* Every function-API and conformance case whose answer differs between
-  the two kernels is a row of
-  [The call table](design-fiasco.md#the-call-table).
+* Every function-API case expects the answer its row of
+  [The call table](design-fiasco.md#the-call-table) gives on Fiasco, and
+  each case that is specific to Fiasco cites its row in a comment, which
+  review checks. The build check that a Fiasco-specific case cites a row,
+  and that every row is cited by a case, comes with Phase 2 and gate GF,
+  when the set runs on erXos's kernel.
 * The license allowlist check of
   [design.md](design.md#licenses-and-notices) passes over each published
   image's whole closure and fails on its seed, a file recorded under
@@ -2146,6 +2149,19 @@ prototyped ([research-fiasco-vs-kernel.md](research-fiasco-vs-kernel.md)).
   domain floods the root with faults; the research record says whether
   the root's one thread is the limit and estimates what a root with
   worker threads at each caller's band (FD17) would change.
+* **F8, power in the fork** (FD35 closed; no date, after 0.2, independent of the stages above). The
+  kernel's part of the CPU frequency service's needs, brought into Fiasco as C17 cores linked into
+  the fork, with only the hooks in Fiasco's C++: each CPU's background time beside its idle time,
+  the one-shot busy watch (`erx_cpu_watch`), both of
+  [design-frequency.md](design-frequency.md#what-the-kernel-measures), and the choice of an idle
+  state within a wake limit from the idle loop, as
+  [design-frequency.md](design-frequency.md#idle-states) gives it and
+  [design-frequency.md](design-frequency.md#on-fiasco) says Fiasco lacks. Exit criteria: the CPU
+  report carries each CPU's background and idle time on Fiasco; a watch armed on a busy CPU rings
+  once, and none rings or arms a timer on an idle CPU; a CPU with a wake limit enters the deepest
+  state of its board's record that the limit allows, and none deeper; the cores' host tests and
+  their seeded faults pass; the first battery-powered board's frequency service follows Fiasco as it
+  follows erXos's kernel, and FD35's row is deleted.
 
 **Gate GF: Fiasco or erXos's kernel.** Sits after 0.2 and stages F1 to
 F7, with group quotas landed or recorded as not fitting. It weighs:
@@ -3941,6 +3957,7 @@ Release:   0.2 --> the backend on Fiasco's mechanisms, the release's Fiasco buil
 Track F:   0.2 --> F1 handles, F2 mappings, F3 threads, F4 hardening, in parallel
              --> F5 Fiasco's scheduler stages: status words --> deferred preemption --> group park --> group quotas
              --> F6 budgets with caps, F7 a pager in the root under track Q's first consumer
+             F8 power in the fork, independent of the rest, after 0.2
              --> GF, Fiasco or erXos's kernel
 
 Track K:   pilot (GK1), beside Phase 1b, continuing whatever GF decides

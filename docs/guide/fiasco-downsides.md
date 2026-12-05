@@ -10,9 +10,8 @@ is the one list of what it lacks, one row, named `FD` and a number, per
 difference. This page says in plain words what each row means for someone
 who runs erXos. The release notes carry the same text.
 
-Each row is a published downside of 0.2, with two further notes that their
-sections give: FD33 and FD35 are open decisions of the design, and FD32's
-entry patch is not in 0.2.
+Each row is a published downside of 0.2, with one further note that its
+section gives: FD32's entry patch is not in 0.2.
 
 ## A development build
 
@@ -306,10 +305,10 @@ Fiasco's interrupt, exception and asynchronous-error code is not tested
 against what a device does. A device that misbehaves, or a driver that
 makes it misbehave, may hang or panic Fiasco and end the machine instead of
 only the driver's domain. A development build runs trusted drivers, but a
-bug in one is as likely to cause this as an attack.
-
-Whether a release accepts this as a published downside is an open decision
-of the design, which recommends accepting it.
+bug in one is as likely to cause this as an attack. The hostile tests of
+the release build include an interrupt storm on a driver's line, which
+checks that the machine and the other domains keep running and records what
+the storm ends.
 
 <!-- row 8ea865ddd690 -->
 
@@ -333,10 +332,8 @@ manifest that states an energy allowance is refused, and the `pace` facet
 answers `{error, unsupported}`. That makes no difference on a board on
 mains power whose record states no cost, the Raspberry Pi 4 among them, and
 more power is drawn on a battery. Whether a platform replaces Fiasco's
-default idle state has not been checked.
-
-Whether a release accepts this as a published downside is an open decision
-of the design, which recommends accepting it for boards on mains power.
+default idle state has not been checked. A later stage of the Fiasco track
+of the plan brings the measurements and idle states into the Fiasco fork.
 
 <!-- row 9e349fc70457 -->
 

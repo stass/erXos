@@ -1593,7 +1593,8 @@ the backend covers it as it stands.
 
 Packages 1 to 3 are complete on Fiasco, and they are all a mains-powered
 board needs and all that 0.2 ships. What erXos's kernel adds for the
-first battery-powered board, Fiasco does not have (FD35):
+first battery-powered board, Fiasco does not have until stage F8 of
+[Track F](plan.md#track-f-fiasco-improved-to-the-decision) brings it into the fork (FD35):
 
 | erXos's kernel | On Fiasco | What follows |
 | --- | --- | --- |
@@ -1987,14 +1988,6 @@ recommendation and that of its external review.
   already gets. Recommendation: accept the facet with that bound, to be
   built only with its first consumer. What remains to decide is whether
   the manifest may grant it to an app.
-* **FD35, power on Fiasco.** A row of
-  [design-fiasco.md](design-fiasco.md#downsides-against-erxoss-kernel):
-  on Fiasco every clock stands and an idle CPU sleeps no deeper than the
-  plain wait. Recommendation: accept it as a published downside of 0.2,
-  which ships for mains-powered boards whose records state no cost,
-  where it changes nothing. The review recommends the same, with a
-  configuration Fiasco cannot honour refused and not ignored; a manifest
-  with an energy allowance does not build for Fiasco.
 * **An energy allowance is a row's quantity, enforced as CPU quota.**
   Recommendation: accept the conversion at the worst-case power, which
   is a wall in every period with no mechanism beyond the quota. The
@@ -2004,6 +1997,13 @@ recommendation and that of its external review.
 
 Decided, and applied above:
 
+* **FD35, power on Fiasco**, a row of
+  [design-fiasco.md](design-fiasco.md#downsides-against-erxoss-kernel), is a published downside of
+  0.2: on Fiasco every clock stands and an idle CPU sleeps no deeper than the plain wait, which
+  changes nothing on a mains-powered board whose record states no cost. A configuration Fiasco
+  cannot honour is refused and not ignored: a manifest with an energy allowance does not build for
+  Fiasco. Stage F8 of [Track F](plan.md#track-f-fiasco-improved-to-the-decision) brings the kernel's
+  part into the fork.
 * **The firmware rows' closed set gains `set_clock_rate`**, for the ARM
   clock alone, at the record's levels.
 * **On a board whose platform follows no load and whose record states no

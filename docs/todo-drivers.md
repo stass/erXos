@@ -823,7 +823,8 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 * [Medium] hostile suites, an interrupt storm on a driver's line on Fiasco: a line held asserted, or
   raised at the device's fastest rate, whose pass is that the machine and the other domains keep
-  running, so the downside above is measured rather than assumed (FD33's recommendation). It needs a
+  running, so FD33's accepted downside is measured rather than assumed
+  ([design-fiasco.md](design-fiasco.md#the-releases-cases)). It needs a
   device on QEMU `virt` that a test can make interrupt without end.
 
 * [Medium] platforms, bus masters the loader left running

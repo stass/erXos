@@ -60,6 +60,20 @@ or read on it.
   Fiasco's boot stays until you cycle the power
   ([TODO item](../todo-fiasco.md#security-residuals);
   [watchdog](../design-fiasco.md#the-watchdog)).
+* **A misbehaving device can take the machine down.** Fiasco's interrupt,
+  exception and asynchronous-error code is checked by what a program does,
+  not by what a device does, so a device that misbehaves, or a driver that
+  makes it misbehave, such as a storm of interrupts on one line, may hang
+  or panic Fiasco and end the machine instead of only the driver's domain
+  ([FD33](../design-fiasco.md#downsides-against-erxoss-kernel);
+  [TODO item](../todo-drivers.md#security-residuals)).
+* **Idle CPUs sleep no deeper than a plain wait, and every CPU clock stands
+  at its sustained level.** Fiasco reports no idle time and enters no deeper
+  idle state, so a machine on a battery draws more power than it needs, and
+  a program that states an energy allowance is refused. A board on mains
+  power whose record states no cost for its levels, the Raspberry Pi 4
+  among them, sees no difference
+  ([FD35](../design-fiasco.md#downsides-against-erxoss-kernel)).
 * **On the Raspberry Pi 4, a kernel message can damage the console.**
   Fiasco writes its own messages to the same UART the console driver
   reads. A message written while the driver has paused input can hide

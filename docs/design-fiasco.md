@@ -117,9 +117,9 @@ From them:
 * **It does not promise** what [Downsides against erXos's kernel](#downsides-against-erxoss-kernel)
   lists. Each row is a property erXos's kernel has and Fiasco lacks, the consequence a user or an
   app sees, and what closes it. Nothing in this backend rebuilds one of those properties in user
-  mode. The first release build accepts each row but FD33 as a published downside, among them a hostile app's load on
-  the root service (FD17) and FD24's reads of what a domain supplies; FD33's acceptance
-  [Open decisions](#open-decisions) holds open. FD32 is published unless its entry patch is
+  mode. The first release build accepts each row as a published downside, among them a hostile app's load on
+  the root service (FD17), FD24's reads of what a domain supplies and FD33's device input and fault
+  reach. FD32 is published unless its entry patch is
   carried, and the null-request bench decides whether it is
   ([The release's Fiasco build](#the-releases-fiasco-build)).
 * **It refuses** a call with no consumer in that list with `ERX_ENOTSUP`, which every caller
@@ -963,6 +963,10 @@ the caller created" is checked by the handle alone. "Service" and "local" say wh
 The hosted backend carries the rows between tasks where cheap and answers `ERX_ENOTSUP` elsewhere
 ([The hosted backend](#the-hosted-backend)). One function-API test set, `test/guest/function_api`,
 runs each case on every backend that carries its row and seeds Track K's conformance roster.
+Each case expects the answer its row gives on Fiasco, and a case specific to Fiasco cites its row
+(FD number or call) in a comment, which review checks; the automatic check that every such case
+cites a row and every row is cited by a case comes with Phase 2 and gate GF, when the set runs on
+erXos's kernel.
 `erx_cap_pass` takes any task's call in its creator's case, as the domain library in the root
 installs a domain and a session installs a program. `erx_space_create`, `erx_image_map`,
 `erx_budget_create`, `erx_group_create` and a doorbell's `erx_irq_create` take any task's call, as a
@@ -1133,9 +1137,9 @@ that kernel, and otherwise stays a published downside.
 | FD30 | CLAUDE.md "Trust placement" | no table of the root's at all | the root's own bookkeeping: `erx_fiasco_task_join` trusts its caller, since its stub waits on the ended semaphore of the task index the service named, so a space deleted by another root thread between the answer and the wait leaves the stub spinning on the empty slot, and an index reused in that window takes another join's up (the launcher joins from one thread); a label naming no live task is counted, and nothing reads the count | no domain sees them | stage F1 of [Track F](plan.md#track-f-fiasco-improved-to-the-decision) |
 | FD31 | F4, CLAUDE.md "Untrusted input" | a client spends a server's CPU only within the server's admission, on grants the kernel enforces | a service serves requests on its own threads at its own band, and service grants are records ([Consumers that name grants](#consumers-that-name-grants)) | a client makes a service spend that service's band: an app flooding its session, or a file, storage or network server, turns its own low band's CPU into the server's higher band's, delaying that band's other work and every band below it on those CPUs; the same holds for a doorbell's ringer, which makes the holder's dispatcher run, and wake a parked executor, once per delivery at the holder's base level, never above it, however rarely the holder takes its readiness ([Interrupts and readiness](#interrupts-and-readiness)), and for a client whose messages a process of priority `high` in a root- or driver-band runtime handles, which carries that work to the urgent level within the bound the runtime's urgent roster states, as every session's console output reaches the Raspberry Pi 4's mini UART driver ([Urgency](#urgency), "What reaches the urgent level"); the network domain's CPU grant and per-interface ingress budget are no guarantee | stage 5 of [the scheduler](#stages-beyond-bands), in stage F5 of [Track F](plan.md#track-f-fiasco-improved-to-the-decision), or erXos's kernel |
 | FD32 | CLAUDE.md "Trust placement" | branch prediction hardened at every entry from user mode and every switch between address spaces, as [design-arch-aarch64.md](design-arch-aarch64.md#speculation-mitigations) chooses from the CPU | nothing: Fiasco's AArch64 entry makes no SMCCC `ARCH_WORKAROUND` call, clears no branch history and has no speculation barrier, and its prediction barriers are built for AMD64 alone (`src/Kconfig:478-487`) | on a CPU open to branch-target injection (Spectre v2, CVE-2017-5715) or branch-history injection (Spectre-BHB, CVE-2022-23960), a domain may steer Fiasco's, or another domain's, speculative execution to leak memory through the caches; Arm's firmware records the Raspberry Pi 4's Cortex-A72 as affected by both ([Read in source, never run](#read-in-source-never-run)); under HVF a QEMU `virt` guest runs on the host's cores, whose exposure is unverified | [the release's Fiasco build](#the-releases-fiasco-build) if the null-request bench shows its entry patch costs nothing measurable, otherwise stage F4 of [Track F](plan.md#track-f-fiasco-improved-to-the-decision); erXos's kernel |
-| FD33 | CLAUDE.md "Untrusted input", K12 | nothing a device does panics the kernel, and a fault ends only the faulting domain: an asynchronous error is contained at the device the platform's error records name, or at the thread a window presumes, and a fault of a domain's thread stops that thread with a typed fault record: CLAUDE.md's rule under "Untrusted input", with K12 for the asynchronous error the platform reports too late to attribute, the one exception that rule names | Fiasco's own interrupt, exception and asynchronous-error code, which no erXos test drives: the system-call fuzz campaign checks a domain's calls (FD24), not what a device does; how Fiasco handles an asynchronous error a device causes, or a storm of interrupts on a line, is unverified beyond what its source shows: an SError taken in user mode ends the task of the thread that runs, presumed its own (`arm_serror_user_entry`, `fiasco/kernel/src/kern/arm/thread-arm.cpp:713-735`), and one raised in the kernel, where SErrors are masked, lands on the next thread to enter user mode, so a PCIe configuration access or a USB controller's register access over a fallen link may end another domain's task ([design-pcie.md](design-pcie.md#on-fiasco), [design-usb.md](design-usb.md#on-fiasco)) | a device that misbehaves, or a driver that makes it misbehave, may hang or panic Fiasco and end the machine instead of the driver's domain | narrowed by stage F4 of [Track F](plan.md#track-f-fiasco-improved-to-the-decision); erXos's kernel; whether a release accepts it is [an open decision](#open-decisions) |
+| FD33 | CLAUDE.md "Untrusted input", K12 | nothing a device does panics the kernel, and a fault ends only the faulting domain: an asynchronous error is contained at the device the platform's error records name, or at the thread a window presumes, and a fault of a domain's thread stops that thread with a typed fault record: CLAUDE.md's rule under "Untrusted input", with K12 for the asynchronous error the platform reports too late to attribute, the one exception that rule names | Fiasco's own interrupt, exception and asynchronous-error code, which no erXos test drives: the system-call fuzz campaign checks a domain's calls (FD24), not what a device does; how Fiasco handles an asynchronous error a device causes, or a storm of interrupts on a line, is unverified beyond what its source shows: an SError taken in user mode ends the task of the thread that runs, presumed its own (`arm_serror_user_entry`, `fiasco/kernel/src/kern/arm/thread-arm.cpp:713-735`), and one raised in the kernel, where SErrors are masked, lands on the next thread to enter user mode, so a PCIe configuration access or a USB controller's register access over a fallen link may end another domain's task ([design-pcie.md](design-pcie.md#on-fiasco), [design-usb.md](design-usb.md#on-fiasco)) | a device that misbehaves, or a driver that makes it misbehave, may hang or panic Fiasco and end the machine instead of the driver's domain | narrowed by stage F4 of [Track F](plan.md#track-f-fiasco-improved-to-the-decision); erXos's kernel |
 | FD34 | CLAUDE.md "Functional core, effects at the edge" | a range call that replaces a mapping is planned whole, its allocations made and its charge taken before anything changes, so the range is never unmapped between the old mapping and the new | the backend releases the old mapping, reserves the range again and maps the new object, with the range unmapped between the steps ([design-shared-code.md](design-shared-code.md#on-fiasco)) | a runtime that swaps a module's code ends its domain, with a diagnostic naming the module, when either of the last two steps is refused or when a thread that keeps running while thread progress is blocked, a dirty scheduler or an async thread, reads the code while the range is unmapped | stage F2 of [Track F](plan.md#track-f-fiasco-improved-to-the-decision) if Fiasco's overmap is atomic, or erXos's kernel |
-| FD35 | none; the kernel's part in power of [design-frequency.md](design-frequency.md#the-scheduler): its requirements 11, 12 and 14 | each CPU's background time beside its idle time, with a one-shot notice when a CPU's foreground work passes a rate (`erx_cpu_watch`); and an idle state chosen within a wake limit (`erx_idle_pick`, `erx_cpu_wake_limit`) | Fiasco's idle thread stops the CPU until its next interrupt and by default enters no deeper state (`fiasco/kernel/src/kern/kernel_thread.cpp:259-276`; whether a platform of the fork replaces the default was not searched for); no CPU reports idle time ([Reporting kernel objects](#reporting-kernel-objects)); a group's CPU time is `unsupported` (FD15) | every CPU clock stands at its sustained level whatever its board's record says its levels cost, an idle CPU sleeps no deeper than the plain wait, a manifest that states an energy allowance is refused, since no quota would enforce it (FD15), and the `pace` facet answers `{error, unsupported}`: no difference on a mains-powered board whose record states no cost, the Raspberry Pi 4 among them, and more power drawn on a battery-powered board | erXos's kernel |
+| FD35 | none; the kernel's part in power of [design-frequency.md](design-frequency.md#the-scheduler): its requirements 11, 12 and 14 | each CPU's background time beside its idle time, with a one-shot notice when a CPU's foreground work passes a rate (`erx_cpu_watch`); and an idle state chosen within a wake limit (`erx_idle_pick`, `erx_cpu_wake_limit`) | Fiasco's idle thread stops the CPU until its next interrupt and by default enters no deeper state (`fiasco/kernel/src/kern/kernel_thread.cpp:259-276`; whether a platform of the fork replaces the default was not searched for); no CPU reports idle time ([Reporting kernel objects](#reporting-kernel-objects)); a group's CPU time is `unsupported` (FD15) | every CPU clock stands at its sustained level whatever its board's record says its levels cost, an idle CPU sleeps no deeper than the plain wait, a manifest that states an energy allowance is refused, since no quota would enforce it (FD15), and the `pace` facet answers `{error, unsupported}`: no difference on a mains-powered board whose record states no cost, the Raspberry Pi 4 among them, and more power drawn on a battery-powered board | [Track F](plan.md#track-f-fiasco-improved-to-the-decision)'s stage F8 brings the kernel's part into the fork; erXos's kernel |
 | FD36 | K21 | a thread is released when its last capability goes, as every object but memory and groups is, so a started thread whose only capability is closed ends ([Closing and deleting](design-kernel.md#closing-and-deleting)) | a creator's entry for a space's first thread is an ordinary handle, whose close deletes the thread only if it was never started; a started one runs on until it exits or its task ends ([Thread creation](#thread-creation)) | none for erXos's code, which holds a program's first thread's entry until the program ends ([design-runtime.md](design-runtime.md#programs-as-ports)), as erXos's kernel needs; but code that closed it once the thread started would run on Fiasco and end the thread on erXos's kernel, so the entry is a fact of the session's handle table (`program_session_handles`), and a test on Fiasco cannot catch an early close | erXos's kernel |
 
 ## The scheduler on Fiasco
@@ -1739,6 +1743,7 @@ that checks what Fiasco lacks reports `unsupported` there, and its row below nam
 | a pause of a space whose threads block, fault or repoint their exception handler | runs | runs |
 | a flood of a service against that service's band | `unsupported` (FD31) | runs |
 | branch-predictor training against the kernel and other domains | `unsupported` (FD32) | runs |
+| an interrupt storm on a driver's line | runs: the machine and the other domains keep running; what the storm ends is recorded (FD33) | runs |
 | doorbell floods | runs: the pending state stays one listed entry; the holder's deliveries and wakes per take are measured and reported, not bounded (FD31) | runs |
 | sub-space churn | runs | runs |
 | a spinning domain against a higher band's latency | runs | runs as the grant test |
@@ -5381,6 +5386,7 @@ Each test below names the seeded failure that proves it ran:
 | CPU ceiling | a domain whose CPU set is one CPU, not the root service's, starts its threads with no mask, moves one by a raw affinity request naming every CPU, and spins them all, while a lower band's echo runs on the root service's CPU: the echo answers within one quantum, and a raw request naming only CPUs outside the set answers `ERX_EINVAL`; a domain whose set names only a CPU past the online ones is refused at admission with its diagnostic | the narrowing skipped: a spinner lands on the echo's CPU and the echo waits; the admission check removed: the domain is admitted and its first thread's start fails |
 | repeated delivery | a ringer on another CPU fires a holder's doorbell 10,000 times while the holder's executors postpone `erx_group_take_ready`: the holder's next take returns the object once, and its dispatcher's deliveries and wakes are counted and reported with the run, the load FD31 publishes | the listed flag ignored: the take returns the object more than once |
 | doorbell flood | on four CPUs, an app-band domain's threads on three of them fire doorbells of a system-domain group as fast as they can while a fixed piece of the system domain's ordinary work runs on the CPU of the root's dispatcher: the work finishes within ten times its unloaded time, and the dispatcher's deliveries are counted and reported | the root's dispatcher started at its band's ceiling: the urgent level stays busy and the work does not finish before the case's deadline |
+| interrupt storm | a driver-band task on QEMU `virt` holds a line asserted, then raises it at its device's fastest rate, while a neighbour domain and the root answer a request every 100 ms: the machine and every other domain keep answering for the run's length, and what the storm ends, its own domain or the driver's, is recorded as FD33's case | the neighbour's answer check removed: a storm that stops the neighbour passes; the storm's driver left idle: the case passes without raising the line |
 | release entropy | a release image booted on QEMU `virt` with no `/chosen` seeds (QEMU's `dtb-randomness=off` machine option, which the harness already passes for deterministic runs, `tools/lib/erx/qemu.rb:39`) prints the refusal line and ends before any domain starts; the Raspberry Pi 4's manual checklist does the same with the RNG200's read made to fail | the refusal skipped: the boot goes on and a domain starts |
 | trial | on QEMU `virt`, an update's `ERX_END_TRIAL` ends with `erx: end trial`, the harness boots the spare slot once, and the committed slot boots after a trial that does not commit; with the boot value `unknown`, `ERX_END_TRIAL` answers `ERX_ENOTSUP` and the machine runs on | trial mapped to a reset: the last line is `erx: end reset` and the harness boots the committed slot; the boot-value check removed: the machine ends |
 
@@ -5623,16 +5629,19 @@ hooks.
   has no consumer in ERTS. Recommendation: one ERTS on both kernels, with the urgent scheduler and
   no published urgency, and the hint stays in [design-scheduler.md](design-scheduler.md) as a
   feature of configuration C2 that M8 keeps only if another runtime's measurement pays for it.
-* **FD33: a device's input and a fault's reach on Fiasco.** The accepted deferral covers a domain's
-  input alone: "nothing a domain does can panic the kernel" rests on Fiasco's own code and on what
-  the system-call fuzz campaign checks (FD24). Whether a release also accepts that nothing a device
-  does panics Fiasco, and that a fault ends only the faulting domain, only as far as Fiasco's own
-  code gives it, with no erXos test driving that code, is not decided. Recommendation: accept it as
-  a published downside for the first release build, since no device of its platforms is confined (FD12) and a
-  misbehaving DMA-capable device already reaches the whole machine; add to the hostile suites'
-  Fiasco set an interrupt storm on a driver's line, whose pass is that the machine and the other
-  domains keep running, so the downside is measured rather than assumed. The fork's source adds to
-  the evidence ([Patches](#the-releases-fiasco-build)):
+
+Decided, and applied above:
+
+* **FD33: a device's input and a fault's reach on Fiasco**: accepted as a published downside of the
+  first release build. "Nothing a domain does can panic the kernel" rests on Fiasco's own code and
+  on what the system-call fuzz campaign checks (FD24); that nothing a device does panics Fiasco, and
+  that a fault ends only the faulting domain, hold only as far as Fiasco's own code gives them, with
+  no erXos test driving that code. No device of the platforms is confined (FD12), and a
+  misbehaving DMA-capable device already reaches the whole machine. The hostile suites' Fiasco set
+  runs an interrupt storm on a driver's line, whose pass is that the machine and the other domains
+  keep running, so the downside is measured rather than assumed
+  ([The security closure](#the-security-closure), [The release's cases](#the-releases-cases)). The fork's
+  source adds to the evidence ([Patches](#the-releases-fiasco-build)):
   * **The entry.** AArch64's asynchronous-error vectors from user mode (`arm/64/ivt.S`, at `0x580`
     and `0x780`) enter `Thread::arm_serror_user_entry` (`arm/thread-arm.cpp`), which counts the
     error on its CPU and sends the running thread an exception carrying the SError's syndrome. The
@@ -5656,21 +5665,19 @@ hooks.
     by then never ends that CPU's interrupt, a silent hang of the CPU that `TODO.md` records with the
     rest of this row's gaps.
 
-  What a release would accept is then that an asynchronous error ends the task presumed its source
-  or the machine, or passes unrecorded in two of the root's threads, and that every other path of
-  Fiasco's interrupt and exception code, such as an interrupt storm on a line, rests on Fiasco's own
-  code with no erXos test driving it.
-* **FD35: power on Fiasco.** erXos's kernel measures each CPU's work for the CPU frequency
-  service and chooses idle states within a wake limit
-  ([design-frequency.md](design-frequency.md#on-fiasco)); Fiasco does neither, so on it every CPU
-  clock stands at its sustained level, an idle CPU sleeps no deeper than the plain wait, and a
-  manifest that states an energy allowance is refused, since no quota would enforce it (FD15).
-  Recommendation: accept the row as a published downside of the first release build, which ships for mains-powered
-  boards whose records state no cost for their levels, where the row changes nothing; a
-  battery-powered board on Fiasco would need a patch for both, which no stage of track F holds.
-
-Decided, and applied above:
-
+  What the release accepts is that an asynchronous error ends the task presumed its source or the
+  machine, or passes unrecorded in two of the root's threads, and that every other path of Fiasco's
+  interrupt and exception code, such as an interrupt storm on a line, rests on Fiasco's own code, of
+  which only the storm case drives.
+* **FD35: power on Fiasco**: accepted as a published downside of the first release build. erXos's
+  kernel measures each CPU's work for the CPU frequency service and chooses idle states within a
+  wake limit ([design-frequency.md](design-frequency.md#on-fiasco)); Fiasco does neither, so on it
+  every CPU clock stands at its sustained level, an idle CPU sleeps no deeper than the plain wait,
+  and a manifest that states an energy allowance is refused, since no quota would enforce it
+  (FD15). The release ships for mains-powered boards whose records state no cost for their levels,
+  where the row changes nothing. A battery-powered board on Fiasco needs the fork's part of the
+  kernel's measurements and idle states, which stage F8 of
+  [Track F](plan.md#track-f-fiasco-improved-to-the-decision) brings in.
 * **Where a root-only call refuses a task**: every member of the wire declares `caller root` or
   `caller any`, and the dispatch answers a task's call of a `caller root` member `ERX_ENOTSUP`
   after decoding and before admission ([Handles](#handles), "Who may call"), so a task's misuse of

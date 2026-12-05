@@ -4123,7 +4123,8 @@ reaches GPIO 34 to 39 (*BCM2711 ARM Peripherals*, 5.3, p.77).
 ## Lineage
 
 Which idea came from which system, and what erXos does differently.
-The evidence is the survey (the archived `research-wifi-designs.md`)
+The evidence is the survey
+(`~/erxos-history/docs-archive/research-wifi-designs.md` at history commit `e38149b`)
 and the facts record of iwd ([research-wifi-iwd.md](research-wifi-iwd.md)),
 the only window this design has onto iwd.
 
@@ -4366,8 +4367,8 @@ BSD-3-Clause:
 | `src/drivers/driver_bsd.c` | `c15a94def111e98075814b44a0f379973fa24a679b5cffed070138037fd8f8bd` |
 | `wpa_supplicant/sme.c` | `5a01a850c08d7ce637644c33e165c5ebb38fb71567b2779ba51e8947e7c4afc8` |
 
-**Other stations,** read as data on 2026-11-15. The survey
-the archived `research-wifi-designs.md` lists every file
+**Other stations,** read as data on 2026-11-15. The survey,
+`~/erxos-history/docs-archive/research-wifi-designs.md` at history commit `e38149b`, lists every file
 read from wpa_supplicant, OpenBSD, FreeBSD, 9front, Fuchsia, Zephyr and
 the vendors' documents with its SHA-256, and this design cites those
 files as the survey does. Two it cites for a construction of its own:
