@@ -169,7 +169,6 @@ spawn_descriptors_are_checked_test_() ->
      ?_assertMatch({_, [?ANSWER(1, {error, ebadf})]}, Ask([{0, null}, {1, {dup, 0}}])),
      %% A dup of a dup the grammar refuses, as any frame outside it.
      ?_assertMatch({_, [{end_program, ?REFUSED}]}, Ask([{0, {pipe, {7, 1}}}, {1, {dup, 0}}, {2, {dup, 1}}])),
-     ?_assertMatch({_, [?ANSWER(1, {error, enotsup})]}, Ask([{0, {open, Open}}])),
      ?_assertMatch({_, [?ANSWER(1, {error, enotsup})]}, Ask([{0, {socketpair, {7, 1}, {8, 2}}}])),
      ?_assertMatch({_, [{spawn_resolve, ?CAT, _}]}, Ask([{0, {pipe, {7, 1}}}, {1, {dup, 0}}, {2, null}]))].
 
@@ -201,6 +200,49 @@ spawn_of_a_program_reserves_then_starts_it_test() ->
     {C3, [?ANSWER(1, {ok, ?CHILD})]} = erx_prog_handler_core:step(C2, {child_started, H, {ok, []}}),
     ?assertMatch({_, [{send, {erx_prog, 1, {exit, 1, ?CHILD, {exited, 0}}}}]},
                  erx_prog_handler_core:step(sent(C3), {child_down, H, {shutdown, {program_exit, {exited, 0}}}})).
+
+%% Step 5's opens (docs/design-programs.md, "Starting a program"): an open
+%% handed on gives the child an open of its own naming the same description,
+%% with the requester's access and no wider; the description counts the
+%% child's handler as the holder of one more open before the child's start
+%% goes, so the requester's close cannot end it first.
+spawn_hands_an_open_on_its_description_test_() ->
+    Desc = handler(9),
+    H = handler(1),
+    Handed = fun(Flags) ->
+                     {C, Open} = lopen_answered(spawner(), Desc, Flags),
+                     {C1, [reserve_child]} = resolved(C, {program, <<"cat">>}, [{0, {open, Open}}, {1, {dup, 0}}]),
+                     {_, [Share, {start_child, H, key, #{fds := Fds}}]} =
+                         erx_prog_handler_core:step(C1, {child_reserved, {ok, H, ?CHILD, key}}),
+                     {Share, Fds}
+             end,
+    [?_assertEqual({{share, Desc, H}, [{0, {open, {Desc, Kind, Access}}}, {1, {dup, 0}}]}, Handed(Flags))
+     || {Flags, Kind, Access} <- [{0, file, read}, {?ERX_P9_O_WRONLY, file, write},
+                                  {?ERX_P9_O_RDWR bor ?ERX_P9_O_APPEND, file, read_write},
+                                  {?ERX_P9_O_DIRECTORY, dir, read}]].
+
+%% The child's open names the description it was handed: a seek of the
+%% requester's open and a read of the child's go to the one description, so
+%% they share its offset. The child's startup message names the open with
+%% its access, a directory's with none.
+handed_open_is_the_childs_own_on_the_same_description_test_() ->
+    Desc = handler(9),
+    {Parent, Open} = lopen_answered(spawner(), Desc, 0),
+    {_, Seek} = erx_prog_handler_core:step(Parent, ?ASK(3, {local, seek, Open, 5, bof})),
+    {ok, C0, [holder]} = new(?CHILD, [{0, {open, {Desc, file, read}}}, {1, {dup, 0}}, {2, {open, {Desc, dir, read}}}]),
+    {C1, Start} = erx_prog_handler_core:step(C0, {holder, ok}),
+    {_, Read} = erx_prog_handler_core:step(run(C1, [started]), ?ASK(4, {file, read, 0, 4, 2})),
+    [?_assertEqual([{seek, Desc, 3, 5, bof}], Seek),
+     ?_assertEqual([{start, [{0, {file, 0, read}}, {1, {dup, 0}}, {2, {dir, 1}}]}], Start),
+     ?_assertEqual([{read, Desc, 4, 4}], Read),
+     ?_assertEqual({error, einval}, new(?CHILD, [{0, {open, {Desc, file, execute}}}])),
+     ?_assertEqual({error, einval}, new(?CHILD, [{0, {open, {not_a_pid, file, read}}}]))].
+
+%% A closed open hands nothing on: the spawn that names it is ebadf.
+spawn_of_a_closed_open_is_ebadf_test() ->
+    {C, Open} = lopen_answered(spawner(), handler(9), 0),
+    ?assertMatch({_, [?ANSWER(1, {error, ebadf})]},
+                 erx_prog_handler_core:step(clunked(C, Open), ?ASK(1, {spawn, ?CAT, spawn_start([{0, {open, Open}}])}))).
 
 %% A refused reservation or start is the reply, and the child leaves the
 %% record: a kill of it is esrch and its quota place is free again.
@@ -1291,7 +1333,11 @@ resolved(C, Image, Fds) ->
 
 %% C with an lopen answered with Desc, and the open number the answer named.
 lopen_answered(C, Desc) ->
-    {C1, _} = erx_prog_handler_core:step(C, ?ASK(7, {file, lopen, <<"x">>, 0})),
+    lopen_answered(C, Desc, 0).
+
+%% The same, opened with Flags.
+lopen_answered(C, Desc, Flags) ->
+    {C1, _} = erx_prog_handler_core:step(C, ?ASK(7, {file, lopen, <<"x">>, Flags})),
     {C2, [?ANSWER(7, {ok, Open})]} = erx_prog_handler_core:step(C1, {file_opened, 7, {ok, Desc}}),
     {sent(C2), Open}.
 

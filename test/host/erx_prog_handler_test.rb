@@ -240,15 +240,16 @@ class ErxProgHandlerTest < Minitest::Test
       Mutant.new(file: CORE, original: 'lists:any(fun(Name) -> lists:prefix(Name, Point) end, Names)',
                  replacement: 'lists:member(Point, Names)', caught_by: 'export_names_test_'),
     'an open number scan that starts past 0' =>
-      Mutant.new(file: CORE, original: 'Open = lowest_free(0, Opens),', replacement: 'Open = lowest_free(1, Opens),',
+      Mutant.new(file: CORE, original: "Open = lowest_free(0, Opens),\n    file_reply(",
+                 replacement: "Open = lowest_free(1, Opens),\n    file_reply(",
                  caught_by: 'opens_take_the_lowest_free_number_in_every_order_test_'),
     'a first open of /dev/draw waiting for its window that the open bound does not count' =>
       Mutant.new(file: CORE, original: '+ length([Waiting || {opening, _, _, _, _, _, _} = Waiting <- [First]]),',
                  replacement: '+ 0 * length([First]),',
                  caught_by: 'an_open_waiting_for_its_window_counts_toward_the_bound_test'),
     'a clunk that does not free its number' =>
-      Mutant.new(file: CORE, original: '{Desc, Rest} -> relay(C#core{opens = Rest}, Slot, file_clunk,',
-                 replacement: '{Desc, _Rest} -> relay(C, Slot, file_clunk,',
+      Mutant.new(file: CORE, original: '_Access}, Rest} -> relay(C#core{opens = Rest}, Slot, file_clunk,',
+                 replacement: '_Access}, _Rest} -> relay(C, Slot, file_clunk,',
                  caught_by: 'opens_take_the_lowest_free_number_in_every_order_test_'),
     'a refused child start that keeps the child in the record (an undo skipped)' =>
       Mutant.new(file: CORE, original: 'checked_reply(C#core{children = maps:remove(Pid, Children)}, spawn, Slot,',
@@ -268,7 +269,22 @@ class ErxProgHandlerTest < Minitest::Test
     'a child handler lost that never ends the child' =>
       Mutant.new(file: CORE, original: '                         _ -> {signaled, sigkill}',
                  replacement: '                         _ -> erlang:error(lost)',
-                 caught_by: 'a_child_handler_lost_ends_the_child_with_sigkill_test_')
+                 caught_by: 'a_child_handler_lost_ends_the_child_with_sigkill_test_'),
+    'a spawn that hands an open on with wider access than the requester\'s (rights widened)' =>
+      Mutant.new(file: CORE, original: '    {N, {open, {Desc, Kind, Access}}};',
+                 replacement: '    {N, {open, {Desc, Kind, read_write}}};',
+                 caught_by: 'spawn_hands_an_open_on_its_description_test_'),
+    'a child whose open names a fresh description instead of the one it was handed' =>
+      Mutant.new(file: CORE, original: 'opens = Opens#{Open => {Desc, Kind, Access}}});',
+                 replacement: 'opens = Opens#{Open => {self(), Kind, Access}}});',
+                 caught_by: 'handed_open_is_the_childs_own_on_the_same_description_test_'),
+    'a share the description does not count, so another holder\'s clunk closes the file' =>
+      Mutant.new(file: DESCRIPTION,
+                 original: 'serve(File, maps:update_with(Handler, fun(N) -> N + 1 end, 1, Opens));',
+                 replacement: 'serve(File, Opens);', caught_by: 'shared_description_test'),
+    'a holder\'s end that keeps its opens, so the file never closes' =>
+      Mutant.new(file: DESCRIPTION, original: 'left(File, maps:remove(Handler, Opens))',
+                 replacement: 'left(File, Opens)', caught_by: 'shared_description_holder_end_test')
   }.freeze
 
   # The test function that runs each catching case that is not itself a case's name: a

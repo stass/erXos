@@ -8,7 +8,9 @@ erx_prog_handler's tests, whose stock emulator has no erXos prim_file:
 test/host/erx_prog_handler_test.rb compiles the real erx_file_description
 with this module's name in place of prim_file's. The namespace is the table
 the test puts under the persistent term {erx_file_description, table}, or
-the release slice alone. An open or a path call answers enoent, and is told
+the release slice alone. An open made while persistent_term names a host
+file under {erx_prim_file_stand_in, file} opens that file; any other open or
+a path call answers enoent, and is told
 first to the process persistent_term names under erx_win, if any, as
 `{erx_win, {open, Path, Table}}` or `{erx_win, {path_call, Call, Table}}`.
 A path call made while persistent_term names a process under
@@ -24,8 +26,13 @@ erx_mounts() ->
                         [#{point => [], provider => release, root => [], rights => ro}]).
 
 erx_open_at(Path, _Flags, _Mode, Table, _Cwd) ->
-    tell({open, Path, Table}),
-    {error, enoent}.
+    case persistent_term:get({?MODULE, file}, undefined) of
+        Host when is_list(Host) ->
+            file:open(Host, [read, write, binary, raw]);
+        undefined ->
+            tell({open, Path, Table}),
+            {error, enoent}
+    end.
 
 erx_call_at(Call, Table, _Cwd) ->
     case persistent_term:get({?MODULE, hold}, undefined) of

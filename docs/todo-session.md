@@ -237,12 +237,21 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   children of its record alone. The program holds no `signal` right, and the handler asks the
   command server neither `{kill, Scope, Target, Signal, Sender}` nor `{probe, Scope, Target}`, so
   every other target is `esrch` (docs/design-programs.md, "The program protocol").
-* [Medium] session, `erx_prog_handler_core` (spawn), a spawn's opens and socketpairs: a spawn
-  that hands on an open of the requester (`{open, Open}`) or a socketpair's two ends answers `ENOTSUP`.
-  The handler's record keeps no open's kind and access, which the startup message names, and
-  `erx_program:start/1` takes one hand-off per descriptor. Record each open's kind and access when it
-  opens, give the child an open of its own on the same description (docs/design-programs.md,
-  "Starting a program", step 5), and let a start carry a socketpair's two hand-offs.
+* [Medium] session, `erx_prog_handler_core` (spawn), a spawn's socketpairs: a spawn that hands on
+  a socketpair's two ends answers `ENOTSUP`, since `erx_program:start/1` takes one hand-off per
+  descriptor. Let a start carry a socketpair's two hand-offs as one descriptor of the startup
+  message (docs/design-programs.md, "Starting a program", step 5).
+* [Low] session, `erx_prog_handler_core` (opens), what an open is: the handler records an open as
+  a directory only when the program opened it with `O_DIRECTORY`, so a directory opened without it
+  passes to a child as a `file` descriptor with read access. Once `liberx` builds `dir` descriptors
+  from the startup message, decide in docs/design-programs.md whether the kind comes from the
+  open's qid instead.
+* [Low] session, `erx_file_description` (share), the order of a child's first request: the
+  starter's handler shares a description before it sends the child's start, and the child's
+  handler's requests reach the description after the share only because a send on one node is in
+  the receiver's queue when it returns; Erlang promises order per sender alone. A request that
+  overtook the share would be `ebadf` (a clunk) or served uncounted. If that ever matters, have the
+  description acknowledge the share to the child's handler, whose reservation waits for it.
 * [Medium] session, `erx_prog_handler_core` (spawn), a windowed parent's child: a child takes its
   parent's table whole, the parent's own window `/dev` included, but resolves as a program without a
   window, joining the session's shared `/dev` names over it and keeping its first-open window. Decide

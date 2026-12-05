@@ -77,6 +77,7 @@ place (docs/design-display.md, The pixel area), pipe ends, each
 to the caller, from 1 to 2^64-1, whose `Descriptor` writes each capability
 value as `{hand, I}`, the `I` running from 1 to their count, each once
 (docs/design-pipes.md, Hand-offs), and descriptors that name no capability,
+an open of the handler's table, `{N, {file, Open, Access}}` or `{N, {dir, Open}}`,
 `{N, {dup, M}}` and `{N, null}`, carried as given. The caller becomes the port's owner, so
 only a lease it holds is taken; a lease the start does not take stays held,
 for the caller to give back. The driver takes each hand-off and installs its
@@ -107,7 +108,9 @@ refuses it.
               umask := non_neg_integer(), guarantee => non_neg_integer(),
               cap => non_neg_integer(), slots => pos_integer(),
               fds => [{non_neg_integer(), {mem, pos_integer(), pos_integer()} |
-                                          {pipe_hand, pos_integer(), term()}}]}) ->
+                                          {pipe_hand, pos_integer(), term()} |
+                                          {file, non_neg_integer(), read | write | read_write} |
+                                          {dir, non_neg_integer()} | {dup, non_neg_integer()} | null}]}) ->
           port() | {error, atom()}.
 start(#{image := Image, pid := Pid} = Spec) when is_binary(Image), is_integer(Pid), Pid >= 0 ->
     %% The command is a C string, which a 0 byte would cut short.
@@ -443,7 +446,10 @@ fds(_) ->
     badarg.
 
 %% A descriptor that names no capability, which the startup message carries as
-%% the spec gives it: a dup of another descriptor of the start, or none.
+%% the spec gives it: an open of the handler's table, a dup of another descriptor
+%% of the start, or none.
+plain({N, {file, Open, Access}}) -> is_integer(N) andalso is_integer(Open) andalso is_atom(Access);
+plain({N, {dir, Open}}) -> is_integer(N) andalso is_integer(Open);
 plain({N, {dup, Target}}) -> is_integer(N) andalso is_integer(Target);
 plain({N, null}) -> is_integer(N);
 plain(_) -> false.

@@ -58,8 +58,10 @@ class ErxProgramStartTest < Minitest::Test
     'a lease past 64 bits' => ["Base#{'#'}{fds => [{3, {mem, 16#10000000000000000, 1}}]}", 'badarg'],
     'a buffer past the descriptors' => ["Base#{'#'}{fds => [{1024, {mem, 5, 1}}]}", 'badarg'],
     'two buffers' => ["Base#{'#'}{fds => [{3, {mem, 5, 1}}, {4, {mem, 6, 1}}]}", 'badarg'],
-    'a buffer beside a descriptor' => ["Base#{'#'}{fds => [{0, null}, {3, {mem, 5, 1}}]}", 'badarg'],
-    'a descriptor that is no hand-off' => ["Base#{'#'}{fds => [{0, null}]}", 'badarg'],
+    'a buffer beside a descriptor' => ["Base#{'#'}{fds => [{0, {socket, 1}}, {3, {mem, 5, 1}}]}", 'badarg'],
+    'a descriptor that is no hand-off' => ["Base#{'#'}{fds => [{0, {socket, 1}}]}", 'badarg'],
+    'descriptors that name no capability' =>
+      ["Base#{'#'}{fds => [{0, {file, 0, read}}, {1, {dir, 1}}, {2, {dup, 0}}, {3, null}]}", 'driver'],
     'a pipe hand-off' => [hand_entry(7), 'driver'],
     'a hand-off numbered 0' => [hand_entry(0), 'badarg'],
     'a hand-off numbered past 64 bits' => [hand_entry(2**64), 'badarg'],

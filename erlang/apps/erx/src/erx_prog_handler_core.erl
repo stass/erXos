@@ -85,13 +85,16 @@ process. A readdir is `enosys`, which the handler does not serve (TODO.md).
 checks the request alone: the program's right to start commands, its
 start's `spawn` (`eperm`), its children quota, a quarter of the
 programs quota (`eagain`), and its descriptors (`ebadf` for an open it
-does not hold, an end or open named twice, or a dup of none). Step 4 resolves the path through the program's namespace
+does not hold, an end or open named twice, or a dup of none; `enotsup` for
+a socketpair's ends, which a start does not carry yet). Step 4 resolves the path through the program's namespace
 (`{spawn_resolve, Path, Program}`): a program of the boot image goes on,
 an Erlang command is `enoexec`, since a program starts none, and an
 executable file is `enotsup` until the filler reads it. Step 5 asks the
 command server for the child's handler (`reserve_child`), enters the
 child in the record, starting, and sends that handler the child's start
-(`{start_child, Handler, Key, Spec}`), all within the event of the
+(`{start_child, Handler, Key, Spec}`), after it has each open's
+description count that handler as the holder of one more open
+(`{share, Description, Handler}`), all within the event of the
 request, so the record holds the child before any other event. The
 reply, `{ok, Pid}` or the start's refusal, follows the child's handler's
 answer (`{child_started, Handler, Answer}`), so it precedes every report
@@ -222,13 +225,16 @@ session code and the program's own driver.
 %% window's buffer of Bytes in the area of the display domain Peer, which
 %% the handler allocates and lends to the program (docs/design-display.md,
 %% "The pixel area": a buffer mapped into a program belongs to its handler).
-%% A program starter's descriptor may also be another descriptor of the start,
-%% `{dup, M}`, or none, `null`, which the start passes on as they are.
--type starter_fd() :: {0..1023, {pipe, term()} | {buffer, pos_integer(), pos_integer()} | plain_fd()}.
+%% A program starter's descriptor may also be an open it hands on, which names
+%% its description and what the open is (open/0), and which the program gets
+%% as an open of its own on that description; another descriptor of the start,
+%% `{dup, M}`; or none, `null`, which the start passes on as they are.
+-type starter_fd() :: {0..1023, {pipe, term()} | {buffer, pos_integer(), pos_integer()}
+                               | {open, open()} | plain_fd()}.
 -type plain_fd() :: {dup, 0..1023} | null.
 %% A descriptor as erx_program:start/1 takes it.
 -type program_fd() :: {0..1023, {pipe_hand, pos_integer(), term()} | {mem, pos_integer(), pos_integer()}
-                               | plain_fd()}.
+                               | {file, 0..65535, access()} | {dir, 0..65535} | plain_fd()}.
 
 -type event() :: {resolved, {ok, erx_path:entry(), [erx_path:name()]} | {error, atom()}}
                | {holder, ok | {error, atom()}}
@@ -278,11 +284,20 @@ session code and the program's own driver.
 -type slot() :: non_neg_integer().
 %% An open-file description, a session process the effect side made.
 -type description() :: pid().
+%% An open of the program's table: the description it names, and what the
+%% open is, as the startup message of a program it is handed on to names it
+%% (docs/design-programs.md, "The startup message"): a directory for an open
+%% with O_DIRECTORY, else a file, with the access its mode gives, which a
+%% spawn hands on as it is, so a child's access is never wider than its
+%% starter's.
+-type open() :: {description(), kind(), access()}.
+-type kind() :: file | dir.
+-type access() :: read | write | read_write.
 %% A pending file request: the reply case it answers, and for a read or a
 %% write its count, and for a read the data slot its bytes go to.
 %% A read's answer is copied into its data slot (copy), then answered with
 %% the count copied (copied); a write's is answered with its count (count).
--type pending() :: file_lopen | file_lcreate | file_clunk | file_getattr | local_seek | path_call()
+-type pending() :: {open_reply, file_lopen | file_lcreate, kind(), access()} | file_clunk | file_getattr | local_seek | path_call()
                  | open_call()
                  | {copy, file_read | file_pread, pos_integer(), slot()}
                  | {copied, file_read | file_pread, non_neg_integer()}
@@ -320,6 +335,7 @@ session code and the program's own driver.
                 | {signal_child, Handler :: pid(), atom(), Sender :: pos_integer()}
                 | {spawn_resolve, binary(), erx_facets:program()}
                 | reserve_child
+                | {share, description(), Handler :: pid()}
                 | {start_child, Handler :: pid(), Key :: reference(), map()}
                 | {open, slot(), binary(), non_neg_integer(), none | non_neg_integer(),
                    program(), erx_path:place()}
@@ -394,7 +410,7 @@ session code and the program's own driver.
                table = [] :: erx_path:table(),
                cwd = [] :: erx_path:place(),
                slots = 1 :: 1..?ERX_PROG_DATA_SLOTS_MAX,
-               opens = #{} :: #{0..65535 => description()},
+               opens = #{} :: #{0..65535 => open()},
                pending = #{} :: #{slot() => pending()},
                %% running: the pipe a request is making, from the request to
                %% its reply, all within the steps of one event: the request's
@@ -890,8 +906,8 @@ step(#core{phase = running} = C, port_closed) ->
     {C#core{phase = {ended, program_lost}, queue = queue:new()}, []};
 step(#core{phase = running, pending = Pending} = C, {file_opened, Slot, Result}) ->
     case maps:take(Slot, Pending) of
-        {Case, Rest} when Case =:= file_lopen; Case =:= file_lcreate ->
-            opened(C#core{pending = Rest}, Slot, Case, Result);
+        {{open_reply, Case, Kind, Access}, Rest} ->
+            opened(C#core{pending = Rest}, Slot, Case, {Kind, Access}, Result);
         _ ->
             {C, []}
     end;
@@ -999,7 +1015,7 @@ from_program(C, {erx_prog, _, Slot, {file, readdir, _Open, _Count, _Data}}) ->
     reply(C, file_readdir, Slot, {error, enosys});
 from_program(#core{opens = Opens} = C, {erx_prog, _, Slot, {file, clunk, Open}}) ->
     case maps:take(Open, Opens) of
-        {Desc, Rest} -> relay(C#core{opens = Rest}, Slot, file_clunk, {clunk, Desc, Slot});
+        {{Desc, _Kind, _Access}, Rest} -> relay(C#core{opens = Rest}, Slot, file_clunk, {clunk, Desc, Slot});
         error -> file_reply(C, file_clunk, Slot, {error, ebadf})
     end.
 
@@ -1010,7 +1026,7 @@ open(#core{opens = Opens, pending = Pending, first = First} = C, Slot, Case, Pat
     %% The opens held and those still pending, each of which may become one:
     %% the relayed ones, and a first open of /dev/draw waiting for its window.
     Taken = map_size(Opens)
-        + length([P || P <- maps:values(Pending), P =:= file_lopen orelse P =:= file_lcreate])
+        + length([P || {open_reply, _, _, _} = P <- maps:values(Pending)])
         + length([Waiting || {opening, _, _, _, _, _, _} = Waiting <- [First]]),
     if
         Flags band bnot ?OPEN_FLAGS =/= 0; Flags band ?ERX_P9_O_ACCMODE =:= ?ERX_P9_O_ACCMODE;
@@ -1037,7 +1053,17 @@ open_call(C, Slot, Case, Open, Op) ->
     on_open(C, Slot, Case, Open, fun(Desc) -> {Case, {open_call, Desc, Slot, Op}} end).
 
 relay_open(#core{cwd = Cwd} = C, Slot, Case, Path, Flags, Mode) ->
-    relay(C, Slot, Case, {open, Slot, Path, Flags, create_mode(Flags, Mode), program(C), Cwd}).
+    relay(C, Slot, {open_reply, Case, kind(Flags), access(Flags band ?ERX_P9_O_ACCMODE)},
+          {open, Slot, Path, Flags, create_mode(Flags, Mode), program(C), Cwd}).
+
+%% What an open is (open/0), from the flags it was opened with: open/6 refused
+%% the access mode 3, so the mode left, 0, is read-only.
+kind(Flags) when Flags band ?ERX_P9_O_DIRECTORY =/= 0 -> dir;
+kind(_Flags) -> file.
+
+access(?ERX_P9_O_WRONLY) -> write;
+access(?ERX_P9_O_RDWR) -> read_write;
+access(0) -> read.
 
 %% The program's table as an open or a path call carries it (program/0).
 program(#core{table = Table, dev = Dev}) -> {erx_facets:program(Table), Dev}.
@@ -1106,7 +1132,7 @@ on_open(#core{opens = Opens} = C, Slot, Case, Open, Relay) ->
     case maps:find(Open, Opens) of
         error ->
             file_reply(C, Case, Slot, {error, ebadf});
-        {ok, Desc} ->
+        {ok, {Desc, _Kind, _Access}} ->
             {Waiting, Action} = Relay(Desc),
             relay(C, Slot, Waiting, Action)
     end.
@@ -1115,11 +1141,12 @@ on_open(#core{opens = Opens} = C, Slot, Case, Open, Relay) ->
 relay(#core{pending = Pending} = C, Slot, Waiting, Action) ->
     {C#core{pending = Pending#{Slot => Waiting}}, [Action]}.
 
-%% An open's answer: the lowest open number free names the description.
-opened(#core{opens = Opens} = C, Slot, Case, {ok, Desc}) ->
+%% An open's answer: the lowest open number free names the description,
+%% with what the open is.
+opened(#core{opens = Opens} = C, Slot, Case, {Kind, Access}, {ok, Desc}) ->
     Open = lowest_free(0, Opens),
-    file_reply(C#core{opens = Opens#{Open => Desc}}, Case, Slot, {ok, Open});
-opened(C, Slot, Case, {error, Errno}) ->
+    file_reply(C#core{opens = Opens#{Open => {Desc, Kind, Access}}}, Case, Slot, {ok, Open});
+opened(C, Slot, Case, _What, {error, Errno}) ->
     file_reply(C, Case, Slot, {error, Errno}).
 
 %% The lowest open number from N up that Opens does not hold. open/6 counts
@@ -1266,22 +1293,31 @@ spawn_asked(#core{opens = Opens, table = Table} = C, Slot, Path, #{fds := Fds} =
 %% A spawn's descriptors as the child's start names them, each checked against
 %% the requester's table: a pipe end as `{pipe, End}`, which the pipe server
 %% refuses ebadf at the reservation unless the requester holds it; a dup and
-%% none as they are. ebadf for an end or open named twice, which a dup must
+%% none as they are; an open as its description and what the open is, from
+%% the requester's table alone, so the child's open is on the same description
+%% with the same access. ebadf for an end or open named twice, which a dup must
 %% name instead, for an open the requester does not hold, and for a dup of
-%% none, which names no end or open; the grammar refuses a dup of a dup. A socketpair's ends
-%% and an open the requester holds are enotsup: the child's start passes
-%% neither on (TODO.md, "a spawn's opens and socketpairs").
+%% none, which names no end or open; the grammar refuses a dup of a dup. A
+%% socketpair's ends are enotsup: the child's start carries one hand-off per
+%% descriptor (docs/todo-session.md, "a spawn's socketpairs").
 spawn_fds(Fds, Opens) ->
     Named = [Named || {_, {Kind, _} = Named} <- Fds, Kind =:= pipe orelse Kind =:= open],
     Shared = length(lists:usort(Named)) =/= length(Named),
     Bad = [N || {N, {open, Open}} <- Fds, not is_map_key(Open, Opens)]
         ++ [N || {N, {dup, Target}} <- Fds, not names_something(lists:keyfind(Target, 1, Fds))],
-    Unsupported = [N || {N, Desc} <- Fds, element(1, Desc) =:= socketpair orelse element(1, Desc) =:= open],
+    Unsupported = [N || {N, {socketpair, _, _}} <- Fds],
     if
         Shared; Bad =/= [] -> {error, ebadf};
         Unsupported =/= [] -> {error, enotsup};
-        true -> {ok, Fds}
+        true -> {ok, [handed(Fd, Opens) || Fd <- Fds]}
     end.
+
+%% A spawn's descriptor as the child's start names it.
+handed({N, {open, Open}}, Opens) ->
+    {Desc, Kind, Access} = maps:get(Open, Opens),
+    {N, {open, {Desc, Kind, Access}}};
+handed(Fd, _Opens) ->
+    Fd.
 
 %% Whether a dup's target names something to share: an end, a socketpair's
 %% ends or an open, and not none.
@@ -1304,14 +1340,20 @@ spawn_resolved(C, Slot, Image) ->
     checked_reply(C#core{spawning = none}, spawn, Slot, {error, Errno}, {error, eio}).
 
 %% The command server's answer to the reservation: the child enters the record,
-%% starting, and its handler is sent the start; a refusal, eagain once every id
-%% is spent, is the reply. add_child/4 takes the child, since spawn_asked/4
+%% starting, the description of each open it is handed counts its handler as the
+%% holder of one more open, and its handler is sent the start; a refusal, eagain
+%% once every id is spent, is the reply. The share goes before any later clunk
+%% of the requester's, the same sender's, so the requester's close never ends
+%% the description under the child; and `liberx` holds a counted reference to
+%% each open its spawn names until the reply (docs/design-programs.md, "Signals
+%% in liberx"), so no clunk of one comes while the spawn is in flight. add_child/4 takes the child, since spawn_asked/4
 %% checked the quota within the same event and the server never gives an id
 %% twice.
 child_reserved(C, Slot, Start, Image, {ok, Handler, Pid, Key}) ->
     {ok, #core{children = #{Pid := Child} = Children} = C1} = add_child(C, Pid, Handler, ?CHILDREN_QUOTA),
     Starting = C1#core{children = Children#{Pid := Child#child{state = {starting, Slot}}}},
-    {Starting, [{start_child, Handler, Key, child_spec(C, Start, Image)}]};
+    Shares = [{share, Desc, Handler} || {_, {open, {Desc, _, _}}} <- maps:get(fds, Start)],
+    {Starting, Shares ++ [{start_child, Handler, Key, child_spec(C, Start, Image)}]};
 child_reserved(C, Slot, _Start, _Image, {error, Errno}) when is_atom(Errno) ->
     checked_reply(C, spawn, Slot, {error, Errno}, {error, eio}).
 
@@ -1405,6 +1447,13 @@ reserve_next(#core{todo = [{_N, {pipe, End}} | _]} = C) ->
     {C, [{inherit, End}]};
 reserve_next(#core{todo = [{_N, {buffer, Peer, Bytes}} | _]} = C) ->
     {C, [{lend, Peer, Bytes}]};
+%% An open handed on is an open of the program's own on its description, which
+%% asks no server anything: the starter's handler had the description count
+%% this handler as its holder, and this handler's end drops it.
+reserve_next(#core{todo = [{N, {open, {Desc, Kind, Access}}} | Todo], made = Made, opens = Opens} = C) ->
+    Open = lowest_free(0, Opens),
+    reserve_next(C#core{todo = Todo, made = [{N, startup_open(Open, Kind, Access)} | Made],
+                        opens = Opens#{Open => {Desc, Kind, Access}}});
 %% A dup and none reserve nothing; the start passes them on.
 reserve_next(#core{todo = [{N, Plain} | Todo], made = Made} = C) when Plain =:= null; element(1, Plain) =:= dup ->
     reserve_next(C#core{todo = Todo, made = [{N, Plain} | Made]});
@@ -1412,6 +1461,11 @@ reserve_next(#core{todo = [], window = {window, Display}} = C) ->
     {C, [{window, Display}]};
 reserve_next(#core{todo = [], made = Made} = C) ->
     {C, [{start, lists:reverse(Made)}]}.
+
+%% An open as the startup message names it: a file with its access, a
+%% directory with none.
+startup_open(Open, file, Access) -> {file, Open, Access};
+startup_open(Open, dir, _Access) -> {dir, Open}.
 
 %% Everything a refused start reserved, given back whatever the start took.
 undo(#core{made = Newest}) ->
@@ -1454,6 +1508,8 @@ valid_fds(Fds) ->
 
 valid_fd({N, {pipe, _End}}) when ?IS_FD(N) -> true;
 valid_fd({N, {buffer, Peer, Bytes}}) when ?IS_FD(N), ?IS_POS(Peer), ?IS_POS(Bytes) -> true;
+valid_fd({N, {open, {Desc, Kind, Access}}}) when ?IS_FD(N), is_pid(Desc) ->
+    lists:member(Kind, [file, dir]) andalso lists:member(Access, [read, write, read_write]);
 valid_fd({N, {dup, M}}) when ?IS_FD(N), ?IS_FD(M) -> true;
 valid_fd({N, null}) when ?IS_FD(N) -> true;
 valid_fd(_) -> false.

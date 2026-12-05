@@ -92,7 +92,7 @@ a list of `{Path, Rights}`, each an absolute path the program reaches
 with `Rights`, `ro` or the starter's own there, and nothing else
 (docs/design-files.md, "Narrowing for a program"). A relative path
 resolves from the spec's `cwd`. Each open is an open-file description,
-an erx_file_description process the handler links, and the bytes of a
+an erx_file_description process the handler is linked with, and the bytes of a
 read or a write cross the program's data area through the program
 driver (erx_program:data_read/3 and data_write/3).
 """.
@@ -155,10 +155,17 @@ start(Spec, Timeout) when is_map(Spec), not is_map_key(pid, Spec), not is_map_ke
                           not is_map_key(pgid, Spec), not is_map_key(table, Spec),
                           not is_map_key(holder, Spec),
                           Timeout =:= infinity orelse is_integer(Timeout) andalso Timeout >= 0 ->
-    Key = make_ref(),
-    case erx_command_srv:handler({process, group_leader()}, Key) of
-        {ok, Handler, _Pid} -> started(Handler, Key, Spec, Timeout);
-        {error, _} = Refused -> Refused
+    %% An open handed on names a description that only a program's handler
+    %% holds and shares with its child (erx_prog_handler_core:starter_fd/0).
+    case [Fd || {_, {open, {_, _, _}}} = Fd <- maps:get(fds, Spec, [])] of
+        [] ->
+            Key = make_ref(),
+            case erx_command_srv:handler({process, group_leader()}, Key) of
+                {ok, Handler, _Pid} -> started(Handler, Key, Spec, Timeout);
+                {error, _} = Refused -> Refused
+            end;
+        [_ | _] ->
+            {error, einval}
     end;
 start(_Spec, _Timeout) ->
     {error, einval}.
@@ -374,6 +381,9 @@ act(reserve_child, #h{spec = #{pid := Pid}} = H) ->
                    {error, _} = Refused -> Refused
                end,
     {event, {child_reserved, Reserved}, H};
+act({share, Description, Handler}, H) ->
+    ok = erx_file_description:share(Description, Handler),
+    H;
 act({start_child, Handler, Key, Spec}, H) ->
     %% Monitored before its start, so its end, the child's, always comes.
     _ = monitor(process, Handler),

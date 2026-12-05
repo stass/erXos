@@ -765,3 +765,72 @@ nif_calls() ->
 
 flush() ->
     receive _ -> flush() after 0 -> ok end.
+
+%% Every open on one description shares its offset: the opening handler's
+%% seek moves where a handler it was shared with reads, and a clunk ends the
+%% clunking handler's open alone, the last one closing the file and ending
+%% the description (docs/design-programs.md, "Open-file descriptions").
+shared_description_test() ->
+    Host = filename:join(os:getenv("TMPDIR", "/tmp"), "erx_shared_description_" ++ os:getpid()),
+    ok = file:write_file(Host, <<"0123456789">>),
+    persistent_term:put({erx_prim_file_stand_in, file}, Host),
+    try
+        Desc = erx_file_description:open(1, <<"x">>, 0, none, [], []),
+        ?assertEqual({ok, Desc}, receive {erx_file_opened, 1, Opened} -> Opened after 1000 -> timeout end),
+        Ended = monitor(process, Desc),
+        Child = spawn_link(fun holder/0),
+        ok = erx_file_description:share(Desc, Child),
+        ?assertEqual({ok, 5}, asked(self(), fun(S) -> erx_file_description:seek(Desc, S, 5, bof) end)),
+        ?assertEqual({ok, <<"56">>}, asked(Child, fun(S) -> erx_file_description:read(Desc, S, 2) end)),
+        ?assertEqual({ok, <<"78">>}, asked(self(), fun(S) -> erx_file_description:read(Desc, S, 2) end)),
+        ?assertEqual(ok, asked(self(), fun(S) -> erx_file_description:clunk(Desc, S) end)),
+        ?assertEqual({ok, <<"9">>}, asked(Child, fun(S) -> erx_file_description:read(Desc, S, 2) end)),
+        ?assertEqual(ok, asked(Child, fun(S) -> erx_file_description:clunk(Desc, S) end)),
+        ?assertEqual(normal, receive {'DOWN', Ended, process, Desc, Why} -> Why after 1000 -> timeout end),
+        unlink(Child),
+        exit(Child, kill)
+    after
+        persistent_term:erase({erx_prim_file_stand_in, file}),
+        file:delete(Host)
+    end.
+
+%% A holder's end ends every open it held: once the handler a description was
+%% shared with is gone, the opener's clunk is the last and closes the file.
+%% A clunk from a handler that holds no open is ebadf and closes nothing.
+shared_description_holder_end_test() ->
+    Host = filename:join(os:getenv("TMPDIR", "/tmp"), "erx_holder_end_" ++ os:getpid()),
+    ok = file:write_file(Host, <<"0123456789">>),
+    persistent_term:put({erx_prim_file_stand_in, file}, Host),
+    try
+        Desc = erx_file_description:open(1, <<"x">>, 0, none, [], []),
+        {ok, Desc} = receive {erx_file_opened, 1, Opened} -> Opened after 1000 -> timeout end,
+        Ended = monitor(process, Desc),
+        Stranger = spawn(fun holder/0),
+        ?assertEqual({error, ebadf}, asked(Stranger, fun(S) -> erx_file_description:clunk(Desc, S) end)),
+        Child = spawn(fun holder/0),
+        ok = erx_file_description:share(Desc, Child),
+        ?assertEqual({ok, <<"01">>}, asked(Child, fun(S) -> erx_file_description:read(Desc, S, 2) end)),
+        exit(Child, kill),
+        exit(Stranger, kill),
+        ?assertEqual({ok, <<"23">>}, asked(self(), fun(S) -> erx_file_description:read(Desc, S, 2) end)),
+        ?assertEqual(ok, asked(self(), fun(S) -> erx_file_description:clunk(Desc, S) end)),
+        ?assertEqual(normal, receive {'DOWN', Ended, process, Desc, Why} -> Why after 1000 -> timeout end)
+    after
+        persistent_term:erase({erx_prim_file_stand_in, file}),
+        file:delete(Host)
+    end.
+
+%% A holder of a shared open: runs each request it is sent as its own and
+%% hands the answer back.
+holder() ->
+    receive
+        {ask, Test, Ask} -> Test ! {answered, asked(self(), Ask)}, holder()
+    end.
+
+%% The answer to the request Ask sends for Holder, the calling process or a holder/0.
+asked(Holder, Ask) when Holder =:= self() ->
+    Ask(9),
+    receive {erx_file_done, 9, Answer} -> Answer after 1000 -> timeout end;
+asked(Holder, Ask) ->
+    Holder ! {ask, self(), Ask},
+    receive {answered, Answer} -> Answer after 2000 -> timeout end.
