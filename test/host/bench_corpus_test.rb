@@ -25,7 +25,7 @@ class BenchCorpusTest < Minitest::Test
     assert_equal 'd49/f19', tree.last.path
     matches = Erx::BenchCorpus.matches(tree)
     assert_includes 1...tree.size, matches
-    assert_includes Erx::PeerBench.flags(accel: 'hvf'), "-DERX_PEER_CORPUS_MATCHES=#{matches}"
+    assert_includes Erx::PeerBench.flags(accel: 'hvf', benchmark: 'posix'), "-DERX_PEER_CORPUS_MATCHES=#{matches}"
   end
 
   def test_the_hosts_tar_extracts_the_tree
