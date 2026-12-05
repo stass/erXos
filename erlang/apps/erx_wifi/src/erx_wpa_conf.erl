@@ -177,6 +177,7 @@ ssid(Line, Key, Hex) when byte_size(Hex) rem 2 =:= 0 ->
 ssid(Line, Key, _Value) ->
     refuse(Line, Key).
 
+%% erx-seed: wpa-conf-ssid-32-bytes
 ssid_bytes(_Line, _Key, Ssid) when byte_size(Ssid) >= 1, byte_size(Ssid) =< 32 -> Ssid;
 ssid_bytes(Line, Key, _Ssid) -> refuse(Line, Key).
 
@@ -222,6 +223,7 @@ defaults(#{key_mgmt := [none]}) -> (erx_wifi_choose:default_block())#{ieee80211w
 defaults(#{}) -> erx_wifi_choose:default_block().
 
 unprotected(#{key_mgmt := [none], ieee80211w := W}) -> W =/= 0;
+%% erx-seed: wpa-conf-sae-pmf
 unprotected(#{key_mgmt := KeyMgmt, ieee80211w := 0}) -> lists:member(sae, KeyMgmt);
 unprotected(#{}) -> false.
 

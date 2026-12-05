@@ -7,6 +7,8 @@ require 'open3'
 require 'optparse'
 require 'tmpdir'
 require_relative '../lib/erx/generated'
+require_relative '../lib/erx/fuzz_seed'
+require_relative '../lib/erx/fuzz_warm'
 
 # The fuzz target of erx_bwfm_rsn's reader of what the association request carried
 # (test/erlang/erx_bwfm_rsn_fuzz.erl; docs/design-wifi.md, "Untrusted input",
@@ -17,47 +19,37 @@ require_relative '../lib/erx/generated'
 # with each of its two bounds on the request's length dropped in turn, which the
 # target must find: past the bytes answered as a crash, past bwfm_assoc_info_max as
 # an accepted length out of bounds.
+# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
+# must fail with the verdict the fault breaks.
 module ErxBwfmRsnFuzz
   ROOT = File.expand_path('../..', __dir__)
-  Erx::Generated.ensure(root: ROOT)
-  READER = File.join(ROOT, 'erlang/apps/erx_wifi/src/erx_bwfm_rsn.erl')
-  GENERATED = File.join(Erx::Generated::OUTPUT, 'erlang/apps/erx/src/generated')
-  SOURCES = [*%w[erx_abi_layout erx_abi_packed erx_abi_enums].map { |name| File.join(GENERATED, "#{name}.erl") },
-             File.join(ROOT, 'erlang/apps/erx_wifi_client/src/erx_wifi_elements.erl'),
-             File.join(ROOT, 'test/erlang/erx_bwfm_rsn_fuzz.erl')].freeze
-  INCLUDE = File.join(Erx::Generated::OUTPUT, 'erlang/apps/erx/include')
-  GUARD = 'when ReqLen =< ?ERX_BWFM_ASSOC_INFO_MAX, ReqLen =< byte_size(ReqIes) ->'
-  BOUNDS = { 'the bytes answered' => ['when ReqLen =< ?ERX_BWFM_ASSOC_INFO_MAX ->', '{crash,'],
-             'bwfm_assoc_info_max' => ['when ReqLen =< byte_size(ReqIes) ->', 'accepted_within_bounds'] }.freeze
+  TARGET = 'erx_bwfm_rsn_fuzz'
   DEADLINE_SECONDS = '240'
+
+  SEEDS = [
+    Erx::FuzzSeed::Seed.new(name: 'bwfm-rsn-bytes-answered', fault: "the request's length bound by the bytes answered dropped",
+                            from: 'ReqLen =< byte_size(ReqIes)', to: 'true', verdict: '{crash,'),
+    Erx::FuzzSeed::Seed.new(name: 'bwfm-rsn-assoc-info-max', fault: "the request's length bound by bwfm_assoc_info_max dropped",
+                            from: 'ReqLen =< ?ERX_BWFM_ASSOC_INFO_MAX,', to: 'true,', verdict: 'accepted_within_bounds')
+  ].freeze
 
   module_function
 
   def run(seed:)
-    source = File.binread(READER)
-    raise "no length guard in #{READER}" unless source.scan(GUARD).size == 1
-
-    output, status = fuzz(source, seed: seed)
-    abort(output) unless status.success? && output.match?(/^fuzz: \d+ rounds ok, \d+ accepted$/)
-    BOUNDS.each do |bound, (guard, finding)|
-      output, status = fuzz(source.sub(GUARD, guard), seed: seed)
-      abort("dropping the bound by #{bound} passed:\n#{output}") if status.success? || !output.include?(finding)
+    Erx::Generated.ensure(root: ROOT)
+    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT)
+    Erx::FuzzSeed.prove(seeds: SEEDS, sources: closure.sources, passes: /^fuzz: \d+ rounds ok, \d+ accepted$/) do |planted|
+      fuzz(closure, planted, seed: seed)
     end
-    puts "erx_bwfm_rsn refuses every mutated association reply without a crash and finds each dropped bound"
+    puts 'erx_bwfm_rsn refuses every mutated association reply without a crash, and each seeded fault fails its verdict'
   end
 
   # In a directory of its own, which also takes the crash dump of a failed round.
-  def fuzz(reader_text, seed:)
+  def fuzz(closure, planted, seed:)
     Dir.mktmpdir('erx-bwfm-rsn-fuzz') do |work|
-      reader_path = File.join(work, 'erx_bwfm_rsn.erl')
-      File.binwrite(reader_path, reader_text)
-      output, status = Open3.capture2e(ENV.fetch('ERX_ERLC'), '-I', INCLUDE, '-o', work, reader_path, *SOURCES,
-                                       stdin_data: '')
-      raise output unless status.success?
-
+      closure.compile(work: work, planted: planted)
       Open3.capture2e('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
-                      '-run', 'erx_bwfm_rsn_fuzz', 'run', seed.to_s, '-s', 'init', 'stop',
-                      chdir: work, stdin_data: '')
+                      '-run', TARGET, 'run', seed.to_s, '-s', 'init', 'stop', chdir: work, stdin_data: '')
     end
   end
 end

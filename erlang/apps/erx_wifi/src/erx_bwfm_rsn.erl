@@ -131,7 +131,10 @@ req_len(<<Info:8/binary, _/binary>>) ->
 req_len(_Short) ->
     malformed(assoc_info_short).
 
-request(ReqLen, ReqIes) when ReqLen =< ?ERX_BWFM_ASSOC_INFO_MAX, ReqLen =< byte_size(ReqIes) ->
+%% erx-seed: bwfm-rsn-assoc-info-max
+request(ReqLen, ReqIes) when ReqLen =< ?ERX_BWFM_ASSOC_INFO_MAX,
+                             %% erx-seed: bwfm-rsn-bytes-answered
+                             ReqLen =< byte_size(ReqIes) ->
     binary:part(ReqIes, 0, ReqLen);
 request(_ReqLen, _ReqIes) ->
     malformed(assoc_req_len).

@@ -113,6 +113,7 @@ decode(_Bytes) ->
 
 entry(#{ssid_length := SsidLength, ssid := Ssid, marked := Marked, has_pmk := HasPmk, has_pt := HasPt,
         pmk := Pmk, pt := Pt, identifier_length := IdLength, identifier := Id}) ->
+    %% erx-seed: wpa-holder-ssid-length-trusted
     require(SsidLength >= 1 andalso SsidLength =< ?ERX_IEEE80211_SSID_MAX, ssid),
     require(IdLength =< ?ERX_SAE_PASSWORD_IDENTIFIER_MAX, identifier),
     require(HasPmk =:= ?ERX_WPA_KEYS_PRESENT orelse HasPt =:= ?ERX_WPA_KEYS_PRESENT, no_secret),
@@ -261,6 +262,7 @@ ptk(Ssid, Akm, Aa, Spa, ANonce, SNonce, #{entries := Entries}) ->
     end.
 
 names(#{entries := Entries}) ->
+    %% erx-seed: wpa-holder-names-carry-pmk
     [#{ssid => Ssid, psk => Pmk =/= none, sae => Sae =/= none,
        identifier => case Sae of
                          #{identifier := Id} -> Id;
