@@ -75,7 +75,7 @@ check(Principal, Sessions, Back, Reads) ->
 %% starts a session; Esc and Ctrl-G return to the session that had the line while it is
 %% listed, and otherwise to the system shell; a listed session's key connects it; any other
 %% read rings the bell.
-expected(<<$s>>, _Keys, _Back) -> system;
+expected(<<$s>>, _Keys, _Back) -> system_shell;
 expected(<<$n>>, _Keys, _Back) -> start;
 expected(<<B>>, Keys, Back) when B =:= ?ESC; B =:= ?BEL ->
     case Back of

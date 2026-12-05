@@ -14,7 +14,9 @@ passed every check. The system shell's key is `s`, the sessions' are `1` to
 `9` and then the letters but `n` and `s`, and `n` starts a session; a
 principal with more sessions than keys sees how many are not listed. Esc or
 Ctrl-G returns the line to the session that had it when Ctrl-G was typed, while
-the menu lists it, and otherwise to the system shell; that entry is marked `*`.
+the menu lists it, and otherwise to the console's own groups, whose entry is the
+system shell's; that entry is marked `*`. Only `s` starts the system shell where
+none runs yet (erx_console_boot).
 
 A key is one read of one byte, read while the input is in no string, escape or
 control sequence a terminal is sending (erx_console_keys). A read of more than one byte is never
@@ -41,9 +43,10 @@ the session creator's, and is drawn through the line escape (erx_text).
                      live := boolean()}.
 %% Who has a line: the console's own groups, the system shell, or a domain's session.
 -type owner() :: system | {session, pos_integer()}.
-%% What a key asks the console for: the line for the system shell or a session, a new
-%% session for the line's principal, or the bell, the menu staying open.
--type action() :: system | {connect, pos_integer()} | start | bell.
+%% What a key asks the console for: the line back to its own groups, the line for the
+%% system shell, started if none runs yet, the line for a session, a new session for the
+%% line's principal, or the bell, the menu staying open.
+-type action() :: system | system_shell | {connect, pos_integer()} | start | bell.
 
 -record(menu, {%% The listed sessions with their keys, by domain id.
                entries :: [{byte(), pos_integer(), binary()}],
@@ -125,7 +128,7 @@ key(Read, Before, Menu) ->
     end.
 
 action($s, #menu{}) ->
-    system;
+    system_shell;
 action($n, #menu{}) ->
     start;
 action(Back, Menu) when Back =:= ?ESC; Back =:= ?BEL ->
@@ -137,7 +140,8 @@ action(Key, #menu{entries = Entries}) ->
     end.
 
 %% Esc returns the line to the session that had it while the menu lists it, and otherwise
-%% to the system shell.
+%% to the console's own groups, which run the system shell once the menu's `s` or the
+%% rescue has started it (erx_console_boot).
 return(#menu{back = {session, Domain}, entries = Entries}) ->
     case lists:keymember(Domain, 2, Entries) of
         true -> {connect, Domain};

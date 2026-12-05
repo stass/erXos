@@ -11,8 +11,11 @@
 %% prim_tty's terminal-less state to become bytes for the driver. It reads no program's
 %% bytes.
 %%
-%% The console's first group runs the command shell (erx_shell:console/0), the shell a
-%% person meets at boot, as a UNIX console's login shell is. When it ends, by `exit` or a
+%% The console's first group runs the command shell (erx_shell:console/0). A console that
+%% logs its line's principal in at boot, as the system console logs root in, starts it only
+%% from the Ctrl-G menu's `s` or as the rescue shell when that session cannot start; until
+%% then its groups hold the line with no shell and drop what is typed (erx_console_boot;
+%% docs/design-root-session.md, "The console line from boot"). When it ends, by `exit` or a
 %% crash, the console starts a fresh one on a new first group while input may still
 %% come, as getty starts another login, and ends the runtime once none can, as stock's
 %% shell does at the end of its input. With -noshell or -noinput there is no shell, and
@@ -22,9 +25,9 @@
 %% (docs/design-live.md, "Failure handling, diagnostics and debuggability"). Its groups,
 %% its driver, the owners of its lines and its facet endpoint end with it, and with them
 %% every shell on the line and every session's console facet; the restarted console
-%% writes the slogan and starts its driver, a new `user` and its command shell, as at
-%% boot. It logs no principal in: the sessions its predecessor knew run on, unreachable
-%% from the line (TODO.md).
+%% writes the slogan and starts its driver and a new `user`, holds the line as at boot and
+%% logs the line's principal in itself, since boot step 4's login was its predecessor's.
+%% The sessions its predecessor knew run on, unreachable from the line (TODO.md).
 %%
 %% A shell typed at the shell takes the input on a group of its own (run_shell/1), as
 %% user_drv's `s` and `c` start a shell and connect to it, and gives it back to the group
@@ -100,9 +103,9 @@
 %% from the principal's session template with the line's console facet, and the console
 %% hears the answer as a message, never waiting for a domain to boot. The session the
 %% login starts takes the line once its tty names itself, so the UART's first prompt is
-%% root's session's; one that cannot start leaves the line with the system shell after
-%% one line saying why, and a principal with no session template, or a runtime with no
-%% domain service, leaves it there silently. A session that ends while it has the line
+%% root's session's; one that cannot start, a principal with no session template or a
+%% runtime with no domain service among the causes, gives the line to the rescue shell
+%% after one line saying why. A session that ends while it has the line
 %% gives it back after one line, `session root_1 ended: {halt,3}`, through the line
 %% escape, and when the login's session ends the console logs the principal in again.
 %%
@@ -183,6 +186,9 @@
 %% which a tty of an SSH channel passes (docs/design-ssh.md, "Sessions, ttys and
 %% shells"), waits until the relay's master has taken the tty's last output, calls
 %% Notify with how the shell ended (shell_ending/1) and stops, its relay with it.
+%% `login` says whether the console logs its line's principal in at boot (login/0), as the
+%% system console does, so its groups hold the line with no shell until that session takes
+%% it (erx_console_boot); false by default.
 %% `size` is the terminal's first size (size()), 24 rows by 80 columns by default; the
 %% driver's size reports change it from then on.
 -type config() :: #{role := system | session,
@@ -195,6 +201,7 @@
                     line_owners => fun(() -> {ok, [pid()]} | {error, term()}),
                     first_shell := first_shell() | shell() | fun((terminal()) -> shell()),
                     on_shell_end => on_shell_end(),
+                    login => boolean(),
                     size => size(),
                     user => replace | take | none}.
 
@@ -211,6 +218,9 @@
 
 -record(state, {role :: system | session,
                 first_shell :: first_shell() | shell(),
+                %% Whether a shell runs on the groups, and what becomes of the bytes typed
+                %% while they have the line (erx_console_boot).
+                boot_line = open :: erx_console_boot:state(),
                 %% The config's `on_shell_end`, and once the first shell has ended on a
                 %% console that exits, the drain it waits on, with the ending Notify gets.
                 on_shell_end = restart :: on_shell_end(),
@@ -320,6 +330,7 @@ start_link() ->
                        driver => fun(Console) -> (driver_module()):start_link(Console) end,
                        line_owners => fun() -> line_owners(driver_module()) end,
                        first_shell => first_shell(shell_arguments()),
+                       login => line_login(driver_module()),
                        user => replace}, []).
 
 -doc """
@@ -412,11 +423,13 @@ console logs the line's principal in at the line, root at the UART in a developm
 build, which starts that principal's session (erx_domain:start_session/2). The session
 takes the line once its tty names itself, and is started again whenever it ends; one
 that does not report ready within the machine's boot timeout is started again within a
-start row's default restart intensity; if it cannot start, the line stays with the system
-shell after one line saying why.
+start row's default restart intensity; if it cannot start, the line goes to the system
+domain's command shell, the rescue shell, after one line saying why. A console already
+logging in ignores it.
 """.
 -spec login() -> ok.
 login() ->
+    persistent_term:put({?MODULE, login}, asked),
     gen_server:cast(?MODULE, login).
 
 -doc """
@@ -478,18 +491,26 @@ init(Config = #{role := Role, driver := Start, first_shell := First}) ->
     %% as they are.
     Size = maps:get(size, Config, ?DEFAULT_SIZE),
     Bare = prim_tty:init_ssh(tty_options(Terminal), otp_geometry(Size), utf8),
-    TTY = banner(Role, FirstShell, LineBefore, Bare, DriverPid),
+    Login = maps:get(login, Config, false),
+    {Started, BootLine} = erx_console_boot:start(FirstShell, Login),
+    TTY = banner(Role, FirstShell, BootLine, LineBefore, Bare, DriverPid),
     User = start_user(maps:get(user, Config, take)),
-    Group = case FirstShell of
+    Group = case Started of
                 none -> User;
                 Shell -> start_shell(Shell, Terminal)
             end,
+    %% A console that took the line from one that ended logs the principal in itself once
+    %% boot step 4 has asked (login/0), since that login was its predecessor's; before
+    %% then the step's own login/0 reaches this console.
+    [gen_server:cast(self(), login) || Login, LineBefore =:= taken,
+                                       persistent_term:get({?MODULE, login}, none) =:= asked],
     {ok, gets_input(#state{role = Role,
                            log = case Role of
                                      system -> log_ask();
                                      session -> none
                                  end,
                            first_shell = FirstShell,
+                           boot_line = BootLine,
                            on_shell_end = on_shell_end(Config, Role, Kind),
                            driver = DriverPid,
                            line_owners = LineOwners,
@@ -564,19 +585,20 @@ take_line(true) ->
     end.
 
 %% What user_drv writes before it starts a shell, ahead of anything the groups write: a
-%% system console that starts a shell writes the slogan, at the start of a line of its
-%% own. On a line it took from a console that ended, it first ends what that one left
+%% system console with a shell writes the slogan, at the start of a line of its own, and
+%% a held one (erx_console_boot) the line saying it waits for root's session. On a line it took from a console that ended, it first ends what that one left
 %% (new_line/2): that line is not known to be at its start, and erasing it would lose the
 %% last thing the ended console showed.
--spec banner(system | session, shell() | none, fresh | taken, prim_tty:state(), pid()) ->
+-spec banner(system | session, shell() | none, erx_console_boot:state(), fresh | taken, prim_tty:state(), pid()) ->
           prim_tty:state().
-banner(system, Shell, LineBefore, TTY, Driver) when Shell =/= none ->
+banner(system, Shell, BootLine, LineBefore, TTY, Driver) when Shell =/= none ->
     [ok = new_line(none, Driver) || LineBefore =:= taken],
-    Slogan = unicode:characters_to_binary([slogan(), $\n]),
+    Waiting = [[erx_console_boot:waiting_line(), $\n] || BootLine =/= open],
+    Slogan = unicode:characters_to_binary([slogan(), $\n, Waiting]),
     {Bytes, NewTTY} = prim_tty:handle_request(TTY, {putc, Slogan}),
     Driver ! {erx_console_output, none, Bytes},
     NewTTY;
-banner(_Role, _Shell, _LineBefore, TTY, _Driver) ->
+banner(_Role, _Shell, _BootLine, _LineBefore, TTY, _Driver) ->
     TTY.
 
 slogan() ->
@@ -706,7 +728,7 @@ handle_call(_Request, _From, State) ->
     {reply, {error, unknown_call}, State}.
 
 -spec handle_cast(term(), #state{}) -> {noreply, #state{}}.
-handle_cast(login, State = #state{role = system}) ->
+handle_cast(login, State = #state{role = system, login = none}) ->
     {noreply, start_login(State)};
 handle_cast(_Request, State) ->
     {noreply, State}.
@@ -968,6 +990,12 @@ from_group({Pid, Request}, State) ->
 from_group(_Message, State) ->
     State.
 
+%% Whether the system console's line logs root in at boot: a UART's does; the hosted
+%% runtime's standard I/O does not, since a hosted runtime has no domain library to start
+%% a session with, so its command shell starts at once.
+line_login(erx_stdio) -> false;
+line_login(_Uart) -> true.
+
 %% The owners of the shared lines of the system console's driver, linked to the console.
 line_owners(Module) ->
     erx_irq_line:start_owners([{Module, Module:console_records()}]).
@@ -1105,8 +1133,11 @@ driver_lost(State0 = #state{line = Line, sessions = Sessions, keys = Keys}) ->
             carry_out(Domain, erx_tty_master:lost(Master), State);
         {menu, _Menu} ->
             State;
+        system when State#state.boot_line =:= open ->
+            own_lost(State);
         system ->
-            own_lost(State)
+            %% Held: nothing typed before root's session reaches a group.
+            State
     end.
 
 %% Bytes typed at the line, for the session the line names: input reaches no other.
@@ -1160,8 +1191,9 @@ set_line(Line, State0) ->
     State = (release(State0))#state{line = Line},
     case Line of
         {session, Domain} ->
-            #state{size = Size, sessions = #{Domain := #{master := Master}}} = State,
-            carry_out(Domain, erx_tty_master:connect(Size, Master), State);
+            #state{size = Size, sessions = #{Domain := #{master := Master}}, boot_line = BootLine} = State,
+            carry_out(Domain, erx_tty_master:connect(Size, Master),
+                      State#state{boot_line = erx_console_boot:taken(BootLine)});
         _ ->
             State
     end.
@@ -1206,7 +1238,7 @@ new_line(Notice, Driver) ->
 %% if it ever had the line; one that never had it, which ended as it came up, is not
 %% started again, so a session that ends as it comes up does not loop (one that times
 %% out is restarted within an intensity instead, login_timed_out/1), and the line stays
-%% with the system shell after the same one line (login_ended/2).
+%% with the rescue shell after the same one line (login_ended/2).
 session_ended(Domain, Reason, State0 = #state{line = Line, sessions = Sessions}) ->
     Principal = maps:get(principal, maps:get(Domain, Sessions)),
     State = State0#state{sessions = maps:remove(Domain, Sessions)},
@@ -1227,12 +1259,10 @@ session_ended(Domain, Reason, State0 = #state{line = Line, sessions = Sessions})
         #state{} -> Shown
     end.
 
-%% The login's session ended before it ever had the line: the line stays with whoever has
-%% it, and the system shell, if that is who, prompts again after Notice.
+%% The login's session ended before it ever had the line, so it cannot start: if the groups
+%% have the line, it goes to the rescue shell after Notice; whoever else has it keeps it.
 login_ended(Notice, State = #state{line = system}) ->
-    ok = new_line(Notice, State#state.driver),
-    current(State) ! {self(), activate},
-    State#state{login = none};
+    rescue(Notice, State#state{login = none});
 login_ended(_Notice, State) ->
     State#state{login = none}.
 
@@ -1279,9 +1309,19 @@ read([ctrl_g | _Dropped], State = #state{line = Back}) ->
     open_menu(none, Back, State);
 read([Bytes | Rest], State = #state{line = {session, _Domain}}) ->
     read(Rest, to_session(Bytes, State));
-read([Bytes | Rest], State = #state{reader = {own, Own = #{unread := Unread}}}) ->
-    %% For the console's own tty, which serve/1 fills.
-    read(Rest, State#state{reader = {own, Own#{unread := <<Unread/binary, Bytes/binary>>}}}).
+read([Bytes | Rest], State = #state{reader = {own, Own = #{unread := Unread}}, boot_line = BootLine}) ->
+    %% For the console's own tty, which serve/1 fills, unless the groups hold the line with
+    %% no shell (erx_console_boot): then the bytes are dropped, and the driver is answered
+    %% as for bytes the tty took.
+    case erx_console_boot:typed(BootLine) of
+        {read, Next} ->
+            read(Rest, State#state{boot_line = Next, reader = {own, Own#{unread := <<Unread/binary, Bytes/binary>>}}});
+        {drop, Next} ->
+            read(Rest, State#state{boot_line = Next});
+        {drop_and_tell, Next} ->
+            State#state.driver ! {erx_console_output, none, [erx_console_boot:dropped_line(), <<"\r\n">>]},
+            read(Rest, State#state{boot_line = Next})
+    end.
 
 %% The menu takes the line, drawn after Notice if there is one, with Back as the entry
 %% Esc returns to; the session that had the line, if one did, is stopped.
@@ -1300,6 +1340,8 @@ menu_action(bell, _Menu, State) ->
     State;
 menu_action(system, _Menu, State) ->
     to_groups(none, State);
+menu_action(system_shell, _Menu, State) ->
+    system_shell(to_groups(none, State));
 menu_action({connect, Domain}, Menu, State = #state{principal = Principal, sessions = Sessions}) ->
     %% The menu lists only the line principal's sessions, but add_session/2 may have named
     %% the domain's session again, under another principal, since the menu was drawn.
@@ -1374,7 +1416,7 @@ ask_service(Call) ->
 %% again within an intensity (login_timed_out/1), whose count of timeouts in a row a
 %% login session that reported ready ends. A login at a line whose principal has no
 %% session template (no_template), or in a runtime with no domain service or library
-%% (enotsup), starts nothing and says nothing.
+%% (enotsup), starts nothing, which is a start that failed too.
 session_started(Why, Principal, {ok, Domain}, State) ->
     Id = erx_domain:id(Domain),
     [Name | _] = binary:split(atom_to_binary(erx_domain:node(Domain)), <<"@">>),
@@ -1391,8 +1433,6 @@ session_started(Why, Principal, {ok, Domain}, State) ->
         {false, menu} ->
             State
     end;
-session_started(login, _Principal, {error, Quiet}, State) when Quiet =:= no_template; Quiet =:= enotsup ->
-    State#state{login = none};
 session_started(login, _Principal, {error, timeout}, State) ->
     login_timed_out(State);
 session_started(Why, _Principal, {error, Reason}, State) ->
@@ -1418,14 +1458,12 @@ login_timed_out(State = #state{login_restarts = Earlier}) ->
             start_failed(login, timeout, State#state{login_restarts = Kept})
     end.
 
-%% A start that failed, for Reason. A login's leaves the line with the system shell, after
-%% one line saying why if the shell has the line, so the line is never left without a
+%% A start that failed, for Reason. A login's gives the line to the rescue shell after one
+%% line saying why if the groups have the line, so the line is never left without a
 %% prompt; the menu shows any refusal if it has the line, and the log reports it otherwise.
 start_failed(login, Reason, State = #state{line = system}) ->
-    ok = new_line(io_lib:format("erx_console: the login session did not start: ~0P", [Reason, 8]),
-                  State#state.driver),
-    current(State) ! {self(), activate},
-    State#state{login = none};
+    rescue(io_lib:format("erx_console: the login session did not start: ~0P", [Reason, 8]),
+           State#state{login = none});
 start_failed(Why, Reason, State0) ->
     State = case Why of
                 login -> State0#state{login = none};
@@ -1438,6 +1476,23 @@ start_failed(Why, Reason, State0) ->
         #state{} ->
             logger:notice("erx_console: a session did not start: ~0P", [Reason, 8]),
             State
+    end.
+
+%% The line, which the groups have, after Notice, given to the system domain's command
+%% shell, the rescue shell (docs/design-root-session.md, "When root's session cannot
+%% start"), started if none runs yet; every login at a console line is root's at a line of
+%% a development build, which holds the system-shell facet.
+rescue(Notice, State) ->
+    ok = new_line(Notice, State#state.driver),
+    current(State) ! {self(), activate},
+    system_shell(State).
+
+%% State with the system domain's command shell on its first group, started now if the
+%% groups held the line with none (erx_console_boot): the menu's `s` or the rescue.
+system_shell(State = #state{boot_line = BootLine, first_shell = Shell, terminal = Terminal}) ->
+    case erx_console_boot:system_shell(BootLine) of
+        {start, Open} -> gets_input(State#state{boot_line = Open, base = start_shell(Shell, Terminal)});
+        {none, Open} -> State#state{boot_line = Open}
     end.
 
 %% The console's login (login/0): root's session started at this line, the line's
