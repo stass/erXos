@@ -80,9 +80,9 @@ class ErxBtHciTest < Minitest::Test
              catching_case: 'explored_advertising_data_test'),
     Seed.new(fault: 'the record length not checked against the bytes left',
              module_path: PATCH,
-             anchor: "parse(_Bytes, Offset, _Records) ->\n    throw({truncated, Offset}).",
+             anchor: "parse(_Bytes, Offset, _Records) ->\n",
              replacement: "parse(<<Opcode:16/little, _Length, Payload/binary>>, _Offset, Records) ->\n    lists:reverse([{Opcode, Payload} | Records]);\n" \
-                          "parse(_Bytes, Offset, _Records) ->\n    throw({truncated, Offset}).",
+                          "parse(_Bytes, Offset, _Records) ->\n",
              catching_case: 'truncated_last_record_is_refused_whole_test'),
     Seed.new(fault: 'the indicator check removed, so an unknown byte is skipped',
              module_path: H4,

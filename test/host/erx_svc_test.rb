@@ -25,7 +25,7 @@ class ErxSvcTest < Minitest::Test
   Seed = Data.define(:fault, :file, :text, :replacement, :failing)
   SEEDS = [
     ['a parser that accepts a raw 0x1b in a value', STATUS,
-     "\n                andalso element(1, erx_text:unescape_field(Escaped)) =:= ok", '',
+     'andalso element(1, erx_text:unescape_field(Escaped)) =:= ok,', ',',
      'lines_the_format_does_not_take_are_invalid_test'],
     ['a parser that takes a cut file for a whole one', STATUS,
      'lines(Whole) ++ [partial];', 'lines(Whole);',

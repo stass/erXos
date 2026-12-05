@@ -33,8 +33,8 @@ class ErxHostlink9pExhaustiveTest < Minitest::Test
                               broken: "B1 = B,\n    {B2, More} = answer_head(Rest, B1),"),
     # (b) A chain whose request is answered is never answered itself.
     never_answered: Fault.new(property: /unanswered/,
-                              text: "settle_chain(none, Chain, B) ->\n    answer_head(Chain, B).",
-                              broken: "settle_chain(none, _Chain, B) ->\n    {B, []}."),
+                              text: "    answer_head(Chain, B).",
+                              broken: "    _ = Chain,\n    {B, []}."),
     # (c) Each flush takes a place before the earlier ones of its chain, a flush of a flush
     # before the flush it names.
     out_of_order: Fault.new(property: /flush_out_of_order|flush_before_its_target/,
@@ -64,7 +64,7 @@ class ErxHostlink9pExhaustiveTest < Minitest::Test
   FAULTS.each do |name, fault|
     define_method("test_the_enumeration_catches_#{name}") do
       source = File.binread(File.join(ROOT, CORE))
-      assert_includes source, fault.text
+      assert_equal 1, source.scan(fault.text).size, "the anchor of #{name} is not unique"
       output, status = enumerate(source.sub(fault.text, fault.broken))
       refute status.success?, "a bridge with #{name} passed:\n#{output}"
       assert_match fault.property, output

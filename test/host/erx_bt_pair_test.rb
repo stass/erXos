@@ -29,6 +29,7 @@ class ErxBtPairTest < Minitest::Test
              catching_case: 'a_bond_record_round_trips_and_is_the_rest_of_a_bonded_line_test'),
     Seed.new(fault: 'the buffer bound checked only at a newline',
              anchor: "        [_] when byte_size(Held) > ?ERX_BT_PAIR_LINE_MAX -> overlong;\n" \
+                     "        %% erx-seed: bt-pair-line-bound\n" \
                      '        [_] -> read(Reader, ?ERX_BT_PAIR_LINE_MAX + 1 - byte_size(Held))',
              replacement: '        [_] -> read(Reader, ?ERX_BT_PAIR_LINE_MAX + 1)',
              catching_case: 'a_mebibyte_with_no_newline_costs_one_bounded_buffer_test'),

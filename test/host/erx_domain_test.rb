@@ -183,6 +183,7 @@ class ErxDomainTest < Minitest::Test
     Fault.new(name: 'an installation that carries the files interface for every service', file: MINTS,
               from: "        \#{service := drive} -> ?ERX_SERVICE_DRIVE;\n" \
                     "        \#{server := {app, _Name}} -> ?ERX_SERVICE_SVC;\n" \
+                    "        %% erx-seed: domain-mints-interface\n" \
                     '        #{server := Server, service := Service} -> maps:get({Server, Service}, Interfaces)',
               to: '        #{service := _} when is_map(Interfaces) -> ?ERX_SERVICE_FILES',
               caught_by: 'an_install_carries_its_service_rows_interface_test'),
