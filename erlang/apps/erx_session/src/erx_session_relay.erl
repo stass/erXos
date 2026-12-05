@@ -328,14 +328,13 @@ start_timer(Event, Ms, #state{timers = Timers} = State) ->
 
 %% A crash report quotes no typed byte: the core, which holds the tty's
 %% input, is left out, a message that carries input keeps its number and
-%% loses its bytes, and the sys debug log, whose entries hold the state,
-%% is left out whole. A passphrase being typed never reaches the log.
+%% loses its bytes, and erx_report drops the sys debug log, whose entries
+%% hold the state. A passphrase being typed never reaches the log.
 format_status(Status) ->
-    maps:map(fun(state, State) -> State#state{core = redacted};
-                (message, Message) -> no_input(Message);
-                (log, _Log) -> [];
-                (_Key, Value) -> Value
-             end, Status).
+    erx_report:status(Status, #{state => fun no_core/1, message => fun no_input/1}).
+
+no_core(#state{} = State) -> State#state{core = redacted};
+no_core(_State) -> hidden.
 
 no_input({tty_input, N, _Bytes}) -> {tty_input, N, redacted};
 no_input({erx_origin, D, Message}) -> {erx_origin, D, no_input(Message)};
