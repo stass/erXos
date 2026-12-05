@@ -329,7 +329,11 @@ or text by its name's suffix, anything under `/proc`, and the rest.
 -spec kind(Dir :: binary(), Name :: binary(), info() | loading) -> kind().
 kind(_Dir, _Name, #file_info{type = directory}) -> folder;
 kind(_Dir, _Name, #file_info{type = symlink}) -> link;
-kind(_Dir, _Name, #file_info{type = regular, mode = Mode}) when Mode band 8#111 =/= 0 -> program;
+kind(Dir, Name, #file_info{type = regular, mode = Mode}) ->
+    case erx_file_remote:executable(Mode) of
+        true -> program;
+        false -> by_name(Dir, Name)
+    end;
 kind(Dir, Name, _Info) -> by_name(Dir, Name).
 
 by_name(Dir, Name) ->

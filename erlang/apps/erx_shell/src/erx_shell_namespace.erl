@@ -172,7 +172,7 @@ only when its archive entry is a program (docs/design-runtime.md,
 -spec programs([{binary(), #file_info{}}]) -> [binary()].
 programs(Listing) ->
     lists:sort([Name || {Name, #file_info{type = regular, mode = Mode}} <- Listing,
-                        is_integer(Mode), Mode band 8#111 =/= 0]).
+                        erx_file_remote:executable(Mode)]).
 
 -doc """
 The release's programs (programs/1) as the runtime's own namespace shows

@@ -580,17 +580,20 @@ image_at({top, _Entry}, _Walk, _Info) ->
     {error, eacces}.
 
 %% The image check (docs/design-app-model.md, "The execute bit"): an entry that
-%% allows execution, then the file's own execute bit, any of the three, read from
-%% its server; a mode the server does not give allows none, as access(2) answers
-%% (prim_file's erx_access/3), so test -x predicts the start. The entry is
+%% allows execution, then the file's own execute bit as its server gives the mode,
+%% read as access(2) reads it (erx_file_remote:executable/1, in prim_file's
+%% erx_access/3), so test -x predicts the start. The entry is
 %% checked first, so a start through any other entry reads no attributes.
 %% It reads the entry, so it holds only where an entry's rights never exceed its
 %% grant's; an rx mount of erx_ns does not yet make that so, and design-files.md
 %% (F6) asks for the grant's rx as well (TODO.md, "files, the app mount's rights").
 image_check(#{rights := rx} = Entry, Names, Info) ->
     case Info(Entry, Names) of
-        #file_info{mode = Mode} when is_integer(Mode), Mode band 8#111 =/= 0 -> {ok, Entry, Names};
-        #file_info{} -> {error, eacces};
+        #file_info{mode = Mode} ->
+            case erx_file_remote:executable(Mode) of
+                true -> {ok, Entry, Names};
+                false -> {error, eacces}
+            end;
         {error, _} = Refused -> Refused
     end;
 image_check(_Entry, _Names, _Info) ->

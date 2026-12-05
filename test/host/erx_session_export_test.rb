@@ -57,25 +57,41 @@ class ErxSessionExportTest < Minitest::Test
               caught_by: 'the_rw_grant_leaves_its_handle_test')
   ].freeze
 
+  # The execute-bit predicate that /bin's listing shares with access(2) and a start's
+  # image check (erx_prog_handler_test.rb seeds the same fault, which the image check
+  # must catch).
+  PREDICATE = 'otp/erts/preloaded/src/erx_file_remote.erl'
+  PREDICATE_FAULT = Fault.new(name: 'an execute-bit predicate that ignores the bit',
+                              from: '    is_integer(Mode) andalso Mode band 8#111 =/= 0.',
+                              to: '    is_integer(Mode).',
+                              caught_by: 'the_namespace_lists_only_files_with_an_execute_bit_test')
+
   def test_the_cases_pass
     output, status = eunit({})
     assert status.success?, output
   end
 
   FAULTS.each_with_index do |fault, index|
-    define_method(:"test_seeded_fault_#{index}_is_caught") do
-      original = File.read(File.join(ROOT, TREE))
-      assert_equal 1, original.scan(fault.from).size, "#{fault.name}: passage not found once"
-      output, status = eunit({ TREE => original.sub(fault.from) { fault.to } })
-      refute status.success?, "#{fault.name}: the tests passed\n#{output}"
-      # EUnit's verbose report of one test: its name, then its verdict before the next
-      # test's name.
-      verdict = /#{Regexp.escape(fault.caught_by)}\.\.\.(?:(?!erx_session_export_tests: ).)*?\*(?:failed|timed out)\*/m
-      assert_match(verdict, output, fault.name)
-    end
+    define_method(:"test_seeded_fault_#{index}_is_caught") { assert_caught(TREE, fault) }
+  end
+
+  def test_seeded_fault_in_the_shared_predicate_is_caught
+    assert_caught(PREDICATE, PREDICATE_FAULT)
   end
 
   private
+
+  # Runs the suite with fault planted in file; the case it names must fail.
+  def assert_caught(file, fault)
+    original = File.read(File.join(ROOT, file))
+    assert_equal 1, original.scan(fault.from).size, "#{fault.name}: passage not found once"
+    output, status = eunit({ file => original.sub(fault.from) { fault.to } })
+    refute status.success?, "#{fault.name}: the tests passed\n#{output}"
+    # EUnit's verbose report of one test: its name, then its verdict before the next
+    # test's name.
+    verdict = /#{Regexp.escape(fault.caught_by)}\.\.\.(?:(?!erx_session_export_tests: ).)*?\*(?:failed|timed out)\*/m
+    assert_match(verdict, output, fault.name)
+  end
 
   # Compiles the sources, with any replaced by the given text, and runs the suite.
   def eunit(replaced)

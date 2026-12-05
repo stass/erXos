@@ -63,6 +63,8 @@
 %% walk_reply/2 for the fuzz target (test/erlang/erx_file_remote_fuzz.erl), and sent/2,
 %% the exchange with a server, for it and for test/erlang/erx_file_remote_tests.erl.
 -export([walk/2, link_text/2, passed/2, refused/2, walk_reply/2, sent/2]).
+%% Whether a file's mode has an execute bit: the file's half of the X_OK rule.
+-export([executable/1]).
 %% The exchange every request passes, for erx_win, which holds a window's fids itself,
 %% and its two halves, for a draw connection that holds a program's reads of kbd and
 %% mouse while it serves others (docs/design-display.md, Erlang clients): send/2 sends
@@ -1259,6 +1261,16 @@ link_text(Grant, Names) ->
         {resume, _, {_, Error}} -> Error;
         Answer -> Answer
     end.
+
+%% Whether a file's mode, as its server gives it, has an execute bit, any of the three:
+%% the file's half of the X_OK rule (design-app-model.md, The execute bit), whose other
+%% half is an entry that allows execution, rx. A mode the server does not give,
+%% undefined, has none, so a server that keeps no modes runs nothing. access(2) and a
+%% start's image check ask it after the entry's rx, so test -x predicts a start, and
+%% what lists or shows a file as a program asks it too.
+-spec executable(non_neg_integer() | undefined) -> boolean().
+executable(Mode) ->
+    is_integer(Mode) andalso Mode band 8#111 =/= 0.
 
 %% Whether a walk's kinds, of every name it walked, stand for an operation whose last
 %% name must be as Mode asks: not a link it follows, or a directory for a parent. Every

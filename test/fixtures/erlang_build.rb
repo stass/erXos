@@ -42,7 +42,8 @@ module ErlangBuild
   # What the preloaded modules compile with beyond the build's flags: the include
   # directories of OTP's erts/preloaded/src/Makefile (ERL_COMPILE_FLAGS), whose file.hrl
   # erx_erofs and erx_file_remote include.
-  PRELOADED_FLAGS = [*Erx::ErlangApps::FLAGS, *%w[-I otp/lib/kernel/src -I otp/lib/kernel/include]].freeze
+  PRELOADED_INCLUDES = %w[-I otp/lib/kernel/src -I otp/lib/kernel/include].freeze
+  PRELOADED_FLAGS = [*Erx::ErlangApps::FLAGS, *PRELOADED_INCLUDES].freeze
   # Test modules are not held to the build's deprecation warnings; -Werror still holds.
   TEST_FLAGS = %w[-Werror +debug_info].freeze
   REPLACED_FLAGS = (Erx::ErlangApps::FLAGS - %w[-Werror]).freeze
@@ -88,7 +89,9 @@ module ErlangBuild
     # A replaced application module is a seeded fault or a stand-in, which may leave a
     # variable or function unused: the build's flags less -Werror.
     own = replaced.keys - tests
-    searched = includes.flat_map { |directory| ['-I', directory] }
+    # A replaced preloaded module finds file.hrl where the preloaded build does.
+    searched = [*includes.flat_map { |directory| ['-I', directory] },
+                *((own & PRELOADED).empty? ? [] : PRELOADED_INCLUDES)]
     defined = defines.map { |name| "-D#{name}" }
     erlc(work, [*REPLACED_FLAGS, *defined, *searched, *beside(own)], own.map { |source| written(work, source, replaced) }) unless own.empty?
     FileUtils.cp(Dir.glob(File.join(tests_beams(base, tests, replaced: replaced, flags: [*defined, *searched],
