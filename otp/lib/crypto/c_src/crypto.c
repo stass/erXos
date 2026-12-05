@@ -17,6 +17,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  *
+ * Modified by erXos: SAE's NIFs in the table (ec.c).
+ *
  * %CopyrightEnd%
  */
 
@@ -120,6 +122,9 @@ static ErlNifFunc nif_funcs[] = {
 
     {"ec_generate_key_nif", 2, ec_generate_key_nif, 0},
     {"ecdh_compute_key_nif", 3, ecdh_compute_key_nif, 0},
+    {"sae_pt_nif", 3, sae_pt_nif, 0},
+    {"sae_commit_nif", 5, sae_commit_nif, 0},
+    {"sae_key_nif", 5, sae_key_nif, 0},
 
     {"rand_seed_nif", 1, rand_seed_nif, 0},
 

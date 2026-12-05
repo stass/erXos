@@ -3100,6 +3100,7 @@ the host:
 | `erx_wifi_elements` | every information element, of a BSS record and of what `ifconfig` reads from `/proc` | `fuzz_wifi_elements` |
 | `erx_wpa_key` | EAPOL-Key frames and key data elements | `fuzz_wpa_key` |
 | `erx_sae` | SAE commit and confirm bodies | `fuzz_sae` |
+| `crypto`'s `sae.c`, under `sae_pt/3`, `sae_commit/5` and `sae_key/5` | the arguments the NIF passes it unread: hashed values, scalars and points, the peer's commit among them | `crypto_sae` |
 | `erx_wpa_conf` | `wpa_supplicant.conf` | `fuzz_wpa_conf` |
 | `erx_wifi_fs` | `ctl` commands | `fuzz_wifi_ctl` |
 | `erx_wpa_holder` | the requests of `wpa_key` and `wpa_admin`, at the holder; a development build's `keys` file | `fuzz_wpa_holder` |

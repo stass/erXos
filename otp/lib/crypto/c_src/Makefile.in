@@ -17,6 +17,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+# Modified by erXos: sae.o, SAE's arithmetic, in crypto's objects.
+#
 # %CopyrightEnd%
 #
 include $(ERL_TOP)/make/target.mk
@@ -114,6 +116,7 @@ CRYPTO_OBJS = $(OBJDIR)/crypto$(TYPEMARKER).o \
 	$(OBJDIR)/pkey$(TYPEMARKER).o \
 	$(OBJDIR)/rand$(TYPEMARKER).o \
 	$(OBJDIR)/rsa$(TYPEMARKER).o \
+	$(OBJDIR)/sae$(TYPEMARKER).o \
 	$(OBJDIR)/srp$(TYPEMARKER).o \
 	$(OBJDIR)/hash_equals$(TYPEMARKER).o \
 	$(OBJDIR)/pbkdf2_hmac$(TYPEMARKER).o

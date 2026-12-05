@@ -20,7 +20,9 @@
 %% %CopyrightEnd%
 %%
 %% Modified by erXos: ec_prime_field()'s prime is integer() | binary(), since
-%% ec_curve/1 answers the curves' primes as binaries.
+%% ec_curve/1 answers the curves' primes as binaries; sae_pt/3, sae_commit/5
+%% and sae_key/5, SAE's steps on P-256 (docs/design-wifi.md, "OTP's crypto:
+%% SAE's arithmetic").
 
 %% Purpose : Main Crypto API module.
 
@@ -254,6 +256,10 @@ end
         ]).
 
 %%%----------------------------------------------------------------
+%% SAE (erXos)
+-export([sae_pt/3, sae_commit/5, sae_key/5]).
+
+%%%----------------------------------------------------------------
 %% Engine
 -export([
          engine_get_all_methods/0,
@@ -295,6 +301,7 @@ end
        evp_compute_key_nif/3, evp_generate_key_nif/2, privkey_to_pubkey_nif/2,
        srp_value_B_nif/5, srp_user_secret_nif/7, srp_host_secret_nif/5,
        ec_generate_key_nif/2, ecdh_compute_key_nif/3, rand_seed_nif/1,
+       sae_pt_nif/3, sae_commit_nif/5, sae_key_nif/5,
        aead_cipher_nif/7, aead_cipher_init_nif/4, aead_cipher_nif/4,
        engine_by_id_nif/1, engine_init_nif/1,
        engine_free_nif/1, engine_load_dynamic_nif/0,
@@ -4788,6 +4795,73 @@ hash_equals(A, B) ->
   hash_equals_nif(A, B).
 
 hash_equals_nif(_A, _B) -> ?nif_stub.
+
+-doc """
+SAE's password element for hash-to-element: PT, the sum of the simplified SWU
+images (RFC 9380, 6.6.2) of `U1` and `U2`, each a 48-byte hashed value reduced
+modulo the curve's prime.
+
+A point is SEC1's uncompressed form, `<<4, X:32/binary, Y:32/binary>>`. Raises
+`badarg` for a curve other than `secp256r1`, a hashed value of another length,
+or two hashed values whose images cancel.
+""".
+-doc(#{group => <<"Utility Functions">>}).
+-spec sae_pt(Curve, U1, U2) -> PT
+          when Curve :: secp256r1,
+               U1 :: binary(),
+               U2 :: binary(),
+               PT :: binary().
+sae_pt(Curve, U1, U2) ->
+    ?nif_call(sae_pt_nif(Curve, U1, U2)).
+
+-doc """
+SAE's commit: `PWE = Val x PT`, the scalar `(Rand + Mask) mod r` and the
+element, the negation of `Mask x PWE`, where `r` is the group's order.
+
+Scalars are 32 bytes big-endian. `Val` is from 1 to `r - 1`; `Rand` and `Mask`
+are any 32 bytes, and the answer is `retry`, with nothing computed past the
+check, when either is outside 2 to `r - 1` or the scalar is below 2. Raises
+`badarg` for a curve other than `secp256r1`, a `PT` that is not a point of the
+curve in uncompressed form, a `Val` of another length or out of range, or a
+`Rand` or `Mask` of another length.
+""".
+-doc(#{group => <<"Utility Functions">>}).
+-spec sae_commit(Curve, PT, Val, Rand, Mask) -> {PWE, Scalar, Element} | retry
+          when Curve :: secp256r1,
+               PT :: binary(),
+               Val :: binary(),
+               Rand :: binary(),
+               Mask :: binary(),
+               PWE :: binary(),
+               Scalar :: binary(),
+               Element :: binary().
+sae_commit(Curve, PT, Val, Rand, Mask) ->
+    ?nif_call(sae_commit_nif(Curve, PT, Val, Rand, Mask)).
+
+-doc """
+SAE's shared secret: the x-coordinate of
+`K = Rand x (PeerScalar x PWE + PeerElement)`, 32 bytes, or `infinity` when
+`K` is the point at infinity.
+
+`Rand` and `PeerScalar` are 32 bytes big-endian, from 2 to the group's order
+less one. Raises `badarg` for a curve other than `secp256r1`, a scalar of
+another length or out of range, or a point that is not of the curve in
+uncompressed form.
+""".
+-doc(#{group => <<"Utility Functions">>}).
+-spec sae_key(Curve, PWE, Rand, PeerScalar, PeerElement) -> K | infinity
+          when Curve :: secp256r1,
+               PWE :: binary(),
+               Rand :: binary(),
+               PeerScalar :: binary(),
+               PeerElement :: binary(),
+               K :: binary().
+sae_key(Curve, PWE, Rand, PeerScalar, PeerElement) ->
+    ?nif_call(sae_key_nif(Curve, PWE, Rand, PeerScalar, PeerElement)).
+
+sae_pt_nif(_Curve, _U1, _U2) -> ?nif_stub.
+sae_commit_nif(_Curve, _PT, _Val, _Rand, _Mask) -> ?nif_stub.
+sae_key_nif(_Curve, _PWE, _Rand, _PeerScalar, _PeerElement) -> ?nif_stub.
 
 hash_algorithms() -> ?nif_stub.
 pubkey_algorithms() -> ?nif_stub.

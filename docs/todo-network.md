@@ -718,10 +718,30 @@ handing call's socket process exit and its connection's, is not yet looked for. 
   `mask` and PWE material outlive `sae_commit/5` and `sae_key/5` in the holder's heap.
   The fix is in the tree's OpenSSL: `OPENSSL_clear_free` and `EC_POINT_clear_free` there,
   checked by a target build. It blocks release.
-* [Low] WiFi, `test/host/crypto_sae_test.rb` links the host's libcrypto (any OpenSSL 3 or
-  later, found by `pkg-config`), not the tree's 3.5.9, which is built only for the
-  target; building `openssl/` for the host, as `Erx::Libcrypto` does for the target,
-  would test the code that ships.
+* [Medium] WiFi, WF5's build check (`docs/design-wifi.md`, Invariants): nothing yet fails
+  the build when a module other than `erx_wpa_arith` (and `test/erlang/crypto_sae_tests.erl`)
+  calls `crypto:sae_pt/3`, `sae_commit/5` or `sae_key/5`; it lands with `erx_wpa_arith`,
+  as an allow-list with a test that plants a call from another module.
+* [Medium] WiFi, `crypto:sae_key/5`'s `badarg` on the peer's scalar or element carries
+  PWE and `rand` in its stack trace's NIF frame (`otp/lib/crypto/c_src/ec.c`): the holder
+  catches `error:badarg` without binding the stack trace, with a test that plants the leak.
+* [Low] crypto, SAE's NIFs run on a normal scheduler (`otp/lib/crypto/c_src/crypto.c`);
+  measure `sae_pt/3` and `sae_key/5` on the Raspberry Pi 4 and flag them
+  `ERL_NIF_DIRTY_JOB_CPU_BOUND` if a call passes 1 ms.
+* [Low] crypto, `sae.o` is built whatever the libcrypto, while `ec.c` keeps a `HAVE_EC`
+  fallback; against a libcrypto without EC `sae.c` fails to compile
+  (`otp/lib/crypto/c_src/Makefile.in`). Guard `sae.c` by `OPENSSL_NO_EC` or drop the stubs.
+* [Low] WiFi, `test/host/crypto_sae_nif_test.rb` overrides stock's configured makefile's
+  `CRYPTO_OBJS`, which leaves out `crypto_callback.o` for an oracle configured with a static
+  libcrypto, and reads the object list from the tree's `Makefile.in` by pattern; configure
+  the tree's `Makefile.in` with stock's substitutions instead. Its badarg cases
+  (`test/erlang/crypto_sae_tests.erl`) do not name the failing case; one labelled generator
+  case each would.
+* [Low] WiFi, `test/host/crypto_sae_test.rb` and the `crypto_sae` fuzz target link the
+  host's libcrypto (any OpenSSL 3 or later, found by `pkg-config`), and
+  `crypto_sae_nif_test.rb` the one stock OTP was configured with, not the tree's 3.5.9,
+  which is built only for the target; building `openssl/` for the host, as
+  `Erx::Libcrypto` does for the target, would test the code that ships.
 * [Medium] erx_net TCP input (`erx_tcp_input:dropafterack`): an out-of-window segment that
   knows only the four-tuple draws an ACK with no rate limit, as in FreeBSD
   (`tcp_input.c:3384-3395`), so a blind sender gets one ACK per segment it sends. Decide
@@ -847,13 +867,11 @@ handing call's socket process exit and its connection's, is not yet looked for. 
   - `erx_wifi_join` takes the station's own RSN element and RSNXE in the `join` request; nothing
     builds them from the candidate's AKM and PMF yet, which wants the RSN element's layout in
     `abi/formats/ieee80211.txt`;
-  - SAE's secret half is not built: the key holder (`erx_wpa_holder` over `erx_wpa_arith`),
-    `wlankey`'s hashed values (`erx_wpa_secret`) and `crypto`'s `sae_pt/3`, `sae_commit/5`
-    and `sae_key/5` ("OTP's `crypto`: SAE's arithmetic"), whose arithmetic is built and
-    host-tested in `otp/lib/crypto/c_src/sae.c` (`test/host/crypto_sae_test.rb`) but not
-    yet bound: the NIF in `c_src/ec.c`, its entries in `crypto.c`'s table and the static
-    NIF build, the three functions in `crypto.erl`, their EUnit cases and the fuzz target
-    of the NIF's argument decoding. `erx_sae`'s tests stand on
+  - SAE's secret half is not built: the key holder (`erx_wpa_holder` over `erx_wpa_arith`)
+    and `wlankey`'s hashed values (`erx_wpa_secret`). `crypto`'s `sae_pt/3`, `sae_commit/5`
+    and `sae_key/5` ("OTP's `crypto`: SAE's arithmetic"), which the holder calls, are built
+    (`test/host/crypto_sae_test.rb`, `crypto_sae_nif_test.rb`, fuzz target `crypto_sae`),
+    but nothing calls them yet. `erx_sae`'s tests stand on
     `test/erlang/erx_sae_peer.erl`, whose arithmetic on Erlang integers matches Annex J.10's
     vectors; the holder's cases and seeds of Verification (the element not negated,
     `sae_key/5`'s `badarg` escaping, a keyseed salted with zeros whatever the list, the

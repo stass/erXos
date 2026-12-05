@@ -17,11 +17,16 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  *
+ * Modified by erXos: sae_pt_nif/3, sae_commit_nif/5 and sae_key_nif/5, SAE's
+ * steps over the arithmetic of sae.c (docs/design-wifi.md, "OTP's crypto:
+ * SAE's arithmetic").
+ *
  * %CopyrightEnd%
  */
 
 #include "ec.h"
 #include "bn.h"
+#include "sae.h"
 
 #ifdef HAVE_EC
 # if defined(HAS_3_0_API)
@@ -963,10 +968,115 @@ ERL_NIF_TERM ec_generate_key_nif(ErlNifEnv* env, int argc, const ERL_NIF_TERM ar
 
 # endif /* ! HAS_3_0_API */
 
+/*
+ * SAE's three steps. The NIF decodes the curve and the binaries and maps
+ * sae.c's answer to a term; every check of an argument's size, range and
+ * point is sae.c's. An argument of sae.c is a binary's bytes, which stay
+ * valid for the call.
+ */
+
+/* argv[0] is secp256r1 and argv[1..argc-1] binaries, whose bytes go to args. */
+static int sae_nif_args(ErlNifEnv* env, int argc, const ERL_NIF_TERM argv[], sae_bytes_t args[])
+{
+    ErlNifBinary bin;
+    int i;
+
+    if (!enif_is_identical(argv[0], enif_make_atom(env, "secp256r1")))
+        return 0;
+    for (i = 1; i < argc; i++) {
+        if (!enif_inspect_binary(env, argv[i], &bin))
+            return 0;
+        args[i - 1].data = bin.data;
+        args[i - 1].size = bin.size;
+    }
+    return 1;
+}
+
+/*
+ * The term for sae.c's answer, ok when it is SAE_OK. OpenSSL's error queue,
+ * which a refused point leaves an entry in, is emptied on every answer.
+ */
+static ERL_NIF_TERM sae_nif_result(ErlNifEnv* env, sae_status_t status, ERL_NIF_TERM ok)
+{
+    ERR_clear_error();
+    switch (status) {
+    case SAE_OK:
+        return ok;
+    case SAE_BADARG:
+        return enif_make_badarg(env);
+    case SAE_RETRY:
+        return enif_make_atom(env, "retry");
+    case SAE_INFINITY:
+        return enif_make_atom(env, "infinity");
+    case SAE_FAILED:
+        break;
+    }
+    return EXCP_ERROR(env, "SAE arithmetic failed");
+}
+
+ERL_NIF_TERM sae_pt_nif(ErlNifEnv* env, int argc, const ERL_NIF_TERM argv[])
+{ /* (Curve, U1, U2) */
+    sae_bytes_t args[2];
+    ERL_NIF_TERM pt;
+    unsigned char *pt_bytes;
+
+    if (argc != 3 || !sae_nif_args(env, argc, argv, args))
+        return enif_make_badarg(env);
+    if ((pt_bytes = enif_make_new_binary(env, SAE_POINT_BYTES, &pt)) == NULL)
+        return EXCP_ERROR(env, "Can't allocate binary");
+    return sae_nif_result(env, sae_pt(args[0], args[1], pt_bytes), pt);
+}
+
+ERL_NIF_TERM sae_commit_nif(ErlNifEnv* env, int argc, const ERL_NIF_TERM argv[])
+{ /* (Curve, PT, Val, Rand, Mask) */
+    sae_bytes_t args[4];
+    ERL_NIF_TERM pwe, scalar, element;
+    unsigned char *pwe_bytes, *scalar_bytes, *element_bytes;
+    sae_status_t status;
+
+    if (argc != 5 || !sae_nif_args(env, argc, argv, args))
+        return enif_make_badarg(env);
+    if ((pwe_bytes = enif_make_new_binary(env, SAE_POINT_BYTES, &pwe)) == NULL ||
+        (scalar_bytes = enif_make_new_binary(env, SAE_SCALAR_BYTES, &scalar)) == NULL ||
+        (element_bytes = enif_make_new_binary(env, SAE_POINT_BYTES, &element)) == NULL)
+        return EXCP_ERROR(env, "Can't allocate binary");
+    status = sae_commit(args[0], args[1], args[2], args[3], pwe_bytes, scalar_bytes, element_bytes);
+    return sae_nif_result(env, status,
+                          status == SAE_OK ? enif_make_tuple3(env, pwe, scalar, element) : atom_undefined);
+}
+
+ERL_NIF_TERM sae_key_nif(ErlNifEnv* env, int argc, const ERL_NIF_TERM argv[])
+{ /* (Curve, PWE, Rand, PeerScalar, PeerElement) */
+    sae_bytes_t args[4];
+    ERL_NIF_TERM k;
+    unsigned char *k_bytes;
+
+    if (argc != 5 || !sae_nif_args(env, argc, argv, args))
+        return enif_make_badarg(env);
+    if ((k_bytes = enif_make_new_binary(env, SAE_SCALAR_BYTES, &k)) == NULL)
+        return EXCP_ERROR(env, "Can't allocate binary");
+    return sae_nif_result(env, sae_key(args[0], args[1], args[2], args[3], k_bytes), k);
+}
+
 #else /* ifndef HAVE_EC */
 
 ERL_NIF_TERM ec_generate_key_nif(ErlNifEnv* env, int argc, const ERL_NIF_TERM argv[])
 { /* (Curve, PrivKey)  */
+    return EXCP_NOTSUP_N(env, 0, "EC not supported");
+}
+
+ERL_NIF_TERM sae_pt_nif(ErlNifEnv* env, int argc, const ERL_NIF_TERM argv[])
+{ /* (Curve, U1, U2) */
+    return EXCP_NOTSUP_N(env, 0, "EC not supported");
+}
+
+ERL_NIF_TERM sae_commit_nif(ErlNifEnv* env, int argc, const ERL_NIF_TERM argv[])
+{ /* (Curve, PT, Val, Rand, Mask) */
+    return EXCP_NOTSUP_N(env, 0, "EC not supported");
+}
+
+ERL_NIF_TERM sae_key_nif(ErlNifEnv* env, int argc, const ERL_NIF_TERM argv[])
+{ /* (Curve, PWE, Rand, PeerScalar, PeerElement) */
     return EXCP_NOTSUP_N(env, 0, "EC not supported");
 }
 #endif

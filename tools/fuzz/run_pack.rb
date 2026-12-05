@@ -4,6 +4,7 @@
 # erx-gate: fuzz helper
 
 require 'fileutils'
+require 'open3'
 require 'tmpdir'
 require_relative '../lib/erx/declaration_files'
 require_relative '../lib/erx/runner'
@@ -91,14 +92,18 @@ module Erx
     # A macro a target defines for its sources, such as ERX_HOST, or with a
     # decimal value, such as FDT_ASSUME_MASK=0.
     DEFINE_NAME = /\A[A-Z][A-Z0-9_]{0,63}(?:=[0-9]{1,10})?\z/
-    Target = Data.define(:kind, :sources, :includes, :defines, :seeds)
+    # The host libraries a target may link, each a pkg-config package: libcrypto for
+    # crypto's SAE arithmetic, which runs over OpenSSL's EC API.
+    LIBRARIES = %w[libcrypto].freeze
+    Target = Data.define(:kind, :sources, :includes, :defines, :libraries, :seeds)
     TARGET_FILES = DeclarationFiles.new('native fuzz targets')
     private_constant :TARGET_FILES
 
     # Each tools/fuzz/KIND_target.rb calls this exactly once. seeds maps a
     # name to the bytes of one corpus file; defines names the macros its
-    # sources are compiled with, each NAME or NAME=DIGITS.
-    def declare_target(sources:, seeds:, includes: INCLUDES, defines: [])
+    # sources are compiled with, each NAME or NAME=DIGITS; libraries the host
+    # libraries of LIBRARIES its program is compiled against and links.
+    def declare_target(sources:, seeds:, includes: INCLUDES, defines: [], libraries: [])
       unless relative_paths?(sources) && relative_paths?(includes)
         raise Error, 'native fuzz targets: sources and includes are non-empty lists of relative paths'
       end
@@ -111,7 +116,12 @@ module Erx
         raise Error, 'native fuzz targets: defines are a list of plain macro names'
       end
 
-      TARGET_FILES.declare({ sources: sources, includes: includes, defines: defines, seeds: seeds })
+      unless libraries.is_a?(Array) && (libraries - LIBRARIES).empty?
+        raise Error, "native fuzz targets: libraries are a list of #{LIBRARIES.join(', ')}"
+      end
+
+      TARGET_FILES.declare({ sources: sources, includes: includes, defines: defines, libraries: libraries,
+                             seeds: seeds })
     end
 
     # The targets declared in directory, sorted by kind. Public so the tests
@@ -132,7 +142,7 @@ module Erx
     # The command that builds target's fuzz program into program, public so a
     # target's own test builds it as the gate does.
     def compile_command(target, root:, compiler:, program:) =
-      [*compiler_invocation(target, root: root, compiler: compiler), '-o', program]
+      [*compiler_invocation(target, root: root, compiler: compiler), *pkg_config_flags(target, option: '--libs'), '-o', program]
 
     # The same compiler, flags and sources as compile_command, stopping after
     # the compiler's checks, short of linking: the landing gate's proof that
@@ -148,12 +158,24 @@ module Erx
     def compiler_invocation(target, root:, compiler:)
       [compiler, '-std=c17', '-Wall', '-Wextra', '-Werror', '-pedantic', '-O1', '-g',
        '-fsanitize=fuzzer,address,undefined', '-fno-omit-frame-pointer', *define_flags(target),
-       *include_flags(target, root: root), *source_paths(target, root: root)]
+       *include_flags(target, root: root), *pkg_config_flags(target, option: '--cflags'), *source_paths(target, root: root)]
     end
     private_class_method :compiler_invocation
 
     # The -D flags of the macros that target declares.
     def define_flags(target) = target.defines.map { |name| "-D#{name}" }
+
+    # pkg-config's --cflags or --libs for target's libraries; none for a target without.
+    def pkg_config_flags(target, option:)
+      return [] if target.libraries.empty?
+
+      output, status = Open3.capture2('pkg-config', option, *target.libraries, stdin_data: '')
+      raise Error, "native fuzz targets: pkg-config finds no #{target.libraries.join(' ')}" unless status.success?
+
+      output.split
+    rescue Errno::ENOENT
+      raise Error, "native fuzz targets: #{target.kind} needs pkg-config"
+    end
 
     # The include paths of target's program, the generated ones first.
     def include_flags(target, root:)
@@ -195,7 +217,7 @@ module Erx
         runner.run(compile_command(target, root: root, compiler: compiler, program: program),
                    name: "compile-#{target.kind}-fuzz", deadline: COMPILE_DEADLINE)
         nil
-      rescue CommandError => error
+      rescue Error => error
         "#{target.kind}: #{error.message}"
       end
       raise Error, "native fuzz targets that do not compile:\n#{failures.join("\n")}" unless failures.empty?
