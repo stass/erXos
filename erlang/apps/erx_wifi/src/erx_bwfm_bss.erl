@@ -106,6 +106,7 @@ results(<<Header:?ERX_BWFM_ESCAN_RESULTS_SIZE/binary, _/binary>> = Data) ->
 results(_Data) ->
     malformed(truncated).
 
+%% erx-seed: bwfm-bss-buflen-by-data
 within(Data, Buflen) when Buflen >= ?ERX_BWFM_ESCAN_RESULTS_SIZE, Buflen =< byte_size(Data) ->
     binary:part(Data, ?ERX_BWFM_ESCAN_RESULTS_SIZE, Buflen - ?ERX_BWFM_ESCAN_RESULTS_SIZE);
 within(_Data, _Buflen) ->
@@ -116,6 +117,7 @@ within(_Data, _Buflen) ->
 records(<<>>) ->
     [];
 records(<<_Version:32/little, Length:32/little, _/binary>> = Bytes)
+  %% erx-seed: bwfm-bss-length-by-fixed-part
   when Length >= ?ERX_BWFM_BSS_INFO_SIZE, Length =< byte_size(Bytes), Length =< ?ERX_BWFM_BSS_INFO_MAX ->
     <<Record:Length/binary, Rest/binary>> = Bytes,
     [record(Record) | records(Rest)];
@@ -145,6 +147,7 @@ leading(Array, Length, _Reason) when Length =< byte_size(Array) ->
 leading(_Array, _Length, Reason) ->
     malformed(Reason).
 
+%% erx-seed: bwfm-bss-elements-by-record
 elements(Record, Offset, Length) when Offset >= ?ERX_BWFM_BSS_INFO_SIZE, Offset + Length =< byte_size(Record) ->
     binary:part(Record, Offset, Length);
 elements(_Record, _Offset, _Length) ->

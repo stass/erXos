@@ -51,6 +51,7 @@ parse(Offset, Bytes) ->
     end.
 
 command([<<"scan">>]) -> {ok, scan};
+%% erx-seed: wifi-ctl-country-letters
 command([<<"country">>, <<A, B>> = Country]) when A >= $A, A =< $Z, B >= $A, B =< $Z -> {ok, {country, binary:copy(Country)}};
 command([Word | _]) when Word =:= <<"ssid">>; Word =:= <<"leave">>; Word =:= <<"names">>; Word =:= <<"reconfigure">> ->
     {error, enotsup};

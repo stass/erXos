@@ -7,52 +7,51 @@ require 'open3'
 require 'optparse'
 require 'tmpdir'
 require_relative '../lib/erx/generated'
+require_relative '../lib/erx/fuzz_seed'
+require_relative '../lib/erx/fuzz_warm'
 
 # The fuzz target of erx_wifi_elements, the walker of information elements
 # (test/erlang/erx_wifi_elements_fuzz.erl; docs/design-wifi.md, "Untrusted input",
 # fuzz_wifi_elements): mutated elements from a hostile access point fail with an
-# error, never a crash. Compiled from source with the ABI generator's header, which it
-# writes into build/gen, and run on stock's emulator (ERX_ERL and ERX_ERLC, the
-# oracle's). It runs the walker as it is, then with each of its bounds dropped in
-# turn, the element's length by the bytes that remain and a suite count by the RSN
-# element, which the target must find as a crash.
+# error, never a crash. Compiled from source with every module it calls
+# (Erx::FuzzWarm.closure) and run on stock's emulator (ERX_ERL and ERX_ERLC, the
+# oracle's). It runs the walker as it is, then, for each seeded fault, with the fault
+# planted at its erx-seed marker: the element's length by the bytes that remain, or a
+# suite count by the RSN element, dropped, which the target must find as a crash.
 module ErxWifiElementsFuzz
   ROOT = File.expand_path('../..', __dir__)
-  Erx::Generated.ensure(root: ROOT)
-  WALKER = File.join(ROOT, 'erlang/apps/erx_wifi_client/src/erx_wifi_elements.erl')
-  SOURCES = [File.join(ROOT, 'test/erlang/erx_wifi_elements_fuzz.erl')].freeze
-  INCLUDE = File.join(Erx::Generated::OUTPUT, 'erlang/apps/erx/include')
-  BOUNDS = { "an element's length by the bytes that remain" => ' when Length =< byte_size(Rest) ->',
-             'a suite count by the RSN element' => ' when Count * 4 =< byte_size(Bytes) ->' }.freeze
+  TARGET = 'erx_wifi_elements_fuzz'
   DEADLINE_SECONDS = '240'
+
+  SEEDS = [
+    Erx::FuzzSeed::Seed.new(name: 'wifi-elements-length-by-rest',
+                            fault: "an element's length by the bytes that remain dropped",
+                            from: ' when Length =< byte_size(Rest) ->', to: ' ->', verdict: '{crash,'),
+    Erx::FuzzSeed::Seed.new(name: 'wifi-elements-suite-count',
+                            fault: "a suite count by the RSN element dropped",
+                            from: ' when Count * 4 =< byte_size(Bytes) ->', to: ' ->', verdict: '{crash,')
+  ].freeze
 
   module_function
 
   def run(seed:)
-    source = File.binread(WALKER)
-    output, status = fuzz(source, seed: seed)
-    abort(output) unless status.success? && output.match?(/^fuzz: \d+ rounds ok, \d+ accepted$/)
-    BOUNDS.each do |bound, guard|
-      raise "no bound on #{bound} in #{WALKER}" unless source.scan(guard).size == 1
-
-      output, status = fuzz(source.sub(guard, ' ->'), seed: seed)
-      abort("dropping the bound on #{bound} passed:\n#{output}") if status.success? || !output.include?('{crash,')
+    Erx::Generated.ensure(root: ROOT)
+    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT)
+    passes = /^fuzz: \d+ rounds ok, \d+ accepted$/
+    output = Erx::FuzzSeed.prove(seeds: SEEDS, sources: closure.sources, passes: passes) do |planted|
+      fuzz(closure, planted, seed: seed)
     end
-    puts 'erx_wifi_elements refuses every mutated element list without a crash, and finds each dropped bound'
+    puts output
+    puts "erx_wifi_elements refuses every mutated element list without a crash, " \
+         "and #{SEEDS.size} seeded faults each fail their verdict"
   end
 
   # In a directory of its own, which also takes the crash dump of a failed round.
-  def fuzz(walker_text, seed:)
+  def fuzz(closure, planted, seed:)
     Dir.mktmpdir('erx-wifi-elements-fuzz') do |work|
-      walker_path = File.join(work, 'erx_wifi_elements.erl')
-      File.binwrite(walker_path, walker_text)
-      output, status = Open3.capture2e(ENV.fetch('ERX_ERLC'), '-I', INCLUDE, '-o', work, walker_path, *SOURCES,
-                                       stdin_data: '')
-      raise output unless status.success?
-
+      closure.compile(work: work, planted: planted)
       Open3.capture2e('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
-                      '-run', 'erx_wifi_elements_fuzz', 'run', seed.to_s, '-s', 'init', 'stop',
-                      chdir: work, stdin_data: '')
+                      '-run', TARGET, 'run', seed.to_s, '-s', 'init', 'stop', chdir: work, stdin_data: '')
     end
   end
 end

@@ -189,6 +189,7 @@ without its trailing newline, for a write at offset 0 of at most `svc_ctl_max`
 bytes that holds no newline but a last one; `{error, einval}` for any other.
 """.
 -spec ctl_line(non_neg_integer(), binary()) -> {ok, binary()} | {error, einval}.
+%% erx-seed: wifi-ctl-line-length
 ctl_line(0, Bytes) when byte_size(Bytes) =< ?ERX_SVC_CTL_MAX ->
     Line = case Bytes of
                <<Text:(byte_size(Bytes) - 1)/binary, $\n>> -> Text;

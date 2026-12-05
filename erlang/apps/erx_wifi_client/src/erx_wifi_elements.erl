@@ -81,6 +81,7 @@ malformed(Reason) ->
 %% so the walk consumes at least two bytes a step and ends within them.
 elements(<<>>, Elements) ->
     lists:reverse(Elements);
+%% erx-seed: wifi-elements-length-by-rest
 elements(<<Id, Length, Rest/binary>>, Elements) when Length =< byte_size(Rest) ->
     <<Body:Length/binary, Next/binary>> = Rest,
     elements(Next, [{Id, Body} | Elements]);
@@ -119,6 +120,7 @@ rsn(_Body) ->
 
 %% A suite list: its count, then that many suites of four bytes, bounded by the bytes
 %% that remain; the suites and the bytes after them.
+%% erx-seed: wifi-elements-suite-count
 suites(<<Count:16/little, Bytes/binary>>) when Count * 4 =< byte_size(Bytes) ->
     <<Suites:(Count * 4)/binary, Rest/binary>> = Bytes,
     {[Suite || <<Suite:4/binary>> <= Suites], Rest};
