@@ -486,9 +486,9 @@ class AbiInspectionTest < Minitest::Test
     assert_equal %w[kernel liberx_pool], used.reporters
     stopgap = inspection.stopgaps.fetch('liberx_pool')
     assert_equal %w[kernel root\ pool], [stopgap.category, stopgap.label]
-    assert_equal %w[machine cpu group budget domain thread process log module start_table app clock bt bt_connection bt_bond
-                    wifi wifi_bss cpu_clock device_entry usb_controller usb_port usb_device usb_function usb_unit],
-                 inspection.kinds.keys
+    # The reader keeps every kind the schema's text declares, in the text's order.
+    declared = File.read(File.join(ROOT, 'abi/inspection.txt')).scan(/^\s+kind (\w+)$/).flatten
+    assert_equal declared, inspection.kinds.keys
     derived = inspection.kinds.fetch('budget').reject { |attr| attr.derived.empty? }.map(&:key)
     assert_equal %w[spending borrowing room deficit give_back], derived
     assert_equal({ 'erts' => 'runtime', 'backend' => 'liberx_trace', 'kernel' => 'kernel' },

@@ -137,7 +137,7 @@ class ErxBtStoreTest < Minitest::Test
              catching_case: 'state_file_syncs_directory_after_rename_test'),
     Seed.new(fault: 'the directory not synced after the rename, so a deletion may reach the medium before it',
              module_path: PRIVATE_FILE,
-             anchor: "                synced_dir(Dir);",
+             anchor: "                unsynced(synced_dir(Dir));",
              replacement: "                ok;",
              catching_case: 'state_file_syncs_directory_after_rename_test'),
     Seed.new(fault: 'a put past the highest generation a name carries written, so it answers ok with a file no listing reads',

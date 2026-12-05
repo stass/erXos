@@ -64,7 +64,7 @@ class ErxSshDevTest < Minitest::Test
               from: 'min(?START_PAUSE_MAX_MS, ?START_PAUSE_MS bsl min(Attempt - 1, 16))',
               to: '?START_PAUSE_MS bsl min(Attempt - 1, 16)'),
     Fault.new(name: "the host key's directory not synced after the rename", source: PRIVATE_FILE,
-              from: "                synced_dir(Dir);", to: "                ok;"),
+              from: "                unsynced(synced_dir(Dir));", to: "                ok;"),
     Fault.new(name: "a kept host key's directory not synced", source: DEV,
               from: 'case erx_private_file:synced_dir(Dir) of', to: 'case ok of'),
     Fault.new(name: 'the stale keys not removed at a start', source: DEV,
