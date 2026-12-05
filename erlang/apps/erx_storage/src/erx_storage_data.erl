@@ -17,8 +17,9 @@ the packages whose checks passed, apart from any upload in progress; `home`,
 the users' homes, `root/` and `home/NAME/` (docs/design-files.md, "A user's
 home"); and the development state trees, `bt_state`, the volume's `bt/`, the
 Bluetooth domain's store (docs/design-bluetooth.md, "Bonds and the store"),
-and `ssh_state`, its `ssh/`, the SSH domain's host key (docs/design-ssh.md,
-"Host keys"); and `wifi_etc`, its `wifi_etc/`, the WiFi configuration
+`ssh_state`, its `ssh/`, the SSH domain's host key (docs/design-ssh.md,
+"Host keys"), and `wifi_state`, its `wifi/`, the WiFi domain's development key
+holder (docs/design-wifi.md, "Where the holder runs"); and `wifi_etc`, its `wifi_etc/`, the WiFi configuration
 (docs/design-wifi.md, "The WiFi domain"), read-only to the WiFi domain and
 read-write to the session templates that hold the `wifi` tree; each a directory
 of its own, so the domains and templates the build grants it reach that
@@ -332,7 +333,7 @@ mode(Records) ->
 
 -doc "The trees of the partition, each served as the files service of its name.".
 -spec trees() -> [atom()].
-trees() -> [data, packages, home, bt_state, ssh_state, wifi_etc].
+trees() -> [data, packages, home, bt_state, ssh_state, wifi_state, wifi_etc].
 
 -doc "The trees of the partition Declaration (erx_serves:declared/0) names as files services.".
 -spec minted(erx_serves:declaration()) -> [atom()].
@@ -354,6 +355,7 @@ place(installed) -> <<"/packages/installed">>;
 place(home) -> none;
 place(bt_state) -> <<"/bt">>;
 place(ssh_state) -> <<"/ssh">>;
+place(wifi_state) -> <<"/wifi">>;
 place(wifi_etc) -> <<"/wifi_etc">>.
 
 %% Every directory the mount makes: each tree's root but the volume's, and installed/,

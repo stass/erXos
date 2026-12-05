@@ -504,7 +504,7 @@ wrap(Kek, Plain) ->
 pmk() ->
     case persistent_term:get({?MODULE, pmk}, none) of
         none ->
-            Pmk = erx_wpa_kdf:pmk(<<"correct horse">>, ?SSID),
+            {ok, Pmk} = erx_wpa_secret:pmk(<<"correct horse">>, ?SSID),
             persistent_term:put({?MODULE, pmk}, Pmk),
             Pmk;
         Pmk -> Pmk

@@ -4,9 +4,10 @@
 -module(erx_wpa_kdf).
 
 -moduledoc """
-The supplicant's key arithmetic (docs/design-wifi.md, "The supplicant"): the PMK
-from a passphrase, the PTK from the PMK and the handshake's addresses and nonces,
-the EAPOL-Key MIC, and AES key unwrap of encrypted key data. Every per-byte step is
+The supplicant's key arithmetic (docs/design-wifi.md, "The supplicant"): the PTK
+from the PMK and the handshake's addresses and nonces, the EAPOL-Key MIC, and AES
+key unwrap of encrypted key data; the PMK itself is erx_wpa_secret's. Every per-byte
+step is
 OTP's crypto (OpenSSL); this module only arranges the bytes. What differs between
 the AKMs is the AKM table of abi/formats/ieee80211.txt, read through
 erx_abi_translations, so no AKM is named here.
@@ -17,7 +18,7 @@ keys and the key data are secrets, which the caller's process holds.
 
 -include("generated/erx_abi.hrl").
 
--export([pmk/2, ptk/6, pairwise_key_bits/7, prf_sha1/4, kdf_sha256/4, mic/3, check_mic/4,
+-export([ptk/6, pairwise_key_bits/7, prf_sha1/4, kdf_sha256/4, mic/3, check_mic/4,
          unwrap/2]).
 -export_type([akm/0, ptk/0]).
 
@@ -28,17 +29,6 @@ keys and the key data are secrets, which the caller's process holds.
 
 -define(LABEL, <<"Pairwise key expansion">>).
 -define(ADDRESS, 6).
-
--doc """
-The PSK's PMK: PBKDF2-HMAC-SHA1 of the passphrase, salted with the SSID, 4,096
-iterations, 32 bytes (IEEE 802.11-2020, J.4.1, as wpa_supplicant's passphrase
-vectors carry it).
-""".
--spec pmk(binary(), binary()) -> <<_:256>>.
-pmk(Passphrase, Ssid)
-  when byte_size(Passphrase) >= ?ERX_WPA_PASSPHRASE_MIN, byte_size(Passphrase) =< ?ERX_WPA_PASSPHRASE_MAX,
-       byte_size(Ssid) >= 1, byte_size(Ssid) =< ?ERX_IEEE80211_SSID_MAX ->
-    crypto:pbkdf2_hmac(sha, Passphrase, Ssid, ?ERX_WPA_PSK_ITERATIONS, ?ERX_WPA_PMK_SIZE).
 
 -doc """
 The PTK of an AKM: its derivation over the PMK, the label "Pairwise key expansion"

@@ -33,6 +33,18 @@ module Erx
           pattern: /\berx_wpa_arith:/,
           seed: { 'erlang/apps/erx_wifi/src/erx_wifi_keys_dev.erl' => "f(K) -> erx_wpa_arith:ptk(psk, K, A, S, N, M).\n" }
         ),
+        # A passphrase becomes a PMK only in the administrator's session, by `wlankey`'s
+        # derivation, so no code elsewhere, the WiFi domain's included, computes one and
+        # none needs a passphrase to.
+        Chokepoints::ErlangForbidden.new(
+          name: 'wpa-passphrase-in-the-secret',
+          rule: 'only erx_wpa_secret calls crypto:pbkdf2_hmac/5',
+          design: 'docs/design-wifi.md#invariants',
+          scope: WPA_HOLDER_SCOPE, strings: :blanked,
+          sites: %w[erlang/apps/erx_wifi/src/erx_wpa_secret.erl],
+          pattern: /\bcrypto:pbkdf2_hmac\b/,
+          seed: { 'erlang/apps/erx_wifi/src/erx_wpa_kdf.erl' => "f(P, S) -> crypto:pbkdf2_hmac(sha, P, S, 4096, 32).\n" }
+        ),
         # The development holder's two entries name their facets, so the facet is the
         # entry's, not the caller's word: the station reaches `wpa_key` only through
         # erx_wifi_keys, which has no `set`, and `wpa_admin` only through the facet

@@ -237,7 +237,8 @@ enum ieee80211_eid_ext u8
   value rejected_groups 92
   value anti_clogging_token 93
 # The one group the station offers, 19, the NIST P-256 curve, whose scalar and each
-# coordinate are 32 bytes; the KCK of hash-to-element on it is 32 bytes (sae.h, line 12),
+# coordinate are 32 bytes, so PT, a point of it in SEC 1's uncompressed form (the byte 4 and then
+# both coordinates), is 65 bytes; the KCK of hash-to-element on it is 32 bytes (sae.h, line 12),
 # and the confirm's send-confirm counter stops at its 16-bit maximum (sae.c, lines
 # 2410-2411). A password identifier is at most 64 bytes (docs/design-wifi.md,
 # "Credentials"). A Rejected Groups list is what follows the extension id in one
@@ -245,6 +246,7 @@ enum ieee80211_eid_ext u8
 # 127 groups.
 limit sae_group u16 19
 limit sae_scalar_size u32 32
+limit sae_pt_size u32 65
 limit sae_kck_size u32 32
 limit sae_send_confirm_max u16 0xffff
 limit sae_password_identifier_max u32 64

@@ -216,10 +216,12 @@ bytes packages_service 8 value 7061636b61676573
 # domain rooted at a directory of the data volume of its own, whose one row the build
 # derives, read-write to the one domain that keeps its state there: "bt_state", the
 # volume's bt/, to the domain that serves ble (docs/design-bluetooth.md, "The Bluetooth
-# domain"), and "ssh_state", its ssh/, to the domain named ssh (docs/design-ssh.md,
-# "Host keys").
+# domain"), "ssh_state", its ssh/, to the domain named ssh (docs/design-ssh.md,
+# "Host keys"); and "wifi_state", its wifi/, to the domain named wifi, the development key
+# holder's keys file (docs/design-wifi.md, "Where the holder runs").
 bytes bt_state_service 8 value 62745f7374617465
 bytes ssh_state_service 9 value 7373685f7374617465
+bytes wifi_state_service 10 value 776966695f7374617465
 # The name of the WiFi configuration's service (docs/design-wifi.md, "The WiFi domain";
 # docs/design-storage.md, "Interfaces"): "wifi_etc", a files service of the storage domain
 # rooted at the data volume's wifi_etc/, whose two rows the build derives: read-only to

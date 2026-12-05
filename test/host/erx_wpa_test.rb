@@ -15,7 +15,8 @@ class ErxWpaTest < Minitest::Test
   KDF = 'erlang/apps/erx_wifi/src/erx_wpa_kdf.erl'
   KEY = 'erlang/apps/erx_wifi/src/erx_wpa_key.erl'
   PACKED = 'build/gen/erlang/apps/erx/src/generated/erx_abi_packed.erl'
-  TESTS = %w[test/erlang/erx_wpa_kdf_tests.erl test/erlang/erx_wpa_key_tests.erl].freeze
+  TESTS = %w[test/erlang/erx_wpa_kdf_tests.erl test/erlang/erx_wpa_key_tests.erl
+              test/erlang/erx_wpa_secret_tests.erl].freeze
   ROOT = File.expand_path('../..', __dir__)
 
   Seed = Data.define(:fault, :path, :anchor, :replacement, :failure)
@@ -64,13 +65,13 @@ class ErxWpaTest < Minitest::Test
 
   private
 
-  # Runs both modules' EUnit cases against erx and erx_wifi with the given sources
+  # Runs the three modules' EUnit cases against erx and erx_wifi with the given sources
   # replaced; the output and status.
   def eunit(replaced)
     Dir.mktmpdir('erx-wpa-test') do |work|
       ErlangBuild.compile(work, applications: %w[erx erx_wifi], tests: TESTS, replaced: replaced)
       ErlangBuild.capture_eunit('gtimeout', '-k', '10', '300', ENV.fetch('ERX_ERL'), '-noshell', '-pa', work, '-eval',
-                                ErlangBuild.eunit_eval('[erx_wpa_kdf_tests, erx_wpa_key_tests]'),
+                                ErlangBuild.eunit_eval('[erx_wpa_kdf_tests, erx_wpa_key_tests, erx_wpa_secret_tests]'),
                                 chdir: work, stdin_data: '')
     end
   end

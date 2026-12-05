@@ -649,12 +649,15 @@ module Erx
         # network, reaches that directory and no principal's files
         # (docs/design-bluetooth.md, "The Bluetooth domain"; docs/design-ssh.md, "Host
         # keys"). bt_state's holder is the Bluetooth domain, the server of ble; ssh_state's
-        # is the domain named ssh.
+        # is the domain named ssh, and wifi_state's the domain named wifi.
         WellKnown.new(constant: 'bt_state_service', needs: :served, window: nil,
                       derived: [Derived.new(grantee: ServerOf.new(interface: 'ble'), values: { 'rights' => 'rw' })],
                       source: :none, store: :development),
         WellKnown.new(constant: 'ssh_state_service', needs: :served, window: nil,
                       derived: [Derived.new(grantee: HolderDomain.new(name: 'ssh'), values: { 'rights' => 'rw' })],
+                      source: :none, store: :development),
+        WellKnown.new(constant: 'wifi_state_service', needs: :served, window: nil,
+                      derived: [Derived.new(grantee: HolderDomain.new(name: 'wifi'), values: { 'rights' => 'rw' })],
                       source: :none, store: :development),
         # The WiFi configuration (docs/design-wifi.md, "The WiFi domain"): the data volume's
         # wifi_etc/, read-only to the WiFi domain, which parses it, so nothing the radio

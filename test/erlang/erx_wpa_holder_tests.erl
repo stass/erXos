@@ -182,7 +182,7 @@ each_malformed_file_fails_with_its_rule_test() ->
 process_test_() ->
     {foreach, fun setup/0, fun cleanup/1,
      [fun a_change_survives_a_restart/1, fun a_file_that_does_not_decode_makes_it_unavailable/1,
-      fun a_missing_directory_refuses_the_change/1]}.
+      fun a_holder_started_before_its_tree_never_writes_it/1]}.
 
 setup() ->
     Dir = filename:join(filename:basedir(user_cache, "erx_wpa_holder_tests"),
@@ -229,15 +229,24 @@ a_file_that_does_not_decode_makes_it_unavailable(#{path := Path, handler := Hand
      ?_assertMatch([_], [Event || Event <- Events, nomatch =/= string:find(Event, "not taken (length)")]),
      ?_assertEqual(nomatch, binary:match(term_to_binary(Events), [pmk(1), pmk(2)]))].
 
-a_missing_directory_refuses_the_change(#{dir := Dir, handler := Handler}) ->
-    start(filename:join([Dir, "missing", "keys"])),
-    Answer = call(set(1)),
-    Names = call({wpa_key, names}),
+%% The data-loss rule (docs/design-wifi.md, "Where the holder runs"): a holder started
+%% before the wifi/ tree is mounted finds no directory, which is not an empty file, so
+%% it answers unavailable, never an empty list, and a later set cannot replace the keys
+%% file the mount then shows with one of its own.
+a_holder_started_before_its_tree_never_writes_it(#{dir := Dir, handler := Handler}) ->
+    Tree = filename:join(Dir, "wifi"),
+    start(filename:join(Tree, "keys")),
+    Before = call({wpa_key, names}),
+    Kept = erx_wpa_holder:encode(with([1])),
+    ok = file:make_dir(Tree),
+    ok = file:write_file(filename:join(Tree, "keys"), Kept),
+    Answer = call(set(2)),
     Events = events(Handler),
-    [?_assertEqual({error, unavailable}, Answer),
-     ?_assertEqual({ok, []}, Names),
-     ?_assertMatch([_ | _], [Event || Event <- Events, nomatch =/= string:find(Event, "not written")]),
-     ?_assertEqual(nomatch, binary:match(term_to_binary(Events), pmk(1)))].
+    [?_assertEqual({error, unavailable}, Before),
+     ?_assertEqual({error, unavailable}, Answer),
+     ?_assertEqual({ok, Kept}, file:read_file(filename:join(Tree, "keys"))),
+     ?_assertMatch([_], [Event || Event <- Events, nomatch =/= string:find(Event, "not taken (no_tree)")]),
+     ?_assertEqual(nomatch, binary:match(term_to_binary(Events), [pmk(1), pmk(2)]))].
 
 %% A logger handler that sends this process each event as formatted text.
 capture() ->

@@ -16,19 +16,19 @@ limit wpa_keys_magic u32 0x314b5057
 # An entry, the holder's one entry for a network ("Credentials"): the SSID, its length
 # and then its bytes, zero after them; whether the entry is SAE-only, a mark the file
 # keeps only once it is written, so a mark read back is `kept`; the PMK, when the
-# secret is a passphrase or a raw PSK; PT, SEC1's uncompressed point of 65 bytes, and
+# secret is a passphrase or a raw PSK; PT, SEC 1's uncompressed point of sae_pt_size bytes, and
 # its password identifier, of at most sae_password_identifier_max bytes, the length 0
 # meaning none, when there is an SAE secret. Each present flag is wpa_keys_absent or
 # wpa_keys_present, and an absent secret's bytes are zero, so one entry has one form.
 layout wpa_keys_entry packed_le 1 198
   field ssid_length u8 0
-  field ssid u8 1 count 32
+  field ssid u8 1 count @ieee80211_ssid_max
   field marked u8 33
   field has_pmk u8 34
   field has_pt u8 35
-  field pmk u8 36 count 32
-  field pt u8 68 count 65
+  field pmk u8 36 count @wpa_pmk_size
+  field pt u8 68 count @sae_pt_size
   field identifier_length u8 133
-  field identifier u8 134 count 64
+  field identifier u8 134 count @sae_password_identifier_max
 limit wpa_keys_absent u8 0
 limit wpa_keys_present u8 1

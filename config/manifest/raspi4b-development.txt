@@ -637,6 +637,13 @@ facet bluetooth_root
 service bt_state
   server @domain.storage
   interface files
+# wifi_state: the WiFi domain's development key holder's grant, the data volume's wifi/
+# directory, which holds its keys file (docs/design-wifi.md, "Where the holder runs").
+# Its name is wifi_state_service (abi/manifest.txt): the build derives its one row,
+# read-write to the domain named wifi, and refuses the service in a release manifest.
+service wifi_state
+  server @domain.storage
+  interface files
 # The WiFi domain's rows (docs/design-wifi.md, "The WiFi domain"): a service domain that
 # holds no device and reaches the card only through wifi_sdio, the storage domain's SDIO
 # host. Its release, wifi, starts crypto and erx_wifi, whose top supervisor names the

@@ -221,7 +221,9 @@ declared(Name) ->
 %% tree"); and the storage domain's bt_state
 %% tree, the Bluetooth domain's development store, at /data/bt, the path of the data
 %% volume's bt/ in a namespace that mounts data at /data (docs/design-bluetooth.md,
-%% "Bonds and the store"); and its wifi_etc tree, the WiFi configuration, at /etc/wifi in
+%% "Bonds and the store"); its wifi_state tree, the WiFi domain's development key holder,
+%% at /data/wifi, the path of the volume's wifi/ (docs/design-wifi.md, "Where the holder
+%% runs"); and its wifi_etc tree, the WiFi configuration, at /etc/wifi in
 %% a session that holds it (docs/design-wifi.md, "The WiFi domain"), where the WiFi
 %% domain mounts its own read-only grant at /etc instead (erx_wifi_top). /data and /media are also empty
 %% directories of every release, so a domain granted neither lists each as empty
@@ -243,6 +245,7 @@ place(apps) -> {<<"/apps">>, [rw]};
 place(line) -> {<<"/line">>, [rw]};
 place(dev) -> {<<"/dev">>, [rw]};
 place(bt_state) -> {<<"/data/bt">>, [rw]};
+place(wifi_state) -> {<<"/data/wifi">>, [rw]};
 place(wifi_etc) -> {<<"/etc/wifi">>, [rw]};
 place(_Name) -> none.
 

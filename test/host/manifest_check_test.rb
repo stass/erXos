@@ -1552,10 +1552,10 @@ class ManifestCheckTest < Minitest::Test
   def test_a_pin_controller_holder_with_a_window_is_refused
     window = "window seeded\n  holder @domain.pins\n  device \"/emmc2bus/mmc@7e340000\"\n  role data\n  partition 0\n" \
              "  image none\n"
-    # The data volume's window moves, and bt_state and wifi_etc, which its holder serves, go, bt_state with
+    # The data volume's window moves, and bt_state, wifi_state and wifi_etc, which its holder serves, go, bt_state with
     # root's grant of the control tree that needs it, as does the apps row's data, which
     # only the volume's holder serves.
-    storeless = Erx::Manifest::Edit.without(pi_source, ['service bt_state', 'service wifi_etc', 'facet bluetooth_root'])
+    storeless = Erx::Manifest::Edit.without(pi_source, ['service bt_state', 'service wifi_state', 'service wifi_etc', 'facet bluetooth_root'])
     unheld = changed(without_apps_data(storeless).sub(/^window data\n(?:  .*\n)*/, ''))
     refused(Erx::Manifest::Invalid, 'unit.holder', unheld + pi_pins_domain + window + pi_unit('gpio', '@domain.pins'),
             pi_context, message: /domain pins .*a row of windows names it/)
@@ -2008,6 +2008,17 @@ class ManifestCheckTest < Minitest::Test
   # The WiFi configuration is read-only to the WiFi domain and read-write to the session
   # templates granted the wifi tree, root's here, and reaches no other grantee
   # (docs/design-wifi.md, "The WiFi domain").
+# The WiFi domain's development key holder (docs/design-wifi.md, "Where the holder
+# runs"): the Pi's manifest serves wifi_state, and the build derives its one row,
+# read-write to the domain named wifi and to nothing else, so no session reads the
+# keys file through it.
+def test_the_build_derives_one_wifi_state_row_rw_to_the_wifi_domain
+  view = @codec.open('manifest', admit(pi_shipped, pi_context).bytes)
+  wifi = view.each('domains').map { |row| view.string(row.fetch('name')) }.index('wifi')
+  rows = granted_rows(view).select { |row| row[2] == 'wifi_state' }
+  assert_equal [[@codec.member('mf_grantee', 'domain'), wifi, 'wifi_state', [@codec.member('files_rights', 'rw')]]], rows
+end
+
   def test_the_build_derives_the_wifi_etc_rows_ro_to_wifi_and_rw_to_the_wifi_tree_s_holders
     view = @codec.open('manifest', admit(pi_shipped, pi_context).bytes)
     wifi = view.each('domains').map { |row| view.string(row.fetch('name')) }.index('wifi')
@@ -2061,6 +2072,8 @@ class ManifestCheckTest < Minitest::Test
             message: /a bt_state service has one configured domain that serves the ble interface/)
     refused(Erx::Manifest::Invalid, 'service.name', @source + state_service('ssh_state'),
             message: /a ssh_state service holds a domain named ssh/)
+    refused(Erx::Manifest::Invalid, 'service.name', @source + state_service('wifi_state'),
+            message: /a wifi_state service holds a domain named wifi/)
   end
 
   # A state service served by another domain than the data volume's would hand the

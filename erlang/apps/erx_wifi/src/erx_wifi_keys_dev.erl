@@ -16,8 +16,12 @@ facet served to root's session calls (chokepoint `wpa-holder-through-its-facets`
 no caller chooses its facet. The core refuses an operation of the other facet. The file is read once, at the start, at most one byte more
 than the largest file the layout allows; a file that cannot be read or does not decode
 is logged, with its rule and never its bytes, and every answer is then `unavailable`
-until the domain starts again. A change is written whole, synced and renamed over the
-file by erx_private_file, and answered once that has answered.
+until the domain starts again. A missing file is an empty holder only when its
+directory, the domain's `wifi/` tree, is there: the holder starts after the tree's
+mount, and one that finds no tree answers `unavailable` as for an unreadable file, so
+it never takes the file for empty and replaces the real one at its next `set` (the
+data-loss rule). A change is written whole, synced and renamed over the file by
+erx_private_file, and answered once that has answered.
 
 The process is `sensitive`, so a crash dump of the domain leaves out its state,
 messages and stack ("What diagnostics carry"), and the report filter erx_report
@@ -96,12 +100,16 @@ handle_cast(_Message, State) ->
 handle_info(_Message, State) ->
     {noreply, State}.
 
-%% The holder of the file at Path: none when there is no file.
+%% The holder of the file at Path: none when there is no file in the tree, and
+%% unavailable, the rule no_tree, when the tree itself is not there. A holder started
+%% before its tree is mounted must not take the missing file for an empty one, or its
+%% next set would replace the keys file the mount then shows (the data-loss rule).
 loaded(Path) ->
-    Loaded = case read(Path) of
-                 {ok, Bytes} -> erx_wpa_holder:loaded(Bytes);
-                 {error, enoent} -> erx_wpa_holder:loaded(absent);
-                 {error, _} = Error -> Error
+    Loaded = case {read(Path), filelib:is_dir(filename:dirname(Path))} of
+                 {{ok, Bytes}, _} -> erx_wpa_holder:loaded(Bytes);
+                 {{error, enoent}, true} -> erx_wpa_holder:loaded(absent);
+                 {{error, enoent}, false} -> {error, no_tree};
+                 {{error, _} = Error, _} -> Error
              end,
     case Loaded of
         {ok, Holder} ->

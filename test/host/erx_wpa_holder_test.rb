@@ -13,10 +13,14 @@ require_relative '../fixtures/erlang_build'
 # named for it.
 class ErxWpaHolderTest < Minitest::Test
   HOLDER = 'erlang/apps/erx_wifi/src/erx_wpa_holder.erl'
+  DEV = 'erlang/apps/erx_wifi/src/erx_wifi_keys_dev.erl'
   TESTS = %w[test/erlang/erx_wpa_holder_tests.erl].freeze
   ROOT = File.expand_path('../..', __dir__)
 
-  Seed = Data.define(:fault, :anchor, :replacement, :failure)
+  # A fault planted in source, the holder's core unless it names another.
+  Seed = Data.define(:fault, :anchor, :replacement, :failure, :source) do
+    def initialize(source: HOLDER, **rest) = super
+  end
 
   SEEDS = [
     Seed.new(fault: 'a 17th entry kept',
@@ -40,7 +44,11 @@ class ErxWpaHolderTest < Minitest::Test
     Seed.new(fault: "a mark the holder's memory does not record before its write",
              anchor: 'marked(#{mark := none} = Entry) -> Entry#{mark := pending};',
              replacement: 'marked(#{mark := none} = Entry) -> Entry;',
-             failure: /the_mark_is_kept_once_written_and_pending_until_then_test.*failed/m)
+             failure: /the_mark_is_kept_once_written_and_pending_until_then_test.*failed/m),
+    Seed.new(fault: 'a holder started before its tree takes the missing file for an empty one',
+             source: DEV, anchor: '{{error, enoent}, false} -> {error, no_tree};',
+             replacement: '{{error, enoent}, false} -> erx_wpa_holder:loaded(absent);',
+             failure: /a_holder_started_before_its_tree_never_writes_it.*failed/m)
   ].freeze
 
   def test_eunit_cases_pass
@@ -49,10 +57,10 @@ class ErxWpaHolderTest < Minitest::Test
   end
 
   def test_each_seeded_fault_fails_its_case
-    text = File.read(File.join(ROOT, HOLDER))
     SEEDS.each do |seed|
+      text = File.read(File.join(ROOT, seed.source))
       assert_equal 1, text.scan(seed.anchor).size, "the seed no longer applies: #{seed.fault}"
-      output, status = eunit({ HOLDER => text.sub(seed.anchor) { seed.replacement } })
+      output, status = eunit({ seed.source => text.sub(seed.anchor) { seed.replacement } })
       refute status.success?, "#{seed.fault} passed:\n#{output}"
       assert_match seed.failure, output, seed.fault
     end

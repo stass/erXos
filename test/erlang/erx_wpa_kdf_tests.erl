@@ -2,9 +2,8 @@
 %% SPDX-License-Identifier: BSD-2-Clause
 
 %% erx_wpa_kdf against published vectors (docs/design-wifi.md, "Verification"):
-%% the PSK passphrase vectors of IEEE 802.11 Annex J.4 and the PRF-SHA1 vectors, as
-%% wpa_supplicant 2.12 carries them in src/crypto/crypto_module_tests.c (lines
-%% 1158-1257); the KDF-SHA256 PTK vector of IEEE Std 802.11-2024 J.13, as
+%% the PRF-SHA1 vectors, as wpa_supplicant 2.12 carries them in
+%% src/crypto/crypto_module_tests.c (lines 1158-1257); the KDF-SHA256 PTK vector of IEEE Std 802.11-2024 J.13, as
 %% src/common/common_module_tests.c carries it (lines 685-737); AES-CMAC against
 %% RFC 4493, section 4; HMAC-SHA1-128 against RFC 2202, section 3; and AES key
 %% unwrap against RFC 3394, section 4.
@@ -14,16 +13,6 @@
 -include("generated/erx_abi.hrl").
 
 h(Hex) -> binary:decode_hex(iolist_to_binary(string:replace(Hex, " ", "", all))).
-
-pmk_matches_the_passphrase_vectors_test_() ->
-    [?_assertEqual(h(Psk), erx_wpa_kdf:pmk(Passphrase, Ssid))
-     || {Passphrase, Ssid, Psk} <-
-            [{<<"password">>, <<"IEEE">>,
-              "f42c6fc52df0ebef9ebb4b90b38a5f902e83fe1b135a70e23aed762e9710a12e"},
-             {<<"ThisIsAPassword">>, <<"ThisIsASSID">>,
-              "0dc0d6eb90555ed6419756b9a15ec3e3209b63df707dd508d14581f8982721af"},
-             {binary:copy(<<"a">>, 32), binary:copy(<<"Z">>, 32),
-              "becb93866bb8c3832cb777c2f559807c8c59afcb6eae734885001300a981cc62"}]].
 
 prf_sha1_matches_its_vectors_test_() ->
     [?_assertEqual(h(Expected), erx_wpa_kdf:prf_sha1(Key, <<"prefix">>, Data, 512))

@@ -40,13 +40,21 @@ start_link() ->
 -doc """
 Mounts the `wifi_etc` grant, the WiFi configuration, read-only at `/etc`, where the
 station reads FreeBSD's `/etc/wpa_supplicant.conf` (docs/design-wifi.md, "The WiFi
-domain"); then starts `erx_wifi_sup` and `erx_wifi_fs` below the supervisor, for the
-domain row's `-eval`. Any other answer than `ok` fails the eval and so the domain's
-boot. The domain mounts no other facet in its namespace.
+domain"), and the `wifi_state` grant at its place, `/data/wifi`; then starts the
+development key holder, erx_wifi_keys_dev, over the `keys` file there, only once that
+mount has answered, so the holder never reads the place before the tree is there (the
+data-loss rule, "Where the holder runs"); then starts `erx_wifi_sup` and `erx_wifi_fs`
+below the supervisor, for the domain row's `-eval`. Any other answer than `ok` fails
+the eval and so the domain's boot. The domain mounts no other facet in its namespace.
 """.
 -spec start_stack() -> ok.
 start_stack() ->
     ok = erx_ns:mount({facet, wifi_etc}, <<"/etc">>, [ro]),
+    {State, Options} = erx_ns:place(wifi_state),
+    ok = erx_ns:mount({facet, wifi_state}, State, Options),
+    {ok, _Holder} = supervisor:start_child(?MODULE, #{id => erx_wifi_keys_dev,
+                                                      start => {erx_wifi_keys_dev, start_link,
+                                                                [filename:join(State, <<"keys">>)]}}),
     {ok, _Stack} = supervisor:start_child(?MODULE, #{id => erx_wifi_sup, start => {erx_wifi_sup, start_link, []},
                                                       type => supervisor}),
     {ok, _Fs} = supervisor:start_child(?MODULE, #{id => erx_wifi_fs, start => {erx_wifi_fs, start_link, []}}),

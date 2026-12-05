@@ -737,11 +737,6 @@ handing call's socket process exit and its connection's, is not yet looked for. 
   `mask` and PWE material outlive `sae_commit/5` and `sae_key/5` in the holder's heap.
   The fix is in the tree's OpenSSL: `OPENSSL_clear_free` and `EC_POINT_clear_free` there,
   checked by a target build. It blocks release.
-* [Medium] WiFi, WF5's build check (`docs/design-wifi.md`, Invariants): the chokepoints
-  `wpa-keys-from-the-arithmetic` and `wpa-arithmetic-in-the-holder` hold the PTK and SAE
-  calls to `erx_wpa_arith` and it to `erx_wpa_holder`, but nothing yet holds
-  `crypto:pbkdf2_hmac/5` to `erx_wpa_secret`: `erx_wpa_kdf:pmk/2` calls it. It lands with
-  `erx_wpa_secret`, which takes the PMK's derivation from `erx_wpa_kdf`.
 * [Medium] WiFi, `crypto:sae_key/5`'s `badarg` on the peer's scalar or element carries
   PWE and `rand` in its stack trace's NIF frame (`otp/lib/crypto/c_src/ec.c`): the holder
   catches `error:badarg` without binding the stack trace, with a test that plants the leak.
