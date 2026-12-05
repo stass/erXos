@@ -324,7 +324,7 @@ module Erx
                                  directory: File.join(build, 'root'), flags: flags)
         BootImage.new(root: @root, runner: @runner, compiler: @compiler, linker: @linker, platform: @platform)
                  .build(directory: File.join(build, 'image'), stand_in_root: root_task, programs: programs(native, guest, build, seed),
-                        files: guest.files.transform_values { |source| File.join(@root, source) })
+                        files: files(guest))
       end
 
       private
@@ -342,6 +342,10 @@ module Erx
         NativeBench.judge(File.binread(serial)) if File.file?(serial)
         raise e
       end
+
+      # The files the guest adds, data the image packs as file entries, never as programs:
+      # only a program entry runs.
+      def files(guest) = guest.files.transform_values { |source| File.join(@root, source) }
 
       # The test task's program, which the root's cycle probe launches on every image
       # (docs/design-bench.md, "The cycle counter") and sched's cells launch too, and

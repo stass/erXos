@@ -102,7 +102,8 @@ class NativeBenchTest < Minitest::Test
 
   # Every image packs test/guest/native_task's program, which the root's cycle probe
   # launches before the cells (docs/design-bench.md, "The cycle counter"), beside the
-  # guest's own timing task where it has one, and the files the guest adds.
+  # guest's own timing task where it has one. The files the guest adds, such as the domain
+  # test's release, are data: the image packs them as file entries, never as programs.
   def test_every_image_packs_the_cycle_probes_program
     native = Class.new do
       def build_task(name:, **) = "#{name}.elf"
@@ -113,9 +114,10 @@ class NativeBenchTest < Minitest::Test
       assert_equal 'native-task.elf', programs[Erx::NativeTask::PROGRAM_PATH], name
       guest = Erx::NativeBench::GUESTS.fetch(name)
       own = guest.task.empty? ? [] : [Erx::NativeBench::TASK_PATH]
-      assert_equal [Erx::NativeTask::PROGRAM_PATH, *own, *guest.files.keys].sort, programs.keys.sort, name
-      guest.files.each { |path, source| assert_equal File.join('/erxos', source), programs.fetch(path), name }
+      assert_equal [Erx::NativeTask::PROGRAM_PATH, *own].sort, programs.keys.sort, name
+      assert_equal guest.files.transform_values { File.join('/erxos', it) }, run.send(:files, guest), name
     end
+    refute_empty Erx::NativeBench::GUESTS.values.flat_map { it.files.keys }
   end
 
   # The guest ends its own boot at the landing form's deadline, and QEMU's deadline for the
