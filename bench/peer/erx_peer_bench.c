@@ -54,6 +54,7 @@
 #define _GNU_SOURCE
 #endif
 
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -64,6 +65,7 @@
 #include <sched.h>
 #include <setjmp.h>
 #include <signal.h>
+#include <spawn.h>
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -1726,6 +1728,7 @@ static struct {
 	uint64_t bytes;		/* the bytes parameter */
 	uint64_t pages;		/* the pages parameter */
 	uint64_t ns;		/* the ns parameter: the sleep asked, which each sample is less */
+	uint64_t processes;	/* the processes parameter: a ring's members, this one among them */
 	unsigned peer_cpu;	/* the second thread's CPU */
 	int fd;			/* the cell's open file, or -1 */
 	int lowest;		/* the lowest free descriptor, which open answers first */
@@ -1741,7 +1744,7 @@ static struct {
 static void
 posix_load(const posix_cell_t *cell)
 {
-	posix.bytes = posix.pages = posix.ns = posix.last_ns = 0;
+	posix.bytes = posix.pages = posix.ns = posix.processes = posix.last_ns = 0;
 	posix.peer_cpu = strcmp(cell->placement, "cross-cpu") == 0 ? cpus - 1 : 0;
 	posix.fd = posix.lowest = -1;
 	posix.there[0] = posix.there[1] = posix.back[0] = posix.back[1] = -1;
@@ -1757,6 +1760,8 @@ posix_load(const posix_cell_t *cell)
 			posix.pages = param->count;
 		else if (strcmp(param->name, "ns") == 0)
 			posix.ns = param->count;
+		else if (strcmp(param->name, "processes") == 0)
+			posix.processes = param->count;
 		else
 			peer_fail("a posix cell has a parameter no act reads");
 	}
@@ -2502,6 +2507,533 @@ cycle_check(void)
 	return (right && area_unmap(0) && unmapped(0));
 }
 
+/*
+ * Processes, directories and whole workloads (docs/design-bench.md, "Processes", "Files"
+ * and "Whole workloads"). A child of the program is the program started again by
+ * posix_spawn at ERX_PEER_SELF, where the system's image puts it, in a mode named after
+ * CHILD: "main" stamps and writes the stamp and its process id to an inherited pipe,
+ * "exit" exits EXIT_SELF at once, and "ring" passes a ring's token from one pipe to the
+ * next. posix_spawn answers an error number, which is kept for the probe as pthread's are,
+ * so on a system whose posix_spawn answers ENOSYS every cell that spawns is unsupported.
+ *
+ * The workloads run toybox's applets from ERX_PEER_TOYBOX, the directory the system's
+ * image puts them in, over the corpus tools/lib/erx/bench_corpus.rb generates: a tree of
+ * ERX_PEER_CORPUS_DIRS directories of ERX_PEER_CORPUS_FILES files each, of which
+ * ERX_PEER_CORPUS_MATCHES hold ERX_PEER_CORPUS_KEY, and its archive. A build without
+ * ERX_PEER_TOYBOX, an image that has no applets, reports every cell that runs one
+ * unsupported, naming what is missing.
+ */
+
+#if !defined(ERX_PEER_SELF)
+#define ERX_PEER_SELF	"/erx_peer_bench"
+#endif
+#define CHILD		"child"
+#define EXIT_SELF	7
+#define RING_MOST	8u
+#define RING_BYTES_MOST	16384u
+#define RING_QUIT	'Q'
+#define POSIX_DIR	"/tmp/erx_peer_bench.d"
+#define DIR_FILES	1000u
+#define DIR_NAME_BYTES	40u
+#define TWO_PROCESSES	"a cell stamped by two processes runs in the one-CPU form only"
+#define NO_TOYBOX	"toybox's applets are not in this system's image"
+#define CORPUS_TREE	"/bench/tree"
+#define CORPUS_ARCHIVE	"/bench/tree.tar"
+#define UNTAR_DIR	"/tmp/erx_peer_bench.untar"
+#define PATH_BYTES	256u
+#define COUNT_BYTES	32u
+
+extern char **environ;
+
+/* The ring's pipes, member k reading ring.pipes[k - 1] and writing ring.pipes[k], and its children. */
+static struct {
+	int pipes[RING_MOST][2];
+	pid_t pids[RING_MOST];
+	unsigned started;	/* the members started, this one among them */
+	uint8_t round;		/* the last token sent */
+} ring;
+
+/* The memory a ring's member writes before it passes the token on. */
+static uint8_t ring_area[RING_BYTES_MOST];
+
+/* The names of the directory rows' files, made untimed by their set-up. */
+static char dir_names[DIR_FILES][DIR_NAME_BYTES];
+
+/* Starts the program as a child in mode, given up to three more arguments; its id in *pid. */
+static bool
+self_spawn(pid_t *pid, const char *mode, const char *a, const char *b, const char *c)
+{
+	char *argv[] = { (char *)"erx_peer_bench", (char *)CHILD, (char *)mode, (char *)a, (char *)b, (char *)c, NULL };
+
+	return (pthread_ok("posix_spawn", posix_spawn(pid, ERX_PEER_SELF, NULL, NULL, argv, environ)));
+}
+
+/* Waits for child pid; whether it exited, its status in *status. */
+static bool
+reaped_status(pid_t pid, int *status)
+{
+	int raw = 0;
+	pid_t got;
+
+	do
+		got = waitpid(pid, &raw, 0);
+	while (got == -1 && errno == EINTR);
+	if (!posix_ok("waitpid", got))
+		return (false);
+	if (got != pid)
+		return (answer_invalid("waitpid", (long)got));
+	if (!WIFEXITED(raw))
+		return (answer_invalid("waitpid's status", (long)raw));
+	*status = WEXITSTATUS(raw);
+	return (true);
+}
+
+/* Waits for child pid; whether it exited with status want. */
+static bool
+reaped(pid_t pid, int want)
+{
+	int status;
+
+	return (reaped_status(pid, &status) && (status == want || answer_invalid("the child's exit status", status)));
+}
+
+/* A descriptor number given as a child's argument, or -1. */
+static int
+fd_given(const char *text)
+{
+	char *end;
+	long fd;
+
+	errno = 0;
+	fd = strtol(text, &end, 10);
+	return (errno == 0 && end != text && *end == '\0' && fd >= 0 && fd < 1024 ? (int)fd : -1);
+}
+
+/* The clock a spawn-main child stamps with: the parent's, named by clock_choose. */
+static uint64_t (*child_clock(const char *name))(void)
+{
+#if defined(ERX_PEER_ERXOS)
+	(void)name;
+	return (erx_fiasco_counter);
+#elif defined(__aarch64__)
+	return (strcmp(name, "counter") == 0 ? counter_ticks : monotonic_ns);
+#else
+	(void)name;
+	return (monotonic_ns);
+#endif
+}
+
+/* spawn-main's child: CLOCK FD. Its stamp first, then its id, both written to FD. */
+static int
+child_main(char **argv)
+{
+	const uint64_t stamp = child_clock(argv[3])();
+	const int fd = fd_given(argv[4]);
+#if defined(ERX_PEER_SEED_CHILD_PID)
+	/* The seeded fault: the child reports its id plus one, so the cell's check fails. */
+	const int64_t said[2] = { (int64_t)stamp, (int64_t)getpid() + 1 };
+#else
+	const int64_t said[2] = { (int64_t)stamp, (int64_t)getpid() };
+#endif
+
+	return (fd >= 0 && write_full(fd, said, sizeof(said)) ? 0 : 1);
+}
+
+/* A ring's member: IN OUT BYTES. Writes BYTES of its memory and passes each token on, until RING_QUIT. */
+static int
+child_ring(char **argv)
+{
+	const int in = fd_given(argv[3]), out = fd_given(argv[4]);
+	const long bytes = atol(argv[5]);
+	uint8_t token;
+
+	if (in < 0 || out < 0 || bytes < 0 || bytes > (long)RING_BYTES_MOST)
+		return (1);
+	while (read_full(in, &token, 1)) {
+		if (token != RING_QUIT)
+			memset(ring_area, token, (size_t)bytes);
+		if (!write_full(out, &token, 1))
+			return (1);
+		if (token == RING_QUIT)
+			return (0);
+	}
+	return (1);
+}
+
+/* A child's run, argv[1] being CHILD: its mode and arguments; 2 for any other. */
+static int
+child_run(int argc, char **argv)
+{
+	if (argc == 5 && strcmp(argv[2], "main") == 0)
+		return (child_main(argv));
+	if (argc == 3 && strcmp(argv[2], "exit") == 0)
+		return (EXIT_SELF);
+	if (argc == 6 && strcmp(argv[2], "ring") == 0)
+		return (child_ring(argv));
+	return (2);
+}
+
+/* spawn-main's one sample: from the parent's stamp before posix_spawn to the child's first statement. */
+static bool
+spawn_main_once(uint64_t *ticks)
+{
+	int64_t said[2];
+	int ends[2];
+	char fd[16];
+	pid_t pid = -1;
+	uint64_t start;
+	bool right;
+
+	if (!posix_ok("pipe", pipe(ends)))
+		return (false);
+	snprintf(fd, sizeof(fd), "%d", ends[1]);
+	start = clock_read();
+	right = self_spawn(&pid, "main", clock_name, fd, NULL);
+	close(ends[1]);
+	right = right && read_full(ends[0], said, sizeof(said));
+	close(ends[0]);
+	if (pid > 0)
+		right = reaped(pid, 0) && right;
+	if (right && said[1] != (int64_t)pid)
+		return (answer_invalid("the child's getpid", (long)said[1]));
+	if (right && (uint64_t)said[0] < start)
+		return (answer_invalid("the child's stamp", (long)said[0]));
+	*ticks = (uint64_t)said[0] - start;
+	return (right);
+}
+
+/*
+ * spawn-main, printed beside the table's cells: an expensive cell whose samples are
+ * taken by two processes, so it runs in the one-CPU form only.
+ */
+static void
+spawn_main_print(void)
+{
+	erx_bench_cell_t cell = peer_cell("spawn-main", "same-cpu");
+	peer_run_t run = { .batch = 1, .taken = 0, .status = "measured", .reason = NULL };
+	uint64_t ticks = 0;
+
+	cell.raw = samples;
+	if (cpus != 1) {
+		peer_print_unsupported("spawn-main", "same-cpu", TWO_PROCESSES);
+		return;
+	}
+	refusal.call = NULL;
+	if (!spawn_main_once(&ticks)) {
+		run_print(cell, probe_refused(), NULL);
+		return;
+	}
+	for (uint32_t warm = 0; warm < ERX_BENCH_EXPENSIVE_WARMUP && run.reason == NULL; warm++)
+		if (!spawn_main_once(&ticks))
+			run = run_wrong(run);
+	for (; run.reason == NULL && run.taken < ERX_BENCH_EXPENSIVE_SAMPLES; run.taken++) {
+		if (!spawn_main_once(&ticks))
+			run = run_wrong(run);
+		else
+			samples[run.taken] = ticks;
+	}
+	run_print(cell, run, NULL);
+}
+
+/* spawn-wait of the program itself, which exits EXIT_SELF at once. */
+static bool
+spawn_wait_self(uint64_t at)
+{
+	pid_t pid = -1;
+
+	(void)at;
+	return (self_spawn(&pid, "exit", NULL, NULL, NULL) && reaped(pid, EXIT_SELF));
+}
+
+/* The directory rows' fresh directory and the names of its files. */
+static bool
+dir_begin(void)
+{
+	for (unsigned at = 0; at < DIR_FILES; at++)
+		snprintf(dir_names[at], sizeof(dir_names[at]), "%s/f%04u", POSIX_DIR, at);
+	return (posix_ok("mkdir", mkdir(POSIX_DIR, 0755)));
+}
+
+static void
+dir_end(void)
+{
+	for (unsigned at = 0; at < DIR_FILES; at++)
+		(void)unlink(dir_names[at]);
+	(void)rmdir(POSIX_DIR);
+}
+
+static bool
+dir_create(unsigned at)
+{
+	const int fd = open(dir_names[at], O_WRONLY | O_CREAT | O_EXCL, 0644);
+
+	return (posix_ok("open", fd) && posix_ok("close", close(fd)));
+}
+
+/* create-unlink's interval: every file created empty, then every one unlinked. */
+static bool
+create_unlink(uint64_t at)
+{
+	bool right = true;
+
+	(void)at;
+	for (unsigned file = 0; file < DIR_FILES && right; file++)
+		right = dir_create(file);
+	for (unsigned file = 0; file < DIR_FILES && right; file++)
+		right = posix_ok("unlink", unlink(dir_names[file]));
+	return (right);
+}
+
+/* readdir's set-up: the directory with its files, made untimed. */
+static bool
+listed_begin(void)
+{
+	bool right = dir_begin();
+
+	for (unsigned file = 0; file < DIR_FILES && right; file++)
+		right = dir_create(file);
+	return (right);
+}
+
+/* readdir's interval: the directory read to its end; its names besides . and .. are its files. */
+static bool
+read_dir(uint64_t at)
+{
+	DIR *const dir = opendir(POSIX_DIR);
+	struct dirent *entry;
+	long names = 0;
+	bool right;
+
+	(void)at;
+	if (dir == NULL)
+		return (posix_ok("opendir", -1));
+	for (errno = 0; (entry = readdir(dir)) != NULL; errno = 0)
+		if (strcmp(entry->d_name, ".") != 0 && strcmp(entry->d_name, "..") != 0)
+			names++;
+	right = errno == 0 || posix_ok("readdir", -1);
+	right = posix_ok("closedir", closedir(dir)) && right;
+	return (right && (names == (long)DIR_FILES || answer_invalid("readdir's names", names)));
+}
+
+/* ctx-ring's set-up: the ring's pipes and its other members, each given its pipes and the bytes it writes. */
+static bool
+ring_begin(void)
+{
+	char in[16], out[16], bytes[24];
+
+	ring.started = 1;
+	ring.round = 0;
+	for (unsigned at = 0; at < RING_MOST; at++)
+		ring.pipes[at][0] = ring.pipes[at][1] = -1;
+	if (posix.processes < 2 || posix.processes > RING_MOST || posix.bytes > RING_BYTES_MOST)
+		peer_fail("a ctx-ring cell's processes or bytes are out of range");
+	for (unsigned at = 0; at < posix.processes; at++)
+		if (!posix_ok("pipe", pipe(ring.pipes[at])))
+			return (false);
+	snprintf(bytes, sizeof(bytes), "%llu", (unsigned long long)posix.bytes);
+	for (; ring.started < posix.processes; ring.started++) {
+		snprintf(in, sizeof(in), "%d", ring.pipes[ring.started - 1][0]);
+		snprintf(out, sizeof(out), "%d", ring.pipes[ring.started][1]);
+		if (!self_spawn(&ring.pids[ring.started], "ring", in, out, bytes))
+			return (false);
+	}
+	return (true);
+}
+
+/* The ring's end: the quit token passed round the members started, each reaped, every pipe closed. */
+static void
+ring_end(void)
+{
+	const uint8_t quit = RING_QUIT;
+
+	if (ring.started > 1 && ring.pipes[0][1] >= 0)
+		(void)write_full(ring.pipes[0][1], &quit, 1);
+	for (unsigned at = 1; at < ring.started; at++)
+		(void)reaped(ring.pids[at], 0);
+	for (unsigned at = 0; at < RING_MOST; at++) {
+		descriptor_drop(&ring.pipes[at][0]);
+		descriptor_drop(&ring.pipes[at][1]);
+	}
+	ring.started = 0;
+}
+
+/* ctx-ring's sample: one round, this member writing its bytes and the token coming back unchanged. */
+static bool
+ring_round(uint64_t at)
+{
+	const uint8_t token = (uint8_t)('a' + ring.round++ % 26u);
+	uint8_t back;
+
+	(void)at;
+	memset(ring_area, token, (size_t)posix.bytes);
+	return (write_full(ring.pipes[0][1], &token, 1) &&
+	    read_full(ring.pipes[posix.processes - 1][0], &back, 1) &&
+	    (back == token || answer_invalid("the ring's token", (long)back)));
+}
+
+#if defined(ERX_PEER_TOYBOX)
+#if !defined(ERX_PEER_CORPUS_DIRS) || !defined(ERX_PEER_CORPUS_FILES) || !defined(ERX_PEER_CORPUS_MATCHES) || \
+    !defined(ERX_PEER_CORPUS_KEY)
+#error "a build with toybox's applets passes the corpus's shape (PeerBench.flags)"
+#endif
+
+/* Starts toybox's applet argv[0], its standard input in and output out where each is not -1. */
+static bool
+applet_spawn(pid_t *pid, char *const argv[], int in, int out)
+{
+	posix_spawn_file_actions_t actions;
+	char path[PATH_BYTES];
+	int error;
+
+	snprintf(path, sizeof(path), "%s/%s", ERX_PEER_TOYBOX, argv[0]);
+	error = posix_spawn_file_actions_init(&actions);
+	if (error != 0)
+		return (pthread_ok("posix_spawn_file_actions_init", error));
+	if (in >= 0)
+		error = posix_spawn_file_actions_adddup2(&actions, in, 0);
+	if (error == 0 && out >= 0)
+		error = posix_spawn_file_actions_adddup2(&actions, out, 1);
+	if (error == 0)
+		error = posix_spawn(pid, path, &actions, NULL, argv, environ);
+	posix_spawn_file_actions_destroy(&actions);
+	return (pthread_ok("posix_spawn", error));
+}
+
+/* spawn-wait of toybox's true, which exits 0. */
+static bool
+spawn_wait_true(uint64_t at)
+{
+	char *const argv[] = { (char *)"true", NULL };
+	pid_t pid = -1;
+
+	(void)at;
+	return (applet_spawn(&pid, argv, -1, -1) && reaped(pid, 0));
+}
+
+/*
+ * pipeline's interval: find's names to xargs grep -l, and those to wc -l, from the first
+ * spawn to the last waitpid; the count wc prints is the corpus's. xargs exits 123 where
+ * one of its greps matched nothing, which a batch of names may.
+ */
+static bool
+pipeline_once(uint64_t at)
+{
+	char *const find[] = { (char *)"find", (char *)CORPUS_TREE, (char *)"-type", (char *)"f", NULL };
+	char *const xargs[] = { (char *)"xargs", (char *)"grep", (char *)"-l", (char *)ERX_PEER_CORPUS_KEY, NULL };
+	char *const wc[] = { (char *)"wc", (char *)"-l", NULL };
+	int names[2] = { -1, -1 }, found[2] = { -1, -1 }, count[2] = { -1, -1 };
+	pid_t pids[3] = { -1, -1, -1 };
+	char text[COUNT_BYTES];
+	size_t got = 0;
+	int xargs_status = 0;
+	bool right;
+
+	(void)at;
+	right = posix_ok("pipe2", pipe2(names, O_CLOEXEC)) && posix_ok("pipe2", pipe2(found, O_CLOEXEC)) &&
+	    posix_ok("pipe2", pipe2(count, O_CLOEXEC)) && applet_spawn(&pids[0], find, -1, names[1]) &&
+	    applet_spawn(&pids[1], xargs, names[0], found[1]) && applet_spawn(&pids[2], wc, found[0], count[1]);
+	descriptor_drop(&names[0]);
+	descriptor_drop(&names[1]);
+	descriptor_drop(&found[0]);
+	descriptor_drop(&found[1]);
+	descriptor_drop(&count[1]);
+	while (right && got < sizeof(text) - 1) {
+		const ssize_t n = read(count[0], text + got, sizeof(text) - 1 - got);
+
+		if (n == 0)
+			break;
+		if (n < 0 && errno != EINTR)
+			right = posix_ok("read", -1);
+		got += n > 0 ? (size_t)n : 0;
+	}
+	descriptor_drop(&count[0]);
+	text[got] = '\0';
+	if (pids[0] > 0)
+		right = reaped(pids[0], 0) && right;
+	if (pids[1] > 0)
+		right = reaped_status(pids[1], &xargs_status) &&
+	    (xargs_status == 0 || xargs_status == 123 || answer_invalid("xargs's exit status", xargs_status)) && right;
+	if (pids[2] > 0)
+		right = reaped(pids[2], 0) && right;
+	return (right && (strtol(text, NULL, 10) == ERX_PEER_CORPUS_MATCHES ||
+	    answer_invalid("wc's count", strtol(text, NULL, 10))));
+}
+
+/* Reads path whole into buf, PART_BYTES at most; its length in *n. */
+static bool
+file_whole(const char *path, uint8_t *buf, size_t *n)
+{
+	const int fd = open(path, O_RDONLY);
+	bool right = posix_ok("open", fd);
+	ssize_t got = 1;
+
+	for (*n = 0; right && got > 0 && *n < PART_BYTES; *n += got > 0 ? (size_t)got : 0) {
+		got = read(fd, buf + *n, PART_BYTES - *n);
+		right = got >= 0 || posix_ok("read", got);
+	}
+	if (fd >= 0)
+		right = posix_ok("close", close(fd)) && right;
+	return (right && (*n < PART_BYTES || answer_invalid("a corpus file's size", (long)*n)));
+}
+
+/* Runs toybox's applet argv to its end; whether it exited 0. */
+static bool
+applet_run(char *const argv[])
+{
+	pid_t pid = -1;
+
+	return (applet_spawn(&pid, argv, -1, -1) && reaped(pid, 0));
+}
+
+/* untar's fresh directory, made untimed before each extraction. */
+static bool
+untar_prepare(uint64_t at)
+{
+	(void)at;
+	return (posix_ok("mkdir", mkdir(UNTAR_DIR, 0755)));
+}
+
+/* untar's interval: toybox's tar extracting the corpus's archive into the fresh directory. */
+static bool
+untar_once(uint64_t at)
+{
+	char *const tar[] = { (char *)"tar", (char *)"xf", (char *)CORPUS_ARCHIVE, (char *)"-C", (char *)UNTAR_DIR, NULL };
+
+	(void)at;
+	return (applet_run(tar));
+}
+
+/* untar's check and removal, untimed: every extracted file's bytes equal the tree's, then rm -r. */
+static bool
+untar_undo(uint64_t at)
+{
+	char *const rm[] = { (char *)"rm", (char *)"-r", (char *)UNTAR_DIR, NULL };
+	char from[PATH_BYTES], to[PATH_BYTES];
+	size_t want = 0, got = 0;
+	bool right = true;
+
+	(void)at;
+	for (unsigned dir = 0; dir < ERX_PEER_CORPUS_DIRS && right; dir++)
+		for (unsigned file = 0; file < ERX_PEER_CORPUS_FILES && right; file++) {
+			snprintf(from, sizeof(from), "%s/d%02u/f%02u", CORPUS_TREE, dir, file);
+			snprintf(to, sizeof(to), "%s/d%02u/f%02u", UNTAR_DIR, dir, file);
+			right = file_whole(from, part, &want) && file_whole(to, part_back, &got) &&
+			    ((want == got && memcmp(part, part_back, want) == 0) ||
+			    answer_invalid("an extracted file's bytes", (long)got));
+		}
+	return (applet_run(rm) && right);
+}
+
+/* untar's end: the directory a failed extraction left, removed. */
+static void
+untar_end(void)
+{
+	char *const rm[] = { (char *)"rm", (char *)"-rf", (char *)UNTAR_DIR, NULL };
+
+	(void)applet_run(rm);
+}
+#endif
+
 /* The cells, in tools/lib/erx/benches/posix.rb's order; mutex-handoff is posix_run's. */
 
 #define PARAMS(...)							\
@@ -2511,6 +3043,8 @@ cycle_check(void)
 #define PAGES(n)	{ .name = "pages", .count = (n) }
 #define PEER_THREAD	{ .name = "peer", .text = "thread" }
 #define NS(n)		{ .name = "ns", .count = (n) }
+#define PROCESSES(n)	{ .name = "processes", .count = (n) }
+#define PROGRAM(text_)	{ .name = "program", .text = (text_) }
 #define BIG_BYTES	UINT64_C(16777216)
 #define STREAM_BYTES	UINT64_C(67108864)
 
@@ -2566,6 +3100,19 @@ static const posix_cell_t posix_cells[] = {
 	{ "munmap", "same-cpu", PARAMS(PAGES(64)), .op = { area_map, munmap_act, unmapped } },
 	{ "touch", "same-cpu", PARAMS(PAGES(64)), .op = { touch_prepare, touch_page, touch_undo } },
 	{ "map-cycle", "same-cpu", PARAMS(PAGES(64)), .op = { nothing, map_cycle, nothing }, .check = cycle_check },
+	{ "spawn-wait", "same-cpu", PARAMS(PROGRAM("self")), .expensive = true, .op = { nothing, spawn_wait_self, nothing } },
+	{ "create-unlink", "same-cpu", .expensive = true, .op = { nothing, create_unlink, nothing }, .begin = dir_begin,
+	  .end = dir_end },
+	{ "readdir", "same-cpu", .expensive = true, .op = { nothing, read_dir, nothing }, .begin = listed_begin,
+	  .end = dir_end },
+	{ "ctx-ring", "same-cpu", PARAMS(PROCESSES(2), BYTES(0)), .op = { nothing, ring_round, nothing }, .peer = true,
+	  .begin = ring_begin, .end = ring_end },
+	{ "ctx-ring", "same-cpu", PARAMS(PROCESSES(2), BYTES(16384)), .op = { nothing, ring_round, nothing }, .peer = true,
+	  .begin = ring_begin, .end = ring_end },
+	{ "ctx-ring", "same-cpu", PARAMS(PROCESSES(8), BYTES(0)), .op = { nothing, ring_round, nothing }, .peer = true,
+	  .begin = ring_begin, .end = ring_end },
+	{ "ctx-ring", "same-cpu", PARAMS(PROCESSES(8), BYTES(16384)), .op = { nothing, ring_round, nothing }, .peer = true,
+	  .begin = ring_begin, .end = ring_end },
 };
 
 /*
@@ -2606,6 +3153,46 @@ posix_cell_run(const posix_cell_t *spec)
 		spec->end();
 }
 
+/*
+ * The cells that run toybox's applets, the command set the workloads compare (the cells'
+ * "commands" parameter): run as the table's are where the build names the applets'
+ * directory, and otherwise unsupported, naming what is missing.
+ */
+#if defined(ERX_PEER_TOYBOX)
+#define APPLET_OP(prepare, act, undo)	{ prepare, act, undo }
+#define APPLET_END(end)	end
+#else
+#define APPLET_OP(prepare, act, undo)	{ nothing, nothing, nothing }
+#define APPLET_END(end)	NULL
+#endif
+#define COMMANDS	{ .name = "commands", .text = "toybox" }
+
+static const posix_cell_t applet_cells[] = {
+	{ "spawn-wait", "same-cpu", PARAMS(PROGRAM("true")), .expensive = true,
+	  .op = APPLET_OP(nothing, spawn_wait_true, nothing) },
+	{ "pipeline", "same-cpu", PARAMS(COMMANDS), .expensive = true, .op = APPLET_OP(nothing, pipeline_once, nothing) },
+	{ "untar", "same-cpu", PARAMS(COMMANDS), .expensive = true, .op = APPLET_OP(untar_prepare, untar_once, untar_undo),
+	  .end = APPLET_END(untar_end) },
+};
+
+static void
+applet_cells_run(void)
+{
+	for (size_t at = 0; at < sizeof(applet_cells) / sizeof(applet_cells[0]); at++) {
+#if defined(ERX_PEER_TOYBOX)
+		posix_cell_run(&applet_cells[at]);
+#else
+		erx_bench_cell_t cell = peer_cell(applet_cells[at].operation, applet_cells[at].placement);
+
+		cell.params = applet_cells[at].params;
+		cell.nparams = applet_cells[at].nparams;
+		cell.status = "unsupported";
+		cell.reason = NO_TOYBOX;
+		peer_print(cell, samples, 0);
+#endif
+	}
+}
+
 static void
 posix_run(void)
 {
@@ -2616,6 +3203,8 @@ posix_run(void)
 	pin_to(0);
 	for (size_t at = 0; at < sizeof(posix_cells) / sizeof(posix_cells[0]); at++)
 		posix_cell_run(&posix_cells[at]);
+	spawn_main_print();
+	applet_cells_run();
 	/* unlink may be refused where the program layer lacks it; the files then stay in /tmp. */
 	(void)unlink(POSIX_FILE);
 	(void)unlink(POSIX_BIG);
@@ -2692,6 +3281,9 @@ main(int argc, char **argv)
 	long online = 0;
 	int wanted = 2;
 
+	/* A child the posix benchmark started runs its mode and nothing else. */
+	if (argc >= 2 && strcmp(argv[1], CHILD) == 0)
+		return (child_run(argc, argv));
 	for (size_t at = 0; argc >= 2 && at < count; at++)
 		if (strcmp(argv[1], benchmarks[at].name) == 0)
 			chosen = at;

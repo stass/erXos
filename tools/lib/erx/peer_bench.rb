@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
 
+require_relative 'bench_corpus'
 require_relative 'bench_measurement'
 require_relative 'bench_suite'
 require_relative 'native_bench'
@@ -41,12 +42,12 @@ module Erx
     end
 
     # The -D flags of the source's build for runs under accel: the landing profiles' sizes
-    # and the xdomain cells' parameters, as their declarations give them, and the run's
-    # deadline under accel.
+    # and the xdomain cells' parameters, as their declarations give them, the run's
+    # deadline under accel, and the shape of the corpus the posix workloads read.
     def flags(accel:)
       bytes, encoded = xdomain_parameters.values_at('bytes', 'encoded')
       [*NativeBench.profile_flags, "-DERX_PEER_XDOMAIN_BYTES=#{bytes}u",
-       "-DERX_PEER_XDOMAIN_ENCODED=#{encoded}u", "-DERX_PEER_RUN_DEADLINE_S=#{run_deadline(accel)}u"].freeze
+       "-DERX_PEER_XDOMAIN_ENCODED=#{encoded}u", "-DERX_PEER_RUN_DEADLINE_S=#{run_deadline(accel)}u", *BenchCorpus.flags].freeze
     end
 
     # The program's arguments for a run of benchmark name on cpus CPUs: a posix run is given

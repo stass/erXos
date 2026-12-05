@@ -13,6 +13,9 @@ require_relative '../bench_suite'
 # it. These are the rows the design marks as running on erXos, the thread forms of the
 # pipe rows, and stat, whose first untimed call shows the probe answering unsupported
 # where erXos has no call yet.
+# The command set pipeline and untar run, and spawn-wait's true: toybox's applets on every
+# system, so the same code is compared (docs/design-bench.md, "Whole workloads").
+commands = 'toybox'
 operation = Erx::BenchSuite::Operation
 cell = Erx::BenchSuite::LandingCell
 same = 'same act'
@@ -22,6 +25,9 @@ commit = 'nearest counterpart: erXos commits the pages at mmap, Linux at the fir
 on = ->(linux, genode) { { 'linux' => linux, 'genode-hw' => genode } }
 file = 'the same call on a file of the initramfs root, in memory'
 genode_file = "the same call on a file of its VFS's /tmp, in memory"
+dir = "the same calls in a directory of the initramfs root's /tmp, in memory"
+genode_dir = "the same calls in a directory of its VFS's /tmp, in memory"
+genode_spawn = "its C library's posix_spawn, unverified until its guest runs"
 Erx::BenchSuite.declare_benchmark(
   operations: [
     operation.new(name: 'getpid', profile: 'fast', result: 'the same positive value every call',
@@ -78,7 +84,29 @@ Erx::BenchSuite.declare_benchmark(
     operation.new(name: 'munmap', profile: 'fast', act: same, counterparts: on.call('munmap', 'munmap'),
                   result: 'mprotect of the range afterwards fails with ENOMEM'),
     operation.new(name: 'map-cycle', profile: 'fast', act: same, counterparts: on.call('mmap, touch and munmap', 'mmap, touch and munmap'),
-                  result: 'the checks of mmap, touch and munmap, untimed')
+                  result: 'the checks of mmap, touch and munmap, untimed'),
+    operation.new(name: 'create-unlink', profile: 'expensive', act: same, counterparts: on.call(dir, genode_dir),
+                  result: 'in a fresh directory, 1,000 empty files created and then unlinked; every call returns 0'),
+    operation.new(name: 'readdir', profile: 'expensive', act: same, counterparts: on.call(dir, genode_dir),
+                  result: "opendir, readdir to the end and closedir of a directory of 1,000 files; 1,000 names besides . and .."),
+    operation.new(name: 'ctx-ring', profile: 'fast', act: same,
+                  counterparts: on.call('the same ring of processes over pipes of its kernel', genode_spawn),
+                  result: 'a one-byte token passed round a ring of processes on one CPU comes back unchanged every round'),
+    operation.new(name: 'spawn-main', profile: 'expensive',
+                  act: "nearest counterpart: the same call; Linux's musl clones with CLONE_VM and CLONE_VFORK and execs an ELF file of the " \
+                       'initramfs, erXos maps the program from its release',
+                  counterparts: on.call("musl's posix_spawn of the program", genode_spawn),
+                  result: "from the parent's stamp before posix_spawn to the child's first; the child's getpid equals the " \
+                          "id posix_spawn returned"),
+    operation.new(name: 'spawn-wait', profile: 'expensive', act: same,
+                  counterparts: on.call("musl's posix_spawn and waitpid", genode_spawn),
+                  result: "waitpid returns the child's id and its status: 7 for the program itself, 0 for true"),
+    operation.new(name: 'pipeline', profile: 'expensive', act: same,
+                  counterparts: on.call("the same applets, spawned by musl's posix_spawn", genode_spawn),
+                  result: "find's names to xargs grep -l and those to wc -l; the count equals the corpus generator's"),
+    operation.new(name: 'untar', profile: 'expensive', act: same,
+                  counterparts: on.call("the same applets, spawned by musl's posix_spawn", genode_spawn),
+                  result: "tar xf of the corpus's archive into a fresh directory; every file's bytes equal the tree's")
   ],
   landing: {
     'posix' => [
@@ -108,6 +136,19 @@ Erx::BenchSuite.declare_benchmark(
       end,
       *%w[touch map-cycle].map do |name|
         cell.new(operation: name, load: 'idle', placement: 'same-cpu', parameters: { 'pages' => 64 })
+      end,
+      *%w[spawn-main create-unlink readdir].map do |name|
+        cell.new(operation: name, load: 'idle', placement: 'same-cpu', parameters: {})
+      end,
+      *%w[self true].map do |program|
+        cell.new(operation: 'spawn-wait', load: 'idle', placement: 'same-cpu', parameters: { 'program' => program })
+      end,
+      *[2, 8].product([0, 16_384]).map do |processes, bytes|
+        cell.new(operation: 'ctx-ring', load: 'idle', placement: 'same-cpu',
+                 parameters: { 'processes' => processes, 'bytes' => bytes })
+      end,
+      *%w[pipeline untar].map do |name|
+        cell.new(operation: name, load: 'idle', placement: 'same-cpu', parameters: { 'commands' => commands })
       end
     ]
   }
