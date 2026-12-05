@@ -182,38 +182,38 @@ init(Handler, Slot, Path, Flags, Mode, Table, Cwd) ->
     case prim_file:erx_open_at(Path, Flags, Mode, Table, Cwd) of
         {ok, empty_root, Below} ->
             Handler ! {erx_file_opened, Slot, {ok, self()}},
-            serve({empty_root, 0}, Below, #{Handler => 1});
+            serve({empty_root, 0}, {Table, Below}, #{Handler => 1});
         {ok, File, Below} ->
             Handler ! {erx_file_opened, Slot, {ok, self()}},
-            serve(File, Below, #{Handler => 1});
+            serve(File, {Table, Below}, #{Handler => 1});
         {error, Errno} ->
             Handler ! {erx_file_opened, Slot, {error, Errno}}
     end.
 
-%% Opens counts each holder's opens, every count at least 1. Below is the
-%% mount points under the opened directory, listed after its provider's
-%% entries.
-serve(File, Below, Opens) ->
+%% Opens counts each holder's opens, every count at least 1. Dir is the
+%% program's table with the opened directory's place and the mount points
+%% below it, which a listing gives after its provider's entries.
+serve(File, Dir, Opens) ->
     receive
         {request, From, Slot, clunk} ->
-            clunked(File, Below, Opens, From, Slot);
+            clunked(File, Dir, Opens, From, Slot);
         {request, From, Slot, Request} ->
-            {Answer, Moved} = answer(Request, File, Below),
+            {Answer, Moved} = answer(Request, File, Dir),
             From ! {erx_file_done, Slot, Answer},
-            serve(Moved, Below, Opens);
+            serve(Moved, Dir, Opens);
         {share, Handler} ->
             link(Handler),
-            serve(File, Below, maps:update_with(Handler, fun(N) -> N + 1 end, 1, Opens));
+            serve(File, Dir, maps:update_with(Handler, fun(N) -> N + 1 end, 1, Opens));
         {'EXIT', Handler, _} ->
-            left(File, Below, maps:remove(Handler, Opens))
+            left(File, Dir, maps:remove(Handler, Opens))
     end.
 
 %% Answers Request from the listing, the empty root's own answers or the
 %% file's, and returns the file, its position moved by a readdir or by a
 %% seek of the empty root's.
-answer({readdir, Count}, File, Below) -> listing(File, Below, Count);
-answer(Request, {empty_root, _} = File, _Below) -> empty_root(Request, File);
-answer(Request, File, _Below) -> {served(Request, File), File}.
+answer({readdir, Count}, File, Dir) -> listing(File, Dir, Count);
+answer(Request, {empty_root, _} = File, _Dir) -> empty_root(Request, File);
+answer(Request, File, _Dir) -> {served(Request, File), File}.
 
 served({read, Count}, File) -> file:read(File, Count);
 served({write, Bytes}, File) -> file:write(File, Bytes);
@@ -227,29 +227,29 @@ served({open_call, Op}, File) -> prim_file:erx_open_call(File, Op).
 %% the description ends no handler that holds nothing; the last open's clunk
 %% closes the file and answers the close. A clunk from a handler that holds
 %% no open is ebadf and changes nothing.
-clunked(File, Below, Opens, From, Slot) ->
+clunked(File, Dir, Opens, From, Slot) ->
     case Opens of
         #{From := 1} ->
             unlink(From),
-            closed(File, Below, maps:remove(From, Opens), From, Slot);
+            closed(File, Dir, maps:remove(From, Opens), From, Slot);
         #{From := N} ->
-            closed(File, Below, Opens#{From := N - 1}, From, Slot);
+            closed(File, Dir, Opens#{From := N - 1}, From, Slot);
         #{} ->
             From ! {erx_file_done, Slot, {error, ebadf}},
-            serve(File, Below, Opens)
+            serve(File, Dir, Opens)
     end.
 
-closed(File, _Below, Left, From, Slot) when map_size(Left) =:= 0 ->
+closed(File, _Dir, Left, From, Slot) when map_size(Left) =:= 0 ->
     From ! {erx_file_done, Slot, close(File)};
-closed(File, Below, Left, From, Slot) ->
+closed(File, Dir, Left, From, Slot) ->
     From ! {erx_file_done, Slot, ok},
-    serve(File, Below, Left).
+    serve(File, Dir, Left).
 
 %% A holder ended, and every open it held with it; the file closes with the last.
-left(File, _Below, Opens) when map_size(Opens) =:= 0 ->
+left(File, _Dir, Opens) when map_size(Opens) =:= 0 ->
     _ = close(File);
-left(File, Below, Opens) ->
-    serve(File, Below, Opens).
+left(File, Dir, Opens) ->
+    serve(File, Dir, Opens).
 
 close({empty_root, _}) -> ok;
 close(File) -> file:close(File).
@@ -281,24 +281,23 @@ empty_root({open_call, {fchmod, _}}, File) -> {{error, erofs}, File}.
 
 %% A page of the directory's listing at the description's position, of at most
 %% Count bytes, and the file with its position moved to the page's last entry
-%% (erx_prog_listing). Only a grant's directory and the empty root's are
-%% listed: the release slice and an EROFS image have no readdir of an open
-%% here (TODO.md).
-listing({empty_root, Position} = File, Below, Count) ->
-    listed(erx_prog_listing:start(Position, Count, {false, Below}), File, Below, Count, 1);
-listing(#file_descriptor{module = erx_file_remote} = File, Below, Count) ->
+%% (erx_prog_listing). Dir is the program's table and the directory's place and
+%% mount points, which erx_open_at/5 answered.
+listing({empty_root, Position} = File, {_, {_, Below}} = Dir, Count) ->
+    listed(erx_prog_listing:start(Position, Count, {false, Below}), File, Dir, Count, 1);
+listing(File, {_, {_, Below}} = Dir, Count) ->
     {ok, Position} = file:position(File, cur),
-    listed(erx_prog_listing:start(Position, Count, {true, Below}), File, Below, Count, 1);
-listing(File, _Below, _Count) ->
-    {{error, enotsup}, File}.
+    listed(erx_prog_listing:start(Position, Count, {true, Below}), File, Dir, Count, 1).
 
-listed({ask, Offset}, File, Below, Count, Asked) ->
-    case erx_file_remote:readdir(File, Offset, Count) of
+listed({ask, Offset}, File, {_, {_, Below}} = Dir, Count, Asked) ->
+    case provider_page(File, Offset, Count) of
         {ok, Entries} ->
-            listed(erx_prog_listing:provider_page(Entries, Asked, Count, Below), File, Below, Count, Asked + 1);
+            listed(erx_prog_listing:provider_page(Entries, Asked, Count, Below), File, Dir, Count, Asked + 1);
         {error, _} = Error ->
             {Error, File}
     end;
+listed({mounts, First}, File, Dir, Count, Asked) ->
+    listed(erx_prog_listing:mount_page(First, Count, mount_qids(First, Dir)), File, Dir, Count, Asked);
 listed({page, Bytes, Last}, {empty_root, _}, _Below, _Count, _Asked) ->
     {{ok, Bytes}, {empty_root, Last}};
 listed({page, Bytes, Last}, File, _Below, _Count, _Asked) ->
@@ -308,3 +307,25 @@ listed(eof, File, _Below, _Count, _Asked) ->
     {eof, File};
 listed({error, _} = Error, File, _Below, _Count, _Asked) ->
     {Error, File}.
+
+%% A provider's page from Offset: a grant's server answers a readdir, and the
+%% release's or an image's directory is read whole and paged as a server would.
+provider_page(#file_descriptor{module = erx_file_remote} = File, Offset, Count) ->
+    erx_file_remote:readdir(File, Offset, Count);
+provider_page(File, Offset, Count) ->
+    case prim_file:erx_dirents(File) of
+        {ok, Entries} -> {ok, erx_prog_listing:local_page(Entries, Offset, Count)};
+        {error, _} = Error -> Error
+    end.
+
+%% Each mount point's name from the First on, with the qid a stat of it over the
+%% program's table answers: its inode as the path, the st_ino a program's stat
+%% gives, or 0 where the stat answers none or fails.
+mount_qids(First, {Table, {Place, Below}}) ->
+    [{Name, {?ERX_P9_QTDIR, 0, inode(prim_file:erx_call_at({stat, path(Place ++ [Name]), follow}, Table, []))}}
+     || Name <- lists:nthtail(First - 1, Below)].
+
+inode({ok, #file_info{inode = Inode}}) when is_integer(Inode) -> Inode;
+inode(_) -> 0.
+
+path(Names) -> iolist_to_binary([[<<"/">>, Name] || Name <- Names]).

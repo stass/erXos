@@ -55,7 +55,7 @@ resolves and an open file of the image is `erx_erofs_file`'s, and
 """.
 
 -export([mount/2, mount_source/2, identity/1, walk/2, read_link/2, read_file_info/2, file_info/2,
-         read_dir/2, list_dir/2, read_file/2, pread/4]).
+         read_dir/2, list_dir/2, dirents/2, qid_type/1, dirent_type/1, read_file/2, pread/4]).
 -export_type([fs/0, source/0, file/0, kind/0, info/0, entry_type/0]).
 
 -include("file.hrl").
@@ -257,6 +257,41 @@ list_dir(Fs, Names) ->
         {ok, Entries} -> {ok, [Name || {Name, _, _} <- Entries]};
         {error, _} = Error -> Error
     end.
+
+-doc """
+The entries of the directory `File` names as a native program's listing takes
+them (docs/design-programs.md, "Listing a directory"): `read_dir/2`'s, in its
+order, each its qid, whose path is the entry's inode number, the `inode` a stat
+answers, its 9P2000.L dirent type and its name.
+""".
+-spec dirents(fs(), file()) -> {ok, [{{byte(), 0, non_neg_integer()}, byte(), name()}]} | {error, posix()}.
+dirents(Fs, Names) ->
+    case read_dir(Fs, Names) of
+        {ok, Entries} -> {ok, [{{qid_type(Type), 0, Nid}, dirent_type(Type), Name} || {Name, Nid, Type} <- Entries]};
+        {error, _} = Error -> Error
+    end.
+
+-doc "The 9P2000.L qid type of a file of type `Type`.".
+-spec qid_type(entry_type()) -> byte().
+qid_type(directory) -> ?ERX_P9_QTDIR;
+qid_type(symlink) -> ?ERX_P9_QTSYMLINK;
+qid_type(regular) -> 0;
+qid_type(char_device) -> 0;
+qid_type(block_device) -> 0;
+qid_type(fifo) -> 0;
+qid_type(socket) -> 0;
+qid_type(unknown) -> 0.
+
+-doc "The 9P2000.L dirent type, Linux's `d_type`, of a file of type `Type`.".
+-spec dirent_type(entry_type()) -> byte().
+dirent_type(directory) -> ?ERX_P9_DT_DIR;
+dirent_type(symlink) -> ?ERX_P9_DT_LNK;
+dirent_type(regular) -> ?ERX_P9_DT_REG;
+dirent_type(char_device) -> ?ERX_P9_DT_CHR;
+dirent_type(block_device) -> ?ERX_P9_DT_BLK;
+dirent_type(fifo) -> ?ERX_P9_DT_FIFO;
+dirent_type(socket) -> ?ERX_P9_DT_SOCK;
+dirent_type(unknown) -> ?ERX_P9_DT_UNKNOWN.
 
 -doc "Reads the whole regular file `File` names.".
 -spec read_file(fs(), file()) -> {ok, binary()} | {error, posix()}.

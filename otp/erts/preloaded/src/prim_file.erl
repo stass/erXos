@@ -41,11 +41,12 @@
 -export([read_file/1, write_file/2]).
 
 %% erXos: the namespace's table, for erx_ns, the runtime's fid counter, for
-%% erx_file_remote, and the walk of each provider, erx_path's walk callback, and the
+%% erx_file_remote, the entries of a release or image directory an open holds, for a
+%% program's listing, and the walk of each provider, erx_path's walk callback, and the
 %% attributes of the file a walk found, for the resolve of a program's image
 %% (erx_prog_handler_core:resolve_image/3).
--export([erx_table/0, erx_mounts/0, erx_fid/0, erx_tmp_limit/0, erx_open_at/5, erx_call_at/3, erx_open_call/2,
-         erx_walk/2, erx_walked_info/2]).
+-export([erx_table/0, erx_mounts/0, erx_fid/0, erx_tmp_limit/0, erx_open_at/5, erx_dirents/1, erx_call_at/3,
+         erx_open_call/2, erx_walk/2, erx_walked_info/2]).
 
 -export([read_link/1, read_link_all/1,
          read_link_info/1, read_link_info/2,
@@ -708,7 +709,9 @@ erx_resolve_from(Text, Op, Flags, Table, Place) ->
 %% open that only reads it opens `empty_root`, and one that writes or creates answers as
 %% an open of any existing directory does. The open file's process is the caller. The
 %% answer names, beside the file, the mount points of Table its listing shows after the
-%% provider's entries (erx_path:listing/3), none for a file a create reached.
+%% provider's entries (erx_path:listing/3), with the directory's place, none for a file a
+%% create reached. An open of the release keeps its names, which its listing reads
+%% (erx_dirents/1).
 erx_open_at(Path, Flags, Mode, Table, Cwd) ->
     Exclusive = Flags band ?ERX_P9_O_EXCL =/= 0,
     Directory = Flags band ?ERX_P9_O_DIRECTORY =/= 0,
@@ -717,7 +720,7 @@ erx_open_at(Path, Flags, Mode, Table, Cwd) ->
     ReadOnly = fun(_Open) when Writes -> {error, erofs};
                   (Open) -> Open()
                end,
-    Ops = #{release => fun(Names) -> ReadOnly(fun() -> opened(open_nif(Names, Read), Read) end) end,
+    Ops = #{release => fun(Names) -> ReadOnly(fun() -> erx_named(opened(open_nif(Names, Read), Read), Names) end) end,
             remote => fun(Grant, Where) -> erx_file_remote:open_flags(Grant, Where, Flags, Mode) end,
             image => fun(Fs, Names) -> ReadOnly(fun() -> erx_erofs_file:open(Fs, Names, Read) end) end,
             image_exists => erx_open_exists([exclusive || Exclusive]),
@@ -739,10 +742,36 @@ erx_open_at(Path, Flags, Mode, Table, Cwd) ->
         {_, Error} -> Error
     end.
 
-%% The mount points a directory's listing shows after its provider's entries.
-erx_below({target, _, _, _} = Action, Table) -> erx_path:listing(Action, [], Table);
-erx_below({empty_root, _} = Action, Table) -> erx_path:listing(Action, [], Table);
-erx_below(_, _) -> [].
+%% The place of the directory an open reached and the mount points its listing shows
+%% after its provider's entries.
+erx_below({target, _, _, _} = Action, Table) -> {erx_path:target_place(Action), erx_path:listing(Action, [], Table)};
+erx_below({empty_root, Place} = Action, Table) -> {Place, erx_path:listing(Action, [], Table)};
+erx_below(_, _) -> {[], []}.
+
+erx_named({ok, #file_descriptor{data = Data} = Fd}, Names) -> {ok, Fd#file_descriptor{data = Data#{names => Names}}};
+erx_named(Error, _Names) -> Error.
+
+%% erXos: the entries of a directory a native program's open holds on the release or
+%% on an EROFS image (design-programs.md, Listing a directory), the whole directory in
+%% its provider's order, without . and .., each its qid, its dirent type and its name:
+%% an image's as erx_erofs:dirents/2 answers them, the release's from its listing and
+%% each name's entry, a file or a directory, with a qid path of 0, the inode a stat on
+%% the release answers (design-runtime.md, the release file system).
+erx_dirents(#file_descriptor{module = erx_erofs_file} = Fd) ->
+    erx_erofs_file:dirents(Fd);
+erx_dirents(#file_descriptor{module = ?MODULE} = Fd) ->
+    #{names := Names} = get_fd_data(Fd),
+    case list_dir_nif(Names) of
+        {ok, Listed} -> {ok, [erx_release_dirent(Names, Name) || Name <- Listed]};
+        {error, _} = Error -> Error
+    end.
+
+erx_release_dirent(Names, Name) ->
+    case read_info_nif(Names ++ [Name], 0) of
+        #file_info{type = directory} -> {{?ERX_P9_QTDIR, 0, 0}, ?ERX_P9_DT_DIR, Name};
+        #file_info{type = regular} -> {{0, 0, 0}, ?ERX_P9_DT_REG, Name};
+        _ -> {{0, 0, 0}, ?ERX_P9_DT_UNKNOWN, Name}
+    end.
 
 %% erXos: a native program's path call (design-programs.md, Descriptors and files),
 %% resolved over the program's narrowed Table from its working directory Cwd as

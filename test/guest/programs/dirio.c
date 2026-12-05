@@ -12,12 +12,15 @@
  * m of the program's table, which hides the server's m; argv[2] names a
  * directory of the empty root whose one name below it is argv[3].  Step 1
  * lists argv[1]: a, b and sub once each, of their kinds, and m once, a
- * directory at an offset of 2^62 or more; step 2 seeks back to the second
+ * directory at an offset of 2^62 or more whose d_ino, the inode a stat of the
+ * mount point gives, is not 0; step 2 seeks back to the second
  * entry's position and reads it again; step 3 lists it again after
  * rewinddir, the same count; step 4 opens argv[2], whose entries (step 5)
  * are all directories, the names leading to the mount points below it, the
- * session's /dev among them, and (step 6) hold argv[3] once.  It ends with 0, or with the number of the first step that does
- * not agree.
+ * session's /dev among them, and (step 6) hold argv[3] once.  Step 7 lists
+ * argv[4], a directory of the release, which holds the regular file argv[5]
+ * once.  It ends with 0, or with the number of the first step that does not
+ * agree.
  */
 
 #define _DEFAULT_SOURCE
@@ -44,7 +47,7 @@ listed(DIR *dir, const char *const *names, const unsigned char *types, int *seen
 			if (e->d_type == types[i])
 				seen[i]++;
 			if (mount_offset_ok != NULL && strcmp(names[i], "m") == 0)
-				*mount_offset_ok = (uint64_t)e->d_off >= (UINT64_C(1) << 62);
+				*mount_offset_ok = (uint64_t)e->d_off >= (UINT64_C(1) << 62) && e->d_ino != 0;
 		}
 	}
 	return (entries);
@@ -55,15 +58,16 @@ main(int argc, char **argv)
 {
 	static const char *const names[] = { "a", "b", "sub", "m" };
 	static const unsigned char types[] = { DT_REG, DT_REG, DT_DIR, DT_DIR };
-	int seen[4] = { 0 }, root_seen[1] = { 0 }, mount_ok = 0, entries, again, i;
-	const char *root_names[1];
+	int seen[4] = { 0 }, root_seen[1] = { 0 }, release_seen[1] = { 0 }, mount_ok = 0, entries, again, i;
+	const char *root_names[1], *release_names[1];
 	static const unsigned char root_types[] = { DT_DIR };
+	static const unsigned char release_types[] = { DT_REG };
 	struct dirent *e;
 	char second[256];
 	long at;
 	DIR *dir;
 
-	if (argc != 4 || (dir = opendir(argv[1])) == NULL)
+	if (argc != 6 || (dir = opendir(argv[1])) == NULL)
 		return (1);
 	entries = listed(dir, names, types, seen, 4, &mount_ok);
 	for (i = 0; i < 4; i++) {
@@ -96,6 +100,11 @@ main(int argc, char **argv)
 	rewinddir(dir);
 	if (listed(dir, root_names, root_types, root_seen, 1, NULL) < 1 || root_seen[0] != 1)
 		return (6);
+	(void)closedir(dir);
+	release_names[0] = argv[5];
+	if ((dir = opendir(argv[4])) == NULL ||
+	    listed(dir, release_names, release_types, release_seen, 1, NULL) < 1 || release_seen[0] != 1)
+		return (7);
 	(void)closedir(dir);
 	return (0);
 }

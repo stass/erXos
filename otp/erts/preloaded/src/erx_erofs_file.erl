@@ -22,7 +22,7 @@ It calls only BIFs and preloaded modules, since it runs in whatever process
 reads a path, the code server included.
 """.
 
--export([open/3]).
+-export([open/3, dirents/1]).
 %% An open file's operations, which file dispatches to by its descriptor's module.
 -export([close/1, read/2, read_line/1, pread/2, pread/3, position/2, read_handle_info/2,
          write/2, pwrite/2, pwrite/3, truncate/1, sync/1, datasync/1, advise/4, allocate/3,
@@ -45,8 +45,9 @@ Opens the regular file `Names` names on the mount `Fs` to read: `emlink`
 for a symbolic link, which a caller hands here only when it does not
 follow it, as FreeBSD's `vn_open_vnode` refuses one; `eisdir` for a
 directory and `enotdir` for anything else opened with `directory`, as
-stock answers; a directory opened with `directory` answers `enotsup`,
-since no operation here reads one.
+stock answers. A directory opened with `directory` opens as the release's
+does (docs/design-runtime.md, the release file system): its reads answer
+`eisdir`, its information is the directory's, and `dirents/1` lists it.
 """.
 -spec open(erx_erofs:fs(), [binary()], list()) -> {ok, #file_descriptor{}} | {error, posix()}.
 open(Fs, Names, Modes) ->
@@ -56,19 +57,20 @@ open(Fs, Names, Modes) ->
         {#file_info{type = symlink}, _} ->
             {error, emlink};
         {#file_info{type = directory}, true} ->
-            {error, enotsup};
+            {ok, opened(Fs, Names)};
         {#file_info{type = directory}, false} ->
             {error, eisdir};
         {#file_info{}, true} ->
             {error, enotdir};
         {#file_info{type = regular}, false} ->
-            Cells = atomics:new(2, [{signed, false}]),
-            {ok, #file_descriptor{module = ?MODULE,
-                                  data = #{fs => Fs, names => Names, owner => self(),
-                                           cells => Cells}}};
+            {ok, opened(Fs, Names)};
         {#file_info{}, false} ->
             {error, einval}
     end.
+
+opened(Fs, Names) ->
+    Cells = atomics:new(2, [{signed, false}]),
+    #file_descriptor{module = ?MODULE, data = #{fs => Fs, names => Names, owner => self(), cells => Cells}}.
 
 %% Whether the mode list holds Mode, reading only its proper part, as the NIF reads it.
 has(Mode, [Mode | _]) -> true;
@@ -83,6 +85,12 @@ on_open(#file_descriptor{module = ?MODULE, data = #{owner := Owner, cells := Cel
         {Owner, _} -> {error, einval};
         _ -> error(not_on_controlling_process)
     end.
+
+%% The entries of the directory Fd holds open, as erx_erofs:dirents/2 answers them,
+%% for a native program's listing (prim_file:erx_dirents/1).
+-spec dirents(#file_descriptor{}) -> {ok, [{{byte(), 0, non_neg_integer()}, byte(), binary()}]} | {error, posix()}.
+dirents(Fd) ->
+    on_open(Fd, fun(#{fs := Fs, names := Names}) -> erx_erofs:dirents(Fs, Names) end).
 
 %% A second close answers einval.
 -spec close(#file_descriptor{}) -> ok | {error, posix()}.

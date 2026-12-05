@@ -371,13 +371,22 @@ read_lines(Fd, Lines) ->
 open_file_refusals_test() ->
     Fs = mount("compact"),
     ?assertEqual({error, eisdir}, erx_erofs_file:open(Fs, [<<"a">>], [read])),
-    ?assertEqual({error, enotsup}, erx_erofs_file:open(Fs, [<<"a">>], [read, directory])),
     ?assertEqual({error, enotdir}, erx_erofs_file:open(Fs, [<<"small">>], [read, directory])),
     ?assertEqual({error, enoent}, erx_erofs_file:open(Fs, [<<"nope">>], [read])),
     ?assertEqual({error, enotdir}, erx_erofs_file:open(Fs, [<<"small">>, <<"x">>], [read])),
     #file_info{type = symlink, access = undefined} = erx_erofs:file_info(Fs, [<<"to-small">>]),
     #file_info{type = directory, access = read, mode = Mode} = erx_erofs:file_info(Fs, [<<"a">>]),
     ?assertEqual(8#040000, Mode band 8#170000).
+
+%% A directory opened with `directory` opens as the release's does: a read answers
+%% eisdir, and dirents/1 lists the reader's entries, each with its inode as the qid's path.
+a_directory_opens_and_lists_test() ->
+    Fs = mount("compact"),
+    {ok, Fd} = erx_erofs_file:open(Fs, [<<"a">>], [read, directory]),
+    ?assertEqual({error, eisdir}, file:read(Fd, 1)),
+    {ok, Entries} = erx_erofs:read_dir(Fs, [<<"a">>]),
+    ?assertEqual({ok, [{{16#80, 0, Nid}, 4, Name} || {Name, Nid, directory} <- Entries]}, erx_erofs_file:dirents(Fd)),
+    ok = file:close(Fd).
 
 %% The hash check ------------------------------------------------------------------
 

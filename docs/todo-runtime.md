@@ -796,8 +796,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   a native root with these release files. `liberx/backend/core/boot_manifest.c` is the reader to link, and
   `Erx::Release.differences` the comparison `test/integration/runtime_release_test.rb` runs over two hosted packs
   until then.
-* [Low] runtime, EROFS mounts: `erx_erofs_file` opens no directory (`[directory]` answers `enotsup`) and
-  exports no `copy/3` or `ipread_s32bu_p32bu/3`, so `file:copy/3` from an image's open file and
+* [Low] runtime, EROFS mounts: `erx_erofs_file` exports no `copy/3` or `ipread_s32bu_p32bu/3`, so `file:copy/3` from an image's open file and
   `disk_log`'s positioned reads of one fail; `set_cwd` on an image checks no search bit; every image
   reports device 0, so two images' files can share a device and inode pair; and `erx_ns` monitors no
   image's window, so a window pid the runtime later gives another process would receive the image's

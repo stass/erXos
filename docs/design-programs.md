@@ -1210,15 +1210,22 @@ a provider's entry whose name is such a mount point, which hides it, and
 asks the provider again from the dropped entry's offset while a page
 holds no other entry, at most once more for each such mount point. Once
 the provider answers its end, the handler answers an entry of kind
-directory for each mount point, with the qid its grant's root was
-admitted with, at the offsets `2^62` + 1 to `2^62` + k, which no
+directory for each mount point, with the qid a `stat` of the mount
+point over the program's table answers, its inode the qid's path, so
+an entry's `d_ino` is the `st_ino` the program's `stat` gives, and 0
+where that stat gives none; the handler asks those stats only once
+a page reaches the mount entries. They lie at the offsets `2^62` + 1 to `2^62` + k, which no
 provider gives: a provider's entry at an offset of `2^62` or more is
 `eoverflow`, and so is one past `OFF_MAX`, which leaves the listing there.
 A position from `2^62` up is answered from the mount points after it and
 asks no provider, so the description keeps no state of its own for a
 listing. A directory of the empty root has no provider, so its listing is
 only those entries, the names leading to the mount points below it, as
-the empty root's rule says.
+the empty root's rule says. A directory of the release or of an EROFS
+image has no server: the handler reads it whole, as the release's and
+the image reader's listings give it, without `.` and `..`, and answers
+each page as a server would, entry i at the offset i, each its qid,
+whose path is the inode a `stat` gives, and its type.
 
 **Files passed on.** A **pass** is the handler's alone: an open file
 passes to a program as an open of its own in the receiver's table that

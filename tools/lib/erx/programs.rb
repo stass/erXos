@@ -91,8 +91,9 @@ module Erx
 #   ends with 0.
 # * dirio runs test/guest/programs/dirio.c within /tmp and /tmp/dirio/m: it lists
 #   /tmp/dirio, whose m the mount point hides and lists after the server's entries, seeks
-#   back with telldir and seekdir, lists again after rewinddir, and lists the empty root /,
-#   which holds only tmp, and it ends with 0.
+#   back with telldir and seekdir, lists again after rewinddir, lists the empty root /,
+#   which holds tmp, and lists /bin, the release's, which holds dirio; m lists with the
+#   inode a stat of it gives, not 0, and it ends with 0.
 # * spawn runs test/guest/programs/spawnio.c with the right to start commands: it starts
 #   itself by its absolute path, /bin/spawnio, with a file action that dup2s a pipe end, as
 #   a two-program pipeline, and as a child it kills, and waits for each; by posix_spawnp of
@@ -518,8 +519,8 @@ Case.new(name: 'dirio', seconds: 120, answer: '{dirio,{exited,0}}', expression: 
   (fun() ->
      _ = [file:make_dir(D) || D <- ["/tmp/dirio", "/tmp/dirio/sub", "/tmp/dirio/m"]],
      ok = file:write_file("/tmp/dirio/a", <<"a">>), ok = file:write_file("/tmp/dirio/b", <<"b">>),
-     Within = [{<<"/tmp">>, rw}, {<<"/tmp/dirio/m">>, ro}],
-     {ok, H, Monitor, []} = erx_prog_handler:start((#{handler_spec('dirio', argv: '[<<"dirio">>, <<"/tmp/dirio">>, <<"/">>, <<"tmp">>]')})\#{within => Within}),
+     Within = [{<<"/tmp">>, rw}, {<<"/tmp/dirio/m">>, ro}, {<<"/bin">>, ro}],
+     {ok, H, Monitor, []} = erx_prog_handler:start((#{handler_spec('dirio', argv: '[<<"dirio">>, <<"/tmp/dirio">>, <<"/">>, <<"tmp">>, <<"/bin">>, <<"dirio">>]')})\#{within => Within}),
      Status = receive {'DOWN', Monitor, process, H, Why} -> case Why of {shutdown, {program_exit, S}} -> S; _ -> {lost, Why} end after #{WAIT_MS} -> timeout end,
      {dirio, Status}
    end)().

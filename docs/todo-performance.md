@@ -99,6 +99,15 @@ of its run) are in the full list as it stood before it was grouped,
 * **[Low] liberx, a page per open file.** `erx_prog_file_openat` (`liberx/program/file.c`) takes each file object as its own run from `erx_prog_pages_take`, a page and two kernel calls per open and one per last close, as each pipe end is. Settled by 1,000 opens and closes of one file against a static pool of `ERX_PROG_FDS_MAX` objects.
 * **[Low] liberx, `erx_etf_check` with accept on maps with many or large keys.** `liberx/erx_etf.c` hashes every leaf in a map key with BLAKE3 and each container element with one more call, then heapsorts the key digests; a string key of n bytes costs 2n + 3 hashes. Measure bytes per second with and without accept over maps of 10, 1,000 and 100,000 small keys and over long-string and deep-tuple keys. Fixes: a byte's digest from a table of 256, one pass over a key whose canonical form equals its encoding, or a cheaper keyed hash.
 
+* **[Low] programs, a directory listing's extra work** (`erx_file_description`,
+  `prim_file:erx_open_at/5`): every open computes the mount points below the file it opened
+  (`erx_below/2`, a scan of the program's table) though only a readdir reads them; each page of a
+  release or EROFS directory reads the whole directory again (`prim_file:erx_dirents/1`, on the
+  release one entry lookup per name); and each page that reaches the mount entries asks a `stat` of
+  every mount point from its first on, one round trip each. Settled by counting table scans, directory
+  reads and stats while a program lists `/bin` and a 1,000-entry EROFS directory with 4 KiB buffers, and
+  timing `open` of a regular file with and without the scan on the 1-CPU QEMU virt cell under HVF.
+
 ## ERTS and the runtime
 * **[Low] crypto, SAE builds P-256 on every call.** `otp/lib/crypto/c_src/sae.c` makes the group with `EC_GROUP_new_by_curve_name`, reads its curve, and in the map recomputes Z and 1/a, on each of `sae_pt/3`, `sae_commit/5` and `sae_key/5`. Settled by timing 10,000 `sae_key/5` calls on the Raspberry Pi 4 with the group made once against made per call; a difference under a few percent of the call leaves it as is.
 * **[Low] runtime, workers share seat 0 with normal scheduler 1.** Every worker of a group sits at its run's first CPU ([design-runtime.md](design-runtime.md#cpus-and-threads), "Seats"), so a dirty I/O NIF that computes for long, or a busy async or aux thread, takes turns with normal scheduler 1 there at the base level while the run's other CPUs may idle. Settle it with a `tools/erx bench` workload of CPU-bound dirty I/O NIF calls beside a CPU-bound process on scheduler 1, in the system domain's four-CPU run on the Raspberry Pi 4, measuring scheduler 1's reductions per second against an idle run. Fixes on the table: workers seated from the run's last CPU backwards, or dirty I/O schedulers made executors of a pool of their own.

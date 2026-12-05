@@ -4,8 +4,9 @@
 %% EUnit cases of a native program's listing pages (erx_prog_listing,
 %% docs/design-programs.md, "Listing a directory"): a provider's page less the
 %% names of the mount points below the directory, then the mount points at
-%% 2^62 + 1 on, as 9P2000.L packs a readdir's entries. test/host/erx_prog_handler_test.rb
-%% runs them.
+%% 2^62 + 1 on, each with its qid, as 9P2000.L packs a readdir's entries; and a
+%% directory read whole, the release's or an image's, paged as a server pages it.
+%% test/host/erx_prog_handler_test.rb runs them.
 -module(erx_prog_listing_tests).
 -include_lib("eunit/include/eunit.hrl").
 
@@ -13,6 +14,7 @@
 -define(DIR, 4).
 -define(REG, 8).
 -define(COUNT, 4096).
+-define(QID(Path), {16#80, 0, Path}).
 
 entry(Name, Offset) -> {{0, 0, Offset + 100}, Offset, ?REG, Name}.
 
@@ -32,27 +34,54 @@ a_mount_point_hides_the_providers_entry_test() ->
                                           [<<"m">>]),
     ?assertEqual({[{<<"a">>, 1, ?REG}, {<<"b">>, 3, ?REG}], 3}, page(Step)).
 
-%% The provider's end is followed by each mount point, a directory, at 2^62 + i.
+%% The provider's end is followed by the mount points, from the first; then each is
+%% a directory at 2^62 + i.
 the_providers_end_lists_the_mount_points_test() ->
-    Step = erx_prog_listing:provider_page([], 1, ?COUNT, [<<"m">>, <<"n">>]),
-    ?assertEqual({[{<<"m">>, ?BASE + 1, ?DIR}, {<<"n">>, ?BASE + 2, ?DIR}], ?BASE + 2}, page(Step)),
+    ?assertEqual({mounts, 1}, erx_prog_listing:provider_page([], 1, ?COUNT, [<<"m">>, <<"n">>])),
+    ?assertEqual({[{<<"m">>, ?BASE + 1, ?DIR}, {<<"n">>, ?BASE + 2, ?DIR}], ?BASE + 2},
+                 page(erx_prog_listing:mount_page(1, ?COUNT, [{<<"m">>, ?QID(7)}, {<<"n">>, ?QID(8)}]))),
     ?assertEqual(eof, erx_prog_listing:provider_page([], 1, ?COUNT, [])).
 
 %% A position from 2^62 up asks no provider: it answers the mount points after it,
 %% and the end after the last.
 a_position_past_the_provider_asks_none_test() ->
     ?assertEqual({ask, 7}, erx_prog_listing:start(7, ?COUNT, {true, [<<"m">>]})),
+    ?assertEqual({mounts, 2}, erx_prog_listing:start(?BASE + 1, ?COUNT, {true, [<<"m">>, <<"n">>]})),
     ?assertEqual({[{<<"n">>, ?BASE + 2, ?DIR}], ?BASE + 2},
-                 page(erx_prog_listing:start(?BASE + 1, ?COUNT, {true, [<<"m">>, <<"n">>]}))),
+                 page(erx_prog_listing:mount_page(2, ?COUNT, [{<<"n">>, ?QID(8)}]))),
     ?assertEqual(eof, erx_prog_listing:start(?BASE + 2, ?COUNT, {true, [<<"m">>, <<"n">>]})).
 
 %% A directory of the empty root has no provider: its listing is only the names
 %% below it, and the end.
 the_empty_root_lists_only_the_names_below_it_test() ->
-    ?assertEqual({[{<<"data">>, ?BASE + 1, ?DIR}], ?BASE + 1},
-                 page(erx_prog_listing:start(0, ?COUNT, {false, [<<"data">>]}))),
+    ?assertEqual({mounts, 1}, erx_prog_listing:start(0, ?COUNT, {false, [<<"data">>]})),
     ?assertEqual(eof, erx_prog_listing:start(?BASE + 1, ?COUNT, {false, [<<"data">>]})),
     ?assertEqual(eof, erx_prog_listing:start(0, ?COUNT, {false, []})).
+
+%% A mount entry carries the qid the description found for its mount point, so its
+%% d_ino is the mount point's st_ino, not 0.
+a_mount_entry_carries_its_qid_test() ->
+    {page, Bytes, _} = erx_prog_listing:mount_page(1, ?COUNT, [{<<"m">>, ?QID(4242)}]),
+    ?assertMatch(<<16#80, 0:32/little, 4242:64/little, _/binary>>, Bytes).
+
+%% A directory read whole pages as a server answers: entry i at the offset i, those
+%% after the offset asked that fit, none past the last; paging from each page's last
+%% offset visits every entry once, in order.
+a_whole_directory_pages_as_a_server_test() ->
+    Whole = [{?QID(I), ?REG, iolist_to_binary(io_lib:format("entry-~3..0b", [I]))} || I <- lists:seq(1, 40)],
+    ?assertEqual([{?QID(1), 1, ?REG, <<"entry-001">>}, {?QID(2), 2, ?REG, <<"entry-002">>}],
+                 erx_prog_listing:local_page(Whole, 0, 2 * (24 + 9))),
+    ?assertEqual([{?QID(40), 40, ?REG, <<"entry-040">>}], erx_prog_listing:local_page(Whole, 39, ?COUNT)),
+    ?assertEqual([], erx_prog_listing:local_page(Whole, 40, ?COUNT)),
+    ?assertEqual([], erx_prog_listing:local_page(Whole, ?BASE - 1, ?COUNT)),
+    ?assertEqual([{Qid, I, Type, Name} || {I, {Qid, Type, Name}} <- lists:enumerate(Whole)],
+                 walked(Whole, 0, 100)).
+
+walked(Whole, Offset, Count) ->
+    case erx_prog_listing:local_page(Whole, Offset, Count) of
+        [] -> [];
+        Page -> Page ++ walked(Whole, element(2, lists:last(Page)), Count)
+    end.
 
 %% A page whose every entry is hidden is no end: the provider is asked again from its
 %% last offset, at most once more for each mount point.
@@ -74,11 +103,12 @@ a_bad_name_is_eio_test() ->
 %% Mount entries fill the page while they fit, and the position moves to the last one
 %% that did, so the next page starts with the first that did not.
 mount_entries_fill_the_page_test() ->
-    Names = [binary:copy(<<"x">>, 255), binary:copy(<<"y">>, 255)],
-    {[{_, Offset, ?DIR}], Last} = page(erx_prog_listing:start(?BASE, erx_prog_listing:entry_max(), {true, Names})),
+    Named = [{binary:copy(<<"x">>, 255), ?QID(1)}, {binary:copy(<<"y">>, 255), ?QID(2)}],
+    {[{_, Offset, ?DIR}], Last} = page(erx_prog_listing:mount_page(1, erx_prog_listing:entry_max(), Named)),
     ?assertEqual({?BASE + 1, ?BASE + 1}, {Offset, Last}),
+    ?assertEqual({mounts, 2}, erx_prog_listing:start(Last, ?COUNT, {true, [Name || {Name, _} <- Named]})),
     ?assertMatch({[{<<"y", _/binary>>, _, ?DIR}], _},
-                 page(erx_prog_listing:start(Last, erx_prog_listing:entry_max(), {true, Names}))).
+                 page(erx_prog_listing:mount_page(2, erx_prog_listing:entry_max(), tl(Named)))).
 
 %% An entry packs as 9P2000.L packs it: 24 bytes and its name.
 an_entry_packs_in_24_bytes_and_its_name_test() ->

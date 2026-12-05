@@ -35,6 +35,18 @@ class ErxProgPathCallsTest < Minitest::Test
   # file with an execute bit runs through any entry: access(2) must catch it.
   RUNS = '    Rights =:= rx andalso executable(Mode).'
   RUNS_ANYWHERE = '    _ = Rights, executable(Mode).'
+  LISTING = 'erlang/apps/erx/src/erx_prog_listing.erl'
+  # The listing of a directory read whole, the release's or an image's, and of a mount
+  # point's qid, each with a seeded fault the image case must catch: a page that skips
+  # the entry after its offset, a page whose offsets run one ahead, and a mount entry
+  # whose qid path is 0, as when the table held no qid for it.
+  LISTING_FAULTS = {
+    'a skipped entry' => [LISTING, 'lists:nthtail(min(Offset, length(Entries)), Entries)',
+                          'lists:nthtail(min(Offset + 1, length(Entries)), Entries)'],
+    'a wrong next offset' => [LISTING, 'lists:enumerate(Offset + 1, After)', 'lists:enumerate(Offset + 2, After)'],
+    'a mount qid of 0' => [DESCRIPTION, '{Name, {?ERX_P9_QTDIR, 0, inode(', '{Name, {?ERX_P9_QTDIR, 0, 0 * inode(']
+  }.freeze
+  IMAGE_CASE = 'an_image_directory_lists_as_its_reader_does_test'
 
   def test_the_cases_pass
     output, status = eunit(File.read(File.join(ROOT, PRIM_FILE)))
@@ -53,21 +65,36 @@ class ErxProgPathCallsTest < Minitest::Test
   def test_x_ok_through_an_entry_without_rx_is_caught
     remote = File.read(File.join(ROOT, ErlangBuild::FILE_REMOTE))
     assert_equal 1, remote.scan(RUNS).size, 'the X_OK rule not found once'
-    output, status = eunit(File.read(File.join(ROOT, PRIM_FILE)), remote: remote.sub(RUNS) { RUNS_ANYWHERE })
+    output, status = eunit(File.read(File.join(ROOT, PRIM_FILE)), ErlangBuild::FILE_REMOTE => remote.sub(RUNS) { RUNS_ANYWHERE })
     refute status.success?, "the cases passed\n#{output}"
     assert_match(/access_answers_as_freebsd_test[^\n]*\*failed\*\n(?:(?!\*failed\*).)*?\*\*error:\{assert/m, output)
   end
 
+  LISTING_FAULTS.each do |fault, (path, sound, seeded)|
+    define_method("test_#{fault.tr(' ', '_')}_is_caught") do
+      text = File.read(File.join(ROOT, path))
+      assert_equal 1, text.scan(sound).size, "#{fault}: the sound text not found once"
+      output, status = eunit(File.read(File.join(ROOT, PRIM_FILE)), path => text.sub(sound) { seeded })
+      refute status.success?, "#{fault}: the cases passed\n#{output}"
+      assert_match(/#{IMAGE_CASE}[^\n]*\*failed\*\n(?:(?!\*failed\*).)*?\*\*error:\{assert/m, output, fault)
+    end
+  end
+
   private
 
-  def eunit(prim_file, remote: File.read(File.join(ROOT, ErlangBuild::FILE_REMOTE)))
+  # Runs the cases with erXos's prim_file as prim_file, and Seeded, a module's path to
+  # the text compiled in its place; the 9P client's text takes the stand-in fid.
+  def eunit(prim_file, seeded = {})
     Dir.mktmpdir('erx-prog-path-calls-test') do |work|
-      description = File.read(File.join(ROOT, DESCRIPTION)).gsub('prim_file:', "#{UNDER_TEST}:")
+      remote = seeded.fetch(ErlangBuild::FILE_REMOTE) { File.read(File.join(ROOT, ErlangBuild::FILE_REMOTE)) }
+      description = seeded.fetch(DESCRIPTION) { File.read(File.join(ROOT, DESCRIPTION)) }.gsub('prim_file:', "#{UNDER_TEST}:")
       ErlangBuild.compile(work, applications: %w[erx erx_files], tests: TESTS,
-                                replaced: { ErlangBuild::FILE_REMOTE => ErlangBuild.stand_in_fid(remote), DESCRIPTION => description },
+                                replaced: seeded.merge(ErlangBuild::FILE_REMOTE => ErlangBuild.stand_in_fid(remote),
+                                                       DESCRIPTION => description),
                                 includes: %w[otp/lib/kernel/include])
       compile_under_test(work, prim_file)
-      ErlangBuild.capture_eunit('gtimeout', '-k', '10', RUN_DEADLINE.to_s, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
+      ErlangBuild.capture_eunit({ 'ERX_EROFS_FIXTURES' => File.join(ROOT, 'test/fixtures/erofs') },
+                                'gtimeout', '-k', '10', RUN_DEADLINE.to_s, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
                                 '-eval', ErlangBuild.eunit_eval('erx_prog_path_calls_tests'), chdir: work, stdin_data: '')
     end
   end

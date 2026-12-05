@@ -121,6 +121,34 @@ unpacked(<<_:13/binary, Offset:64/little, Type:8, Length:16/little, Name:Length/
 unpacked(<<>>) ->
     [].
 
+%% Every entry of the description's listing from its position on, as {Name, Offset,
+%% Type, Ino}, Ino its qid's path, in pages of Count bytes until the end's empty page.
+paged(D, Count) ->
+    ok = erx_file_description:readdir(D, 2, Count),
+    receive
+        {erx_file_done, 2, eof} -> [];
+        {erx_file_done, 2, {ok, Bytes}} -> with_inodes(Bytes) ++ paged(D, Count)
+    after ?REPLY_BOUND -> error(no_page)
+    end.
+
+with_inodes(<<_:8, _:32, Ino:64/little, Offset:64/little, Type:8, Length:16/little, Name:Length/binary,
+              Rest/binary>>) ->
+    [{Name, Offset, Type, Ino} | with_inodes(Rest)];
+with_inodes(<<>>) ->
+    [].
+
+%% The inode a program's stat of Path answers, its st_ino.
+inode_at(Path, Table) ->
+    {ok, #file_info{inode = Inode}} = at({stat, Path, follow}, Table),
+    Inode.
+
+%% The compact fixture image of erx_erofs_tests, mounted over its bytes.
+image() ->
+    {ok, Bytes} = file:read_file(filename:join(os:getenv("ERX_EROFS_FIXTURES"), "compact.img")),
+    Source = fun(First, Count) -> {ok, [binary:part(Bytes, Block * 4096, 4096) || Block <- lists:seq(First, First + Count - 1)]} end,
+    {ok, Fs} = erx_erofs:mount_source(Source, fun(_) -> ok end),
+    Fs.
+
 %% Cases ------------------------------------------------------------------
 
 %% A program's listing (docs/design-programs.md, "Listing a directory"): a grant's
@@ -147,6 +175,42 @@ listing_shows_the_mount_points_below_a_directory_test() ->
                         receive {erx_file_done, 3, {ok, 0}} -> ok after ?REPLY_BOUND -> error(no_seek) end,
                         ?assertEqual([{<<"data">>, (1 bsl 62) + 1, 4}], listed(Root)),
                         ?assertEqual({error, eisdir}, opened(<<"/">>, 2, T))
+                end).
+
+%% A directory of an EROFS image (the compact fixture at /app) lists as its reader
+%% lists it: every entry once, in the image's order, entry i at the offset i, each a
+%% regular file whose qid path is the inode a stat of it answers, over pages of a few
+%% entries. A grant mounted at /app/many/m lists after them, at 2^62 + 1, with the
+%% inode a stat of the mount point answers, which is not 0.
+an_image_directory_lists_as_its_reader_does_test() ->
+    with_tables(fun(T0) ->
+                        [Other] = [P || #{point := [<<"other">>], provider := {grant, P, _}} <- T0],
+                        Fs = image(),
+                        T = [entry([<<"app">>], {erofs, Fs}, [], ro),
+                             entry([<<"app">>, <<"many">>, <<"m">>], {grant, Other, <<"tmp">>}, [], rw)],
+                        {ok, Names} = erx_erofs:list_dir(Fs, [<<"many">>]),
+                        %% A description that ends, as one resolving over another
+                        %% table may, fails this case alone.
+                        Trapping = process_flag(trap_exit, true),
+                        _ = erx_file_description:open(1, <<"/app/many">>, 16#10000, none, T, []),
+                        {ok, D} = receive
+                                      {erx_file_opened, 1, Answer} -> Answer;
+                                      {'EXIT', _, Why} -> {ended, Why}
+                                  after ?DOWN_BOUND -> no_open
+                                  end,
+                        process_flag(trap_exit, Trapping),
+                        Listed = paged(D, 512),
+                        ?assertEqual(length(Names) + 1, length(Listed)),
+                        {Image, [Mount]} = lists:split(length(Names), Listed),
+                        ?assertEqual([{Name, I, 8} || {I, Name} <- lists:enumerate(Names)],
+                                     [{Name, Offset, Type} || {Name, Offset, Type, _} <- Image]),
+                        ?assertEqual([inode_at(<<"/app/many/", Name/binary>>, T) || {Name, _, _, _} <- Image],
+                                     [Inode || {_, _, _, Inode} <- Image]),
+                        {<<"m">>, MountOffset, 4, MountInode} = Mount,
+                        ?assertEqual((1 bsl 62) + 1, MountOffset),
+                        ?assertNotEqual(0, MountInode),
+                        ?assertEqual(inode_at(<<"/app/many/m">>, T), MountInode),
+                        ?assertEqual([], paged(D, 512))
                 end).
 
 %% Erlang's change_mode carries the sticky bit to the server as a program's chmod does,

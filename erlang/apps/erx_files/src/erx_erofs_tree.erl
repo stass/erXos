@@ -95,7 +95,7 @@ entries(Dir, #tree{fs = Fs} = Tree) ->
         {error, _} = Error -> Error
     end.
 
-entry({Name, Nid, Type}, Tree) -> {qid(Type, Nid, Tree), dirent_type(Type), Name}.
+entry({Name, Nid, Type}, Tree) -> {qid(Type, Nid, Tree), erx_erofs:dirent_type(Type), Name}.
 
 %% ---------------------------------------------------------------------------
 %% The erx_fs callbacks
@@ -199,25 +199,7 @@ qid(Type, Nid, #tree{top = Top, base = Base}) ->
                Top -> Base;
                _ -> Base bor (Nid + 1)
            end,
-    {qid_type(Type), 0, Path}.
-
-qid_type(directory) -> ?ERX_P9_QTDIR;
-qid_type(symlink) -> ?ERX_P9_QTSYMLINK;
-qid_type(regular) -> 0;
-qid_type(char_device) -> 0;
-qid_type(block_device) -> 0;
-qid_type(fifo) -> 0;
-qid_type(socket) -> 0;
-qid_type(unknown) -> 0.
-
-dirent_type(directory) -> ?ERX_P9_DT_DIR;
-dirent_type(symlink) -> ?ERX_P9_DT_LNK;
-dirent_type(regular) -> ?ERX_P9_DT_REG;
-dirent_type(char_device) -> ?ERX_P9_DT_CHR;
-dirent_type(block_device) -> ?ERX_P9_DT_BLK;
-dirent_type(fifo) -> ?ERX_P9_DT_FIFO;
-dirent_type(socket) -> ?ERX_P9_DT_SOCK;
-dirent_type(unknown) -> ?ERX_P9_DT_UNKNOWN.
+    {erx_erofs:qid_type(Type), 0, Path}.
 
 %% What getattr shows: the inode's mode, owner, links, size and time, every time the
 %% image's modification time, as the format keeps no other.

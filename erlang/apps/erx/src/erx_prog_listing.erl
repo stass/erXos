@@ -26,25 +26,34 @@ each such page hides at least one; a provider that hides more is `eio`.
 Only the provider's empty page ends its part, so a `Count` below one entry
 of the largest shape, `entry_max/0`, is refused before any page is asked.
 
-A mount entry's qid is a directory's with version and path 0: the program's
-table holds no root qid for its entries, so no inode number is given
-(TODO.md).
+The release and an EROFS image have no server: the description reads such a
+directory whole and takes its pages as a server answers them (`local_page/3`),
+entry i at the offset i, so their listings take the same steps.
+
+A mount entry's qid is the one a stat of its mount point answers, whose path
+is the inode the program's `stat` gives as `st_ino`, so `d_ino` and `st_ino`
+agree; the description asks those stats only when the mount entries are
+reached (`{mounts, First}`), and gives a path of 0 where a stat answers no
+inode, as on the release and at a name of the empty root.
 """.
 
 -include("generated/erx_abi.hrl").
 
--export([entry_max/0, start/3, provider_page/4]).
+-export([entry_max/0, start/3, provider_page/4, local_page/3, mount_page/3]).
 -export_type([entry/0, step/0]).
 
 -define(MOUNT_BASE, (1 bsl 62)).
 
 %% A 9P2000.L readdir entry as erx_file_remote decodes it: its qid, the offset
 %% after it, its type and its name.
--type entry() :: {{byte(), non_neg_integer(), non_neg_integer()}, non_neg_integer(), byte(), binary()}.
+-type entry() :: {qid(), non_neg_integer(), byte(), binary()}.
+-type qid() :: {byte(), non_neg_integer(), non_neg_integer()}.
 %% What the description does next: ask the provider for a page from Offset, or
-%% answer the page's bytes and move the position, or answer the end, 0 bytes
-%% with the position where it was, or answer an error.
--type step() :: {ask, non_neg_integer()} | {page, binary(), non_neg_integer()} | eof | {error, eoverflow | eio}.
+%% find the qids of the mount points from the First on and take their page
+%% (mount_page/3), or answer the page's bytes and move the position, or answer
+%% the end, 0 bytes with the position where it was, or answer an error.
+-type step() :: {ask, non_neg_integer()} | {mounts, pos_integer()} | {page, binary(), non_neg_integer()}
+              | eof | {error, eoverflow | eio}.
 
 -doc "The bytes of one packed entry of the largest shape, a 255-byte name: the least `Count` a readdir takes.".
 -spec entry_max() -> pos_integer().
@@ -58,8 +67,8 @@ whether the directory has one (a directory of the empty root has none).
 -spec start(non_neg_integer(), pos_integer(), {boolean(), [binary()]}) -> step().
 start(Position, _Count, {true, _Below}) when Position < ?MOUNT_BASE ->
     {ask, Position};
-start(Position, Count, {_, Below}) ->
-    mounts(Position, Count, Below).
+start(Position, _Count, {_, Below}) ->
+    mounts(Position, Below).
 
 -doc """
 The step after the provider answered `Entries` to the `Asked`th request of
@@ -67,8 +76,8 @@ this page (1 for the first), for `Count` bytes, with `Below` the mount points
 directly below the directory.
 """.
 -spec provider_page([entry()], pos_integer(), pos_integer(), [binary()]) -> step().
-provider_page([], _Asked, Count, Below) ->
-    mounts(0, Count, Below);
+provider_page([], _Asked, _Count, Below) ->
+    mounts(0, Below);
 provider_page(Entries, Asked, Count, Below) ->
     case {lists:any(fun({_, Offset, _, _}) -> Offset >= ?MOUNT_BASE end, Entries),
           lists:all(fun({_, _, _, Name}) -> named(Name) end, Entries)} of
@@ -91,15 +100,42 @@ shown([], Entries, _Asked, _Count, _Below) ->
 shown(Kept, _Entries, _Asked, Count, _Below) ->
     packed(Kept, Count).
 
-%% The mount entries after Position, mount point i at 2^62 + i, as many as fit.
-mounts(Position, Count, Below) ->
+%% The mount entries after Position, from mount point First on, or the end.
+mounts(Position, Below) ->
     First = max(Position - ?MOUNT_BASE, 0) + 1,
-    Entries = [{{?ERX_P9_QTDIR, 0, 0}, ?MOUNT_BASE + I, ?ERX_P9_DT_DIR, Name}
-               || {I, Name} <- lists:enumerate(Below), I >= First],
-    case Entries of
-        [] -> eof;
-        _ -> packed(Entries, Count)
+    case First =< length(Below) of
+        true -> {mounts, First};
+        false -> eof
     end.
+
+-doc """
+The page of the mount entries from mount point `First` on, for `Count` bytes,
+with `Named` each such mount point's name and qid, in the order of `Below`:
+mount point i a directory at 2^62 + i, as many as fit.
+""".
+-spec mount_page(pos_integer(), pos_integer(), [{binary(), qid()}]) -> step().
+mount_page(First, Count, Named) ->
+    packed([{Qid, ?MOUNT_BASE + I, ?ERX_P9_DT_DIR, Name} || {I, {Name, Qid}} <- lists:enumerate(First, Named)], Count).
+
+-doc """
+The entries a server would answer a readdir from `Offset` for `Count` bytes,
+of a directory read whole as `Entries`, each its qid, its dirent type and its
+name: entry i (from 1) at the offset i, those after `Offset` that fit, and none
+past the last. The first after `Offset` is given even when it does not fit, so
+the page it makes is `eio` (packed/2), never an empty page that reads as the end.
+""".
+-spec local_page([{qid(), byte(), binary()}], non_neg_integer(), pos_integer()) -> [entry()].
+local_page(Entries, Offset, Count) ->
+    After = lists:nthtail(min(Offset, length(Entries)), Entries),
+    case [{Qid, I, Type, Name} || {I, {Qid, Type, Name}} <- lists:enumerate(Offset + 1, After)] of
+        [] -> [];
+        [{_, _, _, Name} = First | Rest] -> [First | fitting(Rest, Count - ?ERX_P9_DIRENT_FIXED - byte_size(Name))]
+    end.
+
+fitting([{_, _, _, Name} = Entry | Rest], Left) when ?ERX_P9_DIRENT_FIXED + byte_size(Name) =< Left ->
+    [Entry | fitting(Rest, Left - ?ERX_P9_DIRENT_FIXED - byte_size(Name))];
+fitting(_, _) ->
+    [].
 
 %% The entries that fit Count, in order, and the last one's offset; a first
 %% entry that does not fit is a provider's page larger than it was asked for.

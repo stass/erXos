@@ -120,7 +120,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `erx_path:cwd/1` refuses (a trailing `/`) is refused `einval`. An open that writes on a read-only
   grant, the release or an image answers `erofs` before it looks, where FreeBSD's `vn_open_vnode`
   answers a last link under `O_NOFOLLOW` `EMLINK` and a file under `O_DIRECTORY` `ENOTDIR` first; an
-  `O_DIRECTORY` open of an image's directory or of a top answers `enotsup`, and a plain read-only open
+  `O_DIRECTORY` open of a top answers `enotsup`, and a plain read-only open
   of a directory on the release `eisdir`, where FreeBSD opens it. No case of `prim_file:erx_open_at/5`
   runs on the host: its flag rules are reached by the programs suite alone. An `openat` relative to a
   directory a program opened with `O_DIRECTORY` answers `ENOTDIR` (`liberx/program/file.c`, `dirfd_check`),
@@ -498,13 +498,21 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Planned features
 
-* [Medium] native programs' listings (`erx_prog_listing`, [design-programs.md](design-programs.md),
-  "Listing a directory"): a mount entry, and a name of the empty root, carries the qid `{QTDIR, 0, 0}`,
-  so `d_ino` is 0, since a program's table holds no root qid for its entries; the design gives a mount
-  entry the qid its grant's root was admitted with, and leaves a name of the empty root that is no
-  mount point without one. Carry the admitted root qid in the table entry (`erx_ns`) and settle the
-  empty root's names. A directory of the release slice or of an EROFS image answers a program's
-  readdir `enotsup` (`erx_file_description`), so a program with the release at `/` cannot list it.
+* [Low] native programs' listings (`erx_file_description`, [design-programs.md](design-programs.md),
+  "Listing a directory"): an entry's `d_ino` is the `st_ino` a `stat` gives, and that is 0 for every
+  file of the release, which records no inode (`erx_fill_info`), for a name of the empty root that is
+  no mount point, and for a mount point whose grant has ended; a program that skips `d_ino` 0 as a
+  deleted entry, as FreeBSD's libc `readdir` does, misses them. Give the release's files and
+  directories, and the empty root's names, inode numbers that a `stat` and a listing both answer.
+* [Medium] native programs' listings (`erx_file_description`): each page of a release or EROFS
+  directory reads the whole directory again, so listing an untrusted image's directory of N entries
+  costs about N^2/100 entry decodes; and each page that reaches the mount entries stats every mount
+  point from its first on, with no deadline, so a pending or hung grant mounted below a directory
+  blocks its listing, and the description does not see its handler end meanwhile. Keep the entries
+  read once per open (the page shape is `erx_fs_node:listing/1`'s, which could move where both
+  applications reach it), stat only the mount entries that fit the page, and answer 0 for a pending
+  grant rather than waiting. A readdir of a regular file at a position of 2^62 or more answers the
+  end rather than `enotdir`.
 * [Low] login, user names ([design-login.md](design-login.md#operations)): move `erx_ident` into the `erx`
   application, its bound from `identifier_max`, so a front end's prompt checks a user name as the facet
   does; and bound the names of principals with a session template in the manifest check, since a

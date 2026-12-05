@@ -109,6 +109,7 @@ operations(Case, Fs, Reads, Path) ->
     Ops = [{walk, fun() -> erx_erofs:walk(Fs, Path) end},
            {info, fun() -> erx_erofs:read_file_info(Fs, Path) end},
            {list, fun() -> erx_erofs:list_dir(Fs, Path) end},
+           {dirents, fun() -> erx_erofs:dirents(Fs, Path) end},
            {read, fun() -> erx_erofs:read_file(Fs, Path) end},
            {link, fun() -> erx_erofs:read_link(Fs, Path) end},
            {pread, fun() -> erx_erofs:pread(Fs, Path, Offset, Length) end}],
@@ -132,11 +133,21 @@ shaped(walk, {Kinds, End}) ->
         andalso (End =:= ok orelse posix(End));
 shaped(info, {ok, #{type := T, size := S}}) -> lists:member(T, [regular, directory, symlink]) andalso S >= 0;
 shaped(list, {ok, Names}) -> lists:all(fun is_binary/1, Names);
+%% A program's listing (erx_prog_listing) packs each entry as given: a qid of the
+%% type's, a dirent type 9P2000.L names, and a name a directory may hold.
+shaped(dirents, {ok, Entries}) -> lists:all(fun dirent/1, Entries);
 shaped(read, {ok, Bytes}) -> is_binary(Bytes);
 shaped(link, {ok, Text}) -> is_binary(Text) andalso byte_size(Text) >= 1;
 shaped(pread, {ok, Bytes}) -> is_binary(Bytes);
 shaped(pread, eof) -> true;
 shaped(_, Result) -> posix(Result).
+
+dirent({{QType, 0, Nid}, Type, Name}) ->
+    lists:member({QType, Type}, [{16#80, 4}, {16#02, 10}, {0, 8}, {0, 2}, {0, 6}, {0, 1}, {0, 12}, {0, 0}])
+        andalso is_integer(Nid) andalso Nid >= 0 andalso byte_size(Name) >= 1 andalso byte_size(Name) =< 255
+        andalso binary:match(Name, [<<0>>, <<"/">>]) =:= nomatch;
+dirent(_) ->
+    false.
 
 posix({error, Posix}) -> lists:member(Posix, [eio, enotsup, enoent, enotdir, eisdir, einval, enametoolong]);
 posix(_) -> false.
