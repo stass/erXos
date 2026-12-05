@@ -106,6 +106,13 @@ erx_prog_sig_raise(int signo)
 		(void)erx_umtx_wait((uint64_t)(uintptr_t)&never, 0, ERX_WAIT_FOREVER);
 }
 
+void
+erx_prog_sig_report(int signo)
+{
+	if (erx_sig_valid(signo))
+		erx_prog_sig_raise(signo);
+}
+
 /* kill's and probe's replies hold no view into their frame: the requester keeps a copy. */
 static void
 reply_copy(const erx_prog_reply_t *reply, void *arg)

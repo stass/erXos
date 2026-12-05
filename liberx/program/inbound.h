@@ -81,6 +81,8 @@ void	erx_prog_slots_init(erx_prog_slots_t *slots);
  * ERX_PROFILE_SLOTS, changing nothing, when every worker slot is held.
  */
 unsigned erx_prog_slot_take(erx_prog_slots_t *slots, uint16_t request);
+/* Takes the event executor's slot to await the reply to request; false, changing nothing, while it is held. */
+bool	erx_prog_executor_slot_take(erx_prog_slots_t *slots, uint16_t request);
 /* Whether slot slot is held and holds its reply, in replies[slot]. */
 bool	erx_prog_slot_answered(const erx_prog_slots_t *slots, unsigned slot);
 /* Lets go of the held slot slot, answered or still awaiting, which is free again. */

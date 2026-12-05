@@ -14,8 +14,9 @@
  * closed list of calls that name no descriptor, and answers every other from the program
  * layer's descriptor table (liberx/program/fd.h): a program writes only to the descriptors
  * its session installed, and a descriptor the table does not hold is EBADF, never the
- * console. rt_sigaction is answered from the program's dispositions
- * (liberx/program/signal.h).
+ * console. rt_sigaction is answered from the program's dispositions and kill through its
+ * channel (liberx/program/signal.h), wait4 and waitid from its child table
+ * (liberx/program/wait.h), and getpid and getppid from its startup message.
  */
 
 #include <errno.h>
@@ -42,6 +43,7 @@
 #include "liberx/program/signal.h"
 #include "liberx/program/spawn.h"
 #include "liberx/program/program.h"
+#include "liberx/program/wait.h"
 
 /* The seam takes every write, so musl's console row is never reached from a program. */
 void
@@ -162,8 +164,6 @@ erx_fiasco_libc_fd(long n, const long args[6], long *result)
 	case SYS_nanosleep:
 	case SYS_set_tid_address:
 	case SYS_gettid:
-	case SYS_getpid:
-	case SYS_getppid:
 	case SYS_getuid:
 	case SYS_geteuid:
 	case SYS_getgid:
@@ -231,6 +231,21 @@ erx_fiasco_libc_fd(long n, const long args[6], long *result)
 	case SYS_ppoll:
 		*result = ppoll_call((struct pollfd *)args[0], (unsigned long)args[1], (const struct timespec *)args[2],
 		    args[3] != 0, (size_t)args[4]);
+		return (true);
+	case SYS_getpid:
+		*result = erx_prog_self()->pid;
+		return (true);
+	case SYS_getppid:
+		*result = erx_prog_self()->ppid;
+		return (true);
+	case SYS_kill:
+		*result = erx_prog_kill((int)args[0], (int)args[1]);
+		return (true);
+	case SYS_wait4:
+		*result = erx_prog_wait4((pid_t)args[0], (int *)args[1], (int)args[2], (struct rusage *)args[3]);
+		return (true);
+	case SYS_waitid:
+		*result = erx_prog_waitid((int)args[0], (id_t)args[1], (siginfo_t *)args[2], (int)args[3]);
 		return (true);
 	case SYS_rt_sigaction:
 		/* musl's switch hands the seam struct sigaction, not the kernel's layout (libc_start.h). */

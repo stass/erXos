@@ -49,6 +49,16 @@ erx_prog_slot_take(erx_prog_slots_t *slots, uint16_t request)
 }
 
 bool
+erx_prog_executor_slot_take(erx_prog_slots_t *slots, uint16_t request)
+{
+	if ((slots->held & (1u << ERX_PROG_EXECUTOR_SLOT)) != 0)
+		return (false);
+	slots->held |= (uint16_t)(1u << ERX_PROG_EXECUTOR_SLOT);
+	slots->busy[ERX_PROG_EXECUTOR_SLOT] = request;
+	return (true);
+}
+
+bool
 erx_prog_slot_answered(const erx_prog_slots_t *slots, unsigned slot)
 {
 	return ((slots->held & (1u << slot)) != 0 && slots->busy[slot] == ERX_PROFILE_NONE);

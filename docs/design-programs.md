@@ -976,7 +976,8 @@ A report of a child's state carries that child's count of state changes,
 number, since the channel delivers each once (P13).
 
 A program has at most its principal's `children` quota of children alive
-or not yet waited for, and at most 15 requests of its workers in flight to
+or not yet waited for, a quota that never passes `prog_children_max`
+(`abi/protocols/prog.txt`), the size of `liberx`'s child table, and at most 15 requests of its workers in flight to
 its handler, beside its event executor's one; a principal's sessions have
 at most its `programs` quota of programs alive at once, of which a quarter
 is kept for programs a shell starts

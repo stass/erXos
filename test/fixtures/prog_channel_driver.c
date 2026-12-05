@@ -45,6 +45,13 @@
  *   keep	while a requester's callback runs on its reply, the frame's
  *		buffer stays with its slot: the executor copies the next
  *		frames, another slot's reply among them, into other buffers
+ *   childwait	wait4 fails with ECHILD without children and returns 0
+ *		under WNOHANG while one runs; a blocked wait4 returns the
+ *		child and its status once its exit is recorded, after
+ *		{waited, Pid, N} on a worker slot is answered
+ *   reap	with SIGCHLD ignored, ended children are no wait's, and the
+ *		executor sends their {waited} on its own slot, one at a
+ *		time, each after the last one's reply
  * The driver plays the executor too, handing replies to
  * erx_prog_channel_frame.  Every case ends within its deadline: alarm stops
  * a driver whose send never returns.
@@ -60,6 +67,8 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include <signal.h>
+#include <sys/wait.h>
 
 #include <erx/prog_profile.h>
 
@@ -69,7 +78,9 @@
 #include "liberx/backend/api.h"
 #include "liberx/program/channel.h"
 #include "liberx/program/inbound.h"
+#include "liberx/program/program.h"
 #include "liberx/program/signal.h"
+#include "liberx/program/wait.h"
 
 #define DEADLINE_S	60
 #define HEADER		16	/* a frame record's header, as lane.h lays it out */
@@ -801,6 +812,134 @@ case_keep(void)
 	pthread_join(holder, NULL);
 }
 
+/* The program the child table's waits read: its own process group is 9. */
+const erx_prog_self_t *
+erx_prog_self(void)
+{
+	static const erx_prog_self_t self = { .pid = 9, .pgid = 9 };
+
+	return (&self);
+}
+
+/* Whether the session's lane holds a record; one that does is the case's failure. */
+static bool
+record_ready(void)
+{
+	erx_lane_part_t part;
+
+	return (erx_lane_take(&session, NULL, 0, &part) != ERX_LANE_EMPTY);
+}
+
+/* The executor's apply of {exit, N, Pid, {exited, Code}}. */
+static void
+exit_give(uint32_t pid, uint32_t count, uint8_t code)
+{
+	erx_prog_report_t report = { .which = ERX_PROG_REPORT_EXIT };
+
+	report.u.exit.process_id = pid;
+	report.u.exit.state_count = count;
+	report.u.exit.child_status.which = ERX_PROG_CHILD_STATUS_EXITED;
+	report.u.exit.child_status.u.exited.exit_code = code;
+	if (!erx_prog_child_report(&report))
+		fail("the child table refused an exit");
+}
+
+/* A wait4 made on a thread of its own: what it asked for and what it returned. */
+typedef struct waiter {
+	pthread_t	thread;
+	pid_t		pid;
+	int		status;
+	_Atomic long	result;
+	_Atomic bool	done;
+} waiter_t;
+
+static void *
+waiter_main(void *arg)
+{
+	waiter_t *const w = arg;
+
+	atomic_store(&w->result, erx_prog_wait4(w->pid, &w->status, 0, NULL));
+	atomic_store(&w->done, true);
+	return (NULL);
+}
+
+static void
+case_childwait(void)
+{
+	erx_prog_request_t request;
+	waiter_t w = { .pid = -1 };
+	int status = -1;
+	uint32_t slept;
+	uint8_t slot;
+
+	if (erx_prog_wait4(-1, &status, WNOHANG, NULL) != -ECHILD)
+		fail("a wait without children did not fail with ECHILD");
+	if (!erx_prog_child_started(5) || erx_prog_wait4(-1, &status, WNOHANG, NULL) != 0)
+		fail("a WNOHANG wait on a running child did not return 0");
+	if (erx_prog_wait4(-12, &status, WNOHANG, NULL) != -ECHILD || erx_prog_wait4(6, &status, WNOHANG, NULL) != -ECHILD)
+		fail("a wait for another group or an unknown pid did not fail with ECHILD");
+	slept = atomic_load(&sleeps);
+	if (pthread_create(&w.thread, NULL, waiter_main, &w) != 0)
+		fail("pthread_create");
+	for (unsigned tries = 0; atomic_load(&sleeps) == slept; tries++) {
+		if (tries == 50000)
+			fail("the wait never slept");
+		pause_briefly();
+	}
+	if (atomic_load(&w.done))
+		fail("wait returned while its child ran");
+	exit_give(5, 1, 7);
+	request = request_read(&slot);
+	if (request.which != ERX_PROG_REQUEST_WAITED || request.u.waited.process_id != 5 ||
+	    request.u.waited.state_count != 1 || slot == ERX_PROG_EXECUTOR_SLOT)
+		fail("the wait did not send {waited, 5, 1} on a worker slot");
+	if (!reply_give(slot, NULL))
+		fail("the waited reply was refused");
+	pthread_join(w.thread, NULL);
+	if (atomic_load(&w.result) != 5 || !WIFEXITED(w.status) || WEXITSTATUS(w.status) != 7)
+		fail("wait did not return the child and its exit status");
+	if (erx_prog_wait4(-1, &status, WNOHANG, NULL) != -ECHILD)
+		fail("a waited child was still in the table");
+}
+
+static void
+case_reap(void)
+{
+	const struct sigaction ignore = { .sa_handler = SIG_IGN };
+	erx_prog_request_t request;
+	int status;
+	uint8_t slot;
+
+	if (erx_prog_sigaction(ERX_SIGCHLD, &ignore, NULL) != 0)
+		fail("sigaction");
+	if (!erx_prog_child_started(5) || !erx_prog_child_started(6))
+		fail("the child table refused a start");
+	exit_give(5, 1, 0);
+	exit_give(6, 2, 0);
+	if (erx_prog_wait4(5, &status, WNOHANG, NULL) != -ECHILD)
+		fail("a wait saw a child that liberx reaps");
+	erx_prog_child_reap_flush();
+	request = request_read(&slot);
+	if (request.which != ERX_PROG_REQUEST_WAITED || request.u.waited.process_id != 5 ||
+	    request.u.waited.state_count != 1 || slot != ERX_PROG_EXECUTOR_SLOT)
+		fail("the reap did not send {waited, 5, 1} on the executor's slot");
+	/* One reap at a time: the next waits for the slot's reply. */
+	erx_prog_child_reap_flush();
+	if (record_ready())
+		fail("a second reap went before the first was answered");
+	if (!reply_give(ERX_PROG_EXECUTOR_SLOT, NULL))
+		fail("the reap's reply was refused");
+	erx_prog_child_reap_flush();
+	request = request_read(&slot);
+	if (request.u.waited.process_id != 6 || request.u.waited.state_count != 2 || slot != ERX_PROG_EXECUTOR_SLOT)
+		fail("the second reap did not follow the first's reply");
+	if (!reply_give(ERX_PROG_EXECUTOR_SLOT, NULL))
+		fail("the second reap's reply was refused");
+	erx_prog_child_reap_flush();
+	if (record_ready() || erx_prog_wait4(-1, &status, WNOHANG, NULL) != -ECHILD)
+		fail("a reaped child stayed, or a reap went twice");
+}
+
 int
 main(int argc, char **argv)
 {
@@ -811,7 +950,7 @@ main(int argc, char **argv)
 		{ "whole", case_whole }, { "first", case_first }, { "wait", case_wait }, { "waiters", case_waiters },
 		{ "cut", case_cut }, { "two", case_two }, { "large", case_large }, { "kill", case_kill },
 		{ "probe", case_probe }, { "local", case_local }, { "slots", case_slots },
-		{ "keep", case_keep },
+		{ "keep", case_keep }, { "childwait", case_childwait }, { "reap", case_reap },
 	};
 	const uint64_t bytes = erx_lane_side_bytes(ERX_PROGRAM_LANE);
 

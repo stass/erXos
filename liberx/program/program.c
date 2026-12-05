@@ -45,6 +45,7 @@
 #include "liberx/program/pipe.h"
 #include "liberx/program/program.h"
 #include "liberx/program/signal.h"
+#include "liberx/program/wait.h"
 #include "liberx/pthread_executor.h"
 
 int	main(int, char **, char **);
@@ -190,7 +191,9 @@ message_close(void)
 
 /*
  * A later frame is whole: reads it through the channel, which puts a reply in its slot,
- * and applies a report to the ends it names (pipe.h), or stops the program.
+ * and applies a report: a child's exit to the child table (wait.h), a signal by its
+ * disposition (signal.h), and the rest to the ends they name (pipe.h). A frame the
+ * profile or the child table refuses stops the program.
  */
 static void
 later_apply(void)
@@ -199,8 +202,20 @@ later_apply(void)
 
 	if (!erx_prog_channel_frame(record_len, later_scratch, later_scratch_len, &got))
 		stop(ERX_PROG_STATUS_REFUSED);
-	if (got.frame == ERX_PROG_FRAME_REPORT)
+	if (got.frame != ERX_PROG_FRAME_REPORT)
+		return;
+	switch (got.u.report.which) {
+	case ERX_PROG_REPORT_EXIT:
+		if (!erx_prog_child_report(&got.u.report))
+			stop(ERX_PROG_STATUS_REFUSED);
+		break;
+	case ERX_PROG_REPORT_SIGNAL:
+		erx_prog_sig_report(got.u.report.u.signal.signal);
+		break;
+	default:
 		erx_pipe_report(&got.u.report);
+		break;
+	}
 }
 
 /* A record opened: what its header admits decides where its body goes. */
@@ -276,6 +291,7 @@ executor_main(void *unused)
 		if (got == ERX_LANE_EMPTY)
 			got = lane_take(erx_lane_take_armed, &part);
 		if (got == ERX_LANE_EMPTY) {
+			erx_prog_child_reap_flush();
 			if (labels_take() <= 0)
 				(void)erx_park(group_epoch, own_epoch, ERX_WAIT_FOREVER);
 			continue;

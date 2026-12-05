@@ -130,6 +130,10 @@ limit off_max u64 0x7fffffffffffffff
 limit prog_args_max u32 131072
 limit prog_path_max u32 4096
 limit prog_fds_max u32 1024
+# The most children a program has alive or not yet waited for: the handler's
+# children quota never passes it, and liberx's child table holds that many
+# (docs/design-programs.md, "The program protocol").
+limit prog_children_max u32 64
 limit prog_data_slots_max u32 16
 # Each slot of a program's data area, in bytes: the session sizes the area
 # and the program maps it as data_slots of these.

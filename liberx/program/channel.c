@@ -184,24 +184,19 @@ reply_wait(unsigned slot)
 	}
 }
 
-int
-erx_prog_channel_request(uint16_t request, const uint8_t *value, size_t len,
-    erx_prog_reply_fn_t *fn, void *arg)
+/*
+ * The request's frame as two pieces, its envelope in envelope and its value:
+ * {Tag, Version, Slot, Value}, the value's own version byte giving way to the envelope's.
+ */
+static void
+request_iov(unsigned slot, const uint8_t *value, size_t len, uint8_t envelope[ENVELOPE_MAX],
+    erx_lane_iov_t iov[2])
 {
 	const erx_profile_frame_t *const frame = &erx_prog_profile.frames[ERX_PROG_FRAME_REQUEST];
-	uint8_t envelope[ENVELOPE_MAX];
-	erx_lane_iov_t iov[2];
 	erx_etf_writer_t writer;
 	size_t envelope_len;
-	unsigned slot;
-	int status;
 
-	(void)pthread_mutex_lock(&lock);
-	slot = slot_take(request);
-	(void)pthread_mutex_unlock(&lock);
-
-	/* {Tag, Version, Slot, Value}: the value's own version byte gives way to the envelope's. */
-	erx_etf_writer_init(&writer, envelope, sizeof(envelope));
+	erx_etf_writer_init(&writer, envelope, ENVELOPE_MAX);
 	erx_etf_put_tuple(&writer, 4);
 	erx_etf_put_atom(&writer, frame->tag, strlen(frame->tag));
 	erx_etf_put_integer(&writer, (int64_t)erx_prog_profile.version);
@@ -210,6 +205,22 @@ erx_prog_channel_request(uint16_t request, const uint8_t *value, size_t len,
 		envelope_len = 0;	/* not reached: ENVELOPE_MAX holds it */
 	iov[0] = (erx_lane_iov_t){ .base = envelope, .len = envelope_len };
 	iov[1] = (erx_lane_iov_t){ .base = value + 1, .len = len - 1 };
+}
+
+int
+erx_prog_channel_request(
+uint16_t request, const uint8_t *value, size_t len,
+    erx_prog_reply_fn_t *fn, void *arg)
+{
+	uint8_t envelope[ENVELOPE_MAX];
+	erx_lane_iov_t iov[2];
+	unsigned slot;
+	int status;
+
+	(void)pthread_mutex_lock(&lock);
+	slot = slot_take(request);
+	(void)pthread_mutex_unlock(&lock);
+	request_iov(slot, value, len, envelope, iov);
 	status = erx_prog_channel_send(iov, 2);
 
 	(void)pthread_mutex_lock(&lock);
@@ -224,6 +235,57 @@ erx_prog_channel_request(uint16_t request, const uint8_t *value, size_t len,
 	erx_prog_waitq_wake(&slot_waiters);
 	(void)pthread_mutex_unlock(&lock);
 	return (status);
+}
+
+int
+erx_prog_channel_executor_request(uint16_t request, const uint8_t *value, size_t len)
+{
+	const unsigned slot = ERX_PROG_EXECUTOR_SLOT;
+	uint8_t envelope[ENVELOPE_MAX];
+	erx_lane_iov_t iov[2];
+	const erx_lane_item_t item = { .iov = iov, .iovcnt = 2, .kind = ERX_REC_FRAME, .whole = true };
+	erx_lane_put_status_t status;
+	erx_lane_put_t put;
+
+	request_iov(slot, value, len, envelope, iov);
+	(void)pthread_mutex_lock(&lock);
+	if (!erx_prog_executor_slot_take(&slots, request)) {
+		(void)pthread_mutex_unlock(&lock);
+		return (ERX_EWOULDBLOCK);
+	}
+	status = erx_lane_put(&outbound, &item, &put);
+	if (status == ERX_LANE_PUT_SHORT)
+		status = erx_lane_put_armed(&outbound, &item, &put);
+	/* The slot awaits a reply only to a frame that went. */
+	if (status != ERX_LANE_PUT_DONE)
+		erx_prog_slot_release(&slots, slot);
+	(void)pthread_mutex_unlock(&lock);
+	switch (status) {
+	case ERX_LANE_PUT_DONE:
+		if (put.ring)
+			(void)erx_irq_trigger(doorbell);
+		return (ERX_OK);
+	case ERX_LANE_PUT_SHORT:
+		return (ERX_EWOULDBLOCK);
+	case ERX_LANE_PUT_REFUSED:
+		return (ERX_ERANGE);
+	case ERX_LANE_PUT_MALFORMED:
+		break;
+	}
+	return (ERX_EDEAD);
+}
+
+bool
+erx_prog_channel_executor_answered(void)
+{
+	bool answered;
+
+	(void)pthread_mutex_lock(&lock);
+	answered = erx_prog_slot_answered(&slots, ERX_PROG_EXECUTOR_SLOT);
+	if (answered)
+		erx_prog_slot_release(&slots, ERX_PROG_EXECUTOR_SLOT);
+	(void)pthread_mutex_unlock(&lock);
+	return (answered);
 }
 
 uint8_t *

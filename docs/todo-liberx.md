@@ -388,10 +388,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   is larger than the 16 KiB outbound ring, while a spawn's arguments reach 131,072 bytes
   (`args_max`). How a request larger than the ring reaches the session is open for the request
   work: a frame streamed under the lock breaks the rule that the lock is never held across a wait.
-* [Medium] liberx program layer, `liberx/program/channel.c`: design-programs.md has the event
-  executor send `{waited}` reaps from slot 15 and never wait, but the channel's send may wait
-  for outbound room, which only the executor announces. The reap work must give the executor a
-  send that never waits (an owed reap it retries on the next channel label, for one).
 * [Low] liberx program layer, `liberx/program/channel.c` (`whole_put`): a sender that finds room
   takes it even while others wait, so a large frame can wait behind a steady stream of small
   ones for as long as the stream lasts. A queue of waiters under the lock, whose head alone
@@ -423,11 +419,15 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   a frame buffer per slot that the executor swaps with its own when it reads a reply. The requests
   are also written by hand with `erx_etf_put_*`, as the notices are; a writer generated from the
   profile, the inverse of its check, would keep each request's encoding one fact with its grammar.
-* [Medium] liberx program layer, `liberx/program/signal.c` (`erx_prog_kill`): musl's `kill` is
-  not offered to the program's seam yet. It waits on musl numbering signals as the ABI's signal
-  table does (musl's Linux numbers would send `sigbus` for `SIGUSR1`). Once it does, add
-  `SYS_kill` to `seam_offered` and `erx_fiasco_libc_fd`, and a `programs` QEMU case of a kill
-  and a probe round trip.
+* [Medium] liberx program layer, `liberx/backend/fiasco/program_task.c` (`SYS_kill`, `SYS_wait4`,
+  `SYS_waitid`): the rows reach `erx_prog_kill` and `liberx/program/wait.c`, proved on the host only.
+  Add `programs` QEMU cases of a kill and a probe round trip and of a wait for a started child once
+  the handler answers `spawn`.
+* [Medium] liberx program layer, `liberx/program/spawn.c` (`send_spawn`): still answers ENOSYS. It
+  must encode `{spawn, Path, Start}` from the plan, make the `addopen` actions' opens first and name
+  them `{open, Open}`, and refuse with E2BIG a frame past the 16 KiB outbound ring (the item below).
+* [Low] liberx program layer, `liberx/program/wait.c` (`erx_prog_wait4`): a given `struct rusage` is
+  zeroed, since the handler reports no usage. Carry the child's CPU times in the `exit` report.
 * [Medium] ABI, `abi/protocols/prog.txt` (`pipe_reply`): its `ok` takes any two `descriptor`s, so
   a swapped, foreign or very long end passes the grammar, and the reply's bound under
   `prog_report_max` is written by hand. Narrow the case to a read end and a write end and have the

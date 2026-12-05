@@ -65,6 +65,14 @@ int	erx_prog_sigaction(int signo, const struct sigaction *act, struct sigaction 
 void	erx_prog_sig_raise(int signo);
 
 /*
+ * The event executor's: a {signal, Signal, Sender} report raises signo for
+ * the process, which with default actions only is what raising it for one
+ * thread does (erx_prog_sig_raise).  A signal no program may name is the
+ * session's error, and is dropped.
+ */
+void	erx_prog_sig_report(int signo);
+
+/*
  * kill(pid, signo) for a process id pid and a number signo of the ABI
  * file's signal table, through the request {kill, Pid, Signal} on the
  * channel, or for signo 0 through {probe, Pid}, which asks whether a kill

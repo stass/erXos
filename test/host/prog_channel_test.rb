@@ -17,14 +17,18 @@ require_relative '../../tools/lib/erx/generated'
 # reply, which only its own slot's reply ends, and a kill of signal 0 a probe on one; a kill with
 # no target in the request table is answered without one; with every worker slot held a
 # request waits for a free one; a reply's frame stays with its slot while its requester's callback
-# runs. Every case runs under the address and undefined sanitizers,
+# runs. A wait4 sleeps while its child runs and returns its status once its exit is recorded,
+# sending {waited} on a worker slot; with SIGCHLD ignored the executor reaps ended children
+# itself on its own slot, one reap at a time. Every case runs under the address and undefined sanitizers,
 # and the threaded cases under the thread sanitizer too (docs/design-programs.md, "The
 # channel" and "The program protocol"). Each seeded fault must fail its case.
 class ProgChannelTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   Erx::Generated.ensure(root: ROOT)
   CHANNEL = 'liberx/program/channel.c'
+  WAIT = 'liberx/program/wait.c'
   SOURCES = %w[liberx/erx_lane.c liberx/program/wake.c liberx/program/inbound.c liberx/program/signal.c
+               liberx/program/child.c
                liberx/erx_profile.c liberx/erx_etf.c kernel/crypto/blake3/blake3.c kernel/crypto/blake3/blake3_portable.c
                build/gen/liberx/generated/prog_profile.c build/gen/liberx/generated/abi_reader.c
                test/fixtures/prog_channel_driver.c].freeze
@@ -34,44 +38,51 @@ class ProgChannelTest < Minitest::Test
     thread: ['-fsanitize=thread']
   }.freeze
   COMPILER = ENV.fetch('ERX_CLANG', 'clang')
-  CASES = %w[whole first wait cut waiters two large kill probe local slots keep].freeze
-  THREADED = %w[wait cut waiters two kill probe slots keep].freeze
+  CASES = %w[whole first wait cut waiters two large kill probe local slots keep childwait reap].freeze
+  THREADED = %w[wait cut waiters two kill probe slots keep childwait].freeze
 
   # A seeded fault, the case that catches it, and the edit that plants it.
   MUTANTS = {
-    'the lock is let go of inside a frame' => ['cut', '.whole = true', '.whole = false'],
-    'a woken send does not look at the room again' => ['wait', 'while (status == ERX_LANE_PUT_SHORT) {',
+    'the lock is let go of inside a frame' => [CHANNEL, 'cut', '.iovcnt = iovcnt, .kind = ERX_REC_FRAME, .whole = true',
+                                               '.iovcnt = iovcnt, .kind = ERX_REC_FRAME, .whole = false'],
+    'a woken send does not look at the room again' => [CHANNEL, 'wait', 'while (status == ERX_LANE_PUT_SHORT) {',
                                                        'if (status == ERX_LANE_PUT_SHORT) {'],
     'a sender that leaves does not wake those still waiting' =>
-      ['waiters', "\terx_prog_waitq_wake(&room_waiters);\n\t(void)pthread_mutex_unlock(&lock);\n\treturn (status);",
+      [CHANNEL, 'waiters', "\terx_prog_waitq_wake(&room_waiters);\n\t(void)pthread_mutex_unlock(&lock);\n\treturn (status);",
        "\t(void)pthread_mutex_unlock(&lock);\n\treturn (status);"],
-    'a requester returns before its reply' => ['kill', "\t\treply_wait(slot);\n", "\t\t(void)reply_wait;\n"],
+    'a requester returns before its reply' => [CHANNEL, 'kill', "\t\treply_wait(slot);\n", "\t\t(void)reply_wait;\n"],
     'a reply is read on a slot its request did not take' =>
-      ['kill', "read = erx_prog_inbound_read(&slots,", "slots.busy[0] = slots.busy[1] = ERX_PROG_REQUEST_KILL;\n\tread = erx_prog_inbound_read(&slots,"],
+      [CHANNEL, 'kill', "read = erx_prog_inbound_read(&slots,", "slots.busy[0] = slots.busy[1] = ERX_PROG_REQUEST_KILL;\n\tread = erx_prog_inbound_read(&slots,"],
     'a reply frame is overwritten while its requester holds it' =>
-      ['keep', "\t\tspare = slot_frame[got->slot];\n\t\tslot_frame[got->slot] = kept;\n", "\t\t(void)kept;\n"]
+      [CHANNEL, 'keep', "\t\tspare = slot_frame[got->slot];\n\t\tslot_frame[got->slot] = kept;\n", "\t\t(void)kept;\n"],
+    'a wait does not sleep while its child runs' =>
+      [WAIT, 'childwait', "ERX_PROG_WAIT_SLEEP &&\n\t    !nohang", "ERX_PROG_WAIT_SLEEP &&\n\t    nohang"],
+    'a reap goes before the last one is answered' =>
+      [WAIT, 'reap', "\t\tif (!erx_prog_channel_executor_answered())\n\t\t\treturn;\n", "\t\t(void)erx_prog_channel_executor_answered();\n"],
+    'a reaped child is left to the waits' =>
+      [WAIT, 'reap', 'const bool reap = reaps_itself();', 'const bool reap = reaps_itself() && false;']
   }.freeze
 
   def test_each_case_under_the_address_and_undefined_sanitizers
-    with_driver(File.join(ROOT, CHANNEL), :address) do |driver|
+    with_driver({}, :address) do |driver|
       CASES.each { |name| assert_equal "ok #{name}", run_case(driver, name), name }
     end
   end
 
   def test_threaded_cases_under_the_thread_sanitizer
-    with_driver(File.join(ROOT, CHANNEL), :thread) do |driver|
+    with_driver({}, :thread) do |driver|
       THREADED.each { |name| assert_equal "ok #{name}", run_case(driver, name), name }
     end
   end
 
   def test_seeded_faults_are_caught
-    source = File.read(File.join(ROOT, CHANNEL))
     Dir.mktmpdir('erx-prog-channel-mutant-') do |directory|
-      MUTANTS.each do |name, (kase, original, replacement)|
+      MUTANTS.each do |name, (file, kase, original, replacement)|
+        source = File.read(File.join(ROOT, file))
         assert_equal 1, source.scan(original).size, "mutant #{name} must edit exactly one place"
         path = File.join(directory, "#{name.tr(' ', '-')}.c")
         File.write(path, source.sub(original, replacement))
-        with_driver(path, :address) do |driver|
+        with_driver({ file => path }, :address) do |driver|
           refute_equal "ok #{kase}", run_case(driver, kase), "seeded fault not caught: #{name}"
         end
       end
@@ -80,12 +91,13 @@ class ProgChannelTest < Minitest::Test
 
   private
 
-  def with_driver(channel, sanitizer)
+  # The driver built from the layer's sources, each file of mutated replaced by its mutant.
+  def with_driver(mutated, sanitizer)
     Dir.mktmpdir('erx-prog-channel-') do |directory|
       binary = File.join(directory, 'driver')
       includes = ['-I', ROOT, '-I', File.join(ROOT, 'include'), '-I', File.join(ROOT, 'build/gen/include'),
                   '-I', File.join(ROOT, 'kernel/crypto')]
-      sources = [channel, *SOURCES.map { |path| File.join(ROOT, path) }]
+      sources = [CHANNEL, WAIT, *SOURCES].map { |path| mutated.fetch(path) { File.join(ROOT, path) } }
       output, status = Open3.capture2e(COMPILER, *FLAGS, *SANITIZERS.fetch(sanitizer), *includes,
                                        *sources, '-o', binary)
       assert status.success?, "compiling the driver failed:\n#{output}"

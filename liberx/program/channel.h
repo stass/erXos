@@ -85,6 +85,17 @@ typedef void erx_prog_reply_fn_t(const erx_prog_reply_t *reply, void *arg);
 int	erx_prog_channel_request(uint16_t request, const uint8_t *value,
 	    size_t len, erx_prog_reply_fn_t *fn, void *arg);
 /*
+ * The executor's own request, on its own slot, which never waits (docs/design-programs.md,
+ * "Automatic reaping"): sends the request as erx_prog_channel_request does and returns
+ * ERX_OK with the slot awaiting its reply; ERX_EWOULDBLOCK, sending nothing, while the slot awaits
+ * an earlier reply or the lane has no room for the frame, whose need it publishes so that the
+ * room's ring brings the executor a label to try again on; or the send's ERX_ERANGE or
+ * ERX_EDEAD.
+ */
+int	erx_prog_channel_executor_request(uint16_t request, const uint8_t *value, size_t len);
+/* The executor's: whether its slot holds its reply, and if so lets go of the slot. */
+bool	erx_prog_channel_executor_answered(void);
+/*
  * The executor's: the buffer of ERX_PROG_REPORT_MAX bytes to copy the next
  * frame after the startup message into, before erx_prog_channel_frame reads
  * it.  It changes after each reply, whose frame stays with its slot.
