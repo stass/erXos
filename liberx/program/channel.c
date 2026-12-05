@@ -80,9 +80,6 @@ static uint8_t frames[ERX_PROFILE_SLOTS + 1][ERX_PROG_REPORT_MAX];
 static uint8_t *slot_frame[ERX_PROFILE_SLOTS];
 static uint8_t *spare;
 
-_Static_assert(ERX_PROGRAM_LANE % ERX_LANE_REC_SIZE == 0,
-    "the lane's area is whole records' grains, so its largest whole record is the area less one header");
-
 bool
 erx_prog_channel_open(void *own_side, const void *peer_side, uint64_t bell)
 {

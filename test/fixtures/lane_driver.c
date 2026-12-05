@@ -1340,6 +1340,25 @@ wlimits(void)
 	    w.phase == ERX_LANE_IN_BODY, "another body", w.phase, 0);
 	cases += 2;
 
+	/* erx_lane_whole_max is the longest body a whole record carries. */
+	{
+		erx_lane_iov_t one = { wl_body, erx_lane_whole_max(LANE_SIZE) };
+		erx_lane_item_t whole = { .iov = &one, .iovcnt = 1, .whole = true };
+
+		CHECK(erx_lane_whole_max(LANE_SIZE) == LANE_SIZE - 16 &&
+		    erx_lane_whole_max(LANE_SIZE + 16) == 0 &&
+		    erx_lane_whole_max(0) == 0, "whole max of a size",
+		    erx_lane_whole_max(LANE_SIZE), 0);
+		wplace(&w, 0);
+		CHECK(erx_lane_put(&w, &whole, &put) == ERX_LANE_PUT_DONE &&
+		    w.pos == LANE_SIZE, "the whole max goes whole", w.pos, 0);
+		wplace(&w, 0);
+		one.len++;
+		CHECK(erx_lane_put(&w, &whole, &put) == ERX_LANE_PUT_REFUSED &&
+		    w.pos == 0, "one past the whole max is refused", w.pos, 0);
+		cases += 3;
+	}
+
 	/* No record ends past the last position; a header alone may. */
 	top = UINT64_MAX - 31;
 	wplace(&w, top);

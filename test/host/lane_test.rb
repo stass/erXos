@@ -142,7 +142,7 @@ class LaneTest < Minitest::Test
   end
 
   def test_the_writer_at_its_limits
-    assert_equal({ 'cases' => 30 }, counters(run_mode(driver, 'wlimits').fetch('wlimits')))
+    assert_equal({ 'cases' => 33 }, counters(run_mode(driver, 'wlimits').fetch('wlimits')))
   end
 
   # The writer puts while a hostile consumer publishes plausible positions,

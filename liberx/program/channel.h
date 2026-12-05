@@ -56,8 +56,8 @@
  * envelope's takes.
  */
 #define ERX_PROG_REQUEST_VALUE_MAX	(ERX_PROG_FRAME_MAX - ERX_PROG_ENVELOPE_MAX + 1)
-/* The longest frame the outbound lane takes whole: its area less one record header (erx/lane.h). */
-#define ERX_PROG_WHOLE_MAX	(ERX_PROGRAM_LANE - ERX_LANE_REC_SIZE)
+/* The longest frame the outbound lane takes whole (erx/lane.h). */
+#define ERX_PROG_WHOLE_MAX	(erx_lane_whole_max(ERX_PROGRAM_LANE))
 
 /*
  * The send's decision (docs/design-programs.md, "The channel"), a pure

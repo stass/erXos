@@ -57,7 +57,7 @@ class ProgChannelTest < Minitest::Test
        "\t(void)pthread_mutex_unlock(&lock);\n\t/* The session"],
     'the whole bound forgets the record header' =>
       [CHANNEL, 'large', 'item.whole = len <= ERX_PROG_WHOLE_MAX;',
-       'item.whole = len <= ERX_PROG_WHOLE_MAX + ERX_LANE_REC_SIZE;'],
+       'item.whole = len <= ERX_PROGRAM_LANE;'],
     'a stream sets no mark' => [CHANNEL, 'defer', 'streaming = seen.owner = true;', 'seen.owner = true;'],
     'a stream that closes wakes none of the senders it kept' =>
       [CHANNEL, 'defer', "\t\t\terx_prog_waitq_wake(&close_waiters);\n", ''],

@@ -33,6 +33,8 @@
 
 _Static_assert(ERX_LANE_REC_SIZE == LANE_GRAIN, "a record header is one grain");
 _Static_assert(ERX_LANE_MIN % LANE_GRAIN == 0, "the area is whole grains");
+_Static_assert(ERX_LANE_MAX - LANE_GRAIN <= ERX_FRAME_MAX,
+    "erx_lane_whole_max is never past the longest body a put takes");
 _Static_assert(ERX_LANE_SIDE_DATA % ERX_PAGE_SIZE == 0 &&
     ERX_LANE_SIDE_RPAGE % ERX_PAGE_SIZE == 0, "a side's parts are pages");
 
@@ -242,6 +244,14 @@ erx_lane_side_bytes(uint64_t size)
 	if (!lane_size_sound(size))
 		return (0);
 	return (ERX_LANE_SIDE_DATA + size);
+}
+
+uint64_t
+erx_lane_whole_max(uint64_t size)
+{
+	if (!lane_size_sound(size))
+		return (0);
+	return (size - LANE_GRAIN);
 }
 
 erx_lane_status_t

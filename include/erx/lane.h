@@ -140,6 +140,15 @@ bool erx_lane_reader_init(erx_lane_reader_t *, const void *, void *,
 uint64_t erx_lane_side_bytes(uint64_t);
 
 /*
+ * The longest body one record put whole carries, with no reserve, on a lane
+ * whose data area is size bytes, between records: the area less the
+ * record's header.  0 for a size that is not a power of two from
+ * ERX_LANE_MIN to ERX_LANE_MAX.  A producer decides with it whether a frame
+ * goes whole or in parts, so no other file names the record layout.
+ */
+uint64_t erx_lane_whole_max(uint64_t);
+
+/*
  * Fixes the write position the reader takes up to: loads wpos once and
  * checks it as a take does, and every later take reads up to that copy
  * and never loads wpos again, so nothing the producer publishes after it
