@@ -229,6 +229,7 @@ unprotected(#{}) -> false.
 
 %% The refusal of a block whose `key_mgmt` and `ieee80211w` disagree, at the later of
 %% the two it states, or at its `network={` line where it states neither.
+-spec refuse_at_last(pos_integer(), #{atom() => {pos_integer(), term()}}) -> no_return().
 refuse_at_last(Open, Keys) ->
     Stated = [{Line, atom_to_binary(Field)} || Field := {Line, _} <- maps:with([key_mgmt, ieee80211w], Keys)],
     {Line, Key} = lists:max([{Open, <<"network">>} | Stated]),
