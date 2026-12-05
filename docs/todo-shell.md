@@ -9,7 +9,8 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   ([design-programs.md](design-programs.md#what-a-program-can-start), "File objects"; plan 1b-D,
   "`erx_exec` with `rx` grants"): not built past the resolve. `erx_program:start/1` takes only a program of
   the session's release (`image => <<"bin/NAME">>`). The handler resolves an absolute image through the
-  starter's namespace and makes the image check of the entry's `rx` (`erx_prog_handler_core:resolve_image/3`),
+  starter's namespace and makes the image check of the entry's `rx` and the file's execute bit
+  (`erx_prog_handler_core:resolve_image/3`),
   but has no filler to open the file and no code object from the command server (the rest of step 4 of
   "Starting a program"), and the loader `erx_exec`
   is only its load (`liberx/exec/load.c`, `erx_exec_load`: the object viewed and planned, the span
@@ -65,7 +66,16 @@ handle table's counts"): a session short of entries is refused a copy with `elim
   in the program's own handler, after the command server gave the program its id and job row, and waits on
   the walks of a grant server, where step 4 puts it in the starter's handler before step 5. The filler, when
   built, must check that the file is regular (a grant's walk answers `other` for devices too) and open it
-  without following a link, since its open walks the path again.
+  without following a link, since its open walks the path again, and test the execute bit on the getattr of
+  the fid it opened: the image check reads the mode by name through a walk of its own
+  (`prim_file:erx_walked_info/2`), so a rename between the check and the open can swap in another file, a
+  link or a directory (only for a party that could `chmod +x` there anyway), and the extra walk and getattr
+  cost one round trip per start; the filler's own check replaces it. `erx_walked_info/2` has no test until a
+  QEMU case starts a file without an execute bit (`eacces`) and one with it.
+* [Medium] programs, `erx_prog_handler_core:image_check/3`: it and `prim_file`'s `erx_access/3` keep the
+  X_OK rule (an `rx` entry and an execute bit) as two copies kept in step by comments, so `test -x` and a
+  start agree only while both are edited together. One predicate in a preloaded `erx_*` module that both
+  call removes the copy.
 
 ## Stopgap replacements
 

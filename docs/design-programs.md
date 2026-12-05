@@ -1357,7 +1357,7 @@ The filler:
    whatever the cache holds, with `lopen` for reading, after the
    handler's **image check** for `code`: the namespace entry the path
    resolved through must carry `rx`, and the file's mode, read from its
-   server once the entry has passed, an execute bit, any of the three
+   server once the entry has passed, must have an execute bit, any of the three
    ([design-app-model.md](design-app-model.md#the-execute-bit)), so
    `access` with `X_OK` and a start agree. Of authority, the entry's
    rights are the check's one input, since no entry a resolution returns

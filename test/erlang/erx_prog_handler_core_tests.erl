@@ -1271,6 +1271,11 @@ resolve_test_() ->
                ?_assertEqual({error, eacces}, resolve(<<"/app/a/b/c/leaf">>, Rx, undefined))},
               {"an ro entry is eacces whatever the mode",
                ?_assertEqual({error, eacces}, resolve(<<"/app/a/b/c/leaf">>, Ro, 8#755))},
+              {"an ro entry reads no attributes",
+               ?_assertEqual({error, eacces}, erx_prog_handler_core:resolve_image(
+                                                <<"/app/a/b/c/leaf">>, Ro,
+                                                #{walk => fun erofs_walk/2,
+                                                  info => fun(_Entry, _Names) -> error(info_read) end}))},
               {"a file whose attributes cannot be read gives that error",
                ?_assertEqual({error, eio}, erx_prog_handler_core:resolve_image(
                                              <<"/app/a/b/c/leaf">>, Rx,
