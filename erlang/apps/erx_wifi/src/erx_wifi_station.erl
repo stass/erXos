@@ -97,10 +97,14 @@ read_upto(File, Left, Read) ->
     end.
 
 init(Options) ->
+    %% The station holds PTK, GTK and IGTK while a protected link is up (docs/design-wifi.md,
+    %% "What diagnostics carry"): a crash dump of the domain leaves out its state and no trace reaches it.
+    process_flag(sensitive, true),
     Conf = maps:get(conf, Options, fun() -> read_conf(?CONF) end),
     Station = #{sta => erx_wifi_sta:new(), chip => maps:get(chip, Options, erx_bwfm), conf => Conf,
                 names => maps:get(names, Options, fun() -> unavailable end),
-                keys => maps:get(keys, Options, fun(_Request) -> {error, unavailable} end), timers => #{}},
+                keys => maps:get(keys, Options, fun(_Request) -> {error, unavailable} end),
+                entropy => maps:get(entropy, Options, fun crypto:strong_rand_bytes/1), timers => #{}},
     {ok, Station, {continue, conf}}.
 
 %% The start's read comes after init/1 has answered, so the supervisor goes on to start the
@@ -137,16 +141,16 @@ format_status(Status) ->
 %% One step, its actions performed in order; a request to the key holder is answered
 %% after the step's other actions, so the answer's step, and the timers it sets, come
 %% after them and before anything else in the mailbox.
-step(Event, #{sta := Sta} = Station) ->
-    Ctx = nonce(Event, #{now => erlang:monotonic_time(millisecond), ref => make_ref()}),
+step(Event, #{sta := Sta, entropy := Entropy} = Station) ->
+    Ctx = nonce(Event, Entropy, #{now => erlang:monotonic_time(millisecond), ref => make_ref()}),
     {Next, Actions} = erx_wifi_sta:step(Sta, Event, Ctx),
     {Asks, Others} = lists:partition(fun asks_holder/1, Actions),
     lists:foldl(fun act/2, Station#{sta := Next}, Others ++ Asks).
 
 %% The random bytes a step may use: the SNonce of message 2 of the 4-way handshake,
 %% drawn only for an EAPOL frame, the one event whose step can answer message 1.
-nonce({eapol, _Ref, _Frame}, Ctx) -> Ctx#{random => crypto:strong_rand_bytes(?ERX_WPA_NONCE_SIZE)};
-nonce(_Event, Ctx) -> Ctx.
+nonce({eapol, _Ref, _Frame}, Entropy, Ctx) -> Ctx#{random => Entropy(?ERX_WPA_NONCE_SIZE)};
+nonce(_Event, _Entropy, Ctx) -> Ctx.
 
 asks_holder({names, _For}) -> true;
 asks_holder({keys, _Ref, _Request}) -> true;

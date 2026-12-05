@@ -23,23 +23,20 @@
 
 %% The station describes the chip, a country starts the radio, the station's first scan
 %% runs at radio up, and a `scan` write is answered at a scan's end with the air's BSSs
-%% in the table, which the station replaces once a scan.
+%% in the table (which the lifecycle core replaces once a scan, at its end, a case of its
+%% own: the station is sensitive, so no call count reaches it).
 start_then_scan_through_the_station_test_() ->
     {timeout, 60, fun() ->
         Air = [record(1, -50), record(2, -70)],
         {Card, Host, Chip, Station} = with_station(#{air => Air}),
         try
-            _ = erlang:trace_pattern({erx_wifi_sta, table, 1}, true, [call_count]),
             ?assertEqual(ok, erx_wifi_station:ctl({country, <<"DE">>})),
             ?assertEqual(ok, erx_wifi_station:ctl(scan)),
             #{radio := up, country := <<"DE">>, table := Table} = erx_wifi_station:view(?WAIT),
             ?assertEqual([bssid(1), bssid(2)], [Bssid || {#{bssid := Bssid}, _Verdict} <- Table]),
             Scans = length([Id || {set, <<"escan">>, <<_:48, Id:16/little, _/binary>>} <- erx_bwfm_fake:log(Card)]),
-            {call_count, Replaced} = erlang:trace_info({erx_wifi_sta, table, 1}, call_count),
-            ?assert(Scans >= 1),
-            ?assertEqual(Scans, Replaced)
+            ?assert(Scans >= 1)
         after
-            _ = erlang:trace_pattern({erx_wifi_sta, table, 1}, false, [call_count]),
             stop_all([Chip, Station, Host])
         end
     end}.

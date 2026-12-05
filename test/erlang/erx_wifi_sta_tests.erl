@@ -141,6 +141,8 @@ a_bss_reported_twice_is_kept_once_as_its_stronger_report_test() ->
     {Up, Ref} = up(),
     Merged = steps(Up, [{scan_result, Ref, bss(1, -70, <<"a">>)}, {scan_result, Ref, bss(1, -50, <<"b">>)},
                         {scan_result, Ref, bss(1, -50, <<"c">>)}, {scan_result, Ref, bss(1, -80, <<"d">>)}]),
+    %% The table is replaced once a scan, at its end, never at a result.
+    ?assertEqual([], maps:get(table, erx_wifi_sta:view(Merged))),
     {Ended, _} = step(Merged, {scan_end, Ref, ok}),
     ?assertEqual([bss(1, -50, <<"b">>)], table(Ended)),
     ?assertEqual([], erx_wifi_counts:to_list(maps:get(counts, erx_wifi_sta:view(Ended)))).

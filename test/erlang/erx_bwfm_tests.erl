@@ -416,8 +416,9 @@ gone_card_ends_the_chip_process_test_() ->
         stop(Host)
     end}.
 
-%% An event flood is read at most 32 frames a notice, the process taking its mailbox
-%% between lists, and with no connection to take them every event is dropped and counted.
+%% An event flood is read at most 32 frames a notice, the process sending itself `more`
+%% between lists (the bus core's own cases check the cap; this one that the chip process
+%% reads on past it), and with no connection to take them every event is dropped and counted.
 event_flood_is_read_a_list_at_a_time_and_counted_test_() ->
     {timeout, 30, fun() ->
         capture_log(),
@@ -426,11 +427,8 @@ event_flood_is_read_a_list_at_a_time_and_counted_test_() ->
         Chip = chip(),
         ?assertEqual(<<"erx_bwfm: CYW43455 rev 6">>, next_line()),
         ?assertMatch(<<"erx_bwfm: firmware ver ", _/binary>>, next_line()),
-        erlang:trace(Chip, true, ['receive']),
         ok = erx_bwfm_fake:events(Card, lists:duplicate(70, #{})),
         ?assertEqual(70, await_count(unexpected_event, 70, 100)),
-        erlang:trace(Chip, false, ['receive']),
-        ?assert(length([M || {trace, _, 'receive', more = M} <- drain()]) >= 2),
         stop(Chip),
         stop(Host)
     end}.
@@ -440,6 +438,14 @@ data_frame_is_counted_while_the_port_is_closed_test_() ->
     running(fun(Card, _Chip) ->
         ok = erx_bwfm_fake:data(Card, ethernet(16)),
         ?assertEqual(1, await_count(port_closed, 1, 100))
+    end).
+
+%% The chip process is sensitive from its init on (docs/design-wifi.md, "What diagnostics
+%% carry"): process_info/2 reads none of its dictionary, which proc_lib fills for any
+%% other process.
+the_chip_process_is_sensitive_test_() ->
+    running(fun(_Card, Chip) ->
+        ?assertEqual({dictionary, []}, process_info(Chip, dictionary))
     end).
 
 %% A glom's subframes are each routed by their own channel.
@@ -453,13 +459,13 @@ glom_subframes_are_routed_each_by_its_channel_test_() ->
 %% A frame whose header gives the next frame's length is followed by one read of that
 %% length, not a header first.
 read_ahead_takes_the_next_frame_in_one_read_test_() ->
-    running(fun(Card, Chip) ->
+    running(fun(Card, _Chip) ->
         Second = data_frame(32, 0),
         48 = byte_size(Second),
-        erlang:trace(Chip, true, [send]),
+        erlang:trace(whereis(erx_sdio_host), true, ['receive']),
         ok = erx_bwfm_fake:raw(Card, <<(data_frame(16, 3))/binary, Second/binary>>),
         ?assertEqual(2, await_count(port_closed, 2, 100)),
-        erlang:trace(Chip, false, [send]),
+        erlang:trace(whereis(erx_sdio_host), false, ['receive']),
         Reads = f2_reads(drain()),
         ?assert(lists:member(48, Reads)),
         ?assertNot(lists:member(48 - 12, Reads))
@@ -740,15 +746,18 @@ files_are_read_once_each_test_() ->
         try
             true = code:add_patha(filename:join(App, "ebin")),
             Host = host(cyw43455(#{})),
-            _ = erlang:trace_pattern({file, read_file, 1}, true, [call_count]),
+            %% The chip process is sensitive and so hits no breakpoint: the reads are
+            %% counted as the file server receives them.
+            erlang:trace(whereis(file_server_2), true, ['receive']),
             {ok, Chip} = erx_bwfm:start_link(#{facet => fun() -> {ok, facet(Test)} end, pace => ?PACE, station => self(),
                                                entropy => fun(6) -> <<1, 2, 3, 4, 5, 6>> end}),
             _ = description(Chip, 100),
-            ?assertEqual({call_count, 3}, erlang:trace_info({file, read_file, 1}, call_count)),
+            erlang:trace(whereis(file_server_2), false, ['receive']),
+            ?assertEqual(3, length([File || {trace, _, 'receive', {'$gen_call', _, {read_file, File}}} <- drain()])),
             stop(Chip),
             stop(Host)
         after
-            _ = erlang:trace_pattern({file, read_file, 1}, false, [call_count]),
+            _ = erlang:trace(whereis(file_server_2), false, ['receive']),
             _ = code:del_path(filename:join(App, "ebin")),
             _ = [application:unset_env(erx_wifi, Name) || Name <- [firmware, nvram, clm]],
             _ = file:del_dir_r(filename:dirname(App))
@@ -868,25 +877,25 @@ frames_pass_both_ways_only_while_the_port_is_open_test_() ->
         ?assertEqual(1, await_count(port_closed, 1, 100)),
         Chip ! {port, make_ref(), open},
         {erx_ether, Ref, link, up} = from_driver(Driver),
-        erlang:trace(Chip, true, [send]),
+        erlang:trace(whereis(erx_sdio_host), true, ['receive']),
         Frames = [ethernet(N) || N <- [100, 200, 300]],
         ok = erx_bwfm_fake:glom(Card, [{data, Frame} || Frame <- Frames]),
         {erx_ether, Ref, frames, Forwarded} = from_driver(Driver),
         ?assertEqual(Frames, Forwarded),
-        erlang:trace(Chip, false, [send]),
+        erlang:trace(whereis(erx_sdio_host), false, ['receive']),
         Lists = [lists:sum([Length || {read, 2, 0, Length, incr} <- Steps])
-                 || {trace, _, send, {'$gen_call', _, {run, _, Steps}}, _} <- drain()],
+                 || {trace, _, 'receive', {'$gen_call', _, {run, _, Steps}}} <- drain()],
         ?assert(lists:all(fun(Frame) -> lists:member(binary:referenced_byte_size(Frame), Lists) end, Forwarded)),
         ok = erx_bwfm_fake:data(Card, eapol(64)),
         ?assertEqual(1, await_count(unexpected_eapol, 1, 100)),
         Out = [ethernet(N) || N <- [61, 62, 63]],
-        erlang:trace(Chip, true, [send]),
+        erlang:trace(whereis(erx_sdio_host), true, ['receive']),
         Chip ! {erx_origin, 3, {erx_ether, Ref, frames, Out}},
         ?assertEqual({erx_ether, Ref, credit, 3}, from_driver(Driver)),
         ?assertEqual(Out, erx_bwfm_fake:sent(Card)),
-        erlang:trace(Chip, false, [send]),
+        erlang:trace(whereis(erx_sdio_host), false, ['receive']),
         Writes = [length([S || {write, 2, 0, _, incr} = S <- Steps])
-                  || {trace, _, send, {'$gen_call', _, {run, _, Steps}}, _} <- drain()],
+                  || {trace, _, 'receive', {'$gen_call', _, {run, _, Steps}}} <- drain()],
         ?assertEqual([3], [N || N <- Writes, N > 0]),
         Chip ! {port, make_ref(), closed},
         {erx_ether, Ref, link, down} = from_driver(Driver),
@@ -959,7 +968,7 @@ running(Test) ->
         try
             Test(Card, Chip)
         after
-            erlang:trace(Chip, false, [send]),
+            erlang:trace(Host, false, ['receive']),
             stop(Chip),
             stop(Host)
         end
@@ -1021,7 +1030,7 @@ from_driver(Driver) ->
 %% the one `closed` the state's fields hold.
 %% The lengths of function 2's reads in the lists the chip process sent, from its trace.
 f2_reads(Messages) ->
-    [Length || {trace, _, send, {'$gen_call', _, {run, _, Steps}}, _} <- Messages,
+    [Length || {trace, _, 'receive', {'$gen_call', _, {run, _, Steps}}} <- Messages,
                {read, 2, 0, Length, incr} <- Steps].
 
 %% An Ethernet frame of Size bytes, broadcast.

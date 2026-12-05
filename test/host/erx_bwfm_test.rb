@@ -236,7 +236,7 @@ class ErxBwfmTest < Minitest::Test
               case_name: 'control_reply_missing_ends_the_chip_process_test_'),
     Fault.new(name: 'the 32-frame cap of a notice removed', source: BUS,
               from: "frames(#bus{pass = #pass{left = 0}} = Bus) ->\n    finish(more, Bus);\n", to: '',
-              case_name: 'event_flood_is_read_a_list_at_a_time_and_counted_test_'),
+              case_name: 'a_flood_is_read_32_frames_a_pass_test'),
     Fault.new(name: "the firmware's text logged past its first NUL", source: TALK,
               from: '{ok, Text} -> binary:part(Text, 0, min(byte_size(Text), Bytes));',
               to: '{ok, _Text} -> Value;',
@@ -335,11 +335,6 @@ class ErxBwfmTest < Minitest::Test
               from: '    _ = Timer(max(0, Due - Clock()), deadline),',
               to: '    _ = {Timer, Due, Clock},',
               case_name: 'a_scan_never_ended_times_out_with_its_results_test_'),
-    Fault.new(name: 'the table replaced at every result', source: STA,
-              from: '    {State#{scan := Scan#{found := Kept}, counts := erx_wifi_counts:add(bss_dropped, Dropped, Counts)}, []};',
-              to: '    {State#{scan := Scan#{found := Kept}, table := table(Kept), ' \
-                  'counts := erx_wifi_counts:add(bss_dropped, Dropped, Counts)}, []};',
-              case_name: 'start_then_scan_through_the_station_test_'),
     Fault.new(name: 'the credit ignored', source: MLME,
               from: '#mlme{credit = Credit, scan = #scan{ref = Ref}} = Mlme}) when Credit > 0 ->',
               to: '#mlme{credit = Credit, scan = #scan{ref = Ref}} = Mlme}) when Credit > -1000000 ->',
@@ -359,7 +354,13 @@ class ErxBwfmTest < Minitest::Test
     Fault.new(name: 'the window ignored', source: SDPCM,
               from: '    min(open(Window), ?ERX_BWFM_LIST_FRAMES).',
               to: '    ?ERX_BWFM_LIST_FRAMES.',
-              case_name: 'every_sequence_of_four_inputs_keeps_the_invariants_test_')
+              case_name: 'every_sequence_of_four_inputs_keeps_the_invariants_test_'),
+    Fault.new(name: 'the chip process not sensitive', source: BWFM,
+              from: '    process_flag(sensitive, true),', to: '',
+              case_name: 'the_chip_process_is_sensitive_test_'),
+    Fault.new(name: "the chip process's `more` not sent", source: BWFM,
+              from: "effect(more, {Requests, State}) ->\n    self() ! more,", to: "effect(more, {Requests, State}) ->",
+              case_name: 'event_flood_is_read_a_list_at_a_time_and_counted_test_')
   ].freeze
 
   def test_bring_up_passes_under_eunit

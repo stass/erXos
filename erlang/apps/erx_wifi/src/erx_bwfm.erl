@@ -169,6 +169,9 @@ counts(Wait) ->
     gen_server:call(?MODULE, counts, Wait).
 
 init(Options) ->
+    %% A queued wsec_key request carries key bytes until the chip takes it (docs/design-wifi.md,
+    %% "What diagnostics carry"): a crash dump of the domain leaves out its state and no trace reaches it.
+    process_flag(sensitive, true),
     {First, Cap} = maps:get(pace, Options, {?ERX_WIFI_ATTACH_PAUSE_MS, ?ERX_WIFI_ATTACH_PAUSE_MAX_MS}),
     Facet = maps:get(facet, Options, fun() -> erx_facets:await(wifi_sdio, none, infinity) end),
     Files = maps:get(files, Options, fun priv_files/0),

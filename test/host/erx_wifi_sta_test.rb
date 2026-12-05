@@ -19,6 +19,7 @@ class ErxWifiStaTest < Minitest::Test
 
   CHOOSE = 'erlang/apps/erx_wifi/src/erx_wifi_choose.erl'
   JOIN = 'erlang/apps/erx_wifi/src/erx_wifi_join.erl'
+  STATION = 'erlang/apps/erx_wifi/src/erx_wifi_station.erl'
 
   # A fault: its edits to one source, erx_wifi_sta unless it names another, each an
   # anchor and its replacement, and the failure it must cause.
@@ -103,7 +104,15 @@ class ErxWifiStaTest < Minitest::Test
     Seed.new(fault: 'a join the view no longer admits kept',
              edits: [['#{verdicts := [_NotAdmitted]} -> leave(State, Ctx)',
                       '#{verdicts := [_NotAdmitted]} -> {State, []}']],
-             failure: failed('a_join_the_view_no_longer_admits_is_left'))
+             failure: failed('a_join_the_view_no_longer_admits_is_left')),
+    Seed.new(fault: 'the table replaced at every result',
+             edits: [['    {State#{scan := Scan#{found := Kept}, counts := erx_wifi_counts:add(bss_dropped, Dropped, Counts)}, []};',
+                      '    {State#{scan := Scan#{found := Kept}, table := table(Kept), ' \
+                      'counts := erx_wifi_counts:add(bss_dropped, Dropped, Counts)}, []};']],
+             failure: failed('a_bss_reported_twice_is_kept_once_as_its_stronger_report')),
+    Seed.new(fault: 'the station not sensitive', file: STATION,
+             edits: [['    process_flag(sensitive, true),', '']],
+             failure: failed('the_station_is_sensitive'))
   ].freeze
 
   def test_eunit_cases_pass

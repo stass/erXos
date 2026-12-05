@@ -37,6 +37,18 @@ read_conf_reads_at_most_one_byte_past_the_limit_test() ->
         _ = file:del_dir_r(Dir)
     end.
 
+%% The station is sensitive from its init on (docs/design-wifi.md, "What diagnostics
+%% carry"): process_info/2 reads none of its dictionary, which proc_lib fills for any
+%% other process.
+the_station_is_sensitive_test() ->
+    process_flag(trap_exit, true),
+    {ok, Station} = erx_wifi_station:start_link(#{chip => self(), conf => fun() -> {error, enoent} end}),
+    try
+        ?assertEqual({dictionary, []}, process_info(Station, dictionary))
+    after
+        gen_server:stop(Station)
+    end.
+
 %% The station reads the configuration as it starts and again for each reconfigure,
 %% through the reader it was given.
 the_station_reads_the_configuration_at_start_and_reconfigure_test() ->
@@ -81,39 +93,28 @@ the_station_performs_its_steps_test_() ->
 
 %% The station draws random bytes only for an EAPOL frame, the one event whose step may
 %% answer message 1 with message 2 and its SNonce; the steps of a description, a country
-%% and a view call crypto for none.
+%% and a view draw none.
 the_station_draws_a_nonce_only_for_eapol_test_() ->
     {timeout, 20, fun() ->
         process_flag(trap_exit, true),
-        {ok, Station} = erx_wifi_station:start_link(#{chip => self(), conf => fun() -> {error, enoent} end}),
-        Drawing = {crypto, strong_rand_bytes, 1},
+        Test = self(),
+        Entropy = fun(Size) -> Test ! {drawn, Size}, binary:copy(<<1>>, Size) end,
+        {ok, Station} = erx_wifi_station:start_link(#{chip => self(), conf => fun() -> {error, enoent} end,
+                                                      entropy => Entropy}),
         try
-            %% A pattern reaches only a loaded module, and the station no longer loads crypto.
-            {module, crypto} = code:ensure_loaded(crypto),
-            1 = erlang:trace_pattern(Drawing, true, [global]),
-            1 = erlang:trace(Station, true, [call]),
             Station ! {chip, #{id => 16#4345, rev => 6, firmware => <<"fw">>, clm => <<"clm">>, cap => [],
                                mfp => false, address => {chip, <<2, 0, 0, 0, 0, 1>>}}},
             ?EXPECT({credit, 32}),
             _ = erx_wifi_station:view(1000),
-            ?assertEqual(0, drawn(Station)),
+            ?assertEqual([], drawn()),
             Station ! {eapol, make_ref(), <<"frame">>},
             _ = erx_wifi_station:view(1000),
-            ?assertEqual(1, drawn(Station))
+            ?assertEqual([{drawn, 32}], drawn())
         after
-            erlang:trace_pattern(Drawing, false, [global]),
             gen_server:stop(Station)
         end
     end}.
 
-%% How many times Station has called crypto:strong_rand_bytes/1 since the last count,
-%% once every trace message it sent has been delivered.
-drawn(Station) ->
-    Delivered = erlang:trace_delivered(Station),
-    receive {trace_delivered, Station, Delivered} -> ok end,
-    drawn(Station, 0).
-
-drawn(Station, N) ->
-    receive {trace, Station, call, {crypto, strong_rand_bytes, _}} -> drawn(Station, N + 1)
-    after 0 -> N
-    end.
+%% The draws the station has asked its entropy for since the last look.
+drawn() ->
+    receive {drawn, _} = Drawn -> [Drawn | drawn()] after 0 -> [] end.

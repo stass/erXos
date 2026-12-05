@@ -182,7 +182,7 @@ each_malformed_file_fails_with_its_rule_test() ->
 process_test_() ->
     {foreach, fun setup/0, fun cleanup/1,
      [fun a_change_survives_a_restart/1, fun a_file_that_does_not_decode_makes_it_unavailable/1,
-      fun a_holder_started_before_its_tree_never_writes_it/1]}.
+      fun a_holder_started_before_its_tree_never_writes_it/1, fun the_holder_is_sensitive/1]}.
 
 setup() ->
     Dir = filename:join(filename:basedir(user_cache, "erx_wpa_holder_tests"),
@@ -206,6 +206,11 @@ stop() ->
         undefined -> ok;
         Pid -> gen_server:stop(Pid)
     end.
+
+%% The holder is sensitive from its init on (docs/design-wifi.md, "What diagnostics carry"):
+%% process_info/2 reads none of its dictionary, which proc_lib fills for any other process.
+the_holder_is_sensitive(#{path := Path}) ->
+    ?_assertEqual({dictionary, []}, process_info(start(Path), dictionary)).
 
 a_change_survives_a_restart(#{path := Path}) ->
     start(Path),
