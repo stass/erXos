@@ -285,7 +285,11 @@ message_kind(#{pairwise := true, ack := true, mic_present := true}) -> message_3
 message_kind(#{pairwise := false, ack := true, mic_present := true, secure := true}) -> group_1;
 message_kind(#{}) -> unknown.
 
-message(message_1, State, #{nonce := ANonce, replay_counter := Counter}, Join, #{now := Now, random := SNonce}) ->
+message(message_1, State, #{nonce := ANonce, replay_counter := Counter}, Join, #{now := Now} = Ctx) ->
+    %% The SNonce is read here, not matched in the head: a step without it fails in
+    %% maps:get/2, whose arguments hold no key, never as a function_clause, whose
+    %% report would carry the join and its keys.
+    SNonce = maps:get(random, Ctx),
     #{ref := Ref, ssid := Ssid, akm := Akm, bssid := Aa, spa := Spa} = Join,
     %% A rekey's own message 3 names the slots that end it.
     Begun = case State of open -> Join#{state := rekey, need := []}; _ -> Join end,

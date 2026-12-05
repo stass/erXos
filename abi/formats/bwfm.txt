@@ -354,7 +354,8 @@ limit bwfm_dload_max u32 1400
 
 # An event frame's ethertype and Broadcom's OUI (reg:780, 759), and the events a station
 # sets in the firmware's mask: OpenBSD's eight (bwfm.c:492-500; reg:662-722) but its eapol
-# (25), since EAPOL reaches the host on the data channel (docs/design-wifi.md, F25), and
+# (25), since the station takes EAPOL from the data channel (docs/design-wifi.md, F25,
+# UNVERIFIED whether the event also comes), and
 # if (54), which names nothing the station acts on; and brcmfmac's set_ssid, deauth_ind and
 # disassoc_ind, which carry a join's outcome and an access point's leaving (FreeBSD brcmfmac fweh.h:26-38; docs/design-wifi.md, "The seam
 # to the station").

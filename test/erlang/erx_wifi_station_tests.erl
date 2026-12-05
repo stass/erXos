@@ -88,7 +88,9 @@ the_station_draws_a_nonce_only_for_eapol_test_() ->
         {ok, Station} = erx_wifi_station:start_link(#{chip => self(), conf => fun() -> {error, enoent} end}),
         Drawing = {crypto, strong_rand_bytes, 1},
         try
-            erlang:trace_pattern(Drawing, true, [global]),
+            %% A pattern reaches only a loaded module, and the station no longer loads crypto.
+            {module, crypto} = code:ensure_loaded(crypto),
+            1 = erlang:trace_pattern(Drawing, true, [global]),
             1 = erlang:trace(Station, true, [call]),
             Station ! {chip, #{id => 16#4345, rev => 6, firmware => <<"fw">>, clm => <<"clm">>, cap => [],
                                mfp => false, address => {chip, <<2, 0, 0, 0, 0, 1>>}}},

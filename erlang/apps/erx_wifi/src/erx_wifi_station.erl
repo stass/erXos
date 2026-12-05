@@ -7,7 +7,7 @@ The station (docs/design-wifi.md, "The station"): the process around erx_wifi_st
 pure step, which decides everything. The process performs the step's actions, sending a
 request to the chip process, answering a `ctl` writer or logging a refused start; owns
 the step's timers, one for each deadline (erx_wifi_sta:deadline()); and gives each step the
-time, a fresh reference and 32 random bytes, the join's nonces.
+time and a fresh reference, and an EAPOL frame's step 32 random bytes, message 2's SNonce.
 
 erx_wifi_sup starts it before the chip process, which sends it `{chip, Description}`
 once its firmware runs and before it offers `wlan0` ("The chip's description"), to the

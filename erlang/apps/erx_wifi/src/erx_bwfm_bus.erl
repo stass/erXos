@@ -423,7 +423,7 @@ encode(_Owner, Frame, Window) -> erx_bwfm_sdpcm:encode(data, [erx_bwfm_bcdc:data
 %% Each lent link's frames that left, counted once a link.
 credits(Left) ->
     Links = [Ref || {Ref, _Step} <- Left, is_reference(Ref)],
-    [{sent, Ref, length(Frames)} || Ref := Frames <- maps:groups_from_list(fun(Ref) -> Ref end, Links)].
+    [{sent, Ref, length(Sent)} || Ref := Sent <- maps:groups_from_list(fun(Link) -> Link end, Links)].
 
 %%% Helpers
 

@@ -111,7 +111,7 @@ class ErxBwfmTest < Minitest::Test
               to: '{ok, <<_Destination:6/binary, Source:6/binary, 0:16, Body/binary>>} ->',
               case_name: 'frames_pass_both_ways_only_while_the_port_is_open_test_'),
     Fault.new(name: "a link's transmit credit never returned", source: BUS,
-              from: '[{sent, Ref, length(Frames)} ||', to: '[{sent, Ref, length(Frames)} || false,',
+              from: '[{sent, Ref, length(Sent)} ||', to: '[{sent, Ref, length(Sent)} || false,',
               case_name: 'a_links_frames_go_in_lists_and_return_their_credit_test'),
     Fault.new(name: "the station's frame reordered after a control request", source: BUS,
               from: 'tx = queue:in({control, Frame}, Bus#bus.tx)', to: 'tx = queue:in_r({control, Frame}, Bus#bus.tx)',
