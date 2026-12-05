@@ -430,9 +430,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   leaves the lane, or give the executor a waiter that brings it a label. No host case fills the lane
   under a reap or runs a worker waiting for room beside one; add both with mutants of the put's slot
   release and room wake.
-* [Medium] ABI and handler, `abi/protocols/prog.txt` (`prog_children_max`): nothing ties the handler's
-  `children` quota to the table size, so a handler past 64 ends the program with `SIGSYS` where a spawn
-  should fail with `EAGAIN`. Generate the limit into the handler and refuse at it.
 * [Low] liberx program layer, `liberx/program/signal.c` (`erx_prog_sig_report`): a session's signal
   takes its default action whatever the program's mask, and the executor reads the dispositions under
   their lock where design-programs.md has it read atomic words; both go with the signal machine.

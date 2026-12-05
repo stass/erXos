@@ -64,7 +64,7 @@
 %% the exchange with a server, for it and for test/erlang/erx_file_remote_tests.erl.
 -export([walk/2, link_text/2, passed/2, refused/2, walk_reply/2, sent/2]).
 %% Whether a file's mode has an execute bit: the file's half of the X_OK rule.
--export([executable/1]).
+-export([executable/1, runs/2]).
 %% The exchange every request passes, for erx_win, which holds a window's fids itself,
 %% and its two halves, for a draw connection that holds a program's reads of kbd and
 %% mouse while it serves others (docs/design-display.md, Erlang clients): send/2 sends
@@ -1263,14 +1263,20 @@ link_text(Grant, Names) ->
     end.
 
 %% Whether a file's mode, as its server gives it, has an execute bit, any of the three:
-%% the file's half of the X_OK rule (design-app-model.md, The execute bit), whose other
-%% half is an entry that allows execution, rx. A mode the server does not give,
-%% undefined, has none, so a server that keeps no modes runs nothing. access(2) and a
-%% start's image check ask it after the entry's rx, so test -x predicts a start, and
-%% what lists or shows a file as a program asks it too.
+%% the file's half of the X_OK rule, runs/2. A mode the server does not give,
+%% undefined, has none, so a server that keeps no modes runs nothing. What lists or
+%% shows a file as a program asks it alone.
 -spec executable(non_neg_integer() | undefined) -> boolean().
 executable(Mode) ->
     is_integer(Mode) andalso Mode band 8#111 =/= 0.
+
+%% The X_OK rule (design-app-model.md, The execute bit): a file found through an
+%% entry with Rights runs only if the entry allows execution, rx, and its mode has an
+%% execute bit (executable/1). access(2) and a start's image check both ask it, so
+%% test -x predicts a start.
+-spec runs(rw | ro | rx, non_neg_integer() | undefined) -> boolean().
+runs(Rights, Mode) ->
+    Rights =:= rx andalso executable(Mode).
 
 %% Whether a walk's kinds, of every name it walked, stand for an operation whose last
 %% name must be as Mode asks: not a link it follows, or a directory for a parent. Every

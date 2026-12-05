@@ -31,6 +31,10 @@ class ErxProgPathCallsTest < Minitest::Test
   RESOLVER = 'fun(Text, Op, Flags) -> erx_resolve_from(Text, Op, Flags, Table, Cwd) end.'
   OVER_THE_RUNTIMES = 'fun(Text, Op, Flags) -> _ = Table, erx_resolve_from(Text, Op, Flags, erx_table(), Cwd) end.'
   CAUGHT_BY = %w[absolute_link_resolves_over_the_programs_table_test rename_across_two_grants_is_exdev_test].freeze
+  # The X_OK rule's entry half (erx_file_remote:runs/2), and the fault that drops it, so a
+  # file with an execute bit runs through any entry: access(2) must catch it.
+  RUNS = '    Rights =:= rx andalso executable(Mode).'
+  RUNS_ANYWHERE = '    _ = Rights, executable(Mode).'
 
   def test_the_cases_pass
     output, status = eunit(File.read(File.join(ROOT, PRIM_FILE)))
@@ -46,13 +50,21 @@ class ErxProgPathCallsTest < Minitest::Test
     CAUGHT_BY.each { |name| assert_match(/#{Regexp.escape(name)}[^\n]*\*failed\*\n(?:(?!\*failed\*).)*?\*\*error:\{assert/m, output, name) }
   end
 
+  def test_x_ok_through_an_entry_without_rx_is_caught
+    remote = File.read(File.join(ROOT, ErlangBuild::FILE_REMOTE))
+    assert_equal 1, remote.scan(RUNS).size, 'the X_OK rule not found once'
+    output, status = eunit(File.read(File.join(ROOT, PRIM_FILE)), remote: remote.sub(RUNS) { RUNS_ANYWHERE })
+    refute status.success?, "the cases passed\n#{output}"
+    assert_match(/access_answers_as_freebsd_test[^\n]*\*failed\*\n(?:(?!\*failed\*).)*?\*\*error:\{assert/m, output)
+  end
+
   private
 
-  def eunit(prim_file)
+  def eunit(prim_file, remote: File.read(File.join(ROOT, ErlangBuild::FILE_REMOTE)))
     Dir.mktmpdir('erx-prog-path-calls-test') do |work|
       description = File.read(File.join(ROOT, DESCRIPTION)).gsub('prim_file:', "#{UNDER_TEST}:")
       ErlangBuild.compile(work, applications: %w[erx erx_files], tests: TESTS,
-                                replaced: { ErlangBuild::FILE_REMOTE => ErlangBuild.stand_in_fid, DESCRIPTION => description },
+                                replaced: { ErlangBuild::FILE_REMOTE => ErlangBuild.stand_in_fid(remote), DESCRIPTION => description },
                                 includes: %w[otp/lib/kernel/include])
       compile_under_test(work, prim_file)
       ErlangBuild.capture_eunit('gtimeout', '-k', '10', RUN_DEADLINE.to_s, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,

@@ -56,9 +56,12 @@ class ErxProgHandlerTest < Minitest::Test
   # program_table/1's filter of the windows interface, which each display mutant replaces.
   FILTER = '                                 Interface =/= ?ERX_SERVICE_WINDOWS].'
   MUTANTS = {
-    'an image check that admits an entry without rx' =>
-      Mutant.new(file: CORE, original: 'image_check(#{rights := rx} = Entry, Names, Info) ->',
-                 replacement: 'image_check(#{rights := _} = Entry, Names, Info) ->', caught_by: 'an ro entry is eacces'),
+    # The X_OK rule both the image check and access(2) ask (erx_file_remote:runs/2);
+    # erx_prog_path_calls_test.rb seeds the same fault, which access(2) must catch too.
+    'an X_OK rule that admits an entry without rx' =>
+      Mutant.new(file: 'otp/erts/preloaded/src/erx_file_remote.erl',
+                 original: '    Rights =:= rx andalso executable(Mode).',
+                 replacement: '    executable(Mode).', caught_by: 'an ro entry is eacces'),
     # The predicate every reader of an execute bit shares; erx_session_export_test.rb
     # seeds the same fault, which /bin's listing must catch too.
     'an execute-bit predicate that ignores the bit' =>
@@ -106,8 +109,8 @@ class ErxProgHandlerTest < Minitest::Test
                  replacement: 'Mode, erx_facets:program_table(element(1, Program)), Cwd),',
                  caught_by: 'a_path_call_walks_the_export_as_it_stands'),
     'a path call that walks no export' =>
-      Mutant.new(file: HANDLER, original: 'erx_prog_handler_core:joined(erx_facets:program_table(Program), Dev, shared()).',
-                 replacement: 'erx_prog_handler_core:joined(erx_facets:program_table(Program), Dev, none).',
+      Mutant.new(file: HANDLER, original: 'erx_prog_handler_core:joined(erx_facets:program_table(Program), Dev, export()).',
+                 replacement: 'erx_prog_handler_core:joined(erx_facets:program_table(Program), Dev, #{dev => none, bin => none}).',
                  caught_by: 'a_path_call_walks_the_export_as_it_stands'),
     'a window admitted to a table with no room for its /dev' =>
       Mutant.new(file: CORE, original: 'length(without_dev(Table)) < ?ERX_NS_MOUNTS_MAX',
@@ -229,12 +232,12 @@ class ErxProgHandlerTest < Minitest::Test
       Mutant.new(file: FACETS, original: FILTER, replacement: '                                 true].',
                  caught_by: 'a_display_installed_after_the_start_is_left_out'),
     'a program image resolved through table/1, which refuses a program table' =>
-      Mutant.new(file: HANDLER, original: '    Table = erx_facets:program_table(Program),',
-                 replacement: '    Table = erx_facets:table(Program),',
+      Mutant.new(file: HANDLER, original: 'image(Image, erx_facets:program_table(Program))',
+                 replacement: 'image(Image, erx_facets:table(Program))',
                  caught_by: 'an_image_beneath_a_display_is_not_found'),
     'a program open or path call resolved through table/1, which refuses a program table' =>
-      Mutant.new(file: HANDLER, original: 'joined(erx_facets:program_table(Program), Dev, shared())',
-                 replacement: 'joined(erx_facets:table(Program), Dev, shared())',
+      Mutant.new(file: HANDLER, original: 'joined(erx_facets:program_table(Program), Dev, export())',
+                 replacement: 'joined(erx_facets:table(Program), Dev, export())',
                  caught_by: 'an_open_walks_no_display'),
     'a path call run in the handler, which then waits on the server' =>
       Mutant.new(file: DESCRIPTION,

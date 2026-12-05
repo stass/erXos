@@ -263,7 +263,9 @@ access_answers_as_freebsd_test() ->
                                                       {<<"/bin">>, 2, {error, erofs}}]],
                         ok = at({chmod, <<"/data/f">>, 8#755, follow}, T),
                         ?assertEqual(ok, at({access, <<"/bin/f">>, 4 bor 1, follow}, T)),
+                        %% The same file, its execute bits set, through an rw and an ro entry.
                         ?assertEqual({error, eacces}, at({access, <<"/data/f">>, 1, follow}, T)),
+                        ?assertEqual({error, eacces}, at({access, <<"/ro/f">>, 1, follow}, T)),
                         %% The owner's bits gate R_OK, W_OK and a directory's X_OK, as the
                         %% trees' own opens and walks check them (erx_fs:open_permitted/3).
                         ok = at({chmod, <<"/data/f">>, 8#444, follow}, T),

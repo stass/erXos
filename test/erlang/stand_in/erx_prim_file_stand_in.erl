@@ -28,7 +28,9 @@ erx_mounts() ->
 erx_open_at(Path, _Flags, _Mode, Table, _Cwd) ->
     case persistent_term:get({?MODULE, file}, undefined) of
         Host when is_list(Host) ->
-            file:open(Host, [read, write, binary, raw]);
+            %% As prim_file answers an open: the file and the mount points below it.
+            {ok, File} = file:open(Host, [read, write, binary, raw]),
+            {ok, File, []};
         undefined ->
             tell({open, Path, Table}),
             {error, enoent}

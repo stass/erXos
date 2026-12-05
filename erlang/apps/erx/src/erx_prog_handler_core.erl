@@ -226,7 +226,7 @@ session code and the program's own driver.
 -define(LISTING_PAGE_MIN, (?ERX_P9_DIRENT_FIXED + ?ERX_NAME_MAX)).
 
 -export([new/3, step/2, add_child/4, phase/1, exported/0, exported/1, resolve_image/3, display/2, joined/3]).
--export_type([core/0, event/0, action/0, starter_fd/0, files/0, program/0, dev/0]).
+-export_type([core/0, event/0, action/0, starter_fd/0, files/0, program/0, dev/0, export/0]).
 
 %% A descriptor as the starter names it: a pipe end the starter holds, or a
 %% window's buffer of Bytes in the area of the display domain Peer, which
@@ -340,7 +340,7 @@ session code and the program's own driver.
                 | {forward, tuple()}
                 | {end_program, non_neg_integer()}
                 | {signal_child, Handler :: pid(), atom(), Sender :: pos_integer()}
-                | {spawn_resolve, binary(), erx_facets:program()}
+                | {spawn_resolve, binary(), program()}
                 | reserve_child
                 | {share, description(), Handler :: pid()}
                 | {start_child, Handler :: pid(), Key :: reference(), map()}
@@ -364,6 +364,8 @@ session code and the program's own driver.
 -type dev() :: shared | own.
 -doc "A program's table as an open or a path call carries it, with where its /dev names come from (joined/3).".
 -type program() :: {erx_facets:program(), dev()}.
+%% The handles of the session's grants of its shared export (joined/3).
+-type export() :: #{dev := erx_fs:grant_handle() | none, bin := erx_fs:grant_handle() | none}.
 
 %% The reason the handler exits with once it has ended.
 -type reason() :: normal | program_lost | {shutdown, {program_exit, erx_prog:status()}}
@@ -504,7 +506,8 @@ The running program's record with child `Pid`, whose handler is
 `Handler`, entered as its spawn is reserved (docs/design-programs.md,
 "The program record"); or `{error, eagain}` when the record already holds
 `Quota` children alive or not yet waited for, the principal's `children`
-quota ("Starting a program", step 3). `Pid` is the command server's, which
+quota ("Starting a program", step 3), or `prog_children_max`, the size of
+`liberx`'s child table, if that is less. `Pid` is the command server's, which
 never gives a process id twice within a session, so it names neither the
 program nor a child the record holds, and `Handler`, a new handler, serves
 no other child.
@@ -513,7 +516,7 @@ no other child.
 add_child(#core{phase = running, pid = Own, children = Children} = C, Pid, Handler, Quota)
   when ?IS_PID(Pid), Pid =/= Own, not is_map_key(Pid, Children), is_pid(Handler), is_integer(Quota) ->
     [] = served_by(Children, Handler),
-    case map_size(Children) < Quota of
+    case room(Children, Quota) of
         true -> {ok, C#core{children = Children#{Pid => #child{handler = Handler}}}};
         false -> {error, eagain}
     end.
@@ -580,24 +583,22 @@ image_at({top, _Entry}, _Walk, _Info) ->
     {error, eacces}.
 
 %% The image check (docs/design-app-model.md, "The execute bit"): an entry that
-%% allows execution, then the file's own execute bit as its server gives the mode,
-%% read as access(2) reads it (erx_file_remote:executable/1, in prim_file's
-%% erx_access/3), so test -x predicts the start. The entry is
-%% checked first, so a start through any other entry reads no attributes.
+%% allows execution and the file's own execute bit as its server gives the mode,
+%% the one rule access(2) asks too (erx_file_remote:runs/2, in prim_file's
+%% erx_access/3), so test -x predicts the start; a file whose attributes cannot
+%% be read gives that error, as access(2) does.
 %% It reads the entry, so it holds only where an entry's rights never exceed its
 %% grant's; an rx mount of erx_ns does not yet make that so, and design-files.md
 %% (F6) asks for the grant's rx as well (TODO.md, "files, the app mount's rights").
-image_check(#{rights := rx} = Entry, Names, Info) ->
+image_check(#{rights := Rights} = Entry, Names, Info) ->
     case Info(Entry, Names) of
         #file_info{mode = Mode} ->
-            case erx_file_remote:executable(Mode) of
+            case erx_file_remote:runs(Rights, Mode) of
                 true -> {ok, Entry, Names};
                 false -> {error, eacces}
             end;
         {error, _} = Refused -> Refused
-    end;
-image_check(_Entry, _Names, _Info) ->
-    {error, eacces}.
+    end.
 
 -doc """
 The names the session's export serves every program at `/dev` and `/etc`
@@ -730,9 +731,13 @@ windowed(#core{table = Table} = C, DevGrant) ->
 The table a resolution of a program's path walks (docs/design-files.md,
 "Where the export and a grant meet"): `Table`, the program's own as
 erx_facets:program_table/1 resolved it at this resolution, joined with
-`Shared`, the handle of the session's grant of its shared export as the
-session holds it now (erx_session_export:shared/0), or `none` in a domain
-without one, where nothing is joined. With no entry at exactly `/dev`,
+the session's shared export as the session holds it now: `dev`, the handle
+of its `rw` grant (erx_session_export:shared/0), and `bin`, of its `rx`
+grant (erx_session_export:bin/0), each `none` in a domain without one,
+where nothing is joined of it. With no entry at exactly `/bin`, `/bin` is
+the `rx` grant's `bin` directory, where a spawn finds the session's
+programs (erx_session_export:bin_image/2), whatever the program's `/dev`.
+With no entry at exactly `/dev`,
 `/dev` is the export's; with one, such as a grant the session mounts
 there, each of the export's devices is an entry of its own at
 `/dev/NAME`, which the resolver, taking the longest mount point, reaches
@@ -743,18 +748,29 @@ takes a first open of `/dev/draw` (shared_dev/1). A program whose own
 `/dev` stands at `/dev`, `own`, joins nothing: its tree serves the
 export's names itself.
 """.
--spec joined(erx_path:table(), dev(), erx_fs:grant_handle() | none) -> erx_path:table().
-joined(Table, own, _Shared) ->
+-spec joined(erx_path:table(), dev(), export()) -> erx_path:table().
+joined(Table, Dev, #{dev := Shared, bin := Bin}) ->
+    bin_joined(dev_joined(Table, Dev, Shared), Bin).
+
+dev_joined(Table, own, _Shared) ->
     Table;
-joined(Table, shared, none) ->
+dev_joined(Table, shared, none) ->
     Table;
-joined(Table, shared, {Pid, Tree, Rights}) ->
+dev_joined(Table, shared, {Pid, Tree, Rights}) ->
     Points = case at_dev(Table) of
                  [] -> [[<<"dev">>]];
                  [_ | _] -> [[<<"dev">>, Name] || Name <- map_get(dev, exported())]
              end,
     Table ++ [#{point => Point, provider => {grant, Pid, Tree}, root => Point, rights => Rights}
               || Point <- Points].
+
+bin_joined(Table, none) ->
+    Table;
+bin_joined(Table, {Pid, Tree, Rights}) ->
+    case [Entry || #{point := [<<"bin">>]} = Entry <- Table] of
+        [] -> Table ++ [#{point => [<<"bin">>], provider => {grant, Pid, Tree}, root => [<<"bin">>], rights => Rights}];
+        [_ | _] -> Table
+    end.
 
 %% The starter's table narrowed: the whole table, or for each path the starter names
 %% an entry at that path, on the provider of the starter's entry that holds
@@ -1307,14 +1323,13 @@ child_down(#core{children = Children} = C, Handler, Reason) ->
 %% spawn that passes resolves its path, step 4, within the same event.
 spawn_asked(#core{spawn = false} = C, Slot, _Path, _Start) ->
     reply(C, spawn, Slot, {error, eperm});
-spawn_asked(#core{children = Children} = C, Slot, _Path, _Start)
-  when map_size(Children) >= ?CHILDREN_QUOTA ->
-    reply(C, spawn, Slot, {error, eagain});
-spawn_asked(#core{opens = Opens, table = Table} = C, Slot, Path, #{fds := Fds} = Start) ->
-    case spawn_fds(Fds, Opens) of
+spawn_asked(#core{children = Children, opens = Opens} = C, Slot, Path, #{fds := Fds} = Start) ->
+    case room(Children, ?CHILDREN_QUOTA) andalso spawn_fds(Fds, Opens) of
+        false ->
+            reply(C, spawn, Slot, {error, eagain});
         {ok, ChildFds} ->
             {C#core{spawning = {Slot, Start#{fds := ChildFds}}},
-             [{spawn_resolve, Path, erx_facets:program(Table)}]};
+             [{spawn_resolve, Path, program(C)}]};
         {error, Errno} ->
             reply(C, spawn, Slot, {error, Errno})
     end.
@@ -1416,6 +1431,13 @@ child_started(#core{children = Children} = C, Handler, Answer) ->
 %% session's programs quota, is eagain; every other errno is the start's own.
 spawn_errno(elimit) -> eagain;
 spawn_errno(Errno) -> Errno.
+
+%% Whether the record takes one more child within Quota, which never passes
+%% prog_children_max, the size of liberx's child table: a child past it would end
+%% the program with SIGSYS where its spawn is eagain (docs/design-programs.md,
+%% "Quotas from measurements").
+room(Children, Quota) ->
+    map_size(Children) < min(Quota, ?ERX_PROG_CHILDREN_MAX).
 
 %% The child Handler serves, which add_child/4 makes at most one.
 served_by(Children, Handler) ->

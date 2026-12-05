@@ -37,6 +37,9 @@ nothing follows the end.
 -define(REFUSED, 268).
 -define(KILLED, 265).
 -define(TABLE, [#{point => [], provider => release, root => [], rights => ro}]).
+%% The session's export with its rw grant for /dev alone, and with both grants.
+-define(DEV(Handle), #{dev => Handle, bin => none}).
+-define(EXPORT(Dev, Bin), #{dev => Dev, bin => Bin}).
 %% The program's table an open or a path call carries, with where its /dev names come
 %% from: the session's export until the program has a window, and its own /dev after.
 -define(PROGRAM(Table), {erx_facets:program(Table), shared}).
@@ -301,6 +304,14 @@ add_child_test_() ->
      ?_assertError(function_clause, erx_prog_handler_core:add_child(running(), ?PID, handler(1), 2)),
      ?_assertError(function_clause, erx_prog_handler_core:add_child(element(2, new(?PID, [])), ?CHILD,
                                                                     handler(1), 2))].
+
+%% A quota past prog_children_max, liberx's child table, is held at the table's
+%% size: one more child would end the program with SIGSYS, so it is eagain.
+add_child_never_passes_the_table_test() ->
+    Quota = ?ERX_PROG_CHILDREN_MAX + 1,
+    Full = lists:foldl(fun(N, C) -> {ok, C1} = erx_prog_handler_core:add_child(C, ?CHILD + N, handler(N), Quota), C1 end,
+                       running(), lists:seq(1, ?ERX_PROG_CHILDREN_MAX)),
+    ?assertEqual({error, eagain}, erx_prog_handler_core:add_child(Full, ?CHILD, handler(0), Quota)).
 
 %% A child's end, told by its handler's exit, is the exit report of its
 %% first state change; a second telling, or a handler of no child, is none.
@@ -978,10 +989,10 @@ joined_test_() ->
               end,
     [%% With no entry at /dev, /dev is the export's, below the release slice's root
      %% and beside an entry below /dev.
-     ?_assertEqual(?TABLE ++ [On([<<"dev">>])], erx_prog_handler_core:joined(?TABLE, shared, Handle)),
-     ?_assertEqual(?TABLE ++ [Below, On([<<"dev">>])], erx_prog_handler_core:joined(?TABLE ++ [Below], shared, Handle)),
+     ?_assertEqual(?TABLE ++ [On([<<"dev">>])], erx_prog_handler_core:joined(?TABLE, shared, ?DEV(Handle))),
+     ?_assertEqual(?TABLE ++ [Below, On([<<"dev">>])], erx_prog_handler_core:joined(?TABLE ++ [Below], shared, ?DEV(Handle))),
      %% A grant at /dev is joined: the export's devices stand before it.
-     ?_assertEqual(Joined, erx_prog_handler_core:joined(?TABLE ++ [DeviceDev], shared, Handle)),
+     ?_assertEqual(Joined, erx_prog_handler_core:joined(?TABLE ++ [DeviceDev], shared, ?DEV(Handle))),
      [?_assertEqual({{grant, Export, <<"export">>}, [<<"dev">>, Name]}, Reached(<<"/dev/", Name/binary>>))
       || Name <- Devices],
      ?_assertEqual({{facet, dev}, [<<"virtio0">>, <<"status">>]}, Reached(<<"/dev/virtio0/status">>)),
@@ -990,8 +1001,36 @@ joined_test_() ->
      ?_assertEqual([<<"virtio0">>, <<"null">>, <<"tty">>, <<"urandom">>, <<"zero">>],
                    erx_path:listing({target, DeviceDev, [], none}, [<<"virtio0">>, <<"null">>], Joined)),
      %% A program's own /dev, and a domain with no export, join nothing.
-     ?_assertEqual(?TABLE ++ [DeviceDev], erx_prog_handler_core:joined(?TABLE ++ [DeviceDev], own, Handle)),
-     ?_assertEqual(?TABLE, erx_prog_handler_core:joined(?TABLE, shared, none))].
+     ?_assertEqual(?TABLE ++ [DeviceDev], erx_prog_handler_core:joined(?TABLE ++ [DeviceDev], own, ?DEV(Handle))),
+     ?_assertEqual(?TABLE, erx_prog_handler_core:joined(?TABLE, shared, ?DEV(none)))].
+
+%% The session's rx grant stands at /bin, rooted at the export's bin, whatever the
+%% program's /dev, unless the table has an entry at exactly /bin; a spawn's path
+%% resolved through it names [bin, Name] beneath the rx grant, which bin_image/2 tells
+%% apart as a command or a program (docs/design-programs.md, "What a program can start").
+bin_joined_test_() ->
+    Export = list_to_pid("<0.4344.0>"),
+    Rx = {Export, <<"export">>, rx},
+    Bin = #{point => [<<"bin">>], provider => {grant, Export, <<"export">>}, root => [<<"bin">>], rights => rx},
+    Own = #{point => [<<"bin">>], provider => {facet, apps}, root => [], rights => rx},
+    Walk = fun(_Entry, Names) -> {[directory || _ <- tl(Names)] ++ [other], ok} end,
+    Info = fun(_Entry, _Names) -> #file_info{type = regular, mode = 8#100555} end,
+    Callbacks = #{walk => Walk, info => Info},
+    Spawned = fun(Path) ->
+                      {ok, #{provider := Provider}, Names} =
+                          erx_prog_handler_core:resolve_image(Path, erx_prog_handler_core:joined(?TABLE, own, ?EXPORT(none, Rx)),
+                                                              Callbacks),
+                      {Names, erx_session_export:bin_image(Provider, Names)}
+              end,
+    {setup,
+     fun() -> persistent_term:put({erx_session_export, bin}, {Rx, [<<"ls">>]}) end,
+     fun(_) -> persistent_term:erase({erx_session_export, bin}) end,
+     [?_assertEqual(?TABLE ++ [Bin], erx_prog_handler_core:joined(?TABLE, own, ?EXPORT(none, Rx))),
+      ?_assertEqual(?TABLE ++ [Bin], erx_prog_handler_core:joined(?TABLE, shared, ?EXPORT(none, Rx))),
+      ?_assertEqual(?TABLE ++ [Own], erx_prog_handler_core:joined(?TABLE ++ [Own], own, ?EXPORT(none, Rx))),
+      ?_assertEqual({[<<"bin">>, <<"spawnio">>], {program, <<"spawnio">>}}, Spawned(<<"/bin/spawnio">>)),
+      ?_assertEqual({[<<"bin">>, <<"ls">>], {command, <<"ls">>}}, Spawned(<<"/bin/ls">>)),
+      ?_assertEqual(erx_session_export:bin(), Rx)]}.
 
 %% A grant the session mounts at /dev is one of the entries a window's /dev replaces
 %% (docs/design-files.md, "A program's window", step 4), so a read-only one refuses a
@@ -1271,11 +1310,11 @@ resolve_test_() ->
                ?_assertEqual({error, eacces}, resolve(<<"/app/a/b/c/leaf">>, Rx, undefined))},
               {"an ro entry is eacces whatever the mode",
                ?_assertEqual({error, eacces}, resolve(<<"/app/a/b/c/leaf">>, Ro, 8#755))},
-              {"an ro entry reads no attributes",
-               ?_assertEqual({error, eacces}, erx_prog_handler_core:resolve_image(
-                                                <<"/app/a/b/c/leaf">>, Ro,
-                                                #{walk => fun erofs_walk/2,
-                                                  info => fun(_Entry, _Names) -> error(info_read) end}))},
+              {"an ro entry whose attributes cannot be read gives that error, as access(2) does",
+               ?_assertEqual({error, eio}, erx_prog_handler_core:resolve_image(
+                                             <<"/app/a/b/c/leaf">>, Ro,
+                                             #{walk => fun erofs_walk/2,
+                                               info => fun(_Entry, _Names) -> {error, eio} end}))},
               {"a file whose attributes cannot be read gives that error",
                ?_assertEqual({error, eio}, erx_prog_handler_core:resolve_image(
                                              <<"/app/a/b/c/leaf">>, Rx,

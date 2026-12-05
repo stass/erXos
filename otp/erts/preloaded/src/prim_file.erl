@@ -804,14 +804,14 @@ erx_follow_links(nofollow) -> 0.
 %% the owner's read, write and search bits, eacces otherwise, as the trees' own opens
 %% and walks check them (erx_fs:open_permitted/3, search_permitted/1); X_OK of anything
 %% else needs an entry that allows execution and an execute bit
-%% (erx_file_remote:executable/1), the image check's rule for a start
+%% (erx_file_remote:runs/2), the image check's rule for a start
 %% (design-app-model.md, The execute bit), though a start also refuses a link that
 %% access follows. A mode the server does not give gates no read, write or search, as
 %% its tree cannot check one, and allows no execution.
 erx_access(Amode, Rights, #file_info{type = Type, mode = Mode}) ->
     Writes = Amode band ?ERX_W_OK =/= 0,
     Runs = Amode band ?ERX_X_OK =/= 0 andalso Type =/= directory,
-    Executable = erx_file_remote:executable(Mode),
+    Executable = erx_file_remote:runs(Rights, Mode),
     %% The owner's bits, 8#700, are access(2)'s three shifted up.
     Asked = case Type of
                 directory -> Amode;
@@ -820,7 +820,6 @@ erx_access(Amode, Rights, #file_info{type = Type, mode = Mode}) ->
     Owner = Asked bsl 6,
     if
         Writes, Rights =/= rw -> {error, erofs};
-        Runs, Rights =/= rx -> {error, eacces};
         Runs, not Executable -> {error, eacces};
         is_integer(Mode), Mode band Owner =/= Owner -> {error, eacces};
         true -> ok

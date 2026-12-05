@@ -309,7 +309,7 @@ perform([Action | Rest], H) ->
     end.
 
 act({resolve, Image, Program}, H) ->
-    {event, {resolved, image(Image, Program)}, H};
+    {event, {resolved, image(Image, erx_facets:program_table(Program))}, H};
 act(holder, #h{spec = #{pid := Pid}} = H) ->
     {event, {holder, erx_pipe_nif:program_holder(Pid)}, H};
 act({inherit, End}, #h{holder = Holder, spec = #{pid := Pid}} = H) ->
@@ -371,7 +371,7 @@ act({forward, Notice}, H) ->
     _ = try erx_pipe_srv:forward(Notice) catch exit:_ -> lost end,
     H;
 act({spawn_resolve, Path, Program}, H) ->
-    {event, {spawn_resolved, spawn_image(image(Path, Program))}, H};
+    {event, {spawn_resolved, spawn_image(image(Path, walked(Program)))}, H};
 act(reserve_child, #h{spec = #{pid := Pid}} = H) ->
     %% The key only this handler holds, which the child's handler takes its
     %% start with (erx_prog_handler:serve/1).
@@ -443,11 +443,12 @@ taken(#h{port = Port} = H, Slot, Data, Count, Write) ->
             {event, {file_done, Slot, {error, Errno}}, H}
     end.
 
-%% The image an absolute Path names through the program's table, each facet's mount read
-%% as the grant the registry holds now, as an open reads it, with no display's facet
-%% (erx_facets:program_table/1).
-image(Path, Program) ->
-    Table = erx_facets:program_table(Program),
+%% The image an absolute Path names through Table: a start's through the program's
+%% table, each facet's mount read as the grant the registry holds now, as an open
+%% reads it, with no display's facet (erx_facets:program_table/1); a spawn's through
+%% the table an open of the spawning program walks (walked/1), so the session's /bin
+%% stands at /bin.
+image(Path, Table) ->
     Callbacks = #{walk => fun prim_file:erx_walk/2, info => fun prim_file:erx_walked_info/2},
     erx_prog_handler_core:resolve_image(Path, Table, Callbacks).
 
@@ -553,15 +554,16 @@ first_window(Named) ->
 %% session's export as the session holds it now (erx_prog_handler_core:joined/3), so
 %% a facet re-granted or an export restarted serves the next resolution.
 walked({Program, Dev}) ->
-    erx_prog_handler_core:joined(erx_facets:program_table(Program), Dev, shared()).
+    erx_prog_handler_core:joined(erx_facets:program_table(Program), Dev, export()).
 
-%% The handle of the session's grant of its shared export (erx_session_export:shared/0),
-%% none in a domain without the session's application. Only the undef of
-%% erx_session_export where it is not loaded says so.
-shared() ->
-    try erx_session_export:shared()
+%% The handles of the session's grants of its shared export, the rw grant's for /dev
+%% (erx_session_export:shared/0) and the rx grant's for /bin (bin/0), each none in a
+%% domain without the session's application. Only the undef of erx_session_export
+%% where it is not loaded says so.
+export() ->
+    try #{dev => erx_session_export:shared(), bin => erx_session_export:bin()}
     catch
-        error:undef:Stack -> absent(erx_session_export, Stack, none)
+        error:undef:Stack -> absent(erx_session_export, Stack, #{dev => none, bin => none})
     end.
 
 %% The displays the session holds (erx_session_export:displays/0), none in a domain
