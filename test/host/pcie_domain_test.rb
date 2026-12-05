@@ -210,6 +210,29 @@ class PcieDomainTest < Minitest::Test
     end
   end
 
+  # A route other than msix, a message outside the platform's frame, one id for two lines or a
+  # driver case that failed each fail the msi case.
+  def test_the_msi_case_wants_each_driver_routed_by_msix_to_the_frame_and_its_case_passed
+    frame = PLATFORM.record.fetch('msi_frame')
+    first = frame.fetch('first')
+    doorbell = frame.fetch('base') + 0x40
+    answer = lambda do |route, id|
+      %({pcie_msi,[{"block","msix","#{doorbell}","#{first}"}],[{"network","#{route}","#{doorbell}","#{id}"}]})
+    end
+    passed = ->(_suffix) { true }
+    Erx::PcieDomain.check_msi("6> #{answer.call('msix', first + 1)}", frame: frame, passed: passed)
+    [answer.call('intx', first + 1), answer.call('none', first + 1), answer.call('msix', first),
+     answer.call('msix', first + frame.fetch('count')),
+     answer.call('msix', first + 1).sub(doorbell.to_s, (frame.fetch('base') + 4096).to_s),
+     '{pcie_msi,{error,{erpc,noconnection}},[]}'].each do |line|
+      assert_raises(Erx::Error) { Erx::PcieDomain.check_msi(line, frame: frame, passed: passed) }
+    end
+    error = assert_raises(Erx::Error) do
+      Erx::PcieDomain.check_msi(answer.call('msix', first + 1), frame: frame, passed: ->(suffix) { suffix != '-block' })
+    end
+    assert_match(/the block case failed/, error.message)
+  end
+
   def test_the_memory_note_names_the_pages_at_rest_or_what_came
     assert_equal "the PCIe domain's memory at rest: 4608 pool pages, 18.0 MiB",
                  Erx::PcieDomain.memory_note('5> {pcie_memory,{ended,20000,15392}}')

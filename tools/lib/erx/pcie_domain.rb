@@ -52,8 +52,15 @@ module Erx
   #   its link up (check_net).
   # * block: the file written on the data volume, which the storage domain mounts from the
   #   medium on virtio-blk-pci, reads back (check_block).
+  # * msi: in the storage and network domains, the given record of each virtio function
+  #   routes it by MSI-X, its message the platform's MSI frame's doorbell with one of the
+  #   frame's interrupt ids as data (docs/design-virtio-pci.md, "Interrupts"), and the
+  #   block and net cases passed (check_msi). Neither driver drains its queues but on a
+  #   delivery, so their completions are deliveries of that message; a route of intx or none,
+  #   a message elsewhere, or a device that raises nothing fails the cell. The console is not
+  #   attached (manifest_source).
   #
-  # Neither case passes unless the function's queues and its MSI-X deliveries work.
+  # Neither the net nor the block case passes unless its function's queues and MSI-X deliveries work.
   #
   # Last, the PCIe domain is stopped (the suite's row has no restart) and the root's pool
   # pages in use with it up and once it has ended give its memory at rest, as MediumBoot's
@@ -184,6 +191,14 @@ module Erx
       # The block case: a file of the data volume, which the storage domain mounts from the
       # boot medium, written and read back.
       "io:format(\"~0kp~n\",[{pcie_block,file:write_file(\"#{BLOCK_FILE}\",<<\"#{BLOCK_BYTES}\">>),file:read_file(\"#{BLOCK_FILE}\")}])",
+      # The msi case: PcRoutes(Node), each given function record of Node's domain as its role, route,
+      # message address and data, as erx_device_record:records/0 reads its words (ROLE PERIPHERAL,
+      # the place's four, LINE_H MARK MEM_H MEM_SIZE COHERENT, then ROUTE ADDRESS DATA), or the
+      # class and reason of the call's failure; printed for the storage and network domains.
+      'PcRoutes=fun(PcNd)->try erpc:call(PcNd,fun()->[{PcRo,PcRt,PcAd,PcDa}||' \
+      '["function",PcRo,_,_,_,_,_,_,_,_,_,_,PcRt,PcAd,PcDa|_]<-erx_device_record:records()] end,10000) ' \
+      'catch PcMc:PcMr->{PcMc,PcMr} end end',
+      'io:format("~0kp~n",[{pcie_msi,PcRoutes(storage@erxos),PcRoutes(network@erxos)}])',
       # The PCIe domain's memory at rest: the root's pool pages in use with it up, its stop,
       # the wait for its death, which the service records once the library has returned its
       # pages, and the pages in use then.
@@ -207,6 +222,7 @@ module Erx
     # erpc call of at most 1 s and a sleep of 100 ms, prints its answer within NET_SECONDS.
     NET_POLL_SECONDS = NET_SECONDS - 15
     BLOCK_SECONDS = 60
+    MSI_SECONDS = 30
     MEMORY_SECONDS = 120
 
     # The file the block case writes and reads back on the data volume, and its bytes.
@@ -218,7 +234,8 @@ module Erx
     HOLD_CELL = '-hold'
     NET_CELL = '-net'
     BLOCK_CELL = '-block'
-    SIDE_CELLS = [WALK_CELL, HOLD_CELL, NET_CELL, BLOCK_CELL].freeze
+    MSI_CELL = '-msi'
+    SIDE_CELLS = [WALK_CELL, HOLD_CELL, NET_CELL, BLOCK_CELL, MSI_CELL].freeze
     def self.cells(boots) = boots.flat_map { |cell| [cell, *SIDE_CELLS.map { |side| "#{cell}#{side}" }] }
 
     module_function
@@ -276,6 +293,29 @@ module Erx
       raise Error, "the data volume answered #{line.inspect}, not #{wanted.inspect}" unless line == wanted
     end
 
+    # The msi case: the storage domain's one function record, the block device's, and the
+    # network domain's, the network device's, each route msix with its message's address inside
+    # frame's 4 KiB doorbell window (docs/design-pcie.md, "The MSI frame on Fiasco") and its data
+    # one of frame's interrupt ids, each a line of its own; and the block and net cases passed
+    # (passed, by a case's suffix), since their drivers drain only on a delivery. frame is the
+    # platform record's msi_frame; Error names what disagrees.
+    MSI_LINE = /\A\{pcie_msi,\[\{"block","msix","([0-9]+)","([0-9]+)"\}\],\[\{"network","msix","([0-9]+)","([0-9]+)"\}\]\}\z/n
+    MSI_FRAME_BYTES = 4096
+    def check_msi(text, frame:, passed:)
+      line = text.b.sub(/\A#{PROMPT}/n, '').strip
+      match = MSI_LINE.match(line)
+      raise Error, "the drivers' records are #{line.inspect}, not one msix function each for block and network" unless match
+
+      doorbells = frame.fetch('base')...(frame.fetch('base') + MSI_FRAME_BYTES)
+      ids = frame.fetch('first')...(frame.fetch('first') + frame.fetch('count'))
+      messages = match.captures.map { |word| Integer(word, 10) }.each_slice(2).to_a
+      unless messages.all? { |address, data| doorbells.cover?(address) && ids.cover?(data) } && messages.map(&:last).uniq.size == 2
+        raise Error, "the drivers' messages #{messages.inspect} are not two lines of the frame #{frame.inspect}"
+      end
+      failed = [BLOCK_CELL, NET_CELL].reject { |suffix| passed.call(suffix) }
+      raise Error, "routed by MSI-X, but the #{failed.map { |suffix| suffix.delete_prefix('-') }.join(' and ')} case failed" unless failed.empty?
+    end
+
     # The memory line's figure as a note: the PCIe domain's pool pages at rest, or what came.
     MEMORY_LINE = /\A\{pcie_memory,\{ended,([0-9]+),([0-9]+)\}\}\z/n
     def memory_note(text)
@@ -291,7 +331,7 @@ module Erx
     # its three answers: the hold's, checked as the hold cell through side, the walk's,
     # checked as the walk cell, and the memory's, a note. Each case's check reads QMP's
     # functions through functions, a callable. points must end at the command shell.
-    def checkpoints(points, xhci:, functions:, side:, note:)
+    def checkpoints(points, xhci:, functions:, side:, passed:, frame:, note:)
       raise Error, 'the production checkpoints do not end at the shell' unless points.last.fetch(:name) == 'release-shell'
 
       [*points[0...-1], points.last.merge(type: ProductionImage::Run::ERL_LINE).freeze,
@@ -304,6 +344,8 @@ module Erx
          verify: ->(text) { side.call(NET_CELL) { check_net(text) } } }.freeze,
        { name: 'pcie-block', pattern: answer('pcie_block'), seconds: BLOCK_SECONDS,
          verify: ->(text) { side.call(BLOCK_CELL) { check_block(text) } } }.freeze,
+       { name: 'pcie-msi', pattern: answer('pcie_msi'), seconds: MSI_SECONDS,
+         verify: ->(text) { side.call(MSI_CELL) { check_msi(text, frame: frame, passed: passed) } } }.freeze,
        { name: 'pcie-memory', pattern: answer('pcie_memory'), seconds: MEMORY_SECONDS,
          verify: ->(text) { note.call(memory_note(text)) } }.freeze].freeze
     end
@@ -322,6 +364,7 @@ module Erx
         @qemu = qemu
         @machine = MediumBoot.machine(platform)
         @xhci = PcieDomain.xhci(platform)
+        @frame = platform.record.fetch('msi_frame')
         @manifest = PcieDomain.manifest(PcieDomain.manifest_source(@root, platform: platform))
         @notes = []
       end
@@ -379,6 +422,7 @@ module Erx
                  disks: slot.disks, memory_mib: @machine.memory_mib, directory: File.join(boot, 'boot'), pcie: pcie,
                  manifest: slot.manifest, nic: QemuPlan::UserNet.new(restricted: true),
                  checkpoints: PcieDomain.checkpoints(points, xhci: @xhci, functions: functions, side: side,
+                                                     passed: ->(suffix) { sides[suffix] == 'passed' }, frame: @frame,
                                                      note: ->(text) { @notes << "#{cell}: #{text}" }))
         sides
       end
