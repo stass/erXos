@@ -512,6 +512,13 @@ Eshell V17.1.1 (type help(). for help)
   interrupts `top` with Ctrl-C and reconnects to a fresh prompt with no
   shell left behind; after `service bleuart stop` at the console a
   central gets no shell until `service bleuart start`.
+* On the Pi 4 the WiFi chip scans. `ifconfig wlan0 country CC` sets the
+  regulatory country, and `ifconfig wlan0 scan` and `ifconfig wlan0 list scan`
+  list the nearby networks in FreeBSD's `ifconfig` columns. `/proc/wifi` shows
+  the radio's state and counters, and `/proc/wifi/scan` shows each network with
+  its verdict. A scan on the board finds 37 to 38 networks on 2.4 and 5 GHz in
+  3.7 to 4.6 seconds, and a second country code takes effect. No network is
+  joined: open networks, WPA2 and WPA3 are the next stages.
 
 **Display and input**
 
@@ -591,8 +598,8 @@ Eshell V17.1.1 (type help(). for help)
 **Not built yet**
 
 * The rest of erXos's own kernel, terminal input and sockets for programs,
-  the Pi 4's Bluetooth echo app and pairing, and the WiFi driver, which has
-  host-tested cores only (WiFi's join machine, SAE exchange and EAPOL-Key codec), the
+  the Pi 4's Bluetooth echo app and pairing, and joining a WiFi network (the
+  join machine, SAE exchange and EAPOL-Key codec have host tests only), the
   rest of the browser client, and the POSIX-lite layer. Each has a design document in [docs/](docs/). The
   Pi 4's header (GPIO, SPI, I2C) has register descriptions, a pin table
   and the pure core of a pin's ownership, and no driver yet.
