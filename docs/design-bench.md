@@ -3496,7 +3496,9 @@ of their own, and the shell rows run each system's own shell and
 commands ([Decisions](#the-common-benchmarks-rows)). The command set is
 one parameter of the cells, `commands`, and a system whose image holds no
 toybox applets reports these cells, and `spawn-wait` of `true`,
-`unsupported`, naming what is missing.
+`unsupported`, naming what is missing. On erXos that is until stage
+1b-B's applets land ([the plan](plan.md#track-s-the-command-shell-and-toybox));
+0.2 does not build them.
 
 | Operation | Act and correct result | Profile | erXos runs it |
 | --- | --- | --- | --- |

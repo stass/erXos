@@ -914,7 +914,10 @@ after their writer ends; a crash of the session's pipe server makes reads
 fail with `EIO` and writes with `EPIPE`, never a false end of stream; an
 executable runs through an `rx` grant and is refused through `ro` and
 `rw` ones; `erx_elf_plan` and the startup message's decoders run their
-fuzz budgets clean.
+fuzz budgets clean. The criteria that name `libc-test` in program mode,
+the Open POSIX Test Suite or the G6 baseline are met when those run, and
+0.2 takes the first part without them: they follow 0.2, and until then a
+program's spawn of an Erlang command answers `ENOEXEC`.
 
 **Exit criteria, the track.** Those of the first part other than its
 cases without Fiasco's vCPU row, and: musl's
@@ -1735,8 +1738,9 @@ address over DHCP and carries traffic on `wlan0`
 ([design-wifi.md](design-wifi.md)). Doom, the example game, runs from
 the published images, as in 0.1's. `/data`
 is erXos's F2FS, which the card's first boot formats, and keeps its
-files through a power cut. On QEMU the block, network and console
-devices are virtio-pci functions whose interrupts are MSIs.
+files through a power cut. On QEMU `virt`, the `pcie` suite runs the
+block and network devices as virtio-pci functions whose interrupts are
+MSIs.
 
 **Scope.** Two parts.
 
@@ -1785,7 +1789,10 @@ devices are virtio-pci functions whose interrupts are MSIs.
   part 3, installing an app at run time, and these parts of Phase 1b
   (toybox's applets and evi of 1b-B, the desktop of 1b-F,
   1b-I's header in its part (e), and the Raspberry
-  Pi 5 of 1b-J) follow 0.2, and so does what track B's demo path does
+  Pi 5 of 1b-J) follow 0.2, and so do three parts of 1b-D (the Open
+  POSIX Test Suite, `libc-test` run in program mode, and the G6
+  baseline) and a program's spawn of an Erlang command, which answers
+  `ENOEXEC` in 0.2; so does what track B's demo path does
   not need ([Track B](#track-b-bluetooth)), an installed app's `ble`
   grant, which waits for track A's part 3, among it; SSH's stages 2 and 3
   of 1b-G and 1b-I's part (c), the SSH domain with its `exec` requests,

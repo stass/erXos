@@ -879,13 +879,17 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   lease over `virtio-net-pci` (no design row of its own). Still unbuilt: report (each virtio function's four
   regions inside its BARs, and the log of which BARs hold them); MSI delivery (each driver's line delivered, the
   first completion after `master` within the deadline); link change (QMP's link down and up reaching the network
-  driver as link events); console (the line's bytes both ways over `virtio-serial-pci`); restart (the PCIe
+  driver as link events); restart (the PCIe
   domain killed during the block driver's reads); and driver restart (the block driver killed, its restart's
-  `open` lowering bus mastering). Each lands with the seeded failure the design's table names. The console case
-  needs the manifest check first: a line grant names its device by node path (`check_line_grants`,
-  `tools/lib/erx/manifest.rb`), which a PCI function has none of, and rule serial-device-granted refuses a placed
-  serial device no line grant names, so an image with the line unit on `line-pci` does not pack; the suite
-  leaves the console out until line grants name a PCI function by its place (`Manifest.device_name`).
+  `open` lowering bus mastering). Each lands with the seeded failure the design's table names. The console over
+  PCI is the next item.
+* [Low] virtio console on PCI, `tools/lib/erx/manifest.rb` (`check_line_grants`), `docs/design-fiasco.md` rule 3
+  (`check_function`): a line's device must be the system domain's, but rule 3 lets only a configured domain
+  hold a PCIe function and the system domain holds no `pci` grant, so an image whose line unit is on `line-pci`
+  does not pack, and the `pcie` suite runs no console case (the line's bytes both ways over `virtio-serial-pci`).
+  A line grant also names its device by node path, which a PCI function has none of, so it needs
+  `Manifest.device_name`'s place name. One possible fix: the system domain holds its console function and
+  opens it through the PCIe domain's `pcie` facet.
 * [Medium] device layer, inspection (`abi/inspection.txt`, [design-live.md](design-live.md#paths)): the `[devices]`
   listing and each `[devices, Name]`, a `device_entry` record, are declared and nothing collects them, so
   `/proc/devices` lists nothing and `/proc/devices/C/status` reads `{error, unsupported}`; only `literals` of
