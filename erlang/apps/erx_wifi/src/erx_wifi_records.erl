@@ -30,6 +30,13 @@ domain's inspection agent calls through erx_inspector for the paths the schema m
   its channel, signal, noise, beacon interval, capability field and rates' octets; and
   its verdict as the choice's words, as of the scan's end. The schema shows the verdict
   to the machine-wide scope alone. Before the first scan the listing is empty.
+* `[wifi]`'s `config` is the refusal of the last read of `/etc/wpa_supplicant.conf`
+  (conf_refusal/1), `{error, unset}` once a read was taken, to the machine-wide scope
+  alone.
+* `[wifi, networks]` lists the known networks, one record each keyed by its SSID, and
+  `[wifi, networks, Ssid]` is that network: here the configuration's blocks, each known
+  by its `block` and with its priority. The schema shows the path to the machine-wide
+  scope alone, since it tells which networks the machine knows.
 
 Each source is asked once per answer, within a third of inspect_agent_wait, so the agent
 answers within the worker's wait: an answer missing past it is `{timeout, Wait}`, and a
@@ -41,7 +48,7 @@ answers as data.
 """.
 
 -export([collect/1, entries/1]).
--export([wifi/2, scan/1]).
+-export([wifi/2, scan/1, networks/1, conf_refusal/1]).
 -export_type([answer/1]).
 
 -include("generated/erx_abi.hrl").
@@ -67,12 +74,22 @@ collect([wifi, scan, Address]) ->
             end;
         _Missed ->
             {error, failed}
+    end;
+collect([wifi, networks] = Path) ->
+    erx_inspector:listing(Path, entries(Path));
+collect([wifi, networks, Ssid]) ->
+    case view() of
+        {ok, #{blocks := #{Ssid := Block}}} -> {ok, network(Ssid, Block)};
+        {ok, #{}} -> {error, scope};
+        _Missed -> {error, failed}
     end.
 
--doc "The records of the entries of the listing at Path: the last scan's BSSs.".
+-doc "The records of the entries of the listing at Path: the last scan's BSSs, or the known networks.".
 -spec entries([erx_schema:segment()]) -> {ok | partial, [erx_schema:record()]} | {error, unsupported}.
 entries([wifi, scan]) ->
     scan(view());
+entries([wifi, networks]) ->
+    networks(view());
 entries(_Path) ->
     {error, unsupported}.
 
@@ -95,16 +112,44 @@ scan({ok, #{table := Table}}) ->
 scan(_Missed) ->
     {partial, []}.
 
+-doc """
+The records of the known networks in the station's view Station, by SSID; with no view,
+none, and the listing partial.
+""".
+-spec networks(answer(erx_wifi_station:view())) -> {ok | partial, [erx_schema:record()]}.
+networks({ok, #{blocks := Blocks}}) ->
+    {ok, [network(Ssid, Block) || {Ssid, Block} <- lists:sort(maps:to_list(Blocks))]};
+networks(_Missed) ->
+    {partial, []}.
+
+-doc """
+A refusal of the configuration as `/proc` and the log show it: `line N KEY` for
+erx_wpa_conf's, KEY at most 20 bytes of `a` to `z`, `0` to `9` and `_` or the line's form,
+or `read REASON` for a file that could not be read.
+""".
+-spec conf_refusal(erx_wifi_sta:conf_refusal()) -> binary().
+conf_refusal({config, Line, Key}) ->
+    iolist_to_binary(["line ", integer_to_binary(Line), " ", word(Key)]);
+conf_refusal({read, Reason}) ->
+    <<"read ", (atom_to_binary(Reason))/binary>>.
+
+word(Key) when is_atom(Key) -> atom_to_binary(Key);
+word(Key) -> Key.
+
 %% The station's view, asked once for the answer.
 view() ->
     ask(fun() -> erx_wifi_station:view(?WAIT) end).
 
 %% The station's attributes: the chip's from its description, unknown before it has come;
 %% the country, the radio and `want` from the station's own state.
-station({ok, #{chip := Chip, country := Country, radio := Radio, want := Want}}) ->
-    maps:merge(chip(Chip), (radio(Radio))#{country => country(Country), want => {ok, want(Want)}});
+station({ok, #{chip := Chip, country := Country, radio := Radio, want := Want, conf_refused := Refused}}) ->
+    maps:merge(chip(Chip), (radio(Radio))#{country => country(Country), want => {ok, want(Want)},
+                                           config => config(Refused)});
 station(Missed) when Missed =:= unknown; element(1, Missed) =:= timeout ->
-    #{Key => Missed || Key <- [country, radio, radio_reason, want | chip_keys()]}.
+    #{Key => Missed || Key <- [country, radio, radio_reason, want, config | chip_keys()]}.
+
+config(none) -> {error, unset};
+config(Refusal) -> {ok, conf_refusal(Refusal)}.
 
 %% The join's attributes: the station runs no join machine, so each is unsupported.
 join() ->
@@ -160,6 +205,15 @@ bss(#{bssid := Bssid, ssid := Ssid, channel := Channel, signal := Signal, noise 
               verdict => verdict(Verdict)},
     {ok, Record} = erx_schema:validate_record(#{schema => erx_schema:schema(), path => [wifi, scan, Address],
                                                 kind => wifi_bss, id => Address,
+                                                attrs => #{Key => {runtime, {ok, Value}} || Key := Value <- Attrs},
+                                                children => []}),
+    Record.
+
+%% The record of a known network, keyed by its SSID: here a block of the configuration.
+network(Ssid, #{priority := Priority}) ->
+    Attrs = #{ssid => Ssid, known => block, priority => Priority},
+    {ok, Record} = erx_schema:validate_record(#{schema => erx_schema:schema(), path => [wifi, networks, Ssid],
+                                                kind => wifi_network, id => Ssid,
                                                 attrs => #{Key => {runtime, {ok, Value}} || Key := Value <- Attrs},
                                                 children => []}),
     Record.

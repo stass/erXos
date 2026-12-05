@@ -142,6 +142,13 @@ inspection 1
   atoms wifi_akm none @ieee80211_akm
   atoms wifi_pmf none capable required
   text wifi_end 64
+  # The configuration (docs/design-wifi.md, "Configuration, credentials and control"):
+  # the refusal of the last read of /etc/wpa_supplicant.conf, "line N KEY" with KEY at
+  # most 20 bytes of a-z, 0-9 and _, or "read REASON". A known network, keyed by its
+  # SSID: what makes it known (a block, a secret or both) and its block's priority.
+  text wifi_config 40
+  atoms wifi_known block secret both
+  integer wifi_priority -0x80000000 0x7fffffff
   list urgency_counts count 64
   list proc_ids proc_id 1000
   tuple location module_name name arity file_name line_number
@@ -380,6 +387,7 @@ inspection 1
     attr last_end wifi_end reporters runtime visible all build all projections shell,host,proc,web
     attr counts wifi_counts reporters runtime visible all build all projections shell,host,proc,web
     attr keeper proc_id reporters runtime visible all build all projections shell,host,proc,web
+    attr config wifi_config reporters runtime visible all build all projections shell,host,proc,web
 
   # A BSS of the station's last scan: to every session what anyone in range of
   # the radio sees; to the machine-wide scope alone its verdict, which tells
@@ -395,6 +403,14 @@ inspection 1
     attr rates wifi_rates reporters runtime visible any build all projections shell,host,proc,web
     attr elements wifi_elements reporters runtime visible any build all projections shell,host,proc,web
     attr verdict wifi_verdict reporters runtime visible all build all projections shell,host,proc,web
+
+  # A network the station knows (docs/design-wifi.md, "Control and inspection"), to the
+  # machine-wide scope alone, since which networks the machine knows is not a session's:
+  # its SSID, what makes it known, and its priority.
+  kind wifi_network
+    attr ssid wifi_ssid reporters runtime visible all build all projections shell,host,proc,web
+    attr known wifi_known reporters runtime visible all build all projections shell,host,proc,web
+    attr priority wifi_priority reporters runtime visible all build all projections shell,host,proc,web
 
   # A CPU clock of the frequency service, erx_cpufreq, by its manifest name.
   kind cpu_clock
@@ -521,6 +537,10 @@ inspection 1
     served_by wifi
   path listing wifi scan
   path wifi_bss wifi scan *hw_address
+  path listing wifi networks
+    visible all
+  path wifi_network wifi networks *wifi_ssid
+    visible all
   # The machine's devices, named as /dev names them; a device of role usb has
   # its stack's tree below it (docs/design-usb.md, "The root").
   path listing devices

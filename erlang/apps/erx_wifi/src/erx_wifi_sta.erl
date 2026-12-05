@@ -31,18 +31,33 @@ already kept, and never more than `wifi_bss_max` BSSIDs, a new one taking the we
 one's place only when it is stronger; `bss_dropped` counts each BSSID evicted or
 dropped. At the scan's end the table is replaced once, strongest first, with every BSS's
 verdict from erx_wifi_choose. Nothing joins the pick: the join machine is not part of
-this lifecycle, so the choice reads no configuration blocks, the names `unavailable` and
-no marks, and every protected BSS is `keys_unavailable` (WF16).
+this lifecycle, so the choice reads the configuration's blocks, the names `unavailable`
+and no marks, and every protected BSS is `keys_unavailable` (WF16).
 
 Each indication the air may repeat (erx_wifi_mlme:repeatable/1), a `scan_result` here,
 spends a unit of the chip process's credit, so the step that takes one returns it with
 `{credit, 1}`, whatever scan a result belongs to; the station
 grants the chip process `wifi_ind_credit` units when the chip first describes itself.
-Of `ctl`'s commands only `scan` and `country` are served; every other answers `enotsup`.
+The configuration, `/etc/wpa_supplicant.conf` read through erx_wpa_conf ("Configuration,
+credentials and control"), arrives as `{conf, Origin, Read}`: the file's bytes, at most
+`wifi_conf_max` + 1 of them, or why it could not be read, the station's start's or a
+`reconfigure` writer's. A missing file is the empty configuration: no country, no blocks.
+A file erx_wpa_conf refuses, or one that cannot be read, changes nothing: the station
+keeps the configuration it had, none at its start, logs the refusal, shows it at `/proc`
+and fails a `reconfigure` with `einval`. A file it takes replaces the configuration; a
+`reconfigure` also clears the failure memory and sets `want` to `any`, and is answered
+`ok`. A country it sets starts the radio as `ctl` `country` does, with no writer and no
+deadline, since the chip process loads its firmware after the station starts: while the
+radio is down for `no_country` or `country_refused`; one read while the radio is starting
+or up is kept for the next start of the domain (F20). The blocks are the choice's.
+
+Of `ctl`'s commands `scan`, `country` and `reconfigure` are served; every other answers
+`enotsup`.
 """.
 
 -export([new/0, step/3, view/1]).
--export_type([state/0, event/0, action/0, deadline/0, ctx/0, command/0, answer/0, view/0]).
+-export_type([state/0, event/0, action/0, deadline/0, ctx/0, command/0, answer/0, view/0, read/0,
+              conf_refusal/0]).
 
 -include("generated/erx_abi.hrl").
 
@@ -58,18 +73,24 @@ Of `ctl`'s commands only `scan` and `country` are served; every other answers `e
                  | leave | names | reconfigure.
 -doc "A `ctl` command's answer.".
 -type answer() :: ok | {error, einval | enxio | ebusy | etimedout | enotsup}.
+-doc "The configuration file as the process read it: its first bytes, or why it could not be.".
+-type read() :: {ok, binary()} | {error, atom()}.
+-doc "Why the configuration was not taken: erx_wpa_conf's refusal, or the read's failure.".
+-type conf_refusal() :: erx_wpa_conf:refusal() | {read, atom()}.
 -doc """
 What a step takes: an indication of the chip process's (erx_wifi_mlme), the chip's
 description or its report that no firmware is configured, a `ctl` command with its
-writer, or a timer's deadline: the next scan's, or the chip's description's.
+writer, a timer's deadline (the next scan's, or the chip's description's), or the
+configuration file read at the station's start or for a `reconfigure` writer.
 """.
 -type event() :: erx_wifi_mlme:indication() | {chip, erx_bwfm_talk:description()}
-               | {radio, {down, no_firmware}} | {ctl, from(), command()} | {deadline, deadline()}.
+               | {radio, {down, no_firmware}} | {ctl, from(), command()} | {deadline, deadline()}
+               | {conf, start | from(), read()}.
 -doc "A deadline the process keeps a timer for, one timer each.".
 -type deadline() :: scan | chip.
 -doc "What a step asks of the process.".
 -type action() :: {chip, erx_wifi_mlme:request()} | {reply, from(), answer()} | {timer, deadline(), pos_integer()}
-                | {log, {start_refused, integer()}}.
+                | {read_conf, from()} | {log, {start_refused, integer()} | {conf_refused, conf_refusal()}}.
 -doc "The step's inputs from the process: the time in milliseconds and a fresh reference.".
 -type ctx() :: #{now := integer(), ref := reference()}.
 -doc """
@@ -82,25 +103,29 @@ waiting for its answer, or down with its reason.
 -doc """
 The station: the chip's description, the country the firmware took, the radio, `want`,
 the failure memory, the scan in flight, the last scan's table with its verdicts, the
-next backoff interval and the counts.
+next backoff interval, the counts, the configuration and the refusal of the last read
+of it, `none` once a read was taken.
 """.
 -type state() :: #{chip := none | erx_bwfm_talk:description(), country := none | country(),
+                     conf := erx_wpa_conf:conf(), conf_refused := none | conf_refusal(),
                      radio := radio(), want := erx_wifi_choose:want(), memory := erx_wifi_memory:memory(),
                      scan := none | scan(), table := [{bss(), erx_wifi_choose:verdict()}],
                      backoff := pos_integer(), counts := erx_wifi_counts:counts()}.
 -doc """
 What the station reports: the chip's description or `none`, the country the firmware
 took or `none`, the radio, `want`, the last scan's table with each BSS's verdict, and
-the counts.
+the counts, the configuration's blocks and the refusal of its last read.
 """.
 -type view() :: #{chip := none | erx_bwfm_talk:description(), country := none | country(),
+                  blocks := #{ssid() => erx_wifi_choose:block()}, conf_refused := none | conf_refusal(),
                   radio := up | {down, down() | starting}, want := erx_wifi_choose:want(),
                   table := [{bss(), erx_wifi_choose:verdict()}], counts := erx_wifi_counts:counts()}.
 
--doc "The station at its start: no chip, no country, wanting any network.".
+-doc "The station at its start: no chip, no country, no configuration, wanting any network.".
 -spec new() -> state().
 new() ->
     #{chip => none, country => none, radio => {down, no_country}, want => any,
+      conf => #{country => none, blocks => #{}}, conf_refused => none,
       memory => erx_wifi_memory:new(), scan => none, table => [], backoff => ?ERX_WIFI_SCAN_MIN,
       counts => erx_wifi_counts:new()}.
 
@@ -112,8 +137,10 @@ step(State, Event, Ctx) ->
 
 -doc "What the station reports of State.".
 -spec view(state()) -> view().
-view(#{chip := Chip, country := Country, radio := Radio, want := Want, table := Table, counts := Counts}) ->
-    #{chip => Chip, country => Country, radio => view_radio(Radio), want => Want, table => Table, counts => Counts}.
+view(#{chip := Chip, country := Country, radio := Radio, want := Want, table := Table, counts := Counts,
+       conf := #{blocks := Blocks}, conf_refused := Refused}) ->
+    #{chip => Chip, country => Country, radio => view_radio(Radio), want => Want, table => Table, counts => Counts,
+      blocks => Blocks, conf_refused => Refused}.
 
 view_radio({starting, _, _}) -> {down, starting};
 view_radio(Radio) -> Radio.
@@ -155,6 +182,8 @@ event({deadline, chip}, #{chip := none, radio := {starting, _, Writers}} = State
     {State#{radio := {down, no_country}}, replies(Writers, {error, etimedout})};
 event({ctl, From, Command}, State, Ctx) ->
     ctl(Command, From, State, Ctx);
+event({conf, Origin, Read}, State, _Ctx) ->
+    configure(Origin, taken(Read), State);
 event(_Unexpected, State, _Ctx) ->
     %% An indication the state does not wait for: a result or an end of a scan no
     %% longer in flight, an answer to no start, a deadline the state has outlived.
@@ -180,8 +209,39 @@ ctl({country, Country}, From, #{radio := {down, _}, chip := Chip} = State, _Ctx)
     {State#{radio := {starting, Country, [From]}}, Actions};
 ctl({country, _}, From, State, _Ctx) ->
     {State, replies([From], {error, ebusy})};
+ctl(reconfigure, From, State, _Ctx) ->
+    {State, [{read_conf, From}]};
 ctl(_Command, From, State, _Ctx) ->
     {State, replies([From], {error, enotsup})}.
+
+%% The configuration Read gives: a missing file is the empty one.
+taken({error, enoent}) -> {ok, #{country => none, blocks => #{}}};
+taken({ok, Bytes}) -> erx_wpa_conf:parse(Bytes);
+taken({error, Reason}) -> {error, {read, Reason}}.
+
+%% A read configuration taken or refused, for the station's start or a reconfigure writer.
+configure(Origin, {ok, #{country := Country} = Conf}, State) ->
+    {Next, Actions} = configured_country(Country, cleared(Origin, State#{conf := Conf, conf_refused := none})),
+    {Next, Actions ++ answered(Origin, ok)};
+configure(Origin, {error, Refusal}, State) ->
+    {State#{conf_refused := Refusal}, [{log, {conf_refused, Refusal}} | answered(Origin, {error, einval})]}.
+
+%% A reconfigure starts the choice afresh: no failure remembered, every known network wanted.
+cleared(start, State) -> State;
+cleared(_From, State) -> State#{memory := erx_wifi_memory:new(), want := any}.
+
+answered(start, _Answer) -> [];
+answered(From, Answer) -> replies([From], Answer).
+
+%% A configured country starts a radio that is down for want of one, as a `country` write
+%% does but with no writer to answer and no deadline: the chip process starts after the
+%% station, so the start is handed once the chip has described itself. A radio starting
+%% or up keeps its country, and one with no firmware never runs.
+configured_country(Country, #{radio := {down, Down}, chip := Chip} = State)
+  when Country =/= none, (Down =:= no_country orelse Down =:= country_refused) ->
+    {State#{radio := {starting, Country, []}}, [{chip, {start, Country}} || is_map(Chip)]};
+configured_country(_Country, State) ->
+    {State, []}.
 
 %% A scan started with its waiting writers. It is passive: no configuration block asks
 %% to probe for its SSID.
@@ -213,10 +273,11 @@ keep(#{bssid := Bssid, signal := Signal} = Bss, Found) ->
 table(Found) ->
     [Bss || {_, _, Bss} <- lists:sort([{-Signal, Id, Bss} || Id := #{signal := Signal} = Bss <- Found])].
 
-%% The choice's view: no configuration blocks, the names unavailable and no marks, as
-%% nothing here reads the configuration or asks the key holder.
-choice_view(#{chip := #{cap := Cap, mfp := Mfp}, want := Want, memory := Memory}, Bsss, Now) ->
-    #{blocks => #{}, names => unavailable, marks => [], bsss => Bsss, memory => Memory, want => Want,
+%% The choice's view: the configuration's blocks, the names unavailable and no marks, as
+%% nothing here asks the key holder.
+choice_view(#{chip := #{cap := Cap, mfp := Mfp}, want := Want, memory := Memory, conf := #{blocks := Blocks}},
+            Bsss, Now) ->
+    #{blocks => Blocks, names => unavailable, marks => [], bsss => Bsss, memory => Memory, want => Want,
       chip => #{sae_ext => lists:member(<<"sae_ext">>, Cap), mfp => Mfp}, joined => none, now => Now}.
 
 starters({starting, _, Writers}) -> Writers;

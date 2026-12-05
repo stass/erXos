@@ -183,8 +183,77 @@ with_the_names_unavailable_every_protected_bss_is_keys_unavailable_test() ->
     {Ended, _} = step(steps(Up, [{scan_result, Ref, Bss} || Bss <- Protected]), {scan_end, Ref, ok}),
     ?assertEqual([{Bss, {refused, keys_unavailable}} || Bss <- Protected], maps:get(table, erx_wifi_sta:view(Ended))).
 
+%% The configuration (docs/design-wifi.md, "Configuration, credentials and control").
+conf(Lines) -> {ok, iolist_to_binary([[Line, "\n"] || Line <- Lines])}.
+
+blocks(State) -> maps:get(blocks, erx_wifi_sta:view(State)).
+
+refused(State) -> maps:get(conf_refused, erx_wifi_sta:view(State)).
+
+%% No file is the empty configuration: no country, so the radio stays down, and no blocks.
+no_file_is_no_country_and_no_blocks_test() ->
+    {Read, []} = step(erx_wifi_sta:new(), {conf, start, {error, enoent}}),
+    ?assertEqual({down, no_country}, radio(Read)),
+    ?assertEqual(#{}, blocks(Read)),
+    ?assertEqual(none, refused(Read)).
+
+%% A configured country starts the radio once the chip has described itself, as a country
+%% write does, but with no writer and no deadline; it is handed exactly once.
+a_configured_country_is_handed_once_the_chip_is_described_test() ->
+    {Read, []} = step(erx_wifi_sta:new(), {conf, start, conf(["country=DE", "network={", "ssid=\"home\"", "}"])}),
+    ?assertEqual({down, starting}, radio(Read)),
+    ?assertMatch(#{<<"home">> := #{priority := 0}}, blocks(Read)),
+    {Described, Actions} = step(Read, {chip, description()}),
+    ?assertEqual([{chip, {credit, 32}}, {chip, {start, ?CC}}], Actions),
+    {Up, UpActions} = step(Described, started),
+    ?assertEqual(up, radio(Up)),
+    ?assertEqual([], [Reply || {reply, _, _} = Reply <- UpActions]),
+    ?assertEqual({Up, []}, step(Up, {chip, description()})),
+    %% Read after the description, the start is handed at once.
+    {_, Late} = step(steps(erx_wifi_sta:new(), [{chip, description()}]), {conf, start, conf(["country=DE"])}),
+    ?assertEqual([{chip, {start, ?CC}}], Late).
+
+%% A refused file keeps the configuration the station had, logs the refusal, shows it and
+%% fails the reconfigure; a taken one clears the refusal and is answered ok.
+a_refused_file_keeps_the_old_configuration_test() ->
+    Good = conf(["network={", "ssid=\"home\"", "}"]),
+    {Old, _} = step(erx_wifi_sta:new(), {conf, start, Good}),
+    {Asked, [{read_conf, From}]} = step(Old, {ctl, writer(r), reconfigure}),
+    {Kept, Refusing} = step(Asked, {conf, From, conf(["network={", "ssid=\"lab\"", "psk=\"x\"", "}"])}),
+    ?assertEqual(blocks(Old), blocks(Kept)),
+    ?assertEqual({config, 3, secret_in_file}, refused(Kept)),
+    ?assertEqual([{log, {conf_refused, {config, 3, secret_in_file}}}, {reply, writer(r), {error, einval}}], Refusing),
+    {Unreadable, [_, {reply, _, {error, einval}}]} = step(Kept, {conf, writer(u), {error, eio}}),
+    ?assertEqual({read, eio}, refused(Unreadable)),
+    ?assertEqual(blocks(Old), blocks(Unreadable)),
+    T = writer(t),
+    {Taken, [{reply, T, ok}]} = step(Unreadable, {conf, T, {error, enoent}}),
+    ?assertEqual({#{}, none}, {blocks(Taken), refused(Taken)}),
+    %% Refused at the start, nothing was had: no country, no blocks.
+    {Start, [{log, _}]} = step(erx_wifi_sta:new(), {conf, start, conf(["country=de"])}),
+    ?assertEqual({#{}, {down, no_country}}, {blocks(Start), radio(Start)}).
+
+%% A changed country read while the radio is up is kept for the next start: nothing is
+%% handed to the chip process (F20), and the radio stays up with its country.
+a_changed_country_while_up_is_kept_for_the_next_start_test() ->
+    {Up, _} = up(),
+    {Asked, [{read_conf, From}]} = step(Up, {ctl, writer(r), reconfigure}),
+    {Read, Actions} = step(Asked, {conf, From, conf(["country=FR"])}),
+    ?assertEqual([{reply, writer(r), ok}], Actions),
+    ?assertEqual(up, radio(Read)),
+    ?assertEqual(?CC, maps:get(country, erx_wifi_sta:view(Read))).
+
+%% A reconfigure clears the failure memory and wants every known network again.
+a_reconfigure_wants_any_and_forgets_test() ->
+    {Up, _} = up(),
+    Wanting = maps:merge(Up, #{want => none, memory => remembered}),
+    {Asked, [{read_conf, From}]} = step(Wanting, {ctl, writer(r), reconfigure}),
+    {Read, _} = step(Asked, {conf, From, {error, enoent}}),
+    ?assertEqual(any, maps:get(want, erx_wifi_sta:view(Read))),
+    ?assertEqual(erx_wifi_memory:new(), maps:get(memory, Read)).
+
 commands_not_served_answer_enotsup_test() ->
     {Up, _} = up(),
     [?assertEqual({State, [{reply, writer(x), {error, enotsup}}]}, step(State, {ctl, writer(x), Command}))
      || State <- [erx_wifi_sta:new(), Up],
-        Command <- [{ssid, <<"net">>}, {ssid_open, <<"net">>}, ssid_any, leave, names, reconfigure]].
+        Command <- [{ssid, <<"net">>}, {ssid_open, <<"net">>}, ssid_any, leave, names]].

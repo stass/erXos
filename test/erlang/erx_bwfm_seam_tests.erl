@@ -165,7 +165,7 @@ with_station(Firmware) ->
     _ = [?T:stop(Left) || Left <- [whereis(erx_wifi_station)], is_pid(Left)],
     Card = ?T:cyw43455(Firmware),
     Host = ?T:host(Card),
-    {ok, Station} = erx_wifi_station:start_link(),
+    {ok, Station} = erx_wifi_station:start_link(#{conf => fun() -> {error, enoent} end}),
     unlink(Station),
     Chip = chip(erx_wifi_station),
     described(?WAIT div 20),

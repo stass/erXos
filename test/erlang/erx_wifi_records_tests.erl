@@ -76,7 +76,8 @@ a_scoped_reader_sees_only_the_public_attributes_test() ->
     ?assertEqual({ok, machine}, erx_inspector:declared_reachable([wifi], erx_schema:resolve([wifi]), [7])),
     #{attrs := Scoped} = erx_inspector:scoped(Record, machine, [7]),
     #{attrs := All} = erx_inspector:scoped(Record, machine, all),
-    ?assertEqual([address, address_source, counts, keeper, last_end], lists:sort(maps:keys(All) -- maps:keys(Scoped))),
+    ?assertEqual([address, address_source, config, counts, keeper, last_end],
+                 lists:sort(maps:keys(All) -- maps:keys(Scoped))),
     ?assertMatch(#{address := {runtime, {ok, <<"02:0a:0b:0c:0d:fe">>}},
                    address_source := {runtime, {ok, random}}}, All),
     ?assert(maps:is_key(chip, Scoped)).
@@ -101,7 +102,7 @@ collect_asks_the_processes_test_() ->
         ?assertEqual({runtime, unknown}, maps:get(chip, Absent)),
         ?assertEqual({runtime, unknown}, maps:get(counts, Absent)),
         process_flag(trap_exit, true),
-        {ok, Station} = erx_wifi_station:start_link(#{chip => self()}),
+        {ok, Station} = erx_wifi_station:start_link(#{chip => self(), conf => fun() -> {error, enoent} end}),
         {ok, #{attrs := Before}} = erx_wifi_records:collect([wifi]),
         ?assertEqual({runtime, unknown}, maps:get(chip, Before)),
         ?assertEqual({runtime, {ok, down}}, maps:get(radio, Before)),
@@ -244,6 +245,37 @@ a_scoped_reader_sees_no_verdict_test() ->
     ?assertEqual([verdict], maps:keys(All) -- maps:keys(Scoped)),
     ?assertEqual({runtime, {ok, <<"unknown">>}}, maps:get(verdict, All)).
 
+%% The configuration's refusal is shown as its line and key, or the read's failure, and a
+%% taken configuration as unset: nothing stands in for a refusal there is not.
+the_configuration_s_refusal_test() ->
+    Config = fun(Refused) ->
+                 #{attrs := #{config := {runtime, Value}}} = record(station(#{conf_refused => Refused}),
+                                                                   {ok, {self(), counts(#{})}}),
+                 Value
+             end,
+    ?assertEqual({error, unset}, Config(none)),
+    ?assertEqual({ok, <<"line 3 key_mgmt">>}, Config({config, 3, <<"key_mgmt">>})),
+    ?assertEqual({ok, <<"line 7 secret_in_file">>}, Config({config, 7, secret_in_file})),
+    ?assertEqual({ok, <<"read eacces">>}, Config({read, eacces})),
+    Longest = {config, ?ERX_WIFI_CONF_MAX, too_many_networks},
+    ?assertMatch({ok, _}, Config(Longest)).
+
+%% The known networks, here the configuration's blocks, one record each by SSID with its
+%% priority, an SSID's bytes as the file gave them; with no view the listing is partial.
+%% The path is the machine-wide scope's alone.
+the_known_networks_test() ->
+    Block = fun(Priority) -> #{key_mgmt => [psk], ieee80211w => 1, priority => Priority, scan_ssid => 0} end,
+    Ssid = <<"a/b", 0, 255>>,
+    {ok, Records} = erx_wifi_records:networks(station(#{blocks => #{<<"home">> => Block(5), Ssid => Block(-1)}})),
+
+    ?assertEqual(lists:sort([Ssid, <<"home">>]), [Id || #{id := Id} <- Records]),
+    [#{kind := wifi_network, attrs := Attrs} | _] = [R || #{id := <<"home">>} = R <- Records],
+    ?assertEqual(#{ssid => {ok, <<"home">>}, known => {ok, block}, priority => {ok, 5}},
+                 #{Key => Value || Key := {runtime, Value} <- Attrs}),
+    ?assertEqual({partial, []}, erx_wifi_records:networks(unknown)),
+    [?assertEqual(error, erx_inspector:declared_reachable(Path, erx_schema:resolve(Path), [7]))
+     || Path <- [[wifi, networks], [wifi, networks, <<"home">>]]].
+
 %% An SSID and element bytes reach the record as the access point sent them, controls,
 %% escapes and a bidirectional override included, and the `/proc` sink escapes them.
 ssid_and_elements_reach_the_sink_escaped_test() ->
@@ -321,7 +353,7 @@ view(Chip) ->
 %% counts, with Fields in place of those.
 station(Fields) ->
     {ok, maps:merge(#{chip => none, country => none, radio => {down, no_country}, want => any, table => [],
-                      counts => counts(#{})}, Fields)}.
+                      counts => counts(#{}), blocks => #{}, conf_refused => none}, Fields)}.
 
 %% The counts of each reason in Map, as a producer holds them.
 counts(Map) ->

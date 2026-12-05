@@ -8,6 +8,7 @@
 -module(erx_wifi_station_tests).
 
 -include_lib("eunit/include/eunit.hrl").
+-include("generated/erx_abi.hrl").
 
 %% The first message that matches Pattern, the others left queued.
 -define(EXPECT(Pattern), (fun() -> receive (Pattern) = Got -> Got after 5000 -> error({timeout, ??Pattern}) end end)()).
@@ -16,10 +17,47 @@ bss() ->
     #{bssid => <<2, 0, 0, 0, 0, 9>>, ssid => <<"net">>, signal => -50, noise => -95, channel => 6,
       beacon => 100, capability => 16#1, rates => <<>>, elements => <<>>, security => open, h2e => false}.
 
+%% The configuration is read to at most wifi_conf_max + 1 bytes, enough for erx_wpa_conf
+%% to refuse a larger file as too_large, however large the file is; a shorter file is read
+%% whole, a missing one is enoent.
+read_conf_reads_at_most_one_byte_past_the_limit_test() ->
+    Dir = filename:join(filename:basedir(user_cache, "erx_wifi_station_tests"), integer_to_list(erlang:unique_integer([positive]))),
+    ok = filelib:ensure_path(Dir),
+    try
+        Large = filename:join(Dir, "large"),
+        ok = file:write_file(Large, binary:copy(<<"#\n">>, ?ERX_WIFI_CONF_MAX)),
+        {ok, Read} = erx_wifi_station:read_conf(Large),
+        ?assertEqual(?ERX_WIFI_CONF_MAX + 1, byte_size(Read)),
+        ?assertMatch({error, {config, _, too_large}}, erx_wpa_conf:parse(Read)),
+        Small = filename:join(Dir, "small"),
+        ok = file:write_file(Small, <<"country=DE\n">>),
+        ?assertEqual({ok, <<"country=DE\n">>}, erx_wifi_station:read_conf(Small)),
+        ?assertEqual({error, enoent}, erx_wifi_station:read_conf(filename:join(Dir, "none")))
+    after
+        _ = file:del_dir_r(Dir)
+    end.
+
+%% The station reads the configuration as it starts and again for each reconfigure,
+%% through the reader it was given.
+the_station_reads_the_configuration_at_start_and_reconfigure_test() ->
+    process_flag(trap_exit, true),
+    Test = self(),
+    Reader = fun() -> Test ! read, {ok, <<"network={\nssid=\"home\"\n}\n">>} end,
+    {ok, Station} = erx_wifi_station:start_link(#{chip => self(), conf => Reader}),
+    try
+        ?EXPECT(read),
+        ?assertMatch(#{blocks := #{<<"home">> := _}}, erx_wifi_station:view(1000)),
+        ?assertEqual(ok, erx_wifi_station:ctl(reconfigure)),
+        ?EXPECT(read)
+    after
+        unlink(Station),
+        exit(Station, kill)
+    end.
+
 the_station_performs_its_steps_test_() ->
     {timeout, 20, fun() ->
         process_flag(trap_exit, true),
-        {ok, Station} = erx_wifi_station:start_link(#{chip => self()}),
+        {ok, Station} = erx_wifi_station:start_link(#{chip => self(), conf => fun() -> {error, enoent} end}),
         try
             Station ! {chip, #{id => 16#4345, rev => 6, firmware => <<"fw">>, clm => <<"clm">>, cap => [],
                                mfp => false, address => {chip, <<2, 0, 0, 0, 0, 1>>}}},

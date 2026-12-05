@@ -194,6 +194,27 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Bugs by subsystem
 
+* [Medium] WiFi configuration, `wifi_etc`'s derived rows (`tools/lib/erx/manifest.rb`,
+  `GranteesOf`): the `rw` row goes to every session template granted the `wifi`
+  tree, whatever that grant's rights, so a template granted `wifi` `ro` would
+  still write `/etc/wifi/wpa_supplicant.conf`. No manifest has such a grant. Fix:
+  derive the row's rights from the `wifi` grant's (`ro` gives `ro`), with a
+  manifest-check test of an `ro` holder; also a test that a domain-kind or app
+  template grantee gets no row.
+* [Low] WiFi station, configured country (`erx_wifi_sta:configured_country/2`):
+  a start from `/etc/wpa_supplicant.conf` waits for the chip's description with
+  no deadline, so a `ctl country` while it waits answers `ebusy` until the chip
+  describes itself or reports no firmware. Fix: let a `country` write take over a
+  start with no writers and arm the description deadline.
+* [Low] WiFi station tests: `erx_wifi_station:read_conf/1`'s loop over short
+  reads is not exercised on the host, whose files answer a read whole; and no
+  test shows that a `reconfigure` with the radio `{down, no_firmware}` leaves it
+  down. Add a reader that answers in pieces and that case.
+* [Low] `/proc/wifi/networks` is keyed by SSID (`abi/inspection.txt`,
+  `*wifi_ssid`), whose bytes may be `/`, NUL or invalid UTF-8; that the `/proc`
+  file server names such a segment through its `%XX` form is not yet checked by a
+  test of that path.
+
 * [Low] WiFi, the Pi 4 counts one `unexpected_event` after the bring-up, radio
   still down, and a second at `up` (`country`), on every boot; the first scan
   adds none (`~/erxos-history/pi4/2026-12-04-wifi-scan/` README, "Re-check",

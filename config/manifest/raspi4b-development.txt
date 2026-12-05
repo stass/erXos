@@ -752,6 +752,15 @@ facet wlan0
   reductions 100000
   period_ns 1000000000
   max_heap_size 131072
+# wifi_etc: the WiFi configuration, the data volume's wifi_etc/ directory, which the storage
+# domain serves as a files service of its own (docs/design-wifi.md, "The WiFi domain").
+# Its name is wifi_etc_service (abi/manifest.txt): the build derives its two rows, read-only
+# to the WiFi domain, which mounts it at /etc and reads /etc/wpa_supplicant.conf, and
+# read-write to root's session template, which holds the wifi tree and mounts it at
+# /etc/wifi; a row the manifest writes is refused.
+service wifi_etc
+  server @domain.storage
+  interface files
 # wifi: the WiFi domain's tree, ctl alone (docs/design-wifi.md, "Control and
 # inspection"), a service tree of the svc interface (docs/design-app-trees.md) whose
 # mint the domain names before its ready report, as the Bluetooth domain names its

@@ -547,13 +547,19 @@ module Erx
       # ble, so the bond keys follow the Bluetooth domain whatever its name.
       ServerOf = Data.define(:interface)
 
+      # The session templates granted a service of a name, the holders of a tree's
+      # configuration (docs/design-wifi.md, "The WiFi domain"): wifi_etc is read-write to
+      # every session template a source row grants the WiFi domain's wifi tree, so the
+      # administrator who controls the radio edits its configuration and no one else does.
+      GranteesOf = Data.define(:service)
+
       # A row the build derives of a well-known service: its grantee, :system (the system
       # domain), :app_template, :user_templates (every session template but the app
-      # template), a HolderDomain or a ServerOf, and its parameter values.
+      # template), a HolderDomain, a ServerOf or a GranteesOf, and its parameter values.
       Derived = Data.define(:grantee, :values) do
         def initialize(grantee:, values:)
           raise Erx::Error, "Derived grantee #{grantee.inspect} is not one derived_grantees names" unless
-            %i[system app_template user_templates].include?(grantee) || grantee.is_a?(HolderDomain) || grantee.is_a?(ServerOf)
+            %i[system app_template user_templates].include?(grantee) || [HolderDomain, ServerOf, GranteesOf].any? { |kind| grantee.is_a?(kind) }
 
           super
         end
@@ -582,13 +588,14 @@ module Erx
       #   the derived rows do), or a SourceGrants;
       # * store, :development for a development state service, a development build's
       #   store on the data volume, which a release manifest does not serve, its stores being
-      #   the vault's state slots, and which the data volume's server serves
+      #   the vault's state slots; :data for a directory of the data volume every build
+      #   serves (wifi_etc); each served by the data volume's server
       #   (check_state_servers); nil for every other.
       #
       # A row with neither needs nor window is not checked to be of its interface.
       WellKnown = Data.define(:constant, :interface, :needs, :window, :derived, :source, :store) do
         def initialize(constant:, needs:, window:, derived:, source:, interface: 'files', store: nil)
-          raise Erx::Error, "WellKnown #{constant} store #{store.inspect}" unless [:development, nil].include?(store)
+          raise Erx::Error, "WellKnown #{constant} store #{store.inspect}" unless [:development, :data, nil].include?(store)
           raise Erx::Error, "WellKnown #{constant} needs #{needs.inspect}" unless [:apps, :served, nil].include?(needs)
           raise Erx::Error, "WellKnown #{constant} source #{source.inspect}" unless
             [:any, :none].include?(source) || source.is_a?(SourceGrants)
@@ -646,6 +653,15 @@ module Erx
         WellKnown.new(constant: 'ssh_state_service', needs: :served, window: nil,
                       derived: [Derived.new(grantee: HolderDomain.new(name: 'ssh'), values: { 'rights' => 'rw' })],
                       source: :none, store: :development),
+        # The WiFi configuration (docs/design-wifi.md, "The WiFi domain"): the data volume's
+        # wifi_etc/, read-only to the WiFi domain, which parses it, so nothing the radio
+        # feeds it can write a network that outlives its restart, and read-write to the
+        # session templates that control the radio through its wifi tree; no grant but
+        # these and the whole-volume data grant reaches it.
+        WellKnown.new(constant: 'wifi_etc_service', needs: :served, window: nil,
+                      derived: [Derived.new(grantee: HolderDomain.new(name: 'wifi'), values: { 'rights' => 'ro' }),
+                                Derived.new(grantee: GranteesOf.new(service: 'wifi'), values: { 'rights' => 'rw' })],
+                      source: :none, store: :data),
         # Property 8's drive clauses (docs/design-drives.md, "Manifest rows" and "Links and
         # rights"): the media domain, the server of every drive window, serves every
         # drive's volumes. Any grantee may hold a row of it, and none runs what a drive
@@ -2289,13 +2305,13 @@ module Erx
       # for them, in WELL_KNOWN's order. Each is named as its service is and takes
       # derived_quantities. Answers each row with its resolved parameter values, as
       # normalize_facets builds a source row's.
-      def well_known_facets(tables)
+      def well_known_facets(tables, sources)
         service_rows = tables.fetch('services')
         WELL_KNOWN.select { |known| derives?(known, service_rows) }.flat_map do |known|
           required_by = known.needs == :apps ? 'an apps row' : "a #{name_of(known)} service"
           service = fetch_well_known(service_rows, known, required_by: required_by)
           known.derived.flat_map do |grant|
-            derived_grantees(grant.grantee, tables, required_by: required_by)
+            derived_grantees(grant.grantee, tables, sources, required_by: required_by)
               .map { |grantee| derived_facet(service_rows, grantee, service, grant.values) }
           end
         end
@@ -2334,9 +2350,10 @@ module Erx
       end
 
       # The grantees, each [kind, index], that a derived row's grantee names; a
-      # HolderDomain names the domain of its name, and a ServerOf the one configured domain
-      # that serves its interface, which a manifest with required_by holds.
-      def derived_grantees(grantee, tables, required_by:)
+      # HolderDomain names the domain of its name, a ServerOf the one configured domain
+      # that serves its interface, which a manifest with required_by holds, and a GranteesOf
+      # each session template a source row, of sources, grants a service of its name.
+      def derived_grantees(grantee, tables, sources, required_by:)
         sessions = tables.fetch('sessions')
         case grantee
         in HolderDomain(name:)
@@ -2348,6 +2365,11 @@ module Erx
           invalid("a manifest with #{required_by} has one configured domain that serves the #{interface} interface",
                   'service.server') unless servers.size == 1 && servers.first != @codec.constant('mf_none')
           [[grantee_kind('domain'), servers.first]]
+        in GranteesOf(service:)
+          services = tables.fetch('services')
+          sources.select { |row| row.fetch('grantee_kind') == grantee_kind('session') }
+                 .select { |row| services.fetch(row.fetch('service')).fetch('name') == service }
+                 .map { |row| [row.fetch('grantee_kind'), row.fetch('grantee')] }.uniq
         in :system then [[grantee_kind('system'), 0]]
         in :app_template then [[grantee_kind('session'), app_template_index(tables)]]
         in :user_templates
@@ -2800,7 +2822,7 @@ module Erx
           invalid('facet names a service the manifest does not contain', 'facet.service') unless index
           facet_row(record, index, service_rows.fetch(index).fetch('interface'), tables.fetch('sessions'))
         end
-        known = well_known_facets(tables)
+        known = well_known_facets(tables, sources)
         asked = app_service_facets(tables, app_services)
         derived = known + asked
         rows = sources + derived.map(&:first)

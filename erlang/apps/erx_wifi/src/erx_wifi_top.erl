@@ -38,11 +38,15 @@ start_link() ->
     supervisor:start_link({local, ?MODULE}, ?MODULE, []).
 
 -doc """
-Starts `erx_wifi_sup` and then `erx_wifi_fs` below the supervisor, for the domain row's
-`-eval`; any other answer than `ok` fails the eval and so the domain's boot.
+Mounts the `wifi_etc` grant, the WiFi configuration, read-only at `/etc`, where the
+station reads FreeBSD's `/etc/wpa_supplicant.conf` (docs/design-wifi.md, "The WiFi
+domain"); then starts `erx_wifi_sup` and `erx_wifi_fs` below the supervisor, for the
+domain row's `-eval`. Any other answer than `ok` fails the eval and so the domain's
+boot. The domain mounts no other facet in its namespace.
 """.
 -spec start_stack() -> ok.
 start_stack() ->
+    ok = erx_ns:mount({facet, wifi_etc}, <<"/etc">>, [ro]),
     {ok, _Stack} = supervisor:start_child(?MODULE, #{id => erx_wifi_sup, start => {erx_wifi_sup, start_link, []},
                                                       type => supervisor}),
     {ok, _Fs} = supervisor:start_child(?MODULE, #{id => erx_wifi_fs, start => {erx_wifi_fs, start_link, []}}),

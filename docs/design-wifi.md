@@ -779,10 +779,15 @@ manifest grants the `wifi` tree, mounted there at `/etc/wifi`, so an
 administrator edits `/etc/wifi/wpa_supplicant.conf`. The tree is its own,
 beside the machine's `etc` tree: the WiFi domain reads none of the
 machine's other settings, and no grant but these two reaches the WiFi
-configuration. The WiFi domain can write neither its configuration nor
+configuration but the whole-volume `data` grant of the system domain,
+and of root's session in a development build. The WiFi domain can
+write neither its configuration nor
 the holder's entries, since `wpa_key` has no operation that adds or
 replaces a secret, so nothing it parses can add a network that outlives
-its restart.
+its restart. The tree is the data volume's `wifi_etc/`, beside the
+development holder's `wifi/`; the build derives both its rows, the
+WiFi domain's `ro` and each such template's `rw`, and refuses any row a
+manifest writes, so no other grant names it.
 
 ```text
 erx_wifi_top  (one_for_all, intensity 0: restarts nothing)
@@ -2280,7 +2285,14 @@ or a malformed line refuses the whole file with its line number and key
 at `/proc` and in the log, and the station keeps the configuration it
 had, none at its start: a key the station does not understand may
 narrow what a block allows, so reading past it would read the file
-wrongly. The file is at most 64 KiB. The file states policy, which
+wrongly. The file is at most 64 KiB, of which the station reads at
+most one byte more, and holds at most `wifi_networks_max` (16)
+blocks: the next block's `network={` line is refused as
+`too_many_networks`, so neither the choice nor `/proc` holds more. A
+block's checks that join two keys, such as `key_mgmt` with
+`ieee80211w`, refuse at its `}`, and a comment is a whole line: a
+comment after a value, which wpa_supplicant.conf(5) allows, is part of
+the value and refuses it. The file states policy, which
 network is preferred and what each may use; which networks have a
 secret is the key holder's fact, so no network's existence is written
 in two places that could disagree: a block without a secret is an open
@@ -2591,7 +2603,7 @@ station's end ends the file service with it, and so the domain:
 | `leave` | `want` becomes none; the station leaves its network | at once |
 | `country CC` | sets the country and starts the radio ([The country](#the-country)) | when the chip process has started the radio or refused the country |
 | `names` | reads the names again: every secret hold ends, a join the new names no longer admit is left, and an idle station scans and chooses; `wlankey` writes it after each change | when the holder has answered; a holder that answers `unavailable` fails it with `eagain`, since the holder's absence passes as it starts or unlocks, and one that misses its 2 s deadline with `etimedout`; a failed `names` changes nothing |
-| `reconfigure` | reads the configuration and the names again, clears the memory, leaves and chooses afresh | when the file is read |
+| `reconfigure` | reads the configuration and the names again, clears the memory, leaves and chooses afresh | when the file is read; a file the station refuses, or cannot read, fails it with `einval` and changes nothing |
 
 A malformed command fails the write with `einval`, and a command of the
 table the build does not serve with `enotsup`. The `ssid` commands are
@@ -2613,7 +2625,7 @@ domain serves"); each source is asked within a third of
 
 | Path | Every session reads (`visible any`) | Only the machine-wide scope reads (`visible all`) |
 | --- | --- | --- |
-| `wifi` | the chip (id, revision, firmware and CLM versions, `cap`, `mfp`, country), the radio and why it is down (`no_firmware`, `no_country`, `starting` or `country_refused`), the join machine's state, `want`, and the joined BSS with its SSID, BSSID, channel, AKM, PMF and signal: what `ifconfig wlan0` shows any FreeBSD user | `wlan0`'s hardware address and its source, `chip` or `random`; the reason of the last join's end, the counters by reason, `bss_dropped` among them, and the chip process's counts, `ind_dropped_scan_result` among them, `erx_bwfm:counts/1`'s, each by its reason, a member of `abi/inspection.txt`'s `wifi_count_reason` (`sdpcm_checksum`, a firmware status as `escan_status_no_networks`); the producers count only through that type's generated guard, so the list holds at most one count a member |
+| `wifi` | the chip (id, revision, firmware and CLM versions, `cap`, `mfp`, country), the radio and why it is down (`no_firmware`, `no_country`, `starting` or `country_refused`), the join machine's state, `want`, and the joined BSS with its SSID, BSSID, channel, AKM, PMF and signal: what `ifconfig wlan0` shows any FreeBSD user | `wlan0`'s hardware address and its source, `chip` or `random`; `config`, the refusal of the configuration's last read as its line and key (`line 12 key_mgmt`) or the read's failure (`read eacces`), unset once a read was taken; the reason of the last join's end, the counters by reason, `bss_dropped` among them, and the chip process's counts, `ind_dropped_scan_result` among them, `erx_bwfm:counts/1`'s, each by its reason, a member of `abi/inspection.txt`'s `wifi_count_reason` (`sdpcm_checksum`, a firmware status as `escan_status_no_networks`); the producers count only through that type's generated guard, so the list holds at most one count a member |
 | `wifi scan` | a listing, one record for each BSS of the table keyed by its address, `hw_address`, as `bt connections` lists its records ([design-bluetooth.md](design-bluetooth.md#inspection)): its SSID, text of at most 32 bytes; its channel, signal and noise in dBm, beacon interval, capability bits and rates; and its elements, the element bytes as the access point sent them, at most what one BSS record of `bwfm_bss_info_max` (2,048 bytes) holds: what `ifconfig wlan0 list scan` lists to any user, and anyone in range of the radio sees | each BSS's verdict ([Choosing a network](#choosing-a-network)) |
 | `wifi networks` | nothing | one record for each known network: its SSID, whether a block, a secret or both make it known, which secrets the holder has for it and never the secret, the SAE-only mark and its state, its priority, and its secret's hold and until when |
 

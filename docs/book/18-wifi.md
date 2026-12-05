@@ -424,7 +424,11 @@ one module, `erx_wifi_keys`. It asks for each PTK by naming the SSID,
 the key method, the two addresses and the two nonces, and gets back
 the three keys. Only the administrator's facet can add, replace or
 forget a network. Nor does `wpa_supplicant.conf` hold a password: the
-station refuses a file with `psk` or `sae_password` in it. The
+station refuses a file with `psk` or `sae_password` in it, or with
+more than 16 networks, keeps the configuration it had and shows the
+refused line at `/proc/wifi`. The file lies in a tree of its own that
+the WiFi domain may only read and root's session edits as
+`/etc/wifi/wpa_supplicant.conf`. The
 request module and the configuration reader are built; the holder,
 `wlankey` and the facets are designed and not built.
 

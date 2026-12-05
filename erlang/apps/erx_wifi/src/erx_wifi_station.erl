@@ -19,12 +19,20 @@ The description is kept as the chip process sent it and none of it is parsed: th
 firmware's texts stay the bytes the firmware sent, which reach a sink only through that
 sink's escaping function. view/1 answers erx_wifi_sta's view; ctl/1 is a `ctl` write,
 answered when the step answers it.
+
+The station reads the configuration, `/etc/wpa_supplicant.conf` in the domain's own
+namespace, where erx_wifi_top mounts the read-only `wifi_etc` grant, as it starts and
+for each `reconfigure` the step asks it to (read_conf/1): never more than
+`wifi_conf_max` + 1 bytes, enough for erx_wpa_conf to tell a file past the limit, so a
+larger file costs no more than that to refuse.
 """.
 -behaviour(gen_server).
 
--export([start_link/0, start_link/1, view/1, ctl/1]).
--export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
+-export([start_link/0, start_link/1, view/1, ctl/1, read_conf/1]).
+-export([init/1, handle_continue/2, handle_call/3, handle_cast/2, handle_info/2]).
 -export_type([view/0]).
+
+-include("generated/erx_abi.hrl").
 
 -doc "What the station reports: erx_wifi_sta's view.".
 -type view() :: erx_wifi_sta:view().
@@ -34,11 +42,14 @@ answered when the step answers it.
 start_link() ->
     start_link(#{}).
 
+-define(CONF, <<"/etc/wpa_supplicant.conf">>).
+
 -doc """
 Starts the station, registered under its module's name. Options: `chip`, where the
-station's requests go (erx_bwfm's registered name by default).
+station's requests go (erx_bwfm's registered name by default), and `conf`, what reads
+the configuration (read_conf/1 of `/etc/wpa_supplicant.conf` by default).
 """.
--spec start_link(#{chip => pid() | atom()}) -> {ok, pid()}.
+-spec start_link(#{chip => pid() | atom(), conf => fun(() -> erx_wifi_sta:read())}) -> {ok, pid()}.
 start_link(Options) ->
     gen_server:start_link({local, ?MODULE}, ?MODULE, Options, []).
 
@@ -55,8 +66,41 @@ One `ctl` command, answered when the station answers it: `scan` at the scan's en
 ctl(Command) ->
     gen_server:call(?MODULE, {ctl, Command}, infinity).
 
+-doc """
+The first bytes of the file at Path, at most `wifi_conf_max` + 1 of them, read until the
+file ends or that many have come, since a read may answer fewer than it asked for; or why
+the file could not be opened or read.
+""".
+-spec read_conf(file:name_all()) -> erx_wifi_sta:read().
+read_conf(Path) ->
+    case file:open(Path, [read, binary]) of
+        {ok, File} ->
+            try read_upto(File, ?ERX_WIFI_CONF_MAX + 1, [])
+            after file:close(File)
+            end;
+        {error, _} = Failed ->
+            Failed
+    end.
+
+read_upto(_File, 0, Read) ->
+    {ok, iolist_to_binary(Read)};
+read_upto(File, Left, Read) ->
+    case file:read(File, Left) of
+        {ok, Bytes} -> read_upto(File, Left - byte_size(Bytes), [Read, Bytes]);
+        eof -> {ok, iolist_to_binary(Read)};
+        {error, _} = Failed -> Failed
+    end.
+
 init(Options) ->
-    {ok, #{sta => erx_wifi_sta:new(), chip => maps:get(chip, Options, erx_bwfm), timers => #{}}}.
+    Conf = maps:get(conf, Options, fun() -> read_conf(?CONF) end),
+    Station = #{sta => erx_wifi_sta:new(), chip => maps:get(chip, Options, erx_bwfm), conf => Conf, timers => #{}},
+    {ok, Station, {continue, conf}}.
+
+%% The start's read comes after init/1 has answered, so the supervisor goes on to start the
+%% chip process while the read waits for the data volume's mount (docs/design-startup.md,
+%% "The pending root"); requests queue behind it.
+handle_continue(conf, #{conf := Conf} = Station) ->
+    {noreply, step({conf, start, Conf()}, Station)}.
 
 handle_call(view, _From, #{sta := Sta} = Station) ->
     {reply, erx_wifi_sta:view(Sta), Station};
@@ -92,6 +136,17 @@ act({timer, Kind, Ms}, #{timers := Timers} = Station) ->
         #{} -> ok
     end,
     Station#{timers := Timers#{Kind => erlang:start_timer(Ms, self(), Kind)}};
+act({read_conf, From}, #{conf := Conf} = Station) ->
+    step({conf, From, Conf()}, Station);
 act({log, {start_refused, Status}}, Station) ->
     logger:notice("wifi: the firmware refused the country, status ~b", [Status]),
+    Station;
+act({log, {conf_refused, Refusal}}, Station) ->
+    %% A refusal's key is erx_wpa_conf's: at most 20 bytes of a-z, 0-9 and _, or an atom,
+    %% so no byte of the file reaches the log.
+    logger:notice("wifi: /etc/wpa_supplicant.conf not taken (~ts); the configuration is unchanged~ts",
+                  [erx_wifi_records:conf_refusal(Refusal), secret_hint(Refusal)]),
     Station.
+
+secret_hint({config, _, secret_in_file}) -> "; a network's secret is given with wlankey";
+secret_hint(_Refusal) -> "".

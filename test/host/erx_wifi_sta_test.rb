@@ -57,7 +57,11 @@ class ErxWifiStaTest < Minitest::Test
              failure: failed('the_backoff_doubles_from_1_s_to_60_s')),
     Seed.new(fault: 'the credit never returned, so the chip process drops every result past its grant',
              edits: [['true -> [{chip, {credit, 1}}];', 'true -> [];']],
-             failure: failed('every_result_returns_its_credit'))
+             failure: failed('every_result_returns_its_credit')),
+    Seed.new(fault: 'a refused configuration clearing the one the station had',
+             edits: [['{State#{conf_refused := Refusal}, [{log,',
+                      '{State#{conf_refused := Refusal, conf := #{country => none, blocks => #{}}}, [{log,']],
+             failure: failed('a_refused_file_keeps_the_old_configuration'))
   ].freeze
 
   def test_eunit_cases_pass

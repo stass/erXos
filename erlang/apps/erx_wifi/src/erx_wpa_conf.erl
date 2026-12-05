@@ -37,7 +37,8 @@ understood may narrow what a block allows. `Key` is the line's key as written, a
 binary of at most `?KEY_MAX` bytes of `a` to `z`, `0` to `9` and `_`, or the line's
 form where it has none: `syntax` for a line of no form above, a `}` outside a block,
 a `network={` inside one or a block the file never closes (at its `network={`
-line), and `too_large` for the line holding the first byte past `wifi_conf_max`. A
+line), `too_large` for the line holding the first byte past `wifi_conf_max`, and
+`too_many_networks` for the `network={` line of a block past `wifi_networks_max`. A
 block without `ssid` is refused at its `network={` line.
 
 A refusal leaves at its first error: one throw, caught in parse/1. No atom is made
@@ -51,7 +52,7 @@ from the file.
 
 -type ssid() :: erx_wifi_mlme:ssid().
 -type conf() :: #{country := erx_wifi_mlme:country() | none, blocks := #{ssid() => erx_wifi_choose:block()}}.
--type key() :: binary() | syntax | too_large | secret_in_file.
+-type key() :: binary() | syntax | too_large | too_many_networks | secret_in_file.
 -type refusal() :: {config, pos_integer(), key()}.
 
 %% A block being read: the line of its `network={` and each key stated, by the block's
@@ -96,6 +97,8 @@ line_of_byte(Bytes, At) -> 1 + length(binary:matches(Bytes, <<"\n">>, [{scope, {
 line({Line, Text}, State) ->
     case {form(Line, trim(Text)), State} of
         {blank, _} -> State;
+        {open, #{block := none, blocks := Blocks}} when map_size(Blocks) >= ?ERX_WIFI_NETWORKS_MAX ->
+            refuse(Line, too_many_networks);
         {open, #{block := none}} -> State#{block := #{line => Line, keys => #{}}};
         {close, #{block := #{} = Block, blocks := Blocks}} -> State#{block := none, blocks := close(Block, Blocks)};
         {{Key, Value}, #{block := none}} -> global(Line, Key, Value, State);

@@ -640,16 +640,17 @@ a_tree_reaches_only_its_own(Module, Volume, _Stop) ->
     {error, einval} = Module:subtree(InstalledArgs, installed, grantee(<<"clock">>)),
     ok.
 
-%% A grant of a development state tree, bt_state or ssh_state, reaches the volume's
-%% bt/ or ssh/ directory, which the mount step made, and nothing beside or above it:
-%% neither the other state tree's files nor the data tree's, and no name walks, makes,
+%% A grant of a tree of its own, bt_state, ssh_state or wifi_etc, reaches the volume's
+%% bt/, ssh/ or wifi_etc/ directory, which the mount step made, and nothing beside or above it:
+%% neither the other trees' files nor the data tree's, and no name walks, makes,
 %% removes or renames out of it. The data tree sees what the grant wrote. No row's
 %% tree roots a state grant anywhere else.
 a_state_tree_reaches_only_its_own(Module, Volume, _Stop) ->
     Data = grant(Module, Volume, data),
     {ok, <<"data">>, Top, _} = Module:root(Data),
     ok = made(Module, Top, <<"secret">>, Data),
-    Trees = [{bt_state, <<"bt">>, <<"bonds.1">>}, {ssh_state, <<"ssh">>, <<"ssh_host_ed25519_key">>}],
+    Trees = [{bt_state, <<"bt">>, <<"bonds.1">>}, {ssh_state, <<"ssh">>, <<"ssh_host_ed25519_key">>},
+             {wifi_etc, <<"wifi_etc">>, <<"wpa_supplicant.conf">>}],
     Grants = [begin
                   Grant = grant(Module, Volume, Tree),
                   {ok, <<"data">>, Root, {?ERX_P9_QTDIR, _, RootPath}} = Module:root(Grant),
@@ -659,12 +660,13 @@ a_state_tree_reaches_only_its_own(Module, Volume, _Stop) ->
                   {ok, _, {0, _, _}} = Module:walk(Seen, Name, Data),
                   [{error, einval}] = lists:usort(escapes(Module, Root, Name, Grant)),
                   [{error, einval}] = lists:usort([subtree(Module, Volume, Tree, Sub, <<"root">>)
-                                                   || Sub <- [installed, home, bt_state, ssh_state]]),
+                                                   || Sub <- [installed, home, bt_state, ssh_state, wifi_etc]]),
                   {Grant, Root, Name}
               end || {Tree, Dir, Name} <- Trees],
-    [{BtGrant, BtRoot, BtName}, {SshGrant, SshRoot, SshName}] = Grants,
-    [{error, enoent}] = lists:usort([Module:walk(BtRoot, Other, BtGrant) || Other <- [SshName, <<"secret">>, <<"ssh">>]] ++
-                                    [Module:walk(SshRoot, Other, SshGrant) || Other <- [BtName, <<"secret">>, <<"bt">>]]),
+    [{BtGrant, BtRoot, BtName}, {SshGrant, SshRoot, SshName}, {WifiGrant, WifiRoot, WifiName}] = Grants,
+    [{error, enoent}] = lists:usort([Module:walk(BtRoot, Other, BtGrant) || Other <- [SshName, WifiName, <<"secret">>, <<"ssh">>]] ++
+                                    [Module:walk(SshRoot, Other, SshGrant) || Other <- [BtName, WifiName, <<"secret">>, <<"bt">>]] ++
+                                    [Module:walk(WifiRoot, Other, WifiGrant) || Other <- [BtName, SshName, <<"secret">>, <<"ssh">>]]),
     ok.
 
 %% A home grant (docs/design-files.md, "A user's home") is rooted at its user's home

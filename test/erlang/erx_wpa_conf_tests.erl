@@ -168,6 +168,15 @@ reads_up_to_wifi_conf_max_bytes_test() ->
     ?assertEqual({error, {config, Lines + 1, too_large}}, erx_wpa_conf:parse(<<Full/binary, "#">>)),
     ?assertEqual({error, {config, Lines + 1, too_large}}, erx_wpa_conf:parse(<<Full/binary, "\n">>)).
 
+%% The file holds at most wifi_networks_max blocks: the next block's `network={` line is
+%% refused, so neither the choice nor `/proc` ever holds more.
+holds_at_most_wifi_networks_max_blocks_test() ->
+    Block = fun(N) -> ["network={", ["ssid=\"n", integer_to_list(N), "\""], "}"] end,
+    Most = lists:append([Block(N) || N <- lists:seq(1, ?ERX_WIFI_NETWORKS_MAX)]),
+    {ok, #{blocks := Blocks}} = parse(Most),
+    ?assertEqual(?ERX_WIFI_NETWORKS_MAX, map_size(Blocks)),
+    ?assertEqual({length(Most) + 1, too_many_networks}, refusal(Most ++ Block(0))).
+
 makes_no_atom_from_the_file_test() ->
     Novel = [iolist_to_binary(["erx_wpa_conf_novel_", integer_to_list(N)]) || N <- lists:seq(1, 3)],
     _ = [parse(Lines) || Lines <- [["network={", "ssid=\"x\"", [Key, "=1"], "}"] || Key <- Novel] ++ [[[Key, "=1"]] || Key <- Novel]],
