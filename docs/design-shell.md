@@ -2544,9 +2544,9 @@ session's tty ([Pipelines](#pipelines)), and four calls reach it:
 ```erlang
 -spec tty(ctx(), tcgetattr | {tcsetattr, erx_tty:termios()} | winsize) ->
           {ok, erx_tty:termios()} | ok | {ok, {Rows, Columns}} |
-          {error, enotty}.
--spec watch(ctx()) -> {ok, reference()} | {error, enotty}.
--spec read(ctx(), {ready, reference(), [{read, 4096}], non_neg_integer()}) ->
+          {error, enotty | einval}.
+-spec watch(ctx()) -> {ok, erx_session_relay:open()} | {error, enotty}.
+-spec read(ctx(), {ready, erx_session_relay:open(), [{read, 4096}], non_neg_integer()}) ->
           binary() | eof.
 -spec stop(ctx()) -> ok | {error, enotsup}.
 ```
@@ -2591,9 +2591,9 @@ session's tty ([Pipelines](#pipelines)), and four calls reach it:
   it ends the command with status `ebadf` without leaving the domain, as
   a line over 64 KiB ends it with `line too long` ([A reader the signal
   ends](#the-terminal-relays-protocol)).
-* `watch/1` arms that ready report and returns at once with the open's
-  reference `Open`. The report arrives as the relay sends it, `{ready,
-  Open, [{read, 4096}], N}`, which the caller's `receive` matches with
+* `watch/1` arms that ready report and returns at once with the open
+  `Open`. The report arrives as the relay sends it, `{ready, Open,
+  [{read, 4096}], N}`, which the caller's `receive` matches with
   `Open` bound and hands whole to `read/2`. `read/2` makes one read on
   that report, after the same yield, and never waits: it returns the
   bytes, `eof`, or `<<>>` when the relay answers `eagain` or a timed read

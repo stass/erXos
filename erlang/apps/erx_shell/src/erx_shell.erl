@@ -96,6 +96,9 @@ changes come, and each delivery sends a process one message.
                       size => fun(() -> {Rows :: pos_integer(), Columns :: pos_integer()} | unknown),
                       job_control => job_control(),
                       foreground => foreground(),
+                      %% The terminal relay that serves the terminal, whose
+                      %% terminal a command's standard input is.
+                      relay => pid(),
                       vars => erx_shell_script:vars(),
                       %% The working directory the shell starts in, / when absent.
                       cwd => binary()}.

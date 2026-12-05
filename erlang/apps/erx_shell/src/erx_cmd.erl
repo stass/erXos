@@ -46,7 +46,14 @@ escape (erx_text:escape_line/1), since it may show a name a file server,
 a peer or another domain chose (docs/design-shell.md, "Names a source
 chose"). Where FreeBSD's command of the same name
 looks at whether its output is a terminal, as `ls` does, it asks
-isatty/2, and the terminal's width and height, columns/1 and rows/1. A
+isatty/2, and the terminal's width and height, columns/1 and rows/1.
+When standard input is the session's terminal, read/1 reads it through
+the terminal relay, and tty/2, watch/1 and read/2 read and set its
+`termios`, ask its size and take its keys inside a command's own
+`receive`; the terminal's one holder takes its `termios` with it, so a
+setting a job made, echo turned off among it, ends with the job unless
+the command sets it back itself, as it must in a `try ... after` for the
+rest of its line. A
 write that cannot be done, such as one to a pipe whose reader has ended,
 and a line over 64 KiB, end the command at once with that error as its
 status, as `SIGPIPE` ends a program.
@@ -63,17 +70,19 @@ as a program that reads `Ctrl-Z` as a key raises `SIGTSTP`.
 -export([write/2, diagnostic/2, report/3, read/1, read_line/1, isatty/2, columns/1, rows/1,
          facet/2, path/2, cwd/1, env/2, getopt/2, format_error/1]).
 -export([catch_events/1, requested/1, asked_for/2, stop/1]).
+-export([tty/2, watch/1, read/2]).
 
 -export_type([ctx/0, stream/0, event/0]).
 
 -callback run(Args :: [binary()], Ctx :: ctx()) ->
     ok | {error, usage} | {error, {reported, term()}} | {error, term()}.
 
-%% A stream is a file's io device, the terminal's write function, a pipe to or
-%% from a neighbouring Erlang stage, or nothing (/dev/null); `closed` is a
-%% descriptor the line closed.
+%% A stream is a file's io device, the terminal's write function, the
+%% terminal as standard input, named by the terminal relay that serves it
+%% (erx_session_relay), a pipe to or from a neighbouring Erlang stage, or
+%% nothing (/dev/null); `closed` is a descriptor the line closed.
 -type stream() :: {dev, file:io_device()} | {tty, fun((iodata()) -> ok)}
-                | {pipe, pid()} | null | closed.
+                | {terminal, pid()} | {pipe, pid()} | null | closed.
 
 -type ctx() :: #{name := binary(),
                  cwd := binary(),
@@ -98,6 +107,14 @@ job_control => erx_shell:job_control(),
 %% The key of the calling process's dictionary that names the events it asked
 %% for, which the shell reads with process_info/2 when it delivers one.
 -define(EVENTS_KEY, '$erx_events').
+%% The key of the calling process's dictionary that holds its open of the
+%% terminal, with the relay that made it.
+-define(OPEN_KEY, '$erx_terminal').
+%% What a read of the terminal asks for: the relay's most.
+-define(TTY_READ, 4096).
+%% The most a line read from the terminal holds, its newline included, as a
+%% pipe's line (erx_shell_pipe).
+-define(MAX_LINE, 65536).
 
 -doc "Writes bytes to standard output.".
 -spec write(#{stdout := stream(), _ => _}, iodata()) -> ok.
@@ -126,13 +143,27 @@ report(#{name := Name} = Ctx, Subject, Reason) ->
 
 -doc """
 The next bytes of standard input, as many as are in flight and at most
-64 KiB, or `eof`.
+64 KiB, or `eof`. From the terminal it is one read of at most 4 KiB on
+the first ready report: a line when the terminal is cooked, where
+`Ctrl-D` at the start of a line is `eof`, and `<<>>` when it is raw and
+a timed read ended with nothing.
 """.
 -spec read(ctx()) -> binary() | eof.
 read(#{stdin := {pipe, Pipe}}) ->
     case erx_shell_pipe:get_bytes(Pipe) of
         {bytes, Bytes} -> Bytes;
         eof -> eof
+    end;
+read(#{stdin := {terminal, _}} = Ctx) ->
+    {ok, Open} = watch(Ctx),
+    receive
+        {ready, Open, [{read, ?TTY_READ}], N} ->
+            case read_ready(Open, N) of
+                %% Another reader of the job took the bytes, or a signal came
+                %% since the report: wait for the next report.
+                eagain -> read(Ctx);
+                Read -> Read
+            end
     end;
 read(#{stdin := Other}) ->
     no_input(Other).
@@ -149,11 +180,29 @@ read_line(#{stdin := {pipe, Pipe}}) ->
         eof -> eof;
         {error, line_too_long} -> fail(line_too_long)
     end;
+read_line(#{stdin := {terminal, _}} = Ctx) ->
+    terminal_line(Ctx, <<>>);
 read_line(#{stdin := Other}) ->
     no_input(Other).
 
-%% Every input the shell hands a command is a pipe (erx_shell_pipe), and
-%% nothing else is read.
+%% A line of the terminal, taken read by read: a cooked terminal's read
+%% ends at the line's end, so the line is the reads up to the one that ends
+%% in a newline, or up to `eof`, within the 64 KiB a line may hold.
+terminal_line(Ctx, Got) ->
+    case read(Ctx) of
+        eof when Got =:= <<>> -> eof;
+        eof -> Got;
+        Bytes when byte_size(Got) + byte_size(Bytes) > ?MAX_LINE -> fail(line_too_long);
+        Bytes ->
+            Line = <<Got/binary, Bytes/binary>>,
+            case binary:last(<<0, Line/binary>>) of
+                $\n -> Line;
+                _ -> terminal_line(Ctx, Line)
+            end
+    end.
+
+%% Every input the shell hands a command that is not the terminal is a pipe
+%% (erx_shell_pipe), and nothing else is read.
 no_input(null) -> eof;
 no_input(closed) -> fail(ebadf);
 no_input(_Stream) -> fail(enotsup).
@@ -163,6 +212,7 @@ no_input(_Stream) -> fail(enotsup).
 isatty(Ctx, Stream) when Stream =:= stdin; Stream =:= stdout; Stream =:= stderr ->
     case maps:get(Stream, Ctx) of
         {tty, _} -> true;
+        {terminal, _} -> true;
         _ -> false
     end.
 
@@ -259,6 +309,99 @@ control"). With no job table to ask, as in a script, it fails with
 stop(#{job_control := Shell}) -> erx_shell:stop_own(Shell);
 stop(#{}) -> {error, enotsup}.
 
+-doc """
+`tcgetattr`, `{tcsetattr, Termios}` or `winsize` on the terminal that is
+standard input (docs/design-shell.md, "Interfaces"), as a program's
+handler asks them for a program: the terminal's `termios`, which
+`erx_tty:set/2` checks whole when it is set, or the size the master last
+reported. A `tcsetattr` from a job that does not hold the terminal stops
+the job with stop/1, as `SIGTTOU` stops a background process group, and
+is made once `fg` brings the job back. Any other standard input, and
+every call where the terminal is the console's own, answers `enotty`.
+""".
+-spec tty(ctx(), tcgetattr | {tcsetattr, erx_tty:termios()} | winsize) ->
+          {ok, erx_tty:termios()} | ok | {ok, {pos_integer(), pos_integer()}}
+          | {error, enotty | einval}.
+tty(Ctx, Request) ->
+    case terminal(Ctx) of
+        {ok, Open} -> tty_request(Ctx, Open, Request);
+        none -> {error, enotty}
+    end.
+
+tty_request(Ctx, Open, Request) ->
+    case erx_session_relay:tty(Open, Request) of
+        {background, _Orphaned} ->
+            case stop(Ctx) of
+                ok -> tty_request(Ctx, Open, Request);
+                {error, enotsup} -> fail(enotsup)
+            end;
+        Answer ->
+            Answer
+    end.
+
+-doc """
+Arms one ready report of the terminal that is standard input and returns
+at once with its open, `Open`. The report, `{ready, Open, [{read, 4096}],
+N}`, arrives as a message the caller's own `receive` matches, among its
+other events, and goes whole to read/2.
+""".
+-spec watch(ctx()) -> {ok, erx_session_relay:open()} | {error, enotty}.
+watch(Ctx) ->
+    case terminal(Ctx) of
+        {ok, Open} ->
+            ok = erx_session_relay:watch(Open, {read, ?TTY_READ}),
+            {ok, Open};
+        none ->
+            {error, enotty}
+    end.
+
+-doc """
+One read of the terminal on the ready report watch/1 armed, which never
+waits: the bytes, `eof`, or `<<>>` when another reader of the job took
+the bytes, a signal came since the report, or a timed read ended with
+nothing. The caller arms the next report with watch/1.
+""".
+-spec read(ctx(), {ready, erx_session_relay:open(), [{read, 4096}], integer()}) -> binary() | eof.
+read(Ctx, {ready, Open, [{read, ?TTY_READ}], N}) ->
+    case terminal(Ctx) of
+        {ok, Open} ->
+            case read_ready(Open, N) of
+                eagain -> <<>>;
+                Read -> Read
+            end;
+        _NotThisOpen ->
+            fail(ebadf)
+    end.
+
+%% The calling process's open of the terminal that is standard input, made
+%% for reading at its first terminal call under its job's tag, the group
+%% leader the job's processes share, and kept in its dictionary; the relay
+%% closes it when the process ends. `none` for any other standard input.
+terminal(#{stdin := {terminal, Relay}}) ->
+    case get(?OPEN_KEY) of
+        {Relay, Open} ->
+            {ok, Open};
+        _None ->
+            {ok, Open} = erx_session_relay:open_reader(Relay, group_leader()),
+            put(?OPEN_KEY, {Relay, Open}),
+            {ok, Open}
+    end;
+terminal(#{}) ->
+    none.
+
+%% The one read on a report numbered N, after a scheduler pick, so a
+%% process that a signal has ended exits before it takes a byte
+%% (docs/design-shell.md, "The terminal relay's protocol"). The bytes are the
+%% caller's alone: no answer reaches an error term.
+read_ready(Open, N) ->
+    erlang:yield(),
+    case erx_session_relay:read(Open, ?TTY_READ, N) of
+        {ok, Bytes} -> Bytes;
+        eof -> eof;
+        eagain -> eagain;
+        {error, Reason} -> fail(Reason)
+    end.
+
 -doc "The facet of that name in the context, or `{error, no_facet}`.".
 -spec facet(ctx(), atom()) -> {ok, term()} | {error, no_facet}.
 facet(#{facets := Facets}, Name) ->
@@ -343,6 +486,7 @@ put_bytes(_Stream, <<>>) -> ok;
 put_bytes({pipe, Pipe}, Bytes) -> written(erx_shell_pipe:put(Pipe, Bytes));
 put_bytes({dev, Device}, Bytes) -> written(file:write(Device, Bytes));
 put_bytes({tty, Write}, Bytes) -> written(Write(Bytes));
+put_bytes({terminal, _Relay}, _Bytes) -> fail(ebadf);
 put_bytes(null, _Bytes) -> ok;
 put_bytes(closed, _Bytes) -> fail(ebadf).
 

@@ -541,7 +541,7 @@ H`, `CSI K`, `CSI 2 J`, `CSI ? 25 l` and `h`, and BEL for the bell.
    `IEXTEN`, `ICRNL`, `IXON` and `OPOST` clear, `VMIN` 1 and `VTIME` 0,
    as `cfmakeraw` sets them); opts in to size reports with
    `erx_cmd:catch_events([winch])`; and arms the first ready report with
-   `erx_cmd:watch/1`, keeping the open's reference `Open` it returns.
+   `erx_cmd:watch/1`, keeping the open `Open` it returns.
 4. Runs the rest inside `try ... after`. It **takes the terminal**: sets
    `Raw` with `tty(Ctx, {tcsetattr, Raw})`, which in a job that is not in
    the foreground stops the job and returns only once `fg` has brought it

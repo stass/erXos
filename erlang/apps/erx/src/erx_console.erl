@@ -505,11 +505,13 @@ init(Config = #{role := Role, driver := Start, first_shell := First}) ->
                            reader = reader(Relay, Terminal)})}.
 
 %% The terminal the console's first shell holds: on a tty a terminal relay drives, it
-%% also tells that relay which job holds the terminal.
+%% also tells that relay which job holds the terminal, and names the relay, whose
+%% terminal its commands' standard input is.
 shell_terminal(none) ->
     terminal(self());
 shell_terminal(Relay) ->
-    (terminal(self()))#{foreground => fun(Target, Signals) -> relay_foreground(Relay, Target, Signals) end}.
+    (terminal(self()))#{foreground => fun(Target, Signals) -> relay_foreground(Relay, Target, Signals) end,
+                        relay => Relay}.
 
 relay_foreground(Relay, console, Signals) -> erx_session_relay:foreground(Relay, console, Signals);
 relay_foreground(Relay, {Tag, Mode}, Signals) -> erx_session_relay:foreground(Relay, Tag, Mode, Signals).

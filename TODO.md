@@ -233,7 +233,7 @@ document's "residual risks accepted" paragraph.
 * [Drivers and platforms](docs/todo-drivers.md#security-residuals): drivers and the device layer: PCIe, DMA, the device tree, GENET, SD, UART, the platforms and boards.
   3 items (2 Medium, 1 Low).
 * [Shell and programs](docs/todo-shell.md#security-residuals): the command shell (rc), programs, the console line and the terminal.
-  12 items (1 High, 6 Medium, 5 Low).
+  14 items (2 High, 7 Medium, 5 Low).
 * [Sessions and SSH](docs/todo-session.md#security-residuals): sessions, SSH, the vault and login.
   10 items (6 Medium, 4 Low).
 * [Apps and the start service](docs/todo-apps.md#security-residuals): applications and packages, the demo apps.

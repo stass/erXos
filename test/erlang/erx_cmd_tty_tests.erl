@@ -1,0 +1,238 @@
+%% Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+%% SPDX-License-Identifier: BSD-2-Clause
+
+%% A command's terminal calls, erx_cmd:tty/2, watch/1, read/2 and read/1 on a
+%% standard input that is the session's terminal (docs/design-shell.md,
+%% "Interfaces"), against a real terminal relay. The test process plays the
+%% master, the console and the shell; a job's tag is the group leader its
+%% command's process gets, as the shell's are.
+%%
+%% The secret cases read a line with echo off, as wlankey reads a
+%% passphrase (docs/design-wifi.md, "Giving a secret"), and end the command
+%% each way a command ends: it returns, it fails, it is killed while it
+%% waits, and the session's interrupt character ends it. Each case checks
+%% that the master never saw the typed text and that the next job gets the
+%% terminal with echo on: the terminal's one holder takes its termios with
+%% it, and the console's hand-over makes the cooked setting again from what
+%% the job left (erx_tty_modes:adopt/2), so whichever way the job ends the
+%% next one reads with echo. Within its own line a command sets echo back
+%% itself, in a `try ... after` as vi does (docs/design-vi.md); these cases
+%% leave it off to check the hand-over alone.
+-module(erx_cmd_tty_tests).
+-include_lib("eunit/include/eunit.hrl").
+
+-define(RELAY, erx_session_relay).
+-define(WAIT_MS, 1000).
+-define(SECRET, <<"hunter2 passphrase">>).
+
+%%% Helpers
+
+%% A relay of a tty whose console and master are the test process, not
+%% linked to it.
+with_relay(Fun) ->
+    Trapping = process_flag(trap_exit, true),
+    Started = ?RELAY:start_link(self(), self(), #{}),
+    process_flag(trap_exit, Trapping),
+    {ok, Relay} = Started,
+    unlink(Relay),
+    receive {'EXIT', Relay, _} -> ok after 0 -> ok end,
+    {tty_open, Relay} = next(),
+    try
+        Fun(Relay)
+    after
+        exit(Relay, kill),
+        flush()
+    end.
+
+flush() ->
+    receive _ -> flush() after 0 -> ok end.
+
+next() ->
+    receive Message -> Message after ?WAIT_MS -> error(nothing_received) end.
+
+type(Relay, Bytes) ->
+    N = case get({typed, Relay}) of undefined -> 0; Typed -> Typed end,
+    put({typed, Relay}, N + 1),
+    Relay ! {tty_input, N, Bytes}.
+
+%% A process that stands for a shell's group, or a job's leader, until it
+%% is killed.
+idle() -> spawn(fun() -> receive stop -> ok end end).
+
+%% The shell gives the job tagged Tag the terminal cooked. The shell here
+%% has acted on no signal, which parks only reads, never a termios.
+foreground(Relay, Tag, Group) ->
+    {ok, _, _} = ?RELAY:foreground(Relay, Tag, cooked, {Group, 0}).
+
+%% The shell takes the terminal back for the console.
+console(Relay, Group) ->
+    {ok, _, _} = ?RELAY:foreground(Relay, console, {Group, 0}).
+
+%% A command's process in the job tagged Leader, whose standard input is
+%% the relay's terminal: it runs Body with its context and tells the test
+%% what Body returned.
+command(Relay, Leader, Body) ->
+    Test = self(),
+    Pid = spawn(fun() ->
+                        receive go -> ok end,
+                        Ctx = #{name => <<"secret">>, stdin => {terminal, Relay}},
+                        Result = try Body(Ctx) catch Class:Reason -> {Class, Reason} end,
+                        Test ! {self(), Result}
+                end),
+    true = group_leader(Leader, Pid),
+    Pid ! go,
+    Pid.
+
+%% wlankey's read: echo off, which it tells Test, then one line, which it
+%% tells Test too, with nothing restored, so each exit path is left to the
+%% terminal's hand-over; then it returns or fails as Then says.
+secret(Test, Then) ->
+    fun(Ctx) ->
+            {ok, #{lflag := Local} = Termios} = erx_cmd:tty(Ctx, tcgetattr),
+            ok = erx_cmd:tty(Ctx, {tcsetattr, Termios#{lflag := Local -- [echo]}}),
+            Test ! {self(), echo_off},
+            Line = erx_cmd:read_line(Ctx),
+            Test ! {self(), {read, Line}},
+            case Then of
+                returns -> Line;
+                fails -> error(after_the_read)
+            end
+    end.
+
+%% Every byte the master has been sent so far, each output taken.
+output(Relay) ->
+    receive
+        {tty_output, N, Bytes} ->
+            Relay ! {tty_taken, N},
+            <<Bytes/binary, (output(Relay))/binary>>;
+        _Other ->
+            output(Relay)
+    after 100 ->
+            <<>>
+    end.
+
+echo_on(Termios) -> lists:member(echo, maps:get(lflag, Termios)).
+
+%% Typed bytes wait in the tty for its reader, so a case types whenever it
+%% likes. Runs a secret read in a job, ends it with End, gives the terminal back to
+%% the console and then to the next job, and checks what the master saw and
+%% the next job's echo.
+secret_case(Then, End) ->
+    with_relay(fun(Relay) ->
+        Group = idle(),
+        Leader = idle(),
+        foreground(Relay, Leader, Group),
+        Cmd = command(Relay, Leader, secret(self(), Then)),
+        receive {Cmd, echo_off} -> ok after ?WAIT_MS -> error(echo_never_off) end,
+        End(Relay, Cmd, Leader),
+        console(Relay, Group),
+        Seen = output(Relay),
+        ?assertEqual(nomatch, binary:match(Seen, <<"hunter2">>)),
+        Next = idle(),
+        foreground(Relay, Next, Group),
+        {ok, Open} = ?RELAY:open_reader(Relay, Next),
+        {ok, Termios} = ?RELAY:tty(Open, tcgetattr),
+        ?assert(echo_on(Termios)),
+        [exit(P, kill) || P <- [Group, Leader, Next]]
+    end).
+
+%% The command's own end, once it has read the line: what it read is the
+%% line typed.
+answered(Relay, Cmd) ->
+    type(Relay, <<?SECRET/binary, "\r">>),
+    receive {Cmd, {read, Line}} -> ?assertEqual(<<?SECRET/binary, "\n">>, Line)
+    after ?WAIT_MS -> error(no_line)
+    end.
+
+%% The command's process has ended with Result.
+ended(Cmd, Result) ->
+    receive {Cmd, Ended} -> ?assertEqual(Result, Ended) after ?WAIT_MS -> error(no_end) end.
+
+killed(Cmd) ->
+    Ref = monitor(process, Cmd),
+    exit(Cmd, kill),
+    receive {'DOWN', Ref, process, Cmd, _} -> ok end.
+
+%%% Cases
+
+%% A command that returns once it has read the line.
+a_secret_read_that_returns_test() ->
+    secret_case(returns, fun(Relay, Cmd, _Leader) ->
+                                 answered(Relay, Cmd),
+                                 ended(Cmd, <<?SECRET/binary, "\n">>)
+                         end).
+
+%% A command that fails after the read: its process ends with an error.
+a_secret_read_that_fails_test() ->
+    secret_case(fails, fun(Relay, Cmd, _Leader) ->
+                               answered(Relay, Cmd),
+                               ended(Cmd, {error, after_the_read})
+                end).
+
+%% A command killed while it waits for the line, half of it typed.
+a_secret_read_killed_test() ->
+    secret_case(returns, fun(Relay, Cmd, _Leader) ->
+                        type(Relay, <<"hunter2">>),
+                        killed(Cmd)
+                end).
+
+%% The session's interrupt character while the command waits: the relay
+%% tells the shell, which ends the job.
+a_secret_read_interrupted_test() ->
+    secret_case(returns, fun(Relay, Cmd, Leader) ->
+                        type(Relay, <<"hunter2", 3>>),
+                        receive {erx_tty_event, Leader, interrupt} -> ok
+                        after ?WAIT_MS -> error(no_interrupt)
+                        end,
+                        killed(Cmd)
+                end).
+
+%% A line read with echo on is echoed, so the secret cases' check sees
+%% what echo would show.
+an_echoed_read_test() ->
+    with_relay(fun(Relay) ->
+        Group = idle(),
+        Leader = idle(),
+        foreground(Relay, Leader, Group),
+        Cmd = command(Relay, Leader, fun erx_cmd:read/1),
+        type(Relay, <<"shown\r">>),
+        receive {Cmd, Line} -> ?assertEqual(<<"shown\n">>, Line) after ?WAIT_MS -> error(no_line) end,
+        ?assertNotEqual(nomatch, binary:match(output(Relay), <<"shown">>)),
+        [exit(P, kill) || P <- [Group, Leader]]
+    end).
+
+%% Ctrl-D at the start of a line is the end of the terminal's input.
+an_end_of_file_test() ->
+    with_relay(fun(Relay) ->
+        Group = idle(),
+        Leader = idle(),
+        foreground(Relay, Leader, Group),
+        Cmd = command(Relay, Leader, fun erx_cmd:read/1),
+        type(Relay, <<4>>),
+        receive {Cmd, Read} -> ?assertEqual(eof, Read) after ?WAIT_MS -> error(no_eof) end,
+        [exit(P, kill) || P <- [Group, Leader]]
+    end).
+
+%% watch/1 and read/2: the report arrives in the command's own receive and
+%% read/2 makes one read on it; a size is the master's.
+a_watched_read_test() ->
+    with_relay(fun(Relay) ->
+        Group = idle(),
+        Leader = idle(),
+        foreground(Relay, Leader, Group),
+        Cmd = command(Relay, Leader,
+                      fun(Ctx) ->
+                              {ok, Open} = erx_cmd:watch(Ctx),
+                              receive {ready, Open, _, _} = Report -> erx_cmd:read(Ctx, Report) end
+                      end),
+        type(Relay, <<"key\r">>),
+        receive {Cmd, Read} -> ?assertEqual(<<"key\n">>, Read) after ?WAIT_MS -> error(no_read) end,
+        [exit(P, kill) || P <- [Group, Leader]]
+    end).
+
+%% A standard input that is not the terminal has none of its calls.
+not_a_terminal_test() ->
+    [?assertEqual({error, enotty}, erx_cmd:tty(#{stdin => Stdin}, tcgetattr))
+     || Stdin <- [null, closed, {pipe, self()}]],
+    ?assertEqual({error, enotty}, erx_cmd:watch(#{stdin => null})),
+    ?assert(erx_cmd:isatty(#{stdin => {terminal, self()}}, stdin)).

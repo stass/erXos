@@ -83,7 +83,8 @@ that matches nothing stays as written.
 
 -doc """
 The runner and its state for the interactive layer: from `/`, with
-standard input at its end and standard output and error the terminal,
+standard input the terminal where a terminal relay serves it, else at
+its end, and standard output and error the terminal,
 whose write function takes a command's bytes unchanged and whose
 run_shell its commands get in their context, the command
 namespace of the shell's release and the session's facets, read for
@@ -92,7 +93,7 @@ each command (facets/0).
 -spec new(erx_shell:terminal()) -> {erx_shell_eval:runner(), state()}.
 new(Terminal = #{write := Write}) ->
     {Table, _Problems} = erx_shell_namespace:from_applications([erx_shell]),
-    S = state(#{cwd => maps:get(cwd, Terminal, <<"/">>), fds => #{0 => null, 1 => {tty, Write}, 2 => {tty, Write}},
+    S = state(#{cwd => maps:get(cwd, Terminal, <<"/">>), fds => #{0 => input(Terminal), 1 => {tty, Write}, 2 => {tty, Write}},
                 table => Table, facets => fun facets/0}),
     JobControl = case Terminal of
                      #{job_control := Shell} -> {Shell, line};
@@ -100,6 +101,11 @@ new(Terminal = #{write := Write}) ->
                  end,
     WithShell = maps:merge(S, maps:with([run_shell, size], Terminal)),
     {runner(), WithShell#{job_control => JobControl}}.
+
+%% Standard input at the interactive layer: the terminal where a relay
+%% serves it, else its end, as on the system shell's console.
+input(#{relay := Relay}) -> {terminal, Relay};
+input(#{}) -> null.
 
 -doc """
 The facets a session's commands get: the domain's own (erx:caps/0), and in the

@@ -133,7 +133,7 @@ pipes([{Fd, Key} | Rest], Ctx, Plumbing) ->
 %% none for an input at its end or an end the pipe server would not copy, which
 %% the program then finds at its end or without a reader. The starter's own end
 %% is closed once the pump holds one of its own.
-pump(End, {feed, Stream}) when Stream =:= null; element(1, Stream) =:= tty ->
+pump(End, {feed, Stream}) when Stream =:= null; element(1, Stream) =:= tty; element(1, Stream) =:= terminal ->
     ok = erx_pipe_srv:close(End),
     none;
 pump(End, Work) ->
