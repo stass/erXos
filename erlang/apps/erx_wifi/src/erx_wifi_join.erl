@@ -6,7 +6,8 @@
 -moduledoc """
 The join machine (docs/design-wifi.md, "Joining", "The supplicant"): one join, from
 the lifecycle's pick to an open port and until the link ends. step/3 is a pure
-function of the join, one event and a context of the time and 32 random bytes; it
+function of the join, one event and a context of the time and, for an `eapol` event,
+32 random bytes, the SNonce message 2 carries; it
 returns the next join and the actions for the station's process to perform.
 
 table/0 is the one statement of the machine's edges. step/3 checks the event's join
@@ -48,7 +49,7 @@ group key handshake", in their order.
 -type elements() :: erx_wifi_mlme:elements().
 -type slot() :: erx_wifi_mlme:slot().
 -type held() :: #{key := <<_:128>>, id := non_neg_integer(), confirmed := boolean()}.
--type ctx() :: #{now := integer(), random := <<_:256>>}.
+-type ctx() :: #{now := integer(), random => <<_:256>>}.
 -type request() :: #{candidate := erx_wifi_choose:candidate(), address := <<_:48>>,
                      own := elements(), scan := elements()}.
 %% The lifecycle's join and leave, the key holder's answers, the deadline, and the chip

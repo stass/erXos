@@ -138,10 +138,15 @@ format_status(Status) ->
 %% after the step's other actions, so the answer's step, and the timers it sets, come
 %% after them and before anything else in the mailbox.
 step(Event, #{sta := Sta} = Station) ->
-    {Next, Actions} = erx_wifi_sta:step(Sta, Event, #{now => erlang:monotonic_time(millisecond), ref => make_ref(),
-                                                         random => crypto:strong_rand_bytes(32)}),
+    Ctx = nonce(Event, #{now => erlang:monotonic_time(millisecond), ref => make_ref()}),
+    {Next, Actions} = erx_wifi_sta:step(Sta, Event, Ctx),
     {Asks, Others} = lists:partition(fun asks_holder/1, Actions),
     lists:foldl(fun act/2, Station#{sta := Next}, Others ++ Asks).
+
+%% The random bytes a step may use: the SNonce of message 2 of the 4-way handshake,
+%% drawn only for an EAPOL frame, the one event whose step can answer message 1.
+nonce({eapol, _Ref, _Frame}, Ctx) -> Ctx#{random => crypto:strong_rand_bytes(?ERX_WPA_NONCE_SIZE)};
+nonce(_Event, Ctx) -> Ctx.
 
 asks_holder({names, _For}) -> true;
 asks_holder({keys, _Ref, _Request}) -> true;

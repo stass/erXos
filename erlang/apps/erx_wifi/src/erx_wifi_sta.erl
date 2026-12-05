@@ -6,7 +6,8 @@
 The station's pure function (docs/design-wifi.md, "The station" and "Scanning and the
 lifecycle"): `step(State, Event, Ctx) -> {State, Actions}`. erx_wifi_station is the
 process around it, which performs the actions, owns the timers and gives every step the
-time, a fresh reference and 32 random bytes in Ctx; this module reads nothing else.
+time and a fresh reference in Ctx, and an EAPOL frame's step 32 random bytes, message 2's
+SNonce; this module reads nothing else.
 
 The radio is down until the chip process has been handed a country and has answered:
 `no_country` before a `ctl` `country CC`, `starting` from that command until the chip
@@ -133,8 +134,8 @@ description's, and the join machine's.
                 | {timer, deadline(), non_neg_integer()} | {read_conf, from()} | {names, names_for()}
                 | {keys, reference(), erx_wifi_keys:request()}
                 | {log, {start_refused, integer()} | {conf_refused, conf_refusal()}}.
--doc "The step's inputs from the process: the time in milliseconds, a fresh reference, 32 random bytes.".
--type ctx() :: #{now := integer(), ref := reference(), random := <<_:256>>}.
+-doc "The step's inputs from the process: the time in milliseconds, a fresh reference, and for an EAPOL frame 32 random bytes.".
+-type ctx() :: #{now := integer(), ref := reference(), random => <<_:256>>}.
 -doc """
 The radio: up, starting with the country handed to the chip process and the writers
 waiting for its answer, or down with its reason.
@@ -425,8 +426,8 @@ recheck(#{joined := #{bss := Bss} = Joined} = State, #{now := Now} = Ctx) ->
 
 %% One event of the join machine: its actions the station's, its deadline the timer
 %% `join` when it moves, and its end the lifecycle's.
-join_step(Event, #{join := Join} = State, #{now := Now, random := Random} = Ctx) ->
-    {Next, Actions} = erx_wifi_join:step(Join, Event, #{now => Now, random => Random}),
+join_step(Event, #{join := Join} = State, #{now := Now} = Ctx) ->
+    {Next, Actions} = erx_wifi_join:step(Join, Event, maps:with([now, random], Ctx)),
     Deadline = erx_wifi_join:deadline(Next),
     Timer = [{timer, join, max(0, Deadline - Now)} || Deadline =/= none, Deadline =/= erx_wifi_join:deadline(Join)],
     Own = [Action || Action <- Actions, element(1, Action) =/= ended],
