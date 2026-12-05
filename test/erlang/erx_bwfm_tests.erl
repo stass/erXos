@@ -15,7 +15,7 @@
 -include_lib("eunit/include/eunit.hrl").
 -include("generated/erx_abi.hrl").
 
--export([boot/3, files/1, cyw43455/1, host/1, facet/1, capture_log/0, stop/1, down/2]).
+-export([boot/3, files/1, cyw43455/1, host/1, facet/1, capture_log/0, stop/1, down/2, await_count/3]).
 
 -define(CALL_MS, 30000).
 -define(CHIPCOMMON, 16#18000000).

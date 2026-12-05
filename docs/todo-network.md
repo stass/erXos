@@ -194,12 +194,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Bugs by subsystem
 
-* [Medium] WiFi chip process, EAPOL wiring (`erx_bwfm.erl`): `erx_bwfm_mlme` takes the
-  station's `{eapol, Ref, Frame}` and a received `{eapol, Source, Frame}` and emits
-  `{eapol, Bssid, Frame}` in order with its control requests, but the chip process
-  routes neither yet and has no `seam_effect` clause for the frame; it lands with the
-  data path (W3 P5), whose transmit queue carries it. Until then a protected join
-  never sees message 1.
 * [Low] WiFi seam core (`erx_bwfm_mlme:step/3`): a `scan` while one runs, and the
   requests `port`, `auth_frame` and `auth_result`, have no clause; the station never
   sends a second scan and the chip process routes none of the other three yet, but

@@ -113,7 +113,8 @@ The join ("One connection, and what tags an event" and "An early EAPOL frame"):
 
 Which layer counts what: this core counts as `unexpected_event` a firmware event
 that concerns neither its scan nor its connection, an event of another address
-among them, and as `stale` a request of the station's under a reference that is
+among them, as `unexpected_eapol` an EAPOL frame of no connection or of another
+address, and as `stale` a request of the station's under a reference that is
 not the connection's. A frame that does not decode never reaches it:
 erx_bwfm_event counts it by its `event_` reason. The station's join counts its own
 `stale`, an indication under a reference not its join's, and `malformed`, an
@@ -185,7 +186,7 @@ or the scan's deadline.
 """.
 -type input() :: {request, erx_wifi_mlme:request()} | {reply, erx_bwfm_bus:answer()}
                | {escan_result, non_neg_integer(), results()} | {event, erx_bwfm_event:event()}
-               | {eapol, erx_wifi_mlme:bssid(), binary()} | {eapol, binary()} | deadline.
+               | {eapol, erx_wifi_mlme:bssid(), binary()} | deadline.
 -doc """
 What the chip process carries out: a control request for the bus, an EAPOL frame
 for the data path to send to an address, an indication for the station, or a timer
@@ -279,7 +280,7 @@ step({eapol, Bssid, Frame}, _Now, #mlme{conn = #conn{bssid = Bssid, phase = Phas
   when Phase =:= pending; Phase =:= reading ->
     {[], Mlme#mlme{conn = Conn#conn{held = Frame}}};
 step({eapol, _Source, _Frame}, _Now, Mlme) ->
-    {[], count(unexpected_event, Mlme)};
+    {[], count(unexpected_eapol, Mlme)};
 step({event, #{address := Bssid} = Event}, _Now, #mlme{conn = #conn{bssid = Bssid}} = Mlme) ->
     bss_event(Event, Mlme);
 step({event, #{kind := set_ssid, status := Status}}, _Now, #mlme{conn = #conn{phase = pending}} = Mlme)
@@ -287,10 +288,6 @@ step({event, #{kind := set_ssid, status := Status}}, _Now, #mlme{conn = #conn{ph
     connect_failed(Status, Mlme);
 step({event, _Event}, _Now, Mlme) ->
     {[], count(unexpected_event, Mlme)};
-%% An EAPOL frame from the air concerns a connection, and the core holds none: it is
-%% counted and never reaches the station.
-step({eapol, _Frame}, _Now, Mlme) ->
-    {[], count(unexpected_eapol, Mlme)};
 step(deadline, _Now, Mlme) ->
     {[], Mlme}.
 

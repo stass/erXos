@@ -235,6 +235,8 @@ info({set_keys, _Ref, _Id, _Keys} = Message, #state{phase = running, talk = none
     seam({request, Message}, State);
 info({delete_keys, _Ref} = Message, #state{phase = running, talk = none} = State) ->
     seam({request, Message}, State);
+info({eapol, _Ref, _Frame} = Message, #state{phase = running, talk = none} = State) ->
+    seam({request, Message}, State);
 %% The station's port: the gate on data frames, and wlan0's link.
 info({port, _Ref, Port}, #state{phase = running, talk = none} = State) when Port =:= open; Port =:= closed ->
     lend({port, Port}, State);
@@ -380,10 +382,11 @@ effect({reply, _Name, Answer}, {Requests, #state{talk = Talk} = State}) ->
     talked(Notes, Next, Requests, State#state{talk = Heard});
 effect({event, Event}, {Requests, State}) ->
     seam_step(event(Event), Requests, State);
-%% The data channel: an EAPOL frame to the seam's core, the pass's other frames to the
-%% lent link's, and the credit of the link's frames that left for the chip to it.
-effect({eapol, Frame}, {Requests, State}) ->
-    seam_step({eapol, Frame}, Requests, State);
+%% The data channel: an EAPOL frame to the seam's core by its source, the pass's other
+%% frames to the lent link's, and the credit of the link's frames that left for the chip
+%% to it.
+effect({eapol, Source, Body}, {Requests, State}) ->
+    seam_step({eapol, Source, Body}, Requests, State);
 effect({data, Frames}, {Requests, State}) ->
     {Requests, lend_step({received, Frames}, State)};
 effect({sent, Ref, N}, {Requests, State}) ->
@@ -431,8 +434,9 @@ seam(Input, State) ->
             end, State).
 
 %% The seam's core's answer to Input carried out in order after Requests: a control
-%% request kept for the bus, an indication sent to the station, a timer armed for the
-%% scan's deadline, Due on the process's clock, or the end.
+%% request kept for the bus, the station's EAPOL frame kept for it behind those, as the
+%% station's data frame from wlan0's address, an indication sent to the station, a timer
+%% armed for the scan's deadline, Due on the process's clock, or the end.
 seam_step(Input, Requests, #state{mlme = Mlme, clock = Clock} = State) ->
     case erx_bwfm_mlme:next(Input, Clock(), Mlme) of
         {Effects, done, Next} -> lists:foldl(fun seam_effect/2, {Requests, State#state{mlme = Next}}, Effects);
@@ -441,6 +445,9 @@ seam_step(Input, Requests, #state{mlme = Mlme, clock = Clock} = State) ->
 
 seam_effect({request, Kind, Name, Buffer}, {Requests, State}) ->
     {Requests ++ [{request, Kind, Name, Buffer}], State};
+seam_effect({eapol, Destination, Body}, {Requests, #state{chip = #{address := {_Source, Wlan0}}} = State}) ->
+    Frame = <<Destination/binary, Wlan0/binary, ?ERX_WIFI_ETHERTYPE_EAPOL:16, Body/binary>>,
+    {Requests ++ [{transmit, station, [Frame]}], State};
 seam_effect({indicate, Indication}, {Requests, #state{station = Station} = State}) ->
     Station ! Indication,
     {Requests, State};

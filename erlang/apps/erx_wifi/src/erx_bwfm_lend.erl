@@ -34,7 +34,7 @@ reference, so a timer of a stage that has passed does nothing.
   the frames go to the bus (`transmit`), their credit returned as they leave for the
   chip (`sent`), and the credit of each entry the decoder drops at once. Only the
   station's own key path sends EAPOL: a frame of EAPOL's or RSN pre-authentication's
-  ethertype is dropped, counted `ether_eapol`, and one shorter than an Ethernet header
+  ethertype, behind any 802.1Q tags, is dropped, counted `ether_eapol`, and one shorter than an Ethernet header
   `ether_short`, each with its credit returned at once. A frames message
   past the credit, the grant less the frames still at the bus, is dropped whole, each of its entries counted `ether_over_credit`; a
   stale or malformed message counts one, as the driver counts what it drops.
@@ -208,15 +208,21 @@ received(Frames, L) ->
     {[], count(ether_no_credit, length(Frames), L)}.
 
 %% Why a frame of the driver's is not sent, as a count names it: EAPOL's and RSN
-%% pre-authentication's ethertypes are the station's alone, and a frame shorter than an
-%% Ethernet header carries none.
-refused(<<_:12/binary, Type:16, _/binary>>)
-  when Type =:= ?ERX_WIFI_ETHERTYPE_EAPOL; Type =:= ?ERX_WIFI_ETHERTYPE_PREAUTH ->
-    ether_eapol;
-refused(<<_:12/binary, _:16, _/binary>>) ->
-    none;
+%% pre-authentication's ethertypes are the station's alone, behind 802.1Q tags too,
+%% and a frame shorter than an Ethernet header carries none.
+refused(<<_:12/binary, Type:16, Rest/binary>>) ->
+    station_only(Type, Rest);
 refused(_Short) ->
     ether_short.
+
+%% The ethertype behind each 802.1Q tag, its two bytes of tag control passed over; each
+%% tag shortens what is left, so the walk ends within the frame.
+station_only(?ERX_WIFI_ETHERTYPE_VLAN, <<_Control:16, Type:16, Rest/binary>>) ->
+    station_only(Type, Rest);
+station_only(Type, _Rest) when Type =:= ?ERX_WIFI_ETHERTYPE_EAPOL; Type =:= ?ERX_WIFI_ETHERTYPE_PREAUTH ->
+    ether_eapol;
+station_only(_Type, _Rest) ->
+    none.
 
 %% What erx_ether_message drops by, as a count names it.
 reason(too_long) -> ether_too_long;

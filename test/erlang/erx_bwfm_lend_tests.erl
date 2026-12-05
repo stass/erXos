@@ -196,9 +196,12 @@ the_driver_sends_no_eapol_test() ->
     Driver = self(),
     Ref = make_ref(),
     {_, Open} = erx_bwfm_lend:next({port, open}, lent(Driver, Ref)),
-    Frames = [<<0:96, 16#888e:16, 1>>, ?FRAME, <<0:96, 16#88c7:16, 1>>, <<0:104>>],
+    Tagged = <<0:96, 16#8100:16, 5:16, 16#0800:16, 1>>,
+    Frames = [<<0:96, 16#888e:16, 1>>, ?FRAME, <<0:96, 16#88c7:16, 1>>, <<0:104>>,
+              <<0:96, 16#8100:16, 5:16, 16#888e:16, 1>>, <<0:96, 16#8100:16, 0:16, 16#8100:16, 0:16, 16#88c7:16, 1>>,
+              Tagged],
     {Actions, Sent} = erx_bwfm_lend:next({message, {frames, Frames, [too_long]}}, Open),
-    ?assertEqual([{transmit, Ref, [?FRAME]}, {credit, Driver, Ref, 4}], Actions),
-    ?assertEqual([{ether_eapol, 2}, {ether_short, 1}, {ether_too_long, 1}],
+    ?assertEqual([{transmit, Ref, [?FRAME, Tagged]}, {credit, Driver, Ref, 6}], Actions),
+    ?assertEqual([{ether_eapol, 4}, {ether_short, 1}, {ether_too_long, 1}],
                  erx_wifi_counts:to_list(erx_bwfm_lend:dropped(Sent))).
 

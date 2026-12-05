@@ -142,12 +142,13 @@ link's, named by its reference, whose credit returns as they leave for the chip.
 What the chip process carries out: a list whose answers only end the process
 when refused; a trigger, `rearm` or `more`; a control deadline to arm; the
 firmware's protocol version to log; a reply to the request Name; an event
-erx_bwfm_event took, for erx_bwfm_mlme; an EAPOL frame, for the station; the pass's
+erx_bwfm_event took, for erx_bwfm_mlme; an EAPOL frame's source address and body,
+behind its Ethernet header, for the station; the pass's
 other data frames, for the lent link; and a lent link's frames written to the chip.
 """.
 -type effect() :: {write, [erx_sdio:step(), ...]} | rearm | more | {deadline, pos_integer()}
                 | {version, non_neg_integer()} | {reply, atom(), answer()} | {event, erx_bwfm_event:event()}
-                | {eapol, binary()} | {data, [binary(), ...]} | {sent, reference(), pos_integer()}.
+                | {eapol, <<_:48>>, binary()} | {data, [binary(), ...]} | {sent, reference(), pos_integer()}.
 -doc """
 What the process does after the effects: run a list whose answers are the
 core's next input, wait for the next input, or end.
@@ -303,8 +304,8 @@ route({event, Bytes}, #bus{pass = #pass{taken = Taken} = Pass} = Bus) ->
     end;
 route({data, Bytes}, #bus{pass = #pass{taken = Taken, data = Data} = Pass} = Bus) ->
     case erx_bwfm_bcdc:data(Bytes) of
-        {ok, <<_:12/binary, ?ERX_WIFI_ETHERTYPE_EAPOL:16, _/binary>> = Frame} ->
-            Bus#bus{pass = Pass#pass{taken = [{eapol, Frame} | Taken]}};
+        {ok, <<_Destination:6/binary, Source:6/binary, ?ERX_WIFI_ETHERTYPE_EAPOL:16, Body/binary>>} ->
+            Bus#bus{pass = Pass#pass{taken = [{eapol, Source, Body} | Taken]}};
         {ok, <<_:14/binary, _/binary>> = Frame} ->
             Bus#bus{pass = Pass#pass{data = [Frame | Data]}};
         {ok, _ShorterThanItsHeader} ->

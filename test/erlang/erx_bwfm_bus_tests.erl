@@ -227,7 +227,7 @@ a_pass_takes_eapol_in_order_and_its_data_in_one_effect_test() ->
     Frames = [Data, frame(?ERX_BWFM_CHANNEL_EVENT, erx_bwfm_fake:event_frame(#{}), 0, 0),
               frame(?ERX_BWFM_CHANNEL_DATA, eapol(), 0, 0), Data],
     {_, Done} = input(notice, Bus, Chip#chip{rx = [{Frame, 0, 1} || Frame <- Frames]}),
-    ?assertMatch([event, {eapol, <<_:12/binary, 16#888e:16, _/binary>>}, {data, [_, _]}], Done#chip.taken),
+    ?assertMatch([event, {eapol, <<2, 0, 0, 0, 0, 2>>, <<2, 3, 0, 0>>}, {data, [_, _]}], Done#chip.taken),
     [_, _, {data, Forwarded}] = Done#chip.taken,
     ?assertEqual([<<(ethernet())/binary, 0:(200 * 8)>>, <<(ethernet())/binary, 0:(200 * 8)>>], Forwarded),
     Read = (byte_size(Data) + 3) band bnot 3,
@@ -368,7 +368,9 @@ apply_one({reply, Name, _Answer}, #chip{inflight = Inflight, made = Made, replie
     Chip#chip{inflight = none, made = Made - 1, replies = Replies ++ [Name]};
 apply_one({event, #{kind := _}}, #chip{events = Events, taken = Taken} = Chip) ->
     Chip#chip{events = Events + 1, taken = Taken ++ [event]};
-apply_one({What, _} = Effect, #chip{taken = Taken} = Chip) when What =:= eapol; What =:= data ->
+apply_one({eapol, _Source, _Body} = Effect, #chip{taken = Taken} = Chip) ->
+    Chip#chip{taken = Taken ++ [Effect]};
+apply_one({data, _Frames} = Effect, #chip{taken = Taken} = Chip) ->
     Chip#chip{taken = Taken ++ [Effect]};
 apply_one({sent, _Owner, _N} = Effect, #chip{taken = Taken} = Chip) ->
     Chip#chip{taken = Taken ++ [Effect]};

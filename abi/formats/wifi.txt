@@ -43,6 +43,9 @@ limit wifi_offer_ms u32 5000
 # medium's client.
 limit wifi_ethertype_eapol u16 0x888e
 limit wifi_ethertype_preauth u16 0x88c7
+# IEEE 802.1Q's tag protocol identifier: a frame of the medium's client tagged with it is
+# refused by the ethertype behind its tags, so no tag hides EAPOL from the check.
+limit wifi_ethertype_vlan u16 0x8100
 # The scan (docs/design-wifi.md, "The seam to the station" and "Scanning and
 # the lifecycle"), each erXos's choice: the chip process ends a scan the firmware has not
 # ended wifi_scan_ms after it started it; while idle and wanting a network the station

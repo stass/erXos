@@ -16,6 +16,8 @@
 -define(T, erx_bwfm_tests).
 -define(AHEAD, {?MODULE, ahead}).
 -define(WAIT, 10000).
+%% wlan0's address: the fake's `cur_etheraddr`.
+-define(OWN, <<2, 0, 0, 0, 0, 1>>).
 
 %%% Through the station
 
@@ -94,6 +96,34 @@ the_status_shows_no_key_test_() ->
         Chip ! {set_keys, Ref, 1, [#{slot => pairwise, key => Key, rsc => 0}, #{slot => {gtk, 1}, key => Key, rsc => 0}]},
         {status, Chip, _Module, [_Dictionary, _SysState, _Parent, _Debug, Formatted]} = sys:get_status(Chip),
         ?assertEqual(nomatch, binary:match(term_to_binary(Formatted), Key))
+    end).
+
+%% The connection's EAPOL frames pass both ways through the chip process: one from its
+%% BSS before the confirmation is held and follows it, later ones go to the station
+%% within its credit, the rest counted, and one from another address is counted; the
+%% station's own frame leaves for the BSS from wlan0's address before the key the
+%% station installs after it.
+the_connections_eapol_passes_both_ways_test_() ->
+    station_test(#{}, fun(Card, Chip) ->
+        Ap = bssid(9),
+        Ref = make_ref(),
+        Chip ! {connect, Ref, bss(Ap), none, none, #{rsn => none, rsnxe => none}},
+        joined(Card, 100),
+        ok = erx_bwfm_fake:data(Card, eapol(Ap, <<"early">>)),
+        ok = erx_bwfm_fake:event(Card, #{type => ?ERX_BWFM_EVENT_SET_SSID, address => Ap}),
+        ?assertMatch([{connect_confirm, Ref, {ok, _}}, {eapol, Ref, <<"early">>}], indications(2)),
+        ok = erx_bwfm_fake:data(Card, eapol(bssid(8), <<"other">>)),
+        ?assertEqual(1, ?T:await_count(unexpected_eapol, 1, 100)),
+        Chip ! {eapol, Ref, <<"message 4">>},
+        Chip ! {set_keys, Ref, 1, [#{slot => pairwise, key => <<0:128>>, rsc => 0}]},
+        ?assertEqual({set_keys_confirm, Ref, 1, ok}, indication(?WAIT)),
+        ?assertEqual([eapol(Ap, ?OWN, <<"message 4">>)], erx_bwfm_fake:sent(Card)),
+        Order = [What || {What, _} <- erx_bwfm_fake:log(Card), What =:= data orelse What =:= {control, <<"wsec_key">>}],
+        ?assertEqual([data, {control, <<"wsec_key">>}], Order),
+        Credit = ?ERX_WIFI_IND_CREDIT - 1,
+        ok = erx_bwfm_fake:glom(Card, [{data, eapol(Ap, <<N>>)} || N <- lists:seq(0, Credit)]),
+        ?assertEqual([{eapol, Ref, <<N>>} || N <- lists:seq(0, Credit - 1)], indications(Credit)),
+        ?assertEqual(1, ?T:await_count(ind_dropped_eapol, 1, 100))
     end).
 
 %% A flood of 1,000 records while the station returns none of its credit: the credit's
@@ -264,6 +294,26 @@ record(N, Signal) ->
 
 bssid(N) ->
     <<2, 0, 0, 0, N:16>>.
+
+%% An open BSS at Address on channel 6.
+bss(Address) ->
+    #{bssid => Address, ssid => <<"home">>, signal => -50, noise => -90, channel => 6, beacon => 100,
+      capability => 0, rates => <<>>, elements => <<>>, security => open, h2e => false}.
+
+%% Once the fake has taken the connect's `join`, within Tries polls.
+joined(_Card, 0) -> error(no_join);
+joined(Card, Tries) ->
+    case lists:member(<<"join">>, seam_requests(Card)) of
+        true -> ok;
+        false -> timer:sleep(20), joined(Card, Tries - 1)
+    end.
+
+%% An EAPOL frame of Body from Source to wlan0, and from Source to Destination.
+eapol(Source, Body) ->
+    eapol(?OWN, Source, Body).
+
+eapol(Destination, Source, Body) ->
+    <<Destination/binary, Source/binary, ?ERX_WIFI_ETHERTYPE_EAPOL:16, Body/binary>>.
 
 stop_all(Pids) ->
     _ = [?T:stop(Pid) || Pid <- Pids, is_process_alive(Pid)],

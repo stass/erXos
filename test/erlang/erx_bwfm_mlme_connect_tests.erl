@@ -198,7 +198,7 @@ an_early_eapol_frame_follows_the_confirmation_test() ->
     {Confirmed, M6} = next({reply, {ok, ?RSN}}, M5),
     ?assertMatch([{indicate, {connect_confirm, Ref, {ok, _}}}, {indicate, {eapol, Ref, <<"new">>}}], Confirmed),
     ?assertEqual([{indicate, {eapol, Ref, <<"next">>}}], effects(next({eapol, ?X, <<"next">>}, M6))),
-    ?assertEqual({[], [{unexpected_event, 1}]}, counted(next({eapol, ?Y, <<"other">>}, M6))).
+    ?assertEqual({[], [{unexpected_eapol, 1}]}, counted(next({eapol, ?Y, <<"other">>}, M6))).
 
 %% A held frame belongs to its connection: when that connection ends unconfirmed, the
 %% next connection's confirmation brings no frame of it.

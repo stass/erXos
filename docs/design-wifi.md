@@ -1291,7 +1291,7 @@ and are dropped, counted as `ether_port_closed`, with their credit returned, whi
 as the port closes or the link ends, the bus drops the link's frames still waiting for the
 chip the same way, so none reaches it with the port closed. Only the station sends
 EAPOL: a frame from the medium's client of EAPOL's ethertype or RSN pre-authentication's,
-`0x88c7`, is dropped, counted as `ether_eapol`, and one shorter than an Ethernet header
+`0x88c7`, behind any 802.1Q tags (`0x8100`), is dropped, counted as `ether_eapol`, and one shorter than an Ethernet header
 as `ether_short`, each with its credit returned. The
 medium's drops are named `ether_` first, beside `ether_port_closed` a message of an ended link
 as `ether_stale`, one of no shape as `ether_malformed`, and frames past the credit, the grant
@@ -1304,7 +1304,7 @@ runs, and the 64 frames the network driver hands a transport at once
 ([design-network-stack.md](design-network-stack.md#the-driver),
 "Transmitting"). Frames beyond SDPCM's window wait in the process within
 that credit, about 97 KiB at the MTU.
-The station's frames, EAPOL ones, go to the chip in the order the station
+The station's frames, EAPOL ones, go to the chip from `wlan0`'s address in the order the station
 sent them, before any control request the station sent after them
 ([Concurrency](#concurrency-and-ordering)).
 
@@ -1458,7 +1458,8 @@ firmware, on the event channel, about the station's own request; the
 station's rule is then the reference and its table
 ([Joining](#joining)). Each layer counts its own drops: `erx_bwfm_event`
 a frame that does not decode, by its `event_` reason; `erx_bwfm_mlme` an
-event of no request or connection it holds as `unexpected_event`, and a
+event of no request or connection it holds as `unexpected_event`, an EAPOL
+frame of no connection or from another address as `unexpected_eapol`, and a
 request under a reference that is not the connection's as `stale`; the
 join an indication under a reference not its join's as `stale`, and an
 EAPOL-Key frame that does not decode as `malformed`.
