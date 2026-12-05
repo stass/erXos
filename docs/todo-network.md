@@ -705,10 +705,23 @@ handing call's socket process exit and its connection's, is not yet looked for. 
   `sae_commit/5` and `sae_key/5` multiply in constant time, but their
   point additions, negation, scalar sum and SWU map use OpenSSL's general
   `EC_POINT_add` and BIGNUM routines, whose time and branches depend on
-  the values (`openssl/crypto/ec/ecp_smpl.c:702-721`); the per-exchange
+  the values (`openssl/crypto/ec/ecp_smpl.c:702-721`), as do the range
+  checks on `rand` (`BN_cmp`, `otp/lib/crypto/c_src/sae.c`); the per-exchange
   steps answer the peer, who can time them over the air. It blocks
   release. The fix is inside the three functions, over the P-256
   method's own field and point routines (`ecp_nistz256.c:110, 250-252`).
+* [Medium] WiFi, SAE's secrets left in freed memory
+  ([design-wifi.md](design-wifi.md#otps-crypto-saes-arithmetic)): OpenSSL's P-256
+  multiplication frees its copy of the scalar and its table of the point's multiples with
+  `OPENSSL_free`, unwiped (`openssl/crypto/ec/ecp_nistz256.c:769-770`), and the generic
+  ladder frees its copy of the point with `EC_POINT_free` (`ec_mult.c:412`), so `rand`,
+  `mask` and PWE material outlive `sae_commit/5` and `sae_key/5` in the holder's heap.
+  The fix is in the tree's OpenSSL: `OPENSSL_clear_free` and `EC_POINT_clear_free` there,
+  checked by a target build. It blocks release.
+* [Low] WiFi, `test/host/crypto_sae_test.rb` links the host's libcrypto (any OpenSSL 3 or
+  later, found by `pkg-config`), not the tree's 3.5.9, which is built only for the
+  target; building `openssl/` for the host, as `Erx::Libcrypto` does for the target,
+  would test the code that ships.
 * [Medium] erx_net TCP input (`erx_tcp_input:dropafterack`): an out-of-window segment that
   knows only the four-tuple draws an ACK with no rate limit, as in FreeBSD
   (`tcp_input.c:3384-3395`), so a blind sender gets one ACK per segment it sends. Decide
@@ -836,7 +849,11 @@ handing call's socket process exit and its connection's, is not yet looked for. 
     `abi/formats/ieee80211.txt`;
   - SAE's secret half is not built: the key holder (`erx_wpa_holder` over `erx_wpa_arith`),
     `wlankey`'s hashed values (`erx_wpa_secret`) and `crypto`'s `sae_pt/3`, `sae_commit/5`
-    and `sae_key/5` ("OTP's `crypto`: SAE's arithmetic"). `erx_sae`'s tests stand on
+    and `sae_key/5` ("OTP's `crypto`: SAE's arithmetic"), whose arithmetic is built and
+    host-tested in `otp/lib/crypto/c_src/sae.c` (`test/host/crypto_sae_test.rb`) but not
+    yet bound: the NIF in `c_src/ec.c`, its entries in `crypto.c`'s table and the static
+    NIF build, the three functions in `crypto.erl`, their EUnit cases and the fuzz target
+    of the NIF's argument decoding. `erx_sae`'s tests stand on
     `test/erlang/erx_sae_peer.erl`, whose arithmetic on Erlang integers matches Annex J.10's
     vectors; the holder's cases and seeds of Verification (the element not negated,
     `sae_key/5`'s `badarg` escaping, a keyseed salted with zeros whatever the list, the

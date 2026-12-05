@@ -2877,8 +2877,10 @@ multiplies the generator only, inside key generation and ECDH
 (`c_src/ec.c:491, 894`). Done in Erlang, the sums and the map would run
 on Erlang integers, in time that depends on the secret. So the boundary
 is drawn around every secret-dependent step: `otp/lib/crypto` takes one
-edit, three functions in `crypto.erl` and their NIF in `c_src/ec.c`,
-each one step of SAE whole, taking and returning binaries:
+edit: three functions in `crypto.erl`, each one step of SAE whole,
+taking and returning binaries, and their NIF in `c_src/ec.c`. The NIF
+binds the arithmetic in `c_src/sae.c`, which knows no Erlang term and
+is built and tested on the host by itself:
 
 ```erlang
 -spec sae_pt(Curve, U1, U2) -> PT
@@ -2905,14 +2907,19 @@ each one step of SAE whole, taking and returning binaries:
   PeerElement)`, or `infinity`.
 
 A point is SEC1's uncompressed form, `<<4, X:32/binary, Y:32/binary>>`;
-a scalar is 32 bytes big-endian, from 2 to the group's order less one;
+a scalar is 32 bytes big-endian, from 2 to the group's order less one,
+except `Val`, from 1, as its derivation from the two addresses gives;
 `sae_commit`'s `Rand` and `Mask` are any 32 bytes.
 Every point enters through `EC_POINT_oct2point`, which refuses one off
 the curve (`c_src/ec.c:739` uses it already), so no operation runs on an
 invalid point; a point not of that form, a scalar out of range, a hashed
-value of another length, the point at infinity as an argument and any
-curve but `secp256r1` raise `badarg`. Every intermediate value lives in
-the NIF's OpenSSL objects and is cleared before the call returns. The
+value of another length, two hashed values whose images cancel, the
+point at infinity as an argument and any curve but `secp256r1` raise
+`badarg`. Every intermediate value lives in the NIF's OpenSSL objects
+and is cleared before the call returns, except the copies OpenSSL's
+multiplication makes of its scalar and the point's multiples, which it
+frees unwiped (`ecp_nistz256.c:769-770`), a residual of
+[Security](#security). The
 multiplications are `EC_POINT_mul` with one point and its scalar, which
 OpenSSL 3.5.9 in the tree computes by the P-256 method's windowed
 multiplication, constant-time for a scalar below the order
@@ -3835,7 +3842,10 @@ code under test ran.
   the join machine and a PTK derived there, each failing the build; a
   manifest granting `wpa_admin` to the `wifi` domain, failing the
   manifest check.
-* **The crypto edit**: `sae_pt/3` and `sae_commit/5` against Annex J.10;
+* **The crypto edit**: `c_src/sae.c` on the host, under the sanitizers,
+  and the three functions through the NIF: `sae_pt/3` against RFC 9380
+  J.1.1's P-256 vectors (u[0], u[1] and their sum) and a model on
+  integers; `sae_pt/3` and `sae_commit/5` against Annex J.10;
   two parties' `sae_key/5` agree on K; the scalar equals
   `(Rand + Mask) mod r` computed independently; `retry` for a scalar of 0
   or 1 and for `Rand` 1 or `r`; `badarg` for off-curve points,
