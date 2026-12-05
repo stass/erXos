@@ -2674,11 +2674,11 @@ process's counts, as the Bluetooth domain reports `bluetooth`
 path"); each source is asked within a third of
 `inspect_agent_wait`. Each attribute has its readers:
 
-| Path | Every session reads (`visible any`) | Only the machine-wide scope reads (`visible all`) |
-| --- | --- | --- |
-| `wifi` | the chip (id, revision, firmware and CLM versions, `cap`, `mfp`, country), the radio and why it is down (`no_firmware`, `no_country`, `starting` or `country_refused`), the join machine's state, `want`, and the joined BSS with its SSID, BSSID, channel, AKM, PMF and signal: what `ifconfig wlan0` shows any FreeBSD user | `wlan0`'s hardware address and its source, `chip` or `random`; `config`, the refusal of the configuration's last read as its line and key (`line 12 key_mgmt`) or the read's failure (`read eacces`), left out once a read was taken; the reason of the last join's end, the counters by reason, `bss_dropped` among them, and the chip process's counts, `ind_dropped_scan_result` among them, `erx_bwfm:counts/1`'s, each by its reason, a member of `abi/inspection.txt`'s `wifi_count_reason` (`sdpcm_checksum`, a firmware status as `escan_status_no_networks`); the producers count only through that type's generated guard, so the list holds at most one count a member |
-| `wifi scan` | a listing, one record for each BSS of the table keyed by its address, `hw_address`, as `bluetooth connections` lists its records ([design-bluetooth.md](design-bluetooth.md#inspection)): its SSID, text of at most 32 bytes; its channel, signal and noise in dBm, beacon interval, capability bits and rates; and its elements, the element bytes as the access point sent them, at most what one BSS record of `bwfm_bss_info_max` (2,048 bytes) holds: what `ifconfig wlan0 list scan` lists to any user, and anyone in range of the radio sees | each BSS's verdict ([Choosing a network](#choosing-a-network)) |
-| `wifi networks` | nothing | one record for each known network: its SSID, whether a block, a secret or both make it known, which secrets the holder has for it and never the secret, the SAE-only mark and its state, its priority, and how long its secret stays held |
+| Path | Every session reads (`visible any`) | The holder of the tree and the machine-wide scope read (`visible owner`) | Only the machine-wide scope reads (`visible all`) |
+| --- | --- | --- | --- |
+| `wifi` | the chip (id, revision, firmware and CLM versions, `cap`, `mfp`, country), the radio and why it is down (`no_firmware`, `no_country`, `starting` or `country_refused`), the join machine's state, `want`, and the joined BSS with its SSID, BSSID, channel, AKM, PMF and signal: what `ifconfig wlan0` shows any FreeBSD user | nothing | `wlan0`'s hardware address and its source, `chip` or `random`; `config`, the refusal of the configuration's last read as its line and key (`line 12 key_mgmt`) or the read's failure (`read eacces`), left out once a read was taken; the reason of the last join's end, the counters by reason, `bss_dropped` among them, and the chip process's counts, `ind_dropped_scan_result` among them, `erx_bwfm:counts/1`'s, each by its reason, a member of `abi/inspection.txt`'s `wifi_count_reason` (`sdpcm_checksum`, a firmware status as `escan_status_no_networks`); the producers count only through that type's generated guard, so the list holds at most one count a member |
+| `wifi scan` | a listing, one record for each BSS of the table keyed by its address, `hw_address`, as `bluetooth connections` lists its records ([design-bluetooth.md](design-bluetooth.md#inspection)): its SSID, text of at most 32 bytes; its channel, signal and noise in dBm, beacon interval, capability bits and rates; and its elements, the element bytes as the access point sent them, at most what one BSS record of `bwfm_bss_info_max` (2,048 bytes) holds: what `ifconfig wlan0 list scan` lists to any user, and anyone in range of the radio sees | each BSS's verdict ([Choosing a network](#choosing-a-network)) | nothing |
+| `wifi networks` | nothing | one record for each known network: its SSID, whether a block, a secret or both make it known, which secrets the holder has for it and never the secret, the SAE-only mark and its state, its priority, and how long its secret stays held | nothing |
 
 Nothing stands in for a value the station does not have
 ([design-live.md](design-live.md#inspection-records), "A value, a
@@ -2695,9 +2695,15 @@ attributes is `unknown`, and a source that misses its wait gives
 `{timeout, Wait}` and one not running `unknown`, for its own
 attributes alone.
 
-What a session may not read is what tells which networks the machine
-has secrets for and how its joins have failed: the verdicts, the saved
-networks, the holds and the reasons. Nor does `/svc/wifi` show a session
+What tells which networks the machine has secrets for, the verdicts,
+the saved networks and their holds, is of the class `owner`: the
+session that holds `wifi`, root's, which enrolls networks, reads it,
+and so does the machine-wide scope; a session that does not hold the
+tree does not
+([design-service-namespace.md](design-service-namespace.md#who-reads-it)).
+How the joins have failed, the reasons and the counts, and the
+configuration's last refusal are read by the machine-wide scope alone.
+Nor does `/svc/wifi` show a session
 the hardware address, an identifier of the device that follows the
 machine across networks, as it shows no session the Bluetooth addresses
 ([design-bluetooth.md](design-bluetooth.md#inspection)). `ifconfig`
@@ -2710,15 +2716,18 @@ sessions without `net` and no more.
 The machine-wide scope is the
 system shell's and, in a development build, root's session's
 ([design-live.md](design-live.md#inspection), "Scopes"); a
-scoped facet gets the public attributes of `wifi` and `wifi scan` and
-`{error, scope}` for `wifi networks`. A front end in a development
+scoped facet whose grantee holds the tree gets the public attributes,
+the verdicts and `wifi networks`, and one whose grantee does not gets
+the public attributes of `wifi` and `wifi scan` and `{error, scope}`
+for `wifi networks`. A front end in a development
 build lists `wifi scan`, and for a BSS whose verdict is `unknown`,
 `no_secret` or a `secret_failed` hold asks for the passphrase and runs
 `wlankey set`. In a release build, where no session has the
-machine-wide scope, a front end in root's session lists the BSSs,
-offers a passphrase for any protected one, and reads the outcome from
-the join machine's state; the verdicts and the saved networks are read
-at the system shell, as every machine-wide fact of a release build is.
+machine-wide scope, a front end in root's session does the same, since
+root's session holds the tree, and reads the outcome from the join
+machine's state; `wlan0`'s hardware address, the reasons, the counts
+and `config` are read at the system shell, as every machine-wide fact
+of a release build is.
 Every SSID and every firmware string is text from the air or the chip
 and reaches a sink only through that sink's escaping function.
 
@@ -3892,17 +3901,21 @@ code under test ran.
   state. Seeded: the filter left out; the station without `sensitive`; a
   `names` answer with the PMK; a `wlankey` that sends the passphrase.
 * **Inspection's readers**: a facet of scope `all` reads every attribute
-  of the three paths; a principal-scoped facet reads only public ones and
-  gets `{error, scope}` for `wifi networks`; `wifi scan` is an empty
+  of the three paths; a principal-scoped facet whose grantee holds the
+  tree reads the public ones, each BSS's verdict and `wifi networks`,
+  and not `wlan0`'s address, the reasons, the counts or `config`; one
+  whose grantee does not hold it reads only the public ones and gets
+  `{error, scope}` for `wifi networks`; `wifi scan` is an empty
   listing before the first scan and one record a BSS after it, and a
-  scoped reader sees each BSS without its verdict; an SSID and element
+  reader that does not hold the tree sees each BSS without its verdict; an SSID and element
   bytes with control, escape and bidirectional characters reach the
   console and `/svc/wifi` escaped; a clean join's record has the radio's
   reason, `last_end` and `config` left out and no `[error]` line, and
   the country left out while none is set; a station that misses its wait gives `{timeout, W}`.
-  Seeded: the verdict declared `visible any`; an SSID unescaped; the
-  country shown as a default while unset; an up radio's reason shown
-  as a status.
+  Seeded: the verdict declared `visible any`; the verdict declared
+  `visible all`, which the holder's read catches; `address` declared
+  `owner`; an SSID unescaped; the country shown as a default while
+  unset; an up radio's reason shown as a status.
 * **`erx_wifi_fs`**, over the tree with a stand-in station: `scan`
   answered at the scan's end; `country CC` answered when the station
   answers; `einval` for a malformed line and for a country other than

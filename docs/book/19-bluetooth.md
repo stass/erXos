@@ -638,7 +638,13 @@ named app. The bonds themselves are the inspector's records, listed
 beside the tree at `/svc/bluetooth/bonds`, so whoever lists them does
 so through an inspect facet: root's and an administrator's sessions
 hold one, and an app that lists the bonds asks for `inspect` beside
-the tree. The tree is served by a mint the domain starts before it
+the tree. Whoever holds the tree also reads the controller's
+bring-up state, versions and counters at `/svc/bluetooth/status`, in
+a release build too, where no session reads the whole machine; the
+controller's and the peers' addresses are read only at the system
+shell
+([design-service-namespace.md, Who reads it](../design-service-namespace.md#who-reads-it)).
+The tree is served by a mint the domain starts before it
 reports ready, as every mint must be, and its grants wait for the
 window process, which starts with the rest of the stack.
 A window admits one pairing, whichever side starts it: a phone, or the

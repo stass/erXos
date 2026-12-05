@@ -4082,9 +4082,14 @@ is none to name ([design-live.md](design-live.md#inspection-records)).
   path"; [design-service-namespace.md](design-service-namespace.md)).
   The paths are `[svc, bluetooth]`, `[svc, bluetooth, connections,
   Conn]` and `[svc, bluetooth, bonds, Id]`. The controller's record
-  and the connections are `visible all`, so only the whole machine's
-  scope reads the addresses; the bonds are `visible owner`, read also
-  by a session that holds the control tree. While the
+  and the bonds are `visible owner`: a session that holds the control
+  tree reads them, as the whole machine's scope does, so in a release
+  build, where no session has that scope, the administrator who opens
+  pairing windows reads the bring-up state, the versions, the patch,
+  the counters and their `keeper` at `/svc/bluetooth/status`. The
+  controller's two addresses are of the class `all`, and so are the
+  connections, whose listing is `visible all`, so only the whole
+  machine's scope reads the controller's and the peers' addresses. While the
   domain restarts they read `{error, unavailable}`, and before its
   agent reports ready `unknown`. Text a peer supplied is a value of the
   record, escaped by whatever sink shows it.

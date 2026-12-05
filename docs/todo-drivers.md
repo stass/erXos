@@ -859,7 +859,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 ## Planned features
 
 * [Low] devices, one place for a device's state (`erlang/apps/erx_devices`, [design-system.md](design-system.md#devices),
-  [design-service-namespace.md](design-service-namespace.md#open-decisions)): `/dev/NAME/status`, text the
+  [design-service-namespace.md](design-service-namespace.md#decisions)): `/dev/NAME/status`, text the
   device service renders, and the inspector's record at `/proc/devices/NAME` state the same facts of a
   device from the same table. Show the record at `/dev/NAME/status` by the placement services use, and
   drop `/proc/devices`, as a design of its own, since `/dev` is also a program's export and a window's

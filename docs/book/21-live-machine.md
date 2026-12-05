@@ -253,6 +253,10 @@ learns from the domain service's grant records at each query, as it
 learns the principal's domains. A tree an app was offered and not
 given, or one whose grant has ended, shows it nothing
 ([design-service-namespace.md, Who reads it](../design-service-namespace.md#who-reads-it)).
+So in a release build the session that holds the Bluetooth tree reads
+the controller's state and counters and the bonds, and the one that
+holds the WiFi tree the known networks and each network's verdict,
+while the hardware addresses stay `all`, read at the system shell.
 
 Two rules make scope hard to probe. A path outside the scope and a path
 that names nothing get the same answer, `{error, scope}`, so a scoped
