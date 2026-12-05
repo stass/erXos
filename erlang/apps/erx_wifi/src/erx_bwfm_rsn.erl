@@ -111,7 +111,7 @@ sent(AssocInfo, ReqIes) ->
     try
         {ok, elements(request(elements_len(AssocInfo), ReqIes))}
     catch
-        throw:{malformed, Reason} -> {error, Reason}
+        throw:{drop, Reason} -> {error, Reason}
     end.
 
 %%% Internal
@@ -136,7 +136,7 @@ elements_len(<<Info:8/binary, _/binary>>) ->
     %% erx-seed: bwfm-rsn-fixed-fields
     ReqLen - ?ERX_BWFM_ASSOC_REQ_FIXED;
 elements_len(_Short) ->
-    malformed(assoc_info_short).
+    throw({drop, assoc_info_short}).
 
 %% erx-seed: bwfm-rsn-assoc-info-max
 request(Len, ReqIes) when Len >= 0, Len =< ?ERX_BWFM_ASSOC_INFO_MAX,
@@ -144,12 +144,12 @@ request(Len, ReqIes) when Len >= 0, Len =< ?ERX_BWFM_ASSOC_INFO_MAX,
                           Len =< byte_size(ReqIes) ->
     binary:part(ReqIes, 0, Len);
 request(_Len, _ReqIes) ->
-    malformed(assoc_req_len).
+    throw({drop, assoc_req_len}).
 
 elements(Request) ->
     case erx_wifi_elements:walk(Request) of
         {ok, Elements} -> #{rsn => whole(?ERX_IEEE80211_EID_RSN, Elements), rsnxe => whole(?ERX_IEEE80211_EID_RSNXE, Elements)};
-        {error, _} -> malformed(assoc_elements)
+        {error, _} -> throw({drop, assoc_elements})
     end.
 
 %% The one element of Id, whole, a copy so nothing keeps the reply's buffer; none if absent.
@@ -157,9 +157,5 @@ whole(Id, Elements) ->
     case [Body || {Found, Body} <- Elements, Found =:= Id] of
         [] -> none;
         [Body] -> <<Id, (byte_size(Body)), Body/binary>>;
-        [_, _ | _] -> malformed(assoc_elements)
+        [_, _ | _] -> throw({drop, assoc_elements})
     end.
-
--spec malformed(reason()) -> no_return().
-malformed(Reason) ->
-    throw({malformed, Reason}).

@@ -22,6 +22,7 @@ class ErxWifiRecordsTest < Minitest::Test
   DEADLINE_SECONDS = '300'
   RECORDS = 'erlang/apps/erx_wifi/src/erx_wifi_records.erl'
   SUP = 'erlang/apps/erx_wifi/src/erx_wifi_sup.erl'
+  APP_SRC = File.join(ErlangBuild::ROOT, 'erlang/apps/erx_wifi/src/erx_wifi.app.src')
   PROCFS = 'erlang/apps/erx_files/src/erx_procfs_core.erl'
   INSPECTION = 'abi/inspection.txt'
   MLME = 'erlang/apps/erx_wifi/src/erx_bwfm_mlme.erl'
@@ -101,6 +102,8 @@ class ErxWifiRecordsTest < Minitest::Test
   def run_cases(replaced, spec)
     Dir.mktmpdir('erx-wifi-records-test') do |work|
       ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS, replaced: replaced)
+      # every_counted_reason_is_declared_test reads erx_wifi's modules from its application file.
+      FileUtils.cp(APP_SRC, File.join(work, 'erx_wifi.app'))
       ErlangBuild.capture_eunit('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
                                 '-eval', ErlangBuild.eunit_eval(spec),
                                 chdir: work, stdin_data: '')

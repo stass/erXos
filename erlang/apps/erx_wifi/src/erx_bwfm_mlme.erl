@@ -347,10 +347,10 @@ bss_event(#{kind := Kind, status := Status}, #mlme{conn = #conn{phase = pending}
   when Kind =:= set_ssid;
        Kind =:= link, Status =:= ?ERX_BWFM_EVENT_STATUS_NO_NETWORKS ->
     connect_failed(Status, Mlme);
-bss_event(#{kind := Kind, status := Status}, Mlme)
-  when Kind =:= auth, Status =/= ?ERX_BWFM_EVENT_STATUS_SUCCESS;
-       Kind =:= assoc, Status =/= ?ERX_BWFM_EVENT_STATUS_SUCCESS ->
-    {[], count(failed(Kind), Mlme)};
+bss_event(#{kind := auth, status := Status}, Mlme) when Status =/= ?ERX_BWFM_EVENT_STATUS_SUCCESS ->
+    {[], count(auth_failed, Mlme)};
+bss_event(#{kind := assoc, status := Status}, Mlme) when Status =/= ?ERX_BWFM_EVENT_STATUS_SUCCESS ->
+    {[], count(assoc_failed, Mlme)};
 bss_event(#{kind := Kind, reason := Reason, link := Link}, #mlme{conn = #conn{ref = Ref}} = Mlme)
   when Kind =:= deauth; Kind =:= deauth_ind; Kind =:= disassoc_ind; Kind =:= link, not Link ->
     {[{indicate, {disconnected, Ref, by(Kind), Reason}}], forget(Mlme)};
@@ -358,9 +358,6 @@ bss_event(#{kind := Kind}, Mlme) when Kind =:= auth; Kind =:= assoc; Kind =:= di
     {[], Mlme};
 bss_event(#{kind := _Other}, Mlme) ->
     {[], count(unexpected_event, Mlme)}.
-
-failed(auth) -> auth_failed;
-failed(assoc) -> assoc_failed.
 
 %% Who ended the link: the access point's frames raise the two _ind events.
 by(deauth_ind) -> ap;

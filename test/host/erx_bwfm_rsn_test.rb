@@ -48,7 +48,7 @@ class ErxBwfmRsnTest < Minitest::Test
              replacement: '[{wpa_auth,',
              catching_case: 'an_open_join_clears_wpaie_and_sets_the_four_to_zero_test'),
     Seed.new(fault: 'a second RSN element passed over',
-             anchor: '[_, _ | _] -> malformed(assoc_elements)',
+             anchor: '[_, _ | _] -> throw({drop, assoc_elements})',
              replacement: '[Body | _] -> <<Id, (byte_size(Body)), Body/binary>>',
              catching_case: 'malformed_or_repeated_elements_are_refused_test')
   ].freeze

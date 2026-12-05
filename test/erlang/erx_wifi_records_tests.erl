@@ -14,9 +14,6 @@ firmware's texts as bytes in the record and escaped by the `/proc` sink.
 
 -define(WAIT, (?ERX_INSPECT_AGENT_WAIT div 3)).
 -define(CHIP_KEYS, [chip, revision, firmware, clm, cap, mfp, address, address_source]).
-%% The modules whose reasons /proc/wifi counts: the chip process's and the station's.
--define(PRODUCERS, [erx_bwfm_bus, erx_bwfm_sdpcm, erx_bwfm_bcdc, erx_bwfm_event, erx_bwfm_mlme, erx_bwfm_bss,
-                    erx_bwfm_lend, erx_wifi_sta, erx_wifi_join, erx_sae]).
 
 %% Before the description has come every chip attribute is unknown, the country is unset
 %% and the radio is down for no country; nothing made up stands in for any of them.
@@ -60,14 +57,18 @@ counts_are_named_by_their_reasons_test() ->
 
 %% Every reason a producer counts is a member of wifi_count_reason and every member is
 %% one a producer counts, so /proc/wifi's counts, keyed by the reasons, stay within the
-%% list's bound, the declaration's size. A producer's reasons are the atoms it counts by
+%% list's bound, the declaration's size. The producers are erx_wifi's modules, as its
+%% .app.src lists them, so a module that starts counting is checked without a list to
+%% update. A producer's reasons are the atoms it counts by
 %% name (its count wrapper's or erx_wifi_counts's first argument), drops a frame by
-%% (`{drop, Reason}`) and answers from its reason/1; erx_bwfm_mlme's reason/1 also names
+%% (`{drop, Reason}`) and answers from its reason/1 or from a function whose answer it
+%% counts; erx_bwfm_mlme's reason/1 also names
 %% each firmware status escan_status_ and its name in bwfm_event_status.
 every_counted_reason_is_declared_test() ->
     {ok, {atoms, Declared}} = erx_schema:type(wifi_count_reason),
     Statuses = [list_to_atom("escan_status_" ++ atom_to_list(Name)) || {Name, _} <- ?ERX_BWFM_EVENT_STATUS_MEMBERS],
-    ?assertEqual(lists:sort(Declared), lists:usort(Statuses ++ lists:flatmap(fun counted/1, ?PRODUCERS))).
+    Counted = lists:usort(Statuses ++ lists:flatmap(fun counted/1, producers())),
+    ?assertEqual({[], []}, {Declared -- Counted, Counted -- Declared}).
 
 %% A scoped reader reaches `[wifi]` and sees every attribute but the hardware address with
 %% its source, a per-device identifier, and the counts; the machine-wide scope reads them all.
@@ -399,13 +400,24 @@ description(Firmware) ->
     #{id => 16#4345, rev => 6, firmware => Firmware, clm => <<"clm 1">>, cap => [<<"sta">>, <<"mfp">>], mfp => true,
       address => {random, <<2, 10, 11, 12, 13, 254>>}}.
 
+%% The modules of erx_wifi, as its application file lists them: the runner puts the
+%% .app.src beside the beams as erx_wifi.app.
+producers() ->
+    _ = application:load(erx_wifi),
+    {ok, Modules} = application:get_key(erx_wifi, modules),
+    Modules.
+
 %% The reasons Module counts, read from its compiled forms.
 counted(Module) ->
     {ok, {Module, [{abstract_code, {raw_abstract_v1, Forms}}]}} = beam_lib:chunks(code:which(Module), [abstract_code]),
-    reasons(Forms).
+    {Reasons, Through} = lists:partition(fun is_atom/1, reasons(Forms)),
+    Reasons ++ answers([Clauses || {function, _, Name, 1, Clauses} <- Forms, lists:member({through, Name}, Through)]).
 
+%% The atoms Forms count by name, and {through, F} for a local F/1 whose answer is counted.
 reasons({call, _, {atom, _, count}, [{atom, _, Reason} | Rest]}) ->
     [Reason | reasons(Rest)];
+reasons({call, _, {atom, _, count}, [{call, _, {atom, _, Through}, [_]} | Rest]}) ->
+    [{through, Through} | reasons(Rest)];
 reasons({call, _, {remote, _, {atom, _, erx_wifi_counts}, _}, [{atom, _, Reason} | Rest]}) ->
     [Reason | reasons(Rest)];
 reasons({tuple, _, [{atom, _, drop}, {atom, _, Reason}]}) ->
@@ -419,7 +431,7 @@ reasons(Forms) when is_list(Forms) ->
 reasons(_Leaf) ->
     [].
 
-%% The atoms a reason/1 answers: the last expression of each of its clauses, a case's
+%% The atoms a function answers: the last expression of each of its clauses, a case's
 %% within them included, that is an atom.
 answers({clause, _, _, _, Body}) ->
     [Reason || {atom, _, Reason} <- [lists:last(Body)]] ++ answers(Body);

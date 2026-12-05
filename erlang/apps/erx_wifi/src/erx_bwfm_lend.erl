@@ -222,20 +222,17 @@ received(Frames, L) ->
 %% (802.1Q, 802.1ad, 0x9100) and a length-field frame, whatever its LLC/SNAP header
 %% names, is `ether_type`, and one shorter than an Ethernet header `ether_short`.
 carried(Frames, L) ->
-    lists:foldr(fun(Frame, {Carried, Acc}) ->
-                        case refused(Frame) of
-                            none -> {[Frame | Carried], Acc};
-                            Why -> {Carried, count(Why, 1, Acc)}
-                        end
-                end, {[], L}, Frames).
+    {Carried, Refused} = lists:partition(fun wlan0_carries/1, Frames),
+    {Carried, lists:foldl(fun(Frame, Acc) -> count(refused(Frame), 1, Acc) end, L, Refused)}.
 
-refused(<<_:12/binary, Type:16, _/binary>>)
-  when Type =:= ?ERX_WIFI_ETHERTYPE_IPV4; Type =:= ?ERX_WIFI_ETHERTYPE_ARP; Type =:= ?ERX_WIFI_ETHERTYPE_IPV6 ->
-    none;
-refused(<<_:14/binary, _/binary>>) ->
-    ether_type;
-refused(_Short) ->
-    ether_short.
+wlan0_carries(<<_:12/binary, Type:16, _/binary>>) ->
+    Type =:= ?ERX_WIFI_ETHERTYPE_IPV4 orelse Type =:= ?ERX_WIFI_ETHERTYPE_ARP orelse Type =:= ?ERX_WIFI_ETHERTYPE_IPV6;
+wlan0_carries(_Short) ->
+    false.
+
+%% Why a frame wlan0 does not carry is refused, as a count names it.
+refused(<<_:14/binary, _/binary>>) -> ether_type;
+refused(_Short) -> ether_short.
 
 %% What erx_ether_message drops by, as a count names it.
 reason(too_long) -> ether_too_long;
