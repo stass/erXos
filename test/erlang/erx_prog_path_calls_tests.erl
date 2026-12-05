@@ -438,7 +438,7 @@ path_call_answers_the_handler_on_its_slot_test() ->
                         ?assertNotEqual([], Walks),
                         [?assertEqual({error, ebadf}, released(Program, Fid, 50)) || {_, Fid} <- Walks],
                         ?assertEqual({error, enoent}, Again),
-                        ?assertEqual(normal, Down)
+                        ?assertEqual(shutdown, Down)
                 end).
 
 %% The runner owns every fid it walks, so the handler's end, which ends the runner

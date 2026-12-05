@@ -726,12 +726,15 @@ a_path_call_behind_a_held_one_takes_a_process_of_its_own(_) ->
                      [Third ! {release, {error, enoent}} || is_pid(Third)],
                      Last = fake(send),
                      Ended = [Runner || Runner <- [First, Second], Runner =/= Third],
+                     Downs = [receive {'DOWN', Ref, process, _, Why} -> Why after ?WAIT -> alive end
+                              || Ref <- [monitor(process, Runner) || Runner <- Ended]],
                      [?_assertNotEqual(First, Second),
                       ?_assertEqual({send, Port, {erx_prog, 1, 5, {error, enoent}}}, Stated),
                       ?_assertEqual({send, Port, {erx_prog, 1, 4, ok}}, Made),
                       ?_assertEqual({send, Port, {erx_prog, 1, 6, {error, enoent}}}, Last),
                       ?_assert(lists:member(Third, [First, Second])),
-                      ?_assertEqual([false], [is_process_alive(Runner) || Runner <- Ended])]
+                      ?_assertMatch([_], Downs),
+                      ?_assertNotEqual([alive], Downs)]
              end).
 
 %% A path call's reply is encoded once, by the send that writes it

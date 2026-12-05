@@ -1423,13 +1423,16 @@ only BIFs: a check per direction and frame, total over any term, making
 no atom and walking no list past its maximum, the reply check taking a
 map from each busy slot to the request case it holds; and a builder per
 frame, which sorts each `ascending` list, keeping a repeated key so the
-check still refuses it, then checks the frame and its encoded size, and
+check still refuses it, then checks the frame, and
 beside each builder the same frame unchecked (`frame_FRAME`), for a sender
 whose values are all its own: the program handler sends its own replies
 that way, and checks once, with the builder, a reply carrying a file
-server's errno or attributes or the pipe server's descriptors. A
+server's errno or attributes. Neither measures the frame's encoded
+size: that is the channel's bound, which the port driver holds the one
+encoding `erx_program:send/2` writes to, and which `erx_program`
+checks a startup message against before the port opens. A
 spawn's planner answers `E2BIG` for every refusal of a startup message
-that the strings' size causes (`size`; `length` of an `arg`, an
+that the strings' size causes (its encoded size past the bound; `length` of an `arg`, an
 `env_var` or a list of them; `total` of `args`), and builds the startup message with every capability value
 at its longest encoding, so its verdict depends on the spec alone and
 the message built later is never larger than the one it checked.
@@ -1486,7 +1489,7 @@ another slot's reply kind, the grammar taking a reply on an idle slot,
 the C table naming an errno alias, a check that refuses a big integer, an
 iterator that ends a list at its first segment, a `next` without its
 kind check, `liberx` skipping the startup check, a planner mapping only
-`size` to `E2BIG`, and the port driver without the safe flag.
+an encoded size past the bound to `E2BIG`, and the port driver without the safe flag.
 
 ## Numeric assignment and versions
 

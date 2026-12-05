@@ -173,7 +173,8 @@ clunk(Description, Slot) ->
 
 -doc """
 Starts a path call's process for the calling handler, linked to it, which
-runs the path calls path_call/5 gives it, one at a time, until `stop`.
+runs the path calls path_call/5 gives it, one at a time, until
+path_caller_end/1 ends it.
 """.
 -spec path_caller() -> pid().
 path_caller() ->
@@ -193,16 +194,20 @@ path_call(Caller, Slot, Call, Table, Cwd) ->
 -doc "Ends `Caller`, a path call's process of the calling handler that waits on no call.".
 -spec path_caller_end(pid()) -> ok.
 path_caller_end(Caller) ->
-    Caller ! stop,
+    unlink(Caller),
+    exit(Caller, shutdown),
     ok.
 
+%% Between calls anything but the next call is dropped: a server handed this
+%% process as a fid's owner may send it anything, which must not pile up for
+%% the program's life.
 path_calls(Handler) ->
     receive
         {path_call, Slot, Call, Table, Cwd} ->
             Handler ! {erx_path_done, self(), Slot, prim_file:erx_call_at(Call, Table, Cwd)},
             path_calls(Handler);
-        stop ->
-            ok
+        _Other ->
+            path_calls(Handler)
     end.
 
 init(Handler, Slot, Path, Flags, Mode, Table, Cwd) ->

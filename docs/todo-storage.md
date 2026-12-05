@@ -780,7 +780,8 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   server of another domain can hold a request open and send its alias, or the
   caller's pid it was handed as the owner, messages of any other shape without limit;
   they stay in the caller's mailbox, the code server's included, and each receive
-  rescans them. Bound what a caller keeps from a server (a deadline, or dropping what
+  rescans them. A program's kept path call's process drops what arrives between
+  its calls (`erx_file_description`), but not during one. Bound what a caller keeps from a server (a deadline, or dropping what
   arrives at the alias that is not its reply) with a test of a flooding server.
 * [Medium] erx_fs grant fuzz (`test/erlang/erx_fs_grant_fuzz.erl`): every sequence
   runs a grant for its own domain, and the model's "a reply goes only to the client's
