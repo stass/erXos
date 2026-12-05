@@ -79,7 +79,7 @@ entries(_Path) ->
 -doc "The record of `[wifi]` from the station's view Station and the chip process and its counts, Counts.".
 -spec wifi(answer(erx_wifi_station:view()), answer({pid(), #{term() => pos_integer()}})) -> {ok, erx_schema:record()}.
 wifi(Station, Counts) ->
-    Attrs = maps:merge(station(Station), counts(Station, Counts)),
+    Attrs = maps:merge(maps:merge(station(Station), join()), counts(Station, Counts)),
     {ok, #{children := {literals, Children}}} = erx_schema:resolve([wifi]),
     {ok, _} = erx_schema:validate_record(#{schema => erx_schema:schema(), path => [wifi], kind => wifi, id => wifi,
                                            attrs => #{Key => {runtime, Value} || Key := Value <- Attrs},
@@ -105,6 +105,10 @@ station({ok, #{chip := Chip, country := Country, radio := Radio, want := Want}})
     maps:merge(chip(Chip), (radio(Radio))#{country => country(Country), want => {ok, want(Want)}});
 station(Missed) when Missed =:= unknown; element(1, Missed) =:= timeout ->
     #{Key => Missed || Key <- [country, radio, radio_reason, want | chip_keys()]}.
+
+%% The join's attributes: the station runs no join machine, so each is unsupported.
+join() ->
+    #{Key => unsupported || Key <- [join, ssid, bssid, channel, akm, pmf, signal, last_end]}.
 
 country(none) -> {error, unset};
 country(Country) -> {ok, Country}.

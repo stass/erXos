@@ -16,7 +16,7 @@ firmware's texts as bytes in the record and escaped by the `/proc` sink.
 -define(CHIP_KEYS, [chip, revision, firmware, clm, cap, mfp, address, address_source]).
 %% The modules whose reasons /proc/wifi counts: the chip process's and the station's.
 -define(PRODUCERS, [erx_bwfm_bus, erx_bwfm_sdpcm, erx_bwfm_bcdc, erx_bwfm_event, erx_bwfm_mlme, erx_bwfm_bss,
-                    erx_bwfm_lend, erx_wifi_sta]).
+                    erx_bwfm_lend, erx_wifi_sta, erx_wifi_join, erx_sae]).
 
 %% Before the description has come every chip attribute is unknown, the country is unset
 %% and the radio is down for no country; nothing made up stands in for any of them.
@@ -76,7 +76,7 @@ a_scoped_reader_sees_only_the_public_attributes_test() ->
     ?assertEqual({ok, machine}, erx_inspector:declared_reachable([wifi], erx_schema:resolve([wifi]), [7])),
     #{attrs := Scoped} = erx_inspector:scoped(Record, machine, [7]),
     #{attrs := All} = erx_inspector:scoped(Record, machine, all),
-    ?assertEqual([address, address_source, counts, keeper], lists:sort(maps:keys(All) -- maps:keys(Scoped))),
+    ?assertEqual([address, address_source, counts, keeper, last_end], lists:sort(maps:keys(All) -- maps:keys(Scoped))),
     ?assertMatch(#{address := {runtime, {ok, <<"02:0a:0b:0c:0d:fe">>}},
                    address_source := {runtime, {ok, random}}}, All),
     ?assert(maps:is_key(chip, Scoped)).

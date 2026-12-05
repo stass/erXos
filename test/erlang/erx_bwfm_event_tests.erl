@@ -25,8 +25,8 @@ link_event_decodes_to_its_record_test() ->
                  ?E:decode(frame(#{status => 1, reason => 2}, <<"abc">>))).
 
 every_station_event_has_its_kind_test() ->
-    Kinds = [{3, auth}, {5, deauth}, {7, assoc}, {11, disassoc}, {16, link}, {25, eapol}, {54, interface},
-             {69, escan_result}],
+    Kinds = [{0, set_ssid}, {3, auth}, {5, deauth}, {6, deauth_ind}, {7, assoc}, {11, disassoc},
+             {12, disassoc_ind}, {16, link}, {25, eapol}, {54, interface}, {69, escan_result}],
     [?assertMatch({ok, #{kind := Kind}}, ?E:decode(frame(#{type => Type}, <<>>))) || {Type, Kind} <- Kinds].
 
 %% Byte order: 16 read little-endian would be 0x10000000, an unknown number.
@@ -36,7 +36,7 @@ fields_are_big_endian_test() ->
 
 unknown_event_number_is_counted_test() ->
     [?assertEqual({drop, event_unknown}, ?E:decode(frame(#{type => Type}, <<>>)))
-     || Type <- [0, 1, 4, 138, 139, 16#10000000, 16#FFFFFFFF]].
+     || Type <- [1, 2, 4, 138, 139, 16#10000000, 16#FFFFFFFF]].
 
 data_length_past_the_frame_is_refused_test() ->
     ?assertEqual({drop, event_length}, ?E:decode(frame(#{length => 4}, <<"abc">>))),

@@ -32,13 +32,18 @@ the chip sends grows anything.
 -export_type([kind/0, event/0, reason/0]).
 
 %% The numbers of kind/0's events, and the Cypress events the extended mask adds.
--define(EVENTS, [?ERX_BWFM_EVENT_AUTH, ?ERX_BWFM_EVENT_DEAUTH, ?ERX_BWFM_EVENT_ASSOC, ?ERX_BWFM_EVENT_DISASSOC,
-                 ?ERX_BWFM_EVENT_LINK, ?ERX_BWFM_EVENT_EAPOL, ?ERX_BWFM_EVENT_IF, ?ERX_BWFM_EVENT_ESCAN_RESULT]).
+-define(EVENTS, [?ERX_BWFM_EVENT_SET_SSID, ?ERX_BWFM_EVENT_AUTH, ?ERX_BWFM_EVENT_DEAUTH, ?ERX_BWFM_EVENT_DEAUTH_IND,
+                 ?ERX_BWFM_EVENT_ASSOC, ?ERX_BWFM_EVENT_DISASSOC, ?ERX_BWFM_EVENT_DISASSOC_IND, ?ERX_BWFM_EVENT_LINK,
+                 ?ERX_BWFM_EVENT_EAPOL, ?ERX_BWFM_EVENT_IF, ?ERX_BWFM_EVENT_ESCAN_RESULT]).
 -define(EXT_EVENTS, [?ERX_BWFM_EVENT_EXT_AUTH_REQ, ?ERX_BWFM_EVENT_EXT_AUTH_FRAME_RX,
                      ?ERX_BWFM_EVENT_MGMT_FRAME_TXS, ?ERX_BWFM_EVENT_MGMT_FRAME_TXS_OC]).
 
--doc "The eight events of OpenBSD's station mask (bwfm.c:492-500; bwfmreg.h:662-722).".
--type kind() :: auth | deauth | assoc | disassoc | link | eapol | interface | escan_result.
+-doc """
+The eight events of OpenBSD's station mask (bwfm.c:492-500; bwfmreg.h:662-722) and
+brcmfmac's set_ssid, deauth_ind and disassoc_ind (FreeBSD brcmfmac fweh.h:26-38).
+""".
+-type kind() :: set_ssid | auth | deauth | deauth_ind | assoc | disassoc | disassoc_ind | link | eapol
+              | interface | escan_result.
 -doc """
 An event: its kind, the firmware's status and reason words, the address it
 concerns, and its data, at most the frame's bytes.
@@ -65,7 +70,7 @@ decode(Frame) ->
     end.
 
 -doc """
-The event mask the station sets: a bit for each of the eight events kind/0
+The event mask the station sets: a bit for each of the eleven events kind/0
 names, in OpenBSD's 18 bytes; or, with `sae_ext`, the extended mask's header and
 its 25 bytes, with the Cypress events 187 to 190 beside them (docs/design-wifi.md,
 "Settings").
@@ -99,10 +104,13 @@ event(<<Header:?ERX_BWFM_EVENT_FRAME_SIZE/binary, Rest/binary>>) ->
 event(_Short) ->
     throw({drop, event_short}).
 
+kind(?ERX_BWFM_EVENT_SET_SSID) -> set_ssid;
 kind(?ERX_BWFM_EVENT_AUTH) -> auth;
 kind(?ERX_BWFM_EVENT_DEAUTH) -> deauth;
+kind(?ERX_BWFM_EVENT_DEAUTH_IND) -> deauth_ind;
 kind(?ERX_BWFM_EVENT_ASSOC) -> assoc;
 kind(?ERX_BWFM_EVENT_DISASSOC) -> disassoc;
+kind(?ERX_BWFM_EVENT_DISASSOC_IND) -> disassoc_ind;
 kind(?ERX_BWFM_EVENT_LINK) -> link;
 kind(?ERX_BWFM_EVENT_EAPOL) -> eapol;
 kind(?ERX_BWFM_EVENT_IF) -> interface;

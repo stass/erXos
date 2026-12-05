@@ -64,3 +64,12 @@ limit wifi_scan_answer_ms u32 12000
 # within svc_wait_max, which `ifconfig wlan0 country` waits, less 2 s for the write's
 # way there and the answer's way back, so the refusal reaches the writer.
 limit wifi_describe_ms u32 3000
+# A join's deadlines and bounds (docs/design-wifi.md, "Joining", "Deadlines"; "How a join
+# ends"; "Configuration, credentials and control"): the connect's confirmation is awaited
+# wifi_connect_ms; a port that closes within wifi_short_link_ms of opening counts its end
+# against the BSS; the configuration file is read whole up to wifi_conf_max bytes; and
+# the key holder owns at most wifi_networks_max entries ("Credentials"). All are erXos's choices.
+limit wifi_connect_ms u32 10000
+limit wifi_short_link_ms u32 10000
+limit wifi_conf_max u32 65536
+limit wifi_networks_max u32 16

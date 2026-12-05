@@ -12,7 +12,7 @@ it counts only a declared reason and sums what it merges, and no producer of
 
 %% The modules that hold counts: the chip process's cores, the chip process that merges
 %% them, the station's core and the collector of `/proc/wifi`.
--define(HOLDERS, [erx_bwfm_bus, erx_bwfm_mlme, erx_bwfm_lend, erx_bwfm, erx_wifi_sta, erx_wifi_records]).
+-define(HOLDERS, [erx_bwfm_bus, erx_bwfm_mlme, erx_bwfm_lend, erx_bwfm, erx_wifi_sta, erx_wifi_records, erx_wifi_join]).
 
 %% Each declared reason counts; a count adds, adding none changes nothing, and the list
 %% is sorted by reason name.

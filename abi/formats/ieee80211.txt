@@ -199,6 +199,18 @@ enum ieee80211_status u16
   value anti_clogging_token_required 76
   value unknown_password_identifier 123
   value sae_hash_to_element 126
+# The reason codes the station sends when it leaves a BSS, one for each way a join ends
+# (FreeBSD release/15.1.0 sys/net80211/ieee80211.h, lines 1967-1982): leaving, by the
+# lifecycle's leave; an invalid element, a message 3 whose key data's length is wrong;
+# the 4-way handshake's deadline met; the RSN element in message 3 not the one the
+# access point advertised, or the association request's not the station's; and
+# unspecified for every other end (docs/design-wifi.md, "How a join ends").
+enum ieee80211_reason u16
+  value unspecified 1
+  value auth_leave 3
+  value ie_invalid 13
+  value handshake_timeout 15
+  value ie_in_4way_differs 17
 # The elements after a commit's scalar and element, each an extension element (tag 255,
 # line 496) named by its extension id: the password identifier, the Rejected Groups
 # list and the anti-clogging token container (lines 514, 531-532).

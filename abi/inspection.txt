@@ -110,7 +110,7 @@ inspection 1
   text wifi_country 2
   atoms wifi_radio up down
   atoms wifi_radio_reason no_country starting country_refused no_firmware
-  atoms wifi_count_reason abort_refused bcdc_data_offset bcdc_flags bcdc_id bcdc_length bcdc_short bcdc_unsolicited bss_buflen bss_chanspec bss_count bss_dropped bss_elements_duplicate_rsn bss_elements_duplicate_rsnxe bss_elements_other bss_elements_overrun bss_elements_rsn_overrun bss_elements_rsn_truncated bss_elements_rsn_version bss_elements_rsnxe_truncated bss_elements_truncated bss_ie_range bss_length bss_nrates bss_results_version bss_ssid_len bss_truncated bss_version escan_refused escan_status_@bwfm_event_status escan_status_other ether_malformed ether_over_credit ether_port_closed ether_stale ether_too_long ether_unrouted event_ethertype event_length event_oui event_short event_subtype event_unknown ind_dropped_scan_result offer_malformed over_credit port_closed ready scan_ssids sdpcm_channel sdpcm_checksum sdpcm_data_offset sdpcm_descriptor sdpcm_flags sdpcm_over_read sdpcm_short sdpcm_too_long unexpected_event version_mismatch
+  atoms wifi_count_reason abort_refused bad_element bad_mic bcdc_data_offset bcdc_flags bcdc_id bcdc_length bcdc_short bcdc_unsolicited bss_buflen bss_chanspec bss_count bss_dropped bss_elements_duplicate_rsn bss_elements_duplicate_rsnxe bss_elements_other bss_elements_overrun bss_elements_rsn_overrun bss_elements_rsn_truncated bss_elements_rsn_version bss_elements_rsnxe_truncated bss_elements_truncated bss_ie_range bss_length bss_nrates bss_results_version bss_ssid_len bss_truncated bss_version descriptor_version early_deadline escan_refused escan_status_@bwfm_event_status escan_status_other ether_malformed ether_over_credit ether_port_closed ether_stale ether_too_long ether_unrouted event_ethertype event_length event_oui event_short event_subtype event_unknown ind_dropped_scan_result key_data malformed no_gtk no_igtk no_install no_pairwise no_pending not_encrypted not_protected offer_malformed over_credit port_closed ready replayed sae_done sae_malformed sae_reflected sae_unexpected scan_ssids sdpcm_channel sdpcm_checksum sdpcm_data_offset sdpcm_descriptor sdpcm_flags sdpcm_over_read sdpcm_short sdpcm_too_long stale superseded_install unasked_answer unexpected_event unknown_install unknown_message unwrap version_mismatch wrong_anonce
   tuple wifi_count wifi_count_reason count
   list wifi_counts wifi_count wifi_count_reason
   # `want` as the station holds it (docs/design-wifi.md, "Scanning and the
@@ -135,6 +135,13 @@ inspection 1
   list wifi_rates wifi_octet 16
   text wifi_elements @bwfm_bss_info_max
   text wifi_verdict 64
+  # The join (docs/design-wifi.md, "Joining", "How a join ends"): the join machine's
+  # state; the joined BSS's AKM, `none` for an open network, and its PMF; and the last
+  # join's end as the station words it, such as "bss deadline keys".
+  atoms wifi_join_state idle joining sae keys open rekey
+  atoms wifi_akm none @ieee80211_akm
+  atoms wifi_pmf none capable required
+  text wifi_end 64
   list urgency_counts count 64
   list proc_ids proc_id 1000
   tuple location module_name name arity file_name line_number
@@ -346,7 +353,10 @@ inspection 1
   # domain wifi: the chip, the radio and `want` from the station's view, the
   # counts from the chip process's and the station's, since the chip process,
   # which keeper names, and the station started together (docs/design-wifi.md,
-  # "Control and inspection"). A country not yet set reads {error, unset}.
+  # "Control and inspection"). A country not yet set reads {error, unset}. The join's
+  # state and the joined BSS (its SSID, BSSID, channel, AKM, PMF and signal) are what
+  # `ifconfig wlan0` shows anyone; the last join's end, beside the counts, the
+  # machine-wide scope alone.
   kind wifi
     attr chip wifi_chip_id reporters runtime visible any build all projections shell,host,proc,web
     attr revision wifi_chip_rev reporters runtime visible any build all projections shell,host,proc,web
@@ -360,6 +370,14 @@ inspection 1
     attr radio wifi_radio reporters runtime visible any build all projections shell,host,proc,web
     attr radio_reason wifi_radio_reason reporters runtime visible any build all projections shell,host,proc,web
     attr want wifi_want reporters runtime visible any build all projections shell,host,proc,web
+    attr join wifi_join_state reporters runtime visible any build all projections shell,host,proc,web
+    attr ssid wifi_ssid reporters runtime visible any build all projections shell,host,proc,web
+    attr bssid hw_address reporters runtime visible any build all projections shell,host,proc,web
+    attr channel wifi_channel reporters runtime visible any build all projections shell,host,proc,web
+    attr akm wifi_akm reporters runtime visible any build all projections shell,host,proc,web
+    attr pmf wifi_pmf reporters runtime visible any build all projections shell,host,proc,web
+    attr signal wifi_dbm reporters runtime visible any build all projections shell,host,proc,web
+    attr last_end wifi_end reporters runtime visible all build all projections shell,host,proc,web
     attr counts wifi_counts reporters runtime visible all build all projections shell,host,proc,web
     attr keeper proc_id reporters runtime visible all build all projections shell,host,proc,web
 

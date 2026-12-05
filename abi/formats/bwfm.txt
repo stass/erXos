@@ -353,13 +353,19 @@ limit bwfm_dload_type_clm u16 2
 limit bwfm_dload_max u32 1400
 
 # An event frame's ethertype and Broadcom's OUI (reg:780, 759), and the events a station
-# sets in the firmware's mask (bwfm.c:492-500; reg:662-722).
+# sets in the firmware's mask: OpenBSD's eight (bwfm.c:492-500; reg:662-722) and
+# brcmfmac's set_ssid, deauth_ind and disassoc_ind, which carry a join's outcome and an
+# access point's leaving (FreeBSD brcmfmac fweh.h:26-38; docs/design-wifi.md, "The seam
+# to the station").
 limit bwfm_ethertype_event u16 0x886c
 limit bwfm_oui u32 0x001018
+limit bwfm_event_set_ssid u32 0
 limit bwfm_event_auth u32 3
 limit bwfm_event_deauth u32 5
+limit bwfm_event_deauth_ind u32 6
 limit bwfm_event_assoc u32 7
 limit bwfm_event_disassoc u32 11
+limit bwfm_event_disassoc_ind u32 12
 limit bwfm_event_link u32 16
 limit bwfm_event_eapol u32 25
 limit bwfm_event_if u32 54
@@ -372,14 +378,16 @@ limit bwfm_event_escan_result u32 69
 # the interface's name, index and BSS configuration (reg:754-783; bwfm.c:2367-2374). The
 # data follows. Only the fields the station's records take are named; the rest, the
 # firmware's interface name among them, are padding, so no record carries text the
-# firmware wrote.
+# firmware wrote. Of the flags, the link bit, bwfm_event_flag_link: a link event without
+# it is the link's end (FreeBSD brcmfmac fweh.h:113).
 layout bwfm_event_frame packed_be 1 72
   padding 0 12
   field ethertype u16 12
   padding 14 5
   field oui u8 19 count 3
   field user_subtype u16 22
-  padding 24 4
+  padding 24 2
+  field flags u16 26
   field type u32 28
   field status u32 32
   field reason u32 36
@@ -388,6 +396,7 @@ layout bwfm_event_frame packed_be 1 72
   field address u8 48 count 6
   padding 54 18
 limit bwfm_user_subtype_event u16 1
+limit bwfm_event_flag_link u16 0x0001
 # The statuses of an event (reg:736-752): of an escan_result, success ends the scan,
 # abort ends it aborted and partial carries results; any other is counted by its name,
 # and a number not named here as `other`, so a firmware's statuses cannot grow the
@@ -449,6 +458,33 @@ limit bwfm_bss_type_any u8 2
 limit bwfm_scan_type_active u8 0
 limit bwfm_scan_type_passive u8 1
 limit bwfm_scan_count_default i32 -1
+
+# A join (bwfm.c:1985-2060; reg:166-191, 585-626): the security variables wpa_auth, wsec,
+# auth and mfp, each 0 for an open network; then the extended join parameters, the SSID,
+# the join scan's type, 0xff, and its probe count and three dwell times, each
+# bwfm_scan_count_default for the settings' times; the BSS's address and one chanspec,
+# the BSS's channel, so the firmware's join scan does not sweep the band
+# (docs/design-wifi.md, "The seam to the station"). There is no BWFM_C_SET_SSID fallback.
+# The station's own disassociation is BWFM_C_DISASSOC (reg:275; bwfm.c:2965).
+limit bwfm_wpa_auth_disabled u32 0
+limit bwfm_wsec_none u32 0
+limit bwfm_auth_open u32 0
+limit bwfm_mfp_none u32 0
+layout bwfm_ext_join_params wire_le 4 72
+  field ssid bwfm_ssid 0
+  field scan_type u8 36
+  padding 37 3
+  field nprobes i32 40
+  field active_time i32 44
+  field passive_time i32 48
+  field home_time i32 52
+  field bssid u8 56 count 6
+  padding 62 2
+  field chanspec_num u32 64
+  field chanspec u16 68
+  padding 70 2
+limit bwfm_join_scan_type_default u8 0xff
+limit bwfm_command_disassoc u32 52
 
 # An escan_result event's data: the results' header, which states the data's length,
 # their version, the sync id and the count of BSS records that follow (reg:578-583).

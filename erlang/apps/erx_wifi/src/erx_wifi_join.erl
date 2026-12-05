@@ -36,30 +36,31 @@ group key handshake", in their order.
 -export([new/0, table/0, step/3, state/1, deadline/1]).
 -export_type([join/0, event/0, action/0, ctx/0]).
 
-%% erXos's deadlines, in milliseconds ("Joining", "Deadlines"), and the time a port
-%% must stay open for its end not to count against the BSS ("How a join ends").
--define(CONNECT_MS, 10_000).
+%% The handshake's deadlines, in milliseconds ("Joining", "Deadlines"); the connect's,
+%% wifi_connect_ms, and the time a port must stay open for its end not to count against
+%% the BSS, wifi_short_link_ms ("How a join ends"), are abi/formats/wifi.txt's.
 -define(FIRST_MESSAGE_MS, 10_000).
 -define(NEXT_MESSAGE_MS, 5_000).
--define(SHORT_LINK_MS, 10_000).
 
 -type state() :: idle | joining | sae | keys | open | rekey.
 -type kind() :: join | leave | connect_confirm | auth_request | auth_frame | auth_tx | key | eapol
               | set_keys_confirm | disconnected | deadline.
--type elements() :: #{rsn := binary() | none, rsnxe := binary() | none}.
+-type elements() :: erx_wifi_mlme:elements().
 -type slot() :: pairwise | {gtk, 0..3} | {igtk, 4..5}.
 -type held() :: #{key := <<_:128>>, id := non_neg_integer(), confirmed := boolean()}.
 -type ctx() :: #{now := integer(), random := <<_:256>>}.
 -type request() :: #{candidate := erx_wifi_choose:candidate(), address := <<_:48>>,
                      own := elements(), scan := elements()}.
+%% The lifecycle's join and leave, the key holder's answers, the deadline, and the chip
+%% process's indications of erx_wifi_mlme that concern a join.
 -type event() :: {join, reference(), request()} | leave
-               | {connect_confirm, reference(), {ok, elements()} | {failed, term()}}
+               | {connect_confirm, reference(), {ok, erx_wifi_mlme:sent()} | {failed, integer()}}
                | {auth_request, reference()} | {auth_frame, reference(), binary()}
                | {auth_tx, reference(), ok | failed} | {key, reference(), term()}
-               | {eapol, reference(), binary()} | {set_keys_confirm, reference(), non_neg_integer(), ok | refused}
-               | {disconnected, reference(), term(), term()} | {deadline, reference()}.
--type install() :: #{slot := slot(), key := <<_:128>>, rsc := non_neg_integer()}.
--type action() :: {chip, tuple()} | {keys, reference(), erx_wifi_keys:request()}
+               | {eapol, reference(), binary()} | {set_keys_confirm, reference(), pos_integer(), ok | refused}
+               | {disconnected, reference(), atom(), non_neg_integer()} | {deadline, reference()}.
+-type install() :: erx_wifi_mlme:install().
+-type action() :: {chip, erx_wifi_mlme:request()} | {keys, reference(), erx_wifi_keys:request()}
                 | {ended, erx_wifi_memory:class(), term()}.
 %% `idle` carries only its counts. A join adds the association's fields: the BSS and
 %% the join's AKM and PMF, the station's elements (`own`), the scan's for the BSS
@@ -69,13 +70,13 @@ group key handshake", in their order.
 %% awaiting the holder (`asked`), SAE's exchange, what the station has given away of
 %% the secret (`proof`), when the port opened, and whether the chip reported the
 %% link's end.
--type join() :: #{state := state(), ref := reference() | none, counts := #{atom() => pos_integer()},
+-type join() :: #{state := state(), ref := reference() | none, counts := erx_wifi_counts:counts(),
                   _ => _}.
 
 -doc "A machine with no join.".
 -spec new() -> join().
 new() ->
-    #{state => idle, ref => none, counts => #{}}.
+    #{state => idle, ref => none, counts => erx_wifi_counts:new()}.
 
 -doc "The machine's state.".
 -spec state(join()) -> state().
@@ -139,20 +140,20 @@ belongs(leave, _Join) -> true;
 belongs(Event, #{ref := Ref}) -> Ref =/= none andalso element(2, Event) =:= Ref.
 
 count(Check, #{counts := Counts} = Join) ->
-    Join#{counts := maps:update_with(Check, fun(N) -> N + 1 end, 1, Counts)}.
+    Join#{counts := erx_wifi_counts:bump(Check, Counts)}.
 
 %% ---- The lifecycle's events and the chip's link ----
 
-join(idle, {join, Ref, #{candidate := #{bss := #{bssid := Bssid, ssid := Ssid}, akm := Akm, pmf := Pmf},
+join(idle, {join, Ref, #{candidate := #{bss := #{bssid := Bssid, ssid := Ssid} = Bss, akm := Akm, pmf := Pmf},
                         address := Spa, own := Own, scan := Scan}}, Join, #{now := Now}) ->
     Elements = case Akm of
                    none -> #{rsn => none, rsnxe => none};
                    sae -> Own;
                    _ -> Own#{rsnxe := none}
                end,
-    {[{chip, {connect, Ref, Bssid, Akm, Pmf, Elements}}],
+    {[{chip, {connect, Ref, Bss, Akm, Pmf, Elements}}],
      Join#{state := joining, ref := Ref, ssid => Ssid, bssid => Bssid, spa => Spa, akm => Akm, pmf => Pmf,
-           own => Elements, scan => Scan, sent => none, deadline => Now + ?CONNECT_MS, opened => none,
+           own => Elements, scan => Scan, sent => none, deadline => Now + ?ERX_WIFI_CONNECT_MS, opened => none,
            reported => false, proof => none, sae => none, asked => none, watermark => none,
            pending => none, ptk => none, slots => #{}, next_install => 1, need => []}}.
 
@@ -211,7 +212,7 @@ sae_actions(SaeActions, #{ref := Ref} = Join, #{now := Now} = Ctx) ->
             {lists:reverse(Acc), Next};
         {stop, accepted, {Next, Acc}} ->
             {lists:reverse(Acc, [{chip, {auth_result, Ref, ok}}]),
-             Next#{sae := accepted, proof := proved, deadline := Now + ?CONNECT_MS}};
+             Next#{sae := accepted, proof := proved, deadline := Now + ?ERX_WIFI_CONNECT_MS}};
         {stop, {failed, Class}, {Next, Acc}} ->
             {Ended, Idle} = finish(Next, Class, sae_failed, Ctx),
             {lists:reverse(Acc, [{chip, {auth_result, Ref, failed}} | Ended]), Idle};
@@ -425,7 +426,8 @@ set_keys_confirm(State, {set_keys_confirm, Ref, Id, ok}, #{slots := Slots} = Joi
     end.
 
 confirm(Slot, Slots) ->
-    maps:update_with(Slot, fun(Held) -> Held#{confirmed := true} end, Slots).
+    #{Slot := Held} = Slots,
+    Slots#{Slot := Held#{confirmed := true}}.
 
 %% Every negotiated key of the handshake is in its slot and confirmed: the TK of the
 %% PTK the last accepted message 3 installed in the pairwise slot, and each slot that
@@ -454,7 +456,7 @@ due(State, {deadline, _}, Join, Ctx) ->
 %% Ends the join with the class "How a join ends" derives from what the join did.
 finish(#{opened := Opened} = Join, Reason, #{now := Now} = Ctx) ->
     Class = if
-                Opened =/= none, Now - Opened < ?SHORT_LINK_MS -> bss;
+                Opened =/= none, Now - Opened < ?ERX_WIFI_SHORT_LINK_MS -> bss;
                 Opened =/= none -> none;
                 true -> case Join of #{proof := tested} -> secret; #{} -> bss end
             end,
@@ -465,11 +467,21 @@ finish(#{opened := Opened} = Join, Reason, #{now := Now} = Ctx) ->
 finish(Join, Class, Reason, _Ctx) ->
     #{ref := Ref, opened := Opened, reported := Reported, slots := Slots, counts := Counts} = Join,
     Actions = [{chip, {port, Ref, closed}} || Opened =/= none]
-        ++ [{chip, {disconnect, Ref, Reason}} || not Reported]
+        ++ [{chip, {disconnect, Ref, leave_reason(Reason)}} || not Reported]
         ++ [{chip, {delete_keys, Ref}} || map_size(Slots) > 0]
         ++ [{ended, Class, Reason}],
     {Actions, (new())#{counts := Counts}}.
 
+%% The 802.11 reason, a name of ieee80211.txt's `ieee80211_reason`, the station leaves
+%% the BSS with for the way its join ended: leaving for the lifecycle's leave, an invalid
+%% element for a message 3 whose key data has a wrong length, the handshake's timeout for
+%% its deadline, a differing element when the access point's RSN element or the
+%% association request's is not the one expected, and unspecified for any other end.
+leave_reason(left) -> auth_leave;
+leave_reason(key_length) -> ie_invalid;
+leave_reason({deadline, keys}) -> handshake_timeout;
+leave_reason(Differs) when Differs =:= rsn_element_differs; Differs =:= sent_rsn_differs -> ie_in_4way_differs;
+leave_reason(_Other) -> unspecified.
 
 %% The AKM's suite number in the AKM table of abi/formats/ieee80211.txt.
 suite(Akm) ->
