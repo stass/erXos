@@ -2536,7 +2536,7 @@ cycle_check(void)
 #define DIR_FILES	1000u
 #define DIR_NAME_BYTES	40u
 #define TWO_PROCESSES	"a cell stamped by two processes runs in the one-CPU form only"
-#define NO_TOYBOX	"toybox's applets are not in this system's image"
+#define NO_TOYBOX	"no toybox applets in this system image"
 #define CORPUS_TREE	"/bench/tree"
 #define CORPUS_ARCHIVE	"/bench/tree.tar"
 #define UNTAR_DIR	"/tmp/erx_peer_bench.untar"
@@ -2621,7 +2621,7 @@ reaped_status(pid_t pid, int *status)
 	if (got != pid)
 		return (answer_invalid("waitpid", (long)got));
 	if (!WIFEXITED(raw))
-		return (answer_invalid("waitpid's status", (long)raw));
+		return (answer_invalid("waitpid status", (long)raw));
 	*status = WEXITSTATUS(raw);
 	return (true);
 }
@@ -2632,7 +2632,7 @@ reaped(pid_t pid, int want)
 {
 	int status;
 
-	return (reaped_status(pid, &status) && (status == want || answer_invalid("the child's exit status", status)));
+	return (reaped_status(pid, &status) && (status == want || answer_invalid("the child exit status", status)));
 }
 
 /* The clock a spawn-main child stamps with: the parent's, named by clock_choose. */
@@ -2723,9 +2723,9 @@ spawn_main_once(uint64_t *ticks)
 	if (!right)
 		return (false);
 	if (said[1] != (int64_t)pid)
-		return (answer_invalid("the child's getpid", (long)said[1]));
+		return (answer_invalid("the child getpid", (long)said[1]));
 	if ((uint64_t)said[0] < start)
-		return (answer_invalid("the child's stamp", (long)said[0]));
+		return (answer_invalid("the child stamp", (long)said[0]));
 	*ticks = (uint64_t)said[0] - start;
 	return (true);
 }
@@ -2847,7 +2847,7 @@ read_dir(uint64_t at)
 			names++;
 	right = errno == 0 || posix_ok("readdir", -1);
 	right = posix_ok("closedir", closedir(dir)) && right;
-	return (right && (names == (long)DIR_FILES || answer_invalid("readdir's names", names)));
+	return (right && (names == (long)DIR_FILES || answer_invalid("readdir names", names)));
 }
 
 /*
@@ -2908,7 +2908,7 @@ ring_round(uint64_t at)
 	memset(ring_area, token, (size_t)posix.bytes);
 	return (write_full(ring.pipes[0][1], &token, 1) &&
 	    read_full(ring.pipes[posix.processes - 1][0], &back, 1) &&
-	    (back == token || answer_invalid("the ring's token", (long)back)));
+	    (back == token || answer_invalid("the ring token", (long)back)));
 }
 
 #if defined(ERX_PEER_TOYBOX)
@@ -2987,14 +2987,14 @@ pipeline_once(uint64_t at)
 		right = reaped(pids[0], 0) && right;
 	if (pids[1] > 0)
 		right = reaped_status(pids[1], &xargs_status) &&
-	    (xargs_status == 0 || xargs_status == 123 || answer_invalid("xargs's exit status", xargs_status)) && right;
+	    (xargs_status == 0 || xargs_status == 123 || answer_invalid("xargs exit status", xargs_status)) && right;
 	if (pids[2] > 0)
 		right = reaped(pids[2], 0) && right;
 	if (!right)
 		return (false);
 	counted = strtol(text, &end, 10);
 	return ((end != text && strcmp(end, "\n") == 0 && counted == ERX_PEER_CORPUS_MATCHES) ||
-	    answer_invalid("wc's count", counted));
+	    answer_invalid("wc count", counted));
 }
 
 /* Reads path whole into buf, PART_BYTES at most; its length in *n. */
@@ -3011,7 +3011,7 @@ file_whole(const char *path, uint8_t *buf, size_t *n)
 	}
 	if (fd >= 0)
 		right = posix_ok("close", close(fd)) && right;
-	return (right && (*n < PART_BYTES || answer_invalid("a corpus file's size", (long)*n)));
+	return (right && (*n < PART_BYTES || answer_invalid("a corpus file size", (long)*n)));
 }
 
 /* Runs toybox's applet argv to its end; whether it exited 0. */
@@ -3057,7 +3057,7 @@ untar_undo(uint64_t at)
 			snprintf(to, sizeof(to), "%s/d%02u/f%02u", UNTAR_DIR, dir, file);
 			right = file_whole(from, part, &want) && file_whole(to, part_back, &got) &&
 			    ((want == got && memcmp(part, part_back, want) == 0) ||
-			    answer_invalid("an extracted file's bytes", (long)got));
+			    answer_invalid("an extracted file", (long)got));
 		}
 	return (applet_run(rm) && right);
 }
