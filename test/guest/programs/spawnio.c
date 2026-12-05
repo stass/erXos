@@ -14,15 +14,25 @@
  * - a two-program pipeline, echo into cat, whose output the parent reads,
  *   and waits for both: 7 for echo, 0 for cat;
  * - hold, which blocks reading a pipe the parent keeps open: kill with
- *   SIGKILL ends it, and waitpid returns it signaled SIGKILL.
+ *   SIGKILL ends it, and waitpid returns it signaled SIGKILL;
+ * - echo again, by posix_spawnp of the bare name, which PATH, unset, finds
+ *   in /bin, with its output on a file a file action opens with O_CREAT |
+ *   O_TRUNC over stale contents, and a descriptor the parent holds open
+ *   without close-on-exec closed by another;
+ * - /bin/ls, an Erlang command, which a program cannot start: ENOEXEC;
+ * - the output file, which has no execute bit and lies on no entry that
+ *   allows execution: EACCES.
  *
  * Every pipe is close-on-exec, so a child holds only the ends its file
  * actions dup2 onto its descriptors, and a reader sees its end of file.
+ * echo also checks that descriptor HELD is closed, so no child holds the
+ * descriptor the parent keeps for the close action.
  *
  * The parent exits 0 when every check holds, and otherwise the number of
  * the first check that failed, so the case's answer names it.
  */
 
+#include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
 #include <spawn.h>
@@ -31,6 +41,10 @@
 #include <unistd.h>
 
 #define	ECHO_STATUS	7
+/* The descriptor the parent holds open without close-on-exec and closes in a child. */
+#define	HELD		9
+#define	OUT		"/tmp/spawnio.out"
+#define	STALE		"stale contents, longer than the line\n"
 #define	LINE		"hi\n"
 #define	LINE_LEN	(sizeof(LINE) - 1)
 
@@ -85,7 +99,48 @@ waited(pid_t pid, int (*ok)(int))
 	return (waitpid(pid, &status, 0) == pid && ok(status));
 }
 
+/* posix_spawn's answer for path, which must refuse it. */
+static int
+refused(const char *path)
+{
+	char *argv[] = { "spawnio", "echo", NULL };
+	pid_t pid;
+
+	return (posix_spawn(&pid, path, NULL, NULL, argv, environ));
+}
+
 static int exited_echo(int s) { return (WIFEXITED(s) && WEXITSTATUS(s) == ECHO_STATUS); }
+
+/*
+ * Starts echo by posix_spawnp, its stdout OUT opened by a file action that
+ * truncates what was there, and HELD, open in the parent, closed by another;
+ * whether it exits ECHO_STATUS.
+ */
+static int
+spawnp_into_file(void)
+{
+	posix_spawn_file_actions_t fa;
+	char *argv[] = { "spawnio", "echo", NULL };
+	pid_t pid;
+	int error, fd;
+
+	if ((fd = open(OUT, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644)) < 0)
+		return (0);
+	error = write(fd, STALE, sizeof(STALE) - 1) != (ssize_t)(sizeof(STALE) - 1);
+	if (dup2(fd, HELD) != HELD)
+		error = 1;
+	close(fd);
+	if (error || posix_spawn_file_actions_init(&fa) != 0)
+		return (0);
+	error = posix_spawn_file_actions_addopen(&fa, 1, OUT, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+	if (error == 0)
+		error = posix_spawn_file_actions_addclose(&fa, HELD);
+	if (error == 0)
+		error = posix_spawnp(&pid, "spawnio", &fa, NULL, argv, environ);
+	posix_spawn_file_actions_destroy(&fa);
+	close(HELD);
+	return (error == 0 && waited(pid, exited_echo));
+}
 static int exited_zero(int s) { return (WIFEXITED(s) && WEXITSTATUS(s) == 0); }
 static int killed(int s) { return (WIFSIGNALED(s) && WTERMSIG(s) == SIGKILL); }
 
@@ -119,6 +174,23 @@ parent(void)
 		return (5);
 	if (kill(a, SIGKILL) != 0 || !waited(a, killed))
 		return (6);
+	close(p[0]);
+	close(p[1]);
+
+	/* 7-8: posix_spawnp of a /bin name; addopen with O_CREAT | O_TRUNC; addclose. */
+	if (!spawnp_into_file())
+		return (7);
+	if ((a = open(OUT, O_RDONLY | O_CLOEXEC)) < 0 || !reads_line(a))
+		return (8);
+	close(a);
+
+	/* 9: an Erlang command is no program's to start. */
+	if (refused("/bin/ls") != ENOEXEC)
+		return (9);
+
+	/* 10: a file that may not run. */
+	if (refused(OUT) != EACCES)
+		return (10);
 	return (0);
 }
 
@@ -130,8 +202,11 @@ main(int argc, char **argv)
 
 	if (argc != 2)
 		return (100);
-	if (strcmp(argv[1], "echo") == 0)
+	if (strcmp(argv[1], "echo") == 0) {
+		if (fcntl(HELD, F_GETFD) != -1 || errno != EBADF)
+			return (104);
 		return (write(1, LINE, LINE_LEN) == (ssize_t)LINE_LEN ? ECHO_STATUS : 101);
+	}
 	if (strcmp(argv[1], "cat") == 0) {
 		while ((n = read(0, buf, sizeof(buf))) > 0)
 			if (write(1, buf, (size_t)n) != n)

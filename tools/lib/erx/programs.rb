@@ -95,9 +95,11 @@ module Erx
 #   which holds only tmp, and it ends with 0.
 # * spawn runs test/guest/programs/spawnio.c with the right to start commands: it starts
 #   itself by its absolute path, /bin/spawnio, with a file action that dup2s a pipe end, as
-#   a two-program pipeline, and as a child it kills, and waits for each, and it ends with 0
-#   (docs/design-programs.md, "Starting a program"). It needs liberx's spawn and wait and
-#   /bin's programs, so it fails until both are in the tree.
+#   a two-program pipeline, and as a child it kills, and waits for each; by posix_spawnp of
+#   its bare name, found in /bin, with its output on a file an addopen creates and
+#   truncates and an addclose of a descriptor it holds; and it is refused /bin/ls, an
+#   Erlang command, with ENOEXEC and a file that may not run with EACCES, and it ends
+#   with 0 (docs/design-programs.md, "Starting a program").
   # The shell then answers node() again.
   #
   # The programs are file entries, so the backend copies their segments into the space
