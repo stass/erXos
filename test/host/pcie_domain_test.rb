@@ -210,25 +210,23 @@ class PcieDomainTest < Minitest::Test
     end
   end
 
-  # A route other than msix, a message outside the platform's frame, one id for two lines or a
-  # driver case that failed each fail the msi case.
+  # A record of another route, no record, a message to another address than the frame's
+  # doorbell, an id outside the frame, one id for two lines or a driver case that failed each
+  # fail the msi case.
   def test_the_msi_case_wants_each_driver_routed_by_msix_to_the_frame_and_its_case_passed
     frame = PLATFORM.record.fetch('msi_frame')
     first = frame.fetch('first')
     doorbell = frame.fetch('base') + 0x40
-    answer = lambda do |route, id|
-      %({pcie_msi,[{"block","msix","#{doorbell}","#{first}"}],[{"network","#{route}","#{doorbell}","#{id}"}]})
-    end
+    answer = ->(net) { "{pcie_msi,[{#{doorbell},#{first}}],#{net}}" }
     passed = ->(_suffix) { true }
-    Erx::PcieDomain.check_msi("6> #{answer.call('msix', first + 1)}", frame: frame, passed: passed)
-    [answer.call('intx', first + 1), answer.call('none', first + 1), answer.call('msix', first),
-     answer.call('msix', first + frame.fetch('count')),
-     answer.call('msix', first + 1).sub(doorbell.to_s, (frame.fetch('base') + 4096).to_s),
-     '{pcie_msi,{error,{erpc,noconnection}},[]}'].each do |line|
-      assert_raises(Erx::Error) { Erx::PcieDomain.check_msi(line, frame: frame, passed: passed) }
+    Erx::PcieDomain.check_msi("(system@erxos)6> #{answer.call("[{#{doorbell},#{first + 1}}]")}\r\n", frame: frame,
+                                                                                                    passed: passed)
+    ['[no_msix]', '[]', "[{#{doorbell},#{first}}]", "[{#{doorbell},#{first + frame.fetch('count')}}]",
+     "[{#{frame.fetch('base')},#{first + 1}}]", '{error,{erpc,noconnection}}'].each do |net|
+      assert_raises(Erx::Error) { Erx::PcieDomain.check_msi(answer.call(net), frame: frame, passed: passed) }
     end
     error = assert_raises(Erx::Error) do
-      Erx::PcieDomain.check_msi(answer.call('msix', first + 1), frame: frame, passed: ->(suffix) { suffix != '-block' })
+      Erx::PcieDomain.check_msi(answer.call("[{#{doorbell},#{first + 1}}]"), frame: frame, passed: ->(suffix) { suffix != '-block' })
     end
     assert_match(/the block case failed/, error.message)
   end

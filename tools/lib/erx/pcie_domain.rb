@@ -52,11 +52,12 @@ module Erx
   #   its link up (check_net).
   # * block: the file written on the data volume, which the storage domain mounts from the
   #   medium on virtio-blk-pci, reads back (check_block).
-  # * msi: in the storage and network domains, the given record of each virtio function
-  #   routes it by MSI-X, its message the platform's MSI frame's doorbell with one of the
-  #   frame's interrupt ids as data (docs/design-virtio-pci.md, "Interrupts"), and the
-  #   block and net cases passed (check_msi). Neither driver drains its queues but on a
-  #   delivery, so their completions are deliveries of that message; a route of intx or none,
+  # * msi: in the storage and network domains, the block and network drivers' records, as
+  #   erx_device_record:find/2 reads them for the drivers, route each function by MSI-X, its
+  #   message the platform's MSI frame's doorbell with one of the frame's interrupt ids as data
+  #   (docs/design-virtio-pci.md, "Interrupts"), and the block and net cases passed
+  #   (check_msi). Neither driver drains its queues but on a delivery, so the mount's reads
+  #   and the lease's frames are deliveries of that message; a route of intx or none,
   #   a message elsewhere, or a device that raises nothing fails the cell. The console is not
   #   attached (manifest_source).
   #
@@ -191,14 +192,14 @@ module Erx
       # The block case: a file of the data volume, which the storage domain mounts from the
       # boot medium, written and read back.
       "io:format(\"~0kp~n\",[{pcie_block,file:write_file(\"#{BLOCK_FILE}\",<<\"#{BLOCK_BYTES}\">>),file:read_file(\"#{BLOCK_FILE}\")}])",
-      # The msi case: PcRoutes(Node), each given function record of Node's domain as its role, route,
-      # message address and data, as erx_device_record:records/0 reads its words (ROLE PERIPHERAL,
-      # the place's four, LINE_H MARK MEM_H MEM_SIZE COHERENT, then ROUTE ADDRESS DATA), or the
-      # class and reason of the call's failure; printed for the storage and network domains.
-      'PcRoutes=fun(PcNd)->try erpc:call(PcNd,fun()->[{PcRo,PcRt,PcAd,PcDa}||' \
-      '["function",PcRo,_,_,_,_,_,_,_,_,_,_,PcRt,PcAd,PcDa|_]<-erx_device_record:records()] end,10000) ' \
-      'catch PcMc:PcMr->{PcMc,PcMr} end end',
-      'io:format("~0kp~n",[{pcie_msi,PcRoutes(storage@erxos),PcRoutes(network@erxos)}])',
+      # The msi case: PcMsi(Node,Role,Peripheral), each spec erx_device_record:find/2 reads at Node
+      # for the driver's role and peripheral, as its MSI-X message's address and data, no_msix for a
+      # spec of another route, or the reader's refusal or the call's failure as it came; printed
+      # for the block driver in the storage domain and the network driver in the network domain.
+      'PcMsi=fun(PcNd,PcRl,PcPe)->try erpc:call(PcNd,fun()->case erx_device_record:find(PcRl,PcPe) of ' \
+      '{ok,PcSs}->[case PcS of #{msix:=#{address:=PcAd,data:=PcDa}}->{PcAd,PcDa};_->no_msix end||PcS<-PcSs];' \
+      'PcRe->PcRe end end,10000) catch PcMc:PcMr->{PcMc,PcMr} end end',
+      'io:format("~0kp~n",[{pcie_msi,PcMsi(storage@erxos,block,virtio_pci_blk),PcMsi(network@erxos,net,virtio_pci_net)}])',
       # The PCIe domain's memory at rest: the root's pool pages in use with it up, its stop,
       # the wait for its death, which the service records once the library has returned its
       # pages, and the pages in use then.
@@ -293,23 +294,25 @@ module Erx
       raise Error, "the data volume answered #{line.inspect}, not #{wanted.inspect}" unless line == wanted
     end
 
-    # The msi case: the storage domain's one function record, the block device's, and the
-    # network domain's, the network device's, each route msix with its message's address inside
-    # frame's 4 KiB doorbell window (docs/design-pcie.md, "The MSI frame on Fiasco") and its data
-    # one of frame's interrupt ids, each a line of its own; and the block and net cases passed
-    # (passed, by a case's suffix), since their drivers drain only on a delivery. frame is the
-    # platform record's msi_frame; Error names what disagrees.
-    MSI_LINE = /\A\{pcie_msi,\[\{"block","msix","([0-9]+)","([0-9]+)"\}\],\[\{"network","msix","([0-9]+)","([0-9]+)"\}\]\}\z/n
-    MSI_FRAME_BYTES = 4096
+    # The msi case: the block driver's one record in the storage domain and the network
+    # driver's in the network domain each carry an MSI-X route, whose message is QEMU virt's
+    # frame's doorbell, its MSI_SETSPI_NS at the frame's base plus MSI_DOORBELL
+    # (docs/design-pcie.md, "The MSI frame on Fiasco"; liberx/backend/fiasco/irq.c,
+    # IRQ_MSI_DOORBELL), with one of the frame's interrupt ids as data, each a line of its
+    # own; and the block and net cases passed (passed, by a case's suffix), since their
+    # drivers drain only on a delivery. frame is the platform record's msi_frame; Error names
+    # what disagrees.
+    MSI_LINE = /\A\{pcie_msi,\[\{([0-9]+),([0-9]+)\}\],\[\{([0-9]+),([0-9]+)\}\]\}\z/n
+    MSI_DOORBELL = 0x40
     def check_msi(text, frame:, passed:)
       line = text.b.sub(/\A#{PROMPT}/n, '').strip
       match = MSI_LINE.match(line)
-      raise Error, "the drivers' records are #{line.inspect}, not one msix function each for block and network" unless match
+      raise Error, "the drivers' records are #{line.inspect}, not one MSI-X route each for block and network" unless match
 
-      doorbells = frame.fetch('base')...(frame.fetch('base') + MSI_FRAME_BYTES)
+      doorbell = frame.fetch('base') + MSI_DOORBELL
       ids = frame.fetch('first')...(frame.fetch('first') + frame.fetch('count'))
       messages = match.captures.map { |word| Integer(word, 10) }.each_slice(2).to_a
-      unless messages.all? { |address, data| doorbells.cover?(address) && ids.cover?(data) } && messages.map(&:last).uniq.size == 2
+      unless messages.all? { |address, data| address == doorbell && ids.cover?(data) } && messages.map(&:last).uniq.size == 2
         raise Error, "the drivers' messages #{messages.inspect} are not two lines of the frame #{frame.inspect}"
       end
       failed = [BLOCK_CELL, NET_CELL].reject { |suffix| passed.call(suffix) }
