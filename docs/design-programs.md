@@ -4309,6 +4309,20 @@ of the session one round trip, 3 to 10 us, and three copies. The handler's
 hop is the price of decision B, and experiment E-P2 below measures whether
 file-heavy programs pay it visibly.
 
+A path call, a `stat` of a path among them, costs the handler two
+messages to and from its kept path call's process and no process start
+([The handler](#the-handler)): a handler starts one such process for the
+path calls its program makes one at a time, counted by
+`erx_prog_handler_tests`' `one_process_takes_a_programs_path_calls_in_turn`.
+Every reply is encoded once, by `erx_program:send/2`, whose encoding the
+port driver holds to the channel's bound; the handler's own replies are
+not checked, and one carrying a server's values is checked once against
+the program grammar, which narrows them to the program's fields (`EOVERFLOW`,
+`EIO`), counted by `a_path_calls_reply_is_encoded_only_by_the_send`.
+What a process start per path call and a second encoding cost a `stat`,
+with its host and baseline, is in
+[todo-performance.md](todo-performance.md).
+
 **The second tier.** `fork` costs a creation plus the copy of the parent's
 committed private memory, at an estimated 5 to 10 GB/s on one CPU, about 10
 to 20 ms for 100 MiB, during which the parent is held; `tools/erx bench
