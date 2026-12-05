@@ -30,7 +30,7 @@ the elements, and this module decides from their values.
 """.
 
 -export([choose/1, admit/4, default_block/0]).
--export_type([view/0, block/0, bss/0, verdict/0, candidate/0, akm/0, pmf/0, keys/0]).
+-export_type([view/0, block/0, bss/0, verdict/0, candidate/0, akm/0, pmf/0, keys/0, want/0]).
 
 -type bssid() :: erx_wifi_mlme:bssid().
 -type ssid() :: erx_wifi_mlme:ssid().
