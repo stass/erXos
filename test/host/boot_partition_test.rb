@@ -85,7 +85,8 @@ class BootPartitionTest < Minitest::Test
   # sets at boot; and the core clock fixed at the map's 500 MHz. The ARM's clock is left to
   # the firmware's dynamic clocking: only a bench set holds it.
   def test_config_txt_comes_from_the_record
-    assert_equal %w[arm_64bit=1 kernel=kernel8.img kernel_address=0x200000 armstub=bl31.bin enable_uart=1
+    assert_equal %w[arm_64bit=1 kernel=kernel8.img kernel_address=0x200000 device_tree_address=0x8000000
+                    armstub=bl31.bin enable_uart=1
                     enable_jtag_gpio=1 init_uart_clock=48000000 total_mem=4096 gpu_mem=76 framebuffer_depth=32
                     framebuffer_ignore_alpha=1 max_framebuffers=1 disable_overscan=1
                     core_freq=500 core_freq_fixed=1
@@ -94,13 +95,25 @@ class BootPartitionTest < Minitest::Test
                  settings('development')
   end
 
+  # The firmware loads the device tree where config.txt says, at the page its QEMU model
+  # loads it (QemuPlan::Machine#loads), on every card and bench set alike. Left to itself the
+  # firmware chose a 512-byte boundary on the board, not a page, and
+  # L4Re's MOE refuses a boot module that does not start at a page boundary.
+  def test_the_firmware_loads_the_tree_where_the_model_does
+    address = Erx::QemuPlan::MACHINES.fetch('raspi4b').loads.dtb
+    assert_equal 0, address % 4096
+    [settings('development'), settings('release'), settings('development', bench: true)].each do |lines|
+      assert_equal ["device_tree_address=0x#{address.to_s(16)}"], lines.grep(/\Adevice_tree/)
+    end
+  end
+
   # A bench set holds the record's ARM clock and a card does not; both set the record's
   # memory. A record that names no clock holds none, even on a bench set.
   def test_only_a_bench_set_holds_the_arm_clock
     assert_equal({ 'arm_clock_hz' => 1_500_000_000, 'total_mem_mib' => 4096 }, Erx::BootPartition.card_settings(PI, bench: true).to_record)
     assert_equal({ 'total_mem_mib' => 4096 }, Erx::BootPartition.card_settings(PI, bench: false).to_record)
     assert_equal({ 'total_mem_mib' => 4096 }, Erx::BootPartition.card_settings(record(cpu_clocks: []), bench: true).to_record)
-    assert_equal settings('development').insert(4, 'arm_freq=1500', 'force_turbo=1'), settings('development', bench: true)
+    assert_equal settings('development').insert(5, 'arm_freq=1500', 'force_turbo=1'), settings('development', bench: true)
   end
 
   # A release card leaves the firmware's log and the ARM's JTAG off the header: the jtag

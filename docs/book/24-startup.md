@@ -536,7 +536,8 @@ booted slot's partition, loads TF-A's BL31 as the armstub and the
 bootable file as `kernel8.img`, and enters BL31, which enters
 `bootstrap`. The packer writes `config.txt` itself, setting by setting
 (`tools/lib/erx/boot_partition.rb`). Among its settings are a 64-bit
-kernel at the address `bootstrap` is linked for, the armstub,
+kernel at the address `bootstrap` is linked for, the device tree on a
+fixed page past it, the armstub,
 the mini UART with
 its clock pinned so its divisor holds, and, in what is built, a
 `gpio=` line for each of the header's bus pins. The pins the board

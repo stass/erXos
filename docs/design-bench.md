@@ -3081,7 +3081,7 @@ build does not use it.
 **Boot.** The image is the bootable file of a bench set laid out as
 erXos's are (`BootPartition.lay_out_set`): the same pinned firmware,
 BL31, device tree, overlays and `config.txt`, frequencies,
-`kernel_address` and `total_mem` among them, so the two systems' boot
+`kernel_address`, `device_tree_address` and `total_mem` among them, so the two systems' boot
 sets differ by `kernel8.img` alone, and each record keeps every file's
 SHA-256. The firmware loads it at `0x200000` and BL31 enters it there;
 a position-independent `bootstrap` runs where it is loaded. The set is
@@ -3143,8 +3143,8 @@ overlay, since the vendor's tree carries none of erXos's, and with one
 line more, `initramfs initramfs.cpio 0x10000000`: the firmware's own
 placement, `followkernel`, puts the archive just after the device tree,
 which BL31 opens out in place to add its PSCI nodes, overwriting the
-archive's start, so the archive goes to 256 MiB, above the kernel and far
-below the tree. Its `kernel8.img`,
+archive's start, so the archive goes to 256 MiB, above the kernel at
+2 MiB and the tree at 128 MiB (`device_tree_address`). Its `kernel8.img`,
 `bcm2711-rpi-4-b.dtb` and `COPYING.linux` are the vendor's, pinned in
 Linux's own lock (`bench/linux/deps.lock`) at the commit of
 `raspberrypi/firmware` the firmware's pins name; its initramfs is

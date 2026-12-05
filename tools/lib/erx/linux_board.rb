@@ -36,7 +36,7 @@ module Erx
     LICENSE = 'rpi-kernel8-license'
     INITRAMFS = 'initramfs.cpio'
     # Where the firmware loads the initramfs: 256 MiB, above the kernel the firmware
-    # decompresses at kernel_address and far below the device tree. The firmware's own
+    # decompresses at kernel_address and the device tree at device_tree_address, 128 MiB. The firmware's own
     # placement, followkernel, puts it just after the device tree, which BL31 opens out in
     # place to Bl31::DTB_WINDOW to add its PSCI nodes, overwriting the archive's start.
     INITRAMFS_ADDRESS = 0x1000_0000

@@ -71,6 +71,11 @@ goes to the document of the subsystem its component pointer names.
 
 ## Bugs by subsystem
 
+* [Low] Bench sets on the Pi 4 (tools/lib/erx/l4re_board.rb, linux_board.rb): the card pins the device tree at
+  128 MiB (`device_tree_address`), and only erXos's image build checks that its bootable file ends below it
+  (`ProductionImage::Machine#check_single_file`). L4Re's `bootstrap.raw` and Linux's `kernel8.img` (whose
+  header's `image_size`, BSS included, is the bound) are a few MiB and about 10 MiB, unchecked; a larger one
+  would load over the tree or clear it. One check where every set's bootable is laid out would make it hold for all.
 * [Low] Fiasco backend affinity (liberx/backend/fiasco/service.c,
   `erx_fiasco_thread_set_affinity_body`): no test sends a mask naming an online CPU outside
   the caller's domain's set. function_api's `case_affinity_refused` refuses only CPU 63,

@@ -136,6 +136,13 @@ module Erx
     # config.txt for platform and build_kind (development or release), setting by setting:
     # * arm_64bit, kernel, kernel_address, armstub: a 64-bit kernel8.img, loaded where the
     #   model's loader puts it and bootstrap is linked, entered through BL31.
+    # * device_tree_address: the device tree, loaded where the model's loader puts it, on a
+    #   page (Raspberry Pi's configuration documentation, "Other DT commands available in
+    #   config.txt"; left out, "the firmware will choose a suitable place"). The board
+    #   showed that place at 0x2eff6000 for one tree and 0x2eff6200 for another, and
+    #   L4Re's MOE refuses a boot module that does not start on a page, so a bench set's
+    #   L4Re would boot or not by the tree's size. erXos's image build keeps its
+    #   bootable file below the tree (ProductionImage::Machine#check_single_file).
     # * enable_uart: the console, the mini UART, with its line set and the core clock it
     #   divides from pinned, so its divisor holds for the later stages. The firmware puts
     #   GPIO 14 and 15 in ALT5 whatever gpio= lines say; the map's console rows agree.
@@ -169,6 +176,7 @@ module Erx
         arm_64bit=1
         kernel=#{KERNEL}
         kernel_address=0x#{QemuPlan::MACHINES.fetch(platform.name).loads.image.to_s(16)}
+        device_tree_address=0x#{QemuPlan::MACHINES.fetch(platform.name).loads.dtb.to_s(16)}
         armstub=#{ARMSTUB}
         #{arm_clock_lines(card)}#{setting_lines(table, build_kind)}init_uart_clock=#{pl011_clock(platform)}
         total_mem=#{card.memory_mib}

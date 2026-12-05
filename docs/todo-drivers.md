@@ -91,14 +91,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   driver quiets the legacy SD controller `/soc/mmc@7e300000`, which shares EMMC2's line 158, so if the firmware
   leaves its interrupts enabled and it asserts the line, EMMC2's line owner is woken on every delivery. Check on
   the board that the line is quiet with EMMC2 idle; if not, the design must say who quiets the legacy controller.
-* [Low] Pi board pass, the device tree's address (`tools/lib/erx/boot_partition.rb`, `config_txt`): the card's
-  `config.txt` sets `kernel_address` from the QEMU harness's loads but no tree address, so the firmware chooses
-  where it loads the tree and writes that address into BL31's stub header. Where it chooses for a development
-  image of about 48 MB at `0x200000` is unverified; the QEMU harness loads the tree at `0x8000000`
-  (`tools/lib/erx/qemu.rb`) because at `0x3000000` the image reached it. Read the address on the board (BL31's
-  `Changed device tree` line, or `x0` at bootstrap's entry) and check it lies past the image's end; if it does
-  not, pin it in `config.txt` to the harness's address, after checking in Raspberry Pi's `config.txt`
-  documentation which setting does that.
 * [Medium] PCIe domain and device service, the start's other side (`erlang/apps/erx_pcie/src/erx_pcie_enumerator.erl`,
   `erlang/apps/erx_domain/src/erx_devices_pci.erl`, `abi/services/pci_bus.txt`, `pci.txt`, `pcie.txt`,
   [design-pcie.md](design-pcie.md#facets)): the enumerator runs its start and serves `set` and `reset` over its

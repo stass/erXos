@@ -1259,6 +1259,17 @@ BL31 stays resident at EL3. TF-A builds the branch-target-injection
 workaround into its Raspberry Pi 4 BL31
 ([design-arch-aarch64.md](design-arch-aarch64.md#speculation-mitigations)).
 
+`config.txt` pins where the firmware loads the device tree
+(`device_tree_address`, Raspberry Pi's configuration documentation,
+"Other DT commands available in `config.txt`") at 128 MiB
+(`0x8000000`), the layout the development machine already assumes: the
+root linked 64 MiB into RAM below the tree, and a bootable file bounded
+by the tree, as erXos's image build checks; the QEMU model loads it
+there too. Left out, the firmware "will choose a suitable place", which
+the board showed on a 512-byte boundary rather than a page, and a boot
+stage that takes the tree as a page-aligned module, as L4Re's does on a
+bench set, would boot or not by the tree's size.
+
 ### Ending the machine
 
 `ERX_END_OFF` calls PSCI `SYSTEM_OFF`, which on the Raspberry Pi boards
