@@ -38,14 +38,15 @@ limit wifi_attach_pause_max_ms u32 30000
 # that stopped answering.
 limit wifi_ether_credit u32 64
 limit wifi_offer_ms u32 5000
-# The ethertypes of EAPOL, as the chip delivers it (F25), and of RSN pre-authentication,
-# UNVERIFIED against a source read for it: only the station sends either, never the
-# medium's client.
+# The ethertype of EAPOL, as the chip delivers it (F25): the station's alone.
 limit wifi_ethertype_eapol u16 0x888e
-limit wifi_ethertype_preauth u16 0x88c7
-# IEEE 802.1Q's tag protocol identifier: a frame of the medium's client tagged with it is
-# refused by the ethertype behind its tags, so no tag hides EAPOL from the check.
-limit wifi_ethertype_vlan u16 0x8100
+# The ethertypes wlan0 carries between the chip and the medium's client, IPv4, ARP and
+# IPv6 (FreeBSD sys/net/ethernet.h ETHERTYPE_IP, ETHERTYPE_ARP, ETHERTYPE_IPV6), an
+# allow-list: a frame of any other ethertype, a tagged one or a length-field one is
+# refused either way, so neither EAPOL nor a tag or SNAP header hiding it crosses.
+limit wifi_ethertype_ipv4 u16 0x0800
+limit wifi_ethertype_arp u16 0x0806
+limit wifi_ethertype_ipv6 u16 0x86dd
 # The scan (docs/design-wifi.md, "The seam to the station" and "Scanning and
 # the lifecycle"), each erXos's choice: the chip process ends a scan the firmware has not
 # ended wifi_scan_ms after it started it; while idle and wanting a network the station

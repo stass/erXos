@@ -32,10 +32,11 @@ reference, so a timer of a stage that has passed does nothing.
   frames are dropped and their credit returned at once, each counted
   `ether_port_closed`, and each entry the decoder drops by its reason; with the port open
   the frames go to the bus (`transmit`), their credit returned as they leave for the
-  chip (`sent`), and the credit of each entry the decoder drops at once. Only the
-  station's own key path sends EAPOL: a frame of EAPOL's or RSN pre-authentication's
-  ethertype, behind any 802.1Q tags, is dropped, counted `ether_eapol`, and one shorter than an Ethernet header
-  `ether_short`, each with its credit returned at once. A frames message
+  chip (`sent`), and the credit of each entry the decoder drops at once. `wlan0`
+  carries IPv4, ARP and IPv6 alone, both ways: a driver's frame of any other ethertype,
+  a tagged or a length-field one included, is dropped, counted `ether_type`, and one
+  shorter than an Ethernet header `ether_short`, each with its credit returned at once,
+  so EAPOL travels only on the station's own key path. A frames message
   past the credit, the grant less the frames still at the bus, is dropped whole, each of its entries counted `ether_over_credit`; a
   stale or malformed message counts one, as the driver counts what it drops.
 * The port's closing and the link's end have the bus forget the link's frames still
@@ -44,7 +45,9 @@ reference, so a timer of a stage that has passed does nothing.
   that lives.
 * The frames the chip sends, but EAPOL's, go to the driver only while the port is open,
   within the credit the driver granted in its answer, in one message a pass; each other
-  is counted `port_closed` while the port is closed, `ether_no_credit` while it is open.
+  is counted `port_closed` while the port is closed, `ether_type` while it is open and
+  of an ethertype `wlan0` does not carry, spending no credit, and `ether_no_credit`
+  while it is open and no credit is left.
   The driver's credit returns raise what is left of it up to its grant, and one past
   the grant is counted `ether_over_credit`.
 """.
@@ -177,9 +180,8 @@ message({frames, Kept, Dropped},
                 closed ->
                     {[{credit, Driver, Ref, Units}], count(ether_port_closed, length(Kept), Counted)};
                 open ->
-                    {Sent, Refused} = lists:partition(fun(Frame) -> refused(Frame) =:= none end, Kept),
-                    Checked = lists:foldl(fun(Frame, Acc) -> count(refused(Frame), 1, Acc) end, Counted, Refused),
-                    Returned = length(Refused) + length(Dropped),
+                    {Sent, Checked} = carried(Kept, Counted),
+                    Returned = length(Kept) - length(Sent) + length(Dropped),
                     {[{transmit, Ref, Sent} || Sent =/= []]
                      ++ [{credit, Driver, Ref, Returned} || Returned > 0],
                      Checked#lend{queued = Queued + length(Sent)}}
@@ -196,33 +198,44 @@ message(_NoLinks, L) ->
     %% Frames with no link, or a `link` message, which the driver never sends.
     {[], count(ether_malformed, 1, L)}.
 
-%% Frames from the chip: to the link's driver while the port is open, as many as its credit
-%% has left and in one message, each other dropped and counted, `port_closed` while the
-%% port is closed and `ether_no_credit` while it is open and no link or credit takes it.
+%% Frames from the chip: to the link's driver while the port is open, those `wlan0`
+%% carries, as many as its credit has left and in one message, each other dropped and
+%% counted, `port_closed` while the port is closed, by carried/2's reason, and
+%% `ether_no_credit` while it is open and no link or credit takes it.
 received(Frames, #lend{port = closed} = L) ->
     {[], count(port_closed, length(Frames), L)};
-received(Frames, #lend{stage = {lent, Driver, Ref}, toward = Toward} = L) when Toward > 0 ->
-    {Sent, Unsent} = lists:split(min(Toward, length(Frames)), Frames),
-    {[{frames, Driver, Ref, Sent}], count(ether_no_credit, length(Unsent), L#lend{toward = Toward - length(Sent)})};
 received(Frames, L) ->
-    {[], count(ether_no_credit, length(Frames), L)}.
+    case carried(Frames, L) of
+        {[], Checked} ->
+            {[], Checked};
+        {Carried, #lend{stage = {lent, Driver, Ref}, toward = Toward} = Checked} when Toward > 0 ->
+            {Sent, Unsent} = lists:split(min(Toward, length(Carried)), Carried),
+            {[{frames, Driver, Ref, Sent}],
+             count(ether_no_credit, length(Unsent), Checked#lend{toward = Toward - length(Sent)})};
+        {Carried, Checked} ->
+            {[], count(ether_no_credit, length(Carried), Checked)}
+    end.
 
-%% Why a frame of the driver's is not sent, as a count names it: EAPOL's and RSN
-%% pre-authentication's ethertypes are the station's alone, behind 802.1Q tags too,
-%% and a frame shorter than an Ethernet header carries none.
-refused(<<_:12/binary, Type:16, Rest/binary>>) ->
-    station_only(Type, Rest);
+%% The frames `wlan0` carries, in their order, and the lending with each other counted:
+%% an allow-list of IPv4, ARP and IPv6 by the ethertype after the addresses, so a frame
+%% of any other ethertype, EAPOL's and RSN pre-authentication's, one behind any tag
+%% (802.1Q, 802.1ad, 0x9100) and a length-field frame, whatever its LLC/SNAP header
+%% names, is `ether_type`, and one shorter than an Ethernet header `ether_short`.
+carried(Frames, L) ->
+    lists:foldr(fun(Frame, {Carried, Acc}) ->
+                        case refused(Frame) of
+                            none -> {[Frame | Carried], Acc};
+                            Why -> {Carried, count(Why, 1, Acc)}
+                        end
+                end, {[], L}, Frames).
+
+refused(<<_:12/binary, Type:16, _/binary>>)
+  when Type =:= ?ERX_WIFI_ETHERTYPE_IPV4; Type =:= ?ERX_WIFI_ETHERTYPE_ARP; Type =:= ?ERX_WIFI_ETHERTYPE_IPV6 ->
+    none;
+refused(<<_:14/binary, _/binary>>) ->
+    ether_type;
 refused(_Short) ->
     ether_short.
-
-%% The ethertype behind each 802.1Q tag, its two bytes of tag control passed over; each
-%% tag shortens what is left, so the walk ends within the frame.
-station_only(?ERX_WIFI_ETHERTYPE_VLAN, <<_Control:16, Type:16, Rest/binary>>) ->
-    station_only(Type, Rest);
-station_only(Type, _Rest) when Type =:= ?ERX_WIFI_ETHERTYPE_EAPOL; Type =:= ?ERX_WIFI_ETHERTYPE_PREAUTH ->
-    ether_eapol;
-station_only(_Type, _Rest) ->
-    none.
 
 %% What erx_ether_message drops by, as a count names it.
 reason(too_long) -> ether_too_long;

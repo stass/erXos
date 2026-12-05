@@ -159,7 +159,7 @@ the_chips_frames_reach_the_driver_within_its_credit_test() ->
     Driver = self(),
     Ref = make_ref(),
     Lent = lent(Driver, Ref),
-    Frames = lists:duplicate(?ERX_WIFI_ETHER_CREDIT + 2, <<1>>),
+    Frames = lists:duplicate(?ERX_WIFI_ETHER_CREDIT + 2, ?FRAME),
     {[], Closed} = erx_bwfm_lend:next({received, Frames}, Lent),
     ?assertEqual([{port_closed, ?ERX_WIFI_ETHER_CREDIT + 2}], erx_wifi_counts:to_list(erx_bwfm_lend:dropped(Closed))),
     {_, Open} = erx_bwfm_lend:next({port, open}, Lent),
@@ -167,10 +167,10 @@ the_chips_frames_reach_the_driver_within_its_credit_test() ->
     ?assertEqual(?ERX_WIFI_ETHER_CREDIT, length(Sent)),
     ?assertEqual([{ether_no_credit, 2}], erx_wifi_counts:to_list(erx_bwfm_lend:dropped(Spent))),
     {[], Returned} = erx_bwfm_lend:next({message, {credit, 1}}, Spent),
-    ?assertMatch({[{frames, Driver, Ref, [<<2>>]}], _}, erx_bwfm_lend:next({received, [<<2>>, <<3>>]}, Returned)),
+    ?assertMatch({[{frames, Driver, Ref, [?FRAME]}], _}, erx_bwfm_lend:next({received, [?FRAME, ?FRAME]}, Returned)),
     {[], Over} = erx_bwfm_lend:next({message, {credit, 1}}, Open),
     ?assertEqual([{ether_over_credit, 1}], erx_wifi_counts:to_list(erx_bwfm_lend:dropped(Over))),
-    {[], Unlent} = erx_bwfm_lend:next({received, [<<1>>]}, element(2, erx_bwfm_lend:next({port, open}, element(2, asking())))),
+    {[], Unlent} = erx_bwfm_lend:next({received, [?FRAME]}, element(2, erx_bwfm_lend:next({port, open}, element(2, asking())))),
     ?assertEqual([{ether_no_credit, 1}], erx_wifi_counts:to_list(erx_bwfm_lend:dropped(Unlent))).
 
 %% Closing the port, or the link's end, has the bus forget the link's frames still waiting
@@ -189,19 +189,31 @@ closing_the_port_forgets_the_links_frames_at_the_bus_test() ->
     ?assertMatch({[{transmit, Ref, Grant}], _}, erx_bwfm_lend:next({message, {frames, Grant, []}}, Reopened)),
     ?assertMatch({[{forget, Ref}, {log, _, _}, {pause, _}], _}, erx_bwfm_lend:next({down, Driver}, Queued)).
 
-%% Only the station's own key path sends EAPOL: the driver's frames of EAPOL's ethertype or
-%% RSN pre-authentication's, and any shorter than an Ethernet header, are dropped, counted,
-%% and their credit returned at once with the decoder's drops.
-the_driver_sends_no_eapol_test() ->
+%% wlan0 carries IPv4, ARP and IPv6 alone, both ways: a frame of any other ethertype,
+%% EAPOL's and RSN pre-authentication's among them, one behind an 802.1Q, 802.1ad or
+%% 0x9100 tag, whatever it tags, and a length-field frame, whatever its LLC/SNAP header
+%% names, is refused and counted `ether_type`, the driver's with its credit returned at
+%% once and the chip's without spending the driver's credit; one shorter than an
+%% Ethernet header is `ether_short`. EAPOL travels only on the station's own path.
+wlan0_carries_only_ipv4_arp_and_ipv6_test() ->
     Driver = self(),
     Ref = make_ref(),
     {_, Open} = erx_bwfm_lend:next({port, open}, lent(Driver, Ref)),
-    Tagged = <<0:96, 16#8100:16, 5:16, 16#0800:16, 1>>,
-    Frames = [<<0:96, 16#888e:16, 1>>, ?FRAME, <<0:96, 16#88c7:16, 1>>, <<0:104>>,
-              <<0:96, 16#8100:16, 5:16, 16#888e:16, 1>>, <<0:96, 16#8100:16, 0:16, 16#8100:16, 0:16, 16#88c7:16, 1>>,
-              Tagged],
-    {Actions, Sent} = erx_bwfm_lend:next({message, {frames, Frames, [too_long]}}, Open),
-    ?assertEqual([{transmit, Ref, [?FRAME, Tagged]}, {credit, Driver, Ref, 6}], Actions),
-    ?assertEqual([{ether_eapol, 4}, {ether_short, 1}, {ether_too_long, 1}],
-                 erx_wifi_counts:to_list(erx_bwfm_lend:dropped(Sent))).
+    Carried = [frame(16#0800), frame(16#0806), frame(16#86dd)],
+    Refused = [frame(16#888e), frame(16#88c7), frame(16#88a8), frame(16#9100),
+               <<0:96, 16#8100:16, 5:16, 16#0800:16, 1>>, <<0:96, 16#88a8:16, 5:16, 16#0800:16, 1>>,
+               <<0:96, 16#9100:16, 5:16, 16#86dd:16, 1>>, <<0:96, 16#8100:16, 5:16, 16#888e:16, 1>>,
+               <<0:96, 9:16, 16#aa, 16#aa, 3, 0:24, 16#888e:16, 1>>, <<0:96, 16#05dc:16, 1>>],
+    {Actions, Sent} = erx_bwfm_lend:next({message, {frames, Refused ++ [<<0:104>> | Carried], [too_long]}}, Open),
+    ?assertEqual([{transmit, Ref, Carried}, {credit, Driver, Ref, length(Refused) + 2}], Actions),
+    ?assertEqual([{ether_short, 1}, {ether_too_long, 1}, {ether_type, length(Refused)}],
+                 erx_wifi_counts:to_list(erx_bwfm_lend:dropped(Sent))),
+    {[{frames, Driver, Ref, Carried}], Received} = erx_bwfm_lend:next({received, Refused ++ Carried}, Open),
+    ?assertEqual([{ether_type, length(Refused)}], erx_wifi_counts:to_list(erx_bwfm_lend:dropped(Received))),
+    Credit = lists:duplicate(?ERX_WIFI_ETHER_CREDIT - length(Carried), ?FRAME),
+    ?assertMatch({[{frames, Driver, Ref, Credit}], _}, erx_bwfm_lend:next({received, Credit}, Received)).
+
+%% An Ethernet frame of ethertype Type, broadcast, with one byte of payload.
+frame(Type) ->
+    <<16#ff:48, 2, 0, 0, 0, 0, 1, Type:16, 1>>.
 

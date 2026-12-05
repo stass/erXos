@@ -1289,10 +1289,14 @@ open and no credit is left. Frames
 from the medium's client go to the chip only while the port is open,
 and are dropped, counted as `ether_port_closed`, with their credit returned, while it is not;
 as the port closes or the link ends, the bus drops the link's frames still waiting for the
-chip the same way, so none reaches it with the port closed. Only the station sends
-EAPOL: a frame from the medium's client of EAPOL's ethertype or RSN pre-authentication's,
-`0x88c7`, behind any 802.1Q tags (`0x8100`), is dropped, counted as `ether_eapol`, and one shorter than an Ethernet header
-as `ether_short`, each with its credit returned. The
+chip the same way, so none reaches it with the port closed. `wlan0` carries IPv4
+(`0x0800`), ARP (`0x0806`) and IPv6 (`0x86dd`) alone, an allow-list applied both ways
+at the seam: a frame of any other ethertype, EAPOL's and RSN pre-authentication's
+(`0x88c7`) among them, one behind an 802.1Q, 802.1ad or `0x9100` tag, whatever it
+tags, and a length-field frame, whatever its LLC/SNAP header names, is dropped, counted
+as `ether_type`, the medium's client's with its credit returned and the chip's without
+spending the client's credit, and one from the client shorter than an Ethernet header as
+`ether_short`, its credit returned. So EAPOL travels only on the station's own path. The
 medium's drops are named `ether_` first, beside `ether_port_closed` a message of an ended link
 as `ether_stale`, one of no shape as `ether_malformed`, and frames past the credit, the grant
 less the client's frames still waiting for the chip, or credit returned past what the process

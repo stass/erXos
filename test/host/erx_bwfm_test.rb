@@ -25,8 +25,9 @@ require_relative '../fixtures/erlang_build'
 # both sent, the window ignored, a deadline matched by its name alone, a refused frame keeping
 # the read-ahead, a version mismatch logged at every ready bit), and the data path's (frames
 # kept or forwarded with the port closed, EAPOL routed to the network domain or taken from
-# it, a link's credit never returned or never spent, frames past the credit taken, a frame
-# and a request overtaking each other, a closed port's frames left at the bus).
+# it, a blocked ethertype carried by wlan0, a link's credit never returned or never spent,
+# frames past the credit taken, a frame and a request overtaking each other, a closed
+# port's frames left at the bus).
 class ErxBwfmTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   APPLICATIONS = %w[erx erx_net_client erx_blk erx_wifi].freeze
@@ -121,12 +122,10 @@ class ErxBwfmTest < Minitest::Test
     Fault.new(name: "a closed port's frames left at the bus", source: LEND,
               from: '[{forget, Ref} || Port =:= closed]', to: '[{forget, Ref} || Port =:= never]',
               case_name: 'closing_the_port_forgets_the_links_frames_at_the_bus_test'),
-    Fault.new(name: "the driver's EAPOL sent to the chip", source: LEND,
-              from: 'when Type =:= ?ERX_WIFI_ETHERTYPE_EAPOL; Type =:= ?ERX_WIFI_ETHERTYPE_PREAUTH ->',
-              to: 'when Type =:= 0 ->', case_name: 'the_driver_sends_no_eapol_test'),
-    Fault.new(name: "the driver's tagged EAPOL sent to the chip", source: LEND,
-              from: 'station_only(?ERX_WIFI_ETHERTYPE_VLAN, <<_Control:16, Type:16, Rest/binary>>) ->',
-              to: 'station_only(0, <<_Control:16, Type:16, Rest/binary>>) ->', case_name: 'the_driver_sends_no_eapol_test'),
+    Fault.new(name: "EAPOL carried by wlan0's allow-list", source: LEND,
+              from: 'Type =:= ?ERX_WIFI_ETHERTYPE_IPV6 ->',
+              to: 'Type =:= ?ERX_WIFI_ETHERTYPE_IPV6; Type =:= ?ERX_WIFI_ETHERTYPE_EAPOL ->',
+              case_name: 'wlan0_carries_only_ipv4_arp_and_ipv6_test'),
     Fault.new(name: "the station's EAPOL frame never sent", source: BWFM,
               from: '{Requests ++ [{transmit, station, [Frame]}], State};', to: '_ = Frame, {Requests, State};',
               case_name: 'the_connections_eapol_passes_both_ways_test_'),
@@ -134,8 +133,8 @@ class ErxBwfmTest < Minitest::Test
               from: '[{eapol, Source, Body} | Taken]', to: '[{eapol, _Destination, Body} | Taken]',
               case_name: 'the_connections_eapol_passes_both_ways_test_'),
     Fault.new(name: "the driver's credit never spent", source: LEND,
-              from: 'count(ether_no_credit, length(Unsent), L#lend{toward = Toward - length(Sent)})',
-              to: 'count(ether_no_credit, length(Unsent), L)',
+              from: 'Checked#lend{toward = Toward - length(Sent)}',
+              to: 'Checked',
               case_name: 'a_flood_from_the_air_stays_within_the_drivers_credit_test_'),
     Fault.new(name: 'frames past the credit taken', source: LEND,
               from: 'Units when Units > Granted - Queued ->', to: 'Units when Units > ?ERX_ETHER_CREDIT_MAX ->',
