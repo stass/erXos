@@ -30,14 +30,18 @@ variables and back, in the layouts of abi/formats/bwfm.txt.
   (cfg80211.c:2852-2857); the pairwise key and GTK id 0 share index 0, which is
   cleared once.
 * sent/2: the replies to `assoc_info` and `assoc_req_ies`, both untrusted. The
-  request's length is the firmware's word, checked against `bwfm_assoc_info_max` and
-  against the bytes `assoc_req_ies` answered before it is used; the elements within
+  request's length is the firmware's word and counts the request's
+  `bwfm_assoc_req_fixed` bytes of fixed fields, which `assoc_req_ies` does not answer
+  (docs/design-wifi.md, F27 (d)); the elements' length, the rest, is checked against
+  `bwfm_assoc_info_max` and against the bytes `assoc_req_ies` answered before it is
+  used, so the answer's bytes past the elements are never read as elements; the elements within
   it are walked by erx_wifi_elements, and the RSN element and RSNXE are kept whole,
   as message 2 repeats them. A reply that fails a check is refused whole, with the
   check's name, through one route, a throw caught at sent/2:
   * `assoc_info_short`: `assoc_info` answered fewer than its eight bytes.
-  * `assoc_req_len`: the request's length is past `bwfm_assoc_info_max` or past
-    the bytes `assoc_req_ies` answered.
+  * `assoc_req_len`: the request's length is shorter than its fixed fields, or its
+    elements' length is past `bwfm_assoc_info_max` or past the bytes `assoc_req_ies`
+    answered.
   * `assoc_elements`: the elements do not walk, or name the RSN element or the
     RSNXE twice, which leaves message 2 no one element to repeat.
 
@@ -105,7 +109,7 @@ The elements the firmware put in its association request, from its answers to
 -spec sent(binary(), binary()) -> {ok, erx_wifi_mlme:elements()} | {error, reason()}.
 sent(AssocInfo, ReqIes) ->
     try
-        {ok, elements(request(req_len(AssocInfo), ReqIes))}
+        {ok, elements(request(elements_len(AssocInfo), ReqIes))}
     catch
         throw:{malformed, Reason} -> {error, Reason}
     end.
@@ -125,18 +129,21 @@ index(pairwise) -> 0;
 index({gtk, Id}) when Id >= 0, Id =< 3 -> Id;
 index({igtk, Id}) when Id >= 4, Id =< 5 -> Id.
 
-req_len(<<Info:8/binary, _/binary>>) ->
+%% The length of the request's elements: req_len less the request's fixed fields, which
+%% request/2 refuses when negative.
+elements_len(<<Info:8/binary, _/binary>>) ->
     {ok, #{req_len := ReqLen}} = erx_abi_layout:decode(bwfm_assoc_info, Info),
-    ReqLen;
-req_len(_Short) ->
+    %% erx-seed: bwfm-rsn-fixed-fields
+    ReqLen - ?ERX_BWFM_ASSOC_REQ_FIXED;
+elements_len(_Short) ->
     malformed(assoc_info_short).
 
 %% erx-seed: bwfm-rsn-assoc-info-max
-request(ReqLen, ReqIes) when ReqLen =< ?ERX_BWFM_ASSOC_INFO_MAX,
-                             %% erx-seed: bwfm-rsn-bytes-answered
-                             ReqLen =< byte_size(ReqIes) ->
-    binary:part(ReqIes, 0, ReqLen);
-request(_ReqLen, _ReqIes) ->
+request(Len, ReqIes) when Len >= 0, Len =< ?ERX_BWFM_ASSOC_INFO_MAX,
+                          %% erx-seed: bwfm-rsn-bytes-answered
+                          Len =< byte_size(ReqIes) ->
+    binary:part(ReqIes, 0, Len);
+request(_Len, _ReqIes) ->
     malformed(assoc_req_len).
 
 elements(Request) ->

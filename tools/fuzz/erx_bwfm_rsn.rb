@@ -18,7 +18,8 @@ require_relative '../lib/erx/fuzz_warm'
 # emulator (ERX_ERL and ERX_ERLC, the oracle's). It runs the reader as it is, then
 # with each of its two bounds on the request's length dropped in turn, which the
 # target must find: past the bytes answered as a crash, past bwfm_assoc_info_max as
-# an accepted length out of bounds.
+# an accepted length out of bounds; and with the request's fixed fields read as
+# elements, as a length or an element out of bounds.
 # Each seeded fault is planted at its erx-seed marker; the run of the planted copy
 # must fail with the verdict the fault breaks.
 module ErxBwfmRsnFuzz
@@ -28,9 +29,12 @@ module ErxBwfmRsnFuzz
 
   SEEDS = [
     Erx::FuzzSeed::Seed.new(name: 'bwfm-rsn-bytes-answered', fault: "the request's length bound by the bytes answered dropped",
-                            from: 'ReqLen =< byte_size(ReqIes)', to: 'true', verdict: '{crash,'),
+                            from: 'Len =< byte_size(ReqIes)', to: 'true', verdict: '{crash,'),
     Erx::FuzzSeed::Seed.new(name: 'bwfm-rsn-assoc-info-max', fault: "the request's length bound by bwfm_assoc_info_max dropped",
-                            from: 'ReqLen =< ?ERX_BWFM_ASSOC_INFO_MAX,', to: 'true,', verdict: 'accepted_within_bounds')
+                            from: 'Len =< ?ERX_BWFM_ASSOC_INFO_MAX,', to: 'true,', verdict: 'accepted_within_bounds'),
+    Erx::FuzzSeed::Seed.new(name: 'bwfm-rsn-fixed-fields', fault: "the request's fixed fields read as elements",
+                            from: 'ReqLen - ?ERX_BWFM_ASSOC_REQ_FIXED;', to: 'ReqLen;',
+                            verdict: %w[accepted_within_bounds elements_whole_and_inside])
   ].freeze
 
   module_function

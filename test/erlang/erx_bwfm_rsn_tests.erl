@@ -104,7 +104,9 @@ a_failed_install_carries_no_key_byte_test() ->
 
 %%% What the association request carried
 
-assoc_info(ReqLen) -> <<ReqLen:32/little, 77:32/little, 0:(504 * 8)>>.
+%% assoc_info's answer for a request of Elements bytes of elements: its req_len counts the
+%% request's four bytes of fixed fields too, as the board answered it (design-wifi.md, F27 (d)).
+assoc_info(Elements) -> <<(Elements + 4):32/little, 77:32/little, 0:(504 * 8)>>.
 
 answered(Elements) -> <<Elements/binary, 16#ee, 0:((512 - byte_size(Elements) - 1) * 8)>>.
 
@@ -119,6 +121,14 @@ a_request_without_an_rsn_element_sent_none_test() ->
                  erx_bwfm_rsn:sent(assoc_info(byte_size(Elements)), answered(Elements))),
     ?assertEqual({ok, #{rsn => none, rsnxe => none}}, erx_bwfm_rsn:sent(assoc_info(0), <<>>)).
 
+%% The elements end req_len - 4 bytes into assoc_req_ies, the request's fixed fields
+%% not among them: the four bytes after them, here an RSN element's start, are not read.
+req_len_counts_the_fixed_fields_test() ->
+    Elements = <<0, 3, "net", ?RSN/binary>>,
+    ?assertEqual({ok, #{rsn => ?RSN, rsnxe => none}},
+                 erx_bwfm_rsn:sent(assoc_info(byte_size(Elements)), <<Elements/binary, 48, 2, 1, 0, 0:(64 * 8)>>)),
+    ?assertEqual({error, assoc_req_len}, erx_bwfm_rsn:sent(<<3:32/little, 0:32>>, answered(Elements))).
+
 the_firmwares_lengths_are_checked_test() ->
     Elements = <<?RSN/binary>>,
     ?assertEqual({error, assoc_info_short}, erx_bwfm_rsn:sent(<<22:32/little, 0:24>>, answered(Elements))),
@@ -126,8 +136,8 @@ the_firmwares_lengths_are_checked_test() ->
     %% Past bwfm_assoc_info_max although the answer holds that many bytes.
     Long = binary:copy(<<221, 3, 0, 16#90, 16#4c>>, 120),
     ?assertEqual({error, assoc_req_len}, erx_bwfm_rsn:sent(assoc_info(600), Long)),
-    ?assertEqual({error, assoc_req_len}, erx_bwfm_rsn:sent(assoc_info(23), Elements)),
-    ?assertEqual({error, assoc_req_len}, erx_bwfm_rsn:sent(assoc_info(16#ffffffff), answered(Elements))).
+    ?assertEqual({error, assoc_req_len}, erx_bwfm_rsn:sent(assoc_info(byte_size(Elements) + 1), Elements)),
+    ?assertEqual({error, assoc_req_len}, erx_bwfm_rsn:sent(<<16#ffffffff:32/little, 0:32>>, answered(Elements))).
 
 malformed_or_repeated_elements_are_refused_test() ->
     Cut = <<48, 20, 1, 0>>,

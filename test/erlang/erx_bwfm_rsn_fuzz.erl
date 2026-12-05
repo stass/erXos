@@ -12,9 +12,11 @@
 -module(erx_bwfm_rsn_fuzz).
 -export([run/1]).
 
+-include("generated/erx_abi.hrl").
+
 -define(ROUNDS, 50000).
 -define(MIN_ACCEPTED, ?ROUNDS div 20).
--define(MAX, 512).
+-define(MAX, ?ERX_BWFM_ASSOC_INFO_MAX).
 -define(REASONS, [assoc_info_short, assoc_req_len, assoc_elements]).
 
 run([Seed]) ->
@@ -27,14 +29,16 @@ run([Seed]) ->
 
 round_of() ->
     Elements = flip(elements()),
-    ReqLen = req_len(byte_size(Elements)),
+    ReqLen = req_len(byte_size(Elements) + ?ERX_BWFM_ASSOC_REQ_FIXED),
+    %% The elements' length: req_len counts the request's fixed fields too (F27 (d)).
+    Len = ReqLen - ?ERX_BWFM_ASSOC_REQ_FIXED,
     AssocInfo = cut(<<ReqLen:32/little, (rand:uniform(1 bsl 32) - 1):32/little, (tail(504))/binary>>),
     ReqIes = cut(<<Elements/binary, (tail(?MAX))/binary>>),
     Input = {AssocInfo, ReqIes},
     case guarded(fun() -> erx_bwfm_rsn:sent(AssocInfo, ReqIes) end, Input) of
         {ok, #{rsn := Rsn, rsnxe := Rsnxe} = Sent} when map_size(Sent) =:= 2 ->
-            check(ReqLen =< ?MAX andalso ReqLen =< byte_size(ReqIes), accepted_within_bounds, Input),
-            Request = binary:part(ReqIes, 0, ReqLen),
+            check(Len >= 0 andalso Len =< ?MAX andalso Len =< byte_size(ReqIes), accepted_within_bounds, Input),
+            Request = binary:part(ReqIes, 0, Len),
             check(found(48, Rsn, Request) andalso found(244, Rsnxe, Request), elements_whole_and_inside, Input),
             accepted;
         {error, Reason} ->
@@ -73,7 +77,7 @@ req_len(Right) ->
     case rand:uniform(6) of
         1 -> rand:uniform(1 bsl 32) - 1;
         2 -> max(0, Right + rand:uniform(9) - 5);
-        3 -> ?MAX + rand:uniform(64) - 32;
+        3 -> ?MAX + ?ERX_BWFM_ASSOC_REQ_FIXED + rand:uniform(64) - 32;
         _ -> Right
     end.
 

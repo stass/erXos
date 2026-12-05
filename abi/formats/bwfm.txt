@@ -550,6 +550,11 @@ layout bwfm_assoc_info wire_le 4 8
   field req_len u32 0
   field resp_len u32 4
 limit bwfm_assoc_info_max u32 512
+# req_len counts the request's fixed fields, its capability and listen interval, two
+# bytes each, with its elements, while assoc_req_ies answers the elements alone, from
+# the SSID element on: the board answered req_len 130 and 114 beside 126 and 110 bytes
+# of elements (docs/design-wifi.md, F27 (d)). The elements are req_len less these.
+limit bwfm_assoc_req_fixed u32 4
 
 # An escan_result event's data: the results' header, which states the data's length,
 # their version, the sync id and the count of BSS records that follow (reg:578-583).
