@@ -178,9 +178,12 @@ Non-goals:
   open of one fails, since erXos reaches devices by capability.
 * setuid, and 9P2000.L's authentication: a grant's identity is the lane
   its requests arrive on, so `attach` takes no authentication fid.
-* A union of several servers at one mount point. The session's export
-  over a grant at `/etc` and `/dev`, where the export's names are fixed,
-  is the one join ([Narrowing for a program](#narrowing-for-a-program)).
+* A union of several servers at one mount point. Two servers meet in
+  one directory only by fixed names, each placed as an entry of its
+  own: the session's export over a grant at `/etc` and `/dev`
+  ([Narrowing for a program](#narrowing-for-a-program)), and the files
+  of a service's tree in the service's directory at `/svc/NAME`
+  ([design-service-namespace.md](design-service-namespace.md#the-directory-svcname)).
 
 ## Overview
 
@@ -1627,8 +1630,10 @@ other facets, each a grant the server made for the domain when the system
 domain introduced the two
 ([design-system.md](design-system.md#creating-a-domain)); the runtime
 mounts them before its release's applications start. Every domain has the
-`/svc` entry too, a directory of the service trees its registry holds
-([design-app-trees.md](design-app-trees.md#the-namespace-entry)). `/tmp` is the grant
+`/svc` entry too, the services' directory: the domain's own view of each
+service's state, with the service trees its registry holds placed in it
+([design-app-trees.md](design-app-trees.md#the-namespace-entry),
+[design-service-namespace.md](design-service-namespace.md#the-directory-svcname)). `/tmp` is the grant
 of the domain's own RAM file server, which the runtime starts and mounts
 itself ([design-tmp.md](design-tmp.md#starting-and-mounting)). A facet that serves
 a tree carries its grant's rights, `ro`, `rw` or `rx`, those of its
@@ -2158,7 +2163,9 @@ the export, never to the grant: a create of an existing device opens it,
 so `>/dev/null` reaches `null`, and every other create, a `mkdir`,
 `symlink`, `mknod` or a link's destination, answers `eacces`, and a
 rename or remove of one `eperm`, as the export's tree answers them. This
-is the one place a program's namespace joins two servers, and the names
+is one of the two places a namespace joins two servers, the other a
+service's directory at `/svc/NAME`
+([design-service-namespace.md](design-service-namespace.md#the-directory-svcname)), and the names
 the export takes there are its own, fixed; it is no union mount
 (Non-goals). Nor does an entry hide one: a start whose narrowed table
 holds an entry at or below one of the export's names at `/dev` or

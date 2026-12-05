@@ -5,12 +5,31 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Major initiatives
 
+* [Medium] services, state beside commands
+  ([design-service-namespace.md](design-service-namespace.md#order-of-work)): a system service's state
+  is shown in its own directory, `/svc/NAME/status` and the directories beside it, where the code shows
+  the start table at `/proc/apps`, the CPU clocks at `/proc/cpufreq`, Bluetooth at `/proc/bt` and WiFi at
+  `/proc/wifi`. Not needed for 0.2, and WiFi keeps `/proc/wifi` until its step. In the design's order,
+  each step one change with its tests and seeded faults, and each path moving with every reader and
+  writer of it (commands, `tools/lib/erx/*.rb`, the guide, README): (1) the schema's `svc` branch, the
+  `files` mark and the generator's rules, with `erx_schema:service/1`; (2) `inspect_scope/4` with the
+  services a template holds and the owner `{service, NAME}` in `erx_inspector`; (3) the inspect view
+  carrying each service's server, and the worker and the agent routing by it; (4) `erx_procfs`'s two
+  roots, the `/svc` entry's expansion in `erx_facets:table/1` and `mount_own/2` placing a described
+  service's tree file by file; (5) the start table, `apps` to `svc start` and `svc start rows`, with
+  `service`, `ntpctl`, the palette and the harness; (6) the CPU clocks, to `svc cpufreq clocks`; (7)
+  Bluetooth, to `svc bluetooth`, the tree's `bonds` file deleted and its readers listing the records;
+  (8) WiFi, to `svc wifi`, and with the last path moved `served_by`, its checks and the service rows of
+  `scoped_machine_path/1` deleted; (9) `service NAME status` printing a described service's record.
+  Open with it, both for the release build: which attributes of Bluetooth and WiFi take the class
+  `owner` (the design's open decision 1), and whether the device records move beside `/dev`
+  ([todo-drivers.md](todo-drivers.md#planned-features)).
 * [Medium] apps, service trees at `/svc` ([design-app-trees.md](design-app-trees.md#order-of-work)): every
   service's control tree is at `/svc/NAME`, as the start table's and the machine's are, and the code still mounts
   the controller's line at `/line` (`erx_ns:place/1`), and reports the start table at `/proc/apps`. In the
   design's order of work, each path moving in the same step as its readers and writers: in one step the
-  inspection path `[apps]` renamed `[svc]` in `abi/inspection.txt` with every reader (`service`, the
-  find-and-act palette, the tests); `service` without its blanket `-erx_needs([start])`, resolving system
+  inspection path `[apps]` moved to `[svc, start]` and its rows to `[svc, start, rows, Name]`, by the item
+  above, with every reader (`service`, the find-and-act palette, the tests); `service` without its blanket `-erx_needs([start])`, resolving system
   names first, its own mounts included, refusing run verbs for system and domain names, taking `purge` as its
   own verb, and offering `-l` with each name's kind; `erx_domain:grant/4` and a create spec refusing an `svc`
   facet; `docs/plan.md`'s paths in the same branches. The controller's line moves to `/dev/line` when the

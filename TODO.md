@@ -324,7 +324,7 @@ document's "residual risks accepted" paragraph.
   two screenshots and `tools/erx soak board` exist, and the QEMU soak (four hours, 1,441 rounds, HVF,
   1 CPU) passes with its two screenshots kept (erxos-history b51bec8, soak-qemu-2026-12-04). Still to do,
   for 0.3: the board's soak on the 4 GB Pi 4 from the published card. The inspect reads `/proc/apps`, which the system serves until
-  the service-trees item of docs/todo-apps.md renames it `/proc/svc` as docs/design-app-trees.md names it. Open in the driver and judge, each Low:
+  the services item of docs/todo-apps.md moves it to `/svc/start`, where docs/design-service-namespace.md places it. Open in the driver and judge, each Low:
   a boot that fails before its first round still uses up the record's name; ssh's stderr from
   the machine can read as the host's failure, and the admission wait blames the machine for a
   host error; attribution reads the first boot's lines while the quotes check reads the last

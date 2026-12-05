@@ -4,7 +4,7 @@ How fast a CPU runs decides how much work a slice of CPU time does, and
 on most machines software must ask for it. This document says which code
 decides how fast each CPU runs, how a platform's levels are described,
 how the wishes of several parties combine, what the platform may still
-do by itself, where the result is shown (`/proc/cpufreq`), how an
+do by itself, where the result is shown (`/svc/cpufreq/clocks`), how an
 operator limits a clock (`/svc/cpufreq/ctl`), and how all of it is
 checked. It then designs how erXos runs on as little energy as the work
 needs, for the first battery-powered board. The first platform whose
@@ -54,7 +54,7 @@ Decisions every reader needs:
   decides the level. The kernel chooses no level, and quotas, slices and
   timers stay times on a counter whose rate never follows the CPU's
   clock.
-* **State is read at `/proc/cpufreq`; a limit is written to
+* **State is read at `/svc/cpufreq/clocks`; a limit is written to
   `/svc/cpufreq/ctl`.** There is no `sysctl` and no `powerd`. Root's
   limit lasts until reboot.
 
@@ -782,11 +782,12 @@ platform that says it does not set the clock.
 
 ## The inspection record
 
-The inspection schema gains the kind `cpu_clock` at the paths `[cpufreq,
-Clock]`, listed at `[cpufreq]`, reported by `service`, shown as
-`/proc/cpufreq/CLOCK/status`
-([design-live.md](design-live.md#the-proc-tree)) and by
-`erx:i([cpufreq, Clock])`, the host tool and the web client like any
+The inspection schema declares the kind `cpu_clock` at the paths
+`[svc, cpufreq, clocks, Clock]`, listed at `[svc, cpufreq, clocks]`,
+reported by `service` and shown in the service's own directory, beside
+its `ctl`, as `/svc/cpufreq/clocks/CLOCK/status`
+([design-service-namespace.md](design-service-namespace.md)), and by
+`erx:i([svc, cpufreq, clocks, Clock])`, the host tool and the web client like any
 path. `Clock` is the clock's name.
 
 | Attribute | Type | What it says |
@@ -821,8 +822,8 @@ a number without a unit; a reader who wants hertz reads `frequency`.
 `erx_cpufreq_records` turns the service's state into the record, checked
 by `erx_schema:validate_record/1`. A runtime with no frequency service
 answers the paths `{error, unsupported}`, and a service that does not
-answer `{error, failed}`. On a machine with no CPU clock, `[cpufreq]`
-lists nothing and `/proc/cpufreq` holds only its `status` file, which is the
+answer `{error, failed}`. On a machine with no CPU clock, `[svc, cpufreq, clocks]`
+lists nothing and `/svc/cpufreq/clocks` holds only its `status` file, which is the
 true report. No attribute of a CPU's own record repeats the level; a
 reader finds a CPU's clock by `cpus`.
 
@@ -846,8 +847,9 @@ user.
 ## The control tree
 
 The frequency service serves a tree of the `svc` interface
-([design-app-trees.md](design-app-trees.md#the-tree)), mounted at
-`/svc/cpufreq`, with one file, `ctl`. The manifest declares the service
+([design-app-trees.md](design-app-trees.md#the-tree)), whose one file,
+`ctl`, is found at `/svc/cpufreq/ctl`, in the directory that also shows
+the clocks' records. The manifest declares the service
 `cpufreq`, served by the system domain, and grants it to root's
 sessions, as it grants `machine`
 ([design-system.md](design-system.md#a-sessions-request)). Holding the
@@ -866,10 +868,10 @@ system shell reaches it as a session does
 | `limit CLOCK none` | the operator's cap on `CLOCK` ends |
 
 `LEVEL` is a decimal number from 1 to 4294967295 on the clock's own
-scale, as `levels` in `/proc/cpufreq/CLOCK/status` shows it; on the Pi
+scale, as `levels` in `/svc/cpufreq/clocks/CLOCK/status` shows it; on the Pi
 that is megahertz. The write succeeds when the bound is recorded. It
 does not wait for the platform: what the platform then applied and
-delivers is state, read at `/proc/cpufreq/CLOCK/status`. So `service
+delivers is state, read at `/svc/cpufreq/clocks/CLOCK/status`. So `service
 cpufreq limit arm 600` caps the Pi 4 at 600 MHz, `service cpufreq limit
 arm none` returns it to 1500, and `reboot` forgets a limit.
 
@@ -882,16 +884,17 @@ tenth of the worker's time, and the last limit written is the one in
 force.
 
 The grammar is `erx_cpufreq_ctl:parse/1`, a pure function with a fuzz
-target, since the line is untrusted input to the service. There is no
-`status` file: a clock's state is state the system observes, which
-belongs at `/proc`, and a second copy in the tree would be one fact with
-two sources.
+target, since the line is untrusted input to the service. The tree
+serves no state: a clock's state is the record the system reports,
+which the reader's own runtime shows in the same directory, at
+`/svc/cpufreq/clocks/CLOCK/status`, and a second copy in the tree would
+be one fact with two sources.
 
 ### What a FreeBSD user finds
 
 | On FreeBSD | On erXos | The difference |
 | --- | --- | --- |
-| `sysctl dev.cpu.0.freq` | `cat /proc/cpufreq/arm/status`, `frequency` | hertz, with a status when the platform reports none; one record per clock, not per CPU |
+| `sysctl dev.cpu.0.freq` | `cat /svc/cpufreq/clocks/arm/status`, `frequency` | hertz, with a status when the platform reports none; one record per clock, not per CPU |
 | `sysctl dev.cpu.0.freq_levels` | `levels` in the same record | levels on the platform's scale, megahertz on the Pi |
 | `sysctl dev.cpu.0.freq=600` | `service cpufreq limit arm 600` | a cap, not a setting: it cannot raise the clock, and it lasts until `none` or reboot. FreeBSD sets the nearest level (`kern_cpu.c:977-987`) and another setter may override it |
 | `powerd`, `powerd_enable`, `-a maximum`, `-a adaptive` | nothing to run or choose | no daemon samples load, and no mode is set |
@@ -1377,7 +1380,7 @@ The frequency service grants no time and changes no grant.
 ## Other platforms
 
 * **QEMU `virt`** has no control erXos could set and no idle state but
-  the plain wait. Its record lists no clock, `/proc/cpufreq` is empty,
+  the plain wait. Its record lists no clock, `/svc/cpufreq/clocks` is empty,
   and `limit` answers `enxio`.
 * **QEMU's `raspi4b` model.** What it answers to `set_clock_rate` is
   unknown until probe F2 runs. Whatever it answers is shown as it is:
@@ -1485,9 +1488,9 @@ record and the surfaces do not change.
 | | `enotsup` | the platform does not set this clock |
 | | `eio` | the service ended before it answered |
 | an open of `/svc/cpufreq/ctl` for reading | `eacces` | the file is write-only |
-| `[cpufreq]`, `[cpufreq, Clock]` | `{error, unsupported}` | no frequency service in this runtime |
+| `[svc, cpufreq, clocks]`, `[svc, cpufreq, clocks, Clock]` | `{error, unsupported}` | no frequency service in this runtime |
 | | `{error, failed}` | a frequency service that does not answer |
-| `/proc/cpufreq/CLOCK/status` | `enoent` | no such clock |
+| `/svc/cpufreq/clocks/CLOCK/status` | `enoent` | no such clock |
 | `erx_cpufreq:hold(Clock, power, Microwatts)` | `ok`, `infeasible` | as [Caps for heat, power and the battery](#caps-for-heat-power-and-the-battery) gives them |
 | | `{error, unsupported}` | the clock's levels have no power figures |
 | `erx_cpu_watch`, `erx_cpu_wake_limit` | `ERX_ERIGHTS` | a resource without `POWER` |
@@ -1616,7 +1619,7 @@ hosted tests stand in ([Verification](#verification)).
 | a bound that changes the request | one `resolve/2` and one set | one set | a `limit` that changes the range causes exactly one `set` |
 | a bound that leaves the request as it was | one `resolve/2`, no set | none | a cap above the range, and a floor below it, cause 0 sets |
 | a reading | no request: the driver hands over what the platform already gave | none | 0 firmware requests from 1,000 readings |
-| a read of `/proc/cpufreq/CLOCK/status` | one call to the service; no request and no kernel call | one call | the model driver sees 0 calls from 100 reads |
+| a read of `/svc/cpufreq/clocks/CLOCK/status` | one call to the service; no request and no kernel call | one call | the model driver sees 0 calls from 100 reads |
 | a clock at rest that follows | at most one watch armed; no timer, no kernel call | none while nothing happens | with no notice delivered, the model kernel sees 0 calls after the arm and the service has no timer |
 | a notice | one CPU report per CPU of the clock, which starts the first look's span; at most one set and one `erx_cpu_watch` | the same: the span must start somewhere | one notice on a 4-CPU clock causes 4 report calls, at most one `set` and one arm |
 | a clock that follows, while its CPUs do foreground work | one look every 200 ms, of one CPU report per CPU; no set while the answer holds | a notice at each change of the answer alone, which would have the kernel wake idle CPUs to report that work fell | 10 s of steady work at 300 thousandths cause at most 51 looks and 0 sets after the first look's |
@@ -1704,14 +1707,14 @@ set's time and 3 s of them. Seeded faults: the driver calling
 `erx_domain_lib:firmware/2` itself; the wait's nine-times rule removed,
 under which the worker is held nearly throughout.
 
-**The QEMU `virt` suite** (HVF): the shell cell finds `/proc/cpufreq`
+**The QEMU `virt` suite** (HVF): the shell cell finds `/svc/cpufreq/clocks`
 empty, and a `limit` written to `/svc/cpufreq/ctl` fails with `enxio`.
 Seeded fault: a service that lists a clock of its own when the manifest
 has none.
 
 **Probe F2, QEMU's model**, before the `raspi4b` check is written: one
 run of the `raspi4b` suite's shell cell that records
-`/proc/cpufreq/arm/status`. The check is then written from the record:
+`/svc/cpufreq/clocks/arm/status`. The check is then written from the record:
 `applied` reads the level if the model answers the tag and
 `[unsupported]` if it ignores it. Seeded fault: the record's clock
 removed, under which the path does not exist.
@@ -1748,7 +1751,7 @@ core:
    in a session, since the system domain has no `crypto`. Then run a
    CPU-bound loop on three of the four cores for 120 s, and time the
    hash again while it runs, past 150 s of uptime. The two times agree
-   within 5 percent, and `/proc/cpufreq/arm/status` shows `applied` at
+   within 5 percent, and `/svc/cpufreq/clocks/arm/status` shows `applied` at
    1500. Probe F1 found that the firmware keeps a rate it acknowledged,
    so the first package sets the clock at boot and checks no measured
    rate; a second time 2.5 times the first fails this step. Seeded
@@ -2010,7 +2013,7 @@ Decided, and applied above:
   cost, the clock stands at its sustained level.** The standing floor
   stays the default on mains boards until a recorded measurement of
   idle power and temperature shows that following saves something.
-* **`/proc/cpufreq` is `visible any`.**
+* **`/svc/cpufreq/clocks` is `visible any`.**
 * **The names**: `cpufreq` for the path, the tree and the service, "CPU
   clock" for the unit, and `powerd` kept free.
 * **An operator's limit lasts until reboot.**

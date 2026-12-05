@@ -774,7 +774,10 @@ adding one never exposes it by default:
   and no `trace` row lists fails;
 * `visible`, the inspect facets that see it: `any`, every inspect facet;
   `owner`, a facet whose scope covers the path's owner, which for a path
-  the machine owns is a facet of scope `all`; `all`, a facet of scope
+  the machine owns is a facet of scope `all`, and for a path a service
+  owns, one under `[svc, NAME]`, a facet of scope `all` or one whose
+  grantee's session template holds NAME's tree
+  ([design-service-namespace.md](design-service-namespace.md#who-reads-it)); `all`, a facet of scope
   `all`; `system_shell`, only a call presenting the system-shell
   facet; or `display`, decided by the caller's principal and by no
   scope, `all` included: a caller whose principal is the path's owning
@@ -841,19 +844,34 @@ A path's marks, at four spaces:
   so the schema, not a list in the collector, refuses the machine-wide
   paths and the crash record. A path's visibility is its own mark and
   every mark on its prefixes, each of which a caller must meet;
-* `served_by NAME`, on a top-level path alone: the configured domain
-  of the system manifest named NAME (`domain NAME`) serves the path
-  and every path below it, which inherit the mark, and its runtime
-  reports them ([design-live.md](design-live.md#the-proc-tree), "A
-  path a configured domain serves"). The generator refuses the mark
-  on a path of more than one segment, a kind at a served path with an
-  attribute that another reporter than `runtime` reports, and a kind
-  with an attribute `runtime` reports at a top-level path that has no
-  such mark, and generates `erx_schema:served_by/1`, which gives a
-  path's NAME as `{ok, Binary}`, or `none`. The path exists only on a
-  machine whose boot manifest configures `domain NAME`; the source
-  check (`make check`, `Erx::ServedNames`) refuses a NAME that no
-  manifest under `config/manifest/` configures;
+* `files NAME...`, on a service's path alone, `svc` and one literal
+  segment: the files the service's tree serves beside its records,
+  which the namespace places in the service's directory by these
+  names
+  ([design-service-namespace.md](design-service-namespace.md#the-directory-svcname)).
+  The top-level path `svc` is the services' branch: it is a
+  `listing` extended by literal segments, each the name of a
+  service of the interface `svc` in the system manifest, and every
+  path below `[svc, NAME]` continues with a literal segment, so
+  each name directly inside a service's directory is fixed here.
+  A service's path and every path below it are reported by the
+  service's server, the domain the manifest's `service NAME` row
+  names, and owned by the service
+  ([design-live.md](design-live.md#the-proc-tree), "A service's
+  path"). The generator refuses the mark on any other path; a file
+  named `status`, named like a literal child of the path, or
+  named twice; a variable segment directly below `[svc, NAME]`; a
+  kind with an attribute `runtime` reports at a path that is not
+  under a domain id, a process id, a device or a service's path;
+  and a service's path with no `visible` mark whose kind has
+  attributes and none of class `any`. It generates
+  `erx_schema:service/1`, which gives a path's service as `{ok,
+  Binary}`, or `none`, and the table of services and their files
+  that `erx_facets` reads. The path exists only on a machine whose
+  boot manifest declares the service; the source check (`make
+  check`, `Erx::ServiceNames`) refuses a service under `svc` that
+  no manifest under `config/manifest/` declares with `interface
+  svc`;
 * `present NAME`: the path is the presentation type NAME
   ([Presentations](design-display.md#presentations)). Its value is the
   path's variable segments, one segment's value or the tuple of several

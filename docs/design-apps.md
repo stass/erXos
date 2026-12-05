@@ -192,7 +192,7 @@ supervisor starts the keeper again within the row's intensity.
 | **AP2.** A session exists without a person only by a row of the start table | the keepers of `erx_starter` alone start a session for a row, by `erx_domain:start_row/2` or, for an app, `erx_domain:start_app/2`; the console and the web login start theirs by `erx_domain:start_session/2`, whose start can say no row; and a keeper exists only for a row the boot or the row's own `start` or `restart` admitted, or for one `onestart`; a publication of the package set after the boot's admits no row ([When the file is read](#the-start-table)) | another boot-time starter | source checks that only `erx_console` and the web login call `erx_domain:start_session/2` and only `erx_starter_keeper` calls `erx_domain:start_row/2` and `erx_domain:start_app/2`, each with a seeded call from another module; the source check of AP1; a QEMU test that boots a manifest with no `start` row and finds no session but the console's |
 | **AP3.** The table names only principals the manifest or an admitted package declares startable | a row exists only for a manifest `start` row or the start row of an admitted package ([design-packaging.md](design-packaging.md#the-start-tables-rows)); a `start.conf` line or a `ctl` command for a name with no such row is skipped or refused, so the data partition, the `etc` grant and the `start` grant only enable, disable or set the display, intensity and start flags of a declared row | a local line that adds a row | the merge's host test, a line for an unknown name skipped; seeded: a merge that adds a row for a principal with a template but no `start` row |
 | **AP4.** A display's session is the session of the row kept on it, and no other, across a restart of either domain | at most one kept row names each display: a row's supervisor starts only after the one admission ([The start table](#the-start-table)) finds no other kept row on its display, and the table's process admits one row at a time; only a row's keeper names a display with `display`; the domain service fixes the session mark in the record of that session's grant on the display and every mint of the record carries it ([design-system.md](design-system.md#facets-a-configured-domain-serves)) | an admission judged against the rows the file enables rather than the rows kept; a mark set by whichever session opens a window first; a re-mint that drops the mark | the merge's host test with two enabled rows on one display, the second refused; the judgement's test of a `start` on a kept row's display, refused, and on a stopped row's, admitted; the kiosk tests of [Verification and testing](#verification-and-testing), the display domain's restart among them |
-| **AP5.** A row whose display its principal cannot draw on never starts | the admission refuses a row whose display is not a `windows` service granted to its principal's template: at boot with `{no_grant, Display}` at `/proc/svc`, and at a `start` of a row a local setting gave such a display with `eperm`; the manifest check refuses such a manifest row (property 17) | a reserved display that stays blank because its session holds no grant there | the merge's host test; the judgement's host test; the QEMU test of a local line naming such a display |
+| **AP5.** A row whose display its principal cannot draw on never starts | the admission refuses a row whose display is not a `windows` service granted to its principal's template: at boot with `{no_grant, Display}` at `/svc/start`, and at a `start` of a row a local setting gave such a display with `eperm`; the manifest check refuses such a manifest row (property 17) | a reserved display that stays blank because its session holds no grant there | the merge's host test; the judgement's host test; the QEMU test of a local line naming such a display |
 
 ## Data model
 
@@ -339,7 +339,7 @@ one whose name ends it, and the rest must be the variable name of a
 row the table holds; `a_b_enable` sets `enable` of the row `a_b`, or of
 `a-b`, whichever the table holds, and `x_restart_period_s` sets
 `restart_period_s` of the row `x`. Wherever a problem or a check names
-a variable, `/proc/svc` and `service -c` show the row's own name
+a variable, `/svc/start` and `service -c` show the row's own name
 beside it, `my_app_enable (my-app)`. A setting
 replaces the manifest's default for that field of that row,
 `NAME_display=""` clears the row's display, and `NAME_flags=""` its
@@ -397,7 +397,7 @@ as `enable` other than `YES` or `NO`, `restarts` past 100, or a
 `display` that is not a system identifier. A problem sets nothing: its
 line is skipped, and the rest of the file stands, so the file sets what
 the declarations declared and adds nothing. A read's problems are in
-the log and at `/proc/svc`. Whether a row's principal may draw on the
+the log and at `/svc/start`. Whether a row's principal may draw on the
 display a line gives it is not the file's to judge but the admission's,
 the one place a row's display meets its principal's grants: a line
 naming a display the principal may not draw on sets the field, and the
@@ -438,7 +438,7 @@ first fold kept, so the rows kept when a row is judged are those kept
 before and the earlier rows the fold admitted. `erx_start_table:command/3` applies it to the one row a
 command names, against the rows kept when the command's read answers
 ([How a command is judged](#how-a-command-is-judged)). A row the boot
-refuses keeps its reason, which `/proc/svc` shows, so a setting that
+refuses keeps its reason, which `/svc/start` shows, so a setting that
 cannot take effect is visible rather than a blank screen; a command
 refused the same way answers its errno and changes nothing.
 The manifest's own rows and those of the image's packages pass both
@@ -475,7 +475,7 @@ exists, the file lies in the volume's `etc/` directory, at
 and root's session. The file is at most `start_conf_max`,
 64 KiB; a longer one, which only another tool can write, since the
 start service refuses an edit whose result would be one ([Who writes
-it](#the-start-table)), is reported at `/proc/svc` and read as holding
+it](#the-start-table)), is reported at `/svc/start` and read as holding
 no settings. The table is at most
 `start_rows_max`, 256 rows.
 
@@ -525,7 +525,7 @@ only for a row of the boot's table that the boot had not yet recorded
 
 **A read that cannot read the file.** A read that fails, or finds a
 file over the bound, gives no settings, and the failure is in the log
-and at `/proc/svc`. The boot, its package set's rows included, starts
+and at `/svc/start`. The boot, its package set's rows included, starts
 each row the read was for at its published default, `published_enable`,
 or `enable` for a row that does not say it: the file it could not read
 may disable any row, and the published card's defaults are the ones
@@ -627,8 +627,8 @@ read part-written.
 each problem with its line, the row's own name beside its variable, and
 exits with status 1 if there is one and 0 otherwise, as `visudo -c`
 checks a sudoers file. The judgement needs only the names of the
-table's rows, which the command takes from `/proc/svc`, where the
-caller's inspection reaches `[svc]`: in the system domain's shell and
+table's rows, which the command takes from `/svc/start`, where the
+caller's inspection reaches `[svc, start]`: in the system domain's shell and
 in every session whose template holds `start`, in a release build as
 in a development one, since the inspect facet of such a session
 reaches the start table's tree
@@ -637,14 +637,14 @@ without `start` may still run it on a FILE it can read; there it
 passes `any` for the names, which takes the rest of every variable as
 a row's, and so checks all the rest, the syntax, the field names and
 each value's kind and bound, and prints `row names not checked:
-/proc/svc is not readable here` before its result, so a line for a
+/svc/start is not readable here` before its result, so a line for a
 name with no row passes there unreported. FreeBSD's `service` takes no `-c`
 (`usr.sbin/service/service.sh:54`), so the flag means nothing else
 there, and a row named `check` stays a row.
 
 **Seeing and copying everything.** `cat /etc/start.conf` shows every
 setting this machine has changed; `service -e` every row that starts at
-boot; and `/proc/svc` each row as it was last applied, the last read's
+boot; and `/svc/start` each row as it was last applied, the last read's
 problems, and what runs. The image is the configuration machines share:
 the manifest's `start` rows and the packages' declarations are what
 every machine booting the image starts with, and `/etc/start.conf`
@@ -776,7 +776,7 @@ exists:
   say since: an edit reaches a kept row only at its own command or the
   next boot;
 * more than `restarts` ends within `restart_period_s` end the row's
-  supervisor. The row is then **down**, shown so at `/proc/svc`, holds
+  supervisor. The row is then **down**, shown so at `/svc/start`, holds
   no display, and stays down until `service NAME start` or `restart`,
   or the next boot;
 * one row's failure touches no other row, since each has its own
@@ -850,8 +850,8 @@ and after one from `YES` to `NO` the kept session runs on: `start`
 answers `enotsup` and changes nothing, and `stop` ends the session and
 leaves the row disabled. No command for another row changes either.
 A `start` refused for its display leaves the row as it was, with the
-reason in the log and in its errno; `/proc/svc` shows a refusal only
-for a row the boot refused. The caller decides nothing from `/proc/svc`:
+reason in the log and in its errno; `/svc/start` shows a refusal only
+for a row the boot refused. The caller decides nothing from `/svc/start`:
 what it shows is each row as it was last applied. While the file
 cannot be read, an administrator can stop every row that runs, and no
 command starts a row on settings the file may contradict.
@@ -914,15 +914,15 @@ path where a session finds its grant
 
 | Command | Does |
 | --- | --- |
-| `service NAME enable [display=D] [restarts=N] [restart_period_s=S]` | writes `enable NAME` and the settings given to `ctl`, and the start service sets `NAME_enable="YES"` and those settings in `/etc/start.conf`, as [Who writes it](#the-start-table) says; it answers `NAME enabled in /etc/start.conf`, as FreeBSD's does (`rc.subr:1451-1454`), or the errno of `ctl`'s write: `enoent` for a name with no row, `einval` for a value that is a problem, `efbig` for an edit that would make the file longer than `start_conf_max`; it starts nothing, so the row starts at the next boot or at `service NAME start`, and no command for another row starts it. A display that the admission refuses, one a kept row holds or one not among the principal's `windows` services (for a package's app, those its admission kept), stays in the file: a `start` of the row answers `ebusy` or `eperm` and changes nothing, and the next boot leaves the row `refused` with its reason at `/proc/svc` |
+| `service NAME enable [display=D] [restarts=N] [restart_period_s=S]` | writes `enable NAME` and the settings given to `ctl`, and the start service sets `NAME_enable="YES"` and those settings in `/etc/start.conf`, as [Who writes it](#the-start-table) says; it answers `NAME enabled in /etc/start.conf`, as FreeBSD's does (`rc.subr:1451-1454`), or the errno of `ctl`'s write: `enoent` for a name with no row, `einval` for a value that is a problem, `efbig` for an edit that would make the file longer than `start_conf_max`; it starts nothing, so the row starts at the next boot or at `service NAME start`, and no command for another row starts it. A display that the admission refuses, one a kept row holds or one not among the principal's `windows` services (for a package's app, those its admission kept), stays in the file: a `start` of the row answers `ebusy` or `eperm` and changes nothing, and the next boot leaves the row `refused` with its reason at `/svc/start` |
 | `service NAME disable` | writes `disable NAME` to `ctl`, which sets `NAME_enable="NO"` in `/etc/start.conf`, and answers `NAME disabled in /etc/start.conf` (`rc.subr:1456-1459`); a row that runs runs on, kept by its supervisor, until `service NAME stop` or the next boot |
-| `service NAME start`, `stop`, `restart` | writes its line to `ctl` and answers from the write's errno alone, as [How a command is judged](#how-a-command-is-judged) decides it: `enotsup` as rc.subr(8) does, `Cannot 'start' NAME. Set NAME_enable to YES in /etc/start.conf or use 'onestart' instead of 'start'.`, with the command's own name for `stop` and `restart`, and status 0 (`rc.subr:1335-1342`); `ealready` as `NAME already running?` and `esrch` as `NAME not running?`, each with status 1; `enoent` as `NAME does not exist in the system manifest`. A configured domain's name, or the name of a service tree the system or a configured domain serves, never reaches `ctl`: `service` refuses `start`, `stop`, `restart`, `enable`, `disable` and their `one` forms for it with `NAME is part of the system: it starts at boot and is not started or stopped` and status 1. It makes no decision from what `/proc/svc` shows of the row |
+| `service NAME start`, `stop`, `restart` | writes its line to `ctl` and answers from the write's errno alone, as [How a command is judged](#how-a-command-is-judged) decides it: `enotsup` as rc.subr(8) does, `Cannot 'start' NAME. Set NAME_enable to YES in /etc/start.conf or use 'onestart' instead of 'start'.`, with the command's own name for `stop` and `restart`, and status 0 (`rc.subr:1335-1342`); `ealready` as `NAME already running?` and `esrch` as `NAME not running?`, each with status 1; `enoent` as `NAME does not exist in the system manifest`. A configured domain's name, or the name of a service tree the system or a configured domain serves, never reaches `ctl`: `service` refuses `start`, `stop`, `restart`, `enable`, `disable` and their `one` forms for it with `NAME is part of the system: it starts at boot and is not started or stopped` and status 1. It makes no decision from what `/svc/start` shows of the row |
 | `service NAME onestart [display=D]`, `onestop`, `onerestart` | writes the `one` form to `ctl`, which acts on a row whether or not it is enabled, and answers its errno as above |
-| `service NAME status`, `onestatus` | shows the row's state and reason from `/proc/svc`, the row as the boot or its own last command applied it, or `installed`; a session `onestart` started belongs to no row and is not shown; then, while a session of the row serves its tree, kept or started by `onestart`, the app's own words, the lines of `/svc/NAME/status` its parser accepts, as a FreeBSD script's `status_postcmd` adds its own, read at a deadline ([design-app-trees.md](design-app-trees.md#what-the-commands-show)); the exit status is the row's |
+| `service NAME status`, `onestatus` | shows the row's state and reason from `/svc/start`, the row as the boot or its own last command applied it, or `installed`; a session `onestart` started belongs to no row and is not shown; then, while a session of the row serves its tree, kept or started by `onestart`, the app's own words, the lines of `/svc/NAME/status` its parser accepts, as a FreeBSD script's `status_postcmd` adds its own, read at a deadline ([design-app-trees.md](design-app-trees.md#what-the-commands-show)); the exit status is the row's |
 | `service NAME CMD [ARG ...]`, for any other CMD | refuses, with its usage line, a word that carries an rc.subr prefix (`fast`, `force`, `one`, `quiet`) or is an rc.subr keyword (`rcvar`, `enabled`, `delete`, `describe`, `extracommands`, `poll`) and is not one of its own verbs; otherwise, for a row whose session serves its tree, kept or started by `onestart`, writes `CMD ARG ...` to the app's own `/svc/NAME/ctl`, as a FreeBSD script's `extra_commands` run its own verbs, and answers from that write alone, status 0 when it succeeds and 1 otherwise ([design-app-trees.md](design-app-trees.md#what-the-commands-show)) |
-| `service -e` | prints the configured domains in boot order, then each row of the table whose `NAME_enable` is `YES` in `/etc/start.conf` as the command reads it, judged by `erx_start_settings:judge/2`, or whose declared default is `YES` where the file sets none: the configured state, as FreeBSD's `service -e` loads each script's variable from `rc.conf` itself (`usr.sbin/service/service.sh:148-160`); `/proc/svc` shows the applied state, each row as the boot or its own last command applied it, and what runs |
-| `service -l` | prints every name the session can resolve, one a line, with its kind: `system` and `domain` for the service trees its `/svc` holds, `app` for each row `/proc/svc` shows it, and the configured domains of `boot_order` ([design-app-trees.md](design-app-trees.md#what-the-commands-show)), as FreeBSD's `service -l` lists every script (`usr.sbin/service/service.8`, lines 101-103) |
-| `service -c [FILE]` | judges `/etc/start.conf`, or FILE, prints each problem with its line and the row's own name beside its variable, and exits 1 if there is one and 0 otherwise; it checks row names only where `/proc/svc` lists the rows and says so where it does not ([Checking before it counts](#the-start-table)) |
+| `service -e` | prints the configured domains in boot order, then each row of the table whose `NAME_enable` is `YES` in `/etc/start.conf` as the command reads it, judged by `erx_start_settings:judge/2`, or whose declared default is `YES` where the file sets none: the configured state, as FreeBSD's `service -e` loads each script's variable from `rc.conf` itself (`usr.sbin/service/service.sh:148-160`); `/svc/start` shows the applied state, each row as the boot or its own last command applied it, and what runs |
+| `service -l` | prints every name the session can resolve, one a line, with its kind: `system` and `domain` for the service trees its `/svc` holds, `app` for each row `/svc/start` shows it, and the configured domains of `boot_order` ([design-app-trees.md](design-app-trees.md#what-the-commands-show)), as FreeBSD's `service -l` lists every script (`usr.sbin/service/service.8`, lines 101-103) |
+| `service -c [FILE]` | judges `/etc/start.conf`, or FILE, prints each problem with its line and the row's own name beside its variable, and exits 1 if there is one and 0 otherwise; it checks row names only where `/svc/start` lists the rows and says so where it does not ([Checking before it counts](#the-start-table)) |
 | `service NAME purge` | removes the data of a name that no installed package holds, admitted or refused, so a name a refused package holds keeps its data until `rm` removes the package, every signer's but the image's own, `apps/NAME/image`, which no purge removes; for a name of the image's packages, the data of every installed package the name held, shadowed or not: purging a shadowed package's name removes its data while the package itself stays on the data partition until it is removed ([design-packaging.md](design-packaging.md#where-an-apps-files-lie)) |
 
 For a configured domain and for a service tree of the system or of a
@@ -938,11 +938,13 @@ session that holds the grant finds at `/svc/start`, as it finds every
 service tree ([design-app-trees.md](design-app-trees.md)), so that
 `/apps` holds apps alone
 ([design-packaging.md](design-packaging.md#apps)). It holds one file,
-for the actions that are not settings; the settings are `/etc/start.conf`:
+for the actions that are not settings; the settings are
+`/etc/start.conf`, and the table's state is the records shown beside
+`ctl` in the same directory (Inspection, below):
 
 | File | Read | Write |
 | --- | --- | --- |
-| `ctl` | nothing | one command a write, a line of at most 4,096 bytes: `start NAME`, `stop NAME`, `restart NAME`, `onestart NAME [display=D]`, `onestop NAME` and `onerestart NAME`, which the start service judges after its read of `start.conf`; `enable NAME [display=D] [restarts=N] [restart_period_s=S]` and `disable NAME`, which it carries out on the file as [Who writes it](#the-start-table) says, one at a time ([How a command is judged](#how-a-command-is-judged)), and `purge NAME`, which the package process carries out ([design-packaging.md](design-packaging.md#where-an-apps-files-lie)): the write's callback, in the writer's grant, hands it to the package process and awaits the answer itself, and the table never takes it ([Concurrency](#concurrency)). The line carries the caller's intent and nothing the caller judged: an ordinary `start` or `restart` acts on a row the read finds enabled, an ordinary `stop` on a row that runs or that the read finds enabled, and a `one` form on any row; each acts on the row it names alone. The write succeeds when the command does; a 9P write carries no text back, so a refusal answers an errno: `einval` for a line that does not parse, a value an `enable` gives that the judgement would skip, or a `display=` on a `onestart` of a row the read finds enabled; `enoent` for a name with no row; `efbig` for an `enable` or `disable` whose new text would be longer than `start_conf_max`, which leaves the file as it was; `enotsup` for an ordinary `start` or `restart` of a row the read finds not enabled, or an ordinary `stop` of one that runs nothing; `ealready` for a start of a row that runs; `esrch` for a stop of a row that runs nothing; `ebusy` for a display a kept row holds; `eperm` for a display the template is not granted; `eagain` until the boot has made the table, and for a `start`, `restart`, `onestart`, `onerestart`, `enable` or `disable` whose read cannot read `start.conf`, since the table reads it again until it can; and `eio`, the file protocol's answer for a handler that ended, only where the command's outcome is not known: an edit whose write or sync fails, which may have renamed its new text over the file, a start whose supervisor fails after the row's stopped mark was cleared, so the table starts the row when it is next made, or a start service that ended during the command, which `service` reports as unknown ([design-app-trees.md](design-app-trees.md#reading-with-a-deadline)), so no refusal is `eio`; a purge answers the package process's errno ([design-packaging.md](design-packaging.md#interfaces)). The reason goes to the log; a refused command changes nothing, so `/proc/svc` shows the row as it was |
+| `ctl` | nothing | one command a write, a line of at most 4,096 bytes: `start NAME`, `stop NAME`, `restart NAME`, `onestart NAME [display=D]`, `onestop NAME` and `onerestart NAME`, which the start service judges after its read of `start.conf`; `enable NAME [display=D] [restarts=N] [restart_period_s=S]` and `disable NAME`, which it carries out on the file as [Who writes it](#the-start-table) says, one at a time ([How a command is judged](#how-a-command-is-judged)), and `purge NAME`, which the package process carries out ([design-packaging.md](design-packaging.md#where-an-apps-files-lie)): the write's callback, in the writer's grant, hands it to the package process and awaits the answer itself, and the table never takes it ([Concurrency](#concurrency)). The line carries the caller's intent and nothing the caller judged: an ordinary `start` or `restart` acts on a row the read finds enabled, an ordinary `stop` on a row that runs or that the read finds enabled, and a `one` form on any row; each acts on the row it names alone. The write succeeds when the command does; a 9P write carries no text back, so a refusal answers an errno: `einval` for a line that does not parse, a value an `enable` gives that the judgement would skip, or a `display=` on a `onestart` of a row the read finds enabled; `enoent` for a name with no row; `efbig` for an `enable` or `disable` whose new text would be longer than `start_conf_max`, which leaves the file as it was; `enotsup` for an ordinary `start` or `restart` of a row the read finds not enabled, or an ordinary `stop` of one that runs nothing; `ealready` for a start of a row that runs; `esrch` for a stop of a row that runs nothing; `ebusy` for a display a kept row holds; `eperm` for a display the template is not granted; `eagain` until the boot has made the table, and for a `start`, `restart`, `onestart`, `onerestart`, `enable` or `disable` whose read cannot read `start.conf`, since the table reads it again until it can; and `eio`, the file protocol's answer for a handler that ended, only where the command's outcome is not known: an edit whose write or sync fails, which may have renamed its new text over the file, a start whose supervisor fails after the row's stopped mark was cleared, so the table starts the row when it is next made, or a start service that ended during the command, which `service` reports as unknown ([design-app-trees.md](design-app-trees.md#reading-with-a-deadline)), so no refusal is `eio`; a purge answers the package process's errno ([design-packaging.md](design-packaging.md#interfaces)). The reason goes to the log; a refused command changes nothing, so `/svc/start` shows the row as it was |
 
 Which templates hold the `start` grant is the manifest's: `root`'s in a
 development build, an administrator's in a release build; the build
@@ -953,18 +955,21 @@ whose template holds no `start` grant has no `/svc/start`, no
 `/etc/start.conf` and no `/apps` at all.
 
 **Inspection**, in `abi/inspection.txt`, reported by the start service
-and shown at `/proc/svc`, to an inspect facet of scope `all` and to
-that of every session template that holds `start`, whose scope adds
-the start table's tree and nothing else, so whoever may command the
-table sees it in a release build too, and no machine-wide inspection
-is widened ([design-live.md](design-live.md#the-inspect-service)): `[svc]`,
+and shown in the service's own directory, at `/svc/start/status` and
+`/svc/start/rows/NAME/status`
+([design-service-namespace.md](design-service-namespace.md)), to an
+inspect facet of scope `all` and to that of every session template that
+holds `start`: the paths are `visible owner`, and a scope covers the
+service `start` when its grantee holds the tree, so whoever may command
+the table sees it in a release build too, and no machine-wide inspection
+is widened ([design-live.md](design-live.md#the-inspect-service)): `[svc, start]`,
 of kind `start_table`, gives `boot_order`, the configured domains in
 boot order, and `start_conf`, how the last read of `start.conf` answered:
 `unread` before the boot's, `read`, `failed` with its reason, or
 `too_long`; `problems`, that read's problems, the first 100 and their
 count, each its line number, a reason from a closed set and, where the
 line names them, its variable and the row's own name, never the value;
-and it lists the rows by principal. `[svc, Name]` gives
+and it lists the rows by principal. `[svc, start, rows, Name]` gives
 `state`, `reason`, `domain`, `enabled`, the `enable` the row was last
 applied with, `declared_enable`, the `enable` its manifest row or
 package declares, which `service -e` reads where `start.conf` sets none,
@@ -1031,7 +1036,7 @@ publication reads nothing and judges nothing: it adds each row with no
 record, so the row shows `installed`, and ends the sessions of each
 row it drops and drops its record. So no two
 admissions overlap and the rows kept are the same from a judgement to
-its act. Reads of `/proc/svc` are answered from the
+its act. Reads of `/svc/start` are answered from the
 table's own state. The start service writes the file only for `enable` and `disable`,
 through `erx_starter_rc`, which does every read and write in the order
 asked and reads the file afresh for each edit, so its own writes are
@@ -1150,23 +1155,23 @@ and starts a row of an install or an update only by its own command.
 
 | Failure | Detected by | What happens |
 | --- | --- | --- |
-| the volume has not mounted 10 s after the first read of `start.conf` was sent, the system domain's `data` grant holding the read until it does ([design-startup.md](design-startup.md#the-first-read-of-startconf)) | the start service | each row the read was for starts at its published default, as below, and `/proc/svc` shows `start_conf` as `unread`; the read is not sent again: its own answer, once the volume has mounted, makes the table from the file, starting the rows it enables and stopping the rows it disables, and a read that fails then is followed as below |
-| the storage domain is down at boot, ends before it reports ready, or does not make the system domain's grant within the mint core's deadline | the first read of `start.conf`, which follows the system domain's namespace being in place ([design-system.md](design-system.md#a-session-takes-the-console)), fails, since the system domain's `data` grant is absent | each row the read was for starts at its published default, so a row the published card ships off, `bleuart`'s among them, does not start and shows `disabled`, and `/proc/svc` shows `start_conf` as `failed` with its reason; the start service reads the file again after a delay that doubles from a second to a minute, never giving up, and the first read that succeeds makes the table from the file, starting the rows it enables and stopping the rows it disables |
+| the volume has not mounted 10 s after the first read of `start.conf` was sent, the system domain's `data` grant holding the read until it does ([design-startup.md](design-startup.md#the-first-read-of-startconf)) | the start service | each row the read was for starts at its published default, as below, and `/svc/start` shows `start_conf` as `unread`; the read is not sent again: its own answer, once the volume has mounted, makes the table from the file, starting the rows it enables and stopping the rows it disables, and a read that fails then is followed as below |
+| the storage domain is down at boot, ends before it reports ready, or does not make the system domain's grant within the mint core's deadline | the first read of `start.conf`, which follows the system domain's namespace being in place ([design-system.md](design-system.md#a-session-takes-the-console)), fails, since the system domain's `data` grant is absent | each row the read was for starts at its published default, so a row the published card ships off, `bleuart`'s among them, does not start and shows `disabled`, and `/svc/start` shows `start_conf` as `failed` with its reason; the start service reads the file again after a delay that doubles from a second to a minute, never giving up, and the first read that succeeds makes the table from the file, starting the rows it enables and stopping the rows it disables |
 | the principal has no room | the domain library's plan | the start is refused with `quota` or `no_memory`; a kept row counts it as an end |
-| a session ends more often than its row allows | the row's supervisor | the row is down, with the last reason at `/proc/svc`, until `service NAME start` or the next boot |
-| a local setting names a display the template is not granted, or one a kept row holds | the admission | at boot the row is `refused` with `{no_grant, D}` or `{display_held, Name}` at `/proc/svc` and starts nothing; at a `start` or `restart` the command answers `eperm` or `ebusy`, with the reason in the log, and changes nothing |
-| `start.conf` is damaged, holds `sh` the reader does not take, or names a row the table does not hold | the settings judgement, at every read | each problem line is skipped and shown at `/proc/svc` with its line, and the rest stands; `service -c` prints them |
-| `start.conf` is longer than 64 KiB | the table's reader | reported at `/proc/svc` as `too_long` and handled as a read that fails: at boot each row it was for, the boot's package set's rows included, starts at its published default, as in the first row, and as in the next row at a command |
+| a session ends more often than its row allows | the row's supervisor | the row is down, with the last reason at `/svc/start`, until `service NAME start` or the next boot |
+| a local setting names a display the template is not granted, or one a kept row holds | the admission | at boot the row is `refused` with `{no_grant, D}` or `{display_held, Name}` at `/svc/start` and starts nothing; at a `start` or `restart` the command answers `eperm` or `ebusy`, with the reason in the log, and changes nothing |
+| `start.conf` is damaged, holds `sh` the reader does not take, or names a row the table does not hold | the settings judgement, at every read | each problem line is skipped and shown at `/svc/start` with its line, and the rest stands; `service -c` prints them |
+| `start.conf` is longer than 64 KiB | the table's reader | reported at `/svc/start` as `too_long` and handled as a read that fails: at boot each row it was for, the boot's package set's rows included, starts at its published default, as in the first row, and as in the next row at a command |
 | an `enable` or `disable` whose new text would be longer than `start_conf_max` | the start service, before it writes | `efbig`; the file is left as it was, so no edit of the start service ever makes a file every later read takes as `too_long` |
-| a read of `start.conf` fails at a command | `erx_starter_rc`'s answer | `start`, `restart`, `onestart` and `onerestart` answer `eagain` and change nothing; `stop` and `onestop` are judged on the row as it was last applied and end the session that runs ([How a command is judged](#how-a-command-is-judged)); no other row changes, and the failure is logged and shown at `/proc/svc` |
+| a read of `start.conf` fails at a command | `erx_starter_rc`'s answer | `start`, `restart`, `onestart` and `onerestart` answer `eagain` and change nothing; `stop` and `onestop` are judged on the row as it was last applied and end the session that runs ([How a command is judged](#how-a-command-is-judged)); no other row changes, and the failure is logged and shown at `/svc/start` |
 | a purge arrives while the package process carries out an install, update or removal | nothing: it is the order the package process takes them in | the `ctl` write's callback waits in the writer's grant for the purge's answer while the table takes the operation's publication; the purge is carried out after it, and a later `ctl` write of the same client waits for the purge |
-| an edit is lost to a concurrent one | nothing: the last writer wins | the next read takes the last writer's text whole; `/proc/svc` shows which of each row's settings came from the file when it was applied |
+| an edit is lost to a concurrent one | nothing: the last writer wins | the next read takes the last writer's text whole; `/svc/start` shows which of each row's settings came from the file when it was applied |
 | the display domain restarts under a display's session | the domain service's grant record | the grant is minted again on the new incarnation, with the session mark |
 | the start service crashes | its supervisor | it restarts with the rows and the last package set the keepers' branch recorded; it reads `start.conf` only to finish a boot the boot mark says is not done, and leaves any other row with no record `installed`; kept sessions go on, and stopped, down and installed rows stay so |
 | the records process ends, or the keepers' branch passes its intensity | the keepers' branch and the application's top supervisor, each shutting down at its significant child's end | the start service's application ends, and with it the system domain: the machine resets, and the next boot applies `start.conf` to every row |
 
 Every state above, and every reason the boot finds,
-is an attribute at `/proc/svc`; a command's refusal is its errno; and
+is an attribute at `/svc/start`; a command's refusal is its errno; and
 every refusal is a log line that names the row or the line. Nothing is shown
 as running that the domain service does not list.
 
@@ -1262,7 +1267,7 @@ durability runs over the storage power-cut harness's simulated medium
   `clock_restarts=1`; one that ends a bare value at `#` with no blank
   before it, which reads `x=a#b` as `a` where `sh` reads `a#b`;
 * `service -c`: a check that prints the problems and exits 0; one that,
-  refused `[svc]`, judges against no rows, which reports every line as
+  refused `[svc, start]`, judges against no rows, which reports every line as
   a name with no row where it must print `row names not checked`;
 * a keeper's flags: a keeper that passes `flags` only at the first
   start, which restarts the session without them;
@@ -1314,7 +1319,7 @@ durability runs over the storage power-cut harness's simulated medium
   app `installed` after the boot;
 * losing the store: a keepers' branch its top supervisor restarts,
   which applies the file again and starts a row no command started;
-* a manual edit to `YES` and to `NO`: the shell's check of `/proc/svc`
+* a manual edit to `YES` and to `NO`: the shell's check of `/svc/start`
   before writing `ctl`, which refuses a start the file has since
   enabled, or answers `already running?` from its cached state; a start
   service that ends the kept session of a row its read finds disabled.
@@ -1424,12 +1429,12 @@ compiler, flags, workload and baseline.
 | **The manifest's own `start` syntax** for the file | An invented syntax: rc.conf(5)'s assignments are a standard that FreeBSD users, `sysrc` and editors already know |
 | **TOML**, one table per row, for the file | A standard with typed values and no `sh` look-alike, but one FreeBSD administrators do not use for service settings and `sysrc` does not edit. rc.conf(5)'s assignments are what they know; the cost is the field-name match and the literal `sh` subset of [The file's syntax](#the-start-table) |
 | **Refusing a start row whose name holds `-`** | An app's name would then depend on whether it starts without a person, and a package whose name holds `-`, which an identifier allows, could not be installed. Mapping `-` to `_` in the variable keeps every identifier, at the cost of one rule both checks hold: no two rows share a variable name |
-| **`service NAME purge` removing the name's lines from `start.conf`** | It would make the purge a second writer of the file and give it two resources to fail between, the app's data and the file. A line for a name with no row sets nothing and is reported at `/proc/svc` and by `service -c`, so the administrator deletes it with an editor |
+| **`service NAME purge` removing the name's lines from `start.conf`** | It would make the purge a second writer of the file and give it two resources to fail between, the app's data and the file. A line for a name with no row sets nothing and is reported at `/svc/start` and by `service -c`, so the administrator deletes it with an editor |
 | **One file for each setting**, `/etc/start/NAME/FIELD` | Seeing or copying a machine's configuration would take a walk of a tree; one file is read with `cat` and copied with `cp` |
 | **One-shot rows**, which run once at boot and are not restarted | No consumer: `onestart` runs a row once now; the display's wait is the table's (`server_settled/1`); the restart intensity bounds a row that ends; and work a first boot must do belongs to the component that owns it. A restart kind on the row, OTP's `temporary` or `transient`, is the form to add when a consumer appears |
 | **Ordering between rows** | No consumer: the configured domains are the system and their order is computed by the build; an app that needs a service waits on, or retries, the facet it uses, within its supervisor's intensity. A dependency graph would be a second boot order |
 | **The whole of `start.conf` applied at every command**, so that after each command what runs is what a boot would start | An `enable` would start its row at the next command for any row, and an edit to `NO` would end a running row at another row's command, where on FreeBSD a variable decides only its own script's command and the boot (`rc.subr:1320-1352`). It needs a comparison of every row with the file at each read, a stopped mark for each row a command stopped so the comparison does not start it again, and a restart of each running row whose settings changed. Judging the display against the rows kept, rather than against every row the file enables, keeps the display rule one admission without it |
-| **A lock around `start.conf`'s edits** | FreeBSD's `sysrc` takes none; two administrators editing at once is rare, and a lost change shows in `service -e` at once and at `/proc/svc` after the row's next command |
+| **A lock around `start.conf`'s edits** | FreeBSD's `sysrc` takes none; two administrators editing at once is rare, and a lost change shows in `service -e` at once and at `/svc/start` after the row's next command |
 | **The start service watching `start.conf` for changes** | It would act on an editor's half-written file, and FreeBSD reads the file only when a service acts |
 
 ## Risks and decisions
@@ -1463,13 +1468,13 @@ Decisions:
    `start`, `stop`, `restart`, their `one` forms, and `purge`.
 6. **The start service judges every command after its read**, and
    `ctl` carries the caller's ordinary or `one` intent, so the shell's
-   `service` decides nothing from `/proc/svc`
+   `service` decides nothing from `/svc/start`
    ([How a command is judged](#how-a-command-is-judged)).
 7. **`service NAME enable` and `disable` only edit `start.conf`**, as
    FreeBSD's do (`rc.subr:1451-1459`), reading it afresh each time, and
    `start` is explicit;
    `service -e` shows the configured state, read from the file, and
-   `/proc/svc` the applied and running state.
+   `/svc/start` the applied and running state.
 8. **At `/etc` and `/dev` a program's namespace joins the session's
    export and the session's grant**: the export answers its own names,
    `/dev/zero` and `/dev/urandom` among them, and every other name

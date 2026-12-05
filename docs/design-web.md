@@ -388,6 +388,7 @@ size of its expansion.
 ```text
 /                     the machine's record, and the session's open UIs
 /proc/SEG/SEG/...     the view of an inspector path; each segment a /proc entry name in /proc's encoding
+/svc/SEG/SEG/...      the view of an inspector path under svc, a service's state, spelled the same way
 /TYPE/TEXT            the view of a presentation; TYPE a type of abi/inspection.txt, TEXT its
                       canonical text in the erx: URI encoding
 /ui/N                 the session's open UI N
@@ -397,9 +398,9 @@ size of its expansion.
 
 These are the client's routes: the front end answers every `GET` that
 names no file of the client with the client's `index.html`, and the
-client opens the view the URL names. The fixed routes (`/proc`, `/ui`,
+client opens the view the URL names. The fixed routes (`/proc`, `/svc`, `/ui`,
 `/trace`, `/login` and `/ws`) are matched before `/TYPE/TEXT`, and the
-generator refuses an inspection type named `proc`, `ui`, `trace`,
+generator refuses an inspection type named `proc`, `svc`, `ui`, `trace`,
 `login` or `ws`, so no presentation URL reads as a fixed route. A path
 segment is a `/proc` entry name in `/proc`'s own encoding, in which every
 byte outside `A-Z a-z 0-9 _ + , : = @ -`, and a leading `.`, is `%` and

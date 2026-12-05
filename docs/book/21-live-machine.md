@@ -16,7 +16,7 @@
 > system domain refusing code outside installed storage; the host
 > tool's `--tty`; log files under `/var/log`; a crash record that
 > survives the reset; domain crash dumps under `/proc`; the
-> Bluetooth domain's record at `/proc/bt`, with its counters and
+> Bluetooth domain's record at `/svc/bluetooth`, with its counters and
 > bonds, whose connections are not yet collected;
 > the USB stack's tree at `/proc/devices/C/usb`, whose schema and
 > the worker's check of the device table are built, and whose
@@ -187,16 +187,23 @@ domain 7, a driver's domain.
 Two rules keep a lying runtime to describing itself. An agent answers
 `{error, scope}` for any path outside its own domain
 (`erlang/apps/erx/src/erx_inspect_agent.erl`), with one exception: a
-top-level path the schema marks as served by a configured domain, as
-`/proc/bt` is marked `served_by bt`, goes to that domain's agent alone
+path under `svc`, the state of a service, which goes to the agent of
+the domain that serves the service and to no other, as the Bluetooth
+service's goes to the Bluetooth domain's
 (`erlang/apps/erx/src/erx_inspect_worker.erl`), whose collector there
 (`erlang/apps/erx_bt/src/erx_bt_records.erl`) reads the controller,
 the bonds and the counters the domain keeps for its incarnation, and the generator refuses a
-runtime-reported path at the top of the tree without such a mark.
-The path exists only on a machine whose boot manifest configures that
-domain: on QEMU's `virt` board, whose manifest has no `domain bt`,
-`ls /proc` shows no `bt`, and a build check refuses a mark that names
-a domain no manifest configures.
+runtime-reported kind at any other machine path. The reader's own
+runtime shows such a record in the service's directory, at
+`/svc/bluetooth/status`, beside the service's `ctl`, and `/proc`
+keeps the machine's
+([design-service-namespace.md](../design-service-namespace.md)).
+The path exists only on a machine whose boot manifest declares the
+service: on QEMU's `virt` board, whose manifest has none,
+`ls /svc` shows no `bluetooth`, and a build check refuses a service
+no manifest declares. The built system declares the Bluetooth
+record as the top-level path `bt`, marked as served by the domain
+`bt`, and shows it at `/proc/bt`.
 While the serving domain restarts, the path reads `unavailable`; an
 answer of the incarnation before never answers a question asked after
 the restart, and a record that counts names the incarnation that
@@ -353,6 +360,11 @@ show how much of its budget the network domain has spent.
 
 A `/proc` read is the query `erx:i/1` would make, through the same
 facet ([chapter 14](14-files.md#1451-proc-the-inspector-as-files)).
+The same server is designed to show the inspector's `svc` branch, each
+system service's state, in that service's directory under `/svc`, so
+that a service's state is read where its commands are written, and
+what follows holds for those files too
+([design-service-namespace.md](../design-service-namespace.md)).
 Two details matter here.
 
 **A file is a snapshot.** Opening a `/proc` file runs one query, and

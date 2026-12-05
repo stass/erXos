@@ -4,8 +4,10 @@
 > host in the storage domain, the chip process's bring-up, its bus and
 > control, the lending of `wlan0` to the network domain, the station's
 > process, which sets the country, brings the radio up, scans and keeps
-> the scan's table, the escan's decoding, `/proc/wifi` with the chip,
-> the radio and `want`, `/proc/wifi/scan` with each BSS's verdict, and
+> the scan's table, the escan's decoding, the record with the chip,
+> the radio and `want` and the scan's with each BSS's verdict, shown at
+> `/proc/wifi` and `/proc/wifi/scan`, which the design places in the
+> service's directory, `/svc/wifi`, and
 > the `wifi` tree's `ctl` at `/svc/wifi`, which takes `scan` and
 > `country`. On the Raspberry Pi 4 the host and the bring-up identify
 > the chip, `CYW43455 rev 6`, and the Pi 4's images carry the firmware
@@ -217,7 +219,7 @@ Section 18.1 is built and tested on the host over a stand-in chip,
 and on the Raspberry Pi 4 as far as the chip's identity. The Pi 4's
 images carry the chip's firmware, NVRAM text and CLM blob as data files
 of `erx_wifi`; an image whose row names none stops the bring-up there,
-and `/proc/wifi` shows the radio down for `no_firmware`.
+and `/svc/wifi` shows the radio down for `no_firmware`.
 
 ## 18.2 The station: three pure parts
 
@@ -246,7 +248,7 @@ firmware's behaviour without one is not known
 ([design-wifi.md, The country](../design-wifi.md#the-country)). An
 administrator sets it as on FreeBSD, `ifconfig wlan0 country GB`, and
 the command returns once the firmware has taken the code and the radio
-is up, or fails if the firmware refused it; `/proc/wifi` shows why the
+is up, or fails if the firmware refused it; `/svc/wifi` shows why the
 radio is down meanwhile. The command is a line written to `ctl`, the one file of the
 `wifi` tree, which the WiFi domain serves to root's session at
 `/svc/wifi` and which answers the write only when the station does. Unlike FreeBSD, erXos refuses a change of
@@ -437,7 +439,7 @@ the three keys. Only the administrator's facet can add, replace or
 forget a network. Nor does `wpa_supplicant.conf` hold a password: the
 station refuses a file with `psk` or `sae_password` in it, or with
 more than 16 networks, keeps the configuration it had and shows the
-refused line at `/proc/wifi`. The file lies in a tree of its own that
+refused line at `/svc/wifi`. The file lies in a tree of its own that
 the WiFi domain may only read and root's session edits as
 `/etc/wifi/wpa_supplicant.conf`. The
 request module and the configuration reader are built; the holder,

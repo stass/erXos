@@ -483,7 +483,7 @@ children, never restarted: a link that ends is a disconnection.
 | What fails | What ends | What the next state is |
 | --- | --- | --- |
 | a malformed or unanswered exchange with the controller, or a failed read, write or `reset` of the line, but for a power notification timed out for the boot | the controller group | the line reset, the controller reset, a fresh bring-up, at most once per one-second hold, for as long as the controller fails |
-| a stop no restart can change: a patch file refused, a power notification timed out for the boot, a controller of another manufacturer than the patch's, read twice | nothing: it is a final verdict | the controller process stays, takes every later input without acting on it, and shows the verdict at `/proc/bt` and in one log record; the group is not restarted for it |
+| a stop no restart can change: a patch file refused, a power notification timed out for the boot, a controller of another manufacturer than the patch's, read twice | nothing: it is a final verdict | the controller process stays, takes every later input without acting on it, and shows the verdict at `/svc/bluetooth` and in one log record; the group is not restarted for it |
 | a controller that dies while the stack only advertises | the controller group, at the idle probe: a read-only command sent once nothing has been outstanding for five seconds, unanswered | as above |
 | a link process crashes | that link | the core disconnects its handle with reason Remote User Terminated Connection; the phone may reconnect |
 | a late request from a link that has gone | nothing | the core ignores it |
@@ -509,8 +509,10 @@ The maker of a device plugs in at four places, each with one home
 ([design-bluetooth.md, The interface](../design-bluetooth.md#the-interface)).
 What a phone sees is declared as data. An Erlang process answers the
 phone through a facet. Pairing and the bonds are commanded in a file
-tree. And what the stack observes is read at `/proc/bt`, which the
-Bluetooth domain's own runtime is designed to serve to the inspector,
+tree. And what the stack observes is read in the same directory,
+`/svc/bluetooth`, as records the Bluetooth domain's own runtime is
+designed to report to the inspector
+([design-service-namespace.md](../design-service-namespace.md)),
 with counters that live as long as the domain's incarnation, not a
 link's. Only Erlang
 code uses the facet; a native program has no route to Bluetooth.
@@ -647,8 +649,8 @@ tree. The Bluetooth domain parses what strangers send, and a domain
 taken over from radio range must not be able to turn an administrator's
 write to `ctl` into a write of one of the administrator's own files
 ([design-bluetooth.md, The Bluetooth domain](../design-bluetooth.md#the-bluetooth-domain)).
-The tree's `pair` and `ctl` are built. Its place, its grant, a `bonds`
-file that lists the bonds, and `btpair` are designed, so no image can
+The tree's `pair` and `ctl` are built. Its place, its grant, the bond
+records listed beside it at `/svc/bluetooth/bonds`, and `btpair` are designed, so no image can
 pair yet.
 
 How does a handler tell one bonded phone from another? Not by an

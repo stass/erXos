@@ -899,7 +899,7 @@ when it started, in the environment variable `ERX_START_FLAGS`.
 8 entries and checks each against the server-list rule above. Empty
 flags, or flags that break the rule, end the session at start with `no
 servers` or `bad flags` in its log and its row's last reason at
-`/proc/svc`, and the start table's intensity leaves it down. Because no
+`/svc/start`, and the start table's intensity leaves it down. Because no
 manifest ships a server, enabling ntpd without naming one does this.
 
 **The Raspberry Pi 4 development image** is the one exception to
@@ -967,7 +967,7 @@ read by another domain, adds an operation of its own to
 `abi/services/clock.txt`, granted by a facet row of its own, and so a
 kind of its own here; no request carries a kind field. Each such source
 keeps its own state where its owner keeps it: a configured domain at a
-path of its own beside `/proc/time`, an app in its own tree, as ntpd
+service of its own in that service's directory under `/svc`, an app in its own tree, as ntpd
 does at `/svc/ntpd/status` ([What ntpd serves](#what-ntpd-serves)).
 
 An attribute the record does not hold yet, nothing sampled, stepped or
@@ -1003,8 +1003,8 @@ read while ntpd is resolving, exchanging or waiting for the clock
 service's answer is answered at once. A kiss code is written as one of
 the known atoms, never as the server's bytes. ntpd's tree has no `ctl`;
 `ntpctl -s` writes this file ([Decisions](#decisions), 8). Only a session
-whose template holds `start` has `/svc`, which is also who reads
-`/proc/svc/ntpd`.
+whose template holds `start` has `/svc/ntpd`, which is also who reads
+`/svc/start/rows/ntpd`.
 
 ## Setting the clock by hand
 
@@ -1239,12 +1239,12 @@ The arguments choose the source of a step, and nothing else does
   came, all from one read of the record. A sample stays true after a step
   ([The construction](#the-construction)), so setting its `W` sets the
   time that server gave, less the drift of the clock since. ntpd must be
-  running, as its start-table row says at `/proc/svc/ntpd`; when it is
+  running, as its start-table row says at `/svc/start/rows/ntpd`; when it is
   not, or when the record holds no sample of ntpd's, the command writes
   `ntpctl: ntpd is not running` or `ntpctl: ntpd has no sample`, status
   1, and sets nothing. A record it cannot read, or an attribute it
   cannot see or that holds no value, writes its path and that status,
-  as `ntpctl: /proc/time: unavailable` or `ntpctl: /proc/svc/ntpd:
+  as `ntpctl: /proc/time: unavailable` or `ntpctl: /svc/start/rows/ntpd:
   state not visible`, status 1, and never claims either. The
   sample is the last one ntpd sent, and the command applies it whether
   the clock service stepped to it, held it, or refused it as `panic`: a

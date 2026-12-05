@@ -4503,7 +4503,7 @@ From that one rule:
   controller record's `domain` attribute, which the service side fills.
 * **AT1 is widened by one reporter.** The generator accepts a kind
   reported by `runtime` at a path under a domain id, a process id or a
-  device, or under a top-level path a configured domain serves, and
+  device, or under a service's path, and
   refuses it anywhere else
   ([design-app-trees.md](design-app-trees.md#invariants),
   [design-live.md](design-live.md#the-proc-tree), "What a runtime
@@ -5217,8 +5217,8 @@ then settles three rules this design records:
 * **UAS**: FreeBSD has no UAS driver at the pin to translate, and the
   specification is T10's, not obtained.
 * **A tree of its own, `/proc/usb/C`**, a top-level path the USB domain
-  serves (`served_by`, as the Bluetooth domain serves `/proc/bt`,
-  [design-live.md](design-live.md#the-proc-tree)), every USB controller
+  serves, as a service's server reports the service's state
+  ([design-live.md](design-live.md#the-proc-tree), "A service's path"), every USB controller
   in one directory as `usbconfig list` gives one list, with shorter
   paths: a second machine-level index of controllers beside
   `[devices]`, which names the serving domain by configuration where

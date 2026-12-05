@@ -29,8 +29,8 @@ Decisions every reader needs:
 * **A device plugs in at four places, each with one home.** What a
   phone sees is declared as data in `abi/gatt`; an Erlang process
   handles it through the `ble` facet; pairing and bonds are commanded in
-  a file tree at `/svc/bluetooth`; and what the stack observes is read at
-  `/proc/bt` ([The interface](#the-interface)). Only Erlang code uses
+  a file tree at `/svc/bluetooth`; and what the stack observes is read in
+  the same directory, as the service's records ([The interface](#the-interface)). Only Erlang code uses
   the `ble` facet.
 * **One table, one gate.** The GATT attribute table is configuration:
   it is built from checked-in service declarations that the manifest
@@ -355,7 +355,8 @@ one idea from each and no interface whole:
   [The central role](#the-central-role)).
 
 **Four places, each with one home.** The homes are those of
-[design.md](design.md#decisions): observed state at `/proc`, a thing
+[design.md](design.md#decisions): observed state as inspection records,
+a service's in its own directory, a thing
 someone commands as a file tree its owner serves, a live conversation as
 a declared protocol.
 
@@ -363,8 +364,8 @@ a declared protocol.
 | --- | --- | --- | --- |
 | says what a phone sees, what each access requires of the link, and what the machine advertises for the service | a declaration, `abi/gatt/NAME.txt`, which the board's manifest selects | configuration, checked when the image is built | [Declarations](#declarations-abigatt), [Advertising](#advertising) |
 | answers the phone | an Erlang process, the service's handler, over the `ble` facet: an `erx_gatt_service` callback module, or `erx_gatt_serial` for a byte stream; its package names the service in `gatt` | a declared protocol | [The `ble` facet](#the-ble-facet), [The client](#the-client) |
-| pairs phones, lists the bonds and forgets them | reads and writes of the control tree's `pair`, `bonds` and `ctl`, by a person at a shell (`btpair`, `cat`, `echo`) or by the one app the manifest gives the tree | a file tree, found at `/svc/bluetooth` | [The pairing window](#the-pairing-window), [Bonds and the store](#bonds-and-the-store) |
-| watches the stack | nothing: the Bluetooth domain reports it | `/proc/bt` | [Inspection](#inspection) |
+| pairs phones, lists the bonds and forgets them | reads and writes of the control tree's `pair` and `ctl`, and reads of the bond records beside them, by a person at a shell (`btpair`, `cat`, `echo`) or by the one app the manifest gives the tree | a file tree, found at `/svc/bluetooth` | [The pairing window](#the-pairing-window), [Bonds and the store](#bonds-and-the-store) |
+| watches the stack | nothing: the Bluetooth domain reports it | the records in `/svc/bluetooth`: `status`, `connections` and `bonds` | [Inspection](#inspection) |
 
 **What each kind of device uses.**
 
@@ -766,8 +767,9 @@ the release otherwise only loads, declared per script
 It serves three things: the `ble` facet to apps, as the service `ble`
 that the manifest declares beside the domain's row ([The `ble`
 facet](#the-ble-facet)); its **control tree**, the service `bluetooth`,
-with `pair`, `bonds` and `ctl` ([Stage 4](#stage-4-pairing-and-bonding));
-and its state at `/proc/bt`, through the inspection schema
+with `pair` and `ctl` ([Stage 4](#stage-4-pairing-and-bonding));
+and its state, the records shown in the same directory, `/svc/bluetooth`,
+through the inspection schema
 ([Inspection](#inspection)).
 
 **The control tree.** The manifest declares the service `bluetooth`
@@ -836,8 +838,10 @@ a session whose template holds no grant of it has no `/svc/bluetooth`
 * **The right is the grant.** Whoever holds the tree `rw` is the
   machine's Bluetooth administrator: it opens pairing windows, sees
   each passkey, reads every bond's identity and forgets bonds; a holder
-  of an `ro` grant reads `bonds` and nothing else, since `pair` opens
-  only for reading and writing and `ctl` only for writing. The tree
+  of an `ro` grant reads the bond records and nothing else, since `pair`
+  opens only for reading and writing and `ctl` only for writing, and a
+  holder of the tree is whom an inspect scope covers for this service
+  ([design-service-namespace.md](design-service-namespace.md#who-reads-it)). The tree
   checks no name: there is no administrator flag beside the facet rows,
   as for `/svc/machine`
   ([design-system.md](design-system.md#a-sessions-request)).
@@ -1448,7 +1452,7 @@ status as its reason.
 2. **`HCI_Reset`** (HCI 7.3.2).
 3. **Identify.** Read Local Version Information (7.4.1), Read Local
    Supported Commands (7.4.2), LE Read Local Supported Features Page 0
-   (7.8.3) and Read BD_ADDR (7.4.6), each shown at `/proc/bt`. The Pi
+   (7.8.3) and Read BD_ADDR (7.4.6), each shown at `/svc/bluetooth`. The Pi
    4's ROM answers HCI version 7, manufacturer `0x000f`, LMP subversion
    `0x6119`, and the address `aa:aa:aa:aa:aa:aa`, a placeholder that
    names no board, which the identity address never uses
@@ -1476,7 +1480,7 @@ status as its reason.
    with any part of a packet it held, and counts it for one log
    record (**the launch**); and then runs two steps of its own:
    **`HCI_Reset` after the patch** and **identify after the patch**, the
-   commands of steps 2 and 3 again, so `/proc/bt` shows the patched
+   commands of steps 2 and 3 again, so `/svc/bluetooth` shows the patched
    version, after which it goes to step 5. The patched states are
    distinct from the first ones, so the bring-up patches at most once
    and is a line of states, not a loop. The patch is read whole, by
@@ -1553,7 +1557,7 @@ status as its reason.
    outside the ranges 7.4.5 gives, stops the bring-up. A controller with
    fewer buffers than the row's connection limit lowers the limit to its
    buffer count, so each link's share is at least one buffer, and
-   `/proc/bt` shows the limit in force. Then Host Buffer Size (7.3.39)
+   `/svc/bluetooth` shows the limit in force. Then Host Buffer Size (7.3.39)
    with `bt_acl_rx_max` and `bt_host_acl_packets`, 8, flow control from
    the controller staying off. The count is required, from 1 to 0xFFFF
    (7.3.39), but with flow control off the controller sends without
@@ -1831,7 +1835,7 @@ restart of the group rebuilds the same configuration:
   reader refuses is the core's final verdict at its start, before the
   line is touched. At a final verdict the controller process logs it
   once and lives on, the core taking every later input without an action
-  and showing the verdict at `/proc/bt`, so nothing restarts the group
+  and showing the verdict at `/svc/bluetooth`, so nothing restarts the group
   for it ([Failure handling](#failure-handling)).
 
 It then steps `start`, whose one action is `line_reset`.
@@ -1905,7 +1909,7 @@ drops and counts every ACL packet it is given, and ends at `link_down`;
 stage 2 gives it the fixed channels ([Links: the fixed
 channels](#links-the-fixed-channels)). The core's `{ready, Facts}`, and
 `facts/1` at any moment, are what the controller process shows at
-`/proc/bt` ([Inspection](#inspection)).
+`/svc/bluetooth` ([Inspection](#inspection)).
 
 ### The identity address
 
@@ -2267,7 +2271,7 @@ while it is connected, and a bonded phone across its connections by its
 bond's id
 ([A bond's name is made with its key](#a-bonds-name-is-made-with-its-key)).
 The addresses are the administrator's to see, in the control tree and
-at `/proc/bt`.
+at `/svc/bluetooth`.
 
 The bound is written there once; [Declarations](#declarations-abigatt)
 gives what `ble_grant` refuses. The interface declares the six
@@ -2563,9 +2567,10 @@ lines in both directions, and the reading of them:
   level := authenticated | unauthenticated}` and the text `BOND
   AA:BB:CC:DD:EE:FF TYPE LEVEL`, `BOND` its 32 hexadecimal digits.
   `format_bond/1` and `parse_bond/1` are its one formatter and its one
-  parser. A line of `bonds` is a record, and a window's `bonded` line
-  is the word `bonded` and a record, composed and parsed by the same
-  two functions, so the list and the event cannot disagree on a field.
+  parser. A window's `bonded` line
+  is the word `bonded` and a record, composed and parsed by those
+  two functions, and the bond's inspection record is made from the
+  same term, so the list and the event cannot disagree on a field.
 * **The window's lines.** `format/1` is how the window composes each
   line, and `parse/1` turns one line into a term: `{wait, N}`,
   `waiting`, `{passkey, Digits, Address}`, `{bonded, Record}`,
@@ -2582,13 +2587,13 @@ lines in both directions, and the reading of them:
   or of the list. `bt_pair_line_max`, 128, is a limit of
   `abi/formats/bluetooth.txt`; the longest line the window composes,
   `bonded` with a random identity and an unauthenticated level, is 80
-  octets. A read of `bonds` that yields more than `bt_bonds_max`
-  records is refused the same way. So what another domain writes costs
+  octets. So what another domain writes costs
   a reader a bounded buffer whatever it sends, and only a compromised
   Bluetooth domain ever sends a line that long, so ending is the
-  recovery. `erx_bt_pair:bonds/1` reads a whole `bonds` file through
-  `next/1` and answers `{ok, Records}`, `invalid` for a line that is no
-  record, or `overlong`. A read that gives no octet or more than it
+  recovery. The bonds are no file of the tree: `erx_bt_pair:bonds/0`
+  lists them from the records under `[svc, bluetooth, bonds]`, through
+  `erx_inspector`, which bounds and checks each record and gives at
+  most `bt_bonds_max` of them ([Bonds and the store](#bonds-and-the-store)). A read that gives no octet or more than it
   asked answers `{error, einval}`, and a file that ends inside a line
   `{error, truncated}`; the reader closes the file after either.
 
@@ -2709,7 +2714,7 @@ that never waits on a link:
    the link's `security` report. The registry maps `Conn` to
    the link, tells the services' handlers `connected` at level `open`
    and with no bond, as every link starts, keeps the address for
-   `/proc/bt` alone, and answers the table, the
+   `/svc/bluetooth` alone, and answers the table, the
    values the current handlers set and each served service's handler or
    `none`. It takes `join`, `set` and every change of a handler in one
    order, so every `set` and every `{handler, ...}` after what it
@@ -3480,7 +3485,7 @@ store unavailable, and calls `get`, one `bt_store_timeout_ms` over the
 wait and the call; a request that comes meanwhile waits for that read,
 within the store's bound of a read and a put:
 
-| `get` answers | The store | The bonds | The identity address | Reason at `/proc/bt` and in the log |
+| `get` answers | The store | The bonds | The identity address | Reason at `/svc/bluetooth` and in the log |
 | --- | --- | --- | --- | --- |
 | `{ok, Generation, none}` | `read`, empty | none | made now, kept by the first `put` | none |
 | `{ok, Generation, Blob}` that decodes | `read` | the blob's | the blob's | none |
@@ -3603,21 +3608,27 @@ what each handler allows each bond
 the phones of one another's users is not served by this
 ([Decisions](#decisions), 13).
 
-**`bonds`** is the control tree's list of what `forget` names. It reads
-as one line for each kept bond, in the order of their ids,
+**The bonds** are listed where `forget` is written, in the service's
+directory: `/svc/bluetooth/bonds` holds one directory for each kept
+bond, named by its id, whose `status` is the bond's record,
+`[svc, bluetooth, bonds, Id]` of the inspection schema: its id, its
+identity address and that address's type, and its level
+([Inspection](#inspection)). A window's `bonded` line carries the same
+four values after its first word,
 
 ```text
-BOND AA:BB:CC:DD:EE:FF TYPE LEVEL
+bonded BOND AA:BB:CC:DD:EE:FF TYPE LEVEL
 ```
 
-the record a window's `bonded` line carries after its first word,
-composed by the same function (`erx_bt_pair:format_bond/1`) from the state
-the store last read or confirmed. It holds no key, and nothing a peer
-chose but its identity address. While the store is `unknown` since its
-start a read answers `eio`, never an empty list, which would read as a
-machine with no bonds. It is what an app's list of paired phones reads;
-an administrator's session also finds the bonds at `/proc/bt`
-([Inspection](#inspection)).
+composed by `erx_bt_pair:format_bond/1` from the state the store last
+read or confirmed. A record holds no key, and nothing a peer chose but
+its identity address. While the store is `unknown` since its start the
+listing reads `unknown`, never an empty list, which would read as a
+machine with no bonds. The records are of the class `owner`: a session
+that holds the control tree, read-only or read-write, reads them, and
+so does the machine-wide scope. They are what an app's list of paired
+phones reads, and the tree itself serves no list
+([design-service-namespace.md](design-service-namespace.md#whose-words-a-file-holds)).
 
 A bonded link's subscriptions persist across connections, as GATT
 3.3.3.3 requires: a write of a Client Characteristic Configuration that
@@ -4040,11 +4051,11 @@ classes and arities.
 
 ### Inspection
 
-`/proc/bt` shows the controller (bring-up state, manufacturer, versions,
+`/svc/bluetooth` shows the controller (bring-up state, manufacturer, versions,
 the patch applied, the address it reports and the identity address),
 each connection (`Conn`'s number, the peer's address, the bond's id and
 identity when resolved, the level, the MTU, subscriptions), each bond
-(id, identity address, level; never a key), and the counters: framing errors, dropped
+(id, identity address and its type, level; never a key), and the counters: framing errors, dropped
 events and frames, refused PDUs, failed pairings by
 reason. A value the domain does not know, such as the version before the
 bring-up reached it, is `unknown`, never a guess. A controller whose row
@@ -4052,13 +4063,17 @@ names no patch runs its ROM, and its record has no `patch`, since there
 is none to name ([design-live.md](design-live.md#inspection-records)).
 
 * **Who serves it.** The Bluetooth domain's runtime, through its
-  inspection agent: the schema declares `path bt bt` with the mark
-  `served_by bt`, the configured domain's name, and the system domain's query worker asks the agent of
-  the domain's living incarnation
-  ([design-live.md](design-live.md#the-proc-tree), "A path a
-  configured domain serves"). The paths are `[bt]`, `[bt, connections,
-  Conn]` and `[bt, bonds, Id]`, every one `visible all`, so only the
-  whole machine's scope reads the addresses and the bonds. While the
+  inspection agent: the schema declares the paths under the service's
+  name, `svc bluetooth`, the reader's own runtime shows them in the
+  service's directory, and the system domain's query worker asks the
+  agent of the living incarnation of the service's server
+  ([design-live.md](design-live.md#the-proc-tree), "A service's
+  path"; [design-service-namespace.md](design-service-namespace.md)).
+  The paths are `[svc, bluetooth]`, `[svc, bluetooth, connections,
+  Conn]` and `[svc, bluetooth, bonds, Id]`. The controller's record
+  and the connections are `visible all`, so only the whole machine's
+  scope reads the addresses; the bonds are `visible owner`, read also
+  by a session that holds the control tree. While the
   domain restarts they read `{error, unavailable}`, and before its
   agent reports ready `unknown`. Text a peer supplied is a value of the
   record, escaped by whatever sink shows it.
@@ -4254,14 +4269,14 @@ and stops in the reverse order, the controller process first.
 | the registry's end, or the store's | `erx_bt_sup`, which shuts down at either | the domain, as the mint's end does: every facet, attachment and link | the domain service restarts the domain within its intensity; every handler stops at its facet's end, and its supervisor's restart attaches through the facet the new incarnation mints ([The client](#the-client)) |
 | the end of either mint, or of the window process | `erx_bt_top`; for the window process, `erx_bt_sup`, which shuts down at it | the domain: every facet and every grant of the control tree ends with its mint | the domain service restarts the domain within its intensity, and its mints mint every grant anew |
 | a handler that ends | the registry's monitor | the handler's attachment: its services' values return to the declared ones, the writes handed to it are left to the links' deadlines, and what phones sent under it reaches no one | the app's supervisor restarts the handler, which attaches again through `erx_gatt`'s retry and sets its values ([The client](#the-client)) |
-| the store answers `unavailable`, returns a blob that does not decode, refuses a `put` `stale` or leaves one unconfirmed, a backend call past `bt_store_timeout_ms` included | the store | the pairing; at start, the bonds: the domain runs without them and refuses pairing; the configuration write; `forget` | `/proc/bt` and the log say `store_unavailable`, `store_unreadable` or `store_stale`; the store is `unknown`; after an unconfirmed `put` a change reads first and fails unless the read succeeds; after a start's read that storage did not answer, the store reads again at each installation of a grant and paced, and the first answer ends the domain, whose restart reads it; `forget all` alone replaces a blob that does not decode or never reads ([Bonds and the store](#bonds-and-the-store)) |
+| the store answers `unavailable`, returns a blob that does not decode, refuses a `put` `stale` or leaves one unconfirmed, a backend call past `bt_store_timeout_ms` included | the store | the pairing; at start, the bonds: the domain runs without them and refuses pairing; the configuration write; `forget` | `/svc/bluetooth` and the log say `store_unavailable`, `store_unreadable` or `store_stale`; the store is `unknown`; after an unconfirmed `put` a change reads first and fails unless the read succeeds; after a start's read that storage did not answer, the store reads again at each installation of a grant and paced, and the first answer ends the domain, whose restart reads it; `forget all` alone replaces a blob that does not decode or never reads ([Bonds and the store](#bonds-and-the-store)) |
 | a broken line, its driver's start failed included | the line service | reads of `data`; with no driver, writes too | the controller group's restart writes `reset`, which starts the driver again |
 | a line tree or the host link ends, or line 153's owner | its line group's supervisor | for a service, that service alone: a tree's fids or the host link's session; for the owner, the group after it, on the Pi 4 the tree's fids and the host link's session | the service restarts once it has lived its hold, `uart_service_hold_ms`, within an intensity the holds never exhaust; the owner's end restarts the group, its owner first; the console, in no group, is untouched. The Bluetooth domain's `line` grant ended with the tree, and a grant of a system domain's service comes only in a facets answer, so `/dev/line` answers `eio` to the controller group's restarts until the domain ends at its intensity; the domain service restarts it, and its facets answer brings a grant of the new tree |
 | a power notification answered other than `ERX_OK` or `ERX_ETIMEDOUT` | `reset`'s answer, `eio` | the bring-up; the line, left broken with no driver, the holding one ended | the group's restart, once per `bt_controller_hold_ms` |
-| a power notification that times out | `reset`'s answer, `etimedout` | the bring-up; the line, left broken with no driver, the holding one ended | none: every later notification of the boot answers `ERX_ETIMEDOUT` at once, the VL805's included, so the core's final verdict `{line_reset_refused, etimedout}` ends the ladder; the group is not restarted, and `/proc/bt` and one log record show the verdict |
+| a power notification that times out | `reset`'s answer, `etimedout` | the bring-up; the line, left broken with no driver, the holding one ended | none: every later notification of the boot answers `ERX_ETIMEDOUT` at once, the VL805's included, so the core's final verdict `{line_reset_refused, etimedout}` ends the ladder; the group is not restarted, and `/svc/bluetooth` and one log record show the verdict |
 | a configuration write the store does not keep | the store, `unknown` or a `put` not `ok` | nothing: Unlikely Error, the configuration unchanged | the phone writes again |
-| the row's patch file missing, or not made only of complete Write RAM records ended by one Launch RAM | `erx_bt_patch:records/1`, as the controller process starts, before the line is touched | nothing: the core's final verdict `{patch_refused, File, Reason}` at its start | none: the image is wrong; the line is never touched, the group is not restarted, and `/proc/bt` and one log record name the file and the reason |
-| a controller reporting another manufacturer than the row's `patch_manufacturer` | the first identify's Read Local Version, asked again and answered alike | the bring-up, the core's final verdict `{patch_for_other_controller, Company}`, before any vendor command; a second answer that differs stops with `version_disagrees` and the group's restart retries | none: the manifest names a patch for another controller; the group is not restarted, and `/proc/bt` and one log record show the manufacturer |
+| the row's patch file missing, or not made only of complete Write RAM records ended by one Launch RAM | `erx_bt_patch:records/1`, as the controller process starts, before the line is touched | nothing: the core's final verdict `{patch_refused, File, Reason}` at its start | none: the image is wrong; the line is never touched, the group is not restarted, and `/svc/bluetooth` and one log record name the file and the reason |
+| a controller reporting another manufacturer than the row's `patch_manufacturer` | the first identify's Read Local Version, asked again and answered alike | the bring-up, the core's final verdict `{patch_for_other_controller, Company}`, before any vendor command; a second answer that differs stops with `version_disagrees` and the group's restart retries | none: the manifest names a patch for another controller; the group is not restarted, and `/svc/bluetooth` and one log record show the manufacturer |
 | a patch command answered with a status other than success, or not within the command deadline | the controller process, as any bring-up step | the controller group, with the record's number as the step | the group restarts; its `reset` power-cycles the controller, so no part of a half-loaded patch survives in its RAM |
 
 ## Refusals and error results
@@ -4279,7 +4294,7 @@ and stops in the reverse order, the controller process first.
 | the control tree's `ctl` | `einval` | any write but `forget BOND`, `BOND` 32 lower-case hexadecimal digits, or `forget all` |
 | | `eio` | `forget BOND` while the store stays `unknown`, or any `forget` whose `put` is unconfirmed |
 | | `enoent` | no bond has that id |
-| the control tree's `bonds` | `eio` | a read while the store is `unknown` since its start |
+| the bond records at `/svc/bluetooth/bonds` | a listing that reads `unknown` | while the store is `unknown` since its start |
 | | `eacces` | an open for writing |
 | any path of the control tree | `eacces` | a link the resolver would follow ([The Bluetooth domain](#the-bluetooth-domain)) |
 | | `erofs` | a write through an `ro` grant, refused by the grant before any callback ([design-files.md](design-files.md#invariants), F5) |
@@ -4379,8 +4394,8 @@ Each core's test is paired with the seeded faults it must catch.
 | a bond's id, in `erx_bt_state` and the store over a fake backend | a kept bond has an id of 32 hexadecimal digits, which the store's outcome to the window, `resolve/1` and the `kept` answer all give alike; two pairings from one address, the second after a `forget`, get different ids, and after `forget all` over a blob that does not decode the next bond's id is none the lost state held; with the random source replaced by one that repeats a kept bond's id once, the store draws again and keeps the new bond under a fresh id; a state round-trips its ids, and one in which two bonds share an id is refused | the id taken from the count of bonds kept (the bond after the loss gets the first bond's id); the id computed from the address (the second pairing gets the first id); the redraw dropped (two kept bonds share an id, which the next encode refuses); the decoder's check for a shared id dropped |
 | the registry's `connected`, over a core with one joined link | at the join the event's map holds `level` and `bond := none` and no other key; after the link's `{security, #{bond := B}}` it holds `B`; for a link whose address resolved and which has not encrypted it holds `none` | the join's address copied into the event (the map has an `address` key) |
 | the payload, in `erx_bt_adv:data/1` and the registry's core | the octets a handler gave are in the advertising data under its service's UUID or company, payloads in the order of their services' names; they leave at an empty `advertise` and at the handler's end; one past its maximum is `{error, too_long}`, one for a service that reserves none `{error, not_allowed}`, another caller's `{error, not_attached}`; for each row of the budget table in [Advertising](#advertising), the data built with a full payload equal Bumble's encoding of the same structures and take the octets the table gives; for every pair of declared maxima the manifest check admits, the data built with full payloads are at most 31 octets, and a 128-bit service that says `advertise` and reserves `data` is refused | the payload kept at the handler's end (a removed app's octets stay in the air); the manifest check fitting payloads at no length (a manifest whose maxima overflow packs, and the built data pass 31 octets); Service Data counted without its UUID (the listed-and-data row packs) |
-| the control tree, `erx_bt_fs_tree` with `erx_bt_pair` | `forget` with a kept id forgets that bond alone, with an id no bond has answers `enoent`, and with 31 digits, an upper-case digit or an address answers `einval`; `bonds` lists every kept bond, one line each, no line holding an octet run of any key, and answers `eio` while the store is unknown since its start; an open of `pair` for reading alone answers `eacces`, and a read-write open after it is answered; `parse/1` reads back every line `format/1` makes, and answers `invalid` for a line with a control byte or a passkey of five digits | `forget` matching a prefix of the id; `bonds` read as empty for an unknown store; the read-only open admitted (the open after it answers `ebusy`) |
-| one bond record, `erx_bt_pair` | for bonds of both address types and both levels, `parse_bond(format_bond(R))` is `R`, a `bonds` line and the rest of a `bonded` line made for one bond are the same octets, and `parse/1` of the `bonded` line gives `{bonded, R}` with the same `R` as `parse_bond/1` of the `bonds` line | the `bonded` line composed by its own code that drops the type (the round trip of a random identity fails) |
+| the control tree, `erx_bt_fs_tree` with `erx_bt_pair` | `forget` with a kept id forgets that bond alone, with an id no bond has answers `enoent`, and with 31 digits, an upper-case digit or an address answers `einval`; the tree lists `pair` and `ctl` alone, and the collector's bond records list every kept bond, none holding an octet run of any key, with the listing `unknown` while the store is unknown since its start; an open of `pair` for reading alone answers `eacces`, and a read-write open after it is answered; `parse/1` reads back every line `format/1` makes, and answers `invalid` for a line with a control byte or a passkey of five digits | `forget` matching a prefix of the id; the bond listing read as empty for an unknown store; the read-only open admitted (the open after it answers `ebusy`) |
+| one bond record, `erx_bt_pair` | for bonds of both address types and both levels, `parse_bond(format_bond(R))` is `R`, and `parse/1` of the `bonded` line gives `{bonded, R}` with the same `R`, whose values are those of the bond's record | the `bonded` line composed by its own code that drops the type (the round trip of a random identity fails) |
 | bounded reading, `erx_bt_pair:next/1` over a stub file | a stream of window lines yields the same terms whatever its split into reads, at every split point including inside a newline's neighbours and one octet per read; a line of exactly `bt_pair_line_max` octets is read whole; a stream of `bt_pair_line_max + 1` octets, or of 1 MiB, with no newline answers `overlong` after reads that asked each for no more than the bound less what the reader holds and were served no more than `bt_pair_line_max + 1` octets in all, and the stub sees no further read; a read of no octet or of more than it asked is refused; a `bonds` file of `bt_bonds_max + 1` records is refused | the buffer bound checked only at a newline (the stub serves 1 MiB with no newline and `next/1` takes it all); a read count of the remaining file size rather than the bound |
 | both mints before readiness, `erx_bt_top` started from the boot script against a stub `erx_facet` | both `ble` and `bluetooth` are provided before the start returns; a mint request for `bluetooth` sent before the stack starts is answered once `erx_bt_fs` has started, with a grant that serves `bonds`; killing `erx_bt_fs` ends `erx_bt_top` | the tree's mint started under `erx_bt_sup` (the provide is refused after the report); the mount run before the acknowledgement (the boot script's start waits on a stack that starts only after readiness, and the start times out); `erx_bt_fs` not significant (it restarts and the grant answers from a dead pid) |
 | the control tree's links, through a grant of the `svc` interface mounted in a test namespace, its server a stub that serves `ctl` as a link to a file of that namespace | a write to `/svc/bluetooth/ctl` answers `eacces` and the file is unchanged | the stub's service declared of the `files` interface (the write lands in the file) |
@@ -4593,14 +4608,14 @@ flow to the holding start: the controller then boots in download mode,
 answers `HCI_Reset` and not Read Local Version, and the bring-up stops at
 its identify step at the command deadline, which shows the reset's order
 is what the passing run rests on. The Pi 4 loads its patch at every
-bring-up: `/proc/bt` shows the versions identify read after the patch
+bring-up: `/svc/bluetooth` shows the versions identify read after the patch
 beside the ROM's, the LMP subversion after it being the one probe B-P5
 recorded rather than the ROM's `0x6119`, and a `reset` written mid-way
 through the patch download is also followed by a bring-up that reaches
 advertising. Its seeded failures are two rows: one whose
 `patch_manufacturer` is another company's, which stops the bring-up at
 its first identify, asked again, with `patch_for_other_controller` before `0xFC2E` is
-sent, and one with no `patch`, whose `/proc/bt` shows the ROM's
+sent, and one with no `patch`, whose `/svc/bluetooth` shows the ROM's
 subversion and no reading after a patch; together they show the passing
 reading comes from the patch step. The board probes precede the first
 of these ([Board probes](#board-probes)).
@@ -4964,7 +4979,7 @@ list ([todo-performance.md](todo-performance.md)):
    decision 5.
 9. **Decided: only Erlang code uses Bluetooth.** The interface is the
    declarations, the `ble` facet with its Erlang client, the control
-   tree and `/proc/bt` ([The interface](#the-interface)). No route for
+   tree and the records beside it at `/svc/bluetooth` ([The interface](#the-interface)). No route for
    native programs is designed, and its absence shapes nothing above: a
    program holds no facet, so a route would be requests of the program
    protocol with a generated C client, or a file tree for stream-shaped
@@ -4982,7 +4997,7 @@ list ([todo-performance.md](todo-performance.md)):
     `/svc/bluetooth`.** Every service's control tree, an app's, a
     configured domain's or the system domain's, is at `/svc/NAME`
     ([design-app-trees.md](design-app-trees.md)), and the Bluetooth domain's is no exception: its
-    `pair`, `bonds` and `ctl` are a tree of the interface `svc`, whose
+    `pair` and `ctl` are a tree of the interface `svc`, whose
     row gives the one property the tree needs from its interface, that
     no link in it is followed ([The Bluetooth domain](#the-bluetooth-domain)).
     A tree of its own at `/bluetooth` would add a name at `/` and an

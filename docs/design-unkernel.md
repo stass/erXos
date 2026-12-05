@@ -710,7 +710,7 @@ together, an estimate the QEMU cells replace with measurements:
 | Raspberry Pi 4, 4 GB, all of it in use | about 3.2 GiB: 4 GB less the GPU's 76 MiB, Fiasco's reserve (238 MiB in the trial's record) and the system's sum (about 500 MiB), an estimate | one kernel at a time for certain; both only if the measured walls total under `users` |
 
 A start that `users` cannot hold is refused with `no_memory`, and
-`/proc/svc` says so ([design-app-model.md](design-app-model.md#slices)).
+`/svc/start` says so ([design-app-model.md](design-app-model.md#slices)).
 
 **CPU.** App sessions take the `session` share. On the development
 manifests its CPU set is every CPU of the board, so ERTS's

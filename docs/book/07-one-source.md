@@ -590,7 +590,10 @@ needs a declaration, and the declaration must point at a design.
 What the system observes about itself goes the same way.
 `abi/inspection.txt` declares each value `/proc` and the inspector can
 show: its type and unit, who may report it, who may see it, and where
-it is shown. The shell, the host tool and `/proc` therefore give each
+it is shown: a service's state in that service's own directory under
+`/svc`, beside its commands, and the machine's at `/proc`
+([design-service-namespace.md](../design-service-namespace.md)).
+The shell, the host tool and the files therefore give each
 field the same name, order and unit label. A field that is not
 declared cannot be shown ([design-generation.md, Inspection and
 diagnostics](../design-generation.md#inspection-and-diagnostics)).

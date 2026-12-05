@@ -13,7 +13,9 @@
 > decoders and the TRB descriptor form. Built as pure code with host
 > tests: the check of the Pi 4's header map. Built: the root's setting
 > of the Pi 4's on-board pins at boot. Built: the service that sets the processor's
-> clock, which holds each clock at its sustained level, and `/proc/cpufreq`.
+> clock, which holds each clock at its sustained level, and its record,
+> shown at `/proc/cpufreq`. Designed: the record's place beside the
+> service's `ctl`, at `/svc/cpufreq/clocks`.
 > Designed: the clock's readings, its caps, `/svc/cpufreq/ctl`, MSI delivery, virtio
 > over PCIe, the SD controller's ADMA2 form, the device NIF's FIFO
 > runs and its posting of many buffers in one call, the pin driver, which
@@ -911,12 +913,12 @@ deeply an idle processor sleeps within a wake limit.
 The firmware may lower the clock by itself when the chip is hot or the
 supply is weak. In the design the service keeps three values apart:
 what it asked for, what the firmware said it set, and the measured rate
-among the readings. It shows them at `/proc/cpufreq`, and it sets the
+among the readings. It shows them at `/svc/cpufreq/clocks`, and it sets the
 level again only when the firmware lost the setting and reports no
 limit of its own. Root limits a clock by writing one line to
 `/svc/cpufreq/ctl`. The service, which holds its own floor at the sustained level, its rows and
-`/proc/cpufreq` are built and measured on the Pi 4; the readings, the caps and
-`/svc/cpufreq/ctl` are designed.
+the clocks' record, at `/proc/cpufreq`, are built and measured on the Pi 4; the readings, the caps,
+`/svc/cpufreq/ctl` and the record's place beside it are designed.
 
 ## 15.9 What fails, and what it reaches
 

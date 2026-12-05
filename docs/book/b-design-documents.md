@@ -135,7 +135,7 @@ gives the question the document settles.
 | [design-pinctrl.md](../design-pinctrl.md) | Pin control: a board's pin table, the pin driver, named pin states and plain GPIO |
 | [design-rp1.md](../design-rp1.md) | RP1, the Raspberry Pi 5's I/O controller: its parts, interrupts, Ethernet and USB hosts |
 | [design-board-sensors.md](../design-board-sensors.md) | The Raspberry Pi 4's firmware readings and `/proc/sensors` |
-| [design-frequency.md](../design-frequency.md) | CPU frequency and power: CPU clocks and their levels, floors, caps and wake limits, the cheapest level that is fast enough, idle states, the `pace` facet, power caps and energy allowances, `/proc/cpufreq` and the operator's limit |
+| [design-frequency.md](../design-frequency.md) | CPU frequency and power: CPU clocks and their levels, floors, caps and wake limits, the cheapest level that is fast enough, idle states, the `pace` facet, power caps and energy allowances, `/svc/cpufreq/clocks` and the operator's limit |
 | [design-network-stack.md](../design-network-stack.md) | The TCP/IP stack, FreeBSD's behavior in Erlang, and its fast path |
 | [design-time.md](../design-time.md) | Network time and the clock service |
 | [design-wifi.md](../design-wifi.md) | WiFi on the Raspberry Pi 4's CYW43455 |
@@ -158,6 +158,7 @@ gives the question the document settles.
 | [design-apps.md](../design-apps.md) | Apps as principals, the start table and `service` |
 | [design-packaging.md](../design-packaging.md) | Packages: one file per app, admission, install and update at run time, the SDK |
 | [design-app-trees.md](../design-app-trees.md) | Every service's own tree at `/svc/NAME` |
+| [design-service-namespace.md](../design-service-namespace.md) | Where a service's state is read and its commands go: both in `/svc/NAME`, with `/proc` the machine's |
 | [design-unkernel.md](../design-unkernel.md) | The unkernel example: Linux and FreeBSD compiled to WebAssembly, run in apps' sessions |
 | [design-generation.md](../design-generation.md) | Generated bindings, inspection, catalogs, test scaffolding, and the hardware and terminal sources |
 | [design-abi.md](../design-abi.md) | The declaration grammar, layouts, bounded readers and numeric assignments |
@@ -286,7 +287,7 @@ read next" names.
 | [11](11-security.md) | design.md (Security); design-fiasco.md (security on Fiasco, rights); design-domains.md; design-files.md; design-time.md (who may set it); design-system.md (the vault); design-live.md (escape rules) |
 | [12](12-memory.md) | design-fiasco.md (memory and budgets); design-system.md |
 | [13](13-native-programs.md) | design-programs.md; design-pipes.md; design-shell.md; design-fiasco.md (vCPU upcalls on Fiasco) |
-| [14](14-files.md) | design-files.md; design-tmp.md; design-app-trees.md; design-live.md (`/proc`) |
+| [14](14-files.md) | design-files.md; design-tmp.md; design-app-trees.md; design-service-namespace.md; design-live.md (`/proc`) |
 | [15](15-devices.md) | design-system.md (devices and drivers); design-runtime.md (the device NIF); design-device-dma.md; design-device-tree.md; design-shared-devices.md; design-pcie.md; design-usb.md; design-header-io.md; design-board-sensors.md; design-frequency.md |
 | [16](16-storage.md) | design-storage.md; design-drives.md; design-f2fs.md; design-platforms.md; design-fiasco.md (the end path); research-fs-caching.md |
 | [17](17-network.md) | design-network-stack.md; design-time.md |

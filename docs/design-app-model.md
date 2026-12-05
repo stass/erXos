@@ -830,7 +830,7 @@ stage 2 the manifests reserve no SSH wall, and the reservation's test
 runs from that stage.
 
 A start that `users` cannot hold is refused with `no_memory`, and the
-row's reason at `/proc/apps` says so. Nothing else is promised to a
+row's reason at `/svc/start` says so. Nothing else is promised to a
 domain that is not running, so the apps that are installed and the
 people who could log in elsewhere cost nothing.
 
@@ -1015,7 +1015,7 @@ file of the data partition widens (AM1, AM4).
 | `erx-app pack` of a script | refused by the packer, naming the file: an app is an executable or OTP applications |
 | a package whose needs pass the offer, or whose signer is not trusted | the copy's close fails with admission's or the file check's reason ([design-packaging.md](design-packaging.md#admission)) |
 | a `deny` of a service the app does not request, a `memory` below the least, an unknown field | the line is skipped and reported |
-| a start that `users` cannot hold | `no_memory`, shown at `/proc/apps` |
+| a start that `users` cannot hold | `no_memory`, shown at `/svc/start` |
 | a manifest that states a derived value, an `app` row without its package, a facet row granted to an app the image does not hold, `rw` with `exec` outside a marked home | the build refuses the image, naming the row |
 
 ## Security

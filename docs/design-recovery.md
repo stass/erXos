@@ -815,7 +815,7 @@ The gaps between the code and this model, by stack:
   Version answers that agree, is the core's `{unusable, Why}`: the
   controller process lives on, takes every later input without an
   action, logs the verdict once and shows it as `verdict` in its facts
-  for `/proc/bt`, so the group is not restarted for it
+  for `/svc/bluetooth`, so the group is not restarted for it
   (`erx_bt_hci_core.erl`, `erx_bt_hci.erl`). Missing: the `line_silent`
   relay and its QEMU cell; and the cases' checks of the rung in the
   inspection record, its log line and the clients reattached.

@@ -525,7 +525,7 @@ the packages are well formed**, beside those of
    template that holds a writable `start`
    ([design-system.md](design-system.md#the-manifest));
    when it names `inspect`, the scope `erx_domain_core:inspect_scope/4`
-   gives an app principal is its own, with no machine tree, never `all`,
+   gives an app principal is its own, covering no service, never `all`,
    which would show an app the other apps' domains;
 2. wherever properties 4, 5, 17, 18 and 20 count a principal or a session
    template's rows, the app template counts as `max` principals with a
@@ -1219,7 +1219,7 @@ third from the package the entry was registered from:
   facets answer: the place of the package's file, `{Facet, Names}`, the
   facet whose grant holds it and its names below that facet's tree
   (`{packages, [NAME.app]}`, at the root of the `packages` grant, or, for
-  a package of the image, `{system, [apps, NAME.app]}` on the `system`
+  a package of the image, `{system, [svc, start, rows, NAME.app]}` on the `system`
   grant; neither service has a mount point in the
   session's namespace, and what the session reaches through either
   grant, by `erx:cap/1` or by any entry its code puts in its table, is
@@ -2075,7 +2075,7 @@ promises compatibility, nothing below owes anything to its earlier forms,
 so a package built against an earlier SDK whose Erlang calls changed is
 admitted and fails when it runs: its session ends with the reason (an
 `undef`, the widget validator's refusal), its row goes down within its
-intensity, and `/proc/svc` shows why. A release that promises
+intensity, and `/svc/start` shows why. A release that promises
 compatibility gives the public Erlang surface a version of its own in the
 header.
 
@@ -2253,7 +2253,7 @@ the package `/apps/NAME.app` shows, and `[packages, Name, shadowed]` the
 same fields, with `state` `shadowed`, of the installed package of the
 name that an image package shadows, listed in `/apps` as `.NAME.app`,
 so each path names one package. An
-app's start row, with whether it is enabled, is at `[svc, Name]` and
+app's start row, with whether it is enabled, is at `[svc, start, rows, Name]` and
 its sessions at `[domains, Id]`, as any row's and any session's.
 
 **Manifest rows**: `apps`, as in [The `apps` row](#the-apps-row);
@@ -2388,8 +2388,8 @@ it no longer offers with `{gatt_not_offered, S}`; its data stays.
 | --- | --- | --- |
 | a file fails the file check: its size, header, length, name or signer, or its hash differs from its `package` row | `erx_pkg_header:check_file/2`, the package process | a copy's close answers its errno and nothing is published, and an installed package of the name goes on running; a package found on the medium is `refused` with the reason at `/proc/packages`; an image package refused at boot leaves its row out of the table |
 | admission refuses | `erx_app_admit:admit/4` | as above, with the reason |
-| an app's session does not fit what is left of the `apps` budget | the kernel's carve, through the domain library | the start answers `no_memory` naming the `apps` budget; the keeper counts an end, and the row goes down past its intensity, with the reason at `/proc/svc` |
-| a block of the image fails its hash | `erx_verity` in the reading session | the read answers `eio` with a log line naming the image and block; in the app's session the code load or file read fails, the session ends, and the row counts an end, with the reason at `/proc/svc`; at a mount of a package the `ls` or `cat` fails |
+| an app's session does not fit what is left of the `apps` budget | the kernel's carve, through the domain library | the start answers `no_memory` naming the `apps` budget; the keeper counts an end, and the row goes down past its intensity, with the reason at `/svc/start` |
+| a block of the image fails its hash | `erx_verity` in the reading session | the read answers `eio` with a log line naming the image and block; in the app's session the code load or file read fails, the session ends, and the row counts an end, with the reason at `/svc/start`; at a mount of a package the `ls` or `cat` fails |
 | a header changed on the medium after the file check | the `apps` tree's hash check | reads of the header answer `eio`, so a `mount` of it is refused; the app's own session holds the layout from the record and fails at its first block |
 | the image does not mount | `erx_app`, the shell's `mount` | the app's session ends at its start with the reader's reason; `mount` answers the reader's refusal and changes no namespace |
 | an inode of a layout the reader lacks, compressed or chunked | `erx_erofs` in the reading session | that file answers `enotsup` where it is reached; in the app's session as any failed load or read |
@@ -2404,7 +2404,7 @@ it no longer offers with `{gatt_not_offered, S}`; its data stays.
 | no free entry | admission | `apps_full`, until a reboot frees the entries of removed apps |
 | `max` installed packages, admitted, refused or shadowed, and a copy of a new name | the package process, at the close | `enospc`, until a package is removed |
 
-Every state above is an attribute at `/proc/packages` or `/proc/svc`,
+Every state above is an attribute at `/proc/packages` or `/svc/start`,
 or an errno and a log line naming the package and the reason. Nothing is
 shown as admitted that the package process did not admit.
 
@@ -2887,7 +2887,7 @@ this is not on the list.
 | Risk | Likelihood | Impact | Mitigation |
 | --- | --- | --- | --- |
 | the build counts `max` apps each holding every service, so a large `max` with a display in `services` reserves the display's memory for pixel areas few apps use | medium | a display domain sized larger than its use | the builder sizes `max` to what the machine expects |
-| installed apps together want more than the `apps` budget | medium | the last one started is refused `no_memory` and its row goes down | the builder sizes `memory`; `room` at `/proc/packages` and the row's reason at `/proc/svc` show it |
+| installed apps together want more than the `apps` budget | medium | the last one started is refused `no_memory` and its row goes down | the builder sizes `memory`; `room` at `/proc/packages` and the row's reason at `/svc/start` show it |
 | a full-window frame through `/dev/draw` is too slow for a game | medium | a game such as the Doom demo runs below its frame rate | the watch-list measurement; a faster path is a design change of the display's, if needed |
 | the app's code reads slowly through the file protocol and the hash check | medium | slow app starts | `tools/erx bench app-start`; the shared code design maps prepared code later ([design-shared-code.md](design-shared-code.md)) |
 | a mount of a package of `/apps` reads each block through the `apps` tree and the storage domain | medium | a slow `ls -R` or `cat` of a large package | the watch-list measurement; looking inside a package is rare and reads no app's hot path |

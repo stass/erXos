@@ -14,14 +14,16 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Stopgap replacements
 
-* [Medium] live and apps, the start table's tree in an inspect facet's scope
+* [Medium] live and apps, the services a scope covers
   ([design-live.md](design-live.md#the-inspect-service),
-  [design-apps.md](design-apps.md#interfaces)): `erx_domain_core:inspect_scope/3` becomes
-  `inspect_scope/4`, taking whether a facet row grants the grantee `start`, and a scoped facet becomes
-  `{principal, P, Trees}` with `Trees` `[apps]` for a session template that holds `start`; the inspector's
-  resolver answers `[apps]` and `[apps, Name]` to such a facet and nothing more, so `service NAME status`,
-  `service -e` and `service -c`'s row names work in a release build's administrator session; with the host
-  test of `inspect_scope/4` and the release-build QEMU case of design-live.md's tests.
+  [design-service-namespace.md](design-service-namespace.md#who-reads-it)):
+  `erx_domain_core:inspect_scope/3` becomes `inspect_scope/4`, taking the services of interface `svc` that the
+  manifest's facet rows grant the grantee's template, and a scoped facet becomes `{principal, P, Services}`; the
+  inspector gives a path under `[svc, NAME]` the owner `{service, NAME}` and answers its `owner` attributes to
+  a facet whose services hold NAME, so `service NAME status`, `service -e` and `service -c`'s row names
+  work in a release build's administrator session, which holds `start`; with the host test of
+  `inspect_scope/4` and the release-build QEMU case of design-live.md's tests. It is step 2 of the
+  services item of [todo-apps.md](todo-apps.md#major-initiatives).
 * [Low] log, `kernel/core/log.c`: a task that logs past the rate with `erx_debug_log` and then exits loses the dropped count, which only
   the next admitted record shows, so its log can read as whole when it is partial.
 * [Medium] log facet, `abi/services/log.txt`, the manifests, `erx_log_h` and `erlang/apps/erx/src/erx_syslog.erl`: the service serves `{write, Grantee, Records}`, the domain service mints `erx_log_facet` for `log`, and the manifests declare the `log` service, served by the system domain, but no facet row grants it yet, so other domains' proxies still write each record into the kernel ring ([design-log.md](design-log.md#writing)). Land together: the manifest rows; a floor limit in `log.txt` that a row's `max_request` holds one `write` of `log_write_max` records of `log_write_text_max` bytes, checked as `inspect_max_frame_min` is (a row below it drops legal writes unanswered); the proxy's `write`; and the grantee's principal and name from the domain service, which `erx_syslog` shows as `unknown` until then. The floor follows the proxy's batch, at most 16 KiB of text plus its encoding (design-log.md, "The proxy"), not `log_write_max` full records; design-log.md's default `max_request` of 16 KiB is that text alone and must grow by the encoding's overhead.

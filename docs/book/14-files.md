@@ -50,7 +50,8 @@ but this one was exported to this domain alone, and pid and export
 together act as a capability: a path is their visible face. Every file server speaks one protocol, 9P2000.L, and an
 Erlang file server is a callback module of one behaviour, `erx_fs`.
 The same idea serves state and control: `/proc` for what the system
-observes, and a tree an app serves for what it says.
+observes of the machine, and one directory a service, `/svc/NAME`, for
+its state and its commands.
 
 Section 14.1 covers the namespace and path resolution; 14.2 the
 protocol, the grant and the behaviour; 14.3 what a native program
@@ -600,7 +601,9 @@ has one of three homes.
 
 * **What the system sees**, such as a domain's processes or a CPU's
   load, is a path of the inspector, declared in `abi/inspection.txt`
-  and shown at `/proc`
+  and shown at `/proc`, or, where it is the state of a system service,
+  in that service's directory under `/svc`
+  ([design-service-namespace.md](../design-service-namespace.md))
   ([chapter 7](07-one-source.md#78-declared-services-and-inspection-paths)).
 * **What an app says about itself, and the commands it takes**, live
   in a file tree the app serves: a `status` file to read and a `ctl`
@@ -659,7 +662,7 @@ designed and not built.
 
 ### 14.5.2 A service's own tree: `/svc/NAME`
 
-`/proc` knows that the ntpd app is running, because the start service
+The system knows that the ntpd app is running, because the start service
 recorded it. It does not know which server ntpd last heard from: only
 ntpd knows that. Where does ntpd say it?
 
@@ -687,12 +690,12 @@ back, so a refusal's reason goes to the app's log
 ([design-app-trees.md, Commanding: `ctl`](../design-app-trees.md#commanding-ctl)).
 
 Figure 14.3 shows how `service ntpd status` reads both homes: the run
-state from `/proc/svc/ntpd`, then ntpd's own words from
+state from `/svc/start/rows/ntpd`, then ntpd's own words from
 `/svc/ntpd/status`.
 
 ```mermaid
 flowchart LR
-  U[service ntpd status, in root's session] --> P["/proc/svc/ntpd"]
+  U[service ntpd status, in root's session] --> P["/svc/start/rows/ntpd"]
   U --> S["/svc/ntpd/status"]
   P --> I[inspector: the start table's record]
   S --> F[svc facet of root's session]
@@ -719,7 +722,14 @@ A holder cannot pass a tree on to another domain, so those grants are
 all its holders
 ([design-app-trees.md, Granting](../design-app-trees.md#granting)).
 So one question finds a `ctl`: a device's is under `/dev`, any other
-service's under `/svc/NAME`. No link in a tree of the `svc` interface is
+service's under `/svc/NAME`. The state the system reports of a system
+service is designed to appear in the same directory: the inspector's
+records of the service, shown by the reader's own runtime as `status`
+and the directories beside it, so a write to `/svc/cpufreq/ctl` is read
+back at `/svc/cpufreq/clocks/arm/status`, a session that may not
+command a service still reads it, and `/proc` keeps the machine's
+([design-service-namespace.md](../design-service-namespace.md)). The
+built system shows those records at `/proc`. No link in a tree of the `svc` interface is
 followed, so a tree cannot point a reader at another's. The system
 domain holds no `svc` facet; it mounts its own `start` and `machine`
 trees at the same paths, each entry keeping the interface the domain's

@@ -388,11 +388,11 @@ adding attributes keeps it.
 | `[devices, Name, trace]` | a snapshot of the device's register accesses among the 256 newest of its domain's access trace, oldest first, each with its sequence number, register and element, read or write, width, value and whether its completion was recorded, a read's value `unknown` without it; in scope `all` alone; `unsupported` in a release build and for a device of a domain without a crash area ([design-runtime.md](design-runtime.md#the-device-access-trace)) | runtime of the driver's domain, at the device service's request |
 | `[devices, Name, line]` | for a device the line service drives ([design-bluetooth.md](design-bluetooth.md#inspection)), its line: bytes received and sent, breaks, resets, each counted since `since`, the monotonic time in seconds at which the line's process started, as the clock's `record_since` is; `breaks` `unsupported` on a line that has none, as virtio's console | service, kept by the line's process |
 | `[devices, Name, usb]` and below | for a device of role `usb`, an xHCI controller: the controller, its ports, the devices on them, their functions and a mass-storage function's units ([design-usb.md](design-usb.md#inspection)); the holder's domain id (service, from the device service's and domain service's tables) | runtime of the driver's domain, its current incarnation asked |
-| `[bt]` | the Bluetooth controller: bring-up state, manufacturer, versions, the patch applied, the address it reports and the identity address; the domain's counters of framing errors, dropped events and frames, refused PDUs, and failed pairings by reason, and the process that keeps those counters, which names the incarnation that counted them ([design-bluetooth.md](design-bluetooth.md#inspection)) | runtime, of the Bluetooth domain, which serves the path |
-| `[wifi]` | the WiFi chip: id, revision, the firmware's and the CLM's texts, `cap`, `mfp`, the country, the radio and why it is down; and, machine-wide alone, the address, a per-device identifier, and its source, and the chip process's counts by reason and that process, which names the incarnation that counted them ([design-wifi.md](design-wifi.md#control-and-inspection)) | runtime, of the WiFi domain, which serves the path |
-| `[bt, connections]`, `[bt, connections, Conn]` | a connection, `Conn` its number: the peer's address, the bond's id and identity when resolved, the level, the MTU, subscriptions | runtime, of the Bluetooth domain |
-| `[bt, bonds]`, `[bt, bonds, Id]` | a bond: id, identity address, level; never a key | runtime, of the Bluetooth domain |
-| `[cpufreq]`, `[cpufreq, Clock]` | a CPU clock, `Clock` its name: its CPUs, its levels and the sustained one, the highest floor, the lowest cap and the shortest wake limit held on it, the range asked of the platform, the range the platform says is in force, the level and the rate it reports the CPUs running at, whether it holds the clock down and, on a clock that follows the load, its busiest CPU's load; empty on a machine with no clock erXos sets ([design-frequency.md](design-frequency.md#the-inspection-record)) | service, from the CPU frequency service |
+| `[svc, bluetooth]` | the Bluetooth controller: bring-up state, manufacturer, versions, the patch applied, the address it reports and the identity address; the domain's counters of framing errors, dropped events and frames, refused PDUs, and failed pairings by reason, and the process that keeps those counters, which names the incarnation that counted them ([design-bluetooth.md](design-bluetooth.md#inspection)) | runtime, of the Bluetooth domain, which serves the path |
+| `[svc, wifi]` | the WiFi chip: id, revision, the firmware's and the CLM's texts, `cap`, `mfp`, the country, the radio and why it is down; and, machine-wide alone, the address, a per-device identifier, and its source, and the chip process's counts by reason and that process, which names the incarnation that counted them ([design-wifi.md](design-wifi.md#control-and-inspection)) | runtime, of the WiFi domain, which serves the path |
+| `[svc, bluetooth, connections]`, `[svc, bluetooth, connections, Conn]` | a connection, `Conn` its number: the peer's address, the bond's id and identity when resolved, the level, the MTU, subscriptions | runtime, of the Bluetooth domain |
+| `[svc, bluetooth, bonds]`, `[svc, bluetooth, bonds, Id]` | a bond: id, identity address and its type, level; never a key | runtime, of the Bluetooth domain |
+| `[svc, cpufreq, clocks]`, `[svc, cpufreq, clocks, Clock]` | a CPU clock, `Clock` its name: its CPUs, its levels and the sustained one, the highest floor, the lowest cap and the shortest wake limit held on it, the range asked of the platform, the range the platform says is in force, the level and the rate it reports the CPUs running at, whether it holds the clock down and, on a clock that follows the load, its busiest CPU's load; empty on a machine with no clock erXos sets ([design-frequency.md](design-frequency.md#the-inspection-record)) | service, from the CPU frequency service |
 | `[budgets]`, `[budgets, Id]` | budget: kind (wall or elastic), guarantee, cap, used, carved, lent, pinned and threshold, the watch's threshold, as the kernel reports them; from them the inspector derives and shows spending (`used + carved + lent`), borrowing (spending above the guarantee, else 0), room (cap less spending, saturating at 0), deficit (spending above the cap after a shrink, else 0) and what a destroy would give back to the parent (`guarantee + borrowing - pinned`, exact, since a pin counts the record pages it keeps when it is made), never an unsigned difference that could wrap, with a test for a budget whose spending stands above its cap; a dead budget is not shown, since the kernel refuses every capability to it from its close, and what it still holds is in its nearest live ancestor's `used` and `pinned` ([design-kernel.md](design-kernel.md#budgets)); the funded domain (service) | kernel; the funded domain, service |
 | `[kernel, trace]`, `[kernel, log]` | trace records and log lines | kernel |
 | `[kernel, crash]` | the crash record of the machine's last end, read from the region that survives a warm reset where the platform keeps one, with its form: in a release build the brief form, the cause, program counter, fault address, build, boot value and its slot, uptime and time since the last pet, each CPU's stop state, and for a kernel panic the message and the panicking CPU's registers and backtrace ([design-debugger.md](design-debugger.md#the-records-cpu-entries)), and nothing else; in a development build the full form, with the registers, the backtrace and the kernel's final lines ([design-kernel.md](design-kernel.md#the-root-task)); `unsupported` where it has none. Only a call that presents the system-shell facet reaches it, whatever its inspect facet's scope, and the console lends that facet only to the system shell it starts ([The console](#the-console)); any other caller gets `{error, scope}`, and the console shows nothing of it before a login ([design-system.md](design-system.md#the-crash-record)) | kernel |
@@ -2018,16 +2018,22 @@ it lies, and every other path names its domain or belongs to the machine.
 A scoped facet reaches only the paths its domains own and the machine's
 `visible any` attributes: listings contain only its domains, `[]` and
 `[cpus, N]` show only the machine attributes the schema marks `visible
-any`, `[cpus]` lists the CPUs, `[time]` shows the clock's record,
-`[cpufreq]` lists the CPU clocks, `[cpufreq, Clock]` shows a clock's
-record and `[wifi]` shows the WiFi chip's and radio's `visible any`
-attributes, and every other machine-wide path
+any`, `[cpus]` lists the CPUs and `[time]` shows the clock's record,
+and every other machine-wide path
 (`[groups, ...]`, `[budgets, ...]`, `[devices, ...]`, `[kernel, ...]`)
 answers `{error, scope}`; a domain's own group and budget are under its
-path. The one machine tree a grant adds is the start table's: a scoped
-facet whose grantee is a session template that holds the start
-service's tree, `start`, also reaches `[svc]` and every `[svc, Name]`,
-so whoever may command the start table, and edit `/etc/start.conf`,
+path. A service's paths, those under `[svc, NAME]`, are owned by the
+service and reached by their own marks, with no list of them here: a
+path with no `visible` mark by every facet, which reads its `visible
+any` attributes, as `[svc, wifi]` shows the WiFi chip's and radio's
+and `[svc, cpufreq, clocks, Clock]` a clock's record; and a path or
+an attribute marked `owner` by a facet whose scope covers the
+service, which is one whose grantee's session template holds the
+service's tree
+([design-service-namespace.md](design-service-namespace.md#who-reads-it)).
+So a scoped facet whose grantee holds the start service's tree,
+`start`, reaches `[svc, start]` and every `[svc, start, rows, Name]`:
+whoever may command the start table, and edit `/etc/start.conf`,
 reads the table's applied state, its last read's problems and its
 rows' names, which `service status`, `service -e` and `service -c`
 need ([design-apps.md](design-apps.md#interfaces)). It reaches nothing
@@ -2054,7 +2060,7 @@ and step, so that every session can tell whether its wall time is real
 sent the sample and the server it came from, `source` and `server`,
 are facts of another domain and stay `visible all`, as a CPU's running
 thread, interrupts and throttled groups do. A CPU clock's record,
-`[cpufreq, Clock]`, is `visible any` whole, so that the session that
+`[svc, cpufreq, clocks, Clock]`, is `visible any` whole, so that the session that
 limits a clock reads there what its limit did. It tells every session
 more than a program learns by timing itself: the board's levels, the
 bounds in force though not their holders, what the platform
@@ -2134,7 +2140,7 @@ wants sessions without it leaves the row out. They grant it to no
 configured domain: a configured service's principal is commonly the
 `system` principal, which the configured domains share
 ([design-system.md](design-system.md#identifiers)), so its `{principal, P,
-Trees}` would reach far beyond the service, and a manifest grants it to one
+Services}` would reach far beyond the service, and a manifest grants it to one
 only for a need of that domain's own. The web domain holds none; its views read through
 the session's ([design-web.md](design-web.md#overview)). The process
 that serves `inspect` in the system domain, the one every inspect facet
@@ -2149,14 +2155,16 @@ a configured domain's alike
 "Facets of the system domain's services"), with the scope
 that one pure function, `erx_domain_core:inspect_scope/4`, gives for the
 grantee's principal, the manifest's system-shell principals, its
-development flag and whether a facet row grants the grantee `start`:
+development flag and the services of interface `svc` that the
+manifest's facet rows grant the grantee's template:
 `all` for a system-shell principal (`root` in a development build) in
-a development build, and otherwise `{principal, P, Trees}`, the
-principal's domains and the machine trees `Trees`, `[svc]` for a
-session template that holds `start` and none otherwise, and with the grantee's principal itself, which a
+a development build, and otherwise `{principal, P, Services}`, the
+principal's domains and the services whose trees its template holds,
+which the scope covers
+([design-service-namespace.md](design-service-namespace.md#the-scope)), and with the grantee's principal itself, which a
 facet of scope `all` would otherwise not carry. Both are parameters the
 domain service computes at the mint ([design-system.md](design-system.md#facets-a-configured-domain-serves),
-"Parameters the domain service computes at the mint"). The inspector resolves `{principal, P, Trees}` at each
+"Parameters the domain service computes at the mint"). The inspector resolves `{principal, P, Services}` at each
 query from the domain service's records, its death records included,
 so a domain the principal starts later is in scope from its start and
 one that ended stays in scope while its record is kept, and a path of a
@@ -2341,9 +2349,9 @@ programs and pipes, the inspector asks that domain's inspection agent:
   `[processes, Pid]` and every path the schema declares below it, such
   as `[processes, Pid, source]`, for a `Pid` whose domain is its own,
   and the listing `{entries, [processes]}` with its own processes only,
-  and a path its configured domain serves
-  ([What a runtime reports](#the-proc-tree)), whose declaration names
-  its own domain's name, its node's name before the `@`,
+  and a path of a service its domain serves, `[svc, NAME | _]` for a
+  NAME its own declaration names (`erx_serves:declared/0`;
+  [What a runtime reports](#the-proc-tree)),
   with the attributes
   its runtime's collectors give, and answers any other path `{error,
   scope}`: a runtime describes only itself. A session's agent relays its
@@ -2391,7 +2399,9 @@ erXos has no `sysctl` facility. The machine's figures (its uptime, CPUs
 online, memory total and free), a domain's (its runtime's run queue,
 processes and atoms) and every other system-wide value are attributes of
 the inspector's tree, declared once in `abi/inspection.txt`, and `/proc`
-is that tree as files. Every way of reading a system value is a view of
+is that tree as files, but for its `svc` branch, a system service's
+state, which is shown in the service's own directory at `/svc/NAME`
+([design-service-namespace.md](design-service-namespace.md)). Every way of reading a system value is a view of
 the one tree and decides nothing itself: `erx:i/1` and `erx:inspect` at
 an Erlang shell, the `/proc` files, the host tool's `erx inspect`, the
 text commands (`top`'s header reads `[]`, its own process's record, the
@@ -2441,7 +2451,12 @@ root.
 `/proc` is the inspector's path namespace as a read-only file tree, served
 by `erx_procfs`, an `erx_fs` server that each domain's runtime starts in
 that domain and mounts at `/proc`
-([design-files.md](design-files.md#serving-the-erx_fs-behaviour)). A
+([design-files.md](design-files.md#serving-the-erx_fs-behaviour)). The
+tree at `/proc` is the namespace less its `svc` branch: the same server
+shows that branch at `/svc`, each service's records in the service's
+own directory beside the files of its tree, and everything this
+section says of a `/proc` file holds for a record's file there
+([design-service-namespace.md](design-service-namespace.md#the-directory-svcname)). A
 session's handler gives a program a grant of it, rooted where the session
 chooses, so `cat`, `ls` and `grep` read live state. The tree is a view
 of the inspector's tree and decides nothing itself: a read of a file is
@@ -2544,8 +2559,8 @@ memory and work, charged to it.
   domain it lists are dropped, so a lying runtime can describe only its
   own processes ([The runtime agent](#the-runtime-agent)). The schema
   declares a kind whose reporter is `runtime` only at paths under a
-  domain id, a process id or a device, or under a top-level path a
-  configured domain serves (below), and its generator refuses any
+  domain id, a process id or a device, or under a service's path
+  (below), and its generator refuses any
   other. A device is a built-in segment type naming an entry of the
   device service's table, whose holder is the domain the device service
   installed it in: the worker asks only that domain's current
@@ -2553,37 +2568,43 @@ memory and work, charged to it.
   checks of "What the inspector believes", filling the `domain`
   attribute itself ([design-usb.md](design-usb.md#inspection)). Holding
   a device lets a runtime report at its paths, never read them: who
-  reads is the kinds' visibility alone. So `/proc` holds what the
-  system observes, the kernel's, the system services', the configured
+  reads is the kinds' visibility alone. So the inspector's tree holds what the
+  system reports, the kernel's, the system services', the configured
   domains' and each runtime's about its own processes and the devices
-  installed in its domain, and no service's own words. A service speaks in a tree of its
-  own, at `/svc/NAME`, whatever serves it
-  ([design-app-trees.md](design-app-trees.md)); of an app,
-  `/proc` shows the start table's record at `/proc/svc/NAME` and its
-  session's domain.
-* **A path a configured domain serves.** What a configured domain
-  observes of the machine's hardware, such as the Bluetooth stack's
-  controller, connections and bonds, has a top-level path of its own,
-  `/proc/bt`, and is reported by that domain's runtime. The schema
-  says so with one path mark, `served_by NAME`, on the top-level path
-  ([design-abi.md](design-abi.md#inspection-schema)): `path bt bt`
-  marked `served_by bt`, which holds for every path below it; NAME is
-  the configured domain's name in the system manifest, `domain bt`,
-  not the name of a service it provides.
-  * The generator derives from the mark the routing the worker
-    follows and the bound the agent answers within
-    (`erx_schema:served_by/1`), so neither keeps a list of served
-    paths. It refuses the mark on any path but a top-level one, a
-    kind at a served path with any attribute another reporter than
-    `runtime` reports, and a kind reported by `runtime` at a top-level
-    path without the mark, each with a sample that breaks only it.
-  * The worker routes a served path to the agent the domain service's
-    record holds for the living incarnation of the configured domain
-    of that name, which the inspect view marks as configured, so a
+  installed in its domain, and no app's own words. An app speaks in a
+  tree of its own, at `/svc/NAME`
+  ([design-app-trees.md](design-app-trees.md)); of an app, the
+  inspector shows the start table's record at
+  `/svc/start/rows/NAME` and its session's domain.
+* **A service's path.** What the system reports of a service, such
+  as the Bluetooth stack's controller, connections and bonds, lies
+  under `[svc, NAME]`, NAME the name of the service's row in the
+  system manifest, and is shown in the service's directory,
+  `/svc/NAME`
+  ([design-service-namespace.md](design-service-namespace.md)). The
+  service's server reports it: the system domain's own collector for
+  a service the system domain serves, as the start table's, and for
+  any other the runtime of the configured domain the manifest's
+  `service NAME` row names, as `[svc, bluetooth]` is the Bluetooth
+  domain's.
+  * The route follows from the manifest and the agent's bound from
+    the domain's own declaration, so neither the schema nor the
+    inspector keeps a list of services and their domains: the
+    domain service's inspect view carries each service's server,
+    and an agent answers `[svc, NAME | _]` only for a NAME that
+    `erx_serves:declared/0` gives its domain
+    ([design-abi.md](design-abi.md#inspection-schema)). The
+    generator refuses a kind with an attribute `runtime` reports at
+    any path but one under a domain id, a process id, a device or
+    a service's path, with a sample that breaks only it.
+  * The worker routes a path of a service a configured domain serves
+    to the agent the domain service's
+    record holds for the living incarnation of that configured
+    domain, which the inspect view marks as configured, so a
     domain started on request or a session that took the same name
     is never asked. The route is decided once for every query that
     collects the path, its record and a listing's entries alike, so the
-    system domain's own runtime, which holds no collector for a served
+    system domain's own runtime, which holds no collector for such a
     path, answers none of them; its literals come from the schema. It finds that incarnation in the whole machine's
     view whatever the reader's scope, since the path's own visibility
     has already decided whether the reader reaches it. It asks and
@@ -2594,19 +2615,20 @@ memory and work, charged to it.
     another domain than the one asked dropped. A listing whose agent
     does not answer, or whose answer is not taken, is partial with no
     entry known.
-  * **Only where configured.** A served path exists only on a machine
-    whose boot manifest configures its domain. The inspect view carries
-    the names of the rows the domain service created from that
-    manifest, the same at every scope, and on a machine with no `domain
-    NAME` row the path and every path below it name nothing: `ls /proc`
-    leaves it out and a read is `enoent`, as for a path outside the
-    scope. Visibility is decided first, so a reader the path's own
-    visibility refuses learns nothing of what the machine configures.
-    With the view unknown the path stays and reads `unknown`; absence
-    is never guessed. A build check refuses a mark whose NAME no
-    manifest in the tree configures, a typo no machine would show; one
-    board's manifest that configures it is enough, as only the Raspberry
-    Pi 4's configures `bt`.
+  * **Only where declared.** A service's path exists only on a machine
+    whose boot manifest declares the service. The inspect view
+    carries the services of the manifest the domain service booted
+    from, the same at every scope, and on a machine with no
+    `service NAME` row the path and every path below it name
+    nothing: `ls /svc` leaves it out and a read is `enoent`, as for
+    a path outside the scope. Visibility is decided first, so a
+    reader the path's own visibility refuses learns nothing of what
+    the machine configures. With the view unknown the path stays
+    and reads `unknown`; absence is never guessed. A build check
+    refuses a service under `svc` that no manifest in the tree
+    declares, a typo no machine would show; one board's manifest
+    that declares it is enough, as only the Raspberry Pi 4's
+    declares `bluetooth`.
   * **Never a stand-in's guess.** With no living incarnation of the
     configured domain, each attribute of the path reads `{error,
     unavailable}`: the row is configured and not running now, as while
@@ -2614,7 +2636,7 @@ memory and work, charged to it.
     the view unknown, `unknown`; with an agent that misses its wait,
     `{timeout, 500}`. A stand-in's children are the literals the schema declares
     below the path, and a variable child's values `{partial, []}`, so
-    a listing below a served path that no agent answered is `partial`.
+    a listing below such a path that no agent answered is `partial`.
   * **Which incarnation answered.** A domain restarted is another
     incarnation with another id. The worker takes an answer only in
     the envelope of the id it asked and at the question's alias, which
@@ -2622,20 +2644,24 @@ memory and work, charged to it.
     answers a question asked after the restart; an answer that
     incarnation had already sent can still complete the question
     outstanding to it. A record whose values depend on the incarnation,
-    such as `/proc/bt`'s counters, names the incarnation that sampled
+    such as `/svc/bluetooth`'s counters, names the incarnation that sampled
     it with a `proc_id()` of that incarnation's own process, which the
     worker keeps only when its domain is the one asked
     ([design-bluetooth.md](design-bluetooth.md#inspection)).
-  * **The reader's visibility.** A served path's owner is the
-    machine, not the serving domain, so the reader's scope alone
-    decides what it reaches ([Scope](#the-proc-tree) below): the
-    Bluetooth paths are `visible all`, and a principal whose domain
-    serves a path reaches no more of it than any other.
-  * In the serving domain the agent collects the path through its
-    runtime's collector for it, `erx_NAME_records`, a module of the
-    serving application that reads the stack's records, found from the
-    mark alone, so the inspector names no served path; a runtime without that
-    application answers `{error, unavailable}` for each attribute.
+  * **The reader's visibility.** A service's path is owned by the
+    service, not by the domain that serves it: the path's marks and
+    the reader's scope decide what it reaches
+    ([Scope](#the-proc-tree) below), and a scope covers a service
+    when its grantee holds the service's tree
+    ([design-service-namespace.md](design-service-namespace.md#who-reads-it)).
+    A principal whose domain serves a service reaches no more of it
+    than any other.
+  * In the serving runtime the path is collected by the service's
+    collector, `erx_NAME_records`, a module of the serving
+    application that reads the service's records, found from the
+    service's name alone, so the inspector names no service; a
+    runtime without that application answers `{error, unavailable}`
+    for each attribute.
 * **Scope.** A path outside the facet's scope answers `enoent`, as a path
   that names nothing does. The inspector decides scope from the path and
   the domain service's record of the domain the path names, before it
@@ -4648,10 +4674,12 @@ faults that must make its tests fail where it has any.
 * **The inspect service and the runtime agent.** Seeded, each failing its
   case:
   * `erx_domain_core:inspect_scope/4`, over every principal, build flag
-    and `start` grant: `all` for every principal of a development build;
-    `[svc]` among the trees of a grantee without `start`;
-  * in a release build: a scope that ignores its trees; a resolver that
-    lets a tree's paths reach the domains they name;
+    and set of granted services: `all` for every principal of a
+    development build; `start` among the services of a grantee without
+    its tree;
+  * in a release build: a scope that ignores its services; a resolver
+    that lets a service's paths reach the domains they name, or reads
+    an `owner` attribute for a service the scope does not cover;
   * an admission path that takes a scope from a request's options;
   * a session start that mints the facet with the session's own domain
     as its scope, and one that mints `all` for every session;
