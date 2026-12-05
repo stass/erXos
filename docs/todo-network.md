@@ -722,8 +722,8 @@ handing call's socket process exit and its connection's, is not yet looked for. 
   command to show the route a destination takes (`route -n get`). Adding routes is a control path
   into the network domain that no design names yet (a `ctl` file of the stack's tree, or an
   operation of the grant, root only): design it, then `route add`, `delete` and `-n get`. `ping -S`
-  (FreeBSD's `ping.c:452`, `:554-576`) sets only the source and is refused for an address the
-  stack does not hold; it needs a bound source in the echo socket's protocol (`erx_icmp_sock`,
+  (FreeBSD's `ping.c:452`, `:554-576`) sets only the source, and FreeBSD's `bind` refuses an address
+  the host does not hold; erXos's echo socket has no bound source yet, which needs one in its protocol (`erx_icmp_sock`,
   `erx_gen_icmp`). Reading the table itself is the inspection item above.
 * [Low] WiFi, frame counts (`/proc/wifi`, `erx_bwfm`, the bus and the lender): none counts frames sent
   or received, only drops, and the firmware's own counters are not read, so that a frame reached the
@@ -741,6 +741,19 @@ handing call's socket process exit and its connection's, is not yet looked for. 
 
 
 ## Security residuals
+
+* [Medium] network stack, route ranking (`erx_net_route` `best/1`, `erx_dhcp4_core`
+  `destination_ok/4`): routes of equal prefix and metric rank by install order, so a DHCP server
+  on the interface that bound first can teach a classless route (option 121) for another
+  interface's own subnet and win over that interface's connected route, steering its LAN traffic
+  to the server's router (an IPv6 router advertisement may do the same, untraced). Rank an
+  interface's connected route ahead of routes a lease or advertisement taught (a metric above 0
+  for taught routes would do it); what FreeBSD does when a subnet route meets an existing route
+  of the same prefix is unverified (`sys/netinet/in.c` not read).
+* [Low] network stack, route ranking by construction (`erx_net_route`, `erx_net_tables`,
+  `erx_net_frame:snapshot/3`): install order holds only while configuration/0 sorts by stamp,
+  snapshot/3 folds in list order and buckets append. Carry the stamp in the row and sort
+  `best/1` by metric and stamp, deleting the ordering contract from three modules.
 
 * [Low] WiFi chip process, keys in sys's debug log (`erx_bwfm:format_status/1`): the
   crash report and the formatted part of `sys:get_status` show no key, but once an

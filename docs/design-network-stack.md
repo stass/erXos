@@ -2310,8 +2310,8 @@ A route is chosen by its destination alone. Among the rows of the
 longest matching prefix, the lowest metric wins, and among equal
 metrics the row installed first: each route row carries the moment its
 interface first published a route of that prefix, kept while the
-interface keeps one, through renewals and a lease's change of address,
-and a restarted interface process installs its routes afresh, after
+interface keeps one, through renewals and a link that goes down and
+comes up again, and a restarted interface process installs its routes afresh, after
 those of the interfaces that kept theirs. So with two interfaces on
 DHCP, the default route of the first to bind carries the traffic, as on
 FreeBSD, where `dhclient-script` adds a default route only when no
@@ -2319,8 +2319,9 @@ other interface holds one and only for the first router
 (`is_default_interface`, `add_new_routes`;
 `sbin/dhclient/dhclient-script:142-185`, `:277-297`). The second
 interface's default route is kept unused and takes over when the
-first's goes (its lease ends, its link goes down or its process stops),
-where FreeBSD has no default route until the second interface binds
+first's goes (its lease ends or is refused, or its process stops); a
+link that goes down keeps its routes, as `dhclient` keeps them
+(`sbin/dhclient/dhclient.c:302-309`), where FreeBSD has no default route until the second interface binds
 again, since `dhclient-script` adds routes only for a new binding or a
 changed address (`dhclient-script:341-348`). Which interface a packet
 leaves through never depends on its source: a socket bound to one
