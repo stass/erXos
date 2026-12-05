@@ -383,8 +383,7 @@ only_the_session_in_front_is_typed_into(Console, FacetA) ->
     TtyB = spawn(fun Relay() -> receive Message -> Test ! {b, Message}, Relay() end end),
     persistent_term:put({?MODULE, tty, TtyB}, 8),
     FacetB ! {erx_origin, 8, {tty_open, TtyB}},
-    _ = erx_facet:info(FacetB),
-    _ = erx_console:facet(),
+    ok = taken(FacetB),
     ok = erx_console:connect(8),
     %% The line the console starts for a session that takes it.
     {ok, _} = await(<<"\e[0m\r\n">>),
@@ -622,15 +621,24 @@ tty_owner(Pid) -> persistent_term:get({?MODULE, tty, Pid}, 14).
 
 %% A tty of Facet's grantee, which hands the test what the console sends it, named to the
 %% console through Facet as a session's tty names itself; it returns once the console has
-%% taken the naming, since the facet forwards before it answers its info call and the
-%% console reads the forward before the test's call that follows.
+%% taken the naming (taken/1).
 tty_named(Facet) ->
     #{grantee := Grantee} = erx_facet:info(Facet),
     Test = self(),
     Tty = spawn(fun Relay() -> receive Message -> Test ! Message, Relay() end end),
     persistent_term:put({?MODULE, tty, Tty}, Grantee),
     Facet ! {erx_origin, Grantee, {tty_open, Tty}},
+    taken(Facet).
+
+%% Returns once the console has taken what the test sent through Facet: each hop answers
+%% a call only after it has passed on what came before it, and a message reaches the
+%% console in two, the facet and then the console's facet endpoint, which answers any
+%% call {error, badarg}; the console reads the endpoint's forward before the test's call
+%% that follows.
+taken(Facet) ->
     _ = erx_facet:info(Facet),
+    {Endpoint, _Limits} = erx_console:facet(),
+    {error, badarg} = gen_server:call(Endpoint, sync),
     _ = erx_console:facet(),
     ok.
 

@@ -93,8 +93,7 @@ module Erx
     def self.checkpoints(points)
       raise Error, 'the production checkpoints do not end at the shell' unless points.last.fetch(:name) == 'release-shell'
 
-      [*points,
-       SessionDomain.session_shell('root_1-shell', ProductionImage::Run::ERL_LINE),
+      [*SessionDomain.root_shell(points, ProductionImage::Run::ERL_LINE),
        ProductionImage::Run::ERLANG_SHELL.merge(name: 'root_1-erlang-shell', type: SessionDomain::IDLE_PROCESSES).freeze,
        { name: 'idle-processes', pattern: SessionDomain.answer('ok'), seconds: 60 }.freeze].freeze
     end

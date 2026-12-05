@@ -292,7 +292,7 @@ module Erx
               in :reenable then reenable_steps(erlang)
               in :enabled then enabled_steps(erlang)
               end
-      [*points, SessionDomain.session_shell('root_1-shell', CTRL_G),
+      [*SessionDomain.root_shell(points, CTRL_G),
        *to_system(ERL, name: 'system'),
        *steps].freeze
     end

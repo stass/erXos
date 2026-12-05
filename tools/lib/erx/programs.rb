@@ -612,8 +612,7 @@ ERLANG
       typed = cases(fault_answer: fault_answer, rights: rights).flat_map do |each|
         [node.call("#{each.name}-ready").merge(type: each.expression).freeze, answer_point(each)]
       end
-      [*points,
-       SessionDomain.session_shell('root_1-shell', RC_FIRST), *rc_points,
+      [*SessionDomain.root_shell(points, RC_FIRST), *rc_points,
        ProductionImage::Run::ERLANG_SHELL.merge(name: 'root_1-erlang-shell', type: NODE).freeze,
        *typed, node.call('last-node').freeze].freeze
     end

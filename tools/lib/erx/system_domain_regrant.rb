@@ -152,8 +152,7 @@ module Erx
 
         answer = /\A(?:(?:\([a-z0-9_]+@[a-z0-9_.-]+\))?[0-9]+> )?#{Regexp.escape(ANSWER)}\r*\n\z/n
         load_line = /\A#{Regexp.escape(LOAD_ANSWER)}\r*\n\z/n
-        [*points,
-         SessionDomain.session_shell('root_1-shell', ProductionImage::Run::CTRL_G),
+        [*SessionDomain.root_shell(points, ProductionImage::Run::CTRL_G),
          { name: 'menu', pattern: ProductionImage::Run::CTRL_G_MENU, seconds: 30, type: 's' }.freeze,
          { name: 'system-shell', pattern: SessionDomain::MENU_LEFT, seconds: 30, type: ProductionImage::Run::ERL_LINE }.freeze,
          ProductionImage::Run::ERLANG_SHELL.merge(type: "#{EXPRESSION}\r").freeze,

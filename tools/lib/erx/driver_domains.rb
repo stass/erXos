@@ -375,9 +375,9 @@ module Erx
         echo = NetDevice::EchoServer.new(limit: ECHO_LIMIT).start
         nic = QemuPlan::Nic.new(frames_port: link.frames_port, peer_port: link.peer_port, echo_port: echo.port)
         lease = ->(_line) { NetDevice.exchange(link) }
-        session = SessionDomain.session_shell('root_1-shell', ProductionImage::Run::CTRL_G).merge(verify: lease).freeze
+        session = ProductionImage::Run::RELEASE_SHELL.merge(type: ProductionImage::Run::CTRL_G, verify: lease).freeze
         checkpoints = [*Qemu.boot_transcript(memory_mib: @machine.memory_mib), ProductionImage::Run::SLOGAN,
-                       ProductionImage::Run::RELEASE_SHELL, session, *DriverDomains.network_checkpoints(lease)]
+                       session, *DriverDomains.network_checkpoints(lease)]
         Qemu.new(root: @root, runner: @runner).run(platform: @machine.platform, accel: accel, image: image, memory_mib: @machine.memory_mib,
                                                    directory: directory, checkpoints: checkpoints, nic: nic,
                                                    command_line: ProductionImage::Run::COMMAND_LINES[accel])

@@ -665,10 +665,10 @@ module Erx
           answered = NetDevice.exchange(link)
           server.start
         end
-        session = SessionDomain.session_shell('root_1-shell', IFCONFIG_LINE).merge(verify: exchange).freeze
+        session = ProductionImage::Run::RELEASE_SHELL.merge(type: IFCONFIG_LINE, verify: exchange).freeze
         checkpoints = [*Qemu.boot_transcript(memory_mib: NetDevice.machine(@platform).memory_mib), NetDevice.tree_checkpoint(node, coherent: tree.coherent),
                        ProductionImage::Run::SLOGAN,
-                       ProductionImage::Run::RELEASE_SHELL, session,
+                       session,
                        *NetDevice.shell_checkpoints(-> { answered.fetch(:mac) }, fix_ntp_time: -> { server.fix_ntp_time }),
                        *NetDevice.tcp_checkpoints(refused_port: echo.port, verify_digest: verify_digest, forward_port: forward_port),
                        *NetDevice.system_checkpoints(coherent: tree.coherent)]

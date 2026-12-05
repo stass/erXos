@@ -607,42 +607,47 @@ class ProductionImageTest < Minitest::Test
     assert_match(/refuses a test image/, error.message)
   end
 
-  # The boot ends at the command shell's banner. The person at the console types erl
-  # before the driver starts and the sum at the Erlang shell's banner; at rest, erl is
-  # typed at the command shell's banner and the busy loop at the Erlang shell's.
-  def test_the_console_boots_reach_the_erlang_shell_through_the_command_shell
-    run = Erx::ProductionImage::Run
-    rc = "rc: the command shell; erl starts the Erlang shell\r\n"
-    eshell = "Eshell V16.0 (type help(). for help)\r\n"
-    shells = ->(points) { points.drop_while { |point| point.fetch(:name) != 'release-shell' }.first(2) }
-    assert_match run::RELEASE_SHELL.fetch(:pattern), rc
-    refute_match run::RELEASE_SHELL.fetch(:pattern), "rc: the command shell; exit ends it\r\n"
+# The boot ends at root's session's command shell's banner, before which nothing typed
+# reaches a shell (docs/design-root-session.md, "The console line from boot"). A case
+# that works in the system domain types Ctrl-G there, the menu's `s`, and erl at the
+# system domain's command shell, whose banner is not the boot's end.
+def test_the_console_boots_reach_the_system_erlang_shell_through_the_menu
+  run = Erx::ProductionImage::Run
+  session = "rc: the command shell; exit ends it\r\n"
+  system = "rc: the command shell; erl starts the Erlang shell\r\n"
+  eshell = "Eshell V16.0 (type help(). for help)\r\n"
+  names = %w[release-shell menu system-shell]
+  shells = ->(points) { points.drop_while { |point| point.fetch(:name) != 'release-shell' }.first(4) }
+  assert_match run::RELEASE_SHELL.fetch(:pattern), session
+  refute_match run::RELEASE_SHELL.fetch(:pattern), system
 
-    console = run.console_checkpoints(machine: DEVELOPMENT)
-    assert_equal "erl\r", console.find { |point| point.fetch(:name) == 'development-warning' }.fetch(:type)
-    release, shell = shells.call(console)
-    assert_equal [%w[release-shell shell], nil, "1+1.\r"], [[release, shell].map { |point| point.fetch(:name) }, release[:type], shell[:type]]
-    assert_match release.fetch(:pattern), rc
-    assert_match shell.fetch(:pattern), eshell
-    menu, left = %w[ctrl-g-menu menu-left].map { |name| console.find { |point| point.fetch(:name) == name } }
-    assert_equal [run::ESC, "1+2\x7f3.\r"], [menu, left].map { |point| point.fetch(:type) }
-    assert_match menu.fetch(:pattern), "erx_console: Ctrl-G menu\r\n"
-    assert_match left.fetch(:pattern), "Esc returns. \e\\\e[0m\r\n"
-    # A log line is written whole between whatever else is written, so one can land after
-    # the menu's last line, which has no newline, and before the close (docs/design-live.md,
-    # "Log lines and program output"); the close then starts a line of its own.
-    assert_match left.fetch(:pattern), "\e\\\e[0m\r\n"
-    refute_match left.fetch(:pattern), "Esc returns. #6 0.689895 debug space 1: erx_virtio_net: the network device is not driven\r\n"
+  console = run.console_checkpoints(machine: DEVELOPMENT)
+  refute console.take_while { |point| point.fetch(:name) != 'release-shell' }.any? { |point| point.key?(:type) }
+  *reached, shell = shells.call(console)
+  assert_equal [[*names, 'shell'], [run::CTRL_G, 's', "erl\r", "1+1.\r"]],
+               [[*reached, shell].map { |point| point.fetch(:name) }, [*reached, shell].map { |point| point.fetch(:type) }]
+  [session, "erx_console: Ctrl-G menu\r\n", system].zip(reached).each { |line, point| assert_match point.fetch(:pattern), line }
+  assert_match shell.fetch(:pattern), eshell
+  menu, left = %w[ctrl-g-menu menu-left].map { |name| console.find { |point| point.fetch(:name) == name } }
+  assert_equal [run::ESC, "1+2\x7f3.\r"], [menu, left].map { |point| point.fetch(:type) }
+  assert_match menu.fetch(:pattern), "erx_console: Ctrl-G menu\r\n"
+  assert_match left.fetch(:pattern), "Esc returns. \e\\\e[0m\r\n"
+  # A log line is written whole between whatever else is written, so one can land after
+  # the menu's last line, which has no newline, and before the close (docs/design-live.md,
+  # "Log lines and program output"); the close then starts a line of its own.
+  assert_match left.fetch(:pattern), "\e\\\e[0m\r\n"
+  refute_match left.fetch(:pattern), "Esc returns. #6 0.689895 debug space 1: erx_virtio_net: the network device is not driven\r\n"
 
-    release, erlang = shells.call(run.idle_checkpoints(cpus: 1, root: ROOT, machine: DEVELOPMENT))
-    assert_equal ["erl\r", run::BUSY_EXPRESSION], [release, erlang].map { |point| point.fetch(:type) }
-    # The group's report is a debug log record of the root's space, which the console writes
-    # whole between its other writes, so it can land inside the banner.
-    report = "#7 1.000000 debug space 0: erx: root task: group: parked 2 of 2\r\n"
-    assert_match release.fetch(:pattern), "#{report}#{rc}"
-    assert_match release.fetch(:pattern), "rc: the command #{report}shell; erl starts the Erlang shell\r\n"
-    assert_match erlang.fetch(:pattern), "1> #{eshell}"
-  end
+  *reached, erlang = shells.call(run.idle_checkpoints(cpus: 1, root: ROOT, machine: DEVELOPMENT))
+  assert_equal [[*names, 'erlang-shell'], [run::CTRL_G, 's', "erl\r", run::BUSY_EXPRESSION]],
+               [[*reached, erlang].map { |point| point.fetch(:name) }, [*reached, erlang].map { |point| point.fetch(:type) }]
+  # The group's report is a debug log record of the root's space, which the console writes
+  # whole between its other writes, so it can land inside a banner.
+  report = "#7 1.000000 debug space 0: erx: root task: group: parked 2 of 2\r\n"
+  assert_match reached.first.fetch(:pattern), "#{report}#{session}"
+  assert_match reached.last.fetch(:pattern), "rc: the command #{report}shell; erl starts the Erlang shell\r\n"
+  assert_match erlang.fetch(:pattern), "1> #{eshell}"
+end
 
   # erx:i()'s processes listing is an ordinary listing, which has no continuation: it is its
   # first page, marked [partial] when the page's 1,000 entries or inspect_reply_max cut it

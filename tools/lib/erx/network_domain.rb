@@ -216,8 +216,7 @@ module Erx
 
       run = ProductionImage::Run
       menu_left = SessionDomain::MENU_LEFT
-      [*points,
-       SessionDomain.session_shell('root_1-shell', run::CTRL_G),
+      [*SessionDomain.root_shell(points, run::CTRL_G),
        { name: 'menu', pattern: run::CTRL_G_MENU, seconds: 30, type: 's' }.freeze,
        { name: 'system-shell', pattern: menu_left, seconds: 30, type: run::ERL_LINE }.freeze,
        run::ERLANG_SHELL.merge(name: 'system-erlang-shell', type: LEASE_LINE).freeze,

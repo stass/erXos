@@ -1061,10 +1061,15 @@ module Erx
       NARROW_CPUSET = 3
       # erx_console's first line, which only a release that started `kernel` writes.
       SLOGAN = { name: 'release-slogan', pattern: %r{\AErlang/OTP 29 }n, seconds: 240 }.freeze
-      # The banner of the command shell erx_console starts after the slogan, which ends the
-      # boot; its prompt, `% `, ends no line. erl typed there starts the Erlang shell.
+      # The banner of root's session's command shell, which takes the line after the slogan
+      # and `starting root's session` and ends the boot (docs/design-root-session.md, "The
+      # console line from boot"); its prompt, `# `, ends no line. erl typed there starts the
+      # Erlang shell in root's session's domain.
+      RELEASE_SHELL = { name: 'release-shell', pattern: /\A#{Regexp.escape(ConsoleLines::SESSION_BANNER)}\r*\n\z/n,
+                        seconds: 120 }.freeze
+      # The banner of the system domain's command shell, which only the Ctrl-G menu's `s`
+      # starts at boot; erl typed there starts the Erlang shell in the system domain.
       COMMAND_SHELL_BANNER = 'rc: the command shell; erl starts the Erlang shell'
-      RELEASE_SHELL = { name: 'release-shell', pattern: /\A#{Regexp.escape(COMMAND_SHELL_BANNER)}\r*\n\z/n, seconds: 60 }.freeze
       # What the person types at the command shell for the Erlang shell, whose banner starts
       # with Eshell V and whose prompt, `1> `, ends no line.
       ERL_LINE = "erl\r"
@@ -1316,21 +1321,19 @@ module Erx
         { "#{accel}-#{count}cpu" => { serial: run.fetch('serial_log') }.freeze }
       end
 
-      # The boot transcript with the line typed into its development warning that brings up
-      # the Erlang shell (ERL_LINE), for a case that works in that shell.
-      def self.erl_boot(machine:)
-        boot = Qemu.boot_transcript(memory_mib: machine.memory_mib).map do |point|
-          point.fetch(:name) == 'development-warning' ? point.merge(type: ERL_LINE).freeze : point
-        end
-        raise Error, 'the boot transcript has no development warning to type at' unless boot.any? { |point| point.key?(:type) }
-
-        boot
+      # The boot transcript, the slogan and root's session's command shell, from which
+      # Ctrl-G's menu and its `s` start the system domain's command shell and erl its
+      # Erlang shell, for a case that works in the system domain. Nothing typed before
+      # root's session has the line reaches a shell.
+      def self.system_erlang_boot(machine:)
+        [*Qemu.boot_transcript(memory_mib: machine.memory_mib), SLOGAN,
+         console_point('release-shell', RELEASE_SHELL.fetch(:pattern), type: CTRL_G),
+         console_point('menu', CTRL_G_MENU, type: 's'),
+         console_point('system-shell', /\A#{Regexp.escape(COMMAND_SHELL_BANNER)}\r*\n\z/n, type: ERL_LINE)].freeze
       end
 
       def self.trace_off_checkpoints(machine:)
-        boot = erl_boot(machine: machine)
-        [*boot, SLOGAN,
-         console_point('release-shell', RELEASE_SHELL.fetch(:pattern)),
+        [*system_erlang_boot(machine: machine),
          console_point('shell', ERLANG_SHELL.fetch(:pattern), type: TRACE_OFF_READ),
          console_point('trace-off', /\{trace_off,\{/n, whole: TRACE_OFF_LINE)].freeze
       end
@@ -1452,7 +1455,9 @@ module Erx
         executors = 2 * schedulers(machine.platform.manifest_source(root), cpus: cpus)
         [*Qemu.boot_transcript(memory_mib: machine.memory_mib),
          { name: 'release-slogan', pattern: beside_report('Erlang/OTP 29 '), seconds: 240 }.freeze,
-         { name: 'release-shell', pattern: beside_report(COMMAND_SHELL_BANNER), seconds: 60, type: ERL_LINE }.freeze,
+         { name: 'release-shell', pattern: beside_report(ConsoleLines::SESSION_BANNER), seconds: 120, type: CTRL_G }.freeze,
+         { name: 'menu', pattern: beside_report('erx_console: Ctrl-G menu'), seconds: 30, type: 's' }.freeze,
+         { name: 'system-shell', pattern: beside_report(COMMAND_SHELL_BANNER), seconds: 60, type: ERL_LINE }.freeze,
          { name: 'erlang-shell', pattern: beside_report('Eshell V'), seconds: 60, type: BUSY_EXPRESSION }.freeze,
          # The report's record may follow an unended prompt, so the line is looked for at its end only.
          { name: 'idle-parked', pattern: /erx: root task: group: parked #{executors} of #{executors}\r*\n\z/n,
@@ -1482,8 +1487,7 @@ module Erx
         answers = KERNEL_RECORD_ANSWERS.zip(typed.drop(1)).map do |(call, start), type|
           { name: "kernel-record-#{call}", pattern: start, seconds: EVAL_SECONDS, type: type }.freeze
         end
-        [*Qemu.boot_transcript(memory_mib: machine.memory_mib), SLOGAN,
-         RELEASE_SHELL.merge(type: ERL_LINE).freeze, ERLANG_SHELL.merge(type: typed.first).freeze, *answers,
+        [*system_erlang_boot(machine: machine), ERLANG_SHELL.merge(type: typed.first).freeze, *answers,
          { name: 'kernel-record-summary', pattern: /\A(?:(?:\([a-z0-9_]+@[a-z0-9_.-]+\))?[0-9]+> )?\{object_info,/n, seconds: EVAL_SECONDS,
            verify: whole_line(kernel_record_line(cpus: cpus), speaker: 'the kernel records read') }.freeze].freeze
       end
@@ -1525,17 +1529,17 @@ module Erx
       # reports partial, with the pool's scope below the tables, and the same statuses in
       # /proc: ls and cat through the command shell's evaluator, then file:read_file/1 of a
       # process's status file, which is size 0 and read to its end as stock reads one.
-      # Last the person kills the console from its Erlang shell (CONSOLE_KILL): its
-      # supervisor starts it again, which writes the slogan and starts the command shell on
-      # the line, the shell a person meets at boot, and the Erlang shell started
+      # The case runs in the system domain's Erlang shell, which the menu's `s` starts from
+      # root's session's command shell (system_erlang_boot/1). Last the person kills the
+      # console from that Erlang shell (CONSOLE_KILL): its supervisor starts it again, which
+      # writes the slogan and logs root in again, whose new session's command shell takes the
+      # line, the shell a person meets at boot, and the Erlang shell started
       # there answers a sum and writes a line through the master of the last application started
       # that has one (APP_IO), the group leader of that application's processes, which reaches the
       # restarted console's `user` (docs/design-live.md, "Failure handling, diagnostics and
       # debuggability").
       def self.console_checkpoints(machine:)
-        boot = erl_boot(machine: machine)
-        [*boot, SLOGAN,
-         console_point('release-shell', RELEASE_SHELL.fetch(:pattern)),
+        [*system_erlang_boot(machine: machine),
          console_point('shell', ERLANG_SHELL.fetch(:pattern), type: "1+1.\r"),
          console_point('sum-echo', /1\+1\.\r*\n\z/n),
          console_point('sum-answer', /\A2\r*\n\z/n, type: CTRL_G),
@@ -1606,7 +1610,7 @@ module Erx
                        /\ADomain 4 budget \(root pool\): [1-9][0-9]{0,3}[KMG] Used, - Guarantee \[unsupported\], - Cap \[unsupported\]\r*\n\z/n,
                        type: CONSOLE_KILL),
          SLOGAN.merge(name: 'restarted-slogan').freeze,
-         console_point('restarted-shell', RELEASE_SHELL.fetch(:pattern), type: ERL_LINE),
+         console_point('restarted-shell', RELEASE_SHELL.fetch(:pattern), type: ERL_LINE).merge(seconds: RELEASE_SHELL.fetch(:seconds)).freeze,
          console_point('restarted-erlang-shell', ERLANG_SHELL.fetch(:pattern), type: "1+2.\r"),
          console_point('restarted-sum-echo', /1\+2\.\r*\n\z/n),
          console_point('restarted-sum-answer', /\A3\r*\n\z/n, type: APP_IO),
@@ -1697,9 +1701,7 @@ module Erx
       TRACE_ON_LINE = 'kernel trace rings: on'
 
       def self.trace_checkpoints(machine:, cpus:)
-        boot = erl_boot(machine: machine)
-        [*boot, SLOGAN,
-         console_point('release-shell', RELEASE_SHELL.fetch(:pattern)),
+        [*system_erlang_boot(machine: machine),
          console_point('shell', ERLANG_SHELL.fetch(:pattern), type: kernel_read(cpus: cpus)),
          console_point('kernel-trace', /\{kernel_trace,(?:true|false),/n, whole: KERNEL_LINE, type: TRACE_START),
          console_point('trace-started', /\{workload,</n, type: TRACE_SEND),

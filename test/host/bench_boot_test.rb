@@ -10,7 +10,7 @@ require_relative '../../tools/lib/erx/bench_boot'
 require_relative '../../tools/lib/erx/bench_guest_log'
 
 class BenchBootTest < Minitest::Test
-  BANNER = Erx::ProductionImage::Run::COMMAND_SHELL_BANNER
+  BANNER = Erx::ConsoleLines::SESSION_BANNER
   # What a boot prints, in the order it prints it, with the console's colour codes on the banner.
   LINES = ["\e[1;32merXos\r\n", "erx: root task: build 7f96 index 9e62 entries 6\r\n",
            "Erlang/OTP 29 [erts-17.1.1] [source]\r\n", "#{BANNER}\r\n"].freeze

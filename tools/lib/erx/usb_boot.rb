@@ -779,7 +779,7 @@ MEDIA_BODY = [
       raise Error, 'the production checkpoints do not end at the shell' unless points.last.fetch(:name) == 'release-shell'
       raise Error, 'the production checkpoints type at the shell' if points.last.key?(:type)
 
-      [*points, SessionDomain.session_shell('root_1-shell', ProductionImage::Run::CTRL_G),
+      [*SessionDomain.root_shell(points, ProductionImage::Run::CTRL_G),
        { name: 'menu', pattern: ProductionImage::Run::CTRL_G_MENU, seconds: 30, type: 's' }.freeze,
        { name: 'system-shell', pattern: ProductionImage::Run::MENU_LEFT, seconds: 30,
          type: ProductionImage::Run::ERL_LINE }.freeze,

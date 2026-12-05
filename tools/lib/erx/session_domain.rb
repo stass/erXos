@@ -335,6 +335,16 @@ module Erx
       { name: name, pattern: line(SESSION_SHELL_BANNER), seconds: SESSION_SECONDS, type: typed }.freeze
     end
 
+    # The production checkpoints, which end at root's session's command shell
+    # (ProductionImage::Run::RELEASE_SHELL), with typed typed there and verify, if given,
+    # run on its line: the first prompt at the console is root's session's.
+    def root_shell(points, typed, verify: nil)
+      raise Error, 'the production checkpoints do not end at the shell' unless points.last.fetch(:name) == 'release-shell'
+      raise Error, 'the production checkpoints type at the shell' if points.last.key?(:type)
+
+      [*points[0...-1], points.last.merge({ type: typed, verify: verify }.compact).freeze]
+    end
+
     # The burst's lines in the serial log's text: raises unless the menu opened between its
     # first and last lines and, with each menu taken out, every line is there whole and in
     # order. The console ends a line it interrupts, so a burst line the menu cut is whole
@@ -410,8 +420,7 @@ module Erx
 
       ids = Ids.of(manifest_source)
       shell = ProductionImage::Run::ERLANG_SHELL
-      [*points,
-       session_shell('root_1-shell', "ls /data && echo data-listed\r"),
+      [*root_shell(points, "ls /data && echo data-listed\r"),
        { name: 'data-listed', pattern: line('data-listed'), seconds: 60, type: MOUNT_DATA }.freeze,
        { name: 'session-mount', pattern: MOUNT_DATA_LINE, seconds: 60, type: "echo hi\r" }.freeze,
        { name: 'echo-hi', pattern: line('hi'), seconds: 60, type: HOME }.freeze,

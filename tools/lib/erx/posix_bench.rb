@@ -106,7 +106,7 @@ module Erx
     # first and last lines, its last due within its own deadline under accel and
     # NativeBench's margin.
     def checkpoints(points, benchmark:, cpus:, accel:)
-      [*points, SessionDomain.session_shell('root-shell', command(benchmark, cpus)),
+      [*SessionDomain.root_shell(points, command(benchmark, cpus)),
        { name: 'bench-timing', pattern: /\Aerx: bench: timing/n, seconds: 60 },
        { name: 'bench-done', pattern: /\Aerx: bench: done/n,
          seconds: PeerBench.run_deadline(accel, benchmark: benchmark) + NativeBench::DEADLINE_MARGIN_SECONDS }].freeze
