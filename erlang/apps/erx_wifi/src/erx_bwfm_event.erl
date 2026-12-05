@@ -37,16 +37,16 @@ the chip sends grows anything.
 %% The numbers of kind/0's events, and the Cypress events the extended mask adds.
 -define(EVENTS, [?ERX_BWFM_EVENT_SET_SSID, ?ERX_BWFM_EVENT_AUTH, ?ERX_BWFM_EVENT_DEAUTH, ?ERX_BWFM_EVENT_DEAUTH_IND,
                  ?ERX_BWFM_EVENT_ASSOC, ?ERX_BWFM_EVENT_DISASSOC, ?ERX_BWFM_EVENT_DISASSOC_IND, ?ERX_BWFM_EVENT_LINK,
-                 ?ERX_BWFM_EVENT_EAPOL, ?ERX_BWFM_EVENT_IF, ?ERX_BWFM_EVENT_ESCAN_RESULT]).
+                 ?ERX_BWFM_EVENT_ESCAN_RESULT]).
 -define(EXT_EVENTS, [?ERX_BWFM_EVENT_EXT_AUTH_REQ, ?ERX_BWFM_EVENT_EXT_AUTH_FRAME_RX,
                      ?ERX_BWFM_EVENT_MGMT_FRAME_TXS, ?ERX_BWFM_EVENT_MGMT_FRAME_TXS_OC]).
 
 -doc """
-The eight events of OpenBSD's station mask (bwfm.c:492-500; bwfmreg.h:662-722) and
-brcmfmac's set_ssid, deauth_ind and disassoc_ind (FreeBSD brcmfmac fweh.h:26-38).
+The events of OpenBSD's station mask (bwfm.c:492-500; bwfmreg.h:662-722) but eapol and
+if, which carry nothing the station acts on, and brcmfmac's set_ssid, deauth_ind and
+disassoc_ind (FreeBSD brcmfmac fweh.h:26-38).
 """.
--type kind() :: set_ssid | auth | deauth | deauth_ind | assoc | disassoc | disassoc_ind | link | eapol
-              | interface | escan_result.
+-type kind() :: set_ssid | auth | deauth | deauth_ind | assoc | disassoc | disassoc_ind | link | escan_result.
 -doc """
 An event: its kind, the firmware's status and reason words, the address it
 concerns, whether its flags have the link bit, and its data, at most the frame's
@@ -119,7 +119,5 @@ kind(?ERX_BWFM_EVENT_ASSOC) -> assoc;
 kind(?ERX_BWFM_EVENT_DISASSOC) -> disassoc;
 kind(?ERX_BWFM_EVENT_DISASSOC_IND) -> disassoc_ind;
 kind(?ERX_BWFM_EVENT_LINK) -> link;
-kind(?ERX_BWFM_EVENT_EAPOL) -> eapol;
-kind(?ERX_BWFM_EVENT_IF) -> interface;
 kind(?ERX_BWFM_EVENT_ESCAN_RESULT) -> escan_result;
 kind(_Number) -> throw({drop, event_unknown}).

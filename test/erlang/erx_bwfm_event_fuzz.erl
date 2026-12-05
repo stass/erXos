@@ -16,7 +16,7 @@
 -define(ROUNDS, 20000).
 -define(OUI, <<0, 16#10, 16#18>>).
 -define(KINDS, #{0 => set_ssid, 3 => auth, 5 => deauth, 6 => deauth_ind, 7 => assoc, 11 => disassoc,
-                 12 => disassoc_ind, 16 => link, 25 => eapol, 54 => interface, 69 => escan_result}).
+                 12 => disassoc_ind, 16 => link, 69 => escan_result}).
 
 run([Seed]) ->
     rand:seed(exsss, {20, 26, list_to_integer(Seed)}),

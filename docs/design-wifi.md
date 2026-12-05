@@ -1258,7 +1258,9 @@ header, which `erx_bwfm_event` takes only with ethertype `0x886c`,
 Broadcom's OUI, the event user subtype and an event message whose data
 length fits the frame (`bwfmreg.h:754-783`; `bwfm.c:2367-2374`; brcmfmac
 `fweh.h:365-390`), and only for an event number the station sets in the
-firmware's mask: OpenBSD's eight for a station (`bwfm.c:492-500`);
+firmware's mask: OpenBSD's eight for a station (`bwfm.c:492-500`) but `eapol` (25),
+since EAPOL reaches the host on the data channel (F25), and `if` (54), which names
+nothing the station acts on;
 brcmfmac's `set_ssid` (0), `deauth_ind` (6) and `disassoc_ind` (12),
 which OpenBSD's station mask lacks and which carry a join's outcome
 and an access point's leaving (`fweh.h:26-38`; `cfg80211.c:6270-6340`);
