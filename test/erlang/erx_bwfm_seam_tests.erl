@@ -77,6 +77,25 @@ a_scan_never_ended_times_out_with_its_results_test_() ->
                      escans(Card, 2))
     end).
 
+%% The chip process's formatted status, its logged events among it, names no key of a
+%% `set_keys` it received, though the keys pass through its queue and its log in the
+%% clear (design, "Untrusted input"). sys:get_status also returns sys's own debug
+%% options unformatted, the raw log among them once an operator turns it on; that part
+%% is OTP's, not the process's, so the case reads the formatted part a crash report
+%% also prints.
+the_status_shows_no_key_test_() ->
+    station_test(#{}, fun(_Card, Chip) ->
+        Key = <<"key-in-the-clear">>,
+        Ref = make_ref(),
+        ok = sys:log(Chip, {true, 10}),
+        Chip ! {connect, Ref, #{bssid => <<2, 0, 0, 0, 0, 1>>, ssid => <<"home">>, signal => -50, noise => -90,
+                                channel => 6, beacon => 100, capability => 0, rates => <<>>, elements => <<>>,
+                                security => open, h2e => false}, none, none, #{rsn => none, rsnxe => none}},
+        Chip ! {set_keys, Ref, 1, [#{slot => pairwise, key => Key, rsc => 0}, #{slot => {gtk, 1}, key => Key, rsc => 0}]},
+        {status, Chip, _Module, [_Dictionary, _SysState, _Parent, _Debug, Formatted]} = sys:get_status(Chip),
+        ?assertEqual(nomatch, binary:match(term_to_binary(Formatted), Key))
+    end).
+
 %% A flood of 1,000 records while the station returns none of its credit: the credit's
 %% 32 reach the station, the rest are dropped and counted, and the scan still ends.
 a_flood_passes_within_the_credit_test_() ->

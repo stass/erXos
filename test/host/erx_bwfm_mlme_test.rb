@@ -6,13 +6,14 @@ require 'minitest/autorun'
 require 'tmpdir'
 require_relative '../fixtures/erlang_build'
 
-# Runs test/erlang/erx_bwfm_mlme_tests.erl, the seam's start and scan as a pure core
-# (docs/design-wifi.md, "The seam to the station" and "Verification"), on stock's
+# Runs test/erlang/erx_bwfm_mlme_tests.erl and erx_bwfm_mlme_connect_tests.erl, the seam's
+# start, scan and join as a pure core (docs/design-wifi.md, "The seam to the station" and
+# "Verification"), on stock's
 # emulator (ERX_ERL and ERX_ERLC). Then each seeded fault, applied to a copy of the core,
 # must fail the case named for it.
 class ErxBwfmMlmeTest < Minitest::Test
   APPLICATIONS = %w[erx erx_wifi].freeze
-  TESTS = %w[test/erlang/erx_bwfm_mlme_tests.erl].freeze
+  TESTS = %w[test/erlang/erx_bwfm_mlme_tests.erl test/erlang/erx_bwfm_mlme_connect_tests.erl].freeze
   DEADLINE_SECONDS = '300'
   CORE = 'erlang/apps/erx_wifi/src/erx_bwfm_mlme.erl'
 
@@ -66,7 +67,39 @@ class ErxBwfmMlmeTest < Minitest::Test
     Seed.new(fault: "a status bwfm.txt does not name counted by its number",
              anchor: 'error -> escan_status_other',
              replacement: 'error -> Status',
-             catching_case: 'unnamed_statuses_are_counted_as_other_test')
+             catching_case: 'unnamed_statuses_are_counted_as_other_test'),
+    Seed.new(fault: 'two confirmations, from set_ssid then link',
+             anchor: "bss_event(\#{kind := Kind, status := Status}, #mlme{conn = #conn{phase = pending}} = Mlme)\n  when Kind =:= set_ssid;",
+             replacement: "bss_event(\#{kind := Kind, status := Status}, Mlme)\n  when Kind =:= set_ssid;",
+             catching_case: 'set_ssid_then_no_networks_confirms_once_test'),
+    Seed.new(fault: 'a disconnected for another address',
+             anchor: 'step({event, #{address := Bssid} = Event}, _Now, #mlme{conn = #conn{bssid = Bssid}} = Mlme) ->',
+             replacement: 'step({event, #{address := _} = Event}, _Now, #mlme{conn = #conn{}} = Mlme) ->',
+             catching_case: 'another_address_ends_nothing_test'),
+    Seed.new(fault: 'the connection not forgotten after disconnected',
+             anchor: '{[{indicate, {disconnected, Ref, by(Kind), Reason}}], forget(Mlme)};',
+             replacement: '{[{indicate, {disconnected, Ref, by(Kind), Reason}}], Mlme};',
+             catching_case: 'each_ending_event_ends_the_connection_once_test'),
+    Seed.new(fault: 'a refused join left unanswered',
+             anchor: "join_reply({connect, Ref}, {error, Status}, #mlme{conn = #conn{ref = Ref, phase = pending}} = Mlme) ->\n    connect_failed(Status, Mlme);",
+             replacement: "join_reply({connect, Ref}, {error, _Status}, #mlme{conn = #conn{ref = Ref, phase = pending}} = Mlme) ->\n    {[], Mlme};",
+             catching_case: 'a_refused_join_fails_the_connect_test'),
+    Seed.new(fault: 'a confirmation for a stale install id',
+             anchor: "join_reply({install, Ref, Id, last}, {ok, _}, Mlme) ->\n    {[{indicate, {set_keys_confirm, Ref, Id, ok}}], Mlme};",
+             replacement: "join_reply({install, Ref, Id, last}, {ok, _}, Mlme) ->\n    {[{indicate, {set_keys_confirm, Ref, max(1, Id - 1), ok}}], Mlme};",
+             catching_case: 'one_confirmation_per_install_id_test'),
+    Seed.new(fault: 'the wsec_key before message 4',
+             anchor: 'send(Mlme#mlme{waiting = Waiting ++ Requests, installed',
+             replacement: 'send(Mlme#mlme{waiting = Requests ++ Waiting, installed',
+             catching_case: 'message_4_before_the_following_wsec_key_test'),
+    Seed.new(fault: 'an EAPOL frame indicated before its confirmation',
+             anchor: '{[], Mlme#mlme{conn = Conn#conn{held = Frame}}};',
+             replacement: 'eapol(Frame, Mlme#mlme{conn = Conn});',
+             catching_case: 'an_early_eapol_frame_follows_the_confirmation_test'),
+    Seed.new(fault: "a connection's keys sent after its end",
+             anchor: 'of_connection({install, Ref, _Id, _More}) -> Ref;',
+             replacement: 'of_connection({install, _Ref, _Id, _More}) -> none;',
+             catching_case: 'an_end_withdraws_the_connections_keys_test')
   ].freeze
 
   def test_mlme_cases_pass_under_eunit

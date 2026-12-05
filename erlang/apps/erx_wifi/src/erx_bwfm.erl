@@ -101,7 +101,7 @@ service, paced by its row's restarts, is granted a new facet and attaches afresh
 -include("generated/erx_abi.hrl").
 
 -export([start_link/1, counts/0, counts/1, address_text/1]).
--export([init/1, handle_continue/2, handle_call/3, handle_cast/2, handle_info/2]).
+-export([init/1, handle_continue/2, handle_call/3, handle_cast/2, handle_info/2, format_status/1]).
 
 -record(state, {
     facet :: fun(() -> {ok, pid()}),   % waits for the wifi_sdio facet in the registry
@@ -222,6 +222,14 @@ info({start, _Country} = Message, #state{phase = running, talk = none} = State) 
 info({credit, _N} = Message, #state{phase = running, talk = none} = State) ->
     seam({request, Message}, State);
 info({scan, _Ref, _Spec} = Message, #state{phase = running, talk = none} = State) ->
+    seam({request, Message}, State);
+info({connect, _Ref, _Bss, _Akm, _Pmf, _Elements} = Message, #state{phase = running, talk = none} = State) ->
+    seam({request, Message}, State);
+info({disconnect, _Ref, _Reason} = Message, #state{phase = running, talk = none} = State) ->
+    seam({request, Message}, State);
+info({set_keys, _Ref, _Id, _Keys} = Message, #state{phase = running, talk = none} = State) ->
+    seam({request, Message}, State);
+info({delete_keys, _Ref} = Message, #state{phase = running, talk = none} = State) ->
     seam({request, Message}, State);
 info({timeout, Timer, lend}, State) ->
     lend({timeout, Timer}, State);
@@ -427,8 +435,38 @@ event(#{kind := escan_result, status := Status, data := Data}) ->
         {ok, SyncId, Bsss} -> {escan_result, Status, {SyncId, Bsss}};
         {error, Why} -> {escan_result, Status, {drop, erx_bwfm_bss:reason(Why)}}
     end;
-event(#{kind := Kind}) ->
-    {event, Kind}.
+event(Event) ->
+    {event, Event}.
+
+%%% Keys in the status
+
+-doc """
+The process's status and crash report, which never show a key (docs/design-wifi.md,
+"Untrusted input"): a `set_keys`'s keys wait in the clear in the buffers of the seam's
+core and of the bus, in every state the debug log records and in the message a crash
+report names. So the status shows an allow-listed summary, not those terms: the
+state's phase, the chip's description and the counts; of the message and of each log
+entry, only its tag.
+""".
+format_status(Status) ->
+    maps:map(fun(state, State) -> summary(State);
+                (message, Message) -> tag(Message);
+                (log, Log) -> [tag(Entry) || Entry <- Log];
+                (_Key, Value) -> Value
+             end, Status).
+
+summary(#state{phase = Phase, chip = Chip, bus = Bus, mlme = Mlme}) ->
+    Counts = [erx_bwfm_bus:counts(Bus) || Bus =/= none] ++ [erx_bwfm_mlme:counts(Mlme) || Mlme =/= none],
+    #{phase => case Phase of {waiting, _Boot, _Timer} -> waiting; Named -> Named end, chip => Chip,
+      counts => erx_wifi_counts:to_list(lists:foldl(fun erx_wifi_counts:merge/2, erx_wifi_counts:new(), Counts))};
+summary(_Other) ->
+    unknown.
+
+%% A message or a debug log entry by its first atom, never its terms.
+%% erx-seed: bwfm-keys-redacted
+tag(Entry) when is_tuple(Entry), tuple_size(Entry) > 0, is_atom(element(1, Entry)) -> element(1, Entry);
+tag(Entry) when is_atom(Entry) -> Entry;
+tag(_Entry) -> term.
 
 %%% wlan0
 

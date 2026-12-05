@@ -6,7 +6,7 @@
 %% the BCDC header and the event's fields by their byte offsets, big-endian
 %% (bwfmreg.h:331-341, 754-783). Frames are built mostly near a good one: the event
 %% ethertype, OUI and user subtype or another, a station event's number or any, a data
-%% length within the frame or past it, the name any bytes, the end cut. Every input answers
+%% length within the frame or past it, the flags any bits, the name any bytes, the end cut. Every input answers
 %% a value; none raises. The seed comes from make check-fuzz.
 
 -module(erx_bwfm_event_fuzz).
@@ -15,8 +15,8 @@
 -define(E, erx_bwfm_event).
 -define(ROUNDS, 20000).
 -define(OUI, <<0, 16#10, 16#18>>).
--define(KINDS, #{3 => auth, 5 => deauth, 7 => assoc, 11 => disassoc, 16 => link, 25 => eapol, 54 => interface,
-                 69 => escan_result}).
+-define(KINDS, #{0 => set_ssid, 3 => auth, 5 => deauth, 6 => deauth_ind, 7 => assoc, 11 => disassoc,
+                 12 => disassoc_ind, 16 => link, 25 => eapol, 54 => interface, 69 => escan_result}).
 
 run([Seed]) ->
     rand:seed(exsss, {20, 26, list_to_integer(Seed)}),
@@ -43,7 +43,7 @@ frame() ->
       (often(16#886c, fun() -> pick([16#888e, rand:uniform(65536) - 1]) end)):16, (rand:bytes(5))/binary,
       (often(?OUI, fun() -> rand:bytes(3) end))/binary, (often(1, fun() -> rand:uniform(65536) - 1 end)):16,
       (rand:bytes(4))/binary,
-      (often(pick(maps:keys(?KINDS)), fun() -> pick([0, 139, 187, rand:uniform(1 bsl 32) - 1]) end)):32,
+      (often(pick(maps:keys(?KINDS)), fun() -> pick([1, 139, 187, rand:uniform(1 bsl 32) - 1]) end)):32,
       (rand:bytes(12))/binary, Length:32, (rand:bytes(24))/binary, Data/binary, Pad/binary>>.
 
 %% The BCDC data header: unnamed flag bits refused, then the data offset in words.
@@ -67,10 +67,11 @@ event(<<_:22/binary, Subtype:16, _/binary>>) when Subtype =/= 1 ->
     {drop, event_subtype};
 event(<<_:44/binary, Length:32, _:24/binary, Rest/binary>>) when Length > byte_size(Rest) ->
     {drop, event_length};
-event(<<_:28/binary, Type:32, Status:32, Reason:32, _:4/binary, Length:32, Address:6/binary, _:18/binary,
-        Data:Length/binary, _/binary>>) ->
+event(<<_:26/binary, Flags:16, Type:32, Status:32, Reason:32, _:4/binary, Length:32, Address:6/binary,
+        _:18/binary, Data:Length/binary, _/binary>>) ->
     case ?KINDS of
-        #{Type := Kind} -> {ok, #{kind => Kind, status => Status, reason => Reason, address => Address, data => Data}};
+        #{Type := Kind} -> {ok, #{kind => Kind, status => Status, reason => Reason, address => Address,
+                                  link => Flags band 1 =:= 1, data => Data}};
         #{} -> {drop, event_unknown}
     end.
 

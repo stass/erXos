@@ -148,14 +148,14 @@ event_frame(Fields) ->
     Data = maps:get(data, Fields, <<>>),
     F = maps:merge(#{ethertype => 16#886c, oui => <<0, 16#10, 16#18>>, subtype => 1, type => 16,
                      status => 0, reason => 0, length => byte_size(Data), name => <<"wlan0", 0:88>>,
-                     address => <<2, 0, 0, 0, 0, 1>>},
+                     address => <<2, 0, 0, 0, 0, 1>>, flags => 0},
                    Fields),
     #{ethertype := Ethertype, oui := Oui, subtype := Subtype, type := Type, status := Status,
-      reason := Reason, length := Length, name := Name, address := Address} = F,
+      reason := Reason, length := Length, name := Name, address := Address, flags := Flags} = F,
     <<16#20, 0, 0, 0,
       16#ff, 16#ff, 16#ff, 16#ff, 16#ff, 16#ff, 0, 16#10, 16#18, 1, 2, 3, Ethertype:16,
       16#8000:16, (Length + 48):16, 0, Oui/binary, Subtype:16,
-      2:16, 0:16, Type:32, Status:32, Reason:32, 0:32, Length:32, Address/binary, Name:16/binary, 0, 0,
+      2:16, Flags:16, Type:32, Status:32, Reason:32, 0:32, Length:32, Address/binary, Name:16/binary, 0, 0,
       Data/binary>>.
 
 %%% The firmware, as the stand-in's chip calls it

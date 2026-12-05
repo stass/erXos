@@ -17,7 +17,10 @@ it; bytes past that length are the frame's padding. Its number must be one of
 the eleven events of kind/0 (bwfm.c:492-500; FreeBSD brcmfmac fweh.h:26-38); any other is
 dropped as `unknown`, counted and never acted on.
 
-A record holds the event's kind, status, reason and address, and its data, which
+A record holds the event's kind, status, reason and address, whether its flags
+word has the link bit, `bwfm_event_flag_link`, the one flag a station reads (a
+`link` event without it is the link's end, FreeBSD brcmfmac fweh.h:113,
+cfg80211.c:6307), and its data, which
 `erx_bwfm_bss` and `erx_bwfm_mlme` read. It has no text field: the firmware's
 interface name is padding in the layout, never read. Its data is the firmware's
 bytes, an escan result's SSIDs among them, and reaches a log or `/proc` only
@@ -46,10 +49,11 @@ brcmfmac's set_ssid, deauth_ind and disassoc_ind (FreeBSD brcmfmac fweh.h:26-38)
               | interface | escan_result.
 -doc """
 An event: its kind, the firmware's status and reason words, the address it
-concerns, and its data, at most the frame's bytes.
+concerns, whether its flags have the link bit, and its data, at most the frame's
+bytes.
 """.
 -type event() :: #{kind := kind(), status := non_neg_integer(), reason := non_neg_integer(),
-                   address := <<_:48>>, data := binary()}.
+                   address := <<_:48>>, link := boolean(), data := binary()}.
 -doc """
 Why a frame was dropped, named with the layer that refused it first so that a
 count names it: its BCDC header's reasons (`erx_bwfm_bcdc:data_reason/0`); or,
@@ -93,13 +97,16 @@ ethernet({drop, _Reason} = Drop) -> throw(Drop).
 
 event(<<Header:?ERX_BWFM_EVENT_FRAME_SIZE/binary, Rest/binary>>) ->
     #{ethertype := Ethertype, oui := Oui, user_subtype := Subtype, type := Number, status := Status,
-      reason := Reason, data_length := Length, address := Address} = erx_abi_packed:decode(bwfm_event_frame, Header),
+      reason := Reason, data_length := Length, address := Address, flags := Flags}
+        = erx_abi_packed:decode(bwfm_event_frame, Header),
     Ethertype =:= ?ERX_BWFM_ETHERTYPE_EVENT orelse throw({drop, event_ethertype}),
     Oui =:= <<?ERX_BWFM_OUI:24>> orelse throw({drop, event_oui}),
     Subtype =:= ?ERX_BWFM_USER_SUBTYPE_EVENT orelse throw({drop, event_subtype}),
     %% erx-seed: bwfm-event-a-data-length-past-the-frame-taken
     Length =< byte_size(Rest) orelse throw({drop, event_length}),
     {ok, #{kind => kind(Number), status => Status, reason => Reason, address => Address,
+           %% erx-seed: bwfm-event-link-bit
+           link => Flags band ?ERX_BWFM_EVENT_FLAG_LINK =/= 0,
            data => binary_part(Rest, 0, Length)}};
 event(_Short) ->
     throw({drop, event_short}).

@@ -11,7 +11,7 @@
 
 -define(E, erx_bwfm_event).
 -define(ADDRESS, <<2, 0, 0, 0, 0, 1>>).
--define(KEYS, [address, data, kind, reason, status]).
+-define(KEYS, [address, data, kind, link, reason, status]).
 -define(REASONS, [event_short, event_ethertype, event_oui, event_subtype, event_length, event_unknown,
                   bcdc_short, bcdc_flags, bcdc_data_offset]).
 
@@ -21,8 +21,15 @@ frame(Over, Data) ->
     erx_bwfm_fake:event_frame(maps:merge(#{address => ?ADDRESS, data => Data}, Over)).
 
 link_event_decodes_to_its_record_test() ->
-    ?assertEqual({ok, #{kind => link, status => 1, reason => 2, address => ?ADDRESS, data => <<"abc">>}},
+    ?assertEqual({ok, #{kind => link, status => 1, reason => 2, address => ?ADDRESS, link => false,
+                        data => <<"abc">>}},
                  ?E:decode(frame(#{status => 1, reason => 2}, <<"abc">>))).
+
+%% Of the flags word only the link bit, 0x0001, is read: a link event with it is the link
+%% coming up, without it the link's end (fweh.h:113); the other bits say nothing.
+the_flags_link_bit_alone_is_read_test() ->
+    Link = fun(Flags) -> {ok, #{link := L}} = ?E:decode(frame(#{flags => Flags}, <<>>)), L end,
+    ?assertEqual([true, false, true, false], [Link(F) || F <- [16#0001, 16#0100, 16#ffff, 16#fffe]]).
 
 every_station_event_has_its_kind_test() ->
     Kinds = [{0, set_ssid}, {3, auth}, {5, deauth}, {6, deauth_ind}, {7, assoc}, {11, disassoc},

@@ -48,6 +48,10 @@ class ErxBwfmTest < Minitest::Test
   # fail with it.
   Fault = Data.define(:name, :source, :from, :to, :case_name)
   FAULTS = [
+    Fault.new(name: "a set_keys's keys shown in the status", source: BWFM,
+              from: '(log, Log) -> [tag(Entry) || Entry <- Log];',
+              to: '(log, Log) -> Log;',
+              case_name: 'the_status_shows_no_key_test_'),
     Fault.new(name: 'an absent firmware ending the application', source: BWFM,
               from: 'none -> act(erx_bwfm_boot:start(none), Up);',
               to: 'none -> act({{fail, {files, firmware, unset}}, done}, Up);',

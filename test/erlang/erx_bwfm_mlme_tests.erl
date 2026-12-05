@@ -91,7 +91,8 @@ a_scan_of_too_many_ssids_ends_aborted_at_once_test() ->
 %% An event of a kind the core serves no request for is counted, never indicated.
 an_event_of_another_kind_is_unexpected_test() ->
     {_Ref, M1} = scanning(),
-    {[], M2} = next({event, link}, M1),
+    {[], M2} = next({event, #{kind => link, status => 0, reason => 0, address => <<1:48>>, link => true,
+                              data => <<>>}}, M1),
     ?assertEqual([{unexpected_event, 1}], erx_wifi_counts:to_list(erx_bwfm_mlme:counts(M2))).
 
 %% Results of the kept sync id reach the scan's Ref in order; success ends it `ok` and

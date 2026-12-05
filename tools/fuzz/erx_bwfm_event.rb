@@ -14,8 +14,8 @@ require_relative '../lib/erx/fuzz_warm'
 # data included, through erx_bwfm_event and erx_bwfm_bcdc's data header against a reference
 # that reads the fields by their byte offsets, compiled from source and run alone on stock's
 # emulator (ERX_ERL and ERX_ERLC, the oracle's), so it needs no hosted build. It runs the
-# module as it is, then a copy that takes a data length past the frame, which the target
-# must catch.
+# module as it is, then a copy that takes a data length past the frame and one that reads
+# the link bit from the flags' high byte, which the target must catch.
 # Each seeded fault is planted at its erx-seed marker; the run of the planted copy
 # must fail with the verdict the fault breaks.
 module ErxBwfmEventFuzz
@@ -26,7 +26,10 @@ module ErxBwfmEventFuzz
   SEEDS = [
     Erx::FuzzSeed::Seed.new(name: 'bwfm-event-a-data-length-past-the-frame-taken', fault: 'a data length past the frame taken',
                             from: 'Length =< byte_size(Rest) orelse throw({drop, event_length}),', to: 'true orelse throw({drop, event_length}),',
-                            verdict: 'badarg')
+                            verdict: 'badarg'),
+    Erx::FuzzSeed::Seed.new(name: 'bwfm-event-link-bit', fault: "the link bit read from the flags' high byte",
+                            from: 'link => Flags band ?ERX_BWFM_EVENT_FLAG_LINK =/= 0,', to: 'link => Flags band 16#0100 =/= 0,',
+                            verdict: '{event,')
   ].freeze
 
   module_function

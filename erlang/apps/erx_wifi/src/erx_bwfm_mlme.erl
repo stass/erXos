@@ -3,7 +3,7 @@
 
 -module(erx_bwfm_mlme).
 -moduledoc """
-The seam's translation for the radio's start and the scan as a pure core
+The seam's translation for the radio's start, the scan and the join as a pure core
 (docs/design-wifi.md, "The seam to the station" and "The country"): for each
 input the chip process hands it, the effects the process carries out, in order,
 and what it does then. erx_bwfm keeps only the effects: it hands the control
@@ -12,8 +12,9 @@ deadline.
 
 The inputs are the station's requests (erx_wifi_mlme:request/0), the bus's reply
 to this core's control request in flight, an escan_result event with its data
-decoded by erx_bwfm_bss, the kind of any other event, and the scan's deadline,
-each with the chip process's monotonic time in ms when it is handed over.
+decoded by erx_bwfm_bss, any other event's record, an EAPOL frame the data path
+received, and the scan's deadline, each with the chip process's monotonic time in
+ms when it is handed over.
 
 * `{start, Country}` sets `country` to `{Country, 0, Country}` and then issues
   `up`, and is answered `started`; a refused `country` is answered
@@ -65,6 +66,62 @@ results waiting in the station's mailbox stay within the grant whatever it sends
 Control: the core makes one request at a time and the next only once the bus
 has answered the last, so the bus's queue holds at most one of the core's; the
 requests behind it wait here, in order.
+
+The join ("One connection, and what tags an event" and "An early EAPOL frame"):
+
+* `{connect, Ref, Bss, AKM, PMF, Elements}` makes Ref and the BSS's address the one
+  connection, in place of any earlier one, and sets the security variables of
+  erx_bwfm_rsn:settings/3, `wpaie` first, then `join` with the BSS's SSID, address
+  and channel, a 20 MHz chanspec of the control channel, and brcmfmac's dwell times
+  for a join given its channel: an open join is six control requests. A refused one
+  answers `{connect_confirm, Ref, {failed, Status}}` and withdraws the connect's
+  requests behind it. An AKM settings/3 does not take, SAE's, is counted as
+  `connect_akm` and left to the station's deadline.
+* `set_ssid` with status success from the BSS's address confirms a pending connect:
+  an open one `{ok, not_requested}` at once, a protected one `{ok, Sent}` once
+  `assoc_info` and `assoc_req_ies` are read and erx_bwfm_rsn:sent/2 takes them. A
+  refused read fails it with its status, and replies that fail sent/2's checks fail
+  it `malformed`, the check counted by its name. While the connect is pending,
+  `set_ssid` with any other status, from any address, or `link` with status
+  `no_networks` fails it with the event's status; `auth` and `assoc` failures from
+  the BSS are counted as `auth_failed` and `assoc_failed` and never confirm. A
+  connect takes at most one confirmation.
+* `deauth`, `deauth_ind`, `disassoc_ind`, and `link` without the link bit, from the
+  BSS's address, end the connection: one `{disconnected, Ref, By, Reason}`, By `ap`
+  for the two `_ind` events, which the access point's frames raise, else
+  `firmware`, and the event's reason; then the connection is forgotten, with its
+  requests not yet sent, settings, reads, keys and EAPOL frames alike. A `join`
+  refused after a late `set_ssid` of an earlier join confirmed the connect ends it
+  the same way, `firmware` with reason 0. OpenBSD's `disassoc` and a `link` with the link
+  bit concern the connection but end nothing.
+* `{disconnect, Ref, Reason}` for the connection sends `BWFM_C_DISASSOC` with the
+  reason's number and the BSS's address and forgets the connection, so the
+  station's own leaving is answered by no `disconnected`, whatever events it raises.
+* `{set_keys, Ref, Id, Keys}` for the connection sends one `wsec_key` per key and
+  answers `{set_keys_confirm, Ref, Id, ok}` once the last is taken, or `refused` at
+  the first refused, the id's other requests withdrawn: one confirmation per id.
+  `{delete_keys, Ref}` clears every key installed since the last, whichever
+  connection installed them, since the station deletes its keys after the link ended.
+* `{eapol, Ref, Frame}` for the connection goes to the BSS's address in turn with
+  the core's control requests, so a message 4 the station sends before its
+  `set_keys` reaches the bus before the first `wsec_key`.
+* An EAPOL frame the data path received from the BSS's address is an `eapol` of the
+  connection, spending a unit of credit, or dropped as `ind_dropped_eapol` without
+  one. Before the confirmation the newest such frame is held, an older one giving
+  way to it, and indicated right after the confirmation; it belongs to the
+  connection and is dropped with it, however the connection ends.
+
+Which layer counts what: this core counts as `unexpected_event` a firmware event
+that concerns neither its scan nor its connection, an event of another address
+among them, and as `stale` a request of the station's under a reference that is
+not the connection's. A frame that does not decode never reaches it:
+erx_bwfm_event counts it by its `event_` reason. The station's join counts its own
+`stale`, an indication under a reference not its join's, and `malformed`, an
+EAPOL-Key frame that does not decode.
+
+Keys: a `set_keys`'s keys are in the buffers of its requests while they wait here
+and on the bus, so the chip process shows a summary of the core, never the core
+(erx_bwfm:format_status/1).
 """.
 
 -include("generated/erx_abi.hrl").
@@ -82,12 +139,31 @@ requests behind it wait here, in order.
 -record(scan, {ref :: reference(), id :: 1..?SYNC_ID_MAX, due :: integer()}).
 
 %% What a control request of the core's is for, so that its reply is understood.
--type purpose() :: country | up | {escan, 1..?SYNC_ID_MAX} | abort.
+%% The join's: a setting or `join` of the connect Ref, its association reads, a
+%% `wsec_key` of install Id with whether more of the id follow, a deletion, the
+%% station's own disassociation.
+-type purpose() :: country | up | {escan, 1..?SYNC_ID_MAX} | abort
+                 | {connect, reference()} | {assoc_info, reference()} | {assoc_req_ies, reference(), binary()}
+                 | {install, reference(), pos_integer(), more | last} | delete | disassoc.
+
+%% A request waiting for the bus: a control request, or an EAPOL frame for an address,
+%% which waits in turn with them and is sent without an answer.
+-type waiting() :: {purpose(), erx_bwfm_bus:kind(), atom(), binary()}
+                 | {{frame, reference()}, erx_wifi_mlme:bssid(), binary()}.
+
+%% The one connection: the station's reference, the BSS's address, whether its join is
+%% protected, where its confirmation stands, and the newest EAPOL frame from the BSS
+%% before the confirmation.
+-record(conn, {ref :: reference(), bssid :: erx_wifi_mlme:bssid(), protected :: boolean(),
+               phase = pending :: pending | reading | confirmed | failed,
+               held = none :: none | binary()}).
 
 -record(mlme, {
     asked = none :: none | purpose(),                % the request the bus holds
-    waiting = [] :: [{purpose(), erx_bwfm_bus:kind(), atom(), binary()}],  % behind it, oldest first
+    waiting = [] :: [waiting()],                     % behind it, oldest first
     scan = none :: none | #scan{},
+    conn = none :: none | #conn{},
+    installed = [] :: [erx_wifi_mlme:slot()],        % the slots set since the last deletion
     last_id = 0 :: 0..?SYNC_ID_MAX,                  % the sync id taken last
     credit = 0 :: 0..?ERX_WIFI_IND_CREDIT,
     counts = erx_wifi_counts:new() :: erx_wifi_counts:counts()
@@ -104,17 +180,19 @@ closed set that carries none of the firmware's values.
 -doc """
 What the chip process hands the core: a request of the station's; the reply to
 the core's request the bus holds; an escan_result event's status with its
-decoded data; the kind of an event of another kind; or the scan's deadline.
+decoded data; an event of another kind; an EAPOL frame received from an address;
+or the scan's deadline.
 """.
 -type input() :: {request, erx_wifi_mlme:request()} | {reply, erx_bwfm_bus:answer()}
-               | {escan_result, non_neg_integer(), results()} | {event, erx_bwfm_event:kind()} | deadline.
+               | {escan_result, non_neg_integer(), results()} | {event, erx_bwfm_event:event()}
+               | {eapol, erx_wifi_mlme:bssid(), binary()} | deadline.
 -doc """
-What the chip process carries out: a control request for the bus, an indication
-for the station, or a timer that hands the core `deadline` at the absolute
-monotonic time Due in ms.
+What the chip process carries out: a control request for the bus, an EAPOL frame
+for the data path to send to an address, an indication for the station, or a timer
+that hands the core `deadline` at the absolute monotonic time Due in ms.
 """.
--type effect() :: {request, erx_bwfm_bus:kind(), atom(), binary()} | {indicate, erx_wifi_mlme:indication()}
-                | {deadline, integer()}.
+-type effect() :: {request, erx_bwfm_bus:kind(), atom(), binary()} | {eapol, erx_wifi_mlme:bssid(), binary()}
+                | {indicate, erx_wifi_mlme:indication()} | {deadline, integer()}.
 -doc "What the process does after the effects: wait for the next input, or end.".
 -type then() :: done | {stop, reason()}.
 -doc "Why the core ends the process: `up` refused with the firmware's status.".
@@ -171,7 +249,43 @@ step({escan_result, Status, {Id, Records}}, _Now, #mlme{scan = #scan{id = Id}} =
     {Results ++ Ends, Next};
 step({escan_result, _Status, {_OtherId, _Records}}, _Now, Mlme) ->
     {[], count(unexpected_event, Mlme)};
-step({event, _Kind}, _Now, Mlme) ->
+step({request, {connect, Ref, Bss, Akm, Pmf, Elements}}, _Now, Mlme)
+  when Akm =:= none; Akm =:= psk; Akm =:= psk_sha256 ->
+    #{bssid := Bssid, ssid := Ssid, channel := Channel} = Bss,
+    Settings = [{{connect, Ref}, set, Name, Value} || {Name, Value} <- erx_bwfm_rsn:settings(Akm, Pmf, Elements)],
+    Join = {{connect, Ref}, set, join, join(Ssid, Bssid, Channel)},
+    #mlme{waiting = Waiting} = Forgot = forget(Mlme),
+    send(Forgot#mlme{conn = #conn{ref = Ref, bssid = Bssid, protected = Akm =/= none},
+                     waiting = Waiting ++ Settings ++ [Join]});
+step({request, {connect, _Ref, _Bss, _Akm, _Pmf, _Elements}}, _Now, Mlme) ->
+    {[], count(connect_akm, forget(Mlme))};
+step({request, {disconnect, Ref, Reason}}, _Now, #mlme{conn = #conn{ref = Ref, bssid = Bssid}} = Mlme) ->
+    Value = erx_abi_layout:encode(bwfm_scb_val, #{val => erx_abi_enums:value(ieee80211_reason, Reason), ea => Bssid}),
+    ask(disassoc, {set, ?ERX_BWFM_COMMAND_DISASSOC}, disassoc, Value, forget(Mlme));
+step({request, {set_keys, Ref, Id, Keys}}, _Now, #mlme{conn = #conn{ref = Ref, bssid = Bssid}} = Mlme) ->
+    install(Ref, Id, Bssid, Keys, Mlme);
+step({request, {delete_keys, _Ref}}, _Now, #mlme{installed = Installed, waiting = Waiting} = Mlme) ->
+    Deletions = [{delete, set, wsec_key, Value} || Value <- erx_bwfm_rsn:deletions(Installed)],
+    send(Mlme#mlme{installed = [], waiting = Waiting ++ Deletions});
+step({request, {eapol, Ref, Frame}}, _Now, #mlme{conn = #conn{ref = Ref, bssid = Bssid}, waiting = Waiting} = Mlme) ->
+    send(Mlme#mlme{waiting = Waiting ++ [{{frame, Ref}, Bssid, Frame}]});
+step({request, {Kind, _Ref, _}}, _Now, Mlme) when Kind =:= disconnect; Kind =:= eapol ->
+    {[], count(stale, Mlme)};
+step({request, {set_keys, _Ref, _Id, _Keys}}, _Now, Mlme) ->
+    {[], count(stale, Mlme)};
+step({eapol, Bssid, Frame}, _Now, #mlme{conn = #conn{bssid = Bssid, phase = confirmed}} = Mlme) ->
+    eapol(Frame, Mlme);
+step({eapol, Bssid, Frame}, _Now, #mlme{conn = #conn{bssid = Bssid, phase = Phase} = Conn} = Mlme)
+  when Phase =:= pending; Phase =:= reading ->
+    {[], Mlme#mlme{conn = Conn#conn{held = Frame}}};
+step({eapol, _Source, _Frame}, _Now, Mlme) ->
+    {[], count(unexpected_event, Mlme)};
+step({event, #{address := Bssid} = Event}, _Now, #mlme{conn = #conn{bssid = Bssid}} = Mlme) ->
+    bss_event(Event, Mlme);
+step({event, #{kind := set_ssid, status := Status}}, _Now, #mlme{conn = #conn{phase = pending}} = Mlme)
+  when Status =/= ?ERX_BWFM_EVENT_STATUS_SUCCESS ->
+    connect_failed(Status, Mlme);
+step({event, _Event}, _Now, Mlme) ->
     {[], count(unexpected_event, Mlme)};
 step(deadline, _Now, Mlme) ->
     {[], Mlme}.
@@ -194,7 +308,9 @@ answered({escan, _Ended}, {error, _Status}, Mlme) ->
 answered(abort, {ok, _}, Mlme) ->
     {[], Mlme};
 answered(abort, {error, _Status}, Mlme) ->
-    {[], count(abort_refused, Mlme)}.
+    {[], count(abort_refused, Mlme)};
+answered(Purpose, Answer, Mlme) ->
+    join_reply(Purpose, Answer, Mlme).
 
 %% The kept scan's results, each spending a unit of credit or dropped without one.
 results(Records, Mlme) ->
@@ -215,6 +331,146 @@ ended(?ERX_BWFM_EVENT_STATUS_PARTIAL, Mlme) ->
     {[], Mlme};
 ended(Status, Mlme) ->
     {[], count(reason(Status), Mlme)}.
+
+%%% The join
+
+%% An event from the connection's BSS, by its kind and the connection's phase.
+bss_event(#{kind := set_ssid, status := ?ERX_BWFM_EVENT_STATUS_SUCCESS},
+       #mlme{conn = #conn{protected = false, phase = pending}} = Mlme) ->
+    confirm({ok, not_requested}, Mlme);
+bss_event(#{kind := set_ssid, status := ?ERX_BWFM_EVENT_STATUS_SUCCESS},
+       #mlme{conn = #conn{ref = Ref, protected = true, phase = pending} = Conn} = Mlme) ->
+    ask({assoc_info, Ref}, get, assoc_info, <<0:(?ERX_BWFM_ASSOC_INFO_MAX * 8)>>,
+        Mlme#mlme{conn = Conn#conn{phase = reading}});
+bss_event(#{kind := Kind, status := Status}, #mlme{conn = #conn{phase = pending}} = Mlme)
+  when Kind =:= set_ssid;
+       Kind =:= link, Status =:= ?ERX_BWFM_EVENT_STATUS_NO_NETWORKS ->
+    connect_failed(Status, Mlme);
+bss_event(#{kind := Kind, status := Status}, Mlme)
+  when Kind =:= auth, Status =/= ?ERX_BWFM_EVENT_STATUS_SUCCESS;
+       Kind =:= assoc, Status =/= ?ERX_BWFM_EVENT_STATUS_SUCCESS ->
+    {[], count(failed(Kind), Mlme)};
+bss_event(#{kind := Kind, reason := Reason, link := Link}, #mlme{conn = #conn{ref = Ref}} = Mlme)
+  when Kind =:= deauth; Kind =:= deauth_ind; Kind =:= disassoc_ind; Kind =:= link, not Link ->
+    {[{indicate, {disconnected, Ref, by(Kind), Reason}}], forget(Mlme)};
+bss_event(#{kind := Kind}, Mlme) when Kind =:= auth; Kind =:= assoc; Kind =:= disassoc; Kind =:= link ->
+    {[], Mlme};
+bss_event(#{kind := _Other}, Mlme) ->
+    {[], count(unexpected_event, Mlme)}.
+
+failed(auth) -> auth_failed;
+failed(assoc) -> assoc_failed.
+
+%% Who ended the link: the access point's frames raise the two _ind events.
+by(deauth_ind) -> ap;
+by(disassoc_ind) -> ap;
+by(_Kind) -> firmware.
+
+%% What a reply to one of the join's requests leads to. A refused `join` after the
+%% connect was confirmed ends the connection; any other reply of a connection since
+%% forgotten or replaced, or a setting, read or deletion taken, changes nothing.
+join_reply({connect, Ref}, {error, Status}, #mlme{conn = #conn{ref = Ref, phase = pending}} = Mlme) ->
+    connect_failed(Status, Mlme);
+join_reply({assoc_info, Ref}, {ok, Info}, #mlme{conn = #conn{ref = Ref, phase = reading}} = Mlme) ->
+    ask({assoc_req_ies, Ref, Info}, get, assoc_req_ies, <<0:(?ERX_BWFM_ASSOC_INFO_MAX * 8)>>, Mlme);
+join_reply({assoc_req_ies, Ref, Info}, {ok, Ies}, #mlme{conn = #conn{ref = Ref, phase = reading}} = Mlme) ->
+    case erx_bwfm_rsn:sent(Info, Ies) of
+        {ok, Sent} -> confirm({ok, Sent}, Mlme);
+        {error, Check} -> connect_failed(malformed, count(Check, Mlme))
+    end;
+join_reply({assoc_info, Ref}, {error, Status}, #mlme{conn = #conn{ref = Ref, phase = reading}} = Mlme) ->
+    connect_failed(Status, Mlme);
+join_reply({assoc_req_ies, Ref, _Info}, {error, Status}, #mlme{conn = #conn{ref = Ref, phase = reading}} = Mlme) ->
+    connect_failed(Status, Mlme);
+join_reply({install, Ref, Id, last}, {ok, _}, Mlme) ->
+    {[{indicate, {set_keys_confirm, Ref, Id, ok}}], Mlme};
+join_reply({connect, Ref}, {error, _Status}, #mlme{conn = #conn{ref = Ref, phase = confirmed}} = Mlme) ->
+    {[{indicate, {disconnected, Ref, firmware, 0}}], forget(Mlme)};
+join_reply({install, Ref, Id, _More}, {error, _Status}, #mlme{waiting = Waiting} = Mlme) ->
+    Left = [Request || Request <- Waiting, not of_install(Ref, Id, Request)],
+    {[{indicate, {set_keys_confirm, Ref, Id, refused}}], Mlme#mlme{waiting = Left}};
+join_reply(delete, {error, _Status}, Mlme) ->
+    {[], count(delete_refused, Mlme)};
+join_reply(disassoc, {error, _Status}, Mlme) ->
+    {[], count(disassoc_refused, Mlme)};
+join_reply(_Purpose, _Answer, Mlme) ->
+    {[], Mlme}.
+
+of_install(Ref, Id, {{install, Ref, Id, _More}, _Kind, _Name, _Buffer}) -> true;
+of_install(_Ref, _Id, _Request) -> false.
+
+%% The pending connect's one confirmation, after which a protected connection's held
+%% EAPOL frame follows it.
+confirm(Result, #mlme{conn = #conn{ref = Ref, held = Held} = Conn} = Mlme) ->
+    Confirmed = Mlme#mlme{conn = Conn#conn{phase = confirmed, held = none}},
+    case Held of
+        none ->
+            {[{indicate, {connect_confirm, Ref, Result}}], Confirmed};
+        Frame ->
+            {Indicated, Next} = eapol(Frame, Confirmed),
+            {[{indicate, {connect_confirm, Ref, Result}} | Indicated], Next}
+    end.
+
+%% The pending connect failed: its one confirmation, its requests not yet sent
+%% withdrawn and its held frame dropped; the connection stays, for the station's
+%% `disconnect`, but takes no other confirmation.
+connect_failed(Status, #mlme{conn = #conn{ref = Ref} = Conn} = Mlme) ->
+    Withdrawn = withdraw(Ref, Mlme),
+    {[{indicate, {connect_confirm, Ref, {failed, Status}}}], Withdrawn#mlme{conn = Conn#conn{phase = failed, held = none}}}.
+
+%% No connection, and the requests of the one forgotten that are not yet sent
+%% withdrawn; its held frame goes with it.
+forget(#mlme{conn = none} = Mlme) ->
+    Mlme;
+forget(#mlme{conn = #conn{ref = Ref}} = Mlme) ->
+    (withdraw(Ref, Mlme))#mlme{conn = none}.
+
+withdraw(Ref, #mlme{waiting = Waiting} = Mlme) ->
+    Mlme#mlme{waiting = [Request || Request <- Waiting, of_connection(element(1, Request)) =/= Ref]}.
+
+%% The connection a waiting request serves, by the reference its purpose carries.
+of_connection({connect, Ref}) -> Ref;
+of_connection({assoc_info, Ref}) -> Ref;
+of_connection({assoc_req_ies, Ref, _Info}) -> Ref;
+of_connection({install, Ref, _Id, _More}) -> Ref;
+of_connection({frame, Ref}) -> Ref;
+of_connection(_Purpose) -> none.
+
+%% One `wsec_key` per key of install Id, the last marked so that its answer confirms
+%% the id; an install of no keys is confirmed at once.
+install(Ref, Id, _Bssid, [], Mlme) ->
+    {[{indicate, {set_keys_confirm, Ref, Id, ok}}], Mlme};
+install(Ref, Id, Bssid, Keys, #mlme{waiting = Waiting, installed = Installed} = Mlme) ->
+    Last = length(Keys),
+    Requests = [{{install, Ref, Id, more_or_last(N, Last)}, set, wsec_key, erx_bwfm_rsn:install(Bssid, Key)}
+                || {N, Key} <- lists:enumerate(Keys)],
+    Slots = [Slot || #{slot := Slot} <- Keys],
+    send(Mlme#mlme{waiting = Waiting ++ Requests, installed = lists:uniq(Installed ++ Slots)}).
+
+more_or_last(Last, Last) -> last;
+more_or_last(_N, _Last) -> more.
+
+%% A received EAPOL frame of the confirmed connection, within the credit.
+eapol(Frame, #mlme{credit = Credit, conn = #conn{ref = Ref}} = Mlme) when Credit > 0 ->
+    {[{indicate, {eapol, Ref, Frame}}], Mlme#mlme{credit = Credit - 1}};
+eapol(_Frame, Mlme) ->
+    {[], count(ind_dropped_eapol, Mlme)}.
+
+%% The extended join parameters: the SSID, the join scan's dwell times, brcmfmac's for
+%% a join given its channel (cfg80211.c:2616-2635), the BSS's address and one chanspec,
+%% the control channel at 20 MHz in its band.
+join(Ssid, Bssid, Channel) ->
+    Band = case Channel =< 14 of
+               true -> ?ERX_BWFM_CHANSPEC_BAND_2G;
+               false -> ?ERX_BWFM_CHANSPEC_BAND_5G
+           end,
+    erx_abi_layout:encode(bwfm_ext_join_params,
+                          #{ssid => ssid(Ssid), scan_type => ?ERX_BWFM_JOIN_SCAN_TYPE_DEFAULT,
+                            nprobes => ?ERX_BWFM_JOIN_ACTIVE_TIME div ?ERX_BWFM_JOIN_PROBE_INTERVAL,
+                            active_time => ?ERX_BWFM_JOIN_ACTIVE_TIME, passive_time => ?ERX_BWFM_JOIN_PASSIVE_TIME,
+                            home_time => ?ERX_BWFM_SCAN_COUNT_DEFAULT, bssid => Bssid, chanspec_num => 1,
+                            chanspec => #{channel => Channel, sideband => 0, bandwidth => ?ERX_BWFM_CHANSPEC_BW_20,
+                                          radio_band => Band}}).
 
 %%% The deadline
 
@@ -245,6 +501,9 @@ finish(End, #mlme{scan = #scan{ref = Ref}} = Mlme) ->
 ask(Purpose, Kind, Name, Buffer, #mlme{waiting = Waiting} = Mlme) ->
     send(Mlme#mlme{waiting = Waiting ++ [{Purpose, Kind, Name, Buffer}]}).
 
+send(#mlme{asked = none, waiting = [{{frame, _Ref}, Destination, Frame} | Waiting]} = Mlme) ->
+    {Sent, Next} = send(Mlme#mlme{waiting = Waiting}),
+    {[{eapol, Destination, Frame} | Sent], Next};
 send(#mlme{asked = none, waiting = [{Purpose, Kind, Name, Buffer} | Waiting]} = Mlme) ->
     {[{request, Kind, Name, Buffer}], Mlme#mlme{asked = Purpose, waiting = Waiting}};
 send(Mlme) ->

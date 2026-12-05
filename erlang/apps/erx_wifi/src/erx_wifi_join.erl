@@ -53,12 +53,8 @@ group key handshake", in their order.
                      own := elements(), scan := elements()}.
 %% The lifecycle's join and leave, the key holder's answers, the deadline, and the chip
 %% process's indications of erx_wifi_mlme that concern a join.
--type event() :: {join, reference(), request()} | leave
-               | {connect_confirm, reference(), {ok, erx_wifi_mlme:sent()} | {failed, integer()}}
-               | {auth_request, reference()} | {auth_frame, reference(), binary()}
-               | {auth_tx, reference(), ok | failed} | {key, reference(), term()}
-               | {eapol, reference(), binary()} | {set_keys_confirm, reference(), pos_integer(), ok | refused}
-               | {disconnected, reference(), atom(), non_neg_integer()} | {deadline, reference()}.
+-type event() :: {join, reference(), request()} | leave | erx_wifi_mlme:join_indication()
+               | {key, reference(), term()} | {deadline, reference()}.
 -type install() :: erx_wifi_mlme:install().
 -type action() :: {chip, erx_wifi_mlme:request()} | {keys, reference(), erx_wifi_keys:request()}
                 | {ended, erx_wifi_memory:class(), term()}.

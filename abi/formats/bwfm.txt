@@ -465,7 +465,14 @@ limit bwfm_scan_count_default i32 -1
 # bwfm_scan_count_default for the settings' times; the BSS's address and one chanspec,
 # the BSS's channel, so the firmware's join scan does not sweep the band
 # (docs/design-wifi.md, "The seam to the station"). There is no BWFM_C_SET_SSID fallback.
-# The station's own disassociation is BWFM_C_DISASSOC (reg:275; bwfm.c:2965).
+# The join scan's dwell times are brcmfmac's for a join given its channel: 320 ms active,
+# 400 ms passive, and a probe each 20 ms of the active time (cfg80211.c:105-107,
+# 2616-2635), where OpenBSD, which gives no channel, leaves all to the firmware
+# (bwfm.c:2048-2052); the request is the whole 72 bytes, as OpenBSD sends it, where
+# brcmfmac stops after the one chanspec, at 70 (cfg80211.c:2591-2594). The station's own
+# disassociation is BWFM_C_DISASSOC (reg:275; bwfm.c:2965) with an scb_val, the 802.11
+# reason and the BSS's address, as brcmfmac's disconnect sends it (fwil_types.h:602-605;
+# cfg80211.c:2701-2704), where OpenBSD sends none.
 limit bwfm_wpa_auth_disabled u32 0
 limit bwfm_wsec_none u32 0
 limit bwfm_auth_open u32 0
@@ -482,9 +489,20 @@ layout bwfm_ext_join_params wire_le 4 72
   padding 62 2
   field chanspec_num u32 64
   field chanspec u16 68
+    bits channel 0 7
+    bits sideband 8 10
+    bits bandwidth 11 13
+    bits radio_band 14 15
   padding 70 2
 limit bwfm_join_scan_type_default u8 0xff
+limit bwfm_join_active_time i32 320
+limit bwfm_join_passive_time i32 400
+limit bwfm_join_probe_interval i32 20
 limit bwfm_command_disassoc u32 52
+layout bwfm_scb_val wire_le 4 12
+  field val u32 0
+  field ea u8 4 count 6
+  padding 10 2
 
 # A protected join's security variables (reg:167-191): wpa_auth names the AKM, WPA2-PSK
 # or WPA2-PSK-SHA256 (bit 7 or 15), wsec the cipher, AES-CCM (bit 2), and mfp whether

@@ -194,6 +194,18 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Bugs by subsystem
 
+* [Medium] WiFi chip process, EAPOL wiring (`erx_bwfm.erl`): `erx_bwfm_mlme` takes the
+  station's `{eapol, Ref, Frame}` and a received `{eapol, Source, Frame}` and emits
+  `{eapol, Bssid, Frame}` in order with its control requests, but the chip process
+  routes neither yet and has no `seam_effect` clause for the frame; it lands with the
+  data path (W3 P5), whose transmit queue carries it. Until then a protected join
+  never sees message 1.
+* [Low] WiFi seam core (`erx_bwfm_mlme:step/3`): a `scan` while one runs, and the
+  requests `port`, `auth_frame` and `auth_result`, have no clause; the station never
+  sends a second scan and the chip process routes none of the other three yet, but
+  each would end the chip process with `function_clause`. Answer each as the design
+  states when its package lands.
+
 * [Low] WiFi configuration, `wifi_etc`'s derived rows (`tools/lib/erx/manifest.rb`,
   `derived_grants`): no test pins that a configured domain or the app template granted
   the `wifi` tree gets no `wifi_etc` row. The Pi manifest's domains each hold only
@@ -678,6 +690,13 @@ handing call's socket process exit and its connection's, is not yet looked for. 
 * [Low] cross-domain call admission, written twice (`erx:call_from/3` in `erlang/apps/erx/src/erx.erl`, which erx_facet asks; `erx_net_admit:request/2` in `erlang/apps/erx_net/src/erx_net_admit.erl`, over its own `domain/1`): N12 of [design-network-stack.md](design-network-stack.md#requirements) keeps `erx_net/src` from naming erx, so the network grant cannot ask `erx:call_from/3`, and a change to the rule is two edits. One source needs a choice: the runtime seam (`erx_net_runtime`) answering the check, the operation schema's generator emitting both, or N12 relaxed for this one function.
 
 ## Security residuals
+
+* [Low] WiFi chip process, keys in sys's debug log (`erx_bwfm:format_status/1`): the
+  crash report and the formatted part of `sys:get_status` show no key, but once an
+  operator turns on `sys:log` for the chip process, `sys:get_status` also returns
+  sys's own debug options unformatted, whose log holds each `set_keys` and each
+  state with its `wsec_key` buffers. Fix in OTP's sys (we own it): format the debug
+  options through the callback, or keep keys out of the chip process's terms.
 
 * [Medium] network time, unauthenticated ([design-time.md](design-time.md#security)): the NTP server
   ntpd uses, or anyone on the path to it, sets the wall clock to any time after the release's floor date at a
