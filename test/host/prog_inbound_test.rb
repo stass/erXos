@@ -54,17 +54,22 @@ class ProgInboundTest < Minitest::Test
   def self.report(*body) = E.frame(E.tuple(E.atom('erx_prog'), E.small(1), body.size == 1 ? body.first : E.tuple(*body)))
 
   BIG_CAP = 1 << 40
+  # A report case's which, as the generated profile numbers the report union's cases.
+  WHICH = File.read(File.join(ROOT, 'build/gen/include/erx/prog_profile.h'))
+              .scan(/^\tERX_PROG_REPORT_([A-Z_]+) = (\d+),$/).to_h { |name, n| [name.downcase, n] }.freeze
   # name => [frame, answer]: which, pipe, end and the capabilities to close, or refused.
   REPORTS = {
     writer: [report(E.atom('pipe_writer'), E.small(3), E.small(4), E.small(2), E.small(100), E.small(101),
                     E.int(16_384), E.small_big(BIG_CAP), E.atom('open')),
-             "report 0 3 4 100 101 #{BIG_CAP}"],
-    writer_gone: [report(E.atom('pipe_writer_gone'), E.small(3), E.small(4), E.small(2)), 'report 1 3 4'],
+             "report #{WHICH.fetch('pipe_writer')} 3 4 100 101 #{BIG_CAP}"],
+    writer_gone: [report(E.atom('pipe_writer_gone'), E.small(3), E.small(4), E.small(2)),
+                  "report #{WHICH.fetch('pipe_writer_gone')} 3 4"],
     reader: [report(E.atom('pipe_reader'), E.small(3), E.small(4), E.small(63), E.small(7), E.atom('gone')),
-             'report 2 3 4 7'],
-    reader_gone: [report(E.atom('pipe_reader_gone'), E.small(3), E.small(4), E.small(0)), 'report 3 3 4'],
-    lost: [report(E.atom('pipe_lost'), E.small(3), E.small(4)), 'report 4 3 4'],
-    server_lost: [report(E.atom('pipe_server_lost')), 'report 5 0 0'],
+             "report #{WHICH.fetch('pipe_reader')} 3 4 7"],
+    reader_gone: [report(E.atom('pipe_reader_gone'), E.small(3), E.small(4), E.small(0)),
+                  "report #{WHICH.fetch('pipe_reader_gone')} 3 4"],
+    lost: [report(E.atom('pipe_lost'), E.small(3), E.small(4)), "report #{WHICH.fetch('pipe_lost')} 3 4"],
+    server_lost: [report(E.atom('pipe_server_lost')), "report #{WHICH.fetch('pipe_server_lost')} 0 0"],
     # The profile refuses these whole: a size other than the two, one capability named twice,
     # a read end index past 63, and a report the profile does not name.
     bad_size: [report(E.atom('pipe_writer'), E.small(3), E.small(4), E.small(2), E.small(100), E.small(101),
