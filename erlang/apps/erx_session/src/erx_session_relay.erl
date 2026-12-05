@@ -333,7 +333,7 @@ start_timer(Event, Ms, #state{timers = Timers} = State) ->
 format_status(Status) ->
     erx_report:status(Status, #{state => fun no_core/1, message => fun no_input/1}).
 
-no_core(#state{} = State) -> State#state{core = redacted};
+no_core(#state{} = State) -> erx_report:fields(State, [{#state.core, redacted}]);
 no_core(_State) -> hidden.
 
 no_input({tty_input, N, _Bytes}) -> {tty_input, N, redacted};
