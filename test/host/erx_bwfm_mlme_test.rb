@@ -81,8 +81,8 @@ class ErxBwfmMlmeTest < Minitest::Test
              replacement: '{[{indicate, {disconnected, Ref, by(Kind), Reason}}], Mlme};',
              catching_case: 'each_ending_event_ends_the_connection_once_test'),
     Seed.new(fault: 'a refused join left unanswered',
-             anchor: "join_reply({connect, Ref}, {error, Status}, #mlme{conn = #conn{ref = Ref, phase = pending}} = Mlme) ->\n    connect_failed(Status, Mlme);",
-             replacement: "join_reply({connect, Ref}, {error, _Status}, #mlme{conn = #conn{ref = Ref, phase = pending}} = Mlme) ->\n    {[], Mlme};",
+             anchor: "#mlme{conn = #conn{ref = Ref, phase = Phase}} = Mlme)\n  when Phase =:= pending; Phase =:= reading ->\n    connect_failed(Status, Mlme);",
+             replacement: "#mlme{conn = #conn{ref = Ref, phase = Phase}} = Mlme)\n  when Phase =:= pending; Phase =:= reading ->\n    _ = Status,\n    {[], Mlme};",
              catching_case: 'a_refused_join_fails_the_connect_test'),
     Seed.new(fault: 'a confirmation for a stale install id',
              anchor: "join_reply({install, Ref, Id, last}, {ok, _}, Mlme) ->\n    {[{indicate, {set_keys_confirm, Ref, Id, ok}}], Mlme};",
@@ -99,7 +99,11 @@ class ErxBwfmMlmeTest < Minitest::Test
     Seed.new(fault: "a connection's keys sent after its end",
              anchor: 'of_connection({install, Ref, _Id, _More}) -> Ref;',
              replacement: 'of_connection({install, _Ref, _Id, _More}) -> none;',
-             catching_case: 'an_end_withdraws_the_connections_keys_test')
+             catching_case: 'an_end_withdraws_the_connections_keys_test'),
+    Seed.new(fault: 'a refused setting or join taken after an early set_ssid',
+             anchor: "  when Phase =:= pending; Phase =:= reading ->\n    connect_failed(Status, Mlme);",
+             replacement: "  when Phase =:= pending ->\n    connect_failed(Status, Mlme);",
+             catching_case: 'a_refusal_before_the_confirmation_fails_the_connect_in_every_phase_test')
   ].freeze
 
   def test_mlme_cases_pass_under_eunit

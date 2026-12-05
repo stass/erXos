@@ -364,10 +364,12 @@ by(deauth_ind) -> ap;
 by(disassoc_ind) -> ap;
 by(_Kind) -> firmware.
 
-%% What a reply to one of the join's requests leads to. A refused `join` after the
-%% connect was confirmed ends the connection; any other reply of a connection since
+%% What a reply to one of the join's requests leads to. A refused setting or `join`
+%% fails the connect in every phase before its confirmation, a `set_ssid` taken early
+%% included, and ends the connection after it; any other reply of a connection since
 %% forgotten or replaced, or a setting, read or deletion taken, changes nothing.
-join_reply({connect, Ref}, {error, Status}, #mlme{conn = #conn{ref = Ref, phase = pending}} = Mlme) ->
+join_reply({connect, Ref}, {error, Status}, #mlme{conn = #conn{ref = Ref, phase = Phase}} = Mlme)
+  when Phase =:= pending; Phase =:= reading ->
     connect_failed(Status, Mlme);
 join_reply({assoc_info, Ref}, {ok, Info}, #mlme{conn = #conn{ref = Ref, phase = reading}} = Mlme) ->
     ask({assoc_req_ies, Ref, Info}, get, assoc_req_ies, <<0:(?ERX_BWFM_ASSOC_INFO_MAX * 8)>>, Mlme);

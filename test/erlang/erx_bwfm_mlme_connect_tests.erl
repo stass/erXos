@@ -60,6 +60,39 @@ a_refused_join_fails_the_connect_test() ->
     M5 = lists:foldl(fun(_, M) -> element(2, next(?OK, M)) end, M1, lists:seq(1, 5)),
     ?assertEqual([{indicate, {connect_confirm, Ref, {failed, -30}}}], effects(next({reply, {error, -30}}, M5))).
 
+%% Every phase a protected connect passes before its confirmation, by the number of its
+%% six requests taken before a `set_ssid` arrives early, against every one of its later
+%% requests refused: the connect fails with the refusal's status, its one confirmation,
+%% whatever the reads that follow answer.
+a_refusal_before_the_confirmation_fails_the_connect_in_every_phase_test() ->
+    Cases = [{Taken, Refused} || Taken <- lists:seq(0, 5), Refused <- lists:seq(Taken + 1, 6)],
+    lists:foreach(fun({Taken, Refused}) ->
+        Ref = make_ref(),
+        {First, M1} = next({request, {connect, Ref, bss(?X, 6), psk, capable, #{rsn => ?RSN, rsnxe => none}}},
+                           granted()),
+        Inputs = lists:duplicate(Taken, ?OK) ++ [event(set_ssid, ?SUCCESS, ?X)]
+                     ++ lists:duplicate(Refused - Taken - 1, ?OK),
+        {Before, M2} = lists:foldl(fun(Input, {Seen, M}) -> {More, Next} = next(Input, M), {Seen ++ More, Next} end,
+                                   {First, M1}, Inputs),
+        {AtRefusal, M3} = next({reply, {error, -30}}, M2),
+        Confirms = [Confirm || {indicate, {connect_confirm, _, _}} = Confirm
+                                   <- Before ++ AtRefusal ++ read_on(AtRefusal, M3)],
+        ?assertEqual({Taken, Refused, [{indicate, {connect_confirm, Ref, {failed, -30}}}]},
+                     {Taken, Refused, Confirms})
+    end, Cases).
+
+%% The effects of answering, as the firmware would, the request Effects sent and each that
+%% follows it, the association reads with what a protected join sent.
+read_on(Effects, M) ->
+    case [Name || {request, _Kind, Name, _Buffer} <- Effects] of
+        [] -> [];
+        [Name | _] ->
+            Info = <<(byte_size(?RSN) + ?ERX_BWFM_ASSOC_REQ_FIXED):32/little, 0:32>>,
+            Answer = #{assoc_info => {reply, {ok, Info}}, assoc_req_ies => {reply, {ok, ?RSN}}},
+            {More, Next} = next(maps:get(Name, Answer, ?OK), M),
+            More ++ read_on(More, Next)
+    end.
+
 %% A refused setting withdraws the requests behind it.
 a_refused_setting_withdraws_the_rest_test() ->
     Ref = make_ref(),
