@@ -1450,14 +1450,13 @@ served_by(Children, Handler) ->
 
 %% The install of a pipe's next hand-off, or once both are installed the
 %% reply that names the values they gave, the read end's first. Those come
-%% from the pipe server and the driver, so the reply is checked; one the
-%% grammar refuses is their bug, and crashes the handler with it.
+%% from the session's own pipe server and driver, whose values the grammar
+%% would only re-validate, so the reply is made unchecked as the handler's own.
 install_end(#core{piping = {_Slot, [Hand | _], _Done}} = C) ->
     {C, [{install_end, Hand}]};
 install_end(#core{piping = {Slot, [], Done}} = C) ->
     [Read, Write] = lists:reverse(Done),
-    {ok, Frame} = erx_prog_grammar:build_reply(pipe, Slot, {ok, Read, Write}),
-    queued(C#core{piping = none}, Frame).
+    reply(C#core{piping = none}, pipe, Slot, {ok, Read, Write}).
 
 %% The errno of a pipe's refusal: the pipe server's enfile (a quota or a
 %% count limit) and eio (a refusal neither memory nor a limit explains) as

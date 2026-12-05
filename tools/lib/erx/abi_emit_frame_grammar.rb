@@ -25,11 +25,10 @@ module Erx
       BASE_MAX = { 'u8' => 0xff, 'u16' => 0xffff, 'u32' => 0xffff_ffff, 'u64' => 0xffff_ffff_ffff_ffff }.freeze
       PLAIN_ATOM = /\A[a-z][a-zA-Z0-9_@]*\z/
 
-      def initialize(protocol, frame_max:)
+      def initialize(protocol)
         @protocol = protocol
         @kinds = protocol.fetch(:kinds)
         @frames = protocol.fetch(:frames)
-        @frame_max = frame_max
         @targets = protocol.fetch(:refers).to_h { |item| [item.fetch(:list), item] }
       end
 
@@ -68,7 +67,7 @@ module Erx
       def macros
         numbers = @kinds.values.flat_map do |kind|
           [kind[:min], kind[:max], kind[:except], *kind.fetch(:values, [])]
-        end + @protocol.fetch(:totals).values + [@frame_max]
+        end + @protocol.fetch(:totals).values
         defines = numbers.compact.select { |number| number.fetch(:constant) }.uniq { |number| number.fetch(:constant) }
                          .sort_by { |number| number.fetch(:constant) }
                          .map { |number| "-define(#{number.fetch(:constant).upcase}, #{number.fetch(:value)})." }
@@ -161,7 +160,8 @@ module Erx
       # frame_FRAME makes the frame and checks nothing, for a sender whose
       # values are all its own, which the grammar would only re-validate;
       # build_FRAME makes the same frame and checks it, for values from beyond
-      # the sender.
+      # the sender. Neither measures the frame's size, the channel's bound,
+      # which the one encoding erx_program's send writes is held to.
       def builders
         @frames.map do |frame|
           frame_name = frame.fetch(:name)
@@ -174,13 +174,11 @@ module Erx
             "-spec frame_#{frame_name}(#{spec_args}) -> tuple().\n" \
             "frame_#{frame_name}(#{args}) ->\n    #{term}.\n\n" \
             "%% The #{frame_name} frame of Value, its ascending lists sorted (a repeated key is kept, so\n" \
-            "%% the check refuses it), or the refusal: the check's, or size past #{literal(@frame_max)} bytes.\n" \
+            "%% the check refuses it), or the check's refusal.\n" \
             "-spec build_#{frame_name}(#{spec_args}) -> {ok, tuple()} | {error, {atom(), atom()}}.\n" \
             "build_#{frame_name}(#{args}) ->\n    Frame = frame_#{frame_name}(#{args}),\n" \
             "    case #{check} of\n" \
-            "        ok ->\n            case byte_size(term_to_binary(Frame)) =< #{literal(@frame_max)} of\n" \
-            "                true -> {ok, Frame};\n                false -> {error, {size, #{atom(frame_name)}}}\n" \
-            "            end;\n        Error ->\n            Error\n    end."
+            "        ok -> {ok, Frame};\n        Error -> Error\n    end."
         end.join("\n\n")
       end
 

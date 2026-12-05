@@ -711,8 +711,9 @@ each of its program's file operations to another process and owns no fid
 of the program's, whose table holds none ([Narrowing for a
 program](#narrowing-for-a-program)): an open-file description's process
 walks and owns the description's fids, and a path call's process, which
-the handler starts for one of its program's path operations, walks and
-owns that operation's, which end with it at the latest
+the handler keeps for its program's path operations, walks and owns
+each operation's, which the operation ends before it answers, or the
+process's end at the latest
 ([design-programs.md](design-programs.md#the-handler)); and a 9P bridge
 walks and owns every fid it holds for its edge. An `Owner` that is
 not a process of the client's domain is refused with `einval`. A grant

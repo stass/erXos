@@ -410,15 +410,35 @@ rename_onto_a_full_directory_is_enotempty_test() ->
                         ?assertEqual(3, size_at(<<"/data/g">>, T))
                 end).
 
-%% The handler's runner: one process runs the call over the table it is handed from the
-%% working directory, answers the calling process on the call's slot and ends.
+%% The handler's runner: one process runs each call over the table it is handed from
+%% the working directory and answers the calling process on the call's slot, the fids
+%% it walked already ended, so it holds nothing while it waits for the next call; it
+%% ends at path_caller_end/1. A proxy in front of the program's grant tells the test
+%% each walk.
 path_call_answers_the_handler_on_its_slot_test() ->
-    with_tables(fun(T) ->
-                        Runner = erx_file_description:path_call(7, {stat, <<"f">>, follow}, T, [<<"data">>]),
+    with_tables(fun([Release, #{provider := {grant, Program, Tree}} = Data | Rest]) ->
+                        Test = self(),
+                        Proxy = spawn(fun() -> withholding(Program, Test) end),
+                        T = [Release, Data#{provider := {grant, Proxy, Tree}} | Rest],
+                        Runner = erx_file_description:path_caller(),
                         Monitor = monitor(process, Runner),
-                        Answer = receive {erx_file_done, 7, Done} -> Done after ?REPLY_BOUND -> none end,
-                        ?assertMatch({ok, #file_info{size = 3}}, Answer),
-                        ?assertEqual(normal, receive {'DOWN', Monitor, _, _, Why} -> Why after ?REPLY_BOUND -> none end)
+                        Answer = fun(Slot, Call, Cwd) ->
+                                         ok = erx_file_description:path_call(Runner, Slot, Call, T, Cwd),
+                                         receive {erx_path_done, Runner, Slot, Done} -> Done
+                                         after ?REPLY_BOUND -> none
+                                         end
+                                 end,
+                        Stat = Answer(7, {stat, <<"f">>, follow}, [<<"data">>]),
+                        Again = Answer(8, {stat, <<"/data/none">>, follow}, []),
+                        Walks = walks(),
+                        ok = erx_file_description:path_caller_end(Runner),
+                        Down = receive {'DOWN', Monitor, _, _, Why} -> Why after ?REPLY_BOUND -> none end,
+                        exit(Proxy, kill),
+                        ?assertMatch({ok, #file_info{size = 3}}, Stat),
+                        ?assertNotEqual([], Walks),
+                        [?assertEqual({error, ebadf}, released(Program, Fid, 50)) || {_, Fid} <- Walks],
+                        ?assertEqual({error, enoent}, Again),
+                        ?assertEqual(normal, Down)
                 end).
 
 %% The runner owns every fid it walks, so the handler's end, which ends the runner
@@ -431,7 +451,9 @@ a_handlers_end_releases_its_path_calls_fids_test() ->
                         Proxy = spawn(fun() -> withholding(Program, Test) end),
                         T = [Release, Data#{provider := {grant, Proxy, Tree}} | Rest],
                         Handler = spawn(fun() ->
-                                                Test ! {runner, erx_file_description:path_call(7, {mkdir, <<"/data/n">>, 8#755}, T, [])},
+                                                Runner = erx_file_description:path_caller(),
+                                                ok = erx_file_description:path_call(Runner, 7, {mkdir, <<"/data/n">>, 8#755}, T, []),
+                                                Test ! {runner, Runner},
                                                 receive stop -> ok end
                                         end),
                         Runner = receive {runner, R} -> R after ?REPLY_BOUND -> none end,
@@ -462,6 +484,10 @@ withholding(Grant, Test) ->
             Grant ! Message
     end,
     withholding(Grant, Test).
+
+%% The walks the proxy has told of so far.
+walks() ->
+    receive {walked, Owner, Fid} -> [{Owner, Fid} | walks()] after 0 -> [] end.
 
 %% The walks the proxy told of before it held back the mkdir.
 withheld_walks() ->

@@ -636,28 +636,35 @@ program's own table. It does six things:
   the bytes move through the program's data area, never through the
   channel ([Descriptors and files](#descriptors-and-files)).
 * **It waits on no server.** A file request goes to a process of the
-  session that the handler starts for it and that does the waiting: an
-  open to the open-file description it opens, which serves the file's
-  later requests ([Descriptors and files](#descriptors-and-files)), and
+  session that the handler starts or keeps for it and that does the
+  waiting: an open to the open-file description it opens, which serves
+  the file's later requests ([Descriptors and files](#descriptors-and-files)), and
   each path call (`mkdir`, `unlinkat`, `renameat`, the `stat` of a path,
-  `access`, `chmod`, `truncate`) to a **path call's process** of its own
-  (`erx_file_description:path_call/4`). That process holds the program's
-  narrowed namespace as the entries `erx_facets:program_table/1` made of
-  the program's table when the handler started it, and the working
-  directory, and nothing else; it resolves the one path, or a rename's
-  two, over them, makes the call, sends the handler
-  `{erx_file_done, Slot, Answer}` and ends, so it lives for one request.
-  It is linked to the handler: its crash, a fault of the session's own
-  code, ends the handler and the program, and the handler's end, however
-  it comes, ends it. It owns every fid it walks, by the rule that the
-  process that walks a fid owns it
-  ([design-files.md](design-files.md#fid-owners)), so its end, at its
-  answer or at the handler's, ends them at the grant, and nothing clunks
-  them for it. The one walk the handler makes itself is its image's,
-  before the program has a slot, clunked in the same exchange. A path
-  call is a pending request of its slot, so at most
-  one such process waits per slot the program has, and the program's
-  other slots and signals are served while one waits (P3).
+  `access`, `chmod`, `truncate`) to a **path call's process**
+  (`erx_file_description:path_caller/0`). The handler keeps one such
+  process between path calls: a path call goes to the kept one, and one
+  that finds none kept, because the kept one is still waiting on a
+  server, starts another, so no path call ever waits behind another's
+  server; a process that answers while one is already kept ends. A
+  program whose path calls come one at a time is served by one process
+  for its life, and a hung server holds only the process waiting on it.
+  With each call the handler gives the process the program's narrowed
+  namespace, as the entries `erx_facets:program_table/1` makes of the
+  program's table at that call, and the working directory; the process
+  resolves the one path, or a rename's two, over them, makes the call,
+  sends the handler `{erx_path_done, Caller, Slot, Answer}` and holds
+  nothing until the next. It is linked to the handler: its crash, a
+  fault of the session's own code, ends the handler and the program, and
+  the handler's end, however it comes, ends it. It owns every fid it
+  walks, by the rule that the process that walks a fid owns it
+  ([design-files.md](design-files.md#fid-owners)): each call ends its
+  fids before it answers, as every Erlang client's file call does, and a
+  call cut short by the handler's end has them ended at the grant with
+  the process, so nothing clunks them for it. The one walk the handler
+  makes itself is its image's, before the program has a slot, clunked in
+  the same exchange. A path call is a pending request of its slot, so at
+  most one such process waits per slot the program has, and the
+  program's other slots and signals are served while one waits (P3).
 * **It installs.** Everything that enters the program's table enters
   through the handler, which asks the port driver to install capabilities
   of the session's table into the image it serves, by the session's own

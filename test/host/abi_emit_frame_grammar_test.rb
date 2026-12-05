@@ -11,7 +11,7 @@ require_relative '../../tools/lib/erx/abi_emit_frame_grammar'
 class AbiEmitFrameGrammarTest < Minitest::Test
   Emitter = Erx::ABI::FrameGrammarEmitter
 
-  def sort_list(kinds) = Emitter.new({ kinds: kinds, frames: [], refers: [] }, frame_max: 1).send(:sort_list).join
+  def sort_list(kinds) = Emitter.new({ kinds: kinds, frames: [], refers: [] }).send(:sort_list).join
 
   def test_each_order_a_sorter_passes_has_its_end_clause
     kinds = { 'ids' => { form: 'list', ascending: true, element: 'u8' },

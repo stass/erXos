@@ -291,8 +291,8 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   or holds a program's fids, where the rule of "Fid owners" makes the open-file
   description's process or the path call's process their owner. Reword each, and
   have the inspection path read the owners, so it shows no empty list as the handler's.
-* [Low] `erx_file_description:path_call/4`: the path call's process ends with its
-  handler only because the handler never ends `normal` while a path call is pending
+* [Low] `erx_file_description:path_caller/0`: the path call's process, kept or
+  waiting, ends with its handler only because the handler never ends `normal` once its program runs
   (its running-phase ends are shutdowns, `program_lost` or a kill). Make that a
   property of the core with a test, and have the fid-release case in
   erx_prog_path_calls_tests probe each walked fid alive before the kill; keep the

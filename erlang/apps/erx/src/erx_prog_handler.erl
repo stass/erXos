@@ -113,7 +113,10 @@ driver (erx_program:data_read/3 and data_write/3).
             %% The holder of the ends the starter hands on: the starter itself,
             %% a session process, or the program whose handler it is.
             holder :: {process, pid()} | {program, pos_integer()},
-            pipes :: reference() | undefined}).
+            pipes :: reference() | undefined,
+            %% The path call's process kept for the next path call, while it
+            %% waits on none (docs/design-programs.md, "The handler").
+            path_caller = none :: pid() | none}).
 
 -doc """
 Starts the program `Spec` names, as described above, with the caller as
@@ -296,6 +299,7 @@ next_event(Port, Closed, Starter, Pid, Pipes) ->
         {erx_job, {signal, Signal}} -> {signal, Signal, 1};
         {erx_file_opened, Slot, Result} -> {file_opened, Slot, Result};
         {erx_file_done, Slot, Result} -> {file_done, Slot, Result};
+        {erx_path_done, Caller, Slot, Result} -> {path_done, Caller, {file_done, Slot, Result}};
         %% Nothing else is for the handler; it must not pile up.
         _Other -> ignored
     end.
@@ -304,7 +308,10 @@ next_event(Port, Closed, Starter, Pid, Pipes) ->
 watched(pipes_lost, H) -> H#h{pipes = watch_pipes()};
 watched(_Event, H) -> H.
 
-%% One event's step and its actions.
+%% One event's step and its actions; a path call's answer first frees its
+%% process.
+event({path_done, Caller, Done}, H) ->
+    event(Done, kept(Caller, H));
 event(Event, #h{core = Core} = H) ->
     {Core1, Actions} = erx_prog_handler_core:step(Core, Event),
     perform(Actions, H#h{core = Core1}).
@@ -440,8 +447,22 @@ act({copy_in, Slot, Data, Bytes}, #h{port = Port} = H) ->
 act({clunk, Description, Slot}, H) ->
     ok = erx_file_description:clunk(Description, Slot),
     H;
-act({path_call, Slot, Call, Program, Cwd}, H) ->
-    _ = erx_file_description:path_call(Slot, Call, walked(Program), Cwd),
+act({path_call, Slot, Call, Program, Cwd}, #h{path_caller = Kept} = H) ->
+    Caller = case Kept of
+                 none -> erx_file_description:path_caller();
+                 Kept -> Kept
+             end,
+    ok = erx_file_description:path_call(Caller, Slot, Call, walked(Program), Cwd),
+    H#h{path_caller = none}.
+
+%% A path call's process that has answered is kept for the next path call,
+%% unless one is kept already, when it ends: one process takes a program's
+%% path calls in turn, and a path call that finds it waiting on a server
+%% takes one of its own, so none queues behind another (P3).
+kept(Caller, #h{path_caller = none} = H) ->
+    H#h{path_caller = Caller};
+kept(Caller, H) ->
+    ok = erx_file_description:path_caller_end(Caller),
     H.
 
 %% A write's bytes, Count of them taken from data slot Data before the write

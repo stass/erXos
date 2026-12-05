@@ -228,7 +228,7 @@ handler's bug. The program checks every frame's form.
 -spec send(port(), term()) -> ok | busy | {error, atom()}.
 send(Port, Frame) ->
     {Reply, Grants} = grants(Frame),
-    Payload = [Reply, <<(length(Grants)):32>>, [grant(G) || G <- Grants], term_to_binary(Frame)],
+    Payload = [Reply, <<(length(Grants)):32>>, [grant(G) || G <- Grants], encoded(Frame)],
     case port_control(Port, ?ERX_PROGRAM_CONTROL_SEND, Payload) of
         <<"ok">> -> ok;
         <<"busy">> -> busy;
@@ -414,16 +414,26 @@ buffer_fds(none) -> [];
 buffer_fds({N, _Lease, Pages}) -> [{N, {mem, ?ERX_PROG_MEM_BASE div ?ERX_PAGE_SIZE, Pages}}].
 
 %% The startup message's frame with the data area's value Data, the buffer and the
-%% hand-offs' values, or its refusal's status.
+%% hand-offs' values, or its refusal's status. Its size is the channel's bound, the
+%% driver's, checked here so that a start past it is e2big before the port opens.
 frame(Spec, Data, Slots, Fds) ->
     case erx_prog_grammar:build_start(message(Spec, Data, Slots, Fds)) of
-        {ok, _} = Built -> Built;
-        {error, Refusal} -> {error, refusal(Refusal)}
+        {ok, Frame} = Built ->
+            case byte_size(encoded(Frame)) =< ?ERX_PROG_FRAME_MAX of
+                true -> Built;
+                false -> {error, e2big}
+            end;
+        {error, Refusal} ->
+            {error, refusal(Refusal)}
     end.
+
+%% A frame's bytes in the channel: the one encoding of a frame to the program,
+%% which send/2 writes.
+encoded(Frame) ->
+    term_to_binary(Frame).
 
 %% E2BIG for every refusal that the strings' size causes (docs/design-abi.md,
 %% Program protocol), EINVAL for the rest.
-refusal({size, _}) -> e2big;
 refusal({length, Kind}) when Kind =:= arg; Kind =:= env_var; Kind =:= argv; Kind =:= env -> e2big;
 refusal({total, args}) -> e2big;
 refusal(_) -> einval.

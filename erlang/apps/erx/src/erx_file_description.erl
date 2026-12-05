@@ -36,11 +36,14 @@ provider, is served here: its position is the description's, and its
 listing is only the mount points below it.
 
 A path call (mkdir, unlinkat, renameat, stat, access, chmod or truncate)
-holds no file: a process of the same kind runs it once over the program's namespace from its
-working directory (prim_file:erx_call_at/3), answers
-`{erx_file_done, Slot, Answer}` (`ok`, a stat's `{ok, #file_info{}}` with
-posix times, or `{error, Errno}`) and ends, so the handler goes on serving
-the program's other slots while the server answers.
+holds no file: a path call's process (path_caller/0) runs each path call
+the handler gives it (path_call/5) over the program's namespace from its
+working directory (prim_file:erx_call_at/3), one at a time, and answers
+`{erx_path_done, Caller, Slot, Answer}` (`ok`, a stat's `{ok, #file_info{}}`
+with posix times, or `{error, Errno}`), so the handler goes on serving the
+program's other slots while the server answers. It holds nothing between
+calls, each call ending the fids it walked, and serves path calls until
+path_caller_end/1 or the handler's end.
 
 The opening handler starts it linked, and a share links it with the
 handler it counts, so a crash of the description, a fault of the session's
@@ -51,7 +54,7 @@ every open it held, and the last open's end closes the file.
 
 -export([table/0, open/6, share/2, read/3, write/3, pread/4, pwrite/4, seek/4, getattr/2, open_call/3,
          readdir/3, clunk/2,
-         path_call/4]).
+         path_caller/0, path_call/5, path_caller_end/1]).
 -export_type([path_call/0, open_call/0]).
 
 -type path_call() :: {mkdir, binary(), 0..8#7777} | {unlinkat, binary(), non_neg_integer()}
@@ -169,13 +172,38 @@ clunk(Description, Slot) ->
     ok.
 
 -doc """
-Runs `Call` for the calling handler over `Table` from `Cwd`, for reply slot
-`Slot`; its answer follows as a message and the process ends.
+Starts a path call's process for the calling handler, linked to it, which
+runs the path calls path_call/5 gives it, one at a time, until `stop`.
 """.
--spec path_call(non_neg_integer(), path_call(), erx_path:table(), erx_path:place()) -> pid().
-path_call(Slot, Call, Table, Cwd) ->
+-spec path_caller() -> pid().
+path_caller() ->
     Handler = self(),
-    spawn_link(fun() -> Handler ! {erx_file_done, Slot, prim_file:erx_call_at(Call, Table, Cwd)} end).
+    spawn_link(fun() -> path_calls(Handler) end).
+
+-doc """
+Runs `Call` in `Caller`, a path call's process of the calling handler, over
+`Table` from `Cwd`, for reply slot `Slot`; its answer follows as
+`{erx_path_done, Caller, Slot, Answer}`.
+""".
+-spec path_call(pid(), non_neg_integer(), path_call(), erx_path:table(), erx_path:place()) -> ok.
+path_call(Caller, Slot, Call, Table, Cwd) ->
+    Caller ! {path_call, Slot, Call, Table, Cwd},
+    ok.
+
+-doc "Ends `Caller`, a path call's process of the calling handler that waits on no call.".
+-spec path_caller_end(pid()) -> ok.
+path_caller_end(Caller) ->
+    Caller ! stop,
+    ok.
+
+path_calls(Handler) ->
+    receive
+        {path_call, Slot, Call, Table, Cwd} ->
+            Handler ! {erx_path_done, self(), Slot, prim_file:erx_call_at(Call, Table, Cwd)},
+            path_calls(Handler);
+        stop ->
+            ok
+    end.
 
 init(Handler, Slot, Path, Flags, Mode, Table, Cwd) ->
     process_flag(trap_exit, true),

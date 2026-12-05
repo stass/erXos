@@ -78,7 +78,10 @@ fun an_end_behind_a_closed_port_keeps_its_status/1,
       fun a_path_call_walks_no_display/1,
       fun a_path_call_walks_the_export_as_it_stands/1,
       fun a_withheld_path_call_leaves_the_other_slots_served/1,
-      fun a_handlers_end_ends_its_path_calls/1]}.
+      fun a_handlers_end_ends_its_path_calls/1,
+      fun one_process_takes_a_programs_path_calls_in_turn/1,
+      fun a_path_call_behind_a_held_one_takes_a_process_of_its_own/1,
+      fun a_path_calls_reply_is_encoded_only_by_the_send/1]}.
 
 setup() ->
     erx_pipe_fake_nif:setup(self()),
@@ -687,6 +690,81 @@ a_handlers_end_ends_its_path_calls(_) ->
                      Down = receive {'DOWN', Ref, process, Runner, Reason} -> Reason after ?WAIT -> none end,
                      ?_assertEqual(killed, Down)
              end).
+
+%% Path calls one after another take one process, kept between them: the handler
+%% starts a single process for three stats (docs/design-programs.md, "The handler",
+%% It waits on no server; the counting test of its Performance section).
+one_process_takes_a_programs_path_calls_in_turn(_) ->
+    {H, Port, []} = started([]),
+    erlang:trace(H, true, [procs, {tracer, self()}]),
+    Replies = [begin
+                   H ! {erx_channel, Port, {erx_prog, 1, Slot, {file, stat, <<"/none">>, follow}}},
+                   fake(send)
+               end || Slot <- [4, 5, 6]],
+    erlang:trace(H, false, [procs]),
+    Spawned = length(traced(H, spawn)),
+    [?_assertEqual([{send, Port, {erx_prog, 1, Slot, {error, enoent}}} || Slot <- [4, 5, 6]], Replies),
+     ?_assertEqual(1, Spawned)].
+
+%% A path call waits on its server in a process of its own: one that finds the kept
+%% process still waiting on a server that has not answered takes a new one, so no path
+%% call queues behind another; of the two, once both have answered, one is kept for the
+%% next path call and the other ends.
+a_path_call_behind_a_held_one_takes_a_process_of_its_own(_) ->
+    withheld(fun() ->
+                     {H, Port, []} = started([]),
+                     H ! {erx_channel, Port, {erx_prog, 1, 4, {file, mkdir, <<"/d">>, 8#755}}},
+                     First = held_runner(),
+                     H ! {erx_channel, Port, {erx_prog, 1, 5, {file, stat, <<"/e">>, follow}}},
+                     Second = held_runner(),
+                     [Second ! {release, {error, enoent}} || is_pid(Second)],
+                     Stated = fake(send),
+                     [First ! {release, ok} || is_pid(First)],
+                     Made = fake(send),
+                     H ! {erx_channel, Port, {erx_prog, 1, 6, {file, stat, <<"/f">>, follow}}},
+                     Third = held_runner(),
+                     [Third ! {release, {error, enoent}} || is_pid(Third)],
+                     Last = fake(send),
+                     Ended = [Runner || Runner <- [First, Second], Runner =/= Third],
+                     [?_assertNotEqual(First, Second),
+                      ?_assertEqual({send, Port, {erx_prog, 1, 5, {error, enoent}}}, Stated),
+                      ?_assertEqual({send, Port, {erx_prog, 1, 4, ok}}, Made),
+                      ?_assertEqual({send, Port, {erx_prog, 1, 6, {error, enoent}}}, Last),
+                      ?_assert(lists:member(Third, [First, Second])),
+                      ?_assertEqual([false], [is_process_alive(Runner) || Runner <- Ended])]
+             end).
+
+%% A path call's reply is encoded once, by the send that writes it
+%% (erx_program:send/2, here the stand-in's, which encodes nothing): the handler
+%% and its path call's process encode nothing for it (docs/design-programs.md,
+%% Performance; the counting test).
+a_path_calls_reply_is_encoded_only_by_the_send(_) ->
+    {H, Port, []} = started([]),
+    erlang:trace_pattern({erlang, term_to_binary, '_'}, true, [global]),
+    erlang:trace(H, true, [call, set_on_spawn, {tracer, self()}]),
+    H ! {erx_channel, Port, {erx_prog, 1, 4, {file, stat, <<"/none">>, follow}}},
+    Reply = fake(send),
+    erlang:trace(H, false, [call, set_on_spawn]),
+    erlang:trace_pattern({erlang, term_to_binary, '_'}, false, [global]),
+    Encoded = [Call || {trace, _, call, {erlang, term_to_binary, _} = Call} <- traced()],
+    [?_assertEqual({send, Port, {erx_prog, 1, 4, {error, enoent}}}, Reply),
+     ?_assertEqual([], Encoded)].
+
+%% The trace messages of Kind from Pid received so far.
+traced(Pid, Kind) ->
+    [Message || {trace, From, K, _, _} = Message <- traced(), From =:= Pid, K =:= Kind].
+
+%% Every trace message received so far, once the tracer has delivered them all.
+traced() ->
+    Ref = erlang:trace_delivered(all),
+    receive {trace_delivered, all, Ref} -> ok after ?WAIT -> ok end,
+    drained([]).
+
+drained(Acc) ->
+    receive
+        Message when element(1, Message) =:= trace -> drained([Message | Acc])
+    after 0 -> lists:reverse(Acc)
+    end.
 
 %% Case with the stand-in withholding every path call's answer.
 withheld(Case) ->

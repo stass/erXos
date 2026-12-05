@@ -34,7 +34,7 @@ module Erx
       def self.outputs(schema)
         schema.protocols.to_h do |protocol|
           emitter = if protocol.key?(:frames)
-                      FrameGrammarEmitter.new(protocol, frame_max: protocol.fetch(:frame_max))
+                      FrameGrammarEmitter.new(protocol)
                     else
                       new(protocol)
                     end

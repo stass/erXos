@@ -248,9 +248,13 @@ class ErxProgHandlerTest < Minitest::Test
                  caught_by: 'an_open_walks_no_display'),
     'a path call run in the handler, which then waits on the server' =>
       Mutant.new(file: DESCRIPTION,
-                 original: 'spawn_link(fun() -> Handler ! {erx_file_done, Slot, prim_file:erx_call_at(Call, Table, Cwd)} end).',
-                 replacement: 'Handler ! {erx_file_done, Slot, prim_file:erx_call_at(Call, Table, Cwd)}, Handler.',
+                 original: "Caller ! {path_call, Slot, Call, Table, Cwd},\n    ok.",
+                 replacement: "self() ! {erx_path_done, Caller, Slot, prim_file:erx_call_at(Call, Table, Cwd)},\n    ok.",
                  caught_by: 'a_withheld_path_call_leaves_the_other_slots_served'),
+    'a path call given to the kept process while it still waits on a server' =>
+      Mutant.new(file: HANDLER, original: "Caller, Slot, Call, walked(Program), Cwd),\n    H#h{path_caller = none}.",
+                 replacement: "Caller, Slot, Call, walked(Program), Cwd),\n    H#h{path_caller = Caller}.",
+                 caught_by: 'a_path_call_behind_a_held_one_takes_a_process_of_its_own'),
     'a first draw that takes an entry at /dev for the shared /dev, which opens a window on its grant' =>
       Mutant.new(file: CORE, original: '#{point := Point} -> Point =:= []',
                  replacement: '#{point := Point} -> length(Point) =< 1', caught_by: 'first_window_test_'),
@@ -339,6 +343,7 @@ class ErxProgHandlerTest < Minitest::Test
     'an_image_beneath_a_display_is_not_found' => 'handler_test_',
     'an_open_walks_no_display' => 'handler_test_',
     'a_withheld_path_call_leaves_the_other_slots_served' => 'handler_test_',
+    'a_path_call_behind_a_held_one_takes_a_process_of_its_own' => 'handler_test_',
     'a_path_call_walks_no_display' => 'handler_test_',
     'a_path_call_walks_the_export_as_it_stands' => 'handler_test_'
   }.freeze
