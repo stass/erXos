@@ -5,7 +5,10 @@
 require 'minitest/autorun'
 require 'open3'
 require_relative '../../tools/lib/erx/fuzz_drivers'
+require 'fileutils'
+require 'tmpdir'
 require_relative '../../tools/lib/erx/fuzz_seed'
+require_relative '../../tools/lib/erx/fuzz_style'
 
 # The seeded faults of the Erlang fuzz drivers run only at check-fuzz, at the milestone
 # gate; an edit of a guarded line that leaves its seed's text out, or a marker that went
@@ -72,5 +75,37 @@ class FuzzSeedsTest < Minitest::Test
     moved = seed.with(from: "#{seed.from} (edited away)")
     error = assert_raises(Erx::Error) { Erx::FuzzSeed.plant(moved, sources: marked_sources) }
     assert_match(/its marked line/, error.message)
+  end
+
+  def test_every_erlang_fuzz_driver_plants_at_markers_or_is_listed_with_a_reason
+    assert_empty Erx::FuzzStyle.violations(root: ROOT)
+  end
+
+  # A tree of one fuzz driver and the list, as FuzzStyle reads it.
+  def style_violations(driver:, listed: '')
+    Dir.mktmpdir('fuzz-style') do |root|
+      FileUtils.mkdir_p(File.join(root, 'tools/fuzz'))
+      File.write(File.join(root, 'tools/fuzz/erx_old.rb'), driver)
+      File.write(File.join(root, Erx::FuzzStyle::LIST), listed)
+      Erx::FuzzStyle.violations(root: root)
+    end
+  end
+
+  OLD_STYLE = "output, status = Open3.capture2e(ENV.fetch('ERX_ERLC'), source.sub(guard, dropped))\n"
+
+  def test_an_old_style_driver_is_refused
+    assert_match(/erx_old\.rb compiles Erlang without FuzzWarm\.closure/, style_violations(driver: OLD_STYLE).first)
+  end
+
+  def test_an_old_style_driver_listed_with_a_reason_is_accepted
+    assert_empty style_violations(driver: OLD_STYLE, listed: "erx_old.rb: not yet converted\n")
+  end
+
+  def test_a_listed_driver_that_uses_closure_is_stale
+    assert_match(/lists erx_old\.rb/, style_violations(driver: "Erx::FuzzWarm.closure\n", listed: "erx_old.rb: x\n").first)
+  end
+
+  def test_a_list_line_without_a_reason_is_refused
+    assert_raises(Erx::Error) { style_violations(driver: OLD_STYLE, listed: "erx_old.rb\n") }
   end
 end

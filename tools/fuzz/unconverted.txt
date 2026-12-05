@@ -1,0 +1,28 @@
+# The fuzz drivers that do not plant their seeded faults at erx-seed markers through
+# Erx::FuzzWarm.closure and Erx::FuzzSeed, each with the reason, one per line as
+# "FILE: reason". test/host/fuzz_seeds_test.rb refuses a driver that compiles Erlang
+# without closure and is not listed here, and a listed driver that exists no more or
+# now uses closure, so this list only shrinks.
+erx_9p.rb: its codec is generated from abi/, and a seed in generated text has no marker line in the tree
+erx_9p_grammar.rb: its codec is generated from abi/, and a seed in generated text has no marker line in the tree
+erx_draw_codec.rb: its codec is generated from abi/, and a seed in generated text has no marker line in the tree
+erx_input_codec.rb: its codec is generated from abi/, and a seed in generated text has no marker line in the tree
+erx_schema.rb: its validator is generated from abi/, and a seed in generated text has no marker line in the tree
+erx_present.rb: its codec is generated from abi/, and a seed in generated text has no marker line in the tree
+erx_prog_grammar.rb: its codec is generated from abi/, and a seed in generated text has no marker line in the tree
+erx_ui_schema.rb: its validator is generated from abi/, and a seed in generated text has no marker line in the tree
+erx_ui_wire.rb: its codec is generated from abi/, and a seed in generated text has no marker line in the tree
+erx_web_proto.rb: its codec is generated from abi/, and a seed in generated text has no marker line in the tree
+erx_tty.rb: one of its 13 seeds is in the generated erx_abi_termios, which has no marker line in the tree
+erx_net_codec.rb: its erx_net sources and the fetched msantos/pkt oracle are outside the closure's source index
+erx_net_input.rb: its erx_net sources and the fetched msantos/pkt oracle are outside the closure's source index
+erx_etf_target.rb: a C, Node or funnel target that compiles no Erlang
+erx_funnel_target.rb: a C, Node or funnel target that compiles no Erlang
+erx_funnel_asm_target.rb: a C, Node or funnel target that compiles no Erlang
+erx_memdraw_y.rb: a C, Node or funnel target that compiles no Erlang
+erx_prog_target.rb: a C, Node or funnel target that compiles no Erlang
+erx_program_channel_target.rb: a C, Node or funnel target that compiles no Erlang
+erx_ui_wire_ts.rb: a TypeScript target that compiles no Erlang
+erx_web_proto_ts.rb: a TypeScript target that compiles no Erlang
+erx_web_routes.rb: a TypeScript target that compiles no Erlang
+erx_web_text.rb: a TypeScript target that compiles no Erlang

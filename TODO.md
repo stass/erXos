@@ -79,22 +79,16 @@ goes to the document of the subsystem its component pointer names.
   `"selector": 1` is placed but never proven, and `header_probe.rb` formats an unchecked
   base. One row reader that both call, normalizing the selector and checking base, size
   and line as u64 address ranges, removes both copies.
-* [Medium] check-fuzz's Erlang drivers (tools/fuzz/erx_*.rb): 24 of the 114 still
-  plant their seeded faults by copying source text as anchors or list the modules they
-  compile by hand; `git grep -L FuzzWarm.closure -- 'tools/fuzz/erx_*.rb'` lists them.
-  f2fs, with its 63 seeds, is converted as erx_bt_link.rb is: an `%% erx-seed: NAME`
-  marker above each guarded line, an `Erx::FuzzSeed::Seed`, `Erx::FuzzSeed.prove`, and
-  `Erx::FuzzWarm.closure` naming only the fuzz module, its host stand-ins and any
-  module it calls through a variable (`extra:`). The rest stay as they are: the codecs
-  and validators generated from abi/ (9p, 9p_grammar, draw_codec, input_codec, schema,
-  present, ui_schema, ui_wire, web_proto; a seed in generated text has no marker line
-  in the tree, so a marker there would come from the generator), tty (one of its 13
-  seeds is in the generated erx_abi_termios), the C, TypeScript and funnel targets
-  (etf_target, funnel_target, funnel_asm_target, memdraw_y, prog_target,
-  program_channel_target, ui_wire_ts, web_proto_ts, web_routes, web_text), and
+* [Medium] check-fuzz's Erlang drivers (tools/fuzz/erx_*.rb): the ones listed in
+  tools/fuzz/unconverted.txt, each with its reason, do not plant their seeded faults at
+  `%% erx-seed:` markers through `Erx::FuzzWarm.closure`. Two reasons are work: the
+  drivers of codecs and validators generated from abi/ (a seed in generated text has
+  no marker line in the tree, so the marker would have to come from the generator), and
   net_codec and net_input, whose erx_net sources and fetched msantos/pkt oracle the
-  closure's source index does not cover. `FuzzWarm.compile` stays public while the
-  generated-target drivers (present among them) call it.
+  closure's source index does not cover. The C, Node and TypeScript targets compile no
+  Erlang and stay as they are. `FuzzWarm.compile` stays public while the generated-target
+  drivers call it. test/host/fuzz_seeds_test.rb refuses a new Erlang driver that is
+  neither converted nor listed.
 * [Low] rc.conf bound (erlang/apps/erx_starter/src/erx_start_table.erl): the
   rc_conf fuzz seeds guard ?ERX_START_RC_CONF_MAX at parse_rc_conf and at set's input
   and result, and erx_start_table_test.rb's seeded fault guards read_answered's; no

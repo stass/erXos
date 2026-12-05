@@ -162,8 +162,16 @@ the first time.
   (`Erx::FuzzSeed`), so keep the comment with the line when you edit or
   move it; `make check` plants every driver's seeds without running a fuzzer
   (`test/host/fuzz_seeds_test.rb`), so a seed whose text left its line fails
-  there. A driver built on `Erx::FuzzWarm.closure` compiles every
-  module the target calls, found from the compiled code, and names only
-  a module the target calls through a variable (`extra:`).
+  there. An Erlang fuzz driver compiles through `Erx::FuzzWarm.closure`, which
+  compiles every module the target calls, found from the compiled code, and names
+  only a module the target calls through a variable (`extra:`). A driver that
+  compiles Erlang any other way fails `make check`
+  (`Erx::FuzzStyle`, in `test/host/fuzz_seeds_test.rb`) unless
+  `tools/fuzz/unconverted.txt` lists it with a reason; today those are the drivers
+  of codecs generated from abi/ (a seed in generated text has no marker line), the
+  `net_codec` and `net_input` drivers (their sources are outside the closure's
+  index) and the C, Node and TypeScript targets, which compile no Erlang. A
+  listed driver that is gone or now uses `closure` fails too, so the list only
+  shrinks.
 * Where code does not touch hardware, it also builds for the host, so its
   unit tests, fuzz targets and sanitizers run there.
