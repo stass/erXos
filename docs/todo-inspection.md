@@ -367,8 +367,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `erx_hostlink_payload:measure/1` is refused as `{failed, Why}` but counted with malformed payloads as
   `bad_payload` and its reason dropped; count it apart or log it once.
 * [Low] live, host link's 9P bridge (`erlang/apps/erx_uart/src/erx_hostlink_9p.erl`),
-  review findings open: the namespace entry's `ro` is not applied; the bridge's own clunk replies
-  count as stray; the tree lookup reads the namespace table on each attach;
+  review findings open: the namespace entry's `ro` is not applied; the tree lookup reads the namespace table on each attach;
   no `proc` tree is mounted yet; and the system manifest has no field for
   the trees a release build lists, so a release build serves none.
 * [Low] live, host link's 9P bridge (`erlang/apps/erx_uart/src/erx_hostlink_9p.erl`):

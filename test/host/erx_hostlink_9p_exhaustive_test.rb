@@ -27,32 +27,26 @@ class ErxHostlink9pExhaustiveTest < Minitest::Test
   # core it replaces and the replacement.
   Fault = Data.define(:property, :text, :broken)
   FAULTS = {
-    # (a) A flush answered from its chain stays in the table, so it is answered again.
+    # (a) An answered flush stays in the table, so it is answered again.
     answered_twice: Fault.new(property: /tag_not_in_use/,
-                              text: "B1 = B#bridge{slots = maps:remove(Tag, Slots)},\n    {B2, More} = answer_head(Rest, B1),",
-                              broken: "B1 = B,\n    {B2, More} = answer_head(Rest, B1),"),
-    # (b) A chain whose request is answered is never answered itself.
+                              text: 'B1 = B#bridge{slots = maps:without([Tag || {_, Tag} <- Done], Slots)},',
+                              broken: 'B1 = B,'),
+    # (b) A flush is never answered, even once its request has been.
     never_answered: Fault.new(property: /unanswered/,
-                              text: "    answer_head(Chain, B).",
-                              broken: "    _ = Chain,\n    {B, []}."),
-    # (c) Each flush takes a place before the earlier ones of its chain, a flush of a flush
-    # before the flush it names.
+                              text: 'not pending(Target, Seq, Slots)]',
+                              broken: 'false]'),
+    # (c) Each flush takes a place before every earlier message, its request among them.
     out_of_order: Fault.new(property: /flush_out_of_order|flush_before_its_target/,
-                            text: 'seq = Seq + 1}, []}',
-                            broken: 'seq = Seq - 1}, []}'),
+                            text: 'Slots#{Tag => #flush{target = Target, seq = Seq}}',
+                            broken: 'Slots#{Tag => #flush{target = Target, seq = -Seq}}'),
     # (d) A message admitted with every tag of the bound in use takes one tag past it.
     past_the_tags_bound: Fault.new(property: /out_of_bounds/,
-                                   text: 'takes_tag(Plan) andalso map_size(Slots) >= TagsMax of',
-                                   broken: 'takes_tag(Plan) andalso map_size(Slots) > TagsMax of'),
-    # (e) A version in an open session is served as if it opened one.
-    version_served: Fault.new(property: /version_served/,
-                              text: 'plan({version, Msize, Version}, _Drawn, #bridge{msize = none}) when',
-                              broken: 'plan({version, Msize, Version}, _Drawn, _B) when'),
-    # (c) A flush the grant refuses or answers malformed abandons its request, so the host
-    # takes a request as not done that its grant still does.
-    refusal_abandons: Fault.new(property: /abandoned_without_grant/,
-                                text: '{ok, {OldTag, Request}} -> abandoned(OldTag, Request, B1);',
-                                broken: '{_, {OldTag, Request}} -> abandoned(OldTag, Request, B1);')
+                                   text: 'Tags >= TagsMax -> {count(tags_full, B), []};',
+                                   broken: 'Tags > TagsMax -> {count(tags_full, B), []};'),
+    # (e) A version answered while the records of the session it ends are in flight.
+    version_early: Fault.new(property: /version_before_its_records/,
+                             text: 'slots = Slots, fids = Fids} = B) when map_size(Slots) =:= 0 ->',
+                             broken: 'slots = Slots, fids = Fids} = B) when is_map(Slots) ->')
   }.freeze
 
   def test_every_interleaving_keeps_the_bridges_promises

@@ -430,10 +430,24 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   the largest node.
 * [Low] hostlink, a malformed `Tclunk` keeps the bridge's fid (`erx_hostlink_9p.erl`, `refused/2`):
   the bridge answers a request the codec refuses on a free tag `einval` and changes no fid, so a
-  `Tclunk` or `Tremove` the codec refuses leaves the bridge's fid and the grant's fid in place, where
-  clunk(5) says the fid ends whatever the outcome. The host's fids stay bounded by the grant's pool.
+  `Tclunk` or `Tremove` the codec refuses leaves the bridge's fid and its owner's open in place, where
+  clunk(5) says the fid ends whatever the outcome. The host's fids stay bounded by the bridge's pool.
   Have the bridge end its own fid for any `Tclunk` or `Tremove` whose fid it can read, through a
   header peek the generated codec offers.
+* [Medium] files, `rename_open` checks and renames in two tree callbacks (`erx_fs_owner.erl`,
+  `run/3` for `rename_open`): `still_named/4` walks the name, then `rename` moves it, where
+  docs/design-file-requests.md asks for the check and the change in one callback, as `remove`'s
+  `unlink` with `{node, Node}` does. Safe while the owner alone changes its tree's names; a tree
+  another writer changes (the host-tree bridge's outside server) could have another file renamed
+  into the walked name between the two and moved. Give the `rename` callback the node it must move.
+* [Low] hostlink, lock owner (`erx_hostlink_9p.erl`, `plan/2` for `lock` and `getlock`): the host's
+  `ProcId` is the record's `owner` and `ClientId` is dropped; before owners serve locks, check that a
+  lock's holder is keyed so a host process cannot share or release a system-domain process's lock of
+  the same number.
+* [Low] hostlink, the route to another domain is untested (`erx_hostlink_files.erl`, `act/3`):
+  `erx_hostlink_9p_tests` runs the process with every owner local, so `?ERX_FILE_MSG_SEND`,
+  `?ERX_FILE_MSG_CANCEL` and `?ERX_FILE_MSG_ANSWER` through `erx_file_sender` have no case; add one
+  with a stand-in sender registered as `erx_file_sender`.
 
 * [Medium] files, the client's frame bound unproven (`otp/erts/preloaded/src/erx_file_remote.erl`, `posted/2`):
   the client refuses a request whose message passes `files_max_frame_min` as `erlang:external_size/1`

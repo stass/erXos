@@ -8,17 +8,24 @@ host and the machine"): the effects around `erx_hostlink_9p`'s pure core.
 
 `erx_hostlink` starts one bridge for each host-link session and ends it with
 the session, so the files stream's 9P session lives exactly as long as the
-host-link session it rides in. The bridge owns every fid it holds on a grant
-(docs/design-files.md, "Fid owners"), so its end, at a session's end or at
-any failure, makes each grant clunk them: a replaced session leaves nothing
-open on the machine. It ends too when `erx_hostlink` does.
+host-link session it rides in. Its records' opens are its own, so its end,
+at a session's end or at any failure, closes them: an owner of its own
+domain closes them at its monitor of the bridge, and the sender closes
+those at other domains (docs/design-file-requests.md, "Crossings"); a
+replaced session leaves nothing open on the machine. It ends too when
+`erx_hostlink` does.
 
-It takes the files stream's bodies as `{files_in, Link, Bytes}`, draws a
-fid for each, and hands the core's host messages back as
-`{files_out, Bridge, Bytes}`. The core draws an alias for each message it
-sends a grant from `erlang:alias([reply])`, so each alias ends with its one
-reply, and a grant's reply arrives at the alias of its request or flush;
-anything else the bridge receives is dropped.
+It takes the files stream's bodies as `{files_in, Link, Bytes}` and hands
+the core's host messages back as `{files_out, Bridge, Bytes}`. It sends the
+core's file records by their owner's domain
+(docs/design-file-requests.md, "Crossings"): to an owner of its own
+domain, the system domain's `/proc` among them, bare, tagged with the
+record's reference, as erx_file_remote's put_record does; to one of
+another domain, through the domain's sender, `erx_file_sender`. The two
+routes' replies, `?ERX_FILE_MSG_REPLY` from its own domain and
+`?ERX_FILE_MSG_ANSWER` from the sender, are the core's replies by that
+reference; anything else the bridge receives is dropped. The sender's end
+ends the bridge, whose records in flight there would get no reply.
 
 Which trees the host may reach is the host-link configuration's:
 `files_trees` in `erx_uart`'s environment, a list of atoms, when it sets
@@ -26,12 +33,14 @@ one, and otherwise the build's (`default_trees/1`): `proc` and `data` in a
 development build, none in a release build, as erx_build:development/0
 tells them apart, a manifest that cannot be read counting as a release
 build's. Each name is found among the system domain's namespace entries as
-the grant mounted whole at the top-level point of that name, and the attach
-relayed to it names the grant's own tree (`tree_grant/3`).
+the grant mounted whole at the top-level point of that name, whose root the
+attach opens (`tree_grant/3`).
 """.
 
 -export([start/2, tree_grant/3, configured_trees/0, default_trees/1]).
 -export([init/2]).
+
+-include("generated/erx_abi.hrl").
 
 %% The bridge's heap: its tables are bounded by the pool, 256 fids, and 64
 %% slots, and a message it holds by the stream's msize.
@@ -39,9 +48,8 @@ relayed to it names the grant's own tree (`tree_grant/3`).
 
 -doc """
 Starts a bridge for `Link`, the host link's process, and monitors it from the
-caller. `Options` may set `trees`, the core's tree lookup, `draw_fid`, the
-source of grant fids (`prim_file:erx_fid/0`, the runtime's one counter), and
-`pool`, for the tests.
+caller. `Options` may set `trees`, the core's tree lookup, `local`, which
+tells an owner of the bridge's own domain, and `pool`, for the tests.
 """.
 -spec start(pid(), map()) -> {pid(), reference()}.
 start(Link, Options) ->
@@ -64,47 +72,56 @@ init(Link, Options) ->
                             end,
                     fun(Aname) -> tree_grant(Aname, Names, prim_file:erx_table()) end
             end,
-    Draw = maps:get(draw_fid, Options, fun prim_file:erx_fid/0),
-    Bridge = erx_hostlink_9p:new((maps:with([pool], Options))#{trees => Trees, alias => fun new_alias/0}),
-    loop(Link, Draw, Bridge).
+    %% kernel_safe_sup starts the sender before any host-link session; with none
+    %% the bridge ends at its first record for another domain.
+    _ = [erlang:monitor(process, Sender, [{tag, sender_down}]) || Sender <- [whereis(erx_file_sender)], is_pid(Sender)],
+    Local = maps:get(local, Options, fun(Owner) -> erx_dist:owner(Owner) =:= erx_dist:owner(self()) end),
+    Clock = fun() -> {erlang:system_time(second), erlang:system_time(nanosecond) rem 1000000000} end,
+    Bridge = erx_hostlink_9p:new((maps:with([pool], Options))#{trees => Trees, ref => fun make_ref/0,
+                                                                clock => Clock}),
+    loop(Link, Local, Bridge).
 
-loop(Link, Draw, Bridge) ->
+loop(Link, Local, Bridge) ->
     receive
         {files_in, Link, Bytes} when is_binary(Bytes) ->
-            loop(Link, Draw, step({host, Bytes, Draw()}, Link, Bridge));
-        {erx_9p, Alias, Reply} when is_reference(Alias) ->
-            loop(Link, Draw, step({reply, Alias, Reply}, Link, Bridge));
+            loop(Link, Local, step({host, Bytes}, Link, Local, Bridge));
+        ?ERX_FILE_MSG_REPLY(Ref, Reply) when is_reference(Ref) ->
+            loop(Link, Local, step({reply, Ref, Reply}, Link, Local, Bridge));
+        ?ERX_FILE_MSG_ANSWER(Ref, Reply) when is_reference(Ref) ->
+            loop(Link, Local, step({reply, Ref, Reply}, Link, Local, Bridge));
         {'DOWN', _Ref, process, Link, _Reason} ->
             exit(normal);
-        {{grant_down, Grant}, _Ref, process, _Owner, _Reason} ->
-            loop(Link, Draw, step({grant_down, Grant}, Link, Bridge));
+        {{owner_down, Owner}, _Ref, process, Owner, _Reason} ->
+            loop(Link, Local, step({owner_down, Owner}, Link, Local, Bridge));
+        {sender_down, _Ref, process, _Sender, Reason} ->
+            exit({sender_down, Reason});
         _Other ->
-            loop(Link, Draw, Bridge)
+            loop(Link, Local, Bridge)
     end.
 
-step(Event, Link, Bridge) ->
+step(Event, Link, Local, Bridge) ->
     {Bridge1, Effects} = erx_hostlink_9p:step(Event, Bridge),
-    lists:foreach(fun(Effect) -> act(Effect, Link) end, Effects),
+    lists:foreach(fun(Effect) -> act(Effect, Link, Local) end, Effects),
     Bridge1.
 
-act({host, Bytes}, Link) ->
+act({host, Bytes}, Link, _Local) ->
     Link ! {files_out, self(), Bytes};
-act({grant, {Owner, No}, Alias, Request}, _Link) ->
-    Owner ! {No, {erx_9p, Alias, self(), Request}};
-%% A grant is a row of its tree's owner, {Owner, No}: its owner's end is the grant's, which
-%% the monitor's tag names, since one owner serves many grants.
-act({monitor, {Owner, _No} = Grant}, _Link) ->
-    _ = erlang:monitor(process, Owner, [{tag, {grant_down, Grant}}]);
-act({clunk, {Owner, No}, Fid}, _Link) ->
-    %% Nobody awaits this answer: it reaches a bridge that never knew
-    %% the alias, which counts it as stray.
-    Owner ! {No, {erx_9p, new_alias(), self(), {clunk, Fid}}};
-act({unalias, Alias}, _Link) ->
-    _ = erlang:unalias(Alias).
-
-%% An alias that ends with the one reply it takes.
-new_alias() ->
-    erlang:alias([reply]).
+act({record, Owner, Ref, Record}, _Link, Local) ->
+    case Local(Owner) of
+        true -> Owner ! ?ERX_FILE_MSG_RECORD(self(), setelement(2, Record, Ref));
+        false -> erx_file_sender ! ?ERX_FILE_MSG_SEND(self(), Ref, Owner, Record)
+    end;
+act({cancel, Owner, Ref}, _Link, Local) ->
+    case Local(Owner) of
+        true -> Owner ! ?ERX_FILE_MSG_RECORD(self(), {cancel, Ref});
+        false -> erx_file_sender ! ?ERX_FILE_MSG_CANCEL(self(), Ref)
+    end;
+%% Only an owner of the bridge's own domain is watched: the sender answers eio
+%% for an owner of another domain that ends, after any reply it already sent,
+%% which a monitor of its own could overtake.
+act({monitor, Owner}, _Link, Local) ->
+    _ = [erlang:monitor(process, Owner, [{tag, {owner_down, Owner}}]) || Local(Owner)],
+    ok.
 
 -doc """
 The grant `Aname` names when it is one of `Names` and the namespace `Table`

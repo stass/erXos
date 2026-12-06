@@ -4289,14 +4289,14 @@ system domain still loads code only through the install facet (V5).
 stream 4, carries 9P2000.L messages, one whole message in each frame's
 body, so the host link's `msize` is 8,192, a frame's body, enough for the
 largest message of every operation, and no message is reassembled.
-`erx_hostlink`'s 9P bridge decodes each with `erx_9p` and relays it to the
+`erx_hostlink`'s 9P bridge decodes each with `erx_9p` and serves it from the
 grant mounted at the point `attach`'s `Aname` names at the top of the
 system domain's namespace, a whole grant whose entry's `root` is `[]`,
 among the names the host-link configuration lists: in development
 builds `proc`, the inspector's tree at scope `all`, and `data`, the data
 partition's root; in release builds the names the system manifest
-lists, by default none. The `attach` it relays names that grant's own
-tree, since several grants, such as the data volume's `data`,
+lists, by default none. The point, not a tree's name, selects the
+grant, since several grants, such as the data volume's `data`,
 `packages` and `home`, may name one tree and a tree's name selects no
 grant ([design-files.md](design-files.md#version-and-attach)). The
 bridge tells the two apart by the system manifest's development flag,
@@ -4308,64 +4308,56 @@ files stream, checking each message's size field against the stream's
 `msize` and nothing more, so any 9P2000.L client of the host mounts the
 socket and parses the target's bytes as it parses any server's.
 
-The bridge renames the host's fids to fids it holds itself, on the grant
-of each fid's tree, so it owns every fid of the 9P session and its end
-clunks them all ([design-files.md](design-files.md#fid-owners)). It
-answers some messages without a grant: `version`, with the smaller
-`msize`; anything but `version` before a session is open, and an
-`attach` whose `Afid` is not `NOFID`, with `einval`; `auth` with
-`enotsup`; once a session is open, a message the codec refuses whose
-tag is free with `einval` on that tag, changing no fid and asking no
-grant, so a walk naming `..`, which the grammar refuses for every
-client ([design-files.md](design-files.md#serving-the-erx_fs-behaviour),
+The bridge keeps each host fid as an open of its own at the tree's owner
+([design-file-requests.md](design-file-requests.md#the-bridge)): an
+`attach` opens the grant's root with no access, a `walk` opens with no
+access from its fid's open and names, so a walked fid holds its file
+across a rename or an unlink, and `lopen` and `lcreate` open from it with
+an access mode. Each message is one file record to the owner, sent bare
+to an owner of the system domain, `/proc`'s, and through the domain's
+sender to one of another domain; the bridge's end closes every open it
+made, through the owners' monitors of it and the sender. It answers some
+messages without an owner: anything but `version` before a session is
+open, and an `attach` whose `Afid` is not `NOFID`, with `einval`; `auth`
+with `enotsup`; once a session is open, a message the codec refuses
+whose tag is free with `einval` on that tag, so a walk naming `..`,
+which the grammar refuses for every client
+([design-files.md](design-files.md#serving-the-erx_fs-behaviour),
 "Walking"), fails at the host as `EINVAL` rather than going unanswered:
-the bridge keeps no parents to walk `..` itself, so a host client that
-sends `..` rather than resolving it sees that error, and a message
-whose size field is wrong, or one the codec refuses before a session
-or on a tag in use, is discarded and counted; a request on a fid it
-does not hold with `ebadf`, a walk from
-`NOFID` among them, since a host's fid names a tree only once an
-`attach` has made it and the walk from a grant's root is a difference
-inside the machine alone: the codec's `fids/1` lists a walk's source,
-`NOFID` included, with the role `start`, so the bridge looks it up as it
-looks up every fid, renames an ordinary walk's source through
-`map_fids/2`, and finds no fid of its own under `NOFID`
-([design-files.md](design-files.md#version-and-attach)); one that
-names fids of two grants with `exdev`. It holds at most 256 fids, as many
-as a session's program holds on a grant
+the bridge keeps no parents to walk `..` itself; a message whose size
+field is wrong, or one the codec refuses before a session or on a tag in
+use, is discarded and counted; a request on a fid it does not hold with
+`ebadf`, a walk from `NOFID` among them, since a host's fid names a tree
+only once an `attach` has made it; one that names fids at two owners
+with `exdev`; the extended attributes and `mknod`, which no record
+serves, with `enotsup`. It holds at most 256 fids, as many as a
+session's program holds on a grant
 ([design-files.md](design-files.md#bounds)), and a fid beyond them fails
-with `emfile`. It keeps at most 32 requests pending and at most 64 tags
-in use, requests and flushes together, at its grants or held; a request
-beyond 32 fails with `emfile`, and a message that would take a 65th tag,
-or one on a tag in use, is discarded and counted. The grants are the system
-domain's own, shared with its processes, and a grant's 64 requests in
-flight cannot be reserved, so a request the bridge sends may still be
-refused there; a flush is never refused, since a grant admits one flush
-waiting for each request in flight besides them
-([design-files.md](design-files.md#bounds)). The flushes of one
-request are answered in the order they came, after the request is
-answered or abandoned, with at most one of them at the grant at a time,
-and a flush of a flush joins the flushes of the request it names, so the
-host never reuses a tag while an answer on it may still come. A `version`
-is served only while no session is open; once one is, a `version` is
-refused with `einval` and changes nothing. This departs from 9P2000,
-whose `version` resets a session in mid-course and abandons every tag in
-use: no client the bridge serves sends one, and a client starts afresh by
-opening a new host-link session, whose end clunks everything the old one
-held. So what a grant holds always has the tag the host named it by, and
-the bounds count only requests and flushes. It cuts a `read`'s or
-`readdir`'s `Count` to what an `Rread` of the session's `msize` holds
-and answers `lopen`'s and `lcreate`'s `Iounit` as `msize` less 24, so
-every reply fits a frame.
+with `emfile`. It keeps at most 64 requests in flight, a `clunk`, a
+`remove` and a flush admitted beyond them, within 128 tags; a request
+beyond 64 fails with `emfile`, and a message that would take a tag past
+128 is discarded and counted. A request waits in the bridge while an
+earlier one that makes, replaces or ends a fid it names is unanswered,
+and a `clunk` or `remove` waits for every earlier call on its fid. A
+flush cancels its request's record once, and its `Rflush` goes after
+that request's own reply; the flushes of one request are answered in the
+order they came, a flush of a flush joining the flushes of the request
+it names, so the host never reuses a tag while an answer on it may still
+come. A `version` ends the session as 9P2000.L's does: the requests in
+flight are cancelled and answer no host, every fid's open is closed once
+they have ended, and then `Rversion` opens the new session. It cuts a
+`read`'s or `readdir`'s `Count` to what an `Rread` of the session's
+`msize` holds and answers `lopen`'s and `lcreate`'s `Iounit` as `msize`
+less 24, so every reply fits a frame.
 
 The files stream lives inside a host-link session. Its first message is
 `version`, as 9P2000.L asks; the 9P session ends with the host-link
-session, and the bridge then clunks every fid it holds, so a replaced
-session leaves nothing open on the machine. A message lost with a damaged
-frame is not sent again: its request waits until its client flushes it,
-as 9P over any transport without retransmission does. What a host may
-reach through the files stream is exactly the listed trees, within each
-grant's rights and bounds (V3).
+session, and the bridge's end then closes every open it made, so a
+replaced session leaves nothing open on the machine. A message lost with
+a damaged frame is not sent again: its request waits until its client
+flushes it, as 9P over any transport without retransmission does. What a
+host may reach through the files stream is exactly the listed trees,
+within each grant's rights and bounds (V3).
 
 ## Interfaces
 

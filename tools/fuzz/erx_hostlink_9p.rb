@@ -31,13 +31,13 @@ module ErxHostlink9pFuzz
                             from: 'Pool ->',
                             to: 'Pool + 1 ->', verdict: 'out_of_bounds'),
     Erx::FuzzSeed::Seed.new(name: 'hostlink-9p-chain-order',
-                            fault: "each flush placed before the earlier ones of its request's chain",
-                            from: 'Seq + 1}',
-                            to: 'Seq - 1}', verdict: ['flush_out_of_order', 'answer_out_of_order']),
-    Erx::FuzzSeed::Seed.new(name: 'hostlink-9p-chain-answered',
-                            fault: 'a chain never answered once its request is answered',
-                            from: 'answer_head(Chain, B)',
-                            to: '{B, []}', verdict: 'unanswered')
+                            fault: 'each flush placed before every earlier message, its request among them',
+                            from: 'seq = Seq}}',
+                            to: 'seq = -Seq}}', verdict: ['flush_out_of_order', 'flush_before_its_target']),
+    Erx::FuzzSeed::Seed.new(name: 'hostlink-9p-flush-after-reply',
+                            fault: "Rflush sent at the flush, before its request's own reply",
+                            from: 'not pending(Target, Seq, Slots)]',
+                            to: 'true]', verdict: 'flush_before_its_target')
   ].freeze
 
   module_function

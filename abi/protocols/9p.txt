@@ -287,6 +287,11 @@ protocol erx_9p
     request gid u32
     reply qid qid
     writes always
+  operation rename 20
+    request fid fid node
+    request dfid fid directory
+    request name name
+    writes always
   operation readlink 22
     request fid fid node named
     reply target target

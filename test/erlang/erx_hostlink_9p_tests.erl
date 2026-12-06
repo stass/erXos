@@ -3,473 +3,266 @@
 
 -module(erx_hostlink_9p_tests).
 -moduledoc """
-EUnit cases of the host link's 9P bridge: `erx_hostlink_9p`'s pure core,
-driven with 9P2000.L bytes as the host sends them, and `erx_hostlink_files`,
-the bridge process, over a real `erx_fs` grant of erx_fs_test_tree, whose
-tree is named `test`. The core cases check each effect; the grant cases
-check what a host reads back.
+EUnit cases of the host link's 9P bridge (docs/design-file-requests.md, "The
+bridge"): `erx_hostlink_9p`'s pure core, driven with 9P2000.L bytes as the
+host sends them, over a stand-in owner, the owner core erx_fs_owner on the
+stand-in tree erx_fs_owner_test_tree, whose records it answers as an owner
+of the bridge's own domain does; or over a late owner, whose records the
+case answers itself. The process cases run `erx_hostlink_files` over an
+owner process of that core.
 """.
 
 -include_lib("eunit/include/eunit.hrl").
 -include("generated/erx_abi.hrl").
 
+-define(TREE, erx_fs_owner_test_tree).
 -define(NOFID, 16#ffffffff).
 -define(MSIZE, 8192).
 -define(RDONLY, 0).
--define(RDWR, 2).
+-define(GRANT, 11).
 
-%%% The pure core ---------------------------------------------------------
+%% A world: the bridge, the stand-in owner's core and its tree, the owner's pid
+%% the bridge names, the host's replies in order, and, for a late owner, the
+%% records and cancels it holds, oldest first.
+-record(w, {bridge, owner, fs, pid, late = false, held = [], out = []}).
 
-%% A bridge whose trees are a and b, served by two stand-in grants.
-core() ->
-    core(#{}).
+world() -> world(#{}).
 
-core(Options) ->
-    A = {spawn(fun() -> receive stop -> ok end end), 1},
-    B = {spawn(fun() -> receive stop -> ok end end), 1},
-    Trees = fun(<<"a">>) -> {ok, A, <<"a">>}; (<<"b">>) -> {ok, B, <<"b">>}; (_) -> error end,
-    {erx_hostlink_9p:new(Options#{trees => Trees, alias => fun make_ref/0}), A, B}.
-
-%% One host message with the drawn fid Drawn; the alias is that of the one
-%% message the bridge sent a grant for it, or none.
-host(Tag, Request, Drawn, Bridge) ->
-    {Bridge1, Effects} = erx_hostlink_9p:step({host, erx_9p:encode(Tag, Request), Drawn}, Bridge),
-    Alias = case sent(Effects) of
-                [{_, Sent, _}] -> Sent;
-                _ -> none
+world(Options) ->
+    Fs = ?TREE:new(),
+    {ok, Root} = ?TREE:ino(Fs, []),
+    Pid = spawn(fun() -> receive stop -> ok end end),
+    {{ok, _, _}, Owner} = erx_fs_owner:grant(?GRANT, own, {ok, {element(1, Fs), Root}}, rw,
+                                             erx_fs_owner:new(?TREE, spawn(fun() -> ok end))),
+    Trees = fun(<<"t">>) -> {ok, {Pid, ?GRANT}, <<"t">>};
+               (_) -> error
             end,
-    {Bridge1, Alias, Effects}.
+    Bridge = erx_hostlink_9p:new((maps:without([late], Options))#{trees => Trees, ref => fun make_ref/0,
+                                                                   clock => fun() -> {7, 0} end}),
+    #w{bridge = Bridge, owner = Owner, fs = Fs, pid = Pid, late = maps:get(late, Options, false)}.
 
-%% The one 9P2000.L reply among Effects, decoded.
-answer(Effects) ->
-    [Bytes] = [Bytes || {host, Bytes} <- Effects],
+%% A session of msize 8192 with fid 1 at the tree's root.
+attached() -> attached(#{}).
+
+attached(Options) ->
+    W = host(1, {version, ?MSIZE, <<"9P2000.L">>}, world(Options)),
+    W1 = host(2, {attach, 1, ?NOFID, <<"u">>, <<"t">>, 0}, W),
+    {[{1, {ok, ?MSIZE, <<"9P2000.L">>}}, {2, {ok, _}}], W2} = replies(deliver(W1)),
+    W2#w{late = W1#w.late}.
+
+host(Tag, Request, W) ->
+    step({host, erx_9p:encode(Tag, Request)}, W).
+
+step(Event, #w{bridge = B} = W) ->
+    {B1, Effects} = erx_hostlink_9p:step(Event, B),
+    lists:foldl(fun effect/2, W#w{bridge = B1}, Effects).
+
+effect({host, Bytes}, #w{out = Out} = W) ->
     {ok, Tag, {reply, _, Reply}} = erx_9p:decode(Bytes, ?MSIZE),
-    {Tag, Reply}.
+    W#w{out = Out ++ [{Tag, Reply}]};
+effect({record, Pid, Ref, Record}, #w{pid = Pid} = W) ->
+    owner(setelement(2, Record, Ref), W);
+effect({cancel, Pid, Ref}, #w{pid = Pid} = W) ->
+    owner({cancel, Ref}, W);
+effect({monitor, Pid}, #w{pid = Pid} = W) ->
+    W.
 
-answers(Effects) ->
-    [begin {ok, Tag, {reply, _, Reply}} = erx_9p:decode(Bytes, ?MSIZE), {Tag, Reply} end
-     || {host, Bytes} <- Effects].
+%% A record reaches the owner at once, or waits for deliver/1 at a late one.
+owner(Term, #w{late = true, held = Held} = W) ->
+    W#w{held = Held ++ [Term]};
+owner(Term, #w{owner = O} = W) ->
+    {Effects, O1} = erx_fs_owner:local_record(self(), Term, O),
+    lists:foldl(fun({send_once, _, Tag, Reply}, Acc) -> step({reply, Tag, Reply}, Acc);
+                   (_, Acc) -> Acc
+                end, W#w{owner = O1}, Effects).
 
-%% What the bridge sent to a grant among Effects.
-sent(Effects) ->
-    [{Grant, Alias, Request} || {grant, Grant, Alias, Request} <- Effects].
+%% A late owner answers what it holds, in order, as the stand-in owner does.
+deliver(#w{late = true, held = Held} = W) ->
+    lists:foldl(fun owner/2, W#w{late = false, held = []}, Held);
+deliver(W) ->
+    W.
 
-versioned(Bridge) ->
-    {Bridge1, _, Effects} = host(1, {version, ?MSIZE, <<"9P2000.L">>}, 0, Bridge),
-    {1, {ok, ?MSIZE, <<"9P2000.L">>}} = answer(Effects),
-    Bridge1.
+replies(#w{out = Out} = W) -> {Out, W#w{out = []}}.
 
-%% A session with fid 1 attached to tree a as grant fid 101.
-attached() ->
-    {Bridge, A, B} = core(),
-    {Bridge1, Alias, Effects} = host(2, {attach, 1, ?NOFID, <<"u">>, <<"a">>, 0}, 101, versioned(Bridge)),
-    [{A, Alias, {attach, 101, ?NOFID, <<"u">>, <<"a">>, 0}}] = sent(Effects),
-    {Bridge2, []} = reply(Alias, {ok, {16#80, 0, 1}}, Bridge1, 2),
-    {Bridge2, A, B}.
+%% One request's reply, with every record it sends answered.
+call(Tag, Request, W) ->
+    {[{Tag, Reply}], W1} = replies(host(Tag, Request, W)),
+    {Reply, W1}.
 
-%% The grant's reply to Alias; returns the bridge and the host's answers, all
-%% of which must carry Tag.
-reply(Alias, Reply, Bridge, Tag) ->
-    {Bridge1, Effects} = erx_hostlink_9p:step({reply, Alias, Reply}, Bridge),
-    Answers = answers(Effects),
-    [Tag = T || {T, _} <- Answers],
-    {Bridge1, [R || {_, R} <- Answers, R =/= {ok, {16#80, 0, 1}}]}.
+opens(#w{owner = O}) -> maps:get(opens, erx_fs_owner:info(O)).
 
-version_takes_the_smaller_msize_test() ->
-    {Bridge, _, _} = core(),
-    {_, _, Effects} = host(1, {version, 65560, <<"9P2000.L">>}, 0, Bridge),
-    ?assertEqual({1, {ok, ?MSIZE, <<"9P2000.L">>}}, answer(Effects)),
-    {Small, _, Effects1} = host(1, {version, 4096, <<"9P2000.L">>}, 0, Bridge),
-    ?assertEqual({1, {ok, 4096, <<"9P2000.L">>}}, answer(Effects1)),
-    ?assertMatch(#{msize := 4096}, erx_hostlink_9p:info(Small)).
+%% The record a late owner holds whose operation is Operation.
+held(Operation, #w{held = Held}) ->
+    [Record] = [R || R <- Held, element(1, R) =:= Operation],
+    Record.
 
-version_below_4096_and_other_protocols_open_no_session_test() ->
-    {Bridge, _, _} = core(),
-    {_, _, Effects} = host(1, {version, 4095, <<"9P2000.L">>}, 0, Bridge),
-    ?assertEqual({1, {error, einval}}, answer(Effects)),
-    {Other, _, Effects1} = host(1, {version, ?MSIZE, <<"9P2000">>}, 0, Bridge),
-    ?assertEqual({1, {ok, ?MSIZE, <<"unknown">>}}, answer(Effects1)),
-    {_, _, Effects2} = host(2, {attach, 1, ?NOFID, <<"u">>, <<"a">>, 0}, 101, Other),
-    ?assertEqual({2, {error, einval}}, answer(Effects2)).
+%%% The bridge's fids
 
-a_version_after_one_that_opened_no_session_is_served_test() ->
-    {Bridge, _, _} = core(),
-    {Unknown, _, _} = host(1, {version, ?MSIZE, <<"9P2000">>}, 0, Bridge),
-    {Small, _, _} = host(1, {version, 4095, <<"9P2000.L">>}, 0, Unknown),
-    {Opened, _, Effects} = host(1, {version, ?MSIZE, <<"9P2000.L">>}, 0, Small),
-    ?assertEqual({1, {ok, ?MSIZE, <<"9P2000.L">>}}, answer(Effects)),
-    ?assertMatch(#{msize := ?MSIZE}, erx_hostlink_9p:info(Opened)).
+%% Design, Tests, "The bridge's fids": a walked fid names its file, not its
+%% path, so after a rename of the file its getattr answers the file.
+a_walked_fid_names_its_file_across_a_rename_test() ->
+    W = attached(),
+    {{ok, [_, Qid]}, W1} = call(3, {walk, 1, 2, [<<"a">>, <<"f">>]}, W),
+    {{ok, [_]}, W2} = call(4, {walk, 1, 3, [<<"a">>]}, W1),
+    {ok, W3} = call(5, {renameat, 3, <<"f">>, 3, <<"g">>}, W2),
+    {{ok, #{qid := Qid}}, _} = call(6, {getattr, 2, 16#7ff}, W3).
 
-a_version_in_a_session_is_refused_and_changes_nothing_test() ->
-    {Bridge, _, _} = attached(),
-    {Bridge1, ReadAlias, _} = host(3, {read, 1, 0, 4}, 0, Bridge),
-    %% Refused on its own tag: nothing is sent, clunked or forgotten, and the
-    %% msize stays.
-    {Bridge2, _, Effects} = host(5, {version, 4096, <<"9P2000.L">>}, 0, Bridge1),
-    ?assertMatch([{host, _}], Effects),
-    ?assertEqual({5, {error, einval}}, answer(Effects)),
-    ?assertMatch(#{msize := ?MSIZE, fids := 1, tags := 1, requests := 1, awaited := 1},
-                 erx_hostlink_9p:info(Bridge2)),
-    %% The pending read is still answered on its tag.
-    {Bridge3, E3} = erx_hostlink_9p:step({reply, ReadAlias, {ok, <<"ab">>}}, Bridge2),
-    ?assertEqual([{3, {ok, <<"ab">>}}], answers(E3)),
-    ?assertMatch(#{fids := 1, tags := 0}, erx_hostlink_9p:info(Bridge3)).
+%% A rename of a fid moves its file and keeps the fid, so a remove of it then
+%% removes the file under its new name.
+a_rename_then_a_remove_of_a_fid_acts_on_its_new_name_test() ->
+    W = attached(),
+    {{ok, _}, W1} = call(3, {walk, 1, 2, [<<"a">>, <<"f">>]}, W),
+    {{ok, _}, W2} = call(4, {walk, 1, 3, [<<"a">>]}, W1),
+    {ok, W3} = call(5, {rename, 2, 3, <<"g">>}, W2),
+    ?assertEqual(none, ?TREE:ino(W3#w.fs, [<<"a">>, <<"f">>])),
+    ?assertMatch({ok, _}, ?TREE:ino(W3#w.fs, [<<"a">>, <<"g">>])),
+    {ok, W4} = call(6, {remove, 2}, W3),
+    ?assertEqual(none, ?TREE:ino(W4#w.fs, [<<"a">>, <<"g">>])),
+    ?assertEqual({error, ebadf}, element(1, call(7, {getattr, 2, 1}, W4))).
 
-a_flush_at_the_grant_outlives_a_refused_version_test() ->
-    {Bridge, _, _} = attached(),
-    {Bridge1, LockAlias, _} = host(3, {lock, 1, 1, 1, 0, 0, 1, <<"c">>}, 0, Bridge),
-    {Bridge2, FlushAlias, _} = host(4, {flush, 3}, 0, Bridge1),
-    {Bridge3, _, Refused} = host(5, {version, ?MSIZE, <<"9P2000.L">>}, 0, Bridge2),
-    ?assertEqual([{5, {error, einval}}], answers(Refused)),
-    ?assertEqual([], sent(Refused)),
-    %% The grant abandons the lock at the flush: the flush is answered on its
-    %% tag and the lock's alias is given up, as with no version between.
-    {Bridge4, E4} = erx_hostlink_9p:step({reply, FlushAlias, ok}, Bridge3),
-    ?assertEqual([{4, ok}], answers(E4)),
-    ?assert(lists:member({unalias, LockAlias}, E4)),
-    ?assertMatch(#{tags := 0, awaited := 0, fids := 1}, erx_hostlink_9p:info(Bridge4)).
+%% A remove or a rename of a fid whose name another file took since acts on
+%% neither: it answers enoent and the new file stays.
+a_fid_whose_name_was_taken_moves_and_removes_nothing_test() ->
+    W = attached(),
+    {{ok, _}, W1} = call(3, {walk, 1, 2, [<<"a">>, <<"f">>]}, W),
+    {{ok, _}, W2} = call(4, {walk, 1, 3, [<<"a">>]}, W1),
+    {ok, W3} = call(5, {renameat, 3, <<"f">>, 3, <<"h">>}, W2),
+    {{ok, _}, W4} = call(6, {walk, 1, 4, [<<"a">>]}, W3),
+    {{ok, _, _}, W5} = call(7, {lcreate, 4, <<"f">>, ?RDONLY, 8#644, 0}, W4),
+    ?assertEqual({error, enoent}, element(1, call(8, {rename, 2, 3, <<"k">>}, W5))),
+    {{error, enoent}, W6} = call(9, {remove, 2}, W5),
+    ?assertMatch({ok, _}, ?TREE:ino(W6#w.fs, [<<"a">>, <<"f">>])),
+    ?assertMatch({ok, _}, ?TREE:ino(W6#w.fs, [<<"a">>, <<"h">>])),
+    ?assertEqual(none, ?TREE:ino(W6#w.fs, [<<"a">>, <<"k">>])).
 
-a_version_on_a_tag_in_use_is_discarded_and_with_every_tag_in_use_refused_test() ->
-    {Bridge, _, _} = attached(),
-    {Bridge1, _, _} = host(3, {read, 1, 0, 1}, 0, Bridge),
-    {Bridge2, _, OnPending} = host(3, {version, ?MSIZE, <<"9P2000.L">>}, 0, Bridge1),
-    ?assertEqual([], OnPending),
-    ?assertMatch(#{counts := #{tag_in_use := 1}, tags := 1}, erx_hostlink_9p:info(Bridge2)),
-    %% A refusal takes no tag of the bound, so it is answered with all 64 in use.
-    Full = lists:foldl(fun(Tag, Acc) -> element(1, host(Tag, {flush, 3}, 0, Acc)) end,
-                       Bridge1, lists:seq(10, 72)),
-    ?assertMatch(#{tags := 64}, erx_hostlink_9p:info(Full)),
-    {Still, _, AllInUse} = host(7, {version, ?MSIZE, <<"9P2000.L">>}, 0, Full),
-    ?assertEqual({7, {error, einval}}, answer(AllInUse)),
-    ?assertMatch(#{tags := 64, fids := 1}, erx_hostlink_9p:info(Still)).
+%% A walk that stops short answers the qids it walked and makes no fid; a clone
+%% answers none; an lopen makes the fid name the opened file, whose old open
+%% with no access is closed.
+walks_clones_and_lopen_test() ->
+    W = attached(),
+    {{ok, [_]}, W1} = call(3, {walk, 1, 2, [<<"a">>, <<"nosuch">>]}, W),
+    {{error, ebadf}, W2} = call(4, {getattr, 2, 1}, W1),
+    {{ok, []}, W3} = call(5, {walk, 1, 2, []}, W2),
+    {{ok, [_]}, W4} = call(6, {walk, 1, 3, [<<"top">>]}, W3),
+    Opens = opens(W4),
+    {{ok, _, Iounit}, W5} = call(7, {lopen, 3, ?RDONLY}, W4),
+    ?assertEqual(?MSIZE - 24, Iounit),
+    ?assertEqual(Opens, opens(W5)),
+    ?assertMatch({{ok, <<"top">>}, _}, call(8, {read, 3, 0, 100}, W5)).
 
-nothing_is_served_before_version_test() ->
-    {Bridge, _, _} = core(),
-    {_, _, Effects} = host(2, {attach, 1, ?NOFID, <<"u">>, <<"a">>, 0}, 101, Bridge),
-    ?assertEqual({2, {error, einval}}, answer(Effects)),
-    ?assertMatch([{host, _}], Effects).
+%% Every fid's open is closed at a version, which answers once nothing is in
+%% flight; the version opens a new session.
+nothing_is_held_after_a_version_test() ->
+    W = attached(#{late => true}),
+    W1 = deliver(host(3, {walk, 1, 2, [<<"a">>]}, W)),
+    W2 = host(4, {walk, 1, 3, [<<"top">>]}, W1#w{late = true}),
+    {[{3, {ok, _}}], W3} = replies(W2),
+    W4 = host(5, {version, ?MSIZE, <<"9P2000.L">>}, W3),
+    ?assertEqual({[], W4}, replies(W4)),
+    {[{5, {ok, ?MSIZE, <<"9P2000.L">>}}], W5} = replies(deliver(W4)),
+    ?assertEqual(0, opens(W5)),
+    ?assertMatch(#{fids := 0, tags := 0, closing := 0}, erx_hostlink_9p:info(W5#w.bridge)).
 
-auth_is_not_served_test() ->
-    {Bridge, _, _} = core(),
-    {_, _, Effects} = host(2, {auth, 7, <<"u">>, <<"a">>, 0}, 0, versioned(Bridge)),
-    ?assertEqual({2, {error, enotsup}}, answer(Effects)).
+%% A request on a fid whose walk is in flight waits for it, then goes.
+a_request_on_a_fid_being_walked_waits_for_the_walk_test() ->
+    W = attached(#{late => true}),
+    W1 = host(4, {getattr, 2, 1}, host(3, {walk, 1, 2, [<<"top">>]}, W)),
+    ?assertEqual([open], [element(1, R) || R <- W1#w.held]),
+    {[{3, {ok, [_]}}, {4, {ok, _}}], _} = replies(deliver(W1)).
 
-attach_names_only_listed_trees_test() ->
-    {Bridge, _, _} = core(),
-    {_, _, Effects} = host(2, {attach, 1, ?NOFID, <<"u">>, <<"etc">>, 0}, 101, versioned(Bridge)),
-    ?assertEqual({2, {error, enoent}}, answer(Effects)),
-    {_, _, Effects1} = host(2, {attach, 1, 5, <<"u">>, <<"a">>, 0}, 101, versioned(Bridge)),
-    ?assertEqual({2, {error, einval}}, answer(Effects1)).
+%% A clunk waits for every earlier call on its fid; the fid ends with it.
+a_clunk_waits_for_the_calls_on_its_fid_test() ->
+    W = attached(),
+    {{ok, _}, W1} = call(3, {walk, 1, 2, [<<"top">>]}, W),
+    {{ok, _, _}, W2} = call(4, {lopen, 2, ?RDONLY}, W1),
+    W3 = host(6, {clunk, 2}, host(5, {read, 2, 0, 3}, W2#w{late = true})),
+    ?assertEqual([read], [element(1, R) || R <- W3#w.held]),
+    {[{5, {ok, <<"top">>}}, {6, ok}], _} = replies(deliver(W3)).
 
-%% The host's Aname names a mount point at the top of the namespace, and the attach
-%% the bridge relays names that grant's own tree: the storage volume's packages grant
-%% answers the tree data, which its point's name does not select
-%% (docs/design-live.md, "A host client mounts an erXos tree").
-attach_relays_the_grants_own_tree_test() ->
-    Owner = spawn(fun() -> receive stop -> ok end end),
-    Grant = {Owner, 1},
-    Trees = fun(<<"packages">>) -> {ok, Grant, <<"data">>}; (_) -> error end,
-    Bridge = erx_hostlink_9p:new(#{trees => Trees, alias => fun make_ref/0}),
-    {_, Alias, Effects} = host(2, {attach, 1, ?NOFID, <<"u">>, <<"packages">>, 0}, 101, versioned(Bridge)),
-    ?assertEqual([{Grant, Alias, {attach, 101, ?NOFID, <<"u">>, <<"data">>, 0}}], sent(Effects)),
-    Owner ! stop.
+%% Bounds and refusals the bridge answers itself.
+refusals_test() ->
+    W = attached(#{pool => 2}),
+    ?assertEqual({error, ebadf}, element(1, call(3, {walk, ?NOFID, 2, [<<"a">>]}, W))),
+    ?assertEqual({error, enoent}, element(1, call(3, {attach, 5, ?NOFID, <<"u">>, <<"x">>, 0}, W))),
+    {{ok, _}, W1} = call(3, {walk, 1, 2, [<<"a">>]}, W),
+    ?assertEqual({error, emfile}, element(1, call(4, {walk, 1, 3, [<<"a">>]}, W1))),
+    ?assertEqual({error, einval}, element(1, call(4, {walk, 1, 2, [<<"a">>]}, W1))),
+    ?assertEqual({error, enotsup}, element(1, call(4, {xattrwalk, 1, 3, <<>>}, W1))).
 
-%% The grant a host's Aname reaches is the whole grant mounted at the top-level point
-%% of that name, among the listed names, whatever tree it answers: two grants of one
-%% tree are told apart by their points, and a listed name with no such mount, or a
-%% mount beneath the top or rooted below its grant's root, reaches nothing.
-tree_grant_selects_by_point_test() ->
-    [Data, Packages, Deep, Sub] = [list_to_pid("<0.1." ++ integer_to_list(N) ++ ">") || N <- [1, 2, 3, 4]],
-    Table = [#{point => [<<"packages">>], provider => {grant, Packages, <<"data">>}, root => []},
-             #{point => [<<"data">>], provider => {grant, Data, <<"data">>}, root => []},
-             #{point => [<<"a">>, <<"proc">>], provider => {grant, Deep, <<"proc">>}, root => []},
-             #{point => [<<"proc">>], provider => {grant, Sub, <<"proc">>}, root => [<<"x">>]}],
-    Names = [<<"data">>, <<"packages">>, <<"proc">>],
-    ?assertEqual({ok, Data, <<"data">>}, erx_hostlink_files:tree_grant(<<"data">>, Names, Table)),
-    ?assertEqual({ok, Packages, <<"data">>}, erx_hostlink_files:tree_grant(<<"packages">>, Names, Table)),
-    ?assertEqual(error, erx_hostlink_files:tree_grant(<<"proc">>, Names, Table)),
-    ?assertEqual(error, erx_hostlink_files:tree_grant(<<"packages">>, [<<"data">>], Table)).
+%% An owner that ends fails its records in flight with eio and its fids go.
+an_owner_that_ends_fails_its_records_test() ->
+    W = attached(#{late => true}),
+    W1 = step({owner_down, W#w.pid}, host(3, {walk, 1, 2, [<<"a">>]}, W)),
+    {[{3, {error, eio}}], W2} = replies(W1),
+    ?assertMatch(#{fids := 0}, erx_hostlink_9p:info(W2#w.bridge)).
 
-walk_renames_fids_and_a_failed_walk_frees_its_new_fid_test() ->
-    {Bridge, A, _} = attached(),
-    {Bridge1, Alias, Effects} = host(3, {walk, 1, 2, [<<"x">>, <<"y">>]}, 102, Bridge),
-    ?assertEqual([{A, Alias, {walk, 101, 102, [<<"x">>, <<"y">>]}}], sent(Effects)),
-    ?assertMatch(#{fids := 2}, erx_hostlink_9p:info(Bridge1)),
-    %% Stopped after one name: the new fid was never made.
-    {Bridge2, [{ok, [{0, 0, 9}]}]} = reply(Alias, {ok, [{0, 0, 9}]}, Bridge1, 3),
-    ?assertMatch(#{fids := 1, tags := 0, requests := 0}, erx_hostlink_9p:info(Bridge2)),
-    {_, _, Effects2} = host(4, {lopen, 2, ?RDONLY}, 103, Bridge2),
-    ?assertEqual({4, {error, ebadf}}, answer(Effects2)).
-
-%% At the edge NOFID names no fid: the bridge's table never holds it, so a host's walk
-%% from NOFID, renamed through the codec's fids/1 like any walk, finds no fid of the
-%% bridge's and is refused ebadf, sending nothing to a grant and making no fid.
-a_hosts_walk_from_nofid_is_ebadf_test() ->
-    {Bridge, _, _} = attached(),
-    lists:foreach(fun({Tag, Walk}) ->
-                          {Bridge1, none, Effects} = host(Tag, Walk, 102, Bridge),
-                          ?assertEqual([], sent(Effects)),
-                          ?assertEqual({Tag, {error, ebadf}}, answer(Effects)),
-                          ?assertMatch(#{fids := 1, requests := 0}, erx_hostlink_9p:info(Bridge1))
-                  end, [{3, {walk, ?NOFID, 2, []}}, {4, {walk, ?NOFID, 2, [<<"x">>]}},
-                        {5, {walk, ?NOFID, 1, []}}]).
-
-%% A walk naming "..", which the codec refuses as it decodes it, so only raw
-%% bytes carry it: in a session its free tag is answered einval, no grant is
-%% asked and no fid made, and the session serves on; on a tag in use it is
-%% discarded, as any message on such a tag is.
-a_hosts_walk_of_dotdot_is_einval_test() ->
-    {Bridge, A, _} = attached(),
-    lists:foreach(fun({Tag, Fid, NewFid, Names}) ->
-                          {Bridge1, Effects} =
-                              erx_hostlink_9p:step({host, raw_walk(Tag, Fid, NewFid, Names), 102}, Bridge),
-                          ?assertEqual([], sent(Effects)),
-                          ?assertEqual({Tag, {error, einval}}, answer(Effects)),
-                          ?assertMatch(#{fids := 1, requests := 0, tags := 0}, erx_hostlink_9p:info(Bridge1))
-                  end, [{3, 1, 2, [<<"..">>]}, {4, 1, 2, [<<"x">>, <<"..">>]}, {5, 1, 1, [<<"..">>]}]),
-    {Bridge2, _, Held} = host(3, {read, 1, 0, 4}, 102, Bridge),
-    [_] = sent(Held),
-    {Bridge3, InUse} = erx_hostlink_9p:step({host, raw_walk(3, 1, 2, [<<"..">>]), 103}, Bridge2),
-    ?assertEqual([], InUse),
-    {_, Alias, Effects} = host(4, {walk, 1, 2, [<<"x">>]}, 104, Bridge3),
-    ?assertEqual([{A, Alias, {walk, 101, 104, [<<"x">>]}}], sent(Effects)).
-
-%% The bytes of a walk, built by hand for names the codec's encoder refuses.
-raw_walk(Tag, Fid, NewFid, Names) ->
-    Body = <<Fid:32/little, NewFid:32/little, (length(Names)):16/little,
-             << <<(byte_size(N)):16/little, N/binary>> || N <- Names >>/binary>>,
-    <<(7 + byte_size(Body)):32/little, 110, Tag:16/little, Body/binary>>.
-
-walk_in_place_keeps_its_grant_fid_test() ->
-    {Bridge, A, _} = attached(),
-    {Bridge1, Alias, Effects} = host(3, {walk, 1, 1, [<<"x">>]}, 102, Bridge),
-    ?assertEqual([{A, Alias, {walk, 101, 101, [<<"x">>]}}], sent(Effects)),
-    {Bridge2, _} = reply(Alias, {error, enoent}, Bridge1, 3),
-    ?assertMatch(#{fids := 1}, erx_hostlink_9p:info(Bridge2)).
-
-pipelined_requests_reach_the_new_fid_test() ->
-    {Bridge, A, _} = attached(),
-    {Bridge1, _, _} = host(3, {walk, 1, 2, [<<"f">>]}, 102, Bridge),
-    {_, Alias, Effects} = host(4, {lopen, 2, ?RDONLY}, 103, Bridge1),
-    ?assertEqual([{A, Alias, {lopen, 102, ?RDONLY}}], sent(Effects)).
-
-fid_in_use_unknown_fid_and_the_pool_test() ->
-    {Bridge0, A, _} = core(#{pool => 2}),
-    {Bridge1, Alias, _} = host(2, {attach, 1, ?NOFID, <<"u">>, <<"a">>, 0}, 101, versioned(Bridge0)),
-    {Bridge2, _} = reply(Alias, {ok, {16#80, 0, 1}}, Bridge1, 2),
-    {_, _, InUse} = host(3, {attach, 1, ?NOFID, <<"u">>, <<"a">>, 0}, 102, Bridge2),
-    ?assertEqual({3, {error, einval}}, answer(InUse)),
-    {_, _, Unknown} = host(3, {read, 9, 0, 10}, 102, Bridge2),
-    ?assertEqual({3, {error, ebadf}}, answer(Unknown)),
-    {Bridge3, _, Walked} = host(3, {walk, 1, 2, []}, 102, Bridge2),
-    ?assertMatch([{A, _, {walk, 101, 102, []}}], sent(Walked)),
-    {_, _, Full} = host(4, {walk, 1, 3, []}, 103, Bridge3),
-    ?assertEqual({4, {error, emfile}}, answer(Full)).
-
-two_trees_in_one_request_are_exdev_test() ->
-    {Bridge, _, B} = attached(),
-    {Bridge1, Alias, Effects} = host(3, {attach, 2, ?NOFID, <<"u">>, <<"b">>, 0}, 102, Bridge),
-    ?assertMatch([{B, _, _}], sent(Effects)),
-    {Bridge2, _} = reply(Alias, {ok, {16#80, 0, 1}}, Bridge1, 3),
-    {_, _, Effects1} = host(4, {renameat, 1, <<"x">>, 2, <<"y">>}, 103, Bridge2),
-    ?assertEqual({4, {error, exdev}}, answer(Effects1)).
-
-clunk_ends_the_fid_when_sent_test() ->
-    {Bridge, A, _} = attached(),
-    {Bridge1, Alias, Effects} = host(3, {clunk, 1}, 102, Bridge),
-    ?assertEqual([{A, Alias, {clunk, 101}}], sent(Effects)),
-    ?assertMatch(#{fids := 0}, erx_hostlink_9p:info(Bridge1)),
-    ?assertMatch({_, [ok]}, reply(Alias, ok, Bridge1, 3)).
-
-reads_are_cut_to_the_msize_and_iounit_follows_it_test() ->
-    {Bridge, A, _} = attached(),
-    {_, _, Effects} = host(3, {read, 1, 0, 65536}, 102, Bridge),
-    ?assertEqual([{A, element(2, hd(sent(Effects))), {read, 101, 0, ?MSIZE - 11}}], sent(Effects)),
-    {Bridge1, Alias, _} = host(4, {lopen, 1, ?RDONLY}, 103, Bridge),
-    {_, [{ok, {0, 0, 4}, Iounit}]} = reply(Alias, {ok, {0, 0, 4}, 65536}, Bridge1, 4),
-    ?assertEqual(?MSIZE - 24, Iounit).
-
+%% A reply that fails its record's check reaches the host as eio.
 a_reply_that_fails_its_check_is_eio_test() ->
-    {Bridge, _, _} = attached(),
-    {Bridge1, Alias, _} = host(3, {read, 1, 0, 4}, 102, Bridge),
-    ?assertMatch({_, [{error, eio}]}, reply(Alias, {ok, <<"12345">>}, Bridge1, 3)),
-    {Bridge2, Alias2, _} = host(3, {read, 1, 0, 4}, 102, Bridge),
-    ?assertMatch({_, [{error, eio}]}, reply(Alias2, {ok, not_a_binary}, Bridge2, 3)).
+    W = attached(#{late => true}),
+    W1 = host(3, {statfs, 1}, W),
+    [{statfs, Ref, _}] = W1#w.held,
+    {[{3, {error, eio}}], _} = replies(step({reply, Ref, {ok, wrong}}, W1)).
 
-a_failed_check_on_a_new_fid_clunks_what_the_grant_may_hold_test() ->
-    {Bridge, A, _} = attached(),
-    {Bridge1, Alias, _} = host(3, {walk, 1, 2, [<<"x">>]}, 102, Bridge),
-    {Bridge2, Effects} = erx_hostlink_9p:step({reply, Alias, {ok, [{0, 0, 1}, {0, 0, 2}]}}, Bridge1),
-    ?assert(lists:member({clunk, A, 102}, Effects)),
-    ?assertEqual([{3, {error, eio}}], answers(Effects)),
-    ?assertMatch(#{fids := 1}, erx_hostlink_9p:info(Bridge2)).
+%%% A flush
 
-discarded_messages_are_counted_not_answered_test() ->
-    {Bridge, _, _} = attached(),
-    {Bridge1, []} = erx_hostlink_9p:step({host, <<1, 2, 3>>, 0}, Bridge),
-    {Bridge2, []} = erx_hostlink_9p:step({host, erx_9p:encode(3, {reply, clunk, ok}), 0}, Bridge1),
-    {Bridge3, _, _} = host(3, {read, 1, 0, 4}, 102, Bridge2),
-    {Bridge4, _, Repeat} = host(3, {read, 1, 0, 4}, 103, Bridge3),
-    ?assertEqual([], answers(Repeat)),
-    ?assertMatch(#{counts := #{malformed := 1, not_request := 1, tag_in_use := 1}},
-                 erx_hostlink_9p:info(Bridge4)).
+%% Design, Tests, "A flush": a flushed read gets its Rflush after the read's
+%% own reply, never before, and the read's owner gets the cancel.
+a_flushed_read_is_answered_before_its_rflush_test() ->
+    W = attached(#{late => true}),
+    W1 = host(4, {flush, 3}, host(3, {getattr, 1, 1}, W)),
+    ?assertEqual({[], W1}, replies(W1)),
+    Ref = element(2, held(getattr, W1)),
+    ?assertEqual([{cancel, Ref}], [C || {cancel, _} = C <- W1#w.held]),
+    {[{3, {error, eintr}}, {4, ok}], W2} = replies(step({reply, Ref, {error, eintr}}, W1)),
+    %% A later request on the tag gets its own reply.
+    {[{3, {ok, _}}], _} = replies(deliver(host(3, {statfs, 1}, W2#w{held = []}))).
 
-requests_beyond_the_bound_fail_and_a_clunk_still_ends_test() ->
-    {Bridge, A, _} = attached(),
-    Full = lists:foldl(fun(Tag, Acc) -> element(1, host(Tag, {read, 1, 0, 1}, 0, Acc)) end,
-                       Bridge, lists:seq(10, 41)),
-    {_, _, Refused} = host(50, {read, 1, 0, 1}, 0, Full),
-    ?assertEqual({50, {error, emfile}}, answer(Refused)),
-    {Clunked, _, Effects} = host(51, {clunk, 1}, 0, Full),
-    ?assertEqual({51, {error, emfile}}, answer(Effects)),
-    ?assert(lists:member({clunk, A, 101}, Effects)),
-    ?assertMatch(#{fids := 0}, erx_hostlink_9p:info(Clunked)).
+%% A flush of a held request ends it with eintr at once, then Rflush; two
+%% flushes of one request answer in the order they came.
+a_flush_of_a_held_request_and_two_flushes_in_order_test() ->
+    W = attached(#{late => true}),
+    W1 = host(5, {flush, 4}, host(4, {getattr, 2, 1}, host(3, {walk, 1, 2, [<<"top">>]}, W))),
+    {[{4, {error, eintr}}, {5, ok}], W2} = replies(W1),
+    W3 = host(7, {flush, 3}, host(6, {flush, 3}, W2)),
+    ?assertEqual({[], W3}, replies(W3)),
+    {[{3, {ok, [_]}}, {6, ok}, {7, ok}], _} = replies(deliver(W3)).
 
-flush_of_an_unknown_tag_is_answered_at_once_test() ->
-    {Bridge, _, _} = attached(),
-    {_, _, Effects} = host(3, {flush, 77}, 0, Bridge),
-    ?assertEqual([{3, ok}], answers(Effects)),
-    ?assertEqual([], sent(Effects)).
+%%% The process
 
-flush_waits_for_the_grant_and_follows_the_reply_test() ->
-    {Bridge, A, _} = attached(),
-    {Bridge1, ReadAlias, _} = host(3, {read, 1, 0, 4}, 0, Bridge),
-    {Bridge2, FlushAlias, Effects} = host(4, {flush, 3}, 0, Bridge1),
-    ?assertEqual([{A, FlushAlias, {flush, ReadAlias}}], sent(Effects)),
-    ?assertEqual([], answers(Effects)),
-    {Bridge3, E3} = erx_hostlink_9p:step({reply, ReadAlias, {ok, <<"ab">>}}, Bridge2),
-    ?assertEqual([{3, {ok, <<"ab">>}}], answers(E3)),
-    {Bridge4, E4} = erx_hostlink_9p:step({reply, FlushAlias, ok}, Bridge3),
-    ?assertEqual([{4, ok}], answers(E4)),
-    ?assertMatch(#{tags := 0, requests := 0}, erx_hostlink_9p:info(Bridge4)).
+%% The bridge process sends its records bare to an owner of its own domain,
+%% under the record's reference, and a host reads what it walked to.
+the_process_serves_a_host_test() ->
+    Owner = spawn_link(fun() -> owner_loop(element(3, world())) end),
+    Trees = fun(<<"t">>) -> {ok, {Owner, ?GRANT}, <<"t">>}; (_) -> error end,
+    {Bridge, _} = erx_hostlink_files:start(self(), #{trees => Trees, local => fun(_) -> true end}),
+    {ok, ?MSIZE, <<"9P2000.L">>} = exchange(Bridge, 1, {version, ?MSIZE, <<"9P2000.L">>}),
+    {ok, _} = exchange(Bridge, 2, {attach, 1, ?NOFID, <<"u">>, <<"t">>, 0}),
+    {ok, [_, _]} = exchange(Bridge, 3, {walk, 1, 2, [<<"a">>, <<"f">>]}),
+    {ok, _, _} = exchange(Bridge, 4, {lopen, 2, ?RDONLY}),
+    ?assertEqual({ok, <<"hello">>}, exchange(Bridge, 5, {read, 2, 0, 100})),
+    exit(Bridge, kill),
+    unlink(Owner),
+    exit(Owner, kill).
 
-flush_of_an_abandoned_request_forgets_it_test() ->
-    {Bridge, _, _} = attached(),
-    {Bridge1, ReadAlias, _} = host(3, {lock, 1, 1, 1, 0, 0, 1, <<"c">>}, 0, Bridge),
-    {Bridge2, FlushAlias, _} = host(4, {flush, 3}, 0, Bridge1),
-    {Bridge3, E3} = erx_hostlink_9p:step({reply, FlushAlias, ok}, Bridge2),
-    ?assertEqual([{4, ok}], answers(E3)),
-    ?assert(lists:member({unalias, ReadAlias}, E3)),
-    ?assertMatch(#{tags := 0, requests := 0}, erx_hostlink_9p:info(Bridge3)).
+owner_loop(O) ->
+    receive
+        ?ERX_FILE_MSG_RECORD(From, Term) ->
+            {Effects, O1} = erx_fs_owner:local_record(From, Term, O),
+            [To ! ?ERX_FILE_MSG_REPLY(Tag, Reply) || {send_once, To, Tag, Reply} <- Effects],
+            owner_loop(O1)
+    end.
 
-a_refused_flush_waits_for_the_request_test() ->
-    {Bridge, _, _} = attached(),
-    {Bridge1, ReadAlias, _} = host(3, {read, 1, 0, 4}, 0, Bridge),
-    {Bridge2, FlushAlias, _} = host(4, {flush, 3}, 0, Bridge1),
-    {Bridge3, []} = erx_hostlink_9p:step({reply, FlushAlias, {error, emfile}}, Bridge2),
-    {Bridge4, E4} = erx_hostlink_9p:step({reply, ReadAlias, {ok, <<>>}}, Bridge3),
-    ?assertEqual([{3, {ok, <<>>}}, {4, ok}], answers(E4)),
-    ?assertMatch(#{tags := 0}, erx_hostlink_9p:info(Bridge4)).
+exchange(Bridge, Tag, Request) ->
+    Bridge ! {files_in, self(), erx_9p:encode(Tag, Request)},
+    receive
+        {files_out, Bridge, Bytes} ->
+            {ok, Tag, {reply, _, Reply}} = erx_9p:decode(Bytes, ?MSIZE),
+            Reply
+    after 5000 ->
+        erlang:error(no_answer)
+    end.
 
-a_grant_that_ends_fails_its_requests_and_forgets_its_fids_test() ->
-    {Bridge, A, _} = attached(),
-    {Bridge1, _, _} = host(3, {read, 1, 0, 4}, 0, Bridge),
-    {Bridge2, _, _} = host(4, {flush, 3}, 0, Bridge1),
-    {Bridge3, Effects} = erx_hostlink_9p:step({grant_down, A}, Bridge2),
-    ?assertEqual([{3, {error, eio}}, {4, ok}], answers(Effects)),
-    ?assertMatch(#{fids := 0, tags := 0, requests := 0}, erx_hostlink_9p:info(Bridge3)).
-
-flush_of_a_flush_at_the_grant_waits_behind_it_test() ->
-    {Bridge, _, _} = attached(),
-    {Bridge1, ReadAlias, _} = host(3, {read, 1, 0, 4}, 0, Bridge),
-    {Bridge2, FlushAlias, _} = host(4, {flush, 3}, 0, Bridge1),
-    {Bridge3, _, Effects} = host(5, {flush, 4}, 0, Bridge2),
-    %% Tag 4 may still be answered, so tag 5's answer must not come first,
-    %% and one flush of the read is at the grant already.
-    ?assertEqual([], Effects),
-    {Bridge4, E4} = erx_hostlink_9p:step({reply, ReadAlias, {ok, <<"ab">>}}, Bridge3),
-    ?assertEqual([{3, {ok, <<"ab">>}}], answers(E4)),
-    {Bridge5, E5} = erx_hostlink_9p:step({reply, FlushAlias, ok}, Bridge4),
-    ?assertEqual([{4, ok}, {5, ok}], answers(E5)),
-    ?assertMatch(#{tags := 0, requests := 0}, erx_hostlink_9p:info(Bridge5)).
-
-flush_of_a_refused_flush_waits_behind_it_test() ->
-    {Bridge, A, _} = attached(),
-    {Bridge1, ReadAlias, _} = host(3, {read, 1, 0, 4}, 0, Bridge),
-    {Bridge2, FlushAlias, _} = host(4, {flush, 3}, 0, Bridge1),
-    {Bridge3, []} = erx_hostlink_9p:step({reply, FlushAlias, {error, emfile}}, Bridge2),
-    %% The read's chain moves along: no flush of it is at the grant, so the
-    %% next one goes there, and its answer still waits behind tag 4's.
-    {Bridge4, Flush5Alias, Effects} = host(5, {flush, 4}, 0, Bridge3),
-    ?assertEqual([{A, Flush5Alias, {flush, ReadAlias}}], sent(Effects)),
-    ?assertEqual([], answers(Effects)),
-    {Bridge5, E5} = erx_hostlink_9p:step({reply, ReadAlias, {ok, <<>>}}, Bridge4),
-    ?assertEqual([{3, {ok, <<>>}}, {4, ok}], answers(E5)),
-    {Bridge6, E6} = erx_hostlink_9p:step({reply, Flush5Alias, ok}, Bridge5),
-    ?assertEqual([{5, ok}], answers(E6)),
-    ?assertMatch(#{tags := 0}, erx_hostlink_9p:info(Bridge6)).
-
-flush_of_an_abandoned_requests_flush_follows_it_test() ->
-    {Bridge, _, _} = attached(),
-    {Bridge1, _, _} = host(3, {lock, 1, 1, 1, 0, 0, 1, <<"c">>}, 0, Bridge),
-    {Bridge2, FlushAlias, _} = host(4, {flush, 3}, 0, Bridge1),
-    {Bridge3, _, _} = host(5, {flush, 4}, 0, Bridge2),
-    {Bridge4, E4} = erx_hostlink_9p:step({reply, FlushAlias, ok}, Bridge3),
-    ?assertEqual([{4, ok}, {5, ok}], answers(E4)),
-    ?assertMatch(#{tags := 0, requests := 0}, erx_hostlink_9p:info(Bridge4)).
-
-two_flushes_of_one_request_answer_in_order_whatever_the_grant_does_test() ->
-    {Bridge, A, _} = attached(),
-    {Bridge1, ReadAlias, _} = host(3, {read, 1, 0, 4}, 0, Bridge),
-    {Bridge2, Flush4Alias, _} = host(4, {flush, 3}, 0, Bridge1),
-    %% One flush of the read is at the grant: the second waits.
-    {Bridge3, _, Held} = host(5, {flush, 3}, 0, Bridge2),
-    ?assertEqual([], Held),
-    %% The grant answers the first malformed: the second goes in its place.
-    {Bridge4, E4} = erx_hostlink_9p:step({reply, Flush4Alias, junk}, Bridge3),
-    [{A, Flush5Alias, {flush, ReadAlias}}] = sent(E4),
-    ?assertEqual([], answers(E4)),
-    %% The grant abandons the read at the second: both flushes, in order.
-    {Bridge5, E5} = erx_hostlink_9p:step({reply, Flush5Alias, ok}, Bridge4),
-    ?assertEqual([{4, ok}, {5, ok}], answers(E5)),
-    ?assert(lists:member({unalias, ReadAlias}, E5)),
-    ?assertMatch(#{tags := 0, requests := 0, awaited := 0}, erx_hostlink_9p:info(Bridge5)).
-
-a_grant_that_ends_answers_a_chain_in_order_test() ->
-    {Bridge, A, _} = attached(),
-    {Bridge1, _, _} = host(3, {read, 1, 0, 4}, 0, Bridge),
-    {Bridge2, Flush4Alias, _} = host(4, {flush, 3}, 0, Bridge1),
-    {Bridge3, _, _} = host(5, {flush, 3}, 0, Bridge2),
-    {Bridge4, _} = erx_hostlink_9p:step({reply, Flush4Alias, {error, emfile}}, Bridge3),
-    {Bridge5, _, _} = host(6, {flush, 3}, 0, Bridge4),
-    {Bridge6, Effects} = erx_hostlink_9p:step({grant_down, A}, Bridge5),
-    ?assertEqual([{3, {error, eio}}, {4, ok}, {5, ok}, {6, ok}], answers(Effects)),
-    ?assertMatch(#{tags := 0, awaited := 0}, erx_hostlink_9p:info(Bridge6)).
-
-an_abandoned_walk_makes_no_fid_test() ->
-    {Bridge, A, _} = attached(),
-    {Bridge1, WalkAlias, _} = host(3, {walk, 1, 2, [<<"x">>]}, 102, Bridge),
-    {Bridge2, FlushAlias, _} = host(4, {flush, 3}, 0, Bridge1),
-    {Bridge3, Effects} = erx_hostlink_9p:step({reply, FlushAlias, ok}, Bridge2),
-    ?assertEqual([{4, ok}], answers(Effects)),
-    ?assert(lists:member({unalias, WalkAlias}, Effects)),
-    %% Whatever the grant made of it is clunked, and fid 2 is free again.
-    ?assert(lists:member({clunk, A, 102}, Effects)),
-    ?assertMatch(#{fids := 1}, erx_hostlink_9p:info(Bridge3)).
-
-requests_and_flushes_share_the_tags_bound_test() ->
-    {Bridge, _, _} = attached(),
-    Full = lists:foldl(fun(Tag, Acc) -> element(1, host(Tag, {read, 1, 0, 1}, 0, Acc)) end,
-                       Bridge, lists:seq(10, 41)),
-    Flushed = lists:foldl(fun(Tag, Acc) -> element(1, host(Tag + 100, {flush, Tag}, 0, Acc)) end,
-                          Full, lists:seq(10, 41)),
-    ?assertMatch(#{tags := 64, requests := 32, flushes := 32}, erx_hostlink_9p:info(Flushed)),
-    %% A second flush of a read would take a 65th tag: discarded and counted.
-    {Counted, _, Effects} = host(6, {flush, 10}, 0, Flushed),
-    ?assertEqual([], Effects),
-    ?assertMatch(#{counts := #{tags_full := 1}, tags := 64}, erx_hostlink_9p:info(Counted)).
-
-the_fid_table_holds_256_fids_by_default_test() ->
-    {Bridge, _, _} = attached(),
-    Walked = lists:foldl(fun(Fid, Acc) ->
-                                 {Acc1, Alias, _} = host(3, {walk, 1, Fid, []}, Fid + 100, Acc),
-                                 element(1, erx_hostlink_9p:step({reply, Alias, {ok, []}}, Acc1))
-                         end, Bridge, lists:seq(2, 256)),
-    ?assertMatch(#{fids := 256}, erx_hostlink_9p:info(Walked)),
-    {_, _, Full} = host(3, {walk, 1, 257, []}, 357, Walked),
-    ?assertEqual({3, {error, emfile}}, answer(Full)).
-
-%%% The trees a build serves ----------------------------------------------
+%%% The trees the host may reach
 
 a_development_build_serves_the_designs_trees_test() ->
     ?assertEqual([<<"proc">>, <<"data">>], erx_hostlink_files:default_trees(true)).
@@ -511,100 +304,15 @@ configured_trees(Value) ->
     application:set_env(erx_uart, files_trees, Value),
     erx_hostlink_files:configured_trees().
 
-%%% The bridge process over a real grant ---------------------------------
 
-%% A bridge of tree test, served by an erx_fs grant of erx_fs_test_tree, and the grant's
-%% owner.
-bridge(Options) ->
-    {ok, Owner, Handle} = erx_fs:start_link(erx_fs_test_tree, [], rw),
-    unlink(Owner),
-    Grant = {Owner, erx_fs:handle_number(Handle)},
-    Counter = atomics:new(1, []),
-    Draw = fun() -> atomics:add_get(Counter, 1, 1) end,
-    Trees = fun(<<"test">>) -> {ok, Grant, <<"test">>}; (_) -> error end,
-    {Bridge, Ref} = erx_hostlink_files:start(self(), Options#{trees => Trees, draw_fid => Draw}),
-    {Bridge, Ref, Owner}.
-
-%% Sends one request and waits for its answer.
-call(Bridge, Tag, Request) ->
-    Bridge ! {files_in, self(), erx_9p:encode(Tag, Request)},
-    receive
-        {files_out, Bridge, Bytes} ->
-            {ok, Tag, {reply, _, Reply}} = erx_9p:decode(Bytes, ?MSIZE),
-            Reply
-    after 5000 ->
-        erlang:error(no_answer)
-    end.
-
-a_host_reads_what_it_wrote_test() ->
-    {Bridge, _, Owner} = bridge(#{}),
-    {ok, ?MSIZE, <<"9P2000.L">>} = call(Bridge, ?NOFID band 16#ffff, {version, ?MSIZE, <<"9P2000.L">>}),
-    {ok, {16#80, _, _}} = call(Bridge, 1, {attach, 10, ?NOFID, <<"u">>, <<"test">>, 0}),
-    {ok, [_, _]} = call(Bridge, 2, {walk, 10, 11, [<<"a">>, <<"f">>]}),
-    {ok, _, Iounit} = call(Bridge, 3, {lopen, 11, ?RDWR}),
-    ?assertEqual(?MSIZE - 24, Iounit),
-    Data = << <<(N rem 251)>> || N <- lists:seq(1, 20000) >>,
-    lists:foreach(fun(At) ->
-                          Piece = binary:part(Data, At, min(4096, 20000 - At)),
-                          Size = byte_size(Piece),
-                          {ok, Size, unknown} = call(Bridge, 4, {write, 11, At, Piece})
-                  end, lists:seq(0, 19999, 4096)),
-    ?assertEqual(Data, read_all(Bridge, 11, 0, <<>>)),
-    ok = call(Bridge, 6, {clunk, 11}),
-    ?assertEqual({error, ebadf}, call(Bridge, 7, {read, 11, 0, 10})),
-    exit(Bridge, kill),
-    exit(Owner, kill).
-
-read_all(Bridge, Fid, At, Acc) ->
-    case call(Bridge, 5, {read, Fid, At, 65536}) of
-        {ok, <<>>} -> Acc;
-        {ok, Bytes} when byte_size(Bytes) =< ?MSIZE - 11 -> read_all(Bridge, Fid, At + byte_size(Bytes), <<Acc/binary, Bytes/binary>>)
-    end.
-
-errors_and_limits_reach_the_host_test() ->
-    {Bridge, _, Owner} = bridge(#{pool => 2}),
-    {ok, _, _} = call(Bridge, 0, {version, ?MSIZE, <<"9P2000.L">>}),
-    ?assertEqual({error, enoent}, call(Bridge, 1, {attach, 10, ?NOFID, <<"u">>, <<"data">>, 0})),
-    {ok, _} = call(Bridge, 1, {attach, 10, ?NOFID, <<"u">>, <<"test">>, 0}),
-    ?assertEqual({error, enoent}, call(Bridge, 2, {walk, 10, 11, [<<"nothing">>]})),
-    ?assertEqual({error, ebadf}, call(Bridge, 2, {read, 10, 0, 1})),
-    ?assertEqual({error, eisdir}, call(Bridge, 2, {lopen, 10, ?RDWR})),
-    {ok, [_]} = call(Bridge, 3, {walk, 10, 11, [<<"f">>]}),
-    ?assertEqual({error, emfile}, call(Bridge, 4, {walk, 10, 12, []})),
-    ?assertEqual(ok, call(Bridge, 5, {flush, 3})),
-    exit(Bridge, kill),
-    exit(Owner, kill).
-
-the_bridge_ends_with_its_link_test() ->
-    Link = spawn(fun() -> receive stop -> ok end end),
-    {Bridge, Ref} = erx_hostlink_files:start(Link, #{trees => fun(_) -> error end,
-                                                      draw_fid => fun() -> 1 end}),
-    Link ! stop,
-    receive {'DOWN', Ref, process, Bridge, Reason} -> ?assertEqual(normal, Reason)
-    after 5000 -> erlang:error(bridge_outlived_its_link)
-    end.
-
-the_bridges_end_clunks_its_fids_test() ->
-    {ok, Owner, Handle} = erx_fs:start_link(erx_fs_test_tree, [{observer, self()}], rw),
-    unlink(Owner),
-    Grant = {Owner, erx_fs:handle_number(Handle)},
-    Counter = atomics:new(1, []),
-    {Bridge, Ref} = erx_hostlink_files:start(self(), #{trees => fun(_) -> {ok, Grant, <<"test">>} end,
-                                                        draw_fid => fun() -> atomics:add_get(Counter, 1, 1) end}),
-    {ok, _, _} = call(Bridge, 0, {version, ?MSIZE, <<"9P2000.L">>}),
-    {ok, _} = call(Bridge, 1, {attach, 10, ?NOFID, <<"u">>, <<"test">>, 0}),
-    {ok, [_]} = call(Bridge, 2, {walk, 10, 11, [<<"f">>]}),
-    {ok, _, _} = call(Bridge, 3, {lopen, 11, ?RDONLY}),
-    flush_tree_calls(),
-    exit(Bridge, kill),
-    receive {'DOWN', Ref, process, Bridge, _} -> ok end,
-    %% The grant sees its owner end and clunks the open file for it.
-    receive {tree_call, clunk} -> ok
-    after 5000 -> erlang:error(the_open_file_outlived_the_bridge)
-    end,
-    exit(Owner, kill).
-
-flush_tree_calls() ->
-    receive {tree_call, _} -> flush_tree_calls()
-    after 0 -> ok
-    end.
+tree_grant_selects_by_point_test() ->
+    [Data, Packages, Deep, Sub] = [list_to_pid("<0.1." ++ integer_to_list(N) ++ ">") || N <- [1, 2, 3, 4]],
+    Table = [#{point => [<<"packages">>], provider => {grant, Packages, <<"data">>}, root => []},
+             #{point => [<<"data">>], provider => {grant, Data, <<"data">>}, root => []},
+             #{point => [<<"a">>, <<"proc">>], provider => {grant, Deep, <<"proc">>}, root => []},
+             #{point => [<<"proc">>], provider => {grant, Sub, <<"proc">>}, root => [<<"x">>]}],
+    Names = [<<"data">>, <<"packages">>, <<"proc">>],
+    ?assertEqual({ok, Data, <<"data">>}, erx_hostlink_files:tree_grant(<<"data">>, Names, Table)),
+    ?assertEqual({ok, Packages, <<"data">>}, erx_hostlink_files:tree_grant(<<"packages">>, Names, Table)),
+    ?assertEqual(error, erx_hostlink_files:tree_grant(<<"proc">>, Names, Table)),
+    ?assertEqual(error, erx_hostlink_files:tree_grant(<<"packages">>, [<<"data">>], Table)).

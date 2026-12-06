@@ -6,229 +6,186 @@
 The exhaustive test of the host link's 9P bridge core, `erx_hostlink_9p`, run
 by test/host/erx_hostlink_9p_exhaustive_test.rb on stock's emulator.
 
-It enumerates every interleaving of a host and one grant over a small bound,
-from a session with fid 1 attached: the host sends reads, flushes of a tag
-in use (at most two flushes for each request, a flush of a flush counted
-for the request it ends in) and one `version` in the session, within a
-budget of messages
-and always on its lowest free tag; the grant answers any message it holds in
-any order, a request well formed or malformed, a flush `ok`, refused or
-malformed; and the grant may end once. Each configuration sets the bridge's
-bounds small, so the bound paths are part of the enumeration.
+It enumerates every interleaving of a host and one owner over a small bound,
+from a session with fid 1 attached: the host sends getattrs of fid 1,
+flushes of a tag in use (at most two for each request, a flush of a flush
+counted for the request it ends in) and one `version`, within a budget of
+messages and always on its lowest free tag; the owner answers any record it
+holds in any order, a getattr well formed or malformed, takes a cancel by
+answering its record `eintr` if it still holds it, and may end once. Each
+configuration sets the bridge's bounds small, so the bound paths are part
+of the enumeration.
 
-On every trace it checks, as the host and the grant see the bridge:
+On every trace it checks, as the host and the owner see the bridge:
 
 * (a) no tag is answered while not in use, so none twice (`tag_not_in_use`);
-* (b) whenever the grant holds nothing, every message the bridge admitted is
+* (b) whenever the owner holds nothing, every message the bridge admitted is
   answered (`unanswered`);
-* (c) a flush is answered after the message it names, and after every
-  earlier flush of the same request (`flush_before_its_target`,
-  `flush_out_of_order`); a request a flush's answer leaves unanswered was
-  abandoned, which only the grant may do, by answering a flush of it `ok`
-  (`abandoned_without_grant`), and is never answered later;
+* (c) a flush is answered after the request it names and after every
+  earlier flush of it (`flush_before_its_target`, `flush_out_of_order`);
 * (d) the requests and tags in use stay within the bounds, and the bridge's
-  derived counts agree with what the grant holds (`out_of_bounds`,
+  derived counts agree with what the owner holds (`out_of_bounds`,
   `count_mismatch`);
-* (e) a `version` in the session is refused: answered with an error on its
-  own tag (`version_served`), while what was in flight before it is still
-  answered, as (b) checks.
+* (e) a `version` is answered only once the owner holds no record of the
+  session it ends (`version_before_its_records`), and nothing it ended is
+  answered after it, as (a) checks.
 """.
 
 -export([run/0]).
 
 -define(MSIZE, 8192).
 -define(NOFID, 16#ffffffff).
--define(VERSION_TAG, 7).
+-define(VERSION_TAG, 16#ffff).
 -define(FLUSHES_PER_REQUEST, 2).
 -define(TAGS, [1, 2, 3]).
+-define(QID, {16#80, 0, 1}).
 
-%% The bridge and what the grant and the host hold:
-%% * outstanding: each alias the grant owes a reply at, with what was sent:
-%%   a request, or a flush of the request sent to an alias;
-%% * sent: the id of the host's request each request alias carries;
-%% * abandonable: the ids of requests the grant answered a flush of ok;
-%% * host: each tag in use, with the message's id, and for a flush the id of
-%%   what it names and of the request its chain ends in;
-%% * flushes: the flushes admitted for each request id.
+%% The owner holds records and cancels by reference; each host tag in use names
+%% a request, or a flush with the request it ends in and its place in the order.
 -record(world, {bridge,
-                grant :: {pid(), pos_integer()},
-                outstanding = [] :: [{reference(), request | {flush, reference()}}],
-                sent = #{} :: #{reference() => pos_integer()},
-                abandonable = [] :: [pos_integer()],
-                host = #{} :: #{non_neg_integer() => {pos_integer(), request | {flush, pos_integer(), pos_integer()}}},
-                flushes = #{} :: #{pos_integer() => pos_integer()},
-                next_id = 1 :: pos_integer(),
+                owner :: pid(),
+                held = [] :: [{reference(), tuple()}],
+                host = #{} :: #{non_neg_integer() => request | {flush, non_neg_integer(), pos_integer()}},
+                flushes = #{} :: #{non_neg_integer() => non_neg_integer()},
+                next = 1 :: pos_integer(),
                 budget :: non_neg_integer(),
                 version = true :: boolean(),
                 down = true :: boolean(),
                 limits :: {pos_integer(), pos_integer()},
                 trace = [] :: list()}).
 
-%% Requests, tags and host messages of each configuration.
--define(CONFIGURATIONS, [{1, 2, 5}, {2, 2, 5}, {3, 2, 5}, {2, 4, 5}, {3, 6, 5}]).
+-define(CONFIGURATIONS, [{1, 2, 5}, {2, 2, 5}, {3, 6, 5}, {2, 4, 5}, {3, 3, 6}]).
 
 run() ->
     lists:foreach(fun({Requests, Tags, Budget}) ->
-                          #{traces := Traces, steps := Steps} = explore(world(Requests, Tags, Budget), #{traces => 0, steps => 0}),
+                          {Traces, Steps} = explore(start(Requests, Tags, Budget), {0, 0}),
                           io:format("exhaustive: requests ~b tags ~b budget ~b: ~b traces, ~b steps ok~n",
                                     [Requests, Tags, Budget, Traces, Steps])
                   end, ?CONFIGURATIONS).
 
-%% A session with fid 1 attached to tree a, the one grant's.
-world(Requests, Tags, Budget) ->
-    Grant = {spawn(fun() -> receive stop -> ok end end), 1},
-    Trees = fun(<<"a">>) -> {ok, Grant, <<"a">>}; (_) -> error end,
-    B0 = erx_hostlink_9p:new(#{trees => Trees, alias => fun make_ref/0, requests => Requests, tags => Tags}),
-    {B1, _} = erx_hostlink_9p:step({host, erx_9p:encode(100, {version, ?MSIZE, <<"9P2000.L">>}), 0}, B0),
-    {B2, Effects} = erx_hostlink_9p:step({host, erx_9p:encode(101, {attach, 1, ?NOFID, <<"u">>, <<"a">>, 0}), 11}, B1),
-    [Alias] = [A || {grant, _, A, _} <- Effects],
-    {B3, _} = erx_hostlink_9p:step({reply, Alias, {ok, {16#80, 0, 1}}}, B2),
-    #world{bridge = B3, grant = Grant, budget = Budget, limits = {Requests, Tags}}.
+start(Requests, Tags, Budget) ->
+    Owner = spawn(fun() -> ok end),
+    Trees = fun(_) -> {ok, {Owner, 1}, <<"t">>} end,
+    B0 = erx_hostlink_9p:new(#{trees => Trees, ref => fun make_ref/0, clock => fun() -> {0, 0} end,
+                               requests => Requests, tags => Tags}),
+    W0 = #world{bridge = B0, owner = Owner, budget = Budget, limits = {Requests, Tags}},
+    W1 = host(?VERSION_TAG, {version, ?MSIZE, <<"9P2000.L">>}, W0#world{host = #{?VERSION_TAG => request}}),
+    W2 = host(0, {attach, 1, ?NOFID, <<"u">>, <<"t">>, 0}, W1#world{host = #{0 => request}}),
+    [{Ref, _}] = W2#world.held,
+    owner_reply(Ref, {ok, 0, [?QID]}, W2).
 
-explore(W, Stats) ->
-    quiescent(W),
-    case choices(W) of
+%% Depth first over every move; a leaf is a world with no move left.
+explore(W, {Traces, Steps}) ->
+    case moves(W) of
         [] ->
-            Stats#{traces := maps:get(traces, Stats) + 1};
-        Choices ->
-            lists:foldl(fun(Choice, Acc) ->
-                                explore(take(Choice, W), Acc#{steps := maps:get(steps, Acc) + 1})
-                        end, Stats, Choices)
+            leaf(W),
+            {Traces + 1, Steps};
+        Moves ->
+            lists:foldl(fun(Move, {T, S}) -> explore(Move(), {T, S + 1}) end, {Traces, Steps}, Moves)
     end.
 
-%%% What may happen next
+moves(#world{budget = Budget, host = Host, held = Held, down = Down, version = Version} = W) ->
+    Free = [T || T <- ?TAGS, not is_map_key(T, Host)],
+    Sends = case {Budget > 0 andalso not is_map_key(?VERSION_TAG, Host), Free} of
+                {true, [Tag | _]} ->
+                    [fun() -> host(Tag, {getattr, 1, 1}, spend(Tag, request, W)) end]
+                    ++ [fun() -> host(Tag, {flush, Old}, spend(Tag, flush_of(Old, W), W)) end
+                        || Old := _ <- Host, flushable(Old, W)]
+                    ++ [fun() -> host(?VERSION_TAG, {version, ?MSIZE, <<"9P2000.L">>}, versioning(W)) end
+                        || Version];
+                _ ->
+                    []
+            end,
+    Answers = lists:append([answers(Entry, W) || Entry <- Held]),
+    Ends = [fun() -> step({owner_down, W#world.owner}, W#world{held = [], down = false}) end || Down, Held =/= []],
+    Sends ++ Answers ++ Ends.
 
-choices(W) ->
-    host_choices(W) ++ grant_choices(W).
+%% What the owner may do with one entry it holds.
+answers({Ref, {getattr, _, _}}, W) ->
+    [fun() -> owner_reply(Ref, {ok, attr()}, W) end, fun() -> owner_reply(Ref, malformed, W) end];
+answers({Ref, {close, _, _}}, W) ->
+    [fun() -> owner_reply(Ref, ok, W) end];
+answers({Ref, {cancel, Target}}, #world{held = Held} = W) ->
+    Dropped = W#world{held = lists:keydelete(Ref, 1, Held)},
+    case lists:keymember(Target, 1, Held) of
+        true -> [fun() -> owner_reply(Target, {error, eintr}, Dropped) end];
+        false -> [fun() -> Dropped end]
+    end.
 
-host_choices(#world{budget = 0}) ->
-    [];
-host_choices(#world{host = Host, flushes = Flushes, version = Version}) ->
-    Free = [Tag || Tag <- ?TAGS, not is_map_key(Tag, Host)],
-    New = case Free of
-              [Tag | _] ->
-                  [{read, Tag} | [{flush, Tag, Old} || Old := Entry <- Host,
-                                                       maps:get(root(Entry), Flushes, 0) < ?FLUSHES_PER_REQUEST]];
-              [] ->
-                  []
-          end,
-    New ++ [version || Version].
+owner_reply(Ref, Reply, #world{held = Held} = W) ->
+    step({reply, Ref, Reply}, W#world{held = lists:keydelete(Ref, 1, Held)}).
 
-grant_choices(#world{outstanding = Outstanding, down = Down}) ->
-    [{reply, Alias, Reply} || {Alias, Kind} <- Outstanding, Reply <- replies(Kind)]
-        ++ [grant_down || Down, Outstanding =/= []].
+attr() ->
+    #{valid => 1, mode => 8#40755, uid => 0, gid => 0, nlink => 1, rdev => 0, qid => ?QID, size => 0,
+      blksize => 4096, blocks => 0, atime => {0, 0}, mtime => {0, 0}, ctime => {0, 0}, btime => {0, 0},
+      gen => 0, data_version => 0}.
 
-replies(request) -> [{ok, <<"x">>}, junk];
-replies({flush, _}) -> [ok, {error, emfile}, junk].
+%% A flush of Old ends in the request Old names; a request takes at most two.
+flush_of(Old, #world{host = Host, next = Next}) ->
+    case map_get(Old, Host) of
+        request -> {flush, Old, Next};
+        {flush, Target, _} -> {flush, Target, Next}
+    end.
 
-root({Id, request}) -> Id;
-root({_Id, {flush, _Target, Root}}) -> Root.
+flushable(Old, #world{flushes = Flushes} = W) ->
+    {flush, Target, _} = flush_of(Old, W),
+    maps:get(Target, Flushes, 0) < ?FLUSHES_PER_REQUEST.
 
-%%% One step
-
-take({read, Tag}, W) ->
-    host_message(Tag, {read, 1, 0, 4}, W);
-take({flush, Tag, Old}, W) ->
-    host_message(Tag, {flush, Old}, W);
-take(version, W) ->
-    %% A tag of its own, so it is never one a flush names or one in use.
-    host_message(?VERSION_TAG, {version, ?MSIZE, <<"9P2000.L">>}, W#world{version = false});
-take({reply, Alias, Reply} = Choice, #world{outstanding = Outstanding, sent = Sent, abandonable = Abandonable} = W) ->
-    Abandons = case {lists:keyfind(Alias, 1, Outstanding), Reply} of
-                   {{Alias, {flush, Target}}, ok} when is_map_key(Target, Sent) -> [map_get(Target, Sent)];
-                   _ -> []
+spend(Tag, What, #world{host = Host, budget = Budget, next = Next, flushes = Flushes} = W) ->
+    Flushes1 = case What of
+                   {flush, Target, _} -> maps:update_with(Target, fun(N) -> N + 1 end, 1, Flushes);
+                   request -> Flushes
                end,
-    stepped(Choice, {reply, Alias, Reply}, W#world{outstanding = lists:keydelete(Alias, 1, Outstanding),
-                                                   abandonable = Abandons ++ Abandonable});
-take(grant_down, #world{grant = Grant} = W) ->
-    %% A grant that ended answers nothing more.
-    stepped(grant_down, {grant_down, Grant}, W#world{outstanding = [], down = false}).
+    W#world{host = Host#{Tag => What}, budget = Budget - 1, next = Next + 1, flushes = Flushes1}.
 
-%% A message the host sends: in use from now on unless the bridge discards it.
-host_message(Tag, Request, #world{bridge = B, host = Host, next_id = Id, flushes = Flushes} = W) ->
-    Before = maps:get(counts, erx_hostlink_9p:info(B)),
-    {Entry, Flushes1} = case Request of
-                            {flush, Old} ->
-                                Named = maps:get(Old, Host),
-                                Root = root(Named),
-                                {{Id, {flush, element(1, Named), Root}}, Flushes#{Root => maps:get(Root, Flushes, 0) + 1}};
-                            _ ->
-                                {{Id, request}, Flushes}
-                        end,
-    Admitted = W#world{host = Host#{Tag => Entry}, flushes = Flushes1, next_id = Id + 1,
-                       budget = W#world.budget - 1},
-    W1 = stepped({Tag, Request}, {host, erx_9p:encode(Tag, Request), 0}, Admitted),
-    case maps:get(counts, erx_hostlink_9p:info(W1#world.bridge)) of
-        Before ->
-            W1;
-        _Discarded ->
-            %% Never admitted: its tag is free, and it is never answered.
-            W1#world{host = maps:remove(Tag, W1#world.host),
-                     flushes = Flushes, budget = W#world.budget - 1}
+%% A version ends every tag in use: the host awaits none of their replies.
+versioning(#world{budget = Budget} = W) ->
+    W#world{host = #{?VERSION_TAG => request}, flushes = #{}, budget = Budget - 1, version = false}.
+
+%% A message the bridge discards at the tags bound is never answered, so the
+%% host does not await it.
+host(Tag, Request, #world{bridge = B} = W) ->
+    Full = fun(Bridge) -> maps:get(tags_full, maps:get(counts, erx_hostlink_9p:info(Bridge)), 0) end,
+    W1 = step({host, erx_9p:encode(Tag, Request)}, W),
+    case Full(W1#world.bridge) > Full(B) of
+        true -> W1#world{host = maps:remove(Tag, W1#world.host)};
+        false -> W1
     end.
 
-stepped(Choice, Event, #world{bridge = B, trace = Trace} = W) ->
+step(Event, #world{bridge = B, trace = Trace} = W) ->
     {B1, Effects} = erx_hostlink_9p:step(Event, B),
-    W1 = lists:foldl(fun effect/2, W#world{bridge = B1, trace = [Choice | Trace]}, Effects),
-    bounded(W1).
+    W1 = lists:foldl(fun effect/2, W#world{bridge = B1, trace = [Event | Trace]}, Effects),
+    bounds(W1),
+    W1.
 
-effect({grant, _, Alias, {flush, Target}}, #world{outstanding = Outstanding} = W) ->
-    W#world{outstanding = Outstanding ++ [{Alias, {flush, Target}}]};
-effect({grant, _, Alias, _Request}, #world{outstanding = Outstanding, sent = Sent, next_id = Next} = W) ->
-    %% Only the host's read just taken makes the bridge send a request.
-    W#world{outstanding = Outstanding ++ [{Alias, request}], sent = Sent#{Alias => Next - 1}};
-effect({unalias, Alias}, #world{outstanding = Outstanding} = W) ->
-    %% The runtime drops the reply the grant may still send there.
-    W#world{outstanding = lists:keydelete(Alias, 1, Outstanding)};
-effect({host, Bytes}, W) ->
-    {ok, Tag, {reply, Operation, Reply}} = erx_9p:decode(Bytes, ?MSIZE),
-    answer_allowed(Operation, Reply) orelse fail(version_served, {Tag, Reply}, W),
-    answered(Tag, W);
-effect({monitor, _}, W) ->
-    W;
-effect({clunk, _, _}, W) ->
+effect({host, Bytes}, #world{host = Host, held = Held} = W) ->
+    {ok, Tag, {reply, Operation, _}} = erx_9p:decode(Bytes, ?MSIZE),
+    case Host of
+        #{Tag := {flush, Target, Seq}} ->
+            is_map_key(Target, Host) andalso fail(flush_before_its_target, W),
+            [fail(flush_out_of_order, W) || _ := {flush, T, S} <- Host, T =:= Target, S < Seq],
+            W#world{host = maps:remove(Tag, Host)};
+        #{Tag := request} ->
+            Records = [R || {_, R} <- Held, element(1, R) =/= close, element(1, R) =/= cancel],
+            (Operation =:= version andalso Records =/= []) andalso fail(version_before_its_records, W),
+            W#world{host = maps:remove(Tag, Host)};
+        #{} ->
+            fail(tag_not_in_use, W)
+    end;
+effect({record, Owner, Ref, Record}, #world{owner = Owner, held = Held} = W) ->
+    W#world{held = Held ++ [{Ref, Record}]};
+effect({cancel, Owner, Ref}, #world{owner = Owner, held = Held} = W) ->
+    W#world{held = Held ++ [{make_ref(), {cancel, Ref}}]};
+effect({monitor, Owner}, #world{owner = Owner} = W) ->
     W.
 
-%%% The checks
+bounds(#world{bridge = B, held = Held, limits = {Requests, Tags}} = W) ->
+    #{requests := R, tags := T, awaited := A, closing := C} = erx_hostlink_9p:info(B),
+    (R =< Requests andalso T =< Tags) orelse fail(out_of_bounds, W),
+    A + C =:= length([R1 || {_, R1} <- Held, element(1, R1) =/= cancel]) orelse fail(count_mismatch, W).
 
-%% (e): the session is open, so a version's answer is an error.
-answer_allowed(version, {error, _}) -> true;
-answer_allowed(version, _Served) -> false;
-answer_allowed(_Operation, _Reply) -> true.
+leaf(#world{host = Host} = W) ->
+    map_size(Host) =:= 0 orelse fail(unanswered, W).
 
-%% One answer on Tag, as the host takes it: (a) and (c).
-answered(Tag, #world{host = Host, abandonable = Abandonable} = W) ->
-    case maps:take(Tag, Host) of
-        {{Id, {flush, Target, Root}}, Rest} ->
-            [fail(flush_before_its_target, Tag, W) || {T, {flush, _, _}} <- maps:values(Rest), T =:= Target],
-            [fail(flush_out_of_order, Tag, W) || {Earlier, {flush, _, R}} <- maps:values(Rest), R =:= Root, Earlier < Id],
-            %% A request still unanswered was abandoned, by its grant only:
-            %% its tag is free.
-            [fail(abandoned_without_grant, Tag, W) || {T, request} <- maps:values(Rest), T =:= Target,
-                                                      not lists:member(Target, Abandonable)],
-            W#world{host = maps:filter(fun(_, {I, _}) -> I =/= Target end, Rest)};
-        {_, Rest} ->
-            W#world{host = Rest};
-        error ->
-            fail(tag_not_in_use, Tag, W)
-    end.
-
-%% (d): what the grant holds and the tags in use within the bounds, and the
-%% bridge's counts the same as what the grant holds.
-bounded(#world{bridge = B, outstanding = Outstanding, limits = {RequestsMax, TagsMax}} = W) ->
-    Info = erx_hostlink_9p:info(B),
-    Requests = length([A || {A, request} <- Outstanding]),
-    length(Outstanding) =< TagsMax andalso Requests =< RequestsMax andalso maps:get(tags, Info) =< TagsMax
-        orelse fail(out_of_bounds, Info, W),
-    maps:get(awaited, Info) =:= length(Outstanding) andalso maps:get(requests, Info) =:= Requests
-        orelse fail(count_mismatch, {Info, Outstanding}, W),
-    W.
-
-%% (b): a grant that holds nothing leaves nothing the bridge admitted unanswered.
-quiescent(#world{outstanding = [], host = Host} = W) when map_size(Host) > 0 ->
-    fail(unanswered, Host, W);
-quiescent(_W) ->
-    ok.
-
-fail(Property, Detail, #world{trace = Trace}) ->
-    erlang:error({Property, Detail, lists:reverse(Trace)}).
+fail(Why, #world{trace = Trace}) ->
+    erlang:error({Why, lists:reverse(Trace)}).

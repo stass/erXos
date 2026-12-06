@@ -29,7 +29,7 @@ operations_are_the_minimum_test() ->
     ?assertEqual(lists:sort([version, auth, attach, walk, lopen, lcreate, read, write, readdir,
                              getattr, setattr, mkdir, symlink, link, readlink, unlinkat,
                              renameat, statfs, fsync, flush, clunk, mknod, xattrwalk,
-                             xattrcreate, lock, getlock, remove]),
+                             xattrcreate, lock, getlock, remove, rename]),
                  lists:sort(?G:operations())),
     ?assertEqual(110, ?G:message_type(walk)),
     ?assertEqual(76, ?G:message_type(unlinkat)).
@@ -52,7 +52,7 @@ every_operation_decodes_test() ->
                    {remove, 1}]).
 
 other_terms_are_refused_test() ->
-    lists:foreach(fun bad/1, [rename, {rename, 1, 2, <<"a">>}, {clunk}, {clunk, 1, 2},
+    lists:foreach(fun bad/1, [rename, {rename, 1, 2}, {clunk}, {clunk, 1, 2},
                               [clunk, 1], <<"clunk">>, {unknown, 1}, #{}, 42]).
 
 fid_bounds_test() ->

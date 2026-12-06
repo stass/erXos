@@ -560,9 +560,9 @@ way. Four explorations are **Built**:
   ([chapter 13, section 13.4](13-native-programs.md#134-pipes-in-user-space)).
 * **The host link's 9P bridge.**
   `test/erlang/erx_hostlink_9p_exhaustive.erl` enumerates every
-  interleaving of a host and one file grant within a small bound:
-  reads, flushes of requests in flight, and replies in any order, well
-  formed or not.
+  interleaving of a host and one tree owner within a small bound:
+  requests, flushes of requests in flight, a `version`, and the
+  owner's replies in any order, well formed or not.
 
 The TCP exploration carries seeds too. Its host test,
 `test/host/erx_tcp_explore_test.rb`, replaces one line of the core at a

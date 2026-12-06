@@ -211,6 +211,7 @@ samples() ->
      {?G:link_request(1, 2, <<"h">>), ?G:link_reply()},
      {?G:mkdir_request(1, <<"d">>, 8#755, 0), ?G:mkdir_reply(Qid)},
      {?G:renameat_request(1, <<"a">>, 2, <<"b">>), ?G:renameat_reply()},
+     {?G:rename_request(1, 2, <<"b">>), ?G:rename_reply()},
      {?G:unlinkat_request(1, <<"a">>, 0), ?G:unlinkat_reply()},
      {?G:version_request(65560, <<"9P2000.L">>), ?G:version_reply(65560, <<"9P2000.L">>)},
      {?G:auth_request(?NOFID, <<"u">>, <<"a">>, 0), ?G:error_reply(enotsup)},
@@ -296,9 +297,8 @@ malformed_test() ->
                message(116, <<1:32/little, 0:64, 16#10001:32/little>>),
                %% A readdir reply whose entries end inside an entry.
                message(41, <<9:32/little, 16#80, 0:32, 1:32/little>>),
-               %% Tlerror, Trename (not in the table) and Rauth (auth is refused).
+               %% Tlerror and Rauth (auth is refused).
                message(6, <<2:32/little>>),
-               message(20, <<1:32/little, 2:32/little, 1:16/little, "a">>),
                message(103, <<0, 0:32, 0:64>>),
                %% Rlerror without its number, and with a short one.
                message(7, <<>>),
