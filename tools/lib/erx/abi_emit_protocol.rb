@@ -292,9 +292,9 @@ module Erx
           %% {walked, Walks} when one did not and the request did not run. Each of Walks is what
           %% a #{walk.fetch(:operation)} of its operand's names from its fid answers, in order.
           answers(Request, Reply) ->
-          answers(Request, [Operand || {_, _} = Operand <- operands(Request)], Reply).
+              answers(Request, [Operand || {_, _} = Operand <- operands(Request)], Reply).
 
-      answers(Request, [], Reply) ->
+          answers(Request, [], Reply) ->
               reply_shape(element(1, Request), Reply) andalso held_to(Request, Reply);
           answers(Request, Named, {walked, Walks, Reply}) ->
               walks_answer(Named, Walks, true, true) andalso answers(Request, [], Reply);

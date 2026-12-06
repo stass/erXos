@@ -7,7 +7,9 @@
 %% the term it was given, its builder accepts exactly what decoding accepts, and its frame
 %% decodes the same way; a reply it accepts is rebuilt by its operation's builder. A
 %% name in a name field is also classified by reference_name/1, which shares no code with
-%% the grammar, and the two must agree. The seed comes from make check-fuzz.
+%% the grammar, and the two must agree; a reply to a request by names that it accepts is
+%% also read by reference_walked/3 (docs/design-files.md, Operands by names), and the two
+%% must agree too. The seed comes from make check-fuzz.
 
 -module(erx_9p_grammar_fuzz).
 -export([run/1]).
@@ -87,9 +89,34 @@ reference_name(_) ->
 
 reply_round(Request, Reply) ->
     case ?G:decode_reply(Request, Reply) of
+        {ok, {walked, Walks, Own}} -> reference_walked(Request, Walks, true),
+                                      Own = rebuilt(element(1, Request), Own);
+        {ok, {walked, Walks}} -> reference_walked(Request, Walks, false);
         {ok, Reply} -> Reply = rebuilt(element(1, Request), Reply);
         {error, eio} -> ok;
         Other -> error({unexpected_reply_decode, Request, Reply, Other})
+    end.
+
+%% A walked reply as docs/design-files.md states it: one walk for each operand that names
+%% its node by names, each {ok, Qids} with at most one qid for each name and at least one
+%% unless it names none, or an error; Reply present (Passed) exactly when every walk
+%% passed all its names.
+reference_walked(Request, Walks, Passed) ->
+    Named = [Operand || {_, _} = Operand <- ?G:operands(Request)],
+    Fits = fun({{_, Names}, {ok, Qids}}) when is_list(Qids) ->
+                   length(Qids) =< length(Names) andalso (Names =:= [] orelse Qids =/= []);
+              ({_, {error, Posix}}) -> is_atom(Posix);
+              (_) -> false
+           end,
+    All = fun({{_, Names}, {ok, Qids}}) -> length(Qids) =:= length(Names);
+             (_) -> false
+          end,
+    Agrees = Named =/= [] andalso is_list(Walks) andalso length(Walks) =:= length(Named)
+        andalso lists:all(Fits, lists:zip(Named, Walks))
+        andalso lists:all(All, lists:zip(Named, Walks)) =:= Passed,
+    case Agrees of
+        true -> ok;
+        false -> error({walked_disagrees, Request, Walks, Passed})
     end.
 
 %% An accepted reply has its operation's shape: the operation's reply builder, or
@@ -114,14 +141,18 @@ valid_requests() ->
      {readlink, 1}, {unlinkat, 1, <<"f">>, 0}, {renameat, 1, <<"a">>, 2, <<"b">>}, {statfs, 1},
      {fsync, 1, 0}, {flush, make_ref()}, {clunk, 1}, {mknod, 1, <<"n">>, 0, 0, 0, 0},
      {xattrwalk, 1, 2, <<>>}, {xattrcreate, 1, <<"a">>, 0, 0},
-     {lock, 1, 1, 0, 0, 0, 1, <<"h">>}, {getlock, 1, 0, 0, 0, 1, <<"h">>}, {remove, 1}].
+     {lock, 1, 1, 0, 0, 0, 1, <<"h">>}, {getlock, 1, 0, 0, 0, 1, <<"h">>}, {remove, 1},
+     {getattr, {16#ffffffff, [<<"a">>, <<"b">>]}, 16#3fff}, {unlinkat, {1, []}, <<"f">>, 0},
+     {renameat, {16#ffffffff, [<<"a">>]}, <<"a">>, {2, [<<"c">>]}, <<"b">>}].
 
 mutated(Request) ->
     Index = 1 + rand:uniform(tuple_size(Request) - 1),
     setelement(Index, Request, random_field()).
 
 random_reply() ->
-    case rand:uniform(6) of
+    case rand:uniform(8) of
+        7 -> {walked, random_walks()};
+        8 -> {walked, random_walks(), pick([ok, {error, enoent}, {ok, random_field()}])};
         1 -> ok;
         2 -> {error, pick([enoent, eio, ebusy, enolck, etimedout, econnrefused, 2, "eio"])};
         3 -> {ok, random_field()};
@@ -130,9 +161,16 @@ random_reply() ->
         6 -> random_term(?DEPTH)
     end.
 
-%% A field near some bound of the table, or anything at all.
+%% What a request by names' walks may answer: mostly near the shape the grammar takes.
+random_walks() ->
+    [pick([{ok, [{16#80, 0, 1} || _ <- lists:seq(1, pick([0, 1, 2, 17]))]}, {error, enoent},
+           {error, nonsense}, {ok, random_field()}, random_field()])
+     || _ <- lists:seq(1, pick([0, 1, 2]))].
+
+%% A field near some bound of the table, a named operand, or anything at all.
 random_field() ->
-    case rand:uniform(8) of
+    case rand:uniform(9) of
+        9 -> {boundary_integer(), [random_name() || _ <- lists:seq(1, pick([0, 1, 16, 17]))]};
         1 -> boundary_integer();
         2 -> random_name();
         3 -> random_bytes(pick([0, 1, 255, 256, 4095, 4096, 65536, 65537]));

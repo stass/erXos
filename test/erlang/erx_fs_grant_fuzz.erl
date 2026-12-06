@@ -471,22 +471,22 @@ request(Shell) ->
         7 -> {read, Fid, offset(), count()};
         8 -> {write, Fid, offset(), pick([<<>>, <<"abc">>, binary:copy(<<"x">>, 5000)])};
         9 -> {readdir, Fid, offset(), count()};
-        10 -> {getattr, Fid, pick([0, 16#3fff, 16#ffffffffffffffff])};
-        11 -> {setattr, Fid, #{valid => pick([0, 1, 8, 9, 16#1ff]), mode => pick([8#644, 8#40755]),
+        10 -> {getattr, operand(Fid), pick([0, 16#3fff, 16#ffffffffffffffff])};
+        11 -> {setattr, operand(Fid), #{valid => pick([0, 1, 8, 9, 16#1ff]), mode => pick([8#644, 8#40755]),
                                uid => 0, gid => 0, size => pick([0, 3, 4097, 16#7fffffffffffffff]), atime_sec => 0,
                                atime_nsec => 0, mtime_sec => 0, mtime_nsec => 0}};
-        12 -> {mkdir, Fid, name(), 8#755, 0};
-        13 -> {symlink, Fid, name(), pick([<<"a">>, <<"/">>, <<"..">>]), 0};
-        14 -> {link, Fid, fid(), name()};
-        15 -> {readlink, Fid};
-        16 -> {unlinkat, Fid, name(), pick([0, 16#200])};
-        17 -> {renameat, Fid, name(), fid(), name()};
-        18 -> {statfs, Fid};
+        12 -> {mkdir, operand(Fid), name(), 8#755, 0};
+        13 -> {symlink, operand(Fid), name(), pick([<<"a">>, <<"/">>, <<"..">>]), 0};
+        14 -> {link, operand(Fid), operand(fid()), name()};
+        15 -> {readlink, operand(Fid)};
+        16 -> {unlinkat, operand(Fid), name(), pick([0, 16#200])};
+        17 -> {renameat, operand(Fid), name(), operand(fid()), name()};
+        18 -> {statfs, operand(Fid)};
         19 -> {fsync, Fid, pick([0, 1])};
         20 -> {flush, pick([make_ref() | Shell#shell.aliases])};
         21 -> {clunk, Fid};
         22 -> {remove, Fid};
-        23 -> {mknod, Fid, name(), 8#644, 0, 0, 0};
+        23 -> {mknod, operand(Fid), name(), 8#644, 0, 0, 0};
         24 -> {xattrwalk, Fid, fid(), pick([<<>>, <<"user.a">>])};
         25 -> {xattrcreate, Fid, <<"user.a">>, 0, 0};
         26 -> pick([{lock, Fid, 1, 0, 0, 0, 1, <<"h">>}, {getlock, Fid, 0, 0, 0, 1, <<"h">>}])
@@ -553,6 +553,14 @@ other_owner(_) -> pick([foreign_pid(), domain_pid(?THIRD, 1), self()]).
 
 fid() ->
     pick([0, 0, 0, 1, 1, 1, 2, 2, 3, 16#fffffffe, 16#ffffffff]).
+
+%% A fid, or now and then a named operand: the node a walk of names from a fid or from
+%% NOFID, the root, reaches (docs/design-files.md, Operands by names).
+operand(Fid) ->
+    case rand:uniform(3) of
+        1 -> {pick([Fid, 16#ffffffff]), pick([[], [<<"a">>], [<<"a">>, <<"b">>], [<<"l">>, <<"b">>], [<<"f">>], [name()]])};
+        _ -> Fid
+    end.
 
 name() ->
     pick([<<"a">>, <<"b">>, <<"f">>, <<"l">>, <<"..">>, <<"n">>, <<"m">>, <<".">>, <<>>, <<"a/b">>]).

@@ -20,6 +20,10 @@ module Erx9pGrammarFuzz
   TARGET_SOURCE = File.join(ROOT, 'test/erlang/erx_9p_grammar_fuzz.erl')
   NAME_BOUND = "is_name(Value) ->\n    is_binary(Value)\n        andalso byte_size(Value) =< ?NAME_MAX\n"
   WRONG_BOUND = "is_name(Value) ->\n    is_binary(Value)\n        andalso byte_size(Value) =< ?NAME_MAX + 1\n"
+  # A request by names that did not run answered as one that did (docs/design-files.md,
+  # Operands by names): the reference reading of walked replies must catch it.
+  WALKED_RULE = "walks_answer([], [], Passed, All) ->\n    Passed =:= All;\n"
+  WRONG_WALKED = "walks_answer([], [], _Passed, _All) ->\n    true;\n"
   DEADLINE_SECONDS = '300'
 
   module_function
@@ -27,12 +31,15 @@ module Erx9pGrammarFuzz
   def run(seed:)
     source = File.binread(MODULE_SOURCE)
     raise "no name bound in #{MODULE_SOURCE}" unless source.include?(NAME_BOUND)
+    raise "no walked rule in #{MODULE_SOURCE}" unless source.include?(WALKED_RULE)
 
     output, status = fuzz(source, seed: seed)
     abort(output) unless status.success? && output.match?(/^fuzz: \d+ rounds ok$/)
     output, status = fuzz(source.sub(NAME_BOUND, WRONG_BOUND), seed: seed)
     abort("the wrong name bound passed:\n#{output}") if status.success? || !output.include?('disagrees_with_reference')
-    puts 'erx_9p_grammar refuses what its reference refuses, and a wrong name bound does not'
+    output, status = fuzz(source.sub(WALKED_RULE, WRONG_WALKED), seed: seed)
+    abort("the wrong walked rule passed:\n#{output}") if status.success? || !output.include?('walked_disagrees')
+    puts 'erx_9p_grammar refuses what its reference refuses, and a wrong name bound or walked rule does not'
   end
 
   # In a directory of its own, which also takes the crash dump of a failed round.
