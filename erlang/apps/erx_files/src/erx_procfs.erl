@@ -40,7 +40,7 @@ go through that domain's inspect facet.
 -include("generated/erx_abi.hrl").
 
 -export([start_link/0, inspector/1]).
--export([init/1, root/1, walk/3, getattr/2, open/3, read/4, readdir/4, statfs/1, clunk/2]).
+-export([init/1, root/1, walk/3, getattr/2, open/3, read/4, readdir/4, statfs/1, hold/2, clunk/2]).
 
 %% The tree's name: its root answers it, its grant's handle carries it, attach's Aname names it.
 -define(TREE, <<"proc">>).
@@ -190,7 +190,13 @@ readdir(Handle, Offset, Max, _Fs) ->
 statfs(_Fs) ->
     erx_fs_node:statfs(?ERX_P9_MAGIC_PROCFS).
 
+%% A node of this tree is a value that stays valid with no hold, so an open with no
+%% access holds nothing (erx_fs's hold/2).
 -doc false.
+hold(_Node, _Fs) -> {ok, held}.
+
+-doc false.
+clunk(held, _Fs) -> ok;
 clunk(_Handle, #{snapshots := Snapshots}) ->
     counters:sub(Snapshots, 1, 1),
     ok.

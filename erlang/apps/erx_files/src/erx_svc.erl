@@ -57,7 +57,7 @@ as a mint's end ends its domain: the start table's keeper starts the next.
 -export([svc_init/1]).
 %% The erx_fs callbacks.
 -export([init/1, root/1, walk/3, getattr/2, open/3, read/4, write/4, make/4, unlink/4,
-         rename/5, readdir/4, statfs/1, clunk/2]).
+         rename/5, readdir/4, statfs/1, hold/2, clunk/2]).
 
 -define(SERVICE, svc).
 %% The read-only access mode, the zero of O_ACCMODE, which abi/protocols/9p.txt does not name.
@@ -444,6 +444,11 @@ readdir(Handle, Offset, Max, _Fs) ->
 -doc false.
 statfs(_Fs) ->
     erx_fs_node:statfs(?ERX_P9_MAGIC_RAMFS).
+
+%% A node of this tree is a value that stays valid with no hold, so an open with no
+%% access holds nothing (erx_fs's hold/2).
+-doc false.
+hold(_Node, _Fs) -> {ok, held}.
 
 -doc false.
 clunk(_Handle, _Fs) ->

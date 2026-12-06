@@ -20,7 +20,7 @@ bytes the test hands answer a read.
 -include("erx_fs_waits.hrl").
 
 -export([init/1, root/1, walk/3, getattr/2, open/3, read/4, readdir/4, statfs/1,
-         clunk/2, write/4, unlink/4]).
+         hold/2, clunk/2, write/4, unlink/4]).
 -export([start_keeper/0, hand/2, held/1, log/1]).
 
 -define(TREE, <<"test">>).
@@ -80,9 +80,15 @@ statfs(_) ->
     {ok, #{type => 0, bsize => 512, blocks => 0, bfree => 0, bavail => 0,
            files => 1, ffree => 0, fsid => 0, namelen => 255}}.
 
+%% A node of this tree is a value that stays valid with no hold, so an open with no
+%% access holds nothing (erx_fs's hold/2).
+-doc false.
+hold(_Node, _Fs) -> {ok, held}.
+
 %% A clunk runs only once its keeper holds no request: one that runs while a
 %% read of its fid still waits answers ebusy, so the case that clunks a fid
 %% whose read waits sees it. The keeper logs it with the count it held.
+clunk(held, _Fs) -> ok;
 clunk(_, Keeper) ->
     case ask(Keeper, clunk) of
         [] -> ok;

@@ -215,6 +215,18 @@ a_removed_directorys_fid_keeps_it_until_its_clunk_test() ->
     ?assertEqual(Free, free(Grant)),
     stop(Grant).
 
+%% An open with no access holds its node by its tree's hold/2 alone, past the record
+%% that walked it (docs/design-file-requests.md, "Trees"): the file it names, unlinked,
+%% still answers its attributes until that open closes.
+an_open_with_no_access_holds_an_unlinked_file_test() ->
+    Grant = start(),
+    make_data_file(Grant, <<"f">>),
+    Held = hold(Grant, [<<"f">>]),
+    unlink(Grant, <<"f">>),
+    ?assertMatch({ok, #{nlink := 0, size := 50000}}, getattr(Grant, in(Held, []))),
+    close(Grant, Held),
+    stop(Grant).
+
 %% A removed file stays while any open names it, and its last close frees it.
 clunking_every_fid_frees_a_nameless_file_test() ->
     Grant = start(),

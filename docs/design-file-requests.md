@@ -889,7 +889,11 @@ open still reads. So the hold an open relies on is its **handle**:
 * `open` and `make` answer a handle for an open with an access mode,
   and `hold` answers one for an open with no access, which takes the
   hold and does nothing else: no permission check and none of an
-  open's effects;
+  open's effects. Every tree serves `hold`, a required callback of
+  [the behaviour](design-files.md#serving-the-erx_fs-behaviour) whose
+  absence fails the build, so no open of any tree holds its node by
+  anything but its handle, and the owner has no path for a tree
+  without one;
 * a handle is a value the tree answers once and never again while it
   runs, and the tree keeps the node while any of its handles is live;
 * only `clunk` of that handle lets its hold go, and the owner calls

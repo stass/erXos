@@ -18,7 +18,7 @@ Every other callback, and every error, is erx_fs_test_tree's unchanged.
 
 -behaviour(erx_fs).
 
--export([init/1, root/1, walk/3, getattr/2, open/3, read/4, readdir/4,
+-export([init/1, root/1, walk/3, getattr/2, open/3, hold/2, read/4, readdir/4,
          readlink/2, statfs/1, clunk/2, write/4, make/4, setattr/3, unlink/4,
          rename/5]).
 
@@ -34,6 +34,7 @@ root(Fs) -> delegate(root, [], Fs).
 walk(Dir, Name, Fs) -> delegate(walk, [Dir, Name], Fs).
 getattr(Node, Fs) -> delegate(getattr, [Node], Fs).
 open(Node, Flags, Fs) -> delegate(open, [Node, Flags], Fs).
+hold(Node, Fs) -> delegate(hold, [Node], Fs).
 read(Handle, Offset, Count, Fs) -> delegate(read, [Handle, Offset, Count], Fs).
 readdir(Handle, Offset, Max, Fs) -> delegate(readdir, [Handle, Offset, Max], Fs).
 readlink(Node, Fs) -> delegate(readlink, [Node], Fs).

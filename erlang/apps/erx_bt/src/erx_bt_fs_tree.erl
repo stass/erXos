@@ -47,7 +47,7 @@ other answers, a `pair` line among them, wait with it.
 
 -export([parse/1, tree_name/0]).
 -export([init/1, root/1, walk/3, getattr/2, open/3, read/4, write/4, make/4, readdir/4,
-         statfs/1, clunk/2]).
+         statfs/1, hold/2, clunk/2]).
 
 -type node_() :: root | pair | ctl | bonds.
 
@@ -185,6 +185,11 @@ readdir(Handle, Offset, Max, _Fs) ->
 -doc false.
 statfs(_Fs) ->
     erx_fs_node:statfs(?ERX_P9_MAGIC_RAMFS).
+
+%% A node of this tree is a value that stays valid with no hold, so an open with no
+%% access holds nothing (erx_fs's hold/2).
+-doc false.
+hold(_Node, _Fs) -> {ok, held}.
 
 -doc false.
 clunk({pair, Id}, Fs) ->

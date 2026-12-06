@@ -68,9 +68,12 @@ anything else.
 -type name() :: binary().
 -type kind() :: file | directory | symlink.
 -type access() :: read | write | read_write.
+%% A hold's handle names its node with no access (hold/2 of erx_fs): it counts in
+%% the node's opens, serves no read, write or readdir, and its clunk lets it go.
+-type hold_handle() :: {ino(), none, false}.
 -type option() :: trunc | append | excl | directory.
 -type open_flags() :: {access(), [option()]}.
--type handle() :: {ino(), access(), Append :: boolean()}.
+-type handle() :: {ino(), access(), Append :: boolean()} | hold_handle().
 -type qid() :: {kind(), Version :: pos_integer(), ino()}.
 -type what() :: {file, Mode :: non_neg_integer(), open_flags()}
               | {directory, Mode :: non_neg_integer()}
@@ -85,6 +88,7 @@ anything else.
                  | {forget, ino()}
                  | {getattr, ino()}
                  | {open, ino(), open_flags()}
+                 | {hold, ino()}
                  | {make, Dir :: ino(), name(), what()}
                  | {read, handle(), Offset :: integer(), Count :: integer()}
                  | {write, handle(), Offset :: integer(), Data :: binary()}
@@ -218,6 +222,8 @@ decide({getattr, Ino}, _Stamp, _Now, Tree) ->
     getattr(Ino, Tree);
 decide({open, Ino, Flags}, Stamp, Now, Tree) ->
     open(Ino, Flags, Stamp, Now, Tree);
+decide({hold, Ino}, Stamp, Now, Tree) ->
+    hold(Ino, Stamp, Now, Tree);
 decide({make, Dir, Name, What}, Stamp, Now, Tree) ->
     make(Dir, Name, What, Stamp, Now, Tree);
 decide({read, Handle, Offset, Count}, _Stamp, _Now, Tree) ->
@@ -285,6 +291,14 @@ open(Ino, Flags, Stamp, Now, Tree) ->
         ok ?= openable(N, Access, Options),
         {done, {ok, handle(Ino, Access, Options)},
          opened(Ino, N, Options, Stamp, Now, Tree)}
+    end.
+
+%% A hold of a node, for an open with no access: no permission check and none of
+%% an open's effects, and the node, named or not, stays until the hold's clunk.
+hold(Ino, Stamp, Now, Tree) ->
+    maybe
+        {ok, N} ?= node(Ino, Tree),
+        {done, {ok, {Ino, none, false}}, opened(Ino, N, [], Stamp, Now, Tree)}
     end.
 
 %% A device node is refused before anything is looked up: the tree keeps
@@ -519,7 +533,7 @@ renamed(#{dir := Dir, name := Name, ino := Ino, moved := Moved,
              fun(T) -> update(NewDir, fun(P) -> changed(P, Stamp, Now) end, T) end],
     lists:foldl(fun(Step, T) -> Step(T) end, Tree, Steps).
 
-%% The handle came from open or make, and erx_fs clunks each exactly once;
+%% The handle came from open, hold or make, and erx_fs clunks each exactly once;
 %% a clunk of a node already gone, or not open, changes nothing.
 clunk({Ino, _Access, _Append}, #tree{nodes = Nodes} = Tree) ->
     case Nodes of

@@ -147,8 +147,9 @@ collection counts them (reserve_words/2).
 -callback forget(Node :: term(), Fs :: term()) -> term().
 %% A Handle that only holds Node, for an open with no access: no permission
 %% check and none of open's effects, and it serves no read, write or readdir.
-%% Only clunk of that Handle releases the hold. A tree that adds hold adds
-%% forget too.
+%% Only clunk of that Handle releases the hold. Every tree serves it, so every
+%% open holds its node by a handle of its own: a tree whose nodes are values
+%% that stay valid with no hold answers {ok, held}, which holds nothing.
 -callback hold(Node :: term(), Fs :: term()) ->
               answer({ok, Handle :: term()} | {error, file:posix()}).
 -callback getattr(Node :: term(), Fs :: term()) ->
@@ -206,7 +207,7 @@ collection counts them (reserve_words/2).
 %% message the owner does not take, with the tree.
 -callback adopt(Tree :: term()) -> Tree1 :: term().
 -callback handle_info(Message :: term(), Tree :: term()) -> {ok, Tree1 :: term()} | {stop, Reason :: term()}.
--optional_callbacks([subtree/3, forget/2, hold/2, readlink/2, write/4, make/4, setattr/3,
+-optional_callbacks([subtree/3, forget/2, readlink/2, write/4, make/4, setattr/3,
                      unlink/4, rename/5, fsync/2, xattr/3, largest_node/0, adopt/1, handle_info/2]).
 
 %% The reserve's parts (reserve_words/2), in words. The owner's own state with no

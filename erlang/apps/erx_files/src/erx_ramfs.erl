@@ -25,7 +25,7 @@ every hold it took; `erx_ramfs_sup` restarts `/tmp` whole.
 
 -include("generated/erx_abi.hrl").
 
--export([init/1, root/1, walk/3, forget/2, getattr/2, open/3, read/4, readdir/4,
+-export([init/1, root/1, walk/3, forget/2, hold/2, getattr/2, open/3, read/4, readdir/4,
          readlink/2, statfs/1, clunk/2, write/4, make/4,
          setattr/3, unlink/4, rename/5, fsync/2]).
 -export([overhead_ratio/0]).
@@ -102,6 +102,10 @@ walk(Dir, Name, Tree) ->
 -doc false.
 forget(Ino, Tree) ->
     step({forget, Ino}, Tree).
+
+-doc false.
+hold(Ino, Tree) ->
+    step({hold, Ino}, Tree).
 
 -doc false.
 getattr(Ino, Tree) ->

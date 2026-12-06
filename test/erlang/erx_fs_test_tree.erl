@@ -50,7 +50,7 @@ the grantee it was asked for; it roots none at any other.
 
 -include("generated/erx_abi.hrl").
 
--export([init/1, subtree/3, root/1, walk/3, getattr/2, open/3, read/4, readdir/4,
+-export([init/1, subtree/3, root/1, walk/3, getattr/2, open/3, hold/2, read/4, readdir/4,
          readlink/2, statfs/1, clunk/2, write/4, make/4, setattr/3, unlink/4,
          rename/5]).
 
@@ -181,6 +181,16 @@ open(Ino, Flags, Fs) ->
                               gone -> {error, enoent};
                               #{links := 0} -> {error, enoent};
                               Node -> opened(Ino, Node, Flags, T)
+                          end
+                  end).
+
+-doc "A hold of a node for an open with no access, counted as an open; its clunk lets it go.".
+hold(Ino, Fs) ->
+    seen(hold, Fs),
+    change(Fs, fun(T) ->
+                          case node(Ino, T) of
+                              gone -> {error, enoent};
+                              #{opens := Opens} = Node -> {ok, {Ino, none, false}, put_node(Ino, Node#{opens := Opens + 1}, T)}
                           end
                   end).
 

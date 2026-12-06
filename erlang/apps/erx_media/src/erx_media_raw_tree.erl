@@ -33,7 +33,7 @@ directory `(N + 1) bsl 16`, its `data` one above that and `sV.data` V + 1 above.
 
 %% The name of the tree, which its root names, for its mint (erx_fs_mint).
 -export([tree_name/0]).
--export([init/1, root/1, walk/3, getattr/2, open/3, read/4, readdir/4, statfs/1, clunk/2,
+-export([init/1, root/1, walk/3, getattr/2, open/3, read/4, readdir/4, statfs/1, hold/2, clunk/2,
          write/4, make/4, setattr/3, unlink/4, rename/5, fsync/2]).
 
 -define(TREE, <<"media_raw">>).
@@ -127,6 +127,11 @@ readdir(Handle, Offset, Max, _Fs) -> erx_fs_node:readdir(Handle, Offset, Max).
 -doc false.
 fsync({raw, Raw, _File, _Open, _Access}, _Fs) -> erx_media_raw:fsync(Raw);
 fsync(_Handle, _Fs) -> ok.
+
+%% A node of this tree is a value that stays valid with no hold, so an open with no
+%% access holds nothing (erx_fs's hold/2).
+-doc false.
+hold(_Node, _Fs) -> {ok, held}.
 
 -doc false.
 clunk({raw, Raw, _File, Open, _Access}, _Fs) when is_reference(Open) -> erx_media_raw:close(Raw, Open);

@@ -42,7 +42,7 @@ logged. Every grant is read-only: the tree has no writing callback (F5).
 -include("generated/erx_abi.hrl").
 
 -export([start_mint/0, start_link/2, root_answer/1, log/1]).
--export([init/1, root/1, walk/3, getattr/2, open/3, read/4, readdir/4, statfs/1, clunk/2]).
+-export([init/1, root/1, walk/3, getattr/2, open/3, read/4, readdir/4, statfs/1, hold/2, clunk/2]).
 %% The holder's process.
 -export([holder_init/3]).
 -export_type([answer/0]).
@@ -271,6 +271,11 @@ readdir(Handle, Offset, Max, _Holder) ->
 -doc false.
 statfs(_Holder) ->
     erx_fs_node:statfs(?ERX_P9_MAGIC_RAMFS).
+
+%% A node of this tree is a value that stays valid with no hold, so an open with no
+%% access holds nothing (erx_fs's hold/2).
+-doc false.
+hold(_Node, _Fs) -> {ok, held}.
 
 -doc false.
 clunk(_Handle, _Holder) ->

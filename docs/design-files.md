@@ -2695,7 +2695,8 @@ writes in Erlang form the `erx_files` application
 -callback open(Node :: term(), Flags :: non_neg_integer(), Fs :: term()) ->
               {ok, Handle :: term()} | {error, file:posix()}.
 %% A Handle that only holds Node: no permission check, no effect of an open, and
-%% the Handle serves no read, write or readdir.
+%% the Handle serves no read, write or readdir. Every tree serves it; one whose
+%% nodes are values that stay valid with no hold answers {ok, held}.
 -callback hold(Node :: term(), Fs :: term()) ->
               {ok, Handle :: term()} | {error, file:posix()}.
 %% A read or a write that waits for an event answers {wait, Keeper, Request}:
@@ -2747,7 +2748,7 @@ writes in Erlang form the `erx_files` application
 -callback adopt(Tree :: term()) -> Tree1 :: term().
 -callback handle_info(Message :: term(), Tree :: term()) ->
               {ok, Tree1 :: term()} | {stop, Reason :: term()}.
--optional_callbacks([subtree/3, forget/2, hold/2, readlink/2, write/4, make/4,
+-optional_callbacks([subtree/3, forget/2, readlink/2, write/4, make/4,
                      setattr/3, unlink/4, rename/5, fsync/2, xattr/3, adopt/1,
                      handle_info/2]).
 
@@ -2793,7 +2794,7 @@ other client's request can come between its parts:
   a forget of a node not held does nothing, and the tree drops every
   hold of a process that ends, its walks' and its handles' alike, watching
   each process from its first hold to its last. A tree
-  without `forget` and `hold` holds nothing, and a request through a fid whose node
+  without `forget` keeps no node for a walk, and a request through a fid whose node
   it freed answers what it answers for a node that is gone.
 * An open's hold is its handle, never its caller. Every `Handle` that
   `open`, `make` or `hold` answers holds its node, and only `clunk` of
@@ -2808,8 +2809,14 @@ other client's request can come between its parts:
   count stands between a release and the hold it ends. `hold` answers a
   handle that holds its node and does nothing else, for an open with
   no access, which serves no read, write or readdir: it checks no
-  permission and has none of `open`'s effects. A tree adds `hold` with
-  `forget`.
+  permission and has none of `open`'s effects. `hold` is a required
+  callback, so every open, with an access mode or none, holds its node by
+  a handle of its own on every tree, and a tree without it fails the
+  build (its missing callback is a compiler warning, and erXos's Erlang
+  builds with warnings as errors). A tree whose nodes are values that
+  stay valid with no hold, as `/proc`'s and `/dev`'s are, answers
+  `{ok, held}`, a handle that holds nothing, and its `clunk` of `held`
+  does nothing.
 * `make` of `{file, Mode, Flags}` serves `lcreate` whole: it creates the
   file, or, without `EXCL`, opens the regular file `Name` already names,
   and either way returns the open `Handle`, counted as an open as `open`'s

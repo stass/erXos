@@ -73,7 +73,7 @@ allow answers `ebadf`, as on UNIX.
 
 -export([start_shared/2, shared/0, bin_grant/0, bin_image/2, start_window/1, displays/0]).
 -export([init/1, root/1, walk/3, getattr/2, open/3, read/4, write/4, make/4,
-         readdir/4, statfs/1, clunk/2]).
+         readdir/4, statfs/1, hold/2, clunk/2]).
 
 -export_type([args/0]).
 
@@ -467,6 +467,11 @@ readdir(Handle, Offset, Max, _Fs) ->
 -doc false.
 statfs(_Fs) ->
     erx_fs_node:statfs(?ERX_P9_MAGIC_DEVFS).
+
+%% A node of this tree is a value that stays valid with no hold, so an open with no
+%% access holds nothing (erx_fs's hold/2).
+-doc false.
+hold(_Node, _Fs) -> {ok, held}.
 
 -doc false.
 clunk({{clipboard, Clipboard}, _}, _Fs) ->

@@ -124,12 +124,6 @@ goes to the document of the subsystem its component pointer names.
   counting rows of docs/design-file-requests.md over a stand-in device, beyond the
   one-message stat; and, on the media volume, a hold whose process ends and a refused
   hold (erx_media_volume:hold/2).
-* [High] /tmp open with no access holds nothing (erlang/apps/erx_files/src/erx_ramfs.erl, no
-  `hold/2`): since erx_fs_owner forgets every walked node at its step's end, a /tmp node
-  an open with no access names is freed once unlinked, so a later getattr or walk from
-  that open answers `enoent` (O_PATH, a host-link bridge fid). Add `hold/2` to erx_ramfs
-  with a core `{hold, Ino}` whose handle counts in the node's `opens` and is released by
-  the existing clunk, with a test: open with no access, unlink, getattr succeeds.
 * [Medium] Media table holds per open (erlang/apps/erx_media/src/erx_media_volume.erl,
   `hold/2`): an open costs the table one hold, its walk's, which passes to the open,
   so a grant opening a single file again and again takes a hold per open, up to its
@@ -144,7 +138,12 @@ goes to the document of the subsystem its component pointer names.
   through the open, which walks the name again from that directory, answers `enoent`
   for a valid request (a bridge's `Tremove` of a fid walked through two names). The
   design's one callback that checks the walked name should find the entry from the
-  open's own node (the media volume's entry key), not from a held directory.
+  open's own node (the media volume's entry key), not from a held directory. The class:
+  a media node is a slot of the volume's table, so it names nothing once unheld, where
+  every other tree's node stays a name while its file exists; drawing a media node's
+  path from its FAT key would make it so, and give a directory one qid across walks.
+  The failing case is an_open_with_no_access_removes_and_renames_in_an_unheld_directory
+  (answers `enoent`), kept out of the tree until the fix.
 * [Medium] Media volume keeper (erlang/apps/erx_media/src/erx_media_volume.erl, `handle_info` of
   `ERX_FS_WAIT`): the volume runs its kept reads and writes in mailbox order and ignores a flush, so
   an open's end waits for every request queued ahead of the flush, each up to its 40 s window

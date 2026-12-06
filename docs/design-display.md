@@ -379,7 +379,7 @@ that one module that one name and refuses it in any other.
 -type window() :: #{id := window_id(),
                     dir := {Client :: binary(), Name :: binary()}, % its directory in the tree
                     holder := pid(),           % the mkdir's Owner; the window ends with it too
-                    phase := made | live,      % live once its mkdir's forget has passed
+                    holds := [reference()],    % the holds of its directory; the last one's clunk ends it
                     front := boolean(),        % its grant's front, fixed when it is made
                     rect := rect(),            % on the screen; the policy's to set
                     state := shown | hidden,
@@ -896,14 +896,14 @@ later `mkdir` fails with `ENOSPC`, and the display logs once that its
 window ids are spent. A window lives while an open of its directory
 holds it. Its client opens the directory with no access in the round
 that makes the window and keeps that open for the window's life, as
-`erx_win` does. The window ends when its grant's opens name its
-directory no more, which the tree learns from the grant's `forget` of
-it ([Serving](design-files.md#serving-the-erx_fs-behaviour)), when its
-directory is removed, or when its grant ends, whichever comes first. The
-grant's first `forget` of the directory is the `mkdir`'s own, at the end
-of the record that made it, and does not end the window; the client
-sends the directory's open in the same round as the `mkdir`, so the
-owner takes it next. The `mkdir`'s `Owner`
+`erx_win` does. The tree serves `hold` for a window's directory
+([Trees](design-file-requests.md#trees)), so each open of it with no
+access holds the window by a handle of its own, and the window ends at
+the `clunk` of its last hold, when its directory is removed, or when its
+grant ends, whichever comes first. A walk of its name holds nothing and
+ends nothing, so a `stat` of it by another process between the `mkdir`
+and the open changes nothing; the client sends the directory's open in
+the same round as the `mkdir`, so the owner takes it next. The `mkdir`'s `Owner`
 ([Fid owners](design-files.md#fid-owners)) is the window's holder too,
 whose end also ends it. So the window ends with the process that holds the open, in
 the display's domain or in another: an owner closes the opens of an

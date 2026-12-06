@@ -55,10 +55,10 @@ class ErxRamfsTest < Minitest::Test
               from: '            Tree1 = Tree#tree{walked = sets:del_element(Ino, Walked)},',
               to: '            Tree1 = Tree,',
               caught_by: 'clunking_every_fid_frees_a_nameless_file_test'),
-    Fault.new(name: 'a walk that holds nothing', file: "#{APP}/erx_ramfs_core.erl",
-              from: '{done, {ok, Ino, qid(Ino, Tree)}, hold(Ino, Tree)}',
-              to: '{done, {ok, Ino, qid(Ino, Tree)}, Tree}',
-              caught_by: 'a_stat_finds_a_name_renamed_over_between_its_walk_and_getattr_test'),
+    Fault.new(name: 'an open with no access that holds nothing', file: "#{APP}/erx_ramfs_core.erl",
+              from: '{done, {ok, {Ino, none, false}}, opened(Ino, N, [], Stamp, Now, Tree)}',
+              to: '{done, {ok, {Ino, none, false}}, Tree}',
+              caught_by: 'an_open_with_no_access_holds_an_unlinked_file_test'),
     # A callback that calls a process of its own, as a tree process would be called:
     # a monitored keeper asked for each step and its answer awaited.
     Fault.new(name: 'a callback that calls a process of its own', file: "#{APP}/erx_ramfs.erl",

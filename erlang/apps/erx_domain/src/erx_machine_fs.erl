@@ -40,7 +40,7 @@ coordinator, which a test stands in for.
 
 -export([start_link/0, parse/1, errno/1]).
 -export([init/1, root/1, walk/3, getattr/2, open/3, read/4, write/4, make/4, readdir/4,
-         statfs/1, clunk/2]).
+         statfs/1, hold/2, clunk/2]).
 
 %% The service's name in the manifest, and the tree's name, which root/1 answers, the
 %% mint's reply carries and attach's Aname names.
@@ -165,6 +165,11 @@ readdir(Handle, Offset, Max, _Fs) ->
 -doc false.
 statfs(_Fs) ->
     erx_fs_node:statfs(?ERX_P9_MAGIC_RAMFS).
+
+%% A node of this tree is a value that stays valid with no hold, so an open with no
+%% access holds nothing (erx_fs's hold/2).
+-doc false.
+hold(_Node, _Fs) -> {ok, held}.
 
 -doc false.
 clunk(_Handle, _Fs) ->

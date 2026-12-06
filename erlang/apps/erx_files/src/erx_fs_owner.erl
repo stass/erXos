@@ -151,7 +151,7 @@ walked by still names its node (`still_named/4`), and so does a
 
 %% An ordinary open holds the tree's handle and its access; an open with no
 %% access holds its node, the entry it was walked by and the handle its
-%% tree's hold/2 answered, or none for a tree without hold. An
+%% tree's hold/2 answered. An
 %% open of the owner's own domain names the process that made it, whose end
 %% ends it. An ending open takes no record and waits for the keepers of the
 %% records held on it (settle_open/3); it names no opener.
@@ -874,7 +874,7 @@ open_at(Access, Flags, Names, Walked, {Node, Qid, _} = At, Step) ->
 %% only its end clunks, so no other open's end and no step's forget lets
 %% its node go (docs/design-file-requests.md#trees).
 hold_open(Node, Qid, Entry, Qids, Step) ->
-    case tree(hold, [Node], {ok, none}, Step) of
+    case tree(hold, [Node], Step) of
         {{ok, Hold}, Step1} -> add_open(#open{node = Node, qid = Qid, how = {path, Entry, Hold}}, Qids, Step1);
         {Other, Step1} -> {{reply, failed(Other)}, Step1}
     end.
@@ -937,7 +937,6 @@ end_open(N, #open{how = How, opener = Opener},
     Step1 = Step#step{grant = Grant1, domain = D1},
     case How of
         {io, _, Handle} -> reply_value(fun done/1, tree(clunk, [Handle], Step1));
-        {path, _, none} -> {ok, Step1};
         {path, _, Hold} -> reply_value(fun done/1, tree(clunk, [Hold], Step1))
     end.
 
