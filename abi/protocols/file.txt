@@ -25,9 +25,11 @@
 #
 # A reply is ok, {ok, Field...} in the order of the record's reply
 # lines, {error, Errno} with an errno of abi/errno.txt, or for a record
-# whose fields hold a place, {walked, Field, Count, link}: the walk of
-# that place field stopped at a link, the name after the first Count of
-# its names, and the operation has not run
+# whose fields hold a place, {walked, Field, Count, Met}: the walk of
+# that place field stopped at the name after the first Count of its
+# names, and the operation has not run; Met is link for a link, or the
+# errno the walk met there, which only a walk past its first name
+# answers so, a stop at the first name answering {error, Errno}
 # (docs/design-file-requests.md#the-file-record). A cancel has no reply
 # of its own: the record it cancels is answered.
 #

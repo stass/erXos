@@ -21,7 +21,7 @@ new(Grants) ->
     {_, Root} = Fs = ?TREE:new(),
     Owner = lists:foldl(fun({No, Domain, Rights, Names}, O) ->
                                 {ok, Ino} = ?TREE:ino(Fs, Names),
-                                {ok, O1} = erx_fs_owner:grant(No, Domain, {ok, {element(1, Fs), Ino}},
+                                {{ok, _, _}, O1} = erx_fs_owner:grant(No, Domain, {ok, {element(1, Fs), Ino}},
                                                               Rights, O),
                                 O1
                         end, erx_fs_owner:new(?TREE), Grants),
@@ -96,7 +96,7 @@ grants_are_their_domains_test() ->
     ?assertEqual({error, ebadf}, reply(1, r(read, [Narrow, 0, 10]), O3)),
     ?assertEqual({ok, <<"top">>}, reply(1, r(read, [Wide, 0, 10]), O3)),
     %% Made again, it is a new number, and the old one reaches nothing.
-    {ok, O4} = erx_fs_owner:grant(13, 1, {ok, {element(1, Fs), Sub}}, ro, O3),
+    {{ok, _, _}, O4} = erx_fs_owner:grant(13, 1, {ok, {element(1, Fs), Sub}}, ro, O3),
     ?assertEqual({error, eacces}, reply(1, r(getattr, [{grant, 12, []}]), O4)),
     ?assertEqual(Sub, ino(reply(1, r(getattr, [{grant, 13, []}]), O4))).
 

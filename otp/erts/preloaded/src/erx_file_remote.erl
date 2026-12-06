@@ -78,12 +78,14 @@
 %% The EROFS file mount's 9P2000.L fids, and the exchange erx_ns and erx_verity send
 %% them by; sent/2 for the fuzz target and the tests.
 -export([open_fid/2, exchange/2, sent/2, refused/2, walk_reply/2]).
+%% The EROFS file mount's image, an open erx_ns keeps and erx_verity reads.
+-export([open_image/2, image/3, close_image/2]).
 
 -include("file.hrl").
 -include("generated/erx_abi.hrl").
 
 -type grant() :: {Owner :: pid(), No :: pos_integer(), Rights :: erx_abi_enums:files_rights()}.
--export_type([p9_grant/0]).
+-export_type([grant/0, p9_grant/0]).
 %% The 9P2000.L grant of the EROFS file mount: where it is, its tree's owner and its
 %% number among the owner's rows, with its tree and its rights.
 -type p9_grant() :: {{pid(), pos_integer()}, Tree :: binary(), Rights :: erx_abi_enums:files_rights()}.
@@ -1226,32 +1228,21 @@ identity({Owner, No, _} = Grant, {target, Names}) ->
 %% the link.
 %%
 %% One the owner refuses says where it stopped, as erx_path reads a walk (its landing):
-%% the directories passed, then the error at the next name. The owner's error names no
-%% position, and the resolver tells only one position apart, a last name missing after
-%% directories, which a create through a trailing "/" makes (erx_path's missing). So an
-%% enoent past the first name asks the walk of the names before the last, one more
-%% record and only then; every other refusal stops before the first name, with no
-%% kinds, which erx_path answers with the error as it would at any other name.
+%% the directories passed, then the error at the next name. The owner says how many
+%% names it walked before an errno past the first ({walked, place, Count, Errno}), and
+%% the resolver tells only one position apart, a name missing after directories, which a
+%% create through a trailing "/" makes (erx_path's missing); every other refusal stops
+%% before the first name, with no kinds, which erx_path answers with the error as it
+%% would at any other name.
 -spec walk(grant(), [binary()]) -> reply().
 walk(_Grant, []) ->
     {[], ok};
 walk(Grant, Names) ->
-    case attr(Grant, Names, nofollow) of
+    case at(Grant, [Names], fun([Place]) -> {walk_reply, one(Grant, {getattr, ?TAG, Place})} end) of
         {ok, #{mode := Mode}} -> {directories(length(Names) - 1) ++ [kind(Mode)], ok};
         {resume, 1, Reply} -> Reply;
-        {error, enoent} = Missing when length(Names) > 1 -> missing(Grant, Names, Missing);
+        {missing, Passed} -> {directories(Passed), {error, enoent}};
         {error, _} = Error -> {[], Error}
-    end.
-
-%% A walk's enoent past its first name: at the last name when the names before it reach
-%% a directory, else before the first.
-missing(Grant, Names, Missing) ->
-    {Dir, [_]} = split_at(length(Names) - 1, Names),
-    case attr(Grant, Dir, nofollow) of
-        {ok, #{mode := Mode}} when Mode band ?ERX_P9_S_IFMT =:= ?ERX_P9_S_IFDIR ->
-            {directories(length(Dir)), Missing};
-        _ ->
-            {[], Missing}
     end.
 
 %% A link's text, read by a readlink of its place. A walk that stops before it answers
@@ -1347,6 +1338,51 @@ which(Answer, _) -> Answer.
 closed(_, []) -> ok;
 closed(Grant, Opens) -> _ = records(Grant, [{close, ?TAG, N} || N <- Opens]), ok.
 
+%% The EROFS file mount's image ------------------------------------------------
+
+%% Opens the file at Names below the grant's tree for reading, its last name walked as
+%% it is, as an open of the calling process's domain that no OTP descriptor holds: the
+%% EROFS file mount's, which erx_ns's process keeps and erx_verity reads with image/3.
+%% A walk that stops answers its error (enoent, enotdir, or eio once the grant has
+%% ended), a link on the way or at the last name eloop, a directory eisdir.
+-spec open_image(grant(), [binary()]) -> {ok, non_neg_integer()} | {error, posix()}.
+open_image(Grant, Names) ->
+    Answer = at(Grant, [Names],
+                fun([Place]) ->
+                        [Attr, Opened] = records(Grant, [{getattr, ?TAG, Place}, {open, ?TAG, Place, read, [], 0}]),
+                        image_opened(Grant, Attr, Opened)
+                end),
+    case Answer of
+        {resume, _, _} -> {error, eloop};
+        _ -> Answer
+    end.
+
+image_opened(Grant, {ok, #{mode := Mode}}, {ok, N}) when Mode band ?ERX_P9_S_IFMT =:= ?ERX_P9_S_IFDIR ->
+    _ = one(Grant, {close, ?TAG, N}),
+    {error, eisdir};
+image_opened(_Grant, _Attr, Opened) ->
+    Opened.
+
+%% The image's records on its open N, all sent before any reply is taken: size, its
+%% attributes' size, and {read, Offset, Count}; their answers in order.
+-spec image(grant(), non_neg_integer(), [size | {read, non_neg_integer(), 1..65536}]) -> [term()].
+image(Grant, N, Asks) ->
+    [image_answer(Ask, Answer)
+     || {Ask, Answer} <- lists:zip(Asks, records(Grant, [image_record(N, Ask) || Ask <- Asks]))].
+
+image_record(N, size) -> {getattr, ?TAG, {open, N, []}};
+image_record(N, {read, Offset, Count}) -> {read, ?TAG, N, Offset, Count}.
+
+image_answer(size, {ok, #{size := Size}}) -> {ok, Size};
+image_answer(size, {ok, _}) -> {error, eio};
+image_answer(_Ask, Answer) -> Answer.
+
+%% Closes the image's open N, which no entry holds any more.
+-spec close_image(grant(), non_neg_integer()) -> ok.
+close_image(Grant, N) ->
+    _ = one(Grant, {close, ?TAG, N}),
+    ok.
+
 %% A reply that stopped at a link, {walked, Field, Count, link}, as erx_path reads the
 %% walk of the field's path: the names of its earlier chunks and Count more directories,
 %% then the link. Any other answer is itself. Skipped holds, for each path in order, how
@@ -1357,6 +1393,13 @@ resumed({walked, place, Count, link}, [Skipped | _]) ->
     {resume, 1, {directories(Skipped + Count) ++ [link], ok}};
 resumed({walked, to, Count, link}, [_, Skipped | _]) ->
     {resume, 2, {directories(Skipped + Count) ++ [link], ok}};
+resumed({walked, _, _, Errno}, _) when Errno =/= link ->
+    {error, Errno};
+%% walk/2's getattr: a name missing past the first, after the directories passed.
+resumed({walk_reply, {walked, place, Count, enoent}}, [Skipped | _]) ->
+    {missing, Skipped + Count};
+resumed({walk_reply, Answer}, Skipped) ->
+    resumed(Answer, Skipped);
 resumed(Answer, _) ->
     Answer.
 

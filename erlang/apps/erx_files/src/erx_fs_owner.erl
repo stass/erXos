@@ -62,7 +62,8 @@ grammar's bound), one callback each, in one step. A walk that meets a link
 short of its last name, or a final link the operation follows, stops: the
 reply is `{walked, Field, Count, link}`, the link being the name after the
 first `Count`, and the operation does not run. The caller's resolver goes
-on from there.
+on from there. A walk that fails at a name past its first answers
+`{walked, Field, Count, Errno}`, `Count` names walked before it.
 
 A tree that offers `forget/2` holds each node its `walk/3` and `make/4`
 answer for the grant. A grant's `named` counts, per node, the opens that
@@ -79,7 +80,7 @@ is. A `remove` from an open with no access checks first that the name it was
 walked by still names its node (`still_named/4`).
 """.
 
--export([new/1, grant/5, revoke/2, domain_down/2, record/4, local_record/3, caller_down/2,
+-export([new/1, grant/5, effective_rights/2, revoke/2, domain_down/2, record/4, local_record/3, caller_down/2,
          waiting/4, answered/3,
          keeper_down/2, sent/3, lane_ready/2, lost/1, info/1, opens_max/0]).
 
@@ -177,16 +178,17 @@ opens_max() -> ?OPENS_MAX.
 %% no number is ever made twice in the runtime. Fs is what the tree's
 %% init/1 answered for the grant; its root is asked here.
 -spec grant(grant_no(), domain(), {ok, term()} | {own, term()},
-            erx_abi_enums:files_rights(), owner()) -> {ok, owner()} | {{error, atom()}, owner()}.
+            erx_abi_enums:files_rights(), owner()) ->
+          {{ok, Tree :: binary(), erx_abi_enums:files_rights()}, owner()} | {{error, atom()}, owner()}.
 grant(No, Domain, Fs, Rights, #owner{module = Module, grants = Grants} = Owner)
   when not is_map_key(No, Grants) ->
     case callback(Module, root, [], none, Fs) of
-        {{ok, _Tree, Node, Qid}, Fs1} when ?IS_QID(Qid) ->
+        {{ok, Tree, Node, Qid}, Fs1} when ?IS_QID(Qid), is_binary(Tree) ->
             case is_dir(Qid) of
                 true ->
-                    Grant = #grant{domain = Domain, root = {Node, Qid, none},
-                                   rights = effective_rights(Module, Rights), fs = Fs1},
-                    {ok, Owner#owner{grants = Grants#{No => Grant}}};
+                    Served = effective_rights(Module, Rights),
+                    Grant = #grant{domain = Domain, root = {Node, Qid, none}, rights = Served, fs = Fs1},
+                    {{ok, Tree, Served}, Owner#owner{grants = Grants#{No => Grant}}};
                 false ->
                     {{error, enotdir}, Owner}
             end;
@@ -195,7 +197,8 @@ grant(No, Domain, Fs, Rights, #owner{module = Module, grants = Grants} = Owner)
     end.
 
 %% A tree without write/4 writes nothing, so its grants are read-only (F5)
-%% whatever the policy asked.
+%% whatever the policy asked: the rights a grant of Module serves.
+-spec effective_rights(module(), erx_abi_enums:files_rights()) -> erx_abi_enums:files_rights().
 effective_rights(Module, rw) ->
     case erlang:function_exported(Module, write, 4) of
         true -> rw;
@@ -617,7 +620,7 @@ walk(_, [], At, _, Step) ->
 walk(Field, [Name | Names], {Dir, Qid, _}, Walked, Step) ->
     case is_dir(Qid) of
         false ->
-            {stopped, {error, enotdir}, Step};
+            {stopped, short(Field, Walked, {error, enotdir}), Step};
         true ->
             Kept = binary:copy(Name),
             case tree(walk, [Dir, Kept], Step) of
@@ -628,11 +631,17 @@ walk(Field, [Name | Names], {Dir, Qid, _}, Walked, Step) ->
                         false -> walk(Field, Names, {Node, Qid1, {Dir, Kept}}, Walked + 1, Step2)
                     end;
                 {{ok, Node, _}, Step1} ->
-                    {stopped, {error, eio}, loose(Node, Step1)};
+                    {stopped, short(Field, Walked, {error, eio}), loose(Node, Step1)};
                 {Other, Step1} ->
-                    {stopped, failed(Other), Step1}
+                    {stopped, short(Field, Walked, failed(Other)), Step1}
             end
     end.
+
+%% A walk that stops at an errno past its first name says how many names it walked
+%% (docs/design-file-requests.md#the-file-record), so the caller's resolver tells a
+%% missing last name from an earlier stop; at the first name the errno is the answer.
+short(_Field, 0, Error) -> Error;
+short(Field, Walked, {error, Errno}) -> {walked, Field, Walked, Errno}.
 
 %% Whether the name an open with no access was walked by still names its
 %% node, which a remove or a rename from the open checks first.

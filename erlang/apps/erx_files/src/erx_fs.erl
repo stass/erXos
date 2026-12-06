@@ -8,36 +8,36 @@ The `erx_fs` behaviour and the owner process that serves a tree's grants
 "Trees").
 
 A file server is a callback module of this behaviour, which calls back for its
-tree; `erx_fs` owns the protocol, the fids and the checks. One process, the
-tree's owner, serves every grant of the tree, each a row of its state, not a
+tree; `erx_fs` owns the protocol and the checks. One process, the tree's
+owner, serves every grant of the tree, each a row of its state, not a
 process: a grant number, drawn from the runtime's one counter
-(`erlang:unique_integer([positive, monotonic])`), the client domain, and that
-grant's `erx_fs_grant` state, which holds its root, its rights and its fids.
-The owner decides nothing itself: a frame goes to its row's `erx_fs_grant`, a
-`DOWN` to `down/3` of the row whose monitor it is, a keeper's answer to
-`answered/3`, and the owner performs the effects the core returns, in order:
-replies, monitors and demonitors, and the requests and flushes it sends to
-keepers.
+(`erlang:unique_integer([positive, monotonic])`), the client domain, and in
+the core, `erx_fs_owner`, the grant's root, its rights and its opens. The
+owner decides nothing itself: a file record goes to the core, a `DOWN` and a
+keeper's answer too, and the owner performs the effects the core returns, in
+order: replies, monitors and demonitors, and the requests and flushes it
+sends to keepers.
 
-A client sends `{GrantNo, Frame}` to the owner, where `Frame` is
-`{erx_9p, Alias, Owner, Request}`; a client of another domain's message arrives
-in the envelope `{erx_origin, D, Message}` that every message from another
-domain arrives in. The owner finds the row by its number among the rows of the
-domain the message came from, so a number learned by another domain reaches no
-row and answers `eacces`. Replies leave as `{erx_9p, Alias, Reply}` to `Alias`,
-sent without suspending the owner: a reply the client's connection refuses
-waits, with every later reply to that domain, until the connection is ready
-again, so a client that stops reading stops no other client.
+A client of another domain's sender sends `?ERX_FILE_MSG_RECORD(Sender,
+Record)` (abi/protocols/file.txt), which arrives in the envelope
+`{erx_origin, D, Message}` that every message from another domain arrives
+in; a caller of the owner's own domain sends it bare, tagged with a
+reference. The core finds a record's grant by its number among the rows of
+the domain the record came from, so a number learned by another domain
+reaches no grant and answers `eacces`. Replies leave as
+`?ERX_FILE_MSG_REPLY(Tag, Reply)`, sent without suspending the owner: a reply
+the client's connection refuses waits, with every later reply to that
+domain, until the connection is ready again, so a client that stops reading
+stops no other client.
 
 The owner is a plain `proc_lib` process, not a `gen_server`: whoever holds its
 pid, a process of another domain included, can send it any term, and a
 `gen_server` would act on a `system` message (`sys:replace_state/2`,
 `sys:suspend/1`) or a call from it. Its own domain changes its rows with
-grant/3 and revoke/2. A row whose client has ended, or whose grant was taken
-back, drains: it serves no frame, clunks every fid by rule 5 and goes once the
-last clunk has run. A grant taken back answers its client's requests in flight,
-and every frame it sends while the row drains, `eio`; one whose client has ended
-has no one to answer. A callback that fails, `init` included, fails the one
+grant/3 and revoke/2. A grant whose client has ended, or that was taken back,
+ends with its opens at once; one taken back answers its client's records a
+keeper holds `eio`, and its number reaches no grant from then on; one whose
+client has ended has no one to answer. A callback that fails, `init` included, fails the one
 request or grant it serves, as an answer of none of its shapes does, and ends no
 other; one that exits, as a call to a tree process that has gone does, ends the
 owner, whose supervisor starts it again.
@@ -196,31 +196,33 @@ not one of its shapes reaches the client as `eio`.
 -define(DEFAULT_IN_FLIGHT, 64).
 -define(DEFAULT_MSIZE, 65560).
 
-%% A grant's row: the domain it serves, its erx_fs_grant state, the subtree a facet
-%% row roots it at (kept until a pending tree's outcome roots it), what its client's
-%% end is watched by (a connection's port, a process, or none), its heap bound, the
-%% export table it was exported to its client through, and whether it serves or
-%% drains, its client having ended or the grant taken back.
--record(row, {client :: erx_fs_grant:client(), grant :: erx_fs_grant:grant(),
+%% A grant's row in the shell: the domain it serves, the subtree a facet row roots it at
+%% (kept until a pending tree's outcome roots it), the rights it was asked, what its
+%% client's end is watched by (a connection's port, a process, or none), its heap bound
+%% and the export table it was exported to its client through. What the grant holds, its
+%% root, its served rights and its opens, is the core's (erx_fs_owner).
+-record(row, {client :: erx_fs_owner:domain(),
               subtree :: {atom(), erx_fs_grants:grantee()} | none,
-              ends :: port() | pid() | none, heap :: pos_integer(), exports :: module(),
-              state = serving :: serving | draining}).
+              rights :: erx_fs_grant:rights(),
+              ends :: port() | pid() | none, heap :: pos_integer(), exports :: module()}).
 
 %% The owner: its tree's module and the arguments every grant's tree starts from, or
-%% the name of a tree whose arguments are pending, or none once its outcome said there
-%% is no tree; the rows by grant number; the grant each monitor or keeper alias a row
-%% made belongs to; one watch for each client's end, by what it watches and by its
-%% monitor; for each client domain whose connection refused a reply, that domain's
-%% node and its refused replies, in order; whether it serves one grant and ends with
-%% it; and the frames past a client's bound it answered eagain (overrun/3), and of
-%% those answers the ones the connection refused.
+%% the name of a tree whose arguments are pending; its core; the rows by grant number;
+%% the alias of each request a keeper holds; the monitor of each caller of its own
+%% domain that holds opens; one watch for each client's end, by what it watches and by
+%% its monitor; the node of each client domain whose connection refused a reply, until
+%% its ready notice; the records that came while the tree was pending, newest first; and
+%% whether it serves one grant and ends with it.
 -record(owner, {module :: module(), base :: {ok, term()} | {pending, binary()},
+                core :: erx_fs_owner:owner(),
                 rows = #{} :: #{pos_integer() => #row{}},
-                refs = #{} :: #{reference() => pos_integer()},
+                keepers = #{} :: #{reference() => true},
+                callers = #{} :: #{pid() => reference()},
                 watches = #{} :: #{port() | pid() => reference()},
                 watched = #{} :: #{reference() => port() | pid()},
-                refused = #{} :: #{erx_fs_grant:client() => {node(), queue:queue({reference(), term()})}},
-                lone :: boolean(), overrun = 0 :: non_neg_integer(), lost = 0 :: non_neg_integer()}).
+                blocked = #{} :: #{erx_fs_owner:domain() => node()},
+                held = [] :: [term()],
+                lone :: boolean()}).
 
 %% The bare messages of the owner's own domain: a change of its rows, answered to Ref,
 %% and its tree's outcome. Every message of another domain arrives in its envelope.
@@ -322,21 +324,18 @@ grant(Owner, Rights, Options) ->
     call(Owner, {grant, Rights, Options}).
 
 -doc """
-Takes back the grant `GrantNo` of `Owner`: its requests in flight are answered `eio`,
-it drains as at its client's end, its row goes once its fids have ended, and its
-number reaches no row from then on.
+Takes back the grant `GrantNo` of `Owner`: its records a keeper holds are answered
+`eio`, its opens end, its row goes, and its number reaches no grant from then on.
 """.
 -spec revoke(pid(), pos_integer()) -> ok.
 revoke(Owner, GrantNo) ->
     call(Owner, {revoke, GrantNo}).
 
 -doc """
-What the owner holds, for inspection and tests: its rows, the replies each client
-domain's connection refused and the owner holds for it, the frames past a client's
-bound it answered `eagain`, and of those answers the ones the connection refused.
+What the owner holds, for inspection and tests: its rows (grants), and its core's
+counts (erx_fs_owner:info/1), the core's record rows as `records`.
 """.
--spec info(pid()) -> #{rows := non_neg_integer(), refused := #{erx_fs_grant:client() => pos_integer()},
-                       overrun := non_neg_integer(), lost := non_neg_integer()}.
+-spec info(pid()) -> #{rows := non_neg_integer(), atom() => non_neg_integer()}.
 info(Owner) ->
     call(Owner, info).
 
@@ -401,7 +400,7 @@ heap(Words) ->
 init(Parent, {Module, Base, Options, First}) ->
     _ = process_flag(sensitive, maps:get(sensitive, Options, false)),
     {module, Module} = code:ensure_loaded(Module),
-    Owner = #owner{module = Module, base = Base, lone = First =/= none},
+    Owner = #owner{module = Module, base = Base, core = erx_fs_owner:new(Module), lone = First =/= none},
     case First of
         none ->
             proc_lib:init_ack(Parent, {ok, self()}),
@@ -419,7 +418,7 @@ init(Parent, {Module, Base, Options, First}) ->
 %% A callback module's tree from its arguments, {ok, Fs}: Fs is init's answer, a handle
 %% to the tree or the tree itself. An init that fails or answers neither refuses the
 %% one grant it would start, as a refused root does, and ends no other grant of the
-%% owner; one that exits ends the owner, as a callback's exit does (erx_fs_grant).
+%% owner; one that exits ends the owner, as a callback's exit does.
 start_tree(Module, Args) ->
     try Module:init(Args) of
         {ok, _} = Fs -> {ok, Fs};
@@ -429,23 +428,22 @@ start_tree(Module, Args) ->
         Class:_ when Class =/= exit -> {error, init}
     end.
 
-%% A new row: its grant made on the owner's tree, the owner exported to its client,
-%% its client's end watched, under a number of the runtime's one counter, which no
-%% other grant of any owner of this runtime has had or will have.
-add(Rights, Options, #owner{module = Module, base = Base, rows = Rows} = Owner) ->
+%% A new row: its grant made in the core on the owner's tree, the owner exported to its
+%% client, its client's end watched, under a number of the runtime's one counter, which
+%% no other grant of any owner of this runtime has had or will have. On a pending tree
+%% the core makes the grant when the outcome roots it.
+add(Rights, Options, #owner{rows = Rows} = Owner) ->
     Client = maps:get(client, Options, own),
     Exports = maps:get(exports, Options, erx_dist),
     Subtree = maps:get(subtree, Options, none),
-    Bounds = (maps:with([pool, in_flight, msize], Options))#{module => Module, rights => Rights, client => Client},
+    No = erlang:unique_integer([positive, monotonic]),
     maybe
         {ok, Ends} ?= ends(Client, Options),
-        {ok, Grant} ?= new_grant(Base, Subtree, Bounds, Module),
+        {ok, Tree, Served, Owner1} ?= new_grant(No, Client, Subtree, Rights, Owner),
         ok ?= export(Client, [send], Exports),
-        No = erlang:unique_integer([positive, monotonic]),
-        Row = #row{client = Client, grant = Grant, subtree = Subtree, ends = Ends, exports = Exports,
-                   heap = maps:get(max_heap_size, Options, reserve_words(Module, Options))},
-        Owner1 = bounded(watch(Ends, Owner#owner{rows = Rows#{No => Row}})),
-        {{ok, {self(), No, erx_fs_grant:tree(Grant), erx_fs_grant:rights(Grant)}}, Owner1}
+        Row = #row{client = Client, subtree = Subtree, rights = Rights, ends = Ends, exports = Exports,
+                   heap = maps:get(max_heap_size, Options, reserve_words(Owner#owner.module, Options))},
+        {{ok, {self(), No, Tree, Served}}, bounded(watch(Ends, Owner1#owner{rows = Rows#{No => Row}}))}
     else
         {error, _} = Refused -> {Refused, Owner}
     end.
@@ -455,13 +453,17 @@ ends(_Client, #{ends_with := Ends}) when is_port(Ends); is_pid(Ends); Ends =:= n
 ends(own, #{}) -> {ok, none};
 ends(_Client, #{}) -> {error, einval}.
 
-new_grant({pending, Tree}, _Subtree, Bounds, _Module) ->
-    erx_fs_grant:new(Bounds#{tree => Tree});
-new_grant({ok, Args}, Subtree, Bounds, Module) ->
+new_grant(_No, _Client, _Subtree, Rights, #owner{module = Module, base = {pending, Tree}} = Owner) ->
+    {ok, Tree, erx_fs_owner:effective_rights(Module, Rights), Owner};
+new_grant(No, Client, Subtree, Rights, #owner{module = Module, base = {ok, Args}, core = Core} = Owner) ->
     maybe
         {ok, Rooted} ?= rooted(Module, Args, Subtree),
         {ok, Fs} ?= start_tree(Module, Rooted),
-        erx_fs_grant:new(Bounds#{fs => Fs})
+        {{ok, Tree, Served}, Core1} ?= erx_fs_owner:grant(No, Client, Fs, Rights, Core),
+        {ok, Tree, Served, Owner#owner{core = Core1}}
+    else
+        {{error, _}, _Core} -> {error, root};
+        {error, _} = Refused -> Refused
     end.
 
 rooted(_Module, Args, none) -> {ok, Args};
@@ -514,182 +516,175 @@ bounded(#owner{module = Module, rows = Rows} = Owner) ->
     _ = process_flag(max_heap_size, heap(Words)),
     Owner.
 
-%% The tree's outcome: every pending row rooted from its arguments, its held requests
-%% then run; a row whose root is refused answers them eio and goes. At none there is
+%% The tree's outcome: every pending row's grant made in the core from its arguments,
+%% and the records held meanwhile then run, oldest first; a row whose root is refused
+%% goes, and its records are answered as any record for no grant is. At none there is
 %% no tree, and the owner ends, which its clients see as its end.
-outcome_came({ok, Args}, #owner{base = {pending, _}, rows = Rows} = Owner) ->
-    lists:foldl(fun(No, O) -> admit(No, Args, O) end, Owner#owner{base = {ok, Args}}, lists:sort(maps:keys(Rows)));
+outcome_came({ok, Args}, #owner{base = {pending, _}, rows = Rows, held = Held} = Owner) ->
+    Admitted = lists:foldl(fun(No, O) -> admit(No, O) end, Owner#owner{base = {ok, Args}, held = []},
+                           lists:sort(maps:keys(Rows))),
+    lists:foldl(fun handle/2, Admitted, lists:reverse(Held));
 outcome_came(none, #owner{base = {pending, _}}) ->
     exit({shutdown, no_tree}).
 
-admit(No, Args, #owner{module = Module, rows = Rows} = Owner) ->
-    #{No := #row{grant = Grant, subtree = Subtree, client = Client}} = Rows,
-    Admitted = maybe
-                   {ok, Rooted} ?= rooted(Module, Args, Subtree),
-                   {ok, Fs} ?= start_tree(Module, Rooted),
-                   erx_fs_grant:admit_root(Fs, Grant)
-               end,
-    case Admitted of
-        {ok, Grant1} ->
-            run_held(No, Owner#owner{rows = Rows#{No := (map_get(No, Rows))#row{grant = Grant1}}});
+admit(No, #owner{rows = Rows} = Owner) ->
+    #{No := #row{client = Client, subtree = Subtree, rights = Rights}} = Rows,
+    case new_grant(No, Client, Subtree, Rights, Owner) of
+        {ok, _Tree, _Served, Owner1} ->
+            Owner1;
         {error, Reason} ->
-            logger:notice("files: a grant of ~ts for domain ~0p ended: its root was refused (~0p)",
-                          [erx_fs_grant:tree(Grant), Client, Reason]),
-            remove(No, send_all(erx_fs_grant:root_refused(Grant), Client, Owner))
+            logger:notice("files: a grant for domain ~0p ended: its root was refused (~0p)", [Client, Reason]),
+            remove(No, Owner)
     end.
 
-%% Every request a row held while its root was pending runs, oldest first, each as
-%% one step whose effects are performed before the next.
-run_held(No, #owner{rows = Rows} = Owner) ->
-    case erx_fs_grant:next_held((map_get(No, Rows))#row.grant) of
-        none -> Owner;
-        Step -> run_held(No, perform(No, Step, Owner))
-    end.
-
-%% The owner's loop. A message of another domain is taken only in its envelope, as
-%% {GrantNo, Frame}, and reaches the row of that number only when the row is that
-%% domain's: so a number learned by another domain reaches no row. Its own domain's
-%% frames come bare. Each message is handled whole, and the next is awaited through a
-%% remote call, so the owner moves to newly loaded code between messages; it takes no
-%% `sys` message, since whoever holds its pid, a process of another domain included,
-%% can send it any term.
+%% The owner's loop. A record of another domain is taken only in its envelope, and
+%% reaches only that domain's rows in the core, so a grant number learned by another
+%% domain reaches no grant; its own domain's records come bare, tagged with references.
+%% Each message is handled whole, and the next is awaited through a remote call, so the
+%% owner moves to newly loaded code between messages; it takes no `sys` message, since
+%% whoever holds its pid, a process of another domain included, can send it any term.
 -doc false.
 -spec loop(#owner{}) -> no_return().
 loop(Owner) ->
     receive
-        {erx_origin, Domain, {No, Frame}} when is_integer(Domain), is_integer(No) ->
-            ?MODULE:loop(frame(Domain, No, {erx_origin, Domain, Frame}, Frame, Owner));
+        {erx_origin, Domain, ?ERX_FILE_MSG_RECORD(From, _)} = Message when is_integer(Domain), is_pid(From) ->
+            next(handle(Message, Owner));
         {erx_origin, _, _} ->
-            ?MODULE:loop(Owner);
+            next(Owner);
         ?CONTROL(Ref, Request) when is_reference(Ref) ->
             {Reply, Owner1} = control(Request, Owner),
             Ref ! {Ref, Reply},
-            ?MODULE:loop(Owner1);
+            next(Owner1);
         ?OUTCOME(Outcome) ->
-            ?MODULE:loop(outcome_came(Outcome, Owner));
+            next(outcome_came(Outcome, Owner));
         {'DOWN', Ref, _, Pid, _} when is_reference(Ref) ->
-            ?MODULE:loop(down(Ref, Pid, Owner));
+            next(down(Ref, Pid, Owner));
         ?ERX_FS_ANSWER(Ref, Result) when is_reference(Ref) ->
-            ?MODULE:loop(answered(Ref, Result, Owner));
+            next(answered(Ref, Result, Owner));
         {erx_lane_ready, Node} when is_atom(Node) ->
-            ?MODULE:loop(resend(Node, Owner));
-        {No, Frame} when is_integer(No) ->
-            ?MODULE:loop(frame(own, No, Frame, Frame, Owner));
+            next(lane_ready(Node, Owner));
+        ?ERX_FILE_MSG_RECORD(From, _) = Message when is_pid(From) ->
+            next(handle(Message, Owner));
         _ ->
-            ?MODULE:loop(Owner)
+            next(Owner)
     end.
 
-%% A frame for grant No from Domain: its row's when the row is Domain's and serves, eio
-%% for a row that drains, whose grant was taken back from a client that goes on, and
-%% eacces to any other, through the funnel's reading of its alias; eagain at once from a
-%% domain past its bound (overrun/3).
-frame(Domain, No, Message, Frame, Owner) ->
-    case stopped(Domain, Owner) of
-        true -> overrun(Domain, Frame, Owner);
-        false -> served(Domain, No, Message, Frame, Owner)
-    end.
+%% An owner of one grant ends with it.
+next(#owner{lone = true, rows = Rows}) when map_size(Rows) =:= 0 ->
+    exit({shutdown, connection_ended});
+next(Owner) ->
+    ?MODULE:loop(Owner).
 
-served(Domain, No, Message, Frame, #owner{rows = Rows} = Owner) ->
-    case Rows of
-        #{No := #row{client = Domain, state = serving, grant = Grant}} ->
-            perform(No, erx_fs_grant:handle_frame(Message, Grant), Owner);
-        #{No := #row{client = Domain, state = draining}} ->
-            send_all(erx_fs_grant:refused(Frame, Domain, eio), Domain, Owner);
-        #{} ->
-            send_all(erx_fs_grant:refused(Frame, Domain), Domain, Owner)
-    end.
+%% One record, to the core: held while the tree is pending, which its grants' clients
+%% cannot tell from a slow answer.
+handle(Message, #owner{base = {pending, _}, held = Held} = Owner) ->
+    Owner#owner{held = [Message | Held]};
+handle({erx_origin, Domain, ?ERX_FILE_MSG_RECORD(From, Record)}, #owner{core = Core} = Owner) ->
+    perform(erx_fs_owner:record(Domain, From, Record, Core), Owner);
+handle(?ERX_FILE_MSG_RECORD(Caller, Record), #owner{core = Core} = Owner) ->
+    perform(erx_fs_owner:local_record(Caller, Record, Core), Owner).
 
 control({grant, Rights, Options}, Owner) when is_map(Options) ->
     add(Rights, Options, Owner);
-control({revoke, No}, #owner{rows = Rows} = Owner)
-  when is_map_key(No, Rows), (map_get(No, Rows))#row.state =:= serving ->
-    {ok, ended([No], fun erx_fs_grant:revoked/1, Owner)};
+control({revoke, No}, #owner{rows = Rows, core = Core} = Owner) when is_map_key(No, Rows) ->
+    {ok, remove(No, perform(erx_fs_owner:revoke(No, Core), Owner))};
 control({revoke, _No}, Owner) ->
     {ok, Owner};
-control(info, #owner{rows = Rows, refused = Refused, overrun = Overrun, lost = Lost} = Owner) ->
-    {#{rows => map_size(Rows), refused => #{Domain => queue:len(Queue) || Domain := {_Node, Queue} <- Refused},
-       overrun => Overrun, lost => Lost}, Owner}.
+control(info, #owner{rows = Rows, core = Core} = Owner) ->
+    #{rows := Records} = Info = erx_fs_owner:info(Core),
+    {Info#{rows := map_size(Rows), records => Records}, Owner}.
 
-%% A DOWN: a watch's, which ends every row whose client it watches, and the replies
-%% refused to each client domain left with no row that serves, which no one will take;
-%% or of a monitor a row made, of a fid's owner or of a keeper, which goes to that row.
-down(Ref, _Ends, #owner{watched = Watched, watches = Watches, rows = Rows, refused = Refused} = Owner)
+%% A DOWN: a watch's, which ends each client domain whose end it watches, with all its
+%% grants, opens and records, and no reply; a keeper's, whose request the core answers
+%% eio; or a caller's of the owner's own domain, whose opens the core ends.
+down(Ref, _Ends, #owner{watched = Watched, watches = Watches, rows = Rows} = Owner)
   when is_map_key(Ref, Watched) ->
     #{Ref := Ends} = Watched,
-    Ended = [No || No := #row{ends = E, state = serving} <- Rows, E =:= Ends],
-    Serving = [Client || #row{client = Client, ends = E, state = serving} <- maps:values(Rows), E =/= Ends],
-    Gone = [Client || #row{client = Client, ends = E} <- maps:values(Rows), E =:= Ends,
-                      not lists:member(Client, Serving)],
-    ended(Ended, fun erx_fs_grant:client_ended/1,
-          Owner#owner{watched = maps:remove(Ref, Watched), watches = maps:remove(Ends, Watches),
-                      refused = maps:without(Gone, Refused)});
-down(Ref, Pid, #owner{refs = Refs} = Owner) when is_map_key(Ref, Refs), is_pid(Pid) ->
-    No = map_get(Ref, Refs),
-    perform(No, erx_fs_grant:down(Ref, Pid, grant_of(No, Owner)), Owner#owner{refs = maps:remove(Ref, Refs)});
+    Ended = [No || No := #row{ends = E} <- Rows, E =:= Ends],
+    Clients = lists:usort([Client || #row{client = Client, ends = E} <- maps:values(Rows), E =:= Ends]),
+    Owner1 = Owner#owner{watched = maps:remove(Ref, Watched), watches = maps:remove(Ends, Watches)},
+    Owner2 = lists:foldl(fun(Client, #owner{core = Core, blocked = Blocked} = O) ->
+                                 perform(erx_fs_owner:domain_down(Client, Core),
+                                         O#owner{blocked = maps:remove(Client, Blocked)})
+                         end, Owner1, Clients),
+    lists:foldl(fun remove/2, Owner2, Ended);
+down(Ref, _Pid, #owner{keepers = Keepers, core = Core} = Owner) when is_map_key(Ref, Keepers) ->
+    perform(erx_fs_owner:keeper_down(Ref, Core), Owner#owner{keepers = maps:remove(Ref, Keepers)});
+down(Ref, Pid, #owner{callers = Callers, core = Core} = Owner) when map_get(Pid, Callers) =:= Ref ->
+    perform(erx_fs_owner:caller_down(Pid, Core), Owner#owner{callers = maps:remove(Pid, Callers)});
 down(_Ref, _Pid, Owner) ->
     Owner.
 
-%% A keeper's one answer, through the alias its monitor made, to the row that waits on it.
-answered(Ref, Result, #owner{refs = Refs} = Owner) when is_map_key(Ref, Refs) ->
-    No = map_get(Ref, Refs),
-    perform(No, erx_fs_grant:answered(Ref, Result, grant_of(No, Owner)), Owner#owner{refs = maps:remove(Ref, Refs)});
+%% A keeper's one answer, through the alias its monitor made; the alias ends with it.
+answered(Ref, Result, #owner{keepers = Keepers, core = Core} = Owner) when is_map_key(Ref, Keepers) ->
+    perform(erx_fs_owner:answered(Ref, Result, Core), Owner#owner{keepers = maps:remove(Ref, Keepers)});
 answered(_Ref, _Result, Owner) ->
     Owner.
 
-grant_of(No, #owner{rows = Rows}) ->
-    (map_get(No, Rows))#row.grant.
+%% A connection's ready notice: every domain it refused a reply to sends again.
+lane_ready(Node, #owner{blocked = Blocked} = Owner) ->
+    Ready = [Domain || Domain := N <- Blocked, N =:= Node],
+    lists:foldl(fun(Domain, #owner{core = Core} = O) -> perform(erx_fs_owner:lane_ready(Domain, Core), O) end,
+                Owner#owner{blocked = maps:without(Ready, Blocked)}, Ready).
 
-%% Rows whose client has ended (erx_fs_grant:client_ended/1) or whose grant was taken
-%% back (erx_fs_grant:revoked/1, which first answers the client's requests in flight eio)
-%% drain (docs/design-files.md, "What waiting holds"): each takes no frame, clunks every
-%% fid by rule 5, answers nothing more, and goes once the last clunk has run.
-ended(Nos, Drain, Owner) ->
-    lists:foldl(fun(No, #owner{rows = Rows} = O) ->
-                        #{No := Row} = Rows,
-                        perform(No, Drain(Row#row.grant),
-                                O#owner{rows = Rows#{No := Row#row{state = draining}}})
-                end, Owner, Nos).
+%% One step of the core performed, its effects in order (erx_fs_owner's moduledoc).
+perform({Effects, Core}, Owner) ->
+    lists:foldl(fun effect/2, Owner#owner{core = Core}, Effects).
 
-%% One step of row No's core performed, its effects in order: replies, monitors and
-%% demonitors, and the requests and flushes it sends to keepers. A row that drains
-%% goes once it has drained.
-perform(No, {Effects, Grant}, Owner) ->
-    {Grant1, Owner1} = lists:foldl(fun(Effect, {G, O}) -> effect(Effect, No, G, O) end, {Grant, Owner}, Effects),
-    #owner{rows = Rows} = Owner1,
-    #{No := Row} = Rows,
-    case Row#row.state =:= draining andalso erx_fs_grant:drained(Grant1) of
-        true -> remove(No, Owner1);
-        false -> Owner1#owner{rows = Rows#{No := Row#row{grant = Grant1}}}
+effect({send, Domain, Replies}, #owner{core = Core, blocked = Blocked} = Owner) ->
+    case send_replies(Replies, 0) of
+        {all, Taken} ->
+            Owner#owner{core = erx_fs_owner:sent(Domain, Taken, Core)};
+        {refused, Taken, Node} ->
+            Owner#owner{core = erx_fs_owner:sent(Domain, Taken, Core), blocked = Blocked#{Domain => Node}}
+    end;
+effect({send_once, From, Tag, Reply}, #owner{core = Core} = Owner) ->
+    case transmit(From, ?ERX_FILE_MSG_REPLY(Tag, Reply)) of
+        ok -> Owner;
+        nosuspend -> Owner#owner{core = erx_fs_owner:lost(Core)}
+    end;
+effect({wait, Holder, Tag, Keeper, Request}, #owner{core = Core, keepers = Keepers} = Owner) ->
+    Alias = erlang:monitor(process, Keeper, [{alias, reply_demonitor}]),
+    erlang:send(Keeper, ?ERX_FS_WAIT({self(), Alias}, Request)),
+    Owner#owner{core = erx_fs_owner:waiting(Holder, Tag, Alias, Core), keepers = Keepers#{Alias => true}};
+effect({flush, Keeper, Alias}, Owner) ->
+    erlang:send(Keeper, ?ERX_FS_FLUSH({self(), Alias})),
+    Owner;
+effect({monitor, Caller}, #owner{callers = Callers} = Owner) when is_map_key(Caller, Callers) ->
+    Owner;
+effect({monitor, Caller}, #owner{callers = Callers} = Owner) ->
+    Owner#owner{callers = Callers#{Caller => erlang:monitor(process, Caller)}};
+effect({demonitor, Caller}, #owner{callers = Callers} = Owner) ->
+    _ = [erlang:demonitor(Ref, [flush]) || Ref <- [maps:get(Caller, Callers, none)], is_reference(Ref)],
+    Owner#owner{callers = maps:remove(Caller, Callers)}.
+
+%% An owner never waits for a client (docs/design-file-requests.md, "Trees"): each
+%% reply goes out without suspending the owner (transmit/2), in order, and at the first
+%% the connection refuses the rest stay the core's rows until the connection's ready
+%% notice, {erx_lane_ready, Node}, at which they go again in order. So a domain that
+%% stops reading holds its own rows, at most file_records on each of its sender's
+%% pools, and every other domain is served.
+send_replies([], Taken) ->
+    {all, Taken};
+send_replies([{From, Tag, Reply} | Replies], Taken) ->
+    case transmit(From, ?ERX_FILE_MSG_REPLY(Tag, Reply)) of
+        ok -> send_replies(Replies, Taken + 1);
+        nosuspend -> {refused, Taken, node(From)}
     end.
 
-effect({reply, Alias, Reply}, No, Grant, #owner{rows = Rows} = Owner) ->
-    {Grant, send((map_get(No, Rows))#row.client, Alias, {erx_9p, Alias, Reply}, Owner)};
-effect({monitor, Pid}, No, Grant, #owner{refs = Refs} = Owner) ->
-    Ref = erlang:monitor(process, Pid),
-    {erx_fs_grant:monitored(Pid, Ref, Grant), Owner#owner{refs = Refs#{Ref => No}}};
-effect({demonitor, Ref}, _No, Grant, #owner{refs = Refs} = Owner) ->
-    erlang:demonitor(Ref, [flush]),
-    {Grant, Owner#owner{refs = maps:remove(Ref, Refs)}};
-effect({wait, Alias, Keeper, Request}, No, Grant, #owner{refs = Refs} = Owner) ->
-    Ref = erlang:monitor(process, Keeper, [{alias, reply_demonitor}]),
-    erlang:send(Keeper, ?ERX_FS_WAIT({self(), Ref}, Request)),
-    {erx_fs_grant:waiting(Alias, Ref, Grant), Owner#owner{refs = Refs#{Ref => No}}};
-effect({flush, Keeper, Ref}, _No, Grant, Owner) ->
-    erlang:send(Keeper, ?ERX_FS_FLUSH({self(), Ref})),
-    {Grant, Owner}.
+%% The owner's one send of a reply: erx_dist:send_notify/2, erlang:send/3 with
+%% nosuspend and notify, which answers nosuspend for a connection that would suspend
+%% the owner and then sends it {erx_lane_ready, Node} once.
+transmit(To, Message) ->
+    erx_dist:send_notify(To, Message).
 
-%% A row goes: its monitors end, its client's export ends with the client's last row,
-%% its watch with the last row it watches for, and an owner of one grant ends with it.
-remove(No, #owner{rows = Rows, refs = Refs, lone = Lone} = Owner) ->
+%% A row goes: its client's export ends with the client's last row, and its watch with
+%% the last row it watches for. The core's grant has already ended.
+remove(No, #owner{rows = Rows} = Owner) ->
     #{No := #row{client = Client, ends = Ends, exports = Exports}} = Rows,
     Rest = maps:remove(No, Rows),
-    _ = [erlang:demonitor(Ref, [flush]) || Ref := N <- Refs, N =:= No],
     _ = [export(Client, [], Exports) || not lists:any(fun(#row{client = C}) -> C =:= Client end, maps:values(Rest))],
-    Owner1 = unwatch(Ends, Owner#owner{rows = Rest, refs = #{Ref => N || Ref := N <- Refs, N =/= No}}),
-    case Lone andalso map_size(Rest) =:= 0 of
-        true -> exit({shutdown, connection_ended});
-        false -> bounded(Owner1)
-    end.
+    bounded(unwatch(Ends, Owner#owner{rows = Rest})).
 
 unwatch(Ends, #owner{rows = Rows, watches = Watches, watched = Watched} = Owner) ->
     case [No || No := #row{ends = E} <- Rows, E =:= Ends] of
@@ -699,75 +694,6 @@ unwatch(Ends, #owner{rows = Rows, watches = Watches, watched = Watched} = Owner)
             Owner#owner{watches = maps:remove(Ends, Watches), watched = maps:remove(Ref, Watched)};
         _ ->
             Owner
-    end.
-
-%% The replies of a frame that reached no row, to the domain that sent it.
-send_all(Effects, Domain, Owner) ->
-    lists:foldl(fun({reply, Alias, Reply}, O) -> send(Domain, Alias, {erx_9p, Alias, Reply}, O) end, Owner, Effects).
-
-%% An owner never waits for a client (docs/design-file-requests.md, "Trees"): each
-%% reply goes out without suspending the owner (transmit/2), and one the connection
-%% refuses waits, with every later reply to that domain behind it, until the
-%% connection's ready notice, {erx_lane_ready, Node}, at which they go again in order.
-%% So a domain that stops reading holds its own replies here, and every other domain is
-%% served. A domain holds at most ?REFUSED_MAX replies so, file_records, the pool of
-%% work entries its sender keeps at this domain (docs/design-file-requests.md,
-%% "Admission"): a compliant client has no more records in flight here than that, so a
-%% frame from a domain that holds as many refused replies breaks the protocol, and is
-%% answered eagain at once and counted (overrun/3).
--define(REFUSED_MAX, 16).
-
-send(Domain, Alias, Message, #owner{refused = Refused} = Owner) ->
-    case Refused of
-        #{Domain := {Node, Queue}} ->
-            Owner#owner{refused = Refused#{Domain := {Node, queue:in({Alias, Message}, Queue)}}};
-        #{} ->
-            case transmit(Alias, Message) of
-                ok -> Owner;
-                nosuspend -> Owner#owner{refused = Refused#{Domain => {node(Alias), queue:from_list([{Alias, Message}])}}}
-            end
-    end.
-
-%% The owner's one send of a reply: erx_dist:send_notify/2, erlang:send/3 with
-%% nosuspend and notify, which answers nosuspend for a connection that would suspend
-%% the owner and then sends it {erx_lane_ready, Node} once.
-transmit(Alias, Message) ->
-    erx_dist:send_notify(Alias, Message).
-
-%% Whether Domain holds as many refused replies as a compliant client can have.
-stopped(Domain, #owner{refused = Refused}) ->
-    case Refused of
-        #{Domain := {_Node, Queue}} -> queue:len(Queue) >= ?REFUSED_MAX;
-        #{} -> false
-    end.
-
-%% A frame from a domain past its bound: answered eagain at once, taking no row and
-%% joining no queue, and counted; its answer is sent once, and if the connection
-%% refuses it that loss is counted too (docs/design-file-requests.md, "Trees").
-overrun(Domain, Frame, #owner{overrun = Overrun} = Owner) ->
-    lists:foldl(fun({reply, Alias, Reply}, #owner{lost = Lost} = O) ->
-                        case transmit(Alias, {erx_9p, Alias, Reply}) of
-                            ok -> O;
-                            nosuspend -> O#owner{lost = Lost + 1}
-                        end
-                end, Owner#owner{overrun = Overrun + 1}, erx_fs_grant:refused(Frame, Domain, eagain)).
-
-resend(Node, #owner{refused = Refused} = Owner) ->
-    maps:fold(fun(Domain, {N, Queue}, O) when N =:= Node ->
-                      resend_queue(Domain, Queue, O#owner{refused = maps:remove(Domain, O#owner.refused)});
-                 (_Domain, _Held, O) ->
-                      O
-              end, Owner, Refused).
-
-resend_queue(Domain, Queue, #owner{refused = Refused} = Owner) ->
-    case queue:out(Queue) of
-        {empty, _} ->
-            Owner;
-        {{value, {Alias, Message}}, Rest} ->
-            case transmit(Alias, Message) of
-                ok -> resend_queue(Domain, Rest, Owner);
-                nosuspend -> Owner#owner{refused = Refused#{Domain => {node(Alias), queue:in_r({Alias, Message}, Rest)}}}
-            end
     end.
 
 -doc """

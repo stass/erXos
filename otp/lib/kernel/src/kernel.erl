@@ -292,6 +292,15 @@ init(safe) ->
     %% (design-files.md, Building, binding and mounting); then the domain's /tmp
     %% (design-tmp.md, Starting and mounting).
     ok = erx_fs_version:init(),
+    %% erXos: the domain's sender, the one process every file record for an
+    %% owner of another domain goes through (design-file-requests.md, Crossings),
+    %% before the namespace, whose image mounts read through it.
+    Sender = #{id => erx_file_sender,
+               start => {erx_file_sender, start_link, []},
+               restart => permanent,
+               shutdown => 2000,
+               type => worker,
+               modules => [erx_file_sender]},
     Ns = #{id => erx_ns,
            start => {erx_ns, start_link, []},
            restart => permanent,
@@ -357,7 +366,7 @@ init(safe) ->
             type => worker,
             modules => [erx_svc]},
 
-    {ok, {SupFlags, Boot ++ DiskLog ++ Pg ++ [Ns, Tmp, Proc, Agent, Inspect, Clock, Svc]}}.
+    {ok, {SupFlags, Boot ++ DiskLog ++ Pg ++ [Sender, Ns, Tmp, Proc, Agent, Inspect, Clock, Svc]}}.
 
 start_distribution(Part) ->
     Rpc = #{id => rex,

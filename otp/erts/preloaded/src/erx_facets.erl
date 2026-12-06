@@ -403,12 +403,12 @@ through an `rx` grant, which writes nothing (F5, F6). `{error, eacces}` for an
 facet of a tree of the name. So no handle carries more than its grant's rights,
 nor names a tree other than its grant's.
 """.
--spec file_grant(atom(), ro | rx) -> {ok, {{pid(), pos_integer()}, binary(), ro}} | {error, eacces | enoent}.
+-spec file_grant(atom(), ro | rx) -> {ok, {pid(), pos_integer(), ro}} | {error, eacces | enoent}.
 file_grant(Name, Rights) ->
     case registry() of
-        #{Name := {_Interface, {Pid, Tree, Granted}}}
+        #{Name := {_Interface, {{Owner, No}, _Tree, Granted}}}
           when Rights =:= ro orelse (Rights =:= rx andalso Granted =:= rx) ->
-            {ok, {Pid, Tree, ro}};
+            {ok, {Owner, No, ro}};
         #{Name := {_Interface, {_Pid, _Tree, _Granted}}} ->
             {error, eacces};
         #{} ->

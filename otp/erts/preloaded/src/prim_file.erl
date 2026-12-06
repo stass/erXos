@@ -1028,7 +1028,7 @@ erx_top(_Ops) -> {error, eio}.
 
 erx_on(#{provider := release}, {target, Names}) -> {release, Names};
 erx_on(#{provider := release}, {parent, Names, Last}) -> {release, Names ++ [Last]};
-erx_on(#{provider := {grant, Pid, Tree}, rights := Rights}, Where) -> {grant, {Pid, Tree, Rights}, Where};
+erx_on(#{provider := {grant, {Owner, No}, _Tree}, rights := Rights}, Where) -> {grant, {Owner, No, Rights}, Where};
 erx_on(#{provider := {erofs, _}} = Entry, Where) -> {image, Entry, Where};
 erx_on(#{provider := ended}, _) -> ended.
 

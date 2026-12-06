@@ -16,17 +16,17 @@
 %% The one EROFS mount, {erofs, app}, mounts the session's own package (design-files.md,
 %% "Building, binding and mounting"): this process takes the file's facet, its names and
 %% its layout from the app's record the session's agent holds, never from the caller,
-%% walks the names on that facet's grant to a fid it owns (erx_file_remote:open_fid/2),
-%% opens the image on the fid in erx_verity with the record's layout, and mounts it with
+%% walks the names on that facet's grant to an open it keeps (erx_file_remote:open_image/2),
+%% opens the image on the open in erx_verity with the record's layout, and mounts it with
 %% erx_erofs:mount/2, so every block the reader parses matched the root hash the domain
 %% service put in the record (E1, design-storage.md). The record's facet is the app
 %% template's packages or system facet, which the registry holds with its grant's rights
 %% (erx_facets:facet/0): an rx mount through a grant that is not rx is refused with eacces
 %% before the grant is walked, so the entry is rx only through an rx grant, which writes
 %% nothing (F5, F6, design-files.md). The entry holds the reader's mount as its provider
-%% and the grant and fid as its fid; the fid is clunked once no entry, a bind included,
-%% holds it (closed/2), and the grant clunks it if this process ends first, so a
-%% restarted process's image entries answer eio. Its rights are ro or rx, ro when none is
+%% and the grant and open number as its fid; the open is closed once no entry, a bind
+%% included, holds it (closed/2), and its owner ends it with the domain, so a restarted
+%% process's table, which holds no image entry, never names it. Its rights are ro or rx, ro when none is
 %% asked; rw is einval, as is any other source: no form takes a layout or an image.
 %% A mount that fails answers its error, and its diagnostic goes to the kernel log, as
 %% does the diagnostic of every later operation that fails on the image.
@@ -352,7 +352,7 @@ put_table(Table, #{monitors := Monitors, fids := Fids} = State) ->
 %% The fids the table's images hold, once each fid no entry holds any more is clunked.
 closed(Table, Fids) ->
     Held = held(Table),
-    _ = [erx_file_remote:exchange(Grant, [{clunk, Fid}]) || {Grant, Fid} <- Fids -- Held],
+    _ = [erx_file_remote:close_image(Grant, N) || {Grant, N} <- Fids -- Held],
     Held.
 
 held(Table) ->
@@ -547,7 +547,7 @@ mounted({mount_app, Point, Rights}, _Prim) ->
     maybe
         {ok, #{place := {Facet, Names}, layout := Layout}} ?= app_record(),
         {ok, Grant} ?= erx_facets:file_grant(Facet, Rights),
-        {ok, Fid} ?= erx_file_remote:open_fid(Grant, Names),
+        {ok, Fid} ?= erx_file_remote:open_image(Grant, Names),
         {ok, Fs} ?= image(Grant, Fid, Layout),
         {ok, {mount, Point, {erofs, Fs}, Rights, {Grant, Fid}}}
     end;
@@ -602,7 +602,7 @@ image(Grant, Fid, Layout) ->
         {ok, Fs} ->
             {ok, Fs};
         {error, Reason, Diagnostic} ->
-            _ = erx_file_remote:exchange(Grant, [{clunk, Fid}]),
+            _ = erx_file_remote:close_image(Grant, Fid),
             _ = image_log(Diagnostic),
             {error, Reason}
     end.

@@ -19,12 +19,12 @@ returns an opaque handle that holds the pid and the layout, a record named
 for this module.
 
 `open_file/3` opens an image that lies in a file rather than a window: it
-takes a file server's grant (`erx_file_remote:p9_grant()`), a fid on it open
+takes a file server's grant (`erx_file_remote:grant()`), an open on it
 for reading, and the layout, which it checks as `open/2` does against the
-file's length, which a `getattr` gives. The image's blocks are then the
-file's 4 KiB blocks, read by positioned reads on the fid. It is the EROFS
+file's length, which its attributes give. The image's blocks are then the
+file's 4 KiB blocks, read by positioned reads on the open. It is the EROFS
 file mount's open: `erx_ns`'s process walks the file the app's record
-names to a fid it owns and opens it with the record's layout, so its
+names to an open it keeps and opens it with the record's layout, so its
 handle always has a tree.
 
 Nothing in the handle's value stops a module from taking the window or
@@ -198,18 +198,19 @@ opened(_, _, _) ->
     {error, eio}.
 
 -doc """
-Opens the image the file `Fid` holds under `Layout`, a fid open for reading
-on the grant `Grant` (`erx_file_remote:p9_grant()`): the EROFS file mount's,
-which `erx_ns`'s process walked and owns. The file's length, by a
-`getattr`, bounds the layout as a window's does, and every block is checked.
+Opens the image the file `Fid` holds under `Layout`, an open for reading on
+the grant `Grant` (`erx_file_remote:grant()`, erx_file_remote:open_image/2):
+the EROFS file mount's, which `erx_ns`'s process walked and keeps. The file's
+length, by its attributes, bounds the layout as a window's does, and every
+block is checked.
 `{error, eio}` when the server does not say the
 length or the layout does not fit the file.
 """.
--spec open_file(erx_file_remote:p9_grant(), non_neg_integer(), erx_verity_tree:layout()) ->
+-spec open_file(erx_file_remote:grant(), non_neg_integer(), erx_verity_tree:layout()) ->
           {ok, image()} | {error, eio}.
-open_file({{Owner, No}, _, _} = Grant, Fid, Layout) when is_pid(Owner), is_integer(No), is_integer(Fid), is_map(Layout) ->
-    case erx_file_remote:exchange(Grant, [{getattr, Fid, ?ERX_P9_GETATTR_MASK_SIZE}]) of
-        [{ok, #{size := Size}}] when is_integer(Size), Size >= 0 ->
+open_file({Owner, No, _} = Grant, Fid, Layout) when is_pid(Owner), is_integer(No), is_integer(Fid), is_map(Layout) ->
+    case erx_file_remote:image(Grant, Fid, [size]) of
+        [{ok, Size}] when is_integer(Size), Size >= 0 ->
             opened({file, Grant, Fid}, Size div ?BLOCK, Layout);
         _ ->
             {error, eio}
@@ -296,8 +297,8 @@ fetched({window, Pid}, Runs) ->
         error -> error
     end;
 fetched({file, Grant, Fid}, Runs) ->
-    Requests = [{read, Fid, At * ?BLOCK, Count * ?BLOCK} || {At, Count} <- Runs],
-    split_runs(Runs, erx_file_remote:exchange(Grant, Requests), []).
+    Requests = [{read, At * ?BLOCK, Count * ?BLOCK} || {At, Count} <- Runs],
+    split_runs(Runs, erx_file_remote:image(Grant, Fid, Requests), []).
 
 %% A window's answers, one a block, as each run's blocks.
 grouped([], [], Groups) ->

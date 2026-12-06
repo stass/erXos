@@ -32,7 +32,7 @@ owner(Route) ->
     Pid = spawn(fun() ->
                         {_, Root} = Fs = ?TREE:new(),
                         Domain = case Route of own -> own; remote -> ?CLIENTS end,
-                        {ok, O} = erx_fs_owner:grant(?GRANT, Domain, {ok, {element(1, Fs), Root}}, rw,
+                        {{ok, _, _}, O} = erx_fs_owner:grant(?GRANT, Domain, {ok, {element(1, Fs), Root}}, rw,
                                                      erx_fs_owner:new(?TREE)),
                         Me ! {ready, self()},
                         serve(Route, O, #{records => 0, replies => 0}, #{})

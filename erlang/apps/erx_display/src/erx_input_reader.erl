@@ -60,7 +60,7 @@ of the file.
 A file client's read-only handle on the grant of an input facet, as
 erx_facets:file_grant/2 makes it.
 """.
--type grant() :: {pid(), binary(), ro}.
+-type grant() :: {pid(), pos_integer(), ro}.
 
 -doc """
 The names of the files at the root of the tree of Grant, in the caller's

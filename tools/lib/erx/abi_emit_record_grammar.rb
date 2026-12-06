@@ -132,9 +132,9 @@ module Erx
       def replies
         clauses = @records.reject { |record| record.fetch(:cancels) }
                           .flat_map { |record| [own_reply(record), *walked_replies(record)] }
-        "%% A record's own reply, or for a field that holds a place, a walk that stopped at a\n" \
-          "%% link before the name at index WalkedCount of the place's names. Record is valid; a\n" \
-          "%% cancel has no reply of its own.\n" +
+        "%% A record's own reply, or for a field that holds a place, a walk that stopped at the\n" \
+          "%% name at index WalkedCount of the place's names: at a link, or at an errno past its\n" \
+          "%% first name. Record is valid; a cancel has no reply of its own.\n" +
           (clauses + ["reply_shape(_, _) ->\n    false."]).join(";\n") +
           "\n\n%% An error reply carries an errno of abi/errno.txt.\n" \
           "is_error({error, Errno}) ->\n    lists:member(Errno, ?ERRNOS);\nis_error(_) ->\n    false."
@@ -161,9 +161,10 @@ module Erx
       def walked_replies(record)
         record.fetch(:places).map do |place|
           names = record.fetch(:fields).map { |field, _| field == place ? variable(field) : '_' }
-          "reply_shape(#{pattern(record.fetch(:name), ['_'] + names)}, {walked, #{place}, WalkedCount, link}) ->\n" \
-            "    is_integer(WalkedCount) andalso WalkedCount >= 0\n" \
-            "        andalso WalkedCount < length(element(3, #{variable(place)}))"
+          "reply_shape(#{pattern(record.fetch(:name), ['_'] + names)}, {walked, #{place}, WalkedCount, Met}) ->\n" \
+            "    is_integer(WalkedCount) andalso WalkedCount < length(element(3, #{variable(place)}))\n" \
+            "        andalso ((Met =:= link andalso WalkedCount >= 0)\n" \
+            "                 orelse (WalkedCount >= 1 andalso is_error({error, Met})))"
         end
       end
 

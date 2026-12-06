@@ -159,12 +159,12 @@ look(#{env := #{generation := Generation, granted := Granted, changed := Changed
 %% the old grant's processes stopped, the new grant resolved once, monitored, and listed.
 follow(Name, #{env := #{resolve := Resolve}, trees := Trees} = State) ->
     case Resolve(Name) of
-        {ok, {Facet, _Tree, ro} = Grant} ->
+        {ok, {Owner, No, ro} = Grant} ->
             case Trees of
-                #{Name := #{grant := {Facet, _, ro}}} ->
+                #{Name := #{grant := {Owner, No, ro}}} ->
                     State;
                 #{} ->
-                    Monitor = erlang:monitor(process, Facet),
+                    Monitor = erlang:monitor(process, Owner),
                     lister(Name, #{grant => Grant, monitor => Monitor}, unfollow(Name, State))
             end;
         {error, _} ->

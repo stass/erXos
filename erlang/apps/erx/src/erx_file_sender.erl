@@ -26,8 +26,9 @@ It runs with `async_dist` set, so no send or monitor towards a domain
 whose connection is busy suspends it: the pools bound what it queues on
 a connection, and it goes on with records for every other domain.
 
-Nothing starts it yet. start_link/0 starts it registered locally as
-erx_file_sender, with each owner's domain from erx:owner/1.
+kernel_safe_sup starts it in every domain, before the namespace:
+start_link/0 starts it registered locally as erx_file_sender, with each
+owner's domain from erx:owner/1.
 """.
 
 -behaviour(gen_server).
