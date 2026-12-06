@@ -896,7 +896,10 @@ never abandon a request
 Erlang process waits for its reply or for its grant's end ([Erlang
 clients](#erlang-clients-prim_file-and-erx_file_remote)). Their waiting
 requests end when they are answered, at their fid's clunk, at the
-keeper's end or at the grant's end.
+keeper's end or at the grant's end. On file records a relay's flush
+is a `cancel`, which reaches a waiting lock and a read or a write a
+keeper holds alike, and the keeper settles the record as this section
+says ([design-file-requests.md](design-file-requests.md#the-file-record)).
 
 #### Open files and offsets
 
@@ -2459,13 +2462,18 @@ without waiting for the reply, and the rest wait in arrival order until
 the display has answered the one before. It answers each program's
 request with the display's reply, after it has made image 0 anew for an
 `r` record in it ("A resize", below). So a window's waiting reads take
-at most two of the session's display grant's requests in flight, however
-many the program keeps. The program's close of an open whose read the
-connection holds flushes it there (rule 5): a read still waiting at the
-connection is answered `eintr` at once, and for the one sent the
-connection sends the display a flush, so the window process settles it,
-with `eintr` or with the record it had already taken, and no key goes to
-a closed open. A read waiting on one file thus holds up no other, nor
+at most two of the session's records at the display, however many the
+program keeps, and on file records both are on the session's wait
+entries there, never its work entries, so a draw write never waits for
+a key ([design-file-requests.md](design-file-requests.md#admission)).
+The program's close of an open whose read the connection holds flushes
+it there (rule 5): a read still waiting at the connection is dropped at
+once, and for the one sent the connection sends the display a flush, a
+`cancel` on file records, so the window process settles it, with `eintr`
+or with the record it had already taken, and no key goes to a closed
+open; the program's read is answered `eio`, as a close answers every
+read a keeper holds on its open
+([design-file-requests.md](design-file-requests.md#trees)). A read waiting on one file thus holds up no other, nor
 the file's close. A read of `wctl` or `label` answers at once at the
 display ([design-display.md](design-display.md#the-window-tree)), so the
 tree relays it within its callback. A write of `draw` runs within its
@@ -2923,6 +2931,10 @@ other client's request can come between its parts:
      a request whose answer is still to come: the grant answers it after
      the clunk's answer, and it neither stops the fid's settling nor
      runs `clunk` again.
+     On file records a close does not wait for them: the owner flushes
+     the keeper of each record it holds on the open, answers the record
+     `eio`, for a begun one as rule 6 does, and only then answers the
+     close ([design-file-requests.md](design-file-requests.md#trees)).
   6. **The keeper's end answers its requests `eio`**: the grant's monitor
      fires for each request the keeper held, as a window that has ended
      answers `EIO` ([design-display.md](design-display.md#the-window-tree));

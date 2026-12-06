@@ -918,7 +918,9 @@ whose keeper is the window process
 ([The `erx_fs` behaviour](design-files.md#serving-the-erx_fs-behaviour),
 "Waiting requests"), so the window's other files, a clunk of the fid
 and a flush go on while it waits, and a clunk answers the waiting read
-`EINTR`; a held `ctl` write (below) waits the same way. A read of `wctl`
+`EINTR`, or `EIO` on file records, where a close answers so every read
+a keeper holds on its open
+([design-file-requests.md](design-file-requests.md#trees)); a held `ctl` write (below) waits the same way. A read of `wctl`
 answers at once with the window's rectangle and state at the read, as
 the terminal reads it after each `r` record. The state is rio's two
 words: `current` when the window is the overlapping policy's current
@@ -3080,11 +3082,19 @@ answers it with the display's reply when that arrives, then begins the
 next of that file in the order they arrived. A flush of a read still
 waiting in the set answers it `EINTR` at once; a flush of the read at
 the display goes on to it with `erx_win:send_flush/2`, which takes
-that id, and is answered with what the display answers. So every
-window of a session takes at most two of the session's display grant's
-64 requests in flight for its program's input, and a program that
+that id, and is answered with what the display answers; on file
+records that flush is a `cancel` of the read, which reaches the window
+process as the read's keeper
+([design-file-requests.md](design-file-requests.md#the-file-record)).
+So every window of a session takes at most two of the session's
+records at the display for its program's input, and a program that
 keeps many reads waiting takes no more of them than one that keeps
-one. The set holds at most the `/dev` tree's grant's 64 requests in
+one. On file records both are on the session's wait entries at the
+display, never its work entries, so a draw write never waits for a
+key, and the session's 16 wait entries there hold the input of eight
+windows at once: a ninth window's reads wait in the session until
+another window's read is answered
+([design-file-requests.md](design-file-requests.md#admission)). The set holds at most the `/dev` tree's grant's 64 requests in
 flight, each a read's count, which its heap bound covers beside its
 images. A flush that arrives while a `v` of the connection
 waits for its present is taken once the present is answered, which the
@@ -4720,6 +4730,15 @@ out of its envelope and held to its request by the same code as every
 ([design-files.md](design-files.md#erlang-clients-prim_file-and-erx_file_remote));
 none of them takes
 `ctl`, which only `present/2` and `present/3` write.
+
+`open/2` takes its handle on the display's tree by the display's name
+with `erx_facets:file_grant(Display, rw)`, which gives `rw` only for an
+`rw` grant of the `windows` interface and answers `EACCES` for any other
+grant ([design-system.md](design-system.md#facets-a-configured-domain-serves),
+"The registry"), so a window tree is the one tree a reader writes
+through a grant taken by name; the display's `Peer` is the owner's pid
+`erx:cap/1` answers, as [The pixel area](#the-pixel-area)
+says.
 
 **A window over a range it does not own.** The LVGL renderer's frames
 are drawn in a range of the pixel area that the program's handler owns

@@ -2588,9 +2588,17 @@ domain service installs a facet for the system domain through the
 system domain's agent (`erx_connections:grant/1`). Its readers read it at use:
 `erx:cap/1`; a resolution, which puts each facet's grant beneath its
 mount with the lesser of the two rights (`erx_facets:table/1`), so a
-re-grant serves the next lookup; and a reader that opens a files facet's
-tree by name, whose handle `erx_facets:file_grant/2` makes read-only and
-which keeps the grant it opened on, as an image mount does. So nothing
+re-grant serves the next lookup; and a reader that opens a facet's tree
+by name, whose handle `erx_facets:file_grant/2` makes and which keeps
+the grant it opened on, as an image mount does. That handle is
+read-only, `ro` through a grant of any rights and `rx` only through an
+`rx` grant, except on a display's window tree: `rw` is given only for
+an `rw` grant of the `windows` interface, which `erx_win` writes to
+make and draw windows
+([design-display.md](design-display.md#erlang-clients)), and
+`eacces` answers it for any other grant, so no writable route to a
+files tree goes around the namespace
+([design-file-requests.md](design-file-requests.md#trees)). So nothing
 a reader takes from the registry carries more than its grant's rights.
 Two build checks hold this: the registry's key appears in no other
 module, and no other module calls its writer.
