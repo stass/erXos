@@ -124,20 +124,27 @@ goes to the document of the subsystem its component pointer names.
   counting rows of docs/design-file-requests.md over a stand-in device, beyond the
   one-message stat; and, on the media volume, a hold whose process ends and a refused
   hold (erx_media_volume:hold/2).
+* [High] /tmp open with no access holds nothing (erlang/apps/erx_files/src/erx_ramfs.erl, no
+  `hold/2`): since erx_fs_owner forgets every walked node at its step's end, a /tmp node
+  an open with no access names is freed once unlinked, so a later getattr or walk from
+  that open answers `enoent` (O_PATH, a host-link bridge fid). Add `hold/2` to erx_ramfs
+  with a core `{hold, Ino}` whose handle counts in the node's `opens` and is released by
+  the existing clunk, with a test: open with no access, unlink, getattr succeeds.
 * [Medium] Media table holds per open (erlang/apps/erx_media/src/erx_media_volume.erl,
-  `hold/2`; erx_media_tree.erl): each open now adds a hold of its own beside the
-  owner's walk hold, so a file kept open costs two of the table's holds and each
-  further open of it one more. About half as many files fit the table as
-  docs/design-drives.md ("each one grant's on one file") and docs/design-storage.md
-  state, and one grant opening a single file up to the table's size refuses every
-  other grant's walks on that drive `enfile` until it closes. Charge a hold per
-  (grant, node), or count no walk hold of a node an open already holds, and correct
-  both documents.
-* [Low] An open with no access keeps its entry directory only by the owner's walk
-  hold (erlang/apps/erx_files/src/erx_fs_owner.erl, `names/1`), on F2FS and media
-  alike: another grant's forget of that directory drops it, and a later `remove`
-  through the open answers `enoent` for a valid request. The open's `hold/2` could
-  hold its entry directory too.
+  `hold/2`): an open costs the table one hold, its walk's, which passes to the open,
+  so a grant opening a single file again and again takes a hold per open, up to its
+  `OPENS_MAX` (4096) opens, and when the table's size is below that it refuses every
+  other grant's walks on that drive `enfile` until it closes. Bound a grant's holds
+  on one table below the table's size, or charge repeated opens of one node by one
+  grant once, and state it in docs/design-drives.md and docs/design-storage.md.
+* [Medium] An open with no access holds only its node, not the directory it was walked
+  in (erlang/apps/erx_files/src/erx_fs_owner.erl, `still_named/4`; docs/design-file-requests.md,
+  "Trees"), and a step forgets every node it walked: on the media volume a directory no
+  open holds leaves the table at its step's end, so a later `remove` or `rename_open`
+  through the open, which walks the name again from that directory, answers `enoent`
+  for a valid request (a bridge's `Tremove` of a fid walked through two names). The
+  design's one callback that checks the walked name should find the entry from the
+  open's own node (the media volume's entry key), not from a held directory.
 * [Medium] Media volume keeper (erlang/apps/erx_media/src/erx_media_volume.erl, `handle_info` of
   `ERX_FS_WAIT`): the volume runs its kept reads and writes in mailbox order and ignores a flush, so
   an open's end waits for every request queued ahead of the flush, each up to its 40 s window

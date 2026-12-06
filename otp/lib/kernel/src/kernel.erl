@@ -306,7 +306,7 @@ init(safe) ->
     %% (design-files.md, Building, binding and mounting); then the domain's /tmp
     %% (design-tmp.md, Starting and mounting).
     ok = erx_fs_version:init(),
-    Ns =#{id => erx_ns,
+    Ns = #{id => erx_ns,
            start => {erx_ns, start_link, []},
            restart => permanent,
            shutdown => 2000,

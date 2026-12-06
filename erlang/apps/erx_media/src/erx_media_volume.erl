@@ -345,8 +345,10 @@ a reference, so the node stays in the table until release/3 lets this hold go, o
 the calling process ends, whatever the caller's other holds of it. One owner serves
 every grant of a tree, so the holds of its walks are every grant's, and an open's
 node is kept by the open alone. `enoent` for a path the table no longer holds,
-`enfile` once the table has no room. An EROFS volume keeps no table and answers a
-hold that holds nothing.
+`enfile` once the table has no room. The walk's hold of the calling process passes to
+the new hold, so an open costs the table no hold beside its walk's; that is right
+because the volume's one caller, erx_fs_owner, holds a walk for one record only. An EROFS volume
+keeps no table and answers a hold that holds nothing.
 """.
 -spec hold(pid(), path()) -> {ok, hold()} | {error, errno()}.
 hold(Pid, Path) ->
@@ -616,7 +618,7 @@ request({walk, Dir, Name, Holder}, State) ->
     named_node(fat(erx_fat:walk(node(Dir, State), Name, view(State))), Holder, State);
 request({hold, Path, Hold}, State) ->
     {_Held, Node, _Holders} = entry(Path, State),
-    {ok, holder_added(Path, Node, Hold, State)};
+    {ok, hold_taken(Path, Node, Hold, State)};
 request({attr, Path}, State) ->
     {{ok, erx_fat:attr(node(Path, State)), Path}, State};
 request({list, Dir}, State) ->
@@ -851,6 +853,17 @@ holder_added(Path, Node, Holder, #{nodes := Nodes} = State) ->
     {Held, _Old, Holders} = entry(Path, State),
     is_map_key(Holder, Holders) orelse room(State),
     watched(Holder, State#{nodes := Nodes#{Path := {Held, Node, Holders#{Holder => []}}}}).
+
+%% A hold/2 of the node at Path: the walk's hold of the process it is made for passes
+%% to it, so an open costs the table the one hold its walk took (docs/design-drives.md),
+%% and a process that holds no walk of the node adds a hold as any holder does.
+hold_taken(Path, Node, {Pid, _} = Hold, #{nodes := Nodes} = State) ->
+    case entry(Path, State) of
+        {Held, _Old, #{Pid := []} = Holders} ->
+            State#{nodes := Nodes#{Path := {Held, Node, maps:put(Hold, [], maps:remove(Pid, Holders))}}};
+        _ ->
+            holder_added(Path, Node, Hold, State)
+    end.
 
 %% The room for one hold more, else `enfile`.
 room(#{nodes := Nodes, table_max := TableMax}) ->

@@ -688,6 +688,29 @@ watched_while_holding() ->
     [Grant ! stop || Grant <- [InDir, Late | Grants]],
     finish(Pid).
 
+%% An open's hold takes the walk's hold of its process (hold/2): on a full table it
+%% is not refused and adds no hold, the walk's forget then lets nothing go, and its
+%% release frees the one hold (docs/design-drives.md, "Time and memory").
+an_open_takes_its_walks_hold_test_() ->
+    {timeout, 300, fun() -> open_takes_walk_hold() end}.
+
+open_takes_walk_hold() ->
+    Base = image("fat16.img"),
+    Pid = volume(ram(Base, infinity), Base),
+    {ok, dir, Root} = erx_media_volume:root(Pid),
+    {ok, file, File} = erx_media_volume:create(Pid, Root, <<"shared">>),
+    {ok, file, File} = erx_media_volume:walk(Pid, Root, <<"shared">>),
+    Grants = [walker(Pid, Root, <<"shared">>, {ok, file, File}) || _ <- lists:seq(1, erx_media_volume:table_max() - holds(Pid))],
+    Full = holds(Pid),
+    {ok, Hold} = erx_media_volume:hold(Pid, File),
+    ?assertEqual(Full, holds(Pid)),
+    ok = erx_media_volume:forget(Pid, File),
+    ?assertEqual(Full, holds(Pid)),
+    ok = erx_media_volume:release(Pid, File, Hold),
+    ?assertEqual(Full - 1, holds(Pid)),
+    [Grant ! stop || Grant <- Grants],
+    finish(Pid).
+
 %% A grant that walks Root's Name, answered Expected, and holds what it walked until
 %% told to forget it.
 walker(Pid, Root, Name, Expected) ->

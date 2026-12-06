@@ -72,7 +72,7 @@ init(Link, Options) ->
                             end,
                     fun(Aname) -> tree_grant(Aname, Names, prim_file:erx_table()) end
             end,
-    %% kernel_safe_sup starts the sender before any host-link session; with none
+    %% kernel_sup starts the sender before any host-link session; with none
     %% the bridge ends at its first record for another domain.
     _ = [erlang:monitor(process, Sender, [{tag, sender_down}]) || Sender <- [whereis(erx_file_sender)], is_pid(Sender)],
     Local = maps:get(local, Options, fun(Owner) -> erx_dist:owner(Owner) =:= erx_dist:owner(self()) end),

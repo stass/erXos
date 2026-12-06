@@ -461,7 +461,7 @@ moves_into_a_new_directory() ->
     end.
 
 %% Opens: an open of three names with no access, which holds the node it reached and
-%% the directory of its entry, two opens of one node and a second grant's opens each
+%% not the directory of its entry, whose walk ends with its step, two opens of one node and a second grant's opens each
 %% leave the volume's table as it was once they are closed or their grant ends, and a
 %% removed file stays readable through an open that still holds it.
 opens_leave_the_table_as_they_found_it_test() ->
@@ -472,7 +472,7 @@ opens_leave_the_table_as_they_found_it_test() ->
         Volume = held(Grant, S1),
         Before = table_size(),
         Deep = held(Grant, S1 ++ [<<"sub">>, <<"Deeper">>, <<"x.TXT">>]),
-        ?assertEqual(Before + 2, table_size()),
+        ?assertEqual(Before + 1, table_size()),
         ok = call(Grant, {close, Deep}),
         ?assertEqual(Before, table_size()),
         %% The same node opened twice holds one entry until the last close.
