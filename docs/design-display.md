@@ -3109,7 +3109,10 @@ display, never its work entries, so a draw write never waits for a
 key, and the session's 16 wait entries there hold the input of eight
 windows at once: a ninth window's reads wait in the session until
 another window's read is answered
-([design-file-requests.md](design-file-requests.md#admission)). The set holds at most the `/dev` tree's grant's 64 requests in
+([design-file-requests.md](design-file-requests.md#admission)). Eight
+windows' input for each session at each display is the accepted bound:
+a grant's `windows` quota is 1 unless its row states more, and no
+consumer named today has nine windows with input at one display. The set holds at most the `/dev` tree's grant's 64 requests in
 flight, each a read's count, which its heap bound covers beside its
 images. A flush that arrives while a `v` of the connection
 waits for its present is taken once the present is answered, which the

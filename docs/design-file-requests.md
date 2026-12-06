@@ -1083,6 +1083,23 @@ the owner of each of the caller's records on a wait entry a `cancel`,
 sends again none of its records that an owner answers `held`, and
 closes again an open whose reply finds its caller gone.
 
+**The sender does not restart.** `erx_file_sender` is a pure core
+under a thin process, a module of the `erx` application as `erx_ns`
+is, registered locally, and a permanent child of `kernel_sup`, started
+ahead of `kernel_safe_sup`, before anything in the runtime can call on
+another domain's file.
+`kernel_sup` is `one_for_all` with an intensity of 0
+(`otp/lib/kernel/src/kernel.erl`, `init([])`), so the sender's end
+ends the runtime. A restarted sender would start with empty pools and
+no record of its callers' opens while owners still hold rows for the
+records the old one sent: the domain's count would no longer match
+the owners' rows, and the old callers' opens would stay at their
+owners until each grant ends. The sender's state is the domain's half
+of a count the owners keep the other half of, and the recovery that
+already exists for state no restart can rebuild is the domain's end,
+after which every owner drops the domain's rows and opens
+([Trees](#trees)).
+
 **A caller's cancel at the sender.** A caller that no longer wants a
 record's answer, the bridge at a `flush` and the draw connection at a
 flush of a program's read it relayed, hands the sender a cancel of
@@ -1156,8 +1173,16 @@ records ([Waiting](#waiting)).
 **Cancels at rung 3.** Rung 3 runs on Fiasco, where a program has no
 signal handler, since `sigaction` refuses one
 (`liberx/program/signal.h`), and no `exec`, so no program sends a
-cancel, and a program's waiting lock ends only at its grant or at the
-program's end ([Waiting](#waiting)). Rung 3's cancels are the
+cancel. Rung 3 serves no record lock: a lock's wait must end at a
+caught signal and at an `exec` ([Waiting](#waiting)), so locks are
+package 3b, built once Fiasco has both
+([Order of work](#order-of-work)). Until then a lock call answers as
+it does today: `fcntl`'s `F_GETLK`, `F_SETLK` and `F_SETLKW`, and so
+`lockf` (`musl/src/misc/lockf.c`), answer `EINVAL`, as every command
+`erx_prog_fd_fcntl` does not serve does (`liberx/program/fd.h`), and
+an owner answers a `lock` or `getlock` record `ENOTSUP`, as a grant
+answers one (`erlang/apps/erx_files/src/erx_fs_grant.erl`,
+`dispatch/3`). Rung 3's cancels are the
 sender's, for the records on wait entries of a caller that ended; the
 bridge's, at every `flush` ([The bridge](#the-bridge)); and the draw
 connection's, at a flush of a program's `kbd` or `mouse` read it
@@ -1321,9 +1346,16 @@ held at its display
 session has the input of eight windows at one display held at once;
 a ninth window's reads wait in the session until another window's
 read is answered, and its keys and pointer records queue at the
-display meanwhile, within the window's bound on its queue. A grant's
-`windows` quota is 1 unless its row states more
-(`abi/services/windows.txt`, `windows_default`). Waiting is the one
+display meanwhile, within the window's bound on its queue. Eight
+windows' input for each session at each display is the bound this
+design accepts: a grant's `windows` quota is 1 unless its row states
+more (`abi/services/windows.txt`, `windows_default`), and every app is
+a session of its own, so no consumer named today has nine windows with
+input at one display. When one does, the display answers a session's
+input for all its windows on one read of one file, so a session holds
+two reads at a display however many windows it has, which removes the
+bound where a larger wait pool for the display would only move it.
+Waiting is the one
 answer a blocking read can take that tells no lie, since it has no
 error for a full pool; its cost is that a read past the pool waits on
 the held ones, so where a held read's bytes come only after such a
@@ -1705,6 +1737,14 @@ lists what it invalidates.
 
 ### Record locks
 
+Record locks are a package of their own, 3b, which lands whole: the
+lock table, `fcntl`'s `F_GETLK`, `F_SETLK` and `F_SETLKW` and `lockf`
+in `liberx`, and the cancel of a waiting lock at a caught signal and
+at an `exec`. It is built once Fiasco has signal handlers and `exec`,
+since a lock whose wait neither can end is a lock a program cannot
+give up; until then a lock call answers as it does today
+([Crossings](#crossings), "Cancels at rung 3").
+
 A tree's locks stay in its lock table, `erx_fs_locks`, an Erlang
 process beside the tree's owner
 ([design-files.md](design-files.md#locks)). `lock` and `getlock` go to
@@ -1876,9 +1916,14 @@ waiting on them. Each message is one record of the core, or none:
 
 The bridge keeps for its edge the bounds and orders that
 [design-files.md](design-files.md#bounds) gives a grant: at most 64
-requests in flight, a `flush` and a `clunk` admitted beyond them, a
-later `flush` of one request held and answered in order, and a fid's
-number kept until its `clunk` is answered. Its descriptions are NIF
+requests in flight, a `flush`, a `clunk` and a `remove` admitted
+beyond them within 128 tags, a later `flush` of one request held and
+answered in order, and a fid's number kept until its `clunk` or
+`remove` is answered. A `remove` is admitted as a `clunk` is because
+it also clunks its fid, so an edge that has 64 requests in flight can
+still give fids back. A request beyond 64 that is none of the three
+answers `EMFILE`, and a message that would take a 129th tag is
+discarded and counted. Its descriptions are NIF
 resources of its own process, so its end closes every open it made, as
 an Erlang caller's end does ([Waiting](#waiting)), and a reply reaches
 only the bridge whose record it answers, which sends it only on its own
@@ -2263,6 +2308,7 @@ step. An owner is one process and runs one record at a time.
 | A grant is taken back while its owner has a record for it | the owner answers a record it has not run `EIO` and makes no open; the grant's opens end, each after its held records are answered as at a close, and no other grant's; a change already made stays made | `EIO` on that grant's files; a held record's true result |
 | An owner, its domain or the connection ends | the caller's core answers `EIO` for every record in flight there and every description on it | `EIO` |
 | An owner faults | every client's records and opens on the tree answer `EIO`, where a grant's process ended one client's; its supervisor starts it again, a new pid, which a client reaches through a grant made again, as after a server's restart | `EIO`; a program opens again |
+| The sender faults, at rungs 3 and 4 | `kernel_sup` ends the runtime, since a restarted sender's pools would not match the owners' rows ([Crossings](#crossings), "The sender does not restart"); every owner drops the domain's rows and opens at its end | the domain's end |
 | A tree's lock table ends | the tree's grants end, and with them every open made through them ([Record locks](#record-locks)) | `EIO` on those opens; a program opens again |
 | The session's schedulers are busy | a record for an Erlang owner waits its turn; the file thread is no scheduler and runs when the kernel picks it | calls the core answers wait at most for the lock |
 | `/tmp` reaches its cap | the step refuses whole | `ENOSPC` |
@@ -2302,6 +2348,13 @@ step. An owner is one process and runs one record at a time.
 | A shared mapping of a file of `/tmp` or of an owner's tree, whatever its protection | `ENODEV` |
 | A shared mapping with `PROT_WRITE` of a file of a local provider; `mprotect` to `PROT_WRITE` on a shared mapping of a file | `EACCES`; `EACCES` |
 | A tree's own refusals | its errnos, as its design lists them |
+
+Each count of refusals and dropped replies, an owner's, a core's and
+the sender's, is part of its module's state, changed by its pure step
+and read by that module's `info/1`. No row of `abi/inspection.txt`
+shows them: only a sender that breaks the protocol moves them, which
+erXos's runtime never does, and the row comes with the first view that
+reads them.
 
 ## Security
 
@@ -2536,7 +2589,8 @@ size, and no claim of simplicity rests on them.
 ## Tests
 
 Each passing case is paired with a seeded fault that the case must
-fail on.
+fail on. The cases that take a record lock, wait for one or cancel a
+waiting one land with package 3b ([Order of work](#order-of-work)).
 
 | Test | Passing case | Seeded fault |
 | --- | --- | --- |
@@ -2590,6 +2644,7 @@ fail on.
 | The bridge's fids (host, property over a stand-in owner, against a model of 9P2000.L's fid and tag rules) | random sequences of `walk`, clones, `lopen`, `lcreate`, I/O, `rename`, `remove`, `clunk`, `flush`, `version` and the edge's end, with renames and unlinks of walked files between them, give the model's replies; a walk, a rename of the walked file, then a `getattr` on the fid answers the file's attributes; a `rename` of a fid then a `remove` of it removes the file under its new name; nothing is held after `version` or the edge's end | a walked fid kept as its path and walked again at its next use: after the rename the `getattr` answers `ENOENT`; or a `remove` or a `rename_open` by the walked name without its check: after a rename and a new file under the old name, the new file is removed or moved; or a `rename_open` that leaves its open's name as it was: the `remove` after it answers `ENOENT` |
 | Qids in replies (host, an owner over a stand-in tree whose qids differ in type, version and path, and the bridge over it against the model) | an `open` with three names answers the three nodes' qids in order and one with no names its start node's; a walk stopped at a missing third name answers two qids, and one stopped at a link second of three answers the first name's qid and the link's; `mkdir` and `symlink` answer the made node's qid; `getattr` answers the node's qid, the inode number its path, and `data_version` with its bit; the bridge's `Rattach`, `Rwalk`, `Rlopen`, `Rlcreate`, `Rmkdir`, `Rsymlink` and `Rgetattr` carry the tree's qids, each from one record | the walk's list built from the start node's qid at every step: `Rwalk`'s qids differ from the tree's; or `attr` dropping the qid as the inode number: `Rgetattr`'s qid has no type or version |
 | A walk to a link (host, the bridge over an owner over `erx_ramfs`) | a `walk` whose last name is a symbolic link makes a fid; `readlink` on it answers the link's target, `getattr` a qid whose type marks a link, and `remove` of it removes the link and not its target; `lopen` on it answers `ELOOP`; a walk through the link to a name beyond it answers the qids up to the link's and makes no fid | an open with no access that stops at a final link as an open with an access mode does: the `walk` makes no fid and the `readlink` has none to read |
+| A full edge gives fids back (host, the bridge over a stand-in owner that holds every read until told) | with 64 reads in flight, a `remove` and a `clunk` of two other fids and a `flush` of one read are each answered, and a 65th `read` answers `EMFILE` | the `remove` not admitted beyond the 64: it answers `EMFILE` and its fid stays held |
 | A flush (host, a stand-in owner that answers late, and a stand-in keeper of a stream file) | a flushed `read` of a stored file gets its `Rflush` after the read's own reply, never before; a flushed read the keeper holds is answered `EINTR` at once, and then `Rflush`, and the wait entry it held is free after that reply and not before; a flush of a held read whose record the keeper had taken first answers the record, then `Rflush`; a flushed waiting lock gets its `Rflush` after the lock's `EINTR`; a flush that reaches a read while its owner answers it `held` gets `EINTR` from the sender and the read is not sent again; a later request with the same tag gets its own reply | `Rflush` sent at the `flush`: the old read's reply reaches the reused tag; or a cancel that acts only on a waiting lock: the held read's `Rflush` has no answer at the test's deadline; or the entry freed at the cancel: the owner meets a record past its limit and answers it `EAGAIN`; or the sender's cancel mark dropped: the read sent again is held and its `Rflush` has no answer at the deadline |
 | Shared mappings (programs suite) | `mmap` with `MAP_SHARED` of a `/tmp` file opened `O_RDWR` answers `ENODEV` with `PROT_READ` alone and with `PROT_WRITE`; a shared mapping of a file of the release slice reads its bytes, and `mprotect` to `PROT_WRITE` on it answers `EACCES`; a private mapping of a `/tmp` file is a copy as today, writable, and the file is unchanged after a store through it | the refusal keyed on `PROT_WRITE` rather than on the entry's provider: the read-only `/tmp` mapping is made; the shared mapping's capability made with `WRITE`: `mprotect` succeeds |
 | musl reads its files from any tree (programs suite) | with `TZ` naming a zone of non-zero offset whose file lies under `/data`, and again under `/tmp`, `localtime` gives that zone's offset and name; a message catalog under `/tmp` gives its string through `catopen` and `catgets`, and a translation under `/tmp` through `dcgettext` | `__map_file` with `MAP_SHARED`: `localtime` answers UTC and the translation its untranslated text |
@@ -2646,7 +2701,21 @@ from the package before it, never from today's stamped legs.
    same declaration and their generated Erlang in place of the terms.
    Third F2FS's step, if package 0's profile says what it spends. The
    session's path call's and description's processes stay until
-   rung 4. Erlang, every domain.
+   rung 4. Erlang, every domain. Package 3 serves no record lock: a
+   lock call answers as it does today
+   ([Crossings](#crossings), "Cancels at rung 3").
+
+   **3b. Record locks**, built once Fiasco has signal handlers
+   ([design-fiasco.md](design-fiasco.md#vcpu-upcalls-on-fiasco)) and
+   `exec` ([plan.md](plan.md#track-q-the-second-tier)), so its place
+   in this order is set by those and not by the ladder: the lock table
+   `erx_fs_locks` beside each owner, `fcntl`'s `F_GETLK`, `F_SETLK`
+   and `F_SETLKW` and `lockf` in `liberx`, and the cancel of a waiting
+   lock by a caught signal and by an `exec`'s quiesce
+   ([Record locks](#record-locks), [Waiting](#waiting)). The lock mark
+   is a rule of whatever holds the session's descriptions when 3b
+   lands: the session's description process before package 4, the
+   core from package 4 on. Erlang, `liberx`.
 4. **Rung 4, the session's core.** First the gate, the record's C
    layouts, the file thread, request slots and cells, with every
    record handed to the session's Erlang as its owner, and the
@@ -2665,13 +2734,13 @@ from the package before it, never from today's stamped legs.
    change reports, first for F2FS's volume. The core's entries become
    the domain's count, and the sender of package 3 goes.
 
-Packages 1 to 3 are Erlang, `liberx` and musl, and need nothing of
-packages 4 and 5. Package 4 rests on nothing of erXos's kernel: it
-changes the backend's gate row, the root's making of a gate and the
-stubs of the calls, with no patch to Fiasco. Package 5 adds a lane
-kind to the domain library. Release 0.2 takes packages 1 and 2, and
-package 3 if it is complete; packages 4 and 5 follow 0.2
-([Decisions taken](#decisions-taken)).
+Packages 1 to 3 and 3b are Erlang, `liberx` and musl, and need
+nothing of packages 4 and 5. Package 4 rests on nothing of erXos's
+kernel: it changes the backend's gate row, the root's making of a gate
+and the stubs of the calls, with no patch to Fiasco. Package 5 adds a
+lane kind to the domain library. Release 0.2 takes packages 1 and 2,
+and package 3 without locks if it is complete; packages 3b, 4 and 5
+follow 0.2 ([Decisions taken](#decisions-taken)).
 
 Later, each after its measurement and with a design of its own: the
 release slice as a tree of the core, a file thread for each CPU of the
@@ -2837,7 +2906,8 @@ device's write is most of a write.
    measured and reported apart.
 7. **Release 0.2 waits for packages 1 and 2**, the request by names and
    F2FS's data cache, **and package 3**, one Erlang owner for each tree,
-   if it is complete. The C cores and record lanes follow 0.2.
+   without record locks, if it is complete. Record locks, package 3b,
+   the C cores and record lanes follow 0.2.
 8. **Inside the machine 9P2000.L, a process for each grant and a fid's
    owner are replaced** by the record, the owner's rows and opens;
    9P2000.L stays at the edges. Each grant keeps its own authority by
@@ -2880,68 +2950,35 @@ device's write is most of a write.
    open, and answers a `close`, only once each is answered by its
    keeper, so a held write is answered with what it did and `EIO`
    means only a failure ([Trees](#trees)).
+14. **Record locks are package 3b**, built once Fiasco has signal
+   handlers and `exec`: the lock table `erx_fs_locks`, `fcntl`'s
+   `F_GETLK`, `F_SETLK` and `F_SETLKW` and `lockf` in `liberx`, and
+   the cancel of a waiting lock at a caught signal and at an `exec`.
+   Package 3 ships without locks, and a lock call answers as it does
+   today ([Order of work](#order-of-work), [Record locks](#record-locks)).
+15. **The sender does not restart on its own.** `erx_file_sender` is a
+   permanent child of `kernel_sup`, so its end ends the runtime: a
+   restarted sender would start with empty pools while owners hold
+   rows for the records the old one sent ([Crossings](#crossings)).
+16. **The refusal counts have no inspection row** until a reader of
+   them exists; they stay in each module's `info/1`
+   ([Refusals and error results](#refusals-and-error-results)).
+17. **On Fiasco a doorbell another task holds may be bound to a thread
+   at the base of the driver or root band, and that thread cannot raise
+   its urgency**, so a record lane's bell binds to its reader's file
+   thread and no ring reaches the urgent level
+   ([design-fiasco.md](design-fiasco.md#urgency), "What reaches the
+   urgent level", and FD31).
+18. **Eight windows' input for each session at each display is the
+   bound**, until a consumer needs more ([Admission](#admission)).
+19. **The bridge admits a `remove` beyond its 64 requests in flight**,
+   as it admits a `clunk` and a `flush`, within 128 tags, because a
+   9P2000.L `remove` also clunks its fid ([The bridge](#the-bridge)).
 
 ## Open decisions
 
-1. **Whether the sender restarts on its own.** Both advisors put
-   `erx_file_sender` in the `erx` application, registered locally, as
-   a pure core under a thin process, started before anything in the
-   runtime can call on another domain's file. They differ on its
-   supervisor.
-   * Opus: a permanent child of `kernel_sup`, started ahead of
-     `kernel_safe_sup`, so its end ends the runtime (`kernel_sup` is
-     `one_for_all` with intensity 0, `otp/lib/kernel/src/kernel.erl`,
-     `init([])`). A restarted sender would start with empty pools and
-     no record of its callers' opens while owners still hold rows for
-     the records the old one sent, so the domain's count would no
-     longer match the owners' rows, and the old callers' opens would
-     stay at their owners until each grant ends.
-   * Codex: a child of `kernel_safe_sup`, beside `erx_ns` and `/tmp`,
-     which start there (`kernel.erl`, `init(safe)`), restarted as they
-     are.
-   * Recommendation: Opus's. The sender's state is the domain's half
-     of a count the owners keep the other half of, and the recovery
-     that already exists for state no restart can rebuild is the
-     domain's end, after which every owner drops the domain's rows and
-     opens ([Trees](#trees)).
-2. **Whether the refusal counts get an inspection row.** An owner counts
-   the records it refuses `EAGAIN` and the refusal replies the
-   connection refuses ([Trees](#trees)); a core, and the sender at
-   rungs 3 and 4, counts the replies it drops
-   ([Refusals and error results](#refusals-and-error-results)). Both
-   advisors keep the counts in the owner's state, changed by its pure
-   transition, with no row or process of their own.
-   * Opus: the counts also in the sender's core, read by each
-     process's `info/1`, and no row in `abi/inspection.txt` until a
-     design names a reader of them.
-   * Codex: name their lifetime and fields in this design and declare
-     them in `abi/inspection.txt`, as the existing inspection mechanism
-     reports state a service keeps.
-   * Recommendation: Opus's. Only a sender that breaks the protocol
-     makes either count move, erXos's runtime never does, and a row
-     with no reader is a check that earns no place; the row is added
-     with the first view that shows it.
-3. **Whether the input of eight windows at one display is enough for a
-   session.** A domain holds at most `file_records`, 16, records that
-   wait for another party at one other domain, and each window keeps
-   two reads held at its display, so a ninth window's input waits
-   until another window's read is answered ([Admission](#admission)).
-   * Keep the limit and state it: a grant's `windows` quota is 1
-     unless its row states more, and every app is a session of its
-     own, so no consumer named today has nine windows with input at
-     one display.
-   * Raise it for the display alone: a larger wait pool on a
-     connection to a display, with a ring position and a payload slot
-     for each entry, sized from the grant's `windows` quota: two
-     positions and two 64 KiB slots on each record lane for each
-     window.
-   * Change what is held: the display answers a session's input for
-     all its windows on one read of one file, so a session holds two
-     reads at a display however many windows it has; a change to the
-     window tree's files and to every client of them.
-   * Recommendation: keep the limit until a consumer needs more, and
-     then take the third, which removes the limit where the second
-     only moves it.
+Every decision this design needed is taken
+([Decisions taken](#decisions-taken)).
 
 ### Open items of the record's declaration
 

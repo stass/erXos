@@ -1782,8 +1782,11 @@ MSIs.
   ([design-storage.md](design-storage.md#the-first-boot)); the first
   packages of [design-file-requests.md](design-file-requests.md#order-of-work),
   the request by names and F2FS keeping the data it read, and one
-  Erlang owner for each tree if it is complete, while the C file cores
-  and their record lanes follow 0.2; and Wi-Fi, 1b-I's
+  Erlang owner for each tree, without record locks, if it is complete,
+  while record locks (package 3b, built once Fiasco has signal handlers
+  and `exec`), the C file cores and their record lanes follow 0.2,
+  and a lock call in 0.2 answers `EINVAL` from `fcntl` and `lockf`;
+  and Wi-Fi, 1b-I's
   part (f), W0 to W5 of [design-wifi.md](design-wifi.md), the station
   on the Pi 4's CYW43455 over the storage and network domains of the
   board, with the key holder's development form; and Doom, the

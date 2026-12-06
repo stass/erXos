@@ -301,10 +301,13 @@ CPUs. An app that floods its session, or a file, storage or network server
 that is busy, does this, and so does ordinary load: every session's console
 output reaches the Raspberry Pi 4's serial driver at a higher band. A
 program that sends file requests does it too: each request rings a bell
-that makes the reading file thread run. The network domain's CPU grant and
-per-interface ingress budget are no guarantee against a flood of packets.
+that makes the reading file thread run. That thread runs at its server's
+ordinary level and can never raise itself above it, so a ring never
+reaches the urgent level a driver's interrupts run at. The network
+domain's CPU grant and per-interface ingress budget are no guarantee
+against a flood of packets.
 
-<!-- row 155b8aa20b76 -->
+<!-- row 7adb91cb89e7 -->
 
 ### FD33: A misbehaving device can take the machine down
 
