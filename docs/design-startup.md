@@ -100,10 +100,12 @@ and `kernel`'s start waits for them, so every application after
 `kernel` starts holding them. The PCIe enumerator, the USB controllers
 and the Bluetooth stack start from `-eval`. A files mint answers at
 once with a pending root ([The pending root](#the-pending-root)). The
-storage domain starts its data mints and then the volume's holder,
-whose start returns before it asks for the data window; the holder
-then mounts the volume, formatting it on a first boot, and sends each
-data mint its outcome (`erx_storage_data.erl:126-156`), and the
+storage domain starts the data volume as its tree's pending owner, then
+its data mints, each of which adds its grants as rows in the volume,
+and then the volume's mount in a process of its own, whose start returns
+before it asks for the data window; the mount mounts the volume,
+formatting it on a first boot, and hands the volume its state, which
+roots every row ([design-f2fs.md](design-f2fs.md#the-layout-and-the-mount)), and the
 `system` and `login_keys` mints ask for their windows in their
 preparers, after their starts. The Bluetooth
 store waits for its grant and reads in its `init/1`
@@ -289,7 +291,7 @@ Every files mint's tree, its preparer and its outcome:
 
 | Tree | Its preparer | `none` when |
 | --- | --- | --- |
-| the data volume's trees (`data`, `packages`, `home`, `bt_state`, `ssh_state`) | the volume's holder, started after the mints under `erx_storage_data`'s `one_for_all`: after its start it asks the block service for the data window, mounts the volume, formatting it on a first boot, makes each tree's directory the volume lacks, and sends each data mint, found among its supervisor's children by its id, the outcome | the block service answers `none` for the data window: no device, or a medium it refused for good, a verdict reached with every device step of its admission answering ([Waiting at use](#waiting-at-use)); an error of the window, such as a device that did not answer within its deadline (`no_answer`) or a verdict after a failed device step, is a failed mount, which ends the holder and with it the domain, whose restart is paced ([Waiting at use](#waiting-at-use), [design-storage.md](design-storage.md#read-write-storage)) |
+| the data volume's trees (`data`, `packages`, `home`, `bt_state`, `ssh_state`) | the volume's mount, started after the volume and the mints under `erx_storage_data`'s `one_for_all`: after its start it asks the block service for the data window, mounts the volume, formatting it on a first boot, makes each tree's directory the volume lacks, and hands the volume, the tree's one owner, its state, which roots every grant row the mints added | the block service answers `none` for the data window: no device, or a medium it refused for good, a verdict reached with every device step of its admission answering ([Waiting at use](#waiting-at-use)); an error of the window, such as a device that did not answer within its deadline (`no_answer`) or a verdict after a failed device step, is a failed mount, which ends the mount and with it the domain, whose restart is paced ([Waiting at use](#waiting-at-use), [design-storage.md](design-storage.md#read-write-storage)) |
 | `system` | `Mount`: asks for the `system` window and mounts the image | the window ask answers `none` (no `system` window, no device or a medium refused for good), the boot value is `unknown`, or the record or image is refused; an error of the window, a verdict after a failed device step among them, ends the preparer and with it the domain ([Waiting at use](#waiting-at-use)) |
 | `login_keys` | `Mount`: asks for the `record_volume` window and starts the tree's holder over it, linked to the preparer, so it ends with the mint, and reading root's keys only when they are first asked for ([design-ssh.md](design-ssh.md#roots-login-keys-on-the-medium)) | the window ask answers `none` (no `record_volume` window, no device or a medium refused for good); an error of the window, a verdict after a failed device step among them, ends the preparer and with it the domain ([Waiting at use](#waiting-at-use)) |
 | `usb_input` | `Mount`: reads the streams from the places once they have all started ([design-usb.md](design-usb.md)) | never |

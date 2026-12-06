@@ -548,8 +548,9 @@ Under these rules the following need no mechanism of their own:
 ## Processes and ownership
 
 Each volume is served in the storage domain, under the domain's
-supervisor (`erx_storage_data` for the data partition), by two kinds of
-process:
+supervisor (`erx_storage_data` for the data partition), by one process,
+the volume process, which is also its tree's owner, and at its start by
+a mount process:
 
 * **The volume process**, `erx_f2fs_volume`, owns everything: the
   geometry, the committed checkpoint, the NAT and SIT state, the metadata
@@ -571,16 +572,23 @@ process:
   on its way; on a drive that ends its medium's mounts
   ([design-drives.md](design-drives.md#time-and-memory)), on the data
   partition the storage domain.
-* **The `erx_fs` processes** that run the callback module `erx_f2fs`: one
-  grant process per grant, which calls the callbacks itself
-  ([design-files.md](design-files.md#serving-the-erx_fs-behaviour)).
-  Each callback is one call to the volume process, and keeps nothing in
-  the calling process, as the behaviour requires; a read's call returns
-  once the window has answered its blocks, so it waits in its grant as a
-  read waits for its medium on a local file system. The tree's handle is
-  the volume process's pid: only processes of the storage domain reach it,
-  since a message from another domain arrives in its envelope, which the
-  volume does not take as a request.
+  The volume process is its tree's owner
+  ([design-file-requests.md](design-file-requests.md#trees)): beside the
+  volume's state it holds the owner's tables of grants, opens and
+  records (`erx_fs_owner`), so a record from any client domain reaches
+  the process that holds the state it reads, which runs the record's
+  walk and its operation as steps of its own, one callback of
+  `erx_f2fs` each, with no other process between and no call to make.
+  A grant is a row of those tables, never a process. A read's step
+  returns once the window has answered its blocks, so a record waits in
+  the volume as a read waits for its medium on a local file system.
+* **The mount process**, started with the volume, which asks for the
+  data window, mounts the volume on it, makes each tree's directory the
+  mount step makes ([The layout and the mount](#the-layout-and-the-mount)),
+  and hands the mounted state to the volume, or the mount's failure. It
+  is the window's only client until then, and every request it made is
+  answered before it hands over, so the volume is the window's only
+  client from then on. It then ends.
 
 A grant's requests reach the volume concurrently with every other
 grant's, and the volume makes each request atomic, which design-files.md
@@ -608,7 +616,7 @@ failed write does, so no request is answered from the cache, and no
 ([design-storage.md](design-storage.md#the-metadata-cache) gives the
 boundary for the time between the medium reference's end and the
 window's).
-Every grant fails its pending call with `eio`. A mount starts only once the
+Every record under way fails with `eio`. A mount starts only once the
 window has answered every request of the volume it replaces; in the
 default configuration the window ends with the domain, and
 [design-storage.md](design-storage.md#read-write-storage) gives the rule
@@ -2383,20 +2391,37 @@ everything the storage domain decides about the partition:
   format a fresh window, mount, clear the flag; otherwise mount, and on
   failure `eintegrity`, or the recovery option's format.
 
-It starts the volume's holder and a mint for each tree the domain's
-declaration names, all under one `one_for_all` supervisor at intensity 0
-and each over `erx_f2fs`, and none of their starts waits on the device.
-After its start the holder asks for the data window, starts one
-`erx_f2fs_volume` on it, read-write but read-only on a trial boot, then
-the grant that mounts the `data` tree at `/data`, and answers each mint
-with the volume, so the mints' grants, made at once, serve from then on
-([design-startup.md](design-startup.md#the-pending-root)). That
+The order follows [design-startup.md](design-startup.md#the-pending-root):
+a mint answers at once, and a grant's records wait for the mount. Under
+one `one_for_all` supervisor at intensity 0, `erx_storage_data` starts,
+in this order, none of them waiting on the device:
+
+1. the volume, `erx_f2fs_volume`, as a pending owner: its tree has no
+   state yet, so it takes grants as rows and holds the records that
+   reach them, within the pending tree's bound
+   ([design-file-requests.md](design-file-requests.md#trees));
+2. a mint for each tree the domain's declaration names, `data`,
+   `packages`, `home` and `bt_state` among them. A mint runs no owner of
+   its own: each grant it makes is a row it adds to the volume, rooted
+   at its tree's place and, for a facet row's tree, the subtree its rule
+   answers for the grantee, and the grant that mounts the `data` tree at
+   `/data` is one of those rows;
+3. the mount, in a process of its own (above), read-write but read-only
+   on a trial boot. It starts last because on a machine with no data
+   window it ends at once, and the volume with it: the mints must
+   already be running to answer their grants `none`, rather than
+   starting after the volume has gone.
+
+Once the mount hands the volume its state, the volume roots every
+pending row and answers the records it held, in the order they came; a
+root the volume lacks ends that row's grant as a root that fails ends
+any grant's start. A mount that fails hands the volume its failure, and
+each held record is answered as on a tree with no outcome. That
 supervisor's end ends the storage domain, whose restart mounts afresh.
 
 `erx_f2fs` stays a file system and learns nothing of homes or packages.
-Each of its callbacks is one call to the volume process
-(`erx_f2fs_volume:start_link(Window, #{allowance, shares, mode})`), with one
-tree, `data`, at the volume's root. A grant's arguments,
+Each of its callbacks is one step of the volume process on the volume's
+state, with one tree, `data`, at the volume's root. A grant's arguments,
 `{Volume, Root, Rules}`, are the volume, the path of the grant's root
 within it and the subtree rules the storage domain hands it: a map from
 a facet row's tree to a function of the grantee that answers the path
