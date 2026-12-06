@@ -3485,11 +3485,10 @@ goes to its own path's resumption, and the two are compared again once
 both reach their last actions. A path on a grant paired with a path on
 another grant, another tree, other rights or a local provider answers
 `{error, exdev}`, as between two UNIX file systems, without asking either
-server. A rename whose source is an entry's top answers `ebusy` as soon
-as the source's resolution ends, before its destination is resolved, as
-`kern_renameat` answers before it looks up the destination, and one whose
-destination is a top answers `ebusy` once both are resolved, before the
-two are compared (step 3 of the errors below). Two paths neither on a
+server. A rename whose source or destination is an entry's top answers
+`exdev` once both are resolved, before the two are compared, as
+`kern_renameat` looks both paths up before anything answers for the
+rename itself (step 3 of the errors below). Two paths neither on a
 grant are the local providers', which are read-only.
 
 **Links and a trailing `/`.** The resolver follows links as [Resolving a
@@ -3595,10 +3594,17 @@ one translation lives here, applied in this order:
    `exclusive` and `eisdir` otherwise, as `vn_open_cred` answers; `del_dir`
    answers `ebusy`, `kern_frmdirat`'s answer for the root of a mounted
    file system; `delete` answers `eperm`, `kern_funlinkat`'s answer for a
-   directory; and `rename` answers `ebusy`, as source or as destination,
-   `kern_renameat`'s answer for the root of a mounted file system: the
-   lookup of a mounted root returns as its parent the mount crossing,
-   not a directory. A server is never asked, whatever the entry's
+   directory; and `rename` answers `exdev`, as source or as destination,
+   once both paths are resolved. FreeBSD's lookup of a mounted root
+   returns as its parent the mount crossing (`vp_crossmp`), a vnode of no
+   file system, not a directory of either tree, so a rename that names a
+   top is a rename between two file systems, which UNIX answers `EXDEV`.
+   FreeBSD 15.1's `kern_renameat` answers neither `EBUSY` nor `EXDEV`
+   itself: it looks both paths up and leaves the rest to the file
+   system's `VOP_RENAME`; `EBUSY` for a mounted root is `rmdir`'s and
+   `unlink`'s alone. What FreeBSD's `VOP_RENAME` answers when a parent
+   it is given is the mount crossing is unverified here. A server is
+   never asked, whatever the entry's
    rights. The degenerate `/` of step 2 is
    answered before a top is: `/` is the top of the entry mounted there,
    but `del_dir("/")` answers `eisdir`, not `ebusy`.
@@ -4762,14 +4768,24 @@ Open question for the user:
   `EPERM` for a directory and for every `EINVAL` of `namei`;
   `kern_linkat_vp`'s `EPERM` for a directory before the new name's
   lookup; `kern_ftruncate`'s `EINVAL` through a descriptor not opened
-  for writing; `kern_renameat`'s
-  `EBUSY` for a mounted root as source or destination, its `EINVAL` for
+  for writing; `kern_renameat`'s `EINVAL` for
   a directory renamed onto `/`, and its look-up of the source with
   `DELETE` and the destination with `RENAME`; `kern_linkat`, which
   `link` calls with `AT_SYMLINK_FOLLOW`), and `sys/kern/vfs_vnops.c`
   (`vn_open_cred`'s `EEXIST` and `EISDIR` for an existing directory
   opened to create, and `vn_open_vnode`'s `EMLINK` for `O_NOFOLLOW` on a
   link).
+* FreeBSD 15.1, `sys/kern/vfs_syscalls.c` (SHA-256
+  `3d9650e62f9da3d066ab6f5217c3a77562d66ab84854670e148c3aa852241a29`)
+  and `sys/kern/vfs_lookup.c` (SHA-256
+  `d1e4ccd344058b5fe02f3d54b8c219848a6390d69b9a1bb4c4d6da899b354546`),
+  kept in `~/erxos-ref/sources/freebsd-15.1-vfs/`: `kern_renameat` has
+  no `EBUSY` and no `EXDEV` of its own and calls `VOP_RENAME` once both
+  look-ups pass; `kern_frmdirat` and `kern_funlinkat` answer `EBUSY` for
+  a mounted root (`VV_ROOT`); `kern_linkat_vp` answers `EXDEV` across
+  mounts; `vfs_lookup_cross_mount` sets a crossed mount's parent to
+  `vp_crossmp`, whose operations past locking are the default ones. The
+  file systems' `VOP_RENAME` and `vfs_default.c` were not read.
 * FreeBSD's manual pages at the same commit: rmdir(2) (2020-03-30),
   unlink(2) (2021-02-23), rename(2) (2024-08-25) and open(2)
   (2025-05-17).

@@ -454,7 +454,7 @@ its error steps (`rename` of `"/"` answers `einval`; the resolution's
 own answers are FreeBSD's, among them `einval` for a `del_dir` or
 `rename` whose last name is `.` or `..`, and `eperm` for such a
 `delete`; `/tmp` itself, the top of its mount, answers `ebusy` to
-`del_dir` and to `rename`, `eperm` to `delete` and `eexist` to an
+`del_dir`, `exdev` to `rename`, `eperm` to `delete` and `eexist` to an
 operation that makes it; `enotempty` becomes `eexist`
 and `eisdir` from `delete` becomes `eperm`; a failed `del_dir` of the working directory answers
 `einval`, while an empty one is removed), its mapping of `getattr` to
@@ -668,7 +668,7 @@ the code under test ran.
   `delete("missing/victim")` while `victim` exists, truncation through a
   read-only descriptor and after `chmod 0444`, and the top of the mount,
   which no stock case has: `del_dir("/tmp")` answers `ebusy`,
-  `delete("/tmp")` `eperm`, a rename of `/tmp` either way `ebusy`,
+  `delete("/tmp")` `eperm`, a rename of `/tmp` either way `exdev`,
   `make_dir("/tmp")` `eexist`, and `/tmp/..` reaches `/`, none asking
   the tree. Seeded: the client without its `ENOTEMPTY`-to-`eexist` rule;
   a resolver that answers a last `.` or `..` before walking the names

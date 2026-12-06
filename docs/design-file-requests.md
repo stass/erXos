@@ -594,11 +594,13 @@ its directory: a directory removed since the walk names nothing, and
 a directory's node that a tree has reused for another directory does
 not name the open's node under the walked name, so both answer `ENOENT`
 and neither reaches another file. Each answers `EBADF` from an open with an access
-mode, which has no walked name to act on, and `EBUSY` from an open
-with no access made at a grant's root, which was walked by no name, as
-FreeBSD's `unlink` and `rmdir` answer for the root of a mounted file
-system (`kern_funlinkat_ex` and `kern_frmdirat` in
-`sys/kern/vfs_syscalls.c` of FreeBSD 15.1, [References](#references)). `rename_open`
+mode, which has no walked name to act on. From an open with no access
+made at a grant's root, which was walked by no name, `remove` answers
+`EBUSY`, as FreeBSD's `unlink` and `rmdir` answer for the root of a
+mounted file system (`kern_funlinkat_ex` and `kern_frmdirat` in
+`sys/kern/vfs_syscalls.c` of FreeBSD 15.1, [References](#references)),
+and `rename_open` answers `EXDEV`, as a `rename` of a top answers
+([design-files.md](design-files.md#erlang-clients-prim_file-and-erx_file_remote)). `rename_open`
 is a record of its own, as `remove` is beside `unlink`, so each record
 names its file one way: `rename` by a place and a name, `rename_open`
 by an open.
@@ -2044,7 +2046,8 @@ step. An owner is one process and runs one record at a time.
 | A path through more than 32 links | `ELOOP` |
 | A `rename`, a `rename_open` or a `link` between two trees | `EXDEV` |
 | A `remove` or a `rename_open` whose walked name no longer names the open's node | `ENOENT`, nothing changed |
-| A `remove` or a `rename_open` from an open with an access mode; from an open with no access made at a grant's root | `EBADF`; `EBUSY` |
+| A `remove` or a `rename_open` from an open with an access mode | `EBADF` |
+| A `remove`; a `rename_open`, from an open with no access made at a grant's root | `EBUSY`; `EXDEV` |
 | A record that names a grant number the sending domain holds no row for, or an open that is not that domain's | `EACCES`; `EBADF` |
 | A record from another domain that already has `file_records` records at the owner on the record's pool, work entries or wait entries | `EAGAIN` at once, with no row, and counted; erXos's runtime never sends it, and a record from the owner's own domain is never refused for a count ([Admission](#admission)) |
 | A record handed to the sender for an owner of the sender's own domain | `EINVAL` at once, in `erx_file_answer`; nothing is sent, since that owner's reply would carry no envelope ([Crossings](#crossings)) |

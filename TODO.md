@@ -71,6 +71,14 @@ goes to the document of the subsystem its component pointer names.
 
 ## Bugs by subsystem
 
+* [Medium] prim_file's rename of a top (otp/erts/preloaded/src/prim_file.erl, `erx_rename`):
+  a rename whose source or destination is the top of a mount or a bind answers `ebusy`,
+  the source's before its destination is resolved. docs/design-files.md, "Errors.",
+  step 3, answers `exdev` once both paths are resolved: FreeBSD 15.1's
+  `kern_renameat` has no `EBUSY`, which is `rmdir`'s and `unlink`'s. The cases
+  'ns rename mount top' and 'ns rename bind top' of
+  test/integration/runtime_prim_file_test.rb and the root case of
+  test/integration/prim_file_compare.erl change with it.
 * [Low] Bench sets on the Pi 4 (tools/lib/erx/l4re_board.rb, linux_board.rb): the card pins the device tree at
   128 MiB (`device_tree_address`), and only erXos's image build checks that its bootable file ends below it
   (`ProductionImage::Machine#check_single_file`). L4Re's `bootstrap.raw` and Linux's `kernel8.img` (whose
