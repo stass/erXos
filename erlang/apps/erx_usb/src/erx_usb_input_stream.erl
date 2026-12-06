@@ -36,7 +36,8 @@ records as Count holds and the buffer has, so no read ends inside a record;
 otherwise it waits, and the reads waiting are served in the order they
 arrived as records come. Every write and every `release` is whole records,
 so the buffer always is too. A read waiting is answered `eintr` by the set
-at its flush or its fid's clunk. Offsets are ignored: the file is a stream,
+when the file's owner flushes it, at its open's close or its caller's end.
+Offsets are ignored: the file is a stream,
 and it never ends while the stream lives.
 """.
 -behaviour(gen_server).

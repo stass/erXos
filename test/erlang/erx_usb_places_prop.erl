@@ -17,31 +17,29 @@
 
 -export([export/3, own_grant/1]).
 
--define(NOFID, 16#ffffffff).
--define(O_RDONLY, 0).
--define(O_WRONLY, 1).
-%% The fid of number N's open file is ?FID0 + N; fid 1 is the root, fid 2 the root opened.
--define(FID0, 10).
 -define(STEPS, 400).
 -define(RECORD, (erx_input_codec:size())).
 
 %% Fixtures --------------------------------------------------------------
 
-%% The domain's places and an own grant of their input tree, with every number's file
-%% open for reading.
+%% The domain's places and an own grant of their input tree, with its root open as a
+%% directory and every number's file open for reading, number 0's first in opens.
 places() ->
     {ok, Places} = erx_usb_places_sup:start_link(),
     unlink(Places),
     Streams = streams(Places),
     Grant = own_grant(Places),
-    {ok, _} = call(Grant, {attach, 1, ?NOFID, <<"user">>, ?ERX_INPUT_TREE_BYTES, 0}),
-    {ok, _} = call(Grant, {walk, 1, 2, []}),
-    {ok, _, _} = call(Grant, {lopen, 2, ?O_RDONLY}),
-    [begin
-         {ok, _} = call(Grant, {walk, 1, ?FID0 + N, [name(N)]}),
-         {ok, _, _} = call(Grant, {lopen, ?FID0 + N, ?O_RDONLY})
-     end || N <- numbers()],
-    #{places => Places, grant => Grant, streams => Streams}.
+    {ok, Root} = call(Grant, {open, place(Grant, []), read, [directory], 0}),
+    Opens = list_to_tuple([opened(Grant, name(N)) || N <- numbers()]),
+    #{places => Places, grant => Grant, streams => Streams, root => Root, opens => Opens}.
+
+%% Number N's open file in the places P.
+open(#{opens := Opens}, N) -> element(N + 1, Opens).
+
+%% The file Name opened for reading: the open.
+opened(Grant, Name) ->
+    {ok, Open} = call(Grant, {open, place(Grant, [Name]), read, [], 0}),
+    Open.
 
 %% An own grant of the places' input tree, a row of the tree's owner under the supervisor
 %% of the tree's grants, rooted by the outcome the mint's preparer hands the owner. The
@@ -76,13 +74,15 @@ call(Grant, Request) ->
         Reply -> Reply
     end.
 
-send(Grant, Request) ->
-    Alias = alias([reply]),
-    to(Grant, {erx_9p, Alias, self(), Request}),
-    Alias.
+%% Request, a file record without its tag, sent as a caller of the owner's own domain
+%% sends it, bare and tagged with a reference of its own: the tag.
+send({Owner, _No}, Request) ->
+    Tag = make_ref(),
+    Owner ! ?ERX_FILE_MSG_RECORD(self(), erlang:insert_element(2, Request, Tag)),
+    Tag.
 
-reply_within(Alias, Timeout) ->
-    receive {erx_9p, Alias, Reply} -> Reply after Timeout -> none end.
+reply_within(Tag, Timeout) ->
+    receive ?ERX_FILE_MSG_REPLY(Tag, Reply) -> Reply after Timeout -> none end.
 
 numbers() -> lists:seq(0, ?ERX_USB_INPUT_MAX - 1).
 
@@ -115,33 +115,30 @@ ended(Pid) ->
 %% The tree lists hid0 to hid7 and nothing else, walks no other name, and is read-only
 %% by construction: its grant, rw as an own grant is, refuses every writing operation.
 the_tree_holds_the_eight_numbers_test() ->
-    #{grant := Grant} = P = places(),
-    {ok, Entries} = call(Grant, {readdir, 2, 0, 4096}),
+    #{grant := Grant, root := Root} = P = places(),
+    {ok, Entries} = call(Grant, {readdir, Root, 0, 4096}),
     ?assertEqual([name(N) || N <- numbers()], [Name || {_, _, _, Name} <- Entries]),
-    {ok, _} = call(Grant, {walk, 1, 3, [<<"hid0">>]}),
-    ?assertEqual({error, erofs}, call(Grant, {lopen, 3, ?O_WRONLY})),
-    ?assertEqual({error, enoent}, call(Grant, {walk, 1, 4, [<<"hid8">>]})),
-    ?assertEqual({error, enoent}, call(Grant, {walk, 1, 4, [<<"hidx">>]})),
-    ?assertEqual({error, erofs}, call(Grant, {lcreate, 1, <<"hid9">>, 0, 8#644, 0})),
+    ?assertEqual({error, erofs}, call(Grant, {open, place(Grant, [<<"hid0">>]), write, [], 0})),
+    ?assertEqual({error, enoent}, call(Grant, {open, place(Grant, [<<"hid8">>]), read, [], 0})),
+    ?assertEqual({error, enoent}, call(Grant, {open, place(Grant, [<<"hidx">>]), read, [], 0})),
+    ?assertEqual({error, erofs}, call(Grant, {open, place(Grant, [<<"hid9">>]), write, [create], 8#644})),
     stop(P).
 
 %% A grant minted with the limits the domain service mints an input service's with
 %% (erx_domain_mints's grant_limits/2: its facet row's limits with rights ro, and session
-%% for the marked grant) is accepted: session returns no einval, the tree attaches under
-%% ?ERX_INPUT_TREE_BYTES, a read opens, and a write open is refused. The refusal does not
-%% test `rights => ro`: the input tree exports no write callback, so erx_fs_grant makes
-%% every grant of it read-only. The grant is bound as the domain's own, so the test's bare
-%% requests reach it; the limits apply to every grant alike.
+%% for the marked grant) is accepted: session returns no einval, a read opens, and a
+%% write open is refused. The refusal does not test `rights => ro`: the input tree
+%% exports no write callback, so every grant of it is read-only. The grant is bound as
+%% the domain's own, so the test's bare records reach it; the limits apply to every grant
+%% alike.
 a_grant_with_the_mint_limits_is_accepted_and_serves_the_tree_test() ->
     {ok, Places} = erx_usb_places_sup:start_link(),
     unlink(Places),
     {ok, Grants} = erx_fs_grants:start_link(erx_usb_input_tree),
     {ok, Grant, _Tree} = erx_fs_grants:grant(Grants, streams(Places), #{rights => ro, session => true},
                                              #{client => own, ends_with => none, exports => ?MODULE}),
-    {ok, _} = call(Grant, {attach, 1, ?NOFID, <<"user">>, ?ERX_INPUT_TREE_BYTES, 0}),
-    {ok, _} = call(Grant, {walk, 1, 3, [name(0)]}),
-    ?assertEqual({error, erofs}, call(Grant, {lopen, 3, ?O_WRONLY})),
-    {ok, _, _} = call(Grant, {lopen, 3, ?O_RDONLY}),
+    ?assertEqual({error, erofs}, call(Grant, {open, place(Grant, [name(0)]), write, [], 0})),
+    _ = opened(Grant, name(0)),
     stop(#{places => Places}).
 
 %% The grant's exports module: every export is allowed.
@@ -152,31 +149,32 @@ export(_Pid, _Rights, _Peer) ->
 %% one whose count ends inside a record takes the records before it.
 reads_take_whole_records_test() ->
     #{grant := Grant, places := Places, streams := Streams} = P = places(),
-    ?assertEqual({error, einval}, call(Grant, {read, ?FID0, 0, 1})),
-    ?assertEqual({error, einval}, call(Grant, {read, ?FID0, 0, ?RECORD - 1})),
+    ?assertEqual({error, einval}, call(Grant, {read, open(P, 0), 0, 1})),
+    ?assertEqual({error, einval}, call(Grant, {read, open(P, 0), 0, ?RECORD - 1})),
     F = function(Places),
     F ! occupy,
     ?assertMatch({ok, 0, _}, answer(occupied, F)),
     F ! {write, element(1, Streams), [{key, down, 1}, {key, up, 1}]},
     ?assertEqual(ok, answer(wrote, F)),
-    ?assertEqual({ok, erx_input_codec:encode({key, down, 1})}, call(Grant, {read, ?FID0, 0, 2 * ?RECORD - 1})),
-    ?assertEqual({ok, erx_input_codec:encode({key, up, 1})}, call(Grant, {read, ?FID0, 0, 4096})),
+    ?assertEqual({ok, erx_input_codec:encode({key, down, 1})}, call(Grant, {read, open(P, 0), 0, 2 * ?RECORD - 1})),
+    ?assertEqual({ok, erx_input_codec:encode({key, up, 1})}, call(Grant, {read, open(P, 0), 0, 4096})),
     stop(P).
 
-%% A flush of a waiting read answers it eintr and takes nothing; the next read gets the
-%% records.
-a_flush_answers_a_waiting_read_eintr_test() ->
+%% A read waiting on an open that closes is answered and takes nothing; the next read
+%% gets the records.
+a_close_answers_a_waiting_read_and_takes_nothing_test() ->
     #{grant := Grant, places := Places, streams := Streams} = P = places(),
-    Read = send(Grant, {read, ?FID0, 0, 4096}),
-    Flush = send(Grant, {flush, Read}),
-    ?assertEqual({error, eintr}, reply_within(Read, 1000)),
-    ?assertEqual(ok, reply_within(Flush, 1000)),
+    Closing = opened(Grant, name(0)),
+    Read = send(Grant, {read, Closing, 0, 4096}),
+    ?assertEqual(none, reply_within(Read, 50)),
+    ?assertEqual(ok, call(Grant, {close, Closing})),
+    ?assertEqual({error, eio}, reply_within(Read, 1000)),
     F = function(Places),
     F ! occupy,
     ?assertMatch({ok, 0, _}, answer(occupied, F)),
     F ! {write, element(1, Streams), [{wheel, 1}]},
     ?assertEqual(ok, answer(wrote, F)),
-    ?assertEqual({ok, erx_input_codec:encode({wheel, 1})}, call(Grant, {read, ?FID0, 0, 4096})),
+    ?assertEqual({ok, erx_input_codec:encode({wheel, 1})}, call(Grant, {read, open(P, 0), 0, 4096})),
     stop(P).
 
 %% Only the occupant writes: another process's write is refused and adds nothing.
@@ -187,7 +185,7 @@ only_the_occupant_writes_test() ->
     ?assertMatch({ok, 0, _}, answer(occupied, F)),
     ?assertEqual({error, not_occupant}, erx_usb_input_stream:write(element(1, Streams), [{key, down, 2}])),
     ?assertEqual({error, not_occupant}, erx_usb_input_stream:write(element(2, Streams), [{key, down, 2}])),
-    Read = send(Grant, {read, ?FID0, 0, 4096}),
+    Read = send(Grant, {read, open(P, 0), 0, 4096}),
     ?assertEqual(none, reply_within(Read, 50)),
     stop(P).
 
@@ -195,7 +193,7 @@ only_the_occupant_writes_test() ->
 %% puts release after them.
 a_waiting_read_takes_the_occupants_records_then_release_test() ->
     #{grant := Grant, places := Places, streams := Streams} = P = places(),
-    Read = send(Grant, {read, ?FID0, 0, 4096}),
+    Read = send(Grant, {read, open(P, 0), 0, 4096}),
     ?assertEqual(none, reply_within(Read, 0)),
     F = function(Places),
     F ! occupy,
@@ -205,7 +203,7 @@ a_waiting_read_takes_the_occupants_records_then_release_test() ->
     ?assertEqual({ok, erx_input_codec:encode({key, down, 30})}, reply_within(Read, 1000)),
     exit(F, kill),
     ended(F),
-    ?assertEqual({ok, erx_input_codec:encode(release)}, call(Grant, {read, ?FID0, 0, 4096})),
+    ?assertEqual({ok, erx_input_codec:encode(release)}, call(Grant, {read, open(P, 0), 0, 4096})),
     stop(P).
 
 %% A function started again before its number's stream has taken its predecessor's end
@@ -228,7 +226,7 @@ a_start_ahead_of_the_end_still_finds_release_test() ->
     New ! {write, Stream, [{key, down, 1}]},
     ?assertEqual(ok, answer(wrote, New)),
     Expected = <<(erx_input_codec:encode(release))/binary, (erx_input_codec:encode({key, down, 1}))/binary>>,
-    ?assertEqual({ok, Expected}, call(Grant, {read, ?FID0, 0, 4096})),
+    ?assertEqual({ok, Expected}, call(Grant, {read, open(P, 0), 0, 4096})),
     stop(P).
 
 %% Waits until a call is queued at the suspended Stream.
@@ -346,7 +344,7 @@ read(#{grant := Grant} = P, N, #model{numbers = Numbers} = M) ->
     case maps:get(N, Numbers) of
         #{read := none} = Number ->
             Count = pick([?RECORD, 2 * ?RECORD - 1, 100, 4096, ?ERX_P9_IO_MAX]),
-            Alias = send(Grant, {read, ?FID0 + N, 0, Count}),
+            Alias = send(Grant, {read, open(P, N), 0, Count}),
             settle(P, N, M#model{numbers = Numbers#{N := Number#{read := {Alias, Count}}}});
         #{} ->
             M
@@ -411,6 +409,5 @@ drain_number(P, N, #model{numbers = Numbers} = M) ->
 
 %% Grants ----------------------------------------------------------------
 
-%% A frame sent to a grant, as a client of the owner's own domain sends it.
-to({Owner, No}, Frame) ->
-    Owner ! {No, Frame}.
+%% Where Names lead from the grant's root, as a record's place field names it.
+place({_Owner, No}, Names) -> {grant, No, Names}.

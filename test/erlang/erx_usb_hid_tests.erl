@@ -15,14 +15,10 @@
 -include_lib("eunit/include/eunit.hrl").
 -include("generated/erx_abi.hrl").
 
--define(NOFID, 16#ffffffff).
 %% How long a case waits for a reply, an end or a state it expects before it fails. Only a
 %% failing case waits it out, so it is long enough for a host loaded many times over; the
 %% runner scales EUnit's per-case timeout above it, so such a case fails on its own error.
 -define(WAIT_MS, 10000).
--define(O_RDONLY, 0).
-%% The fid of number N's open file is ?FID0 + N.
--define(FID0, 10).
 -define(RECORD, (erx_input_codec:size())).
 -define(INTERFACE, 2).
 -define(KEY_A, ?ERX_EVDEV_KEY_A).
@@ -85,35 +81,37 @@ other_interfaces_use_the_parsed_layout_or_end_test() ->
 
 %% Fixtures -------------------------------------------------------------------------
 
-%% The places, an own grant of their input tree with every number's file open, and the
-%% places unlinked, so a case's end stops them.
+%% The places, an own grant of their input tree with every number's file open, number
+%% 0's first in opens, and the places unlinked, so a case's end stops them.
 places() ->
     {ok, Places} = erx_usb_places_sup:start_link(),
     unlink(Places),
     Grant = erx_usb_places_prop:own_grant(Places),
-    {ok, _} = call(Grant, {attach, 1, ?NOFID, <<"user">>, ?ERX_INPUT_TREE_BYTES, 0}),
-    [begin
-         {ok, _} = call(Grant, {walk, 1, ?FID0 + N, [<<"hid", (integer_to_binary(N))/binary>>]}),
-         {ok, _, _} = call(Grant, {lopen, ?FID0 + N, ?O_RDONLY})
-     end || N <- lists:seq(0, ?ERX_USB_INPUT_MAX - 1)],
-    #{places => Places, grant => Grant}.
+    Opens = [begin
+                 Place = {grant, element(2, Grant), [<<"hid", (integer_to_binary(N))/binary>>]},
+                 {ok, Open} = call(Grant, {open, Place, read, [], 0}),
+                 Open
+             end || N <- lists:seq(0, ?ERX_USB_INPUT_MAX - 1)],
+    #{places => Places, grant => Grant, opens => list_to_tuple(Opens)}.
 
-call(Grant, Request) ->
-    Alias = alias([reply]),
-    to(Grant, {erx_9p, Alias, self(), Request}),
-    receive {erx_9p, Alias, Reply} -> Reply after ?WAIT_MS -> erlang:error({no_reply, Request}) end.
+%% Request, a file record without its tag, sent as a caller of the owner's own domain
+%% sends it, bare and tagged with a reference of its own, and its reply.
+call({Owner, _No}, Request) ->
+    Tag = make_ref(),
+    Owner ! ?ERX_FILE_MSG_RECORD(self(), erlang:insert_element(2, Request, Tag)),
+    receive ?ERX_FILE_MSG_REPLY(Tag, Reply) -> Reply after ?WAIT_MS -> erlang:error({no_reply, Request}) end.
 
 %% Reads number N's file until it has given Count records, at most 256 a read, decoding
 %% them as the display's reader does.
-records(#{grant := Grant}, N, Count) ->
-    records(Grant, N, Count, []).
+records(#{grant := Grant, opens := Opens}, N, Count) ->
+    records(Grant, element(N + 1, Opens), Count, []).
 
-records(_Grant, _N, 0, Records) ->
+records(_Grant, _Open, 0, Records) ->
     Records;
-records(Grant, N, Count, Records) ->
-    {ok, Bytes} = call(Grant, {read, ?FID0 + N, 0, min(Count, 256) * ?RECORD}),
+records(Grant, Open, Count, Records) ->
+    {ok, Bytes} = call(Grant, {read, Open, 0, min(Count, 256) * ?RECORD}),
     {Read, 0, <<>>} = erx_input_codec:decode(Bytes),
-    records(Grant, N, Count - length(Read), Records ++ Read).
+    records(Grant, Open, Count - length(Read), Records ++ Read).
 
 %% Reads number N's file, a record at a time, until it gives Last, and answers every
 %% record it gave.
@@ -360,9 +358,3 @@ a_function_finds_no_input_number_test() ->
 
 stop(#{places := Places}) ->
     exit(Places, shutdown).
-
-%% Grants ----------------------------------------------------------------
-
-%% A frame sent to a grant, as a client of the owner's own domain sends it.
-to({Owner, No}, Frame) ->
-    Owner ! {No, Frame}.

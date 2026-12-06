@@ -336,79 +336,69 @@ the_rw_grant_leaves_its_handle_test() ->
     end.
 
 %% A grant of the tree with Rights, as erx_session_sup starts it, with a generator of
-%% sevens; fid 1 is attached to its root. The grant is where it is, its owner and its
-%% number.
+%% sevens. The grant is where it is, its owner and its number.
 grant(Rights) ->
     ok = erx_fs_version:init(),
     Args = #{principal => ?PRINCIPAL, commands => ?COMMANDS,
              entropy => fun(Size) -> binary:copy(<<7>>, Size) end},
     {ok, Owner, Handle} = erx_fs:start_link(erx_session_export, Args, Rights),
     unlink(Owner),
-    Grant = {Owner, erx_fs:handle_number(Handle)},
-    {ok, _Qid} = call(Grant, {attach, 1, ?ERX_P9_NOFID, <<"user">>, <<"export">>, 0}),
-    Grant.
+    {Owner, erx_fs:handle_number(Handle)}.
 
-%% One request and its reply, as erx_file_remote sends it from the owner's own domain:
-%% to a fresh alias.
-call({Owner, No}, Request) ->
-    Alias = alias([reply]),
-    Owner ! {No, {erx_9p, Alias, self(), Request}},
+%% Record, a file record without its tag, sent as a caller of the owner's own domain
+%% sends it, bare and tagged with a reference of its own (docs/design-file-requests.md,
+%% "The file record"), and its reply.
+call({Owner, _No}, Record) ->
+    Tag = make_ref(),
+    Owner ! ?ERX_FILE_MSG_RECORD(self(), erlang:insert_element(2, Record, Tag)),
     receive
-        {erx_9p, Alias, Reply} -> Reply
+        ?ERX_FILE_MSG_REPLY(Tag, Reply) -> Reply
     after 2000 ->
-        erlang:error({no_reply, Request})
+        erlang:error({no_reply, Record})
     end.
 
-%% Fid walked from the root, fid 1, along Path.
-walk_to(Grant, Fid, Path) ->
-    {ok, Qids} = call(Grant, {walk, 1, Fid, Path}),
-    ?assertEqual(length(Path), length(Qids)).
+%% Where Path leads from the grant's root, as a record's place field names it.
+place({_Owner, No}, Path) -> {grant, No, Path}.
 
-listing(Grant, Fid) ->
-    {ok, _Qid, _Iounit} = call(Grant, {lopen, Fid, 0}),
-    {ok, Entries} = call(Grant, {readdir, Fid, 0, 8192}),
-    [{Name, Type} || {_EntryQid, _Offset, Type, Name} <- Entries].
+%% The directory at Path listed whole: each entry's name and type.
+listing(Grant, Path) ->
+    {ok, Dir} = call(Grant, {open, place(Grant, Path), read, [directory], 0}),
+    {ok, Entries} = call(Grant, {readdir, Dir, 0, 8192}),
+    ok = call(Grant, {close, Dir}),
+    [{Name, Type} || {_Ino, _Offset, Type, Name} <- Entries].
 
 the_rw_grant_reads_etc_and_lists_dev_as_character_devices_test() ->
     Grant = grant(rw),
-    walk_to(Grant, 2, [<<"etc">>, <<"passwd">>]),
-    {ok, _Qid, _Iounit} = call(Grant, {lopen, 2, 0}),
-    {ok, Text} = call(Grant, {read, 2, 0, 4096}),
+    {ok, Passwd} = call(Grant, {open, place(Grant, [<<"etc">>, <<"passwd">>]), read, [], 0}),
+    {ok, Text} = call(Grant, {read, Passwd, 0, 4096}),
     ?assertMatch([<<"alice:*:1001:1001::/:/bin/rc">> | _], binary:split(Text, <<"\n">>, [global])),
-    walk_to(Grant, 3, [<<"dev">>]),
     ?assertEqual([{<<"null">>, ?ERX_P9_DT_CHR}, {<<"tty">>, ?ERX_P9_DT_CHR},
                   {<<"urandom">>, ?ERX_P9_DT_CHR}, {<<"zero">>, ?ERX_P9_DT_CHR}],
-                 listing(Grant, 3)),
+                 listing(Grant, [<<"dev">>])),
     {Owner, _No} = Grant,
     exit(Owner, kill).
 
 the_rw_grant_creates_into_a_device_test() ->
     Grant = grant(rw),
-    walk_to(Grant, 2, [<<"dev">>]),
-    ?assertMatch({ok, _Qid, _Iounit},
-                 call(Grant, {lcreate, 2, <<"null">>, ?ERX_P9_O_WRONLY, 8#644, 0})),
-    ?assertEqual({ok, 3, 0}, call(Grant, {write, 2, 0, <<"abc">>})),
+    {ok, Null} = call(Grant, {open, place(Grant, [<<"dev">>, <<"null">>]), write, [create], 8#644}),
+    ?assertEqual({ok, 3, 0}, call(Grant, {write, Null, 0, <<"abc">>})),
     {Owner, _No} = Grant,
     exit(Owner, kill).
 
-%% The design's case (docs/design-files.md, "Verification and testing"): an lopen of
-%% /dev/tty answers enxio, whatever its access, and leaves the fid unopened.
-the_export_answers_an_lopen_of_tty_with_enxio_test() ->
+%% The design's case (docs/design-files.md, "Verification and testing"): an open of
+%% /dev/tty answers enxio, whatever its access, and makes no open.
+the_export_answers_an_open_of_tty_with_enxio_test() ->
     Grant = grant(rw),
-    walk_to(Grant, 2, [<<"dev">>, <<"tty">>]),
-    [?assertEqual({error, enxio}, call(Grant, {lopen, 2, Flags}))
-     || Flags <- [0, ?ERX_P9_O_WRONLY, ?ERX_P9_O_RDWR]],
-    ?assertEqual({error, ebadf}, call(Grant, {write, 2, 0, <<"hi">>})),
+    [?assertEqual({error, enxio}, call(Grant, {open, place(Grant, [<<"dev">>, <<"tty">>]), Access, [], 0}))
+     || Access <- [read, write, rdwr]],
     {Owner, _No} = Grant,
     exit(Owner, kill).
 
 the_rx_grant_lists_bin_and_refuses_writes_test() ->
     Grant = grant(rx),
-    walk_to(Grant, 2, [<<"bin">>]),
-    ?assertEqual([<<"cat">>, <<"echo">>, <<"ls">>], [Name || {Name, _Type} <- listing(Grant, 2)]),
-    walk_to(Grant, 3, [<<"dev">>]),
+    ?assertEqual([<<"cat">>, <<"echo">>, <<"ls">>], [Name || {Name, _Type} <- listing(Grant, [<<"bin">>])]),
     ?assertEqual({error, erofs},
-                 call(Grant, {lcreate, 3, <<"null">>, ?ERX_P9_O_WRONLY, 8#644, 0})),
+                 call(Grant, {open, place(Grant, [<<"dev">>, <<"null">>]), write, [create], 8#644})),
     {Owner, _No} = Grant,
     exit(Owner, kill).
 

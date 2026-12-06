@@ -50,7 +50,7 @@ class ErxSessionExportTest < Minitest::Test
     Fault.new(name: 'an export that opens /dev/tty',
               from: "open(tty, _Flags, _Fs) ->\n    {error, enxio};\n",
               to: '',
-              caught_by: 'the_export_answers_an_lopen_of_tty_with_enxio_test'),
+              caught_by: 'the_export_answers_an_open_of_tty_with_enxio_test'),
     Fault.new(name: 'the rx grant that leaves its handle for the handlers',
               from: '{ok, _Pid, Handle} = Started when Rights =:= rw ->',
               to: '{ok, _Pid, Handle} = Started when Rights =:= rx ->',
