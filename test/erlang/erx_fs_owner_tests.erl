@@ -313,20 +313,19 @@ local_callers_take_no_admission_test() ->
     ?assertEqual(Effects, [E || {send_once, _, _, {ok, _}} = E <- Effects]),
     ?assertMatch(#{rows := 0, refused := 0}, erx_fs_owner:info(O1)).
 
-%% A local caller holding nothing leaves nothing behind: an owner keeps a row
-%% for its own domain's caller only while the caller has opens or kept
-%% records, so callers that come and go do not grow it.
+%% A local caller holding nothing leaves nothing behind: the owner watches a
+%% caller of its own domain only while the caller has opens, so callers that
+%% come and go are not watched and leave no row.
 a_local_caller_holding_nothing_leaves_no_row_test() ->
     {_, _, O0} = new([{31, own, rw, []}]),
     Top = {grant, 31, [<<"top">>]},
     O1 = lists:foldl(fun(_, O) -> {[], {ok, _}, O2} = local(caller(), getattr, [Top], O), O2 end,
                      O0, lists:seq(1, 10)),
-    ?assertMatch(#{holders := 0}, erx_fs_owner:info(O1)),
+    ?assertMatch(#{rows := 0}, erx_fs_owner:info(O1)),
     C = caller(),
     {[{monitor, C}], {ok, N}, O2} = local(C, open, [Top, read, [], 0], O1),
-    ?assertMatch(#{holders := 1}, erx_fs_owner:info(O2)),
     {[{demonitor, C}], ok, O3} = local(C, close, [N], O2),
-    ?assertMatch(#{holders := 0}, erx_fs_owner:info(O3)).
+    ?assertMatch(#{rows := 0, opens := 0}, erx_fs_owner:info(O3)).
 
 %% A local caller's tag names one record at a time: a second record under the
 %% tag of one its keeper holds is refused eagain, and the kept one is
@@ -336,11 +335,11 @@ a_local_tag_in_use_is_refused_test() ->
     Me = self(),
     {[{monitor, Me}], {ok, P}, O1} = local(Me, open, [{grant, 11, [<<"p">>]}, read, [], 0], O0),
     Tag = make_ref(),
-    {[{wait, {own, Me}, Tag, Me, _}], O2} = erx_fs_owner:local_record(Me, {read, Tag, P, 0, 10}, O1),
+    {[{wait, own, Tag, Me, _}], O2} = erx_fs_owner:local_record(Me, {read, Tag, P, 0, 10}, O1),
     ?assertEqual({[{send_once, Me, Tag, {error, eagain}}], O2},
                  erx_fs_owner:local_record(Me, {read, Tag, P, 0, 5}, O2)),
     Alias = make_ref(),
-    O3 = erx_fs_owner:waiting({own, Me}, Tag, Alias, O2),
+    O3 = erx_fs_owner:waiting(own, Tag, Alias, O2),
     ?assertMatch({[{send_once, Me, Tag, {ok, <<"0123456789">>}}], _},
                  erx_fs_owner:answered(Alias, {ok, <<"0123456789">>}, O3)).
 
@@ -358,27 +357,29 @@ a_tag_of_the_other_route_is_refused_test() ->
     %% A local caller reaches no grant of another domain.
     ?assertMatch({[], {error, eacces}, _}, local(Me, getattr, [{grant, 11, []}], O0)).
 
-%% A local caller's opens are its own: the owner watches it from its first
-%% open to its last close, another caller cannot use them, and its end ends
-%% each of them, leaving the other caller's.
-a_local_callers_end_closes_its_opens_test() ->
+%% An open of the owner's own domain serves every process of the domain
+%% (docs/design-file-requests.md#crossings): another caller uses and closes
+%% it, the owner watches each opener from its first open to its last, and an
+%% opener's end ends the opens it made and no other.
+a_local_open_serves_its_whole_domain_test() ->
     {_, _, O0} = new([{31, own, rw, []}]),
-    [A, B] = [caller(), caller()],
+    [A, B, C] = [caller(), caller(), caller()],
     Top = {grant, 31, [<<"top">>]},
     {[{monitor, A}], {ok, A1}, O1} = local(A, open, [Top, read, [], 0], O0),
     {[], {ok, A2}, O2} = local(A, open, [Top, write, [], 0], O1),
     {[{monitor, B}], {ok, B1}, O3} = local(B, open, [Top, read, [], 0], O2),
-    %% Each caller numbers its own opens: B has no second one.
-    ?assertMatch({[], {error, ebadf}, _}, local(B, read, [A2, 0, 3], O3)),
-    ?assertMatch({[], {ok, <<"top">>}, _}, local(A, read, [A1, 0, 3], O3)),
-    ?assertMatch(#{opens := 3}, erx_fs_owner:info(O3)),
-    {[], O4} = erx_fs_owner:caller_down(A, O3),
-    ?assertMatch(#{opens := 1}, erx_fs_owner:info(O4)),
-    ?assertMatch({[], {ok, <<"top">>}, _}, local(B, read, [B1, 0, 3], O4)),
-    %% Its numbers name nothing after its end, and B's last close ends B's watch.
-    ?assertMatch({[], {error, ebadf}, _}, local(A, read, [A2, 0, 3], O4)),
-    {[{demonitor, B}], ok, O5} = local(B, close, [B1], O4),
-    ?assertMatch(#{opens := 0}, erx_fs_owner:info(O5)).
+    ?assertMatch({[], {ok, <<"top">>}, _}, local(B, read, [A1, 0, 3], O3)),
+    {[], ok, O4} = local(B, close, [A1], O3),
+    ?assertMatch(#{opens := 2}, erx_fs_owner:info(O4)),
+    {[], O5} = erx_fs_owner:caller_down(A, O4),
+    ?assertMatch(#{opens := 1}, erx_fs_owner:info(O5)),
+    ?assertMatch({[], {error, ebadf}, _}, local(B, read, [A2, 0, 3], O5)),
+    ?assertMatch({[], {ok, <<"top">>}, _}, local(C, read, [B1, 0, 3], O5)),
+    %% A close by another caller of an opener's last open ends its watch.
+    {[{monitor, C}], {ok, C1}, O6} = local(C, open, [Top, read, [], 0], O5),
+    {[{demonitor, C}], ok, O7} = local(B, close, [C1], O6),
+    {[{demonitor, B}], ok, O8} = local(B, close, [B1], O7),
+    ?assertMatch(#{opens := 0}, erx_fs_owner:info(O8)).
 
 %% Taking back a grant of the owner's own domain ends its callers' opens
 %% and their watches.

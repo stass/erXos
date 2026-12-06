@@ -209,10 +209,11 @@ not one of its shapes reaches the client as `eio`.
 %% The owner: its tree's module and the arguments every grant's tree starts from, or
 %% the name of a tree whose arguments are pending; its core; the rows by grant number;
 %% the alias of each request a keeper holds; the monitor of each caller of its own
-%% domain that holds opens; one watch for each client's end, by what it watches and by
-%% its monitor; the node of each client domain whose connection refused a reply, until
-%% its ready notice; the records that came while the tree was pending, newest first; and
-%% whether it serves one grant and ends with it.
+%% domain that made opens still open; one watch for each client's end, by what it
+%% watches and by its monitor; the node of each client domain whose connection refused
+%% a reply, until its ready notice; the records that came while the tree was pending,
+%% newest first, and how many of them are its own domain's; and whether it serves one
+%% grant and ends with it.
 -record(owner, {module :: module(), base :: {ok, term()} | {pending, binary()},
                 core :: erx_fs_owner:owner(),
                 rows = #{} :: #{pos_integer() => #row{}},
@@ -222,6 +223,7 @@ not one of its shapes reaches the client as `eio`.
                 watched = #{} :: #{reference() => port() | pid()},
                 blocked = #{} :: #{erx_fs_owner:domain() => node()},
                 held = [] :: [term()],
+                held_own = 0 :: non_neg_integer(),
                 lone :: boolean()}).
 
 %% The bare messages of the owner's own domain: a change of its rows, answered to Ref,
@@ -521,7 +523,8 @@ bounded(#owner{module = Module, rows = Rows} = Owner) ->
 %% goes, and its records are answered as any record for no grant is. At none there is
 %% no tree, and the owner ends, which its clients see as its end.
 outcome_came({ok, Args}, #owner{base = {pending, _}, rows = Rows, held = Held} = Owner) ->
-    Admitted = lists:foldl(fun(No, O) -> admit(No, O) end, Owner#owner{base = {ok, Args}, held = []},
+    Admitted = lists:foldl(fun(No, O) -> admit(No, O) end,
+                           Owner#owner{base = {ok, Args}, held = [], held_own = 0},
                            lists:sort(maps:keys(Rows))),
     lists:foldl(fun handle/2, Admitted, lists:reverse(Held));
 outcome_came(none, #owner{base = {pending, _}}) ->
@@ -576,7 +579,14 @@ next(Owner) ->
     ?MODULE:loop(Owner).
 
 %% One record, to the core: held while the tree is pending, which its grants' clients
-%% cannot tell from a slow answer.
+%% cannot tell from a slow answer. Another domain's sender keeps at most file_records
+%% of its records in flight; the owner's own domain has no sender between, so the
+%% owner holds at most as many of its records, and answers one past them eagain.
+handle(?ERX_FILE_MSG_RECORD(Caller, Record), #owner{base = {pending, _}, held_own = Own, core = Core} = Owner)
+  when Own >= ?ERX_FILE_RECORDS ->
+    perform(erx_fs_owner:refuse_local(Caller, Record, Core), Owner);
+handle(?ERX_FILE_MSG_RECORD(_, _) = Message, #owner{base = {pending, _}, held = Held, held_own = Own} = Owner) ->
+    Owner#owner{held = [Message | Held], held_own = Own + 1};
 handle(Message, #owner{base = {pending, _}, held = Held} = Owner) ->
     Owner#owner{held = [Message | Held]};
 handle({erx_origin, Domain, ?ERX_FILE_MSG_RECORD(From, Record)}, #owner{core = Core} = Owner) ->
@@ -643,10 +653,10 @@ effect({send_once, From, Tag, Reply}, #owner{core = Core} = Owner) ->
         ok -> Owner;
         nosuspend -> Owner#owner{core = erx_fs_owner:lost(Core)}
     end;
-effect({wait, Holder, Tag, Keeper, Request}, #owner{core = Core, keepers = Keepers} = Owner) ->
+effect({wait, Domain, Tag, Keeper, Request}, #owner{core = Core, keepers = Keepers} = Owner) ->
     Alias = erlang:monitor(process, Keeper, [{alias, reply_demonitor}]),
     erlang:send(Keeper, ?ERX_FS_WAIT({self(), Alias}, Request)),
-    Owner#owner{core = erx_fs_owner:waiting(Holder, Tag, Alias, Core), keepers = Keepers#{Alias => true}};
+    Owner#owner{core = erx_fs_owner:waiting(Domain, Tag, Alias, Core), keepers = Keepers#{Alias => true}};
 effect({flush, Keeper, Alias}, Owner) ->
     erlang:send(Keeper, ?ERX_FS_FLUSH({self(), Alias})),
     Owner;

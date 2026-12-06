@@ -1601,6 +1601,31 @@ pending_grant(Options) ->
     {ok, {Owner, No, ?TREE, rw}} = erx_fs:grant(Owner, rw, Options),
     {Owner, No}.
 
+%% A pending tree holds its own domain's records as a sender holds another domain's:
+%% file_records of them, and one past is answered eagain at once and counted. At the
+%% outcome the held ones run and are answered, once each.
+a_pending_tree_holds_file_records_of_its_own_domain_test() ->
+    {Owner, No} = pending_grant(#{}),
+    Tags = [make_ref() || _ <- lists:seq(1, ?ERX_FILE_RECORDS + 1)],
+    [Owner ! ?ERX_FILE_MSG_RECORD(self(), {getattr, Tag, {grant, No, []}}) || Tag <- Tags],
+    {Held, [Past]} = lists:split(?ERX_FILE_RECORDS, Tags),
+    ?assertEqual({error, eagain}, record_answer(Past)),
+    ?assertMatch(#{refused := 1}, erx_fs:info(Owner)),
+    ?assertEqual(none, record_answer(hd(Held), 0)),
+    ok = erx_fs:outcome(Owner, {ok, []}),
+    ?assertMatch([{ok, _}], lists:usort([setelement(2, record_answer(Tag), x) || Tag <- Held])),
+    ?assertEqual(none, record_answer(hd(Held), 100)),
+    exit(Owner, kill).
+
+record_answer(Tag) ->
+    case record_answer(Tag, 2000) of
+        none -> erlang:error({no_answer, Tag});
+        Answer -> Answer
+    end.
+
+record_answer(Tag, Within) ->
+    receive ?ERX_FILE_MSG_REPLY(Tag, Answer) -> Answer after Within -> none end.
+
 %% A pending grant answers its start with its pid and tree at once; a walk from NOFID,
 %% an open, a read and a clunk pipelined before the outcome are answered none before it
 %% and every one, in order, after it.

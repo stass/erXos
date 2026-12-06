@@ -38,7 +38,11 @@ class ErxFsOwnerTest < Minitest::Test
     Fault.new(name: 'a remove by the walked name without its check',
               from: "how = {path, {Dir, Name}}} = Open}, Step) ->\n    case still_named(Dir, Name, Qid, Step) of",
               to: "how = {path, {Dir, Name}}} = Open}, Step) ->\n    case {ok, Step} of",
-              caught_by: 'remove_checks_its_walked_name_test')
+              caught_by: 'remove_checks_its_walked_name_test'),
+    Fault.new(name: "a local caller's end ends every open of its domain, not only those it made",
+              from: '#open{grant = No, opener = By} = Open, O) when By =:= Caller ->',
+              to: '#open{grant = No, opener = By} = Open, O) when is_pid(By) ->',
+              caught_by: 'a_local_open_serves_its_whole_domain_test')
   ].freeze
 
   def test_the_cases_pass

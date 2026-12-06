@@ -464,11 +464,8 @@ open(Grant, {parent, Dir, Name}, Modes) ->
 %% name answers emlink, as FreeBSD's vn_open_vnode refuses one.
 -spec open_flags(grant(), where(), non_neg_integer(), none | non_neg_integer()) ->
           {ok, #file_descriptor{}} | {error, posix()} | resume().
-open_flags({_, _, Rights} = Grant, {target, Names}, Flags, none) ->
-    case Rights =/= rw andalso Flags band (?ERX_P9_O_ACCMODE bor ?ERX_P9_O_TRUNC) =/= 0 of
-        true -> {error, erofs};
-        false -> opened(Grant, Names, flags_mode(Flags, none))
-    end;
+open_flags(Grant, {target, Names}, Flags, none) ->
+    opened(Grant, Names, flags_mode(Flags, none));
 open_flags(Grant, {parent, Dir, Name}, Flags, Mode)
   when is_integer(Mode), Flags band ?ERX_P9_O_DIRECTORY =:= 0 ->
     created(Grant, Dir, Name, flags_mode(Flags, Mode)).
@@ -567,6 +564,12 @@ unfollowing(_Flags) -> follow.
 %% The open record at Names, with a getattr of the same place sent beside it for the
 %% type checks, both in one round. A link the open stops at is the resolver's; one under
 %% O_NOFOLLOW answers emlink, and one at the last name of an exclusive create eexist.
+%% On an entry that is not rw an open that writes or truncates is erofs, before
+%% anything is sent: the owner serves the grant's own rights, and a read-only view of
+%% a writable grant is the entry's alone.
+opened({_, _, Rights}, _Names, #{access := Access, flags := Flags})
+  when Rights =/= rw, Access =/= read orelse Flags band ?ERX_P9_O_TRUNC =/= 0 ->
+    {error, erofs};
 opened(Grant, Names, #{access := Access, flags := Flags, mode := Mode} = Open) ->
     Create = case Open of
                  #{create := true} -> [create];
@@ -1087,10 +1090,10 @@ set_open(Fd, {mode, _} = Change) ->
                 end).
 
 -spec sync(#file_descriptor{}) -> ok | {error, posix()}.
-sync(Fd) -> synced(Fd, 0).
+sync(Fd) -> synced(Fd, false).
 
 -spec datasync(#file_descriptor{}) -> ok | {error, posix()}.
-datasync(Fd) -> synced(Fd, 1).
+datasync(Fd) -> synced(Fd, true).
 
 synced(Fd, DataOnly) ->
     on_open(Fd, fun(#{grant := Grant, open := OpenNo}) ->

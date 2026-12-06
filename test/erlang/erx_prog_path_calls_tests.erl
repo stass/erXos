@@ -19,8 +19,8 @@
 -module(erx_prog_path_calls_tests).
 -include_lib("eunit/include/eunit.hrl").
 -include_lib("kernel/include/file.hrl").
+-include("generated/erx_abi.hrl").
 
--define(NOFID, 16#ffffffff).
 -define(AT_REMOVEDIR, 16#200).
 -define(CAP, 1000000).
 -define(REPLY_BOUND, 30000).
@@ -37,32 +37,19 @@ grant() ->
     unlink(pid(Grant)),
     Grant.
 
-call(Grant, Request) ->
-    Alias = alias([reply]),
-    to(Grant, {erx_9p, Alias, self(), Request}),
-    receive {erx_9p, Alias, Reply} -> Reply
-    after ?REPLY_BOUND -> erlang:error({no_reply, Request})
-    end.
-
-%% Walks fid 1 to the directory Names, runs Make on it and clunks it.
-in(Grant, Names, Make) ->
-    {ok, _} = call(Grant, {walk, ?NOFID, 1, Names}),
-    Answer = call(Grant, Make(1)),
-    ok = call(Grant, {clunk, 1}),
-    Answer.
+%% The record grant prim_file makes of a table entry's grant.
+remote({Owner, No}) -> {Owner, No, rw}.
 
 dir(Grant, Names, Name) ->
-    {ok, _} = in(Grant, Names, fun(Fid) -> {mkdir, Fid, Name, 8#755, 0} end).
+    ok = erx_file_remote:make_dir(remote(Grant), {parent, Names, Name}).
 
 file(Grant, Names, Name, Data) ->
-    {ok, _} = call(Grant, {walk, ?NOFID, 2, Names}),
-    {ok, _, _} = call(Grant, {lcreate, 2, Name, 2, 8#644, 0}),
-    Size = byte_size(Data),
-    {ok, Size, _} = call(Grant, {write, 2, 0, Data}),
-    ok = call(Grant, {clunk, 2}).
+    {ok, Fd} = erx_file_remote:open(remote(Grant), {parent, Names, Name}, [write, binary]),
+    ok = erx_file_remote:write(Fd, Data),
+    ok = erx_file_remote:close(Fd).
 
 link(Grant, Names, Name, Target) ->
-    {ok, _} = in(Grant, Names, fun(Fid) -> {symlink, Fid, Name, Target, 0} end).
+    ok = erx_file_remote:make_symlink(remote(Grant), {parent, Names, Name}, Target).
 
 entry(Point, Provider, Root, Rights) ->
     #{point => Point, provider => Provider, root => Root, rights => Rights}.
@@ -218,7 +205,7 @@ an_image_directory_lists_as_its_reader_does_test() ->
 change_mode_carries_the_sticky_bit_test() ->
     with_tables(fun(T) ->
                         [Program] = [P || #{point := [<<"data">>], provider := {grant, P, _}} <- T],
-                        Grant = {Program, <<"tmp">>, rw},
+                        Grant = remote(Program),
                         File = {target, [<<"sub">>, <<"f">>]},
                         ok = erx_file_remote:write_file_info(Grant, File,
                                                              #file_info{mode = 8#1750, atime = 0, mtime = 0}),
@@ -411,12 +398,10 @@ rename_onto_a_full_directory_is_enotempty_test() ->
                 end).
 
 %% The handler's runner: one process runs each call over the table it is handed from
-%% the working directory and answers the calling process on the call's slot, the fids
-%% it walked already ended, so it holds nothing while it waits for the next call; it
-%% ends at path_caller_end/1. A stat names its path in one request and walks no fid
-%% (design-files.md, Operands by names), so the chmod, which walks to the file and keeps
-%% the fid for its getattr and setattr, is the call that makes fids for the runner to
-%% end. A proxy in front of the program's grant tells the test each walk.
+%% the working directory and answers the calling process on the call's slot, every open
+%% it made already closed, so the owner holds nothing of it while it waits for the next
+%% call; it ends at path_caller_end/1. A proxy in front of the program's grant tells
+%% the test each open and who made it.
 path_call_answers_the_handler_on_its_slot_test() ->
     with_tables(fun([Release, #{provider := {grant, {_, No} = Program, Tree}} = Data | Rest]) ->
                         Test = self(),
@@ -433,25 +418,24 @@ path_call_answers_the_handler_on_its_slot_test() ->
                         Stat = Answer(7, {stat, <<"f">>, follow}, [<<"data">>]),
                         Changed = Answer(8, {chmod, <<"f">>, 8#600, follow}, [<<"data">>]),
                         Again = Answer(9, {stat, <<"/data/none">>, follow}, []),
-                        Walks = walks(),
-                        Released = [released(Program, Fid, 50) || {_, Fid} <- Walks],
+                        Opened = opened(),
+                        Held = opens_left(Program, 0, 50),
                         ok = erx_file_description:path_caller_end(Runner),
                         Down = receive {'DOWN', Monitor, _, _, Why} -> Why after ?REPLY_BOUND -> none end,
                         exit(Proxy, kill),
                         ?assertMatch({ok, #file_info{size = 3}}, Stat),
                         ?assertEqual(ok, Changed),
-                        ?assertNotEqual([], Walks),
-                        [?assertEqual({error, ebadf}, Gone) || Gone <- Released],
+                        ?assertEqual([], lists:usort(Opened) -- [Runner]),
+                        ?assertEqual(0, Held),
                         ?assertEqual({error, enoent}, Again),
                         ?assertEqual(shutdown, Down)
                 end).
 
-%% The runner owns every fid it walks, so the handler's end, which ends the runner
-%% linked to it, ends those fids too, while the server still withholds the call's
-%% answer. The call is a chmod, which walks to the file before its setattr, so its fid
-%% exists while the setattr is held; an operation by names walks none (design-files.md,
-%% Operands by names). A proxy in front of the program's grant tells the test each walk
-%% and its owner, and holds back the setattr.
+%% The runner makes every open of its calls, so the handler's end, which ends the
+%% runner linked to it, ends those opens too, while the server still withholds the
+%% call's answer. The call is a chmod, a setattr on the file's place. A proxy in front
+%% of the program's grant tells the test each open and who made it, and holds back the
+%% setattr.
 a_handlers_end_releases_its_path_calls_fids_test() ->
     with_tables(fun([Release, #{provider := {grant, {_, No} = Program, Tree}} = Data | Rest]) ->
                         Test = self(),
@@ -464,60 +448,50 @@ a_handlers_end_releases_its_path_calls_fids_test() ->
                                                 receive stop -> ok end
                                         end),
                         Runner = receive {runner, R} -> R after ?REPLY_BOUND -> none end,
-                        Walks = withheld_walks(),
+                        Opened = withheld_opens(),
                         Monitor = monitor(process, Runner),
                         exit(Handler, kill),
                         Down = receive {'DOWN', Monitor, _, _, Why} -> Why after ?DOWN_BOUND -> none end,
                         exit(Proxy, kill),
-                        ?assertNotEqual([], Walks),
-                        ?assertEqual([Runner], lists:usort([Owner || {Owner, _} <- Walks])),
+                        ?assertEqual([], lists:usort(Opened) -- [Runner]),
                         ?assertEqual(killed, Down),
-                        [?assertEqual({error, ebadf}, released(Program, Fid, 50)) || {_, Fid} <- Walks]
+                        ?assertEqual(0, opens_left(Program, 0, 50))
                 end).
 
--define(PROBE, 999999).
-
-%% Takes frames as a grant's owner does, {GrantNo, Frame}, and forwards to Grant every
-%% request but those of the operation Held, which it holds back
-%% (none holds back nothing, as no request is a none), telling Test each walk's owner and
-%% new fid, and each request held.
-withholding(Grant, Test, Held) ->
+%% Takes records as an owner of the caller's own domain does and forwards to Owner
+%% every one but those of the operation Held, which it holds back (none holds back
+%% nothing, as no record is a none), telling Test the caller of each open and each
+%% record held.
+withholding({Owner, _No} = Grant, Test, Held) ->
     receive
-        {_No, {erx_9p, _, _, Request}} when element(1, Request) =:= Held ->
+        ?ERX_FILE_MSG_RECORD(_, Record) when element(1, Record) =:= Held ->
             Test ! withheld;
-        {_No, {erx_9p, _, Owner, {walk, _, Fid, _}} = Frame} ->
-            Test ! {walked, Owner, Fid},
-            to(Grant, Frame);
-        {_No, Frame} ->
-            to(Grant, Frame)
+        ?ERX_FILE_MSG_RECORD(Caller, Record) = Message ->
+            [Test ! {opened, Caller} || element(1, Record) =:= open],
+            Owner ! Message
     end,
     withholding(Grant, Test, Held).
 
-%% The walks the proxy has told of so far.
-walks() ->
-    receive {walked, Owner, Fid} -> [{Owner, Fid} | walks()] after 0 -> [] end.
+%% The callers of the opens the proxy has told of so far.
+opened() ->
+    receive {opened, Caller} -> [Caller | opened()] after 0 -> [] end.
 
-%% The walks the proxy told of before it held back the setattr.
-withheld_walks() ->
+%% The callers of the opens the proxy told of before it held back the setattr.
+withheld_opens() ->
     receive
-        {walked, Owner, Fid} -> [{Owner, Fid} | withheld_walks()];
+        {opened, Caller} -> [Caller | withheld_opens()];
         withheld -> []
     after ?REPLY_BOUND -> erlang:error(no_setattr)
     end.
 
-%% A clone of Fid, made and clunked again while Fid lives, Tries times at most, until
-%% the grant answers that Fid is gone: the grant ends a fid when it handles its owner's
-%% DOWN, which may reach it after the test's.
-released(_Grant, _Fid, 0) ->
-    still_held;
-released(Grant, Fid, Tries) ->
-    case call(Grant, {walk, Fid, ?PROBE, []}) of
-        {ok, _} ->
-            ok = call(Grant, {clunk, ?PROBE}),
-            timer:sleep(20),
-            released(Grant, Fid, Tries - 1);
-        Answer ->
-            Answer
+%% The opens the grant's owner holds, asked Tries times at most until it holds Count:
+%% the owner ends an open at its opener's DOWN, which may reach it after the test's.
+opens_left({Owner, _}, _Count, 0) ->
+    maps:get(opens, erx_fs:info(Owner));
+opens_left({Owner, _} = Grant, Count, Tries) ->
+    case erx_fs:info(Owner) of
+        #{opens := Count} -> Count;
+        #{} -> timer:sleep(20), opens_left(Grant, Count, Tries - 1)
     end.
 
 %% Grants ----------------------------------------------------------------
@@ -528,6 +502,3 @@ started({ok, Owner, Handle}) ->
 
 pid({Owner, _No}) -> Owner.
 
-%% A frame sent to a grant, as a client of the owner's own domain sends it.
-to({Owner, No}, Frame) ->
-    Owner ! {No, Frame}.

@@ -455,7 +455,11 @@ class ErxFsTest < Minitest::Test
     Fault.new(name: 'a grant taken back that drops the frames of its live client', file: SERVER,
               from: '            send_all(erx_fs_grant:refused(Frame, Domain, eio), Domain, Owner);',
               to: '            Owner;',
-              caught_by: 'a_revoke_answers_its_grants_records_eio_test')
+              caught_by: 'a_revoke_answers_its_grants_records_eio_test'),
+    Fault.new(name: "a pending tree that holds its own domain's records past file_records", file: SERVER,
+              from: '  when Own >= ?ERX_FILE_RECORDS ->',
+              to: '  when Own >= 2 * ?ERX_FILE_RECORDS ->',
+              caught_by: 'a_pending_tree_holds_file_records_of_its_own_domain_test')
   ].freeze
 
   def test_the_cases_pass

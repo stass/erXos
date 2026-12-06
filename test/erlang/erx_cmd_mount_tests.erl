@@ -180,9 +180,9 @@ points() -> [Point || #{point := Point} <- table()].
 reach(Path) ->
     Names = [Name || Name <- binary:split(Path, <<"/">>, [global]), Name =/= <<>>],
     Holders = [{length(Point), Entry} || #{point := Point} = Entry <- table(), lists:prefix(Point, Names)],
-    [{Length, #{provider := {grant, Pid, Tree}, root := Root, rights := Rights}} | _] =
+    [{Length, #{provider := {grant, {Owner, No}, _Tree}, root := Root, rights := Rights}} | _] =
         lists:reverse(lists:keysort(1, Holders)),
-    {{Pid, Tree, Rights}, {target, Root ++ lists:nthtail(Length, Names)}}.
+    {{Owner, No, Rights}, {target, Root ++ lists:nthtail(Length, Names)}}.
 
 read_at(Path) ->
     {Grant, Where} = reach(Path),

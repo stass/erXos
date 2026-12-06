@@ -14,9 +14,9 @@
 erx_mounts() ->
     persistent_term:get(erx_ns, [#{point => [], provider => release, root => [], rights => ro}]).
 
-erx_walk(#{provider := {grant, Pid, Tree}, rights := Rights}, Names) ->
+erx_walk(#{provider := {grant, {Owner, No}, _Tree}, rights := Rights}, Names) ->
     case persistent_term:get(erx_ns_prim_stub_walk, false) of
-        true -> erx_file_remote:walk({Pid, Tree, Rights}, Names);
+        true -> erx_file_remote:walk({Owner, No, Rights}, Names);
         false -> {[directory || _ <- Names], ok}
     end;
 erx_walk(_Entry, Names) ->
