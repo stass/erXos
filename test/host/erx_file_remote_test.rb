@@ -26,6 +26,7 @@ class ErxFileRemoteTest < Minitest::Test
   Erx::Generated.ensure(root: ROOT)
   SOURCES = { 'erx_file_remote' => 'otp/erts/preloaded/src/erx_file_remote.erl',
               'erx_9p_grammar' => 'build/gen/otp/erts/preloaded/src/erx_9p_grammar.erl',
+              'erx_file_grammar' => 'build/gen/otp/erts/preloaded/src/erx_file_grammar.erl',
               'erx_path' => 'otp/erts/preloaded/src/erx_path.erl',
               'erx_facets' => 'otp/erts/preloaded/src/erx_facets.erl',
               'erx_verity' => 'otp/erts/preloaded/src/erx_verity.erl',

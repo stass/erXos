@@ -1,60 +1,56 @@
 %% Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
 %% SPDX-License-Identifier: BSD-2-Clause
 
-%% prim_file's operations on a path below a file server's grant (design-files.md, Erlang
-%% clients). erx_path resolves the path in prim_file, and this module is its executor on
-%% a grant: it performs the walks and link reads the resolver asks for (walk/2 and
-%% link_text/2), and runs an operation at the resolver's last action, which names the
-%% names to walk from the tree's root, the entry's root names first: a target, {target,
-%% Names}, or a directory and its last name, {parent, Names, Name}. The grant is {Pid,
-%% Tree, Rights} as the path's entry holds it, so a read-only bind of a writable grant
-%% arrives read-only, and a request that writes is refused with erofs here, before
-%% anything is sent. This module never reads a path's text.
+%% prim_file's operations on a path below a tree's grant, as file records to the tree's
+%% one owner (docs/design-file-requests.md, The file record and Crossings). erx_path
+%% resolves the path in prim_file, and this module is its executor on a grant: it runs
+%% an operation at the resolver's last action, which names the names to walk from the
+%% grant's root, the entry's root names first: a target, {target, Names}, or a
+%% directory and its last name, {parent, Names, Name}. The grant is {Owner, No, Rights}:
+%% the owner's pid, the number it gave the grant, and the rights of the path's entry,
+%% so a read-only bind of a writable grant arrives read-only, and an operation that
+%% writes through it walks first and answers erofs, sending nothing that writes. This
+%% module never reads a path's text.
 %%
-%% Each operation names its paths from NOFID, the grant's root (design-files.md, Version
-%% and attach); it sends no attach and so has no root fid to clunk. One whose request
-%% the grammar marks named (a stat, a mkdir, an unlink, a rename) sends that one request
-%% with each path as {NOFID, Names}, and holds no fid (design-files.md, Operands by
-%% names); the grant runs it only if every walk passed all its names. One that opens
-%% walks into new fids of its own, acts on the fids the walks reached and clunks every
-%% fid it made, all sent together; a request names only a walk's new fid, which exists
-%% only if the walk passed every name, so after a walk that stops early the request
-%% fails with ebadf and changes nothing. Either way the operation then
-%% answers {resume, Which, Reply}, the walk's reply for the Which'th of its paths, as it
-%% does when the walk ends on a link it follows, or a parent's walk on a name that is not
-%% a directory;
-%% prim_file calls that path's resumption with the reply, and the resolver answers the
-%% walk's error or follows the link. Every fid is drawn from prim_file:erx_fid/0 and
-%% owned by the calling process, so the grant clunks it if the process ends first.
+%% Each operation is one record on a place, the grant's root and at most file_names_max
+%% names walked from it; a path of more names is reached a chunk at a time through opens
+%% with no access, closed once the operation has its answer. The owner walks the names
+%% and runs the operation in one step; when the walk meets a link short of its last
+%% name, or a last link the operation follows, nothing runs and the reply says how many
+%% names were walked, {walked, Field, Count, link}. The operation then answers {resume,
+%% Which, Reply}, Which naming the operation's path the field walks (1 for place, 2 for
+%% to) and Reply that path's walk as erx_path reads one, Count directories and the link;
+%% prim_file calls that path's resumption with it, and the resolver reads the link and
+%% goes on (docs/design-file-requests.md, One resolver). An open file is an open the
+%% owner numbered; nothing else a record makes outlives its operation.
 %%
-%% The answers are stock prim_file's on a Unix host whose path resolution is FreeBSD's,
+%% A record to an owner of the caller's own domain goes to the owner bare, tagged with a
+%% reference the caller makes, and its reply comes back bare; a record to an owner of
+%% another domain goes through the domain's sender, erx_file_sender, which tags it with
+%% an entry of its pools and answers ?ERX_FILE_MSG_ANSWER (Crossings). Each reply is held
+%% to its record by the generated grammar, erx_file_grammar:decode_reply/2, once: here
+%% for the own domain's, by the sender for another's. A reply of any other shape answers
+%% eio and raises nothing in the caller, which may be the code server. An owner's end,
+%% or the sender's, answers eio.
+%%
+%% The answers are stock prim_file's on a UNIX host whose path resolution is FreeBSD's,
 %% by design-files.md's error steps, and the results have the shapes prim_file's NIF
 %% returns for a local path (a #file_info{} with POSIX times, raw names), so prim_file
 %% converts both alike.
 %%
 %% An open file is OTP's #file_descriptor{} with this module as its module, so file
-%% dispatches its operations here. Its data holds the grant, the fid it owns, the
+%% dispatches its operations here. Its data holds the grant, the open's number, the
 %% opening process, which alone may use it, and an atomics array holding the offset and
-%% whether the file is closed. Each read or write is one request of at most 64 KiB, a
+%% whether the file is closed. Each read or write is one record of at most 64 KiB, a
 %% read's below the file's size sent in windows that wait once (reads/5), and a write's
 %% reply sets the offset by the rule of design-files.md's Open files and offsets
 %% (offset_after/4).
 %%
-%% Every request passes exchange/2, or send/2, its send half for one request, which
-%% makes the client's two refusals and no other check of the protocol: a walk that
-%% names ".", ".." or an empty name is refused, so no walk this client sends carries
-%% one, and nothing that writes through rights other than rw is sent. A request whose
-%% message passes files_max_frame_min, the frame every grant's domain takes, is refused
-%% einval too, a limit of the transport (posted/2). The grant's funnel checks every request
-%% against the generated protocol grammar, erx_9p_grammar, and refuses a malformed one
-%% einval; the grammar holds each reply to its request. A server's reply is untrusted:
-%% a reply of any other shape answers eio and raises nothing in the caller, which may be the code server. A server of another
-%% domain's reply arrives in the envelope of edit 16, {erx_origin, D, {erx_9p, Alias,
-%% Reply}}, and is taken as a bare one is, whatever D, as gen takes a call's reply (edit
-%% 58): each request has an alias of its own, handed only to the server, and an alias
-%% cannot be guessed (edit 17), so whoever answers at it answers for the server.
+%% The EROFS file mount's fids (open_fid/2, which erx_ns keeps and erx_verity reads
+%% through exchange/2) still speak 9P2000.L's terms to the grant's process; that part is
+%% at the end of this module.
 %%
-%% This module and the grammar are preloaded and call only BIFs and preloaded modules
+%% This module and the grammars are preloaded and call only BIFs and preloaded modules
 %% (T6 of design-tmp.md), which test/host/erx_file_remote_test.rb checks with xref.
 %%
 %% A listing's entries for the mount points below a directory are its caller's to add
@@ -62,40 +58,38 @@
 
 -module(erx_file_remote).
 
-%% erx_path's callbacks on a grant, and how prim_file reads a walk's reply; refused/2 and
-%% walk_reply/2 for the fuzz target (test/erlang/erx_file_remote_fuzz.erl), and sent/2,
-%% the exchange with a server, for it and for test/erlang/erx_file_remote_tests.erl.
--export([walk/2, link_text/2, passed/2, refused/2, walk_reply/2, sent/2]).
+%% erx_path's callbacks on a grant, and how prim_file reads a walk's reply.
+-export([walk/2, link_text/2, passed/2]).
+%% How a reply is read, for the fuzz target (test/erlang/erx_file_remote_fuzz.erl):
+%% held to its record, and a stopped walk as the resolver's resumption.
+-export([checked/2, resumed/2]).
 %% Whether a file's mode has an execute bit: the file's half of the X_OK rule.
 -export([executable/1, runs/2]).
-%% The exchange every request passes, for erx_win, which holds a window's fids itself,
-%% and its two halves, for a draw connection that holds a program's reads of kbd and
-%% mouse while it serves others (docs/design-display.md, Erlang clients): send/2 sends
-%% one request and answers its id at once, send_flush/2 sends a flush of the request an
-%% id names, and take/2 tells whether a message the caller received answers an id.
--export([exchange/2, send/2, send_flush/2, take/2]).
--export_type([request_id/0, grant/0]).
 -export([read_file_info/3, read_link/2, list_dir/2, write_file_info/3, set_attr/4, make_dir/2, make_dir/3,
          del_dir/2, delete/2, rename/3, make_link/3, make_symlink/3]).
--export([open/3, open_flags/4, open_fid/2, read_file/2, set_cwd/2, identity/2, statfs/2, readdir/3]).
+-export([open/3, open_flags/4, read_file/2, set_cwd/2, identity/2, statfs/2, readdir/3]).
 %% An open file's operations, which file dispatches to by its descriptor's module.
 -export([close/1, read/2, read_line/1, pread/2, pread/3, write/2, pwrite/2, pwrite/3,
          position/2, truncate/1, set_open/2, sync/1, datasync/1, advise/4, allocate/3,
          read_handle_info/2, copy/3, sendfile/8, ipread_s32bu_p32bu/3]).
 %% FreeBSD's seek rule, which every open file of erXos's own backends follows.
 -export([seek_to/2]).
+%% The EROFS file mount's 9P2000.L fids, and the exchange erx_ns and erx_verity send
+%% them by; sent/2 for the fuzz target and the tests.
+-export([open_fid/2, exchange/2, sent/2, refused/2, walk_reply/2]).
 
 -include("file.hrl").
 -include("generated/erx_abi.hrl").
 
-%% A grant as a client holds it: where it is, its tree's owner and its number among the
-%% owner's rows, with its tree and its rights.
--type grant() :: {{pid(), pos_integer()}, Tree :: binary(), Rights :: erx_abi_enums:files_rights()}.
+-type grant() :: {Owner :: pid(), No :: pos_integer(), Rights :: erx_abi_enums:files_rights()}.
+%% The 9P2000.L grant of the EROFS file mount: where it is, its tree's owner and its
+%% number among the owner's rows, with its tree and its rights.
+-type p9_grant() :: {{pid(), pos_integer()}, Tree :: binary(), Rights :: erx_abi_enums:files_rights()}.
 %% Where the resolver's last action lies on the grant, as names from the tree's root.
 -type where() :: {target, [binary()]} | {parent, [binary()], Name :: binary()}.
 %% erx_path's reply of a walk: the kind of each name passed, and how it ended.
 -type reply() :: {[directory | link | other], ok | {error, posix()}}.
-%% The walk of one of an operation's paths did not pass as its mode asks.
+%% The walk of one of an operation's paths stopped at a link.
 -type resume() :: {resume, 1 | 2, reply()}.
 %% A path as prim_file encodes it for its NIF, NUL-terminated: a symbolic link's target.
 -type path() :: binary().
@@ -103,15 +97,13 @@
 %% How a walk's last name must be for the operation to stand: anything (nofollow), not a
 %% link, which the operation follows (follow), or a directory, a parent's (directory).
 -type mode() :: follow | nofollow | directory.
-%% A request sent and not yet answered: the alias its reply comes to, the request the
-%% grammar holds that reply to, and a monitor of the grant's process, which the
-%% requests of one exchange share.
 -record(request_id, {alias :: reference(), request :: tuple(), monitor :: reference()}).
--opaque request_id() :: #request_id{}.
 
-%% A reply at a request's alias: bare from a server of this domain, or in one envelope
-%% from a server of another, whatever its domain. Every take matches these two, and the
-%% grant's end at the request's monitor.
+%% A record's tag as this module builds it: the sender sets its own, and a record to an
+%% owner of the own domain takes a reference in its place (put/2).
+-define(TAG, {work, 0, 0}).
+%% A 9P reply at a request's alias: bare from a server of this domain, or in one
+%% envelope from a server of another, whatever its domain.
 -define(DOWN(Monitor), {'DOWN', Monitor, process, _, _}).
 -define(BARE(Alias, Reply), {erx_9p, Alias, Reply}).
 %% erx-seed: file-remote-envelope-alias
@@ -119,16 +111,10 @@
 
 %% The domain's umask, which a host's kernel would take off stock's modes.
 -define(UMASK, 8#022).
-%% The mode bits a record's mode carries to a server, FreeBSD's ALLPERMS: the set-id and
+%% The mode bits a record's mode carries to an owner, FreeBSD's ALLPERMS: the set-id and
 %% sticky bits and the three triplets, the range a program's chmod has.
 -define(ALLPERMS, 8#7777).
--define(INFO_MASK, (?ERX_P9_GETATTR_MASK_MODE bor ?ERX_P9_GETATTR_MASK_NLINK
-                    bor ?ERX_P9_GETATTR_MASK_UID bor ?ERX_P9_GETATTR_MASK_GID
-                    bor ?ERX_P9_GETATTR_MASK_RDEV bor ?ERX_P9_GETATTR_MASK_ATIME
-                    bor ?ERX_P9_GETATTR_MASK_MTIME bor ?ERX_P9_GETATTR_MASK_CTIME
-                    bor ?ERX_P9_GETATTR_MASK_INO bor ?ERX_P9_GETATTR_MASK_SIZE
-                    bor ?ERX_P9_GETATTR_MASK_BLOCKS bor ?ERX_P9_GETATTR_MASK_DATA_VERSION)).
-%% The most entries a listing takes before it answers eio, so a server that never ends a
+%% The most entries a listing takes before it answers eio, so an owner that never ends a
 %% listing cannot fill the caller's heap.
 -define(LISTING_MAX, 1048576).
 %% An open file's cells: its offset, and 1 once it is closed.
@@ -141,85 +127,94 @@
 %% The most bytes one read answers, 4 KiB short of 2 GiB: a larger count reads short, as a
 %% read may, and the caller reads on.
 -define(READ_MAX, 16#7ffff000).
-%% The most reads of one call in flight at once: a quarter of the 16 requests a files or
-%% media grant holds in flight (abi/services/files.txt), so a call leaves the rest to the
-%% domain's other callers (design-files.md, Open files and offsets).
+%% The most reads of one call in flight at once: a quarter of the file_records work
+%% entries a domain holds at an owner, so a call leaves the rest to the domain's other
+%% callers (design-files.md, Open files and offsets).
 -define(READ_WINDOW, 4).
+%% The most bytes one read, write or readdir record moves: the data slot's.
+-define(UNIT, ?ERX_PROG_DATA_SLOT_BYTES).
 %% What read_file asks for at a time of a file whose size is 0, as stock's NIF does.
 -define(END_PIECE, 16384).
+%% A directory entry's d_type for a directory and a link (FreeBSD's sys/dirent.h).
+-define(DT_DIR, 4).
+-define(DT_LNK, 10).
 
 %% Reading -----------------------------------------------------------------
 
-%% read_file_info (Follow true) and read_link_info: the #file_info{} of a stat, its times
-%% POSIX seconds, for prim_file to convert. A link's own record carries no access, which
-%% prim_file takes from the file the link leads to, as stock's access(2) follows links.
+%% read_file_info (Follow true) and read_link_info: the #file_info{} of a getattr, its
+%% times POSIX seconds, for prim_file to convert. A getattr answers for a last link
+%% itself, so under Follow a link there is the resolver's to follow. A link's own record
+%% carries no access, which prim_file takes from the file the link leads to, as stock's
+%% access(2) follows links.
 -spec read_file_info(grant(), where(), boolean()) -> #file_info{} | {error, posix()} | resume().
 read_file_info(Grant, {target, Names}, Follow) ->
-    Mode = case Follow of
-               true -> follow;
-               false -> nofollow
-           end,
-    case act(Grant, [{Names, Mode}], fun stat/1) of
-        {ok, Attr} -> followed_info(file_info(Grant, Attr), Mode);
+    case attr(Grant, Names, last_mode(not Follow)) of
+        {ok, Attr} -> file_info(Grant, Attr);
         Other -> Other
     end.
 
-%% A walk that followed every link ends on a file that is not one; a server that says
-%% otherwise answers eio, so prim_file never meets a link it would follow again.
-followed_info(#file_info{type = symlink}, follow) -> {error, eio};
-followed_info(Info, _) -> Info.
-
-%% The statfs of the tree a path reaches, its last link followed: 9P2000.L's fields as a
-%% map, `type` to `namelen`, of which `mount` prints the type (design-files.md, Building,
-%% binding and mounting). It writes nothing, so a grant of any rights may ask it.
+%% The statfs of the tree a path reaches, its last link followed: the record's fields as
+%% a map, `type` to `namelen`, of which `mount` prints the type (design-files.md,
+%% Building, binding and mounting). It writes nothing, so a grant of any rights may ask it.
 -spec statfs(grant(), where()) -> {ok, #{atom() => non_neg_integer()}} | {error, posix()} | resume().
 statfs(Grant, {target, Names}) ->
-    act(Grant, [{Names, follow}], fun([Fid]) -> {statfs, Fid} end).
+    at(Grant, [Names], fun([Place]) -> one(Grant, {statfs, ?TAG, Place}) end).
 
 %% A link's text. A path written with a trailing "/" reaches a directory, which is not a
-%% link, and the server answers einval, as readlink answers for any file not a link.
+%% link, and the owner answers einval, as readlink answers for any file not a link.
 -spec read_link(grant(), where()) -> {ok, binary()} | {error, posix()} | resume().
 read_link(Grant, {target, Names}) ->
-    act(Grant, [{Names, nofollow}], fun([Fid]) -> {readlink, Fid} end).
+    at(Grant, [Names], fun([Place]) -> one(Grant, {readlink, ?TAG, Place}) end).
 
-%% The names of a directory's entries, "." and ".." left out, as raw names.
+%% The names of a directory's entries, "." and ".." left out, as raw names: the
+%% directory opened to read, a page at a time, and closed.
 -spec list_dir(grant(), where()) -> {ok, [binary()]} | {error, posix()} | resume().
 list_dir(Grant, {target, Names}) ->
-    session(Grant, [{Names, follow}], fun([Fid]) -> [{lopen, Fid, 0}] end,
-            fun([Fid], [{ok, _Qid, Iounit}]) -> listing(Grant, Fid, unit(Iounit), 0, 0, []);
-               (_, [{error, _} = Error]) -> Error
-            end).
+    at(Grant, [Names],
+       fun([Place]) ->
+               case one(Grant, {open, ?TAG, Place, read, [directory], 0}) of
+                   {ok, N} ->
+                       Listing = listing(Grant, N, 0, 0, []),
+                       _ = one(Grant, {close, ?TAG, N}),
+                       Listing;
+                   Other ->
+                       Other
+               end
+       end).
 
 %% A native program's page of an open directory (design-programs.md, Listing a directory):
-%% one readdir of its fid from Offset, of at most Count bytes and the open's unit, the
-%% entries as the server gave them, which its caller reads as untrusted. The open's own
-%% offset is its caller's to move. An open whose unit is below one entry of the largest
-%% shape, 24 bytes and a 255-byte name, answers eio, as its empty page would read as
-%% the directory's end.
+%% one readdir of its open from Offset, of at most Count bytes, the entries as the owner
+%% gave them, each {Qid, Offset, Type, Name} with a qid made of its type and inode, which
+%% its caller reads as untrusted. The open's own offset is its caller's to move.
 -spec readdir(#file_descriptor{}, non_neg_integer(), pos_integer()) ->
           {ok, [{{byte(), non_neg_integer(), non_neg_integer()}, non_neg_integer(), byte(), binary()}]}
           | {error, posix()}.
 readdir(Fd, Offset, Count) ->
-    on_open(Fd, fun(#{unit := Unit}) when Unit < ?ERX_P9_DIRENT_FIXED + ?ERX_NAME_MAX ->
-                        {error, eio};
-                   (#{grant := Grant, fid := Fid, unit := Unit}) ->
-                        [Reply] = exchange(Grant, [{readdir, Fid, Offset, min(Count, Unit)}]),
-                        Reply
+    on_open(Fd, fun(#{grant := Grant, open := N}) ->
+                        case one(Grant, {readdir, ?TAG, N, Offset, min(Count, ?UNIT)}) of
+                            {ok, Entries} -> {ok, [{{qid_type(Type), 0, Ino}, Next, Type, Name}
+                                                   || {Ino, Next, Type, Name} <- Entries]};
+                            Error -> Error
+                        end
                 end).
 
-%% A page at a time, each of the open's Unit bytes and from the offset the last entry of
-%% the one before gave, until an empty page (design-files.md, Open files and offsets).
-listing(_, _, _, _, Taken, _) when Taken > ?LISTING_MAX ->
+qid_type(?DT_DIR) -> ?ERX_P9_QTDIR;
+qid_type(?DT_LNK) -> ?ERX_P9_QTSYMLINK;
+qid_type(_) -> 0.
+
+%% A page at a time, each of a unit and from the offset the last entry of the one before
+%% gave, until an empty page (design-files.md, Open files and offsets).
+listing(_, _, _, Taken, _) when Taken > ?LISTING_MAX ->
     {error, eio};
-listing(Grant, Fid, Unit, Offset, Taken, Pages) ->
-    case exchange(Grant, [{readdir, Fid, Offset, Unit}]) of
-        [{ok, []}] ->
+listing(Grant, N, Offset, Taken, Pages) ->
+    case one(Grant, {readdir, ?TAG, N, Offset, ?UNIT}) of
+        {ok, []} ->
             {ok, [Name || Page <- lists:reverse(Pages, []), Name <- Page]};
-        [{ok, Entries}] ->
+        {ok, Entries} ->
             {_, Next, _, _} = last(Entries),
             Page = [Name || {_, _, _, Name} <- Entries, Name =/= <<".">>, Name =/= <<"..">>],
-            listing(Grant, Fid, Unit, Next, Taken + length(Entries), [Page | Pages]);
-        [{error, _} = Error] ->
+            listing(Grant, N, Next, Taken + length(Entries), [Page | Pages]);
+        Error ->
             Error
     end.
 
@@ -232,14 +227,16 @@ listing(Grant, Fid, Unit, Offset, Taken, Pages) ->
 %% on this entry answers erofs.
 -spec write_file_info(grant(), where(), #file_info{}) -> ok | {error, posix()} | resume().
 write_file_info(Grant, {target, Names}, Info) ->
-    Walk = [{Names, follow}],
     case {writable(Grant), set_attrs(Info)} of
         {_, {error, _} = Error} ->
             Error;
         {false, _} ->
-            on_ok(ok_of(act(Grant, Walk, fun stat/1)), {error, erofs});
+            on_ok(ok_of(attr(Grant, Names, follow)), {error, erofs});
         {true, {ok, Steps}} ->
-            session(Grant, Walk, fun(_) -> [] end, fun([Fid], []) -> set_each(Grant, Fid, Steps) end)
+            case attr(Grant, Names, follow) of
+                {ok, _} -> at(Grant, [Names], fun([Place]) -> set_each(Grant, Place, Steps) end);
+                Other -> Other
+            end
     end.
 
 %% A native program's chmod or truncate of a path: Change, {mode, Mode} or {size, Size},
@@ -249,42 +246,35 @@ write_file_info(Grant, {target, Names}, Info) ->
 %% grant that takes no write erofs.
 -spec set_attr(grant(), where(), follow | nofollow, change()) -> ok | {error, posix()} | resume().
 set_attr(Grant, {target, Names}, Link, Change) ->
-    session(Grant, [{Names, Link}], fun(Fids) -> [stat(Fids)] end,
-            fun([Fid], [Stat]) ->
-                    case {Stat, Change, writable(Grant)} of
-                        {{error, _} = Error, _, _} -> Error;
-                        {{ok, #{mode := Mode}}, {size, _}, _} when Mode band ?ERX_P9_S_IFMT =:= ?ERX_P9_S_IFDIR ->
-                            {error, eisdir};
-                        {_, _, false} -> {error, erofs};
-                        {_, _, true} -> set_on(Grant, Fid, Change)
-                    end
-            end).
+    case {attr(Grant, Names, Link), Change, writable(Grant)} of
+        {{ok, #{mode := Mode}}, {size, _}, _} when Mode band ?ERX_P9_S_IFMT =:= ?ERX_P9_S_IFDIR ->
+            {error, eisdir};
+        {{ok, _}, _, false} -> {error, erofs};
+        {{ok, _}, _, true} -> at(Grant, [Names], fun([Place]) -> set_on(Grant, Place, Change) end);
+        {Other, _, _} -> Other
+    end.
 
 -type change() :: {mode, 0..8#7777} | {size, 0..?ERX_OFF_MAX}.
 
-set_on(Grant, Fid, Change) ->
-    [Reply] = exchange(Grant, [{setattr, Fid, change_attr(Change)}]),
-    Reply.
-
-change_attr({mode, Mode}) -> (unset())#{valid := ?ERX_P9_SETATTR_VALID_MODE, mode := Mode};
-change_attr({size, Size}) -> (unset())#{valid := ?ERX_P9_SETATTR_VALID_SIZE, size := Size}.
+set_on(Grant, Place, {mode, Mode}) -> one(Grant, {setattr, ?TAG, Place, #{mode => Mode}});
+set_on(Grant, Place, {size, Size}) -> one(Grant, {setattr, ?TAG, Place, #{size => Size}}).
 
 set_each(_, _, []) ->
     ok;
-set_each(Grant, Fid, [Attr | Steps]) ->
-    case exchange(Grant, [{setattr, Fid, Attr}]) of
-        [ok] -> set_each(Grant, Fid, Steps);
-        [{error, enotsup}] -> set_each(Grant, Fid, Steps);
-        [{error, _} = Error] -> Error
+set_each(Grant, Place, [Set | Steps]) ->
+    case one(Grant, {setattr, ?TAG, Place, Set}) of
+        ok -> set_each(Grant, Place, Steps);
+        {error, enotsup} -> set_each(Grant, Place, Steps);
+        Other -> Other
     end.
 
-%% The setattr attributes of each step a record asks for, or why it cannot be sent: a
-%% field of the wrong type is badarg, as stock's NIF refuses it, and an id or time out of
-%% the protocol's range einval.
+%% The setattr fields of each step a record asks for, or why it cannot be sent: a field
+%% of the wrong type is badarg, as stock's NIF refuses it, and an id or time out of the
+%% record's range einval.
 set_attrs(#file_info{uid = Uid, gid = Gid, mode = Mode, atime = ATime, mtime = MTime}) ->
     Steps = [owner_attr(Uid, Gid), mode_attr(Mode), times_attr(ATime, MTime)],
     case [Why || {error, Why} <- Steps] of
-        [] -> {ok, [Attr || {set, Attr} <- Steps]};
+        [] -> {ok, [Set || {set, Set} <- Steps]};
         [Why | _] -> {error, Why}
     end;
 set_attrs(_) ->
@@ -292,17 +282,16 @@ set_attrs(_) ->
 
 %% An id of -1 or undefined is left as it is, as chown's -1 leaves it.
 owner_attr(Uid, Gid) ->
-    case {owner_id(Uid, ?ERX_P9_SETATTR_VALID_UID), owner_id(Gid, ?ERX_P9_SETATTR_VALID_GID)} of
+    case {owner_id(uid, Uid), owner_id(gid, Gid)} of
         {{error, _} = Error, _} -> Error;
         {_, {error, _} = Error} -> Error;
-        {{ok, 0, _}, {ok, 0, _}} -> none;
-        {{ok, UidBit, UidValue}, {ok, GidBit, GidValue}} ->
-            {set, (unset())#{valid := UidBit bor GidBit, uid := UidValue, gid := GidValue}}
+        {#{} = U, #{} = G} when map_size(U) + map_size(G) =:= 0 -> none;
+        {#{} = U, #{} = G} -> {set, maps:merge(U, G)}
     end.
 
-owner_id(Id, _) when Id =:= undefined; Id =:= -1 -> {ok, 0, 0};
-owner_id(Id, Bit) when is_integer(Id), Id >= 0, Id =< 16#fffffffe -> {ok, Bit, Id};
-owner_id(Id, _) when is_integer(Id) -> {error, einval};
+owner_id(_, Id) when Id =:= undefined; Id =:= -1 -> #{};
+owner_id(Field, Id) when is_integer(Id), Id >= 0, Id =< 16#fffffffe -> #{Field => Id};
+owner_id(_, Id) when is_integer(Id) -> {error, einval};
 owner_id(_, _) -> {error, badarg}.
 
 %% Masked to ALLPERMS, as a program's chmod is: a record read back carries its type bits,
@@ -314,25 +303,17 @@ owner_id(_, _) -> {error, badarg}.
 mode_attr(undefined) ->
     none;
 mode_attr(Mode) when is_integer(Mode) ->
-    {set, (unset())#{valid := ?ERX_P9_SETATTR_VALID_MODE, mode := Mode band ?ALLPERMS}};
+    {set, #{mode => Mode band ?ALLPERMS}};
 mode_attr(_) ->
     {error, badarg}.
 
 times_attr(ATime, MTime) when is_integer(ATime), is_integer(MTime) ->
     case is_u64(ATime) andalso is_u64(MTime) of
-        true ->
-            {set, (unset())#{valid := ?ERX_P9_SETATTR_VALID_ATIME bor ?ERX_P9_SETATTR_VALID_ATIME_SET
-                                 bor ?ERX_P9_SETATTR_VALID_MTIME bor ?ERX_P9_SETATTR_VALID_MTIME_SET,
-                             atime_sec := ATime, mtime_sec := MTime}};
-        false ->
-            {error, einval}
+        true -> {set, #{atime => {ATime, 0}, mtime => {MTime, 0}}};
+        false -> {error, einval}
     end;
 times_attr(_, _) ->
     {error, badarg}.
-
-unset() ->
-    #{valid => 0, mode => 0, uid => 0, gid => 0, size => 0,
-      atime_sec => 0, atime_nsec => 0, mtime_sec => 0, mtime_nsec => 0}.
 
 -spec make_dir(grant(), where()) -> ok | {error, posix()} | resume().
 make_dir(Grant, Where) ->
@@ -341,7 +322,7 @@ make_dir(Grant, Where) ->
 %% A directory made with Mode, which a native program's mkdir gives less its umask.
 -spec make_dir(grant(), where(), 0..8#7777) -> ok | {error, posix()} | resume().
 make_dir(Grant, Where, Mode) ->
-    made(Grant, Where, fun(DirFid, Name) -> {mkdir, DirFid, Name, Mode, 0} end).
+    made(Grant, Where, fun(Place, Name) -> {mkdir, ?TAG, Place, Name, Mode} end).
 
 -spec make_symlink(grant(), where(), Target :: path()) -> ok | {error, posix()} | resume().
 make_symlink(Grant, Where, EncodedTarget) ->
@@ -349,7 +330,7 @@ make_symlink(Grant, Where, EncodedTarget) ->
         Target when byte_size(Target) > ?ERX_P9_SYMLINK_MAX ->
             {error, enametoolong};
         Target ->
-            made(Grant, Where, fun(DirFid, Name) -> {symlink, DirFid, Name, Target, 0} end)
+            made(Grant, Where, fun(Place, Name) -> {symlink, ?TAG, Place, Name, Target} end)
     end.
 
 %% Makes the last name in its directory. On an entry that is not rw nothing that writes is
@@ -357,78 +338,70 @@ make_symlink(Grant, Where, EncodedTarget) ->
 %% read-only mount, so a name that exists answers eexist and a missing one erofs.
 made(Grant, {parent, Dir, Name}, Make) ->
     case writable(Grant) of
-        true -> ok_of(act(Grant, [{Dir, directory}], fun([DirFid]) -> Make(DirFid, Name) end));
+        true -> at(Grant, [Dir], fun([Place]) -> one(Grant, Make(Place, Name)) end);
         false -> exists(looked_up(Grant, Dir, Name, nofollow))
     end.
 
-%% A last name on an entry that is not rw: its attributes, erofs when its directory holds
-%% no such name, or the walk's resumption, its reply over the directory's names and the
-%% last name as the resolver reads a parent's.
+%% A last name on an entry that is not rw: its attributes, or erofs when its directory,
+%% which is one, holds no such name.
 looked_up(Grant, Dir, Name, Mode) ->
-    case act(Grant, [{Dir ++ [Name], Mode}], fun stat/1) of
-        {resume, 1, {Kinds, {error, enoent}}} when length(Kinds) =:= length(Dir) -> {error, erofs};
+    case attr(Grant, Dir ++ [Name], Mode) of
+        {error, enoent} -> on_ok(ok_of(attr(Grant, Dir, directory)), {error, erofs});
         Other -> Other
     end.
 
 exists({ok, _}) -> {error, eexist};
 exists(Other) -> Other.
 
-%% unlink and rmdir of the last name: the server answers for a name of the wrong type,
+%% unlink and rmdir of the last name: the owner answers for a name of the wrong type,
 %% and prim_file turns the answers by the error steps.
 -spec delete(grant(), where()) -> ok | {error, posix()} | resume().
 delete(Grant, {parent, Dir, Name}) ->
-    if_writable(Grant, [{Dir, directory}], fun([DirFid]) -> {unlinkat, DirFid, Name, 0} end).
+    if_writable(Grant, [Dir], fun([Place]) -> {unlink, ?TAG, Place, Name, false} end).
 
 -spec del_dir(grant(), where()) -> ok | {error, posix()} | resume().
 del_dir(Grant, {parent, Dir, Name}) ->
-    if_writable(Grant, [{Dir, directory}],
-                fun([DirFid]) -> {unlinkat, DirFid, Name, ?ERX_P9_AT_REMOVEDIR} end).
+    if_writable(Grant, [Dir], fun([Place]) -> {unlink, ?TAG, Place, Name, true} end).
 
 %% A rename between two parents on this grant.
 -spec rename(grant(), where(), where()) -> ok | {error, posix()} | resume().
 rename(Grant, {parent, FromDir, FromName}, {parent, ToDir, ToName}) ->
-    if_writable(Grant, [{FromDir, directory}, {ToDir, directory}],
-                fun([FromFid, ToFid]) -> {renameat, FromFid, FromName, ToFid, ToName} end).
+    if_writable(Grant, [FromDir, ToDir],
+                fun([From, To]) -> {rename, ?TAG, From, FromName, To, ToName} end).
 
-%% A hard link to the file the existing path reaches, its last link followed. The link
-%% is sent only once both walks have passed, so it never links a link the resolver then
-%% follows. On an entry that is not rw the new name is looked up as made/3 looks it up.
+%% A hard link to the file the existing path reaches, its last link followed: a link
+%% record acts on a last link itself, so the path is looked at first and a link there
+%% is the resolver's to follow. On an entry that is not rw the new name is looked up as
+%% made/3 looks it up.
 -spec make_link(grant(), where(), where()) -> ok | {error, posix()} | resume().
 make_link(Grant, {target, Names}, {parent, Dir, Name}) ->
-    case writable(Grant) of
-        true ->
-            session(Grant, [{Names, follow}, {Dir, directory}], fun(_) -> [] end,
-                    fun([Fid, DirFid], []) -> ok_of(only(exchange(Grant, [{link, DirFid, Fid, Name}]))) end);
-        false ->
-            case act(Grant, [{Names, follow}], fun stat/1) of
-                {ok, _} ->
-                    case exists(looked_up(Grant, Dir, Name, nofollow)) of
-                        {resume, 1, Reply} -> {resume, 2, Reply};
-                        Answer -> Answer
-                    end;
-                Other ->
-                    Other
-            end
+    case {attr(Grant, Names, follow), writable(Grant)} of
+        {{ok, _}, true} ->
+            at(Grant, [Names, Dir], fun([Place, To]) -> one(Grant, {link, ?TAG, Place, To, Name}) end);
+        {{ok, _}, false} ->
+            case exists(looked_up(Grant, Dir, Name, nofollow)) of
+                {resume, 1, Reply} -> {resume, 2, Reply};
+                Answer -> Answer
+            end;
+        {Other, _} ->
+            Other
     end.
 
-only([Reply]) -> Reply.
+%% Sends the record Act makes on the places the paths reach, on an entry that allows
+%% writes. On any other each path is walked as a directory first, sending nothing that
+%% writes, so a link among them leads the resolver to the entry it reaches and a missing
+%% directory answers before erofs, as FreeBSD's lookup refuses the last name of DELETE
+%% and RENAME on a read-only mount.
+if_writable({_, _, rw} = Grant, Paths, Act) ->
+    at(Grant, Paths, fun(Places) -> one(Grant, Act(Places)) end);
+if_writable(Grant, Paths, _) ->
+    on_ok(walked_dirs(Grant, Paths, 1), {error, erofs}).
 
-%% Sends Act on the fids the walks reach, on an entry that allows writes. On any other the
-%% walks run first, sending nothing that writes, so a link among them leads the resolver
-%% to the entry it reaches and a missing directory answers before erofs, as FreeBSD's
-%% lookup refuses the last name of DELETE and RENAME on a read-only mount.
-if_writable({_, _, rw} = Grant, Walks, Act) ->
-    ok_of(act(Grant, Walks, Act));
-if_writable(Grant, Walks, _) ->
-    on_ok(looked_at(Grant, Walks, 1), {error, erofs}).
-
-%% Each path's stat in turn, as ok when every one stands, else the first that does not:
-%% its error, or its resumption numbered by its place among the paths.
-looked_at(_, [], _) ->
+walked_dirs(_, [], _) ->
     ok;
-looked_at(Grant, [Path | Paths], Which) ->
-    case act(Grant, [Path], fun stat/1) of
-        {ok, _} -> looked_at(Grant, Paths, Which + 1);
+walked_dirs(Grant, [Dir | Dirs], Which) ->
+    case attr(Grant, Dir, directory) of
+        {ok, _} -> walked_dirs(Grant, Dirs, Which + 1);
         {resume, 1, Reply} -> {resume, Which, Reply};
         Other -> Other
     end.
@@ -442,21 +415,32 @@ on_ok(Other, _) -> Other.
 ok_of({ok, _}) -> ok;
 ok_of(Answer) -> Answer.
 
+%% The attributes of the file at Names, its last name as Mode asks: as it is (nofollow),
+%% not a link, which is the resolver's to follow (follow), or a directory (directory),
+%% enotdir otherwise.
+attr(Grant, Names, Mode) ->
+    case at(Grant, [Names], fun([Place]) -> one(Grant, {getattr, ?TAG, Place}) end) of
+        {ok, #{mode := Type}} when Mode =/= nofollow, Type band ?ERX_P9_S_IFMT =:= ?ERX_P9_S_IFLNK,
+                                   Names =/= [] ->
+            {resume, 1, {directories(length(Names) - 1) ++ [link], ok}};
+        {ok, #{mode := Type}} when Mode =:= directory, Type band ?ERX_P9_S_IFMT =/= ?ERX_P9_S_IFDIR ->
+            {error, enotdir};
+        Answer ->
+            Answer
+    end.
+
 %% Open files ----------------------------------------------------------------
 
-%% Opens the file as stock's NIF opens one, with the flags for the modes. An open that
-%% does not write is a target, opened with lopen. One that writes is a parent: it walks
-%% the last name's directory and sends lcreate, which creates the file or opens the one
-%% already there in one step. A link there answers eloop, which hands the link to the
-%% resolver as one more kind past the directory's, unless the open is exclusive, which
-%% answers eexist, as O_EXCL does. On an entry that is not rw the name is looked up as
-%% FreeBSD's vn_open looks before it refuses: eexist for an exclusive open of any name
+%% Opens the file as stock's NIF opens one, with the flags for the modes, as one open
+%% record and a getattr of its place beside it. An open that writes may create the file;
+%% a link at its last name is the resolver's to follow, unless the open is exclusive,
+%% which answers eexist, as O_EXCL does. On an entry that is not rw the name is looked up
+%% as FreeBSD's vn_open looks before it refuses: eexist for an exclusive open of any name
 %% there, eisdir for a directory, and erofs for a file or a missing name. The descriptor
 %% names this module, so file dispatches the open file's operations here.
 -spec open(grant(), where(), list()) -> {ok, #file_descriptor{}} | {error, posix()} | resume().
 open(Grant, {target, Names}, Modes) ->
-    #{flags := Flags} = Open = open_mode(Modes),
-    described(kept(Grant, {Names, follow}, fun(Fid) -> {lopen, Fid, Flags} end), Grant, Open);
+    opened(Grant, Names, open_mode(Modes));
 open(Grant, {parent, Dir, Name}, Modes) ->
     case open_mode(Modes) of
         #{directory := true} ->
@@ -466,43 +450,20 @@ open(Grant, {parent, Dir, Name}, Modes) ->
             created(Grant, Dir, Name, Open)
     end.
 
-%% Opens the regular file at Names below the grant's tree, its last name walked as it
-%% is, for reading as a fid the calling process owns and no OTP descriptor holds: the
-%% EROFS file mount's, which erx_ns's process keeps and erx_verity reads. A walk that
-%% stops answers its error (enoent, enotdir, or eio once the grant has ended), a
-%% directory eisdir, a link eloop.
--spec open_fid(grant(), [binary()]) -> {ok, non_neg_integer()} | {error, posix()}.
-open_fid(Grant, Names) ->
-    case kept(Grant, {Names, nofollow}, fun(Fid) -> {lopen, Fid, 0} end) of
-        {ok, Fid, {Type, _, _}, _} when Type band ?ERX_P9_QTDIR =:= 0 ->
-            {ok, Fid};
-        {ok, Fid, _, _} ->
-            _ = exchange(Grant, [{clunk, Fid}]),
-            {error, eisdir};
-        {error, _} = Error ->
-            Error;
-        {resume, 1, {_, Error}} ->
-            Error
-    end.
-
 %% A native program's open (design-programs.md, Descriptors and files), with 9P2000.L's
-%% open Flags as the program gave them and, for an lcreate, its file Mode, its umask
-%% already applied. Mode none opens the target with lopen; a mode opens the parent as
-%% open/3 does one that writes. An lopen that writes, with an access mode that writes
-%% or O_TRUNC, on an entry that is not rw is erofs. Neither checks the file's type: a
-%% directory opened to read opens, as open(2) opens one, and the server refuses what its
-%% file cannot do; but O_DIRECTORY opens nothing else (enotdir). Under O_NOFOLLOW the
-%% last name is walked as it is, and a link there, which a server never opens (lopen's
-%% eloop), answers emlink, as FreeBSD's vn_open_vnode refuses one.
+%% open Flags as the program gave them and, for a creating open, its file Mode, its umask
+%% already applied. Mode none opens the target; a mode opens the parent as open/3 does
+%% one that writes. An open that writes, with an access mode that writes or O_TRUNC, on
+%% an entry that is not rw is erofs. Neither checks the file's type: a directory opened
+%% to read opens, as open(2) opens one, and the owner refuses what its file cannot do;
+%% but O_DIRECTORY opens nothing else (enotdir). Under O_NOFOLLOW a link at the last
+%% name answers emlink, as FreeBSD's vn_open_vnode refuses one.
 -spec open_flags(grant(), where(), non_neg_integer(), none | non_neg_integer()) ->
           {ok, #file_descriptor{}} | {error, posix()} | resume().
 open_flags({_, _, Rights} = Grant, {target, Names}, Flags, none) ->
     case Rights =/= rw andalso Flags band (?ERX_P9_O_ACCMODE bor ?ERX_P9_O_TRUNC) =/= 0 of
-        true ->
-            {error, erofs};
-        false ->
-            Kept = kept(Grant, {Names, last_mode(nofollow(Flags))}, fun(Fid) -> {lopen, Fid, Flags} end),
-            described(unfollowed(Kept, Flags), Grant, flags_mode(Flags, none))
+        true -> {error, erofs};
+        false -> opened(Grant, Names, flags_mode(Flags, none))
     end;
 open_flags(Grant, {parent, Dir, Name}, Flags, Mode)
   when is_integer(Mode), Flags band ?ERX_P9_O_DIRECTORY =:= 0 ->
@@ -512,11 +473,6 @@ open_flags(Grant, {parent, Dir, Name}, Flags, Mode)
 %% there, else through a link (follow).
 last_mode(true) -> nofollow;
 last_mode(false) -> follow.
-
-%% An lopen's answer under O_NOFOLLOW: a link at the last name, which the server refuses
-%% with eloop, answers emlink.
-unfollowed({error, eloop}, Flags) when Flags band ?ERX_P9_O_NOFOLLOW =/= 0 -> {error, emlink};
-unfollowed(Kept, _Flags) -> Kept.
 
 %% What a program's flags ask, in open_mode/1's terms.
 flags_mode(Flags, Mode) ->
@@ -543,7 +499,8 @@ open_mode(Modes) ->
         bor flag(Access =:= write andalso not Append, ?ERX_P9_O_TRUNC)
         bor flag(Append, ?ERX_P9_O_APPEND)
         bor flag(has(exclusive, Modes), ?ERX_P9_O_EXCL)
-        bor flag(has(sync, Modes), ?ERX_P9_O_SYNC),
+        bor flag(has(sync, Modes), ?ERX_P9_O_SYNC)
+        bor flag(has(directory, Modes), ?ERX_P9_O_DIRECTORY),
     #{access => Access, flags => Flags, append => Append, directory => has(directory, Modes),
       type_check => not has(skip_type_check, Modes), ahead => ahead(Modes), mode => 8#666 band bnot ?UMASK}.
 
@@ -570,18 +527,24 @@ has(Mode, [Mode | _]) -> true;
 has(Mode, [_ | Modes]) -> has(Mode, Modes);
 has(_, _) -> false.
 
+%% The record's access and open flags for 9P2000.L's open Flags.
+record_access(read) -> read;
+record_access(write) -> write;
+record_access(read_write) -> rdwr.
+
+record_flags(Flags) ->
+    [Flag || {Flag, Bit} <- [{excl, ?ERX_P9_O_EXCL}, {trunc, ?ERX_P9_O_TRUNC}, {append, ?ERX_P9_O_APPEND},
+                             {directory, ?ERX_P9_O_DIRECTORY}, {nofollow, ?ERX_P9_O_NOFOLLOW},
+                             {sync, ?ERX_P9_O_SYNC}],
+             Flags band Bit =/= 0].
+
 %% An open that may create Name in Dir. A link at Name is followed unless the open is
 %% exclusive or under O_NOFOLLOW, as FreeBSD's vn_open_cred walks it; otherwise it answers
 %% eexist when exclusive and emlink under O_NOFOLLOW, as vn_open_cred and vn_open_vnode
 %% refuse it. On a grant that is not rw nothing is created: an existing file answers as
 %% FreeBSD's vn_open looks before it refuses (open/3).
-created({_, _, rw} = Grant, Dir, Name, #{flags := Flags, mode := Mode} = Open) ->
-    Create = fun(DirFid) -> {lcreate, DirFid, Name, Flags, Mode, 0} end,
-    case {kept(Grant, {Dir, directory}, Create), unfollowing(Flags)} of
-        {{error, eloop}, follow} -> {resume, 1, {[directory || _ <- Dir] ++ [link], ok}};
-        {{error, eloop}, Refused} -> {error, Refused};
-        {Kept, _} -> described(Kept, Grant, Open)
-    end;
+created({_, _, rw} = Grant, Dir, Name, Open) ->
+    opened(Grant, Dir ++ [Name], Open#{create => true});
 created(Grant, Dir, Name, #{flags := Flags}) ->
     case {looked_up(Grant, Dir, Name, last_mode(unfollowing(Flags) =/= follow)), unfollowing(Flags)} of
         {{ok, _}, eexist} -> {error, eexist};
@@ -597,51 +560,48 @@ unfollowing(Flags) when Flags band ?ERX_P9_O_EXCL =/= 0 -> eexist;
 unfollowing(Flags) when Flags band ?ERX_P9_O_NOFOLLOW =/= 0 -> emlink;
 unfollowing(_Flags) -> follow.
 
-nofollow(Flags) -> Flags band ?ERX_P9_O_NOFOLLOW =/= 0.
-
-stat([Fid | _]) -> {getattr, Fid, ?INFO_MASK}.
-
-%% Reaches a path into a new fid and sends Open on that fid with the walks. The fid is
-%% kept for the caller when the walk passed and Open succeeded, as {ok, Fid, Qid,
-%% Iounit}; otherwise it is clunked with the walk's other fids, and the answer is the
-%% walk's resumption or Open's failure.
-kept(Grant, Path, Open) ->
-    {[{_, Fid, _}] = Reaches, Walks} = reaches([Path]),
-    Others = [New || {walk, _, New, _} <- Walks, New =/= Fid],
-    Replies = exchange(Grant, Walks ++ [Open(Fid) | [{clunk, Other} || Other <- Others]]),
-    {Walked, [Reply | _]} = split_at(length(Walks), Replies),
-    case on_ok(reached(Reaches, Walked), Reply) of
-        {ok, Qid, Iounit} ->
-            {ok, Fid, Qid, Iounit};
-        Failed ->
-            _ = exchange(Grant, [{clunk, Fid}]),
-            Failed
+%% The open record at Names, with a getattr of the same place sent beside it for the
+%% type checks, both in one round. A link the open stops at is the resolver's; one under
+%% O_NOFOLLOW answers emlink, and one at the last name of an exclusive create eexist.
+opened(Grant, Names, #{access := Access, flags := Flags, mode := Mode} = Open) ->
+    Create = case Open of
+                 #{create := true} -> [create];
+                 #{} -> []
+             end,
+    Answer = at(Grant, [Names],
+                fun([Place]) ->
+                        [Attr, Opened] = records(Grant, [{getattr, ?TAG, Place},
+                                                         {open, ?TAG, Place, record_access(Access),
+                                                          Create ++ record_flags(Flags), file_mode(Mode)}]),
+                        described(Opened, Attr, Grant, Open)
+                end),
+    case {Answer, unfollowing(Flags), Create} of
+        {{resume, 1, {Kinds, ok}}, Refused, _} when length(Kinds) =:= length(Names), Refused =/= follow ->
+            {error, Refused};
+        {{error, eloop}, emlink, _} ->
+            {error, emlink};
+        _ ->
+            Answer
     end.
 
-%% The descriptor of a file kept open. Opening a directory without [directory] answers
-%% eisdir (error step 6), as stock's open answers, and opening anything else with it
-%% enotdir, as O_DIRECTORY does.
-described({ok, Fid, {Type, _, _}, _}, Grant, #{directory := false, type_check := true})
-  when Type band ?ERX_P9_QTDIR =/= 0 ->
-    _ = exchange(Grant, [{clunk, Fid}]),
+file_mode(none) -> 0;
+file_mode(Mode) -> Mode.
+
+%% The descriptor of a file opened, else the open's answer. Opening a directory without
+%% [directory] answers eisdir (error step 6), as stock's open answers, and the open is
+%% closed; O_DIRECTORY on anything else the owner refuses enotdir.
+described({ok, N}, {ok, #{mode := Mode}}, Grant, #{directory := false, type_check := true})
+  when Mode band ?ERX_P9_S_IFMT =:= ?ERX_P9_S_IFDIR ->
+    _ = one(Grant, {close, ?TAG, N}),
     {error, eisdir};
-described({ok, Fid, {Type, _, _}, _}, Grant, #{directory := true}) when Type band ?ERX_P9_QTDIR =:= 0 ->
-    _ = exchange(Grant, [{clunk, Fid}]),
-    {error, enotdir};
-described({ok, Fid, _, Iounit}, Grant, #{access := Access, append := Append, ahead := Ahead}) ->
-    Unit = unit(Iounit),
+described({ok, N}, _, Grant, #{access := Access, append := Append, ahead := Ahead}) ->
     Cells = atomics:new(?CELLS, [{signed, false}]),
     {ok, #file_descriptor{module = ?MODULE,
-                          data = #{grant => Grant, fid => Fid, owner => self(), cells => Cells,
-                                   access => Access, append => Append, unit => Unit,
+                          data = #{grant => Grant, open => N, owner => self(), cells => Cells,
+                                   access => Access, append => Append, unit => ?UNIT,
                                    ahead => Ahead, buffer => prim_buffer:new()}}};
-described(Other, _, _) ->
+described(Other, _, _, _) ->
     Other.
-
-%% The most bytes one read or readdir of an open moves: its iounit, or the protocol's
-%% bound for an iounit of 0, which leaves it to the client.
-unit(0) -> ?ERX_P9_IO_MAX;
-unit(Iounit) -> min(Iounit, ?ERX_P9_IO_MAX).
 
 %% The open file's state, for its controlling process alone: any other process's call
 %% raises, as stock's get_fd_data/1 raises. A closed file answers einval, as stock's does.
@@ -652,12 +612,12 @@ on_open(#file_descriptor{module = ?MODULE, data = #{owner := Owner, cells := Cel
         _ -> error(not_on_controlling_process)
     end.
 
-%% The fid is clunked once: a second close answers einval.
+%% The open is closed once: a second close answers einval.
 -spec close(#file_descriptor{}) -> ok | {error, posix()}.
 close(Fd) ->
-    on_open(Fd, fun(#{grant := Grant, fid := Fid, cells := Cells}) ->
+    on_open(Fd, fun(#{grant := Grant, open := OpenNo, cells := Cells}) ->
                         atomics:put(Cells, ?CLOSED, 1),
-                        [Reply] = exchange(Grant, [{clunk, Fid}]),
+                        Reply = one(Grant, {close, ?TAG, OpenNo}),
                         Reply
                 end).
 
@@ -756,16 +716,16 @@ read_below(File, Offset, Size, End) ->
 reads(_, Offset, Size, _, Parts) when Size =:= 0; Offset > ?ERX_OFF_MAX ->
     {ok, joined(Parts, [])};
 reads(#{unit := Unit} = File, Offset, Size, unknown, Parts) when Size > Unit ->
-    #{grant := Grant, fid := Fid} = File,
-    [Attr, Reply] = exchange(Grant, [{getattr, Fid, ?ERX_P9_GETATTR_MASK_SIZE}, {read, Fid, Offset, Unit}]),
+    #{grant := Grant, open := OpenNo} = File,
+    [Attr, Reply] = records(Grant, [{getattr, ?TAG, {open, OpenNo, []}}, {read, ?TAG, OpenNo, Offset, Unit}]),
     End = case Attr of
               {ok, #{size := FileSize}} when is_integer(FileSize) -> FileSize;
               _ -> 0
           end,
     answered([Unit], [Reply], 2, File, Offset, Size, End, Parts);
-reads(#{grant := Grant, fid := Fid, unit := Unit} = File, Offset, Size, End, Parts) ->
+reads(#{grant := Grant, open := OpenNo, unit := Unit} = File, Offset, Size, End, Parts) ->
     Counts = window(Offset, Size, Unit, End),
-    Replies = exchange(Grant, [{read, Fid, At, Count} || {At, Count} <- placed(Offset, Counts)]),
+    Replies = records(Grant, [{read, ?TAG, OpenNo, At, Count} || {At, Count} <- placed(Offset, Counts)]),
     answered(Counts, Replies, length(Counts), File, Offset, Size, End, Parts).
 
 %% The counts of a window from Offset: one read of a unit or less when End is unknown;
@@ -1025,13 +985,13 @@ written(File, Offset, Bytes, Moved) ->
 
 requests(_, _, <<>>, _) ->
     ok;
-requests(#{grant := Grant, fid := Fid, unit := Unit} = File, Offset, Data, Moved) ->
+requests(#{grant := Grant, open := OpenNo, unit := Unit} = File, Offset, Data, Moved) ->
     Chunk = binary_part(Data, 0, min(Unit, byte_size(Data))),
-    case exchange(Grant, [{write, Fid, Offset, Chunk}]) of
-        [{ok, 0, _}] ->
+    case [one(Grant, {write, ?TAG, OpenNo, Offset, Chunk})] of
+        [{ok, 0}] ->
             {error, eio};
-        [{ok, Count, At}] ->
-            case offset_after(File, Offset, Count, At) of
+        [{ok, Count}] ->
+            case offset_after(File, Offset, Count) of
                 {ok, Next} ->
                     Moved(Next),
                     requests(File, Next, binary_part(Data, Count, byte_size(Data) - Count), Moved);
@@ -1042,23 +1002,18 @@ requests(#{grant := Grant, fid := Fid, unit := Unit} = File, Offset, Data, Moved
             Error
     end.
 
-%% The offset after Count bytes written by a request sent at Sent, by the rule of
-%% design-files.md's Open files and offsets: At plus the count when the reply names At,
-%% where the bytes landed; else the offset sent plus the count, or, through an append
-%% fid, the file's size once the reply has arrived. A server that answers an offset past
-%% 2^63 - 1, which no file reaches, answers eio.
-offset_after(File, Sent, Count, At) ->
-    case {At, File} of
-        {_, _} when is_integer(At) -> checked_offset(At + Count);
-        {unknown, #{append := false}} -> checked_offset(Sent + Count);
-        {unknown, #{append := true}} -> size_of(File)
-    end.
+%% The offset after Count bytes written by a record sent at Sent, by the rule of
+%% design-files.md's Open files and offsets: the offset sent plus the count, or, through
+%% an append open, the file's size once the reply has arrived. An offset past 2^63 - 1,
+%% which no file reaches, answers eio.
+offset_after(#{append := false}, Sent, Count) -> checked_offset(Sent + Count);
+offset_after(#{append := true} = File, _Sent, _Count) -> size_of(File).
 
 checked_offset(Offset) when Offset =< ?ERX_OFF_MAX -> {ok, Offset};
 checked_offset(_) -> {error, eio}.
 
-size_of(#{grant := Grant, fid := Fid}) ->
-    case exchange(Grant, [{getattr, Fid, ?ERX_P9_GETATTR_MASK_SIZE}]) of
+size_of(#{grant := Grant, open := OpenNo}) ->
+    case [one(Grant, {getattr, ?TAG, {open, OpenNo, []}})] of
         [{ok, #{size := Size}}] -> checked_offset(Size);
         [{error, _} = Error] -> Error
     end.
@@ -1105,8 +1060,8 @@ seek_to(Base, Offset) -> {ok, Base + Offset}.
 truncate(Fd) ->
     emptied(Fd, fun(#{access := read}) ->
                         {error, einval};
-                   (#{grant := Grant, fid := Fid, cells := Cells}) ->
-                        set_on(Grant, Fid, {size, atomics:get(Cells, ?OFFSET)})
+                   (#{grant := Grant, open := OpenNo, cells := Cells}) ->
+                        set_on(Grant, {open, OpenNo, []}, {size, atomics:get(Cells, ?OFFSET)})
                 end).
 
 %% A native program's ftruncate or fchmod of its open: a size needs the open to write,
@@ -1115,12 +1070,12 @@ truncate(Fd) ->
 -spec set_open(#file_descriptor{}, change()) -> ok | {error, posix()}.
 set_open(Fd, {size, _} = Change) ->
     emptied(Fd, fun(#{access := read}) -> {error, einval};
-                   (#{grant := Grant, fid := Fid}) -> set_on(Grant, Fid, Change)
+                   (#{grant := Grant, open := OpenNo}) -> set_on(Grant, {open, OpenNo, []}, Change)
                 end);
 set_open(Fd, {mode, _} = Change) ->
-    on_open(Fd, fun(#{grant := Grant, fid := Fid}) ->
+    on_open(Fd, fun(#{grant := Grant, open := OpenNo}) ->
                         case writable(Grant) of
-                            true -> set_on(Grant, Fid, Change);
+                            true -> set_on(Grant, {open, OpenNo, []}, Change);
                             false -> {error, erofs}
                         end
                 end).
@@ -1132,8 +1087,8 @@ sync(Fd) -> synced(Fd, 0).
 datasync(Fd) -> synced(Fd, 1).
 
 synced(Fd, DataOnly) ->
-    on_open(Fd, fun(#{grant := Grant, fid := Fid}) ->
-                        [Reply] = exchange(Grant, [{fsync, Fid, DataOnly}]),
+    on_open(Fd, fun(#{grant := Grant, open := OpenNo}) ->
+                        Reply = one(Grant, {fsync, ?TAG, OpenNo, DataOnly}),
                         Reply
                 end).
 
@@ -1173,15 +1128,15 @@ allocate(Fd, _Offset, _Length) ->
 sendfile(_Fd, _Socket, _Offset, _Bytes, _ChunkSize, _Headers, _Trailers, _Flags) ->
     {error, enotsup}.
 
-%% file:read_file_info/2 on an open file: getattr through its fid, the record as
+%% file:read_file_info/2 on an open file: getattr of its open, the record as
 %% read_file_info/4 builds it, its times in the type asked for.
 -spec read_handle_info(#file_descriptor{}, list()) -> {ok, #file_info{}} | {error, posix()}.
 read_handle_info(Fd, Options) ->
     try
-        on_open(Fd, fun(#{grant := Grant, fid := Fid}) ->
+        on_open(Fd, fun(#{grant := Grant, open := OpenNo}) ->
                             case time_type(Options) of
                                 badarg -> {error, badarg};
-                                Type -> handle_info(Grant, Fid, Type)
+                                Type -> handle_info(Grant, OpenNo, Type)
                             end
                     end)
     catch
@@ -1190,8 +1145,8 @@ read_handle_info(Fd, Options) ->
         error:_ -> {error, badarg}
     end.
 
-handle_info(Grant, Fid, Type) ->
-    case exchange(Grant, [{getattr, Fid, ?INFO_MASK}]) of
+handle_info(Grant, OpenNo, Type) ->
+    case [one(Grant, {getattr, ?TAG, {open, OpenNo, []}})] of
         [{ok, Attr}] -> {ok, times(file_info(Grant, Attr), Type)};
         [Error] -> Error
     end.
@@ -1243,44 +1198,60 @@ copied(Source, Destination, Left, Done) ->
 %% enotdir or eacces. prim_file stores the place the resolution reached.
 -spec set_cwd(grant(), where()) -> ok | {error, posix()} | resume().
 set_cwd(Grant, {target, Names}) ->
-    case act(Grant, [{Names, follow}], fun stat/1) of
+    case attr(Grant, Names, follow) of
         {ok, #{mode := Mode}} when Mode band ?ERX_P9_S_IFMT =/= ?ERX_P9_S_IFDIR -> {error, enotdir};
         {ok, #{mode := Mode}} when Mode band 8#100 =:= 0 -> {error, eacces};
         {ok, _} -> ok;
         Other -> Other
     end.
 
-%% Error step 5's identity of the directory a path reaches, its last link followed: its
-%% grant's pid and tree and the qid path a getattr answers.
--spec identity(grant(), where()) -> {pid(), binary(), non_neg_integer()} | {error, posix()} | resume().
-identity({Pid, Tree, _} = Grant, {target, Names}) ->
-    case act(Grant, [{Names, follow}], fun stat/1) of
-        {ok, #{qid := {_, _, QidPath}}} -> {Pid, Tree, QidPath};
+%% Error step 5's identity of the directory a path reaches, its last link followed: the
+%% owner of its tree, the grant and the inode a getattr answers.
+-spec identity(grant(), where()) -> {pid(), pos_integer(), non_neg_integer()} | {error, posix()} | resume().
+identity({Owner, No, _} = Grant, {target, Names}) ->
+    case attr(Grant, Names, follow) of
+        {ok, #{ino := Ino}} -> {Owner, No, Ino};
         Other -> Other
     end.
 
 %% erx_path's callbacks ------------------------------------------------------
 
-%% A walk the resolver asks for, from the grant's root into fids that are clunked with
-%% it, all sent together: the kind of each name it passed, up to and including the
-%% first that is not a directory, and how it ended.
+%% A walk the resolver asks for, as one getattr of the place: the kind of each name it
+%% passed, every name before the last a directory, and the last as the getattr found it,
+%% a link included. A walk that stops at a link short of its last name answers as far as
+%% the link; one the owner refuses answers its error with no kinds.
 -spec walk(grant(), [binary()]) -> reply().
+walk(_Grant, []) ->
+    {[], ok};
 walk(Grant, Names) ->
-    {Walks, _} = walks(?ERX_P9_NOFID, Names),
-    walk_reply(Walks, exchange(Grant, Walks ++ [{clunk, Fid} || {walk, _, Fid, _} <- Walks])).
+    case attr(Grant, Names, nofollow) of
+        {ok, #{mode := Mode}} -> {directories(length(Names) - 1) ++ [kind(Mode)], ok};
+        {resume, 1, Reply} -> Reply;
+        {error, _} = Error -> {[], Error}
+    end.
 
-%% A link's text, read on a walk to the link sent with its readlink. A walk that stops
-%% answers its error.
+%% A link's text, read by a readlink of its place. A walk that stops before it answers
+%% eio, since the resolver asks only for a link a walk has passed to.
 -spec link_text(grant(), [binary()]) -> {ok, binary()} | {error, posix()}.
 link_text(Grant, Names) ->
-    case act(Grant, [{Names, nofollow}], fun([Fid]) -> {readlink, Fid} end) of
-        {resume, _, {_, Error}} -> Error;
+    case read_link(Grant, {target, Names}) of
+        {resume, _, _} -> {error, eio};
         Answer -> Answer
     end.
 
-%% Whether a file's mode, as its server gives it, has an execute bit, any of the three:
-%% the file's half of the X_OK rule, runs/2. A mode the server does not give,
-%% undefined, has none, so a server that keeps no modes runs nothing. What lists or
+kind(Mode) ->
+    case Mode band ?ERX_P9_S_IFMT of
+        ?ERX_P9_S_IFDIR -> directory;
+        ?ERX_P9_S_IFLNK -> link;
+        _ -> other
+    end.
+
+directories(0) -> [];
+directories(Count) -> [directory | directories(Count - 1)].
+
+%% Whether a file's mode, as its owner gives it, has an execute bit, any of the three:
+%% the file's half of the X_OK rule, runs/2. A mode the owner does not give,
+%% undefined, has none, so an owner that keeps no modes runs nothing. What lists or
 %% shows a file as a program asks it alone, an app through its SDK face,
 %% erx_prog_handler:executable/1.
 -spec executable(non_neg_integer() | undefined) -> boolean().
@@ -1308,71 +1279,208 @@ last_passed(_, nofollow) -> true;
 last_passed(Kind, follow) -> Kind =/= link;
 last_passed(Kind, directory) -> Kind =:= directory.
 
-%% The exchange ---------------------------------------------------------------
+%% Places ---------------------------------------------------------------------
 
-%% Sends Act on each path as a named operand (design-files.md, Operands by names): a
-%% path of at most ?ERX_P9_MAXWELEM names is {NOFID, Names}, so a stat, an unlink or a
-%% mkdir is one request that makes no fid. A longer path walks its first names, a chunk
-%% at a time, into fids of its own, names the rest from the last of them, and clunks them
-%% after Act, all sent together. The answer is the first path's resumption, in order,
-%% else Act's reply. Only an operation whose request the grammar marks named, and which
-%% may run on a last link it follows without harm, comes here: the grant runs it once
-%% every name is walked, a last link included (session/4 for one that may not).
--spec act(grant(), [{[binary()], mode()}], fun(([term()]) -> tuple())) -> term().
-act(Grant, Paths, Act) ->
-    Reaches = [named_reach(Names, Mode) || {Names, Mode} <- Paths],
-    Walks = [Walk || {Ws, _, _} <- Reaches, Walk <- Ws],
-    Clunks = [{clunk, Fid} || {walk, _, Fid, _} <- Walks],
-    Operands = [Operand || {_, Operand, _} <- Reaches],
-    Request = Act(Operands),
-    %% Act names every path, or the walks' replies would not meet their paths.
-    Operands = [Operand || {_, _} = Operand <- erx_9p_grammar:operands(Request)],
-    Requests = Walks ++ [Request | Clunks],
-    {Walked, [Reply | _]} = split_at(length(Walks), exchange(Grant, Requests)),
-    {Named, Answer} = by_names(Reply, Paths),
-    Read = [{Ws ++ [{walk, From, named, Names}], Operand, Mode} || {Ws, {From, Names} = Operand, Mode} <- Reaches],
-    on_ok(reached(Read, path_replies(Reaches, Walked, Named)), Answer).
-
-%% A path's walks and its named operand: none and {NOFID, Names} for a path of at most
-%% ?ERX_P9_MAXWELEM names; else walks of all but its last 1 to ?ERX_P9_MAXWELEM names
-%% into fids of its own, and those last names from the last fid.
-named_reach(Names, Mode) ->
-    {Head, Last} = split_at(((length(Names) - 1) div ?ERX_P9_MAXWELEM) * ?ERX_P9_MAXWELEM, Names),
-    case Head of
-        [] ->
-            {[], {?ERX_P9_NOFID, Last}, Mode};
-        _ ->
-            {Walks, Fid} = walks(?ERX_P9_NOFID, Head),
-            {Walks, {Fid, Last}, Mode}
+%% Runs Act on the places each path reaches from the grant's root, then answers what Act
+%% answered, a stopped walk as its path's resumption (resumed/2). A place holds at most
+%% file_names_max names; a path of more is reached a chunk at a time through opens with
+%% no access, which are closed once Act has answered. A chunk's open that stops answers
+%% for its path at once, after the opens made so far are closed.
+at(Grant, Paths, Act) ->
+    case reached(Grant, Paths, 1, []) of
+        {ok, Reached} ->
+            Answer = Act([Place || {Place, _, _} <- Reached]),
+            closed(Grant, [N || {_, _, Opens} <- Reached, N <- Opens]),
+            resumed(Answer, [Skipped || {_, Skipped, _} <- Reached]);
+        {stopped, Answer, Opens} ->
+            closed(Grant, Opens),
+            Answer
     end.
 
-%% Act's reply as each named operand's walk and Act's own reply: {walked, Walks, Reply}
-%% and {walked, Walks} as the grammar took them (decode_reply/2), and an error the grant
-%% or this client states for the whole request as every walk's, so the resolver answers
-%% it as a walk's error.
-by_names({walked, Walks, Reply}, _) -> {Walks, Reply};
-by_names({walked, Walks}, _) -> {Walks, {error, eio}};
-by_names({error, _} = Error, Paths) -> {[Error || _ <- Paths], Error}.
+reached(_, [], _, Reached) ->
+    {ok, lists:reverse(Reached, [])};
+reached({_, No, _} = Grant, [Names | Paths], Which, Reached) ->
+    case reach(Grant, {grant, No}, Names, 0, []) of
+        {ok, Place, Skipped, Opens} ->
+            reached(Grant, Paths, Which + 1, [{Place, Skipped, Opens} | Reached]);
+        {stopped, Answer, Opens} ->
+            {stopped, which(Answer, Which), Opens ++ [N || {_, _, Made} <- Reached, N <- Made]}
+    end.
 
-%% Each path's replies in order, its walks' then its named operand's.
-path_replies([{Walks, _, _} | Reaches], Walked, [Named | Nameds]) ->
-    {Mine, Others} = split_at(length(Walks), Walked),
-    Mine ++ [Named | path_replies(Reaches, Others, Nameds)];
-path_replies([], _, []) ->
-    [].
+reach(_, {Kind, Id}, Names, Skipped, Opens) when length(Names) =< ?ERX_FILE_NAMES_MAX ->
+    {ok, {Kind, Id, Names}, Skipped, Opens};
+reach(Grant, {Kind, Id}, Names, Skipped, Opens) ->
+    {Chunk, Rest} = split_at(?ERX_FILE_NAMES_MAX, Names),
+    case one(Grant, {open, ?TAG, {Kind, Id, Chunk}, none, [], 0}) of
+        {ok, N} -> reach(Grant, {open, N}, Rest, Skipped + ?ERX_FILE_NAMES_MAX, [N | Opens]);
+        Answer -> {stopped, resumed(Answer, [Skipped]), Opens}
+    end.
 
-%% As act/3, but First's requests go with the walks, and Then runs on the fids and
-%% First's replies before the clunks are sent, for an operation of several round trips.
-session(Grant, Paths, First, Then) ->
-    {Reaches, Walks} = reaches(Paths),
-    Fids = [Fid || {_, Fid, _} <- Reaches],
-    {Walked, Opened} = split_at(length(Walks), exchange(Grant, Walks ++ First(Fids))),
-    Answer = case reached(Reaches, Walked) of
-                 ok -> Then(Fids, Opened);
-                 Other -> Other
-             end,
-    _ = exchange(Grant, [{clunk, Fid} || {walk, _, Fid, _} <- Walks]),
+%% A chunk's stopped walk is its own path's, the Which'th.
+which({resume, 1, Reply}, Which) -> {resume, Which, Reply};
+which(Answer, _) -> Answer.
+
+closed(_, []) -> ok;
+closed(Grant, Opens) -> _ = records(Grant, [{close, ?TAG, N} || N <- Opens]), ok.
+
+%% A reply that stopped at a link, {walked, Field, Count, link}, as erx_path reads the
+%% walk of the field's path: the names of its earlier chunks and Count more directories,
+%% then the link. Any other answer is itself. Skipped holds, for each path in order, how
+%% many of its names its earlier chunks walked.
+-spec resumed(term(), [non_neg_integer()]) -> term().
+resumed({walked, place, Count, link}, [Skipped | _]) ->
+    {resume, 1, {directories(Skipped + Count) ++ [link], ok}};
+resumed({walked, to, Count, link}, [_, Skipped | _]) ->
+    {resume, 2, {directories(Skipped + Count) ++ [link], ok}};
+resumed(Answer, _) ->
     Answer.
+
+%% Records ---------------------------------------------------------------------
+
+one(Grant, Record) ->
+    [Answer] = records(Grant, [Record]),
+    Answer.
+
+%% Records to the grant's owner, every one sent before any reply is taken, and their
+%% answers in order.
+records({Owner, _, _}, Records) ->
+    Sent = [put_record(Owner, Record) || Record <- Records],
+    [taken(Pending) || Pending <- Sent].
+
+%% A record to an owner of the caller's own domain goes bare, its tag a reference made
+%% here, under a monitor of the owner; one to an owner of another domain goes to the
+%% domain's sender, under a monitor of the sender, which answers it under a reference.
+put_record(Owner, Record) ->
+    case erx_dist:owner(Owner) =:= erx_dist:owner(self()) of
+        true ->
+            Tag = make_ref(),
+            Monitor = erlang:monitor(process, Owner),
+            Owner ! ?ERX_FILE_MSG_RECORD(self(), setelement(2, Record, Tag)),
+            {own, Tag, Monitor, Record};
+        false ->
+            case whereis(erx_file_sender) of
+                undefined ->
+                    {answered, {error, eio}};
+                Sender ->
+                    Ref = make_ref(),
+                    Monitor = erlang:monitor(process, Sender),
+                    %% erx_file_sender:send/2's message, which a preloaded module sends itself.
+                    Sender ! {erx_file_send, self(), Ref, Owner, Record},
+                    {other, Ref, Monitor}
+            end
+    end.
+
+taken({own, Tag, Monitor, Record}) ->
+    receive
+        ?ERX_FILE_MSG_REPLY(Tag, Reply) ->
+            erlang:demonitor(Monitor, [flush]),
+            checked(Record, Reply);
+        ?DOWN(Monitor) ->
+            {error, eio}
+    end;
+taken({other, Ref, Monitor}) ->
+    receive
+        ?ERX_FILE_MSG_ANSWER(Ref, Answer) ->
+            erlang:demonitor(Monitor, [flush]),
+            Answer;
+        ?DOWN(Monitor) ->
+            {error, eio}
+    end;
+taken({answered, Answer}) ->
+    Answer.
+
+%% An owner's reply, held to its record by the grammar: a count, a page or a name past
+%% what the record asked, or any shape not the record's, is eio.
+-spec checked(tuple(), term()) -> term().
+checked(Record, Reply) ->
+    %% erx-seed: file-remote-reply-held
+    case erx_file_grammar:decode_reply(Record, Reply) of
+        {ok, Valid} -> Valid;
+        {error, eio} -> {error, eio}
+    end.
+
+%% An encoded path's text: prim_file's encoding ends in the NUL its NIF hands to C.
+text(Encoded) when byte_size(Encoded) > 0, binary_part(Encoded, byte_size(Encoded) - 1, 1) =:= <<0>> ->
+    binary_part(Encoded, 0, byte_size(Encoded) - 1);
+text(Path) ->
+    Path.
+
+
+%% File information -----------------------------------------------------------
+
+%% The record stock's build_file_info builds from a stat. The device number stands for
+%% st_dev: the same for every path into one grant's tree.
+file_info({Owner, No, _}, #{ino := Inode, mode := Mode, uid := Uid, gid := Gid, nlink := Links,
+                            rdev := Rdev, size := Size, atime := {ATime, _}, mtime := {MTime, _},
+                            ctime := {CTime, _}}) ->
+    Type = file_type(Mode),
+    #file_info{size = Size, type = Type, access = access(Type, Mode),
+               atime = ATime, mtime = MTime, ctime = CTime, mode = Mode, links = Links,
+               major_device = erlang:phash2({Owner, No}),
+               minor_device = case Type of
+                                  device -> Rdev;
+                                  _ -> 0
+                              end,
+               inode = Inode, uid = Uid, gid = Gid}.
+
+file_type(Mode) ->
+    case Mode band ?ERX_P9_S_IFMT of
+        ?ERX_P9_S_IFREG -> regular;
+        ?ERX_P9_S_IFDIR -> directory;
+        ?ERX_P9_S_IFLNK -> symlink;
+        ?ERX_P9_S_IFCHR -> device;
+        ?ERX_P9_S_IFBLK -> device;
+        _ -> other
+    end.
+
+%% The owner's read and write bits, as stock's check_access reads them. A link's own
+%% record takes the access of the file it leads to, from with_access/2.
+access(symlink, _) -> undefined;
+access(_, Mode) ->
+    case {Mode band 8#400, Mode band 8#200} of
+        {0, 0} -> none;
+        {0, _} -> write;
+        {_, 0} -> read;
+        {_, _} -> read_write
+    end.
+
+%% The EROFS file mount's 9P2000.L fids -------------------------------------
+
+%% Opens the regular file at Names below the grant's tree, its last name walked as it
+%% is, for reading as a fid the calling process owns and no OTP descriptor holds: the
+%% EROFS file mount's, which erx_ns's process keeps and erx_verity reads. A walk that
+%% stops answers its error (enoent, enotdir, or eio once the grant has ended), a
+%% directory eisdir, a link eloop.
+-spec open_fid(p9_grant(), [binary()]) -> {ok, non_neg_integer()} | {error, posix()}.
+open_fid(Grant, Names) ->
+    case kept(Grant, {Names, nofollow}, fun(Fid) -> {lopen, Fid, 0} end) of
+        {ok, Fid, {Type, _, _}, _} when Type band ?ERX_P9_QTDIR =:= 0 ->
+            {ok, Fid};
+        {ok, Fid, _, _} ->
+            _ = exchange(Grant, [{clunk, Fid}]),
+            {error, eisdir};
+        {error, _} = Error ->
+            Error;
+        {resume, 1, {_, Error}} ->
+            Error
+    end.
+
+%% Reaches a path into a new fid and sends Open on that fid with the walks. The fid is
+%% kept for the caller when the walk passed and Open succeeded, as {ok, Fid, Qid,
+%% Iounit}; otherwise it is clunked with the walk's other fids, and the answer is the
+%% walk's resumption or Open's failure.
+kept(Grant, Path, Open) ->
+    {[{_, Fid, _}] = Reaches, Walks} = reaches([Path]),
+    Others = [New || {walk, _, New, _} <- Walks, New =/= Fid],
+    Replies = exchange(Grant, Walks ++ [Open(Fid) | [{clunk, Other} || Other <- Others]]),
+    {Walked, [Reply | _]} = split_at(length(Walks), Replies),
+    case on_ok(reached(Reaches, Walked), Reply) of
+        {ok, Qid, Iounit} ->
+            {ok, Fid, Qid, Iounit};
+        Failed ->
+            _ = exchange(Grant, [{clunk, Fid}]),
+            Failed
+    end.
 
 %% Each path's walks from NOFID, the grant's root (design-files.md, Version and attach),
 %% at most ?ERX_P9_MAXWELEM names each, each into a new fid. A path of no names still
@@ -1456,22 +1564,16 @@ chunk_end(_, Passed, _, _) -> {lists:reverse(Passed, []), {error, enoent}}.
 kinds([], Kinds) ->
     {walked, Kinds};
 kinds([Qid | Qids], Kinds) ->
-    case {kind(Qid), Qids} of
+    case {qid_kind(Qid), Qids} of
         {directory, _} -> kinds(Qids, [directory | Kinds]);
         {Kind, []} -> {walked, [Kind | Kinds]};
         %% erx-seed: file-remote-past-file
         {_, [_ | _]} -> past_a_file
     end.
 
-kind({Type, _, _}) when Type band ?ERX_P9_QTDIR =/= 0 -> directory;
-kind({Type, _, _}) when Type band ?ERX_P9_QTSYMLINK =/= 0 -> link;
-kind(_) -> other.
-
-%% An encoded path's text: prim_file's encoding ends in the NUL its NIF hands to C.
-text(Encoded) when byte_size(Encoded) > 0, binary_part(Encoded, byte_size(Encoded) - 1, 1) =:= <<0>> ->
-    binary_part(Encoded, 0, byte_size(Encoded) - 1);
-text(Path) ->
-    Path.
+qid_kind({Type, _, _}) when Type band ?ERX_P9_QTDIR =/= 0 -> directory;
+qid_kind({Type, _, _}) when Type band ?ERX_P9_QTSYMLINK =/= 0 -> link;
+qid_kind(_) -> other.
 
 %% Every request the client sends passes here or send/2, so what holds here holds for
 %% every operation: a walk that names ".", ".." or an empty name sends nothing and
@@ -1483,52 +1585,11 @@ text(Path) ->
 %% transport, not of the grammar, is: a request whose message passes the frame bound
 %% answers einval (posted/2). If one is refused, nothing is sent; else each request
 %% goes to an alias of its own, all at once, and the replies are answered in order.
--spec exchange(grant(), [tuple()]) -> [term()].
+-spec exchange(p9_grant(), [tuple()]) -> [term()].
 exchange({At, _, Rights}, Requests) ->
     case refused(Requests, Rights) of
         none -> sent(At, Requests);
         Why -> [{error, Why} || _ <- Requests]
-    end.
-
-%% The send half of the exchange for one request, refused as exchange/2 refuses it: the
-%% request's id, whose answer take/2 finds among the messages the caller receives.
--spec send(grant(), tuple()) -> {ok, request_id()} | {error, einval | erofs}.
-send({{Owner, _No} = At, _, Rights}, Request) ->
-    case refused([Request], Rights) of
-        none ->
-            Monitor = erlang:monitor(process, Owner),
-            case posted(At, [addressed(Monitor, Request)]) of
-                {ok, [Id]} ->
-                    {ok, Id};
-                {error, einval} ->
-                    erlang:demonitor(Monitor, [flush]),
-                    {error, einval}
-            end;
-        Why ->
-            {error, Why}
-    end.
-
-%% A flush of the request Id names, which names it by its alias (design-files.md,
-%% Flush), sent on the grant the request went to. The grant answers the request before
-%% the flush, and take/2 takes each for its own id.
--spec send_flush(grant(), request_id()) -> {ok, request_id()} | {error, einval | erofs}.
-send_flush(Grant, #request_id{alias = Alias}) ->
-    send(Grant, {flush, Alias}).
-
-%% The take half: {reply, Answer} when Message is the reply at Id's alias, held to its
-%% request by the grammar, or the end of Id's grant, which answers with the reply that
-%% arrived before the end, else eio; no_reply for any other message, which the caller
-%% keeps or drops. Taking an answer ends the id's alias and monitor.
--spec take(term(), request_id()) -> {reply, term()} | no_reply.
-take(Message, #request_id{monitor = Monitor} = Id) ->
-    case classified(Message, Id) of
-        {reply, Reply} ->
-            erlang:demonitor(Monitor, [flush]),
-            {reply, settled(Id, Reply)};
-        down ->
-            {reply, ended(Id)};
-        no_reply ->
-            no_reply
     end.
 
 -spec refused([tuple()], erx_abi_enums:files_rights()) -> none | einval | erofs.
@@ -1627,16 +1688,6 @@ arrived(#request_id{alias = Alias, monitor = Monitor}) ->
         ?DOWN(Monitor) -> down
     end.
 
-%% What a message the caller already received is to Id, as arrived/1 tells it, or
-%% no_reply when it is neither.
-classified(Message, #request_id{alias = Alias, monitor = Monitor}) ->
-    case Message of
-        ?BARE(Alias, Reply) -> {reply, Reply};
-        ?ENVELOPED(Alias, Reply) -> {reply, Reply};
-        ?DOWN(Monitor) -> down;
-        _ -> no_reply
-    end.
-
 %% Id's reply, held to its request; the alias takes nothing more.
 settled(#request_id{alias = Alias, request = Request}, Reply) ->
     erlang:unalias(Alias),
@@ -1658,44 +1709,6 @@ decoded(Request, Reply) ->
     end.
 
 is_u64(Value) -> is_integer(Value) andalso Value >= 0 andalso Value =< ?U64_MAX.
-
-%% File information -----------------------------------------------------------
-
-%% The record stock's build_file_info builds from a stat. The device number stands for
-%% st_dev: the same for every path into one grant's tree.
-file_info({Pid, Tree, _}, #{qid := {_, _, Inode}, mode := Mode, uid := Uid, gid := Gid,
-                            nlink := Links, rdev := Rdev, size := Size,
-                            atime_sec := ATime, mtime_sec := MTime, ctime_sec := CTime}) ->
-    Type = file_type(Mode),
-    #file_info{size = Size, type = Type, access = access(Type, Mode),
-               atime = ATime, mtime = MTime, ctime = CTime, mode = Mode, links = Links,
-               major_device = erlang:phash2({Pid, Tree}),
-               minor_device = case Type of
-                                  device -> Rdev;
-                                  _ -> 0
-                              end,
-               inode = Inode, uid = Uid, gid = Gid}.
-
-file_type(Mode) ->
-    case Mode band ?ERX_P9_S_IFMT of
-        ?ERX_P9_S_IFREG -> regular;
-        ?ERX_P9_S_IFDIR -> directory;
-        ?ERX_P9_S_IFLNK -> symlink;
-        ?ERX_P9_S_IFCHR -> device;
-        ?ERX_P9_S_IFBLK -> device;
-        _ -> other
-    end.
-
-%% The owner's read and write bits, as stock's check_access reads them. A link's own
-%% record takes the access of the file it leads to, from with_access/2.
-access(symlink, _) -> undefined;
-access(_, Mode) ->
-    case {Mode band 8#400, Mode band 8#200} of
-        {0, 0} -> none;
-        {0, _} -> write;
-        {_, 0} -> read;
-        {_, _} -> read_write
-    end.
 
 %% Lists ----------------------------------------------------------------------
 

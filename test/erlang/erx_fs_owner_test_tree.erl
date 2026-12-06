@@ -68,11 +68,17 @@ forget(Ino, {Tab, _} = Fs) ->
     ets:update_counter(Tab, {forgets, Ino}, 1, {{forgets, Ino}, 0}),
     ok.
 
+%% A mode's type bits, as a tree's getattr gives them with the permissions: S_IFDIR,
+%% S_IFLNK or S_IFREG by the node's qid.
+type_bits({?QTDIR, _, _}) -> 8#040000;
+type_bits({?QTSYMLINK, _, _}) -> 8#120000;
+type_bits(_) -> 8#100000.
+
 getattr(Ino, {Tab, _} = Fs) ->
     count(Fs, getattr),
     [{_, What}] = ets:lookup(Tab, Ino),
     Size = case What of {file, Data} -> byte_size(Data); _ -> 0 end,
-    {ok, #{valid => 16#7ff, qid => qid(Tab, Ino), mode => 8#644, uid => 0, gid => 0, nlink => 1,
+    {ok, #{valid => 16#7ff, qid => qid(Tab, Ino), mode => type_bits(qid(Tab, Ino)) bor 8#644, uid => 0, gid => 0, nlink => 1,
            rdev => 0, size => Size, blksize => 4096, blocks => 0,
            atime_sec => 1, atime_nsec => 0, mtime_sec => 2, mtime_nsec => 0,
            ctime_sec => 3, ctime_nsec => 0, btime_sec => 0, btime_nsec => 0,

@@ -18,10 +18,19 @@ export(_Pid, _Rights, _Peer) ->
 
 -spec owner(pid() | reference()) -> non_neg_integer().
 owner(Pid) when is_pid(Pid) ->
+    %% A host test stands a process in for another domain's by naming its domain.
+    case persistent_term:get({erx_dist, Pid}, undefined) of
+        undefined -> creation(Pid);
+        Domain -> Domain
+    end;
+owner(Ref) when is_reference(Ref) ->
+    creation(Ref).
+
+creation(Pid) when is_pid(Pid) ->
     %% NEW_PID_EXT behind its node's SMALL_ATOM_UTF8_EXT, as stock writes it.
     <<131, 88, 119, Length, _Node:Length/binary, _Id:32, _Serial:32, Creation:32>> = term_to_binary(Pid),
     Creation;
-owner(Ref) when is_reference(Ref) ->
+creation(Ref) when is_reference(Ref) ->
     %% NEWER_REFERENCE_EXT, likewise.
     <<131, 90, _Count:16, 119, Length, _Node:Length/binary, Creation:32, _Ids/binary>> = term_to_binary(Ref),
     Creation.
