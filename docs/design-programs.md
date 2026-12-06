@@ -1211,6 +1211,23 @@ area's size. An open is known to `liberx` by its number, which the
 handler gave at `open` and checks on every request against the program's
 own table.
 
+**Request size.** One request moves at most one slot, 64 KiB
+(`prog_data_slot_bytes` of `abi/protocols/prog.txt`), and each costs a
+round trip to the handler, so `liberx`'s `fstat` reports the
+`st_blksize` of a regular file a server serves as that slot's bytes,
+and 0 for any other descriptor. musl's stdio sizes a stream's buffer
+from a positive `st_blksize`, as FreeBSD's `__swhatbuf` does
+(`lib/libc/stdio/makebuf.c`), and keeps `BUFSIZ` otherwise, so a
+terminal's and a pipe's streams buffer as before. A stream with such a
+buffer fills it with one read of its size, and fills it before it
+flushes it whole, as FreeBSD's `__srefill` and `__sfvwrite` do, so a
+file read or written through stdio in small parts moves a whole slot
+per request: a 768 KiB copy in parts of 4 KiB is 12 reads and 12 writes,
+which the programs suite's `stdio` case counts. The price is one
+`getattr` round trip at each `fopen` or `fdopen`, 64 KiB of the
+program's heap for each such stream, and a second copy of each byte
+read in parts smaller than the buffer, from the buffer to the caller.
+
 **Listing a directory.** `getdents`, through which `readdir` and
 `scandir` page, is `{file, readdir, Open, Count, Slot}` on a directory's
 open, shaped as a read: the open's description holds the directory's

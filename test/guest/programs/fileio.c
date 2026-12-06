@@ -18,8 +18,12 @@
  * reads the file as a game reads its data file: fstat for the size and the
  * type, lseek to the end and back, a read at a seek's offset, a pread in
  * two parts that leaves the offset, and a pread at the end that reads
- * nothing.  It ends with 0, or with a code of its own for the first step
- * that does not agree.
+ * nothing; fstat reports a data slot's bytes as the file's st_blksize.
+ * With two arguments, FROM and TO, it instead copies COPY_BYTES of FROM
+ * to TO through stdio in parts of COPY_PART, as a program that reads and
+ * writes a file in small parts does: musl's streams buffer st_blksize
+ * bytes, so each request moves a whole slot.  It ends with 0, or with a
+ * code of its own for the first step that does not agree.
  */
 
 #include <errno.h>
@@ -41,6 +45,10 @@ static const char text[] = "hello, file\n";
 #define SLOT	65536
 /* Three slots and a part of one. */
 #define BLOCK	(3 * SLOT + 1000)
+/* The stdio copy's length, twelve slots, which with its source fits the
+ * session's 2 MiB /tmp, and the part each fread and fwrite moves. */
+#define COPY_BYTES	(12 * SLOT)
+#define COPY_PART	4096
 /* Where in the block the last read and the pread start; both stay within it. */
 #define READ_AT		70000
 #define PREAD_AT	120000
@@ -73,6 +81,28 @@ read_all(int fd, uint8_t *buf, size_t len)
 	return (1);
 }
 
+/* Copies COPY_BYTES of from to to in parts of COPY_PART through stdio: 0, or its code. */
+static int
+stdio_copy(const char *from, const char *to)
+{
+	FILE *in = fopen(from, "r"), *out = fopen(to, "w");
+	int status = 0;
+
+	if (in == NULL || out == NULL)
+		status = 30;
+	for (size_t at = 0; status == 0 && at < COPY_BYTES; at += COPY_PART) {
+		if (fread(back, 1, COPY_PART, in) != COPY_PART)
+			status = 31;
+		else if (fwrite(back, 1, COPY_PART, out) != COPY_PART)
+			status = 32;
+	}
+	if (in != NULL && fclose(in) != 0 && status == 0)
+		status = 33;
+	if (out != NULL && fclose(out) != 0 && status == 0)
+		status = 34;
+	return (status);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -82,6 +112,8 @@ main(int argc, char **argv)
 	const off_t size = (off_t)(TEXT_LEN + BLOCK);
 	int fd, copy;
 
+	if (argc == 3)
+		return (stdio_copy(argv[1], argv[2]));
 	if (argc != 2)
 		return (1);
 	for (size_t at = 0; at < BLOCK; at++)
@@ -141,6 +173,8 @@ main(int argc, char **argv)
 		return (19);
 	if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size != size)
 		return (20);
+	if (st.st_blksize != SLOT)
+		return (28);
 	if (lseek(fd, 0, SEEK_END) != size)
 		return (21);
 	if (lseek(fd, (off_t)(TEXT_LEN + READ_AT), SEEK_SET) != (off_t)(TEXT_LEN + READ_AT))

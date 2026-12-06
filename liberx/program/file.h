@@ -140,7 +140,9 @@ off_t	erx_prog_file_seek(erx_prog_file_t *file, off_t offset, int whence);
  * nanoseconds the server gave, and 0 when it gave whole seconds alone, as a
  * description's record holds them.  st_ino is the qid's path, st_dev the
  * number the namespace gives the file's tree, and st_rdev a device's number.
- * st_blksize and st_blocks are 0: the protocol carries neither.  0, or a negative
+ * st_blksize is a regular file's preferred I/O size, the bytes one request
+ * moves (ERX_PROG_DATA_SLOT_BYTES), and 0 for any other file; st_blocks is
+ * 0, since the protocol does not carry it.  0, or a negative
  * errno: the handler's, -EOVERFLOW for an attribute past its field among
  * them.
  */

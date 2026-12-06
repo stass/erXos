@@ -1,18 +1,24 @@
 /* Modified by erXos: fdopen "a" fails with EINVAL, changing nothing, when the
    descriptor refuses O_APPEND, rather than give a stream that writes at the
-   current offset (liberx/program/fd.c fixes a file's O_APPEND at its open). */
+   current offset (liberx/program/fd.c fixes a file's O_APPEND at its open).
+   Its buffer is st_blksize bytes when fstat gives a positive one, else
+   BUFSIZ, as FreeBSD's __swhatbuf sizes it (lib/libc/stdio/makebuf.c); liberx
+   gives a regular file's as the bytes one request moves. */
 #include "stdio_impl.h"
 #include <stdlib.h>
 #include <sys/ioctl.h>
 #include <fcntl.h>
 #include <errno.h>
 #include <string.h>
+#include <sys/stat.h>
 #include "libc.h"
 
 FILE *__fdopen(int fd, const char *mode)
 {
 	FILE *f;
 	struct winsize wsz;
+	struct stat st;
+	size_t size;
 
 	/* Check for valid initial mode character */
 	if (!strchr("rwa", *mode)) {
@@ -21,7 +27,8 @@ FILE *__fdopen(int fd, const char *mode)
 	}
 
 	/* Allocate FILE+buffer or fail */
-	if (!(f=malloc(sizeof *f + UNGET + BUFSIZ))) return 0;
+	size = !__fstat(fd, &st) && st.st_blksize > 0 ? st.st_blksize : BUFSIZ;
+	if (!(f=malloc(sizeof *f + UNGET + size))) return 0;
 
 	/* Zero-fill only the struct, not the buffer */
 	memset(f, 0, sizeof *f);
@@ -48,7 +55,7 @@ FILE *__fdopen(int fd, const char *mode)
 
 	f->fd = fd;
 	f->buf = (unsigned char *)f + sizeof *f + UNGET;
-	f->buf_size = BUFSIZ;
+	f->buf_size = size;
 
 	/* Activate line buffered mode for terminals */
 	f->lbf = EOF;

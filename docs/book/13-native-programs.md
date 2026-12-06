@@ -187,7 +187,10 @@ system call". All of this is Built.
 
 File bytes do not travel on the channel. They move through the
 program's data area, 64 KiB slots that both sides map; the channel
-carries only the request naming the slot.
+carries only the request naming the slot. A regular file reports a slot's
+bytes as its `st_blksize`, and the C library's stdio buffers that
+much, so a program that reads or writes a file in small parts still
+moves a whole slot with each request.
 
 ### 13.2.2 The handler
 

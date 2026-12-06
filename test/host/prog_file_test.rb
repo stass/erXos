@@ -103,8 +103,8 @@ class ProgFileTest < Minitest::Test
       ['rename cwd a cwd /b 0', '0'],
       ['stat cwd /f 0', E[:ENOENT].to_s],
       ['open cwd /f wronly|creat 0600', '0'],
-      ['stat cwd /f nofollow', '0 100640 2 0 0 0 0.0 0.0 0.0'],
-      ['stat 0 % empty', '0 100640 2 0 0 0 0.0 -86400.999999999 0.0'],
+      ['stat cwd /f nofollow', '0 100640 2 0 0 0 0.0 0.0 0.0 65536'],
+      ['stat 0 % empty', '0 100640 2 0 0 0 0.0 -86400.999999999 0.0 65536'],
       ['stat cwd % empty', E[:ENOENT].to_s],
       ["fail #{-E[:ENOTEMPTY]}", 'ok'],
       ['unlink cwd /d removedir', E[:ENOTEMPTY].to_s],
@@ -262,7 +262,7 @@ class ProgFileTest < Minitest::Test
     # lseek moves the description's offset as FreeBSD's vn_seek does; pread and pwrite
     # leave it; a whence past SEEK_END and a negative pread offset send nothing. fstat
     # reports the attributes the server gave and 0 for the others, atime's value included,
-    # and the handler's error as its errno.
+    # a regular file's st_blksize as a data slot's bytes, and the handler's error as its errno.
     'lseek, pread, pwrite and fstat of a file' => [
       ['slots 1', 'ok'],
       ['open cwd /f rdwr|creat 0600', '0'],
@@ -279,7 +279,7 @@ class ProgFileTest < Minitest::Test
       ['pread 0 100 0', '5 hELlo'],
       ['pread 0 4 -1', "#{E[:EINVAL]} -"],
       ['pread 0 4 99', '0 -'],
-      ['fstat 0', '0 100640 2 0 0 5 0.0 -86400.999999999 0.0'],
+      ['fstat 0', '0 100640 2 0 0 5 0.0 -86400.999999999 0.0 65536'],
       ["fail #{-E[:EOVERFLOW]}", 'ok'],
       ['fstat 0', E[:EOVERFLOW].to_s],
       ['log', 'lcreate:/f:0x2:0600 write:0:5:0 seek:0:0:cur seek:0:-2:eof read:0:100:0 seek:0:-6:cur ' \

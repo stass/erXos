@@ -909,18 +909,18 @@ at_flags(const char *word)
 	return (0);
 }
 
-/* A stat's status, then mode nlink uid gid size and each time's seconds.nanoseconds. */
+/* A stat's status, then mode nlink uid gid size, each time's seconds.nanoseconds and blksize. */
 static void
 print_stat(int status, const struct stat *st)
 {
 	if (status != 0)
 		printf("%d\n", status);
 	else
-		printf("0 %o %lu %u %u %lld %lld.%ld %lld.%ld %lld.%ld\n", (unsigned)st->st_mode,
+		printf("0 %o %lu %u %u %lld %lld.%ld %lld.%ld %lld.%ld %ld\n", (unsigned)st->st_mode,
 		    (unsigned long)st->st_nlink, (unsigned)st->st_uid, (unsigned)st->st_gid,
 		    (long long)st->st_size, (long long)st->st_atim.tv_sec, st->st_atim.tv_nsec,
 		    (long long)st->st_mtim.tv_sec, st->st_mtim.tv_nsec,
-		    (long long)st->st_ctim.tv_sec, st->st_ctim.tv_nsec);
+		    (long long)st->st_ctim.tv_sec, st->st_ctim.tv_nsec, (long)st->st_blksize);
 }
 
 int
@@ -987,7 +987,7 @@ main(int argc, char **argv)
 		} else if (strcmp(word, "pwrite") == 0 && sscanf(line, "%*s %d %lld %255s", &fd, &off, arg) == 3) {
 			printf("%zd\n", erx_prog_fd_pwrite(fd, arg, strlen(arg), (off_t)off));
 		} else if (strcmp(word, "fstat") == 0 && sscanf(line, "%*s %d", &fd) == 1) {
-			/* fstat FD: its status, then mode nlink uid gid size and each time's seconds.nanoseconds. */
+			/* fstat FD: its status, then mode nlink uid gid size, each time's seconds.nanoseconds and blksize. */
 			struct stat st;
 
 			print_stat(erx_prog_fd_fstat(fd, &st), &st);

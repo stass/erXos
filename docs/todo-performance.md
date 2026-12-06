@@ -89,6 +89,11 @@ of its run) are in the full list as it stood before it was grouped,
 
 ## liberx program layer, pipes and lanes
 
+* [Low] stdio's 64 KiB file buffers (musl/src/stdio/__fdopen.c): each `fopen` makes a
+  `getattr` round trip, holds 64 KiB of heap and copies small reads twice (buffer, then
+  caller). Settle with `tools/erx bench posix` rows for `fopen`+`fclose` and a 4 KiB-part
+  stdio read, against the same with a BUFSIZ buffer.
+
 * **[Low] Pipe core, the writer's wait for the clock to pass its publication.** Every write that published a record (`erx_pipe_write`, the session pipe NIF's `write/2`) performs `ERX_PIPE_OP_PASS_CLOCK` before it returns or waits (`liberx/erx_pipe_run.c`, docs/design-pipes.md "Writing"): two clock reads and a spin of up to one counter tick, about 42 ns at 24 MHz under HVF and 19 ns at the Pi 4's 54 MHz. Settled by 1,000,000 one-byte and 1,000,000 `PIPE_BUF` writes to a reader that keeps up, on HVF and the Pi 4, against the parent, in writes per second. Fallback: weaken PI6 to order only writes more than a tick apart and drop the wait.
 * **[Low] Lanes, the first record's ring.** `erx_lane_reader_init` (`liberx/erx_lane.c`) publishes wake 1, so a reader set up before its producer runs is rung at the first record (docs/design-domains.md, the wake handshake); a reader that takes first pays at most one extra ring per lane, at its start. Settled by docs/plan.md's `tools/erx bench pipe`, once it exists: time to a pipe's first byte and throughput, against an init that leaves wake 0 for a reader that takes first.
 * **[Low] Program channel, the executor's room announcement takes the channel's lock.** `erx_prog_channel_room` (`liberx/program/channel.c`) locks the channel's mutex for every channel label the event executor takes, may wait while a sender copies a frame of up to the ring's size under it, and wakes each waiting sender with its own `erx_umtx_wake`. Settled by four program threads sending 300-byte frames into a slowly drained ring on HVF, against the parent: frames per second and the executor's label-handling time.

@@ -569,7 +569,13 @@ stat_time(bool has, erx_profile_time_t time, bool has_nsec, uint32_t nsec)
 	return ((struct timespec){ .tv_sec = has ? time.seconds : 0, .tv_nsec = has && has_nsec ? nsec : 0 });
 }
 
-/* A getattr's answer as a struct stat: 0, or its negative errno. */
+/*
+ * A getattr's answer as a struct stat: 0, or its negative errno.  A regular
+ * file's st_blksize is the bytes one request moves, a data slot's, so a
+ * program that sizes its buffer from it, as stdio does, makes each request
+ * a whole slot; any other file's is 0, which leaves such a program its
+ * default.
+ */
 static int
 stat_of(const erx_prog_getattr_reply_t *answer, struct stat *st)
 {
@@ -590,6 +596,7 @@ stat_of(const erx_prog_getattr_reply_t *answer, struct stat *st)
 		.st_ino = a->has_ino ? a->ino.value : 0,
 		.st_dev = a->has_dev ? a->dev.value : 0,
 		.st_rdev = a->has_rdev ? a->rdev.value : 0,
+		.st_blksize = a->has_mode && S_ISREG(a->mode) ? ERX_PROG_DATA_SLOT_BYTES : 0,
 	};
 	return (0);
 }
