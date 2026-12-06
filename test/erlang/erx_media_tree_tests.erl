@@ -14,13 +14,12 @@
 %% The stand-in for erx_media_sup, under which the drive processes start.
 -export([init/1]).
 %% A grant of the tree over a medium, and its requests, for erx_media_recovery_tests.
--export([start/1, stop/1, call/2, contents/3]).
+-export([start/1, stop/1, call/2, place/2, getattr/2, opened/4, contents/2]).
 
 -import(erx_media_volume_tests, [image/1, mbr/2, sectors/1, facet/1, fat32_long_named/3, long_name/1]).
 -import(erx_media_volume_write_tests, [extracted/1]).
 -import(erx_ram_window, [proxy/2, ram/2, ram_final/1]).
 
--define(NOFID, 16#ffffffff).
 -define(START, 2048).
 -define(NODE_BITS, 40).
 %% A grant's reply bound: the host may be starved of CPU for seconds, so only a grant
@@ -33,8 +32,7 @@ init(stand_in) ->
 
 %% Fixtures --------------------------------------------------------------
 
-%% The tree over drive 0, whose medium Medium a fake proxy serves, and a grant of it
-%% attached at fid 1. The registry holds drive 0 as a stand-in facet that answers the
+%% The tree over drive 0, whose medium Medium a fake proxy serves, and a grant of it. The registry holds drive 0 as a stand-in facet that answers the
 %% proxy, and erx_media_sup is a stand-in supervisor with no child. The grant is rw, as
 %% the manifest grants root's session its media, so every refusal is the tree's own.
 start(Medium) ->
@@ -50,11 +48,10 @@ start_proxy(Proxy) ->
     [unlink(Pid) || Pid <- [Sup, Proxy, Facet]],
     #{grant => Grant, proxy => Proxy, ended => [pid(Grant), Sup, Facet, Proxy]}.
 
-%% A grant of the tree attached at fid 1, not linked to the test.
+%% A grant of the tree, not linked to the test.
 attached() ->
     Grant = started(erx_fs:start_link(erx_media_tree, media, rw)),
     unlink(pid(Grant)),
-    {ok, _} = call(Grant, {attach, 1, ?NOFID, <<"root">>, <<"media">>, 0}),
     Grant.
 
 stop(#{ended := Pids}) ->
@@ -65,51 +62,71 @@ kill_and_wait(Pid) ->
     exit(Pid, kill),
     receive {'DOWN', Monitor, process, Pid, _} -> ok end.
 
-%% A request answered within the reply bound, or the case fails with the request.
-call(Grant, Request) ->
-    Alias = alias([reply]),
-    to(Grant, {erx_9p, Alias, self(), Request}),
-    receive
-        {erx_9p, Alias, Reply} -> Reply
-    after ?REPLY_BOUND ->
-        erlang:error({no_reply, Request})
+%% Record's reply within the reply bound, or the case fails with the record.
+call(Grant, Record) ->
+    case reply_within(send(Grant, Record), ?REPLY_BOUND) of
+        none -> erlang:error({no_reply, Record});
+        Reply -> Reply
     end.
 
-%% The names of the directory fid Fid names, opened as Spare.
-names(Grant, Fid, Spare) ->
-    [Name || {_Qid, _Offset, _Type, Name} <- entries(Grant, Fid, Spare)].
+%% Sends Record, a file record without its tag, as a caller of the owner's own domain
+%% sends it, bare and tagged with a reference of its own (abi/protocols/file.txt); the
+%% tag, for a reply the test collects later.
+send({Owner, _No}, Record) ->
+    Tag = make_ref(),
+    Owner ! ?ERX_FILE_MSG_RECORD(self(), erlang:insert_element(2, Record, Tag)),
+    Tag.
 
-entries(Grant, Fid, Spare) ->
-    {ok, []} = call(Grant, {walk, Fid, Spare, []}),
-    {ok, _, _} = call(Grant, {lopen, Spare, ?ERX_P9_O_DIRECTORY}),
-    Entries = lists:append(pages(Grant, Spare, 0)),
-    ok = call(Grant, {clunk, Spare}),
+reply_within(Tag, Timeout) ->
+    receive ?ERX_FILE_MSG_REPLY(Tag, Reply) -> Reply after Timeout -> none end.
+
+%% Where Names lead from the grant's root, as a record's place field names it.
+place({_Owner, No}, Names) -> {grant, No, Names}.
+
+%% The answer to an open of Path for Access with Flags: {ok, Open} or a refusal.
+opened(Grant, Path, Access, Flags) ->
+    call(Grant, {open, place(Grant, Path), Access, Flags, 8#644}).
+
+%% The open Open of the node at Path, holding it without access as a walk held it.
+held(Grant, Path) ->
+    {ok, Open} = opened(Grant, Path, none, []),
+    Open.
+
+%% The names of the directory at Path.
+names(Grant, Path) ->
+    [Name || {_Ino, _Offset, _Type, Name} <- entries(Grant, Path)].
+
+entries(Grant, Path) ->
+    {ok, Dir} = opened(Grant, Path, read, [directory]),
+    Entries = lists:append(pages(Grant, Dir, 0)),
+    ok = call(Grant, {close, Dir}),
     Entries.
 
-%% The pages of the listing of the open directory fid Fid from Offset on, each
-%% readdir's answer to a count of 64 KiB, until one answers none.
-pages(Grant, Fid, Offset) ->
-    case call(Grant, {readdir, Fid, Offset, 65536}) of
+%% The pages of the listing of the open directory Dir from Offset on, each readdir's
+%% answer to a count of 64 KiB, until one answers none.
+pages(Grant, Dir, Offset) ->
+    case call(Grant, {readdir, Dir, Offset, 65536}) of
         {ok, []} -> [];
-        {ok, Page} -> {_Qid, Next, _Type, _Name} = lists:last(Page), [Page | pages(Grant, Fid, Next)]
+        {ok, Page} -> {_Ino, Next, _Type, _Name} = lists:last(Page), [Page | pages(Grant, Dir, Next)]
     end.
 
-%% The file at Path's bytes, read through fid Spare.
-contents(Grant, Path, Spare) ->
-    {ok, _} = call(Grant, {walk, 1, Spare, Path}),
-    {ok, _, _} = call(Grant, {lopen, Spare, 0}),
-    Read = call(Grant, {read, Spare, 0, 65536}),
-    ok = call(Grant, {clunk, Spare}),
+%% The file at Path's first 64 KiB.
+contents(Grant, Path) ->
+    {ok, Open} = opened(Grant, Path, read, []),
+    Read = call(Grant, {read, Open, 0, 65536}),
+    ok = call(Grant, {close, Open}),
     Read.
 
-%% The qid path of the last name of Path.
-qid_path(Grant, Path, Spare) ->
-    {ok, Qids} = call(Grant, {walk, 1, Spare, Path}),
-    ok = call(Grant, {clunk, Spare}),
-    {_Type, _Version, QidPath} = lists:last(Qids),
-    QidPath.
+%% The attributes of the node at Path, or the walk's or the getattr's refusal.
+getattr(Grant, Path) ->
+    call(Grant, {getattr, place(Grant, Path)}).
 
-mount_number(QidPath) -> QidPath bsr ?NODE_BITS.
+%% The inode number, a qid path, of the node at Path.
+ino(Grant, Path) ->
+    {ok, #{ino := Ino}} = getattr(Grant, Path),
+    Ino.
+
+mount_number(Ino) -> Ino bsr ?NODE_BITS.
 
 %% Once drive 0's process holds no medium, its proxy's end taken: polled every 20 ms,
 %% at most 250 times.
@@ -196,17 +213,15 @@ the_tree_refuses_every_change_test() ->
 ctl_takes_a_command_through_a_create_test() ->
     #{grant := Grant} = Tree = start(image("fat16.img")),
     try
-        {ok, _} = call(Grant, {walk, 1, 2, [<<"disk0">>]}),
-        {ok, _} = call(Grant, {walk, 2, 3, []}),
-        ?assertMatch({ok, {0, 0, 3}, _}, call(Grant, {lcreate, 3, <<"ctl">>, ?ERX_P9_O_WRONLY bor ?ERX_P9_O_TRUNC, 8#644, 0})),
-        ?assertEqual({error, einval}, call(Grant, {write, 3, 0, <<"format\n">>})),
-        ?assertMatch({ok, 6, _}, call(Grant, {write, 3, 0, <<"eject\n">>})),
-        ?assertEqual([<<"status">>, <<"ctl">>], names(Grant, 2, 5)),
-        {ok, Status} = contents(Grant, [<<"disk0">>, <<"status">>], 6),
+        {ok, Ctl} = opened(Grant, [<<"disk0">>, <<"ctl">>], write, [create, trunc]),
+        ?assertEqual({error, einval}, call(Grant, {write, Ctl, 0, <<"format\n">>})),
+        ?assertMatch({ok, 6, _}, call(Grant, {write, Ctl, 0, <<"eject\n">>})),
+        ?assertEqual([<<"status">>, <<"ctl">>], names(Grant, [<<"disk0">>])),
+        {ok, Status} = contents(Grant, [<<"disk0">>, <<"status">>]),
         ?assertMatch([<<"medium\tidle ejected">> | _], binary:split(Status, <<"\n">>, [global])),
-        ?assertEqual({error, enxio}, call(Grant, {write, 3, 0, <<"eject\n">>})),
-        {ok, _} = call(Grant, {walk, 2, 4, []}),
-        ?assertEqual({error, eacces}, call(Grant, {lcreate, 4, <<"new">>, ?ERX_P9_O_WRONLY, 8#644, 0}))
+        ?assertEqual({error, enxio}, call(Grant, {write, Ctl, 0, <<"eject\n">>})),
+        ok = call(Grant, {close, Ctl}),
+        ?assertEqual({error, eacces}, opened(Grant, [<<"disk0">>, <<"new">>], write, [create]))
     after
         stop(Tree)
     end.
@@ -224,14 +239,14 @@ the_tree_s_own_qids_are_fixed_test() ->
 two_mounts_are_distinct_test() ->
     #{grant := Grant} = Tree = start(two_volumes()),
     try
-        Roots = [qid_path(Grant, [<<"disk0">>, Volume], 2) || Volume <- [<<"s1">>, <<"s2">>]],
-        Files = [qid_path(Grant, [<<"disk0">>, Volume, <<"hello.txt">>], 2) || Volume <- [<<"s1">>, <<"s2">>]],
-        [One, Two] = [mount_number(Path) || Path <- Roots],
+        Roots = [ino(Grant, [<<"disk0">>, Volume]) || Volume <- [<<"s1">>, <<"s2">>]],
+        Files = [ino(Grant, [<<"disk0">>, Volume, <<"hello.txt">>]) || Volume <- [<<"s1">>, <<"s2">>]],
+        [One, Two] = [mount_number(Ino) || Ino <- Roots],
         ?assert(One > 0 andalso Two > 0 andalso One =/= Two),
-        ?assertEqual([0, 0], [Path band (1 bsl ?NODE_BITS - 1) || Path <- Roots]),
-        ?assertEqual([One, Two], [mount_number(Path) || Path <- Files]),
-        {ok, _} = call(Grant, {walk, 1, 3, [<<"disk0">>]}),
-        ?assertEqual(Roots, [Path || {{_, _, Path}, _, _, Name} <- entries(Grant, 3, 4), lists:member(Name, [<<"s1">>, <<"s2">>])]),
+        ?assertEqual([0, 0], [Ino band (1 bsl ?NODE_BITS - 1) || Ino <- Roots]),
+        ?assertEqual([One, Two], [mount_number(Ino) || Ino <- Files]),
+        ?assertEqual(Roots, [Ino || {Ino, _, _, Name} <- entries(Grant, [<<"disk0">>]),
+                                    lists:member(Name, [<<"s1">>, <<"s2">>])]),
         %% The same medium inserted again is another mount.
         kill_and_wait(maps:get(proxy, Tree)),
         ok = held_none(),
@@ -239,7 +254,7 @@ two_mounts_are_distinct_test() ->
         unlink(Again),
         Facet = spawn(fun() -> facet(Again) end),
         ok = erx_facets:install(#{{drive, 0} => {?ERX_SERVICE_DRIVE, Facet}}),
-        Remounted = qid_path(Grant, [<<"disk0">>, <<"s1">>, <<"hello.txt">>], 5),
+        Remounted = ino(Grant, [<<"disk0">>, <<"s1">>, <<"hello.txt">>]),
         ?assert(mount_number(Remounted) > max(One, Two)),
         [kill_and_wait(Pid) || Pid <- [Facet, Again]]
     after
@@ -247,7 +262,7 @@ two_mounts_are_distinct_test() ->
     end.
 
 %% Through the grant: the root lists disk0, disk0 lists every volume of its table by
-%% its root's qid, one that mounted no files answering eio at its walk, and a
+%% its root's inode number, one that mounted no files answering eio at its walk, and a
 %% volume's directories and files read as fsimg wrote them.
 list_and_read_through_the_tree_test() ->
     Fat16 = image("fat16.img"),
@@ -256,17 +271,16 @@ list_and_read_through_the_tree_test() ->
     #{grant := Grant} = Tree = start(mbr([{16#0e, ?START, sectors(Fat16)}, {16#0c, Second, Unknown}],
                                          [{?START, Fat16}, {Second, <<0:(Unknown * 512)/unit:8>>}])),
     try
-        ?assertEqual([<<"raw">>, <<"disk0">>], names(Grant, 1, 2)),
-        {ok, _} = call(Grant, {walk, 1, 3, [<<"disk0">>]}),
-        Listed = entries(Grant, 3, 4),
+        ?assertEqual([<<"raw">>, <<"disk0">>], names(Grant, [])),
+        Listed = entries(Grant, [<<"disk0">>]),
         ?assertEqual([<<"status">>, <<"ctl">>, <<"s1">>, <<"s2">>], [Name || {_, _, _, Name} <- Listed]),
-        {S1Qid, _, _, <<"s1">>} = lists:keyfind(<<"s1">>, 4, Listed),
-        ?assertEqual({ok, [{?ERX_P9_QTDIR, 0, 1}, S1Qid]}, call(Grant, {walk, 1, 5, [<<"disk0">>, <<"s1">>]})),
-        ?assertEqual({error, eio}, call(Grant, {walk, 3, 6, [<<"s2">>]})),
-        ?assertEqual(lists:sort([<<"hello.txt">>, <<"empty">>, <<"sub">>]), lists:sort(names(Grant, 5, 7))),
-        ?assertEqual({ok, <<"hello, stick\n">>}, contents(Grant, [<<"disk0">>, <<"s1">>, <<"hello.txt">>], 8)),
-        ?assertEqual({ok, <<"deep\n">>}, contents(Grant, [<<"disk0">>, <<"s1">>, <<"sub">>, <<"Deeper">>, <<"x.TXT">>], 8)),
-        {ok, Status} = contents(Grant, [<<"disk0">>, <<"status">>], 8),
+        {S1Ino, _, _, <<"s1">>} = lists:keyfind(<<"s1">>, 4, Listed),
+        ?assertEqual([1, S1Ino], [ino(Grant, Path) || Path <- [[<<"disk0">>], [<<"disk0">>, <<"s1">>]]]),
+        ?assertEqual({walked, place, 1, eio}, getattr(Grant, [<<"disk0">>, <<"s2">>])),
+        ?assertEqual(lists:sort([<<"hello.txt">>, <<"empty">>, <<"sub">>]), lists:sort(names(Grant, [<<"disk0">>, <<"s1">>]))),
+        ?assertEqual({ok, <<"hello, stick\n">>}, contents(Grant, [<<"disk0">>, <<"s1">>, <<"hello.txt">>])),
+        ?assertEqual({ok, <<"deep\n">>}, contents(Grant, [<<"disk0">>, <<"s1">>, <<"sub">>, <<"Deeper">>, <<"x.TXT">>])),
+        {ok, Status} = contents(Grant, [<<"disk0">>, <<"status">>]),
         ?assertMatch({_, _}, binary:match(Status, <<"s2_mount\tnone unknown\n">>))
     after
         stop(Tree)
@@ -283,14 +297,12 @@ a_directory_of_2000_long_names_is_listed_a_page_at_a_time_test_() ->
      fun() ->
              #{grant := Grant} = Tree = start(fat32_long_named(80_000, 1, 2_000)),
              try
-                 {ok, _} = call(Grant, {walk, 1, 2, [<<"disk0">>, <<"s1">>]}),
-                 {ok, _, _} = call(Grant, {lopen, 2, ?ERX_P9_O_DIRECTORY}),
-                 Pages = pages(Grant, 2, 0),
+                 {ok, Dir} = opened(Grant, [<<"disk0">>, <<"s1">>], read, [directory]),
+                 Pages = pages(Grant, Dir, 0),
                  ?assertEqual([], [length(Page) || Page <- Pages, length(Page) > ?ERX_MEDIA_LIST_ENTRIES]),
                  ?assertEqual([long_name(N) || N <- lists:seq(0, 1_999)],
-                              [Name || {_Qid, _Offset, _Type, Name} <- lists:append(Pages)]),
-                 ?assertMatch({ok, [_, _, _]},
-                              call(Grant, {walk, 1, 3, [<<"disk0">>, <<"s1">>, long_name(1_999)]}))
+                              [Name || {_Ino, _Offset, _Type, Name} <- lists:append(Pages)]),
+                 ?assertMatch({ok, _}, getattr(Grant, [<<"disk0">>, <<"s1">>, long_name(1_999)]))
              after
                  stop(Tree)
              end
@@ -302,17 +314,15 @@ a_directory_of_2000_long_names_is_listed_a_page_at_a_time_test_() ->
 %% rewinddir see the directory as it is then (docs/design-storage.md, "Listing").
 a_rewound_listing_sees_a_name_made_after_its_end_was_found_test() ->
     #{grant := Grant} = Tree = start_proxy(ram(image("fat16.img"), infinity)),
+    S1 = [<<"disk0">>, <<"s1">>],
     try
-        {ok, _} = call(Grant, {walk, 1, 2, [<<"disk0">>, <<"s1">>]}),
-        {ok, []} = call(Grant, {walk, 2, 3, []}),
-        {ok, _, _} = call(Grant, {lopen, 3, ?ERX_P9_O_DIRECTORY}),
-        Before = lists:append(pages(Grant, 3, 0)),
-        {_Qid, End, _Type, _Name} = lists:last(Before),
-        {ok, []} = call(Grant, {walk, 2, 4, []}),
-        {ok, _, _} = call(Grant, {lcreate, 4, <<"made later">>, ?ERX_P9_O_WRONLY, 8#644, 0}),
-        ok = call(Grant, {clunk, 4}),
-        ?assertEqual({ok, []}, call(Grant, {readdir, 3, End, 65536})),
-        Rewound = [Name || {_, _, _, Name} <- lists:append(pages(Grant, 3, 0))],
+        {ok, Dir} = opened(Grant, S1, read, [directory]),
+        Before = lists:append(pages(Grant, Dir, 0)),
+        {_Ino, End, _Type, _Name} = lists:last(Before),
+        {ok, Made} = opened(Grant, S1 ++ [<<"made later">>], write, [create]),
+        ok = call(Grant, {close, Made}),
+        ?assertEqual({ok, []}, call(Grant, {readdir, Dir, End, 65536})),
+        Rewound = [Name || {_, _, _, Name} <- lists:append(pages(Grant, Dir, 0))],
         ?assertEqual([Name || {_, _, _, Name} <- Before] ++ [<<"made later">>], Rewound)
     after
         stop(Tree)
@@ -355,18 +365,16 @@ child(Dir, Name, DirentType) ->
 a_removed_stick_answers_eio_test() ->
     #{grant := Grant, proxy := Proxy} = Tree = start(image("fat16.img")),
     try
-        {ok, _} = call(Grant, {walk, 1, 2, [<<"disk0">>, <<"s1">>, <<"sub">>, <<"Long File Name.dat">>]}),
-        {ok, _, _} = call(Grant, {lopen, 2, 0}),
-        {ok, _} = call(Grant, {walk, 1, 3, [<<"disk0">>, <<"s1">>]}),
+        {ok, File} = opened(Grant, [<<"disk0">>, <<"s1">>, <<"sub">>, <<"Long File Name.dat">>], read, []),
+        Volume = held(Grant, [<<"disk0">>, <<"s1">>]),
         ok = erx_ram_window:fault(Proxy, {read, silent}),
-        Alias = alias([reply]),
-        to(Grant, {erx_9p, Alias, self(), {read, 2, 0, 4096}}),
-        ?assertEqual(waiting, receive {erx_9p, Alias, Early} -> {answered, Early} after 200 -> waiting end),
+        Tag = send(Grant, {read, File, 0, 4096}),
+        ?assertEqual(none, reply_within(Tag, 200)),
         exit(Proxy, kill),
-        ?assertEqual({error, eio}, receive {erx_9p, Alias, Reply} -> Reply after ?REPLY_BOUND -> hung end),
-        ?assertEqual({error, eio}, call(Grant, {read, 2, 0, 4096})),
-        ?assertEqual({error, eio}, call(Grant, {walk, 3, 4, [<<"hello.txt">>]})),
-        ?assertEqual({error, eio}, call(Grant, {getattr, 3, 16#7ff}))
+        ?assertEqual({error, eio}, reply_within(Tag, ?REPLY_BOUND)),
+        ?assertEqual({error, eio}, call(Grant, {read, File, 0, 4096})),
+        ?assertEqual({error, eio}, call(Grant, {getattr, {open, Volume, [<<"hello.txt">>]}})),
+        ?assertEqual({error, eio}, call(Grant, {getattr, {open, Volume, []}}))
     after
         stop(Tree)
     end.
@@ -387,37 +395,33 @@ session(Name) ->
     #{grant := Grant} = Tree = start_proxy(Proxy),
     try
         Copied = << <<(I rem 251)>> || I <- lists:seq(1, 20000) >>,
-        {ok, _} = call(Grant, {walk, 1, 2, [<<"disk0">>, <<"s1">>]}),
+        Volume = held(Grant, [<<"disk0">>, <<"s1">>]),
+        In = fun(Names) -> {open, Volume, Names} end,
         Before = table_size(),
-        {ok, []} = call(Grant, {walk, 2, 3, []}),
-        {ok, _, _} = call(Grant, {lcreate, 3, <<"copy.txt">>, ?ERX_P9_O_WRONLY, 8#644, 0}),
-        ?assertEqual({ok, 20000, 0}, call(Grant, {write, 3, 0, Copied})),
-        ok = call(Grant, {clunk, 3}),
-        {ok, _} = call(Grant, {walk, 2, 3, [<<"copy.txt">>]}),
-        {ok, _, _} = call(Grant, {lopen, 3, ?ERX_P9_O_WRONLY bor ?ERX_P9_O_APPEND}),
-        ?assertEqual({ok, 5, 20000}, call(Grant, {write, 3, 0, <<"tail\n">>})),
-        ok = call(Grant, {clunk, 3}),
-        ?assertMatch({ok, #{size := 20005}}, getattr(Grant, [<<"disk0">>, <<"s1">>, <<"copy.txt">>], 3)),
-        {ok, _} = call(Grant, {walk, 2, 3, [<<"copy.txt">>]}),
-        ok = call(Grant, {setattr, 3, ?SET0#{valid => ?ERX_P9_SETATTR_VALID_SIZE, size => 12000}}),
-        ok = call(Grant, {clunk, 3}),
-        {ok, _} = call(Grant, {mkdir, 2, <<"New Dir">>, 8#755, 0}),
-        {ok, _} = call(Grant, {mkdir, 2, <<"Kept">>, 8#755, 0}),
-        {ok, _} = call(Grant, {walk, 2, 4, [<<"New Dir">>]}),
-        ok = call(Grant, {renameat, 2, <<"copy.txt">>, 4, <<"moved.txt">>}),
-        {ok, []} = call(Grant, {walk, 2, 3, []}),
-        {ok, _, _} = call(Grant, {lcreate, 3, <<"gone.txt">>, ?ERX_P9_O_WRONLY, 8#644, 0}),
-        ok = call(Grant, {clunk, 3}),
-        ok = call(Grant, {unlinkat, 2, <<"gone.txt">>, 0}),
-        {ok, _} = call(Grant, {mkdir, 2, <<"empty dir">>, 8#755, 0}),
-        ok = call(Grant, {unlinkat, 2, <<"empty dir">>, ?ERX_P9_AT_REMOVEDIR}),
+        {ok, Copy} = call(Grant, {open, In([<<"copy.txt">>]), write, [create], 8#644}),
+        ?assertEqual({ok, 20000, 0}, call(Grant, {write, Copy, 0, Copied})),
+        ok = call(Grant, {close, Copy}),
+        {ok, Append} = call(Grant, {open, In([<<"copy.txt">>]), write, [append], 0}),
+        ?assertEqual({ok, 5, 20000}, call(Grant, {write, Append, 0, <<"tail\n">>})),
+        ok = call(Grant, {close, Append}),
+        ?assertMatch({ok, #{size := 20005}}, call(Grant, {getattr, In([<<"copy.txt">>])})),
+        ok = call(Grant, {setattr, In([<<"copy.txt">>]), #{size => 12000}}),
+        ok = call(Grant, {mkdir, In([]), <<"New Dir">>, 8#755}),
+        ok = call(Grant, {mkdir, In([]), <<"Kept">>, 8#755}),
+        {ok, NewDir} = call(Grant, {open, In([<<"New Dir">>]), none, [], 0}),
+        ok = call(Grant, {rename, In([]), <<"copy.txt">>, {open, NewDir, []}, <<"moved.txt">>}),
+        {ok, Gone} = call(Grant, {open, In([<<"gone.txt">>]), write, [create], 8#644}),
+        ok = call(Grant, {close, Gone}),
+        ok = call(Grant, {unlink, In([]), <<"gone.txt">>, false}),
+        ok = call(Grant, {mkdir, In([]), <<"empty dir">>, 8#755}),
+        ok = call(Grant, {unlink, In([]), <<"empty dir">>, true}),
         Moved = binary:part(Copied, 0, 12000),
-        ?assertEqual({ok, Moved}, read_all(Grant, [<<"disk0">>, <<"s1">>, <<"New Dir">>, <<"moved.txt">>], 3)),
-        ?assertEqual({error, enoent}, call(Grant, {walk, 2, 3, [<<"copy.txt">>]})),
-        %% Every node a walk, create or mkdir answered is let go once no fid names it.
-        ok = call(Grant, {clunk, 4}),
+        ?assertEqual({ok, Moved}, read_all(Grant, [<<"disk0">>, <<"s1">>, <<"New Dir">>, <<"moved.txt">>])),
+        ?assertEqual({error, enoent}, call(Grant, {getattr, In([<<"copy.txt">>])})),
+        %% Every node an open, create or mkdir reached is let go once no open holds it.
+        ok = call(Grant, {close, NewDir}),
         ?assertEqual(Before, table_size()),
-        ok = call(Grant, {clunk, 2}),
+        ok = call(Grant, {close, Volume}),
         finish_volume(),
         {Medium, _, _} = ram_final(Proxy),
         ?assertMatch({0, _}, erx_fat_alloc_tests:verify(Medium)),
@@ -428,8 +432,7 @@ session(Name) ->
 
 %% A user's rc lines over a volume, as a client sends them: a file written and appended
 %% to, a directory made, a walk to the target that stops short, then the file moved into the
-%% directory under its own name in one exchange of a new attach, two walks, the renameat
-%% and the clunks, as erx_file_remote:rename/3 sends them.
+%% directory under its own name by one rename record, as erx_file_remote:rename/3 sends it.
 a_file_moves_into_a_new_directory_test_() ->
     {timeout, 120, fun moves_into_a_new_directory/0}.
 
@@ -437,102 +440,79 @@ moves_into_a_new_directory() ->
     #{grant := Grant} = Tree = start_proxy(ram(image("fat16.img"), infinity)),
     S1 = [<<"disk0">>, <<"s1">>],
     try
-        {ok, _} = call(Grant, {walk, 1, 2, S1}),
-        {ok, []} = call(Grant, {walk, 2, 3, []}),
-        {ok, _, _} = call(Grant, {lcreate, 3, <<"made.txt">>, ?ERX_P9_O_WRONLY bor ?ERX_P9_O_TRUNC, 8#644, 0}),
-        {ok, 6, 0} = call(Grant, {write, 3, 0, <<"hello\n">>}),
-        ok = call(Grant, {clunk, 3}),
-        {ok, _} = call(Grant, {walk, 2, 3, [<<"made.txt">>]}),
-        {ok, _, _} = call(Grant, {lopen, 3, ?ERX_P9_O_WRONLY bor ?ERX_P9_O_APPEND}),
-        {ok, 6, 6} = call(Grant, {write, 3, 0, <<"again\n">>}),
-        ok = call(Grant, {clunk, 3}),
-        {ok, _} = call(Grant, {mkdir, 2, <<"docs">>, 8#755, 0}),
-        ?assertNotMatch({ok, [_, _, _, _]}, call(Grant, {walk, 1, 3, S1 ++ [<<"docs">>, <<"made.txt">>]})),
-        ?assertEqual([ok, ok, ok, ok, ok, ok, ok],
-                     exchanged(Grant, [{attach, 10, ?NOFID, <<"root">>, <<"media">>, 0},
-                                       {walk, 10, 11, S1}, {walk, 10, 12, S1 ++ [<<"docs">>]},
-                                       {renameat, 11, <<"made.txt">>, 12, <<"made.txt">>},
-                                       {clunk, 10}, {clunk, 11}, {clunk, 12}])),
-        ?assertEqual({ok, <<"hello\nagain\n">>}, read_all(Grant, S1 ++ [<<"docs">>, <<"made.txt">>], 3)),
-        ?assertEqual({error, enoent}, call(Grant, {walk, 2, 3, [<<"made.txt">>]}))
+        {ok, Made} = opened(Grant, S1 ++ [<<"made.txt">>], write, [create, trunc]),
+        {ok, 6, 0} = call(Grant, {write, Made, 0, <<"hello\n">>}),
+        ok = call(Grant, {close, Made}),
+        {ok, Again} = opened(Grant, S1 ++ [<<"made.txt">>], write, [append]),
+        {ok, 6, 6} = call(Grant, {write, Again, 0, <<"again\n">>}),
+        ok = call(Grant, {close, Again}),
+        ok = call(Grant, {mkdir, place(Grant, S1), <<"docs">>, 8#755}),
+        ?assertNotMatch({ok, _}, getattr(Grant, S1 ++ [<<"docs">>, <<"made.txt">>])),
+        ok = call(Grant, {rename, place(Grant, S1), <<"made.txt">>, place(Grant, S1 ++ [<<"docs">>]), <<"made.txt">>}),
+        ?assertEqual({ok, <<"hello\nagain\n">>}, read_all(Grant, S1 ++ [<<"docs">>, <<"made.txt">>])),
+        ?assertEqual({walked, place, 2, enoent}, getattr(Grant, S1 ++ [<<"made.txt">>]))
     after
         stop(Tree)
     end.
 
-%% Requests sent all at once, each to an alias of its own, as erx_file_remote's exchange
-%% sends them; each reply reduced to ok or its error, or no_reply past the bound.
-exchanged(Grant, Requests) ->
-    Aliases = [begin Alias = alias([reply]), to(Grant, {erx_9p, Alias, self(), Request}), Alias end
-               || Request <- Requests],
-    [receive {erx_9p, Alias, Reply} -> settled(Reply) after ?REPLY_BOUND -> no_reply end
-     || Alias <- Aliases].
-
-settled({error, _} = Error) -> Error;
-settled(_) -> ok.
-
-%% Fids: a walk of three names, which holds the node it reached and the directory of
-%% its entry, a clone and a second grant's walks each leave the volume's table as it
-%% was once their fids are clunked or their grant ends, and a
-%% removed file stays readable through any fid that still names it.
-fids_leave_the_table_as_they_found_it_test() ->
+%% Opens: an open of three names with no access, which holds the node it reached and
+%% the directory of its entry, two opens of one node and a second grant's opens each
+%% leave the volume's table as it was once they are closed or their grant ends, and a
+%% removed file stays readable through an open that still holds it.
+opens_leave_the_table_as_they_found_it_test() ->
     Base = image("fat16.img"),
     #{grant := Grant} = Tree = start_proxy(ram(Base, infinity)),
+    S1 = [<<"disk0">>, <<"s1">>],
     try
-        {ok, _} = call(Grant, {walk, 1, 2, [<<"disk0">>, <<"s1">>]}),
+        Volume = held(Grant, S1),
         Before = table_size(),
-        {ok, [_, _, _]} = call(Grant, {walk, 2, 3, [<<"sub">>, <<"Deeper">>, <<"x.TXT">>]}),
+        Deep = held(Grant, S1 ++ [<<"sub">>, <<"Deeper">>, <<"x.TXT">>]),
         ?assertEqual(Before + 2, table_size()),
-        ok = call(Grant, {clunk, 3}),
+        ok = call(Grant, {close, Deep}),
         ?assertEqual(Before, table_size()),
-        %% A clone, and the same node walked twice, hold one entry until the last clunk.
-        {ok, _} = call(Grant, {walk, 2, 3, [<<"hello.txt">>]}),
-        {ok, []} = call(Grant, {walk, 3, 4, []}),
-        {ok, _} = call(Grant, {walk, 2, 5, [<<"hello.txt">>]}),
+        %% The same node opened twice holds one entry until the last close.
+        [One, Two] = [held(Grant, S1 ++ [<<"hello.txt">>]) || _ <- [1, 2]],
         ?assertEqual(Before + 1, table_size()),
-        [ok = call(Grant, {clunk, Fid}) || Fid <- [3, 5]],
+        ok = call(Grant, {close, One}),
         ?assertEqual(Before + 1, table_size()),
-        ok = call(Grant, {clunk, 4}),
+        ok = call(Grant, {close, Two}),
         ?assertEqual(Before, table_size()),
-        %% A removed file read through the clone that alone still names it.
-        {ok, _} = call(Grant, {walk, 2, 3, [<<"hello.txt">>]}),
-        {ok, []} = call(Grant, {walk, 3, 4, []}),
-        ok = call(Grant, {clunk, 3}),
-        ok = call(Grant, {unlinkat, 2, <<"hello.txt">>, 0}),
-        {ok, _, _} = call(Grant, {lopen, 4, 0}),
-        ?assertEqual({ok, <<"hello, stick\n">>}, call(Grant, {read, 4, 0, 4096})),
-        ok = call(Grant, {clunk, 4}),
+        %% A removed file read through the open that alone still holds it.
+        {ok, Reader} = opened(Grant, S1 ++ [<<"hello.txt">>], read, []),
+        ok = call(Grant, {unlink, {open, Volume, []}, <<"hello.txt">>, false}),
+        ?assertEqual({ok, <<"hello, stick\n">>}, call(Grant, {read, Reader, 0, 4096})),
+        ok = call(Grant, {close, Reader}),
         ?assertEqual(Before, table_size()),
-        %% Another grant's clunk leaves this grant's node, and its end lets go of its own.
+        %% Another grant's close leaves this grant's node, and its end lets go of its own.
         Other = attached(),
-        {ok, _} = call(Grant, {walk, 2, 3, [<<"empty">>]}),
-        {ok, _} = call(Other, {walk, 1, 2, [<<"disk0">>, <<"s1">>, <<"empty">>]}),
-        {ok, _} = call(Other, {walk, 1, 3, [<<"disk0">>, <<"s1">>, <<"sub">>]}),
-        ok = call(Other, {clunk, 2}),
-        ?assertMatch({ok, #{size := 0}}, call(Grant, {getattr, 3, 16#7ff})),
+        Empty = held(Grant, S1 ++ [<<"empty">>]),
+        OtherEmpty = held(Other, S1 ++ [<<"empty">>]),
+        _OtherSub = held(Other, S1 ++ [<<"sub">>]),
+        ok = call(Other, {close, OtherEmpty}),
+        ?assertMatch({ok, #{size := 0}}, call(Grant, {getattr, {open, Empty, []}})),
         ?assertEqual(Before + 2, table_size()),
         kill_and_wait(pid(Other)),
         ?assertEqual(Before + 1, table_size()),
-        ok = call(Grant, {clunk, 3}),
+        ok = call(Grant, {close, Empty}),
         ?assertEqual(Before, table_size())
     after
         stop(Tree)
     end.
 
-%% An open's access mode bounds its fid: one opened for reading neither writes nor
-%% truncates, one opened for writing does not read.
-an_open_fid_does_only_what_its_open_allows_test() ->
+%% An open's access bounds it: one opened for reading neither writes nor truncates,
+%% one opened for writing does not read.
+an_open_does_only_what_its_access_allows_test() ->
     #{grant := Grant} = Tree = start_proxy(ram(image("fat16.img"), infinity)),
+    Hello = [<<"disk0">>, <<"s1">>, <<"hello.txt">>],
     try
-        {ok, _} = call(Grant, {walk, 1, 2, [<<"disk0">>, <<"s1">>, <<"hello.txt">>]}),
-        {ok, _, _} = call(Grant, {lopen, 2, 0}),
-        ?assertEqual({error, ebadf}, call(Grant, {write, 2, 0, <<"x">>})),
-        ?assertEqual({error, einval}, call(Grant, {setattr, 2, ?SET0#{valid => ?ERX_P9_SETATTR_VALID_SIZE}})),
-        ok = call(Grant, {clunk, 2}),
-        {ok, _} = call(Grant, {walk, 1, 2, [<<"disk0">>, <<"s1">>, <<"hello.txt">>]}),
-        {ok, _, _} = call(Grant, {lopen, 2, ?ERX_P9_O_WRONLY}),
-        ?assertEqual({error, ebadf}, call(Grant, {read, 2, 0, 16})),
-        ok = call(Grant, {clunk, 2}),
-        ?assertEqual({ok, <<"hello, stick\n">>}, contents(Grant, [<<"disk0">>, <<"s1">>, <<"hello.txt">>], 2))
+        {ok, Reader} = opened(Grant, Hello, read, []),
+        ?assertEqual({error, ebadf}, call(Grant, {write, Reader, 0, <<"x">>})),
+        ?assertEqual({error, einval}, call(Grant, {setattr, {open, Reader, []}, #{size => 0}})),
+        ok = call(Grant, {close, Reader}),
+        {ok, Writer} = opened(Grant, Hello, write, []),
+        ?assertEqual({error, ebadf}, call(Grant, {read, Writer, 0, 16})),
+        ok = call(Grant, {close, Writer}),
+        ?assertEqual({ok, <<"hello, stick\n">>}, contents(Grant, Hello))
     after
         stop(Tree)
     end.
@@ -552,7 +532,7 @@ remove_takes_only_the_node_its_fid_names_test() ->
         ?assertMatch({ok, _, _}, erx_media_tree:walk(Volume, <<"hello.txt">>, media)),
         ok = erx_media_tree:unlink(Volume, <<"moved.txt">>, {node, Old}, media),
         ?assertEqual({error, enoent}, erx_media_tree:walk(Volume, <<"moved.txt">>, media)),
-        ?assertMatch({ok, _}, call(Grant, {walk, 1, 2, [<<"disk0">>]}))
+        ?assertMatch({ok, _}, getattr(Grant, [<<"disk0">>]))
     after
         stop(Tree)
     end.
@@ -561,18 +541,17 @@ remove_takes_only_the_node_its_fid_names_test() ->
 %% them, and its status says why.
 a_read_only_volume_refuses_every_change_test() ->
     #{grant := Grant} = Tree = start_proxy(proxy(image("fat16.img"), {error, enotsup})),
+    S1 = [<<"disk0">>, <<"s1">>],
+    Hello = S1 ++ [<<"hello.txt">>],
     try
-        {ok, _} = call(Grant, {walk, 1, 2, [<<"disk0">>, <<"s1">>]}),
-        {ok, []} = call(Grant, {walk, 2, 3, []}),
-        ?assertEqual({error, erofs}, call(Grant, {lcreate, 3, <<"n.txt">>, ?ERX_P9_O_WRONLY, 8#644, 0})),
-        ?assertEqual({error, erofs}, call(Grant, {mkdir, 2, <<"d">>, 8#755, 0})),
-        ?assertEqual({error, erofs}, call(Grant, {unlinkat, 2, <<"hello.txt">>, 0})),
-        ?assertEqual({error, erofs}, call(Grant, {renameat, 2, <<"hello.txt">>, 2, <<"h.txt">>})),
-        {ok, _} = call(Grant, {walk, 2, 4, [<<"hello.txt">>]}),
-        ?assertEqual({error, erofs}, call(Grant, {setattr, 4, ?SET0#{valid => ?ERX_P9_SETATTR_VALID_SIZE}})),
-        ?assertEqual({error, erofs}, call(Grant, {lopen, 4, ?ERX_P9_O_WRONLY})),
-        ?assertEqual({ok, <<"hello, stick\n">>}, contents(Grant, [<<"disk0">>, <<"s1">>, <<"hello.txt">>], 5)),
-        {ok, Status} = contents(Grant, [<<"disk0">>, <<"status">>], 5),
+        ?assertEqual({error, erofs}, opened(Grant, S1 ++ [<<"n.txt">>], write, [create])),
+        ?assertEqual({error, erofs}, call(Grant, {mkdir, place(Grant, S1), <<"d">>, 8#755})),
+        ?assertEqual({error, erofs}, call(Grant, {unlink, place(Grant, S1), <<"hello.txt">>, false})),
+        ?assertEqual({error, erofs}, call(Grant, {rename, place(Grant, S1), <<"hello.txt">>, place(Grant, S1), <<"h.txt">>})),
+        ?assertEqual({error, erofs}, call(Grant, {setattr, place(Grant, Hello), #{size => 0}})),
+        ?assertEqual({error, erofs}, opened(Grant, Hello, write, [])),
+        ?assertEqual({ok, <<"hello, stick\n">>}, contents(Grant, Hello)),
+        {ok, Status} = contents(Grant, [<<"disk0">>, <<"status">>]),
         ?assertMatch({_, _}, binary:match(Status, <<"s1_mount\tro\ns1_ro_reason\tthe medium cannot flush\n">>))
     after
         stop(Tree)
@@ -591,25 +570,20 @@ fat_changes_test() ->
     [?assertEqual({error, eperm}, erx_media_tree:fat_changes(#{Owner => 0})) || Owner <- [uid, gid]].
 
 %% A chmod through the grant changes the read-only attribute and nothing else: the
-%% size and the mtime stay as they were, though 9P's frame carries a size of 0 and
-%% other times and owners outside its valid bits (FAT keeps no owner or atime, so
-%% those compare what getattr makes up).
+%% size and the mtime stay as they were (FAT keeps no owner or atime, so those compare
+%% what getattr makes up).
 a_chmod_through_the_grant_changes_only_the_mode_test() ->
     Proxy = ram(image("fat16.img"), infinity),
     #{grant := Grant} = Tree = start_proxy(Proxy),
+    Path = [<<"disk0">>, <<"s1">>, <<"mode.txt">>],
     try
-        {ok, _} = call(Grant, {walk, 1, 2, [<<"disk0">>, <<"s1">>]}),
-        {ok, _, _} = call(Grant, {lcreate, 2, <<"mode.txt">>, ?ERX_P9_O_WRONLY, 8#644, 0}),
-        ?assertEqual({ok, 3, 0}, call(Grant, {write, 2, 0, <<"abc">>})),
-        ok = call(Grant, {clunk, 2}),
-        Path = [<<"disk0">>, <<"s1">>, <<"mode.txt">>],
-        {ok, Before} = getattr(Grant, Path, 3),
-        {ok, _} = call(Grant, {walk, 1, 3, Path}),
-        ok = call(Grant, {setattr, 3, #{valid => ?ERX_P9_SETATTR_VALID_MODE, mode => 8#444, uid => 7, gid => 7,
-                                        size => 0, atime_sec => 1, atime_nsec => 0, mtime_sec => 1, mtime_nsec => 0}}),
-        ok = call(Grant, {clunk, 3}),
-        {ok, After} = getattr(Grant, Path, 3),
-        Kept = [size, uid, gid, atime_sec, mtime_sec],
+        {ok, File} = opened(Grant, Path, write, [create]),
+        ?assertEqual({ok, 3, 0}, call(Grant, {write, File, 0, <<"abc">>})),
+        ok = call(Grant, {close, File}),
+        {ok, Before} = getattr(Grant, Path),
+        ok = call(Grant, {setattr, place(Grant, Path), #{mode => 8#444}}),
+        {ok, After} = getattr(Grant, Path),
+        Kept = [size, uid, gid, atime, mtime],
         ?assertEqual({0, 3}, {maps:get(mode, After) band 8#222, maps:get(size, Before)}),
         ?assertNotEqual(0, maps:get(mode, Before) band 8#222),
         ?assertEqual(maps:with(Kept, Before), maps:with(Kept, After))
@@ -617,24 +591,17 @@ a_chmod_through_the_grant_changes_only_the_mode_test() ->
         stop(Tree)
     end.
 
-getattr(Grant, Path, Spare) ->
-    {ok, _} = call(Grant, {walk, 1, Spare, Path}),
-    Attr = call(Grant, {getattr, Spare, 16#7ff}),
-    ok = call(Grant, {clunk, Spare}),
-    Attr.
-
-%% The whole file at Path, read 4 KiB at a time through fid Spare.
-read_all(Grant, Path, Spare) ->
-    {ok, _} = call(Grant, {walk, 1, Spare, Path}),
-    {ok, _, _} = call(Grant, {lopen, Spare, 0}),
-    Read = read_from(Grant, Spare, 0, <<>>),
-    ok = call(Grant, {clunk, Spare}),
+%% The whole file at Path, read 4 KiB at a time.
+read_all(Grant, Path) ->
+    {ok, Open} = opened(Grant, Path, read, []),
+    Read = read_from(Grant, Open, 0, <<>>),
+    ok = call(Grant, {close, Open}),
     Read.
 
-read_from(Grant, Fid, Offset, Acc) ->
-    case call(Grant, {read, Fid, Offset, 4096}) of
+read_from(Grant, Open, Offset, Acc) ->
+    case call(Grant, {read, Open, Offset, 4096}) of
         {ok, <<>>} -> {ok, Acc};
-        {ok, Bytes} -> read_from(Grant, Fid, Offset + byte_size(Bytes), <<Acc/binary, Bytes/binary>>);
+        {ok, Bytes} -> read_from(Grant, Open, Offset + byte_size(Bytes), <<Acc/binary, Bytes/binary>>);
         {error, _} = Refused -> Refused
     end.
 
@@ -668,33 +635,31 @@ an_erofs_stick_is_served_read_only_from_its_root_test() ->
     #{grant := Grant} = Tree = start(mbr([{16#83, ?START, sectors(Image)}], [{?START, Image}])),
     try
         S1 = [<<"disk0">>, <<"s1">>],
-        ?assertEqual({ok, erx_erofs_tests:contents(100, 1)}, contents(Grant, S1 ++ [<<"small">>], 2)),
+        Link = S1 ++ [<<"to-small">>],
+        Small = S1 ++ [<<"small">>],
+        ?assertEqual({ok, erx_erofs_tests:contents(100, 1)}, contents(Grant, Small)),
         ?assertEqual({ok, erx_erofs_tests:contents(10, 4)},
-                     contents(Grant, S1 ++ [<<"a">>, <<"b">>, <<"c">>, <<"leaf">>], 2)),
-        ?assertEqual({ok, erx_erofs_tests:contents(12388, 3)}, read_all(Grant, S1 ++ [<<"big">>], 2)),
-        {ok, _} = call(Grant, {walk, 1, 3, S1}),
-        Names = names(Grant, 3, 4),
+                     contents(Grant, S1 ++ [<<"a">>, <<"b">>, <<"c">>, <<"leaf">>])),
+        ?assertEqual({ok, erx_erofs_tests:contents(12388, 3)}, read_all(Grant, S1 ++ [<<"big">>])),
         ?assertEqual(lists:sort([<<"a">>, <<"big">>, <<"block">>, <<"empty">>, <<"many">>, <<"small">>,
-                                 <<"small-again">>, <<"to-b">>, <<"to-small">>]), lists:sort(Names)),
-        {ok, [{LinkType, 0, LinkPath}]} = call(Grant, {walk, 3, 5, [<<"to-small">>]}),
-        ?assertEqual(?ERX_P9_QTSYMLINK, LinkType),
-        ?assertEqual(mount_number(qid_path(Grant, S1, 6)), mount_number(LinkPath)),
-        ?assertEqual({ok, <<"small">>}, call(Grant, {readlink, 5})),
-        ?assertMatch({ok, #{mode := Mode}} when Mode band ?ERX_P9_S_IFMT =:= ?ERX_P9_S_IFLNK,
-                     call(Grant, {getattr, 5, 16#7ff})),
-        ?assertEqual({error, eloop}, call(Grant, {lopen, 5, 0})),
-        ?assertEqual({error, enotdir}, call(Grant, {walk, 5, 6, [<<"x">>]})),
-        ?assertEqual({error, einval}, call(Grant, {readlink, 3})),
-        ?assertMatch({ok, [_]}, call(Grant, {walk, 3, 6, [<<"small">>]})),
-        ?assertEqual({error, erofs}, call(Grant, {lopen, 6, ?ERX_P9_O_WRONLY})),
-        ?assertEqual({error, erofs}, call(Grant, {setattr, 6, ?SET0#{valid => ?ERX_P9_SETATTR_VALID_SIZE}})),
-        ?assertEqual({error, erofs}, call(Grant, {setattr, 5, ?SET0#{valid => ?ERX_P9_SETATTR_VALID_MTIME}})),
-        {ok, []} = call(Grant, {walk, 3, 7, []}),
-        ?assertEqual({error, erofs}, call(Grant, {lcreate, 7, <<"n">>, ?ERX_P9_O_WRONLY, 8#644, 0})),
-        ?assertEqual({error, erofs}, call(Grant, {mkdir, 3, <<"d">>, 8#755, 0})),
-        ?assertEqual({error, erofs}, call(Grant, {unlinkat, 3, <<"small">>, 0})),
-        ?assertEqual({error, erofs}, call(Grant, {renameat, 3, <<"small">>, 3, <<"s">>})),
-        {ok, Status} = contents(Grant, [<<"disk0">>, <<"status">>], 8),
+                                 <<"small-again">>, <<"to-b">>, <<"to-small">>]), lists:sort(names(Grant, S1))),
+        {ok, #{mode := Mode, ino := LinkIno}} = getattr(Grant, Link),
+        ?assertEqual(?ERX_P9_S_IFLNK, Mode band ?ERX_P9_S_IFMT),
+        ?assertEqual(mount_number(ino(Grant, S1)), mount_number(LinkIno)),
+        ?assertEqual({ok, <<"small">>}, call(Grant, {readlink, place(Grant, Link)})),
+        ?assertEqual({error, eloop}, opened(Grant, Link, read, [nofollow])),
+        ?assertEqual({walked, place, 2, link}, opened(Grant, Link, read, [])),
+        ?assertEqual({walked, place, 2, link}, getattr(Grant, Link ++ [<<"x">>])),
+        ?assertEqual({error, einval}, call(Grant, {readlink, place(Grant, S1)})),
+        ?assertMatch({ok, _}, getattr(Grant, Small)),
+        ?assertEqual({error, erofs}, opened(Grant, Small, write, [])),
+        ?assertEqual({error, erofs}, call(Grant, {setattr, place(Grant, Small), #{size => 0}})),
+        ?assertEqual({error, erofs}, call(Grant, {setattr, place(Grant, Link), #{mtime => {1, 0}}})),
+        ?assertEqual({error, erofs}, opened(Grant, S1 ++ [<<"n">>], write, [create])),
+        ?assertEqual({error, erofs}, call(Grant, {mkdir, place(Grant, S1), <<"d">>, 8#755})),
+        ?assertEqual({error, erofs}, call(Grant, {unlink, place(Grant, S1), <<"small">>, false})),
+        ?assertEqual({error, erofs}, call(Grant, {rename, place(Grant, S1), <<"small">>, place(Grant, S1), <<"s">>})),
+        {ok, Status} = contents(Grant, [<<"disk0">>, <<"status">>]),
         ?assertMatch({_, _}, binary:match(Status, <<"s1\terofs\ns1_mount\tro\ns1_ro_reason\terXos does not write erofs\n">>)),
         ?assertMatch({_, _}, binary:match(Status, <<"s1_label\tFSIMG\ns1_serial\t6572786f-732d-6572-6f66-732d74657374\n">>))
     after
@@ -820,9 +785,8 @@ logged_lines(Lines) ->
 a_compressed_erofs_stick_is_refused_by_name_test() ->
     #{grant := Grant} = Tree = start(erx_erofs_tests:fixture("lz4")),
     try
-        {ok, _} = call(Grant, {walk, 1, 2, [<<"disk0">>]}),
-        ?assertEqual({error, eio}, call(Grant, {walk, 2, 4, [<<"s1">>]})),
-        {ok, Status} = contents(Grant, [<<"disk0">>, <<"status">>], 3),
+        ?assertEqual({walked, place, 1, eio}, getattr(Grant, [<<"disk0">>, <<"s1">>])),
+        {ok, Status} = contents(Grant, [<<"disk0">>, <<"status">>]),
         ?assertMatch({_, _}, binary:match(Status, <<"s1\terofs\ns1_mount\tnone failed erofs: compressed images are not supported\n">>))
     after
         stop(Tree)
@@ -835,7 +799,3 @@ started({ok, Owner, Handle}) ->
     {Owner, erx_fs:handle_number(Handle)}.
 
 pid({Owner, _No}) -> Owner.
-
-%% A frame sent to a grant, as a client of the owner's own domain sends it.
-to({Owner, No}, Frame) ->
-    Owner ! {No, Frame}.

@@ -180,18 +180,17 @@ writer_ended(End) ->
 the_ask_after_a_discard_is_paced_and_status_still_reads_test_() ->
     {timeout, 60, fun() ->
         #{grant := Grant} = Tree = erx_media_tree_tests:start(image("fat16.img")),
-        Call = fun(Request) -> erx_media_tree_tests:call(Grant, Request) end,
+        Getattr = fun(Path) -> erx_media_tree_tests:getattr(Grant, Path) end,
         Volume = [<<"disk0">>, <<"s1">>],
         try
             [begin
-                 ?assertMatch({ok, [_, _]}, Call({walk, 1, 2, Volume})),
-                 ok = Call({clunk, 2}),
+                 ?assertMatch({ok, _}, Getattr(Volume)),
                  volume_crashed()
              end || _ <- lists:seq(0, ?ERX_MEDIA_RESTARTS)],
-            ?assertMatch({ok, [_]}, Call({walk, 1, 2, Volume})),
-            ?assertMatch({ok, [_]}, Call({walk, 1, 2, [<<"disk0">>]})),
-            ?assertEqual({error, eio}, Call({lopen, 2, 0})),
-            {ok, Status} = erx_media_tree_tests:contents(Grant, [<<"disk0">>, <<"status">>], 3),
+            ?assertEqual({walked, place, 1, eio}, Getattr(Volume)),
+            ?assertMatch({ok, _}, Getattr([<<"disk0">>])),
+            ?assertEqual({error, eio}, erx_media_tree_tests:opened(Grant, [<<"disk0">>], read, [directory])),
+            {ok, Status} = erx_media_tree_tests:contents(Grant, [<<"disk0">>, <<"status">>]),
             ?assertNotEqual(nomatch, binary:match(Status, <<"failed">>)),
             ?assertMatch({ok, #{table := {failed, {volume, 1, killed}}}}, erx_media_drive:shown(0))
         after

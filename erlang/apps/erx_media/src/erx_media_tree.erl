@@ -24,8 +24,8 @@ so no link a medium holds is ever followed through it.
   which waits for its mount and answers `eio` for a volume that mounted no files. A
   link is served only as a link, which an EROFS volume holds: its attributes are a
   link's, readlink answers its text, the medium's bytes as they are, the grant opens
-  no fid at it and no walk passes it. Every
-  request on a volume's node goes to the process the node names, so an old fid never
+  nothing at it and no walk passes it. Every
+  request on a volume's node goes to the process the node names, so an old open never
   reaches the next medium's files; a read is a waiting request whose keeper is that
   process, and every other operation a call that ends when it answers or ends.
 * `status` is status/3's text, made at its open; `ctl` takes `eject`, which finishes
@@ -34,8 +34,8 @@ so no link a medium holds is ever followed through it.
   else answers `einval`.
 
 **Changes.** A change inside a volume is the volume's call (erx_media_volume): a
-write, an append at the end for a fid opened with `O_APPEND`, a create (lcreate,
-which without `O_EXCL` opens a file already there), mkdir, setattr, unlink and
+write, an append at the end for a file opened to append, a create (an open that
+creates, which without `excl` opens a file already there), mkdir, setattr, unlink and
 rename, and fsync, each answered as the volume answers it, so a volume mounted `ro`
 answers every one `erofs`, an open for writing among them. setattr takes a file's
 size (a truncate), its mtime (the time given with `MTIME_SET`, else now) and its
@@ -44,7 +44,7 @@ owner or group answers `eperm`, and an access time is not kept. A change of an e
 of the root or of a drive's directory answers `eacces`, and a rename between two
 volumes `exdev`, decided from the two nodes before any volume is asked ("Links and
 rights"). Each node a walk or create answers is held for the calling grant until the
-grant forgets it (`forget/2`), which the volume's table of files by fid follows.
+grant forgets it (`forget/2`), which the volume's table of held files follows.
 
 A qid's path is the node's volume's mount number in its high 24 bits and its path
 within the volume in its low 40 (erx_media_volume:path/0); the root, each `diskN`,
@@ -124,7 +124,7 @@ drive_walk(N, _Medium) -> {ok, {drive, N}, qid({drive, N})}.
 named(Pid, {ok, Kind, Path}) -> {ok, {volume, Pid, Kind, Path}, qid(Kind, Path)};
 named(_Pid, {error, _} = Refused) -> Refused.
 
-%% The grant names the node by no fid any more: the volume lets it go for the grant.
+%% No open of the grant holds the node any more: the volume lets it go for the grant.
 -doc false.
 forget({volume, Pid, _Kind, Path}, _Fs) -> erx_media_volume:forget(Pid, Path);
 forget(_TreeNode, _Fs) -> ok.
@@ -220,7 +220,7 @@ writes(Pid) ->
     catch exit:_Ended -> false
     end.
 
-%% An open file: its volume, its path and what the open allows, so a fid opened for
+%% An open file: its volume, its path and what the open allows, so a file opened for
 %% reading never writes and one opened for writing never reads.
 file_handle(Pid, File, Flags) ->
     Access = Flags band ?ERX_P9_O_ACCMODE,
@@ -324,7 +324,7 @@ existing(_Flags) -> open.
 %% change of the tree's own nodes answers eacces.
 -doc false.
 setattr({node, {volume, Pid, Kind, Path}}, Changes, _Fs) -> changed_attrs(Pid, Kind, Path, Changes);
-%% A size change through an open fid needs one opened for writing (einval, as
+%% A size change through an open needs one opened for writing (einval, as
 %% FreeBSD's ftruncate answers).
 setattr({open, {file, _Pid, _File, #{write := false}}}, #{size := _}, _Fs) ->
     {error, einval};
