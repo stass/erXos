@@ -78,8 +78,10 @@
 -define(ROWS, [{data, ?S, ?LIMITS}]).
 %% A marked grant's limits as its mint carries them: the session mark added.
 -define(MARKED_LIMITS, #{max_request => 4096, session => true}).
-%% The interface of each service row, as the manifest states it: both of the files interface.
--define(INTERFACES, #{{?S, data} => ?ERX_SERVICE_FILES, {?T, other} => ?ERX_SERVICE_FILES}).
+%% The interface of each service row, as the manifest states it: S's data and T's other
+%% of the files interface, and start, which the system domain serves, of svc.
+-define(INTERFACES, #{{?S, data} => ?ERX_SERVICE_FILES, {?T, other} => ?ERX_SERVICE_FILES,
+                      {system, start} => ?ERX_SERVICE_SVC}).
 
 owner(Pid) ->
     <<131, 88, 119, Length, _Node:Length/binary, _Id:32, _Serial:32, Creation:32>> = term_to_binary(Pid),
@@ -445,16 +447,20 @@ sessions() -> erx_domain_mints:new(config([{template, 0}])).
 session_grants(State) -> erx_domain_mints:grants(State).
 
 %% S1 = 5 ready, session 9 ready and introduced: its grant is minting tag 1.
-session_minting() ->
-    {_, State} = run([ready(?S, 5, #{data => mint(5)}), {session_reachable, ?ROWS, 9, node_of(9), none, #{}}, {session_ready, 9, node_of(9), #{}, #{}}, {introduced, 1, ok}], sessions()),
+session_minting() -> session_minting(sessions()).
+
+session_minting(Start) ->
+    {_, State} = run([ready(?S, 5, #{data => mint(5)}), {session_reachable, ?ROWS, 9, node_of(9), none, #{}}, {session_ready, 9, node_of(9), #{}, #{}}, {introduced, 1, ok}], Start),
     ?assertEqual(#{{{session, 9}, data} => {minting, {5, 9}, 1}}, session_grants(State)),
     State.
 
 %% Session 9's grant installed, and session 10's.
-two_sessions_installed() ->
+two_sessions_installed() -> two_sessions_installed(sessions()).
+
+two_sessions_installed(Start) ->
     {_, State} = run([{session_reachable, ?ROWS, 10, node_of(10), none, #{}}, {session_ready, 10, node_of(10), #{}, #{}}, {introduced, 2, ok}, {minted, 5, 1, reply(5)},
                       {minted, 5, 2, reply(5)}, {installed, 9, 1}, {installed, 10, 2}],
-                     session_minting()),
+                     session_minting(Start)),
     State.
 
 %% A grantee is one from its agent report (docs/design-startup.md, "A grantee from its
@@ -604,7 +610,8 @@ a_sessions_system_grants_end_with_it_test() ->
     {_, State} = run([{session_reachable, Rows, 9, node_of(9), none, #{}},
                       {system_installed, {session, 9}, 9, #{start => facet(4), code_objects => facet(4)}}],
                      sessions()),
-    ?assertEqual([code_objects, start], installed(9, State)),
+    %% code_objects, of no service row of the interface svc, covers nothing.
+    ?assertEqual([start], installed(9, State)),
     {_, Ended} = run([{session_ended, 9}], State),
     ?assertEqual([], installed(9, Ended)),
     ?assertEqual(#{}, session_grants(Ended)).
@@ -613,13 +620,22 @@ a_sessions_system_grants_end_with_it_test() ->
 %% server's incarnation ends (revoked); a session whose plan gave it no row of data
 %% holds none, though another session does (never given).
 installed_services_follow_the_grants_test() ->
-    {_, State} = run([{session_reachable, [], 11, node_of(11), none, #{}}], two_sessions_installed()),
+    Svc = erx_domain_mints:new((config([{template, 0}]))#{interfaces := maps:put({?S, data}, ?ERX_SERVICE_SVC, ?INTERFACES)}),
+    {_, State} = run([{session_reachable, [], 11, node_of(11), none, #{}}], two_sessions_installed(Svc)),
     ?assertEqual([data], installed(9, State)),
     ?assertEqual([], installed(11, State)),
     ?assertEqual([], installed(5, State)),
     {_, Revoked} = run([{ended, ?S, 5}], State),
     ?assertEqual([], installed(9, Revoked)),
     ?assertEqual([], installed(10, Revoked)).
+
+%% Only a service of the interface svc is at /svc, so only its grant covers: data, a
+%% files service, installed in both sessions, covers neither, whatever its name.
+a_grant_of_another_interface_covers_nothing_test() ->
+    State = two_sessions_installed(),
+    ?assertMatch(#{{{session, 9}, data} := {installed, _, _}}, session_grants(State)),
+    ?assertEqual([], installed(9, State)),
+    ?assertEqual([], installed(10, State)).
 
 %% Each ended session leaves nothing behind: the core is the same size after many as
 %% after one.

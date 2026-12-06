@@ -652,7 +652,8 @@ grantee's domain id, and answers `all` or `{principal, P, D}`.
 `erx_inspector` gives a path `[svc, NAME | _]` the owner `{service,
 NAME}` and covers it when the scope is `all`, or when the domain
 service's view, read at the query, holds D's grant record of NAME in
-the state `installed`. The lookup is one more key in the records the
+the state `installed`, of a service row of the interface `svc`: a
+grant of another interface covers nothing, whatever its name. The lookup is one more key in the records the
 query already reads for the principal's domains, in the system
 domain, so it adds no round trip. An app's tree, installed under
 `{svc, Name}`, is in no scope: an app has no record to cover.

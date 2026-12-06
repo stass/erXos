@@ -402,17 +402,21 @@ granted_services(Grantee, #{grants := Grants}) ->
                                    Holder =:= Grantee, Name =:= Service, Server =/= system]).
 
 -doc """
-The services whose grant to the domain Id is installed now, sorted: those its
-configured servers serve and those of the system domain its facets answer
-installed, read from the grants' one record. An inspect facet whose grantee is
-Id covers these services (docs/design-service-namespace.md, "Who reads it"). A
-drive window, installed under {drive, N}, and an app's tree, under
-{svc, Name}, are no service's grant and cover nothing.
+The services of the interface svc whose grant to the domain Id is installed
+now, sorted: those its configured servers serve and those of the system domain
+its facets answer installed, read from the grants' one record. An inspect facet
+whose grantee is Id covers these services (docs/design-service-namespace.md,
+"Who reads it"). Only a service row of the interface svc is a service at
+/svc, so a grant of another interface covers nothing, whatever its name, and
+neither do a drive window, installed under {drive, N}, nor an app's tree,
+under {svc, Name}, which are no service row's grant.
 """.
 -spec installed_services(id(), state()) -> [name()].
-installed_services(Id, #{grants := Grants}) ->
-    lists:usort([Name || {_Grantee, Name} := #{service := Service, state := {installed, {_Server, Holder}, _}} <- Grants,
-                         Holder =:= Id, Name =:= Service]).
+installed_services(Id, #{grants := Grants, interfaces := Interfaces}) ->
+    lists:usort([Name || {_Grantee, Name} := #{server := Server, service := Service,
+                                              state := {installed, {_ServerId, Holder}, _}} <- Grants,
+                         Holder =:= Id, Name =:= Service,
+                         maps:get({Server, Service}, Interfaces, none) =:= ?ERX_SERVICE_SVC]).
 
 -doc """
 The names of the services granted_services/2 finds for Grantee whose interface, the

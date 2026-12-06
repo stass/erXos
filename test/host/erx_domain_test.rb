@@ -174,6 +174,13 @@ class ErxDomainTest < Minitest::Test
     # "Who reads it"): a grant of the system domain's service the answer installed and
     # the core never recorded covers nothing; one the core delivers by an operation, as
     # it does a configured domain's, sends the system domain a mint it never answers.
+    # Only a service of the interface svc is at /svc (docs/design-service-namespace.md,
+    # "Who reads it"): coverage by name alone would let a grant of another interface
+    # cover the svc service of its name.
+    Fault.new(name: 'coverage by name across interfaces', file: MINTS,
+              from: 'maps:get({Server, Service}, Interfaces, none) =:= ?ERX_SERVICE_SVC]).',
+              to: 'is_map(Interfaces) andalso Server =/= none]).',
+              caught_by: 'a_grant_of_another_interface_covers_nothing_test'),
     Fault.new(name: "the system domain's grants left unrecorded", file: MINTS,
               from: 'set_grant({Grantee, Name}, {installed, Pair, Facet}, Acc) end,',
               to: 'set_grant({Grantee, Name}, idle, Acc) end,',

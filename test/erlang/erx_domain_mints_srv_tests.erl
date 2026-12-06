@@ -386,8 +386,7 @@ last_end() ->
 %% manifest's {system, log} row states; a's carries none. Neither names a system-served
 %% grant among the facets still to come by installation. Each grant has its record in
 %% the mint core, which starts no operation for one: b's log is installed from its
-%% answer, and a's two, which its answer left out, stay idle. So the inspect view of a
-%% scope whose grantee is b covers log, and one of a covers nothing.
+%% answer, and a's two, which its answer left out, stay idle.
 %% It starts the service itself: the trace of the domain pids goes to the process that
 %% asks for it, and EUnit runs a fixture's setup in another process than its test.
 served_test() ->
@@ -431,9 +430,7 @@ served() ->
     ?assertEqual({#{}, []}, A),
     ?assertEqual([], GrantedB),
     ?assertEqual(#{{0, log} => {installed, {?ERX_SYSTEM_DOMAIN_ID, 6}, Facet}, {1, clock} => idle, {1, log} => idle},
-                 grants()),
-    ?assertEqual([log], held(6)),
-    ?assertEqual([], held(5)).
+                 grants()).
 
 %% The manifest's drive windows reach the mint core as grants (docs/design-drives.md,
 %% "How the grant reaches the media domain"), each held by its window row's holder: a's
@@ -636,9 +633,10 @@ session_files_grant_test() ->
         DomainPid = domain_pid(Id),
         #{start := {?ERX_SERVICE_FILES, {Grant, <<"test">>, rw}}} = Facets = maps:get(DomainPid, answers([DomainPid])),
         ?assertEqual([code_objects, start], lists:sort(maps:keys(Facets))),
-        %% Every grant the answer minted is recorded: the view gives the session's
-        %% services, which an inspect facet of its scope covers.
-        ?assertEqual([code_objects, start], held(Id)),
+        %% Every grant the answer minted is recorded, and none covers: start here is of
+        %% the files interface, and only a service of svc is at /svc.
+        ?assertMatch(#{{{session, Id}, start} := {installed, _, _}}, grants()),
+        ?assertEqual([], held(Id)),
         ?assertEqual([Grant], [Child || {_, Child, _, _} <- supervisor:which_children(Grants)]),
         %% The grant exports itself to the session, after the session's start.
         ok = await_call({start, Id}),
@@ -648,8 +646,8 @@ session_files_grant_test() ->
         receive {'DOWN', Ref, process, Grant, Reason} -> ?assertEqual({shutdown, connection_ended}, Reason)
         after 2000 -> error(grant_outlived_its_domain)
         end,
-        %% Its grants ended with it, and so did what they covered.
-        poll(fun() -> held(Id) end, fun(Held) -> Held =:= [] end, 100)
+        %% Its grants ended with it.
+        poll(fun grants/0, fun(Now) -> not is_map_key({{session, Id}, start}, Now) end, 100)
     after
         files_cleanup(Started)
     end.
@@ -661,7 +659,6 @@ session_without_files_grant_test() ->
     try
         {ok, {erx_domain, Id, _, _}} = erx_domain:start_session(1, #{}),
         ?assertEqual([code_objects], maps:keys(maps:get(domain_pid(Id), answers([domain_pid(Id)])))),
-        ?assertEqual([code_objects], held(Id)),
         ?assertEqual([], supervisor:which_children(Grants))
     after
         files_cleanup(Started)
