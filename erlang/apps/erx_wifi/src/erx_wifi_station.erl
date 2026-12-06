@@ -49,8 +49,8 @@ Starts the station, registered under its module's name. Options: `chip`, where t
 station's requests go (erx_bwfm's registered name by default); `conf`, what reads the
 configuration (read_conf/1 of `/etc/wpa_supplicant.conf` by default); `names` and
 `keys`, what asks the key holder for its names and performs a join's request to it,
-each answering at once. No holder runs in the domain yet, so by default the names are
-`unavailable` and every request answers `{error, unavailable}`.
+each answering at once: by default erx_wifi_keys's names/0 and ask/1, the holder's
+`wpa_key` facet.
 """.
 -spec start_link(#{chip => pid() | atom(), conf => fun(() -> erx_wifi_sta:read()),
                    names => fun(() -> erx_wifi_sta:names()),
@@ -102,8 +102,8 @@ init(Options) ->
     process_flag(sensitive, true),
     Conf = maps:get(conf, Options, fun() -> read_conf(?CONF) end),
     Station = #{sta => erx_wifi_sta:new(), chip => maps:get(chip, Options, erx_bwfm), conf => Conf,
-                names => maps:get(names, Options, fun() -> unavailable end),
-                keys => maps:get(keys, Options, fun(_Request) -> {error, unavailable} end),
+                names => maps:get(names, Options, fun erx_wifi_keys:names/0),
+                keys => maps:get(keys, Options, fun erx_wifi_keys:ask/1),
                 entropy => maps:get(entropy, Options, fun crypto:strong_rand_bytes/1), timers => #{}},
     {ok, Station, {continue, conf}}.
 

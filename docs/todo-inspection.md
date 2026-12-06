@@ -31,6 +31,12 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Bugs by subsystem
 
+* [Low] inspection, the `/proc/processes` listing (`erlang/apps/erx/src/erx_inspector.erl` and its agents): on the
+  Pi 4, `ls /proc/processes` lists the processes of domains 4 to 8 only (system, media, network, pcie, storage), the
+  same at each read, though domains 9 to 15 run and `/proc/processes/11.119.0/status`, a process of the WiFi domain,
+  resolves; the listing's own `status` is empty, so it does not say it is partial (board record
+  2026-12-07-wifi-testap, "Also seen"). Cause not investigated: list every running domain's processes, or mark the
+  listing partial with the domains that did not answer.
 * [Medium] inspection, `erx_render:value/1` (`erlang/apps/erx_shell/src/erx_render.erl`): every `{error, _}` prints
   as `[error]`, so in a `/proc` status file a stand-in for a domain that is down (`{error, unavailable}`, at
   `/proc/bt` and below a device of a holder that is down) reads the same as an answer the inspector dropped

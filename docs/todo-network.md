@@ -940,15 +940,13 @@ handing call's socket process exit and its connection's, is not yet looked for. 
     property and seed for it wait with it. The KDE's OUI (0x506f9a), type (0x20) and bit 0
     in `abi/formats/ieee80211.txt` are unverified: check them against `wpa_common.h:155,
     468-471` or a hostapd message 3;
-  - `erx_wifi_join` takes the station's own RSN element and RSNXE in the `join` request;
-    `erx_wifi_elements:station_rsn/2` builds the RSN element from the candidate's AKM and PMF,
-    but nothing calls it yet, and nothing builds the RSNXE;
-  - the development key holder, `erx_wifi_keys_dev`, is built but not started:
-    `erx_wifi_sup` does not run it, no data-volume path for `keys` is granted, nothing serves
-    its `admin/1` to root's session, and `erx_wifi_keys` does not call its `request/1`.
-    Wiring it must start it only once the `wifi/` tree is mounted: it reads the file once,
-    and a missing file is an empty holder, so a start before the mount followed by a `set`
-    would write over the real file and lose its entries and marks;
+  - the station keeps no marks of a disabled transition, since `erx_wifi_join` reports none
+    (above), and never sends the holder `mark`: `erx_wifi_keys` has no `mark` request, and
+    the choice reads the marks as none, so only the holder's names make an SSID SAE-only;
+  - the development key holder, `erx_wifi_keys_dev`, runs: `erx_wifi_top` starts it over
+    `/data/wifi/keys` once the `wifi_state` tree is mounted, and the station reaches its
+    `wpa_key` entry through `erx_wifi_keys`. Nothing serves its `admin/1` to root's session
+    yet, so `wlankey` does not exist and the `keys` file is made off the board;
   - `erx_wifi_keys_dev:admin/1` waits the station's 2 s for `set` and `forget`, whose write
     syncs the file and its directory; on a slow card `wlankey` reads `unavailable` for a
     change the holder then makes. Give the administrator's entry a deadline of its own, or

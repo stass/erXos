@@ -6,9 +6,10 @@
 %% from a hostile access point, built well formed and then mutated (bytes flipped,
 %% lengths rewritten, the bytes cut or extended), through walk/1 and read/1. Each
 %% returns {ok, _} or {error, _} and never raises; an accepted walk's elements are
-%% exactly the bytes given, in order; and read/1 accepts only what walk/1 accepts.
+%% exactly the bytes given, in order; read/1 accepts only what walk/1 accepts; and
+%% reported/1 accepts what read/1 accepts, each element it gives one of the walk's.
 %% Each round also builds the station's RSN element for a random AKM and PMF, which
-%% read/1 must read back as built.
+%% read/1 must read back as built, and its RSNXE, which reads back as hash-to-element.
 -module(erx_wifi_elements_fuzz).
 -export([run/1]).
 
@@ -29,9 +30,13 @@ round_of() ->
     Built = guarded(station_rsn, fun() -> erx_wifi_elements:station_rsn(Akm, Pmf) end),
     Expected = #{akms => [Akm], pairwise => [ccmp], group => ccmp, mfpc => Pmf =/= none, mfpr => Pmf =:= required},
     check(erx_wifi_elements:read(Built) =:= {ok, #{rsn => Expected, h2e => false}}, station_rsn_reads_back, {Akm, Pmf}),
+    check(erx_wifi_elements:read(erx_wifi_elements:station_rsnxe()) =:= {ok, #{rsn => none, h2e => true}},
+          station_rsnxe_reads_back, none),
     Bytes = mutate(elements()),
     Walk = guarded(walk, fun() -> erx_wifi_elements:walk(Bytes) end),
     Read = guarded(read, fun() -> erx_wifi_elements:read(Bytes) end),
+    Reported = guarded(reported, fun() -> erx_wifi_elements:reported(Bytes) end),
+    check(reported(Reported, Walk, Read), reported_is_the_walks_elements, Bytes),
     case Walk of
         {ok, Elements} ->
             check(<< <<Id, (byte_size(Body)), Body/binary>> || {Id, Body} <- Elements >> =:= Bytes, walk_is_the_bytes, Bytes);
@@ -45,6 +50,14 @@ round_of() ->
         {error, _} ->
             refused
     end.
+
+%% Whether reported/1's answer agrees with the walk and the read: accepted only where the
+%% walk is and wherever the read is, each element it gives none or one the walk found.
+reported({ok, #{rsn := Rsn, rsnxe := Rsnxe}}, {ok, Elements}, _Read) ->
+    Whole = [<<Id, (byte_size(Body)), Body/binary>> || {Id, Body} <- Elements],
+    lists:all(fun(Element) -> Element =:= none orelse lists:member(Element, Whole) end, [Rsn, Rsnxe]);
+reported({error, _}, _Walk, {error, _}) -> true;
+reported(_Reported, _Walk, _Read) -> false.
 
 guarded(Name, Fun) ->
     try

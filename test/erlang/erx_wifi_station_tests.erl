@@ -12,6 +12,10 @@
 
 %% The first message that matches Pattern, the others left queued.
 -define(EXPECT(Pattern), (fun() -> receive (Pattern) = Got -> Got after 5000 -> error({timeout, ??Pattern}) end end)()).
+%% The station's address, the access point's, and PSK's AKM suite type.
+-define(SPA, <<2, 0, 0, 0, 0, 1>>).
+-define(AA, <<2, 0, 0, 0, 0, 9>>).
+-define(PSK, 2).
 
 bss() ->
     #{bssid => <<2, 0, 0, 0, 0, 9>>, ssid => <<"net">>, signal => -50, noise => -95, channel => 6,
@@ -116,6 +120,80 @@ the_station_draws_a_nonce_only_for_eapol_test_() ->
             gen_server:stop(Station)
         end
     end}.
+
+%% A configured WPA2 network joins with its key from the key holder (docs/design-wifi.md,
+%% "Credentials", "The names"): with the development holder running over a `keys` file
+%% that holds the network's PMK, and the station on its default names and requests, the
+%% scan's protected BSS is joined with the station's own RSN element, and message 1 of
+%% the 4-way handshake is answered by a message 2 whose MIC is under the PTK of that PMK,
+%% which only the holder holds.
+a_configured_network_joins_with_its_key_from_the_holder_test_() ->
+    {timeout, 20, fun() ->
+        process_flag(trap_exit, true),
+        Ssid = <<"net">>,
+        Pmk = binary:copy(<<16#5a>>, ?ERX_WPA_PMK_SIZE),
+        {Dir, Path} = keys_file(Ssid, Pmk),
+        {ok, Holder} = erx_wifi_keys_dev:start_link(Path),
+        Conf = <<"network={\n\tssid=\"net\"\n\tkey_mgmt=WPA-PSK\n}\n">>,
+        {ok, Station} = erx_wifi_station:start_link(#{chip => self(), conf => fun() -> {ok, Conf} end,
+                                                      entropy => fun(Size) -> binary:copy(<<7>>, Size) end}),
+        try
+            Station ! {chip, #{id => 16#4345, rev => 6, firmware => <<"fw">>, clm => <<"clm">>, cap => [],
+                               mfp => false, address => {chip, ?SPA}}},
+            ?EXPECT({credit, 32}),
+            Test = self(),
+            spawn_link(fun() -> Test ! {answer, erx_wifi_station:ctl({country, <<"DE">>})} end),
+            ?EXPECT({start, <<"DE">>}),
+            Station ! started,
+            {scan, Scan, _} = ?EXPECT({scan, _, #{ssids := []}}),
+            Station ! {scan_result, Scan, (bss())#{bssid := ?AA, capability := 16#11, elements := ap_rsn(),
+                                                      security := rsn()}},
+            Station ! {scan_end, Scan, ok},
+            Own = erx_wifi_elements:station_rsn(psk, none),
+            {connect, Ref, _Bss, psk, none, #{rsn := Own}} = ?EXPECT({connect, _, #{bssid := ?AA}, _, _, _}),
+            Station ! {connect_confirm, Ref, {ok, #{rsn => Own, rsnxe => none}}},
+            ANonce = binary:copy(<<3>>, ?ERX_WPA_NONCE_SIZE),
+            Station ! {eapol, Ref, message_1(ANonce)},
+            {eapol, Ref, Message2} = ?EXPECT({eapol, Ref, _}),
+            {ok, #{nonce := SNonce, mic := Mic} = Key} = erx_wpa_key:decode(Message2),
+            #{kck := Kck} = erx_wpa_kdf:ptk(?PSK, Pmk, ?AA, ?SPA, ANonce, SNonce),
+            ?assert(erx_wpa_kdf:check_mic(?PSK, Kck, erx_wpa_key:mic_input(Key), Mic))
+        after
+            gen_server:stop(Station),
+            gen_server:stop(Holder),
+            _ = file:del_dir_r(Dir)
+        end
+    end}.
+
+%% A new directory under the working directory holding the development holder's `keys`
+%% file with Ssid's PMK, as the holder's own `set` writes it; the directory and the path.
+keys_file(Ssid, Pmk) ->
+    {ok, Work} = file:get_cwd(),
+    Dir = filename:join(Work, "wifi_keys_" ++ integer_to_list(erlang:unique_integer([positive]))),
+    ok = file:make_dir(Dir),
+    {ok, Empty} = erx_wpa_holder:loaded(absent),
+    {publish, Bytes, _Pending} = erx_wpa_holder:request({wpa_admin, {set, #{ssid => Ssid, pmk => Pmk}}}, Empty),
+    Path = filename:join(Dir, "keys"),
+    ok = file:write_file(Path, Bytes),
+    {Dir, Path}.
+
+rsn() ->
+    {rsn, #{akms => [psk], pairwise => [ccmp], group => ccmp, mfpc => false, mfpr => false}}.
+
+%% The access point's RSN element: CCMP, one AKM, PSK, no capabilities.
+ap_rsn() ->
+    <<48, 20, 1:16/little, 0, 16#0f, 16#ac, 4, 1:16/little, 0, 16#0f, 16#ac, 4, 1:16/little,
+      0, 16#0f, 16#ac, ?PSK, 0, 0>>.
+
+%% Message 1 of the 4-way handshake for PSK, replay counter 1: no MIC, no key data.
+message_1(ANonce) ->
+    Info = ?ERX_WPA_KEY_INFO_PAIRWISE bor ?ERX_WPA_KEY_INFO_ACK bor erx_abi_translations:wpa_akm_key_version(?PSK),
+    erx_abi_packed:encode(erx_eapol_key,
+                          #{version => ?ERX_EAPOL_VERSION, type => ?ERX_EAPOL_TYPE_KEY,
+                            body_length => ?ERX_EAPOL_KEY_SIZE - ?ERX_EAPOL_KEY_OFF_DESCRIPTOR,
+                            descriptor => ?ERX_EAPOL_KEY_DESCRIPTOR_RSN, key_info => Info, key_length => 16,
+                            replay_counter => 1, nonce => ANonce, iv => <<0:128>>, rsc => <<0:64>>,
+                            reserved => <<0:64>>, mic => <<0:128>>, data_length => 0}).
 
 %% The draws the station has asked its entropy for since the last look.
 drawn() ->

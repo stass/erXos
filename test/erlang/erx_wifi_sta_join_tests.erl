@@ -187,6 +187,9 @@ the_next_scan_comes_at_the_hold_end_when_sooner_test() ->
                          end, {Ended, hd(scans(Ending)), []}, [0, 1000, 3000, 7000]),
     ?assertEqual([1000, 2000, 4000, 3000], lists:reverse(element(3, Timers))).
 
+%% An open BSS of an SSID no block names is `keys_unavailable` while the names are, and
+%% `unknown` once the names list no secret for it; either way it is joined only once a
+%% statement, `ssid_open`, names it ("Choosing a network").
 an_open_bss_is_joined_only_on_a_statement_test() ->
     {Up, Scan} = up(<<"country=DE\n">>),
     Stranger = bss(1, -50, <<"cafe">>),
@@ -197,7 +200,7 @@ an_open_bss_is_joined_only_on_a_statement_test() ->
     ?assertEqual({reply, writer(n), ok}, hd(Scanning)),
     {Unknown, Nothing} = scanned(Listed, hd(scans(Scanning)), [Stranger], 20, {ok, #{}}),
     ?assertEqual([], connects(Nothing)),
-    ?assertEqual({refused, keys_unavailable}, verdict(Unknown, 1)),
+    ?assertEqual(unknown, verdict(Unknown, 1)),
     {Stated, Stating} = step(Unknown, {ctl, writer(o), {ssid_open, <<"cafe">>}}, 30),
     ?assertEqual({reply, writer(o), ok}, hd(Stating)),
     {_, Joined} = scanned(Stated, hd(scans(Stating)), [Stranger], 40),

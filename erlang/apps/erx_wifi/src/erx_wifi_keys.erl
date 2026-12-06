@@ -13,11 +13,18 @@ machine before any other event ("Concurrency and ordering").
 Every request has a fixed shape, an SSID of 1 to 32 bytes, addresses of 6 bytes,
 nonces of 32 and one of three AKMs, so a request of any other shape is refused
 here, where it is made, and the holder checks lengths and parses nothing.
+
+names/0 and ask/1 are the two calls the station's process makes, to the development
+build's holder, erx_wifi_keys_dev, whose `wpa_key` entry this module alone calls
+("Where the holder runs"). Each answers within the holder call's deadline, and a
+holder that is not running or does not answer in time answers `unavailable`. What
+they carry back is what the facet gives the station: the names, which never hold a
+key, and a request's answer.
 """.
 
 -include("generated/erx_abi.hrl").
 
--export([sae_commit/3, sae_key/4, ptk/6]).
+-export([names/0, ask/1, sae_commit/3, sae_key/4, ptk/6]).
 -export_type([request/0, answer/0, ptk/0]).
 
 -type akm() :: erx_abi_enums:ieee80211_akm().
@@ -29,11 +36,29 @@ here, where it is made, and the holder checks lengths and parses nothing.
                            anonce := <<_:256>>, snonce := <<_:256>>}}.
 %% Every operation may answer `unavailable`. `sae_commit` answers the station's scalar
 %% and element, `sae_key` the exchange's KCK and `ptk` the PTK's three keys, each else
-%% why there is none ("Credentials").
+%% why there is none ("Credentials"). The development holder answers `badarg` to
+%% `sae_commit` and `sae_key`, whose secret half it does not have yet.
 -type answer() :: {ok, <<_:256>>, <<_:512>>} | {ok, <<_:256>>} | {ok, ptk()}
-                | {error, unavailable | no_secret | sae_only | no_pmk | no_commit | bad_element}.
+                | {error, unavailable | no_secret | sae_only | no_pmk | no_commit | bad_element | badarg}.
 
 -define(ADDRESS, 6).
+
+-doc """
+The holder's names, keyed by SSID, each entry whether it has a PSK, whether it has an
+SAE secret and that secret's identifier, and its mark; `unavailable` while the holder
+does not answer ("The names").
+""".
+-spec names() -> erx_wifi_choose:names().
+names() ->
+    case erx_wifi_keys_dev:request(names) of
+        {ok, Entries} -> {ok, #{Ssid => maps:remove(ssid, Entry) || #{ssid := Ssid} = Entry <- Entries}};
+        {error, unavailable} -> unavailable
+    end.
+
+-doc "The holder's answer to Request, one this module made.".
+-spec ask(request()) -> answer().
+ask(Request) ->
+    erx_wifi_keys_dev:request(Request).
 
 -doc """
 The request for SAE's commit under SSID's PT between the station's address Spa and

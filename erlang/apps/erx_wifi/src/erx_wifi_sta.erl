@@ -85,10 +85,10 @@ firmware after the station starts: while the radio is down for `no_country` or
 `country_refused`; one read while the radio is starting or up is kept for the next start
 of the domain (F20). The blocks are the choice's.
 
-A join request is built here for an open pick only: the station's own and the scan's
-RSN element and RSNXE of a protected one come with the key holder's wiring. Until then
-the choice reads the names as `unavailable`, whatever the holder answered, so no
-protected BSS is picked; the names the holder gave are kept and reported.
+A join request carries, for a protected pick, the station's own RSN element and RSNXE
+and the ones the scan reported for the BSS. The choice reads the key holder's last
+names. The station keeps no marks of a disabled transition yet, since the join machine
+reports none, so the choice reads none.
 """.
 
 -export([new/0, step/3, view/1]).
@@ -444,11 +444,23 @@ backoff(Table, #{backoff := Ms} = State, Now) ->
     Holds = [Until - Now || {_, {held, _, Until}} <- Table],
     {State#{backoff := min(2 * Ms, ?ERX_WIFI_SCAN_MAX)}, [{timer, scan, lists:min([Ms | Holds])}]}.
 
-%% The pick joined under the step's fresh reference.
-join(#{akm := none} = Candidate, #{chip := #{address := {_Source, Address}}} = State, #{ref := Ref} = Ctx) ->
-    Elements = #{rsn => none, rsnxe => none},
-    Request = #{candidate => Candidate, address => Address, own => Elements, scan => Elements},
+%% The pick joined under the step's fresh reference: for a protected network with the
+%% station's own RSN element and RSNXE, of which the join machine sends the RSNXE for SAE
+%% alone, and the BSS's as its scan reported them, for the 4-way handshake's checks.
+join(Candidate, #{chip := #{address := {_Source, Address}}} = State, #{ref := Ref} = Ctx) ->
+    {Own, Scan} = elements(Candidate),
+    Request = #{candidate => Candidate, address => Address, own => Own, scan => Scan},
     join_step({join, Ref, Request}, State#{joined := Candidate}, Ctx).
+
+%% The station's elements and the scan's for a candidate. The BSS's elements were walked
+%% whole when its record was decoded (erx_bwfm_bss), so they are read here without a
+%% failure to handle.
+elements(#{akm := none}) ->
+    None = #{rsn => none, rsnxe => none},
+    {None, None};
+elements(#{akm := Akm, pmf := Pmf, bss := #{elements := Reported}}) ->
+    {ok, Scan} = erx_wifi_elements:reported(Reported),
+    {#{rsn => erx_wifi_elements:station_rsn(Akm, Pmf), rsnxe => erx_wifi_elements:station_rsnxe()}, Scan}.
 
 %% The network left, when the join machine has one.
 leave(#{join := Join} = State, Ctx) ->
@@ -529,14 +541,12 @@ hidden(Ssid) -> Ssid =:= <<0:(bit_size(Ssid))>>.
 table(Found) ->
     [Bss || {_, _, Bss} <- lists:sort([{-Signal, Id, Bss} || Id := #{signal := Signal} = Bss <- Found])].
 
-%% The choice's view: the configuration's blocks, no marks, and as joined the candidate
-%% of a join whose port is open. The names it reads are `unavailable` whatever the
-%% holder answered, so every protected BSS is `keys_unavailable` and only an open one is
-%% picked, until the station builds a protected join's request.
+%% The choice's view: the configuration's blocks, the key holder's last names, no marks,
+%% and as joined the candidate of a join whose port is open.
 choice_view(#{chip := #{cap := Cap, mfp := Mfp}, want := Want, memory := Memory, conf := #{blocks := Blocks},
-              join := Join, joined := Joined}, Bsss, Now) ->
+              names := Names, join := Join, joined := Joined}, Bsss, Now) ->
     Open = lists:member(erx_wifi_join:state(Join), [open, rekey]),
-    #{blocks => Blocks, names => unavailable, marks => [], bsss => Bsss, memory => Memory, want => Want,
+    #{blocks => Blocks, names => Names, marks => [], bsss => Bsss, memory => Memory, want => Want,
       chip => #{sae_ext => lists:member(<<"sae_ext">>, Cap), mfp => Mfp},
       joined => case Open of true -> Joined; false -> none end, now => Now}.
 

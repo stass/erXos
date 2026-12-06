@@ -12,8 +12,9 @@ disagree on where an element ends.
 An element is an id byte, a length byte and that many bytes of body, repeated to the
 end of the bytes. walk/1 lists them all; read/1 parses the two the station's choice
 reads (erx_wifi_choose), the RSN element and the RSNXE, with the ids and fields of
-abi/formats/ieee80211.txt, and leaves every other element as bytes. station_rsn/2
-builds the station's own RSN element, which read/1 reads back as it was built.
+abi/formats/ieee80211.txt, and leaves every other element as bytes; reported/1 gives
+those two whole, as the join keeps them. station_rsn/2 builds the station's own RSN
+element, which read/1 reads back as it was built, and station_rsnxe/0 its RSNXE.
 
 The bytes are untrusted, so every read is bounded by what remains, and a malformed
 list fails the whole call with a named reason through one route, a `malformed` throw
@@ -31,7 +32,7 @@ caught at each entry; no binary it is handed raises.
 
 -include("generated/erx_abi.hrl").
 
--export([walk/1, read/1, station_rsn/2]).
+-export([walk/1, read/1, reported/1, station_rsn/2, station_rsnxe/0]).
 -export_type([element/0, akm/0, pmf/0, rsn/0, cipher/0, read/0, error/0]).
 
 %% An element: its id and its body, a sub-binary of the bytes walked, which holds them
@@ -176,3 +177,27 @@ pmf_capabilities(none) -> 0;
 %% erx-seed: wifi-elements-pmf-bits-swapped
 pmf_capabilities(capable) -> ?ERX_IEEE80211_RSN_CAP_MFPC;
 pmf_capabilities(required) -> ?ERX_IEEE80211_RSN_CAP_MFPC bor ?ERX_IEEE80211_RSN_CAP_MFPR.
+
+-doc """
+The station's own RSNXE for an SAE join, its header included: one byte of capabilities,
+the length less one in bits 0-3, which is 0, and hash-to-element.
+""".
+-spec station_rsnxe() -> binary().
+station_rsnxe() ->
+    <<?ERX_IEEE80211_EID_RSNXE, 1, ?ERX_IEEE80211_RSNXE_H2E>>.
+
+-doc """
+The RSN element and the RSNXE of the bytes as the access point sent them, each with its
+header, `none` where there is none: what the 4-way handshake's message 3 must repeat.
+Every element is walked first, and a second of either fails as read/1 fails.
+""".
+-spec reported(binary()) -> {ok, #{rsn := binary() | none, rsnxe := binary() | none}} | {error, error()}.
+reported(Bytes) when is_binary(Bytes) ->
+    run(fun() ->
+                Elements = elements(Bytes, []),
+                #{rsn => whole(?ERX_IEEE80211_EID_RSN, once(?ERX_IEEE80211_EID_RSN, rsn, Elements)),
+                  rsnxe => whole(?ERX_IEEE80211_EID_RSNXE, once(?ERX_IEEE80211_EID_RSNXE, rsnxe, Elements))}
+        end).
+
+whole(_Id, none) -> none;
+whole(Id, Body) -> <<Id, (byte_size(Body)), Body/binary>>.
