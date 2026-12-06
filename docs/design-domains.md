@@ -1625,7 +1625,7 @@ reading a lane holds back only the senders writing to it.
 suspend sends to another domain with `erlang:send/3` and the options
 `[nosuspend, notify]`. While the domain's queue is busy the send queues
 nothing and returns `nosuspend`, as stock ERTS refuses a `nosuspend`
-send (`beam/dist.c:3417-3419`); with `notify`, the runtime also enlists
+send (`beam/dist.c:3560-3564`); with `notify`, the runtime also enlists
 the process on the connection and sends it `{erx_lane_ready, Node}`,
 once, when the queue stops being busy, at the moment it would resume a
 suspended sender, or when the connection ends (edit 67 of

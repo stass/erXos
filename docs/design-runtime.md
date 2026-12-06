@@ -2174,8 +2174,8 @@ suspend, the network stack's socket process for one
 sends with `erlang:send/3` and `[nosuspend, notify]`
 ([design-domains.md](design-domains.md#flow-control) gives the rule).
 The refusal is stock: a `nosuspend` send to a busy entry returns
-`nosuspend` without encoding anything (`dist.c:3417-3419`,
-`bif.c:2489-2491`). The busy check takes no lock and the send's last
+`nosuspend` without encoding anything (`dist.c:3560-3564`,
+`bif.c:2491-2495`). The busy check reads the flag without `qlock` and the send's last
 phase queues a `nosuspend` frame whole, so the queue can pass the busy
 limit by one frame of each process caught between the two; a plain sender
 adds fragments only while the queue is under the limit and then

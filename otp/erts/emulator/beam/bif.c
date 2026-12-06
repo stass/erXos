@@ -2788,7 +2788,8 @@ send_altact_message: {
 
 /*
  * erXos: edit 67 of docs/design-runtime.md. Whether a send to `to` goes to another node:
- * a remote pid or alias, or {Name, Node} with Node not this node's name. Only such a
+ * a pid or alias of another node, not of an earlier run of this one, or {Name, Node}
+ * with Node not this node's name. Only such a
  * send can be refused as busy, so only it takes the option notify.
  */
 static int
@@ -2797,7 +2798,7 @@ send_to_other_node(Eterm to)
     Eterm *tp;
 
     if (is_external_pid(to) || is_external_ref(to))
-	return 1;
+	return external_dist_entry(to) != erts_this_dist_entry;
     if (!is_tuple_arity(to, 2))
 	return 0;
     tp = tuple_val(to);

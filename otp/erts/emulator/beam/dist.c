@@ -1143,7 +1143,7 @@ int erts_do_net_exits(DistEntry *dep, Eterm reason)
         ErtsMonLnkDist *mld;
         DistSeqNode *sequences;
         ErtsAtomCache *cache;
-        ErtsDeWaiters suspendees;
+        ErtsDeWaiters waiters;
         ErtsDistOutputBuf *obuf;
 	Uint64 flags;
 
@@ -1210,7 +1210,7 @@ int erts_do_net_exits(DistEntry *dep, Eterm reason)
         erts_atomic64_set_nob(&dep->out, 0);
 
         obuf = clear_de_out_queues(dep);
-        suspendees = get_suspended_on_de(dep, ERTS_DE_QFLGS_ALL);
+        waiters = get_suspended_on_de(dep, ERTS_DE_QFLGS_ALL);
 
         erts_mtx_unlock(&dep->qlock);
 
@@ -1233,7 +1233,7 @@ int erts_do_net_exits(DistEntry *dep, Eterm reason)
                                                ? am_connection_closed
                                                : reason));
 
-        wake_de_waiters(suspendees, nodename);
+        wake_de_waiters(waiters, nodename);
 
         delete_cache(cache);
 
@@ -4455,10 +4455,10 @@ erts_dist_command(Port *prt, int initial_reds)
 	    && de_busy
             && qsize < erts_dist_buf_busy_limit) {
 	    int resumed;
-	    ErtsDeWaiters suspendees = get_suspended_on_de(dep, ERTS_DE_QFLG_BUSY);
+	    ErtsDeWaiters waiters = get_suspended_on_de(dep, ERTS_DE_QFLG_BUSY);
 	    erts_mtx_unlock(&dep->qlock);
 
-	    resumed = wake_de_waiters(suspendees, dep->sysname);
+	    resumed = wake_de_waiters(waiters, dep->sysname);
 	    reds -= resumed*ERTS_PORT_REDS_DIST_CMD_RESUMED;
 	}
 	else
@@ -4935,9 +4935,9 @@ dist_ctrl_get_data_1(BIF_ALIST_1)
         erts_mtx_unlock(&dep->qlock);
     }
     else {
-        ErtsDeWaiters resume_procs = get_suspended_on_de(dep, ERTS_DE_QFLG_BUSY);
+        ErtsDeWaiters waiters = get_suspended_on_de(dep, ERTS_DE_QFLG_BUSY);
         erts_mtx_unlock(&dep->qlock);
-        reds -= wake_de_waiters(resume_procs, dep->sysname)*ERTS_PORT_REDS_DIST_CMD_RESUMED;
+        reds -= wake_de_waiters(waiters, dep->sysname)*ERTS_PORT_REDS_DIST_CMD_RESUMED;
     }
 
     if (get_size) {
@@ -5857,7 +5857,7 @@ Sint erts_abort_pending_connection_rwunlock(DistEntry* dep,
     if (dep->state == ERTS_DE_STATE_PENDING) {
         ErtsAtomCache *cache;
         ErtsDistOutputBuf *obuf;
-        ErtsDeWaiters resume_procs;
+        ErtsDeWaiters waiters;
         Sint reds = 0;
         ErtsMonLnkDist *mld;
 
@@ -5874,7 +5874,7 @@ Sint erts_abort_pending_connection_rwunlock(DistEntry* dep,
         dep->out_queue.last = NULL;
         ASSERT(!dep->tmp_out_queue.first);
         ASSERT(!dep->finalized_out_queue.first);
-        resume_procs = get_suspended_on_de(dep, ERTS_DE_QFLGS_ALL);
+        waiters = get_suspended_on_de(dep, ERTS_DE_QFLGS_ALL);
 	erts_mtx_unlock(&dep->qlock);
         erts_atomic32_set_relb(&dep->notify, 0);
 	erts_atomic_set_nob(&dep->dist_cmd_scheduled, 0);
@@ -5887,7 +5887,7 @@ Sint erts_abort_pending_connection_rwunlock(DistEntry* dep,
             NULL, mld, NULL, THE_NON_VALUE,
             THE_NON_VALUE, THE_NON_VALUE);
 
-        reds += wake_de_waiters(resume_procs, dep->sysname)*ERTS_PORT_REDS_DIST_CMD_RESUMED;
+        reds += wake_de_waiters(waiters, dep->sysname)*ERTS_PORT_REDS_DIST_CMD_RESUMED;
 
 	delete_cache(cache);
 	free_de_out_queues(dep, obuf);
