@@ -26,6 +26,10 @@ module ErxDomainMintsFuzz
   # Each verdict is matched with its opening brace where it has one, so one is not read inside another.
   SEEDS = {
     'report' => [
+      Erx::FuzzSeed::Seed.new(name: 'domain-mints-stale-system-grant',
+                              fault: "a system domain's grant installed for a grantee incarnation no longer current",
+                              from: 'case grantee_id(Grantee, State) of',
+                              to: 'case Id of', verdict: 'check_failed'),
       Erx::FuzzSeed::Seed.new(name: 'domain-mints-owner-node',
                               fault: 'a mint owner check without its node',
                               from: 'node(Pid) =:= Node',

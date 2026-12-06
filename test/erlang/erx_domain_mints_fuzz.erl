@@ -33,7 +33,12 @@
 %%   row's limits name session, which the core strips, so each mint carries its row's
 %%   other limits alone (docs/design-system.md, "Facets a configured domain serves"). No
 %%   event here is a session's, so this covers row and system grants; erx_domain_mints_tests'
-%%   explorer and session_mark_test cover a session's marked grant.
+%%   explorer and session_mark_test cover a session's marked grant;
+%% * G's grant of start, which the system domain serves, starts no operation: it is
+%%   idle, or installed with the facet of the newest system_installed report for G's
+%%   ready incarnation, the one the oracle holds. erx_domain_srv makes that report in
+%%   the same step as the agent report, so it is never stale or repeated; the reports
+%%   here are, some naming no facet, a deliberate superset of what it sends.
 %% The seed comes from make check-fuzz.
 
 -module(erx_domain_mints_fuzz).
@@ -55,7 +60,7 @@
 %% Each service row's interface number, distinct, as the manifest would state them: data's
 %% and other's served as trees (?ERX_TREE_SERVICES), log's as messages.
 -define(INTERFACES, #{{?S, data} => 5, {?S, log} => 13, {?T, other} => 8}).
--define(GRANTS, [{?G, data, ?S}, {system, data, ?S}, {?G, other, ?T}, {system, log, ?S}]).
+-define(GRANTS, [{?G, data, ?S}, {system, data, ?S}, {?G, other, ?T}, {system, log, ?S}, {?G, start, system}]).
 %% Every grant's facet row limits, naming session, as no facet row may; and the limits
 %% every mint must carry.
 -define(ROW_LIMITS, #{max_request => 4096, session => true}).
@@ -64,9 +69,10 @@
 %% The shell's view of one sequence: the core; the oracle's rows, each {Id, ready, Node,
 %% Accepted} or {Id, ended}; every id handed out, and by row; the tags armed now and ever; the
 %% operations the shell owes an answer, by tag: introductions to feed back, mints asked
-%% (server id, name) and installations sent (grantee id); and a tally of what happened.
+%% (server id, name) and installations sent (grantee id); the system domain's facets the
+%% core must hold installed, by grant, each {GranteeId, Facet}; and a tally of what happened.
 -record(shell, {core, rows = #{}, next_id = 10, ids = [], row_ids = #{}, armed = #{}, ever = #{},
-                intros = #{}, mints = #{}, installs = #{}, tally = #{}}).
+                intros = #{}, mints = #{}, installs = #{}, delivered = #{}, tally = #{}}).
 
 run([Target, Seed]) ->
     rand:seed(exsss, {16#d0, 16#4a, list_to_integer(Seed)}),
@@ -106,11 +112,11 @@ sequence(Kind, Tally) ->
 event(report, Shell) ->
     weighted([{6, fun(S) -> ready(pick([?S, ?S, ?T, ?G, ?U]), random, S) end},
               {1, fun ended/1}, {2, fun introduced/1}, {2, fun minted/1},
-              {1, fun installed/1}, {1, fun deadline/1}], Shell);
+              {1, fun installed/1}, {1, fun deadline/1}, {1, fun system_installed/1}], Shell);
 event(reply, Shell) ->
     weighted([{1, fun(S) -> ready(pick([?S, ?T, ?G]), good, S) end},
               {1, fun ended/1}, {3, fun introduced/1}, {6, fun minted/1},
-              {4, fun installed/1}, {1, fun deadline/1}], Shell).
+              {4, fun installed/1}, {1, fun deadline/1}, {1, fun system_installed/1}], Shell).
 
 %%% Events.
 
@@ -200,6 +206,26 @@ installed(#shell{installs = Installs, ids = Ids} = Shell) ->
                             end
                     end,
     step({installed, Origin, Tag}, Shell#shell{installs = maps:remove(Tag, Installs)}).
+
+%% The report of the system domain's facets an answer installed in G: for its newest
+%% incarnation mostly, else an older one or an id never handed out, naming start's facet
+%% or none, as an answer that left the service out. The core holds the facet only for the
+%% incarnation the oracle holds ready.
+system_installed(#shell{rows = Rows, row_ids = RowIds, next_id = Next, delivered = Delivered} = Shell) ->
+    Id = case {Rows, rand:uniform(4)} of
+             {#{?G := {Newest, ready, _, _}}, N} when N > 1 -> Newest;
+             _ -> pick([Next | maps:get(?G, RowIds, [])])
+         end,
+    Facets = pick([#{start => pid(node(), Id, rand:uniform(3))}, #{}]),
+    Current = case Rows of
+                  #{?G := {Id, ready, _, _}} -> true;
+                  #{} -> false
+              end,
+    Kept = case Facets of
+               #{start := Facet} when Current -> Delivered#{{?G, start} => {Id, Facet}};
+               #{} -> Delivered
+           end,
+    step({system_installed, ?G, Id, Facets}, Shell#shell{delivered = Kept}).
 
 %% An armed deadline firing: erx_domain_srv forgets the timer before it feeds the event.
 deadline(#shell{armed = Armed} = Shell) ->
@@ -302,24 +328,28 @@ progressed(_Event, _Before, _Actions, _After, _Shell) ->
 
 %% After a step: each grant carries the oracle's pair, and the armed deadlines are
 %% exactly the pending operations'.
-checked(#shell{core = Core, rows = Rows, armed = Armed} = Shell) ->
+checked(#shell{core = Core, armed = Armed} = Shell) ->
     Grants = ?CORE:grants(Core),
-    [carried(Grant) =:= oracle_pair(Key, Rows) orelse fail(pair_differs, {Key, Grant})
+    [carried(Grant) =:= oracle_pair(Key, Shell) orelse fail(pair_differs, {Key, Grant})
      || Key := Grant <- Grants],
+    [Facet =:= element(2, maps:get(Key, Shell#shell.delivered)) orelse fail(facet_differs, {Key, Facet})
+     || Key := {installed, {?SYSTEM, _GranteeId}, Facet} <- Grants],
     Pending = lists:sort([tag(Grant) || _ := Grant <- Grants, tag(Grant) =/= none]),
     Pending =:= lists:sort(maps:keys(Armed)) orelse fail(deadlines_differ, {Pending, maps:keys(Armed)}),
     Shell.
 
-oracle_pair({Grantee, Name} = Key, Rows) ->
+oracle_pair({Grantee, Name} = Key, #shell{rows = Rows, delivered = Delivered}) ->
     {Server, _} = grant_of(Key),
     GranteeId = case {Grantee, Rows} of
                     {system, _} -> ?SYSTEM;
                     {_, #{Grantee := {Id, ready, _, _}}} -> Id;
                     _ -> none
                 end,
-    case Rows of
-        #{Server := {ServerId, ready, _, #{Name := _}}} when GranteeId =/= none -> {ServerId, GranteeId};
-        #{} -> none
+    case {Server, Rows, Delivered} of
+        {system, _, #{Key := {GranteeId, _}}} when GranteeId =/= none -> {?SYSTEM, GranteeId};
+        {system, _, _} -> none;
+        {_, #{Server := {ServerId, ready, _, #{Name := _}}}, _} when GranteeId =/= none -> {ServerId, GranteeId};
+        {_, #{}, _} -> none
     end.
 
 %% What the design lets a report provide: nothing from a value that is no map or holds

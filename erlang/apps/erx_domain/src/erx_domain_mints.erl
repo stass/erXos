@@ -248,7 +248,7 @@ from one counter, so a tag names one of them at most.
 -type event() :: {reachable, row(), id(), node()}
                | {ready, row(), id(), node(), Provides :: term()}
                | {ended, row(), id()}
-               | {session_reachable, [{name(), row(), map()}], id(), node(), marked(), trees()}
+               | {session_reachable, [{name(), row() | system, map()}], id(), node(), marked(), trees()}
                | {session_ready, id(), node(), trees(), Provides :: term()}
                | {line, Asker :: term(), name(), Session :: id(), Peer :: id(), Opening :: pid()}
                | {session_ended, id()}
@@ -605,6 +605,7 @@ on_event({session_ended, Id}, #{sessions := Sessions} = State) ->
             end_lines(Id, State)
     end;
 on_event({system_installed, Grantee, Id, Facets}, State) ->
+    %% erx-seed: domain-mints-stale-system-grant
     case grantee_id(Grantee, State) of
         Id ->
             Pair = {?ERX_SYSTEM_DOMAIN_ID, Id},

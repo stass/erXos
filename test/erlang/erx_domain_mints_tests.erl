@@ -61,7 +61,12 @@
 %%   incarnation, and ended for any other; one for an id older than S's ready
 %%   incarnation is answered ended; and with no deadline armed, one for S's
 %%   ready incarnation is answered, so no wait for an incarnation the core has
-%%   heard ready outlasts its operation.
+%%   heard ready outlasts its operation;
+%% * system_delivery and system_entries: in the run where G and each session also
+%%   hold start, a service the system domain serves, its grant is never an operation,
+%%   only idle or installed from its grantee's own system_installed report for its
+%%   current incarnation, with the facet that report named; G holds its record from
+%%   the start and a session exactly while reachable or ready.
 
 -module(erx_domain_mints_tests).
 -include_lib("eunit/include/eunit.hrl").
@@ -109,7 +114,12 @@ held(Domain) -> {facet(Domain), ?TREE, rw}.
 ready(Row, Id, Provides) -> {ready, Row, Id, node_of(Id), Provides}.
 
 config(Grantees) ->
-    #{services => [{?S, data}, {?T, other}], grants => [{Grantee, data, ?S, ?LIMITS} || Grantee <- Grantees],
+    config(Grantees, #{}).
+
+%% With system_served, G's row is also granted start, which the system domain serves.
+config(Grantees, Options) ->
+    System = [{?G, start, system, ?LIMITS} || maps:get(system_served, Options, false), lists:member(?G, Grantees)],
+    #{services => [{?S, data}, {?T, other}], grants => [{Grantee, data, ?S, ?LIMITS} || Grantee <- Grantees] ++ System,
       interfaces => ?INTERFACES, owner => fun ?MODULE:owner/1, deadline => 10000}.
 
 new() -> erx_domain_mints:new(config([?G])).
@@ -741,13 +751,28 @@ explore_two_sessions_test_() ->
 %% an_app_tree_is_granted_to_each_commander_test and
 %% a_newer_provider_replaces_the_older_and_is_logged_test instead.
 explore_app_trees_test_() ->
-    {timeout, 300, fun() -> explore_and_report([], 0, 2, true) end}.
+    {timeout, 300, fun() -> explore_and_report([], 0, 2, #{trees => true}) end}.
+
+%% Grants of a service the system domain serves (docs/design-service-namespace.md, "Who
+%% reads it"): G and each session also hold start, whose facet erx_domain_srv installs
+%% from the facets answer at the grantee's agent report and then reports to the core as
+%% {system_installed, ...} in the same step. Here that report is a message in flight that
+%% may arrive after its grantee's end or twice, a deliberate superset of what the service
+%% sends. Beside data from S to G, or to template 0's session, so the system grants'
+%% records live among operations: over one incarnation of each row, and one session.
+explore_system_served_row_test_() ->
+    {timeout, 300, fun() -> explore_and_report([?G], 1, 0, #{system_served => true}) end}.
+
+explore_system_served_session_test_() ->
+    {timeout, 300, fun() -> explore_and_report([{template, 0}], 1, 1, #{system_served => true}) end}.
 
 explore_and_report(Grantees, Incarnations, Sessions) ->
-    explore_and_report(Grantees, Incarnations, Sessions, false).
+    explore_and_report(Grantees, Incarnations, Sessions, #{}).
 
-explore_and_report(Grantees, Incarnations, Sessions, Trees) ->
-    {States, Transitions} = explore(Grantees, Incarnations, Sessions, Trees),
+%% Options: trees, sessions taking part in app trees; system_served, G and each session
+%% holding start of the system domain.
+explore_and_report(Grantees, Incarnations, Sessions, Options) ->
+    {States, Transitions} = explore(Grantees, Incarnations, Sessions, Options),
     io:format(user, "~nerx_domain_mints, grantees ~p: ~b states, ~b transitions~n", [Grantees, States, Transitions]).
 
 %% The model's state: per row its incarnations started and its live one, as
@@ -757,16 +782,18 @@ explore_and_report(Grantees, Incarnations, Sessions, Trees) ->
 %% sent, as {Tag, GranteeId}, sorted; the highest tag issued; the hostile act and the duplicate
 %% left; whether the run is honest; and each session started, running or
 %% ready by its id, and how many more may start; whether sessions take part in app
-%% trees, and the current provider of dash, if any.
-initial(Grantees, Incarnations, Sessions, Trees) ->
+%% trees, and the current provider of dash, if any; whether grantees hold start of the
+%% system domain.
+initial(Grantees, Incarnations, Sessions, Options) ->
     Rows = maps:from_list([{?S, {0, none}}, {?T, {1, {running, 50, true}}}] ++
                               [{?G, {0, none}} || lists:member(?G, Grantees)]),
     #{rows => Rows, incarnations => Incarnations, next_id => 5, msgs => [], reqs => [], armed => [],
       introduced => [], installs => [], tags => 0, hostile => 1, dup => 1, honest => true,
-      sessions => #{}, session_starts => Sessions, trees => Trees, provider => none}.
+      sessions => #{}, session_starts => Sessions, trees => maps:get(trees, Options, false), provider => none,
+      system_served => maps:get(system_served, Options, false)}.
 
-explore(Grantees, Incarnations, Sessions, Trees) ->
-    Start = {erx_domain_mints:new(config(Grantees)), initial(Grantees, Incarnations, Sessions, Trees)},
+explore(Grantees, Incarnations, Sessions, Options) ->
+    Start = {erx_domain_mints:new(config(Grantees, Options)), initial(Grantees, Incarnations, Sessions, Options)},
     bfs(queue:from_list([Start]), #{Start => root}, 0).
 
 bfs(Queue, Seen, Transitions) ->
@@ -798,7 +825,12 @@ step(Event, Core, Env, Node, Label, Seen) ->
 %% A grant that became installed did so on its grantee's acknowledgement of its install.
 check_acknowledged(Event, Before, After, #{installs := Installs}, Node, Label, Seen) ->
     Old = erx_domain_mints:grants(Before),
-    lists:foreach(fun({Key, {installed, {_, GranteeId}, _} = Grant}) when Grant =/= map_get(Key, Old) ->
+    lists:foreach(fun({{Grantee, Name} = Key, {installed, {?ERX_SYSTEM_DOMAIN_ID, GranteeId}, _} = Grant}) when Grant =/= map_get(Key, Old) ->
+                          case Event of
+                              {system_installed, Grantee, GranteeId, #{Name := _}} -> ok;
+                              _ -> violation(acknowledged, Node, Label, Seen)
+                          end;
+                     ({Key, {installed, {_, GranteeId}, _} = Grant}) when Grant =/= map_get(Key, Old) ->
                           case Event of
                               {installed, GranteeId, Tag} ->
                                   {installing, _, Tag, _} = map_get(Key, Old),
@@ -858,6 +890,7 @@ check_state(Core, Env, Node, Seen) ->
     check_one_timer(Grants, Env, Node, Seen),
     check_current_pair(Grants, Env, Node, Seen),
     check_session_entries(Grants, Env, Node, Seen),
+    check_system_served(Grants, Env, Node, Seen),
     check_tree_entries(Grants, Env, Node, Seen),
     check_honest_progress(Grants, Env, Node, Seen),
     is_map_key({system, data}, Grants) andalso check_grant_answer(Core, Env, Node, Seen).
@@ -899,6 +932,22 @@ check_session_entries(Grants, #{sessions := Sessions}, Node, Seen) ->
     Held =:= lists:sort([Id || Id := Life <- Sessions, Life =/= running, rows(Id) =/= []])
         orelse violation(session_entries, Node, state, Seen).
 
+%% A grant of start, which the system domain serves, is never an operation: it is idle or
+%% installed from its grantee's report; and with system_served, G, where it is a row of
+%% the run, holds its record from the start and a session exactly while it is reachable
+%% or ready, whatever its rows of other servers.
+check_system_served(Grants, #{rows := Rows, sessions := Sessions, system_served := Served}, Node, Seen) ->
+    lists:all(fun(Grant) -> Grant =:= idle orelse element(1, Grant) =:= installed end,
+              [Grant || {_, start} := Grant <- Grants])
+        orelse violation(system_delivery, Node, state, Seen),
+    Holders = lists:sort([Grantee || {Grantee, start} := _ <- Grants]),
+    Expected = case Served of
+                   true -> lists:sort([?G || is_map_key(?G, Rows)] ++
+                                          [{session, Id} || Id := Life <- Sessions, Life =/= running]);
+                   false -> []
+               end,
+    Holders =:= Expected orelse violation(system_entries, Node, state, Seen).
+
 check_honest_progress(Grants, #{msgs := Msgs, reqs := Reqs, honest := Honest} = Env, Node, Seen) ->
     Stuck = [Key || Key := Grant <- Grants, Grant =:= idle orelse element(1, Grant) =/= installed,
                     honest_server(Key, Env), not lists:member(none, tuple_to_list(current_pair(Key, Env)))],
@@ -908,17 +957,21 @@ check_honest_progress(Grants, #{msgs := Msgs, reqs := Reqs, honest := Honest} = 
 %% Whether grant Key's server reported honestly: S's ready incarnation for data; an app
 %% tree's provider always, since a forged mint spends the hostile act.
 honest_server({_Grantee, data}, Env) -> honest_report(?S, Env);
-honest_server({_Grantee, {svc, _Name}}, _Env) -> true.
+honest_server({_Grantee, {svc, _Name}}, _Env) -> true;
+honest_server({_Grantee, start}, _Env) -> true.
 
 %% The pair the model says grant Key should carry.
 current_pair({system, data}, Env) -> {ready_id(?S, Env), 4};
 current_pair({?G, data}, Env) -> {ready_id(?S, Env), grantee_id(?G, Env)};
 current_pair({{session, Id}, data}, Env) -> {ready_id(?S, Env), grantee_session(Id, Env)};
-current_pair({{session, Id}, {svc, ?DASH}}, Env) -> {provider_id(Env), grantee_session(Id, Env)}.
+current_pair({{session, Id}, {svc, ?DASH}}, Env) -> {provider_id(Env), grantee_session(Id, Env)};
+current_pair({?G, start}, Env) -> {?ERX_SYSTEM_DOMAIN_ID, grantee_id(?G, Env)};
+current_pair({{session, Id}, start}, Env) -> {?ERX_SYSTEM_DOMAIN_ID, grantee_session(Id, Env)}.
 
 %% The facet an installed grant Key with Pair carries: its server's, with rw, or for an
 %% app tree its commander's start rights.
 installed_facet({{session, Id}, {svc, ?DASH}}, {ServerId, Id}) -> {facet(ServerId), ?TREE, tree_rights(Id)};
+installed_facet({_Grantee, start}, {_System, GranteeId}) -> system_facet(GranteeId);
 installed_facet(_Key, {ServerId, _GranteeId}) -> held(ServerId).
 
 %% A commander holds a grant of dash exactly while it is a grantee, from its agent
@@ -994,7 +1047,8 @@ row_moves(Row, {Started, none}, #{next_id := Id, incarnations := Most} = Env) ->
     [{{start, Row, Id}, none, set_row(Row, {Started + 1, {running, Id, true}}, Env#{next_id := Id + 1})}
      || Started < Most];
 row_moves(Row, {Started, {running, Id, Honest}}, Env) ->
-    [{{agent, Row, Id}, {reachable, Row, Id, node_of(Id)}, set_row(Row, {Started, {reachable, Id, Honest}}, Env)}]
+    [{{agent, Row, Id}, {reachable, Row, Id, node_of(Id)},
+      system_installed(Row, Id, set_row(Row, {Started, {reachable, Id, Honest}}, Env))}]
         ++ end_move(Row, Started, Id, Env);
 row_moves(Row, {Started, {reachable, Id, _}}, Env) ->
     [{{report, Row, Id, Kind}, none,
@@ -1026,8 +1080,8 @@ provides(?T, Id, honest) -> #{data => mint(Id)}.
 session_moves(#{sessions := Sessions, session_starts := Left, next_id := Next, reqs := Reqs} = Env) ->
     [{{session_start, Id}, none, Env#{sessions := Sessions#{Id => running}, session_starts := Left - 1, next_id := Id + 1}}
      || Left > 0, Id <- session_ids(Next, Env)] ++
-    [{{session_agent, S}, {session_reachable, rows(S), S, node_of(S), mark(S), session_trees(S, Env)},
-      Env#{sessions := Sessions#{S := reachable}}}
+    [{{session_agent, S}, {session_reachable, rows(S) ++ system_rows(Env), S, node_of(S), mark(S), session_trees(S, Env)},
+      system_installed({session, S}, S, Env#{sessions := Sessions#{S := reachable}})}
      || S := running <- Sessions] ++
     lists:append([session_reports(S, Env#{sessions := Sessions#{S := ready}}) || S := reachable <- Sessions]) ++
     [{{session_end, S}, {session_ended, S},
@@ -1110,6 +1164,21 @@ spend(honest, Env) -> Env;
 spend(_Hostile, Env) -> Env#{hostile := 0, honest := false}.
 
 send(Msg, #{msgs := Msgs} = Env) -> Env#{msgs := lists:sort([Msg | Msgs])}.
+
+%% With system_served, the report of start's facet the facets answer installed in
+%% grantee Grantee's incarnation Id, which erx_domain_srv makes at the agent report; the
+%% grantees of data alone hold no grant of start.
+system_installed(Grantee, Id, #{system_served := true} = Env) when Grantee =:= ?G; element(1, Grantee) =:= session ->
+    send({system_installed, Grantee, Id, #{start => system_facet(Id)}}, Env);
+system_installed(_Grantee, _Id, Env) ->
+    Env.
+
+%% A session's row of start, with system_served.
+system_rows(#{system_served := true}) -> [{start, system, ?LIMITS}];
+system_rows(_Env) -> [].
+
+%% The facet of start the system domain installs in domain Id.
+system_facet(Id) -> pid(node(), Id, 3).
 
 set_row(Row, Live, #{rows := Rows} = Env) -> Env#{rows := Rows#{Row := Live}}.
 

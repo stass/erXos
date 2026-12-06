@@ -152,8 +152,8 @@ class ErxDomainTest < Minitest::Test
     # A session's template grant of a service the system domain serves, which the
     # service skips: the session finds no inspect facet in its ready answer.
     Fault.new(name: 'a template grant of a system service that the service skips', file: SERVICE,
-              from: '<- Rows],',
-              to: '<- Rows, false],',
+              from: '<- held_rows(Domain)]);',
+              to: '<- held_rows(Domain), false]);',
               caught_by: 'session_inspect_test'),
     # The grant check of a system domain's service (R3): a ready answer that takes every
     # grantee's grants, so a session whose template holds no start grant gets one.
@@ -189,6 +189,10 @@ class ErxDomainTest < Minitest::Test
               from: 'start(Key, {?ERX_SYSTEM_DOMAIN_ID, _GranteeId}, Cancel, State) ->',
               to: 'start(Key, {?ERX_SYSTEM_DOMAIN_ID, _GranteeId, _Never}, Cancel, State) ->',
               caught_by: 'system_domains_grants_are_recorded_from_the_answer_test'),
+    Fault.new(name: "a system domain's grant installed for a grantee incarnation no longer current", file: MINTS,
+              from: 'case grantee_id(Grantee, State) of',
+              to: 'case Id of',
+              caught_by: 'explore_system_served_row_test_'),
     Fault.new(name: 'a re-mint that drops the session mark', file: MINTS,
               from: %q{reconcile(State#{rows := Rows#{Row => {Id, ended}}})},
               to: %q{reconcile(State#{rows := Rows#{Row => {Id, ended}},
