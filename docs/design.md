@@ -96,7 +96,7 @@ evidence, not design contracts.
 | [design-app-model.md](design-app-model.md) | the app model: a program is a file, an app is a package, the board is the manifest; what each person writes and what each kind may hold |
 | [design-authority-ux.md](design-authority-ux.md) | authority at the shell: the long listing's rights, `ns`, what a refusal says and the identity commands |
 | [design-apps.md](design-apps.md) | apps as principals, the start table and `service` |
-| [design-grants.md](design-grants.md) | proposal, awaiting approval: who may reach which service, as one grant relation stated at the service row, with three grantee classes, one record per grant, and the namespace, `/svc` visibility and connection counts read from it |
+| [design-grants.md](design-grants.md) | proposal, awaiting approval: who may reach which service, as one grant relation stated at the service row, `grant` to the board's parties and `offer` to apps, two flat classes under which a named party takes precedence, one record per grant, and the namespace, `/svc` visibility and connection counts read from it |
 | [design-packaging.md](design-packaging.md) | packages: one file per app, admission, install and update at run time, the SDK |
 | [design-app-trees.md](design-app-trees.md) | every service's own tree at `/svc/NAME`: an app's, a configured domain's and the system domain's |
 | [design-service-namespace.md](design-service-namespace.md) | where a service's state is read and its commands go: both in `/svc/NAME`, with `/proc` the machine's and `/dev` the devices' |
