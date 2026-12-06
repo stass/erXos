@@ -115,11 +115,14 @@ class SystemDomainTest < Minitest::Test
     # side, the stray command 3 refused. A record that waited behind the paused port (a
     # domain pid that sends it as a message), a stray call that wrote a slot (no caller
     # check), or a lane never filled each fails.
-    good_table = '{control_table,ok,full,true,badarg,ok,{ok,1,0}}'
+    # The notify tail (three refused option shapes, the two nosuspend cases, the delivery
+    # and the once-only wake) is the suite's own answer, so the fixture is derived from it.
+    good_table = Suite::CONTROL_TABLE_ANSWER
     table.fetch(:verify).call("#{good_table}\r\n")
     [good_table.sub('badarg,ok', 'badarg,timeout').sub('{ok,1,0}', '{timeout,0,0}'),
      good_table.sub('badarg', 'ok').sub('{ok,1,0}', '{ok,2,0}'), good_table.sub('full', 'never'), good_table.sub(',ok,full', ',timeout,full'),
-     good_table.sub('true', 'false')].each do |line|
+     good_table.sub('true', 'false'), good_table.sub('nosuspend,nosuspend', 'nosuspend,ok'),
+     good_table.sub('once,none', 'twice,none')].each do |line|
       assert_raises(Erx::Error) { table.fetch(:verify).call("#{line}\r\n") }
     end
     # The introduced pair: a missing nodeup, a node missing from nodes() or a call that
@@ -180,8 +183,9 @@ class SystemDomainTest < Minitest::Test
     [Suite::LATER_DOMAIN_ANSWER.sub('{9,ok}', '{7,ok}'), Suite::LATER_DOMAIN_ANSWER.sub('[nodedown,nodeup]', '[nodeup,nodedown]'),
      Suite::LATER_DOMAIN_ANSWER.sub('true},up}', 'true},down}'), Suite::LATER_DOMAIN_ANSWER.sub('{9,ok}', '{error,name_taken}'),
      Suite::LATER_DOMAIN_ANSWER.sub('{noproc,noproc,noproc,noproc,', '{noconnection,noproc,noconnection,noconnection,'),
-     Suite::LATER_DOMAIN_ANSWER.sub('sd_new', 'sd_old'), Suite::LATER_DOMAIN_ANSWER.sub(/false\}\z/, 'true}'),
-     Suite::LATER_DOMAIN_ANSWER.sub(/false\}\z/, 'none}')]
+     Suite::LATER_DOMAIN_ANSWER.sub('sd_new', 'sd_old'), Suite::LATER_DOMAIN_ANSWER.sub(',false,{', ',true,{'),
+     Suite::LATER_DOMAIN_ANSWER.sub(',false,{', ',none,{'),
+     Suite::LATER_DOMAIN_ANSWER.sub('nosuspend,ok,once', 'ok,ok,once')]
       .each { |answer| assert_raises(Erx::Error) { later.fetch(:verify).call("#{answer}\r\n") } }
     down = '{domain_down,5,{halt,69}}'
     good_ends = '{domain_ends,[{7,stopped}],[{5,erts@erxos,ready}],[noconnection,noconnection],gone,' \
