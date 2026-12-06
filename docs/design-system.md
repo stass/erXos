@@ -799,10 +799,10 @@ every installed app present, is the packaging design's
     the sessions its logins start, and the `web` service's
     server and the console's root session for `web_line`. A facet the system domain
     serves or holds travels on a system connection and joins no pair. A
-    template's sessions are counted as its fullest one. The build
-    derives each limits record's `connections`, which no source states,
-    for every domain and template that takes it: the connections naming
-    it and, if it has any, one more,
+    template's sessions are counted as its fullest one. That count is
+    the floor of each limits record's `connections`, for every domain
+    and template that takes it: the connections naming it and, if it has
+    any, one more,
     for **one predecessor at a time**: a domain that ends leaves its
     connections closing until each survivor answers `connection_down`,
     and its successor, a configured domain's restart, a session's next
@@ -811,9 +811,12 @@ every installed app present, is the packaging design's
     one survivor, or a survivor that never answers, refuses an
     introduction at the survivor's quota, which fails that grant for its
     pair and is logged; the survivor's own quota bounds what it keeps
-    (A3). What domains ask at run time, a creation,
-    `erx_domain:introduce/2` or a carrier's request, the check does not
-    count. The build derives `max_connections`,
+    (A3). A record that states no `connections` takes the floor, and
+    one that states less is refused
+    ([design-grants.md](design-grants.md#what-reads-the-relation)); a
+    quota above the floor is room for what domains ask at run time, a
+    creation, `erx_domain:introduce/2` or a carrier's request, which the
+    check does not count. The build derives `max_connections`,
     which no source states: a system connection and the whole
     `connections` quota of each domain the manifest can run at once, a
     configured domain at its record's, each place of a principal's
@@ -825,9 +828,9 @@ every installed app present, is the packaging design's
     refusal is one domain's quota's. A requested domain chooses its own
     `connections` within `max_connections`, so its rows past its place's
     count are refused at connect with `ERX_ELIMIT`. Seeded
-    violations: a count that leaves out one pair, which derives a quota
-    that pair fills; a check that counts a session template
-    once, which derives a server quota a template's second session
+    violations: a count that leaves out one pair, which admits a domain
+    whose quota that pair fills; a check that counts a session template
+    once, which admits a server whose quota a template's second session
     fills; image packages not counted once more; and a count without the
     predecessor's one more.
 

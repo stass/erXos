@@ -764,7 +764,7 @@ pixel areas fall short.
 | The manifest does not state | The build derives it from |
 | --- | --- |
 | `root_memory` | the system's sum and the least size of `users` ([Memory](#memory)) |
-| `max_domains`, `max_connections` and each server's connections | the domains, the templates' quotas, `max`, and each grant's grantee and server |
+| `max_domains`, `max_connections`, and the floor and default of each server's connections ([design-grants.md](design-grants.md#what-reads-the-relation)) | the domains, the templates' quotas, `max`, and each grant's grantee and server |
 | the display domain's outer budget | the pixel areas and lanes property 18 sums |
 | a grant's quantities | its interface's, unless the line states another ([design-grants.md](design-grants.md#limits)) |
 | a session template's argument line | the template's recipe, as the app template's is derived |

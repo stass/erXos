@@ -2413,8 +2413,7 @@ the system domain's for a system facet, which policy caps and sizes for the
 domains it serves ([design-scheduler.md](design-scheduler.md#service-work)).
 A grant names `max_request`, the largest decoded request the facet takes,
 past which the funnel drops a request before it is queued; its limit of
-requests in flight; the facet's heap limit where its interface takes
-one; the grantee's **share** of reductions per period, which the
+requests in flight; the facet's heap limit; the grantee's **share** of reductions per period, which the
 scheduler's admission of facets
 ([design-scheduler.md](design-scheduler.md#service-work)) brings to the
 grant and no manifest line states

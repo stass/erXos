@@ -204,7 +204,13 @@ the six, `reductions` and `period_ns` bind no grant
 (`erlang/apps/erx_files/src/erx_fs_grants.erl:39-40`), and on `files-p3`
 no quantity binds a tree grant
 (`files-p3:erlang/apps/erx_files/src/erx_fs_grants.erl:35-38`;
-`docs/design-file-requests.md` on master, "Admission"). Each limits
+`docs/design-file-requests.md` on master, "Admission"). Of message
+grants, `max_heap_size` binds only where a process the grant starts
+runs under it: the drive proxy (`erx_blk_drive_proxy.erl:50-53`), the
+SDIO proxy (`erx_sdio_proxy.erl:51-54`) and the Ethernet link process
+(`erx_net_ether.erl:64-65`); `erx_facet` runs under none, a residual
+its module states (`erx_facet.erl:95-98`) and
+[todo-domains.md](todo-domains.md) records. Each limits
 record's `connections` quota is written by hand and checked against the
 pairs the build counts, at each template's instances and one more for a
 predecessor still closing (`manifest.rb:3543-3600`), although
@@ -604,9 +610,12 @@ admission of `docs/design-file-requests.md` (on master, "Admission")
 bounds its clients by the owner's `file_records` and their own
 reservations, with that design's frame, record, open and lock bounds
 kept. A message interface takes `max_request` and `in_flight`, which its
-facet enforces, and `queue`, defaulting to the machine's
-`system_queue`; `drive` and `sdio` also take `max_heap_size`, which
-their proxies bind. `reductions` and `period_ns` are deleted (decision
+facet enforces; `max_heap_size`, the heap its facet runs under, which
+the system domain's reservation sums for each facet
+([design-domains.md](design-domains.md#facets), "Memory") and which
+the drive and SDIO proxies and the Ethernet link process bind for the
+processes they start; and `queue`, defaulting to the machine's
+`system_queue`. `reductions` and `period_ns` are deleted (decision
 D4): they return with the scheduler's admission of facets that would
 read them.
 
@@ -656,8 +665,11 @@ operation, the system domain's in the facets answer.
   [design-app-model.md](design-app-model.md#the-offer-to-apps) counts
   it, and a person's template at its principal's domains quota; its
   quota is that count and one more for a predecessor still closing
-  (`manifest.rb:3554-3561`). The build derives each quota; no limits
-  record states it.
+  (`manifest.rb:3554-3561`). That count is each quota's floor, not its
+  value: a limits record that states no `connections` takes the floor,
+  and one that states a quota below it is refused; a quota above it is
+  the room for what domains ask at run time (a creation,
+  `erx_domain:introduce/2`, a carrier's request), which no line counts.
 * **The app template's rows:** the `offer apps` lines; the boot view
   checks that the template holds no other row.
 
@@ -883,10 +895,10 @@ net]` mints exactly four grants (its package, `data` own, `net` and
 | Grantee kinds | 3 packed, 6 derived kinds | 4 parties, 2 flat classes, one precedence rule |
 | Rights | 3 enums, `operations`, `files_tree`, `SourceGrants.read_only` | one set of names per interface with a default, a service ceiling, three roles that fix each root, one write-and-exec rule |
 | Parameters | per facet row, checked per interface | the same, on the line |
-| Per-grant quantities | 6, two binding nothing, five binding nothing on trees | 0 for trees, 2 or 3 for messages |
+| Per-grant quantities | 6, two binding nothing, five binding nothing on trees | 0 for trees, 3 for messages |
 | Name tables | 11 hex constants, `erx_ns:place/1`, `packages_place/0` | the service row's `mount`; the server's own tree names; admission's two package trees |
 | Records | one per rowed grant; system-domain trees not re-granted; the server named by domain alone | one per grant, one lifecycle; the server named by its owner |
-| Connection quotas | written by hand, checked | derived by the same count |
+| Connection quotas | written by hand, checked against the count | the count is the floor: taken where a record states none, checked where one states more |
 
 ### Places one new grant touches
 
@@ -903,7 +915,8 @@ net]` mints exactly four grants (its package, `data` own, `net` and
   apps fields and the C check of them in step.
 * Write a property-19 clause and its seeded violation for each derived
   holder rule.
-* Raise two `connections` quotas for each new pair.
+* Raise two `connections` quotas for each new pair, where neither
+  states room beyond the count.
 * Restate the files interface's quantities on every files row.
 * Keep `erx_ns:place/1` in step with the services sessions mount.
 
@@ -925,7 +938,8 @@ These look like wins and are not:
 * Admission and `erx_ns` name `packages` and `system` as the two trees a
   package lies in.
 * The connection count of property 20 is the same computation; it
-  derives where it checked.
+  fills a quota where none is stated and checks a stated one, as it
+  does today.
 
 ### Obligations added
 
@@ -973,7 +987,7 @@ property this design restates.
 | `erx_app_admit_test`: package source | an image package plans a `system` grant and an installed one a `packages` grant; a record naming a file does not change the grant's root | the plan taking the place from the record's names |
 | `manifest_domains_test`: quantities | a `files` line stating `in_flight` refused; a `net` line stating its default refused | the tree-interface rule removed |
 | `abi_schema_test` | an interface whose default rights lie outside its declared rights is refused | the reader's subset check removed |
-| `manifest_check_test`: connections | each board's derived quotas equal property 20's count, with `max` app instances, each image package once more and one predecessor | image packages not counted once more |
+| `manifest_check_test`: connections | a limits record stating no `connections` takes property 20's count, with `max` app instances, each image package once more and one predecessor; one stating more keeps it; one stating less is refused | image packages not counted once more; the floor dropped: the record stating less packs |
 | step 4's comparison | each board's expanded relation, normalized as (grantee, service, rights, root, parameters) sets, equals the parent commit's | a swapped grantee |
 | `erx_ns_test`: mounts | a session holding `bt_state` mounts it at the row's path; `~` gives `/root` for root | `place/1` by name restored: a renamed mount fails |
 | `erx_domain_test`: local restart | a system-domain tree service's supervisor ends; its grants go `idle`, the scoped reader no longer covers it, and they are installed again under the successor; the old owner's delayed completion is ignored | the re-mint skipped; the tag check removed: the late completion installs under the ended owner; the owner's end leaving records `installed`: coverage stays |
@@ -1032,8 +1046,9 @@ manifest's reader with its seeds regenerated.
    * **c. Confinement (D6).** `parts`, `confined`, `trusted` per build
      kind; `files_tree`, the data exception and the hex constants go.
      Tests: untrusted, own.
-7. **Derived connections.** `connections` leaves the limits records;
-   the count runs over every line, at instances and predecessors.
+7. **Derived connections.** A limits record's `connections` becomes
+   optional, the count its floor and default; the count runs over every
+   line, at instances and predecessors.
    Tests: connections.
 8. **Operations are rights.** `operations` becomes the rights of a
    message interface, and a configured server's facet filters them as

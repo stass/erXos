@@ -433,7 +433,7 @@ branch with its tests and seeded faults.
 | 4. Lines in the service row | the `facet` record and its `name` label go; the reader ties each verb to its grantee kind and refuses a grantee named twice; each board's expanded relation equals its parent commit's |
 | 5. Classes and named holders | `users`, precedence and `mount`; `WELL_KNOWN` and the derived grantee kinds go, `wifi_etc`'s administrators named in lines; `erx_ns:place/1` goes |
 | 6. Apps | `offer` and the `apps` class, the apps row's `services` and `gatt` gone; each app's grant rooted at its own package file; `parts`, `confined` and `trusted` per build kind |
-| 7. Derived connections | each limits record's `connections` derived over every line |
+| 7. Derived connections | the connection count over every line is each limits record's floor and default; a stated quota above it stays |
 | 8. Operations are rights | a configured server's facet filters operations as the system domain's does |
 
 ## M0: The tree, the toolchain and the oracle

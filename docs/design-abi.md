@@ -2117,7 +2117,7 @@ CARDINALITY BOUND checked_by HELPER`.
 * A `quantity KEY VALUE` line gives one of the quantities a grant of
   the interface takes, positive and at most once each: a message
   interface's `max_request` and `in_flight`, which its facet enforces,
-  and `max_heap_size` where a proxy binds it (`drive`, `sdio`); a tree
+  and `max_heap_size`, the heap its facet runs under; a tree
   interface served through `erx_fs` takes none, since the file-request
   admission bounds its clients
   ([design-grants.md](design-grants.md#limits)). It is the default for
