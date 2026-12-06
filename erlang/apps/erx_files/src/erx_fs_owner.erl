@@ -309,6 +309,7 @@ record(Domain, From, Term, #owner{refused = Refused} = Owner) ->
             Key = key(Tag),
             #domain{rows = Rows} = domain(Domain, Owner),
             case Rows of
+                %% erx-seed: fs-owner-held-entry
                 #{Key := _} ->
                     {[{send_once, From, Tag, {error, eagain}}], Owner#owner{refused = Refused + 1}};
                 #{} ->
@@ -549,6 +550,7 @@ start({open, N, _}, _Domain, D, _Owner) ->
 %% A grant row by its number, among the rows of the sending domain only.
 grant_of(No, Domain, #owner{grants = Grants}) ->
     case Grants of
+        %% erx-seed: fs-owner-grant-domain
         #{No := #grant{domain = Domain} = Grant} -> Grant;
         #{} -> refuse(eacces)
     end.
@@ -951,14 +953,19 @@ callback(Module, Callback, Arguments, Absent, Fs) ->
         false when Absent =/= none ->
             {Absent, Fs};
         _ ->
-            case Fs of
-                {ok, Handle} ->
-                    {apply(Module, Callback, Arguments ++ [Handle]), Fs};
-                {own, Tree} ->
-                    {Answer, Tree1} = apply(Module, Callback, Arguments ++ [Tree]),
-                    {Answer, {own, Tree1}}
+            try applied(Module, Callback, Arguments, Fs)
+            catch
+                Class:_ when Class =/= exit -> {{error, eio}, Fs}
             end
     end.
+
+%% A callback's crash fails the record it serves, eio, and leaves its tree as it
+%% was; an exit ends the owner, as a tree that ends its owner means it to.
+applied(Module, Callback, Arguments, {ok, Handle} = Fs) ->
+    {apply(Module, Callback, Arguments ++ [Handle]), Fs};
+applied(Module, Callback, Arguments, {own, Tree}) ->
+    {Answer, Tree1} = apply(Module, Callback, Arguments ++ [Tree]),
+    {Answer, {own, Tree1}}.
 
 loose(Node, #step{grant = #grant{loose = Loose} = Grant} = Step) ->
     Step#step{grant = Grant#grant{loose = [Node | Loose]}}.

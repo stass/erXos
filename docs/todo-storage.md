@@ -477,6 +477,16 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   and `public_key`, `ssl`, `ssh` and `inets` hold 8.8 MB. Each is decided by the measurement in
   [docs/todo-performance.md](todo-performance.md) ("every release in the boot image"). The packer
   bounds a file by the partition (192 MiB), so this size packs.
+* [Medium] files, a pending root's tree (`erx_fs.erl`, `admit/2`): at the outcome the owner makes each pending
+  row's grant and ignores the tree the root names, so an outcome whose root names another tree than the pending
+  one is served; the 9P grant refused it. Compare it with the pending tree for a row with no subtree, with the
+  case `erx_fs_tests:a_refused_pending_root_ends_the_grant_test_` given back its `{name, <<"other">>}` variant.
+* [Low] files, a keeper that is the owner (`erx_fs_owner.erl`, `io/4`): a tree that answers `{wait, Owner, _}`
+  naming the owner itself makes the owner monitor itself and wait for an answer that never comes; the 9P grant
+  answered it `eio`. Answer such a wait `eio` in the core, with a case.
+* [High] files, `erx_fs_mint_tests` still speak 9P (`test/erlang/erx_fs_mint_tests.erl`): its exchange cases send
+  `erx_9p` frames to a minted grant, which the owner no longer answers, so `test/host/erx_fs_test.rb`'s
+  `test_the_cases_pass` and the mint's seeded faults fail until they send file records.
 * [Medium] files, the lock table (`erlang/apps/erx_files/src/erx_fs_grant.erl`): `erx_fs_locks`, the tree's lock
   table and the keeper of blocking locks (design-files.md, "Locks", "Waiting requests"), does not exist yet (the grant
   serves no lock, `erx_fs_grant.erl:591`); when it is built, `erx_fs_grants` supervises it and its grants' supervisor
@@ -791,12 +801,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   rescans them. A program's kept path call's process drops what arrives between
   its calls (`erx_file_description`), but not during one. Bound what a caller keeps from a server (a deadline, or dropping what
   arrives at the alias that is not its reply) with a test of a flooding server.
-* [Medium] erx_fs grant fuzz (`test/erlang/erx_fs_grant_fuzz.erl`): every sequence
-  runs a grant for its own domain, and the model's "a reply goes only to the client's
-  domain" is stated by node, so the funnel's path for another domain's client
-  (`decode/2`'s envelope clause, `of_client/2` by id) has only the unit cases of
-  `erx_fs_tests.erl`. Run part of the sequences with an integer client, its frames in
-  its envelope and its names built with that creation.
 * [Low] erx_fs grant client (`erx_fs_grant:new/1`): a grant whose `client` is the
   server's own domain id, not `own`, drops every frame, since its own domain's frames
   arrive bare; nothing refuses that option. Refuse it, or take it as `own`, in

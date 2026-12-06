@@ -2489,9 +2489,9 @@ and how it runs:
   decoders and the walk bounded by the geometry ([Security](#security));
   `tools/fuzz/erx_f2fs.rb` runs at its full budget with every seeded
   fault of [Reading the medium](#reading-the-medium).
-* **Requests** reach only Erlang, through the grant processes of
-  `erx_fs`, whose decoding the 9P codec's and the grant's fuzz targets
-  cover (`tools/fuzz/erx_9p.rb`, `erx_fs_grant.rb`), and sequences of
+* **Requests** reach only Erlang, through the owner process of
+  `erx_fs`, whose decoding the record grammar's and the owner core's fuzz
+  targets cover (`tools/fuzz/erx_file_grammar.rb`, `erx_fs_owner.rb`), and sequences of
   operations are the workloads of
   [Testing on the host](#testing-on-the-host), checked against the
   reference model. No request reaches memory a defect could corrupt.
