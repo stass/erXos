@@ -313,5 +313,10 @@ protocol erx_file
   record remove
     field open open
     changes names
+  record rename_open
+    field open open
+    field to place
+    field to_name name
+    changes names
   record cancel
     cancels

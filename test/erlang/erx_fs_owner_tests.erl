@@ -150,6 +150,28 @@ remove_checks_its_walked_name_test() ->
     {Io, O7} = open(1, {grant, 11, [<<"top">>]}, read, O6),
     ?assertEqual({error, ebadf}, reply(1, r(remove, [Io]), O7)).
 
+%% A rename_open checks the walked name as a remove does, then moves the node
+%% and keeps the open, which records its new name: a remove after it removes
+%% the file under that name. A file renamed away and another made in its place
+%% is not moved; an ordinary open is ebadf and the grant's root exdev.
+rename_open_checks_and_records_its_walked_name_test() ->
+    {Fs, _, O0} = new([{11, 1, rw, []}]),
+    {Path, O1} = open(1, {grant, 11, [<<"a">>, <<"f">>]}, none, O0),
+    {ok, O2} = call(1, r(rename_open, [Path, {grant, 11, [<<"a">>]}, <<"g">>]), O1),
+    ?assertEqual(none, ?TREE:ino(Fs, [<<"a">>, <<"f">>])),
+    {ok, O3} = call(1, r(remove, [Path]), O2),
+    ?assertEqual(none, ?TREE:ino(Fs, [<<"a">>, <<"g">>])),
+    {Moved, O4} = open(1, {grant, 11, [<<"top">>]}, none, O3),
+    {ok, O5} = call(1, r(rename, [{grant, 11, []}, <<"top">>, {grant, 11, []}, <<"was">>]), O4),
+    {_, O6} = open(1, {grant, 11, [<<"top">>]}, write, [create], O5),
+    ?assertEqual({error, enoent}, reply(1, r(rename_open, [Moved, {grant, 11, [<<"a">>]}, <<"k">>]), O6)),
+    ?assertEqual(none, ?TREE:ino(Fs, [<<"a">>, <<"k">>])),
+    ?assertMatch({ok, _}, ?TREE:ino(Fs, [<<"top">>])),
+    {Io, O7} = open(1, {grant, 11, [<<"was">>]}, read, O6),
+    ?assertEqual({error, ebadf}, reply(1, r(rename_open, [Io, {grant, 11, []}, <<"k">>]), O7)),
+    {Root, O8} = open(1, {grant, 11, []}, none, O7),
+    ?assertEqual({error, exdev}, reply(1, r(rename_open, [Root, {grant, 11, []}, <<"k">>]), O8)).
+
 %% A place names a directory for the records that change names in one: an open
 %% on a directory renames within it, as renameat does, and one on a file, or a
 %% file reached by names, is enotdir before the tree sees it; so is a readdir

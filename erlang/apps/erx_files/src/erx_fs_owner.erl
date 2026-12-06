@@ -103,7 +103,8 @@ then goes to no one. `eio` answers a held record only at its keeper's end.
 A place that names a directory is
 one: a rename or a mkdir through an open is the open's directory's, as `renameat`
 is. A `remove` from an open with no access checks first that the name it was
-walked by still names its node (`still_named/4`).
+walked by still names its node (`still_named/4`), and so does a
+`rename_open`, which then records the open's new name.
 """.
 
 -export([new/2, shared/2, tree_message/2, grant/5, effective_rights/2, revoke/2, domain_down/2, record/4, local_record/3, refuse_local/3,
@@ -589,6 +590,13 @@ writable(Record, Rights) ->
 %% What a record runs on: an open of its domain, or its places, each where
 %% its walk starts, all through one grant (a rename or a link across grants
 %% is across trees as the client sees them, exdev).
+subject({rename_open, _, N, To, _}, Domain, D, Owner) ->
+    %% An open, and the place its node moves to, both through its grant.
+    #open{grant = No} = Open = open_of(N, D),
+    case start(To, Domain, D, Owner) of
+        {No, At} -> {No, {open, N, Open, {to, At, element(3, To)}}};
+        _ -> refuse(exdev)
+    end;
 subject(Record, Domain, D, Owner) ->
     case places(Record) of
         none ->
@@ -652,6 +660,9 @@ admit({fsync, _, _, _}, {open, _, Open}, _) -> access(Open, [read, write, rdwr])
 admit({remove, _, _}, {open, _, #open{how = {path, {_, _}, _}}}, _) -> ok;
 admit({remove, _, _}, {open, _, #open{how = {path, none, _}}}, _) -> refuse(ebusy);
 admit({remove, _, _}, {open, _, _}, _) -> refuse(ebadf);
+admit({rename_open, _, _, _, _}, {open, _, #open{how = {path, {_, _}, _}}, _}, _) -> ok;
+admit({rename_open, _, _, _, _}, {open, _, #open{how = {path, none, _}}, _}, _) -> refuse(exdev);
+admit({rename_open, _, _, _, _}, {open, _, _, _}, _) -> refuse(ebadf);
 admit(_, _, _) -> ok.
 
 
@@ -699,6 +710,20 @@ run({remove, _, _}, {open, N, #open{node = Node, qid = Qid, how = {path, {Dir, N
                 {Other, Step2} ->
                     {{reply, failed(Other)}, Step2}
             end;
+        {Error, Step1} ->
+            {{reply, Error}, Step1}
+    end;
+run({rename_open, _, _, _, ToName}, {open, N, #open{qid = Qid, how = {path, {Dir, Name}, _}} = Open, {to, ToStart, ToNames}},
+    Step) ->
+    case still_named(Dir, Name, Qid, Step) of
+        {ok, Step1} ->
+            on_dir(to, ToStart, ToNames, Step1,
+                   fun(ToDir, _, S) ->
+                           case change(rename, [Dir, Name, ToDir, ToName], S) of
+                               {{reply, ok}, S1} -> {{reply, ok}, renamed(N, Open, {ToDir, ToName}, S1)};
+                               Failed -> Failed
+                           end
+                   end);
         {Error, Step1} ->
             {{reply, Error}, Step1}
     end;
@@ -917,6 +942,14 @@ end_open(N, #open{how = How, opener = Opener} = Open,
         {path, _, none} -> {ok, Step1};
         {path, _, Hold} -> reply_value(fun done/1, tree(clunk, [Hold], Step1))
     end.
+
+%% An open with no access whose node moved to Entry records it, so its next
+%% remove or rename acts on the new name; the directory it named is loose.
+renamed(N, #open{how = {path, _, Hold}} = Open, Entry, #step{grant = Grant, domain = #domain{opens = Opens} = D} = Step) ->
+    Moved = Open#open{how = {path, Entry, Hold}},
+    Named = name(names(Moved), 1, name(names(Open), -1, Grant#grant.named)),
+    Step#step{grant = Grant#grant{named = Named, loose = names(Open) ++ Grant#grant.loose},
+              domain = D#domain{opens = Opens#{N := Moved}}}.
 
 %% The count of open opens each process of the own domain made; another
 %% domain's opens name no opener.
