@@ -1098,6 +1098,22 @@ A program that times a lock out with `alarm` therefore installs its
 handler with `sigaction` and without `SA_RESTART`, as on FreeBSD; musl's
 `signal` sets `SA_RESTART` (`musl/src/signal/signal.c`).
 
+**An `exec` cancels a waiting lock** by the same path. Its quiesce
+waits for every closed region under way to end
+([design-programs.md](design-programs.md#exec), step 2), and a lock's
+wait would end only at a grant that may never come. So at the
+quiesce's start `liberx` bumps each other worker's wake word and wakes
+it, as a raiser of a signal does, and a worker whose closed wait is a
+lock on a wait entry sends its `cancel` as at a caught signal. At the
+`EINTR` its region ends, and it waits at the region's entry in an open
+wait, holding nothing, as every worker that would enter a region does
+during a quiesce. If the `exec` goes ahead, the old image ends there;
+if it is refused, the worker is unparked and sends the lock again.
+FreeBSD's `execve` does the same: it single-threads the process with
+`SINGLE_BOUNDARY` (`sys/kern/kern_exec.c`), which aborts each other
+thread's interruptible sleep with `ERESTART` (`sys/kern/kern_thread.c`,
+`weed_inhib`), and a lock's sleep is one.
+
 **The reply cell.** A program's data area has, before its slots, one
 page of **reply cells**, one for each request slot. A cell holds a
 reply record and, last, a **sequence word**. A cell cannot be full and
@@ -2113,6 +2129,7 @@ fail on.
 | A grant meets a cancel (host, the core and a stand-in lock table, exhaustive over the orders of the cancel's step at the core, the cancel's arrival at the owner, the grant and the grant's reply at the core) | in every order the call answers once: `EINTR` where the cancel reached the waiting lock first, the grant otherwise; a grant that arrives while the cancel is on its way to the core or to the owner is returned as a grant and leaves the slot `kept`; the wait entry is freed once, and the core drops no reply | the call answering `EINTR` once it has sent a cancel: in the orders where the grant comes first, the call answers `EINTR` while the lock table holds the lock for it; or the lock table answering a cancel whose tag has no waiting row: a second reply for the tag reaches the core, which drops and counts it |
 | Locks end at a close (programs suite; and host, exhaustive over a `lock`, its grant and a `close` by another thread) | closing any descriptor of a locked file releases the program's locks, a `dup`'s close included, in every order | the mark set when the lock is granted: one order leaves the lock held |
 | Locks across `exec` (programs suite) | a program locks, execs with the descriptor kept, and a close in the new image releases the lock | the mark left with the old image's entry |
+| An `exec` cancels a waiting lock (programs suite) | one thread of a program waits with `F_SETLKW` on a lock another program holds, and a second thread `exec`s: the `exec` completes while the lock is still held, and the domain's wait entry is free afterwards; with an `exec` of a file that is not executable, the `exec` is refused and the first thread goes on waiting and answers the grant at the holder's unlock | no wake at the quiesce's start: the `exec` has no answer at the test's deadline; or the refused `exec` leaving the worker without its lock sent again: the first thread answers `EINTR` |
 | The image is the gate's (native suite) | a program cannot read another image's open, whatever number it sends | the image taken from a field of the record |
 | Raw calls at the gate (native suite on Fiasco) | a call with a typed item, with a wrong count of words, and a send gain nothing: the session's handle table is unchanged, the next caller is answered | the window left open at the file thread's wait: the item is mapped |
 | A narrowed program (programs suite) | a path that climbs above its entry, or lies outside its table, is not found | the resolver climbing at an entry's root |
@@ -2360,7 +2377,7 @@ None.
 | [design-files.md](design-files.md): the file protocol, fid owners, pipelined requests, operands by names, the codec, the bridge | inside the machine a request is a record ([The file record](#the-file-record)); the 9P2000.L sections describe the bridge and its codec at the edges; fids, their owners, pipelined requests and F10 go, and an open is a row; the bridge maps an edge's fids to descriptions of its core, a walked fid to an open with no access, and keeps the bounds and orders of a grant for its edge ([The bridge](#the-bridge)) |
 | [design-files.md](design-files.md#serving-the-erx_fs-behaviour): serving, who a grant is for, bounds, waiting requests, shared mappings | an owner is one process for a tree; a grant, an open and a record are rows, a grant by a number the owner never reuses, in the owner at rung 3 and in its runtime's core once records arrive over lanes, the grant rows written by the owner alone; F1 and F4 are stated on rows; a keeper is the owner answering later; a lock that must wait is held on one of its client domain's wait entries, at most `file_records` for each client domain, in place of a grant's 64 held requests, and past them a lock that must wait answers `enolck` ([Admission](#admission)); `MAP_SHARED` of a file that can change answers `ENODEV`, and the mapper, its object, its write-back and the session's table of open files go, with F7 and F8 restated ([Mapped files](#mapped-files)) |
 | [design-files.md](design-files.md#erlang-clients-prim_file-and-erx_file_remote), [design-files.md](design-files.md#native-clients-liberxs-file-client), [design-files.md](design-files.md#resolving-a-path) | both clients are callers of the runtime's core; a namespace entry names an owner's pid and a grant's number; the resolver is the core's |
-| [design-programs.md](design-programs.md): the handler, the channel, the program protocol, descriptors and files, file objects, performance | the handler has no part in a file call; the `file` and `local` cases leave the channel; a description is a row of the core; `MAP_SHARED` of a file that can change answers `ENODEV`, no shared mapping of a file is made with `WRITE`, and the mapper, the mapping open and the mapping quota go, with P14 restated; "Interrupted calls" gains a blocking lock, `F_SETLKW` and `lockf`'s `F_LOCK`: `EINTR` after a handler without `SA_RESTART`, restarted after one with it, its wait woken as every wait is and its cancel sent by the waiting thread ([Waiting](#waiting)) |
+| [design-programs.md](design-programs.md): the handler, the channel, the program protocol, descriptors and files, file objects, performance | the handler has no part in a file call; the `file` and `local` cases leave the channel; a description is a row of the core; `MAP_SHARED` of a file that can change answers `ENODEV`, no shared mapping of a file is made with `WRITE`, and the mapper, the mapping open and the mapping quota go, with P14 restated; "Interrupted calls" gains a blocking lock, `F_SETLKW` and `lockf`'s `F_LOCK`: `EINTR` after a handler without `SA_RESTART`, restarted after one with it, its wait woken as every wait is and its cancel sent by the waiting thread; an `exec`'s quiesce wakes every other worker at its start, so a lock's wait is cancelled and the worker waits at the region's entry ([Waiting](#waiting)) |
 | [design-tmp.md](design-tmp.md) | the tree is the core's; `erx_ramfs` is the owner process for a grant on it and calls the core; the grant's heap bound, T1 and T6 go |
 | [design-f2fs.md](design-f2fs.md#the-interface), [design-f2fs.md](design-f2fs.md#one-process-owns-a-volume) | the volume is its tree's owner and serves records, and fills its runtime's core and reports each change to it; `erx_f2fs`'s callback module and its call for each callback go |
 | [design-storage.md](design-storage.md#the-metadata-cache), [design-drives.md](design-drives.md) | the data share, stated there with this design; the FAT volume as an owner |
@@ -2415,6 +2432,14 @@ its place.
   `3653c598b6c755b9729fd393e499c6a130ec79462bb905449d484951e4b4b122`),
   whose `lf_setlock` sleeps with `PCATCH`; both kept in
   `~/erxos-ref/sources/freebsd-15.1.0-lockf/`.
+* FreeBSD 15.1.0, tag `release/15.1.0` of `freebsd-src`:
+  `sys/kern/kern_exec.c` (SHA-256
+  `ef3a72ae76a0872127f54645d5678f6ef3666f3825fc8dfa6d2b1c69dd326832`),
+  whose `execve` single-threads with `SINGLE_BOUNDARY`, and
+  `sys/kern/kern_thread.c` (SHA-256
+  `cfa3931afd15561c3b100c77673be823443e2d7ad7830a70cd1bcedfd7eb7c39`),
+  whose `weed_inhib` aborts an interruptible sleep with `ERESTART`;
+  both kept in `~/erxos-ref/sources/freebsd-15.1.0-exec-single/`.
 * FreeBSD, `lib/libc/stdio/makebuf.c` at commit
   `95719d8a895bf8170851e9844d9b4092b1d2b6fe` of `freebsd-src`,
   SHA-256

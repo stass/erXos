@@ -235,6 +235,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   with a small one drops the reply and the listing waits until the grant ends. Derive a
   `files_message_heap_min` from the grammar and check it in the manifest, as inspect does,
   and name the readdir reply in the frame floor's comment.
+* [Low] files, a tree's owner that stops answering while it waits on nothing, a loop in its own code, holds its client domains' shared work entries at its server for ever ([design-file-requests.md](design-file-requests.md#admission)): its supervisor has no liveness deadline on an owner, so only owners that wait on a device or a peer end at a deadline.
 * [Low] Files, a made listing's handle is not opaque (`erx_fs_node:listing/1`): the made
   trees match `{entries, _}` in their `read/4` clauses and a test took the handle apart.
   Declare it `-opaque` and give `erx_fs_node` the `read/4` answer of a listing.
