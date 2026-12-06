@@ -532,21 +532,21 @@ one(Tree, Request) ->
 %% the frame bound answers einval (posted/2). If one is refused, nothing is sent; else
 %% each request goes to an alias of its own, all at once, and the replies are answered
 %% in order.
--spec exchange({pid(), binary(), rw}, [tuple()]) -> [term()].
-exchange({Pid, _, rw}, Requests) ->
+-spec exchange({{pid(), pos_integer()}, binary(), rw}, [tuple()]) -> [term()].
+exchange({At, _, rw}, Requests) ->
     case lists:any(fun dot_walk/1, Requests) of
-        false -> sent(Pid, Requests);
+        false -> sent(At, Requests);
         true -> [{error, einval} || _ <- Requests]
     end.
 
 %% The send half of the exchange for one request, refused as exchange/2 refuses it: the
 %% request's id, whose answer reply/2 finds among the messages the caller receives.
--spec send({pid(), binary(), rw}, tuple()) -> {ok, request()} | {error, einval}.
-send({Pid, _, rw}, Request) ->
+-spec send({{pid(), pos_integer()}, binary(), rw}, tuple()) -> {ok, request()} | {error, einval}.
+send({{Owner, _No} = At, _, rw}, Request) ->
     case dot_walk(Request) of
         false ->
-            Monitor = erlang:monitor(process, Pid),
-            case posted(Pid, [addressed(Monitor, Request)]) of
+            Monitor = erlang:monitor(process, Owner),
+            case posted(At, [addressed(Monitor, Request)]) of
                 {ok, [Id]} ->
                     {ok, Id};
                 {error, einval} ->
@@ -570,9 +570,9 @@ dot_names(_) -> false.
 %% display's process has ended, a request whose reply has not arrived answers eio. The
 %% requests share one monitor of the display, so a remote display is monitored once for
 %% them.
-sent(Pid, Requests) ->
-    Monitor = erlang:monitor(process, Pid),
-    Answers = case posted(Pid, [addressed(Monitor, Request) || Request <- Requests]) of
+sent({Owner, _No} = At, Requests) ->
+    Monitor = erlang:monitor(process, Owner),
+    Answers = case posted(At, [addressed(Monitor, Request) || Request <- Requests]) of
                   {ok, Ids} -> collect(Ids, live);
                   {error, einval} -> [{error, einval} || _ <- Requests]
               end,
@@ -591,17 +591,18 @@ addressed(Monitor, Request) ->
 %% the receiving domain drops a payload past its max_frame without a reply
 %% (design-domains.md, Payload size); every domain that serves or holds a files grant
 %% takes at least files_max_frame_min (property 16 of design-system.md), so a message
-%% within it, as external_size/1 measures its encoding, passes any grant's max_frame;
+%% within it, as the owner receives it, {GrantNo, Message}, and as external_size/1
+%% measures its encoding, passes any grant's max_frame;
 %% the receiver's other limits (max_message_heap, funnel_depth, the facet's
 %% max_request) are not checked here. A display of this domain, reached without a
 %% frame, has the same bound, so the answer does not depend on where it is served. A
 %% request past the bound answers einval here, before anything is sent, instead of
 %% leaving its caller waiting for a reply that never comes.
-posted(Pid, Addressed) ->
-    case lists:any(fun({_, Message}) -> erlang:external_size(Message) > ?ERX_FILES_MAX_FRAME_MIN end,
+posted({Owner, No}, Addressed) ->
+    case lists:any(fun({_, Message}) -> erlang:external_size({No, Message}) > ?ERX_FILES_MAX_FRAME_MIN end,
                    Addressed) of
         false ->
-            {ok, [begin erlang:send(Pid, Message), Id end || {Id, Message} <- Addressed]};
+            {ok, [begin erlang:send(Owner, {No, Message}), Id end || {Id, Message} <- Addressed]};
         true ->
             [erlang:unalias(Alias) || {#request_id{alias = Alias}, _} <- Addressed],
             {error, einval}

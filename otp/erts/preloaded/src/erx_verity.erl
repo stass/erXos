@@ -19,7 +19,7 @@ returns an opaque handle that holds the pid and the layout, a record named
 for this module.
 
 `open_file/3` opens an image that lies in a file rather than a window: it
-takes a file server's grant (`erx_file_remote:grant()`), a fid on it open
+takes a file server's grant (`erx_file_remote:p9_grant()`), a fid on it open
 for reading, and the layout, which it checks as `open/2` does against the
 file's length, which a `getattr` gives. The image's blocks are then the
 file's 4 KiB blocks, read by positioned reads on the fid. It is the EROFS
@@ -199,13 +199,13 @@ opened(_, _, _) ->
 
 -doc """
 Opens the image the file `Fid` holds under `Layout`, a fid open for reading
-on the grant `Grant` (`erx_file_remote:grant()`): the EROFS file mount's,
+on the grant `Grant` (`erx_file_remote:p9_grant()`): the EROFS file mount's,
 which `erx_ns`'s process walked and owns. The file's length, by a
 `getattr`, bounds the layout as a window's does, and every block is checked.
 `{error, eio}` when the server does not say the
 length or the layout does not fit the file.
 """.
--spec open_file(erx_file_remote:grant(), non_neg_integer(), erx_verity_tree:layout()) ->
+-spec open_file(erx_file_remote:p9_grant(), non_neg_integer(), erx_verity_tree:layout()) ->
           {ok, image()} | {error, eio}.
 open_file({{Owner, No}, _, _} = Grant, Fid, Layout) when is_pid(Owner), is_integer(No), is_integer(Fid), is_map(Layout) ->
     case erx_file_remote:exchange(Grant, [{getattr, Fid, ?ERX_P9_GETATTR_MASK_SIZE}]) of

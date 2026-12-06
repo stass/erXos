@@ -287,12 +287,14 @@ message() ->
     pick([{bare, Reply}, {enveloped, pick([1, 5, 9]), Reply}, {other_alias, Reply},
           {enveloped_other_alias, Reply}, {twice, Reply}, other_shape, junk]).
 
+%% A grant row of its own, {Owner, 1}: the server plays the owner, and each request
+%% reaches it as {1, Frame}.
 exchange_server(Plans) ->
-    spawn(fun() ->
-                  Aliases = [receive {erx_9p, Alias, _, _} -> Alias end || _ <- Plans],
+    {spawn(fun() ->
+                  Aliases = [receive {1, {erx_9p, Alias, _, _}} -> Alias end || _ <- Plans],
                   [[Alias ! term(Message, Alias) || Message <- Plan]
                    || {Alias, Plan} <- lists:zip(Aliases, Plans)]
-          end).
+          end), 1}.
 
 term({bare, Reply}, Alias) -> {erx_9p, Alias, Reply};
 term({enveloped, D, Reply}, Alias) -> {erx_origin, D, {erx_9p, Alias, Reply}};

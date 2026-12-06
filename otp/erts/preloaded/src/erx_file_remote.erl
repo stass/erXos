@@ -83,6 +83,7 @@
 -include("generated/erx_abi.hrl").
 
 -type grant() :: {Owner :: pid(), No :: pos_integer(), Rights :: erx_abi_enums:files_rights()}.
+-export_type([p9_grant/0]).
 %% The 9P2000.L grant of the EROFS file mount: where it is, its tree's owner and its
 %% number among the owner's rows, with its tree and its rights.
 -type p9_grant() :: {{pid(), pos_integer()}, Tree :: binary(), Rights :: erx_abi_enums:files_rights()}.
