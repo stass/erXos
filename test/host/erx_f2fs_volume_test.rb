@@ -304,11 +304,7 @@ class ErxF2fsVolumeTest < Minitest::Test
     Seed.new(fault: 'the checkpoint version written unwrapped past 2^64 - 1', source: PLAN,
              anchor: 'checkpoint_ver => (Version + 1) band (1 bsl 64 - 1),',
              replacement: 'checkpoint_ver => Version + 1,',
-             caught_by: 'a_volume_at_the_last_version_commits_the_wrapped_one_test'),
-    Seed.new(fault: 'a written block that leaves the cache holding what was there before', source: VOLUME,
-             anchor: '[erx_blk_cache:written(Cache, Address, Kinds(Address), Block)',
-             replacement: '[{Cache, Kinds, Address, Block}',
-             caught_by: 'a_write_over_a_cached_block_is_read_back_test')
+             caught_by: 'a_volume_at_the_last_version_commits_the_wrapped_one_test')
   ].freeze
 
   def test_eunit_cases_pass

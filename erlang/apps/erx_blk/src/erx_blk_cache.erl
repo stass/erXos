@@ -36,8 +36,8 @@ once passes through probation and leaves the protected ones in place.
 The charge is the bytes of the blocks held, each copied out of the run
 it arrived in, plus the memory of both tables as ETS reports it, in
 words times the word size. Each entry also carries its weight, its
-block's bytes and the growth of the entries table's memory its
-insertion and its forms made, so the segments divide the charge rather
+block's bytes and the growth of both tables' memory its insertion
+and its forms made, so the segments divide the charge rather
 than the blocks alone: the data share bounds the weight of the data
 segments, and the metadata share the rest of the charge, and trim/1
 evicts until each is within its share. The tables are private to the
@@ -220,10 +220,11 @@ enter(#cache{entries = Entries, order = Order} = Cache, Address, Own, Segment, F
     remove(Cache, Address),
     Place = place(Segment),
     Before = ets:info(Entries, memory),
+    OrderBefore = ets:info(Order, memory),
     ets:insert(Entries, #entry{address = Address, bytes = Own, place = Place, forms = Forms, weight = 0}),
-    Weight = byte_size(Own) + table_growth(Entries, Before),
-    ets:update_element(Entries, Address, {#entry.weight, Weight}),
     ets:insert(Order, {Place, Address}),
+    Weight = byte_size(Own) + table_growth(Entries, Before) + table_growth(Order, OrderBefore),
+    ets:update_element(Entries, Address, {#entry.weight, Weight}),
     count(Cache, Segment, byte_size(Own), Weight),
     ok.
 
