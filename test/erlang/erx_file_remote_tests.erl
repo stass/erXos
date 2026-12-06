@@ -35,17 +35,18 @@ owner(Route) ->
                         {{ok, _, _}, O} = erx_fs_owner:grant(?GRANT, Domain, {ok, {element(1, Fs), Root}}, rw,
                                                      erx_fs_owner:new(?TREE, self())),
                         Me ! {ready, self()},
-                        serve(Route, O, #{records => 0, replies => 0}, #{})
+                        serve(Route, Fs, O, #{records => 0, replies => 0}, #{})
                 end),
     receive {ready, Pid} -> ok end,
     Route =:= remote andalso persistent_term:put({erx_dist, Pid}, ?REMOTE),
     {Pid, ?GRANT, rw}.
 
-serve(Route, O, Counts, Monitors) ->
+serve(Route, Fs, O, Counts, Monitors) ->
     receive
         {counts, From} ->
-            From ! {counts, Counts#{opens => maps:get(opens, erx_fs_owner:info(O))}},
-            serve(Route, O, Counts, Monitors);
+            From ! {counts, Counts#{opens => maps:get(opens, erx_fs_owner:info(O)),
+                                    walks => ?TREE:calls(Fs, walk), getattrs => ?TREE:calls(Fs, getattr)}},
+            serve(Route, Fs, O, Counts, Monitors);
         ?ERX_FILE_MSG_RECORD(From, Record) ->
             {Effects, O1} = case Route of
                                 own -> erx_fs_owner:local_record(From, Record, O);
@@ -54,10 +55,10 @@ serve(Route, O, Counts, Monitors) ->
             Counts1 = Counts#{records := maps:get(records, Counts) + 1},
             {O2, Counts2, Monitors1} = lists:foldl(fun(E, Acc) -> effect(Route, E, Acc) end,
                                                    {O1, Counts1, Monitors}, Effects),
-            serve(Route, O2, Counts2, Monitors1);
+            serve(Route, Fs, O2, Counts2, Monitors1);
         {'DOWN', _, process, Caller, _} ->
             {_Flushes, O1} = erx_fs_owner:caller_down(Caller, O),
-            serve(Route, O1, Counts, maps:remove(Caller, Monitors))
+            serve(Route, Fs, O1, Counts, maps:remove(Caller, Monitors))
     end.
 
 effect(Route, {send, Domain, Replies}, {O, Counts, Monitors}) ->
@@ -108,6 +109,31 @@ an_own_domain_owner_is_reached_bare_test() ->
     ?assertMatch(#{records := 1, replies := 1}, counts(Grant)),
     ?assertEqual({ok, [<<"b">>, <<"f">>]}, sorted(erx_file_remote:list_dir(Grant, {target, [<<"a">>]}))),
     ?assertMatch(#{opens := 0}, counts(Grant)).
+
+%% Design, Counting tests: an open, a program's or stock file:open/2's, is one record
+%% and one reply, and the owner walks its path once and runs no getattr: the type the
+%% eisdir check needs is the last qid of the open's reply, the grant root's for no names.
+an_open_is_one_record_and_one_walk_test() ->
+    with_sender(fun() -> [open_counts(owner(Route)) || Route <- [own, remote]] end).
+
+open_counts(Grant) ->
+    Opens = [fun() -> erx_file_remote:open_flags(Grant, {target, [<<"top">>]}, 0, none) end,
+             fun() -> erx_file_remote:open(Grant, {target, [<<"top">>]}, [read]) end],
+    [begin
+         Before = counts(Grant),
+         {ok, Fd} = Open(),
+         ?assertEqual(#{records => 1, replies => 1, walks => 1, getattrs => 0},
+                      changed(Before, counts(Grant))),
+         ok = erx_file_remote:close(Fd)
+     end || Open <- Opens],
+    Before = counts(Grant),
+    ?assertEqual({error, eisdir}, erx_file_remote:open(Grant, {target, []}, [read])),
+    ?assertMatch(#{walks := 0, getattrs := 0}, changed(Before, counts(Grant))),
+    ?assertMatch(#{opens := 0}, counts(Grant)).
+
+%% What each count rose by between two counts, opens aside.
+changed(Before, After) ->
+    maps:from_list([{Key, N - maps:get(Key, Before)} || {Key, N} <- maps:to_list(After), Key =/= opens]).
 
 %% An open file is an owner's open: read, written at its offset and closed once.
 an_open_file_is_an_owners_open_test() ->

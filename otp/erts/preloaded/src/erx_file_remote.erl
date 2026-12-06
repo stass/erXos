@@ -448,7 +448,7 @@ attr(Grant, Names, Mode) ->
 %% Open files ----------------------------------------------------------------
 
 %% Opens the file as stock's NIF opens one, with the flags for the modes, as one open
-%% record and a getattr of its place beside it. An open that writes may create the file;
+%% record. An open that writes may create the file;
 %% a link at its last name is the resolver's to follow, unless the open is exclusive,
 %% which answers eexist, as O_EXCL does. On an entry that is not rw the name is looked up
 %% as FreeBSD's vn_open looks before it refuses: eexist for an exclusive open of any name
@@ -573,8 +573,8 @@ unfollowing(Flags) when Flags band ?ERX_P9_O_EXCL =/= 0 -> eexist;
 unfollowing(Flags) when Flags band ?ERX_P9_O_NOFOLLOW =/= 0 -> emlink;
 unfollowing(_Flags) -> follow.
 
-%% The open record at Names, with a getattr of the same place sent beside it for the
-%% type checks, both in one round. A link the open stops at is the resolver's; one under
+%% The open record at Names, alone: the type the eisdir check needs is the last qid of
+%% its reply (described/3). A link the open stops at is the resolver's; one under
 %% O_NOFOLLOW answers emlink, and one at the last name of an exclusive create eexist.
 %% On an entry that is not rw an open that writes or truncates is erofs, before
 %% anything is sent: the owner serves the grant's own rights, and a read-only view of
@@ -589,10 +589,9 @@ opened(Grant, Names, #{access := Access, flags := Flags, mode := Mode} = Open) -
              end,
     Answer = at(Grant, [Names],
                 fun([Place]) ->
-                        [Attr, Opened] = records(Grant, [{getattr, ?TAG, Place},
-                                                         {open, ?TAG, Place, record_access(Access),
-                                                          Create ++ record_flags(Flags), file_mode(Mode)}]),
-                        described(Opened, Attr, Grant, Open)
+                        described(one(Grant, {open, ?TAG, Place, record_access(Access),
+                                              Create ++ record_flags(Flags), file_mode(Mode)}),
+                                  Grant, Open)
                 end),
     case {Answer, unfollowing(Flags), Create} of
         {{resume, 1, {Kinds, ok}}, Refused, _} when length(Kinds) =:= length(Names), Refused =/= follow ->
@@ -608,19 +607,28 @@ file_mode(Mode) -> Mode.
 
 %% The descriptor of a file opened, else the open's answer. Opening a directory without
 %% [directory] answers eisdir (error step 6), as stock's open answers, and the open is
-%% closed; O_DIRECTORY on anything else the owner refuses enotdir.
-described({ok, N, _}, {ok, #{mode := Mode}}, Grant, #{directory := false, type_check := true})
-  when Mode band ?ERX_P9_S_IFMT =:= ?ERX_P9_S_IFDIR ->
-    _ = one(Grant, {close, ?TAG, N}),
-    {error, eisdir};
-described({ok, N, _}, _, Grant, #{access := Access, append := Append, ahead := Ahead}) ->
+%% closed; O_DIRECTORY on anything else the owner refuses enotdir. The file opened is the
+%% last of the reply's qids, one for each name walked or the place's start for none, as
+%% the grammar holds them.
+described({ok, N, Qids}, Grant, #{directory := false, type_check := true} = Open) ->
+    case qid_kind(last(Qids)) of
+        directory ->
+            _ = one(Grant, {close, ?TAG, N}),
+            {error, eisdir};
+        _ ->
+            descriptor(N, Grant, Open)
+    end;
+described({ok, N, _}, Grant, Open) ->
+    descriptor(N, Grant, Open);
+described(Other, _, _) ->
+    Other.
+
+descriptor(N, Grant, #{access := Access, append := Append, ahead := Ahead}) ->
     Cells = atomics:new(?CELLS, [{signed, false}]),
     {ok, #file_descriptor{module = ?MODULE,
                           data = #{grant => Grant, open => N, owner => self(), cells => Cells,
                                    access => Access, append => Append, unit => ?UNIT,
-                                   ahead => Ahead, buffer => prim_buffer:new()}}};
-described(Other, _, _, _) ->
-    Other.
+                                   ahead => Ahead, buffer => prim_buffer:new()}}}.
 
 %% The open file's state, for its controlling process alone: any other process's call
 %% raises, as stock's get_fd_data/1 raises. A closed file answers einval, as stock's does.
@@ -1374,20 +1382,23 @@ closed(Grant, Opens) -> _ = records(Grant, [{close, ?TAG, N} || N <- Opens]), ok
 open_image(Grant, Names) ->
     Answer = at(Grant, [Names],
                 fun([Place]) ->
-                        [Attr, Opened] = records(Grant, [{getattr, ?TAG, Place}, {open, ?TAG, Place, read, [], 0}]),
-                        image_opened(Grant, Attr, Opened)
+                        image_opened(Grant, one(Grant, {open, ?TAG, Place, read, [], 0}))
                 end),
     case Answer of
         {resume, _, _} -> {error, eloop};
         _ -> Answer
     end.
 
-image_opened(Grant, {ok, #{mode := Mode}}, {ok, N, _}) when Mode band ?ERX_P9_S_IFMT =:= ?ERX_P9_S_IFDIR ->
-    _ = one(Grant, {close, ?TAG, N}),
-    {error, eisdir};
-image_opened(_Grant, _Attr, {ok, N, _}) ->
-    {ok, N};
-image_opened(_Grant, _Attr, Answer) ->
+%% The image's open, as described/3 reads one: a directory, its last qid's kind, is eisdir.
+image_opened(Grant, {ok, N, Qids}) ->
+    case qid_kind(last(Qids)) of
+        directory ->
+            _ = one(Grant, {close, ?TAG, N}),
+            {error, eisdir};
+        _ ->
+            {ok, N}
+    end;
+image_opened(_Grant, Answer) ->
     Answer.
 
 %% The image's records on its open N, all sent before any reply is taken: size, its
