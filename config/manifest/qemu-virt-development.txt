@@ -108,8 +108,9 @@
 # boot keeps beside root_memory, and leave 4.625 MiB for any other device's memory.
 # The storage domain's 38 MiB (development.txt, limits storage) is its use rounded up
 # to a whole MiB, 30 MiB, and the 8 MiB of the block cache's two full shares, 4 MiB of
-# metadata and 4 MiB of files' data (erx_f2fs_volume's CACHE_SHARES), which its use at
-# rest does not hold. Its use: 7,635 pool pages, 29.8 MiB, with BeamAsm (more than the
+# metadata and 4 MiB of files' data (abi/formats/f2fs.txt, f2fs_cache_metadata_bytes
+# and f2fs_cache_data_bytes), which its use at rest does not hold; the manifest check
+# refuses less (tools/lib/erx/manifest.rb, storage_room). Its use: 7,635 pool pages, 29.8 MiB, with BeamAsm (more than the
 # interpreter the row runs: docs/design-shared-code.md, DlJitExtra), erx_blk
 # and erx_storage running and /data mounted, at rest, measured as Footprint measures
 # (the root's pool pages in use with the domain up minus those once it has ended;

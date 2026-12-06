@@ -243,17 +243,12 @@ a_volume_whose_checkpoint_is_refused_is_formatted_under_the_option_test() ->
 %% Under the option a mount that fails for any cause but a volume its checks
 %% refuse answers that cause as without the option, with no write and no
 %% warning, and the domain's paced restart asks again: a window whose every
-%% read fails, eio; a read-write mount whose orphan's freeing reads a block
-%% the window refuses, eio. (A volume whose SIT passes the allowance answers
-%% enomem, erx_f2fs_volume_tests' the_mount_refuses_what_it_cannot_serve_test.)
-%% A window failing reread refuses no block the
-%% mount reads, as its need loops read each block once, but each the
-%% orphan's freeing reads again, as the mount caches none.
+%% read fails, eio. (A volume whose SIT passes the allowance answers enomem,
+%% erx_f2fs_volume_tests' the_mount_refuses_what_it_cannot_serve_test; one
+%% whose orphan's freeing fails a read answers eio,
+%% a_mount_whose_orphan_freeing_fails_a_read_answers_eio_test.)
 a_mount_that_fails_its_reads_is_not_formatted_under_the_option_test() ->
     unformatted(eio, unmounted(), #{failing => read}).
-
-an_orphan_whose_freeing_fails_a_read_is_not_formatted_under_the_option_test() ->
-    unformatted(eio, orphaned(), #{failing => reread}).
 
 %% Only the mount reader's verdict on what the medium holds formats: a check
 %% named for the medium that fails after it, over state erXos's own writer
@@ -436,9 +431,6 @@ unmounted() ->
 %% The medium a volume leaves that ended after an ordinary checkpoint listing
 %% an orphan, a file unlinked while it is open, the volume's state first
 %% rewritten by Patch(Core, Ino), Ino the orphan's.
-orphaned() ->
-    orphaned(fun(Core, _Ino) -> Core end).
-
 orphaned(Patch) ->
     Window = window(unmounted(), #{flag => false, failing => false}),
     {ok, Volume} = erx_storage_data:mount(Window, read_write, none),
@@ -492,11 +484,9 @@ partition() -> ?ERX_MEDIUM_DATA_SECTORS_MIN * ?SECTOR div ?BLOCK.
 %% runs the fun as a clear reaches it and journals its answer, {probed, Answer},
 %% before the clear.
 %% Failing true, it answers every write, flush and clear eio; failing clear,
-%% only every clear; failing read, every read and clear; failing reread,
-%% every read of a block it was asked for before, as a medium does that
-%% fails once read, and every clear. It journals, in order, every write and
-%% flush asked for, a write by its first block, every clear it answered ok
-%% and every warning logged/2 hands it. The domain's file version counter is
+%% only every clear; failing read, every read and clear. It journals, in
+%% order, every write and flush asked for, a write by its first block, every
+%% clear it answered ok and every warning logged/2 hands it. The domain's file version counter is
 %% made first, as the runtime makes it before any file server starts, so a
 %% case run alone mounts as it does after others.
 window(Medium, #{flag := Flag, failing := Failing} = Options) ->
@@ -504,19 +494,7 @@ window(Medium, #{flag := Flag, failing := Failing} = Options) ->
     Role = maps:get(role, Options, data),
     Rule = maps:get(fresh, Options, stamp),
     Probe = maps:get(at_clear, Options, none),
-    Mode = case Failing of
-               reread -> {reread, #{}};
-               _ -> Failing
-           end,
-    spawn_link(fun() -> window_loop(Medium, {Role, Flag, Rule, Probe}, Mode, []) end).
-
-%% A read of Addresses on a window failing reread, of Read the blocks read
-%% before.
-reread(Addresses, Read) ->
-    case [A || A <- Addresses, is_map_key(A, Read)] of
-        [] -> ok;
-        [_ | _] -> {error, eio}
-    end.
+    spawn_link(fun() -> window_loop(Medium, {Role, Flag, Rule, Probe}, Failing, []) end).
 
 window_loop({Partition, Blocks} = Medium, {Role, Flag, Rule, Probe}, Failing, Journal) ->
     Stamp = binary:copy(?ERX_MEDIUM_PARTITION_STAMP_BYTES, ?BLOCK div ?ERX_MEDIUM_PARTITION_STAMP_SIZE),
@@ -529,21 +507,12 @@ window_loop({Partition, Blocks} = Medium, {Role, Flag, Rule, Probe}, Failing, Jo
         {'$gen_call', From, {read, Sector, Count}} ->
             First = Sector * ?SECTOR div ?BLOCK,
             Addresses = lists:seq(First, First + Count * ?SECTOR div ?BLOCK - 1),
-            Answer = case Failing of
-                         read -> {error, eio};
-                         {reread, Read} -> reread(Addresses, Read);
-                         _ -> ok
-                     end,
-            gen_server:reply(From, case Answer of
-                                       ok -> {ok, << <<(maps:get(A, Blocks, <<0:(?BLOCK * 8)>>))/binary>>
-                                                     || A <- Addresses >>};
-                                       {error, eio} -> Answer
+            gen_server:reply(From, case Failing of
+                                       read -> {error, eio};
+                                       _ -> {ok, << <<(maps:get(A, Blocks, <<0:(?BLOCK * 8)>>))/binary>>
+                                                    || A <- Addresses >>}
                                    end),
-            Failing1 = case Failing of
-                           {reread, Before} -> {reread, maps:merge(Before, maps:from_keys(Addresses, true))};
-                           _ -> Failing
-                       end,
-            window_loop(Medium, {Role, Flag, Rule, Probe}, Failing1, Journal);
+            window_loop(Medium, {Role, Flag, Rule, Probe}, Failing, Journal);
         {'$gen_call', From, {write, Sector, Bytes}} when Failing =:= true ->
             gen_server:reply(From, {error, eio}),
             window_loop(Medium, {Role, Flag, Rule, Probe}, Failing, [{write, Sector * ?SECTOR div ?BLOCK, Bytes} | Journal]);

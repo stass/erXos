@@ -46,7 +46,7 @@ with it.
 """.
 
 -export([new/1, form/3, admit/3, written/4, discarded/3, trim/1, charge/1, entries/1]).
--export_type([cache/0, kind/0, kinds/0, form/0]).
+-export_type([cache/0, kind/0, kinds/0, form/0, shares/0]).
 
 -record(cache, {entries :: ets:tid(), order :: ets:tid(), kinds :: kinds(),
                 shares :: shares()}).

@@ -42,10 +42,13 @@
 %% The most needs a step of these tests answers in (erx_f2fs_cached): a reap
 %% step frees up to 64 nodes, each read through its NAT entry apart.
 -define(ROUNDS, 256).
-%% Each of erx_f2fs_volume's two cache shares, metadata and data, in bytes.
--define(CACHE_SHARE, 4194304).
 -define(SECTOR, 512).
 -define(ALLOWANCE, (1 bsl 30)).
+%% The metadata cache's shares the storage domain starts its volume with.
+-define(SHARES, #{metadata => ?ERX_F2FS_CACHE_METADATA_BYTES, data => ?ERX_F2FS_CACHE_DATA_BYTES}).
+%% Shares that keep no data block past its step, as a volume whose data share has
+%% evicted every block finds it.
+-define(NO_DATA_SHARE, #{metadata => ?ERX_F2FS_CACHE_METADATA_BYTES, data => 0}).
 %% The chunk a reader folds a file in, and the bytes of each file it folds.
 -define(CHUNK, 65536).
 -define(FOLD_BYTES, (1 bsl 20)).
@@ -95,7 +98,7 @@ start(Image, MaxSectors, Allowance, Mode) ->
     Device = device(Image, MaxSectors),
     {ok, Window} = erx_blk_window:start_link({data, 0, byte_size(Image) div ?SECTOR}, Device,
                                              {MaxSectors, own_domain}),
-    {erx_f2fs_volume:start_link(Window, #{allowance => Allowance, mode => Mode}), Device}.
+    {erx_f2fs_volume:start_link(Window, #{shares => ?SHARES, allowance => Allowance, mode => Mode}), Device}.
 
 start(Image) ->
     {{ok, Volume}, Device} = start(Image, 64, ?ALLOWANCE),
@@ -352,7 +355,7 @@ tree(Image) ->
                                                             end),
             Served = gen_server:call(Device, served),
             stop(Volume),
-            #{names => length(Got), read => map_size(Served) * ?BLOCK, cache => Charge, limit => ?CACHE_SHARE};
+            #{names => length(Got), read => map_size(Served) * ?BLOCK, cache => Charge, limit => ?ERX_F2FS_CACHE_METADATA_BYTES};
         {error, _} ->
             unmounted
     end.
@@ -402,7 +405,7 @@ a_window_naming_no_integer_max_sectors_is_refused_test() ->
                                         gen:reply(From, {ok, #{role => drive, sectors => 4096, max_sectors => Max}})
                                 end
                         end),
-         ?assertEqual({error, einval}, erx_f2fs_volume:start_link(Window, #{allowance => ?ALLOWANCE}))
+         ?assertEqual({error, einval}, erx_f2fs_volume:start_link(Window, #{shares => ?SHARES, allowance => ?ALLOWANCE}))
      end || Max <- [many, 128.0]].
 
 each_callback_refuses_what_it_cannot_do_test() ->
@@ -570,7 +573,7 @@ the_mount_refuses_what_it_cannot_serve_test() ->
     Device = device(Fixture, 64),
     ok = gen_server:call(Device, {failing, true}),
     {ok, Window} = erx_blk_window:start_link({data, 0, byte_size(Fixture) div ?SECTOR}, Device, {64, own_domain}),
-    ?assertEqual({error, eio}, erx_f2fs_volume:start_link(Window, #{allowance => ?ALLOWANCE})),
+    ?assertEqual({error, eio}, erx_f2fs_volume:start_link(Window, #{shares => ?SHARES, allowance => ?ALLOWANCE})),
     {{ok, Volume}, _} = start(Fixture, 8, ?ALLOWANCE),
     {ok, _, Root, _} = erx_f2fs:root(Volume),
     ?assertEqual({error, erofs}, erx_f2fs:make(Root, <<"new">>, {file, 8#644, 0}, Volume)),
@@ -902,7 +905,9 @@ landed({Partition, Blocks}, Writes) -> {Partition, maps:merge(Blocks, maps:from_
 %% write and flush in the order it served them, for the crash states; once
 %% told to fail reads, writes or flushes, or writes_and_flushes for both,
 %% flushes, it answers each eio and records nothing; once told {slow, Ms},
-%% it serves each read Ms milliseconds a block late. It starts as Failing.
+%% it serves each read Ms milliseconds a block late; once told {reread,
+%% #{}}, it serves each block's first read and answers eio to a read that
+%% holds a block it served. It starts as Failing.
 recorder(Medium) -> recorder(Medium, none).
 
 recorder(Medium, Failing) -> spawn_link(fun() -> recorder_loop(Medium, [], Failing) end).
@@ -915,6 +920,17 @@ recorder_loop(Medium, Journal, Failing) ->
         {'$gen_call', From, {read, current, _Sector, _Count, _Accepted}} when Failing =:= read ->
             gen_server:reply(From, {error, eio}),
             recorder_loop(Medium, Journal, Failing);
+        {'$gen_call', From, {read, current, Sector, Count, _Accepted}} when element(1, Failing) =:= reread ->
+            {reread, Read} = Failing,
+            Addresses = lists:seq(Sector * ?SECTOR div ?BLOCK, (Sector + Count) * ?SECTOR div ?BLOCK - 1),
+            case [A || A <- Addresses, is_map_key(A, Read)] of
+                [] ->
+                    gen_server:reply(From, {ok, << <<(block(Medium, A))/binary>> || A <- Addresses >>}),
+                    recorder_loop(Medium, Journal, {reread, maps:merge(Read, maps:from_keys(Addresses, true))});
+                _Again ->
+                    gen_server:reply(From, {error, eio}),
+                    recorder_loop(Medium, Journal, Failing)
+            end;
         {'$gen_call', From, {read, current, Sector, Count, _Accepted}} ->
             case Failing of
                 {slow, Ms} -> timer:sleep(Ms * Count * ?SECTOR div ?BLOCK);
@@ -964,12 +980,14 @@ start_on(Medium, Mode) ->
     {Volume, Device}.
 
 %% A volume over Medium in Mode whose device starts answering as failing
-%% says (recorder/2), none unless given; or the start's error.
+%% says (recorder/2), none unless given, and whose cache has shares,
+%% ?SHARES unless given; or the start's error.
 start_on(Medium, Mode, Options) ->
     ok = erx_fs_version:init(),
     Device = recorder(Medium, maps:get(failing, Options, none)),
     case erx_f2fs_volume:start_link(window_on(Medium, Device),
-                                    #{allowance => ?ALLOWANCE, mode => Mode, period => ?LONG_PERIOD}) of
+                                    #{shares => maps:get(shares, Options, ?SHARES), allowance => ?ALLOWANCE,
+                                      mode => Mode, period => ?LONG_PERIOD}) of
         {ok, Volume} ->
             {ok, Volume, Device};
         {error, _} = Error ->
@@ -1363,7 +1381,7 @@ the_default_timer_checkpoints_an_unsynced_write_within_its_period_test_() ->
              ok = erx_fs_version:init(),
              Device = recorder(Medium),
              {ok, Volume} = erx_f2fs_volume:start_link(window_on(Medium, Device),
-                                                       #{allowance => ?ALLOWANCE, mode => read_write}),
+                                                       #{shares => ?SHARES, allowance => ?ALLOWANCE, mode => read_write}),
              Mounted = erlang:monotonic_time(millisecond),
              {_Nid, Handle} = file(Volume, root_of(Volume), <<"f">>),
              Bytes = binary:copy(<<16#3c>>, 100),
@@ -1426,7 +1444,7 @@ start_timed(Medium, Period) ->
     ok = erx_fs_version:init(),
     Device = recorder(Medium),
     {ok, Volume} = erx_f2fs_volume:start_link(window_on(Medium, Device),
-                                              #{allowance => ?ALLOWANCE, mode => read_write, period => Period}),
+                                              #{shares => ?SHARES, allowance => ?ALLOWANCE, mode => read_write, period => Period}),
     {Volume, Device}.
 
 %% The medium once Device's checkpoint version reaches Version, polled
@@ -3106,7 +3124,7 @@ a_crafted_xattr_nid_never_frees_another_files_node_test() ->
     FNid = nid(F),
     ?assertMatch(#{orphans := [FNid]}, mount_of(After)),
     process_flag(trap_exit, true),
-    ?assertEqual({error, eintegrity}, erx_f2fs_volume:start_link(window_on(After), #{allowance => ?ALLOWANCE,
+    ?assertEqual({error, eintegrity}, erx_f2fs_volume:start_link(window_on(After), #{shares => ?SHARES, allowance => ?ALLOWANCE,
                                                                                   mode => read_write})),
     process_flag(trap_exit, false).
 
@@ -3513,6 +3531,27 @@ an_orphan_checkpointed_between_its_freeing_steps_is_freed_by_the_mount_test_() -
 -define(WARM_NODE, (?ERX_F2FS_LOG_HOT_NODE + 1)).
 %% A section's blocks on erXos's volumes, one segment a section.
 -define(SECTION_BLOCKS, (1 bsl ?ERX_F2FS_LOG_BLOCKS_PER_SEG)).
+
+%% A read-write mount whose orphan's freeing fails a block read refuses the
+%% volume eio, never eintegrity: the block's bytes are unknown, not wrong.
+%% The orphan is held open across an ordinary checkpoint, which lists it,
+%% and the next mount's core state reads its nodes once, rebuilding the node
+%% logs' summaries; with a data share of 0 the freeing reads them again, as
+%% after the share evicted them, and the device refuses each block's second
+%% read.
+a_mount_whose_orphan_freeing_fails_a_read_answers_eio_test() ->
+    {Volume, Device} = start_on(fresh(), read_write),
+    Root = root_of(Volume),
+    {_Orphan, _Held} = file(Volume, Root, <<"orphan">>),
+    ok = erx_f2fs:unlink(Root, <<"orphan">>, file, Volume),
+    ok = erx_f2fs_volume:checkpoint(Volume, #{freeze => false}),
+    {Orphaned, _Journal} = gen_server:call(Device, journal),
+    stop(Volume),
+    ?assertMatch(#{orphans := [_]}, mount_of(Orphaned)),
+    process_flag(trap_exit, true),
+    Refused = start_on(Orphaned, read_write, #{failing => {reread, #{}}, shares => ?NO_DATA_SHARE}),
+    process_flag(trap_exit, false),
+    ?assertEqual({error, eio}, Refused).
 
 %% An orphan whose freeing fails a read stays one for the mount, logged:
 %% no later request tries it again, its blocks and nodes stay counted, and

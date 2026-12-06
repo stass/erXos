@@ -114,6 +114,9 @@ left outstanding and every grant of the old incarnation ends with it.
 %% each node the checkpoint counts and never more than for each NAT block of a copy,
 %% with room for a chain erXos writes.
 -define(ALLOWANCE, (8 bsl 20)).
+%% The volume's metadata cache's shares, which the storage domain's memory holds
+%% beyond its use at rest (abi/formats/f2fs.txt).
+-define(SHARES, #{metadata => ?ERX_F2FS_CACHE_METADATA_BYTES, data => ?ERX_F2FS_CACHE_DATA_BYTES}).
 -define(MIB_SECTORS, ((1 bsl 20) div ?ERX_VIRTIO_BLK_SECTOR_SIZE)).
 -define(ROOT, <<"/">>).
 -define(POINT, <<"/data">>).
@@ -275,7 +278,7 @@ recovery(data, read_write, format) -> format;
 recovery(_Role, _Mode, _Recovery) -> none.
 
 started(Window, Mode) ->
-    erx_f2fs_volume:start_link(Window, #{allowance => ?ALLOWANCE, mode => Mode}).
+    erx_f2fs_volume:start_link(Window, #{allowance => ?ALLOWANCE, shares => ?SHARES, mode => Mode}).
 
 %% The volume a start answered, or the mount step's failure, its errno
 %% whether the mount reader refused the medium or the start failed after it.

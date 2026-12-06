@@ -304,7 +304,11 @@ class ErxF2fsVolumeTest < Minitest::Test
     Seed.new(fault: 'the checkpoint version written unwrapped past 2^64 - 1', source: PLAN,
              anchor: 'checkpoint_ver => (Version + 1) band (1 bsl 64 - 1),',
              replacement: 'checkpoint_ver => Version + 1,',
-             caught_by: 'a_volume_at_the_last_version_commits_the_wrapped_one_test')
+             caught_by: 'a_volume_at_the_last_version_commits_the_wrapped_one_test'),
+    Seed.new(fault: "an orphan's failed read taken for a failed check", source: VOLUME,
+             anchor: '{ok, S1#{stuck := Stuck#{Ino => Failed}}};',
+             replacement: '{ok, S1#{stuck := Stuck#{Ino => eintegrity}}};',
+             caught_by: 'a_mount_whose_orphan_freeing_fails_a_read_answers_eio_test')
   ].freeze
 
   def test_eunit_cases_pass

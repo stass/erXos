@@ -1095,6 +1095,23 @@ module Erx
         [cpuset, rate]
       end
 
+      # The storage domain's memory, which the check computes rather than trusts: its use at
+      # rest, 29.8 MiB at four schedulers on QEMU virt, rounded up, plus the two shares of
+      # the metadata cache its volume starts with (abi/formats/f2fs.txt), so a reader that
+      # fills the data share does not end the domain with its clients' unsynced writes on a
+      # medium like QEMU's (the use at rest is measured there alone). The rule is keyed on
+      # the limits record named storage, the one the storage domain's row names.
+      STORAGE_AT_REST = 30 << 20
+      STORAGE_CACHE_SHARES = %w[f2fs_cache_metadata_bytes f2fs_cache_data_bytes].freeze
+
+      def storage_room(memory)
+        needed = STORAGE_AT_REST + STORAGE_CACHE_SHARES.sum { |name| @codec.constant(name) }
+        return if memory >= needed
+
+        invalid("the storage domain's memory is below its use at rest and its cache shares, #{needed} bytes",
+                "limits.memory")
+      end
+
       def normalize_profiles(rows)
         rows['runtime_limits'] = records('runtime_limits').sort_by(&:name).map do |record|
           { 'name' => record.name }.merge(Frontend::FIELDS.fetch('runtime_limits').to_h { |key| [key, number(record, key)] })
@@ -1106,6 +1123,7 @@ module Erx
           %w[threads objects mappings].each do |key|
             invalid("a domain's #{key} limit is at least one", "limits.#{key}") if values.fetch(key).zero?
           end
+          storage_room(values.fetch('memory')) if record.name == 'storage'
           values['grant'] = share(record, 'grant')
           values['flags'] = flags(record, 'flags', 'mf_limits_flags')
           values['runtime_limits'] = reference(record, 'runtime_limits', 'runtime_limits')

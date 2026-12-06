@@ -17,7 +17,7 @@ erx_f2fs_core:kinds/1 names. One that answers {need, Needs} has those
 blocks read, every contiguous run of them as one window request of at
 most the window's max_sectors, all sent at once and collected in order,
 each admitted as the kind it was needed as, and runs again from the
-start. The cache trims to its shares, ?CACHE_SHARES, only after a step
+start. The cache trims to the shares start_link/2 was given only after a step
 answers and after each written batch, so every block a step was given
 stays until it answers. A write the window answered ok replaces the
 entry at each of its blocks, as the kind erx_f2fs_core:written_kind/3
@@ -128,10 +128,6 @@ counter that can draw no more fails the mount, or refuses the step, eio.
 %% The window's sector.
 -define(SECTOR_SIZE, 512).
 -define(SECTORS_PER_BLOCK, (?BLOCK_SIZE div ?SECTOR_SIZE)).
-%% The metadata cache's shares: 4 MiB of metadata blocks and their forms,
-%% and 4 MiB of files' data blocks (docs/design-storage.md, "The metadata
-%% cache").
--define(CACHE_SHARES, #{metadata => 4194304, data => 4194304}).
 %% The log a write's blocks are claimed in (docs/design-f2fs.md, "Scope: features and forms").
 -define(WARM_DATA, 1).
 
@@ -153,13 +149,17 @@ says that the medium holds no volume erXos can read; a later eintegrity
 comes from work over state erXos's own writer may have changed. Mode,
 read_only unless given, asks for a read-write mount; period, in
 milliseconds, is its checkpoint timer's, f2fs_checkpoint_period_ms unless
-given.
+given. Shares are the metadata cache's two shares in bytes, of metadata
+blocks and their forms and of files' data blocks (docs/design-storage.md,
+"The metadata cache"); a data share of 0 keeps a data block for its step
+alone.
 """.
--spec start_link(pid(), #{allowance := non_neg_integer(), mode => read_only | read_write,
-                          period => pos_integer()}) ->
+-spec start_link(pid(), #{allowance := non_neg_integer(), shares := erx_blk_cache:shares(),
+                          mode => read_only | read_write, period => pos_integer()}) ->
           {ok, pid()} | {error, {refused, atom()} | atom()}.
-start_link(Window, #{allowance := Allowance} = Options) when is_pid(Window) ->
-    gen_server:start_link(?MODULE, {Window, Allowance, maps:get(mode, Options, read_only),
+start_link(Window, #{allowance := Allowance, shares := Shares} = Options)
+  when is_pid(Window) ->
+    gen_server:start_link(?MODULE, {Window, Allowance, Shares, maps:get(mode, Options, read_only),
                                     maps:get(period, Options, ?ERX_F2FS_CHECKPOINT_PERIOD_MS)}, []).
 
 -doc """
@@ -191,9 +191,9 @@ call(Volume, Request) ->
 %%% The mount
 
 -doc false.
--spec init({pid(), non_neg_integer(), read_only | read_write, pos_integer()}) ->
+-spec init({pid(), non_neg_integer(), erx_blk_cache:shares(), read_only | read_write, pos_integer()}) ->
           {ok, map()} | {error, {refused, atom()} | atom()}.
-init({Window, Allowance, Mode, Period}) ->
+init({Window, Allowance, Shares, Mode, Period}) ->
     case erx_blk_window:info(Window) of
         {ok, #{sectors := Sectors, max_sectors := MaxSectors, role := Role}}
           when is_integer(MaxSectors), MaxSectors >= ?SECTORS_PER_BLOCK ->
@@ -203,7 +203,7 @@ init({Window, Allowance, Mode, Period}) ->
                         monitors => #{}, stuck => #{}, period => Period},
             Partition = Sectors div ?SECTORS_PER_BLOCK,
             Mount = fun(Blocks) -> erx_f2fs_mount:mount(Partition, Allowance, Blocks) end,
-            case rooted(Mount, Effects) of
+            case rooted(Mount, Shares, Effects) of
                 {{ok, Volume}, Cached} ->
                     case mount_versions() of
                         {ok, Versions} ->
@@ -245,12 +245,12 @@ read_only_because(Reason) ->
     false.
 
 %% The mount over a map of its own blocks, then its root through the
-%% metadata cache, made once the mount knows the superblock: the answer and
+%% metadata cache of Shares, made once the mount knows the superblock: the answer and
 %% Effects with the cache, or the mount's failure and Effects.
-rooted(Mount, Effects) ->
+rooted(Mount, Shares, Effects) ->
     case mapped(Mount, #{}, Effects) of
         {ok, #{superblock := Super} = Unrooted} ->
-            Cache = erx_blk_cache:new(#{kinds => erx_f2fs_core:kinds(Super), shares => ?CACHE_SHARES}),
+            Cache = erx_blk_cache:new(#{kinds => erx_f2fs_core:kinds(Super), shares => Shares}),
             Cached = Effects#{cache => Cache},
             {stepped(fun(Given) -> erx_f2fs_mount:root(Unrooted, Given) end, Cached), Cached};
         Failed ->

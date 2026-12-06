@@ -403,3 +403,10 @@ limit f2fs_versions_max u32 1024
 # this long of being made, as ZFS's transaction groups and ext4's journal
 # commits are (docs/design-f2fs.md, "What is durable when").
 limit f2fs_checkpoint_period_ms u32 5000
+# erXos's own bounds, not on the medium: a volume's metadata cache's two
+# shares in bytes, of metadata blocks and their forms and of files' data
+# blocks (docs/design-storage.md, "The metadata cache"). The storage domain
+# starts its volume with them, and the manifest check holds its memory to
+# its use at rest plus both.
+limit f2fs_cache_metadata_bytes u32 4194304
+limit f2fs_cache_data_bytes u32 4194304

@@ -128,11 +128,11 @@ class ErxStorageDataTest < Minitest::Test
     Seed.new(fault: 'the volume published as soon as it mounts, before the clear', source: LAYOUT,
              anchor: <<~'ERLANG',
                started(Window, Mode) ->
-                   erx_f2fs_volume:start_link(Window, #{allowance => ?ALLOWANCE, mode => Mode}).
+                   erx_f2fs_volume:start_link(Window, #{allowance => ?ALLOWANCE, shares => ?SHARES, mode => Mode}).
              ERLANG
              replacement: <<~'ERLANG',
                started(Window, Mode) ->
-                   case erx_f2fs_volume:start_link(Window, #{allowance => ?ALLOWANCE, mode => Mode}) of
+                   case erx_f2fs_volume:start_link(Window, #{allowance => ?ALLOWANCE, shares => ?SHARES, mode => Mode}) of
                        {ok, Published} = Started -> true = register(?NAME, Published), Started;
                        Failed -> Failed
                    end.
@@ -167,10 +167,6 @@ class ErxStorageDataTest < Minitest::Test
              anchor: '        {{error, {refused, eintegrity}}, format} ->',
              replacement: '        {{error, Reason}, format} when Reason =:= eintegrity; Reason =:= {refused, eintegrity} ->',
              caught_by: 'a_check_the_mount_checkpoint_fails_is_not_formatted_under_the_option_test'),
-    Seed.new(fault: "an orphan's failed read taken for a failed check", source: VOLUME,
-             anchor: '{ok, S1#{stuck := Stuck#{Ino => Failed}}};',
-             replacement: '{ok, S1#{stuck := Stuck#{Ino => eintegrity}}};',
-             caught_by: 'an_orphan_whose_freeing_fails_a_read_is_not_formatted_under_the_option_test'),
     Seed.new(fault: "a writer's rule classified as a failed check", source: VOLUME,
              anchor: "errno({sit, summary}) -> eio;", replacement: "errno({sit, summary}) -> eintegrity;",
              caught_by: 'a_writer_rule_the_mount_checkpoint_breaks_is_not_formatted_under_the_option_test'),

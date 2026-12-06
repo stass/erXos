@@ -2386,7 +2386,7 @@ supervisor's end ends the storage domain, whose restart mounts afresh.
 
 `erx_f2fs` stays a file system and learns nothing of homes or packages.
 Each of its callbacks is one call to the volume process
-(`erx_f2fs_volume:start_link(Window, #{allowance, mode})`), with one
+(`erx_f2fs_volume:start_link(Window, #{allowance, shares, mode})`), with one
 tree, `data`, at the volume's root. A grant's arguments,
 `{Volume, Root, Rules}`, are the volume, the path of the grant's root
 within it and the subtree rules the storage domain hands it: a map from
