@@ -606,10 +606,11 @@ Three choices, after FreeBSD's tmpfs, shape the tree.
 * **A cap.** The tree counts its chunks, plus a fixed charge for each
   node and name, against a cap in the domain's startup limits. A step that would pass the cap
   changes nothing and answers `{error, enospc}`. The grant's heap
-  bound is set above the cap: a reserve for its fids and requests in
-  flight, which every grant has, plus room for the tree at its cap
-  and as much again for what a step leaves for the collector, so a
-  legal request meets the cap, never the bound.
+  bound is set above the cap: a reserve for its opens and records in
+  flight, which every grant has, and the tree at its cap, the two
+  counted three times over for what a collection holds beyond them,
+  so a legal request is meant to meet the cap, not the bound; that
+  the factor is enough near the cap is measured, not proven.
 
 Take `echo hello > /tmp/hi` from root's shell. The client sends
 `lcreate` of `hi`, then `write`, then `clunk` to the domain's own

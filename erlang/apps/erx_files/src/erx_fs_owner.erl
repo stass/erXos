@@ -532,6 +532,7 @@ subject(Record, Domain, D, Owner) ->
     case places(Record) of
         none ->
             N = element(3, Record),
+            %% erx-seed: fs-owner-open-domain
             #open{grant = No} = Open = open_of(N, D),
             {No, {open, N, Open}};
         Places ->
@@ -947,6 +948,7 @@ failed(_) -> {error, eio}.
 %% Every reply is held to its record by the grammar: a shape it refuses
 %% reaches the client as eio.
 checked(Record, Reply) ->
+    %% erx-seed: fs-owner-reply-unchecked
     case erx_file_grammar:decode_reply(Record, Reply) of
         {ok, Checked} -> Checked;
         {error, eio} -> {error, eio}

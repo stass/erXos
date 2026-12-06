@@ -513,13 +513,17 @@ sum of two parts, counted together for a collection:
   reaches, a cap full of empty files, directories and links, whose
   measurement the [watch list](todo-performance.md) holds.
 
-Both parts are live words, and the bound counts their sum three
-times: ERTS checks `max_heap_size` during a collection, against the
+Both parts' heap words are live words, and the bound counts their
+sum three times (a reply held off the heap once): ERTS checks
+`max_heap_size` during a collection, against the
 heap in use, garbage included (a write rebuilds each chunk it touches,
 a step the nodes and maps on its path, and the old ones stay until the
 next collection), plus the heaps it copies into, so the tree, which is
 most of the heap, is counted the same way as the reserve. Three is an
-allowance measured by the deep-fid case, not a bound ERTS keeps.
+allowance, not a bound ERTS keeps: the deep-fid case's minor
+collection checked 3.4 times its live words, at about 0.7 of the
+live words the bound allows, so a grant nearer its bound is not
+shown to fit.
 
 The cap and the grant's bounds, not the heap bound, are what a legal
 request meets: a request that would pass the cap is refused with
@@ -532,7 +536,8 @@ is measured: the heap bound is reached only if `o` is set below what
 ERTS spends or a bug leaks, and then the grant is killed and `/tmp`
 restarts empty, as for any crash ([Failure handling](#failure-handling)). Whether
 three times the live words cover collection under every request mix is
-not derived from ERTS's collector here; the tests below settle it.
+not derived from ERTS's collector here, and is an open item of
+[todo-storage.md](todo-storage.md).
 
 The grant and the lock table the grant starts, as a grant that is a
 tree of its own does ([design-files.md](design-files.md#locks)), are one

@@ -74,7 +74,7 @@ class ErxRamfsTest < Minitest::Test
               caught_by: 'the_supervisors_grant_hides_its_state_test'),
     Fault.new(name: 'a heap bound of the tree alone, without the reserve', file: "#{APP}/erx_ramfs_sup.erl",
               from: '    erx_fs:reserve_words(erx_ramfs, ceil(TreeBytes / erlang:system_info(wordsize))).',
-              to: '    ceil(TreeBytes / erlang:system_info(wordsize)).',
+              to: '    3 * ceil(TreeBytes / erlang:system_info(wordsize)).',
             caught_by: 'a_64_kib_tmp_serves_at_its_bounds_test'),
     # docs/design-tmp.md, "The heap bound": an owner that keeps each place a walk passes
     # through, as the chain of directories a fid once kept did, so what it holds grows with

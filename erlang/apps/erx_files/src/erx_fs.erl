@@ -184,9 +184,9 @@ not one of its shapes reaches the client as `eio`.
 %% than the live words: a full sweep with the young and old heaps and the heap it
 %% copies into, a minor one with more (erl_gc.c, minor_collection and
 %% major_collection). The reserve counts its heap words, a tree's own state among
-%% them, three times, a factor /tmp's deep-fid case measured enough for a grant at
-%% its bounds, not one ERTS guarantees (docs/todo-storage.md); the replies off the
-%% heap count once.
+%% them, three times, a factor /tmp's deep-fid case passes with, whose collection
+%% checked 3.4 times its live words at about 0.7 of the bound's, not one ERTS
+%% guarantees (docs/todo-storage.md); the replies off the heap count once.
 -define(BASE_WORDS, 65536).
 -define(SMALL_NODE, {node, 16#ffffffffffffffff}).
 -define(COLLECTION_COPIES, 3).

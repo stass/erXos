@@ -12,16 +12,20 @@ require_relative '../lib/erx/fuzz_warm'
 
 # The fuzz target of erx_fs_owner, the pure core of a tree's owner: random sequences of
 # records from the owner's own domain and from client domains, valid, mutated, on held or
-# out-of-bound entries and naming other domains' grants, and of the shell's events (a
+# out-of-bound entries and naming other domains' grants and opens, and of the shell's events (a
 # connection taking only some replies, a keeper's answers and end, a caller's, a domain's
 # end, a revoke), through the core over erx_fs_owner_test_tree, with every effect checked
 # (test/erlang/erx_fs_owner_fuzz.erl). Compiled from source with every module it calls
 # (Erx::FuzzWarm.closure) and run on stock's emulator (ERX_ERL and ERX_ERLC, the
 # oracle's). It runs the core as it is, then each seeded fault, planted at its passage,
-# which a check must catch: a grant looked up by its number alone shows records naming
-# another domain's grant reach the check of whose grant served them; and a
-# record on a held entry admitted shows the sequences reuse held entries and the check
-# reads which record a reply answers.
+# which a check must catch, each by the check its verdict names:
+# * a grant looked up by its number alone: records naming another domain's grant reach
+#   the check of whose grant served them;
+# * an open looked up in another domain's opens: the same for open numbers;
+# * a record on a held entry admitted: the sequences reuse held entries and the check
+#   reads which record a reply answers;
+# * a tree's answer taken unchecked: the sequences reach the keeper of the pipe and the
+#   check holds each reply to its record's shapes.
 module ErxFsOwnerFuzz
   ROOT = File.expand_path('../..', __dir__)
   TARGET = 'erx_fs_owner_fuzz'
@@ -30,10 +34,16 @@ module ErxFsOwnerFuzz
   SEEDS = [
     Erx::FuzzSeed::Seed.new(name: 'fs-owner-grant-domain', fault: "a grant looked up by its number alone",
                             from: '#{No := #grant{domain = Domain} = Grant} -> Grant;',
-                            to: '#{No := #grant{} = Grant} -> Grant;', verdict: 'check_failed'),
+                            to: '#{No := #grant{} = Grant} -> Grant;', verdict: '{another_domains_name_served,'),
     Erx::FuzzSeed::Seed.new(name: 'fs-owner-held-entry', fault: 'a record on a held entry admitted',
                             from: '#{Key := _} ->', to: '#{Key := _} when false ->',
-                            verdict: 'check_failed')
+                            verdict: '{record_on_a_held_tag_answered,'),
+    Erx::FuzzSeed::Seed.new(name: 'fs-owner-reply-unchecked', fault: "a tree's answer taken unchecked",
+                            from: 'erx_file_grammar:decode_reply(Record, Reply)', to: '{ok, Reply}',
+                                                    verdict: '{reply_outside_its_shapes,'),
+Erx::FuzzSeed::Seed.new(name: 'fs-owner-open-domain', fault: "an open looked up in another domain's opens",
+                        from: 'open_of(N, D)', to: 'open_of(N, domain(1, Owner))',
+                        verdict: '{another_domains_name_served,')
   ].freeze
 
   module_function
