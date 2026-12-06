@@ -1028,9 +1028,13 @@ erx_top(_Ops) -> {error, eio}.
 
 erx_on(#{provider := release}, {target, Names}) -> {release, Names};
 erx_on(#{provider := release}, {parent, Names, Last}) -> {release, Names ++ [Last]};
-erx_on(#{provider := {grant, {Owner, No}, _Tree}, rights := Rights}, Where) -> {grant, {Owner, No, Rights}, Where};
+erx_on(#{provider := {grant, _, _}} = Entry, Where) -> {grant, erx_grant(Entry), Where};
 erx_on(#{provider := {erofs, _}} = Entry, Where) -> {image, Entry, Where};
 erx_on(#{provider := ended}, _) -> ended.
+
+%% The record grant of a grant's entry, as erx_file_remote takes it: the owner, the
+%% grant's number among its rows and the entry's rights.
+erx_grant(#{provider := {grant, {Owner, No}, _Tree}, rights := Rights}) -> {Owner, No, Rights}.
 
 erx_resume({target, _, _, Resume}, Reply) -> Resume(Reply);
 erx_resume({parent, _, _, _, Resume}, Reply) -> Resume(Reply).
@@ -1072,7 +1076,7 @@ erx_last([_ | Kinds]) -> erx_last(Kinds).
 %% erx_path's callbacks, by the entry's provider. The release holds no links, so its walk
 %% never reports one to read; an EROFS image's are read by the reader.
 erx_walk(#{provider := release}, Names) -> release_walk_nif(Names);
-erx_walk(#{provider := {grant, Pid, Tree}, rights := Rights}, Names) -> erx_file_remote:walk({Pid, Tree, Rights}, Names);
+erx_walk(#{provider := {grant, _, _}} = Entry, Names) -> erx_file_remote:walk(erx_grant(Entry), Names);
 erx_walk(#{provider := {erofs, Fs}}, Names) -> erx_erofs:walk(Fs, Names);
 erx_walk(#{provider := ended}, _Names) -> {[], {error, eio}}.
 
@@ -1083,8 +1087,8 @@ erx_walked_info(Entry, Names) ->
     Changed = fun(_Reply) -> {error, eio} end,
     element(2, erx_run_at({target, Entry, Names, Changed}, nofollow, erx_info_ops(0))).
 
-erx_link_text(#{provider := {grant, Pid, Tree}, rights := Rights}, Names) ->
-    erx_file_remote:link_text({Pid, Tree, Rights}, Names);
+erx_link_text(#{provider := {grant, _, _}} = Entry, Names) ->
+    erx_file_remote:link_text(erx_grant(Entry), Names);
 erx_link_text(#{provider := {erofs, Fs}}, Names) ->
     erx_erofs:read_link(Fs, Names);
 erx_link_text(_Entry, _Names) ->

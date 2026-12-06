@@ -1367,8 +1367,10 @@ image_opened(_Grant, _Attr, Opened) ->
 %% attributes' size, and {read, Offset, Count}; their answers in order.
 -spec image(grant(), non_neg_integer(), [size | {read, non_neg_integer(), 1..65536}]) -> [term()].
 image(Grant, N, Asks) ->
-    [image_answer(Ask, Answer)
-     || {Ask, Answer} <- lists:zip(Asks, records(Grant, [image_record(N, Ask) || Ask <- Asks]))].
+    answers(Asks, records(Grant, [image_record(N, Ask) || Ask <- Asks])).
+
+answers([], []) -> [];
+answers([Ask | Asks], [Answer | Answers]) -> [image_answer(Ask, Answer) | answers(Asks, Answers)].
 
 image_record(N, size) -> {getattr, ?TAG, {open, N, []}};
 image_record(N, {read, Offset, Count}) -> {read, ?TAG, N, Offset, Count}.

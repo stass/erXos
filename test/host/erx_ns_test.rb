@@ -57,14 +57,10 @@ class ErxNsTest < Minitest::Test
   # refuses never reaches the grant's funnel.
   ClientFault = Data.define(:name, :from, :to, :caught_by)
   CLIENT_FAULTS = [
-    ClientFault.new(name: 'an attach sent with every exchange',
-                    from: "        none -> sent(At, Requests);\n",
-                    to: "        none -> tl(sent(At, [{attach, 0, ?ERX_P9_NOFID, <<>>, <<\"data\">>, 0} | Requests]));\n",
-                    caught_by: 'a_file_call_walks_from_nofid_and_never_attaches_test'),
-    ClientFault.new(name: "the grammar's full decode back in the client's refusals",
-                    from: 'case {dot_walk(Request), ',
-                    to: 'case {dot_walk(Request) orelse element(1, erx_9p_grammar:decode_request(Request)) =:= error, ',
-                    caught_by: 'the_funnel_alone_checks_a_request_against_the_grammar_test')
+    ClientFault.new(name: "a file's close that sends no close record",
+                    from: 'Reply = one(Grant, {close, ?TAG, OpenNo}),',
+                    to: 'Reply = ok,',
+                    caught_by: 'a_file_call_is_records_on_places_and_opens_test')
   ].freeze
   PACKAGE_SALT = ("\x0d".b * 9).freeze
   NS = 'erlang/apps/erx/src/erx_ns.erl'

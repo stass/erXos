@@ -142,8 +142,8 @@ refuse(Subject, Ctx) ->
 -spec fs_type(map()) -> fs_type().
 fs_type(#{provider := release}) -> release;
 fs_type(#{provider := {erofs, _}}) -> erofs;
-fs_type(#{provider := {grant, Pid, Tree}, rights := Rights, root := Root}) ->
-    case erx_file_remote:statfs({Pid, Tree, Rights}, {target, Root}) of
+fs_type(#{provider := {grant, {Owner, No}, _Tree}, rights := Rights, root := Root}) ->
+    case erx_file_remote:statfs({Owner, No, Rights}, {target, Root}) of
         {ok, #{type := Magic}} when is_integer(Magic), Magic >= 0, Magic =< 16#ffffffff ->
             {magic, Magic};
         _ -> unknown

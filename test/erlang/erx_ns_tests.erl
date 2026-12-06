@@ -735,54 +735,49 @@ every_pair_of_the_abis_rights_is_ordered_test() ->
     ?assertMatch([#{provider := ended}],
                  with_registry([Entry(rw)], #{data => {?ERX_SERVICE_FILES, {Grant, <<"data">>, bogus}}})).
 
-%% The client on a grant of erx_fs (design-files.md, Version and attach, and Erlang
-%% clients): each operation walks from NOFID, the grant's root, into fids of its own and
-%% clunks only those, so no request it sends is an attach and no clunk names a root fid.
-%% The requests are as the grant's own process received them, by a trace of it.
-a_file_call_walks_from_nofid_and_never_attaches_test() ->
-    {Grant, Entry} = traced_grant([{file, <<"f">>, <<"hello">>}]),
+%% The client on a grant of erx_fs (docs/design-file-requests.md, The file record):
+%% each operation is records on a place, the grant's root and names walked from it, or
+%% on an open the owner numbered, and the only open it makes is closed by the close. The
+%% records are as the owner received them, by a trace of it.
+a_file_call_is_records_on_places_and_opens_test() ->
+    {Grant, {_, No, _} = Entry} = traced_grant([{file, <<"f">>, <<"hello">>}]),
     {ok, Fd} = erx_file_remote:open(Entry, {target, [<<"f">>]}, [read, binary]),
     ?assertMatch({ok, _}, erx_file_remote:read_handle_info(Fd, [])),
     ?assertEqual({ok, <<"hello">>}, erx_file_remote:read(Fd, 5)),
     ?assertEqual(ok, erx_file_remote:close(Fd)),
-    Requests = received(Grant),
-    Made = [New || {walk, _, New, _} <- Requests],
-    ?assertMatch([{walk, ?ERX_P9_NOFID, _, [<<"f">>]}, {lopen, _, _}, {getattr, _, _}, {read, _, _, _}, {clunk, _}],
-                 Requests),
-    ?assertEqual([], [Request || Request <- Requests, element(1, Request) =:= attach]),
-    ?assertEqual([], [Fid || {clunk, Fid} <- Requests, not lists:member(Fid, Made)]),
+    Records = received(Grant),
+    ?assertMatch([{getattr, _, {grant, No, [<<"f">>]}}, {open, _, {grant, No, [<<"f">>]}, read, _, _} | _],
+                 Records),
+    ?assertEqual(1, length([Record || Record <- Records, element(1, Record) =:= open])),
+    ?assertMatch([_], lists:usort([N || {close, _, N} <- Records])),
+    ?assertMatch({close, _, _}, lists:last(Records)),
     stop_grant(Grant).
 
-%% The client refuses only what its own properties rest on, writes through rights other
-%% than rw (erofs) and a walk naming ".", ".." or an empty name (einval), sending
-%% nothing; every other malformed request is the funnel's to refuse, so it reaches the
-%% grant and comes back as the funnel's einval, as a negative count does.
-the_funnel_alone_checks_a_request_against_the_grammar_test() ->
-    {Grant, {At, Tree, rw} = Entry} = traced_grant([]),
-    ?assertEqual([{error, einval}], erx_file_remote:exchange(Entry, [{read, 1, 0, -1}])),
-    ?assertMatch([{read, 1, 0, -1}], received(Grant)),
-    [?assertEqual([{error, einval}], erx_file_remote:exchange(Entry, [{walk, ?ERX_P9_NOFID, 1, Names}]))
-     || Names <- [[<<".">>], [<<"..">>], [<<>>], [<<"d">>, <<"..">>]]],
-    ?assertEqual([{error, erofs}], erx_file_remote:exchange({At, Tree, ro}, [{write, 1, 0, <<"k">>}])),
-    ?assertEqual([], received(Grant)),
+%% The owner alone checks a record against the grammar: a record of a negative count
+%% reaches it and comes back as its einval.
+the_owner_alone_checks_a_record_against_the_grammar_test() ->
+    {Grant, {Owner, No, rw}} = traced_grant([]),
+    Tag = make_ref(),
+    Owner ! ?ERX_FILE_MSG_RECORD(self(), {read, Tag, {grant, No, []}, 0, -1}),
+    receive ?ERX_FILE_MSG_REPLY(Tag, Reply) -> ?assertEqual({error, einval}, Reply) end,
+    ?assertMatch([{read, Tag, _, 0, -1}], received(Grant)),
     stop_grant(Grant).
 
-%% With no attach, a walk is the first request an open sends, so a grant that has ended
-%% answers at the walk: open_fid/2 answers that eio, never a missing file.
-an_open_fid_on_an_ended_grant_answers_eio_test() ->
+%% A grant that has ended answers the image's open eio, never a missing file.
+an_image_open_on_an_ended_grant_answers_eio_test() ->
     {Grant, Entry} = traced_grant([{file, <<"f">>, <<"hello">>}]),
     stop_grant(Grant),
-    ?assertEqual({error, eio}, erx_file_remote:open_fid(Entry, [<<"f">>])).
+    ?assertEqual({error, eio}, erx_file_remote:open_image(Entry, [<<"f">>])).
 
 %% A writable grant of erx_fs_test_tree whose owner's received messages the case traces,
-%% and its entry as a namespace holds it: where the grant is, its tree and its rights.
+%% and its entry as a namespace holds it: its owner, its number and its rights.
 traced_grant(Args) ->
     {ok, Owner, Handle} = erx_fs:start_link(erx_fs_test_tree, [{name, <<"data">>} | Args], rw),
     unlink(Owner),
     1 = erlang:trace(Owner, true, ['receive']),
-    {Owner, {{Owner, erx_fs:handle_number(Handle)}, erx_fs:handle_tree(Handle), rw}}.
+    {Owner, {Owner, erx_fs:handle_number(Handle), rw}}.
 
-%% The requests the grant received since the last call, in order.
+%% The records the owner received since the last call, in order.
 received(Grant) ->
     Ref = erlang:trace_delivered(Grant),
     receive {trace_delivered, Grant, Ref} -> ok end,
@@ -790,7 +785,7 @@ received(Grant) ->
 
 traced(Grant) ->
     receive
-        {trace, Grant, 'receive', {_No, {erx_9p, _, _, Request}}} -> [Request | traced(Grant)];
+        {trace, Grant, 'receive', ?ERX_FILE_MSG_RECORD(_, Record)} -> [Record | traced(Grant)];
         {trace, Grant, 'receive', _} -> traced(Grant)
     after 0 -> []
     end.
