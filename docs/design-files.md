@@ -2654,12 +2654,21 @@ writes in Erlang form the `erx_files` application
 -callback root(Fs :: term()) -> {ok, Tree :: binary(), Node :: term(), qid()}.
 -callback walk(Node :: term(), Name :: binary(), Fs :: term()) ->
               {ok, Node1 :: term(), qid()} | {error, file:posix()}.
-%% A tree that adds forget keeps each node its walk or make answers alive for
-%% the calling grant until the grant forgets it or ends. The one callback without a reply.
+%% A tree that adds forget and hold keeps nodes alive. It keeps each node its walk
+%% or make answers for the calling process until that process forgets it or ends.
+%% The one callback without a reply.
 -callback forget(Node :: term(), Fs :: term()) -> term().
 -callback getattr(Node :: term(), Fs :: term()) ->
               {ok, attr()} | {error, file:posix()}.
+%% In a tree that keeps nodes alive, every Handle open, make or hold answers is a
+%% value the tree answers once and never again while it runs, and holds its node
+%% until clunk of that Handle, or the end of the process it was answered to;
+%% nothing else lets that hold go.
 -callback open(Node :: term(), Flags :: non_neg_integer(), Fs :: term()) ->
+              {ok, Handle :: term()} | {error, file:posix()}.
+%% A Handle that only holds Node: no permission check, no effect of an open, and
+%% the Handle serves no read, write or readdir.
+-callback hold(Node :: term(), Fs :: term()) ->
               {ok, Handle :: term()} | {error, file:posix()}.
 %% A read or a write that waits for an event answers {wait, Keeper, Request}:
 %% the tree's Keeper answers it later, through erx_fs_waits ("Waiting requests").
@@ -2698,15 +2707,15 @@ writes in Erlang form the `erx_files` application
                  Kind :: file | directory | {node, Node :: term()},
                  Fs :: term()) ->
               ok | {error, file:posix()}.
--callback rename(Dir :: term(), Name :: binary(), NewDir :: term(),
-                 NewName :: binary(), Fs :: term()) ->
+-callback rename(Dir :: term(), Name :: binary() | {node, binary(), Node :: term()},
+                 NewDir :: term(), NewName :: binary(), Fs :: term()) ->
               ok | {error, file:posix()}.
 -callback fsync(Handle :: term(), Fs :: term()) ->
               ok | {error, file:posix()}.
 -callback xattr(Node :: term(), Op :: xattr_op(), Fs :: term()) ->
               {ok, term()} | {error, file:posix()}.
--optional_callbacks([subtree/3, forget/2, readlink/2, write/4, make/4, setattr/3,
-                     unlink/4, rename/5, fsync/2, xattr/3]).
+-optional_callbacks([subtree/3, forget/2, hold/2, readlink/2, write/4, make/4,
+                     setattr/3, unlink/4, rename/5, fsync/2, xattr/3]).
 
 -type what() :: {file, Mode :: 0..8#7777, Flags :: non_neg_integer()}
               | {directory, Mode :: 0..8#7777, Owner :: pid()}
@@ -2745,11 +2754,28 @@ other client's request can come between its parts:
   tree's answers only its next tree, in the grant's process): the grant
   sends it and goes on, and since one
   process's messages arrive in order, it never overtakes the grant's
-  later walk of the same node. A hold is keyed by its grant, so walking
-  a node twice holds it once and a forget of a node not held does
-  nothing, and the tree drops every hold of a grant that ends. A tree
-  without `forget` holds nothing, and a request through a fid whose node
+  later walk of the same node. A walk's hold is keyed by the calling
+  process, here the grant's, so walking a node twice holds it once and
+  a forget of a node not held does nothing, and the tree drops every
+  hold of a process that ends, its walks' and its handles' alike, watching
+  each process from its first hold to its last. A tree
+  without `forget` and `hold` holds nothing, and a request through a fid whose node
   it freed answers what it answers for a node that is gone.
+* An open's hold is its handle, never its caller. Every `Handle` that
+  `open`, `make` or `hold` answers holds its node, and only `clunk` of
+  that `Handle`, or the end of the process it was answered to, lets the
+  hold go. A tree answers each handle once and never again while it
+  runs, so a `clunk` repeated, or of a handle whose hold has gone,
+  releases nothing, and a `forget` never releases what a handle holds.
+  So where one process calls a tree for many clients, as a tree's one
+  owner does for every grant
+  ([design-file-requests.md](design-file-requests.md#trees)), one
+  client's cleanup lets go only the handles of its own opens, and no
+  count stands between a release and the hold it ends. `hold` answers a
+  handle that holds its node and does nothing else, for an open with
+  no access, which serves no read, write or readdir: it checks no
+  permission and has none of `open`'s effects. A tree adds `hold` with
+  `forget`.
 * `make` of `{file, Mode, Flags}` serves `lcreate` whole: it creates the
   file, or, without `EXCL`, opens the regular file `Name` already names,
   and either way returns the open `Handle`, counted as an open as `open`'s
@@ -2765,7 +2791,10 @@ other client's request can come between its parts:
   `remove` acts on its fid's file, as 9P's `remove` does, and never on
   a file a `rename` or a create has put under the name since the fid
   was walked; once the name names the fid's node again, the same
-  `remove` succeeds.
+  `remove` succeeds. `rename` receives `{node, Name, Node}` in `Name`'s
+  place for 9P2000.L's `rename` of a fid and for the record
+  `rename_open`, and moves `Name` only if it still names `Node`, by the
+  same rule in the same one step; `renameat` passes `Name` alone.
 * `setattr` receives `{open, Handle}` for an opened fid and `{node, Node}`
   for an unopened one, so a size change checks the open's access through
   an opened fid and the file's permission otherwise, as `setattr`'s row

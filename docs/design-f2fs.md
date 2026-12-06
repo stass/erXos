@@ -1987,7 +1987,7 @@ F2FS serves its trees through `erx_fs` grants, and its callback module,
 `erx_f2fs`, is all of it that the layers above see.
 
 * **The callbacks.** `erx_f2fs` implements every callback of `erx_fs`:
-  `walk`, `forget`, `getattr`, `open`, `read`, `readdir`, `readlink`,
+  `walk`, `forget`, `getattr`, `open`, `hold`, `read`, `readdir`, `readlink`,
   `statfs`, `clunk`, `write`, `make`, `setattr`, `unlink`, `rename`,
   `fsync` and `xattr`. `make` keeps files, directories, symlinks and hard
   links, and answers `eperm` for device nodes. `xattr` answers `enotsup`. A device node, FIFO or
@@ -2001,8 +2001,9 @@ F2FS serves its trees through `erx_fs` grants, and its callback module,
   bit and answers `eacces` without it, by erx_ramfs's rule too
   (`erx_fs:search_permitted/1`).
 * **Nodes and identity.** A node is an inode's nid and its `i_generation`,
-  and a handle its node, the access it was opened for and whether it
-  appends; only the
+  and a handle its node, the access it was opened for, whether it
+  appends and a number the volume draws for it, rising for the volume's
+  life, so no two handles are equal; only the
   volume's modules build them, from the inode itself, and every request
   that reaches a file resolves the node or handle it names through one
   lookup that reads the inode at the nid and answers `estale` when its
@@ -2016,8 +2017,8 @@ F2FS serves its trees through `erx_fs` grants, and its callback module,
   naming a file it never walked. A freed inode's nid is handed out again after
   the next commit, so without the generation a released node or handle
   presented again would reach the next file at its nid, past that file's
-  permission checks; a hold is kept by node, so a stale `forget` or
-  `clunk` releases nothing. A qid's path is the nid in the
+  permission checks; a hold is kept by node, and an open's by its
+  handle's number, so a stale `forget` or `clunk` releases nothing. A qid's path is the nid in the
   low 32 bits and `i_generation` in the high 32
   ([design-storage.md](design-storage.md#read-write-storage)), unique
   while the domain lives by the generation rule of [Inodes](#inodes), and
@@ -2040,9 +2041,19 @@ F2FS serves its trees through `erx_fs` grants, and its callback module,
   itself and a setattr of its mode or times leave its version. A make
   answers the qid the change leaves, one with `O_TRUNC` the qid the
   truncate leaves.
-* **Holds.** `walk` holds the node it answers for the calling grant, in
-  the same step, and `forget` and a grant's end release it; an open holds
-  its file. An inode that loses its last link becomes an orphan and stays
+* **Holds.** A hold is released only by what took it, by the contract
+  of [design-files.md](design-files.md#serving-the-erx_fs-behaviour).
+  `walk` and `make` hold the node they answer for the calling process,
+  in the same step, once however often it walks there, and that
+  process's `forget` or end releases it. Each handle `open`, `make` or
+  `hold` answers holds its file by the handle's number, and only `clunk`
+  of that handle, or the end of the process it was answered to,
+  releases it. So the volume keeps, for each node, the processes whose
+  walks hold it and the numbers of the handles that hold it, and counts
+  nothing: one owner calls the volume for every grant
+  ([design-file-requests.md](design-file-requests.md#trees)), and one
+  grant's `clunk` or its step's `forget` cannot release another grant's
+  open. An inode that loses its last link becomes an orphan and stays
   one until its freeing ends, which starts when its last hold goes, at
   once if none holds it, so an unlinked open file stays readable and a
   power cut, before the freeing or between its steps, leaves it to
@@ -3214,6 +3225,7 @@ inputs, each paired with the seeded fault it must catch:
 | truncating to one byte and extending reads zeros | the kept block's tail left as it was |
 | a `setattr` raise and a write past a gap read zeros over a stale tail and over nodes past a size | the truncate to the old size skipped for writes past a gap |
 | a large file unlinked and checkpointed between its freeing steps is an orphan in that checkpoint, and a mount frees the rest | the inode dropped from the orphans when its last hold goes |
+| one process opens a file twice and takes a `hold` on it, and the file is unlinked: it stays readable through whichever open handle is clunked last, a second `clunk` of the first handle and a `forget` of its node release nothing, `getattr` answers its node while only the `hold`'s handle keeps it, and its freeing starts at the last handle's `clunk` | an open's hold counted by process and node: the second `clunk` of the first handle releases the other open's hold, whose read then answers `estale`; or `hold` kept as a walk's: the `forget` releases it, and `getattr` answers `estale` |
 | a new inode at a reused nid gets a new qid path, the freed inode Linux-made with the generation the epoch would give | the generation taken from the epoch alone |
 | a volume one checkpoint below its bound of 2^32 epochs ends after that commit | the bound removed |
 | the mount refuses each refused checkpoint flag and missing dependency | `DISABLED` accepted |

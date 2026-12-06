@@ -555,23 +555,55 @@ An `open` takes an access mode: read, write, both, or **none**. An open
 with no access holds its node and nothing else, as FreeBSD's `O_PATH`
 descriptor does (`open(2)` of FreeBSD 15.1.0: such a descriptor serves
 `fstat` and the `*at` calls, and `read` and the calls that work on the
-file are not allowed): the owner calls no `open` callback of its tree,
-so the open has none of an ordinary open's effects, and a read, a
-write or a `readdir` through it answers `EBADF`. It serves `getattr`,
-`setattr` by node, `readlink`, the extended attributes, a place's
-start, and an `open` with no names, which opens the node it holds with
-an access mode, as FreeBSD's `openat` with an empty path and
-`O_EMPTY_PATH` does. The bridge is its one user
+file are not allowed): the owner calls its tree's `hold` in place of
+`open`, which takes the node's hold and does nothing else
+([Trees](#trees)), so the open has none of an ordinary open's effects,
+and a read, a write or a `readdir` through it answers `EBADF`. It
+serves `getattr`, `setattr` by node, `readlink`, the extended
+attributes, a place's start, an `open` with no names, which opens the
+node it holds with an access mode, as FreeBSD's `openat` with an empty
+path and `O_EMPTY_PATH` does, and the two records below that act on
+the name it was walked to. The bridge is its one user
 ([The bridge](#the-bridge)); a program is not offered it.
 
 The operations are the file operations of POSIX's calls: `open`, which
 also creates, `close`, `read` and `write` at an offset, `getattr` and
 `setattr`, which carries a truncation, `readdir`, `mkdir`, `unlink`,
 `rename`, `link`, `symlink`, `readlink`, `statfs`, `fsync`, the
-extended attributes, `lock` and `getlock`, `remove`, which unlinks the
-node an open with no access holds by the name it was walked to and
-ends the open, as 9P2000.L's `remove` does for a fid, and `cancel` for
-a waiting lock, the one record a cancel acts on. A read or a write at the description's offset is the
+extended attributes, `lock` and `getlock`; the two records from an
+open with no access that 9P2000.L's fids need; and `cancel` for a
+waiting lock, the one record a cancel acts on.
+
+* **`remove`** names an open with no access and nothing else. It
+  unlinks the node the open holds by the name the open was walked to
+  and ends the open, as 9P2000.L's `remove` does for a fid.
+* **`rename_open`** names an open with no access, a place and a new
+  name, its fields `open`, `to` and `to_name`, the last two as
+  `rename`'s destination is named, and it changes names. It moves the node the
+  open holds from the name the open was walked to into the place's
+  directory under the new name, as 9P2000.L's `rename` does for a fid,
+  and keeps the open, which records its new directory and name.
+
+Each acts only while the name the open was walked to, in the directory
+it was walked in, still names the open's node, and answers `ENOENT`
+otherwise with nothing changed, so it never removes or moves another
+file. The tree makes that check and the change in one callback
+([design-files.md](design-files.md#serving-the-erx_fs-behaviour)), so
+no other change to the tree comes between them. The open does not hold
+its directory: a directory removed since the walk names nothing, and
+a directory's node that a tree has reused for another directory does
+not name the open's node under the walked name, so both answer `ENOENT`
+and neither reaches another file. Each answers `EBADF` from an open with an access
+mode, which has no walked name to act on, and `EBUSY` from an open
+with no access made at a grant's root, which was walked by no name, as
+FreeBSD's `unlink` and `rmdir` answer for the root of a mounted file
+system (`kern_funlinkat_ex` and `kern_frmdirat` in
+`sys/kern/vfs_syscalls.c` of FreeBSD 15.1, [References](#references)). `rename_open`
+is a record of its own, as `remove` is beside `unlink`, so each record
+names its file one way: `rename` by a place and a name, `rename_open`
+by an open.
+
+A read or a write at the description's offset is the
 caller's core's, which keeps the offset
 ([Descriptions](#descriptions)), so an owner sees positioned reads and
 writes only, and an `lseek` is the core's own but to the end, which is
@@ -727,11 +759,10 @@ processes:
   number learned by another domain reaches no row (F1 of
   [design-files.md](design-files.md#invariants));
 * **opens.** For each client domain the opens its core made: a number
-  the owner gave, the node, the grant the open was made through, the
-  access mode and whether it appends, and for an open with no access
-  the directory and the name it was walked to. An open holds its node,
-  as [design-f2fs.md](design-f2fs.md#the-interface) and
-  [design-tmp.md](design-tmp.md#fids-and-nodes) say of a hold, and ends
+  the owner gave, the node, the handle its tree answered, the grant the
+  open was made through, the access mode and whether it appends, and
+  for an open with no access the directory and the name it was walked
+  to. An open holds its node through its handle (below), and ends
   at its `close`, at the end of its grant, and of no other, or at its
   client domain's end, which the owner learns from `monitor_node/2`, a
   watch of the connection that sends nothing to the other domain
@@ -759,6 +790,51 @@ These tables are the owner's in Erlang while records reach it as
 messages, at rung 3 of [the ladder](#the-ladder); once records arrive
 over record lanes they are rows of the owner's runtime's core, and the
 owner writes the grant rows alone ([The serving core](#the-serving-core)).
+
+**A hold belongs to the open that took it.** A node that has lost its
+last name lives while something holds it, so an unlinked file stays
+readable while it is open. One owner calls the tree for every grant,
+so the tree cannot tell grants apart by who calls it, and a hold kept
+by caller would let one grant's cleanup release a node another grant's
+open still reads. So the hold an open relies on is its **handle**:
+
+* `open` and `make` answer a handle for an open with an access mode,
+  and `hold` answers one for an open with no access, which takes the
+  hold and does nothing else: no permission check and none of an
+  open's effects;
+* a handle is a value the tree answers once and never again while it
+  runs, and the tree keeps the node while any of its handles is live;
+* only `clunk` of that handle lets its hold go, and the owner calls
+  `clunk` in one place, where an open's row ends, removing the row in
+  the same step.
+
+So an open's hold is taken at its open and let go at its end, and
+nothing else lets it go: a grant's end ends that grant's open rows, each
+of which clunks its own handle, and a `clunk` repeated or made after its
+open ended names no live handle and releases nothing. No count is kept
+for anyone, so no release can be one too many. The contract is
+[design-files.md](design-files.md#serving-the-erx_fs-behaviour)'s, and
+F2FS ([design-f2fs.md](design-f2fs.md#the-interface)), the FAT volume
+([design-storage.md](design-storage.md#read-write-storage)) and `/tmp`
+([design-tmp.md](design-tmp.md#fids-and-nodes)) keep it.
+
+A walk's hold lasts one record. A tree holds each node its `walk` or
+`make` answers for the caller, so a record's walk and its operation see
+the nodes as the walk answered them, and the owner forgets every node
+the record's step walked or made when the step ends. Between two
+records the owner holds no node by walk, so a `forget` releases only a
+walk of the record that is ending, never what an open relies on. The
+directory an open with no access was walked in is not held: `remove`
+and `rename_open` check the walked name in one callback
+([The file record](#the-file-record)), so each open keeps exactly one
+hold. `hold` is the one tree call an open with no access makes, in the
+step of its walk; for a tree kept in a process of its own it is one
+message each way, which a bridge's `walk` pays and no program's call
+does.
+
+If the owner itself ends, every open it made ends with it, and the
+tree, which watches each process from its first hold to its last, lets
+go every hold that process took: its walks and its handles alike.
 
 **An owner never waits for a client.** At rung 3 it is spawned with
 `{async_dist, false}` and sends every reply to another domain with
@@ -1513,7 +1589,7 @@ waiting on them. Each message is one record of the core, or none:
 | `lcreate` | an `open` that creates, at the fid's open and the name; the fid names the new open |
 | `read`, `write`, `readdir`, `getattr`, `setattr`, `fsync`, `readlink`, `statfs`, the extended attributes, `lock`, `getlock` | the record on the fid's open |
 | `mkdir`, `symlink`, `link`, `renameat`, `unlinkat` | the record at the directory fid's open and the name |
-| `rename`, `remove` | the record with the fid's open as its source: it acts on the name the open was walked to, in the directory it was walked in, only while that name still names the open's node, and answers `ENOENT` otherwise, so it never moves or removes another file |
+| `rename`, `remove` | `rename_open` from the fid's open to the directory fid's open and the new name, or `remove` of the fid's open: each acts on the name the open was walked to, in the directory it was walked in, only while that name still names the open's node, and answers `ENOENT` otherwise, so it never moves or removes another file ([The file record](#the-file-record)); after a `rename` the fid names the same open, which records its new name |
 | `clunk` | `close` of the fid's open, after the fid's waiting calls have ended |
 | `flush` | `cancel` of the tag's record if it is a waiting lock; `Rflush` goes once that record has ended, after its own reply if one came |
 | `version`, and the edge's end | every waiting lock cancelled and every fid's open closed; then `Rversion`, or the bridge's end |
@@ -1912,8 +1988,9 @@ step. An owner is one process and runs one record at a time.
 | An `open` at an owner whose grant already holds 4,096 opens of the sending domain | `EMFILE` ([Trees](#trees)) |
 | A write, a create or a truncation that would pass `/tmp`'s cap, or pages the domain cannot give | `ENOSPC`, nothing written |
 | A path through more than 32 links | `ELOOP` |
-| A `rename` or a `link` between two trees | `EXDEV` |
-| A `remove`, or a `rename` from an open with no access, whose walked name no longer names the open's node | `ENOENT`, nothing changed |
+| A `rename`, a `rename_open` or a `link` between two trees | `EXDEV` |
+| A `remove` or a `rename_open` whose walked name no longer names the open's node | `ENOENT`, nothing changed |
+| A `remove` or a `rename_open` from an open with an access mode; from an open with no access made at a grant's root | `EBADF`; `EBUSY` |
 | A record that names a grant number the sending domain holds no row for, or an open that is not that domain's | `EACCES`; `EBADF` |
 | A record from a domain that already has `file_records` records at the owner on the record's pool, work entries or wait entries | `EAGAIN` at once, with no row, and counted; erXos's runtime never sends it ([Admission](#admission)) |
 | A lock that asks to wait, arrives on a work entry because the domain's wait entries there are all taken, and must wait | `ENOLCK` at once ([Admission](#admission)) |
@@ -2107,6 +2184,7 @@ none.
 | A reply reaches only its request | an alias and a monitor for each request, and the client's checks of its reply | the tag's generation, and the same checks on the tag |
 | A request that waits ends once | a keeper's completion | the entry ends at its reply or its owner's end; any other end detaches it |
 | A handle ends once, at its close or its holder's end | F10, with a monitor from the server to each fid owner of another domain | an open row ends at its `close`, its grant's end or its domain's end, which `monitor_node/2` reports |
+| An unlinked file lives while an open needs it, and one client's cleanup never frees another's | a hold for each grant's process, which the tree keys by its caller | an open's handle, which only its `clunk` lets go, and a walk's hold for one record ([Trees](#trees)) |
 | One request at a time uses a shared offset | the description's process | the description's turn |
 | A description outlives a close while a request uses it | the description process's life | the description lives while a waiting record names it, and its owner's open is closed after |
 | A clunk or a `remove` waits for its fid's requests, and flushes answer in order | at every grant | at the bridge, for its edge |
@@ -2115,7 +2193,7 @@ none.
 | Authority follows the sending domain | a grant's check of the envelope | a grant row found by its number among the sending domain's rows; numbers that its runtime gives once, across all its owners |
 | A mapped file's reads and writes go to its mapper | the handlers, by the session's table of open files, designed and not built | none: no mapping reaches a file that can change |
 | Locks end at every close of a descriptor | [design-files.md](design-files.md#locks) | the lock mark, and `/tmp`'s lock generation |
-| A walked file stays named across a rename or an unlink | a grant's walked fid | an open with no access, and the check of the walked name before a `remove` or a `rename` from it |
+| A walked file stays named across a rename or an unlink | a grant's walked fid | an open with no access, and the check of the walked name before a `remove` or a `rename_open` from it |
 | A step never stops half-way for want of memory | none: a process's heap grows | the reserve and the `short` retry |
 | A record reaches only the image its gate was made for | none: a frame arrives on the image's own channel | the label's generation, checked in the step |
 | A sender never waits for a stopped peer | none: a grant for each client absorbs the wait | two pools of `file_records` entries for each pair of domains, one for work and one for waiting locks, kept by the one point every record for another domain passes; a full lane holds a record in its core's entry or a reply in its row |
@@ -2167,6 +2245,7 @@ fail on.
 | A description keeps its authority (programs suite) | `fchmod` through a descriptor opened read-only succeeds through an `rw` bind and answers `EROFS` through an `ro` bind of the same file, also after a child inherits it | the check made against the access mode |
 | A directory handed to a narrower program (programs suite) | a child whose table does not reach `/tmp/a` opens `b` with `openat` from an inherited descriptor of `/tmp/a`, and cannot reach `/tmp/c` from it | the walk made over the child's own table: `b` is not found; or `..` walked: `c` is read |
 | Unlink while open (host, programs suite, on `/tmp` and on `/data`) | reads go on after the unlink; the space is freed at the last close | the node freed at the unlink: a use after free, or `ESTALE` |
+| A hold belongs to its open (host, property, one owner over F2FS's volume and the FAT volume on stand-in devices and over `erx_ramfs`) | two grants of two domains open one file, one with an access mode and one with none, and it is unlinked; random sequences of records through either grant, walks of other files among them, closes, a repeated `clunk` of an ended handle, and either grant taken back, leave the file readable through the other grant's open until that open ends, and freed at its end | holds kept by the calling process: once the first grant is taken back, or once a walk through it is forgotten at its step's end, the second grant's read answers `ESTALE` on F2FS and `ENOENT` on FAT |
 | A close while a record waits (host, exhaustive over the orders of a waiting read, a close by another thread and the reply) | the open's number is free at once; the read completes with its bytes; the owner's open is closed once, after it | the description freed at the close: a use after free; or the open closed before the reply: `EBADF` |
 | A step that does not answer changes nothing else (host, property) | for `short`, the core before and after is equal; for `wait`, equal but for the slot, the turn and the record's entry | a `read` that advances the offset before it waits |
 | A call runs once (programs suite on Fiasco, and the slot's states exhaustively on the host) | a paused program's call is ended and made again before the file thread takes it, after the step and before the reply, and while the record waits; each time an appending `write` lands once and a `read` advances the offset once | the slot's check removed: two copies of the write |
@@ -2200,7 +2279,7 @@ fail on.
 | A narrowed program (programs suite) | a path that climbs above its entry, or lies outside its table, is not found | the resolver climbing at an entry's root |
 | One resolver (host, differential, and its fuzz target) | the C resolver returns the Erlang resolver's actions over the path corpus | a link count that never ends: the fuzz target reports the loop |
 | Erlang behaves like stock OTP (the oracle suites) | OTP's `file_SUITE` and `prim_file_SUITE` give on the core what they give on stock OTP | a `read_file_info` whose reply leaves out `mtime`: the comparison with stock OTP differs |
-| The bridge's fids (host, property over a stand-in owner, against a model of 9P2000.L's fid and tag rules) | random sequences of `walk`, clones, `lopen`, `lcreate`, I/O, `rename`, `remove`, `clunk`, `flush`, `version` and the edge's end, with renames and unlinks of walked files between them, give the model's replies; a walk, a rename of the walked file, then a `getattr` on the fid answers the file's attributes; nothing is held after `version` or the edge's end | a walked fid kept as its path and walked again at its next use: after the rename the `getattr` answers `ENOENT`; or a `remove` by the walked name without its check: after a rename and a new file under the old name, the new file is removed |
+| The bridge's fids (host, property over a stand-in owner, against a model of 9P2000.L's fid and tag rules) | random sequences of `walk`, clones, `lopen`, `lcreate`, I/O, `rename`, `remove`, `clunk`, `flush`, `version` and the edge's end, with renames and unlinks of walked files between them, give the model's replies; a walk, a rename of the walked file, then a `getattr` on the fid answers the file's attributes; a `rename` of a fid then a `remove` of it removes the file under its new name; nothing is held after `version` or the edge's end | a walked fid kept as its path and walked again at its next use: after the rename the `getattr` answers `ENOENT`; or a `remove` or a `rename_open` by the walked name without its check: after a rename and a new file under the old name, the new file is removed or moved; or a `rename_open` that leaves its open's name as it was: the `remove` after it answers `ENOENT` |
 | A flush (host, a stand-in owner that answers late) | a flushed `read` gets its `Rflush` after the read's own reply, never before, and a flushed waiting lock after the lock's `EINTR`, which its cancel brings; a later request with the same tag gets its own reply | `Rflush` sent at the `flush`: the old read's reply reaches the reused tag |
 | Shared mappings (programs suite) | `mmap` with `MAP_SHARED` of a `/tmp` file opened `O_RDWR` answers `ENODEV` with `PROT_READ` alone and with `PROT_WRITE`; a shared mapping of a file of the release slice reads its bytes, and `mprotect` to `PROT_WRITE` on it answers `EACCES`; a private mapping of a `/tmp` file is a copy as today, writable, and the file is unchanged after a store through it | the refusal keyed on `PROT_WRITE` rather than on the entry's provider: the read-only `/tmp` mapping is made; the shared mapping's capability made with `WRITE`: `mprotect` succeeds |
 | musl reads its files from any tree (programs suite) | with `TZ` naming a zone of non-zero offset whose file lies under `/data`, and again under `/tmp`, `localtime` gives that zone's offset and name; a message catalog under `/tmp` gives its string through `catopen` and `catgets`, and a translation under `/tmp` through `dcgettext` | `__map_file` with `MAP_SHARED`: `localtime` answers UTC and the translation its untranslated text |
@@ -2370,6 +2449,17 @@ device's write is most of a write.
   direct-access mapping allows. It would make a read cost no call. It
   is the fix the [watch list](todo-performance.md) names for the
   copies, with a mapping of a file's own pages.
+* **A count of holds for each caller at the tree**, so that one owner
+  calling for every grant takes a node once per walk and per open and
+  lets it go once per `forget` and `clunk`. It is right only while
+  every path of the owner pairs each hold with exactly one release; one
+  release too many on one grant's path, a cleanup that forgets a node
+  it did not walk or clunks a handle twice, takes the hold another
+  grant's open relies on, and the tree cannot tell whose it was. It
+  also keeps the owner's count, for each grant, of the nodes its opens
+  name, to decide what to forget. A hold that is its open's handle
+  makes that release impossible to write and needs neither count
+  ([Trees](#trees)).
 * **A second resolver in C for programs only.** Two implementations of
   one decision.
 * **A session's mapper for read-only shared mappings of a file that can
@@ -2485,12 +2575,6 @@ device's write is most of a write.
 These are left open by the text above, and are settled in this design
 before `abi/protocols/file.txt` declares the operations they touch.
 
-* **A rename from an open with no access.** The bridge's `rename`
-  takes the fid's open as its source and acts only while the walked
-  name still names the open's node ([The bridge](#the-bridge)), but
-  the operations name only `remove` in that form: whether this is a
-  form of `rename` with an open in place of the source's place, or an
-  operation of its own, is not declared.
 * **A walk that stops short other than at a link.** A walk that stops
   at a link or short of its names answers with how many names were
   walked and what was met ([The file record](#the-file-record)). What
@@ -2520,7 +2604,7 @@ before `abi/protocols/file.txt` declares the operations they touch.
 | [design-files.md](design-files.md#serving-the-erx_fs-behaviour): serving, who a grant is for, bounds, waiting requests, shared mappings | an owner is one process for a tree; a grant, an open and a record are rows, a grant by a number the owner never reuses, in the owner at rung 3 and in its runtime's core once records arrive over lanes, the grant rows written by the owner alone; F1 and F4 are stated on rows; a keeper is the owner answering later; a lock that must wait is held on one of its client domain's wait entries, at most `file_records` for each client domain, in place of a grant's 64 held requests, and past them a lock that must wait answers `enolck`, while the share of 256 locks stays; `file_records` is the one bound on records, so a grant's `in_flight` and `msize` and a tree service's facet quantities go, but for `files_max_frame_min`; a grant's opens are at most 4,096, past which an `open` answers `emfile`, in place of the pool of fids ([Admission](#admission)); `MAP_SHARED` of a file that can change answers `ENODEV`, and the mapper, its object, its write-back and the session's table of open files go, with F7 and F8 restated ([Mapped files](#mapped-files)) |
 | [design-files.md](design-files.md#erlang-clients-prim_file-and-erx_file_remote), [design-files.md](design-files.md#native-clients-liberxs-file-client), [design-files.md](design-files.md#resolving-a-path) | both clients are callers of the runtime's core; a namespace entry names an owner's pid and a grant's number; the resolver is the core's |
 | [design-programs.md](design-programs.md): the handler, the channel, the program protocol, descriptors and files, file objects, performance | the handler has no part in a file call; the `file` and `local` cases leave the channel; a description is a row of the core; `MAP_SHARED` of a file that can change answers `ENODEV`, no shared mapping of a file is made with `WRITE`, and the mapper, the mapping open and the mapping quota go, with P14 restated; "Interrupted calls" gains a blocking lock, `F_SETLKW` and `lockf`'s `F_LOCK`: `EINTR` after a handler without `SA_RESTART`, restarted after one with it, its wait woken as every wait is and its cancel sent by the waiting thread; an `exec`'s quiesce wakes every other worker at its start, so a lock's wait is cancelled and the worker waits at the region's entry ([Waiting](#waiting)) |
-| [design-tmp.md](design-tmp.md) | the tree is the core's; `erx_ramfs` is the owner process for a grant on it and calls the core; the grant's heap bound, T1 and T6 go |
+| [design-tmp.md](design-tmp.md) | the tree is the core's; `erx_ramfs` is the owner process for a grant on it and calls the core; the grant's heap bound, T1 and T6 go; T3's holds are an open's handle, let go only by its `clunk`, and a walk's for one record ([Trees](#trees)) |
 | [design-f2fs.md](design-f2fs.md#the-interface), [design-f2fs.md](design-f2fs.md#one-process-owns-a-volume) | the volume is its tree's owner and serves records, and fills its runtime's core and reports each change to it; `erx_f2fs`'s callback module and its call for each callback go |
 | [design-storage.md](design-storage.md#the-metadata-cache), [design-drives.md](design-drives.md) | the data share, stated there with this design; the FAT volume as an owner |
 | [design-runtime.md](design-runtime.md#files), [design-fiasco.md](design-fiasco.md#message-gates), [design-abi.md](design-abi.md#program-protocol) | the core and the file thread in every runtime, and the gate, stated there with this design; a file gate's label is the image's index and generation; `abi/protocols/file.txt` and its generator; on Fiasco a doorbell another domain rings is bound to no thread above the base, so a record lane's bell binds to its reader's file thread ([design-fiasco.md](design-fiasco.md#urgency)) |
@@ -2566,6 +2650,11 @@ its place.
   `765da71f81879a7ddc1d74078aedf7ac43c4aee43d108f2ce6f565572a70e8c2`,
   kept in `~/erxos-ref/sources/freebsd-15.1.0-open/`: `O_PATH` and
   `O_EMPTY_PATH`.
+* FreeBSD 15.1, `sys/kern/vfs_syscalls.c`, SHA-256
+  `3d9650e62f9da3d066ab6f5217c3a77562d66ab84854670e148c3aa852241a29`,
+  kept in `~/erxos-ref/sources/freebsd-15.1-vfs/`: `kern_funlinkat_ex`
+  and `kern_frmdirat` answer `EBUSY` for the root of a mounted file
+  system.
 * FreeBSD 15.1.0, the manual page `fcntl(2)` (`lib/libsys/fcntl.2`,
   SHA-256
   `d67fe0176f85d04795dd86aa1ce045bad1f92ea50417078110ec7d3d19c97475`):

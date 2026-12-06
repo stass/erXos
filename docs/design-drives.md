@@ -1370,16 +1370,17 @@ Two things finish volumes:
      and a long copy, whose batch is nearly all FAT entries, commits
      about once every 32 MiB at 32 KiB clusters, every 4 MiB at 4 KiB
      clusters and twice a MiB at 512-byte clusters.
-  2. **The table** of the files fids name, a quarter, 524,288 bytes,
-     counted in holds, one grant's on one file: as many holds as fit it
+  2. **The table** of the files held, a quarter, 524,288 bytes,
+     counted in holds, each one process's walk or one open's handle on
+     one file: as many holds as fit it
      at what a collection counts for the dearest, a file's first, about
-     54 heap words with its entry and the grant's watch, 4,523 bytes, so
+     54 heap words with its entry and the watch of its process, 4,523 bytes, so
      115 holds, past which a walk, the one into the volume's root
-     included, a create or a mkdir answers `enfile` ("File identity and
+     included, an open, a `hold`, a create or a mkdir answers `enfile` ("File identity and
      version", [design-storage.md](design-storage.md#read-write-storage)).
-     A file is in the table only while a hold names it, and a grant is
+     A file is in the table only while a hold names it, and a process is
      watched only from its first hold to its last, so neither the files,
-     nor the grants each file records, nor the grants the volume watches
+     nor the holders each file records, nor the processes the volume watches
      outnumber the holds, however many grants come and go.
   3. **A request**, with the rest of the volume's state, three eighths,
      786,432 bytes. One request runs at a time. A read holds the run it
@@ -2600,13 +2601,14 @@ littlefs and FAT12 are refused by name. Three decisions are
 open:
 
 * **How many files a FAT volume holds.** The table's quarter of
-  `media_volume_bytes` is 115 holds at 2 MiB, each one grant's on one
-  file, so the 116th answers its walk `enfile`
+  `media_volume_bytes` is 115 holds at 2 MiB, each one process's walk
+  or one open's on one file, so the 116th answers its walk or its open
+  `enfile`
   ([Time and memory](#time-and-memory)). A shell's working directory
   holds no fid ([design-files.md](design-files.md#erlang-clients-prim_file-and-erx_file_remote)),
   a path operation holds a node only while it runs, an open file holds itself
-  and its entry's directory until it is closed
-  ([design-files.md](design-files.md#serving-the-erx_fs-behaviour)),
+  until it is closed, and only through its own handle
+  ([design-file-requests.md](design-file-requests.md#trees)),
   and a copy of a tree
   holds the directories on its path and the file it copies, so the
   common path holds a few; a file manager that keeps a directory's

@@ -2896,41 +2896,50 @@ tree beneath an entry"). The path depends on what the format offers:
   so no path is drawn twice while the domain lives. The server keeps the
   path in a table keyed by where the file's entry lies (its directory
   cluster and index), which a
-  rename or a move of the entry updates, for as long as any fid names
+  rename or a move of the entry updates, for as long as a hold names
   the file, and so as long as any session maps it, since a mapping's
   open holds fids ([design-files.md](design-files.md#shared-mappings)).
   The key is a name's place, not the file: a file whose name is removed
-  while fids name it leaves the key and keeps its path, so a name
+  while it is held leaves the key and keeps its path, so a name
   created later in the same place is another file with a path of its
-  own, and the removed file, reached only through its fids, is never
+  own, and the removed file, reached only through what holds it, is never
   found by a walk again, as FreeBSD's `msdosfs` keeps an unlinked but
   open file out of its lookup by entry place
   (`sys/fs/msdosfs/msdosfs_denode.c:129-134` at `release/14.3.0`).
   The table holds a removed file's entry too, and never evicts one. It
-  is counted in **holds**, a hold being one grant's on one file, which
-  a grant takes with the walk or the make that answers the file and
-  lets go when none of its fids names the file any more
-  ([design-files.md](design-files.md#serving-the-erx_fs-behaviour)):
-  a file is in the table exactly while a hold names it, and the server
-  watches a grant's end from its first hold until its last one goes,
-  so the table's entries, each entry's set of grants and the server's
-  watches of grants are each no more than its holds, however many
+  is counted in **holds**, by the contract of
+  [design-files.md](design-files.md#serving-the-erx_fs-behaviour),
+  each released only by what took it: a walk's hold, one calling
+  process's on one file, which the walk or the make that answers the
+  file takes and that process's `forget` or end lets go; and an open's,
+  the handle `open`, `make` or `hold` answers, which the server numbers
+  from a count that rises while it runs and which only that handle's
+  `clunk`, or the end of the process it was answered to, lets go. One
+  owner calls the server for every grant
+  ([design-file-requests.md](design-file-requests.md#trees)), so a
+  hold kept by caller alone would let one grant's cleanup take the file
+  from under another grant's open; kept by handle, a `clunk` lets go
+  only its own open's hold, and a repeated one nothing. A file is in
+  the table exactly while a hold names it, and the server watches a
+  process from its first hold to its last,
+  so the table's entries, each entry's set of holders and the server's
+  watches are each no more than its holds, however many
   grants come and go. Its bound is derived, not chosen: as many holds
   as fit a quarter of the volume's memory bound (`media_volume_bytes`)
   at the words the dearest hold costs, a file's first, which brings the
   file's entry, node and key, its slots in the table's two maps, the
-  grant's place in the entry's set and the server's watch of that
-  grant, measured on the BEAM, each word at what a garbage collection
+  holder's place in the entry's set and the server's watch of the
+  process that took it, measured on the BEAM, each word at what a garbage collection
   counts for a live heap word, 4 x (1 + phi) words of 8 bytes, about
   83.8 bytes ([design-drives.md](design-drives.md#time-and-memory)).
   At 2 MiB that is 524,288 bytes over 54 words x 83.8 bytes, 4,523
   bytes a hold, so 115 holds (an estimate: 44 words for the entry, which
-  the volume's test measures today, and about ten for the grant's place
+  the volume's test measures today, and about ten for the holder's place
   and watch, which the same test settles). Every other hold costs less,
-  a grant's place in a file the table already holds, and is counted at
+  a holder's place in a file the table already holds, and is counted at
   that price all the same. When it is full, a walk, the one into the
-  volume's root included, or a create that would add a hold fails with
-  `enfile`. A file that no fid names leaves the table, so a file closed
+  volume's root included, an open, a `hold` or a create that would add
+  a hold fails with `enfile`. A file that no hold names leaves the table, so a file closed
   and opened again may get a new path, which costs a client's cache a
   miss: a documented limitation of these formats, which store no file
   numbers.
@@ -5031,7 +5040,13 @@ it:
   answers `enfile` and changes nothing. Seeded with a grant's hold on a
   file it shares not counted, so the grants holding one file pass the
   table's share, and with a grant watched until its end, so the watched
-  grants outnumber the holds.
+  grants outnumber the holds. One process opens a file twice and takes
+  a `hold` on it, as one owner does for three grants, and the file is
+  removed: after the first open's `clunk`, a second `clunk` of its
+  handle and a `forget` of the file, the second open still reads it,
+  and the file leaves the table at the last handle's `clunk`. Seeded
+  with an open's hold kept by its process, so the first `clunk` or the
+  `forget` takes the file from the second open.
 * With no `fsync`, under the volume's own spawn options and bound, with
   the table full of holds and a 64 KiB read between changes: on a
   FAT32 image of 512-byte clusters, a copy of four times
@@ -5051,7 +5066,7 @@ it:
 * The words a FAT entry, a directory image and a chain to free cost at
   a commit's peak, measured on the BEAM, are at most the costs the room
   is derived from, and the words a file's first hold costs, with the
-  grant's watch, at most the cost the table is derived from, and the
+  watch of its process, at most the cost the table is derived from, and the
   heap words a request and the rest of the volume's state hold at the
   peak of the memory test below, at most the 4,350 the request's share
   leaves ([design-drives.md](design-drives.md#time-and-memory)); seeded
