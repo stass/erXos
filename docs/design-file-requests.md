@@ -770,8 +770,8 @@ processes:
   Erlang process made ends also at that process's end: its domain's
   sender closes it, and for an open from the owner's own domain, which
   passes no sender, the owner holds one local monitor of the process
-  while it has opens there and closes them at its end
-  ([Crossings](#crossings)). The owner counts each grant's opens, and
+  while it has opens or a waiting lock there, and at its end closes
+  its opens and ends its waiting locks ([Crossings](#crossings)). The owner counts each grant's opens, and
   an `open` past a grant's 4,096 is answered `EMFILE`, the
   bound of [design-files.md](design-files.md#bounds)'s pool of fids,
   which the opens replace;
@@ -785,6 +785,9 @@ processes:
   them. A record that does, from a sender that breaks the protocol, is
   answered `EAGAIN` at once, takes no row and is counted; its reply is
   sent once, and if the connection refuses it the loss is counted too.
+  A record from the owner's own domain counts against neither limit
+  and takes no row, except a lock that waits, which the owner keeps by
+  its tag until it is granted or ended ([Crossings](#crossings)).
 
 These tables are the owner's in Erlang while records reach it as
 messages, at rung 3 of [the ladder](#the-ladder); once records arrive
@@ -920,13 +923,30 @@ comes back into the core that sent its record, which outlives every
 caller, so a reply to a record whose caller has ended is still
 finished there ([Waiting](#waiting)).
 
-While records reach a server as messages, at rungs 3 and 4, a record
-between two domains is an ordinary message of the connection: it
-arrives as `{erx_origin, D, Record}`, the owner takes the envelope off
-its own shape, and `D`, which the receiving runtime set, is the domain
-whose grants and opens the record may name
+**Records as messages.** While records reach a server as messages, at
+rungs 3 and 4, three messages carry them. Each is declared once, in
+the `erx_file` protocol of `abi/protocols/file.txt`, and every process
+that sends or takes one builds and matches it only through the macro
+generated from that line into `erx_abi.hrl`:
+
+| Message | Sent by | To | What it carries |
+| --- | --- | --- | --- |
+| `{erx_file, From, Record}` | the domain's sender, or a caller of the owner's own domain | the owner | a record, and `From`, the process its reply goes to |
+| `{erx_file_reply, Tag, Reply}` | the owner | `From` | the reply to the record tagged `Tag` |
+| `{erx_file_answer, Ref, Reply}` | the sender | the caller | the reply to the record the caller handed the sender under `Ref` (`erx_file_sender:send/2`) |
+
+A record between two domains is an ordinary message of the connection:
+it arrives as `{erx_origin, D, {erx_file, From, Record}}`, the owner
+takes the envelope off its own shape, and `D`, which the receiving
+runtime set, is the domain whose grants and opens the record may name
 ([design-domains.md](design-domains.md#connections)). The owner
-replies with `[nosuspend, notify]` ([Trees](#trees)).
+replies to `From` with `[nosuspend, notify]` ([Trees](#trees)), and
+the reply arrives at the sender as
+`{erx_origin, D, {erx_file_reply, Tag, Reply}}`, `D` now being the
+owner's domain. The sender takes the envelope off, takes the reply
+only for a record of its own that it sent to `D` under that tag
+([Refusals and error results](#refusals-and-error-results)), and hands
+the caller `{erx_file_answer, Ref, Reply}`.
 
 **The sender.** A domain that sends records to another then has one
 **sender**, an Erlang process through which every such record goes,
@@ -951,9 +971,37 @@ learns of that end from one local monitor of the caller, held while
 the caller has records in flight or opens, and a handler tells it of
 its program's end. An open at an owner of the caller's own domain
 passes no sender, and that owner closes it by its own local monitor
-([Trees](#trees)). Once the session's core holds the opens, at rung 4,
+(below). Once the session's core holds the opens, at rung 4,
 they are descriptions, and the end of the caller's resource closes
 them ([Waiting](#waiting)).
+
+**A caller of the owner's own domain** passes no sender and takes no
+entry of any pool ([Admission](#admission)). It sends
+`{erx_file, self(), Record}` to the owner itself, with a reference it
+makes (`make_ref()`) as the record's tag, and receives
+`{erx_file_reply, Tag, Reply}` with no envelope, since a message
+between two processes of one runtime carries none; it takes the reply
+by matching its own reference, so no other message in its mailbox is
+taken for it. The owner tells the two kinds of record apart by the
+envelope alone: every message from another domain arrives in
+`{erx_origin, D, ...}` and no local one does, so a record without the
+envelope is from the owner's own domain, and no other domain can send
+one. A reference is unique among every reference its runtime makes,
+so two callers never meet on a tag. The owner counts these records
+against no limit and keeps one only while it is a lock that waits, by
+its tag; its reply is a local send, which never suspends and is never
+refused, so no reply to the owner's own domain waits in a row. A
+`cancel` of such a lock, the bridge's at a `flush`, goes to the owner
+the same way, naming the lock's tag. The owner holds one local monitor
+of each such caller while the caller has opens or a waiting lock
+there, and at the caller's end closes its opens and ends its waiting
+locks as a `cancel` does. What bounds these records is the caller,
+which is the domain's own trusted code: an Erlang process's file call
+waits for its reply, a program has at most its 16 request slots, and
+the bridge keeps its edge's bounds ([The bridge](#the-bridge)). From
+rung 4 a record for an owner of its own runtime is a record of the
+core, tagged with the core's entry, and the core's count bounds those
+records ([Waiting](#waiting)).
 
 **Cancels at rung 3.** Rung 3 runs on Fiasco, where a program has no
 signal handler, since `sigaction` refuses one
@@ -1006,7 +1054,10 @@ messages, at rungs 3 and 4 ([Crossings](#crossings)), and the core
 once they travel on record lanes, where the core's entries for that
 domain are the pools and the lane's ring has a position for each. A
 record's tag names its entry, so the owner reads from the record which
-pool it came on. A record takes its entry when it is sent and gives it
+pool it came on. A record for an owner of its own domain takes no
+entry: at rung 3 its caller sends it directly, tagged with a reference
+of its own ([Crossings](#crossings)), and from rung 4 the core's count
+of records at each owner of its runtime bounds it ([Waiting](#waiting)). A record takes its entry when it is sent and gives it
 back only at its reply, or at its owner's, the owner's domain's or the
 connection's end. A `cancel` takes no entry and frees none, so a
 cancelled record keeps its entry until its owner answers it, which for
@@ -1053,8 +1104,10 @@ of owners in a domain is not fixed, so the ring would need positions
 for owners that come and go: a mechanism bought for a bug.
 
 **What stays bounded is the waiting locks.** A domain has at most
-`file_records` locks waiting at one other domain, and as many at one
-owner of its own runtime. A lock that asks to wait and finds every
+`file_records` locks waiting at one other domain, and, from rung 4, as
+many at one owner of its own runtime; at rung 3 its locks at an owner
+of its own domain are bounded by their callers, as all its records
+there are ([Crossings](#crossings)). A lock that asks to wait and finds every
 wait entry taken does not wait for one: it takes a work entry with its
 wait flag, and the lock table answers it in the step that takes it,
 granted if it conflicts with nothing and `ENOLCK` if it must wait,
@@ -1066,8 +1119,8 @@ lock before it unlocks the first.
 
 The owner's limits are the same number: it keeps at most
 `file_records` rows for each other domain on work entries and as many
-on wait entries ([Trees](#trees)). Only a sender that breaks the
-protocol passes one, and is answered `EAGAIN`
+on wait entries ([Trees](#trees)), and none for its own domain. Only a
+sender that breaks the protocol passes one, and is answered `EAGAIN`
 ([Refusals and error results](#refusals-and-error-results)).
 
 **`file_records` is the one bound on records.** A grant has no bound
@@ -1958,7 +2011,8 @@ step. An owner is one process and runs one record at a time.
 | A program ends inside a call | the step completes or never starts; the reply finds no caller and the file thread waits again; the exit record ends the image's entry, which drops its shares | nothing |
 | The file thread has taken an image's record and has not stepped it when the image ends and a new image takes its index | the step finds the label's generation ended and runs nothing | nothing, in either image |
 | A program ends with records in flight | each loses its destination, and the owner of each waiting lock is sent a `cancel`; the reply still reaches the core and is finished there alone ([Waiting](#waiting)) | nothing |
-| An Erlang process that holds opens ends, at rung 3 | the sender, which monitors it while it has opens or records in flight, sends a `close` for each open at another domain and a `cancel` for each waiting lock; an owner of its own domain closes its opens there by the owner's own monitor ([Crossings](#crossings)) | nothing; no owner keeps an open of it |
+| An Erlang process that holds opens ends, at rung 3 | the sender, which monitors it while it has opens or records in flight, sends a `close` for each open at another domain and a `cancel` for each waiting lock; an owner of its own domain closes its opens and ends its waiting locks there by the owner's own monitor ([Crossings](#crossings)) | nothing; no owner keeps an open of it |
+| Many processes of the owner's own domain call it at once, at rung 3 | each tags its record with a reference of its own and takes no entry, so no two meet on a tag and none waits for another's entry ([Crossings](#crossings)) | each its own reply, none `EAGAIN` |
 | A pause ends a call the file thread had taken | the call made again finds the slot `kept` or waiting | one answer; the request ran once |
 | An owner stops answering | the records in flight at it wait, within the core's two pools for its domain, until its wait's deadline ends it, 40 s for F2FS and FAT; its end answers them `EIO` and frees their entries, and its supervisor starts it again ([Admission](#admission)); the file threads and the handler go on; a signal whose action ends the program ends it | a call on that owner waits, as on a disk that hangs, then answers `EIO`; once the owner holds every work entry of the domain at its server, the domain's calls on that server's other owners wait too, until its end; calls on every other server are not delayed |
 | A server's core stops reading its record lane | the records for it stay in the caller's core, within its two pools for that domain; the file thread serves every other caller and lane | calls on that domain's files wait; no other call does |
@@ -1992,7 +2046,8 @@ step. An owner is one process and runs one record at a time.
 | A `remove` or a `rename_open` whose walked name no longer names the open's node | `ENOENT`, nothing changed |
 | A `remove` or a `rename_open` from an open with an access mode; from an open with no access made at a grant's root | `EBADF`; `EBUSY` |
 | A record that names a grant number the sending domain holds no row for, or an open that is not that domain's | `EACCES`; `EBADF` |
-| A record from a domain that already has `file_records` records at the owner on the record's pool, work entries or wait entries | `EAGAIN` at once, with no row, and counted; erXos's runtime never sends it ([Admission](#admission)) |
+| A record from another domain that already has `file_records` records at the owner on the record's pool, work entries or wait entries | `EAGAIN` at once, with no row, and counted; erXos's runtime never sends it, and a record from the owner's own domain is never refused for a count ([Admission](#admission)) |
+| A record handed to the sender for an owner of the sender's own domain | `EINVAL` at once, in `erx_file_answer`; nothing is sent, since that owner's reply would carry no envelope ([Crossings](#crossings)) |
 | A lock that asks to wait, arrives on a work entry because the domain's wait entries there are all taken, and must wait | `ENOLCK` at once ([Admission](#admission)) |
 | A name in a place that is empty, `.`, `..` or holds `/` or NUL | `EINVAL` |
 | A file whose owner, grant or connection ended | `EIO` |
@@ -2263,6 +2318,7 @@ fail on.
 | One count of work entries for a domain (host, at rung 3 over stand-in connections, and again with two cores over a record lane; a stand-in owner that holds every read until told) | two handlers and an Erlang caller of one client domain each send 16 reads to the one owner, which then answers them one at a time, and one handler's program ends while its requests wait: the owner never holds more than `file_records` of the domain's records, the rest wait in the client domain, the ended program's requests are cancelled and their entries freed only at the owner's answers, and every other record is answered once, none `EAGAIN` | a count kept by each sender: the owner holds 16 and answers the next `EAGAIN`; or an entry freed at its `cancel`: the owner meets a record past its limit while the cancelled ones hold their rows and answers it `EAGAIN` |
 | A waiting lock holds up nothing (programs suite on `/data`; and host, at rung 3 over stand-in connections and again with two cores over a record lane) | in one client domain a program holds a write lock on a file and 16 programs ask for it with `F_SETLKW`; then a further program `stat`s and reads a file of the same server, the holder asks with `F_SETLKW` for a lock on a second file that no one holds, and an eighteenth program asks for the held lock with `F_SETLKW`: the `stat` and the read answer within the test's deadline, the holder's second lock is granted, the eighteenth answers `ENOLCK`, and at the holder's unlock one waiter is granted; once every waiter has its lock and lets it go, a further `F_SETLKW` that must wait waits again | a lock that asks to wait taking a work entry: the `stat` has no answer at the deadline, and the test fails there rather than hanging; or a lock past the wait entries made to wait in the client for one: the holder's second lock has no answer at the deadline |
 | A record past the owner's limit (host, a stand-in client domain that breaks the count) | the owner holding `file_records` of the domain's records answers one more `EAGAIN` at once and makes no row for it; the other domain's records go on | the record dropped: the stand-in client never gets its answer |
+| Callers of the owner's own domain (host, at rung 3, a stand-in tree that holds every read until told) | twenty processes of the owner's domain each send a read at once, without the envelope, and one of them, holding an open and a waiting lock there, ends: every read is answered once, none `EAGAIN`, each reply reaches the process that sent it as a bare `erx_file_reply` with its own reference, the ended process's open is closed and its lock's wait ended | own-domain records keyed into the domain's pools: the seventeenth read answers `EAGAIN`; or the local monitor dropped: the ended process's open stays at the owner |
 | An owner's end (programs suite; and host, two stand-in owners in one serving domain, the first holding 16 reads of one client domain unanswered until it ends) | every record in flight at it answers `EIO`, and so does every later call on its files; the client domain's read for the second owner, which waits for a work entry while the first holds all 16, is sent at the first owner's end and answered | the records left waiting: the program never returns; or the entries kept at the end: the second owner's read has no answer at the test's deadline |
 | Grants are their domain's, each with its own root and rights (host, three client domains at one owner, one holding two grants on the tree, rooted at its top read-write and at a subdirectory read-only) | a record through the narrower grant reaches nothing above its root and writes nothing; taking that grant back ends its opens and leaves the other grant's; the grant made again has a new number and the old number answers `EACCES`; the same numbers sent by another domain answer `EACCES` | the row looked up by domain and tree: the narrower grant's record reads above its root and writes; or a number reused: the old namespace entry reaches the new grant |
 | Two owners in one runtime (host, the serving core with two stand-in owners that each grant one client domain, then the first restarting) | the two grants' numbers differ; a record with each number reaches its own owner's root and rights; after the restart the first owner's old numbers answer `EACCES`, its new grants have new numbers, and the second owner's grants are unchanged | the number drawn from a counter of each owner: both owners issue 1, and a record for the second owner's grant reaches the first owner's root |
