@@ -1502,9 +1502,9 @@ mint_tree(Id, DomainPid, Name, Limits, Grant, Exports) ->
     end.
 
 %% The facets of services the system domain serves that the manifest grants a configured
-%% domain's row or that a session's own rows hold, each {Kind, Behind, Limits} by its service's
-%% name, with the code_objects facet every session holds by the domain service's own
-%% policy (code_objects_row/0), and none for a domain a request made: Behind is the process the service
+%% domain's row or that a session holds (held_rows/1: its own rows and the code_objects
+%% facet of the domain service's own policy), each {Kind, Behind, Limits} by its service's
+%% name, and none for a domain a request made: Behind is the process the service
 %% named for it with erx_facet:serve/2, which the system domain's services do as they
 %% start. For a message service Limits are its row's: the limits erx_facet applies,
 %% max_request and in_flight, checked as a spec's are (grant/1), its operations and
@@ -1516,9 +1516,8 @@ mint_tree(Id, DomainPid, Name, Limits, Grant, Exports) ->
 %% its process, and nothing grants a new one when the service restarts (TODO.md).
 served({configured, Row}, _Domain, #{served := Served}) ->
     served(Row, maps:get(Row, Served, []));
-served({session, _Template}, #{rows := Rows}, #{trees := Trees}) ->
-    Granted = [{Name, served_kind(Name, Trees), Limits} || {Name, system, Limits} <- Rows],
-    served(session, Granted ++ [code_objects_row()]);
+served({session, _Template}, Domain, #{trees := Trees}) ->
+    served(session, [{Name, served_kind(Name, Trees), Limits} || {Name, system, Limits} <- held_rows(Domain)]);
 served(request, _Domain, _State) ->
     #{}.
 
@@ -1526,10 +1525,11 @@ served(request, _Domain, _State) ->
 %% no facet row (docs/design-system.md, "Creating a domain", "The code_objects facet"): a
 %% request's whole envelope fits ?ERX_CODE_OBJECTS_MAX_REQUEST, whose derivation
 %% abi/services/code_objects.txt states, and in_flight lets a session's command server
-%% fill a few programs' objects at once. It comes last in served/3's list, so its limits
-%% stand whatever the rows hold; the manifest's check refuses a facet row of the service.
+%% fill a few programs' objects at once. It is a row of the system domain's, as a facet
+%% row would be, and comes last in held_rows/1, so its limits stand whatever the rows
+%% hold; the manifest's check refuses a facet row of the service.
 code_objects_row() ->
-    {code_objects, message, #{max_request => ?ERX_CODE_OBJECTS_MAX_REQUEST, in_flight => 4}}.
+    {code_objects, system, #{max_request => ?ERX_CODE_OBJECTS_MAX_REQUEST, in_flight => 4}}.
 
 %% The facets of configured domains the manifest grants a domain of Origin, sorted, each
 %% {Name, Interface}, its name and its service's interface number (abi/services), by which
@@ -1564,11 +1564,12 @@ trees(#{rows := Rows, tree := Tree}) ->
 minted_rows(#{rows := Rows}) ->
     [Row || {_Name, Server, _Limits} = Row <- Rows, Server =/= system].
 
-%% Every grant a session holds, as the mint core records it: its rows, the system
-%% domain's among them, and the code_objects facet the service's policy grants it.
+%% Every grant a session holds: its rows, the system domain's among them, and the
+%% code_objects facet the service's policy grants it. The one list both the mint core's
+%% records (answer_agent/3) and the facets answer's system-served facets (served/3) are
+%% made from, so the answer installs no facet the core holds no record of.
 held_rows(#{rows := Rows}) ->
-    {Name, _Kind, Limits} = code_objects_row(),
-    Rows ++ [{Name, system, Limits}].
+    Rows ++ [code_objects_row()].
 
 served(Grantee, Rows) ->
     Servers = persistent_term:get({erx, serves}, #{}),

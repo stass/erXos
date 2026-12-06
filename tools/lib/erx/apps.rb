@@ -166,10 +166,11 @@ module Erx
               '{ok, #{attrs := #{enabled := {_, {ok, CkEn}}, local := {_, {ok, CkLo}}}}} -> {CkEn, CkLo}; ' \
               'CkO -> CkO end end, '
     # The row running and its session's report in the kernel log, which the console
-    # also prints (CLOCK_REPORT), so the session lived to report; the configured
-    # domains' grants the domain service holds for that session, each with its state
-    # (CkGrants, polled until none is still being introduced, minted or installed, since
-    # a facet reaches the session before the domain service hears it installed); then
+    # also prints (CLOCK_REPORT), so the session lived to report; whether the session
+    # holds home, and the states of every grant the domain service records for it, the
+    # system domain's among them (CkGrants, polled until none is still being
+    # introduced, minted or installed, since a facet reaches the session before the
+    # domain service hears it installed), all installed; then
     # that session killed, the next one killed once it has a domain pid, and the row
     # down: one end more than its intensity allows.
     #
@@ -177,21 +178,23 @@ module Erx
     # its applications start, but a configured domain's grant may arrive after home. The
     # domain service enters every grant of the session's template at once when the
     # session reports ready (erx_domain_mints, session_ready), so the grants read here
-    # are all there will be, and home alone, installed, says no other is coming. A
-    # second look at erx:caps() later would only shrink that window, not close it.
+    # are all there will be, and every one installed, home among them, says no other is
+    # coming. A second look at erx:caps() later would only shrink that window, not
+    # close it.
     KILL_CLOCK = "#{HELPERS}CkGrants = fun CkGr(_, 0) -> timeout; CkGr(CkPd, CkN) -> " \
                  '#{grants := CkG} = gen_server:call(erx_domain_srv, mints), ' \
                  'CkHas = lists:sort([{CkGn, case CkGs of CkT when is_tuple(CkT) -> element(1, CkT); CkT -> CkT end} ' \
                  '|| #{id := CkI, pid := CkQ} <- CkDoms(), CkQ =:= CkPd, ' \
                  '{{session, CkJ}, CkGn} := CkGs <- CkG, CkJ =:= CkI]), ' \
                  'case [CkS || {_, CkS} <- CkHas, lists:member(CkS, [introducing, minting, installing])] of ' \
-                 '[] -> CkHas; _ -> timer:sleep(500), CkGr(CkPd, CkN - 1) end end, ' \
+                 '[] -> {lists:keymember(home, 1, CkHas), lists:usort([CkS || {_, CkS} <- CkHas])}; ' \
+                 '_ -> timer:sleep(500), CkGr(CkPd, CkN - 1) end end, ' \
                  'CkRun = CkState(running, 600), CkReported = CkLog(600), CkP1 = CkPid(none, 600), ' \
                  'CkHeld = CkGrants(CkP1, 20), exit(CkP1, kill), ' \
                  'CkP2 = CkPid(CkP1, 600), exit(CkP2, kill), ' \
                  'io:format("~0kp~n", [{clock_killed, CkRun, CkReported, CkHeld, is_pid(CkP1), is_pid(CkP2), ' \
                  "CkState(down, 240)}]).\r"
-    KILLED = '{clock_killed,running,reported,[{home,installed}],true,true,down}'
+    KILLED = '{clock_killed,running,reported,{true,[installed]},true,true,down}'
     # Every poll of KILL_CLOCK at its limit, 500 ms each, and a minute more, so a step
     # that times out answers `timeout` in the line rather than the checkpoint expiring.
     KILL_SECONDS = (((4 * 600) + 20 + 240) / 2) + 60

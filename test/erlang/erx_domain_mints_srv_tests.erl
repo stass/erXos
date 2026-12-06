@@ -717,6 +717,25 @@ session_without_machine_grant_test() ->
         files_cleanup(Started)
     end.
 
+%% A configured domain whose row the manifest grants machine, a tree of the svc interface
+%% the system domain serves, finds the tree's grant in its facets answer, named by its
+%% principal's user name as a session's is, and the grant's one record, installed from
+%% that answer, covers machine for an inspect facet whose grantee is the domain, until
+%% the domain ends.
+configured_machine_grant_test() ->
+    Started = tree_setup(machine, ?ERX_SERVICE_SVC, [{0, machine, system, #{max_request => 131072}}],
+                         fun() -> erx_fs_grants:start_link(erx_machine_fs) end, [row(0, 0, <<"b">>, [])]),
+    try
+        Pid = domain_pid(5),
+        #{machine := {?ERX_SERVICE_SVC, {_Grant, <<"machine">>, rw}}} = maps:get(Pid, answers([Pid])),
+        ?assertMatch(#{{0, machine} := {installed, {?ERX_SYSTEM_DOMAIN_ID, 5}, _}}, grants()),
+        ?assertEqual([machine], held(5)),
+        exit(Pid, kill),
+        poll(fun() -> held(5) end, fun(Held) -> Held =:= [] end, 100)
+    after
+        files_cleanup(Started)
+    end.
+
 %% An app's tree from a session of the system principal, whose template serves svc and
 %% holds start rw (docs/design-app-trees.md, "Providing" and "The grant"): its ready
 %% report provides svc. The login's start, start_session/2, makes no provider, so the
@@ -763,8 +782,12 @@ tree_setup(Name, Interface, Grants) ->
 
 %% As tree_setup/3, with the grants supervisor Start starts behind the service.
 tree_setup(Name, Interface, Grants, Start) ->
+    tree_setup(Name, Interface, Grants, Start, []).
+
+%% As tree_setup/4, with the manifest's configured rows Domains.
+tree_setup(Name, Interface, Grants, Start, Domains) ->
     persistent_term:put({erx_domain_fake_lib, boot},
-                        #{domains => [], services => [{system, Name, Interface}], grants => Grants}),
+                        #{domains => Domains, services => [{system, Name, Interface}], grants => Grants}),
     {ok, Tree} = Start(),
     unlink(Tree),
     ok = erx_facet:serve(Name, Tree),
