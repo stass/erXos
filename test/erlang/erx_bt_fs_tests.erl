@@ -3,7 +3,9 @@
 
 %% The control tree's `pair` and `ctl` files through a real erx_fs grant of erx_bt_fs_tree
 %% over the file service erx_bt_fs (docs/design-bluetooth.md, "The pairing window", "Bonds
-%% and the store"; docs/design-files.md, "Waiting requests"). The `pair` cases stand in for
+%% and the store"; docs/design-files.md, "Waiting requests"), reached by file records as a
+%% caller of the owner's own domain sends them (docs/design-file-requests.md, "The file
+%% record"), and by one from the system domain's sender. The `pair` cases stand in for
 %% the links, sending `{erx_bt_link, Link, Message}` from processes they spawn, and for the
 %% store, sending `{outcome, Link, Tag, Outcome}`; the cases with the store run the real
 %% store over a development file and the service under erx_bt_sup's own child
@@ -16,7 +18,6 @@
 
 -export([init/1]).
 
--define(NOFID, 16#ffffffff).
 -define(PHONE, {random, <<16#C0, 1, 2, 3, 4, 5>>}).
 -define(IDENTITY, {public, <<0, 16#1B, 16#DC, 10, 11, 12>>}).
 -define(ID1, <<"00000000000000000000000000000001">>).
@@ -25,8 +26,7 @@
 
 %% Fixtures --------------------------------------------------------------------
 
-%% The service over a stand-in store in State, and a grant of its tree with fid 1 at the
-%% root.
+%% The service over a stand-in store in State, and a grant of its tree.
 service(State) ->
     ended_before(),
     Store = stand_in_store(State),
@@ -49,11 +49,10 @@ store_loop(State) ->
     receive {'$gen_call', From, known} -> gen_server:reply(From, State) end,
     store_loop(State).
 
-%% A grant of the tree of the service Fs, with fid 1 at the root.
+%% A grant of the tree of the service Fs, whose owner is a process of its own.
 grant(Fs) ->
     Grant = started(erx_fs:start_link(erx_bt_fs_tree, Fs, rw)),
     unlink(pid(Grant)),
-    {ok, _} = call(Grant, {attach, 1, ?NOFID, <<"user">>, <<"bt">>, 0}),
     #{fs => Fs, grant => Grant}.
 
 stop(Service) ->
@@ -66,10 +65,6 @@ started({ok, Owner, Handle}) ->
 
 pid({Owner, _No}) -> Owner.
 
-%% A frame sent to a grant, as a client of the owner's own domain sends it.
-to({Owner, No}, Frame) ->
-    Owner ! {No, Frame}.
-
 %% A grant ends with its owner, a process of its own here.
 kill({Owner, _No}) ->
     kill(Owner);
@@ -78,30 +73,39 @@ kill(Pid) ->
     exit(Pid, kill),
     receive {'DOWN', Monitor, _, _, _} -> ok end.
 
-%% Opens pair at Fid for reading and writing: the open's answer.
-open(Grant, Fid) ->
-    {ok, _} = call(Grant, {walk, 1, Fid, [<<"pair">>]}),
-    call(Grant, {lopen, Fid, ?ERX_P9_O_RDWR}).
+%% Opens pair for reading and writing: `{ok, Open}` or the open's refusal.
+open(Grant) ->
+    open(Grant, <<"pair">>, rdwr, []).
 
-%% A window at Fid in Mode, its first line read.
-window(Grant, Fid, Mode) ->
-    {ok, _, _} = open(Grant, Fid),
-    {ok, _, _} = call(Grant, {write, Fid, 0, Mode}),
-    {ok, <<"waiting\n">>} = call(Grant, {read, Fid, 0, 4096}).
+%% Opens Name, a file of the tree's root, with Access and Flags: `{ok, Open}` or the
+%% open's refusal.
+open({_Owner, No} = Grant, Name, Access, Flags) ->
+    call(Grant, {open, {grant, No, [Name]}, Access, Flags, 8#200}).
 
+%% A window in Mode, its first line read: its open.
+window(Grant, Mode) ->
+    {ok, Open} = open(Grant),
+    {ok, _, _} = call(Grant, {write, Open, 0, Mode}),
+    {ok, <<"waiting\n">>} = call(Grant, {read, Open, 0, 4096}),
+    Open.
+
+%% Request, a file record without its tag, sent to Grant's owner and answered within
+%% 1 s.
 call(Grant, Request) ->
     case reply_within(send(Grant, Request), 1000) of
         none -> erlang:error({no_reply, Request});
         Reply -> Reply
     end.
 
-send(Grant, Request) ->
-    Alias = alias([reply]),
-    to(Grant, {erx_9p, Alias, self(), Request}),
-    Alias.
+%% Request sent as a caller of the owner's own domain sends it, bare and tagged with a
+%% reference of its own: the tag.
+send({Owner, _No}, Request) ->
+    Tag = make_ref(),
+    Owner ! ?ERX_FILE_MSG_RECORD(self(), erlang:insert_element(2, Request, Tag)),
+    Tag.
 
-reply_within(Alias, Timeout) ->
-    receive {erx_9p, Alias, Reply} -> Reply after Timeout -> none end.
+reply_within(Tag, Timeout) ->
+    receive ?ERX_FILE_MSG_REPLY(Tag, Reply) -> Reply after Timeout -> none end.
 
 %% A stand-in link: it sends what the test tells it as the link and passes on what the
 %% window sends it.
@@ -131,33 +135,33 @@ told(Link) ->
 %% new window opens once the pairing has its outcome.
 a_pairing_reaches_the_opener_as_lines_test() ->
     #{grant := Grant} = S = service(read),
-    window(Grant, 2, <<"display\n">>),
+    Pair = window(Grant, <<"display\n">>),
     Link = link(),
     ?assertMatch({admission, 1, {open, display, #{passkey := _}}}, tell(Link, {admit, 1, ?PHONE})),
-    Read = send(Grant, {read, 2, 0, 4096}),
+    Read = send(Grant, {read, Pair, 0, 4096}),
     ?assertEqual(none, reply_within(Read, 100)),
     say(Link, {passkey, 1, 42}),
     ?assertEqual({ok, <<"passkey 000042 C0:01:02:03:04:05\n">>}, reply_within(Read, 1000)),
     say(Link, {keeping, 1}),
     erx_bt_fs ! {outcome, Link, 1, {bonded, ?BOND(authenticated)}},
-    ?assertEqual({ok, <<"bonded 00000000000000000000000000000001 00:1B:DC:0A:0B:0C public authenticated\n">>}, call(Grant, {read, 2, 0, 4096})),
-    ?assertEqual({ok, <<>>}, call(Grant, {read, 2, 0, 4096})),
-    ?assertMatch({ok, _, _}, open(Grant, 3)),
+    ?assertEqual({ok, <<"bonded 00000000000000000000000000000001 00:1B:DC:0A:0B:0C public authenticated\n">>}, call(Grant, {read, Pair, 0, 4096})),
+    ?assertEqual({ok, <<>>}, call(Grant, {read, Pair, 0, 4096})),
+    ?assertMatch({ok, _}, open(Grant)),
     stop(S).
 
 %% A second open while a window is open answers ebusy; a write other than a mode einval.
 pair_refuses_a_second_window_and_a_bad_mode_test() ->
     #{grant := Grant} = S = service(read),
-    {ok, _, _} = open(Grant, 2),
-    ?assertEqual({error, ebusy}, open(Grant, 3)),
-    ?assertEqual({error, einval}, call(Grant, {write, 2, 0, <<"displayx">>})),
-    ?assertEqual(ok, call(Grant, {clunk, 2})),
-    ?assertMatch({ok, _, _}, open(Grant, 4)),
+    {ok, Pair} = open(Grant),
+    ?assertEqual({error, ebusy}, open(Grant)),
+    ?assertEqual({error, einval}, call(Grant, {write, Pair, 0, <<"displayx">>})),
+    ?assertEqual(ok, call(Grant, {close, Pair})),
+    ?assertMatch({ok, _}, open(Grant)),
     stop(S).
 
 pair_answers_eio_while_the_store_is_unknown_test() ->
     #{grant := Grant} = S = service({unknown, start}),
-    ?assertEqual({error, eio}, open(Grant, 2)),
+    ?assertEqual({error, eio}, open(Grant)),
     stop(S).
 
 %% The store and the window under erx_bt_sup's own child specifications and strategy,
@@ -233,33 +237,30 @@ two_bonds(Volume) ->
 
 -define(KEYS, [<<16#A5>>, <<16#A6>>, <<16#3C>>, <<16#3D>>]).
 
-%% The whole of a file of the tree, opened with Flags at Fid and read from offset 0 in
-%% reads of 7 octets, then clunked: `{ok, Text}` or the open's refusal.
-whole(Grant, Fid, Name, Flags) ->
-    {ok, _} = call(Grant, {walk, 1, Fid, [Name]}),
-    case call(Grant, {lopen, Fid, Flags}) of
-        {ok, _, _} ->
-            Text = read_from(Grant, Fid, 0, <<>>),
-            ok = call(Grant, {clunk, Fid}),
+%% The whole of a file of the tree, opened with Access and read from offset 0 in reads
+%% of 7 octets, then closed: `{ok, Text}` or the open's refusal.
+whole(Grant, Name, Access) ->
+    case open(Grant, Name, Access, []) of
+        {ok, Open} ->
+            Text = read_from(Grant, Open, 0, <<>>),
+            ok = call(Grant, {close, Open}),
             {ok, Text};
         {error, _} = Refused ->
-            ok = call(Grant, {clunk, Fid}),
             Refused
     end.
 
-read_from(Grant, Fid, Offset, Text) ->
-    case call(Grant, {read, Fid, Offset, 7}) of
+read_from(Grant, Open, Offset, Text) ->
+    case call(Grant, {read, Open, Offset, 7}) of
         {ok, <<>>} -> Text;
-        {ok, Bytes} -> read_from(Grant, Fid, Offset + byte_size(Bytes), <<Text/binary, Bytes/binary>>)
+        {ok, Bytes} -> read_from(Grant, Open, Offset + byte_size(Bytes), <<Text/binary, Bytes/binary>>)
     end.
 
-%% Writes Bytes to ctl through Fid, opened for writing and clunked after: `ok` or the
-%% write's refusal.
-ctl(Grant, Fid, Bytes) ->
-    {ok, _} = call(Grant, {walk, 1, Fid, [<<"ctl">>]}),
-    {ok, _, _} = call(Grant, {lopen, Fid, ?ERX_P9_O_WRONLY}),
-    Answer = call(Grant, {write, Fid, 0, Bytes}),
-    ok = call(Grant, {clunk, Fid}),
+%% Writes Bytes to ctl, opened for writing and closed after: `ok` or the write's
+%% refusal.
+ctl(Grant, Bytes) ->
+    {ok, Open} = open(Grant, <<"ctl">>, write, []),
+    Answer = call(Grant, {write, Open, 0, Bytes}),
+    ok = call(Grant, {close, Open}),
     case Answer of
         {ok, _, _} -> ok;
         {error, _} = Refused -> Refused
@@ -272,7 +273,7 @@ the_window_starts_with_the_store_and_ends_with_it_test() ->
     under_sup(fun no_volume/1,
               fun(Sup, _Volume) ->
                       Unread = grant(whereis(erx_bt_fs)),
-                      ?assertEqual({error, eio}, open(maps:get(grant, Unread), 2)),
+                      ?assertEqual({error, eio}, open(maps:get(grant, Unread))),
                       Monitor = monitor(process, maps:get(fs, Unread)),
                       Stack = monitor(process, Sup),
                       exit(whereis(erx_bt_store), kill),
@@ -299,13 +300,13 @@ forget_all_ends_the_refusal_of_a_store_unknown_since_its_start_test() ->
     under_sup(fun no_volume/1,
               fun(_Sup, Volume) ->
                       #{grant := Grant} = grant(whereis(erx_bt_fs)),
-                      ?assertEqual({error, eio}, open(Grant, 2)),
-                      ?assertEqual({error, eio}, ctl(Grant, 3, <<"forget 00000000000000000000000000000001\n">>)),
-                      ?assertEqual({error, eio}, ctl(Grant, 3, <<"forget all\n">>)),
-                      ?assertEqual({error, eio}, open(Grant, 4)),
+                      ?assertEqual({error, eio}, open(Grant)),
+                      ?assertEqual({error, eio}, ctl(Grant, <<"forget 00000000000000000000000000000001\n">>)),
+                      ?assertEqual({error, eio}, ctl(Grant, <<"forget all\n">>)),
+                      ?assertEqual({error, eio}, open(Grant)),
                       ok = file:make_dir(Volume),
-                      ?assertEqual(ok, ctl(Grant, 3, <<"forget all\n">>)),
-                      ?assertMatch({ok, _, _}, open(Grant, 5)),
+                      ?assertEqual(ok, ctl(Grant, <<"forget all\n">>)),
+                      ?assertMatch({ok, _}, open(Grant)),
                       exit(pid(Grant), kill)
               end).
 
@@ -318,19 +319,18 @@ a_forget_whose_caller_ended_before_the_answer_still_reaches_the_window_test() ->
     under_sup(fun no_volume/1,
               fun(_Sup, Volume) ->
                       #{grant := Grant} = grant(whereis(erx_bt_fs)),
-                      ?assertEqual({error, eio}, open(Grant, 2)),
+                      ?assertEqual({error, eio}, open(Grant)),
                       ok = file:make_dir(Volume),
                       Store = whereis(erx_bt_store),
                       ok = sys:suspend(Store),
-                      {ok, _} = call(Grant, {walk, 1, 3, [<<"ctl">>]}),
-                      {ok, _, _} = call(Grant, {lopen, 3, ?ERX_P9_O_WRONLY}),
-                      _ = send(Grant, {write, 3, 0, <<"forget all\n">>}),
+                      {ok, Ctl} = open(Grant, <<"ctl">>, write, []),
+                      _ = send(Grant, {write, Ctl, 0, <<"forget all\n">>}),
                       kill(caller_of({forget, all}, Store, 1000)),
                       kill(Grant),
                       ok = sys:resume(Store),
                       ?assertEqual({ok, []}, erx_bt_store:bonds()),
                       #{grant := Other} = grant(whereis(erx_bt_fs)),
-                      ?assertMatch({ok, _, _}, open(Other, 2)),
+                      ?assertMatch({ok, _}, open(Other)),
                       kill(Other)
               end).
 
@@ -346,7 +346,7 @@ caller_of(Request, Server, Wait) ->
 %% Both mints start with erx_bt_top, before its start returns, which is before init's
 %% ready report (docs/design-bluetooth.md, "The control tree", "Concurrency"): a mint
 %% request for bluetooth sent before the stack starts is answered at once with a grant
-%% whose root is pending (docs/design-startup.md, "The pending root"); an attach sent to
+%% whose root is pending (docs/design-startup.md, "The pending root"); a record sent to
 %% it then is answered once erx_bt_fs has started and sent the mint its outcome, and the
 %% window's end ends erx_bt_top and with it the grant.
 %% The stack is the store and the window under erx_bt_sup's flags, started below the top
@@ -365,13 +365,11 @@ both_mints_start_before_the_top_returns_and_the_window_ends_it_test() ->
                                     {erx_facet_mint, 9, bluetooth, ?ERX_SYSTEM_DOMAIN_ID, <<"system">>, #{}}},
                             {ok, Grant, <<"bt">>} = minted(9, 1000),
                             GrantDown = monitor(process, pid(Grant)),
-                            _ = erlang:trace_pattern({erlang, send, 2}, true, []),
-                            1 = erlang:trace(pid(Grant), true, [call]),
-                            Attach = system_send(Grant, {attach, 1, ?NOFID, <<"user">>, <<"bt">>, 0}),
-                            ?assertEqual(none, system_answer(Grant, Attach, 200)),
+                            Getattr = system_send(Grant, {getattr, {grant, element(2, Grant), []}}),
+                            ?assertEqual(none, system_answer(Getattr, 200)),
                             {ok, _} = supervisor:start_child(Top, #{id => erx_bt_sup, type => supervisor,
                                                                     start => {supervisor, start_link, [?MODULE, stack(Volume)]}}),
-                            ?assertMatch({ok, _}, system_answer(Grant, Attach, 1000)),
+                            ?assertMatch({ok, #{}}, system_answer(Getattr, 1000)),
                             exit(whereis(erx_bt_fs), kill),
                             ?assertEqual(ended, receive {'DOWN', Down, _, _, _} -> ended after 1000 -> running end),
                             ?assertEqual(ended, receive {'DOWN', GrantDown, _, _, _} -> ended after 1000 -> running end)
@@ -385,23 +383,17 @@ both_mints_start_before_the_top_returns_and_the_window_ends_it_test() ->
                         end
                 end).
 
-%% Sends Request to Grant in the system domain's envelope, with the system domain's names,
-%% and answers its alias.
-system_send({Owner, No}, Request) ->
-    System = ?ERX_SYSTEM_DOMAIN_ID,
-    Alias = binary_to_term(<<131, 90, 3:16, 119, 9, "d@erxos11", System:32, 1:32, 2:32, 3:32>>),
-    FidOwner = binary_to_term(<<131, 88, 119, 9, "d@erxos11", 1:32, 0:32, System:32>>),
-    Owner ! {erx_origin, System, {No, {erx_9p, Alias, FidOwner, Request}}},
-    Alias.
+%% Sends Request, a file record without its tag, to Grant's owner in the system domain's
+%% envelope, as the system domain's sender sends it from work entry 0, the test standing
+%% in for the sender: the record's tag.
+system_send({Owner, _No}, Request) ->
+    Tag = {work, 0, 0},
+    Owner ! {erx_origin, ?ERX_SYSTEM_DOMAIN_ID, ?ERX_FILE_MSG_RECORD(self(), erlang:insert_element(2, Request, Tag))},
+    Tag.
 
-%% Grant's answer to Alias, which the test reads from a trace of the grant's calls of
-%% erlang:send/2, as stock cannot reach another domain's alias, within Wait ms, or none.
-system_answer({Owner, _No}, Alias, Wait) ->
-    receive
-        {trace, Owner, call, {erlang, send, [Alias, {erx_9p, Alias, Reply}]}} -> Reply
-    after Wait ->
-        none
-    end.
+%% The owner's reply to the record tagged Tag, within Wait ms, or none.
+system_answer(Tag, Wait) ->
+    reply_within(Tag, Wait).
 
 %% The mint's answer to the request tagged Tag, within Wait ms, or none.
 minted(Tag, Wait) ->
@@ -416,12 +408,12 @@ ctl_forgets_a_bond_by_its_id_and_refuses_the_rest_test() ->
     under_sup(fun two_bonds/1,
               fun(_Sup, _Volume) ->
                       #{grant := Grant} = grant(whereis(erx_bt_fs)),
-                      ?assertEqual({error, enoent}, ctl(Grant, 2, <<"forget 00000000000000000000000000000003">>)),
-                      ?assertEqual(ok, ctl(Grant, 2, <<"forget ", ?ID1/binary, "\n">>)),
-                      ?assertEqual({error, enoent}, ctl(Grant, 2, <<"forget ", ?ID1/binary>>)),
+                      ?assertEqual({error, enoent}, ctl(Grant, <<"forget 00000000000000000000000000000003">>)),
+                      ?assertEqual(ok, ctl(Grant, <<"forget ", ?ID1/binary, "\n">>)),
+                      ?assertEqual({error, enoent}, ctl(Grant, <<"forget ", ?ID1/binary>>)),
                       ?assertEqual({ok, <<?ID2/binary, " C0:00:00:00:00:02 random unauthenticated\n">>},
-                                   whole(Grant, 3, <<"bonds">>, 0)),
-                      [?assertEqual({error, einval}, ctl(Grant, 2, Bytes))
+                                   whole(Grant, <<"bonds">>, read)),
+                      [?assertEqual({error, einval}, ctl(Grant, Bytes))
                        || Bytes <- [<<>>, <<"\n">>, <<"forget">>, <<"forget ">>, <<"forget all\n\n">>,
                                     <<"forget ALL">>, <<"forget  all">>, <<"forget all ">>, <<"reset">>,
                                     <<"forget 0000000000000000000000000000000">>,
@@ -434,14 +426,10 @@ ctl_forgets_a_bond_by_its_id_and_refuses_the_rest_test() ->
                                     <<"forget 00000000000000000000000000000002\r\n">>,
                                     <<"forget 00000000000000000000000000000002\n\n">>,
                                     <<"forget C0:00:00:00:00:02 random">>, <<"forget C0:00:00:00:00:02 random\n">>]],
-                      ?assertEqual(ok, ctl(Grant, 2, <<"forget ", ?ID2/binary>>)),
-                      {ok, _} = call(Grant, {walk, 1, 3, [<<"ctl">>]}),
-                      ?assertEqual({error, eacces}, call(Grant, {lopen, 3, 0})),
-                      ?assertEqual({error, eacces}, call(Grant, {lopen, 3, ?ERX_P9_O_RDWR})),
-                      {ok, _} = call(Grant, {walk, 1, 4, []}),
-                      ?assertMatch({ok, _, _}, call(Grant, {lcreate, 4, <<"ctl">>,
-                                                            ?ERX_P9_O_WRONLY bor ?ERX_P9_O_TRUNC, 8#200, 0})),
-                      ?assertMatch({ok, _, _}, call(Grant, {write, 4, 0, <<"forget all">>})),
+                      ?assertEqual(ok, ctl(Grant, <<"forget ", ?ID2/binary>>)),
+                      [?assertEqual({error, eacces}, open(Grant, <<"ctl">>, Access, [])) || Access <- [read, rdwr]],
+                      {ok, Created} = open(Grant, <<"ctl">>, write, [create, trunc]),
+                      ?assertMatch({ok, _, _}, call(Grant, {write, Created, 0, <<"forget all">>})),
                       exit(pid(Grant), kill)
               end).
 
@@ -454,7 +442,7 @@ bonds_lists_every_kept_bond_test() ->
                       #{grant := Grant} = grant(whereis(erx_bt_fs)),
                       Expected = <<?ID1/binary, " 00:1B:DC:0A:0B:0C public authenticated\n",
                                    ?ID2/binary, " C0:00:00:00:00:02 random unauthenticated\n">>,
-                      {ok, Text} = whole(Grant, 2, <<"bonds">>, 0),
+                      {ok, Text} = whole(Grant, <<"bonds">>, read),
                       ?assertEqual(Expected, Text),
                       ?assertEqual([{ok, #{id => ?ID1, address => <<0, 16#1B, 16#DC, 10, 11, 12>>, type => public,
                                            level => authenticated}},
@@ -464,8 +452,8 @@ bonds_lists_every_kept_bond_test() ->
                       [?assertEqual(nomatch, binary:match(Text, Run))
                        || Key <- ?KEYS, Run <- [binary:copy(Key, 4), binary:encode_hex(binary:copy(Key, 2)),
                                                  binary:encode_hex(binary:copy(Key, 2), lowercase)]],
-                      [?assertEqual({error, eacces}, whole(Grant, 3, <<"bonds">>, Flags))
-                       || Flags <- [?ERX_P9_O_WRONLY, ?ERX_P9_O_RDWR]],
+                      [?assertEqual({error, eacces}, whole(Grant, <<"bonds">>, Access))
+                       || Access <- [write, rdwr]],
                       exit(pid(Grant), kill)
               end).
 
@@ -475,10 +463,10 @@ bonds_answers_eio_while_the_store_is_unknown_since_its_start_test() ->
     under_sup(fun no_volume/1,
               fun(_Sup, Volume) ->
                       #{grant := Grant} = grant(whereis(erx_bt_fs)),
-                      ?assertEqual({error, eio}, whole(Grant, 2, <<"bonds">>, 0)),
+                      ?assertEqual({error, eio}, whole(Grant, <<"bonds">>, read)),
                       ok = file:make_dir(Volume),
-                      ?assertEqual(ok, ctl(Grant, 3, <<"forget all">>)),
-                      ?assertEqual({ok, <<>>}, whole(Grant, 2, <<"bonds">>, 0)),
+                      ?assertEqual(ok, ctl(Grant, <<"forget all">>)),
+                      ?assertEqual({ok, <<>>}, whole(Grant, <<"bonds">>, read)),
                       exit(pid(Grant), kill)
               end).
 
@@ -486,27 +474,24 @@ bonds_answers_eio_while_the_store_is_unknown_since_its_start_test() ->
 %% a read-write open after it is answered.
 pair_refuses_an_open_not_for_reading_and_writing_test() ->
     #{grant := Grant} = S = service(read),
-    [begin
-         {ok, _} = call(Grant, {walk, 1, Fid, [<<"pair">>]}),
-         ?assertEqual({error, eacces}, call(Grant, {lopen, Fid, Flags}))
-     end || {Fid, Flags} <- [{2, 0}, {3, ?ERX_P9_O_WRONLY}]],
-    ?assertMatch({ok, _, _}, open(Grant, 4)),
+    [?assertEqual({error, eacces}, open(Grant, <<"pair">>, Access, [])) || Access <- [read, write]],
+    ?assertMatch({ok, _}, open(Grant)),
     stop(S).
 
-%% Clunking the window withdraws the pairing it took; the window answers ebusy until the
+%% Closing the window withdraws the pairing it took; the window answers ebusy until the
 %% link reports the withdrawal, and the wait it then starts holds the next window.
-clunking_the_window_withdraws_its_pairing_test() ->
+closing_the_window_withdraws_its_pairing_test() ->
     #{grant := Grant} = S = service(read),
-    window(Grant, 2, <<"display">>),
+    Pair = window(Grant, <<"display">>),
     Link = link(),
     {admission, 4, {open, display, _}} = tell(Link, {admit, 4, ?PHONE}),
-    ?assertEqual(ok, call(Grant, {clunk, 2})),
+    ?assertEqual(ok, call(Grant, {close, Pair})),
     ?assertEqual({withdraw, 4}, told(Link)),
-    ?assertEqual({error, ebusy}, open(Grant, 3)),
+    ?assertEqual({error, ebusy}, open(Grant)),
     say(Link, {withdrawn, 4}),
-    {ok, _, _} = open(Grant, 4),
-    {ok, _, _} = call(Grant, {write, 4, 0, <<"nodisplay">>}),
-    ?assertEqual({ok, <<"wait 2\n">>}, call(Grant, {read, 4, 0, 4096})),
+    {ok, Next} = open(Grant),
+    {ok, _, _} = call(Grant, {write, Next, 0, <<"nodisplay">>}),
+    ?assertEqual({ok, <<"wait 2\n">>}, call(Grant, {read, Next, 0, 4096})),
     ?assertEqual({admission, 5, waiting}, tell(Link, {admit, 5, ?PHONE})),
     stop(S).
 
@@ -514,10 +499,10 @@ clunking_the_window_withdraws_its_pairing_test() ->
 %% `failed ADDR disconnected` and starts the wait.
 a_killed_link_fails_the_pairing_disconnected_test() ->
     #{grant := Grant} = S = service(read),
-    window(Grant, 2, <<"display">>),
+    Pair = window(Grant, <<"display">>),
     Link = link(),
     {admission, 1, {open, display, _}} = tell(Link, {admit, 1, ?PHONE}),
-    Read = send(Grant, {read, 2, 0, 4096}),
+    Read = send(Grant, {read, Pair, 0, 4096}),
     exit(Link, kill),
     ?assertEqual({ok, <<"failed C0:01:02:03:04:05 disconnected\n">>}, reply_within(Read, 1000)),
     Other = link(),
@@ -527,46 +512,52 @@ a_killed_link_fails_the_pairing_disconnected_test() ->
 %% A link killed after its `keeping` leaves the store's outcome as the pairing's.
 a_link_killed_after_keeping_leaves_the_store_to_decide_test() ->
     #{grant := Grant} = S = service(read),
-    window(Grant, 2, <<"display">>),
+    Pair = window(Grant, <<"display">>),
     Link = link(),
     {admission, 1, {open, display, _}} = tell(Link, {admit, 1, ?PHONE}),
     say(Link, {keeping, 1}),
     exit(Link, kill),
-    ?assertEqual({error, ebusy}, open(Grant, 3)),
+    ?assertEqual({error, ebusy}, open(Grant)),
     erx_bt_fs ! {outcome, Link, 1, {bonded, ?BOND(unauthenticated)}},
-    ?assertEqual({ok, <<"bonded 00000000000000000000000000000001 00:1B:DC:0A:0B:0C public unauthenticated\n">>}, call(Grant, {read, 2, 0, 4096})),
+    ?assertEqual({ok, <<"bonded 00000000000000000000000000000001 00:1B:DC:0A:0B:0C public unauthenticated\n">>}, call(Grant, {read, Pair, 0, 4096})),
     ?assertEqual({wait, 0}, tell(link(), wait)),
     stop(S).
 
-%% The grant's end closes its window, as its clunk would.
+%% The owner's end closes its window, as its close would.
 the_openers_end_closes_the_window_test() ->
     #{fs := Fs, grant := Grant} = S = service(read),
-    window(Grant, 2, <<"display">>),
+    _ = window(Grant, <<"display">>),
     exit(pid(Grant), kill),
     Other = started(erx_fs:start_link(erx_bt_fs_tree, Fs, rw)),
     unlink(pid(Other)),
-    {ok, _} = call(Other, {attach, 1, ?NOFID, <<"user">>, <<"bt">>, 0}),
-    ?assertMatch({ok, _, _}, open(Other, 2)),
+    ?assertMatch({ok, _}, open(Other)),
     stop(S#{grant := Other}).
 
-%% A waiting read that is flushed answers eintr, and the next line goes to the next read.
-a_flushed_read_answers_eintr_test() ->
+%% A waiting read whose caller ends is flushed, and the next line goes to the next read.
+%% The owner watches a caller of its own domain while the caller has opens it made, so
+%% the reader holds ctl open.
+a_flushed_read_takes_no_line_test() ->
     #{grant := Grant} = S = service(read),
-    window(Grant, 2, <<"display">>),
-    Read = send(Grant, {read, 2, 0, 4096}),
-    Flush = send(Grant, {flush, Read}),
-    ?assertEqual({error, eintr}, reply_within(Read, 1000)),
-    ?assertEqual(ok, reply_within(Flush, 1000)),
+    Pair = window(Grant, <<"display">>),
+    Test = self(),
+    Reader = spawn(fun() ->
+                           {ok, _} = open(Grant, <<"ctl">>, write, []),
+                           _ = send(Grant, {read, Pair, 0, 4096}),
+                           Test ! {reading, self()},
+                           receive after infinity -> ok end
+                   end),
+    receive {reading, Reader} -> ok after 1000 -> erlang:error(not_reading) end,
+    kill(Reader),
     Link = link(),
     {admission, 1, _} = tell(Link, {admit, 1, ?PHONE}),
     say(Link, {passkey, 1, 7}),
-    ?assertEqual({ok, <<"passkey 000007 C0:01:02:03:04:05\n">>}, call(Grant, {read, 2, 0, 4096})),
+    ?assertEqual({ok, <<"passkey 000007 C0:01:02:03:04:05\n">>}, call(Grant, {read, Pair, 0, 4096})),
     stop(S).
 
 %% A crash report shows the core's facts, never a passkey line.
 status_hides_the_lines_test() ->
     #{fs := Fs, grant := Grant} = S = service(read),
-    window(Grant, 2, <<"display">>),
+    _ = window(Grant, <<"display">>),
     Link = link(),
     {admission, 1, _} = tell(Link, {admit, 1, ?PHONE}),
     say(Link, {passkey, 1, 424242}),

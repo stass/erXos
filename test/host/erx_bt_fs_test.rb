@@ -88,7 +88,11 @@ class ErxBtFsTest < Minitest::Test
              file: TREE,
              anchor: "        ?ERX_P9_O_RDWR ->\n            case gen_server:call(Fs, {open, self()}) of",
              replacement: "        _ ->\n            case gen_server:call(Fs, {open, self()}) of",
-             catching_case: 'pair_refuses_an_open_not_for_reading_and_writing_test')
+             catching_case: 'pair_refuses_an_open_not_for_reading_and_writing_test'),
+    Seed.new(fault: 'a flushed read kept waiting, so it takes the next line from the read after it',
+             anchor: '{flushed, Settled} -> Fs#fs{waits = Settled};',
+             replacement: '{flushed, _} -> Fs;',
+             catching_case: 'a_flushed_read_takes_no_line_test')
   ].freeze
 
   def test_pair_cases_pass_under_eunit
