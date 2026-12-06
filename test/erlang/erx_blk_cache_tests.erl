@@ -3,7 +3,8 @@
 
 %% EUnit cases of erx_blk_cache, the metadata cache (docs/design-storage.md, "The metadata
 %% cache"): a model run against a fake medium, the charge against ETS's own report, a walk
-%% that passes through probation, a step kind gone after its trim, the cost of a hit in
+%% that passes through probation, a stream of data held to its share apart from the
+%% metadata, a data share of 0 kept for one step, the cost of a hit in
 %% ETS calls, and the tables' privacy. Each has the seeded fault of
 %% test/host/erx_blk_cache_test.rb that must fail it.
 -module(erx_blk_cache_tests).
@@ -14,15 +15,19 @@
 %% A first byte of 255 is what the test kinds' decoders refuse.
 -define(BAD, 255).
 
-%% Two metadata kinds and a step kind, each decoding a block to a different form.
+%% Two metadata kinds and a data kind, each decoding a block to a different form.
 kinds() ->
     #{meta => {metadata, fun(<<?BAD, _/binary>>) -> {error, bad}; (<<Tag, _/binary>>) -> {ok, {tag, Tag}} end},
       other => {metadata, fun(<<_, Second, _/binary>>) -> {ok, {second, Second}} end},
-      data => {step, fun(Bytes) -> {ok, byte_size(Bytes)} end},
+      data => {data, fun(Bytes) -> {ok, byte_size(Bytes)} end},
       raw => {metadata, fun(Bytes) -> {ok, Bytes} end},
       big => {metadata, fun(<<Tag, _/binary>>) -> {ok, lists:seq(Tag, Tag + 999)} end}}.
 
-new(ShareBlocks) -> erx_blk_cache:new(#{kinds => kinds(), share => ShareBlocks * ?BLOCK}).
+%% A cache of ShareBlocks of metadata and DataBlocks of data, by default none.
+new(ShareBlocks) -> new(ShareBlocks, 0).
+
+new(ShareBlocks, DataBlocks) ->
+    erx_blk_cache:new(#{kinds => kinds(), shares => #{metadata => ShareBlocks * ?BLOCK, data => DataBlocks * ?BLOCK}}).
 
 block(Tag, Second) -> <<Tag, Second, 0:((?BLOCK - 2) * 8)>>.
 
@@ -48,13 +53,13 @@ tables() ->
 
 %%% A model run
 
-%% Random reads, writes, discards and trims over 32 addresses through a cache of 8 blocks:
-%% after every step each entry's bytes are the medium's and each form its decoder's
-%% answer for them, and the charge is the blocks' bytes and the tables' memory; after
-%% every trim it is within the share.
+%% Random reads, writes, discards and trims over 32 addresses through a cache of 8 blocks
+%% of metadata and 4 of data: after every step each entry's bytes are the medium's and each
+%% form its decoder's answer for them, and the charge is the blocks' bytes and the tables'
+%% memory; after every trim it is within the two shares.
 model_run_test() ->
     rand:seed(exsss, {1, 2, 3}),
-    Cache = new(8),
+    Cache = new(8, 4),
     Medium = maps:from_list([{A, block(A rem 7, 0)} || A <- lists:seq(0, 31)]),
     lists:foldl(fun(_, M) -> model_step(Cache, M) end, Medium, lists:seq(1, 2000)).
 
@@ -78,7 +83,7 @@ model_step(Cache, Medium) ->
                                                                           is_map_key(A, Medium)]));
                10 ->
                    erx_blk_cache:trim(Cache),
-                   ?assert(erx_blk_cache:charge(Cache) =< 8 * ?BLOCK),
+                   ?assert(erx_blk_cache:charge(Cache) =< 12 * ?BLOCK),
                    Medium
            end,
     Entries = erx_blk_cache:entries(Cache),
@@ -113,7 +118,7 @@ walk_passes_through_probation_test() ->
 %% Forms far larger than their blocks still leave probation room: protected is held to its
 %% part of the share by weight, so each new block used in two steps is read once.
 large_forms_leave_probation_room_test() ->
-    Cache = erx_blk_cache:new(#{kinds => kinds(), share => 100 * 1024}),
+    Cache = erx_blk_cache:new(#{kinds => kinds(), shares => #{metadata => 100 * 1024, data => 0}}),
     Medium = maps:from_list([{A, block(A, 0)} || A <- lists:seq(1, 10)]),
     Reads = lists:sum([begin
                            {_, First} = read(Cache, Medium, A, big),
@@ -124,8 +129,40 @@ large_forms_leave_probation_room_test() ->
                        end || A <- lists:seq(1, 10)]),
     ?assertEqual(10, Reads).
 
-%% A step kind's block is gone after the trim that ends its step.
-step_block_leaves_at_trim_test() ->
+%% A stream of data blocks, each read once in a step of its own, ten times the data
+%% share: after each trim the data held is within its share, and the metadata read before
+%% the stream, in use in every step, is never read again.
+data_stream_keeps_its_share_and_evicts_no_metadata_test() ->
+    Cache = new(16, 8),
+    Hot = lists:seq(1000000, 1000003),
+    Stream = lists:seq(0, 79),
+    Medium = maps:from_list([{A, block(1, 0)} || A <- Hot ++ Stream]),
+    [read(Cache, Medium, A, meta) || A <- Hot],
+    erx_blk_cache:trim(Cache),
+    Reads = lists:sum([begin
+                           Again = lists:sum([element(2, read(Cache, Medium, H, meta)) || H <- Hot]),
+                           read(Cache, Medium, A, data),
+                           erx_blk_cache:trim(Cache),
+                           Data = [X || {X, _, _} <- erx_blk_cache:entries(Cache), X < 1000000],
+                           ?assert(length(Data) =< 8),
+                           Again
+                       end || A <- Stream]),
+    ?assertEqual(0, Reads).
+
+%% A data block read in one step is read from the cache in a later one, and a write over it
+%% is what the next read gets.
+data_block_is_kept_and_replaced_by_a_write_test() ->
+    Cache = new(16, 8),
+    Medium = #{7 => block(1, 2)},
+    ?assertEqual({{ok, ?BLOCK}, 1}, read(Cache, Medium, 7, data)),
+    erx_blk_cache:trim(Cache),
+    ?assertEqual({{ok, ?BLOCK}, 0}, read(Cache, Medium, 7, data)),
+    erx_blk_cache:written(Cache, 7, data, block(3, 4)),
+    erx_blk_cache:trim(Cache),
+    ?assertEqual([{7, block(3, 4), #{}}], erx_blk_cache:entries(Cache)).
+
+%% With a data share of 0 a data block is gone after the trim that ends its step.
+data_block_with_no_share_leaves_at_trim_test() ->
     Cache = new(16),
     Medium = #{7 => block(1, 2)},
     ?assertEqual({{ok, ?BLOCK}, 1}, read(Cache, Medium, 7, data)),

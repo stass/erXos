@@ -23,9 +23,11 @@ class ErxF2fsVolumeTest < Minitest::Test
   CODEC = 'erlang/apps/erx_f2fs/src/erx_f2fs_codec.erl'
   PLAN = 'erlang/apps/erx_f2fs/src/erx_f2fs_plan.erl'
   VOLUME_TESTS = 'test/erlang/erx_f2fs_volume_tests.erl'
+  DATA_CACHE_TESTS = 'test/erlang/erx_f2fs_data_cache_tests.erl'
   TESTS = [*%w[test/erlang/erx_f2fs_codec_tests.erl test/erlang/erx_f2fs_corpus.erl
                test/erlang/erx_f2fs_cached.erl test/erlang/erx_f2fs_mount_tests.erl test/erlang/erx_f2fs_core_tests.erl
-               test/erlang/erx_f2fs_listing.erl test/erlang/erx_f2fs_workload.erl], VOLUME_TESTS].freeze
+               test/erlang/erx_f2fs_listing.erl test/erlang/erx_f2fs_workload.erl], VOLUME_TESTS,
+           DATA_CACHE_TESTS].freeze
   CORPUS = File.join(ROOT, 'build/third_party')
   LOCK = File.join(ROOT, 'deps.lock')
 
@@ -302,7 +304,11 @@ class ErxF2fsVolumeTest < Minitest::Test
     Seed.new(fault: 'the checkpoint version written unwrapped past 2^64 - 1', source: PLAN,
              anchor: 'checkpoint_ver => (Version + 1) band (1 bsl 64 - 1),',
              replacement: 'checkpoint_ver => Version + 1,',
-             caught_by: 'a_volume_at_the_last_version_commits_the_wrapped_one_test')
+             caught_by: 'a_volume_at_the_last_version_commits_the_wrapped_one_test'),
+    Seed.new(fault: 'a written block that leaves the cache holding what was there before', source: VOLUME,
+             anchor: '[erx_blk_cache:written(Cache, Address, Kinds(Address), Block)',
+             replacement: '[{Cache, Kinds, Address, Block}',
+             caught_by: 'a_write_over_a_cached_block_is_read_back_test')
   ].freeze
 
   def test_eunit_cases_pass
@@ -335,7 +341,7 @@ class ErxF2fsVolumeTest < Minitest::Test
                                 replaced: { VOLUME => File.read(File.join(ROOT, VOLUME)) }.merge(replaced),
                                 defines: %w[TEST])
       ErlangBuild.capture_eunit({ 'ERX_F2FS_CORPUS' => CORPUS, 'ERX_DEPS_LOCK' => LOCK }, 'gtimeout', '-k', '10', '300',
-                                ENV.fetch('ERX_ERL'), '-noshell', '-pa', work, '-eval', ErlangBuild.eunit_eval(ErlangBuild.eunit_spec([VOLUME_TESTS], only)),
+                                ENV.fetch('ERX_ERL'), '-noshell', '-pa', work, '-eval', ErlangBuild.eunit_eval(ErlangBuild.eunit_spec([VOLUME_TESTS, DATA_CACHE_TESTS], only)),
                                 chdir: work, stdin_data: '')
     end
   end

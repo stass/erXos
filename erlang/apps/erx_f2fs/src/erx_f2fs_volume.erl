@@ -17,7 +17,7 @@ erx_f2fs_core:kinds/1 names. One that answers {need, Needs} has those
 blocks read, every contiguous run of them as one window request of at
 most the window's max_sectors, all sent at once and collected in order,
 each admitted as the kind it was needed as, and runs again from the
-start. The cache trims to its share, ?CACHE_SHARE, only after a step
+start. The cache trims to its shares, ?CACHE_SHARES, only after a step
 answers and after each written batch, so every block a step was given
 stays until it answers. A write the window answered ok replaces the
 entry at each of its blocks, as the kind erx_f2fs_core:written_kind/3
@@ -128,9 +128,10 @@ counter that can draw no more fails the mount, or refuses the step, eio.
 %% The window's sector.
 -define(SECTOR_SIZE, 512).
 -define(SECTORS_PER_BLOCK, (?BLOCK_SIZE div ?SECTOR_SIZE)).
-%% The metadata cache's share, 4 MiB of blocks and their forms
-%% (docs/design-storage.md, "The metadata cache").
--define(CACHE_SHARE, 4194304).
+%% The metadata cache's shares: 4 MiB of metadata blocks and their forms,
+%% and 4 MiB of files' data blocks (docs/design-storage.md, "The metadata
+%% cache").
+-define(CACHE_SHARES, #{metadata => 4194304, data => 4194304}).
 %% The log a write's blocks are claimed in (docs/design-f2fs.md, "Scope: features and forms").
 -define(WARM_DATA, 1).
 
@@ -249,7 +250,7 @@ read_only_because(Reason) ->
 rooted(Mount, Effects) ->
     case mapped(Mount, #{}, Effects) of
         {ok, #{superblock := Super} = Unrooted} ->
-            Cache = erx_blk_cache:new(#{kinds => erx_f2fs_core:kinds(Super), share => ?CACHE_SHARE}),
+            Cache = erx_blk_cache:new(#{kinds => erx_f2fs_core:kinds(Super), shares => ?CACHE_SHARES}),
             Cached = Effects#{cache => Cache},
             {stepped(fun(Given) -> erx_f2fs_mount:root(Unrooted, Given) end, Cached), Cached};
         Failed ->

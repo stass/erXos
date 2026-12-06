@@ -19,9 +19,10 @@
 > volumes of a USB stick or a second disk at `/media`, ejects them, mounts them
 > in a session, and `fsck_fat` and `newfs_msdos` check and make a FAT volume
 > over a drive's raw sectors, `fsck_fat` repairing as well as checking.
+> F2FS's block cache keeps the data of its files within a share of its own.
 > **Designed:** the slot writer, updates with a trial boot and a
 > commit, the reset count, the vault's storage domain, drives that carry an
-> F2FS volume, the metadata cache that F2FS and the FAT server share,
+> F2FS volume, the block cache that F2FS and the FAT server share,
 > the SD driver's discard, high speed on the SD card, block drivers that reset their devices and
 > restart without ending their domain, and a storage domain that reports ready before its
 > volume mounts, its grants holding requests until it has.
@@ -576,16 +577,17 @@ ends with the mount and never meets another medium, and it holds clean
 blocks only: what is dirty stays where the checkpoint's crash argument
 already covers it.
 
-File data is not kept here, so a file read again is read again from
-the medium. As in the systems that unify files with virtual memory, a
-data cache belongs to the file rather than to a disk address, at the
-client, under the file's identity and version: the session's file
-objects already keep code and shared mappings that way
+The cache keeps F2FS's file data too, within a share of its own
+beside the metadata's, so a block that was read is not read again
+until that share needs the room, and a stream of data never pushes out
+a directory. Without it every read call was a device read, a third of
+a 4 KiB read's time on a virtual disk. A page a program maps shared is
+then held twice, in the session's object and in the server's cache,
+until a mapping can be of the file's own pages: the session's file
+objects keep code and shared mappings
 ([design-programs.md, File objects](../design-programs.md#file-objects)),
 and a file-backed memory object with pages the kernel may drop is
-planned for files larger than memory. A copy in the server would save a
-disk read but not the trip between domains, and would double every
-page a program maps.
+planned for files larger than memory.
 
 ### 16.4.3 Crash states as the oracle
 

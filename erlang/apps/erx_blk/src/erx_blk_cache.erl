@@ -16,39 +16,42 @@ decoder, from the entry's bytes, the first time it is needed: by admit/3
 for the kind a read was made for, and by form/3 from the bytes already
 held for any other; a written block enters as its bytes alone.
 
-Each kind is metadata, kept past a trim, or step, kept only until the
-next trim, as a file's data is. Whether an entry is kept follows from
-the kind it entered as. A form whose decoder failed is the failure, and
-its entry too leaves at the next trim, so the next request reads the
-block again.
+Each kind is of a class, metadata or data, and each class has a share
+of its own, so a stream of data evicts data and never metadata. Which
+share holds an entry follows from the kind it entered as. A data share
+of 0 keeps a data block until the next trim alone. A form whose decoder
+failed is the failure, and its entry leaves at the next trim, so the
+next request reads the block again.
 
-Metadata is held in two least-recently-used segments: probation, which
-every block enters, and protected. A hit in probation moves the block to
-protected, unless it entered since the last trim: a step run again from
-the start meets its own blocks again, and that is no reuse. Protected
-holds at most three quarters of the share, its least recently used
-entries going back to probation's most recent end when a promotion
-passes that, and trim/1 evicts probation's least recently used entry
-first. So a walk that meets many blocks once passes through probation
-and leaves the protected ones in place.
+Each class is held in two least-recently-used segments: probation,
+which every block enters, and protected. A hit in probation moves the
+block to its class's protected, unless it entered since the last trim:
+a step run again from the start meets its own blocks again, and that is
+no reuse. Protected holds at most three quarters of its class's share,
+its least recently used entries going back to probation's most recent
+end when a promotion passes that, and trim/1 evicts probation's least
+recently used entry first. So a walk or a stream that meets many blocks
+once passes through probation and leaves the protected ones in place.
 
 The charge is the bytes of the blocks held, each copied out of the run
 it arrived in, plus the memory of both tables as ETS reports it, in
-words times the word size; trim/1 evicts until it is within the share.
-Each entry also carries its weight, its block's bytes and the growth of
-the entries table's memory its insertion and its forms made, so the
-segments divide the charge rather than the blocks alone. The tables are
-private to the process that made them, so only the volume reaches them,
-and they end with it.
+words times the word size. Each entry also carries its weight, its
+block's bytes and the growth of the entries table's memory its
+insertion and its forms made, so the segments divide the charge rather
+than the blocks alone: the data share bounds the weight of the data
+segments, and the metadata share the rest of the charge, and trim/1
+evicts until each is within its share. The tables are private to the
+process that made them, so only the volume reaches them, and they end
+with it.
 """.
 
 -export([new/1, form/3, admit/3, written/4, discarded/3, trim/1, charge/1, entries/1]).
 -export_type([cache/0, kind/0, kinds/0, form/0]).
 
 -record(cache, {entries :: ets:tid(), order :: ets:tid(), kinds :: kinds(),
-                share :: non_neg_integer()}).
+                shares :: shares()}).
 %% An entry of the entries table; it is kept past a trim while its place
-%% is outside the step segment.
+%% is outside the step segment and its class's share has room for it.
 -record(entry, {address :: non_neg_integer(), bytes :: binary(), place :: place(),
                 forms :: #{kind() => form()}, weight :: non_neg_integer()}).
 
@@ -56,16 +59,20 @@ and they end with it.
 -type kind() :: atom().
 -type form() :: {ok, term()} | {error, term()}.
 -type decoder() :: fun((binary()) -> form()).
--type kinds() :: #{kind() => {metadata | step, decoder()}}.
--type segment() :: probation | protected | step.
+-type class() :: metadata | data.
+-type kinds() :: #{kind() => {class(), decoder()}}.
+-type shares() :: #{class() => non_neg_integer()}.
+%% A class's probation or protected, or step, which holds a form its
+%% decoder refused until the next trim.
+-type segment() :: {class(), probation | protected} | step.
 %% An order key: the segment and when the entry last moved there. The
 %% order table also holds a counter row for each segment, keyed
-%% {counter, Segment}, and the mark of the last trim, keyed mark; the atom
-%% counter sorts before every segment's name, so a segment's entries
-%% follow its first key, {Segment, 0}, and nothing else does.
+%% {counter, Segment}, and the mark of the last trim, keyed mark; a
+%% segment's entries follow its first key, {Segment, 0}, and nothing else
+%% does, since keys compare by their segment first.
 -type place() :: {segment(), pos_integer()}.
 
--define(SEGMENTS, [probation, protected, step]).
+-define(SEGMENTS, [{metadata, probation}, {metadata, protected}, {data, probation}, {data, protected}, step]).
 %% A segment's counter row: {Key, Bytes of its blocks, Weight of its entries}.
 -define(COUNTER_BYTES, 2).
 -define(COUNTER_WEIGHT, 3).
@@ -73,15 +80,16 @@ and they end with it.
 -define(ACCESS, private).
 
 -doc """
-A cache of the given kinds, each metadata or step with its decoder, that
-trims to Share bytes, its tables owned by the calling process.
+A cache of the given kinds, each metadata or data with its decoder, that
+trims each class to its share in bytes, its tables owned by the calling
+process.
 """.
--spec new(#{kinds := kinds(), share := non_neg_integer()}) -> cache().
-new(#{kinds := Kinds, share := Share}) ->
+-spec new(#{kinds := kinds(), shares := #{metadata := non_neg_integer(), data := non_neg_integer()}}) -> cache().
+new(#{kinds := Kinds, shares := #{metadata := _, data := _} = Shares}) ->
     Order = ets:new(erx_blk_cache_order, [ordered_set, ?ACCESS]),
     ets:insert(Order, [{mark, 0} | [{{counter, Segment}, 0, 0} || Segment <- ?SEGMENTS]]),
     #cache{entries = ets:new(erx_blk_cache_entries, [set, ?ACCESS, {keypos, #entry.address}]),
-           order = Order, kinds = Kinds, share = Share}.
+           order = Order, kinds = Kinds, shares = Shares}.
 
 -doc """
 The form of kind Kind of the block at Address: {ok, Form}, or {error,
@@ -133,14 +141,10 @@ admit(Cache, {Address, Kind}, Bytes) ->
 -doc """
 Takes Bytes, which a write answered ok put at Address as kind Kind, over
 whatever the cache held there, with no form: the first use decodes them.
-A step kind's block is only removed, since no later step reads it here.
 """.
 -spec written(cache(), non_neg_integer(), kind(), binary()) -> ok.
 written(Cache, Address, Kind, Bytes) ->
-    case entry_segment(Cache, Kind) of
-        step -> remove(Cache, Address);
-        Segment -> enter(Cache, Address, own(Bytes), Segment, #{})
-    end.
+    enter(Cache, Address, own(Bytes), entry_segment(Cache, Kind), #{}).
 
 -doc "Removes the entries of the Count blocks from First, which a discard covered.".
 -spec discarded(cache(), non_neg_integer(), non_neg_integer()) -> ok.
@@ -161,14 +165,16 @@ discarded(#cache{entries = Entries} = Cache, First, Count) ->
     lists:foreach(fun(Address) -> remove(Cache, Address) end, Addresses).
 
 -doc """
-Removes every step entry and every entry a decoder refused, then evicts
-probation's least recently used entries, and protected's once probation
-is empty, until the charge is within the share or nothing is left.
+Removes every entry a decoder refused, then, for each class, evicts its
+probation's least recently used entries, and its protected's once its
+probation is empty, until the class is within its share or holds
+nothing.
 """.
 -spec trim(cache()) -> ok.
 trim(#cache{order = Order} = Cache) ->
     drop_segment(Cache, step),
-    evict(Cache),
+    evict(Cache, data),
+    evict(Cache, metadata),
     ets:insert(Order, {mark, erlang:unique_integer([monotonic, positive])}),
     ok.
 
@@ -195,13 +201,10 @@ decode(#cache{kinds = Kinds}, Kind, Bytes) ->
     {_Class, Decoder} = maps:get(Kind, Kinds),
     Decoder(Bytes).
 
-%% The segment a block entering as Kind takes: probation for metadata,
-%% else step.
+%% The segment a block entering as Kind takes: its class's probation.
 entry_segment(#cache{kinds = Kinds}, Kind) ->
-    case maps:get(Kind, Kinds) of
-        {metadata, _} -> probation;
-        {step, _} -> step
-    end.
+    {Class, _Decoder} = maps:get(Kind, Kinds),
+    {Class, probation}.
 
 %% Bytes as a binary of their own, copied when they are part of a larger
 %% one, so neither the entry nor a form decoded from it keeps a run alive.
@@ -238,17 +241,17 @@ reweigh(#cache{entries = Entries} = Cache, #entry{address = Address, place = {Se
 table_growth(Table, Before) ->
     (ets:info(Table, memory) - Before) * erlang:system_info(wordsize).
 
-%% A hit's move: from probation to protected unless the entry entered
-%% since the last trim, then demoting protected's least recently used
-%% entries while protected passes its part of the share; within protected,
-%% to its most recent end; a step entry stays.
-touch(#cache{order = Order} = Cache, #entry{place = {probation, Tick}} = Entry) ->
+%% A hit's move: from probation to its class's protected unless the entry
+%% entered since the last trim, then demoting protected's least recently
+%% used entries while protected passes its part of the class's share;
+%% within protected, to its most recent end; a step entry stays.
+touch(#cache{order = Order} = Cache, #entry{place = {{Class, probation}, Tick}} = Entry) ->
     case Tick > ets:lookup_element(Order, mark, 2) of
         true -> ok;
-        false -> move(Cache, Entry, protected), demote(Cache)
+        false -> move(Cache, Entry, {Class, protected}), demote(Cache, Class)
     end;
-touch(Cache, #entry{place = {protected, _}} = Entry) ->
-    move(Cache, Entry, protected);
+touch(Cache, #entry{place = {{_, protected} = Protected, _}} = Entry) ->
+    move(Cache, Entry, Protected);
 touch(_Cache, #entry{place = {step, _}}) ->
     ok.
 
@@ -266,29 +269,38 @@ move(#cache{entries = Entries, order = Order} = Cache,
             count(Cache, To, byte_size(Bytes), Weight)
     end.
 
-%% Protected holds at most three quarters of the share by weight.
-demote(#cache{order = Order, share = Share} = Cache) ->
-    case ets:lookup_element(Order, {counter, protected}, ?COUNTER_WEIGHT) > Share * 3 div 4 of
+%% A class's protected holds at most three quarters of its share by weight.
+demote(#cache{order = Order, shares = Shares} = Cache, Class) ->
+    case ets:lookup_element(Order, {counter, {Class, protected}}, ?COUNTER_WEIGHT) > maps:get(Class, Shares) * 3 div 4 of
         true ->
-            {_Place, Address} = oldest(Cache, protected),
+            {_Place, Address} = oldest(Cache, {Class, protected}),
             [Entry] = ets:lookup(Cache#cache.entries, Address),
-            move(Cache, Entry, probation),
-            demote(Cache);
+            move(Cache, Entry, {Class, probation}),
+            demote(Cache, Class);
         false ->
             ok
     end.
 
-evict(#cache{share = Share} = Cache) ->
-    case charge(Cache) > Share andalso victim(Cache) of
-        {_Place, Address} -> remove(Cache, Address), evict(Cache);
+evict(#cache{shares = Shares} = Cache, Class) ->
+    case held(Cache, Class) > maps:get(Class, Shares) andalso victim(Cache, Class) of
+        {_Place, Address} -> remove(Cache, Address), evict(Cache, Class);
         _NoneOrWithin -> ok
     end.
 
-%% The entry an eviction takes: probation's least recently used, else
-%% protected's, else none.
-victim(Cache) ->
-    case oldest(Cache, probation) of
-        none -> oldest(Cache, protected);
+%% What Class holds against its share: the data segments' weight, and for
+%% metadata the rest of the charge.
+held(Cache, data) ->
+    weight(Cache, {data, probation}) + weight(Cache, {data, protected});
+held(Cache, metadata) ->
+    charge(Cache) - held(Cache, data).
+
+weight(#cache{order = Order}, Segment) -> ets:lookup_element(Order, {counter, Segment}, ?COUNTER_WEIGHT).
+
+%% The entry an eviction of Class takes: its probation's least recently
+%% used, else its protected's, else none.
+victim(Cache, Class) ->
+    case oldest(Cache, {Class, probation}) of
+        none -> oldest(Cache, {Class, protected});
         Oldest -> Oldest
     end.
 

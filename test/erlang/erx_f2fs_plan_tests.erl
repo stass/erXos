@@ -896,7 +896,7 @@ scanned_create(Partition, Medium) ->
     {ok, #{superblock := Super} = Mounted} = mount({Partition, Medium}),
     State = state(Mounted, Medium),
     Share = 16 * ?BLOCK,
-    Cache = erx_blk_cache:new(#{kinds => erx_f2fs_core:kinds(Super), share => Share}),
+    Cache = erx_blk_cache:new(#{kinds => erx_f2fs_core:kinds(Super), shares => #{metadata => Share, data => 0}}),
     Read = ets:new(read, [set, private]),
     Medium1 = fun(Wanted) ->
                       [?assert(ets:insert_new(Read, {A})) || A <- Wanted, nat_block(Mounted, A)],

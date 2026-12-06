@@ -2945,8 +2945,8 @@ of the first build's matches.
 
 The two file systems that write their medium, erXos's F2FS
 ([design-f2fs.md](design-f2fs.md)) and the FAT server (below), keep
-the metadata they have read or written in one kind of cache,
-`erx_blk_cache`, a module of `erx_blk`. Without it every lookup, stat
+the metadata they have read or written, and F2FS the data of its files
+too, in one kind of cache, `erx_blk_cache`, a module of `erx_blk`. Without it every lookup, stat
 and walk reads and decodes again what an earlier request read and
 decoded: an F2FS inode, and the whole NAT block that places it, on every
 access, a FAT directory one sector per window request on every lookup,
@@ -2975,32 +2975,38 @@ cache right is the one write path each design already has.
 
 Each requirement follows from that:
 
-* **Metadata only.** The cache keeps F2FS's nodes, dentry blocks, NAT
-  blocks and summary blocks, and the FAT server's FAT and directory
-  sectors. A file's data is not kept: a data block a step reads enters
-  for that step alone and leaves at the next trim, as a failed form
-  does (below). Whether an entry is kept past a trim follows from the
-  kind it entered as, which `admit/3` and `written/4` both name, not
-  from whether a form has been decoded yet: a metadata block a plan
-  wrote is kept as its bytes, and decoded at its first use. So an
-  ordinary repeated `read` of a file's data reaches the server and the
-  medium each time; no cache of erXos keeps it. Where file data is kept
-  by the file's identity and `data_version`
+* **Metadata, and file data within a share of its own.** The cache
+  keeps F2FS's nodes, dentry blocks, NAT blocks and summary blocks, the
+  FAT server's FAT and directory sectors, and the data blocks of files.
+  Whether an entry is kept past a trim, and in which share, follows
+  from the kind it entered as, which `admit/3` and `written/4` both
+  name, not from whether a form has been decoded yet: a metadata block
+  a plan wrote is kept as its bytes, and decoded at its first use. A
+  data block is kept as its bytes in the **data share**, in the same
+  two-segment order as metadata and apart from it, so a stream of data
+  evicts data and never an inode or a directory in use. A data share
+  of 0 keeps a data block for its step alone, which is a FAT volume's
+  until a measurement asks for more. The construction above keeps data
+  right as it keeps metadata: a write the volume was answered replaces
+  the entry at each address it covers, and F2FS writes a file's block
+  to a new address, so the old address's entry is never read again and
+  leaves by its age. The reason is measured: without the share an
+  ordinary repeated `read` reaches the medium each time, 45.6 us of a
+  4 KiB read's 138 under HVF on a virtio disk (the history repository's
+  `bench-investigations/2026-12-05-data-legs`),
+  and a write that covers a data block in part reads its old bytes from
+  the medium. What the share costs is a second copy of each page a
+  client maps shared, the double caching that NetBSD's UBC was built to
+  remove ([research-fs-caching.md](research-fs-caching.md#netbsd-ubc)),
+  bounded by the share and ended when a mapping is of the file's own
+  pages: the file-backed memory object with evictable clean pages that
+  the kernel's work list plans ([todo-kernel.md](todo-kernel.md)),
+  which is also the place for the data of files larger than memory.
+  Where file data is kept by the file's identity and `data_version`
   ([design-files.md](design-files.md#identity-and-version)), it is at
   the client: the session's file objects keep code and the pages of
   shared mappings
-  ([design-programs.md](design-programs.md#file-objects)), and the
-  file-backed memory object with evictable clean pages that the
-  kernel's work list plans ([todo-kernel.md](todo-kernel.md)) is the
-  place a data cache for files larger than memory belongs; a client
-  cache for ordinary reads is not designed. A data cache in the server would save a device read but not the
-  round trip between domains, and would hold a second copy of every page
-  a client maps, the double caching that NetBSD's UBC was built to
-  remove ([research-fs-caching.md](research-fs-caching.md#netbsd-ubc)).
-  The price is stated in each design: a write that covers a data block
-  in part reads its old bytes from the medium, so a stream of short
-  appends reads its last block once a write
-  ([design-f2fs.md](design-f2fs.md#performance)).
+  ([design-programs.md](design-programs.md#file-objects)).
 * **One route to a form.** A form is made only by its kind's decoder,
   from the entry's bytes, the first time a step or a read needs the block
   as that kind: when it is read, for the kind the need named, and
@@ -5685,9 +5691,9 @@ request, about 17 minutes at 512 KiB. Rejected.
 | A card writes 512 KiB more slowly than the 10 s a request may wait, about 51 KiB/s, while both file systems write ([Data model](#data-model)) | low | the waiting write is answered `deadline`, its file system meets `eio`, and the device climbs the SD ladder; each F2FS volume keeps its last commit | `tools/erx bench blk` records each request size's longest request on the board against the 10 s; such a card is outside what erXos supports |
 | Open: UHS-I on the Raspberry Pi 4. DDR50, the mode Raspberry Pi documents for its own cards on the Pi 4, doubles high speed's 25 MB/s ceiling, but its 1.8 V signalling is undone only by a power cycle, and the card's power and I/O voltage are the firmware expander's lines 6 and 4, which PL2 keeps from every domain ([research-sd-speed.md](research-sd-speed.md), sections 2 and 5) | open | SD throughput above 25 MB/s on the Pi 4 | recommendation: ship high speed first, measure it with `tools/erx bench blk`, and decide firmware access to the two lines (a platform question of [design-platforms.md](design-platforms.md#invariants)) only if the board shows the bus, not the card or the device process, still limits throughput; the Pi 5's lines are registers a domain can reach, as *The Raspberry Pi 5's controller* says |
 | Open: whether 0.2 moves SD data by ADMA2 on the Raspberry Pi 4. Programmed I/O runs everywhere, QEMU's `raspi4b` model included, which offers no ADMA2, and costs 128 accesses and one interrupt a block on the device process's core; ADMA2 costs none of those, but the controller's capability, whether it fetches the table at the address write and how it reports a length mismatch are left to the board probe | open | the device process's CPU per MB on SD, and the bus rate high speed would allow | recommendation: 0.2 ships programmed I/O with FIFO runs, whose counting test lands with it; ADMA2 follows once the board probe has settled its three questions and `tools/erx bench blk` shows the device process's time per block matters against the bus |
-| Open: the metadata cache's shares ([The metadata cache](#the-metadata-cache)) | open | too small a share re-reads hot metadata; too large a one takes memory the domains need elsewhere | recommendation: the data partition's F2FS 4 MiB of metadata, the bound its cache of clean blocks has, with its headroom beside it; each FAT volume `media_cache_bytes` 512 KiB, its share and one run of headroom, at most 4 MiB for the media domain's eight volumes; fixed shares, no borrowing between them; `tools/erx bench fs` and a `find` over 10,000 files on both boards settle whether they are right |
+| Open: the metadata cache's shares ([The metadata cache](#the-metadata-cache)) | open | too small a share re-reads hot metadata; too large a one takes memory the domains need elsewhere | recommendation: the data partition's F2FS 4 MiB of metadata, the bound its cache of clean blocks has, with its headroom beside it, and a data share of 16 MiB, with the storage domain's memory grown by as much; each FAT volume `media_cache_bytes` 512 KiB, its share and one run of headroom, at most 4 MiB for the media domain's eight volumes; fixed shares, no borrowing between them; `tools/erx bench fs` and a `find` over 10,000 files on both boards settle whether they are right |
 | Open: whether a FAT directory sector is kept decoded, its entries and folded names, rather than as its bytes | open | a lookup in a large cached directory decodes and folds every name again, work in the volume's process alone | recommendation: keep the bytes, which cost the least to copy out of the table, until the watch list's measurement of a lookup in a directory of 2,048 entries shows the decoding matters; then keep each sector's decoded entries and folded name fragments as its form, leaving the joining of a long name across sectors to the lookup, and never an index of the whole directory |
-| Open: a client cache for ordinary reads of file data ([The metadata cache](#the-metadata-cache)) | open | a file read again crosses to its server and reads the medium again | recommendation: design it with the file-backed evictable object, keyed by identity and `data_version` as file objects are, not in the server; until then measure repeated reads in `tools/erx bench fs` against the release file system |
+| Open: a client cache for ordinary reads of file data ([The metadata cache](#the-metadata-cache)) | open | a file read again crosses to its server, which answers it from its data share | recommendation: design it with the file-backed evictable object, keyed by identity and `data_version` as file objects are; until then measure repeated reads in `tools/erx bench fs` against the release file system |
 | Open: whether `erx_verity`'s cache of checked blocks takes the metadata cache's segmented order, so one module holds the replacement policy of both ([research-fs-caching.md](research-fs-caching.md#questions-erxoss-design-must-answer), 8) | open | two replacement policies for blocks of the same kind of work | recommendation: keep them apart: `erx_verity` runs in every reading process and keeps its blocks in the process dictionary, while the metadata cache is one volume's private table; revisit when the evictable file object's design decides where checked package blocks live |
 | Open: the SD card's cache ([Why the cache stays off](#the-sd-host-controller)) | open | A2 cards' small-write figures out of reach | recommendation: keep it off until the card profile shows a gain with one request at a time; turning it on changes the start and the flush alone |
 | The Erlang block driver misses the controller's timing or costs too much of its throughput | medium | slow storage on the boards | `tools/erx bench blk` at gate G9 per controller; completion batching; a per-byte C primitive for the ring work as a measured exception row in the driver table ([design-system.md](design-system.md#the-driver-table)) |

@@ -225,7 +225,7 @@ The kinds of the metadata cache of a volume whose superblock is Super
 (docs/design-f2fs.md, "Every fact is decoded once"): a node as
 erx_f2fs_codec:node/2 makes it, a dentry block's slots, a NAT or summary
 block's bytes, each kept, whose one entry a lookup reads at its offset,
-and a data block's bytes, kept for the step that read it alone.
+and a data block's bytes, kept within the data share.
 """.
 -spec kinds(erx_f2fs_codec:superblock()) -> erx_blk_cache:kinds().
 kinds(Super) ->
@@ -233,7 +233,7 @@ kinds(Super) ->
       dentry => {metadata, fun erx_f2fs_codec:dentry_block/1},
       nat => {metadata, fun(Block) -> block(nat_block, Block) end},
       summary => {metadata, fun(Block) -> block(summary_block, Block) end},
-      data => {step, fun(Block) -> block(data, Block) end}}.
+      data => {data, fun(Block) -> block(data, Block) end}}.
 
 block(_Structure, Block) when byte_size(Block) =:= ?BLOCK_SIZE -> {ok, Block};
 block(Structure, _Block) -> {error, {Structure, block_size}}.

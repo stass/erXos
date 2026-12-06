@@ -235,7 +235,7 @@ root_reads(Unrooted, Read, Cache) ->
 %% A fresh metadata cache of Mounted's kinds, as erx_f2fs_volume makes it
 %% once the mount knows the superblock.
 cache(#{superblock := Super}) ->
-    erx_blk_cache:new(#{kinds => erx_f2fs_core:kinds(Super), share => 1 bsl 30}).
+    erx_blk_cache:new(#{kinds => erx_f2fs_core:kinds(Super), shares => #{metadata => 1 bsl 30, data => 1 bsl 30}}).
 
 check_seeds() ->
     Super = erx_f2fs_codec_tests:superblock_block(super_fields()),

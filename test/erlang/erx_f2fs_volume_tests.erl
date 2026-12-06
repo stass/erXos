@@ -25,6 +25,9 @@
 %% A volume on a fresh medium, its reader and its checkpoint version, for
 %% the interpreter's volume backend (erx_f2fs_backend_volume).
 -export([fresh/0, fresh/1, start_on/2, root_of/1, stop/1, volume_reader/1, volume_reader/2, version/1]).
+%% A file made on a volume, a setattr and a file's contents, for the
+%% data share's cases (erx_f2fs_data_cache_tests).
+-export([file/3, set_attrs/3, contents/2]).
 %% A volume over a device that answers as told from the start, and the
 %% format's plan, for the power-cut harness (erx_f2fs_harness).
 -export([start_on/3, format_plan/1]).
@@ -39,7 +42,7 @@
 %% The most needs a step of these tests answers in (erx_f2fs_cached): a reap
 %% step frees up to 64 nodes, each read through its NAT entry apart.
 -define(ROUNDS, 256).
-%% erx_f2fs_volume's metadata cache share, in bytes.
+%% Each of erx_f2fs_volume's two cache shares, metadata and data, in bytes.
 -define(CACHE_SHARE, 4194304).
 -define(SECTOR, 512).
 -define(ALLOWANCE, (1 bsl 30)).
@@ -319,8 +322,8 @@ core_listed(Run, Volume, Dir, Position, Names) ->
 
 %% Every corpus image that mounts lists through the volume as through the
 %% core read straight from the image; the listings hold every name the
-%% core tests count, and the cache's charge stays within its share though
-%% the largest tree's reads cover more bytes than it holds. Each reader
+%% core tests count, and the cache's charge stays within its two shares
+%% though the largest tree's reads cover more bytes than one holds. Each reader
 %% resolves a path once, from its parent's, and folds a file's first MiB.
 corpus_trees_list_through_the_volume_as_through_the_core_test_() ->
     {timeout, 300,
@@ -330,7 +333,7 @@ corpus_trees_list_through_the_volume_as_through_the_core_test_() ->
              ?assert(length(Mounted) >= 2),
              ?assert(lists:sum([Names || #{names := Names} <- Mounted]) > 2000),
              ?assert(lists:any(fun(#{read := Read, limit := Limit}) -> Read > Limit end, Mounted)),
-             ?assert(lists:all(fun(#{cache := Cache, limit := Limit}) -> Cache =< Limit end, Mounted))
+             ?assert(lists:all(fun(#{cache := Cache, limit := Limit}) -> Cache =< 2 * Limit end, Mounted))
      end}.
 
 tree(Image) ->
@@ -918,6 +921,7 @@ recorder_loop(Medium, Journal, Failing) ->
                 _ -> ok
             end,
             First = Sector * ?SECTOR div ?BLOCK,
+            put(reads, get_reads() + Count * ?SECTOR div ?BLOCK),
             gen_server:reply(From, {ok, << <<(block(Medium, A))/binary>>
                                            || A <- lists:seq(First, First + Count * ?SECTOR div ?BLOCK - 1) >>}),
             recorder_loop(Medium, Journal, Failing);
@@ -940,7 +944,18 @@ recorder_loop(Medium, Journal, Failing) ->
             recorder_loop(Medium, Journal, Failing1);
         {'$gen_call', From, journal} ->
             gen_server:reply(From, {Medium, lists:reverse(Journal)}),
+            recorder_loop(Medium, Journal, Failing);
+        {'$gen_call', From, reads} ->
+            gen_server:reply(From, get_reads()),
             recorder_loop(Medium, Journal, Failing)
+    end.
+
+%% The blocks a recorder has served reads of, kept in its own dictionary
+%% beside the journal, which holds only what changes the medium.
+get_reads() ->
+    case get(reads) of
+        undefined -> 0;
+        Reads -> Reads
     end.
 
 %% A volume over Medium in Mode, and its device.

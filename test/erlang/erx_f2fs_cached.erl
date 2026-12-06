@@ -29,7 +29,7 @@ needs its test gives, its own step's worst case.
 -define(MOUNT_ROUNDS, 1088).
 
 -doc "A fresh metadata cache of the kinds of the volume Of names: a mounted volume or a core state.".
-cache(Of) -> erx_blk_cache:new(#{kinds => erx_f2fs_core:kinds(superblock(Of)), share => ?SHARE}).
+cache(Of) -> erx_blk_cache:new(#{kinds => erx_f2fs_core:kinds(superblock(Of)), shares => #{metadata => ?SHARE, data => ?SHARE}}).
 
 superblock(#{superblock := Super}) -> Super;
 superblock(State) -> superblock(erx_f2fs_core:view(State)).

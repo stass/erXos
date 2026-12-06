@@ -770,7 +770,7 @@ first time a step needs the block as that kind
 | `dentry` | metadata | the block's slots, as `erx_f2fs_codec:dentry_block/1` answers them |
 | `nat` | metadata | the bytes; a lookup reads its one entry at the entry's offset |
 | `summary` | metadata | the bytes; a lookup reads its one entry at the entry's offset |
-| `data` | for its step only | the bytes |
+| `data` | data, in the data share | the bytes |
 
 A node block the checks of its kind refuse fails every use of it, a use
 that needs only its footer among them, with the failure of the structure
@@ -784,9 +784,10 @@ A block a plan writes enters as the bytes the window answered `ok`, so
 a node a checkpoint wrote is decoded once, at its first use after, from
 exactly what the medium holds, never taken from the value the plan
 encoded, which the encoder completes with its footer's next block,
-normalizes and checksums. A file's data is not kept past the step that
-read it, so an ordinary repeated read reaches the medium again; where
-file data is kept, by the file's identity and version, is the client's
+normalizes and checksums. A file's data blocks are kept as their
+bytes within the data share, apart from the metadata's, so an ordinary
+repeated read is answered from memory and a stream of data evicts no
+node or directory
 ([design-storage.md](design-storage.md#the-metadata-cache)).
 
 The cache's **headroom**, which the storage domain reserves beside its
@@ -2539,8 +2540,8 @@ confirmed the checkpoint's node count, at one for each node it counts
 and never more than a NAT copy's
 blocks, which the geometry bounds, and the footprint
 and replay's dirty blocks as they grow ([Mount](#mount)); the metadata
-cache is bounded by its share and headroom, trims after each step and
-each written run, and keeps a step's blocks for that step alone; and every step needs a bounded number of blocks
+cache is bounded by its shares and headroom and trims after each step and
+each written run; and every step needs a bounded number of blocks
 ([One process owns a volume](#one-process-owns-a-volume)). An image that
 fails a check fails the mount with `eintegrity`, and one that passes the
 allowance with `enomem`; neither writes anything.
@@ -3284,10 +3285,9 @@ watch list ([todo-performance.md](todo-performance.md)):
 * `fsync` latency: two flushes and one block written twice per record,
   against Linux's one preflush and FUA write;
 * small writes without a buffer: a write of less than a block rewrites
-  the whole block out of place, so a stream of short appends reads its
-  last block from the medium and rewrites it each time, since the
-  volume keeps no file data past a step
-  ([design-storage.md](design-storage.md#the-metadata-cache)), which on an SD card may cost more than the
+  the whole block out of place, so a stream of short appends rewrites its
+  last block each time, taking its old bytes from the block cache's data
+  share ([design-storage.md](design-storage.md#the-metadata-cache)), which on an SD card may cost more than the
   cleaning it causes; whether a bounded per-file buffer of dirty blocks
   ([Alternatives considered](#alternatives-considered)) earns its
   complexity is a question the card measurement settles, with short
@@ -3405,9 +3405,8 @@ must fail it:
 * **A cache of clean blocks as bytes, decoded at each use**, one map of
   1,024 blocks in first-in first-out order for every kind. Simple, but
   every access decodes and checks its blocks again, a NAT lookup decodes
-  455 entries for one, a stream of data evicts the inodes and
-  directories in use, and file data kept by block address in the server
-  is a second copy of what a client maps. Rejected for the metadata cache of
+  455 entries for one, and a stream of data evicts the inodes and
+  directories in use. Rejected for the metadata cache of
   [design-storage.md](design-storage.md#the-metadata-cache), shared with
   the FAT server.
 * **Every `fsync` a checkpoint** (the research record's proposal).
