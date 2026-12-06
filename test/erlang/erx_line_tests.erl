@@ -39,7 +39,7 @@ tree(Line) ->
 
 %% Opens Names from the grant's root with Access: the open's number.
 open(Grant, Names, Access) ->
-    {ok, Open} = call(Grant, open_record(Grant, Names, Access)),
+    {ok, Open, _Qids} = call(Grant, open_record(Grant, Names, Access)),
     Open.
 
 open_record({_Owner, No, _Opens}, Names, Access) ->

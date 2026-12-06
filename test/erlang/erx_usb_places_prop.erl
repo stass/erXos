@@ -29,7 +29,7 @@ places() ->
     unlink(Places),
     Streams = streams(Places),
     Grant = own_grant(Places),
-    {ok, Root} = call(Grant, {open, place(Grant, []), read, [directory], 0}),
+    {ok, Root, _} = call(Grant, {open, place(Grant, []), read, [directory], 0}),
     Opens = list_to_tuple([opened(Grant, name(N)) || N <- numbers()]),
     #{places => Places, grant => Grant, streams => Streams, root => Root, opens => Opens}.
 
@@ -38,7 +38,7 @@ open(#{opens := Opens}, N) -> element(N + 1, Opens).
 
 %% The file Name opened for reading: the open.
 opened(Grant, Name) ->
-    {ok, Open} = call(Grant, {open, place(Grant, [Name]), read, [], 0}),
+    {ok, Open, _} = call(Grant, {open, place(Grant, [Name]), read, [], 0}),
     Open.
 
 %% An own grant of the places' input tree, a row of the tree's owner under the supervisor

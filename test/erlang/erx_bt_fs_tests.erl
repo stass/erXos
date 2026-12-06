@@ -77,10 +77,13 @@ kill(Pid) ->
 open(Grant) ->
     open(Grant, <<"pair">>, rdwr, []).
 
-%% Opens Name, a file of the tree's root, with Access and Flags: `{ok, Open}` or the
-%% open's refusal.
+%% Opens Name, a file of the tree's root, with Access and Flags: `{ok, Open}`, its qids
+%% dropped, or the open's refusal.
 open({_Owner, No} = Grant, Name, Access, Flags) ->
-    call(Grant, {open, {grant, No, [Name]}, Access, Flags, 8#200}).
+    case call(Grant, {open, {grant, No, [Name]}, Access, Flags, 8#200}) of
+        {ok, Open, _Qids} -> {ok, Open};
+        Refused -> Refused
+    end.
 
 %% A window in Mode, its first line read: its open.
 window(Grant, Mode) ->

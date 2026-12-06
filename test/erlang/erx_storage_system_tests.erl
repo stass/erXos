@@ -63,12 +63,12 @@ call({Owner, _No}, Record) ->
 
 %% The open of the file Name under Grant's root for reading.
 opened(Grant, Name) ->
-    {ok, Open} = call(Grant, {open, place(Grant, [Name]), read, [], 0}),
+    {ok, Open, _} = call(Grant, {open, place(Grant, [Name]), read, [], 0}),
     Open.
 
 %% The open of Grant's root for listing.
 root_listing(Grant) ->
-    {ok, Open} = call(Grant, {open, place(Grant, []), read, [directory], 0}),
+    {ok, Open, _} = call(Grant, {open, place(Grant, []), read, [directory], 0}),
     Open.
 
 %% The whole file at Open, open for reading, read in pieces of Count bytes.
@@ -308,7 +308,7 @@ minted_reads(Tree, Rights) ->
     trace_sends(Grant),
     Small = place(Grant, [<<"small.app">>]),
     ?assertEqual({error, erofs}, asked(Grant, 0, {open, Small, write, [], 0})),
-    {ok, Open} = asked(Grant, 1, {open, Small, read, [], 0}),
+    {ok, Open, _} = asked(Grant, 1, {open, Small, read, [], 0}),
     ?assertEqual({ok, erx_erofs_tests:contents(100, 1)}, asked(Grant, 2, {read, Open, 0, 4096})),
     ?assertEqual({error, erofs}, asked(Grant, 3, {write, Open, 0, <<"x">>})),
     ?assertEqual({error, erofs}, asked(Grant, 4, {open, place(Grant, [<<"new.app">>]), rdwr, [create], 8#644})).

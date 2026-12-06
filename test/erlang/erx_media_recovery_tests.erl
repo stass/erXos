@@ -187,7 +187,7 @@ the_ask_after_a_discard_is_paced_and_status_still_reads_test_() ->
                  ?assertMatch({ok, _}, Getattr(Volume)),
                  volume_crashed()
              end || _ <- lists:seq(0, ?ERX_MEDIA_RESTARTS)],
-            ?assertEqual({walked, place, 1, eio}, Getattr(Volume)),
+            ?assertMatch({walked, place, 1, eio, [_]}, Getattr(Volume)),
             ?assertMatch({ok, _}, Getattr([<<"disk0">>])),
             ?assertEqual({error, eio}, erx_media_tree_tests:opened(Grant, [<<"disk0">>], read, [directory])),
             {ok, Status} = erx_media_tree_tests:contents(Grant, [<<"disk0">>, <<"status">>]),

@@ -155,7 +155,8 @@ serving_mounts_the_own_grant_test() ->
         [#{point := [<<"svc">>, <<"start">>], provider := {own, start, ?ERX_SERVICE_SVC, Own, <<"start">>},
            rights := rw}] =
             [Entry || #{point := [_ | _]} = Entry <- erx_ns_prim_stub:erx_mounts()],
-        ?assertEqual([Own], [Pid || {_, Pid, _, _} <- supervisor:which_children(Grants)])
+        {OwnPid, _GrantNo} = Own,
+        ?assertEqual([OwnPid], [Pid || {_, Pid, _, _} <- supervisor:which_children(Grants)])
     after
         [begin unlink(Pid), exit(Pid, kill) end || Pid <- [Grants, Ns]],
         persistent_term:erase(erx_ns),

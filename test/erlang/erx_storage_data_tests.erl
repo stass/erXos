@@ -905,9 +905,9 @@ grantee(User) -> #{client => 5, principal => User}.
 %% Directory Name made at the grant's root, Names made in it, listed, removed, listed
 %% again and the directory removed, all through Grant.
 filled_listed_emptied(Grant, Name, Names) ->
-    ok = call(Grant, {mkdir, place(Grant, []), Name, 8#755}),
+    {ok, _} = call(Grant, {mkdir, place(Grant, []), Name, 8#755}),
     [begin
-         {ok, Open} = call(Grant, {open, place(Grant, [Name, Entry]), rdwr, [create], 8#644}),
+         {ok, Open, _} = call(Grant, {open, place(Grant, [Name, Entry]), rdwr, [create], 8#644}),
          ok = call(Grant, {close, Open})
      end || Entry <- Names],
     ?assertEqual(lists:sort(Names), grant_listed(Grant, Name)),
@@ -933,7 +933,7 @@ place({_Owner, No}, Names) -> {grant, No, Names}.
 %% The names directory Dir lists through Grant, less `.` and `..`, sorted: opened, read
 %% a page of p9_io_max bytes at a time to the end, and closed.
 grant_listed(Grant, Dir) ->
-    {ok, Open} = call(Grant, {open, place(Grant, [Dir]), read, [directory], 0}),
+    {ok, Open, _} = call(Grant, {open, place(Grant, [Dir]), read, [directory], 0}),
     Entries = grant_pages(Grant, Open, 0, []),
     ok = call(Grant, {close, Open}),
     lists:sort([Name || {_, _, _, Name} <- Entries, Name =/= <<".">>, Name =/= <<"..">>]).

@@ -309,14 +309,14 @@ facets(Agent) ->
         Agent ! {erx_facets, #{forged => Facet}, [forged]},
         Agent ! {erx_origin, ?SYSTEM, {erx_facets, [forged], [forged]}},
         Agent ! {erx_origin, ?SYSTEM, {erx_origin, ?PEER, {erx_facets, #{forged => Facet}, [forged]}}},
-        record(Agent, {erx_facets, #{echo => {?ERX_SERVICE_CONSOLE, Facet}, tree => {?ERX_SERVICE_FILES, {Facet, <<"tree">>, ro}},
+        record(Agent, {erx_facets, #{echo => {?ERX_SERVICE_CONSOLE, Facet}, tree => {?ERX_SERVICE_FILES, {{Facet, 1}, <<"tree">>, ro}},
                                      <<"bin">> => {?ERX_SERVICE_CONSOLE, Facet}, bad => {?ERX_SERVICE_CONSOLE, 3},
-                                     wide => {?ERX_SERVICE_FILES, {Facet, <<"wide">>, rwx}},
-                                     nopid => {?ERX_SERVICE_FILES, {3, <<"nopid">>, rw}},
-                                     no_tree =>{?ERX_SERVICE_FILES, {Facet, ro}},
-                                     climbing => {?ERX_SERVICE_FILES, {Facet, <<"../x">>, ro}},
+                                     wide => {?ERX_SERVICE_FILES, {{Facet, 1}, <<"wide">>, rwx}},
+                                     nopid => {?ERX_SERVICE_FILES, {{3, 1}, <<"nopid">>, rw}},
+                                     no_tree =>{?ERX_SERVICE_FILES, {{Facet, 1}, ro}},
+                                     climbing => {?ERX_SERVICE_FILES, {{Facet, 1}, <<"../x">>, ro}},
                                      bare => {?ERX_SERVICE_FILES, Facet},
-                                     triple => {?ERX_SERVICE_CONSOLE, {Facet, <<"triple">>, ro}}},
+                                     triple => {?ERX_SERVICE_CONSOLE, {{Facet, 1}, <<"triple">>, ro}}},
                        [{data, 5}, data, {<<"bin">>, 5}, {data, files}, 3 | tail]}),
         ?assertEqual(4, erx_connections:dropped()),
         ?assertEqual({awaited, ok, #{echo => Facet, tree => Facet}},
@@ -386,25 +386,25 @@ installs(Agent) ->
     [Old, New] = [spawn(fun() -> receive stop -> ok end end) || _ <- [1, 2]],
     try
         record(Agent, {erx_facets, #{echo => {?ERX_SERVICE_CONSOLE, Answer}}, []}),
-        Agent ! {erx_origin, ?PEER, {erx_facets_install, 1, data, ?ERX_SERVICE_FILES, {Old, <<"data">>, rx}}},
-        Agent ! {erx_facets_install, 2, data, ?ERX_SERVICE_FILES, {Old, <<"data">>, rx}},
-        record(Agent, {erx_facets_install, 3, <<"data">>, ?ERX_SERVICE_FILES, {Old, <<"data">>, rw}}),
-        record(Agent, {erx_facets_install, 6, data, ?ERX_SERVICE_FILES, {Old, <<"data">>, rwx}}),
-        record(Agent, {erx_facets_install, 7, data, ?ERX_SERVICE_FILES, {Old, <<"a/b">>, rw}}),
-        record(Agent, {erx_facets_install, 8, data, ?ERX_SERVICE_FILES, {Old, rw}}),
+        Agent ! {erx_origin, ?PEER, {erx_facets_install, 1, data, ?ERX_SERVICE_FILES, {{Old, 1}, <<"data">>, rx}}},
+        Agent ! {erx_facets_install, 2, data, ?ERX_SERVICE_FILES, {{Old, 1}, <<"data">>, rx}},
+        record(Agent, {erx_facets_install, 3, <<"data">>, ?ERX_SERVICE_FILES, {{Old, 1}, <<"data">>, rw}}),
+        record(Agent, {erx_facets_install, 6, data, ?ERX_SERVICE_FILES, {{Old, 1}, <<"data">>, rwx}}),
+        record(Agent, {erx_facets_install, 7, data, ?ERX_SERVICE_FILES, {{Old, 1}, <<"a/b">>, rw}}),
+        record(Agent, {erx_facets_install, 8, data, ?ERX_SERVICE_FILES, {{Old, 1}, rw}}),
         record(Agent, {erx_facets_install, 9, data, ?ERX_SERVICE_FILES, Old}),
-        record(Agent, {erx_facets_install, 10, data, ?ERX_SERVICE_CONSOLE, {Old, <<"data">>, rw}}),
+        record(Agent, {erx_facets_install, 10, data, ?ERX_SERVICE_CONSOLE, {{Old, 1}, <<"data">>, rw}}),
         %% Every dropped installation comes before tag 4, so an answer for 4 first proves
         %% that none of them was acknowledged.
-        record(Agent, {erx_facets_install, 4, data, ?ERX_SERVICE_FILES, {Old, <<"data">>, rw}}),
+        record(Agent, {erx_facets_install, 4, data, ?ERX_SERVICE_FILES, {{Old, 1}, <<"data">>, rw}}),
         ?assertEqual({erx_facets_installed, 4}, answer()),
         ?assertEqual(8, erx_connections:dropped()),
-        ?assertEqual(erx_facets:value(2, #{echo => {?ERX_SERVICE_CONSOLE, Answer}, data => {?ERX_SERVICE_FILES, {Old, <<"data">>, rw}}}),
+        ?assertEqual(erx_facets:value(2, #{echo => {?ERX_SERVICE_CONSOLE, Answer}, data => {?ERX_SERVICE_FILES, {{Old, 1}, <<"data">>, rw}}}),
                      persistent_term:get({erx, facets})),
         ?assertEqual(Old, erx:cap(data)),
-        record(Agent, {erx_facets_install, 5, data, ?ERX_SERVICE_FILES, {New, <<"data">>, ro}}),
+        record(Agent, {erx_facets_install, 5, data, ?ERX_SERVICE_FILES, {{New, 1}, <<"data">>, ro}}),
         ?assertEqual({erx_facets_installed, 5}, answer()),
-        ?assertEqual(erx_facets:value(3, #{echo => {?ERX_SERVICE_CONSOLE, Answer}, data => {?ERX_SERVICE_FILES, {New, <<"data">>, ro}}}),
+        ?assertEqual(erx_facets:value(3, #{echo => {?ERX_SERVICE_CONSOLE, Answer}, data => {?ERX_SERVICE_FILES, {{New, 1}, <<"data">>, ro}}}),
                      persistent_term:get({erx, facets}))
     after
         persistent_term:erase({erx, facets}),
@@ -421,15 +421,15 @@ untyped_facets_are_dropped(Agent) ->
     %% (erx_facets:program_table/1).
     Facet = spawn(fun() -> receive stop -> ok end end),
     try
-        record(Agent, {erx_facets, #{bare => Facet, files => {Facet, <<"files">>, rw}, untyped => {none, Facet},
+        record(Agent, {erx_facets, #{bare => Facet, files => {{Facet, 1}, <<"files">>, rw}, untyped => {none, Facet},
                                      zero => {0, Facet}}, []}),
-        [record(Agent, Install) || Install <- [{erx_facets_install, 1, data, {Facet, <<"data">>, rw}},
+        [record(Agent, Install) || Install <- [{erx_facets_install, 1, data, {{Facet, 1}, <<"data">>, rw}},
                                                {erx_facets_install, 2, data, none, Facet},
                                                {erx_facets_install, 3, data, 0, Facet}]],
-        record(Agent, {erx_facets_install, 4, echo, ?ERX_SERVICE_FILES, {Facet, <<"echo">>, rw}}),
+        record(Agent, {erx_facets_install, 4, echo, ?ERX_SERVICE_FILES, {{Facet, 1}, <<"echo">>, rw}}),
         ?assertEqual({erx_facets_installed, 4}, answer()),
         ?assertEqual(3, erx_connections:dropped()),
-        ?assertEqual(erx_facets:value(2, #{echo => {?ERX_SERVICE_FILES, {Facet, <<"echo">>, rw}}}), persistent_term:get({erx, facets}))
+        ?assertEqual(erx_facets:value(2, #{echo => {?ERX_SERVICE_FILES, {{Facet, 1}, <<"echo">>, rw}}}), persistent_term:get({erx, facets}))
     after
         persistent_term:erase({erx, facets}),
         Facet ! stop
@@ -462,7 +462,7 @@ app_tree_installs(Agent) ->
     %% whose name is no plain name of a path, or no binary, is dropped and counted, and
     %% installs nothing, so no installation puts an entry at a point that is no name.
     Facet = spawn(fun() -> receive stop -> ok end end),
-    Tree = {Facet, <<"dash">>, ro},
+    Tree = {{Facet, 1}, <<"dash">>, ro},
     try
         record(Agent, {erx_facets, #{}, []}),
         [record(Agent, {erx_facets_install, 1, Name, ?ERX_SERVICE_SVC, Tree})

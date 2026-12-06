@@ -161,7 +161,7 @@ grants_are_their_domains_test() ->
     Wide = domain_grant(Owner, ?CLIENT, rw),
     Narrow = domain_grant(Owner, ?CLIENT, ro),
     trace_replies(Owner),
-    ?assertEqual(ok, asked(Owner, ?CLIENT, 1, mkdir(Wide, <<"n1">>))),
+    ?assertMatch({ok, _}, asked(Owner, ?CLIENT, 1, mkdir(Wide, <<"n1">>))),
     ?assertEqual({error, erofs}, asked(Owner, ?CLIENT, 2, mkdir(Narrow, <<"n2">>))),
     ?assertEqual({error, eacces}, asked(Owner, ?THIRD, 3, mkdir(Wide, <<"n3">>))),
     ?assertEqual({error, eacces}, asked(Owner, ?THIRD, 4, mkdir(Narrow, <<"n4">>))),
@@ -171,7 +171,7 @@ grants_are_their_domains_test() ->
     ?assertNotEqual(Narrow, Again),
     ?assertEqual({error, eacces}, asked(Owner, ?CLIENT, 5, mkdir(Narrow, <<"n5">>))),
     ?assertEqual({error, erofs}, asked(Owner, ?CLIENT, 6, mkdir(Again, <<"n6">>))),
-    ?assertEqual(ok, asked(Owner, ?CLIENT, 7, mkdir(Wide, <<"n7">>))),
+    ?assertMatch({ok, _}, asked(Owner, ?CLIENT, 7, mkdir(Wide, <<"n7">>))),
     exit(Owner, kill).
 
 %% Two owners of one runtime never issue one number: each record reaches its own owner's
@@ -185,7 +185,7 @@ two_owners_in_one_runtime_test() ->
     SecondNo = domain_grant(Second, ?CLIENT, ro),
     ?assertNotEqual(FirstNo, SecondNo),
     [trace_replies(Owner) || Owner <- [First, Second]],
-    ?assertEqual(ok, asked(First, ?CLIENT, 1, mkdir(FirstNo, <<"n1">>))),
+    ?assertMatch({ok, _}, asked(First, ?CLIENT, 1, mkdir(FirstNo, <<"n1">>))),
     ?assertEqual({error, erofs}, asked(Second, ?CLIENT, 2, mkdir(SecondNo, <<"n2">>))),
     ?assertEqual({error, eacces}, asked(First, ?CLIENT, 3, mkdir(SecondNo, <<"n3">>))),
     ?assertEqual({error, eacces}, asked(Second, ?CLIENT, 4, mkdir(FirstNo, <<"n4">>))),
@@ -195,7 +195,7 @@ two_owners_in_one_runtime_test() ->
     ?assertEqual(false, lists:member(RestartedNo, [FirstNo, SecondNo])),
     trace_replies(Restarted),
     ?assertEqual({error, eacces}, asked(Restarted, ?CLIENT, 5, mkdir(FirstNo, <<"n5">>))),
-    ?assertEqual(ok, asked(Restarted, ?CLIENT, 6, mkdir(RestartedNo, <<"n6">>))),
+    ?assertMatch({ok, _}, asked(Restarted, ?CLIENT, 6, mkdir(RestartedNo, <<"n6">>))),
     ?assertEqual({error, erofs}, asked(Second, ?CLIENT, 7, mkdir(SecondNo, <<"n7">>))),
     [exit(Owner, kill) || Owner <- [Second, Restarted]].
 
@@ -505,7 +505,7 @@ writes(G) ->
 lopen_with_directory_opens_only_a_directory_test() ->
     Grant = grant(rw),
     ?assertEqual({error, enotdir}, call(Grant, {open, at(Grant, [<<"f">>]), read, [directory], 0})),
-    ?assertMatch({ok, _}, call(Grant, {open, at(Grant, [<<"a">>]), read, [directory], 0})),
+    ?assertMatch({ok, _, _}, call(Grant, {open, at(Grant, [<<"a">>]), read, [directory], 0})),
     stop(Grant).
 
 %% A walk that meets a link short of its last name stops there, says how many names it
@@ -522,12 +522,12 @@ walk_through_a_link_stops_at_it_test() ->
 two_openers_of_one_new_name_both_succeed_test() ->
     Grant = grant(rw),
     Create = {open, at(Grant, [<<"n">>]), rdwr, [create], 8#644},
-    ?assertMatch([{ok, _}, {ok, _}], [call(Grant, Create), call(Grant, Create)]),
+    ?assertMatch([{ok, _, _}, {ok, _, _}], [call(Grant, Create), call(Grant, Create)]),
     stop(Grant).
 
 lcreate_with_exclusive_answers_eexist_test() ->
     Grant = grant(rw),
-    ?assertMatch({ok, _}, call(Grant, {open, at(Grant, [<<"n">>]), rdwr, [create, excl], 8#644})),
+    ?assertMatch({ok, _, _}, call(Grant, {open, at(Grant, [<<"n">>]), rdwr, [create, excl], 8#644})),
     ?assertEqual({error, eexist}, call(Grant, {open, at(Grant, [<<"n">>]), rdwr, [create, excl], 8#644})),
     ?assertEqual({error, eexist}, call(Grant, {open, at(Grant, [<<"f">>]), rdwr, [create, excl], 8#644})),
     stop(Grant).
@@ -600,7 +600,7 @@ answers_with_a_state_are_eio_in_the_grant_test() ->
     Grant = stale([{stale, [make, getattr]}]),
     ?assertEqual({error, eio}, call(Grant, {mkdir, at(Grant, []), <<"d">>, 8#755})),
     ?assertEqual({error, eio}, call(Grant, {getattr, at(Grant, [<<"a">>])})),
-    ?assertMatch({ok, _}, call(Grant, {open, at(Grant, [<<"a">>]), read, [], 0})),
+    ?assertMatch({ok, _, _}, call(Grant, {open, at(Grant, [<<"a">>]), read, [], 0})),
     stop(Grant).
 
 improper_listing_is_eio_test() ->

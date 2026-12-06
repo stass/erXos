@@ -179,6 +179,28 @@ a_long_paths_walk_stops_and_resumes_in_the_resolver_test() ->
                           fun(Where) -> erx_file_remote:read_file_info(Grant, Where, true) end)),
     ?assertMatch(#{opens := 0}, counts(Grant)).
 
+%% A chunk whose last name is a link, with names past it, ends opened on the link
+%% itself, as an open with no access opens a final link: the client closes that open
+%% and hands the resolver the walk stopped at the link, so the path goes on through
+%% the link's target and no open is left behind.
+a_chunk_ending_on_a_link_resumes_the_resolver_at_the_link_test() ->
+    Grant = owner(own),
+    Dirs = [integer_to_binary(N) || N <- lists:seq(1, ?ERX_FILE_NAMES_MAX - 1)],
+    lists:foreach(fun(N) ->
+                          {Parent, [Name]} = lists:split(N - 1, lists:sublist(Dirs, N)),
+                          ok = erx_file_remote:make_dir(Grant, {parent, Parent, Name})
+                  end, lists:seq(1, length(Dirs))),
+    ok = erx_file_remote:make_dir(Grant, {parent, Dirs, <<"e">>}),
+    ok = erx_file_remote:make_dir(Grant, {parent, Dirs ++ [<<"e">>], <<"x">>}),
+    ok = erx_file_remote:make_symlink(Grant, {parent, Dirs, <<"l">>}, <<"e", 0>>),
+    Kinds = lists:duplicate(length(Dirs), directory) ++ [link],
+    ?assertEqual({Kinds, ok}, erx_file_remote:walk(Grant, Dirs ++ [<<"l">>, <<"x">>])),
+    Path = iolist_to_binary(lists:join(<<"/">>, Dirs ++ [<<"l">>, <<"x">>])),
+    ?assertMatch(#file_info{type = directory},
+                 resolved(Grant, Path, lookup, #{follow => true, willbedir => false},
+                          fun(Where) -> erx_file_remote:read_file_info(Grant, Where, true) end)),
+    ?assertMatch(#{opens := 0}, counts(Grant)).
+
 %% Resolves Path through erx_path over a table whose one entry is the grant at "/", with
 %% erx_file_remote's callbacks as prim_file hands them, runs Act where the resolution
 %% ends, and hands a stopped walk back to the resolver.

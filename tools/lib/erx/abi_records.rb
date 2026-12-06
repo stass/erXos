@@ -138,7 +138,7 @@ module Erx
           line.fail!('too many fields') if items.size > Protocols::MAX_FIELDS
         end
         file_field!(line, fields, cancels)
-        line.fail!('a record that holds neither waits nor cancels') if holds && (waits || cancels)
+        line.fail!('a record that holds may not wait or cancel') if holds && (waits || cancels)
         marks!(line, cancels: cancels, nothing: nothing, changes: changes, reply: reply, checks: checks)
         line.fail!('duplicate changes') unless changes.map { |item| item.fetch(:what) }.uniq.size == changes.size
         { name: name, fields: fields.freeze, reply: reply.freeze, cancels: cancels, waits: waits, holds: holds,

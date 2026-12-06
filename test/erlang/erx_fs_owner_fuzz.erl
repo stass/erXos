@@ -245,7 +245,10 @@ effect({send_once, From, Tag, Reply}, #{dup := Dup, awaiting := Awaiting} = S) -
 effect({wait, Domain, Tag, _Keeper, _Request}, #{owner := O, waits := Waits} = S) ->
     %% A keeper is handed only a record on a wait entry or of the own domain, so no work
     %% entry waits for another party.
-    element(1, Tag) =/= work orelse fail(keeper_handed_a_work_entry, Tag),
+    case Tag of
+        {work, _, _} -> fail(keeper_handed_a_work_entry, Tag);
+        _ -> ok
+    end,
     Alias = make_ref(),
     reached(wait, S#{owner := erx_fs_owner:waiting(Domain, Tag, Alias, O), waits := Waits#{Alias => {Domain, key(Tag)}}});
 effect({flush, _Keeper, Alias}, #{waits := Waits} = S) ->

@@ -362,14 +362,14 @@ place({_Owner, No}, Path) -> {grant, No, Path}.
 
 %% The directory at Path listed whole: each entry's name and type.
 listing(Grant, Path) ->
-    {ok, Dir} = call(Grant, {open, place(Grant, Path), read, [directory], 0}),
+    {ok, Dir, _} = call(Grant, {open, place(Grant, Path), read, [directory], 0}),
     {ok, Entries} = call(Grant, {readdir, Dir, 0, 8192}),
     ok = call(Grant, {close, Dir}),
     [{Name, Type} || {_Ino, _Offset, Type, Name} <- Entries].
 
 the_rw_grant_reads_etc_and_lists_dev_as_character_devices_test() ->
     Grant = grant(rw),
-    {ok, Passwd} = call(Grant, {open, place(Grant, [<<"etc">>, <<"passwd">>]), read, [], 0}),
+    {ok, Passwd, _} = call(Grant, {open, place(Grant, [<<"etc">>, <<"passwd">>]), read, [], 0}),
     {ok, Text} = call(Grant, {read, Passwd, 0, 4096}),
     ?assertMatch([<<"alice:*:1001:1001::/:/bin/rc">> | _], binary:split(Text, <<"\n">>, [global])),
     ?assertEqual([{<<"null">>, ?ERX_P9_DT_CHR}, {<<"tty">>, ?ERX_P9_DT_CHR},
@@ -380,7 +380,7 @@ the_rw_grant_reads_etc_and_lists_dev_as_character_devices_test() ->
 
 the_rw_grant_creates_into_a_device_test() ->
     Grant = grant(rw),
-    {ok, Null} = call(Grant, {open, place(Grant, [<<"dev">>, <<"null">>]), write, [create], 8#644}),
+    {ok, Null, _} = call(Grant, {open, place(Grant, [<<"dev">>, <<"null">>]), write, [create], 8#644}),
     ?assertEqual({ok, 3, 0}, call(Grant, {write, Null, 0, <<"abc">>})),
     {Owner, _No} = Grant,
     exit(Owner, kill).

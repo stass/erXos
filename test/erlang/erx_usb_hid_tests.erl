@@ -89,7 +89,7 @@ places() ->
     Grant = erx_usb_places_prop:own_grant(Places),
     Opens = [begin
                  Place = {grant, element(2, Grant), [<<"hid", (integer_to_binary(N))/binary>>]},
-                 {ok, Open} = call(Grant, {open, Place, read, [], 0}),
+                 {ok, Open, _} = call(Grant, {open, Place, read, [], 0}),
                  Open
              end || N <- lists:seq(0, ?ERX_USB_INPUT_MAX - 1)],
     #{places => Places, grant => Grant, opens => list_to_tuple(Opens)}.

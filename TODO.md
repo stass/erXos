@@ -91,6 +91,20 @@ goes to the document of the subsystem its component pointer names.
   'ns rename mount top' and 'ns rename bind top' of
   test/integration/runtime_prim_file_test.rb and the root case of
   test/integration/prim_file_compare.erl change with it.
+* [Medium] File sender (erlang/apps/erx/src/erx_file_sender_core.erl, `held_again`, `admit`,
+  `owner_done`): a record answered `held` that finds no free wait entry is queued in its
+  peer's held queue without counting toward its owner, so when that was the owner's last
+  record the sender stops monitoring it; if the owner then ends, the queued record is not
+  answered `eio` until a wait entry frees or its caller cancels or ends. Counting queued
+  held records in the owner's busy count, with a case where the domain's wait entries are
+  all taken and the owner ends, closes it.
+* [Medium] Media trees' keepers (erlang/apps/erx_media/src/erx_media_tree.erl, erx_media_raw_tree.erl):
+  every read of a media volume's file and every raw read and write is handed to a keeper,
+  so from another domain each is answered `held` on its work entry and sent again on a
+  wait entry: two round trips, a write's bytes carried twice, and a wait entry taken by
+  disk I/O rather than a wait for an event. docs/design-file-requests.md prices `held` only
+  for waits; either its cost table states this with a counting test, or a tree whose keeper
+  answers within its own work says so and its records stay on work entries.
 * [Low] Bench sets on the Pi 4 (tools/lib/erx/l4re_board.rb, linux_board.rb): the card pins the device tree at
   128 MiB (`device_tree_address`), and only erXos's image build checks that its bootable file ends below it
   (`ProductionImage::Machine#check_single_file`). L4Re's `bootstrap.raw` and Linux's `kernel8.img` (whose

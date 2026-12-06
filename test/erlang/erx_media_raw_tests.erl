@@ -241,12 +241,16 @@ reply(Tag) ->
 reply_within(Tag) ->
     receive ?ERX_FILE_MSG_REPLY(Tag, Reply) -> Reply after ?BOUND -> none end.
 
-%% Opens the file at Path for Access: the open's answer, {ok, Open} or an error.
+%% Opens the file at Path for Access: the open's answer, {ok, Open}, its qids dropped,
+%% or an error.
 opened(Grant, Path, Access) ->
-    call(Grant, {open, place(Grant, Path), Access, [], 0}).
+    case call(Grant, {open, place(Grant, Path), Access, [], 0}) of
+        {ok, Open, _Qids} -> {ok, Open};
+        Refused -> Refused
+    end.
 
 names(Grant, Path) ->
-    {ok, Dir} = call(Grant, {open, place(Grant, Path), read, [directory], 0}),
+    {ok, Dir, _} = call(Grant, {open, place(Grant, Path), read, [directory], 0}),
     {ok, Entries} = call(Grant, {readdir, Dir, 0, 4096}),
     ok = call(Grant, {close, Dir}),
     [Name || {_Ino, _Offset, _Type, Name} <- Entries].
@@ -335,7 +339,7 @@ writing(_F) ->
 created(_F) ->
     Raw = grant(erx_media_raw_tree, media_raw),
     ?assertEqual({error, eacces}, call(Raw, {open, place(Raw, [<<"disk0">>, <<"new">>]), rdwr, [create], 8#644})),
-    {ok, Open} = call(Raw, {open, place(Raw, [<<"disk0">>, <<"s1.data">>]), rdwr, [create, trunc], 8#644}),
+    {ok, Open, _} = call(Raw, {open, place(Raw, [<<"disk0">>, <<"s1.data">>]), rdwr, [create, trunc], 8#644}),
     ?assertEqual(raw, volume(1)),
     ok = call(Raw, {close, Open}),
     ok = returned(1).
@@ -451,8 +455,8 @@ media_reaches_no_sector(_F) ->
     ?assertEqual([<<"raw">>, <<"disk0">>], names(Media, [])),
     ?assertEqual([], names(Media, [<<"raw">>])),
     %% Each walk stops at the drive's directory, or at raw.
-    ?assertMatch({walked, _, 1, _}, call(Media, {getattr, place(Media, [<<"disk0">>, <<"data">>])})),
-    ?assertMatch({walked, _, 1, _}, call(Media, {getattr, place(Media, [<<"raw">>, <<"disk0">>])})).
+    ?assertMatch({walked, _, 1, _, _}, call(Media, {getattr, place(Media, [<<"disk0">>, <<"data">>])})),
+    ?assertMatch({walked, _, 1, _, _}, call(Media, {getattr, place(Media, [<<"raw">>, <<"disk0">>])})).
 
 %% A medium whose table read failed has its window discarded (docs/design-drives.md,
 %% "Time and memory"): no raw file is listed, and status shows the reading's failure.
@@ -499,8 +503,10 @@ two_writers(_F) ->
          ok = returned(1)
      end || Order <- [fun(Pair) -> Pair end, fun({A, B}) -> {B, A} end]].
 
-%% A close answered while its open's write is held at the window leaves the write to
-%% settle: s1 returns after the write is answered and the window flushed.
+%% A close while its open's write is held at the window answers the write eio before the
+%% close's own reply, as the owner settles a record a keeper holds on a closed open, and
+%% leaves the write begun at the window to the barrier: s1 returns after the window
+%% answers it and is flushed.
 held_while_closed(#{window := Window}) ->
     Raw = grant(erx_media_raw_tree, media_raw),
     {ok, Open} = opened(Raw, [<<"disk0">>, <<"s1.data">>], rdwr),
@@ -509,11 +515,11 @@ held_while_closed(#{window := Window}) ->
     Write = send(Raw, {write, Open, 0, <<7:4096>>}),
     ?assertEqual({held, 64}, next_window()),
     Close = send(Raw, {close, Open}),
+    ?assertEqual({error, eio}, reply(Write)),
+    ?assertEqual(ok, reply(Close)),
     timer:sleep(100),
     ?assertEqual(raw, volume(1)),
     Window ! release,
-    ?assertMatch({ok, 512, _}, reply(Write)),
-    ?assertEqual(ok, reply(Close)),
     ?assertEqual({write, 64}, next_window()),
     ?assertEqual(flush, next_window()),
     ok = returned(1).

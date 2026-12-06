@@ -464,11 +464,11 @@ admitted(Domain, From, Record, Owner) ->
                 Row = #row{tag = Tag, from = From, state = {answered, checked(Record, Reply)}},
                 {[], answered_row(Domain, key(Tag), Row, Owner2)};
             %% erx-seed: fs-owner-work-entry-kept
-            {wait, _, _, _} when element(1, Tag) =:= work ->
+            {wait, _, _, _} when is_tuple(Tag), element(1, Tag) =:= work ->
                 %% A keeper is handed only a record on a wait entry, so no work entry
                 %% waits for another party: the sender sends this one again on a wait
                 %% entry, and the keeper is given nothing (docs/design-file-requests.md#admission).
-                Row = #row{tag = Tag, from = From, state = {answered, held}},
+                Row = #row{tag = Tag, from = From, state = {answered, checked(Record, held)}},
                 {[], answered_row(Domain, key(Tag), Row, Owner2)};
             {wait, No, Keeper, Request} ->
                 Row = #row{tag = Tag, from = From, state = #kept{record = Record, grant = No, keeper = Keeper}},

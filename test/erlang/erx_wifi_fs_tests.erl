@@ -61,7 +61,7 @@ until(Holds, Left) ->
 
 %% ctl opened for writing: the open.
 open_ctl(Grant) ->
-    {ok, Open} = call(Grant, {open, place(Grant, [<<"ctl">>]), write, [], 0}),
+    {ok, Open, _} = call(Grant, {open, place(Grant, [<<"ctl">>]), write, [], 0}),
     Open.
 
 %% A write of Bytes to ctl through a fresh open, sent: its tag.

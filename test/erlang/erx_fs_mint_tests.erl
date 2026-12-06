@@ -156,7 +156,7 @@ a_grant_serves_its_row_s_rights_test_() ->
               end,
     [{"ro", fun() -> ?assertEqual(lists:duplicate(3, {error, erofs}), Answers(#{rights => ro})) end},
      {"rx", fun() -> ?assertEqual(lists:duplicate(3, {error, erofs}), Answers(#{rights => rx})) end},
-     {"rw", fun() -> ?assertMatch([{ok, _}, {ok, _}, ok], Answers(#{})) end}].
+     {"rw", fun() -> ?assertMatch([{ok, _, _}, {ok, _, _}, {ok, _}], Answers(#{})) end}].
 
 %% A grant's row ends with its connection, and the owner, the grants supervisor and the
 %% mint, here the test, outlive it. The grantee's next incarnation is a new domain id
@@ -434,7 +434,7 @@ held_records_run_at_the_mounts_outcome_test() ->
                                                         {open, place(Grant, [<<"f">>]), read, [], 0}])],
         ?assertEqual(none, replied(Grant, hd(Held), 200)),
         preparer() ! go,
-        ?assertMatch([{ok, #{}}, {ok, #{}}, {ok, _}], [replied(Grant, Tag, ?WAIT) || Tag <- Held]),
+        ?assertMatch([{ok, #{}}, {ok, #{}}, {ok, _, _}], [replied(Grant, Tag, ?WAIT) || Tag <- Held]),
         ?assertMatch({ok, #{}}, replied(Grant, system_ask(Grant, 4, {getattr, root(Grant)}), ?WAIT))
     end).
 

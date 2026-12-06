@@ -148,13 +148,13 @@ a_fid_never_reaches_a_file_made_after_its_own_test() ->
     Grant = start(),
     make_file(Grant, <<"f">>),
     Held = hold(Grant, [<<"f">>]),
-    {ok, #{ino := Old}} = getattr(Grant, in(Held, [])),
+    {ok, #{qid := {_, _, Old}}} = getattr(Grant, in(Held, [])),
     unlink(Grant, <<"f">>),
-    ?assertMatch({ok, #{nlink := 0, ino := Old}}, getattr(Grant, in(Held, []))),
+    ?assertMatch({ok, #{nlink := 0, qid := {_, _, Old}}}, getattr(Grant, in(Held, []))),
     close(Grant, open(Grant, in(Held, []), read)),
     close(Grant, Held),
     make_file(Grant, <<"g">>),
-    {ok, #{ino := New}} = getattr(Grant, at(Grant, [<<"g">>])),
+    {ok, #{qid := {_, _, New}}} = getattr(Grant, at(Grant, [<<"g">>])),
     ?assertNotEqual(Old, New),
     stop(Grant).
 
@@ -250,7 +250,7 @@ each_request_is_one_message_each_way_test() ->
                   _ = erlang:trace(pid(Grant), false, [send, 'receive', call]),
                   [erlang:trace_pattern(P, false, [global]) || P <- Monitors]
               end,
-    ?assertMatch([{ok, #{}}, {ok, _}, {ok, <<7:8, _/binary>>}, ok], Replies),
+    ?assertMatch([{ok, #{}}, {ok, _, _}, {ok, <<7:8, _/binary>>}, ok], Replies),
     Events = drain_trace(erlang:trace_delivered(pid(Grant)), []),
     Received = [M || {trace, _, 'receive', M} <- Events, not is_tuple(M) orelse element(1, M) =/= 'DOWN'],
     Sent = [M || {trace, _, send, M, _} <- Events],
@@ -346,7 +346,7 @@ link_texts_are_held_to_their_limit_test() ->
                                                       binary:copy(<<"t">>, Size)})
                                          || Size <- [4095, 4096, 4097]]
                                 end),
-    ?assertEqual([ok, {error, einval}, {error, einval}], Replies),
+    ?assertMatch([{ok, _}, {error, einval}, {error, einval}], Replies),
     %% Only the 4,095-byte text reached the tree.
     ?assertEqual([make], Called),
     stop(Grant).
@@ -465,9 +465,9 @@ every_way_of_letting_go_gives_the_space_back_test() ->
     %% Opened, written and held by a process that is killed with its file open, then
     %% removed.
     Agent = agent(Grant),
-    {ok, Written} = as(Agent, {open, at(Grant, [<<"e">>]), rdwr, [create], 8#644}),
+    {ok, Written, _} = as(Agent, {open, at(Grant, [<<"e">>]), rdwr, [create], 8#644}),
     {ok, 50000, _} = as(Agent, {write, Written, 0, Data}),
-    {ok, _} = as(Agent, {open, at(Grant, [<<"e">>]), none, [], 0}),
+    {ok, _, _} = as(Agent, {open, at(Grant, [<<"e">>]), none, [], 0}),
     exit(Agent, kill),
     unlink(Grant, <<"e">>),
     ?assertEqual(ok, wait_free(Grant, Free, 100)),
@@ -504,7 +504,7 @@ chain(_Grant, Cursor, Depth, Depth) ->
     {Depth, Cursor};
 chain(Grant, Cursor, Depth, Made) ->
     case call(Grant, {mkdir, in(Cursor, []), <<"d">>, 8#755}) of
-        ok ->
+        {ok, _} ->
             Next = open(Grant, in(Cursor, [<<"d">>]), none),
             close(Grant, Cursor),
             chain(Grant, Next, Depth, Made + 1);
@@ -524,7 +524,7 @@ walk_pool(Grant, Names) -> walk_pool(Grant, Names, 0).
 walk_pool(Grant, Names, N) ->
     Name = lists:nth(N rem length(Names) + 1, Names),
     case call(Grant, {open, at(Grant, [Name]), none, [], 0}) of
-        {ok, Open} -> [Open | walk_pool(Grant, Names, N + 1)];
+        {ok, Open, _} -> [Open | walk_pool(Grant, Names, N + 1)];
         {error, emfile} -> []
     end.
 
@@ -535,7 +535,7 @@ walk_pool(Grant, Names, N) ->
 deep_pool(Grant, Depth) ->
     [First | Rest] = [lists:duplicate(min(16, Depth - At), <<"d">>) || At <- lists:seq(0, Depth - 1, 16)],
     case call(Grant, {open, at(Grant, First), none, [], 0}) of
-        {ok, Open} ->
+        {ok, Open, _} ->
             case deep_steps(Grant, Open, Rest) of
                 {ok, Deep} -> [Deep | deep_pool(Grant, Depth)];
                 full -> []
@@ -548,7 +548,7 @@ deep_steps(_Grant, Open, []) ->
     {ok, Open};
 deep_steps(Grant, Open, [Names | Rest]) ->
     case call(Grant, {open, in(Open, Names), none, [], 0}) of
-        {ok, Next} -> close(Grant, Open), deep_steps(Grant, Next, Rest);
+        {ok, Next, _} -> close(Grant, Open), deep_steps(Grant, Next, Rest);
         {error, emfile} -> close(Grant, Open), full
     end.
 
@@ -559,7 +559,7 @@ fill_small(Grant) -> fill_small(Grant, 0).
 fill_small(Grant, N) ->
     Name = integer_to_binary(N),
     case call(Grant, {open, at(Grant, [Name]), rdwr, [create], 8#644}) of
-        {ok, Open} ->
+        {ok, Open, _} ->
             Reply = call(Grant, {write, Open, 0, binary:copy(<<3>>, 4096)}),
             close(Grant, Open),
             case Reply of
@@ -656,7 +656,7 @@ serves_at_its_bounds(Cap, Dirs) ->
     Grant = bounded(Cap),
     Monitor = monitor(process, pid(Grant)),
     Names = [long_name(N) || N <- lists:seq(1, Dirs)],
-    [ok = call(Grant, {mkdir, at(Grant, []), Name, 8#755}) || Name <- Names],
+    [{ok, _} = call(Grant, {mkdir, at(Grant, []), Name, 8#755}) || Name <- Names],
     Opens = walk_pool(Grant, Names),
     ?assertEqual(erx_fs_owner:opens_max(), length(Opens)),
     Spare = lists:last(Opens),
@@ -711,9 +711,9 @@ carved_names_pin_nothing_test() ->
     Grant = bounded(64 * 1024),
     Monitor = monitor(process, pid(Grant)),
     Name = long_name(1),
-    ok = call(Grant, {mkdir, at(Grant, []), Name, 8#755}),
+    {ok, _} = call(Grant, {mkdir, at(Grant, []), Name, 8#755}),
     Carried = [<<Name/binary, (binary:copy(<<N:32>>, 262080))/binary>> || N <- lists:seq(1, 64)],
-    [{ok, _} = call(Grant, {open, at(Grant, [binary:part(Big, 0, 255)]), none, [], 0}) || Big <- Carried],
+    [{ok, _, _} = call(Grant, {open, at(Grant, [binary:part(Big, 0, 255)]), none, [], 0}) || Big <- Carried],
     erlang:garbage_collect(pid(Grant)),
     assert_serving(Grant, Monitor),
     check_tree(Grant),

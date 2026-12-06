@@ -84,9 +84,13 @@ reply_within(Tag, Timeout) ->
 %% Where Names lead from the grant's root, as a record's place field names it.
 place({_Owner, No}, Names) -> {grant, No, Names}.
 
-%% The answer to an open of Path for Access with Flags: {ok, Open} or a refusal.
+%% The answer to an open of Path for Access with Flags: {ok, Open}, its qids dropped, or
+%% a refusal.
 opened(Grant, Path, Access, Flags) ->
-    call(Grant, {open, place(Grant, Path), Access, Flags, 8#644}).
+    case call(Grant, {open, place(Grant, Path), Access, Flags, 8#644}) of
+        {ok, Open, _Qids} -> {ok, Open};
+        Refused -> Refused
+    end.
 
 %% The open Open of the node at Path, holding it without access as a walk held it.
 held(Grant, Path) ->
@@ -124,7 +128,7 @@ getattr(Grant, Path) ->
 
 %% The inode number, a qid path, of the node at Path.
 ino(Grant, Path) ->
-    {ok, #{ino := Ino}} = getattr(Grant, Path),
+    {ok, #{qid := {_, _, Ino}}} = getattr(Grant, Path),
     Ino.
 
 mount_number(Ino) -> Ino bsr ?NODE_BITS.
@@ -277,7 +281,7 @@ list_and_read_through_the_tree_test() ->
         ?assertEqual([<<"status">>, <<"ctl">>, <<"s1">>, <<"s2">>], [Name || {_, _, _, Name} <- Listed]),
         {S1Ino, _, _, <<"s1">>} = lists:keyfind(<<"s1">>, 4, Listed),
         ?assertEqual([1, S1Ino], [ino(Grant, Path) || Path <- [[<<"disk0">>], [<<"disk0">>, <<"s1">>]]]),
-        ?assertEqual({walked, place, 1, eio}, getattr(Grant, [<<"disk0">>, <<"s2">>])),
+        ?assertMatch({walked, place, 1, eio, _}, getattr(Grant, [<<"disk0">>, <<"s2">>])),
         ?assertEqual(lists:sort([<<"hello.txt">>, <<"empty">>, <<"sub">>]), lists:sort(names(Grant, [<<"disk0">>, <<"s1">>]))),
         ?assertEqual({ok, <<"hello, stick\n">>}, contents(Grant, [<<"disk0">>, <<"s1">>, <<"hello.txt">>])),
         ?assertEqual({ok, <<"deep\n">>}, contents(Grant, [<<"disk0">>, <<"s1">>, <<"sub">>, <<"Deeper">>, <<"x.TXT">>])),
@@ -399,22 +403,22 @@ session(Name) ->
         Volume = held(Grant, [<<"disk0">>, <<"s1">>]),
         In = fun(Names) -> {open, Volume, Names} end,
         Before = table_size(),
-        {ok, Copy} = call(Grant, {open, In([<<"copy.txt">>]), write, [create], 8#644}),
+        {ok, Copy, _} = call(Grant, {open, In([<<"copy.txt">>]), write, [create], 8#644}),
         ?assertEqual({ok, 20000, 0}, call(Grant, {write, Copy, 0, Copied})),
         ok = call(Grant, {close, Copy}),
-        {ok, Append} = call(Grant, {open, In([<<"copy.txt">>]), write, [append], 0}),
+        {ok, Append, _} = call(Grant, {open, In([<<"copy.txt">>]), write, [append], 0}),
         ?assertEqual({ok, 5, 20000}, call(Grant, {write, Append, 0, <<"tail\n">>})),
         ok = call(Grant, {close, Append}),
         ?assertMatch({ok, #{size := 20005}}, call(Grant, {getattr, In([<<"copy.txt">>])})),
         ok = call(Grant, {setattr, In([<<"copy.txt">>]), #{size => 12000}}),
-        ok = call(Grant, {mkdir, In([]), <<"New Dir">>, 8#755}),
-        ok = call(Grant, {mkdir, In([]), <<"Kept">>, 8#755}),
-        {ok, NewDir} = call(Grant, {open, In([<<"New Dir">>]), none, [], 0}),
+        {ok, _} = call(Grant, {mkdir, In([]), <<"New Dir">>, 8#755}),
+        {ok, _} = call(Grant, {mkdir, In([]), <<"Kept">>, 8#755}),
+        {ok, NewDir, _} = call(Grant, {open, In([<<"New Dir">>]), none, [], 0}),
         ok = call(Grant, {rename, In([]), <<"copy.txt">>, {open, NewDir, []}, <<"moved.txt">>}),
-        {ok, Gone} = call(Grant, {open, In([<<"gone.txt">>]), write, [create], 8#644}),
+        {ok, Gone, _} = call(Grant, {open, In([<<"gone.txt">>]), write, [create], 8#644}),
         ok = call(Grant, {close, Gone}),
         ok = call(Grant, {unlink, In([]), <<"gone.txt">>, false}),
-        ok = call(Grant, {mkdir, In([]), <<"empty dir">>, 8#755}),
+        {ok, _} = call(Grant, {mkdir, In([]), <<"empty dir">>, 8#755}),
         ok = call(Grant, {unlink, In([]), <<"empty dir">>, true}),
         Moved = binary:part(Copied, 0, 12000),
         ?assertEqual({ok, Moved}, read_all(Grant, [<<"disk0">>, <<"s1">>, <<"New Dir">>, <<"moved.txt">>])),
@@ -447,11 +451,11 @@ moves_into_a_new_directory() ->
         {ok, Again} = opened(Grant, S1 ++ [<<"made.txt">>], write, [append]),
         {ok, 6, 6} = call(Grant, {write, Again, 0, <<"again\n">>}),
         ok = call(Grant, {close, Again}),
-        ok = call(Grant, {mkdir, place(Grant, S1), <<"docs">>, 8#755}),
-        ?assertEqual({walked, place, 3, enoent}, getattr(Grant, S1 ++ [<<"docs">>, <<"made.txt">>])),
+        {ok, _} = call(Grant, {mkdir, place(Grant, S1), <<"docs">>, 8#755}),
+        ?assertMatch({walked, place, 3, enoent, _}, getattr(Grant, S1 ++ [<<"docs">>, <<"made.txt">>])),
         ok = call(Grant, {rename, place(Grant, S1), <<"made.txt">>, place(Grant, S1 ++ [<<"docs">>]), <<"made.txt">>}),
         ?assertEqual({ok, <<"hello\nagain\n">>}, read_all(Grant, S1 ++ [<<"docs">>, <<"made.txt">>])),
-        ?assertEqual({walked, place, 2, enoent}, getattr(Grant, S1 ++ [<<"made.txt">>]))
+        ?assertMatch({walked, place, 2, enoent, _}, getattr(Grant, S1 ++ [<<"made.txt">>]))
     after
         stop(Tree)
     end.
@@ -644,13 +648,13 @@ an_erofs_stick_is_served_read_only_from_its_root_test() ->
         ?assertEqual({ok, erx_erofs_tests:contents(12388, 3)}, read_all(Grant, S1 ++ [<<"big">>])),
         ?assertEqual(lists:sort([<<"a">>, <<"big">>, <<"block">>, <<"empty">>, <<"many">>, <<"small">>,
                                  <<"small-again">>, <<"to-b">>, <<"to-small">>]), lists:sort(names(Grant, S1))),
-        {ok, #{mode := Mode, ino := LinkIno}} = getattr(Grant, Link),
+        {ok, #{mode := Mode, qid := {_, _, LinkIno}}} = getattr(Grant, Link),
         ?assertEqual(?ERX_P9_S_IFLNK, Mode band ?ERX_P9_S_IFMT),
         ?assertEqual(mount_number(ino(Grant, S1)), mount_number(LinkIno)),
         ?assertEqual({ok, <<"small">>}, call(Grant, {readlink, place(Grant, Link)})),
         ?assertEqual({error, eloop}, opened(Grant, Link, read, [nofollow])),
-        ?assertEqual({walked, place, 2, link}, opened(Grant, Link, read, [])),
-        ?assertEqual({walked, place, 2, link}, getattr(Grant, Link ++ [<<"x">>])),
+        ?assertMatch({walked, place, 2, link, _}, opened(Grant, Link, read, [])),
+        ?assertMatch({walked, place, 2, link, _}, getattr(Grant, Link ++ [<<"x">>])),
         ?assertEqual({error, einval}, call(Grant, {readlink, place(Grant, S1)})),
         ?assertMatch({ok, _}, getattr(Grant, Small)),
         ?assertEqual({error, erofs}, opened(Grant, Small, write, [])),
@@ -786,7 +790,7 @@ logged_lines(Lines) ->
 a_compressed_erofs_stick_is_refused_by_name_test() ->
     #{grant := Grant} = Tree = start(erx_erofs_tests:fixture("lz4")),
     try
-        ?assertEqual({walked, place, 1, eio}, getattr(Grant, [<<"disk0">>, <<"s1">>])),
+        ?assertMatch({walked, place, 1, eio, _}, getattr(Grant, [<<"disk0">>, <<"s1">>])),
         {ok, Status} = contents(Grant, [<<"disk0">>, <<"status">>]),
         ?assertMatch({_, _}, binary:match(Status, <<"s1\terofs\ns1_mount\tnone failed erofs: compressed images are not supported\n">>))
     after
