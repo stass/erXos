@@ -87,12 +87,15 @@ request asks for again.
 
 A read-write volume keeps the holds of "The interface" beside its core
 state, never in it, so a request that changes only holds leaves that
-state, and the cleaner's verdict kept over it, as they were. A walk's
-or a make's answer holds the node for the grant that called, the
-process the call came from, until the grant's forget, and an open's
-or a file make's handle holds it until its clunk; both arrive as casts,
-after the grant's earlier calls, and a grant's end, seen by a monitor,
-releases all it held. An inode that loses its last name stays an orphan
+state, and the cleaner's verdict kept over it, as they were. A walk's or
+a make's answer holds the node for the process the call came from until
+that process's forget, and each handle an open, a hold or a file make
+answers, numbered from the volume's one count, which rises for its life,
+holds its file until the clunk of that handle, so a repeated clunk, or a
+clunk from one client of the process, releases no other open's hold.
+Both releases arrive as casts, after the caller's earlier calls, and a
+caller's end, seen by a monitor, releases all its walks and handles
+held. An inode that loses its last name stays an orphan
 while anything holds it, so its handles go on reading it. After every
 request, release and end, each orphan no grant holds is freed by reap
 steps, each stored as a change is, so a checkpoint may fall between
@@ -202,7 +205,7 @@ init({Window, Allowance, Shares, Mode, Period}) ->
             %% The window's end ends the volume (handle_info/2).
             _ = monitor(process, Window),
             Effects = #{window => Window, max_blocks => MaxSectors div ?SECTORS_PER_BLOCK,
-                        monitors => #{}, stuck => #{}, period => Period},
+                        monitors => #{}, stuck => #{}, period => Period, handles => 1},
             Partition = Sectors div ?SECTORS_PER_BLOCK,
             Mount = fun(Blocks) -> erx_f2fs_mount:mount(Partition, Allowance, Blocks) end,
             case rooted(Mount, Shares, Effects) of
@@ -458,8 +461,9 @@ handle_call(Request, {Grant, _Tag}, State) ->
     case moved(erx_f2fs_request:start(Request, reader(State)), State) of
         {ended, Reply, State1} ->
             {stop, eio, answered(Reply), State1};
-        {Reply, State1} ->
-            case reaped(held(placed(Request, Reply), Grant, State1)) of
+        {Answer, #{handles := No} = State1} ->
+            {Reply, Opened} = erx_f2fs_request:numbered(Answer, No),
+            case reaped(held(placed(Request, Reply) ++ Opened, Grant, State1#{handles := No + 1})) of
                 {ok, State2} -> {reply, answered(Reply), cleaning(State2)};
                 {ended, State2} -> {stop, eio, answered(Reply), State2}
             end
@@ -471,12 +475,12 @@ handle_call(Request, {Grant, _Tag}, State) ->
 answered({error, eintegrity}) -> {error, eio};
 answered(Reply) -> Reply.
 
-%% The holds a request's answer places, {Node, walk | open} each: a walk's
-%% and a make's node, an open's and a file make's handle.
+%% The walk holds a request's answer places, {Node, walk} each: a walk's
+%% and a make's node. The hold of each handle it answers is its number's
+%% (erx_f2fs_request:numbered/2).
 placed({walk, _Dir, _Name}, {ok, Node, _Qid}) -> [{Node, walk}];
 placed({make, _Make}, {ok, Node, _Qid}) -> [{Node, walk}];
-placed({make, _Make}, {ok, Node, _Qid, _Handle}) -> [{Node, walk}, {Node, open}];
-placed({open, Node, _Flags}, {ok, _Handle}) -> [{Node, open}];
+placed({make, _Make}, {ok, Node, _Qid, _Handle}) -> [{Node, walk}];
 placed(_Request, _Reply) -> [].
 
 %% State with the holds Placed for Grant, watched by a monitor; a read-only
@@ -558,16 +562,17 @@ drawn() ->
             {error, eio}
     end.
 
-%% A grant's forget of a node and clunk of a handle's node release their
-%% holds; a stale node holds nothing here, so its release changes nothing.
+%% A caller's forget of a node releases its walk's hold, and a clunk of a
+%% handle that handle's hold; a stale node or handle holds nothing here,
+%% so its release changes nothing.
 -doc false.
-handle_cast({Release, Grant, Node}, #{holds := Holds} = State)
-  when (Release =:= forget orelse Release =:= clunk), is_pid(Grant) ->
-    Kind = case Release of
-               forget -> walk;
-               clunk -> open
-           end,
-    after_release(State#{holds := erx_f2fs_core:release(Holds, Grant, Node, Kind)});
+handle_cast({forget, Caller, Node}, #{holds := Holds} = State) when is_pid(Caller) ->
+    after_release(State#{holds := erx_f2fs_core:release(Holds, Caller, Node, walk)});
+handle_cast({clunk, Caller, Handle}, #{holds := Holds} = State) when is_pid(Caller) ->
+    case erx_f2fs_request:handle_hold(Handle) of
+        {Node, Kind} -> after_release(State#{holds := erx_f2fs_core:release(Holds, Caller, Node, Kind)});
+        none -> {noreply, State}
+    end;
 handle_cast(_Request, State) ->
     {noreply, State}.
 

@@ -12,8 +12,8 @@ the access it was opened for and whether it appends (erx_f2fs_request:handle()),
 so a node or a handle whose file was freed answers estale. A read-only volume answers every
 mutation erofs, a read-write one those it does not offer enotsup; xattr answers enotsup here, as the design
 states for every volume. forget and clunk are casts to the volume, which
-releases the hold the grant placed with the node's walk or the handle's
-open ("Holds"), after the grant's earlier calls.
+releases the hold the grant placed with the node's walk, or the one the
+handle's open or hold placed ("Holds"), after the grant's earlier calls.
 
 A grant's arguments are the volume, the path of the grant's root within it
 and the subtree rules the storage domain hands it (erx_storage_data:args/3,
@@ -37,7 +37,7 @@ starts the volume (docs/design-storage.md, "The first boot").
 -behaviour(erx_fs).
 
 -export([format/2, tree_name/0]).
--export([init/1, subtree/3, root/1, largest_node/0, walk/3, forget/2, getattr/2, open/3, read/4, readdir/4, readlink/2, statfs/1,
+-export([init/1, subtree/3, root/1, largest_node/0, walk/3, forget/2, getattr/2, open/3, hold/2, read/4, readdir/4, readlink/2, statfs/1,
          clunk/2, write/4, make/4, setattr/3, unlink/4, rename/5, fsync/2, xattr/3]).
 
 -include("generated/erx_abi.hrl").
@@ -178,6 +178,9 @@ getattr(Node, Fs) -> call(Fs, {getattr, Node}).
 -spec open(node_ref(), non_neg_integer(), fs()) -> {ok, handle()} | error().
 open(Node, Flags, Fs) -> call(Fs, {open, Node, Flags}).
 -doc false.
+-spec hold(node_ref(), fs()) -> {ok, handle()} | error().
+hold(Node, Fs) -> call(Fs, {hold, Node}).
+-doc false.
 -spec read(handle(), non_neg_integer(), pos_integer(), fs()) -> {ok, binary()} | error().
 read(Handle, Offset, Count, Fs) -> call(Fs, {read, Handle, Offset, Count}).
 -doc false.
@@ -191,7 +194,7 @@ readlink(Node, Fs) -> call(Fs, {readlink, Node}).
 statfs(Fs) -> call(Fs, statfs).
 -doc false.
 -spec clunk(handle(), fs()) -> ok.
-clunk(Handle, Fs) -> gen_server:cast(volume(Fs), {clunk, self(), erx_f2fs_request:handle_node(Handle)}).
+clunk(Handle, Fs) -> gen_server:cast(volume(Fs), {clunk, self(), Handle}).
 -doc false.
 -spec write(handle(), non_neg_integer(), binary(), fs()) ->
           {ok, non_neg_integer(), non_neg_integer()} | error().

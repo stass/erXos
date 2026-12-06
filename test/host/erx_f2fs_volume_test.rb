@@ -16,7 +16,7 @@ require_relative '../../tools/lib/erx/dependencies'
 # the host-test runner's deadline for one file (TEST_FILE_DEADLINE in tools/erx).
 class ErxF2fsVolumeTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
-  GRANT = 'erlang/apps/erx_files/src/erx_fs_grant.erl'
+  OWNER = 'erlang/apps/erx_files/src/erx_fs_owner.erl'
   VOLUME = 'erlang/apps/erx_f2fs/src/erx_f2fs_volume.erl'
   REQUEST = 'erlang/apps/erx_f2fs/src/erx_f2fs_request.erl'
   CORE = 'erlang/apps/erx_f2fs/src/erx_f2fs_core.erl'
@@ -88,8 +88,8 @@ class ErxF2fsVolumeTest < Minitest::Test
                           'Bytes = binary:part(<<Whole/binary, 0:((?BLOCK_SIZE - byte_size(Whole)) * 8)>>, At, Length),',
              caught_by: 'a_write_reads_only_the_partial_edges_it_keeps_test_'),
     Seed.new(fault: "an append's offset taken from the request", source: REQUEST,
-             anchor: "at({_Node, _Access, true}, _Offset) -> 'end';",
-             replacement: 'at({_Node, _Access, true}, Offset) -> Offset;',
+             anchor: "at({_Node, _Access, true, _No}, _Offset) -> 'end';",
+             replacement: 'at({_Node, _Access, true, _No}, Offset) -> Offset;',
              caught_by: 'a_read_write_volume_appends_and_fills_gaps_with_zeros_test'),
     Seed.new(fault: "a symlink's target allowed to fill the inline area", source: CODEC,
              anchor: 'case byte_size(Content) < inline_area(Super, Inode, ExtraSize) - ?WORD of',
@@ -155,8 +155,8 @@ class ErxF2fsVolumeTest < Minitest::Test
              replacement: "        {ok, Committed} -> {ok, Committed};\n        {error, _} -> {{error, eio}, State}",
              caught_by: 'a_failed_write_or_flush_ends_the_volume_with_eio_test_'),
     Seed.new(fault: 'a handle answering an access it was not opened for', source: REQUEST,
-             anchor: 'opened_for({Node, Access, Append}, Need) when (Access =:= Need orelse Access =:= read_write) andalso',
-             replacement: 'opened_for({Node, Access, Append}, _Need) when is_atom(Access) andalso',
+             anchor: 'opened_for({Node, Access, Append, _No}, Need) when (Access =:= Need orelse Access =:= read_write) andalso',
+             replacement: 'opened_for({Node, Access, Append, _No}, _Need) when is_atom(Access) andalso',
              caught_by: 'a_handle_answers_its_access_and_a_write_open_needs_the_owners_bits_test'),
     Seed.new(fault: 'a node resolved without its generation', source: CORE,
              anchor: "        {ok, \#{i_generation := Generation}} = Found -> Found;\n        {ok, \#{}} -> stale;\n",
@@ -285,10 +285,15 @@ class ErxF2fsVolumeTest < Minitest::Test
              anchor: 'end, {ok, State}, Plan) of',
              replacement: 'end, {ok, State}, [lists:append(Plan)]) of',
              caught_by: 'a_rename_over_a_name_is_durable_only_with_the_files_data_test_'),
-    Seed.new(fault: "a grant that hands the tree 9P's setattr attributes undecoded, so a chmod answers einval",
-             source: GRANT,
-             anchor: 'Changes = erx_fs:setattr_changes(Attr),',
-             replacement: 'Changes = Attr,',
+    Seed.new(fault: "an open's hold kept as its caller's walk, which a forget releases",
+             source: VOLUME,
+             anchor: "case reaped(held(placed(Request, Reply) ++ Opened, Grant,",
+             replacement: "case reaped(held(placed(Request, Reply) ++ [{N, walk} || {N, _} <- Opened], Grant,",
+             caught_by: "an_opens_hold_is_its_handle_test"),
+    Seed.new(fault: "an owner that hands the tree a time's seconds as its nanoseconds",
+             source: OWNER,
+             anchor: 'Key =:= atime; Key =:= mtime -> Sec * ?NS + Nsec;',
+             replacement: 'Key =:= atime; Key =:= mtime -> Sec + 0 * Nsec;',
              caught_by: 'a_grant_sets_modes_times_and_sizes_test'),
     Seed.new(fault: 'a step short of nids answering enospc while freed nids wait for the commit',
              source: CORE,

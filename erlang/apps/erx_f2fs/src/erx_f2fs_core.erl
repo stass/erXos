@@ -2386,59 +2386,67 @@ max_size(#{}) -> 0.
 addressed_blocks(Slots) -> Slots + lists:sum([span(D) || D <- ?TREE_DEPTHS]).
 
 -doc """
-The holds grants place on nodes (docs/design-f2fs.md, "The interface"):
-{Grant, Node} maps to {Walked, Opens}, whether Grant's walks hold Node and
-how many of its opens do. The volume keeps them beside its state(), never
-in it, so a request that changes only holds leaves the state as it was,
-and nothing the room rule and the cleaner read can depend on them.
+The holds on nodes (docs/design-f2fs.md, "The interface", Holds): a key
+{walk, Caller, Node} for each node Caller's walks hold, and {open, No} =>
+{Caller, Node} for each live handle, by the number the volume drew for it
+and the process it was answered to. The volume keeps them beside its
+state(), never in it, so a request that changes only holds leaves the
+state as it was, and nothing the room rule and the cleaner read can depend
+on them.
 """.
--opaque holds() :: #{{term(), node_ref()} => {boolean(), non_neg_integer()}}.
+-opaque holds() :: #{{walk, term(), node_ref()} => true, {open, non_neg_integer()} => {term(), node_ref()}}.
 
 -doc "The holds of a volume no grant has walked or opened yet.".
 -spec no_holds() -> holds().
 no_holds() -> #{}.
 
 -doc """
-Holds with Node held by Grant: by its walks, once however often it walks
-the node, until it forgets it, or by one of its opens, until that open's
-clunk. A held inode is never freed (unheld_orphans/2), so its nid keeps
-the generation Node names while any hold lasts.
+Holds with Node held by Caller: `walk`, by its walks, once however often it
+walks the node, until its forget; `{open, No}`, by the handle numbered No
+answered to it, until that handle's clunk. A held inode is never freed
+(unheld_orphans/2), so its nid keeps the generation Node names while any
+hold lasts.
 """.
--spec hold(holds(), term(), node_ref(), walk | open) -> holds().
-hold(Holds, Grant, Node, Kind) ->
-    {Walked, Opens} = maps:get({Grant, Node}, Holds, {false, 0}),
-    Holds#{{Grant, Node} => case Kind of
-                                walk -> {true, Opens};
-                                open -> {Walked, Opens + 1}
-                            end}.
+-spec hold(holds(), term(), node_ref(), walk | {open, non_neg_integer()}) -> holds().
+hold(Holds, Caller, Node, walk) ->
+    Holds#{{walk, Caller, Node} => true};
+hold(Holds, Caller, Node, {open, No}) ->
+    Holds#{{open, No} => {Caller, Node}}.
 
 -doc """
-Holds with the hold of Kind that Grant placed on Node released; a hold it
-does not have, a stale node's among them, changes nothing.
+Holds with the hold released that Caller's forget of Node, or the clunk of
+handle No, ends; a hold that is not there, a stale node's or a handle
+clunked before among them, changes nothing, so no release reaches another
+open's hold.
 """.
--spec release(holds(), term(), node_ref(), walk | open) -> holds().
-release(Holds, Grant, Node, Kind) ->
-    case {Kind, maps:get({Grant, Node}, Holds, {false, 0})} of
-        {walk, {_, 0}} -> maps:remove({Grant, Node}, Holds);
-        {walk, {_, Opens}} -> Holds#{{Grant, Node} := {false, Opens}};
-        {open, {false, Opens}} when Opens =< 1 -> maps:remove({Grant, Node}, Holds);
-        {open, {Walked, Opens}} -> Holds#{{Grant, Node} => {Walked, max(Opens - 1, 0)}}
+-spec release(holds(), term(), node_ref(), walk | {open, non_neg_integer()}) -> holds().
+release(Holds, Caller, Node, walk) ->
+    maps:remove({walk, Caller, Node}, Holds);
+release(Holds, _Caller, Node, {open, No}) ->
+    case Holds of
+        #{{open, No} := {_, Node}} -> maps:remove({open, No}, Holds);
+        #{} -> Holds
     end.
 
--doc "Holds with every hold Grant placed released, as at its end.".
+-doc "Holds with every hold of Caller released, its walks' and its handles', as at its end.".
 -spec release_grant(holds(), term()) -> holds().
-release_grant(Holds, Grant) ->
-    maps:filter(fun({G, _Node}, _Held) -> G =/= Grant end, Holds).
+release_grant(Holds, Caller) ->
+    maps:filter(fun({walk, C, _Node}, _) -> C =/= Caller;
+                   ({open, _No}, {C, _Node}) -> C =/= Caller
+                end, Holds).
 
--doc "The nodes Grant holds by a walk or a make, each released by Grant's forget.".
+-doc "The nodes Caller holds by a walk or a make, each released by Caller's forget.".
 -spec walked(holds(), term()) -> [node_ref()].
-walked(Holds, Grant) ->
-    [Node || {G, Node} := {true, _Opens} <- Holds, G =:= Grant].
+walked(Holds, Caller) ->
+    [Node || {walk, C, Node} := _ <- Holds, C =:= Caller].
 
 -doc "The orphans of State no grant holds, in the order they became orphans, whose freeing may run.".
 -spec unheld_orphans(state(), holds()) -> [non_neg_integer()].
 unheld_orphans(#state{orphans = []}, _Holds) ->
     [];
 unheld_orphans(#state{orphans = Orphans}, Holds) ->
-    Held = #{Nid => true || {_Grant, {Nid, _Generation}} := _Held <- Holds},
+    Held = #{Nid => true || {Nid, _Generation} <- held_nodes(Holds)},
     [Ino || Ino <- Orphans, not is_map_key(Ino, Held)].
+
+held_nodes(Holds) ->
+    [case Key of {walk, _, Node} -> Node; {open, _} -> element(2, Value) end || Key := Value <- Holds].

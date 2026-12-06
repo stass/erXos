@@ -149,7 +149,8 @@ walked by still names its node (`still_named/4`).
                 loose = [] :: [term()]}).
 
 %% An ordinary open holds the tree's handle and its access; an open with no
-%% access holds no handle, only its node and the entry it was walked by. An
+%% access holds its node, the entry it was walked by and the handle its
+%% tree's hold/2 answered, or none for a tree without hold. An
 %% open of the owner's own domain names the process that made it, whose end
 %% ends it. An ending open takes no record and waits for the keepers of the
 %% records held on it (settle_open/3); it names no opener.
@@ -158,7 +159,7 @@ walked by still names its node (`still_named/4`).
                opener = none :: pid() | none,
                node :: term(),
                qid :: erx_fs:qid(),
-               how :: {io, read | write | rdwr, Handle :: term()} | {path, entry()}}).
+               how :: {io, read | write | rdwr, Handle :: term()} | {path, entry(), Hold :: term()}}).
 
 %% A read or a write its tree's keeper holds: the record, the grant it was
 %% made through, and the keeper with the alias the shell monitors it by,
@@ -594,7 +595,7 @@ start({grant, No, _}, Domain, _D, Owner) ->
     {No, Root};
 start({open, N, _}, _Domain, D, _Owner) ->
     #open{grant = No, node = Node, qid = Qid, how = How} = open_of(N, D),
-    {No, {Node, Qid, case How of {path, Entry} -> Entry; {io, _, _} -> none end}}.
+    {No, {Node, Qid, case How of {path, Entry, _} -> Entry; {io, _, _} -> none end}}.
 
 %% A grant row by its number, among the rows of the sending domain only.
 grant_of(No, Domain, #owner{grants = Grants}) ->
@@ -625,8 +626,8 @@ admit({readdir, _, _, _, _}, {open, _, #open{qid = Qid} = Open}, _) ->
     is_dir(Qid) orelse refuse(enotdir);
 admit({write, _, _, _, _}, {open, _, Open}, _) -> access(Open, [write, rdwr]);
 admit({fsync, _, _, _}, {open, _, Open}, _) -> access(Open, [read, write, rdwr]);
-admit({remove, _, _}, {open, _, #open{how = {path, {_, _}}}}, _) -> ok;
-admit({remove, _, _}, {open, _, #open{how = {path, none}}}, _) -> refuse(ebusy);
+admit({remove, _, _}, {open, _, #open{how = {path, {_, _}, _}}}, _) -> ok;
+admit({remove, _, _}, {open, _, #open{how = {path, none, _}}}, _) -> refuse(ebusy);
 admit({remove, _, _}, {open, _, _}, _) -> refuse(ebadf);
 admit(_, _, _) -> ok.
 
@@ -665,7 +666,7 @@ run({readdir, _, _, Offset, Count}, {open, _, #open{how = {io, _, Handle}}}, Ste
     readdir(Handle, Offset, Count, Step);
 run({fsync, _, _, _}, {open, _, #open{how = {io, _, Handle}}}, Step) ->
     reply(fun done/1, tree(fsync, [Handle], ok, Step));
-run({remove, _, _}, {open, N, #open{node = Node, qid = Qid, how = {path, {Dir, Name}}} = Open}, Step) ->
+run({remove, _, _}, {open, N, #open{node = Node, qid = Qid, how = {path, {Dir, Name}, _}} = Open}, Step) ->
     case still_named(Dir, Name, Qid, Step) of
         {ok, Step1} ->
             case tree(unlink, [Dir, Name, {node, Node}], {error, eperm}, Step1) of
@@ -806,7 +807,7 @@ still_named(Dir, Name, {_, _, Path}, Step) ->
 open_at(none, Flags, _Names, Walked, {Node, Qid, Entry} = At, Step) ->
     case lists:member(directory, Flags) andalso not is_dir(Qid) of
         true -> {{reply, {error, enotdir}}, Step};
-        false -> add_open(#open{node = Node, qid = Qid, how = {path, Entry}}, reached(Walked, At), Step)
+        false -> hold_open(Node, Qid, Entry, reached(Walked, At), Step)
     end;
 open_at(Access, Flags, Names, Walked, {Node, Qid, _} = At, Step) ->
     Follow = not lists:member(nofollow, Flags),
@@ -819,6 +820,15 @@ open_at(Access, Flags, Names, Walked, {Node, Qid, _} = At, Step) ->
                 true -> {{reply, {error, enotdir}}, Step};
                 false -> open_node(Access, Flags, Node, Qid, reached(Walked, At), Step)
             end
+    end.
+
+%% An open with no access holds its node by the tree's hold/2, whose handle
+%% only its end clunks, so no other open's end and no step's forget lets
+%% its node go (docs/design-file-requests.md#trees).
+hold_open(Node, Qid, Entry, Qids, Step) ->
+    case tree(hold, [Node], {ok, none}, Step) of
+        {{ok, Hold}, Step1} -> add_open(#open{node = Node, qid = Qid, how = {path, Entry, Hold}}, Qids, Step1);
+        {Other, Step1} -> {{reply, failed(Other)}, Step1}
     end.
 
 open_node(Access, Flags, Node, Qid, Qids, Step) ->
@@ -870,7 +880,7 @@ add_open(#open{} = Open0, Qids, #step{grant_no = No, grant = #grant{opens = Coun
 free_open(N, Opens) when is_map_key(N, Opens) -> free_open((N + 1) rem ?U32, Opens);
 free_open(N, _) -> N.
 
-%% The one place an open ends: its row goes, an ordinary open's handle is
+%% The one place an open ends: its row goes, its handle or its hold is
 %% clunked, and the nodes it named are loose until the step ends.
 end_open(N, #open{how = How, opener = Opener} = Open,
          #step{grant = Grant, domain = #domain{opens = Opens, openers = Openers} = D} = Step) ->
@@ -881,7 +891,8 @@ end_open(N, #open{how = How, opener = Opener} = Open,
     Step1 = Step#step{grant = Grant1, domain = D1},
     case How of
         {io, _, Handle} -> reply_value(fun done/1, tree(clunk, [Handle], Step1));
-        {path, _} -> {ok, Step1}
+        {path, _, none} -> {ok, Step1};
+        {path, _, Hold} -> reply_value(fun done/1, tree(clunk, [Hold], Step1))
     end.
 
 %% The count of open opens each process of the own domain made; another
@@ -895,7 +906,7 @@ opened(Opener, Delta, Openers) ->
 
 %% The nodes an open keeps its tree holding: its node, and for an open with
 %% no access the directory of its entry, which a remove walks again.
-names(#open{node = Node, how = {path, {Dir, _}}}) -> [Node, Dir];
+names(#open{node = Node, how = {path, {Dir, _}, _}}) -> [Node, Dir];
 names(#open{node = Node}) -> [Node].
 
 name(Nodes, Delta, Named) ->

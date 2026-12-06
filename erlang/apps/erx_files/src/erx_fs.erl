@@ -127,6 +127,11 @@ not one of its shapes reaches the client as `eio`.
 %% grant forgets a node once none of its fids names it, and at once one whose
 %% answer it refused. The one callback without a reply.
 -callback forget(Node :: term(), Fs :: term()) -> term().
+%% A Handle that only holds Node, for an open with no access: no permission
+%% check and none of open's effects, and it serves no read, write or readdir.
+%% Only clunk of that Handle releases the hold. A tree adds hold with forget.
+-callback hold(Node :: term(), Fs :: term()) ->
+              answer({ok, Handle :: term()} | {error, file:posix()}).
 -callback getattr(Node :: term(), Fs :: term()) ->
               answer({ok, attr()} | {error, file:posix()}).
 -callback open(Node :: term(), Flags :: non_neg_integer(), Fs :: term()) ->
@@ -177,7 +182,7 @@ not one of its shapes reaches the client as `eio`.
 %% largest_node: the largest node or handle any of its grants answers, a term
 %% the grant's heap reserve counts each open's copies of (reserve_words/2).
 -callback largest_node() -> term().
--optional_callbacks([subtree/3, forget/2, readlink/2, write/4, make/4, setattr/3,
+-optional_callbacks([subtree/3, forget/2, hold/2, readlink/2, write/4, make/4, setattr/3,
                      unlink/4, rename/5, fsync/2, xattr/3, largest_node/0]).
 
 %% The reserve's parts (reserve_words/2), in words. The owner's own state with no

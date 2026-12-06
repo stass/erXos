@@ -98,7 +98,7 @@ costs a request about a quarter of a core call per block it claims, not
 one per slot.
 """.
 
--export([reader/2, start/2, handle_node/1, largest_handle/0]).
+-export([reader/2, start/2, numbered/2, handle_hold/1, largest_handle/0]).
 -export_type([request/0, reader/0, node_ref/0, handle/0, step/0, move/0, failure/0]).
 
 -include("generated/erx_abi.hrl").
@@ -126,7 +126,7 @@ one per slot.
 A request: the root, or one of erx_fs's callbacks on a node or a handle.
 """.
 -type request() :: root | {walk, node_ref(), binary()} | {getattr, node_ref()}
-                 | {open, node_ref(), non_neg_integer()}
+                 | {open, node_ref(), non_neg_integer()} | {hold, node_ref()}
                  | {read, handle(), non_neg_integer(), pos_integer()}
                  | {readdir, handle(), non_neg_integer(), pos_integer()}
                  | {readlink, node_ref()} | statfs | {fsync, handle()}
@@ -138,13 +138,14 @@ was freed answers estale even once another file holds its nid.
 """.
 -type node_ref() :: erx_f2fs_core:node_ref().
 -doc """
-An open node's handle: its node, the access it was opened for and whether
-it appends, built only by an open or a file make here. A read through a
-handle not opened for reading, and a write through one not opened for
-writing, answer ebadf, as erx_ramfs_core's do; a handle whose file was
-freed answers estale, as its node does.
+An open node's handle: its node, the access it was opened for, none for a
+hold, whether it appends, and the number the volume drew for it
+(numbered/2), built only by an open, a hold or a file make here. A read
+through a handle not opened for reading, and a write through one not
+opened for writing, answer ebadf, as erx_ramfs_core's do; a handle whose
+file was freed answers estale, as its node does.
 """.
--opaque handle() :: {node_ref(), read | write | read_write, Append :: boolean()}.
+-opaque handle() :: {node_ref(), none | read | write | read_write, Append :: boolean(), No :: non_neg_integer()}.
 -doc "A check of the medium a step broke: the core's, or a readdir past its bound.".
 -type failure() :: erx_f2fs_core:failure() | {dir, blocks | parent}.
 -doc """
@@ -187,6 +188,8 @@ start({getattr, Node}, _Reader) ->
 start({open, Node, Flags}, Start) ->
     Writable = writable(volume(Start)),
     {then, presented(Node, fun(Inode, Reader, Blocks) -> open_moves(Inode, Flags, Writable, Reader, Blocks) end)};
+start({hold, Node}, _Reader) ->
+    {then, presented(Node, fun(Inode, _Reader1, _) -> {reply, {ok, held(Inode)}} end)};
 start({read, Handle, Offset, Count}, _Reader) ->
     maybe
         {ok, Node} ?= opened_for(Handle, read),
@@ -254,8 +257,8 @@ mutation(rename, {Dir, Name, NewDir, NewName}) ->
     end;
 mutation(setattr, {Target, Changes}) ->
     case Target of
-        {open, {Node, Access, Append}} when (Access =:= read orelse Access =:= write orelse
-                                             Access =:= read_write) andalso is_boolean(Append) ->
+        {open, {Node, Access, Append, _No}} when (Access =:= read orelse Access =:= write orelse
+                                                  Access =:= read_write) andalso is_boolean(Append) ->
             {then, presented(Node, fun(I, Reader, Blocks) -> setattr(I, Changes, {open, Access}, Reader, Blocks) end)};
         {node, Node} ->
             {then, presented(Node, fun(I, Reader, Blocks) -> setattr(I, Changes, node, Reader, Blocks) end)};
@@ -265,15 +268,28 @@ mutation(setattr, {Target, Changes}) ->
 mutation(_Mutation, _Malformed) ->
     {reply, {error, einval}}.
 
-%% Handle's node, for the volume's release of the hold its open placed.
--doc false.
--spec handle_node(handle()) -> node_ref().
-handle_node({Node, _Access, _Append}) -> Node.
+-doc """
+Reply with the handle it carries, an open's, a hold's or a file make's,
+numbered No, the volume's next, and the hold that handle places; a reply
+that carries none, with none.
+""".
+-spec numbered(term(), non_neg_integer()) -> {term(), [{node_ref(), {open, non_neg_integer()}}]}.
+numbered({ok, {Node, Access, Append, 0}}, No) ->
+    {{ok, {Node, Access, Append, No}}, [{Node, {open, No}}]};
+numbered({ok, Node, Qid, {Node, Access, Append, 0}}, No) ->
+    {{ok, Node, Qid, {Node, Access, Append, No}}, [{Node, {open, No}}]};
+numbered(Reply, _No) ->
+    {Reply, []}.
+
+-doc "Handle's node and number, for the volume's release of the hold it places, or none.".
+-spec handle_hold(term()) -> {node_ref(), {open, non_neg_integer()}} | none.
+handle_hold({Node, Access, Append, No}) when is_atom(Access), is_boolean(Append), is_integer(No) -> {Node, {open, No}};
+handle_hold(_Malformed) -> none.
 
 %% The largest handle, which only sizes a grant's reserve (erx_f2fs:largest_node/0).
 -doc false.
 -spec largest_handle() -> handle().
-largest_handle() -> {erx_f2fs_core:largest_ref(), read_write, false}.
+largest_handle() -> {erx_f2fs_core:largest_ref(), read_write, false, 16#ffffffffffffffff}.
 
 %% A step that reads node Nid's inode, a nid the medium names, and goes on
 %% with Then over it; the core's failure, the inode's or one Then meets, is
@@ -365,7 +381,10 @@ opened(#{i_mode := Mode} = Inode, Kind, Flags, Writable) ->
     end.
 
 %% The handle an open or a file make with Flags answers for Inode.
-handle(Inode, Flags) -> {erx_f2fs_core:file_ref(Inode), access(Flags), Flags band ?ERX_P9_O_APPEND =/= 0}.
+handle(Inode, Flags) -> {erx_f2fs_core:file_ref(Inode), access(Flags), Flags band ?ERX_P9_O_APPEND =/= 0, 0}.
+
+%% The handle a hold answers for Inode: it serves no read, write or readdir.
+held(Inode) -> {erx_f2fs_core:file_ref(Inode), none, false, 0}.
 
 %% The access an open's flags ask for.
 access(Flags) ->
@@ -376,15 +395,15 @@ access(Flags) ->
     end.
 
 %% Handle's node, when it was opened for Need, else ebadf.
-opened_for({Node, Access, Append}, Need) when (Access =:= Need orelse Access =:= read_write) andalso
+opened_for({Node, Access, Append, _No}, Need) when (Access =:= Need orelse Access =:= read_write) andalso
                                               is_boolean(Append) ->
     {ok, Node};
 opened_for(_Handle, _Need) -> {reply, {error, ebadf}}.
 
 %% Where a write through Handle starts: the file's end, which its first
 %% step reads, through a handle that appends, else Offset.
-at({_Node, _Access, true}, _Offset) -> 'end';
-at({_Node, _Access, false}, Offset) -> Offset.
+at({_Node, _Access, true, _No}, _Offset) -> 'end';
+at({_Node, _Access, false, _No}, Offset) -> Offset.
 
 %% Whether Volume is a read-write volume's view, which holds its dirty
 %% nodes (erx_f2fs_core:view/1).

@@ -1851,8 +1851,8 @@ a_read_write_volume_appends_and_fills_gaps_with_zeros_test() ->
     ?assertEqual({ok, 2, At + 4}, erx_f2fs:write(Also, 7, <<"de">>, Volume)),
     ?assertEqual({ok, 0, At + 6}, erx_f2fs:write(Also, 0, <<>>, Volume)),
     ?assertEqual(<<Gapped/binary, "abcde">>, contents(Volume, Appends)),
-    ?assertEqual({ok, Handle}, erx_f2fs:open(File, ?ERX_P9_O_RDWR bor ?ERX_P9_O_TRUNC, Volume)),
-    ?assertEqual(<<>>, contents(Volume, Handle)),
+    {ok, Truncated} = erx_f2fs:open(File, ?ERX_P9_O_RDWR bor ?ERX_P9_O_TRUNC, Volume),
+    ?assertEqual(<<>>, contents(Volume, Truncated)),
     ?assertMatch({ok, #{size := 0}}, erx_f2fs:getattr(File, Volume)),
     stop(Volume).
 
@@ -2154,6 +2154,34 @@ freeing_files_leaves_the_volume_serving_test() ->
     ?assertEqual({ok, []}, listed(Volume, Root)),
     stop(Volume).
 
+%% An open's hold is its handle, never its caller (docs/design-f2fs.md, "The
+%% interface", Holds): one process opens a file twice and the file is
+%% unlinked; a second clunk of the first handle releases nothing, so the
+%% second handle still reads it. A hold taken then keeps the file alone once
+%% the second handle is clunked and its node forgotten: getattr answers it,
+%% and its freeing starts at the hold's clunk. A volume that counted an
+%% open's hold by process and node would let the repeated clunk release the
+%% second open's hold, whose read would answer estale.
+an_opens_hold_is_its_handle_test() ->
+    {Volume, _Device} = start_on(fresh(), read_write),
+    Root = root_of(Volume),
+    {F, First} = file(Volume, Root, <<"f">>),
+    {ok, _, _} = erx_f2fs:write(First, 0, <<"kept">>, Volume),
+    {ok, Second} = erx_f2fs:open(F, 0, Volume),
+    ok = erx_f2fs:forget(F, Volume),
+    ?assertEqual(ok, erx_f2fs:unlink(Root, <<"f">>, file, Volume)),
+    ok = erx_f2fs:clunk(First, Volume),
+    ok = erx_f2fs:clunk(First, Volume),
+    ?assertEqual({ok, <<"kept">>}, erx_f2fs:read(Second, 0, 4, Volume)),
+    {ok, Held} = erx_f2fs:hold(F, Volume),
+    ?assertEqual({error, ebadf}, erx_f2fs:read(Held, 0, 4, Volume)),
+    ok = erx_f2fs:clunk(Second, Volume),
+    ok = erx_f2fs:forget(F, Volume),
+    ?assertMatch({ok, #{}}, erx_f2fs:getattr(F, Volume)),
+    ok = erx_f2fs:clunk(Held, Volume),
+    ?assertEqual({error, estale}, erx_f2fs:getattr(F, Volume)),
+    stop(Volume).
+
 %% A file the mount found whose i_generation a later epoch of the mount's
 %% life could give retires its nid when it is freed: a create after the
 %% freeing and the commit that records it does not take the nid, so no
@@ -2300,61 +2328,48 @@ set_attrs(Target, Changes, Volume) -> erx_f2fs_volume:call(Volume, {setattr, {Ta
 
 %%% Through a grant
 
-%% A grant over the volume takes 9P's setattr as erx_file_remote sends it:
-%% file:change_mode/2 the mode by a fid walked to the path, file:write_file_info/2
-%% the times the same way, and ftruncate the size through the open fid. As
-%% erx_ssh_dev installs its host key, a directory made 0755 becomes 0700 and a
-%% file made 0644 becomes 0600 by path while its write handle is open, before
-%% its bytes are written. The times land and the size truncates; an owner
-%% other than the domain's is eperm, and a mode's type bits change nothing.
+%% An owner over the volume takes setattr records as a program's chmod,
+%% utimes and ftruncate send them: the mode and the times by path, the size
+%% through an open. As erx_ssh_dev installs its host key, a directory made
+%% 0755 becomes 0700 and a file made 0644 becomes 0600 by path while its
+%% write open is open, before its bytes are written. The times land and the
+%% size truncates; an owner other than the domain's is eperm.
 a_grant_sets_modes_times_and_sizes_test() ->
     {Volume, _Device} = start_on(fresh(), read_write),
     Grant = started(erx_fs:start_link(erx_f2fs, {Volume, <<"/">>, #{}}, rw)),
+    Ssh = place(Grant, [<<"ssh">>]),
+    Key = place(Grant, [<<"ssh">>, <<"key">>]),
     try
-        {ok, _} = grant_call(Grant, {attach, 1, 16#ffffffff, <<"user">>, <<"data">>, 0}),
-        {ok, _} = grant_call(Grant, {mkdir, 1, <<"ssh">>, 8#755, 0}),
-        {ok, [_]} = grant_call(Grant, {walk, 1, 2, [<<"ssh">>]}),
-        ok = grant_call(Grant, {setattr, 2, (wire_unset())#{valid := ?ERX_P9_SETATTR_VALID_MODE, mode := 8#700}}),
-        Times = ?ERX_P9_SETATTR_VALID_ATIME bor ?ERX_P9_SETATTR_VALID_ATIME_SET
-            bor ?ERX_P9_SETATTR_VALID_MTIME bor ?ERX_P9_SETATTR_VALID_MTIME_SET,
-        ok = grant_call(Grant, {setattr, 2, (wire_unset())#{valid := Times, atime_sec := 54, mtime_sec := 55}}),
-        ?assertMatch({ok, #{mode := 8#40700, atime_sec := 54, mtime_sec := 55}},
-                     grant_call(Grant, {getattr, 2, 16#7ff})),
-        {ok, []} = grant_call(Grant, {walk, 2, 3, []}),
-        {ok, _, _} = grant_call(Grant, {lcreate, 3, <<"key">>, ?ERX_P9_O_RDWR, 8#644, 0}),
-        {ok, [_]} = grant_call(Grant, {walk, 2, 4, [<<"key">>]}),
-        ok = grant_call(Grant, {setattr, 4, (wire_unset())#{valid := ?ERX_P9_SETATTR_VALID_MODE, mode := 8#600}}),
-        ?assertMatch({ok, #{mode := 8#100600, size := 0}}, grant_call(Grant, {getattr, 4, 16#7ff})),
-        {ok, 3, _} = grant_call(Grant, {write, 3, 0, <<"abc">>}),
-        ok = grant_call(Grant, {setattr, 3, (wire_unset())#{valid := ?ERX_P9_SETATTR_VALID_SIZE, size := 1}}),
-        ?assertMatch({ok, #{mode := 8#100600, size := 1}}, grant_call(Grant, {getattr, 3, 16#7ff})),
-        ?assertEqual({error, eperm},
-                     grant_call(Grant, {setattr, 4, (wire_unset())#{valid := ?ERX_P9_SETATTR_VALID_UID, uid := 1}})),
-        ok = grant_call(Grant, {setattr, 2, (wire_unset())#{valid := ?ERX_P9_SETATTR_VALID_MODE, mode := 8#170700}}),
-        ?assertMatch({ok, #{mode := 8#40700}}, grant_call(Grant, {getattr, 2, 16#7ff}))
+        {ok, _} = recorded(Grant, {mkdir, place(Grant, []), <<"ssh">>, 8#755}),
+        ok = recorded(Grant, {setattr, Ssh, #{mode => 8#700}}),
+        ok = recorded(Grant, {setattr, Ssh, #{atime => {54, 0}, mtime => {55, 0}}}),
+        ?assertMatch({ok, #{mode := 8#40700, atime := {54, 0}, mtime := {55, 0}}}, recorded(Grant, {getattr, Ssh})),
+        {ok, Open, _} = recorded(Grant, {open, Key, rdwr, [create], 8#644}),
+        ok = recorded(Grant, {setattr, Key, #{mode => 8#600}}),
+        ?assertMatch({ok, #{mode := 8#100600, size := 0}}, recorded(Grant, {getattr, Key})),
+        {ok, 3, _} = recorded(Grant, {write, Open, 0, <<"abc">>}),
+        ok = recorded(Grant, {setattr, {open, Open, []}, #{size => 1}}),
+        ?assertMatch({ok, #{mode := 8#100600, size := 1}}, recorded(Grant, {getattr, Key})),
+        ?assertEqual({error, eperm}, recorded(Grant, {setattr, Key, #{uid => 1}}))
     after
         unlink(pid(Grant)),
         exit(pid(Grant), kill),
         true = stop(Volume)
     end.
 
-%% A chmod through a grant changes the mode and nothing else: the size, the owner
-%% and the times stay as they were, though 9P's frame carries a size of 0 and
-%% other owners and times outside its valid bits.
+%% A chmod through a grant changes the mode and nothing else: the size, the
+%% owner and the times stay as they were.
 a_chmod_through_a_grant_changes_only_the_mode_test() ->
     {Volume, _Device} = start_on(fresh(), read_write),
     Grant = started(erx_fs:start_link(erx_f2fs, {Volume, <<"/">>, #{}}, rw)),
+    Key = place(Grant, [<<"key">>]),
     try
-        {ok, _} = grant_call(Grant, {attach, 1, 16#ffffffff, <<"user">>, <<"data">>, 0}),
-        {ok, []} = grant_call(Grant, {walk, 1, 2, []}),
-        {ok, _, _} = grant_call(Grant, {lcreate, 2, <<"key">>, ?ERX_P9_O_RDWR, 8#644, 0}),
-        {ok, 3, _} = grant_call(Grant, {write, 2, 0, <<"abc">>}),
-        {ok, [_]} = grant_call(Grant, {walk, 1, 3, [<<"key">>]}),
-        {ok, Before} = grant_call(Grant, {getattr, 3, 16#7ff}),
-        ok = grant_call(Grant, {setattr, 3, #{valid => ?ERX_P9_SETATTR_VALID_MODE, mode => 8#600, uid => 7, gid => 7,
-                                              size => 0, atime_sec => 1, atime_nsec => 0, mtime_sec => 1, mtime_nsec => 0}}),
-        {ok, After} = grant_call(Grant, {getattr, 3, 16#7ff}),
-        Kept = [size, uid, gid, atime_sec, atime_nsec, mtime_sec, mtime_nsec],
+        {ok, Open, _} = recorded(Grant, {open, Key, rdwr, [create], 8#644}),
+        {ok, 3, _} = recorded(Grant, {write, Open, 0, <<"abc">>}),
+        {ok, Before} = recorded(Grant, {getattr, Key}),
+        ok = recorded(Grant, {setattr, Key, #{mode => 8#600}}),
+        {ok, After} = recorded(Grant, {getattr, Key}),
+        Kept = [size, uid, gid, atime, mtime],
         ?assertEqual({8#100644, 3}, {maps:get(mode, Before), maps:get(size, Before)}),
         ?assertEqual(8#100600, maps:get(mode, After)),
         ?assertEqual(maps:with(Kept, Before), maps:with(Kept, After))
@@ -2373,20 +2388,6 @@ the_tree_takes_decoded_changes_test() ->
         ?assertEqual(ok, erx_f2fs:setattr({node, Root}, #{mode => 8#700}, Volume))
     after
         true = stop(Volume)
-    end.
-
-%% A 9P setattr's attributes with nothing valid, as erx_file_remote sends them.
-wire_unset() ->
-    #{valid => 0, mode => 0, uid => 0, gid => 0, size => 0,
-      atime_sec => 0, atime_nsec => 0, mtime_sec => 0, mtime_nsec => 0}.
-
-grant_call(Grant, Request) ->
-    Alias = alias([reply]),
-    to(Grant, {erx_9p, Alias, self(), Request}),
-    receive
-        {erx_9p, Alias, Reply} -> Reply
-    after 5000 ->
-        erlang:error({no_reply, Request})
     end.
 
 %%% The namespace
@@ -2691,7 +2692,7 @@ namespace_refusals_test() ->
     {F, FH} = file(Volume, D, <<"f">>),
     Make = fun(Dir, Name, What) -> erx_f2fs:make(Dir, Name, What, Volume) end,
     ?assertEqual({error, eexist}, Make(D, <<"f">>, {file, 8#644, ?ERX_P9_O_RDWR bor ?ERX_P9_O_EXCL})),
-    ?assertMatch({ok, F, _, FH}, Make(D, <<"f">>, {file, 8#644, ?ERX_P9_O_RDWR})),
+    ?assertMatch({ok, F, _, _}, Make(D, <<"f">>, {file, 8#644, ?ERX_P9_O_RDWR})),
     ?assertEqual({error, eexist}, Make(Root, <<"d">>, {directory, 8#755, self()})),
     ?assertEqual({error, eisdir}, Make(Root, <<"d">>, {file, 8#644, 0})),
     ?assertEqual({error, eperm}, Make(Root, <<"dev">>, {node, 8#644, 1, 2})),
@@ -2720,7 +2721,7 @@ namespace_refusals_test() ->
     %% make answers a handle that appends, as the open of a file does; a
     %% truncating make of a new name creates it.
     {ok, 3, 0} = erx_f2fs:write(FH, 0, <<"fff">>, Volume),
-    ?assertMatch({ok, F, _, FH}, Make(D, <<"f">>, {file, 8#644, ?ERX_P9_O_RDWR bor ?ERX_P9_O_TRUNC})),
+    ?assertMatch({ok, F, _, _}, Make(D, <<"f">>, {file, 8#644, ?ERX_P9_O_RDWR bor ?ERX_P9_O_TRUNC})),
     ?assertMatch({ok, #{size := 0}}, erx_f2fs:getattr(F, Volume)),
     {ok, F, _, Appending} = Make(D, <<"f">>, {file, 8#644, ?ERX_P9_O_WRONLY bor ?ERX_P9_O_APPEND}),
     ?assertEqual({ok, 1, 0}, erx_f2fs:write(Appending, 5, <<"g">>, Volume)),
@@ -3769,6 +3770,16 @@ started({ok, Owner, Handle}) ->
 
 pid({Owner, _No}) -> Owner.
 
-%% A frame sent to a grant, as a client of the owner's own domain sends it.
-to({Owner, No}, Frame) ->
-    Owner ! {No, Frame}.
+%% Names under grant Grant's root, as a record's place.
+place({_Owner, No}, Names) -> {grant, No, Names}.
+
+%% Request, a record without its tag, sent to Grant's owner as a caller of its own
+%% domain sends one, tagged with a reference, and its reply.
+recorded({Owner, _No}, Request) ->
+    Tag = make_ref(),
+    Owner ! ?ERX_FILE_MSG_RECORD(self(), erlang:insert_element(2, Request, Tag)),
+    receive
+        ?ERX_FILE_MSG_REPLY(Tag, Reply) -> Reply
+    after 5000 ->
+        erlang:error({no_reply, Request})
+    end.
