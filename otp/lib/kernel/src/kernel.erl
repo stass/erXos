@@ -17,7 +17,9 @@
 %% See the License for the specific language governing permissions and
 %% limitations under the License.
 %%
-%% Modified by erXos: kernel_sup starts erx_code_agent, the domain's code server, as a
+%% Modified by erXos: kernel_sup starts erx_file_sender, the domain's file sender, as a
+%% permanent child right before kernel_safe_sup (docs/design-file-requests.md,
+%% "Crossings"), and erx_code_agent, the domain's code server, as a
 %% permanent child right after kernel_safe_sup (docs/design-live.md, "The code server");
 %% kernel_sup starts erx_watchdog right after on_load and the
 %% system log's erx_syslog_sup right after it, before user, and
@@ -183,6 +185,18 @@ init([]) ->
              type => supervisor,
              modules => [user_sup]},
 
+    %% erXos: the domain's sender, the one process every file record for an
+    %% owner of another domain goes through (design-file-requests.md,
+    %% Crossings), ahead of kernel_safe_sup, whose namespace mounts read
+    %% through it. Its state is the domain's half of what owners hold for it,
+    %% which no restart rebuilds, so its end ends the runtime.
+    Sender = #{id => erx_file_sender,
+               start => {erx_file_sender, start_link, []},
+               restart => permanent,
+               shutdown => 2000,
+               type => worker,
+               modules => [erx_file_sender]},
+
     SafeSup = #{id => kernel_safe_sup,
                 start =>{supervisor, start_link, [{local, kernel_safe_sup}, ?MODULE, safe]},
                 restart => permanent,
@@ -242,7 +256,7 @@ init([]) ->
                   [Code, StdError | EarlyFile] ++
                       [OnLoad, Watchdog, Syslog | LateFile] ++
                       [SigSrv | Peer] ++
-                      [User, LoggerSup, Config, RefC, SafeSup, CodeAgent]}};
+                      [User, LoggerSup, Config, RefC, Sender, SafeSup, CodeAgent]}};
         _ ->
             DistChildren =
 		%% erXos: start_distribution false leaves out only the carrier's
@@ -268,7 +282,7 @@ init([]) ->
                   [Code, StdError | EarlyFile] ++
                       [OnLoad, Watchdog, Syslog, InetDb | DistChildren] ++ LateFile ++
                       [SigSrv | Peer] ++
-                      [User, LoggerSup, Config, RefC, SafeSup, CodeAgent] ++
+                      [User, LoggerSup, Config, RefC, Sender, SafeSup, CodeAgent] ++
                       Timer ++ CompileServer}}
     end;
 init(on_load) ->
@@ -292,16 +306,7 @@ init(safe) ->
     %% (design-files.md, Building, binding and mounting); then the domain's /tmp
     %% (design-tmp.md, Starting and mounting).
     ok = erx_fs_version:init(),
-    %% erXos: the domain's sender, the one process every file record for an
-    %% owner of another domain goes through (design-file-requests.md, Crossings),
-    %% before the namespace, whose image mounts read through it.
-    Sender = #{id => erx_file_sender,
-               start => {erx_file_sender, start_link, []},
-               restart => permanent,
-               shutdown => 2000,
-               type => worker,
-               modules => [erx_file_sender]},
-    Ns = #{id => erx_ns,
+    Ns =#{id => erx_ns,
            start => {erx_ns, start_link, []},
            restart => permanent,
            shutdown => 2000,
@@ -366,7 +371,7 @@ init(safe) ->
             type => worker,
             modules => [erx_svc]},
 
-    {ok, {SupFlags, Boot ++ DiskLog ++ Pg ++ [Sender, Ns, Tmp, Proc, Agent, Inspect, Clock, Svc]}}.
+    {ok, {SupFlags, Boot ++ DiskLog ++ Pg ++ [Ns, Tmp, Proc, Agent, Inspect, Clock, Svc]}}.
 
 start_distribution(Part) ->
     Rpc = #{id => rex,

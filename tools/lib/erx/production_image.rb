@@ -1183,7 +1183,7 @@ module Erx
       # started first (docs/design-runtime.md, Configuration). erx_code_agent, the domain's
       # code server, is listed in the system domain too, where its start returns ignore
       # (docs/design-live.md, "The code server").
-      KERNEL_CHILDREN = %w[erx_code_agent kernel_safe_sup kernel_refc kernel_config logger_sup user erl_signal_server
+      KERNEL_CHILDREN = %w[erx_code_agent kernel_safe_sup erx_file_sender kernel_refc kernel_config logger_sup user erl_signal_server
                            global_group net_sup global_name_server rex inet_db erx_syslog_sup
                            erx_watchdog on_load file_server_2 standard_error code_server].freeze
       # From the banner to -eval's first output, which loads the evaluator: long under TCG.
