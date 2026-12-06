@@ -150,6 +150,14 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   of the `files` interface, whose 23 restated lines in `config/manifest/*.txt` stay
   until the tree interfaces' quantities are removed with their floor; then delete the
   exemption.
+* [Low] mint core, a session's grant records (`erx_domain_mints`, `session_reachable` and
+  `system_installed`): records are keyed by grantee and name, so a session whose rows named one
+  service twice, once served by the system domain and once by a configured row, would keep the
+  configured row's record, and the system domain's installation would set that record installed
+  with a facet its server never minted. Unverified whether the manifest check refuses a duplicate
+  facet name per grantee; if it does not, refuse it there, or have `system_installed` set only a
+  record whose server is `system`.
+
 * [Medium] manifest check, property 20 (`tools/lib/erx/manifest.rb`, `connection_pairs`,
   `app_tree_pairs`, `unrowed_pairs`): the counter restates which pairs the domain service connects
   at run time (facet grants, app-tree mints, lines, drive grants). Only an interface served by
