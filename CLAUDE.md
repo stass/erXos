@@ -1080,6 +1080,14 @@ within about 20 percent of the length, write plain code.
   states host,
   accelerator (TCG, HVF or native), QEMU version, compiler, flags, workload
   and baseline. TCG numbers are never compared with HVF or native numbers.
+* **Diagnose before you prescribe.** A performance fix first splits the
+  slow operation into measured legs and names the leg it removes. An
+  experiment changes one thing at a time: a comparison that differs in
+  more than one way (language, hops, caching, copies) credits none of
+  them until each is measured alone. The fix is the smallest change that
+  removes the measured cost, in the order fewer hops, then a missing
+  cache, then a new mechanism, then a new language. A larger step needs
+  the measured smaller step to miss a stated budget.
 * **Suspected costs go on the watch list.** When a design, review or
   change leaves a cost unmeasured that could matter (a slow path, a
   portable fallback, a contended lock, a copy), add it to
