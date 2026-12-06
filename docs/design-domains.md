@@ -244,7 +244,7 @@ call ([design-runtime.md](design-runtime.md#liberx)).
 | **D9.** Signals from one process to another arrive in the order sent, but for a domain pid's connection-control records about different peer node names | a runtime writes each sending process's frames for one peer into one lane in send order; a domain pid's records travel in its domain's control table, outside the lane, and at most one per peer node name is outstanding ([Connections](#connections)); a lane is a single-producer, single-consumer ring, read in order; `erts_net_message` keeps order per connection; every answer about a process comes from its own runtime, on the same lane behind what it sent before | a path that reorders one pair's frames; an answer about a process written by anyone but its runtime | a property test that interleaves sends, links, monitors of dead and unexported processes, links to processes held without `link`, and exits between three domains and checks per-pair order |
 | **D12.** What a peer can make a runtime hold is bounded by the runtime's own limits, and what a domain can make the system domain hold is a sum fixed when the domain is admitted (on Fiasco: [FD14, FD25](design-fiasco.md#downsides-against-erxoss-kernel)) | the lane a receiver reads is sized by its own `lane`; an open record's private buffer grows as its bytes arrive, up to the receiver's own `max_frame`, never allocated whole on a header's word; a decoded term by its `max_message_heap`, or by the target process's own request limit; what its processes keep queued and undecoded by their queue quotas, past which the funnel leaves the next frame for them in the lane, and, for a process without one, by its own `max_heap_size`; the links and monitors it holds with a peer's processes, and the signals it queues for them, by its `peer_held`, past which it ends the connection; its queue to a peer that does not drain by ERTS's busy limit, past which its senders wait or, sending with `nosuspend`, are refused and told when to try again, plus one frame for each process caught between the busy check and its enqueue ([Flow control](#flow-control)), and in the system domain by `system_queue`, past which a message is dropped and any other signal ends the connection; a process with stock OTP's `async_dist` set queues past the busy limit in its own domain's memory, so a process that must be refused is spawned with the flag cleared; its export table by its `exports`; atoms, funs and exports by its `foreign_atoms`; the system domain's sum per domain is [Flow control](#flow-control)'s | a delivery path that skips a check; a buffer the receiver allocates on a peer's say-so without a bound of its own; a queue in the system domain that grows while a domain does not drain; a funnel that queues a frame on a process at its quota | floods past every limit from many peers at once, and records whose bytes trickle in; the receiver's memory stays within its budget, and the system domain's within the sum per admitted domain |
 | **D13.** A stale export costs nothing to find | an export's holders live on its name's own record, the process or the active alias, and go with it, at the transition that ends the process or deactivates the alias; a peer's holders end when the connection goes down; a pid names its process by number and serial, so a lookup that finds no live record finds no holder | holders kept anywhere but on their name's own record; an entry keyed in a way a later process can match | a soak test of a million alias exports and deactivations from one live process, with every OTP alias mode, and of pids handed out by processes that then exit; the export table stays at its live names |
-| **D16.** Every page of a connection has one writer, is charged to a child budget of an outer budget, one child per connection, that the system domain destroys only once both parties have let go: the reader's outer budget for a connection between domains, the domain's for its system connection; and only the system domain deletes it (on Fiasco: [FD5, FD25](design-fiasco.md#downsides-against-erxoss-kernel)) | each memory object of a connection is written by one party and mapped read-only by the other: each party's side, and the pixel area of a connection that has one; the system domain carves the connection's children and creates both sides, both bells and the area from them, and gives each party its capabilities without `DESTROY` ([Connections](#connections)); it deletes a connection's objects and destroys its children only once each party has unmapped them or ended, never on a timer while a party lives, and destroys an ended domain's outer budget only once none of its children remains, keeping it meanwhile as the domain's remains, charged to its principal, while the domain itself is released at its end | a page both parties write; a capability with the delete right in a party's table; a lane charged to its writer, to the budget its reader alone maps, to the system domain's own budget, or to an outer budget directly; a deletion while a party that has not answered still maps it | a test that each party's table holds no delete right on a connection's objects; budgets return to their baselines after every test; a hostile peer that rewrites its pages while the other reads them disturbs nothing but its own frames; a survivor that never answers `connection_down` keeps the connection's objects, counted against its own `connections`, never faults on them, and keeps of the ended domain's outer budget only that connection's child, which a test that reads the budget's charge after the end checks, while the ended domain, a configured one, restarts at once; seeded failure: a connection charged to the outer budget directly, under which the survivor keeps the whole outer budget |
+| **D16.** Every page of a connection has one writer, is charged to a child budget of an outer budget, one child per connection, that the system domain destroys only once both parties have let go: the reader's outer budget for a connection between domains, the domain's for its system connection; and only the system domain deletes it (on Fiasco: [FD5, FD25](design-fiasco.md#downsides-against-erxoss-kernel)) | each memory object of a connection is written by one party and mapped read-only by the other: each party's side, the pixel area of a connection that has one, and each record lane of a connection that has them; the system domain carves the connection's children and creates both sides, both bells, the area and the record lanes with their bells from them, and gives each party its capabilities without `DESTROY` ([Connections](#connections)); it deletes a connection's objects and destroys its children only once each party has unmapped them or ended, never on a timer while a party lives, and destroys an ended domain's outer budget only once none of its children remains, keeping it meanwhile as the domain's remains, charged to its principal, while the domain itself is released at its end | a page both parties write; a capability with the delete right in a party's table; a lane charged to its writer, to the budget its reader alone maps, to the system domain's own budget, or to an outer budget directly; a deletion while a party that has not answered still maps it | a test that each party's table holds no delete right on a connection's objects; budgets return to their baselines after every test; a hostile peer that rewrites its pages while the other reads them disturbs nothing but its own frames; a survivor that never answers `connection_down` keeps the connection's objects, counted against its own `connections`, never faults on them, and keeps of the ended domain's outer budget only that connection's child, which a test that reads the budget's charge after the end checks, while the ended domain, a configured one, restarts at once; seeded failure: a connection charged to the outer budget directly, under which the survivor keeps the whole outer budget |
 | **D17.** A domain's end reaches each peer behind everything the domain published on their lane (on Fiasco: [FD20](design-fiasco.md#downsides-against-erxoss-kernel)) | the kernel posts a space's exit record only when no thread of it can run, so the dead domain's write position is final; a runtime told that a connection is down first drains that lane to the position it reads then, waiting on nothing the dead domain would have to do, and only then fires its links and monitors with the peer's processes | a runtime that acts on a connection down before draining; a stop reported while a thread can still run | a test that kills a domain mid-burst on every CPU and checks that each peer sees the burst, then the death |
 | **D18.** No process acts on a message from another domain that the owner of its protocol did not admit | the peer delivers every message from another domain, to a pid or to an alias, as `{erx_origin, D, Msg}`, `D` the domain of the lane it arrived on, with no flag and no exception (edit 16 of [design-runtime.md](design-runtime.md#the-edits-outside-syserxos)), so such a message never has the shape of one from the receiver's own domain; only the owner of a protocol that crosses domains takes the envelope off, in its own receive and only for its own shapes: `erts_internal` for a spawn's argument list, which ERTS queues as the child's first message, `gen` for call replies, `erx_file_remote` for a file server's replies, `gen_server` and `gen_statem` for calls and casts to a server started with `{erx_serve, any}`, and a command domain's run server for `erx_start` and `erx_job` from its session's domain, the second only at a run's alias; each unwrap of a request admits it only when the names its reply goes to are of `D`, and an unwrap of a reply takes it at the request's own alias whatever `D` ([The peer](#the-peer)); everything else reaches its process as an unknown message that carries its origin, and `sys` takes nothing apart; and a group leader never crosses between two domains of this machine: a spawn request's child takes its own domain's `init`, `group_leader/2` refuses a leader or member of another domain, `erts_set_group_leader` refuses a leader of another domain, and the funnel's grammar has no `GROUP_LEADER`, so no process's group leader is a process of another domain of this machine and io sends no request or reply to one on its own; an io message sent there explicitly arrives enveloped, and no stock io server or client accepts it ([Spawning](#spawning)) | a delivery path that skips the wrap; a child of a spawn request that keeps the requester's group leader; a setter that takes a leader of another domain; a `GROUP_LEADER` frame delivered; an OTP module outside the list that matches the envelope, `sys` or `proc_lib` above all; a served unwrap without the check of `From` | the source check of [design.md](design.md#chokepoint-checks) on OTP's modules, with a seeded extra site; every `sys` call from another domain on a `gen_server`, a `gen_statem`, a `gen_event` and a plain `sys` loop times out, the process runs on and its state is unchanged, with the seeded failure of edit 16 delivering raw; the `system_domain` suite's `group_leader_cross` checkpoint and the funnel's refusal of `GROUP_LEADER`, each with a seeded failure ([Verification and testing](#verification-and-testing)) |
 
@@ -450,8 +450,10 @@ node's creation, delegated once when the domain is created.
 ### Connections
 
 A **connection** joins two domains that the system domain has introduced. It
-is two **lanes**, one in each direction, and, between a display and a
-client of it, the client's **pixel area** (below), and nothing else: no record of it
+is two **lanes**, one in each direction; between a display and a
+client of it, the client's **pixel area** (below); between a domain and
+a file server it holds a grant at, two **record lanes** ([Record
+lanes](#record-lanes)); and nothing else: no record of it
 exists anywhere but in the system domain, which made it, and in the two
 runtimes, which use it.
 
@@ -545,6 +547,8 @@ Per object:
 | X's bell | none: an IRQ object bound to X's group | rung by Y | taken by X | X's child for the connection |
 | Y's bell | none: an IRQ object bound to Y's group | rung by X | taken by Y | Y's child for the connection |
 | the pixel area, where the connection has one | the pixels of the client's windows | the client | the display | the display's child for the connection |
+| each record lane, where the connection has them | a ring of 16 file records and 16 payload slots of 64 KiB | the sending core | the other core | the reader's child for the connection |
+| each record lane's bell | none: an IRQ object bound to the reader's group | rung by the sending core | taken by the reader's file thread | the reader's child for the connection |
 
 **A pixel area** is a connection's fifth object, on the connection
 between a display and a domain granted its window tree: one memory
@@ -567,15 +571,18 @@ domain, which its own `system_lane` sizes, is the domain's to pay for
 domain's side (**The control table**, below).
 
 The system domain carves a connection's children and creates every
-object of a connection, two sides, two bells and its pixel area where it
-has one, with `ALLOC` on the
+object of a connection, two sides, two bells, its pixel area where it
+has one and its record lanes with their bells where it has them, with
+`ALLOC` on the
 children, from the two domains' outer budgets, which it holds as their
 creator; binds each bell to its consumer's group, on which it holds
 `SIGNAL` as the group's creator; and gives each party three capabilities:
 its own side with `READ`, `WRITE` and `MAP`; the peer's side with `READ`
 and `MAP`; the peer's bell with `TRIGGER`. A pixel area adds one to
 each: `READ`, `WRITE` and `MAP` for the client, `READ` and `MAP` for the
-display. No capability it gives carries
+display. Record lanes add three to each, as the lanes do: its own record
+lane with `READ`, `WRITE` and `MAP`, the peer's with `READ` and `MAP`,
+and the peer's record bell with `TRIGGER`. No capability it gives carries
 `DESTROY`, which no pass conveys anyway
 ([design-kernel.md](design-kernel.md#passing-capabilities)), so neither
 party can delete anything of the connection and neither can make the other
@@ -758,6 +765,51 @@ domain's monitors on it, which travel in the ring and may pass a record
 still in its slot; the domain pid and its domain end together
 ([Domains](#domains)), so such a record is about a domain that is
 stopping.
+
+### Record lanes
+
+A file call one runtime makes on a tree another domain owns travels
+between the two runtimes' **file cores**, the C17 tables that hold a
+runtime's opens and answer file records
+([design-file-requests.md](design-file-requests.md#the-file-core)),
+and not between Erlang processes. A connection between a domain and a
+file server it holds a grant at therefore has, beside its two lanes, two
+**record lanes**, one in each direction: the client's core writes its
+records into one, and the server's core writes their replies into the
+other ([design-file-requests.md](design-file-requests.md#crossings)).
+
+A record lane is a ring of 16 fixed file records, whose layout and
+decoder are generated from `abi/protocols/file.txt`, and a payload area
+of 16 slots of 64 KiB, 1 MiB in all. A record's bytes travel in the
+payload slot whose index is its entry in the ring, and its reply's bytes
+in the slot of the same index on the lane back, so each page still has
+one writer (D16). The ring holds every record a core may have in flight
+at that server, 16, so a record is never refused for want of room; a
+reply waits in its row at the serving core until the client frees the
+slot, so a client that stops reading holds back only its own records,
+and no thread or process of either domain waits for the other. Each
+record lane has a bell, bound to the group of the reading runtime's
+**file thread**, the worker that steps its core; the sending core rings
+it after it publishes a record or a reply.
+
+A record lane is an object of the connection like its lanes: the system
+domain creates it with the connection, charges it to its reader's child
+for the connection, gives the rights above and deletes it with the
+connection's other objects once both parties have let go. It differs
+from a lane in what reads it. A lane carries frames that the funnel
+decodes into terms for Erlang processes; a record lane carries fixed
+records that only the reading core's generated decoder reads, checking
+every field before the core's step uses it, and that name an open or a
+place below a grant, never a pid, a reference or a capability. So the funnel
+never reads a record lane, no Erlang process carries a file call between
+domains, and the sending domain of a record is the connection's, never
+a field of the record: a server's core looks a record's grant up only
+among the rows of the domain at the other end of the lane it came on,
+and sends its reply back on the lane beside it
+([design-file-requests.md](design-file-requests.md#security)). Only a
+core's lane reader reads a record lane and only its file thread writes
+one, chokepoints of
+[design-file-requests.md](design-file-requests.md#decisions-taken).
 
 ### Frames
 

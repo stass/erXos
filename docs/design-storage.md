@@ -2853,14 +2853,12 @@ more than writing the medium does, and its data partition claim any
 length up to the grown end, which no other partition of the layout
 names.
 
-**Shared mappings.** A file that programs map shared is served by their
-session, which fills its own object with ordinary reads and writes it
-back with ordinary writes
-([design-files.md](design-files.md#shared-mappings)), so a storage service
-sees a mapped file only as reads and writes, and erXos's F2FS and FAT
-need nothing of their own for it. A write-back is an ordinary
-write, so the power-cut harness's rule covers it: an `fsync` or `msync`
-that returned is recovered.
+**Shared mappings.** A file of a storage service's tree is never mapped
+shared, since it can change: `mmap` with `MAP_SHARED` of it answers
+`ENODEV`, and a private mapping is a copy its session filled with
+ordinary reads ([design-files.md](design-files.md#shared-mappings)). So
+a storage service sees a mapped file only as reads, and erXos's F2FS and
+FAT need nothing of their own for it.
 
 **Accounting.** The storage services account per client for space and
 admit per client for work. Each principal has a quota and a reserve on the
@@ -3006,7 +3004,7 @@ Each requirement follows from that:
   Where file data is kept by the file's identity and `data_version`
   ([design-files.md](design-files.md#identity-and-version)), it is at
   the client: the session's file objects keep code and the pages of
-  shared mappings
+  mapped files
   ([design-programs.md](design-programs.md#file-objects)).
 * **One route to a form.** A form is made only by its kind's decoder,
   from the entry's bytes, the first time a step or a read needs the block

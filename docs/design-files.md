@@ -77,9 +77,9 @@ section linked:
   ([Serving](#serving-the-erx_fs-behaviour)).
 * **Files are a view.** Erlang messages stay each service's primary API;
   a file tree is how people and tools reach the same state.
-* **A session serves its programs' shared mappings**, coherent within the
-  session and written back to the server as ordinary writes ([Shared
-  mappings](#shared-mappings)).
+* **A file is mapped shared only when it cannot change**: a file of a
+  local provider maps shared as its sealed object, and `MAP_SHARED` of
+  any other file answers `ENODEV` ([Shared mappings](#shared-mappings)).
 * **Names are UTF-8 bytes, never normalised**, at most 255 bytes,
   without NUL or `/` ([Text in file names](#text-in-file-names)).
 
@@ -189,9 +189,8 @@ Non-functional:
 
 Non-goals:
 
-* Shared mappings coherent across sessions: one session's stores reach
-  another domain when they are written back, and two sessions that map
-  one file shared each hold their own copy ([Shared
+* Shared mappings of a file that can change: `MAP_SHARED` of a file of
+  `/tmp` or of a server's tree answers `ENODEV` ([Shared
   mappings](#shared-mappings)).
 * Device special files that reach devices: a server may store a node
   that `mknod` makes, for a format and a client that keep them, and an
@@ -228,10 +227,10 @@ Non-goals:
   | handler for program N:             |--------------->| the session's grant on   |
   |   N's namespace: fids walked from  |<---------------|  /data; N's fids among   |
   |   the session's; N's opens         |                |  the session's           |
-  | mapper of each file mapped shared  |                +--------------------------+
+  |                                    |                +--------------------------+
   +------------------------------------+
      ^ channel: open, read, write    | data area: 64 KiB slots, and each
-     | as small terms                v shared object, mapped into N
+     | as small terms                v file objects, mapped into N
   +------------------------------------+
   | program N (toybox), a sub-space    |
   |   liberx: descriptors -> requests  |
@@ -300,8 +299,8 @@ of each slot's system partition
 | **F4.** A client spends a server's CPU and memory only within the server's admission (on Fiasco: [FD31](design-fiasco.md#downsides-against-erxoss-kernel)) | the protocol checks fid, request, payload and lock bounds before any callback; a grant is one process with a `max_heap_size` that counts its binaries, so what it holds for its client is bounded by its fid pool times the server's per-fid bound; the server runs on its own group's grant and its grant processes schedule among themselves as Erlang processes do, so a flooding client fills its own lane and waits in its own runtime ([design-domains.md](design-domains.md#connections), [design-scheduler.md](design-scheduler.md#service-work)); a request that waits for an event, a blocking lock or a stream's read or write, is a waiting request held by the process that owns what it waits for, the tree's lock table for a lock and the tree's keeper for a stream ([Serving](#serving-the-erx_fs-behaviour), "Waiting requests"), within the client's requests in flight, and nothing in the server blocks on it | a callback before admission; a grant that holds unbounded state for one fid; a server thread that runs on a client's time; a request whose work grows with the client's input outside the grammar's bounds; a callback that waits for an event in the grant, which runs the client's other requests | hostile-client tests below: fid floods, lock floods, retained `/proc` results, a tiny expensive request, a client that never drains its replies, a window of waiting reads that is flushed and clunked |
 | **F5.** A read-only grant never writes | a grant with rights `ro` or `rx` refuses with `erofs`, as part of decoding the request and so before any callback, every operation the protocol's table marks as writing: `lopen` for writing or with truncation, `lcreate` whatever its flags, since whether it creates a file only the server learns, `write`, `setattr`, `remove`, `unlinkat`, `rename`, `renameat`, `link`, `symlink`, `mknod`, `mkdir`, `xattrcreate`, and a write lock | an operation added to the table and not marked; a request that reaches the grant's dispatch by a path other than its decoding funnel | the refusal set is generated from the protocol's operation table, each operation marked as reading or writing; a test of every writing operation through a read-only grant |
 | **F6.** No grant carries write and execute together, and a session's handler gives a program code from a file only through an `rx` entry of the program's, the file-level twin of K8 (on Fiasco: [FD8](design-fiasco.md#downsides-against-erxoss-kernel)). It protects a program from running a file that it or another program could rewrite, not a program from its session, which is the trusted supplier of its programs' code ([design-system.md](design-system.md#creating-a-domain), "Code objects for a session") | a grant's rights are one of `ro`, `rw` and `rx`, a type with no value for both; an `rx` grant writes nothing (F5); an entry's rights only lower the grant's beneath it, so the handler's image check, before the session's command server fills a code object, needs `rx` on the entry the path resolved through, which an entry has only over an `rx` grant beneath it: a facet's grant, whose rights a resolution lowers the entry to, a grant pid's, whose rights its mount lowers the entry to, or for an EROFS entry the grant its fid came through ([Building, binding and mounting](#building-binding-and-mounting), "Rights beneath an entry"; [design-programs.md](design-programs.md#file-objects)); a handler gives a program rights within its starter's; an EROFS mount's rights are `ro` or `rx`, and `rx` only through an `rx` grant, and no argument of the mount names a layout | a rights representation with separate write and execute bits; a resolution that keeps the rights a facet's mount asked, which runs a file through an `rx` entry on an `rw` grant; a grant pid's mount whose rights come from its options alone; a code object filled from a fid on an `ro` or `rw` grant; an EROFS mount whose rights come from its options or its source rather than its fid's grant | the grammar's rights type; a test that running a file through an `ro` and through an `rw` mount fails with `EACCES` and that an `rx` grant refuses every writing operation; a test that a session's `erx_ns:mount({facet, data}, "/x", [rx])` succeeds and that running a file the session wrote there fails with `EACCES`; a test that an `rx` mount of a file of `/apps`, reached through the `rw` `apps` grant, is refused with `eacces`, while `/app` mounts `rx` through the `rx` `packages` grant; a test that an `rx` mount of an `rw` grant pid makes an `ro` entry; seeded: a resolution that keeps the rights a facet's mount asked, which the `/x` test catches, a grant pid's mount that keeps the rights its options ask, which the grant pid test catches, and a mount that takes its rights from its options alone, which the `/apps` test catches |
-| **F7.** A file's bytes, as one session's programs see them, live in one place per session (on Fiasco: [FD9](design-fiasco.md#downsides-against-erxoss-kernel)) | while any program of a session maps a file shared, the session's one object for the file holds them: every mapping of the file in the session maps that object, and the handlers send every read, write and size change of the file by the session's programs to the file's mapper, which serves them from the object; the session's file table holds at most one mapper per file, keyed by the server's domain, the tree and the qid path | a second object for one file in one session; a handler that relays such a read or write to the server past the mapper; a mapping installed past the filled extent; a write's bytes put in the object before the server acknowledged them | an exhaustive model of one mapper, its object and its server under interleaved stores, reads, writes the server takes whole, in part or not at all, extending writes, truncations, failed fills and write-backs up to depth 8, against a flat file; two programs of one session, one storing through a mapping and one reading through a descriptor |
-| **F8.** Every store through a shared mapping reaches the file's server as an ordinary write, at a point POSIX names (on Fiasco: [FD9](design-fiasco.md#downsides-against-erxoss-kernel)) | the mapper writes back, with the protocol's `write`, every page the kernel reports as stored to since the last write-back (`erx_mem_dirty`), at `msync`, at every close of a mapping's open (a program's last `munmap` of the file, its `exec` and its end) and at the `close` that leaves the session's programs no open of the file, and deletes the object only after its last write-back; a write-back that fails is returned to the call that caused it, or logged at a program's end ([Shared mappings](#shared-mappings)) | an object deleted before its last write-back; a stored page the report leaves out; a program's end that the mapper does not see; a failed write-back reported nowhere | a test per write-back point, reading the file through another domain after it; a store made while a write-back runs, which the next write-back carries; a server that fails a write-back, whose `msync`, `munmap` and `close` return `EIO` and whose program's end leaves a log line |
+| **F7.** A mapping of a file never shows a copy where POSIX promises the file | every mapping of a file is of its sealed data object ([design-programs.md](design-programs.md#file-objects)); `MAP_SHARED` is made only of a file whose entry's own provider is a local provider, the release slice or an EROFS image, which cannot change, and of any other file answers `ENODEV`, decided by where the file resolves and never by the caller's rights or the mapping's protection ([Shared mappings](#shared-mappings)) | a shared mapping of a file of `/tmp` or of a server's tree; the decision taken from the open's mode or from `PROT_WRITE` | a test that maps a `/tmp` file opened `O_RDWR` shared, with `PROT_READ` alone and with `PROT_WRITE`, and gets `ENODEV` both times, and maps a file of the release slice shared and reads its bytes; a seeded refusal keyed on `PROT_WRITE`, which the read-only case catches |
+| **F8.** No store through a mapping reaches a file | a shared mapping's capability is made without `WRITE`, and a private mapping is a copy-on-write child of a sealed object, so no page a program stores to is ever written to a file and nothing reports stored pages ([Shared mappings](#shared-mappings)) | a shared mapping's capability made with `WRITE`; a private mapping of the file's object itself, writable | `mprotect` to `PROT_WRITE` on a shared mapping of a file of the release slice answers `EACCES`, and a store through a private mapping of a `/tmp` file leaves the file unchanged; a seeded capability with `WRITE`, which the `mprotect` case catches |
 | **F9.** A program reaches a file only through its session | a program's sub-space holds its channel, its data area, its image's file gate, on which it can only call, and the memory its session mapped, and nothing else: no grant pid, no fid, no lane to any server; the gate's label, which the session set, names the image, so the session's file core and the program's handler act only on the program's own table and the files it opened ([design-programs.md](design-programs.md#invariants), [design-file-requests.md](design-file-requests.md#security)) | a capability to a lane or a grant installed in a sub-space; a gate passed with more than `CALL`; an image taken from a field of a record; a path resolved over any table but the program's | a sub-space test that enumerates a program's capabilities and finds only its channel, its file gate and mapped memory; a hostile program that names another program's open numbers, every request failing with `EBADF` |
 | **F10.** A fid ends exactly once, and, if nothing ended it before, when the grant handles its owner's `DOWN` | the grant's fid table is the one record of a fid and the grant alone ends one, at its `clunk`, its `remove`, its owner's end or the grant's end; the grant monitors every owner, signals between two processes keep their order, so an owner's `DOWN` follows every request it sent, and monitoring a process that has already ended delivers its `DOWN` at once, as OTP's monitors do ([Fid owners](#fid-owners)) | a fid made without its owner monitored; a client that keeps its own record of fids to clean up | the exhaustive model of a grant's fid table with owners' ends among its events; the ended-owner and killed-opener tests ([design-tmp.md](design-tmp.md#verification)) |
 | **F11.** Every name of a resolution's place is a directory the resolution reached | a name joins the place only when a walk's reply gives it a directory's qid, or when it is an entry's mount point or lies above one, a directory of the namespace itself; `..` removes the place's last name, nothing at `/`, and `.` leaves the place as it is, so neither acts on a name not yet walked; the parent of a place is therefore the directory the walk came down through, which makes `..` physical, and at an entry's top it is the parent of the entry's mount point ([Resolving a path](#resolving-a-path)) | a resolver that adds a run's names to the place before their walk answers; a `..` that removes a name of the run; a walk that carries `.` or `..` | the resolver's fuzz target, differential against a reference model of FreeBSD's lookup; its property that no walk names `.` or `..` |
@@ -1853,8 +1852,8 @@ services alike, rooted at the volume's top, at `/packages` or
 `/packages/installed`, and at one user's home. In root's development
 session, whose table holds both the `data` facet at `/data` and its
 `home` facet at `/root`, `/data/root/notes` and `/root/notes` are one
-file under one identity, with one mapper when mapped from both paths
-(P14 of [design-programs.md](design-programs.md#invariants)). A facet
+file under one identity, with one file object when mapped from both
+paths ([design-programs.md](design-programs.md#file-objects)). A facet
 row's `tree` (`files_tree`, `abi/services/files.txt`) picks where a
 grant is rooted within its service, `installed` or `home`, and is not
 the grant's tree. That name comes from one place, the
@@ -3155,191 +3154,35 @@ server's memory.
 
 ### Shared mappings
 
-`mmap` of a file with `MAP_SHARED` is served by the program's session.
-The session holds one memory object for each file that any of its
-programs maps shared, the file's **shared object**, and one Erlang
-process of the session that owns it, the file's **mapper**. Every program
-of the session that maps the file maps that object; the mapper fills it
-with ordinary reads through the protocol and writes it back with ordinary
-writes; and while it lives, the handlers send every read, write and size
-change of the file by the session's programs to the mapper, which serves
-them from the object. So the bytes of a file, as one session's programs
-see them, live in one place (F7), the file's server sees nothing but
-reads and writes, and no fault waits on another domain: the kernel
-resolves every fault on a shared object from the object's own pages
-([design-kernel.md](design-kernel.md#virtual-memory)). The program's side
-of a mapping, its `liberx` calls and the mapping's open, is in
-[design-programs.md](design-programs.md#the-second-tier).
+A mapping of a file is always of the file's sealed data object, which
+holds the file's bytes as they were when the session filled it
+([design-programs.md](design-programs.md#file-objects)), and never of
+the bytes the file's server holds. So no mapping is a second path to a
+file that can change: the file's server sees only reads, and a record
+of a mapped file reaches its owner as any other does
+([design-file-requests.md](design-file-requests.md#mapped-files)).
 
-**The file table.** The session keeps one table of the files its programs
-hold open, keyed by the server's domain, the tree and the file's qid path
-([Identity and version](#identity-and-version)), so two programs that
-reach one file through different mounts, grants or paths find one
-entry. An entry counts the opens of the file by the session's programs and names the
-file's mapper while one lives. A handler updates the count at every open
-and clunk of a program's fid, and looks the entry up for every read,
-write and size change it relays.
+* `MAP_PRIVATE` of any file maps a copy-on-write child of the object,
+  writable, or the object itself when the mapping is read-only, and
+  shows the file as it was when the object was filled, as POSIX leaves
+  unspecified.
+* `MAP_SHARED` of a file whose entry's own provider is a local
+  provider, the release slice or an EROFS image, maps the object
+  read-only. Such a file cannot change, so its object is the file, and
+  a shared mapping of it sees what every reader sees (F7).
+* `MAP_SHARED` of any other file, one of `/tmp` or of a server's tree,
+  answers `ENODEV` whatever protection it asks for and whatever rights
+  the caller's grant carries, since another grant may change the file.
+* A shared mapping's capability is made with `READ` and `MAP` alone, so
+  `mprotect` to `PROT_WRITE` on it answers `EACCES`, and no store
+  through a mapping reaches a file (F8).
 
-**Mapping.** A program's `mmap` with `MAP_SHARED` reaches its handler with
-the open and the mapping's range. The handler checks the open as POSIX
-requires, open for reading, and for `PROT_WRITE` for reading and writing,
-or `EACCES`, and asks the file's mapper, starting one when the entry has
-none. A mapping's open names the program's description of the file, and
-the mapper reads and writes the server through the descriptions its
-mappings name, a description open for writing for every write. It takes
-two steps:
-
-1. **Fill.** The mapper makes the object at its first mapping with
-   `erx_mem_create`, from the session's budget, with `ERX_MEM_INHERIT` so
-   that a forked child's copy of the program shares it, and keeps the
-   object's capability with every right, among them `SUPPLY`, which
-   `erx_mem_grow` and `erx_mem_dirty` need. It keeps two extents of the
-   object, each a whole number of pages from its start: the **allocated
-   extent**, the size `erx_mem_create` and `erx_mem_grow` gave it, and
-   the **filled extent**, the pages a completed fill has written. A
-   mapping whose end, rounded up to a page, lies within the filled extent
-   costs nothing. Otherwise the mapper grows the object with
-   `erx_mem_grow` to that end when it passes the allocated extent, and
-   fills the pages between the filled extent and that end: the part below
-   the file's size by reading it through the mapping's description, 64 KiB
-   a read, and copying each read's bytes into the object with
-   `erx_mem_copy` from a staging object of its own, and the rest left
-   zero. Only when every read of the fill has completed and been copied
-   does the filled extent move to the mapping's end.
-2. **Install.** The handler installs into the program's image a
-   capability to the object with `READ` and `MAP`, plus `WRITE` for a
-   mapping of an open for writing, and no other right: never `DUP` or
-   `SUPPLY`, so the program can neither copy the capability nor grow the
-   object or read its store marks. So a mapping's ceiling is what the
-   program's open allows, and the program maps it
-   ([design-programs.md](design-programs.md#the-second-tier)). A mapping
-   is installed only within the filled extent, so no program maps a page
-   that no completed read wrote.
-
-A step that fails fails the `mmap`: `ENOMEM` when the session's budget
-cannot cover the range, and the read's error otherwise. A fill that fails
-leaves the filled extent where it was, so the next mapping of the range
-reads it again from the server, and the pages already allocated serve
-that mapping without a second grow, so repeated failures never charge
-more than the largest end asked for. A mapper that has no mapping left
-after the failure ends as at the last write-back below, so repeated
-failures leave nothing.
-
-**Reads, writes and size while mapped.** The mapper serves a read by the
-session's programs from the object for the bytes within the filled
-extent and below the file's size, and from the server for the rest. It
-takes fills, descriptor writes and size changes one at a time, in the
-order they come, each to its end, so none of them meets another half
-done: a fill never copies in bytes that a write acknowledged meanwhile
-made stale. It serves a descriptor write of the session's programs in
-three steps:
-
-1. it puts the write's bytes in its staging object and sends the write to
-   the server through a description open for writing;
-2. once the server answers, it copies into the object, with
-   `erx_mem_copy` from the staging object, only the prefix the server
-   acknowledged, and only the part of it within the filled extent; a
-   write the server refuses changes nothing in the object;
-3. it answers the write with the server's count or error, so a read that
-   follows a write's return sees its bytes.
-
-So the server's data and size follow every write a descriptor makes, no
-descriptor write leaves in the object a byte the server did not take, and
-only stores through mappings wait for a write-back. A size change by the
-session's programs goes to the server first, and once the server has it,
-the mapper zeroes the object, within the filled extent, with
-`erx_mem_copy` from zeros in its staging object, as the change requires:
-
-* a **truncation**, by `ftruncate`, `truncate` or an open with
-  `O_TRUNC`, zeroes the object from the new size to the old, which is
-  what a fill leaves past the file's end, so the filled extent stays;
-* an **extension** by `ftruncate` or `truncate` zeroes it from the old
-  size to the new;
-* an **extending write**, one whose acknowledged bytes end past the old
-  size, zeroes only the hole between the old size and the write's
-  offset, and the write's acknowledged bytes then go in as step 2 says.
-
-So a mapping shows zeros past the end, and an extension never reveals
-stores a program made past the old end, which POSIX never writes to a
-file. An access through a mapping to a page wholly past the file's end
-reads zeros, where Linux raises `SIGBUS`: a documented difference with a
-test.
-
-**Writing back.** The mapper writes the object back:
-
-* at `msync` of any mapping of it, where `MS_SYNC` answers once the
-  write-back and an `fsync` have answered, and
-  `MS_ASYNC` starts the write-back and returns;
-* at every close of a mapping's open, which `liberx` makes at a program's
-  last `munmap` of the file, and its handler at the program's `exec` and
-  at its end, however it ended, before the `munmap` returns or the `exec`
-  proceeds;
-* at the `close` that leaves the session's programs no open of the file,
-  before the `close` returns.
-
-A write-back asks the kernel which pages of the object were stored to
-since the last one, with `erx_mem_dirty`, which reports them in the
-calling thread's UTCB and clears their marks in the same step, so a store
-made after the report marks its page for the next write-back. It asks the
-server for the file's size with `getattr`, copies each reported page that
-lies below that size, trimmed to it, out of the object into its staging
-object with `erx_mem_copy`, and writes it through a description open for
-writing, in writes of at most 64 KiB. So another domain's write survives
-in every page no program of the session stored to, and two sessions that
-map one file each hold their own copy and see each other's stores after
-write-back, page by page: a documented difference with a test. A mapping
-that no program could write leaves no page to report.
-
-The mapper changes the object's bytes only with `erx_mem_copy` from its
-staging object, at a fill, a write and a zeroing, and never through a
-mapping, so no CPU store of the session's own marks a page and
-`erx_mem_dirty` reports only the programs' stores: the file's server
-receives through write-back only the pages the session's programs
-stored.
-
-**A write-back that fails.** A write that fails leaves its pages to be
-written again: the mapper keeps the pages of a failed write-back and
-writes them, with whatever the next report adds, at the next write-back.
-The call that caused it returns the error: `msync` and `close` fail with
-`EIO`, as POSIX lets them, and a last `munmap` fails with `EIO` though the
-mapping is gone, a documented difference with a test, since POSIX's
-`munmap` knows no I/O error. At a program's end or its `exec`, the
-session writes a log line naming the program, the file's path and the
-error, and the program's record in the inspector counts the failed
-write-back ([design-live.md](design-live.md#paths)). No failed write-back
-is silently dropped: each reaches a call's return or the session's log.
-
-**The end.** At the close of the session's last mapping's open, the
-mapper writes back, deletes the object, which removes it from every
-image, and ends; a write-back that fails there loses the
-pages it carried, and the `munmap` and the log say so. The object is the
-session's: charged to the session's budget, held with `DESTROY` and
-`SUPPLY` by the mapper alone, and mapped only into the session's
-programs. A server that
-ends changes nothing in a mapping: the programs keep their bytes, and the
-mapper's write-backs fail with `EIO` until its last, after which those
-pages are lost and reported as above. A session that ends ends its
-programs with it ([design-programs.md](design-programs.md#a-programs-end)),
-and the pages none of its write-backs carried end with it.
-
-**Other domains.** Another domain reads the file as its server has it:
-the session's stores reach it at the session's next write-back, as they
-would reach another machine. An Erlang domain maps nothing shared, since
-OTP's `file` has no mapping interface and erXos adds none, and the
-session's own Erlang processes reach the file as any other domain does.
-Another session's mapping of the file is that session's own copy, filled
-when it mapped and written back page by page; the two agree after both
-have written back and each has mapped afresh, as clients of a network
-file system do.
-
-**Versions.** A write-back is a write, so the server draws the file a new
-version for it like any other ([Identity and
-version](#identity-and-version)), and every other domain's cache follows.
-Inside the session, a file that a program maps for writing changes under
-no request, so the session runs nothing and caches nothing of it by its
-version while its mapper holds a mapping that may write: a `code` map of
-it fails with `ETXTBSY`, and a private mapping of it copies the shared
-object ([design-programs.md](design-programs.md#file-objects)).
+An Erlang domain maps nothing shared, since OTP's `file` has no
+mapping interface and erXos adds none. The program's side of a
+mapping, its `liberx` calls and the handler's `map` request, is in
+[design-programs.md](design-programs.md#shared-libraries-and-mappings-of-files),
+and the trade-off this makes, with the programs it breaks, in
+[design-file-requests.md](design-file-requests.md#mapped-files).
 
 ### Erlang clients: `prim_file` and `erx_file_remote`
 
@@ -3866,9 +3709,9 @@ directory's own path, as FreeBSD's `getcwd` answers it; `posix_spawn` asks the h
 executable through the program's `rx` mount and starts the child
 ([design-programs.md](design-programs.md#what-a-program-can-start));
 `getdents` pages directories with `readdir`, and `telldir` and `seekdir`
-keep and send its offset. `mmap` of a file with `MAP_SHARED` asks the
-handler for a mapping of the session's shared object, and `msync` asks for
-a write-back ([Shared mappings](#shared-mappings)). A thread that sends a
+keep and send its offset. `mmap` of a file asks the handler for the
+file's sealed object, and with `MAP_SHARED` is made only of a file
+that cannot change ([Shared mappings](#shared-mappings)). A thread that sends a
 request waits for its reply in its own slot of the channel
 ([design-programs.md](design-programs.md#the-channel)). Because every
 mount of a program is a fid on a grant, a program has no local file system
@@ -3882,9 +3725,7 @@ the session's connection, so every clunk of the old image's reaches its
 server before any request of the new image's: it closes the program's
 share of every description that no descriptor the new image keeps names,
 a close-on-exec file's among them, releases the program's locks on the
-file of every descriptor the old image drops, as their closes would, and
-tells each mapper that the old image's mappings ended, which writes them
-back.
+file of every descriptor the old image drops, as their closes would.
 
 A program's terminal is `/dev/tty` at the session's export, and its
 standard streams that reach the terminal are opens on it. The export
@@ -4003,12 +3844,9 @@ recovers a value's exact bytes
 * **`liberx`**: the file functions of musl's POSIX layer over requests to
   the program's handler and the program's data area; it holds no
   namespace, no grant and no fid, and serves no files.
-* **The kernel**, for shared mappings: `erx_mem_create` with
-  `ERX_MEM_INHERIT`, `erx_mem_grow`, `erx_mem_copy` and `erx_mem_dirty`
-  on the session's shared objects, where `erx_mem_grow` and
-  `erx_mem_dirty` need `SUPPLY`, which the mapper keeps, and the
-  session's installs into its programs' images
-  ([design-kernel.md](design-kernel.md#virtual-memory)).
+* **The kernel**, for mappings: the session's sealed file objects, their
+  copy-on-write children and the session's installs into its programs'
+  images ([design-kernel.md](design-kernel.md#virtual-memory)).
 
 Interaction with other subsystems:
 
@@ -4016,9 +3854,9 @@ Interaction with other subsystems:
 | --- | --- |
 | Domains | requests are frames on the connection between client and server, to a grant pid the server exported to the client, each to a fresh alias; servers in the system domain stand behind facets ([design-domains.md](design-domains.md#facets)) |
 | System | the domain service builds namespaces and the facets they mount ([design-system.md](design-system.md#creating-a-domain)) |
-| Kernel | a session's shared object for a mapped file is an ordinary shared memory object of the session's budget, which the session grows, fills, maps into its programs' images and writes back from the pages `erx_mem_dirty` reports; its faults resolve from its own pages ([design-kernel.md](design-kernel.md#virtual-memory)) |
+| Kernel | a mapped file is a sealed file object of the session's, or a copy-on-write child of one, mapped into a program's image; its faults resolve from its own pages ([design-kernel.md](design-kernel.md#virtual-memory)) |
 | Runtime | `prim_file` resolves through the namespace with `erx_path`, preloaded Erlang; the release provider stays in the NIF, the EROFS reader, preloaded Erlang, serves EROFS mounts ([design-runtime.md](design-runtime.md#files)), `erx_file_remote`, preloaded Erlang too, is the client of every file server, and each domain runs its own RAM file server for `/tmp` ([design-tmp.md](design-tmp.md)) |
-| Programs | a handler keeps each program's namespace, fids and descriptions, relays its requests and moves bytes through the data area; the session's mappers serve its programs' shared mappings ([design-programs.md](design-programs.md#the-handler)) |
+| Programs | a handler keeps each program's namespace, fids and descriptions, relays its requests and moves bytes through the data area; it gives a program a file's sealed object to map ([design-programs.md](design-programs.md#the-handler)) |
 | Live machine | `/proc` and the session's export are `erx_fs` servers ([design-live.md](design-live.md#the-proc-tree)); the host link's bridge and the host-tree domain carry 9P2000.L to and from the host ([design-live.md](design-live.md#files-between-the-host-and-the-machine)) |
 | Storage | the storage services and the media domain, in Erlang, serve the data partition's files and drives' volumes through `erx_fs`, behind each principal's facet ([design-storage.md](design-storage.md), [design-drives.md](design-drives.md)) |
 
@@ -4071,12 +3909,9 @@ For native programs: an `open` with `O_NOFOLLOW` of a link answers
 `EMLINK`, as FreeBSD's does, where Linux and macOS answer `ELOOP`; one
 with `O_DIRECTORY` of anything but a directory answers `ENOTDIR`, with
 `O_CREAT` and `O_EXCL` too `EINVAL`, and with `O_CREAT` alone it creates
-nothing, as FreeBSD's `vn_open_cred` has them; a
-page of a shared mapping wholly past the file's
-end reads zeros rather than raising `SIGBUS`; the `munmap` whose
-write-back fails returns `EIO`; and two sessions that map one file shared
-each hold their own copy, which meet at the server page by page as each
-writes back ([Shared mappings](#shared-mappings)).
+nothing, as FreeBSD's `vn_open_cred` has them; and `mmap` with
+`MAP_SHARED` of a file that can change answers `ENODEV`
+([Shared mappings](#shared-mappings)).
 
 The protocol is 9P2000.L as specified, so a 9P2000.L client or server
 from elsewhere meets it at an edge unchanged; inside the machine a
@@ -4115,15 +3950,14 @@ that hold them.
 | A server dies, or a grant ends | the client's monitor on the grant, which the connection's end also fires | nothing at the server | the client marks its fids dead | `eio` on every open file of that grant; the mount stays, so a restarted service can be mounted again |
 | A client process ends | the grant's monitor on each fid owner, whose `DOWN` follows every request the owner sent ([Fid owners](#fid-owners)) | nothing | the grant clunks every fid the process owned, which releases their locks and, for an open file, the file's open | nothing |
 | A client domain dies | the connection going down, which ends every export across it and fires the grant's monitor on the client ([design-domains.md](design-domains.md#connections)) | nothing | the grant clunks every fid it holds, which releases their locks | nothing |
-| A program ends | its handler, which owns the port | nothing | the handler unlocks every lock of the program's `ProcId`, closes its share of every description and tells each mapper of a file it mapped | a log line for a failed write-back |
+| A program ends | its handler, which owns the port | nothing | the handler unlocks every lock of the program's `ProcId`, closes its share of every description | nothing |
 | A reply exceeds its request | the generated reply check in `erx_file_remote` or the bridge | nothing | the client discards the reply and counts it | `eio` |
-| A write-back fails | the server's error, at the mapper | the pages it carried, written again at the next write-back; nothing after the last | the mapper | `EIO` from the `msync`, `close` or `munmap` that asked; a log line and a count at a program's end |
 | A session ends with stores not written back | the session's end | nothing of the object | the kernel deletes the object with the session's budget | the stores are lost, as a machine's are when it stops without a sync |
 
 `erx_ns:list/0` and the inspector's `[domains, Id, namespace]` path show a
 domain's table, and a session's `[domains, Id, programs, N, namespace]`
 a program's; each server counts its grants, fids, locks and refused
-requests, each session its mappers and their write-backs, and `erx:trace`
+requests, and `erx:trace`
 can mark a domain's file protocol frames.
 
 ## Security
@@ -4197,9 +4031,7 @@ the programs of one session share the three quarters of each grant's pool
 that the session leaves them, so one program can make its siblings' opens
 on that server fail with `emfile` until the user stops it, as they share
 the session's budget
-([design-programs.md](design-programs.md#security)); and a session's
-write-back of a page overwrites what another domain wrote into that page
-since the session filled it, as a network file system's client does.
+([design-programs.md](design-programs.md#security)).
 
 ## Verification and testing
 
@@ -4296,10 +4128,7 @@ the walk owner's end each placed among those requests, with flushes at
 the full window and a frame on a live alias among them: every request
 the funnel admits is answered once, in the order a serving grant would
 have answered it, and nothing runs before the root is admitted
-([design-startup.md](design-startup.md#tests)). One mapper, its object and
-its server under interleaved stores, reads, writes taken whole, in part
-or not at all, extensions, truncations, failed fills and write-backs, up
-to depth 8, against a flat file (F7).
+([design-startup.md](design-startup.md#tests)).
 
 **Requests behind a failed request.** On a grant whose client holds a
 live fid on a file `f` with data, two exchanges are each sent as one:
@@ -4371,11 +4200,11 @@ request function.
   reply at the edge carry the new version, not the start's.
 * Trees: two facets of one tree, one `rw` and one `rx`, mounted at two
   points of a session, through which a file mapped from both points has
-  one mapper (P14); overlapping grants with different roots, root's
+  one file object; overlapping grants with different roots, root's
   development session holding the `data` facet at `/data` and its
   `home` facet at `/root`, through which `/data/root/notes` and
-  `/root/notes` give one identity, one mapper when mapped shared from
-  both paths, and one file object when run from both; the host link's
+  `/root/notes` give one identity, and one file object when mapped or
+  run from both; the host link's
   bridge, given `data` and `proc`, relaying the host's `attach` of
   `data` to the grant at `/data` when a `packages` grant, which names
   the same tree, lies ahead of it in the table.
@@ -4487,10 +4316,10 @@ request function.
   not a directory, which then serves); an `attach` that answers the
   qid the start admitted (the version case);
 * trees: a facet entry whose tree is its facet's name (the two facets of
-  one tree, which then have two mappers); an `erx_f2fs` whose `root`
+  one tree, which then have two file objects); an `erx_f2fs` whose `root`
   answers the service's name, `home` (the overlapping grants, which then
   give `/data/root/notes` and `/root/notes` two identities and two
-  mappers); a host link bridge that selects a grant by its tree's name
+  file objects); a host link bridge that selects a grant by its tree's name
   (the bridge case, which then relays `data` to the `packages` grant
   ahead of it in the table);
 * programs and displays: the exclusion decided when the program's table
@@ -4539,12 +4368,9 @@ request function.
   after an append; an `lcreate` without the qid comparison; a version
   counter kept in the server's process; a file table keyed without the
   tree; a path table that evicts when full; a grant that ignores
-  `Aname`; a read of a mapped file relayed past the mapper; a filled
-  extent moved before its reads complete; a write copied into the object
-  before the server answers; zeroes written up to an extending write's
-  size; an object deleted before its last write-back; an `erx_mem_dirty`
-  that clears a mark it did not report; a mapper that fills the object
-  through a mapping of its own.
+  `Aname`; a shared mapping refused by `PROT_WRITE` rather than by the
+  entry's provider (F7); a shared mapping's capability made with
+  `WRITE` (F8).
 
 The stream trees that use waiting requests run their own cases over a
 real grant ([design-display.md](design-display.md#verification-and-testing),
@@ -4628,21 +4454,10 @@ is not a persistent term. These
 costs are on the [watch list](todo-performance.md) until `tools/erx
 bench fs` times them.
 
-A shared mapping costs, before it is installed, a read of the range it
-adds to the filled extent, at the speed of a program's sequential read
-above;
-and each write-back costs one `erx_mem_dirty` and a write of each page
-stored to since the last. A fault
-on a shared object costs what a fault on any shared object costs, with no
-other domain involved. A read or a write by the session's programs of a
-mapped file costs one message to the mapper more than one of an unmapped
-file, and the mapper takes fills, descriptor writes and size changes of
-one mapped file one at a time, so such a write waits for the server's
-answer to the write before it and for a fill under way.
-`tools/erx bench mmap` measures the fill, stores and the four write-backs
-on QEMU under HVF for files of 64 KiB to 1 GiB, against reads and writes
-of the same bytes through a descriptor as the baseline, at
-[gate GQ](plan.md#track-q-the-second-tier).
+A mapping of a file costs the fill of its sealed object, a read of the
+file at the speed of a program's sequential read above, once for each
+version of the file the session maps, and a fault on it resolves from
+the object's own pages with no other domain involved.
 
 ## Alternatives considered
 
@@ -4760,24 +4575,16 @@ file, buying coherence across sessions. It costs a kernel pager whose
 fault waits on another domain, so a server can stall a program; a claim
 gate and keys to hand the object to the session; a fault worker, a cache
 budget and mapping quotas at every server; and a version that means
-"mapped for writing". The session's object needs none of these, and the
-coherence it gives up is between sessions, which meet page by page at
-each write-back, as clients of a network file system do.
+"mapped for writing". It is the file-backed object of
+[todo-kernel.md](todo-kernel.md), designed on its own if a program
+needs shared pages of a changing file.
 
-**Refusing a second session's mapping.** A session would hold a mark at
-the server while it maps a file. It loses: the server must keep state no
-9P2000.L operation names, and a domain that holds the mark could keep
-every session from mapping the file.
-
-**An object for each program.** It loses: two programs of one session
-that share a file, a parent and its forked child above all, would not
-see each other's stores, which POSIX promises.
-
-**Write-back of the whole range.** The mapper would write back every
-page the object covers, needing no report from the kernel. It loses: a
-write another domain made anywhere in the range would be overwritten at
-every write-back, and an `msync` would cost the mapping's size, not what
-changed.
+**A session's own copy of each file mapped shared**, filled and written
+back by a mapper process of the session, coherent within the session.
+It needs no pager, but it puts a process, a table of open files and a
+change of owner on the path of every record of a mapped file, and a
+write-back that Fiasco cannot support, for programs the tree does not
+have ([design-file-requests.md](design-file-requests.md#mapped-files)).
 
 **A process for each open file**, shared by every grant that opens it,
 running the file's requests in turn. It loses: every tree that changes
@@ -4823,7 +4630,7 @@ entry"). Naming it in the manifest, one tree name per service served as
 a tree, loses: it is a second source of a name the server's code fixes,
 and nothing at run time would compare the two. Deriving it from the
 facet's name loses: two facets of one tree would give each file two
-identities and two mappers. Keeping a tree in each mount and checking
+identities and two file objects. Keeping a tree in each mount and checking
 it with one `attach` per grant loses: every installation of a re-grant
 would need the check, and `erx_ns`'s one writer would wait on a server.
 
@@ -4859,23 +4666,11 @@ sets, read at every resolution, holds for every order of events
 | A slow callback holds up its grant's other requests | medium | a client reading two files of a slow medium waits for each read in turn; other clients do not | a grant for each client; `tools/erx bench fs`; a tree whose medium work the numbers show to matter hands it to its I/O process as a waiting request, that process its keeper |
 | A tree's `read` or `write` waits for an event inside its callback instead of answering `{wait, ...}` | medium | the grant's other requests, its clunks and its flushes wait for that event, and a stream's reader and writer deadlock | the waiting-request tests of [Verification](#verification-and-testing) for each stream tree; a tree's review checks its callbacks for waits |
 | A keeper answers a flush late | low | the flush, and that fid's clunk, wait as long as the keeper does; the grant's other fids and other grants do not | `erx_fs_waits` answers a request not yet begun `eintr` itself at its flush; a begun request's flush waits only for its effect, which each tree's design bounds; the keeper tests flush begun requests and answer within that bound |
-| A large shared mapping costs a read of its whole range before it is installed | medium | slow `mmap` of large files | gate GQ measures the fill and the write-backs; the corpus's users map small files |
-| Two sessions, or a session and another domain, write one page of a mapped file | low | the later write-back's page wins, as between clients of a network file system | write-back of stored pages alone; record locks for programs that coordinate; a documented difference with a test |
 | A request to a hung server waits until the caller gives up | low | a process or program waits on a live server that never answers | an erXos caller waits, as on a local disk that hangs, and an edge client's interrupt flushes it; the server's end gives `eio`; the inspector shows requests in flight |
 
 Open question for the user:
 
-1. **Growing a shared object.** A mapping that reaches past the session's
-   object, as SQLite's index of its write-ahead log does when it maps its
-   `-shm` file region by region, needs the object to grow without moving
-   the pages other programs map. The design uses `erx_mem_grow` on a
-   shared object, reserved and charged from the object's budget as it
-   grows, which the kernel keeps for that
-   ([design-kernel.md](design-kernel.md#virtual-memory)). The alternative
-   is to refuse such a mapping with `ENOMEM` while the object lives.
-   Recommendation: keep `erx_mem_grow` for shared objects; refusing breaks
-   SQLite's write-ahead log.
-2. **A forked child and its parent's window.** A forked child's table is
+1. **A forked child and its parent's window.** A forked child's table is
    a copy of its parent's, the parent's own `/dev` tree included, so the
    child shares the parent's window and draw connection by path as well
    as through the descriptors it inherited, and a spawned child does the

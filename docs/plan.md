@@ -195,7 +195,7 @@ numbers are names; the table's order is the order.
 | Track P, the rest | a UNIX program recompiled unchanged pipes, polls, spawns children and takes `SIGINT` | in track P's figure | track P's first part; Fiasco's vCPU row | GP |
 | M8 Cooperation earns its place | the ladder from plain threads to full cooperation, measured on seven workloads, with each feature kept or dropped by its numbers | 4,000 lines of C17 and C | G6 | G8 |
 | M10 Users without a container runtime | two users, two domains, one runs out of memory or CPU alone | 4,000 lines of Erlang | M8, M9's kernel part | |
-| Track Q The second tier | toybox's `sh` runs a script with subshells and `less` pages a log in a terminal session, and a dynamically linked program loads a library with `dlopen` | the programs' estimate in [design-programs.md](design-programs.md#performance), and the session's shared mappings, an estimated 3,000 lines of Erlang; the kernel's part is track K's, or on Fiasco the root's pager of track F's F7 | track P; its first consumer on Fiasco with F7; the rest M7, or the course gate GF sets | GQ |
+| Track Q The second tier | toybox's `sh` runs a script with subshells and `less` pages a log in a terminal session, and a dynamically linked program loads a library with `dlopen` | the programs' estimate in [design-programs.md](design-programs.md#performance); the kernel's part is track K's, or on Fiasco the root's pager of track F's F7 | track P; its first consumer on Fiasco with F7; the rest M7, or the course gate GF sets | GQ |
 | M11 Security closure | a release build without the development banner, on erXos's kernel, with an Erlang driver behind an IOMMU window; one flipped byte of an EROFS image reads `eio` | hardening | M10 | |
 | M12 Storage, networking, boards | a Raspberry Pi 4 boots erXos from its SD card, keeps its files through power cuts, and takes a system update whose trial survives a power cut | estimated in the subsystems' design documents | M11 | G12, GN-board |
 | Track D, parts 5 and 9 | a Raspberry Pi 4 kiosk; the web front end on the network | estimated per part before it starts | part 5: part 4 and M12; part 9: part 2, M10, M11 and 1b-G | GD, with part 5 |
@@ -330,9 +330,8 @@ baseline conditions; unknown or unsupported results stay explicit.
 | --- | --- | --- | --- |
 | GP, programs and pipes | track P, in hosted mode first and under HVF on Fiasco before the first part of track P is complete; Fiasco's numbers are provisional, since each object a program's start makes is one request to the backend's root service there | a program's start from the session's `spawn` to its `main` (`tools/erx bench spawn`) against the budget of [design-programs.md](design-programs.md#performance) and against `posix_spawn` on Linux in a guest; a `make`-shaped workload of many short children over pipes with a paused pager, and `tools/erx bench pipe` with one writer and with 256 writers; latency, throughput, memory per program and per pipe, and the session's Erlang work per request | the channel's and the data area's defaults, completion batching in the handler, whether the pipe server keeps one ring per write end ([design-pipes.md](design-pipes.md#the-ring)); whether a program's start needs a cheaper path than one kernel call per object is decided at GK3, on erXos's kernel |
 
-GQ also measures the fill and the write-back cost of the session's shared
-mappings with `tools/erx bench mmap`
-([Track Q](#track-q-the-second-tier)). Tracks P and
+GQ also measures the fill of a mapped file's sealed object with
+`tools/erx bench mmap` ([Track Q](#track-q-the-second-tier)). Tracks P and
 Q record a named application corpus with expected behavior and deliberate
 differences, so compatibility work is driven by programs the system is
 intended to run.
@@ -3260,9 +3259,9 @@ full-screen programs run
 **Demo.** In a terminal session, toybox's `sh` runs a script with
 subshells, command substitution and a pipeline; `less` pages through a
 log, leaving the console as it found it; a
-dynamically linked program loads a library with `dlopen`; two
-programs of one session that map one file `MAP_SHARED` see each other's
-stores at once, and `msync` makes them durable.
+dynamically linked program loads a library with `dlopen`; a program
+maps a file of the release slice `MAP_SHARED` and a `/tmp` file
+`MAP_PRIVATE`.
 
 **Scope.**
 
@@ -3277,10 +3276,9 @@ stores at once, and `msync` makes them durable.
 * shared libraries: `erx_exec` as the dynamic linker, from musl's adapted
   to map file objects, with `dlopen`, `dlsym` and `dlclose`;
 * mappings of files: `MAP_PRIVATE` as copy-on-write children of sealed
-  objects, and `MAP_SHARED` served by a mapper process of the session,
-  one memory object per file its programs map shared, written back at
-  `msync`, at every close of a mapping's open and at the last `close` of
-  the file ([design-files.md](design-files.md#shared-mappings));
+  objects, and `MAP_SHARED` of a file that cannot change as its sealed
+  object, read-only; `MAP_SHARED` of any other file answers `ENODEV`
+  ([design-files.md](design-files.md#shared-mappings));
 * pseudo-terminals that a program holds, over the session's line
   discipline, process groups and sessions, and `SIGWINCH`
   ([design-programs.md](design-programs.md#the-terminal));
@@ -3299,21 +3297,11 @@ its parent's `exec`, and an `exec` leaves no fid of its close-on-exec
 files open at any server; an `exec` that races a sibling's end, a pipe
 peer's close and signals delivers every report to the image it was made
 for, and abandons no closed wait; no program maps code it can write, a
-library with text relocations being refused; the programs of one session
-that map one file, or read and write it through descriptors, see one
-another's stores at once, every descriptor read, write and size change of
-the mapped file going through the mapper's object; two sessions that map
-one file each hold their own copy and see each other's stores only after
-write-back, page by page, a documented difference with a test; stores
-reach the file at `msync` (where `MS_ASYNC` starts the write-back and
-returns), at every close of a mapping's open and at the last `close` of
-the file, each point with a test that reads the file through another
-domain after it; an access through a mapping to a page
-wholly past the file's end reads zeros, where Linux raises `SIGBUS`, a
-documented difference with a test; a storage service killed under a
-shared mapping leaves `msync` and the last `close` failing with `EIO`,
-and the last `munmap` returns `EIO` on a failed write-back though the
-mapping is gone; `less` draws on a pseudo-terminal, and the
+library with text relocations being refused; `MAP_SHARED` of a `/tmp`
+file answers `ENODEV` whatever its protection, a shared mapping of a
+file of the release slice reads its bytes and cannot be made writable,
+and a store through a private mapping leaves its file unchanged, each a
+documented difference or a POSIX case with a test; `less` draws on a pseudo-terminal, and the
 shell's prompt works when it ends or stops.
 
 **Gate GQ.** Measures `fork` of 10, 100 and 1,000 MiB of committed memory
@@ -3321,18 +3309,12 @@ under HVF against `fork` on Linux in a guest (`tools/erx bench fork`), and
 the start of a dynamically linked program against a static one. Decides
 whether `fork` grows a copy-on-write path over the kernel's copy-on-write
 children, the optimisation the eager copy does without.
-It also measures the session's shared mappings with
-`tools/erx bench mmap`, for files of 64 KiB to 1 GiB: the fill, a read of
-the mapped range before it is installed, and the write-back,
-`erx_mem_dirty` and the page writes, at `msync`, at the last `munmap` and
-at the last `close`, each against reads and writes of the same bytes
-through a descriptor, and, on CPUs with hardware dirty-bit management,
-the fold of the hardware's dirty bits into the object's stored marks
-(`erx_vm_fold`) at `munmap` and at `exec` over large shared mappings
-([design-kernel.md](design-kernel.md#virtual-memory)). Record charge
-failures and the peak memory of the session's objects, not just touched
-pages. These measurements decide whether the fill and the write-back
-points of the shared mappings meet the named application corpus.
+It also measures the fill of a mapped file's sealed object with
+`tools/erx bench mmap`, for files of 64 KiB to 1 GiB, against reads of
+the same bytes through a descriptor. Record charge failures and the peak
+memory of the session's objects, not just touched pages. These
+measurements decide whether the fill of mapped files meets the named
+application corpus.
 
 ## Track B: Bluetooth
 
@@ -3886,7 +3868,7 @@ their numbers.
 | GD | track D's part 5, on its panel, once part 7 has run the Erlang renderer | the Erlang renderer's frame time on a 240 by 240 panel against LVGL's on the same panel; the parity test through both; part 7's Erlang renderer may record a QEMU frame time as a preview before the panel exists, deciding nothing | whether LVGL leaves the panels |
 | G8 | M8 | E-S1 (the ladder C0 to C2), E-S3 to E-S9 | default cooperation features; time slice, grace and period; capacity rules; the shared services' sizing rule and whether a service needs a child group per client class |
 | G9 | M9: recorded in 1b-E, decided at its kernel part | interrupt-to-handler latency per device class (`tools/erx bench irq`), ring throughput against sDDF's figures, `tools/erx bench blk`, the network driver's packet rate, MSIs under HVF; Fiasco's numbers recorded with Fiasco named | at the kernel part only: completion batching per device class; each row of the driver table, which alone admits a native shim; no row from Fiasco's numbers |
-| GQ | track Q | `fork` of 10, 100 and 1,000 MiB against Linux in a guest; a dynamically linked program's start against a static one's; the fill and the write-back cost of the session's shared mappings, files of 64 KiB to 1 GiB, with `tools/erx bench mmap`, against descriptor reads and writes; on CPUs with hardware dirty-bit management, the fold of dirty bits into the object's stored marks at `munmap` and `exec` over large shared mappings, with `tools/erx bench mmap` | whether `fork` grows a copy-on-write path; whether the shared mappings' fill and write-back points meet the corpus |
+| GQ | track Q | `fork` of 10, 100 and 1,000 MiB against Linux in a guest; a dynamically linked program's start against a static one's; the fill of a mapped file's sealed object, files of 64 KiB to 1 GiB, with `tools/erx bench mmap`, against descriptor reads of the same bytes | whether `fork` grows a copy-on-write path; whether the fill of mapped files meets the corpus |
 | G12 | M12 | throughput and commit latency on the Pi 4's SD card, against G6's on QEMU; boot time to the shell and to the first pet on both boards; the trial path's timings; slot images' sizes | the default trial deadline; the watchdog's boot deadline per board; whether images need compression |
 | GN-QEMU | 1b-G, on Fiasco | the packet-path prototype's UDP echo and TCP bulk transfer on QEMU under HVF, against a Linux peer and line rate, recorded with Fiasco named | nothing; it records the baseline GK3 repeats on erXos's kernel |
 | GR | 1b-I, before the first board boot | the boot probe on the Pi 4 under Fiasco; the board is a 4 GB Pi 4 and the board pass is manual | the RAM the Pi 4's platform record names |

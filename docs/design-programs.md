@@ -87,7 +87,7 @@ composes them:
   ([design-domains.md](design-domains.md#connections));
 * the file protocol, 9P2000.L, whose `walk`, `lopen`, `read` and
   `write` serve every file a program reaches through its handler,
-  and the session's objects for shared mappings
+  and the sealed objects of the files it maps
   ([design-files.md](design-files.md#the-file-protocol),
   [design-files.md](design-files.md#shared-mappings));
 * the inspector ([design-live.md](design-live.md#inspection)) and the
@@ -147,9 +147,8 @@ Non-functional requirements:
   declared: a startup message of at most 192 KiB, 16 requests in flight to
   its handler and one notice for each pipe end it was given and each gone
   writer it was told of, the frames its handler owes it, which merge, its
-  principal's `programs` and `children` quotas and the session's mapping
-  quota for shared mappings of files, which `erx_policy` sets, and the
-  file protocol's bounds at the servers.
+  principal's `programs` and `children` quotas and the file protocol's
+  bounds at the servers.
 * **Fidelity.** musl's `libc-test` and the Open POSIX Test Suite are the
   oracles, and every difference from POSIX is documented with a test
   ([Compatibility and migration](#compatibility-and-migration)).
@@ -204,7 +203,7 @@ handed it, reached through the session.
 | --- | --- | --- | --- |
 | **P1.** A program reaches only what its starter held and handed it | a program's table lives in its handler, which builds it from its starter's table alone: its namespace is entries on the providers of the starter's, rooted at or below them, with the starter's rights there or fewer, resolved at every request with no facet of the `windows` interface, which the system domain sets with each facet, its opens name open-file descriptions that the starter's opens name, its rights beyond files are a subset of the starter's, and its pipe ends are ends the session's pipe server made for it; the program holds no pid, no grant and no capability but those its session installed into its table; the one IPC gate it holds is its image's file gate, on which it can only call and whose message carries words and no item, so no capability reaches it at a rendezvous; every request it makes is served against that table, a file record by the session's file core, which hands it on to no one but the file's owner ([design-file-requests.md](design-file-requests.md#security)), and every other request by its handler; it has no connection to any other domain, so nothing it sends reaches one ([The handler](#the-handler)) | a request field that a handler trusts to name authority; a capability installed into a program by anyone but its session; a program with a connection of its own | the narrowed-program tests; a program that names its handler's or another session's process in a request, which gains nothing; the pipe server's model ([design-pipes.md](design-pipes.md#invariants)) |
 | **P2.** A started command holds exactly the capabilities its starter handed it, and starting anything needs the right to start commands | a handler builds a child's table from its starter's table and the request alone: the child's namespace is the starter's, its rights beyond files the starter's, each descriptor an end or an open made for the child, and the right to start commands is the starter's own; the handler refuses every spawn of a starter without that right; an Erlang command started by a program runs in a command domain the system domain builds with the same table, its grants cloned from entries resolved through `erx_facets:program_table/1`, so it holds no facet of the `windows` interface, and the session's domain runs only commands with the session's own authority | a handler that adds a capability the request did not name; an Erlang command run in the session's domain for a program; a starter setting a right it lacks | a narrowed program's own spawn request, which fails with `EPERM`; `xargs ps` with and without the `inspect` right, which lists processes or fails with `no_facet`; a command domain whose capabilities are exactly the program's; a program whose table holds a display facet at `/mnt/w`, whose command domain finds nothing there |
-| **P3.** No process of the session waits on a program | the port driver's write into a program's lane never blocks: a frame that finds no room is **owed**, kept by the handler and written when the program frees room; the handler never waits on a request's work, keeping a request pending while it serves the next frame; and every other process of the session that answers a program, the pipe server and the terminal relay among them, hands its replies and reports to the program's handler ([The handler](#the-handler), [The channel](#the-channel)) | a blocking write into a lane; a handler that waits for a filler, a mapper or the pipe server before taking its program's next request; a session process that writes a program's lane itself | the test of a program that stops draining its channel while its children end and a pipe gains a writer, while the relay, the shell and the program's siblings stay responsive; a spawn whose executable's file object is slow to fill while the starter's `SIGINT` still arrives |
+| **P3.** No process of the session waits on a program | the port driver's write into a program's lane never blocks: a frame that finds no room is **owed**, kept by the handler and written when the program frees room; the handler never waits on a request's work, keeping a request pending while it serves the next frame; and every other process of the session that answers a program, the pipe server and the terminal relay among them, hands its replies and reports to the program's handler ([The handler](#the-handler), [The channel](#the-channel)) | a blocking write into a lane; a handler that waits for a filler or the pipe server before taking its program's next request; a session process that writes a program's lane itself | the test of a program that stops draining its channel while its children end and a pipe gains a writer, while the relay, the shell and the program's siblings stay responsive; a spawn whose executable's file object is slow to fill while the starter's `SIGINT` still arrives |
 | **P4.** A program hands no pipe end on: what another program receives is an end the session made for it | every end is made and installed by the session's pipe server, for one holder, and no copy it installs carries `DUP` or `GIVE`; a spawn, a fork and a passed descriptor name the end, and the pipe server makes an end of the same kind for the receiver ([design-pipes.md](design-pipes.md#invariants), PI1) | a copy of a lane or a doorbell with `DUP` or `GIVE`; a path that installs the starter's own end into another program | PI1's tests; domain tests that a spawn, a fork and a passed descriptor each leave the starter's end in its table and give the receiver an end of its own, and that a refused spawn leaves every pipe with the ends it had |
 | **P5.** A signal handler never runs while its thread is inside `liberx` | every exported function of `liberx`'s program layer raises the thread's depth through one entry macro, and handlers run only at depth zero, which `liberx` lowers to only at an open wait or its outermost exit, where it holds no lock and no structure is half-updated; every other wait is closed and keeps the depth above zero, a wait is closed unless its call declares it open, and a wait declared open is closed while its thread holds an obligation, so the only locks held across a wait, a pipe's reader lock in a redemption and `fork`'s kept locks, are held across closed ones ([Signals in liberx](#signals-in-liberx)) | an exported function without the macro; a handler run at a depth above zero; a lock of `liberx` held across an open wait | the build check on the entry macro; `erx_sig_step`'s exhaustive model, with open and closed waits; the debug build's assertion that an open wait holds no lock of `liberx` |
 | **P6.** No signal is lost between a check and a sleep | every wait of `liberx` sleeps on the thread's wake word with the value it read before its check, and every raiser bumps the word before it wakes the thread; an upcall's return re-enables events and takes any event that arrived meanwhile in one kernel call ([design-kernel.md](design-kernel.md#vcpu-upcalls)) | a wait that sleeps on another word, or a raiser that wakes before it bumps; a return from the entry that re-enables events in a separate step | `erx_sig_step` with an upcall between every check and sleep, and with an event left pending across a call; `sigsuspend` with a signal already pending |
@@ -215,7 +214,7 @@ handed it, reached through the session.
 | **P11.** A frame or a capability reaches only the image it was made for | each image has a channel of its own, whose lanes no other image maps; the handler serves one image at a time, from its startup message until its `{exec_commit}`; and every install into a program goes through the session's own capability to one image's space, which refuses an image that has stopped (`ERX_EDEAD`), so nothing meant for the old image lands in the new one ([Exec](#exec)) | a channel shared by two images; an install that names a program rather than an image; a handler that sends during the switch | the exploration of the handler and the pipe server over an `exec` whose let-go overlaps pipe reports and installs, with the property that no capability is installed into a table other than the one its report names; a domain test in which a reader execs while a sibling forks a writer of its pipe |
 | **P12.** A closed wait is never abandoned | handlers, `siglongjmp` and `exec`'s parking act only at depth zero, and a closed wait keeps the depth above zero. A wait is closed unless its call declares it open, so a forgotten case delays a signal instead of abandoning what only its thread can finish, and a closed wait for a reply of the program protocol has no deadline, since the handler answers every request. A thread's closed region is the span in which its entry in the operation table holds an obligation, which the one function that makes each kind of obligation records through `erx_op_hold`, a request in flight by the channel's send whatever it asks, so no list of calls decides it; `exec` waits until no entry holds one, refuses a worker's first one at `erx_op_hold`, where the worker lets go of what it holds and waits, and parks the rest where they are, so a call that sits in an open wait never delays it, and no closed wait depends on another worker of the program ([Signals in liberx](#signals-in-liberx), [Exec](#exec)) | a wait declared open that holds a lock, a claimed record, a deposit not yet published or kept locks; an obligation made without `erx_op_hold`; a closed wait outside a closed region; an `exec` that parks a worker inside a closed region; a closed wait that depends on another worker; a deadline on a request of the program protocol | `erx_sig_step`'s model with closed waits and regions; the debug build's assertion that every closed wait is inside a region; a signal, and `alarm` with `siglongjmp`, during a redemption and during a deposit; an `exec` while other workers are inside a redemption, a deposit, `posix_spawn` and `fork`, each of which completes before the old image lets go; an `exec` while another worker waits in `recvmsg` on an empty stream whose writer lives and writes nothing, which the quiesce parks at once |
 | **P13.** A program takes each report once, and no report is lost to an `exec` | the channel delivers the handler's frames in order and without loss, so no report is ever sent twice. The event executor copies each frame's record out of the inbound lane into private memory as its bytes arrive, advancing the read position behind what it has copied, and applies the frame from that copy only once the record's last byte is read; so a frame is either taken, applied and in the state the old image hands over, or not fully taken. At the switch the handler writes into the new image's lane, after its startup message, which carries every child's latest state, every signal report the old image had not fully taken: first those the port driver hands back from the old lane, whole or read in part, then those the handler still owed ([The channel](#the-channel), [Exec](#exec)) | a frame applied before its last byte is read; a switch that drops a signal report the old image had read in part, left unread or was still owed; a report sent to two images | the exploration of the handler and `liberx` over an `exec` racing signals, stops, continues and exits, with the properties that each report is taken at most once and every signal reported is either taken or dropped by a later report; an `exec` whose old image is signalled after its capture while a sibling signals the new image, which takes both; an `exec` whose old image has read part of a signal report's record when it captures, and one whose handler owes a signal report at the switch, after each of which the new image takes the signal once |
-| **P14.** Within a session a file mapped shared has one copy, and its server receives through write-back only the pages the session's programs stored | the session's file table holds at most one mapper for each file, keyed by the server's domain, the tree and the qid path, and the mapper one object, which every shared mapping of the file in the session maps; while the mapper lives, the handlers send every descriptor read, write and size change of the file to it, and it serves them from the object, copying into it only what the server acknowledged of each write; the mapper fills a page, and moves its filled extent past it, before any mapping covers it, so a fault on the object is resolved from it and waits on no other domain, and it changes the object's bytes only with `erx_mem_copy` from a staging object, at a fill, a write and a zeroing, never through a mapping, so no CPU store of the session marks a page; and it writes back only the pages the kernel reports stored to since it last asked, with those whose write failed ([Shared libraries and mappings of files](#shared-libraries-and-mappings-of-files), [design-files.md](design-files.md#shared-mappings), F7) | a mapper started per request or per program; an object per mapping; a descriptor read or write relayed to the server past the mapper; a mapping installed before its pages are filled; a fill, a write or a zeroing made by CPU stores; a write-back of a page no program stored to | two programs and a forked child that map one file, each of which sees the others' stores at once, with a seeded command server that starts a mapper per request, which the test catches; a program that reads through a descriptor what another stored through a mapping, and a mapping that shows at once what a descriptor wrote, with a seeded handler that relays descriptor requests to the server, which the test catches; a write from outside the session to a page no program stored to, which a later write-back leaves intact, with a seeded mapper that writes back every page and one that fills by CPU stores, each of which the test catches |
+| **P14.** A shared mapping of a file never shows a copy of a file that can change | the handler gives a `MAP_SHARED` mapping only a file whose entry's own provider is a local provider, the release slice or an EROFS image, and maps its sealed data object read-only; of any other file it answers `ENODEV`, by the provider and never by the open's mode or the mapping's protection; the mapping's capability carries `READ` and `MAP` alone ([Shared libraries and mappings of files](#shared-libraries-and-mappings-of-files), [design-files.md](design-files.md#shared-mappings), F7, F8) | a shared mapping of a file of `/tmp` or of a server's tree; the refusal keyed on `PROT_WRITE`; a shared mapping's capability with `WRITE` | a program that maps a `/tmp` file opened `O_RDWR` shared, with `PROT_READ` alone and with `PROT_WRITE`, and gets `ENODEV` both times, and maps a release-slice file shared, reads its bytes and gets `EACCES` from `mprotect` with `PROT_WRITE`; a seeded refusal keyed on `PROT_WRITE` and a seeded capability with `WRITE`, each of which the test catches |
 
 ## Data model
 
@@ -437,8 +436,7 @@ The message is `{erx_start, 1, Start}`. Its frame profile,
   each in ns, an interval of 0 for an alarm that does not repeat
   ([Exec](#exec));
 * after a `fork` only: `cloexec`, the descriptors from 0 to 1023 with
-  `FD_CLOEXEC`, and
-  `mapped`, the shared mappings of files ([Fork](#fork)).
+  `FD_CLOEXEC` ([Fork](#fork)).
 
 A signal is named by its protocol name, `sig` and its name in the signal
 table, such as `sigint` ([Signal numbers](#signal-numbers)), and an open is an entry, from 0 to
@@ -525,12 +523,7 @@ end's private write position, which no peer can write
 pending signals; and the alarm's next deadline and interval, which POSIX
 keeps across `exec`. `cloexec`, in a fork message alone, names the
 descriptors that carry `FD_CLOEXEC`, since a forked child inherits each
-descriptor with its flag. `mapped`, in a fork message alone, names each
-file the parent maps shared, by the value of the session's object for it,
-which the child's copy keeps, and the child's own **mapping open**, which
-holds the child's share in that object and which the child closes at its
-own last `munmap` ([Shared libraries and mappings of
-files](#shared-libraries-and-mappings-of-files)). Each list is bounded by
+descriptor with its flag. Each list is bounded by
 the table it comes from, and the whole message by the 192 KiB below.
 
 The bounds: `argv` and `env` together at most 128 KiB, the `ARG_MAX` that
@@ -582,7 +575,7 @@ state, and a channel made for an image dies with it:
 | the process id, the parent and the job, as the command server's reservation gave them ([The command server](#the-command-server)), and the current image's command and arguments | the space and its threads |
 | the anchor, the budget, the group and the current image's space and channel | its mappings of the channel and of its pipe ends |
 | the namespace: each mount point's provider and root, narrowed from the starter's, and its rights | the arguments, the environment, the working directory and the file mode creation mask |
-| the open table: each open's kind and the open-file description it names, mapping opens among them | the descriptor table: which numbers name which opens and ends, each write end's private position, `FD_CLOEXEC` and `O_NONBLOCK` |
+| the open table: each open's kind and the open-file description it names | the descriptor table: which numbers name which opens and ends, each write end's private position, `FD_CLOEXEC` and `O_NONBLOCK` |
 | the rights beyond files, and the right to start commands | masks, dispositions, pending sets, handlers and the alarm |
 | the children, each with its latest state, its count of state changes, and whether the program's `wait` has taken that state | the child table that `wait` reads |
 | the pipe ends the program holds, as the pipe server records them | the requests it has in flight |
@@ -679,7 +672,7 @@ program's own table. It does six things:
   through the handler, which asks the port driver to install capabilities
   of the session's table into the image it serves, by the session's own
   capability to that image's space: pipe ends and their doorbells, file
-  objects, the objects of shared mappings. A pipe end arrives from the
+  objects. A pipe end arrives from the
   pipe server as a hand-off, which the port driver takes by its number,
   installing its copies and binding the end's doorbell to the program's
   group ([design-pipes.md](design-pipes.md#hand-offs)). An install names one image and
@@ -690,7 +683,7 @@ program's own table. It does six things:
   signals, each written into the inbound lane by the port driver on the
   handler's behalf, owed when the lane is full (P3). Every other process
   of the session that has something for the program, the pipe server, the
-  terminal relay, a filler or a mapper, hands it to the handler.
+  terminal relay or a filler, hands it to the handler.
 * **It ends the program.** On the end record of the image it asks the
   port driver to stop the anchor, which ends the program's tree, closes
   every open at its server, ends the command domain, and reports the end
@@ -944,7 +937,7 @@ sent again. A request on a slot that already holds one ends the program
 | `local` | an operation the session answers from its own tables, which reaches no server but by a `walk` or a `getattr`: `{local, seek, Open, Offset, Whence}` and `{local, setfl, Open, Flags}` on an open's description, and `{local, chdir, Path}` | `{ok, Value}`; `{error, Errno}` |
 | `tty` | a terminal's `ioctl` for a `tty` open (`tcgetattr`, `tcsetattr`, `tcgetpgrp`, `tcsetpgrp`, the window size), which the handler takes to the session's terminal relay, the owner of every terminal of the session, never through the file protocol; a `tcsetattr` from a thread that ignores or blocks `SIGTTOU` is marked so ([The terminal](#the-terminal)) | the relay's answer, `{background, Orphaned}` among them, from which `liberx` decides as [The terminal](#the-terminal) says; `{error, enotty}` for any other open |
 | `watch` | ask for one `{ready, Open, Events}` report once a terminal or a socket is ready for `Events`, a terminal's read naming its count: the session's terminal relay answers for a terminal, and the socket's open-file description, over the socket protocol of [design-network-stack.md](design-network-stack.md#the-interface-towards-posix-programs), for a socket; a file is always ready, and the file protocol carries no watch ([The terminal](#the-terminal)) | `ok` at once, the report later; `{error, ebadf}` at once, and no report, for the watch of a read on a terminal while the handler's open of it is write-only |
-| `map` | give the requester an object of a file: for code or data, the file's sealed file object, opened for reading by path, and for code only through a grant of the program's that carries `rx` ([File objects](#file-objects)); for a shared mapping, the session's object for the program's `Open` of a file, covering at least the bytes asked ([Shared libraries and mappings of files](#shared-libraries-and-mappings-of-files)) | the object's capability in the requester's table; for code also the file's exact length, the most of the object a plan of it reads; for a shared mapping also the mapping open that holds the requester's share; `{error, Errno}` |
+| `map` | give the requester an object of a file: for code or data, the file's sealed file object, opened for reading by path, and for code only through a grant of the program's that carries `rx` ([File objects](#file-objects)); a shared mapping is a data map of a file that cannot change, and of any other file answers `ENODEV` ([Shared libraries and mappings of files](#shared-libraries-and-mappings-of-files)) | the object's capability in the requester's table; for code also the file's exact length, the most of the object a plan of it reads; `{error, Errno}` |
 | `fork` | the second tier's `fork`: names what the child receives, planned as for a spawn, every descriptor without a `dup`, and the flags of `cloexec` ([Fork](#fork)) | `{ok, Pid}`; `{error, Errno}` |
 | `exec` | the second tier's `exec`, first step, sent once the program's other threads are parked: build the requester's next image from a file object of code that `liberx` obtained with `map` and checked, or from a command of `/bin`, with what the next image keeps that the parking froze ([Exec](#exec)) | `ok` once the next image is built, past which `exec` never returns; `{error, e2big}` past the message's bound; `{error, Errno}`; each error with the old image whole |
 | `exec_commit` | the second tier's `exec`, last step, sent only after `ok` to `exec`: what the old image captured in one step ([Exec](#exec)); the handler makes the reaps it names, as `waited` makes one, and builds the next image's startup message from the rest, `exec`'s start and its record | none: the old image ends, and the new one finds its startup message in its lane |
@@ -1179,10 +1172,10 @@ The description's close, at its last open's `clunk`, is one exchange
 of its fids' clunks, whose answer the program's `close` returns.
 
 9P2000.L walks only from an unopened fid, so every further fid on the
-file, for a re-open with other flags or for a mapping open, clones the
+file, for a re-open with other flags, clones the
 unopened fid with a `walk` of no names and opens the clone with `lopen`.
 A description that kept only its opened fid answers each such re-open,
-an `F_SETFL` of `O_APPEND` or a mapping open among them, with `ESTALE`,
+an `F_SETFL` of `O_APPEND` among them, with `ESTALE`,
 the handler's own error, until it closes.
 
 A description lives in the session, not at the server, where POSIX puts
@@ -1228,11 +1221,7 @@ A server's reply that names more bytes than the request asked for is never
 copied: the generated reply check of `erx_file_remote`, the client the
 handler speaks through, fails it with `eio`, and `liberx` copies no more
 than the count it asked for, whatever count the handler answers
-([design-files.md](design-files.md#bounds)). While the session maps the
-file shared, the handler sends the read or write, at the same offset, to
-the file's mapper instead, which serves it from the session's object
-([Shared libraries and mappings of
-files](#shared-libraries-and-mappings-of-files)). The data area is a
+([design-files.md](design-files.md#bounds)). The data area is a
 memory object the session creates from its own budget, since it maps the
 area too, and maps read-write into the image; it holds `slots` slots of
 64 KiB, the protocol's largest payload, 4 by default and set by the
@@ -1512,13 +1501,6 @@ a later `map` makes a new object and programs that mapped the old one keep
 the bytes they mapped, as `MAP_PRIVATE` allows. A program never holds
 `SUPPLY`, so it never writes a byte of a file object.
 
-A file that the session maps shared for writing changes under no request
-until a write-back, so no version names its bytes while its mapper holds
-a mapping that may write. Meanwhile the handler answers a `code` map of
-it with `ETXTBSY`, and a `data` map with a data object the file's mapper
-fills from the session's shared object, not from the server
-([design-files.md](design-files.md#shared-mappings)).
-
 ## Algorithms and behavior
 
 ### The parties
@@ -1581,10 +1563,8 @@ server's end ends the session's domain. A domain that does not run
 `erx_session`, the system domain among them, has no command server and
 starts no program: `erx_prog_handler:start/1` there fails with `ENOTSUP`.
 
-**What it keeps.** The process table, beside the code objects with their holds and the
-file table it keeps for file objects and shared mappings ([File
-objects](#file-objects), [Shared libraries and mappings of
-files](#shared-libraries-and-mappings-of-files)):
+**What it keeps.** The process table, beside the code objects with their
+holds and their table ([File objects](#file-objects)):
 
 * the next process id, from 2;
 * a row for each process the table names, while the session process
@@ -2198,10 +2178,7 @@ so a fault kind added to the ABI file without one fails the generator. On
 the image's end the program's handler: has the port driver stop the anchor
 with the same status, which stops every space below it, the program's
 children and their trees, those not yet started included, and its own
-sub-spaces (K27); hands each of the program's mapping opens to its file's
-mapper, which writes back what the session's programs stored and closes
-it ([Shared libraries and mappings of
-files](#shared-libraries-and-mappings-of-files)); sends, on each file the
+sub-spaces (K27); sends, on each file the
 program locked, an unlock of the whole file for the program's `ProcId`,
 so its record locks end with it even when a sibling keeps the
 description they were taken through
@@ -3119,8 +3096,8 @@ The second tier adds what programs that cannot be changed expect of a
 UNIX: `fork`, the `exec` family, shared libraries and mappings of files,
 and the terminals of [The terminal](#the-terminal). It rests on the
 kernel's sealed objects, copy-on-write children and copies of spaces
-([design-kernel.md](design-kernel.md#copy-on-write-children-and-copies-of-spaces))
-and on the session's mappers, and keeps every invariant of the first: a
+([design-kernel.md](design-kernel.md#copy-on-write-children-and-copies-of-spaces)),
+and keeps every invariant of the first: a
 forked child is a program like any other, bound by its quotas, its
 parent's tree and its handler, and no program executes code it can write
 (P10).
@@ -3178,9 +3155,7 @@ is recorded and decided as at any other time.
    commands, the `children` and `programs` quotas, a process id in the
    parent's job, the child's handler, a copy of the parent's table
    ([design-files.md](design-files.md#narrowing-for-a-program)), and an open of the child's own naming the open-file
-   description of each of the parent's opens, and a mapping open of the
-   child's own for each of the parent's, walked and opened afresh, which
-   the handler hands to the file's mapper; so parent and child share each
+   description of each of the parent's opens; so parent and child share each
    description, as POSIX's `fork` does, and a `close` in one never closes
    a file of the other's
    ([design-files.md](design-files.md#narrowing-for-a-program)), and an
@@ -3208,8 +3183,8 @@ is recorded and decided as at any other time.
    ([design-kernel.md](design-kernel.md#copy-on-write-children-and-copies-of-spaces)).
    The kernel's copy table decides what crosses: the child's private
    memory is a copy of its own, the code and libraries the parent mapped
-   stay mapped and executable, a shared mapping of a file stays shared,
-   since the session creates its object with `ERX_MEM_INHERIT`,
+   stay mapped and executable, a mapping of a file's sealed object
+   stays mapped, since the object is immutable,
    and no capability without `DUP` crosses, so the child holds no signal
    IRQ object, budget, space, thread, group, sub-space, channel object or
    pipe capability of its parent's, and none of its mappings of the
@@ -3219,9 +3194,7 @@ is recorded and decided as at any other time.
 4. **Complete.** After the copy, which needs the child's image empty, the
    port driver fills the image with what a creation installs after the
    copy: the channel, the data area, the budget, the group, the child's
-   pipe ends and its opens' values, a capability to each shared object of
-   a file the parent maps, with the rights of the child's own mapping
-   open, and the first thread, stopped, at
+   pipe ends and its opens' values, and the first thread, stopped, at
    `liberx`'s fork entry with the address of the saved registers; a
    failure of any of them undoes the child. The outcomes:
    * success: the session's job table adds the child to its parent's job,
@@ -3229,8 +3202,7 @@ is recorded and decided as at any other time.
      handler writes the child's **fork message** into its lane, a startup
      message that names its process id, its parent, its data area and, for
      each descriptor, the values of its own end or open, marks each
-     descriptor that has `FD_CLOEXEC`, and names each shared mapping of a
-     file by its object's value and the child's own mapping open; it then
+     descriptor that has `FD_CLOEXEC`; it then
      has the port driver start the child's first thread, and answers the
      parent with the child's process id;
    * `ERX_ENOMEM`, a session or a child budget that cannot cover the copy
@@ -3271,9 +3243,8 @@ is recorded and decided as at any other time.
 Memory a program mapped `MAP_SHARED` and anonymous is a shared memory
 object in the second tier, which `liberx` creates with `ERX_MEM_INHERIT`,
 so the copy maps it into the child at the same address, and parent and
-child share it as POSIX requires, as they share a `MAP_SHARED` mapping of
-a file, whose object the session creates with the same flag; either lives
-while parent or child maps or holds it. No other
+child share it as POSIX requires; it lives while parent or child maps
+or holds it. No other
 shared memory crosses a `fork`, since nothing else is created to be
 inherited. Only the calling thread continues in the child, as POSIX
 prescribes. `liberx`'s own state reaches the child whole, kept under its
@@ -3347,9 +3318,7 @@ exit record, moves the handler from the old image to the new one:
    driver then builds the next image under the anchor, with a channel of
    its own and its first thread stopped, and the handler releases those
    locks and closes the opens of the descriptors the old image does not
-   keep, its close-on-exec files, the mapping opens of its shared
-   mappings, which end with the image and whose files' mappers write back
-   what was stored, and the opens of requests parked workers have in
+   keep, its close-on-exec files and the opens of requests parked workers have in
    flight among them, so close-on-exec holds at the servers too, and
    nothing the old image opened outlives it unseen. A refusal unparks the
    workers and fails `exec` with `E2BIG`, `ENOENT`, `EACCES`, `ENOEXEC`,
@@ -3478,10 +3447,8 @@ deferred is the copying, one page at the first touch of each
 ([design-kernel.md](design-kernel.md#copy-on-write-children-and-copies-of-spaces)).
 A copy-on-write child's parent is always
 immutable, so a private mapping shows the file as it was when its object
-was filled, from the server or, while the session maps the file shared for
-writing, from the session's shared object ([File objects](#file-objects)),
-and never later writes to the file, through a descriptor or a `MAP_SHARED`
-mapping, which POSIX leaves unspecified and Linux shows until a page is
+was filled ([File objects](#file-objects)), and never later writes to
+the file, which POSIX leaves unspecified and Linux shows until a page is
 written: a documented difference with a test. A data object is charged to
 the program that asked for it and given to it alone, so one program's
 private mappings never deny its siblings theirs. `PROT_EXEC` in `mmap` or
@@ -3490,169 +3457,20 @@ confirms that `liberx`'s one function that maps code is referenced only
 from `erx_exec`, and a program that maps code by other means still maps
 only objects it cannot write (P10).
 
-**Shared mappings of files.** `mmap` of a file with `MAP_SHARED` maps the
-session's one object for that file: a session
-serves its programs' shared mappings, under the contract of
-[design-files.md](design-files.md#shared-mappings), which this section
-follows from the program's side. The object belongs to the file's
-**mapper**, a process of the session that the command server starts at
-the session's first shared mapping of the file and keeps in the session's
-file table under the file's identity without its version: the server's
-domain, the tree and the qid path ([File objects](#file-objects)). So a
-file has one mapper and one object in the session however many programs
-map it, through whatever mounts or paths (P14). The mapper holds the
-object with every right, `SUPPLY` among them, which growing the object
-and reading its store marks need, and never gives `SUPPLY` to a program.
-It alone fills, grows and writes back the object, and it takes fills,
-descriptor writes and size changes one at a time, so those steps never
-race one another, and neither a handler nor the command server waits on
-a file server. While it lives, the handlers send it every read, write and
-size change of the file by the session's programs, and it serves them
-from the object, as **What a shared mapping sees** below says. A program
-maps a file in four steps:
-
-1. **Check.** `liberx` checks the descriptor as POSIX requires: a file
-   open for reading, and for `PROT_WRITE` open for reading and writing, or
-   `mmap` fails with `EACCES`; a descriptor of another kind fails with
-   `ENODEV`. A program that already holds the session's object for the
-   file in that mode, covering the mapping's end, maps it at once.
-2. **Open.** Otherwise `liberx` sends its handler
-   `{map, Open, {shared, End}}`, naming the descriptor's open and the
-   mapping's end. The handler makes the program a **mapping open**, an
-   open of its table that no descriptor names, on a fresh fid walked from
-   the unopened fid of the descriptor's open-file description and opened
-   with `lopen` in that description's access mode, so it lives on after
-   the descriptor's `close`; the mapping open keeps both its fids and
-   clunks both when it closes. The handler hands the mapping open and
-   `End` to the file's mapper and keeps the request pending (P3).
-3. **Fill.** At the session's first mapping of the file, the mapper
-   creates the object from the session's budget, within the session's
-   **mapping quota**, which `erx_policy` sets, 64 MiB by default, with
-   `ERX_MEM_INHERIT`, so a `fork`'s copy keeps it shared, and with `End`
-   rounded up to a page as its size. It fills the part below the file's
-   size with reads through the mapping open's opened fid, at explicit
-   offsets and at the protocol's 64 KiB a read, copying each reply into a
-   staging object of its own and from there into the object with
-   `erx_mem_copy`; what lies past the file's size stays zero. No CPU store
-   of the session touches the object, so the kernel's report of stored
-   pages names only the programs' stores. The mapper keeps the object's
-   **allocated extent**, what creating and growing it gave, apart from
-   its **filled extent**, the pages a completed fill wrote, as
-   [design-files.md](design-files.md#shared-mappings) defines them. A
-   later mapping whose end passes the filled extent grows the object with
-   `erx_mem_grow` when it also passes the allocated extent, and fills the
-   pages past the filled extent the same way; the filled extent moves
-   only when every read of the fill has completed, and no mapping is
-   installed past it. Each fill reads through the opened fid of the
-   mapping open it is for, so no program maps bytes its own open could not
-   read.
-4. **Install.** The mapper hands the handler a capability to the object
-   with `READ` and `MAP`, and `WRITE` only when the mapping open allows
-   writing, and no other right, never `DUP` or `SUPPLY`, so a mapping's
-   ceiling is what the program's description allows and `mprotect` moves
-   beneath it.
-   The handler installs it into the program's image and answers
-   `{ok, Cap, Open}`; `liberx` maps it and keeps the capability and the
-   mapping open for the object and the mode. A step that fails fails
-   `mmap` with its error: `EACCES`, `ENOMEM` beyond the mapping quota or
-   the session's budget, or `EIO`.
-
-**A failed `mmap` leaves nothing.** The mapper closes the mapping open
-when a step of its own fails; pages it failed to fill stay past the
-filled extent, covered by no mapping, and the next mapping of them reads
-them again from the server without a second grow. An `mmap` that fails
-after the handler answered, at its own `erx_vm_map`, closes the
-capability and the mapping open. So repeated failures spend no open and
-no more of the quota than the largest end asked for, and a mapper left
-with no mapping ends and deletes its object.
-
-**Faults.** Every page of the object is reserved and charged when the
-object is created or grown, and filled before any mapping covers it, so a
-fault on a shared mapping is the faulting program's alone and the kernel
-resolves it from the object, as it resolves a fault on any memory the
-session gave the program; no fault waits on another domain. The part of a
-mapping past the file's end reads as zeros.
-
-**Write-back.** The kernel records which pages of a memory object are
-stored to, and the mapper writes back only those, with ordinary writes
-through a mapping open that allows writing: it takes from the kernel,
-with `erx_mem_dirty`, the pages stored to since it last asked, which marks
-them clean, adds them to its own set of pages to write, and writes each
-run of that set, copied out of the object into its staging object with
-`erx_mem_copy` and cut at the file's size as the server reports it then. A
-page no program of the session stored to is never written, so a write
-made to it from elsewhere survives; a store made while its page is
-written back marks the page again for the next write-back; and a write
-that fails leaves its pages in the set. The mapper writes back:
-
-* at `msync`: with `MS_SYNC`, which `liberx` sends as `fsync` on the
-  mapping open and which the mapper answers once its writes and the
-  file's `fsync` at the server are done, or with `EIO` when one of them
-  failed; with `MS_ASYNC`, which the mapper answers once it has started
-  the write-back; `MS_INVALIDATE` alone returns at once, since the object
-  is the session's one copy;
-* at every close of a mapping open: a program's last `munmap` of the
-  file, at which `liberx` closes it; its `exec`, which closes it with
-  every other open that no kept descriptor names, since the new image
-  maps nothing of the old one's ([Exec](#exec)); and its end, at which its
-  handler hands the mapper each of its mapping opens ([A program's
-  end](#a-programs-end));
-* at the `close` that leaves the session's programs no open of the file,
-  before the `close` returns.
-
-A `fork` gives the child a mapping open of its own, walked and opened
-afresh from the unopened fid of the parent's, which the child closes at
-its own last `munmap` ([Fork](#fork)). At the close of the last mapping
-open the mapper writes back, deletes the object, of which it holds the
-only `DESTROY`, and exits. Only a capability with `WRITE` stores, and the
-mapper gives one only with a mapping open that allows writing, whose close
-writes back; so a stored page has a writable open to reach the file
-through until the last such open closes; a page whose write fails at that
-close stays in the set until a later writable mapping open writes it, or
-goes with the object. A program that closes its mapping open and keeps
-storing harms only those stores, which a later write-back carries or the
-object's deletion drops, after which its mapping faults with `SIGBUS`.
-
-**What a shared mapping sees.** The session's programs see one another's
-stores at once, since they share one object. Their reads and writes of
-the file through descriptors agree with their mappings once each call
-returns, since the mapper serves those from the object too: it sends a
-descriptor write to the server first and, after the reply, copies into
-the object with `erx_mem_copy` from its staging object only the prefix
-the server acknowledged, so a write the server refuses changes nothing,
-the server's data and size follow every descriptor write, and only
-stores through mappings wait for a write-back
-([design-files.md](design-files.md#shared-mappings)). A size change goes
-to the server first, and the mapper then zeroes the object, again with
-`erx_mem_copy`, as the change requires: a truncation from the new size to
-the old, an extension from the old size to the new, and an extending
-write only in the hole between the old size and its offset, before its
-acknowledged bytes go in. So a mapping shows zeros past the end and an
-extension never reveals stores a program made past the old end. The
-mapper never changes the object
-through a mapping, so `erx_mem_dirty` reports only the programs' stores. A
-change to the file from outside the session reaches the file at its
-server and not the object, so a shared mapping sees it only once every
-program of the session has let go of the file and it is mapped again;
-POSIX leaves the synchronization of a mapping with other access to its
-file to the application. A reader elsewhere sees the session's stores
-after a write-back, as a reader on another machine would, and so does
-another session that maps the file shared: it holds a copy of its own,
-and the two sessions see each other's stores only after a write-back,
-page by page, as two machines that share a network file system do. The
-program pays nothing for the object, which the session's budget pays for
-within the mapping quota; a session that ends before its programs' ends
-are handled, a crash included, ends the object with its budget and loses
-the stores not yet written back. Documented differences, each with a
-test: a change made outside the session is not seen by the session's
-shared mappings of the file until they are made again; two sessions that
-map one file shared see each other's stores only after a write-back, page
-by page; a store past the file's end never reaches the file, where Linux
-delivers `SIGBUS` for a page wholly past it; a mapping whose server ends
-keeps its bytes, its write-backs fail and `msync`, `close` and a last
-`munmap` fail with `EIO`, and the stores not yet written are lost when
-the last program lets go; and `mmap` beyond the session's mapping quota
-fails with `ENOMEM`.
+**Shared mappings of files.** `mmap` of a file with `MAP_SHARED` is made
+only of a file that cannot change, a file whose entry's own provider is
+a local provider, the release slice or an EROFS image: it maps the
+file's sealed data object read-only, as a read-only private mapping
+does. `MAP_SHARED` of any other file, one
+of `/tmp` or of a server's tree, fails with `ENODEV`, whatever protection
+it asks for and whatever rights the program's grant carries, since the
+file can change through another open and its sealed object would be a
+copy where POSIX promises the file. A shared mapping's capability
+carries `READ` and `MAP` alone, so `mprotect` to `PROT_WRITE` on it fails
+with `EACCES`, and `msync` on it has nothing to write and returns 0. The
+contract, and the trade-off with the programs it breaks, are
+[design-files.md](design-files.md#shared-mappings) and
+[design-file-requests.md](design-file-requests.md#mapped-files).
 
 **The right to make code.** None of this lets a program make code: it maps
 code only from objects it cannot write, it is given a code object only
@@ -3915,12 +3733,10 @@ define it.
   zeros; how the Fiasco kernel, which has no copy-on-write children, does
   without them is in its scope table
   ([design-kernel.md](design-kernel.md#the-current-implementation-the-modified-fiasco)).
-  A `MAP_SHARED` mapping of a file is the second tier's: it maps the
-  session's one object for the file, which agrees with every other shared
-  mapping of the file in the session and with the session's descriptor
-  reads and writes of it, and reaches the file at its server at `msync`
-  and as programs let go of it ([Shared libraries and mappings
-  of files](#shared-libraries-and-mappings-of-files)), and it fails with
+  A `MAP_SHARED` mapping of a file is the second tier's: it is made
+  only of a file that cannot change, and of any other file fails with
+  `ENODEV` ([Shared libraries and mappings
+  of files](#shared-libraries-and-mappings-of-files)); it fails with
   `ENOTSUP` in the first. `PROT_EXEC` in `mmap` or `mprotect` fails with
   `ENOTSUP`: only the loader maps code (P10).
 * **Users and files.** `getuid`, `getgid` and their relatives return the
@@ -3965,12 +3781,8 @@ define it.
 * **The kernel**: memory objects and IRQ objects as doorbells, from which
   the session builds each program's channel and pipes
   ([design-pipes.md](design-pipes.md)); vCPU upcalls, which only workers
-  take (K20); sealed objects for the code and files programs map, and for
-  shared mappings of files shared objects with `ERX_MEM_INHERIT`, their
-  growth with `erx_mem_grow` and the report of their stored pages with
-  `erx_mem_dirty`, both under `SUPPLY`, which the mapper keeps, and their
-  filling and write-back with `erx_mem_copy`; copy-on-write children for
-  their data; a threadless anchor beside each program's image, copies of
+  take (K20); sealed objects for the code and files programs map, and
+  copy-on-write children for their data; a threadless anchor beside each program's image, copies of
   spaces for `fork`, fresh images for `exec`, and pauses for `fork` and
   job control (K8, K22, K23, K27, K30); sub-spaces, which the session
   creates as a domain allowed `SPACES`
@@ -3995,9 +3807,7 @@ define it.
   each grant a program receives and an `lopen` for reading, behind the
   handler's image check, for code; the session's open-file descriptions,
   which send every read and write with an explicit offset; the data area
-  the handler copies through; and
-  the reads and writes by which the session's mappers fill and write back
-  the objects of shared mappings
+  the handler copies through
   ([design-files.md](design-files.md#native-clients-liberxs-file-client),
   [design-files.md](design-files.md#shared-mappings)).
 * **The command shell**: spawns, jobs, the terminal relay, `/dev/tty`,
@@ -4045,15 +3855,12 @@ test:
 | one `sendmsg` passes at most 16 descriptors, more failing with `EINVAL`; a write end holds at most 16 passed descriptors not yet received, more failing with `ETOOMANYREFS` | a control record holds 16 tickets, and each write end's share of its pipe's deposits bounds what one sender makes the session hold ([Passing descriptors](#passing-descriptors)) |
 | a pipe has at most 64 read ends at once, and a spawn or a `fork` that would make a 65th fails with `EMFILE` | a pipe's wake mask has one bit per read end ([design-pipes.md](design-pipes.md#the-ring)) |
 | programs nest at most about 60 deep, and a spawn or a `fork` deeper fails with `EAGAIN` | each program's anchor lies below its starter's, and the kernel bounds a tree of spaces at 64 levels ([design-kernel.md](design-kernel.md#creating-spaces)) |
-| a shared mapping of a file shows at once the stores of its session's programs and their writes through descriptors. It shows a change made outside the session only once every program of the session has let go of the file and it is mapped again. A store reaches the file at its server at `msync`, which `MS_ASYNC` starts and `MS_SYNC` waits for. A store also reaches the server at every close of a mapping's open, by `munmap`, `exec` or the program's end, and at the `close` that leaves the session's programs no open of the file | the session serves its programs' shared mappings, and their descriptor reads and writes of a mapped file, from one object per file, filled and written back with ordinary reads and writes ([design-files.md](design-files.md#shared-mappings)). POSIX leaves the synchronization of a mapping with access from elsewhere to the application ([Shared libraries and mappings of files](#shared-libraries-and-mappings-of-files)) |
-| two sessions that map one file shared each hold a copy of their own, and see each other's stores only after a write-back, page by page, as two machines sharing a network file system do; `mmap` with `MAP_SHARED` fails with `ENOMEM` beyond the session's mapping quota | a mapping coherent across sessions would need one object for the file at its server, which the design does not take ([Alternatives considered](#alternatives-considered)); the session's objects are charged to its own budget |
-| a page of a shared mapping wholly past the file's end reads as zeros and its stores never reach the file, where Linux delivers `SIGBUS` | the object covers every mapping, and a write-back stops at the file's size as the server reports it |
-| a shared mapping whose file's server ends keeps its bytes, and its `msync` fails with `EIO`; a session that ends before its programs' ends are handled, a crash included, loses the stores not yet written back | the object is the session's and ends with the session's budget, and only a write-back reaches the file |
+| `mmap` with `MAP_SHARED` of a file of `/tmp` or of a server's tree fails with `ENODEV`, whatever its protection, where POSIX maps the file; a shared mapping of a file of the release slice or an EROFS image is made, read-only | every mapping of a file is of its sealed object, so a shared one is made only where that object is the file, and no session process stands between a mapped file and its owner ([design-file-requests.md](design-file-requests.md#mapped-files)) |
 | running or mapping a file that changes twice while its file object is filled fails with `ETXTBSY` | a file object holds one version of a file ([File objects](#file-objects)) |
 | no `SIGHUP` at the end of a session | a program ends with its session (P9) |
 | no `sigaltstack`, no `RUSAGE_CHILDREN` | no stack switching; no usage reports from children |
 | `PROT_EXEC` in `mmap` and `mprotect` fails with `ENOTSUP`, and a shared library with text relocations is refused | only the loader maps code, and code is never writable (P10) |
-| in the first tier, `MAP_SHARED` mappings of files fail with `ENOTSUP` | they need the session's mappers and the kernel's report of stored pages, the second tier's |
+| in the first tier, `MAP_SHARED` mappings of files fail with `ENOTSUP` | a mapping of a file is the second tier's |
 | a shared anonymous `mmap` (`MAP_SHARED\|MAP_ANON`) is charged whole at the call, `PROT_NONE` included, and fails there with `ENOMEM`, where QNX reserves it and charges at the `mprotect`; a private anonymous `PROT_NONE` mapping is free until it is given access, as on QNX | a shared memory object's pages are charged to its budget at its creation, so that the forked children and the mappings that share it never fault for lack of memory (K6) and no mapping's commit can be refused by another's; a test maps a shared anonymous `PROT_NONE` range larger than the pool and expects `ENOMEM`, and the same range private and expects success |
 
 ## Failure handling, diagnostics and debuggability
@@ -4066,7 +3873,7 @@ test:
 | A program's `mprotect` that gives reserved memory access cannot be charged, or meets a hole | the kernel, at the commit the part makes, before anything of that part changes; at the hole | the parts of the range before the refusal, given access and charged, as POSIX allows of a failed `mprotect` | nothing: a part is charged whole or not at all, and the program keeps what it was given | `mprotect` returns -1 with `ENOMEM`, and `malloc` returns `NULL` |
 | A program writes a frame outside the protocol's grammar, a request on a busy slot and a notice that is not due among them | the handler's decoder; the port driver's count of the program's credit | nothing | the port driver or the handler ends the program as a fault ends it | its parent sees `SIGSYS`; the shell prints the frame's offset |
 | A frame from the handler is outside the grammar, which only a bug in the session can produce | `liberx`'s decoder | nothing | the program ends | status 127, a line on its standard error |
-| A shared mapping fails after its mapping open is made: the server's refusal, the mapping quota, a fill, the install or `erx_vm_map` | the mapper, the handler or `liberx` | the mapping open, until it closes | the mapper closes the mapping open on a failure of its own; `liberx` closes what arrived and the mapping open on a failure after the handler answered | `mmap` fails with its error; no open or quota remains |
+| A shared mapping of a file that can change | the handler, from the entry's provider | nothing | nothing | `mmap` fails with `ENODEV` |
 | `erx_exec` cannot load an executable: a plan `erx_elf_plan` refuses, a memory call that fails part way, a library that cannot be found or mapped | `erx_exec` | nothing of the executable: its one failure route releases what the load had made | the program ends | status 127, the reason on its standard error |
 | A file object cannot be made: a file without `rx` for code, a read that fails or times out, a file that keeps changing, the session's `code_objects_max` or the budget charged | the filler or the command server | nothing: a code object is dropped when its fill's hold, or the start's, ends with nothing holding it ([File objects](#file-objects), "Holds and drops"), and a data object is freed when its last capability closes | the command server ends the fill's or the start's hold and closes its capability | `EACCES`, `EIO`, `ETXTBSY` or `ENOMEM` from `posix_spawn`, `dlopen`, `mmap` or `exec` |
 | A command domain's Erlang command needs a facet the program did not hand it | the command, from its context | nothing | the run ends; the command domain serves the program's other runs | the command fails with `no_facet`, its status the program's wait status |
@@ -4076,9 +3883,6 @@ test:
 | A program stops taking its frames | the port driver's `busy` | the frames it is owed, bounded by its state ([The channel](#the-channel)), and its own requests unanswered | nothing: the handler owes them until the program reads, serves the program's siblings meanwhile, and the user may kill the job | nothing, unless the program is the foreground job, which the user ends with `Ctrl-C` or `kill` |
 | A pipe's last reader or writer goes | the session's pipe server, from the holder's `{closed}` notice or the pipe NIF's word, once a program's anchor is released, that the holder is gone | the bytes in the lanes, for a reader | the pipe server, which frees a gone writer's lane once every reader has drained it | the reader gets end of file after the bytes; the writer `EPIPE` and `SIGPIPE` ([design-pipes.md](design-pipes.md#failure-handling-diagnostics-and-debuggability)) |
 | A file server dies with requests in flight | the handler, from its connection to the server going down | the program's opens on it, dead | the handler, which answers each request in flight and reports `{server_gone, Open}` | `EIO` from those requests and from every later use of those descriptors |
-| A write-back of a shared mapping fails: the medium refuses a write or the file's server ends | the mapper, from the write's error | the stored pages, in the object and in the mapper's set of pages to write | the mapper, which writes them at the next write-back; the object's deletion at the last close drops them | the `msync`, `close` or last `munmap` that asked fails with `EIO`, and a program's end or `exec` leaves a log line; the mappings keep their bytes |
-| Two sessions map one file shared | nothing: no server state records a mapping, as the file protocol is 9P2000.L | a copy of the file in each session's object | each session's mapper writes back only the pages its own programs stored | each session sees the other's stores only after the other's write-back and its own next mapping of the file, page by page; a page both stored to holds the bytes of the last write-back |
-| A file's mapper crashes | the command server, which monitors each mapper | the object, while programs map it; the stores not yet written back | the command server marks the file's entry failed until every mapping open of the old mapper has closed, so the session never holds two objects for one file (P14) and no descriptor request goes past a mapper to the server (F7), and the object goes with its last capability; a mapping of the file meanwhile, and a read, write or size change of it through a descriptor, fails with `EIO` | `msync` and the closes of the old mapper's mapping opens fail with `EIO`; the stores not yet written back are lost |
 | A pseudo-terminal's master closes | the session | the slave's opens, at end of file | the line discipline | `SIGHUP` to the terminal's session leader and foreground group |
 | A signal arrives while a thread is inside `liberx` | the depth counter | the signal pending | `liberx`, at the thread's next open wait or the outermost exit of its call | the handler runs there at depth zero; a wait without a request in flight returns or restarts by the table of [Signals in liberx](#signals-in-liberx), and a request in flight completes |
 | The command server crashes | the session's supervisor, for which it is a significant child | nothing of the session | the session's domain ends, and every program with it (P9) | the session ends with a report on the console, and the principal logs in again |
@@ -4086,8 +3890,7 @@ test:
 
 **Diagnostics.** The inspector shows each program under its session as a
 port, with its name, process id, command, parent, job, rights and state,
-each session's file objects with their keys and sizes, and its mappers
-with their files, object sizes, mapping opens and pages still to write; a
+each session's file objects with their keys and sizes; a
 fault record
 stays with the program's record until the shell has printed it, and the
 shell prints it. `liberx` counts the frames it dropped for their grammar,
@@ -4111,7 +3914,6 @@ UNIX process trusts its kernel. What crosses the boundaries:
 | a program's file requests | the program, relayed by its handler | the handler against the program's table, then the file protocol's grammar and bounds at each server, which roots and rights every grant ([design-files.md](design-files.md#the-file-protocol)) |
 | pipe bytes and lanes | whoever holds the pipe's other ends | every field of a ring's header and of a reader page copied once and checked before use, and a reader maps every ring read-only; the bytes are data, copied into the caller's buffer ([design-pipes.md](design-pipes.md#security)) |
 | the data area's bytes | the program, for a write; the server's reply, for a read | the generated reply check of `erx_file_remote` fails a reply that names more bytes than its request asked for with `eio`, and `liberx` copies no more than the count it asked for ([design-files.md](design-files.md#bounds)); the handler copies only within the slot the request names, checked against the area's size, and the bytes are data at both ends ([Descriptors and files](#descriptors-and-files)) |
-| a shared mapping's bytes and its requests | the file's server, read through the mapping open's own fid; the programs that map the object, for its stores; the program, for `End` | the mapper copies a reply, checked against the count it asked for, only within the object's size, takes `End` as a checked byte count within the mapping quota, and treats the stored pages as data, written only through a mapping open that allows writing ([Shared libraries and mappings of files](#shared-libraries-and-mappings-of-files)) |
 | a program's `termios`, in a `{tty, Open, Request}` | the program | `erx_tty:set/2`, which checks it whole, with a fuzz target ([design-live.md](design-live.md#the-tty)); a program's output is data, which the tty does not interpret |
 
 **Authority.** A program holds its channel, its pipe ends, its data area
@@ -4136,12 +3938,7 @@ sequence, a fake prompt included, as on UNIX and over `ssh`
 servers: a few hostile programs of one session can fill a connection's
 lane with requests and delay their siblings' requests there, within what
 each program's handler relays for it, until the user stops their job
-([design-domains.md](design-domains.md#flow-control)). The programs of a
-session that map one file writable share one copy of it: a program that
-closes its mapping open and keeps storing still stores into the object,
-and its stores reach the file through another program's writable mapping
-open of that file, if one remains, until it ends; it could write that
-file anyway, since its own open allowed writing.
+([design-domains.md](design-domains.md#flow-control)).
 
 ## Verification and testing
 
@@ -4257,13 +4054,9 @@ runs the suites' `fork`, `exec`, `dlopen` and terminal cases.
     a create, whose re-open names another file instead of failing with
     `ESTALE`; a `liberx` whose send records no obligation, so an `exec`
     overtakes a waiting write;
-  * shared mappings: a file table keyed by path, or without the tree; a
-    handler that relays descriptor reads and writes past the mapper; a
-    mapper that skips the write-back at a close, fills through its own
-    mapping, moves its filled extent before its reads complete, copies a
-    write into the object before the reply, or zeroes up to a new size
-    after a write; a handler that fills a private mapping's data object
-    from the server;
+  * shared mappings: a handler that keys the refusal on `PROT_WRITE`
+    rather than on the entry's provider; a shared mapping's capability
+    made with `WRITE`;
   * memory: a `liberx` that commits at `mmap` whatever the protection; an
     `erx_space_protect` that skips the charge; a pool chain that leaves
     `carved` out;
@@ -4379,15 +4172,9 @@ costs its file object's first filling once per session, and then a mapping;
 its data costs the mapping's size at the `mmap`, charged and backed up
 front, and a page copy at the first touch of each page, read or write
 ([design-kernel.md](design-kernel.md#copy-on-write-children-and-copies-of-spaces)).
-A shared mapping of a file
-costs the filling of its range once per session, at the file object's
-rate above, and each write-back an `erx_mem_dirty` call and one write for
-each run of stored pages, so a program that stores to a few pages of a
-large file writes back only those; gate GQ measures write-back with
-`tools/erx bench mmap` ([plan.md](plan.md#decision-gates)). While a file
-is mapped shared, each descriptor read or write of it by the session's
-programs costs one message to its mapper more than one of an unmapped
-file.
+A shared mapping of a file that cannot change is its file object and
+costs what a read-only private mapping does; a descriptor read or write
+of a file costs the same whether or not the file is mapped.
 
 **Experiment E-P1, the cost of a program.** Hypothesis: the smallest
 program, one of toybox's applets from the boot image, costs at most 512
@@ -4731,32 +4518,21 @@ server stalls its clients' threads; a claim gate per session at each
 server, through which the session takes the object's capability with a
 key;
 and objects charged to the server's cache budget, which every client
-shares. erXos does not take it: the session
-serves its programs' shared mappings, every fault resolves from an
-object or ends the thread, and the price is coherence that stops at the
-session's edge, a documented difference with a test
+shares. erXos does not take it: a file is mapped shared only when it
+cannot change, every fault resolves from a sealed object or ends the
+thread, and the price is `ENODEV` for a shared mapping of any other
+file, a documented difference with a test
 ([Shared libraries and mappings of
-files](#shared-libraries-and-mappings-of-files)).
+files](#shared-libraries-and-mappings-of-files)). It is the file-backed
+object of [todo-kernel.md](todo-kernel.md), designed on its own if a
+program needs shared pages of a changing file.
 
-**An object for each program.** Each program's shared mappings of a file
-would map an object of its own, filled and written back for that program.
-It loses: two programs of one session that map a file shared, which POSIX
-requires to see each other's stores, would not, and every program would
-fill and hold its own copy. One object per file in the session is the
-smallest unit at which POSIX's sharing holds.
-
-**Descriptor reads and writes straight to the server while a file is
-mapped.** The session's descriptor reads and writes of a file it maps
-shared would go to the server past the mapper, saving one message each,
-and a shared mapping would see a descriptor's write only once every
-program had let go of the file and mapped it again. It loses: a program
-that mixes `write` and `mmap` on one file, as databases do, would read
-stale bytes through its own mapping, and a write-back would overwrite a
-descriptor's write to a page a program had also stored to. Sending them
-through the mapper, which writes each write to the object and to the
-server in the same turn, keeps descriptors and mappings in the session in
-agreement for a lookup in the session's file table and one message to the
-mapper ([design-files.md](design-files.md#shared-mappings)).
+**A session's object for each file mapped shared**, filled and written
+back by a mapper process of the session, coherent within the session.
+It loses: it puts a process, a table of open files and a change of owner
+on the path of every descriptor read and write of a mapped file, and a
+write-back that Fiasco cannot support, for programs the tree does not
+have ([design-file-requests.md](design-file-requests.md#mapped-files)).
 
 **Linux binary compatibility and a Linux virtual machine.** Rejected by the
 user. Neither is designed, and nothing in erXos leaves room for them.
@@ -4797,8 +4573,7 @@ third ([design-files.md](design-files.md#performance)).
 | `system`, `popen` and Erlang commands started by programs are slow, a command domain's start each first time | medium | a program that runs many commands is slow at its first | the command domain is kept for the program's image, so a second command costs a frame; a small release for the command image; `tools/erx bench system` |
 | `fork` of a large program is slow, a copy of all its memory | medium | `fork` followed by `exec` wastes the copy | `posix_spawn` stays the fast path; `tools/erx bench fork`; the copy-on-write `fork` option |
 | A session's code objects hold much of its budget | low | the session runs out of memory sooner | `code_objects_max` and an eighth of the budget bound the table; eviction keeps live objects alive in their programs only, and a failed fill or start holds nothing; data objects are the program's own and end with it |
-| Write-back of shared mappings costs more than programs expect | medium | a program that maps a large file and stores widely pays a write for each run of stored pages at every `msync` and every letting-go, and an `mmap` pays up front the filling of the object from the file's start to the mapping's end, a high offset included | only stored pages are written, from the kernel's report; gate GQ measures fill and write-back with `tools/erx bench mmap` ([plan.md](plan.md#decision-gates)); filling on first touch would need a pager, which the design rejects ([Alternatives considered](#alternatives-considered)) |
-| Ported programs rely on writes from outside their session showing in a shared mapping at once, as Linux's page cache gives | low | such a program reads stale bytes through its mapping until every program of its session has let go of the file | the documented difference and its test; programs that share a mapped file run in one session, where descriptors and mappings agree at once ([Alternatives considered](#alternatives-considered)) |
+| Ported programs map a changing file shared, as SQLite with `mmap_size` set, LMDB and Berkeley DB do | medium | `mmap` fails with `ENODEV`, and a program that does not fall back to `read` and `write` fails | a program that needs it brings the file-backed object of [todo-kernel.md](todo-kernel.md) forward as a design of its own; the programs' corpus is searched for `MAP_SHARED` when each is ported |
 | A static position-independent link through the task script that the planner refuses: a probe link, with `liberx` and musl built `-fPIE`, a `main` that returns 0 and the script naming the six dynamic sections, linked with LLD 23.1.3 and gave the shape above, the listed tags but `DT_FLAGS`, every relocation relative, `PT_DYNAMIC` at the start of the writable load, and an empty `PT_DYNAMIC` in the fixed link; no planner ran over it and nothing booted it | medium | a package's program fails the planner or the boot image's fixed programs fail the Fiasco backend's `erx_image_map` | `erx_elf_plan`'s host build over the SDK fixture's link, and the QEMU fixture's run, before the SDK's link lands |
 | Open second-tier question: `exec`'s step 1 has `liberx` check the file with `erx_elf_plan` in the program's own layer ([Exec](#exec)), but the `elf-reader-callers` chokepoint admits only `erx_exec`'s load and its pure core, the Fiasco backend's `erx_image_map`, the host planner, the fuzz target and the loader's host driver (`tools/lib/erx/chokepoint_rules/exec.rb:20-33`), and its seed is a call from `liberx/program` | certain once `exec` is built | the check fails the build, or the rule gains a site in the program layer and stops being one funnel | recommended: step 1 calls the pure planner of `liberx/exec/load_plan.c`, the funnel's own file, so the rule's sites stay as they are and `exec` and the loader refuse a file by one decision; the alternative, leaving the check to the next image's loader, loses `ENOEXEC` with the old image whole, which POSIX's `exec` requires |
 | Open second-tier question: shared libraries and dynamic executables need `DT_NEEDED`, a `DT_JMPREL` table of symbol relocations and `RELRO` ([Shared libraries and mappings of files](#shared-libraries-and-mappings-of-files)), which the first tier's closed list of tags and its one relative relocation type refuse | certain once shared libraries are built | no library loads | recommended: one planner with one closed list per kind of file in `abi/formats/elf64.txt`, the static executable's list unchanged and a library's list naming exactly what musl's dynamic linker reads, chosen by the file's kind and never widened for a static executable |
@@ -4817,9 +4592,8 @@ shared libraries are static first and dynamic after, to at least QNX's
 level; full-screen programs on terminals are planned; the kernel gains
 Zircon's idea of copy-on-write as a kind of memory object; a file's
 offset lives in its open-file description, shared by every program the
-description is passed to; a session serves its programs' shared mappings
-of a file from one object of its own, filled and written back with
-ordinary reads and writes; and a program ends with
+description is passed to; a file is mapped shared only when it cannot
+change; and a program ends with
 the program or session that started it, like a job tree, while a
 long-running service starts under a supervisor, never by detaching, so
 nothing is orphaned; and erXos's musl uses FreeBSD's signal numbers, the

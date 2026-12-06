@@ -583,10 +583,9 @@ until that share needs the room, and a stream of data never pushes out
 a directory. Without it every read call was a device read, a third of
 a 4 KiB read's time on a virtual disk
 ([design-file-requests.md](../design-file-requests.md#what-a-server-keeps)).
-A page a program maps shared is
-then held twice, in the session's object and in the server's cache,
-until a mapping can be of the file's own pages: the session's file
-objects keep code and shared mappings
+A page a program maps is then held twice, in the session's file object
+and in the server's cache, until a mapping can be of the file's own
+pages: the session's file objects keep code and mapped files
 ([design-programs.md, File objects](../design-programs.md#file-objects)),
 and a file-backed memory object with pages the kernel may drop is
 planned for files larger than memory.

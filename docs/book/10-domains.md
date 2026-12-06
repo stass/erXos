@@ -13,7 +13,8 @@
 > creator at boot; `gen_server` and `gen_statem` servers that take calls
 > from other domains directly; a decoder in the system domain that
 > creates no atom from another domain's frame; a domain's facets
-> delivered before its applications start.
+> delivered before its applications start; record lanes between
+> runtimes' file cores.
 
 **Background needed.** [Chapter 1](01-operating-systems.md) for
 address spaces and shared memory; [chapter 2](02-microkernels.md) for
@@ -159,7 +160,11 @@ How do two domains exchange frames without a kernel call per frame,
 and without either being able to corrupt the other's memory? Through a
 **connection**: two one-way **lanes** in memory both domains map, each
 page with exactly one writer, and a doorbell for each direction. A
-connection is all two domains share
+connection to a file server the domain holds a grant at also has two
+**record lanes**, on which the two runtimes' file cores exchange file
+records and replies without an Erlang process carrying them
+([design-domains.md, Record lanes](../design-domains.md#record-lanes)).
+A connection is all two domains share
 ([design-domains.md, Connections](../design-domains.md#connections)).
 
 ### 10.2.1 A lane

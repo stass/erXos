@@ -2684,10 +2684,10 @@ which the handler fills and drains with `erx_program:data_write/3` and
 mapping, which the driver takes only within
 the slot it names and the program's `slots`
 ([design-programs.md](design-programs.md#descriptors-and-files)). A
-program's shared mapping of a file is the session's memory object for
-that file, which the handler fills with ordinary reads, installs into the
-program's table with `install/2` for the program to map, and writes back
-with ordinary writes ([design-files.md](design-files.md#shared-mappings)).
+program's mapping of a file is the file's sealed object, which the
+session fills with ordinary reads and installs into the program's table
+with `install/2` for the program to map
+([design-files.md](design-files.md#shared-mappings)).
 
 **Writing to the program.** `erx_program:send(Port, Term)` encodes one
 frame onto the inbound lane, a reply or a report, a signal's included,
@@ -3005,8 +3005,8 @@ a state that changes.
 
 No thread of a runtime serves another domain's page faults: a fault on
 memory a runtime mapped resolves from the memory object or ends the
-faulting thread, and a session serves its programs' shared mappings of
-files from objects of its own
+faulting thread, and a program's mapping of a file is of a sealed
+object of its session's
 ([design-files.md](design-files.md#shared-mappings)).
 
 ### Memory
@@ -3170,9 +3170,8 @@ the runtime's file core:
   refuses the request ([design-tmp.md](design-tmp.md#data-model)). A
   session's programs reach its `/tmp` through their narrowed tables, whose
   entry names the tree of the session's core, and
-  their shared mappings of its files are the session's, as of any file:
-  the session keeps one memory object per file its programs map shared,
-  fills it with ordinary reads and writes it back with ordinary writes
+  `mmap` with `MAP_SHARED` of one of its files answers `ENODEV`, since
+  the file can change
   ([design-files.md](design-files.md#shared-mappings)).
 
 Opening, reading, positioned reads, seeking, file information, directory

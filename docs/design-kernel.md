@@ -1696,11 +1696,7 @@ call, in parts of at most 64 pages, or fails with `ERX_ENOMEM` and
 changes nothing. It never shrinks an
 object, so no mapping ever covers a page that goes away; a mapping covers
 only what the object held when it was made, since `erx_vm_map` refuses a
-range past the object's end with `ERX_ERANGE`. A session's mapper grows
-the object that holds a mapped file as its programs map more of the file,
-with the `SUPPLY` it keeps; a program's mapping of the object is made
-through a capability with `READ`, `WRITE` and `MAP` alone
-([design-files.md](design-files.md#shared-mappings)). Any other kind is
+range past the object's end with `ERX_ERANGE`. Any other kind is
 refused with `ERX_ETYPE`, and a sealed object with `ERX_ERIGHTS`.
 
 **Trimming never meets sharing.** Only private memory is ever freed by
@@ -6019,11 +6015,7 @@ completes, and that no record is freed before its grace period has ended.
   was stored to since the last report on it, or since the object was
   created, and marks those pages clean; a range is at most 64 pages for
   each message register, and the call refuses any object but a shared one
-  with `ERX_ETYPE`. A session's mapper, which keeps `SUPPLY` and maps the
-  object into its programs through capabilities with `READ`, `WRITE` and
-  `MAP` alone, uses it to write back only the pages of a shared mapping
-  of a file that a program stored to
-  ([design-files.md](design-files.md#shared-mappings)). The kernel learns
+  with `ERX_ETYPE`. The kernel learns
   of stores in one of two ways, which the binding chooses by what the CPU
   has ([design-arch-aarch64.md](design-arch-aarch64.md#translation)):
   where the hardware manages a dirty bit in the translation entry, a
@@ -6391,7 +6383,7 @@ thing out:
 | private memory | fresh private memory, its committed ranges reserved, charged and backed as the original's are, each committed page copied, each page still mapped once (K5) |
 | a copy-on-write child | one fresh child of the same parent for each original, its own pages copied from the original's, so children stay one level deep and aliases within the child stay aliases |
 | an immutable object: a slice of the boot image, a sealed paged object, a sealed shared object | the same object, with the same protection and ceiling, in a mapping of its own on the object's reverse map, so code the parent mapped stays executable and the child executes nothing the parent had not mapped |
-| a shared object its creator made with `ERX_MEM_INHERIT` | the same object, so `MAP_SHARED` memory, anonymous or a file's, stays shared, as POSIX requires; `liberx` and the session's mappers set the flag on that memory alone |
+| a shared object its creator made with `ERX_MEM_INHERIT` | the same object, so anonymous `MAP_SHARED` memory stays shared, as POSIX requires; `liberx` sets the flag on that memory alone |
 | any other shared object (a lane's ring or reader page, a channel's pages, a pipe's ring, a crash area, a boot information page, memory another space passed in), physical memory (device registers, a group's shared areas, the time page), contiguous memory, a thread's kernel-user page | nothing: the session maps the child's own channel and pipe rings once the copy has ended, and the child's `liberx` maps its own group's areas and the time page ([design-programs.md](design-programs.md#the-second-tier)) |
 | a JIT object | nothing: the call fails with `ERX_ENOTSUP` |
 | a mapping marked `ERX_MAP_DELETED`, or one whose object is deleted while the copy runs | a deleted mapping, since the object's reverse map takes nothing once the object is closed (K26) |
@@ -9204,11 +9196,11 @@ Fiasco's scheduling:
   four-state page machine, an authenticated fault source so a server can
   tell its clients apart, and executors that may not use it at all, all
   for the one case of a file mapped shared by two sessions at once. A
-  session's own shared object, filled by copies and written back from the
-  pages `erx_mem_dirty` reports, gives POSIX's semantics within a
-  session with no fault that waits; across sessions stores meet at each
-  write-back, as on a network file system
-  ([design-files.md](design-files.md#shared-mappings)).
+  file is mapped shared only when it cannot change, from its sealed
+  object, so every shared mapping erXos makes keeps POSIX's semantics
+  with no fault that waits, and a shared mapping of a changing file
+  answers `ENODEV`
+  ([design-file-requests.md](design-file-requests.md#mapped-files)).
 
 **Resizing alone, with the runtime asking for more when refused.**
 

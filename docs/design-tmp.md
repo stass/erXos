@@ -547,8 +547,8 @@ resolves to the release file system's `/`, where it is missing
 (`enoent`). A session's programs reach `/tmp` as an entry of their
 narrowed tables that names the tree of the session's core, resolved in
 the step ([design-file-requests.md](design-file-requests.md#one-resolver)),
-and a program's shared mapping of a `/tmp` file is served by the session's
-mapper like any other ([design-files.md](design-files.md#shared-mappings)).
+and `mmap` with `MAP_SHARED` of a `/tmp` file answers `ENODEV`, since
+the file can change ([design-files.md](design-files.md#shared-mappings)).
 
 ## Concurrency
 

@@ -8,7 +8,7 @@
 > reported as partial. **Designed:** budgets as walls over kernel
 > memory, pages and the root's tables;
 > per-budget reports; a refused map that fails only the domain's call;
-> the mapper for shared file mappings.
+> mappings of files.
 
 **Background needed.** [Chapter 1](01-operating-systems.md) for
 virtual memory (section 1.4) and [chapter 8](08-kernel-interface.md)
@@ -552,14 +552,16 @@ gone instead of faulting
 ([design.md, Invariants](../design.md#invariants);
 [design-domains.md, Connections](../design-domains.md#connections)).
 
-The rule shapes shared file mappings. A program that maps a file with
-`MAP_SHARED` does not map the file server's memory. Its session holds
-one memory object per file, the file's **shared object**, and one
-Erlang process, the file's **mapper**, which fills the object with
-ordinary reads and writes it back with ordinary writes, so no fault
-waits on another domain
-([design-files.md, Shared mappings](../design-files.md#shared-mappings)).
-The mapper is designed and not built.
+The rule shapes file mappings. A program that maps a file never maps
+the file server's memory: it maps a sealed object its session filled
+with ordinary reads, so no fault waits on another domain. Because that
+object is a copy, a mapping with `MAP_SHARED` is made only of a file
+that cannot change, one of the release slice or of an EROFS image,
+whose copy is the file; of any other file it is refused with `ENODEV`,
+and the programs that write a database through a shared mapping are
+the price
+([design-file-requests.md, Mapped files](../design-file-requests.md#mapped-files)).
+Mappings of files are designed and not built.
 
 ## 12.9 Reporting a budget, and what is not charged
 

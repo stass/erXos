@@ -14,7 +14,7 @@
 > its interface at every resolution; a grant whose root is pending
 > until its tree is mounted; the export's `/etc` in a
 > program's table, and the
-> export serving the session's local files; shared mappings of files;
+> export serving the session's local files; mappings of files;
 > a `sysctl(3)` reader for programs; an app's own tree at
 > `/svc/NAME`; a request that names its file by names and makes no fid;
 > and the path of a file request as one record from its caller's file
@@ -537,25 +537,27 @@ is built. Two parts are designed and not built: the same join at
 
 ### 14.3.2 Shared mappings
 
-Two programs of one session map the same file with `MAP_SHARED`. One
-stores a byte; the other must see it, and so must the file's server,
-eventually. Who holds the bytes?
+A program maps a file with `MAP_SHARED`. POSIX promises that the
+mapping is the file: another process's `write` shows in it, and its
+stores reach the file. Who holds the bytes?
 
-In the design, the session does. It keeps one memory object for each
-file its programs map shared, the file's **shared object**, and one
-Erlang process, the file's **mapper**
+A program never maps its file server's memory
 ([chapter 12](12-memory.md#1282-no-server-maps-what-a-client-can-delete)).
-Every mapping of the file in the session maps that object. The mapper
-fills it with ordinary 9P reads, and at `msync`, the last `munmap`
-and the last `close` writes back the pages the kernel reports stored
-to. Meanwhile the handlers send the session's reads and writes of the
-file to the mapper, so descriptor I/O and the mapping agree. The file's server sees nothing but reads and writes,
-and no page fault ever waits on another domain
-([design-files.md, Shared mappings](../design-files.md#shared-mappings)).
+It maps a sealed object its session filled with ordinary reads, a copy
+of the file as it was then. A copy is what `MAP_PRIVATE` asks for, so a
+private mapping of any file is a copy-on-write child of that object. A
+copy is the file only when the file cannot change, so `MAP_SHARED` is
+made only of a file of the release slice or of an EROFS image, read-only,
+and a shared mapping of any other file, one of `/tmp` or of a server's
+tree, is refused with `ENODEV`. Nothing stands between a mapped file and
+its owner, and no page fault waits on another domain. The price is
+paid by programs that keep a database in a shared mapping, such as
+LMDB and SQLite with `mmap_size` set; nothing in erXos does
+([design-file-requests.md, Mapped files](../design-file-requests.md#mapped-files)).
 
-Shared mappings of files are designed and not built. A program can
-map with `MAP_SHARED` only a memory object its session already
-mapped for it.
+Mappings of files are designed and not built. A program can map with
+`MAP_SHARED` only a memory object its session already mapped for it,
+such as its window's buffer.
 
 ## 14.4 `/tmp`: a file system in Erlang
 
@@ -856,7 +858,7 @@ file's server. Each addition would need its own grammar, its own
 client in every tool and a translation wherever the host link and the
 network speak 9P2000.L. Everything it would buy has a home already:
 the handler narrows by walking, a terminal belongs to the program
-protocol, and a shared mapping is the session's.
+protocol, and a mapping is of a sealed object the session fills.
 
 **A program that speaks the protocol itself.** Each program would hold
 grant pids and send frames. A program would then be a domain, with a

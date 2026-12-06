@@ -714,6 +714,12 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   wording that separates guaranteed anonymous memory from evictable file
   memory ([design-kernel.md](design-kernel.md#invariants),
   [design-kernel.md](design-kernel.md#virtual-memory)).
+* [Low] kernel memory, store tracking (`erx_mem_dirty`, `erx_vm_fold`)
+  and `erx_mem_grow` have no consumer once a file is mapped shared only
+  when it cannot change
+  ([design-file-requests.md](design-file-requests.md#mapped-files)):
+  drop them from design-kernel.md, design-arch-aarch64.md and
+  design-fiasco.md's call table, or keep them for the file-backed object above.
 * [Medium] kernel, profiling with hardware performance counters: give a
   thread confined access to the CPU's counters through a capability, so
   programs and runtimes can count cache misses, branch mispredictions and

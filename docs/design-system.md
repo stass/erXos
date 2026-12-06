@@ -1903,8 +1903,8 @@ It is no check on the session itself.
 
 A
 program from the boot image needs none: its session maps its slice. A
-session's shared mappings of files need nothing of the library either: the
-session serves them from memory objects of its own budget
+session's mappings of files need nothing of the library either: each is
+of a sealed object the session fills from its own budget
 ([design-files.md](design-files.md#shared-mappings)).
 
 **The `code_objects` facet.** `abi/services/code_objects.txt` declares

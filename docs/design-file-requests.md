@@ -1116,59 +1116,79 @@ of its open, and a record on a description of an older one answers
 
 ### Mapped files
 
-A `MAP_SHARED` mapping and a descriptor's `read` and `write` see one
-file, and within one session erXos keeps that with a mapper, a process
-of the session that holds the file's bytes in a memory object, fills
-it, writes it back and serves every read and write of the file while
-it lives ([design-files.md](design-files.md#shared-mappings)).
+**A mapping of a file is always of a sealed object.** `mmap` of a file
+maps the file's sealed data object, which holds the file's bytes as
+they were when it was filled
+([design-programs.md](design-programs.md#file-objects)), and never the
+bytes the file's owner holds. So no mapping is a second path to a file
+that can change, and nothing on the request path knows that a file is
+mapped: a record of a mapped file goes to the file's owner as any other
+does. Four rules follow from it:
 
-**A writable shared mapping of a file is refused.** `mmap` with
-`MAP_SHARED` and `PROT_WRITE` of a file answers `ENODEV` until a
-mapping can be of the file's own pages (the file-backed object of
-[todo-kernel.md](todo-kernel.md)). Every shared mapping's capability is
-made without `WRITE`, whatever mode its open was made with, so
-`mprotect` to `PROT_WRITE` on a shared mapping answers `EACCES` and no
-mapping made for reading becomes writable. No store through a mapping
-then changes a file, so nothing writes a mapped page back.
-`MAP_PRIVATE` is as it is: a copy-on-write child of the file's sealed
-data object, writable, which shows the file as it was when the object
-was filled, as POSIX leaves unspecified
-([design-programs.md](design-programs.md#file-objects)). The trade-off
-(principle 5): it gains the write-back of mapped pages, which Fiasco
-cannot support anyway, since the call that reports the pages stored
-to, `erx_mem_dirty`, answers `ERX_ENOTSUP` there (FD9), and the order
-between a store and a descriptor's read; it breaks every program that
-writes a file through a shared mapping, which sees `ENODEV` at `mmap`.
-Which of LMDB, SQLite with `mmap_size` set and Berkeley DB's regions
-do so, and which fall back to `read` and `write`, is unverified.
+* `MAP_PRIVATE` of any file maps a copy-on-write child of the object,
+  writable, or the object itself when the mapping is read-only. It shows
+  the file as it was when the object was filled, as POSIX leaves
+  unspecified.
+* `MAP_SHARED` of a file of a local provider, the release slice or an
+  EROFS image, maps the object read-only. Such a file cannot change and
+  cannot be opened for writing, so its object is the file: a shared and
+  a private read-only mapping of it are the same mapping, and
+  `PROT_WRITE` answers `EACCES`, as for every open without write.
+* `MAP_SHARED` of any other file, one of `/tmp` or of an owner's tree,
+  answers `ENODEV`, whatever protection it asks for and whatever rights
+  the caller's grant carries. Such a file can change through another
+  open, so its sealed object would be a copy where POSIX promises the
+  file. Whether a file can change follows from where it resolves, its
+  entry's own provider, which the core already holds, and not from the
+  caller's rights.
+* Every shared mapping's capability is made without `WRITE`, so
+  `mprotect` to `PROT_WRITE` on a shared mapping of a file answers
+  `EACCES`.
 
-**A read-only shared mapping** of a file of a local provider, the
-release slice or an EROFS image, which cannot change and cannot be
-opened for writing, is the file's sealed data object, as a private
-mapping is, and needs no mapper. Of a file that can change, a
-read-only shared mapping must see the writes made through the
-session's descriptors, so it takes one of two contracts, by
-[open decision 1](#open-decisions):
+**What still maps shared.** Memory that is no file maps shared as
+[design-programs.md](design-programs.md) gives it: anonymous shared
+memory (`MAP_SHARED|MAP_ANON`), one memory object that a forked child
+shares with its parent ([design-programs.md](design-programs.md#fork)),
+and a window's buffer, the `mem` descriptor that LVGL and `uiprobe` map
+([design-programs.md](design-programs.md#the-startup-message)). A
+named shared memory object (`shm_open`, `memfd_create`) is no part of
+the design; one designed later is a memory object, not a file that can
+change, and maps shared on the same terms.
 
-* **Recommended: refused too.** `mmap` with `MAP_SHARED` of a file of
-  `/tmp` or of an owner's tree answers `ENODEV` whatever protection it
-  asks for, and the mapper, the session's table of open files and
-  every record's routing to the mapper go: the core holds nothing for
-  mapped files.
-* **The mapper stays, for reading only.** The mapper holds the object
-  and is the file's owner for the session's programs: the core hands it
-  every record that names a description of the file, opens it or
-  changes its size, by the operation table's marks, and it applies
-  each write and truncation to the object and to the file's owner
-  before it answers. The change of owner is one step of the core, the
-  mapper's claim, which takes effect when the records in flight on the
-  file have completed; the mapper's release gives the file back in one
-  step that succeeds only when no record of the file waits. A mapper
-  that ends without releasing leaves the file with no owner for that
-  session, and its records answer `EIO` until the file's last open
-  closes.
+**The trade-off** (principle 5). What it gains is everything a shared
+mapping of a changing file needs inside a session: a **mapper**, a
+process for each such file that fills a memory object from the file,
+serves every read, write and size change of the file while it lives and
+writes back the pages programs store to; the session's table of open
+files, which finds a file's mapper; the routing of every record on a
+mapped file to its mapper, with the change of owner that routing needs;
+a copy of every mapped page into the session's object; the session's
+mapping quota; and the write-back of stored pages, which Fiasco cannot
+support anyway, since the call that reports the pages stored to,
+`erx_mem_dirty`, answers `ERX_ENOTSUP` there (FD9). That is one process
+kind and one coordination rule fewer on a file call's path
+([What is added and what is removed](#what-is-added-and-what-is-removed)),
+and no call's time, since only a mapped file's records would reach a
+mapper. `erx_mem_dirty` and `erx_mem_grow` lose their one consumer
+([todo-kernel.md](todo-kernel.md)).
 
-Neither ever shows a copy where POSIX promises the file.
+What it breaks is every program that maps a file of `/tmp` or of an
+owner's tree with `MAP_SHARED`, which sees `ENODEV` at `mmap`. Nothing
+in the tree maps such a file: LVGL and `uiprobe` map a window's buffer,
+asmjit maps anonymous memory, and the rest are test fixtures. musl's
+`__map_file`, with which musl reads time zones, locales and message
+catalogs, maps read-only with `MAP_SHARED`: from the release slice or an
+EROFS image the mapping is made, and a file it cannot map it treats as
+absent. musl's `sem_open` maps a file under `/dev/shm` for writing,
+which no design serves and which the refusal of a writable shared
+mapping refuses on its own. Among programs that could be ported,
+SQLite with `mmap_size` set, LMDB and Berkeley DB's regions map files
+shared, and SQLite's write-ahead log maps its `-shm` index shared for
+writing; which of them fall back to `read` and `write`, or to memory of
+their own, when `mmap` fails is unverified. Shared pages of a changing file come back as a design of
+their own, the file-backed object of [todo-kernel.md](todo-kernel.md),
+when a program needs them.
+
 ### The bridge
 
 A 9P2000.L client or server outside the machine meets it at a
@@ -1394,7 +1414,7 @@ gains, what it breaks and for whom.
 | Exact `st_` fields | nothing: one fixed layout with a mask | `ls -l`, `make`'s comparison of times, `tar` | kept; the nanoseconds the Erlang `file` module drops stay dropped there |
 | A process's record locks on a file end at every close of a descriptor of it | one mark for each process, and one record for the close of a descriptor that leaves its open other references, about 2.5 us on the board, an estimate | SQLite's default locking, `lockf`, mail spools; locks owned by the open, as `flock` gives, would need neither | kept: the cost is one record |
 | A read records `atime` | a change at the owner for every read, so no read could be answered from memory alone | mail readers that compare `atime` with `mtime`; `tmpwatch`-style cleaners | given up, as no tree records it today: every read is answered from memory with nothing to write; such programs see `atime` set only at a file's making and at a `setattr`, as under `noatime` ([What a server keeps](#what-a-server-keeps)) |
-| A store through a shared mapping, or a later write through a descriptor, and a `read` or a shared mapping of the same file see one file | the mapper, the session's table of open files, a change of owner for every record on a mapped file, a copy of each mapped page, and the write-back of stored pages | LMDB, SQLite with `mmap_size` set, Berkeley DB's regions, and any program that maps a file shared to read it | given up for a writable shared mapping, which answers `ENODEV`: it gains the write-back, which Fiasco cannot support anyway, and breaks the programs that write through a shared mapping; for a read-only one of a file that can change, [open decision 1](#open-decisions), recommended given up too, which gains the mapper, its table and its routing, and breaks every program that maps such a file shared to read it ([Mapped files](#mapped-files)) |
+| A store through a shared mapping, or a later write through a descriptor, and a `read` or a shared mapping of the same file see one file | the mapper, the session's table of open files, a change of owner for every record on a mapped file, a copy of each mapped page, and the write-back of stored pages | LMDB, SQLite with `mmap_size` set, Berkeley DB's regions, and any program that maps a file shared to read it; nothing in the tree | given up: `MAP_SHARED` of a file that can change answers `ENODEV`, whatever its protection. It gains the mapper, its table, the routing of a mapped file's records, the copies and the write-back, which Fiasco cannot support anyway, and breaks every program that maps such a file shared; a file that cannot change still maps shared ([Mapped files](#mapped-files)) |
 | A file call can be interrupted by a signal | an open wait for a record, and a cancelled request to account for | nothing for a regular file, where POSIX's systems do not interrupt either; a terminal's and a pipe's waits are open and are not file records ([design-programs.md](design-programs.md#signals-in-liberx)) | given up for a file record: no record to cancel and no partial result; a program that expects `EINTR` from a regular file's `read` never gets it |
 
 ## The path of each call
@@ -1584,8 +1604,8 @@ step. An owner is one process and runs one record at a time.
 | A name in a place that is empty, `.`, `..` or holds `/` or NUL | `EINVAL` |
 | A file whose owner, grant or connection ended | `EIO` |
 | A reply whose tag names no live entry, an older generation, another owner's record or another operation, or that carries more bytes than asked | dropped and counted; nothing completes |
-| A shared mapping with `PROT_WRITE` of a file; `mprotect` to `PROT_WRITE` on a shared mapping | `ENODEV`; `EACCES` |
-| A read-only shared mapping of a file that can change, if [open decision 1](#open-decisions) is taken as recommended | `ENODEV` |
+| A shared mapping of a file of `/tmp` or of an owner's tree, whatever its protection | `ENODEV` |
+| A shared mapping with `PROT_WRITE` of a file of a local provider; `mprotect` to `PROT_WRITE` on a shared mapping of a file | `EACCES`; `EACCES` |
 | A tree's own refusals | its errnos, as its design lists them |
 
 ## Security
@@ -1741,15 +1761,16 @@ that joins more than one party and that a change must keep.
 | pages for the core's steps | none: each process's heap | the core's reserve, refilled outside the lock after a `short` answer |
 | an image's identity at its file gate | none | the gate's label, the image's index and generation |
 | an edge's fids and tags | the bridge, mapping them to a grant's fids, the edge session's life | the bridge, mapping them to descriptions of its core, opens with no access among them, the edge session's life |
-| a mapped file's bytes | the mapper and the session's table of open files, while mapped | none, by the recommendation of [open decision 1](#open-decisions); otherwise the mapper, for read-only mappings |
+| a mapped file's bytes | the mapper and the session's table of open files, while mapped, designed and not built | none: a mapping is of the file's sealed object, and only a file that cannot change maps shared |
 | the locks of a tree | its lock table | the same, and each process's lock mark in the core |
 | a tree's data | the tree's process; F2FS's block cache for metadata | the owner; the block cache for metadata and data |
 
 Processes on a file call's path, of each kind: today the handler, a
 description's, a path call's, a grant's, a keeper, the mapper, a lock
-table, the tree's and the bridge, nine; in this design the owner, a
-lock table and the bridge, three, and the mapper a fourth if it is
-kept, and none on a call answered from memory. Of those, today three live for one request or one open,
+table, the tree's and the bridge, nine, the mapper designed and not
+built; in this design the owner, a lock table and the bridge, three,
+where a shared mapping of a changing file would add the mapper as a
+fourth, and none on a call answered from memory. Of those, today three live for one request or one open,
 and an alias and a monitor are made for each request; in this design
 none.
 
@@ -1768,7 +1789,7 @@ none.
 | Requests on one alias keep their order | pipelined requests | none |
 | Both sides read one grammar | the term profile, checked by the funnel and the client | one generated record grammar |
 | Authority follows the sending domain | a grant's check of the envelope | a grant row found by its number among the sending domain's rows; numbers never reused |
-| A mapped file's reads and writes go to its mapper | the handlers, by the session's table of open files | none, by the recommendation; the core's change of owner otherwise |
+| A mapped file's reads and writes go to its mapper | the handlers, by the session's table of open files, designed and not built | none: no mapping reaches a file that can change |
 | Locks end at every close of a descriptor | [design-files.md](design-files.md#locks) | the lock mark, and `/tmp`'s lock generation |
 | A walked file stays named across a rename or an unlink | a grant's walked fid | an open with no access, and the check of the walked name before a `remove` or a `rename` from it |
 | A step never stops half-way for want of memory | none: a process's heap grows | the reserve and the `short` retry |
@@ -1776,10 +1797,12 @@ none.
 | A sender never waits for a stopped peer | none: a grant for each client absorbs the wait | a full lane holds a record in its core's entry or a reply in its row, and 16 records for each domain at an owner |
 | A server answers from memory only states its owner had | none | the owner writes every fill and change report, and a change's report enters the core in the call that publishes its reply |
 
-Fourteen rules today and sixteen in this design, seventeen if the
-mapper stays: pipelined order goes, and the mapper's routing by the
-recommendation, and four are new (the reserve, the label's
-generation, a full lane, the serving core's one writer). The rest
+Fourteen rules today and sixteen in this design: pipelined order and
+the mapper's routing go, and four are new (the reserve, the label's
+generation, a full lane, the serving core's one writer). A shared
+mapping of a changing file would keep the mapper's routing, as the
+core's change of owner for every record on a mapped file, and make
+seventeen. The rest
 change form: an
 obligation a process kept by its mailbox and its life becomes a field
 of a row and a rule of the step.
@@ -1791,7 +1814,7 @@ into its clients' domains, and puts each state in one home: an open
 file's state in one row of its caller's core, a tree's grants, opens
 and records in its one owner. It does not reduce the coordination a
 maintainer must keep, which moves into the cores and the owner and
-grows by two rules, three if the mapper stays; what it buys is
+grows by two rules; what it buys is
 the time the ladder
 measures, and a C thread that answers at a gate is where most of the
 new rules come from. The Erlang resolver and the Erlang tree stay in
@@ -1845,7 +1868,7 @@ fail on.
 | Erlang behaves like stock OTP (the oracle suites) | OTP's `file_SUITE` and `prim_file_SUITE` give on the core what they give on stock OTP | a `read_file_info` whose reply leaves out `mtime`: the comparison with stock OTP differs |
 | The bridge's fids (host, property over a stand-in owner, against a model of 9P2000.L's fid and tag rules) | random sequences of `walk`, clones, `lopen`, `lcreate`, I/O, `rename`, `remove`, `clunk`, `flush`, `version` and the edge's end, with renames and unlinks of walked files between them, give the model's replies; a walk, a rename of the walked file, then a `getattr` on the fid answers the file's attributes; nothing is held after `version` or the edge's end | a walked fid kept as its path and walked again at its next use: after the rename the `getattr` answers `ENOENT`; or a `remove` by the walked name without its check: after a rename and a new file under the old name, the new file is removed |
 | A flush (host, a stand-in owner that answers late) | a flushed `read` gets its `Rflush` after the read's own reply or its cancel, never before; a later request with the same tag gets its own reply | `Rflush` sent at the `flush`: the old read's reply reaches the reused tag |
-| Shared mappings (programs suite) | `mmap` with `MAP_SHARED` and `PROT_WRITE` of a file in `/tmp` answers `ENODEV`; a read-only shared mapping of a `/tmp` file opened `O_RDWR` answers `EACCES` to `mprotect` with `PROT_WRITE`; a shared mapping of a file of the release slice reads its bytes; a private mapping of a `/tmp` file is a copy as today; and, if [open decision 1](#open-decisions) is taken as recommended, a read-only shared mapping of a `/tmp` file answers `ENODEV`, or otherwise sees a later `write` through a descriptor | the mapping's capability made from the open's mode: `mprotect` makes the read-only mapping writable; or a read-only shared mapping served as a snapshot: it misses the later `write` |
+| Shared mappings (programs suite) | `mmap` with `MAP_SHARED` of a `/tmp` file opened `O_RDWR` answers `ENODEV` with `PROT_READ` alone and with `PROT_WRITE`; a shared mapping of a file of the release slice reads its bytes, and `mprotect` to `PROT_WRITE` on it answers `EACCES`; a private mapping of a `/tmp` file is a copy as today, writable, and the file is unchanged after a store through it | the refusal keyed on `PROT_WRITE` rather than on the entry's provider: the read-only `/tmp` mapping is made; the shared mapping's capability made with `WRITE`: `mprotect` succeeds |
 
 The measurements are `tools/erx bench posix` under HVF at one CPU and
 on the board, the rows of [What each call costs](#what-each-call-costs)
@@ -1996,6 +2019,13 @@ device's write is most of a write.
   copies, with a mapping of a file's own pages.
 * **A second resolver in C for programs only.** Two implementations of
   one decision.
+* **A session's mapper for read-only shared mappings of a file that can
+  change.** A process of the session would hold the file's bytes in a
+  memory object and own the file for the session's programs while it is
+  mapped, so a mapping would see the writes made through the session's
+  descriptors. It costs a process kind, a table of open files and a
+  change of owner for every record on a mapped file, for programs the
+  tree does not have ([Mapped files](#mapped-files)).
 
 ## Decisions taken
 
@@ -2042,8 +2072,12 @@ device's write is most of a write.
    9P2000.L's fid semantics through the bridge's opens with no access,
    and a fault of a tree's one owner answers `EIO` to every client of
    the tree, where a grant's process ended one client's.
-9. **A writable shared mapping of a file is refused with `ENODEV`**,
-   and no shared mapping can be made writable by `mprotect`
+9. **A file is mapped shared only when it cannot change.** `MAP_SHARED`
+   of a file of `/tmp` or of an owner's tree answers `ENODEV`, whatever
+   protection it asks for; a file of a local provider maps shared as its
+   sealed object, read-only, and no shared mapping of a file can be made
+   writable by `mprotect`. The mapper, the session's table of open files
+   and the routing of a mapped file's records go
    ([Mapped files](#mapped-files)).
 10. **No held callers, no gate between two domains, no program at a
    server, no buffered writes in this design and no F2FS on-disk logic
@@ -2052,35 +2086,22 @@ device's write is most of a write.
 
 ## Open decisions
 
-1. **A read-only shared mapping of a file that can change.**
-   Recommended: refuse it with `ENODEV` as well, until a mapping can be
-   of the file's own pages, and cut the mapper, the session's table of
-   open files and the change of owner for a mapped file
-   ([Mapped files](#mapped-files)). It gains those three mechanisms, a
-   copy of every mapped page and one rule a maintainer keeps, and no
-   call's time. It breaks every program that maps such a file shared to
-   read it, LMDB, SQLite with `mmap_size` set and Berkeley DB's regions
-   among the programs that map files shared; which of them map read-only
-   and which fall back to `read` is unverified, and a search of the
-   ported programs' sources for `MAP_SHARED` settles it before the
-   mapper is cut. The alternative keeps the mapper for read-only
-   mappings, coherent within a session, with no write-back, at the cost
-   of those mechanisms.
+None.
 
 ## What changes in the owning documents
 
 | Document | What changes |
 | --- | --- |
-| [design.md](design.md#decisions) | its decisions on the file protocol, file servers and shared mappings state this design's: a record inside the machine and 9P2000.L at the edges, one owner for each tree, a C core in every runtime with record lanes between them, and the refusal of a writable shared mapping |
+| [design.md](design.md#decisions) | its decisions on the file protocol, file servers and shared mappings state this design's: a record inside the machine and 9P2000.L at the edges, one owner for each tree, a C core in every runtime with record lanes between them, and a shared mapping only of a file that cannot change |
 | [design-files.md](design-files.md): the file protocol, fid owners, pipelined requests, operands by names, the codec, the bridge | inside the machine a request is a record ([The file record](#the-file-record)); the 9P2000.L sections describe the bridge and its codec at the edges; fids, their owners, pipelined requests and F10 go, and an open is a row; the bridge maps an edge's fids to descriptions of its core, a walked fid to an open with no access, and keeps the bounds and orders of a grant for its edge ([The bridge](#the-bridge)) |
-| [design-files.md](design-files.md#serving-the-erx_fs-behaviour): serving, who a grant is for, bounds, waiting requests, shared mappings | an owner is one process for a tree; a grant, an open and a record are rows, a grant by a number the owner never reuses, in the owner at rung 3 and in its runtime's core once records arrive over lanes, the grant rows written by the owner alone; F1 and F4 are stated on rows; a keeper is the owner answering later; a writable shared mapping answers `ENODEV`, and by open decision 1 the mapper and the session's table of open files go |
+| [design-files.md](design-files.md#serving-the-erx_fs-behaviour): serving, who a grant is for, bounds, waiting requests, shared mappings | an owner is one process for a tree; a grant, an open and a record are rows, a grant by a number the owner never reuses, in the owner at rung 3 and in its runtime's core once records arrive over lanes, the grant rows written by the owner alone; F1 and F4 are stated on rows; a keeper is the owner answering later; `MAP_SHARED` of a file that can change answers `ENODEV`, and the mapper, its object, its write-back and the session's table of open files go, with F7 and F8 restated ([Mapped files](#mapped-files)) |
 | [design-files.md](design-files.md#erlang-clients-prim_file-and-erx_file_remote), [design-files.md](design-files.md#native-clients-liberxs-file-client), [design-files.md](design-files.md#resolving-a-path) | both clients are callers of the runtime's core; a namespace entry names an owner's pid and a grant's number; the resolver is the core's |
-| [design-programs.md](design-programs.md): the handler, the channel, the program protocol, descriptors and files, file objects, performance | the handler has no part in a file call; the `file` and `local` cases leave the channel; a description is a row of the core; a writable shared mapping answers `ENODEV` and no shared mapping is made with `WRITE`; by open decision 1, P14 goes |
+| [design-programs.md](design-programs.md): the handler, the channel, the program protocol, descriptors and files, file objects, performance | the handler has no part in a file call; the `file` and `local` cases leave the channel; a description is a row of the core; `MAP_SHARED` of a file that can change answers `ENODEV`, no shared mapping of a file is made with `WRITE`, and the mapper, the mapping open and the mapping quota go, with P14 restated |
 | [design-tmp.md](design-tmp.md) | the tree is the core's; `erx_ramfs` is the owner process for a grant on it and calls the core; the grant's heap bound, T1 and T6 go |
 | [design-f2fs.md](design-f2fs.md#the-interface), [design-f2fs.md](design-f2fs.md#one-process-owns-a-volume) | the volume is its tree's owner and serves records, and fills its runtime's core and reports each change to it; `erx_f2fs`'s callback module and its call for each callback go |
 | [design-storage.md](design-storage.md#the-metadata-cache), [design-drives.md](design-drives.md) | the data share, stated there with this design; the FAT volume as an owner |
 | [design-runtime.md](design-runtime.md#files), [design-fiasco.md](design-fiasco.md#message-gates), [design-abi.md](design-abi.md#program-protocol) | the core and the file thread in every runtime, and the gate, stated there with this design; a file gate's label is the image's index and generation; `abi/protocols/file.txt` and its generator |
-| [design-domains.md](design-domains.md#connections), [design-system.md](design-system.md#the-domain-library) | a connection between a domain and a file server it holds a grant at has two record lanes beside its two lanes, made and charged with it |
+| [design-domains.md](design-domains.md#record-lanes), [design-system.md](design-system.md#the-domain-library) | a connection between a domain and a file server it holds a grant at has two record lanes beside its two lanes, made and charged with it |
 
 The owning documents state this design where their own decisions are:
 their leads, F9 and P1, the block cache, the thread table and the gate

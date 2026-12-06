@@ -1120,8 +1120,7 @@ one request at a time, so nothing maps a slot of the file
 between the truncate and the raise. Normally nothing lies past the old
 size, and the truncate reads only the path to it, which the raise needs
 anyway. So an extension shows zeros, after a restart as before one, as
-POSIX and the shared mappings of
-[design-files.md](design-files.md#shared-mappings) require.
+POSIX requires.
 
 On every image erXos writes, then, the block holding a file's size has
 zeros past the size, and no slot past it is mapped unless a cut fell
@@ -1299,8 +1298,7 @@ durable only at that checkpoint, within the period, or once an `fsync`
 of the file or its directory answers. The order rests on the medium's
 flushes, so it holds only where they are honoured
 ([The device flushes](#the-device-flushes)); it covers what reached the
-volume before the rename, which for a shared mapping's stores is what
-its `msync` or `munmap` wrote ([design-files.md](design-files.md)). A
+volume before the rename. A
 file replaced by truncating it, an open with `O_TRUNC` and then writes,
 is not ordered so, unlike on ext4: a checkpoint between the truncate and
 the writes commits the file empty, and a program that must not leave it

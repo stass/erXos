@@ -1175,8 +1175,7 @@ outer budgets, and admission arithmetic; sub-spaces that end with their
 creator; eager copies; one machine-wide figure reported as partial.
 Designed: budgets as walls over kernel memory, pages and the root's
 tables; per-budget reports; a refused map
-that fails only the domain's call; the mapper for shared file
-mappings.
+that fails only the domain's call; mappings of files.
 
 1. **Budgets as space banks.** A budget is an account with a guarantee
    and a cap, a wall or elastic; ending a budget ends what was charged
@@ -1204,9 +1203,10 @@ mappings.
    *Draws on:* [design-fiasco.md, Spaces, parents and exit records](../design-fiasco.md#spaces-parents-and-exit-records),
    [design-fiasco.md, Shared objects and the JIT alias](../design-fiasco.md#shared-objects-and-the-jit-alias).
 8. **Deleted memory.** What a destroy does to a mapping, and why no
-   server maps what a client can delete: the session's mapper for
-   shared file mappings, designed and not built.
-   *Draws on:* [design-files.md, Shared mappings](../design-files.md#shared-mappings).
+   server maps what a client can delete: a mapping of a file is of a
+   sealed object its session filled, so only a file that cannot change
+   maps shared.
+   *Draws on:* [design-file-requests.md, Mapped files](../design-file-requests.md#mapped-files).
 9. **Reporting a budget, and what is not charged.** What is reported,
    as exact, partial or unsupported, and the memory nothing charges.
    *Draws on:* [design-fiasco.md, Reporting a budget](../design-fiasco.md#reporting-a-budget).
@@ -1310,7 +1310,7 @@ path resolver for every runtime, a program's namespace narrowed from its
 starter's, stream files whose waiting reads a keeper holds, `/tmp` on a
 RAM file system in Erlang, `/proc` as a read-only view of the inspector,
 the host link's 9P bridge, and the session's export. Designed: entries
-on the export in a program's table, shared mappings of files, a
+on the export in a program's table, mappings of files, a
 `sysctl(3)` reader for programs, and an app's own tree at `/svc/NAME`.
 
 1. **A path is the face of a capability.** There is no global root: a
@@ -1325,9 +1325,9 @@ on the export in a program's table, shared mappings of files, a
    *Draws on:* [design-files.md, The file protocol](../design-files.md#the-file-protocol),
    [design-files.md, Serving: the `erx_fs` behaviour](../design-files.md#serving-the-erx_fs-behaviour).
 3. **Narrowing for a program, and shared mappings.** What a program's
-   namespace holds and how its starter narrows it; how a session maps one
-   file into two programs with one memory object and writes back only
-   the pages the kernel reports stored.
+   namespace holds and how its starter narrows it; why a mapping of a
+   file is of a sealed object, and so why only a file that cannot change
+   maps shared.
    *Draws on:* [design-files.md, Narrowing for a program](../design-files.md#narrowing-for-a-program),
    [design-files.md, Shared mappings](../design-files.md#shared-mappings).
 4. **`/tmp`: a file system in Erlang.** A small, complete file server, as

@@ -361,10 +361,11 @@ the process link delivers `{domain_down, D, crash}`. The user types
 `find` as a port, in a sub-space with a channel to its handler and the
 pipe's ring mapped by the session's pipe server, runs `wc` as an Erlang
 command that reads the pipe's other end, and collects the program's exit
-status. When two of the session's programs map one file shared, the
-session's mapper process holds one memory object for it, filled with
-ordinary reads from the file's server, maps it into both, and writes back
-with ordinary writes only the pages the kernel reports stored.
+status. A program that maps a file maps a sealed object of its bytes:
+a private mapping is a copy-on-write child of it, and a shared mapping
+is made only of a file that cannot change, a file of the release slice
+or of an EROFS image; a shared mapping of any other file answers
+`ENODEV`.
 
 The machine's configuration and its updates each have one source. The
 system manifest lists every configured domain, and a Ruby check at build
@@ -417,7 +418,7 @@ checks.
 | A server never maps memory a client can delete or end, and no party to a connection can make the other fault | memory crosses a domain boundary only through objects the system domain made and charged to a budget that outlives every mapper; otherwise a server copies with `erx_mem_copy`, which fails instead of faulting | [design-kernel.md](design-kernel.md#closing-and-deleting); [design-system.md](design-system.md#authority); [design-domains.md](design-domains.md#connections) |
 | Nothing outlives its creator | every space has a parent fixed at creation and stops with it; a program's children hang from its anchor, so they survive its `exec` | [design-kernel.md](design-kernel.md#creating-spaces); [design-programs.md](design-programs.md#a-programs-end) |
 | No grant writes and runs a file together, and only an `rx` grant runs one | rights are one of `ro`, `rw`, `rx` | [design-files.md](design-files.md#invariants) F6 |
-| A file's bytes mapped shared live in one place per session | one mapper and one memory object per mapped file per session | [design-files.md](design-files.md#invariants) F7 |
+| A mapping never shows a copy of a file where POSIX promises the file | every mapping of a file is of its sealed object; only a file of a local provider, which cannot change, is mapped shared, and no shared mapping of a file can write | [design-files.md](design-files.md#invariants) F7 |
 | An update always leaves a bootable committed system | slots written only under `normal(C)`; only a complete spare is tried | [design-storage.md](design-storage.md#system-updates) U1 to U5 |
 | A path never reaches a file server the domain does not hold, nor anything above its grant's root | a namespace entry stores only a grant's pid; the server fixes the root and follows no link in a walk | [design-files.md](design-files.md#invariants) F1, F2 |
 | A pipe's reader sees the end of the stream once every writer has gone and every byte written has been read | the session installs every end and keeps every ring until drained | [design-pipes.md](design-pipes.md#invariants) PI1, PI2 |
@@ -459,7 +460,7 @@ column names.
 | **The system domain is the root task: Erlang policy over a C17 domain library.** The domain library plans a domain whole before applying it; every domain's space is a child of the system domain's; a fault of the system domain or a missed watchdog resets the machine after a crash record. | A separate root task would buy only that configured services ride through a system-runtime fault, at the cost of a second trusted program, reconciliation and re-grant rules; erXos takes the reset, as `heart` does, and keeps the library behind one C interface ([Alternatives considered](#alternatives-considered)). | [design-system.md](design-system.md#the-root-task), [design-system.md](design-system.md#the-domain-library), [design-kernel.md](design-kernel.md#the-watchdog) |
 | **Capabilities pass at a rendezvous and are flat, as in Fiasco.** No queue holds one; between domains none passes, since no domain holds another's gate, so memory crosses a domain boundary only through objects the system domain made. | Nothing in flight means no collector; flat capabilities keep Fiasco's object space and lifetime ([design-kernel.md](design-kernel.md#l4-lineage)). | [design-kernel.md](design-kernel.md#passing-capabilities), [design-kernel.md](design-kernel.md#closing-and-deleting) |
 | **Deleted memory faults, and no server maps what a client can delete or end.** | An access to memory that is gone shows where it happens rather than as silent wrong data, and deletion cannot become a way to crash a server. | [design-kernel.md](design-kernel.md#closing-and-deleting) |
-| **A session serves its programs' read-only shared mappings; a writable shared mapping of a file answers `ENODEV`**, and no shared mapping can be made writable by `mprotect`, until a mapping can be of the file's own pages. A read-only one of a file that can change is the mapper's, one memory object per mapped file per session, or is refused too, by an open decision of design-file-requests.md. | Coherence within a session holds by construction and no fault waits on another domain; the write-back of stored pages, which Fiasco cannot support, goes, and programs that write a file through a shared mapping see `ENODEV`, a documented difference from POSIX; coherence across sessions is given up. | [design-file-requests.md](design-file-requests.md#mapped-files), [design-files.md](design-files.md#shared-mappings), [design-programs.md](design-programs.md#shared-libraries-and-mappings-of-files) |
+| **A file is mapped shared only when it cannot change; `MAP_SHARED` of any other file answers `ENODEV`**, whatever protection it asks for, until a mapping can be of the file's own pages. A file of a local provider, the release slice or an EROFS image, maps shared as its sealed object, read-only; no shared mapping of a file can be made writable by `mprotect`; `MAP_PRIVATE` of any file is a copy-on-write child of its sealed object; anonymous shared memory and a window's buffer, being no files, map shared. | No mapping is a second path to a file that can change, so the request path knows nothing of mappings: no mapper, no session table of open files, no routing of a mapped file's records, no copy of mapped pages, no write-back, which Fiasco cannot support anyway. Programs that map a changing file shared see `ENODEV`, a documented difference from POSIX: ported databases such as SQLite with `mmap_size` set, LMDB and Berkeley DB; nothing in the tree does. | [design-file-requests.md](design-file-requests.md#mapped-files), [design-files.md](design-files.md#shared-mappings), [design-programs.md](design-programs.md#shared-libraries-and-mappings-of-files) |
 | **Signals arrive through Fiasco's vCPU interface.** A signal from outside a program is a report on its channel, raised by the program's own event executor; `SIGKILL`, `SIGSTOP` and `SIGCONT` are the session's stop, pause and resume. | Fiasco's interface rather than an erXos mechanism; preemption still never runs runtime code, and a signal stays in order with the reports it relates to. | [design-kernel.md](design-kernel.md#vcpu-upcalls), [design-programs.md](design-programs.md#signals-in-liberx) |
 | **Pipes live in user space, at home in each session.** | End of stream follows from who holds the ends, which the session, the one installer of ends, knows; the data path makes no kernel call while both sides are awake; and pipes are inspectable Erlang. | [design-pipes.md](design-pipes.md) |
 | **ERTS is a parts bin; the design comes first.** OTP 29.1.2 and musl enter the tree as erXos's code. | Simplicity is the measure; tracking upstream would forbid the recombination. | [design-runtime.md](design-runtime.md#the-inventory) |
@@ -1089,10 +1090,7 @@ another domain.
   ([design-programs.md](design-programs.md#security)). At a file server
   they share, as well, the three quarters of each root grant's fid pool
   that derived and passed grants draw from, so one program can make its
-  siblings' opens there fail with `emfile` until the user stops it; and
-  their shared mappings draw on the session's mapping quota, 64 MiB by
-  default, set by `erx_policy`, so one program can make its siblings'
-  shared mappings fail with `enomem`
+  siblings' opens there fail with `emfile` until the user stops it
   ([design-files.md](design-files.md#security)).
 * **A receiver that stops draining its lane suspends the processes that
   send to it**, as a busy distribution connection does, a server's replies
@@ -2189,12 +2187,12 @@ out with its source offered ([site/README.md](../site/README.md)). The same `NOT
   them.
 * **No confidentiality inside a domain.** Mutually distrusting code
   belongs in separate domains.
-* **Shared mappings cohere within a session.** The session that maps a
-  file shared holds its one object, so every fault resolves from its
-  object and none waits on another domain; the price is that two sessions
-  that map one file hold two copies, and that other sessions and readers
-  see a session's stores only once it writes them back, as on a network
-  file system ([design-files.md](design-files.md#shared-mappings)).
+* **No shared mapping of a file that can change.** Every mapping of a
+  file is of a sealed object, so every fault resolves from memory the
+  session already holds and nothing on the file path knows a file is
+  mapped; the price is that a program that maps a changing file shared,
+  as some databases do, gets `ENODEV`
+  ([design-file-requests.md](design-file-requests.md#mapped-files)).
 * **An interpreted system domain.** The trusted base holds no JIT and no
   C++; the price is the interpreter's speed for the system domain's own
   work, which is bounded control.
@@ -2364,9 +2362,12 @@ It buys coherence across sessions and with the file's reads and writes
 everywhere. It costs a pager in the kernel, a fault that waits on another
 domain with a deadline to choose and enforce, a claim protocol at every
 server, and objects at the server that end with it under their mappers.
-erXos has the session serve its programs' shared mappings instead, so
-every fault resolves from its object
-([design-files.md](design-files.md#alternatives-considered)).
+A session's own copy of each file mapped shared, filled and written back
+by a mapper process, costs less but still puts a process, a table of
+open files and a change of owner on the path of every record of a mapped
+file. erXos maps shared only files that cannot change instead, so every
+fault resolves from a sealed object
+([design-file-requests.md](design-file-requests.md#mapped-files)).
 
 **Budgets kept alive by their objects.** An object would keep the budget
 that paid for it alive, as Fiasco's quotas do, so what a domain passed
