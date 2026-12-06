@@ -37,7 +37,7 @@ key, and a request's answer.
 %% Every operation may answer `unavailable`. `sae_commit` answers the station's scalar
 %% and element, `sae_key` the exchange's KCK and `ptk` the PTK's three keys, each else
 %% why there is none ("Credentials"). The development holder answers `badarg` to
-%% `sae_commit` and `sae_key`, whose secret half it does not have yet.
+%% `sae_commit` and `sae_key`: it holds no SAE exchange (docs/todo-network.md).
 -type answer() :: {ok, <<_:256>>, <<_:512>>} | {ok, <<_:256>>} | {ok, ptk()}
                 | {error, unavailable | no_secret | sae_only | no_pmk | no_commit | bad_element | badarg}.
 

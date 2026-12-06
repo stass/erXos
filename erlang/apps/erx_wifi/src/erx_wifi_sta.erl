@@ -87,7 +87,7 @@ of the domain (F20). The blocks are the choice's.
 
 A join request carries, for a protected pick, the station's own RSN element and RSNXE
 and the ones the scan reported for the BSS. The choice reads the key holder's last
-names. The station keeps no marks of a disabled transition yet, since the join machine
+names. The station keeps no marks of a disabled transition, since the join machine
 reports none, so the choice reads none.
 """.
 

@@ -953,7 +953,19 @@ handing call's socket process exit and its connection's, is not yet looked for. 
     have `wlankey` read `names` after an `unavailable`;
   - `erx_wifi_keys` declares its own request, answer and PTK types and makes untagged
     requests without `names` or `mark`, while `erx_wpa_holder` declares the holder's
-    protocol: one should name the other's types when the station is wired to the holder;
+    protocol: one should name the other's types, now that the station calls the holder
+    (`erx_wifi_keys:ask/1` is specced with its own answer type but returns the holder's);
+  - a `recheck` of an open protected link whose names read `unavailable` leaves the link
+    (`erx_wifi_sta` recheck/2, `erx_wifi_choose` refuses `keys_unavailable`), though
+    "Failure modes" keeps a port already open until its next rekey; keep the link on that
+    verdict, with a join test of an open PSK link and `unavailable` names;
+  - `erx_wifi_keys_dev:call/1` answers `unavailable` for a holder past its 2 s deadline too,
+    so `erx_wifi_keys:names/0` never gives the station `timeout` and `ctl names` answers
+    `eagain` where the design says `etimedout`; tell the deadline's exit apart;
+  - a names entry with an SAE secret is chosen as SAE on a transition-mode access point and
+    fails at `sae_commit`, which the development holder refuses `badarg`, so a PSK join that
+    would work is never tried; until the SAE half below lands, `names` should report
+    `sae => false` (reached only by a `keys` file that carries PT);
   - SAE's secret half is not built: the key holder's SAE operations (`sae_commit`,
     `sae_key`, SAE's `ptk` from its exchange, and `set` with the two hashed values, from
     which `erx_wpa_arith` makes PT; `erx_wpa_holder` takes only a PMK in `set`, answers

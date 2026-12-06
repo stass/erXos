@@ -52,10 +52,16 @@ round_of() ->
     end.
 
 %% Whether reported/1's answer agrees with the walk and the read: accepted only where the
-%% walk is and wherever the read is, each element it gives none or one the walk found.
+%% walk is and wherever the read is, its `rsn` the walk's element of id 48 whole and its
+%% `rsnxe` the one of id 244, each `none` where the walk found none.
 reported({ok, #{rsn := Rsn, rsnxe := Rsnxe}}, {ok, Elements}, _Read) ->
-    Whole = [<<Id, (byte_size(Body)), Body/binary>> || {Id, Body} <- Elements],
-    lists:all(fun(Element) -> Element =:= none orelse lists:member(Element, Whole) end, [Rsn, Rsnxe]);
+    Whole = fun(Of) ->
+                    case [<<Id, (byte_size(Body)), Body/binary>> || {Id, Body} <- Elements, Id =:= Of] of
+                        [] -> none;
+                        [Element | _] -> Element
+                    end
+            end,
+    Rsn =:= Whole(48) andalso Rsnxe =:= Whole(244);
 reported({error, _}, _Walk, {error, _}) -> true;
 reported(_Reported, _Walk, _Read) -> false.
 
