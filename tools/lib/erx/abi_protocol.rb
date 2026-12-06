@@ -4,6 +4,7 @@
 
 require_relative 'abi_model'
 require_relative 'abi_profile'
+require_relative 'abi_records'
 
 module Erx
   module ABI
@@ -113,6 +114,7 @@ module Erx
         kinds = {}
         operations = []
         frames = []
+        records = []
         totals = {}
         version = nil
         reader = nil
@@ -145,11 +147,17 @@ module Erx
             line.fail!('expected one reader c') unless words == ['c'] && reader.nil?
             reader = 'c'
           when 'frame' then frames << frame(line, words, kinds)
+          when 'record' then records << [line, words, children]
           when 'operation'
             operations << operation(line, words, children, kinds, constants)
           else
             line.fail!("unknown protocol member #{keyword}")
           end
+        end
+        unless records.empty?
+          declaration.fail!('a record protocol takes no errors, total, version, reader, frame or operation') if
+            errors || version || reader || !totals.empty? || !frames.empty? || !operations.empty?
+          return Records.protocol(declaration, name, records, kinds, constants, named)
         end
         return Profile.frames(declaration, name: name, kinds: kinds, frames: frames, totals: totals,
                                            version: version, reader: reader, constants: constants, named: named,

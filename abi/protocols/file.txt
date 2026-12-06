@@ -1,0 +1,271 @@
+# Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+# SPDX-License-Identifier: BSD-2-Clause
+# The file record (docs/design-file-requests.md#the-file-record): the
+# operations one domain's sender hands an owner of another domain's tree,
+# and their replies, as Erlang terms while records travel as messages
+# (rung 3 of docs/design-file-requests.md#the-ladder).
+# tools/lib/erx/abi_emit_record_grammar.rb generates
+# build/gen/otp/erts/preloaded/src/erx_file_grammar.erl from it: decode/1
+# for a record, decode_reply/2 for its reply, writes/1 and changes/1 from
+# the marks, and is_name/1.
+#
+# A record is {Operation, Tag, Field...}, its fields in the order below.
+# Its Tag is {Pool, Entry, Generation}: Pool is work or wait, the pool the
+# record took its entry from (docs/design-file-requests.md#admission),
+# Entry is 0 to file_records - 1 and Generation a u32 that rises each time
+# the sender reuses the entry (docs/design-file-requests.md#waiting).
+# A record's first field names its file: of kind open, an open the owner
+# gave the sender; of kind place, where a walk starts and the names walked
+# from there. A cancel names no file: its tag is the tag of the waiting
+# record it cancels.
+#
+# A reply is ok, {ok, Field...} in the order of the record's reply
+# lines, {error, Errno} with an errno of abi/errno.txt, or for a record
+# whose fields hold a place, {walked, Field, Count, link}: the walk of
+# that place field stopped at a link, the name after the first Count of
+# its names, and the operation has not run
+# (docs/design-file-requests.md#the-file-record). A cancel has no reply
+# of its own: the record it cancels is answered.
+#
+# Members, besides the kinds of protocols/9p.txt (integer, text, tuple,
+# list, map) and unions whose cases are atoms, each with the fields of
+# its tuple or none for a bare atom:
+# * "record NAME" starts a record; its lines follow.
+# * "field NAME KIND": a request field, in the record's order.
+# * "reply NAME KIND": a reply field, in the reply's order.
+# * "check R.M le Q.M": a reply field held to a request field, measured
+#   as in protocols/9p.txt (value, bytes, length or packed).
+# * "changes WHAT", WHAT one of bytes, size, names or attrs, optionally
+#   with "when FIELD" (a boolean field is true), "when FIELD is ATOM..."
+#   (the field is one of a union's atoms) or "when FIELD has ATOM" (a
+#   list holds the atom, or a map has the key); or "changes nothing".
+#   Every record but the cancel says one or the other, so none is
+#   read-only by omission: a read-only grant refuses a record that
+#   changes anything (writes/1).
+# * "waits when FIELD": the record may take a wait entry when its
+#   boolean FIELD is true; every other record takes a work entry.
+# * "cancels": the one record whose tag is on the wait pool, with no
+#   field, reply or changes.
+#
+# Readings where docs/design-file-requests.md states no bound:
+# * An open is a u32 and a grant's number a u64; whoever numbers grants
+#   keeps them below 2^64 (unverified for erlang:unique_integer/1).
+# * A read's, a readdir's and an extended attribute's count, and a write's
+#   and a value's bytes, are at most one data slot, prog_data_slot_bytes.
+# * A link's text is bytes without NUL of at most p9_symlink_max, the
+#   bound the codec at the edges carries. A readdir reply's entries take,
+#   packed as 9P2000.L packs them (p9_dirent_fixed bytes and the name's),
+#   at most the record's count, which p9_dirents_max entries of one-byte
+#   names fill.
+# * A time is seconds since the epoch, unsigned, and nanoseconds below 10^9.
+# * A mode in a record is the permission bits only, 0 to 0xfff.
+
+# The records one domain may have in flight at another on its work
+# entries, and the locks it may have waiting there on its wait entries
+# (docs/design-file-requests.md#admission).
+limit file_records u32 16
+# The plain names a place walks (docs/design-file-requests.md#the-file-record).
+limit file_names_max u32 16
+
+protocol erx_file
+  integer open u32
+  integer grant u64
+  integer count u32 max @prog_data_slot_bytes
+  integer offset u64 max @off_max
+  integer mode u32 max 0xfff
+  text name max @name_max utf8 refuse nul slash empty dot dotdot
+  text entry_name max @name_max utf8 refuse nul slash empty
+  text xattr_name max @name_max utf8 refuse nul slash empty
+  text data max @prog_data_slot_bytes
+  text target max @p9_symlink_max refuse nul
+  list names name max @file_names_max
+  union place
+    case grant grant names
+    case open open names
+  union access
+    case read
+    case write
+    case rdwr
+    case none
+  union open_flag
+    case create
+    case excl
+    case trunc
+    case append
+    case directory
+    case nofollow
+    case sync
+  list open_flags open_flag max 7
+  union lock_type
+    case rdlck
+    case wrlck
+    case unlck
+  union xattr_mode
+    case either
+    case create
+    case replace
+  integer nsec u32 max 999999999
+  tuple time u64 nsec
+  tuple dirent u64 u64 u8 entry_name
+  list dirents dirent max @p9_dirents_max packed @p9_dirent_fixed
+  map attr
+    field valid u64
+    field mode u32
+    field uid u32
+    field gid u32
+    field nlink u64
+    field rdev u64
+    field ino u64
+    field size u64
+    field blksize u64
+    field blocks u64
+    field atime time
+    field mtime time
+    field ctime time
+    field btime time
+    field gen u64
+  map set_attr
+    optional mode mode
+    optional uid u32
+    optional gid u32
+    optional size offset
+    optional atime time
+    optional mtime time
+  map statfs
+    field type u32
+    field bsize u32
+    field blocks u64
+    field bfree u64
+    field bavail u64
+    field files u64
+    field ffree u64
+    field fsid u64
+    field namelen u32
+  record open
+    field place place
+    field access access
+    field flags open_flags
+    field mode mode
+    reply open open
+    changes bytes when access is write rdwr
+    changes size when flags has trunc
+    changes names when flags has create
+  record close
+    changes nothing
+    field open open
+  record read
+    changes nothing
+    field open open
+    field offset offset
+    field count count
+    reply data data
+    check data.bytes le count.value
+  record write
+    field open open
+    field offset offset
+    field data data
+    reply count count
+    check count.value le data.bytes
+    changes bytes
+  record getattr
+    changes nothing
+    field place place
+    reply attr attr
+  record setattr
+    field place place
+    field set set_attr
+    changes attrs
+    changes size when set has size
+  record readdir
+    changes nothing
+    field open open
+    field offset u64
+    field count count
+    reply entries dirents
+    check entries.packed le count.value
+  record mkdir
+    field place place
+    field name name
+    field mode mode
+    changes names
+  record unlink
+    field place place
+    field name name
+    field directory boolean
+    changes names
+  record rename
+    field place place
+    field name name
+    field to place
+    field to_name name
+    changes names
+  record link
+    field place place
+    field to place
+    field name name
+    changes names
+  record symlink
+    field place place
+    field name name
+    field target target
+    changes names
+  record readlink
+    changes nothing
+    field place place
+    reply target target
+  record statfs
+    changes nothing
+    field place place
+    reply statfs statfs
+  record fsync
+    changes nothing
+    field open open
+    field data_only boolean
+  record getxattr
+    changes nothing
+    field place place
+    field name xattr_name
+    field count count
+    reply value data
+    check value.bytes le count.value
+  record listxattr
+    changes nothing
+    field place place
+    field count count
+    reply names data
+    check names.bytes le count.value
+  record setxattr
+    field place place
+    field name xattr_name
+    field value data
+    field mode xattr_mode
+    changes attrs
+  record removexattr
+    field place place
+    field name xattr_name
+    changes attrs
+  record lock
+    changes nothing
+    field open open
+    field type lock_type
+    field start offset
+    field length offset
+    field owner u64
+    field wait boolean
+    waits when wait
+  record getlock
+    changes nothing
+    field open open
+    field type lock_type
+    field start offset
+    field length offset
+    field owner u64
+    reply type lock_type
+    reply start offset
+    reply length offset
+    reply owner u64
+  record remove
+    field open open
+    changes names
+  record cancel
+    cancels

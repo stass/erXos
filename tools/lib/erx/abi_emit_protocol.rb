@@ -6,6 +6,7 @@ require_relative 'abi_model'
 require_relative 'abi_emit_erlang'
 require_relative 'abi_emit_frame_grammar'
 require_relative 'abi_emit_profile'
+require_relative 'abi_emit_record_grammar'
 
 module Erx
   module ABI
@@ -35,6 +36,8 @@ module Erx
         schema.protocols.to_h do |protocol|
           emitter = if protocol.key?(:frames)
                       FrameGrammarEmitter.new(protocol)
+                    elsif protocol.key?(:records)
+                      RecordGrammarEmitter.new(protocol)
                     else
                       new(protocol)
                     end

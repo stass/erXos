@@ -1,0 +1,192 @@
+%% Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+%% SPDX-License-Identifier: BSD-2-Clause
+
+%% EUnit cases of erx_file_grammar, the term grammar abi/protocols/file.txt generates:
+%% every record of the table decodes, a place walks only plain names within its bounds,
+%% a tag names an entry of its pool, writes/1 and changes/1 follow the table's marks,
+%% and a reply is held to its record. test/host/erx_file_grammar_test.rb runs them, and
+%% the fuzz target takes its valid records from records/0.
+
+-module(erx_file_grammar_tests).
+-include_lib("eunit/include/eunit.hrl").
+-export([records/0]).
+
+-define(G, erx_file_grammar).
+-define(WORK, {work, 0, 1}).
+-define(WAIT, {wait, 3, 7}).
+-define(PLACE, {grant, 5, [<<"usr">>, <<"lib">>]}).
+-define(AT, {open, 9, []}).
+
+%% One valid record of each operation of the table.
+records() ->
+    [{open, ?WORK, ?PLACE, read, [], 0},
+     {open, ?WORK, ?AT, none, [nofollow], 0},
+     {close, ?WORK, 9},
+     {read, ?WORK, 9, 0, 65536},
+     {write, ?WORK, 9, 100, <<"bytes">>},
+     {getattr, ?WORK, ?AT},
+     {setattr, ?WORK, ?PLACE, #{mode => 8#644, atime => {1, 0}}},
+     {readdir, ?WORK, 9, 0, 4096},
+     {mkdir, ?WORK, ?PLACE, <<"d">>, 8#755},
+     {unlink, ?WORK, ?PLACE, <<"d">>, true},
+     {rename, ?WORK, ?PLACE, <<"a">>, {grant, 5, []}, <<"b">>},
+     {link, ?WORK, ?AT, ?PLACE, <<"l">>},
+     {symlink, ?WORK, ?PLACE, <<"s">>, <<"../x">>},
+     {readlink, ?WORK, ?PLACE},
+     {statfs, ?WORK, ?AT},
+     {fsync, ?WORK, 9, false},
+     {getxattr, ?WORK, ?AT, <<"user.a">>, 255},
+     {listxattr, ?WORK, ?AT, 1024},
+     {setxattr, ?WORK, ?AT, <<"user.a">>, <<"v">>, either},
+     {removexattr, ?WORK, ?AT, <<"user.a">>},
+     {lock, ?WORK, 9, wrlck, 0, 0, 42, false},
+     {lock, ?WAIT, 9, rdlck, 10, 5, 42, true},
+     {getlock, ?WORK, 9, wrlck, 0, 0, 42},
+     {remove, ?WORK, 9},
+     {cancel, ?WAIT}].
+
+ok(Record) -> ?G:decode(Record) =:= {ok, Record}.
+
+every_operation_decodes_test() ->
+    [?assertEqual({ok, Record}, ?G:decode(Record)) || Record <- records()],
+    ?assertEqual(lists:sort(?G:operations()),
+                 lists:usort([element(1, Record) || Record <- records()])).
+
+%% A name in a place or a name field: at most name_max bytes.
+name_test() ->
+    Longest = binary:copy(<<"n">>, 255),
+    TooLong = binary:copy(<<"n">>, 256),
+    ?assert(?G:is_name(Longest)),
+    ?assertNot(?G:is_name(TooLong)),
+    ?assert(ok({getattr, ?WORK, {grant, 1, [Longest]}})),
+    ?assertNot(ok({getattr, ?WORK, {grant, 1, [TooLong]}})),
+    ?assertNot(ok({mkdir, ?WORK, ?PLACE, TooLong, 0})).
+
+%% A walk only descends: no "..", ".", empty name, slash, NUL or invalid UTF-8.
+dotdot_test() ->
+    [begin
+         ?assertNot(?G:is_name(Bad)),
+         ?assertNot(ok({getattr, ?WORK, {grant, 1, [<<"a">>, Bad]}})),
+         ?assertNot(ok({mkdir, ?WORK, ?PLACE, Bad, 0}))
+     end || Bad <- [<<"..">>, <<".">>, <<>>, <<"a/b">>, <<"a", 0>>, <<16#ff>>, "a", a]],
+    ?assert(?G:is_name(<<"...">>)),
+    ?assert(?G:is_name(<<"..a">>)).
+
+place_test() ->
+    Names = lists:duplicate(16, <<"a">>),
+    ?assert(ok({getattr, ?WORK, {grant, 1, Names}})),
+    ?assert(ok({getattr, ?WORK, {open, 16#ffffffff, Names}})),
+    ?assertNot(ok({getattr, ?WORK, {grant, 1, [<<"a">> | Names]}})),
+    ?assertNot(ok({getattr, ?WORK, {open, 16#100000000, []}})),
+    ?assertNot(ok({getattr, ?WORK, {grant, -1, []}})),
+    ?assertNot(ok({getattr, ?WORK, {grant, 1, [<<"a">> | <<"b">>]}})),
+    ?assertNot(ok({getattr, ?WORK, {root, 1, []}})),
+    ?assertNot(ok({getattr, ?WORK, 9})),
+    ?assertNot(ok({read, ?WORK, ?AT, 0, 1})).
+
+tag_test() ->
+    Read = fun(Tag) -> {read, Tag, 9, 0, 1} end,
+    ?assert(ok(Read({work, 15, 16#ffffffff}))),
+    ?assertNot(ok(Read({work, 16, 0}))),
+    ?assertNot(ok(Read({work, -1, 0}))),
+    ?assertNot(ok(Read({work, 0, 16#100000000}))),
+    ?assertNot(ok(Read({other, 0, 0}))),
+    ?assertNot(ok(Read({work, 0}))),
+    %% Only a lock that asks to wait takes a wait entry, and it may take a work one.
+    ?assertNot(ok(Read(?WAIT))),
+    ?assertNot(ok({lock, ?WAIT, 9, wrlck, 0, 0, 1, false})),
+    ?assert(ok({lock, ?WORK, 9, wrlck, 0, 0, 1, true})),
+    ?assertNot(ok({lock, ?WAIT, 9, wrlck, 0, 0, 1, yes})),
+    %% A cancel names a waiting record's tag.
+    ?assertNot(ok({cancel, ?WORK})),
+    ?assertNot(ok({cancel, ?WAIT, 9})).
+
+bounds_test() ->
+    ?assertNot(ok({read, ?WORK, 9, 0, 65537})),
+    ?assert(ok({read, ?WORK, 9, 16#7fffffffffffffff, 0})),
+    ?assertNot(ok({read, ?WORK, 9, 16#8000000000000000, 0})),
+    ?assertNot(ok({write, ?WORK, 9, 0, binary:copy(<<0>>, 65537)})),
+    ?assertNot(ok({open, ?WORK, ?PLACE, read, [], 8#10000})),
+    ?assertNot(ok({open, ?WORK, ?PLACE, all, [], 0})),
+    ?assertNot(ok({open, ?WORK, ?PLACE, read, [create | trunc], 0})),
+    ?assertNot(ok({open, ?WORK, ?PLACE, read, lists:duplicate(8, create), 0})),
+    ?assertNot(ok({symlink, ?WORK, ?PLACE, <<"s">>, <<"a", 0>>})),
+    ?assertNot(ok({symlink, ?WORK, ?PLACE, <<"s">>, binary:copy(<<"a">>, 4096)})),
+    ?assertNot(ok({setxattr, ?WORK, ?AT, <<>>, <<>>, either})),
+    ?assertNot(ok({setattr, ?WORK, ?PLACE, #{mode => 0, colour => blue}})),
+    ?assertNot(ok({setattr, ?WORK, ?PLACE, #{size => -1}})),
+    ?assert(ok({setattr, ?WORK, ?PLACE, #{mtime => {0, 999999999}}})),
+    ?assertNot(ok({setattr, ?WORK, ?PLACE, #{mtime => {0, 1000000000}}})),
+    ?assertNot(ok({setattr, ?WORK, ?PLACE, [{mode, 0}]})),
+    ?assertNot(ok({close, ?WORK, 9, extra})),
+    ?assertEqual({error, einval}, ?G:decode(not_a_record)).
+
+writes_test() ->
+    Open = fun(Access, Flags) -> {open, ?WORK, ?PLACE, Access, Flags, 0} end,
+    ?assertNot(?G:writes(Open(read, [nofollow, directory]))),
+    ?assertNot(?G:writes(Open(none, []))),
+    ?assert(?G:writes(Open(write, []))),
+    ?assert(?G:writes(Open(rdwr, []))),
+    ?assert(?G:writes(Open(read, [trunc]))),
+    ?assert(?G:writes(Open(read, [create]))),
+    ?assertEqual([bytes, size, names], ?G:changes(Open(rdwr, [create, trunc]))),
+    ?assertEqual([attrs], ?G:changes({setattr, ?WORK, ?PLACE, #{}})),
+    ?assertEqual([attrs, size], ?G:changes({setattr, ?WORK, ?PLACE, #{size => 0}})),
+    Writing = [write, setattr, mkdir, unlink, rename, link, symlink, setxattr, removexattr, remove],
+    [?assertEqual(lists:member(element(1, Record), Writing) orelse element(1, Record) =:= open
+                      andalso element(4, Record) =/= read andalso element(4, Record) =/= none,
+                  ?G:writes(Record)) || Record <- records()],
+    ?assert(?G:writes({write, ?WORK, 9, 0, not_bytes})),
+    %% A term that is no record is refused as writing, so a skipped decode/1 fails closed.
+    ?assert(?G:writes(junk)).
+
+reply_test() ->
+    Read = {read, ?WORK, 9, 0, 4},
+    ?assertEqual({ok, {ok, <<"abcd">>}}, ?G:decode_reply(Read, {ok, <<"abcd">>})),
+    ?assertEqual({error, eio}, ?G:decode_reply(Read, {ok, <<"abcde">>})),
+    Write = {write, ?WORK, 9, 0, <<"ab">>},
+    ?assertEqual({ok, {ok, 2}}, ?G:decode_reply(Write, {ok, 2})),
+    ?assertEqual({error, eio}, ?G:decode_reply(Write, {ok, 3})),
+    ?assertEqual({ok, {error, eagain}}, ?G:decode_reply(Read, {error, eagain})),
+    ?assertEqual({ok, {error, enoent}}, ?G:decode_reply(junk, {error, enoent})),
+    ?assertEqual({error, eio}, ?G:decode_reply(Read, {error, not_an_errno})),
+    ?assertEqual({error, eio}, ?G:decode_reply(Read, ok)),
+    ?assertEqual({error, eio}, ?G:decode_reply(junk, ok)),
+    Get = {getxattr, ?WORK, ?AT, <<"user.a">>, 1},
+    ?assertEqual({error, eio}, ?G:decode_reply(Get, {ok, <<"ab">>})),
+    %% A cancel has no reply of its own: the record it cancels is answered.
+    ?assertEqual({error, eio}, ?G:decode_reply({cancel, ?WAIT}, ok)),
+    Lock = {getlock, ?WORK, 9, wrlck, 0, 0, 1},
+    ?assertEqual({ok, {ok, unlck, 0, 0, 0}}, ?G:decode_reply(Lock, {ok, unlck, 0, 0, 0})),
+    ?assertEqual({error, eio}, ?G:decode_reply(Lock, {ok, none, 0, 0, 0})).
+
+%% A walk stops at a link among the place's names, and only a place field's walk does.
+walked_test() ->
+    Rename = {rename, ?WORK, ?PLACE, <<"a">>, {grant, 5, [<<"x">>]}, <<"b">>},
+    ?assertEqual({ok, {walked, place, 1, link}}, ?G:decode_reply(Rename, {walked, place, 1, link})),
+    ?assertEqual({error, eio}, ?G:decode_reply(Rename, {walked, place, 2, link})),
+    ?assertEqual({ok, {walked, to, 0, link}}, ?G:decode_reply(Rename, {walked, to, 0, link})),
+    ?assertEqual({error, eio}, ?G:decode_reply(Rename, {walked, to, 1, link})),
+    ?assertEqual({error, eio}, ?G:decode_reply(Rename, {walked, name, 0, link})),
+    ?assertEqual({error, eio}, ?G:decode_reply({getattr, ?WORK, ?AT}, {walked, place, 0, link})),
+    ?assertEqual({error, eio}, ?G:decode_reply({read, ?WORK, 9, 0, 1}, {walked, place, 0, link})).
+
+attr_test() ->
+    Attr = maps:from_list([{Key, 0} || Key <- [valid, mode, uid, gid, nlink, rdev, ino, size,
+                                                 blksize, blocks, gen]]
+                          ++ [{Key, {0, 999999999}} || Key <- [atime, mtime, ctime, btime]]),
+    Getattr = {getattr, ?WORK, ?AT},
+    ?assertEqual({ok, {ok, Attr}}, ?G:decode_reply(Getattr, {ok, Attr})),
+    ?assertEqual({error, eio}, ?G:decode_reply(Getattr, {ok, maps:remove(gen, Attr)})),
+    ?assertEqual({error, eio}, ?G:decode_reply(Getattr, {ok, Attr#{extra => 0}})).
+
+%% A readdir reply's entries, packed as 9P2000.L packs them (24 bytes and the name's),
+%% take at most the record's count.
+readdir_reply_test() ->
+    Entry = {1, 1, 8, <<"abcd">>},
+    Readdir = fun(Count) -> {readdir, ?WORK, 9, 0, Count} end,
+    ?assertEqual({ok, {ok, [Entry, Entry]}}, ?G:decode_reply(Readdir(56), {ok, [Entry, Entry]})),
+    ?assertEqual({error, eio}, ?G:decode_reply(Readdir(55), {ok, [Entry, Entry]})),
+    ?assertEqual({ok, {ok, []}}, ?G:decode_reply(Readdir(0), {ok, []})),
+    Long = {1, 1, 8, binary:copy(<<"n">>, 255)},
+    ?assertEqual({error, eio}, ?G:decode_reply(Readdir(1), {ok, lists:duplicate(2621, Long)})).

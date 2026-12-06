@@ -62,6 +62,7 @@ include errno.txt
 include termios.txt
 include protocols/9p.txt
 include protocols/prog.txt
+include protocols/file.txt
 include protocols/hostlink.txt
 include formats/ui.txt
 include formats/draw.txt
