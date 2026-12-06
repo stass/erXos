@@ -591,9 +591,10 @@ patterns, and from the marks which operations each rule of this
 document covers. So one declaration is the grammar on every side, and
 no hand-written decoder reads a record. It also declares the
 protocol's one bound on records between domains, `file_records`, 16:
-the records one domain may have in flight at another, which the
-client's count, the owner's rows and a record lane's ring all take
-from it ([Admission](#admission)).
+the records one domain may have in flight at another on its work
+entries, and the locks it may have waiting there on its wait entries,
+which the client's two pools, the owner's rows and a record lane's
+ring all take from it ([Admission](#admission)).
 
 A record is read once. From a program the kernel copies its words out
 of the caller's UTCB into the file thread's, and a path is copied out
@@ -727,15 +728,16 @@ processes:
   client domain's end, which the owner learns from `monitor_node/2`, a
   watch of the connection that sends nothing to the other domain
   ([design-domains.md](design-domains.md#flow-control));
-* **records**, at most `file_records` for each other domain, each from
-  its arrival until the connection has taken its reply. One it cannot
-  answer at once, a lock that must wait or a read of a terminal, stays
-  there until the owner answers it or a `cancel` ends it. The limit is
-  the client domain's own count ([Admission](#admission)), so a record
-  from erXos's runtime never meets it. A record that does, from a
-  sender that breaks the protocol, is answered `EAGAIN` at once, takes
-  no row and is counted; its reply is sent once, and if the connection
-  refuses it the loss is counted too.
+* **records**, at most `file_records` for each other domain on its
+  work entries and as many on its wait entries, each from its arrival
+  until the connection has taken its reply. The owner answers a record
+  on a work entry within its own work; a lock that must wait for its
+  holder came on a wait entry and stays until the lock table grants it or a
+  `cancel` ends it ([Admission](#admission)). The limits are the client
+  domain's own pools, so a record from erXos's runtime never meets
+  them. A record that does, from a sender that breaks the protocol, is
+  answered `EAGAIN` at once, takes no row and is counted; its reply is
+  sent once, and if the connection refuses it the loss is counted too.
 
 These tables are the owner's in Erlang while records reach it as
 messages, at rung 3 of [the ladder](#the-ladder); once records arrive
@@ -800,12 +802,16 @@ input task takes from the core the records to hand on.
 
 **Record lanes.** Beside its two lanes, a connection between a domain
 and a file server it holds a grant at has two record lanes, one in
-each direction, each a ring of `file_records` records with a payload
-area of as many slots of 64 KiB, which the system domain makes with the connection and
-charges to the connection's budget, as it makes a display client's
-pixel area ([design-domains.md](design-domains.md#connections)). A
-record's bytes travel in the payload slot whose index is its entry,
-and a reply's in the same slot. Each core is the one writer of its
+each direction, each a ring of twice `file_records` records, one
+position for each work entry and one for each wait entry
+([Admission](#admission)), with a payload area of `file_records`
+slots of 64 KiB, one for each work entry, which the system domain makes
+with the connection and charges to the connection's budget, as it
+makes a display client's pixel area
+([design-domains.md](design-domains.md#connections)). A record's bytes
+travel in the payload slot whose index is its entry, and a reply's in
+the same slot; a lock and its reply carry no bytes, so a wait entry
+has no slot. Each core is the one writer of its
 outbound ring and reads the other only through the generated decoder.
 A ring has room for every record a core may have in flight at that
 server, so a record is never refused for room; a reply waits in its
@@ -836,7 +842,7 @@ and nothing else of the domain sends one: a program's handler, a
 bridge and an Erlang process that calls on another domain's file hand
 it their records at rung 3, and the session's core hands it every
 record for another domain at rung 4. The sender keeps the domain's
-count ([Admission](#admission)), sends each record with itself as the
+pools ([Admission](#admission)), sends each record with itself as the
 reply's destination, and at the reply frees the record's entry and
 passes the reply to its caller. A caller's end detaches its records as
 an image's end does in a core ([Waiting](#waiting)): the sender sends
@@ -850,10 +856,10 @@ send, link or monitor towards a busy domain suspends it:
 `erts_dsig_prepare` marks such a process's signals to pass the busy
 state (`beam/dist.c:3467`), and `erts_dsig_send` suspends only a
 sender that does not (`:3880`). Its frames go onto the connection's
-queue past the busy limit, and the domain's count bounds them: a
+queue past the busy limit, and the domain's pools bound them: a
 server that stops reading holds at most `file_records` records of the
-domain, 1 MiB with their bytes, and one `cancel` for each, in the
-client domain's memory. The sender goes on taking records for every
+domain, 1 MiB with their bytes, as many locks, and one `cancel` for
+each, in the client domain's memory. The sender goes on taking records for every
 other domain, and no handler, bridge or caller sends to the
 connection, so a handler goes on with its program's calls on `/tmp`,
 its signals and its exit. Nothing is refused, so nothing is sent again
@@ -872,34 +878,60 @@ the refused reply, bounds an owner's replies.
 
 ### Admission
 
-**One count for each pair of domains.** A domain has at most
-`file_records` records in flight at another domain, whichever of its
-callers made them and whichever owners there take them. Every record
-for another domain passes one place in its domain before it is sent,
-and that place alone keeps the count: the domain's sender while
-records travel as messages, at rungs 3 and 4
-([Crossings](#crossings)), and the core once they travel on record
-lanes, where the core's entries for that domain are the count and the
-lane's ring has room for each of them. A record takes an entry when it
-is sent and gives it back only at its reply, or at its owner's, the
-owner's domain's or the connection's end. A `cancel` takes no entry
-and frees none, so a cancelled record keeps its entry until its owner
-answers it. A record that finds every entry taken waits in that place,
-in the order it came, and is sent when a reply frees one. So no sender
-has a count of its own, no record from erXos's runtime is refused for
-the count, and none is dropped.
+**Two pools for each pair of domains.** A record for another domain
+takes an entry from one of two pools its domain has at that domain,
+each of `file_records` entries, whichever of its callers made the
+records and whichever owners there take them: **work entries**, for
+records an owner answers within its own work, and **wait entries**,
+for the one record whose answer waits on another party, a `lock` that
+asks to wait, as `fcntl`'s `F_SETLKW` and `lockf`'s `F_LOCK` do. The
+operation and its wait flag decide the pool, so a lock that asks to
+wait takes a wait entry even when it will be granted at once, since
+nothing before the lock table knows. Every record for another domain
+passes one point in its domain before it is sent, and that point alone
+keeps both pools: the domain's sender while records travel as
+messages, at rungs 3 and 4 ([Crossings](#crossings)), and the core
+once they travel on record lanes, where the core's entries for that
+domain are the pools and the lane's ring has a position for each. A
+record's tag names its entry, so the owner reads from the record which
+pool it came on. A record takes its entry when it is sent and gives it
+back only at its reply, or at its owner's, the owner's domain's or the
+connection's end. A `cancel` takes no entry and frees none, so a
+cancelled record keeps its entry until its owner answers it, which for
+a waiting lock the lock table does at once, since a waiting lock has
+begun nothing ([design-files.md](design-files.md#locks)). A record
+that finds every work entry taken waits at that point, in the order it
+came, and is sent when a reply frees one. So no sender has a count of
+its own, no record from erXos's runtime is refused for a pool, and
+none is dropped.
 
-The owner's limit is the same number: it keeps at most `file_records`
-rows for each other domain ([Trees](#trees)). Only a sender that
-breaks the protocol passes it, and is answered `EAGAIN`
+**No work entry waits for another party.** An owner answers a record
+on a work entry within its own work: a read, a `stat`, an unlock, a
+`close` and a lock that does not ask to wait each end once the owner
+and its medium have done their part. The one record that can wait for
+another party never holds a work entry, so a domain's work entries at
+a server always come back, whatever its programs wait for there.
+Sixteen programs waiting for a lock that a seventeenth holds leave the
+domain's reads and `stat`s free to go, and the holder's unlock, which
+is what ends their wait, finds a work entry as any record does.
+
+**What stays bounded is the waiting locks.** A domain has at most
+`file_records` locks waiting at one other domain, and as many at one
+owner of its own runtime. A lock that asks to wait and finds every
+wait entry taken does not wait for one: it takes a work entry with its
+wait flag, and the lock table answers it in the step that takes it,
+granted if it conflicts with nothing and `ENOLCK` if it must wait,
+the error FreeBSD gives for a lock request past a system's limit
+(`lib/libsys/fcntl.2`, `ENOLCK`). Waiting in the client for a wait
+entry would deadlock where no POSIX system does: the program that
+holds the lock sixteen others wait for may itself ask for a second
+lock before it unlocks the first.
+
+The owner's limits are the same number: it keeps at most
+`file_records` rows for each other domain on work entries and as many
+on wait entries ([Trees](#trees)). Only a sender that breaks the
+protocol passes one, and is answered `EAGAIN`
 ([Refusals and error results](#refusals-and-error-results)).
-
-One count has one cost. Records that wait without bound at one domain,
-lock requests that must wait among them, hold their entries while they
-wait, so `file_records` of them make every further record of the
-domain for that domain wait until the owner answers one of them, which
-it also does at the `cancel` that follows its caller's end. Records for
-every other domain go on.
 
 ### The file gate and the file thread
 
@@ -978,10 +1010,12 @@ references the record took (a count on its description), the owner it
 went to, and its **destination**, an image's request slot and the
 record's number, or the Erlang process that called. The entry's index
 and generation are the record's **tag**, which the owner's reply
-carries back. A core keeps at most `file_records` records in flight
-at one other domain, which on record lanes is its domain's count
-([Admission](#admission)), and at most as many at one owner of its own
-runtime; a further record waits in the core for an entry.
+carries back. A core keeps, at one other domain and at each owner of
+its own runtime, at most `file_records` records on work entries and
+as many locks on wait entries, which on record lanes are its domain's
+pools ([Admission](#admission)); a further record waits in the core
+for a work entry, and a further lock that asks to wait takes a work
+entry and is answered at once.
 
 To `liberx` the gate's reply is `wait`, and the thread waits for its
 request slot's reply in a **closed** wait, as for every request in
@@ -1186,7 +1220,9 @@ A tree's locks stay in its lock table, `erx_fs_locks`, an Erlang
 process beside the tree's owner
 ([design-files.md](design-files.md#locks)). `lock` and `getlock` go to
 the owner as any record does, with the program's `ProcId`, and the
-owner takes them to the table. One rule of the core keeps POSIX's
+owner takes them to the table; a lock that asks to wait travels on a
+wait entry, so its wait holds up no other record
+([Admission](#admission)). One rule of the core keeps POSIX's
 obligation that a process's locks on a file end at every close of a
 descriptor of it.
 
@@ -1544,7 +1580,8 @@ gains, what it breaks and for whom.
 | A process's record locks on a file end at every close of a descriptor of it | one mark for each process, and one record for the close of a descriptor that leaves its open other references, about 2.5 us on the board, an estimate | SQLite's default locking, `lockf`, mail spools; locks owned by the open, as `flock` gives, would need neither | kept: the cost is one record |
 | A read records `atime` | a change at the owner for every read, so no read could be answered from memory alone | mail readers that compare `atime` with `mtime`; `tmpwatch`-style cleaners | given up, as no tree records it today: every read is answered from memory with nothing to write; such programs see `atime` set only at a file's making and at a `setattr`, as under `noatime` ([What a server keeps](#what-a-server-keeps)) |
 | A store through a shared mapping, or a later write through a descriptor, and a `read` or a shared mapping of the same file see one file | the mapper, the session's table of open files, a change of owner for every record on a mapped file, a copy of each mapped page, and the write-back of stored pages | LMDB, SQLite with `mmap_size` set, Berkeley DB's regions, and any program that maps a file shared to read it; nothing in the tree | given up: `MAP_SHARED` of a file that can change answers `ENODEV`, whatever its protection. It gains the mapper, its table, the routing of a mapped file's records, the copies and the write-back, which Fiasco cannot support anyway, and breaks every program that maps such a file shared; a file that cannot change still maps shared ([Mapped files](#mapped-files)) |
-| A file call can be interrupted by a signal | an open wait for a record, and a cancelled request to account for | nothing for a regular file, where POSIX's systems do not interrupt either; a terminal's and a pipe's waits are open and are not file records ([design-programs.md](design-programs.md#signals-in-liberx)) | given up for a file record: no record to cancel and no partial result; a program that expects `EINTR` from a regular file's `read` never gets it |
+| A file call can be interrupted by a signal | an open wait for a record, and a cancelled request to account for | nothing for a regular file's reads and writes, where POSIX's systems do not interrupt either; a blocking lock, which FreeBSD's `fcntl` ends with `EINTR` at a caught signal (`lib/libsys/fcntl.2`; `sys/kern/kern_lockf.c` sleeps with `PCATCH`), so a program can time a lock out with `alarm`; a terminal's and a pipe's waits are open and are not file records ([design-programs.md](design-programs.md#signals-in-liberx)) | given up for a file record: no record to cancel and no partial result; a program that expects `EINTR` from a regular file's `read` never gets it, and one that times a blocking lock out with `alarm` waits for the lock ([Open decisions](#open-decisions)) |
+| A blocking lock waits however many other locks wait | a wait entry for each waiting lock, at the client and at the owner, beside the work entries ([Admission](#admission)) | many processes queued on one lock file, as parallel jobs that serialize on it are | kept up to `file_records` (16) waiting locks of one domain at another; past them a blocking lock that must wait answers `ENOLCK`, FreeBSD's error for a lock request past a system's limit, where FreeBSD would let it wait; a lock that need not wait is granted as usual |
 
 ## The path of each call
 
@@ -1584,6 +1621,7 @@ process, the grant and the volume, in three exchanges.
 | Rights of a handle are checked where it is used | an open number is looked up in the calling image's table; the access mode and the authority are fixed at the open; the owner checks the grant's rights and the open's mode again on every record |
 | The session can take a file away | the handler closes any open through the core and ends an image's entry with its image; a deleted gate fails every later call |
 | A hung owner hangs no one else, and a stopped reader stops no owner | no thread and no process of the session waits for an owner: the step answers `wait` and the file thread goes on; a full lane leaves a record in its core's entry or a reply in its row, bounded by 16 records at each domain; at rung 3 an owner replies with `[nosuspend, notify]` (P3) |
+| A waiting lock holds up no other call | a lock that asks to wait takes a wait entry, never a work entry, and an owner answers every record on a work entry within its own work, so a domain's work entries at a server always come back; waiting locks are bounded by `file_records` at each domain, past which a lock that must wait answers `ENOLCK` ([Admission](#admission)) |
 | A call reaches only its image | one gate and one channel for each image, the gate's label the image's incarnation, which a later image never shares; an `exec` gives the new image its own ([design-programs.md](design-programs.md#invariants), P11) |
 | A walked fid at an edge names its file, not its path | the bridge's fid is an open with no access, which holds its node ([The bridge](#the-bridge)) |
 | Text from a program is escaped at a sink | the core shows no text: a name is bytes of a tree |
@@ -1701,10 +1739,10 @@ step. An owner is one process and runs one record at a time.
 | The file thread has taken an image's record and has not stepped it when the image ends and a new image takes its index | the step finds the label's generation ended and runs nothing | nothing, in either image |
 | A program ends with records in flight | each loses its destination and its owner is sent a `cancel`; the reply still reaches the core and is finished there alone ([Waiting](#waiting)) | nothing |
 | A pause ends a call the file thread had taken | the call made again finds the slot `kept` or waiting | one answer; the request ran once |
-| An owner stops answering | the records in flight at it wait, within the core's `file_records` entries for its domain; the file threads and the handler go on; a signal whose action ends the program ends it | calls on other files are not delayed; a call on that owner waits, as on a disk that hangs |
-| A server's core stops reading its record lane | the records for it stay in the caller's core, within its `file_records` entries for that domain; the file thread serves every other caller and lane | calls on that domain's files wait; no other call does |
+| An owner stops answering | the records in flight at it wait, within the core's two pools for its domain; the file threads and the handler go on; a signal whose action ends the program ends it | calls on other files are not delayed; a call on that owner waits, as on a disk that hangs |
+| A server's core stops reading its record lane | the records for it stay in the caller's core, within its two pools for that domain; the file thread serves every other caller and lane | calls on that domain's files wait; no other call does |
 | A server stops reading its connection, at rungs 3 and 4 | the domain's one sender runs with `async_dist`, so it is never suspended: at most `file_records` records of the domain wait on the connection's queue, and every further one for that server waits in the sender ([Crossings](#crossings)) | calls on that server's files wait; the program's other calls, its signals and its exit, and every other program, go on |
-| `file_records` records of a domain wait without bound at one other domain, lock requests that must wait | every further record of the domain for that domain waits in its sender or its core until the owner answers one of them, at a grant or at the `cancel` of a caller's end ([Admission](#admission)) | calls on that domain's files wait; calls on every other domain's go on |
+| `file_records` locks of a domain wait at one other domain | they hold the domain's wait entries there and no work entry; every other record goes on; a further lock that asks to wait takes a work entry and is granted at once or answered `ENOLCK` ([Admission](#admission)) | the waiting programs wait until their grants, a signal that ends them, or their owner's end; every other call goes on |
 | A client domain stops reading its replies | its replies wait in their rows at the serving core until it frees their lane slots, at most its own 16; at rung 3 the owner's sends to it are refused and the replies stay in the owner's rows, at most 1 MiB; every other client is served | the other clients see nothing |
 | A grant is taken back while its owner has a record for it | the owner answers the record `EIO` and makes no open; the grant's opens end, and no other grant's; a change already made stays made | `EIO` on that grant's files |
 | An owner, its domain or the connection ends | the caller's core answers `EIO` for every record in flight there and every description on it | `EIO` |
@@ -1731,7 +1769,8 @@ step. An owner is one process and runs one record at a time.
 | A `rename` or a `link` between two trees | `EXDEV` |
 | A `remove`, or a `rename` from an open with no access, whose walked name no longer names the open's node | `ENOENT`, nothing changed |
 | A record that names a grant number the sending domain holds no row for, or an open that is not that domain's | `EACCES`; `EBADF` |
-| A record from a domain that already has `file_records` records at the owner | `EAGAIN` at once, with no row, and counted; erXos's runtime never sends it ([Admission](#admission)) |
+| A record from a domain that already has `file_records` records at the owner on the record's pool, work entries or wait entries | `EAGAIN` at once, with no row, and counted; erXos's runtime never sends it ([Admission](#admission)) |
+| A lock that asks to wait, arrives on a work entry because the domain's wait entries there are all taken, and must wait | `ENOLCK` at once ([Admission](#admission)) |
 | A name in a place that is empty, `.`, `..` or holds `/` or NUL | `EINVAL` |
 | A file whose owner, grant or connection ended | `EIO` |
 | A reply whose tag names no live entry, an older generation, another owner's record or another operation, or that carries more bytes than asked | dropped and counted; nothing completes |
@@ -1932,7 +1971,7 @@ none.
 | A walked file stays named across a rename or an unlink | a grant's walked fid | an open with no access, and the check of the walked name before a `remove` or a `rename` from it |
 | A step never stops half-way for want of memory | none: a process's heap grows | the reserve and the `short` retry |
 | A record reaches only the image its gate was made for | none: a frame arrives on the image's own channel | the label's generation, checked in the step |
-| A sender never waits for a stopped peer | none: a grant for each client absorbs the wait | one count of `file_records` for each pair of domains, kept by the one place every record for another domain passes; a full lane holds a record in its core's entry or a reply in its row |
+| A sender never waits for a stopped peer | none: a grant for each client absorbs the wait | two pools of `file_records` entries for each pair of domains, one for work and one for waiting locks, kept by the one point every record for another domain passes; a full lane holds a record in its core's entry or a reply in its row |
 | A server answers from memory only states its owner had | none | the owner writes every fill and change report, and a change's report enters the core in the call that publishes its reply |
 
 Fourteen rules today and sixteen in this design: pipelined order and
@@ -1994,7 +2033,8 @@ fail on.
 | A record held between the receive and the step (host, the file thread's loop over a stand-in wait) | the loop receives an image's record and is held; the image exits and a new image takes the index; the loop resumes: the step runs nothing and neither image's table, slots or cells change | the label without its generation: the record runs in the new image's table |
 | No owner hangs the session (programs suite, a stand-in server that stops answering and then stops reading its record lane) | with one program's read waiting at it, another program's calls on `/tmp` and on a second server, and the shell, stay responsive; `SIGTERM` ends the first program | the file thread waiting for room in the full lane: the second program's call on the second server stops |
 | No stopped server holds the sender (programs suite, at rung 3 and again at rung 4, a stand-in server that stops reading its connection) | with one program's reads waiting at it and the connection's queue past its busy limit, the same program's calls on `/tmp`, another program's calls on a second server, and the shell, stay responsive; `SIGTERM` ends the first program; at most `file_records` of the domain's records are queued | the sender run without `async_dist`: the sender is suspended and the second program's call on the second server stops |
-| One count for a domain (host, at rung 3 over stand-in connections, and again with two cores over a record lane; a stand-in owner that holds every lock request until told) | two handlers and an Erlang caller of one client domain each send 16 lock requests that must wait to the one owner, which then grants them one at a time, and one handler's program ends while its requests wait: the owner never holds more than `file_records` of the domain's records, the rest wait in the client domain, the ended program's requests are cancelled and their entries freed only at the owner's answers, and every other record is answered once, none `EAGAIN` | a count kept by each sender: the owner holds 16 and answers the next `EAGAIN`; or an entry freed at its `cancel`: the owner meets a record past its limit while the cancelled ones hold their rows and answers it `EAGAIN` |
+| One count of work entries for a domain (host, at rung 3 over stand-in connections, and again with two cores over a record lane; a stand-in owner that holds every read until told) | two handlers and an Erlang caller of one client domain each send 16 reads to the one owner, which then answers them one at a time, and one handler's program ends while its requests wait: the owner never holds more than `file_records` of the domain's records, the rest wait in the client domain, the ended program's requests are cancelled and their entries freed only at the owner's answers, and every other record is answered once, none `EAGAIN` | a count kept by each sender: the owner holds 16 and answers the next `EAGAIN`; or an entry freed at its `cancel`: the owner meets a record past its limit while the cancelled ones hold their rows and answers it `EAGAIN` |
+| A waiting lock holds up nothing (programs suite on `/data`; and host, at rung 3 over stand-in connections and again with two cores over a record lane) | in one client domain a program holds a write lock on a file and 16 programs ask for it with `F_SETLKW`; then a further program `stat`s and reads a file of the same server, the holder asks with `F_SETLKW` for a lock on a second file that no one holds, and an eighteenth program asks for the held lock with `F_SETLKW`: the `stat` and the read answer within the test's deadline, the holder's second lock is granted, the eighteenth answers `ENOLCK`, and at the holder's unlock one waiter is granted; once every waiter has its lock and lets it go, a further `F_SETLKW` that must wait waits again | a lock that asks to wait taking a work entry: the `stat` has no answer at the deadline, and the test fails there rather than hanging; or a lock past the wait entries made to wait in the client for one: the holder's second lock has no answer at the deadline |
 | A record past the owner's limit (host, a stand-in client domain that breaks the count) | the owner holding `file_records` of the domain's records answers one more `EAGAIN` at once and makes no row for it; the other domain's records go on | the record dropped: the stand-in client never gets its answer |
 | An owner's end (programs suite) | every record in flight at it answers `EIO`, and so does every later call on its files | the records left waiting: the program never returns |
 | Grants are their domain's, each with its own root and rights (host, three client domains at one owner, one holding two grants on the tree, rooted at its top read-write and at a subdirectory read-only) | a record through the narrower grant reaches nothing above its root and writes nothing; taking that grant back ends its opens and leaves the other grant's; the grant made again has a new number and the old number answers `EACCES`; the same numbers sent by another domain answer `EACCES` | the row looked up by domain and tree: the narrower grant's record reads above its root and writes; or a number reused: the old namespace entry reaches the new grant |
@@ -2051,7 +2091,7 @@ from the package before it, never from today's stamped legs.
    and records as rows, the term requests as they are, and the owner's
    replies with `[nosuspend, notify]`, and each domain's one sender,
    through which every record for another domain goes, running with
-   `async_dist` and keeping the domain's count of `file_records`,
+   `async_dist` and keeping the domain's two pools of `file_records`,
    which this change declares in `abi/protocols/file.txt`
    ([Crossings](#crossings), [Admission](#admission)); then every
    tree. Second the
@@ -2241,7 +2281,19 @@ device's write is most of a write.
 
 ## Open decisions
 
-None.
+**A blocking lock and signals.** FreeBSD ends an `F_SETLKW` that a
+caught signal interrupts with `EINTR` (`lib/libsys/fcntl.2`;
+`sys/kern/kern_lockf.c` sleeps with `PCATCH`), and a program that
+times a lock out with `alarm` relies on it. Here a lock's wait is a
+closed wait, as every file record's is ([Waiting](#waiting)), so a
+caught signal's handler runs only after the grant. A wait entry makes
+the other choice cheap: at a caught signal `liberx` asks the core to
+send the waiting lock's owner the `cancel` it already sends at a
+caller's end, the lock table answers it at once, since a waiting lock
+has begun nothing, and the call returns `EINTR` with the reply, so no
+wait is abandoned and no record is added. Recommendation: make a
+waiting lock interruptible that way, and keep every other file record's
+wait closed.
 
 ## What changes in the owning documents
 
@@ -2249,14 +2301,14 @@ None.
 | --- | --- |
 | [design.md](design.md#decisions) | its decisions on the file protocol, file servers and shared mappings state this design's: a record inside the machine and 9P2000.L at the edges, one owner for each tree, a C core in every runtime with record lanes between them, and a shared mapping only of a file that cannot change |
 | [design-files.md](design-files.md): the file protocol, fid owners, pipelined requests, operands by names, the codec, the bridge | inside the machine a request is a record ([The file record](#the-file-record)); the 9P2000.L sections describe the bridge and its codec at the edges; fids, their owners, pipelined requests and F10 go, and an open is a row; the bridge maps an edge's fids to descriptions of its core, a walked fid to an open with no access, and keeps the bounds and orders of a grant for its edge ([The bridge](#the-bridge)) |
-| [design-files.md](design-files.md#serving-the-erx_fs-behaviour): serving, who a grant is for, bounds, waiting requests, shared mappings | an owner is one process for a tree; a grant, an open and a record are rows, a grant by a number the owner never reuses, in the owner at rung 3 and in its runtime's core once records arrive over lanes, the grant rows written by the owner alone; F1 and F4 are stated on rows; a keeper is the owner answering later; `MAP_SHARED` of a file that can change answers `ENODEV`, and the mapper, its object, its write-back and the session's table of open files go, with F7 and F8 restated ([Mapped files](#mapped-files)) |
+| [design-files.md](design-files.md#serving-the-erx_fs-behaviour): serving, who a grant is for, bounds, waiting requests, shared mappings | an owner is one process for a tree; a grant, an open and a record are rows, a grant by a number the owner never reuses, in the owner at rung 3 and in its runtime's core once records arrive over lanes, the grant rows written by the owner alone; F1 and F4 are stated on rows; a keeper is the owner answering later; a lock that must wait is held on one of its client domain's wait entries, at most `file_records` for each client domain, in place of a grant's 64 held requests, and past them a lock that must wait answers `enolck` ([Admission](#admission)); `MAP_SHARED` of a file that can change answers `ENODEV`, and the mapper, its object, its write-back and the session's table of open files go, with F7 and F8 restated ([Mapped files](#mapped-files)) |
 | [design-files.md](design-files.md#erlang-clients-prim_file-and-erx_file_remote), [design-files.md](design-files.md#native-clients-liberxs-file-client), [design-files.md](design-files.md#resolving-a-path) | both clients are callers of the runtime's core; a namespace entry names an owner's pid and a grant's number; the resolver is the core's |
 | [design-programs.md](design-programs.md): the handler, the channel, the program protocol, descriptors and files, file objects, performance | the handler has no part in a file call; the `file` and `local` cases leave the channel; a description is a row of the core; `MAP_SHARED` of a file that can change answers `ENODEV`, no shared mapping of a file is made with `WRITE`, and the mapper, the mapping open and the mapping quota go, with P14 restated |
 | [design-tmp.md](design-tmp.md) | the tree is the core's; `erx_ramfs` is the owner process for a grant on it and calls the core; the grant's heap bound, T1 and T6 go |
 | [design-f2fs.md](design-f2fs.md#the-interface), [design-f2fs.md](design-f2fs.md#one-process-owns-a-volume) | the volume is its tree's owner and serves records, and fills its runtime's core and reports each change to it; `erx_f2fs`'s callback module and its call for each callback go |
 | [design-storage.md](design-storage.md#the-metadata-cache), [design-drives.md](design-drives.md) | the data share, stated there with this design; the FAT volume as an owner |
 | [design-runtime.md](design-runtime.md#files), [design-fiasco.md](design-fiasco.md#message-gates), [design-abi.md](design-abi.md#program-protocol) | the core and the file thread in every runtime, and the gate, stated there with this design; a file gate's label is the image's index and generation; `abi/protocols/file.txt` and its generator; on Fiasco a doorbell another domain rings is bound to no thread above the base, so a record lane's bell binds to its reader's file thread ([design-fiasco.md](design-fiasco.md#urgency)) |
-| [design-domains.md](design-domains.md#record-lanes), [design-system.md](design-system.md#the-domain-library) | a connection between a domain and a file server it holds a grant at has two record lanes beside its two lanes, made and charged with it, each with a bell its reader binds to its file thread; a process whose sends to another domain are bounded by what it has in flight runs with `async_dist` ([design-domains.md](design-domains.md#flow-control)) |
+| [design-domains.md](design-domains.md#record-lanes), [design-system.md](design-system.md#the-domain-library) | a connection between a domain and a file server it holds a grant at has two record lanes beside its two lanes, made and charged with it, each a ring of 32 records, 16 for work entries with a payload slot each and 16 for wait entries without, and each with a bell its reader binds to its file thread; a process whose sends to another domain are bounded by what it has in flight runs with `async_dist` ([design-domains.md](design-domains.md#flow-control)) |
 
 The owning documents state this design where their own decisions are:
 their leads, F9 and P1, the block cache, the thread table and the gate

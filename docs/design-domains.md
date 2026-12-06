@@ -547,7 +547,7 @@ Per object:
 | X's bell | none: an IRQ object bound to X's group | rung by Y | taken by X | X's child for the connection |
 | Y's bell | none: an IRQ object bound to Y's group | rung by X | taken by Y | Y's child for the connection |
 | the pixel area, where the connection has one | the pixels of the client's windows | the client | the display | the display's child for the connection |
-| each record lane, where the connection has them | a ring of 16 file records and 16 payload slots of 64 KiB | the sending core | the other core | the reader's child for the connection |
+| each record lane, where the connection has them | a ring of 32 file records, 16 for work and 16 for waiting locks, and 16 payload slots of 64 KiB | the sending core | the other core | the reader's child for the connection |
 | each record lane's bell | none: an IRQ object its reader binds to its file thread | rung by the sending core | taken by the reader's file thread | the reader's child for the connection |
 
 **A pixel area** is a connection's fifth object, on the connection
@@ -780,13 +780,16 @@ file server it holds a grant at therefore has, beside its two lanes, two
 records into one, and the server's core writes their replies into the
 other ([design-file-requests.md](design-file-requests.md#crossings)).
 
-A record lane is a ring of 16 fixed file records, whose layout and
+A record lane is a ring of 32 fixed file records, whose layout and
 decoder are generated from `abi/protocols/file.txt`, and a payload area
-of 16 slots of 64 KiB, 1 MiB in all. A record's bytes travel in the
-payload slot whose index is its entry in the ring, and its reply's bytes
-in the slot of the same index on the lane back, so each page still has
-one writer (D16). The ring holds every record a core may have in flight
-at that server, 16, so a record is never refused for want of room; a
+of 16 slots of 64 KiB, 1 MiB in all. Sixteen of the ring's entries are
+for work and sixteen for locks that wait, which carry no bytes
+([design-file-requests.md](design-file-requests.md#admission)). A
+record's bytes travel in the payload slot whose index is its work
+entry in the ring, and its reply's bytes in the slot of the same index
+on the lane back, so each page still has one writer (D16). The ring
+holds every record a core may have in flight at that server, 16 of
+each kind, so a record is never refused for want of room; a
 reply waits in its row at the serving core until the client frees the
 slot, so a client that stops reading holds back only its own records,
 and no thread or process of either domain waits for the other. Each
