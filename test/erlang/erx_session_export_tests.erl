@@ -388,10 +388,10 @@ the_rw_grant_creates_into_a_device_test() ->
 %% The design's case (docs/design-files.md, "Verification and testing"): an open of
 %% /dev/tty answers enxio, whatever its access, and makes no open.
 the_export_answers_an_open_of_tty_with_enxio_test() ->
-    Grant = grant(rw),
+    {Owner, _No} = Grant = grant(rw),
     [?assertEqual({error, enxio}, call(Grant, {open, place(Grant, [<<"dev">>, <<"tty">>]), Access, [], 0}))
      || Access <- [read, write, rdwr]],
-    {Owner, _No} = Grant,
+    ?assertMatch(#{opens := 0}, erx_fs:info(Owner)),
     exit(Owner, kill).
 
 the_rx_grant_lists_bin_and_refuses_writes_test() ->

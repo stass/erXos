@@ -38,8 +38,7 @@ write, an append at the end for a file opened to append, a create (an open that
 creates, which without `excl` opens a file already there), mkdir, setattr, unlink and
 rename, and fsync, each answered as the volume answers it, so a volume mounted `ro`
 answers every one `erofs`, an open for writing among them. setattr takes a file's
-size (a truncate), its mtime (the time given with `MTIME_SET`, else now) and its
-mode, whose write bits say whether FAT's read-only attribute is set; a change of
+size (a truncate), its mtime and its mode, whose write bits say whether FAT's read-only attribute is set; a change of
 owner or group answers `eperm`, and an access time is not kept. A change of an entry
 of the root or of a drive's directory answers `eacces`, and a rename between two
 volumes `exdev`, decided from the two nodes before any volume is asked ("Links and
@@ -298,7 +297,7 @@ write(_TreeHandle, _Offset, _Bytes, _Fs) ->
 
 %% A create of status or ctl opens it, as prim_file opens every file it writes
 %% (erx_fs_node:open_by_create/4), so `echo eject > ctl` reaches ctl's command. A
-%% file created in a volume is opened as lcreate asks; without O_EXCL a regular file
+%% file created in a volume is opened as the create asks; without O_EXCL a regular file
 %% already there is opened instead.
 -doc false.
 make({drive, N}, Name, {file, _Mode, Flags}, Fs) when Name =:= <<"status">>; Name =:= <<"ctl">> ->
@@ -314,7 +313,7 @@ make({volume, Pid, dir, Dir}, Name, {directory, _Mode, _Owner}, _Fs) ->
 make({volume, _, _, _}, _Name, _What, _Fs) -> {error, eperm};
 make(_TreeNode, _Name, _What, _Fs) -> {error, eacces}.
 
-%% What lcreate's Flags ask of a file already at the name (erx_media_volume:create/4):
+%% What a create's Flags ask of a file already at the name (erx_media_volume:create/4):
 %% refused for O_EXCL, emptied for O_TRUNC on an open for writing, else opened.
 existing(Flags) when Flags band ?ERX_P9_O_EXCL =/= 0 -> refuse;
 existing(Flags) when Flags band ?ERX_P9_O_TRUNC =/= 0, Flags band ?ERX_P9_O_ACCMODE =/= ?READ -> truncate;

@@ -14,7 +14,7 @@
 %% The stand-in for erx_media_sup, under which the drive processes start.
 -export([init/1]).
 %% A grant of the tree over a medium, and its requests, for erx_media_recovery_tests.
--export([start/1, stop/1, call/2, place/2, getattr/2, opened/4, contents/2]).
+-export([start/1, stop/1, getattr/2, opened/4, contents/2]).
 
 -import(erx_media_volume_tests, [image/1, mbr/2, sectors/1, facet/1, fat32_long_named/3, long_name/1]).
 -import(erx_media_volume_write_tests, [extracted/1]).
@@ -32,9 +32,10 @@ init(stand_in) ->
 
 %% Fixtures --------------------------------------------------------------
 
-%% The tree over drive 0, whose medium Medium a fake proxy serves, and a grant of it. The registry holds drive 0 as a stand-in facet that answers the
-%% proxy, and erx_media_sup is a stand-in supervisor with no child. The grant is rw, as
-%% the manifest grants root's session its media, so every refusal is the tree's own.
+%% The tree over drive 0, whose medium Medium a fake proxy serves, and a grant of it. The
+%% registry holds drive 0 as a stand-in facet that answers the proxy, and erx_media_sup
+%% is a stand-in supervisor with no child. The grant is rw, as the manifest grants root's
+%% session its media, so every refusal is the tree's own.
 start(Medium) ->
     start_proxy(proxy(Medium, ok)).
 
@@ -447,7 +448,7 @@ moves_into_a_new_directory() ->
         {ok, 6, 6} = call(Grant, {write, Again, 0, <<"again\n">>}),
         ok = call(Grant, {close, Again}),
         ok = call(Grant, {mkdir, place(Grant, S1), <<"docs">>, 8#755}),
-        ?assertNotMatch({ok, _}, getattr(Grant, S1 ++ [<<"docs">>, <<"made.txt">>])),
+        ?assertEqual({walked, place, 3, enoent}, getattr(Grant, S1 ++ [<<"docs">>, <<"made.txt">>])),
         ok = call(Grant, {rename, place(Grant, S1), <<"made.txt">>, place(Grant, S1 ++ [<<"docs">>]), <<"made.txt">>}),
         ?assertEqual({ok, <<"hello\nagain\n">>}, read_all(Grant, S1 ++ [<<"docs">>, <<"made.txt">>])),
         ?assertEqual({walked, place, 2, enoent}, getattr(Grant, S1 ++ [<<"made.txt">>]))

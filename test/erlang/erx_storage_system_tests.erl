@@ -191,7 +191,7 @@ flipped_directory_bit_answers_eio_test() ->
     Grant = grant(open("directory"), rx),
     ?assertEqual({error, eio}, call(Grant, {getattr, place(Grant, [<<"big.app">>])})),
     ?assertEqual({error, eio}, call(Grant, {getattr, place(Grant, [<<"big.apq">>])})),
-    ?assertNotMatch({ok, _}, call(Grant, {open, place(Grant, []), read, [directory], 0})).
+    ?assertEqual({error, eio}, call(Grant, {open, place(Grant, []), read, [directory], 0})).
 
 %% A changed partition whose tree was rebuilt to match it, opened with the record of the
 %% original: its image does not open, so the tree's outcome is none and none of the

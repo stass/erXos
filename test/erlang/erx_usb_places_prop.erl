@@ -68,8 +68,8 @@ stop(#{places := Places}) ->
     exit(Places, shutdown).
 
 call(Grant, Request) ->
-    Alias = send(Grant, Request),
-    case reply_within(Alias, 1000) of
+    Tag = send(Grant, Request),
+    case reply_within(Tag, 1000) of
         none -> erlang:error({no_reply, Request});
         Reply -> Reply
     end.
@@ -344,8 +344,8 @@ read(#{grant := Grant} = P, N, #model{numbers = Numbers} = M) ->
     case maps:get(N, Numbers) of
         #{read := none} = Number ->
             Count = pick([?RECORD, 2 * ?RECORD - 1, 100, 4096, ?ERX_P9_IO_MAX]),
-            Alias = send(Grant, {read, open(P, N), 0, Count}),
-            settle(P, N, M#model{numbers = Numbers#{N := Number#{read := {Alias, Count}}}});
+            Tag = send(Grant, {read, open(P, N), 0, Count}),
+            settle(P, N, M#model{numbers = Numbers#{N := Number#{read := {Tag, Count}}}});
         #{} ->
             M
     end.
@@ -356,10 +356,10 @@ read(#{grant := Grant} = P, N, #model{numbers = Numbers} = M) ->
 %% either, and the buffer is within one read's worth and the one release past it.
 settle(P, N, #model{numbers = Numbers} = M) ->
     case maps:get(N, Numbers) of
-        #{read := {Alias, Count}, bytes := Bytes} = Number when Bytes =/= <<>> ->
+        #{read := {Tag, Count}, bytes := Bytes} = Number when Bytes =/= <<>> ->
             Size = min(Count - Count rem ?RECORD, byte_size(Bytes)),
             <<Taken:Size/binary, Rest/binary>> = Bytes,
-            ?assertEqual({ok, Taken}, reply_within(Alias, 1000)),
+            ?assertEqual({ok, Taken}, reply_within(Tag, 1000)),
             settle(P, N, M#model{numbers = Numbers#{N := Number#{read := none, bytes := Rest}}});
         #{} ->
             take(P, N, M)
@@ -380,7 +380,7 @@ take(P, N, #model{functions = Functions, numbers = Numbers} = M) ->
 at_rest(N, #model{functions = Functions, numbers = Numbers} = M) ->
     #{N := #{occupant := Occupant, bytes := Bytes, read := Read}} = Numbers,
     case Read of
-        {Alias, _} -> ?assertEqual(none, reply_within(Alias, 0));
+        {Tag, _} -> ?assertEqual(none, reply_within(Tag, 0));
         none -> ok
     end,
     case Functions of

@@ -49,6 +49,16 @@ taken(Timeout) ->
 answer(From, Answer) ->
     gen_server:reply(From, Answer).
 
+%% ok once Holds() is true, checked each millisecond for at most 1 s.
+until(Holds) -> until(Holds, 1000).
+
+until(_Holds, 0) -> erlang:error(never_held);
+until(Holds, Left) ->
+    case Holds() of
+        true -> ok;
+        false -> timer:sleep(1), until(Holds, Left - 1)
+    end.
+
 %% ctl opened for writing: the open.
 open_ctl(Grant) ->
     {ok, Open} = call(Grant, {open, place(Grant, [<<"ctl">>]), write, [], 0}),
@@ -187,11 +197,11 @@ ctl_opens_for_writing_alone_test() ->
     ?assertEqual({error, enoent}, call(Grant, {open, place(Grant, [<<"status">>]), read, [], 0})),
     stop(S).
 
-%% A write the station holds whose writer ends is settled by the station's answer, and
-%% the service goes on; a grant that ends drops its writes, and the station's late
-%% answer ends nothing. The owner watches a caller of its own domain while the caller
-%% has opens it made, so the writer keeps its open.
-a_flushed_scan_is_settled_by_the_stations_answer_test() ->
+%% A write the station holds whose writer ends is flushed by the owner and settled by the
+%% station's answer, and the service goes on; a grant that ends drops its writes, and
+%% the station's late answer ends nothing. The owner watches a caller of its own domain
+%% while the caller has opens it made, so the writer keeps its open.
+a_held_scan_whose_writer_ends_is_settled_by_the_stations_answer_test() ->
     #{grant := Grant, fs := Fs} = S = service(),
     Test = self(),
     Writer = spawn(fun() ->
@@ -202,8 +212,12 @@ a_flushed_scan_is_settled_by_the_stations_answer_test() ->
     receive {writing, Writer} -> ok after 1000 -> erlang:error(not_writing) end,
     {scan, From} = taken(1000),
     kill(Writer),
+    %% The owner has taken the writer's end, and so sent the service its flush, once
+    %% the held record is gone; the write stays held until the station answers.
+    ok = until(fun() -> maps:get(records, erx_fs:info(pid(Grant))) =:= 0 end),
+    ?assertMatch([_], erx_fs_waits:list(sys:get_state(Fs))),
     answer(From, ok),
-    ?assertEqual({error, einval}, gen_server:call(Fs, ping, 1000)),
+    ok = until(fun() -> erx_fs_waits:list(sys:get_state(Fs)) =:= [] end),
     Write = write(Grant, <<"scan">>),
     {scan, Next} = taken(1000),
     answer(Next, ok),
