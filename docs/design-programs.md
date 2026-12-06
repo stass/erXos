@@ -1065,9 +1065,10 @@ file core answers it for a tree the core holds, as `/tmp` is, and
 otherwise hands it to the file's owner and takes one reply
 ([design-file-requests.md](design-file-requests.md#the-construction)).
 An open names an open-file description that is a row of the core,
-whatever tree its file is of. The handler holds no file state: it
-carries a record to an owner in another domain, and its reply back,
-without reading either.
+whatever tree its file is of. The handler has no part in a file call:
+a record for an owner in another domain goes from the session's core
+over a record lane to that domain's core, and its reply comes back the
+same way.
 
 `liberx` keeps one table per program of at most 1,024 slots. A slot holds
 a reference to an **object** and the descriptor flag `FD_CLOEXEC`, so

@@ -3743,7 +3743,8 @@ with a crash record through `l4_vcon_write`, and its status reaches the launcher
 
 One consumer sends a message through a gate: a program's file call to its session's file thread
 ([design-file-requests.md](design-file-requests.md#the-file-gate-and-the-file-thread)). The session makes one gate for each
-program image, binds it to its file thread with the image's number as its label and passes it into the image's space with
+program image, binds it to its file thread with the image's incarnation, its index and generation in the session's file
+core, as its label and passes it into the image's space with
 `CALL` alone. A message gate is a Fiasco IPC gate, and the call, the wait and the reply through it are Fiasco's own, with no
 patch to Fiasco and no request to the root on a call's path.
 
@@ -3787,8 +3788,10 @@ patch to Fiasco and no request to the root on a call's path.
   has a message gate or an IRQ object bound, or either of those bound to a fault gate's thread, is `ERX_ENOTSUP`.
 * **Ends.** A close of the holder's entry, and the gate's destroy, unmap the capability from the holder's slot before
   the call answers, as for an IRQ object, so a later call finds the slot empty. A program's task ends with its threads
-  deleted, so no caller of an image's gate outlives the image's exit record, and the session reuses an image's label
-  only after it.
+  deleted, so no caller of an image's gate outlives the image's exit record. A record the file thread received before the
+  exit and steps after it carries a generation that has ended, which the file core refuses, so an image's index may be
+  given out again at once and no label ever names a later image; an index whose generation reaches the widest the label
+  holds is retired.
 
 The gate's cases, each with its seeded fault, are "Raw calls at the gate", "The image is the gate's" and "A call runs
 once" of [design-file-requests.md](design-file-requests.md#tests), and the system-call fuzz campaign reaches the gate as a

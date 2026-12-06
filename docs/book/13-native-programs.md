@@ -241,8 +241,11 @@ thread through its image's file gate. For a file of a tree the core
 holds, as `/tmp` is, the core answers in that call. Every other tree
 has one owner, an Erlang process in the session or in another domain;
 the core hands it the record and takes one reply, which reaches the
-program in a cell of its data area, and the handler only carries a
-record that leaves the domain. The three rules above stand, and a
+program in a cell of its data area. A record for another domain goes
+from the session's core over a record lane to the core of the owner's
+runtime, which answers it from what the owner filled into it, or
+hands it to the owner. The handler has no part in a file call. The
+three rules above stand, and a
 program still reaches no server but its session
 ([design-file-requests.md](../design-file-requests.md)).
 

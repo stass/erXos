@@ -36,13 +36,15 @@ section linked:
   for](#who-a-grant-is-for)).
 * **The server roots every grant**, and no request reaches above the
   root (F2).
-* **The file protocol is 9P2000.L, exactly**, with one deliberate
-  difference inside the machine, a `version` that resets nothing, one
-  added reply field, `write`'s offset, and one added form of a request,
-  which names its node by names and makes no fid ([The file
-  protocol](#the-file-protocol), [Operands by
-  names](#operands-by-names)); one codec, `erx_9p`, carries its bytes
-  at the edges ([The codec](#the-codec)).
+* **Inside the machine a file request is one fixed record**, to the
+  tree's one owner, and 9P2000.L, exactly, is spoken at the machine's
+  edges, where one codec, `erx_9p`, carries its bytes and a bridge
+  keeps an edge's fids ([The codec](#the-codec),
+  [design-file-requests.md](design-file-requests.md#the-bridge)). The
+  sections below that describe 9P2000.L's terms inside the machine,
+  with their deliberate differences, a `version` that resets nothing,
+  `write`'s offset and a request by names, describe the path the code
+  has until the record replaces it.
 * **A program's file server is its session.** A program holds no grant,
   no fid and no namespace; its session keeps its table, narrowed from its
   starter's, so a program cannot be a confused deputy and a server never
@@ -55,12 +57,12 @@ section linked:
   [design-file-requests.md](design-file-requests.md)'s.** It designs one
   fixed record for every file request inside the machine, one owner
   process for each tree with its grants and its clients' opens as rows,
-  and 9P2000.L at the machine's edges only. A program's record, the
-  file core, the one resolver and the block cache's data share are
-  decided there. Its replacement of the term exchange, of a grant's
-  process and of a fid's owner, as this document describes them, is its
-  [open decision](design-file-requests.md#open-decisions), and until
-  that is taken those sections stand as written.
+  and 9P2000.L at the machine's edges only, a C17 file core in every
+  runtime and record lanes between them. It replaces the term exchange,
+  a grant's process and a fid's owner as this document describes them,
+  and the sections that describe those describe the path the code has
+  until each package of its order of work lands; a grant keeps its own
+  root and rights by a number its owner never reuses.
 * **Resolution is physical, as FreeBSD's `namei`**, done by the client
   over its own record of where it stands, so a server receives only plain
   names and never follows a link ([Resolving a path](#resolving-a-path)).
