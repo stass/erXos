@@ -565,8 +565,9 @@ collector(Path) ->
 %% Path collected by Function of `erx_NAME_records`, Name its collector's
 %% (collector/1), a module of the serving application (docs/design-live.md, "A
 %% service's path"; docs/design-service-namespace.md, "Who reports a service's
-%% state"): a runtime without that application answers `{error, unavailable}`. The name
-%% is the schema's, so the atom is one the build already knows.
+%% state"): a runtime without that application answers `{error, unavailable}`. Only
+%% a path within/3 resolved reaches here, and a resolved path's service or served_by
+%% name is a literal of the schema, so the atom is one the build already knows.
 served(Name, Function, Path) ->
     Module = binary_to_atom(<<"erx_", Name/binary, "_records">>),
     case code:ensure_loaded(Module) of

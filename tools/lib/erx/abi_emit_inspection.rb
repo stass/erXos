@@ -513,7 +513,7 @@ module Erx
           type_function(inspection),
           declarations_function(inspection),
           served_by_function(inspection),
-          service_function(inspection),
+          service_function,
           files_function(inspection)
         ]
         sections.join("\n\n") + "\n"
@@ -621,17 +621,21 @@ module Erx
          *clauses, "served_by(_Path) ->\n    none."].join("\n")
       end
 
-      # One clause for each service the schema's svc branch describes, which
-      # every path below svc NAME inherits (docs/design-service-namespace.md,
-      # "The schema's `svc` branch").
-      def service_function(inspection)
-        clauses = inspection.paths.select { |path| path.service && path.segments.size == 2 }.map do |path|
-          "service([#{atom(Inspection::SERVICES)}, #{atom(path.service)} | _]) ->\n    {ok, #{binary(path.service)}};"
-        end
-        ["%% The service a path under svc belongs to, the name of its manifest\n" \
-         "%% row, or none for a path outside a service.\n" \
-         '-spec service(term()) -> {ok, binary()} | none.',
-         *clauses, "service(_Path) ->\n    none."].join("\n")
+      # The service of a path is a fact of its shape, the literal segment after
+      # svc, which the branch's rules make the name of a manifest row
+      # (docs/design-service-namespace.md, "The schema's `svc` branch"); which
+      # services the schema describes is files/1's one list. Its callers'
+      # routes are therefore live in a build whose schema describes no service.
+      def service_function
+        <<~ERLANG.chomp
+          %% The service a path under svc belongs to, its second segment and the
+          %% name its manifest row has, or none for a path outside a service.
+          -spec service(term()) -> {ok, binary()} | none.
+          service([#{atom(Inspection::SERVICES)}, Name | _]) when is_atom(Name) ->
+              {ok, atom_to_binary(Name)};
+          service(_Path) ->
+              none.
+        ERLANG
       end
 
       # One clause for each described service, its files mark: the one list

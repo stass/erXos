@@ -168,6 +168,9 @@ service_test() ->
     [?assertEqual({ok, <<"radio">>}, erx_schema:service(Path))
      || Path <- [[svc, radio], [svc, radio, peers], [svc, radio, peers, 4]]],
     ?assertEqual({ok, <<"clock">>}, erx_schema:service([svc, clock])),
+    %% A fact of the path's shape, whether or not the schema describes the service:
+    %% files/1 alone lists the described ones.
+    ?assertEqual({ok, <<"undescribed">>}, erx_schema:service([svc, undescribed, x])),
     [?assertEqual(none, erx_schema:service(Path))
      || Path <- [[], [svc], [things, 3], [radio], [<<"svc">>, radio], [svc, <<"radio">>], svc, not_a_path]].
 
