@@ -929,7 +929,8 @@ free_open(N, Opens) when is_map_key(N, Opens) -> free_open((N + 1) rem ?U32, Ope
 free_open(N, _) -> N.
 
 %% The one place an open ends: its row goes and its handle or its hold is
-%% clunked, which lets its node go.
+%% clunked, which lets its node go; a hold of `none`, a tree's hold of a node
+%% that stays valid with no hold, has nothing to let go.
 end_open(N, #open{how = How, opener = Opener},
          #step{grant = Grant, domain = #domain{opens = Opens, openers = Openers} = D} = Step) ->
     Grant1 = Grant#grant{opens = Grant#grant.opens - 1},
@@ -937,6 +938,7 @@ end_open(N, #open{how = How, opener = Opener},
     Step1 = Step#step{grant = Grant1, domain = D1},
     case How of
         {io, _, Handle} -> reply_value(fun done/1, tree(clunk, [Handle], Step1));
+        {path, _, none} -> {ok, Step1};
         {path, _, Hold} -> reply_value(fun done/1, tree(clunk, [Hold], Step1))
     end.
 

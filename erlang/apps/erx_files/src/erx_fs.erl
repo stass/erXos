@@ -149,7 +149,8 @@ collection counts them (reserve_words/2).
 %% check and none of open's effects, and it serves no read, write or readdir.
 %% Only clunk of that Handle releases the hold. Every tree serves it, so every
 %% open holds its node by a handle of its own: a tree whose nodes are values
-%% that stay valid with no hold answers {ok, held}, which holds nothing.
+%% that stay valid with no hold answers {ok, none}, which holds nothing and
+%% which the owner never clunks.
 -callback hold(Node :: term(), Fs :: term()) ->
               answer({ok, Handle :: term()} | {error, file:posix()}).
 -callback getattr(Node :: term(), Fs :: term()) ->

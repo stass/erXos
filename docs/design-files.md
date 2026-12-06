@@ -2696,7 +2696,7 @@ writes in Erlang form the `erx_files` application
               {ok, Handle :: term()} | {error, file:posix()}.
 %% A Handle that only holds Node: no permission check, no effect of an open, and
 %% the Handle serves no read, write or readdir. Every tree serves it; one whose
-%% nodes are values that stay valid with no hold answers {ok, held}.
+%% nodes are values that stay valid with no hold answers {ok, none}.
 -callback hold(Node :: term(), Fs :: term()) ->
               {ok, Handle :: term()} | {error, file:posix()}.
 %% A read or a write that waits for an event answers {wait, Keeper, Request}:
@@ -2815,8 +2815,8 @@ other client's request can come between its parts:
   build (its missing callback is a compiler warning, and erXos's Erlang
   builds with warnings as errors). A tree whose nodes are values that
   stay valid with no hold, as `/proc`'s and `/dev`'s are, answers
-  `{ok, held}`, a handle that holds nothing, and its `clunk` of `held`
-  does nothing.
+  `{ok, none}`, the one value that holds nothing, which the owner never
+  clunks, so no tree's `clunk` meets it.
 * `make` of `{file, Mode, Flags}` serves `lcreate` whole: it creates the
   file, or, without `EXCL`, opens the regular file `Name` already names,
   and either way returns the open `Handle`, counted as an open as `open`'s

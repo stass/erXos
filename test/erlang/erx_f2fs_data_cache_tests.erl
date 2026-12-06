@@ -26,14 +26,14 @@ remounted(Byte) ->
     {Volume, Device} = erx_f2fs_volume_tests:start_on(erx_f2fs_volume_tests:fresh(), read_write),
     Root = erx_f2fs_volume_tests:root_of(Volume),
     {_F, FH} = erx_f2fs_volume_tests:file(Volume, Root, <<"f">>),
-    {ok, ?SIZE, 0} = erx_f2fs:write(FH, 0, binary:copy(<<Byte>>, ?SIZE), Volume),
-    ok = erx_f2fs:fsync(FH, Volume),
+    {ok, ?SIZE, 0} = erx_f2fs_calls:write(FH, 0, binary:copy(<<Byte>>, ?SIZE), Volume),
+    ok = erx_f2fs_calls:fsync(FH, Volume),
     {Medium, _Journal} = gen_server:call(Device, journal),
     erx_f2fs_volume_tests:stop(Volume),
     {Again, Device1} = erx_f2fs_volume_tests:start_on(Medium, read_write),
     Root1 = erx_f2fs_volume_tests:root_of(Again),
-    {ok, F, _} = erx_f2fs:walk(Root1, <<"f">>, Again),
-    {ok, Handle} = erx_f2fs:open(F, ?ERX_P9_O_RDWR, Again),
+    {ok, F, _} = erx_f2fs_calls:walk(Root1, <<"f">>, Again),
+    {ok, Handle} = erx_f2fs_calls:open(F, ?ERX_P9_O_RDWR, Again),
     {Again, Device1, F, Handle}.
 
 %% The blocks Fun's request read from Device, and its answer.
@@ -44,12 +44,9 @@ counted(Device, Fun) ->
 
 %% Every block Volume's cache holds is what Device's medium holds at its address.
 cache_agrees(Volume, Device) ->
-    Self = self(),
-    sys:replace_state(Volume, fun(#{cache := Cache} = State) ->
-                                      Self ! {entries, erx_blk_cache:entries(Cache)},
-                                      State
-                              end),
-    Entries = receive {entries, E} -> E end,
+    Entries = erx_f2fs_volume:call(Volume, {apply, fun(#{cache := Cache} = State) ->
+                                                           {erx_blk_cache:entries(Cache), State}
+                                                   end}),
     {Medium, _Journal} = gen_server:call(Device, journal),
     ?assertNotEqual([], Entries),
     [?assertEqual({A, erx_f2fs_volume_tests:block(Medium, A)}, {A, Bytes}) || {A, Bytes, _Forms} <- Entries],
@@ -59,7 +56,7 @@ cache_agrees(Volume, Device) ->
 %% and a second read of the same block not at all.
 a_block_read_twice_reaches_the_device_once_test() ->
     {Volume, Device, _F, Handle} = remounted($a),
-    Read = fun() -> erx_f2fs:read(Handle, ?BLOCK, ?BLOCK, Volume) end,
+    Read = fun() -> erx_f2fs_calls:read(Handle, ?BLOCK, ?BLOCK, Volume) end,
     Expected = {ok, binary:copy(<<$a>>, ?BLOCK)},
     ?assertEqual({1, Expected}, counted(Device, Read)),
     ?assertEqual({0, Expected}, counted(Device, Read)),
@@ -69,19 +66,19 @@ a_block_read_twice_reaches_the_device_once_test() ->
 %% from the medium after a remount.
 a_write_over_a_cached_block_is_read_back_test() ->
     {Volume, Device, _F, Handle} = remounted($a),
-    {ok, _} = erx_f2fs:read(Handle, 0, ?SIZE, Volume),
-    {ok, 100, 10} = erx_f2fs:write(Handle, 10, binary:copy(<<$b>>, 100), Volume),
+    {ok, _} = erx_f2fs_calls:read(Handle, 0, ?SIZE, Volume),
+    {ok, 100, 10} = erx_f2fs_calls:write(Handle, 10, binary:copy(<<$b>>, 100), Volume),
     Expected = <<(binary:copy(<<$a>>, 10))/binary, (binary:copy(<<$b>>, 100))/binary,
                  (binary:copy(<<$a>>, ?SIZE - 110))/binary>>,
     ?assertEqual(Expected, erx_f2fs_volume_tests:contents(Volume, Handle)),
     cache_agrees(Volume, Device),
-    ok = erx_f2fs:fsync(Handle, Volume),
+    ok = erx_f2fs_calls:fsync(Handle, Volume),
     cache_agrees(Volume, Device),
     {Medium, _} = gen_server:call(Device, journal),
     erx_f2fs_volume_tests:stop(Volume),
     {Again, _} = erx_f2fs_volume_tests:start_on(Medium, read_only),
-    {ok, F, _} = erx_f2fs:walk(erx_f2fs_volume_tests:root_of(Again), <<"f">>, Again),
-    {ok, Reader} = erx_f2fs:open(F, 0, Again),
+    {ok, F, _} = erx_f2fs_calls:walk(erx_f2fs_volume_tests:root_of(Again), <<"f">>, Again),
+    {ok, Reader} = erx_f2fs_calls:open(F, 0, Again),
     ?assertEqual(Expected, erx_f2fs_volume_tests:contents(Again, Reader)),
     erx_f2fs_volume_tests:stop(Again).
 
@@ -89,7 +86,7 @@ a_write_over_a_cached_block_is_read_back_test() ->
 %% blocks held.
 a_truncate_leaves_no_cached_bytes_test() ->
     {Volume, Device, F, Handle} = remounted($a),
-    {ok, _} = erx_f2fs:read(Handle, 0, ?SIZE, Volume),
+    {ok, _} = erx_f2fs_calls:read(Handle, 0, ?SIZE, Volume),
     ok = erx_f2fs_volume_tests:set_attrs({node, F}, #{size => 0}, Volume),
     ok = erx_f2fs_volume_tests:set_attrs({node, F}, #{size => ?SIZE}, Volume),
     ?assertEqual(<<0:(?SIZE * 8)>>, erx_f2fs_volume_tests:contents(Volume, Handle)),
@@ -100,12 +97,12 @@ a_truncate_leaves_no_cached_bytes_test() ->
 %% was written to them.
 an_unlink_leaves_no_cached_bytes_test() ->
     {Volume, Device, F, Handle} = remounted($a),
-    {ok, _} = erx_f2fs:read(Handle, 0, ?SIZE, Volume),
+    {ok, _} = erx_f2fs_calls:read(Handle, 0, ?SIZE, Volume),
     Root = erx_f2fs_volume_tests:root_of(Volume),
-    ok = erx_f2fs:unlink(Root, <<"f">>, file, Volume),
-    [ok = erx_f2fs:Release(Held, Volume) || {Release, Held} <- [{clunk, Handle}, {forget, F}]],
+    ok = erx_f2fs_calls:unlink(Root, <<"f">>, file, Volume),
+    [ok = erx_f2fs_calls:Release(Held, Volume) || {Release, Held} <- [{clunk, Handle}, {forget, F}]],
     Files = [erx_f2fs_volume_tests:file(Volume, Root, <<"g", N>>) || N <- lists:seq($0, $9)],
-    [{ok, ?SIZE, 0} = erx_f2fs:write(GH, 0, binary:copy(<<N>>, ?SIZE), Volume) || {N, {_, GH}} <- lists:enumerate(Files)],
+    [{ok, ?SIZE, 0} = erx_f2fs_calls:write(GH, 0, binary:copy(<<N>>, ?SIZE), Volume) || {N, {_, GH}} <- lists:enumerate(Files)],
     [?assertEqual(binary:copy(<<N>>, ?SIZE), erx_f2fs_volume_tests:contents(Volume, GH))
      || {N, {_, GH}} <- lists:enumerate(Files)],
     cache_agrees(Volume, Device),

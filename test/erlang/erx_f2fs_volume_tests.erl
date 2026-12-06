@@ -2391,7 +2391,7 @@ a_stat_of_three_names_is_one_message_to_the_volume_test() ->
 %% and is not killed by its bound.
 a_volume_serving_stays_within_its_heap_bound_test_() ->
     {timeout, 120, fun() ->
-        {ok, Volume} = erx_f2fs_volume:start_link(window_on(fresh()), #{allowance => 8 bsl 20, mode => read_write,
+        {ok, Volume} = erx_f2fs_volume:start_link(window_on(fresh()), #{allowance => 8 bsl 20, shares => ?SHARES, mode => read_write,
                                                                         period => ?LONG_PERIOD}),
         Down = monitor(process, Volume),
         unlink(Volume),
@@ -3607,7 +3607,7 @@ a_mount_whose_orphan_freeing_fails_a_read_answers_eio_test() ->
     {Volume, Device} = start_on(fresh(), read_write),
     Root = root_of(Volume),
     {_Orphan, _Held} = file(Volume, Root, <<"orphan">>),
-    ok = erx_f2fs:unlink(Root, <<"orphan">>, file, Volume),
+    ok = erx_f2fs_calls:unlink(Root, <<"orphan">>, file, Volume),
     ok = erx_f2fs_volume:checkpoint(Volume, #{freeze => false}),
     {Orphaned, _Journal} = gen_server:call(Device, journal),
     stop(Volume),

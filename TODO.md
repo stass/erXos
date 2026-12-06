@@ -131,6 +131,12 @@ goes to the document of the subsystem its component pointer names.
   other grant's walks on that drive `enfile` until it closes. Bound a grant's holds
   on one table below the table's size, or charge repeated opens of one node by one
   grant once, and state it in docs/design-drives.md and docs/design-storage.md.
+* [Low] /tmp walk hold (erlang/apps/erx_files/src/erx_ramfs_core.erl, the `walked` set and
+  `forget/2`): every open now holds its node by its own handle, so no record may rely on a
+  walk's hold within its step; seed its removal and either find the case it guards or delete
+  the walked set and `forget`. A hold also draws a version stamp through `step/2` that it never
+  spends, and test/erlang/erx_fs_core_model_tests.erl acts as a tree without declaring the
+  behaviour, so the build does not check that it has `hold/2`.
 * [Medium] An open with no access holds only its node, not the directory it was walked
   in (erlang/apps/erx_files/src/erx_fs_owner.erl, `still_named/4`; docs/design-file-requests.md,
   "Trees"), and a step forgets every node it walked: on the media volume a directory no

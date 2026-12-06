@@ -83,12 +83,11 @@ statfs(_) ->
 %% A node of this tree is a value that stays valid with no hold, so an open with no
 %% access holds nothing (erx_fs's hold/2).
 -doc false.
-hold(_Node, _Fs) -> {ok, held}.
+hold(_Node, _Fs) -> {ok, none}.
 
 %% A clunk runs only once its keeper holds no request: one that runs while a
 %% read of its fid still waits answers ebusy, so the case that clunks a fid
 %% whose read waits sees it. The keeper logs it with the count it held.
-clunk(held, _Fs) -> ok;
 clunk(_, Keeper) ->
     case ask(Keeper, clunk) of
         [] -> ok;

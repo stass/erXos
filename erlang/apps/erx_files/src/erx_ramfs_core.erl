@@ -223,7 +223,7 @@ decide({getattr, Ino}, _Stamp, _Now, Tree) ->
 decide({open, Ino, Flags}, Stamp, Now, Tree) ->
     open(Ino, Flags, Stamp, Now, Tree);
 decide({hold, Ino}, Stamp, Now, Tree) ->
-    hold(Ino, Stamp, Now, Tree);
+    open_hold(Ino, Stamp, Now, Tree);
 decide({make, Dir, Name, What}, Stamp, Now, Tree) ->
     make(Dir, Name, What, Stamp, Now, Tree);
 decide({read, Handle, Offset, Count}, _Stamp, _Now, Tree) ->
@@ -295,7 +295,7 @@ open(Ino, Flags, Stamp, Now, Tree) ->
 
 %% A hold of a node, for an open with no access: no permission check and none of
 %% an open's effects, and the node, named or not, stays until the hold's clunk.
-hold(Ino, Stamp, Now, Tree) ->
+open_hold(Ino, Stamp, Now, Tree) ->
     maybe
         {ok, N} ?= node(Ino, Tree),
         {done, {ok, {Ino, none, false}}, opened(Ino, N, [], Stamp, Now, Tree)}

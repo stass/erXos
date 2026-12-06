@@ -130,7 +130,7 @@ statfs(_Line) ->
 %% A node of this tree is a value that stays valid with no hold, so an open with no
 %% access holds nothing (erx_fs's hold/2).
 -doc false.
-hold(_Node, _Fs) -> {ok, held}.
+hold(_Node, _Fs) -> {ok, none}.
 
 -doc false.
 clunk(_Handle, _Line) ->
