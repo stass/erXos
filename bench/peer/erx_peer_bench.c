@@ -3822,9 +3822,6 @@ main(int argc, char **argv)
 #if defined(__linux__)
 	/* Linux's /init mounts /proc and starts the program under another argv[0]. */
 	self_path = "/proc/self/exe";
-#elif defined(ERX_PEER_ERXOS)
-	/* rc starts the program under the name typed, which posix_spawn would read against the working directory. */
-	self_path = ERX_PEER_SELF;
 #endif
 	if (argc == 4 && strcmp(argv[1], "rate-copy") == 0) {
 		const long index = rate_number(argv[2], sizeof(rate_cells) / sizeof(rate_cells[0]));

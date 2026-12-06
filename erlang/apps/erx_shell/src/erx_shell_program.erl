@@ -73,22 +73,28 @@ starter, with the context's name, working directory, environment and
 standard streams (erx_cmd:ctx()), and gives its rc status, writing a
 start's refusal to standard error. `Within` is the program's namespace,
 the start spec's `within` (erx_prog_handler): `all`, the session's whole
-namespace, or the absolute paths `within` names, each read-only. The
-right to start commands comes with `/bin` (docs/design-programs.md, "What
-a program can start"): a program with the session's whole namespace holds
-it, and one `within` narrows does not, since its read-only grants run
-nothing (docs/todo-shell.md). What a holder starts is still only what its
-namespace reaches with `rx`. The caller is a process of its own, since
-the program's pipe ends and pumps end with it.
+namespace, or the absolute paths `within` names, each read-only; it also
+decides the program's right to start commands (spawn_right/1). The
+caller is a process of its own, since the program's pipe ends and pumps
+end with it.
 """.
 -spec run(binary(), [binary()], all | [{binary(), ro}], erx_cmd:ctx()) -> binary().
 run(Image, Args, Within, #{name := Name, cwd := Cwd, env := Vars} = Ctx) ->
     Argv = [Name | Args],
     case lists:any(fun has_nul/1, [Image | Argv]) of
         true -> refused(einval, Ctx);
-        false -> plumbed(#{image => Image, argv => Argv, env => env(Vars), cwd => Cwd, spawn => Within =:= all,
+        false -> plumbed(#{image => Image, argv => Argv, env => env(Vars), cwd => Cwd, spawn => spawn_right(Within),
                            within => Within, sigmask => [], sigignore => [], umask => umask()}, Ctx)
     end.
+
+%% The right to start commands comes with `/bin` that runs
+%% (docs/design-programs.md, "What a program can start"): the session's
+%% whole namespace holds it with `rx`, and `within`'s grants are read-only
+%% and run nothing, so only a program `within` does not narrow holds the
+%% right (docs/todo-shell.md, "Planned features", `within`). What a holder
+%% starts is still only what its namespace reaches with `rx`.
+spawn_right(all) -> true;
+spawn_right(Paths) when is_list(Paths) -> false.
 
 -doc """
 The session's umask, 022: the bits its programs start with masked off a
