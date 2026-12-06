@@ -10,14 +10,14 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   64 KiB calls 10 to 19 times, and under HVF a call on `/data` costs 2.5 to 16 times the same call on `/tmp`
   ([the measurements](design-file-requests.md#the-measurements), with their hosts and builds). Not built, in
   the design's order of work: package 0, the measurements (the lean Erlang path, F2FS's step with every block
-  in memory, the `/data` rows on the board and Linux on F2FS on the same card); the request by names of
-  package 1; package 2, F2FS's data share; package 3, the record and one owner process for each tree, in
-  Erlang; package 4, the session's file core in C with the file gate on Fiasco; and packages 5 and 6, which
-  wait for the measurements the design names. Not written: the sections of
+  in memory, the `/data` rows on the board and Linux on F2FS on the same card); package 1, the request by
+  names and musl's `__map_file` mapping privately; package 2, F2FS's data share; package 3, the record and
+  one owner process for each tree, in Erlang; package 4, the session's file core in C with the file gate on
+  Fiasco; and package 5, the serving cores and their record lanes. Not written: the sections of
   [design-files.md](design-files.md) (the file protocol inside the machine, fid owners, serving, both
   clients), [design-programs.md](design-programs.md) (the handler's file steps, descriptors and files) and
   [design-tmp.md](design-tmp.md) (the grant that holds the tree) that the design's table of changes names,
-  each rewritten onto the design once its open decisions are taken.
+  each rewritten onto the design as the package that changes it lands.
 * [High] programs, an executable file as a program's image
   ([design-programs.md](design-programs.md#what-a-program-can-start), "File objects"; plan 1b-D,
   "`erx_exec` with `rx` grants"): not built past the resolve. `erx_program:start/1` takes only a program of

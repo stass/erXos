@@ -1,16 +1,18 @@
 # Namespaces and file servers
 
 A domain sees files through its **namespace**: a private table from paths
-to the file servers it holds, built from what it was granted, with no
-global root. A **file server** is any process that speaks the **file
-protocol**, which is 9P2000.L: its operations, their fields and their
-semantics, carried inside the machine as Erlang terms in frames and at
-the machine's edges, the host link and the network, as 9P2000.L's own
-bytes. The storage services, the inspector's `/proc` tree, the device
-service's `/dev` tree and a session's exports are file servers; Erlang
-code reaches them through `prim_file`, and a native program through its
-session's **handler**, which is the program's file server and relays its
-requests, by one resolver and one protocol. A path is therefore the
+to the grants it holds at file servers, built from what it was granted,
+with no global root. A **file server** is the **owner** of a tree, one
+Erlang process that takes **file records**, the one fixed form of a file
+request inside the machine, and keeps its clients' grants and opens as
+rows ([design-file-requests.md](design-file-requests.md)); 9P2000.L,
+its operations, their fields and their semantics, is spoken at the
+machine's edges, the host link and the network, by a bridge. The storage
+services, the inspector's `/proc` tree, the device service's `/dev` tree
+and a session's exports are file servers; Erlang code reaches them
+through `prim_file`, and a native program through its image's file gate
+to its session's **file core**, which holds the program's opens and
+narrowed table, by one resolver and one record. A path is therefore the
 visible face of a capability: resolving it can reach only a server the
 domain was introduced to, and rearranging a namespace never adds
 authority. The architecture is in [design.md](design.md); domains,
@@ -26,14 +28,17 @@ section linked:
 
 * **A namespace is per domain and private**: mount points to local
   providers (the release slice and EROFS images, read-only) and to
-  grants at file servers, named by pid; binding, mounting and unmounting
+  grants at file servers, each named by its owner's pid and its number;
+  binding, mounting and unmounting
   add no authority ([Namespaces](#namespaces), [Building, binding and
   mounting](#building-binding-and-mounting)).
-* **Holding a path is holding a pid.** A request is a frame to a
-  **grant**, a process of the server that serves one subtree with fixed
-  rights to the one domain it was made for, and the server's funnel
-  admits it only from that domain (F1, [Who a grant is
-  for](#who-a-grant-is-for)).
+* **Holding a path is holding a grant.** A namespace entry names a
+  tree's owner and a **grant**, a row of the owner that roots one
+  subtree with fixed rights for the one domain it was made for, by a
+  number the owner's runtime gives once; a record reaches a grant only
+  among the rows of the domain it came from, which the connection, not
+  the record, names (F1, [Who a grant is for](#who-a-grant-is-for),
+  [design-file-requests.md](design-file-requests.md#trees)).
 * **The server roots every grant**, and no request reaches above the
   root (F2).
 * **Inside the machine a file request is one fixed record**, to the
@@ -62,7 +67,7 @@ section linked:
   a grant's process and a fid's owner as this document describes them,
   and the sections that describe those describe the path the code has
   until each package of its order of work lands; a grant keeps its own
-  root and rights by a number its owner never reuses.
+  root and rights by a number its owner's runtime gives once.
 * **Resolution is physical, as FreeBSD's `namei`**, done by the client
   over its own record of where it stands, so a server receives only plain
   names and never follows a link ([Resolving a path](#resolving-a-path)).
@@ -70,11 +75,13 @@ section linked:
   one C17 function resolves every path, in the session's file core for a
   program's file call and through `prim_file`'s NIF for every runtime's
   Erlang, with `erx_path`, the same contract in Erlang, as its oracle
-  ([Resolving a path](#resolving-a-path)); every
-  request goes to a fresh alias, so no reply can be forged or reused; and
-  every file server is an `erx_fs` callback module, so every grant is a
-  process that can be inspected, traced and supervised
-  ([Serving](#serving-the-erx_fs-behaviour)).
+  ([Resolving a path](#resolving-a-path)); every record has one
+  generated grammar, and a reply completes only the live record its tag
+  names, sent to the owner that answers, so no reply can be forged or
+  reused; and every tree written as an `erx_fs` callback module is served
+  by one owner process, which can be inspected, traced and supervised
+  ([Serving](#serving-the-erx_fs-behaviour),
+  [design-file-requests.md](design-file-requests.md#waiting)).
 * **Files are a view.** Erlang messages stay each service's primary API;
   a file tree is how people and tools reach the same state.
 * **A file is mapped shared only when it cannot change**: a file of a

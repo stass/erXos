@@ -3,24 +3,29 @@
 A **native program** is a program that a session or another program
 starts in a **sub-space** of the session, holding only what its starter
 handed it: toybox's applets, a recompiled UNIX program, an executable a
-user built, or `rc`. In Erlang it is a **port** of the session's runtime,
-and its whole world is its session: its one way to reach anything is its
-**channel** to its **handler**, an Erlang process of the session that is
-its process table, its namespace, its file server and its source of
-signals. This document is how a program starts, what it inherits, how it
-signals and is signalled, how it ends, and the **POSIX-lite personality**,
-musl's POSIX functions over `liberx`, which lets ordinary UNIX programs be
-recompiled for erXos without porting. The key idea is that capabilities,
-never the kind of program, carry authority, and that a program holds none
-of them itself: what it may reach is a table its handler keeps, built from
-its starter's own table alone, and every request it makes is checked
-against that table by the one process that can see it. The architecture
-is in [design.md](design.md); the runtime, `liberx`, the port driver and
-the C library seam in [design-runtime.md](design-runtime.md); sub-spaces
-and the session's resources in [design-system.md](design-system.md);
+user built, or `rc`. In Erlang it is a **port** of the session's
+runtime, and its whole world is its session, which it reaches two ways:
+its **channel** to its **handler**, an Erlang process of the session
+that is its process table, the keeper of its namespace and its source of
+signals, and its image's **file gate** to the session's **file core**,
+which holds its opens and the narrowed table its handler sets, and
+answers its file calls or hands them to the file's owner
+([design-file-requests.md](design-file-requests.md)). This document is
+how a program starts, what it inherits, how it signals and is signalled,
+how it ends, and the **POSIX-lite personality**, musl's POSIX functions
+over `liberx`, which lets ordinary UNIX programs be recompiled for erXos
+without porting. The key idea is that capabilities, never the kind of
+program, carry authority, and that a program holds none of them itself:
+what it may reach is a table its session keeps, built by its handler
+from its starter's own table alone, and every request it makes is
+checked against that table by the session, the handler for its channel
+and the file core for its file calls. The architecture is in
+[design.md](design.md); the runtime, `liberx`, the port driver and the C
+library seam in [design-runtime.md](design-runtime.md); sub-spaces and
+the session's resources in [design-system.md](design-system.md);
 namespaces and the file protocol in [design-files.md](design-files.md);
-pipes in [design-pipes.md](design-pipes.md); the command shell that starts
-most programs in [design-shell.md](design-shell.md).
+pipes in [design-pipes.md](design-pipes.md); the command shell that
+starts most programs in [design-shell.md](design-shell.md).
 
 Decisions every reader of this document needs, each argued where it is
 linked:
@@ -34,11 +39,17 @@ linked:
   can do only what the capabilities its starter hands it allow, so
   `xargs kill` works exactly when the program holds the right to signal
   ([What a program can start](#what-a-program-can-start)).
-* **The channel is the program's only way out**, and file bytes move
-  through its data area, never the channel ([The channel](#the-channel)).
-* **The handler is the program's one correspondent**: it checks every
-  request against the program's own table, is the only process that sends
-  to the program, and never waits on it ([The handler](#the-handler)).
+* **The channel and the file gate are the program's only ways out**: a
+  file call is one record through the gate, everything else crosses the
+  channel, and file bytes move through its data area, never either
+  ([The channel](#the-channel), [Descriptors and
+  files](#descriptors-and-files)).
+* **The handler is the program's one correspondent on its channel**: it
+  checks every request against the program's own table, is the only
+  process that sends to the program, and never waits on it
+  ([The handler](#the-handler)); a file call is the file core's, which
+  checks it against the same table and replies through the gate or the
+  request's reply cell.
 * **Signals are `liberx`'s**: the kernel only delivers a doorbell to a
   thread, and `liberx` keeps POSIX's rules, runs a handler only outside
   its own critical sections, and loses no signal between a check and a
@@ -610,9 +621,10 @@ never stops the handlers that carry the stop out, answer `ps` and take a
 `SIGCONT` from elsewhere ([Job control](#job-control)). The program's
 job is data of its row in the command server's table, by which a job's
 actions reach the handler. It is to its program what Plan 9's kernel is to a
-process: its process table, its namespace, its file server and its source
+process: its process table, the keeper of its namespace and its source
 of signals, acting with the session's authority after checking the
-program's own table. It does six things:
+program's own table; its file calls are the session's file core's
+([Descriptors and files](#descriptors-and-files)). It does six things:
 
 * **It keeps the program's table.** The namespace, a list of mount points
   each on the provider of its starter's entry there, rooted at or below

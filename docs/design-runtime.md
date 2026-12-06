@@ -1288,11 +1288,12 @@ specification changes none:
 | the async pool | 1 | ERTS's default `+A 1` (`erl_init.c:800`) |
 | the backend's own threads in each space, on Fiasco the reaper and the dispatcher | 2 | `liberx/backend/fiasco/task_start.c:88` |
 | the gate worker, in a domain that creates sub-spaces | 1 | `sys/erxos/erx_gate.c:137-145` |
-| the file thread, in a runtime that runs programs: a worker at seat 0 that waits for its programs' file calls, steps the runtime's file core and replies | 1 | [design-file-requests.md](design-file-requests.md#the-file-gate-and-the-file-thread) |
+| the file thread, in a runtime that runs programs or holds record lanes: a worker at seat 0 that waits for its programs' file calls and its record lanes' bells, which are bound to it, steps the runtime's file core and replies | 1 | [design-file-requests.md](design-file-requests.md#the-file-gate-and-the-file-thread) |
 | the urgent scheduler, in a runtime that starts one | 1 | [Scheduling](#scheduling) |
 
 So `T` is `2S + 8`, two more in a domain whose page names a sub-space
-group, the gate worker and the file thread, and one more in a runtime that starts the urgent scheduler, which
+group, the gate worker and the file thread, one more, the file thread, in one that names none and
+holds record lanes, and one more in a runtime that starts the urgent scheduler, which
 on Fiasco is one of the root or driver band and only if
 [design-fiasco.md](design-fiasco.md#open-decisions) builds it; the
 figures below count none. The system domain runs in the root task, which adds the

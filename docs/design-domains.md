@@ -548,7 +548,7 @@ Per object:
 | Y's bell | none: an IRQ object bound to Y's group | rung by X | taken by Y | Y's child for the connection |
 | the pixel area, where the connection has one | the pixels of the client's windows | the client | the display | the display's child for the connection |
 | each record lane, where the connection has them | a ring of 16 file records and 16 payload slots of 64 KiB | the sending core | the other core | the reader's child for the connection |
-| each record lane's bell | none: an IRQ object bound to the reader's group | rung by the sending core | taken by the reader's file thread | the reader's child for the connection |
+| each record lane's bell | none: an IRQ object its reader binds to its file thread | rung by the sending core | taken by the reader's file thread | the reader's child for the connection |
 
 **A pixel area** is a connection's fifth object, on the connection
 between a display and a domain granted its window tree: one memory
@@ -573,20 +573,22 @@ domain's side (**The control table**, below).
 The system domain carves a connection's children and creates every
 object of a connection, two sides, two bells, its pixel area where it
 has one and its record lanes with their bells where it has them, with
-`ALLOC` on the
-children, from the two domains' outer budgets, which it holds as their
-creator; binds each bell to its consumer's group, on which it holds
-`SIGNAL` as the group's creator; and gives each party three capabilities:
-its own side with `READ`, `WRITE` and `MAP`; the peer's side with `READ`
-and `MAP`; the peer's bell with `TRIGGER`. A pixel area adds one to
-each: `READ`, `WRITE` and `MAP` for the client, `READ` and `MAP` for the
-display. Record lanes add three to each, as the lanes do: its own record
-lane with `READ`, `WRITE` and `MAP`, the peer's with `READ` and `MAP`,
-and the peer's record bell with `TRIGGER`. No capability it gives carries
-`DESTROY`, which no pass conveys anyway
+`ALLOC` on the children, from the two domains' outer budgets, which it
+holds as their creator; binds each of the two lanes' bells to its
+consumer's group, on which it holds `SIGNAL` as the group's creator; and
+gives each party three capabilities: its own side with `READ`, `WRITE`
+and `MAP`; the peer's side with `READ` and `MAP`; the peer's bell with
+`TRIGGER`. A pixel area adds one to each: `READ`, `WRITE` and `MAP` for
+the client, `READ` and `MAP` for the display. Record lanes add four to
+each: its own record lane with `READ`, `WRITE` and `MAP`, the peer's
+with `READ` and `MAP`, the peer's record bell with `TRIGGER`, and its
+own record bell with `BIND`, which only a space's creator conveys (K24)
+and which its runtime needs to bind the bell to its file thread ([Record
+lanes](#record-lanes)). No capability it gives carries `DESTROY`, which
+no pass conveys anyway
 ([design-kernel.md](design-kernel.md#passing-capabilities)), so neither
-party can delete anything of the connection and neither can make the other
-fault on a mapping; the system domain alone deletes a connection's
+party can delete anything of the connection and neither can make the
+other fault on a mapping; the system domain alone deletes a connection's
 objects, and only once each party has unmapped them or ended, never on a
 timer while a party lives ([Introduction and connection
 down](#introduction-and-connection-down)). This is the kernel's rule for
@@ -788,9 +790,25 @@ at that server, 16, so a record is never refused for want of room; a
 reply waits in its row at the serving core until the client frees the
 slot, so a client that stops reading holds back only its own records,
 and no thread or process of either domain waits for the other. Each
-record lane has a bell, bound to the group of the reading runtime's
-**file thread**, the worker that steps its core; the sending core rings
-it after it publishes a record or a reply.
+record lane has a bell, which the sending core rings after it publishes
+a record or a reply, and which reaches the reading runtime's **file
+thread**, the worker that steps its core and waits in IPC for its
+programs' calls and its bells. A delivery to a group wakes an executor
+and lists the bell on the group's ready list, which the file thread
+never reads ([design-kernel.md](design-kernel.md#irq-objects),
+"Delivery"), so the bell is bound to the file thread itself: the
+system domain creates it from the reader's child and gives the reader
+its own bell with `BIND` and the sender with `TRIGGER`, and at
+`connection_up` the reader's runtime binds it to its file thread with
+`erx_irq_bind`, with a label of its own that names the lane in its
+core and that no file gate's label takes. At `connection_down` the
+runtime unbinds it before it lets the connection's objects go, and
+only then reuses the label; a ring that comes between finds no lane
+and costs one look, as every delivery is a hint to look
+([Connections](#connections)). On Fiasco a bell another domain rings
+binds only to a thread at its band's base, as the file thread is
+([design-fiasco.md](design-fiasco.md#urgency), "What reaches the
+urgent level").
 
 A record lane is an object of the connection like its lanes: the system
 domain creates it with the connection, charges it to its reader's child
@@ -800,7 +818,11 @@ from a lane in what reads it. A lane carries frames that the funnel
 decodes into terms for Erlang processes; a record lane carries fixed
 records that only the reading core's generated decoder reads, checking
 every field before the core's step uses it, and that name an open or a
-place below a grant, never a pid, a reference or a capability. So the funnel
+place below a grant, never a pid, a reference or a capability. A
+grant's number is one the serving runtime gives once, among the grants
+of all its owners, so on a lane that serves every owner of that
+runtime the number alone selects one owner's grant
+([design-file-requests.md](design-file-requests.md#trees)). So the funnel
 never reads a record lane, no Erlang process carries a file call between
 domains, and the sending domain of a record is the connection's, never
 a field of the record: a server's core looks a record's grant up only
@@ -1735,6 +1757,15 @@ suspends adds to that queue no more than any other sender.
   refused clears the flag when it is spawned: the socket process is
   spawned with `{async_dist, false}`
   ([design-network-stack.md](design-network-stack.md#the-socket-process)).
+  A flagged process's link, monitor or demonitor towards a busy domain
+  does not suspend it either: `erts_dsig_prepare` marks every
+  distribution signal of such a process to pass the busy state
+  (`beam/dist.c:3467`), and `erts_dsig_send` suspends only a sender
+  that does not (`:3880`). So a process whose sends to another domain
+  are bounded by what it has in flight sets the flag rather than ask
+  to be refused, and needs neither a notification nor a monitor made
+  elsewhere: the carriers of file records before record lanes exist
+  ([design-file-requests.md](design-file-requests.md#crossings)).
 
 **The queue quota** bounds what the funnel moves into one process. The
 funnel keeps, for each process of its runtime, the bytes of the frames it
@@ -1907,8 +1938,11 @@ constraints:
    it holds with the peer's processes with `noconnection`, fails its
    pending spawns there, discards the entry's output queue and reports
    `nodedown`, ends every export toward the peer, unmaps both sides,
-   closes its three capabilities to the connection's objects, and its
-   pixel area's, if it has one, once nothing maps the area, and tells
+   closes its three capabilities to the connection's objects, its
+   pixel area's, if it has one, once nothing maps the area, and its
+   record lanes' four, once its file core has ended every record it
+   holds on them, answering `EIO` to its own callers, and it has unbound
+   its record bell from its file thread ([Record lanes](#record-lanes)), and tells
    its domain pid `connection_lost` with the reason. The system
    connection is the exception: a runtime that finds it malformed halts
    its own domain, and the domain service learns of the end through the
@@ -1937,7 +1971,8 @@ constraints:
    of `noconnection` (edit 56 of
    [design-runtime.md](design-runtime.md#the-edits-outside-syserxos)); it
    answers `connection_unmapped`.
-4. **The domain service deletes the four objects** once each party has
+4. **The domain service deletes the connection's objects**, its four,
+   its pixel area and its record lanes with their bells, once each party has
    unmapped them or ended, and never on a timer while a party lives, by
    destroying the connection's children; the memory returns to the outer
    budgets they were carved from. Then it removes the connection from both

@@ -234,7 +234,7 @@ never the same party. Table 11.2 lists the four forms.
 | handle | a kernel object | a number in the root's table for the holder's task | the root service, on every request | the holder closes it, or the creator destroys the object |
 | export | a process in another domain | an entry in the target domain's export table | the target domain's funnel | the process exits, or an alias is deactivated |
 | facet | the right to use one service | the pid of a process that stands for the grant | the facet itself | the facet exits |
-| file grant | a tree of files | the pid of a grant process at the file's server | the grant, at the server | the grant exits |
+| file grant | a tree of files | a row of the tree's owner, named by the owner's pid and a number the owner's runtime gives once | the server, among the rows of the domain the request came from | the owner removes the row, or ends |
 
 *Table 11.2. The four forms of authority.*
 
