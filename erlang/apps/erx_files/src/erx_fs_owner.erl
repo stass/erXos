@@ -278,7 +278,12 @@ local_record(Caller, Term, #owner{refused = Refused} = Owner) ->
         {ok, {cancel, _}} ->
             {[], Owner};
         {ok, Record} when is_reference(element(2, Record)) ->
-            local_admitted(Caller, Record, Owner);
+            Tag = element(2, Record),
+            case domain({own, Caller}, Owner) of
+                %% A tag names one of the caller's records at a time.
+                #domain{rows = #{Tag := _}} -> {[{send_once, Caller, Tag, {error, eagain}}], Owner};
+                _ -> local_admitted(Caller, Record, Owner)
+            end;
         _ ->
             {[{send_once, Caller, tag_of(Term), {error, einval}}], Owner#owner{refused = Refused + 1}}
     end.
@@ -339,6 +344,7 @@ lost(#owner{lost = Lost} = Owner) ->
 -spec info(owner()) -> #{atom() => non_neg_integer()}.
 info(#owner{grants = Grants, domains = Domains, refused = Refused, lost = Lost}) ->
     #{grants => map_size(Grants),
+      holders => map_size(Domains),
       opens => lists:sum([map_size(O) || _ := #domain{opens = O} <- Domains]),
       rows => lists:sum([map_size(R) || _ := #domain{rows = R} <- Domains]),
       refused => Refused,
@@ -738,7 +744,7 @@ io_reply({read, _, _, _, _}, Answer) -> io_answer(read, Answer);
 io_reply({write, _, _, _, _}, Answer) -> io_answer(write, Answer).
 
 io_answer(read, {ok, Data}) when is_binary(Data) -> {ok, Data};
-io_answer(write, {ok, Count, _At}) -> {ok, Count};
+io_answer(write, {ok, Count, At}) -> {ok, Count, At};
 io_answer(_, Other) -> failed(Other).
 
 %% A readdir asks for the most entries Count holds, a name being a byte at
@@ -967,6 +973,11 @@ send_out(Domain, Owner) ->
 domain(Domain, #owner{domains = Domains}) ->
     maps:get(Domain, Domains, #domain{}).
 
+%% A caller of the owner's own domain has a holder only while it holds an
+%% open or a kept record, so callers that come and go leave nothing behind.
+put_domain({own, _} = Holder, #domain{opens = Opens, rows = Rows}, #owner{domains = Domains} = Owner)
+  when map_size(Opens) =:= 0, map_size(Rows) =:= 0 ->
+    Owner#owner{domains = maps:remove(Holder, Domains)};
 put_domain(Domain, D, #owner{domains = Domains} = Owner) ->
     Owner#owner{domains = Domains#{Domain => D}}.
 

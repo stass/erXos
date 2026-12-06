@@ -3325,8 +3325,9 @@ the grant's funnel refuses `einval` for passing the grammar's bounds,
 and it holds for a grant of the client's own domain too, so the answer
 does not depend on where the grant is served. It does not check the rest
 of a request against the grammar: every request comes from code of the
-client's own domain, the client's operations or a caller of
-`erx_file_remote:exchange/2` and `send/2` such as `erx_win`, and the
+client's own domain: a caller of `erx_file_remote:exchange/2`, `erx_ns`
+and `erx_verity` for the EROFS file mount, or `erx_win`, which sends its
+own (`erx_win:exchange/2` and `send/2`), and the
 grant's funnel decodes every frame against the grammar before any
 callback sees it and answers a malformed one `einval`
 ([Failure handling](#failure-handling-diagnostics-and-debuggability)),

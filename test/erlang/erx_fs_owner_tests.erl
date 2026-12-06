@@ -174,7 +174,7 @@ opens_answer_their_access_test() ->
     ?assertEqual({error, ebadf}, reply(1, r(read, [N, 0, 3]), O4)),
     ?assertEqual({error, ebadf}, reply(1, r(write, [N, 0, <<"x">>]), O4)),
     ?assertEqual({error, ebadf}, reply(1, r(readdir, [N, 0, 4096]), O4)),
-    {{ok, 3}, O5} = call(1, r(write, [W, 0, <<"TOP">>]), O4),
+    {{ok, 3, 0}, O5} = call(1, r(write, [W, 0, <<"TOP">>]), O4),
     ?assertEqual({ok, <<"TOP">>}, reply(1, r(read, [R, 0, 10]), O5)),
     ?assertMatch({ok, [{_, 1, 0, <<"b">>}, {_, 2, 0, <<"f">>}]}, reply(1, r(readdir, [D, 0, 4096]), O5)),
     %% A count no entry fits is einval, as getdents answers.
@@ -274,7 +274,7 @@ refusals_are_counted_test() ->
 an_open_holds_only_its_nodes_test() ->
     {Fs, _, O0} = new([{11, 1, rw, []}]),
     {W, O1} = open(1, {grant, 11, [<<"a">>, <<"b">>, <<"new">>]}, rdwr, [create], O0),
-    {{ok, 2}, O2} = call(1, r(write, [W, 0, <<"hi">>]), O1),
+    {{ok, 2, 0}, O2} = call(1, r(write, [W, 0, <<"hi">>]), O1),
     ?assertEqual({ok, <<"hi">>}, reply(1, r(read, [W, 0, 10]), O2)),
     {ok, A} = ?TREE:ino(Fs, [<<"a">>]),
     {ok, B} = ?TREE:ino(Fs, [<<"a">>, <<"b">>]),
@@ -312,6 +312,37 @@ local_callers_take_no_admission_test() ->
     ?assertEqual(34, length([ok || {send_once, _, _, {ok, #{}}} <- Effects])),
     ?assertEqual(Effects, [E || {send_once, _, _, {ok, _}} = E <- Effects]),
     ?assertMatch(#{rows := 0, refused := 0}, erx_fs_owner:info(O1)).
+
+%% A local caller holding nothing leaves nothing behind: an owner keeps a row
+%% for its own domain's caller only while the caller has opens or kept
+%% records, so callers that come and go do not grow it.
+a_local_caller_holding_nothing_leaves_no_row_test() ->
+    {_, _, O0} = new([{31, own, rw, []}]),
+    Top = {grant, 31, [<<"top">>]},
+    O1 = lists:foldl(fun(_, O) -> {[], {ok, _}, O2} = local(caller(), getattr, [Top], O), O2 end,
+                     O0, lists:seq(1, 10)),
+    ?assertMatch(#{holders := 0}, erx_fs_owner:info(O1)),
+    C = caller(),
+    {[{monitor, C}], {ok, N}, O2} = local(C, open, [Top, read, [], 0], O1),
+    ?assertMatch(#{holders := 1}, erx_fs_owner:info(O2)),
+    {[{demonitor, C}], ok, O3} = local(C, close, [N], O2),
+    ?assertMatch(#{holders := 0}, erx_fs_owner:info(O3)).
+
+%% A local caller's tag names one record at a time: a second record under the
+%% tag of one its keeper holds is refused eagain, and the kept one is
+%% answered with its own check.
+a_local_tag_in_use_is_refused_test() ->
+    {_, _, O0} = new([{11, own, rw, []}]),
+    Me = self(),
+    {[{monitor, Me}], {ok, P}, O1} = local(Me, open, [{grant, 11, [<<"p">>]}, read, [], 0], O0),
+    Tag = make_ref(),
+    {[{wait, {own, Me}, Tag, Me, _}], O2} = erx_fs_owner:local_record(Me, {read, Tag, P, 0, 10}, O1),
+    ?assertEqual({[{send_once, Me, Tag, {error, eagain}}], O2},
+                 erx_fs_owner:local_record(Me, {read, Tag, P, 0, 5}, O2)),
+    Alias = make_ref(),
+    O3 = erx_fs_owner:waiting({own, Me}, Tag, Alias, O2),
+    ?assertMatch({[{send_once, Me, Tag, {ok, <<"0123456789">>}}], _},
+                 erx_fs_owner:answered(Alias, {ok, <<"0123456789">>}, O3)).
 
 %% Each route refuses the other's tag: another domain's record with a
 %% reference would take no row past the sender's count, and a local record

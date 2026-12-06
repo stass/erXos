@@ -14,9 +14,9 @@ sender sends the owner `?ERX_FILE_MSG_RECORD(Sender, Record)`, the record
 tagged with its entry, and takes the owner's `?ERX_FILE_MSG_REPLY(Tag,
 Reply)`, which arrives from another domain as `{erx_origin, D,
 ?ERX_FILE_MSG_REPLY(Tag, Reply)}`; D, which the receiving runtime sets, is
-the domain the reply is taken for. The three shapes are
-abi/protocols/file.txt's messages, defined in erx_abi.hrl. Any other
-message is dropped.
+the domain the reply is taken for. These shapes, and the messages of
+send/2 and cancel/1, are abi/protocols/file.txt's messages, defined in
+erx_abi.hrl. Any other message is dropped.
 
 A caller reaches an owner of its own domain directly, never through the
 sender (docs/design-file-requests.md#crossings): that owner's reply comes
@@ -67,7 +67,7 @@ answers `{error, einval}` at once.
 -spec send(pid(), tuple()) -> reference().
 send(Owner, Record) ->
     Ref = make_ref(),
-    ?MODULE ! {erx_file_send, self(), Ref, Owner, Record},
+    ?MODULE ! ?ERX_FILE_MSG_SEND(self(), Ref, Owner, Record),
     Ref.
 
 -doc """
@@ -76,7 +76,7 @@ wait entry; its reply still comes.
 """.
 -spec cancel(reference()) -> ok.
 cancel(Ref) ->
-    ?MODULE ! {erx_file_cancel, self(), Ref},
+    ?MODULE ! ?ERX_FILE_MSG_CANCEL(self(), Ref),
     ok.
 
 -doc """
@@ -105,9 +105,9 @@ handle_cast(_Request, State) ->
 
 -doc false.
 -spec handle_info(term(), #state{}) -> {noreply, #state{}}.
-handle_info({erx_file_send, Caller, Ref, Owner, Record}, State) when is_pid(Caller) ->
+handle_info(?ERX_FILE_MSG_SEND(Caller, Ref, Owner, Record), State) when is_pid(Caller) ->
     {noreply, admit(Caller, Ref, Owner, Record, State)};
-handle_info({erx_file_cancel, Caller, Ref}, State) ->
+handle_info(?ERX_FILE_MSG_CANCEL(Caller, Ref), State) ->
     {noreply, step(fun(Core) -> erx_file_sender_core:cancel(Caller, Ref, Core) end, State)};
 handle_info({erx_origin, Domain, ?ERX_FILE_MSG_REPLY(Tag, Reply)}, State) ->
     {noreply, step(fun(Core) -> erx_file_sender_core:reply(Domain, Tag, Reply, Core) end, State)};

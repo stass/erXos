@@ -28,8 +28,9 @@
 %% reference the caller makes, and its reply comes back bare; a record to an owner of
 %% another domain goes through the domain's sender, erx_file_sender, which tags it with
 %% an entry of its pools and answers ?ERX_FILE_MSG_ANSWER (Crossings). Each reply is held
-%% to its record by the generated grammar, erx_file_grammar:decode_reply/2, once: here
-%% for the own domain's, by the sender for another's. A reply of any other shape answers
+%% to its record by the generated grammar, erx_file_grammar:decode_reply/2, on this
+%% side: here for the own domain's, which its owner checked too, and by the sender for
+%% another's. A reply of any other shape answers
 %% eio and raises nothing in the caller, which may be the code server. An owner's end,
 %% or the sender's, answers eio.
 %%
@@ -100,7 +101,7 @@
 -record(request_id, {alias :: reference(), request :: tuple(), monitor :: reference()}).
 
 %% A record's tag as this module builds it: the sender sets its own, and a record to an
-%% owner of the own domain takes a reference in its place (put/2).
+%% owner of the own domain takes a reference in its place (put_record/2).
 -define(TAG, {work, 0, 0}).
 %% A 9P reply at a request's alias: bare from a server of this domain, or in one
 %% envelope from a server of another, whatever its domain.
@@ -988,10 +989,10 @@ requests(_, _, <<>>, _) ->
 requests(#{grant := Grant, open := OpenNo, unit := Unit} = File, Offset, Data, Moved) ->
     Chunk = binary_part(Data, 0, min(Unit, byte_size(Data))),
     case [one(Grant, {write, ?TAG, OpenNo, Offset, Chunk})] of
-        [{ok, 0}] ->
+        [{ok, 0, _}] ->
             {error, eio};
-        [{ok, Count}] ->
-            case offset_after(File, Offset, Count) of
+        [{ok, Count, At}] ->
+            case offset_after(File, Offset, Count, At) of
                 {ok, Next} ->
                     Moved(Next),
                     requests(File, Next, binary_part(Data, Count, byte_size(Data) - Count), Moved);
@@ -1004,10 +1005,12 @@ requests(#{grant := Grant, open := OpenNo, unit := Unit} = File, Offset, Data, M
 
 %% The offset after Count bytes written by a record sent at Sent, by the rule of
 %% design-files.md's Open files and offsets: the offset sent plus the count, or, through
-%% an append open, the file's size once the reply has arrived. An offset past 2^63 - 1,
-%% which no file reaches, answers eio.
-offset_after(#{append := false}, Sent, Count) -> checked_offset(Sent + Count);
-offset_after(#{append := true} = File, _Sent, _Count) -> size_of(File).
+%% an append open, where the owner placed the bytes, At, plus the count, so the offset
+%% goes after the caller's own bytes whatever another append did since
+%% (design-file-requests.md, Descriptions). An offset past 2^63 - 1, which no
+%% file reaches, answers eio.
+offset_after(#{append := false}, Sent, Count, _At) -> checked_offset(Sent + Count);
+offset_after(#{append := true}, _Sent, Count, At) -> checked_offset(At + Count).
 
 checked_offset(Offset) when Offset =< ?ERX_OFF_MAX -> {ok, Offset};
 checked_offset(_) -> {error, eio}.
@@ -1219,7 +1222,15 @@ identity({Owner, No, _} = Grant, {target, Names}) ->
 %% A walk the resolver asks for, as one getattr of the place: the kind of each name it
 %% passed, every name before the last a directory, and the last as the getattr found it,
 %% a link included. A walk that stops at a link short of its last name answers as far as
-%% the link; one the owner refuses answers its error with no kinds.
+%% the link.
+%%
+%% One the owner refuses says where it stopped, as erx_path reads a walk (its landing):
+%% the directories passed, then the error at the next name. The owner's error names no
+%% position, and the resolver tells only one position apart, a last name missing after
+%% directories, which a create through a trailing "/" makes (erx_path's missing). So an
+%% enoent past the first name asks the walk of the names before the last, one more
+%% record and only then; every other refusal stops before the first name, with no
+%% kinds, which erx_path answers with the error as it would at any other name.
 -spec walk(grant(), [binary()]) -> reply().
 walk(_Grant, []) ->
     {[], ok};
@@ -1227,7 +1238,19 @@ walk(Grant, Names) ->
     case attr(Grant, Names, nofollow) of
         {ok, #{mode := Mode}} -> {directories(length(Names) - 1) ++ [kind(Mode)], ok};
         {resume, 1, Reply} -> Reply;
+        {error, enoent} = Missing when length(Names) > 1 -> missing(Grant, Names, Missing);
         {error, _} = Error -> {[], Error}
+    end.
+
+%% A walk's enoent past its first name: at the last name when the names before it reach
+%% a directory, else before the first.
+missing(Grant, Names, Missing) ->
+    {Dir, [_]} = split_at(length(Names) - 1, Names),
+    case attr(Grant, Dir, nofollow) of
+        {ok, #{mode := Mode}} when Mode band ?ERX_P9_S_IFMT =:= ?ERX_P9_S_IFDIR ->
+            {directories(length(Dir)), Missing};
+        _ ->
+            {[], Missing}
     end.
 
 %% A link's text, read by a readlink of its place. A walk that stops before it answers
@@ -1329,6 +1352,7 @@ closed(Grant, Opens) -> _ = records(Grant, [{close, ?TAG, N} || N <- Opens]), ok
 %% many of its names its earlier chunks walked.
 -spec resumed(term(), [non_neg_integer()]) -> term().
 resumed({walked, place, Count, link}, [Skipped | _]) ->
+    %% erx-seed: file-remote-resume-skipped
     {resume, 1, {directories(Skipped + Count) ++ [link], ok}};
 resumed({walked, to, Count, link}, [_, Skipped | _]) ->
     {resume, 2, {directories(Skipped + Count) ++ [link], ok}};
@@ -1365,7 +1389,7 @@ put_record(Owner, Record) ->
                     Ref = make_ref(),
                     Monitor = erlang:monitor(process, Sender),
                     %% erx_file_sender:send/2's message, which a preloaded module sends itself.
-                    Sender ! {erx_file_send, self(), Ref, Owner, Record},
+                    Sender ! ?ERX_FILE_MSG_SEND(self(), Ref, Owner, Record),
                     {other, Ref, Monitor}
             end
     end.

@@ -142,6 +142,58 @@ a_stopped_walk_resumes_in_the_resolver_test() ->
                  erx_file_remote:rename(Grant, {parent, [], <<"top">>}, {parent, [<<"l">>], <<"x">>})),
     ?assertEqual({error, enoent}, erx_file_remote:read_file_info(Grant, {target, [<<"none">>]}, true)).
 
+%% A walk the owner refuses says where it stopped, as erx_path reads a walk: a missing
+%% last name after directories is the resolver's to make, so mkdir("a/new/") makes it,
+%% and a name missing before the last stops the walk with no kinds.
+a_refused_walk_says_where_it_stopped_test() ->
+    Grant = owner(own),
+    ?assertEqual({[directory], {error, enoent}}, erx_file_remote:walk(Grant, [<<"a">>, <<"new">>])),
+    ?assertEqual({[], {error, enoent}}, erx_file_remote:walk(Grant, [<<"none">>, <<"new">>])),
+    ?assertEqual({[], {error, enoent}}, erx_file_remote:walk(Grant, [<<"none">>])),
+    ?assertEqual(ok, resolved(Grant, <<"a/new/">>, create, #{follow => false, willbedir => true},
+                              fun(Where) -> erx_file_remote:make_dir(Grant, Where) end)),
+    ?assertMatch(#file_info{type = directory},
+                 erx_file_remote:read_file_info(Grant, {target, [<<"a">>, <<"new">>]}, true)),
+    ?assertEqual({error, enoent}, resolved(Grant, <<"none/new/">>, create, #{follow => false, willbedir => true},
+                                           fun(Where) -> erx_file_remote:make_dir(Grant, Where) end)).
+
+%% A path of more names than a place holds is reached a chunk at a time, and a link past
+%% the first chunk stops the walk there: erx_path reads the link with every name before
+%% it and goes on. Every open a chunk took is closed again.
+a_long_paths_walk_stops_and_resumes_in_the_resolver_test() ->
+    Grant = owner(own),
+    Deep = [integer_to_binary(N) || N <- lists:seq(1, ?ERX_FILE_NAMES_MAX + 1)],
+    lists:foreach(fun(N) ->
+                          {Parent, [Name]} = lists:split(N - 1, lists:sublist(Deep, N)),
+                          ok = erx_file_remote:make_dir(Grant, {parent, Parent, Name})
+                  end, lists:seq(1, length(Deep))),
+    ok = erx_file_remote:make_dir(Grant, {parent, Deep, <<"e">>}),
+    ok = erx_file_remote:make_symlink(Grant, {parent, Deep, <<"l">>}, <<"e", 0>>),
+    Kinds = lists:duplicate(length(Deep), directory) ++ [link],
+    ?assertEqual({resume, 1, {Kinds, ok}},
+                 erx_file_remote:read_file_info(Grant, {target, Deep ++ [<<"l">>]}, true)),
+    ?assertEqual({Kinds, ok}, erx_file_remote:walk(Grant, Deep ++ [<<"l">>, <<"x">>])),
+    Path = iolist_to_binary(lists:join(<<"/">>, Deep ++ [<<"l">>])),
+    ?assertMatch(#file_info{type = directory},
+                 resolved(Grant, Path, lookup, #{follow => true, willbedir => false},
+                          fun(Where) -> erx_file_remote:read_file_info(Grant, Where, true) end)),
+    ?assertMatch(#{opens := 0}, counts(Grant)).
+
+%% Resolves Path through erx_path over a table whose one entry is the grant at "/", with
+%% erx_file_remote's callbacks as prim_file hands them, runs Act where the resolution
+%% ends, and hands a stopped walk back to the resolver.
+resolved(Grant, Path, Op, Flags, Act) ->
+    Callbacks = #{walk => fun(_, Names) -> erx_file_remote:walk(Grant, Names) end,
+                  read_link => fun(_, Names) -> erx_file_remote:link_text(Grant, Names) end},
+    acted(erx_path:resolve(Path, Op, Flags, [#{point => [], root => []}], [], Callbacks), Act).
+
+acted({target, _, Names, Resume}, Act) -> resumed(Act({target, Names}), Resume, Act);
+acted({parent, _, Names, Last, Resume}, Act) -> resumed(Act({parent, Names, Last}), Resume, Act);
+acted(Other, _) -> Other.
+
+resumed({resume, 1, Reply}, Resume, Act) -> acted(Resume(Reply), Act);
+resumed(Answer, _, _) -> Answer.
+
 %% A read-only entry sends nothing that writes: a missing directory answers first, then
 %% erofs.
 a_read_only_entry_writes_nothing_test() ->
@@ -180,6 +232,33 @@ a_count_past_what_was_asked_is_eio_test() ->
     %% An owner that ends with a record in flight answers eio.
     Liar ! stop,
     ?assertEqual({error, eio}, erx_file_remote:read_file_info(Grant, {target, [<<"top">>]}, true)).
+
+%% design-file-requests.md, Descriptions: an owner places an append's bytes at the
+%% file's end and answers where they landed, and the offset goes after them. The file's
+%% size, which another append may have moved since, is not asked: this owner answers a
+%% getattr eio.
+an_appends_offset_is_after_its_own_bytes_test() ->
+    Owner = spawn(fun appended/0),
+    {ok, Fd} = erx_file_remote:open({Owner, ?GRANT, rw}, {target, [<<"top">>]}, [append]),
+    ?assertEqual(ok, erx_file_remote:write(Fd, <<"x">>)),
+    ?assertEqual({ok, 4}, erx_file_remote:position(Fd, cur)),
+    Owner ! stop.
+
+%% An owner whose file is 3 bytes when an append lands.
+appended() ->
+    receive
+        ?ERX_FILE_MSG_RECORD(From, {open, Tag, _, _, _, _}) ->
+            From ! ?ERX_FILE_MSG_REPLY(Tag, {ok, 0}),
+            appended();
+        ?ERX_FILE_MSG_RECORD(From, {write, Tag, _, _, Data}) ->
+            From ! ?ERX_FILE_MSG_REPLY(Tag, {ok, byte_size(Data), 3}),
+            appended();
+        ?ERX_FILE_MSG_RECORD(From, {getattr, Tag, _}) ->
+            From ! ?ERX_FILE_MSG_REPLY(Tag, {error, eio}),
+            appended();
+        stop ->
+            ok
+    end.
 
 lie() ->
     receive

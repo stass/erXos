@@ -67,6 +67,9 @@
 #   packed as 9P2000.L packs them (p9_dirent_fixed bytes and the name's),
 #   at most the record's count, which p9_dirents_max entries of one-byte
 #   names fill.
+# * A write's reply holds where its bytes landed, at: the record's offset, or
+#   the file's end through an open made for appending, which only the owner
+#   knows at the step that placed them (docs/design-file-requests.md#descriptions).
 # * A time is seconds since the epoch, unsigned, and nanoseconds below 10^9.
 # * A mode in a record is the permission bits only, 0 to 0xfff.
 
@@ -82,10 +85,14 @@ protocol erx_file
   # a record to its owner, From being where its reply goes, the sender or,
   # for an owner of the caller's own domain, the caller; the owner's reply
   # to the record tagged Tag, which from another domain arrives in the
-  # envelope {erx_origin, D, Message}; and the reply the sender hands the
+  # envelope {erx_origin, D, Message}; a caller's record for the sender to
+  # tag and send to Owner, answered under the caller's Ref; a caller's
+  # cancel of its record sent under Ref; and the reply the sender hands the
   # caller that sent the record under Ref.
   message record erx_file from record
   message reply erx_file_reply tag reply
+  message send erx_file_send caller ref owner record
+  message cancel erx_file_cancel caller ref
   message answer erx_file_answer ref reply
   integer open u32
   integer grant u64
@@ -184,6 +191,7 @@ protocol erx_file
     field offset offset
     field data data
     reply count count
+    reply at offset
     check count.value le data.bytes
     changes bytes
   record getattr

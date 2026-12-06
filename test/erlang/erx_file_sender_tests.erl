@@ -433,7 +433,7 @@ a_read_is_one_message_each_way_test() ->
               Trace = erlang:trace_delivered(Sender),
               receive {trace_delivered, Sender, Trace} -> ok end,
               Events = trace_events(Sender),
-              ?assertMatch([{'receive', {erx_file_send, _, Ref, Owner, _}},
+              ?assertMatch([{'receive', ?ERX_FILE_MSG_SEND(_, Ref, Owner, _)},
                             {send, ?ERX_FILE_MSG_RECORD(Sender, _), Owner},
                             {'receive', {erx_origin, 2, ?ERX_FILE_MSG_REPLY(_, _)}},
                             {send, ?ERX_FILE_MSG_ANSWER(Ref, _), _}],

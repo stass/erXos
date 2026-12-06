@@ -4640,8 +4640,8 @@ description's two messages, the handler's to it and its answer, cost
 about 1.7 us of a 16 us `fstat` and its spawn 1.2 us of an `open`
 ([research-file-call-path.md](research-file-call-path.md)). A handler
 that owned each open's fids and sent its requests itself, taking the
-replies in its own loop through `erx_file_remote:send/2` and `take/2`,
-would save those. Rejected: the description is the one owner of what
+replies in its own loop, as `erx_win` sends its relayed reads
+(`send_read/4`) and takes their replies (`reply/2`), would save those. Rejected: the description is the one owner of what
 POSIX shares between processes, the offset and the status flags, for
 every program of the session that holds an open of it, and of the fids
 whose lifetime is its own; without a process, an open shared by two

@@ -44,7 +44,7 @@ class ErxWinTest < Minitest::Test
                 build/gen/erlang/apps/erx_memdraw/src/erx_theme.erl
                 erlang/apps/erx_display/src/erx_splash.erl erlang/apps/erx_memdraw/src/erx_mask.erl
                 build/gen/erlang/apps/erx_display/src/erx_splash_mark.erl
-                build/gen/otp/erts/preloaded/src/erx_9p_grammar.erl otp/erts/preloaded/src/erx_file_remote.erl
+                build/gen/otp/erts/preloaded/src/erx_9p_grammar.erl
                 erlang/apps/erx/src/erx_facet.erl] + [GPU] + DISPLAY + FILES + CLIENT + DEV +
              TESTS.map { |name| "test/erlang/#{name}.erl" }).freeze
   FID = 'prim_file:erx_fid()'

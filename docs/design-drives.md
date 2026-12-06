@@ -1999,7 +1999,7 @@ mounts at `/media/raw`:
 * **A program gets what its starter hands it.** A native program's
   namespace is narrowed by its handler, which walks only below an
   entry's root and sends no write through an entry whose rights are not
-  `rw` (`erx_file_remote:exchange/2`,
+  `rw` (`erx_file_remote`'s operations on a grant,
   [design-files.md](design-files.md#narrowing-for-a-program)). So a
   program handed `/media/raw/disk0` reaches that drive's sectors alone;
   one handed it `ro` reads them and writes none; one handed

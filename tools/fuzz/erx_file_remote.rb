@@ -15,12 +15,16 @@ require_relative '../lib/erx/fuzz_warm'
 # (test/erlang/erx_file_remote_fuzz.erl), and random server replies to walks through
 # walk_reply/2 against a model of how a reply is read, and random messages at each
 # request's alias, bare and in other domains' envelopes, through sent/2 against a
-# model of which the client takes. Compiled from source with every module it calls
-# (Erx::FuzzWarm.closure) and run on stock's emulator (ERX_ERL and ERX_ERLC, the
+# model of which the client takes, the 9P2000.L exchange the EROFS file mount's fids
+# still speak; and random owners' replies to file records through checked/2 and
+# resumed/2 against a model, with each stopped walk's resumption handed to erx_path.
+# Compiled from source with every module it calls (Erx::FuzzWarm.closure) and run on stock's emulator (ERX_ERL and ERX_ERLC, the
 # oracle's). It runs the client as it is, then a copy for each of SEEDS, which the
 # model must catch: one whose request function lets ".." through, one whose walk
 # reader takes a qid after a file as a name walked, one that forgets the kinds of the
-# chunks before, and one that takes another alias's reply out of an envelope. That
+# chunks before, one that takes another alias's reply out of an envelope, one that
+# takes a record's reply unchecked, and one whose resumption forgets the names of a
+# long path's chunks before. That
 # shows the inputs reach each check and the model checks them.
 module ErxFileRemoteFuzz
   ROOT = File.expand_path('../..', __dir__)
@@ -37,7 +41,14 @@ module ErxFileRemoteFuzz
                             verdict: 'walk_reply'),
     Erx::FuzzSeed::Seed.new(name: 'file-remote-envelope-alias',
                             fault: "a client taking another alias's reply out of an envelope",
-                            from: '{erx_9p, Alias, Reply}}).', to: '{erx_9p, _, Reply}}).', verdict: 'sent')
+                            from: '{erx_9p, Alias, Reply}}).', to: '{erx_9p, _, Reply}}).', verdict: 'sent'),
+    Erx::FuzzSeed::Seed.new(name: 'file-remote-reply-held', fault: "a record's reply taken unchecked",
+                            from: 'erx_file_grammar:decode_reply(Record, Reply)', to: '{ok, Reply}',
+                            verdict: '{checked,'),
+    Erx::FuzzSeed::Seed.new(name: 'file-remote-resume-skipped',
+                            fault: 'a resumption forgetting the names of the chunks before',
+                            from: 'directories(Skipped + Count)', to: 'directories(Count)',
+                            verdict: '{checked,')
   ].freeze
   DEADLINE_SECONDS = '240'
 
@@ -46,12 +57,12 @@ module ErxFileRemoteFuzz
   def run(seed:)
     Erx::Generated.ensure(root: ROOT)
     closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT)
-    passes = /^fuzz: \d+ batches ok\nfuzz: \d+ walk replies ok\nfuzz: \d+ exchanges ok$/
+    passes = /^fuzz: \d+ batches ok\nfuzz: \d+ walk replies ok\nfuzz: \d+ exchanges ok\nfuzz: \d+ record replies ok$/
     Erx::FuzzSeed.prove(seeds: SEEDS, sources: closure.sources, passes: passes) do |planted|
       fuzz(closure, planted, seed: seed)
     end
-    puts 'erx_file_remote refuses every request, reads every walk reply and takes every ' \
-         "exchange's replies as the model does, and no seeded fault does"
+    puts 'erx_file_remote refuses every request, reads every walk reply, takes every ' \
+         "exchange's replies and reads every record's reply as the model does, and no seeded fault does"
   end
 
   # In a directory of its own, which also takes the crash dump of a failed run.
