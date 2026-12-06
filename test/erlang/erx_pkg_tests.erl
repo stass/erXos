@@ -334,6 +334,30 @@ failed_change_test() ->
     ?assert(is_process_alive(Io)),
     ?assertEqual([], published()).
 
+%% The boot's first publication before the start table runs (erx_starter_sup starts
+%% the package process first): the lifetime waits, neither ending nor asking again,
+%% until a table, as it starts, tells it that it has started (erx_pkg:table_started/0),
+%% and then publishes the set once; a later table_started changes nothing.
+a_publication_before_the_table_waits_for_it_test() ->
+    {_Io, Config} = setup([]),
+    true = ets:insert(erx_pkg_stubs, {no_table, true}),
+    {ok, Sup} = erx_pkg_sup:start_link(Config),
+    wait_until(fun() -> ets:lookup(erx_pkg_stubs, refused) =:= [{refused, 1}] end),
+    Lifetime = whereis(erx_pkg),
+    timer:sleep(100),
+    ?assertEqual(Lifetime, whereis(erx_pkg)),
+    ?assertEqual([{refused, 1}], ets:lookup(erx_pkg_stubs, refused)),
+    ?assertEqual(unknown, maps:get(scan, erx_pkg:packages())),
+    true = ets:insert(erx_pkg_stubs, {no_table, false}),
+    ok = erx_pkg:table_started(),
+    wait_recovered(),
+    ?assertMatch([{Lifetime, [#{name := <<"dashboard">>} | _]}], published()),
+    ok = erx_pkg:table_started(),
+    _ = erx_pkg:packages(),
+    ?assertEqual(Lifetime, whereis(erx_pkg)),
+    ?assertMatch([_], published()),
+    stop(Sup).
+
 failed_publication_test() ->
     {Io, Config} = setup([]),
     true = ets:insert(erx_pkg_stubs, {fail_publish, true}),

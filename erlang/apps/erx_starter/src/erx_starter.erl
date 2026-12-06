@@ -146,13 +146,16 @@ Takes Set, the package set the package process Lifetime publishes
 once every app the set drops has no session; {error, eio}, taking nothing
 of the set, when Lifetime has ended by the time the table takes it, as
 every taker of a lifetime's requests refuses them ("The package
-lifetime"); or {error, no_table} while no table runs, which ends the
-publishing lifetime as a failed change does.
+lifetime"); or {error, no_table} when no table takes it: none runs, at boot
+before the table starts, or the table ends before it answers. The lifetime
+then waits until a table tells it that it has started
+(erx_pkg:table_started/0) and publishes again.
 """.
 -spec packages(pid(), [erx_pkg_plan:published()]) -> ok | {error, eio | no_table}.
 packages(Lifetime, Set) ->
+    %% With no timeout, every exit of the call is the table's absence or its end.
     try gen_server:call(?MODULE, {packages, Lifetime, Set}, infinity)
-    catch exit:{noproc, _} -> {error, no_table}
+    catch exit:{_Reason, {gen_server, call, _}} -> {error, no_table}
     end.
 
 -doc """
@@ -270,8 +273,11 @@ init({system, Directory}) ->
                end,
     init({Manifest, Directory});
 %% rows and grants are the manifest's; set is the last package set the table
-%% took, whose rows and grants follow the manifest's (rows_and_grants/1).
+%% took, whose rows and grants follow the manifest's (rows_and_grants/1). The
+%% name is registered before init runs, so a package process whose publication
+%% found no table before this point is told here that the table has started.
 init({#{rows := _, grants := _, packages := _, windows := _} = Manifest, Directory}) ->
+    ok = erx_pkg:table_started(),
     {ok, Manifest#{set => [], directory => Directory, basis => {rc_conf, <<>>}, local => {unread, 0}, merged => none,
                    skipped => [], reader => none, bound => none, writer => none, queue => queue:new(),
                    displays => #{}},

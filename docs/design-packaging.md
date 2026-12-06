@@ -2329,7 +2329,13 @@ before the grant answers the close, as a callback waits for its tree's
 processes ([design-files.md](design-files.md#serving-the-erx_fs-behaviour)). The
 package process waits for the start table at each publication, and the
 table never waits for the package process, so the two never wait on each
-other: a purge is awaited by the `ctl` write's callback in the writer's
+other. The package process starts before the table, so a publication can
+find no table, at boot, or lose it, when the table ends before it
+answers: the lifetime then waits, ending nothing, until a table, as it
+starts, tells the package process that it has started
+(`erx_pkg:table_started/0`) with a message it does not wait on, and the
+lifetime publishes the set again then. So the boot's first publication
+is taken whichever of the two starts first, with no retry. A purge is awaited by the `ctl` write's callback in the writer's
 grant, not by the table, and the package process takes it in turn with its closes
 and removals, after the publication of the one it is carrying out
 ([design-apps.md](design-apps.md#concurrency)).
@@ -2399,7 +2405,7 @@ it no longer offers with `{gatt_not_offered, S}`; its data stays.
 | a package removed or replaced under an open or a mount | `erx_pkg_io`, by the qid path the open recorded, which its path table no longer holds | reads that reach the tree answer `eio` until the file is closed or the mount ended, while a read-ahead buffer or a mount's cache answers the old package's bytes; a new open or mount reaches the new package |
 | a missing application or a refused program | `erx_app` | `erx_app` ends with the application's start error or `{program, Reason}`, and the session with it |
 | the storage domain that serves `system`, or the data partition's, is down at boot | the package process's reads through `system` and `packages` | the image's packages wait for the first, the installed ones for the second; their rows are absent until the recovery runs |
-| a failed publication, rename, deletion or checkpoint | `erx_pkg_io`'s or the start service's answer | the request answers `eio`, the lifetime ends, and the recovery reconciles the directory, the registry and the set; an app stopped for an update is installed again on the package its name holds, stopped until its own `start` |
+| a failed publication, rename, deletion or checkpoint | `erx_pkg_io`'s or the start service's answer | a publication that no table takes waits for the next table to start ([Concurrency](#concurrency)); otherwise the request answers `eio`, the lifetime ends, and the recovery reconciles the directory, the registry and the set; an app stopped for an update is installed again on the package its name holds, stopped until its own `start` |
 | a crash of the package process | its supervisor | open copies answer `eio` at their next write or close and publish nothing; the recovery deletes their temporary files, stops each app whose record it changes or whose package it no longer admits before it registers, and publishes the set, those apps' rows `installed` and stopped; past the supervisor's intensity the package process stays down and `/apps` answers `eio` |
 | an end of `erx_pkg_io` | the start service's application | the system domain ends and the machine resets; the boot's recovery follows |
 | a power cut inside an install, an update or a removal | the recovery | temporary files are deleted; each name holds one package whole, the old or the new, or none |

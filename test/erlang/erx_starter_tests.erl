@@ -127,7 +127,9 @@ packages_test_() ->
      fun cleanup/1, [fun a_published_app_has_a_keeper_row/1,
                      fun a_restarted_table_keeps_the_last_package_set/1,
                      fun a_restarted_table_stops_a_held_row_its_set_dropped/1,
-                     fun a_publication_of_an_ended_lifetime_is_refused/1]}.
+                     fun a_publication_of_an_ended_lifetime_is_refused/1,
+                     fun a_starting_table_tells_the_package_process/1,
+                     fun a_table_that_ends_during_a_publication_answers_no_table/1]}.
 
 unreadable(Dir) ->
     file:make_dir(filename:join(Dir, "rc.conf")).
@@ -392,6 +394,43 @@ a_restarted_table_keeps_the_last_package_set(_) ->
             ?assertEqual(ok, wait_until(fun() -> run(<<"dash">>) =:= running end)),
             ?assert(is_process_alive(Dash)),
             ?assertEqual(none, started_within({app, <<"dash">>}, 200))
+    end.
+
+%% The table, as it starts, tells the package process that it has started
+%% (erx_pkg:table_started/0), so a publication that found no table is made, at
+%% boot as after a restart; here a process registered as erx_pkg stands in for it.
+a_starting_table_tells_the_package_process(_) ->
+    fun() ->
+            Test = self(),
+            Pkg = spawn_link(fun() ->
+                                     register(erx_pkg, self()),
+                                     Test ! registered,
+                                     receive Told -> Test ! {told, Told} end
+                             end),
+            receive registered -> ok end,
+            try
+                ok = restart_table(),
+                ?assertEqual({told, table_started}, receive {told, _} = T -> T after 1000 -> none end)
+            after
+                unlink(Pkg),
+                exit(Pkg, kill)
+            end
+    end.
+
+%% A table that ends before it answers a publication answers it no_table, as a
+%% table that does not run does, so the lifetime waits for the next table rather
+%% than ending: here the table is suspended with the publication queued, then killed.
+a_table_that_ends_during_a_publication_answers_no_table(_) ->
+    fun() ->
+            Test = self(),
+            Table = whereis(erx_starter),
+            ok = sys:suspend(Table),
+            Caller = spawn(fun() -> Test ! {published, erx_starter:packages(Test, [])} end),
+            ok = wait_until(fun() -> element(2, process_info(Table, message_queue_len)) > 0 end),
+            exit(Table, kill),
+            ?assertEqual({published, {error, no_table}},
+                         receive {published, _} = P -> P after 1000 -> {caller, is_process_alive(Caller)} end),
+            ok = wait_until(fun() -> is_pid(whereis(erx_starter)) end)
     end.
 
 %% A table that ends after it recorded a set without dash and before it stopped

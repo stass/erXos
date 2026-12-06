@@ -376,13 +376,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Bugs by subsystem
 
-* [Low] packages, the boot's first publish races the start table (`erx_starter_sup:init/1`,
-  `erx_starter:packages/2`): erx_pkg_sup starts before the table, so a recovery that reaches step 5
-  of docs/design-packaging.md "Boot and recovery" first gets `{error, no_table}`, logs "the recovery
-  stops", crashes erx_pkg and spends one of erx_pkg_sup's restarts before the next lifetime publishes.
-  Seen on the apps suite's second chain boot and its 1-CPU unlisted boot, and on the net_device suite's
-  boot, whose image has no package. Fails safe, with a restart;
-  have the first lifetime's publish wait for the table, or start the table first.
 * [Medium] dashboard, its slow work can start before its first frame is drawn
   (`examples/dashboard/lib/erx_dashboard/src/erx_dashboard.erl`, `erx_ui_lvgl_core`): the dashboard
   starts the quotes, the ground picture and the dial once `erx_ui:tree/2` answers, but an idle

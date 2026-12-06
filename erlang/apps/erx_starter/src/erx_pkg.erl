@@ -18,7 +18,10 @@ recovery's decisions are erx_pkg_plan's; this process carries out each
 action it gives: every request on the packages through erx_pkg_io, named
 by this pid as its lifetime, admission through `erx_app_admit:admit/4`,
 registration through `erx_principal:register_app/1`, and the publication
-through `erx_starter:packages/2`. A failed change stops the process, which
+through `erx_starter:packages/2`. A publication no table took, at boot
+before the start table starts or when the table ends, waits until a table
+tells the process that it has started (`table_started/0`), and is made
+again then. A failed change stops the process, which
 ends the lifetime: erx_pkg_io refuses every later request of it, and the
 next lifetime's recovery starts again.
 
@@ -36,7 +39,7 @@ and no package is listed.
 """.
 -behaviour(gen_server).
 
--export([start_link/1, packages/0, system_config/0, system_config/2]).
+-export([start_link/1, packages/0, table_started/0, system_config/0, system_config/2]).
 -export_type([config/0]).
 -export([init/1, handle_continue/2, handle_call/3, handle_cast/2, handle_info/2]).
 
@@ -53,6 +56,18 @@ admission reads.
 -spec start_link(config()) -> gen_server:start_ret().
 start_link(Config) ->
     gen_server:start_link({local, ?MODULE}, ?MODULE, Config, []).
+
+-doc """
+Tells the package process, when one runs, that the start table has started,
+so a publication that found no table is made now. The table sends it as it
+starts, at boot and after a restart, and never waits for an answer.
+""".
+-spec table_started() -> ok.
+table_started() ->
+    case whereis(?MODULE) of
+        undefined -> ok;
+        Pid -> Pid ! table_started, ok
+    end.
 
 -doc "The scan of `packages/` and each listed package's record.".
 -spec packages() -> #{scan := erx_pkg_plan:scan(),
@@ -132,8 +147,12 @@ handle_call(packages, _From, #{scan := Scan, packages := Packages} = State) ->
 handle_cast(_Message, State) ->
     {noreply, State}.
 
-%% The plan's next action, carried out in a message of its own.
-handle_info(step, #{action := Action, plan := Plan} = State) ->
+%% A table tells the process that it has started: a publication waiting for
+%% one is made now, and otherwise nothing changes. The plan's next action, any
+%% other than that wait, is carried out in a message of its own.
+handle_info(table_started, #{action := await_table, plan := Plan} = State) ->
+    recover(erx_pkg_plan:recover(table_started, Plan), State);
+handle_info(step, #{action := Action, plan := Plan} = State) when Action =/= await_table ->
     Answer = effect(Action, State),
     recover(erx_pkg_plan:recover(Answer, Plan), State);
 handle_info(Message, #{namespace := Request} = State) when Request =/= settled ->
@@ -162,9 +181,13 @@ recover({{done, #{scan := Scan, packages := Packages}}, _Plan}, State) ->
 recover({{stop, Reason}, _Plan}, State) ->
     logger:error("packages: the recovery stops: ~0tp", [Reason]),
     {stop, {recovery, Reason}, State};
-%% Every action waits for the namespace (namespace_settled/2): the listing reads
-%% /packages and a header of an image package the system grant, both in place only
-%% once it has settled. Every action is otherwise carried out in the next message.
+%% A publication no table took waits for a table to tell the process that it
+%% has started (handle_info/2), never for a step.
+recover({await_table, Plan}, State) ->
+    {noreply, State#{action => await_table, plan => Plan}};
+%% Every other action waits for the namespace (namespace_settled/2): the listing
+%% reads /packages and a header of an image package the system grant, both in place
+%% only once it has settled. It is otherwise carried out in the next message.
 recover({Action, Plan}, #{namespace := Request} = State) when Request =/= settled ->
     {noreply, State#{action => Action, plan => Plan}};
 recover({Action, Plan}, State) ->

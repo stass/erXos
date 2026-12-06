@@ -27,7 +27,10 @@ The recovery, in order:
    admitted installed ones, each group in name order.
 
 A failed begin, deletion, path entry, registration or publication stops the
-plan: the lifetime ends and the next one's recovery starts again. A failed
+plan: the lifetime ends and the next one's recovery starts again. A
+publication no start table took, before the table starts or when it ends,
+is not a failure: the next action is `await_table`, which erx_pkg holds until
+a table tells it that it has started, and then the set is published again. A failed
 header read refuses that package alone. A package the file check refuses
 gets a path entry with no header hash, so the tree lists it and serves none
 of its bytes; one admission refuses keeps its authenticated header's entry.
@@ -93,6 +96,7 @@ whether that was all of them.
                 | list
                 | {delete, binary()}
                 | {publish, [published()]}
+                | await_table
                 | {done, summary()}
                 | {stop, {failed, action(), term()}}.
 
@@ -234,6 +238,10 @@ step({delete, _}, ok, Plan) ->
     next(Plan);
 step({publish, _}, ok, #{scan := Scan, records := Records} = Plan) ->
     {{done, #{scan => Scan, packages => Records}}, Plan};
+step({publish, _}, {error, no_table}, Plan) ->
+    emit(await_table, Plan);
+step(await_table, table_started, Plan) ->
+    emit(action(publish, Plan), Plan);
 step(Last, Answer, Plan) ->
     {{stop, {failed, Last, Answer}}, Plan}.
 
