@@ -3,22 +3,22 @@
 
 -module(erx_ramfs_tests).
 -moduledoc """
-EUnit tests of /tmp's grant over the real tree (docs/design-tmp.md, Verification): the
-"Fids and nodes" cases, a fid that keeps a removed file and never reaches a file made after
-it, a stat that a rename over its name falls inside, a stopped walk, ".." from a removed
-directory, a removed file freed by its last fid's clunk, one message each way per request, and
-the "Grammar on the local route" case, names and link texts at and past their limits sent
-to the grant as local messages and refused before any callback, and statfs back at its
-start after every way a file gives up its space. The tree is `erx_ramfs`
-under `erx_fs`, as `erx_ramfs_sup` starts them. test/host/erx_ramfs_test.rb runs these on
-stock OTP and seeds a fault for each.
+EUnit tests of /tmp's owner over the real tree (docs/design-tmp.md, Verification;
+docs/design-file-requests.md, "Trees"): an open that keeps a removed file and never
+reaches a file made after it, a stat and an open that a rename over their name falls
+inside, a stopped walk, a removed directory's open, a removed file freed by its last
+open's close, one message each way per record, and the "Grammar on the local route"
+case, names and link texts at and past their limits sent to the owner as records of
+its own domain and refused before any callback, and statfs back at its start after
+every way a file gives up its space. The tree is `erx_ramfs` under `erx_fs`, as
+`erx_ramfs_sup` starts them, and the cases reach it as a caller of the owner's own
+domain does: each record bare, tagged with a reference. test/host/erx_ramfs_test.rb
+runs these on stock OTP and seeds a fault for each.
 """.
 
 -include_lib("eunit/include/eunit.hrl").
 -include("generated/erx_abi.hrl").
 
--define(NOFID, 16#ffffffff).
--define(O_RDWR, 2).
 -define(CAP, 1000000).
 %% How long a case waits for a reply or for a condition, in milliseconds. Each wait is
 %% short of the EUnit timeout that test/host/erx_ramfs_test.rb gives a case, and the waits
@@ -29,193 +29,241 @@ stock OTP and seeds a fault for each.
 
 %% Fixtures --------------------------------------------------------------
 
-%% A grant holding its own tree; the file version counter is the one the tests share.
+%% A grant of its own tree, {Owner, GrantNo}; the file version counter is the one the
+%% tests share.
 start() ->
+    start(#{}).
+
+start(Options) ->
     ok = erx_fs_version:init(),
-    Grant = started(erx_fs:start_link(erx_ramfs, ?CAP, rw)),
-    unlink(pid(Grant)),
-    {ok, _} = attach(Grant, 1),
-    Grant.
+    {ok, Owner, Handle} = erx_fs:start_link(erx_ramfs, maps:get(cap, Options, ?CAP), rw,
+                                            maps:without([cap], Options)),
+    unlink(Owner),
+    {Owner, erx_fs:handle_number(Handle)}.
 
-stop(Grant) ->
-    exit(pid(Grant), kill).
+stop({Owner, _}) ->
+    exit(Owner, kill).
 
-%% A grant that ends while the request is out fails the case at once with the request, so
-%% that a grant that crashed on it is a failed case and not a timed out one. The reply
-%% bound is generous, as the host may be starved of CPU for seconds; only a grant that is
-%% alive and silent reaches it.
+pid({Owner, _}) -> Owner.
+
+%% A place under the grant's root, or under an open.
+at({_, No}, Names) -> {grant, No, Names}.
+in(Open, Names) -> {open, Open, Names}.
+
+%% Sends Request, a record without its tag, bare and tagged with a reference, as a
+%% caller of the owner's own domain sends one: the tag.
+send({Owner, _}, Request) ->
+    Tag = make_ref(),
+    Owner ! ?ERX_FILE_MSG_RECORD(self(), erlang:insert_element(2, Request, Tag)),
+    Tag.
+
+%% An owner that ends while the record is out fails the case at once with the record,
+%% so that an owner that crashed on it is a failed case and not a timed out one. The
+%% reply bound is generous, as the host may be starved of CPU for seconds; only an owner
+%% that is alive and silent reaches it.
 call(Grant, Request) ->
-    call_as(Grant, self(), Request).
-
-call_as(Grant, Sender, Request) ->
-    Alias = alias([reply]),
     Monitor = monitor(process, pid(Grant)),
-    to(Grant, {erx_9p, Alias, Sender, Request}),
+    Tag = send(Grant, Request),
     receive
-        {erx_9p, Alias, Reply} ->
+        ?ERX_FILE_MSG_REPLY(Tag, Reply) ->
             demonitor(Monitor, [flush]),
             Reply;
         {'DOWN', Monitor, process, _, Reason} ->
-            erlang:error({grant_ended, Reason, Request})
+            erlang:error({owner_ended, Reason, Request})
     after ?REPLY_BOUND ->
         erlang:error({no_reply, Request})
     end.
 
-attach(Grant, Fid) ->
-    call(Grant, {attach, Fid, ?NOFID, <<"user">>, <<"tmp">>, 0}).
+%% Records sent as one exchange, every one before the first reply is read, and their
+%% replies in order.
+exchange(Grant, Requests) ->
+    Tags = [send(Grant, Request) || Request <- Requests],
+    [receive ?ERX_FILE_MSG_REPLY(Tag, Reply) -> Reply after ?REPLY_BOUND -> erlang:error({no_reply, Request}) end
+     || {Tag, Request} <- lists:zip(Tags, Requests)].
 
-%% A file made and closed under Name in the directory Fid names; Fid is left alone.
-make_file(Grant, Fid, Name, Spare) ->
-    {ok, []} = call(Grant, {walk, Fid, Spare, []}),
-    {ok, _, _} = call(Grant, {lcreate, Spare, Name, ?O_RDWR, 8#644, 0}),
-    ok = call(Grant, {clunk, Spare}).
+%% An open of Place with Access: its number.
+open(Grant, Place, Access) ->
+    open(Grant, Place, Access, []).
+
+open(Grant, Place, Access, Flags) ->
+    {ok, Open} = call(Grant, {open, Place, Access, Flags, 8#644}),
+    Open.
+
+%% An open with no access, which holds its node and names nothing else.
+hold(Grant, Names) ->
+    open(Grant, at(Grant, Names), none).
+
+close(Grant, Open) ->
+    ok = call(Grant, {close, Open}).
+
+unlink(Grant, Name) ->
+    ok = call(Grant, {unlink, at(Grant, []), Name, false}).
+
+getattr(Grant, Place) ->
+    call(Grant, {getattr, Place}).
+
+%% A file made and opened under Name in the grant's root: its open.
+create(Grant, Name) ->
+    open(Grant, at(Grant, [Name]), rdwr, [create]).
+
+%% A closed, empty file under Name in the grant's root.
+make_file(Grant, Name) ->
+    close(Grant, create(Grant, Name)).
 
 %% A closed file under Name in the grant's root holding Data.
-write_file(Grant, Name, Data, Spare) ->
-    {ok, []} = call(Grant, {walk, 1, Spare, []}),
-    {ok, _, _} = call(Grant, {lcreate, Spare, Name, ?O_RDWR, 8#644, 0}),
+write_file(Grant, Name, Data) ->
+    Open = create(Grant, Name),
     Size = byte_size(Data),
-    {ok, Size, _} = call(Grant, {write, Spare, 0, Data}),
-    ok = call(Grant, {clunk, Spare}).
+    {ok, Size, _} = call(Grant, {write, Open, 0, Data}),
+    close(Grant, Open).
 
 %% A closed file of 50000 bytes, enough to show in statfs's free blocks.
-make_data_file(Grant, Name, Spare) ->
-    {ok, []} = call(Grant, {walk, 1, Spare, []}),
-    {ok, _, _} = call(Grant, {lcreate, Spare, Name, ?O_RDWR, 8#644, 0}),
-    {ok, 50000, _} = call(Grant, {write, Spare, 0, binary:copy(<<1>>, 50000)}),
-    ok = call(Grant, {clunk, Spare}).
+make_data_file(Grant, Name) ->
+    write_file(Grant, Name, binary:copy(<<1>>, 50000)).
 
-%% Fids and nodes ----------------------------------------------------------
+%% A process of the owner's domain other than the case's, which sends the records it is
+%% handed as its own and hands back their replies, so that its end is a caller's end.
+agent(Grant) ->
+    spawn(fun() -> agent_loop(Grant) end).
 
-%% A fid walked to a file, the file removed, then a getattr and a lopen through the
-%% fid: the walk keeps the file, so getattr finds it with no links and lopen opens it,
-%% as the open that walk began would have. Once the fid is clunked the file is gone,
-%% and a file made after it must not take its inode number.
+agent_loop(Grant) ->
+    receive
+        {call, From, Ref, Request} ->
+            From ! {Ref, call(Grant, Request)},
+            agent_loop(Grant)
+    end.
+
+as(Agent, Request) ->
+    Ref = make_ref(),
+    Agent ! {call, self(), Ref, Request},
+    receive {Ref, Reply} -> Reply after ?REPLY_BOUND -> erlang:error({no_reply, Request}) end.
+
+%% Opens and nodes ---------------------------------------------------------
+
+%% An open with no access of a file, the file removed, then a getattr and an open through
+%% it: the open keeps the file, so getattr finds it with no links and an open for reading
+%% opens it. Once the open is closed the file is gone, and a file made after it must not
+%% take its inode number.
 a_fid_never_reaches_a_file_made_after_its_own_test() ->
     Grant = start(),
-    make_file(Grant, 1, <<"f">>, 2),
-    {ok, [{_, _, Old}]} = call(Grant, {walk, 1, 3, [<<"f">>]}),
-    ok = call(Grant, {unlinkat, 1, <<"f">>, 0}),
-    ?assertMatch({ok, #{nlink := 0, qid := {_, _, Old}}}, call(Grant, {getattr, 3, 16#7ff})),
-    ?assertMatch({ok, {_, _, Old}, _}, call(Grant, {lopen, 3, 0})),
-    ok = call(Grant, {clunk, 3}),
-    make_file(Grant, 1, <<"g">>, 4),
-    {ok, [{_, _, New}]} = call(Grant, {walk, 1, 5, [<<"g">>]}),
+    make_file(Grant, <<"f">>),
+    Held = hold(Grant, [<<"f">>]),
+    {ok, #{ino := Old}} = getattr(Grant, in(Held, [])),
+    unlink(Grant, <<"f">>),
+    ?assertMatch({ok, #{nlink := 0, ino := Old}}, getattr(Grant, in(Held, []))),
+    close(Grant, open(Grant, in(Held, []), read)),
+    close(Grant, Held),
+    make_file(Grant, <<"g">>),
+    {ok, #{ino := New}} = getattr(Grant, at(Grant, [<<"g">>])),
     ?assertNotEqual(Old, New),
     stop(Grant).
 
-%% erx_file_remote's stat of a path, sent by one process: attach, walk, getattr, clunk.
-%% A rename over the path's last name, sent by another, reaches the grant between the
-%% walk and the getattr, as the grant's mailbox can order them. On Unix a rename over an
-%% existing name is atomic, so a stat of that name finds the old file or the new one and
-%% never answers enoent.
+%% A stat through an open with no access of b, and a rename of a over b between that
+%% open and the getattr, as the owner's mailbox can order them. On UNIX a rename over an
+%% existing name is atomic, and the open holds the node it was walked to, so the stat
+%% finds the old file and never answers enoent.
 a_stat_finds_a_name_renamed_over_between_its_walk_and_getattr_test() ->
     Grant = start(),
-    make_file(Grant, 1, <<"a">>, 2),
-    make_file(Grant, 1, <<"b">>, 3),
-    Stat = spawn(fun() -> receive stop -> ok end end),
-    {ok, _} = call_as(Grant, Stat, {attach, 10, ?NOFID, <<"user">>, <<"tmp">>, 0}),
-    {ok, [_]} = call_as(Grant, Stat, {walk, 10, 11, [<<"b">>]}),
-    ok = call(Grant, {renameat, 1, <<"a">>, 1, <<"b">>}),
-    ?assertMatch({ok, _}, call_as(Grant, Stat, {getattr, 11, 16#7ff})),
-    ok = call_as(Grant, Stat, {clunk, 11}),
-    ok = call_as(Grant, Stat, {clunk, 10}),
-    Stat ! stop,
+    make_file(Grant, <<"a">>),
+    make_file(Grant, <<"b">>),
+    Held = hold(Grant, [<<"b">>]),
+    ok = call(Grant, {rename, at(Grant, []), <<"a">>, at(Grant, []), <<"b">>}),
+    ?assertMatch({ok, #{nlink := 0}}, getattr(Grant, in(Held, []))),
+    close(Grant, Held),
     stop(Grant).
 
-%% erx_file_remote's open of a path to read, sent by one process: attach, walk, lopen,
-%% then a read. A rename over the path's last name, sent by another, reaches the grant
-%% between the walk and the lopen, as the grant's mailbox can order them. A rename
-%% replaces its target atomically, so the open finds the old file, as an open sent
-%% before the rename would, and reads its bytes; it never answers enoent.
+%% An open for reading through an open with no access of b, and a rename of a over b
+%% between them. A rename replaces its target atomically, so the open finds the old file,
+%% as an open made before the rename would, and reads its bytes; it never answers enoent.
 an_open_finds_a_name_renamed_over_between_its_walk_and_lopen_test() ->
     Grant = start(),
-    write_file(Grant, <<"a">>, <<"new">>, 2),
-    write_file(Grant, <<"b">>, <<"old">>, 3),
-    Open = spawn(fun() -> receive stop -> ok end end),
-    {ok, _} = call_as(Grant, Open, {attach, 10, ?NOFID, <<"user">>, <<"tmp">>, 0}),
-    {ok, [_]} = call_as(Grant, Open, {walk, 10, 11, [<<"b">>]}),
-    ok = call(Grant, {renameat, 1, <<"a">>, 1, <<"b">>}),
-    ?assertMatch({ok, _, _}, call_as(Grant, Open, {lopen, 11, 0})),
-    ?assertEqual({ok, <<"old">>}, call_as(Grant, Open, {read, 11, 0, 10})),
-    ok = call_as(Grant, Open, {clunk, 11}),
-    ok = call_as(Grant, Open, {clunk, 10}),
-    Open ! stop,
+    write_file(Grant, <<"a">>, <<"new">>),
+    write_file(Grant, <<"b">>, <<"old">>),
+    Held = hold(Grant, [<<"b">>]),
+    ok = call(Grant, {rename, at(Grant, []), <<"a">>, at(Grant, []), <<"b">>}),
+    Open = open(Grant, in(Held, []), read),
+    ?assertEqual({ok, <<"old">>}, call(Grant, {read, Open, 0, 10})),
+    close(Grant, Open),
+    close(Grant, Held),
     stop(Grant).
 
-%% A walk that stops after its first name makes no fid, so it keeps nothing: the
-%% file it passed is freed with its name.
+%% A walk that stops after its first name makes no open, so it keeps nothing: the file it
+%% passed is freed with its name.
 a_stopped_walk_keeps_nothing_test() ->
     Grant = start(),
     Free = free(Grant),
-    make_data_file(Grant, <<"f">>, 2),
-    {ok, [_]} = call(Grant, {walk, 1, 3, [<<"f">>, <<"x">>]}),
-    ?assertEqual({error, ebadf}, call(Grant, {getattr, 3, 16#7ff})),
-    ok = call(Grant, {unlinkat, 1, <<"f">>, 0}),
+    make_data_file(Grant, <<"f">>),
+    ?assertEqual({walked, place, 1, enotdir}, call(Grant, {open, at(Grant, [<<"f">>, <<"x">>]), none, [], 0})),
+    unlink(Grant, <<"f">>),
     ?assertEqual(Free, free(Grant)),
     stop(Grant).
 
-%% A fid at a directory that is removed: the directory finds no name, no walk goes
-%% up from it, and its clunk lets the directory go.
+%% An open of a directory that is removed: the directory finds no name, no walk goes on
+%% from it, ".." is no name, and its close lets the directory go.
 a_removed_directorys_fid_keeps_it_until_its_clunk_test() ->
     Grant = start(),
     Free = free(Grant),
-    {ok, _} = call(Grant, {mkdir, 1, <<"d">>, 8#755, 0}),
-    {ok, [_]} = call(Grant, {walk, 1, 3, [<<"d">>]}),
-    ok = call(Grant, {unlinkat, 1, <<"d">>, 16#200}),
-    ?assertMatch({ok, #{nlink := 0}}, call(Grant, {getattr, 3, 16#7ff})),
-    ?assertEqual({error, enoent}, call(Grant, {walk, 3, 4, [<<"x">>]})),
+    ok = call(Grant, {mkdir, at(Grant, []), <<"d">>, 8#755}),
+    Held = hold(Grant, [<<"d">>]),
+    ok = call(Grant, {unlink, at(Grant, []), <<"d">>, true}),
+    ?assertMatch({ok, #{nlink := 0}}, getattr(Grant, in(Held, []))),
+    ?assertEqual({error, enoent}, getattr(Grant, in(Held, [<<"x">>]))),
     ?assert(free(Grant) < Free),
-    ?assertEqual({error, einval}, call(Grant, {walk, 3, 3, [<<"..">>]})),
-    ?assertMatch({ok, #{nlink := 0}}, call(Grant, {getattr, 3, 16#7ff})),
-    ok = call(Grant, {clunk, 3}),
+    ?assertEqual({error, einval}, getattr(Grant, in(Held, [<<"..">>]))),
+    ?assertMatch({ok, #{nlink := 0}}, getattr(Grant, in(Held, []))),
+    close(Grant, Held),
     ?assertEqual(Free, free(Grant)),
     stop(Grant).
 
-%% A removed file stays while any fid names it, and its last clunk frees it.
+%% A removed file stays while any open names it, and its last close frees it.
 clunking_every_fid_frees_a_nameless_file_test() ->
     Grant = start(),
     Free = free(Grant),
-    make_data_file(Grant, <<"f">>, 2),
-    {ok, [_]} = call(Grant, {walk, 1, 3, [<<"f">>]}),
-    {ok, []} = call(Grant, {walk, 3, 4, []}),
-    ok = call(Grant, {unlinkat, 1, <<"f">>, 0}),
-    ok = call(Grant, {clunk, 3}),
+    make_data_file(Grant, <<"f">>),
+    First = hold(Grant, [<<"f">>]),
+    Second = open(Grant, in(First, []), none),
+    unlink(Grant, <<"f">>),
+    close(Grant, First),
     ?assert(free(Grant) < Free),
-    ?assertMatch({ok, #{nlink := 0, size := 50000}}, call(Grant, {getattr, 4, 16#7ff})),
-    ok = call(Grant, {clunk, 4}),
+    ?assertMatch({ok, #{nlink := 0, size := 50000}}, getattr(Grant, in(Second, []))),
+    close(Grant, Second),
     ?assertEqual(Free, free(Grant)),
     stop(Grant).
 
 %% One message each way: while a process reads a file's attributes, opens it, reads it
-%% and closes it, the grant takes one message and sends one reply per request, and no
-%% callback sends a message or takes a monitor, since the tree is the grant's own. The
-%% open is one exchange of a walk from NOFID, a clone and an lopen.
+%% and closes it, the owner takes one message and sends one reply per record, and no
+%% callback sends a message or takes a monitor, since the tree is the owner's own. The
+%% one monitor the owner takes is its watch of the caller while an open it made is open
+%% (docs/design-file-requests.md, "Crossings").
 each_request_is_one_message_each_way_test() ->
     Grant = start(),
-    write_file(Grant, <<"f">>, binary:copy(<<7>>, 4096), 2),
-    Requests = [{walk, ?NOFID, 5, [<<"f">>]}, {getattr, 5, 16#7ff}, {walk, 5, 6, []},
-                {lopen, 6, ?O_RDWR}, {read, 6, 0, 4096}, {clunk, 6}, {clunk, 5}],
+    write_file(Grant, <<"f">>, binary:copy(<<7>>, 4096)),
     Self = self(),
     Monitors = [{erlang, monitor, 2}, {erlang, monitor, 3}],
     [1 = erlang:trace_pattern(P, true, [global]) || P <- Monitors],
     1 = erlang:trace(pid(Grant), true, [send, 'receive', call, {tracer, Self}]),
-    Replies = try [call(Grant, R) || R <- Requests]
+    Replies = try
+                  Attr = getattr(Grant, at(Grant, [<<"f">>])),
+                  {ok, Open} = Opened = call(Grant, {open, at(Grant, [<<"f">>]), rdwr, [], 0}),
+                  [Attr, Opened, call(Grant, {read, Open, 0, 4096}), call(Grant, {close, Open})]
               after
                   _ = erlang:trace(pid(Grant), false, [send, 'receive', call]),
                   [erlang:trace_pattern(P, false, [global]) || P <- Monitors]
               end,
-    ?assertMatch([{ok, [_]}, {ok, _}, {ok, []}, {ok, _, _}, {ok, <<7:8, _/binary>>}, ok, ok],
-                 Replies),
+    ?assertMatch([{ok, #{}}, {ok, _}, {ok, <<7:8, _/binary>>}, ok], Replies),
     Events = drain_trace(erlang:trace_delivered(pid(Grant)), []),
-    Received = [M || {trace, _, 'receive', M} <- Events],
+    Received = [M || {trace, _, 'receive', M} <- Events, not is_tuple(M) orelse element(1, M) =/= 'DOWN'],
     Sent = [M || {trace, _, send, M, _} <- Events],
-    Calls = [C || {trace, _, call, C} <- Events],
-    ?assertEqual(length(Requests), length(Received)),
-    ?assertEqual(length(Requests), length(Sent)),
-    ?assert(lists:all(fun({erx_9p, Alias, _}) -> is_reference(Alias); (_) -> false end, Sent)),
+    Calls = [C || {trace, _, call, C} <- Events, not watch(C, Self)],
+    ?assertEqual(length(Replies), length(Received)),
+    ?assertEqual(length(Replies), length(Sent)),
+    ?assert(lists:all(fun(?ERX_FILE_MSG_REPLY(Tag, _)) -> is_reference(Tag); (_) -> false end, Sent)),
     ?assertEqual([], Calls),
     stop(Grant).
+
+%% The owner's watch of the case, its own caller.
+watch({erlang, monitor, [process, Caller | _]}, Caller) -> true;
+watch(_, _) -> false.
 
 drain_trace(Ref, Seen) ->
     receive
@@ -230,15 +278,19 @@ drain_trace(Ref, Seen) ->
                     binary:copy(<<"n">>, 256)]).
 -define(GOOD_NAMES, [<<"x">>, binary:copy(<<"n">>, 255), <<"..x">>, <<"a.b">>]).
 
-%% Every request that carries a name, with Name in it.
-named_requests(Name) ->
-    [{lcreate, 2, Name, ?O_RDWR, 8#644, 0},
-     {mkdir, 2, Name, 8#755, 0},
-     {symlink, 2, Name, <<"t">>, 0},
-     {link, 2, 3, Name},
-     {unlinkat, 2, Name, 0},
-     {renameat, 2, Name, 2, <<"to">>},
-     {renameat, 2, <<"from">>, 2, Name}].
+%% Every record that carries a name, with Name in it: as the name it makes, removes or
+%% renames, and as a name of its place.
+named_requests(Grant, Name) ->
+    Root = at(Grant, []),
+    [{open, at(Grant, [Name]), rdwr, [create], 8#644},
+     {open, at(Grant, [Name]), none, [], 0},
+     {getattr, at(Grant, [Name])},
+     {mkdir, Root, Name, 8#755},
+     {symlink, Root, Name, <<"t">>},
+     {link, at(Grant, [<<"f">>]), Root, Name},
+     {unlink, Root, Name, false},
+     {rename, Root, Name, Root, <<"to">>},
+     {rename, Root, <<"from">>, Root, Name}].
 
 %% Whether the callbacks that take a name were called while Fun ran.
 callbacks_called_during(Fun) ->
@@ -255,7 +307,7 @@ callbacks_called_during(Fun) ->
 
 %% The calls traced so far. erlang:trace_delivered/1 answers once every trace message
 %% generated before the call has reached this process, so no wait on the clock decides what
-%% was seen. That covers each callback, as the grant makes them before it sends the reply
+%% was seen. That covers each callback, as the owner makes them before it sends the reply
 %% that Fun waited for.
 drain_calls() ->
     drain_calls(erlang:trace_delivered(all), []).
@@ -268,41 +320,33 @@ drain_calls(Ref, Seen) ->
 
 names_that_break_the_grammar_are_refused_before_a_callback_test() ->
     Grant = start(),
-    {ok, []} = call(Grant, {walk, 1, 2, []}),
-    {ok, []} = call(Grant, {walk, 1, 3, []}),
     {Replies, Called} =
         callbacks_called_during(fun() ->
                                         [{Name, call(Grant, Request)}
-                                         || Name <- ?BAD_NAMES, Request <- named_requests(Name)]
+                                         || Name <- ?BAD_NAMES, Request <- named_requests(Grant, Name)]
                                 end),
-    %% A grant that answered by crashing is not a grant that refused.
+    %% An owner that answered by crashing is not an owner that refused.
     ?assert(is_process_alive(pid(Grant))),
-    ?assertEqual([], [Reply || {_, Reply} <- Replies, element(1, Reply) =/= error]),
+    ?assertEqual([], [Reply || {_, Reply} <- Replies, Reply =/= {error, einval}]),
     ?assertEqual([], Called),
     %% Nothing was made.
-    {ok, []} = call(Grant, {walk, 1, 4, []}),
-    ?assertEqual({error, enoent}, call(Grant, {walk, 1, 5, [<<"x">>]})),
+    ?assertEqual({ok, []}, call(Grant, {readdir, open(Grant, at(Grant, []), read), 0, 4096})),
     stop(Grant).
 
 names_at_the_limit_are_made_test() ->
     Grant = start(),
-    [begin
-         {ok, []} = call(Grant, {walk, 1, 2, []}),
-         ?assertMatch({ok, _, _}, call(Grant, {lcreate, 2, Name, ?O_RDWR, 8#644, 0})),
-         ok = call(Grant, {clunk, 2})
-     end || Name <- ?GOOD_NAMES],
+    [close(Grant, create(Grant, Name)) || Name <- ?GOOD_NAMES],
     stop(Grant).
 
 link_texts_are_held_to_their_limit_test() ->
     Grant = start(),
-    {ok, []} = call(Grant, {walk, 1, 2, []}),
     {Replies, Called} =
         callbacks_called_during(fun() ->
-                                        [call(Grant, {symlink, 2, <<"s", (integer_to_binary(Size))/binary>>,
-                                                      binary:copy(<<"t">>, Size), 0})
+                                        [call(Grant, {symlink, at(Grant, []), <<"s", (integer_to_binary(Size))/binary>>,
+                                                      binary:copy(<<"t">>, Size)})
                                          || Size <- [4095, 4096, 4097]]
                                 end),
-    ?assertEqual([ok, error, error], [element(1, R) || R <- Replies]),
+    ?assertEqual([ok, {error, einval}, {error, einval}], Replies),
     %% Only the 4,095-byte text reached the tree.
     ?assertEqual([make], Called),
     stop(Grant).
@@ -311,11 +355,11 @@ link_texts_are_held_to_their_limit_test() ->
 
 %% The free blocks, then the free nodes, which show a node's own charge.
 free(Grant) ->
-    {ok, #{bfree := Blocks, ffree := Nodes}} = call(Grant, {statfs, 1}),
+    {ok, #{bfree := Blocks, ffree := Nodes}} = call(Grant, {statfs, at(Grant, [])}),
     {Blocks, Nodes}.
 
-%% Ends Pid and returns once it is gone. The grants that monitored it learn of it a
-%% moment later, in an order nothing fixes, which wait_free/2 waits out.
+%% Ends Pid and returns once it is gone. The owner that watched it learns of it a moment
+%% later, in an order nothing fixes, which wait_free/2 waits out.
 kill_and_wait(Pid) ->
     Monitor = monitor(process, Pid),
     exit(Pid, kill),
@@ -341,218 +385,131 @@ wait_free(Grant, Free, Deadline) ->
             end
     end.
 
-%% A process opens a file, removes it and writes it, then ends: the grant clunks its
-%% fids, so what the file held is given back.
+%% A process opens a file, removes it and writes it, then ends: the owner closes the
+%% opens it made, so what the file held is given back.
 a_dead_owners_open_file_gives_back_what_it_held_test() ->
     Grant = start(),
     Free = free(Grant),
-    Owner = spawn(fun() -> receive never -> ok end end),
-    As = fun(Request) -> call_as(Grant, Owner, Request) end,
-    {ok, _} = As({attach, 10, ?NOFID, <<"user">>, <<"tmp">>, 0}),
-    {ok, []} = As({walk, 10, 11, []}),
-    {ok, _, _} = As({lcreate, 11, <<"f">>, ?O_RDWR, 8#644, 0}),
-    ok = As({unlinkat, 10, <<"f">>, 0}),
-    {ok, 50000, _} = As({write, 11, 0, binary:copy(<<1>>, 50000)}),
+    Agent = agent(Grant),
+    {ok, Open} = as(Agent, {open, at(Grant, [<<"f">>]), rdwr, [create], 8#644}),
+    ok = as(Agent, {unlink, at(Grant, []), <<"f">>, false}),
+    {ok, 50000, _} = as(Agent, {write, Open, 0, binary:copy(<<1>>, 50000)}),
     ?assert(free(Grant) < Free),
-    kill_and_wait(Owner),
+    kill_and_wait(Agent),
     ?assertEqual(ok, wait_free(Grant, Free)),
     stop(Grant).
 
 %% Space comes back ----------------------------------------------------------
 
-%% setattr's attributes asking only for Mode. 9P's frame carries every field
-%% whatever valid says, so the others hold values a decoder that ignored valid
-%% would apply: a size of 0, another owner and times at the epoch.
-chmod_attr(Mode) ->
-    #{valid => ?ERX_P9_SETATTR_VALID_MODE, mode => Mode, uid => 7, gid => 7, size => 0,
-      atime_sec => 1, atime_nsec => 0, mtime_sec => 1, mtime_nsec => 0}.
-
-%% A chmod through the grant changes the mode and nothing else: the size, the
-%% owner and the times stay as they were.
+%% A chmod through the owner changes the mode and nothing else: the size, the owner and
+%% the times stay as they were.
 a_chmod_through_the_grant_changes_only_the_mode_test() ->
     Grant = start(),
-    make_data_file(Grant, <<"a">>, 2),
-    {ok, [_]} = call(Grant, {walk, 1, 3, [<<"a">>]}),
-    {ok, Before} = call(Grant, {getattr, 3, 16#7ff}),
-    ok = call(Grant, {setattr, 3, chmod_attr(8#600)}),
-    {ok, After} = call(Grant, {getattr, 3, 16#7ff}),
-    Kept = [size, uid, gid, atime_sec, atime_nsec, mtime_sec, mtime_nsec],
+    make_data_file(Grant, <<"a">>),
+    {ok, Before} = getattr(Grant, at(Grant, [<<"a">>])),
+    ok = call(Grant, {setattr, at(Grant, [<<"a">>]), #{mode => 8#600}}),
+    {ok, After} = getattr(Grant, at(Grant, [<<"a">>])),
+    Kept = [size, uid, gid, atime, mtime],
     ?assertEqual({8#100644, 50000}, {maps:get(mode, Before), maps:get(size, Before)}),
     ?assertEqual(8#100600, maps:get(mode, After)),
     ?assertEqual(maps:with(Kept, Before), maps:with(Kept, After)).
 
-%% The tree's setattr/3 takes the changes the grant decoded (erx_fs:changes()),
-%% never 9P's attributes.
+%% The tree's setattr/3 takes the changes the owner decoded (erx_fs:changes()).
 the_tree_takes_decoded_changes_test() ->
     ok = erx_fs_version:init(),
     {own, Tree} = erx_ramfs:init(0),
     Root = erx_ramfs_core:root(Tree),
     ?assertMatch({ok, _}, erx_ramfs:setattr({node, Root}, #{mode => 8#700}, Tree)).
 
-%% setattr's attributes with only the size set.
-size_attr(Size) ->
-    #{valid => ?ERX_P9_SETATTR_VALID_SIZE, mode => 0, uid => 0, gid => 0, size => Size,
-      atime_sec => 0, atime_nsec => 0, mtime_sec => 0, mtime_nsec => 0}.
-
-%% Every way a file's bytes are given back, one after another on one tree: a
-%% file walked, clunked and removed; one truncated through an unopened fid,
-%% through an open one and by an open with O_TRUNC, each truncation giving its
-%% chunks back at once; one renamed over; and one open in a process that is
-%% killed. statfs's free blocks and nodes come back to their start each time
-%% the last name goes. A killed owner's fids are clunked when the grant sees its
-%% end, so the counts are awaited rather than read once.
+%% Every way a file's bytes are given back, one after another on one tree: a file held
+%% by an open with no access, closed and removed; one truncated by its place, through an
+%% open one and by an open with trunc, each truncation giving its chunks back at once;
+%% one renamed over; and one open in a process that is killed. statfs's free blocks and
+%% nodes come back to their start each time the last name goes. A killed caller's opens
+%% are closed when the owner sees its end, so the counts are awaited rather than read once.
 every_way_of_letting_go_gives_the_space_back_test() ->
     Grant = start(),
     Free = free(Grant),
     Data = binary:copy(<<7>>, 50000),
-    %% Written, walked, clunked and removed.
-    make_data_file(Grant, <<"a">>, 2),
-    {ok, [_]} = call(Grant, {walk, 1, 3, [<<"a">>]}),
-    ok = call(Grant, {clunk, 3}),
-    ok = call(Grant, {unlinkat, 1, <<"a">>, 0}),
+    %% Written, held, closed and removed.
+    make_data_file(Grant, <<"a">>),
+    close(Grant, hold(Grant, [<<"a">>])),
+    unlink(Grant, <<"a">>),
     ?assertEqual(ok, wait_free(Grant, Free, 100)),
     %% An empty file's own cost, against which each truncation is measured.
-    make_file(Grant, 1, <<"b">>, 2),
-    Empty = settled_free(Grant),
-    ok = call(Grant, {unlinkat, 1, <<"b">>, 0}),
-    %% Truncated to 0 through an unopened fid.
-    make_data_file(Grant, <<"b">>, 2),
-    {ok, [_]} = call(Grant, {walk, 1, 3, [<<"b">>]}),
-    ok = call(Grant, {setattr, 3, size_attr(0)}),
+    make_file(Grant, <<"b">>),
+    Empty = free(Grant),
+    unlink(Grant, <<"b">>),
+    %% Truncated to 0 by its place.
+    make_data_file(Grant, <<"b">>),
+    ok = call(Grant, {setattr, at(Grant, [<<"b">>]), #{size => 0}}),
     ?assertEqual(ok, wait_free(Grant, Empty, 100)),
-    ok = call(Grant, {clunk, 3}),
-    %% Written and truncated to 0 through an open fid.
-    {ok, [_]} = call(Grant, {walk, 1, 3, [<<"b">>]}),
-    {ok, _, _} = call(Grant, {lopen, 3, ?O_RDWR}),
-    {ok, 50000, _} = call(Grant, {write, 3, 0, Data}),
-    ok = call(Grant, {setattr, 3, size_attr(0)}),
-    ok = call(Grant, {clunk, 3}),
+    %% Written and truncated to 0 through an open.
+    Open = open(Grant, at(Grant, [<<"b">>]), rdwr),
+    {ok, 50000, _} = call(Grant, {write, Open, 0, Data}),
+    ok = call(Grant, {setattr, in(Open, []), #{size => 0}}),
+    close(Grant, Open),
     ?assertEqual(ok, wait_free(Grant, Empty, 100)),
-    %% Written, then opened with O_TRUNC.
-    make_data_file(Grant, <<"b">>, 2),
-    {ok, [_]} = call(Grant, {walk, 1, 3, [<<"b">>]}),
-    {ok, _, _} = call(Grant, {lopen, 3, ?O_RDWR bor ?ERX_P9_O_TRUNC}),
-    ok = call(Grant, {clunk, 3}),
+    %% Written, then opened with trunc.
+    make_data_file(Grant, <<"b">>),
+    close(Grant, open(Grant, at(Grant, [<<"b">>]), rdwr, [trunc])),
     ?assertEqual(ok, wait_free(Grant, Empty, 100)),
-    ok = call(Grant, {unlinkat, 1, <<"b">>, 0}),
+    unlink(Grant, <<"b">>),
     ?assertEqual(ok, wait_free(Grant, Free, 100)),
     %% Renamed over, and the survivor removed.
-    make_data_file(Grant, <<"c">>, 2),
-    make_data_file(Grant, <<"d">>, 2),
-    ok = call(Grant, {renameat, 1, <<"c">>, 1, <<"d">>}),
-    ok = call(Grant, {unlinkat, 1, <<"d">>, 0}),
+    make_data_file(Grant, <<"c">>),
+    make_data_file(Grant, <<"d">>),
+    ok = call(Grant, {rename, at(Grant, []), <<"c">>, at(Grant, []), <<"d">>}),
+    unlink(Grant, <<"d">>),
     ?assertEqual(ok, wait_free(Grant, Free, 100)),
-    %% Opened, written and walked by a process that is killed with its file
-    %% open, then removed.
-    Owner = spawn(fun() -> receive never -> ok end end),
-    As = fun(Request) -> call_as(Grant, Owner, Request) end,
-    {ok, _} = As({attach, 10, ?NOFID, <<"user">>, <<"tmp">>, 0}),
-    {ok, []} = As({walk, 10, 11, []}),
-    {ok, _, _} = As({lcreate, 11, <<"e">>, ?O_RDWR, 8#644, 0}),
-    {ok, 50000, _} = As({write, 11, 0, Data}),
-    {ok, [_]} = As({walk, 10, 12, [<<"e">>]}),
-    exit(Owner, kill),
-    ok = call(Grant, {unlinkat, 1, <<"e">>, 0}),
+    %% Opened, written and held by a process that is killed with its file open, then
+    %% removed.
+    Agent = agent(Grant),
+    {ok, Written} = as(Agent, {open, at(Grant, [<<"e">>]), rdwr, [create], 8#644}),
+    {ok, 50000, _} = as(Agent, {write, Written, 0, Data}),
+    {ok, _} = as(Agent, {open, at(Grant, [<<"e">>]), none, [], 0}),
+    exit(Agent, kill),
+    unlink(Grant, <<"e">>),
     ?assertEqual(ok, wait_free(Grant, Free, 100)),
-    stop(Grant).
-
-%% statfs's free counts once two reads 20 ms apart agree, so that the clunks
-%% of open fids sent before have reached the tree.
-settled_free(Grant) ->
-    settled_free(Grant, free(Grant), 100).
-
-settled_free(_Grant, Seen, 0) ->
-    Seen;
-settled_free(Grant, Seen, Tries) ->
-    timer:sleep(20),
-    case free(Grant) of
-        Seen -> Seen;
-        Now -> settled_free(Grant, Now, Tries - 1)
-    end.
-
-%% Requests behind a failed request -------------------------------------------
-
-%% Requests sent as one exchange, every one before the first reply is read, and
-%% their replies in order.
-exchange(Grant, Requests) ->
-    Aliases = [begin
-                   Alias = alias([reply]),
-                   to(Grant, {erx_9p, Alias, self(), Request}),
-                   Alias
-               end || Request <- Requests],
-    [receive {erx_9p, Alias, Reply} -> Reply after ?REPLY_BOUND -> erlang:error({no_reply, Request}) end
-     || {Alias, Request} <- lists:zip(Aliases, Requests)].
-
-%% docs/design-files.md, "Requests behind a failed request", the grant's half. A
-%% live fid holds f, which has data. A walk to a missing name, a clone of the fid it
-%% was to make and an lopen of the clone with O_TRUNC, sent as one: the walk fails,
-%% and the clone and the lopen name fids that do not exist, so each answers ebadf.
-%% Then, with one slot of the pool left, a walk to f takes it, a clone of that fid is
-%% refused for the full pool, and an lopen of the clone with O_TRUNC answers ebadf.
-%% f keeps its data through both, and no fid a failed request was to make exists.
-requests_behind_a_failed_request_change_nothing_test() ->
-    ok = erx_fs_version:init(),
-    Grant = started(erx_fs:start_link(erx_ramfs, ?CAP, rw, #{pool => 4})),
-    unlink(pid(Grant)),
-    {ok, _} = attach(Grant, 1),
-    write_file(Grant, <<"f">>, <<"data">>, 2),
-    {ok, [_]} = call(Grant, {walk, 1, 2, [<<"f">>]}),
-    {ok, []} = call(Grant, {walk, 1, 3, []}),
-    Trunc = ?O_RDWR bor ?ERX_P9_O_TRUNC,
-    ?assertEqual([{error, enoent}, {error, ebadf}, {error, ebadf}],
-                 exchange(Grant, [{walk, ?NOFID, 10, [<<"missing">>]}, {walk, 10, 11, []},
-                                  {lopen, 11, Trunc}])),
-    ?assertMatch([{ok, [_]}, {error, emfile}, {error, ebadf}],
-                 exchange(Grant, [{walk, ?NOFID, 12, [<<"f">>]}, {walk, 12, 13, []},
-                                  {lopen, 13, Trunc}])),
-    [?assertEqual({error, ebadf}, call(Grant, {getattr, Fid, 16#7ff})) || Fid <- [10, 11, 13]],
-    ok = call(Grant, {clunk, 12}),
-    {ok, _, _} = call(Grant, {lopen, 2, 0}),
-    ?assertEqual({ok, <<"data">>}, call(Grant, {read, 2, 0, 10})),
     stop(Grant).
 
 %% The heap bound --------------------------------------------------------------
 
 -define(WRITE, 65536).
--define(D_REMOVEDIR, 16#200).
 
-%% A grant of a tmp of Cap bytes under the heap bound erx_ramfs_sup gives it, with
-%% fid 1 on its root.
+%% A grant of a tmp of Cap bytes under the heap bound erx_ramfs_sup gives it.
 bounded(Cap) ->
-    ok = erx_fs_version:init(),
-    Grant = started(erx_fs:start_link(erx_ramfs, Cap, rw,
-                                       #{max_heap_size => erx_ramfs_sup:heap_words(Cap)})),
-    unlink(pid(Grant)),
-    {ok, _} = attach(Grant, 1),
-    Grant.
+    start(#{cap => Cap, max_heap_size => erx_ramfs_sup:heap_words(Cap)}).
 
-%% Fills the pool with clones of From, numbered from First, and answers the fids
-%% made; the clone past the last is refused with emfile.
-fill_pool(Grant, From, First) ->
-    case call(Grant, {walk, From, First, []}) of
-        {ok, []} -> [First | fill_pool(Grant, From, First + 1)];
+%% Opens of Place with no access until the grant's opens are all taken; answers the opens
+%% made. The open past the last is refused with emfile.
+fill_opens(Grant, Place) ->
+    case call(Grant, {open, Place, none, [], 0}) of
+        {ok, Open} -> [Open | fill_opens(Grant, Place)];
         {error, emfile} -> []
     end.
 
-%% 64 writes of 64 KiB each to Fid, all sent before any reply is read, so all are in
-%% the grant's mailbox at once; answers their replies.
-writes_in_flight(Grant, Fid) ->
+%% 64 writes of 64 KiB each through Open, all sent before any reply is read, so all are
+%% in the owner's mailbox at once; answers their replies.
+writes_in_flight(Grant, Open) ->
     Data = binary:copy(<<5>>, ?WRITE),
-    exchange(Grant, [{write, Fid, Offset * ?WRITE, Data} || Offset <- lists:seq(0, 63)]).
+    exchange(Grant, [{write, Open, Offset * ?WRITE, Data} || Offset <- lists:seq(0, 63)]).
 
-%% A directory chain from fid Cursor, walked in place, as deep as the cap allows or
-%% Depth at most; answers its depth.
+%% A directory chain from the open Cursor, each step an open of the directory just made
+%% and the close of the one before, as deep as the cap allows or Depth at most; answers
+%% its depth and the open at its bottom.
 chain(Grant, Cursor, Depth) -> chain(Grant, Cursor, Depth, 0).
 
-chain(_Grant, _Cursor, Depth, Depth) ->
-    Depth;
+chain(_Grant, Cursor, Depth, Depth) ->
+    {Depth, Cursor};
 chain(Grant, Cursor, Depth, Made) ->
-    case call(Grant, {mkdir, Cursor, <<"d">>, 8#755, 0}) of
-        {ok, _} ->
-            {ok, [_]} = call(Grant, {walk, Cursor, Cursor, [<<"d">>]}),
-            chain(Grant, Cursor, Depth, Made + 1);
+    case call(Grant, {mkdir, in(Cursor, []), <<"d">>, 8#755}) of
+        ok ->
+            Next = open(Grant, in(Cursor, [<<"d">>]), none),
+            close(Grant, Cursor),
+            chain(Grant, Next, Depth, Made + 1);
         {error, enospc} ->
-            Made
+            {Made, Cursor}
     end.
 
 %% A directory name of 255 bytes, distinct for each N.
@@ -560,70 +517,80 @@ long_name(N) ->
     Digits = integer_to_binary(N),
     <<Digits/binary, (binary:copy(<<"x">>, 255 - byte_size(Digits)))/binary>>.
 
-%% Fills the pool with fids numbered from Fid, each walked from NOFID to the next of
-%% Names in turn, and answers the fids made; the walk past the last is emfile.
-walk_pool(Grant, Fid, Names) ->
-    Name = lists:nth(Fid rem length(Names) + 1, Names),
-    case call(Grant, {walk, ?NOFID, Fid, [Name]}) of
-        {ok, [_]} -> [Fid | walk_pool(Grant, Fid + 1, Names)];
+%% Opens with no access of Names in turn until the grant's opens are all taken; answers
+%% the opens made.
+walk_pool(Grant, Names) -> walk_pool(Grant, Names, 0).
+
+walk_pool(Grant, Names, N) ->
+    Name = lists:nth(N rem length(Names) + 1, Names),
+    case call(Grant, {open, at(Grant, [Name]), none, [], 0}) of
+        {ok, Open} -> [Open | walk_pool(Grant, Names, N + 1)];
         {error, emfile} -> []
     end.
 
-%% Fills the pool with fids numbered from Fid, each walked on its own from NOFID
-%% and then in place, 16 names at a time, Depth directories down the chain of
-%% "d"; answers the fids made.
-deep_pool(Grant, Fid, Depth) ->
+%% Opens with no access, each walked on its own from the grant's root Depth directories
+%% down the chain of "d", 16 names a record, each step's open closed once the next is
+%% made, until the grant's opens are all taken; answers the opens made. The last one
+%% started takes the grant's last open and cannot step, so it is closed again.
+deep_pool(Grant, Depth) ->
     [First | Rest] = [lists:duplicate(min(16, Depth - At), <<"d">>) || At <- lists:seq(0, Depth - 1, 16)],
-    case call(Grant, {walk, ?NOFID, Fid, First}) of
-        {ok, _} ->
-            [{ok, _} = call(Grant, {walk, Fid, Fid, Names}) || Names <- Rest],
-            [Fid | deep_pool(Grant, Fid + 1, Depth)];
+    case call(Grant, {open, at(Grant, First), none, [], 0}) of
+        {ok, Open} ->
+            case deep_steps(Grant, Open, Rest) of
+                {ok, Deep} -> [Deep | deep_pool(Grant, Depth)];
+                full -> []
+            end;
         {error, emfile} ->
             []
     end.
 
-%% Files of 4 KiB named by number in the root until the cap refuses one; answers
-%% how many were made.
-fill_small(Grant, Spare) -> fill_small(Grant, Spare, 0).
+deep_steps(_Grant, Open, []) ->
+    {ok, Open};
+deep_steps(Grant, Open, [Names | Rest]) ->
+    case call(Grant, {open, in(Open, Names), none, [], 0}) of
+        {ok, Next} -> close(Grant, Open), deep_steps(Grant, Next, Rest);
+        {error, emfile} -> close(Grant, Open), full
+    end.
 
-fill_small(Grant, Spare, N) ->
+%% Files of 4 KiB named by number in the root until the cap refuses one; answers how
+%% many were made.
+fill_small(Grant) -> fill_small(Grant, 0).
+
+fill_small(Grant, N) ->
     Name = integer_to_binary(N),
-    {ok, []} = call(Grant, {walk, 1, Spare, []}),
-    case call(Grant, {lcreate, Spare, Name, ?O_RDWR, 8#644, 0}) of
-        {ok, _, _} ->
-            Reply = call(Grant, {write, Spare, 0, binary:copy(<<3>>, 4096)}),
-            ok = call(Grant, {clunk, Spare}),
+    case call(Grant, {open, at(Grant, [Name]), rdwr, [create], 8#644}) of
+        {ok, Open} ->
+            Reply = call(Grant, {write, Open, 0, binary:copy(<<3>>, 4096)}),
+            close(Grant, Open),
             case Reply of
-                {ok, 4096, _} -> fill_small(Grant, Spare, N + 1);
-                {error, enospc} -> ok = call(Grant, {unlinkat, 1, Name, 0}), N
+                {ok, 4096, _} -> fill_small(Grant, N + 1);
+                {error, enospc} -> unlink(Grant, Name), N
             end;
         {error, enospc} ->
-            ok = call(Grant, {clunk, Spare}),
             N
     end.
 
 %% One open file in the root written 4 KiB at a time until the cap stops a write;
-%% answers the size it reached, the fid left open.
-fill_one(Grant, Fid) ->
-    {ok, []} = call(Grant, {walk, 1, Fid, []}),
-    {ok, _, _} = call(Grant, {lcreate, Fid, <<"big">>, ?O_RDWR, 8#644, 0}),
-    fill_one(Grant, Fid, 0, binary:copy(<<1>>, 4096)).
+%% answers the open, left open, and the size it reached.
+fill_one(Grant) ->
+    Open = create(Grant, <<"big">>),
+    {Open, fill_one(Grant, Open, 0, binary:copy(<<1>>, 4096))}.
 
-fill_one(Grant, Fid, Size, Data) ->
-    case call(Grant, {write, Fid, Size, Data}) of
-        {ok, 4096, _} -> fill_one(Grant, Fid, Size + 4096, Data);
+fill_one(Grant, Open, Size, Data) ->
+    case call(Grant, {write, Open, Size, Data}) of
+        {ok, 4096, _} -> fill_one(Grant, Open, Size + 4096, Data);
         {ok, Count, _} -> Size + Count;
         {error, enospc} -> Size
     end.
 
-%% The tree the grant holds, as the step that answers a statfs returns it, checked
-%% with erx_ramfs_core:check/1: a return trace of the core's step/4 shows it.
+%% The tree the owner holds, as the step that answers a statfs returns it, checked with
+%% erx_ramfs_core:check/1: a return trace of the core's step/4 shows it.
 check_tree(Grant) ->
     Owner = pid(Grant),
     1 = erlang:trace_pattern({erx_ramfs_core, step, 4}, [{'_', [], [{return_trace}]}], [local]),
     1 = erlang:trace(Owner, true, [call, {tracer, self()}]),
     try
-        {ok, _} = call(Grant, {statfs, 1}),
+        {ok, _} = call(Grant, {statfs, at(Grant, [])}),
         receive
             {trace, Owner, return_from, {erx_ramfs_core, step, 4}, {_, Tree}} ->
                 ?assertEqual(ok, erx_ramfs_core:check(Tree))
@@ -635,140 +602,120 @@ check_tree(Grant) ->
         erlang:trace_pattern({erx_ramfs_core, step, 4}, false, [local])
     end.
 
-%% A grant still alive, its monitor never fired.
+%% An owner still alive, its monitor never fired.
 assert_serving(Grant, Monitor) ->
     receive
-        {'DOWN', Monitor, process, _, Reason} -> erlang:error({grant_killed, Reason})
+        {'DOWN', Monitor, process, _, Reason} -> erlang:error({owner_killed, Reason})
     after 0 ->
         ?assert(is_process_alive(pid(Grant)))
     end.
 
-%% docs/design-tmp.md, "The heap bound", at a tmp of 0: the grant holds its whole
-%% pool of fids on the root, every creation answers enospc, and 64 writes of 64 KiB
-%% wait in its mailbox at once; it serves throughout.
+%% docs/design-tmp.md, "The heap bound", at a tmp of 0: the grant holds its whole set of
+%% opens on the root, every creation answers enospc, and 64 writes of 64 KiB wait in the
+%% owner's mailbox at once; it serves throughout.
 a_tmp_of_0_serves_at_its_bounds_test() ->
     Grant = bounded(0),
     Monitor = monitor(process, pid(Grant)),
-    Fids = fill_pool(Grant, 1, 2),
-    ?assertEqual(erx_fs_grant_pool(), length(Fids) + 1),
-    ok = call(Grant, {clunk, lists:last(Fids)}),
-    Spare = lists:last(Fids),
-    {ok, []} = call(Grant, {walk, 1, Spare, []}),
-    ?assertEqual({error, enospc}, call(Grant, {lcreate, Spare, <<"f">>, ?O_RDWR, 8#644, 0})),
-    ?assertEqual({error, enospc}, call(Grant, {mkdir, 1, <<"d">>, 8#755, 0})),
-    ?assertEqual({error, enospc}, call(Grant, {symlink, 1, <<"l">>, <<"t">>, 0})),
-    ?assert(lists:all(fun({error, _}) -> true; (_) -> false end, writes_in_flight(Grant, Spare))),
+    Opens = fill_opens(Grant, at(Grant, [])),
+    ?assertEqual(erx_fs_owner:opens_max(), length(Opens)),
+    [close(Grant, Open) || Open <- lists:nthtail(length(Opens) - 2, Opens)],
+    Root = open(Grant, at(Grant, []), read),
+    ?assertEqual({error, enospc}, call(Grant, {open, at(Grant, [<<"f">>]), rdwr, [create], 8#644})),
+    ?assertEqual({error, enospc}, call(Grant, {mkdir, at(Grant, []), <<"d">>, 8#755})),
+    ?assertEqual({error, enospc}, call(Grant, {symlink, at(Grant, []), <<"l">>, <<"t">>})),
+    ?assert(lists:all(fun({error, _}) -> true; (_) -> false end, writes_in_flight(Grant, Root))),
     assert_serving(Grant, Monitor),
     check_tree(Grant),
     stop(Grant).
 
-%% The grant erx_ramfs_sup starts is sensitive: its state is the domain's files,
-%% so process_info shows none of its dictionary, which proc_lib fills for any
-%% other process.
+%% The grant erx_ramfs_sup starts is sensitive: its state is the domain's files, so
+%% process_info shows none of its dictionary, which proc_lib fills for any other process.
 the_supervisors_grant_hides_its_state_test() ->
-    ok = erx_fs_version:init(),
-    Grant = started(erx_fs:start_link(erx_ramfs, 0, rw, erx_ramfs_sup:grant_options(0))),
-    unlink(pid(Grant)),
-    ?assertMatch({ok, _}, attach(Grant, 1)),
+    Grant = start(maps:merge(#{cap => 0}, erx_ramfs_sup:grant_options(0))),
+    ?assertMatch({ok, _}, getattr(Grant, at(Grant, []))),
     ?assertEqual({dictionary, []}, process_info(pid(Grant), dictionary)),
     stop(Grant).
 
-%% The pool a grant takes by default (erx_fs:start_link/4).
-erx_fs_grant_pool() -> 4096.
-
-%% docs/design-tmp.md, "The heap bound", at a tmp of 64 KiB, the pool on four
-%% directories it shares, since 4,096 directories of 255-byte names would pass the
-%% cap; the case its seeded fault, a bound without the reserve, must fail.
+%% docs/design-tmp.md, "The heap bound", at a tmp of 64 KiB, the opens on four
+%% directories they share, since 4,096 directories of 255-byte names would pass the cap;
+%% the case its seeded fault, a bound without the reserve, must fail.
 a_64_kib_tmp_serves_at_its_bounds_test() ->
     serves_at_its_bounds(64 * 1024, 4).
 
-%% The same at a tmp of 32 MiB, each fid on a directory of its own.
+%% The same at a tmp of 32 MiB, each open on a directory of its own.
 a_32_mib_tmp_serves_at_its_bounds_test_() ->
-    {timeout, 600, fun() -> serves_at_its_bounds(32 * 1024 * 1024, erx_fs_grant_pool()) end}.
+    {timeout, 600, fun() -> serves_at_its_bounds(32 * 1024 * 1024, erx_fs_owner:opens_max()) end}.
 
-%% The grant's whole pool walked to Dirs directories of 255-byte names and 64
-%% writes of 64 KiB in flight; then the fids and directories gone, the tree filled
-%% to its cap with 4 KiB files, then emptied and filled with one file, every chunk
-%% of it overwritten a hundred times with the writes in flight again, and then
-%% everything removed and the 4 KiB files made again. The grant serves throughout
-%% and check/1 holds at the end.
+%% The grant's whole set of opens walked to Dirs directories of 255-byte names and 64
+%% writes of 64 KiB in flight; then the opens and directories gone, the tree filled to
+%% its cap with 4 KiB files, then emptied and filled with one file, every chunk of it
+%% overwritten a hundred times with the writes in flight again, and then everything
+%% removed and the 4 KiB files made again. The owner serves throughout and check/1 holds
+%% at the end.
 serves_at_its_bounds(Cap, Dirs) ->
     Grant = bounded(Cap),
     Monitor = monitor(process, pid(Grant)),
     Names = [long_name(N) || N <- lists:seq(1, Dirs)],
-    [{ok, _} = call(Grant, {mkdir, 1, Name, 8#755, 0}) || Name <- Names],
-    Fids = walk_pool(Grant, 2, Names),
-    ?assertEqual(erx_fs_grant_pool(), length(Fids) + 1),
-    Spare = lists:last(Fids),
-    {ok, _, _} = call(Grant, {lopen, Spare, 0}),
-    _ = writes_in_flight(Grant, Spare),
+    [ok = call(Grant, {mkdir, at(Grant, []), Name, 8#755}) || Name <- Names],
+    Opens = walk_pool(Grant, Names),
+    ?assertEqual(erx_fs_owner:opens_max(), length(Opens)),
+    Spare = lists:last(Opens),
+    close(Grant, Spare),
+    Listing = open(Grant, at(Grant, [lists:last(Names)]), read),
+    _ = writes_in_flight(Grant, Listing),
     assert_serving(Grant, Monitor),
-    [ok = call(Grant, {clunk, Fid}) || Fid <- Fids],
-    [ok = call(Grant, {unlinkat, 1, Name, ?D_REMOVEDIR}) || Name <- Names],
-    Small = fill_small(Grant, 4),
+    [close(Grant, Open) || Open <- [Listing | lists:droplast(Opens)]],
+    [ok = call(Grant, {unlink, at(Grant, []), Name, true}) || Name <- Names],
+    Small = fill_small(Grant),
     ?assert(Small > 0),
-    [ok = call(Grant, {unlinkat, 1, integer_to_binary(N), 0}) || N <- lists:seq(0, Small - 1)],
-    Size = fill_one(Grant, 5),
+    [unlink(Grant, integer_to_binary(N)) || N <- lists:seq(0, Small - 1)],
+    {Big, Size} = fill_one(Grant),
     ?assert(Size > 0),
     Data = binary:copy(<<9>>, ?WRITE),
     lists:foreach(fun(_) ->
-                          [{ok, _, _} = call(Grant, {write, 5, At, binary:part(Data, 0, min(?WRITE, Size - At))})
+                          [{ok, _, _} = call(Grant, {write, Big, At, binary:part(Data, 0, min(?WRITE, Size - At))})
                            || At <- lists:seq(0, Size - 1, ?WRITE)]
                   end, lists:seq(1, 100)),
-    _ = writes_in_flight(Grant, 5),
-    ok = call(Grant, {clunk, 5}),
-    ok = call(Grant, {unlinkat, 1, <<"big">>, 0}),
-        ?assertEqual(Small, fill_small(Grant, 4)),
-        assert_serving(Grant, Monitor),
-        check_tree(Grant),
-        stop(Grant).
+    _ = writes_in_flight(Grant, Big),
+    close(Grant, Big),
+    unlink(Grant, <<"big">>),
+    ?assertEqual(Small, fill_small(Grant)),
+    assert_serving(Grant, Monitor),
+    check_tree(Grant),
+    stop(Grant).
 
-%% docs/design-tmp.md, "The heap bound", the deep-fid case at a tmp of 32 MiB: one
-%% fid walked in place one directory at a time down the deepest chain the cap
-%% allows, and the rest of the pool each walked on its own 400 directories down
-%% it. A fid's cost is fixed, so each walk costs the same at any depth; the grant
-%% serves throughout, and ends with its tree rather than climbing back out of it.
+%% docs/design-tmp.md, "The heap bound", the deep-open case at a tmp of 32 MiB: one open
+%% stepped down one directory at a time, the deepest chain the cap allows, and the rest
+%% of the grant's opens each walked on its own 400 directories down it. An open's cost
+%% is fixed, so each walk costs the same at any depth; the owner serves throughout, and
+%% ends with its tree rather than climbing back out of it.
 deep_fids_serve_at_their_bounds_test_() ->
     {timeout, 600,
      fun() ->
              Grant = bounded(32 * 1024 * 1024),
              Monitor = monitor(process, pid(Grant)),
-             {ok, []} = call(Grant, {walk, 1, 2, []}),
-             Depth = chain(Grant, 2, infinity),
+             {Depth, _Bottom} = chain(Grant, hold(Grant, []), infinity),
              ?assert(Depth > 50000),
-             Fids = deep_pool(Grant, 3, 400),
-             ?assertEqual(erx_fs_grant_pool(), length(Fids) + 2),
+             Opens = deep_pool(Grant, 400),
+             ?assertEqual(erx_fs_owner:opens_max(), length(Opens) + 2),
              erlang:garbage_collect(pid(Grant)),
              assert_serving(Grant, Monitor),
              check_tree(Grant),
              stop(Grant)
      end}.
 
-%% docs/design-tmp.md, "The heap bound": 64 fids at a tmp of 64 KiB, each walked by
-%% a 255-byte name carved from a binary of its own of 1 MiB, which together pass the
-%% reserve unless the grant keeps only each name's own bytes.
+%% docs/design-tmp.md, "The heap bound": 64 opens with no access at a tmp of 64 KiB, each
+%% walked by a 255-byte name carved from a binary of its own of 1 MiB, which together
+%% pass the reserve unless the owner keeps only each name's own bytes.
 carved_names_pin_nothing_test() ->
     Grant = bounded(64 * 1024),
     Monitor = monitor(process, pid(Grant)),
     Name = long_name(1),
-    {ok, _} = call(Grant, {mkdir, 1, Name, 8#755, 0}),
+    ok = call(Grant, {mkdir, at(Grant, []), Name, 8#755}),
     Carried = [<<Name/binary, (binary:copy(<<N:32>>, 262080))/binary>> || N <- lists:seq(1, 64)],
-    [{ok, [_]} = call(Grant, {walk, 1, Fid, [binary:part(Big, 0, 255)]})
-     || {Fid, Big} <- lists:zip(lists:seq(10, 73), Carried)],
+    [{ok, _} = call(Grant, {open, at(Grant, [binary:part(Big, 0, 255)]), none, [], 0}) || Big <- Carried],
     erlang:garbage_collect(pid(Grant)),
     assert_serving(Grant, Monitor),
     check_tree(Grant),
     ?assertEqual(64, length(Carried)),
     stop(Grant).
-
-%% Grants ----------------------------------------------------------------
-
-%% A grant as its owner's start answered it, {Owner, GrantNo}.
-started({ok, Owner, Handle}) ->
-    {Owner, erx_fs:handle_number(Handle)}.
-
-pid({Owner, _No}) -> Owner.
-
-%% A frame sent to a grant, as a client of the owner's own domain sends it.
-to({Owner, No}, Frame) ->
-    Owner ! {No, Frame}.
