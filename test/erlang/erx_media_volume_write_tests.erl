@@ -527,6 +527,43 @@ a_removed_file_lives_by_its_fids_test() ->
     ?assertMatch({0, _}, erx_fat_alloc_tests:verify(Medium)),
     ?assertEqual(New, proplists:get_value(<<"slot">>, extracted(Medium))).
 
+%% One owner serves every grant of the media tree, so the walks of all its grants
+%% hold a node as the one owner process, and a file an open uses is held by the
+%% open's handle until its clunk: one grant's last forget of a removed file leaves
+%% another grant's open reading it, and its clunk lets the file go.
+an_opens_hold_is_its_handle_test() ->
+    Base = image("fat16.img"),
+    Proxy = ram(Base, infinity),
+    Pid = volume(Proxy, Base),
+    {ok, dir, Root} = erx_media_volume:root(Pid),
+    Old = pattern(9000, 1),
+    {ok, file, File} = erx_media_volume:create(Pid, Root, <<"slot">>),
+    {ok, 9000} = erx_media_volume:write(Pid, File, 0, Old),
+    Node = {volume, Pid, file, File},
+    {ok, First} = erx_media_tree:open(Node, 0, media),
+    {ok, Second} = erx_media_tree:open(Node, 0, media),
+    ok = erx_media_volume:remove(Pid, Root, <<"slot">>),
+    ok = erx_media_tree:clunk(First, media),
+    ok = erx_media_tree:forget(Node, media),
+    ok = erx_media_volume:fsync(Pid),
+    {ok, file, Again} = erx_media_volume:create(Pid, Root, <<"slot">>),
+    {ok, 30000} = erx_media_volume:write(Pid, Again, 0, pattern(30000, 2)),
+    ok = erx_media_volume:fsync(Pid),
+    {work, Pid, Request} = erx_media_tree:read(Second, 0, 9000, media),
+    ?assertEqual({ok, Old}, waited(Pid, Request)),
+    ok = erx_media_tree:clunk(Second, media),
+    ?assertEqual({error, enoent}, erx_media_volume:attr(Pid, File)),
+    ok = erx_media_volume:forget(Pid, Again),
+    finish(Pid),
+    {Medium, _, _} = ram_final(Proxy),
+    ?assertMatch({0, _}, erx_fat_alloc_tests:verify(Medium)).
+
+%% A request the media tree hands its volume as work, answered as the owner takes it.
+waited(Pid, Request) ->
+    Alias = alias(),
+    Pid ! {erx_fs_wait, {grant, Alias}, Request},
+    receive {erx_fs_answer, Alias, Answer} -> unalias(Alias), Answer end.
+
 %% A removed file's place leads to no path, even while a fid names the file: a name
 %% the volume never walked, renamed into the removed file's entry, walks to a path of
 %% its own and reads its own bytes, before the removed file's fid is clunked and after.

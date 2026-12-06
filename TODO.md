@@ -98,6 +98,20 @@ goes to the document of the subsystem its component pointer names.
   answered `eio` until a wait entry frees or its caller cancels or ends. Counting queued
   held records in the owner's busy count, with a case where the domain's wait entries are
   all taken and the owner ends, closes it.
+* [Medium] Media table holds per open (erlang/apps/erx_media/src/erx_media_volume.erl,
+  `hold/2`; erx_media_tree.erl): each open now adds a hold of its own beside the
+  owner's walk hold, so a file kept open costs two of the table's holds and each
+  further open of it one more. About half as many files fit the table as
+  docs/design-drives.md ("each one grant's on one file") and docs/design-storage.md
+  state, and one grant opening a single file up to the table's size refuses every
+  other grant's walks on that drive `enfile` until it closes. Charge a hold per
+  (grant, node), or count no walk hold of a node an open already holds, and correct
+  both documents.
+* [Low] An open with no access keeps its entry directory only by the owner's walk
+  hold (erlang/apps/erx_files/src/erx_fs_owner.erl, `names/1`), on F2FS and media
+  alike: another grant's forget of that directory drops it, and a later `remove`
+  through the open answers `enoent` for a valid request. The open's `hold/2` could
+  hold its entry directory too.
 * [Medium] Media volume keeper (erlang/apps/erx_media/src/erx_media_volume.erl, `handle_info` of
   `ERX_FS_WAIT`): the volume runs its kept reads and writes in mailbox order and ignores a flush, so
   an open's end waits for every request queued ahead of the flush, each up to its 40 s window

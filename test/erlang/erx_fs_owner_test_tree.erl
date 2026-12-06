@@ -16,8 +16,8 @@ owner made it. A read or a write of a pipe waits, and one of the disk is work
 its keeper.
 """.
 
--export([new/0, ino/2, qids/2, calls/2, forgets/2,
-         root/1, walk/3, forget/2, getattr/2, open/3, read/4, write/4, readdir/4,
+-export([new/0, ino/2, qids/2, calls/2, forgets/2, clunks/2,
+         root/1, walk/3, forget/2, getattr/2, open/3, hold/2, read/4, write/4, readdir/4,
          readlink/2, statfs/1, clunk/2, make/4, setattr/3, unlink/4, rename/5, fsync/2]).
 
 -define(QTDIR, 128).
@@ -52,6 +52,7 @@ ino({Tab, Root}, Names) ->
 
 calls({Tab, _}, Callback) -> counter(Tab, {calls, Callback}).
 forgets({Tab, _}, Ino) -> counter(Tab, {forgets, Ino}).
+clunks({Tab, _}, Handle) -> counter(Tab, {clunks, Handle}).
 
 root({Tab, Root} = Fs) ->
     count(Fs, root),
@@ -139,9 +140,15 @@ statfs(Fs) ->
     {ok, #{type => 1, bsize => 4096, blocks => 10, bfree => 5, bavail => 5, files => 10,
            ffree => 5, fsid => 7, namelen => 255}}.
 
-clunk(_, Fs) ->
+clunk(Handle, {Tab, _} = Fs) ->
     count(Fs, clunk),
+    ets:update_counter(Tab, {clunks, Handle}, 1, {{clunks, Handle}, 0}),
     ok.
+
+%% A hold of Ino for an open with no access, clunked as any handle is.
+hold(Ino, Fs) ->
+    count(Fs, hold),
+    {ok, {held, Ino}}.
 
 make(Dir, Name, What, {Tab, _} = Fs) ->
     count(Fs, make),

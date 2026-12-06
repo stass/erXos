@@ -58,7 +58,7 @@ within the volume in its low 40 (erx_media_volume:path/0); the root, each `diskN
 
 %% The name of the tree, which its root names, for its mint (erx_fs_mint).
 -export([tree_name/0]).
--export([init/1, root/1, walk/3, forget/2, getattr/2, open/3, read/4, readdir/4, readlink/2, statfs/1, clunk/2,
+-export([init/1, root/1, walk/3, forget/2, getattr/2, open/3, hold/2, read/4, readdir/4, readlink/2, statfs/1, clunk/2,
          write/4, make/4, setattr/3, unlink/4, rename/5, fsync/2]).
 -export([fat_changes/1]).
 -export([status/3]).
@@ -194,7 +194,7 @@ open({status, N}, _Flags, _Fs) ->
 open({volume, Pid, dir, Dir}, _Flags, _Fs) ->
     case erx_media_volume:list(Pid, Dir) of
         {ok, paged} ->
-            {ok, {paged, Pid, Dir, atomics:new(1, [{signed, false}])}};
+            held(Pid, Dir, fun(Hold) -> {paged, Pid, Dir, atomics:new(1, [{signed, false}]), Hold} end);
         {ok, Entries} ->
             {ok, erx_fs_node:listing([{qid(Kind, Path), dirent_type(Kind), Name} || {Name, Kind, Path} <- Entries])};
         {error, _} = Refused ->
@@ -203,15 +203,44 @@ open({volume, Pid, dir, Dir}, _Flags, _Fs) ->
 open({volume, _Pid, link, _Link}, _Flags, _Fs) ->
     {error, eloop};
 open({volume, Pid, file, File}, Flags, _Fs) ->
-    {ok, file_handle(Pid, File, Flags)}.
+    file_handle(Pid, File, Flags).
+
+%% An open with no access holds its volume's node by a hold of its own; the
+%% tree's own nodes need none.
+-doc false.
+hold({volume, Pid, _Kind, Path}, _Fs) ->
+    held(Pid, Path, fun(Hold) -> {held, Pid, Path, Hold} end);
+hold(_TreeNode, _Fs) ->
+    {ok, none}.
+
+%% A handle of the volume Pid's node at Path, built around a hold of its own
+%% (erx_media_volume:hold/2), which keeps the node in the volume's table until
+%% the handle's clunk whatever the owner's other grants forget: one owner serves
+%% every grant, so a hold kept by the calling process would be every grant's.
+held(Pid, Path, Build) ->
+    case erx_media_volume:hold(Pid, Path) of
+        {ok, Hold} -> {ok, Build(Hold)};
+        {error, _} = Refused -> Refused
+    end.
 
 %% A file opened for writing, once its volume writes: emptied first for O_TRUNC.
 opened_for_write(Pid, File, Flags) ->
     case {writes(Pid), Flags band ?ERX_P9_O_TRUNC} of
         {false, _} -> {error, erofs};
-        {true, 0} -> {ok, file_handle(Pid, File, Flags)};
-        {true, _} -> answered(erx_media_volume:truncate(Pid, File, 0), file_handle(Pid, File, Flags))
+        {true, 0} -> file_handle(Pid, File, Flags);
+        {true, _} -> emptied(file_handle(Pid, File, Flags))
     end.
+
+%% An open for O_TRUNC emptied once its hold is taken, so a hold the table has no
+%% room for refuses the open before anything changes; a refused truncate lets the
+%% hold go.
+emptied({ok, {file, Pid, File, #{hold := Hold}}} = Opened) ->
+    case erx_media_volume:truncate(Pid, File, 0) of
+        ok -> Opened;
+        {error, _} = Refused -> erx_media_volume:release(Pid, File, Hold), Refused
+    end;
+emptied({error, _} = Refused) ->
+    Refused.
 
 %% Whether the volume Pid is mounted `rw`, so its changes are written.
 writes(Pid) ->
@@ -221,15 +250,15 @@ writes(Pid) ->
     catch exit:_Ended -> false
     end.
 
-%% An open file: its volume, its path and what the open allows, so a file opened for
-%% reading never writes and one opened for writing never reads.
+%% An open file: its volume, its path, what the open allows, so a file opened for
+%% reading never writes and one opened for writing never reads, and its hold.
 file_handle(Pid, File, Flags) ->
+    held(Pid, File, fun(Hold) -> access_handle(Pid, File, Flags, Hold) end).
+
+access_handle(Pid, File, Flags, Hold) ->
     Access = Flags band ?ERX_P9_O_ACCMODE,
     {file, Pid, File, #{read => Access =/= ?ERX_P9_O_WRONLY, write => Access =/= ?READ,
-                        append => Flags band ?ERX_P9_O_APPEND =/= 0}}.
-
-answered(ok, Value) -> {ok, Value};
-answered({error, _} = Refused, _Value) -> Refused.
+                        append => Flags band ?ERX_P9_O_APPEND =/= 0, hold => Hold}}.
 
 dirent_type(dir) -> ?ERX_P9_DT_DIR;
 dirent_type(file) -> ?ERX_P9_DT_REG;
@@ -246,7 +275,7 @@ read({ctl, _N}, _Offset, _Count, _Fs) ->
     {ok, <<>>};
 read({entries, _}, _Offset, _Count, _Fs) ->
     {error, eisdir};
-read({paged, _Pid, _Dir, _End}, _Offset, _Count, _Fs) ->
+read({paged, _Pid, _Dir, _End, _Hold}, _Offset, _Count, _Fs) ->
     {error, eisdir}.
 
 %% A FAT directory is read a page from Offset at a time, by its volume. The handle's
@@ -255,7 +284,7 @@ read({paged, _Pid, _Dir, _End}, _Offset, _Count, _Fs) ->
 %% so a listing started again sees the directory as it is then (docs/design-storage.md,
 %% "Listing").
 -doc false.
-readdir({paged, Pid, Dir, Cell}, Offset, Max, _Fs) ->
+readdir({paged, Pid, Dir, Cell, _Hold}, Offset, Max, _Fs) ->
     Known = case {Offset, atomics:get(Cell, 1)} of
                 {0, _} -> unknown;
                 {_, 0} -> unknown;
@@ -303,9 +332,12 @@ make({drive, N}, Name, {file, _Mode, Flags}, Fs) when Name =:= <<"status">>; Nam
     {ok, Node, Qid} = walk({drive, N}, Name, Fs),
     erx_fs_node:open_by_create(Node, Qid, Flags, fun(Opened) -> open(Node, Opened, Fs) end);
 make({volume, Pid, dir, Dir}, Name, {file, _Mode, Flags}, _Fs) ->
-    case named(Pid, erx_media_volume:create(Pid, Dir, Name, existing(Flags))) of
-        {ok, {volume, Pid, file, File} = Node, Qid} -> {ok, Node, Qid, file_handle(Pid, File, Flags)};
-        {error, _} = Refused -> Refused
+    case erx_media_volume:open_create(Pid, Dir, Name, existing(Flags)) of
+        {ok, file, File, Hold} ->
+            {ok, Node, Qid} = named(Pid, {ok, file, File}),
+            {ok, Node, Qid, access_handle(Pid, File, Flags, Hold)};
+        {error, _} = Refused ->
+            Refused
     end;
 make({volume, Pid, dir, Dir}, Name, {directory, _Mode, _Owner}, _Fs) ->
     named(Pid, erx_media_volume:mkdir(Pid, Dir, Name));
@@ -396,9 +428,12 @@ fsync(_Handle, _Fs) -> ok.
 statfs(_Fs) ->
     erx_fs_node:statfs(?ERX_P9_MAGIC_MEDIA).
 
+%% A handle's clunk lets its node's hold go.
 -doc false.
-clunk(_Handle, _Fs) ->
-    ok.
+clunk({file, Pid, File, #{hold := Hold}}, _Fs) -> erx_media_volume:release(Pid, File, Hold);
+clunk({paged, Pid, Dir, _Cell, Hold}, _Fs) -> erx_media_volume:release(Pid, Dir, Hold);
+clunk({held, Pid, Path, Hold}, _Fs) -> erx_media_volume:release(Pid, Path, Hold);
+clunk(_Handle, _Fs) -> ok.
 
 %% ---------------------------------------------------------------------------
 %% Status

@@ -331,6 +331,19 @@ an_open_holds_only_its_nodes_test() ->
     ?assertEqual(3, ?TREE:calls(Fs, forget)),
     ?assertMatch(#{opens := 0}, erx_fs_owner:info(O3)).
 
+%% An open with no access holds its node through the tree's hold/2 for its life,
+%% beside the hold of the walk that reached it: its close clunks the hold once and
+%% forgets the node.
+an_open_with_no_access_holds_its_node_test() ->
+    {Fs, _, O0} = new([{11, 1, rw, []}]),
+    {N, O1} = open(1, {grant, 11, [<<"top">>]}, none, O0),
+    {ok, Top} = ?TREE:ino(Fs, [<<"top">>]),
+    ?assertEqual({1, 0}, {?TREE:calls(Fs, hold), ?TREE:clunks(Fs, {held, Top})}),
+    ?assertEqual(0, ?TREE:forgets(Fs, Top)),
+    {ok, O2} = call(1, r(close, [N]), O1),
+    ?assertEqual({1, 1, 1}, {?TREE:clunks(Fs, {held, Top}), ?TREE:calls(Fs, clunk), ?TREE:forgets(Fs, Top)}),
+    ?assertMatch(#{opens := 0}, erx_fs_owner:info(O2)).
+
 %%% Records of the owner's own domain (docs/design-file-requests.md#crossings).
 
 %% A local record: its reply and the watch effects before it.

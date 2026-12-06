@@ -59,12 +59,16 @@ truncate/3, setattr/3, remove/3, rmdir/3, rename/5 and fsync/1; a volume mounted
 **Files by fid** (docs/design-storage.md, "File identity and version"). The volume
 keeps a table of the nodes fids name, each under its qid path with the set of its
 holders, and beside it a key from where a name's entry lies (erx_fat:key/1) to the
-path of the node there. A holder is a grant of the files service, which holds each
-node a callback of its tree answered until none of its fids names it and then
-forgets it (erx_fs, `forget/2`): every named answer, of root/1, walk/3, create/3
-and mkdir/3, adds its caller to the node's holders, forget/2 takes the caller away,
-and a holder's end takes it from every node, so no client's fids, clones or walks
-can leave a node held after the grant lets it go or ends. The mount holds the
+path of the node there. A holder is the tree's owner, which holds each node a
+callback of its tree answered for a grant until none of the grant's opens names it
+and then forgets it (erx_fs, `forget/2`): every named answer, of root/1, walk/3,
+create/3 and mkdir/3, adds its caller to the node's holders, and forget/2 takes the
+caller away. One owner serves every grant of the tree, so an open's node is held by
+the open's handle alone: hold/2 adds a holder of the open's own, its process and a
+reference, which only its release/3 at the handle's clunk takes away, so one
+grant's forget never lets go a node another grant's open reads. A process's end
+takes it and its holds from every node, so no client's opens or walks can leave a
+node held after the grant lets it go or the owner ends. The mount holds the
 root. A node no holder names leaves the table, so a file walked
 again after its last clunk may get a new path, and a listing answers the path the
 table has for a name or one drawn for it alone. A rename moves the key and a
@@ -77,7 +81,7 @@ counted in holds, one holder's on one node, a removed file's among them: at most
 table_max/0, as many as fit a quarter of the volume's memory bound, and it evicts
 none: a root, walk, create or mkdir that would add a hold to a full table answers
 `enfile` and changes nothing, while a holder that already holds the node it names
-adds none. A process holder is watched from its first hold to its last, so neither
+adds none. A holder's process is watched from its first hold to its last, so neither
 the nodes, nor the holders each node records, nor the holders the volume watches
 outnumber the holds, however many grants come and go.
 
@@ -121,10 +125,10 @@ number answers `enfile`.
 -export([start_link/2, outcome/1, reading/2, writable/4, ro_reason/1, new_mounts/0, freeze_mounts/0, frozen/0]).
 -export([root/1, root_path/1, walk/3, attr/2, list/2, page/5, readlink/2, finish/1]).
 -export([create/3, create/4, mkdir/3, write/4, append/3, truncate/3, setattr/3, remove/3, rmdir/3, unlink_node/4, rename/5, fsync/1,
-         forget/2]).
+         forget/2, hold/2, open_create/4, release/3]).
 -export([format_status/1, table_max/0]).
 -export([init/1, handle_continue/2, handle_call/3, handle_cast/2, handle_info/2, terminate/2]).
--export_type([outcome/0, mount/0, path/0, reads/0]).
+-export_type([outcome/0, mount/0, path/0, reads/0, hold/0]).
 
 -include("erx_fs_waits.hrl").
 -include("generated/erx_abi.hrl").
@@ -165,6 +169,9 @@ number answers `enfile`.
                      fat => erx_fat_read:fat_type(), label => binary() | none,
                      serial => non_neg_integer() | binary() | none}.
 -type path() :: 0..16#ffffffffffffffff.
+%% A hold of a node for an open's handle (hold/2): the process it was made for and a
+%% reference of its own.
+-opaque hold() :: {pid(), reference()}.
 %% The reads a volume's decision makes (reading/2): one sector, a run of sectors in
 %% one request, the most sectors a run may hold, the mount's one flush, and the
 %% volume's block source for an EROFS image, which the volume's process gives and
@@ -332,6 +339,44 @@ path the caller does not hold changes nothing.
 -spec forget(pid(), path()) -> ok.
 forget(Pid, Path) -> gen_server:cast(Pid, {forget, Path, self()}).
 
+-doc """
+A hold of the node at Path of its own, for an open's handle: the calling process and
+a reference, so the node stays in the table until release/3 lets this hold go, or
+the calling process ends, whatever the caller's other holds of it. One owner serves
+every grant of a tree, so the holds of its walks are every grant's, and an open's
+node is kept by the open alone. `enoent` for a path the table no longer holds,
+`enfile` once the table has no room. An EROFS volume keeps no table and answers a
+hold that holds nothing.
+""".
+-spec hold(pid(), path()) -> {ok, hold()} | {error, errno()}.
+hold(Pid, Path) ->
+    Hold = new_hold(),
+    case call(Pid, {hold, Path, Hold}) of
+        ok -> {ok, Hold};
+        {error, _} = Refused -> Refused
+    end.
+
+-doc """
+The file Name in the directory at Dir, as create/4 makes or opens it, held by a hold
+of its own for the open's handle, as hold/2 answers one, rather than by the caller:
+the hold is taken in the step that makes the file, so no refusal follows a change.
+""".
+-spec open_create(pid(), path(), binary(), open | truncate | refuse) ->
+          {ok, file, path(), hold()} | {error, errno()}.
+open_create(Pid, Dir, Name, Existing) when Existing =:= refuse; Existing =:= open; Existing =:= truncate ->
+    Hold = new_hold(),
+    case call(Pid, {create, Dir, Name, Existing, Hold}) of
+        {ok, file, Path} -> {ok, file, Path, Hold};
+        {error, _} = Refused -> Refused
+    end.
+
+-doc "The hold/2 answered at Path let go, a cast as forget/2 is.".
+-spec release(pid(), path(), hold()) -> ok.
+release(Pid, Path, Hold) -> gen_server:cast(Pid, {forget, Path, Hold}).
+
+%% A hold of its own for the calling process.
+new_hold() -> {self(), make_ref()}.
+
 call(Pid, Request) ->
     try gen_server:call(Pid, Request, infinity) catch exit:_Ended -> {error, eio} end.
 
@@ -446,6 +491,8 @@ handle_call(Request, _From, State) ->
 %% volume.
 answer_of(_Request, #{finished := true} = State) ->
     {{error, eio}, State};
+answer_of({hold, _Path, _Hold}, #{erofs := _} = State) ->
+    {ok, State};
 answer_of(Request, #{erofs := Tree} = State) ->
     {erx_media_erofs:request(Request, Tree), State};
 answer_of(_Files, #{fat := none} = State) ->
@@ -567,6 +614,9 @@ request({root, Holder}, #{mount := Mount} = State) ->
     {{ok, dir, Root}, holder_added(Root, Node, Holder, State)};
 request({walk, Dir, Name, Holder}, State) ->
     named_node(fat(erx_fat:walk(node(Dir, State), Name, view(State))), Holder, State);
+request({hold, Path, Hold}, State) ->
+    {_Held, Node, _Holders} = entry(Path, State),
+    {ok, holder_added(Path, Node, Hold, State)};
 request({attr, Path}, State) ->
     {{ok, erx_fat:attr(node(Path, State)), Path}, State};
 request({list, Dir}, State) ->
@@ -807,18 +857,30 @@ room(#{nodes := Nodes, table_max := TableMax}) ->
     Holds = maps:fold(fun(_Path, {_Held, _Node, Holders}, Count) -> Count + map_size(Holders) end, 0, Nodes),
     Holds < TableMax orelse refuse(enfile).
 
-watched(Holder, #{holders := Holders} = State) when is_pid(Holder), not is_map_key(Holder, Holders) ->
-    State#{holders := Holders#{Holder => erlang:monitor(process, Holder)}};
-watched(_Holder, State) ->
-    State.
+watched(Holder, #{holders := Holders} = State) ->
+    case process(Holder) of
+        Pid when is_pid(Pid), not is_map_key(Pid, Holders) ->
+            State#{holders := Holders#{Pid => erlang:monitor(process, Pid)}};
+        _ ->
+            State
+    end.
 
-%% Holder no longer watched once it holds no node.
+%% The process whose end ends Holder's holds: a process holder itself, or the
+%% process a hold/2 was made for; none for the mount's own hold.
+process(Pid) when is_pid(Pid) -> Pid;
+process({Pid, Ref}) when is_pid(Pid), is_reference(Ref) -> Pid;
+process(_Holder) -> none.
+
+%% Holder's process no longer watched once none of its holders holds a node.
 unwatched(Holder, #{nodes := Nodes, holders := Holders} = State) ->
-    Holding = lists:any(fun({_Held, _Node, NodeHolders}) -> is_map_key(Holder, NodeHolders) end, maps:values(Nodes)),
+    Pid = process(Holder),
+    Holding = lists:any(fun({_Held, _Node, NodeHolders}) ->
+                                lists:any(fun(H) -> process(H) =:= Pid end, maps:keys(NodeHolders))
+                        end, maps:values(Nodes)),
     case Holders of
-        #{Holder := Ref} when not Holding ->
+        #{Pid := Ref} when not Holding ->
             erlang:demonitor(Ref, [flush]),
-            State#{holders := maps:remove(Holder, Holders)};
+            State#{holders := maps:remove(Pid, Holders)};
         #{} ->
             State
     end.
@@ -844,11 +906,12 @@ dropped(Path, #{nodes := Nodes} = State) ->
     {{_Held, _Node, Holders}, Rest} = maps:take(Path, Nodes),
     lists:foldl(fun unwatched/2, State#{nodes := Rest}, maps:keys(Holders)).
 
-%% An ended holder lets go of every node it held.
-holder_ended(Holder, #{nodes := Nodes, holders := Holders} = State) ->
-    Held = [Path || Path := {_, _, #{Holder := []}} <- Nodes],
-    lists:foldl(fun(Path, Acc) -> forgotten(Path, Holder, Acc) end,
-                State#{holders := maps:remove(Holder, Holders)}, Held).
+%% An ended process lets go of every node it held, as a holder and through its holds.
+holder_ended(Pid, #{nodes := Nodes, holders := Holders} = State) ->
+    Held = [{Path, Holder} || Path := {_, _, NodeHolders} <- Nodes, Holder <- maps:keys(NodeHolders),
+                              process(Holder) =:= Pid],
+    lists:foldl(fun({Path, Holder}, Acc) -> forgotten(Path, Holder, Acc) end,
+                State#{holders := maps:remove(Pid, Holders)}, Held).
 
 %% Every chain a removed file still keeps, released at the finish.
 released_all(#{nodes := Nodes} = State) ->
