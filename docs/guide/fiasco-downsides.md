@@ -53,11 +53,13 @@ space a record is for by its label.
 ### FD3: Servers of other domains are reached through connections only
 
 A native server running in another domain is reached through a
-connection only. Gates carry fault and exit records, and capabilities move
-only when the root service passes them, so a program that expects to hand
-a capability or a message to such a server any other way finds no route.
+connection only. Gates carry fault and exit records and, between a session
+and its programs, a program's file requests; no gate carries a capability.
+Capabilities move only when the root service passes them, so a program that
+expects to hand a capability or a message to such a server any other way
+finds no route.
 
-<!-- row 5baa5dde4c3b -->
+<!-- row ff72624f12b8 -->
 
 ### FD4: A failed pass of several capabilities stops half done
 
@@ -94,15 +96,14 @@ its whole cost up front.
 
 <!-- row 2c10b59433f6 -->
 
-### FD9: No copy-on-write `fork`, no shared file mappings
+### FD9: No copy-on-write `fork`
 
-There is no copy-on-write `fork` and no shared file mapping that is written
-back when the memory is stored to. A loaded executable's writable segments
+There is no copy-on-write `fork`. A loaded executable's writable segments
 are copied when a program starts, so they cost each program their full size
-and share no page. Programs that rely on either, as some UNIX programs do,
+and share no page. Programs that rely on it, as some UNIX programs do,
 behave differently or use more memory.
 
-<!-- row 80d6de38d824 -->
+<!-- row 4d7d87b22f48 -->
 
 ### FD10: A damaged file in the boot image is not caught when it is mapped
 
@@ -298,11 +299,12 @@ client sends turns the client's low band's CPU into the server's higher
 band's, delaying that band's other work and every band below it on those
 CPUs. An app that floods its session, or a file, storage or network server
 that is busy, does this, and so does ordinary load: every session's console
-output reaches the Raspberry Pi 4's serial driver at a higher band. The
-network domain's CPU grant and per-interface ingress budget are no
-guarantee against a flood of packets.
+output reaches the Raspberry Pi 4's serial driver at a higher band. A
+program that sends file requests does it too: each request rings a bell
+that makes the reading file thread run. The network domain's CPU grant and
+per-interface ingress budget are no guarantee against a flood of packets.
 
-<!-- row f4713f987d01 -->
+<!-- row 155b8aa20b76 -->
 
 ### FD33: A misbehaving device can take the machine down
 
