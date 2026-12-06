@@ -392,15 +392,14 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   waiting request whose keeper is the drive process, so only the writer waits.
 * [High] files, a grant's heap bound does not model ERTS's collections (`erlang/apps/erx_files/src/erx_fs.erl`,
   `reserve_words/2`; `erlang/apps/erx_files/src/erx_ramfs_sup.erl`, `heap_words/1`): the bound counts the
-  reserve's heap words three times, a factor measured on /tmp's deep-fid case, and `/tmp`'s tree twice for what a
-  step leaves behind, but
+  reserve's heap words and `/tmp`'s tree together three times, a factor measured on /tmp's deep-fid case
+  (a minor collection there checked 21.07 million words against 6.17 million live), but
   ERTS checks `max_heap_size` during a collection against the heaps' allocated sizes plus the heap it
   copies into: at a major collection the young and old heaps and `next_heap_size` of their use, at a
   minor one with no old heap yet about five times the young heap's use (`otp/erts/emulator/beam/erl_gc.c`,
   `minor_collection` and `major_collection`). A legal request mix near `/tmp`'s cap may then kill the grant
-  at a collection, and `/tmp` restarts empty. Model the collection once, where the bound is set, over the
-  reserve and the tree together, measured by a case that drives a full pool at its worst and a full tree
-  through collections.
+  at a collection, and `/tmp` restarts empty. Derive the factor from those checks rather than measure it,
+  with a case that drives a full pool at its worst and a full tree through collections.
 * [Medium] files, the per-fid reserve lists a fid's parts by hand (`erx_fs_grant.erl`, `fid_words/2`):
   the terms and the seven map entries it measures must follow `#grant{}`'s fields by hand; it measures
   map entries on a map of `Pool` keys where `named` and `held` reach twice that, a closing answer of

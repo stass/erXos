@@ -490,7 +490,7 @@ mounting, it loads every module the grant can call (T6).
 that counts its binaries and bounds its own state
 ([design-files.md](design-files.md#serving-the-erx_fs-behaviour)); here
 that state includes the tree, so the supervisor sets the bound as the
-sum of three parts:
+sum of two parts, counted together for a collection:
 
 * **The reserve**, what any grant of `erx_fs` may hold at its bounds
   with no tree at all: its root, its pool of fids, its owners' monitors
@@ -504,9 +504,7 @@ sum of three parts:
   ([design-files.md](design-files.md#serving-the-erx_fs-behaviour),
   "What a fid denotes"). So the reserve is the grant's own state plus
   the pool times one fid at its largest, measured on the grant's own
-  records, with its heap words counted three times, an allowance
-  measured by the deep-fid case for what a collection counts beyond the
-  live words, not a bound ERTS keeps; `erx_fs` computes it from the grant's bounds and its tree, the
+  records; `erx_fs` computes it from the grant's bounds and its tree, the
   same figure for every grant of the same tree and bounds, so it is never zero and a `tmp` of 0 still serves every
   request its bounds admit.
 * **The tree at its cap**, `cap` times `1 + o`, where `o` is ERTS's
@@ -514,10 +512,14 @@ sum of three parts:
   records), a constant of `erx_ramfs` set above the worst ratio a tree
   reaches, a cap full of empty files, directories and links, whose
   measurement the [watch list](todo-performance.md) holds.
-* **The same again for what a step leaves behind**: a write rebuilds
-  each chunk it touches, a step rebuilds the nodes and maps on its
-  path, and the old ones stay allocated until the grant's next
-  collection, so the bound doubles the tree's part.
+
+Both parts are live words, and the bound counts their sum three
+times: ERTS checks `max_heap_size` during a collection, against the
+heap in use, garbage included (a write rebuilds each chunk it touches,
+a step the nodes and maps on its path, and the old ones stay until the
+next collection), plus the heaps it copies into, so the tree, which is
+most of the heap, is counted the same way as the reserve. Three is an
+allowance measured by the deep-fid case, not a bound ERTS keeps.
 
 The cap and the grant's bounds, not the heap bound, are what a legal
 request meets: a request that would pass the cap is refused with
@@ -529,7 +531,7 @@ therefore follows from a bound the grant enforces, except `o`, which
 is measured: the heap bound is reached only if `o` is set below what
 ERTS spends or a bug leaks, and then the grant is killed and `/tmp`
 restarts empty, as for any crash ([Failure handling](#failure-handling)). Whether
-twice the tree's part covers collection under every request mix is
+three times the live words cover collection under every request mix is
 not derived from ERTS's collector here; the tests below settle it.
 
 The grant and the lock table the grant starts, as a grant that is a

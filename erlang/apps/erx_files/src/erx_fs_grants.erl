@@ -34,7 +34,7 @@ Of a facet row's limits and parameters a grant applies two (grant_options/1):
 
 The row's quantities, `max_request`, `in_flight`, `reductions`, `period_ns` and
 `max_heap_size`, bind no grant: a grant's records are bounded by `file_records`
-and its opens and its owner's heap by the owner (erx_fs:reserve_words/1;
+and its opens and its owner's heap by the owner (erx_fs:reserve_words/2;
 docs/design-file-requests.md, "Admission").
 """.
 

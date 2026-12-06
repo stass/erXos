@@ -64,11 +64,10 @@ grant_options(Cap) ->
 -doc """
 The grant's heap bound for a cap of `Cap` bytes, in words (docs/design-tmp.md,
 "The grant's heap bound"): the reserve any grant of `erx_fs` may hold at its
-bounds with no tree, plus the tree at its cap, `Cap` times one plus ERTS's
-overhead per charged byte, and as much again for what a step leaves behind
-until the next collection.
+bounds with the tree at its cap, `Cap` times one plus ERTS's overhead per
+charged byte, as a collection counts them (erx_fs:reserve_words/2).
 """.
 -spec heap_words(non_neg_integer()) -> pos_integer().
 heap_words(Cap) when is_integer(Cap), Cap >= 0 ->
     TreeBytes = Cap * (1 + erx_ramfs:overhead_ratio()),
-    erx_fs:reserve_words(erx_ramfs) + ceil(2 * TreeBytes / erlang:system_info(wordsize)).
+    erx_fs:reserve_words(erx_ramfs, ceil(TreeBytes / erlang:system_info(wordsize))).
