@@ -21,8 +21,12 @@
 # sizes are provisional, for Phase 1's trusted workloads, until the measurement of
 # docs/todo-performance.md sets them. A word is 8 bytes, as manifest max_message_heap
 # and OTP's max_heap_size count it.
+# It is offered to apps, each scoped to its own principal (docs/design-packaging.md,
+# property 19's first clause); the manifest check refuses it as unsupported until that
+# scope is checked.
 service inspect 7
   served_as message
+  offered_to apps
   operation inspect 1
   operation entries 2
   operation literals 3

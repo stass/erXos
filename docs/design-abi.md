@@ -2004,7 +2004,7 @@ connection, with no additional capabilities or transitive authority.
 
 Within `service NAME NUMBER`, the members are `operation NAME NUMBER`,
 `liveness OPERATION_NAME`, `served_as message|tree`, `served_by
-session`, `links none`, `quantity KEY VALUE` and `parameter NAME NUMBER KIND CARDINALITY BOUND checked_by
+session`, `links none`, `offered_to apps`, `quantity KEY VALUE` and `parameter NAME NUMBER KIND CARDINALITY BOUND checked_by
 HELPER`.
 
 * `served_as` is stated by every interface, so no interface is served
@@ -2031,6 +2031,14 @@ HELPER`.
   every entry on a facet of one of them `nofollow` at each resolution,
   naming no interface itself ([design-drives.md](design-drives.md#links-and-rights),
   [design-app-trees.md](design-app-trees.md#links)).
+* `offered_to apps` says that a board's `apps` row may offer apps a grant
+  of the interface. It is the allow-list of property 19 of
+  [design-packaging.md](design-packaging.md#the-builds-check): an
+  interface that does not state it is offered to no app, so a new
+  interface stays out of apps' reach until its file says otherwise.
+  `net`, `windows`, `ble` and `inspect` state it; of the `files`
+  services only the data partition's, whose grant the build roots at each
+  app's own directory, is offered.
 * A facet row's operations are explicit operation numbers of its
   interface, strictly ascending; a schema revision does not add newly
   declared operations to an existing grant. A tree service's row names

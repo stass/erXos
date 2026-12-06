@@ -584,7 +584,8 @@ module Erx
       #   none, so an apps row
       #   that needs the service needs the window too;
       # * derived, the Derived rows the build derives of it. An apps row names no service
-      #   with an :app_template row, since every app holds that grant already; the apps
+      #   with an :app_template row, since every app holds that grant already: each is a
+      #   files service other than the data partition's, which offered_to_apps? refuses; the apps
       #   row packs the template's packages and system rows in fields of their own
       #   (apps_rows), so a new service with such a row needs a field there too;
       # * source, which granted rows (check_granted_rows) may grant it: :any, :none (only
@@ -2217,58 +2218,30 @@ module Erx
       # An interface a check reasons from, which the ABI must declare.
       def fetch_interface(name) = find_interface(name) || raise(Erx::Error, "abi/services declares no interface #{name}")
 
-      # The services an app may never take, whatever the apps row says, by name
-      # (docs/design-packaging.md, "The build's check", property 19's first clause): the
-      # well-known services the build derives the app template a row of, which every app
-      # holds already, and those that
-      # would let an app command the start table, install packages, rewrite
-      # the start table's settings, end the machine or read the device catalogue.
-      def app_services_refused
-        held = WELL_KNOWN.select { |known| known.derived.any? { |grant| grant.grantee == :app_template } }
-        held.to_h { |known| [@codec.fixed_bytes(known.constant), 'every app holds its grant already, which the build derives'] }.merge(
-          'start'.b => 'it would let an app command the start table',
-          'apps'.b => 'it would let an app install packages',
-          'etc'.b => 'it would let an app rewrite /etc/rc.conf',
-          'machine'.b => 'it would let an app end the machine',
-          'dev'.b => "it would show an app every device's registers and holder")
-      end
-
       # Property 19's first and seventh clauses; answers the index of each service of the
       # apps row's services, the services the board's sums count max apps holding. No
       # source facet carries a tree, which only a derived row may. Each name is the
-      # name of exactly one service of the manifest, none of app_services_refused, of an
-      # interface an ABI file declares, which gives every parameter a default (an optional
-      # parameter), since an app's row is granted with no parameter stated, and every
-      # quantity (derived_quantities). Three refusals go by interface, whatever the
-      # service's name. A service of the media interface is invalid: its grant reaches
-      # every drive's volumes and each drive's ctl, which ejects it (docs/design-drives.md,
-      # "Paths" and "Commands"), so no app takes it. One of the inspect interface is
-      # unsupported until the scope an app principal gets is checked to be its own, never
-      # all. One of any other interface files_grant checks is invalid, since its grant
-      # would reach its whole tree, except the data partition's storage service, whose
-      # derived row carries tree apps (app_service_facets).
+      # name of exactly one service of the manifest that apps may take (offered_to_apps?),
+      # whose interface gives every parameter a default (an optional parameter), since an
+      # app's row is granted with no parameter stated, and every quantity
+      # (derived_quantities). One of the inspect interface is unsupported until the scope
+      # an app principal gets is checked to be its own, never all.
       def check_apps(tables)
         invalid('a facet of the source carries a tree, which only the rows the build derives may', 'facet.parameter') if
           records('facet').any? { |record| record.parameters.any? { |key, _value| key.value == 'tree' } }
         service_rows = tables.fetch('services')
-        refused = app_services_refused
         indices = @apps.services.map do |name|
-          reason = refused[name.b]
-          invalid("services names #{name}: #{reason}", 'apps.services') if reason
           matching = service_rows.each_index.select { |index| service_rows.fetch(index).fetch('name') == name.b }
           invalid("services names #{name}, which is not the name of one service of the manifest", 'apps.services') unless
             matching.size == 1
-          interface = service_rows.fetch(matching.first).fetch('interface')
-          invalid("services names #{name}, of the media interface, which no app takes: its grant reaches " \
-                  "every drive's volumes and ctl", 'apps.services') if interface == fetch_interface('media')
+          service = service_rows.fetch(matching.first)
+          interface = service.fetch('interface')
+          shown = service_declaration(interface)&.fetch(:name) || interface
+          invalid("services names #{name}, whose interface #{shown} is not offered to apps", 'apps.services') unless
+            offered_to_apps?(service)
           unsupported("services names #{name}, of the inspect interface, whose scope for an app is not checked", 'apps.services') if
             interface == fetch_interface('inspect')
-          invalid("services names #{name}, of a files interface, whose grant would reach its whole tree: only the data " \
-                  "partition's service roots an app's grant at its own directory", 'apps.services') if
-            grant_checker(interface) == 'files_grant' && !data_service?(service_rows.fetch(matching.first))
-          declared = declared_parameters(interface) ||
-                     invalid("services names #{name}, whose interface no ABI file declares", 'apps.services')
-          required = declared.select { |_key, parameter| parameter.fetch(:cardinality) == 'one' }.keys
+          required = declared_parameters(interface).select { |_key, parameter| parameter.fetch(:cardinality) == 'one' }.keys
           invalid("services names #{name}, whose interface gives #{required.join(', ')} no default", 'apps.services') unless
             required.empty?
           derived_quantities(interface, name)
@@ -2299,6 +2272,16 @@ module Erx
       # Whether a service row is of the ble interface, which ble_grant holds to the one
       # service named ble.
       def ble_service?(service_row) = service_row.fetch('interface') == fetch_interface('ble')
+
+      # Whether an apps row may offer apps a service (docs/design-packaging.md, property
+      # 19's first clause), an allow-list: its interface's ABI file offers it to apps
+      # (offered_to apps), or it is the data partition's storage service, whose derived row
+      # roots each app's grant at the app's own directory (app_service_facets). Any other
+      # service is refused, those of a files interface and media among them, whose grants
+      # would reach a whole tree, and one of an interface no ABI file declares.
+      def offered_to_apps?(service_row)
+        service_declaration(service_row.fetch('interface'))&.fetch(:offered_to_apps) || data_service?(service_row)
+      end
 
       # Whether a service row is the data partition's storage service, whose apps rule
       # roots an app's grant at apps/NAME/SIGNER/ (docs/design-packaging.md, "Where an

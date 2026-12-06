@@ -722,6 +722,22 @@ class AbiSchemaTest < Minitest::Test
     end
   end
 
+  # offered_to apps marks an interface an apps row may offer apps (docs/design-packaging.md,
+  # property 19's first clause); one that does not state it is offered to none. The
+  # checked-in ones are net, windows, ble and inspect. Seeds: a word outside the closed
+  # set, a missing or extra word, and the member stated twice.
+  def test_offered_to_apps_marks_the_interfaces_apps_may_take
+    parsed = schema("service plain 2\n  served_as message\nservice offered 3\n  served_as message\n  offered_to apps\n")
+    assert_equal({ 'plain' => false, 'offered' => true },
+                 parsed.services.to_h { |service| [service.fetch(:name), service.fetch(:offered_to_apps)] })
+    ['  offered_to users', '  offered_to', '  offered_to apps apps', "  offered_to apps\n  offered_to apps"].each do |member|
+      assert_raises(Erx::ABI::SchemaError, member) { schema("service offered 3\n  served_as message\n#{member}\n") }
+    end
+    services = Erx::ABI::Model.validate(Erx::ABI::Sources.read(root: File.expand_path('../..', __dir__))).services
+    assert_equal %w[ble inspect net windows],
+                 services.select { |service| service.fetch(:offered_to_apps) }.map { |service| service.fetch(:name) }.sort
+  end
+
   # The checked-in interfaces whose links no grant follows are media, a drive's volumes
   # (docs/design-drives.md, "Links and rights"), and svc, a service's own tree
   # (docs/design-app-trees.md, "Links").

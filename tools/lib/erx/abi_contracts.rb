@@ -742,6 +742,10 @@ module Erx
       # erx_facets:table/1 marks every entry on a facet of the interface nofollow
       # (docs/design-app-trees.md, "Links"). An interface that does not state it has
       # its links followed.
+      # `offered_to apps` says an apps row may offer apps a grant of the interface
+      # (docs/design-packaging.md, property 19's first clause); an interface that does not
+      # state it is offered to no app, so a new interface is refused to apps until its ABI
+      # file says otherwise.
 
       def services(declarations, types:)
         seen_numbers = {}
@@ -762,6 +766,7 @@ module Erx
           served_as = nil
           served_by = nil
           links = nil
+          offered_to = nil
           declaration.members.each do |line|
             keyword, *words = line.words
             case keyword
@@ -790,6 +795,11 @@ module Erx
               line.fail!('duplicate links') if links
               line.fail!('links must be none') unless words[0] == 'none'
               links = words[0]
+            when 'offered_to'
+              Model.arity(line, 2)
+              line.fail!('duplicate offered_to') if offered_to
+              line.fail!('offered_to must be apps') unless words[0] == 'apps'
+              offered_to = words[0]
             when 'parameter'
               key, id, kind, cardinality, *bound = words
               allowed = %w[u64 i64 boolean identifier namespace_path domain principal device bytes member]
@@ -847,7 +857,7 @@ module Erx
           { name: name, number: number,
             operations: operations.freeze, parameters: parameters.freeze, quantities: quantities.freeze,
             liveness: liveness, served_as: served_as, served_by: served_by, links_none: !links.nil?,
-            checked_by: checkers.first }.freeze
+            offered_to_apps: !offered_to.nil?, checked_by: checkers.first }.freeze
         end.freeze
       end
 

@@ -196,9 +196,11 @@ packages, and `system`, the image's packages (chapter 16, section
 The manifest check of chapter 7
 ([section 7.7.1](07-one-source.md#771-the-check)) then counts the app
 template as `max` principals in every per-principal sum, each holding
-every service of the row. The row may never offer `start`, `apps`,
-`etc` or `machine`, which would let an app command the start table,
-install packages, rewrite the start settings or end the machine. So
+every service of the row. The row offers only what an allow-list
+permits: a service whose interface's ABI file says `offered_to apps`
+(the network, windows, Bluetooth and inspection), or the data
+partition's, rooted at each app's own directory. So no app can be
+offered the start table, the package store or the machine's control. So
 the build proves, before any app exists, that the machine affords its
 worst case, and whatever apps arrive, the board's own domains keep
 what the build proved for them.

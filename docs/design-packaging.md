@@ -325,9 +325,8 @@ board's source does not hold and the build record lists:
   principal, no source row can name it: a facet's `@session.NAME`
   resolves through a principal, and the template is the session row
   whose principal is `mf_none`, last among the sessions;
-* **one facet row for each service of `services`**, which never holds
-  `packages`, `system`, `start`, `apps` or `etc` (property 19), granted to the app
-  template, named as the service is. **Parameters and quantities**: the
+* **one facet row for each service of `services`**, each a service apps
+  may take (property 19), granted to the app template, named as the service is. **Parameters and quantities**: the
   row states no parameter, so each takes the default its service's ABI
   file gives it, and it takes `max_request`, `in_flight`, `reductions`,
   `period_ns` and `max_heap_size` from the service's `quantity` lines
@@ -516,13 +515,18 @@ the packages are well formed**, beside those of
    `ble_grant` checks the derived row as any `ble` row: each name
    declared in `abi/gatt`, none named by another row, a configured
    domain's included, at most 8, and the advertising data still fitting
-   ([design-bluetooth.md](design-bluetooth.md#declarations-abigatt)); other than
-   `packages` and `system`, which every app holds already, and `start`, `apps`, `etc`
-   and `machine`, which would let an app command the start table, install
-   packages, rewrite `/etc/start.conf` and end the machine
-   ([design-system.md](design-system.md#a-sessions-request)); property
-   17 checks the resolved
-   manifest for the last whatever the rows' source, since every writable
+   ([design-bluetooth.md](design-bluetooth.md#declarations-abigatt)); and each
+   is a service apps may take, by an allow-list: one whose interface's ABI
+   file says `offered_to apps` (`net`, `windows`, `ble` and `inspect`), or
+   the data partition's storage service, whose derived row roots each app's
+   grant at its own directory ([Where an app's files lie](#where-an-apps-files-lie)).
+   So a new interface is refused to apps until its ABI file offers it, and
+   no app takes `packages` or `system`, which every app holds already, `dev`,
+   `start` or `machine`, which would show it every device or let it command
+   the start table or end the machine
+   ([design-system.md](design-system.md#a-sessions-request)), or `media`,
+   whose grant reaches every drive. Property 17 checks the resolved
+   manifest for `etc` whatever the rows' source, since every writable
    grant of the `etc` tree must belong to the system domain or to a
    template that holds a writable `start`
    ([design-system.md](design-system.md#the-manifest));

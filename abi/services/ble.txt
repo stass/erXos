@@ -20,6 +20,7 @@
 # octets many times over.
 service ble 20
   served_as message
+  offered_to apps
   operation attach 1
   operation set 2
   operation notify 3

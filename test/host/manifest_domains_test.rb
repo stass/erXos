@@ -1228,33 +1228,31 @@ class ManifestDomainsTest < Minitest::Test
             message: /at most one apps row/)
   end
 
-  # Seeds: services naming what would let an app command the start table, install
-  # packages, rewrite /etc/rc.conf, end the machine or read the device catalogue, or what
-  # it holds already, each
-  # refused by name whether or not the manifest has such a service; and a name of no
-  # service.
+  # Seeds: the board's own services that would let an app command the start table, end
+  # the machine or read the device catalogue, and one every app holds already, each of an
+  # interface not offered to apps, so refused; names of no service, among them apps and
+  # etc, which no manifest serves; a service of the files interface other than the data
+  # partition's, whose grant would reach its whole tree; one of the media interface,
+  # whose grant reaches every drive; and one of an interface no ABI file declares.
   def test_an_apps_row_s_services_are_services_an_app_may_take
-    %w[packages start apps etc machine dev].each do |name|
-      refused(Erx::Manifest::Invalid, 'apps.services', for_apps(@source + self.class.apps(services: name), 8),
-              message: /services names #{name}:/)
+    { 'packages' => 'files', 'start' => 'svc', 'machine' => 'svc', 'dev' => 'files' }.each do |name, interface|
+      source = @source + self.class.apps(services: name)
+      served = source.match?(/^service #{name}$/) ? '' : "service #{name}\n  server system\n  interface #{interface}\n"
+      refused(Erx::Manifest::Invalid, 'apps.services', for_apps(served + source, 8),
+              message: /services names #{name}, whose interface #{interface} is not offered to apps/)
     end
-    refused(Erx::Manifest::Invalid, 'apps.services', for_apps(@source + self.class.apps(services: 'nowhere'), 8),
-            message: /not the name of one service/)
+    %w[nowhere apps etc].each do |name|
+      refused(Erx::Manifest::Invalid, 'apps.services', for_apps(@source + self.class.apps(services: name), 8),
+              message: /services names #{name}, which is not the name of one service/)
+    end
     refused(Erx::Manifest::Invalid, 'apps.services', for_apps(@source + self.class.apps(services: 'data data'), 8),
             message: /twice/)
-    # Seed: a service of the files interface that passes the name checks above, other
-    # than the data partition's, whose grant would reach its whole tree.
-    refused(Erx::Manifest::Invalid, 'apps.services',
-            for_apps(with_display(grants: [], served: "service b\n  server @domain.beta\n  interface files\n") +
-                      self.class.apps(services: 'b'), 8),
-            message: /services names b, of a files interface, whose grant would reach its whole tree/)
-    # Seed: a service of the media interface, whatever its name, which no app takes.
-    refused(Erx::Manifest::Invalid, 'apps.services',
-            for_apps(with_display(grants: [], served: "service b\n  server @domain.beta\n  interface media\n") +
-                      self.class.apps(services: 'b'), 8),
-            message: /services names b, of the media interface, which no app takes: its grant reaches every drive/)
-    refused(Erx::Manifest::Invalid, 'apps.services', for_apps(with_display(grants: []) + self.class.apps(services: 'b'), 8),
-            message: /no ABI file declares/)
+    { 'files' => 'files', 'media' => 'media', '1' => '1' }.each do |interface, shown|
+      refused(Erx::Manifest::Invalid, 'apps.services',
+              for_apps(with_display(grants: [], served: "service b\n  server @domain.beta\n  interface #{interface}\n") +
+                        self.class.apps(services: 'b'), 8),
+              message: /services names b, whose interface #{shown} is not offered to apps/)
+    end
     two = with_display(grants: [], served: "service b\n  server @domain.beta\n  interface files\n" \
                                          "service a2\n  name \"b\"\n  server @domain.alpha\n  interface files\n")
     refused(Erx::Manifest::Invalid, 'apps.services', for_apps(two + self.class.apps(services: 'b'), 8),
@@ -1262,6 +1260,26 @@ class ManifestDomainsTest < Minitest::Test
     inspect = "service seen\n  server system\n  interface inspect\n"
     refused(Erx::Manifest::Unsupported, 'apps.services', for_apps(@source + inspect + self.class.apps(services: 'seen'), 8),
             message: /services names seen, of the inspect interface, whose scope for/)
+  end
+
+  # Authority is an allow-list (docs/design-packaging.md, property 19's first clause): an
+  # apps row names a service only when its interface's ABI file offers it to apps
+  # (offered_to apps), or the data partition's storage service. Seed: an interface that
+  # meets every other rule of the row, a message interface with every quantity and no
+  # parameter, whose ABI file does not offer it, is refused; the same interface offered
+  # is taken.
+  def test_an_apps_row_takes_only_a_service_its_interface_offers_to_apps
+    knob = "service knob 95\n  served_as message\n" +
+           Erx::ABI::Contracts::FACET_QUANTITIES.map { |key| "  quantity #{key} 65536\n" }.join
+    source = for_apps(@source + "service kb\n  server @domain.beta\n  interface knob\n" + self.class.apps(services: 'kb'), 8)
+    admit_with = lambda do |codec|
+      context = Erx::Manifest::Context.new(**ManifestContextFixture.arguments(codec).merge(platform: @platform))
+      Erx::Manifest.admit(source: source, codec: codec, context: context, planner: @planner)
+    end
+    error = assert_raises(Erx::Manifest::Invalid) { admit_with.call(codec_with(knob)) }
+    assert_equal 'apps.services', error.field, error.message
+    assert_match(/services names kb, whose interface knob is not offered to apps/, error.message)
+    admit_with.call(codec_with("#{knob}  offered_to apps\n"))
   end
 
   # An apps row may name the data partition's storage service, the service named
@@ -1294,7 +1312,7 @@ class ManifestDomainsTest < Minitest::Test
   # granted with no parameter stated, could not satisfy.
   def test_an_apps_row_names_only_services_whose_parameters_have_defaults
     root = File.expand_path('../..', __dir__)
-    needy = Erx::ABI::Syntax.parse("service needy 99\n  served_as message\n  parameter depth 1 u64 one range 1 2 checked_by windows_grant\n",
+    needy = Erx::ABI::Syntax.parse("service needy 99\n  served_as message\n  offered_to apps\n  parameter depth 1 u64 one range 1 2 checked_by windows_grant\n",
                                    path: 'abi/services/needy.txt')
     sources = Erx::ABI::Sources.read(root: root)
     codec = Erx::ABI::Codec.new(Erx::ABI::Model.validate(
@@ -1450,7 +1468,7 @@ class ManifestDomainsTest < Minitest::Test
     flat = @source.sub(session) { |record| record.sub(/^  flags .*$/, '  flags none').sub(/^  spaces .*$/, '  spaces none') }
     refute_equal @source, flat
     refused(Erx::Manifest::Invalid, 'apps', for_apps(flat + self.class.apps, 8), message: /SPACES/)
-    bare = Erx::ABI::Syntax.parse("service bare 98\n  served_as message\n", path: 'abi/services/bare.txt')
+    bare = Erx::ABI::Syntax.parse("service bare 98\n  served_as message\n  offered_to apps\n", path: 'abi/services/bare.txt')
     sources = Erx::ABI::Sources.read(root: File.expand_path('../..', __dir__))
     codec = Erx::ABI::Codec.new(Erx::ABI::Model.validate(
                                   Erx::ABI::SourceSet.new(declarations: sources.declarations + bare, inputs: sources.inputs)

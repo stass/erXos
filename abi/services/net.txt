@@ -29,9 +29,10 @@
 # 1024 is listed by one grant alone, to a configured domain, so no other grant can bind it
 # first; the grant enforces them at run time.
 # A facet row of net the build derives takes the quantities below; netadmin declares
-# none, so no derived row grants it.
+# none, so no derived row grants it. net is offered to apps; netadmin is not.
 service net 3
   served_as message
+  offered_to apps
   parameter sockets 1 u64 optional range 1 4096 checked_by net_grant
   parameter buffers 2 u64 optional range 131072 67108864 checked_by net_grant
   parameter ports 3 u64 set 16 range 1 65535 checked_by net_grant
