@@ -221,19 +221,37 @@ effective_rights(_, Rights) ->
 revoke(No, #owner{grants = Grants} = Owner) ->
     case Grants of
         #{No := #grant{domain = Domain}} ->
-            watching(Owner, answer_kept(Domain, No, end_grant(No, Owner)));
+            Granted = fun(#row{state = #kept{grant = G}}) -> G =:= No end,
+            {Answers, Owner1} = answer_kept(Domain, Granted, end_grant(No, Owner)),
+            {Sends, Owner2} = send_out(Domain, Owner1),
+            watching(Owner, {Answers ++ Sends, Owner2});
         #{} ->
             {[], Owner}
     end.
 
-%% The records of Domain a keeper holds for grant No: each answered eio.
-answer_kept(Domain, No, Owner) ->
-    {Ended, Owner1} = end_kept(Domain, fun(#row{state = #kept{grant = G}}) -> G =:= No end, Owner),
-    {Sends, Owner2} = lists:foldl(fun({Key, _}, {Effects, O}) ->
-                                          {More, O1} = settled(Domain, Key, {error, eio}, O),
-                                          {Effects ++ More, O1}
+%% The records of Domain a keeper holds that Which selects by their rows: each
+%% keeper flushed and each record answered eio, a local caller's at once and
+%% another domain's into its outbox, for the caller's one send_out/2, so a
+%% batch of them is one send.
+answer_kept(Domain, Which, Owner) ->
+    {Ended, Owner1} = end_kept(Domain, Which, Owner),
+    {Sends, Owner2} = lists:foldl(fun({Key, _}, {Effects, O}) when Domain =:= own ->
+                                          {More, O1} = settled(own, Key, {error, eio}, O),
+                                          {Effects ++ More, O1};
+                                     ({Key, _}, {Effects, O}) ->
+                                          {Effects, answer(Domain, Key, {error, eio}, O)}
                                   end, {[], Owner1}, Ended),
     {keeper_flushes(Ended) ++ Sends, Owner2}.
+
+%% A held record outlives no open: each record a keeper holds on an open of
+%% Domain that is no longer there is answered eio and its keeper flushed, so
+%% whatever ended the open, a close or its opener's end, the keeper's later
+%% answer reaches no one.
+unheld(Domain, Owner) ->
+    #domain{opens = Opens} = domain(Domain, Owner),
+    answer_kept(Domain, fun(#row{state = #kept{record = Record}}) ->
+                                not is_map_key(element(3, Record), Opens)
+                        end, Owner).
 
 %% A client domain's end, which the shell learns from monitor_node/2: its
 %% grants, its opens and its records end, and no reply is sent.
@@ -321,7 +339,8 @@ caller_ended(Caller, #owner{module = Module} = Owner) ->
     {Ended, Owner2} = end_kept(own, fun(#row{from = From}) -> From =:= Caller end, Owner1),
     #domain{rows = Rows} = D = domain(own, Owner2),
     Gone = [Key || {Key, _} <- Ended],
-    {keeper_flushes(Ended), put_domain(own, D#domain{rows = maps:without(Gone, Rows)}, Owner2)}.
+    {Unheld, Owner3} = unheld(own, put_domain(own, D#domain{rows = maps:without(Gone, Rows)}, Owner2)),
+    {keeper_flushes(Ended) ++ Unheld, Owner3}.
 
 %% The alias the shell monitors a keeper by, for the row the wait effect named.
 -spec waiting(domain(), tag(), reference(), owner()) -> owner().
@@ -372,34 +391,40 @@ info(#owner{grants = Grants, domains = Domains, refused = Refused, lost = Lost})
 
 %%% A record's run.
 
-%% An admitted record takes its row: answered, or held by its tree's keeper.
+%% An admitted record takes its row: answered, or held by its tree's keeper;
+%% the records held on an open it ended are answered first (unheld/2).
 admitted(Domain, From, Record, Owner) ->
     Tag = element(2, Record),
     {Outcome, Owner1} = perform(Domain, From, Record, Owner),
-    case Outcome of
-        {reply, Reply} ->
-            Row = #row{tag = Tag, from = From, state = {answered, checked(Record, Reply)}},
-            send_out(Domain, answered_row(Domain, key(Tag), Row, Owner1));
-        {wait, No, Keeper, Request} ->
-            Row = #row{tag = Tag, from = From, state = #kept{record = Record, grant = No, keeper = Keeper}},
-            #domain{rows = Rows} = D = domain(Domain, Owner1),
-            {[{wait, Domain, Tag, Keeper, Request}],
-             put_domain(Domain, D#domain{rows = Rows#{key(Tag) => Row}}, Owner1)}
-    end.
+    {Unheld, Owner2} = unheld(Domain, Owner1),
+    {Waits, Owner3} =
+        case Outcome of
+            {reply, Reply} ->
+                Row = #row{tag = Tag, from = From, state = {answered, checked(Record, Reply)}},
+                {[], answered_row(Domain, key(Tag), Row, Owner2)};
+            {wait, No, Keeper, Request} ->
+                Row = #row{tag = Tag, from = From, state = #kept{record = Record, grant = No, keeper = Keeper}},
+                #domain{rows = Rows} = D = domain(Domain, Owner2),
+                {[{wait, Domain, Tag, Keeper, Request}],
+                 put_domain(Domain, D#domain{rows = Rows#{key(Tag) => Row}}, Owner2)}
+        end,
+    {Sends, Owner4} = send_out(Domain, Owner3),
+    {Unheld ++ Waits ++ Sends, Owner4}.
 
 %% A local record's run: answered at once, or held in a row of the own
 %% domain keyed by its reference until its keeper answers.
 local_admitted(Caller, Record, Owner) ->
     Tag = element(2, Record),
     {Outcome, Owner1} = perform(own, Caller, Record, Owner),
+    {Unheld, Owner2} = unheld(own, Owner1),
     case Outcome of
         {reply, Reply} ->
-            {[{send_once, Caller, Tag, checked(Record, Reply)}], Owner1};
+            {Unheld ++ [{send_once, Caller, Tag, checked(Record, Reply)}], Owner2};
         {wait, No, Keeper, Request} ->
             Row = #row{tag = Tag, from = Caller, state = #kept{record = Record, grant = No, keeper = Keeper}},
-            #domain{rows = Rows} = D = domain(own, Owner1),
-            {[{wait, own, Tag, Keeper, Request}],
-             put_domain(own, D#domain{rows = Rows#{Tag => Row}}, Owner1)}
+            #domain{rows = Rows} = D = domain(own, Owner2),
+            {Unheld ++ [{wait, own, Tag, Keeper, Request}],
+             put_domain(own, D#domain{rows = Rows#{Tag => Row}}, Owner2)}
     end.
 
 %% A change's effects, after the watch effects it made: every exported call

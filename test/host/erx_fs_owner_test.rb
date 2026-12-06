@@ -46,7 +46,11 @@ class ErxFsOwnerTest < Minitest::Test
     Fault.new(name: 'a local caller watched only while it has opens, so a read it left held takes the next line',
               from: 'maps:merge(#{From => 0 || _ := #row{from = From} <- Rows}, Openers)',
               to: 'maps:merge(#{}, Openers)',
-              caught_by: 'a_local_callers_held_read_ends_with_it_test')
+              caught_by: 'a_local_callers_held_read_ends_with_it_test'),
+    Fault.new(name: 'a close that leaves the reads its keeper holds on the open unsettled',
+              from: 'not is_map_key(element(3, Record), Opens)',
+              to: 'not is_map_key(element(3, Record), Opens) andalso false',
+              caught_by: 'a_close_settles_the_reads_held_on_its_open_test')
   ].freeze
 
   def test_the_cases_pass

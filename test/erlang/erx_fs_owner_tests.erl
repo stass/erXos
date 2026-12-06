@@ -413,3 +413,37 @@ a_local_callers_held_read_ends_with_it_test() ->
     Alias2 = make_ref(),
     ?assertMatch({[{demonitor, A}, {send_once, A, Tag2, {ok, <<"line">>}}], _},
                  erx_fs_owner:answered(Alias2, {ok, <<"line">>}, erx_fs_owner:waiting(own, Tag2, Alias2, O4))).
+
+%% A close settles every record its keeper holds on the open before the
+%% open's row goes: the keeper is flushed and the held read answered eio, so
+%% a read left on a closed open takes no later answer; for another domain the
+%% read's eio goes before the close's reply, and for the own domain the
+%% reader, which made no open, is no longer watched.
+a_close_settles_the_reads_held_on_its_open_test() ->
+    {_, _, O0} = new([{11, 1, rw, []}, {31, own, rw, []}]),
+    Me = self(),
+    {P, O1} = open(1, {grant, 11, [<<"p">>]}, read, O0),
+    Read = r(read, 1, [P, 0, 10]),
+    Tag = element(2, Read),
+    {[{wait, 1, Tag, Keeper, _}], O2} = erx_fs_owner:record(1, Me, Read, O1),
+    Alias = make_ref(),
+    Close = r(close, 2, [P]),
+    {Closed, O3} = erx_fs_owner:record(1, Me, Close, erx_fs_owner:waiting(1, Tag, Alias, O2)),
+    ?assertEqual([{flush, Keeper, Alias}, {send, 1, [{Me, Tag, {error, eio}}, {Me, element(2, Close), ok}]}],
+                 Closed),
+    O4 = erx_fs_owner:sent(1, 2, O3),
+    ?assertMatch(#{rows := 0, opens := 0}, erx_fs_owner:info(O4)),
+    ?assertEqual({[], O4}, erx_fs_owner:answered(Alias, {ok, <<"late">>}, O4)),
+    [B, A] = [caller(), caller()],
+    {[{monitor, B}], {ok, Q}, O5} = local(B, open, [{grant, 31, [<<"p">>]}, read, [], 0], O4),
+    LTag = make_ref(),
+    {[{monitor, A}, {wait, own, LTag, Keeper, _}], O6} =
+        erx_fs_owner:local_record(A, {read, LTag, Q, 0, 10}, O5),
+    LAlias = make_ref(),
+    O7 = erx_fs_owner:waiting(own, LTag, LAlias, O6),
+    CTag = make_ref(),
+    {LClosed, O8} = erx_fs_owner:local_record(B, {close, CTag, Q}, O7),
+    ?assertEqual(lists:sort([{demonitor, A}, {demonitor, B}, {flush, Keeper, LAlias},
+                             {send_once, A, LTag, {error, eio}}, {send_once, B, CTag, ok}]),
+                 lists:sort(LClosed)),
+    ?assertMatch(#{rows := 0, opens := 0}, erx_fs_owner:info(O8)).
