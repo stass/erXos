@@ -3081,8 +3081,8 @@ other client's request can come between its parts:
   error or a throw, `init` included, or an own tree's answer that is no pair, is a fault of the
   module that fails only the request it serves, `eio`, or for `init` the
   one grant it would start, and the grant keeps the `Tree` it passed in;
-  the owner counts it in its report (`crashed`), and no reason reaches
-  the client:
+  the owner counts a request's in its report (`crashed`), and no reason
+  reaches the client:
   one owner process serves every grant of its tree, so a callback's
   fault ends no other client's requests. A callback's exit, as a call
   to a tree process that has gone makes, and the crash of a tree's own

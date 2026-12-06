@@ -477,6 +477,13 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   and `public_key`, `ssl`, `ssh` and `inets` hold 8.8 MB. Each is decided by the measurement in
   [docs/todo-performance.md](todo-performance.md) ("every release in the boot image"). The packer
   bounds a file by the partition (192 MiB), so this size packs.
+* [Medium] files, the owner's crash count (`erx_fs_owner.erl`, `erx_fs.erl`): `crashed` counts a
+  crash of a request's callback only; a crash of `init` or `root` as a grant starts (`erx_fs:start_tree/2`,
+  `new_grant/5`, which drops the core `erx_fs_owner:grant/5` counted in), of a `close` as a grant ends
+  (`end_grant/2`) or of `forget` (`drain/2`) is not counted. Count them through one step-ending function,
+  with a case through `erx_fs:info/1`.
+* [Low] files, a refused pending root (`erx_fs.erl`, `admit/3`): the tree `init` started and the root
+  `root` walked stay held until the owner ends (on F2FS a node of the volume); forget the root on refusal.
 * [Medium] files, the lock table (`erlang/apps/erx_files/src/erx_fs_grant.erl`): `erx_fs_locks`, the tree's lock
   table and the keeper of blocking locks (design-files.md, "Locks", "Waiting requests"), does not exist yet (the grant
   serves no lock, `erx_fs_grant.erl:591`); when it is built, `erx_fs_grants` supervises it and its grants' supervisor

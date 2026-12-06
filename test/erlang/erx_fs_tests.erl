@@ -304,7 +304,7 @@ wait_held(Keeper, Count, Wait) ->
     end.
 
 %% A callback that crashes fails the record it serves, eio, and no other: the owner's
-%% core raises nothing, and serves its other grant on. The first grant's tree is gone,
+%% core raises nothing, counts the crash, and serves its other grant on. The first grant's tree is gone,
 %% so every callback of it crashes.
 a_crashing_callback_fails_only_its_record_test() ->
     {Tab, O0} = core_grant(1, erx_fs_owner:new(erx_fs_owner_test_tree, shell())),
@@ -313,8 +313,9 @@ a_crashing_callback_fails_only_its_record_test() ->
     {T1, T2} = {make_ref(), make_ref()},
     {E1, O2} = erx_fs_owner:local_record(self(), {getattr, T1, {grant, 1, [<<"top">>]}}, O1),
     ?assertEqual([{error, eio}], replies(E1, T1)),
-    {E2, _} = erx_fs_owner:local_record(self(), {getattr, T2, {grant, 2, [<<"top">>]}}, O2),
-    ?assertMatch([{ok, #{}}], replies(E2, T2)).
+    {E2, O3} = erx_fs_owner:local_record(self(), {getattr, T2, {grant, 2, [<<"top">>]}}, O2),
+    ?assertMatch([{ok, #{}}], replies(E2, T2)),
+    ?assertMatch(#{crashed := 1}, erx_fs_owner:info(O3)).
 
 %% A callback that raises an error or throws fails what it serves eio and is counted
 %% in the core's info, while one that exits raises out of the core, so the owner ends
