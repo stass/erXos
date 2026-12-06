@@ -19,11 +19,10 @@ Decisions every reader needs:
   the core's one lock
   ([design-file-requests.md](design-file-requests.md#trees)). A
   program's file call reaches it as a file record that the session's
-  file thread steps; the runtime's own Erlang reaches it as a local
-  provider of its domain, `prim_file` resolving the path and calling the
-  core through its NIF, as it reaches the release slice; a grant on the
-  tree is an `erx_fs` grant whose callback module, `erx_ramfs`, calls
-  the same core
+  file thread steps; the runtime's own Erlang reaches it
+  through `prim_file`'s NIF, whose call is a step of the same core; a
+  grant on the tree, for another domain, is a row of `erx_ramfs`, an
+  `erx_fs` owner process whose callbacks call the same core
   ([design-files.md](design-files.md#serving-the-erx_fs-behaviour)).
   Every step is atomic with respect to every other, by the lock
   ([Where `/tmp` runs](#where-tmp-runs)).
@@ -107,7 +106,7 @@ file call and the runtime's own Erlang pass on their way to the tree.
 | POSIX's calls | each implemented directly | each implemented directly | through 9P2000.L, which needs rules of erXos's servers and client: create-or-open in `lcreate`, truncation by an open fid's access, an append's offset in `write`'s reply; every server shares them |
 | A bug | can corrupt the runtime's memory; in the system domain that resets the machine | crashes the tree process; `/tmp` restarts empty | the same as (b); open files then answer `eio`, as for any server that dies |
 | Memory beyond the cap | the core's own pages, counted: a node and an entry are cut from pages and a file's chunk is one page; a page the domain cannot give answers `enospc` | ERTS's overhead per object and garbage awaiting collection, not bounded by a figure; an allocation failure ends the domain, as any ERTS allocation's does | the same as (b) |
-| New concepts in the system | the file core, which answers every file of a memory or a stored tree ([design-file-requests.md](design-file-requests.md#what-is-added-and-what-is-removed)), and a local provider kind for a tree of the core | `ERX_NS_RAM`, a `{ram, ...}` answer and its dispatch in `prim_file`, a module that mirrors the NIF's interface, a tree in the export | one `erx_fs` module; `ERX_NS_RAM` and the export's `/tmp` tree are deleted |
+| New concepts in the system | the file core, which every file call of a runtime passes ([design-file-requests.md](design-file-requests.md#what-is-added-and-what-is-removed)), and a local provider kind for a tree of the core | `ERX_NS_RAM`, a `{ram, ...}` answer and its dispatch in `prim_file`, a module that mirrors the NIF's interface, a tree in the export | one `erx_fs` module; `ERX_NS_RAM` and the export's `/tmp` tree are deleted |
 | What it needs first | nothing | `prim_file`'s dispatch of non-local answers | `erx_fs` and `erx_file_remote`, with fid owners, which every file server needs |
 
 (a) is chosen, on what a call costs. (c) has the smallest model of the
@@ -127,9 +126,9 @@ a file call through Erlang takes 80 to 218 times Linux's
 with its hosts and builds).
 
 The model does not grow with (a) as the table's rows weigh it, because
-the C is not `/tmp`'s own. The file core answers every file of a
-memory or a stored tree, for programs and for Erlang, so `/tmp` is the
-core's tree with nothing behind it, and adds a kind of tree and no
+the C is not `/tmp`'s own. The file core is the table every file
+call of a runtime passes, a program's and Erlang's, so `/tmp` is the
+tree the core holds itself, and adds a tree and no
 path ([design-file-requests.md](design-file-requests.md#trees)). What
 (c) gives is kept: the identity, version, open-file and mapping rules
 of [design-files.md](design-files.md) apply to the tree unchanged, a
@@ -468,8 +467,7 @@ bytes.
 In an image the runtime makes the tree in its file core at its start,
 with the cap that `erx_ns:tmp_limit/0` reads from the `tmp` field of
 the runtime's startup limits
-([design-runtime.md](design-runtime.md#starting-a-runtime)), and mounts
-it at `/tmp` with rights `rw` as a local provider of the domain.
+([design-runtime.md](design-runtime.md#starting-a-runtime)), and mounts it at `/tmp` with rights `rw` as a tree of the domain's own core.
 `erx_ramfs_sup`, a child of `kernel_safe_sup`, starts the tree's lock
 table, which raises the tree's lock generation as it starts
 ([design-file-requests.md](design-file-requests.md#record-locks)), and

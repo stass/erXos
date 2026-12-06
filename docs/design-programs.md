@@ -202,7 +202,7 @@ handed it, reached through the session.
 
 | Invariant | Why it holds | What would break it | How it is checked |
 | --- | --- | --- | --- |
-| **P1.** A program reaches only what its starter held and handed it | a program's table lives in its handler, which builds it from its starter's table alone: its namespace is entries on the providers of the starter's, rooted at or below them, with the starter's rights there or fewer, resolved at every request with no facet of the `windows` interface, which the system domain sets with each facet, its opens name open-file descriptions that the starter's opens name, its rights beyond files are a subset of the starter's, and its pipe ends are ends the session's pipe server made for it; the program holds no pid, no grant and no capability but those its session installed into its table; the one IPC gate it holds is its image's file gate, on which it can only call and whose message carries words and no item, so no capability reaches it at a rendezvous; every request it makes is served against that table, a file record by the session's file core or its handler ([design-file-requests.md](design-file-requests.md#security)) and every other request by its handler; it has no connection to any other domain, so nothing it sends reaches one ([The handler](#the-handler)) | a request field that a handler trusts to name authority; a capability installed into a program by anyone but its session; a program with a connection of its own | the narrowed-program tests; a program that names its handler's or another session's process in a request, which gains nothing; the pipe server's model ([design-pipes.md](design-pipes.md#invariants)) |
+| **P1.** A program reaches only what its starter held and handed it | a program's table lives in its handler, which builds it from its starter's table alone: its namespace is entries on the providers of the starter's, rooted at or below them, with the starter's rights there or fewer, resolved at every request with no facet of the `windows` interface, which the system domain sets with each facet, its opens name open-file descriptions that the starter's opens name, its rights beyond files are a subset of the starter's, and its pipe ends are ends the session's pipe server made for it; the program holds no pid, no grant and no capability but those its session installed into its table; the one IPC gate it holds is its image's file gate, on which it can only call and whose message carries words and no item, so no capability reaches it at a rendezvous; every request it makes is served against that table, a file record by the session's file core, which hands it on to no one but the file's owner ([design-file-requests.md](design-file-requests.md#security)), and every other request by its handler; it has no connection to any other domain, so nothing it sends reaches one ([The handler](#the-handler)) | a request field that a handler trusts to name authority; a capability installed into a program by anyone but its session; a program with a connection of its own | the narrowed-program tests; a program that names its handler's or another session's process in a request, which gains nothing; the pipe server's model ([design-pipes.md](design-pipes.md#invariants)) |
 | **P2.** A started command holds exactly the capabilities its starter handed it, and starting anything needs the right to start commands | a handler builds a child's table from its starter's table and the request alone: the child's namespace is the starter's, its rights beyond files the starter's, each descriptor an end or an open made for the child, and the right to start commands is the starter's own; the handler refuses every spawn of a starter without that right; an Erlang command started by a program runs in a command domain the system domain builds with the same table, its grants cloned from entries resolved through `erx_facets:program_table/1`, so it holds no facet of the `windows` interface, and the session's domain runs only commands with the session's own authority | a handler that adds a capability the request did not name; an Erlang command run in the session's domain for a program; a starter setting a right it lacks | a narrowed program's own spawn request, which fails with `EPERM`; `xargs ps` with and without the `inspect` right, which lists processes or fails with `no_facet`; a command domain whose capabilities are exactly the program's; a program whose table holds a display facet at `/mnt/w`, whose command domain finds nothing there |
 | **P3.** No process of the session waits on a program | the port driver's write into a program's lane never blocks: a frame that finds no room is **owed**, kept by the handler and written when the program frees room; the handler never waits on a request's work, keeping a request pending while it serves the next frame; and every other process of the session that answers a program, the pipe server and the terminal relay among them, hands its replies and reports to the program's handler ([The handler](#the-handler), [The channel](#the-channel)) | a blocking write into a lane; a handler that waits for a filler, a mapper or the pipe server before taking its program's next request; a session process that writes a program's lane itself | the test of a program that stops draining its channel while its children end and a pipe gains a writer, while the relay, the shell and the program's siblings stay responsive; a spawn whose executable's file object is slow to fill while the starter's `SIGINT` still arrives |
 | **P4.** A program hands no pipe end on: what another program receives is an end the session made for it | every end is made and installed by the session's pipe server, for one holder, and no copy it installs carries `DUP` or `GIVE`; a spawn, a fork and a passed descriptor name the end, and the pipe server makes an end of the same kind for the receiver ([design-pipes.md](design-pipes.md#invariants), PI1) | a copy of a lane or a doorbell with `DUP` or `GIVE`; a path that installs the starter's own end into another program | PI1's tests; domain tests that a spawn, a fork and a passed descriptor each leave the starter's end in its table and give the receiver an end of its own, and that a refused spawn leaves every pipe with the ends it had |
@@ -907,9 +907,9 @@ request the handler either refuses or answers from the session's policy.
 ### The program protocol
 
 The file operations of the protocol are sent as file records and not as
-frames: the profile declares them once, marks what each touches, and
-the generator emits the records' layouts, their decoder and the
-request term a handler takes for a record asked of it
+frames: `abi/protocols/file.txt` declares them once, marks what each
+touches, and the generator emits the records' layouts and their
+decoders, in C and in Erlang
 ([design-file-requests.md](design-file-requests.md#the-file-record)).
 What this section says of a file operation's fields, bounds and replies
 holds for its record.
@@ -1061,14 +1061,13 @@ scope, so a probe never tells a program more than a `kill` would.
 A file call reaches the session as a **file record**: fixed binary
 layouts for the request and its reply, sent by one kernel IPC call
 through the image's **file gate** to the session's file thread, whose
-file core answers it from memory when the file is of a tree the core
-holds, as `/tmp` is, and otherwise asks it of the handler, which serves
-it as this document describes
+file core answers it for a tree the core holds, as `/tmp` is, and
+otherwise hands it to the file's owner and takes one reply
 ([design-file-requests.md](design-file-requests.md#the-construction)).
-An open of such a file names an open-file description that is a record
-of the core; a description of a terminal, a socket or a file the core
-does not hold is a process of the session. `erx_file_description` owns
-which home a description has, so nothing below depends on it.
+An open names an open-file description that is a row of the core,
+whatever tree its file is of. The handler holds no file state: it
+carries a record to an owner in another domain, and its reply back,
+without reading either.
 
 `liberx` keeps one table per program of at most 1,024 slots. A slot holds
 a reference to an **object** and the descriptor flag `FD_CLOEXEC`, so
@@ -1103,9 +1102,9 @@ other references sends a `close` record, since POSIX ends a process's
 locks on a file at
 every close of a descriptor of it. `liberx` keeps no record of the locks
 its program took: the session's file core answers the `close` at once for
-a process that never asked for a lock, and gives it to the handler for
-one that did, which then releases the
-program's locks on the file, as it does at the open's `clunk`
+a process that never asked for a lock, and for one that did sends the
+file's owner, with the close, an unlock of the whole file for the
+program, as at the open's own close
 ([design-file-requests.md](design-file-requests.md#record-locks),
 [design-files.md](design-files.md#locks)).
 Each `null` of the startup message is an open of its own, which its dups
@@ -4349,9 +4348,9 @@ through the handler, the description and the grant.
 [design-file-requests.md](design-file-requests.md) says where each
 call's time goes, the least it could cost, a target for each call and
 the construction that reaches it: a file record through the image's
-file gate, answered by the session's file core. For a file another
-domain serves, the handler's hop stands until that document's open
-decisions are taken, the price of
+file gate to the session's file core, which answers it or hands it to
+the file's owner. A file another domain owns costs a second crossing,
+the price of
 keeping every server away from a program ([Alternatives
 considered](#alternatives-considered), "Programs that speak to file
 servers"), which experiment E-P2 below weighs for file-heavy programs.
@@ -4433,7 +4432,7 @@ count and size; and, with the rows of
 [design-file-requests.md](design-file-requests.md#what-each-call-costs),
 what a file of another domain's server costs through the session, a
 change behind `liberx` that no program would see, which that
-document designs and leaves as its open decisions.
+document designs, with the measurement each further step waits for.
 
 The first tier is an estimated 10,000 to 15,000 lines of C in `liberx` and
 the musl seam, sized from its parts: the descriptor table and its objects,
@@ -4486,10 +4485,9 @@ a compromised program could speak to any server it held a grant on, and
 a passed grant would have to move between domains. The handler relays
 small terms at the cost of one channel round trip, which E-P2 measures;
 the alternative that keeps the program without pids, a way from the
-program to a file server of its own session's domain, is designed in
-[design-file-requests.md](design-file-requests.md) and stays open
-behind the handler until its decisions are taken
-([Performance](#performance)).
+program to a file server of its own session's domain, is the session's file core of
+[design-file-requests.md](design-file-requests.md), which the program
+calls through its image's file gate ([Performance](#performance)).
 
 **Servers that copy into a program's memory.** Each file server would
 reach a program's data area, or a buffer per open, and copy the bytes in

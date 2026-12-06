@@ -17,10 +17,9 @@
 > export serving the session's local files; shared mappings of files;
 > a `sysctl(3)` reader for programs; an app's own tree at
 > `/svc/NAME`; a request that names its file by names and makes no fid;
-> and a program's file request as a record that a file core answers
-> from memory: in its session for `/tmp`, with `/tmp`'s tree and the
-> path resolver in C, and, as open decisions, at a file's server for
-> a tree another domain stores.
+> and the path of a file request as one record from its caller's file
+> core to its tree's one owner, with `/tmp`'s tree and the path resolver
+> in C in that core.
 
 **Background needed.** [Chapter 1](01-operating-systems.md) for
 files, paths, descriptors and mounting (section 1.6);
@@ -470,11 +469,11 @@ a read or a write move through the program's **data area**, memory the
 session made and mapped into the program, rather than in messages on
 the channel. What such a request costs is in
 [design-file-requests.md](../design-file-requests.md), with the
-design that replaces this path: the request is a fixed record sent by
-one kernel call, and a core in C answers it from memory, in the
-session for the files the session holds and, in that design's open
-decisions, at the server of a stored file, in front of the Erlang
-file system that owns the medium. The resolver of this chapter is one
+design that replaces this path: every file request is one fixed
+record, a program's is sent by one kernel call to a file core in its
+session, and that core answers it for the trees it holds or hands it
+to the tree's one owner, an Erlang process whose grants and opens are
+rows of its own state, with no process and no exchange between. The resolver of this chapter is one
 C function in that design, which Erlang calls too, with the Erlang
 module as its test oracle.
 

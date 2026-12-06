@@ -9,14 +9,15 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   Raspberry Pi 4 a program's small file calls on `/tmp` take 82 to 218 times Linux's on the same board and its
   64 KiB calls 10 to 19 times, and under HVF a call on `/data` costs 2.5 to 16 times the same call on `/tmp`
   ([the measurements](design-file-requests.md#the-measurements), with their hosts and builds). Not built, in
-  the design's order of work: package 0, the `/data` rows on the board and Linux on F2FS on the same card;
-  package 1, which waits for no decision (a request by names in the file protocol, and `st_blksize` with
-  stdio's buffer); packages 3 to 5, on decisions taken (the file record, the file gate on Fiasco and the
-  reply cell; the file core with `/tmp`'s tree; the resolver in C), with the mechanism sections of
-  [design-tmp.md](design-tmp.md), [design-programs.md](design-programs.md) and
-  [design-files.md](design-files.md) rewritten onto the core as each lands; and packages 2 and 6 to 8 (file
-  data kept in F2FS's block cache; record lanes and a file core at the storage domain; its pages, names and
-  attributes), which wait for the design's open decisions.
+  the design's order of work: package 0, the measurements (the lean Erlang path, F2FS's step with every block
+  in memory, the `/data` rows on the board and Linux on F2FS on the same card); the request by names of
+  package 1; package 2, F2FS's data share; package 3, the record and one owner process for each tree, in
+  Erlang; package 4, the session's file core in C with the file gate on Fiasco; and packages 5 and 6, which
+  wait for the measurements the design names. Not written: the sections of
+  [design-files.md](design-files.md) (the file protocol inside the machine, fid owners, serving, both
+  clients), [design-programs.md](design-programs.md) (the handler's file steps, descriptors and files) and
+  [design-tmp.md](design-tmp.md) (the grant that holds the tree) that the design's table of changes names,
+  each rewritten onto the design once its open decisions are taken.
 * [High] programs, an executable file as a program's image
   ([design-programs.md](design-programs.md#what-a-program-can-start), "File objects"; plan 1b-D,
   "`erx_exec` with `rx` grants"): not built past the resolve. `erx_program:start/1` takes only a program of
@@ -109,6 +110,17 @@ handle table's counts"): a session short of entries is refused a copy with `elim
 
 ## Bugs by subsystem
 
+* [Medium] programs, a session's `/tmp` holds 2 MiB (`config/manifest/development.txt`, `runtime_limits session`,
+  `tmp 2097152`): the figure came with the first session template, no design states a reason for it, and it is
+  under the specification's default of an eighth of `memory`, 4.5 MiB of a session's 36 MiB
+  ([design-tmp.md](design-tmp.md)). A 1 MiB file and its copy do not fit, so the programs suite's `stdio` case
+  copies 768 KiB (history `bench-investigations/2026-12-05-blksize/`), and a `sort`, an unpacked archive or an
+  editor's swap file fills it. `/tmp` is charged to the half of a session's budget its services keep, so a cap
+  of 32 MiB, design-tmp.md's default, needs 64 MiB more of the session's `memory`, as the `posix` image's build
+  grows root's session for its 64 MiB ([design-bench.md](design-bench.md#how-erxos-runs-the-program)). Fix:
+  root's and a user's session take `tmp` 32 MiB with their memory grown to hold it, the templates that need no
+  such `/tmp`, `ntpd`'s and `bleuart`'s, take a limits record of their own, and the programs suite's image sets
+  the cap its cases need.
 * [Low] shell, the shell's own diagnostics (`erx_shell_eval.erl` `warn/2`, `erx_shell_runner.erl`
   `diagnose/2` and `job_builtin/3`): each escapes its line where it writes it, so the escape holds by
   each caller, not by construction as a command's does through `erx_cmd:diagnostic/2`. The

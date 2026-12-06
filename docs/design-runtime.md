@@ -2480,9 +2480,10 @@ driver, `erx_program`, is the runtime's side and makes every kernel call
 about a program. With an image's channel it makes the image's entry in
 the runtime's file core and the image's file gate, bound to the file
 thread, and it ends both at the image's exit record; a file record the
-core asks of Erlang reaches the port's handler through the port's input
-task, and the handler's reply to it goes through the driver to the
-record's reply cell
+core hands to an owner leaves through the port's input task, to the
+owner's process in the runtime or to the handler to send to another
+domain, and its reply returns through the driver to the record's reply
+cell
 ([design-file-requests.md](design-file-requests.md#waiting)).
 
 **Starting.** `erx_program:start(Spec)` opens a port on the driver; the

@@ -2993,7 +2993,8 @@ Each requirement follows from that:
   leaves by its age. The reason is measured: without the share an
   ordinary repeated `read` reaches the medium each time, 45.6 us of a
   4 KiB read's 138 under HVF on a virtio disk (the history repository's
-  `bench-investigations/2026-12-05-data-legs`),
+  `bench-investigations/2026-12-05-data-legs`,
+  [design-file-requests.md](design-file-requests.md#what-a-server-keeps)),
   and a write that covers a data block in part reads its old bytes from
   the medium. What the share costs is a second copy of each page a
   client maps shared, the double caching that NetBSD's UBC was built to

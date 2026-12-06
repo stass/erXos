@@ -581,7 +581,9 @@ The cache keeps F2FS's file data too, within a share of its own
 beside the metadata's, so a block that was read is not read again
 until that share needs the room, and a stream of data never pushes out
 a directory. Without it every read call was a device read, a third of
-a 4 KiB read's time on a virtual disk. A page a program maps shared is
+a 4 KiB read's time on a virtual disk
+([design-file-requests.md](../design-file-requests.md#what-a-server-keeps)).
+A page a program maps shared is
 then held twice, in the session's object and in the server's cache,
 until a mapping can be of the file's own pages: the session's file
 objects keep code and shared mappings

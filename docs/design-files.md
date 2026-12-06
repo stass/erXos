@@ -48,9 +48,19 @@ section linked:
   starter's, so a program cannot be a confused deputy and a server never
   sees a program (F9, [Narrowing for a
   program](#narrowing-for-a-program)). Its file call is one fixed record
-  through its image's file gate, which the session's file core answers
-  from memory or asks of the program's handler
-  ([design-file-requests.md](design-file-requests.md)).
+  through its image's file gate to the session's file core, which
+  answers it for a tree the core holds, as `/tmp` is, or hands it to the
+  file's owner ([design-file-requests.md](design-file-requests.md)).
+* **The path of a request is
+  [design-file-requests.md](design-file-requests.md)'s.** It designs one
+  fixed record for every file request inside the machine, one owner
+  process for each tree with its grants and its clients' opens as rows,
+  and 9P2000.L at the machine's edges only. A program's record, the
+  file core, the one resolver and the block cache's data share are
+  decided there. Its replacement of the term exchange, of a grant's
+  process and of a fid's owner, as this document describes them, is its
+  [open decision](design-file-requests.md#open-decisions), and until
+  that is taken those sections stand as written.
 * **Resolution is physical, as FreeBSD's `namei`**, done by the client
   over its own record of where it stands, so a server receives only plain
   names and never follows a link ([Resolving a path](#resolving-a-path)).
@@ -1079,10 +1089,10 @@ program's locks on a file, keyed by its `ProcId`, also end at every close
 by the program of a descriptor of that file, whichever description the
 descriptor named, as POSIX says: `liberx` sends each close,
 a `dup`'s included ([Native clients](#native-clients-liberxs-file-client)),
-every close of a process that has asked for a lock reaches its handler
-([design-file-requests.md](design-file-requests.md#record-locks)),
-and the handler sends an unlock of the whole file for that `ProcId` when
-the program holds a lock on the file. A tree a session's own file core
+and for a process that has asked for a lock the session's file core
+sends the file's owner, with the close, an unlock of the whole file for
+that `ProcId`
+([design-file-requests.md](design-file-requests.md#record-locks)). A tree a session's own file core
 holds carries the rule on a table's end for its programs' opens, which
 pass no grant: every open made under a lock table that has ended answers
 `EIO`. They end too when the program ends,
@@ -1348,8 +1358,9 @@ section states, that takes a table, a working directory, a path and
 where it stands and returns the next action
 ([design-file-requests.md](design-file-requests.md#one-resolver)). A
 program's file call is resolved in the session's file core, in the step
-that answers it, and the runtime's Erlang calls the same function
-through `prim_file`'s NIF and performs each action it returns. A
+that takes it, and the runtime's Erlang reaches the same step through
+`prim_file`'s NIF. The step performs an action on a tree the core holds
+and makes an action on an owner's tree the place its record names. A
 namespace table is a value the core holds, replaced whole at a mount, a
 bind or an unmount, and a program's narrowed table is another, set by
 its handler. `erx_path`, described next, states the contract in Erlang:
@@ -2165,10 +2176,7 @@ the starter's:
 A program's table is a value: each of the program's paths resolves over
 it as `prim_file` resolves a domain's over the domain's table, in the
 step of the session's file core that takes the call
-([design-file-requests.md](design-file-requests.md#one-resolver)) and,
-for a record the core asks of Erlang, in the
-process that acts on the path, an open-file description's or a path
-call's ([design-programs.md](design-programs.md#the-handler)), walking
+([design-file-requests.md](design-file-requests.md#one-resolver)), walking
 from the grant's root through the entry's `root` with the names the
 resolver produced, and no entry holds a fid. So a fork
 copies it, nothing clunks it, and a `root` that a rename takes away
@@ -3766,13 +3774,12 @@ the session, and its paths resolve by the same resolver: a program's
 A native program's musl calls `liberx` for every file function, and
 `liberx` turns each into a request to its session: one fixed record, sent
 by a kernel IPC call through the image's file gate to the session's file
-thread, whose file core answers it from memory when the file is of a tree
-the session's core holds, as `/tmp` is, and otherwise asks it of the
-program's handler
+thread, whose file core resolves its path, holds its open and answers it
+for a tree the core holds, as `/tmp` is, or hands the record to the
+file's owner
 ([design-file-requests.md](design-file-requests.md#the-construction)).
-What this section says the handler does for a request is what it does
-for a record asked of it, and what it says of the request's meaning, its
-bounds and its POSIX behaviour holds whoever answers. `liberx` keeps the
+What this section says of a request's meaning, its bounds and its POSIX
+behaviour holds for its record. `liberx` keeps the
 program's table of at most 1,024 descriptors, in which a file is one kind
 of object beside pipe ends and sockets, and descriptors 0, 1 and 2 are the
 standard streams
