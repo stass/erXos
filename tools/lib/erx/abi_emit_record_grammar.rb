@@ -114,10 +114,14 @@ module Erx
       def tags
         <<~ERLANG.chomp
           %% A tag {Pool, Entry, Generation} on Pool: an entry below file_records and a u32
-          %% generation (docs/design-file-requests.md#waiting).
+          %% generation (docs/design-file-requests.md#waiting); or a reference, the tag a
+          %% caller of the owner's own domain makes, which takes no entry. Only an owner
+          %% knows which route a record came by, so it refuses the tag of the other route.
           is_tag(Pool, {Pool, Entry, Generation}) ->
               is_integer(Entry) andalso Entry >= 0 andalso Entry < #{literal(@protocol.fetch(:records_limit))}
                   andalso is_u32(Generation);
+          is_tag(_, Tag) when is_reference(Tag) ->
+              true;
           is_tag(_, _) ->
               false.
         ERLANG

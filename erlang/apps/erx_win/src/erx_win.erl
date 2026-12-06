@@ -51,7 +51,7 @@ clips the buffer to the window; keeping it inside the range it names is
 the caller's. Of a window with no buffer, `image/1`, `lease/2` and
 `present/2` answer `{error, none}`, and `resized/1` answers `none` for the image.
 
-Every request to the display passes `erx_file_remote:exchange/2`, whose
+Every request to the display passes this module's `exchange/2`, whose
 grant's funnel holds it to the file protocol's grammar and which holds each
 reply to its request, and
 every answer read back passes a reader of `erx_win_core`, so a display's
@@ -227,7 +227,11 @@ write_at(#{tree := Tree, fids := Fids}, File, Offset, Bytes) when ?RELAYED(File)
     one(Tree, {write, map_get(File, Fids), Offset, Bytes}).
 
 -doc "A read `send_read/4` or a flush `send_flush/2` sent, not yet answered.".
--opaque request() :: erx_file_remote:request_id().
+%% A request sent and not yet answered: the alias its reply comes to, the request the
+%% grammar holds that reply to, and a monitor of the display's process, which the
+%% requests of one exchange share.
+-record(request_id, {alias :: reference(), request :: tuple(), monitor :: reference()}).
+-opaque request() :: #request_id{}.
 
 -doc """
 Sends a read of `Count` bytes at `Offset` of the window's `kbd` or `mouse`
@@ -239,7 +243,7 @@ refuses is sent nowhere and answers `{error, einval}`.
 -spec send_read(window(), kbd | mouse, non_neg_integer(), non_neg_integer()) ->
           {ok, request()} | {error, atom()}.
 send_read(#{tree := Tree, fids := Fids}, File, Offset, Count) when File =:= kbd; File =:= mouse ->
-    erx_file_remote:send(Tree, {read, map_get(File, Fids), Offset, Count}).
+    send(Tree, {read, map_get(File, Fids), Offset, Count}).
 
 -doc """
 `{reply, Answer}` when `Message`, a message the caller received, answers
@@ -248,8 +252,16 @@ file protocol, or `{error, eio}` once the display's grant has ended with
 no reply. `no_reply` for any other message. An answered id is spent.
 """.
 -spec reply(term(), request()) -> {reply, ok | {ok, binary()} | {error, atom()}} | no_reply.
-reply(Message, Id) ->
-    erx_file_remote:take(Message, Id).
+reply(Message, #request_id{monitor = Monitor} = Id) ->
+    case classified(Message, Id) of
+        {reply, Reply} ->
+            erlang:demonitor(Monitor, [flush]),
+            {reply, settled(Id, Reply)};
+        down ->
+            {reply, ended(Id)};
+        no_reply ->
+            no_reply
+    end.
 
 -doc """
 Sends the display a flush of the read `Id` names, and answers the flush's
@@ -257,8 +269,8 @@ own id, whose answer `reply/2` takes: `ok`, after the display has
 answered the read.
 """.
 -spec send_flush(window(), request()) -> {ok, request()} | {error, atom()}.
-send_flush(#{tree := Tree}, Id) ->
-    erx_file_remote:send_flush(Tree, Id).
+send_flush(#{tree := Tree}, #request_id{alias = Alias}) ->
+    send(Tree, {flush, Alias}).
 
 -doc """
 The display's clipboard opened on a fid of its own: the grant's tree and the
@@ -451,7 +463,7 @@ open_mode(_File) -> ?ERX_P9_O_RDWR.
 open_files(Tree, Dir, Fids) ->
     Requests = lists:append([[{walk, Dir, maps:get(File, Fids), [atom_to_binary(File)]},
                               {lopen, maps:get(File, Fids), Flags}] || {File, Flags} <- files()]),
-    Replies = erx_file_remote:exchange(Tree, Requests),
+    Replies = exchange(Tree, Requests),
     Walks = [walked(Reply, 1) || {Reply, {walk, _, _, _}} <- lists:zip(Replies, Requests)],
     case [Error || {error, _} = Error <- Walks ++ Replies] of
         [] -> ok;
@@ -470,7 +482,7 @@ sized({ok, _} = Bytes) -> Bytes;
 sized({error, einval}) -> {error, eio}.
 
 clunk(Tree, Fids) ->
-    _ = erx_file_remote:exchange(Tree, [{clunk, Fid} || Fid <- Fids]),
+    _ = exchange(Tree, [{clunk, Fid} || Fid <- Fids]),
     ok.
 
 fid() ->
@@ -498,5 +510,153 @@ write(#{tree := Tree, fids := Fids}, File, Data) ->
     end.
 
 one(Tree, Request) ->
-    [Reply] = erx_file_remote:exchange(Tree, [Request]),
+    [Reply] = exchange(Tree, [Request]),
     Reply.
+
+
+%% The exchange with the display ------------------------------------------------
+
+%% A reply at a request's alias: bare from a display of this domain, or in one envelope
+%% from a display of another, whatever its domain. Every take matches these two, and the
+%% display's end at the request's monitor.
+-define(DOWN(Monitor), {'DOWN', Monitor, process, _, _}).
+-define(BARE(Alias, Reply), {erx_9p, Alias, Reply}).
+-define(ENVELOPED(Alias, Reply), {erx_origin, _, {erx_9p, Alias, Reply}}).
+
+%% Every request the window sends passes here or send/2. A walk that names ".", ".." or
+%% an empty name sends nothing and answers einval: the window's name is the caller's,
+%% and only a resolver acts on those (design-files.md, Resolving a path). Nothing else
+%% of the protocol is checked here: the grant's funnel decodes every request against
+%% the grammar and refuses a malformed one einval (design-files.md, Erlang clients).
+%% One limit of the transport, not of the grammar, is: a request whose message passes
+%% the frame bound answers einval (posted/2). If one is refused, nothing is sent; else
+%% each request goes to an alias of its own, all at once, and the replies are answered
+%% in order.
+-spec exchange({pid(), binary(), rw}, [tuple()]) -> [term()].
+exchange({Pid, _, rw}, Requests) ->
+    case lists:any(fun dot_walk/1, Requests) of
+        false -> sent(Pid, Requests);
+        true -> [{error, einval} || _ <- Requests]
+    end.
+
+%% The send half of the exchange for one request, refused as exchange/2 refuses it: the
+%% request's id, whose answer reply/2 finds among the messages the caller receives.
+-spec send({pid(), binary(), rw}, tuple()) -> {ok, request()} | {error, einval}.
+send({Pid, _, rw}, Request) ->
+    case dot_walk(Request) of
+        false ->
+            Monitor = erlang:monitor(process, Pid),
+            case posted(Pid, [addressed(Monitor, Request)]) of
+                {ok, [Id]} ->
+                    {ok, Id};
+                {error, einval} ->
+                    erlang:demonitor(Monitor, [flush]),
+                    {error, einval}
+            end;
+        true ->
+            {error, einval}
+    end.
+
+%% Whether Request is a walk naming ".", ".." or an empty name. It never raises,
+%% whatever term a caller hands the exchange.
+dot_walk({walk, _, _, Names}) -> dot_names(Names);
+dot_walk(_) -> false.
+
+dot_names([Name | _]) when Name =:= <<>>; Name =:= <<".">>; Name =:= <<"..">> -> true;
+dot_names([_ | Names]) -> dot_names(Names);
+dot_names(_) -> false.
+
+%% Each reply is held to its request by the grammar; any other term is eio. Once the
+%% display's process has ended, a request whose reply has not arrived answers eio. The
+%% requests share one monitor of the display, so a remote display is monitored once for
+%% them.
+sent(Pid, Requests) ->
+    Monitor = erlang:monitor(process, Pid),
+    Answers = case posted(Pid, [addressed(Monitor, Request) || Request <- Requests]) of
+                  {ok, Ids} -> collect(Ids, live);
+                  {error, einval} -> [{error, einval} || _ <- Requests]
+              end,
+    erlang:demonitor(Monitor, [flush]),
+    Answers.
+
+%% Request at an alias of its own: its id, and the message the display receives.
+addressed(Monitor, Request) ->
+    Alias = erlang:alias(),
+    {#request_id{alias = Alias, request = Request, monitor = Monitor},
+     {erx_9p, Alias, self(), Request}}.
+
+%% Sends each addressed message, or none when one passes the frame bound, a limit of
+%% the transport rather than a check of the grammar. A display of another domain is
+%% reached through frames whose payload is the message in external term format, and
+%% the receiving domain drops a payload past its max_frame without a reply
+%% (design-domains.md, Payload size); every domain that serves or holds a files grant
+%% takes at least files_max_frame_min (property 16 of design-system.md), so a message
+%% within it, as external_size/1 measures its encoding, passes any grant's max_frame;
+%% the receiver's other limits (max_message_heap, funnel_depth, the facet's
+%% max_request) are not checked here. A display of this domain, reached without a
+%% frame, has the same bound, so the answer does not depend on where it is served. A
+%% request past the bound answers einval here, before anything is sent, instead of
+%% leaving its caller waiting for a reply that never comes.
+posted(Pid, Addressed) ->
+    case lists:any(fun({_, Message}) -> erlang:external_size(Message) > ?ERX_FILES_MAX_FRAME_MIN end,
+                   Addressed) of
+        false ->
+            {ok, [begin erlang:send(Pid, Message), Id end || {Id, Message} <- Addressed]};
+        true ->
+            [erlang:unalias(Alias) || {#request_id{alias = Alias}, _} <- Addressed],
+            {error, einval}
+    end.
+
+%% Liveness is live until the display's monitor fires, and gone after, when each request
+%% left answers with what arrived before the end.
+collect([], _) ->
+    [];
+collect([Id | Ids], live) ->
+    case arrived(Id) of
+        {reply, Reply} -> [settled(Id, Reply) | collect(Ids, live)];
+        down -> [ended(Id) | collect(Ids, gone)]
+    end;
+collect([Id | Ids], gone) ->
+    [ended(Id) | collect(Ids, gone)].
+
+%% Waits for what answers Id: {reply, Reply} at its alias, or down at its display's end.
+%% Each alias stays active until its reply's shape arrives, so a message of another
+%% shape sent to it cannot end it before the reply; the alias ends when the reply is
+%% taken or the display is gone. A message of another shape at a live alias is not taken
+%% here and stays in the caller's mailbox (a security residual in TODO.md).
+arrived(#request_id{alias = Alias, monitor = Monitor}) ->
+    receive
+        ?BARE(Alias, Reply) -> {reply, Reply};
+        ?ENVELOPED(Alias, Reply) -> {reply, Reply};
+        ?DOWN(Monitor) -> down
+    end.
+
+%% What a message the caller already received is to Id, as arrived/1 tells it, or
+%% no_reply when it is neither.
+classified(Message, #request_id{alias = Alias, monitor = Monitor}) ->
+    case Message of
+        ?BARE(Alias, Reply) -> {reply, Reply};
+        ?ENVELOPED(Alias, Reply) -> {reply, Reply};
+        ?DOWN(Monitor) -> down;
+        _ -> no_reply
+    end.
+
+%% Id's reply, held to its request; the alias takes nothing more.
+settled(#request_id{alias = Alias, request = Request}, Reply) ->
+    erlang:unalias(Alias),
+    decoded(Request, Reply).
+
+%% Once Id's display has ended, the reply that arrived before its end, else eio.
+ended(#request_id{alias = Alias, request = Request}) ->
+    erlang:unalias(Alias),
+    receive
+        ?BARE(Alias, Reply) -> decoded(Request, Reply);
+        ?ENVELOPED(Alias, Reply) -> decoded(Request, Reply)
+    after 0 -> {error, eio}
+    end.
+
+decoded(Request, Reply) ->
+    case erx_9p_grammar:decode_reply(Request, Reply) of
+        {ok, Valid} -> Valid;
+        {error, eio} -> {error, eio}
+    end.

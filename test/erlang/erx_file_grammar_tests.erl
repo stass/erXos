@@ -92,6 +92,9 @@ tag_test() ->
     ?assertNot(ok(Read({work, 0, 16#100000000}))),
     ?assertNot(ok(Read({other, 0, 0}))),
     ?assertNot(ok(Read({work, 0}))),
+    %% A caller of the owner's own domain tags its record with a reference of its own.
+    ?assert(ok(Read(make_ref()))),
+    ?assertNot(ok(Read(self()))),
     %% Only a lock that asks to wait takes a wait entry, and it may take a work one.
     ?assertNot(ok(Read(?WAIT))),
     ?assertNot(ok({lock, ?WAIT, 9, wrlck, 0, 0, 1, false})),

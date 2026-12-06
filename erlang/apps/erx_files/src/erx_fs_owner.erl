@@ -37,7 +37,16 @@ order, and the next state. The shell performs them:
   send it the request (erx_fs_waits.hrl) and hand the alias back with
   `waiting/4` before the next step; its answer comes through `answered/3`,
   its end through `keeper_down/2`;
-* `{flush, Keeper, Alias}`: send `Keeper` the flush of the request it holds.
+* `{flush, Keeper, Alias}`: send `Keeper` the flush of the request it holds;
+* `{monitor, Caller}` and `{demonitor, Caller}`: watch a caller of the
+  owner's own domain while it holds opens, and hand its end to
+  `caller_down/2`.
+
+A record from another domain comes through `record/4`, tagged with an entry
+of its sender's pools; a record from the owner's own domain comes bare,
+through `local_record/3`, tagged with a reference its caller made, and takes
+no row (docs/design-file-requests.md#crossings). The shell tells the two
+apart by the `erx_origin` envelope alone, and each refuses the other's tag.
 
 A record passes, in order: the grammar's decoder (`erx_file_grammar`), its
 pool entry, the lookup of its grant or open in its domain's rows, the
@@ -70,7 +79,8 @@ is. A `remove` from an open with no access checks first that the name it was
 walked by still names its node (`still_named/4`).
 """.
 
--export([new/1, grant/5, revoke/2, domain_down/2, record/4, waiting/4, answered/3,
+-export([new/1, grant/5, revoke/2, domain_down/2, record/4, local_record/3, caller_down/2,
+         waiting/4, answered/3,
          keeper_down/2, sent/3, lane_ready/2, lost/1, info/1, opens_max/0]).
 
 -export_type([owner/0, effect/0, domain/0]).
@@ -90,8 +100,10 @@ walked by still names its node (`still_named/4`).
 -type domain() :: own | pos_integer().
 -type grant_no() :: pos_integer().
 -type open_no() :: 0..16#ffffffff.
--type tag() :: {work | wait, non_neg_integer(), non_neg_integer()}.
--type key() :: {work | wait, non_neg_integer()}.
+-type tag() :: {work | wait, non_neg_integer(), non_neg_integer()} | reference().
+-type key() :: {work | wait, non_neg_integer()} | reference().
+%% Whose opens and rows: another domain's, or one caller's of the owner's own.
+-type holder() :: domain() | {own, pid()}.
 -type at() :: {Node :: term(), erx_fs:qid(), entry()}.
 %% The entry a node was walked by, its directory and its name there, or none
 %% for a grant's root or a node reached by no name of this open's walk.
@@ -134,8 +146,8 @@ walked by still names its node (`still_named/4`).
 
 -record(owner, {module :: module(),
                 grants = #{} :: #{grant_no() => #grant{}},
-                domains = #{} :: #{domain() => #domain{}},
-                waits = #{} :: #{reference() => {domain(), key()}},
+                domains = #{} :: #{holder() => #domain{}},
+                waits = #{} :: #{reference() => {holder(), key()}},
                 refused = 0 :: non_neg_integer(),
                 lost = 0 :: non_neg_integer()}).
 
@@ -150,7 +162,8 @@ walked by still names its node (`still_named/4`).
 -opaque owner() :: #owner{}.
 -type effect() :: {send, domain(), [{pid(), tag(), term()}]}
                 | {send_once, pid(), term(), term()}
-                | {wait, domain(), tag(), pid(), term()}
+                | {wait, holder(), tag(), pid(), term()}
+                | {monitor, pid()} | {demonitor, pid()}
                 | {flush, pid(), reference()}.
 
 -spec new(module()) -> owner().
@@ -196,16 +209,27 @@ effective_rights(_, Rights) ->
 -spec revoke(grant_no(), owner()) -> {[effect()], owner()}.
 revoke(No, #owner{grants = Grants} = Owner) ->
     case Grants of
+        #{No := #grant{domain = own}} ->
+            {Watch, Owner1} = end_grant_watched(No, Owner),
+            Holders = [H || H := _ <- Owner1#owner.domains, holder_domain(H) =:= own],
+            lists:foldl(fun(Holder, {Effects, O}) ->
+                                {More, O1} = answer_kept(Holder, No, O),
+                                {Effects ++ More, O1}
+                        end, {Watch, Owner1}, Holders);
         #{No := #grant{domain = Domain}} ->
-            Owner1 = end_grant(No, Owner),
-            {Ended, Owner2} = end_kept(Domain, fun(#kept{grant = G}) -> G =:= No end, Owner1),
-            Answered = lists:foldl(fun({Key, _}, O) -> answer(Domain, Key, {error, eio}, O) end,
-                                   Owner2, Ended),
-            {Sends, Owner3} = send_out(Domain, Answered),
-            {keeper_flushes(Ended) ++ Sends, Owner3};
+            answer_kept(Domain, No, end_grant(No, Owner));
         #{} ->
             {[], Owner}
     end.
+
+%% The records of Holder a keeper holds for grant No: each answered eio.
+answer_kept(Holder, No, Owner) ->
+    {Ended, Owner1} = end_kept(Holder, fun(#kept{grant = G}) -> G =:= No end, Owner),
+    {Sends, Owner2} = lists:foldl(fun({Key, _}, {Effects, O}) ->
+                                          {More, O1} = settled(Holder, Key, {error, eio}, O),
+                                          {Effects ++ More, O1}
+                                  end, {[], Owner1}, Ended),
+    {keeper_flushes(Ended) ++ Sends, Owner2}.
 
 %% A client domain's end, which the shell learns from monitor_node/2: its
 %% grants, its opens and its records end, and no reply is sent.
@@ -216,10 +240,14 @@ domain_down(Domain, #owner{grants = Grants} = Owner) ->
     {Ended, Owner2} = end_kept(Domain, fun(_) -> true end, Owner1),
     {keeper_flushes(Ended), Owner2#owner{domains = maps:remove(Domain, Owner2#owner.domains)}}.
 
-%% One record from Domain, whose replies go to From.
--spec record(domain(), pid(), term(), owner()) -> {[effect()], owner()}.
+%% One record from another domain, Domain, whose replies go to From. Its tag
+%% names an entry of the sender's pools; a reference, the own domain's tag,
+%% is refused.
+-spec record(pos_integer(), pid(), term(), owner()) -> {[effect()], owner()}.
 record(Domain, From, Term, #owner{refused = Refused} = Owner) ->
     case erx_file_grammar:decode(Term) of
+        {ok, Record} when is_reference(element(2, Record)) ->
+            {[{send_once, From, element(2, Record), {error, einval}}], Owner#owner{refused = Refused + 1}};
         {error, einval} ->
             {[{send_once, From, tag_of(Term), {error, einval}}], Owner#owner{refused = Refused + 1}};
         {ok, {cancel, _}} ->
@@ -237,8 +265,41 @@ record(Domain, From, Term, #owner{refused = Refused} = Owner) ->
             end
     end.
 
+%% One record from Caller, a process of the owner's own domain, which sent it
+%% bare, with no sender between (docs/design-file-requests.md#crossings). Its
+%% tag is a reference Caller made, and it takes no admission row: it is
+%% answered at once to Caller, or held by its tree's keeper until answered.
+%% Its opens are Caller's own, and the owner watches Caller while it holds
+%% any: `{monitor, Caller}` when its first open is made and `{demonitor,
+%% Caller}` when its last ends; caller_down/2 ends them at Caller's end.
+-spec local_record(pid(), term(), owner()) -> {[effect()], owner()}.
+local_record(Caller, Term, #owner{refused = Refused} = Owner) ->
+    case erx_file_grammar:decode(Term) of
+        {ok, {cancel, _}} ->
+            {[], Owner};
+        {ok, Record} when is_reference(element(2, Record)) ->
+            local_admitted(Caller, Record, Owner);
+        _ ->
+            {[{send_once, Caller, tag_of(Term), {error, einval}}], Owner#owner{refused = Refused + 1}}
+    end.
+
+%% Caller's end: each of its opens ends, as a close would, and each of its
+%% records a keeper holds is flushed; no reply is sent.
+-spec caller_down(pid(), owner()) -> {[effect()], owner()}.
+caller_down(Caller, #owner{module = Module} = Owner) ->
+    Holder = {own, Caller},
+    #domain{opens = Opens} = domain(Holder, Owner),
+    Owner1 = maps:fold(fun(N, #open{grant = No} = Open, O) ->
+                               Step = #step{module = Module, from = none, grant_no = No,
+                                            grant = maps:get(No, O#owner.grants),
+                                            domain = domain(Holder, O)},
+                               end_step(Holder, element(2, end_open(N, Open, Step)), O)
+                       end, Owner, Opens),
+    {Ended, Owner2} = end_kept(Holder, fun(_) -> true end, Owner1),
+    {keeper_flushes(Ended), Owner2#owner{domains = maps:remove(Holder, Owner2#owner.domains)}}.
+
 %% The alias the shell monitors a keeper by, for the row the wait effect named.
--spec waiting(domain(), tag(), reference(), owner()) -> owner().
+-spec waiting(holder(), tag(), reference(), owner()) -> owner().
 waiting(Domain, Tag, Alias, #owner{waits = Waits} = Owner) ->
     Key = key(Tag),
     #domain{rows = #{Key := #row{state = Kept} = Row} = Rows} = D = domain(Domain, Owner),
@@ -288,7 +349,7 @@ info(#owner{grants = Grants, domains = Domains, refused = Refused, lost = Lost})
 %% An admitted record takes its row: answered, or held by its tree's keeper.
 admitted(Domain, From, Record, Owner) ->
     Tag = element(2, Record),
-    {Outcome, Owner1} = perform(Domain, From, Record, Owner),
+    {Outcome, Owner1} = perform(Domain, Domain, From, Record, Owner),
     case Outcome of
         {reply, Reply} ->
             Row = #row{tag = Tag, from = From, state = {answered, checked(Record, Reply)}},
@@ -300,23 +361,52 @@ admitted(Domain, From, Record, Owner) ->
              put_domain(Domain, D#domain{rows = Rows#{key(Tag) => Row}}, Owner1)}
     end.
 
+%% A local record's run: answered at once, or held in a row of its caller's
+%% keyed by its reference until its keeper answers, with the caller's watch
+%% moved as its opens come and go.
+local_admitted(Caller, Record, Owner) ->
+    Tag = element(2, Record),
+    Holder = {own, Caller},
+    Before = has_opens(Holder, Owner),
+    {Outcome, Owner1} = perform(own, Holder, Caller, Record, Owner),
+    Watch = watch(Caller, Before, has_opens(Holder, Owner1)),
+    case Outcome of
+        {reply, Reply} ->
+            {Watch ++ [{send_once, Caller, Tag, checked(Record, Reply)}], Owner1};
+        {wait, No, Keeper, Request} ->
+            Row = #row{tag = Tag, from = Caller, state = #kept{record = Record, grant = No, keeper = Keeper}},
+            #domain{rows = Rows} = D = domain(Holder, Owner1),
+            {Watch ++ [{wait, Holder, Tag, Keeper, Request}],
+             put_domain(Holder, D#domain{rows = Rows#{Tag => Row}}, Owner1)}
+    end.
+
+has_opens(Holder, Owner) ->
+    map_size((domain(Holder, Owner))#domain.opens) > 0.
+
+watch(Caller, false, true) -> [{monitor, Caller}];
+watch(Caller, true, false) -> [{demonitor, Caller}];
+watch(_, _, _) -> [].
+
 %% The checks before any callback, then the run: a refusal leaves the owner
-%% unchanged, and nothing the run meets is a refusal.
-perform(Domain, From, Record, #owner{module = Module} = Owner) ->
-    case checks(Domain, Record, Owner) of
+%% unchanged, and nothing the run meets is a refusal. Domain is the one the
+%% record's grants are found among, Holder the one whose opens and rows it
+%% uses: the same for another domain, a caller of the owner's own for a
+%% local record.
+perform(Domain, Holder, From, Record, #owner{module = Module} = Owner) ->
+    case checks(Domain, Holder, Record, Owner) of
         {ok, No, Subject, D} ->
             Grant = maps:get(No, Owner#owner.grants),
             Step = #step{module = Module, from = From, grant_no = No, grant = Grant, domain = D},
             {Outcome, Step1} = run(Record, Subject, Step),
-            {Outcome, end_step(Domain, Step1, Owner)};
+            {Outcome, end_step(Holder, Step1, Owner)};
         {error, _} = Error ->
             {{reply, Error}, Owner}
     end.
 
 %% The checks, each of which refuses through refuse/1; nothing here calls the tree.
-checks(Domain, Record, Owner) ->
+checks(Domain, Holder, Record, Owner) ->
     try
-        D = domain(Domain, Owner),
+        D = domain(Holder, Owner),
         {No, Subject} = subject(Record, Domain, D, Owner),
         #grant{rights = Rights} = Grant = maps:get(No, Owner#owner.grants),
         writable(Record, Rights),
@@ -784,18 +874,39 @@ drain(Module, #grant{loose = Loose, named = Named, root = {Root, _, _}} = Grant)
 %%% Ending rows.
 
 %% A grant's end: each of its opens ends, as a close would, and its row goes.
-end_grant(No, #owner{module = Module, grants = Grants} = Owner) ->
+%% A grant of the owner's own domain has its opens among its callers'.
+end_grant(No, Owner) ->
+    {_, Owner1} = end_grant_watched(No, Owner),
+    Owner1.
+
+%% As end_grant/2, with the demonitor of each local caller left with no open.
+end_grant_watched(No, #owner{module = Module, grants = Grants, domains = Domains} = Owner) ->
     #grant{domain = Domain} = Grant = maps:get(No, Grants),
-    D = domain(Domain, Owner),
-    Step0 = #step{module = Module, from = none, grant_no = No, grant = Grant, domain = D},
-    Step = maps:fold(fun(N, #open{grant = G} = Open, S) when G =:= No -> element(2, end_open(N, Open, S));
-                        (_, _, S) -> S
-                     end, Step0, D#domain.opens),
-    #step{grant = Ended, domain = D1} = Step,
+    Holders = [H || H := _ <- Domains, holder_domain(H) =:= Domain],
+    {Ended, Owner1, Watch} =
+        lists:foldl(fun(Holder, {G0, O, W}) ->
+                            D = domain(Holder, O),
+                            Step0 = #step{module = Module, from = none, grant_no = No, grant = G0, domain = D},
+                            Step = maps:fold(fun(N, #open{grant = G} = Open, S) when G =:= No ->
+                                                     element(2, end_open(N, Open, S));
+                                                (_, _, S) -> S
+                                             end, Step0, D#domain.opens),
+                            #step{grant = G1, domain = D1} = Step,
+                            O1 = put_domain(Holder, D1, O),
+                            {G1, O1, W ++ unwatch(Holder, D, D1)}
+                    end, {Grant, Owner, []}, Holders),
     %% The tree forgets what the ended opens held; the grant's row, own tree
     %% and all, goes with it, so the drained grant itself is not kept.
     drain(Module, Ended),
-    (put_domain(Domain, D1, Owner))#owner{grants = maps:remove(No, Grants)}.
+    {Watch, Owner1#owner{grants = maps:remove(No, Grants)}}.
+
+holder_domain({own, _}) -> own;
+holder_domain(Domain) -> Domain.
+
+unwatch({own, Caller}, #domain{opens = Before}, #domain{opens = After}) ->
+    watch(Caller, map_size(Before) > 0, map_size(After) > 0);
+unwatch(_, _, _) ->
+    [].
 
 %% The domain's kept records Which selects: their rows go, and each keeper is
 %% flushed.
@@ -817,10 +928,18 @@ settle(Alias, Reply, #owner{waits = Waits} = Owner) ->
         #{Alias := {Domain, Key}} ->
             #domain{rows = #{Key := #row{state = Kept}}} = domain(Domain, Owner),
             Owner1 = Owner#owner{waits = maps:remove(Alias, Waits)},
-            send_out(Domain, answer(Domain, Key, Reply(Kept), Owner1));
+            settled(Domain, Key, Reply(Kept), Owner1);
         #{} ->
             {[], Owner}
     end.
+
+%% A kept row answered: a local caller's reply goes at once and its row with
+%% it; another domain's waits in the row behind the domain's earlier replies.
+settled({own, _} = Holder, Key, Reply, Owner) ->
+    #domain{rows = #{Key := #row{tag = Tag, from = From}} = Rows} = D = domain(Holder, Owner),
+    {[{send_once, From, Tag, Reply}], put_domain(Holder, D#domain{rows = maps:remove(Key, Rows)}, Owner)};
+settled(Domain, Key, Reply, Owner) ->
+    send_out(Domain, answer(Domain, Key, Reply, Owner)).
 
 %% A row answered: its reply waits in the row, behind the domain's earlier
 %% replies, until the connection takes it.
@@ -851,7 +970,8 @@ domain(Domain, #owner{domains = Domains}) ->
 put_domain(Domain, D, #owner{domains = Domains} = Owner) ->
     Owner#owner{domains = Domains#{Domain => D}}.
 
-key({Pool, Entry, _}) -> {Pool, Entry}.
+key({Pool, Entry, _}) -> {Pool, Entry};
+key(Ref) when is_reference(Ref) -> Ref.
 
 %% The tag a malformed record carried, for its refusal; the sender drops a
 %% reply whose tag names none of its entries.

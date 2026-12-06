@@ -13,7 +13,11 @@
 # Its Tag is {Pool, Entry, Generation}: Pool is work or wait, the pool the
 # record took its entry from (docs/design-file-requests.md#admission),
 # Entry is 0 to file_records - 1 and Generation a u32 that rises each time
-# the sender reuses the entry (docs/design-file-requests.md#waiting).
+# the sender reuses the entry (docs/design-file-requests.md#waiting). A
+# record from a caller of the owner's own domain passes no sender and takes
+# no entry: its Tag is a reference the caller makes, and its owner, which
+# tells the two routes apart by the erx_origin envelope alone, refuses a
+# reference from another domain and a {Pool, Entry, Generation} from its own.
 # A record's first field names its file: of kind open, an open the owner
 # gave the sender; of kind place, where a walk starts and the names walked
 # from there. A cancel names no file: its tag is the tag of the waiting

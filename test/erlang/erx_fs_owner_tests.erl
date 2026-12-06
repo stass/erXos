@@ -285,3 +285,76 @@ an_open_holds_only_its_nodes_test() ->
     ?assertEqual(1, ?TREE:calls(Fs, clunk)),
     ?assertEqual(3, ?TREE:calls(Fs, forget)),
     ?assertMatch(#{opens := 0}, erx_fs_owner:info(O3)).
+
+%%% Records of the owner's own domain (docs/design-file-requests.md#crossings).
+
+%% A local record: its reply and the watch effects before it.
+local(Caller, Operation, Fields, O) ->
+    Tag = make_ref(),
+    {Effects, O1} = erx_fs_owner:local_record(Caller, list_to_tuple([Operation, Tag | Fields]), O),
+    {Watch, [{send_once, Caller, Tag, Reply}]} = lists:split(length(Effects) - 1, Effects),
+    {Watch, Reply, O1}.
+
+caller() ->
+    spawn(fun() -> receive stop -> ok end end).
+
+%% A record of the owner's own domain takes no admission row: two callers
+%% with more records each than file_records, none taken yet, are all
+%% answered and none eagain.
+local_callers_take_no_admission_test() ->
+    {_, _, O0} = new([{31, own, rw, []}]),
+    Callers = [caller(), caller()],
+    Records = [{C, {getattr, make_ref(), {grant, 31, [<<"top">>]}}} || C <- Callers, _ <- lists:seq(1, 17)],
+    {Effects, O1} = lists:foldl(fun({C, R}, {Acc, O}) ->
+                                        {E, O2} = erx_fs_owner:local_record(C, R, O),
+                                        {Acc ++ E, O2}
+                                end, {[], O0}, Records),
+    ?assertEqual(34, length([ok || {send_once, _, _, {ok, #{}}} <- Effects])),
+    ?assertEqual(Effects, [E || {send_once, _, _, {ok, _}} = E <- Effects]),
+    ?assertMatch(#{rows := 0, refused := 0}, erx_fs_owner:info(O1)).
+
+%% Each route refuses the other's tag: another domain's record with a
+%% reference would take no row past the sender's count, and a local record
+%% with an entry would name a row of no domain.
+a_tag_of_the_other_route_is_refused_test() ->
+    {_, _, O0} = new([{11, 1, rw, []}, {31, own, rw, []}]),
+    Ref = make_ref(),
+    Me = self(),
+    ?assertMatch({[{send_once, Me, Ref, {error, einval}}], _},
+                 erx_fs_owner:record(1, Me, {getattr, Ref, {grant, 11, []}}, O0)),
+    ?assertMatch({[{send_once, Me, {work, 0, 0}, {error, einval}}], _},
+                 erx_fs_owner:local_record(Me, r(getattr, [{grant, 31, []}]), O0)),
+    %% A local caller reaches no grant of another domain.
+    ?assertMatch({[], {error, eacces}, _}, local(Me, getattr, [{grant, 11, []}], O0)).
+
+%% A local caller's opens are its own: the owner watches it from its first
+%% open to its last close, another caller cannot use them, and its end ends
+%% each of them, leaving the other caller's.
+a_local_callers_end_closes_its_opens_test() ->
+    {_, _, O0} = new([{31, own, rw, []}]),
+    [A, B] = [caller(), caller()],
+    Top = {grant, 31, [<<"top">>]},
+    {[{monitor, A}], {ok, A1}, O1} = local(A, open, [Top, read, [], 0], O0),
+    {[], {ok, A2}, O2} = local(A, open, [Top, write, [], 0], O1),
+    {[{monitor, B}], {ok, B1}, O3} = local(B, open, [Top, read, [], 0], O2),
+    %% Each caller numbers its own opens: B has no second one.
+    ?assertMatch({[], {error, ebadf}, _}, local(B, read, [A2, 0, 3], O3)),
+    ?assertMatch({[], {ok, <<"top">>}, _}, local(A, read, [A1, 0, 3], O3)),
+    ?assertMatch(#{opens := 3}, erx_fs_owner:info(O3)),
+    {[], O4} = erx_fs_owner:caller_down(A, O3),
+    ?assertMatch(#{opens := 1}, erx_fs_owner:info(O4)),
+    ?assertMatch({[], {ok, <<"top">>}, _}, local(B, read, [B1, 0, 3], O4)),
+    %% Its numbers name nothing after its end, and B's last close ends B's watch.
+    ?assertMatch({[], {error, ebadf}, _}, local(A, read, [A2, 0, 3], O4)),
+    {[{demonitor, B}], ok, O5} = local(B, close, [B1], O4),
+    ?assertMatch(#{opens := 0}, erx_fs_owner:info(O5)).
+
+%% Taking back a grant of the owner's own domain ends its callers' opens
+%% and their watches.
+a_local_grants_revoke_ends_its_callers_opens_test() ->
+    {_, _, O0} = new([{31, own, rw, []}]),
+    A = caller(),
+    {[{monitor, A}], {ok, _}, O1} = local(A, open, [{grant, 31, [<<"top">>]}, read, [], 0], O0),
+    {Effects, O2} = erx_fs_owner:revoke(31, O1),
+    ?assertEqual([{demonitor, A}], Effects),
+    ?assertMatch(#{opens := 0, grants := 0}, erx_fs_owner:info(O2)).
