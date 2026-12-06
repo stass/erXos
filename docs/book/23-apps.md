@@ -200,8 +200,8 @@ every service of the row. The row offers only what an allow-list
 permits: a service whose interface's ABI file says `offered_to apps`
 (the network, windows, Bluetooth and inspection), or the data
 partition's, rooted at each app's own directory. So no app can be
-offered the start table, the package store or the machine's control. So
-the build proves, before any app exists, that the machine affords its
+offered the start table, the package store or the machine's control.
+The build proves, before any app exists, that the machine affords its
 worst case, and whatever apps arrive, the board's own domains keep
 what the build proved for them.
 

@@ -603,16 +603,11 @@ service media_raw
 # media: every drive's files, which root's session mounts at /media (docs/design-drives.md,
 # DR-R8 and "Mounting it"): the system principal's session template holds the one media
 # facet, with the default rights rw, so root may read and change a stick and nothing runs
-# from it. Its quantities are data_session's, a files grant's (development.txt).
+# from it. Its quantities are the media interface's (abi/services/media.txt).
 facet media
   grantee @session.system
   service @service.media
   operations none
-  max_request 131072
-  in_flight 16
-  reductions 100000
-  period_ns 1000000000
-  max_heap_size 262144
 # media_raw: every drive's raw sectors, which root's session mounts at /media/raw
 # (docs/design-drives.md, "Raw sectors"; docs/design-fsck-fat.md), rights rw, so root
 # runs fsck_fat and dd on a stick; only a development manifest grants root's session
@@ -621,11 +616,6 @@ facet media_raw
   grantee @session.system
   service @service.media_raw
   operations none
-  max_request 131072
-  in_flight 16
-  reductions 100000
-  period_ns 1000000000
-  max_heap_size 262144
 # durability: the media service's durability facet (docs/design-storage.md, "Interfaces";
 # docs/design-drives.md, "Finishing a volume"), which only the system domain holds and
 # through which its ordered end freezes every mounted volume (docs/design-system.md,

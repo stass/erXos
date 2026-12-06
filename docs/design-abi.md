@@ -2096,7 +2096,9 @@ HELPER`.
   states, takes all five from its interface, which must declare them;
   and a source's own facet row takes each quantity it leaves out from
   its interface, stating one only to override it. A row that leaves out
-  a quantity its interface does not declare is refused.
+  a quantity its interface does not declare is refused, and so is one
+  that states a quantity equal to its interface's, so each default is
+  written once.
 * `served_by session`, at most once, marks a message interface that a
   session serves as its line to a front end, which the domain service
   grants only on a request naming the grantee and no manifest row grants

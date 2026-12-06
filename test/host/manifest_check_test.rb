@@ -661,11 +661,11 @@ class ManifestCheckTest < Minitest::Test
     window(role: role, partition: partition, device: device, holder: holder, name: name, drive: drive)
   end
 
-  # A files facet row of service granted to grantee, with rights when given.
+  # A files facet row of service granted to grantee, with rights when given, and its
+  # interface's quantities.
   def files_facet(service, grantee, rights: nil, name: "#{service}_seeded")
     "facet #{name}\n  name \"#{service}\"\n  grantee #{grantee}\n  service @service.#{service}\n" \
-      "#{"  parameter rights #{rights}\n" if rights}  operations none\n  max_request 131072\n  in_flight 16\n" \
-      "  reductions 100000\n  period_ns 1000000000\n  max_heap_size 262144\n"
+      "#{"  parameter rights #{rights}\n" if rights}  operations none\n"
   end
 
   # The packed windows of view, split into those on the controller at path and the rest.
@@ -1819,7 +1819,7 @@ class ManifestCheckTest < Minitest::Test
     service = "service rogue_line\n  server @domain.network\n  interface tty_line\n"
     refused(Erx::Manifest::Invalid, 'service.interface', @source + service, message: /of tty_line, a session's line/)
     facet = "facet rogue_line\n  grantee system\n  service @service.rogue_line\n  operations none\n  max_request 256\n" \
-            "  in_flight 1\n  reductions 100000\n  period_ns 1000000000\n  max_heap_size 65536\n"
+            "  in_flight 1\n  reductions 1\n  period_ns 1\n  max_heap_size 1\n"
     refused(Erx::Manifest::Invalid, 'service.interface', @source + service.sub('tty_line', 'web_line') + facet,
             message: /of web_line, a session's line/)
   end
@@ -2043,7 +2043,7 @@ class ManifestCheckTest < Minitest::Test
   # manifest source, which holds that tree read-only, as granted_rows gives them.
   def read_only_wifi_root_rows(source)
     # root's grant of the wifi tree (wifi_root) is the facet the line facet follows.
-    rw_root = "max_heap_size 262144\n  parameter rights rw\nfacet line"
+    rw_root = "operations none\n  parameter rights rw\nfacet line"
     assert_includes source, rw_root
     view = @codec.open('manifest', admit(source.sub(rw_root, rw_root.sub('rights rw', 'rights ro')), pi_context).bytes)
     root = granted_rows(view).find { |row| row[2] == 'wifi' && row[3] == [@codec.member('svc_rights', 'ro')] }

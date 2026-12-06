@@ -341,11 +341,6 @@ facet net
   grantee @session.system
   service @service.net
   operations none
-  max_request 64
-  in_flight 16
-  reductions 100000
-  period_ns 1000000000
-  max_heap_size 65536
 service network_ctl
   server @domain.network
   interface driver_control
@@ -390,11 +385,6 @@ facet display_root
   grantee @session.system
   service @service.display
   operations none
-  max_request 131072
-  in_flight 16
-  reductions 100000
-  period_ns 1000000000
-  max_heap_size 262144
   parameter front yes
 # log: the system log's write interface (docs/design-log.md, "The log facet"), served by
 # the system domain, where erx_syslog_sup registers as its server (erx_facet:serve/2).
@@ -569,10 +559,7 @@ facet start
   grantee @session.system
   service @service.start
   operations none
-  max_request 131072
   in_flight 4
-  reductions 100000
-  period_ns 1000000000
   max_heap_size 131072
 # machine: the domain service's tree, /svc/machine/ctl, through which a session asks for the
 # machine's end (docs/design-system.md, "A session's request"), a service tree of the svc
@@ -590,10 +577,7 @@ facet machine
   grantee @session.system
   service @service.machine
   operations none
-  max_request 131072
   in_flight 1
-  reductions 100000
-  period_ns 1000000000
   max_heap_size 65536
 # dev: the device service's read-only tree of the device catalogue (docs/design-system.md,
 # "The /dev tree"), which an administrator's session mounts at /dev: one erx_fs grant

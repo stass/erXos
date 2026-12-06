@@ -4020,10 +4020,18 @@ module Erx
         principal && sessions.index { |row| row.fetch('principal') == principal }
       end
 
-      # A source facet row's quantities (grant_quantities over those it states).
+      # A source facet row's quantities (grant_quantities over those it states). A row
+      # states a quantity only to override its interface's (docs/design-abi.md, "Services,
+      # facets and their parameter schemas"), so one equal to the interface's is refused
+      # and each default is written once. Rows of the files interface are exempt until
+      # the tree interfaces' quantities go (docs/todo-domains.md).
       def facet_quantities(record, interface)
         stated = ABI::Contracts::FACET_QUANTITIES.select { |key| record.properties.key?(key) }
                                                   .to_h { |key| [key, number(record, key)] }
+        declared = service_declaration(interface)&.fetch(:quantities) || {}
+        restated = stated.keys.select { |key| declared[key] == stated.fetch(key) }
+        invalid("facet #{record.name} states #{restated.join(', ')} as its interface declares it: leave it out",
+                "facet.#{restated.first}") unless restated.empty? || interface == fetch_interface('files')
         grant_quantities(interface, stated) do |key|
           invalid("facet #{record.name} states no #{key} and its interface declares none", "facet.#{key}")
         end

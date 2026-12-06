@@ -145,6 +145,11 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Bugs by subsystem
 
+* [Low] manifest check, `facet_quantities` (`tools/lib/erx/manifest.rb`): a source
+  facet row that states a quantity equal to its interface's is refused, except a row
+  of the `files` interface, whose 23 restated lines in `config/manifest/*.txt` stay
+  until the tree interfaces' quantities are removed with their floor; then delete the
+  exemption.
 * [Medium] manifest check, property 20 (`tools/lib/erx/manifest.rb`, `connection_pairs`,
   `app_tree_pairs`, `unrowed_pairs`): the counter restates which pairs the domain service connects
   at run time (facet grants, app-tree mints, lines, drive grants). Only an interface served by

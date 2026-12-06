@@ -911,7 +911,6 @@ end
     admit.call(hex)
     refused.call(hex, [without.call('app', %w[erx_win])], 'apps.services', /whose release app does not start erx_win/)
     granted = "facet display_d\n  name \"display\"\n  grantee @domain.d\n  service @service.display\n  operations none\n" \
-              "  max_request 131072\n  in_flight 16\n  reductions 100000\n  period_ns 1000000000\n  max_heap_size 262144\n" \
               "  parameter pixels 4096\n" \
               "domain d\n  principal @principal.system\n  limits @limits.native\n  kind service\n  flags none\n" \
               "  runtime @artifact.emu\n  release @artifact.erts\n  restarts 0\n  restart_period_s 1\n"

@@ -128,8 +128,7 @@ module Erx
              "  args \"-- -root / -bindir /bin -progname erl -home / -nouser -nocookie -no_epmd -proto_dist erx " \
              "-eval ok=application:start(erx_session)\"\n" \
              "facet #{SERVICE}\n  grantee @session.client\n  service @service.#{SERVICE}\n  operations none\n" \
-             "  max_request 131072\n  in_flight 16\n  reductions 100000\n  period_ns 1000000000\n" \
-             "  max_heap_size 262144\n  parameter pixels #{PIXELS}\n" \
+             "  parameter pixels #{PIXELS}\n" \
              "start client\n  enable YES\n  display @service.#{SERVICE}\n"
 
     module_function

@@ -84,10 +84,16 @@ class ManifestDomainsTest < Minitest::Test
       "  in_flight 1\n  reductions 1\n  period_ns 1\n  max_heap_size 1\n"
   end
 
-  # A facet of a windows service, an erx_fs grant of a tree, whose max_request is
+  # A facet of a service served as a tree, an erx_fs grant, whose max_request is
   # property 16's files floor.
   def window_facet(name, grantee, service)
     facet(name, grantee, service).sub("  max_request 1\n", "  max_request #{@codec.constant('files_max_frame_min')}\n")
+  end
+
+  # A facet of a windows service, whose max_request is its interface's, property 16's
+  # files floor.
+  def display_facet(name, grantee, service)
+    facet(name, grantee, service).sub("  max_request 1\n", '')
   end
 
   def rows(view, table) = view.count(table).times.map { |index| view.fetch(table, index) }
@@ -911,8 +917,8 @@ class ManifestDomainsTest < Minitest::Test
   def with_windows(*starts, server: '@domain.beta', record: DISPLAY, sb: "  parameter pixels 4096\n",
                    ob: "  parameter pixels 4096\n")
     with_display(*starts, served: "service b\n  server #{server}\n  interface windows\n#{record}",
-                          grants: [window_facet('sb', '@session.system', '@service.b') + sb,
-                                   window_facet('ob', '@session.other', '@service.b') + ob])
+                          grants: [display_facet('sb', '@session.system', '@service.b') + sb,
+                                   display_facet('ob', '@session.other', '@service.b') + ob])
   end
 
   def service_index(view, name) = rows(view, 'services').index { |row| view.string(row.fetch('name')) == name }
@@ -989,7 +995,7 @@ class ManifestDomainsTest < Minitest::Test
             message: /does not contain/)
     other_only = with_display(self.class.start('system', display),
                               served: "service b\n  server @domain.beta\n  interface windows\n#{DISPLAY}",
-                              grants: [window_facet('ob', '@session.other', '@service.b') + "  parameter pixels 4096\n"])
+                              grants: [display_facet('ob', '@session.other', '@service.b') + "  parameter pixels 4096\n"])
     refused(Erx::Manifest::Invalid, 'start.display', other_only, message: /not granted/)
   end
 
@@ -1074,7 +1080,7 @@ class ManifestDomainsTest < Minitest::Test
   # outer budget, which each display's sum alone accepts.
   def test_one_domain_serves_one_display
     second = "service c\n  server @domain.beta\n  interface windows\n#{DISPLAY.sub('display b', 'display c')}" +
-             window_facet('sc', '@session.system', '@service.c') + "  parameter pixels 4096\n"
+             display_facet('sc', '@session.system', '@service.c') + "  parameter pixels 4096\n"
     refused(Erx::Manifest::Invalid, 'display.name', with_windows + second, message: /one domain serves two displays/)
     admit(with_windows + second.gsub('@domain.beta', '@domain.alpha'))
   end
@@ -1087,7 +1093,7 @@ class ManifestDomainsTest < Minitest::Test
   # introduction, so its connection to a display has no pixel area (design-display.md,
   # "The pixel area"); a windows grant to it would be installed without one.
   def test_no_display_is_granted_to_the_system_domain
-    granted = with_windows + window_facet('ys', 'system', '@service.b') + "  parameter pixels 4096\n"
+    granted = with_windows + display_facet('ys', 'system', '@service.b') + "  parameter pixels 4096\n"
     refused(Erx::Manifest::Invalid, 'facet.grantee', granted, message: /grants a display to the system domain/)
   end
 
@@ -1106,7 +1112,7 @@ class ManifestDomainsTest < Minitest::Test
     front = "  parameter pixels 4096\n  parameter front yes\n"
     admit(with_windows(sb: front))
     refused(Erx::Manifest::Invalid, 'facet.parameter', with_windows(ob: front), message: /sets front/)
-    domain = with_windows + window_facet('ab', '@domain.alpha', '@service.b') + front
+    domain = with_windows + display_facet('ab', '@domain.alpha', '@service.b') + front
     refused(Erx::Manifest::Invalid, 'facet.parameter', domain, message: /sets front/)
     release = Class.new(Erx::Manifest::Check) { private def check_mode(development:, partial:) = nil }
     context = Erx::Manifest::Context.new(**ManifestContextFixture.arguments(@codec).merge(platform: @platform),
@@ -1280,6 +1286,28 @@ class ManifestDomainsTest < Minitest::Test
     assert_equal 'apps.services', error.field, error.message
     assert_match(/services names kb, whose interface knob is not offered to apps/, error.message)
     admit_with.call(codec_with("#{knob}  offered_to apps\n"))
+  end
+
+  # A source facet row states a quantity only to override its interface's quantity line
+  # (docs/design-abi.md, "Services, facets and their parameter schemas"), so each default
+  # is written once. Seed: a row stating max_request as its interface declares it is
+  # refused; one stating another value, or none, is taken.
+  def test_a_facet_row_never_restates_its_interface_s_quantity
+    codec = codec_with("service knob 95\n  served_as message\n  quantity max_request 64\n")
+    context = Erx::Manifest::Context.new(**ManifestContextFixture.arguments(codec).merge(platform: @platform))
+    row = facet('kf', '@domain.alpha', '@service.kn')
+    source = lambda do |max_request|
+      @source + "service kn\n  server @domain.beta\n  interface knob\n" +
+        row.sub("  max_request 1\n", max_request ? "  max_request #{max_request}\n" : '')
+    end
+    error = assert_raises(Erx::Manifest::Invalid) do
+      Erx::Manifest.admit(source: source.call(64), codec: codec, context: context, planner: @planner)
+    end
+    assert_equal 'facet.max_request', error.field, error.message
+    assert_match(/facet kf states max_request as its interface declares it/, error.message)
+    [65, nil].each do |max_request|
+      Erx::Manifest.admit(source: source.call(max_request), codec: codec, context: context, planner: @planner)
+    end
   end
 
   # An apps row may name the data partition's storage service, the service named
@@ -2046,11 +2074,12 @@ class ManifestDomainsTest < Minitest::Test
   BLEUART_LOGIN = { grantee: '@session.bleuart', operations: 'root_line', line: 'tty_line', logins: 1 }.freeze
 
   # login_grant (docs/design-login.md, "Who holds it"): the front end's row, as the table
-  # states it, packs, with the interface's quantities left out or restated.
+  # states it, packs, with the interface's quantities left out; restated, it is refused.
   def test_a_login_grant_to_the_front_end_packs
     view = @codec.open('manifest', admit(with_login + login_grant('lg', **BLEUART_LOGIN)).bytes)
     assert_equal 1, rows(view, 'facets').count { |row| view.string(row.fetch('name')) == 'lg' }
-    admit(with_login + login_grant('lg', **BLEUART_LOGIN, max_request: 1024, in_flight: 4))
+    refused(Erx::Manifest::Invalid, 'facet.max_request', with_login + login_grant('lg', **BLEUART_LOGIN, max_request: 1024, in_flight: 4),
+            message: /facet lg states max_request, in_flight as its interface declares it/)
   end
 
   # Each seeded violation differs from an accepted row in one thing and is refused: the
