@@ -49,7 +49,9 @@
 # * "message NAME ATOM FIELD...", at the protocol's level: a message that
 #   carries records or replies, the tuple {ATOM, FIELD...}. erx_abi.hrl
 #   defines it as the macro ERX_FILE_MSG_NAME(Field...), with which every
-#   process that sends or takes it builds and matches the one shape.
+#   process that sends or takes it builds and matches the one shape. No
+#   two messages share an atom and a size, so no pattern of one matches
+#   another.
 #
 # Readings where docs/design-file-requests.md states no bound:
 # * An open is a u32 and a grant's number a u64; whoever numbers grants
@@ -79,8 +81,8 @@ protocol erx_file
   # envelope {erx_origin, D, Message}; and the reply the sender hands the
   # caller that sent the record under Ref.
   message record erx_file from record
-  message reply erx_file tag reply
-  message answer erx_file_reply ref reply
+  message reply erx_file_reply tag reply
+  message answer erx_file_answer ref reply
   integer open u32
   integer grant u64
   integer count u32 max @prog_data_slot_bytes

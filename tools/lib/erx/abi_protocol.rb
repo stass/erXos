@@ -149,7 +149,9 @@ module Erx
             reader = 'c'
           when 'frame' then frames << frame(line, words, kinds)
           when 'record' then records << [line, words, children]
-          when 'message' then messages << [line, words]
+          when 'message'
+            line.fail!('a message takes no members') unless children.empty?
+            messages << [line, words]
           when 'operation'
             operations << operation(line, words, children, kinds, constants)
           else
@@ -582,6 +584,9 @@ module Erx
         else line.fail!('writes is always, any U32FIELD MASK... or equal FIELD N')
         end
       end
+
+      # A field's name as an Erlang variable: words capitalized, joined.
+      def variable(field) = field.split('_').map(&:capitalize).join
 
       def atom_name(word, line:)
         name = Syntax.identifier(word, line: line)

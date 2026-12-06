@@ -68,6 +68,13 @@ class ErxFileGrammarTest < Minitest::Test
       "  record odd\n    field open open\n    changes nothing\n    check x.value le_nonempty open.value" =>
         /unknown record member/,
       "  record odd\n    field open open\n    colour" => /unknown record member/,
+      "  message odd erx_file" => /expected message NAME ATOM FIELD/,
+      "  message odd erx_file a a" => /duplicate message field/,
+      "  message odd erx_file x_1 x1" => /duplicate message field/,
+      "  message record erx_odd a b" => /duplicate message/,
+      "  message odd erx_file a b" => /two messages of one atom and size/,
+      "  message odd erx_origin a b" => /the runtime's envelope/,
+      "  message odd erx_odd a b\n    colour" => /a message takes no members/,
       "  frame odd to erx_file u32" => /record protocol takes no errors, total, version, reader, frame or operation/
     }.each do |addition, message|
       error = assert_raises(Erx::Error) { validate("#{File.binread(table_path(ROOT))}#{addition}\n") }

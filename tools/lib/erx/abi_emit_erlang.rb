@@ -127,7 +127,7 @@ module Erx
       def protocol_messages(schema)
         schema.protocols.flat_map do |protocol|
           protocol.fetch(:messages, []).map do |message|
-            arguments = message.fetch(:fields).map { |field| field.split('_').map(&:capitalize).join }
+            arguments = message.fetch(:variables)
             "-define(#{protocol.fetch(:name).upcase}_MSG_#{message.fetch(:name).upcase}(#{arguments.join(', ')}), " \
               "{#{[message.fetch(:atom), *arguments].join(', ')}})."
           end

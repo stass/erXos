@@ -43,10 +43,11 @@ class ErxFileSenderTest < Minitest::Test
                     '                                            Core#core{owners = maps:remove(Owner, Owners)}, Keys),',
               to: '            {Freed, Core1} = {[], Core#core{owners = maps:remove(Owner, Owners)}}, _ = Keys,',
               caught_by: 'an_owners_end_test'),
-    # The sender without async_dist, which a busy connection would suspend.
+    # A record for an owner of the sender's own domain, whose reply no envelope brings.
     Fault.new(name: "a record for the sender's own domain sent", file: SENDER,
-              from: '                own = DomainOf(self())}}.', to: '                own = none}}.',
+              from: '    case DomainOf(self()) of', to: '    case none of',
               caught_by: 'an_owner_of_the_own_domain_test'),
+    # The sender without async_dist, which a busy connection would suspend.
     Fault.new(name: 'the sender run without async_dist', file: SENDER,
               from: 'process_flag(async_dist, true),', to: 'process_flag(async_dist, false),',
               caught_by: 'no_stopped_server_holds_the_sender_test')
@@ -57,7 +58,7 @@ class ErxFileSenderTest < Minitest::Test
     assert output.fetch(:passed), output.fetch(:text)
   end
 
-  # Seed 4 is caught by the flag alone: one node has no connection to make busy, so the
+  # The async_dist seed is caught by the flag alone: one node has no connection to make busy, so the
   # suspension itself is the programs suite's half of the row.
   def test_the_cases_catch_each_seeded_fault
     FAULTS.each do |fault|

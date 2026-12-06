@@ -12,10 +12,11 @@ A caller hands it a record with send/2 and gets the reply as
 `?ERX_FILE_MSG_ANSWER(Ref, Reply)`, Ref being what send/2 returned. The
 sender sends the owner `?ERX_FILE_MSG_RECORD(Sender, Record)`, the record
 tagged with its entry, and takes the owner's `?ERX_FILE_MSG_REPLY(Tag,
-Reply)`, which arrives from another domain as `{erx_origin, D, Reply}`; D,
-which the receiving runtime sets, is the domain the reply is taken for.
-The three shapes are abi/protocols/file.txt's messages, defined in
-erx_abi.hrl. Any other message is dropped.
+Reply)`, which arrives from another domain as `{erx_origin, D,
+?ERX_FILE_MSG_REPLY(Tag, Reply)}`; D, which the receiving runtime sets, is
+the domain the reply is taken for. The three shapes are
+abi/protocols/file.txt's messages, defined in erx_abi.hrl. Any other
+message is dropped.
 
 A caller reaches an owner of its own domain directly, never through the
 sender (docs/design-file-requests.md#crossings): that owner's reply comes
@@ -38,8 +39,6 @@ erx_file_sender, with each owner's domain from erx:owner/1.
 
 -record(state, {core :: erx_file_sender_core:core(),
                 domain_of :: fun((pid()) -> erx_file_sender_core:domain()),
-                %% The sender's own domain, whose owners it does not reach.
-                own :: erx_file_sender_core:domain(),
                 %% The monitor of each process the core watches, in its role.
                 monitors = #{} :: #{{erx_file_sender_core:role(), pid()} => reference()}}).
 
@@ -92,8 +91,7 @@ info() ->
 -spec init(fun((pid()) -> erx_file_sender_core:domain())) -> {ok, #state{}}.
 init(DomainOf) ->
     process_flag(async_dist, true),
-    {ok, #state{core = erx_file_sender_core:new(?ERX_FILE_RECORDS), domain_of = DomainOf,
-                own = DomainOf(self())}}.
+    {ok, #state{core = erx_file_sender_core:new(?ERX_FILE_RECORDS), domain_of = DomainOf}}.
 
 -doc false.
 -spec handle_call(term(), gen_server:from(), #state{}) -> {reply, term(), #state{}}.
@@ -125,13 +123,15 @@ handle_info(_Message, State) ->
     {noreply, State}.
 
 %% A record the sender takes, one it can tag for an owner of another
-%% domain, goes to the core; any other is refused at once.
-admit(Caller, Ref, Owner, Record, #state{domain_of = DomainOf, own = Own} = State)
+%% domain, goes to the core; any other is refused at once. The sender's
+%% own domain is asked at each record, as erx:owner/1 answers it then.
+admit(Caller, Ref, Owner, Record, #state{domain_of = DomainOf} = State)
   when is_reference(Ref), is_pid(Owner), tuple_size(Record) >= 2, element(1, Record) =/= cancel ->
-    case DomainOf(Owner) of
-        Own ->
-            refuse(Caller, Ref, State);
+    Domain = DomainOf(Owner),
+    case DomainOf(self()) of
         Domain ->
+            refuse(Caller, Ref, State);
+        _ ->
             step(fun(Core) -> erx_file_sender_core:submit(Caller, Ref, Domain, Owner, Record, Core) end, State)
     end;
 admit(Caller, Ref, _Owner, _Record, State) ->
