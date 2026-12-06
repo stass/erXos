@@ -589,7 +589,11 @@ operation, each slot against the caller's slots, a count against
 against 255), the Erlang decoder and encoder an owner uses, as binary
 patterns, and from the marks which operations each rule of this
 document covers. So one declaration is the grammar on every side, and
-no hand-written decoder reads a record.
+no hand-written decoder reads a record. It also declares the
+protocol's one bound on records between domains, `file_records`, 16:
+the records one domain may have in flight at another, which the
+client's count, the owner's rows and a record lane's ring all take
+from it ([Admission](#admission)).
 
 A record is read once. From a program the kernel copies its words out
 of the caller's UTCB into the file thread's, and a path is copied out
@@ -723,13 +727,15 @@ processes:
   client domain's end, which the owner learns from `monitor_node/2`, a
   watch of the connection that sends nothing to the other domain
   ([design-domains.md](design-domains.md#flow-control));
-* **records**, at most 16 for each client domain, each from its
-  arrival until the connection has taken its reply. One it cannot
+* **records**, at most `file_records` for each other domain, each from
+  its arrival until the connection has taken its reply. One it cannot
   answer at once, a lock that must wait or a read of a terminal, stays
-  there until the owner answers it or a `cancel` ends it. A record
-  that arrives while its domain has 16 is dropped and counted: a core
-  keeps at most 16 records in flight at one owner, so only a domain
-  that does not run erXos's core sends it.
+  there until the owner answers it or a `cancel` ends it. The limit is
+  the client domain's own count ([Admission](#admission)), so a record
+  from erXos's runtime never meets it. A record that does, from a
+  sender that breaks the protocol, is answered `EAGAIN` at once, takes
+  no row and is counted; its reply is sent once, and if the connection
+  refuses it the loss is counted too.
 
 These tables are the owner's in Erlang while records reach it as
 messages, at rung 3 of [the ladder](#the-ladder); once records arrive
@@ -744,7 +750,8 @@ must never suspend. A reply the connection refuses stays in its
 record's row, and every later reply to that domain queues behind it;
 at `{erx_lane_ready, Node}` the owner sends them again, in order. It
 makes no link or monitor towards another domain. So a client that
-stops reading its replies holds its own 16 rows and their replies, at
+stops reading its replies holds its own `file_records` rows and their
+replies, at
 most 1 MiB in the owner's heap, and the owner goes on serving every
 other client.
 
@@ -793,8 +800,8 @@ input task takes from the core the records to hand on.
 
 **Record lanes.** Beside its two lanes, a connection between a domain
 and a file server it holds a grant at has two record lanes, one in
-each direction, each a ring of 16 records with a payload area of 16
-slots of 64 KiB, which the system domain makes with the connection and
+each direction, each a ring of `file_records` records with a payload
+area of as many slots of 64 KiB, which the system domain makes with the connection and
 charges to the connection's budget, as it makes a display client's
 pixel area ([design-domains.md](design-domains.md#connections)). A
 record's bytes travel in the payload slot whose index is its entry,
@@ -820,38 +827,79 @@ between two domains is an ordinary message of the connection: it
 arrives as `{erx_origin, D, Record}`, the owner takes the envelope off
 its own shape, and `D`, which the receiving runtime set, is the domain
 whose grants and opens the record may name
-([design-domains.md](design-domains.md#connections)). An Erlang
-process carries each record and each reply then, and none that serves
-more than one caller ever waits on a busy connection. The owner
-replies with `[nosuspend, notify]` ([Trees](#trees)). A record is sent
-by the caller's own process where the caller is one Erlang process
-that waits for its own reply, which a busy connection holds and no one
-else, as any send in stock OTP does. Every other sender carries
-records for more than one caller: a program's handler and a bridge at
-rung 3, and the session's **sender** at rung 4, the one process to
-which the session's core hands every record for another domain until
-record lanes exist. Each runs with the process flag `async_dist` set,
-under which no send, link or monitor towards a busy domain suspends
-it: `erts_dsig_prepare` marks such a process's signals to pass the
-busy state (`beam/dist.c:3467`), and `erts_dsig_send` suspends only a
-sender that does not (`:3880`). What it places on a connection is
-bounded by what it has in flight: it keeps at most 16 records in
-flight at one other domain, as a core does ([Waiting](#waiting)), and
-a further record waits in the process until a reply frees an entry.
-So a server that stops reading holds at most 16 records of each such
-sender, 1 MiB with their bytes, and one `cancel` for each, in the
-sender's own domain, and the sender goes on serving its other
-callers, a program's calls on `/tmp`, its signals and its exit among
-them. Nothing is refused, so nothing is sent again and the records
-keep their order. A sender learns of an owner's end by one monitor of
-the owner, made with its first record there, which the flag keeps
-from suspending too.
+([design-domains.md](design-domains.md#connections)). The owner
+replies with `[nosuspend, notify]` ([Trees](#trees)).
 
-The two directions differ for a reason. A request's sender bounds
-what it queues by its own records in flight, so the flag is enough;
-an owner answers what its clients send, and a client that stops
-reading could make it queue without end, so only a refusal, and the
-row that keeps the refused reply, bounds an owner's replies.
+**The sender.** A domain that sends records to another then has one
+**sender**, an Erlang process through which every such record goes,
+and nothing else of the domain sends one: a program's handler, a
+bridge and an Erlang process that calls on another domain's file hand
+it their records at rung 3, and the session's core hands it every
+record for another domain at rung 4. The sender keeps the domain's
+count ([Admission](#admission)), sends each record with itself as the
+reply's destination, and at the reply frees the record's entry and
+passes the reply to its caller. A caller's end detaches its records as
+an image's end does in a core ([Waiting](#waiting)): the sender sends
+the owner of each record that waits a `cancel`, and closes again an
+open whose reply finds its caller gone. It learns of an Erlang
+caller's end from a monitor of it, held while the caller has records
+in flight, and a handler tells it of its program's end.
+
+The sender runs with the process flag `async_dist` set, under which no
+send, link or monitor towards a busy domain suspends it:
+`erts_dsig_prepare` marks such a process's signals to pass the busy
+state (`beam/dist.c:3467`), and `erts_dsig_send` suspends only a
+sender that does not (`:3880`). Its frames go onto the connection's
+queue past the busy limit, and the domain's count bounds them: a
+server that stops reading holds at most `file_records` records of the
+domain, 1 MiB with their bytes, and one `cancel` for each, in the
+client domain's memory. The sender goes on taking records for every
+other domain, and no handler, bridge or caller sends to the
+connection, so a handler goes on with its program's calls on `/tmp`,
+its signals and its exit. Nothing is refused, so nothing is sent again
+and the records keep their order. The sender learns of an owner's end
+by one monitor of the owner, made with its first record there, which
+the flag keeps from suspending too. The hop through the sender costs a
+message each way inside the domain, 1.6 us each by the lean path's
+stamps ([The ladder](#the-ladder)), on records that cost 39 to 72 us
+at rung 3; record lanes remove the sender with the hop.
+
+The two directions differ for a reason. A domain bounds what it queues
+towards a server by its one count, so the flag is enough; an owner
+answers what its clients send, and a client that stops reading could
+make it queue without end, so only a refusal, and the row that keeps
+the refused reply, bounds an owner's replies.
+
+### Admission
+
+**One count for each pair of domains.** A domain has at most
+`file_records` records in flight at another domain, whichever of its
+callers made them and whichever owners there take them. Every record
+for another domain passes one place in its domain before it is sent,
+and that place alone keeps the count: the domain's sender while
+records travel as messages, at rungs 3 and 4
+([Crossings](#crossings)), and the core once they travel on record
+lanes, where the core's entries for that domain are the count and the
+lane's ring has room for each of them. A record takes an entry when it
+is sent and gives it back only at its reply, or at its owner's, the
+owner's domain's or the connection's end. A `cancel` takes no entry
+and frees none, so a cancelled record keeps its entry until its owner
+answers it. A record that finds every entry taken waits in that place,
+in the order it came, and is sent when a reply frees one. So no sender
+has a count of its own, no record from erXos's runtime is refused for
+the count, and none is dropped.
+
+The owner's limit is the same number: it keeps at most `file_records`
+rows for each other domain ([Trees](#trees)). Only a sender that
+breaks the protocol passes it, and is answered `EAGAIN`
+([Refusals and error results](#refusals-and-error-results)).
+
+One count has one cost. Records that wait without bound at one domain,
+lock requests that must wait among them, hold their entries while they
+wait, so `file_records` of them make every further record of the
+domain for that domain wait until the owner answers one of them, which
+it also does at the `cancel` that follows its caller's end. Records for
+every other domain go on.
 
 ### The file gate and the file thread
 
@@ -930,9 +978,10 @@ references the record took (a count on its description), the owner it
 went to, and its **destination**, an image's request slot and the
 record's number, or the Erlang process that called. The entry's index
 and generation are the record's **tag**, which the owner's reply
-carries back. A core keeps at most 16 records in flight at one other
-domain, and at most 16 at one owner of its own runtime; a seventeenth
-waits in the core for an entry.
+carries back. A core keeps at most `file_records` records in flight
+at one other domain, which on record lanes is its domain's count
+([Admission](#admission)), and at most as many at one owner of its own
+runtime; a further record waits in the core for an entry.
 
 To `liberx` the gate's reply is `wait`, and the thread waits for its
 request slot's reply in a **closed** wait, as for every request in
@@ -1239,15 +1288,23 @@ locale's or a domain's messages their untranslated text
 (`musl/src/locale/locale_map.c`, `musl/src/locale/dcngettext.c`),
 wrong answers that look right. So erXos's musl maps there with
 `MAP_PRIVATE`, a change of one flag, in [package 1](#order-of-work).
-Its callers only read the bytes and unmap them with `munmap`, which a
-private mapping takes as a shared one does, so the file's sealed
+Its callers only read the bytes, and those that unmap them do so with
+`munmap`, which a private mapping takes as a shared one does, so the
+file's sealed
 object, the snapshot a private mapping shows, is all they need. It
 costs nothing for a file of a local provider, whose object is the
 mapping either way, and for any other file one fill of a data object,
 a read of the file's bytes into memory charged to the program, a few
-KiB for a time zone. A file replaced after the mapping is seen when
-musl maps it again, at the next change of `TZ` or of the locale, as a
-file replaced by a rename is on Linux. musl's one other shared
+KiB for a time zone. A file replaced after the mapping is seen only
+when musl maps it again, the same with either flag: a time zone's at
+the next `tzset` that finds `TZ` changed (`musl/src/time/__tz.c`,
+`do_tzset`), a catalog's at the next `catopen`. A locale musl has
+loaded is never mapped again: it keeps each locale by name for the
+program's life and reuses it at every later change to that name
+(`musl/src/locale/locale_map.c:63`), and keeps each message domain's
+catalog as loaded (`musl/src/locale/dcngettext.c:157`), so a replaced
+locale or translation file reaches only a program started after it.
+musl's one other shared
 mapping of a file, `sem_open`'s of a file under `/dev/shm` for
 writing, is of no file any design serves and is refused with an error
 by the refusal of a writable shared mapping; the dynamic linker maps
@@ -1609,7 +1666,7 @@ the programs suite on QEMU; the others run on the host.
 | a 4 KiB `write` into new pages of a file in `/tmp` | the core's reserve empty | the program's kernel calls; steps; `short` answers; page fetches | 1; 2; 1; 1 |
 | an `unlink` of the last name of a closed 64 KiB file in `/tmp` | the reserve full | steps; pages returned to the domain, after the step | 1; 16 |
 | `stat` of a path of three names on another domain's tree whose names and attributes its owner filled | | records each way through the lanes; Erlang messages in either domain; opens made; rows left after the reply | 1 and 1; 0; 0; 0 |
-| the same at rung 3, on a stand-in owner | | messages each way between the domains; the owner's messages to any other process; opens made; the owner's rows after the reply | 1 and 1; 0; 0; 0 |
+| the same at rung 3, on a stand-in owner | | messages each way between the domains; messages each way inside the client domain, through its sender; the owner's messages to any other process; opens made; the owner's rows after the reply | 1 and 1; 1 and 1; 0; 0; 0 |
 | a `write` of 4 KiB on another domain's file, then a `read` of it from a second client | | records handed to the owner; change reports in the owner's reply; the second client's answer | 1; 1; the bytes written |
 | `open`, a 4 KiB `read` and `close` on the same | | messages each way for each, the deferred `close` among them; copies of the read's bytes on both sides; the owner's rows and opens after the `close`'s reply | 1 and 1 each; 4: the cached block goes into the reply uncopied, then into the connection's lane, out of it, into the data slot, into the caller's buffer; 0 and 0 |
 | a second 4 KiB `read` of the same block on F2FS's volume over a stand-in device | the block read before | device reads; cache inserts | 0; 0 |
@@ -1644,9 +1701,10 @@ step. An owner is one process and runs one record at a time.
 | The file thread has taken an image's record and has not stepped it when the image ends and a new image takes its index | the step finds the label's generation ended and runs nothing | nothing, in either image |
 | A program ends with records in flight | each loses its destination and its owner is sent a `cancel`; the reply still reaches the core and is finished there alone ([Waiting](#waiting)) | nothing |
 | A pause ends a call the file thread had taken | the call made again finds the slot `kept` or waiting | one answer; the request ran once |
-| An owner stops answering | the records in flight at it wait, within the core's 16 entries for its domain; the file threads and the handler go on; a signal whose action ends the program ends it | calls on other files are not delayed; a call on that owner waits, as on a disk that hangs |
-| A server's core stops reading its record lane | the records for it stay in the caller's core, within its 16 entries for that domain; the file thread serves every other caller and lane | calls on that domain's files wait; no other call does |
-| A server stops reading its connection, at rungs 3 and 4 | each sender that serves more than one caller, a handler, a bridge or the session's sender, runs with `async_dist`, so it is never suspended: its records wait on the connection's queue, at most 16 of each sender, and a further one in the sender ([Crossings](#crossings)) | calls on that server's files wait; the program's other calls, its signals and its exit, and every other program, go on |
+| An owner stops answering | the records in flight at it wait, within the core's `file_records` entries for its domain; the file threads and the handler go on; a signal whose action ends the program ends it | calls on other files are not delayed; a call on that owner waits, as on a disk that hangs |
+| A server's core stops reading its record lane | the records for it stay in the caller's core, within its `file_records` entries for that domain; the file thread serves every other caller and lane | calls on that domain's files wait; no other call does |
+| A server stops reading its connection, at rungs 3 and 4 | the domain's one sender runs with `async_dist`, so it is never suspended: at most `file_records` records of the domain wait on the connection's queue, and every further one for that server waits in the sender ([Crossings](#crossings)) | calls on that server's files wait; the program's other calls, its signals and its exit, and every other program, go on |
+| `file_records` records of a domain wait without bound at one other domain, lock requests that must wait | every further record of the domain for that domain waits in its sender or its core until the owner answers one of them, at a grant or at the `cancel` of a caller's end ([Admission](#admission)) | calls on that domain's files wait; calls on every other domain's go on |
 | A client domain stops reading its replies | its replies wait in their rows at the serving core until it frees their lane slots, at most its own 16; at rung 3 the owner's sends to it are refused and the replies stay in the owner's rows, at most 1 MiB; every other client is served | the other clients see nothing |
 | A grant is taken back while its owner has a record for it | the owner answers the record `EIO` and makes no open; the grant's opens end, and no other grant's; a change already made stays made | `EIO` on that grant's files |
 | An owner, its domain or the connection ends | the caller's core answers `EIO` for every record in flight there and every description on it | `EIO` |
@@ -1673,7 +1731,7 @@ step. An owner is one process and runs one record at a time.
 | A `rename` or a `link` between two trees | `EXDEV` |
 | A `remove`, or a `rename` from an open with no access, whose walked name no longer names the open's node | `ENOENT`, nothing changed |
 | A record that names a grant number the sending domain holds no row for, or an open that is not that domain's | `EACCES`; `EBADF` |
-| A record from a domain that already has 16 records at the owner | dropped and counted; a core never sends it |
+| A record from a domain that already has `file_records` records at the owner | `EAGAIN` at once, with no row, and counted; erXos's runtime never sends it ([Admission](#admission)) |
 | A name in a place that is empty, `.`, `..` or holds `/` or NUL | `EINVAL` |
 | A file whose owner, grant or connection ended | `EIO` |
 | A reply whose tag names no live entry, an older generation, another owner's record or another operation, or that carries more bytes than asked | dropped and counted; nothing completes |
@@ -1874,7 +1932,7 @@ none.
 | A walked file stays named across a rename or an unlink | a grant's walked fid | an open with no access, and the check of the walked name before a `remove` or a `rename` from it |
 | A step never stops half-way for want of memory | none: a process's heap grows | the reserve and the `short` retry |
 | A record reaches only the image its gate was made for | none: a frame arrives on the image's own channel | the label's generation, checked in the step |
-| A sender never waits for a stopped peer | none: a grant for each client absorbs the wait | a full lane holds a record in its core's entry or a reply in its row, and 16 records for each domain at an owner |
+| A sender never waits for a stopped peer | none: a grant for each client absorbs the wait | one count of `file_records` for each pair of domains, kept by the one place every record for another domain passes; a full lane holds a record in its core's entry or a reply in its row |
 | A server answers from memory only states its owner had | none | the owner writes every fill and change report, and a change's report enters the core in the call that publishes its reply |
 
 Fourteen rules today and sixteen in this design: pipelined order and
@@ -1931,11 +1989,13 @@ fail on.
 | A reply is held to its request (host, two stand-in owners) | a reply with more bytes than asked, for no record in flight, with another owner's tag, a duplicate, a retired generation or another operation completes nothing | the count taken from the reply: the core copies past the data slot under AddressSanitizer; or the owner not compared: another owner's reply completes the record |
 | A record outlives its caller (host, a stand-in owner in another domain) | an image ends with a `read` and an `open` in flight, a new image takes its index, and then the owner answers; and an Erlang process ends with an `open` in flight: nothing is written into either image's area, each open made is closed once, every entry is free and the owner holds no row or open | the answer routed by the image's index: the new image's cell takes the old reply; or the reply delivered to the calling process alone: the owner's open stays |
 | The serving core holds only its owner's states (host, property, F2FS's volume over a stand-in device as the owner) | reads answered by the core interleaved with writes, truncations, renames and unlinks through the owner: every answer equals the owner's for a state between the record's arrival and its answer, and a read after a change's reply sees the change | the change report applied after the reply is published: a read after a write's reply returns the old bytes |
-| A record lane (host, two cores over a shared ring, and its fuzz target) | 16 records in flight each way, replies out of order, a client that stops reading: every record is answered once and the server serves a second client meanwhile | a reply written past the client's free slots: the client's earlier reply is overwritten |
+| A record lane (host, two cores over a shared ring, and its fuzz target) | `file_records` records in flight each way, replies out of order, a client that stops reading: every record is answered once and the server serves a second client meanwhile | a reply written past the client's free slots: the client's earlier reply is overwritten |
 | A record bell wakes the file thread (native suite, a serving domain whose schedulers are parked with nothing to run) | a client's `stat` through the record lane is answered, and the server's executors stay parked | the bell bound to the runtime's group: the delivery wakes an executor that finds nothing to run, and the `stat` is never answered |
 | A record held between the receive and the step (host, the file thread's loop over a stand-in wait) | the loop receives an image's record and is held; the image exits and a new image takes the index; the loop resumes: the step runs nothing and neither image's table, slots or cells change | the label without its generation: the record runs in the new image's table |
 | No owner hangs the session (programs suite, a stand-in server that stops answering and then stops reading its record lane) | with one program's read waiting at it, another program's calls on `/tmp` and on a second server, and the shell, stay responsive; `SIGTERM` ends the first program | the file thread waiting for room in the full lane: the second program's call on the second server stops |
-| No stopped server holds a shared sender (programs suite, at rung 3 and again at rung 4, a stand-in server that stops reading its connection) | with one program's reads waiting at it and the connection's queue past its busy limit, the same program's calls on `/tmp`, another program's calls on a second server, and the shell, stay responsive; `SIGTERM` ends the first program; at most 16 of its records are queued | the sender run without `async_dist`: at rung 3 the handler is suspended and the program's `/tmp` call and its `SIGTERM` never complete; at rung 4 the second program's call on the second server stops |
+| No stopped server holds the sender (programs suite, at rung 3 and again at rung 4, a stand-in server that stops reading its connection) | with one program's reads waiting at it and the connection's queue past its busy limit, the same program's calls on `/tmp`, another program's calls on a second server, and the shell, stay responsive; `SIGTERM` ends the first program; at most `file_records` of the domain's records are queued | the sender run without `async_dist`: the sender is suspended and the second program's call on the second server stops |
+| One count for a domain (host, at rung 3 over stand-in connections, and again with two cores over a record lane; a stand-in owner that holds every lock request until told) | two handlers and an Erlang caller of one client domain each send 16 lock requests that must wait to the one owner, which then grants them one at a time, and one handler's program ends while its requests wait: the owner never holds more than `file_records` of the domain's records, the rest wait in the client domain, the ended program's requests are cancelled and their entries freed only at the owner's answers, and every other record is answered once, none `EAGAIN` | a count kept by each sender: the owner holds 16 and answers the next `EAGAIN`; or an entry freed at its `cancel`: the owner meets a record past its limit while the cancelled ones hold their rows and answers it `EAGAIN` |
+| A record past the owner's limit (host, a stand-in client domain that breaks the count) | the owner holding `file_records` of the domain's records answers one more `EAGAIN` at once and makes no row for it; the other domain's records go on | the record dropped: the stand-in client never gets its answer |
 | An owner's end (programs suite) | every record in flight at it answers `EIO`, and so does every later call on its files | the records left waiting: the program never returns |
 | Grants are their domain's, each with its own root and rights (host, three client domains at one owner, one holding two grants on the tree, rooted at its top read-write and at a subdirectory read-only) | a record through the narrower grant reaches nothing above its root and writes nothing; taking that grant back ends its opens and leaves the other grant's; the grant made again has a new number and the old number answers `EACCES`; the same numbers sent by another domain answer `EACCES` | the row looked up by domain and tree: the narrower grant's record reads above its root and writes; or a number reused: the old namespace entry reaches the new grant |
 | Two owners in one runtime (host, the serving core with two stand-in owners that each grant one client domain, then the first restarting) | the two grants' numbers differ; a record with each number reaches its own owner's root and rights; after the restart the first owner's old numbers answer `EACCES`, its new grants have new numbers, and the second owner's grants are unchanged | the number drawn from a counter of each owner: both owners issue 1, and a record for the second owner's grant reaches the first owner's root |
@@ -1981,16 +2041,20 @@ from the package before it, never from today's stamped legs.
    programs and shell suites land on the release slice.
 1. **Rung 1.** The request by names; `st_blksize` with stdio's buffer
    is in the code; and musl's `__map_file` maps with `MAP_PRIVATE`
-   ([Mapped files](#mapped-files)).
+   ([Mapped files](#mapped-files)), a change of one flag in
+   `musl/src/time/__map_file.c`, which lands with its regression
+   test, "musl reads its files from any tree" of [Tests](#tests).
 2. **Rung 2, F2FS keeps the data it read.** The block cache's data
    kind and its share. Erlang, the storage domain alone.
 3. **Rung 3, one owner,** in three changes measured apart. First the
    hops alone: F2FS's volume as its tree's owner, with grants, opens
    and records as rows, the term requests as they are, and the owner's
-   replies with `[nosuspend, notify]`, and the handlers and bridges
-   that carry records for more than one caller running with
-   `async_dist` and at most 16 records in flight at one other domain
-   ([Crossings](#crossings)); then every tree. Second the
+   replies with `[nosuspend, notify]`, and each domain's one sender,
+   through which every record for another domain goes, running with
+   `async_dist` and keeping the domain's count of `file_records`,
+   which this change declares in `abi/protocols/file.txt`
+   ([Crossings](#crossings), [Admission](#admission)); then every
+   tree. Second the
    record's declaration and its generated Erlang in place of the
    terms. Third F2FS's step, if package 0's profile says what it
    spends. The grant processes, the term profile and the fid owners go
@@ -2001,16 +2065,16 @@ from the package before it, never from today's stamped legs.
    throwaway `fstat` step through the gate with the real decoder and
    the open table, measured under HVF and on the board. Then the
    core's callers, descriptions and `/tmp`'s tree. Then the resolver in
-   C and `prim_file` on the core. Until package 5, a record for
-   another domain's file goes from the core to the session's sender,
-   one Erlang process, which sends it as rung 3's senders do.
+   C and `prim_file` on the core. Until package 5, the core hands
+   every record for another domain's file to the domain's sender of
+   package 3.
 5. **Rungs 5 and 6, the serving core and its record lanes.** The
    domain library's record lanes with the connection, each bell bound
    by its reader to its file thread; the core of
    every runtime that serves files taking their records on its file
    thread and handing them to its owners; then the owner's fills and
-   change reports, first for F2FS's volume. The session's sender of
-   package 4 goes.
+   change reports, first for F2FS's volume. The core's entries become
+   the domain's count, and the sender of package 3 goes.
 
 Packages 1 to 3 are Erlang, `liberx` and musl, and need nothing of
 packages 4 and 5. Package 4 rests on nothing of erXos's kernel: it
