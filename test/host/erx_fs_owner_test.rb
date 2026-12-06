@@ -42,7 +42,11 @@ class ErxFsOwnerTest < Minitest::Test
     Fault.new(name: "a local caller's end ends every open of its domain, not only those it made",
               from: '#open{grant = No, opener = By} = Open, O) when By =:= Caller ->',
               to: '#open{grant = No, opener = By} = Open, O) when is_pid(By) ->',
-              caught_by: 'a_local_open_serves_its_whole_domain_test')
+              caught_by: 'a_local_open_serves_its_whole_domain_test'),
+    Fault.new(name: 'a local caller watched only while it has opens, so a read it left held takes the next line',
+              from: 'maps:merge(#{From => 0 || _ := #row{from = From} <- Rows}, Openers)',
+              to: 'maps:merge(#{}, Openers)',
+              caught_by: 'a_local_callers_held_read_ends_with_it_test')
   ].freeze
 
   def test_the_cases_pass

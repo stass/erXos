@@ -221,9 +221,7 @@ effective_rights(_, Rights) ->
 revoke(No, #owner{grants = Grants} = Owner) ->
     case Grants of
         #{No := #grant{domain = Domain}} ->
-            {Watch, Owner1} = end_grant_watched(No, Owner),
-            {Answers, Owner2} = answer_kept(Domain, No, Owner1),
-            {Watch ++ Answers, Owner2};
+            watching(Owner, answer_kept(Domain, No, end_grant(No, Owner)));
         #{} ->
             {[], Owner}
     end.
@@ -276,11 +274,14 @@ record(Domain, From, Term, #owner{refused = Refused} = Owner) ->
 %% tag is a reference Caller made, and it takes no admission row: it is
 %% answered at once to Caller, or held by its tree's keeper until answered.
 %% The opens it makes are the domain's, and the owner watches Caller while
-%% any it made is open: `{monitor, Caller}` when its first is made and
-%% `{demonitor, Caller}` when its last ends, by whichever caller closes it;
-%% caller_down/2 ends them at Caller's end.
+%% any it made is open or a keeper holds a record of it: `{monitor, Caller}`
+%% when the first comes and `{demonitor, Caller}` when the last goes, an open
+%% by whichever caller closes it; caller_down/2 ends them at Caller's end.
 -spec local_record(pid(), term(), owner()) -> {[effect()], owner()}.
-local_record(Caller, Term, #owner{refused = Refused} = Owner) ->
+local_record(Caller, Term, Owner) ->
+    watching(Owner, local_decoded(Caller, Term, Owner)).
+
+local_decoded(Caller, Term, #owner{refused = Refused} = Owner) ->
     case erx_file_grammar:decode(Term) of
         {ok, {cancel, _}} ->
             {[], Owner};
@@ -304,7 +305,10 @@ refuse_local(Caller, Term, #owner{refused = Refused} = Owner) ->
 %% Caller's end: each open it made ends, as a close would, and each of its
 %% records a keeper holds is flushed and its row goes; no reply is sent.
 -spec caller_down(pid(), owner()) -> {[effect()], owner()}.
-caller_down(Caller, #owner{module = Module} = Owner) ->
+caller_down(Caller, Owner) ->
+    watching(Owner, caller_ended(Caller, Owner)).
+
+caller_ended(Caller, #owner{module = Module} = Owner) ->
     #domain{opens = Opens} = domain(own, Owner),
     Owner1 = maps:fold(fun(N, #open{grant = No, opener = By} = Open, O) when By =:= Caller ->
                                Step = #step{module = Module, from = none, opener = none, grant_no = No,
@@ -331,11 +335,11 @@ waiting(Domain, Tag, Alias, #owner{waits = Waits} = Owner) ->
 %% holds is stale and changes nothing.
 -spec answered(reference(), term(), owner()) -> {[effect()], owner()}.
 answered(Alias, Result, Owner) ->
-    settle(Alias, fun(#kept{record = Record}) -> checked(Record, io_reply(Record, Result)) end, Owner).
+    watching(Owner, settle(Alias, fun(#kept{record = Record}) -> checked(Record, io_reply(Record, Result)) end, Owner)).
 
 -spec keeper_down(reference(), owner()) -> {[effect()], owner()}.
 keeper_down(Alias, Owner) ->
-    settle(Alias, fun(_) -> {error, eio} end, Owner).
+    watching(Owner, settle(Alias, fun(_) -> {error, eio} end, Owner)).
 
 %% The connection took the first Taken replies of the domain's last send; a
 %% shorter count than was sent means it refused the next, and the domain
@@ -384,27 +388,37 @@ admitted(Domain, From, Record, Owner) ->
     end.
 
 %% A local record's run: answered at once, or held in a row of the own
-%% domain keyed by its reference until its keeper answers, with the watch of
-%% each opener moved as the opens it made come and go.
+%% domain keyed by its reference until its keeper answers.
 local_admitted(Caller, Record, Owner) ->
     Tag = element(2, Record),
     {Outcome, Owner1} = perform(own, Caller, Record, Owner),
-    Watch = watches(domain(own, Owner), domain(own, Owner1)),
     case Outcome of
         {reply, Reply} ->
-            {Watch ++ [{send_once, Caller, Tag, checked(Record, Reply)}], Owner1};
+            {[{send_once, Caller, Tag, checked(Record, Reply)}], Owner1};
         {wait, No, Keeper, Request} ->
             Row = #row{tag = Tag, from = Caller, state = #kept{record = Record, grant = No, keeper = Keeper}},
             #domain{rows = Rows} = D = domain(own, Owner1),
-            {Watch ++ [{wait, own, Tag, Keeper, Request}],
+            {[{wait, own, Tag, Keeper, Request}],
              put_domain(own, D#domain{rows = Rows#{Tag => Row}}, Owner1)}
     end.
 
+%% A change's effects, after the watch effects it made: every exported call
+%% that can change the own domain's opens or rows returns through here, so
+%% the watched processes follow the state, whichever call changed it.
+watching(Before, {Effects, After}) ->
+    {watches(domain(own, Before), domain(own, After)) ++ Effects, After}.
+
 %% The watch effects between two states of the own domain: each process that
-%% came to have opens it made is watched, each left with none is not.
-watches(#domain{openers = Before}, #domain{openers = After}) ->
-    [{monitor, P} || P := _ <- After, not is_map_key(P, Before)]
-        ++ [{demonitor, P} || P := _ <- Before, not is_map_key(P, After)].
+%% came to be watched (watched/1) is monitored, each that no longer is is not.
+watches(Before, After) ->
+    {B, A} = {watched(Before), watched(After)},
+    [{monitor, P} || P := _ <- A, not is_map_key(P, B)]
+        ++ [{demonitor, P} || P := _ <- B, not is_map_key(P, A)].
+
+%% The processes of the own domain the owner watches: each that made an open
+%% still open, and each whose record a keeper holds, whose end must flush it.
+watched(#domain{openers = Openers, rows = Rows}) ->
+    maps:merge(#{From => 0 || _ := #row{from = From} <- Rows}, Openers).
 
 %% The checks before any callback, then the run: a refusal leaves the owner
 %% unchanged, and nothing the run meets is a refusal. An open the run makes
@@ -911,13 +925,7 @@ drain(Module, #grant{loose = Loose, named = Named, root = {Root, _, _}} = Grant)
 %%% Ending rows.
 
 %% A grant's end: each of its opens ends, as a close would, and its row goes.
-end_grant(No, Owner) ->
-    {_, Owner1} = end_grant_watched(No, Owner),
-    Owner1.
-
-%% As end_grant/2, with the demonitor of each opener of the owner's own
-%% domain left with no open.
-end_grant_watched(No, #owner{module = Module, grants = Grants} = Owner) ->
+end_grant(No, #owner{module = Module, grants = Grants} = Owner) ->
     #grant{domain = Domain} = Grant = maps:get(No, Grants),
     D = domain(Domain, Owner),
     Step0 = #step{module = Module, from = none, opener = none, grant_no = No, grant = Grant, domain = D},
@@ -928,7 +936,7 @@ end_grant_watched(No, #owner{module = Module, grants = Grants} = Owner) ->
     %% The tree forgets what the ended opens held; the grant's row, own tree
     %% and all, goes with it, so the drained grant itself is not kept.
     drain(Module, Ended),
-    {watches(D, D1), (put_domain(Domain, D1, Owner))#owner{grants = maps:remove(No, Grants)}}.
+    (put_domain(Domain, D1, Owner))#owner{grants = maps:remove(No, Grants)}.
 
 %% The domain's kept records Which selects by their rows: the waits on them
 %% go, and each keeper is to be flushed; the caller removes or answers the

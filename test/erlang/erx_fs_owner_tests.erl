@@ -371,7 +371,7 @@ a_local_open_serves_its_whole_domain_test() ->
     ?assertMatch({[], {ok, <<"top">>}, _}, local(B, read, [A1, 0, 3], O3)),
     {[], ok, O4} = local(B, close, [A1], O3),
     ?assertMatch(#{opens := 2}, erx_fs_owner:info(O4)),
-    {[], O5} = erx_fs_owner:caller_down(A, O4),
+    {[{demonitor, A}], O5} = erx_fs_owner:caller_down(A, O4),
     ?assertMatch(#{opens := 1}, erx_fs_owner:info(O5)),
     ?assertMatch({[], {error, ebadf}, _}, local(B, read, [A2, 0, 3], O5)),
     ?assertMatch({[], {ok, <<"top">>}, _}, local(C, read, [B1, 0, 3], O5)),
@@ -390,3 +390,26 @@ a_local_grants_revoke_ends_its_callers_opens_test() ->
     {Effects, O2} = erx_fs_owner:revoke(31, O1),
     ?assertEqual([{demonitor, A}], Effects),
     ?assertMatch(#{opens := 0, grants := 0}, erx_fs_owner:info(O2)).
+
+%% A local caller with no opens whose read a keeper holds is watched while
+%% the read is held: at its end the keeper is flushed and the row goes, so
+%% the read takes no later answer (a line meant for the next reader, such as
+%% a pairing passkey); and a held read answered ends the watch with it.
+a_local_callers_held_read_ends_with_it_test() ->
+    {_, _, O0} = new([{11, own, rw, []}]),
+    [B, A] = [caller(), caller()],
+    {[{monitor, B}], {ok, P}, O1} = local(B, open, [{grant, 11, [<<"p">>]}, read, [], 0], O0),
+    Tag = make_ref(),
+    {[{monitor, A}, {wait, own, Tag, Keeper, _}], O2} =
+        erx_fs_owner:local_record(A, {read, Tag, P, 0, 10}, O1),
+    Alias = make_ref(),
+    {Ended, O3} = erx_fs_owner:caller_down(A, erx_fs_owner:waiting(own, Tag, Alias, O2)),
+    ?assertEqual([{flush, Keeper, Alias}], Ended -- [{demonitor, A}]),
+    ?assertMatch(#{rows := 0, opens := 1}, erx_fs_owner:info(O3)),
+    ?assertEqual({[], O3}, erx_fs_owner:answered(Alias, {ok, <<"passkey">>}, O3)),
+    Tag2 = make_ref(),
+    {[{monitor, A}, {wait, own, Tag2, Keeper, _}], O4} =
+        erx_fs_owner:local_record(A, {read, Tag2, P, 0, 10}, O3),
+    Alias2 = make_ref(),
+    ?assertMatch({[{demonitor, A}, {send_once, A, Tag2, {ok, <<"line">>}}], _},
+                 erx_fs_owner:answered(Alias2, {ok, <<"line">>}, erx_fs_owner:waiting(own, Tag2, Alias2, O4))).
