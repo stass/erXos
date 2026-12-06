@@ -185,7 +185,7 @@ class ErxSdioTest < Minitest::Test
     Fault.new(name: 'polled wait without its spin', source: SDHCI,
               from: 'ok = back_off(now_us() - Since < SpinUs, PollMs, Deadline),',
               to: 'ok = back_off(now_us() - Since < 0 * SpinUs, PollMs, Deadline),',
-              cases: 'short_command_cost_test'),
+              cases: 'spin_decides_between_polling_at_once_and_sleeping_test'),
     # A byte-mode CMD53 longer than the function's block size.
     Fault.new(name: 'byte mode past the block size', source: WRITE,
               from: '                          Len =< Size ->',

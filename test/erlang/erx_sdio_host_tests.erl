@@ -27,7 +27,10 @@
 
 %%% Helpers
 
+%% The host is registered under one name, so a case that failed before its stop leaves one
+%% that the next case would meet as already_started: every case begins by ending it.
 host(Record) ->
+    _ = [stop(Left) || Left <- [whereis(?H)], Left =/= undefined],
     {ok, Host} = ?H:start_link(Record),
     unlink(Host),
     Host.
@@ -272,19 +275,46 @@ transfer_deadline_test_() ->
         stop(Host)
     end}.
 
-%% A short command costs one poll when the card has answered by then, and no sleep when it
-%% answers within the spin, sdio_spin_us, here at the second poll, which follows the first
-%% at once (docs/design-wifi.md, "Performance"). Sleeps are counted as the host's calls of timer:sleep/1.
+%% A short command costs one poll when the card has answered by then, and so no sleep
+%% (docs/design-wifi.md, "Performance"). Sleeps are counted as the host's calls of timer:sleep/1.
 short_command_cost_test() ->
     Reads = lists:duplicate(10, {read, 1, 0}),
     {Record, Host, Ref} = attached(#{}),
     Before = polls(Record),
     {{ok, _}, Sleeps} = sleeps(Host, fun() -> ?H:run(Host, Ref, Reads, ?CALL_MS) end),
     ?assertEqual({10, 0}, {polls(Record) - Before, Sleeps}),
-    ok = set(Record, delay, 1),
-    {{ok, _}, LateSleeps} = sleeps(Host, fun() -> ?H:run(Host, Ref, Reads, ?CALL_MS) end),
-    ?assertEqual(0, LateSleeps),
     stop(Host).
+
+%% A card that answers at the second poll costs no sleep while the spin, sdio_spin_us, lasts:
+%% the second poll follows the first at once. Past the spin the second poll waits a poll
+%% period, one sleep. The spin is a wall-clock bound, so the test gives the wait a spin no run
+%% outlasts and one already over, and counts sleeps; it does not time the host's own spin.
+spin_decides_between_polling_at_once_and_sleeping_test() ->
+    Reads = lists:duplicate(10, {read, 1, 0}),
+    {ok, [Command]} = erx_sdio:commands({read, 1, 0}, #{}),
+    {ok, Plan} = erx_blk_write:sdio_plan(Command),
+    Spun = fun(SpinUs) ->
+               Record = card(#{}),
+               ok = set(Record, delay, 1),
+               {ok, Regs} = erx_blk_sd_regs:open(Record),
+               Polled = erx_blk_sdhci:polled(Regs),
+               Parent = self(),
+               Worker = spawn_link(fun() ->
+                   receive go -> ok end,
+                   Done = lists:foldl(fun(_, Acc) ->
+                                          {{response, _}, _Card, Next} =
+                                              erx_blk_sdhci:poll_issue(Acc, Plan, {?ERX_SDIO_POLL_MS, SpinUs}, ?CALL_MS),
+                                          Next
+                                      end, Polled, Reads),
+                   Parent ! {self(), Done},
+                   receive stop -> ok end
+               end),
+               {_, Sleeps} = sleeps(Worker, fun() -> Worker ! go, receive {Worker, Done} -> Done end end),
+               Worker ! stop,
+               {polls(Record), Sleeps}
+           end,
+    ?assertEqual({20, 0}, Spun(600 * 1000 * 1000)),
+    ?assertEqual({20, 10}, Spun(0)).
 
 polls(Record) ->
     length([read || {read, interrupt} <- log(Record)]).
