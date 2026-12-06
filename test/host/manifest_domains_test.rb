@@ -269,13 +269,20 @@ class ManifestDomainsTest < Minitest::Test
   end
 
   # The code_objects service is served once, under that name, by the system domain: the
-  # name and server the domain service grants every session's facet under.
+  # name and server the domain service grants every session's facet under. No service of
+  # another interface takes the name, so no template's facet row can give a session a
+  # second grant of it, which the boot view's one facet of a name per grantee does not
+  # see, since no facet row grants the domain service's own.
   def test_the_code_objects_service_is_the_system_domain_s_alone
     objects = service('code_objects', 'system').sub('interface 1', 'interface code_objects')
+    namesake = service('other', '@domain.beta').sub('  server', "  name \"code_objects\"\n  server")
     [objects.sub('server system', 'server @domain.alpha'), objects.sub('service code_objects', 'service objects'),
      objects + objects.sub('service code_objects', 'service objects')].each do |row|
       refused(Erx::Manifest::Invalid, 'service.interface', @source + row,
               message: /the manifest serves code_objects once, by that name, from the/)
+    end
+    [service('code_objects', '@domain.beta'), objects + namesake].each do |row|
+      refused(Erx::Manifest::Invalid, 'service.name', @source + row, message: /the name code_objects is the system domain's/)
     end
   end
 

@@ -3863,10 +3863,16 @@ module Erx
 
       # At most one service of the code_objects interface, named code_objects and served by
       # the system domain, the name and server the domain service grants every session's
-      # facet under (docs/design-system.md, "The code_objects facet").
+      # facet under (docs/design-system.md, "The code_objects facet"), and no service of
+      # another interface by that name: every session holds the domain service's own
+      # grant of it, which no facet row states, so the boot view's one facet of a name per
+      # grantee would not see a template's second grant of the name.
       def check_code_objects_service(service_rows)
         interface = fetch_interface(CODE_OBJECTS)
         system = @codec.constant('mf_none')
+        if service_rows.any? { |row| row.fetch('name') == CODE_OBJECTS.b && row.fetch('interface') != interface }
+          invalid("the name #{CODE_OBJECTS} is the system domain's #{CODE_OBJECTS} service's alone", 'service.name')
+        end
         found = service_rows.select { |row| row.fetch('interface') == interface }
         return if found.empty?
         return if found.size == 1 && found.first.fetch('name') == CODE_OBJECTS.b && found.first.fetch('server') == system
