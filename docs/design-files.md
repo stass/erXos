@@ -1186,6 +1186,72 @@ the link, where `lopen` fails with `eloop`; a pipelined open, `setattr` or
 named, and the client learns of the link from the walk's reply and follows
 it itself ([Resolving a path](#resolving-a-path)).
 
+#### Operands by names
+
+An operation on a path needs no fid of its own. Wherever the protocol's
+table marks a fid field `named`, a client inside the machine may give
+`{Fid, Names}` in the fid's place: the node that walking `Names`, at
+most 16 plain names, from `Fid` reaches, or from the grant's root when
+`Fid` is `?NOFID`. No names at all is the starting node itself. The
+marked fields are the ones whose fid the request leaves as it found it:
+the node of `getattr`, `setattr`, `readlink` and `statfs`; the directory
+of `mkdir`, `mknod`, `symlink` and `unlinkat`; both directories of
+`renameat`; and both fids of `link`. A request that opens, makes or ends
+a fid (`lopen`, `lcreate`, `walk`, `xattrwalk`, `xattrcreate`, `clunk`,
+`remove`), and one that needs an opened fid (`read`, `write`, `readdir`,
+`fsync`, `lock`, `getlock`), takes fids only.
+
+The grant answers such a request as it answers the walk of each named
+operand into a new fid, the request on those fids and their clunks,
+sent together ([Pipelined requests](#pipelined-requests)), with two
+differences. It makes no fid, so no owner is monitored for one and
+nothing is clunked; the tree sees what it sees of the three requests,
+its `walk` for each name, the request's callback on the node the walk
+reached, and that node's `forget` where the tree has one
+([Serving](#serving-the-erx_fs-behaviour)). And it answers with one
+term. When every walk passed all its names the term is
+`{walked, Walks, Reply}`, where `Walks` holds, in the order of the
+request's fields, what a `walk` of each named operand answers,
+`{ok, Qids}`, and `Reply` is the request's own reply. When a walk did
+not, the term is `{walked, Walks}`, where a walk that stopped answers
+the qids it passed and one that failed at its first name its
+`{error, Posix}`. In the second case the request has not run and
+nothing has changed, as a request sent behind a walk that made no fid
+changes nothing. A refusal that concerns the whole request, `erofs` on
+a grant that takes no write and `emfile` past the requests in flight,
+is the plain `{error, Posix}` the request would get without names, and
+the client takes it as the error of each of its walks. The client reads
+each of `Walks` as it reads a walk's reply: a walk that stopped, or
+ended on a link the operation follows, goes to the resolver's
+resumption ([Resolving a path](#resolving-a-path)).
+
+The walk's rules are `walk`'s: plain names, a source fid that is not
+opened, and no link followed. The request's rules are its own: a grant
+that takes no write refuses a change with `erofs` before its tree sees
+it. A named operand holds no fid, so it counts against no fid bound,
+and its request counts as one request in flight ([Bounds](#bounds)).
+
+The client sends by names the operations whose fids it needs only for
+the request: `stat`, `statfs` and `readlink` of a path, `mkdir` and
+`symlink` in a directory, `unlink` and `rmdir` of a name, and `rename`
+of one name to another, each as one request, with a path of no more than
+16 names named from the grant's root. A longer path walks its first
+names ahead into fids of its own and names the rest from the last of
+them, sending the walks, the request and the clunks together. An
+operation that keeps a fid after the request (an open, a directory
+listing, a file whose attributes are set) walks into fids as before. A
+`link` stays two exchanges: it walks both paths first, and sends the
+`link` on their fids only when both walks have passed, because a link
+by names would hard-link a final symbolic link before the client
+follows it, as the resolver does for the path it names
+([Resolving a path](#resolving-a-path)).
+
+9P2000.L has no such form, so it never crosses an edge: the codec
+refuses to encode a request with a named operand, a bridge to a server
+outside erXos sends the walks, the request and the clunks on fids of
+its own, one after the other, and builds the same reply, and a client
+outside erXos has no bytes to send one with.
+
 ### The codec
 
 `erx_9p` turns the protocol's terms into 9P2000.L's bytes and back, for
