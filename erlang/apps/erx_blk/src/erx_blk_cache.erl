@@ -45,7 +45,7 @@ process that made them, so only the volume reaches them, and they end
 with it.
 """.
 
--export([new/1, form/3, admit/3, written/4, discarded/3, trim/1, charge/1, entries/1]).
+-export([new/1, give_away/2, form/3, admit/3, written/4, discarded/3, trim/1, charge/1, entries/1]).
 -export_type([cache/0, kind/0, kinds/0, form/0, shares/0]).
 
 -record(cache, {entries :: ets:tid(), order :: ets:tid(), kinds :: kinds(),
@@ -90,6 +90,18 @@ new(#{kinds := Kinds, shares := #{metadata := _, data := _} = Shares}) ->
     ets:insert(Order, [{mark, 0} | [{{counter, Segment}, 0, 0} || Segment <- ?SEGMENTS]]),
     #cache{entries = ets:new(erx_blk_cache_entries, [set, ?ACCESS, {keypos, #entry.address}]),
            order = Order, kinds = Kinds, shares = Shares}.
+
+
+-doc """
+Cache handed to Process, which uses it from then on, and the calling process, which
+made it, no more: its tables pass to Process, and end with it. Process takes the one
+'ETS-TRANSFER' message of each table, which it may drop.
+""".
+-spec give_away(cache(), pid()) -> ok.
+give_away(#cache{entries = Entries, order = Order}, Process) ->
+    true = ets:give_away(Entries, Process, erx_blk_cache),
+    true = ets:give_away(Order, Process, erx_blk_cache),
+    ok.
 
 -doc """
 The form of kind Kind of the block at Address: {ok, Form}, or {error,

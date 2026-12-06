@@ -32,6 +32,7 @@ require_relative '../../tools/lib/erx/runner'
 # stay in build/f2fs-oracle/ until the next run.
 class F2fsOracleGuestTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
+  VOLUME = 'erlang/apps/erx_f2fs/src/erx_f2fs_volume.erl'
   GUEST = Erx::F2fsOracleGuest
   NAMES = %w[vault].freeze
   ORACLE_OFF = 'the F2FS oracle guest boots Linux under QEMU for minutes; set ERX_F2FS_ORACLE=1 to run it'
@@ -39,7 +40,7 @@ class F2fsOracleGuestTest < Minitest::Test
   NOTHING = GUEST::NOTHING
   # A record (erx_f2fs_listing:record_reader/1) of the root alone: an empty file system.
   ROOT_ONLY = /\A\.\0d\0[0-7]{1,6}\0[0-9]{1,20}\0[0-9]{1,20}\0[0-9]{1,20}\0\0\z/n
-  TESTS = %w[test/erlang/erx_f2fs_codec_tests.erl test/erlang/erx_f2fs_corpus.erl test/erlang/erx_f2fs_cached.erl
+  TESTS = %w[test/erlang/erx_f2fs_calls.erl test/erlang/erx_f2fs_codec_tests.erl test/erlang/erx_f2fs_corpus.erl test/erlang/erx_f2fs_cached.erl
              test/erlang/erx_f2fs_mount_tests.erl
              test/erlang/erx_f2fs_core_tests.erl test/erlang/erx_f2fs_listing.erl
              test/erlang/erx_f2fs_volume_tests.erl].freeze
@@ -353,7 +354,8 @@ class F2fsOracleGuestTest < Minitest::Test
     fsck = File.join(directory, 'fsck')
     [trees, fsck].each { |path| Dir.mkdir(path) }
     Dir.mktmpdir('erx-f2fs-oracle-erlang') do |work|
-      ErlangBuild.compile(work, applications: %w[erx erx_files erx_blk erx_f2fs], tests: TESTS)
+      ErlangBuild.compile(work, applications: %w[erx erx_files erx_blk erx_f2fs], tests: TESTS,
+                          replaced: { VOLUME => File.read(File.join(ROOT, VOLUME)) }, defines: %w[TEST])
       erxos(work, 'oracle_images', trees, seconds: 60)
       images = Dir.glob(File.join(trees, '*.img')).sort.map do |path|
         GUEST::Image.new(name: File.basename(path, '.img'), path: path, origin: :foreign)
@@ -386,7 +388,8 @@ class F2fsOracleGuestTest < Minitest::Test
     trees = File.join(directory, 'trees')
     Dir.mkdir(trees)
     Dir.mktmpdir('erx-f2fs-oracle-erlang') do |work|
-      ErlangBuild.compile(work, applications: %w[erx erx_files erx_blk erx_f2fs], tests: TESTS)
+      ErlangBuild.compile(work, applications: %w[erx erx_files erx_blk erx_f2fs], tests: TESTS,
+                          replaced: { VOLUME => File.read(File.join(ROOT, VOLUME)) }, defines: %w[TEST])
       erxos(work, 'oracle_written', trees, seconds: 60)
       images = Dir.glob(File.join(trees, '*.img')).sort.map do |path|
         GUEST::Image.new(name: File.basename(path, '.img'), path: path)
@@ -424,7 +427,8 @@ class F2fsOracleGuestTest < Minitest::Test
 
     corpora = %w[f2fs tmpfs].map { |kind| GUEST::Corpus.new(name: "corpus-#{kind}", kind: kind) }
     Dir.mktmpdir('erx-f2fs-oracle-erlang') do |work|
-      ErlangBuild.compile(work, applications: %w[erx erx_files erx_blk erx_f2fs], tests: CORPUS_TESTS)
+      ErlangBuild.compile(work, applications: %w[erx erx_files erx_blk erx_f2fs], tests: CORPUS_TESTS,
+                          replaced: { VOLUME => File.read(File.join(ROOT, VOLUME)) }, defines: %w[TEST])
       input = File.join(work, 'runs.etf')
       erxos(work, 'oracle_corpus', input, seconds: 60)
       beams = GUEST::CORPUS_MODULES.to_h { |name| [name, File.binread(File.join(work, "#{name}.beam"))] }
@@ -465,7 +469,8 @@ class F2fsOracleGuestTest < Minitest::Test
     trees = File.join(directory, 'trees')
     Dir.mkdir(trees)
     Dir.mktmpdir('erx-f2fs-oracle-erlang') do |work|
-      ErlangBuild.compile(work, applications: %w[erx erx_files erx_blk erx_f2fs], tests: TESTS)
+      ErlangBuild.compile(work, applications: %w[erx erx_files erx_blk erx_f2fs], tests: TESTS,
+                          replaced: { VOLUME => File.read(File.join(ROOT, VOLUME)) }, defines: %w[TEST])
       erxos(work, 'oracle_churn_seed', trees, seconds: 60)
       seed = GUEST::Image.new(name: 'seed', path: File.join(trees, 'seed.img'))
       churn = GUEST::Churn.new(name: 'churned', from: seed)
@@ -537,7 +542,8 @@ class F2fsOracleGuestTest < Minitest::Test
     assert_equal 1, mount.scan(F2fsChainRefusal::ANCHOR).size, 'the seed no longer applies: the chain refusal left out'
     { {} => true, { MOUNT => mount.sub(F2fsChainRefusal::ANCHOR) { F2fsChainRefusal::LEFT_OUT } } => false }.each do |replaced, refused|
       Dir.mktmpdir('erx-f2fs-oracle-erlang') do |work|
-        ErlangBuild.compile(work, applications: %w[erx erx_files erx_blk erx_f2fs], tests: TESTS, replaced: replaced)
+        ErlangBuild.compile(work, applications: %w[erx erx_files erx_blk erx_f2fs], tests: TESTS,
+                          replaced: { VOLUME => File.read(File.join(ROOT, VOLUME)) }.merge(replaced), defines: %w[TEST])
         output, status = erxos_run(work, 'oracle_chain_refused', trees, inode, seconds: 60)
         assert_equal refused, status.success?, Erx::LineEscape.escape(output)
         # Left out, the refusal lets the mount reader mount the volume at its checkpoint.
@@ -560,7 +566,8 @@ class F2fsOracleGuestTest < Minitest::Test
     trees = File.join(directory, 'trees')
     Dir.mkdir(trees)
     Dir.mktmpdir('erx-f2fs-oracle-erlang') do |work|
-      ErlangBuild.compile(work, applications: %w[erx erx_files erx_blk erx_f2fs], tests: CUT_TESTS)
+      ErlangBuild.compile(work, applications: %w[erx erx_files erx_blk erx_f2fs], tests: CUT_TESTS,
+                          replaced: { VOLUME => File.read(File.join(ROOT, VOLUME)) }, defines: %w[TEST])
       erxos(work, 'oracle_cuts', trees, CUTS.to_s, seconds: 300)
       images = Dir.glob(File.join(trees, '*.img')).sort.map do |path|
         GUEST::Image.new(name: File.basename(path, '.img'), path: path)

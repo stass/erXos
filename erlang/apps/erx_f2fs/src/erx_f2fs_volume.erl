@@ -3,21 +3,30 @@
 
 -module(erx_f2fs_volume).
 -moduledoc """
-The volume process of a mounted F2FS volume (docs/design-f2fs.md, "One
-process owns a volume" and "Processes and ownership"): the one process
-that holds the volume's state and reads and writes its window, and the
-one client of that window. The callback module erx_f2fs makes each erx_fs
-callback one call to it.
+The volume of a mounted F2FS volume (docs/design-f2fs.md, "One process
+owns a volume" and "Processes and ownership"): its state, and the volume
+process that holds it, reads and writes its window and is the one client
+of that window. The volume process is its tree's owner, an erx_fs owner of
+the shared tree erx_f2fs serves (start/1): each erx_fs callback of a grant
+is one step of this module on the state the owner keeps (step/3,
+release/4), so a record's walk and operation run in the process that
+holds the state, with no other process between and no call to make.
 
-It mounts in init/1 (erx_f2fs_mount) and then serves one request at a
-time, in the order they arrive, so no two requests interleave. What a
+The volume starts pending (start/1), before anything waits on the device,
+and takes grants as rows at once; mount/2 mounts a window in the process
+that calls it, the mount process, the window's only client until it hands
+the mounted state to the volume as its tree's outcome (erx_fs:outcome/2),
+which adopt/1 takes up in the volume: from then on the volume is the
+window's only client. A mount that fails hands nothing; its process ends.
+start_link/2 does both in the caller, for the volume's own tests. Requests
+run one at a time, in the order they arrive, so no two interleave. What a
 request does is erx_f2fs_request's, pure; this module does its effects.
 A step reads the volume's metadata cache, erx_blk_cache, of the kinds
 erx_f2fs_core:kinds/1 names. One that answers {need, Needs} has those
 blocks read, every contiguous run of them as one window request of at
 most the window's max_sectors, all sent at once and collected in order,
 each admitted as the kind it was needed as, and runs again from the
-start. The cache trims to the shares start_link/2 was given only after a step
+start. The cache trims to the shares mount/2 was given only after a step
 answers and after each written batch, so every block a step was given
 stays until it answers. A write the window answered ok replaces the
 entry at each of its blocks, as the kind erx_f2fs_core:written_kind/3
@@ -87,15 +96,16 @@ request asks for again.
 
 A read-write volume keeps the holds of "The interface" beside its core
 state, never in it, so a request that changes only holds leaves that
-state, and the cleaner's verdict kept over it, as they were. A walk's or
-a make's answer holds the node for the process the call came from until
-that process's forget, and each handle an open, a hold or a file make
-answers, numbered from the volume's one count, which rises for its life,
-holds its file until the clunk of that handle, so a repeated clunk, or a
-clunk from one client of the process, releases no other open's hold.
-Both releases arrive as casts, after the caller's earlier calls, and a
-caller's end, seen by a monitor, releases all its walks and handles
-held. An inode that loses its last name stays an orphan
+state, and the cleaner's verdict kept over it, as they were:
+a walk's or a make's answer holds the node for its holder, the grant the
+step runs for, until that grant's forget, and each handle an open, a hold
+or a file make answers, numbered from the volume's one count, which rises
+for its life, holds its file until the clunk of that handle, so a repeated
+clunk, or a clunk through another grant, releases no other open's hold. A
+grant's owner forgets what it walked and clunks what it opened when the
+grant ends. A request made through call/2, the volume's own tests' way in,
+holds for the calling process, whose end, seen by a monitor, releases all
+its walks and handles held. An inode that loses its last name stays an orphan
 while anything holds it, so its handles go on reading it. After every
 request, release and end, each orphan no grant holds is freed by reap
 steps, each stored as a change is, so a checkpoint may fall between
@@ -118,10 +128,9 @@ and keeps none apart. A request reads them through its reader
 (erx_f2fs_request:reader/2). A
 counter that can draw no more fails the mount, or refuses the step, eio.
 """.
--behaviour(gen_server).
-
--export([start_link/2, call/2, checkpoint/2, unmount/1]).
--export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
+-export([start/1, mount/2, hand/2, start_link/2, call/2, checkpoint/2, unmount/1]).
+%% The steps of the volume's owner, for erx_f2fs's callbacks.
+-export([adopt/1, step/3, release/4, info/2]).
 
 -ifdef(TEST).
 -export([read_only_from/2, errno/1]).
@@ -135,10 +144,55 @@ counter that can draw no more fails the mount, or refuses the step, eio.
 -define(SECTORS_PER_BLOCK, (?BLOCK_SIZE div ?SECTOR_SIZE)).
 %% The log a write's blocks are claimed in (docs/design-f2fs.md, "Scope: features and forms").
 -define(WARM_DATA, 1).
+%% The volume state's live words beyond the mount's tables, which its allowance
+%% bounds: the core's other maps, the versions and the epoch's dirty nodes, and a
+%% step's working set, the blocks and terms it holds while it runs. The cache's
+%% tables are ETS, off the heap, and bounded by ?CACHE_SHARE alone; its blocks count
+%% only while a step holds them. A collection of the volume's heap meets the bound
+%% with three times its live words (erx_fs:reserve_words/2), so the bound's tree
+%% part is three times these and the allowance's words. Measured through a grant
+%% writing 2,000 files of 4 KiB in 20 directories, statting each and checkpointing,
+%% on read-write volumes of 128 MiB and 4 GiB (stock OTP 29.1.2's JIT emulator on an
+%% Apple Silicon host): the volume's heap peaked at 955,773 and 1,196,386 words, and
+%% at 1,971,332 and 1,892,544 words with the binaries it held; its state was 93,193
+%% and 187,893 words; its cache's tables held 142,484 words off the heap.
+-define(STATE_WORDS, (1 bsl 20)).
 
 -doc """
-The volume over Window, an erx_blk_window, linked to the caller, mounting
-with at most Allowance bytes of tables: {ok, Pid}; {error, {refused,
+Starts the volume, linked to the caller, pending: its tree's owner, which
+takes grants as rows and holds their records until the mount hands it the
+mounted state (mount/2, erx_fs:outcome/2), or ends at an outcome of none.
+Its heap bound counts, beside its rows', the state of a mount of at most
+Allowance bytes of tables, the allowance mount/2 is given.
+""".
+-spec start(non_neg_integer()) -> {ok, pid()}.
+start(Allowance) ->
+    erx_fs:start_owner(erx_f2fs, {pending, erx_f2fs:tree_name()},
+                       #{shared => Allowance div erlang:system_info(wordsize) + ?STATE_WORDS}).
+
+-doc """
+The volume over Window, mounted in the caller (mount/2) and handed to a
+volume start/1 starts, linked to the caller: {ok, Pid}, or the mount's
+failure, with no volume left.
+""".
+-spec start_link(pid(), #{allowance := non_neg_integer(), shares := erx_blk_cache:shares(),
+                          mode => read_only | read_write, period => pos_integer()}) ->
+          {ok, pid()} | {error, {refused, atom()} | atom()}.
+start_link(Window, #{allowance := Allowance} = Options) when is_pid(Window) ->
+    {ok, Volume} = start(Allowance),
+    case mount(Window, Options) of
+        {ok, State} ->
+            ok = hand(Volume, State),
+            {ok, Volume};
+        {error, _} = Failed ->
+            unlink(Volume),
+            exit(Volume, kill),
+            Failed
+    end.
+
+-doc """
+The state of the volume over Window, an erx_blk_window, mounted in the
+calling process with at most Allowance bytes of tables: {ok, State}; {error, {refused,
 Errno}} when the mount reader, erx_f2fs_mount:mount/3, which reads only the
 medium, refuses what it holds: eintegrity for read blocks that fail a check
 or a chain to replay, enomem for tables that pass the allowance, eio for a
@@ -159,13 +213,12 @@ blocks and their forms and of files' data blocks (docs/design-storage.md,
 "The metadata cache"); a data share of 0 keeps a data block for its step
 alone.
 """.
--spec start_link(pid(), #{allowance := non_neg_integer(), shares := erx_blk_cache:shares(),
-                          mode => read_only | read_write, period => pos_integer()}) ->
-          {ok, pid()} | {error, {refused, atom()} | atom()}.
-start_link(Window, #{allowance := Allowance, shares := Shares} = Options)
-  when is_pid(Window) ->
-    gen_server:start_link(?MODULE, {Window, Allowance, Shares, maps:get(mode, Options, read_only),
-                                    maps:get(period, Options, ?ERX_F2FS_CHECKPOINT_PERIOD_MS)}, []).
+-spec mount(pid(), #{allowance := non_neg_integer(), shares := erx_blk_cache:shares(),
+                     mode => read_only | read_write, period => pos_integer()}) ->
+          {ok, map()} | {error, {refused, atom()} | atom()}.
+mount(Window, #{allowance := Allowance, shares := Shares} = Options) when is_pid(Window) ->
+    mounted({Window, Allowance, Shares, maps:get(mode, Options, read_only),
+             maps:get(period, Options, ?ERX_F2FS_CHECKPOINT_PERIOD_MS)}).
 
 -doc """
 Checkpoints Volume, the durability facet's call (docs/design-f2fs.md, "The
@@ -188,22 +241,38 @@ either way.
 -spec unmount(pid()) -> ok | {error, eio}.
 unmount(Volume) -> call(Volume, unmount).
 
--doc "Request, checkpoint or unmount on Volume, eio once the volume has ended.".
+-doc """
+Hands Volume, a volume start/1 started, State, which mount/2 answered in the calling
+process: its outcome, after the cache's tables pass to it, so the calling process
+holds nothing of the volume from then on.
+""".
+-spec hand(pid(), map()) -> ok.
+hand(Volume, #{cache := Cache} = State) ->
+    ok = erx_blk_cache:give_away(Cache, Volume),
+    erx_fs:outcome(Volume, {ok, State}).
+
+-doc """
+Request, checkpoint or unmount on Volume, eio once the volume has ended: a
+message of the volume's own domain, which only its tests and its checkpoint
+and unmount send; a request's holds are the calling process's.
+""".
 -spec call(pid(), erx_f2fs_request:request() | {checkpoint, boolean()} | unmount) -> term().
 call(Volume, Request) ->
-    try gen_server:call(Volume, Request, infinity) catch exit:_ -> {error, eio} end.
+    Alias = monitor(process, Volume, [{alias, reply_demonitor}]),
+    Volume ! {?MODULE, Alias, self(), Request},
+    receive
+        {Alias, Reply} -> Reply;
+        {'DOWN', Alias, process, _, _} -> {error, eio}
+    end.
 
 %%% The mount
 
--doc false.
--spec init({pid(), non_neg_integer(), erx_blk_cache:shares(), read_only | read_write, pos_integer()}) ->
-          {ok, map()} | {error, {refused, atom()} | atom()}.
-init({Window, Allowance, Shares, Mode, Period}) ->
+%% The mount, in the calling process; the timer and the window's watch are
+%% the volume's (adopt/1).
+mounted({Window, Allowance, Shares, Mode, Period}) ->
     case erx_blk_window:info(Window) of
         {ok, #{sectors := Sectors, max_sectors := MaxSectors, role := Role}}
           when is_integer(MaxSectors), MaxSectors >= ?SECTORS_PER_BLOCK ->
-            %% The window's end ends the volume (handle_info/2).
-            _ = monitor(process, Window),
             Effects = #{window => Window, max_blocks => MaxSectors div ?SECTORS_PER_BLOCK,
                         monitors => #{}, stuck => #{}, period => Period, handles => 1},
             Partition = Sectors div ?SECTORS_PER_BLOCK,
@@ -212,11 +281,8 @@ init({Window, Allowance, Shares, Mode, Period}) ->
                 {{ok, Volume}, Cached} ->
                     case mount_versions() of
                         {ok, Versions} ->
-                            case mounted(Cached#{volume => Volume, versions => Versions},
-                                         writable(Mode, Role, Volume)) of
-                                {ok, #{core := _} = Writable} -> {ok, ticked(Writable)};
-                                Mounted -> Mounted
-                            end;
+                            writable_mounted(Cached#{volume => Volume, versions => Versions},
+                                             writable(Mode, Role, Volume));
                         {error, eio} ->
                             {error, eio}
                     end;
@@ -264,9 +330,9 @@ rooted(Mount, Shares, Effects) ->
 
 %% A mounted volume's state: a read-write one's core state, read through
 %% the cache, committed by the mount checkpoint.
-mounted(State, false) ->
+writable_mounted(State, false) ->
     {ok, State};
-mounted(#{volume := Volume} = State, true) ->
+writable_mounted(#{volume := Volume} = State, true) ->
     case stepped(fun(Given) -> erx_f2fs_core:state(Volume, Given) end, State) of
         {ok, Core} ->
             case reaped(State#{core => Core, holds => erx_f2fs_core:no_holds(),
@@ -442,30 +508,33 @@ errno({refused, enametoolong}) -> enametoolong.
 
 %%% Requests
 
--doc false.
-handle_call(unmount, _From, #{core := _} = State) ->
-    case frozen(State) of
-        {ok, Frozen} -> {stop, normal, ok, Frozen};
-        {error, _} -> {stop, eio, {error, eio}, State}
-    end;
-handle_call(unmount, _From, State) ->
-    {stop, normal, ok, State};
-handle_call({checkpoint, Freeze}, _From, #{core := _} = State) ->
-    case checkpointed(Freeze, State) of
-        {ok, State1} -> {reply, ok, State1};
-        {error, _} -> {stop, eio, {error, eio}, State}
-    end;
-handle_call({checkpoint, _Freeze}, _From, State) ->
-    {reply, ok, State};
-handle_call(Request, {Grant, _Tag}, State) ->
+-doc """
+State adopted by the volume process at its mount's outcome: the window's
+end watched, which ends the volume, and a read-write volume's checkpoint
+timer started.
+""".
+-spec adopt(map()) -> map().
+adopt(#{window := Window} = State) ->
+    _ = monitor(process, Window),
+    case State of
+        #{core := _} -> ticked(State);
+        #{} -> State
+    end.
+
+-doc """
+One request of a grant whose holds are Holder's: {Reply, State1}, or {ended,
+Reply, State1} when a write or flush failed and the volume ends with eio.
+""".
+-spec step(erx_f2fs_request:request(), term(), map()) -> {term(), map()} | {ended, term(), map()}.
+step(Request, Holder, State) ->
     case moved(erx_f2fs_request:start(Request, reader(State)), State) of
         {ended, Reply, State1} ->
-            {stop, eio, answered(Reply), State1};
+            {ended, answered(Reply), State1};
         {Answer, #{handles := No} = State1} ->
             {Reply, Opened} = erx_f2fs_request:numbered(Answer, No),
-            case reaped(held(placed(Request, Reply) ++ Opened, Grant, State1#{handles := No + 1})) of
-                {ok, State2} -> {reply, answered(Reply), cleaning(State2)};
-                {ended, State2} -> {stop, eio, answered(Reply), State2}
+            case reaped(held(placed(Request, Reply) ++ Opened, Holder, State1#{handles := No + 1})) of
+                {ok, State2} -> {answered(Reply), cleaning(State2)};
+                {ended, State2} -> {ended, answered(Reply), State2}
             end
     end.
 
@@ -483,15 +552,17 @@ placed({make, _Make}, {ok, Node, _Qid}) -> [{Node, walk}];
 placed({make, _Make}, {ok, Node, _Qid, _Handle}) -> [{Node, walk}];
 placed(_Request, _Reply) -> [].
 
-%% State with the holds Placed for Grant, watched by a monitor; a read-only
+%% State with the holds Placed for Holder; a read-only
 %% volume keeps none, as nothing on it loses a name.
 held([], _Grant, State) ->
     State;
-held(Placed, Grant, #{holds := Holds, monitors := Monitors} = State) ->
-    Held = lists:foldl(fun({Node, Kind}, H) -> erx_f2fs_core:hold(H, Grant, Node, Kind) end, Holds, Placed),
+held(Placed, Holder, #{holds := Holds, monitors := Monitors} = State) ->
+    Held = lists:foldl(fun({Node, Kind}, H) -> erx_f2fs_core:hold(H, Holder, Node, Kind) end, Holds, Placed),
+    %% A grant's owner releases its holds; a process of call/2 is watched.
     Watched = case Monitors of
-                  #{Grant := _} -> Monitors;
-                  #{} -> Monitors#{Grant => monitor(process, Grant)}
+                  #{Holder := _} -> Monitors;
+                  #{} when is_pid(Holder) -> Monitors#{Holder => monitor(process, Holder)};
+                  #{} -> Monitors
               end,
     State#{holds := Held, monitors := Watched};
 held(_Placed, _Grant, State) ->
@@ -562,52 +633,110 @@ drawn() ->
             {error, eio}
     end.
 
-%% A caller's forget of a node releases its walk's hold, and a clunk of a
-%% handle that handle's hold; a stale node or handle holds nothing here,
-%% so its release changes nothing.
--doc false.
-handle_cast({forget, Caller, Node}, #{holds := Holds} = State) when is_pid(Caller) ->
-    after_release(State#{holds := erx_f2fs_core:release(Holds, Caller, Node, walk)});
-handle_cast({clunk, Caller, Handle}, #{holds := Holds} = State) when is_pid(Caller) ->
+-doc """
+State with Holder's forget of a node, {forget, Node}, releasing its walk's
+hold, or the clunk of a handle, {clunk, Handle}, that handle's hold, and
+every orphan that no longer holds freed: State1, or {ended, State1} when a
+checkpoint between the frees failed. A stale node or handle holds nothing
+here, so its release changes nothing, and a read-only volume keeps no hold.
+""".
+-spec release(forget | clunk, term(), term(), map()) -> map() | {ended, map()}.
+release(forget, Holder, Node, #{holds := Holds} = State) ->
+    after_release(State#{holds := erx_f2fs_core:release(Holds, Holder, Node, walk)});
+release(clunk, Holder, Handle, #{holds := Holds} = State) ->
     case erx_f2fs_request:handle_hold(Handle) of
-        {Node, Kind} -> after_release(State#{holds := erx_f2fs_core:release(Holds, Caller, Node, Kind)});
-        none -> {noreply, State}
+        {Node, Kind} -> after_release(State#{holds := erx_f2fs_core:release(Holds, Holder, Node, Kind)});
+        none -> State
     end;
-handle_cast(_Request, State) ->
-    {noreply, State}.
+release(_Release, _Holder, _Term, State) ->
+    State.
 
-%% The window's end ends the volume with eio, as a failed write does, so
-%% no request is answered over a medium it can no longer reach, an fsync
-%% with nothing to commit included. A grant's end releases its holds, a read-write volume's tick
-%% checkpoints what the epoch holds, and a cleaning step asked for runs
-%% while the cleaner is still due; the window's late answers and stray
-%% messages, a tick's among them, are dropped.
--doc false.
-handle_info({timeout, Tick, checkpoint}, #{tick := Tick} = State) ->
+-doc """
+A message to the volume process that its owner does not take: {ok, State1},
+or {stop, Reason}, the volume's end. A request, checkpoint or unmount of
+call/2 is answered to its alias. The window's end ends the volume with eio,
+as a failed write does, so no request is answered over a medium it can no
+longer reach, an fsync with nothing to commit included. The end of a
+process that made requests through call/2 releases its holds, a read-write
+volume's tick checkpoints what the epoch holds, and a cleaning step asked
+for runs while the cleaner is still due; the window's late answers and
+stray messages, a tick's among them, are dropped.
+""".
+-spec info(term(), map()) -> {ok, map()} | {stop, term()}.
+info({?MODULE, Alias, Caller, Request}, State) when is_reference(Alias), is_pid(Caller) ->
+    {Reply, Next} = called(Request, Caller, State),
+    Alias ! {Alias, Reply},
+    Next;
+info({timeout, Tick, checkpoint}, #{tick := Tick} = State) ->
     case tick_taken(State) of
-        {ok, Committed} -> {noreply, Committed};
-        {error, _} -> {stop, eio, State}
+        {ok, Committed} -> {ok, Committed};
+        {error, _} -> {stop, eio}
     end;
-handle_info(clean, #{core := _} = State) ->
+info(clean, #{core := _} = State) ->
     case due_step(State) of
-        false -> {noreply, State};
-        {ended, State1} -> {stop, eio, State1};
-        {_Cleaned, State1} -> {noreply, State1}
+        false -> {ok, State};
+        {ended, _State1} -> {stop, eio};
+        {_Cleaned, State1} -> {ok, State1}
     end;
-handle_info({'DOWN', _Monitor, process, Window, Why}, #{window := Window} = State) ->
+info({'DOWN', _Monitor, process, Window, Why}, #{window := Window}) ->
     logger:error("f2fs: the window ended (~0p); the volume ends", [Why]),
-    {stop, eio, State};
-handle_info({'DOWN', Monitor, process, Grant, _Why}, #{holds := Holds, monitors := Monitors} = State)
-  when map_get(Grant, Monitors) =:= Monitor ->
-    after_release(State#{holds := erx_f2fs_core:release_grant(Holds, Grant),
-                         monitors := maps:remove(Grant, Monitors)});
-handle_info(_Message, State) ->
-    {noreply, State}.
+    {stop, eio};
+info({'DOWN', Monitor, process, Caller, _Why}, #{holds := Holds, monitors := Monitors} = State)
+  when map_get(Caller, Monitors) =:= Monitor ->
+    continued(after_release(State#{holds := erx_f2fs_core:release_grant(Holds, Caller),
+                                   monitors := maps:remove(Caller, Monitors)}));
+info(_Message, State) ->
+    {ok, State}.
+
+%% A request of call/2 from Caller: its reply and what follows, the volume
+%% going on or ending.
+called(Request, Caller, State) ->
+    case tested(Request, State) of
+        none -> served(Request, Caller, State);
+        Tested -> Tested
+    end.
+
+-ifdef(TEST).
+%% The volume's tests' one hook: Fun run on the state in the volume process,
+%% {Reply, State1}.
+tested({apply, Fun}, State) ->
+    {Reply, State1} = Fun(State),
+    {Reply, {ok, State1}};
+tested(_Request, _State) ->
+    none.
+-else.
+tested(_Request, _State) -> none.
+-endif.
+
+served(unmount, _Caller, #{core := _} = State) ->
+    case frozen(State) of
+        {ok, _Frozen} -> {ok, {stop, normal}};
+        {error, _} -> {{error, eio}, {stop, eio}}
+    end;
+served(unmount, _Caller, _State) ->
+    {ok, {stop, normal}};
+served({checkpoint, Freeze}, _Caller, #{core := _} = State) ->
+    case checkpointed(Freeze, State) of
+        {ok, State1} -> {ok, {ok, State1}};
+        {error, _} -> {{error, eio}, {stop, eio}}
+    end;
+served({checkpoint, _Freeze}, _Caller, State) ->
+    {ok, {ok, State}};
+served({release, Release, Term}, Caller, State) ->
+    {ok, continued(release(Release, Caller, Term, State))};
+served(Request, Caller, State) ->
+    case step(Request, Caller, State) of
+        {ended, Reply, _State1} -> {Reply, {stop, eio}};
+        {Reply, State1} -> {Reply, {ok, State1}}
+    end.
+
+continued({ended, _State}) -> {stop, eio};
+continued(State) -> {ok, State}.
 
 after_release(State) ->
     case reaped(State) of
-        {ok, State1} -> {noreply, State1};
-        {ended, State1} -> {stop, eio, State1}
+        {ok, State1} -> State1;
+        {ended, _State1} = Ended -> Ended
     end.
 
 %% State, with one cleaning step asked for, to run after the requests

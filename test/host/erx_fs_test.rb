@@ -44,8 +44,8 @@ class ErxFsTest < Minitest::Test
   # Each fault replaces one passage of one source; the test named in caught_by must fail.
   FAULTS = [
     Fault.new(name: "a callback whose crash ends the owner", file: OWNER,
-              from: "Class:_ when Class =/= exit -> {crashed, Fs}",
-              to: "Class:undef when Class =/= exit -> {crashed, Fs}",
+              from: "Class:_ when Class =/= exit -> {crashed, Fs, Shared}",
+              to: "Class:undef when Class =/= exit -> {crashed, Fs, Shared}",
               caught_by: 'a_crashing_callback_fails_only_its_record_test'),
     Fault.new(name: "a keeper's answer outside its record's shapes reaching the client", file: OWNER,
               from: "case erx_file_grammar:decode_reply(Record, Reply) of",
@@ -136,8 +136,8 @@ class ErxFsTest < Minitest::Test
               to: "{ok, remove(No, element(2, {Core, Owner}))};",
               caught_by: 'a_revoke_flushes_its_grants_held_records_test'),
     Fault.new(name: "a callback's exit caught as its crash is, so a tree cannot end its owner", file: OWNER,
-              from: '                Class:_ when Class =/= exit -> {crashed, Fs}',
-              to: '                _:_ -> {crashed, Fs}',
+              from: '                Class:_ when Class =/= exit -> {crashed, Fs, Shared}',
+              to: '                _:_ -> {crashed, Fs, Shared}',
               caught_by: 'a_callbacks_exit_ends_the_owner_and_its_crash_does_not_test_'),
     Fault.new(name: "a size change through a read-only open left to the tree", file: OWNER,
               from: '#open{how = {io, read, _}} when is_map_key(size, Changes) ->',

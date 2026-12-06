@@ -59,8 +59,26 @@ every callback receives it and none returns a new one, and a tree that
 changes keeps its nodes behind it, in a process or on a medium, where every
 grant reaches the same tree; or a tree of the grant's own, `{own, Tree}`, a
 value only that grant's row holds, which every callback takes and answers anew
-with its reply (`/tmp`'s, of docs/design-tmp.md). A callback's answer that is
-not one of its shapes reaches the client as `eio`.
+with its reply (`/tmp`'s, of docs/design-tmp.md); or, on an owner started
+`shared`, `{shared, Grant}`, a value of the grant's own beside the one tree
+every grant reaches, which the owner keeps: every callback takes
+`{Grant, Tree}` and answers `{Answer, Tree1}`, and the next callback of any
+grant takes `Tree1` (F2FS's volume, docs/design-f2fs.md, "One process owns a
+volume"). A callback's answer that is not one of its shapes reaches the client
+as `eio`.
+
+A shared tree is the owner's own state, so the owner is the tree's process:
+its pending tree's outcome is `{ok, Tree}`, handed to the module's `adopt/1`
+in the owner, which answers the tree it serves; every message the owner does
+not take as a file record, a control, a watch or a keeper's answer goes to
+the module's `handle_info/2`, which answers `{ok, Tree1}` or `{stop, Reason}`,
+the owner's end; each grant's row names the arguments its tree's `init/1`
+starts from (grant/3's `args`); and a failure of any of its callbacks ends
+the owner, since the tree may have done what its state before the call does
+not record. Its heap bound is its rows' reserves, as any owner's, and its
+tree's own: the tree's live words at their largest, which start_owner/3's
+`shared` gives, counted once however many grants reach the tree and as a
+collection counts them (reserve_words/2).
 """.
 
 -export([start_owner/3, start_link/3, start_link/4, start_mounted/4, start_mounted/5, grant/3, revoke/2, info/1,
@@ -182,8 +200,13 @@ not one of its shapes reaches the client as `eio`.
 %% largest_node: the largest node or handle any of its grants answers, a term
 %% the grant's heap reserve counts each open's copies of (reserve_words/2).
 -callback largest_node() -> term().
+%% A shared tree's (init/1 answers {shared, Grant}): the tree the owner serves from
+%% its pending tree's outcome {ok, Tree}, adopted in the owner's process; and each
+%% message the owner does not take, with the tree.
+-callback adopt(Tree :: term()) -> Tree1 :: term().
+-callback handle_info(Message :: term(), Tree :: term()) -> {ok, Tree1 :: term()} | {stop, Reason :: term()}.
 -optional_callbacks([subtree/3, forget/2, hold/2, readlink/2, write/4, make/4, setattr/3,
-                     unlink/4, rename/5, fsync/2, xattr/3, largest_node/0]).
+                     unlink/4, rename/5, fsync/2, xattr/3, largest_node/0, adopt/1, handle_info/2]).
 
 %% The reserve's parts (reserve_words/2), in words. The owner's own state with no
 %% grant, and what one grant may make the core hold at its bounds
@@ -207,7 +230,8 @@ not one of its shapes reaches the client as `eio`.
 -record(row, {client :: erx_fs_owner:domain(),
               subtree :: {atom(), erx_fs_grants:grantee()} | none,
               rights :: erx_fs_grant:rights(),
-              ends :: port() | pid() | none, heap :: pos_integer(), exports :: module()}).
+              ends :: port() | pid() | none, heap :: pos_integer(), exports :: module(),
+              args = none :: term()}).
 
 %% The owner: its tree's module and the arguments every grant's tree starts from, or
 %% the name of a tree whose arguments are pending; its core; the rows by grant number;
@@ -215,8 +239,9 @@ not one of its shapes reaches the client as `eio`.
 %% domain that made opens still open; one watch for each client's end, by what it
 %% watches and by its monitor; the node of each client domain whose connection refused
 %% a reply, until its ready notice; the records that came while the tree was pending,
-%% newest first, and how many of them are its own domain's; and whether it serves one
-%% grant and ends with it.
+%% newest first, and how many of them are its own domain's; whether it serves one
+%% grant and ends with it; and, for an owner of a shared tree, that tree's live words
+%% at their largest (start_owner/3), or none.
 -record(owner, {module :: module(), base :: {ok, term()} | {pending, binary()},
                 core :: erx_fs_owner:owner(),
                 rows = #{} :: #{pos_integer() => #row{}},
@@ -230,7 +255,8 @@ not one of its shapes reaches the client as `eio`.
                 blocked = #{} :: #{erx_fs_owner:domain() => node()},
                 held = [] :: [term()],
                 held_own = 0 :: non_neg_integer(),
-                lone :: boolean()}).
+                lone :: boolean(),
+                shared = none :: none | non_neg_integer()}).
 
 %% The bare messages of the owner's own domain: a change of its rows, answered to Ref,
 %% and its tree's outcome. Every message of another domain arrives in its envelope.
@@ -243,12 +269,14 @@ grant/3 adds one. `Base` is `{ok, Args}`, the arguments every grant's tree start
 from, or `{pending, Tree}`, a files mint's tree named `Tree`, whose arguments
 outcome/2 brings (docs/design-files.md, "A mint's grant runs nothing until its root
 is admitted"). `Options` are `sensitive`, `true` for an owner whose state holds a
-tree of files.
+tree of files, and `shared`, for an owner of a shared tree (moduledoc), which
+starts pending and whose outcome brings the tree itself: the live words of that
+tree's state at its largest, which its heap bound counts beside its rows'.
 """.
 -spec start_owner(module(), {ok, term()} | {pending, binary()}, map()) -> {ok, pid()}.
 start_owner(Module, Base, Options) ->
     proc_lib:start_link(?MODULE, init, [self(), {Module, Base, Options, none}], infinity,
-                        spawn_options(Module)).
+                        spawn_options(Module, Options)).
 
 -doc """
 Starts an owner of `Module`'s tree from `Args` with one grant, as start_link/4 does
@@ -270,7 +298,7 @@ start_owner/3's. A grant refused ends the owner and is the answer.
           {ok, pid(), grant_handle()} | {error, term()}.
 start_link(Module, Args, Rights, Options) ->
     proc_lib:start_link(?MODULE, init, [self(), {Module, {ok, Args}, Options, {Rights, Options}}], infinity,
-                        spawn_options(Module)).
+                        spawn_options(Module, #{})).
 
 -doc """
 Serves one grant of `Module`'s tree to the server's own domain, as start_link/3
@@ -321,7 +349,9 @@ rights it serves, `ro` for `rw` on a tree that writes nothing. `Options`:
   `Tree` (subtree/4); `{error, einval}` where the module roots none there;
 * `max_heap_size`, the words it adds to the owner's heap bound, for a tree
   that keeps its state in the owner (by default the reserve of
-  reserve_words/2 with no tree).
+  reserve_words/2 with no tree);
+* `args`, on an owner of a shared tree, the arguments the grant's `init/1`
+  starts from, which the owner's other rows need not share.
 
 On a tree in hand the root is asked once and checked before the grant takes any
 request, and a root that fails is `{error, root}`. On a pending tree the grant
@@ -387,13 +417,15 @@ largest_node(Module) ->
 
 %% The owner's spawn options. It never suspends on a busy connection (transmit/2),
 %% and its mailbox is kept off its heap, so frames that come faster than it takes
-%% them wait outside the heap bound, which counts only what its rows hold
-%% (reserve_words/2), and a flood of them ends no owner and no other client's grant.
+%% them wait outside the heap bound, which counts only what its rows and a shared
+%% tree hold (reserve_words/2), and a flood of them ends no owner and no other
+%% client's grant.
 %% What bounds the queue itself is each client domain's sender, which keeps at most
 %% file_records records in flight at a domain (docs/design-file-requests.md,
 %% "Admission"); until it does, a flood grows the owner's domain's memory (TODO.md).
-spawn_options(Module) ->
-    [{async_dist, false}, {message_queue_data, off_heap}, {max_heap_size, heap(reserve_words(Module, 0))}].
+spawn_options(Module, Options) ->
+    Tree = maps:get(shared, Options, 0),
+    [{async_dist, false}, {message_queue_data, off_heap}, {max_heap_size, heap(reserve_words(Module, Tree))}].
 
 heap(Words) ->
     #{size => Words, kill => true, include_shared_binaries => true}.
@@ -404,7 +436,8 @@ heap(Words) ->
 init(Parent, {Module, Base, Options, First}) ->
     _ = process_flag(sensitive, maps:get(sensitive, Options, false)),
     {module, Module} = code:ensure_loaded(Module),
-    Owner = #owner{module = Module, base = Base, core = erx_fs_owner:new(Module, self()), lone = First =/= none},
+    Owner = #owner{module = Module, base = Base, core = erx_fs_owner:new(Module, self()), lone = First =/= none,
+                   shared = maps:get(shared, Options, none)},
     case First of
         none ->
             proc_lib:init_ack(Parent, {ok, self()}),
@@ -420,13 +453,16 @@ init(Parent, {Module, Base, Options, First}) ->
     end.
 
 %% A callback module's tree from its arguments, {ok, Fs}: Fs is init's answer, a handle
-%% to the tree or the tree itself. An init that fails or answers neither refuses the
-%% one grant it would start, as a refused root does, and ends no other grant of the
-%% owner; one that exits ends the owner, as a callback's exit does.
-start_tree(Module, Args) ->
-    try Module:init(Args) of
-        {ok, _} = Fs -> {ok, Fs};
-        {own, _} = Fs -> {ok, Fs};
+%% to the tree or the tree itself, or on an owner of a shared tree the grant's own
+%% value beside it, the one shape that owner takes. An init that fails or answers none
+%% of its owner's shapes refuses the one grant it would start, as a refused root does,
+%% and ends no other grant of the owner; one that exits ends the owner, as a
+%% callback's exit does.
+start_tree(Module, Args, Shared) ->
+    try {Module:init(Args), Shared} of
+        {{ok, _} = Fs, false} -> {ok, Fs};
+        {{own, _} = Fs, false} -> {ok, Fs};
+        {{shared, _} = Fs, true} -> {ok, Fs};
         _ -> {error, init}
     catch
         Class:_ when Class =/= exit -> {error, init}
@@ -443,14 +479,23 @@ add(Rights, Options, #owner{rows = Rows} = Owner) ->
     No = erlang:unique_integer([positive, monotonic]),
     maybe
         {ok, Ends} ?= ends(Client, Options),
-        {ok, Tree, Served, Owner1} ?= new_grant(No, Client, Subtree, Rights, Owner),
-        ok ?= export(Client, [send], Exports),
+        {ok, Tree, Served, Owner1} ?= new_grant(No, Client, {Subtree, maps:get(args, Options, none)}, Rights, Owner),
+        ok ?= exported(No, export(Client, [send], Exports), Owner1),
         Row = #row{client = Client, subtree = Subtree, rights = Rights, ends = Ends, exports = Exports,
+                   args = maps:get(args, Options, none),
                    heap = maps:get(max_heap_size, Options, reserve_words(Owner#owner.module, 0))},
         {{ok, {self(), No, Tree, Served}}, bounded(watch(Ends, Owner1#owner{rows = Rows#{No => Row}}))}
     else
+        %% A root the tree refused may have changed a shared tree, which is kept.
+        {error, Reason, Owner2} -> {{error, Reason}, Owner2};
         {error, _} = Refused -> {Refused, Owner}
     end.
+
+%% An export refused after the grant was made in the core: the grant ends there, its
+%% root hold released, and the owner after its root is kept, since that root may have
+%% changed a shared tree that no refusal takes back.
+exported(_No, ok, _Owner) -> ok;
+exported(No, {error, Reason}, #owner{core = Core} = Owner) -> {error, Reason, perform(erx_fs_owner:revoke(No, Core), Owner)}.
 
 %% What a client's end is watched by: a grant for another domain names it.
 ends(_Client, #{ends_with := Ends}) when is_port(Ends); is_pid(Ends); Ends =:= none -> {ok, Ends};
@@ -459,14 +504,18 @@ ends(_Client, #{}) -> {error, einval}.
 
 new_grant(_No, _Client, _Subtree, Rights, #owner{module = Module, base = {pending, Tree}} = Owner) ->
     {ok, Tree, erx_fs_owner:effective_rights(Module, Rights), Owner};
-new_grant(No, Client, Subtree, Rights, #owner{module = Module, base = {ok, Args}, core = Core} = Owner) ->
+new_grant(No, Client, {Subtree, RowArgs}, Rights, #owner{module = Module, base = {ok, Base}, core = Core} = Owner) ->
+    Args = case Owner#owner.shared of
+               none -> Base;
+               _Words -> RowArgs
+           end,
     maybe
         {ok, Rooted} ?= rooted(Module, Args, Subtree),
-        {ok, Fs} ?= start_tree(Module, Rooted),
+        {ok, Fs} ?= start_tree(Module, Rooted, Owner#owner.shared =/= none),
         {{ok, Tree, Served}, Core1} ?= erx_fs_owner:grant(No, Client, Fs, Rights, Core),
         {ok, Tree, Served, Owner#owner{core = Core1}}
     else
-        {{error, _}, _Core} -> {error, root};
+        {{error, _}, Core2} -> {error, root, Owner#owner{core = Core2}};
         {error, _} = Refused -> Refused
     end.
 
@@ -512,14 +561,18 @@ watch(Ends, #owner{watches = Watches, watched = Watched} = Owner) ->
     Owner#owner{watches = Watches#{Ends => Ref}, watched = Watched#{Ref => Ends}}.
 
 %% The owner's heap bound: each row's and each ending grant's, or one grant's
-%% reserve while it has none.
-bounded(#owner{module = Module, rows = Rows, ending = Ending} = Owner) ->
+%% reserve while it has none, and a shared tree's own words as a collection counts
+%% them.
+bounded(#owner{module = Module, rows = Rows, ending = Ending, shared = Shared} = Owner) ->
     Words = case [Heap || _ := #row{heap = Heap} <- Rows] ++ maps:values(Ending) of
                 [] -> reserve_words(Module, 0);
                 Each -> lists:sum(Each)
             end,
-    _ = process_flag(max_heap_size, heap(Words)),
+    _ = process_flag(max_heap_size, heap(Words + ?COLLECTION_COPIES * tree_words(Shared))),
     Owner.
+
+tree_words(none) -> 0;
+tree_words(Words) -> Words.
 
 %% The tree's outcome: every pending row's grant made in the core from its arguments,
 %% and the records held meanwhile then run, oldest first; a row whose root is refused
@@ -527,17 +580,26 @@ bounded(#owner{module = Module, rows = Rows, ending = Ending} = Owner) ->
 %% no tree, and the owner ends, which its clients see as its end.
 outcome_came({ok, Args}, #owner{base = {pending, Tree}, rows = Rows, held = Held} = Owner) ->
     Admitted = lists:foldl(fun(No, O) -> admit(Tree, No, O) end,
-                           Owner#owner{base = {ok, Args}, held = [], held_own = 0},
+                           adopted(Args, Owner#owner{base = {ok, Args}, held = [], held_own = 0}),
                            lists:sort(maps:keys(Rows))),
-    lists:foldl(fun handle/2, Admitted, lists:reverse(Held));
+    lists:foldl(fun received/2, Admitted, lists:reverse(Held));
 outcome_came(none, #owner{base = {pending, _}}) ->
     exit({shutdown, no_tree}).
 
+%% A shared tree's outcome is the tree, which its module adopts in the owner.
+adopted(Tree, #owner{shared = Words, module = Module, core = Core} = Owner) when is_integer(Words) ->
+    Owner#owner{core = erx_fs_owner:shared(Module:adopt(Tree), Core), base = {ok, shared}};
+adopted(_Args, Owner) ->
+    Owner.
+
 admit(Pending, No, #owner{rows = Rows} = Owner) ->
-    #{No := #row{client = Client, subtree = Subtree, rights = Rights}} = Rows,
-    case named(Pending, Subtree, new_grant(No, Client, Subtree, Rights, Owner)) of
+    #{No := #row{client = Client, subtree = Subtree, rights = Rights, args = Args}} = Rows,
+    case named(Pending, Subtree, new_grant(No, Client, {Subtree, Args}, Rights, Owner)) of
         {ok, _Tree, _Served, Owner1} ->
             Owner1;
+        {error, Reason, Owner1} ->
+            logger:notice("files: a grant for domain ~0p ended: its root was refused (~0p)", [Client, Reason]),
+            remove(No, Owner1);
         {error, Reason} ->
             logger:notice("files: a grant for domain ~0p ended: its root was refused (~0p)", [Client, Reason]),
             remove(No, Owner)
@@ -559,26 +621,41 @@ named(_Pending, _Subtree, Made) -> Made.
 -spec loop(#owner{}) -> no_return().
 loop(Owner) ->
     receive
-        {erx_origin, Domain, ?ERX_FILE_MSG_RECORD(From, _)} = Message when is_integer(Domain), is_pid(From) ->
-            next(handle(Message, Owner));
-        {erx_origin, _, _} ->
-            next(Owner);
-        ?CONTROL(Ref, Request) when is_reference(Ref) ->
-            {Reply, Owner1} = control(Request, Owner),
-            Ref ! {Ref, Reply},
-            next(Owner1);
-        ?OUTCOME(Outcome) ->
-            next(outcome_came(Outcome, Owner));
-        {'DOWN', Ref, _, Pid, _} when is_reference(Ref) ->
-            next(down(Ref, Pid, Owner));
-        ?ERX_FS_ANSWER(Ref, Result) when is_reference(Ref) ->
-            next(answered(Ref, Result, Owner));
-        {erx_lane_ready, Node} when is_atom(Node) ->
-            next(lane_ready(Node, Owner));
-        ?ERX_FILE_MSG_RECORD(From, _) = Message when is_pid(From) ->
-            next(handle(Message, Owner));
-        _ ->
-            next(Owner)
+        Message -> next(received(Message, Owner))
+    end.
+
+received({erx_origin, Domain, ?ERX_FILE_MSG_RECORD(From, _)} = Message, Owner) when is_integer(Domain), is_pid(From) ->
+    handle(Message, Owner);
+received({erx_origin, _, _}, Owner) ->
+    Owner;
+received(?CONTROL(Ref, Request), Owner) when is_reference(Ref) ->
+    {Reply, Owner1} = control(Request, Owner),
+    Ref ! {Ref, Reply},
+    Owner1;
+received(?OUTCOME(Outcome), Owner) ->
+    outcome_came(Outcome, Owner);
+received({'DOWN', Ref, _, Pid, _} = Message, Owner) when is_reference(Ref) ->
+    down(Ref, Pid, Message, Owner);
+received(?ERX_FS_ANSWER(Ref, Result), Owner) when is_reference(Ref) ->
+    answered(Ref, Result, Owner);
+received({erx_lane_ready, Node}, Owner) when is_atom(Node) ->
+    lane_ready(Node, Owner);
+received(?ERX_FILE_MSG_RECORD(From, _) = Message, Owner) when is_pid(From) ->
+    handle(Message, Owner);
+received(Message, Owner) ->
+    tree_message(Message, Owner).
+
+%% A bare message of the owner's own domain that is none of the owner's: a shared
+%% tree's, handed to it, or held with the records while it is pending; any other
+%% owner's tree takes none.
+tree_message(_Message, #owner{shared = none} = Owner) ->
+    Owner;
+tree_message(Message, #owner{base = {pending, _}, held = Held} = Owner) ->
+    Owner#owner{held = [Message | Held]};
+tree_message(Message, #owner{core = Core} = Owner) ->
+    case erx_fs_owner:tree_message(Message, Core) of
+        {stop, Reason} -> exit(Reason);
+        Core1 -> Owner#owner{core = Core1}
     end.
 
 %% An owner of one grant ends with it, once the core has ended its opens.
@@ -616,7 +693,7 @@ control(info, #owner{rows = Rows, core = Core} = Owner) ->
 %% A DOWN: a watch's, which ends each client domain whose end it watches, with all its
 %% grants, opens and records, and no reply; a keeper's, whose request the core answers
 %% eio; or a caller's of the owner's own domain, whose opens the core ends.
-down(Ref, _Ends, #owner{watched = Watched, watches = Watches, rows = Rows} = Owner)
+down(Ref, _Ends, _Message, #owner{watched = Watched, watches = Watches, rows = Rows} = Owner)
   when is_map_key(Ref, Watched) ->
     #{Ref := Ends} = Watched,
     Ended = [No || No := #row{ends = E} <- Rows, E =:= Ends],
@@ -627,12 +704,12 @@ down(Ref, _Ends, #owner{watched = Watched, watches = Watches, rows = Rows} = Own
                                          O#owner{blocked = maps:remove(Client, Blocked)})
                          end, Owner1, Clients),
     lists:foldl(fun remove/2, Owner2, Ended);
-down(Ref, _Pid, #owner{keepers = Keepers, core = Core} = Owner) when is_map_key(Ref, Keepers) ->
+down(Ref, _Pid, _Message, #owner{keepers = Keepers, core = Core} = Owner) when is_map_key(Ref, Keepers) ->
     perform(erx_fs_owner:keeper_down(Ref, Core), Owner#owner{keepers = maps:remove(Ref, Keepers)});
-down(Ref, Pid, #owner{callers = Callers, core = Core} = Owner) when map_get(Pid, Callers) =:= Ref ->
+down(Ref, Pid, _Message, #owner{callers = Callers, core = Core} = Owner) when map_get(Pid, Callers) =:= Ref ->
     perform(erx_fs_owner:caller_down(Pid, Core), Owner#owner{callers = maps:remove(Pid, Callers)});
-down(_Ref, _Pid, Owner) ->
-    Owner.
+down(_Ref, _Pid, Message, Owner) ->
+    tree_message(Message, Owner).
 
 %% A keeper's one answer, through the alias its monitor made; the alias ends with it.
 answered(Ref, Result, #owner{keepers = Keepers, core = Core} = Owner) when is_map_key(Ref, Keepers) ->

@@ -13,11 +13,12 @@ require_relative '../fixtures/erlang_build'
 # case that guards it, which must fail.
 class ErxF2fsModelTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
+  VOLUME = 'erlang/apps/erx_f2fs/src/erx_f2fs_volume.erl'
   MODEL = 'test/erlang/erx_f2fs_model.erl'
   MODEL_TESTS = 'test/erlang/erx_f2fs_model_tests.erl'
   REQUEST = 'erlang/apps/erx_f2fs/src/erx_f2fs_request.erl'
   CORE = 'erlang/apps/erx_f2fs/src/erx_f2fs_core.erl'
-  TESTS = [*%w[test/erlang/erx_f2fs_codec_tests.erl test/erlang/erx_f2fs_corpus.erl
+  TESTS = [*%w[test/erlang/erx_f2fs_calls.erl test/erlang/erx_f2fs_codec_tests.erl test/erlang/erx_f2fs_corpus.erl
                test/erlang/erx_f2fs_cached.erl test/erlang/erx_f2fs_mount_tests.erl test/erlang/erx_f2fs_core_tests.erl
                test/erlang/erx_f2fs_listing.erl test/erlang/erx_f2fs_volume_tests.erl
                test/erlang/erx_f2fs_workload.erl test/erlang/erx_f2fs_interp.erl
@@ -73,7 +74,7 @@ class ErxF2fsModelTest < Minitest::Test
   def eunit(replaced, only: nil)
     Dir.mktmpdir('erx-f2fs-model-test') do |work|
       ErlangBuild.compile(work, applications: %w[erx erx_files erx_blk erx_f2fs], tests: TESTS,
-                                replaced: replaced)
+                          replaced: { VOLUME => File.read(File.join(ROOT, VOLUME)) }.merge(replaced), defines: %w[TEST])
       ErlangBuild.capture_eunit('gtimeout', '-k', '10', '900', ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
                                 '-eval', ErlangBuild.eunit_eval(ErlangBuild.eunit_spec([MODEL_TESTS], only)),
                                 chdir: work, stdin_data: '')

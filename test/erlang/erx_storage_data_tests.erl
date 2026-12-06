@@ -47,7 +47,7 @@ cases() ->
 run(Case, Start) ->
     {Module, Volume, Stop} = Start(),
     try
-        ok = erx_storage_data:make_layout(Module, Volume),
+        ok = erx_f2fs_volume:call(Volume, {apply, fun(State) -> {ok, erx_storage_data:make_layout(erx_f2fs, State)} end}),
         ok = ?MODULE:Case(Module, Volume, Stop)
     after
         Stop()
@@ -67,7 +67,21 @@ a_large_directory_lists_and_empties_through_a_grant_test_() ->
 
 f2fs() ->
     {Volume, _Device} = erx_f2fs_volume_tests:start_on(erx_f2fs_volume_tests:fresh(), read_write),
-    {erx_f2fs, Volume, fun() -> true = erx_f2fs_volume_tests:stop(Volume), ok end}.
+    {erx_f2fs_calls, Volume, fun() -> true = erx_f2fs_volume_tests:stop(Volume), ok end}.
+
+%% The arguments of a grant of Tree over Volume, as erx_f2fs_calls takes them.
+args(_Module, Volume, Tree) -> {Volume, erx_storage_data:args(Tree)}.
+
+%% The mount step's answer with its mounted state handed to a volume of its own.
+volume_mount(Window, Mode, Recovery) ->
+    case erx_storage_data:mount(Window, Mode, Recovery) of
+        {ok, State} ->
+            {ok, Volume} = erx_f2fs_volume:start(1 bsl 30),
+            ok = erx_f2fs_volume:hand(Volume, State),
+            {ok, Volume};
+        Failed ->
+            Failed
+    end.
 
 %%% The mount step (docs/design-storage.md, "The first boot")
 
@@ -80,7 +94,7 @@ a_partition_without_a_volume_is_refused_and_written_nothing_test() ->
     Medium = {partition(), #{0 => Littlefs, 1 => Littlefs}},
     [begin
          Window = window(Medium, #{flag => Flag, failing => true}),
-         ?assertEqual({error, eintegrity}, erx_storage_data:mount(Window, read_write, none)),
+         ?assertEqual({error, eintegrity}, volume_mount(Window, read_write, none)),
          ?assertEqual([], journal(Window))
      end || Flag <- [false, true]].
 
@@ -91,7 +105,7 @@ a_partition_without_a_volume_is_refused_and_written_nothing_test() ->
 %% path the first mount made it with.
 a_fresh_partition_is_formatted_mounted_and_laid_out_once_test() ->
     First = window({partition(), stamped()}, #{flag => true, failing => false}),
-    {ok, Volume} = erx_storage_data:mount(First, read_write, none),
+    {ok, Volume} = volume_mount(First, read_write, none),
     Made = layout_qids(Volume),
     ok = erx_f2fs_volume:unmount(Volume),
     %% Before the clear, the format's last write, the superblock's first copy
@@ -105,7 +119,7 @@ a_fresh_partition_is_formatted_mounted_and_laid_out_once_test() ->
     [flush | Mounted] = lists:reverse(MountedLastFirst),
     ?assertMatch([{write, _, _} | _], Mounted),
     Second = window(medium(First), #{flag => true, failing => false}),
-    {ok, Again} = erx_storage_data:mount(Second, read_write, none),
+    {ok, Again} = volume_mount(Second, read_write, none),
     ?assertEqual(Made, layout_qids(Again)),
     ?assertEqual([], [Entry || {write, Block, _} = Entry <- journal(Second), Block < 2] ++
                      [clear || clear <- journal(Second)]),
@@ -127,34 +141,38 @@ a_trial_boot_mounts_read_only_test() ->
                   || Records <- [[["boot", "trial", "b", "x"]], [["boot", "normal", "c"]],
                                  [["boot", "normal", "a"], ["boot", "normal", "b"]]]]),
     Window = window({partition(), stamped()}, #{flag => true, failing => false}),
-    ?assertEqual({error, erofs}, erx_storage_data:mount(Window, read_only, none)),
+    ?assertEqual({error, erofs}, volume_mount(Window, read_only, none)),
     ?assertEqual([], journal(Window)).
 
-%% A clear that fails after the format and the mount ends the volume and
-%% answers the failure, the flag kept, so the domain's restart asks again.
+%% A clear that fails after the format and the mount fails the mount step,
+%% which answers the failure and so hands the volume no state, the flag kept,
+%% so the domain's restart asks again.
 a_failed_clear_ends_the_volume_test() ->
     Window = window({partition(), stamped()}, #{flag => true, failing => clear}),
-    Volumes = fun() -> [P || P <- processes(), proc_lib:translate_initial_call(P) =:= {erx_f2fs_volume, init, 1}] end,
-    Before = Volumes(),
     ?assertEqual({error, eio}, erx_storage_data:mount(Window, read_write, none)),
-    timer:sleep(100),
-    ?assertEqual([], Volumes() -- Before),
     ?assertEqual([], [clear || clear <- journal(Window)]).
 
 %% A first boot answers no request before the clear's answer
-%% (docs/design-storage.md, "The first boot"): when the clear reaches the
-%% window, the volume has mounted but is not registered under the name
-%% start_grant/0 and start_mint/1 find it by. The property holds by
-%% construction: mount/3 hands the volume's pid to no one until it returns,
-%% after the clear, and start_volume/0 registers it only then; the case pins
-%% the name, the route a client's grant takes.
+%% (docs/design-storage.md, "The first boot"): the volume, registered from
+%% its start, holds every request until the mount hands it the mounted
+%% state, which mount/3 answers only after the clear. A request sent to the
+%% pending volume before the mount is still unanswered when the clear
+%% reaches the window, and answered once the state is handed.
 no_request_is_answered_before_the_clear_test() ->
+    {ok, Volume} = erx_storage_data:start_volume(),
+    {Requester, Answered} = spawn_monitor(fun() -> exit({answered, erx_f2fs_volume:call(Volume, statfs)}) end),
     Window = window({partition(), stamped()}, #{flag => true, failing => false,
-                                                at_clear => fun() -> whereis(erx_storage_volume) end}),
-    {ok, Volume} = erx_storage_data:mount(Window, read_write, none),
-    ok = erx_f2fs_volume:unmount(Volume),
-    ?assertEqual([{probed, undefined}, clear],
-                 [Entry || Entry <- journal(Window), is_clear_or_probe(Entry)]).
+                                                at_clear => fun() -> is_process_alive(Requester) end}),
+    try
+        {ok, State} = erx_storage_data:mount(Window, read_write, none),
+        ok = erx_f2fs_volume:hand(Volume, State),
+        ?assertMatch({answered, {ok, _}}, receive {'DOWN', Answered, _, _, Why} -> Why after 5000 -> waiting end),
+        ?assertEqual([{probed, true}, clear], [Entry || Entry <- journal(Window), is_clear_or_probe(Entry)])
+    after
+        unlink(Volume),
+        unregister(erx_storage_volume),
+        exit(Volume, kill)
+    end.
 
 is_clear_or_probe(clear) -> true;
 is_clear_or_probe({probed, _}) -> true;
@@ -165,15 +183,15 @@ is_clear_or_probe(_Entry) -> false.
 %% one, and its flag is cleared.
 a_fresh_window_is_formatted_whatever_it_holds_test() ->
     Old = window(unmounted(), #{flag => false, failing => false}),
-    {ok, Volume} = erx_storage_data:mount(Old, read_write, none),
-    {ok, _Node, _Qid, _Handle} = in_root(Volume, fun(Root, Fs) -> erx_f2fs:make(Root, <<"old">>, ?RDWR, Fs) end),
+    {ok, Volume} = volume_mount(Old, read_write, none),
+    {ok, _Node, _Qid, _Handle} = in_root(Volume, fun(Root, Fs) -> erx_f2fs_calls:make(Root, <<"old">>, ?RDWR, Fs) end),
     ok = erx_f2fs_volume:unmount(Volume),
-    {ok, Kept} = erx_storage_data:mount(window(medium(Old), #{flag => false, failing => false}), read_write, none),
-    ?assertMatch({ok, _, _}, in_root(Kept, fun(Root, Fs) -> erx_f2fs:walk(Root, <<"old">>, Fs) end)),
+    {ok, Kept} = volume_mount(window(medium(Old), #{flag => false, failing => false}), read_write, none),
+    ?assertMatch({ok, _, _}, in_root(Kept, fun(Root, Fs) -> erx_f2fs_calls:walk(Root, <<"old">>, Fs) end)),
     ok = erx_f2fs_volume:unmount(Kept),
     Fresh = window(medium(Old), #{flag => true, failing => false, fresh => flag}),
-    {ok, New} = erx_storage_data:mount(Fresh, read_write, none),
-    ?assertMatch({error, _}, in_root(New, fun(Root, Fs) -> erx_f2fs:walk(Root, <<"old">>, Fs) end)),
+    {ok, New} = volume_mount(Fresh, read_write, none),
+    ?assertMatch({error, _}, in_root(New, fun(Root, Fs) -> erx_f2fs_calls:walk(Root, <<"old">>, Fs) end)),
     ?assertEqual([clear], [clear || clear <- journal(Fresh)]),
     ok = erx_f2fs_volume:unmount(New).
 
@@ -186,7 +204,7 @@ a_data_partition_that_fails_its_mount_is_formatted_under_the_option_test() ->
     Littlefs = <<0:64, "littlefs", 0:((?BLOCK - 16) * 8)>>,
     [begin
          Window = window({partition(), #{0 => Littlefs, 1 => Littlefs}}, #{flag => Flag, failing => false}),
-         {ok, Volume} = logged(Window, fun() -> erx_storage_data:mount(Window, read_write, format) end),
+         {ok, Volume} = logged(Window, fun() -> volume_mount(Window, read_write, format) end),
          ?assertEqual(4, map_size(layout_qids(Volume))),
          ok = erx_f2fs_volume:unmount(Volume),
          [{logged, Line}, {write, _, _} | _] = Journal = journal(Window),
@@ -204,11 +222,11 @@ a_data_partition_that_fails_its_mount_is_formatted_under_the_option_test() ->
 a_volume_that_mounts_is_not_formatted_under_the_option_test() ->
     Stamp = binary:copy(?ERX_MEDIUM_PARTITION_STAMP_BYTES, ?BLOCK div ?ERX_MEDIUM_PARTITION_STAMP_SIZE),
     First = window({partition(), #{0 => Stamp, 1 => Stamp}}, #{flag => true, failing => false}),
-    {ok, Volume} = erx_storage_data:mount(First, read_write, none),
+    {ok, Volume} = volume_mount(First, read_write, none),
     Made = layout_qids(Volume),
     ok = erx_f2fs_volume:unmount(Volume),
     Second = window(medium(First), #{flag => false, failing => false}),
-    {ok, Again} = logged(Second, fun() -> erx_storage_data:mount(Second, read_write, format) end),
+    {ok, Again} = logged(Second, fun() -> volume_mount(Second, read_write, format) end),
     ?assertEqual(Made, layout_qids(Again)),
     ok = erx_f2fs_volume:unmount(Again),
     ?assertEqual([], [Entry || {Kind, Block, _} = Entry <- journal(Second), Kind =:= write, Block < 2] ++
@@ -223,7 +241,7 @@ the_option_formats_only_the_data_window_read_write_test() ->
          Window = window({partition(), #{0 => Littlefs, 1 => Littlefs}},
                          #{role => Role, flag => false, failing => false}),
          ?assertEqual({error, eintegrity},
-                      logged(Window, fun() -> erx_storage_data:mount(Window, Mode, format) end)),
+                      logged(Window, fun() -> volume_mount(Window, Mode, format) end)),
          ?assertEqual([], journal(Window))
      end || {Role, Mode} <- [{vault, read_write}, {data, read_only}]].
 
@@ -235,7 +253,7 @@ a_volume_whose_checkpoint_is_refused_is_formatted_under_the_option_test() ->
     {ok, #{cp_blkaddr := Pack}} = erx_f2fs_codec:superblock(maps:get(0, Blocks)),
     Zero = <<0:(?BLOCK * 8)>>,
     Window = window({Partition, Blocks#{Pack => Zero, Pack + 512 => Zero}}, #{flag => false, failing => false}),
-    {ok, Volume} = logged(Window, fun() -> erx_storage_data:mount(Window, read_write, format) end),
+    {ok, Volume} = logged(Window, fun() -> volume_mount(Window, read_write, format) end),
     ok = erx_f2fs_volume:unmount(Volume),
     ?assertMatch([{logged, "storage: data partition does not mount (eintegrity)" ++ _}, {write, _, _} | _],
                  journal(Window)).
@@ -334,7 +352,7 @@ crash_states() ->
 %% The journal of a fresh partition's first boot.
 first_boot() ->
     Window = window({partition(), stamped()}, #{flag => true, failing => false}),
-    {ok, Volume} = erx_storage_data:mount(Window, read_write, none),
+    {ok, Volume} = volume_mount(Window, read_write, none),
     ok = erx_f2fs_volume:unmount(Volume),
     journal(Window).
 
@@ -392,7 +410,7 @@ blocks(Base, #{durable := Durable} = Epoch, Choice) ->
 boot_state({Epoch, Blocks, Flag}) ->
     Fresh = maps:get(0, Blocks) =:= stamp(),
     Window = window({partition(), Blocks}, #{flag => Flag, failing => false}),
-    Mounted = erx_storage_data:mount(Window, read_write, none),
+    Mounted = volume_mount(Window, read_write, none),
     ?assertMatch({_, _, {ok, _}}, {Epoch, Flag, Mounted}),
     {ok, Volume} = Mounted,
     ?assertEqual(4, map_size(layout_qids(Volume))),
@@ -410,21 +428,21 @@ stamped() -> #{0 => stamp(), 1 => stamp()}.
 
 %% Fun(Root, Fs) over a whole-volume grant Fs of Volume and its root directory.
 in_root(Volume, Fun) ->
-    {ok, Fs} = erx_f2fs:init({Volume, <<"/">>, #{}}),
-    {ok, _, Root, _} = erx_f2fs:root(Fs),
+    Fs = Volume,
+    {ok, _, Root, _} = erx_f2fs_calls:root(Fs),
     Fun(Root, Fs).
 
 %% A read-write mount of Medium under the option, over a data window failing
 %% as Options says, answers Reason and writes and logs nothing.
 unformatted(Reason, Medium, Options) ->
     Window = window(Medium, Options#{flag => false}),
-    ?assertEqual({error, Reason}, logged(Window, fun() -> erx_storage_data:mount(Window, read_write, format) end)),
+    ?assertEqual({error, Reason}, logged(Window, fun() -> volume_mount(Window, read_write, format) end)),
     ?assertEqual([], journal(Window)).
 
 %% The medium a fresh partition's first mount and its unmount leave.
 unmounted() ->
     Window = window({partition(), stamped()}, #{flag => true, failing => false}),
-    {ok, Volume} = erx_storage_data:mount(Window, read_write, none),
+    {ok, Volume} = volume_mount(Window, read_write, none),
     ok = erx_f2fs_volume:unmount(Volume),
     medium(Window).
 
@@ -433,13 +451,13 @@ unmounted() ->
 %% rewritten by Patch(Core, Ino), Ino the orphan's.
 orphaned(Patch) ->
     Window = window(unmounted(), #{flag => false, failing => false}),
-    {ok, Volume} = erx_storage_data:mount(Window, read_write, none),
-    {ok, Fs} = erx_f2fs:init({Volume, <<"/">>, #{}}),
-    {ok, _, Root, _} = erx_f2fs:root(Fs),
-    {ok, Node, _Qid, _Handle} = erx_f2fs:make(Root, <<"orphan">>, ?RDWR, Fs),
-    ok = erx_f2fs:unlink(Root, <<"orphan">>, file, Fs),
+    {ok, Volume} = volume_mount(Window, read_write, none),
+    Fs = Volume,
+    {ok, _, Root, _} = erx_f2fs_calls:root(Fs),
+    {ok, Node, _Qid, _Handle} = erx_f2fs_calls:make(Root, <<"orphan">>, ?RDWR, Fs),
+    ok = erx_f2fs_calls:unlink(Root, <<"orphan">>, file, Fs),
     Ino = erx_f2fs_core:ref_nid(Node),
-    sys:replace_state(Volume, fun(#{core := Core} = State) -> State#{core := Patch(Core, Ino)} end),
+    ok = erx_f2fs_volume:call(Volume, {apply, fun(#{core := Core} = State) -> {ok, State#{core := Patch(Core, Ino)}} end}),
     ok = erx_f2fs_volume:checkpoint(Volume, #{freeze => false}),
     unlink(Volume),
     exit(Volume, kill),
@@ -456,17 +474,17 @@ linked_orphan() ->
 
 %% The qid path of each directory the layout makes, by its path.
 layout_qids(Volume) ->
-    {ok, Fs} = erx_f2fs:init({Volume, <<"/">>, #{}}),
-    {ok, _, Top, _} = erx_f2fs:root(Fs),
+    Fs = Volume,
+    {ok, _, Top, _} = erx_f2fs_calls:root(Fs),
     maps:from_list([{Path, walked(Fs, Top, binary:split(Path, <<"/">>, [global, trim_all]))}
                     || Path <- [<<"/packages">>, <<"/packages/installed">>, <<"/bt">>, <<"/ssh">>]]).
 
 walked(_Fs, _Dir, []) -> error(empty_path);
 walked(Fs, Dir, [Name]) ->
-    {ok, _, {?ERX_P9_QTDIR, _, Path}} = erx_f2fs:walk(Dir, Name, Fs),
+    {ok, _, {?ERX_P9_QTDIR, _, Path}} = erx_f2fs_calls:walk(Dir, Name, Fs),
     Path;
 walked(Fs, Dir, [Name | Rest]) ->
-    {ok, Next, {?ERX_P9_QTDIR, _, _}} = erx_f2fs:walk(Dir, Name, Fs),
+    {ok, Next, {?ERX_P9_QTDIR, _, _}} = erx_f2fs_calls:walk(Dir, Name, Fs),
     walked(Fs, Next, Rest).
 
 %%% A window of the partition process, over a medium in memory
@@ -605,7 +623,7 @@ a_tree_reaches_only_its_own(Module, Volume, _Stop) ->
                                      subtree(Module, Volume, packages, packages, <<"clock">>),
                                      subtree(Module, Volume, packages, home, <<"clock">>)]),
     %% A grant rooted by a rule carries no rules: nothing roots within it.
-    {ok, InstalledArgs} = Module:subtree(erx_storage_data:args(Module, Volume, packages), installed, grantee(<<"clock">>)),
+    {ok, InstalledArgs} = Module:subtree(args(Module, Volume, packages), installed, grantee(<<"clock">>)),
     {error, einval} = Module:subtree(InstalledArgs, installed, grantee(<<"clock">>)),
     ok.
 
@@ -678,9 +696,9 @@ a_home_reaches_only_its_own(Module, Volume, _Stop) ->
               [subtree(Module, Volume, data, home, <<"root">>),
                subtree(Module, Volume, packages, home, <<"root">>),
                subtree(Module, Volume, home, installed, <<"root">>),
-               Module:subtree(erx_storage_data:args(Module, Volume, home), home, #{client => 5})],
+               Module:subtree(args(Module, Volume, home), home, #{client => 5})],
     [{error, einval}] = lists:usort(Refused),
-    ok = try Module:init(erx_storage_data:args(Module, Volume, home)) of
+    ok = try Module:init(args(Module, Volume, home)) of
              Started -> error({home_grant_started, Started})
          catch
              error:function_clause -> ok
@@ -754,7 +772,7 @@ two_apps_reach_only_their_own(Module, Volume, _Stop) ->
     {ok, <<"data">>, Top, _} = Module:root(Data),
     ok = made(Module, Top, <<"secret">>, Data),
     App = fun({Name, Signer}) ->
-                  {ok, Args} = Module:subtree(erx_storage_data:args(Module, Volume, data), apps,
+                  {ok, Args} = Module:subtree(args(Module, Volume, data), apps,
                                               app_grantee(Name, Signer)),
                   {ok, Fs} = Module:init(Args),
                   {ok, <<"data">>, Root, {?ERX_P9_QTDIR, _, RootPath}} = Module:root(Fs),
@@ -778,15 +796,15 @@ two_apps_reach_only_their_own(Module, Volume, _Stop) ->
                   end, Granted),
     {Again, AgainRoot, _} = App(hd(Apps)),
     {ok, _, {0, _, _}} = Module:walk(AgainRoot, Note(hd(Apps)), Again),
-    DataArgs = erx_storage_data:args(Module, Volume, data),
+    DataArgs = args(Module, Volume, data),
     Bad = [<<>>, <<".">>, <<"..">>, <<"a/b">>, <<"../root">>, <<"a", 0, "b">>],
     Refused = [Module:subtree(DataArgs, apps, app_grantee(Name, ?SIGNER_A)) || Name <- Bad] ++
               [Module:subtree(DataArgs, apps, app_grantee(<<"clock">>, Signer)) || Signer <- Bad] ++
               [Module:subtree(DataArgs, apps, #{client => 5, principal => <<"clock">>}),
                Module:subtree(DataArgs, apps, #{client => 5, signer => ?SIGNER_A}),
                Module:subtree(DataArgs, apps, #{client => 5}),
-               Module:subtree(erx_storage_data:args(Module, Volume, home), apps, app_grantee(<<"clock">>, ?SIGNER_A)),
-               Module:subtree(erx_storage_data:args(Module, Volume, packages), apps,
+               Module:subtree(args(Module, Volume, home), apps, app_grantee(<<"clock">>, ?SIGNER_A)),
+               Module:subtree(args(Module, Volume, packages), apps,
                               app_grantee(<<"clock">>, ?SIGNER_A))],
     [{error, einval}] = lists:usort(Refused),
     ok.
@@ -796,7 +814,7 @@ two_apps_reach_only_their_own(Module, Volume, _Stop) ->
 %% names, even to a directory the volume holds.
 a_root_that_names_dot_dot_is_refused(Module, Volume, _Stop) ->
     [{error, einval}] = lists:usort([begin
-                                         {ok, Fs} = Module:init({Volume, Root, #{}}),
+                                         {ok, Fs} = Module:init({Volume, {Root, #{}}}),
                                          Module:root(Fs)
                                      end || Root <- [<<"/bt/..">>, <<"/packages/../bt">>, <<"/..">>,
                                                      <<"/packages/installed/../..">>, <<"/packages/./installed">>]]),
@@ -825,7 +843,7 @@ a_grant_without_its_root_is_not_started(Module, Volume, Stop) ->
 a_large_directory_lists_and_empties_through_a_grant(Module, Volume, _Stop) ->
     {ok, Options} = erx_fs_grants:grant_options(#{max_request => ?ERX_FILES_MAX_FRAME_MIN,
                                                   in_flight => 16, max_heap_size => ?DATA_HEAP_WORDS}),
-    Grant = started(erx_fs:start_link(Module, erx_storage_data:args(Module, Volume, data), rw, Options)),
+    Grant = started(erx_fs:start_link(Module, args(Module, Volume, data), rw, Options)),
     unlink(pid(Grant)),
     Monitor = monitor(process, pid(Grant)),
     try
@@ -854,6 +872,30 @@ the_data_start_waits_on_no_device_test() ->
         ?assertEqual(running, receive {'DOWN', Down, _, _, Why} -> {ended, Why} after 200 -> running end),
         ?assert(lists:all(fun is_process_alive/1, maps:values(persistent_term:get({erx, provides}))))
     end).
+
+%% A block service that answers none at once, as for a medium it does not serve,
+%% may end the volume before the mints start: every mint still starts, and the
+%% supervisor and its mints stay up with nothing to serve.
+a_data_start_answered_none_at_once_keeps_its_mints_test() ->
+    persistent_term:put(erx_serves, [{<<"data">>, ?ERX_SERVICE_FILES}, {<<"packages">>, ?ERX_SERVICE_FILES}]),
+    Service = spawn(fun Answer() ->
+                        receive {'$gen_call', From, {window, data}} -> gen_server:reply(From, none) end,
+                        Answer()
+                    end),
+    true = register(erx_blk_service, Service),
+    Test = self(),
+    Starter = spawn(fun() -> Test ! {started, erx_storage_data:start_link()}, receive stop -> ok end end),
+    try
+        {ok, Sup} = receive {started, Started} -> Started after 2000 -> error(no_start) end,
+        Down = monitor(process, Sup),
+        ?assertEqual(running, receive {'DOWN', Down, _, _, Why} -> {ended, Why} after 200 -> running end),
+        ?assert(lists:all(fun is_process_alive/1, maps:values(persistent_term:get({erx, provides}))))
+    after
+        exit(Starter, kill),
+        exit(Service, kill),
+        persistent_term:erase(erx_serves),
+        persistent_term:erase({erx, provides})
+    end.
 
 %% A window ask that answers an error, as the block service answers no_answer when the
 %% device did not answer within its deadline, a failed read of the medium or no service,
@@ -950,7 +992,7 @@ app_grantee(Name, Signer) -> #{client => 5, principal => Name, signer => Signer}
 
 %% A grant of Tree as its mint starts one: the tree's arguments, with no row's tree.
 grant(Module, Volume, Tree) ->
-    {ok, Fs} = Module:init(erx_storage_data:args(Module, Volume, Tree)),
+    {ok, Fs} = Module:init(args(Module, Volume, Tree)),
     Fs.
 
 %% A grant of Tree rooted at Sub, as a facet row stating the tree Sub starts one for User.
@@ -960,7 +1002,7 @@ rooted(Module, Volume, Tree, Sub, User) ->
     Fs.
 
 subtree(Module, Volume, Tree, Sub, User) ->
-    Module:subtree(erx_storage_data:args(Module, Volume, Tree), Sub, grantee(User)).
+    Module:subtree(args(Module, Volume, Tree), Sub, grantee(User)).
 
 %% A file Name made in Dir, its handle clunked.
 made(Module, Dir, Name, Fs) ->

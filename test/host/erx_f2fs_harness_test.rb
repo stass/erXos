@@ -18,7 +18,7 @@ class ErxF2fsHarnessTest < Minitest::Test
   VOLUME = 'erlang/apps/erx_f2fs/src/erx_f2fs_volume.erl'
   FORMAT = 'erlang/apps/erx_f2fs/src/erx_f2fs_format.erl'
   CASES = 'test/erlang/erx_f2fs_harness_tests.erl'
-  TESTS = [*%w[test/erlang/erx_f2fs_corpus.erl test/erlang/erx_f2fs_listing.erl
+  TESTS = [*%w[test/erlang/erx_f2fs_calls.erl test/erlang/erx_f2fs_corpus.erl test/erlang/erx_f2fs_listing.erl
                test/erlang/erx_f2fs_volume_tests.erl test/erlang/erx_f2fs_cached.erl
                test/erlang/erx_f2fs_model.erl
                test/erlang/erx_f2fs_workload.erl test/erlang/erx_f2fs_interp.erl
@@ -149,7 +149,7 @@ class ErxF2fsHarnessTest < Minitest::Test
   def eunit(replaced, only: nil, eval: nil, deadline: 900)
     Dir.mktmpdir('erx-f2fs-harness-test') do |work|
       ErlangBuild.compile(work, applications: %w[erx erx_files erx_blk erx_f2fs], tests: TESTS,
-                                replaced: replaced)
+                          replaced: { VOLUME => File.read(File.join(ROOT, VOLUME)) }.merge(replaced), defines: %w[TEST])
       expression = eval ? "#{eval}, halt(0)." : ErlangBuild.eunit_eval(ErlangBuild.eunit_spec([CASES], only))
       ErlangBuild.capture_eunit('gtimeout', '-k', '10', deadline.to_s, ENV.fetch('ERX_ERL'), '-noshell',
                                 '-pa', work, '-eval', expression, chdir: work, stdin_data: '')

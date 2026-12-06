@@ -98,6 +98,32 @@ goes to the document of the subsystem its component pointer names.
   answered `eio` until a wait entry frees or its caller cancels or ends. Counting queued
   held records in the owner's busy count, with a case where the domain's wait entries are
   all taken and the owner ends, closes it.
+* [Medium] The volume owner's heap bound and the epoch (erlang/apps/erx_f2fs/src/erx_f2fs_volume.erl,
+  `STATE_WORDS`): the bound counts the volume's state as the allowance's words plus 1 Mi words
+  measured on one workload; the epoch's dirty nodes and the grants' holds in the volume's
+  `holds` map are charged to no row and have no cap of their own, so a grant writing many
+  small files within one checkpoint period could pass the bound, which kills /data for every
+  domain. A dirty-node cap that checkpoints early, or holds charged to their row, with a
+  counting case, closes it.
+* [Medium] A shared tree takes its messages by exclusion (erlang/apps/erx_files/src/erx_fs.erl,
+  `received/2`, `tree_message/2`): every bare message the owner does not recognise reaches the
+  tree's handle_info/2, so a new owner message or a tree monitor colliding with the owner's
+  goes to the wrong one. Tagged tree monitors and timers, and only tagged messages handed to
+  the tree, make it hold by construction.
+* [Medium] Design text behind the F2FS owner (docs/design-f2fs.md, "Processes and ownership" and
+  the interface; docs/design-startup.md's data start; the book chapters citing them): they
+  still describe the volume's holder process and the order mints, then holder; the order is
+  the volume, the mints, then the mount (erx_storage_data:init/1), and each callback is a step
+  of the volume on the shared tree.
+* [Low] Shared-owner loose ends (erlang/apps/erx_files/src/erx_fs.erl, erx_fs_owner.erl): the
+  `shared` field is both a word count and a flag and the base becomes `{ok, shared}`; grant/5's
+  spec omits `{shared, _}`; a malformed root answer leaves its walk hold unreleased; the volume
+  owner is not started `sensitive`; a `clean` a make_layout step asks for in the mount process is
+  lost until the volume's next step.
+* [Medium] F2FS owner tests still missing (test/erlang/erx_f2fs_volume_tests.erl): F2FS's
+  counting rows of docs/design-file-requests.md over a stand-in device, beyond the
+  one-message stat; and, on the media volume, a hold whose process ends and a refused
+  hold (erx_media_volume:hold/2).
 * [Medium] Media table holds per open (erlang/apps/erx_media/src/erx_media_volume.erl,
   `hold/2`; erx_media_tree.erl): each open now adds a hold of its own beside the
   owner's walk hold, so a file kept open costs two of the table's holds and each

@@ -19,14 +19,14 @@ class ErxStorageDataTest < Minitest::Test
   CASES = 'test/erlang/erx_storage_data_tests.erl'
   # erx_f2fs_volume_tests starts the volumes, and needs the modules its helpers call.
   # The cuts case draws its crash states from erx_crash_states.
-  TESTS = [*%w[test/erlang/erx_f2fs_codec_tests.erl test/erlang/erx_f2fs_corpus.erl
+  TESTS = [*%w[test/erlang/erx_f2fs_calls.erl test/erlang/erx_f2fs_codec_tests.erl test/erlang/erx_f2fs_corpus.erl
                test/erlang/erx_f2fs_cached.erl test/erlang/erx_f2fs_mount_tests.erl test/erlang/erx_f2fs_core_tests.erl
                test/erlang/erx_f2fs_listing.erl test/erlang/erx_f2fs_volume_tests.erl
                test/erlang/erx_crash_states.erl], CASES].freeze
   LOCK = File.join(ROOT, 'deps.lock')
   # A fresh window's first boot in the mount step: format, mount, clear.
   FIRST_MOUNT = "    ok = formatted(Window),\n    Volume = volume(started(Window, read_write)),\n" \
-                "    ok = cleared(erx_blk_window:clear_fresh(Window), Volume),\n"
+                "    ok = cleared(erx_blk_window:clear_fresh(Window)),\n"
 
   # Each fault replaces one passage of a module; the case named in caught_by, run alone,
   # must fail.
@@ -34,33 +34,33 @@ class ErxStorageDataTest < Minitest::Test
 
   SEEDS = [
     Seed.new(fault: "the home rule answering the volume's root", source: LAYOUT,
-             anchor: "            ok = made_place(Module, Volume, Home),\n            {ok, Home};",
-             replacement: "            ok = made_place(Module, Volume, Home),\n            {ok, <<\"/\">>};",
+             anchor: '        {ok, {Home, _Options}} -> {ok, {make, Home}};',
+             replacement: '        {ok, {_Home, _Options}} -> {ok, {make, <<"/">>}};',
              caught_by: 'a_home_reaches_only_its_own_test'),
     Seed.new(fault: "the home rule answering the volume's root, so a second user reaches the first's home",
              source: LAYOUT,
-             anchor: "            ok = made_place(Module, Volume, Home),\n            {ok, Home};",
-             replacement: "            ok = made_place(Module, Volume, Home),\n            {ok, <<\"/\">>};",
+             anchor: '        {ok, {Home, _Options}} -> {ok, {make, Home}};',
+             replacement: '        {ok, {_Home, _Options}} -> {ok, {make, <<"/">>}};',
              caught_by: 'a_home_grant_never_leaves_its_root_test'),
     Seed.new(fault: 'a name holding a slash walked as one name', source: REQUEST,
              anchor: 'case binary:match(Name, [<<"/">>, <<0>>]) of',
              replacement: 'case binary:match(Name, [<<0>>]) of',
              caught_by: 'a_home_grant_never_leaves_its_root_test'),
     Seed.new(fault: "the apps rule answering the volume's root", source: LAYOUT,
-             anchor: "            ok = made_place(Module, Volume, Place),\n            {ok, Place};",
-             replacement: "            ok = made_place(Module, Volume, Place),\n            {ok, <<\"/\">>};",
+             anchor: '        true -> {ok, {make, <<"/apps/", Name/binary, "/", Signer/binary>>}};',
+             replacement: '        true -> {ok, {make, <<"/">>}};',
              caught_by: 'two_apps_reach_only_their_own_test'),
     Seed.new(fault: "a rooted grant keeping its tree's rules", source: GRANTS,
-             anchor: '{ok, Root} -> {ok, {Volume, Root, #{}}};',
-             replacement: '{ok, Root} -> {ok, {Volume, Root, Rules}};',
+             anchor: '{ok, Root} -> {ok, {Root, #{}}};',
+             replacement: '{ok, Root} -> {ok, {Root, Rules}};',
              caught_by: 'a_tree_reaches_only_its_own_test'),
     Seed.new(fault: "a grant's root path not walked", source: F2FS,
-             anchor: 'names({_Volume, Root}) -> binary:split(Root, <<"/">>, [global, trim_all]);',
-             replacement: 'names({_Volume, _Root}) -> [];',
+             anchor: 'names(Root) -> binary:split(Root, <<"/">>, [global, trim_all]).',
+             replacement: 'names(_Root) -> [].',
              caught_by: 'a_state_tree_reaches_only_its_own_test'),
     Seed.new(fault: 'a failed window ask taken as no window, so /data is absent for the run', source: LAYOUT,
-             anchor: "mounted({error, Reason}) ->\n    exit({data_mount, Reason}).",
-             replacement: "mounted({error, _Reason}) ->\n    none.",
+             anchor: "mounted(_Volume, {error, Reason}) ->\n    exit({data_mount, Reason}).",
+             replacement: "mounted(Volume, {error, _Reason}) ->\n    erx_fs:outcome(Volume, none).",
              caught_by: 'a_failed_window_ask_ends_the_data_supervisor_test_'),
     Seed.new(fault: 'a mount step that formats on any failed mount', source: LAYOUT,
              anchor: 'recovery(_Role, _Mode, _Recovery) -> none.',
@@ -125,18 +125,11 @@ class ErxStorageDataTest < Minitest::Test
                Volume = volume(started(Window, read_write)),
              ERLANG
              caught_by: 'cuts_in_the_first_boot_end_in_a_whole_volume_test_'),
-    Seed.new(fault: 'the volume published as soon as it mounts, before the clear', source: LAYOUT,
-             anchor: <<~'ERLANG',
-               started(Window, Mode) ->
-                   erx_f2fs_volume:start_link(Window, #{allowance => ?ALLOWANCE, shares => ?SHARES, mode => Mode}).
-             ERLANG
-             replacement: <<~'ERLANG',
-               started(Window, Mode) ->
-                   case erx_f2fs_volume:start_link(Window, #{allowance => ?ALLOWANCE, shares => ?SHARES, mode => Mode}) of
-                       {ok, Published} = Started -> true = register(?NAME, Published), Started;
-                       Failed -> Failed
-                   end.
-             ERLANG
+    Seed.new(fault: 'the volume handed its state as soon as it mounts, before the clear', source: LAYOUT,
+             anchor: FIRST_MOUNT,
+             replacement: "    ok = formatted(Window),\n    Volume = volume(started(Window, read_write)),\n" \
+                          "    ok = erx_f2fs_volume:hand(whereis(?NAME), Volume),\n" \
+                          "    ok = cleared(erx_blk_window:clear_fresh(Window)),\n",
              caught_by: 'no_request_is_answered_before_the_clear_test'),
     Seed.new(fault: 'a mount tried first on a fresh window', source: LAYOUT,
              anchor: '                     {true, read_write} -> first_mount(Window, Sectors);',
@@ -153,8 +146,9 @@ class ErxStorageDataTest < Minitest::Test
              anchor: '                 {true, read_only} -> refused(erofs);',
              replacement: '                 {true, read_only} -> first_mount(Window, Sectors);',
              caught_by: 'a_trial_boot_mounts_read_only_test'),
-    Seed.new(fault: 'a failed clear leaving the volume running', source: LAYOUT,
-             anchor: "    unlink(Volume),\n    exit(Volume, kill),\n", replacement: "    unlink(Volume),\n",
+    Seed.new(fault: 'a failed clear taken as done, so the volume is handed its state', source: LAYOUT,
+             anchor: "cleared({error, Reason}) ->\n    refused(Reason).",
+             replacement: "cleared({error, _Reason}) ->\n    ok.",
              caught_by: 'a_failed_clear_ends_the_volume_test'),
     Seed.new(fault: 'the recovery formatting a volume whose reads failed', source: LAYOUT,
              anchor: '        {{error, {refused, eintegrity}}, format} ->', replacement: '        {{error, _}, format} ->',
@@ -178,9 +172,9 @@ class ErxStorageDataTest < Minitest::Test
              replacement: "runs_written([], _Window) ->\n    case ok of",
              caught_by: 'a_fresh_partition_is_formatted_mounted_and_laid_out_once_test'),
     Seed.new(fault: "the data window asked for in the volume's start", source: LAYOUT,
-             anchor: "    proc_lib:init_ack(Parent, {ok, self()}),\n    Volume = mounted(erx_blk_service:window(data)),\n",
+             anchor: "    proc_lib:init_ack(Parent, {ok, self()}),\n    mounted(whereis(?NAME), erx_blk_service:window(data)).\n",
              replacement: "    Window = erx_blk_service:window(data),\n    proc_lib:init_ack(Parent, {ok, self()}),\n" \
-                          "    Volume = mounted(Window),\n",
+                          "    mounted(whereis(?NAME), Window).\n",
              caught_by: 'the_data_start_waits_on_no_device_test')
   ].freeze
 

@@ -18,13 +18,15 @@ class ErxF2fsVolumeTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   OWNER = 'erlang/apps/erx_files/src/erx_fs_owner.erl'
   VOLUME = 'erlang/apps/erx_f2fs/src/erx_f2fs_volume.erl'
+  TREE = 'erlang/apps/erx_f2fs/src/erx_f2fs.erl'
+  OWNER_SHELL = 'erlang/apps/erx_files/src/erx_fs.erl'
   REQUEST = 'erlang/apps/erx_f2fs/src/erx_f2fs_request.erl'
   CORE = 'erlang/apps/erx_f2fs/src/erx_f2fs_core.erl'
   CODEC = 'erlang/apps/erx_f2fs/src/erx_f2fs_codec.erl'
   PLAN = 'erlang/apps/erx_f2fs/src/erx_f2fs_plan.erl'
   VOLUME_TESTS = 'test/erlang/erx_f2fs_volume_tests.erl'
   DATA_CACHE_TESTS = 'test/erlang/erx_f2fs_data_cache_tests.erl'
-  TESTS = [*%w[test/erlang/erx_f2fs_codec_tests.erl test/erlang/erx_f2fs_corpus.erl
+  TESTS = [*%w[test/erlang/erx_f2fs_calls.erl test/erlang/erx_f2fs_codec_tests.erl test/erlang/erx_f2fs_corpus.erl
                test/erlang/erx_f2fs_cached.erl test/erlang/erx_f2fs_mount_tests.erl test/erlang/erx_f2fs_core_tests.erl
                test/erlang/erx_f2fs_listing.erl test/erlang/erx_f2fs_workload.erl], VOLUME_TESTS,
            DATA_CACHE_TESTS].freeze
@@ -270,7 +272,7 @@ class ErxF2fsVolumeTest < Minitest::Test
              source: VOLUME, anchor: '#{} -> {freeze, Freed}', replacement: '#{} -> {ok, State}',
              caught_by: 'read_only_from_freezes_once_the_header_moved_test'),
     Seed.new(fault: "the volume's window monitor removed", source: VOLUME,
-             anchor: "            _ = monitor(process, Window),\n", replacement: '',
+             anchor: "    _ = monitor(process, Window),\n", replacement: '',
              caught_by: 'an_ended_window_ends_the_volume_test'),
     Seed.new(fault: "a failure constructor the classifier has no clause for", source: VOLUME,
              anchor: "errno({dir, parent}) -> eintegrity;\n", replacement: "",
@@ -287,8 +289,8 @@ class ErxF2fsVolumeTest < Minitest::Test
              caught_by: 'a_rename_over_a_name_is_durable_only_with_the_files_data_test_'),
     Seed.new(fault: "an open's hold kept as its caller's walk, which a forget releases",
              source: VOLUME,
-             anchor: "case reaped(held(placed(Request, Reply) ++ Opened, Grant,",
-             replacement: "case reaped(held(placed(Request, Reply) ++ [{N, walk} || {N, _} <- Opened], Grant,",
+             anchor: "case reaped(held(placed(Request, Reply) ++ Opened, Holder,",
+             replacement: "case reaped(held(placed(Request, Reply) ++ [{N, walk} || {N, _} <- Opened], Holder,",
              caught_by: "an_opens_hold_is_its_handle_test"),
     Seed.new(fault: "an owner that hands the tree a time's seconds as its nanoseconds",
              source: OWNER,
@@ -315,7 +317,18 @@ class ErxF2fsVolumeTest < Minitest::Test
     Seed.new(fault: "an orphan's failed read taken for a failed check", source: VOLUME,
              anchor: '{ok, S1#{stuck := Stuck#{Ino => Failed}}};',
              replacement: '{ok, S1#{stuck := Stuck#{Ino => eintegrity}}};',
-             caught_by: 'a_mount_whose_orphan_freeing_fails_a_read_answers_eio_test')
+             caught_by: 'a_mount_whose_orphan_freeing_fails_a_read_answers_eio_test'),
+    # The shape before the volume was its tree's owner: each callback of a record one
+    # message to the volume, standing for the call to it each was.
+    Seed.new(fault: 'each callback of a record one message to the volume', source: TREE,
+             anchor: 'call(Request, {{Holder, _Root}, Volume}) -> step(Request, Holder, Volume).',
+             replacement: 'call(Request, {{Holder, _Root}, Volume}) -> self() ! {seeded_call, Request}, ' \
+                          'step(Request, Holder, Volume).',
+             caught_by: 'a_stat_of_three_names_is_one_message_to_the_volume_test'),
+    Seed.new(fault: 'a shared owner bounded by its rows alone', source: OWNER_SHELL,
+             anchor: '_ = process_flag(max_heap_size, heap(Words + ?COLLECTION_COPIES * tree_words(Shared))),',
+             replacement: '_ = process_flag(max_heap_size, heap(Words + 0 * tree_words(Shared))),',
+             caught_by: 'a_volume_serving_stays_within_its_heap_bound_test_')
   ].freeze
 
   def test_eunit_cases_pass

@@ -18,7 +18,7 @@ class ErxF2fsCleanTest < Minitest::Test
   PLAN = 'erlang/apps/erx_f2fs/src/erx_f2fs_plan.erl'
   SUITES = %w[test/erlang/erx_f2fs_clean_tests.erl test/erlang/erx_f2fs_clean_volume_tests.erl].freeze
   # The volume cases start volumes through the volume tests' recording device.
-  TESTS = [*SUITES, *%w[test/erlang/erx_f2fs_volume_tests.erl test/erlang/erx_f2fs_codec_tests.erl
+  TESTS = [*SUITES, *%w[test/erlang/erx_f2fs_calls.erl test/erlang/erx_f2fs_volume_tests.erl test/erlang/erx_f2fs_codec_tests.erl
                         test/erlang/erx_f2fs_corpus.erl test/erlang/erx_f2fs_cached.erl
                         test/erlang/erx_f2fs_mount_tests.erl
                         test/erlang/erx_f2fs_core_tests.erl test/erlang/erx_f2fs_listing.erl]].freeze
@@ -98,7 +98,8 @@ class ErxF2fsCleanTest < Minitest::Test
   # run, so a hung case is killed without its verdict and fails the assertion on the output.
   def eunit(replaced, only: nil)
     Dir.mktmpdir('erx-f2fs-clean-test') do |work|
-      ErlangBuild.compile(work, applications: %w[erx erx_files erx_blk erx_f2fs], tests: TESTS, replaced: replaced)
+      ErlangBuild.compile(work, applications: %w[erx erx_files erx_blk erx_f2fs], tests: TESTS,
+                          replaced: { VOLUME => File.read(File.join(ROOT, VOLUME)) }.merge(replaced), defines: %w[TEST])
       ErlangBuild.capture_eunit({ 'ERX_DEPS_LOCK' => LOCK }, 'gtimeout', '-k', '10', '600',
                                 ENV.fetch('ERX_ERL'), '-noshell', '-pa', work, '-eval',
                                 ErlangBuild.eunit_eval(ErlangBuild.eunit_spec(SUITES, only)),

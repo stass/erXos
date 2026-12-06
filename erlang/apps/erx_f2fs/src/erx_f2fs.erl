@@ -4,19 +4,20 @@
 -module(erx_f2fs).
 -moduledoc """
 The erx_fs callback module of an F2FS volume (docs/design-f2fs.md, "The
-interface"): every callback of erx_fs, each one call to the volume
-process, erx_f2fs_volume, which answers it, so nothing is kept in the
-grant that calls it. The tree's handle is the volume's pid; a node is an
+interface"): a shared tree, the volume's state, which its owner, the volume
+process (erx_f2fs_volume:start/1), keeps; every callback is one step of
+erx_f2fs_volume on that state, run in the volume process. A grant's own
+value is the reference its walk holds are kept by and its root; a node is an
 inode's nid and generation (erx_f2fs_core:node_ref()) and a handle its node,
 the access it was opened for and whether it appends (erx_f2fs_request:handle()),
 so a node or a handle whose file was freed answers estale. A read-only volume answers every
 mutation erofs, a read-write one those it does not offer enotsup; xattr answers enotsup here, as the design
-states for every volume. forget and clunk are casts to the volume, which
-releases the hold the grant placed with the node's walk, or the one the
-handle's open or hold placed ("Holds"), after the grant's earlier calls.
+states for every volume. forget and clunk release the hold the grant placed
+with the node's walk, or the one the handle's open or hold placed ("Holds").
+A step after which the volume ends, eio, ends its owner.
 
-A grant's arguments are the volume, the path of the grant's root within it
-and the subtree rules the storage domain hands it (erx_storage_data:args/3,
+A grant's arguments are the path of the grant's root within the volume
+and the subtree rules the storage domain hands it (erx_storage_data:args/1,
 docs/design-f2fs.md, "The layout and the mount"): a map from a facet row's `tree` to a
 function of the grantee that answers the path a grant roots at, or einval.
 subtree/3 applies the map and roots a grant nowhere else, and the rooted
@@ -25,10 +26,10 @@ refuses every row's tree. The file system learns nothing of homes or
 packages. root/1 walks the root's path from the volume's root, one name at a
 time, so the walk refuses `.` and `..` as every walk does, and the grant
 holds its root for its life; a root the volume lacks fails the grant's
-start. A grant's tree is the volume and its root's path, or the volume's
-pid alone for its root, as the volume's own tests hold it. A machine without
-a data window has no volume and so no grant of one: its trees' outcome is
-`none` (erx_storage_data).
+start, unless the rule answered it to be made, `{make, Path}`, when root/1
+makes each directory of it the volume lacks. A machine without a data window
+has no volume and so no grant of one: the volume's outcome is `none`
+(erx_storage_data).
 
 format/2 writes a new volume to a window before any volume process runs on
 it: the storage domain's mount step formats a fresh window with it and then
@@ -37,7 +38,7 @@ starts the volume (docs/design-storage.md, "The first boot").
 -behaviour(erx_fs).
 
 -export([format/2, tree_name/0]).
--export([init/1, subtree/3, root/1, largest_node/0, walk/3, forget/2, getattr/2, open/3, hold/2, read/4, readdir/4, readlink/2, statfs/1,
+-export([init/1, adopt/1, handle_info/2, subtree/3, root/1, largest_node/0, walk/3, forget/2, getattr/2, open/3, hold/2, read/4, readdir/4, readlink/2, statfs/1,
          clunk/2, write/4, make/4, setattr/3, unlink/4, rename/5, fsync/2, xattr/3]).
 
 -include("generated/erx_abi.hrl").
@@ -49,9 +50,13 @@ starts the volume (docs/design-storage.md, "The first boot").
 -type node_ref() :: erx_f2fs_request:node_ref().
 -type error() :: {error, file:posix()}.
 -type handle() :: erx_f2fs_request:handle().
--type args() :: {pid(), binary() | none, erx_fs_grants:rules()}.
-%% A grant's tree: the volume and its root's path, or the volume alone for its root.
--type fs() :: pid() | {pid(), binary()}.
+%% A grant's arguments: the path of its root, made where the volume lacks it for
+%% {make, Path}, or none, and the tree's subtree rules.
+-type args() :: {binary() | {make, binary()} | none, erx_fs_grants:rules()}.
+%% A grant of the shared tree: the reference its holds are kept by and its root.
+-type grant() :: {reference(), binary() | {make, binary()}}.
+%% What every callback takes: the grant and the volume's state.
+-type fs() :: {grant(), map()}.
 
 -doc """
 Formats Window with a new volume (docs/design-f2fs.md, "Formatting a volume"):
@@ -110,9 +115,17 @@ runs(First, _Count, Run, Rest, Max) ->
 
 %% A grant of a tree with no root of its own (root none) is refused by the guard.
 -doc false.
--spec init(pid() | args()) -> {ok, fs()}.
-init(Volume) when is_pid(Volume) -> {ok, Volume};
-init({Volume, Root, _Rules}) when is_pid(Volume), is_binary(Root) -> {ok, {Volume, Root}}.
+-spec init(args()) -> {shared, grant()}.
+init({Root, _Rules}) when is_binary(Root) -> {shared, {make_ref(), Root}};
+init({{make, Root}, _Rules}) when is_binary(Root) -> {shared, {make_ref(), {make, Root}}}.
+
+-doc false.
+-spec adopt(map()) -> map().
+adopt(Volume) -> erx_f2fs_volume:adopt(Volume).
+
+-doc false.
+-spec handle_info(term(), map()) -> {ok, map()} | {stop, term()}.
+handle_info(Message, Volume) -> erx_f2fs_volume:info(Message, Volume).
 
 -doc """
 The name of the tree every grant of this module serves, which its root names, so a
@@ -132,89 +145,104 @@ subtree(Args, Tree, Grantee) -> erx_fs_grants:ruled(Args, Tree, Grantee).
 largest_node() -> erx_f2fs_request:largest_handle().
 
 -doc false.
--spec root(fs()) -> {ok, binary(), node_ref(), erx_fs:qid()} | error().
-root(Fs) ->
-    Volume = volume(Fs),
-    case erx_f2fs_volume:call(Volume, root) of
-        {ok, Top, Qid} -> rooted(Top, Qid, names(Fs), Volume);
-        {error, _} = Error -> Error
+-spec root(fs()) -> {{ok, binary(), node_ref(), erx_fs:qid()} | error(), map()}.
+root({{Holder, Root}, Volume}) ->
+    case step(root, Holder, Volume) of
+        {{ok, Top, Qid}, Volume1} -> rooted(Top, Qid, names(Root), made(Root), Holder, Volume1);
+        {{error, _}, _Volume1} = Failed -> Failed
     end.
 
 %% The node the root's names walk to from the volume's root, Dir, which holds
-%% nothing; each directory a walk passed is forgotten once the next walk answers.
-rooted(Dir, Qid, [], _Volume) ->
-    {ok, ?TREE, Dir, Qid};
-rooted(Dir, _Qid, [Name | Rest], Volume) ->
-    walked(erx_f2fs_volume:call(Volume, {walk, Dir, Name}), Rest, Volume).
+%% nothing; each directory a walk passed is forgotten once the next walk
+%% answers. A root to be made makes each directory it lacks.
+rooted(Dir, Qid, [], _Make, _Holder, Volume) ->
+    {{ok, ?TREE, Dir, Qid}, Volume};
+rooted(Dir, _Qid, [Name | Rest], Make, Holder, Volume) ->
+    {Walked, Volume1} = case step({walk, Dir, Name}, Holder, Volume) of
+                            {{error, enoent}, V} when Make ->
+                                step({make, {Dir, Name, {directory, 8#755, self()}}}, Holder, V);
+                            Answered ->
+                                Answered
+                        end,
+    Volume2 = released(forget, Holder, Dir, Volume1),
+    case Walked of
+        {ok, Node, Qid} -> rooted(Node, Qid, Rest, Make, Holder, Volume2);
+        {error, _} = Error -> {Error, Volume2}
+    end.
 
-walked({ok, Node, Qid}, [], _Volume) ->
-    {ok, ?TREE, Node, Qid};
-walked({ok, Dir, _Qid}, [Name | Rest], Volume) ->
-    Walked = erx_f2fs_volume:call(Volume, {walk, Dir, Name}),
-    ok = gen_server:cast(Volume, {forget, self(), Dir}),
-    walked(Walked, Rest, Volume);
-walked({error, _} = Error, _Names, _Volume) ->
-    Error.
+names({make, Root}) -> names(Root);
+names(Root) -> binary:split(Root, <<"/">>, [global, trim_all]).
 
-names({_Volume, Root}) -> binary:split(Root, <<"/">>, [global, trim_all]);
-names(_Volume) -> [].
+made({make, _Root}) -> true;
+made(_Root) -> false.
 
-%% Request to the volume of Fs.
-call(Fs, Request) -> erx_f2fs_volume:call(volume(Fs), Request).
+%% One step of the volume for Holder; a step after which the volume ends,
+%% eio, ends its owner.
+step(Request, Holder, Volume) ->
+    case erx_f2fs_volume:step(Request, Holder, Volume) of
+        {ended, _Reply, _Volume1} -> exit(eio);
+        Answered -> Answered
+    end.
 
-volume({Volume, _Root}) -> Volume;
-volume(Volume) when is_pid(Volume) -> Volume.
+%% A grant's request on the volume.
+call(Request, {{Holder, _Root}, Volume}) -> step(Request, Holder, Volume).
+
+released(Release, Holder, Term, Volume) ->
+    case erx_f2fs_volume:release(Release, Holder, Term, Volume) of
+        {ended, _Volume1} -> exit(eio);
+        Volume1 -> Volume1
+    end.
 
 -doc false.
--spec walk(node_ref(), binary(), fs()) -> {ok, node_ref(), erx_fs:qid()} | error().
-walk(Dir, Name, Fs) -> call(Fs, {walk, Dir, Name}).
+-spec walk(node_ref(), binary(), fs()) -> {{ok, node_ref(), erx_fs:qid()} | error(), map()}.
+walk(Dir, Name, Fs) -> call({walk, Dir, Name}, Fs).
 -doc false.
--spec forget(node_ref(), fs()) -> ok.
-forget(Node, Fs) -> gen_server:cast(volume(Fs), {forget, self(), Node}).
+-spec forget(node_ref(), fs()) -> {ok, map()}.
+forget(Node, {{Holder, _Root}, Volume}) -> {ok, released(forget, Holder, Node, Volume)}.
 -doc false.
--spec getattr(node_ref(), fs()) -> {ok, erx_fs:attr()} | error().
-getattr(Node, Fs) -> call(Fs, {getattr, Node}).
+-spec getattr(node_ref(), fs()) -> {{ok, erx_fs:attr()} | error(), map()}.
+getattr(Node, Fs) -> call({getattr, Node}, Fs).
 -doc false.
--spec open(node_ref(), non_neg_integer(), fs()) -> {ok, handle()} | error().
-open(Node, Flags, Fs) -> call(Fs, {open, Node, Flags}).
+-spec open(node_ref(), non_neg_integer(), fs()) -> {{ok, handle()} | error(), map()}.
+open(Node, Flags, Fs) -> call({open, Node, Flags}, Fs).
 -doc false.
--spec hold(node_ref(), fs()) -> {ok, handle()} | error().
-hold(Node, Fs) -> call(Fs, {hold, Node}).
+-spec hold(node_ref(), fs()) -> {{ok, handle()} | error(), map()}.
+hold(Node, Fs) -> call({hold, Node}, Fs).
 -doc false.
--spec read(handle(), non_neg_integer(), pos_integer(), fs()) -> {ok, binary()} | error().
-read(Handle, Offset, Count, Fs) -> call(Fs, {read, Handle, Offset, Count}).
+-spec read(handle(), non_neg_integer(), pos_integer(), fs()) -> {{ok, binary()} | error(), map()}.
+read(Handle, Offset, Count, Fs) -> call({read, Handle, Offset, Count}, Fs).
 -doc false.
--spec readdir(handle(), non_neg_integer(), pos_integer(), fs()) -> {ok, [erx_fs:dirent()]} | error().
-readdir(Handle, Offset, Max, Fs) -> call(Fs, {readdir, Handle, Offset, Max}).
+-spec readdir(handle(), non_neg_integer(), pos_integer(), fs()) -> {{ok, [erx_fs:dirent()]} | error(), map()}.
+readdir(Handle, Offset, Max, Fs) -> call({readdir, Handle, Offset, Max}, Fs).
 -doc false.
--spec readlink(node_ref(), fs()) -> {ok, binary()} | error().
-readlink(Node, Fs) -> call(Fs, {readlink, Node}).
+-spec readlink(node_ref(), fs()) -> {{ok, binary()} | error(), map()}.
+readlink(Node, Fs) -> call({readlink, Node}, Fs).
 -doc false.
--spec statfs(fs()) -> {ok, erx_fs:statfs()} | error().
-statfs(Fs) -> call(Fs, statfs).
+-spec statfs(fs()) -> {{ok, erx_fs:statfs()} | error(), map()}.
+statfs(Fs) -> call(statfs, Fs).
 -doc false.
--spec clunk(handle(), fs()) -> ok.
-clunk(Handle, Fs) -> gen_server:cast(volume(Fs), {clunk, self(), Handle}).
+-spec clunk(handle(), fs()) -> {ok, map()}.
+clunk(Handle, {{Holder, _Root}, Volume}) -> {ok, released(clunk, Holder, Handle, Volume)}.
 -doc false.
 -spec write(handle(), non_neg_integer(), binary(), fs()) ->
-          {ok, non_neg_integer(), non_neg_integer()} | error().
-write(Handle, Offset, Bytes, Fs) -> call(Fs, {write, {Handle, Offset, Bytes}}).
+          {{ok, non_neg_integer(), non_neg_integer()} | error(), map()}.
+write(Handle, Offset, Bytes, Fs) -> call({write, {Handle, Offset, Bytes}}, Fs).
 -doc false.
--spec make(node_ref(), binary(), erx_fs:what(), fs()) -> error().
-make(Dir, Name, What, Fs) -> call(Fs, {make, {Dir, Name, What}}).
+-spec make(node_ref(), binary(), erx_fs:what(), fs()) -> {term(), map()}.
+make(Dir, Name, What, Fs) -> call({make, {Dir, Name, What}}, Fs).
 -doc false.
--spec setattr(term(), erx_fs:changes(), fs()) -> error().
-setattr(Target, Changes, Fs) -> call(Fs, {setattr, {Target, Changes}}).
+-spec setattr(term(), erx_fs:changes(), fs()) -> {ok | error(), map()}.
+setattr(Target, Changes, Fs) -> call({setattr, {Target, Changes}}, Fs).
 -doc false.
--spec unlink(node_ref(), binary(), term(), fs()) -> error().
-unlink(Dir, Name, Kind, Fs) -> call(Fs, {unlink, {Dir, Name, Kind}}).
+-spec unlink(node_ref(), binary(), term(), fs()) -> {ok | error(), map()}.
+unlink(Dir, Name, Kind, Fs) -> call({unlink, {Dir, Name, Kind}}, Fs).
 -doc false.
--spec rename(node_ref(), binary(), node_ref(), binary(), fs()) -> error().
+-spec rename(node_ref(), binary(), node_ref(), binary(), fs()) -> {ok | error(), map()}.
 rename(Dir, Name, NewDir, NewName, Fs) ->
-    call(Fs, {rename, {Dir, Name, NewDir, NewName}}).
+    call({rename, {Dir, Name, NewDir, NewName}}, Fs).
 -doc false.
--spec fsync(handle(), fs()) -> ok | error().
-fsync(Handle, Fs) -> call(Fs, {fsync, Handle}).
+-spec fsync(handle(), fs()) -> {ok | error(), map()}.
+fsync(Handle, Fs) -> call({fsync, Handle}, Fs).
 -doc false.
--spec xattr(node_ref(), term(), fs()) -> {error, enotsup}.
-xattr(_Node, _Op, _Volume) -> {error, enotsup}.
+-spec xattr(node_ref(), term(), fs()) -> {{error, enotsup}, map()}.
+xattr(_Node, _Op, {_Grant, Volume}) -> {{error, enotsup}, Volume}.

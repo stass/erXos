@@ -56,7 +56,7 @@ docs/design-file-requests.md, "Admission").
 -type grantee() :: #{client := erx_fs_grant:client(), principal => binary(), signer => binary()}.
 %% A tree's subtree rules (erx_storage_data): for a facet row's `tree`, the path a
 %% grant for the grantee roots at, or einval.
--type rules() :: #{atom() => fun((grantee()) -> {ok, binary()} | {error, einval})}.
+-type rules() :: #{atom() => fun((grantee()) -> {ok, binary() | {make, binary()}} | {error, einval})}.
 %% Where a client reaches its grant: the owner's pid and the grant's number.
 -type address() :: {pid(), pos_integer()}.
 -export_type([grantee/0, rules/0, address/0]).
@@ -117,16 +117,27 @@ ends with (erx_fs:grant/3), and `exports`, the export table the owner exports it
 to its client through before this returns. The answer is where the client reaches
 the grant with the tree its server names, `{ok, {Owner, GrantNo}, Tree}`, the reply
 a mint sends for it (docs/design-system.md, "the mint's reply"). A refused export,
-or Limits a row would refuse, is the answer and adds no grant.
+or Limits a row would refuse, is the answer and adds no grant. Grants may instead be
+`{rows, Owner, Args}`: an owner of a shared tree its domain runs, whose row starts
+from Args (erx_fs:grant/3's `args`), as each data mint adds rows to F2FS's volume.
 """.
--spec grant(pid(), map(), #{client := pos_integer(), ends_with := port() | pid() | none,
-                            exports := module(), principal => binary(), signer => binary()}) ->
+-spec grant(pid() | {rows, pid(), term()}, map(),
+            #{client := pos_integer(), ends_with := port() | pid() | none,
+              exports := module(), principal => binary(), signer => binary()}) ->
           {ok, address(), binary()} | {error, term()}.
+grant({rows, Owner, Args}, Limits, #{client := Client} = Binding) when is_integer(Client), Client > 0 ->
+    row(Owner, Limits, Binding#{args => Args});
 grant(Grants, Limits, #{client := Client, ends_with := _, exports := _} = Binding)
   when is_integer(Client), Client > 0 ->
+    case owner(Grants) of
+        {ok, Owner} -> row(Owner, Limits, Binding);
+        {error, _} = Refused -> Refused
+    end.
+
+%% A row on Owner, as grant/3 adds it.
+row(Owner, Limits, Binding) ->
     maybe
         {ok, Options} ?= grant_options(Limits),
-        {ok, Owner} ?= owner(Grants),
         {Rights, RowOptions} = row_options(maps:merge(Binding, Options)),
         {ok, Handle} ?= erx_fs:grant(Owner, Rights, RowOptions),
         started({ok, Owner, Handle})
@@ -229,18 +240,17 @@ row_options(Options) ->
     end.
 
 -doc """
-subtree/3 of a tree whose grant arguments are its volume, the path of its root and its
-subtree rules ({Volume, Root, Rules}): the arguments of a grant rooted at the path the
-rule for Tree answers for Grantee, which carry no rules, so nothing roots within that
-grant; `{error, einval}` for a tree the rules do not name.
+subtree/3 of a tree whose grant arguments are the path of its root and its subtree
+rules ({Root, Rules}): the arguments of a grant rooted at the root the rule for Tree
+answers for Grantee, a path or `{make, Path}`, which carry no rules, so nothing roots
+within that grant; `{error, einval}` for a tree the rules do not name.
 """.
--spec ruled({term(), binary() | none, rules()}, atom(), grantee()) ->
-          {ok, {term(), binary(), #{}}} | {error, einval}.
-ruled({Volume, _Root, Rules}, Tree, Grantee) ->
+-spec ruled({term(), rules()}, atom(), grantee()) -> {ok, {term(), #{}}} | {error, einval}.
+ruled({_Root, Rules}, Tree, Grantee) ->
     case Rules of
         #{Tree := Rule} ->
             case Rule(Grantee) of
-                {ok, Root} -> {ok, {Volume, Root, #{}}};
+                {ok, Root} -> {ok, {Root, #{}}};
                 {error, einval} = Refused -> Refused
             end;
         #{} ->

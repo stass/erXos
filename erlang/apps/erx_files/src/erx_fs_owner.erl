@@ -106,7 +106,7 @@ is. A `remove` from an open with no access checks first that the name it was
 walked by still names its node (`still_named/4`).
 """.
 
--export([new/2, grant/5, effective_rights/2, revoke/2, domain_down/2, record/4, local_record/3, refuse_local/3,
+-export([new/2, shared/2, tree_message/2, grant/5, effective_rights/2, revoke/2, domain_down/2, record/4, local_record/3, refuse_local/3,
          caller_down/2,
          waiting/4, answered/3,
          keeper_down/2, sent/3, lane_ready/2, lost/1, info/1, grant_nos/1, opens_max/0,
@@ -140,7 +140,7 @@ walked by still names its node (`still_named/4`).
 -record(grant, {domain :: domain(),
                 root :: at(),
                 rights :: erx_abi_enums:files_rights(),
-                fs :: {ok, term()} | {own, term()},
+                fs :: {ok, term()} | {own, term()} | {shared, term()},
                 %% Taken back: it takes no record, and its row goes with its
                 %% last open, which may still wait for its keepers.
                 ended = false :: boolean(),
@@ -187,8 +187,11 @@ walked by still names its node (`still_named/4`).
                  outbox = [] :: [key()],
                  blocked = false :: boolean()}).
 
+%% tree: the tree every grant of a shared tree reaches (erx_fs's init/1
+%% answers {shared, Grant}), or none.
 -record(owner, {module :: module(),
                 shell :: pid(),
+                tree = none :: term(),
                 grants = #{} :: #{grant_no() => #grant{}},
                 domains = #{} :: #{domain() => #domain{}},
                 waits = #{} :: #{reference() => {domain(), key()}},
@@ -205,6 +208,7 @@ walked by still names its node (`still_named/4`).
                grant_no :: grant_no(),
                grant :: #grant{},
                domain :: #domain{},
+               tree :: term(),
                crashed = 0 :: non_neg_integer()}).
 
 -opaque owner() :: #owner{}.
@@ -221,6 +225,23 @@ owner's process, on which no keeper's wait is ever answered (io/4).
 -spec new(module(), pid()) -> owner().
 new(Module, Shell) when is_pid(Shell) ->
     #owner{module = Module, shell = Shell}.
+
+-doc """
+The core with Tree, the state every grant of a shared tree reaches: each
+callback of such a grant takes `{Grant, Tree}` and answers the next Tree with
+its reply, which the core keeps for the next.
+""".
+-spec shared(term(), owner()) -> owner().
+shared(Tree, #owner{} = Owner) ->
+    Owner#owner{tree = Tree}.
+
+-doc "Message, one the shell does not take, handed to a shared tree's handle_info/2.".
+-spec tree_message(term(), owner()) -> owner() | {stop, term()}.
+tree_message(Message, #owner{module = Module, tree = Tree} = Owner) ->
+    case Module:handle_info(Message, Tree) of
+        {ok, Tree1} -> Owner#owner{tree = Tree1};
+        {stop, _Reason} = Stop -> Stop
+    end.
 
 -spec opens_max() -> pos_integer().
 opens_max() -> ?OPENS_MAX.
@@ -259,22 +280,24 @@ grant_words(Node) ->
 -spec grant(grant_no(), domain(), {ok, term()} | {own, term()},
             erx_abi_enums:files_rights(), owner()) ->
           {{ok, Tree :: binary(), erx_abi_enums:files_rights()}, owner()} | {{error, atom()}, owner()}.
-grant(No, Domain, Fs, Rights, #owner{module = Module, grants = Grants} = Owner)
+grant(No, Domain, Fs, Rights, #owner{module = Module, grants = Grants, tree = Shared} = Owner)
   when not is_map_key(No, Grants) ->
-    case callback(Module, root, [], none, Fs) of
-        {{ok, Tree, Node, Qid}, Fs1} when ?IS_QID(Qid), is_binary(Tree) ->
+    case callback(Module, root, [], none, Fs, Shared) of
+        {{ok, Tree, Node, Qid}, Fs1, Shared1} when ?IS_QID(Qid), is_binary(Tree) ->
             case is_dir(Qid) of
                 true ->
                     Served = effective_rights(Module, Rights),
                     Grant = #grant{domain = Domain, root = {Node, Qid, none}, rights = Served, fs = Fs1},
-                    {{ok, Tree, Served}, Owner#owner{grants = Grants#{No => Grant}}};
+                    {{ok, Tree, Served}, Owner#owner{grants = Grants#{No => Grant}, tree = Shared1}};
                 false ->
-                    {{error, enotdir}, Owner}
+                    %% A root a grant does not take is not held for it.
+                    {_, _, Shared2} = callback(Module, forget, [Node], ok, Fs1, Shared1),
+                    {{error, enotdir}, Owner#owner{tree = Shared2}}
             end;
-        {crashed, _} ->
-            {{error, eio}, Owner#owner{crashed = Owner#owner.crashed + 1}};
-        {Other, _} ->
-            {failed(Other), Owner}
+        {crashed, _, Shared1} ->
+            {{error, eio}, Owner#owner{crashed = Owner#owner.crashed + 1, tree = Shared1}};
+        {Other, _, Shared1} ->
+            {failed(Other), Owner#owner{tree = Shared1}}
     end.
 
 %% A tree without write/4 writes nothing, so its grants are read-only (F5)
@@ -533,7 +556,7 @@ perform(Domain, From, Record, #owner{module = Module, shell = Shell} = Owner) ->
             Grant = maps:get(No, Owner#owner.grants),
             Opener = case Domain of own -> From; _ -> none end,
             Step = #step{module = Module, shell = Shell, from = From, opener = Opener, grant_no = No, grant = Grant,
-                         domain = D},
+                         domain = D, tree = Owner#owner.tree},
             {Outcome, Step1} = run(Record, Subject, Step),
             {Outcome, end_step(Domain, Step1, Owner)};
         {error, _} = Error ->
@@ -1042,52 +1065,63 @@ checked(Record, Reply) ->
 tree(Callback, Arguments, Step) ->
     tree(Callback, Arguments, none, Step).
 
-tree(Callback, Arguments, Absent, #step{module = Module, grant = #grant{fs = Fs} = Grant, crashed = Crashed} = Step) ->
-    case callback(Module, Callback, Arguments, Absent, Fs) of
-        {crashed, Fs1} -> {{error, eio}, Step#step{grant = Grant#grant{fs = Fs1}, crashed = Crashed + 1}};
-        {Answer, Fs1} -> {Answer, Step#step{grant = Grant#grant{fs = Fs1}}}
+tree(Callback, Arguments, Absent,
+     #step{module = Module, grant = #grant{fs = Fs} = Grant, tree = Shared, crashed = Crashed} = Step) ->
+    case callback(Module, Callback, Arguments, Absent, Fs, Shared) of
+        {crashed, Fs1, Shared1} ->
+            {{error, eio}, Step#step{grant = Grant#grant{fs = Fs1}, tree = Shared1, crashed = Crashed + 1}};
+        {Answer, Fs1, Shared1} ->
+            {Answer, Step#step{grant = Grant#grant{fs = Fs1}, tree = Shared1}}
     end.
 
 %% A callback that raises an error or throws answers `crashed`, which fails the
 %% record it serves eio and is counted (info/1), with the tree the grant held
 %% before the call: an own tree's state from before it, while what a tree did
 %% through its handle stays done. No reason reaches a client. An exit ends the
-%% owner, as a tree that ends its owner means it to.
+%% owner, as a tree that ends its owner means it to, and so does any failure
+%% of a shared tree's callback: its state may already have done effects that
+%% the state before the call does not know of, a volume's writes among them.
 
-callback(Module, Callback, Arguments, Absent, Fs) ->
+callback(Module, Callback, Arguments, Absent, Fs, Shared) ->
     case erlang:function_exported(Module, Callback, length(Arguments) + 1) of
         false when Absent =/= none ->
-            {Absent, Fs};
+            {Absent, Fs, Shared};
+        _ when element(1, Fs) =:= shared ->
+            applied(Module, Callback, Arguments, Fs, Shared);
         _ ->
-            try applied(Module, Callback, Arguments, Fs)
+            try applied(Module, Callback, Arguments, Fs, Shared)
             catch
-                Class:_ when Class =/= exit -> {crashed, Fs}
+                Class:_ when Class =/= exit -> {crashed, Fs, Shared}
             end
     end.
 
-%% A callback's answer with the tree that follows it: an own tree's next state,
-%% or the handle unchanged.
-applied(Module, Callback, Arguments, {ok, Handle} = Fs) ->
-    {apply(Module, Callback, Arguments ++ [Handle]), Fs};
-applied(Module, Callback, Arguments, {own, Tree}) ->
+%% A callback's answer with the trees that follow it: an own tree's next state,
+%% a shared tree's next state, or the handle unchanged.
+applied(Module, Callback, Arguments, {ok, Handle} = Fs, Shared) ->
+    {apply(Module, Callback, Arguments ++ [Handle]), Fs, Shared};
+applied(Module, Callback, Arguments, {own, Tree}, Shared) ->
     {Answer, Tree1} = apply(Module, Callback, Arguments ++ [Tree]),
-    {Answer, {own, Tree1}}.
+    {Answer, {own, Tree1}, Shared};
+applied(Module, Callback, Arguments, {shared, Grant} = Fs, Shared) ->
+    {Answer, Shared1} = apply(Module, Callback, Arguments ++ [{Grant, Shared}]),
+    {Answer, Fs, Shared1}.
 
 loose(Node, #step{grant = #grant{loose = Loose} = Grant} = Step) ->
     Step#step{grant = Grant#grant{loose = [Node | Loose]}}.
 
 %% Every step ends here: the tree forgets each node of the step that no open
 %% names, and the step's grant and domain go back into the owner.
-end_step(Domain, #step{grant_no = No, grant = Grant, domain = D, crashed = Crashed}, Owner) ->
+end_step(Domain, #step{grant_no = No, grant = Grant, domain = D, tree = Shared, crashed = Crashed}, Owner) ->
     Owner1 = put_domain(Domain, D, Owner),
-    Owner1#owner{grants = (Owner1#owner.grants)#{No := drain(Owner#owner.module, Grant)},
+    {Drained, Shared1} = drain(Owner#owner.module, Grant, Shared),
+    Owner1#owner{grants = (Owner1#owner.grants)#{No := Drained}, tree = Shared1,
                  crashed = Owner#owner.crashed + Crashed}.
 
-drain(Module, #grant{loose = Loose, named = Named, root = {Root, _, _}} = Grant) ->
-    lists:foldl(fun(Node, #grant{fs = Fs} = G) ->
-                        {_, Fs1} = callback(Module, forget, [Node], ok, Fs),
-                        G#grant{fs = Fs1}
-                end, Grant#grant{loose = []},
+drain(Module, #grant{loose = Loose, named = Named, root = {Root, _, _}} = Grant, Shared) ->
+    lists:foldl(fun(Node, {#grant{fs = Fs} = G, T}) ->
+                        {_, Fs1, T1} = callback(Module, forget, [Node], ok, Fs, T),
+                        {G#grant{fs = Fs1}, T1}
+                end, {Grant#grant{loose = []}, Shared},
                 [Node || Node <- lists:usort(Loose), not is_map_key(Node, Named), Node =/= Root]).
 
 %%% Ending rows.
@@ -1129,7 +1163,7 @@ keeper_flushes(Kept) ->
 %% (end_open/3), then the close that waited for it, if any, answered.
 end_open_now(Domain, N, #open{grant = No} = Open, #owner{module = Module, shell = Shell, grants = Grants} = Owner) ->
     Step = #step{module = Module, shell = Shell, from = none, opener = none, grant_no = No,
-                 grant = maps:get(No, Grants), domain = domain(Domain, Owner)},
+                 grant = maps:get(No, Grants), domain = domain(Domain, Owner), tree = Owner#owner.tree},
     {Answer, Step1} = end_open(N, Open, Step),
     Owner1 = gone_grant(No, end_step(Domain, Step1, Owner)),
     #domain{rows = Rows} = domain(Domain, Owner1),
@@ -1139,9 +1173,18 @@ end_open_now(Domain, N, #open{grant = No} = Open, #owner{module = Module, shell 
 %% An ended grant's row goes with its last open.
 gone_grant(No, #owner{grants = Grants} = Owner) ->
     case Grants of
-        #{No := #grant{ended = true, opens = 0}} -> Owner#owner{grants = maps:remove(No, Grants)};
+        #{No := #grant{ended = true, opens = 0} = Grant} -> root_gone(Grant, Owner#owner{grants = maps:remove(No, Grants)});
         #{} -> Owner
     end.
+
+%% A grant of a shared tree holds its root for its life, by its own walk
+%% hold, which its end releases. A tree reached through a handle keeps its
+%% grants' holds by what calls it, and an own tree goes with its grant.
+root_gone(#grant{fs = {shared, _} = Fs, root = {Root, _, _}}, #owner{module = Module, tree = Shared} = Owner) ->
+    {_, _, Shared1} = callback(Module, forget, [Root], ok, Fs, Shared),
+    Owner#owner{tree = Shared1};
+root_gone(#grant{}, Owner) ->
+    Owner.
 
 %% The rows of a domain that has ended go with its last open and row.
 tidy(Domain, #owner{domains = Domains} = Owner) ->

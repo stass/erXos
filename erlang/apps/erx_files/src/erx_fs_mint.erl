@@ -48,7 +48,7 @@ ends every grant. erx_fs_grants applies the facet row's limits, rights
 and tree.
 """.
 
--export([start_link/3, start_link/4, outcome/2, mint_request/3, grant/6]).
+-export([start_link/3, start_link/4, start_rows/3, outcome/2, mint_request/3, grant/6]).
 %% Process entry points: the mint and its one-step preparer.
 -export([mint_init/2, prepare/2]).
 
@@ -78,6 +78,16 @@ start_link(Service, Tree, Module, Mount)
     proc_lib:start_link(?MODULE, mint_init, [self(), {Service, Tree, Module, Mount}]).
 
 -doc """
+Starts the mint of the files service Service, linked to the caller, whose grants are
+rows it adds to Owner, an owner of a shared tree that its domain started pending and
+hands the tree's outcome itself (erx_fs:start_owner/3), each starting from Args: the
+data volume's mints (erx_storage_data). The mint takes no outcome.
+""".
+-spec start_rows(atom(), pid(), term()) -> {ok, pid()}.
+start_rows(Service, Owner, Args) when is_atom(Service), is_pid(Owner) ->
+    proc_lib:start_link(?MODULE, mint_init, [self(), {Service, {rows, Owner, Args}}]).
+
+-doc """
 Brings the mint Mint, its pid or the name it is registered under on this node, its
 tree's outcome: `{ok, Args}`, the arguments its module serves the tree from, or
 `none`. Sent once, by the tree's preparer; to a name no process holds it reaches no
@@ -93,6 +103,10 @@ outcome(Mint, Outcome) when Outcome =:= none; tuple_size(Outcome) =:= 2, element
     ok.
 
 -doc false.
+mint_init(Parent, {Service, {rows, _Owner, _Args} = Rows}) ->
+    ok = erx_facet:provide(Service, self()),
+    proc_lib:init_ack(Parent, {ok, self()}),
+    mint(erx_kernel_records:system_domain(), Service, Rows, rows);
 mint_init(Parent, {Service, Tree, Module, Mount}) ->
     ok = erx_facet:provide(Service, self()),
     {ok, Grants} = erx_fs_grants:start_pending(Module, Tree),
@@ -161,7 +175,7 @@ mint"), where Limits state a tree, exported to Grantee
 through Exports (erx_dist, or a host test's stand-in) before this returns; or the
 refusal, which leaves no grant.
 """.
--spec grant(pid(), pos_integer(), pos_integer(), binary(), map(), module()) ->
+-spec grant(pid() | {rows, pid(), term()}, pos_integer(), pos_integer(), binary(), map(), module()) ->
           {ok, erx_fs_grants:address(), binary()} | {error, term()}.
 grant(Grants, System, Grantee, Principal, Limits, Exports) ->
     case connection_to(System, Grantee) of

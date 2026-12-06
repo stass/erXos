@@ -13,9 +13,10 @@ require_relative '../fixtures/erlang_build'
 # which the interpreter must report as a disagreement.
 class ErxF2fsWorkloadTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
+  VOLUME = 'erlang/apps/erx_f2fs/src/erx_f2fs_volume.erl'
   CORE = 'erlang/apps/erx_f2fs/src/erx_f2fs_core.erl'
   SLICE = 'test/erlang/erx_f2fs_slice_tests.erl'
-  TESTS = [*%w[test/erlang/erx_f2fs_corpus.erl test/erlang/erx_f2fs_listing.erl
+  TESTS = [*%w[test/erlang/erx_f2fs_calls.erl test/erlang/erx_f2fs_corpus.erl test/erlang/erx_f2fs_listing.erl
                test/erlang/erx_f2fs_volume_tests.erl test/erlang/erx_f2fs_cached.erl
                test/erlang/erx_f2fs_model.erl
                test/erlang/erx_f2fs_workload.erl test/erlang/erx_f2fs_interp.erl
@@ -66,7 +67,7 @@ class ErxF2fsWorkloadTest < Minitest::Test
   def eunit(replaced, only: nil)
     Dir.mktmpdir('erx-f2fs-workload-test') do |work|
       ErlangBuild.compile(work, applications: %w[erx erx_files erx_blk erx_f2fs], tests: TESTS,
-                                replaced: replaced)
+                          replaced: { VOLUME => File.read(File.join(ROOT, VOLUME)) }.merge(replaced), defines: %w[TEST])
       ErlangBuild.capture_eunit('gtimeout', '-k', '10', '600', ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
                                 '-eval', ErlangBuild.eunit_eval(ErlangBuild.eunit_spec([SLICE], only)),
                                 chdir: work, stdin_data: '')

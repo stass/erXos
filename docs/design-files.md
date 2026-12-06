@@ -2742,8 +2742,14 @@ writes in Erlang form the `erx_files` application
               ok | {error, file:posix()}.
 -callback xattr(Node :: term(), Op :: xattr_op(), Fs :: term()) ->
               {ok, term()} | {error, file:posix()}.
+%% A shared tree's: the tree its outcome brings, taken up in the owner, and each
+%% message the owner does not take.
+-callback adopt(Tree :: term()) -> Tree1 :: term().
+-callback handle_info(Message :: term(), Tree :: term()) ->
+              {ok, Tree1 :: term()} | {stop, Reason :: term()}.
 -optional_callbacks([subtree/3, forget/2, hold/2, readlink/2, write/4, make/4,
-                     setattr/3, unlink/4, rename/5, fsync/2, xattr/3]).
+                     setattr/3, unlink/4, rename/5, fsync/2, xattr/3, adopt/1,
+                     handle_info/2]).
 
 -type what() :: {file, Mode :: 0..8#7777, Flags :: non_neg_integer()}
               | {directory, Mode :: 0..8#7777, Owner :: pid()}
@@ -3073,7 +3079,27 @@ other client's request can come between its parts:
   a tree that has one grant by construction, as `/tmp` has, whose
   one grant, the domain's own, serves every reader in the domain
   ([design-tmp.md](design-tmp.md#where-tmp-runs)). A tree that several
-  grants reach keeps the handle form. An answer that is none of its
+  grants reach keeps the handle form, or is shared: on an owner started
+  `shared`, `init/1` answers `{shared, Grant}`, a value of the grant's
+  own beside the one tree every grant of the owner reaches, which the
+  owner keeps in its state. Every callback then receives `{Grant, Tree}`
+  and answers `{Answer, Tree1}`, `forget` `{ok, Tree1}`, and the next
+  callback of any grant receives `Tree1`, so the owner is the tree's one
+  process and a record's walk and operation cost no message between
+  them. F2FS's volume is such a tree
+  ([design-f2fs.md](design-f2fs.md#one-process-owns-a-volume)). Its
+  owner starts pending, and its outcome is the tree itself, which the
+  module's `adopt/1` takes up in the owner (the watches and timers that
+  are the tree's process's); every message the owner does not take as a
+  record, a control, a watch or a keeper's answer goes to the module's
+  `handle_info/2`, which answers `{ok, Tree1}` or `{stop, Reason}`; each
+  grant's row names the arguments its `init/1` starts from, since one
+  owner serves several trees' rows; and a failure of any of its
+  callbacks ends the owner, since the tree may have written what its
+  state before the call does not record. Its heap bound is its rows'
+  reserves, as any owner's, and the tree's own live words at their
+  largest, which the owner's start gives and the bound counts once,
+  however many grants reach the tree. An answer that is none of its
   callback's shapes, a next state appended to a handle's answer
   included, reaches the client as `eio`; an own tree's pair whose
   `Answer` is none of its callback's shapes reaches the client as

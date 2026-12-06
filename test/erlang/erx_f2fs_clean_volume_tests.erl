@@ -55,26 +55,26 @@ a_request_that_changes_only_holds_counts_no_free_section_test() ->
     {Volume, _Device} = erx_f2fs_volume_tests:start_on(erx_f2fs_volume_tests:fresh(), read_write),
     Root = erx_f2fs_volume_tests:root_of(Volume),
     {Name, Made} = made(Volume, Root, <<"a">>),
-    {ok, _, _} = erx_f2fs:write(Made, 0, block(Name, 0, 1), Volume),
-    {ok, Held, _} = erx_f2fs:walk(Root, Name, Volume),
-    ok = erx_f2fs:clunk(Made, Volume),
-    ok = erx_f2fs:forget(Held, Volume),
+    {ok, _, _} = erx_f2fs_calls:write(Made, 0, block(Name, 0, 1), Volume),
+    {ok, Held, _} = erx_f2fs_calls:walk(Root, Name, Volume),
+    ok = erx_f2fs_calls:clunk(Made, Volume),
+    ok = erx_f2fs_calls:forget(Held, Volume),
     Before = core(Volume),
     {Node, Counted} = counted({erx_f2fs_core, free_sections, 1},
                               fun() ->
-                                      {ok, Walked, _} = erx_f2fs:walk(Root, Name, Volume),
-                                      {ok, Handle} = erx_f2fs:open(Walked, 0, Volume),
-                                      {ok, _} = erx_f2fs:read(Handle, 0, ?BLOCK, Volume),
-                                      {ok, _} = erx_f2fs:getattr(Walked, Volume),
+                                      {ok, Walked, _} = erx_f2fs_calls:walk(Root, Name, Volume),
+                                      {ok, Handle} = erx_f2fs_calls:open(Walked, 0, Volume),
+                                      {ok, _} = erx_f2fs_calls:read(Handle, 0, ?BLOCK, Volume),
+                                      {ok, _} = erx_f2fs_calls:getattr(Walked, Volume),
                                       Walked
                               end),
     ?assertEqual(0, Counted),
     ?assert(core(Volume) =:= Before),
-    sys:replace_state(Volume, fun(#{core := Core} = S) -> S#{core := until_due(Core)} end),
+    erx_f2fs_calls:replace_state(Volume, fun(#{core := Core} = S) -> S#{core := until_due(Core)} end),
     {_, Steps} = counted({erx_f2fs_clean, step, 2},
                          fun() ->
-                                 {ok, _} = erx_f2fs:getattr(Node, Volume),
-                                 sys:get_state(Volume)
+                                 {ok, _} = erx_f2fs_calls:getattr(Node, Volume),
+                                 erx_f2fs_calls:state(Volume)
                          end),
     ?assert(Steps > 0),
     erx_f2fs_volume_tests:stop(Volume).
@@ -95,15 +95,15 @@ a_failed_cleaning_step_passes_its_section_over_test_() ->
                          [E#{ofs_in_node := I + 1} || #{ofs_in_node := I} = E <- Entries], Type),
              {Volume, _Device} = erx_f2fs_volume_tests:start_on({Partition, Blocks#{Ssa + Section => Shifted}},
                                                                 read_write),
-             sys:replace_state(Volume, fun(#{core := Core} = S) ->
+             erx_f2fs_calls:replace_state(Volume, fun(#{core := Core} = S) ->
                                                S#{core := erx_f2fs_core:put_victim(until_due(Core), Section)}
                                        end),
-             {ok, Node, _} = erx_f2fs:walk(erx_f2fs_volume_tests:root_of(Volume), <<"a">>, Volume),
-             {ok, _} = erx_f2fs:getattr(Node, Volume),
+             {ok, Node, _} = erx_f2fs_calls:walk(erx_f2fs_volume_tests:root_of(Volume), <<"a">>, Volume),
+             {ok, _} = erx_f2fs_calls:getattr(Node, Volume),
              Passed = core(Volume),
              ?assertEqual({[Section], none}, {gb_sets:to_list(erx_f2fs_core:passed(Passed)),
                                               erx_f2fs_core:victim(Passed)}),
-             {ok, _} = erx_f2fs:getattr(Node, Volume),
+             {ok, _} = erx_f2fs_calls:getattr(Node, Volume),
              ?assertEqual([Section], gb_sets:to_list(erx_f2fs_core:passed(core(Volume)))),
              erx_f2fs_volume_tests:stop(Volume)
      end}.
@@ -175,7 +175,7 @@ written(Volume, File, First, Count, Fixed, Model) -> written(Volume, File, First
 written(Volume, {Name, Handle}, First, Count, Fixed, Model, Ending) ->
     Tags = [{B, maps:get({Name, B}, Model, 0) + 1} || B <- lists:seq(First, First + Count - 1)],
     Bytes = << <<(block(Name, B, T))/binary>> || {B, T} <- Tags >>,
-    case erx_f2fs:write(Handle, First * ?BLOCK, Bytes, Volume) of
+    case erx_f2fs_calls:write(Handle, First * ?BLOCK, Bytes, Volume) of
         {ok, Written, _} when Written =:= Count * ?BLOCK ->
             logs_apart(core(Volume), Fixed),
             lists:foldl(fun({B, T}, M) -> M#{{Name, B} => T} end, Model, Tags);
@@ -189,13 +189,13 @@ written(Volume, {Name, Handle}, First, Count, Fixed, Model, Ending) ->
 %% File unlinked from Root and its holds released, its handle's and the
 %% walk's, so the volume frees it.
 deleted(Volume, Root, {Name, Handle}) ->
-    {ok, Node, _Qid} = erx_f2fs:walk(Root, Name, Volume),
-    ?assertEqual(ok, erx_f2fs:unlink(Root, Name, file, Volume)),
-    ok = erx_f2fs:clunk(Handle, Volume),
-    ok = erx_f2fs:forget(Node, Volume).
+    {ok, Node, _Qid} = erx_f2fs_calls:walk(Root, Name, Volume),
+    ?assertEqual(ok, erx_f2fs_calls:unlink(Root, Name, file, Volume)),
+    ok = erx_f2fs_calls:clunk(Handle, Volume),
+    ok = erx_f2fs_calls:forget(Node, Volume).
 
 made(Volume, Root, Name) ->
-    {ok, _Nid, _Qid, Handle} = erx_f2fs:make(Root, Name, {file, 8#644, ?ERX_P9_O_RDWR}, Volume),
+    {ok, _Nid, _Qid, Handle} = erx_f2fs_calls:make(Root, Name, {file, 8#644, ?ERX_P9_O_RDWR}, Volume),
     {Name, Handle}.
 
 %% Block B of file Name at tag T.
@@ -209,12 +209,12 @@ read_back(Medium, Names, Model) ->
     {Volume, _Device} = erx_f2fs_volume_tests:start_on(Medium, read_only),
     Root = erx_f2fs_volume_tests:root_of(Volume),
     lists:foreach(fun(Name) ->
-                          {ok, Node, _} = erx_f2fs:walk(Root, Name, Volume),
-                          {ok, Handle} = erx_f2fs:open(Node, 0, Volume),
+                          {ok, Node, _} = erx_f2fs_calls:walk(Root, Name, Volume),
+                          {ok, Handle} = erx_f2fs_calls:open(Node, 0, Volume),
                           Expected = lists:sort([{B, T} || {{N, B}, T} <- maps:to_list(Model), N =:= Name]),
                           lists:foreach(fun({B, T}) ->
                                                 ?assertEqual({ok, block(Name, B, T)},
-                                                             erx_f2fs:read(Handle, B * ?BLOCK, ?BLOCK, Volume))
+                                                             erx_f2fs_calls:read(Handle, B * ?BLOCK, ?BLOCK, Volume))
                                         end, Expected)
                   end, Names),
     erx_f2fs_volume_tests:stop(Volume).
@@ -268,7 +268,7 @@ until_due(Core) ->
     end.
 
 %% The core state of a running volume.
-core(Volume) -> maps:get(core, sys:get_state(Volume)).
+core(Volume) -> maps:get(core, erx_f2fs_calls:state(Volume)).
 
 %% What Run answers and the calls of exported function MFA it made, in any
 %% process.

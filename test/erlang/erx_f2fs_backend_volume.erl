@@ -95,8 +95,8 @@ listing(Volume) ->
 %% backend holds no node between requests, so every walk hold is the request's.
 request(Request, Side) ->
     {_Reply, #{volume := Volume}} = Answer = served(Request, Side),
-    Holds = maps:get(holds, sys:get_state(Volume, infinity)),
-    lists:foreach(fun(Node) -> ok = erx_f2fs:forget(Node, Volume) end, erx_f2fs_core:walked(Holds, self())),
+    Holds = maps:get(holds, erx_f2fs_calls:state(Volume)),
+    lists:foreach(fun(Node) -> ok = erx_f2fs_calls:forget(Node, Volume) end, erx_f2fs_core:walked(Holds, self())),
     Answer.
 
 served({create, H, Path, Mode}, #{volume := Volume} = Side) ->
@@ -105,16 +105,16 @@ served({create, H, Path, Mode}, #{volume := Volume} = Side) ->
 served({open, H, Path, Access}, #{volume := Volume} = Side) ->
     Flags = #{read => 0, write => ?ERX_P9_O_WRONLY, read_write => ?ERX_P9_O_RDWR,
               append => ?ERX_P9_O_WRONLY bor ?ERX_P9_O_APPEND},
-    opened(H, at(Side, Path, fun(Node) -> erx_f2fs:open(Node, maps:get(Access, Flags), Volume) end), Side);
+    opened(H, at(Side, Path, fun(Node) -> erx_f2fs_calls:open(Node, maps:get(Access, Flags), Volume) end), Side);
 served({close, H}, #{volume := Volume, handles := Handles} = Side) ->
-    {by_handle(H, Side, fun(Handle) -> erx_f2fs:clunk(Handle, Volume) end),
+    {by_handle(H, Side, fun(Handle) -> erx_f2fs_calls:clunk(Handle, Volume) end),
      Side#{handles := maps:remove(H, Handles)}};
 served({read, H, Offset, Count}, #{volume := Volume} = Side) ->
-    {by_handle(H, Side, fun(Handle) -> erx_f2fs:read(Handle, Offset, Count, Volume) end), Side};
+    {by_handle(H, Side, fun(Handle) -> erx_f2fs_calls:read(Handle, Offset, Count, Volume) end), Side};
 served({write, H, Offset, Bytes}, #{volume := Volume} = Side) ->
     {by_handle(H, Side, fun(Handle) -> written(Handle, Offset, Bytes, 0, Volume) end), Side};
 served({fsync, H}, #{volume := Volume} = Side) ->
-    {by_handle(H, Side, fun(Handle) -> erx_f2fs:fsync(Handle, Volume) end), Side};
+    {by_handle(H, Side, fun(Handle) -> erx_f2fs_calls:fsync(Handle, Volume) end), Side};
 served({truncate, Path, Size}, Side) ->
     {setattr(Side, Path, #{size => Size}), Side};
 served({chmod, Path, Mode}, Side) ->
@@ -133,13 +133,13 @@ served({rename, From, To}, #{volume := Volume} = Side) ->
     {in_parent(Side, From,
                fun(Dir, Name) ->
                        in_parent(Side, To, fun(NewDir, NewName) ->
-                                                   erx_f2fs:rename(Dir, Name, NewDir, NewName, Volume)
+                                                   erx_f2fs_calls:rename(Dir, Name, NewDir, NewName, Volume)
                                            end)
                end), Side};
 served(sync, #{volume := Volume} = Side) ->
-    {ok, Handle} = erx_f2fs:open(erx_f2fs_volume_tests:root_of(Volume), 0, Volume),
-    Reply = erx_f2fs:fsync(Handle, Volume),
-    ok = erx_f2fs:clunk(Handle, Volume),
+    {ok, Handle} = erx_f2fs_calls:open(erx_f2fs_volume_tests:root_of(Volume), 0, Volume),
+    Reply = erx_f2fs_calls:fsync(Handle, Volume),
+    ok = erx_f2fs_calls:clunk(Handle, Volume),
     {Reply, Side};
 served(remount, #{volume := Volume, device := Device, earlier := Earlier} = Side) ->
     Reply = erx_f2fs_volume:unmount(Volume),
@@ -164,7 +164,7 @@ by_handle(H, #{handles := Handles}, Fun) ->
 %% fails. Done counts the bytes written before; a failure after some is
 %% their count, as write(2) answers it.
 written(Handle, Offset, Bytes, Done, Volume) ->
-    case erx_f2fs:write(Handle, Offset, Bytes, Volume) of
+    case erx_f2fs_calls:write(Handle, Offset, Bytes, Volume) of
         {ok, Count, _At} when Count > 0, Count < byte_size(Bytes) ->
             written(Handle, Offset + Count, binary:part(Bytes, Count, byte_size(Bytes) - Count), Done + Count, Volume);
         {ok, Count, _At} ->
@@ -193,7 +193,7 @@ at(#{volume := Volume}, Path, Fun) ->
 reached(Dir, [], _Volume) ->
     {ok, Dir};
 reached(Dir, [Name | Rest], Volume) ->
-    case erx_f2fs:walk(Dir, Name, Volume) of
+    case erx_f2fs_calls:walk(Dir, Name, Volume) of
         {ok, Child, _Qid} -> reached(Child, Rest, Volume);
         {error, _} = Error -> Error
     end.
@@ -213,7 +213,7 @@ made(#{volume := Volume} = Side, Path, What) ->
 %% Name made in Dir as What: ok, or {ok, Handle} for a file make's handle,
 %% which holds the file until its clunk, or the make's error.
 made_in(Volume, Dir, Name, What) ->
-    case erx_f2fs:make(Dir, Name, What, Volume) of
+    case erx_f2fs_calls:make(Dir, Name, What, Volume) of
         {ok, _Node, _Qid} ->
             ok;
         {ok, _Node, _Qid, Handle} ->
@@ -223,4 +223,4 @@ made_in(Volume, Dir, Name, What) ->
     end.
 
 unlinked(#{volume := Volume} = Side, Path, Kind) ->
-    in_parent(Side, Path, fun(Dir, Name) -> erx_f2fs:unlink(Dir, Name, Kind, Volume) end).
+    in_parent(Side, Path, fun(Dir, Name) -> erx_f2fs_calls:unlink(Dir, Name, Kind, Volume) end).
