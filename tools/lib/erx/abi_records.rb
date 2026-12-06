@@ -26,7 +26,7 @@ module Erx
       module_function
 
       # named: the named numbers' rows (Protocols.named_rows); a reply's error is an errno.
-      def protocol(declaration, name, records, kinds, constants, named)
+      def protocol(declaration, name, records, kinds, constants, named, messages)
         kinds.each { |kind_name, kind| closed_kind!(declaration, kind_name, kind) }
         FILE_KINDS.each do |kind_name|
           declaration.fail!("a record protocol declares the kind #{kind_name}") unless kinds.key?(kind_name)
@@ -41,7 +41,20 @@ module Erx
         { name: name, module: "#{name}_grammar", source: declaration.line.path,
           errors: named.fetch('errno').map(&:first).freeze,
           records_limit: Protocols.number("@#{RECORDS_LIMIT}", (1 << 32) - 1, declaration.line, constants),
-          kinds: kinds.freeze, records: parsed.freeze }.freeze
+          kinds: kinds.freeze, records: parsed.freeze, messages: messages(declaration, messages) }.freeze
+      end
+
+      # Each "message NAME ATOM FIELD...": the tuple {ATOM, FIELD...} that
+      # carries records or replies, which erx_abi.hrl defines as one macro.
+      def messages(declaration, lines)
+        parsed = lines.map do |line, words|
+          line.fail!('expected message NAME ATOM FIELD...') if words.size < 3
+          name, atom, *fields = words.map { |word| Protocols.atom_name(word, line: line) }
+          line.fail!('duplicate message field') unless fields.uniq.size == fields.size
+          { name: name, atom: atom, fields: fields.freeze }.freeze
+        end
+        declaration.fail!('duplicate message') unless parsed.map { |item| item.fetch(:name) }.uniq.size == parsed.size
+        parsed.freeze
       end
 
       # Every case of place is {Start, Number, Names}: an integer naming where

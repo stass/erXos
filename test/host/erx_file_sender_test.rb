@@ -44,6 +44,9 @@ class ErxFileSenderTest < Minitest::Test
               to: '            {Freed, Core1} = {[], Core#core{owners = maps:remove(Owner, Owners)}}, _ = Keys,',
               caught_by: 'an_owners_end_test'),
     # The sender without async_dist, which a busy connection would suspend.
+    Fault.new(name: "a record for the sender's own domain sent", file: SENDER,
+              from: '                own = DomainOf(self())}}.', to: '                own = none}}.',
+              caught_by: 'an_owner_of_the_own_domain_test'),
     Fault.new(name: 'the sender run without async_dist', file: SENDER,
               from: 'process_flag(async_dist, true),', to: 'process_flag(async_dist, false),',
               caught_by: 'no_stopped_server_holds_the_sender_test')

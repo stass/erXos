@@ -46,6 +46,10 @@
 #   boolean FIELD is true; every other record takes a work entry.
 # * "cancels": the one record whose tag is on the wait pool, with no
 #   field, reply or changes.
+# * "message NAME ATOM FIELD...", at the protocol's level: a message that
+#   carries records or replies, the tuple {ATOM, FIELD...}. erx_abi.hrl
+#   defines it as the macro ERX_FILE_MSG_NAME(Field...), with which every
+#   process that sends or takes it builds and matches the one shape.
 #
 # Readings where docs/design-file-requests.md states no bound:
 # * An open is a u32 and a grant's number a u64; whoever numbers grants
@@ -68,6 +72,15 @@ limit file_records u32 16
 limit file_names_max u32 16
 
 protocol erx_file
+  # While records travel as messages (docs/design-file-requests.md#crossings):
+  # a record to its owner, From being where its reply goes, the sender or,
+  # for an owner of the caller's own domain, the caller; the owner's reply
+  # to the record tagged Tag, which from another domain arrives in the
+  # envelope {erx_origin, D, Message}; and the reply the sender hands the
+  # caller that sent the record under Ref.
+  message record erx_file from record
+  message reply erx_file tag reply
+  message answer erx_file_reply ref reply
   integer open u32
   integer grant u64
   integer count u32 max @prog_data_slot_bytes

@@ -121,11 +121,25 @@ module Erx
         result.freeze
       end
 
+      # Each message a record protocol declares, as the one macro that builds
+      # and matches it: "message reply erx_file tag reply" in protocol
+      # erx_file is -define(ERX_FILE_MSG_REPLY(Tag, Reply), {erx_file, Tag, Reply}).
+      def protocol_messages(schema)
+        schema.protocols.flat_map do |protocol|
+          protocol.fetch(:messages, []).map do |message|
+            arguments = message.fetch(:fields).map { |field| field.split('_').map(&:capitalize).join }
+            "-define(#{protocol.fetch(:name).upcase}_MSG_#{message.fetch(:name).upcase}(#{arguments.join(', ')}), " \
+              "{#{[message.fetch(:atom), *arguments].join(', ')}})."
+          end
+        end
+      end
+
       def header(schema)
         lines = [NOTICE, '-ifndef(ERX_ABI_HRL).', '-define(ERX_ABI_HRL, true).', '']
         schema.constants.each_value do |constant|
           lines << "-define(#{Names.macro(constant.name)}, #{constant.value})."
         end
+        lines.concat(protocol_messages(schema))
         schema.type_order.each do |name|
           type = schema.types.fetch(name)
           if type.is_a?(Layout)

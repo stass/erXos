@@ -115,6 +115,7 @@ module Erx
         operations = []
         frames = []
         records = []
+        messages = []
         totals = {}
         version = nil
         reader = nil
@@ -148,16 +149,18 @@ module Erx
             reader = 'c'
           when 'frame' then frames << frame(line, words, kinds)
           when 'record' then records << [line, words, children]
+          when 'message' then messages << [line, words]
           when 'operation'
             operations << operation(line, words, children, kinds, constants)
           else
             line.fail!("unknown protocol member #{keyword}")
           end
         end
+        declaration.fail!('only a record protocol declares messages') if records.empty? && !messages.empty?
         unless records.empty?
           declaration.fail!('a record protocol takes no errors, total, version, reader, frame or operation') if
             errors || version || reader || !totals.empty? || !frames.empty? || !operations.empty?
-          return Records.protocol(declaration, name, records, kinds, constants, named)
+          return Records.protocol(declaration, name, records, kinds, constants, named, messages)
         end
         return Profile.frames(declaration, name: name, kinds: kinds, frames: frames, totals: totals,
                                            version: version, reader: reader, constants: constants, named: named,

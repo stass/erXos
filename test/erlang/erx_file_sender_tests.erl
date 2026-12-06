@@ -16,6 +16,7 @@
 -module(erx_file_sender_tests).
 
 -include_lib("eunit/include/eunit.hrl").
+-include("generated/erx_abi.hrl").
 
 -define(CORE, erx_file_sender_core).
 -define(RECORDS, 16).
@@ -427,15 +428,15 @@ a_read_is_one_message_each_way_test() ->
               erlang:trace(Sender, true, ['receive', send]),
               Ref = erx_file_sender:send(Owner, record(read)),
               answer_until(Owner, fun() -> maps:get(received, owner_state(Owner)) =:= 1 end),
-              receive {erx_file_reply, Ref, {ok, <<>>}} -> ok after ?DEADLINE -> error(no_reply) end,
+              receive ?ERX_FILE_MSG_ANSWER(Ref, {ok, <<>>}) -> ok after ?DEADLINE -> error(no_reply) end,
               erlang:trace(Sender, false, ['receive', send]),
               Trace = erlang:trace_delivered(Sender),
               receive {trace_delivered, Sender, Trace} -> ok end,
               Events = trace_events(Sender),
               ?assertMatch([{'receive', {erx_file_send, _, Ref, Owner, _}},
-                            {send, {erx_file, Sender, _}, Owner},
-                            {'receive', {erx_origin, 2, {erx_file, _, _}}},
-                            {send, {erx_file_reply, Ref, _}, _}],
+                            {send, ?ERX_FILE_MSG_RECORD(Sender, _), Owner},
+                            {'receive', {erx_origin, 2, ?ERX_FILE_MSG_REPLY(_, _)}},
+                            {send, ?ERX_FILE_MSG_ANSWER(Ref, _), _}],
                            Events),
               ?assertMatch(#{received := 1}, owner_state(Owner))
       end).
@@ -448,20 +449,36 @@ a_caller_that_is_also_an_owner_test() ->
       fun(Domains) ->
               true = ets:insert(Domains, {self(), 2}),
               Ref = erx_file_sender:send(self(), record(read)),
-              Record = receive {erx_file, _, R} -> R after ?DEADLINE -> error(no_record) end,
-              erx_file_sender ! {erx_origin, 2, {erx_file, element(2, Record), {ok, <<"1">>}}},
-              receive {erx_file_reply, Ref, {ok, <<"1">>}} -> ok after ?DEADLINE -> error(no_reply) end,
+              Record = receive ?ERX_FILE_MSG_RECORD(_, R) -> R after ?DEADLINE -> error(no_record) end,
+              erx_file_sender ! {erx_origin, 2, ?ERX_FILE_MSG_REPLY(element(2, Record), {ok, <<"1">>})},
+              receive ?ERX_FILE_MSG_ANSWER(Ref, {ok, <<"1">>}) -> ok after ?DEADLINE -> error(no_reply) end,
               Cancel = erx_file_sender:send(self(), {cancel, none}),
-              receive {erx_file_reply, Cancel, {error, einval}} -> ok after ?DEADLINE -> error(no_refusal) end,
+              receive ?ERX_FILE_MSG_ANSWER(Cancel, {error, einval}) -> ok after ?DEADLINE -> error(no_refusal) end,
               ?assertMatch(#{held := 0, queued := 0, callers := 0, owners := 0}, erx_file_sender:info())
+      end).
+
+%% An owner of the sender's own domain is reached directly, never through
+%% the sender (docs/design-file-requests.md#crossings), and its reply
+%% comes in no envelope: a record for one is refused at once and holds
+%% nothing, rather than sent and never answered.
+an_owner_of_the_own_domain_test() ->
+    with_sender(
+      fun(_) ->
+              Owner = spawn(fun() -> receive never -> ok end end),
+              Ref = erx_file_sender:send(Owner, record(read)),
+              receive ?ERX_FILE_MSG_ANSWER(Ref, Reply) -> ?assertEqual({error, einval}, Reply)
+              after ?DEADLINE -> error(no_refusal)
+              end,
+              ?assertMatch(#{held := 0, queued := 0, callers := 0, owners := 0}, erx_file_sender:info()),
+              exit(Owner, kill)
       end).
 
 %% A reply whose tag names no record in flight is dropped and counted.
 a_stray_reply_is_counted_test() ->
     with_sender(
       fun(_) ->
-              erx_file_sender ! {erx_origin, 2, {erx_file, {work, 3, 9}, ok}},
-              erx_file_sender ! {erx_origin, 2, {erx_file, not_a_tag, ok}},
+              erx_file_sender ! {erx_origin, 2, ?ERX_FILE_MSG_REPLY({work, 3, 9}, ok)},
+              erx_file_sender ! {erx_origin, 2, ?ERX_FILE_MSG_REPLY(not_a_tag, ok)},
               until(fun() -> maps:get(dropped, erx_file_sender:info()) =:= 2 end)
       end).
 
@@ -477,7 +494,9 @@ trace_events(Sender) ->
 
 with_sender(Test) ->
     Domains = ets:new(domains, [public]),
-    {ok, Sender} = erx_file_sender:start_link(fun(Pid) -> ets:lookup_element(Domains, Pid, 2) end),
+    %% A process the table does not place, the sender among them, is of the
+    %% sender's own domain, 1.
+    {ok, Sender} = erx_file_sender:start_link(fun(Pid) -> ets:lookup_element(Domains, Pid, 2, 1) end),
     try
         Test(Domains)
     after
@@ -493,7 +512,7 @@ caller() ->
 caller_loop(Replies) ->
     receive
         {run, Fun} -> _ = Fun(), caller_loop(Replies);
-        {erx_file_reply, Ref, Reply} -> caller_loop([{Ref, Reply} | Replies]);
+        ?ERX_FILE_MSG_ANSWER(Ref, Reply) -> caller_loop([{Ref, Reply} | Replies]);
         {replies, From} -> From ! {replies, self(), lists:reverse(Replies)}, caller_loop(Replies)
     end.
 
@@ -545,7 +564,7 @@ stand_in(Domains, Domain) ->
 
 owner_loop(Domain, State) ->
     receive
-        {erx_file, Sender, Record} -> owner_loop(Domain, take(Domain, Sender, Record, State));
+        ?ERX_FILE_MSG_RECORD(Sender, Record) -> owner_loop(Domain, take(Domain, Sender, Record, State));
         answer -> owner_loop(Domain, answer(Domain, State));
         {state, From} -> From ! {state, self(), State}, owner_loop(Domain, State)
     end.
@@ -560,7 +579,7 @@ take(Domain, Sender, Record, #{order := Order, rows := Rows, received := Receive
     State1 = State#{received := Received + 1},
     case [T || {P, E, _} = T := _ <- Rows, P =:= Pool, E =:= Entry] of
         [_] ->
-            Sender ! {erx_origin, Domain, {erx_file, Tag, {error, eagain}}},
+            Sender ! {erx_origin, Domain, ?ERX_FILE_MSG_REPLY(Tag, {error, eagain})},
             State1#{eagain := Eagain + 1};
         [] ->
             Rows1 = Rows#{Tag => {Sender, Record}},
@@ -583,7 +602,7 @@ answer(Domain, #{order := [Tag | Order], rows := Rows, opens := Opens, next := N
                           {close, _, _} -> {ok, State};
                           {open, _, _, _, _, _} -> {{ok, Next}, State#{opens := Opens#{Next => made}, next := Next + 1}}
                       end,
-    Sender ! {erx_origin, Domain, {erx_file, Tag, Reply}},
+    Sender ! {erx_origin, Domain, ?ERX_FILE_MSG_REPLY(Tag, Reply)},
     State1#{order := Order, rows := maps:remove(Tag, Rows)}.
 
 owner_state(Owner) ->
