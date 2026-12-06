@@ -196,8 +196,8 @@ class ErxWinTest < Minitest::Test
              catching_case: 'a_short_kbd_read_leaves_its_record_test'),
     Seed.new(fault: "a window that outlives the close of its directory's open",
              path: 'erlang/apps/erx_display/src/erx_winfs.erl',
-             anchor: "        [\#{phase := live}] ->\n            {ok, arrange(end_window(Id, State))};\n",
-             replacement: "        [\#{phase := live}] ->\n            {ok, State};\n",
+             anchor: "        [[Ref]] -> {ok, arrange(end_window(Id, State))};\n",
+             replacement: "        [[Ref]] -> {ok, State};\n",
              suite: 'erx_win_tests',
              catching_case: 'a_window_of_another_domain_ends_with_its_caller_test')
   ].freeze

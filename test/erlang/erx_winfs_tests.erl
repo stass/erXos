@@ -841,6 +841,26 @@ the_window_system_provides_the_configured_service_test() ->
 %% with two links and a file with one, the made trees' statfs, a directory that opens
 %% for reading only, and a listing that is what the directory's open took, so a window
 %% made after the open is listed only by the next open.
+%% A window lives while a hold of its directory does (docs/design-display.md, "The
+%% window tree"): a record that walks its name before its directory is held, or
+%% between two holds, ends nothing, and the clunk of its last hold ends it.
+a_window_lives_while_a_hold_of_its_directory_does_test_() ->
+    {timeout, 60, fun window_holds/0}.
+
+window_holds() ->
+    World = start(answer),
+    _ = give_area(?SESSION),
+    Session = mint(?SESSION, #{session => true, windows => 2}),
+    {ok, _} = call(Session, {mkdir, tag, place(Session, []), <<"w">>, 8#755}),
+    Wctl = open(Session, <<"w">>, <<"wctl">>, ?O_RDWR),
+    {ok, Dir, _} = call(Session, {open, tag, place(Session, [<<"w">>]), none, [directory], 0}),
+    {ok, Again, _} = call(Session, {open, tag, place(Session, [<<"w">>]), none, [directory], 0}),
+    ?assertEqual(ok, call(Session, {close, tag, Dir})),
+    ?assertEqual(<<"visible">>, state(Session, Wctl)),
+    ?assertEqual(ok, call(Session, {close, tag, Again})),
+    ?assertEqual({error, eio}, read(Session, Wctl)),
+    stop(World).
+
 the_window_tree_answers_as_the_made_trees_do_test_() ->
     {timeout, 60, fun made_tree/0}.
 

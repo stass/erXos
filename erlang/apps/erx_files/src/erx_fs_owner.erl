@@ -74,11 +74,12 @@ symlink the made node's; a getattr its node's, with its data_version. An
 open with no access whose last name is a link opens the link.
 
 A tree that offers `forget/2` holds each node its `walk/3` and `make/4`
-answer for the grant. A grant's `named` counts, per node, the opens that
-name it (an open's node and, for an open with no access, its entry's
-directory); `loose` lists the nodes answered or unnamed during a step. Every
-step ends through `drain/1`, which forgets each loose node that no open
-names, so between steps a grant holds exactly the nodes its opens name.
+answer for the grant, for one record: `loose` lists the nodes answered
+during a step, and every step ends through `drain/3`, which forgets each of
+them but the grant's root. Between steps the owner holds no node by walk; an
+open's node is held by the open alone, by the handle its tree's `open/3` or
+`make/4` answered or, for an open with no access, its tree's `hold/2`
+(docs/design-file-requests.md#trees).
 
 The callback modules (`-behaviour(erx_fs)`) are unchanged; locks and the
 extended attributes are not served yet (`enotsup`). A read or a write whose
@@ -146,7 +147,6 @@ walked by still names its node (`still_named/4`), and so does a
                 %% last open, which may still wait for its keepers.
                 ended = false :: boolean(),
                 opens = 0 :: non_neg_integer(),
-                named = #{} :: #{term() => pos_integer()},
                 loose = [] :: [term()]}).
 
 %% An ordinary open holds the tree's handle and its access; an open with no
@@ -251,7 +251,7 @@ opens_max() -> ?OPENS_MAX.
 What one grant may make its owner hold at the core's bounds, in words, for a
 tree whose largest node or handle is `Node`: on the heap, its grant row and
 its `OPENS_MAX` opens at their largest, each with its entry in the domain's
-table, its node's count of names and a lone node; and its domain's rows,
+table and in its opener's count, and a node walked in its step; and its domain's rows,
 `file_records` on each of the work and wait pools, each with its key in the
 table and in the outbox. Off the heap, each row's reply of one frame,
 `files_max_frame_min` bytes, the largest a reply carries. Every term is
@@ -263,7 +263,7 @@ grant_words(Node) ->
     Qid = {255, 16#ffffffff, 16#ffffffffffffffff},
     Open = #open{grant = 16#ffffffffffffffff, opener = self(), node = Node, qid = Qid,
                  how = {io, rdwr, Node}},
-    Named = {Open, Node, 16#ffffffff, Node},
+    Opened = {Open, Node, 16#ffffffff},
     Grant = #grant{domain = 16#ffffffff, root = {Node, Qid, {Node, Name}}, rights = rw,
                    fs = {ok, Node}},
     Key = {work, 16#ffffffff},
@@ -271,7 +271,7 @@ grant_words(Node) ->
     Rows = 2 * ?ERX_FILE_RECORDS,
     Entry = erts_debug:flat_size(maps:from_keys(lists:seq(1, ?OPENS_MAX), [])) / ?OPENS_MAX,
     Heap = erts_debug:flat_size(Grant)
-        + ?OPENS_MAX * (erts_debug:flat_size(Named) + 3 * Entry)
+        + ?OPENS_MAX * (erts_debug:flat_size(Opened) + 3 * Entry)
         + Rows * (erts_debug:flat_size({Key, Row, [Key]}) + 2 * Entry),
     {ceil(Heap), Rows * ceil(?ERX_FILES_MAX_FRAME_MIN / erlang:system_info(wordsize))}.
 
@@ -920,7 +920,7 @@ add_open(#open{} = Open0, Qids, #step{grant_no = No, grant = #grant{opens = Coun
                                       domain = #domain{opens = Opens, next_open = Next} = D} = Step) ->
     N = free_open(Next, Opens),
     Open = Open0#open{grant = No, opener = Opener},
-    Grant1 = Grant#grant{opens = Count + 1, named = name(names(Open), 1, Grant#grant.named)},
+    Grant1 = Grant#grant{opens = Count + 1},
     D1 = D#domain{opens = Opens#{N => Open}, next_open = (N + 1) rem ?U32,
                   openers = opened(Opener, 1, D#domain.openers)},
     {{reply, {ok, N, Qids}}, Step#step{grant = Grant1, domain = D1}}.
@@ -928,13 +928,11 @@ add_open(#open{} = Open0, Qids, #step{grant_no = No, grant = #grant{opens = Coun
 free_open(N, Opens) when is_map_key(N, Opens) -> free_open((N + 1) rem ?U32, Opens);
 free_open(N, _) -> N.
 
-%% The one place an open ends: its row goes, its handle or its hold is
-%% clunked, and the nodes it named are loose until the step ends.
-end_open(N, #open{how = How, opener = Opener} = Open,
+%% The one place an open ends: its row goes and its handle or its hold is
+%% clunked, which lets its node go.
+end_open(N, #open{how = How, opener = Opener},
          #step{grant = Grant, domain = #domain{opens = Opens, openers = Openers} = D} = Step) ->
-    Grant1 = Grant#grant{opens = Grant#grant.opens - 1,
-                         named = name(names(Open), -1, Grant#grant.named),
-                         loose = names(Open) ++ Grant#grant.loose},
+    Grant1 = Grant#grant{opens = Grant#grant.opens - 1},
     D1 = D#domain{opens = maps:remove(N, Opens), openers = opened(Opener, -1, Openers)},
     Step1 = Step#step{grant = Grant1, domain = D1},
     case How of
@@ -944,12 +942,9 @@ end_open(N, #open{how = How, opener = Opener} = Open,
     end.
 
 %% An open with no access whose node moved to Entry records it, so its next
-%% remove or rename acts on the new name; the directory it named is loose.
-renamed(N, #open{how = {path, _, Hold}} = Open, Entry, #step{grant = Grant, domain = #domain{opens = Opens} = D} = Step) ->
-    Moved = Open#open{how = {path, Entry, Hold}},
-    Named = name(names(Moved), 1, name(names(Open), -1, Grant#grant.named)),
-    Step#step{grant = Grant#grant{named = Named, loose = names(Open) ++ Grant#grant.loose},
-              domain = D#domain{opens = Opens#{N := Moved}}}.
+%% remove or rename acts on the new name.
+renamed(N, #open{how = {path, _, Hold}} = Open, Entry, #step{domain = #domain{opens = Opens} = D} = Step) ->
+    Step#step{domain = D#domain{opens = Opens#{N := Open#open{how = {path, Entry, Hold}}}}}.
 
 %% The count of open opens each process of the own domain made; another
 %% domain's opens name no opener.
@@ -959,19 +954,6 @@ opened(Opener, Delta, Openers) ->
         0 -> maps:remove(Opener, Openers);
         Count -> Openers#{Opener => Count}
     end.
-
-%% The nodes an open keeps its tree holding: its node, and for an open with
-%% no access the directory of its entry, which a remove walks again.
-names(#open{node = Node, how = {path, {Dir, _}, _}}) -> [Node, Dir];
-names(#open{node = Node}) -> [Node].
-
-name(Nodes, Delta, Named) ->
-    lists:foldl(fun(Node, Acc) ->
-                        case maps:get(Node, Acc, 0) + Delta of
-                            0 -> maps:remove(Node, Acc);
-                            Count -> Acc#{Node => Count}
-                        end
-                end, Named, Nodes).
 
 %%% Callbacks.
 
@@ -1142,20 +1124,20 @@ applied(Module, Callback, Arguments, {shared, Grant} = Fs, Shared) ->
 loose(Node, #step{grant = #grant{loose = Loose} = Grant} = Step) ->
     Step#step{grant = Grant#grant{loose = [Node | Loose]}}.
 
-%% Every step ends here: the tree forgets each node of the step that no open
-%% names, and the step's grant and domain go back into the owner.
+%% Every step ends here: the tree forgets each node the step walked or made,
+%% and the step's grant and domain go back into the owner.
 end_step(Domain, #step{grant_no = No, grant = Grant, domain = D, tree = Shared, crashed = Crashed}, Owner) ->
     Owner1 = put_domain(Domain, D, Owner),
     {Drained, Shared1} = drain(Owner#owner.module, Grant, Shared),
     Owner1#owner{grants = (Owner1#owner.grants)#{No := Drained}, tree = Shared1,
                  crashed = Owner#owner.crashed + Crashed}.
 
-drain(Module, #grant{loose = Loose, named = Named, root = {Root, _, _}} = Grant, Shared) ->
+drain(Module, #grant{loose = Loose, root = {Root, _, _}} = Grant, Shared) ->
     lists:foldl(fun(Node, {#grant{fs = Fs} = G, T}) ->
                         {_, Fs1, T1} = callback(Module, forget, [Node], ok, Fs, T),
                         {G#grant{fs = Fs1}, T1}
                 end, {Grant#grant{loose = []}, Shared},
-                [Node || Node <- lists:usort(Loose), not is_map_key(Node, Named), Node =/= Root]).
+                [Node || Node <- lists:usort(Loose), Node =/= Root]).
 
 %%% Ending rows.
 

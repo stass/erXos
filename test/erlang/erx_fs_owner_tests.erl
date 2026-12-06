@@ -173,19 +173,19 @@ rename_open_checks_and_records_its_walked_name_test() ->
     ?assertEqual({error, exdev}, reply(1, r(rename_open, [Root, {grant, 11, []}, <<"k">>]), O8)).
 
 %% A rename_open across directories keeps the open's one hold: it takes no
-%% second hold and clunks none, and the directory the open named is forgotten
-%% while the one it names now is kept until the open ends, whose remove clunks
-%% the hold once and forgets that directory.
+%% second hold and clunks none, and every node a step walked is forgotten at
+%% the end of that step, the directories the open names included; its remove
+%% clunks the hold once.
 rename_open_keeps_its_hold_test() ->
     {Fs, _, O0} = new([{11, 1, rw, []}]),
     {Path, O1} = open(1, {grant, 11, [<<"a">>, <<"f">>]}, none, O0),
     {ok, A} = ?TREE:ino(Fs, [<<"a">>]),
     {ok, B} = ?TREE:ino(Fs, [<<"a">>, <<"b">>]),
     {ok, F} = ?TREE:ino(Fs, [<<"a">>, <<"f">>]),
-    ?assertEqual(0, ?TREE:forgets(Fs, A)),
+    ?assertEqual(1, ?TREE:forgets(Fs, A)),
     {ok, O2} = call(1, r(rename_open, [Path, {grant, 11, [<<"a">>, <<"b">>]}, <<"g">>]), O1),
     ?assertEqual({1, 0}, {?TREE:calls(Fs, hold), ?TREE:clunks(Fs, {held, F})}),
-    ?assertEqual({1, 0}, {?TREE:forgets(Fs, A), ?TREE:forgets(Fs, B)}),
+    ?assertEqual({2, 1}, {?TREE:forgets(Fs, A), ?TREE:forgets(Fs, B)}),
     {ok, _} = call(1, r(remove, [Path]), O2),
     ?assertEqual(none, ?TREE:ino(Fs, [<<"a">>, <<"b">>, <<"g">>])),
     ?assertEqual({1, 1}, {?TREE:clunks(Fs, {held, F}), ?TREE:forgets(Fs, B)}).
@@ -355,7 +355,8 @@ refusals_are_counted_test() ->
     ?assertEqual({error, enotsup}, reply(1, {lock, {wait, 0, 0}, Open, wrlck, 0, 0, 1, true}, O3)).
 
 %% Creates and writes through an own open, and the tree forgets every node the
-%% owner walked once no open names it.
+%% owner walked or made at the end of the open's step: the open's handle alone
+%% keeps its node, so its close clunks the handle and forgets nothing.
 an_open_holds_only_its_nodes_test() ->
     {Fs, _, O0} = new([{11, 1, rw, []}]),
     {W, O1} = open(1, {grant, 11, [<<"a">>, <<"b">>, <<"new">>]}, rdwr, [create], O0),
@@ -364,7 +365,7 @@ an_open_holds_only_its_nodes_test() ->
     {ok, A} = ?TREE:ino(Fs, [<<"a">>]),
     {ok, B} = ?TREE:ino(Fs, [<<"a">>, <<"b">>]),
     {ok, New} = ?TREE:ino(Fs, [<<"a">>, <<"b">>, <<"new">>]),
-    ?assertEqual({1, 1, 0}, {?TREE:forgets(Fs, A), ?TREE:forgets(Fs, B), ?TREE:forgets(Fs, New)}),
+    ?assertEqual({1, 1, 1}, {?TREE:forgets(Fs, A), ?TREE:forgets(Fs, B), ?TREE:forgets(Fs, New)}),
     {ok, O3} = call(1, r(close, [W]), O2),
     ?assertEqual(1, ?TREE:forgets(Fs, New)),
     ?assertEqual(1, ?TREE:calls(Fs, clunk)),
@@ -372,14 +373,14 @@ an_open_holds_only_its_nodes_test() ->
     ?assertMatch(#{opens := 0}, erx_fs_owner:info(O3)).
 
 %% An open with no access holds its node through the tree's hold/2 for its life,
-%% beside the hold of the walk that reached it: its close clunks the hold once and
-%% forgets the node.
+%% and the walk that reached it is forgotten at the end of its step: its close
+%% clunks the hold once and forgets nothing.
 an_open_with_no_access_holds_its_node_test() ->
     {Fs, _, O0} = new([{11, 1, rw, []}]),
     {N, O1} = open(1, {grant, 11, [<<"top">>]}, none, O0),
     {ok, Top} = ?TREE:ino(Fs, [<<"top">>]),
     ?assertEqual({1, 0}, {?TREE:calls(Fs, hold), ?TREE:clunks(Fs, {held, Top})}),
-    ?assertEqual(0, ?TREE:forgets(Fs, Top)),
+    ?assertEqual(1, ?TREE:forgets(Fs, Top)),
     {ok, O2} = call(1, r(close, [N]), O1),
     ?assertEqual({1, 1, 1}, {?TREE:clunks(Fs, {held, Top}), ?TREE:calls(Fs, clunk), ?TREE:forgets(Fs, Top)}),
     ?assertMatch(#{opens := 0}, erx_fs_owner:info(O2)).

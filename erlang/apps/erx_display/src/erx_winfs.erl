@@ -33,10 +33,10 @@ A message from another domain arrives only in the envelope
 every other message is dropped.
 
 **The table.** The windows in stacking order, topmost first, each an
-`erx_wm:window()` with its holder, its grant, its holder's monitor and its
-phase: `made` until the grant forgets the node its mkdir answered, then
-`live`, when the grant's next forget of its directory, once no open names
-it, ends it.
+`erx_wm:window()` with its holder, its grant, its holder's monitor and the
+holds of its directory, each a reference hold/2 answered for an open with no
+access; the clunk of its last hold ends the window, and a window none has
+held yet lives until its holder, its grant or its removal ends it.
 Every change goes through the policy (`erx_wm`), and after every change
 each window whose rectangle or state moved is told so. After every
 message the layout, the shown windows, topmost first, with their
@@ -93,7 +93,7 @@ applied here, whole or not at all.
 -export([winfs_init/2, loop/1]).
 %% The erx_fs callbacks of the tree.
 -export([init/1, root/1, walk/3, getattr/2, open/3, read/4, readdir/4, statfs/1,
-         clunk/2, write/4, make/4, unlink/4, forget/2]).
+         clunk/2, write/4, make/4, unlink/4, hold/2]).
 
 -define(ID_MAX, 16#7fffffff).
 -define(READ_ONLY, [mouse, kbd]).
@@ -394,20 +394,23 @@ handle_call({remove, Client, Name, Expect}, _Pid, State) ->
         {ok, #{id := Id}} when Expect =:= any; Expect =:= Id -> {ok, arrange(end_window(Id, State))};
         _ -> {{error, enoent}, State}
     end;
-%% The calling grant names window Id's directory in none of its opens any more. Its
-%% first such forget is its mkdir's own, at the end of the mkdir's record; every later
-%% one ends the window, so the window lives while an open of its directory does
-%% (docs/design-display.md, "The window tree"). A walk of its name by another record
-%% before its client's open of the directory, which follows the mkdir in one round,
-%% ends it too (TODO.md).
-handle_call({forget, Id}, Grant, #winfs{windows = Windows} = State) ->
+%% An open with no access of window Id's directory by the calling grant holds the
+%% window until the clunk of its hold; the clunk of its last hold ends it, so the
+%% window lives while an open of its directory does (docs/design-display.md, "The
+%% window tree"). A walk of its name holds nothing and ends nothing.
+handle_call({hold, Id}, Grant, #winfs{windows = Windows} = State) ->
     case [W || W = #{id := I, grant := G} <- Windows, I =:= Id, G =:= Grant] of
-        [#{phase := made}] ->
-            {ok, State#winfs{windows = [live(W, Id) || W <- Windows]}};
-        [#{phase := live}] ->
-            {ok, arrange(end_window(Id, State))};
+        [_] ->
+            Ref = make_ref(),
+            {{ok, {held, Id, Ref}}, State#winfs{windows = [held(W, Id, Ref) || W <- Windows]}};
         [] ->
-            {ok, State}
+            {{error, enoent}, State}
+    end;
+handle_call({release, Id, Ref}, _Grant, #winfs{windows = Windows} = State) ->
+    case [Holds || #{id := I, holds := Holds} <- Windows, I =:= Id] of
+        [[Ref]] -> {ok, arrange(end_window(Id, State))};
+        [_] -> {ok, State#winfs{windows = [released(W, Id, Ref) || W <- Windows]}};
+        [] -> {ok, State}
     end;
 handle_call({wctl, Client, Id, Bytes}, _Pid, State) ->
     place_request(Client, Id, Bytes, State);
@@ -434,8 +437,11 @@ handle_call({input, Device, Record}, Pid, #winfs{sources = Sources, screen = Scr
 handle_call(_Request, _Pid, State) ->
     {{error, einval}, State}.
 
-live(#{id := Id} = W, Id) -> W#{phase := live};
-live(W, _Id) -> W.
+held(#{id := Id, holds := Holds} = W, Id, Ref) -> W#{holds := [Ref | Holds]};
+held(W, _Id, _Ref) -> W.
+
+released(#{id := Id, holds := Holds} = W, Id, Ref) -> W#{holds := lists:delete(Ref, Holds)};
+released(W, _Id, _Ref) -> W.
 
 find(Client, Name, #winfs{windows = Windows}) ->
     case [W || W = #{dir := {C, N}} <- Windows, C =:= Client, N =:= Name] of
@@ -511,7 +517,7 @@ new_window(Grant, #{client := Client, area := Area, front := Front}, Name, Owner
     {ok, Proc} = erx_window:start_link(#{id => Id, chan => Chan, depth => Depth, palette => Palette,
                                          area => Area}),
     Row = #{id => Id, dir => {Client, Name}, front => Front, holder => Owner, rect => Screen, state => hidden,
-            proc => Proc, grant => Grant, monitor => erlang:monitor(process, Owner), phase => made},
+            proc => Proc, grant => Grant, monitor => erlang:monitor(process, Owner), holds => []},
     Next = State#winfs{next_id = Id + 1},
     ok = log_ids_spent(Id),
     case Policy:place(new, Id, [Row | Windows], Screen, Session, PolicyState) of
@@ -818,16 +824,18 @@ statfs(_Fs) ->
     erx_fs_node:statfs(?ERX_P9_MAGIC_RAMFS).
 
 -doc false.
+clunk({held, Id, Ref}, #{winfs := Winfs}) ->
+    call(Winfs, {release, Id, Ref});
 clunk(_Handle, _Fs) ->
     ok.
 
-%% The grant's opens name a window's directory no more; the window system ends the
-%% window unless this is its mkdir's own forget. Every other node is a plain value.
+%% An open with no access of a window's directory holds the window, whose last
+%% hold's clunk ends it; every other node is a plain value no open keeps.
 -doc false.
-forget({window, Id, _Proc}, #{winfs := Winfs}) ->
-    call(Winfs, {forget, Id});
-forget(_Node, _Fs) ->
-    ok.
+hold({window, Id, _Proc}, #{winfs := Winfs}) ->
+    call(Winfs, {hold, Id});
+hold(_Node, _Fs) ->
+    {ok, none}.
 
 -doc false.
 write({file, Id, _Proc, wctl}, Offset, Data, #{winfs := Winfs, client := Client}) ->
