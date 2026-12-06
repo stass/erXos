@@ -39,20 +39,21 @@ its `/dev` tree hands each here as a waiting request (`{read, File,
 Offset, Count}`), and the connection is their keeper: it holds each in an
 `erx_fs_waits` set and has at most one read of each file at the display,
 as the window serves its own readers, so a window's input takes at most
-two of its session's display grant's requests in flight, however many
-reads its program keeps waiting. `pump/2` marks the first waiting read of
-a file begun and sends it on to the display on the window handle's fid
+two of its session's records at the display, on its wait entries, however
+many reads its program keeps waiting (docs/design-file-requests.md,
+"Admission"). `pump/2` marks the first waiting read of
+a file begun and sends it on to the display on the window handle's open
 with `erx_win:send_read/4`, from this process; the connection answers it
 with the display's reply, which `erx_win:reply/2` takes for the read's
 id, once image 0 has the window's new size for an `r` record in a
 `mouse` reply, and then sends on the next read of that file. A flush of
 a read still waiting here is answered `eintr` by the set; the first flush
-of the read sent on goes on to the display with `erx_win:send_flush/2`,
-and the display answers the read first, with `eintr` or the record it had
-already taken, so no record goes to a read the program has flushed. The
-display's end answers each read sent on `eio`,
+of the read sent on goes on to the display as a cancel of it with
+`erx_win:send_flush/2`, and the display answers the read, with `eintr` or
+the record it had already taken, so no record goes to a read the program
+has flushed. The display's end answers each read sent on `eio`,
 and the end of a grant that sent reads drops them here; their replies then
-answer nothing. The window's fids are its holder's, the handler's, so the
+answer nothing. The window's opens are its holder's, the handler's, so the
 reads the connection sent end with the connection, the handler and the
 program's `/dev` grant, which share one life.
 
@@ -122,9 +123,7 @@ failed (Failures after the plan).
                %% most one of each file is begun, sent on to the display under its id in
                %% reads until the display answers it, and the rest wait.
                waits = erx_fs_waits:new() :: erx_fs_waits:waits(),
-               reads = #{} :: #{erx_fs_waits:wait() => {kbd | mouse, erx_win:request()}},
-               %% The flushes sent to the display of reads in reads, until it answers each.
-               flushes = [] :: [erx_win:request()]}).
+               reads = #{} :: #{erx_fs_waits:wait() => {kbd | mouse, erx_win:request()}}}).
 
 -doc """
 Starts a connection on the window of `Spec` under `erx_win_sup`, with the
@@ -248,7 +247,7 @@ conn_facts(_State) -> hidden.
 %% The program's input ---------------------------------------------------------
 
 %% Sends the first read of File still waiting on to the display, unless a read of File
-%% is there already: marked begun and sent on the window's fid, or answered with the
+%% is there already: marked begun and sent on the window's open, or answered with the
 %% refusal of a read the display client sends nowhere, after which the next is tried.
 pump(File, #conn{window = Window, waits = Waits, reads = Reads} = Conn) ->
     Sent = [Of || {Of, _Id} <- maps:values(Reads), Of =:= File],
@@ -266,24 +265,22 @@ pump(File, #conn{window = Window, waits = Waits, reads = Reads} = Conn) ->
             end
     end.
 
-%% The first flush of a read sent on goes on to the display, which answers the read
-%% first, with eintr or the record it had already taken, and then the flush. A flush
-%% of a read the display client sent passes the grammar the read passed.
-flush(Wait, #conn{window = Window, reads = Reads, flushes = Flushes} = Conn) ->
+%% The first flush of a read sent on goes on to the display as a cancel of the read,
+%% which the display answers, with eintr or the record it had already taken; the
+%% cancel has no answer of its own.
+flush(Wait, #conn{window = Window, reads = Reads} = Conn) ->
     #{Wait := {_File, Id}} = Reads,
-    {ok, Flush} = erx_win:send_flush(Window, Id),
-    Conn#conn{flushes = [Flush | Flushes]}.
+    ok = erx_win:send_flush(Window, Id),
+    Conn.
 
 %% A message that answers a read sent on, which answers the program's read and sends on
-%% the next of its file, or a flush sent on, which says only that the display has
-%% answered its read; any other message is dropped.
-display_reply(Message, #conn{reads = Reads, flushes = Flushes} = Conn) ->
+%% the next of its file; any other message is dropped.
+display_reply(Message, #conn{reads = Reads} = Conn) ->
     case answered(Message, maps:to_list(Reads)) of
         {Wait, File, Answer} ->
             pump(File, answer_read(Wait, File, Answer, Conn#conn{reads = maps:remove(Wait, Reads)}));
         none ->
-            %% A flush whose answer the message is is spent by the reply that takes it.
-            Conn#conn{flushes = [Flush || Flush <- Flushes, erx_win:reply(Message, Flush) =:= no_reply]}
+            Conn
     end.
 
 answered(_Message, []) ->

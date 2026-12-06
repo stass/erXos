@@ -15,11 +15,10 @@ require_relative '../fixtures/erlang_build'
 # test/erlang/erx_win_tests.erl, erx_win with erx_pixels against erx_winfs, erx_window
 # and erx_screen, and test/erlang/erx_draw_tests.erl, erx_draw and its draw connection
 # on such a window, on stock's emulator with erx_memdraw's NIF built for the host
-# (Erx::MemdrawBuild.nif). erx's registry, erx_area and erx_log are stand-ins written
-# here, the stand-in erx_area's leases returned by a process that watches the holder,
-# and erx_win's fids, which prim_file draws on erXos, come from a counter of the
-# emulator's. Then each seeded fault, applied to a copy of its module, must fail the
-# case named for it.
+# (Erx::MemdrawBuild.nif). erx's and erx_facets's registries, erx_area and erx_log are
+# stand-ins written here, the stand-in erx_area's leases returned by a process that
+# watches the holder. Then each seeded fault, applied to a copy of its module, must fail
+# the case named for it.
 class ErxWinTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   Erx::Generated.ensure(root: ROOT)
@@ -29,12 +28,12 @@ class ErxWinTest < Minitest::Test
   DISPLAY = %w[erx_display erx_screen erx_screen_core erx_wctl erx_window erx_winctl erx_winfs erx_wm
                erx_wm_single erx_input].map { |name| "erlang/apps/erx_display/src/#{name}.erl" } +
             %w[build/gen/erlang/apps/erx_display/src/erx_keymap.erl build/gen/erlang/apps/erx/src/generated/erx_input_codec.erl]
-  FILES = %w[erx_fs erx_fs_grant erx_fs_grants erx_fs_node erx_fs_version].map { |name| "erlang/apps/erx_files/src/#{name}.erl" } +
+  FILES = %w[erx_fs erx_fs_owner erx_fs_grant erx_fs_grants erx_fs_node erx_fs_version].map { |name| "erlang/apps/erx_files/src/#{name}.erl" } +
           ['erlang/apps/erx/src/erx_fs_waits.erl', 'test/erlang/stand_in/erx_dist.erl']
   CONN_SOURCE = 'erlang/apps/erx_win/src/erx_draw_conn.erl'
   CORE_SOURCE = 'erlang/apps/erx_win/src/erx_win_core.erl'
   CLIENT = %w[erx_win_core erx_win_sup erx_pixels erx_pixels_core erx_draw erx_draw_core
-              erx_draw_image].map { |name| "erlang/apps/erx_win/src/#{name}.erl" } + [CONN_SOURCE]
+              erx_draw_image].map { |name| "erlang/apps/erx_win/src/#{name}.erl" } + [CONN_SOURCE, 'erlang/apps/erx_win/src/erx_win.erl']
   # The program's own /dev over this window system (test/erlang/erx_win_dev_tests.erl).
   DEV = %w[erlang/apps/erx_session/src/erx_session_export.erl erlang/apps/erx/src/erx_prog_handler_core.erl].freeze
   # The requests virtio-gpu makes of a flush, which erx_draw_tests counts.
@@ -45,9 +44,9 @@ class ErxWinTest < Minitest::Test
                 erlang/apps/erx_display/src/erx_splash.erl erlang/apps/erx_memdraw/src/erx_mask.erl
                 build/gen/erlang/apps/erx_display/src/erx_splash_mark.erl
                 build/gen/otp/erts/preloaded/src/erx_9p_grammar.erl
+                build/gen/otp/erts/preloaded/src/erx_file_grammar.erl
                 erlang/apps/erx/src/erx_facet.erl] + [GPU] + DISPLAY + FILES + CLIENT + DEV +
              TESTS.map { |name| "test/erlang/#{name}.erl" }).freeze
-  FID = 'prim_file:erx_fid()'
   STAND_INS = {
     'erx_log' => <<~ERLANG,
       -module(erx_log).
@@ -59,6 +58,18 @@ class ErxWinTest < Minitest::Test
       -export([cap/1, owner/1]).
       cap(Name) -> persistent_term:get({erx_stand_in, cap, Name}, undefined).
       owner(Pid) -> persistent_term:get({erx_stand_in, owner, Pid}).
+    ERLANG
+    # The handle on a display's tree a test installs, {Owner, No, Rights}, given as
+    # erx_facets:file_grant/2 gives one: at the rights asked, else eacces.
+    'erx_facets' => <<~ERLANG,
+      -module(erx_facets).
+      -export([file_grant/2]).
+      file_grant(Name, Rights) ->
+          case persistent_term:get({erx_stand_in, file_grant, Name}, none) of
+              none -> {error, enoent};
+              {_, _, Rights} = Grant -> {ok, Grant};
+              {_, _, _} -> {error, eacces}
+          end.
     ERLANG
     'erx_area' => <<~ERLANG
       -module(erx_area).
@@ -132,12 +143,12 @@ class ErxWinTest < Minitest::Test
              replacement: '',
              suite: 'erx_draw_tests',
              catching_case: 'the_connection_never_draws_into_the_next_window_test'),
-    Seed.new(fault: 'a clipboard open whose refused lopen keeps its walked fid',
+    Seed.new(fault: 'a refused open that keeps the window it made',
              path: 'erlang/apps/erx_win/src/erx_win.erl',
-             anchor: '{error, _} = Refused -> clunk(Tree, [Fid]), Refused;',
-             replacement: '{error, _} = Refused -> Refused;',
-             suite: 'erx_win_dev_tests',
-             catching_case: 'the_clipboard_opens_on_a_fid_of_its_own_test'),
+             anchor: 'Removed = one(Tree, {remove, ?TAG, Dir}),',
+             replacement: 'Removed = ok,',
+             suite: 'erx_win_tests',
+             catching_case: 'no_room_test'),
     Seed.new(fault: "a connection that answers a program's r record before it remakes image 0",
              path: CONN_SOURCE,
              anchor: 'answer(Wait, Answer, Remade)',
@@ -210,8 +221,7 @@ class ErxWinTest < Minitest::Test
       seeded = Dir.mktmpdir("erx-win-seed#{index}-", @directory)
       FileUtils.cp(Dir.glob(File.join(@directory, '*.{beam,so}')), seeded)
       copy = File.join(seeded, File.basename(seed.path))
-      # erx_win's fids come from the emulator's counter here, seeded or not (stand_ins).
-      File.write(copy, sources.fetch(seed).sub(seed.anchor, seed.replacement).sub(FID, 'erlang:unique_integer([positive])'))
+      File.write(copy, sources.fetch(seed).sub(seed.anchor, seed.replacement))
       erlc(seeded, [copy])
       Thread.new { [seed, *eunit([seed.suite], directory: seeded)] }
     end
@@ -261,12 +271,9 @@ class ErxWinTest < Minitest::Test
                               chdir: directory, stdin_data: '')
   end
 
-  # The stand-ins, and erx_win with its fids drawn from a counter of stock's emulator.
+  # The stand-ins, written into @directory.
   def stand_ins
-    client = File.read(File.join(ROOT, 'erlang/apps/erx_win/src/erx_win.erl'))
-    raise "no #{FID} in erx_win.erl" unless client.include?(FID)
-
-    STAND_INS.merge('erx_win' => client.sub(FID, 'erlang:unique_integer([positive])')).map do |name, text|
+    STAND_INS.map do |name, text|
       File.join(@directory, "#{name}.erl").tap { |path| File.write(path, text) }
     end
   end

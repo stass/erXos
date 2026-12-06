@@ -166,6 +166,7 @@ clipboard_grant() ->
     Grant = receive {minted, Tag, {ok, G, _Tree}} -> G after ?WAIT -> error(no_mint) end,
     persistent_term:put({erx_stand_in, cap, ?CLIP}, Grant),
     persistent_term:put({erx_stand_in, owner, Grant}, ?SESSION),
+    persistent_term:put({erx_stand_in, file_grant, ?CLIP}, erlang:append_element(Grant, rw)),
     Grant.
 
 %% Whether Grant watches Owner, as a grant watches a client holding an open fid on it.

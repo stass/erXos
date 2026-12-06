@@ -5,8 +5,9 @@
 %% under the single policy, its grants started as erx_fs grants of this domain, erx_window
 %% and erx_screen over a driver model, with erx_memdraw's NIF built for the host and its
 %% stand-in pixel area. The client is erx_win with erx_pixels, over stand-ins of erx's
-%% registry (erx:cap/1 and erx:owner/1) and of erx_area that the Ruby test writes:
-%% erx:cap(screen) answers the grant this test minted and erx:owner/1 the grantee, and
+%% registries (erx:cap/1, erx:owner/1 and erx_facets:file_grant/2) and of erx_area that
+%% the Ruby test writes: erx:cap(screen) answers the grant this test minted and
+%% erx:owner/1 the grantee, erx_facets:file_grant(screen, rw) the grant's rw handle, and
 %% erx_area:open/1 the same stand-in area the display reads.
 %%
 %% Cases: a window opens with a buffer of the screen's size, draws and presents a pixel
@@ -41,7 +42,6 @@
 -define(SESSION, 10).
 -define(PAGE, 4096).
 -define(AREA, 16384).
--define(NOFID, 16#ffffffff).
 -define(WAIT, 5000).
 
 -doc false.
@@ -98,6 +98,7 @@ start() ->
                  {erx_facet_mint, Tag, ?SERVICE, ?SESSION, root, #{session => true, windows => 2}}},
     Grant = receive {minted, Tag, {ok, G, _Tree}} -> G after ?WAIT -> error(no_mint) end,
     persistent_term:put({erx_stand_in, cap, ?SERVICE}, Grant),
+    persistent_term:put({erx_stand_in, file_grant, ?SERVICE}, erlang:append_element(Grant, rw)),
     persistent_term:put({erx_stand_in, owner, Grant}, ?SESSION),
     #{image => Image, grant => Grant, procs => [Client, Screen, Winfs, Driver]}.
 
@@ -216,7 +217,8 @@ relay_test() ->
 %% A draw connection keeps a program's kbd read while it serves others
 %% (docs/design-display.md, "Erlang clients"): send_read/4 answers at once, the
 %% display's reply arrives as a message reply/2 takes for its id, and a flush of
-%% the answered read is answered ok for its own id. ctl has no clause.
+%% a read the display holds cancels it, which the display answers eintr. ctl has
+%% no clause.
 send_read_test() ->
     with(fun(_) ->
         {ok, Window} = erx_win:open(?SERVICE, #{}),
@@ -224,8 +226,12 @@ send_read_test() ->
         ok = erx_winfs:input(<<"kbd">>, {key, down, 30}),
         {ok, Read} = erx_win:send_read(Window, kbd, 0, 64),
         ?assertMatch({ok, <<"k", _/binary>>}, answer(Read)),
-        {ok, Flush} = erx_win:send_flush(Window, Read),
-        ?assertEqual(ok, answer(Flush)),
+        %% The key down queued its c record too, which the next read takes.
+        {ok, Typed} = erx_win:send_read(Window, kbd, 0, 64),
+        ?assertMatch({ok, <<"c", _/binary>>}, answer(Typed)),
+        {ok, Held} = erx_win:send_read(Window, kbd, 0, 64),
+        ok = erx_win:send_flush(Window, Held),
+        ?assertEqual({error, eintr}, answer(Held)),
         ?assertError(function_clause, erx_win:send_read(Window, ctl, 0, 144)),
         ?assertError(function_clause, erx_win:send_read(Window, wctl, 0, 64))
     end).
@@ -248,12 +254,9 @@ no_room_test() ->
         %% Each buffer of the 8 by 4 screen is one page: the last three go to probes.
         [{ok, _} = erx_pixels:alloc(?SESSION, 1) || _ <- [1, 2, 3]],
         ?assertEqual({error, enomem}, erx_win:open(?SERVICE, #{name => <<"second">>})),
-        %% The refused window was removed: its name is free and no walk reaches it. The
-        %% fids come from erx_win's own source in this test, so none is one it holds.
-        [Root, First, Second] = [erlang:unique_integer([positive]) || _ <- [1, 2, 3]],
-        {ok, _} = call(Grant, {attach, Root, ?NOFID, <<>>, <<"windows">>, 0}),
-        ?assertMatch({ok, [_]}, call(Grant, {walk, Root, First, [<<"first">>]})),
-        ?assertMatch({error, _}, call(Grant, {walk, Root, Second, [<<"second">>]}))
+        %% The refused window was removed: its name is free and no walk reaches it.
+        ?assertMatch({ok, _}, getattr(Grant, <<"first">>)),
+        ?assertEqual({error, enoent}, getattr(Grant, <<"second">>))
     end).
 
 no_grant_test() ->
@@ -266,10 +269,7 @@ no_allocator_test() ->
         Pixels = whereis(erx_pixels),
         kill(Pixels),
         ?assertEqual({error, none}, erx_win:open(?SERVICE, #{name => <<"first">>})),
-        Root = erlang:unique_integer([positive]),
-        Dir = erlang:unique_integer([positive]),
-        {ok, _} = call(Grant, {attach, Root, ?NOFID, <<>>, <<"windows">>, 0}),
-        ?assertMatch({error, _}, call(Grant, {walk, Root, Dir, [<<"first">>]}))
+        ?assertEqual({error, enoent}, getattr(Grant, <<"first">>))
     end).
 
 %% A range allocated by someone else, as a program's handler lends one, and the area
@@ -333,15 +333,9 @@ present_area_end_test() ->
         ?assertEqual({error, einval}, Present(?AREA, ?WIDTH, 1))
     end).
 
-call(Grant, Request) ->
-    Alias = alias([reply]),
-    to(Grant, {erx_9p, Alias, self(), Request}),
-    receive {erx_9p, Alias, Reply} -> Reply after ?WAIT -> error({no_reply, Request}) end.
-
-%% Grants ----------------------------------------------------------------
-
-pid({Owner, _No}) -> Owner.
-
-%% A frame sent to a grant, as a client of the owner's own domain sends it.
-to({Owner, No}, Frame) ->
-    Owner ! {No, Frame}.
+%% The attributes of Name at the root of the grant's tree, by a record sent as a client
+%% of the owner's own domain sends it: bare, tagged with a reference.
+getattr({Owner, No}, Name) ->
+    Tag = make_ref(),
+    Owner ! ?ERX_FILE_MSG_RECORD(self(), {getattr, Tag, {grant, No, [Name]}}),
+    receive ?ERX_FILE_MSG_REPLY(Tag, Reply) -> Reply after ?WAIT -> error({no_reply, Name}) end.

@@ -10,10 +10,10 @@ for an Erlang process in any domain that holds a display's grant.
 display's tree with the caller as its holder, so the window ends when the
 caller does, and allocates its buffer at the screen's size from the
 domain's pixel area through `erx_pixels`, owned by the caller too. The
-answer is a handle holding the fids of the window's files, the display's
-channel, the buffer and the window's rectangle. The caller owns the fids,
-so they live as long as the caller does; any process of the domain may
-use the handle meanwhile (docs/design-files.md, "Fid owners"), as a
+answer is a handle holding the opens of the window's files, the display's
+channel, the buffer and the window's rectangle. The opens are the
+caller's, ended at its end; any process of the domain may use the handle
+meanwhile (docs/design-file-requests.md, "Crossings"), as a
 renderer linked to the widget server that opened its window does
 (docs/design-display.md, "The widget server"), and as the draw connection
 the caller opens on it with `erx_draw:open/1` does, which ends with the
@@ -34,11 +34,14 @@ program's draw connection keeps the program's reads of `kbd` and `mouse`
 while it serves the program's other requests. `send_read/4` sends such a
 read and answers its request id at once; the display's reply arrives as a
 message, which `reply/2` takes for that id, held to its request as every
-reply here is, and the end of the display's grant answers the read
-`{error, eio}`. `send_flush/2` sends the display a flush of the read an id
-names: the display answers the read first, with `{error, eintr}` or the
-record it had already taken, and then the flush, whose own id `reply/2`
-takes too.
+reply here is, and the end of the display's owner, or of the domain's
+sender, answers the read `{error, eio}`. `send_flush/2` cancels the read an
+id names: the display answers the read, with `{error, eintr}` or the
+record it had already taken, and the cancel has no answer of its own. A
+display of another domain answers a read it holds `held` on a work entry,
+and the domain's sender sends it again on a wait entry, so a session holds
+the input of eight windows at one display at once
+(docs/design-file-requests.md, "Admission").
 
 **A window over a range it does not own** (docs/design-display.md, "Erlang
 clients"). `open(Display, #{buffer => none})` makes the window and
@@ -51,10 +54,12 @@ clips the buffer to the window; keeping it inside the range it names is
 the caller's. Of a window with no buffer, `image/1`, `lease/2` and
 `present/2` answer `{error, none}`, and `resized/1` answers `none` for the image.
 
-Every request to the display passes this module's `exchange/2`, whose
-grant's funnel holds it to the file protocol's grammar and which holds each
-reply to its request, and
-every answer read back passes a reader of `erx_win_core`, so a display's
+Every request to the display is a file record (docs/design-file-requests.md,
+"The file record") on the handle `erx_facets:file_grant(Display, rw)` gives,
+the one writable handle a grant taken by name carries; its owner holds each
+record to the grammar, and each reply is held to its record, here for an
+owner of the caller's domain and by the domain's sender for one of another.
+Every answer read back passes a reader of `erx_win_core`, so a display's
 bytes reach the caller only as a checked term or `{error, eio}`.
 
 **The screen's size.** The window tree serves no `screen` file
@@ -73,7 +78,6 @@ made, and an area with no room answers `{error, enomem}` after the
 -export([clipboard/1, clipboard_open/2, clipboard_read/3, clipboard_write/3, clipboard_close/1]).
 -export_type([window/0, options/0, buffer/0, info/0, clipboard/0, request/0]).
 
--define(O_RDONLY, 0).
 %% The display's name for its clipboard at the window tree's root.
 -define(CLIPBOARD, <<"clipboard">>).
 %% The window's files read_at/4 and write_at/4 relay for a program: every one but
@@ -82,6 +86,9 @@ made, and an area with no room answers `{error, enomem}` after the
 %% A kbd record is at most a kind byte, the runes of a read's worth and a NUL; a read
 %% of the display's whole queue takes any record it holds.
 -define(KBD_READ, ?ERX_WINDOWS_QUEUE_BYTES).
+%% A record's tag as this module builds it; sent/2 sets its own (abi/protocols/file.txt).
+-define(TAG, {work, 0, 0}).
+-define(DOWN(Monitor), {'DOWN', Monitor, process, _, _}).
 
 -doc """
 What `open/2` takes: `name`, the window's directory, else a name of its
@@ -109,31 +116,35 @@ A window, as `open/2` answers it; its fields are this module's. `own` is
 the window's own buffer with the area it lies in, or `none` for a window
 opened with `buffer => none`.
 """.
--opaque window() :: #{tree := {pid(), binary(), rw},
+-opaque window() :: #{tree := tree(),
                       peer := non_neg_integer(),
                       name := binary(),
-                      fids := #{ctl | mouse | kbd | wctl | label => non_neg_integer()},
+                      opens := #{ctl | mouse | kbd | wctl | label => non_neg_integer()},
                       chan := erx_win_core:chan(),
                       scale := {pos_integer(), pos_integer()},
                       palette := erx_theme:palette(),
                       own := none | #{area := term(), buffer := buffer()},
                       rect := erx_win_core:rect()}.
 
+%% The display's tree as erx_facets:file_grant/2 hands it: its owner, the grant's
+%% number and the rights rw.
+-type tree() :: {pid(), pos_integer(), rw}.
+
 -doc """
 Makes a window on the display `Display`, the name of its grant in this
 domain's registry, with the caller as holder. `{error, none}` when the
 domain holds no grant of that name or, for a window with a buffer, has no
-pixel area to the display, `{error, enomem}` when the area has no room for
+pixel area to the display, `{error, eacces}` when the grant of that name is
+not an `rw` grant of the `windows` interface, `{error, enomem}` when the area has no room for
 the buffer, `{error, eio}` for an answer of the display outside its
 format, and the file protocol's error of a request it refuses, such as
 `eexist` for a name in use and `edquot` past the grant's `windows`.
 """.
 -spec open(atom(), options()) -> {ok, window()} | {error, atom()}.
 open(Display, Options) when is_atom(Display), is_map(Options) ->
-    case erx:cap(Display) of
-        undefined -> {error, none};
-        Grant -> open_on({Grant, ?ERX_WINDOWS_TREE_BYTES, rw}, erx:owner(Grant), name(Options),
-                         allocation(Options))
+    maybe
+        {ok, Tree} ?= tree(Display),
+        open_on(Tree, erx:owner(erx:cap(Display)), name(Options), allocation(Options))
     end.
 
 -doc "The window's display peer, its rectangle as last read, the display's channel and the window's scale and palette.".
@@ -205,148 +216,133 @@ present(Window, #{offset := Offset, width := Width, height := Height}, Rects)
 
 -doc """
 A read of `Count` bytes at `Offset` of the window's file `File`, one of
-`kbd`, `mouse`, `wctl` and `label`, on the fid `open/2` opened, answered as
+`kbd`, `mouse`, `wctl` and `label`, on the open `open/2` made, answered as
 the display answers it; a program's `/dev` tree relays its program's reads
 so (docs/design-files.md, "A program's window"). No clause takes `ctl`, so
 no relayed request reaches the window's `ctl`.
 """.
 -spec read_at(window(), kbd | mouse | wctl | label, non_neg_integer(), non_neg_integer()) ->
           {ok, binary()} | {error, atom()}.
-read_at(#{tree := Tree, fids := Fids}, File, Offset, Count) when ?RELAYED(File) ->
-    one(Tree, {read, map_get(File, Fids), Offset, Count}).
+read_at(#{tree := Tree, opens := Opens}, File, Offset, Count) when ?RELAYED(File) ->
+    one(Tree, {read, ?TAG, map_get(File, Opens), Offset, Count}).
 
 -doc """
 A write of `Bytes` at `Offset` of the window's file `File`, `wctl` or
 `label` as the display opens them for writing (or `kbd` and `mouse`, which
-the display refuses), on the fid `open/2` opened: `{ok, Count, Offset1}`
-as the display answers it, or its error.
+the display refuses), on the open `open/2` made: `{ok, Count, At}` as the
+display answers it, `At` where the bytes landed, or its error.
 """.
 -spec write_at(window(), kbd | mouse | wctl | label, non_neg_integer(), binary()) ->
           {ok, non_neg_integer(), non_neg_integer()} | {error, atom()}.
-write_at(#{tree := Tree, fids := Fids}, File, Offset, Bytes) when ?RELAYED(File), is_binary(Bytes) ->
-    one(Tree, {write, map_get(File, Fids), Offset, Bytes}).
+write_at(#{tree := Tree, opens := Opens}, File, Offset, Bytes) when ?RELAYED(File), is_binary(Bytes) ->
+    one(Tree, {write, ?TAG, map_get(File, Opens), Offset, Bytes}).
 
--doc "A read `send_read/4` or a flush `send_flush/2` sent, not yet answered.".
-%% A request sent and not yet answered: the alias its reply comes to, the request the
-%% grammar holds that reply to, and a monitor of the display's process, which the
-%% requests of one exchange share.
--record(request_id, {alias :: reference(), request :: tuple(), monitor :: reference()}).
+-doc "A read `send_read/4` sent, not yet answered.".
+%% A record sent and not yet answered: where it went, to an owner of the caller's own
+%% domain under the record's tag or to the domain's sender under the reference it
+%% answers by; a monitor of that process; and the record the reply is held to.
+-record(request_id, {route :: {own, pid(), reference()} | {sender, pid(), reference()},
+                     monitor :: reference(), record :: tuple()}).
 -opaque request() :: #request_id{}.
 
 -doc """
 Sends a read of `Count` bytes at `Offset` of the window's `kbd` or `mouse`
-on the fid `open/2` opened, and answers its id without waiting for the
+on the open `open/2` made, and answers its id without waiting for the
 display, which answers the read when a record arrives; `reply/2` takes
-the answer, which is `read_at/4`'s. A read the file protocol's grammar
-refuses is sent nowhere and answers `{error, einval}`.
+the answer, which is `read_at/4`'s. `{error, eio}` when the display is of
+another domain and this one runs no sender.
 """.
 -spec send_read(window(), kbd | mouse, non_neg_integer(), non_neg_integer()) ->
-          {ok, request()} | {error, atom()}.
-send_read(#{tree := Tree, fids := Fids}, File, Offset, Count) when File =:= kbd; File =:= mouse ->
-    send(Tree, {read, map_get(File, Fids), Offset, Count}).
+          {ok, request()} | {error, eio}.
+send_read(#{tree := Tree, opens := Opens}, File, Offset, Count) when File =:= kbd; File =:= mouse ->
+    sent(Tree, {read, ?TAG, map_get(File, Opens), Offset, Count}).
 
 -doc """
 `{reply, Answer}` when `Message`, a message the caller received, answers
 the request `Id`: the display's reply, `{error, eio}` for one outside the
-file protocol, or `{error, eio}` once the display's grant has ended with
-no reply. `no_reply` for any other message. An answered id is spent.
+file protocol, or `{error, eio}` once the display's owner, or the domain's
+sender, has ended. `no_reply` for any other message. An answered id is
+spent.
 """.
--spec reply(term(), request()) -> {reply, ok | {ok, binary()} | {error, atom()}} | no_reply.
-reply(Message, #request_id{monitor = Monitor} = Id) ->
-    case classified(Message, Id) of
-        {reply, Reply} ->
-            erlang:demonitor(Monitor, [flush]),
-            {reply, settled(Id, Reply)};
-        down ->
-            {reply, ended(Id)};
-        no_reply ->
-            no_reply
+-spec reply(term(), request()) -> {reply, {ok, binary()} | {error, atom()}} | no_reply.
+reply(Message, #request_id{} = Id) ->
+    case answered(Message, Id) of
+        {answer, Answer} -> {reply, Answer};
+        none -> no_reply
     end.
 
 -doc """
-Sends the display a flush of the read `Id` names, and answers the flush's
-own id, whose answer `reply/2` takes: `ok`, after the display has
-answered the read.
+Cancels the read `Id` names (docs/design-file-requests.md, "Admission"):
+the display answers the read, `{error, eintr}` when it had taken no record
+for it yet or the record it had, and `reply/2` takes that answer for `Id`.
+A cancel of a read already answered does nothing.
 """.
--spec send_flush(window(), request()) -> {ok, request()} | {error, atom()}.
-send_flush(#{tree := Tree}, #request_id{alias = Alias}) ->
-    send(Tree, {flush, Alias}).
+-spec send_flush(window(), request()) -> ok.
+send_flush(#{}, #request_id{route = {own, Owner, Tag}}) ->
+    Owner ! ?ERX_FILE_MSG_RECORD(self(), {cancel, Tag}),
+    ok;
+send_flush(#{}, #request_id{route = {sender, Sender, Ref}}) ->
+    Sender ! ?ERX_FILE_MSG_CANCEL(self(), Ref),
+    ok.
 
 -doc """
-The display's clipboard opened on a fid of its own: the grant's tree and the
-fid, which the caller owns.
+The display's clipboard opened by an open of its own: the display's tree and
+the open, which ends with the caller.
 """.
--opaque clipboard() :: {{pid(), binary(), rw}, non_neg_integer()}.
+-opaque clipboard() :: {tree(), non_neg_integer()}.
 
 -doc """
 Whether the domain's grant of the display `Display` carries `clipboard`:
-whether a walk of `clipboard` from its root reaches the file. `false` for a
-display the domain holds no grant of, or one whose root it cannot attach.
+whether the display answers the attributes of `clipboard` at its root.
+`false` for a display the domain holds no `rw` grant of.
 """.
 -spec clipboard(atom()) -> boolean().
 clipboard(Display) when is_atom(Display) ->
-    case clipboard_fid(Display) of
-        {ok, Tree, Fid} ->
-            clunk(Tree, [Fid]),
-            true;
-        {error, _} ->
-            false
+    case tree(Display) of
+        {ok, {_, No, _} = Tree} -> element(1, one(Tree, {getattr, ?TAG, {grant, No, [?CLIPBOARD]}})) =:= ok;
+        {error, _} -> false
     end.
 
 -doc """
-Opens the display's clipboard with the 9P2000.L open flags `Flags`, on a fid
-of its own owned by the caller, so an open with `O_TRUNC` empties it as the
-display answers it (docs/design-files.md, "A program's window"): the
-clipboard, or the display's error, with every fid the attempt made clunked.
+Opens the display's clipboard with the access mode, `O_TRUNC` and
+`O_APPEND` of the 9P2000.L open flags `Flags`, by an open of its own that
+ends with the caller, so an open for writing with `O_TRUNC` empties it as
+the display answers it (docs/design-files.md, "A program's window"): the
+clipboard, or the display's error. Access mode 3, which names no access, is
+`{error, einval}`, as the display answers it, and `{error, enodev}` answers
+a display the domain holds no `rw` grant of.
 """.
 -spec clipboard_open(atom(), non_neg_integer()) -> {ok, clipboard()} | {error, atom()}.
 clipboard_open(Display, Flags) when is_atom(Display), is_integer(Flags), Flags >= 0 ->
-    maybe
-        {ok, Tree, Fid} ?= clipboard_fid(Display),
-        {ok, _Qid, _Iounit} ?= case one(Tree, {lopen, Fid, Flags}) of
-                       {error, _} = Refused -> clunk(Tree, [Fid]), Refused;
-                       Opened -> Opened
-                   end,
-        {ok, {Tree, Fid}}
-    else
-        {error, none} -> {error, enodev};
-        {error, _} = Failed -> Failed
+    case {tree(Display), access(Flags band ?ERX_P9_O_ACCMODE)} of
+        {{error, _}, _} ->
+            {error, enodev};
+        {_, none} ->
+            {error, einval};
+        {{ok, {_, No, _} = Tree}, Access} ->
+            Kept = [Flag || {Flag, Bit} <- [{trunc, ?ERX_P9_O_TRUNC}, {append, ?ERX_P9_O_APPEND}],
+                            Flags band Bit =/= 0],
+            case one(Tree, {open, ?TAG, {grant, No, [?CLIPBOARD]}, Access, Kept, 0}) of
+                {ok, Open, _Qids} -> {ok, {Tree, Open}};
+                Refused -> refused(Refused)
+            end
     end.
 
 -doc "A read of `Count` bytes at `Offset` of the clipboard, as the display answers it.".
 -spec clipboard_read(clipboard(), non_neg_integer(), non_neg_integer()) -> {ok, binary()} | {error, atom()}.
-clipboard_read({Tree, Fid}, Offset, Count) ->
-    one(Tree, {read, Fid, Offset, Count}).
+clipboard_read({Tree, Open}, Offset, Count) ->
+    one(Tree, {read, ?TAG, Open, Offset, Count}).
 
--doc "A write of `Bytes` at `Offset` of the clipboard: `{ok, Count, Offset1}` as the display answers it.".
+-doc "A write of `Bytes` at `Offset` of the clipboard: `{ok, Count, At}` as the display answers it.".
 -spec clipboard_write(clipboard(), non_neg_integer(), binary()) ->
           {ok, non_neg_integer(), non_neg_integer()} | {error, atom()}.
-clipboard_write({Tree, Fid}, Offset, Bytes) when is_binary(Bytes) ->
-    one(Tree, {write, Fid, Offset, Bytes}).
+clipboard_write({Tree, Open}, Offset, Bytes) when is_binary(Bytes) ->
+    one(Tree, {write, ?TAG, Open, Offset, Bytes}).
 
--doc "Clunks the clipboard's fid.".
+-doc "Closes the clipboard's open.".
 -spec clipboard_close(clipboard()) -> ok.
-clipboard_close({Tree, Fid}) ->
-    clunk(Tree, [Fid]).
-
-%% A fid walked to the clipboard from a root attached for the walk alone, which
-%% is clunked once the walk is answered; a walk that fails leaves no fid.
-clipboard_fid(Display) ->
-    case erx:cap(Display) of
-        undefined ->
-            {error, none};
-        Grant ->
-            Tree = {Grant, ?ERX_WINDOWS_TREE_BYTES, rw},
-            Root = fid(),
-            Fid = fid(),
-            maybe
-                {ok, _} ?= one(Tree, {attach, Root, ?ERX_P9_NOFID, <<>>, ?ERX_WINDOWS_TREE_BYTES, 0}),
-                Walked = walked(one(Tree, {walk, Root, Fid, [?CLIPBOARD]}), 1),
-                clunk(Tree, [Root]),
-                ok ?= Walked,
-                {ok, Tree, Fid}
-            end
-    end.
+clipboard_close({Tree, Open}) ->
+    close(Tree, [Open]).
 
 -doc "Reads one `mouse` record, waiting for one.".
 -spec mouse(window()) -> {ok, erx_win_core:pointer()} | {error, atom()}.
@@ -388,6 +384,15 @@ label(Window, Label) when is_binary(Label) ->
 
 %% Opening --------------------------------------------------------------------
 
+%% The domain's handle on the display's tree: rw only for an rw grant of the windows
+%% interface (erx_facets:file_grant/2), none for a display it holds no grant of.
+tree(Display) ->
+    case erx_facets:file_grant(Display, rw) of
+        {ok, {Owner, No, rw}} -> {ok, {Owner, No, rw}};
+        {error, enoent} -> {error, none};
+        {error, eacces} -> {error, eacces}
+    end.
+
 name(#{name := Name}) when is_binary(Name) -> Name;
 name(#{}) -> <<"w", (integer_to_binary(erlang:unique_integer([positive])))/binary>>.
 
@@ -395,48 +400,61 @@ name(#{}) -> <<"w", (integer_to_binary(erlang:unique_integer([positive])))/binar
 allocation(#{buffer := none}) -> none;
 allocation(Options) when not is_map_key(buffer, Options) -> alloc.
 
-%% Attaches the root, makes the window and opens its files, then reads its channel and
-%% place and allocates its buffer. A failure after the window is made removes it, through
-%% a fid walked to the window's directory, which the grant removes only while the name
-%% still names that window, so a refused open never removes a window another process
-%% made under the same name.
-open_on(Tree, Peer, Name, Allocation) ->
-    Root = fid(),
-    case one(Tree, {attach, Root, ?ERX_P9_NOFID, <<>>, ?ERX_WINDOWS_TREE_BYTES, 0}) of
-        {ok, _} ->
-            Answer = case one(Tree, {mkdir, Root, Name, 8#755, 0}) of
-                         {ok, _} -> opened_window(Tree, Peer, Name, Root, Allocation);
-                         {error, _} = Refused -> Refused
-                     end,
-            clunk(Tree, [Root]),
-            Answer;
-        {error, _} = Refused ->
-            Refused
+%% Makes the window, then opens its directory with no access and each of its files, all
+%% in one round, reads its channel and place and allocates its buffer. A failure once
+%% its directory is open removes it through that open, which the owner
+%% removes only while the name still names the node that open reached, so a refused
+%% open never removes a window another process made under the same name.
+open_on({_, No, rw} = Tree, Peer, Name, Allocation) ->
+    case one(Tree, {mkdir, ?TAG, {grant, No, []}, Name, 8#755}) of
+        {ok, _Qid} -> opened_window(Tree, Peer, Name, Allocation);
+        Refused -> refused(Refused)
     end.
 
 %% The window's directory was made: open it whole or remove it.
-opened_window(Tree, Peer, Name, Root, Allocation) ->
-    Dir = fid(),
-    Fids = maps:from_list([{File, fid()} || {File, _} <- files()]),
+opened_window({_, No, rw} = Tree, Peer, Name, Allocation) ->
+    Records = [{open, ?TAG, {grant, No, [Name]}, none, [directory], 0}
+               | [{open, ?TAG, {grant, No, [Name, atom_to_binary(File)]}, Access, [], 0}
+                  || {File, Access} <- files()]],
+    [DirAnswer | Answers] = records(Tree, Records),
+    Opens = maps:from_list([{File, Open} || {{File, _}, {ok, Open, _}} <- lists:zip(files(), Answers)]),
     %% The handle as far as the files: what read_with/4 and placed/1 need.
-    Files = #{tree => Tree, peer => Peer, name => Name, fids => Fids},
+    Files = #{tree => Tree, peer => Peer, name => Name, opens => Opens},
     Answer = maybe
-                 ok ?= walked(one(Tree, {walk, Root, Dir, [Name]}), 1),
-                 ok ?= open_files(Tree, Dir, Fids),
+                 ok ?= first_refusal([DirAnswer | Answers]),
                  {ok, #{chan := Chan} = Display} ?= read_with(Files, ctl, ?ERX_WINDOWS_LINE_MAX, fun erx_win_core:ctl/1),
                  {ok, #{rect := Rect}} ?= placed(Files),
                  {ok, Own} ?= own(Allocation, Peer, Rect, Chan),
                  {ok, maps:merge(Files, Display#{own => Own, rect => Rect})}
              end,
-    case Answer of
-        {ok, _} ->
-            clunk(Tree, [Dir]),
+    case {Answer, DirAnswer} of
+        {{ok, _}, {ok, Dir, _}} ->
+            close(Tree, [Dir]),
             Answer;
-        {error, _} = Refused ->
-            _ = one(Tree, {remove, Dir}),
-            clunk(Tree, maps:values(Fids)),
+        {{error, _} = Refused, {ok, Dir, _}} ->
+            %% A remove ends the open it names only when it removes; any other answer
+            %% leaves the open to close.
+            Removed = one(Tree, {remove, ?TAG, Dir}),
+            close(Tree, [Dir || Removed =/= ok] ++ maps:values(Opens)),
+            Refused;
+        {{error, _} = Refused, _} ->
+            %% No open reached the directory, so nothing removes the window here: it
+            %% ends with its holder.
+            close(Tree, maps:values(Opens)),
             Refused
     end.
+
+%% The first of a round's answers that is not an open, as refused/1 reads it, or ok.
+first_refusal(Answers) ->
+    case [Answer || Answer <- Answers, element(1, Answer) =/= ok] of
+        [] -> ok;
+        [First | _] -> refused(First)
+    end.
+
+%% A record's refusal: its error, or eio for any other answer an open or a mkdir of a
+%% window's names cannot have, a walk stopped at a link among them.
+refused({error, _} = Refused) -> Refused;
+refused(_) -> {error, eio}.
 
 %% The window's own buffer at the window's size, allocated from the domain's pixel area,
 %% or none. A range once allocated stays the caller's, as every range of erx_pixels does,
@@ -453,211 +471,139 @@ own(alloc, Peer, {X0, Y0, X1, Y1}, #{depth := Depth}) ->
 
 extent(#{width := Width, height := Height}) -> {Width, Height}.
 
-%% A window's files as the ABI's windows_file lists them, each with the mode it is
-%% opened in: the display serves mouse and kbd read-only.
-files() -> [{File, open_mode(File)} || {File, _} <- ?ERX_WINDOWS_FILE_MEMBERS].
+%% A window's files as the ABI's windows_file lists them, each with the access it is
+%% opened with: the display serves mouse and kbd read-only.
+files() -> [{File, open_access(File)} || {File, _} <- ?ERX_WINDOWS_FILE_MEMBERS].
 
-open_mode(File) when File =:= mouse; File =:= kbd -> ?O_RDONLY;
-open_mode(_File) -> ?ERX_P9_O_RDWR.
+open_access(File) when File =:= mouse; File =:= kbd -> read;
+open_access(_File) -> rdwr.
 
-open_files(Tree, Dir, Fids) ->
-    Requests = lists:append([[{walk, Dir, maps:get(File, Fids), [atom_to_binary(File)]},
-                              {lopen, maps:get(File, Fids), Flags}] || {File, Flags} <- files()]),
-    Replies = exchange(Tree, Requests),
-    Walks = [walked(Reply, 1) || {Reply, {walk, _, _, _}} <- lists:zip(Replies, Requests)],
-    case [Error || {error, _} = Error <- Walks ++ Replies] of
-        [] -> ok;
-        [First | _] -> First
-    end.
-
-%% A walk that passed fewer names than it named made no fid: 9P's answer for a name
-%% that is not there.
-walked({ok, Qids}, Names) when length(Qids) =:= Names -> ok;
-walked({ok, _}, _) -> {error, enoent};
-walked({error, _} = Refused, _) -> Refused.
+%% The record access of a 9P2000.L access mode; none for mode 3, which names none.
+access(0) -> read;
+access(?ERX_P9_O_WRONLY) -> write;
+access(?ERX_P9_O_RDWR) -> rdwr;
+access(_) -> none.
 
 %% A window of no pixels on a side, as an unplaced window's wctl reads, has no buffer;
 %% the reader already refuses a side past 16,384.
 sized({ok, _} = Bytes) -> Bytes;
 sized({error, einval}) -> {error, eio}.
 
-clunk(Tree, Fids) ->
-    _ = exchange(Tree, [{clunk, Fid} || Fid <- Fids]),
+close(Tree, Opens) ->
+    _ = records(Tree, [{close, ?TAG, Open} || Open <- Opens]),
     ok.
-
-fid() ->
-    prim_file:erx_fid().
 
 %% Files ----------------------------------------------------------------------
 
 placed(Window) ->
     read_with(Window, wctl, ?ERX_WINDOWS_LINE_MAX, fun erx_win_core:wctl/1).
 
-read_with(#{tree := Tree, fids := Fids}, File, Count, Reader) ->
-    case one(Tree, {read, maps:get(File, Fids), 0, Count}) of
+read_with(#{tree := Tree, opens := Opens}, File, Count, Reader) ->
+    case one(Tree, {read, ?TAG, maps:get(File, Opens), 0, Count}) of
         {ok, Bytes} -> Reader(Bytes);
         {error, _} = Refused -> Refused
     end.
 
 %% One write of Data whole; a display that takes less than all of it answers outside the
 %% file's format.
-write(#{tree := Tree, fids := Fids}, File, Data) ->
+write(#{tree := Tree, opens := Opens}, File, Data) ->
     Size = byte_size(Data),
-    case one(Tree, {write, maps:get(File, Fids), 0, Data}) of
+    case one(Tree, {write, ?TAG, maps:get(File, Opens), 0, Data}) of
         {ok, Size, _} -> ok;
         {ok, _, _} -> {error, eio};
         {error, _} = Refused -> Refused
     end.
 
-one(Tree, Request) ->
-    [Reply] = exchange(Tree, [Request]),
-    Reply.
+one(Tree, Record) ->
+    [Answer] = records(Tree, [Record]),
+    Answer.
 
 
-%% The exchange with the display ------------------------------------------------
+%% The records to the display ---------------------------------------------------
 
-%% A reply at a request's alias: bare from a display of this domain, or in one envelope
-%% from a display of another, whatever its domain. Every take matches these two, and the
-%% display's end at the request's monitor.
--define(DOWN(Monitor), {'DOWN', Monitor, process, _, _}).
--define(BARE(Alias, Reply), {erx_9p, Alias, Reply}).
--define(ENVELOPED(Alias, Reply), {erx_origin, _, {erx_9p, Alias, Reply}}).
+%% Every record the window sends passes here or sent/2, the two halves of one exchange:
+%% records to the display's owner, every one sent before any reply is taken, and their
+%% answers in order (erx_file_remote's records, docs/design-file-requests.md,
+%% "Crossings"). The owner holds each record to the file protocol's grammar and refuses
+%% a malformed one einval.
+-spec records(tree(), [tuple()]) -> [term()].
+records(Tree, Records) ->
+    [taken(Sent) || Sent <- [sent(Tree, Record) || Record <- Records]].
 
-%% Every request the window sends passes here or send/2. A walk that names ".", ".." or
-%% an empty name sends nothing and answers einval: the window's name is the caller's,
-%% and only a resolver acts on those (design-files.md, Resolving a path). Nothing else
-%% of the protocol is checked here: the grant's funnel decodes every request against
-%% the grammar and refuses a malformed one einval (design-files.md, Erlang clients).
-%% One limit of the transport, not of the grammar, is: a request whose message passes
-%% the frame bound answers einval (posted/2). If one is refused, nothing is sent; else
-%% each request goes to an alias of its own, all at once, and the replies are answered
-%% in order.
--spec exchange({{pid(), pos_integer()}, binary(), rw}, [tuple()]) -> [term()].
-exchange({At, _, rw}, Requests) ->
-    case lists:any(fun dot_walk/1, Requests) of
-        false -> sent(At, Requests);
-        true -> [{error, einval} || _ <- Requests]
-    end.
-
-%% The send half of the exchange for one request, refused as exchange/2 refuses it: the
-%% request's id, whose answer reply/2 finds among the messages the caller receives.
--spec send({{pid(), pos_integer()}, binary(), rw}, tuple()) -> {ok, request()} | {error, einval}.
-send({{Owner, _No} = At, _, rw}, Request) ->
-    case dot_walk(Request) of
-        false ->
+%% A record to an owner of the caller's own domain goes bare, its tag a reference made
+%% here, under a monitor of the owner; one to an owner of another domain goes to the
+%% domain's sender, under a monitor of the sender, which tags it with an entry of its
+%% pools and answers it under a reference. eio when the domain runs no sender.
+-spec sent(tree(), tuple()) -> {ok, request()} | {error, eio}.
+sent({Owner, _, rw}, Record) ->
+    case erx_dist:owner(Owner) =:= erx_dist:owner(self()) of
+        true ->
+            Tag = make_ref(),
             Monitor = erlang:monitor(process, Owner),
-            case posted(At, [addressed(Monitor, Request)]) of
-                {ok, [Id]} ->
-                    {ok, Id};
-                {error, einval} ->
-                    erlang:demonitor(Monitor, [flush]),
-                    {error, einval}
-            end;
-        true ->
-            {error, einval}
-    end.
-
-%% Whether Request is a walk naming ".", ".." or an empty name. It never raises,
-%% whatever term a caller hands the exchange.
-dot_walk({walk, _, _, Names}) -> dot_names(Names);
-dot_walk(_) -> false.
-
-dot_names([Name | _]) when Name =:= <<>>; Name =:= <<".">>; Name =:= <<"..">> -> true;
-dot_names([_ | Names]) -> dot_names(Names);
-dot_names(_) -> false.
-
-%% Each reply is held to its request by the grammar; any other term is eio. Once the
-%% display's process has ended, a request whose reply has not arrived answers eio. The
-%% requests share one monitor of the display, so a remote display is monitored once for
-%% them.
-sent({Owner, _No} = At, Requests) ->
-    Monitor = erlang:monitor(process, Owner),
-    Answers = case posted(At, [addressed(Monitor, Request) || Request <- Requests]) of
-                  {ok, Ids} -> collect(Ids, live);
-                  {error, einval} -> [{error, einval} || _ <- Requests]
-              end,
-    erlang:demonitor(Monitor, [flush]),
-    Answers.
-
-%% Request at an alias of its own: its id, and the message the display receives.
-addressed(Monitor, Request) ->
-    Alias = erlang:alias(),
-    {#request_id{alias = Alias, request = Request, monitor = Monitor},
-     {erx_9p, Alias, self(), Request}}.
-
-%% Sends each addressed message, or none when one passes the frame bound, a limit of
-%% the transport rather than a check of the grammar. A display of another domain is
-%% reached through frames whose payload is the message in external term format, and
-%% the receiving domain drops a payload past its max_frame without a reply
-%% (design-domains.md, Payload size); every domain that serves or holds a files grant
-%% takes at least files_max_frame_min (property 16 of design-system.md), so a message
-%% within it, as the owner receives it, {GrantNo, Message}, and as external_size/1
-%% measures its encoding, passes any grant's max_frame;
-%% the receiver's other limits (max_message_heap, funnel_depth, the facet's
-%% max_request) are not checked here. A display of this domain, reached without a
-%% frame, has the same bound, so the answer does not depend on where it is served. A
-%% request past the bound answers einval here, before anything is sent, instead of
-%% leaving its caller waiting for a reply that never comes.
-posted({Owner, No}, Addressed) ->
-    case lists:any(fun({_, Message}) -> erlang:external_size({No, Message}) > ?ERX_FILES_MAX_FRAME_MIN end,
-                   Addressed) of
+            Tagged = setelement(2, Record, Tag),
+            Owner ! ?ERX_FILE_MSG_RECORD(self(), Tagged),
+            {ok, #request_id{route = {own, Owner, Tag}, monitor = Monitor, record = Tagged}};
         false ->
-            {ok, [begin erlang:send(Owner, {No, Message}), Id end || {Id, Message} <- Addressed]};
-        true ->
-            [erlang:unalias(Alias) || {#request_id{alias = Alias}, _} <- Addressed],
-            {error, einval}
+            case whereis(erx_file_sender) of
+                undefined ->
+                    {error, eio};
+                Sender ->
+                    %% erx_file_sender:send/2's message, sent to the pid monitored.
+                    Ref = make_ref(),
+                    Monitor = erlang:monitor(process, Sender),
+                    Sender ! ?ERX_FILE_MSG_SEND(self(), Ref, Owner, Record),
+                    {ok, #request_id{route = {sender, Sender, Ref}, monitor = Monitor, record = Record}}
+            end
     end.
 
-%% Liveness is live until the display's monitor fires, and gone after, when each request
-%% left answers with what arrived before the end.
-collect([], _) ->
-    [];
-collect([Id | Ids], live) ->
-    case arrived(Id) of
-        {reply, Reply} -> [settled(Id, Reply) | collect(Ids, live)];
-        down -> [ended(Id) | collect(Ids, gone)]
+%% Waits for what answers a record sent: its reply, or eio at its owner's or its
+%% sender's end.
+taken({ok, #request_id{route = {own, _, Tag}, monitor = Monitor} = Id}) ->
+    receive
+        ?ERX_FILE_MSG_REPLY(Tag, _) = Message -> answer(Message, Id);
+        ?DOWN(Monitor) = Message -> answer(Message, Id)
     end;
-collect([Id | Ids], gone) ->
-    [ended(Id) | collect(Ids, gone)].
-
-%% Waits for what answers Id: {reply, Reply} at its alias, or down at its display's end.
-%% Each alias stays active until its reply's shape arrives, so a message of another
-%% shape sent to it cannot end it before the reply; the alias ends when the reply is
-%% taken or the display is gone. A message of another shape at a live alias is not taken
-%% here and stays in the caller's mailbox (a security residual in TODO.md).
-arrived(#request_id{alias = Alias, monitor = Monitor}) ->
+taken({ok, #request_id{route = {sender, _, Ref}, monitor = Monitor} = Id}) ->
     receive
-        ?BARE(Alias, Reply) -> {reply, Reply};
-        ?ENVELOPED(Alias, Reply) -> {reply, Reply};
-        ?DOWN(Monitor) -> down
-    end.
+        ?ERX_FILE_MSG_ANSWER(Ref, _) = Message -> answer(Message, Id);
+        ?DOWN(Monitor) = Message -> answer(Message, Id)
+    end;
+taken({error, eio}) ->
+    {error, eio}.
 
-%% What a message the caller already received is to Id, as arrived/1 tells it, or
-%% no_reply when it is neither.
-classified(Message, #request_id{alias = Alias, monitor = Monitor}) ->
+answer(Message, Id) ->
+    {answer, Answer} = answered(Message, Id),
+    Answer.
+
+%% What a message the caller received is to Id: {answer, Answer} for its reply or its
+%% owner's or sender's end, else none. An owner of the own domain's reply is held to
+%% its record, as it was sent, by the grammar here: a count
+%% or bytes past what the record asked, or any shape not the record's, is eio. The
+%% sender has held a reply from another domain to its record already. The record is
+%% spent once answered.
+answered(Message, #request_id{route = {own, _, Tag}, monitor = Monitor, record = Record}) ->
     case Message of
-        ?BARE(Alias, Reply) -> {reply, Reply};
-        ?ENVELOPED(Alias, Reply) -> {reply, Reply};
-        ?DOWN(Monitor) -> down;
-        _ -> no_reply
+        ?ERX_FILE_MSG_REPLY(Tag, Reply) ->
+            erlang:demonitor(Monitor, [flush]),
+            {answer, checked(Record, Reply)};
+        ?DOWN(Monitor) ->
+            {answer, {error, eio}};
+        _ ->
+            none
+    end;
+answered(Message, #request_id{route = {sender, _, Ref}, monitor = Monitor}) ->
+    case Message of
+        ?ERX_FILE_MSG_ANSWER(Ref, Answer) ->
+            erlang:demonitor(Monitor, [flush]),
+            {answer, Answer};
+        ?DOWN(Monitor) ->
+            {answer, {error, eio}};
+        _ ->
+            none
     end.
 
-%% Id's reply, held to its request; the alias takes nothing more.
-settled(#request_id{alias = Alias, request = Request}, Reply) ->
-    erlang:unalias(Alias),
-    decoded(Request, Reply).
-
-%% Once Id's display has ended, the reply that arrived before its end, else eio.
-ended(#request_id{alias = Alias, request = Request}) ->
-    erlang:unalias(Alias),
-    receive
-        ?BARE(Alias, Reply) -> decoded(Request, Reply);
-        ?ENVELOPED(Alias, Reply) -> decoded(Request, Reply)
-    after 0 -> {error, eio}
-    end.
-
-decoded(Request, Reply) ->
-    case erx_9p_grammar:decode_reply(Request, Reply) of
+checked(Record, Reply) ->
+    case erx_file_grammar:decode_reply(Record, Reply) of
         {ok, Valid} -> Valid;
         {error, eio} -> {error, eio}
     end.
