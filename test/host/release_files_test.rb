@@ -139,7 +139,7 @@ class ReleaseFilesTest < Minitest::Test
   def test_the_system_release_ships_no_domain_only_application
     paths = entries.map { |entry| entry.fetch('path') }
     release = File.read(File.join(@scratch, 'release/boot/start/start.rel'))
-    only = %w[asn1 crypto public_key ssh ssl inets erx_blk erx_wifi_client erx_fat erx_f2fs erx_storage erx_media erx_memdraw erx_display erx_fb erx_usb erx_win erx_ui
+    only = %w[asn1 crypto public_key ssh ssl inets erx_blk erx_fat erx_f2fs erx_storage erx_media erx_memdraw erx_display erx_fb erx_usb erx_win erx_ui
               erx_desk erx_web erx_net erx_wifi erx_bt_client erx_web_line erx_tty_line erx_app erx_bt erx_bleuart erx_ntpd erx_pcie]
     assert_equal Erx::ReleaseFiles::APPLICATIONS - Erx::ReleaseFiles::SYSTEM_APPLICATIONS, only
     only.each do |application|
@@ -391,6 +391,19 @@ class ReleaseFilesTest < Minitest::Test
     release = boot_release_file('session')
     assert_includes release, "{erx_wifi_client,\"#{VERSION}\"}", 'the session script carries erx_wifi_elements'
     refute_match(/\{erx_wifi,/, release, 'the session script starts no WiFi stack')
+  end
+
+  # ifconfig is one command for every interface, and only its WiFi operands walk a BSS's
+  # elements, so the shell requires the WiFi client rather than having ifconfig declare
+  # it: the system release, which ships the shell, carries it too, and its ifconfig is
+  # refused for want of the `net` facet, not refused whole for a library a wired interface
+  # never calls.
+  def test_the_system_release_carries_the_wifi_client_with_the_shell
+    entries
+    release = File.read(File.join(@scratch, 'release/boot/start/start.rel'))
+    assert_includes release, "{erx_shell,\"#{VERSION}\"}", 'the system release ships the shell'
+    assert_includes release, "{erx_wifi_client,\"#{VERSION}\"}", 'the system release carries erx_wifi_elements'
+    refute_match(/\{erx_wifi,/, release, 'the system release starts no WiFi stack')
   end
 
   # newfs_msdos, a command of every session's shell, runs FAT's read core and the

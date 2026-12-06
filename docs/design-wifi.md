@@ -4106,9 +4106,11 @@ any machine.
   `erx_bt_client` is: its `erx_wifi_elements` is the one walker of
   information elements, which `erx_bwfm_bss` and `ifconfig` share
   ([Control and inspection](#control-and-inspection), "`ifconfig`").
-  `erx_wifi` depends on it, and every session release takes it with the
-  shell, which lists it as an optional application, so a session reads
-  elements without the WiFi stack.
+  `erx_wifi` depends on it, and the shell requires it, so every release
+  that ships the shell, the system release's included, takes it and
+  reads elements without the WiFi stack: `ifconfig` is one command for
+  every interface, never refused whole for a library only its WiFi
+  operands call.
 * `abi/inspection.txt`: the paths `svc wifi`, `svc wifi scan` and
   `svc wifi networks`, the service's `files ctl`, with each attribute's readers
   ([Control and inspection](#control-and-inspection)).

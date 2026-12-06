@@ -126,8 +126,6 @@ stack, `/proc` and the tree and writes the lines.
 %% parameters' too. They need no other facet declared: a session without the tree or
 %% the inspector is told so.
 -erx_needs([net]).
-%% erx_wifi_elements walks a BSS's elements.
--erx_needs_apps([erx_wifi_client]).
 
 -include("generated/erx_abi.hrl").
 
