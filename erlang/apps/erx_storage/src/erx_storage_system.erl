@@ -50,8 +50,8 @@ every grant of the tree ends, so it reaches no file.
 -export([mount/3]).
 -endif.
 
-%% The tree's name, which attach's Aname names, and the directory of the partition
-%% it roots at.
+%% The tree's name, which its mint provides it under, and the directory of the
+%% partition it roots at.
 -define(TREE, <<"system">>).
 -define(APPS, <<"apps">>).
 %% What the packer writes under apps/, and so what the tree serves.

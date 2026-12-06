@@ -829,7 +829,6 @@ a_large_directory_lists_and_empties_through_a_grant(Module, Volume, _Stop) ->
     unlink(pid(Grant)),
     Monitor = monitor(process, pid(Grant)),
     try
-        {ok, _} = p9(Grant, {attach, 1, ?ERX_P9_NOFID, <<"user">>, <<"data">>, 0}),
         Short = [integer_to_binary(Index) || Index <- lists:seq(1, ?LARGE_ENTRIES)],
         Long = [iolist_to_binary(io_lib:format("~255..0w", [Index])) || Index <- lists:seq(1, 400)],
         ok = filled_listed_emptied(Grant, <<"short">>, Short),
@@ -903,46 +902,46 @@ forward(Test) ->
 
 grantee(User) -> #{client => 5, principal => User}.
 
-%% Directory Name made under fid 1 and walked to fid 2, Names made in it, listed,
-%% removed, listed again and the directory removed, all through Grant.
+%% Directory Name made at the grant's root, Names made in it, listed, removed, listed
+%% again and the directory removed, all through Grant.
 filled_listed_emptied(Grant, Name, Names) ->
-    {ok, _} = p9(Grant, {mkdir, 1, Name, 8#755, 0}),
-    {ok, [_]} = p9(Grant, {walk, 1, 2, [Name]}),
+    ok = call(Grant, {mkdir, place(Grant, []), Name, 8#755}),
     [begin
-         {ok, []} = p9(Grant, {walk, 2, 3, []}),
-         {ok, _, _} = p9(Grant, {lcreate, 3, Entry, ?ERX_P9_O_RDWR, 8#644, 0}),
-         ok = p9(Grant, {clunk, 3})
+         {ok, Open} = call(Grant, {open, place(Grant, [Name, Entry]), rdwr, [create], 8#644}),
+         ok = call(Grant, {close, Open})
      end || Entry <- Names],
-    ?assertEqual(lists:sort(Names), grant_listed(Grant, 2, 4)),
-    [ok = p9(Grant, {unlinkat, 2, Entry, 0}) || Entry <- Names],
-    ?assertEqual([], grant_listed(Grant, 2, 4)),
-    ok = p9(Grant, {clunk, 2}),
-    ok = p9(Grant, {unlinkat, 1, Name, ?ERX_P9_AT_REMOVEDIR}).
+    ?assertEqual(lists:sort(Names), grant_listed(Grant, Name)),
+    [ok = call(Grant, {unlink, place(Grant, [Name]), Entry, false}) || Entry <- Names],
+    ?assertEqual([], grant_listed(Grant, Name)),
+    ok = call(Grant, {unlink, place(Grant, []), Name, true}).
 
-%% One 9P request to Grant and its reply, as erx_file_remote sends it: to a fresh alias.
-p9(Grant, Request) ->
-    Alias = alias([reply]),
-    to(Grant, {erx_9p, Alias, self(), Request}),
+%% Record's reply from Grant's owner, sent as a caller of the owner's own domain sends
+%% it: bare and tagged with a reference of its own (abi/protocols/file.txt).
+call({Owner, _No}, Record) ->
+    Tag = make_ref(),
+    Owner ! ?ERX_FILE_MSG_RECORD(self(), erlang:insert_element(2, Record, Tag)),
     receive
-        {erx_9p, Alias, Reply} -> Reply;
-        {'DOWN', _, process, _, Reason} -> erlang:error({grant_ended, Reason, Request})
+        ?ERX_FILE_MSG_REPLY(Tag, Reply) -> Reply;
+        {'DOWN', _, process, _, Reason} -> erlang:error({grant_ended, Reason, Record})
     after 10000 ->
-        erlang:error({no_reply, Request})
+        erlang:error({no_reply, Record})
     end.
 
-%% The names directory fid Dir lists through Grant, less `.` and `..`, sorted: a walk
-%% to Fid, opened, read a page of p9_io_max bytes at a time to the end, and clunked.
-grant_listed(Grant, Dir, Fid) ->
-    {ok, []} = p9(Grant, {walk, Dir, Fid, []}),
-    {ok, _, _} = p9(Grant, {lopen, Fid, ?ERX_P9_O_DIRECTORY}),
-    Entries = grant_pages(Grant, Fid, 0, []),
-    ok = p9(Grant, {clunk, Fid}),
+%% Where Names lead from Grant's root, as a record's place field names it.
+place({_Owner, No}, Names) -> {grant, No, Names}.
+
+%% The names directory Dir lists through Grant, less `.` and `..`, sorted: opened, read
+%% a page of p9_io_max bytes at a time to the end, and closed.
+grant_listed(Grant, Dir) ->
+    {ok, Open} = call(Grant, {open, place(Grant, [Dir]), read, [directory], 0}),
+    Entries = grant_pages(Grant, Open, 0, []),
+    ok = call(Grant, {close, Open}),
     lists:sort([Name || {_, _, _, Name} <- Entries, Name =/= <<".">>, Name =/= <<"..">>]).
 
-grant_pages(Grant, Fid, Offset, Seen) ->
-    case p9(Grant, {readdir, Fid, Offset, ?ERX_P9_IO_MAX}) of
+grant_pages(Grant, Open, Offset, Seen) ->
+    case call(Grant, {readdir, Open, Offset, ?ERX_P9_IO_MAX}) of
         {ok, []} -> lists:append(lists:reverse(Seen));
-        {ok, Page} -> grant_pages(Grant, Fid, element(2, lists:last(Page)), [Page | Seen])
+        {ok, Page} -> grant_pages(Grant, Open, element(2, lists:last(Page)), [Page | Seen])
     end.
 
 %% The grantee of an app's data grant: the app's name and its signer as its mint names
@@ -994,6 +993,3 @@ started({ok, Owner, Handle}) ->
 
 pid({Owner, _No}) -> Owner.
 
-%% A frame sent to a grant, as a client of the owner's own domain sends it.
-to({Owner, No}, Frame) ->
-    Owner ! {No, Frame}.
