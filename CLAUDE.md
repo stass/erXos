@@ -25,7 +25,8 @@ These shape every design and change; the rules below apply them.
    performance where it matters. Where Erlang does the job elegantly, use
    it, even if that means patching OTP.
 2. **We own OTP.** Modify OTP freely when it makes the system simpler, more
-   elegant or faster. Avoid gratuitous changes.
+   elegant or faster, its behavior included: a change to what OTP does
+   is a documented difference with a test. Avoid gratuitous changes.
 3. **Beauty and simplicity.** The system and its architecture must be
    simple and elegant. A small performance loss is acceptable when it buys
    a lot of simplicity.
@@ -235,7 +236,9 @@ These shape every design and change; the rules below apply them.
   build wrote. Old state that no longer parses is refused with a
   diagnostic, never misread. Spend no design or implementation time on
   transitions. Behaving like stock OTP, musl and POSIX, as the tests
-  require, is a different matter and stays a requirement.
+  require, is a different matter: it stays the default, and a departure
+  that pays for itself (principles 2 and 5) is a documented difference
+  with a test.
 
 ## Dependencies
 
@@ -493,7 +496,8 @@ scripts live in `~/erxos-scratch/tools/`.
   implementation, from a stopgap or tool that provided it for free, or from
   "matching" something is suspect: re-derive it from a real consumer or
   drop it. (Behaving like stock OTP, musl and POSIX where the tests require
-  it has its consumer: the programs that rely on it.) When a port or
+  it has its consumer: the programs that rely on it; a costly case is
+  still questioned.) When a port or
   rewrite makes a property expensive, ask first whether to keep the
   property, then how. Design, simplicity and external reviews ask of every
   costly mechanism: "what if we did not need this?"
