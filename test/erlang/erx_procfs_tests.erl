@@ -107,7 +107,7 @@ a_served_path_is_in_the_tree_where_configured_test() ->
                    {lists:member(<<"bt">>, names(erx_procfs_core:listing([], none, Lookup))),
                     erx_procfs_core:walk([], <<"bt">>, Lookup), erx_procfs_core:listing([bt], none, Lookup)}
            end,
-    Machine = fun(Configured) -> fun(_Scope) -> {ok, #{domains => [], configured => Configured, services => []}} end end,
+    Machine = fun(Configured) -> fun(_Scope) -> {ok, #{domains => [], configured => Configured, servers => #{}, services => []}} end end,
     ?assertMatch({false, {error, enoent}, [{<<"status">>, _}]}, Tree(Machine([<<"web">>]))),
     ?assertMatch({true, {ok, {dir, [bt]}}, _}, Tree(Machine([<<"bt">>]))),
     ?assertMatch({true, {ok, {dir, [bt]}}, _}, Tree(fun(_Scope) -> unavailable end)).
