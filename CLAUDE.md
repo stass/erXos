@@ -55,7 +55,9 @@ These shape every design and change; the rules below apply them.
    erXos keeps a POSIX behavior where it costs little and does not
    guarantee one that costs real speed or simplicity: such a behavior
    may be dropped, and a program then gets a clear error or a
-   documented difference, never a silent wrong answer.
+   documented difference, never a silent wrong answer. Every such
+   departure, from POSIX or from OTP (principle 2), states its trade-off
+   where it is documented: what it gains, what it breaks and for whom.
    Programs brought in from elsewhere come from FreeBSD or are
    BSD-licensed where possible.
 
