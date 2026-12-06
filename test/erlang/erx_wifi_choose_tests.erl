@@ -270,3 +270,16 @@ check_secret({candidate, Akm, _Pmf}, Ssid, {ok, Entries}, Marks, Context) when A
     end;
 check_secret(_Verdict, _Ssid, _Names, _Marks, _Context) ->
     ok.
+
+%% While the names are `unavailable`, the joined BSS keeps its verdict `joined` under its
+%% join's own secret ("Failure handling"), and every other protected BSS, of its SSID too,
+%% reads `keys_unavailable`; a `want` that no longer names the SSID still refuses it.
+the_joined_bss_stays_joined_while_the_names_are_unavailable_test() ->
+    Psk = {rsn, rsn([psk], {[ccmp], ccmp}, {false, false})},
+    Joined = bss(<<"home">>, <<1:48>>, -50, Psk, false),
+    Other = bss(<<"home">>, <<2:48>>, -40, Psk, false),
+    View = view([Joined, Other], #{names => unavailable, joined => #{bss => Joined, akm => psk, pmf => none}}),
+    #{verdicts := Verdicts, pick := none} = erx_wifi_choose:choose(View),
+    ?assertEqual([joined, {refused, keys_unavailable}], [Verdict || {_, Verdict} <- Verdicts]),
+    #{verdicts := [{_, Narrowed} | _]} = erx_wifi_choose:choose(View#{want := {only, <<"cafe">>}}),
+    ?assertNotEqual(joined, Narrowed).

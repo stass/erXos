@@ -165,6 +165,27 @@ a_configured_network_joins_with_its_key_from_the_holder_test_() ->
         end
     end}.
 
+%% A holder that does not answer within its 2 s deadline gives the station's names
+%% `timeout`, which `ctl names` answers `etimedout`, apart from one that is not running,
+%% `unavailable`; a join's request reads either as `unavailable` ("Concurrency and
+%% ordering").
+the_holder_deadline_is_a_timeout_not_unavailable_test_() ->
+    {timeout, 20, fun() ->
+        Request = erx_wifi_keys:ptk(<<"net">>, psk, ?AA, ?SPA, <<1:256>>, <<2:256>>),
+        ?assertEqual(unavailable, erx_wifi_keys:names()),
+        ?assertEqual({error, unavailable}, erx_wifi_keys:ask(Request)),
+        Silent = spawn(fun() -> receive stop -> ok end end),
+        true = register(erx_wifi_keys_dev, Silent),
+        try
+            ?assertEqual(timeout, erx_wifi_keys:names()),
+            ?assertEqual({error, unavailable}, erx_wifi_keys:ask(Request))
+        after
+            Watch = monitor(process, Silent),
+            Silent ! stop,
+            receive {'DOWN', Watch, process, Silent, _} -> ok end
+        end
+    end}.
+
 %% A new directory under the working directory holding the development holder's `keys`
 %% file with Ssid's PMK, as the holder's own `set` writes it; the directory and the path.
 keys_file(Ssid, Pmk) ->

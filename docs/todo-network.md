@@ -949,28 +949,17 @@ handing call's socket process exit and its connection's, is not yet looked for. 
     yet, so `wlankey` does not exist and the `keys` file is made off the board;
   - `erx_wifi_keys_dev:admin/1` waits the station's 2 s for `set` and `forget`, whose write
     syncs the file and its directory; on a slow card `wlankey` reads `unavailable` for a
-    change the holder then makes. Give the administrator's entry a deadline of its own, or
-    have `wlankey` read `names` after an `unavailable`;
-  - `erx_wifi_keys` declares its own request, answer and PTK types and makes untagged
-    requests without `names` or `mark`, while `erx_wpa_holder` declares the holder's
-    protocol: one should name the other's types, now that the station calls the holder
-    (`erx_wifi_keys:ask/1` is specced with its own answer type but returns the holder's);
-  - a `recheck` of an open protected link whose names read `unavailable` leaves the link
-    (`erx_wifi_sta` recheck/2, `erx_wifi_choose` refuses `keys_unavailable`), though
-    "Failure modes" keeps a port already open until its next rekey; keep the link on that
-    verdict, with a join test of an open PSK link and `unavailable` names;
-  - `erx_wifi_keys_dev:call/1` answers `unavailable` for a holder past its 2 s deadline too,
-    so `erx_wifi_keys:names/0` never gives the station `timeout` and `ctl names` answers
-    `eagain` where the design says `etimedout`; tell the deadline's exit apart;
-  - a names entry with an SAE secret is chosen as SAE on a transition-mode access point and
-    fails at `sae_commit`, which the development holder refuses `badarg`, so a PSK join that
-    would work is never tried; until the SAE half below lands, `names` should report
-    `sae => false` (reached only by a `keys` file that carries PT);
+    change the holder then makes (admin/1 answers `timeout` at the deadline, which the
+    `wpa_admin` facet's server reports to `wlankey` as `unavailable`). Give the
+    administrator's entry a deadline of its own, or have `wlankey` read `names` after an
+    `unavailable` or `timeout`;
   - SAE's secret half is not built: the key holder's SAE operations (`sae_commit`,
     `sae_key`, SAE's `ptk` from its exchange, and `set` with the two hashed values, from
     which `erx_wpa_arith` makes PT; `erx_wpa_holder` takes only a PMK in `set`, answers
     `no_pmk` to every SAE `ptk` and refuses `sae_commit` and `sae_key` as `badarg`, though
-    the `keys` file and `names` carry PT and its identifier) and `wlankey`'s hashed
+    the `keys` file carries PT and its identifier; until this half answers, `names` lists
+    no SAE secret, so the choice never picks SAE, and lists it again with it) and
+    `wlankey`'s hashed
     values (`erx_wpa_secret`). `crypto`'s `sae_pt/3`, `sae_commit/5`
     and `sae_key/5` ("OTP's `crypto`: SAE's arithmetic"), which the holder calls, are built
     (`test/host/crypto_sae_test.rb`, `crypto_sae_nif_test.rb`, fuzz target `crypto_sae`),

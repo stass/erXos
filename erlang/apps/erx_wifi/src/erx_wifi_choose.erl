@@ -109,7 +109,7 @@ pick(Assessed) ->
 
 %% A BSS's verdict and its network's priority.
 assess(#{bssid := Bssid, ssid := Ssid} = Bss, #{chip := Chip} = View) ->
-    case network(Ssid, View) of
+    case network(Ssid, standing(Bssid, View)) of
         {wanted, #{priority := Priority} = Block, Keys} ->
             case admit(Block, Keys, Bss, Chip) of
                 {ok, Akm, Pmf} -> {Bss, postponed({Akm, Pmf}, Bssid, Ssid, View), Priority};
@@ -235,6 +235,18 @@ keep({Reason, Passes}, Akms) ->
 
 own_secret(sae, #{sae := Sae}) -> Sae;
 own_secret(_Psk, #{psk := Psk}) -> Psk.
+
+%% The view for one BSS. While the names are `unavailable`, the joined BSS's own secret,
+%% the one its join's AKM uses (own_secret/2's pairing), stands for its SSID's entry, so a
+%% holder that is briefly unavailable never refuses the join it already made ("Failure
+%% handling": a port already open stays until its next rekey asks the holder for a PTK);
+%% every other rule of the view still decides it, and every other BSS is refused
+%% `keys_unavailable`.
+standing(Bssid, #{names := unavailable,
+                  joined := #{bss := #{bssid := Bssid, ssid := Ssid}, akm := Akm}} = View) when Akm =/= none ->
+    View#{names := {ok, #{Ssid => #{psk => Akm =/= sae, sae => Akm =:= sae, mark => none}}}};
+standing(_Bssid, View) ->
+    View.
 
 %% PMF from the block's `ieee80211w`, the BSS's MFPC and MFPR, and whether the
 %% firmware answers `mfp`: the design's table, row by row. A refusal by the BSS's

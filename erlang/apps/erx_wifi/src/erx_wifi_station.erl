@@ -54,7 +54,7 @@ each answering at once: by default erx_wifi_keys's names/0 and ask/1, the holder
 """.
 -spec start_link(#{chip => pid() | atom(), conf => fun(() -> erx_wifi_sta:read()),
                    names => fun(() -> erx_wifi_sta:names()),
-                   keys => fun((erx_wifi_keys:request()) -> erx_wifi_keys:answer())}) -> {ok, pid()}.
+                   keys => fun((erx_wpa_holder:key_operation()) -> erx_wpa_holder:answer())}) -> {ok, pid()}.
 start_link(Options) ->
     gen_server:start_link({local, ?MODULE}, ?MODULE, Options, []).
 

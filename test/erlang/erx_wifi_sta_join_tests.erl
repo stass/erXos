@@ -277,6 +277,27 @@ a_join_the_view_no_longer_admits_is_left_test() ->
     ?assertEqual(open, view(Kept, join)),
     ?assertEqual([], [Port || {chip, {port, _, _}} = Port <- Scanning]).
 
+%% A protected join outlives names the key holder cannot give ("Failure handling": a port
+%% already open stays until its next rekey asks for a PTK): a choice that reads the names
+%% `unavailable` leaves no join, while names that no longer list its secret leave it.
+a_protected_join_outlives_names_the_holder_cannot_give_test() ->
+    Psk = (bss(1, -50))#{capability := 16#11,
+                         security := {rsn, #{akms => [psk], pairwise => [ccmp], group => ccmp,
+                                             mfpc => false, mfpr => false}}},
+    Listed = {ok, #{?HOME => #{psk => true, sae => false, identifier => none, mark => none}}},
+    {Up, Scan} = up(<<"country=DE\nnetwork={\n\tssid=\"home\"\n\tkey_mgmt=WPA-PSK\n}\n">>),
+    {Joining, Actions} = scanned(Up, Scan, [Psk], 0, Listed),
+    [Join] = [Ref || {chip, {connect, Ref, #{bssid := <<1:48>>}, psk, _, _}} <- Actions],
+    Own = erx_wifi_elements:station_rsn(psk, none),
+    {Joined, _} = step(Joining, {connect_confirm, Join, {ok, #{rsn => Own, rsnxe => none}}}, 0),
+    ?assertNotEqual(idle, view(Joined, join)),
+    {Kept, Rechecked} = step(Joined, {names, {choose, [Psk]}, unavailable}, 100),
+    ?assertEqual([], [Leave || {chip, {disconnect, _, _}} = Leave <- Rechecked]),
+    ?assertNotEqual(idle, view(Kept, join)),
+    {Left, Forgotten} = step(Joined, {names, {choose, [Psk]}, {ok, #{}}}, 100),
+    ?assertMatch([{chip, {disconnect, Join, auth_leave}}], [Leave || {chip, {disconnect, _, _}} = Leave <- Forgotten]),
+    ?assertEqual(idle, view(Left, join)).
+
 names_answers_eagain_etimedout_or_ok_test() ->
     {Up, Scan} = up(?CONF),
     {Idle, _} = scanned(Up, Scan, [], 0),

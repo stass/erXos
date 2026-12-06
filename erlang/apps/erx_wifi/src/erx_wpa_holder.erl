@@ -27,14 +27,15 @@ change takes effect, as the file has it, and is answered `eio`, its outcome unkn
 with its marks still `pending`, so no later write puts back what it replaced.
 
 What leaves is what the protocol gives: `ptk` answers the PTK's keys and `names` each
-entry's SSID, which secrets it has, its identifier and its mark, never a key. Nothing
+entry's SSID, which secrets it can use, its identifier and its mark, never a key. Nothing
 here logs, and no error term carries a request or an entry: a refusal is an atom.
 """.
 
 -include("generated/erx_abi.hrl").
 
 -export([loaded/1, unavailable/0, request/2, published/2, encode/1]).
--export_type([state/0, pending/0, request/0, answer/0, step/0, name/0, refusal/0]).
+-export_type([state/0, pending/0, request/0, key_operation/0, admin_operation/0, answer/0, step/0, name/0,
+              refusal/0]).
 
 -type ssid() :: binary().
 -type pmk() :: <<_:256>>.
@@ -48,17 +49,27 @@ here logs, and no error term carries a request or an entry: a refusal is an atom
                        refused := {answer(), state()}}.
 
 -type akm() :: erx_abi_enums:ieee80211_akm().
--type request() :: {wpa_key, names}
-                 | {wpa_key, {mark, ssid()}}
-                 | {wpa_key, {ptk, #{ssid := ssid(), akm := akm(), aa := <<_:48>>, spa := <<_:48>>,
-                                     anonce := <<_:256>>, snonce := <<_:256>>}}}
-                 | {wpa_admin, {set, #{ssid := ssid(), pmk := pmk()}}}
-                 | {wpa_admin, {forget, ssid()}}.
+%% The facets' protocol, declared here alone: the station's operations, `wpa_key`'s five,
+%% and the administrator's, `wpa_admin`'s.
+-type key_operation() :: names
+                       | {mark, ssid()}
+                       | {sae_commit, #{ssid := ssid(), spa := <<_:48>>, aa := <<_:48>>}}
+                       | {sae_key, #{ssid := ssid(), scalar := <<_:256>>, element := <<_:512>>,
+                                     rejected := binary()}}
+                       | {ptk, #{ssid := ssid(), akm := akm(), aa := <<_:48>>, spa := <<_:48>>,
+                                 anonce := <<_:256>>, snonce := <<_:256>>}}.
+-type admin_operation() :: {set, #{ssid := ssid(), pmk := pmk()}} | {forget, ssid()}.
+-type request() :: {wpa_key, key_operation()} | {wpa_admin, admin_operation()}.
 %% An entry as `names` shows it: never a key.
 -type name() :: #{ssid := ssid(), psk := boolean(), sae := boolean(), identifier := none | binary(),
                   mark := mark()}.
--type answer() :: ok | {ok, [name()]} | {ok, erx_wpa_kdf:ptk()}
-                | {error, unavailable | full | no_entry | no_secret | sae_only | no_pmk | badarg | eio}.
+%% Every operation may answer `unavailable`. `sae_commit` answers the station's scalar
+%% and element, `sae_key` the exchange's KCK and `ptk` the PTK's three keys, each else
+%% why there is none ("Credentials"). This core holds no SAE exchange and refuses
+%% `sae_commit` and `sae_key` as `badarg` (docs/todo-network.md, SAE's secret half).
+-type answer() :: ok | {ok, [name()]} | {ok, erx_wpa_kdf:ptk()} | {ok, <<_:256>>, <<_:512>>} | {ok, <<_:256>>}
+                | {error, unavailable | full | no_entry | no_secret | sae_only | no_pmk | no_commit
+                          | bad_element | badarg | eio}.
 -type step() :: {reply, answer(), state()} | {publish, binary(), pending()}.
 %% Why a `keys` file did not decode: the rule it broke.
 -type refusal() :: short | magic | too_many | length | ssid | identifier | no_secret | duplicate
@@ -268,12 +279,11 @@ ptk(Ssid, Akm, Aa, Spa, ANonce, SNonce, #{entries := Entries}) ->
         #{} -> {error, no_secret}
     end.
 
+%% The names list the secrets the holder can use. It holds no SAE exchange and refuses
+%% `sae_commit` (docs/todo-network.md, SAE's secret half), so an entry's SAE secret,
+%% which the file keeps, is not listed: the choice takes PSK where the entry has a PMK
+%% and the BSS offers it, and never picks an SAE join the holder would refuse.
 names(#{entries := Entries}) ->
     %% erx-seed: wpa-holder-names-carry-pmk
-    [#{ssid => Ssid, psk => Pmk =/= none, sae => Sae =/= none,
-       identifier => case Sae of
-                         #{identifier := Id} -> Id;
-                         none -> none
-                     end,
-       mark => Mark}
-     || {Ssid, #{pmk := Pmk, sae := Sae, mark := Mark}} <- lists:sort(maps:to_list(Entries))].
+    [#{ssid => Ssid, psk => Pmk =/= none, sae => false, identifier => none, mark => Mark}
+     || {Ssid, #{pmk := Pmk, mark := Mark}} <- lists:sort(maps:to_list(Entries))].

@@ -159,11 +159,15 @@ a_file_of_16_entries_round_trips_test() ->
     ?assertEqual(answer(ptk(7, psk), State), answer(ptk(7, psk), Read)),
     ?assertEqual(Bytes, erx_wpa_holder:encode(Read)).
 
+%% The file keeps SAE secrets and their marks, but the names list no SAE secret while
+%% the holder answers no SAE operation, so the choice never picks SAE for a join the
+%% holder would refuse at `sae_commit` (docs/todo-network.md, SAE's secret half).
 a_file_keeps_sae_secrets_and_their_marks_test() ->
-    {ok, Read} = erx_wpa_holder:loaded(<<(header(2))/binary, (sae_entry(<<"a">>, <<>>))/binary,
-                                         (sae_entry(<<"b">>, <<"id">>))/binary>>),
-    ?assertEqual([#{ssid => <<"a">>, psk => false, sae => true, identifier => none, mark => kept},
-                  #{ssid => <<"b">>, psk => false, sae => true, identifier => <<"id">>, mark => kept}],
+    Bytes = <<(header(2))/binary, (sae_entry(<<"a">>, <<>>))/binary, (sae_entry(<<"b">>, <<"id">>))/binary>>,
+    {ok, Read} = erx_wpa_holder:loaded(Bytes),
+    ?assertEqual(Bytes, erx_wpa_holder:encode(Read)),
+    ?assertEqual([#{ssid => <<"a">>, psk => false, sae => false, identifier => none, mark => kept},
+                  #{ssid => <<"b">>, psk => false, sae => false, identifier => none, mark => kept}],
                  names(Read)),
     ?assertEqual({error, sae_only}, answer({wpa_key, {ptk, #{ssid => <<"a">>, akm => psk, aa => ?AA, spa => ?SPA,
                                                              anonce => ?ANONCE, snonce => ?SNONCE}}}, Read)).

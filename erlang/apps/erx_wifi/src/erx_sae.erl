@@ -61,9 +61,9 @@ keeps the exchange and counts the drop as any refused event.
                    phase := phase(), ends := integer() | none, next := integer() | none,
                    resent := 0..?RESENDS, own := commit() | none, peer := commit() | none,
                    token := binary() | none, kck := <<_:256>> | none, send_confirm := 0..65535}.
--type event() :: start | {auth_frame, binary()} | {auth_tx, ok | failed} | {key, erx_wifi_keys:answer()}
+-type event() :: start | {auth_frame, binary()} | {auth_tx, ok | failed} | {key, erx_wpa_holder:answer()}
                | deadline.
--type action() :: {auth_frame, binary()} | {keys, erx_wifi_keys:request()} | {deadline, integer()}
+-type action() :: {auth_frame, binary()} | {keys, erx_wpa_holder:key_operation()} | {deadline, integer()}
                 | {drop, atom()} | {stop, accepted | {failed, secret | bss}}.
 
 -doc """

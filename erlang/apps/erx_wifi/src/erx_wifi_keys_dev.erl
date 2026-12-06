@@ -49,10 +49,10 @@ start_link(Path) ->
 
 -doc """
 The holder's answer to an operation of the station's facet, `wpa_key`, within the
-holder call's deadline; `unavailable` when it does not answer in time or is not
-running.
+holder call's deadline: `timeout` when it does not answer in time, and `unavailable`
+when it is not running.
 """.
--spec request(term()) -> erx_wpa_holder:answer().
+-spec request(erx_wpa_holder:key_operation()) -> erx_wpa_holder:answer() | timeout.
 request(Operation) ->
     call({wpa_key, Operation}).
 
@@ -60,15 +60,17 @@ request(Operation) ->
 The holder's answer to an operation of the administrator's facet, `wpa_admin`, as
 request/1 answers.
 """.
--spec admin(term()) -> erx_wpa_holder:answer().
+-spec admin(erx_wpa_holder:admin_operation()) -> erx_wpa_holder:answer() | timeout.
 admin(Operation) ->
     call({wpa_admin, Operation}).
 
-%% The call's exit, whose reason carries the request, is dropped unread.
+%% The call's exit, whose reason carries the request, is dropped unread but for its
+%% kind: the deadline's, `timeout`, or the holder's absence, `unavailable`.
 call(Request) ->
     try
         gen_server:call(?MODULE, Request, ?CALL_MS)
     catch
+        exit:{timeout, _} -> timeout;
         exit:_ -> {error, unavailable}
     end.
 

@@ -57,7 +57,7 @@ group key handshake", in their order.
 -type event() :: {join, reference(), request()} | leave | erx_wifi_mlme:join_indication()
                | {key, reference(), term()} | {deadline, reference()}.
 -type install() :: erx_wifi_mlme:install().
--type action() :: {chip, erx_wifi_mlme:request()} | {keys, reference(), erx_wifi_keys:request()}
+-type action() :: {chip, erx_wifi_mlme:request()} | {keys, reference(), erx_wpa_holder:key_operation()}
                 | {ended, erx_wifi_memory:class(), term()}.
 %% `idle` carries only its counts. A join adds the association's fields: the BSS and
 %% the join's AKM and PMF, the station's elements (`own`), the scan's for the BSS

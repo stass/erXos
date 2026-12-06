@@ -130,7 +130,7 @@ writer, a timer's deadline, the configuration file read at the station's start o
 -type event() :: erx_wifi_mlme:indication() | {chip, erx_bwfm_talk:description()}
                | {radio, {down, no_firmware}} | {ctl, from(), command()} | {deadline, deadline()}
                | {conf, start | from(), read()} | {names, names_for(), names()}
-               | {key, reference(), erx_wifi_keys:answer()}.
+               | {key, reference(), erx_wpa_holder:answer()}.
 -doc """
 A deadline the process keeps a timer for, one timer each: the next scan's, the chip's
 description's, and the join machine's.
@@ -139,7 +139,7 @@ description's, and the join machine's.
 -doc "What a step asks of the process.".
 -type action() :: {chip, erx_wifi_mlme:request()} | {reply, from(), answer()}
                 | {timer, deadline(), non_neg_integer()} | {read_conf, from()} | {names, names_for()}
-                | {keys, reference(), erx_wifi_keys:request()}
+                | {keys, reference(), erx_wpa_holder:key_operation()}
                 | {log, {start_refused, integer()} | {conf_refused, conf_refusal()}}.
 -doc "The step's inputs from the process: the time in milliseconds, a fresh reference, and for an EAPOL frame 32 random bytes.".
 -type ctx() :: #{now := integer(), ref := reference(), random => <<_:256>>}.
@@ -474,10 +474,10 @@ leave(#{join := Join} = State, Ctx) ->
 recheck(#{joined := none} = State, _Ctx) ->
     {State, []};
 recheck(#{joined := #{bss := Bss} = Joined} = State, #{now := Now} = Ctx) ->
-    case erx_wifi_choose:choose((choice_view(State, [Bss], Now))#{joined := Joined}) of
-        #{verdicts := [{_, joined}]} -> {State, []};
-        #{verdicts := [_NotAdmitted]} -> leave(State, Ctx)
-    end.
+case erx_wifi_choose:choose((choice_view(State, [Bss], Now))#{joined := Joined}) of
+    #{verdicts := [{_, joined}]} -> {State, []};
+    #{verdicts := [_NotAdmitted]} -> leave(State, Ctx)
+end.
 
 %% One event of the join machine: its actions the station's, its deadline the timer
 %% `join` when it moves, and its end the lifecycle's.
