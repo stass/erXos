@@ -1026,7 +1026,21 @@ thread, no `siglongjmp` leaves the call and an `exec` waits for it
 ([design-programs.md](design-programs.md#invariants), P6, P7 and P12).
 A signal whose action ends the program ends it at once; a caught one
 waits for the reply, so a file record is no more interruptible than a
-Linux read of a regular file. The wait sleeps on the thread's wake
+Linux read of a regular file, with one exception, FreeBSD's: a caught
+signal ends a lock's wait with `EINTR`, as FreeBSD's `fcntl` ends an
+`F_SETLKW` (`lib/libsys/fcntl.2`; `sys/kern/kern_lockf.c` sleeps with
+`PCATCH`), so a program can time a lock out with `alarm`. At a caught
+signal for a thread whose record is a lock on a wait entry, the
+program's event executor, which takes the signal, sends the core
+through the gate a `cancel` naming that request slot; the cancel takes
+no slot of its own and the step answers it in the gate's reply. The
+core sends it on to the lock's owner, as it does at a caller's end. The lock table
+answers it at once with `EINTR`, since a waiting lock has begun
+nothing, and that answer, a reply like any other, frees the wait entry
+and reaches the slot's cell. The thread's wait stays closed until that
+reply, so no wait is abandoned (P12), and the handler runs as the call
+returns `EINTR`. A signal that comes after the grant finds the lock
+already answered, and the call returns the grant. The wait sleeps on the thread's wake
 word with the value it read before checking its slot (P6), so a reply
 that arrived before the gate's `wait` reached the thread is taken at
 its first check.
@@ -1580,7 +1594,7 @@ gains, what it breaks and for whom.
 | A process's record locks on a file end at every close of a descriptor of it | one mark for each process, and one record for the close of a descriptor that leaves its open other references, about 2.5 us on the board, an estimate | SQLite's default locking, `lockf`, mail spools; locks owned by the open, as `flock` gives, would need neither | kept: the cost is one record |
 | A read records `atime` | a change at the owner for every read, so no read could be answered from memory alone | mail readers that compare `atime` with `mtime`; `tmpwatch`-style cleaners | given up, as no tree records it today: every read is answered from memory with nothing to write; such programs see `atime` set only at a file's making and at a `setattr`, as under `noatime` ([What a server keeps](#what-a-server-keeps)) |
 | A store through a shared mapping, or a later write through a descriptor, and a `read` or a shared mapping of the same file see one file | the mapper, the session's table of open files, a change of owner for every record on a mapped file, a copy of each mapped page, and the write-back of stored pages | LMDB, SQLite with `mmap_size` set, Berkeley DB's regions, and any program that maps a file shared to read it; nothing in the tree | given up: `MAP_SHARED` of a file that can change answers `ENODEV`, whatever its protection. It gains the mapper, its table, the routing of a mapped file's records, the copies and the write-back, which Fiasco cannot support anyway, and breaks every program that maps such a file shared; a file that cannot change still maps shared ([Mapped files](#mapped-files)) |
-| A file call can be interrupted by a signal | an open wait for a record, and a cancelled request to account for | nothing for a regular file's reads and writes, where POSIX's systems do not interrupt either; a blocking lock, which FreeBSD's `fcntl` ends with `EINTR` at a caught signal (`lib/libsys/fcntl.2`; `sys/kern/kern_lockf.c` sleeps with `PCATCH`), so a program can time a lock out with `alarm`; a terminal's and a pipe's waits are open and are not file records ([design-programs.md](design-programs.md#signals-in-liberx)) | given up for a file record: no record to cancel and no partial result; a program that expects `EINTR` from a regular file's `read` never gets it, and one that times a blocking lock out with `alarm` waits for the lock ([Open decisions](#open-decisions)) |
+| A file call can be interrupted by a signal | an open wait for a record, and a cancelled request to account for | nothing for a regular file's reads and writes, where POSIX's systems do not interrupt either; a blocking lock, which FreeBSD's `fcntl` ends with `EINTR` at a caught signal (`lib/libsys/fcntl.2`; `sys/kern/kern_lockf.c` sleeps with `PCATCH`), so a program can time a lock out with `alarm`; a terminal's and a pipe's waits are open and are not file records ([design-programs.md](design-programs.md#signals-in-liberx)) | kept for a blocking lock, as FreeBSD does: a caught signal cancels the lock's wait, which has begun nothing, and the call answers `EINTR` ([Waiting](#waiting)); given up for every other file record: no record to cancel and no partial result, so a program that expects `EINTR` from a regular file's `read` never gets it |
 | A blocking lock waits however many other locks wait | a wait entry for each waiting lock, at the client and at the owner, beside the work entries ([Admission](#admission)) | many processes queued on one lock file, as parallel jobs that serialize on it are | kept up to `file_records` (16) waiting locks of one domain at another; past them a blocking lock that must wait answers `ENOLCK`, FreeBSD's error for a lock request past a system's limit, where FreeBSD would let it wait; a lock that need not wait is granted as usual |
 
 ## The path of each call
@@ -2042,6 +2056,7 @@ fail on.
 | A stopped reader stops no owner (host, two client domains at one owner over stand-in connections, the first of which refuses every send) | the second client's 100 `stat`s are answered while the first holds 16 answered records; once the first connection takes sends, its 16 replies arrive once each, in order, and the owner holds no row | the owner's plain send: the owner suspends and the second client's `stat` never returns |
 | An owner serves a record in one message (host, F2FS's volume as the owner) | a `stat` of a three-name path sends the volume one message and makes no open; a walk that stops at a link runs nothing | the operation run after a walk that stopped: the wrong file's attributes |
 | The data share (host, F2FS's volume over a stand-in device) | a block read twice reaches the device once; a write over it is read back from the cache as written; a stream of data past the data share evicts no metadata | data admitted to the metadata share: a walk after the stream reads its directory again |
+| A signal ends a lock's wait (programs suite; and host, over a stand-in lock table) | a program waits with `F_SETLKW` on a lock another holds, with a handler for `SIGALRM` and an `alarm` set: the call answers `EINTR`, the handler runs, and the domain's wait entry is free afterwards, so 16 further programs' `F_SETLKW` each wait on a wait entry and none answers `ENOLCK`; a signal that comes after the grant leaves the call answering the grant | no `cancel` sent at the signal: the call has no answer at the test's deadline; or the wait entry kept after the `EINTR`: the sixteenth further lock answers `ENOLCK` |
 | Locks end at a close (programs suite; and host, exhaustive over a `lock`, its grant and a `close` by another thread) | closing any descriptor of a locked file releases the program's locks, a `dup`'s close included, in every order | the mark set when the lock is granted: one order leaves the lock held |
 | Locks across `exec` (programs suite) | a program locks, execs with the descriptor kept, and a close in the new image releases the lock | the mark left with the old image's entry |
 | The image is the gate's (native suite) | a program cannot read another image's open, whatever number it sends | the image taken from a field of the record |
@@ -2281,19 +2296,7 @@ device's write is most of a write.
 
 ## Open decisions
 
-**A blocking lock and signals.** FreeBSD ends an `F_SETLKW` that a
-caught signal interrupts with `EINTR` (`lib/libsys/fcntl.2`;
-`sys/kern/kern_lockf.c` sleeps with `PCATCH`), and a program that
-times a lock out with `alarm` relies on it. Here a lock's wait is a
-closed wait, as every file record's is ([Waiting](#waiting)), so a
-caught signal's handler runs only after the grant. A wait entry makes
-the other choice cheap: at a caught signal `liberx` asks the core to
-send the waiting lock's owner the `cancel` it already sends at a
-caller's end, the lock table answers it at once, since a waiting lock
-has begun nothing, and the call returns `EINTR` with the reply, so no
-wait is abandoned and no record is added. Recommendation: make a
-waiting lock interruptible that way, and keep every other file record's
-wait closed.
+None.
 
 ## What changes in the owning documents
 
