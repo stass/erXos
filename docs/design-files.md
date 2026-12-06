@@ -2857,7 +2857,16 @@ other client's request can come between its parts:
      requests](#pipelined-requests)), and takes its next frame. The
      alias is the request's only name at the keeper. When `Keeper` is
      not a process of the server's own runtime, or is the grant itself,
-     the grant answers the request `eio`.
+     the grant answers the request `eio`. A read or a write that a
+     process of the tree answers from its own work on a medium, every
+     wait of which has a deadline, as a medium's volume and raw
+     processes do ([design-drives.md](design-drives.md#raw-sectors)),
+     the callback answers `{work, Keeper, Request}`: the same request
+     to the same kind of keeper, which every rule below treats as a
+     wait. Only admission between domains tells the two apart: a
+     `wait` waits for an event no deadline bounds and travels on a
+     wait entry, and a `work` stays on the work entry it came on
+     ([design-file-requests.md](design-file-requests.md#admission)).
   2. **The keeper answers once, through its set.** A keeper keeps the
      requests it holds in an `erx_fs_waits` set, which the `erx`
      application provides, and answers one only with
@@ -2931,10 +2940,13 @@ other client's request can come between its parts:
      a request whose answer is still to come: the grant answers it after
      the clunk's answer, and it neither stops the fid's settling nor
      runs `clunk` again.
-     On file records a close does not wait for them: the owner flushes
-     the keeper of each record it holds on the open, answers the record
-     `eio`, for a begun one as rule 6 does, and only then answers the
-     close ([design-file-requests.md](design-file-requests.md#trees)).
+     On file records an owner ends an open the same way, at its close
+     and at every other end of it: it flushes the keeper of each record
+     held on the open, sends each record its keeper's answer, and only
+     then clunks the open's handle and answers a close
+     ([design-file-requests.md](design-file-requests.md#trees)). So a
+     record is answered `eio` only at a failure, as rule 6 says, never
+     for its open's end.
   6. **The keeper's end answers its requests `eio`**: the grant's monitor
      fires for each request the keeper held, as a window that has ended
      answers `EIO` ([design-display.md](design-display.md#the-window-tree));

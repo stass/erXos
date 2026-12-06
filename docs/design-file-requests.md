@@ -614,10 +614,10 @@ also creates, `close`, `read` and `write` at an offset, `getattr` and
 `rename`, `link`, `symlink`, `readlink`, `statfs`, `fsync`, the
 extended attributes, `lock` and `getlock`; the two records from an
 open with no access that 9P2000.L's fids need; and `cancel`, which
-acts on a record that waits for another party, a lock that waits for
-its holder or a read or a write a tree's keeper holds, and on nothing
-else. From another domain such a record always travels on a wait
-entry ([Admission](#admission)), so a cancel names a tag of that pool,
+acts on a lock that waits for its holder and on a read or a write a
+tree's keeper holds ([Trees](#trees)), and on nothing else. From
+another domain the sender cancels only a record on a wait entry
+([Admission](#admission)), so a cancel names a tag of that pool,
 and from the owner's own domain it names the caller's reference
 ([Crossings](#crossings)). The
 owner hands the cancel to the record's keeper, the lock table for a
@@ -625,9 +625,9 @@ lock, which answers the record at once with `EINTR` if nothing of it
 has begun, or with what it did if it had begun or had already taken
 what it answers with ([design-files.md](design-files.md#flush)). That
 answer is the record's own reply, and it alone frees the record's
-entry. A cancel of a record that is not waiting, one answered or
-being answered within its owner's work, does nothing. A cancel takes
-no entry and has no reply of its own.
+entry. A cancel of any other record, one answered or being answered
+within its owner's step, does nothing. A cancel takes no entry and
+has no reply of its own.
 
 * **`remove`** names an open with no access and nothing else. It
   unlinks the node the open holds by the name the open was walked to
@@ -827,27 +827,29 @@ processes:
   Erlang process made ends also at that process's end: its domain's
   sender closes it, and for an open from the owner's own domain, which
   passes no sender, the owner closes it by its own watch of the
-  process ([Crossings](#crossings)). A read or a write a tree's keeper
-  holds lives no longer than its open: the open's `close`, or any other
-  end of the open, answers it `EIO` and flushes its keeper first, so a
-  keeper's later answer reaches no one. The owner counts each grant's opens, and
+  process ([Crossings](#crossings)). **An open outlives the records a
+  keeper holds on it** (below), so a record is answered with what was
+  done and a keeper never acts on an ended open. The owner counts each grant's opens, and
   an `open` past a grant's 4,096 is answered `EMFILE`, the
   bound of [design-files.md](design-files.md#bounds)'s pool of fids,
   which the opens replace;
 * **records**, at most `file_records` for each other domain on its
   work entries and as many on its wait entries, each from its arrival
   until the connection has taken its reply. The owner answers a record
-  on a work entry within its own work; a record that waits for another
-  party, a lock that must wait for its holder or a read or a write a
-  keeper holds, came on a wait entry and stays until its keeper answers
-  it, which a `cancel` makes it do at once ([Admission](#admission)). The limits are the client
+  on a work entry within its own work, a keeper's work on a medium
+  among it; a record that waits for another party, a lock that must
+  wait for its holder or a read or a write a keeper holds until an
+  event, came on a wait entry and stays until its keeper answers it,
+  which a `cancel` makes it do at once if nothing of it has begun
+  ([Admission](#admission)). The limits are the client
   domain's own pools, so a record from erXos's runtime never meets
   them. A record that does, from a sender that breaks the protocol, is
   answered `EAGAIN` at once, takes no row and is counted; its reply is
   sent once, and if the connection refuses it the loss is counted too.
   A record from the owner's own domain counts against neither limit
-  and takes no row, except one that waits for another party, which the
-  owner keeps by its tag until its keeper answers it
+  and takes no row, except a lock that waits or a read or a write a
+  keeper holds, which the owner keeps by its tag until its keeper
+  answers it
   ([Crossings](#crossings)). The one bound on them is the pending
   tree's: the owner holds the records that come while its tree is
   pending until the tree is ready, and since its own domain has no
@@ -912,6 +914,46 @@ hold. `hold` is the one tree call an open with no access makes, in the
 step of its walk; for a tree kept in a process of its own it is one
 message each way, which a bridge's `walk` pays and no program's call
 does.
+
+**An open outlives the records a keeper holds on it.** A read or a
+write its tree hands to a keeper ([Admission](#admission)) may have
+begun when its open ends: a write's bytes sent to a medium or handed
+to a driver land whatever the open does next. So every end of an open
+settles the records held on it before the open goes, by the rule a
+9P2000.L `clunk` already follows
+([design-files.md](design-files.md#serving-the-erx_fs-behaviour),
+"Waiting requests", rule 5):
+
+1. At the open's `close`, at its grant's end, at the end of the process
+   that made it and at its client domain's end, the owner flushes the
+   keeper of each read and write held on the open. From then the open
+   takes no record: one that names it answers `EBADF`.
+2. The keeper answers each as it answers any flush: `EINTR` at once if
+   nothing of it has begun, and otherwise what its effect did, when the
+   effect ends. That answer is the record's reply, sent to its caller as
+   any reply is; for a caller or a domain that has ended the owner drops
+   it.
+3. When the last of them is answered, the owner clunks the open's
+   handle and ends its row, and only then answers a `close`.
+
+So a write that lands is answered as landed, a record is answered once,
+by its keeper, and a keeper never acts on an open that has ended. A
+held read of a stream that had not begun takes nothing from its keeper,
+no key and no line, so no byte is taken for a caller that has gone.
+`EIO` answers a held record only when something fails: its keeper's
+end, the owner's, or the connection's. It then means what a disk's
+`EIO` means, that what the write did is not known. A close, a grant's
+end and a cancel are not failures and never answer `EIO`.
+
+A `close` that waits holds its work entry only for effects already
+begun, which its keepers' deadlines bound (rule 4 of "Waiting
+requests"): a window request through the media domain's proxy, 40 s
+([design-drives.md](design-drives.md#time-and-memory)), a present
+until its device takes the frame. A wait for an event that has not
+begun is answered `EINTR` at once, so no close waits for one. The one
+effect without a deadline is a write the Bluetooth line has handed its
+driver, which lasts until the line's next reset, and a close of that
+line's file waits as long: the residual rule 4 records.
 
 If the owner itself ends, every open it made ends with it, and the
 tree, which watches each process from its first hold to its last, lets
@@ -1082,8 +1124,8 @@ envelope alone: every message from another domain arrives in
 envelope is from the owner's own domain, and no other domain can send
 one. A reference is unique among every reference its runtime makes,
 so two callers never meet on a tag. The owner counts these records
-against no limit and keeps one only while it waits for another party,
-a lock that waits or a read or a write a keeper holds, by its tag; its
+against no limit and keeps one only while a keeper holds it, a lock
+that waits or a read or a write, by its tag; its
 reply is a local send, which never suspends and is never refused, so
 no reply to the owner's own domain waits in a row. A `cancel` of such
 a record, the bridge's at a `flush`, goes to the owner the same way,
@@ -1098,11 +1140,12 @@ monitor of a process of its own domain while that process has an open
 it made, a record a keeper holds or a waiting lock there, whichever
 process closes the open; a record a keeper holds counts, so a reader
 that holds no open of its own, reading through another process's open,
-is watched too. At the process's end the owner closes the opens it
-made and no other, flushes the keeper of each record of it a keeper
-holds, a waiting lock's included, and drops their rows, so no keeper's
-later answer, the next line of a terminal or a pairing's passkey,
-reaches anyone, and none goes to the domain's next reader. What bounds these records is the caller,
+is watched too. At the process's end the owner ends the opens it
+made and no other, each as [Trees](#trees) ends an open, flushes the
+keeper of each record of it a keeper holds, a waiting lock's included,
+and drops their answers, since no one takes them. A keeper flushed
+before it began a record takes nothing for it, so the next line of a
+terminal or a pairing's passkey stays for the domain's next reader. What bounds these records is the caller,
 which is the domain's own trusted code: an Erlang process's file call
 waits for its reply, a program has at most its 16 request slots, and
 the bridge keeps its edge's bounds ([The bridge](#the-bridge)). From
@@ -1156,23 +1199,46 @@ records and whichever owners there take them: **work entries**, for
 records an owner answers within its own work, and **wait entries**,
 for records whose answer waits on another party: a `lock` that asks to
 wait, as `fcntl`'s `F_SETLKW` and `lockf`'s `F_LOCK` do, and a read or
-a write a tree's keeper holds, as a stream file's read waits for bytes
-a device or a person has not sent yet
+a write a tree's keeper holds until an event, as a stream file's read
+waits for bytes a device or a person has not sent yet
 ([design-files.md](design-files.md#serving-the-erx_fs-behaviour),
 "Waiting requests"). A lock's wait flag decides its pool, so a lock
 that asks to wait takes a wait entry even when it will be granted at
 once, since nothing before the lock table knows. A read or a write
-goes on a work entry, and only its tree learns whether it waits: the
-tree's callback answers it, or answers `{wait, Keeper, Request}`,
-which has begun nothing (rule 3 of "Waiting requests"). An owner hands
-a keeper only a record on a wait entry. One on a work entry that its
-tree would hand a keeper it answers `held` instead, giving the keeper
-nothing, and the sender, at that reply, frees the work entry and sends
-the same record again on a wait entry, where the tree's answer is
-handed to the keeper, or is the record's reply at once if the bytes
-came meanwhile. So the pool follows from what the tree does, with no
-mark on a file or an open to keep in step with it, and a held record
-costs one more round trip, against a wait for an event. Every record
+goes on a work entry, and only its tree learns where its answer comes
+from. **A tree's callback says which of three it is**:
+
+| The callback answers | When | The owner |
+| --- | --- | --- |
+| its result | the tree answers in the callback | replies |
+| `{work, Keeper, Request}` | another process of the tree answers it from its own work on a medium, every wait of which has a deadline: a medium's volume process, its raw process | hands it to the keeper on the entry it came on, whichever pool that is |
+| `{wait, Keeper, Request}` | the keeper answers when an event comes that no deadline bounds: a key, a line, a record from a peer, a driver taking bytes | hands it to the keeper if it came on a wait entry, and answers it `held` if it came on a work entry |
+
+Neither answer has begun anything (rule 3 of "Waiting requests"), and
+a keeper keeps both in one `erx_fs_waits` set and answers, flushes and
+ends them by the same rules; only where the record may wait differs.
+A `held` record gives the keeper nothing, and the sender, at that
+reply, frees the work entry and sends the same record again on a wait
+entry, where the tree's answer is handed to the keeper, or is the
+record's reply at once if the bytes came meanwhile. So the pool
+follows from what the tree does, with no mark on a file or an open to
+keep in step with it.
+
+What the two keeper answers cost from another domain:
+
+| Record | Round trips between the domains | A write's bytes carried | Entries held |
+| --- | --- | --- | --- |
+| `work`: a read or a write of a medium | 1 | once | its work entry, until its keeper's answer |
+| `wait`: a read of a stream | 2: the record, `held`, the record again, its reply | twice | its work entry for one round trip, then a wait entry until the event |
+
+Both add one local hop in the serving domain, the owner's message to
+the keeper and the keeper's answer, H each way
+([What each call costs](#what-each-call-costs)), the price of a slow
+medium delaying only the records on it. The second round trip is paid
+only where the record then waits for an event, whose time it does not
+compare with. A medium's read or write never pays it and never takes
+a wait entry: it is admitted as a stored file's read is, and leaves
+the wait entries to what waits for an event. Every record
 for another domain passes one point in its domain before it is sent, and that point alone
 keeps both pools: the domain's sender while records travel as
 messages, at rungs 3 and 4 ([Crossings](#crossings)), and the core
@@ -1196,9 +1262,13 @@ none is dropped.
 
 **No work entry waits for another party.** An owner answers a record
 on a work entry within its own work: a read of a stored file, a
-`stat`, an unlock, a `close`, a lock that does not ask to wait, and a
-read or a write its tree would hold, answered `held`, each end once
-the owner and its medium have done their part. The records that can
+`stat`, an unlock, a lock that does not ask to wait, a read or a write
+a keeper does as its own work on a medium, a read or a write its tree
+would hold until an event, answered `held`, and a `close`, after the
+effects already begun of the records held on its open
+([Trees](#trees)), each end once the owner, its keepers and its medium
+have done their part, and a medium is a part of the owner's work,
+never another party, because every wait on it has a deadline. The records that can
 wait for another party never hold a work entry, so a domain's work
 entries at a server always come back, whatever its programs wait for
 there. Sixteen programs waiting for a lock that a seventeenth holds
@@ -1217,11 +1287,15 @@ or a peer has a deadline
 ([design-recovery.md](design-recovery.md#requirements), "Every wait
 ends"): F2FS and FAT wait for each block request at most 40 s, and a
 request past it ends the volume
-([design-f2fs.md](design-f2fs.md#processes-and-ownership)); `/tmp`
+([design-f2fs.md](design-f2fs.md#processes-and-ownership)); a keeper
+that answers `work`, a medium's volume or raw process, waits for each
+request through the window proxy at most 40 s, and a request past it
+ends that process ([design-drives.md](design-drives.md#time-and-memory)),
+whose end answers `EIO` to every record it held; `/tmp`
 waits for nothing. An owner's end answers `EIO` for every record in
 flight at it and frees their entries ([Waiting](#waiting)), and its
 supervisor starts it again. So a hung medium holds a domain's work
-entries at its server for at most its owner's deadline, and every other
+entries at its server for at most its owner's or its keeper's deadline, and every other
 server's records go on meanwhile. An owner that stops answering while
 it waits for nothing, a loop in its own code, is a bug of its domain,
 and nothing in this design bounds it, as nothing bounds the same loop
@@ -1797,7 +1871,7 @@ waiting on them. Each message is one record of the core, or none:
 | `mkdir`, `symlink`, `link`, `renameat`, `unlinkat` | the record at the directory fid's open and the name |
 | `rename`, `remove` | `rename_open` from the fid's open to the directory fid's open and the new name, or `remove` of the fid's open: each acts on the name the open was walked to, in the directory it was walked in, only while that name still names the open's node, and answers `ENOENT` otherwise, so it never moves or removes another file ([The file record](#the-file-record)); after a `rename` the fid names the same open, which records its new name |
 | `clunk` | `close` of the fid's open, after the fid's waiting calls have ended |
-| `flush` | `cancel` of the tag's record, whatever it is: a waiting lock or a held read is answered at once, and a record its owner answers within its own work is not touched; `Rflush` goes once that record has ended, after its own reply |
+| `flush` | `cancel` of the tag's record, whatever it is: a waiting lock, or a read or a write a keeper holds, is answered at once if nothing of it has begun and otherwise with what it did, and a record its owner answers within its own step is not touched; `Rflush` goes once that record has ended, after its own reply |
 | `version`, and the edge's end | every record in flight cancelled and every fid's open closed; then `Rversion`, or the bridge's end |
 
 The bridge keeps for its edge the bounds and orders that
@@ -2046,13 +2120,14 @@ process, the grant and the volume, in three exchanges.
 | Unlink while open | a node lives while a name or an open holds it, at the core and at every owner |
 | `rename` | one step of a memory tree, or one record that its owner runs as one transaction |
 | A request is answered once, and no answer reaches the wrong place | a waiting record is an entry with a generation; a reply is taken only for a live entry, from the owner it went to; an image's end detaches its records, and their replies still reach the core, which outlives every caller; a change made is never sent again ([Waiting](#waiting)) |
+| A request is answered with what it did | a record a keeper holds is answered by its keeper alone, and an open's end waits for those answers before the open goes, so a write that lands is never answered as failed; `EIO` answers only a failure, whose outcome it leaves unknown ([Trees](#trees)) |
 | Record locks end at every close | the process's lock mark, set before the owner is asked ([Record locks](#record-locks)) |
 | Authority is checked at resolution | a path resolves over the caller's own table and working directory in the step; a table change takes effect at the next call |
 | Each grant keeps its own root and rights | a namespace entry names its grant by number; the owner finds the row by that number among the sending domain's rows, an open records the grant it was made through, and a grant's end ends its opens and no other grant's ([Trees](#trees)) |
 | Rights of a handle are checked where it is used | an open number is looked up in the calling image's table; the access mode and the authority are fixed at the open; the owner checks the grant's rights and the open's mode again on every record |
 | The session can take a file away | the handler closes any open through the core and ends an image's entry with its image; a deleted gate fails every later call |
 | A hung owner hangs no one else, and a stopped reader stops no owner | no thread and no process of the session waits for an owner: the step answers `wait` and the file thread goes on; a full lane leaves a record in its core's entry or a reply in its row, bounded by 16 records at each domain; at rung 3 an owner replies with `[nosuspend, notify]` (P3) |
-| A waiting lock or a held read holds up no other call | a lock that asks to wait takes a wait entry, never a work entry, and an owner hands a keeper only a record on a wait entry, answering one on a work entry `held`, so it answers every record on a work entry within its own work and a domain's work entries at a server always come back; records that wait for another party are bounded by `file_records` at each domain, past which a lock that must wait answers `ENOLCK` and a held read waits in its domain for a wait entry ([Admission](#admission)) |
+| A waiting lock or a held read holds up no other call | a lock that asks to wait takes a wait entry, never a work entry, and an owner hands a keeper a record that waits for an event only on a wait entry, answering one on a work entry `held`, while a keeper's work on a medium, bounded by its deadlines, stays on its work entry, so it answers every record on a work entry within its own work and a domain's work entries at a server always come back; records that wait for another party are bounded by `file_records` at each domain, past which a lock that must wait answers `ENOLCK` and a held read waits in its domain for a wait entry ([Admission](#admission)) |
 | A call reaches only its image | one gate and one channel for each image, the gate's label the image's incarnation, which a later image never shares; an `exec` gives the new image its own ([design-programs.md](design-programs.md#invariants), P11) |
 | A walked fid at an edge names its file, not its path | the bridge's fid is an open with no access, which holds its node ([The bridge](#the-bridge)) |
 | Text from a program is escaped at a sink | the core shows no text: a name is bytes of a tree |
@@ -2146,6 +2221,7 @@ the programs suite on QEMU; the others run on the host.
 | an image that ends with 16 records in flight at a stand-in owner on work entries, 8 of them `open`s, and 4 locks waiting on wait entries, which the owner then answers | | writes into the image's data area after its exit step; `cancel`s sent; `close`s sent for the opens made; the core's free entries of both pools, and the owner's rows and opens, after the answers | 0; 4; 8; 32, 0 and 0 |
 | a client domain that stops reading, with 16 records answered at a stand-in owner | a second client sends 100 `stat`s | the owner's rows for the first client; the owner's time suspended; the second client's answers | 16; 0; 100 |
 | a `read` of another domain's stream file at rung 3, held until a record comes, then answered | a stand-in keeper | messages each way between the domains; the tree's `read` callbacks; work and wait entries held while the read waits | 2 and 2: the record, `held`, the record again and its reply; 2; 0 and 1 |
+| a 64 KiB `read` and a 64 KiB `write` of another domain's raw medium file, `/media/raw/diskN/data`, at rung 3 | the media domain's raw process over a stand-in window | for each, messages each way between the domains; copies of the write's bytes into the connection; the owner's messages to the keeper and the keeper's answers; work and wait entries held while it runs | 1 and 1; 1; 1 and 1; 1 and 0 |
 | a `walk` of three names, a `mkdir` and a `getattr` through the bridge at rung 3 | a stand-in owner | records for each 9P2000.L message; `getattr` records sent for qids | 1 each; 0 |
 | a 768 KiB file copied through stdio in parts of 4 KiB | | read requests; write requests | 12; 12 |
 
@@ -2178,12 +2254,13 @@ step. An owner is one process and runs one record at a time.
 | A server's core stops reading its record lane | the records for it stay in the caller's core, within its two pools for that domain; the file thread serves every other caller and lane | calls on that domain's files wait; no other call does |
 | A server stops reading its connection, at rungs 3 and 4 | the domain's one sender runs with `async_dist`, so it is never suspended: at most `file_records` records of the domain wait on the connection's queue, and every further one for that server waits in the sender ([Crossings](#crossings)) | calls on that server's files wait; the program's other calls, its signals and its exit, and every other program, go on |
 | `file_records` locks of a domain wait at one other domain | they hold the domain's wait entries there and no work entry; every other record goes on; a further lock that asks to wait takes a work entry and is granted at once or answered `ENOLCK` ([Admission](#admission)) | the waiting programs wait until their grants, a signal that ends them, or their owner's end; every other call goes on |
-| A read reaches a keeper's file on a work entry | its tree answers a wait; the owner gives the keeper nothing and answers `held`; the sender frees the work entry and sends the record again on a wait entry ([Admission](#admission)) | the read waits for its bytes, as on any stream |
+| A read reaches a stream file on a work entry | its tree answers `wait`; the owner gives the keeper nothing and answers `held`; the sender frees the work entry and sends the record again on a wait entry ([Admission](#admission)) | the read waits for its bytes, as on any stream |
+| A read or a write reaches a medium's file | its tree answers `work`; the owner hands it to the volume or raw process on its work entry, which that process's answer frees ([Admission](#admission)) | the bytes, or what the medium did, as on any disk |
 | `file_records` reads and locks of a domain wait at one other domain, eight windows' input at a display among them | they hold the domain's wait entries there and no work entry; every other record goes on; a further read its owner answers `held` waits in the sender for a wait entry | draw writes, `stat`s and reads of stored files go on; a ninth window's input waits until another window's read is answered, a flush or a close |
 | A caller flushes a read a keeper holds | the sender sends the owner a `cancel`; the owner hands it to the keeper, which answers the read `EINTR` at once, or with the record it had already taken; that reply frees the wait entry. A read cancelled before it is held is answered `EINTR` by the sender when its owner answers it `held` | the read's reply, then the flush's |
-| A process closes an open on which a keeper holds a read, or ends | the owner flushes the keeper, answers the read `EIO` before the close's reply, and drops its row ([Trees](#trees)) | `EIO` for the read; no later answer of the keeper reaches anyone |
+| A process closes an open on which a keeper holds a read or a write, or ends | the owner flushes the keeper and takes no more records on the open; the keeper answers each held record, `EINTR` if nothing of it had begun and otherwise what it did; the owner sends each answer, or drops it for an ended caller, then clunks the open's handle and answers the close ([Trees](#trees)) | each held record's true result before the close's reply: a write that landed answers its count; nothing taken from the keeper for an ended caller |
 | A client domain stops reading its replies | its replies wait in their rows at the serving core until it frees their lane slots, at most its own 16 on each pool; at rung 3 the owner's sends to it are refused and the replies stay in the owner's rows, at most 2 MiB; every other client is served | the other clients see nothing |
-| A grant is taken back while its owner has a record for it | the owner answers the record `EIO` and makes no open; the grant's opens end, and no other grant's; a change already made stays made | `EIO` on that grant's files |
+| A grant is taken back while its owner has a record for it | the owner answers a record it has not run `EIO` and makes no open; the grant's opens end, each after its held records are answered as at a close, and no other grant's; a change already made stays made | `EIO` on that grant's files; a held record's true result |
 | An owner, its domain or the connection ends | the caller's core answers `EIO` for every record in flight there and every description on it | `EIO` |
 | An owner faults | every client's records and opens on the tree answer `EIO`, where a grant's process ended one client's; its supervisor starts it again, a new pid, which a client reaches through a grant made again, as after a server's restart | `EIO`; a program opens again |
 | A tree's lock table ends | the tree's grants end, and with them every open made through them ([Record locks](#record-locks)) | `EIO` on those opens; a program opens again |
@@ -2215,11 +2292,12 @@ step. An owner is one process and runs one record at a time.
 | A record from another domain that already has `file_records` records at the owner on the record's pool, work entries or wait entries | `EAGAIN` at once, with no row, and counted; erXos's runtime never sends it, and a record from the owner's own domain is never refused for a count ([Admission](#admission)) |
 | A record handed to the sender for an owner of the sender's own domain | `EINVAL` at once, in `erx_file_answer`; nothing is sent, since that owner's reply would carry no envelope ([Crossings](#crossings)) |
 | A lock that asks to wait, arrives on a work entry because the domain's wait entries there are all taken, and must wait | `ENOLCK` at once ([Admission](#admission)) |
-| A read or a write on a work entry that its tree would hand a keeper | `held`, to the sender alone, with nothing begun; the sender sends it again on a wait entry ([Admission](#admission)) |
-| A `cancel` of a record that is not waiting for another party | nothing; the record is answered as it would have been |
+| A read or a write on a work entry whose tree answers `wait` | `held`, to the sender alone, with nothing begun; the sender sends it again on a wait entry ([Admission](#admission)) |
+| A `cancel` of a record that is neither a waiting lock nor held by a keeper | nothing; the record is answered as it would have been |
 | A name in a place that is empty, `.`, `..` or holds `/` or NUL | `EINVAL` |
 | A file whose owner, grant or connection ended | `EIO` |
-| A read or a write a keeper holds when its open is closed or its opener ends | `EIO`, after its keeper is flushed, before the close's reply ([Trees](#trees)) |
+| A read or a write a keeper holds when its open ends | its keeper's answer to the flush: `EINTR` if nothing of it had begun, otherwise what it did; before the close's reply ([Trees](#trees)) |
+| A record that names an open whose end is settling its held records | `EBADF` ([Trees](#trees)) |
 | A reply whose tag names no live entry, an older generation, another owner's record or another operation, or that carries more bytes than asked | dropped and counted; nothing completes |
 | A shared mapping of a file of `/tmp` or of an owner's tree, whatever its protection | `ENODEV` |
 | A shared mapping with `PROT_WRITE` of a file of a local provider; `mprotect` to `PROT_WRITE` on a shared mapping of a file | `EACCES`; `EACCES` |
@@ -2488,9 +2566,10 @@ fail on.
 | One count of work entries for a domain (host, at rung 3 over stand-in connections, and again with two cores over a record lane; a stand-in owner that holds every read until told) | two handlers and an Erlang caller of one client domain each send 16 reads to the one owner, which then answers them one at a time, and one handler's program ends while its requests wait: the owner never holds more than `file_records` of the domain's records, the rest wait in the client domain, the ended program's requests are cancelled and their entries freed only at the owner's answers, and every other record is answered once, none `EAGAIN` | a count kept by each sender: the owner holds 16 and answers the next `EAGAIN`; or an entry freed at its `cancel`: the owner meets a record past its limit while the cancelled ones hold their rows and answers it `EAGAIN` |
 | A waiting lock holds up nothing (programs suite on `/data`; and host, at rung 3 over stand-in connections and again with two cores over a record lane) | in one client domain a program holds a write lock on a file and 16 programs ask for it with `F_SETLKW`; then a further program `stat`s and reads a file of the same server, the holder asks with `F_SETLKW` for a lock on a second file that no one holds, and an eighteenth program asks for the held lock with `F_SETLKW`: the `stat` and the read answer within the test's deadline, the holder's second lock is granted, the eighteenth answers `ENOLCK`, and at the holder's unlock one waiter is granted; once every waiter has its lock and lets it go, a further `F_SETLKW` that must wait waits again | a lock that asks to wait taking a work entry: the `stat` has no answer at the deadline, and the test fails there rather than hanging; or a lock past the wait entries made to wait in the client for one: the holder's second lock has no answer at the deadline |
 | A held read holds up nothing (host, at rung 3 over stand-in connections, and again with two cores over a record lane; a stand-in keeper that holds every read of its stream file until told) | one client domain sends 16 reads of the stream file, which are answered `held`, sent again on wait entries and held; then a `stat`, a write and a read of a stored file of the same server answer within the test's deadline; a seventeenth read of the stream waits in the client, holding no work entry, and is sent when the keeper answers one of the 16 | the owner handing a keeper a record on a work entry: the `stat` has no answer at the deadline; or a held record sent again on a work entry: the same; or the seventeenth refused: it answers `EAGAIN` |
-| A close settles held reads (host, an owner and a stand-in keeper, for another domain and for the owner's own) | a read held on an open, then the open's `close`: the read answers `EIO` before the close's reply, in one send for another domain, the keeper is flushed, and its later answer reaches no one | a close that leaves the reads its keeper holds on the open: the keeper's later answer reaches the reader after its close |
+| A medium's read or write is its owner's work (host, at rung 3 over stand-in connections, the media raw tree and a volume's tree over a stand-in window) | with the client domain's 16 wait entries at the media domain held by waiting locks, a raw read, a raw write and a read of a volume's file are each answered in one round trip, on a work entry | the raw tree answering `wait`: each answers `held` and then waits for a wait entry, so none is answered at the test's deadline; or the owner answering `held` for `work`: the same |
+| A close settles held records (host, an owner and a stand-in keeper that holds every read until told and marks every write begun and answers it when told, for another domain and for the owner's own; again with the media raw tree over a stand-in window whose writes the test releases) | a read and a write held on one open, then the open's `close`, then a record on the open: the read answers `EINTR` at once, the record on the open `EBADF`, and once the write is released it answers its count, then the tree's `clunk` runs and the close is answered; the window holds the write's bytes | the owner answering its held records `EIO` at the close: the write answers `EIO` while the window holds its bytes; or the handle clunked at the close: the keeper's write meets an ended open; or the close answered before its held records: their answers come after the close's reply |
 | A record past the owner's limit (host, a stand-in client domain that breaks the count) | the owner holding `file_records` of the domain's records answers one more `EAGAIN` at once and makes no row for it; the other domain's records go on | the record dropped: the stand-in client never gets its answer |
-| Callers of the owner's own domain (host, at rung 3, a stand-in tree that holds every read until told) | twenty processes of the owner's domain each send a read at once, without the envelope; a second process reads and then closes an open a first one made; and a third, holding an open, a waiting lock and a read a keeper holds on another process's open, ends: every read is answered once, none `EAGAIN`, each reply reaches the process that sent it as a bare `erx_file_reply` with its own reference, the second process's use and close of the first's open are answered, the third's open is closed, its lock's wait ended and its held read's keeper flushed and its row gone, and the opens the other processes made stay | own-domain records keyed into the domain's pools: the seventeenth read answers `EAGAIN`; or the local monitor dropped: the ended process's open stays at the owner; or a caller watched only while it has opens: the third's held read stays and the keeper's next answer reaches the domain's next reader; or a caller's end ending every open of its domain: the first process's open answers `EBADF` |
+| Callers of the owner's own domain (host, at rung 3, a stand-in tree that holds every read until told) | twenty processes of the owner's domain each send a read at once, without the envelope; a second process reads and then closes an open a first one made; and a third, holding an open, a waiting lock and a read a keeper holds on another process's open, ends: every read is answered once, none `EAGAIN`, each reply reaches the process that sent it as a bare `erx_file_reply` with its own reference, the second process's use and close of the first's open are answered, the third's open is closed, its lock's wait ended and its held read's keeper flushed and its answer dropped, and the opens the other processes made stay | own-domain records keyed into the domain's pools: the seventeenth read answers `EAGAIN`; or the local monitor dropped: the ended process's open stays at the owner; or a caller watched only while it has opens: the third's held read stays and the keeper's next answer reaches the domain's next reader; or a caller's end ending every open of its domain: the first process's open answers `EBADF` |
 | An owner's end (programs suite; and host, two stand-in owners in one serving domain, the first holding 16 reads of one client domain unanswered until it ends) | every record in flight at it answers `EIO`, and so does every later call on its files; the client domain's read for the second owner, which waits for a work entry while the first holds all 16, is sent at the first owner's end and answered | the records left waiting: the program never returns; or the entries kept at the end: the second owner's read has no answer at the test's deadline |
 | Grants are their domain's, each with its own root and rights (host, three client domains at one owner, one holding two grants on the tree, rooted at its top read-write and at a subdirectory read-only) | a record through the narrower grant reaches nothing above its root and writes nothing; taking that grant back ends its opens and leaves the other grant's; the grant made again has a new number and the old number answers `EACCES`; the same numbers sent by another domain answer `EACCES` | the row looked up by domain and tree: the narrower grant's record reads above its root and writes; or a number reused: the old namespace entry reaches the new grant |
 | Two owners in one runtime (host, the serving core with two stand-in owners that each grant one client domain, then the first restarting) | the two grants' numbers differ; a record with each number reaches its own owner's root and rights; after the restart the first owner's old numbers answer `EACCES`, its new grants have new numbers, and the second owner's grants are unchanged | the number drawn from a counter of each owner: both owners issue 1, and a record for the second owner's grant reaches the first owner's root |
@@ -2709,7 +2788,14 @@ device's write is most of a write.
   open on a wait entry. It saves the round trip a held record costs,
   but adds an answer to the tree's `open` that must agree with what its
   `read` does, and a tree whose read waits on an open it did not mark
-  would hold a work entry again ([Admission](#admission)).
+  would hold a work entry again ([Admission](#admission)). Marking a
+  medium's files so would also put every disk read and write on a wait
+  entry, among the locks that wait, though none of them waits for an
+  event.
+* **A held record withdrawn before it is answered `EIO` at its open's
+  end.** A keeper cannot take back a write it has sent to a medium, so
+  a begun write would still need its answer waited for: the close's
+  wait stays, and a second rule is added beside it.
 * **A held read's work entry kept, and the limit stated.** A domain's
   draw writes to a display would wait for a key once eight windows'
   reads are held there.
@@ -2774,18 +2860,26 @@ device's write is most of a write.
    [Alternatives considered](#alternatives-considered) gives.
 11. **A record that waits for another party never holds a work
    entry.** A lock that asks to wait takes a wait entry; a read or a
-   write its tree would hand a keeper is answered `held` on a work
-   entry and sent again on a wait entry; a `cancel` reaches every such
-   record, and its keeper answers it at once if nothing of it has
-   begun ([Admission](#admission)). Its cost: one more round trip for
-   each held record, and a record lane's payload area of 2 MiB in
-   place of 1, a slot for each wait entry.
+   write its tree holds until an event, `{wait, Keeper, Request}`, is
+   answered `held` on a work entry and sent again on a wait entry; a
+   read or a write a keeper does as its own work on a medium,
+   `{work, Keeper, Request}`, stays on its work entry; a `cancel`
+   reaches every record a keeper holds, and its keeper answers it at
+   once if nothing of it has begun ([Admission](#admission)). Its
+   cost: one more round trip for each record held until an event, and
+   a record lane's payload area of 2 MiB in place of 1, a slot for
+   each wait entry.
 12. **A reply that reaches or makes a node carries the tree's qid**,
    so the bridge maps each 9P2000.L message to one record
    ([The file record](#the-file-record)); an open with no access whose
    last name is a link opens the link, as FreeBSD's `O_PATH` with
    `O_NOFOLLOW` does; and `erx_facets:file_grant/2` gives `rw` only for
    an `rw` grant of the `windows` interface ([Trees](#trees)).
+13. **An open outlives the records a keeper holds on it.** Every end
+   of an open flushes the keepers of its held records, and ends the
+   open, and answers a `close`, only once each is answered by its
+   keeper, so a held write is answered with what it did and `EIO`
+   means only a failure ([Trees](#trees)).
 
 ## Open decisions
 

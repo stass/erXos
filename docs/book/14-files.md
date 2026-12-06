@@ -442,6 +442,15 @@ them. A file whose reads wait like this is a **stream file**. Stream
 files and keepers are built; the window's `kbd` and `mouse` reads
 have keepers, tested on the host.
 
+A drive's volume and raw processes keep a medium's reads and writes
+the same way, so a slow disk delays only the requests on it. What they
+wait for is their own work on the medium, every step of which has a
+deadline, not an event, so their trees answer `{work, Keeper,
+Request}`: the same keeper and the same flush and clunk, but a request
+from another domain is admitted as a stored file's read is, in one
+round trip ([design-file-requests.md, Admission](../design-file-requests.md#admission)).
+That answer is designed, not built.
+
 The alternative, a helper process per waiting read that a flush
 kills, loses input: the
 helper cannot say whether it took the bytes before it died.

@@ -1678,9 +1678,14 @@ reaches its root while it is mounted; a volume whose outcome is `none`
 answers `eio` there and shows why in `status`.
 
 Every request on a volume's node goes to its volume process. Reads and
-writes are waiting requests whose keeper is the volume process
+writes are requests the volume process keeps, which the tree answers
+`{work, Volume, Request}`
 ([design-files.md](design-files.md#serving-the-erx_fs-behaviour),
-"Waiting requests"), so a slow medium delays only requests on it; the
+"Waiting requests"): the volume answers them from its own work on the
+medium, each wait of which has its deadline, so a record from another
+domain stays on the work entry it came on and is answered in one
+round trip ([design-file-requests.md](design-file-requests.md#admission)),
+and a slow medium delays only requests on it; the
 other operations, walks, attributes, listings, creates and renames, are
 calls the grant waits for as a local file system's grant waits for its
 disk, within the volume's bounds ([Time and memory](#time-and-memory)),
@@ -1962,9 +1967,19 @@ mounts at `/media/raw`:
   the medium: it keeps every open of a raw file by grant and fid,
   monitors each grant it holds an open for, places each request, and
   sends it to the medium's window proxy under the drive grant's share,
-  one window request at a time. Its reads and writes are waiting
-  requests whose keeper it is
-  ([design-files.md](design-files.md#serving-the-erx_fs-behaviour)).
+  one window request at a time. Its reads and writes are requests it
+  keeps, which the raw tree answers `{work, Raw, Request}`
+  ([design-files.md](design-files.md#serving-the-erx_fs-behaviour),
+  "Waiting requests"): it answers them from its own window requests,
+  each bounded by the window proxy's deadline, so a record from another
+  domain stays on its work entry, is answered in one round trip and
+  carries a write's bytes once
+  ([design-file-requests.md](design-file-requests.md#admission)). An
+  open's end, a close among them, flushes it of the reads and writes
+  held on the open and waits for its answers: one not yet sent to the
+  window answers `eintr`, and one already sent answers what the
+  window did, so a write that lands is never answered as failed
+  ([design-file-requests.md](design-file-requests.md#trees)).
   The drive grant's `in_flight` counts one request for it beside one
   for each volume ([How the grant reaches the media
   domain](#how-the-grant-reaches-the-media-domain)), so it never meets
