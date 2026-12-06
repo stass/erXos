@@ -251,7 +251,7 @@ manifest names them.
 | --- | --- | --- | --- |
 | **AM1.** Configuration only narrows: an app's session holds a service only if the board offers it, the app asks for it and the machine's settings do not deny it | the app's **requested services** are one set, its declaration's `needs` and `ble` when it names `gatt`; the session's plan is that set intersected with the offer, less `deny`; the declaration's grammar names services and one amount of memory; a start row's settings name services only in `deny`; the session's own trees and its `code_objects` facet are not services, and no setting names them | a settings field that names a service to add; a plan that takes the union; a `deny` judged against `needs` alone, so `ble` cannot be denied; a declaration field that carries a parameter | the plan's property test over generated offers, needs, `gatt` and denials; seeded: a plan that ignores `deny`, a denial judged against `needs` alone, and a judgement that reads a `NAME_needs` line |
 | **AM2.** A program starts or maps a file as code only through an entry of its own table that allows execution, and only if the file's mode has its owner's execute bit | an entry's rights never exceed its grant's, bit by bit, and a grant allows execution only where its manifest row is marked; the handler's image check reads the entry the path resolved through and the file's mode before a code object is made or found, for a spawn, an `exec` and a code `map` alike | a resolution that keeps the rights a mount asked; a code object handed over without the check; a cache hit that skips it | a file run from a home, from `/tmp` and from a `noexec` bind of a home; a file without an execute bit; seeded: a check that ignores the entry, one that ignores the mode, and a lowering that takes either side's bit |
-| **AM3.** A tree is writable and executable at once only where the manifest marks a user's home so, and never for an app | the manifest check admits `exec` on a row that is `ro`, or on the `home` row the build derives for a session template whose `home` field says `exec`; every row of the app template is derived, and of those only `packages` and `system`, both `ro`, are marked | a source row with `rw` and `exec`; an `exec` mark on the app template's `data` row | the manifest check's seeded rows; a QEMU test that a native app's program cannot start or map a file it wrote to `/data` |
+| **AM3.** A tree is writable and executable at once only where the manifest marks a user's home so, and never for an app | the manifest check admits `write` with `exec` only on a line of the one service with the `homes` role, whose lines name only people's templates and root each at its own home ([design-grants.md](design-grants.md#rights), `write_and_exec`); an app holds `exec` only through its package rule, read-only | a line with `rwx` on any other service; a `homes` role that takes an offer | the manifest check's seeded rows; a QEMU test that a native app's program cannot start or map a file it wrote to `/data` |
 | **AM4.** No file of a data partition gives an app a service, a grant or a user beyond its sealed declaration and the board's offer, or, in a release build, adds a signer | the start table holds a row only for a manifest row or an admitted package (AP3 of [design-apps.md](design-apps.md#invariants)); settings have no adding field (AM1); a package's needs are sealed under a key the boot image trusts | a local line that adds a row; a signer read from the data partition in a release build | the merge's host test of unknown rows and fields; the signer tests of [design-packaging.md](design-packaging.md#invariants) |
 | **AM5.** The board's own domains keep their memory, and each reserved login its own, whatever runs for users | the root budget has two children that are walls: the system's, at the sum the build proves, and `users`, the remainder; at boot, before any app starts, each reserved login (each console line, and root's SSH login where the manifest reserves it) takes a wall from `users` that it holds for the boot, and its logins are carved inside it; every other session, app and command domain is carved from what remains of `users` | a slice carved from the root; a `users` budget that borrows; a console or SSH login carved from `users` directly | a QEMU test that fills `users` with apps, finds every configured domain's budget as the build planned it, and logs in at the console and as root over SSH; seeded: a carve from the root budget, a console login carved from `users`, and an SSH login carved from `users` |
 | **AM6.** Every app is a package, and an image's package and an installed one give the same session | one admission and one session plan (PK10 of [design-packaging.md](design-packaging.md#invariants)); the manifest's `app` row and the facet rows granted to it add to the offer for a named package of the image and create no session template | a session template whose release is an app's own; a second starter of app sessions | a build check that no release script is named for an app; the session plan's host test over one header admitted both ways |
@@ -297,16 +297,17 @@ entry's rights are two independent facts:
 
 An entry's rights never exceed those of the grant beneath it, each bit
 on its own, and a mount, a bind or `within` only lowers them
-(`erx_path:lesser/2` is the two bits' conjunction). A files facet row
-carries `rights`, `ro` or `rw`, and `exec`, `no` or `yes`; a row that
-states no `exec` is `no`, so a tree is `noexec` until the manifest
-marks it. What each tree of a session is:
+(`erx_path:lesser/2` is the two bits' conjunction). A files grant's
+rights are a set of `read`, `write` and `exec`, written `ro`, `rw`, `rx`
+or `rwx`, whose default is `rw`
+([design-grants.md](design-grants.md#rights)), so a tree is `noexec`
+until a line states `exec`. What each tree of a session is:
 
 | Tree | Writes | Runs | Why |
 | --- | --- | --- | --- |
 | the release, and `/bin` | no | yes | the image's own programs |
 | `/app`, an app's package | no | yes | checked block by block against a sealed header |
-| a user's home, `/root` or `/home/NAME` | yes | where the session template says `home exec` | the place a person copies a program to; both development manifests say it |
+| a user's home, `/root` or `/home/NAME` | yes | where the home service's line for the template says `rwx` | the place a person copies a program to; both development manifests say it |
 | `/tmp` | yes | no | a session's own RAM, an eighth of its memory; nothing is kept there |
 | `/media/...`, removable volumes | as the row says | no | a volume from outside the machine |
 | an app's `/data` | yes | no | an app's programs start and map as code only files of its package and of the image (AM3) |
@@ -617,14 +618,17 @@ build adds to the image, and the manifest's part is one `app` row
 held = (the board's offer) intersected with (the app's requested services), less (the machine's deny)
 ```
 
-with its own package and the image's `system` tree, read-only and
-executable, and its `code_objects` facet, which every app's session
+with its own package, read-only and executable, which no other app's
+grant reaches
+([design-grants.md](design-grants.md#an-apps-package)), and its
+`code_objects` facet, which every app's session
 holds and which are not services, so no setting names or denies them
 ([design-packaging.md](design-packaging.md#an-apps-session)).
 
-* **The offer** is the `apps` row's `services`, for every app, and for
-  a named package of the image the facet rows its manifest grants that
-  package ([The offer to apps](#the-offer-to-apps)). A development
+* **The offer** is the `offer apps` lines of the services' rows, for
+  every app, and for a named package of the image the `offer @app.NAME`
+  lines, which replace `offer apps` for it
+  ([The offer to apps](#the-offer-to-apps)). A development
   manifest offers every service an app can safely hold.
 * **The requested services** are the declaration's `needs`, sealed in
   the package's header, and `ble` when it names `gatt`, since `gatt` is
@@ -703,58 +707,57 @@ only with a new image.
 ```text
 apps
   max 8
-  services display net data
 app ntpd
   enable YES
   flags "pool.ntp.org"
-facet ntpd_clock
-  name "clock"
-  grantee @app.ntpd
-  service @service.clock
-  operations sample
-facet ntpd_net
-  name "net"
-  grantee @app.ntpd
-  service @service.net
-  operations none
-  parameter sockets 2
-  parameter buffers 131072
+service net
+  server @domain.network
+  interface net
+  grant @session.system
+  offer apps
+  offer @app.ntpd sockets 2 buffers 131072
+service clock
+  server system
+  interface clock
+  offer @app.ntpd sample
 ```
 
-* **`apps`** offers `services` to every app, each at the defaults its
-  ABI file gives, and bounds how many apps a boot holds. It states no
-  memory.
+* **`apps`** bounds how many apps a boot holds. It states no memory
+  and no services.
+* **`offer apps`**, a line of a service's row, offers that service to
+  every app ([design-grants.md](design-grants.md#the-relation-stated-at-the-service)),
+  with the rights and parameters the line states, each within its
+  interface's checker, and its interface's defaults for the rest.
 * **`app NAME`** names a package the board itself ships. The build
   packs it from the tree and adds it to the image, as it packs the
   card's kiosk, and the row gives its start row its defaults
   (`enable`, `published_enable`, `display`, `flags`). It applies to
   the image's package of that name alone, which its header's hash
   authenticates, and the build refuses an `app` row with no package.
-* **A facet row granted to `@app.NAME`** is the board's offer to that
-  one package, written as any facet row is, with its operations and
-  parameters, and checked by the rules that already hold every facet
-  row: each service's parameter checks and, for `login`, the holder
-  table of [design-login.md](design-login.md#who-holds-it), whose
-  `bleuart` holder is the image's package `bleuart`. The package takes
-  a row only for a service its needs name, as it takes the `apps`
-  row's offer, and a row for a service the `apps` row also offers
-  replaces that offer for this package. No package installed at run
-  time is ever such a grantee, so what an installed app may hold stays
-  the `apps` row's defaults.
+* **`offer @app.NAME`** is the board's offer of a service to that one
+  package, with its rights and parameters, checked by the rules that
+  hold every line: each service's parameter checks and, for `login`,
+  the holder table of [design-login.md](design-login.md#who-holds-it),
+  whose `bleuart` holder is the image's package `bleuart`. The package
+  holds it only for a service its needs name, as it holds `offer apps`,
+  and on a service that also offers to `apps` it replaces that offer
+  for this package alone, whole, by the precedence rule of
+  [design-grants.md](design-grants.md#grantees-and-classes). No package
+  installed at run time is ever named, so what an installed app may
+  hold is the `offer apps` lines.
 
 So the board's own apps keep the exact grants their configuration
 needs, `clock.sample` alone, a network bounded to two sockets, a login
 grant of `open_login` alone on `tty_line` with one row admitting
-`remote`, and the
-integrator writes them in the one form the integrator already writes
-for every domain.
+`remote`, and the integrator writes them in the one form the integrator
+writes for every grant.
 
-The build counts every place of `max` at the whole `apps` offer, and
-each facet row granted to a package of the image once more, since only
-that package can take it. An image package that storage withholds at
-boot leaves a place an installed app may take at the whole offer,
-which is what that place was counted at, so no withheld header can
-make the tables, connections or pixel areas fall short.
+The build counts every place of `max` at the whole offer to apps, and
+each `offer @app.NAME` line once more, since only that package can take
+it. An image package that storage withholds at boot leaves a place an
+installed app may take at the whole offer, which is what that place was
+counted at, so no withheld header can make the tables, connections or
+pixel areas fall short.
 
 ### What the build derives
 
@@ -763,9 +766,9 @@ make the tables, connections or pixel areas fall short.
 | `root_memory` | the system's sum and the least size of `users` ([Memory](#memory)) |
 | `max_domains`, `max_connections` and each server's connections | the domains, the templates' quotas, `max`, and each grant's grantee and server |
 | the display domain's outer budget | the pixel areas and lanes property 18 sums |
-| a facet row's `max_request`, `in_flight`, `reductions`, `period_ns` and `max_heap_size` | its service's `quantity` lines, unless the row states another |
+| a grant's quantities | its interface's, unless the line states another ([design-grants.md](design-grants.md#limits)) |
 | a session template's argument line | the template's recipe, as the app template's is derived |
-| a principal, a session template, a `start` row and a release script for each app of the board | its `app` row, the facet rows granted to it and the package's declaration |
+| a principal, a session template, a `start` row and a release script for each app of the board | its `app` row, the lines offered to it and the package's declaration |
 
 A manifest that states a value the build derives is refused, so no
 number is written by hand and then checked for agreement. No principal
@@ -920,7 +923,7 @@ The gate that chooses the kernel decides it (decision 17 of
 
 | When | Who | What |
 | --- | --- | --- |
-| build | the manifest check | every device has one holder; the board's own domains fit the system's sum; `max` places at the whole `apps` offer, and each facet row granted to an image package once more, fit every table, connection quota and pixel area; every facet row's parameter and holder checks, those granted to an app included; the `exec` marks (AM3); the image's packages pass admission; `root_memory` |
+| build | the manifest check | every device has one holder; the board's own domains fit the system's sum; `max` places at the whole offer to apps, and each `offer @app.NAME` line once more, fit every table, connection quota and pixel area; every line's parameter and holder checks, those offered to an app included; the write-and-exec rule (AM3); the image's packages pass admission; `root_memory` |
 | boot | the root task, the console and root's SSH login | the root budget is at least `root_memory`; `users` is the remainder; each console line's wall, and root's SSH login's where the manifest reserves it, is carved before any app starts |
 | install | the package process | the file check, the signature, admission: needs within the offer, GATT services apart, a free place of `max` |
 | start | the start service and the kernel | the row's settings, judged; the slice carved from `users` or refused; the display free |
@@ -947,8 +950,11 @@ partition rewritten:
 
 The last row on the left is the price of copy and run, and it is the
 one FreeBSD and QNX pay: a machine that runs files from a disk trusts
-the disk. It is the manifest's choice, one field per session template.
-A board whose templates do not say `home exec` removes that direct
+the disk. It is the manifest's choice, made per session template by a
+line of the home service ([design-grants.md](design-grants.md#roles)):
+`grant @session.system rwx` runs from the system principal's home, and
+`grant users rwx` from every person's. A board whose home service holds
+no `rwx` line removes that direct
 route: no program then starts a file the storage domain can replace.
 It does not make every byte that runs come from the image or a sealed
 package, for the reasons the next section gives.
@@ -1032,7 +1038,7 @@ file of the data partition widens (AM1, AM4).
 | a package whose needs pass the offer, or whose signer is not trusted | the copy's close fails with admission's or the file check's reason ([design-packaging.md](design-packaging.md#admission)) |
 | a `deny` of a service the app does not request, a `memory` below the least, an unknown field | the line is skipped and reported |
 | a start that `users` cannot hold | `no_memory`, shown at `/svc/start` |
-| a manifest that states a derived value, an `app` row without its package, a facet row granted to an app the image does not hold, `rw` with `exec` outside a marked home | the build refuses the image, naming the row |
+| a manifest that states a derived value, an `app` row without its package, an `offer @app.NAME` line for an app the image does not hold, `write` with `exec` on a line of any service but the home service | the build refuses the image, naming the row |
 
 ## Security
 
@@ -1213,7 +1219,7 @@ domain does not hold; a space never outlives its parent; only
 | **A local setting that adds a service** | The same record. `deny` and `memory` are the two settings that cannot add |
 | **Manifest rows for each of the board's apps** | A second way to be an app, with its own release script and argument line. An `app` row, the facet rows granted to it and a package give one |
 | **Defaults alone for the board's own apps** | `ntpd` needs `clock.sample` alone and a network bounded to two sockets, and `bleuart` a login grant of `open_login` alone on `tty_line` with one row admitting `remote`, which the login holder table requires exactly. Facet rows granted to the package keep those choices in the form every facet row has, and no installed app can be such a grantee |
-| **Parameters in an app's declaration** | A rule for each parameter in admission and the mint, reachable by any signer. Installed apps take the `apps` row's defaults; the board's own apps take facet rows the integrator writes and the build checks |
+| **Parameters in an app's declaration** | A rule for each parameter in admission and the mint, reachable by any signer. Installed apps take the `offer apps` lines; the board's own apps take `offer @app.NAME` lines; the integrator writes both and the build checks them |
 | **Counting each image package at its needs** | A package that storage withholds frees a place an installed app can take at the whole offer, so the count falls short (PK2). Every place at the whole offer has no such case |
 | **Reserving an image package's place by name**, so that its count at its needs holds when it is withheld | It keeps the saving but adds a reservation kept for a name whose header may never be read. The saving is in pixel areas only, and the whole offer is the existing count |
 | **A pixel area charged to the app**, so that `max` costs only table places | The display reads the area and pays for it so that a client's end never takes memory the display still maps (D16 of [design-domains.md](design-domains.md#invariants); [design-display.md](design-display.md#the-pixel-area)) |
@@ -1227,7 +1233,7 @@ domain does not hold; a space never outlives its parent; only
 
 | Risk | Likelihood | Impact | Mitigation |
 | --- | --- | --- | --- |
-| a person runs a file a compromised storage domain replaced | low | their session's rights | `home exec` is the manifest's choice; stated in the release's known limits |
+| a person runs a file a compromised storage domain replaced | low | their session's rights | an `rwx` line of the home service is the manifest's choice; stated in the release's known limits |
 | an Erlang script costs a domain for each run | certain | slow, memory-heavy scripts | measured on the watch list ([todo-performance.md](todo-performance.md)); a command domain is kept while its program runs |
 | apps fill `users`, so a login over the web, another person's, or a second root login over SSH is refused | medium | that login waits until an app stops | each console line, and root's SSH login where the manifest reserves it, always admits (decision 15) |
 | the reserved logins' walls hold memory nobody is using | certain | on a large machine an eighth of `users` per wall | one wall per console line the machine serves, and root's SSH wall only where the manifest reserves it; `share` is the manifest's choice per template |

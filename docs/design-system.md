@@ -277,14 +277,22 @@ manifest holds:
   machine, whose medium, whatever it is, the device's domain serves
   whole to the media domain
   ([design-drives.md](design-drives.md#manifest-rows));
-  its **facets**, each
-  naming a service that the system release or another configured domain
-  serves, with the grant's limits; and its **introductions**, each naming
-  another configured domain.
+  and its **introductions**, each naming another configured domain. The
+  services it holds are the lines of the service rows that name it.
+* **Each service:** its row, naming its server and interface, its
+  rights ceiling, its role and mount, and its `grant` and `offer`
+  lines, which say who holds it, with what rights, at what root and with
+  what parameters; one line applies to each grantee, the one naming it
+  or else its class's, and every other grant the system makes is a
+  fixed rule of its own design
+  ([design-grants.md](design-grants.md#the-relation-stated-at-the-service)).
+  The packed manifest holds the lines expanded to parties, each with
+  its interface's quantities, and a design that speaks of a facet row
+  means one such expanded grant.
 * **Each display:** a record named after the `windows` service it
   describes, whose server is the display domain, so the display's name
   is that service's everywhere; its policy, idle policy and reserved
-  chord. Who may draw on it, and how much, are the facet rows of its
+  chord. Who may draw on it, and how much, are the lines of its
   service; which session is its own, the start row that names it. The
   entry names no session and no application
   ([design-display.md](design-display.md#a-displays-session)).
@@ -668,12 +676,12 @@ violation fails the build with the property, the record and the field:
     whose start rows fill a principal's quota or memory with no room left
     for the console's login fails the build, not the boot. A system
     principal with no session template gives the console no session, and
-    none is planned for it. Every facet row of the resolved manifest,
-    the rows the build derives included, that grants the data
+    none is planned for it. Every grant of the resolved manifest, the
+    package rule's and the derived rows included, that grants the data
     partition's `etc` tree, which holds `/etc/start.conf`, with rights
     other than read-only is granted to one of two grantees: the system
     domain, whose start service writes the file for `service enable` and
-    `disable`, or a session template that a facet row also grants the
+    `disable`, or a session template that a line also grants the
     start service's tree, `start`, read-write; so only the start service and who may
     command the start table may rewrite its settings
     ([design-apps.md](design-apps.md#the-start-table)). No session
@@ -695,10 +703,9 @@ violation fails the build with the property, the record and the field:
     other than the system domain, which a check that admits any domain
     misses; a check that admits a writable `etc` grant to templates
     holding `start` alone, which refuses every manifest whose system
-    domain holds `etc` read-write; an `apps`
-    row naming `etc` in `services` under a build whose property 19 lacks
-    its `etc` exclusion, so the derived row grants `etc` to the app
-    template, which this clause still refuses; a boot view that does not
+    domain holds `etc` read-write; an `offer apps` line of `etc` under a
+    build whose offer check lacks its `unscoped` refusal, which this
+    clause still refuses; a boot view that does not
     look for `ERX_START_FLAGS` in a template's environment, which admits
     a template that sets it; and a reserve that leaves the variable out,
     which admits a template with room for every other word but not for
@@ -775,9 +782,11 @@ every installed app present, is the packaging design's
     (property 19). A connection joins a pair of domains once, whatever
     grants it carries
     ([design-domains.md](design-domains.md#introduction-and-connection-down)),
-    and the manifest joins a pair by a facet row whose server and
-    grantee are both other than the system domain, the rows the build
-    derives included (`home`, `packages`, `system`, `bt_state`); by an
+    and the manifest joins a pair by a line whose server and grantee
+    are both other than the system domain, over every line and not over
+    what a session's plan selects at run time, each image package's own
+    lines counted once more
+    ([design-grants.md](design-grants.md#what-reads-the-relation)); by an
     `introduce` row; by an app tree, as
     [design-app-trees.md](design-app-trees.md#what-the-grants-count)
     counts; and by each grant of an interface no row grants, one case
@@ -790,9 +799,10 @@ every installed app present, is the packaging design's
     the sessions its logins start, and the `web` service's
     server and the console's root session for `web_line`. A facet the system domain
     serves or holds travels on a system connection and joins no pair. A
-    template's sessions are counted as its fullest one. Each limits
-    record's `connections`, for every domain and template that takes
-    it, holds the connections naming it and, if it has any, one more,
+    template's sessions are counted as its fullest one. The build
+    derives each limits record's `connections`, which no source states,
+    for every domain and template that takes it: the connections naming
+    it and, if it has any, one more,
     for **one predecessor at a time**: a domain that ends leaves its
     connections closing until each survivor answers `connection_down`,
     and its successor, a configured domain's restart, a session's next
@@ -801,9 +811,9 @@ every installed app present, is the packaging design's
     one survivor, or a survivor that never answers, refuses an
     introduction at the survivor's quota, which fails that grant for its
     pair and is logged; the survivor's own quota bounds what it keeps
-    (A3). A quota above the count is room for what domains ask at run
-    time, a creation, `erx_domain:introduce/2` or a carrier's request,
-    which the check does not count. The build derives `max_connections`,
+    (A3). What domains ask at run time, a creation,
+    `erx_domain:introduce/2` or a carrier's request, the check does not
+    count. The build derives `max_connections`,
     which no source states: a system connection and the whole
     `connections` quota of each domain the manifest can run at once, a
     configured domain at its record's, each place of a principal's
@@ -815,10 +825,11 @@ every installed app present, is the packaging design's
     refusal is one domain's quota's. A requested domain chooses its own
     `connections` within `max_connections`, so its rows past its place's
     count are refused at connect with `ERX_ELIMIT`. Seeded
-    violations: a count that leaves out one pair, which admits a domain
-    whose quota that pair fills; a check that counts a session template
-    once, which admits a server whose quota a template's second session
-    fills; and a check without the predecessor's one more.
+    violations: a count that leaves out one pair, which derives a quota
+    that pair fills; a check that counts a session template
+    once, which derives a server quota a template's second session
+    fills; image packages not counted once more; and a count without the
+    predecessor's one more.
 
 Each property has a test that seeds one violation into a manifest and
 expects the build to fail with that property's diagnostic.
@@ -2466,15 +2477,13 @@ the log names the holder's principal.
 **Manifest rows.** Every development manifest
 (`config/manifest/development.txt`, which both boards' manifests follow)
 declares the `machine` service, served by the system domain as a `files`
-instance, and one facet row granting it to `@session.system`. Its
-`max_request` is `files_max_frame_min`, as for every `files` grant
-(property 16); one write in flight is enough for a file that takes one
-word; and the grant holds only its fids, so its `max_heap_size` is
-small. Its `reductions` and `period_ns` are the values every facet row
-carries, and no CPU limit binds an `erx_fs`
-grant, so what bounds repeated requests is the first begin, after which
-every write is answered `ebusy` and logs nothing, and the grant's one
-write in flight. The grant travels on the session's system connection,
+instance, with one line, `grant @session.system`. As a tree grant it
+takes no quantities
+([design-grants.md](design-grants.md#limits)): the file-request
+admission bounds its client by the owner's `file_records`, and no CPU
+limit binds an `erx_fs` grant, so what bounds repeated requests is the
+first begin, after which every write is answered `ebusy` and logs
+nothing. The grant travels on the session's system connection,
 so `max_connections` does not change, and no `abi/services` file is
 added: `abi/services/files.txt` declares the interface, and the facet
 table check (FacetNames) takes the row from these manifest records.
@@ -2725,10 +2734,10 @@ interface `drive`, which `abi/services` marks `served_by drive`, and the
 name it is installed under `{drive, N}`, N the row's drive number, from
 the manifest, never from a report. Its limits are the interface's one
 operation, `window`, as the operations the grant lists, `drive => N`,
-so the mint learns which drive it mints for, and the five quantities
+so the mint learns which drive it mints for, and the three quantities
 `abi/services/drive.txt` declares, as a session line's limits are its
-interface's: `max_request` 65,536, `in_flight` 8, `reductions`
-1,000,000, `period_ns` one second and `max_heap_size` 131,072 words,
+interface's: `max_request` 65,536, `in_flight` 8 and `max_heap_size`
+131,072 words,
 which hold the facet and the window proxy it starts for each medium
 ([design-drives.md](design-drives.md#how-the-grant-reaches-the-media-domain)
 gives each figure's reason). A configured domain's ready report
@@ -3112,8 +3121,8 @@ with what its grant names. The pieces:
   check refuses a `service` or `facet` row of such an interface, and a
   `service` row named as one.
 * **The grant's quantities.** No facet row states a line's grant, so the
-  interface does, with a `quantity` line for each of the five a facet row
-  carries ([design-abi.md](design-abi.md#services-facets-and-their-parameter-schemas)),
+  interface does, with a `quantity` line for each a message interface
+  takes ([design-grants.md](design-grants.md#limits)) ([design-abi.md](design-abi.md#services-facets-and-their-parameter-schemas)),
   each required of a `served_by session` interface:
   * `max_request` is derived from every argument variant the line
     serves, under both measures a request meets: the decoded size that
@@ -3145,9 +3154,7 @@ with what its grant names. The pieces:
     16 for `web_line`, one per view a connection may open together. What
     lives past its request is bounded by the line process's own limits,
     `tty_line_max_channels` ttys and 64 views.
-  * `reductions` and `period_ns`, the grantee's share of the session's
-    grant, 100,000 reductions a second for both, and `max_heap_size`,
-    65,536 words, room for twice the largest request with the facet's
+  * `max_heap_size`, 65,536 words, room for twice the largest request with the facet's
     own state.
   * The queue quota is the session runtime's own `-erx queue_quota`, as
     for every process outside the system domain

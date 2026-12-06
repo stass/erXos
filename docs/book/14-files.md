@@ -750,7 +750,7 @@ holds, each under its service's name: `/svc/start`, the start table's
 commands, and `/svc/machine`, the machine's end, which the system
 domain serves; `/svc/bluetooth`, which the Bluetooth domain serves; and
 each serving app's tree. Who holds each is unchanged by where it
-appears: the manifest's facet rows grant a system service's tree, and
+appears: the manifest's grant lines grant a system service's tree, and
 the domain service grants an app's to each session whose template holds
 the `start` facet
 ([design-app-trees.md, The construction](../design-app-trees.md#overview)).
@@ -849,8 +849,10 @@ What does the user see when a part dies?
 
 A domain that floods a server fills its own lane and waits in its own
 runtime ([chapter 10](10-domains.md#1024-when-a-lane-is-full)). A
-grant holds at most the requests in flight its facet row sets, 16 for
-`data` in the development build's manifest.
+tree grant carries no count of its own: the tree's owner bounds each
+client by its `file_records` and the client's own reservations
+([design-file-requests.md, Admission](../design-file-requests.md#admission),
+[design-grants.md, Limits](../design-grants.md#limits)).
 
 ## 14.8 Design choices
 

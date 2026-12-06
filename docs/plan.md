@@ -412,6 +412,30 @@ tests come first or with the ladder they test:
    triggers it, the layer that injects it and the seed that removes it.
    A row without all three does not land.
 
+## Grant work
+
+[Grants](design-grants.md) owns who may reach which service: one
+relation, written as `grant` and `offer` lines of each service's row,
+one record and one lifecycle per grant, and the namespace, `/svc`
+visibility and connection quotas read from it. Its eight steps follow
+package 3 of
+[design-file-requests.md](design-file-requests.md#order-of-work), one
+owner for each tree, which removes the per-grant file process, and run
+in the order
+[design-grants.md](design-grants.md#order-of-work) gives, each one
+branch with its tests and seeded faults.
+
+| Step | Required result |
+| --- | --- |
+| 1. Limits | tree interfaces take no quantities; `reductions` and `period_ns` leave the interfaces, the rows and the packed facet record; the `files` exemption from the restatement refusal goes |
+| 2. One lifecycle | a grant record names its server's owner; local mints carry tags; a system-domain tree service's grants return to `idle` when its supervisor ends and are minted again |
+| 3. Rights | interfaces declare rights and their default; the service ceiling and the aliases; the write-and-exec rule that keeps executable homes |
+| 4. Lines in the service row | the `facet` record and its `name` label go; the reader ties each verb to its grantee kind and refuses a grantee named twice; each board's expanded relation equals its parent commit's |
+| 5. Classes and named holders | `users`, precedence and `mount`; `WELL_KNOWN` and the derived grantee kinds go, `wifi_etc`'s administrators named in lines; `erx_ns:place/1` goes |
+| 6. Apps | `offer` and the `apps` class, the apps row's `services` and `gatt` gone; each app's grant rooted at its own package file; `parts`, `confined` and `trusted` per build kind |
+| 7. Derived connections | each limits record's `connections` derived over every line |
+| 8. Operations are rights | a configured server's facet filters operations as the system domain's does |
+
 ## M0: The tree, the toolchain and the oracle
 
 **Exit.** `make check` passes offline after `make fetch`: OTP 29.1.2,

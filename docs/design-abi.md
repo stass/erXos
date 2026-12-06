@@ -2022,8 +2022,9 @@ connection, with no additional capabilities or transitive authority.
 
 Within `service NAME NUMBER`, the members are `operation NAME NUMBER`,
 `liveness OPERATION_NAME`, `served_as message|tree`, `served_by
-session`, `links none`, `offered_to apps`, `quantity KEY VALUE` and `parameter NAME NUMBER KIND CARDINALITY BOUND checked_by
-HELPER`.
+session`, `links none`, `offered_to apps`, its rights and their
+default, `quantity KEY VALUE` and `parameter NAME NUMBER KIND
+CARDINALITY BOUND checked_by HELPER`.
 
 * `served_as` is stated by every interface, so no interface is served
   one way by omission. `tree` marks an interface whose grants are
@@ -2049,14 +2050,24 @@ HELPER`.
   every entry on a facet of one of them `nofollow` at each resolution,
   naming no interface itself ([design-drives.md](design-drives.md#links-and-rights),
   [design-app-trees.md](design-app-trees.md#links)).
-* `offered_to apps` says that a board's `apps` row may offer apps a grant
-  of the interface. It is the allow-list of property 19 of
-  [design-packaging.md](design-packaging.md#the-builds-check): an
-  interface that does not state it is offered to no app, so a new
-  interface stays out of apps' reach until its file says otherwise.
-  `net`, `windows`, `ble` and `inspect` state it; of the `files`
-  services only the data partition's, whose grant the build roots at each
-  app's own directory, is offered.
+* `offered_to apps` says that an `offer apps` line may offer apps a
+  grant of the whole tree or service, because the interface's server
+  scopes each grant to its holder. It is the allow-list of the
+  `unscoped` refusal of
+  [design-grants.md](design-grants.md#the-rules): an interface that
+  does not state it is offered to no app, unless its service has the
+  `parts` role, so a new interface stays out of apps' reach until its
+  file says otherwise. `net`, `windows`, `ble` and `inspect` state it;
+  of the `files` services only one with the `parts` role, the data
+  partition's, whose server roots each offer at the app's own
+  directory, is offered.
+* The interface's rights are a set of names, and their default: `files`
+  declares `read`, `write` and `exec`, default `read` and `write`;
+  `svc` and `media` declare `read` and `write`; a message interface's
+  rights are its operations, default all of them, and `net`'s are none
+  ([design-grants.md](design-grants.md#rights)). A service row's
+  `rights` ceiling lies within them, and the reader refuses a default
+  outside them.
 * A facet row's operations are explicit operation numbers of its
   interface, strictly ascending; a schema revision does not add newly
   declared operations to an existing grant. A tree service's row names
@@ -2103,20 +2114,20 @@ HELPER`.
   by number. Liveness records name services whose interface declares
   its liveness operation; all use the kernel watchdog's period and
   cannot extend its deadline.
-* A `quantity KEY VALUE` line gives one of a facet row's quantities
-  (`max_request`, `in_flight`, `reductions`, `period_ns`,
-  `max_heap_size`), positive and at most once each. It is the
-  default for every grant of the interface: an app's rows, which
-  [design-packaging.md](design-packaging.md#the-apps-row) derives from
-  the `apps` row, take each quantity from their service's declaration,
-  and the manifest check refuses an `apps` row naming a service whose
-  interface leaves one out; a session's line, whose grant no row
-  states, takes all five from its interface, which must declare them;
-  and a source's own facet row takes each quantity it leaves out from
-  its interface, stating one only to override it. A row that leaves out
-  a quantity its interface does not declare is refused, and so is one
-  that states a quantity equal to its interface's, so each default is
-  written once.
+* A `quantity KEY VALUE` line gives one of the quantities a grant of
+  the interface takes, positive and at most once each: a message
+  interface's `max_request` and `in_flight`, which its facet enforces,
+  and `max_heap_size` where a proxy binds it (`drive`, `sdio`); a tree
+  interface served through `erx_fs` takes none, since the file-request
+  admission bounds its clients
+  ([design-grants.md](design-grants.md#limits)). It is the default for
+  every grant of the interface, an app's included; a session's line,
+  whose grant no manifest line states, takes each from its interface,
+  which must declare them; and a grant or offer line takes each
+  quantity it leaves out from its interface, stating one only to
+  override it. A line that states a quantity its interface does not
+  take is refused, and so is one that states a quantity equal to its
+  interface's, so each default is written once.
 * `served_by session`, at most once, marks a message interface that a
   session serves as its line to a front end, which the domain service
   grants only on a request naming the grantee and no manifest row grants
@@ -2233,8 +2244,7 @@ image's format.
 | `session PRINCIPAL` | the session template of the principal its name names, so a principal has one; `limits` reference; `runtime`, `release` artifact references; `args`, `env` vectors |
 | `unit NAME` | `placement` string naming a complete checked platform unit; `holder` domain reference or `system` |
 | `window NAME` | `holder` domain reference; `device` checked platform-device string; `role` declared role name; `partition` integer; `image` image reference or `none`; `drive` integer |
-| `service NAME` | `server` domain reference or `system`; `interface` qualified ABI service name |
-| `facet NAME` | `grantee`, `service` references; `operations` list; repeated `parameter KEY VALUE`; `max_request`, `in_flight`, `reductions`, `period_ns`, `max_heap_size`, `queue` integers, each quantity its interface's `quantity` line when absent |
+| `service NAME` | `server` domain reference or `system`; `interface` qualified ABI service name; optional `rights` ceiling, one role `parts`, `homes` or `packages`, `confined`, `mount` path; repeated `grant WHO [RIGHTS] [at PATH] [KEY VALUE]...` and `offer WHO [RIGHTS] [KEY VALUE]...` lines, each quantity its interface's `quantity` line when absent ([design-grants.md](design-grants.md#the-relation-stated-at-the-service)) |
 | `introduce FROM TO` | two domain references on the declaration line; no properties |
 | `liveness SERVICE` | one service reference on the declaration line; no properties |
 | `shell_principal PRINCIPAL` | one principal reference on the declaration line; no properties |

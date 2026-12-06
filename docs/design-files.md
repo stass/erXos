@@ -1767,11 +1767,12 @@ service's state, with the service trees its registry holds placed in it
 [design-service-namespace.md](design-service-namespace.md#the-directory-svcname)). `/tmp` is the grant
 of the domain's own RAM file server, which the runtime starts and mounts
 itself ([design-tmp.md](design-tmp.md#starting-and-mounting)). A facet that serves
-a tree carries its grant's rights, `ro`, `rw` or `rx`, those of its
-facet row, which the domain service takes from the manifest, so a tree whose programs a domain may run, such as a
-directory of executables, comes only from a facet granted with `rx`, and
-a domain that should write a tree and run what it wrote holds two facets
-on one tree, through which a file is one entry of a session's file table.
+a tree carries its grant's rights, a set of `read`, `write` and
+`exec`, those of its line, which the domain service takes from the
+manifest ([design-grants.md](design-grants.md#rights)), so a tree whose
+programs a domain may run, such as a directory of executables, comes
+only from a facet granted `exec`, and only a person's home, on a line
+of the one `homes` service, holds `write` and `exec` together.
 
 **Binding.** `erx_ns:bind(From, To)` makes the subtree visible at `From`
 visible at `To` as well: it adds an entry with the mount that `From`
@@ -1870,10 +1871,12 @@ services alike, rooted at the volume's top, at `/packages` or
 session, whose table holds both the `data` facet at `/data` and its
 `home` facet at `/root`, `/data/root/notes` and `/root/notes` are one
 file under one identity, with one file object when mapped from both
-paths ([design-programs.md](design-programs.md#file-objects)). A facet
-row's `tree` (`files_tree`, `abi/services/files.txt`) picks where a
-grant is rooted within its service, `installed` or `home`, and is not
-the grant's tree. That name comes from one place, the
+paths ([design-programs.md](design-programs.md#file-objects)). The
+service's role picks where a grant is rooted within its service
+([design-grants.md](design-grants.md#roots)): the whole tree, the
+grantee's own part (a person's home, an app's directory) or, for an
+app's package, one file, from which every walk answers `enotdir`; that
+place is not the grant's tree. That name comes from one place, the
 server: `erx_fs:start_link/3,4`, through which every grant starts, a
 mint's, a domain's own and a session export's alike, answers the
 grant's pid with the tree's name, the name an `attach` is checked
@@ -2078,29 +2081,34 @@ added:
 
 * **The tree.** The storage domain serves the volume's homes as a files
   service of their own, `home`, beside `data` and `packages`. A grant of
-  `home` is always rooted at one user's home: its facet row states the
-  files interface's tree `home` (`files_tree`), and `erx_f2fs`'s
+  `home` is always rooted at one user's home: the service has the
+  `homes` role ([design-grants.md](design-grants.md#roles)), and
+  `erx_f2fs`'s
   `subtree/3` roots it at the home of the user the mint request names,
   the grantee's user name, which the domain service puts in every mint
   request, `root` for the system principal as its sessions are named.
   `erx_ns:home_place/1` refuses a name that is not one path name, so
   no name reaches above `/home`, and maps `root` to `/root`. A grant
-  of `home` whose row states no tree has no root and is not started,
-  so no grant reaches the homes as a whole; a mint's grant, whose root is
+  of `home` with no user name has no root and is not started, so no
+  grant reaches the homes as a whole; a mint's grant, whose root is
   pending until the volume's outcome, ends there instead, its tree's
   `init` refusing a home with no root
   ([Version and attach](#version-and-attach)).
-* **The row.** The build derives a read-write facet row `home` of the
-  manifest's service `home_service`, with `tree home`, for every session
-  template but the app template, whose sessions have their own directory
-  among `apps/`
+* **The lines.** The `homes` role stands for the line `grant users
+  rw`, which every person's session template takes unless a line of
+  the service names it, so every user's session holds its home by
+  construction; the app template is no person's template, and its
+  sessions have their own directory among `apps/`
   ([design-packaging.md](design-packaging.md#where-an-apps-files-lie)).
-  The build's check refuses a source row of `home_service` and lets only
-  derived rows state a tree, so no row roots a home grant elsewhere and
-  every user's session holds its home by construction; it refuses a row
-  of `data_service`, the whole volume, for any grantee but the system
-  domain and, in a development manifest, root's template
-  ([design-packaging.md](design-packaging.md#the-builds-check)).
+  The role takes only lines naming people's templates or `users`, with
+  rights `rw` or `rwx`, so no line roots a home grant elsewhere or gives
+  one to an app or a configured domain, and `grant @session.system rwx`
+  is how a board lets root run what it copies home
+  ([design-grants.md](design-grants.md#roles)). The data partition's
+  service has the `parts` role, so a grant of the whole volume goes
+  only to the system domain and, in a development build, the system
+  principal's templates
+  ([design-grants.md](design-grants.md#roots)).
 * **The entry.** A session mounts its `home` facet at its home's path,
   which `erx_ns:home_place/1` makes from the session's login name, the
   prefix of its node name

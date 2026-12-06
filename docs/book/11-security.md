@@ -5,7 +5,8 @@
 > refusal of a mapping that is writable and executable; the three
 > runtime images; and the escaping of untrusted text. Designed: budgets that refuse, CPU bands, devices behind an IOMMU,
 > the branch-predictor workaround at kernel entry, a safe decode of other domains' messages in the system domain, login
-> with a passphrase, and the key vault. Table 11.4 in section 11.13
+> with a passphrase, the key vault, and the manifest's grants written
+> as lines of each service's row. Table 11.4 in section 11.13
 > lists both in full.
 
 **Background needed.** [Chapter 2](02-microkernels.md) for
@@ -405,29 +406,36 @@ name
 of the session the front end holds but those its replies hand out
 ([design-system.md, A session's lines](../design-system.md#a-sessions-lines)).
 
-A grant is a row of the system manifest. Here is one from
-`config/manifest/development.txt`, abridged (the full row also sets
-a CPU share, section 11.6.2):
+A grant is a line of the system manifest, written in the row of the
+service it grants, so a service's row lists every holder it has
+([design-grants.md](../design-grants.md#the-relation-stated-at-the-service)).
+Here is the clock service's row, abridged:
 
 ```text
-facet root_clock
-  name "clock"
-  grantee @session.system
-  service @service.clock
-  operations set
-  max_request 256
-  in_flight 1
+service clock
+  server system
+  interface clock
+  grant @session.system set max_request 256 in_flight 1
+  offer @app.ntpd sample
 ```
 
 Every session made from the system principal's template, which is
 root's session, gets a facet named `clock` in front of the clock
 service. The facet admits only `set`, takes a request of at most 256
-encoded bytes, and holds at most one in flight. The manifest check
-refuses a row whose service no file under `abi/services/` declares
+encoded bytes, and holds at most one in flight. `grant` names the
+board's own parties: the system domain, a configured domain, a
+person's session template, or the class `users` of all of them;
+`offer` names apps, which hold an offer only when they ask for the
+service and the machine's settings do not deny it, so no line can give
+an app anything unconditionally. For each grantee one line applies,
+the one naming it or else the one naming its class, and rights only
+narrow from the interface's to the service's ceiling to the line's.
+The manifest check refuses a row whose interface no file under
+`abi/services/` declares
 ([chapter 7](07-one-source.md#78-declared-services-and-inspection-paths)).
 
 When a domain reports that it is ready, the domain service mints its
-facets from the rows that name its template, each bound to that domain
+facets from the grants that name it or its template, each bound to that domain
 alone (`grant_facets` in
 `erlang/apps/erx_domain/src/erx_domain_srv.erl`), and hands it their
 pids by name. That is the only way a domain learns a facet.
@@ -595,18 +603,9 @@ can add it to a handle that lacks it.
 
 ### 11.8.1 The grants
 
-Two rows grant the clock service. Root's session holds `set`
-(section 11.6.1). On the Raspberry Pi, the session of the `ntpd`
-principal, which runs the network time client, holds `sample`
-(`config/manifest/raspi4b-development.txt`, abridged):
-
-```text
-facet ntpd_clock
-  name "clock"
-  grantee @session.ntpd
-  service @service.clock
-  operations sample
-```
+Two lines grant the clock service (section 11.6.1). Root's session
+holds `set`. On the Raspberry Pi, `ntpd`, the app that runs the network
+time client, holds `sample`, by the line `offer @app.ntpd sample`.
 
 A `sample` is a time server's measurement, which the clock service
 checks against its step rules; a `set` moves the clock to a time the
@@ -707,7 +706,7 @@ A principal has a name, a budget, a CPU share and quotas
 ([design-domains.md, Principals, sessions and quotas](../design-domains.md#principals-sessions-and-quotas)).
 Its **session template** says what a session of that principal gets:
 its runtime, its Erlang release, its limits, and, through the
-manifest's facet rows, the services it may use. A **session** is a
+manifest's grant lines that name it, the services it may use. A **session** is a
 domain made from the template, in which a person's shell, commands and
 programs run. A principal's authority is exactly the facets and grants
 its template names.

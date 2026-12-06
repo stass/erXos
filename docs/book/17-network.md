@@ -661,10 +661,10 @@ A domain's use of the network is one facet of the network service
 which the client's runtime installs under the name `net`. Unlike most
 facets, its process lives in the network domain, and the stack's code
 calls it `erx_net_grant`. It starts the domain's sockets and charges
-their work to its account, within the manifest's facet row and the
+their work to its account, within the manifest's grant line and the
 bounds of `abi/services/net.txt`: at most 4,096 sockets, 128 KiB to
 64 MiB of buffers across them, and ports below 1024 only when the
-row lists them. The facet process
+line lists them. The facet process
 monitors the network domain's connection to its client before it
 exports itself, so the connection's end ends the facet and every
 socket it started.

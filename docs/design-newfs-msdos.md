@@ -799,7 +799,7 @@ sector again.
 the session's authority ([design-shell.md](design-shell.md)). It writes
 only the file it is given, and it reaches a drive only through a
 `media_raw` grant, which development manifests give to root's session
-and release manifests give only in a row of their own
+and release builds give to no session template
 ([design-drives.md](design-drives.md#raw-sectors)). The operand is not a
 confinement boundary: a session holding the raw tree reaches every
 drive it lists, and the command adds nothing to that. It reads nothing

@@ -388,10 +388,11 @@ drive.
   board manifest with a media domain grants one `media` facet to the
   system principal's session template, rights `rw`, so root's session
   reads and changes its drives and no other session of that manifest
-  sees them; a development board manifest grants that template a
-  `media_raw` facet too, and a release manifest only in a row of its
-  own; the manifest check refuses a `media_raw` row to any grantee but
-  the system domain and root's session template
+  sees them; a development board manifest grants that template
+  `media_raw` too, and a release manifest grants it to no session
+  template: the service is `confined`, so the manifest check refuses a
+  `media_raw` line to any grantee but the system domain and, in a
+  development build only, the system principal's session templates
   ([Raw sectors](#raw-sectors)). The
   media domain holds the drives because each drive's window row names
   it, and no other row grants `drive`
@@ -628,7 +629,7 @@ admission**:
    ([design-system.md](design-system.md#facets-a-configured-domain-serves),
    "Providers"). A mint request carries the drive's number in its
    limits, `drive => N`, beside the interface's one operation, `window`,
-   as the operations the grant lists, and the five quantities
+   as the operations the grant lists, and the three quantities
    `abi/services/drive.txt` declares for every grant of `drive`, as a
    session line's interface declares its own
    ([design-system.md](design-system.md#a-sessions-lines)):
@@ -642,10 +643,6 @@ admission**:
      so the media domain's own requests never meet `busy`; the facet's
      own `window` asks never come near it, since each ends the proxy of
      the one before;
-   * `reductions`, 1,000,000, and `period_ns`, one second: the share of
-     the serving domain's grant that the media domain's requests may
-     spend, sized for a medium read at full speed and to be measured
-     ([todo-performance.md](todo-performance.md));
    * `max_heap_size`, 131,072 words, 1 MiB on a 64-bit runtime: room for
      `in_flight` requests of `max_request` and the binaries of their
      replies, with the process's own state. The facet and its proxy each
@@ -1931,20 +1928,24 @@ mounts at `/media/raw`:
   walk of `/media/diskN` does, so its listing names every volume.
 * **Holding the grant is the authority.** `media_raw` is a service of
   the `media` interface, so its grants carry the `nofollow` mark, take
-  the rights `ro` or `rw`, and are refused to an `apps` row as `media`'s
-  are ([Manifest rows](#manifest-rows)). It is a tree of its own, and a
+  the rights `ro` or `rw`, and are never offered to apps, as `media`'s
+  are not ([Manifest rows](#manifest-rows)). It is a tree of its own, and a
   grant reaches the files of one tree
   ([design-files.md](design-files.md#version-and-attach)), so no `media`
   grant reaches a sector whatever its rights, and a `media_raw` grant
   reaches every drive's sectors and nothing else. The allow-list is the
-  manifest's `media_raw` facet rows: every development board manifest
-  grants one, rights `rw`, to root's session template, and the manifest
-  check refuses a row to any grantee but the system domain and root's
-  session template. A release manifest grants it only in a row of its
-  own, where the manifest check sees it: a program root starts inherits
-  root's namespace unless its starter narrows it, so a blanket grant
-  would hand every such program every drive's sectors
-  ([design-fsck-fat.md](design-fsck-fat.md#security)). The media tree's root lists one empty directory, `raw`,
+  lines of the `media_raw` service row, which is `confined`
+  ([design-grants.md](design-grants.md#roots)): every development board
+  manifest grants it, rights `rw`, to root's session template, and the
+  manifest check refuses a line to any grantee but the system domain
+  and, in a development build only, the system principal's session
+  templates, so in a release build no session template holds it
+  (decision D6 of [design-grants.md](design-grants.md#decisions)): a
+  program root starts inherits root's namespace unless its starter
+  narrows it, so a grant to root's template would hand every such
+  program every drive's sectors
+  ([design-fsck-fat.md](design-fsck-fat.md#security)), and a release's
+  system shell gains no raw sectors. The media tree's root lists one empty directory, `raw`,
   beside the drives, so the mount point exists for a session that holds
   no `media_raw` grant too, as the release slice's `/media` does for one
   that holds no `media` grant.

@@ -481,7 +481,9 @@ The storage domain also serves `login_keys`, a read-only tree of one
 file, `root`, holding the keys of the `authorized_keys` file a user
 put on the record partition. It reads the card only when the file is
 first asked for, with the FAT reader of section 16.5.1. At boot, while
-`/root/.ssh/authorized_keys` does not exist, root's session reads
+`/root/.ssh/authorized_keys` does not exist, root's session, which
+holds `login_keys` only in a development build
+([design-grants.md](../design-grants.md#decisions), D6), reads
 `login_keys` and writes the keys there; from then on SSH reads only
 that copy, which root edits like any file. This is built. In the
 design the copy goes when SSH moves onto the login facet: root's keys

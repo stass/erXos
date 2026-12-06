@@ -158,6 +158,7 @@ gives the question the document settles.
 | [design-app-model.md](../design-app-model.md) | The app model: a program is a file, an app is a package, the board is the manifest |
 | [design-authority-ux.md](../design-authority-ux.md) | Authority at the shell: the long listing's rights, `ns`, what a refusal says, the identity commands |
 | [design-apps.md](../design-apps.md) | Apps as principals, the start table and `service` |
+| [design-grants.md](../design-grants.md) | Grants: who may reach which service, as `grant` and `offer` lines of the service's row |
 | [design-packaging.md](../design-packaging.md) | Packages: one file per app, admission, install and update at run time, the SDK |
 | [design-app-trees.md](../design-app-trees.md) | Every service's own tree at `/svc/NAME` |
 | [design-service-namespace.md](../design-service-namespace.md) | Where a service's state is read and its commands go: both in `/svc/NAME`, with `/proc` the machine's |
@@ -286,7 +287,7 @@ read next" names.
 | [8](08-kernel-interface.md) | design-fiasco.md; design-runtime.md |
 | [9](09-processes.md) | design-scheduler.md; design-fiasco.md (the scheduler on Fiasco); design-runtime.md; research-hierarchical-scheduling.md |
 | [10](10-domains.md) | design-domains.md; design-startup.md; design-runtime.md; design-system.md; design-root-session.md (spawn and load authority) |
-| [11](11-security.md) | design.md (Security); design-fiasco.md (security on Fiasco, rights); design-domains.md; design-files.md; design-time.md (who may set it); design-system.md (the vault); design-live.md (escape rules) |
+| [11](11-security.md) | design.md (Security); design-fiasco.md (security on Fiasco, rights); design-domains.md; design-grants.md; design-files.md; design-time.md (who may set it); design-system.md (the vault); design-live.md (escape rules) |
 | [12](12-memory.md) | design-fiasco.md (memory and budgets); design-system.md |
 | [13](13-native-programs.md) | design-programs.md; design-pipes.md; design-file-requests.md; design-shell.md; design-fiasco.md (vCPU upcalls on Fiasco) |
 | [14](14-files.md) | design-files.md; design-tmp.md; design-file-requests.md; design-app-trees.md; design-service-namespace.md; design-live.md (`/proc`) |
@@ -297,7 +298,7 @@ read next" names.
 | [20](20-shell.md) | design-shell.md; design-vi.md; design-ssh.md; design-live.md (ttys); design-apps.md; design-root-session.md |
 | [21](21-live-machine.md) | design-live.md; design-log.md; design-system.md (the crash record); design-fiasco.md (reporting kernel objects, the trace ring); design-debugger.md |
 | [22](22-display.md) | design-display.md; design-desktop-programs.md; design-find-act.md; design-web.md |
-| [23](23-apps.md) | design-apps.md; design-packaging.md; design-app-trees.md; design-storage.md; design-unkernel.md |
+| [23](23-apps.md) | design-apps.md; design-grants.md; design-packaging.md; design-app-trees.md; design-storage.md; design-unkernel.md |
 | [24](24-startup.md) | design-system.md; design-startup.md; design-fiasco.md; design-kernel.md (boot); design-abi.md; design-platforms.md |
 | [25](25-checking.md) | design-verification.md; design-host-oracle.md; design-build.md; design-bench.md; design-network-stack.md (its tests) |
 

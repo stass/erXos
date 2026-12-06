@@ -227,8 +227,8 @@ reads the package's header, checks it against the manifest's record,
 admits it and registers the principal `dashboard`. The start table
 starts its row; the domain service makes a session of the app template
 as `dashboard`, named `dashboard_1`, holding the row's `display` and
-`data` grants and the `packages` and `system` grants every app holds,
-both `rx`, which write nothing. Once the
+`data` grants and the grant of its own package every app holds, `rx`,
+which writes nothing. Once the
 session's grants are in place, `erx_app` mounts the package's image at
 `/app`, puts `/app/lib/*/ebin` at the end of the code path and starts
 `erx_dashboard`, which opens its window with `erx_ui:open/1`. An
@@ -259,7 +259,7 @@ clock restart` starts it on the new package. `rm
 
 | Invariant | Why it holds | What would break it | How it is checked |
 | --- | --- | --- | --- |
-| **PK1.** An app holds no grant the `apps` row does not offer, and its memory comes only from the row's budget | the declaration grammar names services, GATT services and one amount of memory; admission keeps a need only if it is one of the row's services, and a GATT service only if the row's `gatt` offers it; the session's facets are the `packages` and `system` grants and the kept needs, all rows of the manifest, and the `code_objects` facet the domain service grants every session, which reaches only the session's own budget, through the domain service's one funnel (A10); the app's principal budget is a child of the `apps` budget, so every session it starts is carved there or refused | a declaration field that carries a parameter or a grant; an admission that keeps a need the row lacks; a session plan that grants a row the app did not name; an app budget carved from the root | admission's corpus with a seeded admission that drops the subset test; the session plan's host test with a seeded plan that grants every row of the template |
+| **PK1.** An app holds no grant the manifest does not offer it, and its memory comes only from the `apps` row's budget | the declaration grammar names services, GATT services and one amount of memory; admission keeps a need only if an `offer` line applies to the app for that service, and a GATT service only if the `services` of `ble`'s offer name it; the session's facets are the grant of its own package and the kept offers, all rows of the manifest, and the `code_objects` facet the domain service grants every session, which reaches only the session's own budget, through the domain service's one funnel (A10); the app's principal budget is a child of the `apps` budget, so every session it starts is carved there or refused | a declaration field that carries a parameter or a grant; an admission that keeps a need the row lacks; a session plan that grants a row the app did not name; an app budget carved from the root | admission's corpus with a seeded admission that drops the subset test; the session plan's host test with a seeded plan that grants every row of the template |
 | **PK2.** The build's proof for the board's own domains holds with every app present | property 19 counts the app template as `max` principals in every sum that counts a principal or a template's rows (display pixel areas and connections, domain slots, start rows, principal table, name atoms), each holding every service of the row | a sum that counts the app template once; a service an app may take that no sum counts | the seeded violations of [The build's check](#the-builds-check) |
 | **PK3.** Every block of a package's image that a session reads, at `/app` or at a mount of a file of `/apps`, matched the root hash of a header the system domain authenticated | every package mount is the one EROFS mount, through `erx_verity`, and takes no layout from its caller: for `/app`, `erx_ns`'s process takes the root hash, salt and tree layout from the app's record, which the domain service fills only from a header the file check accepted; for the shell's `mount`, from the header bytes that `erx_verity:header/1` reads through the same open as the image, which it takes only for a file it reached through the `apps` grant, and the `apps` tree serves header bytes only once their SHA-256 is the one it recorded when the file check accepted them | a form of the mount that takes a layout or a root hash from its caller; a `header` mount of a file reached through any grant but `apps`; a header read the tree answers without its hash check; a mount that reads the header and the image through two opens; a read path around `erx_verity` | a QEMU test that flips one byte of an installed package's image and finds the read refused at `/app` and at a mount of it; the `apps` tree's host test of a header changed on the medium after the check, answered `eio`; a test that a `header` mount of a file of `/tmp` or `/data` is refused with `einval`; E1's build check, `Erx::ErofsReads` ([design-storage.md](design-storage.md#invariants)): no module but `erx_verity` reads a file mount's fid or the `system` window, the reader reaches a block only through `erx_verity:read/3`, and no module but `erx_ns` and `erx_storage_system` opens an image in it |
 | **PK4.** Two apps see nothing of each other, and two signers' apps of one name share no directory | each is its own principal; the domain service computes every scope from the session's principal, the app's; the storage service roots each app's `data` grant at `apps/NAME/SIGNER/`, both parts from the principal's record | a scope, storage root or name pool derived from the template's key; a data root that leaves out the signer; two apps registered under one principal | a QEMU test with two apps; the mint's host test of one name under two signers, two roots; seeded: the mint's scope taken from the template's key, and a root of the name alone |
@@ -271,7 +271,7 @@ clock restart` starts it on the new package. `rm
 | **PK10.** A package of the image and one installed at run time give the same session | both pass the file check, `erx_app_admit:admit/4` and the same session plan; only what authenticates the header differs | a second admission or plan for one of them | the session plan's host test over one header admitted both ways |
 | **PK11.** No effect of an ended package lifetime happens once the next lifetime's recovery has begun | a lifetime is one run of `erx_pkg`; `erx_pkg_io` takes every file operation on `packages` and the start service every publication, each one at a time, finishing the one it began before taking the next, and each refuses an effect whose lifetime has ended; the recovery's first request is taken after every earlier one; copy handles name their lifetime, so they end with it; `erx_pkg_io` is never restarted: its end resets the machine | an executor that takes a request without checking its lifetime; a restarted `erx_pkg_io` while a request of its predecessor may be in flight; a copy handle that outlives its lifetime | the lifetime's host test: a package process killed with two copies writing and a close queued, after which no request of the ended lifetime reaches the simulated storage after the recovery's listing; seeded: an `erx_pkg_io` without the lifetime check |
 | **PK12.** An open of a package of `/apps`, and a mount over one, reads that package's bytes or `eio`, never another package's | the `apps` tree gives each package it publishes or admits a qid path drawn from the system domain's file version counter, which no restart of the tree resets, so no path names a second file while the system domain runs, as every server keeps its paths ([design-files.md](design-files.md#identity-and-version)); an open records the path of the package it opened, and `erx_pkg_io` serves a read only while its path table holds that path for the name, checked as it takes the read; it drops the name's entry as it takes the rename over the name or its deletion, and records a new entry only from the checkpoint request that makes the rename durable, when that checkpoint succeeds, or from the recovery's `path_entry` requests, all in its one-at-a-time order, in which the tree's walks and opens also learn their paths; a mount reads only through its one fid, one open of the tree; the session's export names each mount's tree when it is mounted, so a program's file table never joins a file of an old mount to one of a new mount at the same point ([design-files.md](design-files.md#narrowing-for-a-program)) | a qid path drawn from the name, the listing's order or a counter the tree's restart resets; a read that reopens the name instead of checking the open's package; a path taken out after the rename is sent, or checked before the read is taken; a `path_entry` request sent apart from the checkpoint; a path table that a second process writes or copies; a mount that reopens the name; an export tree named by its mount point | the `apps` tree's host tests of an open across an update and across a removal and reinstall, and of an old open's read queued around the rename; the export's host test of a point mounted again with an image whose inode numbers repeat |
-| **PK13.** Each GATT service is handled through at most one grant at a time: no two admitted apps declare one, and none declares one a configured domain's `ble` row names | the build derives one `ble` row for the app template, whose `services` is the `apps` row's `gatt`, and `ble_grant` refuses a service two rows name; admission keeps a package's `gatt` only within that row's set and apart from every other admitted app's (steps 7 and 8), at install, at boot and in the build's run over the `package` rows alike; the session plan narrows the row to the intersection of its set and the app's record; an app runs one session at a time; a record changes only while no session of its app runs (PK7), so no live session holds a service its record no longer gives, after a recovery that read a changed directory as after an update; and the Bluetooth domain makes a service's state its handler's, so a handler's end leaves nothing of it for the next ([design-bluetooth.md](design-bluetooth.md#a-service-belongs-to-its-handler)) | an admission that checks `Held` against the registry, which keeps a removed app's services, or not at all; a step 8 that counts the app's own name, refusing every update; a session plan that passes the row's set whole; a source `ble` row granted to another template; a recovery that registers a changed record while the app's session runs | admission's corpus with each step seeded out; the session plan's host test ([design-bluetooth.md](design-bluetooth.md#host-tests-of-the-cores)); the manifest check's seeded rows; the recovery planner's seeded registration before its first publication; the registry's and the link's host tests of a change of owner ([design-bluetooth.md](design-bluetooth.md#host-tests-of-the-cores)); the Bluetooth suite's two-package cases ([design-bluetooth.md](design-bluetooth.md#on-qemu-against-bumble)) |
+| **PK13.** Each GATT service is handled through at most one grant at a time: no two admitted apps declare one, and none declares one a configured domain's `ble` row names | the app template holds one `ble` grant, from `ble`'s `offer apps` line, whose `services` are the GATT services apps may handle, and `ble_grant` refuses a service two lines name; admission keeps a package's `gatt` only within that row's set and apart from every other admitted app's (steps 7 and 8), at install, at boot and in the build's run over the `package` rows alike; the session plan narrows the row to the intersection of its set and the app's record; an app runs one session at a time; a record changes only while no session of its app runs (PK7), so no live session holds a service its record no longer gives, after a recovery that read a changed directory as after an update; and the Bluetooth domain makes a service's state its handler's, so a handler's end leaves nothing of it for the next ([design-bluetooth.md](design-bluetooth.md#a-service-belongs-to-its-handler)) | an admission that checks `Held` against the registry, which keeps a removed app's services, or not at all; a step 8 that counts the app's own name, refusing every update; a session plan that passes the row's set whole; a source `ble` row granted to another template; a recovery that registers a changed record while the app's session runs | admission's corpus with each step seeded out; the session plan's host test ([design-bluetooth.md](design-bluetooth.md#host-tests-of-the-cores)); the manifest check's seeded rows; the recovery planner's seeded registration before its first publication; the registry's and the link's host tests of a change of owner ([design-bluetooth.md](design-bluetooth.md#host-tests-of-the-cores)); the Bluetooth suite's two-package cases ([design-bluetooth.md](design-bluetooth.md#on-qemu-against-bumble)) |
 
 ## Data model
 
@@ -283,9 +283,20 @@ machine takes no packages. Its fields:
 | Field | Meaning | Default |
 | --- | --- | --- |
 | `memory` | the budget all apps share, in bytes; property 4 counts it within `root_memory` as it counts a principal's budget | none: required |
-| `services` | the services an app may name in `needs`, each a service of the manifest | none, so an app holds only its `packages` and `system` grants |
 | `max` | how many apps a boot can hold, the image's and the installed ones together, 1 to `apps_max_limit`, 64 | 8 |
-| `gatt` | the GATT services of `abi/gatt` that apps may handle, when `services` names `ble` ([design-bluetooth.md](design-bluetooth.md#the-ble-facet)) | none; required exactly when `services` names `ble` |
+
+What an app may hold is no field of the row. It is the `offer` lines
+of the services' rows ([design-grants.md](design-grants.md#the-relation-stated-at-the-service)):
+`offer apps` for every app, and `offer @app.N` for a package `N` of the
+image, which replaces `offer apps` for that package alone. A line may
+state rights and any parameter of its interface, each within its
+interface's checker (decision D7 of
+[design-grants.md](design-grants.md#decisions)), so a board can give
+installed apps fewer sockets than the default. The
+GATT services apps may handle are the `services` of `ble`'s `offer
+apps` line ([design-bluetooth.md](design-bluetooth.md#the-ble-facet)).
+An app with no offer it requests holds only its package and
+`code_objects`.
 
 From the row the build derives, as rows of the image's manifest that the
 board's source does not hold and the build record lists:
@@ -322,70 +333,59 @@ board's source does not hold and the build record lists:
   gives init, the network client's `-erx_net_client grant` flag and
   `-eval ok=application:start(erx_session,permanent),ok=application:start(erx_app,permanent)`,
   since `erx_app` depends on `erx_session`. Since the template names no
-  principal, no source row can name it: a facet's `@session.NAME`
-  resolves through a principal, and the template is the session row
+  principal, no line can name it: `@session.NAME` resolves through a
+  principal, and the template is the session row
   whose principal is `mf_none`, last among the sessions;
-* **one facet row for each service of `services`**, each a service apps
-  may take (property 19), granted to the app template, named as the service is. **Parameters and quantities**: the
-  row states no parameter, so each takes the default its service's ABI
-  file gives it, and it takes `max_request`, `in_flight`, `reductions`,
-  `period_ns` and `max_heap_size` from the service's `quantity` lines
-  ([design-abi.md](design-abi.md#services-facets-and-their-parameter-schemas)),
-  and `queue` from the machine's `system_queue`, as a source row that
-  states none does. A service may be named in `services` only if its ABI
-  file gives every parameter its rows take a default and declares every
-  quantity: `abi/services/windows.txt` declares `windows_default` and
-  `windows_pixels_default`, `abi/services/files.txt` gives `rights` the
-  default `rw`, `net` declares no parameter, and each of the three
-  declares the five quantities. A service of the files interface other
-  than the data partition's storage service is refused, since its grant
-  would reach the whole tree rather than the app's own directory. A service of the media interface,
-  whatever its name, is never one an app takes: its grant reaches every
-  drive's volumes and the `ctl` that ejects each drive
+* **the app template's grants**, one for each `offer apps` line of a
+  service's row ([design-grants.md](design-grants.md#the-relation-stated-at-the-service)),
+  with the line's rights and parameters, an omitted right taking its
+  interface's default within the service's ceiling and an omitted
+  parameter its interface's default, each checked by its interface's
+  checker, and with the quantities its interface declares
+  ([design-grants.md](design-grants.md#limits)); the template holds
+  no other row, which the boot view checks. An `offer apps` line is
+  refused unless its interface carries `offered_to apps`, whose server
+  scopes each grant to its holder, or its service has the `parts` role,
+  which roots each offer at the app's own part (`unscoped`); the data
+  partition's storage service has that role, so an app's `data` grant
+  is rooted among the app directories ([Where an app's files
+  lie](#where-an-apps-files-lie)). A service of the media interface is
+  never offered: its grant reaches every drive's volumes and the `ctl`
+  that ejects each drive
   ([design-drives.md](design-drives.md#paths),
-  [Commands](design-drives.md#commands)), all of the
-  machine's removable storage rather than anything of the app's own, so
-  the check refuses it as invalid, not as unsupported, and admission,
-  which takes only a service the row offers, never grants it either.
-  The default rule's one exception is `ble`, whose `services` has none: its row
-  carries `services` with the names of the `apps` row's `gatt`, the
-  services apps may handle, so `ble_grant` checks it as it checks every
-  `ble` row, and each app's session holds it narrowed to the services
-  its own package declares ([An app's session](#an-apps-session)).
-  A row of the data partition's storage service carries the parameter
-  `tree apps`, which roots its grants among the app directories ([Where
-  an app's files lie](#where-an-apps-files-lie));
-* **the `packages` rows**: the system domain's grant of the service
-  named `packages_service` (`abi/manifest.txt`), `rights rw`, and the
-  app template's, `rights rx` and `tree installed`, each with the files
-  interface's quantities. The system domain's grant is rooted at the
-  tree's root, the data partition's `packages/`, which holds two
-  directories: `new/`, where an upload's temporary file lies until its
-  checks pass, and `installed/`, where the package process renames it
-  once they have ([Installing, updating and removing](#installing-updating-and-removing)).
-  The app template's grant is rooted at `installed/`, so it reaches
-  only packages the file check accepted, the unchecked bytes of an
-  upload in progress lying where no grant but the system domain's
-  reaches;
-* **the `system` rows**: the system domain's grant of the service named
-  `system_service` (`abi/manifest.txt`), the `system` tree, `rights ro`,
-  and the app template's, `rights rx`, each with the files interface's
-  quantities; a manifest with an `apps` row holds that service, and so a
-  `system` window (property 19), so every app's session holds its
-  `system` row. The app template's two grants are `rx` because its
-  session runs its package's code from `/app`, which is mounted through
-  one of them, and an EROFS mount is `rx` only through an `rx` grant,
-  which writes nothing
-  ([design-files.md](design-files.md#invariants) F6); the service's server must be the holder of the manifest's
-  `system` window, which property 19 checks, and the tree's root is the
-  system partition's `apps/`, so neither grant reaches anything else the
-  partition might hold
-  ([design-storage.md](design-storage.md#the-system-tree));
+  [Commands](design-drives.md#commands)), all of the machine's
+  removable storage rather than anything of the app's own, and it has
+  neither the mark nor parts, so the check refuses its offer. `ble`'s
+  `offer apps` line carries `services`, the GATT services apps may
+  handle, so `ble_grant` checks it as it checks every `ble` grant, and
+  each app's session holds it narrowed to the services its own package
+  declares ([An app's session](#an-apps-session));
 * **the `apps` rows**: the `apps` service, an instance of `files` that
   the system domain serves, and its facet row granted to every session
   template the manifest grants the start service's tree, `start`
   ([design-apps.md](design-apps.md#interfaces)), so whoever may run the
   start table may install, and no one else.
+
+A manifest with an `apps` row holds two services packages lie in, each
+with the `packages` role, which takes only the system domain's line
+([design-grants.md](design-grants.md#roles)): `packages`, `grant system
+rw at /packages`, rooted at the data partition's `packages/`, which
+holds two directories, `new/`, where an upload's temporary file lies
+until its checks pass, and `installed/`, where the package process
+renames it once they have
+([Installing, updating and removing](#installing-updating-and-removing));
+and `system`, the `system` tree, `grant system ro`, whose server must be
+the holder of the manifest's `system` window, which property 19 checks,
+and whose root is the system partition's `apps/`
+([design-storage.md](design-storage.md#the-system-tree)). An app holds
+neither by a line. Its one grant of its own package is the package rule
+of [design-grants.md](design-grants.md#an-apps-package): `rx`, of the
+tree admission authenticated its header in, rooted at its package file,
+so it reaches that file's bytes and nothing else, not another package
+and not an upload's unchecked bytes in `new/`. It is `rx` because the
+session runs its package's code from `/app`, which is mounted through
+it, and an EROFS mount is `rx` only through an `rx` grant, which writes
+nothing ([design-files.md](design-files.md#invariants) F6).
 
 **The shipped manifests.** Both development manifests,
 `config/manifest/qemu-virt-development.txt` and
@@ -439,7 +439,7 @@ before the check runs.
 The row's size follows from how the build counts it:
 
 * `max` is reserved in full: property 19 counts the app template as
-  `max` principals, each holding every service of `services`, in the
+  `max` principals, each holding every `offer apps` line, in the
   display's pixel areas and connections, the domain and principal
   tables, the session-name atoms and every server's connections, whether
   or not an app ever arrives. So `max` is the number of apps a developer
@@ -469,9 +469,9 @@ The row's size follows from how the build counts it:
   When the archive grows past the room `max` leaves it, the packer
   refuses the image, and the board's `max` is lowered then; a `max` set
   from the archive's size would change with every build.
-* `services` is `data display net`: each app's own directory on the
-  data partition, the display and the network, which both boards serve
-  and the examples need. Neither row offers `ble`: QEMU
+* the offer to apps is `data`, `display` and `net`: each app's own
+  directory on the data partition, the display and the network, which
+  both boards serve and the examples need. Neither board offers `ble`: QEMU
   `virt`'s development machine has no Bluetooth, and the Raspberry Pi
   4's Nordic UART service, `nus`, is `bleuart`'s, root's shell over the
   radio, an app of the board's manifest that runs on a builder's own
@@ -507,21 +507,21 @@ The manifest check gains one property, property 19, **the `apps` row and
 the packages are well formed**, beside those of
 [design-system.md](design-system.md#the-manifest):
 
-1. at most one `apps` row; each name of `services` is a service of the
-   manifest whose ABI file gives every parameter a default, or `ble`,
-   whose row takes `services` from `gatt`; `gatt` is present exactly
-   when `services` names `ble`, so no row offers apps a `ble` grant that
-   names nothing and no `gatt` is written that no row carries, and
-   `ble_grant` checks the derived row as any `ble` row: each name
-   declared in `abi/gatt`, none named by another row, a configured
-   domain's included, at most 8, and the advertising data still fitting
-   ([design-bluetooth.md](design-bluetooth.md#declarations-abigatt)); and each
-   is a service apps may take, by an allow-list: one whose interface's ABI
-   file says `offered_to apps` (`net`, `windows`, `ble` and `inspect`), or
-   the data partition's storage service, whose derived row roots each app's
-   grant at its own directory ([Where an app's files lie](#where-an-apps-files-lie)).
+1. at most one `apps` row; the offer to apps is the services' `offer`
+   lines, checked by the rules of
+   [design-grants.md](design-grants.md#the-rules): an `offer apps` line
+   is refused unless its interface's ABI file says `offered_to apps`
+   (`net`, `windows`, `ble` and `inspect`) or its service has the
+   `parts` role, as the data partition's storage service has, which
+   roots each app's grant at its own directory
+   ([Where an app's files lie](#where-an-apps-files-lie)); and `ble`'s
+   offer line's `services` are checked by `ble_grant` as any `ble`
+   grant's: each name declared in `abi/gatt`, none named by another
+   line, a configured domain's included, at most 8, and the advertising
+   data still fitting
+   ([design-bluetooth.md](design-bluetooth.md#declarations-abigatt)).
    So a new interface is refused to apps until its ABI file offers it, and
-   no app takes `packages` or `system`, which every app holds already, `dev`,
+   no app takes a package tree, whose `packages` role takes no offer, `dev`,
    `start` or `machine`, which would show it every device or let it command
    the start table or end the machine
    ([design-system.md](design-system.md#a-sessions-request)), or `media`,
@@ -530,15 +530,16 @@ the packages are well formed**, beside those of
    grant of the `etc` tree must belong to the system domain or to a
    template that holds a writable `start`
    ([design-system.md](design-system.md#the-manifest));
-   when it names `inspect`, the scope `erx_domain_core:inspect_scope/4`
+   when `inspect` is offered, the scope `erx_domain_core:inspect_scope/4`
    gives an app principal is its own, covering the services whose trees
-   the app's session holds, the rows its admission kept less the
+   the app's session holds, the offers its admission kept less the
    machine's deny and never one the template offers it did not request
    ([design-service-namespace.md](design-service-namespace.md#who-reads-it)),
    and never `all`, which would show an app the other apps' domains;
 2. wherever properties 4, 5, 17, 18 and 20 count a principal or a session
    template's rows, the app template counts as `max` principals with a
-   `domains` quota of 1, each holding every facet row granted to it: the
+   `domains` quota of 1, each holding every `offer apps` line, and each
+   package of the image once more for its own lines: the
    display's pixel areas and sides, the domain table and `max_domains`,
    the principal table, the atoms of session names, and each server's
    connections;
@@ -559,22 +560,21 @@ the packages are well formed**, beside those of
    display and planning clauses as a manifest `start` row does;
 6. every `signer` row holds a 32-byte Ed25519 public key under a unique
    name;
-7. no facet row of the board's source is granted to the app template,
-   carries `tree apps` or `tree installed`, or names the `apps` service
-   or the service named `home_service`: only the rows the build derives
-   do, a `home` row among them for every session template but the app
-   template
+7. no line of the board's source names the `apps` service: only the
+   rows the build derives do; and a person's home is held only through
+   the `homes` role and its lines
+   ([design-grants.md](design-grants.md#roles)), so every session
+   template but the app template holds its home and no app does
    ([design-files.md](design-files.md#building-binding-and-mounting),
    "A user's home");
-8. the manifest holds one service named `system_service`, of the files
-   interface, exactly when it has a `system` window, and its server is
-   the holder of that window
+8. the manifest holds one service named `system`, of the files
+   interface, with the `packages` role, exactly when it has a `system`
+   window, and its server is the holder of that window
    ([design-storage.md](design-storage.md#the-system-tree)), so the
    domain that mints the tree's grants is the one whose block driver
-   serves its partition; a manifest with an `apps` row holds the service,
-   so the build derives the `system` rows every app's session mounts its
-   image package through; no facet row of the board's source names it,
-   since only the derived `system` rows do;
+   serves its partition; a manifest with an `apps` row holds the
+   service, so every app of the image mounts its package through the
+   package rule; the role takes no line but the system domain's;
 9. on Fiasco, the root's machine-wide tables hold every domain the image
    can run at once, with the configured domains' shares reserved: for
    each table [design-fiasco.md](design-fiasco.md#table-sizes) names as
@@ -590,28 +590,29 @@ the packages are well formed**, beside those of
    domains' shares, so apps and sessions, however many run, never take
    what a configured domain's restart needs. The clause goes with Fiasco:
    erXos's kernel has no table of the root's (FD30);
-10. a facet row of the service named `data_service` that states no
-    tree, the data volume whole, is granted to the system domain or, in
-    a development manifest only, to root's template, the system
-    principal's, and to no other grantee, configured domain or template,
-    since a user's one place on the volume is its home
+10. a grant of the data partition's storage service whole, which has
+    the `parts` role, goes only to a trusted grantee: the system domain,
+    and in a development manifest only the system principal's
+    templates, root's among them, and to no other grantee, configured
+    domain or template (`untrusted`,
+    [design-grants.md](design-grants.md#roots)), since a user's one
+    place on the volume is its home
     ([design-files.md](design-files.md#building-binding-and-mounting),
-    "A user's home"); a row with `tree apps` is rooted below the volume
-    and is not this clause's.
+    "A user's home"); an offer of it is rooted below the volume and is
+    not this clause's.
 
 Each clause has a seeded violation: a check that counts the app template
 once in property 18, which admits a row whose apps together pass the
 display's budget; an `apps` row whose `max` plus the manifest's start
-rows pass 256; `apps` in `services`; `etc` in `services`; a service
-in `services` whose ABI file gives a parameter no default; `ble` in `services` with no `gatt`; a `gatt` with no `ble` in `services`; a `gatt` naming the service a configured domain's `ble` row names; two `package` rows whose declarations name one GATT service; two enabled packages whose memory
+rows pass 256; an `offer apps` line of `apps`; one of `etc`; an `offer apps` line of `ble` naming the GATT service a configured domain's `ble` line names; two `package` rows whose declarations name one GATT service; two enabled packages whose memory
 passes the `apps` budget; a `package` row whose declaration needs a
-service the row lacks; a configured domain's `data` row carrying `tree
-apps`; an `apps` row in a manifest with no `system_service`; a
-`system_service` served by a domain that does not hold the `system`
-window; a source facet row of `system_service`; a source facet row of
-`home_service`; a `data_service` row granted to the template of a
-principal other than the system principal; one granted to a configured
-domain; one granted to root's template in a release manifest; an `apps`
+service no line offers; an `apps` row in a manifest with no `system`
+service; a `system` service served by a domain that does not hold the
+`system` window; a line of `system` naming a session template; a line
+of the homes service naming a configured domain; a grant of `data`
+whole to the template of a principal other than the system principal;
+one to a configured domain; one to root's template in a release
+manifest; an `apps`
 row
 whose `max` times the app template's object limit, beside the configured
 domains' object limits, passes the page index's 4,096 labels; and
@@ -853,27 +854,29 @@ no record a storage domain could rewrite adds a signer.
 The system domain and the app's session reach an installed package
 through the `packages` service, an instance of `files` that the storage
 domain serves at a service directory of its own: the system domain reads
-and writes it, and the app template reads it. They reach a package of
-the image through the `system` tree, which both read and nothing
-writes; the storage domain that serves it checks every block of the
+and writes it, and an app reads its own package there. They reach a
+package of the image through the `system` tree, which both read and
+nothing writes; the storage domain that serves it checks every block of the
 partition against the root hash the manifest records, and the file
 check authenticates each header there against its `package` row's
 hash, so a package listed under another's name, or a file that is not
 a package, is refused. The system domain mounts its `packages` grant
-at `/packages`, so the installed packages lie there at
-`/packages/installed/`. That mount point is a place of the system
-domain's alone (`erx_ns:packages_place/0`), which no session's
-`erx_ns:mount_facets/1` mounts; a path reaches only a grant its own
-domain holds, so an app's session reaches the tree only through its own
-grant. Since `erx_verity` checks
+at `/packages`, the `at` of its line, so the installed packages lie
+there at `/packages/installed/`; neither tree is mounted in an app's
+session. An app holds one grant of one of the two trees, rooted at its
+own package file, `apps/NAME.app` or `installed/NAME.app`, by the
+package rule of [design-grants.md](design-grants.md#an-apps-package),
+and a walk from that root to any name answers `enotdir`; both services
+have the `packages` role, so no line gives an app a second grant of
+either. Since `erx_verity` checks
 every block against the root hash of the authenticated header, no
 property of a package rests on the storage domain but its presence: a
 storage domain can withhold a package, put back an older one of the same
 signer, or across a reboot put another trusted signer's package of the
 name in its place, never change one; a package of the image, whose header
-its hash pins, it can only withhold. Every app can read every package's
-bytes: a package holds what its author ships, not anyone's secrets, and
-keeping each package to its own app would need a grant per package.
+its hash pins, it can only withhold. An app reads its own package's
+bytes and no other's, nor anything else of the system partition
+(decision D3 of [design-grants.md](design-grants.md#decisions)).
 
 ### `/apps`
 
@@ -1059,8 +1062,9 @@ it stops reading once its name holds another package.
 
 The data partition's storage service keeps every app's directory under
 one directory of its own, `apps/`, apart from the users' homes,
-`root/` and `home/`, and the services' trees. A grant from a facet row that
-carries `tree apps` is rooted at `apps/NAME/SIGNER/`: `NAME` is the
+`root/` and `home/`, and the services' trees. The service has the
+`parts` role ([design-grants.md](design-grants.md#roles)), and an offer
+of it is rooted at `apps/NAME/SIGNER/`: `NAME` is the
 grantee's principal as the mint names it, the app's, and `SIGNER` is the
 `signer` the mint's limits carry, which the domain service computed at
 the app's registration from the key that verified its package's seal

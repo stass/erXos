@@ -747,11 +747,10 @@ the release otherwise only loads, declared per script
   facet `{state, "bt"}` ([design-system.md](design-system.md#state-slots)),
   and in a development build `bt_state`, a files service of its own
   that the storage domain roots at the data volume's `bt/` directory,
-  named in `abi/manifest.txt` by `bt_state_service`, whose one row the
-  build derives, read-write to the domain that serves `ble` alone,
-  whatever its name, so the bonds follow the Bluetooth domain by
-  construction, in every manifest that serves it, as it serves SSH's
-  `ssh_state` ([design-ssh.md](design-ssh.md#host-keys)); the manifest
+  whose service row holds one line, `grant @domain.bt rw`,
+  naming the Bluetooth domain as its one holder (decision D5 of
+  [design-grants.md](design-grants.md#decisions)), as SSH's `ssh_state`
+  names the SSH domain ([design-ssh.md](design-ssh.md#host-keys)); the manifest
   check refuses the service served by any domain but the data volume's
   server, and in a release manifest; the domain mounts it at
   its place, `/data/bt`, the path of the volume's `bt/` in a namespace
@@ -2311,15 +2310,15 @@ anew.
 served service has at most one grantee that can attach to it at a time,
 and the rules below follow from that:
 
-* **A configured domain** holds `ble` by a facet row of its own, whose
-  `services` names the services it handles. A domain runs one
+* **A configured domain** holds `ble` by a `grant` line of its own,
+  whose `services` names the services it handles. A domain runs one
   incarnation at a time, so the row's services have one grantee.
-* **An installed app** holds `ble` through the one row the build
-  derives for the app template when the `apps` row's `services` names
-  `ble`. That row's `services` is the `apps` row's `gatt` field, the
-  GATT services the board lets apps handle
-  ([design-packaging.md](design-packaging.md#the-apps-row)). An app's
-  grant is that row narrowed to the services its package declares in
+* **An installed app** holds `ble` through the `offer apps` line of
+  `ble`'s service row, whose `services` are the GATT services the board
+  lets apps handle
+  ([design-grants.md](design-grants.md#the-relation-stated-at-the-service),
+  [design-packaging.md](design-packaging.md#the-apps-row)). An app's
+  grant is that line narrowed to the services its package declares in
   its own `gatt` field
   ([design-packaging.md](design-packaging.md#the-declaration)).
   Admission keeps the declaration when every name is one the row
@@ -2378,8 +2377,8 @@ What happens to an app's grant at each event:
   ([design-packaging.md](design-packaging.md#interfaces)), and an
   installed package of the name goes on running as before.
 * **A service a configured domain holds.** `ble_grant` refuses a service
-  two rows name, so the `apps` row's `gatt` never names a service a
-  configured domain's row names, and a package declaring one is refused
+  two lines name, so the offer to apps never names a service a
+  configured domain's line names, and a package declaring one is refused
   `{gatt_not_offered, S}`. No run-time rule decides between a domain and
   an app.
 * **Removal.** The publication without the app ends its session, its
@@ -2423,7 +2422,7 @@ What happens to an app's grant at each event:
   admitted before it declare
   ([design-packaging.md](design-packaging.md#boot-and-recovery)). Two
   admitted packages of one service arise only when a system update gives
-  an image package, or takes from the `apps` row's `gatt`, a service an
+  an image package, or takes from `ble`'s offer to apps, a service an
   installed app declared; the installed package is then refused and
   shown `refused` with its reason at `/proc/packages`.
 
@@ -4335,7 +4334,7 @@ and stops in the reverse order, the controller process first.
 | | `{error, gone}` | a dead `Conn`; with the central role, a client operation on a `Conn` the caller does not own, another process's or a link a phone made |
 | | `{error, not_subscribed}`, `{error, insufficient_security}` | the phone did not subscribe; the gate refused |
 | | `{error, timeout}` | an indication unconfirmed in 30 s, after which the link ends (ATT 3.3.3) |
-| installing a package, at `cp`'s close (admission, [design-packaging.md](design-packaging.md#admission)) | `eperm`, `{gatt_not_offered, S}` in the log | the package's `gatt` names a service the `apps` row's `gatt` does not offer, a service a configured domain's row names among them |
+| installing a package, at `cp`'s close (admission, [design-packaging.md](design-packaging.md#admission)) | `eperm`, `{gatt_not_offered, S}` in the log | the package's `gatt` names a service `ble`'s offer to apps does not name, a service a configured domain's row names among them |
 | | `eexist`, `{gatt_taken, S, Other}` in the log | another admitted app, `Other`, declares `S` |
 | a pairing, on `pair` | `failed ADDR secure_connections_required`, `key_size`, `method`, `confirm`, `dhkey`, `bonding`, `invalid`, `unexpected`, `peer`, `timeout`, `already_bonded`, `bonds_full`, `unavailable`, `disconnected` | SMP's reasons and the store's, each mapped from one Pairing Failed code or one event; abi/formats/bluetooth.txt's `bt_pair_reason` declares them once, and the Security Manager, the store and the window each make theirs through a function guarded by the guard generated from it |
 | a Pairing Request during the pairing wait | Pairing Failed, Repeated Attempts (`0x09`) | the wait has not passed; no line on `pair`, the window stays open |

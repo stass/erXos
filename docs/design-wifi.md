@@ -774,11 +774,16 @@ interpreter domain like the storage and network domains, running the
   the development key holder keeps its file.
 
 It serves one file tree, `wifi`, to root's session. It holds no device.
-The `wifi_etc` tree is granted to the session templates the manifest
-grants the `wifi` tree, with no more rights than that grant (read-write
-to one granted the tree read-write, read-only to one granted it
-read-only), mounted there at `/etc/wifi`, so an administrator edits
-`/etc/wifi/wpa_supplicant.conf`. The tree is its own,
+The `wifi_etc` tree is granted to the WiFi configuration's
+administrators, the session templates its service row names in lines
+of their own, `grant @session.system rw` in the Pi's manifests, whose
+root session holds the `wifi` tree, and mounted
+there at `/etc/wifi`, so an administrator edits
+`/etc/wifi/wpa_supplicant.conf`. Its administrators are named, not
+derived from the holders of the `wifi` tree (decision D5 of
+[design-grants.md](design-grants.md#decisions)): the build proves what
+the lines say, and a board that grants `wifi_etc` to a template that
+does not hold `wifi` is not refused. The tree is its own,
 beside the machine's `etc` tree: the WiFi domain reads none of the
 machine's other settings, and no grant but these two reaches the WiFi
 configuration but the whole-volume `data` grant of the system domain,
@@ -787,9 +792,10 @@ write neither its configuration nor
 the holder's entries, since `wpa_key` has no operation that adds or
 replaces a secret, so nothing it parses can add a network that outlives
 its restart. The tree is the data volume's `wifi_etc/`, beside the
-development holder's `wifi/`; the build derives both its rows, the
-WiFi domain's `ro` and each such template's `rw`, and refuses any row a
-manifest writes, so no other grant names it.
+development holder's `wifi/`. Its service row holds every grant of it,
+as [design-grants.md](design-grants.md#the-relation-stated-at-the-service)
+shows: `grant @domain.wifi ro at /etc` and the administrators' lines,
+so no other grant names it.
 
 ```text
 erx_wifi_top  (one_for_all, intensity 0: restarts nothing)
@@ -4152,7 +4158,7 @@ any machine.
   session command `wlankey`.
 * The device-kinds row `sdio sdhci` for the legacy controller.
 * The Pi's manifests: the `wifi` domain, the services `wifi_sdio`,
-  `wlan0`, `wifi` and `wifi_etc`, their facet rows, `wpa_key` granted to
+  `wlan0`, `wifi` and `wifi_etc`, their grant lines, `wpa_key` granted to
   the `wifi` domain and `wpa_admin` to root's session template; in a development
   manifest, the WiFi domain's grant of its own tree, `wifi/`, and
   `wpa_admin` served by the WiFi domain, which the release manifest

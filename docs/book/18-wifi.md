@@ -205,7 +205,7 @@ WiFi domain offers its medium there is no `wlan0`, as on FreeBSD
 before the interface is created, and once it is offered it takes its
 address by DHCP, as every interface does. The link's driver, a process
 of the network domain, runs under the heap limit of the WiFi domain's
-facet row and ends with that facet, so a WiFi domain that sends past
+facet and ends with that facet, so a WiFi domain that sends past
 its credit ends its own link and nothing else. An absent or slow network
 domain is waited out with a pause between offers, and an offer from the
 WiFi domain replaces the link it holds, so a link it gave up on never

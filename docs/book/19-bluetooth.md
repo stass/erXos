@@ -538,7 +538,7 @@ authenticated link whose key is a kept bond's, which a pairing link
 reaches only once the bond is stored. The domain serves every service
 that some `ble` grant of the machine names, a configured domain's or
 the one every installed app's grant is cut from (below), and no other
-declared service: the build derives that set from the manifest's rows
+declared service: the build derives that set from the manifest's lines
 and hands it to the domain as one of its arguments. The
 Bluetooth domain builds its attribute table once at its start, and nothing adds or moves an attribute while
 the domain lives, so no attribute handle moves under a connected
@@ -557,16 +557,17 @@ Who may offer a service to phones? Whoever holds a **`ble` grant**, a
 facet of the Bluetooth domain whose one parameter names the services
 its holder handles
 ([design-bluetooth.md, The `ble` facet](../design-bluetooth.md#the-ble-facet)).
-A configured domain holds one by a row of the manifest; the facet and
+A configured domain holds one by a line of `ble`'s service row; the facet and
 its request check are built, and no shipped manifest grants it to a
-domain. An installed app holds its own, without anyone editing the manifest: the board's
-`apps` row says which GATT services apps may handle (the row of the
-Bluetooth suite's app cell on QEMU `virt` offers `nus`; the Raspberry
-Pi 4's row offers none, since its `nus` is `bleuart`'s), the package names the ones it
+domain. An installed app holds its own, without anyone editing the manifest: the
+`offer apps` line of `ble`'s row says which GATT services apps may
+handle (the line of the Bluetooth suite's app cell on QEMU `virt`
+offers `nus`; the Raspberry Pi 4 offers none, since its `nus` is
+`bleuart`'s), the package names the ones it
 handles in its own `gatt` field, and install checks that every name is
 offered and that no other app already declares it
 ([chapter 23](23-apps.md#2313-one-row-bounds-every-app)). Each session
-of the app then holds the row narrowed to its package's services, so
+of the app then holds the offer narrowed to its package's services, so
 the app can handle those services and no others. A service that no
 installed app handles is still in the table; it answers reads from its
 declared values and refuses writes, and is not advertised. Installing,
@@ -575,14 +576,16 @@ running handler puts its service in the advertising data. On the
 Raspberry Pi 4 no app handles `nus`: the Nordic UART service there is
 the console's, `bleuart`'s, and both of its cards carry the kiosk alone
 ([design-bluetooth.md, Decisions](../design-bluetooth.md#decisions)).
-The `apps` row's `gatt` field,
+The board's list of GATT services for apps (built as the `apps`
+row's `gatt` field, designed as the `offer apps` line of
+[design-grants.md](../design-grants.md#the-relation-stated-at-the-service)),
 the package's own field, the checks of the packages an image carries
 and the narrowing of each session are built; the checks of an install
 at run time are designed and not built. The serial service's library,
 `erx_gatt_serial`, is built and tested on the host against the
 registry, and on QEMU two handlers attach to it and echo a peer's
 64 KiB: a test domain's, and the echo package's, `examples/echo`, from
-a medium whose `apps` row offers `nus`. No board card carries the echo
+a medium whose manifest offers apps `nus`. No board card carries the echo
 package.
 
 A service has at most one handler, the process that attached to it. The
@@ -636,7 +639,7 @@ the shell cannot open one file for both reading and writing. The maker
 of a device may grant the tree to the device's own app instead, which
 shows the passkey on its screen, or opens a window when its button is
 pressed. A board may also offer the tree to every installed app that
-asks, by naming it in its `apps` row, which makes each such app an
+asks, by an `offer apps` line, which makes each such app an
 administrator of all the bonds; the design prefers a grant to one
 named app. The bonds themselves are the inspector's records, listed
 beside the tree at `/svc/bluetooth/bonds`, so whoever lists them does

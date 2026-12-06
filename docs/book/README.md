@@ -1917,7 +1917,7 @@ carved at each session's start, the `flags` field, the SDK's host tools,
    *Draws on:* [design-packaging.md, The package](../design-packaging.md#the-package),
    [design-packaging.md, The declaration](../design-packaging.md#the-declaration).
 3. **Admission.** How a package's declared needs are judged against the
-   `apps` row that bounds them, before it runs.
+   board's offer to apps that bounds them, before it runs.
    *Draws on:* [design-packaging.md, Admission](../design-packaging.md#admission).
 4. **Installing, updating and removing.** The package lifetime, boot and
    recovery.

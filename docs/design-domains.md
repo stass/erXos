@@ -2413,8 +2413,12 @@ the system domain's for a system facet, which policy caps and sizes for the
 domains it serves ([design-scheduler.md](design-scheduler.md#service-work)).
 A grant names `max_request`, the largest decoded request the facet takes,
 past which the funnel drops a request before it is queued; its limit of
-requests in flight; the grantee's **share** of reductions per period;
-the facet's heap limit; and,
+requests in flight; the facet's heap limit where its interface takes
+one; the grantee's **share** of reductions per period, which the
+scheduler's admission of facets
+([design-scheduler.md](design-scheduler.md#service-work)) brings to the
+grant and no manifest line states
+([design-grants.md](design-grants.md#limits), decision D4); and,
 where it needs another than the manifest's `system_queue`, the facet's
 queue quota.
 
@@ -2628,7 +2632,8 @@ reason, so the rule holds whatever ends a facet.
 **The facet table.** Every facet is an instance of an interface that
 `abi/services` declares: the system manifest's service row names the
 interface, its server and the name grantees hold it under, and its
-facet rows name the grantees, so `data` is an instance of `files`, a
+`grant` and `offer` lines name the grantees
+([design-grants.md](design-grants.md#the-relation-stated-at-the-service)), so `data` is an instance of `files`, a
 display's tree one of `windows`, and
 `storage_ctl` and `network_ctl` are instances of `driver_control`. A
 session's line has no manifest row, service or facet: its interface,
@@ -2636,7 +2641,7 @@ marked `served_by session`, names it, every session serves it, and the
 domain service grants it only on a request that names its grantee
 ([design-system.md](design-system.md#a-sessions-lines)), so `web_line`
 and `tty_line` are instances of interfaces of those names. A drive's
-grant has no service or facet row either: its interface, `drive`,
+grant has no service row or line either: its interface, `drive`,
 marked `served_by drive`, names it, and the domain service grants it
 for each drive window row of the manifest, from the domain that holds
 the drive's device to the window's holder, under `{drive, N}`
@@ -2651,7 +2656,7 @@ hold with `{error, {bad_spec, facets}}`. A spec hands a name that has a
 grant record ([Grant records](#facets)) on only as the attenuating facet
 of [Handing a facet on](#facets), minted within the record of the
 starter's facet of that key's service, so no recorded facet the starter
-holds reaches the new domain unattenuated. The manifest's facet rows
+holds reaches the new domain unattenuated. The manifest's lines
 are checked at build time by the facet table check (FacetNames), so
 every facet the system domain serves and every mint stands on a name
 the table holds. So a facet enters a domain's

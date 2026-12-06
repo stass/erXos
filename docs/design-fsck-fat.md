@@ -805,14 +805,16 @@ report escapes every name from the medium, so printing it cannot drive
 the user's terminal. Nothing is written without `-y` or a "y".
 
 **Raw access in a release.** Development board manifests grant root's
-session `media_raw`. A release has no blanket grant: native programs
-inherit the session's namespace unless their starter narrows it, so
-every program root starts would reach every drive's sectors. A release
-board manifest that promises local drive repair names `media_raw` for
-root's session in a row of its own, and the manifest check refuses a
-`media_raw` row to any grantee but the system domain and root's session
-template, since a stick's owner repairing it is the consumer
-([design-drives.md](design-drives.md#raw-sectors)).
+session `media_raw`. In a release build no session template holds it:
+the service is `confined`, so the manifest check refuses a `media_raw`
+line to any grantee but the system domain and, in a development build
+only, the system principal's templates (decision D6 of
+[design-grants.md](design-grants.md#decisions)), since native programs
+inherit the session's namespace unless their starter narrows it, and
+every program root starts would reach every drive's sectors
+([design-drives.md](design-drives.md#raw-sectors)). So a release's
+`fsck` answers `fsck: PATH: no raw sectors in this session`, and
+repairing a stick is a development build's, or another machine's.
 
 ## What is reused and what is new
 

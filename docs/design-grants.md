@@ -1,17 +1,15 @@
 # Grants: who may reach which service
 
-> **Proposal, awaiting approval.** This document changes the manifest's
-> format and the rules for who may hold what. Until it is approved, the
-> design is what [design-system.md](design-system.md#the-manifest),
-> [design-packaging.md](design-packaging.md#the-apps-row),
-> [design-app-model.md](design-app-model.md#what-an-app-holds),
-> [design-abi.md](design-abi.md) and
-> [design-files.md](design-files.md) state, and nothing here binds code.
-> [What changes in the owning documents](#what-changes-in-the-owning-documents)
-> lists the sections that change on approval, and
-> [What this changes of accepted behaviour](#what-this-changes-of-accepted-behaviour)
-> lists every change to behaviour those documents accept, each with the
-> decision that carries it.
+This document owns who may hold which service: the manifest's grant
+lines, the rules that check them and the one record each grant keeps.
+[design-system.md](design-system.md#the-manifest),
+[design-packaging.md](design-packaging.md#the-apps-row),
+[design-app-model.md](design-app-model.md#what-an-app-holds),
+[design-abi.md](design-abi.md) and [design-files.md](design-files.md)
+state their parts of it by citing this one
+([The owning documents](#the-owning-documents)), and
+[What the code changes](#what-the-code-changes) lists each behaviour of
+the code that the design changes, with the decision that carries it.
 
 A **grant** here is a service grant: the right of one grantee (the
 system domain, a configured domain, a person's session template or an
@@ -20,7 +18,7 @@ service's tree and with some parameters. It is unrelated to a group's
 CPU grant of [design-scheduler.md](design-scheduler.md). At run time a
 grant is held as a facet ([design-domains.md](design-domains.md#facets)).
 
-The proposal is one relation:
+The design is one relation:
 
 ```text
 grant(grantee, service, rights, root, parameters, source)
@@ -49,10 +47,9 @@ reviewer, one by a Codex reviewer, read-only, at master `9aec71151`)
 reached the same verdict: the run-time half is sound (one registry,
 rights that narrow at each step, an app's grants as an intersection),
 and the specification half is not. Both proposed one grant relation and
-one lifecycle. The branch this document is written on already removed
-three of the findings
-([What the code does today](#what-the-code-does-today)); this document
-designs the rest.
+one lifecycle, which this document designs. Three of their findings
+the code has answered
+([What the code does today](#what-the-code-does-today)).
 
 ### Who needs grants
 
@@ -129,15 +126,15 @@ documentation only (no source code of any of these systems); the
   rights sets. Not taken: routing through a tree of parents; erXos's
   topology is flat, with the manifest as the one parent.
 
-What the six share is the shape this document proposes: the authority
+What the six share is the shape this document takes: the authority
 is stated where the resource is provided, every derived holder narrows
 it, nothing is reachable by default, and the per-holder view (a name
 space, a routing table, a `use` list) is derived, not written twice.
 
 ## What the code does today
 
-Read at commit `1eae79bbe` of branch `design-grants`, which carries the
-commits of branch `grant-subtract` on master `f825b7705`.
+Read at commit `1eae79bbe`, master `f825b7705` with the three
+subtractions listed last in this section.
 
 **Interfaces.** Each `abi/services/NAME.txt` declares an interface: its
 transport (`served_as message` or `tree`), operations, parameters each
@@ -238,11 +235,11 @@ service a path of inspection belongs to, `served_by` lines
 (`abi/inspection.txt:543,550`) and `scoped_machine_path/1` of
 `erx_inspector`.
 
-**Already removed on this branch.** The deny-list of services apps may
-never take, replaced by the `offered_to apps` allow mark (`e619f0400`,
-`b05bf710b`); restated quantities, refused except on `files` rows
-(`34d4c87bc`); and the second record of the system domain's grants
-(`4c33470b1`, `4cd6172da`, `b03e1cd56`).
+**Findings the code has answered.** Apps may take only a service whose
+interface carries the `offered_to apps` allow mark, with no deny-list
+(`e619f0400`, `b05bf710b`); a restated quantity is refused except on
+`files` rows (`34d4c87bc`); and the system domain's grants keep one
+record, not two (`4c33470b1`, `4cd6172da`, `b03e1cd56`).
 
 ## Requirements
 
@@ -310,7 +307,9 @@ The construction is three choices, from which the rest follows.
 
 ### The relation, stated at the service
 
-Every grant is a line of the service row it grants:
+Every grant is a line of the service row it grants. The rows below are
+a development manifest's; a release manifest has no line of
+`@session.system` on `data` or `login_keys` ([Roots](#roots)):
 
 ```text
 service data
@@ -353,7 +352,7 @@ service wifi_etc
   server @domain.storage
   interface files
   mount /etc/wifi
-  grant @domain.wifi ro
+  grant @domain.wifi ro at /etc
   grant @session.system rw
 
 service net
@@ -373,7 +372,7 @@ A service row holds:
 
 | Field | Meaning | Default |
 | --- | --- | --- |
-| `server`, `interface` | as today | required |
+| `server`, `interface` | the domain that serves it, and the interface it is an instance of | required |
 | `rights` | the ceiling: the most any grant of the service holds, a subset of the interface's rights | the interface's default rights |
 | a role: `parts`, `homes` or `packages` | at most one; what the service's tree is and which lines it takes ([Roles](#roles)) | none |
 | `confined` | a grant of the whole tree goes only to a trusted grantee ([Roots](#roots)); a service with `parts` is so already and does not say it | not confined |
@@ -389,13 +388,14 @@ in), and the **source** (the manifest line, or the fixed rule that made
 the fact). A grant exists whatever its rights: a grant of `net`, whose
 interface has no operations, holds the empty set of operations and its
 parameters, and is a grant like any other. A line's `at PATH` overrides
-the service's mount for that grantee; the system domain's `packages`
-grant at `/packages` is the one that needs it.
+the service's mount for that grantee: the system domain's `packages`
+grant at `/packages`, and the WiFi domain's `wifi_etc` at `/etc`, where
+it reads FreeBSD's `/etc/wpa_supplicant.conf`.
 
 The service's name selects which of its server's trees it is, as a 9P
 attach name does: the storage domain serves `bt_state` as its volume's
-`bt/` because that is its tree of that name. That table stays the
-server's own code; the manifest no longer repeats it.
+`bt/` because that is its tree of that name. That table is the
+server's own code; the manifest does not repeat it.
 
 ### Grantees and classes
 
@@ -412,11 +412,12 @@ server's own code; the manifest no longer repeats it.
 The build expands every class to parties; the packed manifest holds
 only parties, and a grant packed for an app carries the verb it came
 from, so the run time applies the request and the deny to it. Nothing
-else names a grantee: the `HolderDomain`, `ServerOf` and `GranteesOf`
-kinds, `WELL_KNOWN`, the hex name constants, the apps row's `services`
-and `gatt`, and the apps record's `packages_facet`, `system_facet` and
-`app_services` go. A store of one domain is a plain line naming that
-domain (`grant @domain.bluetooth rw` in `bt_state`), and the WiFi
+else names a grantee: no holder is derived from a domain's name, from
+the server of another interface or from the holders of another service;
+no table of well-known services or name constants says who holds what;
+the `apps` row lists no services; and no field of the apps record points
+at the app template's rows. A store of one domain is a plain line naming that
+domain (`grant @domain.bt rw` in `bt_state`), and the WiFi
 configuration's administrators are lines naming them (decision D5).
 
 **Precedence.** For a grantee G and a service S, the line that applies
@@ -440,14 +441,14 @@ design and keyed to its own facts:
 * every holder of `start` holds each app's tree
   ([design-app-trees.md](design-app-trees.md#the-grant)), and a drive
   window's holder its drive's volumes
-  ([design-drives.md](design-drives.md#manifest-rows)), as today.
+  ([design-drives.md](design-drives.md#manifest-rows)).
 
 Each enters the relation with its rule as the source, so it has a
 record like any grant. No line can meet the first two: `code_objects`
 is the domain service's own service, which no service row declares, and
 a service with the `packages` role takes no offer, so an app reaches a
 package tree only through its package rule and holds exactly one record
-of it. The last two are as today, by their own designs. A session's
+of it. The last two are kept by their own designs. A session's
 lines are a conversation, not a grant of a service, and keep their own
 protocol.
 
@@ -486,9 +487,10 @@ declares `read`, `write` and `exec`, default `{read, write}`; `svc` and
 `media` declare `read` and `write`; a message interface's rights are its
 operations, default all of them, and `net`'s are none. `ro`, `rw`, `rx`
 and `rwx` are aliases for `{read}`, `{read, write}`, `{read, exec}` and
-`{read, write, exec}`, as Fuchsia's `r*` and `rw*` are. The three rights
-enums and the separate `operations` field become one concept, a set of
-names, and every narrowing is an intersection of sets. At run time a
+`{read, write, exec}`, as Fuchsia's `r*` and `rw*` are. Rights are one
+concept, a set of names, in place of the code's three rights enums and
+its separate `operations` field, and every narrowing is an intersection
+of sets. At run time a
 files entry's rights are the two independent bits of
 [design-app-model.md](design-app-model.md#where-execution-is-allowed),
 `write` and `exec`, each lowered on its own.
@@ -519,7 +521,14 @@ A grant of the whole tree of a service with `parts`, or of a
 domain, and in a development build the session templates of the system
 principal (decision D6). This is judged for each expanded grantee, so
 `grant users rw` of `data` is refused in any manifest with a template of
-another principal.
+another principal. For `data`, the one service with `parts`, the rule
+is the accepted one: the code refuses root's template a whole-volume
+`data` grant in a release manifest (`SourceGrants` `root:
+:development`, `manifest.rb:640-641`), and property 19's tenth clause of
+[design-packaging.md](design-packaging.md#the-builds-check) states it.
+A release build's root session reaches its files through its home,
+`/root`, which the `homes` role gives it in every build. D6 adds
+`confined` services to the same rule and changes nothing for `data`.
 
 ### An app's package
 
@@ -545,7 +554,7 @@ Every app holds one grant of its own package, `rx`, by a fixed rule
   that file, and every walk from it answers `enotdir`, so the grant
   reaches that file's bytes and nothing else: not another package, and
   not an upload in `new/`.
-* **Mount.** `/app` stays the verified image mount of
+* **Mount.** `/app` is the verified image mount of
   [design-packaging.md](design-packaging.md#an-apps-session): `erx_app`
   mounts `{erofs, app}` at `/app` `rx`; `erx_ns`'s process opens the
   grant's root as a fid, checks it with `erx_verity` against the layout
@@ -630,14 +639,14 @@ operation, the system domain's in the facets answer.
 ### What reads the relation
 
 * **The namespace:** a session's entry for a tree is its installed
-  record and the service's mount (or the line's `at`); `erx_ns:place/1`
-  and `packages_place/0` go.
+  record and the service's mount (or the line's `at`); `erx_ns` keeps
+  no table of names.
 * **`/svc` and inspection:** a scope covers a service when its
   grantee's record of the service is `installed`, as
   [design-service-namespace.md](design-service-namespace.md#who-reads-it)
-  already states, so coverage ends when the record leaves `installed`;
-  the `served_by` lines and `scoped_machine_path/1` go with that
-  design's own steps.
+  states, so coverage ends when the record leaves `installed`; that
+  design's own steps remove the `served_by` lines and
+  `scoped_machine_path/1`.
 * **Connections:** the pairs are the relation's (server, grantee) pairs
   with neither side the system domain, over every line, not over what a
   session's plan selects at run time, plus `introduce` rows and lines.
@@ -756,7 +765,7 @@ base facts, `named/2` and `own_root/2`, and it is stratified.
 * **Rights only shrink (4).** A line's rights lie within the ceiling,
   which lies within the interface's; an omitted right takes the default
   within the ceiling; the namespace entry and every open narrow further,
-  bit by bit, as today. Exactly one line applies to a grantee and a
+  bit by bit. Exactly one line applies to a grantee and a
   service, so no rule takes a union.
 * **Writing and running (5).** Only a line of the one `homes` service
   holds both, and that role takes no app and no grantee but people's
@@ -771,7 +780,7 @@ base facts, `named/2` and `own_root/2`, and it is stratified.
   app's own part; an image package's own lines are checked by each service's
   rules, and every whole-tree grant of a `parts` or `confined` service
   by `untrusted`. With D3, every tree an app holds is its own part, and
-  the data service's exception goes.
+  the data service needs no exception.
 * **Image packages (8).** The precedence rule.
 * **Parameters (9).** [Parameters](#parameters).
 * **One record (10).** [One mint path, one record](#one-mint-path-one-record).
@@ -954,7 +963,7 @@ property this design restates.
 | `manifest_domains_test`: image packages | `ntpd` holds `net` with `sockets 2` and no other parameter of `offer apps`; `kiosk`, another image package, holds `sockets 64`; `offer @app.ntpd sample` of `clock` is accepted, `offer apps` of `clock` refused `unscoped` | the parameters of both lines merged: `ntpd` holds `sockets 64`; `unscoped` applied to named lines: `ntpd`'s clock refused |
 | `manifest_domains_test`: login holders | `offer @app.bleuart root_line line tty_line logins 1` of `login` accepted; the same to `@app.other` refused by `login_grant` | the holder table keyed by name alone (design-login's own seed, kept) |
 | `manifest_domains_test`: twice | two lines naming `@session.system` on one service refused; `grant users rw` with `grant @session.system rwx` of `home` accepted, and the system template holds `rwx`, every other person `rw` | precedence by line order: the `users` line applies to the system template |
-| `manifest_domains_test`: untrusted | in a development manifest with templates of principals `system` and `alice`, `grant users rw` of `data` refused naming `@session.alice`; with only the system principal's templates, accepted; in a release manifest, refused | `untrusted` judged on the written class; `trusted` ignoring the principal; `development` dropped from `trusted` |
+| `manifest_domains_test`: untrusted | in a development manifest with templates of principals `system` and `alice`, `grant users rw` of `data` refused naming `@session.alice`; with only the system principal's templates, accepted; in a release manifest, refused; `grant @session.system rw` of `data` accepted in a development manifest and refused `untrusted` in a release manifest, as the code refuses it today, while that template's home stays held in both | `untrusted` judged on the written class; `trusted` ignoring the principal; `development` dropped from `trusted` |
 | `manifest_domains_test`: roles | a manifest whose `home` has no line gives every person's template its own home `rw`; `grant @session.alice rwx` of `home` accepted and rooted at alice's home; `grant system rw`, `grant @domain.wifi rw` and `offer apps` of `home`, `offer @app.ntpd rx` and `grant @session.system ro` of `system`, and a second service with `homes`, each refused by the reader naming the role | the role's line check removed: the `offer @app.ntpd rx` sample packs a second, whole-tree grant of `system` beside the package rule's; the implied `users` line dropped: the first sample leaves every person without a home |
 | `manifest_domains_test`: defaults | `grant system` of `login_keys` (`rights ro`) holds `ro`; `grant system rw` of it refused `above_ceiling`; on a `media` service whose ceiling is `rw`, `grant @session.system` holds `rw` | an omitted right taking the interface default without the ceiling: the first sample is refused |
 | `manifest_domains_test`: write and exec | `grant @session.system rwx` of `home` accepted; a service `scratch` with role `parts`, or with no role, granting `@session.system rwx` refused `write_and_exec`, and so is `grant system rwx` of `packages` | the exception keyed to the grantee being a person's template instead of to the `homes` role: the `scratch` sample passes |
@@ -972,8 +981,14 @@ property this design restates.
 
 ## Order of work
 
-Each step is one branch, with its tests and seeds, and updates the
-owning documents and chapters 10 and 23 of the book in the same branch.
+The design starts once package 3 of
+[design-file-requests.md](design-file-requests.md#order-of-work), one
+owner for each tree, has landed, since that package removes the
+per-grant file process whose quantities step 1 deletes
+([plan.md](plan.md#grant-work)). Each step is one branch, with its
+tests and seeds, and updates, in the same branch, the book's status
+boxes for what it builds and the owning documents wherever their text
+still names a facet row, a derived row or a name constant it removes.
 Each branch passes `make check`, the QEMU suites it touches, and, where
 it changes the packed manifest, the fuzz target of the system
 manifest's reader with its seeds regenerated.
@@ -1076,85 +1091,98 @@ undeclared facet of `tools/lib/erx/facet_names.rb:83-90`.
   sums and budgets, and a second language; in the system domain, an
   engine in the trusted base for one intersection and one subtraction.
 
-## What this changes of accepted behaviour
+## What the code changes
 
-| Change | What the accepted design says | Decision |
+Each row is a behaviour of the code that this design changes, with the
+decision that carries it. The owning documents state the design's side.
+
+| Change | What the code does today | Decision |
 | --- | --- | --- |
-| An app reads only its own package, not every installed package and the whole `system` tree | [design-packaging.md](design-packaging.md#where-a-package-lies): "Every app can read every package's bytes"; [design-app-model.md](design-app-model.md#what-an-app-holds): an app holds its own package and the image's `system` tree | D3 |
-| `wifi_etc`'s administrators are named in its lines, not derived from the holders of `wifi` with no more rights than theirs | [design-wifi.md](design-wifi.md#the-wifi-domain): the build derives both its rows | D5 |
-| `bt_state`'s holder is named, not the server of `ble` whatever its name; `ssh_state`'s and `wifi_state`'s by line, not by the domain's name | [design-bluetooth.md](design-bluetooth.md), [design-ssh.md](design-ssh.md), [design-wifi.md](design-wifi.md) | D5 |
-| In a release build no session template holds `media_raw` or `login_keys` | [design-drives.md](design-drives.md#raw-sectors) and H8 of [design-ssh.md](design-ssh.md): root's template may hold them in any build | D6 |
-| The executable home is marked by a line of the home service, not a field of the session row; the behaviour, per template, is unchanged | [design-app-model.md](design-app-model.md#where-execution-is-allowed), AM3 | D1 (format) |
-| A system-domain tree service's grants are minted again after its supervisor restarts | no design states the current end-for-good; the code does (`erx_domain_srv.erl:1487-1491`) | D1 |
-| The general offer to apps may state rights and any parameter of its interface, as `offer apps sockets 64` does, where the `apps` row offers each service at its interface's defaults and states only the GATT services | [design-app-model.md](design-app-model.md#the-offer-to-apps): "each at the defaults its ABI file gives"; [design-packaging.md](design-packaging.md#the-apps-row): the apps row's `gatt` | D7 |
-| Only the system domain holds `packages` or `system` by a line, where a source row of `packages` may name any grantee | `WELL_KNOWN`'s `packages_service` takes a source row of any grantee (`manifest.rb:621-624`); no board writes one | D3 |
+| An app reads only its own package, not every installed package and the whole `system` tree | the app template holds `rx` of `installed/` and of the whole `system` tree (`manifest.rb:621-631`) | D3 |
+| Only the system domain holds `packages` or `system` by a line | `WELL_KNOWN`'s `packages_service` takes a source row of any grantee (`manifest.rb:621-624`); no board writes one | D3 |
+| `reductions` and `period_ns` leave the interfaces, the rows and the packed facet record | every facet record packs them, and they bind no grant (`erx_fs_grants.erl:39-40`) | D4 |
+| `wifi_etc`'s administrators are named in its lines | the build derives its rows from the holders of `wifi`, with no more rights than theirs (`GranteesOf`) | D5 |
+| `bt_state`'s holder is named; `ssh_state`'s and `wifi_state`'s by line | `bt_state`'s holder is the server of `ble` whatever its name (`ServerOf`), the others the domains named `ssh` and `wifi` (`HolderDomain`) | D5 |
+| In a release build no session template holds `media_raw` or `login_keys` | root's template may hold them in any build (`SourceGrants` `root: :always`) | D6 |
+| The general offer to apps may state rights and any parameter of its interface, as `offer apps sockets 64` does | the `apps` row offers each service at its interface's defaults and states only the GATT services | D7 |
+| The executable home is a line of the home service; the behaviour, per template, is the one AM3 designs | AM3's mark is designed and not built | D1 |
+| A system-domain tree service's grants are minted again after its supervisor restarts | they end for good (`erx_domain_srv.erl:1487-1491`) | D1 |
 
-Kept as accepted, and tested above: executable homes (AM2, AM3), and
-only homes, since only the one `homes` service writes and runs; every
-person's home and nothing else of the homes, as design-packaging's
-check derives them (no line grants a home's whole tree, an app or a
-configured domain); no line names the `system` tree but the system
-domain's, as its derived rows do; an image package's exact lines
-replacing the general offer, and the login holder table; the GATT
-intersection and every parameter check.
+Kept, and tested above: executable homes (AM2, AM3), and only homes,
+since only the one `homes` service writes and runs; every person's home
+and nothing else of the homes (no line grants a home's whole tree, an
+app or a configured domain); no line names the `system` tree but the
+system domain's; an image package's exact lines replacing the general
+offer, and the login holder table; the GATT intersection and every
+parameter check.
 
-## Open decisions
+## Decisions
 
-* **D1. The model and the manifest format:** grant and offer lines in
-  the service row, the verb tied to the grantee's kind, two flat
-  classes with a named party taking precedence, the three roles,
+Each was taken as recommended.
+
+* **D1. The model and the manifest format: taken.** Grant and offer
+  lines in the service row, the verb tied to the grantee's kind, two
+  flat classes with a named party taking precedence, the three roles,
   `confined`, the rights ceiling and defaults, `mount`, the executable
-  home as a line, and the restart contract. Recommendation: approve;
-  every step above depends on it.
-* **D2. Datalog.** The rules above are notation; the Ruby grant module
-  is their one implementation. Recommendation: no Datalog now; revisit
-  with [plan.md](plan.md#beyond-the-plan)'s manifest-check evaluation if
-  that evaluation adopts an engine, which needs approval then.
+  home as a line, and the restart contract. Reason: who may hold a
+  service is then stated once, at the service, in place of six forms
+  kept in step, and every step of [Order of work](#order-of-work)
+  depends on it.
+* **D2. No Datalog now.** The rules above are notation; the Ruby grant
+  module is their one implementation. Reason: an engine would be new to
+  the tree, a second language beside the Ruby check, which keeps its
+  sums and budgets, and in the system domain an engine in the trusted
+  base for one intersection and one subtraction. The question returns
+  with [plan.md](plan.md#beyond-the-plan)'s evaluation of the manifest
+  check, and an engine that evaluation adopts needs approval then.
 * **D3. An app's package grant is rooted at its own package file.** An
-  app no longer reads other apps' packages or the system partition's
-  other packages, which design-packaging accepts today. It costs a file
-  root in two tree modules and removes the scope rule's third case and
-  two packed fields. Recommendation: yes; it narrows authority.
-* **D4. Delete `reductions` and `period_ns` from grants.** They bind
-  nothing; they return with the scheduler's admission of facets.
-  Recommendation: yes.
-* **D5. Named holders.** A development store's holder, and
-  `wifi_etc`'s administrators, are named in lines, not derived from the
-  server of `ble`, a domain's name or the holders of `wifi`. The build
-  proves what the lines say and the generic rules; a board author who
-  grants `wifi_etc` to a template that does not hold `wifi` is not
-  stopped. Recommendation: yes; the stores and the configuration are
-  read in their one row.
+  app reads no other app's package and nothing else of the system
+  partition. Reason: it narrows authority; it costs a file root in two
+  tree modules and removes the scope rule's third case and two packed
+  fields.
+* **D4. `reductions` and `period_ns` leave grants.** Reason: they bind
+  nothing ("an unbuilt feature gets no rules"); they return with the
+  scheduler's admission of facets that reads them.
+* **D5. Named holders.** A development store's holder, and `wifi_etc`'s
+  administrators, are named in lines, not derived from the server of
+  `ble`, a domain's name or the holders of `wifi`. The build proves what
+  the lines say and the generic rules; a board author who grants
+  `wifi_etc` to a template that does not hold `wifi` is not stopped.
+  Reason: each store and the configuration are read in their one row,
+  and two grantee kinds go that served four development stores, three
+  of which the vault's state slots replace.
 * **D6. `confined` admits templates in development builds only.** In a
-  release build, the system principal's templates lose `media_raw` and
-  `login_keys`, which today they may hold in any build. SSH's stage 1
-  imports root's keys through `login_keys` and is a development-build
-  feature that stage 2 deletes
-  ([design-ssh.md](design-ssh.md), H8). Recommendation: yes; a
-  release's system shell gains no raw sectors.
+  release build the system principal's templates hold neither
+  `media_raw` nor `login_keys`. SSH's stage 1, which imports root's
+  keys through `login_keys`, is a development-build feature that stage
+  2 deletes ([design-ssh.md](design-ssh.md#invariants), H8). Reason: a
+  release's system shell gains no raw sectors and no read of the login
+  keys. The `data` volume whole is development-only already, by the
+  accepted rule [Roots](#roots) restates, and D6 leaves it so.
 * **D7. Rights and parameters on the general offer.** `offer apps` may
   state rights and any parameter of its interface, each bounded by the
   interface's checker, as an image package's line and every `grant`
-  may; today the `apps` row offers each service at its interface's
-  defaults and states only the GATT services. Keeping today's rule
-  costs a special case in the reader: `offer apps` takes no parameter
-  but `ble`'s `services`. Recommendation: allow; no parameter passes
-  its checker's bounds, and a board can give installed apps less than
-  the default, such as fewer sockets.
+  may. Reason: the alternative is a special case in the reader
+  (`offer apps` taking no parameter but `ble`'s `services`); no
+  parameter passes its checker's bounds, and a board can give installed
+  apps less than the default, such as fewer sockets.
 
-## What changes in the owning documents
+## The owning documents
 
-| Document | Change on approval |
+Each states its part of the design by citing this one.
+
+| Document | What it states from this design |
 | --- | --- |
-| [design-system.md](design-system.md#the-manifest) | the manifest's services and facets become service rows with lines; property 8's raw and login-key clauses and property 19's derived-row clauses become the refusals above; property 20 derives the quotas over every line; a mint record names its server's owner |
-| [design-packaging.md](design-packaging.md#the-apps-row) | the apps row loses `services` and `gatt`; the offer is the `offer` lines; the package grant is rooted at the package's file and the record names no file (D3); "Where a package lies" and "An app's session" follow |
-| [design-app-model.md](design-app-model.md#what-an-app-holds) | the offer, the image packages' lines, the request and the deny stated as the rules here; AM3's mark is the home service's line |
-| [design-abi.md](design-abi.md) | interfaces declare rights and their default; tree interfaces take no quantities; `files_tree` and the rights enums go |
-| [design-files.md](design-files.md) | a grant's root is the whole tree, the grantee's own part as its service's role says, or, for a package, one file; mounts come from the service row |
-| [design-service-namespace.md](design-service-namespace.md#who-reads-it) | coverage reads the one record, as it states; no change of rule |
-| [design-bluetooth.md](design-bluetooth.md), [design-ssh.md](design-ssh.md), [design-wifi.md](design-wifi.md) | each store's holder, and `wifi_etc`'s administrators, are its lines |
+| [design-system.md](design-system.md#the-manifest) | the manifest's services as service rows with lines; property 8's raw and login-key clauses and property 19's holder clauses as the refusals above; property 20's quotas derived over every line; a mint record naming its server's owner |
+| [design-domains.md](design-domains.md#facets) | a facet is the run-time form of a grant; its quantities are its interface's |
+| [design-packaging.md](design-packaging.md#the-apps-row) | the apps row without `services` and `gatt`; the offer as the `offer` lines; the package grant rooted at the package's file, the record naming no file (D3) |
+| [design-app-model.md](design-app-model.md#what-an-app-holds) | the offer, the image packages' lines, the request and the deny as the rules here; AM3's mark as the home service's line |
+| [design-abi.md](design-abi.md) | interfaces declaring rights and their default; tree interfaces taking no quantities |
+| [design-files.md](design-files.md) | a grant's root as the whole tree, the grantee's own part as its service's role says, or, for a package, one file; mounts from the service row |
+| [design-service-namespace.md](design-service-namespace.md#who-reads-it) | coverage read from the one record, as it states |
+| [design-bluetooth.md](design-bluetooth.md), [design-ssh.md](design-ssh.md), [design-wifi.md](design-wifi.md) | each store's holder, and `wifi_etc`'s administrators, as lines (D5); `login_keys` to templates in development builds only (D6) |
 | [design-drives.md](design-drives.md#raw-sectors) | `media_raw` to templates in development builds only (D6) |
-| book chapters 10 and 23 | the manifest's grants as one relation |
+| the book's chapters 11, 14, 16 to 19 and 23 | the manifest's grants as one relation |
 
 ## References
 
@@ -1176,6 +1204,6 @@ read as documentation only.
 | Fuchsia, *Topology* | https://fuchsia.dev/fuchsia-src/concepts/components/v2/topology | last updated 2026-10-12 | `9cc67a0eb4514b5f3983fbb5ed9686d8db97d0a65838a44b1d2eb35294326c56` |
 
 The two simplicity reviews this design starts from, and the review of
-this proposal, are kept outside the tree, at
+this design, are kept outside the tree, at
 `~/erxos-scratch/grant-model/fable.md`, `astra.md` and
 `design-review.md`.

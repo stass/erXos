@@ -7,14 +7,15 @@
 > placed in the system partition, then checked, admitted and started
 > at boot, as the kiosk QEMU suite shows. The decoder, file check,
 > admission and recovery, with host tests. An app's session holding
-> only the `packages` and `system` grants and the services its app
-> names. `erx_ui_host`. The `runtime` field: an app's sessions run
+> only the two package trees and the services its app names. `erx_ui_host`. The `runtime` field: an app's sessions run
 > the image it names, as the kiosk suite's runtime cell shows.
 > **Designed:** installing, updating and removing through `/apps`,
 > `mount` of a package, `service NAME purge`, `/proc/packages`, the
 > app's budget as a wall carved at each session's start, the `flags`
-> field, the SDK's host tools, `erx-app test`, `/svc/NAME`, and the
-> unkernel example.
+> field, the SDK's host tools, `erx-app test`, `/svc/NAME`, the
+> unkernel example, and the grants as lines of the services' rows:
+> the offer to apps as `offer` lines, and an app's one grant of its
+> own package file.
 
 **Background needed.** [Chapter 8](08-kernel-interface.md) (the
 kernel interface), [chapter 11](11-security.md) (facets, file grants,
@@ -35,10 +36,10 @@ memory the system's own services were promised.
 erXos makes an app a principal of its own. A package is one file,
 `NAME.app`, that declares the app's name, its code and the services it
 needs, beside a read-only image of its files that the reader checks
-block by block. The board's manifest has one `apps` row that says
-which services any app may ask for and how much memory all apps
-share, and the build proves the machine can afford that row with every
-app present. Admitting a package is then a subset test, and the app's
+block by block. The board's manifest says, in the row of each service
+an app may ask for, that apps may have it, and in one `apps` row how
+much memory all apps share and how many there may be, and the build
+proves the machine can afford every app present. Admitting a package is then a subset test, and the app's
 authority follows from its declaration with no rule of its own.
 
 Section 23.1 shows the parts erXos already had and the one row that
@@ -74,7 +75,7 @@ alternatives close the chapter.
 > one identity per app, and authority named in advance, in a list the
 > system can check without running the app. erXos leaves out the
 > prompt: no person approves a grant one at a time. The machine's
-> builder decides once, in the `apps` row, what any app may have.
+> builder decides once, in the manifest, what any app may have.
 
 ## 23.1 An app is a principal
 
@@ -89,8 +90,8 @@ template ([design-apps.md, An app](../design-apps.md#an-app)).
 
 The Raspberry Pi's manifest runs the time daemon this way: a principal
 `ntpd` that pays for the app's sessions, a session template whose
-release holds `ntpd`'s applications, and facet rows that grant the
-template the network and the clock. Those rows are the app's whole authority. What
+release holds `ntpd`'s applications, and grants of the network and the
+clock to the template. Those grants are the app's whole authority. What
 the system keeps apart per principal it keeps apart per app, with no
 rule of its own: the app's directory, what its inspector facet shows,
 its sessions' names (`ntpd_1`). This is built: `ntpd` runs so on the Raspberry Pi 4
@@ -169,34 +170,51 @@ Raspberry Pi's reads:
 apps
   memory 3063939072
   max 4
-  services data display net
 ```
 
 It says that all apps together share 2922 MiB, room for two apps of
-about 1.42 GiB each, that one boot holds at most four apps, and that an app may ask for its own directory on the data partition, the
-display and the network, nothing else ([design-packaging.md, The `apps` row](../design-packaging.md#the-apps-row)).
-QEMU `virt`'s development manifest has a row with four apps and the
-same three services (`config/manifest/qemu-virt-development.txt`). A board
-that lets apps handle Bluetooth services adds `ble` to `services` and a
-`gatt` line naming the services it offers, as the Bluetooth suite's QEMU
-cell does for the terminal echo; the Raspberry Pi 4's row offers none,
+about 1.42 GiB each, and that one boot holds at most four apps
+([design-packaging.md, The `apps` row](../design-packaging.md#the-apps-row)).
+What an app may ask for is said where each service is declared, by an
+`offer` line of the service's row
+([design-grants.md](../design-grants.md#the-relation-stated-at-the-service)):
+
+```text
+service net
+  server @domain.network
+  interface net
+  grant @session.system
+  offer apps
+```
+
+The rows of the data partition, the display and the network each carry
+`offer apps`, so an app may ask for its own directory on the data
+partition, the display and the network, nothing else. QEMU `virt`'s
+development manifest offers the same three to four apps
+(`config/manifest/qemu-virt-development.txt`). A board that lets apps
+handle Bluetooth services adds `offer apps` to `ble`'s row, with
+`services` naming the GATT services it offers, as the Bluetooth
+suite's QEMU cell does for the terminal echo; the Raspberry Pi 4
+offers none,
 since its Nordic UART service is the console's, `bleuart`'s (chapter
 [19](19-bluetooth.md)).
 
 From the row the build derives the **app template**, one session
 template every app's sessions use. Its release boots the system's
 `app` script, which holds what any session needs and `erx_app`, the
-application that starts the app's code (section 23.3.3). The build
-also derives one facet row
-granted to the template for each service the row names, and two
-read-only file grants every app holds: `packages`, the installed
-packages, and `system`, the image's packages (chapter 16, section
+application that starts the app's code (section 23.3.3). The template
+holds one grant for each `offer apps` line, and every app holds one
+more, read-only and executable: its own package file and nothing else,
+in the tree the package lies in, `packages` for an installed one and
+`system` for one of the image's (chapter 16, section
 [16.2.3](16-storage.md#1623-the-system-tree-and-every-reader-checks-for-itself)).
+No app reads another app's package
+([design-grants.md, An app's package](../design-grants.md#an-apps-package)).
 
 The manifest check of chapter 7
 ([section 7.7.1](07-one-source.md#771-the-check)) then counts the app
 template as `max` principals in every per-principal sum, each holding
-every service of the row. The row offers only what an allow-list
+every offer. The row offers only what an allow-list
 permits: a service whose interface's ABI file says `offered_to apps`
 (the network, windows, Bluetooth and inspection), or the data
 partition's, rooted at each app's own directory. So no app can be
@@ -241,7 +259,7 @@ Every other field has a default, as Table 23.1 shows
 | `app NAME` | the app's name, which is its principal's | required |
 | `applications` | the OTP applications to start | one of these two |
 | `program` | a path under `bin/` and its arguments | one of these two |
-| `needs` | services of the `apps` row it takes | none |
+| `needs` | services offered to apps that it takes | none |
 | `gatt` | the GATT services it handles through its own `ble` grant | none |
 | `memory` | what its session's own budget holds | 64 MiB, at least 4 MiB |
 | `version` | a number the inspector shows | 1 |
@@ -253,9 +271,9 @@ The design adds one more field, `flags`, the default start flags of
 the app's start row; it is designed and not built, and the packer
 refuses it as an unknown field. The `gatt` field in Table 23.1 is
 designed too: an app that handles a phone's serial line names the
-Bluetooth services it handles, the `apps` row's own `gatt` field lists
-the ones the board offers, and install refuses a name the row does not
-offer or another app already holds. That, not `needs`, is how an app
+Bluetooth services it handles, the `services` of `ble`'s offer to apps
+list the ones the board offers, and install refuses a name the offer
+does not list or another app already holds. That, not `needs`, is how an app
 takes `ble`: its sessions hold the Bluetooth grant narrowed to the
 services its package names
 ([chapter 19, section 19.6](19-bluetooth.md#196-the-design-above-the-controller)).
@@ -389,7 +407,8 @@ most 64 KiB of fixed layout through a generated reader.
 
 The file check says a package is well formed and that someone the
 machine trusts made it. It does not say the app may run. That is
-admission's question: does what the app declares fit the `apps` row?
+admission's question: does what the app declares fit what the board
+offers apps?
 
 ### 23.3.1 A subset test
 
@@ -397,23 +416,22 @@ admission's question: does what the app declares fit the `apps` row?
 the manifest, the boot's registry of app principals and the GATT
 services the apps admitted before it hold
 ([design-packaging.md, Admission](../design-packaging.md#admission)).
-It answers with the facet rows the app keeps, or with the first of
+It answers with the offers the app keeps, or with the first of
 these questions that fails, as an error naming it:
 
 1. Does the manifest have an `apps` row?
 2. Are the header's ABI version and architecture the image's?
 3. Is the name a valid app name that nothing else takes: not `root`,
-   not a principal, configured domain, service or facet row of the
-   manifest, and, for an installed package, not a package of the
+   not a principal, configured domain or service of the manifest, and, for an installed package, not a package of the
    image?
 4. Does a name the registry holds keep its signer, and does a new name
    find a free entry among the `max`?
 5. Is the memory a whole number of pages, at least 4 MiB and at most
    the `apps` row's?
-6. Is each need a service of the `apps` row other than `ble`, which
+6. Is each need a service offered to apps other than `ble`, which
    only the declaration's `gatt` takes?
-7. Is each GATT service the declaration names one the row's `gatt`
-   offers?
+7. Is each GATT service the declaration names one `ble`'s offer to
+   apps lists?
 8. Is none of them held by another app's admitted package? The
    app's own is left out, so an update keeps its services.
 
@@ -450,10 +468,10 @@ not built: the start settings' variable for an app's name, such as
 Once a package is admitted and committed, the package process
 registers the app as a principal, `erx_principal:register_app/1`, in
 one of the `max` entries the domain library keeps for apps. The record
-holds the app's name, its signer, its declared memory and the rows
+holds the app's name, its signer, its declared memory and the offers
 admission kept, and, for an app whose declaration names `gatt`, the
-template's `ble` row with those GATT services, held apart from the
-kept rows so that it is never granted whole. An app's principal has no credentials, so no one logs
+template's `ble` grant with those GATT services, held apart from the
+kept offers so that it is never granted whole. An app's principal has no credentials, so no one logs
 in as one and no login starts its sessions: the start table's session
 keepers are its only starters.
 
@@ -479,15 +497,16 @@ wall carved at each start is designed and not built.
 
 The domain service makes an app's session as it makes any session,
 from the app template, under the app's principal, named from the app's
-own pool: `dashboard_1`, on the runtime image its declaration picks. Its facets are the template's `packages` and
-`system` grants and the rows admission kept, and no other, each
-minted for the app's principal: an app that names only `display`
-holds no `net`. The `ble` row is the one row a session holds narrowed:
-its `services` parameter becomes the GATT services the app's
-declaration names, of those the template's row offers, so an app that
-handles `nus` reaches no other service of the radio. The build's proof
-still counts every app as holding every service of the row, so the
-subset only narrows what the proof allows. This is built: the session's
+own pool: `dashboard_1`, on the runtime image its declaration picks.
+Its facets are the grant of its own package and the offers admission
+kept, less what the machine's settings deny, and no other, each minted
+for the app's principal: an app that names only `display` holds no
+`net`. The `ble` grant is the one a session holds narrowed: its
+`services` parameter becomes the GATT services the app's declaration
+names, of those the offer lists, so an app that handles `nus` reaches
+no other service of the radio. The build's proof still counts every
+app as holding every offer, so the subset only narrows what the proof
+allows. This is built: the session's
 plan, `erx_domain_core:app_session/4`, keeps only the kept rows and
 grants the `ble` row only narrowed, and its host tests
 (`test/erlang/erx_app_session_tests.erl`) catch seeded faults such as
@@ -819,11 +838,11 @@ records, not by a wall.
 
 ## 23.8 Design choices
 
-**One row, not rows per app.** Each package could bring a principal,
-template and facet rows of its own into the manifest, with the sums
+**One offer, not rows per app.** Each package could bring a principal,
+template and grants of its own into the manifest, with the sums
 grown to match. That grows the board's proof with each app and makes
-a second path beside run-time install. The `apps` row makes one path,
-which the build proves once.
+a second path beside run-time install. The `offer apps` lines and the
+`apps` row make one path, which the build proves once.
 
 **Packages on the slot, not in the boot image.** The boot image stays
 in memory for the whole boot, so a package inside it would hold its
@@ -845,10 +864,11 @@ needs a durable marker and a recovery to finish it. A purge is a
 separate act through `remove_app`, a storage request that reaches only
 the app directories.
 
-**No parameters in the declaration.** Letting an app choose facet
-parameters within the row's bounds saves the machine nothing, since
-the build counts every row at its defaults, and adds a rule per
-parameter to admission.
+**No parameters in the declaration.** Letting an app choose a grant's
+parameters within the offer's bounds saves the machine nothing, since
+the build counts every app at the whole offer, and adds a rule per
+parameter to admission. The board states them, on the offer line
+itself.
 
 **No release in the package.** A package that carried an OTP release
 with its own boot script would pin the versions of every application
@@ -876,6 +896,9 @@ session running across it.
 
 * [design-apps.md](../design-apps.md): the start table, keepers,
   `service` and how a command is judged.
+* [design-grants.md](../design-grants.md): the offer lines, the
+  precedence of an image package's own lines, and an app's grant of
+  its own package file.
 * [design-packaging.md](../design-packaging.md): the `apps` row,
   the package format, admission, `/apps`, the lifetime and recovery,
   the SDK, and every invariant with its test.
