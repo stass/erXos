@@ -852,6 +852,12 @@ module Erx
           if checkers.first == 'files_grant' && served_as != 'tree'
             declaration.fail!('a service whose parameters files_grant checks is served as a tree')
           end
+          # A grant of such an interface reaches its whole tree, so none is offered to apps;
+          # the data partition's service is, rooted at each app's own directory
+          # (Manifest#offered_to_apps?).
+          if checkers.first == 'files_grant' && offered_to
+            declaration.fail!('a service whose parameters files_grant checks is offered to no app')
+          end
           Model.unique_values(operations, label: 'operation', line: declaration.line)
           Model.unique_values(parameters.transform_values { |value| value.fetch(:number) }, label: 'parameter', line: declaration.line)
           { name: name, number: number,

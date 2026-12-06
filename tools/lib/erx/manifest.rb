@@ -2236,7 +2236,7 @@ module Erx
             matching.size == 1
           service = service_rows.fetch(matching.first)
           interface = service.fetch('interface')
-          shown = service_declaration(interface)&.fetch(:name) || interface
+          shown = service_declaration(interface)&.fetch(:name) || "#{interface}, which no ABI file declares,"
           invalid("services names #{name}, whose interface #{shown} is not offered to apps", 'apps.services') unless
             offered_to_apps?(service)
           unsupported("services names #{name}, of the inspect interface, whose scope for an app is not checked", 'apps.services') if
@@ -2285,13 +2285,13 @@ module Erx
 
       # Whether a service row is the data partition's storage service, whose apps rule
       # roots an app's grant at apps/NAME/SIGNER/ (docs/design-packaging.md, "Where an
-      # app's files lie"): the service named data_service, of an interface files_grant
-      # checks. Its server must also hold the data volume's windows (check_state_servers),
-      # since the name alone, which any domain may serve, does not make the tree the
-      # storage domain's.
+      # app's files lie"): the service named data_service, of the files interface, whose
+      # tree parameter roots it there. Its server must also hold the data volume's
+      # windows (check_state_servers), since the name alone, which any domain may serve,
+      # does not make the tree the storage domain's.
       def data_service?(service_row)
         service_row.fetch('name') == @codec.fixed_bytes('data_service') &&
-          grant_checker(service_row.fetch('interface')) == 'files_grant'
+          service_row.fetch('interface') == fetch_interface('files')
       end
 
       # The quantities of a facet row the build derives for a service of interface: all

@@ -1253,7 +1253,7 @@ class ManifestDomainsTest < Minitest::Test
     end
     refused(Erx::Manifest::Invalid, 'apps.services', for_apps(@source + self.class.apps(services: 'data data'), 8),
             message: /twice/)
-    { 'files' => 'files', 'media' => 'media', '1' => '1' }.each do |interface, shown|
+    { 'files' => 'files', 'media' => 'media', '1' => '1, which no ABI file declares,' }.each do |interface, shown|
       refused(Erx::Manifest::Invalid, 'apps.services',
               for_apps(with_display(grants: [], served: "service b\n  server @domain.beta\n  interface #{interface}\n") +
                         self.class.apps(services: 'b'), 8),
@@ -1318,13 +1318,19 @@ class ManifestDomainsTest < Minitest::Test
   # its grant at the app's directory. Seeded: the row derived without its tree.
   def test_an_apps_row_s_data_service_is_rooted_at_the_app_s_directory
     name = @codec.fixed_bytes('data_service').delete("\0")
-    source = lambda do |server|
-      data = "service #{name}\n  server #{server}\n  interface files\n"
+    source = lambda do |server, interface = 'files'|
+      data = "service #{name}\n  server #{server}\n  interface #{interface}\n"
       for_apps(@source.sub("window data\n  holder system", "window data\n  holder @domain.beta") + data +
                self.class.apps(services: name), 8)
     end
     refused(Erx::Manifest::Invalid, 'apps.services', source.call('@domain.alpha'),
             message: /apps names service #{name}, whose server is not the holder of the data volume's windows/)
+    # Seed: a service of that name of another tree interface files_grant checks, whose
+    # grant would reach its whole tree, is no data partition's service.
+    %w[media svc].each do |interface|
+      refused(Erx::Manifest::Invalid, 'apps.services', source.call('@domain.beta', interface),
+              message: /services names #{name}, whose interface #{interface} is not offered to apps/)
+    end
     view = @codec.open('manifest', admit(source.call('@domain.beta')).bytes)
     services = view.each('services').map { |row| view.string(row.fetch('name')) }
     parameters = view.each('facet_parameters').to_a
