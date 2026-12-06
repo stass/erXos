@@ -1,0 +1,878 @@
+%% Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+%% SPDX-License-Identifier: BSD-2-Clause
+
+-module(erx_fs_owner).
+-moduledoc """
+The pure core of a tree's one owner process (docs/design-file-requests.md#trees).
+
+One owner serves every client domain of its tree. Its state is three tables
+of rows beside the tree, and no processes:
+
+* **grants**, by grant number: the client domain, the node the grant is
+  rooted at, its rights, the tree handle `init/1` answered for it, and the
+  count of opens made through it. A record finds its grant by the number
+  among the rows of the domain it came from, so a number another domain
+  learned reaches no row (`eacces`);
+* **opens**, per domain, by the number the owner gave: the grant the open
+  was made through, its node and either the handle of an ordinary open with
+  its access, or, for an open with no access, the entry it was walked by;
+* **records**, per domain, by `{Pool, Entry}` of their tag, from arrival
+  until the connection has taken the reply. An entry is below
+  `file_records` (the grammar's tag), so a domain holds at most
+  `file_records` rows on each pool; a record on an entry whose row is still
+  held breaks the sender's count and is answered `eagain` at once, with no
+  row, and counted.
+
+`record/4` takes one record term and returns the effects to perform, in
+order, and the next state. The shell performs them:
+
+* `{send, Domain, [{From, Tag, Reply}]}`: send each reply in order with
+  `[nosuspend, notify]`, stop at the first the connection refuses, and
+  hand back how many it took with `sent/3`. The rows stay until taken, so
+  a domain that stops reading holds its own rows and nothing else, and
+  `lane_ready/2` sends the rest again, in order;
+* `{send_once, From, Tag, Reply}`: a refusal that has no row; sent once,
+  and `lost/1` counts it if the connection refuses it;
+* `{wait, Domain, Tag, Keeper, Request}`: monitor `Keeper` with an alias,
+  send it the request (erx_fs_waits.hrl) and hand the alias back with
+  `waiting/4` before the next step; its answer comes through `answered/3`,
+  its end through `keeper_down/2`;
+* `{flush, Keeper, Alias}`: send `Keeper` the flush of the request it holds.
+
+A record passes, in order: the grammar's decoder (`erx_file_grammar`), its
+pool entry, the lookup of its grant or open in its domain's rows, the
+grant's rights against what the record changes (`erx_file_grammar:writes/1`,
+F5), and then runs. Everything before the run is decided before any
+callback, through one route, `refuse/1`, caught once in `checks/3`; what
+the run meets is an answer. Every reply is held to its record by
+`erx_file_grammar:decode_reply/2`, so a callback's answer outside its shapes
+reaches the client as `eio`.
+
+An operation on a place walks its names, at most `file_names_max` (the
+grammar's bound), one callback each, in one step. A walk that meets a link
+short of its last name, or a final link the operation follows, stops: the
+reply is `{walked, Field, Count, link}`, the link being the name after the
+first `Count`, and the operation does not run. The caller's resolver goes
+on from there.
+
+A tree that offers `forget/2` holds each node its `walk/3` and `make/4`
+answer for the grant. A grant's `named` counts, per node, the opens that
+name it (an open's node and, for an open with no access, its entry's
+directory); `loose` lists the nodes answered or unnamed during a step. Every
+step ends through `drain/1`, which forgets each loose node that no open
+names, so between steps a grant holds exactly the nodes its opens name.
+
+The callback modules (`-behaviour(erx_fs)`) are unchanged; locks and the
+extended attributes are not served yet (`enotsup`), and a `cancel` applies
+only to a waiting lock, so it finds none. A place that names a directory is
+one: a rename or a mkdir through an open is the open's directory's, as `renameat`
+is. A `remove` from an open with no access checks first that the name it was
+walked by still names its node (`still_named/4`).
+""".
+
+-export([new/1, grant/5, revoke/2, domain_down/2, record/4, waiting/4, answered/3,
+         keeper_down/2, sent/3, lane_ready/2, lost/1, info/1, opens_max/0]).
+
+-export_type([owner/0, effect/0, domain/0]).
+
+-include("generated/erx_abi.hrl").
+
+%% The opens one grant may hold: the successor to a grant's pool of fids
+%% (docs/design-files.md, "Bounds").
+-define(OPENS_MAX, 4096).
+-define(NS, 1000000000).
+-define(U32, 16#100000000).
+%% A qid as a callback answers it: {Type, Version, Path}.
+-define(IS_QID(Q), (is_tuple(Q) andalso tuple_size(Q) =:= 3 andalso is_integer(element(1, Q))
+                    andalso is_integer(element(3, Q)))).
+
+%% The domain a row is for: the owner's own, or another by its domain id.
+-type domain() :: own | pos_integer().
+-type grant_no() :: pos_integer().
+-type open_no() :: 0..16#ffffffff.
+-type tag() :: {work | wait, non_neg_integer(), non_neg_integer()}.
+-type key() :: {work | wait, non_neg_integer()}.
+-type at() :: {Node :: term(), erx_fs:qid(), entry()}.
+%% The entry a node was walked by, its directory and its name there, or none
+%% for a grant's root or a node reached by no name of this open's walk.
+-type entry() :: none | {Dir :: term(), Name :: binary()}.
+
+-record(grant, {domain :: domain(),
+                root :: at(),
+                rights :: erx_abi_enums:files_rights(),
+                fs :: {ok, term()} | {own, term()},
+                opens = 0 :: non_neg_integer(),
+                named = #{} :: #{term() => pos_integer()},
+                loose = [] :: [term()]}).
+
+%% An ordinary open holds the tree's handle and its access; an open with no
+%% access holds no handle, only its node and the entry it was walked by.
+-record(open, {grant :: grant_no(),
+               node :: term(),
+               qid :: erx_fs:qid(),
+               how :: {io, read | write | rdwr, Handle :: term()} | {path, entry()}}).
+
+%% A read or a write its tree's keeper holds: the record, the grant it was
+%% made through, and the keeper with the alias the shell monitors it by,
+%% unsent until waiting/4 hands it back.
+-record(kept, {record :: tuple(),
+               grant :: grant_no(),
+               keeper :: pid(),
+               alias = unsent :: reference() | unsent}).
+
+-record(row, {tag :: tag(),
+              from :: pid(),
+              state :: #kept{} | {answered, term()}}).
+
+%% outbox: the keys of the answered rows not yet taken, in answer order.
+%% blocked: the connection refused one of them; lane_ready/2 clears it.
+-record(domain, {opens = #{} :: #{open_no() => #open{}},
+                 next_open = 0 :: open_no(),
+                 rows = #{} :: #{key() => #row{}},
+                 outbox = [] :: [key()],
+                 blocked = false :: boolean()}).
+
+-record(owner, {module :: module(),
+                grants = #{} :: #{grant_no() => #grant{}},
+                domains = #{} :: #{domain() => #domain{}},
+                waits = #{} :: #{reference() => {domain(), key()}},
+                refused = 0 :: non_neg_integer(),
+                lost = 0 :: non_neg_integer()}).
+
+%% One step of a record: the grant it runs through and its domain's rows,
+%% written back into the owner when the step ends.
+-record(step, {module :: module(),
+               from :: pid() | none,
+               grant_no :: grant_no(),
+               grant :: #grant{},
+               domain :: #domain{}}).
+
+-opaque owner() :: #owner{}.
+-type effect() :: {send, domain(), [{pid(), tag(), term()}]}
+                | {send_once, pid(), term(), term()}
+                | {wait, domain(), tag(), pid(), term()}
+                | {flush, pid(), reference()}.
+
+-spec new(module()) -> owner().
+new(Module) ->
+    #owner{module = Module}.
+
+-spec opens_max() -> pos_integer().
+opens_max() -> ?OPENS_MAX.
+
+%% A grant's row: No is drawn by the shell from erlang:unique_integer/1, so
+%% no number is ever made twice in the runtime. Fs is what the tree's
+%% init/1 answered for the grant; its root is asked here.
+-spec grant(grant_no(), domain(), {ok, term()} | {own, term()},
+            erx_abi_enums:files_rights(), owner()) -> {ok, owner()} | {{error, atom()}, owner()}.
+grant(No, Domain, Fs, Rights, #owner{module = Module, grants = Grants} = Owner)
+  when not is_map_key(No, Grants) ->
+    case callback(Module, root, [], none, Fs) of
+        {{ok, _Tree, Node, Qid}, Fs1} when ?IS_QID(Qid) ->
+            case is_dir(Qid) of
+                true ->
+                    Grant = #grant{domain = Domain, root = {Node, Qid, none},
+                                   rights = effective_rights(Module, Rights), fs = Fs1},
+                    {ok, Owner#owner{grants = Grants#{No => Grant}}};
+                false ->
+                    {{error, enotdir}, Owner}
+            end;
+        {Other, _} ->
+            {failed(Other), Owner}
+    end.
+
+%% A tree without write/4 writes nothing, so its grants are read-only (F5)
+%% whatever the policy asked.
+effective_rights(Module, rw) ->
+    case erlang:function_exported(Module, write, 4) of
+        true -> rw;
+        false -> ro
+    end;
+effective_rights(_, Rights) ->
+    Rights.
+
+%% Takes a grant back: its opens end, and each of its records a keeper holds
+%% is answered eio. No other grant's rows change.
+-spec revoke(grant_no(), owner()) -> {[effect()], owner()}.
+revoke(No, #owner{grants = Grants} = Owner) ->
+    case Grants of
+        #{No := #grant{domain = Domain}} ->
+            Owner1 = end_grant(No, Owner),
+            {Ended, Owner2} = end_kept(Domain, fun(#kept{grant = G}) -> G =:= No end, Owner1),
+            Answered = lists:foldl(fun({Key, _}, O) -> answer(Domain, Key, {error, eio}, O) end,
+                                   Owner2, Ended),
+            {Sends, Owner3} = send_out(Domain, Answered),
+            {keeper_flushes(Ended) ++ Sends, Owner3};
+        #{} ->
+            {[], Owner}
+    end.
+
+%% A client domain's end, which the shell learns from monitor_node/2: its
+%% grants, its opens and its records end, and no reply is sent.
+-spec domain_down(domain(), owner()) -> {[effect()], owner()}.
+domain_down(Domain, #owner{grants = Grants} = Owner) ->
+    Owner1 = lists:foldl(fun end_grant/2, Owner,
+                         [No || No := #grant{domain = D} <- Grants, D =:= Domain]),
+    {Ended, Owner2} = end_kept(Domain, fun(_) -> true end, Owner1),
+    {keeper_flushes(Ended), Owner2#owner{domains = maps:remove(Domain, Owner2#owner.domains)}}.
+
+%% One record from Domain, whose replies go to From.
+-spec record(domain(), pid(), term(), owner()) -> {[effect()], owner()}.
+record(Domain, From, Term, #owner{refused = Refused} = Owner) ->
+    case erx_file_grammar:decode(Term) of
+        {error, einval} ->
+            {[{send_once, From, tag_of(Term), {error, einval}}], Owner#owner{refused = Refused + 1}};
+        {ok, {cancel, _}} ->
+            %% Only a waiting lock is cancelled, and no lock waits here.
+            {[], Owner};
+        {ok, Record} ->
+            Tag = element(2, Record),
+            Key = key(Tag),
+            #domain{rows = Rows} = domain(Domain, Owner),
+            case Rows of
+                #{Key := _} ->
+                    {[{send_once, From, Tag, {error, eagain}}], Owner#owner{refused = Refused + 1}};
+                #{} ->
+                    admitted(Domain, From, Record, Owner)
+            end
+    end.
+
+%% The alias the shell monitors a keeper by, for the row the wait effect named.
+-spec waiting(domain(), tag(), reference(), owner()) -> owner().
+waiting(Domain, Tag, Alias, #owner{waits = Waits} = Owner) ->
+    Key = key(Tag),
+    #domain{rows = #{Key := #row{state = Kept} = Row} = Rows} = D = domain(Domain, Owner),
+    put_domain(Domain, D#domain{rows = Rows#{Key := Row#row{state = Kept#kept{alias = Alias}}}},
+               Owner#owner{waits = Waits#{Alias => {Domain, Key}}}).
+
+%% A keeper's answer to the request it held under Alias; an alias no row
+%% holds is stale and changes nothing.
+-spec answered(reference(), term(), owner()) -> {[effect()], owner()}.
+answered(Alias, Result, Owner) ->
+    settle(Alias, fun(#kept{record = Record}) -> checked(Record, io_reply(Record, Result)) end, Owner).
+
+-spec keeper_down(reference(), owner()) -> {[effect()], owner()}.
+keeper_down(Alias, Owner) ->
+    settle(Alias, fun(_) -> {error, eio} end, Owner).
+
+%% The connection took the first Taken replies of the domain's last send; a
+%% shorter count than was sent means it refused the next, and the domain
+%% waits for lane_ready/2.
+-spec sent(domain(), non_neg_integer(), owner()) -> owner().
+sent(Domain, Taken, Owner) ->
+    #domain{rows = Rows, outbox = Outbox} = D = domain(Domain, Owner),
+    {Gone, Left} = lists:split(Taken, Outbox),
+    put_domain(Domain, D#domain{rows = maps:without(Gone, Rows), outbox = Left, blocked = Left =/= []},
+               Owner).
+
+-spec lane_ready(domain(), owner()) -> {[effect()], owner()}.
+lane_ready(Domain, Owner) ->
+    D = domain(Domain, Owner),
+    send_out(Domain, put_domain(Domain, D#domain{blocked = false}, Owner)).
+
+%% A reply with no row that the connection refused.
+-spec lost(owner()) -> owner().
+lost(#owner{lost = Lost} = Owner) ->
+    Owner#owner{lost = Lost + 1}.
+
+-spec info(owner()) -> #{atom() => non_neg_integer()}.
+info(#owner{grants = Grants, domains = Domains, refused = Refused, lost = Lost}) ->
+    #{grants => map_size(Grants),
+      opens => lists:sum([map_size(O) || _ := #domain{opens = O} <- Domains]),
+      rows => lists:sum([map_size(R) || _ := #domain{rows = R} <- Domains]),
+      refused => Refused,
+      lost => Lost}.
+
+%%% A record's run.
+
+%% An admitted record takes its row: answered, or held by its tree's keeper.
+admitted(Domain, From, Record, Owner) ->
+    Tag = element(2, Record),
+    {Outcome, Owner1} = perform(Domain, From, Record, Owner),
+    case Outcome of
+        {reply, Reply} ->
+            Row = #row{tag = Tag, from = From, state = {answered, checked(Record, Reply)}},
+            send_out(Domain, answered_row(Domain, key(Tag), Row, Owner1));
+        {wait, No, Keeper, Request} ->
+            Row = #row{tag = Tag, from = From, state = #kept{record = Record, grant = No, keeper = Keeper}},
+            #domain{rows = Rows} = D = domain(Domain, Owner1),
+            {[{wait, Domain, Tag, Keeper, Request}],
+             put_domain(Domain, D#domain{rows = Rows#{key(Tag) => Row}}, Owner1)}
+    end.
+
+%% The checks before any callback, then the run: a refusal leaves the owner
+%% unchanged, and nothing the run meets is a refusal.
+perform(Domain, From, Record, #owner{module = Module} = Owner) ->
+    case checks(Domain, Record, Owner) of
+        {ok, No, Subject, D} ->
+            Grant = maps:get(No, Owner#owner.grants),
+            Step = #step{module = Module, from = From, grant_no = No, grant = Grant, domain = D},
+            {Outcome, Step1} = run(Record, Subject, Step),
+            {Outcome, end_step(Domain, Step1, Owner)};
+        {error, _} = Error ->
+            {{reply, Error}, Owner}
+    end.
+
+%% The checks, each of which refuses through refuse/1; nothing here calls the tree.
+checks(Domain, Record, Owner) ->
+    try
+        D = domain(Domain, Owner),
+        {No, Subject} = subject(Record, Domain, D, Owner),
+        #grant{rights = Rights} = Grant = maps:get(No, Owner#owner.grants),
+        writable(Record, Rights),
+        admit(Record, Subject, Grant),
+        {ok, No, Subject, D}
+    catch
+        throw:{refused, Posix} -> {error, Posix}
+    end.
+
+refuse(Posix) ->
+    throw({refused, Posix}).
+
+%% F5: a grant that takes no write refuses a record that changes anything.
+writable(Record, Rights) ->
+    case erx_file_grammar:writes(Record) of
+        true when Rights =/= rw -> refuse(erofs);
+        _ -> ok
+    end.
+
+%% What a record runs on: an open of its domain, or its places, each where
+%% its walk starts, all through one grant (a rename or a link across grants
+%% is across trees as the client sees them, exdev).
+subject(Record, Domain, D, Owner) ->
+    case places(Record) of
+        none ->
+            N = element(3, Record),
+            #open{grant = No} = Open = open_of(N, D),
+            {No, {open, N, Open}};
+        Places ->
+            Starts = [{Field, start(Place, Domain, D, Owner), Names}
+                      || {Field, {_, _, Names} = Place} <- Places],
+            case lists:usort([No || {_, {No, _}, _} <- Starts]) of
+                [No] -> {No, [{Field, At, Names} || {Field, {_, At}, Names} <- Starts]};
+                _ -> refuse(exdev)
+            end
+    end.
+
+places({rename, _, Place, _, To, _}) -> [{place, Place}, {to, To}];
+places({link, _, Place, To, _}) -> [{place, Place}, {to, To}];
+places(Record) ->
+    case element(3, Record) of
+        {_, _, Names} = Place when is_list(Names) -> [{place, Place}];
+        _ -> none
+    end.
+
+start({grant, No, _}, Domain, _D, Owner) ->
+    #grant{root = Root} = grant_of(No, Domain, Owner),
+    {No, Root};
+start({open, N, _}, _Domain, D, _Owner) ->
+    #open{grant = No, node = Node, qid = Qid, how = How} = open_of(N, D),
+    {No, {Node, Qid, case How of {path, Entry} -> Entry; {io, _, _} -> none end}}.
+
+%% A grant row by its number, among the rows of the sending domain only.
+grant_of(No, Domain, #owner{grants = Grants}) ->
+    case Grants of
+        #{No := #grant{domain = Domain} = Grant} -> Grant;
+        #{} -> refuse(eacces)
+    end.
+
+open_of(N, #domain{opens = Opens}) ->
+    case Opens of
+        #{N := Open} -> Open;
+        #{} -> refuse(ebadf)
+    end.
+
+%% The access mode an open record needs, and the opens a grant may hold.
+admit({open, _, _, _, _, _}, _, #grant{opens = Opens}) when Opens >= ?OPENS_MAX ->
+    refuse(emfile);
+admit({open, _, _, none, Flags, _}, _, _) ->
+    case lists:member(create, Flags) orelse lists:member(trunc, Flags) of
+        true -> refuse(einval);
+        false -> ok
+    end;
+admit({read, _, _, _, _}, {open, _, Open}, _) -> access(Open, [read, rdwr]);
+admit({readdir, _, _, _, _}, {open, _, #open{qid = Qid} = Open}, _) ->
+    access(Open, [read, rdwr]),
+    is_dir(Qid) orelse refuse(enotdir);
+admit({write, _, _, _, _}, {open, _, Open}, _) -> access(Open, [write, rdwr]);
+admit({fsync, _, _, _}, {open, _, Open}, _) -> access(Open, [read, write, rdwr]);
+admit({remove, _, _}, {open, _, #open{how = {path, {_, _}}}}, _) -> ok;
+admit({remove, _, _}, {open, _, #open{how = {path, none}}}, _) -> refuse(ebusy);
+admit({remove, _, _}, {open, _, _}, _) -> refuse(ebadf);
+admit(_, _, _) -> ok.
+
+
+access(#open{how = {io, Access, _}}, Allowed) ->
+    lists:member(Access, Allowed) orelse refuse(ebadf);
+access(#open{}, _) ->
+    refuse(ebadf).
+
+%% run(Record, Subject, Step) -> {{reply, Reply} | {wait, No, Keeper, Request}, Step}.
+run({open, _, _, Access, Flags, Mode}, [{place, Start, Names}], Step) ->
+    case lists:member(create, Flags) of
+        true when Names =/= [] -> create(Access, Flags, Mode, Start, Names, Step);
+        true when Access =/= none ->
+            case lists:member(excl, Flags) of
+                true -> {{reply, {error, eexist}}, Step};
+                false -> on_place(place, Start, Names, Step, fun(At, S) -> open_at(Access, Flags, Names, At, S) end)
+            end;
+        _ -> on_place(place, Start, Names, Step,
+                      fun(At, S) -> open_at(Access, Flags, Names, At, S) end)
+    end;
+run({close, _, _}, {open, N, Open}, Step) ->
+    {Answer, Step1} = end_open(N, Open, Step),
+    {{reply, Answer}, Step1};
+run({read, _, _, Offset, Count}, {open, _, #open{how = {io, _, Handle}}}, Step) ->
+    io(read, [Handle, Offset, Count], none, Step);
+run({write, _, _, Offset, Data}, {open, _, #open{how = {io, _, Handle}}}, Step) ->
+    io(write, [Handle, Offset, Data], {error, erofs}, Step);
+run({readdir, _, _, Offset, Count}, {open, _, #open{how = {io, _, Handle}}}, Step) ->
+    readdir(Handle, Offset, Count, Step);
+run({fsync, _, _, _}, {open, _, #open{how = {io, _, Handle}}}, Step) ->
+    reply(fun done/1, tree(fsync, [Handle], ok, Step));
+run({remove, _, _}, {open, N, #open{node = Node, qid = Qid, how = {path, {Dir, Name}}} = Open}, Step) ->
+    case still_named(Dir, Name, Qid, Step) of
+        {ok, Step1} ->
+            case tree(unlink, [Dir, Name, {node, Node}], {error, eperm}, Step1) of
+                {ok, Step2} ->
+                    {_, Step3} = end_open(N, Open, Step2),
+                    {{reply, ok}, Step3};
+                {Other, Step2} ->
+                    {{reply, failed(Other)}, Step2}
+            end;
+        {Error, Step1} ->
+            {{reply, Error}, Step1}
+    end;
+run({getattr, _, _}, [{place, Start, Names}], Step) ->
+    on_place(place, Start, Names, Step,
+             fun({Node, _, _}, S) -> reply(fun attr/1, tree(getattr, [Node], S)) end);
+run({setattr, _, Place, Set}, [{place, Start, Names}], Step) ->
+    on_place(place, Start, Names, Step, fun(At, S) -> setattr(Place, Set, At, S) end);
+run({readlink, _, _}, [{place, Start, Names}], Step) ->
+    on_place(place, Start, Names, Step,
+             fun({Node, _, _}, S) -> reply(fun shaped/1, tree(readlink, [Node], {error, einval}, S)) end);
+run({statfs, _, _}, [{place, Start, Names}], Step) ->
+    on_place(place, Start, Names, Step, fun(_, S) -> reply(fun shaped/1, tree(statfs, [], S)) end);
+run({mkdir, _, _, Name, Mode}, [{place, Start, Names}], #step{from = From} = Step) ->
+    on_dir(place, Start, Names, Step, fun(Dir, S) -> make(Dir, Name, {directory, Mode, From}, S) end);
+run({symlink, _, _, Name, Target}, [{place, Start, Names}], Step) ->
+    on_dir(place, Start, Names, Step, fun(Dir, S) -> make(Dir, Name, {symlink, Target}, S) end);
+run({unlink, _, _, Name, Directory}, [{place, Start, Names}], Step) ->
+    Kind = case Directory of true -> directory; false -> file end,
+    on_dir(place, Start, Names, Step, fun(Dir, S) -> change(unlink, [Dir, Name, Kind], S) end);
+run({link, _, _, _, Name}, [{place, Start, Names}, {to, ToStart, ToNames}], Step) ->
+    on_place(place, Start, Names, Step,
+             fun({Node, _, _}, S) ->
+                     on_dir(to, ToStart, ToNames, S, fun(ToDir, S1) -> make(ToDir, Name, {link, Node}, S1) end)
+             end);
+run({rename, _, _, Name, _, ToName}, [{place, Start, Names}, {to, ToStart, ToNames}], Step) ->
+    on_dir(place, Start, Names, Step,
+           fun(Dir, S) ->
+                   on_dir(to, ToStart, ToNames, S,
+                          fun(ToDir, S1) -> change(rename, [Dir, Name, ToDir, ToName], S1) end)
+           end);
+run(_, _, Step) ->
+    %% The extended attributes and the locks are not served yet.
+    {{reply, {error, enotsup}}, Step}.
+
+%%% Walks.
+
+%% Op runs on the node a place's walk reaches; a walk that stopped answers
+%% for the record, and nothing runs.
+on_place(Field, Start, Names, Step, Op) ->
+    case walk(Field, Names, Start, 0, Step) of
+        {ok, At, Step1} -> Op(At, Step1);
+        {stopped, Reply, Step1} -> {{reply, Reply}, Step1}
+    end.
+
+%% A place that names a directory follows a final link, as the resolver does.
+on_dir(Field, Start, Names, Step, Op) ->
+    on_place(Field, Start, Names, Step,
+             fun(At, S) ->
+                     case followed(Field, Names, At, enotdir) of
+                         ok -> directory(At, S, Op);
+                         Reply -> {{reply, Reply}, S}
+                     end
+             end).
+
+%% No callback is handed a node that is no directory as one.
+directory({Node, Qid, _}, Step, Op) ->
+    case is_dir(Qid) of
+        true -> Op(Node, Step);
+        false -> {{reply, {error, enotdir}}, Step}
+    end.
+
+%% A final link the operation follows: the resolver reads it, so the walk
+%% stops before it; with no name walked it is the start itself, which no
+%% walk can pass (Else).
+followed(Field, Names, {_, Qid, _}, Else) ->
+    case is_link(Qid) of
+        true when Names =/= [] -> {walked, Field, length(Names) - 1, link};
+        true -> {error, Else};
+        false -> ok
+    end.
+
+%% Walks Names from At, one callback per name. Only a directory is walked
+%% from, and a link met before the last name stops the walk at it, so the
+%% tree is never asked to follow a link (F2). The grammar admits no "..",
+%% so a walk only descends from its grant's root.
+walk(_, [], At, _, Step) ->
+    {ok, At, Step};
+walk(Field, [Name | Names], {Dir, Qid, _}, Walked, Step) ->
+    case is_dir(Qid) of
+        false ->
+            {stopped, {error, enotdir}, Step};
+        true ->
+            Kept = binary:copy(Name),
+            case tree(walk, [Dir, Kept], Step) of
+                {{ok, Node, Qid1}, Step1} when ?IS_QID(Qid1) ->
+                    Step2 = loose(Node, Step1),
+                    case is_link(Qid1) andalso Names =/= [] of
+                        true -> {stopped, {walked, Field, Walked, link}, Step2};
+                        false -> walk(Field, Names, {Node, Qid1, {Dir, Kept}}, Walked + 1, Step2)
+                    end;
+                {{ok, Node, _}, Step1} ->
+                    {stopped, {error, eio}, loose(Node, Step1)};
+                {Other, Step1} ->
+                    {stopped, failed(Other), Step1}
+            end
+    end.
+
+%% Whether the name an open with no access was walked by still names its
+%% node, which a remove or a rename from the open checks first.
+still_named(Dir, Name, {_, _, Path}, Step) ->
+    case tree(walk, [Dir, Name], Step) of
+        {{ok, Node, {_, _, Path}}, Step1} -> {ok, loose(Node, Step1)};
+        {{ok, Node, _}, Step1} -> {{error, enoent}, loose(Node, Step1)};
+        {Other, Step1} -> {failed(Other), Step1}
+    end.
+
+%%% Opens.
+
+open_at(Access, Flags, Names, {Node, Qid, Entry} = At, Step) ->
+    Follow = not lists:member(nofollow, Flags),
+    case followed(place, Names, At, eloop) of
+        {walked, _, _, _} = Walked when Follow -> {{reply, Walked}, Step};
+        {walked, _, _, _} -> {{reply, {error, eloop}}, Step};
+        {error, _} = Error -> {{reply, Error}, Step};
+        ok ->
+            case lists:member(directory, Flags) andalso not is_dir(Qid) of
+                true -> {{reply, {error, enotdir}}, Step};
+                false when Access =:= none -> add_open(#open{node = Node, qid = Qid, how = {path, Entry}}, Step);
+                false -> open_node(Access, Flags, Node, Qid, Step)
+            end
+    end.
+
+open_node(Access, Flags, Node, Qid, Step) ->
+    case tree(open, [Node, p9_flags(Access, Flags)], Step) of
+        {{ok, Handle}, Step1} -> add_open(#open{node = Node, qid = Qid, how = {io, Access, Handle}}, Step1);
+        {Other, Step1} -> {{reply, failed(Other)}, Step1}
+    end.
+
+%% An open that creates walks to the directory, then finds the last name:
+%% a file there is opened as any other (eexist with excl), and a name that
+%% names nothing is made, opened, by the tree's make.
+create(Access, Flags, Mode, Start, Names, Step) ->
+    {Path, [Last]} = lists:split(length(Names) - 1, Names),
+    on_dir(place, Start, Path, Step,
+           fun(Dir, S) ->
+                   case tree(walk, [Dir, Last], S) of
+
+                       {{ok, Node, Qid}, S1} when ?IS_QID(Qid) ->
+                           S2 = loose(Node, S1),
+                           case lists:member(excl, Flags) of
+                               true -> {{reply, {error, eexist}}, S2};
+                               false -> open_at(Access, Flags, Names, {Node, Qid, {Dir, Last}}, S2)
+                           end;
+                       {{error, enoent}, S1} ->
+                           make_open(Access, Flags, Mode, Dir, binary:copy(Last), S1);
+                       {Other, S1} ->
+                           {{reply, failed(Other)}, S1}
+                   end
+           end).
+
+make_open(Access, Flags, Mode, Dir, Name, Step) ->
+    case tree(make, [Dir, Name, {file, Mode, p9_flags(Access, Flags)}], {error, eperm}, Step) of
+        {{ok, Node, Qid, Handle}, Step1} when ?IS_QID(Qid) ->
+            add_open(#open{node = Node, qid = Qid, how = {io, Access, Handle}}, loose(Node, Step1));
+        {Other, Step1} ->
+            {{reply, failed(Other)}, Step1}
+    end.
+
+%% The one place an open is made: its number is the domain's next free one.
+add_open(#open{} = Open0, #step{grant_no = No, grant = #grant{opens = Count} = Grant,
+                                domain = #domain{opens = Opens, next_open = Next} = D} = Step) ->
+    N = free_open(Next, Opens),
+    Open = Open0#open{grant = No},
+    Grant1 = Grant#grant{opens = Count + 1, named = name(names(Open), 1, Grant#grant.named)},
+    D1 = D#domain{opens = Opens#{N => Open}, next_open = (N + 1) rem ?U32},
+    {{reply, {ok, N}}, Step#step{grant = Grant1, domain = D1}}.
+
+free_open(N, Opens) when is_map_key(N, Opens) -> free_open((N + 1) rem ?U32, Opens);
+free_open(N, _) -> N.
+
+%% The one place an open ends: its row goes, an ordinary open's handle is
+%% clunked, and the nodes it named are loose until the step ends.
+end_open(N, #open{how = How} = Open, #step{grant = Grant, domain = #domain{opens = Opens} = D} = Step) ->
+    Grant1 = Grant#grant{opens = Grant#grant.opens - 1,
+                         named = name(names(Open), -1, Grant#grant.named),
+                         loose = names(Open) ++ Grant#grant.loose},
+    Step1 = Step#step{grant = Grant1, domain = D#domain{opens = maps:remove(N, Opens)}},
+    case How of
+        {io, _, Handle} -> reply_value(fun done/1, tree(clunk, [Handle], Step1));
+        {path, _} -> {ok, Step1}
+    end.
+
+%% The nodes an open keeps its tree holding: its node, and for an open with
+%% no access the directory of its entry, which a remove walks again.
+names(#open{node = Node, how = {path, {Dir, _}}}) -> [Node, Dir];
+names(#open{node = Node}) -> [Node].
+
+name(Nodes, Delta, Named) ->
+    lists:foldl(fun(Node, Acc) ->
+                        case maps:get(Node, Acc, 0) + Delta of
+                            0 -> maps:remove(Node, Acc);
+                            Count -> Acc#{Node => Count}
+                        end
+                end, Named, Nodes).
+
+%%% Callbacks.
+
+io(Callback, Arguments, Absent, #step{grant_no = No} = Step) ->
+    case tree(Callback, Arguments, Absent, Step) of
+        {{wait, Keeper, Request}, Step1} when is_pid(Keeper) -> {{wait, No, Keeper, Request}, Step1};
+        {Answer, Step1} -> {{reply, io_answer(Callback, Answer)}, Step1}
+    end.
+
+io_reply({read, _, _, _, _}, Answer) -> io_answer(read, Answer);
+io_reply({write, _, _, _, _}, Answer) -> io_answer(write, Answer).
+
+io_answer(read, {ok, Data}) when is_binary(Data) -> {ok, Data};
+io_answer(write, {ok, Count, _At}) -> {ok, Count};
+io_answer(_, Other) -> failed(Other).
+
+%% A readdir asks for the most entries Count holds, a name being a byte at
+%% least, and keeps those that fit Count as the entries are packed; a first
+%% entry that does not fit is einval, as getdents answers.
+readdir(Handle, Offset, Count, Step) ->
+    case min(Count div (?ERX_P9_DIRENT_FIXED + 1), ?ERX_P9_DIRENTS_MAX) of
+        0 -> {{reply, {error, einval}}, Step};
+        Max -> reply(fun(A) -> fit(A, Count) end, tree(readdir, [Handle, Offset, Max], Step))
+    end.
+
+fit({ok, Entries}, Count) ->
+    case dirents(Entries, Count, []) of
+        malformed -> {error, eio};
+        [] when Entries =/= [] -> {error, einval};
+        Kept -> {ok, Kept}
+    end;
+fit(Other, _) ->
+    failed(Other).
+
+dirents([{{_, _, Path}, Offset, Type, Name} | Entries], Room, Kept) when is_binary(Name) ->
+    case Room - (?ERX_P9_DIRENT_FIXED + byte_size(Name)) of
+        Left when Left >= 0 -> dirents(Entries, Left, [{Path, Offset, Type, Name} | Kept]);
+        _ -> lists:reverse(Kept)
+    end;
+dirents([], _, Kept) ->
+    lists:reverse(Kept);
+dirents(_, _, _) ->
+    malformed.
+
+%% A setattr through an ordinary open with no names is the open's, so its
+%% size change is decided by the open's access (ftruncate); any other is the
+%% node's.
+setattr({open, N, []}, Set, {Node, _, _}, #step{domain = D} = Step) ->
+    Changes = changes(Set),
+    case maps:get(N, D#domain.opens) of
+        #open{how = {io, read, _}} when is_map_key(size, Changes) ->
+            {{reply, {error, einval}}, Step};
+        #open{how = {io, _, Handle}} ->
+            change(setattr, [{open, Handle}, Changes], Step);
+        #open{} ->
+            change(setattr, [{node, Node}, Changes], Step)
+    end;
+setattr(_, Set, {Node, _, _}, Step) ->
+    change(setattr, [{node, Node}, changes(Set)], Step).
+
+changes(Set) ->
+    maps:map(fun(Key, {Sec, Nsec}) when Key =:= atime; Key =:= mtime -> Sec * ?NS + Nsec;
+                (_, Value) -> Value
+             end, Set).
+
+make(Dir, Name, What, Step) ->
+    case tree(make, [Dir, binary:copy(Name), What], {error, eperm}, Step) of
+        {{ok, Node, _}, Step1} -> {{reply, ok}, loose(Node, Step1)};
+        {Other, Step1} -> {{reply, failed(Other)}, Step1}
+    end.
+
+change(Callback, Arguments, Step) ->
+    reply(fun done/1, tree(Callback, Arguments, {error, eperm}, Step)).
+
+reply(Shape, {Answer, Step}) -> {{reply, Shape(Answer)}, Step}.
+reply_value(Shape, {Answer, Step}) -> {Shape(Answer), Step}.
+
+done(ok) -> ok;
+done(Other) -> failed(Other).
+
+shaped({ok, Value}) -> {ok, Value};
+shaped(Other) -> failed(Other).
+
+%% A tree's attributes as the record's reply holds them.
+attr({ok, #{valid := Valid, qid := {_, _, Ino}, mode := Mode, uid := Uid, gid := Gid,
+            nlink := Nlink, rdev := Rdev, size := Size, blksize := Blksize, blocks := Blocks,
+            atime_sec := As, atime_nsec := An, mtime_sec := Ms, mtime_nsec := Mn,
+            ctime_sec := Cs, ctime_nsec := Cn, btime_sec := Bs, btime_nsec := Bn, gen := Gen}}) ->
+    {ok, #{valid => Valid, mode => Mode, uid => Uid, gid => Gid, nlink => Nlink, rdev => Rdev,
+           ino => Ino, size => Size, blksize => Blksize, blocks => Blocks,
+           atime => {As, An}, mtime => {Ms, Mn}, ctime => {Cs, Cn}, btime => {Bs, Bn}, gen => Gen}};
+attr(Other) ->
+    failed(Other).
+
+%% A callback's error, or eio for an answer that is none of its shapes.
+failed({error, Posix}) when is_atom(Posix) -> {error, Posix};
+failed(_) -> {error, eio}.
+
+%% Every reply is held to its record by the grammar: a shape it refuses
+%% reaches the client as eio.
+checked(Record, Reply) ->
+    case erx_file_grammar:decode_reply(Record, Reply) of
+        {ok, Checked} -> Checked;
+        {error, eio} -> {error, eio}
+    end.
+
+%% The one way to the tree's callbacks: Callback with Arguments and the
+%% grant's handle, or its own tree, which the answer replaces. A tree
+%% without an optional callback answers Absent.
+tree(Callback, Arguments, Step) ->
+    tree(Callback, Arguments, none, Step).
+
+tree(Callback, Arguments, Absent, #step{module = Module, grant = #grant{fs = Fs} = Grant} = Step) ->
+    {Answer, Fs1} = callback(Module, Callback, Arguments, Absent, Fs),
+    {Answer, Step#step{grant = Grant#grant{fs = Fs1}}}.
+
+callback(Module, Callback, Arguments, Absent, Fs) ->
+    case erlang:function_exported(Module, Callback, length(Arguments) + 1) of
+        false when Absent =/= none ->
+            {Absent, Fs};
+        _ ->
+            case Fs of
+                {ok, Handle} ->
+                    {apply(Module, Callback, Arguments ++ [Handle]), Fs};
+                {own, Tree} ->
+                    {Answer, Tree1} = apply(Module, Callback, Arguments ++ [Tree]),
+                    {Answer, {own, Tree1}}
+            end
+    end.
+
+loose(Node, #step{grant = #grant{loose = Loose} = Grant} = Step) ->
+    Step#step{grant = Grant#grant{loose = [Node | Loose]}}.
+
+%% Every step ends here: the tree forgets each node of the step that no open
+%% names, and the step's grant and domain go back into the owner.
+end_step(Domain, #step{grant_no = No, grant = Grant, domain = D}, Owner) ->
+    Owner1 = put_domain(Domain, D, Owner),
+    Owner1#owner{grants = (Owner1#owner.grants)#{No := drain(Owner#owner.module, Grant)}}.
+
+drain(Module, #grant{loose = Loose, named = Named, root = {Root, _, _}} = Grant) ->
+    lists:foldl(fun(Node, #grant{fs = Fs} = G) ->
+                        {_, Fs1} = callback(Module, forget, [Node], ok, Fs),
+                        G#grant{fs = Fs1}
+                end, Grant#grant{loose = []},
+                [Node || Node <- lists:usort(Loose), not is_map_key(Node, Named), Node =/= Root]).
+
+%%% Ending rows.
+
+%% A grant's end: each of its opens ends, as a close would, and its row goes.
+end_grant(No, #owner{module = Module, grants = Grants} = Owner) ->
+    #grant{domain = Domain} = Grant = maps:get(No, Grants),
+    D = domain(Domain, Owner),
+    Step0 = #step{module = Module, from = none, grant_no = No, grant = Grant, domain = D},
+    Step = maps:fold(fun(N, #open{grant = G} = Open, S) when G =:= No -> element(2, end_open(N, Open, S));
+                        (_, _, S) -> S
+                     end, Step0, D#domain.opens),
+    #step{grant = Ended, domain = D1} = Step,
+    %% The tree forgets what the ended opens held; the grant's row, own tree
+    %% and all, goes with it, so the drained grant itself is not kept.
+    drain(Module, Ended),
+    (put_domain(Domain, D1, Owner))#owner{grants = maps:remove(No, Grants)}.
+
+%% The domain's kept records Which selects: their rows go, and each keeper is
+%% flushed.
+end_kept(Domain, Which, #owner{domains = Domains, waits = Waits} = Owner) ->
+    case Domains of
+        #{Domain := #domain{rows = Rows}} ->
+            Ended = [{Key, Kept} || Key := #row{state = #kept{} = Kept} <- Rows, Which(Kept)],
+            Aliases = [Alias || {_, #kept{alias = Alias}} <- Ended],
+            {Ended, Owner#owner{waits = maps:without(Aliases, Waits)}};
+        #{} ->
+            {[], Owner}
+    end.
+
+keeper_flushes(Ended) ->
+    [{flush, Keeper, Alias} || {_, #kept{keeper = Keeper, alias = Alias}} <- Ended, Alias =/= unsent].
+
+settle(Alias, Reply, #owner{waits = Waits} = Owner) ->
+    case Waits of
+        #{Alias := {Domain, Key}} ->
+            #domain{rows = #{Key := #row{state = Kept}}} = domain(Domain, Owner),
+            Owner1 = Owner#owner{waits = maps:remove(Alias, Waits)},
+            send_out(Domain, answer(Domain, Key, Reply(Kept), Owner1));
+        #{} ->
+            {[], Owner}
+    end.
+
+%% A row answered: its reply waits in the row, behind the domain's earlier
+%% replies, until the connection takes it.
+answer(Domain, Key, Reply, Owner) ->
+    #domain{rows = #{Key := Row}} = domain(Domain, Owner),
+    answered_row(Domain, Key, Row#row{state = {answered, Reply}}, Owner).
+
+answered_row(Domain, Key, Row, Owner) ->
+    #domain{rows = Rows, outbox = Outbox} = D = domain(Domain, Owner),
+    put_domain(Domain, D#domain{rows = Rows#{Key => Row}, outbox = Outbox ++ [Key]}, Owner).
+
+send_out(Domain, Owner) ->
+    case domain(Domain, Owner) of
+        #domain{blocked = false, outbox = [_ | _] = Outbox, rows = Rows} ->
+            Replies = [{From, Tag, Reply} || Key <- Outbox,
+                                             #row{tag = Tag, from = From, state = {answered, Reply}}
+                                                 <- [maps:get(Key, Rows)]],
+            {[{send, Domain, Replies}], Owner};
+        #domain{} ->
+            {[], Owner}
+    end.
+
+%%% Small helpers.
+
+domain(Domain, #owner{domains = Domains}) ->
+    maps:get(Domain, Domains, #domain{}).
+
+put_domain(Domain, D, #owner{domains = Domains} = Owner) ->
+    Owner#owner{domains = Domains#{Domain => D}}.
+
+key({Pool, Entry, _}) -> {Pool, Entry}.
+
+%% The tag a malformed record carried, for its refusal; the sender drops a
+%% reply whose tag names none of its entries.
+tag_of(Term) when is_tuple(Term), tuple_size(Term) >= 2 -> element(2, Term);
+tag_of(_) -> none.
+
+is_dir({Type, _, _}) -> Type band ?ERX_P9_QTDIR =/= 0.
+is_link({Type, _, _}) -> Type band ?ERX_P9_QTSYMLINK =/= 0.
+
+%% The 9P2000.L open flags a tree's open and make take.
+p9_flags(Access, Flags) ->
+    lists:foldl(fun(Flag, Acc) -> Acc bor p9_flag(Flag) end, p9_access(Access), Flags).
+
+p9_access(read) -> 0;
+p9_access(write) -> ?ERX_P9_O_WRONLY;
+p9_access(rdwr) -> ?ERX_P9_O_RDWR.
+
+p9_flag(create) -> 0;
+p9_flag(excl) -> ?ERX_P9_O_EXCL;
+p9_flag(trunc) -> ?ERX_P9_O_TRUNC;
+p9_flag(append) -> ?ERX_P9_O_APPEND;
+p9_flag(directory) -> ?ERX_P9_O_DIRECTORY;
+p9_flag(nofollow) -> ?ERX_P9_O_NOFOLLOW;
+p9_flag(sync) -> ?ERX_P9_O_SYNC.

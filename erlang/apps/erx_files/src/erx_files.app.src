@@ -2,7 +2,8 @@
 %% SPDX-License-Identifier: BSD-2-Clause
 
 %% Erlang file servers (docs/design-files.md, "Serving the erx_fs behaviour"): the
-%% erx_fs behaviour and its grant's pure core, what every made tree shares
+%% erx_fs behaviour and its grant's pure core, the core of a tree's one owner
+%% (erx_fs_owner, docs/design-file-requests.md#trees), what every made tree shares
 %% (erx_fs_node), the read-only tree over an EROFS mount (erx_erofs_tree), the version counter, the RAM file system's core
 %% (docs/design-tmp.md), and /proc, the inspector's tree
 %% (docs/design-live.md, "The /proc tree"); and erx_svc, an app's own tree
@@ -16,6 +17,7 @@
              erx_fs_grants,
              erx_fs_grant,
              erx_fs_mint,
+             erx_fs_owner,
              erx_fs_version,
              erx_procfs,
              erx_procfs_core,
