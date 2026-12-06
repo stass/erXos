@@ -543,3 +543,32 @@ deep_loop(Test, Attr) ->
 deep_reply({walk, _, _, Names}, _) -> {ok, [?QDIR || _ <- Names]};
 deep_reply({getattr, {_, [_]}, _}, Attr) -> {walked, [{ok, [?QFILE]}], {ok, Attr}};
 deep_reply({clunk, _}, _) -> ok.
+
+%% A rename on a grant that takes no write stats each directory in turn and sends nothing
+%% that writes: erofs when both stand, else the first that does not, its resumption
+%% numbered by its path.
+read_only_rename_stats_each_path_test() ->
+    {ok, Attr} = file_attr(),
+    Dir = {?ERX_P9_QTDIR, 0, 1},
+    Rename = fun(Replies) ->
+                     Test = self(),
+                     Server = spawn(fun() -> answer_each(Test, Replies) end),
+                     Answer = erx_file_remote:rename({Server, <<"t">>, ro}, {parent, [<<"a">>], <<"x">>},
+                                                     {parent, [<<"b">>], <<"y">>}),
+                     exit(Server, kill),
+                     {Answer, taken()}
+             end,
+    Stood = {walked, [{ok, [Dir]}], {ok, Attr#{qid := Dir}}},
+    ?assertMatch({{error, erofs}, [{getattr, {_, [<<"a">>]}, _}, {getattr, {_, [<<"b">>]}, _}]},
+                 Rename([Stood, Stood])),
+    ?assertMatch({{resume, 2, {[], {error, enoent}}}, [_, _]}, Rename([Stood, {walked, [{error, enoent}]}])),
+    ?assertMatch({{resume, 1, {[], {error, enoent}}}, [_]}, Rename([{walked, [{error, enoent}]}])).
+
+answer_each(Test, Replies) ->
+    lists:foreach(fun(Reply) ->
+                          receive
+                              {erx_9p, Alias, _Owner, Request} ->
+                                  Test ! {took, Request},
+                                  Alias ! {erx_9p, Alias, Reply}
+                          end
+                  end, Replies).

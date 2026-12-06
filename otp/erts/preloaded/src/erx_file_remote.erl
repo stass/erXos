@@ -418,7 +418,18 @@ only([Reply]) -> Reply.
 if_writable({_, _, rw} = Grant, Walks, Act) ->
     ok_of(act(Grant, Walks, Act));
 if_writable(Grant, Walks, _) ->
-    on_ok(ok_of(act(Grant, Walks, fun stat/1)), {error, erofs}).
+    on_ok(looked_at(Grant, Walks, 1), {error, erofs}).
+
+%% Each path's stat in turn, as ok when every one stands, else the first that does not:
+%% its error, or its resumption numbered by its place among the paths.
+looked_at(_, [], _) ->
+    ok;
+looked_at(Grant, [Path | Paths], Which) ->
+    case act(Grant, [Path], fun stat/1) of
+        {ok, _} -> looked_at(Grant, Paths, Which + 1);
+        {resume, 1, Reply} -> {resume, Which, Reply};
+        Other -> Other
+    end.
 
 writable({_, _, rw}) -> true;
 writable({_, _, _}) -> false.
@@ -1310,9 +1321,13 @@ act(Grant, Paths, Act) ->
     Reaches = [named_reach(Names, Mode) || {Names, Mode} <- Paths],
     Walks = [Walk || {Ws, _, _} <- Reaches, Walk <- Ws],
     Clunks = [{clunk, Fid} || {walk, _, Fid, _} <- Walks],
-    Requests = Walks ++ [Act([Operand || {_, Operand, _} <- Reaches]) | Clunks],
+    Operands = [Operand || {_, Operand, _} <- Reaches],
+    Request = Act(Operands),
+    %% Act names every path, or the walks' replies would not meet their paths.
+    Operands = [Operand || {_, _} = Operand <- erx_9p_grammar:operands(Request)],
+    Requests = Walks ++ [Request | Clunks],
     {Walked, [Reply | _]} = split_at(length(Walks), exchange(Grant, Requests)),
-    {Named, Answer} = by_names(Reply, length(Paths)),
+    {Named, Answer} = by_names(Reply, Paths),
     Read = [{Ws ++ [{walk, From, named, Names}], Operand, Mode} || {Ws, {From, Names} = Operand, Mode} <- Reaches],
     on_ok(reached(Read, path_replies(Reaches, Walked, Named)), Answer).
 
@@ -1335,7 +1350,7 @@ named_reach(Names, Mode) ->
 %% it as a walk's error.
 by_names({walked, Walks, Reply}, _) -> {Walks, Reply};
 by_names({walked, Walks}, _) -> {Walks, {error, eio}};
-by_names({error, _} = Error, Count) -> {lists:duplicate(Count, Error), Error}.
+by_names({error, _} = Error, Paths) -> {[Error || _ <- Paths], Error}.
 
 %% Each path's replies in order, its walks' then its named operand's.
 path_replies([{Walks, _, _} | Reaches], Walked, [Named | Nameds]) ->
@@ -1528,10 +1543,11 @@ refused([Request | Requests], Rights) ->
 %% name. It never raises, as writes/1 and operands/1 never do, whatever term a caller
 %% hands the exchange.
 dot_walk({walk, _, _, Names}) -> dot_names(Names);
-dot_walk(Request) -> lists:any(fun dot_operand/1, erx_9p_grammar:operands(Request)).
+dot_walk(Request) -> dot_operands(erx_9p_grammar:operands(Request)).
 
-dot_operand({_, Names}) -> dot_names(Names);
-dot_operand(_) -> false.
+dot_operands([{_, Names} | Operands]) -> dot_names(Names) orelse dot_operands(Operands);
+dot_operands([_ | Operands]) -> dot_operands(Operands);
+dot_operands([]) -> false.
 
 %% erx-seed: file-remote-dotdot
 dot_names([Name | _]) when Name =:= <<>>; Name =:= <<".">>; Name =:= <<"..">> -> true;

@@ -476,6 +476,9 @@ module Erx
           end
         end
         line.fail!('a refused operation has no reply fields') if refused && !reply.empty?
+        if !named.empty? && fids.any? { |_, role| !NAMED_ROLES.include?(role) }
+          line.fail!("an operation that makes or walks from a fid takes no #{NAMED} field")
+        end
         [request, reply].each do |fields|
           line.fail!('duplicate field') unless fields.map(&:first).uniq.size == fields.size
           line.fail!('too many fields') if fields.size > MAX_FIELDS
@@ -516,6 +519,7 @@ module Erx
         case words
         in [] then false
         in [NAMED] if NAMED_ROLES.include?(attribute) then true
+        in [word] if FID_ATTRIBUTES.include?(word) then line.fail!('a field has at most one attribute')
         in [NAMED] then line.fail!("only a #{NAMED_ROLES.join(' or ')} fid takes #{NAMED}")
         in [word] then line.fail!("unknown field attribute #{word}")
         end

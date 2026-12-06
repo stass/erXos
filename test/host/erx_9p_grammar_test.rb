@@ -87,7 +87,13 @@ class Erx9pGrammarTest < Minitest::Test
       "  operation odd 200\n    request Bad fid node new" => /invalid identifier "Bad"/,
       "  operation odd 200\n    request name name directory" => /only a field of kind fid takes an attribute, not name/,
       "  operation odd 200\n    request name name node" => /only a field of kind fid takes an attribute, not name/,
-      "  operation odd 200\n    request fid fid node\n    reply other fid new" => /only a request field takes an attribute/
+      "  operation odd 200\n    request fid fid node\n    reply other fid new" => /only a request field takes an attribute/,
+      "  operation odd 200\n    request fid fid node named directory" => /a field has at most one attribute/,
+      "  operation odd 200\n    request fid fid node nameds" => /unknown field attribute nameds/,
+      "  operation odd 200\n    request fid fid new named" => /only a directory or node fid takes named/,
+      "  operation odd 200\n    request name name named" => /unknown field attribute named/,
+      "  operation odd 200\n    request fid fid node named\n    request other fid new" =>
+        /an operation that makes or walks from a fid takes no named field/
     }.each do |addition, message|
       error = assert_raises(Erx::Error) do
         with_table(->(text) { "#{text}#{addition}\n" }) do |root|
