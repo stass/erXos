@@ -692,10 +692,28 @@ session_machine_grant_test() ->
     try
         {ok, {erx_domain, Id, _, _}} = erx_domain:start_session(1, #{}),
         #{machine := {?ERX_SERVICE_SVC, {_Grant, <<"machine">>, rw}}} = maps:get(domain_pid(Id), answers([domain_pid(Id)])),
-        ?assertEqual([<<"root">>], [Arg || {trace, _, call, {erx_machine_fs, init, [Arg]}} <- flush_traces()])
+        ?assertEqual([<<"root">>], [Arg || {trace, _, call, {erx_machine_fs, init, [Arg]}} <- flush_traces()]),
+        %% The grant's record covers machine for an inspect facet whose grantee is the
+        %% session, until the session ends.
+        ?assertEqual([machine], held(Id)),
+        exit(domain_pid(Id), kill),
+        poll(fun() -> held(Id) end, fun(Held) -> Held =:= [] end, 100)
     after
         erlang:trace(all, false, [call]),
         erlang:trace_pattern({erx_machine_fs, init, 1}, false, [local]),
+        files_cleanup(Started)
+    end.
+
+%% A session whose template the manifest does not grant machine, though another
+%% template holds it, has no record of it, and its scope covers nothing.
+session_without_machine_grant_test() ->
+    Started = tree_setup(machine, ?ERX_SERVICE_SVC, [{{template, 1}, machine, system, #{max_request => 131072}}]),
+    try
+        {ok, {erx_domain, Id, _, _}} = erx_domain:start_session(1, #{}),
+        ?assertEqual([code_objects], maps:keys(maps:get(domain_pid(Id), answers([domain_pid(Id)])))),
+        ?assertNot(is_map_key({{session, Id}, machine}, grants())),
+        ?assertEqual([], held(Id))
+    after
         files_cleanup(Started)
     end.
 
@@ -1034,8 +1052,10 @@ three_askers() ->
 %% between a and the session carries no pixel area, since the session holds no screen
 %% row, though its template does (erx_domain_mints:pair_area/3); its
 %% domain pid receives the app's record the registration kept once clip is installed,
-%% after the ready answer and before the start is answered. A name not registered is
-%% refused.
+%% after the ready answer and before the start is answered. The template also offers
+%% panel (row 2), a's service of the svc interface, which the admission dropped too:
+%% the session has no record of it, and an inspect facet whose grantee is the session
+%% covers nothing. A name not registered is refused.
 app_session_test_() ->
     {setup, fun app_setup/0, fun app_cleanup/1,
      fun(_) -> {inorder, [fun no_app/0, {timeout, 20, fun app_session/0}]} end}.
@@ -1050,9 +1070,11 @@ app_setup() ->
                                      restarts => 3, restart_period_s => 60, drives => []} end,
     persistent_term:put({erx_domain_fake_lib, boot},
                         #{domains => [Row(0, 1, <<"b">>), Row(1, 0, <<"a">>)],
-                          services => [{1, screen, ?ERX_SERVICE_WINDOWS}, {1, clip, ?ERX_SERVICE_FILES}],
+                          services => [{1, screen, ?ERX_SERVICE_WINDOWS}, {1, clip, ?ERX_SERVICE_FILES},
+                                       {1, panel, ?ERX_SERVICE_SVC}],
                           grants => [{{template, 2}, screen, 1, #{max_request => 64}},
-                                     {{template, 2}, clip, 1, #{max_request => 32}}]}),
+                                     {{template, 2}, clip, 1, #{max_request => 32}},
+                                     {{template, 2}, panel, 1, #{max_request => 32}}]}),
     provide_a(fun(Id) -> #{<<"screen">> => pid('a@erxos', Id, 1), <<"clip">> => pid('a@erxos', Id, 4)} end),
     ok = erx_domain_fake_lib:start_ns(),
     Log = erx_domain_fake_lib:start_log(),
@@ -1112,7 +1134,8 @@ app_session() ->
         {Between, {_, app, App}} = received(Pid7, fun({_, app, _}) -> true end, []),
         ?assertEqual(?APP_RECORD, App),
         ?assertEqual([], [M || {_, facets, _, _} = M <- Between]),
-        ?assertEqual([Key, {{session, 7}, code_objects}], lists:sort([K || {{session, 7}, _} = K <- maps:keys(grants())]))
+        ?assertEqual([Key, {{session, 7}, code_objects}], lists:sort([K || {{session, 7}, _} = K <- maps:keys(grants())])),
+        ?assertEqual([], held(7))
     after
         erlang:trace(all, false, ['receive'])
     end.
