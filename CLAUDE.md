@@ -51,6 +51,10 @@ These shape every design and change; the rules below apply them.
    its owner serves. A POSIX-like layer that runs FreeBSD programs,
    ported at the source level, is a goal, but not at the expense of
    the other principles; full POSIX compliance is not the bar.
+   erXos keeps a POSIX behavior where it costs little and does not
+   guarantee one that costs real speed or simplicity: such a behavior
+   may be dropped, and a program then gets a clear error or a
+   documented difference, never a silent wrong answer.
    Programs brought in from elsewhere come from FreeBSD or are
    BSD-licensed where possible.
 
