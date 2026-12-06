@@ -23,14 +23,14 @@ class ErxFsOwnerTest < Minitest::Test
   # Each fault replaces one passage of the owner; the case named in caught_by must fail.
   FAULTS = [
     Fault.new(name: "a keeper that is the owner itself waited on, so its record is never answered",
-              from: 'when is_pid(Keeper), Keeper =/= Shell ->', to: 'when is_pid(Keeper) ->',
+              from: 'is_pid(Keeper), Keeper =/= Shell ->', to: 'is_pid(Keeper) ->',
               caught_by: 'a_keeper_that_is_the_owner_is_answered_eio_test'),
     Fault.new(name: 'a record past the limit dropped instead of answered eagain',
               from: '{[{send_once, From, Tag, {error, eagain}}], Owner#owner{refused = Refused + 1}};',
               to: '{[], Owner#owner{refused = Refused + 1}};',
               caught_by: 'a_record_past_the_owners_limit_test'),
     Fault.new(name: "a grant row looked up by the domain and the tree, not the record's number",
-              from: "        \#{No := #grant{domain = Domain} = Grant} -> Grant;\n        \#{} -> refuse(eacces)",
+              from: "        \#{No := #grant{domain = Domain, ended = false} = Grant} -> Grant;\n        \#{} -> refuse(eacces)",
               to: "        _ -> case [G || _ := #grant{domain = D} = G <- Grants, D =:= Domain] of\n" \
                   "                 [Grant | _] -> Grant;\n                 [] -> refuse(eacces)\n             end",
               caught_by: 'grants_are_their_domains_test'),
@@ -43,17 +43,25 @@ class ErxFsOwnerTest < Minitest::Test
               to: "how = {path, {Dir, Name}}} = Open}, Step) ->\n    case {ok, Step} of",
               caught_by: 'remove_checks_its_walked_name_test'),
     Fault.new(name: "a local caller's end ends every open of its domain, not only those it made",
-              from: '#open{grant = No, opener = By} = Open, O) when By =:= Caller ->',
-              to: '#open{grant = No, opener = By} = Open, O) when is_pid(By) ->',
+              from: 'end_opens(own, fun(#open{opener = By}) -> By =:= Caller end, Owner)',
+              to: 'end_opens(own, fun(#open{opener = By}) -> is_pid(By) end, Owner)',
               caught_by: 'a_local_open_serves_its_whole_domain_test'),
     Fault.new(name: 'a local caller watched only while it has opens, so a read it left held takes the next line',
-              from: 'maps:merge(#{From => 0 || _ := #row{from = From} <- Rows}, Openers)',
+              from: 'maps:merge(#{From => 0 || _ := #row{from = From} <- Rows, From =/= none}, Openers)',
               to: 'maps:merge(#{}, Openers)',
               caught_by: 'a_local_callers_held_read_ends_with_it_test'),
-    Fault.new(name: 'a close that leaves the reads its keeper holds on the open unsettled',
-              from: 'not is_map_key(element(3, Record), Opens)',
-              to: 'not is_map_key(element(3, Record), Opens) andalso false',
-              caught_by: 'a_close_settles_the_reads_held_on_its_open_test')
+    Fault.new(name: 'a close that ends its open with reads its keeper still holds on it',
+              from: "#step{domain = D} = Step) ->\n    case held_on(N, D) of",
+              to: "#step{domain = D} = Step) ->\n    case held_on(N, D#domain{rows = \#{}}) of",
+              caught_by: 'a_close_waits_for_the_reads_held_on_its_open_test'),
+    Fault.new(name: 'an ending open that still takes records',
+              from: '#{N := #open{ending = false} = Open} -> Open;',
+              to: '#{N := #open{} = Open} -> Open;',
+              caught_by: 'a_close_waits_for_the_reads_held_on_its_open_test'),
+    Fault.new(name: "a medium's work on a work entry answered held, as a wait for an event is",
+              from: '{keep, wait, _, _, _} when is_tuple(Tag)',
+              to: '{keep, _, _, _, _} when is_tuple(Tag)',
+              caught_by: 'work_stays_on_the_entry_it_came_on_test')
   ].freeze
 
   def test_the_cases_pass

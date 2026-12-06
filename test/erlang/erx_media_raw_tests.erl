@@ -10,8 +10,14 @@
 -module(erx_media_raw_tests).
 -include_lib("eunit/include/eunit.hrl").
 -include("generated/erx_abi.hrl").
+-include("erx_fs_waits.hrl").
 
 -define(SECTOR, 512).
+%% The domains of the counting case: the raw tree's owner's, as its replies arrive, and
+%% its client's, as its records arrive; and the client's grant there.
+-define(OWNER_DOMAIN, 7).
+-define(CLIENT_DOMAIN, 1).
+-define(REMOTE_GRANT, 41).
 -define(BOUND, 30000).
 %% The medium: 512 sectors, volume 1 at 64 and volume 2 at 256, 128 sectors each.
 -define(CAPACITY, 512).
@@ -293,6 +299,7 @@ raw_tree_test_() ->
                           {"a writing open of data mounts the medium afresh at its close", fun data_writer/1},
                           {"two writers closing in both orders", fun two_writers/1},
                           {"a close behind its held write", fun held_while_closed/1},
+                          {"another domain's read and write are one round trip each", fun one_round_trip/1},
                           {"a write held while its holder ends", fun holder_end/1},
                           {"a finish after reads alone sends no flush", fun eject_after_reads/1},
                           {"a media grant reaches no sector", fun media_reaches_no_sector/1}]]}.
@@ -503,10 +510,11 @@ two_writers(_F) ->
          ok = returned(1)
      end || Order <- [fun(Pair) -> Pair end, fun({A, B}) -> {B, A} end]].
 
-%% A close while its open's write is held at the window answers the write eio before the
-%% close's own reply, as the owner settles a record a keeper holds on a closed open, and
-%% leaves the write begun at the window to the barrier: s1 returns after the window
-%% answers it and is flushed.
+%% A close while its open's write is held at the window waits for that write: the owner
+%% flushes the raw process, which has begun the write and answers it with what the window
+%% did, so a write that lands is answered as landed; only then is the open's handle
+%% clunked and the close answered (docs/design-file-requests.md#trees). Meanwhile the
+%% open takes no record. s1 returns once the window has flushed.
 held_while_closed(#{window := Window}) ->
     Raw = grant(erx_media_raw_tree, media_raw),
     {ok, Open} = opened(Raw, [<<"disk0">>, <<"s1.data">>], rdwr),
@@ -515,14 +523,113 @@ held_while_closed(#{window := Window}) ->
     Write = send(Raw, {write, Open, 0, <<7:4096>>}),
     ?assertEqual({held, 64}, next_window()),
     Close = send(Raw, {close, Open}),
-    ?assertEqual({error, eio}, reply(Write)),
-    ?assertEqual(ok, reply(Close)),
-    timer:sleep(100),
+    ?assertEqual(none, reply_after(Write, 200)),
+    ?assertEqual(none, reply_after(Close, 0)),
+    ?assertEqual({error, ebadf}, call(Raw, {read, Open, 0, 512})),
     ?assertEqual(raw, volume(1)),
     Window ! release,
     ?assertEqual({write, 64}, next_window()),
+    ?assertMatch({ok, 512, _}, reply(Write)),
+    ?assertEqual(ok, reply(Close)),
     ?assertEqual(flush, next_window()),
     ok = returned(1).
+
+%% Tag's reply if it comes within Ms milliseconds, or none.
+reply_after(Tag, Ms) ->
+    receive ?ERX_FILE_MSG_REPLY(Tag, Reply) -> Reply after Ms -> none end.
+
+%% Design, Counting tests (docs/design-file-requests.md): a 64 KiB read and a 64 KiB
+%% write of another domain's raw medium file, sent through the client domain's sender to
+%% an owner of the raw tree, are each one record and one reply between the domains, on a
+%% work entry, the write's bytes carried once; and one message from the owner to the raw
+%% process, its keeper, and one answer back. No record takes a wait entry: the raw tree
+%% answers `work`, so nothing is answered `held` and sent again.
+one_round_trip(_F) ->
+    Owner = remote_owner(),
+    %% The owner is of another domain than the sender, which is of the client's.
+    {ok, Sender} = erx_file_sender:start_link(fun(Pid) when Pid =:= Owner -> ?OWNER_DOMAIN; (_) -> ?CLIENT_DOMAIN end),
+    unlink(Sender),
+    try
+        Place = {grant, ?REMOTE_GRANT, [<<"disk0">>, <<"s1.data">>]},
+        {ok, Open, _} = remote(Owner, {open, 0, Place, rdwr, [], 0}),
+        #{records := 1} = remote_counts(Owner),
+        Bytes = binary:copy(<<16#a5>>, 65536),
+        ?assertMatch({ok, 65536, 0}, remote(Owner, {write, 0, Open, 0, Bytes})),
+        ?assertEqual(#{records => 1, work => 1, bytes => 65536, replies => 1, to_keeper => 1, answers => 1},
+                     remote_counts(Owner)),
+        ?assertEqual({ok, Bytes}, remote(Owner, {read, 0, Open, 0, 65536})),
+        ?assertEqual(#{records => 1, work => 1, replies => 1, to_keeper => 1, answers => 1},
+                     remote_counts(Owner)),
+        ?assertEqual(ok, remote(Owner, {close, 0, Open})),
+        ok = returned(1)
+    after
+        exit(Owner, kill),
+        gen_server:stop(Sender)
+    end.
+
+%% The client domain's record through its sender, and the reply.
+remote(Owner, Record) ->
+    Ref = erx_file_sender:send(Owner, Record),
+    receive ?ERX_FILE_MSG_ANSWER(Ref, Reply) -> Reply after ?BOUND -> erlang:error({no_answer, Record}) end.
+
+%% An owner of the raw tree in another domain than its client's: erx_fs_owner's core
+%% with one read-write grant for the client domain, its effects performed as erx_fs
+%% performs them, its replies in the envelope the client's runtime gives them, and each
+%% message between the domains and with the keeper counted.
+remote_owner() ->
+    Test = self(),
+    Pid = spawn(fun() ->
+                        Core = erx_fs_owner:new(erx_media_raw_tree, self()),
+                        {{ok, _, _}, Core1} = erx_fs_owner:grant(?REMOTE_GRANT, ?CLIENT_DOMAIN,
+                                                                 erx_media_raw_tree:init(media_raw), rw, Core),
+                        Test ! {ready, self()},
+                        remote_serve(Core1, #{})
+                end),
+    receive {ready, Pid} -> Pid after ?BOUND -> erlang:error(no_owner) end.
+
+%% What the owner counted since the last ask.
+remote_counts(Owner) ->
+    Owner ! {counts, self()},
+    receive {counts, Owner, Counts} -> Counts after ?BOUND -> erlang:error(no_counts) end.
+
+remote_serve(Core, Counts) ->
+    receive
+        {counts, From} ->
+            From ! {counts, self(), Counts},
+            remote_serve(Core, #{});
+        ?ERX_FILE_MSG_RECORD(From, Record) ->
+            {Pool, _, _} = element(2, Record),
+            Carried = case Record of {write, _, _, _, Data} -> [{bytes, byte_size(Data)}]; _ -> [] end,
+            {Effects, Core1} = erx_fs_owner:record(?CLIENT_DOMAIN, From, Record, Core),
+            remote_effects(Effects, Core1, counted([{records, 1}, {Pool, 1} | Carried], Counts));
+        ?ERX_FS_ANSWER(Alias, Result) ->
+            {Effects, Core1} = erx_fs_owner:answered(Alias, Result, Core),
+            remote_effects(Effects, Core1, counted([{answers, 1}], Counts));
+        {'DOWN', Alias, process, _, _} ->
+            {Effects, Core1} = erx_fs_owner:keeper_down(Alias, Core),
+            remote_effects(Effects, Core1, Counts)
+    end.
+
+remote_effects(Effects, Core, Counts) ->
+    {Core1, Counts1} = lists:foldl(fun remote_effect/2, {Core, Counts}, Effects),
+    remote_serve(Core1, Counts1).
+
+remote_effect({send, Domain, Replies}, {Core, Counts}) ->
+    [From ! {erx_origin, ?OWNER_DOMAIN, ?ERX_FILE_MSG_REPLY(Tag, Reply)} || {From, Tag, Reply} <- Replies],
+    {erx_fs_owner:sent(Domain, length(Replies), Core), counted([{replies, length(Replies)}], Counts)};
+remote_effect({send_once, From, Tag, Reply}, {Core, Counts}) ->
+    From ! {erx_origin, ?OWNER_DOMAIN, ?ERX_FILE_MSG_REPLY(Tag, Reply)},
+    {Core, counted([{replies, 1}], Counts)};
+remote_effect({wait, Domain, Tag, Keeper, Request}, {Core, Counts}) ->
+    Alias = erlang:monitor(process, Keeper, [{alias, reply_demonitor}]),
+    Keeper ! ?ERX_FS_WAIT({self(), Alias}, Request),
+    {erx_fs_owner:waiting(Domain, Tag, Alias, Core), counted([{to_keeper, 1}], Counts)};
+remote_effect({flush, Keeper, Alias}, {Core, Counts}) ->
+    Keeper ! ?ERX_FS_FLUSH({self(), Alias}),
+    {Core, Counts}.
+
+counted(Adds, Counts) ->
+    lists:foldl(fun({Key, N}, C) -> C#{Key => maps:get(Key, C, 0) + N} end, Counts, Adds).
 
 %% The end of the process that made a writing open closes it, as its close would, and
 %% flushes its held write from the raw process, which still waits for the window's answer.

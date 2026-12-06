@@ -26,8 +26,10 @@ so no link a medium holds is ever followed through it.
   link's, readlink answers its text, the medium's bytes as they are, the grant opens
   nothing at it and no walk passes it. Every
   request on a volume's node goes to the process the node names, so an old open never
-  reaches the next medium's files; a read is a waiting request whose keeper is that
-  process, and every other operation a call that ends when it answers or ends.
+  reaches the next medium's files; a read or a write is a request that process keeps
+  as its own work on the medium, each wait of which has its deadline, so the tree
+  answers it `{work, Volume, Request}` and a slow medium delays only the requests on
+  it; every other operation is a call that ends when it answers or ends.
 * `status` is status/3's text, made at its open; `ctl` takes `eject`, which finishes
   the drive's medium (erx_media_drive:eject/1), after which the drive's directory
   lists `status` and `ctl` alone and status shows the medium `idle ejected`; anything
@@ -237,7 +239,7 @@ dirent_type(link) -> ?ERX_P9_DT_LNK.
 read({text, Text}, Offset, Count, _Fs) ->
     {ok, binary:part(Text, min(Offset, byte_size(Text)), min(Count, max(byte_size(Text) - Offset, 0)))};
 read({file, Pid, File, #{read := true}}, Offset, Count, _Fs) ->
-    {wait, Pid, {read, File, Offset, Count}};
+    {work, Pid, {read, File, Offset, Count}};
 read({file, _Pid, _File, #{read := false}}, _Offset, _Count, _Fs) ->
     {error, ebadf};
 read({ctl, _N}, _Offset, _Count, _Fs) ->
@@ -286,12 +288,9 @@ write({ctl, _N}, _Offset, _Command, _Fs) ->
 write({file, _Pid, _File, #{write := false}}, _Offset, _Bytes, _Fs) ->
     {error, ebadf};
 write({file, Pid, File, #{append := true}}, _Offset, Bytes, _Fs) ->
-    erx_media_volume:append(Pid, File, Bytes);
+    {work, Pid, {append, File, Bytes}};
 write({file, Pid, File, #{append := false}}, Offset, Bytes, _Fs) ->
-    case erx_media_volume:write(Pid, File, Offset, Bytes) of
-        {ok, Count} -> {ok, Count, Offset};
-        {error, _} = Refused -> Refused
-    end;
+    {work, Pid, {write, File, Offset, Bytes}};
 write(_TreeHandle, _Offset, _Bytes, _Fs) ->
     {error, eacces}.
 

@@ -98,13 +98,16 @@ goes to the document of the subsystem its component pointer names.
   answered `eio` until a wait entry frees or its caller cancels or ends. Counting queued
   held records in the owner's busy count, with a case where the domain's wait entries are
   all taken and the owner ends, closes it.
-* [Medium] Media trees' keepers (erlang/apps/erx_media/src/erx_media_tree.erl, erx_media_raw_tree.erl):
-  every read of a media volume's file and every raw read and write is handed to a keeper,
-  so from another domain each is answered `held` on its work entry and sent again on a
-  wait entry: two round trips, a write's bytes carried twice, and a wait entry taken by
-  disk I/O rather than a wait for an event. docs/design-file-requests.md prices `held` only
-  for waits; either its cost table states this with a counting test, or a tree whose keeper
-  answers within its own work says so and its records stay on work entries.
+* [Medium] Media volume keeper (erlang/apps/erx_media/src/erx_media_volume.erl, `handle_info` of
+  `ERX_FS_WAIT`): the volume runs its kept reads and writes in mailbox order and ignores a flush, so
+  an open's end waits for every request queued ahead of the flush, each up to its 40 s window
+  deadline, not only for one begun, and a request not begun is never answered `eintr`
+  (docs/design-file-requests.md, Trees). Keeping them in an `erx_fs_waits` set and running them
+  one at a time from the volume's own queue, as erx_media_raw does, closes it.
+* [Low] File owner (erlang/apps/erx_files/src/erx_fs_owner.erl): the state of an ending open is
+  spread over five marks (`grant.ended`, `open.ending`, `domain.gone`, a row's `from = none`, an
+  ended domain's `{ended, Key}` rows, which rewrites `waits` too). Keeping an ended domain's
+  held rows in one table by alias would remove the rekeying.
 * [Low] Bench sets on the Pi 4 (tools/lib/erx/l4re_board.rb, linux_board.rb): the card pins the device tree at
   128 MiB (`device_tree_address`), and only erXos's image build checks that its bootable file ends below it
   (`ProductionImage::Machine#check_single_file`). L4Re's `bootstrap.raw` and Linux's `kernel8.img` (whose

@@ -17,11 +17,13 @@ volume the table lists, each placed by erx_media_table:place/3.
   answer; otherwise the window is sent one flush, and anything but `ok` refuses the open,
   `erofs` for `enotsup`. A refused open leaves the count as a close does and hands
   nothing back itself.
-* **Closes.** A writing open leaves the count at its close, which its owner runs at
-  once, at the end of the process that made it, or at the end of the grant it came
-  through, which counts as the close of every open made through it. A write it sent is
-  still unanswered then, and the barrier waits for it.
-* **Requests.** Reads and writes are waiting requests whose keeper this process is,
+* **Closes.** A writing open leaves the count at its close, which its owner runs once
+  this process has answered the reads and writes held on the open (flushed, one not yet
+  begun answers `eintr`), at the end of the process that made it, or at the end of the
+  grant it came through, which counts as the close of every open made through it. At a
+  grant's end a write it sent may still be unanswered, and the barrier waits for it.
+* **Requests.** Reads and writes are requests this process keeps (erx_fs_waits) as its
+  own work on the medium, which the raw tree answers `{work, Raw, Request}`,
   checked by plan/3 and sent to the window as pieces of the most sectors one window
   request carries (erx_media_medium:run_sectors/1), one request at a time, in arrival order. A request is begun when its first piece is
   sent; one flushed before that is answered `eintr` by its set. An fsync is the window's

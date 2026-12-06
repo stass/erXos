@@ -216,7 +216,8 @@ opens_with_no_access_are_bounded_test() ->
     ?assertEqual({error, emfile}, reply(1, r(open, [{grant, 11, [<<"top">>]}, none, [], 0]), Full)).
 
 %% A read its tree's keeper holds is a row until the keeper answers or ends;
-%% taking its grant back answers it eio and flushes the keeper.
+%% taking its grant back flushes the keeper, whose answer is the read's reply,
+%% and the grant and its open go only after it.
 a_keepers_wait_is_a_row_test() ->
     {_, _, O0} = new([{11, 1, rw, []}]),
     {P, O1} = open(1, {grant, 11, [<<"p">>]}, read, O0),
@@ -243,8 +244,29 @@ a_keepers_wait_is_a_row_test() ->
     {_, O10} = erx_fs_owner:record(1, Me, Read, erx_fs_owner:sent(1, 1, O9)),
     Alias4 = make_ref(),
     {Ended, O11} = erx_fs_owner:revoke(11, erx_fs_owner:waiting(1, Tag, Alias4, O10)),
-    ?assertEqual([{flush, Me, Alias4}, {send, 1, [{Me, Tag, {error, eio}}]}], Ended),
-    ?assertMatch(#{grants := 0, opens := 0}, erx_fs_owner:info(O11)).
+    ?assertEqual([{flush, Me, Alias4}], Ended),
+    ?assertMatch(#{grants := 1, opens := 1, rows := 1}, erx_fs_owner:info(O11)),
+    ?assertEqual({error, eacces}, reply(1, r(getattr, 1, [{grant, 11, []}]), O11)),
+    {[{send, 1, [{Me, Tag, {error, eintr}}]}], O12} = erx_fs_owner:answered(Alias4, {error, eintr}, O11),
+    ?assertMatch(#{grants := 0, opens := 0, rows := 0}, erx_fs_owner:info(erx_fs_owner:sent(1, 1, O12))).
+
+%% A read or a write its tree answers work for, a disk's, is handed to its keeper
+%% on the entry it came on, a work entry too, and answered by the keeper alone: one
+%% round trip (docs/design-file-requests.md#admission). A pipe's read, which waits
+%% for an event, is answered held on a work entry and given to no keeper.
+work_stays_on_the_entry_it_came_on_test() ->
+    {_, _, O0} = new([{11, 1, rw, []}]),
+    Me = self(),
+    {D, O1} = open(1, {grant, 11, [<<"d">>]}, rdwr, O0),
+    Write = r(write, 1, [D, 0, <<"bytes">>]),
+    Tag = element(2, Write),
+    {[{wait, 1, Tag, Me, {write, _, <<"bytes">>}}], O2} = erx_fs_owner:record(1, Me, Write, O1),
+    Alias = make_ref(),
+    O3 = erx_fs_owner:waiting(1, Tag, Alias, O2),
+    ?assertEqual({[{send, 1, [{Me, Tag, {ok, 5, 0}}]}], O3},
+                 setelement(2, erx_fs_owner:answered(Alias, {ok, 5, 0}, O3), O3)),
+    {P, O4} = open(1, {grant, 11, [<<"p">>]}, read, O3),
+    ?assertEqual(held, reply(1, r(read, 2, [P, 0, 10]), O4)).
 
 %% A keeper that is the owner itself would never answer, as the owner answers no wait
 %% of its own: a read its tree hands to the owner's shell is answered eio at once and
@@ -261,7 +283,8 @@ a_keeper_that_is_the_owner_is_answered_eio_test() ->
     ?assertMatch({[{send, 1, [{Me, Tag, {error, eio}}]}], _}, erx_fs_owner:record(1, Me, Read, O1)).
 
 %% A domain's end ends its grants, opens and records, sends nothing to it, and
-%% flushes the keepers of its records; another domain's rows stay.
+%% flushes the keepers of its records; a held read keeps its open until its
+%% keeper answers, to no one; another domain's rows stay.
 a_domains_end_ends_its_rows_test() ->
     {_, _, O0} = new([{11, 1, rw, []}, {21, 2, rw, []}]),
     {P, O1} = open(1, {grant, 11, [<<"p">>]}, read, O0),
@@ -271,9 +294,10 @@ a_domains_end_ends_its_rows_test() ->
     Alias = make_ref(),
     {Ended, O4} = erx_fs_owner:domain_down(1, erx_fs_owner:waiting(1, Tag, Alias, O3)),
     ?assertEqual([{flush, Keeper, Alias}], Ended),
-    ?assertMatch(#{grants := 1, opens := 1, rows := 0}, erx_fs_owner:info(O4)),
-    ?assertEqual({[], O4}, erx_fs_owner:keeper_down(Alias, O4)),
-    ?assertEqual({error, eacces}, reply(1, r(getattr, [{grant, 11, []}]), O4)).
+    ?assertMatch(#{grants := 2, opens := 2, rows := 1}, erx_fs_owner:info(O4)),
+    {[], O5} = erx_fs_owner:keeper_down(Alias, O4),
+    ?assertMatch(#{grants := 1, opens := 1, rows := 0, domains := 1}, erx_fs_owner:info(O5)),
+    ?assertEqual({error, eacces}, reply(1, r(getattr, [{grant, 11, []}]), O5)).
 
 %% A record outside the grammar is einval and counted, a cancel finds no
 %% waiting lock, a lock is not served yet, and a reply the connection refused
@@ -413,9 +437,10 @@ a_local_grants_revoke_ends_its_callers_opens_test() ->
     ?assertMatch(#{opens := 0, grants := 0}, erx_fs_owner:info(O2)).
 
 %% A local caller with no opens whose read a keeper holds is watched while
-%% the read is held: at its end the keeper is flushed and the row goes, so
-%% the read takes no later answer (a line meant for the next reader, such as
-%% a pairing passkey); and a held read answered ends the watch with it.
+%% the read is held: at its end the keeper is flushed, which answers a read not
+%% begun eintr and takes nothing for it (a line meant for the next reader, such
+%% as a pairing passkey, stays), and that answer goes to no one; and a held read
+%% answered ends the watch with it.
 a_local_callers_held_read_ends_with_it_test() ->
     {_, _, O0} = new([{11, own, rw, []}]),
     [B, A] = [caller(), caller()],
@@ -426,21 +451,21 @@ a_local_callers_held_read_ends_with_it_test() ->
     Alias = make_ref(),
     {Ended, O3} = erx_fs_owner:caller_down(A, erx_fs_owner:waiting(own, Tag, Alias, O2)),
     ?assertEqual([{flush, Keeper, Alias}], Ended -- [{demonitor, A}]),
-    ?assertMatch(#{rows := 0, opens := 1}, erx_fs_owner:info(O3)),
-    ?assertEqual({[], O3}, erx_fs_owner:answered(Alias, {ok, <<"passkey">>}, O3)),
+    ?assertMatch(#{rows := 1, opens := 1}, erx_fs_owner:info(O3)),
+    {[], O3a} = erx_fs_owner:answered(Alias, {error, eintr}, O3),
+    ?assertMatch(#{rows := 0, opens := 1}, erx_fs_owner:info(O3a)),
     Tag2 = make_ref(),
     {[{monitor, A}, {wait, own, Tag2, Keeper, _}], O4} =
-        erx_fs_owner:local_record(A, {read, Tag2, P, 0, 10}, O3),
+        erx_fs_owner:local_record(A, {read, Tag2, P, 0, 10}, O3a),
     Alias2 = make_ref(),
     ?assertMatch({[{demonitor, A}, {send_once, A, Tag2, {ok, <<"line">>}}], _},
                  erx_fs_owner:answered(Alias2, {ok, <<"line">>}, erx_fs_owner:waiting(own, Tag2, Alias2, O4))).
 
-%% A close settles every record its keeper holds on the open before the
-%% open's row goes: the keeper is flushed and the held read answered eio, so
-%% a read left on a closed open takes no later answer; for another domain the
-%% read's eio goes before the close's reply, and for the own domain the
-%% reader, which made no open, is no longer watched.
-a_close_settles_the_reads_held_on_its_open_test() ->
+%% A close waits for the records a keeper holds on its open: the keeper is
+%% flushed and the open takes no more records; the keeper's answer is the read's
+%% reply, and only then is the open's handle clunked and the close answered. For
+%% the own domain the reader, which made no open, is watched until then.
+a_close_waits_for_the_reads_held_on_its_open_test() ->
     {_, _, O0} = new([{11, 1, rw, []}, {31, own, rw, []}]),
     Me = self(),
     {P, O1} = open(1, {grant, 11, [<<"p">>]}, read, O0),
@@ -450,11 +475,13 @@ a_close_settles_the_reads_held_on_its_open_test() ->
     Alias = make_ref(),
     Close = r(close, 2, [P]),
     {Closed, O3} = erx_fs_owner:record(1, Me, Close, erx_fs_owner:waiting(1, Tag, Alias, O2)),
-    ?assertEqual([{flush, Keeper, Alias}, {send, 1, [{Me, Tag, {error, eio}}, {Me, element(2, Close), ok}]}],
-                 Closed),
-    O4 = erx_fs_owner:sent(1, 2, O3),
+    ?assertEqual([{flush, Keeper, Alias}], Closed),
+    ?assertEqual({error, ebadf}, reply(1, r(read, 3, [P, 0, 10]), O3)),
+    ?assertMatch(#{opens := 1}, erx_fs_owner:info(O3)),
+    {Answered, O3a} = erx_fs_owner:answered(Alias, {ok, <<"x">>}, O3),
+    ?assertEqual([{send, 1, [{Me, Tag, {ok, <<"x">>}}, {Me, element(2, Close), ok}]}], Answered),
+    O4 = erx_fs_owner:sent(1, 2, O3a),
     ?assertMatch(#{rows := 0, opens := 0}, erx_fs_owner:info(O4)),
-    ?assertEqual({[], O4}, erx_fs_owner:answered(Alias, {ok, <<"late">>}, O4)),
     [B, A] = [caller(), caller()],
     {[{monitor, B}], {ok, Q, _}, O5} = local(B, open, [{grant, 31, [<<"p">>]}, read, [], 0], O4),
     LTag = make_ref(),
@@ -464,10 +491,12 @@ a_close_settles_the_reads_held_on_its_open_test() ->
     O7 = erx_fs_owner:waiting(own, LTag, LAlias, O6),
     CTag = make_ref(),
     {LClosed, O8} = erx_fs_owner:local_record(B, {close, CTag, Q}, O7),
-    ?assertEqual(lists:sort([{demonitor, A}, {demonitor, B}, {flush, Keeper, LAlias},
-                             {send_once, A, LTag, {error, eio}}, {send_once, B, CTag, ok}]),
-                 lists:sort(LClosed)),
-    ?assertMatch(#{rows := 0, opens := 0}, erx_fs_owner:info(O8)).
+    ?assertEqual([{flush, Keeper, LAlias}], LClosed),
+    {LAnswered, O9} = erx_fs_owner:answered(LAlias, {error, eintr}, O8),
+    ?assertEqual(lists:sort([{demonitor, A}, {demonitor, B},
+                             {send_once, A, LTag, {error, eintr}}, {send_once, B, CTag, ok}]),
+                 lists:sort(LAnswered)),
+    ?assertMatch(#{rows := 0, opens := 0}, erx_fs_owner:info(O9)).
 
 %% Design, Tests: "Qids in replies", the owner half: an open answers the qid of
 %% each node its walk reached, in order, or its start's for no names; a stopped

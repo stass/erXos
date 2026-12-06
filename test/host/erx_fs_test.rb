@@ -134,7 +134,7 @@ class ErxFsTest < Minitest::Test
     Fault.new(name: "a revoke that leaves the grant in the core", file: SERVER,
               from: "{ok, remove(No, perform(erx_fs_owner:revoke(No, Core), Owner))};",
               to: "{ok, remove(No, element(2, {Core, Owner}))};",
-              caught_by: 'a_revoke_answers_its_grants_records_eio_test'),
+              caught_by: 'a_revoke_flushes_its_grants_held_records_test'),
     Fault.new(name: "a callback's exit caught as its crash is, so a tree cannot end its owner", file: OWNER,
               from: '                Class:_ when Class =/= exit -> {crashed, Fs}',
               to: '                _:_ -> {crashed, Fs}',

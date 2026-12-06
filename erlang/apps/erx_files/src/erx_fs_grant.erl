@@ -24,7 +24,9 @@ the next state. `erx_fs`, the process shell, performs them:
 The core calls the tree's callback module itself, for every request, one at
 a time, in the order the requests arrive; a walk asks the tree one name at a
 time and each answer decides the next question. A read or a write that must
-wait for an event answers `{wait, Keeper, Request}`, and the request goes to
+wait for an event answers `{wait, Keeper, Request}`, and one its keeper
+answers from its own work on a medium `{work, Keeper, Request}`, which the
+grant treats alike: the request goes to
 its keeper, which answers it later through `answered/3`, or ends and is
 seen through `down/3`, while the grant goes on with its client's other
 requests. The core reads no other state and sends nothing. Every callback
@@ -607,7 +609,7 @@ answered_by(Shape, {Answer, Grant}) ->
 
 %% A read or a write waits when its callback answers so; its answer, now or
 %% from its keeper, is one of the callback's shapes or failed.
-may_wait(_, {wait, Keeper, Request}) -> {wait, Keeper, Request};
+may_wait(_, {Kind, Keeper, Request}) when Kind =:= wait; Kind =:= work -> {wait, Keeper, Request};
 may_wait(Operation, Answer) -> shaped(Operation, Answer).
 
 shaped(read, {ok, Data}) -> {ok, Data};

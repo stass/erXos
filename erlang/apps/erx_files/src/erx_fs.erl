@@ -46,7 +46,9 @@ A tree that wants a process for each client starts one owner for each grant
 
 The owner runs every callback itself, one at a time, in the order the
 requests arrive, and none waits for an event: a read or a write that must
-wait answers `{wait, Keeper, Request}`, and the owner hands the request to
+wait for an event answers `{wait, Keeper, Request}`, one a process of the
+tree answers from its own work on a medium, every wait of which has a
+deadline, answers `{work, Keeper, Request}`, and the owner hands the request to
 its keeper, a process of the tree, and goes on with other requests ("Waiting
 requests" of docs/design-files.md). The messages between them are
 erx_fs_waits.hrl's. That every request is atomic against every other is the
@@ -93,7 +95,7 @@ not one of its shapes reaches the client as `eio`.
               | {symlink, Target :: binary()} | {link, Node :: term()}
               | {node, Mode :: non_neg_integer(), Major :: non_neg_integer(),
                  Minor :: non_neg_integer()}.
--type wait() :: {wait, Keeper :: pid(), Request :: term()}.
+-type wait() :: {wait | work, Keeper :: pid(), Request :: term()}.
 %% A grant as the starter of its row received it from grant/3 or start_link/3,4: the
 %% owner's pid, the grant's number, the tree its callback module's root names and the
 %% rights the grant serves (docs/design-files.md, "A grant handle is built by its
@@ -129,7 +131,8 @@ not one of its shapes reaches the client as `eio`.
               answer({ok, attr()} | {error, file:posix()}).
 -callback open(Node :: term(), Flags :: non_neg_integer(), Fs :: term()) ->
               answer({ok, Handle :: term()} | {error, file:posix()}).
-%% A read or a write that waits for an event answers {wait, Keeper, Request}:
+%% A read or a write that waits for an event answers {wait, Keeper, Request}, one
+%% its keeper answers from its own work on a medium {work, Keeper, Request}:
 %% the tree's Keeper answers it later, through erx_fs_waits ("Waiting requests").
 -callback read(Handle :: term(), Offset :: non_neg_integer(),
                Count :: 1..65536, Fs :: term()) ->
@@ -212,6 +215,9 @@ not one of its shapes reaches the client as `eio`.
 -record(owner, {module :: module(), base :: {ok, term()} | {pending, binary()},
                 core :: erx_fs_owner:owner(),
                 rows = #{} :: #{pos_integer() => #row{}},
+                %% The heap reserve of each grant taken back whose opens the core still
+                %% ends, behind its keepers' answers (erx_fs_owner, "An open outlives").
+                ending = #{} :: #{pos_integer() => pos_integer()},
                 keepers = #{} :: #{reference() => true},
                 callers = #{} :: #{pid() => reference()},
                 watches = #{} :: #{port() | pid() => reference()},
@@ -500,11 +506,12 @@ watch(Ends, #owner{watches = Watches, watched = Watched} = Owner) ->
           end,
     Owner#owner{watches = Watches#{Ends => Ref}, watched = Watched#{Ref => Ends}}.
 
-%% The owner's heap bound: each row's, or one grant's reserve while it has none.
-bounded(#owner{module = Module, rows = Rows} = Owner) ->
-    Words = case maps:values(Rows) of
+%% The owner's heap bound: each row's and each ending grant's, or one grant's
+%% reserve while it has none.
+bounded(#owner{module = Module, rows = Rows, ending = Ending} = Owner) ->
+    Words = case [Heap || _ := #row{heap = Heap} <- Rows] ++ maps:values(Ending) of
                 [] -> reserve_words(Module, 0);
-                Each -> lists:sum([Heap || #row{heap = Heap} <- Each])
+                Each -> lists:sum(Each)
             end,
     _ = process_flag(max_heap_size, heap(Words)),
     Owner.
@@ -569,8 +576,8 @@ loop(Owner) ->
             next(Owner)
     end.
 
-%% An owner of one grant ends with it.
-next(#owner{lone = true, rows = Rows}) when map_size(Rows) =:= 0 ->
+%% An owner of one grant ends with it, once the core has ended its opens.
+next(#owner{lone = true, rows = Rows, ending = Ending}) when map_size(Rows) + map_size(Ending) =:= 0 ->
     exit({shutdown, connection_ended});
 next(Owner) ->
     ?MODULE:loop(Owner).
@@ -635,8 +642,13 @@ lane_ready(Node, #owner{blocked = Blocked} = Owner) ->
                 Owner#owner{blocked = maps:without(Ready, Blocked)}, Ready).
 
 %% One step of the core performed, its effects in order (erx_fs_owner's moduledoc).
-perform({Effects, Core}, Owner) ->
-    lists:foldl(fun effect/2, Owner#owner{core = Core}, Effects).
+perform({Effects, Core}, #owner{ending = Ending} = Owner) ->
+    Owner1 = lists:foldl(fun effect/2, Owner#owner{core = Core}, Effects),
+    %% A grant taken back keeps its reserve until the core has dropped it.
+    case maps:with(erx_fs_owner:grant_nos(Core), Ending) of
+        Ending -> Owner1;
+        Left -> bounded(Owner1#owner{ending = Left})
+    end.
 
 effect({send, Domain, Replies}, #owner{core = Core, blocked = Blocked} = Owner) ->
     case send_replies(Replies, 0) of
@@ -686,12 +698,18 @@ transmit(To, Message) ->
     erx_dist:send_notify(To, Message).
 
 %% A row goes: its client's export ends with the client's last row, and its watch with
-%% the last row it watches for. The core's grant has already ended.
-remove(No, #owner{rows = Rows} = Owner) ->
-    #{No := #row{client = Client, ends = Ends, exports = Exports}} = Rows,
+%% the last row it watches for. The core's grant has already ended; while its opens
+%% still wait for their keepers, its heap reserve stays (ending).
+remove(No, #owner{rows = Rows, core = Core, ending = Ending} = Owner) ->
+    #{No := #row{client = Client, ends = Ends, exports = Exports, heap = Heap}} = Rows,
+    Ending1 = case lists:member(No, erx_fs_owner:grant_nos(Core)) of
+                  true -> Ending#{No => Heap};
+                  false -> Ending
+              end,
     Rest = maps:remove(No, Rows),
     _ = [export(Client, [], Exports) || not lists:any(fun(#row{client = C}) -> C =:= Client end, maps:values(Rest))],
-    bounded(unwatch(Ends, Owner#owner{rows = Rest})).
+    bounded(unwatch(Ends, Owner#owner{rows = Rest, ending = Ending1})).
+
 
 unwatch(Ends, #owner{rows = Rows, watches = Watches, watched = Watched} = Owner) ->
     case [No || No := #row{ends = E} <- Rows, E =:= Ends] of

@@ -134,7 +134,7 @@ class ErxMediaVolumeTest < Minitest::Test
               to: '{Next, State#{next := Next + 1}};',
               caught_by: 'two_mounts_are_distinct_test'),
     Fault.new(name: 'a request admitted after the finish', path: VOLUME,
-              from: "handle_call(_Request, _From, \#{finished := true} = State) ->\n    {reply, {error, eio}, State};\n",
+              from: "answer_of(_Request, \#{finished := true} = State) ->\n    {{error, eio}, State};\n",
               to: '',
               caught_by: 'the_finish_answers_what_came_before_and_refuses_what_comes_after_test'),
     Fault.new(name: "an eject that leaves the medium's supervisor running", path: DRIVE,

@@ -17,7 +17,9 @@ mounts at `/media/raw`. Its tree's name is `media_raw`; a grant reaches one tree
   drive process answers the list with the medium (erx_media_drive:medium/1).
 * Every open of a raw file goes to the medium's raw process (erx_media_raw), which the
   drive process starts at the first: a reading open is answered at once, a writing open
-  takes the file's volumes out of service. Reads and writes are its waiting requests,
+  takes the file's volumes out of service. Reads and writes are requests it keeps as its
+  own work on the medium, which the tree answers `{work, Raw, Request}`, every window
+  request having its deadline, so a record from another domain stays on its work entry;
   fsync its window's flush, and a close of a writing open its close. A request through
   an old open of an ended medium reaches a raw process that has ended and answers `eio`.
 
@@ -107,7 +109,7 @@ opened({error, _} = Refused, _Raw, _File, _Flags) ->
 
 -doc false.
 read({raw, Raw, File, _Open, #{read := true}}, Offset, Count, _Fs) ->
-    {wait, Raw, {read, File, Offset, Count}};
+    {work, Raw, {read, File, Offset, Count}};
 read({raw, _Raw, _File, _Open, #{read := false}}, _Offset, _Count, _Fs) ->
     {error, ebadf};
 read(_Listing, _Offset, _Count, _Fs) ->
@@ -115,7 +117,7 @@ read(_Listing, _Offset, _Count, _Fs) ->
 
 -doc false.
 write({raw, Raw, File, _Open, #{write := true}}, Offset, Bytes, _Fs) ->
-    {wait, Raw, {write, File, Offset, Bytes}};
+    {work, Raw, {write, File, Offset, Bytes}};
 write(_Handle, _Offset, _Bytes, _Fs) ->
     {error, ebadf}.
 

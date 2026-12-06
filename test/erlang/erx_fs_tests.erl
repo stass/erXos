@@ -273,10 +273,11 @@ own_grant(Owner) ->
     {Owner, erx_fs:handle_number(Handle)}.
 
 %% A grant taken back while a read of it waits at its keeper (docs/design-file-requests.md,
-%% "Concurrency and failure"): the read is answered eio at once, the keeper's request is
+%% "Concurrency and failure"): the keeper is flushed and answers the read, eintr since it
+%% had not begun, as the reply to it; the request is
 %% flushed and the file closed, a further record of the caller is answered rather than
 %% dropped, and the row goes while the owner serves on.
-a_revoke_answers_its_grants_records_eio_test() ->
+a_revoke_flushes_its_grants_held_records_test() ->
     Keeper = erx_fs_stream_tree:start_keeper(),
     {ok, Owner} = erx_fs:start_owner(erx_fs_stream_tree, {ok, Keeper}, #{}),
     unlink(Owner),
@@ -285,7 +286,7 @@ a_revoke_answers_its_grants_records_eio_test() ->
     Read = send(Grant, {read, Open, 0, 16}),
     ?assertMatch([_], wait_held(Keeper, 1, 2000)),
     ok = erx_fs:revoke(Owner, No),
-    ?assertEqual({error, eio}, reply_within(Read, 2000)),
+    ?assertEqual({error, eintr}, reply_within(Read, 2000)),
     ?assertEqual({error, eacces}, call(Grant, {getattr, at(Grant, [])})),
     ok = rows_left(Owner, 0, 2000),
     ?assert(lists:member(flushed, erx_fs_stream_tree:log(Keeper))),

@@ -33,8 +33,8 @@ module ErxFsOwnerFuzz
 
   SEEDS = [
     Erx::FuzzSeed::Seed.new(name: 'fs-owner-grant-domain', fault: "a grant looked up by its number alone",
-                            from: '#{No := #grant{domain = Domain} = Grant} -> Grant;',
-                            to: '#{No := #grant{} = Grant} -> Grant;', verdict: '{another_domains_name_served,'),
+                            from: '#{No := #grant{domain = Domain, ended = false} = Grant} -> Grant;',
+                            to: '#{No := #grant{ended = false} = Grant} -> Grant;', verdict: '{another_domains_name_served,'),
     Erx::FuzzSeed::Seed.new(name: 'fs-owner-held-entry', fault: 'a record on a held entry admitted',
                             from: '#{Key := _} ->', to: '#{Key := _} when false ->',
                             verdict: '{record_on_a_held_tag_answered,'),
@@ -45,8 +45,8 @@ module ErxFsOwnerFuzz
                             from: 'open_of(N, D)', to: 'open_of(N, domain(1, Owner))',
                             verdict: '{another_domains_name_served,'),
     Erx::FuzzSeed::Seed.new(name: 'fs-owner-work-entry-kept', fault: 'a keeper handed a record on a work entry',
-                            from: '{wait, _, _, _} when is_tuple(Tag), element(1, Tag) =:= work ->',
-                            to: '{wait, _, _, _} when false ->', verdict: '{keeper_handed_a_work_entry,')
+                            from: '{keep, wait, _, _, _} when is_tuple(Tag), element(1, Tag) =:= work ->',
+                            to: '{keep, wait, _, _, _} when false ->', verdict: '{keeper_handed_a_work_entry,')
   ].freeze
 
   module_function

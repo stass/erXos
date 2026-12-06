@@ -183,14 +183,14 @@ keeper_down(#{waits := Waits} = S) ->
             core(S#{waits := maps:remove(Alias, Waits)}, fun(O) -> erx_fs_owner:keeper_down(Alias, O) end)
     end.
 
-%% A client domain's end: its records go unanswered, so it awaits none, and its grants
+%% A client domain's end: its records go unanswered, so it awaits none, though their
+%% keepers still answer them (to no one), and its grants
 %% go; it is given one grant back, as its next incarnation would be.
 domain_down(S) ->
     Domain = pick(?REMOTE),
-    #{awaiting := Awaiting, waits := Waits, grants := Grants} = S1 =
+    #{awaiting := Awaiting, grants := Grants} = S1 =
         core(S, fun(O) -> erx_fs_owner:domain_down(Domain, O) end),
     give_back(Domain, S1#{awaiting := maps:filter(fun({D, _}, _) -> D =/= Domain end, Awaiting),
-                          waits := maps:filter(fun(_, {D, _}) -> D =/= Domain end, Waits),
                           grants := maps:filter(fun(_, D) -> D =/= Domain end, Grants)}).
 
 %% A caller's end: its records a keeper holds go unanswered, so it awaits none.
@@ -253,7 +253,9 @@ effect({wait, Domain, Tag, _Keeper, _Request}, #{owner := O, waits := Waits} = S
     reached(wait, S#{owner := erx_fs_owner:waiting(Domain, Tag, Alias, O), waits := Waits#{Alias => {Domain, key(Tag)}}});
 effect({flush, _Keeper, Alias}, #{waits := Waits} = S) ->
     is_map_key(Alias, Waits) orelse fail(flush_of_no_held_record, Alias),
-    S#{waits := maps:remove(Alias, Waits)};
+    %% A flushed record stays held until its keeper answers it, now or when its
+    %% effect ends; a second flush of it, from another end of its open, is harmless.
+    S;
 effect({monitor, _}, S) ->
     S;
 effect({demonitor, _}, S) ->

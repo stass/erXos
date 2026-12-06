@@ -11,7 +11,8 @@ stopped walk ran nothing and that the owner forgets what it walked.
 
 Its unlink of {node, Node} removes what the name names without checking that
 it is Node: the stand-in trusts its owner's check, so a case sees whether the
-owner made it. A read or a write of a pipe waits, with the calling process as
+owner made it. A read or a write of a pipe waits, and one of the disk is work
+(docs/design-file-requests.md#admission), each with the calling process as
 its keeper.
 """.
 
@@ -22,7 +23,7 @@ its keeper.
 -define(QTDIR, 128).
 -define(QTSYMLINK, 2).
 
-%% A tree: / holds top, a/b/f, sub/s, the link l to "a" and the pipe p.
+%% A tree: / holds top, a/b/f, sub/s, the link l to "a", the pipe p and the disk d.
 new() ->
     Tab = ets:new(?MODULE, [public, set]),
     ets:insert(Tab, {next, 100}),
@@ -36,6 +37,7 @@ new() ->
     add(Tab, Root, <<"top">>, {file, <<"top">>}),
     add(Tab, Root, <<"l">>, {link, <<"a">>}),
     add(Tab, Root, <<"p">>, pipe),
+    add(Tab, Root, <<"d">>, disk),
     {Tab, Root}.
 
 %% The inode a path of names reaches from the root, or none.
@@ -99,6 +101,7 @@ read({Ino, _}, Offset, Count, {Tab, _} = Fs) ->
         [{_, {file, Data}}] when Offset >= byte_size(Data) -> {ok, <<>>};
         [{_, {file, Data}}] -> {ok, binary:part(Data, Offset, min(Count, byte_size(Data) - Offset))};
         [{_, pipe}] -> {wait, self(), {read, Ino, Count}};
+        [{_, disk}] -> {work, self(), {read, Ino, Count}};
         _ -> {error, eisdir}
     end.
 
@@ -111,6 +114,8 @@ write({Ino, _}, Offset, Bytes, {Tab, _} = Fs) ->
             {ok, byte_size(Bytes), Offset};
         [{_, pipe}] ->
             {wait, self(), {write, Ino, Bytes}};
+        [{_, disk}] ->
+            {work, self(), {write, Ino, Bytes}};
         _ ->
             {error, eisdir}
     end.

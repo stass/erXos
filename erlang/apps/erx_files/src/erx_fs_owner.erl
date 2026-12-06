@@ -81,11 +81,26 @@ step ends through `drain/1`, which forgets each loose node that no open
 names, so between steps a grant holds exactly the nodes its opens name.
 
 The callback modules (`-behaviour(erx_fs)`) are unchanged; locks and the
-extended attributes are not served yet (`enotsup`). A keeper is handed only
-a record on a wait entry, or one of the owner's own domain, which takes no
-entry; a read or a write on a work entry its tree would hand a keeper is
-answered `held`, and its sender sends it again on a wait entry. A `cancel`
-flushes the keeper of the record it names, whose answer is the record's reply. A place that names a directory is
+extended attributes are not served yet (`enotsup`). A read or a write whose
+callback answers `{work, Keeper, Request}` is handed to Keeper on the entry
+it came on, whichever pool; one that answers `{wait, Keeper, Request}` is
+handed to Keeper only on a wait entry, or from the owner's own domain, which
+takes no entry, and on a work entry is answered `held`, which its sender
+sends again on a wait entry (docs/design-file-requests.md#admission). A
+`cancel` flushes the keeper of the record it names, whose answer is the
+record's reply.
+
+**An open outlives the records a keeper holds on it.** Every end of an open,
+its close, its grant's end, its opener's end and its domain's end, takes it
+out of use at once (a record that names it is `ebadf`) and flushes the
+keeper of each record held on it. Each such record is answered by its keeper
+alone, `eintr` if nothing of it had begun and otherwise with what it did, and
+only once the last is answered is the open's handle clunked, its row ended
+and a close answered (`settle_open/3`). A held record of a caller or a
+domain that has ended stays a row until its keeper answers, an answer that
+then goes to no one. `eio` answers a held record only at its keeper's end.
+
+A place that names a directory is
 one: a rename or a mkdir through an open is the open's directory's, as `renameat`
 is. A `remove` from an open with no access checks first that the name it was
 walked by still names its node (`still_named/4`).
@@ -94,7 +109,7 @@ walked by still names its node (`still_named/4`).
 -export([new/2, grant/5, effective_rights/2, revoke/2, domain_down/2, record/4, local_record/3, refuse_local/3,
          caller_down/2,
          waiting/4, answered/3,
-         keeper_down/2, sent/3, lane_ready/2, lost/1, info/1, opens_max/0,
+         keeper_down/2, sent/3, lane_ready/2, lost/1, info/1, grant_nos/1, opens_max/0,
          grant_words/1]).
 
 -export_type([owner/0, effect/0, domain/0]).
@@ -115,7 +130,8 @@ walked by still names its node (`still_named/4`).
 -type grant_no() :: pos_integer().
 -type open_no() :: 0..16#ffffffff.
 -type tag() :: {work | wait, non_neg_integer(), non_neg_integer()} | reference().
--type key() :: {work | wait, non_neg_integer()} | reference().
+%% A row's key: its tag's entry, its reference, or, once its domain has ended, {ended, Key}.
+-type key() :: {work | wait, non_neg_integer()} | reference() | {ended, {work | wait, non_neg_integer()}}.
 -type at() :: {Node :: term(), erx_fs:qid(), entry()}.
 %% The entry a node was walked by, its directory and its name there, or none
 %% for a grant's root or a node reached by no name of this open's walk.
@@ -125,6 +141,9 @@ walked by still names its node (`still_named/4`).
                 root :: at(),
                 rights :: erx_abi_enums:files_rights(),
                 fs :: {ok, term()} | {own, term()},
+                %% Taken back: it takes no record, and its row goes with its
+                %% last open, which may still wait for its keepers.
+                ended = false :: boolean(),
                 opens = 0 :: non_neg_integer(),
                 named = #{} :: #{term() => pos_integer()},
                 loose = [] :: [term()]}).
@@ -132,8 +151,10 @@ walked by still names its node (`still_named/4`).
 %% An ordinary open holds the tree's handle and its access; an open with no
 %% access holds no handle, only its node and the entry it was walked by. An
 %% open of the owner's own domain names the process that made it, whose end
-%% ends it.
+%% ends it. An ending open takes no record and waits for the keepers of the
+%% records held on it (settle_open/3); it names no opener.
 -record(open, {grant :: grant_no(),
+               ending = false :: boolean(),
                opener = none :: pid() | none,
                node :: term(),
                qid :: erx_fs:qid(),
@@ -147,14 +168,18 @@ walked by still names its node (`still_named/4`).
                keeper :: pid(),
                alias = unsent :: reference() | unsent}).
 
+%% A row's from is none once its caller or its domain has ended: its answer
+%% goes to no one. The close of an open that waits for its keepers is closing.
 -record(row, {tag :: tag(),
-              from :: pid(),
-              state :: #kept{} | {answered, term()}}).
+              from :: pid() | none,
+              state :: #kept{} | {answered, term()} | {closing, tuple()}}).
 
 %% outbox: the keys of the answered rows not yet taken, in answer order.
 %% blocked: the connection refused one of them; lane_ready/2 clears it.
 %% openers: for the owner's own domain, how many open opens each process made.
--record(domain, {opens = #{} :: #{open_no() => #open{}},
+%% gone: the domain has ended; its row goes once no open and no row is left.
+-record(domain, {gone = false :: boolean(),
+                 opens = #{} :: #{open_no() => #open{}},
                  openers = #{} :: #{pid() => pos_integer()},
                  next_open = 0 :: open_no(),
                  rows = #{} :: #{key() => #row{}},
@@ -262,52 +287,33 @@ effective_rights(Module, rw) ->
 effective_rights(_, Rights) ->
     Rights.
 
-%% Takes a grant back: its opens end, and each of its records a keeper holds
-%% is answered eio. No other grant's rows change.
+%% Takes a grant back: it takes no more records, and its opens end, each once
+%% the records keepers hold on it are answered (settle_open/3). No other
+%% grant's rows change.
 -spec revoke(grant_no(), owner()) -> {[effect()], owner()}.
 revoke(No, #owner{grants = Grants} = Owner) ->
     case Grants of
-        #{No := #grant{domain = Domain}} ->
-            Granted = fun(#row{state = #kept{grant = G}}) -> G =:= No end,
-            {Answers, Owner1} = answer_kept(Domain, Granted, end_grant(No, Owner)),
-            {Sends, Owner2} = send_out(Domain, Owner1),
-            watching(Owner, {Answers ++ Sends, Owner2});
-        #{} ->
-            {[], Owner}
+        #{No := #grant{ended = false}} -> watching(Owner, end_grant(No, Owner));
+        #{} -> {[], Owner}
     end.
 
-%% The records of Domain a keeper holds that Which selects by their rows: each
-%% keeper flushed and each record answered eio, a local caller's at once and
-%% another domain's into its outbox, for the caller's one send_out/2, so a
-%% batch of them is one send.
-answer_kept(Domain, Which, Owner) ->
-    {Ended, Owner1} = end_kept(Domain, Which, Owner),
-    {Sends, Owner2} = lists:foldl(fun({Key, _}, {Effects, O}) when Domain =:= own ->
-                                          {More, O1} = settled(own, Key, {error, eio}, O),
-                                          {Effects ++ More, O1};
-                                     ({Key, _}, {Effects, O}) ->
-                                          {Effects, answer(Domain, Key, {error, eio}, O)}
-                                  end, {[], Owner1}, Ended),
-    {keeper_flushes(Ended) ++ Sends, Owner2}.
-
-%% A held record outlives no open: each record a keeper holds on an open of
-%% Domain that is no longer there is answered eio and its keeper flushed, so
-%% whatever ended the open, a close or its opener's end, the keeper's later
-%% answer reaches no one.
-unheld(Domain, Owner) ->
-    #domain{opens = Opens} = domain(Domain, Owner),
-    answer_kept(Domain, fun(#row{state = #kept{record = Record}}) ->
-                                not is_map_key(element(3, Record), Opens)
-                        end, Owner).
-
 %% A client domain's end, which the shell learns from monitor_node/2: its
-%% grants, its opens and its records end, and no reply is sent.
+%% grants and their opens end, and no reply is sent. An answered row goes at
+%% once; a row a keeper holds stays, answering no one, until its keeper
+%% answers, so its open's handle is clunked only after (settle_open/3). Such
+%% a row is keyed {ended, Key} from then, so the domain's next incarnation,
+%% whose sender starts its entries afresh, meets none of them.
 -spec domain_down(domain(), owner()) -> {[effect()], owner()}.
 domain_down(Domain, #owner{grants = Grants} = Owner) ->
-    Owner1 = lists:foldl(fun end_grant/2, Owner,
-                         [No || No := #grant{domain = D} <- Grants, D =:= Domain]),
-    {Ended, Owner2} = end_kept(Domain, fun(_) -> true end, Owner1),
-    {keeper_flushes(Ended), Owner2#owner{domains = maps:remove(Domain, Owner2#owner.domains)}}.
+    {Flushes, Owner1} = each(fun end_grant/2, [No || No := #grant{domain = D, ended = false} <- Grants, D =:= Domain],
+                             Owner),
+    #owner{waits = Waits} = Owner1,
+    #domain{rows = Rows} = D = domain(Domain, Owner1),
+    Held = #{{ended, Key} => Row#row{from = none} || Key := #row{state = State} = Row <- Rows,
+                                                     element(1, State) =/= answered},
+    Waits1 = maps:map(fun(_, {D1, Key}) when D1 =:= Domain -> {D1, {ended, Key}}; (_, Wait) -> Wait end, Waits),
+    D1 = D#domain{gone = true, rows = Held, outbox = [], blocked = false},
+    {Flushes, tidy(Domain, put_domain(Domain, D1, Owner1#owner{waits = Waits1}))}.
 
 %% One record from another domain, Domain, whose replies go to From. Its tag
 %% names an entry of the sender's pools; a reference, the own domain's tag,
@@ -380,27 +386,20 @@ cancelled(Domain, Tag, Owner) ->
 refuse_local(Caller, Term, #owner{refused = Refused} = Owner) ->
     {[{send_once, Caller, tag_of(Term), {error, eagain}}], Owner#owner{refused = Refused + 1}}.
 
-%% Caller's end: each open it made ends, as a close would, and each of its
-%% records a keeper holds is flushed and its row goes; no reply is sent.
+%% Caller's end: each open it made ends, as a close would, and the keeper of
+%% each of its records is flushed; their rows answer no one, and stay until
+%% their keepers answer, so an open they are held on ends only after.
 -spec caller_down(pid(), owner()) -> {[effect()], owner()}.
 caller_down(Caller, Owner) ->
     watching(Owner, caller_ended(Caller, Owner)).
 
-caller_ended(Caller, #owner{module = Module, shell = Shell} = Owner) ->
-    #domain{opens = Opens} = domain(own, Owner),
-    Owner1 = maps:fold(fun(N, #open{grant = No, opener = By} = Open, O) when By =:= Caller ->
-                               Step = #step{module = Module, shell = Shell, from = none, opener = none, grant_no = No,
-                                            grant = maps:get(No, O#owner.grants),
-                                            domain = domain(own, O)},
-                               end_step(own, element(2, end_open(N, Open, Step)), O);
-                          (_, _, O) ->
-                               O
-                       end, Owner, Opens),
-    {Ended, Owner2} = end_kept(own, fun(#row{from = From}) -> From =:= Caller end, Owner1),
-    #domain{rows = Rows} = D = domain(own, Owner2),
-    Gone = [Key || {Key, _} <- Ended],
-    {Unheld, Owner3} = unheld(own, put_domain(own, D#domain{rows = maps:without(Gone, Rows)}, Owner2)),
-    {keeper_flushes(Ended) ++ Unheld, Owner3}.
+caller_ended(Caller, Owner) ->
+    {Ends, Owner1} = end_opens(own, fun(#open{opener = By}) -> By =:= Caller end, Owner),
+    #domain{rows = Rows} = D = domain(own, Owner1),
+    Mine = #{Key => Row || Key := #row{from = From} = Row <- Rows, From =:= Caller},
+    Flushes = keeper_flushes([Kept || _ := #row{state = #kept{} = Kept} <- Mine]),
+    Rows1 = maps:merge(Rows, #{Key => Row#row{from = none} || Key := Row <- Mine}),
+    {lists:usort(Ends ++ Flushes), put_domain(own, D#domain{rows = Rows1}, Owner1)}.
 
 %% The alias the shell monitors a keeper by, for the row the wait effect named.
 -spec waiting(domain(), tag(), reference(), owner()) -> owner().
@@ -440,6 +439,11 @@ lane_ready(Domain, Owner) ->
 lost(#owner{lost = Lost} = Owner) ->
     Owner#owner{lost = Lost + 1}.
 
+%% The numbers of the grants the core holds, an ended grant among them until its
+%% last open has ended.
+-spec grant_nos(owner()) -> [grant_no()].
+grant_nos(#owner{grants = Grants}) -> maps:keys(Grants).
+
 -spec info(owner()) -> #{atom() => non_neg_integer()}.
 info(#owner{grants = Grants, domains = Domains, refused = Refused, lost = Lost, crashed = Crashed}) ->
     #{grants => map_size(Grants),
@@ -452,48 +456,53 @@ info(#owner{grants = Grants, domains = Domains, refused = Refused, lost = Lost, 
 
 %%% A record's run.
 
-%% An admitted record takes its row: answered, or held by its tree's keeper;
-%% the records held on an open it ended are answered first (unheld/2).
+%% An admitted record takes its row: answered; held by its tree's keeper; or,
+%% for a close of an open with records held on it, closing until they are
+%% answered (settle_open/3).
 admitted(Domain, From, Record, Owner) ->
     Tag = element(2, Record),
     {Outcome, Owner1} = perform(Domain, From, Record, Owner),
-    {Unheld, Owner2} = unheld(Domain, Owner1),
-    {Waits, Owner3} =
+    {Effects, Owner2} =
         case Outcome of
             {reply, Reply} ->
                 Row = #row{tag = Tag, from = From, state = {answered, checked(Record, Reply)}},
-                {[], answered_row(Domain, key(Tag), Row, Owner2)};
+                {[], answered_row(Domain, key(Tag), Row, Owner1)};
             %% erx-seed: fs-owner-work-entry-kept
-            {wait, _, _, _} when is_tuple(Tag), element(1, Tag) =:= work ->
-                %% A keeper is handed only a record on a wait entry, so no work entry
-                %% waits for another party: the sender sends this one again on a wait
-                %% entry, and the keeper is given nothing (docs/design-file-requests.md#admission).
+            {keep, wait, _, _, _} when is_tuple(Tag), element(1, Tag) =:= work ->
+                %% A wait for an event is handed to a keeper only on a wait entry,
+                %% so no work entry waits for another party: the sender sends this
+                %% one again on a wait entry, and the keeper is given nothing
+                %% (docs/design-file-requests.md#admission).
                 Row = #row{tag = Tag, from = From, state = {answered, checked(Record, held)}},
-                {[], answered_row(Domain, key(Tag), Row, Owner2)};
-            {wait, No, Keeper, Request} ->
-                Row = #row{tag = Tag, from = From, state = #kept{record = Record, grant = No, keeper = Keeper}},
-                #domain{rows = Rows} = D = domain(Domain, Owner2),
-                {[{wait, Domain, Tag, Keeper, Request}],
-                 put_domain(Domain, D#domain{rows = Rows#{key(Tag) => Row}}, Owner2)}
+                {[], answered_row(Domain, key(Tag), Row, Owner1)};
+            Kept ->
+                taken(Domain, From, Record, Kept, Owner1)
         end,
-    {Sends, Owner4} = send_out(Domain, Owner3),
-    {Unheld ++ Waits ++ Sends, Owner4}.
+    {Sends, Owner3} = send_out(Domain, Owner2),
+    {Effects ++ Sends, Owner3}.
 
-%% A local record's run: answered at once, or held in a row of the own
-%% domain keyed by its reference until its keeper answers.
+%% A local record's run: answered at once, or a row of the own domain keyed
+%% by its reference until its keeper, or its open's keepers, answer.
 local_admitted(Caller, Record, Owner) ->
-    Tag = element(2, Record),
-    {Outcome, Owner1} = perform(own, Caller, Record, Owner),
-    {Unheld, Owner2} = unheld(own, Owner1),
-    case Outcome of
-        {reply, Reply} ->
-            {Unheld ++ [{send_once, Caller, Tag, checked(Record, Reply)}], Owner2};
-        {wait, No, Keeper, Request} ->
-            Row = #row{tag = Tag, from = Caller, state = #kept{record = Record, grant = No, keeper = Keeper}},
-            #domain{rows = Rows} = D = domain(own, Owner2),
-            {Unheld ++ [{wait, own, Tag, Keeper, Request}],
-             put_domain(own, D#domain{rows = Rows#{Tag => Row}}, Owner2)}
+    case perform(own, Caller, Record, Owner) of
+        {{reply, Reply}, Owner1} -> {[{send_once, Caller, element(2, Record), checked(Record, Reply)}], Owner1};
+        {Kept, Owner1} -> taken(own, Caller, Record, Kept, Owner1)
     end.
+
+%% A record that waits in a row: a read or a write handed to its keeper (work
+%% or wait alike), or a close behind the records held on its open, whose
+%% keepers its run has flushed.
+taken(Domain, From, Record, Outcome, Owner) ->
+    Tag = element(2, Record),
+    {Effects, State} =
+        case Outcome of
+            {keep, _, No, Keeper, Request} ->
+                {[{wait, Domain, Tag, Keeper, Request}], #kept{record = Record, grant = No, keeper = Keeper}};
+            {closing, Flushes} ->
+                {Flushes, {closing, Record}}
+        end,
+    #domain{rows = Rows} = D = domain(Domain, Owner),
+    {Effects, put_domain(Domain, D#domain{rows = Rows#{key(Tag) => #row{tag = Tag, from = From, state = State}}}, Owner)}.
 
 %% A change's effects, after the watch effects it made: every exported call
 %% that can change the own domain's opens or rows returns through here, so
@@ -509,9 +518,10 @@ watches(Before, After) ->
         ++ [{demonitor, P} || P := _ <- B, not is_map_key(P, A)].
 
 %% The processes of the own domain the owner watches: each that made an open
-%% still open, and each whose record a keeper holds, whose end must flush it.
+%% still open, and each whose record waits in a row, held by a keeper or a
+%% close, whose end must flush it.
 watched(#domain{openers = Openers, rows = Rows}) ->
-    maps:merge(#{From => 0 || _ := #row{from = From} <- Rows}, Openers).
+    maps:merge(#{From => 0 || _ := #row{from = From} <- Rows, From =/= none}, Openers).
 
 %% The checks before any callback, then the run: a refusal leaves the owner
 %% unchanged, and nothing the run meets is a refusal. An open the run makes
@@ -590,13 +600,14 @@ start({open, N, _}, _Domain, D, _Owner) ->
 grant_of(No, Domain, #owner{grants = Grants}) ->
     case Grants of
         %% erx-seed: fs-owner-grant-domain
-        #{No := #grant{domain = Domain} = Grant} -> Grant;
+        #{No := #grant{domain = Domain, ended = false} = Grant} -> Grant;
         #{} -> refuse(eacces)
     end.
 
+%% An ending open is as good as closed to every record.
 open_of(N, #domain{opens = Opens}) ->
     case Opens of
-        #{N := Open} -> Open;
+        #{N := #open{ending = false} = Open} -> Open;
         #{} -> refuse(ebadf)
     end.
 
@@ -625,7 +636,8 @@ access(#open{how = {io, Access, _}}, Allowed) ->
 access(#open{}, _) ->
     refuse(ebadf).
 
-%% run(Record, Subject, Step) -> {{reply, Reply} | {wait, No, Keeper, Request}, Step}.
+%% run(Record, Subject, Step) -> {Outcome, Step}, Outcome one of {reply, Reply},
+%% {keep, work | wait, No, Keeper, Request} (io/4) or {closing, Flushes}.
 run({open, _, _, Access, Flags, Mode}, [{place, Start, Names}], Step) ->
     case lists:member(create, Flags) of
         true when Names =/= [] -> create(Access, Flags, Mode, Start, Names, Step);
@@ -637,9 +649,14 @@ run({open, _, _, Access, Flags, Mode}, [{place, Start, Names}], Step) ->
         _ -> on_place(place, Start, Names, Step,
                       fun(At, W, S) -> open_at(Access, Flags, Names, W, At, S) end)
     end;
-run({close, _, _}, {open, N, Open}, Step) ->
-    {Answer, Step1} = end_open(N, Open, Step),
-    {{reply, Answer}, Step1};
+run({close, _, _}, {open, N, Open}, #step{domain = D} = Step) ->
+    case held_on(N, D) of
+        [] ->
+            {Answer, Step1} = end_open(N, Open, Step),
+            {{reply, Answer}, Step1};
+        Held ->
+            {{closing, keeper_flushes(Held)}, Step#step{domain = ending(N, Open, D)}}
+    end;
 run({read, _, _, Offset, Count}, {open, _, #open{how = {io, _, Handle}}}, Step) ->
     io(read, [Handle, Offset, Count], none, Step);
 run({write, _, _, Offset, Data}, {open, _, #open{how = {io, _, Handle}}}, Step) ->
@@ -891,12 +908,14 @@ name(Nodes, Delta, Named) ->
 
 %%% Callbacks.
 
-%% A read or a write its tree hands to a keeper waits there, unless the keeper is
-%% the shell itself, which answers no wait of its own: that one fails eio at once.
+%% A read or a write its tree hands to a keeper, as its own work on a medium
+%% (work) or until an event (wait), is kept there, unless the keeper is the
+%% shell itself, which answers no request of its own: that one fails eio at once.
 io(Callback, Arguments, Absent, #step{shell = Shell, grant_no = No} = Step) ->
     case tree(Callback, Arguments, Absent, Step) of
-        {{wait, Keeper, Request}, Step1} when is_pid(Keeper), Keeper =/= Shell -> {{wait, No, Keeper, Request}, Step1};
-        {{wait, Shell, _}, Step1} -> {{reply, {error, eio}}, Step1};
+        {{Kind, Keeper, Request}, Step1} when (Kind =:= work orelse Kind =:= wait), is_pid(Keeper), Keeper =/= Shell ->
+            {{keep, Kind, No, Keeper, Request}, Step1};
+        {{Kind, Shell, _}, Step1} when Kind =:= work; Kind =:= wait -> {{reply, {error, eio}}, Step1};
         {Answer, Step1} -> {{reply, io_answer(Callback, Answer)}, Step1}
     end.
 
@@ -1062,54 +1081,112 @@ drain(Module, #grant{loose = Loose, named = Named, root = {Root, _, _}} = Grant)
 
 %%% Ending rows.
 
-%% A grant's end: each of its opens ends, as a close would, and its row goes.
-end_grant(No, #owner{module = Module, shell = Shell, grants = Grants} = Owner) ->
-    #grant{domain = Domain} = Grant = maps:get(No, Grants),
-    D = domain(Domain, Owner),
-    Step0 = #step{module = Module, shell = Shell, from = none, opener = none, grant_no = No, grant = Grant,
-                  domain = D},
-    #step{grant = Ended, domain = D1} =
-        maps:fold(fun(N, #open{grant = G} = Open, S) when G =:= No -> element(2, end_open(N, Open, S));
-                     (_, _, S) -> S
-                  end, Step0, D#domain.opens),
-    %% The tree forgets what the ended opens held; the grant's row, own tree
-    %% and all, goes with it, so the drained grant itself is not kept.
-    drain(Module, Ended),
-    (put_domain(Domain, D1, Owner))#owner{grants = maps:remove(No, Grants)}.
+%% A grant's end: it takes no more records and each of its opens ends; its
+%% row goes with its last open (gone_grant/2).
+end_grant(No, #owner{grants = Grants} = Owner) ->
+    #{No := #grant{domain = Domain} = Grant} = Grants,
+    {Flushes, Owner1} = end_opens(Domain, fun(#open{grant = G}) -> G =:= No end,
+                                  Owner#owner{grants = Grants#{No := Grant#grant{ended = true}}}),
+    {Flushes, gone_grant(No, Owner1)}.
 
-%% The domain's kept records Which selects by their rows: the waits on them
-%% go, and each keeper is to be flushed; the caller removes or answers the
-%% rows.
-end_kept(Domain, Which, #owner{domains = Domains, waits = Waits} = Owner) ->
-    case Domains of
-        #{Domain := #domain{rows = Rows}} ->
-            Ended = [{Key, Kept} || Key := #row{state = #kept{} = Kept} = Row <- Rows, Which(Row)],
-            Aliases = [Alias || {_, #kept{alias = Alias}} <- Ended],
-            {Ended, Owner#owner{waits = maps:without(Aliases, Waits)}};
-        #{} ->
-            {[], Owner}
+%% The opens of Domain that Which selects and that are not ending already, each
+%% ended as a close ends it: at once when no keeper holds a record on it, and
+%% otherwise once the keepers flushed here have answered (settle_open/3).
+end_opens(Domain, Which, Owner) ->
+    #domain{opens = Opens} = domain(Domain, Owner),
+    each(fun({N, Open}, O) ->
+                 #domain{} = D = domain(Domain, O),
+                 case held_on(N, D) of
+                     [] -> end_open_now(Domain, N, Open, O);
+                     Held -> {keeper_flushes(Held), put_domain(Domain, ending(N, Open, D), O)}
+                 end
+         end, [{N, Open} || N := #open{ending = false} = Open <- Opens, Which(Open)], Owner).
+
+%% Open N taken out of use while the records held on it are answered: no
+%% record reaches it, and the process that made it is no longer watched for it.
+ending(N, #open{opener = Opener} = Open, #domain{opens = Opens, openers = Openers} = D) ->
+    D#domain{opens = Opens#{N := Open#open{ending = true, opener = none}}, openers = opened(Opener, -1, Openers)}.
+
+%% The rows of the records a keeper holds on open N.
+held_on(N, #domain{rows = Rows}) ->
+    [Kept || _ := #row{state = #kept{record = Record} = Kept} <- Rows, element(3, Record) =:= N].
+
+keeper_flushes(Kept) ->
+    [{flush, Keeper, Alias} || #kept{keeper = Keeper, alias = Alias} <- Kept, Alias =/= unsent].
+
+%% The open's end in a step of its own: its handle clunked and its row ended
+%% (end_open/3), then the close that waited for it, if any, answered.
+end_open_now(Domain, N, #open{grant = No} = Open, #owner{module = Module, shell = Shell, grants = Grants} = Owner) ->
+    Step = #step{module = Module, shell = Shell, from = none, opener = none, grant_no = No,
+                 grant = maps:get(No, Grants), domain = domain(Domain, Owner)},
+    {Answer, Step1} = end_open(N, Open, Step),
+    Owner1 = gone_grant(No, end_step(Domain, Step1, Owner)),
+    #domain{rows = Rows} = domain(Domain, Owner1),
+    each(fun({Key, Close}, O) -> settled(Domain, Key, checked(Close, Answer), O) end,
+         [{Key, Close} || Key := #row{state = {closing, Close}} <- Rows, element(3, Close) =:= N], Owner1).
+
+%% An ended grant's row goes with its last open.
+gone_grant(No, #owner{grants = Grants} = Owner) ->
+    case Grants of
+        #{No := #grant{ended = true, opens = 0}} -> Owner#owner{grants = maps:remove(No, Grants)};
+        #{} -> Owner
     end.
 
-keeper_flushes(Ended) ->
-    [{flush, Keeper, Alias} || {_, #kept{keeper = Keeper, alias = Alias}} <- Ended, Alias =/= unsent].
+%% The rows of a domain that has ended go with its last open and row.
+tidy(Domain, #owner{domains = Domains} = Owner) ->
+    case Domains of
+        #{Domain := #domain{gone = true, opens = Opens, rows = Rows}} when map_size(Opens) + map_size(Rows) =:= 0 ->
+            Owner#owner{domains = maps:remove(Domain, Domains)};
+        #{} ->
+            Owner
+    end.
 
+%% Fun over Items, threading the owner, with the effects of each in order.
+each(Fun, Items, Owner) ->
+    lists:foldl(fun(Item, {Effects, O}) ->
+                        {More, O1} = Fun(Item, O),
+                        {Effects ++ More, O1}
+                end, {[], Owner}, Items).
+
+%% A kept row answered with Reply(Kept); then its open, if it is ending and
+%% that was the last record held on it, ends (settle_open/3).
 settle(Alias, Reply, #owner{waits = Waits} = Owner) ->
     case Waits of
         #{Alias := {Domain, Key}} ->
-            #domain{rows = #{Key := #row{state = Kept}}} = domain(Domain, Owner),
+            #domain{rows = #{Key := #row{state = #kept{record = Record} = Kept}}} = domain(Domain, Owner),
             Owner1 = Owner#owner{waits = maps:remove(Alias, Waits)},
-            settled(Domain, Key, Reply(Kept), Owner1);
+            {Sent, Owner2} = settled(Domain, Key, Reply(Kept), Owner1),
+            {Ended, Owner3} = settle_open(Domain, element(3, Record), Owner2),
+            {Sends, Owner4} = send_out(Domain, Owner3),
+            {Sent ++ Ended ++ Sends, tidy(Domain, Owner4)};
         #{} ->
             {[], Owner}
     end.
 
-%% A kept row answered: a local caller's reply goes at once and its row with
-%% it; another domain's waits in the row behind the domain's earlier replies.
-settled(own, Key, Reply, Owner) ->
-    #domain{rows = #{Key := #row{tag = Tag, from = From}} = Rows} = D = domain(own, Owner),
-    {[{send_once, From, Tag, Reply}], put_domain(own, D#domain{rows = maps:remove(Key, Rows)}, Owner)};
+%% An ending open whose keepers have all answered ends now.
+settle_open(Domain, N, Owner) ->
+    case domain(Domain, Owner) of
+        #domain{opens = #{N := #open{ending = true} = Open}} = D ->
+            case held_on(N, D) of
+                [] -> end_open_now(Domain, N, Open, Owner);
+                _ -> {[], Owner}
+            end;
+        #domain{} ->
+            {[], Owner}
+    end.
+
+%% A waiting row answered: one whose caller or domain has ended goes with no
+%% reply; a local caller's reply goes at once and its row with it; another
+%% domain's waits in the row behind the domain's earlier replies, for its
+%% caller's one send_out/2.
 settled(Domain, Key, Reply, Owner) ->
-    send_out(Domain, answer(Domain, Key, Reply, Owner)).
+    #domain{rows = #{Key := Row} = Rows} = D = domain(Domain, Owner),
+    Gone = put_domain(Domain, D#domain{rows = maps:remove(Key, Rows)}, Owner),
+    case Row of
+        #row{from = none} -> {[], Gone};
+        #row{tag = Tag, from = From} when Domain =:= own -> {[{send_once, From, Tag, Reply}], Gone};
+        #row{} -> {[], answer(Domain, Key, Reply, Owner)}
+    end.
 
 %% A row answered: its reply waits in the row, behind the domain's earlier
 %% replies, until the connection takes it.

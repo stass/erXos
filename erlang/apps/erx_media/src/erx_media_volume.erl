@@ -433,22 +433,30 @@ handle_call(root_path, _From, #{mount := {none, Why}} = State) ->
     {reply, {error, Why}, State};
 handle_call(root_path, _From, #{mount := Mount} = State) ->
     {reply, {ok, Mount bsl ?NODE_BITS}, State};
-handle_call(_Request, _From, #{finished := true} = State) ->
-    {reply, {error, eio}, State};
-handle_call(finish, _From, State) ->
+handle_call(finish, _From, #{finished := false} = State) ->
     {reply, finished(State), State#{finished := true}};
-handle_call(Request, _From, #{erofs := Tree} = State) ->
-    {reply, erx_media_erofs:request(Request, Tree), State};
-handle_call(_Files, _From, #{fat := none} = State) ->
-    {reply, {error, eio}, State};
 handle_call(Request, _From, State) ->
-    try request(Request, State) of
+    case answer_of(Request, State) of
+        {Reply, {stop, Why}} -> {stop, Why, Reply, State};
         {Reply, Next} -> {reply, Reply, Next}
+    end.
+
+%% A request on the volume's files, a call or a write the volume keeps: its answer
+%% and the volume's next state, or {stop, Why} where a write failed, which ends the
+%% volume.
+answer_of(_Request, #{finished := true} = State) ->
+    {{error, eio}, State};
+answer_of(Request, #{erofs := Tree} = State) ->
+    {erx_media_erofs:request(Request, Tree), State};
+answer_of(_Files, #{fat := none} = State) ->
+    {{error, eio}, State};
+answer_of(Request, State) ->
+    try request(Request, State)
     catch
-        throw:{?MODULE, refused, Errno} -> {reply, {error, Errno}, State};
+        throw:{?MODULE, refused, Errno} -> {{error, Errno}, State};
         %% Refused after a part of the change was committed: the state as that part left it.
-        throw:{?MODULE, refused_after, Errno, Partial} -> {reply, {error, Errno}, Partial};
-        throw:{?MODULE, failed, Why} -> {stop, {shutdown, {failed, Why}}, {error, eio}, State}
+        throw:{?MODULE, refused_after, Errno, Partial} -> {{error, Errno}, Partial};
+        throw:{?MODULE, failed, Why} -> {{error, eio}, {stop, {shutdown, {failed, Why}}}}
     end.
 
 -doc """
@@ -477,9 +485,19 @@ handle_cast({forget, Path, Holder}, State) ->
 handle_cast(_Other, State) ->
     {noreply, State}.
 
-%% A read is a waiting request whose keeper is the volume, answered once its sectors
-%% are read; a flush that follows its answer finds nothing to flush.
+%% A read or a write is a request the volume keeps for the media tree as its own work
+%% on the medium (`{work, Volume, Request}`), answered once its sectors are read or its
+%% change is made, a write as its call would be (answer_of/2) with the offset it wrote at;
+%% a flush that follows its answer finds nothing to flush.
 -doc false.
+handle_info(?ERX_FS_WAIT({_Grant, Alias}, Request), #{finished := false} = State)
+  when element(1, Request) =:= write; element(1, Request) =:= append ->
+    {Reply, Next} = answer_of(Request, State),
+    Alias ! ?ERX_FS_ANSWER(Alias, written(Request, Reply)),
+    case Next of
+        {stop, Why} -> {stop, Why, State};
+        _ -> {noreply, Next}
+    end;
 handle_info(?ERX_FS_WAIT({_Grant, Alias}, _Request), #{finished := true} = State) ->
     Alias ! ?ERX_FS_ANSWER(Alias, {error, eio}),
     {noreply, State};
@@ -508,6 +526,11 @@ effect(Change, State) ->
         %% A release refused after a commit (batched/2): the state the commit left.
         throw:{?MODULE, refused_after, _Errno, Partial} -> {noreply, Partial}
     end.
+
+%% A kept write answers as the media tree's write callback does, with the offset it
+%% wrote at; an append's answer already names it.
+written({write, _Path, Offset, _Bytes}, {ok, Count}) -> {ok, Count, Offset};
+written(_Request, Reply) -> Reply.
 
 %% A volume its medium's supervisor stops, `shutdown`, without finish/1 finishes here
 %% (last_batch/1). Any other end writes nothing more: a write that failed, a window
