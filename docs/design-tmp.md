@@ -110,19 +110,23 @@ second is shared with (b). They narrow (a)'s distance from (c) without
 changing the choice.
 
 The price of (c) is hops, and the tree lives in the grant to keep them
-to one. Measured with `tools/erx bench posix` under HVF (Apple M3 Max,
-QEMU 11.1.3, Homebrew clang 23.1.3, landing profile;
-[research-file-call-path.md](research-file-call-path.md)), a program's
-`fstat` of a `/tmp` file spent 5.4 us of its 16.1 us in one request
-through a grant that called a tree process of its own: two local round
-trips, two monitors with aliases and the grammar checked on both sides
-of the grant. A tree process in front of the core buys nothing here:
-`/tmp`'s tree has one grant, so the grant already orders every request
-the tree takes, and a second process only adds its round trip. With
-the tree in the grant a request is one local round trip, as (b)'s is,
-and the remaining gap to (a) is that round trip and the grant's checks,
-which every server shares. The item stays on the [performance watch
-list](todo-performance.md) until the bench times the request again.
+to one: `/tmp`'s tree has one grant, so the grant already orders every
+request the tree takes, and a tree process in front of the core would
+only add its round trip. Measured with `tools/erx bench posix` under HVF
+(one CPU, Apple M3 Max, QEMU 11.1.3, Homebrew clang 23.1.3, landing
+profile, master `dfac094ba`; the record is
+`bench/2026-12-05-copy-blocks-why/` of the history repository), a
+program's 4 KiB `pread` of a `/tmp` file spends 4.1 us of its stamped
+12.1 us between its handler and the grant and back, 1.3 us of that in
+the grant's decode and the tree's step, and the rest of the call on the
+program's way to its handler and back. The same requests answered in C
+inside the session, as (a) would answer them, cost 3.8 to 5.4 us where
+they cost 6.7 to 42.5 us through Erlang
+(`bench-investigations/2026-12-05-c-answer/`).
+[design-file-requests.md](design-file-requests.md#open-decisions) weighs
+(a) again on those numbers, as a core in the runtime that programs and
+Erlang both call, and asks whether the tree moves there. Until that
+decision is taken, (c) stands as written here.
 
 **Prior art.** Plan 9's `ramfs(4)` is a user-level process that serves a
 tree in its memory over 9P and mounts itself, by default on `/tmp`: shape

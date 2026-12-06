@@ -15,8 +15,10 @@
 > until its tree is mounted; the export's `/etc` in a
 > program's table, and the
 > export serving the session's local files; shared mappings of files;
-> a `sysctl(3)` reader for programs; and an app's own tree at
-> `/svc/NAME`.
+> a `sysctl(3)` reader for programs; an app's own tree at
+> `/svc/NAME`; a request that names its file by names and makes no fid;
+> and a program's file request as a record that a file core in its
+> session answers, three of whose parts wait for a decision.
 
 **Background needed.** [Chapter 1](01-operating-systems.md) for
 files, paths, descriptors and mounting (section 1.6);
@@ -453,6 +455,10 @@ the requests and turns the server's error atoms into the answers
 `prim_file` gives on a UNIX host, so `file:read_file/1` behaves the
 same whatever server holds the file
 ([design-files.md, Erlang clients](../design-files.md#erlang-clients-prim_file-and-erx_file_remote)).
+In the design an operation on a path, a `stat` or a `rename` or an
+`unlink`, is one request that names its file by names from the grant's
+root, and the grant makes no fid for it
+([design-files.md, Operands by names](../design-files.md#operands-by-names)).
 
 A native program has no grant and speaks no 9P. It sends its `open`,
 `read` and `write` to its handler, and the handler runs the same
@@ -460,7 +466,10 @@ resolver over the program's table
 ([chapter 13](13-native-programs.md#1322-the-handler)). The bytes of
 a read or a write move through the program's **data area**, memory the
 session made and mapped into the program, rather than in messages on
-the channel.
+the channel. What such a request costs, and a design in which the
+session answers it from a core in C for the files it holds itself, are
+in [design-file-requests.md](../design-file-requests.md), with the
+decisions that design leaves open.
 
 ## 14.3 Narrowing for a program, and shared mappings
 
@@ -592,6 +601,14 @@ Take `echo hello > /tmp/hi` from root's shell. The client sends
 for `write` checks the cap and puts one chunk in the new node's map.
 Nothing leaves the domain, yet every request passes the same protocol
 and grant that serve other domains.
+
+The shape pays for its simplicity in time: every request is messages
+between Erlang processes, and by the measurements
+[design-file-requests.md](../design-file-requests.md) records, a
+program's read from `/tmp` costs well above the same request answered
+in C inside the session. That document weighs moving the tree into a
+core in C that programs and Erlang both call, and leaves it as an open
+decision; until it is taken, `/tmp` is as this section describes.
 
 ## 14.5 State is a file to read, control is a file to write
 

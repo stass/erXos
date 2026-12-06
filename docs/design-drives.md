@@ -2604,7 +2604,7 @@ open:
   file, so the 116th answers its walk `enfile`
   ([Time and memory](#time-and-memory)). A shell's working directory
   holds no fid ([design-files.md](design-files.md#erlang-clients-prim_file-and-erx_file_remote)),
-  a path operation walks, acts and clunks, an open file holds itself
+  a path operation holds a node only while it runs, an open file holds itself
   and its entry's directory until it is closed
   ([design-files.md](design-files.md#serving-the-erx_fs-behaviour)),
   and a copy of a tree

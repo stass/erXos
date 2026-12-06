@@ -5629,6 +5629,18 @@ hooks.
   has no consumer in ERTS. Recommendation: one ERTS on both kernels, with the urgent scheduler and
   no published urgency, and the hint stays in [design-scheduler.md](design-scheduler.md) as a
   feature of configuration C2 that M8 keeps only if another runtime's measurement pays for it.
+* **Whether a gate carries a session's file records.** The backend answers `erx_ipc_call`,
+  `_send`, `_reply` and `_reply_wait` with `ERX_ENOTSUP` because no consumer needs a message
+  through a gate ([IPC gates and where transfer fits](#ipc-gates-and-where-transfer-fits)).
+  [design-file-requests.md](design-file-requests.md#open-decisions) is a consumer of `erx_ipc_call`
+  and `erx_ipc_reply_wait`: a program's file call to its session's file thread, words only, with no
+  capability at the rendezvous. Carrying it is a Fiasco IPC gate that the root makes, binds to the
+  file thread and maps into the program's task, with the call, the wait and the reply Fiasco's own
+  and no patch to Fiasco; a gate then serves records or messages, never both, and FD3 keeps its
+  second half, that capabilities move only by `erx_cap_pass`. Refusing it leaves every file call on
+  the program's channel: 3.8 us a call under HVF where the root's null call from another space is
+  0.25 us, and on the Raspberry Pi 4 about 27 us, inferred, where that null call is 1.61 us (hosts,
+  builds and records in that document). Recommendation: carry it, for words only.
 
 Decided, and applied above:
 

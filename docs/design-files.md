@@ -37,9 +37,11 @@ section linked:
 * **The server roots every grant**, and no request reaches above the
   root (F2).
 * **The file protocol is 9P2000.L, exactly**, with one deliberate
-  difference inside the machine, a `version` that resets nothing, and
-  one added reply field, `write`'s offset ([The file
-  protocol](#the-file-protocol)); one codec, `erx_9p`, carries its bytes
+  difference inside the machine, a `version` that resets nothing, one
+  added reply field, `write`'s offset, and one added form of a request,
+  which names its node by names and makes no fid ([The file
+  protocol](#the-file-protocol), [Operands by
+  names](#operands-by-names)); one codec, `erx_9p`, carries its bytes
   at the edges ([The codec](#the-codec)).
 * **A program's file server is its session.** A program holds no grant,
   no fid and no namespace; its handler keeps its table, narrowed from its
@@ -387,12 +389,15 @@ The file protocol is 9P2000.L. Its messages, fields and semantics are
 those of 9P2000.L, which extends 9P2000's version, attach, walk, read,
 write, clunk, remove and flush with operations that carry Linux's file
 semantics; erXos defines no operation of its own. Inside the machine it
-departs from 9P2000.L in three places only. Two follow from one fact, that
+departs from 9P2000.L in four places only. Two follow from one fact, that
 a grant is a session already attached when the server makes it: `version`
 resets nothing, and a `walk` whose source fid is `NOFID` starts at the
 grant's root ([Version and attach](#version-and-attach)). The third is
 that `write`'s reply also names the offset its bytes were written at
-([Open files and offsets](#open-files-and-offsets)). Inside the machine each message is an
+([Open files and offsets](#open-files-and-offsets)). The fourth is that
+a request may name a node by a fid and names in place of a fid made for
+it, so an operation on a path makes no fid
+([Operands by names](#operands-by-names)). Inside the machine each message is an
 Erlang term whose fields are the message's fields in 9P2000.L's order,
 decoded on both sides by the funnel's grammar and then by the protocol's own, the **frame profile** of
 `abi/protocols/9p.txt`, so every field is checked once against the table below.
@@ -443,10 +448,13 @@ version and 64-bit path. Fids, modes, flags and masks are the integers
 translating it, but for the error numbers. A request on a fid the grant
 does not hold fails with `ebadf`. In the frame profile every fid field
 has the kind `fid`, which excludes `NOFID`, and states what its fid
-names: `directory`, `node` or `new`, or, for a walk's `Fid` alone,
-`start`, a fid that may name any node or be `NOFID`, the grant's root.
+names: `directory`, `node` or `new`, or, for the fid a walk starts
+from, `start`, a fid that may name any node or be `NOFID`, the grant's
+root. A field the profile also marks `named` admits `{Fid, Names}` in
+the fid's place, a walk whose `Fid` has the role `start`
+([Operands by names](#operands-by-names)).
 `start` is the one role whose field also admits `NOFID`, so `NOFID`
-anywhere but a walk's source, a walk's `NewFid` included, fails the
+anywhere but where a walk starts, a walk's `NewFid` included, fails the
 profile with `einval`, and the field stays a fid of the table: the
 generated codec's `fids/1` lists it as `{start, Fid}`, `NOFID` included,
 and `map_fids/2` maps it, so a bridge renames a walk's source from the
@@ -496,11 +504,14 @@ the grant holds: there is no root fid to clunk. `NewFid` is never
 one in place. A walk of no names from `NOFID` makes a fid on the root
 itself. erXos's
 own clients never send `attach` inside the machine: each operation
-walks from `NOFID` into a new fid it owns, acts on that fid and clunks
-it ([Erlang clients](#erlang-clients-prim_file-and-erx_file_remote)),
+names its path from `NOFID`, by a named operand or by a walk into a new
+fid it owns, which it acts on and clunks
+([Erlang clients](#erlang-clients-prim_file-and-erx_file_remote)),
 which spares every operation the `attach` and the root fid's `clunk`
 that the server would otherwise answer for it. `version`, the walk from
-`NOFID` and `write`'s `At` are the three deliberate differences from
+`NOFID`, `write`'s `At` and the named operand
+([Operands by names](#operands-by-names)) are the four deliberate
+differences from
 9P2000.L inside the machine; every other operation has its full meaning.
 
 **The root is admitted when the grant is made**, or, for a grant a
@@ -3455,9 +3466,16 @@ Error step 5 below finds the working directory through this path.
 
 * path operations (`read_file_info`, `list_dir`, `make_dir`, `delete`,
   `rename`, `make_link`, `make_symlink`, `read_link`, `read_file`,
-  `write_file`), at the resolver's target or parent action, walk from
-  `NOFID`, the grant's root, into a new fid of their own for each path
-  they name, act on those fids and clunk them, the requests
+  `write_file`), at the resolver's target or parent action, name each
+  path by its names from `NOFID`, the grant's root. One whose request
+  takes named operands (`read_file_info`, `make_dir`, `delete`,
+  `rename`, `make_link`, `make_symlink`, `read_link`) sends that one
+  request and holds no fid at all; the request does not run unless
+  every name was walked, and the client calls the resumption with a
+  walk that stopped ([Operands by names](#operands-by-names)). One that
+  opens (`list_dir`, `read_file`, `write_file`) walks into a new fid of
+  its own for each path it names, acts on those fids and clunks them,
+  the requests
   sent together, so each operation's fids are the calling process's from
   first to last ([Fid owners](#fid-owners)) and the operation holds no
   fid on the root. The operation names only
@@ -3543,8 +3561,9 @@ against one table read once, the source or the existing path first, as
 FreeBSD's `kern_renameat` and `kern_linkat` look them up, each to its
 last action, so their request goes where that one table maps both. Two
 last actions on entries of one grant, one tree and one set of rights,
-whatever entries they pass, go together: `erx_file_remote` sends the two
-walks and the one request that takes both; a walk that stops at a link
+whatever entries they pass, go together: `erx_file_remote` sends the one
+request with both as named operands
+([Operands by names](#operands-by-names)); a walk that stops at a link
 goes to its own path's resumption, and the two are compared again once
 both reach their last actions. A path on a grant paired with a path on
 another grant, another tree, other rights or a local provider answers
@@ -3559,9 +3578,9 @@ grant are the local providers', which are read-only.
 **Links and a trailing `/`.** The resolver follows links as [Resolving a
 path](#resolving-a-path) states, and the client only performs its walks
 and link reads: a walk that stops at a link, or ends on one the operation
-follows, goes to the resumption with its reply, and a link read is a walk
-to the link and its `readlink`, sent together on fids of the client's
-own. The operation then runs where the resolver's next action lies: on
+follows, goes to the resumption with its reply, and a link read is a
+`readlink` with the link as a named operand, which makes no fid. The
+operation then runs where the resolver's next action lies: on
 the grant and with the rights of the entry the link's text reaches, or
 on a local provider, so a link on a
 read-only bind that leads to a writable entry writes there, as a link
@@ -3570,7 +3589,8 @@ does not. A rename or a link whose two paths then lie apart answers
 `exdev`. On a read-only entry an operation walks its paths, sending
 nothing that writes, before it answers `erofs`, so a link among them
 leads it to the entry it reaches and a missing directory answers first.
-An operation sent with a walk acts on the link's own fid when the walk
+An operation sent with a walk, or on a named operand, acts on the link
+itself when the walk
 ends on a link it would follow; a server answers `enotdir` for an
 operation that needs a directory there, the resolver follows the link, and
 the client sends the operation again.
@@ -4017,9 +4037,11 @@ writes back ([Shared mappings](#shared-mappings)).
 The protocol is 9P2000.L as specified, so a 9P2000.L client or server
 from elsewhere meets it at an edge unchanged; inside the machine a
 `version` resets nothing, a walk from `NOFID` starts at the grant's root
-([Version and attach](#version-and-attach)), and
+([Version and attach](#version-and-attach)),
 `write`'s reply carries the offset its bytes landed at ([Open files and
-offsets](#open-files-and-offsets)), the three deliberate differences, and
+offsets](#open-files-and-offsets)), and a request may name its node by
+names ([Operands by names](#operands-by-names)), the four deliberate
+differences, and
 each request names the owner of the fids it makes ([Fid
 owners](#fid-owners)). The term form is erXos's
 frame profile; it owes nothing to an earlier form
@@ -4250,6 +4272,17 @@ first exchange's walk draws the live fid's number, which the grant
 refuses as in use, so the clone reaches the live fid and its `lopen`
 truncates `f`; a clone refused for a full pool that still enters its
 new fid in the table, so the second exchange's `lopen` truncates `f`.
+
+**Requests by names.** On a grant, a `getattr`, an `unlinkat` and a
+`renameat` with named operands each answer what the walks, the request
+and the clunks sent together answer, over a walk that passes every
+name, one that stops at a missing name, one that stops at a link and
+one that fails at its first name, and the grant's fid table is the same
+before and after each ([Operands by names](#operands-by-names)). An
+`unlinkat` by names of `missing/victim` leaves the root's `victim` in
+place. Seeded: an `unlinkat` that runs in the directory its walk
+stopped at, which removes `victim`; a named operand that enters a fid
+in the table, which the count of the table reports.
 
 **Source checks** of [design.md](design.md#chokepoint-checks), each with
 a seeded violation: only `erx_ns`'s process writes the namespace's
@@ -4503,31 +4536,31 @@ process with a monitor; a callback of an own tree adds none. An
 operation's requests go together, so an operation whose walks reach
 their names is one exchange whatever its count of requests, and the
 client sends no `attach` and clunks no root fid
-([Version and attach](#version-and-attach)). An operation takes more
+([Version and attach](#version-and-attach)). A path operation whose
+request takes named operands is one request of that exchange and makes
+no fid ([Operands by names](#operands-by-names)). An operation takes more
 exchanges when its path does: one for each run of names the resolver
 walks before the last ([Resolving a path](#resolving-a-path)), one for
 each link it follows, and one to clunk the fids a failed operation
 made.
 
-Measured with `tools/erx bench posix` under HVF (Apple M3 Max, QEMU
-11.1.3, Homebrew clang 23.1.3, landing profile;
-[research-file-call-path.md](research-file-call-path.md)), the one
-request of a program's `fstat` of a `/tmp` file, the description's
-`getattr`, cost 5.4 us of the call's 16.1 us, and of a 4 KiB `pread`'s
-13.1 us, 4.4, with `/tmp`'s tree in a process of its own: two local
-round trips, two monitors with aliases and the grammar checked on both
-sides of the grant, which the record times only together. A program's
-`open` spent 38 us of its 50.6 us in `prim_file:erx_open_at/5`, which
-includes the resolution and the description's file record besides
-the one exchange of four requests (`attach`, `walk`, `lopen` and the
-root fid's `clunk`, three of them calling the tree's process, four
-calls in all; a count with throwaway counters on the record's tree,
-not in the record). With the tree in its grant one round trip, one
-monitor and the client's grammar check go from each request; if they
-are about half of it, a request costs 2.5 to 3 us. That is a target,
-not a forecast, until the bench separates the request's costs or times
-it again; [design-programs.md](design-programs.md#performance) carries
-it to the program's calls.
+Measured with `tools/erx bench posix` under HVF (one CPU, Apple M3 Max,
+QEMU 11.1.3, Homebrew clang 23.1.3, landing profile, `erx.trace=0`,
+master `f3ebe9d96`; the record is
+`bench-investigations/2026-12-05-stat-cost/` of the history repository),
+with `/tmp`'s tree in its grant, a program's `stat` of a `/tmp` file
+spent 20.6 us of its stamped 45.1 us in its one exchange of three
+requests: a `walk` into a new fid, the `getattr` and the `clunk`.
+Stamped again inside the exchange, the grant's `walk` step took 7.4 us,
+its `clunk` 3.7 us and its `getattr` 3.0 us, so the life of a fid made
+for one request cost about 11 us against the 3 us of the request it
+served, beside about 9 us of the client's aliases, monitor, sends and
+reply checks; sending the three requests as one message each way saved
+1.7 us. A request by names removes the fid's life; its saving,
+estimated at 10 to 13 us of a `stat`, is measured before it is built.
+What a program's file call costs from end to end, the least it could
+cost and the design that reaches it are in
+[design-file-requests.md](design-file-requests.md#what-each-call-costs).
 
 Resolving a path costs one walk for each run of names the resolver asks
 for, and the last run is sent with the operation, so a path without `.`,

@@ -4291,50 +4291,36 @@ event executor, which adds a umtx wake to each request, an estimated 1 to
 
 **File I/O through the handler.** A program's read of a file costs a
 frame on its channel and the session's doorbell, the handler's turn and
-its open-file description's, a round trip over the session's connection
-to the server, 3 to 10 us, the
+its open-file description's, a request to the file's server, the
 handler's copy of the payload into the data area, a frame back and the
-program's doorbell, and the executor's wake of the worker. From those
-parts, a read of 4 KiB is an estimated 10 to 26 us: two doorbells at 1 to
-2 us each, the connection's round trip, the handler's and the
-description's message turns at an estimated 4 to 10 us together, and the
-executor's wake; a read of 64 KiB
-is about 50 us, of which 33 us are its five copies at an estimated 10 GB/s
-each ([design-files.md](design-files.md#performance)), so a sequential
-read moves about 1.3 GB/s at best. `tools/erx bench posix`, reading a
-file in `/tmp`, which the session's `erx_ramfs` tree serves
-([design-tmp.md](design-tmp.md)), measured medians of 13.1 us for a
-read of 4 KiB, 20.0 us for one of 64 KiB and 5.2 ms for a sequential
-read of 16 MiB, about 3.2 GB/s, and 47 us for an `open` (one boot, one
-CPU, HVF on an Apple M3 Max at a one-minute load of 3, QEMU 11.1.3,
-Homebrew clang 23.1.3). Of a 4 KiB read, 4.4 us were the description's
-one request through `/tmp`'s grant and a tree process of its own, and of
-an `fstat`'s 16.1 us, 5.4; an `open` spent 38 us of its 50.6 us in
-`prim_file:erx_open_at/5`, the resolution, one exchange of four
-requests that called the tree process four times, and the
-description's file record, which the record times only together
-([research-file-call-path.md](research-file-call-path.md),
-[design-files.md](design-files.md#performance)). With `/tmp`'s tree in
-its grant, no `attach`, the client's two refusals as its only request
-checks and the open's requests in one exchange, the targets below take
-a request at 2.5 to 3 us, the target of
-[design-files.md](design-files.md#performance), and leave every other
-leg as measured. They are targets, not forecasts, until the bench
-separates the request's costs or times the calls again:
-
-| Call | Measured (p50) | Arithmetic | Target |
-| --- | --- | --- | --- |
-| 4 KiB `read` | 13.1 us | 13.1 - 4.4 + 2.5 to 3 | 11.2 to 11.7 us |
-| `fstat` | 16.1 us | 16.1 - 5.4 + 2.5 to 3 | 13.2 to 13.7 us |
-| `open` | 50.6 us | four tree calls at about 2.5 us each, and the `attach` and the root fid's `clunk`, about 1 us between them, leave the 38 us; a clone is added, about 0.5 us | about 40 us |
-| `close` | 21.6 us | one tree call leaves, about 2.5 us; a second clunk, the unopened fid's beside the opened clone's, is added to the one exchange, about 0.5 us | about 19.5 us |
-
-The `open` row assumes that the tree's calls cost what a request
-loses, which no stamp has yet separated from the resolution and the
-file record; a stamp of each of `erx_open_at`'s parts settles it. The same read costs an Erlang process
-of the session one round trip, 3 to 10 us, and three copies. The handler's
-hop is the price of decision B, and experiment E-P2 below measures whether
-file-heavy programs pay it visibly.
+program's doorbell, and the executor's wake of the worker. `tools/erx
+bench posix`, on a file in `/tmp`, which the session's `erx_ramfs` tree
+serves from its grant ([design-tmp.md](design-tmp.md)), measures medians
+of 12.4 us for a `pread` of 4 KiB, 19.2 us for one of 64 KiB, 14.6 us
+for an `fstat`, 41.1 us for a `stat`, 39.1 us for an `open` and 19.9 us
+for a `close` (one CPU, HVF on an Apple M3 Max, macOS 27.0.1, QEMU
+11.1.3, Homebrew clang 23.1.3, landing profile, `erx.trace=0`; branch
+tip `77dd3d1df` on master `dc6926952`, the tree with one path call's
+process kept for each handler and a reply encoded once; the record is
+`bench-investigations/2026-12-05-stat-cost/fixes/` of the history
+repository). On a Raspberry Pi 4 at 1.5 GHz the same calls take 168 us,
+256 us, 185 us, 427 us, 384 us and 209 us, where Linux on the same
+board takes 2.0, 23.4, 0.85, 1.74, 2.15 and 1.04 us (master
+`f3ebe9d96`, a tree without those two changes;
+`board/2026-12-05-posix-rows/`).
+The work itself is small: the same requests answered in C inside the
+port driver cost 3.8 to 5.4 us under HVF
+(`bench-investigations/2026-12-05-c-answer/`), so the time is the way
+through the handler, the description and the grant.
+[design-file-requests.md](design-file-requests.md) says where each
+call's time goes, the least it could cost, a target for each call and
+the construction that reaches it. Three of its parts are open decisions,
+and until they are taken the handler's hop stands, the price of
+keeping every server away from a program ([Alternatives
+considered](#alternatives-considered), "Programs that speak to file
+servers"), which experiment E-P2 below weighs for file-heavy programs.
+The same read costs an Erlang process of the session one round trip, 3
+to 10 us, and three copies.
 
 A path call, a `stat` of a path among them, costs the handler two
 messages to and from its kept path call's process and no process start
@@ -4346,9 +4332,8 @@ port driver holds to the channel's bound; the handler's own replies are
 not checked, and one carrying a server's values is checked once against
 the program grammar, which narrows them to the program's fields (`EOVERFLOW`,
 `EIO`), counted by `a_path_calls_reply_is_encoded_only_by_the_send`.
-What a process start per path call and a second encoding cost a `stat`,
-with its host and baseline, is in
-[todo-performance.md](todo-performance.md).
+A process start for each path call and a second encoding cost a `stat`
+3.8 us of 45.0 under HVF, in the record above.
 
 **The second tier.** `fork` costs a creation plus the copy of the parent's
 committed private memory, at an estimated 5 to 10 GB/s on one CPU, about 10
@@ -4400,18 +4385,19 @@ workload and baseline.
 
 **Experiment E-P2, file I/O through the handler.** Hypothesis: a read of
 4 KiB from a program costs at most 26 us under HVF, and a read of 64 KiB
-at most 60 us, as derived above, and toybox's `md5sum` of each file of
+at most 60 us, which the medians above meet, and toybox's `md5sum` of each file of
 a tree of 10,000 small files and `dd` of a 1 GiB file, from a program,
 finish within the time those bounds predict from their request counts.
 Method: `tools/erx bench fs` runs the reads from a program and from an
 Erlang process of the same session against the same server, and the two
 workloads from a program, with the same operations on a local mount as
 the baseline; it counts requests, bytes and the handler's CPU, so the
-per-request cost falls out. Decision it informs: whether the handler
-stays on every file path, as the design says, or files a session serves
-from its own domain are read through a lane the session gives the
-program to its own file server, a change behind the handler that no
-program would see; and the data area's slot count and size.
+per-request cost falls out. Decision it informs: the data area's slot
+count and size; and, with the rows of
+[design-file-requests.md](design-file-requests.md#what-each-call-costs),
+whether the handler stays on the path of a file the session itself
+holds, a change behind `liberx` that no program would see, which that
+document designs and leaves as its open decisions.
 
 The first tier is an estimated 10,000 to 15,000 lines of C in `liberx` and
 the musl seam, sized from its parts: the descriptor table and its objects,
@@ -4463,9 +4449,11 @@ run the funnel, every server would have to check what a program sends and
 a compromised program could speak to any server it held a grant on, and
 a passed grant would have to move between domains. The handler relays
 small terms at the cost of one channel round trip, which E-P2 measures;
-the alternative that keeps the program without pids, a lane from the
-program to a server of its own session's domain, stays open behind the
-handler ([Performance](#performance)).
+the alternative that keeps the program without pids, a way from the
+program to a file server of its own session's domain, is designed in
+[design-file-requests.md](design-file-requests.md) and stays open
+behind the handler until its decisions are taken
+([Performance](#performance)).
 
 **Servers that copy into a program's memory.** Each file server would
 reach a program's data area, or a buffer per open, and copy the bytes in

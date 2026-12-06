@@ -5,6 +5,13 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Major initiatives
 
+* [High] programs, file requests ([design-file-requests.md](design-file-requests.md#order-of-work)): on the
+  Raspberry Pi 4 a program's small file calls on `/tmp` take 80 to 245 times Linux's on the same board and its
+  64 KiB calls 10 to 18 times ([the measurements](design-file-requests.md#the-measurements), with their hosts and
+  builds). Not built: package 1 of the design's order of work, which waits for no decision (a request by
+  names in the file protocol, measured first as a throwaway `getattr`, and `st_blksize` with stdio's buffer in
+  `liberx` and musl); and packages 2 to 5 (the file record, the file core with `/tmp`'s tree, the resolver in C, the
+  file gate on Fiasco), which wait for the design's three open decisions.
 * [High] programs, an executable file as a program's image
   ([design-programs.md](design-programs.md#what-a-program-can-start), "File objects"; plan 1b-D,
   "`erx_exec` with `rx` grants"): not built past the resolve. `erx_program:start/1` takes only a program of

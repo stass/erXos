@@ -26,7 +26,7 @@ goes to the document of the subsystem its component pointer names.
 * [Network](docs/todo-network.md#major-initiatives): the network stack (`erx_net`), WiFi and HTTPS clients.
   1 item (1 High).
 * [Shell and programs](docs/todo-shell.md#major-initiatives): the command shell (rc), programs, the console line and the terminal.
-  1 item (1 High).
+  2 items (2 High).
 * [Apps and the start service](docs/todo-apps.md#major-initiatives): applications and packages, the demo apps.
   23 items (6 High, 12 Medium, 5 Low).
 * [Storage](docs/todo-storage.md#major-initiatives): storage: file systems, the storage domain, file clients, the object store, the image tree.

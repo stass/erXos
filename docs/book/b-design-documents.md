@@ -123,6 +123,7 @@ gives the question the document settles.
 | [design-pipes.md](../design-pipes.md) | Pipes in user space |
 | [design-files.md](../design-files.md) | Namespaces, the file protocol (9P2000.L), file servers and shared mappings |
 | [design-tmp.md](../design-tmp.md) | The RAM file system at `/tmp` |
+| [design-file-requests.md](../design-file-requests.md) | A program's file call as one record that a file core in its session answers: costs, targets and open decisions |
 | [design-storage.md](../design-storage.md) | Partitions, the boot image, system partitions, EROFS, FAT and updates through two slots |
 | [design-f2fs.md](../design-f2fs.md) | erXos's F2FS, the main read-write file system, in Erlang |
 | [design-drives.md](../design-drives.md) | Drives: every medium but the boot card, served whole; its table, its formats and its volumes at `/media` |
@@ -286,8 +287,8 @@ read next" names.
 | [10](10-domains.md) | design-domains.md; design-startup.md; design-runtime.md; design-system.md; design-root-session.md (spawn and load authority) |
 | [11](11-security.md) | design.md (Security); design-fiasco.md (security on Fiasco, rights); design-domains.md; design-files.md; design-time.md (who may set it); design-system.md (the vault); design-live.md (escape rules) |
 | [12](12-memory.md) | design-fiasco.md (memory and budgets); design-system.md |
-| [13](13-native-programs.md) | design-programs.md; design-pipes.md; design-shell.md; design-fiasco.md (vCPU upcalls on Fiasco) |
-| [14](14-files.md) | design-files.md; design-tmp.md; design-app-trees.md; design-service-namespace.md; design-live.md (`/proc`) |
+| [13](13-native-programs.md) | design-programs.md; design-pipes.md; design-file-requests.md; design-shell.md; design-fiasco.md (vCPU upcalls on Fiasco) |
+| [14](14-files.md) | design-files.md; design-tmp.md; design-file-requests.md; design-app-trees.md; design-service-namespace.md; design-live.md (`/proc`) |
 | [15](15-devices.md) | design-system.md (devices and drivers); design-runtime.md (the device NIF); design-device-dma.md; design-device-tree.md; design-shared-devices.md; design-pcie.md; design-usb.md; design-header-io.md; design-board-sensors.md; design-frequency.md |
 | [16](16-storage.md) | design-storage.md; design-drives.md; design-f2fs.md; design-platforms.md; design-fiasco.md (the end path); research-fs-caching.md |
 | [17](17-network.md) | design-network-stack.md; design-time.md |

@@ -72,6 +72,7 @@ evidence, not design contracts.
 | [design-recovery.md](design-recovery.md) | recovery from silent or failing devices and peers: ladders of rungs in each pure core, paced restarts, retry of operations safe to repeat, what clients keep across a driver restart, identity, fault injection |
 | [design-files.md](design-files.md) | namespaces, the file protocol (9P2000.L), file servers, shared mappings |
 | [design-tmp.md](design-tmp.md) | the RAM file system at `/tmp` |
+| [design-file-requests.md](design-file-requests.md) | a program's file call as one fixed record that a C17 file core in its session answers, by a kernel IPC call or on the channel: each call's cost, least and target, and the three decisions it leaves open |
 | [design-storage.md](design-storage.md) | partitions, the boot image, system partitions, EROFS, FAT, A/B updates |
 | [design-f2fs.md](design-f2fs.md) | erXos's F2FS, the main read-write file system, in Erlang |
 | [design-drives.md](design-drives.md) | drives: every medium but the boot medium served whole, its table and its volumes' formats read in the media domain, FAT, EROFS and F2FS volumes at `/media` |

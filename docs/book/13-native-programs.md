@@ -17,8 +17,9 @@
 > **Designed:** executable files as images beyond the release's programs,
 > catchable signals, job control that
 > pauses a program, terminal input and sockets for programs, toybox,
-> the second tier (`fork`, `exec`, shared libraries), and the
-> POSIX-lite personality as a whole.
+> the second tier (`fork`, `exec`, shared libraries), the
+> POSIX-lite personality as a whole, and file calls answered by a file
+> core in the session, three of whose parts wait for a decision.
 
 **Background needed.** [Chapter 1](01-operating-systems.md) for
 exit status and signals (section 1.3.6), file descriptors (section
@@ -226,6 +227,23 @@ starter could not reach is not found
 further than the table entry it resolved through: a `chmod` or a
 `truncate` through an entry that takes no write answers `EROFS`, as on
 a read-only mount, and `access` answers from the same entry's rights and the file's mode.
+
+A file call is the request a program makes most, and the way through
+the handler is most of its cost: by the measurements the design
+records, a `stat` of a file in `/tmp` costs far more than one call to
+a thread of another space, which is the least it needs. In the design
+a file request is a fixed record, not a term, and for a file the
+session itself holds it does not reach the handler. A file core, C
+inside the session's runtime, holds each program's opens and `/tmp`'s
+tree and answers a record in one step that never waits, reached by
+one kernel IPC call from the calling thread or by the channel. A
+record the core cannot answer, for a file of another domain's server,
+a file mapped shared or a record lock, comes to the handler, which
+serves it as this section describes. The three rules above stand, and
+the core resolves a path over the program's own table and nothing
+else. Three parts of the design are open decisions: `/tmp`'s tree in
+C, one path resolver in C, and a message through a gate on Fiasco
+([design-file-requests.md](../design-file-requests.md)).
 
 ### 13.2.3 The command server
 
@@ -664,7 +682,7 @@ descriptors. Table 13.2 says which parts run.
 
 | Area | Built | Designed |
 | --- | --- | --- |
-| descriptors | pipes and files, `dup`, `poll`, 64-bit offsets (`pread`, `pwrite`, `lseek`, `fstat`), directory listings (`readdir`, `getdents64`) | record locks, sockets |
+| descriptors | pipes and files, `dup`, `poll`, 64-bit offsets (`pread`, `pwrite`, `lseek`, `fstat`), directory listings (`readdir`, `getdents64`) | record locks, sockets, `st_blksize` and a stdio buffer of that size for a stream on a file |
 | processes | `exit` and its status; `posix_spawn` and `posix_spawnp`, `wait4` and `waitid`; `kill` and `kill(pid, 0)` of itself and its children | `system` and `popen` through `rc` |
 | signals | `SIG_DFL`, `SIG_IGN`, `SIGPIPE`, faults as signals | handlers, masks, `sigwait` |
 | terminal | none: standard input from the terminal is at its end | `/dev/tty` with `termios` |
