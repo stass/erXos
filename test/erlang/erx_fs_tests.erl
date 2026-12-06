@@ -35,22 +35,35 @@ test/host/erx_fs_test.rb runs these on stock OTP and seeds a fault for each.
 
 %% Fixtures --------------------------------------------------------------
 
+%% A grant as its owner's start answered it: where it is, its owner and its number.
+started({ok, Owner, Handle}) ->
+    {Owner, erx_fs:handle_number(Handle)};
+started({error, _} = Refused) ->
+    Refused.
+
+pid({Owner, _No}) -> Owner.
+
+%% A frame sent to a grant, as a client of the owner's own domain sends it.
+to({Owner, No}, Frame) ->
+    Owner ! {No, Frame}.
+
+
 grant(Rights) ->
     grant(Rights, #{}).
 
 grant(Rights, Options) ->
-    {ok, Grant, _} = erx_fs:start_link(erx_fs_test_tree, [{observer, self()}], Rights, Options),
-    unlink(Grant),
+    Grant = started(erx_fs:start_link(erx_fs_test_tree, [{observer, self()}], Rights, Options)),
+    unlink(pid(Grant)),
     Grant.
 
 %% A grant whose tree reports no callbacks, for tests that make many requests.
 quiet_grant() ->
-    {ok, Grant, _} = erx_fs:start_link(erx_fs_test_tree, [], rw),
-    unlink(Grant),
+    Grant = started(erx_fs:start_link(erx_fs_test_tree, [], rw)),
+    unlink(pid(Grant)),
     Grant.
 
 stop(Grant) ->
-    exit(Grant, kill).
+    exit(pid(Grant), kill).
 
 %% One request and its reply, as erx_file_remote sends it: to a fresh alias.
 call(Grant, Request) ->
@@ -58,7 +71,7 @@ call(Grant, Request) ->
 
 call(Grant, Owner, Request) ->
     Alias = alias([reply]),
-    Grant ! {erx_9p, Alias, Owner, Request},
+    to(Grant, {erx_9p, Alias, Owner, Request}),
     receive
         {erx_9p, Alias, Reply} -> Reply
     after 2000 ->
@@ -82,7 +95,7 @@ qid_of(Grant, Fid) ->
     end.
 
 monitors(Grant) ->
-    {monitors, Monitors} = process_info(Grant, monitors),
+    {monitors, Monitors} = process_info(pid(Grant), monitors),
     length(Monitors).
 
 wait_for_monitors(Grant, Count) ->
@@ -132,8 +145,8 @@ attach_test() ->
 
 %% A grant on erx_fs_test_tree whose root answers pass through Answer.
 answered_grant(Answer) ->
-    {ok, Grant, _} = erx_fs:start_link(erx_fs_test_tree, [{root_answer, Answer}], rw),
-    unlink(Grant),
+    Grant = started(erx_fs:start_link(erx_fs_test_tree, [{root_answer, Answer}], rw)),
+    unlink(pid(Grant)),
     Grant.
 
 %% Each attach asks the root afresh and carries its version; an answer naming
@@ -211,8 +224,8 @@ nofid_walk_starts_at_the_grants_root_test() ->
 %% starts there, and a walk of ".." from it is refused, so nothing above it is
 %% reached.
 nofid_walk_stays_within_the_grants_root_test() ->
-    {ok, Grant, _} = erx_fs:start_link(erx_fs_test_tree, [{root, 2}], rw),
-    unlink(Grant),
+    Grant = started(erx_fs:start_link(erx_fs_test_tree, [{root, 2}], rw)),
+    unlink(pid(Grant)),
     ?assertEqual({ok, []}, walk(Grant, ?NOFID, 1, [])),
     ?assertEqual(?A_QID, qid_of(Grant, 1)),
     ?assertEqual({error, einval}, walk(Grant, ?NOFID, 2, [<<"..">>])),
@@ -311,10 +324,10 @@ pipelined_requests_test() ->
     Grant = grant(rw),
     {ok, _} = attach(Grant, 1),
     [Walk, Stat, Bad, Getattr] = [alias([reply]) || _ <- lists:seq(1, 4)],
-    Grant ! {erx_9p, Walk, self(), {walk, 1, 2, [<<"a">>, <<"f">>]}},
-    Grant ! {erx_9p, Stat, self(), {getattr, 2, 16#7ff}},
-    Grant ! {erx_9p, Bad, self(), {walk, 1, 3, [<<"l">>, <<"f">>]}},
-    Grant ! {erx_9p, Getattr, self(), {getattr, 3, 16#7ff}},
+    to(Grant, {erx_9p, Walk, self(), {walk, 1, 2, [<<"a">>, <<"f">>]}}),
+    to(Grant, {erx_9p, Stat, self(), {getattr, 2, 16#7ff}}),
+    to(Grant, {erx_9p, Bad, self(), {walk, 1, 3, [<<"l">>, <<"f">>]}}),
+    to(Grant, {erx_9p, Getattr, self(), {getattr, 3, 16#7ff}}),
     ?assertMatch({ok, [?A_QID, {0, 0, 4}]}, receive {erx_9p, Walk, R1} -> R1 end),
     ?assertMatch({ok, #{qid := {0, 0, 4}}}, receive {erx_9p, Stat, R2} -> R2 end),
     ?assertMatch({ok, [?LINK_QID]}, receive {erx_9p, Bad, R3} -> R3 end),
@@ -384,13 +397,13 @@ ended_owner_leaves_no_fid_test() ->
 own_grant_ends_with_what_it_names_test() ->
     Holder = spawn(fun() -> receive go -> ok end end),
     Grant = grant(rw, #{ends_with => Holder}),
-    Watch = monitor(process, Grant),
+    Watch = monitor(process, pid(Grant)),
     ?assertMatch({ok, _}, attach(Grant, 1)),
     Holder ! go,
     %% A grant that stays fails here, within EUnit's 5 s, so the module's other
     %% cases still run.
     receive
-        {'DOWN', Watch, process, Grant, Reason} -> ?assertEqual({shutdown, connection_ended}, Reason)
+        {'DOWN', Watch, process, _, Reason} -> ?assertEqual({shutdown, connection_ended}, Reason)
     after 4000 ->
         stop(Grant),
         ?assert(false)
@@ -465,13 +478,13 @@ fid_flood_stops_at_the_pool_test() ->
 deep_fids_serve_under_the_reserve_test_() ->
     {timeout, 120,
      fun() ->
-             {ok, Grant, _} = erx_fs:start_link(erx_fs_test_tree, [loop], rw, #{}),
-             unlink(Grant),
-             Monitor = monitor(process, Grant),
+             Grant = started(erx_fs:start_link(erx_fs_test_tree, [loop], rw, #{})),
+             unlink(pid(Grant)),
+             Monitor = monitor(process, pid(Grant)),
              Steps = [[<<"a">>, <<"b">>] | lists:duplicate(25, lists:duplicate(16, <<"d">>))],
              [deep_fid(Grant, Fid, Steps) || Fid <- lists:seq(1, 4096)],
              ?assertEqual({error, emfile}, attach(Grant, 4097)),
-             erlang:garbage_collect(Grant),
+             erlang:garbage_collect(pid(Grant)),
              ?assertEqual({ok, []}, walk(Grant, 4096, 4096, [])),
              assert_alive(Monitor),
              stop(Grant)
@@ -496,14 +509,14 @@ assert_alive(Monitor) ->
 %% one.)
 carved_names_pin_nothing_test() ->
     Grant = quiet_grant(),
-    Monitor = monitor(process, Grant),
+    Monitor = monitor(process, pid(Grant)),
     {ok, ?ROOT_QID} = attach(Grant, 1),
     Name = binary:copy(<<"n">>, 255),
     {ok, _} = call(Grant, {mkdir, 1, Name, 8#755, 0}),
     Carried = [<<Name/binary, (binary:copy(<<N:32>>, 262080))/binary>> || N <- lists:seq(1, 64)],
     [{ok, [_]} = walk(Grant, 1, Fid, [binary:part(Big, 0, 255)])
      || {Fid, Big} <- lists:zip(lists:seq(10, 73), Carried)],
-    erlang:garbage_collect(Grant),
+    erlang:garbage_collect(pid(Grant)),
     ?assertEqual({ok, []}, walk(Grant, 73, 73, [])),
     assert_alive(Monitor),
     ?assertEqual(64, length(Carried)),
@@ -649,14 +662,14 @@ getattr(Grant, Fid) ->
 malformed_frames_are_answered_or_dropped_test() ->
     Grant = grant(rw),
     Alias = alias([reply]),
-    Grant ! {erx_9p, Alias, self(), {walk, 1, 2, [<<"a/b">>]}},
+    to(Grant, {erx_9p, Alias, self(), {walk, 1, 2, [<<"a/b">>]}}),
     ?assertEqual({error, einval}, receive {erx_9p, Alias, R} -> R end),
-    Grant ! {erx_9p, not_an_alias, self(), {clunk, 1}},
-    Grant ! junk,
-    Grant ! {system, {self(), make_ref()}, get_state},
+    to(Grant, {erx_9p, not_an_alias, self(), {clunk, 1}}),
+    to(Grant, junk),
+    to(Grant, {system, {self(), make_ref()}, get_state}),
     ?assertEqual({ok, ?ROOT_QID}, attach(Grant, 1)),
     %% A DOWN that does not carry the owner's monitor ends none of its fids.
-    Grant ! {'DOWN', make_ref(), process, self(), forged},
+    to(Grant, {'DOWN', make_ref(), process, self(), forged}),
     ?assertEqual(?ROOT_QID, qid_of(Grant, 1)),
     ?assertEqual(1, monitors(Grant)),
     stop(Grant).
@@ -843,7 +856,7 @@ check(#{core := Core, model := Model, monitors := Monitors}, Owners, Trace) ->
 %% pipelined before their replies are read.
 send(Grant, Owner, Request) ->
     Alias = alias([reply]),
-    Grant ! {erx_9p, Alias, Owner, Request},
+    to(Grant, {erx_9p, Alias, Owner, Request}),
     Alias.
 
 answer(Alias) ->
@@ -1103,8 +1116,8 @@ a_fid_keeps_its_node_through_renames_and_removals_test() ->
 an_alias_in_flight_takes_no_second_request_test() ->
     {Grant, Keeper} = stream_grant(),
     Alias = alias([explicit_unalias]),
-    Grant ! {erx_9p, Alias, self(), {read, 2, 0, 16}},
-    Grant ! {erx_9p, Alias, self(), {write, 3, 0, <<"y">>}},
+    to(Grant, {erx_9p, Alias, self(), {read, 2, 0, 16}}),
+    to(Grant, {erx_9p, Alias, self(), {write, 3, 0, <<"y">>}}),
     ?assertEqual({ok, 1, 0}, call(Grant, {write, 3, 0, <<"w">>})),
     ok = erx_fs_stream_tree:hand(Keeper, <<"x">>),
     ?assertEqual({ok, <<"x">>}, answer(Alias)),
@@ -1129,8 +1142,8 @@ a_clunk_answers_the_trees_clunk_test() ->
 %% A grant on erx_fs_stale_tree, whose callbacks named in Stale answer with a
 %% next state appended, as a tree kept as a value would.
 stale_grant(Stale) ->
-    {ok, Grant, _} = erx_fs:start_link(erx_fs_stale_tree, [{stale, Stale}], rw),
-    unlink(Grant),
+    Grant = started(erx_fs:start_link(erx_fs_stale_tree, [{stale, Stale}], rw)),
+    unlink(pid(Grant)),
     Grant.
 
 %% A callback the grant runs that answers with a next state is answered eio,
@@ -1153,7 +1166,7 @@ answers_with_a_state_are_eio_in_the_grant_test() ->
     %% Neither fid was opened: each still walks.
     ?assertMatch({ok, [_]}, walk(Grant, 3, 4, [<<"a">>])),
     ?assertMatch({error, enotdir}, walk(Grant, 2, 5, [<<"x">>])),
-    ?assert(is_process_alive(Grant)),
+    ?assert(is_process_alive(pid(Grant))),
     stop(Grant).
 
 %% The same for requests on an open file: each is answered eio to the client,
@@ -1173,7 +1186,7 @@ answers_with_a_state_are_eio_on_an_open_file_test() ->
     ?assertEqual({error, eio}, call(Grant, {clunk, 2})),
     ?assertEqual({error, eio}, call(Grant, {clunk, 3})),
     ?assertMatch({ok, [_]}, walk(Grant, 1, 4, [<<"a">>])),
-    ?assert(is_process_alive(Grant)),
+    ?assert(is_process_alive(pid(Grant))),
     stop(Grant).
 
 %% A walk answering with a next state is eio too, and records no fid; a root
@@ -1184,14 +1197,14 @@ stale_root_and_walk_are_eio_test() ->
     {ok, _} = attach(Walk, 1),
     ?assertEqual({error, eio}, walk(Walk, 1, 2, [<<"f">>])),
     ?assertEqual(ebadf, qid_of(Walk, 2)),
-    ?assert(is_process_alive(Walk)),
+    ?assert(is_process_alive(pid(Walk))),
     stop(Walk).
 
 %% A grant, and a core, on erx_fs_stale_tree, whose callbacks named in
 %% Malformed answer in their own shape with a value the grammar refuses.
 malformed_grant(Malformed) ->
-    {ok, Grant, _} = erx_fs:start_link(erx_fs_stale_tree, [{malformed, Malformed}, {observer, self()}], rw),
-    unlink(Grant),
+    Grant = started(erx_fs:start_link(erx_fs_stale_tree, [{malformed, Malformed}, {observer, self()}], rw)),
+    unlink(pid(Grant)),
     Grant.
 
 malformed_core(Malformed) ->
@@ -1232,7 +1245,7 @@ malformed_qids_leave_the_grant_serving_test() ->
         erlang:error(handle_not_clunked)
     end,
     ?assertMatch({ok, _, _}, call(Grant, {lopen, 3, 0})),
-    ?assert(is_process_alive(Grant)),
+    ?assert(is_process_alive(pid(Grant))),
     stop(Grant).
 
 %% A listing whose tail is not a list is answered eio,
@@ -1245,7 +1258,7 @@ improper_listing_is_eio_test() ->
     ?assertEqual({error, eio}, call(Grant, {readdir, 2, 0, 4096})),
     ok = call(Grant, {clunk, 2}),
     ?assertMatch({ok, [_]}, walk(Grant, 1, 3, [<<"a">>])),
-    ?assert(is_process_alive(Grant)),
+    ?assert(is_process_alive(pid(Grant))),
     stop(Grant).
 
 %% A remove whose tree answers an error 9P2000.L does not carry is answered
@@ -1256,15 +1269,15 @@ rejected_remove_still_clunks_its_fid_test() ->
     {ok, _} = walk(Grant, 1, 2, [<<"f">>]),
     ?assertEqual({error, eio}, call(Grant, {remove, 2})),
     ?assertEqual(ebadf, qid_of(Grant, 2)),
-    ?assert(is_process_alive(Grant)),
+    ?assert(is_process_alive(pid(Grant))),
     stop(Grant).
 
 %% A clunk or a remove whose tree answers an error 9P2000.L does not carry is
 %% answered eio, and the tree's clunk of the fid's open runs once.
 rejected_clunk_and_remove_clunk_once_test() ->
-    {ok, Grant, _} = erx_fs:start_link(erx_fs_stale_tree,
-                                    [{malformed, [clunk, unlink]}, {observer, self()}], rw),
-    unlink(Grant),
+    Grant = started(erx_fs:start_link(erx_fs_stale_tree,
+                                    [{malformed, [clunk, unlink]}, {observer, self()}], rw)),
+    unlink(pid(Grant)),
     {ok, _} = attach(Grant, 1),
     {ok, _} = walk(Grant, 1, 2, [<<"f">>]),
     {ok, _, _} = call(Grant, {lopen, 2, ?O_RDWR}),
@@ -1283,8 +1296,8 @@ rejected_clunk_and_remove_clunk_once_test() ->
 %% test hands it, with fid 1 at the root and fids 2 and 3 opened on the stream.
 stream_grant() ->
     Keeper = erx_fs_stream_tree:start_keeper(),
-    {ok, Grant, _} = erx_fs:start_link(erx_fs_stream_tree, Keeper, rw),
-    unlink(Grant),
+    Grant = started(erx_fs:start_link(erx_fs_stream_tree, Keeper, rw)),
+    unlink(pid(Grant)),
     {ok, _} = attach(Grant, 1),
     {ok, _} = walk(Grant, 1, 2, [<<"s">>]),
     {ok, _} = walk(Grant, 1, 3, [<<"s">>]),
@@ -1502,9 +1515,9 @@ a_remove_unlinks_when_it_is_admitted_test() ->
 a_grant_whose_client_ended_drains_test() ->
     Keeper = erx_fs_stream_tree:start_keeper(),
     Holder = spawn(fun() -> receive go -> ok end end),
-    {ok, Grant, _} = erx_fs:start_link(erx_fs_stream_tree, Keeper, rw, #{ends_with => Holder}),
-    unlink(Grant),
-    Watch = monitor(process, Grant),
+    Grant = started(erx_fs:start_link(erx_fs_stream_tree, Keeper, rw, #{ends_with => Holder})),
+    unlink(pid(Grant)),
+    Watch = monitor(process, pid(Grant)),
     {ok, _} = attach(Grant, 1),
     {ok, _} = walk(Grant, 1, 2, [<<"s">>]),
     {ok, _, _} = call(Grant, {lopen, 2, ?O_RDONLY}),
@@ -1514,7 +1527,7 @@ a_grant_whose_client_ended_drains_test() ->
     ?assertMatch([_], erx_fs_stream_tree:held(Keeper)),
     Holder ! go,
     receive
-        {'DOWN', Watch, process, Grant, Reason} -> ?assertEqual({shutdown, connection_ended}, Reason)
+        {'DOWN', Watch, process, _, Reason} -> ?assertEqual({shutdown, connection_ended}, Reason)
     after 4000 ->
         stop(Grant),
         ?assert(false)
@@ -1583,9 +1596,10 @@ made_pages(Handle, Offset) ->
 
 %% A grant of the test tree whose root is pending, with Options, unlinked.
 pending_grant(Options) ->
-    {ok, Grant, {Grant, ?TREE, rw}} = erx_fs:start_pending(erx_fs_test_tree, ?TREE, rw, Options),
-    unlink(Grant),
-    Grant.
+    {ok, Owner} = erx_fs:start_owner(erx_fs_test_tree, {pending, ?TREE}, #{}),
+    unlink(Owner),
+    {ok, {Owner, No, ?TREE, rw}} = erx_fs:grant(Owner, rw, Options),
+    {Owner, No}.
 
 %% A pending grant answers its start with its pid and tree at once; a walk from NOFID,
 %% an open, a read and a clunk pipelined before the outcome are answered none before it
@@ -1595,7 +1609,7 @@ a_pending_grant_runs_pipelined_requests_after_its_outcome_test() ->
     Aliases = [send(Grant, self(), Request)
                || Request <- [{walk, ?NOFID, 2, [<<"x">>]}, {lopen, 2, ?O_RDONLY}, {read, 2, 0, 100}, {clunk, 2}]],
     ?assertEqual([none, none, none, none], [reply_within(Alias, 100) || Alias <- Aliases]),
-    ok = erx_fs:outcome(Grant, {ok, [{file, <<"x">>, <<"hello">>}]}),
+    ok = erx_fs:outcome(pid(Grant), {ok, [{file, <<"x">>, <<"hello">>}]}),
     ?assertMatch([{ok, [{0, 0, 7}]}, {ok, {0, 0, 7}, _}, {ok, <<"hello">>}, ok], [answer(Alias) || Alias <- Aliases]),
     stop(Grant).
 
@@ -1612,7 +1626,7 @@ a_full_pending_window_still_takes_flushes_test() ->
          ?assertEqual({error, eintr}, answer(Read)),
          ?assertEqual(ok, answer(Flush))
      end || Read <- Reads],
-    ok = erx_fs:outcome(Grant, {ok, [{observer, self()}]}),
+    ok = erx_fs:outcome(pid(Grant), {ok, [{observer, self()}]}),
     ?assertEqual({ok, ?ROOT_QID}, attach(Grant, 1)),
     ?assertEqual([], [Callback || Callback <- tree_calls(), Callback =:= read]),
     stop(Grant).
@@ -1622,9 +1636,9 @@ a_full_pending_window_still_takes_flushes_test() ->
 a_live_alias_of_a_held_request_takes_no_second_frame_test() ->
     Grant = pending_grant(#{}),
     Alias = alias([reply]),
-    Grant ! {erx_9p, Alias, self(), {attach, 1, ?NOFID, <<"user">>, ?TREE, 0}},
-    Grant ! {erx_9p, Alias, self(), {statfs, 1}},
-    ok = erx_fs:outcome(Grant, {ok, []}),
+    to(Grant, {erx_9p, Alias, self(), {attach, 1, ?NOFID, <<"user">>, ?TREE, 0}}),
+    to(Grant, {erx_9p, Alias, self(), {statfs, 1}}),
+    ok = erx_fs:outcome(pid(Grant), {ok, []}),
     ?assertEqual({ok, ?ROOT_QID}, answer(Alias)),
     ?assertEqual(none, reply_within(Alias, 100)),
     stop(Grant).
@@ -1655,26 +1669,38 @@ a_held_walk_of_an_owner_that_ended_leaves_no_fid_test() ->
     Walk = send(Grant, Owner, {walk, 1, 2, [<<"a">>]}),
     Owner ! stop,
     receive {'DOWN', Ref, process, Owner, _} -> ok end,
-    ok = erx_fs:outcome(Grant, {ok, []}),
+    ok = erx_fs:outcome(pid(Grant), {ok, []}),
     ?assertEqual({ok, ?ROOT_QID}, answer(Attach)),
     ?assertEqual({ok, [?A_QID]}, answer(Walk)),
     wait_for_monitors(Grant, 1),
     ?assertEqual(ebadf, qid_of(Grant, 2)),
     stop(Grant).
 
-%% The connection's 'DOWN' while the root is pending ends the grant, and its held
-%% request is never run.
+%% The connection's 'DOWN' while the root is pending ends the grant's row and not its
+%% owner: its held request is never run, even at the outcome, and its number answers
+%% eacces from then on.
 a_pending_grant_ends_with_its_connection_test() ->
     Connection = spawn(fun() -> receive stop -> ok end end),
     Grant = pending_grant(#{ends_with => Connection}),
-    Monitor = monitor(process, Grant),
     Attach = send(Grant, self(), {attach, 1, ?NOFID, <<"user">>, ?TREE, 0}),
     Connection ! stop,
-    ?assertEqual(ended, receive {'DOWN', Monitor, process, Grant, _} -> ended after 2000 -> running end),
-    ?assertEqual(none, reply_within(Attach, 0)).
+    ok = rows_left(pid(Grant), 0, 2000),
+    ok = erx_fs:outcome(pid(Grant), {ok, []}),
+    ?assertEqual(none, reply_within(Attach, 100)),
+    ?assertEqual({error, eacces}, call(Grant, {version, 8192, <<"9P2000.L">>})),
+    stop(Grant).
 
-%% An outcome whose root names another tree, or is no directory, ends the grant with one
-%% log line naming the tree, and its held request is never run.
+%% Waits up to Wait ms for Owner to hold Count rows.
+rows_left(Owner, Count, Wait) ->
+    case erx_fs:info(Owner) of
+        #{rows := Count} -> ok;
+        _ when Wait > 0 -> timer:sleep(10), rows_left(Owner, Count, Wait - 10);
+        Info -> error({rows, Info})
+    end.
+
+%% An outcome whose root names another tree, or is no directory, ends the grant's row
+%% with one log line naming the tree: its held request is answered eio and never run,
+%% and the owner, which another grant's client may be using, goes on.
 a_refused_pending_root_ends_the_grant_test_() ->
     File = fun({ok, Tree, _, _}) -> {ok, Tree, 6, {0, 0, 6}} end,
     [fun() -> refused_pending_root(Args) end || Args <- [[{name, <<"other">>}], [{root_answer, File}]]].
@@ -1683,12 +1709,12 @@ refused_pending_root(Args) ->
     ok = logger:add_handler(?MODULE, ?MODULE, #{config => #{test => self()}, level => all}),
     try
         Grant = pending_grant(#{}),
-        Monitor = monitor(process, Grant),
         Attach = send(Grant, self(), {attach, 1, ?NOFID, <<"user">>, ?TREE, 0}),
-        ok = erx_fs:outcome(Grant, {ok, Args}),
-        ?assertMatch({shutdown, {root, _}}, receive {'DOWN', Monitor, process, Grant, Why} -> Why after 2000 -> running end),
-        ?assertEqual(none, reply_within(Attach, 0)),
-        ?assertMatch([_], pending_root_log([]))
+        ok = erx_fs:outcome(pid(Grant), {ok, Args}),
+        ?assertEqual({error, eio}, answer(Attach)),
+        ?assertMatch(#{rows := 0}, erx_fs:info(pid(Grant))),
+        ?assertMatch([_], pending_root_log([])),
+        stop(Grant)
     after
         logger:remove_handler(?MODULE)
     end.
@@ -1780,3 +1806,139 @@ operations_by_names_test() ->
     ?assertEqual([], tree_calls()),
     ?assertMatch({walked, [{ok, [?A_QID]}], {ok, _}}, call(ReadOnly, {getattr, {?NOFID, [<<"a">>]}, 16#7ff})),
     stop(ReadOnly).
+
+%% Grants as rows of one owner (docs/design-file-requests.md, "Trees") ------------
+%%
+%% Frames of other domains arrive in their envelopes, as {GrantNo, Frame}, and the
+%% owner's answers to their aliases leave through erx_dist's stand-in, whose sends the
+%% tests read from a trace of the owner's calls of erlang:send/2, as stock reaches no
+%% other domain's node.
+
+%% An owner of the test tree with no grant, unlinked.
+bare_owner() ->
+    {ok, Owner} = erx_fs:start_owner(erx_fs_test_tree, {ok, []}, #{}),
+    unlink(Owner),
+    Owner.
+
+%% A grant of Owner for Domain with Rights, its number.
+domain_grant(Owner, Domain, Rights) ->
+    {ok, {Owner, No, ?TREE, Rights}} = erx_fs:grant(Owner, Rights, #{client => Domain, ends_with => none}),
+    No.
+
+trace_replies(Owner) ->
+    _ = erlang:trace_pattern({erlang, send, 2}, true, []),
+    1 = erlang:trace(Owner, true, [call]).
+
+%% Alias N of domain D's node.
+domain_ref(D, N) ->
+    binary_to_term(<<131, 90, 3:16, 119, 9, "d@erxos11", D:32, N:32, 2:32, 3:32>>).
+
+%% Sends Request from domain D on its alias N to grant No of Owner; the alias.
+ask(Owner, D, No, N, Request) ->
+    Alias = domain_ref(D, N),
+    Owner ! {erx_origin, D, {No, {erx_9p, Alias, domain_pid(D), Request}}},
+    Alias.
+
+%% Owner's answer to Alias since trace_replies/1, within Wait ms, or none.
+replied(Owner, Alias, Wait) ->
+    receive
+        {trace, Owner, call, {erlang, send, [Alias, {erx_9p, Alias, Reply}]}} -> Reply
+    after Wait ->
+        none
+    end.
+
+asked(Owner, D, No, N, Request) ->
+    replied(Owner, ask(Owner, D, No, N, Request), 2000).
+
+%% One domain's two grants on one tree keep their own rights, each record reaching the
+%% grant its number names; a grant taken back answers eacces to its old number and,
+%% made again, has a new one, while the other grant serves on; a third domain that
+%% sends either number is answered eacces. A write refused at its decoding (F5)
+%% shows the rights: erofs through the ro grant, ebadf through the rw one, whose fid 1
+%% no attach made.
+grants_are_their_domains_test() ->
+    Owner = bare_owner(),
+    Wide = domain_grant(Owner, ?CLIENT, rw),
+    Narrow = domain_grant(Owner, ?CLIENT, ro),
+    trace_replies(Owner),
+    Write = {write, 1, 0, <<"x">>},
+    ?assertEqual({error, ebadf}, asked(Owner, ?CLIENT, Wide, 1, Write)),
+    ?assertEqual({error, erofs}, asked(Owner, ?CLIENT, Narrow, 2, Write)),
+    ?assertEqual({error, eacces}, asked(Owner, ?THIRD, Wide, 3, Write)),
+    ?assertEqual({error, eacces}, asked(Owner, ?THIRD, Narrow, 4, Write)),
+    ok = erx_fs:revoke(Owner, Narrow),
+    ok = rows_left(Owner, 1, 2000),
+    Again = domain_grant(Owner, ?CLIENT, ro),
+    ?assertNotEqual(Narrow, Again),
+    ?assertEqual({error, eacces}, asked(Owner, ?CLIENT, Narrow, 5, Write)),
+    ?assertEqual({error, erofs}, asked(Owner, ?CLIENT, Again, 6, Write)),
+    ?assertEqual({error, ebadf}, asked(Owner, ?CLIENT, Wide, 7, Write)),
+    exit(Owner, kill).
+
+%% Two owners of one runtime never issue one number: each record reaches its own
+%% owner's grant and rights, and either number at the other owner answers eacces. The
+%% first owner restarted issues a new number, its old one answers eacces there, and the
+%% second owner's grant is unchanged.
+two_owners_in_one_runtime_test() ->
+    Write = {write, 1, 0, <<"x">>},
+    First = bare_owner(),
+    Second = bare_owner(),
+    FirstNo = domain_grant(First, ?CLIENT, rw),
+    SecondNo = domain_grant(Second, ?CLIENT, ro),
+    ?assertNotEqual(FirstNo, SecondNo),
+    [trace_replies(Owner) || Owner <- [First, Second]],
+    ?assertEqual({error, ebadf}, asked(First, ?CLIENT, FirstNo, 1, Write)),
+    ?assertEqual({error, erofs}, asked(Second, ?CLIENT, SecondNo, 2, Write)),
+    ?assertEqual({error, eacces}, asked(First, ?CLIENT, SecondNo, 3, Write)),
+    ?assertEqual({error, eacces}, asked(Second, ?CLIENT, FirstNo, 4, Write)),
+    exit(First, kill),
+    Restarted = bare_owner(),
+    RestartedNo = domain_grant(Restarted, ?CLIENT, rw),
+    ?assertEqual(false, lists:member(RestartedNo, [FirstNo, SecondNo])),
+    trace_replies(Restarted),
+    ?assertEqual({error, eacces}, asked(Restarted, ?CLIENT, FirstNo, 5, Write)),
+    ?assertEqual({error, ebadf}, asked(Restarted, ?CLIENT, RestartedNo, 6, Write)),
+    ?assertEqual({error, erofs}, asked(Second, ?CLIENT, SecondNo, 7, Write)),
+    [exit(Owner, kill) || Owner <- [Second, Restarted]].
+
+%% A client domain whose connection refuses every send holds its own 16 answered
+%% records in the owner, which sends none of them while it refuses and answers a
+%% second domain's 100 requests meanwhile. A 17th frame of the first breaks the
+%% protocol: it is answered eagain at once, takes no row, and its refused answer is
+%% counted lost. At the connection's ready notice the 16 replies go, once each and in
+%% order, and the owner holds none.
+a_stopped_reader_stops_no_owner_test() ->
+    Owner = bare_owner(),
+    Stopped = domain_grant(Owner, ?CLIENT, rw),
+    Reading = domain_grant(Owner, ?THIRD, rw),
+    Version = {version, 8192, <<"9P2000.L">>},
+    trace_replies(Owner),
+    ok = erx_dist:refuse(?CLIENT, true),
+    try
+        Held = [ask(Owner, ?CLIENT, Stopped, N, Version) || N <- lists:seq(1, 16)],
+        Answers = [asked(Owner, ?THIRD, Reading, N, Version) || N <- lists:seq(1, 100)],
+        ?assertEqual(lists:duplicate(100, {ok, 8192, <<"9P2000.L">>}), Answers),
+        ?assertMatch(#{rows := 2, refused := #{?CLIENT := 16}, overrun := 0, lost := 0}, erx_fs:info(Owner)),
+        Past = ask(Owner, ?CLIENT, Stopped, 17, Version),
+        ?assertMatch(#{rows := 2, refused := #{?CLIENT := 16}, overrun := 1, lost := 1}, erx_fs:info(Owner)),
+        ?assertEqual([], [Alias || Alias <- [Past | Held], replied(Owner, Alias, 0) =/= none]),
+        ok = erx_dist:refuse(?CLIENT, false),
+        Sent = [{To, Reply} || {To, {erx_9p, _, Reply}} <- traced_sends(Owner, 16)],
+        ?assertEqual([{Alias, {ok, 8192, <<"9P2000.L">>}} || Alias <- Held], Sent),
+        ?assertEqual([], traced_sends(Owner, 1)),
+        ?assertMatch(#{refused := Refused} when map_size(Refused) =:= 0, erx_fs:info(Owner))
+    after
+        erx_dist:refuse(?CLIENT, false),
+        exit(Owner, kill)
+    end.
+
+%% The next Count sends traced from Owner, in order, each within a second; fewer if no
+%% more come.
+traced_sends(_Owner, 0) ->
+    [];
+traced_sends(Owner, Count) ->
+    receive
+        {trace, Owner, call, {erlang, send, [To, Message]}} -> [{To, Message} | traced_sends(Owner, Count - 1)]
+    after 1000 ->
+        []
+    end.

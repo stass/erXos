@@ -82,7 +82,7 @@
 
 -type name() :: binary().
 -type rights() :: erx_abi_enums:files_rights().
--type provider() :: release | {erofs, erx_erofs:fs()} | {grant, pid(), Tree :: name()}
+-type provider() :: release | {erofs, erx_erofs:fs()} | {grant, erx_fs_grants:address(), Tree :: name()}
                   | {facet, Name :: atom()} | {facets, svc}
                   | {own, Name :: atom(), erx_facets:interface(), pid(), Tree :: name()}
                   | ended.
@@ -119,8 +119,8 @@ start_link() ->
 start_link(Prim) ->
     gen_server:start_link({local, ?MODULE}, ?MODULE, Prim, []).
 
-%% Mounts at To the grant {Pid, Tree, Rights}, a local process with the tree it answered
-%% and the rights it was started with, the handle what started it received from
+%% Mounts at To the grant {Owner, GrantNo, Tree, Rights}, a row of a local owner with the
+%% tree it answered and the rights it was made with, the handle what started it received from
 %% erx_fs:start_link/3,4 (erx_fs:start_mounted/4, erx_fs_grants:own/1,2), so the entry's
 %% tree is the one the grant's server names and no option names another
 %% (docs/design-files.md, "The tree beneath an entry"). Options name at most one of ro,
@@ -370,14 +370,14 @@ watched(Table, Monitors) ->
 %% A change checked against the table: a mount's options before its point and a grant's
 %% tree after it, a bind's source before its point.
 -spec checked(term(), table()) -> {ok, checked()} | {error, reason()}.
-checked({mount, To, {Pid, Tree, Granted}, Options}, Table)
-  when is_pid(Pid), node(Pid) =:= node(), is_binary(Tree) ->
+checked({mount, To, {Pid, No, Tree, Granted}, Options}, Table)
+  when is_pid(Pid), node(Pid) =:= node(), is_integer(No), is_binary(Tree) ->
     maybe
         {ok, Asked} ?= asked(Options),
         {ok, Rights} ?= lowered(Asked, Granted),
         {ok, Point} ?= new_point(To, Table),
         ok ?= tree(Tree),
-        {ok, {mount, Point, {grant, Pid, Tree}, Rights}}
+        {ok, {mount, Point, {grant, {Pid, No}, Tree}, Rights}}
     end;
 checked({mount, To, {facet, Name}, Options}, Table) when is_atom(Name) ->
     maybe
@@ -390,14 +390,14 @@ checked({mount, To, {facets, svc}, [rw]}, Table) ->
         {ok, Point} ?= new_point(To, Table),
         {ok, {mount, Point, {facets, svc}, rw}}
     end;
-checked({mount, To, {own, Name, {Pid, Tree, Granted}}, [rw]}, Table)
-  when is_atom(Name), is_pid(Pid), node(Pid) =:= node(), is_binary(Tree) ->
+checked({mount, To, {own, Name, {Pid, No, Tree, Granted}}, [rw]}, Table)
+  when is_atom(Name), is_pid(Pid), node(Pid) =:= node(), is_integer(No), is_binary(Tree) ->
     maybe
         {ok, Rights} ?= lowered(rw, Granted),
         {ok, Point} ?= new_point(To, Table),
         ok ?= tree(Tree),
         {ok, Interface} ?= declared(Name),
-        {ok, {mount, Point, {own, Name, Interface, Pid, Tree}, Rights}}
+        {ok, {mount, Point, {own, Name, Interface, {Pid, No}, Tree}, Rights}}
     end;
 checked({mount, To, {erofs, app}, Options}, Table) ->
     maybe
@@ -531,8 +531,8 @@ ended(Pid, Table) ->
      end || #{provider := Provider} = Entry <- Table].
 
 %% The grant pid an entry's provider holds, a grant's or an own service's, or none.
-grant_pid({grant, Pid, _Tree}) -> Pid;
-grant_pid({own, _Name, _Interface, Pid, _Tree}) -> Pid;
+grant_pid({grant, {Owner, _No}, _Tree}) -> Owner;
+grant_pid({own, _Name, _Interface, {Owner, _No}, _Tree}) -> Owner;
 grant_pid(_Provider) -> none.
 
 %% Mounting an image ---------------------------------------------------------------

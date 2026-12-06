@@ -32,6 +32,7 @@
 -export([boot/0, limits/0, supervised/0, data_format/0, names_dropped/0, export/3, exports/1,
          owner/1, aliases/0, exports_refused/0, atoms_refused/0]).
 -export([exit_action/3]).
+-export([send_notify/2]).
 
 -include_lib("kernel/include/net_address.hrl").
 -include_lib("kernel/include/dist.hrl").
@@ -333,3 +334,13 @@ host(Node) ->
         [_Name, Host] -> Host;
         _ -> none
     end.
+
+%% A send to Dest that never suspends the sender: ok, or nosuspend when Dest's connection
+%% is busy, after which the sender receives {erx_lane_ready, Node} once, Node being
+%% Dest's, when the queue stops being busy or the connection ends, and may send again:
+%% erlang:send/3's `notify` option, edit 67 of docs/design-runtime.md ("Connections in
+%% ERTS"). That option is ERTS's own and joins nosuspend here once ERTS has it; with
+%% nosuspend alone a refused sender waits for a notice nothing sends.
+-spec send_notify(pid() | reference(), term()) -> ok | nosuspend.
+send_notify(Dest, Message) ->
+    erlang:send(Dest, Message, [nosuspend]).

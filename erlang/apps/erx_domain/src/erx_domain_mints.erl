@@ -900,8 +900,8 @@ is_owned(Pid, {Id, Node}, #{owner := Owner}) ->
 
 %% The facet a mint's reply for the grant Key installs, or refused (docs/design-system.md,
 %% "the mint's reply"). The reply is untrusted. For a service of an interface
-%% abi/services declares served_as tree it is {ok, Pid, Tree}, Tree a plain name (the 9P
-%% grammar's is_name/1) and installed as {Pid, Tree, Rights} with the rights of the grant's
+%% abi/services declares served_as tree it is {ok, {Pid, GrantNo}, Tree}, Tree a plain name
+%% (the 9P grammar's is_name/1) and installed as {{Pid, GrantNo}, Tree, Rights} with the rights of the grant's
 %% limits (grant_limits/2), which the manifest states and no reply sets; for any other
 %% service it is {ok, Pid}, installed as the pid. Either way Pid is owned by the ready
 %% server ServerId, and any other reply is refused.
@@ -911,10 +911,10 @@ admitted(Reply, ServerId, Key, State) ->
         false -> admitted_message(Reply, ServerId, State)
     end.
 
-admitted_tree({ok, Pid, Tree}, ServerId, Key, State) when is_pid(Pid) ->
+admitted_tree({ok, {Pid, No} = Grant, Tree}, ServerId, Key, State) when is_pid(Pid), is_integer(No), No > 0 ->
     %% erx-seed: domain-mints-tree-name
     case is_owned_by(Pid, ServerId, State) andalso erx_9p_grammar:is_name(Tree) of
-        true -> {ok, erx_fs_grants:facet(Pid, Tree, grant_limits(Key, State))};
+        true -> {ok, erx_fs_grants:facet(Grant, Tree, grant_limits(Key, State))};
         false -> refused
     end;
 admitted_tree(_Reply, _ServerId, _Key, _State) ->

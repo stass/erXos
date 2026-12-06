@@ -22,29 +22,29 @@ tree's preparer, a process of the mint's own domain that the tree's design names
 Args}`, the arguments the module serves the tree from, or `none`, the tree having nothing
 to serve on this boot, which the mint logs once. A bare message comes only from the
 mint's own domain, since every message from another domain arrives in its envelope. The
-mint hands the outcome to every grant it has started, which its supervisor of grants
-lists, and to each later grant as it starts it, so every grant comes by its root the
-same way, before or after the outcome; a second outcome is the preparer's defect and ends
+mint hands the outcome to the tree's owner, which roots every grant it holds and each
+later one as it adds it, so every grant comes by its root the same way, before or after
+the outcome; a second outcome is the preparer's defect and ends
 the mint. start_link/4 is the same mint whose preparer is one step, `Mount`, run in a
 process linked to the mint, so a `Mount` that fails ends the mint and every grant. That
 process stays, linked to the mint, after it has sent the outcome, so a process `Mount`
 starts linked to it, as the `login_keys` tree's holder, lives and ends with the mint.
 
-For each mint request in the system domain's envelope (mint_request/3) it starts one
-erx_fs grant of the service's tree, whose root is pending until the outcome, with the
+For each mint request in the system domain's envelope (mint_request/3) it adds one
+grant of the service's tree to the tree's owner, a row whose root is pending until the outcome, with the
 facet row's rights and rooted where its tree says (erx_fs_grants), whose client is the
 grantee's domain id, so the grant takes frames only in that domain's envelope and with
-that domain's names (erx_fs_grant, S9). The grant exports itself to the grantee, with
-`send` alone, before its start returns, so no answer names a grant the grantee cannot
+that domain's names (erx_fs_grant, S9). The owner exports itself to the grantee, with
+`send` alone, before the grant is answered, so no answer names a grant the grantee cannot
 reach; a refused export is the mint's answer, and no grant is left. A grant for another domain than the system
 domain ends with this domain's connection to the grantee (erx_connections:connection/1):
 a grantee's restart is a new domain id and a new connection, so a frame of the old
 incarnation reaches no grant that would take it. A grant for the system domain lives as
 long as this domain, whose link to the system domain is its own.
 
-The grants run under erx_fs_grants, a supervisor of temporary children that the mint
-starts linked to itself, so the end of a grant ends nothing else, while the mint's end,
-and so the tree's, ends every grant. erx_fs_grants applies the facet row's limits, rights
+The owner runs under erx_fs_grants, a supervisor the mint starts linked to itself, so
+the end of a grant ends nothing else, while the owner's end, the mint's or the tree's,
+ends every grant. erx_fs_grants applies the facet row's limits, rights
 and tree.
 """.
 
@@ -121,7 +121,7 @@ mint(System, Service, Grants, Outcome) ->
         ?OUTCOME(_) ->
             exit({second_outcome, Service});
         Message ->
-            ok = mint_one(mint_request(System, Service, Message), System, Grants, Outcome),
+            ok = mint_one(mint_request(System, Service, Message), System, Grants),
             mint(System, Service, Grants, Outcome)
     end.
 
@@ -130,14 +130,11 @@ log_outcome(Service, none) ->
 log_outcome(_Service, {ok, _}) ->
     ok.
 
-mint_one({grant, Tag, Grantee, Principal, Limits}, System, Grants, Outcome) ->
+mint_one({grant, Tag, Grantee, Principal, Limits}, System, Grants) ->
     Answer = grant(Grants, System, Grantee, Principal, Limits, erx_dist),
     _ = erx_facet:minted(Tag, Answer),
-    case Answer of
-        {ok, Grant, _} when Outcome =/= pending -> erx_fs:outcome(Grant, Outcome);
-        _ -> ok
-    end;
-mint_one(unknown, _System, _Grants, _Outcome) ->
+    ok;
+mint_one(unknown, _System, _Grants) ->
     ok.
 
 -doc """
@@ -165,7 +162,7 @@ through Exports (erx_dist, or a host test's stand-in) before this returns; or th
 refusal, which leaves no grant.
 """.
 -spec grant(pid(), pos_integer(), pos_integer(), binary(), map(), module()) ->
-          {ok, pid(), binary()} | {error, term()}.
+          {ok, erx_fs_grants:address(), binary()} | {error, term()}.
 grant(Grants, System, Grantee, Principal, Limits, Exports) ->
     case connection_to(System, Grantee) of
         {ok, Connection} ->

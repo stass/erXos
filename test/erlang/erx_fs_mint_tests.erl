@@ -5,13 +5,13 @@
 -moduledoc """
 EUnit for erx_fs_mint, the mint of a configured domain's files service, on stock's
 emulator: which messages it takes as mint requests, the erx_fs options a facet row's
-limits give a grant, and the grants it starts, each a real erx_fs grant of a test tree
-(erx_fs_test_tree) under the mint's grants supervisor. This module stands in for the
+limits give a grant, and the grants it makes, each a row of the one erx_fs owner of a
+test tree (erx_fs_test_tree) under the mint's grants supervisor. This module stands in for the
 export table (export/3), as test/erlang/erx_net_grant_tests.erl does for the network
 mint, and a port stands in for this domain's connection to the grantee, which
 erx_connections' stand-in answers. A grant's
 answers go to aliases of another domain's node, which stock cannot reach, so the tests
-read them from a trace of the grant's calls of erlang:send/2.
+read them from a trace of the owner's calls of erlang:send/2.
 """.
 
 -include_lib("eunit/include/eunit.hrl").
@@ -73,7 +73,7 @@ refused_limits_start_no_grant_test() ->
     with_grants(fun(Grants) ->
         ?assertEqual({error, einval}, grant(Grants, #{max_request => 1}, connection())),
         receive {exported, _, _, _, _} -> error(exported) after 0 -> ok end,
-        ?assertEqual([], grants(Grants))
+        ?assertEqual(0, rows(Grants))
     end).
 
 %% A row's tree that its tree's module roots no grant at, as a test tree with no subtree argument,
@@ -82,7 +82,7 @@ unrooted_tree_starts_no_grant_test() ->
     with_grants(fun(Grants) ->
         ?assertEqual({error, einval}, grant(Grants, #{rights => rx, tree => installed}, connection())),
         receive {exported, _, _, _, _} -> error(exported) after 0 -> ok end,
-        ?assertEqual([], grants(Grants))
+        ?assertEqual(0, rows(Grants))
     end).
 
 %% A row's tree roots the grant where the tree's module answers for that tree and that
@@ -93,7 +93,8 @@ unrooted_tree_starts_no_grant_test() ->
 a_rooted_grant_starts_from_its_tree_s_arguments_test() ->
     with_grants([{subtree, installed}, {observer, self()}], fun(Grants) ->
         {ok, Grant, <<"installed">>} = grant(Grants, #{rights => rx, tree => installed}, connection()),
-        receive {exported, Grant, _, _, _} -> ok after 0 -> error(not_exported) end,
+        Owner = element(1, Grant),
+        receive {exported, Owner, _, _, _} -> ok after 0 -> error(not_exported) end,
         receive
             {tree_subtree, installed, Grantee} ->
                 ?assertEqual(#{client => ?GRANTEE, principal => ?PRINCIPAL}, Grantee)
@@ -103,40 +104,38 @@ a_rooted_grant_starts_from_its_tree_s_arguments_test() ->
         Alias = domain_ref(?GRANTEE),
         trace_sends(Grant),
         Attach = fun(Fid, Aname) ->
-                     {erx_origin, ?GRANTEE,
-                      {erx_9p, Alias, domain_pid(?GRANTEE), {attach, Fid, 16#ffffffff, <<"u">>, Aname, 0}}}
+                     {erx_9p, Alias, domain_pid(?GRANTEE), {attach, Fid, 16#ffffffff, <<"u">>, Aname, 0}}
                  end,
-        Grant ! Attach(1, <<"test">>),
+        to(Grant, ?GRANTEE, Attach(1, <<"test">>)),
         ?assertMatch({Alias, {erx_9p, Alias, {error, _}}}, first_send(Grant)),
-        Grant ! Attach(2, <<"installed">>),
+        to(Grant, ?GRANTEE, Attach(2, <<"installed">>)),
         ?assertMatch({Alias, {erx_9p, Alias, {ok, _}}}, first_send(Grant))
     end).
 
 %% Minted grants -------------------------------------------------------------
 
-%% The grant is exported to its grantee, with send alone, while it runs and before its
-%% start returns, so no answer names a grant the grantee cannot reach.
+%% The owner is exported to the grantee, with send alone, before the grant's row is
+%% answered, so no answer names a grant the grantee cannot reach.
 the_export_comes_before_the_start_returns_test() ->
     with_grants(fun(Grants) ->
-        {ok, Grant, _Tree} = grant(Grants, #{}, connection()),
+        {ok, {Owner, _No}, _Tree} = grant(Grants, #{}, connection()),
         receive
             {exported, Exported, Rights, Peer, Alive} ->
-                ?assertEqual({Grant, [send], ?GRANTEE, true}, {Exported, Rights, Peer, Alive})
+                ?assertEqual({Owner, [send], ?GRANTEE, true}, {Exported, Rights, Peer, Alive})
         after 0 ->
             error(answered_before_export)
         end,
-        ?assertEqual([Grant], grants(Grants))
+        ?assertEqual(1, rows(Grants))
     end).
 
-%% A refused export is the answer, and no grant is left.
+%% A refused export is the answer, and no row is left; the owner serves on.
 a_refused_export_leaves_no_grant_test() ->
     with_grants(fun(Grants) ->
         persistent_term:put({?MODULE, export}, {error, noconnection}),
         ?assertEqual({error, noconnection}, grant(Grants, #{}, connection())),
-        Grant = receive {exported, G, _, _, true} -> G after 0 -> error(not_exported) end,
-        Ref = monitor(process, Grant),
-        receive {'DOWN', Ref, process, Grant, _} -> ok after ?WAIT -> error(grant_left) end,
-        ?assertEqual([], grants(Grants))
+        Owner = receive {exported, O, _, _, true} -> O after 0 -> error(not_exported) end,
+        ?assertEqual(0, rows(Grants)),
+        ?assert(is_process_alive(Owner))
     end).
 
 %% The grantee's frames, in its own envelope and with its own names, are served, within
@@ -147,9 +146,9 @@ an_enveloped_exchange_is_served_test() ->
         Alias = domain_ref(?GRANTEE),
         Frame = {erx_9p, Alias, domain_pid(?GRANTEE), {version, 65560, ?VERSION}},
         trace_sends(Grant),
-        Grant ! {erx_origin, ?THIRD, Frame},
-        Grant ! Frame,
-        Grant ! {erx_origin, ?GRANTEE, Frame},
+        to(Grant, ?THIRD, Frame),
+        to(Grant, own, Frame),
+        to(Grant, ?GRANTEE, Frame),
         ?assertEqual({Alias, {erx_9p, Alias, {ok, 8192, ?VERSION}}}, first_send(Grant))
     end).
 
@@ -170,29 +169,32 @@ a_grant_serves_its_row_s_rights_test_() ->
      {"rx create", fun() -> Refused(rx, Create) end},
      {"rw does not refuse", fun() -> ?assertEqual({error, ebadf}, granted_exchange(#{}, Create)) end}].
 
-%% A grant ends with its connection, and the grants supervisor and the mint, here the
-%% test, outlive it. The grantee's next incarnation is a new domain id over a new
-%% connection: its grant takes no frame of the old one, in either domain's envelope.
+%% A grant's row ends with its connection, and the owner, the grants supervisor and the
+%% mint, here the test, outlive it. The grantee's next incarnation is a new domain id
+%% over a new connection with a new grant number: the old number answers eacces, the
+%% new one answers the old domain eacces, and the new grant drops a frame with the old
+%% domain's names.
 the_grant_ends_with_its_connection_test() ->
     with_grants(fun(Grants) ->
         Old = connection(),
-        {ok, Grant, _Tree} = grant(Grants, #{}, Old),
-        Ref = monitor(process, Grant),
+        {ok, {Owner, _} = Grant, _Tree} = grant(Grants, #{}, Old),
         true = port_close(Old),
-        receive {'DOWN', Ref, process, Grant, Reason} -> ?assertEqual({shutdown, connection_ended}, Reason)
-        after ?WAIT -> error(grant_outlived_connection)
-        end,
-        ?assert(is_process_alive(Grants)),
-        dropped(Grants, Grant, ?WAIT),
+        ok = rows_left(Grants, 0, ?WAIT),
+        ?assert(is_process_alive(Owner)),
         Next = ?GRANTEE + 1,
         ok = erx_connections:set(Next, connection()),
-        {ok, NewGrant, _NewTree} = erx_fs_mint:grant(Grants, ?SYSTEM, Next, ?PRINCIPAL, #{}, ?MODULE),
-        Stale = {erx_9p, domain_ref(?GRANTEE), domain_pid(?GRANTEE), {version, 8192, ?VERSION}},
+        {ok, {Owner, _} = NewGrant, _NewTree} = erx_fs_mint:grant(Grants, ?SYSTEM, Next, ?PRINCIPAL, #{}, ?MODULE),
+        ?assertNotEqual(Grant, NewGrant),
+        OldAlias = domain_ref(?GRANTEE),
+        Stale = {erx_9p, OldAlias, domain_pid(?GRANTEE), {version, 8192, ?VERSION}},
         trace_sends(NewGrant),
-        NewGrant ! {erx_origin, ?GRANTEE, Stale},
-        NewGrant ! {erx_origin, Next, Stale},
+        to(Grant, ?GRANTEE, Stale),
+        ?assertEqual({OldAlias, {erx_9p, OldAlias, {error, eacces}}}, first_send(NewGrant)),
+        to(NewGrant, ?GRANTEE, Stale),
+        ?assertEqual({OldAlias, {erx_9p, OldAlias, {error, eacces}}}, first_send(NewGrant)),
+        to(NewGrant, Next, Stale),
         Alias = domain_ref(Next),
-        NewGrant ! {erx_origin, Next, {erx_9p, Alias, domain_pid(Next), {version, 8192, ?VERSION}}},
+        to(NewGrant, Next, {erx_9p, Alias, domain_pid(Next), {version, 8192, ?VERSION}}),
         ?assertEqual({Alias, {erx_9p, Alias, {ok, 8192, ?VERSION}}}, first_send(NewGrant))
     end).
 
@@ -200,10 +202,10 @@ the_grant_ends_with_its_connection_test() ->
 %% domain; another grantee with no connection to this domain gets no grant.
 only_the_system_domains_grant_has_no_connection_test() ->
     with_grants(fun(Grants) ->
-        {ok, Grant, _Tree} = erx_fs_mint:grant(Grants, ?SYSTEM, ?SYSTEM, ?PRINCIPAL, #{}, ?MODULE),
-        ?assertEqual([Grant], grants(Grants)),
+        {ok, _Grant, _Tree} = erx_fs_mint:grant(Grants, ?SYSTEM, ?SYSTEM, ?PRINCIPAL, #{}, ?MODULE),
+        ?assertEqual(1, rows(Grants)),
         ?assertEqual({error, noconnection}, erx_fs_mint:grant(Grants, ?SYSTEM, ?THIRD, ?PRINCIPAL, #{}, ?MODULE)),
-        ?assertEqual([Grant], grants(Grants))
+        ?assertEqual(1, rows(Grants))
     end).
 
 %% Fixtures ------------------------------------------------------------------
@@ -238,21 +240,30 @@ granted_exchange(Limits, Request) ->
         {ok, Grant, _Tree} = grant(Grants, Limits, connection()),
         Alias = domain_ref(?GRANTEE),
         trace_sends(Grant),
-        Grant ! {erx_origin, ?GRANTEE, {erx_9p, Alias, domain_pid(?GRANTEE), Request}},
+        to(Grant, ?GRANTEE, {erx_9p, Alias, domain_pid(?GRANTEE), Request}),
         {Alias, {erx_9p, Alias, Reply}} = first_send(Grant),
         Reply
     end).
 
-grants(Grants) ->
-    [Pid || {_, Pid, _, _} <- supervisor:which_children(Grants)].
+%% The rows of the one owner under Grants.
+rows(Grants) ->
+    [Owner] = [Pid || {_, Pid, _, _} <- supervisor:which_children(Grants)],
+    maps:get(rows, erx_fs:info(Owner)).
 
-%% The supervisor's 'EXIT' may reach it after the 'DOWN' reaches the test.
-dropped(Grants, Grant, Wait) ->
-    case lists:member(Grant, grants(Grants)) of
-        false -> ok;
-        true when Wait > 0 -> timer:sleep(10), dropped(Grants, Grant, Wait - 10);
-        true -> error(grant_kept)
+%% Waits up to Wait ms for the owner under Grants to hold Count rows: its client's end
+%% reaches it as a 'DOWN' of its own.
+rows_left(Grants, Count, Wait) ->
+    case rows(Grants) of
+        Count -> ok;
+        _ when Wait > 0 -> timer:sleep(10), rows_left(Grants, Count, Wait - 10);
+        Rows -> error({rows, Rows})
     end.
+
+%% A frame for the grant at {Owner, No}, in domain D's envelope, or bare for own.
+to({Owner, No}, own, Frame) ->
+    Owner ! {No, Frame};
+to({Owner, No}, D, Frame) ->
+    Owner ! {erx_origin, D, {No, Frame}}.
 
 %% A stand-in of the domain's connection to the grantee: a port, whose end is the
 %% connection's end.
@@ -266,19 +277,20 @@ export(Name, Rights, Peer) ->
     persistent_term:get({?MODULE, test}) ! {exported, Name, Rights, Peer, is_process_alive(Name)},
     persistent_term:get({?MODULE, export}).
 
-%% Traces Grant's sends to the test, before the test sends it any frame. Stock drops a
-%% send to another node's name without a send event, as no node is connected, so the
-%% trace is of the grant's calls of erlang:send/2, through which it answers.
-trace_sends(Grant) ->
+%% Traces the sends of the grant's owner to the test, before the test sends it any frame.
+%% Stock drops a send to another node's name without a send event, as no node is
+%% connected, so the trace is of the owner's calls of erlang:send/2, through which
+%% erx_dist's stand-in answers.
+trace_sends({Owner, _No}) ->
     _ = erlang:trace_pattern({erlang, send, 2}, true, []),
-    1 = erlang:trace(Grant, true, [call]).
+    1 = erlang:trace(Owner, true, [call]).
 
 %% The first answer Grant sent since trace_sends/1, with its destination. The grant
 %% handles the test's frames in order, so an answer to a frame it should have dropped
 %% would come first.
-first_send(Grant) ->
+first_send({Owner, _No}) ->
     receive
-        {trace, Grant, call, {erlang, send, [To, {erx_9p, _, _} = Message]}} -> {To, Message}
+        {trace, Owner, call, {erlang, send, [To, {erx_9p, _, _} = Message]}} -> {To, Message}
     after ?WAIT ->
         error(no_answer)
     end.
@@ -332,13 +344,13 @@ system_send(Grant, Owner, N, Request) ->
     System = erx_kernel_records:system_domain(),
     Alias = binary_to_term(<<131, 90, 3:16, 119, 9, "d@erxos11", System:32, N:32, 2:32, 3:32>>),
     Pid = binary_to_term(<<131, 88, 119, 9, "d@erxos11", Owner:32, 0:32, System:32>>),
-    Grant ! {erx_origin, System, {erx_9p, Alias, Pid, Request}},
+    to(Grant, System, {erx_9p, Alias, Pid, Request}),
     Alias.
 
 %% Grant's answer to Alias since trace_sends/1, within Wait ms, or none.
-answer_to(Grant, Alias, Wait) ->
+answer_to({Owner, _No}, Alias, Wait) ->
     receive
-        {trace, Grant, call, {erlang, send, [Alias, {erx_9p, Alias, Reply}]}} -> Reply
+        {trace, Owner, call, {erlang, send, [Alias, {erx_9p, Alias, Reply}]}} -> Reply
     after Wait ->
         none
     end.
@@ -369,8 +381,8 @@ answered_before_outcome(Mount, Outcome) ->
     end).
 
 %% Over every order of two mint requests, the first grant's end and the outcome, the
-%% mint sends the outcome once to each grant that is live when it comes or starts after
-%% it, and none to a grant that ended before it.
+%% mint sends the outcome once, to the tree's one owner, which holds every grant, and a
+%% grant minted after it serves at once.
 every_order_hands_each_live_grant_the_outcome_once_test() ->
     Events = [{mint, 1}, {mint, 2}, {'end', 1}, outcome],
     Orders = [Order || Order <- permutations(Events),
@@ -384,20 +396,20 @@ outcome_order(Order) ->
         [Grants] = [Pid || Pid <- element(2, process_info(Mint, links)), Pid =/= self()],
         Minted = lists:foldl(fun(Event, Acc) -> order_event(Event, Mint, Grants, Acc) end, #{}, Order),
         %% A last request, answered only after the mint took every message before it.
-        {ok, _, _} = mint(Mint, 99),
+        {ok, {Owner, _} = Last, _} = mint(Mint, 99),
         Sent = [To || {trace, M, send, {erx_fs_outcome, {ok, []}}, To} <- flush_trace(), M =:= Mint],
-        Expected = #{1 => case index({'end', 1}, Order) < index(outcome, Order) of true -> 0; false -> 1 end, 2 => 1},
-        ?assertEqual({Order, Expected},
-                     {Order, maps:map(fun(_, Grant) -> length([To || To <- Sent, To =:= Grant]) end, Minted)})
+        ?assertEqual({Order, [Owner]}, {Order, Sent}),
+        ?assertEqual([Owner, Owner], [O || {O, _No} <- maps:values(Minted)]),
+        trace_sends(Last),
+        ?assertEqual({ok, 8192, ?VERSION}, answer_to(Last, system_send(Last, 1, {version, 8192, ?VERSION}), ?WAIT))
     end).
 
 order_event({mint, Tag}, Mint, _Grants, Minted) ->
     {ok, Grant, _} = mint(Mint, Tag),
     Minted#{Tag => Grant};
-order_event({'end', Tag}, _Mint, Grants, Minted) ->
-    Grant = maps:get(Tag, Minted),
-    exit(Grant, kill),
-    dropped(Grants, Grant, ?WAIT),
+order_event({'end', Tag}, _Mint, _Grants, Minted) ->
+    {Owner, No} = maps:get(Tag, Minted),
+    ok = erx_fs:revoke(Owner, No),
     Minted;
 order_event(outcome, Mint, _Grants, Minted) ->
     ok = erx_fs_mint:outcome(Mint, {ok, []}),
@@ -422,31 +434,27 @@ permutations(List) -> [[Head | Tail] || Head <- List, Tail <- permutations(List 
 index(Event, Order) ->
     length(lists:takewhile(fun(Other) -> Other =/= Event end, Order)).
 
-%% At none every grant ends, the mint stays up and answers a later request with a grant
-%% that ends at once; a second outcome ends the mint.
+%% At none the tree's owner ends, and every grant with it; the mint stays up and refuses
+%% a later request, as there is no tree to grant; a second outcome ends the mint.
 none_ends_every_grant_and_not_the_mint_test() ->
     with_mint(none, fun(Mint) ->
-        {ok, First, _} = mint(Mint, 1),
-        FirstDown = monitor(process, First),
+        {ok, {Owner, _}, _} = mint(Mint, 1),
+        OwnerDown = monitor(process, Owner),
         ok = erx_fs_mint:outcome(Mint, none),
-        ?assertEqual({shutdown, no_tree}, receive {'DOWN', FirstDown, _, _, Why} -> Why after ?WAIT -> running end),
+        ?assertEqual({shutdown, no_tree}, receive {'DOWN', OwnerDown, _, _, Why} -> Why after ?WAIT -> running end),
         ?assert(is_process_alive(Mint)),
-        {ok, Later, _} = mint(Mint, 2),
-        LaterDown = monitor(process, Later),
-        %% It may have ended before the test's monitor.
-        ?assertMatch(Ended when Ended =:= noproc; Ended =:= {shutdown, no_tree},
-                     receive {'DOWN', LaterDown, _, _, Why2} -> Why2 after ?WAIT -> running end),
+        ?assertEqual(refused, mint(Mint, 2)),
         ok = erx_fs_mint:outcome(Mint, none),
         ?assertEqual({second_outcome, ?SERVICE}, receive {'EXIT', Mint, Why3} -> Why3 after ?WAIT -> running end)
     end).
 
-%% A Mount that crashes ends the mint and every grant.
+%% A Mount that crashes ends the mint and the tree's owner, and every grant with it.
 a_crashing_mount_ends_the_mint_and_its_grants_test() ->
     Test = self(),
     Mount = fun() -> Test ! {mounting, self()}, receive go -> exit(boom) end end,
     with_mint(Mount, fun(Mint) ->
-        {ok, Grant, _} = mint(Mint, 1),
-        Down = monitor(process, Grant),
+        {ok, {Owner, _}, _} = mint(Mint, 1),
+        Down = monitor(process, Owner),
         preparer() ! go,
         ?assertEqual(boom, receive {'EXIT', Mint, Why} -> Why after ?WAIT -> running end),
         ?assertEqual(ended, receive {'DOWN', Down, _, _, _} -> ended after ?WAIT -> running end)

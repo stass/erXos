@@ -10,7 +10,7 @@
 
 -module(erx_dist).
 
--export([owner/1, export/3]).
+-export([owner/1, export/3, send_notify/2, refuse/2]).
 
 -spec export(pid(), [send], pos_integer()) -> ok.
 export(_Pid, _Rights, _Peer) ->
@@ -25,3 +25,29 @@ owner(Ref) when is_reference(Ref) ->
     %% NEWER_REFERENCE_EXT, likewise.
     <<131, 90, _Count:16, 119, Length, _Node:Length/binary, Creation:32, _Ids/binary>> = term_to_binary(Ref),
     Creation.
+
+%% erx_dist:send_notify/2 over a stand-in connection: a domain refuse/2 set refusing
+%% refuses every send to its names, and once refuse/2 sets it taking sends again each
+%% sender it refused receives {erx_lane_ready, Node} once, Node being the refused
+%% name's, as ERTS's notify sends it.
+-spec send_notify(pid() | reference(), term()) -> ok | nosuspend.
+send_notify(Dest, Message) ->
+    Domain = owner(Dest),
+    case persistent_term:get({?MODULE, refusing, Domain}, false) of
+        false ->
+            erlang:send(Dest, Message),
+            ok;
+        true ->
+            Waiting = persistent_term:get({?MODULE, waiting, Domain}, []),
+            persistent_term:put({?MODULE, waiting, Domain}, lists:usort([{self(), node(Dest)} | Waiting])),
+            nosuspend
+    end.
+
+-spec refuse(non_neg_integer(), boolean()) -> ok.
+refuse(Domain, true) ->
+    persistent_term:put({?MODULE, refusing, Domain}, true);
+refuse(Domain, false) ->
+    persistent_term:put({?MODULE, refusing, Domain}, false),
+    Waiting = persistent_term:get({?MODULE, waiting, Domain}, []),
+    _ = persistent_term:erase({?MODULE, waiting, Domain}),
+    lists:foreach(fun({Sender, Node}) -> Sender ! {erx_lane_ready, Node} end, Waiting).

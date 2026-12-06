@@ -76,7 +76,7 @@ loop(Link, Draw, Bridge) ->
             loop(Link, Draw, step({reply, Alias, Reply}, Link, Bridge));
         {'DOWN', _Ref, process, Link, _Reason} ->
             exit(normal);
-        {'DOWN', _Ref, process, Grant, _Reason} ->
+        {{grant_down, Grant}, _Ref, process, _Owner, _Reason} ->
             loop(Link, Draw, step({grant_down, Grant}, Link, Bridge));
         _Other ->
             loop(Link, Draw, Bridge)
@@ -89,14 +89,16 @@ step(Event, Link, Bridge) ->
 
 act({host, Bytes}, Link) ->
     Link ! {files_out, self(), Bytes};
-act({grant, Grant, Alias, Request}, _Link) ->
-    Grant ! {erx_9p, Alias, self(), Request};
-act({monitor, Grant}, _Link) ->
-    _ = erlang:monitor(process, Grant);
-act({clunk, Grant, Fid}, _Link) ->
+act({grant, {Owner, No}, Alias, Request}, _Link) ->
+    Owner ! {No, {erx_9p, Alias, self(), Request}};
+%% A grant is a row of its tree's owner, {Owner, No}: its owner's end is the grant's, which
+%% the monitor's tag names, since one owner serves many grants.
+act({monitor, {Owner, _No} = Grant}, _Link) ->
+    _ = erlang:monitor(process, Owner, [{tag, {grant_down, Grant}}]);
+act({clunk, {Owner, No}, Fid}, _Link) ->
     %% Nobody awaits this answer: it reaches a bridge that never knew
     %% the alias, which counts it as stray.
-    Grant ! {erx_9p, new_alias(), self(), {clunk, Fid}};
+    Owner ! {No, {erx_9p, new_alias(), self(), {clunk, Fid}}};
 act({unalias, Alias}, _Link) ->
     _ = erlang:unalias(Alias).
 

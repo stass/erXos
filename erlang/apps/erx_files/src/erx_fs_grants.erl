@@ -4,18 +4,19 @@
 -module(erx_fs_grants).
 -moduledoc """
 The grants of one file tree that a files service hands to other domains: a
-supervisor of temporary erx_fs grants of the tree a callback module serves, each
-with its facet row's rights and bound to one client domain (erx_fs:start_link/4).
-A files service of a configured domain asks it through its mint (erx_fs_mint), whose
-supervisor, start_pending/2, starts each grant with its root pending
-(erx_fs:start_pending/4) and hands every grant it lists the tree's outcome (outcome/2;
-docs/design-startup.md, "The pending root"); one the system
-domain serves names it with erx_facet:serve/2, and the domain service asks it for
-each grantee's grant in the grantee's ready answer (docs/design-system.md,
-"Facets of the system domain's services").
+supervisor of the tree's owner, the one erx_fs process that serves every grant of
+the tree as a row of its state (erx_fs:start_owner/3, erx_fs:grant/3;
+docs/design-file-requests.md, "Trees"). A files service of a configured domain asks
+it through its mint (erx_fs_mint), whose supervisor, start_pending/2, starts the
+owner with its tree pending and hands it the tree's outcome (outcome/2;
+docs/design-startup.md, "The pending root"); one the system domain serves names it
+with erx_facet:serve/2, and the domain service asks it for each grantee's grant in
+the grantee's ready answer (docs/design-system.md, "Facets of the system domain's
+services"). A tree that serves each client its own part starts one owner for each
+grant instead (start_link/1, grant/4).
 
-The grants are temporary children, so the end of a grant, by its client's end or
-by its heap bound, ends nothing else, while the supervisor's end ends every grant.
+The end of a grant, by its client's end, ends nothing else, while the owner's end
+ends every grant of its tree.
 
 Of a facet row's limits and parameters a grant applies five (grant_options/1):
 
@@ -29,7 +30,7 @@ Of a facet row's limits and parameters a grant applies five (grant_options/1):
   with `{error, einval}`, so a grant is rooted where its row says or not started;
   a row that states none roots the grant at the tree's root. A pending grant has
   its tree's arguments only at the outcome, so there a refused subtree ends the
-  grant, with the one line of a refused root (erx_fs:start_pending/4);
+  grant, with the one line of a refused root (erx_fs:grant/3);
 * `in_flight`, the most requests it holds at once, at most erx_fs_grant's 64;
 * `max_request`, the largest message size it agrees to at version (advertised,
   not checked against each frame), at most 9P's 65,560; a row below 9P's least,
@@ -45,7 +46,7 @@ Of a facet row's limits and parameters a grant applies five (grant_options/1):
 -export([start_link/1, start_link/2, start_pending/2, outcome/2, grant/3, grant/4, own/1, own/2,
          grant_options/1, facet/3, ruled/3]).
 %% The supervisor's callback and its children's starts.
--export([init/1, start_grant/3, start_pending_grant/3]).
+-export([init/1, start_lone/3]).
 
 -include("generated/erx_abi.hrl").
 
@@ -62,53 +63,53 @@ Of a facet row's limits and parameters a grant applies five (grant_options/1):
 %% A tree's subtree rules (erx_storage_data): for a facet row's `tree`, the path a
 %% grant for the grantee roots at, or einval.
 -type rules() :: #{atom() => fun((grantee()) -> {ok, binary()} | {error, einval})}.
--export_type([grantee/0, rules/0]).
+%% Where a client reaches its grant: the owner's pid and the grant's number.
+-type address() :: {pid(), pos_integer()}.
+-export_type([grantee/0, rules/0, address/0]).
 
 -doc """
-Starts the supervisor of the grants of the tree Module serves from Args, linked to
-the caller.
+Starts the supervisor of the owner of the tree Module serves from Args, linked to
+the caller; its grants are rows of that one owner.
 """.
 -spec start_link(module(), term()) -> {ok, pid()}.
 start_link(Module, Args) when is_atom(Module) ->
-    supervisor:start_link(?MODULE, {Module, Args}).
+    supervisor:start_link(?MODULE, {Module, {ok, Args}}).
 
 -doc """
-Starts the supervisor of the grants of the tree Module serves, linked to the
-caller, where each grant names the Args its tree starts from (grant/4): a
-tree that serves each client its own part, as erx_winfs serves each client
-its own directory.
+Starts the supervisor of the owners of the tree Module serves, linked to the
+caller, where each grant names the Args its tree starts from (grant/4) and is an
+owner of its own: a tree that serves each client its own part, as erx_winfs serves
+each client its own directory.
 """.
 -spec start_link(module()) -> {ok, pid()}.
 start_link(Module) when is_atom(Module) ->
     supervisor:start_link(?MODULE, Module).
 
 -doc """
-Starts the supervisor of the grants of a files mint's tree, named Tree and
-served by Module, linked to the caller, the mint: each grant starts with its
-root pending (erx_fs:start_pending/4) and comes by it through outcome/2.
+Starts the supervisor of the owner of a files mint's tree, named Tree and served by
+Module, linked to the caller, the mint: each grant is a row whose root is pending
+until outcome/2 brings the tree's outcome (erx_fs:start_owner/3).
 """.
 -spec start_pending(module(), binary()) -> {ok, pid()}.
 start_pending(Module, Tree) when is_atom(Module), is_binary(Tree) ->
-    supervisor:start_link(?MODULE, {pending, Module, Tree}).
+    supervisor:start_link(?MODULE, {Module, {pending, Tree}}).
 
--doc """
-Hands every grant under Grants, a supervisor start_pending/2 started, the tree's
-Outcome (erx_fs:outcome/2): the grants it has started and not yet ended, which it
-lists.
-""".
+-doc "Hands the owner under Grants, a supervisor start_pending/2 started, the tree's Outcome.".
 -spec outcome(pid(), {ok, term()} | none) -> ok.
 outcome(Grants, Outcome) ->
-    lists:foreach(fun(Grant) -> erx_fs:outcome(Grant, Outcome) end,
-                  [Pid || {_, Pid, _, _} <- supervisor:which_children(Grants), is_pid(Pid)]).
+    case owner(Grants) of
+        {ok, Owner} -> erx_fs:outcome(Owner, Outcome);
+        {error, noproc} -> ok
+    end.
 
 -doc """
 One grant under Grants, a supervisor start_link/1 started, of the tree Args
-name, bound as grant/3 binds one, or with `client` `own` for a client of the
-server's own domain.
+name, an owner of its own, bound as grant/3 binds one, or with `client` `own` for a
+client of the server's own domain.
 """.
 -spec grant(pid(), term(), map(), #{client := pos_integer() | own,
                                     ends_with := port() | pid() | none,
-                                    exports := module()}) -> {ok, pid(), binary()} | {error, term()}.
+                                    exports := module()}) -> {ok, address(), binary()} | {error, term()}.
 grant(Grants, Args, Limits, #{client := _, ends_with := _, exports := _} = Binding) ->
     case grant_options(Limits) of
         {ok, Options} -> started(supervisor:start_child(Grants, [Args, maps:merge(Binding, Options)]));
@@ -116,63 +117,71 @@ grant(Grants, Args, Limits, #{client := _, ends_with := _, exports := _} = Bindi
     end.
 
 -doc """
-One grant under Grants with the options a facet row's Limits give it, bound by
-Binding: `client`, the grantee's domain id, `ends_with`, what the grant ends with
-(erx_fs:start_link/4), and `exports`, the export table it exports itself to its
-client through before this returns. The answer is the grant's pid with the tree its
-server names, `{ok, Pid, Tree}`, the reply a mint sends for it
-(docs/design-system.md, "the mint's reply"). A refused export, or Limits a row
-would refuse, is the answer and leaves no grant.
+One grant of the owner under Grants with the options a facet row's Limits give it,
+bound by Binding: `client`, the grantee's domain id, `ends_with`, what the grant
+ends with (erx_fs:grant/3), and `exports`, the export table the owner exports itself
+to its client through before this returns. The answer is where the client reaches
+the grant with the tree its server names, `{ok, {Owner, GrantNo}, Tree}`, the reply
+a mint sends for it (docs/design-system.md, "the mint's reply"). A refused export,
+or Limits a row would refuse, is the answer and adds no grant.
 """.
 -spec grant(pid(), map(), #{client := pos_integer(), ends_with := port() | pid() | none,
                             exports := module(), principal => binary(), signer => binary()}) ->
-          {ok, pid(), binary()} | {error, term()}.
+          {ok, address(), binary()} | {error, term()}.
 grant(Grants, Limits, #{client := Client, ends_with := _, exports := _} = Binding)
   when is_integer(Client), Client > 0 ->
-    case grant_options(Limits) of
-        {ok, Options} -> started(supervisor:start_child(Grants, [maps:merge(Binding, Options)]));
-        {error, _} = Refused -> Refused
+    maybe
+        {ok, Options} ?= grant_options(Limits),
+        {ok, Owner} ?= owner(Grants),
+        {Rights, RowOptions} = row_options(maps:merge(Binding, Options)),
+        {ok, Handle} ?= erx_fs:grant(Owner, Rights, RowOptions),
+        started({ok, Owner, Handle})
     end.
 
 -doc """
-One grant under Grants, a supervisor start_link/2 started, for the server's own
-domain, with erx_fs's own bounds: the grant a system domain's files service
-mounts in that domain's own namespace (erx_ns:mount_own/2), returned as the
-handle its start answered, which carries the tree the grant's server names and
-the rights it serves (docs/design-files.md, "The tree beneath an entry"). It is
-exported to no one, ends with Grants and, a temporary child as every grant is,
-is not restarted when it ends alone (TODO.md).
-
+One grant of the owner under Grants, a supervisor start_link/2 started, for the
+server's own domain, with erx_fs's own bounds: the grant a system domain's files
+service mounts in that domain's own namespace (erx_ns:mount_own/2), returned as the
+handle its row answered, which carries the tree the grant's server names and the
+rights it serves (docs/design-files.md, "The tree beneath an entry"). It ends with
+its owner.
 """.
 -spec own(pid()) -> {ok, erx_fs:grant_handle()}.
 own(Grants) ->
-    owned(supervisor:start_child(Grants, [?OWN])).
+    {ok, Owner} = owner(Grants),
+    {ok, _Handle} = erx_fs:grant(Owner, rw, #{}).
 
 -doc """
 As own/1, for a supervisor start_link/1 started, whose grant's tree starts
-from Args.
+from Args, an owner of its own.
 """.
 -spec own(pid(), term()) -> {ok, erx_fs:grant_handle()}.
 own(Grants, Args) ->
-    owned(supervisor:start_child(Grants, [Args, ?OWN])).
+    {ok, _Owner, Handle} = supervisor:start_child(Grants, [Args, ?OWN]),
+    {ok, Handle}.
 
-owned({ok, _Pid, Handle}) -> {ok, Handle}.
+%% The owner a supervisor of one tree's owner runs.
+owner(Grants) ->
+    case [Pid || {owner, Pid, _, _} <- supervisor:which_children(Grants), is_pid(Pid)] of
+        [Owner] -> {ok, Owner};
+        [] -> {error, noproc}
+    end.
 
-%% A grant started for another domain is answered by its pid and the tree its handle
-%% carries, which the domain that holds it installs with the facet
+%% A grant made for another domain is answered by where its client reaches it and the
+%% tree its handle carries, which the domain that holds it installs with the facet
 %% (docs/design-files.md, "The tree beneath an entry").
-started({ok, Pid, Handle}) -> {ok, Pid, erx_fs:handle_tree(Handle)};
+started({ok, Owner, Handle}) -> {ok, {Owner, erx_fs:handle_number(Handle)}, erx_fs:handle_tree(Handle)};
 started({error, _} = Refused) -> Refused.
 
 -doc """
-The facet of the grant Pid on the tree Tree as the grantee's registry holds it
-(erx_facets:files/3): the pid with the tree its server named and the rights of its
-facet row's Limits, the rights the grant serves (grant_options/1), which no reply
+The facet of the grant at Address on the tree Tree as the grantee's registry holds it
+(erx_facets:files/3): where the grant is with the tree its server named and the rights
+of its facet row's Limits, the rights the grant serves (grant_options/1), which no reply
 of the server's sets (docs/design-files.md, "Rights beneath an entry").
 """.
--spec facet(pid(), binary(), map()) -> erx_facets:facet().
-facet(Pid, Tree, Limits) ->
-    erx_facets:files(Pid, Tree, rights(Limits)).
+-spec facet(address(), binary(), map()) -> erx_facets:facet().
+facet(Address, Tree, Limits) ->
+    erx_facets:files(Address, Tree, rights(Limits)).
 
 %% The rights a facet row's Limits give its grant, rw where the row states none
 %% (abi/services/files.txt).
@@ -213,47 +222,33 @@ grant_options(Limits) ->
 
 -doc false.
 init(Module) when is_atom(Module) ->
-    {ok, {grants_spec(), [grant_spec({?MODULE, start_grant, [Module]})]}};
-init({pending, Module, Tree}) ->
-    {ok, {grants_spec(), [grant_spec({?MODULE, start_pending_grant, [Module, Tree]})]}};
-init({Module, Args}) ->
-    {ok, {grants_spec(), [grant_spec({?MODULE, start_grant, [Module, Args]})]}}.
-
-grants_spec() ->
-    #{strategy => simple_one_for_one, intensity => 0, period => 1}.
-
-grant_spec(Start) ->
-    #{id => grant, start => Start, restart => temporary, shutdown => brutal_kill,
-      type => worker, modules => [erx_fs]}.
+    {ok, {#{strategy => simple_one_for_one, intensity => 0, period => 1},
+          [#{id => owner, start => {?MODULE, start_lone, [Module]}, restart => temporary,
+             shutdown => brutal_kill, type => worker, modules => [erx_fs]}]}};
+%% A tree's one owner: its fault ends this supervisor, and with it what its parent
+%% links, so the tree is started again as its parent's supervisor starts it; its end at
+%% an outcome of none ends nothing.
+init({Module, Base}) ->
+    {ok, {#{strategy => one_for_one, intensity => 0, period => 1},
+          [#{id => owner, start => {erx_fs, start_owner, [Module, Base, #{}]}, restart => transient,
+             shutdown => brutal_kill, type => worker, modules => [erx_fs]}]}}.
 
 -doc false.
--spec start_grant(module(), term(), map()) -> {ok, pid(), erx_fs:grant_handle()} | {error, term()}.
-start_grant(Module, Args, Options) ->
-    {Grantee, Rights, Rest} = split_options(Options),
-    case maps:take(tree, Rest) of
-        error -> erx_fs:start_link(Module, Args, Rights, Rest);
-        {Tree, FsOptions} -> start_rooted(Module, erx_fs:subtree(Module, Args, Tree, Grantee), Rights, FsOptions)
-    end.
+-spec start_lone(module(), term(), map()) -> {ok, pid(), erx_fs:grant_handle()} | {error, term()}.
+start_lone(Module, Args, Options) ->
+    {Rights, RowOptions} = row_options(Options),
+    erx_fs:start_link(Module, Args, Rights, RowOptions).
 
--doc false.
--spec start_pending_grant(module(), binary(), map()) -> {ok, pid(), erx_fs:grant_handle()} | {error, term()}.
-start_pending_grant(Module, Tree, Options) ->
-    {Grantee, Rights, Rest} = split_options(Options),
-    case maps:take(tree, Rest) of
-        error ->
-            erx_fs:start_pending(Module, Tree, Rights, Rest);
-        {Subtree, FsOptions} ->
-            erx_fs:start_pending(Module, Tree, Rights, FsOptions#{subtree => {Subtree, Grantee}})
-    end.
-
-start_rooted(Module, {ok, Rooted}, Rights, FsOptions) -> erx_fs:start_link(Module, Rooted, Rights, FsOptions);
-start_rooted(_Module, {error, einval} = Refused, _Rights, _FsOptions) -> Refused.
-
-%% A grant's options split, for both of its starts: the grantee a subtree rule roots it
-%% for, and its rights with the options erx_fs takes, which name no principal or signer.
-split_options(Options) ->
+%% A grant's options split into its rights and the options erx_fs:grant/3 takes: a
+%% facet row's tree becomes the subtree it roots at for its grantee, and no principal
+%% or signer is passed on.
+row_options(Options) ->
     {Rights, Rest} = maps:take(rights, maps:without([principal, signer], Options)),
-    {maps:with([client, principal, signer], Options), Rights, Rest}.
+    Grantee = maps:with([client, principal, signer], Options),
+    case maps:take(tree, Rest) of
+        error -> {Rights, Rest};
+        {Subtree, RowOptions} -> {Rights, RowOptions#{subtree => {Subtree, Grantee}}}
+    end.
 
 -doc """
 subtree/3 of a tree whose grant arguments are its volume, the path of its root and its

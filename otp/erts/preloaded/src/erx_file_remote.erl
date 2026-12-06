@@ -1482,20 +1482,20 @@ text(Path) ->
 %% answers einval (posted/2). If one is refused, nothing is sent; else each request
 %% goes to an alias of its own, all at once, and the replies are answered in order.
 -spec exchange(grant(), [tuple()]) -> [term()].
-exchange({Pid, _, Rights}, Requests) ->
+exchange({At, _, Rights}, Requests) ->
     case refused(Requests, Rights) of
-        none -> sent(Pid, Requests);
+        none -> sent(At, Requests);
         Why -> [{error, Why} || _ <- Requests]
     end.
 
 %% The send half of the exchange for one request, refused as exchange/2 refuses it: the
 %% request's id, whose answer take/2 finds among the messages the caller receives.
 -spec send(grant(), tuple()) -> {ok, request_id()} | {error, einval | erofs}.
-send({Pid, _, Rights}, Request) ->
+send({{Owner, _No} = At, _, Rights}, Request) ->
     case refused([Request], Rights) of
         none ->
-            Monitor = erlang:monitor(process, Pid),
-            case posted(Pid, [addressed(Monitor, Request)]) of
+            Monitor = erlang:monitor(process, Owner),
+            case posted(At, [addressed(Monitor, Request)]) of
                 {ok, [Id]} ->
                     {ok, Id};
                 {error, einval} ->
@@ -1557,9 +1557,9 @@ dot_names(_) -> false.
 %% Each reply is held to its request by the grammar; any other term is eio. Once the
 %% grant's process has ended, a request whose reply has not arrived answers eio. The
 %% requests share one monitor of the grant, so a remote grant is monitored once for them.
-sent(Pid, Requests) ->
-    Monitor = erlang:monitor(process, Pid),
-    Answers = case posted(Pid, [addressed(Monitor, Request) || Request <- Requests]) of
+sent({Owner, _No} = At, Requests) ->
+    Monitor = erlang:monitor(process, Owner),
+    Answers = case posted(At, [addressed(Monitor, Request) || Request <- Requests]) of
                   {ok, Ids} -> collect(Ids, live);
                   {error, einval} -> [{error, einval} || _ <- Requests]
               end,
@@ -1587,10 +1587,10 @@ addressed(Monitor, Request) ->
 %% one the grant's funnel refuses einval for passing the grammar's bounds; it answers
 %% einval here, before anything is sent, instead of leaving its caller waiting for a
 %% reply that never comes.
-posted(Pid, Addressed) ->
+posted({Owner, No}, Addressed) ->
     case oversized(Addressed) of
         false ->
-            {ok, [begin erlang:send(Pid, Message), Id end || {Id, Message} <- Addressed]};
+            {ok, [begin erlang:send(Owner, {No, Message}), Id end || {Id, Message} <- Addressed]};
         true ->
             [erlang:unalias(Alias) || {#request_id{alias = Alias}, _} <- Addressed],
             {error, einval}

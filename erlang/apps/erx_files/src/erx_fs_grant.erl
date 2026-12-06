@@ -65,7 +65,7 @@ fids name, whichever way the step went: a walk that stopped, a reply the
 check rejected, a clunk, an owner's end.
 """.
 
--export([new/1, admit_root/2, next_held/1, tree/1, rights/1, handle_frame/2, monitored/3, waiting/3,
+-export([new/1, admit_root/2, next_held/1, root_refused/1, refused/2, refused/3, tree/1, rights/1, handle_frame/2, monitored/3, waiting/3,
          answered/3, down/3,
          client_ended/1, drained/1, info/1, in_flight_max/0, fid_words/2,
          page_entries/1]).
@@ -322,6 +322,42 @@ tree(#grant{tree = Tree}) -> Tree.
 -doc "The rights the grant serves: those it was made with, `ro` for `rw` on a tree that writes nothing.".
 -spec rights(grant()) -> rights().
 rights(#grant{rights = Rights}) -> Rights.
+
+-doc """
+The answers of a grant whose root is pending and was refused: `eio` to every request
+it holds, which its row then never runs.
+""".
+-spec root_refused(grant()) -> [effect()].
+root_refused(#grant{aliases = Live}) ->
+    [{reply, Alias, {error, eio}} || Alias <- maps:keys(Live)].
+
+-doc """
+The answer to a frame of `Client`'s that names no grant of `Client`'s at its owner:
+`eacces` to its alias when the funnel reads one of `Client`'s there, and nothing
+otherwise, as the funnel answers a frame no grant takes.
+""".
+-spec refused(term(), client()) -> [effect()].
+refused(Frame, Client) ->
+    refused(Frame, Client, eacces).
+
+-doc """
+The answer `Posix` to a frame of `Client`'s that its owner takes no row for, to its
+alias as refused/2 answers one: `eacces` for a grant it names none of, `eagain` for a
+frame past the client's bound (erx_fs's overrun).
+""".
+-spec refused(term(), client(), eacces | eagain) -> [effect()].
+refused(Frame, Client, Posix) ->
+    case erx_9p_grammar:decode_request_frame(Frame) of
+        {ok, Alias, _Owner, _Request} -> refusal(Alias, Client, Posix);
+        {error, Alias, _Posix} -> refusal(Alias, Client, Posix);
+        error -> []
+    end.
+
+refusal(Alias, Client, Posix) ->
+    case of_client(Alias, Client) of
+        true -> [{reply, Alias, {error, Posix}}];
+        false -> []
+    end.
 
 -doc "One message the grant received, other than a `DOWN` or a keeper's answer.".
 -spec handle_frame(term(), grant()) -> {[effect()], grant()}.

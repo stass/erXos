@@ -151,9 +151,9 @@ made with, and makes no other effect itself.
 %% grant's reply to an alias; a grant's end.
 -type event() :: {host, binary(), non_neg_integer()}
                | {reply, reference(), term()}
-               | {grant_down, pid()}.
+               | {grant_down, erx_fs_grants:address()}.
 -type effect() :: {host, binary()}
-                | {grant, pid(), reference(), tuple()}
+                | {grant, erx_fs_grants:address(), reference(), tuple()}
                 | {monitor, pid()}
                 | {clunk, pid(), non_neg_integer()}
                 | {unalias, reference()}.

@@ -71,7 +71,9 @@ mint's reply, and its grant's rights, as the manifest's facet row states them
 (files/3): the tree and the rights table/1 puts beneath each entry of the facet
 (docs/design-files.md, "The tree beneath an entry" and "Rights beneath an entry").
 """.
--type facet() :: pid() | {pid(), Tree :: binary(), erx_abi_enums:files_rights()}.
+%% A facet: a service's pid, or for a service served as a tree where its grant is, the
+%% tree's owner and the grant's number among its rows, with its tree and rights.
+-type facet() :: pid() | {{pid(), pos_integer()}, Tree :: binary(), erx_abi_enums:files_rights()}.
 
 -doc """
 The name a facet is held under: its service's name; for a drive's grant
@@ -234,27 +236,28 @@ is_interface(Interface) -> is_integer(Interface) andalso Interface > 0.
 -doc """
 Whether `Term` is a facet of the service of interface `Interface` as the
 system domain sends it, its shape following from the interface: under one
-abi/services declares served as a tree (`?ERX_TREE_SERVICES`), a pid with a
-plain name, its tree (the 9P grammar's `is_name/1`), and a member of
+abi/services declares served as a tree (`?ERX_TREE_SERVICES`), where its grant is,
+its owner's pid and its positive number, with a plain name, its tree (the 9P grammar's `is_name/1`), and a member of
 `files_rights`; under any other, a bare pid. The connection agent installs
 nothing else.
 """.
 -spec is_facet(interface(), term()) -> boolean().
-is_facet(Interface, {Pid, Tree, Rights}) ->
-    lists:member(Interface, ?ERX_TREE_SERVICES) andalso is_pid(Pid) andalso erx_9p_grammar:is_name(Tree)
+is_facet(Interface, {{Pid, No}, Tree, Rights}) ->
+    lists:member(Interface, ?ERX_TREE_SERVICES) andalso is_pid(Pid) andalso is_integer(No) andalso No > 0
+        andalso erx_9p_grammar:is_name(Tree)
         andalso lists:keymember(Rights, 1, ?ERX_FILES_RIGHTS_MEMBERS);
 is_facet(Interface, Pid) ->
     not lists:member(Interface, ?ERX_TREE_SERVICES) andalso is_pid(Pid).
 
 -doc """
-The facet of the grant `Pid` of a service served as a tree, on the tree named
+The facet of the grant `Grant`, `{Owner, GrantNo}`, of a service served as a tree, on the tree named
 `Tree`, the one the grant's server named in the mint's reply, which serves
 `Rights`, the rights of its facet row, which the domain service takes from the
 manifest and no reply of the server's sets.
 """.
--spec files(pid(), binary(), erx_abi_enums:files_rights()) -> facet().
-files(Pid, Tree, Rights) ->
-    {Pid, Tree, Rights}.
+-spec files({pid(), pos_integer()}, binary(), erx_abi_enums:files_rights()) -> facet().
+files(Grant, Tree, Rights) ->
+    {Grant, Tree, Rights}.
 
 -doc """
 The namespace table a resolution walks, made from `Mounts` as it starts. For
@@ -400,7 +403,7 @@ through an `rx` grant, which writes nothing (F5, F6). `{error, eacces}` for an
 facet of a tree of the name. So no handle carries more than its grant's rights,
 nor names a tree other than its grant's.
 """.
--spec file_grant(atom(), ro | rx) -> {ok, {pid(), binary(), ro}} | {error, eacces | enoent}.
+-spec file_grant(atom(), ro | rx) -> {ok, {{pid(), pos_integer()}, binary(), ro}} | {error, eacces | enoent}.
 file_grant(Name, Rights) ->
     case registry() of
         #{Name := {_Interface, {Pid, Tree, Granted}}}
@@ -419,6 +422,7 @@ registry() ->
 current() ->
     persistent_term:get(?REGISTRY, value(0, #{})).
 
+%% The process a facet is: a tree's, its owner, which serves the grant among others.
 -spec pid(facet()) -> pid().
-pid({Pid, _Tree, _Rights}) -> Pid;
+pid({{Owner, _No}, _Tree, _Rights}) -> Owner;
 pid(Pid) -> Pid.
