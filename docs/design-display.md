@@ -378,8 +378,8 @@ that one module that one name and refuses it in any other.
                     width := 1..16384, height := 1..16384}.
 -type window() :: #{id := window_id(),
                     dir := {Client :: binary(), Name :: binary()}, % its directory in the tree
-                    holder := pid(),           % the mkdir's Owner; the window ends with it
-                    phase := made | held,      % held once its mkdir's forget has passed
+                    holder := pid(),           % the mkdir's Owner; the window ends with it too
+                    phase := made | live,      % live once its mkdir's forget has passed
                     front := boolean(),        % its grant's front, fixed when it is made
                     rect := rect(),            % on the screen; the policy's to set
                     state := shown | hidden,
@@ -901,10 +901,11 @@ directory no more, which the tree learns from the grant's `forget` of
 it ([Serving](design-files.md#serving-the-erx_fs-behaviour)), when its
 directory is removed, or when its grant ends, whichever comes first. The
 grant's first `forget` of the directory is the `mkdir`'s own, at the end
-of the record that made it, before any open could reach it, and does not
-end the window; until the window is held so, the `mkdir`'s `Owner`
-([Fid owners](design-files.md#fid-owners)) is its holder, whose end
-ends it. So the window ends with the process that holds the open, in
+of the record that made it, and does not end the window; the client
+sends the directory's open in the same round as the `mkdir`, so the
+owner takes it next. The `mkdir`'s `Owner`
+([Fid owners](design-files.md#fid-owners)) is the window's holder too,
+whose end also ends it. So the window ends with the process that holds the open, in
 the display's domain or in another: an owner closes the opens of an
 ended caller of its own domain, and the domain's sender those of an
 ended caller at another domain
