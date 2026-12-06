@@ -18,8 +18,8 @@ mounts at `/media/raw`. Its tree's name is `media_raw`; a grant reaches one tree
 * Every open of a raw file goes to the medium's raw process (erx_media_raw), which the
   drive process starts at the first: a reading open is answered at once, a writing open
   takes the file's volumes out of service. Reads and writes are its waiting requests,
-  fsync its window's flush, and a clunk of a writing open its close. A request through
-  an old fid of an ended medium reaches a raw process that has ended and answers `eio`.
+  fsync its window's flush, and a close of a writing open its close. A request through
+  an old open of an ended medium reaches a raw process that has ended and answers `eio`.
 
 A raw file's size is its sectors times 512. qid paths are fixed: the root 0, drive N's
 directory `(N + 1) bsl 16`, its `data` one above that and `sV.data` V + 1 above.

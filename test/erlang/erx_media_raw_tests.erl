@@ -11,7 +11,6 @@
 -include_lib("eunit/include/eunit.hrl").
 -include("generated/erx_abi.hrl").
 
--define(NOFID, 16#ffffffff).
 -define(SECTOR, 512).
 -define(BOUND, 30000).
 %% The medium: 512 sectors, volume 1 at 64 and volume 2 at 256, 128 sectors each.
@@ -208,36 +207,49 @@ stop(#{ended := Pids}) ->
 
 flush_window() -> receive {window, _} -> flush_window() after 0 -> ok end.
 
+%% A grant of Tree served by Module, its own owner's one row: {Owner, GrantNo}.
 grant(Module, Tree) ->
-    Grant = started(erx_fs:start_link(Module, Tree, rw)),
-    unlink(pid(Grant)),
-    {ok, _} = call(Grant, {attach, 1, ?NOFID, <<"root">>, atom_to_binary(Tree), 0}),
-    Grant.
+    {ok, Owner, Handle} = erx_fs:start_link(Module, Tree, rw),
+    unlink(Owner),
+    {Owner, erx_fs:handle_number(Handle)}.
 
-call(Grant, Request) ->
-    Alias = alias([reply]),
-    to(Grant, {erx_9p, Alias, self(), Request}),
-    receive {erx_9p, Alias, Reply} -> Reply after ?BOUND -> erlang:error({no_reply, Request}) end.
+pid({Owner, _No}) -> Owner.
 
-%% Sends Request and answers its alias, for a reply the test collects later.
-send(Grant, Request) ->
-    Alias = alias([reply]),
-    to(Grant, {erx_9p, Alias, self(), Request}),
-    Alias.
+%% Where Names lead from the grant's root, as a record's place field names it.
+place({_Owner, No}, Names) -> {grant, No, Names}.
 
-reply(Alias) ->
-    receive {erx_9p, Alias, Reply} -> Reply after ?BOUND -> erlang:error(no_reply) end.
+%% Record's reply, sent as a caller of the owner's own domain sends it.
+call(Grant, Record) ->
+    case reply_within(send(Grant, Record)) of
+        none -> erlang:error({no_reply, Record});
+        Reply -> Reply
+    end.
 
-opened(Grant, Fid, Path, Flags) ->
-    {ok, _} = call(Grant, {walk, 1, Fid, Path}),
-    call(Grant, {lopen, Fid, Flags}).
+%% Sends Record, a file record without its tag, bare and tagged with a reference of its
+%% own (abi/protocols/file.txt); the tag, for a reply the test collects later.
+send({Owner, _No}, Record) ->
+    Tag = make_ref(),
+    Owner ! ?ERX_FILE_MSG_RECORD(self(), erlang:insert_element(2, Record, Tag)),
+    Tag.
 
-names(Grant, Fid, Path) ->
-    {ok, _} = call(Grant, {walk, 1, Fid, Path}),
-    {ok, _, _} = call(Grant, {lopen, Fid, ?ERX_P9_O_DIRECTORY}),
-    {ok, Entries} = call(Grant, {readdir, Fid, 0, 4096}),
-    ok = call(Grant, {clunk, Fid}),
-    [Name || {_Qid, _Offset, _Type, Name} <- Entries].
+reply(Tag) ->
+    case reply_within(Tag) of
+        none -> erlang:error(no_reply);
+        Reply -> Reply
+    end.
+
+reply_within(Tag) ->
+    receive ?ERX_FILE_MSG_REPLY(Tag, Reply) -> Reply after ?BOUND -> none end.
+
+%% Opens the file at Path for Access: the open's answer, {ok, Open} or an error.
+opened(Grant, Path, Access) ->
+    call(Grant, {open, place(Grant, Path), Access, [], 0}).
+
+names(Grant, Path) ->
+    {ok, Dir} = call(Grant, {open, place(Grant, Path), read, [directory], 0}),
+    {ok, Entries} = call(Grant, {readdir, Dir, 0, 4096}),
+    ok = call(Grant, {close, Dir}),
+    [Name || {_Ino, _Offset, _Type, Name} <- Entries].
 
 %% Volume N's process as drive 0 holds its medium: a pid, raw, or the table, raw or
 %% failed. It asks only while the drive holds no medium yet, so a discard shows rather
@@ -276,52 +288,45 @@ raw_tree_test_() ->
                           {"a volume whose boot sector is unreadable has its sN.data", fun unreadable_volume/1},
                           {"a writing open of data mounts the medium afresh at its close", fun data_writer/1},
                           {"two writers closing in both orders", fun two_writers/1},
-                          {"a write held while its writer clunks", fun held_while_clunked/1},
+                          {"a close behind its held write", fun held_while_closed/1},
                           {"a write held while its holder ends", fun holder_end/1},
                           {"a finish after reads alone sends no flush", fun eject_after_reads/1},
                           {"a media grant reaches no sector", fun media_reaches_no_sector/1}]]}.
 
 listing_and_placement(_F) ->
     Raw = grant(erx_media_raw_tree, media_raw),
-    ?assertEqual([<<"disk0">>], names(Raw, 2, [])),
-    ?assertEqual([<<"data">>, <<"s1.data">>, <<"s2.data">>], names(Raw, 2, [<<"disk0">>])),
-    {ok, _, _} = opened(Raw, 2, [<<"disk0">>, <<"s2.data">>], 0),
-    ?assertMatch({ok, <<256:32, _/binary>>}, call(Raw, {read, 2, 0, 512})),
-    ?assertEqual({error, einval}, call(Raw, {read, 2, 1, 512})),
+    ?assertEqual([<<"disk0">>], names(Raw, [])),
+    ?assertEqual([<<"data">>, <<"s1.data">>, <<"s2.data">>], names(Raw, [<<"disk0">>])),
+    {ok, Open} = opened(Raw, [<<"disk0">>, <<"s2.data">>], read),
+    ?assertMatch({ok, <<256:32, _/binary>>}, call(Raw, {read, Open, 0, 512})),
+    ?assertEqual({error, einval}, call(Raw, {read, Open, 1, 512})),
     %% A read cut at the end, and one past it.
-    {ok, Cut} = call(Raw, {read, 2, 120 * 512, 8192}),
+    {ok, Cut} = call(Raw, {read, Open, 120 * 512, 8192}),
     ?assertEqual(8 * 512, byte_size(Cut)),
-    ?assertEqual({ok, <<>>}, call(Raw, {read, 2, 128 * 512, 512})),
-    ?assertMatch({ok, #{size := 65536}}, getattr(Raw, 2)),
-    ok = call(Raw, {clunk, 2}).
-
-getattr(Grant, Fid) ->
-    case call(Grant, {getattr, Fid, 16#3fff}) of
-        {ok, _Valid, _Qid, Attr} -> {ok, Attr};
-        {ok, Attr} -> {ok, Attr};
-        Other -> Other
-    end.
+    ?assertEqual({ok, <<>>}, call(Raw, {read, Open, 128 * 512, 512})),
+    ?assertMatch({ok, #{size := 65536}}, call(Raw, {getattr, {open, Open, []}})),
+    ok = call(Raw, {close, Open}).
 
 reading(_F) ->
     Raw = grant(erx_media_raw_tree, media_raw),
-    {ok, _, _} = opened(Raw, 2, [<<"disk0">>, <<"s1.data">>], 0),
-    ?assertMatch({ok, <<64:32, _/binary>>}, call(Raw, {read, 2, 0, 512})),
+    {ok, Open} = opened(Raw, [<<"disk0">>, <<"s1.data">>], read),
+    ?assertMatch({ok, <<64:32, _/binary>>}, call(Raw, {read, Open, 0, 512})),
     ?assert(is_pid(volume(1))),
-    ?assertEqual({error, ebadf}, call(Raw, {write, 2, 0, <<0:4096>>})),
-    ok = call(Raw, {clunk, 2}).
+    ?assertEqual({error, ebadf}, call(Raw, {write, Open, 0, <<0:4096>>})),
+    ok = call(Raw, {close, Open}).
 
 writing(_F) ->
     Raw = grant(erx_media_raw_tree, media_raw),
     Before = volume(1),
-    {ok, _, _} = opened(Raw, 2, [<<"disk0">>, <<"s1.data">>], ?ERX_P9_O_RDWR),
+    {ok, Open} = opened(Raw, [<<"disk0">>, <<"s1.data">>], rdwr),
     ?assertEqual(raw, volume(1)),
     ?assert(is_pid(volume(2))),
     ?assertMatch(flush, last_window()),
     %% A write past the volume's end is refused; one inside lands inside it.
-    ?assertEqual({error, einval}, call(Raw, {write, 2, 128 * 512, <<9:4096>>})),
-    ?assertMatch({ok, 512, _}, call(Raw, {write, 2, 127 * 512, <<9:4096>>})),
+    ?assertEqual({error, einval}, call(Raw, {write, Open, 128 * 512, <<9:4096>>})),
+    ?assertMatch({ok, 512, _}, call(Raw, {write, Open, 127 * 512, <<9:4096>>})),
     ?assertEqual({write, 64 + 127}, last_window()),
-    ok = call(Raw, {clunk, 2}),
+    ok = call(Raw, {close, Open}),
     ok = returned(1),
     ?assertNotEqual(Before, volume(1)).
 
@@ -329,41 +334,39 @@ writing(_F) ->
 %% prim_file's writing opens reach the sectors; a new name is refused.
 created(_F) ->
     Raw = grant(erx_media_raw_tree, media_raw),
-    {ok, _} = call(Raw, {walk, 1, 2, [<<"disk0">>]}),
-    ?assertEqual({error, eacces}, call(Raw, {lcreate, 2, <<"new">>, ?ERX_P9_O_RDWR, 8#644, 0})),
-    ?assertMatch({ok, _, _}, call(Raw, {lcreate, 2, <<"s1.data">>, ?ERX_P9_O_RDWR bor ?ERX_P9_O_TRUNC, 8#644, 0})),
+    ?assertEqual({error, eacces}, call(Raw, {open, place(Raw, [<<"disk0">>, <<"new">>]), rdwr, [create], 8#644})),
+    {ok, Open} = call(Raw, {open, place(Raw, [<<"disk0">>, <<"s1.data">>]), rdwr, [create, trunc], 8#644}),
     ?assertEqual(raw, volume(1)),
-    ok = call(Raw, {clunk, 2}),
+    ok = call(Raw, {close, Open}),
     ok = returned(1).
 
 enotsup(#{window := Window}) ->
     Raw = grant(erx_media_raw_tree, media_raw),
     Window ! {flushes, [{error, enotsup}]},
-    {ok, _} = call(Raw, {walk, 1, 2, [<<"disk0">>, <<"s1.data">>]}),
+    {ok, _} = call(Raw, {getattr, place(Raw, [<<"disk0">>, <<"s1.data">>])}),
     flush_window(),
-    ?assertEqual({error, erofs}, call(Raw, {lopen, 2, ?ERX_P9_O_RDWR})),
+    ?assertEqual({error, erofs}, opened(Raw, [<<"disk0">>, <<"s1.data">>], rdwr)),
     ok = returned(1),
     %% One flush, the open's, and no write: no write was sent, so the barrier sent none.
     ?assertEqual([flush], windows()).
 
 refused_while_writing(#{window := Window}) ->
     Raw = grant(erx_media_raw_tree, media_raw),
-    {ok, _, _} = opened(Raw, 2, [<<"disk0">>, <<"s1.data">>], ?ERX_P9_O_RDWR),
+    {ok, Open} = opened(Raw, [<<"disk0">>, <<"s1.data">>], rdwr),
     flush_window(),
     Window ! hold,
-    Write = send(Raw, {write, 2, 0, <<7:4096>>}),
+    Write = send(Raw, {write, Open, 0, <<7:4096>>}),
     ?assertEqual({held, 64}, next_window()),
     %% A writer of data whose finish of s2 fails is refused while the write is held. s2
     %% was finished before, so the take's finish of it answers eio; s2 stays a live
     %% writer, whose end would discard the window instead.
     ok = erx_media_volume:finish(volume(2)),
-    {ok, _} = call(Raw, {walk, 1, 3, [<<"disk0">>, <<"data">>]}),
-    ?assertEqual({error, eio}, call(Raw, {lopen, 3, ?ERX_P9_O_RDWR})),
+    ?assertEqual({error, eio}, opened(Raw, [<<"disk0">>, <<"data">>], rdwr)),
     timer:sleep(100),
     ?assertEqual(raw, volume(1)),
     Window ! release,
     ?assertMatch({ok, 512, _}, reply(Write)),
-    ok = call(Raw, {clunk, 2}),
+    ok = call(Raw, {close, Open}),
     ok = returned(1),
     %% The barrier flushed once the write was answered, before the medium mounted again.
     ?assert(lists:member(flush, windows())).
@@ -373,10 +376,10 @@ refused_while_writing(#{window := Window}) ->
 %% supervisor ends, the raw process with it, and status names the volume.
 sibling_killed(#{window := Window}) ->
     Raw = grant(erx_media_raw_tree, media_raw),
-    {ok, _, _} = opened(Raw, 2, [<<"disk0">>, <<"s1.data">>], ?ERX_P9_O_RDWR),
+    {ok, Open} = opened(Raw, [<<"disk0">>, <<"s1.data">>], rdwr),
     flush_window(),
     Window ! hold,
-    _Write = send(Raw, {write, 2, 0, <<7:4096>>}),
+    _Write = send(Raw, {write, Open, 0, <<7:4096>>}),
     ?assertEqual({held, 64}, next_window()),
     exit(volume(2), kill),
     ?assertEqual(ok, failed_medium({volume, 2, killed}, 250)),
@@ -384,10 +387,10 @@ sibling_killed(#{window := Window}) ->
 
 grant_end(#{window := Window}) ->
     Raw = grant(erx_media_raw_tree, media_raw),
-    {ok, _, _} = opened(Raw, 2, [<<"disk0">>, <<"s1.data">>], ?ERX_P9_O_RDWR),
+    {ok, Open} = opened(Raw, [<<"disk0">>, <<"s1.data">>], rdwr),
     flush_window(),
     Window ! hold,
-    _Write = send(Raw, {write, 2, 0, <<7:4096>>}),
+    _Write = send(Raw, {write, Open, 0, <<7:4096>>}),
     ?assertEqual({held, 64}, next_window()),
     exit(pid(Raw), kill),
     timer:sleep(100),
@@ -399,12 +402,12 @@ grant_end(#{window := Window}) ->
 
 eject(#{window := Window}) ->
     Raw = grant(erx_media_raw_tree, media_raw),
-    {ok, _, _} = opened(Raw, 2, [<<"disk0">>, <<"s1.data">>], ?ERX_P9_O_RDWR),
+    {ok, Open} = opened(Raw, [<<"disk0">>, <<"s1.data">>], rdwr),
     flush_window(),
     Window ! hold,
-    _First = send(Raw, {write, 2, 0, <<7:4096>>}),
+    _First = send(Raw, {write, Open, 0, <<7:4096>>}),
     ?assertEqual({held, 64}, next_window()),
-    Queued = send(Raw, {write, 2, 512, <<8:4096>>}),
+    Queued = send(Raw, {write, Open, 512, <<8:4096>>}),
     Eject = spawn_monitor(fun() -> exit({eject, erx_media_drive:eject(0)}) end),
     timer:sleep(100),
     Window ! release,
@@ -416,14 +419,14 @@ eject(#{window := Window}) ->
 
 raw_killed(_F) ->
     Raw = grant(erx_media_raw_tree, media_raw),
-    {ok, _, _} = opened(Raw, 2, [<<"disk0">>, <<"s1.data">>], ?ERX_P9_O_RDWR),
+    {ok, _Open} = opened(Raw, [<<"disk0">>, <<"s1.data">>], rdwr),
     [Drive] = [P || {{drive, 0}, P, _, _} <- supervisor:which_children(erx_media_sup)],
     #{medium := #{raw := {RawPid, _}}} = sys:get_state(Drive),
     %% A reason that carries bytes shows as its leading atom alone.
     exit(RawPid, {killed, <<"queued write bytes">>}),
     ?assertEqual(ok, failed_medium({raw, killed}, 250)),
     %% The next walk asks the grant again and mounts the medium afresh.
-    ?assertEqual([<<"data">>, <<"s1.data">>, <<"s2.data">>], names(Raw, 3, [<<"disk0">>])).
+    ?assertEqual([<<"data">>, <<"s1.data">>, <<"s2.data">>], names(Raw, [<<"disk0">>])).
 
 %% Once drive 0's medium shows the failure Why: polled every 20 ms.
 failed_medium(_Why, 0) -> timeout;
@@ -437,36 +440,36 @@ failed_medium(Why, Rounds) ->
 %% the flush and its errno.
 barrier_flush_failed(#{window := Window}) ->
     Raw = grant(erx_media_raw_tree, media_raw),
-    {ok, _, _} = opened(Raw, 2, [<<"disk0">>, <<"s1.data">>], ?ERX_P9_O_RDWR),
-    ?assertMatch({ok, 512, _}, call(Raw, {write, 2, 0, <<7:4096>>})),
+    {ok, Open} = opened(Raw, [<<"disk0">>, <<"s1.data">>], rdwr),
+    ?assertMatch({ok, 512, _}, call(Raw, {write, Open, 0, <<7:4096>>})),
     Window ! {flushes, [{error, eio}]},
-    ok = call(Raw, {clunk, 2}),
+    ok = call(Raw, {close, Open}),
     ?assertEqual(ok, failed_medium({raw, {flush, eio}}, 250)).
 
 media_reaches_no_sector(_F) ->
     Media = grant(erx_media_tree, media),
-    ?assertEqual([<<"raw">>, <<"disk0">>], names(Media, 2, [])),
-    ?assertEqual([], names(Media, 2, [<<"raw">>])),
+    ?assertEqual([<<"raw">>, <<"disk0">>], names(Media, [])),
+    ?assertEqual([], names(Media, [<<"raw">>])),
     %% Each walk stops at the drive's directory, or at raw.
-    ?assertMatch({ok, [_]}, call(Media, {walk, 1, 2, [<<"disk0">>, <<"data">>]})),
-    ?assertMatch({ok, [_]}, call(Media, {walk, 1, 3, [<<"raw">>, <<"disk0">>]})).
+    ?assertMatch({walked, _, 1, _}, call(Media, {getattr, place(Media, [<<"disk0">>, <<"data">>])})),
+    ?assertMatch({walked, _, 1, _}, call(Media, {getattr, place(Media, [<<"raw">>, <<"disk0">>])})).
 
 %% A medium whose table read failed has its window discarded (docs/design-drives.md,
 %% "Time and memory"): no raw file is listed, and status shows the reading's failure.
 failed_table(#{window := Window}) ->
     Window ! {unreadable, [0]},
     Raw = grant(erx_media_raw_tree, media_raw),
-    ?assertEqual([], names(Raw, 2, [<<"disk0">>])),
+    ?assertEqual([], names(Raw, [<<"disk0">>])),
     ?assertMatch({ok, #{proxy := none, table := {failed, _}, raw := []}}, erx_media_drive:shown(0)).
 
 %% A volume whose boot sector cannot be read is still listed, and its sectors read.
 unreadable_volume(#{window := Window}) ->
     Window ! {unreadable, [64]},
     Raw = grant(erx_media_raw_tree, media_raw),
-    ?assertEqual([<<"data">>, <<"s1.data">>, <<"s2.data">>], names(Raw, 2, [<<"disk0">>])),
-    {ok, _, _} = opened(Raw, 3, [<<"disk0">>, <<"s1.data">>], 0),
-    ?assertMatch({ok, <<65:32, _/binary>>}, call(Raw, {read, 3, 512, 512})),
-    ok = call(Raw, {clunk, 3}).
+    ?assertEqual([<<"data">>, <<"s1.data">>, <<"s2.data">>], names(Raw, [<<"disk0">>])),
+    {ok, Open} = opened(Raw, [<<"disk0">>, <<"s1.data">>], read),
+    ?assertMatch({ok, <<65:32, _/binary>>}, call(Raw, {read, Open, 512, 512})),
+    ok = call(Raw, {close, Open}).
 
 %% A writing open of data takes the whole medium, which lists data alone; its last close
 %% mounts the medium afresh, its table read again, so volume 1 is served by a new process
@@ -474,11 +477,11 @@ unreadable_volume(#{window := Window}) ->
 data_writer(_F) ->
     Raw = grant(erx_media_raw_tree, media_raw),
     Before = volume(1),
-    {ok, _, _} = opened(Raw, 2, [<<"disk0">>, <<"data">>], ?ERX_P9_O_RDWR),
+    {ok, Open} = opened(Raw, [<<"disk0">>, <<"data">>], rdwr),
     ?assertEqual(raw, volume(1)),
-    ?assertEqual([<<"data">>], names(Raw, 3, [<<"disk0">>])),
+    ?assertEqual([<<"data">>], names(Raw, [<<"disk0">>])),
     flush_window(),
-    ok = call(Raw, {clunk, 2}),
+    ok = call(Raw, {close, Open}),
     ok = returned(1),
     ?assertNotEqual(Before, volume(1)).
 
@@ -486,43 +489,44 @@ data_writer(_F) ->
 two_writers(_F) ->
     Raw = grant(erx_media_raw_tree, media_raw),
     [begin
-         {ok, _, _} = opened(Raw, 2, [<<"disk0">>, <<"s1.data">>], ?ERX_P9_O_RDWR),
-         {ok, _, _} = opened(Raw, 3, [<<"disk0">>, <<"s1.data">>], ?ERX_P9_O_RDWR),
-         ok = call(Raw, {clunk, First}),
+         {ok, A} = opened(Raw, [<<"disk0">>, <<"s1.data">>], rdwr),
+         {ok, B} = opened(Raw, [<<"disk0">>, <<"s1.data">>], rdwr),
+         {First, Second} = Order({A, B}),
+         ok = call(Raw, {close, First}),
          timer:sleep(100),
          ?assertEqual(raw, volume(1)),
-         ok = call(Raw, {clunk, Second}),
+         ok = call(Raw, {close, Second}),
          ok = returned(1)
-     end || {First, Second} <- [{2, 3}, {3, 2}]].
+     end || Order <- [fun(Pair) -> Pair end, fun({A, B}) -> {B, A} end]].
 
-%% A clunk settles its fid's held write first: s1 returns after the write is answered
-%% and the window flushed.
-held_while_clunked(#{window := Window}) ->
+%% A close answered while its open's write is held at the window leaves the write to
+%% settle: s1 returns after the write is answered and the window flushed.
+held_while_closed(#{window := Window}) ->
     Raw = grant(erx_media_raw_tree, media_raw),
-    {ok, _, _} = opened(Raw, 2, [<<"disk0">>, <<"s1.data">>], ?ERX_P9_O_RDWR),
+    {ok, Open} = opened(Raw, [<<"disk0">>, <<"s1.data">>], rdwr),
     flush_window(),
     Window ! hold,
-    Write = send(Raw, {write, 2, 0, <<7:4096>>}),
+    Write = send(Raw, {write, Open, 0, <<7:4096>>}),
     ?assertEqual({held, 64}, next_window()),
-    Clunk = send(Raw, {clunk, 2}),
+    Close = send(Raw, {close, Open}),
     timer:sleep(100),
     ?assertEqual(raw, volume(1)),
     Window ! release,
     ?assertMatch({ok, 512, _}, reply(Write)),
-    ?assertEqual(ok, reply(Clunk)),
+    ?assertEqual(ok, reply(Close)),
     ?assertEqual({write, 64}, next_window()),
     ?assertEqual(flush, next_window()),
     ok = returned(1).
 
-%% The end of the process holding a writing fid closes it, as its clunk would, behind its
-%% held write.
+%% The end of the process that made a writing open closes it, as its close would, and
+%% flushes its held write from the raw process, which still waits for the window's answer.
 holder_end(#{window := Window}) ->
     Raw = grant(erx_media_raw_tree, media_raw),
     Test = self(),
     Holder = spawn(fun() ->
-                           {ok, _, _} = opened(Raw, 2, [<<"disk0">>, <<"s1.data">>], ?ERX_P9_O_RDWR),
+                           {ok, Open} = opened(Raw, [<<"disk0">>, <<"s1.data">>], rdwr),
                            Window ! hold,
-                           _ = send(Raw, {write, 2, 0, <<7:4096>>}),
+                           _ = send(Raw, {write, Open, 0, <<7:4096>>}),
                            Test ! sent,
                            receive after infinity -> ok end
                    end),
@@ -540,8 +544,8 @@ holder_end(#{window := Window}) ->
 %% ejects cleanly.
 eject_after_reads(#{window := Window}) ->
     Raw = grant(erx_media_raw_tree, media_raw),
-    {ok, _, _} = opened(Raw, 2, [<<"disk0">>, <<"s1.data">>], 0),
-    ?assertMatch({ok, <<64:32, _/binary>>}, call(Raw, {read, 2, 0, 512})),
+    {ok, Open} = opened(Raw, [<<"disk0">>, <<"s1.data">>], read),
+    ?assertMatch({ok, <<64:32, _/binary>>}, call(Raw, {read, Open, 0, 512})),
     Window ! {flushes, [{error, enotsup}]},
     ?assertEqual(ok, erx_media_drive:eject(0)),
     ?assertEqual([], [W || W <- windows(), W =:= flush]).
@@ -558,15 +562,3 @@ last_window() -> lists:last([none | windows()]).
 %% Once the window has told Request, skipping what it told before.
 until_window(Request) ->
     receive {window, Request} -> ok; {window, _Other} -> until_window(Request) after ?BOUND -> timeout end.
-
-%% Grants ----------------------------------------------------------------
-
-%% A grant as its owner's start answered it, {Owner, GrantNo}.
-started({ok, Owner, Handle}) ->
-    {Owner, erx_fs:handle_number(Handle)}.
-
-pid({Owner, _No}) -> Owner.
-
-%% A frame sent to a grant, as a client of the owner's own domain sends it.
-to({Owner, No}, Frame) ->
-    Owner ! {No, Frame}.
