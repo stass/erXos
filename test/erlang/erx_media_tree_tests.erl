@@ -542,6 +542,26 @@ remove_takes_only_the_node_its_fid_names_test() ->
         stop(Tree)
     end.
 
+%% A remove and a rename_open through an open with no access act on the name it was
+%% walked to while no open holds the directory it was walked in, as each record's step
+%% walks nothing but the open's own node (docs/design-file-requests.md, "The file
+%% record"): the directory is a node of the table only while a step or an open holds it.
+an_open_with_no_access_removes_and_renames_in_an_unheld_directory_test() ->
+    #{grant := Grant} = Tree = start_proxy(ram(image("fat16.img"), infinity)),
+    D = [<<"disk0">>, <<"s1">>, <<"d">>],
+    try
+        {ok, _} = call(Grant, {mkdir, place(Grant, [<<"disk0">>, <<"s1">>]), <<"d">>, 8#755}),
+        [ok = call(Grant, {close, element(2, opened(Grant, D ++ [Name], write, [create]))})
+         || Name <- [<<"f">>, <<"g">>]],
+        F = held(Grant, D ++ [<<"f">>]),
+        G = held(Grant, D ++ [<<"g">>]),
+        ?assertEqual(ok, call(Grant, {remove, F})),
+        ?assertEqual(ok, call(Grant, {rename_open, G, place(Grant, D), <<"h">>})),
+        ?assertEqual([<<"h">>], names(Grant, D) -- [<<".">>, <<"..">>])
+    after
+        stop(Tree)
+    end.
+
 %% A volume mounted read-only refuses every change with erofs, an open for writing among
 %% them, and its status says why.
 a_read_only_volume_refuses_every_change_test() ->

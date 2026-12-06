@@ -2892,7 +2892,20 @@ tree beneath an entry"). The path depends on what the format offers:
 * **EROFS**, served through a domain's export: the inode's number; an
   image never changes, so a file's version changes only when the export
   first meets it.
-* **FAT**, which keeps no stable file numbers: a path drawn,
+* **FAT**, which keeps a stable number for a directory alone: a
+  directory's path is taken from the medium, its first cluster (the
+  root's fixed), which a rename keeps, so a directory has one path
+  however often it is walked, and its path names it while nothing holds
+  it, as a walk from an open's directory needs
+  ([design-file-requests.md](design-file-requests.md#trees)). Since any
+  entry may name a cluster, a crafted one or one in a cluster a removed
+  directory left, the server takes a walk that finds a held directory
+  at any entry but the one it holds it at as no name, so no two entries
+  lead to one held directory, and keeps a removed directory's chain, as
+  it keeps a removed file's below, while a hold names it, so no cluster
+  a held directory had names another while it is held. A file keeps no
+  stable number: its first cluster is 0 while it is empty and its
+  entry's place moves with a rename. Its path is drawn,
   the first time the server meets a file, from a counter of the domain's
   runtime, kept across the server's restarts as the version counter is,
   so no path is drawn twice while the domain lives. The server keeps the

@@ -919,7 +919,12 @@ walk of the record that is ending, never what an open relies on. The
 directory an open with no access was walked in is not held: `remove`
 and `rename_open` check the walked name in one callback
 ([The file record](#the-file-record)), so each open keeps exactly one
-hold. `hold` is the one tree call an open with no access makes, in the
+hold. That callback walks the name from the directory's node, so a
+tree names a directory by an identity that outlives its holds: a
+node's identity and its holding are separate, and every tree's
+directory node stays a name while the directory exists, the media
+volume's by its first cluster
+([design-drives.md](design-drives.md#identity)). `hold` is the one tree call an open with no access makes, in the
 step of its walk; for a tree kept in a process of its own it is one
 message each way, which a bridge's `walk` pays and no program's call
 does.

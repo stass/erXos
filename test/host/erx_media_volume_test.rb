@@ -23,8 +23,9 @@ class ErxMediaVolumeTest < Minitest::Test
   APPLICATIONS = %w[erx erx_files erx_domain erx_fat erx_media].freeze
   MODULES = %w[erx_media_volume_tests erx_media_tree_tests erx_media_volume_write_tests].freeze
   # Helpers the suites call: erx_crash_run's fsck judge, erx_fault_plan for the window's
-  # faults, fsimg's verify and its port, and the EROFS reader's fixtures and their tree.
-  HELPERS = %w[erx_fat_alloc_tests erx_fault_plan erx_ram_window erx_crash_run erx_erofs_tests].freeze
+  # faults, fsimg's verify and its port, the EROFS reader's fixtures and their tree,
+  # and the FAT checker's volume generator for a crafted volume.
+  HELPERS = %w[erx_fat_alloc_tests erx_fault_plan erx_ram_window erx_crash_run erx_erofs_tests erx_fat_damage].freeze
   # The suites eunit runs.
   SUITES = MODULES.map { |name| "test/erlang/#{name}.erl" }.freeze
   # What the build compiles: the suites and the helpers they call.
@@ -212,18 +213,18 @@ class ErxMediaVolumeTest < Minitest::Test
               to: '{{ok, Bytes}, State};',
               caught_by: 'a_sequential_read_resumes_where_the_last_one_reached_test'),
     Fault.new(name: "a removed file's key kept", path: VOLUME,
-              from: 'State#{places := Rest, nodes := Nodes#{Path := {removed, Node, Holders}}};',
+              from: 'State#{places := maps:remove(Key, Places), nodes := Nodes#{Path := {removed, Node, Holders}}};',
               to: 'State#{places := Places, nodes := Nodes#{Path := {removed, Node, Holders}}};',
               caught_by: 'a_removed_files_place_leads_to_no_path_test'),
     Fault.new(name: "a removed file's chain released while fids name it", path: VOLUME,
-              from: 'State#{places := Rest, nodes := Nodes#{Path := {removed, Node, Holders}}};',
-              to: 'released(Node, State#{places := Rest, nodes := Nodes#{Path := {removed, Node, Holders}}});',
+              from: 'State#{places := maps:remove(Key, Places), nodes := Nodes#{Path := {removed, Node, Holders}}};',
+              to: 'released(Node, State#{places := maps:remove(Key, Places), nodes := Nodes#{Path := {removed, Node, Holders}}});',
               caught_by: 'a_removed_file_lives_by_its_fids_test'),
     # The board's small files are removed by name with no fid on them: their chains are
     # released by this clause alone, so dropping it leaves 200 lost chains at the finish.
     Fault.new(name: "a removed file no fid names keeps its chain", path: VOLUME,
-              from: "        {error, _} ->\n            released(Node, State)\n",
-              to: "        {error, _} ->\n            State\n",
+              from: "        \#{} ->\n            released(Node, State)\n",
+              to: "        \#{} ->\n            State\n",
               caught_by: BOARD_CASE),
     Fault.new(name: 'a freezing checkpoint answered without the freeze', path: DURABILITY,
               from: "        freeze ->\n            Answer = Freeze(),",
@@ -254,7 +255,17 @@ class ErxMediaVolumeTest < Minitest::Test
     # A setattr record names only the attributes it changes; a chmod names no size.
     Fault.new(name: "a FAT change that takes a size it was not given as 0", path: TREE,
               from: '{ok, maps:get(size, Changes, none), ', to: '{ok, maps:get(size, Changes, 0), ',
-              caught_by: 'a_chmod_through_the_grant_changes_only_the_mode_test')
+              caught_by: 'a_chmod_through_the_grant_changes_only_the_mode_test'),
+    # A directory's path is its cluster's, which any entry may name.
+    Fault.new(name: 'a held directory taken at any entry that names its cluster', path: VOLUME,
+              from: '{named, Held, _} -> erx_fat:at(Held) =:= erx_fat:at(Found) orelse refuse(enoent);',
+              to: '{named, _Held, _} -> true;',
+              caught_by: 'two_entries_lead_to_no_held_directory_test'),
+    # A cluster no hold keeps may be another file's data by now.
+    Fault.new(name: 'a change in a directory no hold names', path: VOLUME,
+              from: "        \#{Path := {named, Node, _}} -> Node;\n        \#{} -> refuse(enoent)\n",
+              to: "        \#{Path := {named, Node, _}} -> Node;\n        \#{} -> erx_fat:directory({dir, Path band (1 bsl 40 - 1) - 1})\n",
+              caught_by: 'a_directory_has_one_path_held_or_not_test')
   ].freeze
 
   def self.images

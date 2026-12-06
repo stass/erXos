@@ -90,7 +90,7 @@ function raises propagates.
 """.
 
 -export([mount/2, mount/3, sector_runs/1, admission/2, info/1, layout/1, geometry/1, checked_clusters_max/0, check/1, check/3, root/1, walk/3, attr/1, list/2, dir_end/2, page/5,
-         read/4, key/1]).
+         read/4, key/1, at/1, directory/1]).
 -export([with_read/2, first/1, fold/4, entry_node/4, cluster_sectors/2, entry_slot/2, refreshed/2, with_contents/3,
          with_attributes/3]).
 -export_type([fat/0, fat_node/0, finding/0, refusal/0, read_sector/0, read_run/0, dir/0, event/0]).
@@ -171,8 +171,9 @@ function raises propagates.
 %% A file or directory: which it is, its key (root; a directory by its first
 %% cluster, so two entries naming one directory name one key; a file by where its
 %% entry lies, {file, ParentKey, Index}); its first cluster (0 for an empty file),
-%% its size and its modification time; and for a file, where along its chain the
-%% last read through the node reached, or none ("Reads").
+%% its size and its modification time; where its entry lies, {ParentKey, Index}, or
+%% none for the root and a directory directory/1 names; and for a file, where along
+%% its chain the last read through the node reached, or none ("Reads").
 -type key() :: root | {dir, pos_integer()} | {file, root | {dir, pos_integer()}, non_neg_integer()}.
 -record(fat_node, {key :: key(),
                    kind :: dir | file,
@@ -180,6 +181,7 @@ function raises propagates.
                    size :: non_neg_integer(),
                    mtime :: non_neg_integer(),
                    read_only :: boolean(),
+                   at = none :: none | {root | {dir, pos_integer()}, non_neg_integer()},
                    chain = none :: none | position()}).
 
 %% A file's chain position, {Index, Cluster, Looked}: the chain's Index-th cluster,
@@ -298,6 +300,26 @@ root(_Fat) ->
 -doc "Which file or directory a node is, the same for as long as the volume is mounted.".
 -spec key(fat_node()) -> key().
 key(#fat_node{key = Key}) -> Key.
+
+-doc """
+Where node Node's entry lies, {ParentKey, Index}: entry Index of the directory keyed
+ParentKey, as the walk, listing or change that answered Node found it; `none` for the
+root, which no entry names, and for a directory directory/1 names. A directory's key
+is its first cluster, which any entry may name, so this tells which entry named it.
+""".
+-spec at(fat_node()) -> none | {root | {dir, pos_integer()}, non_neg_integer()}.
+at(#fat_node{at = At}) -> At.
+
+-doc """
+The directory key Key names, to walk, list or change in: its first cluster alone,
+with no entry, size or time, since only its entries are read; the root for `root`.
+Every read of its chain checks its clusters (dir_fold/4), so a key that names no
+directory's chain reads as `does_not_read`, never outside the volume.
+""".
+-spec directory(root | {dir, non_neg_integer()}) -> fat_node().
+directory(Key) ->
+    #fat_node{key = Key, kind = dir, first = case Key of root -> root; {dir, C} -> C end,
+              size = 0, mtime = ?FAT_EPOCH, read_only = false}.
 
 -doc "A node's kind, size, modification time in UNIX seconds, and read-only attribute.".
 -spec attr(fat_node()) -> #{kind := dir | file, size := non_neg_integer(), mtime := non_neg_integer(),
@@ -555,9 +577,7 @@ refreshed(#fat_node{key = {file, Parent, Index}} = File, Fat) ->
 
 %% Entry Index of the directory key Parent names: its sector and byte offset.
 slot_of(Parent, Index, Fat) ->
-    Dir = #fat_node{key = Parent, kind = dir, first = case Parent of root -> root; {dir, C} -> C end,
-                    size = 0, mtime = ?FAT_EPOCH, read_only = false},
-    {{_Counted, Found}, Total} = dir_fold(Dir, Fat, nth_sector(Index div ?ENTRIES_PER_SECTOR), {0, none}),
+    {{_Counted, Found}, Total} = dir_fold(directory(Parent), Fat, nth_sector(Index div ?ENTRIES_PER_SECTOR), {0, none}),
     Index < Total orelse fail(does_not_read),
     {Found, Index rem ?ENTRIES_PER_SECTOR * ?ENTRY}.
 
@@ -1154,7 +1174,7 @@ listed(Short = #{name := Bytes, flags := Case}, Long, #{fat := Fat, parent := Pa
 short_node(Fat, Parent, Index, Short) ->
     Kind = erx_fat_entry:kind(Short),
     First = erx_fat_entry:first(Short, Fat#fat.type),
-    #fat_node{key = node_key(Fat, Kind, First, Parent, Index), kind = Kind, first = First,
+    #fat_node{key = node_key(Fat, Kind, First, Parent, Index), kind = Kind, first = First, at = {Parent, Index},
               size = case Kind of file -> maps:get(size, Short); dir -> 0 end,
               mtime = erx_fat_entry:mtime(Short), read_only = erx_fat_entry:read_only(Short)}.
 

@@ -1231,7 +1231,7 @@ and refuses it. Joining takes:
   gate;
 * **its mount allowance** taken from `media_volume_bytes`, 2 MiB, so a volume
   larger than the allowance admits answers `enomem`, refused by name;
-* **qid paths drawn per mount**, as FAT's are, since its
+* **qid paths drawn per mount**, as FAT's files' are, since its
   own 64-bit path does not fit beside the mount's number
   ([Identity](#identity));
 * **a finish**, its checkpoint, as every writable format has
@@ -1746,16 +1746,31 @@ medium ([Finishing a volume](#finishing-a-volume)); any other answers
 
 A file's qid path is its volume's mount number, drawn from the media
 domain's counter at each mount, in its high 24 bits, and the path its
-format gives it within the volume in its low 40: EROFS's inode number plus one,
-bounded by the image's length, and FAT's paths drawn per
-mount as the storage design draws them
+format gives it within the volume in its low 40, the medium's identity
+wherever the format gives one: EROFS's inode number plus one,
+bounded by the image's length; for FAT, a directory's first cluster
+plus one, so no cluster an entry names, 0 included, gives the root's 0,
+and a file's path drawn per mount above every directory's, from
+2^32 + 1, as the storage design draws them
 ([design-storage.md](design-storage.md#read-write-storage), "File
-identity and version"). A volume draws its mount number when its process
+identity and version"). A node's identity and its holding are
+separate: a directory no hold names is still named by its path, so a
+`remove` or `rename_open` through an open with no access walks its
+name again from a directory nothing holds, while a file, whose
+identity the medium does not keep, is named only while a hold names
+it. A volume draws its mount number when its process
 starts, whatever its outcome, and its root takes path 0 within it, so the
 listing of `diskN` names every volume by its root's qid, one that answers
 `eio` at its walk included. The root, each `diskN`, `status` and `ctl` take
-fixed paths of mount number 0. So no path names two files while the
-media domain lives, and a medium mounted again is another set of files.
+fixed paths of mount number 0. So no file's path names two files while
+the media domain lives, and a medium mounted again is another set of
+files. A FAT directory's path names a later directory made in its
+cluster once the first is removed and no hold keeps its chain: the
+price of naming a directory nothing holds, since FAT keeps no
+generation. A client that caches by qid path may take the new
+directory for the old one only once the old one is gone, and a change
+in a directory nothing holds acts only on a node a hold names at the
+entry it finds, so a stale path never moves or removes another node.
 A mount past the 24 bits' last number fails with `enfile`.
 
 ### Links and rights

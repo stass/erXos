@@ -137,19 +137,10 @@ goes to the document of the subsystem its component pointer names.
   the walked set and `forget`. A hold also draws a version stamp through `step/2` that it never
   spends, and test/erlang/erx_fs_core_model_tests.erl acts as a tree without declaring the
   behaviour, so the build does not check that it has `hold/2`.
-* [Medium] An open with no access holds only its node, not the directory it was walked
-  in (erlang/apps/erx_files/src/erx_fs_owner.erl, `still_named/4`; docs/design-file-requests.md,
-  "Trees"), and a step forgets every node it walked: on the media volume a directory no
-  open holds leaves the table at its step's end, so a later `remove` or `rename_open`
-  through the open, which walks the name again from that directory, answers `enoent`
-  for a valid request (a bridge's `Tremove` of a fid walked through two names). The
-  design's one callback that checks the walked name should find the entry from the
-  open's own node (the media volume's entry key), not from a held directory. The class:
-  a media node is a slot of the volume's table, so it names nothing once unheld, where
-  every other tree's node stays a name while its file exists; drawing a media node's
-  path from its FAT key would make it so, and give a directory one qid across walks.
-  The failing case is an_open_with_no_access_removes_and_renames_in_an_unheld_directory
-  (answers `enoent`), kept out of the tree until the fix.
+* [Medium] Media volume (erlang/apps/erx_media/src/erx_media_volume.erl, `unnamed/2`): that a removed
+  directory a hold names keeps its chain until its last forget, so no cluster a held node had names
+  another node and a listing of it never reads another file's data, has no test and no seeded fault
+  (design-storage.md's verification item on a listing fid kept across an rmdir names one).
 * [Medium] Media volume keeper (erlang/apps/erx_media/src/erx_media_volume.erl, `handle_info` of
   `ERX_FS_WAIT`): the volume runs its kept reads and writes in mailbox order and ignores a flush, so
   an open's end waits for every request queued ahead of the flush, each up to its 40 s window

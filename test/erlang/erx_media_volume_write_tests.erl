@@ -661,8 +661,8 @@ held_until_told(Pid, Owner) ->
 %% The table counts holds, one grant's on one file, so a file every grant walks
 %% fills it as many files do, and past it a walk by another grant answers enfile
 %% while a grant that already holds the file walks it again. A grant is watched only
-%% from its first hold to its last, however that hold ends, a directory's removal
-%% among them, so the grants the volume watches never outnumber the holds however
+%% from its first hold to its last, however that hold ends, the last forget of a
+%% removed directory among them, so the grants the volume watches never outnumber the holds however
 %% many come and go (docs/design-storage.md, "File identity and version").
 a_grant_is_watched_only_while_it_holds_test_() ->
     {timeout, 300, fun() -> watched_while_holding() end}.
@@ -681,11 +681,59 @@ watched_while_holding() ->
     [Grant ! {forget, File} || Grant <- Grants],
     [receive {forgot, Grant} -> ok end || Grant <- Grants],
     ?assertEqual(Watched, maps:get(holders, sys:get_state(Pid))),
-    %% A grant whose one hold is a directory another grant removes.
+    %% A grant whose one hold is a directory another grant removes: it holds the
+    %% removed directory until it forgets it.
     InDir = walker(Pid, Root, <<"d">>, {ok, dir, Dir}),
+    ok = erx_media_volume:forget(Pid, Dir),
     ok = erx_media_volume:rmdir(Pid, Root, <<"d">>),
+    ?assert(is_map_key(InDir, maps:get(holders, sys:get_state(Pid)))),
+    ?assertEqual({error, enoent}, erx_media_volume:walk(Pid, Dir, <<"x">>)),
+    InDir ! {forget, Dir},
+    receive {forgot, InDir} -> ok end,
     ?assertEqual(Watched, maps:get(holders, sys:get_state(Pid))),
     [Grant ! stop || Grant <- [InDir, Late | Grants]],
+    finish(Pid).
+
+%% A directory's path is its cluster's (erx_media_volume, "A qid path"): two walks
+%% with no hold between answer one path, a rename keeps it, and the path names the
+%% directory while no holder does, so a walk from it finds what the directory holds;
+%% a change in it moves only a node a hold names. A file's path stays while it is
+%% held, across a rename too.
+a_directory_has_one_path_held_or_not_test() ->
+    Base = image("fat16.img"),
+    Pid = volume(ram(Base, infinity), Base),
+    {ok, dir, Root} = erx_media_volume:root(Pid),
+    {ok, dir, Dir} = erx_media_volume:mkdir(Pid, Root, <<"d">>),
+    {ok, file, File} = erx_media_volume:create(Pid, Dir, <<"f">>),
+    ok = erx_media_volume:forget(Pid, Dir),
+    ?assertNot(is_map_key(Dir, maps:get(nodes, sys:get_state(Pid)))),
+    ?assertEqual({ok, file, File}, erx_media_volume:walk(Pid, Dir, <<"f">>)),
+    ?assertEqual({ok, dir, Dir}, erx_media_volume:walk(Pid, Root, <<"d">>)),
+    ok = erx_media_volume:forget(Pid, Dir),
+    ?assertEqual({error, enoent}, erx_media_volume:mkdir(Pid, Dir, <<"x">>)),
+    ?assertEqual({error, enoent}, erx_media_volume:rename(Pid, Root, <<"d">>, Dir, <<"x">>)),
+    ok = erx_media_volume:rename(Pid, Root, <<"d">>, Root, <<"e">>),
+    ok = erx_media_volume:rename(Pid, Dir, <<"f">>, Root, <<"g">>),
+    ?assertEqual({ok, dir, Dir}, erx_media_volume:walk(Pid, Root, <<"e">>)),
+    ?assertEqual({ok, file, File}, erx_media_volume:walk(Pid, Root, <<"g">>)),
+    ?assertEqual({error, enoent}, erx_media_volume:walk(Pid, Root, <<"d">>)),
+    finish(Pid).
+
+%% A crafted volume whose two entries name one directory's cluster: a walk of either
+%% answers the cluster's one path, but while one holds it, a walk that finds it at the
+%% other entry answers enoent, so no two entries lead to one held directory.
+two_entries_lead_to_no_held_directory_test() ->
+    V0 = erx_fat_damage:volume(16, [{dir, <<"A">>, []}, {dir, <<"B">>, []}]),
+    V = erx_fat_damage:start(V0, <<"/B">>, erx_fat_damage:first(V0, <<"/A">>)),
+    Read = erx_fat_damage:read(V),
+    Base = << <<Sector/binary>> || I <- lists:seq(0, erx_fat_damage:sectors(V) - 1), {ok, Sector} <- [Read(I)] >>,
+    Pid = volume(ram(Base, infinity), Base),
+    {ok, dir, Root} = erx_media_volume:root(Pid),
+    {ok, dir, A} = erx_media_volume:walk(Pid, Root, <<"A">>),
+    ?assertEqual({error, enoent}, erx_media_volume:walk(Pid, Root, <<"B">>)),
+    ok = erx_media_volume:forget(Pid, A),
+    ?assertEqual({ok, dir, A}, erx_media_volume:walk(Pid, Root, <<"B">>)),
+    ?assertEqual({error, enoent}, erx_media_volume:walk(Pid, Root, <<"A">>)),
     finish(Pid).
 
 %% An open's hold takes the walk's hold of its process (hold/2): on a full table it
@@ -779,7 +827,7 @@ waiting_release(Pid) ->
     #{batch := B} = sys:get_state(Pid),
     B.
 
-%% A change refused for a directory no fid names writes nothing: the lookup comes
+%% A change refused for a path that names nothing writes nothing: the lookup comes
 %% before the dirty flag, so a clean volume stays clean on the medium as in the
 %% volume's state, and its finish leaves the medium as it was.
 a_refused_change_leaves_a_clean_volume_clean_test() ->
@@ -787,10 +835,12 @@ a_refused_change_leaves_a_clean_volume_clean_test() ->
     Proxy = ram(Base, infinity),
     Pid = volume(Proxy, Base),
     {ok, dir, Root} = erx_media_volume:root(Pid),
-    ?assertEqual({error, enoent}, erx_media_volume:mkdir(Pid, Root + 1, <<"d">>)),
-    ?assertEqual({error, enoent}, erx_media_volume:remove(Pid, Root + 1, <<"d">>)),
+    %% The mount's last number, a file's no hold names.
+    Nothing = Root + (1 bsl 40) - 1,
+    ?assertEqual({error, enoent}, erx_media_volume:mkdir(Pid, Nothing, <<"d">>)),
+    ?assertEqual({error, enoent}, erx_media_volume:remove(Pid, Nothing, <<"d">>)),
     {ok, [{Name, _, _} | _]} = entries(Pid, Root),
-    ?assertEqual({error, enoent}, erx_media_volume:rename(Pid, Root, Name, Root + 1, <<"e">>)),
+    ?assertEqual({error, enoent}, erx_media_volume:rename(Pid, Root, Name, Nothing, <<"e">>)),
     ?assertEqual({error, eexist}, erx_media_volume:mkdir(Pid, Root, Name)),
     ?assertMatch(#{dirty := false}, sys:get_state(Pid)),
     finish(Pid),

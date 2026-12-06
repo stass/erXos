@@ -56,10 +56,14 @@ each naming its file or directory by its qid path: create/3 and create/4, mkdir/
 truncate/3, setattr/3, remove/3, rmdir/3, rename/5 and fsync/1; a volume mounted
 `ro` answers each `erofs`.
 
-**Files by fid** (docs/design-storage.md, "File identity and version"). The volume
-keeps a table of the nodes fids name, each under its qid path with the set of its
-holders, and beside it a key from where a name's entry lies (erx_fat:key/1) to the
-path of the node there. A holder is the tree's owner, which holds each node a
+**Files by fid** (docs/design-storage.md, "File identity and version"). A node's
+identity is the medium's where the medium gives one: the root's, and a directory's,
+its first cluster (erx_fat:key/1), so a directory's qid path follows from the medium
+and a directory no holder names is still named by its path (directory/2). A file's
+key is where its entry lies, which a rename moves, so a file's path is drawn and kept
+while it is held. The volume keeps a table of the nodes fids name, each under its qid
+path with the set of its holders, and beside it a key from where a file's entry lies
+to the path of the file there. A holder is the tree's owner, which holds each node a
 callback of its tree answered for a grant until none of the grant's opens names it
 and then forgets it (erx_fs, `forget/2`): every named answer, of root/1, walk/3,
 create/3 and mkdir/3, adds its caller to the node's holders, and forget/2 takes the
@@ -71,12 +75,18 @@ takes it and its holds from every node, so no client's opens or walks can leave 
 node held after the grant lets it go or the owner ends. The mount holds the
 root. A node no holder names leaves the table, so a file walked
 again after its last clunk may get a new path, and a listing answers the path the
-table has for a name or one drawn for it alone. A rename moves the key and a
+table has for a file's name or one drawn for it alone; a directory has one path
+however often it is walked. A rename moves a file's key and a
 removal drops it, so a name made later in the same place is another file with a
-path of its own. A removed file stays in the table, out of the key, and reads,
-writes and takes setattr through its path as before, publishing no entry, until its last
-holder forgets it; then its chain goes to the next batch's release. A removed
-directory leaves the table at once, so its path answers `enoent`. The table is
+path of its own. A removed file or directory stays in the table, out of the key, its
+chain kept, until its last holder forgets it; then its chain goes to the next
+batch's release, so no cluster a held node had names another node. A removed file
+reads, writes and takes setattr through its path as before, publishing no entry; a
+removed directory still answers its attributes and its listing, of no names, and a
+walk from it, or a change in it, answers `enoent`.
+Since a directory's cluster may be named by any entry, a crafted one or one in a
+cluster since reused, a walk that finds a held directory at any entry but its own
+answers `enoent` (named_at/3), so no two entries lead to one held node. The table is
 counted in holds, one holder's on one node, a removed file's among them: at most
 table_max/0, as many as fit a quarter of the volume's memory bound, and it evicts
 none: a root, walk, create or mkdir that would add a hold to a full table answers
@@ -111,9 +121,16 @@ or that mounted no files, answers `eio`.
 
 A qid path is the volume's mount number, drawn from the media domain's counter
 (new_mounts/0) when the process starts, whether or not it serves files, in its high
-24 bits, and in its low 40 a number of this mount's, drawn in order and never
-twice, the root's 0 ("Identity"), so no path names two files while the media
-domain lives and a medium mounted again is another set of files. root_path/1
+24 bits, and in its low 40 the node's number in this mount ("Identity"): the root's
+0, a directory's its first cluster plus one, so no cluster a medium names, 0
+included, gives the root's number, and a file's drawn in order and never twice above
+every directory's, from 2^32 + 1. So no file's path names two files while the media
+domain lives, and a medium mounted again is another set of files. A directory's
+path names a later directory made in its cluster once the first is removed and no
+hold keeps its chain, the price of naming a directory nothing holds, since FAT
+keeps no generation; a change in a directory nothing holds acts only on a node a
+hold names at the entry it finds (directory/2), so a stale path moves or removes
+no other node. root_path/1
 answers the root's path for any outcome, which the listing of the drive's
 directory shows for `sN`. A mount past the 24 bits' last number is
 `{none, {failed, enfile}}` and has no path, and a node past the 40 bits' last
@@ -135,6 +152,9 @@ number answers `enfile`.
 
 -define(MOUNT_BITS, 24).
 -define(NODE_BITS, 40).
+%% The first number drawn for a file, above every directory's, a first cluster of 32 bits
+%% plus one ("A qid path").
+-define(FIRST_DRAWN, (1 bsl 32 + 1)).
 %% Where the media domain's mount counter lies (new_mounts/0), and its two slots: the
 %% last number drawn, and whether the media service has frozen (freeze_mounts/0), 1 once
 %% it has.
@@ -445,7 +465,7 @@ init({Proxy, Volume}) ->
     %% unless finish/1 ran it.
     process_flag(trap_exit, true),
     {ok, #{proxy => Proxy, volume => Volume, finished => false, batch => read_only, dirty => false,
-           timer => none, places => #{}, nodes => #{}, holders => #{}, next => 0, table_max => table_max()},
+           timer => none, places => #{}, nodes => #{}, holders => #{}, next => ?FIRST_DRAWN, table_max => table_max()},
      {continue, mount}}.
 
 -doc false.
@@ -615,7 +635,7 @@ request({root, Holder}, #{mount := Mount} = State) ->
     {_Held, Node, _Holders} = entry(Root, State),
     {{ok, dir, Root}, holder_added(Root, Node, Holder, State)};
 request({walk, Dir, Name, Holder}, State) ->
-    named_node(fat(erx_fat:walk(node(Dir, State), Name, view(State))), Holder, State);
+    named_node(fat(erx_fat:walk(directory(Dir, State), Name, view(State))), Holder, State);
 request({hold, Path, Hold}, State) ->
     {_Held, Node, _Holders} = entry(Path, State),
     {ok, hold_taken(Path, Node, Hold, State)};
@@ -640,17 +660,17 @@ request(_Change, #{batch := read_only} = State) ->
 request(fsync, State) ->
     {ok, committed(State)};
 request({create, Dir, Name, Existing, Holder}, State) ->
-    Parent = node(Dir, State),
+    Parent = held_directory(Dir, State),
     case {erx_fat:walk(Parent, Name, view(State)), Existing} of
         {{error, not_found}, _} ->
-            made(fun(B) -> erx_fat_dir:create(B, Parent, Name, now_s()) end, Holder, State);
+            made(file, fun(B) -> erx_fat_dir:create(B, Parent, Name, now_s()) end, Holder, State);
         {{ok, _Node}, refuse} -> refuse(eexist);
         {{ok, Node}, _} -> opened_existing(Node, Existing, Holder, State);
         {{error, Why}, _} -> refuse(errno(Why))
     end;
 request({mkdir, Dir, Name, Holder}, State) ->
-    Parent = node(Dir, State),
-    made(fun(B) -> erx_fat_dir:mkdir(B, Parent, Name, now_s()) end, Holder, State);
+    Parent = held_directory(Dir, State),
+    made(dir, fun(B) -> erx_fat_dir:mkdir(B, Parent, Name, now_s()) end, Holder, State);
 request({write, Path, Offset, Bytes}, State) ->
     Offset + byte_size(Bytes) =< ?FILE_MAX orelse refuse(efbig),
     #{size := Size} = erx_fat:attr(node(Path, State)),
@@ -668,28 +688,33 @@ request({truncate, Path, Size}, State) ->
 request({setattr, Path, Changes}, State) ->
     {ok, changed(Path, {setattr, Changes}, State)};
 request({remove, Dir, Name}, State) ->
-    Parent = node(Dir, State),
-    {Node, Next} = batched(fun(B) -> erx_fat_dir:remove(B, Parent, Name) end, State),
-    {ok, held(unnamed(Node, Next))};
+    removed(fun erx_fat_dir:remove/3, held_directory(Dir, State), Name, State);
 request({rmdir, Dir, Name}, State) ->
-    Parent = node(Dir, State),
-    {Node, Next} = batched(fun(B) -> erx_fat_dir:rmdir(B, Parent, Name) end, State),
-    {ok, held(unnamed(Node, Next))};
-request({unlink_node, Dir, Name, Path}, #{places := Places} = State) ->
-    Found = fat(erx_fat:walk(node(Dir, State), Name, view(State))),
-    maps:get(erx_fat:key(Found), Places, none) =:= Path orelse refuse(enoent),
+    removed(fun erx_fat_dir:rmdir/3, held_directory(Dir, State), Name, State);
+request({unlink_node, Dir, Name, Path}, State) ->
+    Parent = directory(Dir, State),
+    Found = fat(erx_fat:walk(Parent, Name, view(State))),
+    named_at(Found, Path, State),
     case kind(Found) of
-        file -> request({remove, Dir, Name}, State);
-        dir -> request({rmdir, Dir, Name}, State)
+        file -> removed(fun erx_fat_dir:remove/3, Parent, Name, State);
+        dir -> removed(fun erx_fat_dir:rmdir/3, Parent, Name, State)
     end;
-request({rename, FromDir, From, ToDir, To}, State) ->
-    {Source, Target} = {node(FromDir, State), node(ToDir, State)},
-    Moving = erx_fat:key(fat(erx_fat:walk(Source, From, view(State)))),
+request({rename, FromDir, From, ToDir, To}, #{nodes := Nodes} = State) ->
+    {Source, Target} = {directory(FromDir, State), held_directory(ToDir, State)},
+    Found = fat(erx_fat:walk(Source, From, view(State))),
+    Moving = erx_fat:key(Found),
+    %% From a directory no hold names, only a node a hold names at this entry moves.
+    is_map_key(FromDir, Nodes) orelse named_at(Found, known_path(Moving, State), State),
     {{Node, Replaced}, Next} = batched(fun(B) -> erx_fat_dir:rename(B, Source, From, Target, To) end, State),
     State1 = case Replaced of none -> Next; _ -> unnamed(Replaced, Next) end,
     {ok, held(moved(Moving, Node, State1))};
 request(_Other, State) ->
     {{error, einval}, State}.
+
+%% The name Name in directory Parent taken away by Remove(Batch, Parent, Name).
+removed(Remove, Parent, Name, State) ->
+    {Node, Next} = batched(fun(B) -> Remove(B, Parent, Name) end, State),
+    {ok, held(unnamed(Node, Next))}.
 
 %% A growth to Target past a file's size Size, zeroed a part at a time all the way to
 %% Target, each part a change of its own of at most p9_io_max bytes, so that no change
@@ -757,12 +782,18 @@ file_changed(removed, {write, Offset, Bytes}, B, File) -> erx_fat_dir:write_remo
 file_changed(removed, {truncate, Size}, B, File) -> erx_fat_dir:truncate_removed(B, File, Size);
 file_changed(removed, {setattr, Changes}, B, File) -> erx_fat_dir:setattr_removed(B, File, Changes).
 
-%% A new name made by Make(Batch): its node, held by Holder under a path drawn before
-%% the change, so a table with no room refuses while nothing is written.
-made(Make, Holder, State) ->
+%% A new name made by Make(Batch): its node, held by Holder, a file's under a path drawn
+%% before the change and a directory's under its cluster's, the room checked before the
+%% change, so a table with no room refuses while nothing is written.
+made(file, Make, Holder, State) ->
     {Path, Drawn} = fresh(State),
     {Node, Made} = batched(Make, Drawn),
-    {{ok, kind(Node), Path}, held(placed(Node, Path, Holder, Made))}.
+    {{ok, file, Path}, held(placed(Node, Path, Holder, Made))};
+made(dir, Make, Holder, State) ->
+    room(State),
+    {Node, Made} = batched(Make, State),
+    Path = known_path(erx_fat:key(Node), Made),
+    {{ok, dir, Path}, held(placed(Node, Path, Holder, Made))}.
 
 %% The file lcreate found at its name, held for Holder, and emptied for truncate; a
 %% truncate refused drops the hold again from the state it leaves when the create
@@ -823,17 +854,16 @@ sent(Result, B, State) ->
                                fun(Sector, Count, Bytes) -> placed_write(Proxy, Volume, Sector, Count, Bytes) end)),
     {Result, Marked#{batch := Unsent}}.
 
-%% Node's name taken away, so its place leads to no path. A file a holder names stays
-%% in the table as removed; a directory leaves it, and a file no holder names, or a
-%% directory, has its chain go to a coming release.
+%% Node's name taken away, so no walk leads to it. A file or directory a holder names
+%% stays in the table as removed, its chain kept, so its cluster names nothing else
+%% while it is held; one no holder names has its chain go to a coming release.
 unnamed(Node, #{places := Places, nodes := Nodes} = State) ->
-    case {maps:take(erx_fat:key(Node), Places), kind(Node)} of
-        {{Path, Rest}, file} ->
-            {named, _, Holders} = maps:get(Path, Nodes),
-            State#{places := Rest, nodes := Nodes#{Path := {removed, Node, Holders}}};
-        {{Path, Rest}, dir} ->
-            released(Node, dropped(Path, State#{places := Rest}));
-        {error, _} ->
+    Key = erx_fat:key(Node),
+    Path = known_path(Key, State),
+    case Nodes of
+        #{Path := {named, _, Holders}} when Path =/= none ->
+            State#{places := maps:remove(Key, Places), nodes := Nodes#{Path := {removed, Node, Holders}}};
+        #{} ->
             released(Node, State)
     end.
 
@@ -899,7 +929,7 @@ unwatched(Holder, #{nodes := Nodes, holders := Holders} = State) ->
     end.
 
 %% Holder lets the node at Path go: once no holder names it, the node leaves the
-%% table, and a removed file's chain goes to a coming release. A path Holder does
+%% table, and a removed file's or directory's chain goes to a coming release. A path Holder does
 %% not hold changes nothing.
 forgotten(Path, Holder, #{places := Places, nodes := Nodes} = State) ->
     case Nodes of
@@ -926,18 +956,20 @@ holder_ended(Pid, #{nodes := Nodes, holders := Holders} = State) ->
     lists:foldl(fun({Path, Holder}, Acc) -> forgotten(Path, Holder, Acc) end,
                 State#{holders := maps:remove(Pid, Holders)}, Held).
 
-%% Every chain a removed file still keeps, released at the finish.
+%% Every chain a removed file or directory still keeps, released at the finish.
 released_all(#{nodes := Nodes} = State) ->
     maps:fold(fun(_Path, {removed, Node, _Holders}, Acc) -> released(Node, Acc); (_Path, _Named, Acc) -> Acc end,
               State, Nodes).
 
-%% The renamed entry, once at place Old, now Node at its new place.
+%% The renamed entry, once keyed Old, now Node at its new place: a file's key moves
+%% with its entry, a directory's, its cluster, stays, and a held node takes its new
+%% place either way.
 moved(Old, Node, #{places := Places, nodes := Nodes} = State) ->
-    case maps:take(Old, Places) of
-        {Path, Rest} ->
-            {named, _, Holders} = maps:get(Path, Nodes),
-            State#{places := Rest#{erx_fat:key(Node) => Path}, nodes := Nodes#{Path := {named, Node, Holders}}};
-        error ->
+    Path = known_path(Old, State),
+    case Nodes of
+        #{Path := {named, _, Holders}} when Path =/= none ->
+            keyed(Node, Path, State#{places := maps:remove(Old, Places), nodes := Nodes#{Path := {named, Node, Holders}}});
+        #{} ->
             State
     end.
 
@@ -1036,7 +1068,7 @@ serving(Fat, #{outcome := Outcome} = State) ->
             end,
     named_root(State#{fat => Fat, batch => Batch}).
 
-%% The root named first, so its number is 0, held by the mount.
+%% The root, whose number is 0, held by the mount.
 named_root(#{fat := none} = State) -> State;
 named_root(#{fat := Fat} = State) -> element(2, named_node(erx_fat:root(Fat), mount, State)).
 
@@ -1056,6 +1088,51 @@ entry(Path, #{nodes := Nodes}) ->
 %% The node at Path: a named one or a removed file's.
 node(Path, State) -> element(2, entry(Path, State)).
 
+%% The directory at Path to walk from: the table's node while a holder names it, so a
+%% removed one answers enoent, and otherwise the directory its number names on the
+%% medium, its first cluster less one, which every read of its chain checks
+%% (erx_fat:directory/1). A path of a file the table does not hold names nothing.
+%%
+%% A cluster no hold keeps may since be another file's data, so a directory no hold
+%% names is only walked: a change in it is the remove or rename of a node the table
+%% holds named at the entry the change finds (named_at/3), checked in the same request
+%% (unlink_node, a rename's source); every other change takes held_directory/2.
+directory(Path, #{mount := Mount, nodes := Nodes}) ->
+    Number = Path band (1 bsl ?NODE_BITS - 1),
+    case Nodes of
+        #{Path := {named, Node, _}} -> Node;
+        #{Path := {removed, _, _}} -> refuse(enoent);
+        #{} when Path bsr ?NODE_BITS =:= Mount, Number > 0, Number < ?FIRST_DRAWN ->
+            erx_fat:directory({dir, Number - 1});
+        #{} -> refuse(enoent)
+    end.
+
+%% The directory at Path to change in: the table's while a holder names it, else enoent.
+held_directory(Path, #{nodes := Nodes}) ->
+    case Nodes of
+        #{Path := {named, Node, _}} -> Node;
+        #{} -> refuse(enoent)
+    end.
+
+%% The path the node keyed Key has as far as the medium names it ("A qid path"): the
+%% root's number is 0 and a directory's its first cluster plus one; a file's is the
+%% table's while it holds the file, `none` while it does not.
+known_path(root, #{mount := Mount}) -> Mount bsl ?NODE_BITS;
+known_path({dir, Cluster}, #{mount := Mount}) -> (Mount bsl ?NODE_BITS) bor (Cluster + 1);
+known_path({file, _, _} = Key, #{places := Places}) -> maps:get(Key, Places, none).
+
+%% Name Found leads to the node the table holds named at Path: Found's key leads to
+%% Path, and the node there lies at the entry Found was found at. A directory's key is
+%% its cluster, which any entry, a crafted one or one in a cluster since reused, may
+%% name; so a walk that finds a held directory anywhere but at its own entry answers
+%% enoent, and no name reaches a removed node.
+named_at(Found, Path, State) ->
+    known_path(erx_fat:key(Found), State) =:= Path orelse refuse(enoent),
+    case entry(Path, State) of
+        {named, Held, _} -> erx_fat:at(Held) =:= erx_fat:at(Found) orelse refuse(enoent);
+        {removed, _, _} -> refuse(enoent)
+    end.
+
 %% A read of the file at Path, and the table with the file's node as the read left it,
 %% holding the chain position it reached (erx_fat's module documentation, "Chain
 %% positions"); a change of the file replaces the node with one holding none.
@@ -1066,17 +1143,21 @@ fat_read(Path, Offset, Count, #{nodes := Nodes} = State) ->
         {error, Why} -> refuse(errno(Why))
     end.
 
-%% Node, as a walk or a create found it, held by Holder: under the path its place
-%% leads to, kept as the volume now reads it, or else added to the table under the
-%% next path drawn.
-named_node(Node, Holder, #{places := Places} = State) ->
-    Key = erx_fat:key(Node),
-    case Places of
-        #{Key := Path} ->
-            {{ok, kind(Node), Path}, holder_added(Path, Node, Holder, State)};
-        #{} ->
+%% Node, as a walk or a create found it, held by Holder: under its known path, kept as
+%% the volume now reads it once named_at/3 finds it the table's node there, or else
+%% added to the table, a directory under its known path and a file under the next path
+%% drawn.
+named_node(Node, Holder, #{nodes := Nodes} = State) ->
+    case known_path(erx_fat:key(Node), State) of
+        none ->
             {Path, Drawn} = fresh(State),
-            {{ok, kind(Node), Path}, placed(Node, Path, Holder, Drawn)}
+            {{ok, kind(Node), Path}, placed(Node, Path, Holder, Drawn)};
+        Path when is_map_key(Path, Nodes) ->
+            named_at(Node, Path, State),
+            {{ok, kind(Node), Path}, holder_added(Path, Node, Holder, State)};
+        Path ->
+            room(State),
+            {{ok, kind(Node), Path}, placed(Node, Path, Holder, State)}
     end.
 
 %% The path for a node the table does not hold, drawn while the table has room for its
@@ -1085,24 +1166,30 @@ fresh(State) ->
     room(State),
     drawn(State).
 
-%% Node in the table under Path, which fresh/1 drew, held by Holder.
-placed(Node, Path, Holder, #{places := Places, nodes := Nodes} = State) ->
-    watched(Holder, State#{places := Places#{erx_fat:key(Node) => Path},
-                             nodes := Nodes#{Path => {named, Node, #{Holder => []}}}}).
+%% Node in the table under Path, its known one or one fresh/1 drew, held by Holder.
+placed(Node, Path, Holder, #{nodes := Nodes} = State) ->
+    watched(Holder, keyed(Node, Path, State#{nodes := Nodes#{Path => {named, Node, #{Holder => []}}}})).
 
-%% A page's names, each under the path its place leads to, or one drawn for the
-%% listing alone, since no fid names it, with the offset that follows it.
+%% A file's place leading to its path Path; a directory's path is its cluster's.
+keyed(Node, Path, #{places := Places} = State) ->
+    case erx_fat:key(Node) of
+        {file, _, _} = Key -> State#{places := Places#{Key => Path}};
+        _Dir -> State
+    end.
+
+%% A page's names, each under its known path, or a file's drawn for the listing
+%% alone, since no fid names it, with the offset that follows it.
 listed([], Acc, State) ->
     {{ok, lists:reverse(Acc)}, State};
-listed([{Name, Node, Offset} | Rest], Acc, #{places := Places} = State) ->
-    Key = erx_fat:key(Node),
-    {Path, Next} = case Places of
-                       #{Key := Kept} -> {Kept, State};
-                       #{} -> drawn(State)
+listed([{Name, Node, Offset} | Rest], Acc, State) ->
+    {Path, Next} = case known_path(erx_fat:key(Node), State) of
+                       none -> drawn(State);
+                       Known -> {Known, State}
                    end,
     listed(Rest, [{Name, kind(Node), Path, Offset} | Acc], Next).
 
-%% The next of the mount's paths, which are never drawn twice.
+%% The next of the mount's paths for files, above every directory's number, which are
+%% never drawn twice.
 drawn(#{mount := Mount, next := Next} = State) when Next < 1 bsl ?NODE_BITS ->
     {(Mount bsl ?NODE_BITS) bor Next, State#{next := Next + 1}};
 drawn(_State) ->
