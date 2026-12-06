@@ -69,7 +69,7 @@ open(Grant, Place, Access) ->
     open(Grant, Place, Access, []).
 
 open(Grant, Place, Access, Flags) ->
-    {ok, Open} = call(Grant, {open, Place, Access, Flags, 8#644}),
+    {ok, Open, _} = call(Grant, {open, Place, Access, Flags, 8#644}),
     Open.
 
 %% The callbacks erx_fs_test_tree reported to its observer since the last call.
@@ -418,7 +418,7 @@ a_pending_grant_runs_pipelined_requests_after_its_outcome_test() ->
                                                 {open, at(Grant, [<<"x">>]), read, [], 0}]],
     ?assertEqual([none, none], [reply_within(Tag, 100) || Tag <- Tags]),
     ok = erx_fs:outcome(pid(Grant), {ok, [{file, <<"x">>, <<"hello">>}]}),
-    [Attr, {ok, Open}] = [answer(Tag) || Tag <- Tags],
+    [Attr, {ok, Open, _}] = [answer(Tag) || Tag <- Tags],
     ?assertMatch({ok, #{size := 5}}, Attr),
     ?assertEqual({ok, <<"hello">>}, call(Grant, {read, Open, 0, 100})),
     stop(Grant).
@@ -513,7 +513,7 @@ lopen_with_directory_opens_only_a_directory_test() ->
 walk_through_a_link_stops_at_it_test() ->
     Grant = grant([{observer, self()}], rw, #{}),
     _ = tree_calls(),
-    ?assertEqual({walked, place, 0, link}, call(Grant, {getattr, at(Grant, [<<"l">>, <<"b">>])})),
+    ?assertMatch({walked, place, 0, link, [{2, _, _}]}, call(Grant, {getattr, at(Grant, [<<"l">>, <<"b">>])})),
     ?assertEqual([], [C || C <- tree_calls(), C =/= walk]),
     stop(Grant).
 
@@ -557,7 +557,7 @@ truncate_through_a_read_only_open_is_refused_test() ->
     {Tab, O0} = core_grant(1, erx_fs_owner:new(erx_fs_owner_test_tree, shell())),
     {T1, T2, T3} = {make_ref(), make_ref(), make_ref()},
     {E1, O1} = erx_fs_owner:local_record(self(), {open, T1, {grant, 1, [<<"top">>]}, read, [], 0}, O0),
-    [{ok, Open}] = replies(E1, T1),
+    [{ok, Open, _}] = replies(E1, T1),
     {E2, O2} = erx_fs_owner:local_record(self(), {setattr, T2, {open, Open, []}, #{size => 0}}, O1),
     ?assertEqual([{error, einval}], replies(E2, T2)),
     ?assertEqual(0, erx_fs_owner_test_tree:calls({Tab, none}, setattr)),
@@ -568,7 +568,7 @@ truncate_through_a_read_only_open_is_refused_test() ->
 %% too small for the first entry is einval.
 readdir_fills_its_count_test() ->
     Grant = grant(rw),
-    [ok = call(Grant, {mkdir, at(Grant, [<<"a">>]), <<(integer_to_binary(N))/binary, (binary:copy(<<"x">>, 18))/binary>>, 8#755})
+    [{ok, _} = call(Grant, {mkdir, at(Grant, [<<"a">>]), <<(integer_to_binary(N))/binary, (binary:copy(<<"x">>, 18))/binary>>, 8#755})
      || N <- lists:seq(10, 49)],
     Open = open(Grant, at(Grant, [<<"a">>]), read),
     Entry = ?ERX_P9_DIRENT_FIXED + 20,
@@ -657,7 +657,7 @@ a_keepers_answer_is_held_to_its_shapes_test() ->
     {_, O0} = core_grant(1, erx_fs_owner:new(erx_fs_owner_test_tree, shell())),
     {T1, T2} = {make_ref(), make_ref()},
     {E1, O1} = erx_fs_owner:local_record(self(), {open, T1, {grant, 1, [<<"p">>]}, read, [], 0}, O0),
-    [{ok, Open}] = replies(E1, T1),
+    [{ok, Open, _}] = replies(E1, T1),
     {E2, O2} = erx_fs_owner:local_record(self(), {read, T2, Open, 0, 16}, O1),
     [{wait, own, T2, _, _}] = [E || {wait, _, _, _, _} = E <- E2],
     Alias = make_ref(),

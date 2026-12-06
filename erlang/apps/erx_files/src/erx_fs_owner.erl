@@ -63,10 +63,15 @@ reaches the client as `eio`.
 An operation on a place walks its names, at most `file_names_max` (the
 grammar's bound), one callback each, in one step. A walk that meets a link
 short of its last name, or a final link the operation follows, stops: the
-reply is `{walked, Field, Count, link}`, the link being the name after the
-first `Count`, and the operation does not run. The caller's resolver goes
-on from there. A walk that fails at a name past its first answers
-`{walked, Field, Count, Errno}`, `Count` names walked before it.
+reply is `{walked, Field, Count, link, Qids}`, the link being the name after
+the first `Count` and `Qids` the qids of the names walked, the link's last,
+and the operation does not run. The caller's resolver goes on from there. A
+walk that fails at a name past its first answers
+`{walked, Field, Count, Errno, Qids}`, `Count` names walked before it. A
+reply that reaches or makes a node carries the qids the tree answered: an
+open those of the nodes its walk reached, or its start's; a mkdir and a
+symlink the made node's; a getattr its node's, with its data_version. An
+open with no access whose last name is a link opens the link.
 
 A tree that offers `forget/2` holds each node its `walk/3` and `make/4`
 answer for the grant. A grant's `named` counts, per node, the opens that
@@ -76,8 +81,11 @@ step ends through `drain/1`, which forgets each loose node that no open
 names, so between steps a grant holds exactly the nodes its opens name.
 
 The callback modules (`-behaviour(erx_fs)`) are unchanged; locks and the
-extended attributes are not served yet (`enotsup`), and a `cancel` applies
-only to a waiting lock, so it finds none. A place that names a directory is
+extended attributes are not served yet (`enotsup`). A keeper is handed only
+a record on a wait entry, or one of the owner's own domain, which takes no
+entry; a read or a write on a work entry its tree would hand a keeper is
+answered `held`, and its sender sends it again on a wait entry. A `cancel`
+flushes the keeper of the record it names, whose answer is the record's reply. A place that names a directory is
 one: a rename or a mkdir through an open is the open's directory's, as `renameat`
 is. A `remove` from an open with no access checks first that the name it was
 walked by still names its node (`still_named/4`).
@@ -311,9 +319,8 @@ record(Domain, From, Term, #owner{refused = Refused} = Owner) ->
             {[{send_once, From, element(2, Record), {error, einval}}], Owner#owner{refused = Refused + 1}};
         {error, einval} ->
             {[{send_once, From, tag_of(Term), {error, einval}}], Owner#owner{refused = Refused + 1}};
-        {ok, {cancel, _}} ->
-            %% Only a waiting lock is cancelled, and no lock waits here.
-            {[], Owner};
+        {ok, {cancel, Tag}} ->
+            {cancelled(Domain, Tag, Owner), Owner};
         {ok, Record} ->
             Tag = element(2, Record),
             Key = key(Tag),
@@ -341,8 +348,8 @@ local_record(Caller, Term, Owner) ->
 
 local_decoded(Caller, Term, #owner{refused = Refused} = Owner) ->
     case erx_file_grammar:decode(Term) of
-        {ok, {cancel, _}} ->
-            {[], Owner};
+        {ok, {cancel, Tag}} when is_reference(Tag) ->
+            {cancelled(own, Tag, Owner), Owner};
         {ok, Record} when is_reference(element(2, Record)) ->
             Tag = element(2, Record),
             case domain(own, Owner) of
@@ -352,6 +359,19 @@ local_decoded(Caller, Term, #owner{refused = Refused} = Owner) ->
             end;
         _ ->
             {[{send_once, Caller, tag_of(Term), {error, einval}}], Owner#owner{refused = Refused + 1}}
+    end.
+
+%% A cancel of the record of Domain tagged Tag: a record a keeper holds has the
+%% keeper flushed, which answers it at once, eintr when nothing of it has begun,
+%% and that answer, the record's own reply, alone frees its row. A cancel of any
+%% other record, or of one whose keeper has not been sent it yet, does nothing.
+cancelled(Domain, Tag, Owner) ->
+    #domain{rows = Rows} = domain(Domain, Owner),
+    case maps:find(key(Tag), Rows) of
+        {ok, #row{tag = Tag, state = #kept{keeper = Keeper, alias = Alias}}} when is_reference(Alias) ->
+            [{flush, Keeper, Alias}];
+        _ ->
+            []
     end.
 
 %% A record of the owner's own domain past the most the shell holds while its
@@ -442,6 +462,13 @@ admitted(Domain, From, Record, Owner) ->
         case Outcome of
             {reply, Reply} ->
                 Row = #row{tag = Tag, from = From, state = {answered, checked(Record, Reply)}},
+                {[], answered_row(Domain, key(Tag), Row, Owner2)};
+            %% erx-seed: fs-owner-work-entry-kept
+            {wait, _, _, _} when element(1, Tag) =:= work ->
+                %% A keeper is handed only a record on a wait entry, so no work entry
+                %% waits for another party: the sender sends this one again on a wait
+                %% entry, and the keeper is given nothing (docs/design-file-requests.md#admission).
+                Row = #row{tag = Tag, from = From, state = {answered, held}},
                 {[], answered_row(Domain, key(Tag), Row, Owner2)};
             {wait, No, Keeper, Request} ->
                 Row = #row{tag = Tag, from = From, state = #kept{record = Record, grant = No, keeper = Keeper}},
@@ -605,10 +632,10 @@ run({open, _, _, Access, Flags, Mode}, [{place, Start, Names}], Step) ->
         true when Access =/= none ->
             case lists:member(excl, Flags) of
                 true -> {{reply, {error, eexist}}, Step};
-                false -> on_place(place, Start, Names, Step, fun(At, S) -> open_at(Access, Flags, Names, At, S) end)
+                false -> on_place(place, Start, Names, Step, fun(At, W, S) -> open_at(Access, Flags, Names, W, At, S) end)
             end;
         _ -> on_place(place, Start, Names, Step,
-                      fun(At, S) -> open_at(Access, Flags, Names, At, S) end)
+                      fun(At, W, S) -> open_at(Access, Flags, Names, W, At, S) end)
     end;
 run({close, _, _}, {open, N, Open}, Step) ->
     {Answer, Step1} = end_open(N, Open, Step),
@@ -636,31 +663,31 @@ run({remove, _, _}, {open, N, #open{node = Node, qid = Qid, how = {path, {Dir, N
     end;
 run({getattr, _, _}, [{place, Start, Names}], Step) ->
     on_place(place, Start, Names, Step,
-             fun({Node, _, _}, S) -> reply(fun attr/1, tree(getattr, [Node], S)) end);
+             fun({Node, _, _}, _, S) -> reply(fun attr/1, tree(getattr, [Node], S)) end);
 run({setattr, _, Place, Set}, [{place, Start, Names}], Step) ->
-    on_place(place, Start, Names, Step, fun(At, S) -> setattr(Place, Set, At, S) end);
+    on_place(place, Start, Names, Step, fun(At, _, S) -> setattr(Place, Set, At, S) end);
 run({readlink, _, _}, [{place, Start, Names}], Step) ->
     on_place(place, Start, Names, Step,
-             fun({Node, _, _}, S) -> reply(fun shaped/1, tree(readlink, [Node], {error, einval}, S)) end);
+             fun({Node, _, _}, _, S) -> reply(fun shaped/1, tree(readlink, [Node], {error, einval}, S)) end);
 run({statfs, _, _}, [{place, Start, Names}], Step) ->
-    on_place(place, Start, Names, Step, fun(_, S) -> reply(fun shaped/1, tree(statfs, [], S)) end);
+    on_place(place, Start, Names, Step, fun(_, _, S) -> reply(fun shaped/1, tree(statfs, [], S)) end);
 run({mkdir, _, _, Name, Mode}, [{place, Start, Names}], #step{from = From} = Step) ->
-    on_dir(place, Start, Names, Step, fun(Dir, S) -> make(Dir, Name, {directory, Mode, From}, S) end);
+    on_dir(place, Start, Names, Step, fun(Dir, _, S) -> make(Dir, Name, {directory, Mode, From}, S) end);
 run({symlink, _, _, Name, Target}, [{place, Start, Names}], Step) ->
-    on_dir(place, Start, Names, Step, fun(Dir, S) -> make(Dir, Name, {symlink, Target}, S) end);
+    on_dir(place, Start, Names, Step, fun(Dir, _, S) -> make(Dir, Name, {symlink, Target}, S) end);
 run({unlink, _, _, Name, Directory}, [{place, Start, Names}], Step) ->
     Kind = case Directory of true -> directory; false -> file end,
-    on_dir(place, Start, Names, Step, fun(Dir, S) -> change(unlink, [Dir, Name, Kind], S) end);
+    on_dir(place, Start, Names, Step, fun(Dir, _, S) -> change(unlink, [Dir, Name, Kind], S) end);
 run({link, _, _, _, Name}, [{place, Start, Names}, {to, ToStart, ToNames}], Step) ->
     on_place(place, Start, Names, Step,
-             fun({Node, _, _}, S) ->
-                     on_dir(to, ToStart, ToNames, S, fun(ToDir, S1) -> make(ToDir, Name, {link, Node}, S1) end)
+             fun({Node, _, _}, _, S) ->
+                     on_dir(to, ToStart, ToNames, S, fun(ToDir, _, S1) -> make(ToDir, Name, {link, Node}, S1) end)
              end);
 run({rename, _, _, Name, _, ToName}, [{place, Start, Names}, {to, ToStart, ToNames}], Step) ->
     on_dir(place, Start, Names, Step,
-           fun(Dir, S) ->
+           fun(Dir, _, S) ->
                    on_dir(to, ToStart, ToNames, S,
-                          fun(ToDir, S1) -> change(rename, [Dir, Name, ToDir, ToName], S1) end)
+                          fun(ToDir, _, S1) -> change(rename, [Dir, Name, ToDir, ToName], S1) end)
            end);
 run(_, _, Step) ->
     %% The extended attributes and the locks are not served yet.
@@ -668,47 +695,54 @@ run(_, _, Step) ->
 
 %%% Walks.
 
-%% Op runs on the node a place's walk reaches; a walk that stopped answers
-%% for the record, and nothing runs.
+%% Op runs on the node a place's walk reaches, with the qids of the names
+%% walked, in order; a walk that stopped answers for the record, and nothing
+%% runs.
 on_place(Field, Start, Names, Step, Op) ->
-    case walk(Field, Names, Start, 0, Step) of
-        {ok, At, Step1} -> Op(At, Step1);
+    case walk(Field, Names, Start, [], Step) of
+        {ok, At, Walked, Step1} -> Op(At, Walked, Step1);
         {stopped, Reply, Step1} -> {{reply, Reply}, Step1}
     end.
 
 %% A place that names a directory follows a final link, as the resolver does.
 on_dir(Field, Start, Names, Step, Op) ->
     on_place(Field, Start, Names, Step,
-             fun(At, S) ->
-                     case followed(Field, Names, At, enotdir) of
-                         ok -> directory(At, S, Op);
+             fun(At, Walked, S) ->
+                     case followed(Field, Names, Walked, At, enotdir) of
+                         ok -> directory(At, Walked, S, Op);
                          Reply -> {{reply, Reply}, S}
                      end
              end).
 
 %% No callback is handed a node that is no directory as one.
-directory({Node, Qid, _}, Step, Op) ->
+directory({Node, Qid, _}, Walked, Step, Op) ->
     case is_dir(Qid) of
-        true -> Op(Node, Step);
+        true -> Op(Node, Walked, Step);
         false -> {{reply, {error, enotdir}}, Step}
     end.
 
 %% A final link the operation follows: the resolver reads it, so the walk
-%% stops before it; with no name walked it is the start itself, which no
-%% walk can pass (Else).
-followed(Field, Names, {_, Qid, _}, Else) ->
+%% stops before it, answering the qids walked, the link's last; with no name
+%% walked it is the start itself, which no walk can pass (Else).
+followed(Field, Names, Walked, {_, Qid, _}, Else) ->
     case is_link(Qid) of
-        true when Names =/= [] -> {walked, Field, length(Names) - 1, link};
+        true when Names =/= [] -> {walked, Field, length(Names) - 1, link, Walked};
         true -> {error, Else};
         false -> ok
     end.
 
-%% Walks Names from At, one callback per name. Only a directory is walked
-%% from, and a link met before the last name stops the walk at it, so the
-%% tree is never asked to follow a link (F2). The grammar admits no "..",
-%% so a walk only descends from its grant's root.
-walk(_, [], At, _, Step) ->
-    {ok, At, Step};
+%% The qids a reply that reaches a node answers: those of the names walked,
+%% or the start's alone when none was (docs/design-file-requests.md#the-file-record).
+reached([], {_, Qid, _}) -> [Qid];
+reached(Walked, _) -> Walked.
+
+%% Walks Names from At, one callback per name, keeping each name's qid,
+%% latest first. Only a directory is walked from, and a link met before the
+%% last name stops the walk at it, so the tree is never asked to follow a
+%% link (F2). The grammar admits no "..", so a walk only descends from its
+%% grant's root.
+walk(_, [], At, Walked, Step) ->
+    {ok, At, lists:reverse(Walked), Step};
 walk(Field, [Name | Names], {Dir, Qid, _}, Walked, Step) ->
     case is_dir(Qid) of
         false ->
@@ -719,8 +753,8 @@ walk(Field, [Name | Names], {Dir, Qid, _}, Walked, Step) ->
                 {{ok, Node, Qid1}, Step1} when ?IS_QID(Qid1) ->
                     Step2 = loose(Node, Step1),
                     case is_link(Qid1) andalso Names =/= [] of
-                        true -> {stopped, {walked, Field, Walked, link}, Step2};
-                        false -> walk(Field, Names, {Node, Qid1, {Dir, Kept}}, Walked + 1, Step2)
+                        true -> {stopped, {walked, Field, length(Walked), link, lists:reverse(Walked, [Qid1])}, Step2};
+                        false -> walk(Field, Names, {Node, Qid1, {Dir, Kept}}, [Qid1 | Walked], Step2)
                     end;
                 {{ok, Node, _}, Step1} ->
                     {stopped, short(Field, Walked, {error, eio}), loose(Node, Step1)};
@@ -729,11 +763,12 @@ walk(Field, [Name | Names], {Dir, Qid, _}, Walked, Step) ->
             end
     end.
 
-%% A walk that stops at an errno past its first name says how many names it walked
-%% (docs/design-file-requests.md#the-file-record), so the caller's resolver tells a
-%% missing last name from an earlier stop; at the first name the errno is the answer.
-short(_Field, 0, Error) -> Error;
-short(Field, Walked, {error, Errno}) -> {walked, Field, Walked, Errno}.
+%% A walk that stops at an errno past its first name says how many names it walked,
+%% with their qids (docs/design-file-requests.md#the-file-record), so the caller's
+%% resolver tells a missing last name from an earlier stop; at the first name the
+%% errno is the answer.
+short(_Field, [], Error) -> Error;
+short(Field, Walked, {error, Errno}) -> {walked, Field, length(Walked), Errno, lists:reverse(Walked)}.
 
 %% Whether the name an open with no access was walked by still names its
 %% node, which a remove or a rename from the open checks first.
@@ -746,23 +781,32 @@ still_named(Dir, Name, {_, _, Path}, Step) ->
 
 %%% Opens.
 
-open_at(Access, Flags, Names, {Node, Qid, Entry} = At, Step) ->
+%% Walked: the qids of the names walked to At. An open with no access whose
+%% last name is a link opens the link itself, as FreeBSD's O_PATH with
+%% O_NOFOLLOW does (vfs_vnops.c, open2nameif and vn_open_vnode); an open with
+%% an access mode stops there, or answers eloop with nofollow or from an open
+%% that holds a link, so nothing opens a link's node to read or write.
+open_at(none, Flags, _Names, Walked, {Node, Qid, Entry} = At, Step) ->
+    case lists:member(directory, Flags) andalso not is_dir(Qid) of
+        true -> {{reply, {error, enotdir}}, Step};
+        false -> add_open(#open{node = Node, qid = Qid, how = {path, Entry}}, reached(Walked, At), Step)
+    end;
+open_at(Access, Flags, Names, Walked, {Node, Qid, _} = At, Step) ->
     Follow = not lists:member(nofollow, Flags),
-    case followed(place, Names, At, eloop) of
-        {walked, _, _, _} = Walked when Follow -> {{reply, Walked}, Step};
-        {walked, _, _, _} -> {{reply, {error, eloop}}, Step};
+    case followed(place, Names, Walked, At, eloop) of
+        {walked, _, _, _, _} = Stopped when Follow -> {{reply, Stopped}, Step};
+        {walked, _, _, _, _} -> {{reply, {error, eloop}}, Step};
         {error, _} = Error -> {{reply, Error}, Step};
         ok ->
             case lists:member(directory, Flags) andalso not is_dir(Qid) of
                 true -> {{reply, {error, enotdir}}, Step};
-                false when Access =:= none -> add_open(#open{node = Node, qid = Qid, how = {path, Entry}}, Step);
-                false -> open_node(Access, Flags, Node, Qid, Step)
+                false -> open_node(Access, Flags, Node, Qid, reached(Walked, At), Step)
             end
     end.
 
-open_node(Access, Flags, Node, Qid, Step) ->
+open_node(Access, Flags, Node, Qid, Qids, Step) ->
     case tree(open, [Node, p9_flags(Access, Flags)], Step) of
-        {{ok, Handle}, Step1} -> add_open(#open{node = Node, qid = Qid, how = {io, Access, Handle}}, Step1);
+        {{ok, Handle}, Step1} -> add_open(#open{node = Node, qid = Qid, how = {io, Access, Handle}}, Qids, Step1);
         {Other, Step1} -> {{reply, failed(Other)}, Step1}
     end.
 
@@ -772,39 +816,39 @@ open_node(Access, Flags, Node, Qid, Step) ->
 create(Access, Flags, Mode, Start, Names, Step) ->
     {Path, [Last]} = lists:split(length(Names) - 1, Names),
     on_dir(place, Start, Path, Step,
-           fun(Dir, S) ->
+           fun(Dir, Walked, S) ->
                    case tree(walk, [Dir, Last], S) of
-
                        {{ok, Node, Qid}, S1} when ?IS_QID(Qid) ->
                            S2 = loose(Node, S1),
                            case lists:member(excl, Flags) of
                                true -> {{reply, {error, eexist}}, S2};
-                               false -> open_at(Access, Flags, Names, {Node, Qid, {Dir, Last}}, S2)
+                               false -> open_at(Access, Flags, Names, Walked ++ [Qid], {Node, Qid, {Dir, Last}}, S2)
                            end;
                        {{error, enoent}, S1} ->
-                           make_open(Access, Flags, Mode, Dir, binary:copy(Last), S1);
+                           make_open(Access, Flags, Mode, Dir, binary:copy(Last), Walked, S1);
                        {Other, S1} ->
                            {{reply, failed(Other)}, S1}
                    end
            end).
 
-make_open(Access, Flags, Mode, Dir, Name, Step) ->
+make_open(Access, Flags, Mode, Dir, Name, Walked, Step) ->
     case tree(make, [Dir, Name, {file, Mode, p9_flags(Access, Flags)}], {error, eperm}, Step) of
         {{ok, Node, Qid, Handle}, Step1} when ?IS_QID(Qid) ->
-            add_open(#open{node = Node, qid = Qid, how = {io, Access, Handle}}, loose(Node, Step1));
+            add_open(#open{node = Node, qid = Qid, how = {io, Access, Handle}}, Walked ++ [Qid], loose(Node, Step1));
         {Other, Step1} ->
             {{reply, failed(Other)}, Step1}
     end.
 
-%% The one place an open is made: its number is the domain's next free one.
-add_open(#open{} = Open0, #step{grant_no = No, grant = #grant{opens = Count} = Grant, opener = Opener,
-                                domain = #domain{opens = Opens, next_open = Next} = D} = Step) ->
+%% The one place an open is made: its number is the domain's next free one,
+%% and its reply carries the qids of the nodes its walk reached.
+add_open(#open{} = Open0, Qids, #step{grant_no = No, grant = #grant{opens = Count} = Grant, opener = Opener,
+                                      domain = #domain{opens = Opens, next_open = Next} = D} = Step) ->
     N = free_open(Next, Opens),
     Open = Open0#open{grant = No, opener = Opener},
     Grant1 = Grant#grant{opens = Count + 1, named = name(names(Open), 1, Grant#grant.named)},
     D1 = D#domain{opens = Opens#{N => Open}, next_open = (N + 1) rem ?U32,
                   openers = opened(Opener, 1, D#domain.openers)},
-    {{reply, {ok, N}}, Step#step{grant = Grant1, domain = D1}}.
+    {{reply, {ok, N, Qids}}, Step#step{grant = Grant1, domain = D1}}.
 
 free_open(N, Opens) when is_map_key(N, Opens) -> free_open((N + 1) rem ?U32, Opens);
 free_open(N, _) -> N.
@@ -912,9 +956,12 @@ changes(Set) ->
                 (_, Value) -> Value
              end, Set).
 
+%% A made directory or symbolic link answers its qid; a hard link, which makes no
+%% node, ok.
 make(Dir, Name, What, Step) ->
     case tree(make, [Dir, binary:copy(Name), What], {error, eperm}, Step) of
-        {{ok, Node, _}, Step1} -> {{reply, ok}, loose(Node, Step1)};
+        {{ok, Node, _}, Step1} when element(1, What) =:= link -> {{reply, ok}, loose(Node, Step1)};
+        {{ok, Node, Qid}, Step1} -> {{reply, {ok, Qid}}, loose(Node, Step1)};
         {Other, Step1} -> {{reply, failed(Other)}, Step1}
     end.
 
@@ -930,13 +977,18 @@ done(Other) -> failed(Other).
 shaped({ok, Value}) -> {ok, Value};
 shaped(Other) -> failed(Other).
 
-%% A tree's attributes as the record's reply holds them.
-attr({ok, #{valid := Valid, qid := {_, _, Ino}, mode := Mode, uid := Uid, gid := Gid,
+%% A tree's attributes as the record's reply holds them: its qid, whose path is the
+%% inode number, and its data_version, 0 with its bit clear where the tree gives none.
+attr({ok, #{valid := Valid0, qid := Qid, mode := Mode, uid := Uid, gid := Gid,
             nlink := Nlink, rdev := Rdev, size := Size, blksize := Blksize, blocks := Blocks,
             atime_sec := As, atime_nsec := An, mtime_sec := Ms, mtime_nsec := Mn,
-            ctime_sec := Cs, ctime_nsec := Cn, btime_sec := Bs, btime_nsec := Bn, gen := Gen}}) ->
+            ctime_sec := Cs, ctime_nsec := Cn, btime_sec := Bs, btime_nsec := Bn, gen := Gen} = Attr}) ->
+    {Valid, Version} = case Attr of
+                           #{data_version := V} -> {Valid0, V};
+                           #{} -> {Valid0 band bnot ?ERX_P9_GETATTR_MASK_DATA_VERSION, 0}
+                       end,
     {ok, #{valid => Valid, mode => Mode, uid => Uid, gid => Gid, nlink => Nlink, rdev => Rdev,
-           ino => Ino, size => Size, blksize => Blksize, blocks => Blocks,
+           qid => Qid, data_version => Version, size => Size, blksize => Blksize, blocks => Blocks,
            atime => {As, An}, mtime => {Ms, Mn}, ctime => {Cs, Cn}, btime => {Bs, Bn}, gen => Gen}};
 attr(Other) ->
     failed(Other).

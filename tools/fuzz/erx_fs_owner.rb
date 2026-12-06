@@ -43,7 +43,10 @@ module ErxFsOwnerFuzz
                                                     verdict: '{reply_outside_its_shapes,'),
 Erx::FuzzSeed::Seed.new(name: 'fs-owner-open-domain', fault: "an open looked up in another domain's opens",
                         from: 'open_of(N, D)', to: 'open_of(N, domain(1, Owner))',
-                        verdict: '{another_domains_name_served,')
+                        verdict: '{another_domains_name_served,'),
+Erx::FuzzSeed::Seed.new(name: 'fs-owner-work-entry-kept', fault: 'a keeper handed a record on a work entry',
+                        from: '{wait, _, _, _} when element(1, Tag) =:= work ->',
+                        to: '{wait, _, _, _} when false ->', verdict: '{keeper_handed_a_work_entry,')
   ].freeze
 
   module_function

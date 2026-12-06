@@ -16,6 +16,8 @@ reply unless the case stands for a connection that refuses them.
 %% A record on work entry 0, for a case that takes every reply before the next.
 r(Operation, Fields) -> r(Operation, 0, Fields).
 r(Operation, Entry, Fields) -> list_to_tuple([Operation, {work, Entry, 0} | Fields]).
+%% A record on wait entry Entry, as its sender sends one its owner answered held.
+w(Operation, Entry, Fields) -> list_to_tuple([Operation, {wait, Entry, 0} | Fields]).
 
 %% The shell a core of these cases is run by, which stands for the owner's process: a
 %% process other than the test, which erx_fs_owner_test_tree's pipe names its keeper.
@@ -49,10 +51,10 @@ open(Domain, Place, Access, O) ->
     open(Domain, Place, Access, [], O).
 
 open(Domain, Place, Access, Flags, O) ->
-    {{ok, N}, O1} = call(Domain, r(open, [Place, Access, Flags, 0]), O),
+    {{ok, N, _}, O1} = call(Domain, r(open, [Place, Access, Flags, 0]), O),
     {N, O1}.
 
-ino({ok, #{ino := Ino}}) -> Ino.
+ino({ok, #{qid := {_, _, Ino}}}) -> Ino.
 
 %% Design, Tests: "A record past the owner's limit". The domain's connection
 %% refuses its replies, so its rows stay; one more record on a held entry is
@@ -114,14 +116,15 @@ a_stopped_walk_runs_nothing_test() ->
     ?assertEqual(F, ino(Reply)),
     ?assertMatch(#{opens := 0, rows := 0}, erx_fs_owner:info(O1)),
     Getattrs = ?TREE:calls(Fs, getattr),
-    ?assertEqual({walked, place, 0, link},
+    QL = ?TREE:qids(Fs, [<<"l">>]),
+    ?assertEqual({walked, place, 0, link, QL},
                  reply(1, r(getattr, [{grant, 11, [<<"l">>, <<"b">>, <<"f">>]}]), O1)),
     ?assertEqual(Getattrs, ?TREE:calls(Fs, getattr)),
     %% A final link is the node itself for getattr, and followed for an open.
     ?assertMatch({ok, _}, reply(1, r(getattr, [{grant, 11, [<<"l">>]}]), O1)),
-    ?assertEqual({walked, place, 0, link}, reply(1, r(open, [{grant, 11, [<<"l">>]}, read, [], 0]), O1)),
+    ?assertEqual({walked, place, 0, link, QL}, reply(1, r(open, [{grant, 11, [<<"l">>]}, read, [], 0]), O1)),
     ?assertEqual({error, eloop}, reply(1, r(open, [{grant, 11, [<<"l">>]}, read, [nofollow], 0]), O1)),
-    ?assertEqual({walked, to, 0, link},
+    ?assertEqual({walked, to, 0, link, QL},
                  reply(1, r(rename, [{grant, 11, [<<"a">>]}, <<"f">>, {grant, 11, [<<"l">>, <<"b">>]},
                                      <<"g">>]), O1)),
     ?assertEqual(0, ?TREE:calls(Fs, rename)).
@@ -200,10 +203,10 @@ opens_per_grant_are_bounded_test() ->
                                    O0, lists:seq(1, Max)),
     Open = r(open, [{grant, 11, [<<"top">>]}, read, [], 0]),
     ?assertEqual({error, emfile}, reply(1, Open, Full)),
-    ?assertMatch({ok, _}, reply(1, r(open, [{grant, 12, [<<"top">>]}, read, [], 0]), Full)),
+    ?assertMatch({ok, _, _}, reply(1, r(open, [{grant, 12, [<<"top">>]}, read, [], 0]), Full)),
     ?assertEqual({error, emfile}, reply(1, r(open, [{grant, 11, [<<"top">>]}, none, [], 0]), Full)),
     {ok, Closed} = call(1, r(close, [hd(Opens)]), Full),
-    ?assertMatch({ok, _}, reply(1, Open, Closed)).
+    ?assertMatch({ok, _, _}, reply(1, Open, Closed)).
 
 %% Opens with no access count against the same bound.
 opens_with_no_access_are_bounded_test() ->
@@ -218,7 +221,7 @@ a_keepers_wait_is_a_row_test() ->
     {_, _, O0} = new([{11, 1, rw, []}]),
     {P, O1} = open(1, {grant, 11, [<<"p">>]}, read, O0),
     Me = self(),
-    Read = r(read, [P, 0, 10]),
+    Read = w(read, 0, [P, 0, 10]),
     Tag = element(2, Read),
     {[{wait, 1, Tag, Me, {read, _, 10}}], O2} = erx_fs_owner:record(1, Me, Read, O1),
     Alias = make_ref(),
@@ -263,7 +266,7 @@ a_domains_end_ends_its_rows_test() ->
     {_, _, O0} = new([{11, 1, rw, []}, {21, 2, rw, []}]),
     {P, O1} = open(1, {grant, 11, [<<"p">>]}, read, O0),
     {_, O2} = open(2, {grant, 21, [<<"top">>]}, read, O1),
-    Read = r(read, [P, 0, 10]),
+    Read = w(read, 0, [P, 0, 10]),
     {[{wait, 1, Tag, Keeper, _}], O3} = erx_fs_owner:record(1, self(), Read, O2),
     Alias = make_ref(),
     {Ended, O4} = erx_fs_owner:domain_down(1, erx_fs_owner:waiting(1, Tag, Alias, O3)),
@@ -341,7 +344,7 @@ a_local_caller_holding_nothing_leaves_no_row_test() ->
                      O0, lists:seq(1, 10)),
     ?assertMatch(#{rows := 0}, erx_fs_owner:info(O1)),
     C = caller(),
-    {[{monitor, C}], {ok, N}, O2} = local(C, open, [Top, read, [], 0], O1),
+    {[{monitor, C}], {ok, N, _}, O2} = local(C, open, [Top, read, [], 0], O1),
     {[{demonitor, C}], ok, O3} = local(C, close, [N], O2),
     ?assertMatch(#{rows := 0, opens := 0}, erx_fs_owner:info(O3)).
 
@@ -351,7 +354,7 @@ a_local_caller_holding_nothing_leaves_no_row_test() ->
 a_local_tag_in_use_is_refused_test() ->
     {_, _, O0} = new([{11, own, rw, []}]),
     Me = self(),
-    {[{monitor, Me}], {ok, P}, O1} = local(Me, open, [{grant, 11, [<<"p">>]}, read, [], 0], O0),
+    {[{monitor, Me}], {ok, P, _}, O1} = local(Me, open, [{grant, 11, [<<"p">>]}, read, [], 0], O0),
     Tag = make_ref(),
     {[{wait, own, Tag, Me, _}], O2} = erx_fs_owner:local_record(Me, {read, Tag, P, 0, 10}, O1),
     ?assertEqual({[{send_once, Me, Tag, {error, eagain}}], O2},
@@ -383,9 +386,9 @@ a_local_open_serves_its_whole_domain_test() ->
     {_, _, O0} = new([{31, own, rw, []}]),
     [A, B, C] = [caller(), caller(), caller()],
     Top = {grant, 31, [<<"top">>]},
-    {[{monitor, A}], {ok, A1}, O1} = local(A, open, [Top, read, [], 0], O0),
-    {[], {ok, A2}, O2} = local(A, open, [Top, write, [], 0], O1),
-    {[{monitor, B}], {ok, B1}, O3} = local(B, open, [Top, read, [], 0], O2),
+    {[{monitor, A}], {ok, A1, _}, O1} = local(A, open, [Top, read, [], 0], O0),
+    {[], {ok, A2, _}, O2} = local(A, open, [Top, write, [], 0], O1),
+    {[{monitor, B}], {ok, B1, _}, O3} = local(B, open, [Top, read, [], 0], O2),
     ?assertMatch({[], {ok, <<"top">>}, _}, local(B, read, [A1, 0, 3], O3)),
     {[], ok, O4} = local(B, close, [A1], O3),
     ?assertMatch(#{opens := 2}, erx_fs_owner:info(O4)),
@@ -394,7 +397,7 @@ a_local_open_serves_its_whole_domain_test() ->
     ?assertMatch({[], {error, ebadf}, _}, local(B, read, [A2, 0, 3], O5)),
     ?assertMatch({[], {ok, <<"top">>}, _}, local(C, read, [B1, 0, 3], O5)),
     %% A close by another caller of an opener's last open ends its watch.
-    {[{monitor, C}], {ok, C1}, O6} = local(C, open, [Top, read, [], 0], O5),
+    {[{monitor, C}], {ok, C1, _}, O6} = local(C, open, [Top, read, [], 0], O5),
     {[{demonitor, C}], ok, O7} = local(B, close, [C1], O6),
     {[{demonitor, B}], ok, O8} = local(B, close, [B1], O7),
     ?assertMatch(#{opens := 0}, erx_fs_owner:info(O8)).
@@ -404,7 +407,7 @@ a_local_open_serves_its_whole_domain_test() ->
 a_local_grants_revoke_ends_its_callers_opens_test() ->
     {_, _, O0} = new([{31, own, rw, []}]),
     A = caller(),
-    {[{monitor, A}], {ok, _}, O1} = local(A, open, [{grant, 31, [<<"top">>]}, read, [], 0], O0),
+    {[{monitor, A}], {ok, _, _}, O1} = local(A, open, [{grant, 31, [<<"top">>]}, read, [], 0], O0),
     {Effects, O2} = erx_fs_owner:revoke(31, O1),
     ?assertEqual([{demonitor, A}], Effects),
     ?assertMatch(#{opens := 0, grants := 0}, erx_fs_owner:info(O2)).
@@ -416,7 +419,7 @@ a_local_grants_revoke_ends_its_callers_opens_test() ->
 a_local_callers_held_read_ends_with_it_test() ->
     {_, _, O0} = new([{11, own, rw, []}]),
     [B, A] = [caller(), caller()],
-    {[{monitor, B}], {ok, P}, O1} = local(B, open, [{grant, 11, [<<"p">>]}, read, [], 0], O0),
+    {[{monitor, B}], {ok, P, _}, O1} = local(B, open, [{grant, 11, [<<"p">>]}, read, [], 0], O0),
     Tag = make_ref(),
     {[{monitor, A}, {wait, own, Tag, Keeper, _}], O2} =
         erx_fs_owner:local_record(A, {read, Tag, P, 0, 10}, O1),
@@ -441,7 +444,7 @@ a_close_settles_the_reads_held_on_its_open_test() ->
     {_, _, O0} = new([{11, 1, rw, []}, {31, own, rw, []}]),
     Me = self(),
     {P, O1} = open(1, {grant, 11, [<<"p">>]}, read, O0),
-    Read = r(read, 1, [P, 0, 10]),
+    Read = w(read, 1, [P, 0, 10]),
     Tag = element(2, Read),
     {[{wait, 1, Tag, Keeper, _}], O2} = erx_fs_owner:record(1, Me, Read, O1),
     Alias = make_ref(),
@@ -453,7 +456,7 @@ a_close_settles_the_reads_held_on_its_open_test() ->
     ?assertMatch(#{rows := 0, opens := 0}, erx_fs_owner:info(O4)),
     ?assertEqual({[], O4}, erx_fs_owner:answered(Alias, {ok, <<"late">>}, O4)),
     [B, A] = [caller(), caller()],
-    {[{monitor, B}], {ok, Q}, O5} = local(B, open, [{grant, 31, [<<"p">>]}, read, [], 0], O4),
+    {[{monitor, B}], {ok, Q, _}, O5} = local(B, open, [{grant, 31, [<<"p">>]}, read, [], 0], O4),
     LTag = make_ref(),
     {[{monitor, A}, {wait, own, LTag, Keeper, _}], O6} =
         erx_fs_owner:local_record(A, {read, LTag, Q, 0, 10}, O5),
@@ -465,3 +468,88 @@ a_close_settles_the_reads_held_on_its_open_test() ->
                              {send_once, A, LTag, {error, eio}}, {send_once, B, CTag, ok}]),
                  lists:sort(LClosed)),
     ?assertMatch(#{rows := 0, opens := 0}, erx_fs_owner:info(O8)).
+
+%% Design, Tests: "Qids in replies", the owner half: an open answers the qid of
+%% each node its walk reached, in order, or its start's for no names; a stopped
+%% walk the qids of the names it walked and, at a link, the link's; mkdir and
+%% symlink the made node's; getattr its node's, with data_version and its bit.
+qids_in_replies_test() ->
+    {Fs, _, O0} = new([{11, 1, rw, []}]),
+    Abf = [<<"a">>, <<"b">>, <<"f">>],
+    ?assertMatch({ok, _, [_, _, _]}, reply(1, r(open, [{grant, 11, Abf}, read, [], 0]), O0)),
+    {{ok, N, Qids}, O1} = call(1, r(open, [{grant, 11, Abf}, none, [], 0]), O0),
+    ?assertEqual(?TREE:qids(Fs, Abf), Qids),
+    ?assertEqual({ok, N + 1, [lists:last(Qids)]}, reply(1, r(open, [{open, N, []}, none, [], 0]), O1)),
+    {ok, Root} = ?TREE:ino(Fs, []),
+    ?assertMatch({ok, _, [{128, _, Root}]}, reply(1, r(open, [{grant, 11, []}, read, [directory], 0]), O1)),
+    ?assertEqual({walked, place, 2, enoent, ?TREE:qids(Fs, [<<"a">>, <<"b">>])},
+                 reply(1, r(getattr, [{grant, 11, [<<"a">>, <<"b">>, <<"x">>]}]), O1)),
+    {{ok, QK}, O2} = call(1, r(symlink, [{grant, 11, [<<"a">>]}, <<"k">>, <<"b">>]), O1),
+    ?assertEqual(?TREE:qids(Fs, [<<"a">>, <<"k">>]), [hd(?TREE:qids(Fs, [<<"a">>])), QK]),
+    ?assertMatch({2, _, _}, QK),
+    ?assertEqual({walked, place, 1, link, ?TREE:qids(Fs, [<<"a">>, <<"k">>])},
+                 reply(1, r(getattr, [{grant, 11, [<<"a">>, <<"k">>, <<"f">>]}]), O2)),
+    {{ok, QD}, O3} = call(1, r(mkdir, [{grant, 11, [<<"a">>]}, <<"d">>, 8#755]), O2),
+    ?assertEqual(lists:last(?TREE:qids(Fs, [<<"a">>, <<"d">>])), QD),
+    {ok, #{qid := QF, data_version := Version, valid := Valid}} = reply(1, r(getattr, [{grant, 11, Abf}]), O3),
+    ?assertEqual(lists:last(?TREE:qids(Fs, Abf)), QF),
+    ?assertEqual(element(3, QF) * 10, Version),
+    ?assertEqual(16#2000, Valid band 16#2000).
+
+%% Design, Tests: "A read reaches a keeper's file on a work entry": its tree
+%% answers a wait, the owner gives the keeper nothing and answers held; sent
+%% again on a wait entry, the keeper is handed it.
+a_held_read_on_a_work_entry_is_answered_held_test() ->
+    {_, _, O0} = new([{11, 1, rw, []}]),
+    {P, O1} = open(1, {grant, 11, [<<"p">>]}, read, O0),
+    Me = self(),
+    Work = r(read, 3, [P, 0, 10]),
+    ?assertMatch({[{send, 1, [{Me, {work, 3, 0}, held}]}], _}, erx_fs_owner:record(1, Me, Work, O1)),
+    Write = r(write, 4, [P, 0, <<"x">>]),
+    {_, O2} = erx_fs_owner:record(1, Me, Work, O1),
+    ?assertMatch(#{rows := 1}, erx_fs_owner:info(O2)),
+    ?assertNotMatch({[{wait, _, _, _, _} | _], _}, erx_fs_owner:record(1, Me, Write, O2)),
+    Wait = w(read, 3, [P, 0, 10]),
+    ?assertMatch({[{wait, 1, {wait, 3, 0}, Me, {read, _, 10}}], _},
+                 erx_fs_owner:record(1, Me, Wait, erx_fs_owner:sent(1, 1, O2))).
+
+%% Design, Tests: "A caller flushes a read a keeper holds": a cancel of the
+%% record's tag flushes its keeper, whose answer, eintr, is the read's reply;
+%% a cancel of another generation, or of a record that holds no keeper, does
+%% nothing; an own-domain caller cancels by its reference.
+a_cancel_flushes_the_keeper_of_a_held_read_test() ->
+    {_, _, O0} = new([{11, 1, rw, []}, {31, own, rw, []}]),
+    {P, O1} = open(1, {grant, 11, [<<"p">>]}, read, O0),
+    Me = self(),
+    Read = w(read, 2, [P, 0, 10]),
+    Tag = element(2, Read),
+    {[{wait, 1, Tag, Keeper, _}], O2} = erx_fs_owner:record(1, Me, Read, O1),
+    Alias = make_ref(),
+    O3 = erx_fs_owner:waiting(1, Tag, Alias, O2),
+    ?assertEqual({[], O3}, erx_fs_owner:record(1, Me, {cancel, {wait, 2, 1}}, O3)),
+    ?assertEqual({[], O3}, erx_fs_owner:record(1, Me, {cancel, {wait, 5, 0}}, O3)),
+    ?assertEqual({[{flush, Keeper, Alias}], O3}, erx_fs_owner:record(1, Me, {cancel, Tag}, O3)),
+    ?assertMatch({[{send, 1, [{Me, Tag, {error, eintr}}]}], _}, erx_fs_owner:answered(Alias, {error, eintr}, O3)),
+    {[{monitor, _}], {ok, Q, _}, O4} = local(Me, open, [{grant, 31, [<<"p">>]}, read, [], 0], O3),
+    LTag = make_ref(),
+    {_, O5} = erx_fs_owner:local_record(Me, {read, LTag, Q, 0, 10}, O4),
+    LAlias = make_ref(),
+    O6 = erx_fs_owner:waiting(own, LTag, LAlias, O5),
+    ?assertMatch({[{flush, Keeper, LAlias}], _}, erx_fs_owner:local_record(Me, {cancel, LTag}, O6)).
+
+%% Design, Tests: "A walk to a link", the owner half: an open with no access
+%% whose last name is a link opens the link; readlink and getattr answer from
+%% it, an open with an access mode from it is eloop, and remove removes the
+%% link and not its target.
+an_open_with_no_access_opens_a_final_link_test() ->
+    {Fs, _, O0} = new([{11, 1, rw, []}]),
+    {{ok, L, [QL]}, O1} = call(1, r(open, [{grant, 11, [<<"l">>]}, none, [], 0]), O0),
+    ?assertEqual(?TREE:qids(Fs, [<<"l">>]), [QL]),
+    ?assertEqual({ok, <<"a">>}, reply(1, r(readlink, [{open, L, []}]), O1)),
+    ?assertMatch({ok, #{qid := {2, _, _}}}, reply(1, r(getattr, [{open, L, []}]), O1)),
+    ?assertEqual({error, eloop}, reply(1, r(open, [{open, L, []}, read, [], 0]), O1)),
+    ?assertMatch({ok, _, [QL]}, reply(1, r(open, [{open, L, []}, none, [], 0]), O1)),
+    {ok, O2} = call(1, r(remove, [L]), O1),
+    ?assertEqual(none, ?TREE:ino(Fs, [<<"l">>])),
+    ?assertMatch({ok, _}, ?TREE:ino(Fs, [<<"a">>])),
+    ?assertMatch(#{opens := 0}, erx_fs_owner:info(O2)).

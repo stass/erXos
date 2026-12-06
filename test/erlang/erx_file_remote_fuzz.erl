@@ -403,12 +403,16 @@ record_reply({_, _, Chunk} = Place, Skipped) ->
 walked(Record, Length, Skipped) ->
     Count = rand:uniform(Length + 2) - 1,
     case {rand:uniform(8), Count < Length} of
-        {1, _} -> {Record, {walked, to, Count, link}, {error, eio}};
-        {2, _} -> {Record, {walked, place, Count, other}, {error, eio}};
-        {_, true} -> {Record, {walked, place, Count, link},
+        {1, _} -> {Record, {walked, to, Count, link, qids(Count + 1)}, {error, eio}};
+        {2, _} -> {Record, {walked, place, Count, other, qids(Count)}, {error, eio}};
+        {3, true} -> {Record, {walked, place, Count, link, qids(Count)}, {error, eio}};
+        {_, true} -> {Record, {walked, place, Count, link, qids(Count + 1)},
                       {resume, 1, {lists:duplicate(Skipped + Count, directory) ++ [link], ok}}};
-        {_, false} -> {Record, {walked, place, Count, link}, {error, eio}}
+        {_, false} -> {Record, {walked, place, Count, link, qids(Count + 1)}, {error, eio}}
     end.
+
+%% The qids of N names walked, as an owner answers them.
+qids(N) -> [{128, 0, I} || I <- lists:seq(1, N)].
 
 error_reply(Record) ->
     case pick([enoent, eacces, eio, enosuch, 5, <<"enoent">>]) of
@@ -420,8 +424,8 @@ error_reply(Record) ->
 attr() ->
     Time = {rand:uniform(1 bsl 32) - 1, rand:uniform(1000000000) - 1},
     #{valid => 16#7ff, mode => 8#100644, uid => 0, gid => 0, nlink => 1, rdev => 0,
-      ino => rand:uniform(1 bsl 20), size => rand:uniform(1 bsl 20) - 1, blksize => 4096,
-      blocks => 1, atime => Time, mtime => Time, ctime => Time, btime => Time, gen => 0}.
+      qid => {0, 0, rand:uniform(1 bsl 20)}, size => rand:uniform(1 bsl 20) - 1, blksize => 4096,
+      blocks => 1, atime => Time, mtime => Time, ctime => Time, btime => Time, gen => 0, data_version => 0}.
 
 record_outcome({resume, 1, _}, Skipped) when Skipped > 0 -> resumed_later;
 record_outcome({resume, 1, _}, _) -> resumed;

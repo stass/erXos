@@ -395,20 +395,25 @@ marked(Interface, Entry) ->
     end.
 
 -doc """
-A file client's handle on the grant of the facet `Name` of a tree, read-only,
-on the tree the registry holds with the facet, for a mount or a read of rights
-`Rights`: `ro` through a grant of any rights, and `rx`, a program image's, only
-through an `rx` grant, which writes nothing (F5, F6). `{error, eacces}` for an
-`rx` use of any other grant, and `{error, enoent}` when the registry holds no
-facet of a tree of the name. So no handle carries more than its grant's rights,
-nor names a tree other than its grant's.
+A file client's handle on the grant of the facet `Name` of a tree, on the tree
+the registry holds with the facet, for a mount or a use of rights `Rights`:
+`ro` through a grant of any rights; `rx`, a program image's, only through an
+`rx` grant, which writes nothing (F5, F6); and `rw` only through an `rw` grant
+of the `windows` interface, which erx_win needs to make and draw windows
+(docs/design-file-requests.md#trees, "A grant taken by name"). `{error,
+eacces}` for an `rx` or `rw` use of any other grant, and `{error, enoent}` when
+the registry holds no facet of a tree of the name. So no handle carries more
+than its grant's rights, nor names a tree other than its grant's, and no
+writable route to a file tree goes around the namespace but a window tree's.
 """.
--spec file_grant(atom(), ro | rx) -> {ok, {pid(), pos_integer(), ro}} | {error, eacces | enoent}.
+-spec file_grant(atom(), ro | rx | rw) -> {ok, {pid(), pos_integer(), ro | rw}} | {error, eacces | enoent}.
 file_grant(Name, Rights) ->
     case registry() of
         #{Name := {_Interface, {{Owner, No}, _Tree, Granted}}}
           when Rights =:= ro orelse (Rights =:= rx andalso Granted =:= rx) ->
             {ok, {Owner, No, ro}};
+        #{Name := {?ERX_SERVICE_WINDOWS, {{Owner, No}, _Tree, rw}}} when Rights =:= rw ->
+            {ok, {Owner, No, rw}};
         #{Name := {_Interface, {_Pid, _Tree, _Granted}}} ->
             {error, eacces};
         #{} ->

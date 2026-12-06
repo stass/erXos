@@ -86,7 +86,7 @@ open(Grant, Place, Access) ->
     open(Grant, Place, Access, []).
 
 open(Grant, Place, Access, Flags) ->
-    {ok, Open} = call(Grant, {open, Place, Access, Flags, 8#644}),
+    {ok, Open, _} = call(Grant, {open, Place, Access, Flags, 8#644}),
     Open.
 
 %% An open with no access, which holds its node and names nothing else.
@@ -193,7 +193,7 @@ a_stopped_walk_keeps_nothing_test() ->
     Grant = start(),
     Free = free(Grant),
     make_data_file(Grant, <<"f">>),
-    ?assertEqual({walked, place, 1, enotdir}, call(Grant, {open, at(Grant, [<<"f">>, <<"x">>]), none, [], 0})),
+    ?assertMatch({walked, place, 1, enotdir, [_]}, call(Grant, {open, at(Grant, [<<"f">>, <<"x">>]), none, [], 0})),
     unlink(Grant, <<"f">>),
     ?assertEqual(Free, free(Grant)),
     stop(Grant).
@@ -203,7 +203,7 @@ a_stopped_walk_keeps_nothing_test() ->
 a_removed_directorys_fid_keeps_it_until_its_clunk_test() ->
     Grant = start(),
     Free = free(Grant),
-    ok = call(Grant, {mkdir, at(Grant, []), <<"d">>, 8#755}),
+    {ok, _} = call(Grant, {mkdir, at(Grant, []), <<"d">>, 8#755}),
     Held = hold(Grant, [<<"d">>]),
     ok = call(Grant, {unlink, at(Grant, []), <<"d">>, true}),
     ?assertMatch({ok, #{nlink := 0}}, getattr(Grant, in(Held, []))),
@@ -244,7 +244,7 @@ each_request_is_one_message_each_way_test() ->
     1 = erlang:trace(pid(Grant), true, [send, 'receive', call, {tracer, Self}]),
     Replies = try
                   Attr = getattr(Grant, at(Grant, [<<"f">>])),
-                  {ok, Open} = Opened = call(Grant, {open, at(Grant, [<<"f">>]), rdwr, [], 0}),
+                  {ok, Open, _} = Opened = call(Grant, {open, at(Grant, [<<"f">>]), rdwr, [], 0}),
                   [Attr, Opened, call(Grant, {read, Open, 0, 4096}), call(Grant, {close, Open})]
               after
                   _ = erlang:trace(pid(Grant), false, [send, 'receive', call]),
@@ -391,7 +391,7 @@ a_dead_owners_open_file_gives_back_what_it_held_test() ->
     Grant = start(),
     Free = free(Grant),
     Agent = agent(Grant),
-    {ok, Open} = as(Agent, {open, at(Grant, [<<"f">>]), rdwr, [create], 8#644}),
+    {ok, Open, _} = as(Agent, {open, at(Grant, [<<"f">>]), rdwr, [create], 8#644}),
     ok = as(Agent, {unlink, at(Grant, []), <<"f">>, false}),
     {ok, 50000, _} = as(Agent, {write, Open, 0, binary:copy(<<1>>, 50000)}),
     ?assert(free(Grant) < Free),
@@ -485,7 +485,7 @@ bounded(Cap) ->
 %% made. The open past the last is refused with emfile.
 fill_opens(Grant, Place) ->
     case call(Grant, {open, Place, none, [], 0}) of
-        {ok, Open} -> [Open | fill_opens(Grant, Place)];
+        {ok, Open, _} -> [Open | fill_opens(Grant, Place)];
         {error, emfile} -> []
     end.
 

@@ -69,8 +69,12 @@ reply_round(Record, Reply) ->
             case Reply of
                 {error, Errno} -> true = is_atom(Errno);
                 ok -> ok;
-                {walked, Field, Count, link} ->
-                    true = is_atom(Field) andalso is_integer(Count) andalso Count >= 0;
+                held ->
+                    {T, _, _} = element(2, Record),
+                    true = lists:member(element(1, Record), [read, write]) andalso T =:= work;
+                {walked, Field, Count, link, Qids} ->
+                    true = is_atom(Field) andalso is_integer(Count) andalso Count >= 0
+                        andalso length(Qids) =:= Count + 1;
                 _ -> true = is_tuple(Reply) andalso element(1, Reply) =:= ok
             end;
         {error, eio} -> ok;
@@ -91,11 +95,13 @@ mutated(Record) ->
     setelement(Index, Record, random_field()).
 
 random_reply() ->
-    case rand:uniform(8) of
+    case rand:uniform(9) of
         1 -> ok;
         2 -> {error, pick([enoent, eio, eagain, enolck, eintr, nonsense, 2, "eio"])};
         3 -> {ok, random_field()};
-        4 -> {walked, pick([place, to, name, open]), rand:uniform(20) - 2, pick([link, mount])};
+        4 -> {walked, pick([place, to, name, open]), rand:uniform(20) - 2, pick([link, mount]),
+              lists:duplicate(rand:uniform(4) - 1, pick([{0, 0, 0}, {256, 0, 0}, {1, 2}]))};
+        9 -> pick([held, {ok, 0, [{0, 0, 0}]}, {ok, {16#80, 0, 1}}]);
         5 -> {ok, pick([rdlck, wrlck, unlck, none]), random_field(), random_field(), random_field()};
         6 -> {ok, random_bytes(pick([0, 1, 4, 5, 255, 256, 65536]))};
         8 -> {ok, [{1, 1, 8, random_name()} || _ <- lists:seq(1, pick([0, 1, 2, 200]))]};

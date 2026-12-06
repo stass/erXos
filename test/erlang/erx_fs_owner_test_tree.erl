@@ -15,7 +15,7 @@ owner made it. A read or a write of a pipe waits, with the calling process as
 its keeper.
 """.
 
--export([new/0, ino/2, calls/2, forgets/2,
+-export([new/0, ino/2, qids/2, calls/2, forgets/2,
          root/1, walk/3, forget/2, getattr/2, open/3, read/4, write/4, readdir/4,
          readlink/2, statfs/1, clunk/2, make/4, setattr/3, unlink/4, rename/5, fsync/2]).
 
@@ -74,15 +74,20 @@ type_bits({?QTDIR, _, _}) -> 8#040000;
 type_bits({?QTSYMLINK, _, _}) -> 8#120000;
 type_bits(_) -> 8#100000.
 
+%% The qid of each node a path of names reaches from the root, in order.
+qids({Tab, _} = Fs, Names) ->
+    [begin {ok, Ino} = ino(Fs, lists:sublist(Names, N)), qid(Tab, Ino) end
+     || N <- lists:seq(1, length(Names))].
+
 getattr(Ino, {Tab, _} = Fs) ->
     count(Fs, getattr),
     [{_, What}] = ets:lookup(Tab, Ino),
     Size = case What of {file, Data} -> byte_size(Data); _ -> 0 end,
-    {ok, #{valid => 16#7ff, qid => qid(Tab, Ino), mode => type_bits(qid(Tab, Ino)) bor 8#644, uid => 0, gid => 0, nlink => 1,
+    {ok, #{valid => 16#7ff bor 16#2000, qid => qid(Tab, Ino), mode => type_bits(qid(Tab, Ino)) bor 8#644, uid => 0, gid => 0, nlink => 1,
            rdev => 0, size => Size, blksize => 4096, blocks => 0,
            atime_sec => 1, atime_nsec => 0, mtime_sec => 2, mtime_nsec => 0,
            ctime_sec => 3, ctime_nsec => 0, btime_sec => 0, btime_nsec => 0,
-           gen => 0, data_version => 0}}.
+           gen => 0, data_version => Ino * 10}}.
 
 open(Ino, Flags, Fs) ->
     count(Fs, open),
@@ -194,11 +199,12 @@ add(Tab, Dir, Name, What) ->
     ets:insert(Tab, {Dir, {dir, Entries#{Name => Ino}}}),
     Ino.
 
+%% A qid whose type, version and path each differ from node to node.
 qid(Tab, Ino) ->
     case ets:lookup(Tab, Ino) of
-        [{_, {dir, _}}] -> {?QTDIR, 0, Ino};
-        [{_, {link, _}}] -> {?QTSYMLINK, 0, Ino};
-        _ -> {0, 0, Ino}
+        [{_, {dir, _}}] -> {?QTDIR, Ino rem 3, Ino};
+        [{_, {link, _}}] -> {?QTSYMLINK, Ino rem 5, Ino};
+        _ -> {0, Ino rem 7, Ino}
     end.
 
 count({Tab, _}, Callback) ->

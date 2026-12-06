@@ -25,13 +25,18 @@
 #
 # A reply is ok, {ok, Field...} in the order of the record's reply
 # lines, {error, Errno} with an errno of abi/errno.txt, or for a record
-# whose fields hold a place, {walked, Field, Count, Met}: the walk of
-# that place field stopped at the name after the first Count of its
+# whose fields hold a place, {walked, Field, Count, Met, Qids}: the walk
+# of that place field stopped at the name after the first Count of its
 # names, and the operation has not run; Met is link for a link, or the
 # errno the walk met there, which only a walk past its first name
-# answers so, a stop at the first name answering {error, Errno}
-# (docs/design-file-requests.md#the-file-record). A cancel has no reply
-# of its own: the record it cancels is answered.
+# answers so, a stop at the first name answering {error, Errno}; Qids
+# are the qids of the Count names walked and, at a link, the link's
+# last. A reply of kind qids to a record with a place holds one qid for
+# each of its names, or the start's alone for none
+# (docs/design-file-requests.md#the-file-record). A record marked
+# holds may also be answered held on a work entry, to its sender alone,
+# which sends it again on a wait entry (docs/design-file-requests.md#admission).
+# A cancel has no reply of its own: the record it cancels is answered.
 #
 # Members, besides the kinds of protocols/9p.txt (integer, text, tuple,
 # list, map) and unions whose cases are atoms, each with the fields of
@@ -50,6 +55,8 @@
 #   changes anything (writes/1).
 # * "waits when FIELD": the record may take a wait entry when its
 #   boolean FIELD is true; every other record takes a work entry.
+# * "holds": a read or a write its tree may hand a keeper, which takes a
+#   work entry and, answered held there, a wait entry.
 # * "cancels": the one record whose tag is on the wait pool, with no
 #   field, reply or changes.
 # * "message NAME ATOM FIELD...", at the protocol's level: a message that
@@ -76,7 +83,8 @@
 # * A mode in a record is the permission bits only, 0 to 0xfff.
 
 # The records one domain may have in flight at another on its work
-# entries, and the locks it may have waiting there on its wait entries
+# entries, and those that wait for another party there on its wait
+# entries, locks that wait and reads and writes a keeper holds
 # (docs/design-file-requests.md#admission).
 limit file_records u32 16
 # The plain names a place walks (docs/design-file-requests.md#the-file-record).
@@ -135,6 +143,9 @@ protocol erx_file
   integer nsec u32 max 999999999
   tuple time u64 nsec
   tuple dirent u64 u64 u8 entry_name
+  # A qid as protocols/9p.txt packs one: type, version and path.
+  tuple qid u8 u32 u64
+  list qids qid max @file_names_max
   list dirents dirent max @p9_dirents_max packed @p9_dirent_fixed
   map attr
     field valid u64
@@ -143,7 +154,7 @@ protocol erx_file
     field gid u32
     field nlink u64
     field rdev u64
-    field ino u64
+    field qid qid
     field size u64
     field blksize u64
     field blocks u64
@@ -152,6 +163,7 @@ protocol erx_file
     field ctime time
     field btime time
     field gen u64
+    field data_version u64
   map set_attr
     optional mode mode
     optional uid u32
@@ -175,6 +187,7 @@ protocol erx_file
     field flags open_flags
     field mode mode
     reply open open
+    reply qids qids
     changes bytes when access is write rdwr
     changes size when flags has trunc
     changes names when flags has create
@@ -183,12 +196,14 @@ protocol erx_file
     field open open
   record read
     changes nothing
+    holds
     field open open
     field offset offset
     field count count
     reply data data
     check data.bytes le count.value
   record write
+    holds
     field open open
     field offset offset
     field data data
@@ -216,6 +231,7 @@ protocol erx_file
     field place place
     field name name
     field mode mode
+    reply qid qid
     changes names
   record unlink
     field place place
@@ -237,6 +253,7 @@ protocol erx_file
     field place place
     field name name
     field target target
+    reply qid qid
     changes names
   record readlink
     changes nothing

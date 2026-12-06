@@ -106,6 +106,7 @@ module Erx
 
       def tag_test(record)
         return 'is_tag(wait, Tag)' if record.fetch(:cancels)
+        return '(is_tag(work, Tag) orelse is_tag(wait, Tag))' if record.fetch(:holds)
         return 'is_tag(work, Tag)' unless record.fetch(:waits)
 
         "(is_tag(work, Tag) orelse (#{variable(record.fetch(:waits))} =:= true andalso is_tag(wait, Tag)))"
@@ -131,10 +132,11 @@ module Erx
       # checks, and one for each place field's stopped walk.
       def replies
         clauses = @records.reject { |record| record.fetch(:cancels) }
-                          .flat_map { |record| [own_reply(record), *walked_replies(record)] }
+                          .flat_map { |record| [own_reply(record), *held_reply(record), *walked_replies(record)] }
         "%% A record's own reply, or for a field that holds a place, a walk that stopped at the\n" \
           "%% name at index WalkedCount of the place's names: at a link, or at an errno past its\n" \
-          "%% first name. Record is valid; a cancel has no reply of its own.\n" +
+          "%% first name, with the qids of the names walked and the link's; or held, for a\n" \
+          "%% record that holds, on a work entry. Record is valid; a cancel has no reply of its own.\n" +
           (clauses + ["reply_shape(_, _) ->\n    false."]).join(";\n") +
           "\n\n%% An error reply carries an errno of abi/errno.txt.\n" \
           "is_error({error, Errno}) ->\n    lists:member(Errno, ?ERRNOS);\nis_error(_) ->\n    false."
@@ -142,15 +144,17 @@ module Erx
 
       def own_reply(record)
         checks = record.fetch(:checks)
-        read_request = checks.map { |item| item.dig(:request, :field) }
+        fields = record.fetch(:reply)
+        counted = record.fetch(:places).first if fields.any? { |_, kind| kind == Records::QIDS_KIND }
+        read_request = checks.map { |item| item.dig(:request, :field) } + [counted].compact
         request_names = record.fetch(:fields).map { |field, _| read_request.include?(field) ? variable(field) : '_' }
         reply_variable = lambda do |field|
           base = variable(field)
           record.fetch(:fields).any? { |name, _| variable(name) == base } ? "Reply#{base}" : base
         end
-        fields = record.fetch(:reply)
         shape = fields.empty? ? 'ok' : "{#{(['ok'] + fields.map { |field, _| reply_variable.call(field) }).join(', ')}}"
         tests = fields.map { |field, kind| "#{check(kind)}(#{reply_variable.call(field)})" } +
+                qids_counts(fields, counted, reply_variable) +
                 checks.map do |item|
                   "#{measure(item.fetch(:reply), reply_variable.call(item.dig(:reply, :field)))} =< " \
                     "#{measure(item.fetch(:request), variable(item.dig(:request, :field)))}"
@@ -158,14 +162,34 @@ module Erx
         "reply_shape(#{pattern(record.fetch(:name), ['_'] + request_names)}, #{shape}) ->\n    #{conjunction(tests)}"
       end
 
+      # A reply's qids to a record with a place, Place: one for each of its
+      # names, or the start's alone when it names none.
+      def qids_counts(fields, place, reply_variable)
+        return [] unless place
+
+        fields.select { |_, kind| kind == Records::QIDS_KIND }.map do |field, _|
+          "length(#{reply_variable.call(field)}) =:= max(1, length(element(3, #{variable(place)})))"
+        end
+      end
+
       def walked_replies(record)
         record.fetch(:places).map do |place|
           names = record.fetch(:fields).map { |field, _| field == place ? variable(field) : '_' }
-          "reply_shape(#{pattern(record.fetch(:name), ['_'] + names)}, {walked, #{place}, WalkedCount, Met}) ->\n" \
+          "reply_shape(#{pattern(record.fetch(:name), ['_'] + names)}, {walked, #{place}, WalkedCount, Met, Qids}) ->\n" \
             "    is_integer(WalkedCount) andalso WalkedCount < length(element(3, #{variable(place)}))\n" \
-            "        andalso ((Met =:= link andalso WalkedCount >= 0)\n" \
-            "                 orelse (WalkedCount >= 1 andalso is_error({error, Met})))"
+            "        andalso #{check(Records::QIDS_KIND)}(Qids)\n" \
+            "        andalso ((Met =:= link andalso WalkedCount >= 0 andalso length(Qids) =:= WalkedCount + 1)\n" \
+            "                 orelse (WalkedCount >= 1 andalso is_error({error, Met}) andalso length(Qids) =:= WalkedCount))"
         end
+      end
+
+      # held, for a record that holds: only on a work entry, since one on a
+      # wait entry is handed to its keeper (docs/design-file-requests.md#admission).
+      def held_reply(record)
+        return [] unless record.fetch(:holds)
+
+        names = record.fetch(:fields).map { '_' }
+        ["reply_shape(#{pattern(record.fetch(:name), ['{work, _, _}'] + names)}, held) ->\n    true"]
       end
 
       # What each record changes, as the table marks it; writes/1 refuses a

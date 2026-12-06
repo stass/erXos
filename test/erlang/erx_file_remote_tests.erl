@@ -248,7 +248,7 @@ an_appends_offset_is_after_its_own_bytes_test() ->
 appended() ->
     receive
         ?ERX_FILE_MSG_RECORD(From, {open, Tag, _, _, _, _}) ->
-            From ! ?ERX_FILE_MSG_REPLY(Tag, {ok, 0}),
+            From ! ?ERX_FILE_MSG_REPLY(Tag, {ok, 0, [{0, 0, 1}]}),
             appended();
         ?ERX_FILE_MSG_RECORD(From, {write, Tag, _, _, Data}) ->
             From ! ?ERX_FILE_MSG_REPLY(Tag, {ok, byte_size(Data), 3}),
@@ -263,7 +263,7 @@ appended() ->
 lie() ->
     receive
         ?ERX_FILE_MSG_RECORD(From, {open, Tag, _, _, _, _}) ->
-            From ! ?ERX_FILE_MSG_REPLY(Tag, {ok, 0}),
+            From ! ?ERX_FILE_MSG_REPLY(Tag, {ok, 0, [{0, 0, 1}]}),
             lie();
         ?ERX_FILE_MSG_RECORD(From, {getattr, Tag, _}) ->
             From ! ?ERX_FILE_MSG_REPLY(Tag, {error, enoent}),

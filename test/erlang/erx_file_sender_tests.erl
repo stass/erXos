@@ -21,6 +21,7 @@
 -define(CORE, erx_file_sender_core).
 -define(RECORDS, 16).
 -define(DEADLINE, 2000).
+-define(STREAM, 2).
 
 %%% The core against a model
 
@@ -30,7 +31,7 @@
 %% monitors the core asked for, and the ended processes.
 -record(world, {core, domains, size,
                 held = #{}, rows = #{}, opens = #{}, next_open = 1,
-                sent = #{}, answers = #{}, holds = #{},
+                sent = #{}, answers = #{}, holds = #{}, cancels = #{},
                 monitors = #{}, ended = #{}}).
 
 new_world(Size, Domains) ->
@@ -40,6 +41,9 @@ new_world(Size, Domains) ->
 
 %% Each read at an offset of its own, which its answer carries back.
 record(read) -> {read, none, 1, erlang:unique_integer([positive]) rem 100000000, 8};
+%% A read of open 2, a stream file its tree hands a keeper: the model owner
+%% answers it held on a work entry and its bytes on a wait entry.
+record(stream) -> {read, none, ?STREAM, erlang:unique_integer([positive]) rem 100000000, 8};
 record(lock) -> {lock, none, 1, wrlck, 0, 1, 7, true};
 record(open) -> {open, none, {grant, 1, [<<"f">>]}, read, [], 0};
 record({close, Open}) -> {close, none, Open}.
@@ -49,7 +53,7 @@ events(#world{domains = Domains, held = Held, sent = Sent, answers = Answers, ho
               ended = Ended}) ->
     Callers = [C || C <- ?CALLERS, not is_map_key(C, Ended)],
     Owners = [O || O := _ <- Domains, not is_map_key(O, Ended)],
-    [{submit, C, O, Kind} || C <- Callers, O <- Owners, Kind <- [read, lock, open]]
+    [{submit, C, O, Kind} || C <- Callers, O <- Owners, Kind <- [read, stream, lock, open]]
         ++ [{submit, C, O, {close, N}} || C <- Callers, {O, N} <- maps:get(C, Holds, []),
                                           not is_map_key(O, Ended)]
         ++ [{answer, O, Tag} || O := Records <- Held, Tag := _ <- Records]
@@ -82,16 +86,17 @@ act({answer, Owner, Tag}, #world{held = Held, rows = Rows, opens = Opens, domain
     W1 = W#world{held = Held#{Owner := maps:remove(Tag, Records)},
                  rows = maps:remove({map_get(Owner, Domains), Pool, Entry}, Rows)},
     {Reply, W2} = case Record of
+                      {read, {work, _, _}, ?STREAM, _, _} -> {held, W1};
                       {read, _, _, Offset, _} -> {{ok, integer_to_binary(Offset)}, W1};
                       {lock, _, _, _, _, _, _, _} -> {ok, W1};
                       {close, _, _} -> {ok, W1};
                       {open, _, _, _, _, _} ->
                           N = W1#world.next_open,
-                          {{ok, N}, W1#world{opens = Opens#{{Owner, N} => made}, next_open = N + 1}}
+                          {{ok, N, [{0, 0, N}]}, W1#world{opens = Opens#{{Owner, N} => made}, next_open = N + 1}}
                   end,
     apply_step(?CORE:reply(map_get(Owner, Domains), Tag, Reply, W2#world.core), W2);
-act({cancel, Caller, Ref}, #world{core = Core} = W) ->
-    apply_step(?CORE:cancel(Caller, Ref, Core), W);
+act({cancel, Caller, Ref}, #world{core = Core, cancels = Cancels} = W) ->
+    apply_step(?CORE:cancel(Caller, Ref, Core), W#world{cancels = Cancels#{Ref => true}});
 %% A reply of another domain or another generation than the record in flight.
 act({stray, Domain, Tag}, #world{core = Core} = W) ->
     #{dropped := Dropped} = ?CORE:info(Core),
@@ -131,6 +136,7 @@ apply_step({Effects, Core}, W) ->
 effect({send, Owner, {cancel, Tag}}, {W, Downs}) ->
     case W#world.held of
         #{Owner := #{Tag := {lock, _, _, _, _, _, _, true}}} -> ok;
+        #{Owner := #{Tag := {read, {wait, _, _}, ?STREAM, _, _}}} -> ok;
         _ -> ?assert(is_map_key(Owner, W#world.ended))
     end,
     ?assertMatch({wait, _, _}, Tag),
@@ -162,12 +168,14 @@ effect({reply, Caller, Ref, Answer}, {#world{sent = Sent, answers = Answers, hol
     %% The answer is the one the owner gave this very record, or eio.
     case {map_get(Ref, Sent), Answer} of
         {_, {error, eio}} -> ok;
+        %% eintr only for a record its caller cancelled.
+        {_, {error, eintr}} -> ?assert(is_map_key(Ref, W#world.cancels));
         {{_, {read, _, _, Offset, _}}, _} -> ?assertEqual({ok, integer_to_binary(Offset)}, Answer);
-        {{_, {open, _, _, _, _, _}}, _} -> ?assertMatch({ok, _}, Answer);
+        {{_, {open, _, _, _, _, _}}, _} -> ?assertMatch({ok, _, [_]}, Answer);
         {_, _} -> ?assertEqual(ok, Answer)
     end,
     Holds1 = case {map_get(Ref, Sent), Answer} of
-                 {{_, {open, _, _, _, _, _}}, {ok, N}} ->
+                 {{_, {open, _, _, _, _, _}}, {ok, N, _}} ->
                      [Owner] = [O || {O, N1} := made <- W#world.opens, N1 =:= N],
                      Holds#{Caller => [{Owner, N} | maps:get(Caller, Holds, [])]};
                  _ ->
@@ -264,8 +272,8 @@ pools_test() ->
     {[{send, o1, {read, {work, 0, 2}, _, _, _}}, {reply, c1, r2, ok}], Core4} =
         ?CORE:reply(d1, {work, 0, 1}, ok, Core3),
     %% A cancel goes for the waiting lock alone, once, and frees nothing.
-    {[], Core4} = ?CORE:cancel(c1, r3, Core4),
-    {[{send, o1, {cancel, {wait, 0, 0}}}], Core5} = ?CORE:cancel(c1, r1, Core4),
+    {[], Core4a} = ?CORE:cancel(c1, r3, Core4),
+    {[{send, o1, {cancel, {wait, 0, 0}}}], Core5} = ?CORE:cancel(c1, r1, Core4a),
     {[], Core5} = ?CORE:cancel(c1, r1, Core5),
     ?assertMatch(#{held := 2}, ?CORE:info(Core5)),
     %% A reply from another domain, or of an earlier generation, is dropped.
@@ -600,7 +608,7 @@ answer(Domain, #{order := [Tag | Order], rows := Rows, opens := Opens, next := N
                           {read, _, _, _, _} -> {{ok, <<>>}, State};
                           {lock, _, _, _, _, _, _, _} -> {ok, State};
                           {close, _, _} -> {ok, State};
-                          {open, _, _, _, _, _} -> {{ok, Next}, State#{opens := Opens#{Next => made}, next := Next + 1}}
+                          {open, _, _, _, _, _} -> {{ok, Next, [{0, 0, Next}]}, State#{opens := Opens#{Next => made}, next := Next + 1}}
                       end,
     Sender ! {erx_origin, Domain, ?ERX_FILE_MSG_REPLY(Tag, Reply)},
     State1#{order := Order, rows := maps:remove(Tag, Rows)}.
@@ -608,3 +616,58 @@ answer(Domain, #{order := [Tag | Order], rows := Rows, opens := Opens, next := N
 owner_state(Owner) ->
     Owner ! {state, self()},
     receive {state, Owner, State} -> State#{held => map_size(maps:get(rows, State))} after ?DEADLINE -> error(no_state) end.
+
+%% Design, Tests: "A held read holds up nothing", the sender's half: sixteen
+%% reads of a stream file are answered held on work entries and sent again
+%% on wait entries; a stat and a read of a stored file then take work
+%% entries at once; a seventeenth held read waits in the sender for a wait
+%% entry, holding no work entry, and is sent when a held read is answered.
+a_held_read_holds_up_nothing_test() ->
+    Stream = fun(Offset) -> {read, none, ?STREAM, Offset, 8} end,
+    Core1 = lists:foldl(fun(I, C) ->
+                                {[_ | _], C1} = ?CORE:submit(c1, {r, I}, d1, o1, Stream(I), C),
+                                {Effects, C2} = ?CORE:reply(d1, {work, 0, 2 * I}, held, C1),
+                                ?assertMatch([{send, o1, {read, {wait, _, _}, ?STREAM, I, 8}} | _],
+                                             [E || {send, _, _} = E <- Effects]),
+                                C2
+                        end, ?CORE:new(?RECORDS), lists:seq(0, 15)),
+    ?assertMatch(#{held := 16, queued := 0}, ?CORE:info(Core1)),
+    {[{send, o1, {getattr, {work, 0, _}, _}}], Core2} =
+        ?CORE:submit(c1, stat, d1, o1, {getattr, none, {open, 1, []}}, Core1),
+    {[{send, o1, {read, {work, 1, _}, 1, _, 8}}], Core3} = ?CORE:submit(c1, file, d1, o1, record(read), Core2),
+    {[{send, o1, {read, {work, 2, G}, ?STREAM, 16, 8}}], Core4} = ?CORE:submit(c1, {r, 16}, d1, o1, Stream(16), Core3),
+    {[], Core5} = ?CORE:reply(d1, {work, 2, G}, held, Core4),
+    ?assertMatch(#{held := 18, queued := 1}, ?CORE:info(Core5)),
+    {[{send, o1, {read, {wait, 0, _}, ?STREAM, 16, 8}}, {reply, c1, {r, 0}, {ok, <<"x">>}}], Core6} =
+        ?CORE:reply(d1, {wait, 0, 1}, {ok, <<"x">>}, Core5),
+    ?assertMatch(#{held := 18, queued := 0}, ?CORE:info(Core6)).
+
+%% Design, Tests: "A flush", the sender's half: a cancel of a held read on a
+%% wait entry is one cancel to its owner, and the owner's eintr frees the
+%% entry; a cancel that reaches a read on a work entry marks it, and the
+%% owner's held answers it eintr, never sent again; a cancel of a held read
+%% waiting for a wait entry answers it eintr at once; and a caller's end
+%% sends none of its held records again.
+a_cancel_finds_a_held_read_where_it_is_test() ->
+    Stream = fun(Offset) -> {read, none, ?STREAM, Offset, 8} end,
+    {_, C1} = ?CORE:submit(c1, a, d1, o1, Stream(1), ?CORE:new(1)),
+    {[{send, o1, {read, {wait, 0, 1}, _, _, _}}], C2} = ?CORE:reply(d1, {work, 0, 0}, held, C1),
+    {[{send, o1, {cancel, {wait, 0, 1}}}], C3} = ?CORE:cancel(c1, a, C2),
+    {[], C3} = ?CORE:cancel(c1, a, C3),
+    {[{send, o1, {read, {work, 0, 2}, _, _, _}}], C4} = ?CORE:submit(c1, b, d1, o1, Stream(2), C3),
+    {[], C5} = ?CORE:cancel(c1, b, C4),
+    {[{reply, c1, b, {error, eintr}}], C6} = ?CORE:reply(d1, {work, 0, 2}, held, C5),
+    {[_, {reply, c1, a, {error, eintr}} | _], C7} = ?CORE:reply(d1, {wait, 0, 1}, {error, eintr}, C6),
+    ?assertMatch(#{held := 0, queued := 0}, ?CORE:info(C7)),
+    {_, C8} = ?CORE:submit(c1, d, d1, o1, Stream(4), ?CORE:new(1)),
+    {_, C9} = ?CORE:reply(d1, {work, 0, 0}, held, C8),
+    {_, C10} = ?CORE:submit(c1, e, d1, o1, Stream(5), C9),
+    {[], C11} = ?CORE:reply(d1, {work, 0, 2}, held, C10),
+    ?assertMatch(#{held := 1, queued := 1}, ?CORE:info(C11)),
+    {[{reply, c1, e, {error, eintr}}], C12} = ?CORE:cancel(c1, e, C11),
+    ?assertMatch(#{held := 1, queued := 0}, ?CORE:info(C12)),
+    {_, C13} = ?CORE:submit(c1, f, d1, o1, Stream(6), C12),
+    {Ended, C14} = ?CORE:down(caller, c1, C13),
+    ?assertEqual([{send, o1, {cancel, {wait, 0, 1}}}], [E || {send, _, _} = E <- Ended]),
+    {[], C15} = ?CORE:reply(d1, {work, 0, 3}, held, C14),
+    ?assertMatch(#{held := 1, queued := 0}, ?CORE:info(C15)).

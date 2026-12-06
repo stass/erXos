@@ -16,6 +16,8 @@
 -define(WAIT, {wait, 3, 7}).
 -define(PLACE, {grant, 5, [<<"usr">>, <<"lib">>]}).
 -define(AT, {open, 9, []}).
+-define(NAMES, [<<"usr">>, <<"lib">>]).
+-define(QID, {16#80, 3, 99}).
 
 %% One valid record of each operation of the table.
 records() ->
@@ -23,7 +25,9 @@ records() ->
      {open, ?WORK, ?AT, none, [nofollow], 0},
      {close, ?WORK, 9},
      {read, ?WORK, 9, 0, 65536},
+     {read, ?WAIT, 9, 0, 1},
      {write, ?WORK, 9, 100, <<"bytes">>},
+     {write, ?WAIT, 9, 0, <<"b">>},
      {getattr, ?WORK, ?AT},
      {setattr, ?WORK, ?PLACE, #{mode => 8#644, atime => {1, 0}}},
      {readdir, ?WORK, 9, 0, 4096},
@@ -95,8 +99,11 @@ tag_test() ->
     %% A caller of the owner's own domain tags its record with a reference of its own.
     ?assert(ok(Read(make_ref()))),
     ?assertNot(ok(Read(self()))),
-    %% Only a lock that asks to wait takes a wait entry, and it may take a work one.
-    ?assertNot(ok(Read(?WAIT))),
+    %% A read or a write, sent again after held, and a lock that asks to wait take a
+    %% wait entry; such a lock may take a work one.
+    ?assert(ok(Read(?WAIT))),
+    ?assert(ok({write, ?WAIT, 9, 0, <<>>})),
+    ?assertNot(ok({getattr, ?WAIT, ?AT})),
     ?assertNot(ok({lock, ?WAIT, 9, wrlck, 0, 0, 1, false})),
     ?assert(ok({lock, ?WORK, 9, wrlck, 0, 0, 1, true})),
     ?assertNot(ok({lock, ?WAIT, 9, wrlck, 0, 0, 1, yes})),
@@ -124,16 +131,17 @@ bounds_test() ->
     ?assertNot(ok({close, ?WORK, 9, extra})),
     ?assertEqual({error, einval}, ?G:decode(not_a_record)).
 
-%% Only a lock that asks to wait takes a wait entry, whatever its tag, and a record the
-%% wait pool admits is one pool/1 sends there.
+%% Only a lock that asks to wait takes a wait entry first, whatever its tag; a read or a
+%% write takes one only once its owner answered it held, so pool/1 sends it to work.
 pool_test() ->
     Lock = fun(Tag, Wait) -> {lock, Tag, 9, wrlck, 0, 0, 1, Wait} end,
     ?assertEqual(wait, ?G:pool(Lock(none, true))),
     ?assertEqual(work, ?G:pool(Lock(none, false))),
     ?assertEqual(work, ?G:pool({getlock, none, 9, wrlck, 0, 0, 1})),
+    ?assertEqual(work, ?G:pool({read, none, 9, 0, 1})),
     [?assertEqual(ok(setelement(2, Record, ?WAIT)), ?G:pool(Record) =:= wait)
      || Record <- [Lock(?WORK, true), Lock(?WORK, false) | records()],
-        element(1, Record) =/= cancel].
+        not lists:member(element(1, Record), [cancel, read, write])].
 
 writes_test() ->
     Open = fun(Access, Flags) -> {open, ?WORK, ?PLACE, Access, Flags, 0} end,
@@ -175,24 +183,62 @@ reply_test() ->
     ?assertEqual({ok, {ok, unlck, 0, 0, 0}}, ?G:decode_reply(Lock, {ok, unlck, 0, 0, 0})),
     ?assertEqual({error, eio}, ?G:decode_reply(Lock, {ok, none, 0, 0, 0})).
 
-%% A walk stops at a link among the place's names, and only a place field's walk does.
+%% A walk stops at a link among the place's names, and only a place field's walk does;
+%% its qids are those of the names walked and, at a link, the link's.
 walked_test() ->
     Rename = {rename, ?WORK, ?PLACE, <<"a">>, {grant, 5, [<<"x">>]}, <<"b">>},
-    ?assertEqual({ok, {walked, place, 1, link}}, ?G:decode_reply(Rename, {walked, place, 1, link})),
-    ?assertEqual({error, eio}, ?G:decode_reply(Rename, {walked, place, 2, link})),
-    ?assertEqual({ok, {walked, to, 0, link}}, ?G:decode_reply(Rename, {walked, to, 0, link})),
-    ?assertEqual({error, eio}, ?G:decode_reply(Rename, {walked, to, 1, link})),
-    ?assertEqual({error, eio}, ?G:decode_reply(Rename, {walked, name, 0, link})),
-    ?assertEqual({error, eio}, ?G:decode_reply({getattr, ?WORK, ?AT}, {walked, place, 0, link})),
-    ?assertEqual({error, eio}, ?G:decode_reply({read, ?WORK, 9, 0, 1}, {walked, place, 0, link})).
+    W = fun(Field, Count, Met, N) -> {walked, Field, Count, Met, lists:duplicate(N, ?QID)} end,
+    ?assertEqual({ok, W(place, 1, link, 2)}, ?G:decode_reply(Rename, W(place, 1, link, 2))),
+    ?assertEqual({error, eio}, ?G:decode_reply(Rename, W(place, 1, link, 1))),
+    ?assertEqual({error, eio}, ?G:decode_reply(Rename, W(place, 2, link, 3))),
+    ?assertEqual({ok, W(to, 0, link, 1)}, ?G:decode_reply(Rename, W(to, 0, link, 1))),
+    ?assertEqual({error, eio}, ?G:decode_reply(Rename, W(to, 0, link, 0))),
+    ?assertEqual({error, eio}, ?G:decode_reply(Rename, W(to, 1, link, 2))),
+    ?assertEqual({ok, W(place, 1, enoent, 1)}, ?G:decode_reply(Rename, W(place, 1, enoent, 1))),
+    ?assertEqual({error, eio}, ?G:decode_reply(Rename, W(place, 1, enoent, 2))),
+    ?assertEqual({error, eio}, ?G:decode_reply(Rename, {walked, place, 1, link, [?QID, {1, 2}]})),
+    ?assertEqual({error, eio}, ?G:decode_reply(Rename, {walked, place, 1, link})),
+    ?assertEqual({error, eio}, ?G:decode_reply(Rename, W(name, 0, link, 1))),
+    ?assertEqual({error, eio}, ?G:decode_reply({getattr, ?WORK, ?AT}, W(place, 0, link, 1))),
+    ?assertEqual({error, eio}, ?G:decode_reply({read, ?WORK, 9, 0, 1}, W(place, 0, link, 1))).
+
+%% An open answers a qid for each name it walked, or its start's for none; mkdir and
+%% symlink the made node's.
+qids_test() ->
+    Open = fun(Names) -> {open, ?WORK, {grant, 5, Names}, none, [], 0} end,
+    Q = fun(N) -> lists:duplicate(N, ?QID) end,
+    ?assertEqual({ok, {ok, 3, Q(1)}}, ?G:decode_reply(Open([]), {ok, 3, Q(1)})),
+    ?assertEqual({error, eio}, ?G:decode_reply(Open([]), {ok, 3, []})),
+    ?assertEqual({ok, {ok, 3, Q(2)}}, ?G:decode_reply(Open(?NAMES), {ok, 3, Q(2)})),
+    ?assertEqual({error, eio}, ?G:decode_reply(Open(?NAMES), {ok, 3, Q(1)})),
+    ?assertEqual({error, eio}, ?G:decode_reply(Open(?NAMES), {ok, 3})),
+    ?assertEqual({error, eio}, ?G:decode_reply(Open([]), {ok, 3, [{1 bsl 8, 0, 0}]})),
+    [begin
+         ?assertEqual({ok, {ok, ?QID}}, ?G:decode_reply(Made, {ok, ?QID})),
+         ?assertEqual({error, eio}, ?G:decode_reply(Made, ok)),
+         ?assertEqual({error, eio}, ?G:decode_reply(Made, {ok, {0, 1 bsl 32, 0}}))
+     end || Made <- [{mkdir, ?WORK, ?PLACE, <<"d">>, 8#755}, {symlink, ?WORK, ?PLACE, <<"s">>, <<"t">>}]].
+
+%% held answers only a read or a write on a work entry: one on a wait entry is the
+%% keeper's, and no other record is ever held.
+held_test() ->
+    ?assertEqual({ok, held}, ?G:decode_reply({read, ?WORK, 9, 0, 1}, held)),
+    ?assertEqual({ok, held}, ?G:decode_reply({write, ?WORK, 9, 0, <<"a">>}, held)),
+    ?assertEqual({error, eio}, ?G:decode_reply({read, ?WAIT, 9, 0, 1}, held)),
+    ?assertEqual({error, eio}, ?G:decode_reply({read, make_ref(), 9, 0, 1}, held)),
+    ?assertEqual({error, eio}, ?G:decode_reply({getattr, ?WORK, ?AT}, held)),
+    ?assertEqual({error, eio}, ?G:decode_reply({lock, ?WAIT, 9, rdlck, 0, 0, 1, true}, held)).
 
 attr_test() ->
-    Attr = maps:from_list([{Key, 0} || Key <- [valid, mode, uid, gid, nlink, rdev, ino, size,
-                                                 blksize, blocks, gen]]
+    Attr = maps:from_list([{Key, 0} || Key <- [valid, mode, uid, gid, nlink, rdev, size,
+                                                 blksize, blocks, gen, data_version]]
+                          ++ [{qid, ?QID}]
                           ++ [{Key, {0, 999999999}} || Key <- [atime, mtime, ctime, btime]]),
     Getattr = {getattr, ?WORK, ?AT},
     ?assertEqual({ok, {ok, Attr}}, ?G:decode_reply(Getattr, {ok, Attr})),
     ?assertEqual({error, eio}, ?G:decode_reply(Getattr, {ok, maps:remove(gen, Attr)})),
+    ?assertEqual({error, eio}, ?G:decode_reply(Getattr, {ok, maps:remove(data_version, Attr)})),
+    ?assertEqual({error, eio}, ?G:decode_reply(Getattr, {ok, (maps:remove(qid, Attr))#{ino => 0}})),
     ?assertEqual({error, eio}, ?G:decode_reply(Getattr, {ok, Attr#{extra => 0}})).
 
 %% A readdir reply's entries, packed as 9P2000.L packs them (24 bytes and the name's),

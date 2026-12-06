@@ -38,11 +38,26 @@ class ErxFileSenderTest < Minitest::Test
     # An owner's end that keeps its entries: their callers are never answered, and a
     # record queued for another owner of the domain is never sent.
     Fault.new(name: "entries kept after the owner's end", file: CORE,
-              from: '            {Freed, Core1} = lists:mapfoldl(fun({Name, Entry}, C) -> ' \
-                    "free(Domain, Name, Entry, C) end,\n" \
-                    '                                            Core#core{owners = maps:remove(Owner, Owners)}, Keys),',
-              to: '            {Freed, Core1} = {[], Core#core{owners = maps:remove(Owner, Owners)}}, _ = Keys,',
+              from: '            {Freed, Core1} = lists:mapfoldl(fun({Name, Entry}, C) -> free(Domain, Name, Entry, C) end, ' \
+                    'Core0, Keys),',
+              to: '            {Freed, Core1} = {[], Core0}, _ = Keys,',
               caught_by: 'an_owners_end_test'),
+    # A held record sent again on a work entry: a keeper's wait would hold up the
+    # domain's work entries (docs/design-file-requests.md#admission).
+    Fault.new(name: 'a held record sent again on a work entry', file: CORE,
+              from: "available(#entry{held = true}, #peer{wait = #pool{free = Free}}) ->\n    case Free of",
+              to: "available(#entry{held = true}, #peer{work = #pool{free = Free}}) ->\n    case Free of",
+              caught_by: 'a_held_read_holds_up_nothing_test'),
+    # A cancelled record answered held sent again: its caller's flush never ends.
+    Fault.new(name: 'a cancelled held record sent again', file: CORE,
+              from: "held_again(Domain, #entry{cancelled = true} = E, Core) ->\n    deliver(Domain, E, {error, eintr}, Core);\n",
+              to: '',
+              caught_by: 'a_cancel_finds_a_held_read_where_it_is_test'),
+    # A cancel that reaches only locks: a held read is never flushed.
+    Fault.new(name: 'a cancel of a held read not sent', file: CORE,
+              from: '                                  [Entry || Entry := E <- Wait#pool.held, Mine(E)])',
+              to: '                                  [Entry || Entry := #entry{record = {lock, _, _, _, _, _, _, _}} = E <- Wait#pool.held, Mine(E)])',
+              caught_by: 'a_cancel_finds_a_held_read_where_it_is_test'),
     # A record for an owner of the sender's own domain, whose reply no envelope brings.
     Fault.new(name: "a record for the sender's own domain sent", file: SENDER,
               from: '    case DomainOf(self()) of', to: '    case none of',

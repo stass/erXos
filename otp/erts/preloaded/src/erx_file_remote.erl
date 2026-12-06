@@ -17,7 +17,7 @@
 %% with no access, closed once the operation has its answer. The owner walks the names
 %% and runs the operation in one step; when the walk meets a link short of its last
 %% name, or a last link the operation follows, nothing runs and the reply says how many
-%% names were walked, {walked, Field, Count, link}. The operation then answers {resume,
+%% names were walked, {walked, Field, Count, link, Qids}. The operation then answers {resume,
 %% Which, Reply}, Which naming the operation's path the field walks (1 for place, 2 for
 %% to) and Reply that path's walk as erx_path reads one, Count directories and the link;
 %% prim_file calls that path's resumption with it, and the resolver reads the link and
@@ -177,7 +177,7 @@ list_dir(Grant, {target, Names}) ->
     at(Grant, [Names],
        fun([Place]) ->
                case one(Grant, {open, ?TAG, Place, read, [directory], 0}) of
-                   {ok, N} ->
+                   {ok, N, _} ->
                        Listing = listing(Grant, N, 0, 0, []),
                        _ = one(Grant, {close, ?TAG, N}),
                        Listing;
@@ -342,7 +342,8 @@ make_symlink(Grant, Where, EncodedTarget) ->
 %% read-only mount, so a name that exists answers eexist and a missing one erofs.
 made(Grant, {parent, Dir, Name}, Make) ->
     case writable(Grant) of
-        true -> at(Grant, [Dir], fun([Place]) -> one(Grant, Make(Place, Name)) end);
+        %% The made node's qid is the bridge's; a caller here needs only ok.
+        true -> ok_of(at(Grant, [Dir], fun([Place]) -> one(Grant, Make(Place, Name)) end));
         false -> exists(looked_up(Grant, Dir, Name, nofollow))
     end.
 
@@ -597,11 +598,11 @@ file_mode(Mode) -> Mode.
 %% The descriptor of a file opened, else the open's answer. Opening a directory without
 %% [directory] answers eisdir (error step 6), as stock's open answers, and the open is
 %% closed; O_DIRECTORY on anything else the owner refuses enotdir.
-described({ok, N}, {ok, #{mode := Mode}}, Grant, #{directory := false, type_check := true})
+described({ok, N, _}, {ok, #{mode := Mode}}, Grant, #{directory := false, type_check := true})
   when Mode band ?ERX_P9_S_IFMT =:= ?ERX_P9_S_IFDIR ->
     _ = one(Grant, {close, ?TAG, N}),
     {error, eisdir};
-described({ok, N}, _, Grant, #{access := Access, append := Append, ahead := Ahead}) ->
+described({ok, N, _}, _, Grant, #{access := Access, append := Append, ahead := Ahead}) ->
     Cells = atomics:new(?CELLS, [{signed, false}]),
     {ok, #file_descriptor{module = ?MODULE,
                           data = #{grant => Grant, open => N, owner => self(), cells => Cells,
@@ -1219,7 +1220,7 @@ set_cwd(Grant, {target, Names}) ->
 -spec identity(grant(), where()) -> {pid(), pos_integer(), non_neg_integer()} | {error, posix()} | resume().
 identity({Owner, No, _} = Grant, {target, Names}) ->
     case attr(Grant, Names, follow) of
-        {ok, #{ino := Ino}} -> {Owner, No, Ino};
+        {ok, #{qid := {_, _, Ino}}} -> {Owner, No, Ino};
         Other -> Other
     end.
 
@@ -1232,7 +1233,7 @@ identity({Owner, No, _} = Grant, {target, Names}) ->
 %%
 %% One the owner refuses says where it stopped, as erx_path reads a walk (its landing):
 %% the directories passed, then the error at the next name. The owner says how many
-%% names it walked before an errno past the first ({walked, place, Count, Errno}), and
+%% names it walked before an errno past the first ({walked, place, Count, Errno, Qids}), and
 %% the resolver tells only one position apart, a name missing after directories, which a
 %% create through a trailing "/" makes (erx_path's missing); every other refusal stops
 %% before the first name, with no kinds, which erx_path answers with the error as it
@@ -1330,7 +1331,17 @@ reach(_, {Kind, Id}, Names, Skipped, Opens) when length(Names) =< ?ERX_FILE_NAME
 reach(Grant, {Kind, Id}, Names, Skipped, Opens) ->
     {Chunk, Rest} = split_at(?ERX_FILE_NAMES_MAX, Names),
     case one(Grant, {open, ?TAG, {Kind, Id, Chunk}, none, [], 0}) of
-        {ok, N} -> reach(Grant, {open, N}, Rest, Skipped + ?ERX_FILE_NAMES_MAX, [N | Opens]);
+        {ok, N, Qids} ->
+            case last(Qids) of
+                %% An open with no access opens a last link itself; the path goes on
+                %% through it, so the resolver reads it, as a walk stopped there.
+                {Type, _, _} when Type band ?ERX_P9_QTSYMLINK =/= 0 ->
+                    closed(Grant, [N]),
+                    Stopped = {walked, place, ?ERX_FILE_NAMES_MAX - 1, link, Qids},
+                    {stopped, resumed(Stopped, [Skipped]), Opens};
+                _ ->
+                    reach(Grant, {open, N}, Rest, Skipped + ?ERX_FILE_NAMES_MAX, [N | Opens])
+            end;
         Answer -> {stopped, resumed(Answer, [Skipped]), Opens}
     end.
 
@@ -1360,11 +1371,13 @@ open_image(Grant, Names) ->
         _ -> Answer
     end.
 
-image_opened(Grant, {ok, #{mode := Mode}}, {ok, N}) when Mode band ?ERX_P9_S_IFMT =:= ?ERX_P9_S_IFDIR ->
+image_opened(Grant, {ok, #{mode := Mode}}, {ok, N, _}) when Mode band ?ERX_P9_S_IFMT =:= ?ERX_P9_S_IFDIR ->
     _ = one(Grant, {close, ?TAG, N}),
     {error, eisdir};
-image_opened(_Grant, _Attr, Opened) ->
-    Opened.
+image_opened(_Grant, _Attr, {ok, N, _}) ->
+    {ok, N};
+image_opened(_Grant, _Attr, Answer) ->
+    Answer.
 
 %% The image's records on its open N, all sent before any reply is taken: size, its
 %% attributes' size, and {read, Offset, Count}; their answers in order.
@@ -1388,20 +1401,20 @@ close_image(Grant, N) ->
     _ = one(Grant, {close, ?TAG, N}),
     ok.
 
-%% A reply that stopped at a link, {walked, Field, Count, link}, as erx_path reads the
+%% A reply that stopped at a link, {walked, Field, Count, link, Qids}, as erx_path reads the
 %% walk of the field's path: the names of its earlier chunks and Count more directories,
 %% then the link. Any other answer is itself. Skipped holds, for each path in order, how
 %% many of its names its earlier chunks walked.
 -spec resumed(term(), [non_neg_integer()]) -> term().
-resumed({walked, place, Count, link}, [Skipped | _]) ->
+resumed({walked, place, Count, link, _}, [Skipped | _]) ->
     %% erx-seed: file-remote-resume-skipped
     {resume, 1, {directories(Skipped + Count) ++ [link], ok}};
-resumed({walked, to, Count, link}, [_, Skipped | _]) ->
+resumed({walked, to, Count, link, _}, [_, Skipped | _]) ->
     {resume, 2, {directories(Skipped + Count) ++ [link], ok}};
-resumed({walked, _, _, Errno}, _) when Errno =/= link ->
+resumed({walked, _, _, Errno, _}, _) when Errno =/= link ->
     {error, Errno};
 %% walk/2's getattr: a name missing past the first, after the directories passed.
-resumed({walk_reply, {walked, place, Count, enoent}}, [Skipped | _]) ->
+resumed({walk_reply, {walked, place, Count, enoent, _}}, [Skipped | _]) ->
     {missing, Skipped + Count};
 resumed({walk_reply, Answer}, Skipped) ->
     resumed(Answer, Skipped);
@@ -1483,7 +1496,7 @@ text(Path) ->
 
 %% The record stock's build_file_info builds from a stat. The device number stands for
 %% st_dev: the same for every path into one grant's tree.
-file_info({Owner, No, _}, #{ino := Inode, mode := Mode, uid := Uid, gid := Gid, nlink := Links,
+file_info({Owner, No, _}, #{qid := {_, _, Inode}, mode := Mode, uid := Uid, gid := Gid, nlink := Links,
                             rdev := Rdev, size := Size, atime := {ATime, _}, mtime := {MTime, _},
                             ctime := {CTime, _}}) ->
     Type = file_type(Mode),

@@ -9,28 +9,33 @@ to an owner of another domain passes here, and each step answers the
 effects that follow and the next state. erx_file_sender is its process.
 
 For each destination domain the core keeps two pools of `size` entries
-(`file_records`, 16): work entries, and wait entries for a lock that asks
-to wait (erx_file_grammar:pool/1). A record takes an entry of its pool and
-is sent with the entry's tag, `{Pool, Entry, Generation}`; a lock that
-asks to wait and finds every wait entry taken takes a work entry, which
-the owner answers at once. A record that finds every work entry taken
-waits in the domain's queue, in the order it came, and is sent when a
-reply frees one. So the domain's records at that domain never pass the
-pools, whichever callers made them and whichever owners take them.
+(`file_records`, 16): work entries, and wait entries for records that wait
+for another party: a lock that asks to wait (erx_file_grammar:pool/1), and
+a read or a write its owner answered `held` on a work entry, which a
+tree's keeper will hold. A record takes an entry of its pool and is sent
+with the entry's tag, `{Pool, Entry, Generation}`; a lock that asks to
+wait and finds every wait entry taken takes a work entry, which the owner
+answers at once. A record that finds every work entry taken waits in the
+domain's queue, in the order it came, and is sent when a reply frees one;
+a held record waits the same way in the domain's queue for a wait entry,
+holding no work entry. So the domain's records at that domain never pass
+the pools, whichever callers made them and whichever owners take them.
 
 An entry is freed only at its reply, or with every entry at its owner when
 the owner ends (a monitor of the owner, which also ends with its domain's
-connection), and then answers `{error, eio}`. A `cancel` takes no entry and
-frees none: it goes only for a waiting lock, once, on the lock's own tag.
-Generations come from one counter for every entry, so no tag repeats
-within 2^32 records whichever pools the core forgets.
+connection), and then answers `{error, eio}`. At a `held` reply the record
+is sent again on a wait entry, unless its caller has ended or cancelled it.
+A `cancel` takes no entry and frees none: it goes only for a record on a
+wait entry, once, on its own tag. Generations come from one counter for
+every entry, so no tag repeats within 2^32 records whichever pools the
+core forgets.
 
 For each caller the core keeps how many of its records are queued or in
 flight and the opens it holds at other domains: an `open`'s reply adds
 one, the caller's `close` takes it away. It asks for a monitor of a caller
 while the caller has either, and of an owner while an entry is in flight
 at it. At a caller's end its records lose their destination, each of its
-waiting locks is cancelled, and each of its opens is closed; an open whose
+records on a wait entry is cancelled, none answered `held` is sent again, and each of its opens is closed; an open whose
 reply finds its caller gone is closed too. A reply whose tag names no
 entry in flight of that domain is dropped and counted.
 
@@ -58,15 +63,19 @@ Effects, in order:
                 | {demonitor, role(), pid()}.
 
 %% A record for an owner, and where its reply goes: queued, its tag not yet
-%% set, or in flight on an entry, tagged, and marked once its waiting lock
-%% is cancelled.
--record(entry, {owner :: pid(), record :: tuple(), to :: to(), cancelled = false :: boolean()}).
+%% set, or in flight on an entry, tagged; marked once its caller cancels it,
+%% and held once its owner answered it held, so it takes only a wait entry.
+-record(entry, {owner :: pid(), record :: tuple(), to :: to(), cancelled = false :: boolean(),
+                held = false :: boolean()}).
 %% One pool of one destination domain: its entries in flight and the free
 %% ones.
 -record(pool, {held = #{} :: #{non_neg_integer() => #entry{}},
                free :: [non_neg_integer()]}).
+%% queue: the records waiting for a work entry, or a wait entry for a lock;
+%% held: the held records waiting for a wait entry.
 -record(peer, {work :: #pool{}, wait :: #pool{},
-               queue = queue:new() :: queue:queue(#entry{})}).
+               queue = queue:new() :: queue:queue(#entry{}),
+               held = queue:new() :: queue:queue(#entry{})}).
 %% A caller's records queued or in flight, and its opens at other domains,
 %% each with the domain of its owner.
 -record(caller, {records = 0 :: non_neg_integer(),
@@ -105,34 +114,55 @@ submit(Caller, Ref, Domain, Owner, Record, Core) ->
     finish(admit(#entry{owner = Owner, record = Record, to = {Caller, Ref}}, Domain, Core1)).
 
 -doc """
-The caller's cancel of the record it sent under Ref: a `cancel` to its
-owner when the record is a lock waiting on a wait entry and not yet
-cancelled, else nothing. The entry stays until the owner answers the lock.
+The caller's cancel of the record it sent under Ref, acting by where the
+record is: on a wait entry, a `cancel` to its owner, once, and the entry
+stays until the owner answers it; on a work entry or queued for one, a mark,
+so that a `held` answer is answered `{error, eintr}` in place of sending it
+again; queued for a wait entry, `{error, eintr}` at once, never sent.
 """.
 -spec cancel(pid(), reference(), core()) -> {[effect()], core()}.
 cancel(Caller, Ref, #core{peers = Peers} = Core) ->
-    Waiting = [{Domain, Entry} || Domain := #peer{wait = #pool{held = Held}} <- Peers,
-                                  Entry := #entry{to = To} <- Held, To =:= {Caller, Ref}],
-    finish(lists:foldl(fun({Domain, Entry}, C) -> cancelled(Domain, Entry, C) end, Core, Waiting)).
+    Mine = fun(#entry{to = To}) -> To =:= {Caller, Ref} end,
+    Mark = fun(E) -> case Mine(E) of true -> E#entry{cancelled = true}; false -> E end end,
+    Core1 = maps:fold(
+              fun(Domain, #peer{work = Work, wait = Wait, queue = Queue, held = Held} = Peer, C) ->
+                      %% A queued lock that asks to wait may yet take a wait entry, so it
+                      %% ends here as a held record waiting for one does.
+                      ForWait = fun(#entry{record = R} = E) -> Mine(E) andalso erx_file_grammar:pool(R) =:= wait end,
+                      {Unsent, Queued} = lists:partition(ForWait, queue:to_list(Queue)),
+                      {Gone, Kept} = lists:partition(Mine, queue:to_list(Held)),
+                      Peer1 = Peer#peer{work = Work#pool{held = maps:map(fun(_, E) -> Mark(E) end, Work#pool.held)},
+                                        queue = queue:from_list(lists:map(Mark, Queued)),
+                                        held = queue:from_list(Kept)},
+                      C1 = lists:foldl(fun(E, Acc) -> deliver(Domain, E, {error, eintr}, Acc) end,
+                                       put_peer(Domain, Peer1, C), Unsent ++ Gone),
+                      lists:foldl(fun(Entry, Acc) -> cancelled(Domain, Entry, Acc) end, C1,
+                                  [Entry || Entry := E <- Wait#pool.held, Mine(E)])
+              end, Core, Peers),
+    finish(Core1).
 
 -doc """
 A reply that arrived from Domain for Tag, both untrusted: taken only for
 an entry in flight of that domain whose record carries Tag, else dropped
 and counted. Taking it frees the entry, sends the next queued record on
 the freed entry, and passes the reply, held to its record, to the
-caller, or closes again an open made for a caller that has ended.
+caller, or closes again an open made for a caller that has ended. A
+`held` reply sends the record again on a wait entry instead, or answers
+its caller `{error, eintr}` if it cancelled the record, or drops it if
+the caller has ended.
 """.
 -spec reply(domain(), term(), term(), core()) -> {[effect()], core()}.
 reply(Domain, Tag, Reply, #core{peers = Peers, dropped = Dropped} = Core) ->
     case in_flight(Tag, Peers, Domain) of
         {ok, Pool, Entry} ->
             {#entry{owner = Owner, record = Record} = E, Core1} = free(Domain, Pool, Entry, Core),
-            Core2 = owner_done(Owner, refill(Domain, Core1)),
-            Answer = case erx_file_grammar:decode_reply(Record, Reply) of
-                         {ok, Valid} -> Valid;
-                         {error, eio} = Invalid -> Invalid
-                     end,
-            finish(deliver(Domain, E, Answer, Core2));
+            Core2 = refill(Domain, Core1),
+            case erx_file_grammar:decode_reply(Record, Reply) of
+                %% Sent again before the owner's count drops, so its monitor stays.
+                {ok, held} -> finish(owner_done(Owner, held_again(Domain, E, Core2)));
+                {ok, Valid} -> finish(deliver(Domain, E, Valid, owner_done(Owner, Core2)));
+                {error, eio} = Invalid -> finish(deliver(Domain, E, Invalid, owner_done(Owner, Core2)))
+            end;
         none ->
             finish(Core#core{dropped = Dropped + 1})
     end.
@@ -159,14 +189,30 @@ domain, the callers and owners it monitors, and the replies it dropped.
 info(#core{peers = Peers, callers = Callers, owners = Owners, dropped = Dropped}) ->
     #{held => lists:sum([map_size(Work) + map_size(Wait)
                          || _ := #peer{work = #pool{held = Work}, wait = #pool{held = Wait}} <- Peers]),
-      queued => lists:sum([queue:len(Queue) || _ := #peer{queue = Queue} <- Peers]),
+      queued => lists:sum([queue:len(Queue) + queue:len(Held) || _ := #peer{queue = Queue, held = Held} <- Peers]),
       callers => map_size(Callers), owners => map_size(Owners), dropped => Dropped}.
+
+%% A record its owner answered held: sent again on a wait entry, or answered
+%% eintr if its caller cancelled it, or dropped once its caller has ended.
+held_again(_, #entry{to = none}, Core) ->
+    Core;
+held_again(Domain, #entry{cancelled = true} = E, Core) ->
+    deliver(Domain, E, {error, eintr}, Core);
+held_again(Domain, E, Core) ->
+    admit(E#entry{held = true}, Domain, Core).
 
 %%% Admission
 
-%% Sends Item on an entry of its pool, or queues it when every work entry
-%% is taken. A queued record means every work entry is taken, so a work
-%% record never passes one that came before it.
+%% Sends Item on an entry of its pool, or queues it when the pool it needs
+%% is full: a held record for a wait entry, any other for a work entry. A
+%% queued record means its pool is full, so a record never passes one that
+%% came before it for the same pool.
+admit(#entry{held = true} = Item, Domain, Core) ->
+    #peer{held = Held} = Peer = peer(Domain, Core),
+    case available(Item, Peer) of
+        none -> put_peer(Domain, Peer#peer{held = queue:in(Item, Held)}, Core);
+        PoolName -> send(PoolName, Item, Domain, Peer, Core)
+    end;
 admit(Item, Domain, Core) ->
     #peer{queue = Queue} = Peer = peer(Domain, Core),
     case available(Item, Peer) of
@@ -174,8 +220,14 @@ admit(Item, Domain, Core) ->
         PoolName -> send(PoolName, Item, Domain, Peer, Core)
     end.
 
-%% The pool Item takes an entry of now: a wait entry for a lock that asks
-%% to wait while one is free, else a work entry while one is free.
+%% The pool Item takes an entry of now: a held record only a wait entry; a
+%% lock that asks to wait a wait entry while one is free, else a work entry
+%% while one is free, as any other record.
+available(#entry{held = true}, #peer{wait = #pool{free = Free}}) ->
+    case Free of
+        [_ | _] -> wait;
+        [] -> none
+    end;
 available(#entry{record = Record}, #peer{work = Work, wait = Wait}) ->
     case {erx_file_grammar:pool(Record), Wait, Work} of
         {wait, #pool{free = [_ | _]}, _} -> wait;
@@ -192,20 +244,33 @@ send(PoolName, #entry{owner = Owner, record = Record} = Item, Domain, Peer,
                      Core#core{generation = (Generation + 1) band ?GENERATION_MAX}),
     owner_busy(Owner, Domain, emit({send, Owner, Tagged}, Core1)).
 
-%% Sends the queued records, oldest first, while each finds an entry, then
-%% forgets a domain with nothing in flight or queued; the one generation
-%% counter keeps its next tags new.
-refill(Domain, #core{peers = Peers} = Core) ->
-    #peer{work = Work, wait = Wait, queue = Queue} = Peer = map_get(Domain, Peers),
-    case queue:out(Queue) of
+%% Sends the queued records of each queue, oldest first, while each finds
+%% an entry, then forgets a domain with nothing in flight or queued; the one
+%% generation counter keeps its next tags new.
+refill(Domain, Core) ->
+    forget(Domain, refill(#peer.held, Domain, refill(#peer.queue, Domain, Core))).
+
+refill(Field, Domain, #core{peers = Peers} = Core) ->
+    Peer = map_get(Domain, Peers),
+    case queue:out(element(Field, Peer)) of
         {{value, Item}, Rest} ->
             case available(Item, Peer) of
                 none -> Core;
-                PoolName -> refill(Domain, send(PoolName, Item, Domain, Peer#peer{queue = Rest}, Core))
+                PoolName -> refill(Field, Domain, send(PoolName, Item, Domain, setelement(Field, Peer, Rest), Core))
             end;
-        {empty, _} when Work#pool.held =:= #{}, Wait#pool.held =:= #{} ->
-            Core#core{peers = maps:remove(Domain, Peers)};
         {empty, _} ->
+            Core
+    end.
+
+forget(Domain, #core{peers = Peers} = Core) ->
+    case map_get(Domain, Peers) of
+        #peer{work = #pool{held = Work}, wait = #pool{held = Wait}, queue = Queue, held = Held}
+          when Work =:= #{}, Wait =:= #{} ->
+            case queue:is_empty(Queue) andalso queue:is_empty(Held) of
+                true -> Core#core{peers = maps:remove(Domain, Peers)};
+                false -> Core
+            end;
+        #peer{} ->
             Core
     end.
 
@@ -240,7 +305,7 @@ deliver(Domain, #entry{to = {Caller, Ref}, owner = Owner, record = Record}, Answ
     Core1 = emit({reply, Caller, Ref, Answer}, Core),
     caller(Caller, fun(#caller{records = N} = C) -> opened(Domain, Owner, Record, Answer, C#caller{records = N - 1}) end,
            Core1);
-deliver(Domain, #entry{to = none, owner = Owner, record = Record}, {ok, Open}, Core) when element(1, Record) =:= open ->
+deliver(Domain, #entry{to = none, owner = Owner, record = Record}, {ok, Open, _}, Core) when element(1, Record) =:= open ->
     admit(#entry{owner = Owner, record = {close, none, Open}, to = none}, Domain, Core);
 deliver(_, #entry{to = none}, _, Core) ->
     Core.
@@ -271,13 +336,14 @@ closing(Owner, {close, _, Open}, #caller{opens = Opens} = C) ->
 closing(_, _, C) ->
     C.
 
-opened(Domain, Owner, Record, {ok, Open}, #caller{opens = Opens} = C) when element(1, Record) =:= open ->
+opened(Domain, Owner, Record, {ok, Open, _}, #caller{opens = Opens} = C) when element(1, Record) =:= open ->
     C#caller{opens = Opens#{{Owner, Open} => Domain}};
 opened(_, _, _, _, C) ->
     C.
 
 %% A caller's end: its entries in flight and queued records lose their
-%% destination, its waiting locks are cancelled, and its opens are closed.
+%% destination, its held records waiting for a wait entry are dropped, its
+%% records on wait entries are cancelled, and its opens are closed.
 caller_down(Caller, #core{callers = Callers} = Core) ->
     case Callers of
         #{Caller := #caller{opens = Opens}} ->
@@ -291,7 +357,7 @@ caller_down(Caller, #core{callers = Callers} = Core) ->
             Core
     end.
 
-detach(Caller, Domain, #peer{work = Work, wait = Wait, queue = Queue} = Peer, Core) ->
+detach(Caller, Domain, #peer{work = Work, wait = Wait, queue = Queue, held = HeldQueue} = Peer, Core) ->
     Gone = fun(#entry{to = {Pid, _}}) -> Pid =:= Caller; (#entry{to = none}) -> false end,
     Lose = fun(E) ->
                    case Gone(E) of
@@ -301,12 +367,13 @@ detach(Caller, Domain, #peer{work = Work, wait = Wait, queue = Queue} = Peer, Co
            end,
     Peer1 = Peer#peer{work = Work#pool{held = maps:map(fun(_, E) -> Lose(E) end, Work#pool.held)},
                       wait = Wait#pool{held = maps:map(fun(_, E) -> Lose(E) end, Wait#pool.held)},
-                      queue = queue:from_list(lists:map(Lose, queue:to_list(Queue)))},
+                      queue = queue:from_list(lists:map(Lose, queue:to_list(Queue))),
+                      held = queue:filter(fun(E) -> not Gone(E) end, HeldQueue)},
     Waiting = [Entry || Entry := E <- Wait#pool.held, Gone(E)],
     lists:foldl(fun(Entry, C) -> cancelled(Domain, Entry, C) end, put_peer(Domain, Peer1, Core), Waiting).
 
-%% The one cancel of the lock waiting on wait entry Entry, on the lock's own
-%% tag. It frees nothing: the owner answers the lock, and that frees it.
+%% The one cancel of the record on wait entry Entry, on its own tag. It
+%% frees nothing: the owner answers the record, and that frees it.
 cancelled(Domain, Entry, #core{peers = Peers} = Core) ->
     #peer{wait = #pool{held = Held} = Wait} = Peer = map_get(Domain, Peers),
     case map_get(Entry, Held) of
@@ -338,12 +405,14 @@ owner_done(Owner, #core{owners = Owners} = Core) ->
 owner_down(Owner, #core{owners = Owners} = Core) ->
     case Owners of
         #{Owner := {Domain, _}} ->
-            #peer{work = Work, wait = Wait} = peer(Domain, Core),
+            #peer{work = Work, wait = Wait, held = HeldQueue} = Peer = peer(Domain, Core),
             Keys = [{Name, Entry} || {Name, #pool{held = Held}} <- [{work, Work}, {wait, Wait}],
                                      Entry := #entry{owner = O} <- Held, O =:= Owner],
-            {Freed, Core1} = lists:mapfoldl(fun({Name, Entry}, C) -> free(Domain, Name, Entry, C) end,
-                                            Core#core{owners = maps:remove(Owner, Owners)}, Keys),
-            lists:foldl(fun(E, C) -> deliver(Domain, E, {error, eio}, C) end, refill(Domain, Core1), Freed);
+            %% A held record waiting to be sent again to the ended owner ends too.
+            {Unsent, Kept} = lists:partition(fun(#entry{owner = O}) -> O =:= Owner end, queue:to_list(HeldQueue)),
+            Core0 = put_peer(Domain, Peer#peer{held = queue:from_list(Kept)}, Core#core{owners = maps:remove(Owner, Owners)}),
+            {Freed, Core1} = lists:mapfoldl(fun({Name, Entry}, C) -> free(Domain, Name, Entry, C) end, Core0, Keys),
+            lists:foldl(fun(E, C) -> deliver(Domain, E, {error, eio}, C) end, refill(Domain, Core1), Freed ++ Unsent);
         #{} ->
             Core
     end.

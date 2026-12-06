@@ -243,6 +243,9 @@ effect({send_once, From, Tag, Reply}, #{dup := Dup, awaiting := Awaiting} = S) -
             fail(reply_to_no_awaited_record, {Domain, Tag, Reply, maps:get(Key, Awaiting, none)})
     end;
 effect({wait, Domain, Tag, _Keeper, _Request}, #{owner := O, waits := Waits} = S) ->
+    %% A keeper is handed only a record on a wait entry or of the own domain, so no work
+    %% entry waits for another party.
+    element(1, Tag) =/= work orelse fail(keeper_handed_a_work_entry, Tag),
     Alias = make_ref(),
     reached(wait, S#{owner := erx_fs_owner:waiting(Domain, Tag, Alias, O), waits := Waits#{Alias => {Domain, key(Tag)}}});
 effect({flush, _Keeper, Alias}, #{waits := Waits} = S) ->
@@ -325,7 +328,7 @@ opens_of(_) -> [].
 
 %% An open the core answered Domain joins the opens Domain's later records use, the
 %% latest eight, and the numbers Domain was ever given.
-opened(Domain, Tag, {ok, N}, #{awaiting := Awaiting, opens := Opens, opened := Opened} = S) when is_integer(N) ->
+opened(Domain, Tag, {ok, N, _}, #{awaiting := Awaiting, opens := Opens, opened := Opened} = S) when is_integer(N) ->
     Key = {Domain, key(Tag)},
     case Awaiting of
         #{Key := #awaited{term = Term}} when element(1, Term) =:= open ->

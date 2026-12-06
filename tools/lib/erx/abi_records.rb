@@ -18,7 +18,9 @@ module Erx
       RECORDS_LIMIT = 'file_records'
       # The first atoms of a reply term (abi/protocols/file.txt), which no
       # record may take as its name, so a reply never reads as a record.
-      REPLY_ATOMS = %w[ok error walked].freeze
+      REPLY_ATOMS = %w[ok error walked held].freeze
+      # The kind of the qids a stopped walk answers, beside its count.
+      QIDS_KIND = 'qids'
       # What a place's names refuse, so a walk only descends (design-files.md, F2).
       BASE_INTEGERS = %w[u8 u16 u32 u64].freeze
       NAME_REFUSALS = %w[nul slash empty dot dotdot].freeze
@@ -28,7 +30,7 @@ module Erx
       # named: the named numbers' rows (Protocols.named_rows); a reply's error is an errno.
       def protocol(declaration, name, records, kinds, constants, named, message_lines)
         kinds.each { |kind_name, kind| closed_kind!(declaration, kind_name, kind) }
-        FILE_KINDS.each do |kind_name|
+        (FILE_KINDS + [QIDS_KIND]).each do |kind_name|
           declaration.fail!("a record protocol declares the kind #{kind_name}") unless kinds.key?(kind_name)
         end
         place!(declaration, kinds)
@@ -110,6 +112,7 @@ module Erx
         changes = []
         waits = nil
         cancels = false
+        holds = false
         nothing = false
         children.each do |child|
           keyword, *rest = child.words
@@ -126,6 +129,7 @@ module Erx
             child.fail!('duplicate waits') if waits
             waits = boolean_field(child, rest.last, fields)
           in ['cancels', 0] then cancels = true
+          in ['holds', 0] then holds = true
           else child.fail!('unknown record member')
           end
         end
@@ -134,9 +138,10 @@ module Erx
           line.fail!('too many fields') if items.size > Protocols::MAX_FIELDS
         end
         file_field!(line, fields, cancels)
+        line.fail!('a record that holds neither waits nor cancels') if holds && (waits || cancels)
         marks!(line, cancels: cancels, nothing: nothing, changes: changes, reply: reply, checks: checks)
         line.fail!('duplicate changes') unless changes.map { |item| item.fetch(:what) }.uniq.size == changes.size
-        { name: name, fields: fields.freeze, reply: reply.freeze, cancels: cancels, waits: waits,
+        { name: name, fields: fields.freeze, reply: reply.freeze, cancels: cancels, waits: waits, holds: holds,
           places: fields.select { |_, kind| kind == 'place' }.map(&:first).freeze,
           checks: checks.map { |child, rest| Protocols.check(rest, child, fields, reply, kinds) }.freeze,
           changes: changes.freeze }.freeze

@@ -972,3 +972,25 @@ install_only_from_service(Agent) ->
     ?assertEqual({error, badarg}, erx_connections:become_installer()),
     Refused(),
     exit(Facet, kill).
+
+%% Design, Tests: "A writable handle only on a window tree": file_grant/2 gives
+%% rw for an rw grant of the windows interface alone; ro and rx answer as before.
+a_writable_handle_only_on_a_window_tree_test() ->
+    Owner = self(),
+    Facets = #{win => {?ERX_SERVICE_WINDOWS, {{Owner, 1}, <<"w">>, rw}},
+               win_ro => {?ERX_SERVICE_WINDOWS, {{Owner, 2}, <<"w">>, ro}},
+               data => {?ERX_SERVICE_FILES, {{Owner, 3}, <<"data">>, rw}},
+               image => {?ERX_SERVICE_FILES, {{Owner, 4}, <<"bin">>, rx}}},
+    persistent_term:put({erx, facets}, erx_facets:value(1, Facets)),
+    try
+        ?assertEqual({ok, {Owner, 1, rw}}, erx_facets:file_grant(win, rw)),
+        ?assertEqual({error, eacces}, erx_facets:file_grant(win_ro, rw)),
+        ?assertEqual({error, eacces}, erx_facets:file_grant(data, rw)),
+        ?assertEqual({ok, {Owner, 3, ro}}, erx_facets:file_grant(data, ro)),
+        ?assertEqual({ok, {Owner, 1, ro}}, erx_facets:file_grant(win, ro)),
+        ?assertEqual({error, eacces}, erx_facets:file_grant(data, rx)),
+        ?assertEqual({ok, {Owner, 4, ro}}, erx_facets:file_grant(image, rx)),
+        ?assertEqual({error, enoent}, erx_facets:file_grant(none, rw))
+    after
+        persistent_term:erase({erx, facets})
+    end.
