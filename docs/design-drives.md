@@ -1762,16 +1762,25 @@ it. A volume draws its mount number when its process
 starts, whatever its outcome, and its root takes path 0 within it, so the
 listing of `diskN` names every volume by its root's qid, one that answers
 `eio` at its walk included. The root, each `diskN`, `status` and `ctl` take
-fixed paths of mount number 0. So no file's path names two files while
-the media domain lives, and a medium mounted again is another set of
-files. A FAT directory's path names a later directory made in its
-cluster once the first is removed and no hold keeps its chain: the
-price of naming a directory nothing holds, since FAT keeps no
-generation. A client that caches by qid path may take the new
-directory for the old one only once the old one is gone, and a change
-in a directory nothing holds acts only on a node a hold names at the
-entry it finds, so a stale path never moves or removes another node.
-A mount past the 24 bits' last number fails with `enfile`.
+fixed paths of mount number 0. So no two mounts share a path while the
+media domain lives, and a medium mounted again is another set of
+files.
+
+Within one mount, a FAT directory's path is reused, as any UNIX file
+system reuses an inode number: once a directory is removed and no hold
+keeps its chain, a directory made later in its first cluster takes the
+same path. FAT keeps no generation to tell the two apart, as F2FS's
+`i_generation` does ([design-f2fs.md](design-f2fs.md#inodes)). What this gains is a
+directory named by the medium alone, so a directory no open holds is
+still found by its path, without a table of the volume's directories.
+What it costs is what an inode number's reuse costs on FreeBSD: a
+client that caches by qid path, as 9P's clients may, can take the new
+directory for the old one, but only once the old one is gone, as a
+program that keeps `st_ino` across a removal can. It never reaches the
+wrong node: a change in a directory nothing holds acts only on a node
+a hold names at the entry it finds, so a stale path never moves or
+removes another node. Files take drawn paths and are not reused within
+a mount. A mount past the 24 bits' last number fails with `enfile`.
 
 ### Links and rights
 
