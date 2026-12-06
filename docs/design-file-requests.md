@@ -571,7 +571,7 @@ also creates, `close`, `read` and `write` at an offset, `getattr` and
 extended attributes, `lock` and `getlock`, `remove`, which unlinks the
 node an open with no access holds by the name it was walked to and
 ends the open, as 9P2000.L's `remove` does for a fid, and `cancel` for
-a record that waits. A read or a write at the description's offset is the
+a waiting lock, the one record a cancel acts on. A read or a write at the description's offset is the
 caller's core's, which keeps the offset
 ([Descriptions](#descriptions)), so an owner sees positioned reads and
 writes only, and an `lseek` is the core's own but to the end, which is
@@ -579,8 +579,8 @@ a `getattr`.
 
 The operations and the layouts are declared once, in
 `abi/protocols/file.txt`, which takes the place of the `file` and
-`local` cases of the program protocol and of the file protocol's term
-profile; `abi/protocols/9p.txt` keeps what the codec at the edges
+`local` cases of the program protocol and of 9P2000.L's term profile
+inside the machine; `abi/protocols/9p.txt` keeps what the codec at the edges
 needs. Each operation is marked with what it touches: an open, a path,
 a file's bytes, its size, its names. The generator derives the C
 structures and their offsets, the C decoder with its bounds (the
@@ -589,7 +589,15 @@ operation, each slot against the caller's slots, a count against
 against 255), the Erlang decoder and encoder an owner uses, as binary
 patterns, and from the marks which operations each rule of this
 document covers. So one declaration is the grammar on every side, and
-no hand-written decoder reads a record. It also declares the
+no hand-written decoder reads a record. While records travel between
+Erlang processes as terms, at rung 3 of [the ladder](#the-ladder),
+the same declaration is emitted as a term grammar of the record's
+operations, by the generator that emits the protocols' term grammars
+(`tools/lib/erx/abi_emit_protocol.rb`): an owner decodes each request
+with it, and the sender holds each reply to its entry as a core does
+([Waiting](#waiting)). The next change of rung 3 turns the same
+declaration into the binary layouts, so no second grammar is ever
+written. It also declares the
 protocol's one bound on records between domains, `file_records`, 16:
 the records one domain may have in flight at another on its work
 entries, and the locks it may have waiting there on its wait entries,
@@ -727,7 +735,15 @@ processes:
   at its `close`, at the end of its grant, and of no other, or at its
   client domain's end, which the owner learns from `monitor_node/2`, a
   watch of the connection that sends nothing to the other domain
-  ([design-domains.md](design-domains.md#flow-control));
+  ([design-domains.md](design-domains.md#flow-control)). An open an
+  Erlang process made ends also at that process's end: its domain's
+  sender closes it, and for an open from the owner's own domain, which
+  passes no sender, the owner holds one local monitor of the process
+  while it has opens there and closes them at its end
+  ([Crossings](#crossings)). The owner counts each grant's opens, and
+  an `open` past a grant's 4,096 is answered `EMFILE`, the
+  bound of [design-files.md](design-files.md#bounds)'s pool of fids,
+  which the opens replace;
 * **records**, at most `file_records` for each other domain on its
   work entries and as many on its wait entries, each from its arrival
   until the connection has taken its reply. The owner answers a record
@@ -846,10 +862,30 @@ pools ([Admission](#admission)), sends each record with itself as the
 reply's destination, and at the reply frees the record's entry and
 passes the reply to its caller. A caller's end detaches its records as
 an image's end does in a core ([Waiting](#waiting)): the sender sends
-the owner of each record that waits a `cancel`, and closes again an
-open whose reply finds its caller gone. It learns of an Erlang
-caller's end from a monitor of it, held while the caller has records
-in flight, and a handler tells it of its program's end.
+the owner of each of the caller's waiting locks a `cancel`, and closes
+again an open whose reply finds its caller gone.
+
+**The sender closes an ended caller's opens.** For each Erlang caller
+it also keeps the opens the caller holds at other domains, from the
+records that pass through it: an `open`'s reply adds one, and the
+caller's `close` takes it away. At the caller's end it sends a `close`
+for each, a record like any other on a work entry, so no open of an
+ended process stays at an owner until its grant or its domain ends. It
+learns of that end from one local monitor of the caller, held while
+the caller has records in flight or opens, and a handler tells it of
+its program's end. An open at an owner of the caller's own domain
+passes no sender, and that owner closes it by its own local monitor
+([Trees](#trees)). Once the session's core holds the opens, at rung 4,
+they are descriptions, and the end of the caller's resource closes
+them ([Waiting](#waiting)).
+
+**Cancels at rung 3.** Rung 3 runs on Fiasco, where a program has no
+signal handler, since `sigaction` refuses one
+(`liberx/program/signal.h`), and no `exec`, so no program sends a
+cancel, and a program's waiting lock ends only at its grant or at the
+program's end ([Waiting](#waiting)). Rung 3's cancels are the
+sender's, for the waiting locks of a caller that ended, and the
+bridge's, at a `flush` of a waiting lock ([The bridge](#the-bridge)).
 
 The sender runs with the process flag `async_dist` set, under which no
 send, link or monitor towards a busy domain suspends it:
@@ -957,6 +993,20 @@ The owner's limits are the same number: it keeps at most
 on wait entries ([Trees](#trees)). Only a sender that breaks the
 protocol passes one, and is answered `EAGAIN`
 ([Refusals and error results](#refusals-and-error-results)).
+
+**`file_records` is the one bound on records.** A grant has no bound
+on records of its own, and no facet narrows the pools. The quantities
+a tree service's facet takes in `abi/services`, `max_request`,
+`in_flight`, `reductions`, `period_ns` and `max_heap_size`
+(`abi/services/files.txt`), bounded a grant's process and its 9P2000.L
+messages, and go with them. What stays is `files_max_frame_min`, the
+least frame a domain that takes records accepts, since a read's reply
+or a write's record carries up to 64 KiB in one frame. Two bounds of a
+grant that are not records stay too: its opens, at most 4,096
+([Trees](#trees)), and its share of 256 held locks in the lock table
+([Record locks](#record-locks)), which are state a lock table keeps,
+not records in flight. The bridge keeps its own bounds for its edge
+([The bridge](#the-bridge)).
 
 ### The file gate and the file thread
 
@@ -1170,7 +1220,7 @@ end, and each of the other ends only detaches it.
 | What ends | In that step | Later |
 | --- | --- | --- |
 | the record, at its owner's reply | the core looks the tag up among the records in flight and takes the reply only for a live entry of that generation, from the owner the record went to, for that operation, with a count no larger than asked; it finishes the record (an offset advanced, a turn passed on, an open's description made), publishes the reply and frees the entry | a reply that fails the lookup is dropped and counted |
-| an image, at its exit record | each of its entries loses its destination, and the core sends its owner a `cancel`, which takes no entry and has no reply of its own; the image's entry ends | the reply still comes into the core, by the reply lane or the owner's `erx_file:reply/2`, never to the ended caller, and is finished there alone: nothing is written into an image's area, an open it made is closed again, and the entry is freed |
+| an image, at its exit record | each of its entries loses its destination, and for each that is a waiting lock the core sends its owner a `cancel`, which takes no entry and has no reply of its own; the image's entry ends | the reply still comes into the core, by the reply lane or the owner's `erx_file:reply/2`, never to the ended caller, and is finished there alone: nothing is written into an image's area, an open it made is closed again, and the entry is freed |
 | an Erlang caller | the same, at the process's end, which the core learns from the resource's monitor | the same |
 | an owner, its domain or the connection to it | every entry at that owner answers `EIO` and is freed, and every description on it answers `EIO` from then on | nothing reaches a freed entry |
 
@@ -1305,7 +1355,10 @@ process beside the tree's owner
 the owner as any record does, with the program's `ProcId`, and the
 owner takes them to the table; a lock that asks to wait travels on a
 wait entry, so its wait holds up no other record
-([Admission](#admission)). One rule of the core keeps POSIX's
+([Admission](#admission)). The table keeps each grant's share of at
+most 256 held locks, as [design-files.md](design-files.md#locks)
+states it; the share's 64 held requests give way to the client
+domain's wait entries. One rule of the core keeps POSIX's
 obligation that a process's locks on a file end at every close of a
 descriptor of it.
 
@@ -1462,8 +1515,8 @@ waiting on them. Each message is one record of the core, or none:
 | `mkdir`, `symlink`, `link`, `renameat`, `unlinkat` | the record at the directory fid's open and the name |
 | `rename`, `remove` | the record with the fid's open as its source: it acts on the name the open was walked to, in the directory it was walked in, only while that name still names the open's node, and answers `ENOENT` otherwise, so it never moves or removes another file |
 | `clunk` | `close` of the fid's open, after the fid's waiting calls have ended |
-| `flush` | `cancel` of the tag's record; `Rflush` goes once that record has ended, after its own reply if one came |
-| `version`, and the edge's end | every waiting record cancelled and every fid's open closed; then `Rversion`, or the bridge's end |
+| `flush` | `cancel` of the tag's record if it is a waiting lock; `Rflush` goes once that record has ended, after its own reply if one came |
+| `version`, and the edge's end | every waiting lock cancelled and every fid's open closed; then `Rversion`, or the bridge's end |
 
 The bridge keeps for its edge the bounds and orders that
 [design-files.md](design-files.md#bounds) gives a grant: at most 64
@@ -1476,6 +1529,14 @@ only the bridge whose record it answers, which sends it only on its own
 edge. A walked fid therefore holds its node, as a fid does today, and
 an operation on it after a rename or an unlink acts on that node and
 never on what its path now names.
+
+At rung 3, before the session's core, the bridge cuts over with the
+records inside the machine: its table maps each edge fid to an owner's
+open that it made through its domain's sender, the records of the
+table above go through the sender as any Erlang caller's do, and at
+the bridge's end the sender closes every open it holds and cancels its
+waiting locks ([Crossings](#crossings)). At rung 4 the same table maps
+to descriptions of the core, and nothing else of the bridge changes.
 
 **Serving an outside 9P2000.L server to erXos's clients**, as the
 host-tree domain's bridge does. The bridge is the tree's owner: it
@@ -1520,8 +1581,8 @@ evidence for each.
 | --- | --- | --- | --- |
 | 1. Fewer requests | a fid's life around a path call; a read request for each kilobyte of a stdio stream | the file protocol, `liberx`, musl | measured: the request by names takes 5.3 us off a `/tmp` `stat` and 30.6 us off a `/data` one; `st_blksize` with stdio's buffer makes a 768 KiB copy 12 reads where `BUFSIZ` takes 207 |
 | 2. The missing cache | a device read at every read call | Erlang, the storage domain | measured as a throwaway change: 44 to 74 us off a warm 4 KiB `/data` read and 155 us off a 64 KiB one, 17 us added to a read of a block never read |
-| 3. One owner | at a server the grant's process, its fids and their owners' monitors, the term grammar and the calls from the grant to the volume; in the session the path call's and the description's processes | Erlang, every domain | measured as the lean prototype, which also moves who answers: 30 us off a `/tmp` `stat`, 80 us off a `/data` one |
-| 4. The session's core | the handler's turn, the Erlang side of the port, the term frames on the channel, the scheduler's leg, for every call on a file the session holds | C17 in the runtime, `liberx`, the Fiasco backend | the lean path's 9.3 to 12.5 us under HVF against 4.0 to 5.4 answered in C on the channel and about 0.5 estimated through a gate |
+| 3. One owner | at a server the grant's process, its fids and their owners' monitors, 9P2000.L's term grammar inside the machine and the calls from the grant to the volume | Erlang, every domain | estimated from the lean prototype, which removed these and the session's path call's and description's processes together and also moved who answers: 30 us off a `/tmp` `stat`, 80 us off a `/data` one. Rung 3 keeps the session's two processes until rung 4, so it is expected to take most of the 80 us off a `/data` `stat` and less of the 30 off a `/tmp` one: the lean path kept `/tmp`'s grant in the session, so its processes there were the path call's and the description's, and the about 25 us the records credit to the processes and the term exchange together is not split between them ([What the first steps measured](#what-the-first-steps-measured)). Each is measured when rung 3 lands |
+| 4. The session's core | in the session the path call's and the description's processes, the handler's turn, the Erlang side of the port, the term frames on the channel, the scheduler's leg, for every call on a file the session holds | C17 in the runtime, `liberx`, the Fiasco backend | the lean path's 9.3 to 12.5 us under HVF against 4.0 to 5.4 answered in C on the channel and about 0.5 estimated through a gate |
 | 5. Record lanes | the Erlang process and the two messages that carry a record between domains | the domain library, the core | needed by rung 6 (below) |
 | 6. The serving core | the owner's process on every call whose answer is in memory at the server | C17 in the serving runtime, and its owner's fills | after rungs 2 and 3, about 30 us under HVF is still the round trip from the session to the volume's process with its step |
 
@@ -1795,7 +1856,7 @@ the programs suite on QEMU; the others run on the host.
 | a record that waits, from a program | | the program's kernel calls: the gate call, the requester's sleep, the executor's wait and its wake of the requester; cells written; steps | 4; 1; 2 |
 | `file:read_file_info/1` of a file in `/tmp` | | NIF calls; messages | 1; 0 |
 | an Erlang caller's `file:read_file_info/1` on another domain's file | | NIF calls; Erlang messages; records each way | 1; 1, the result to the caller; 1 and 1 |
-| an image that ends with 16 records in flight at a stand-in owner, 8 of them `open`s, which the owner then answers | | writes into the image's data area after its exit step; `cancel`s sent; `close`s sent for the opens made; the core's free entries, and the owner's rows and opens, after the answers | 0; 16; 8; 16, 0 and 0 |
+| an image that ends with 16 records in flight at a stand-in owner on work entries, 8 of them `open`s, and 4 locks waiting on wait entries, which the owner then answers | | writes into the image's data area after its exit step; `cancel`s sent; `close`s sent for the opens made; the core's free entries of both pools, and the owner's rows and opens, after the answers | 0; 4; 8; 32, 0 and 0 |
 | a client domain that stops reading, with 16 records answered at a stand-in owner | a second client sends 100 `stat`s | the owner's rows for the first client; the owner's time suspended; the second client's answers | 16; 0; 100 |
 | a 768 KiB file copied through stdio in parts of 4 KiB | | read requests; write requests | 12; 12 |
 
@@ -1820,7 +1881,8 @@ step. An owner is one process and runs one record at a time.
 | Two threads, or two programs, call on one description at once | the lock orders the steps; a waiting record holds the turn | each its own bytes; an offset advanced by both |
 | A program ends inside a call | the step completes or never starts; the reply finds no caller and the file thread waits again; the exit record ends the image's entry, which drops its shares | nothing |
 | The file thread has taken an image's record and has not stepped it when the image ends and a new image takes its index | the step finds the label's generation ended and runs nothing | nothing, in either image |
-| A program ends with records in flight | each loses its destination and its owner is sent a `cancel`; the reply still reaches the core and is finished there alone ([Waiting](#waiting)) | nothing |
+| A program ends with records in flight | each loses its destination, and the owner of each waiting lock is sent a `cancel`; the reply still reaches the core and is finished there alone ([Waiting](#waiting)) | nothing |
+| An Erlang process that holds opens ends, at rung 3 | the sender, which monitors it while it has opens or records in flight, sends a `close` for each open at another domain and a `cancel` for each waiting lock; an owner of its own domain closes its opens there by the owner's own monitor ([Crossings](#crossings)) | nothing; no owner keeps an open of it |
 | A pause ends a call the file thread had taken | the call made again finds the slot `kept` or waiting | one answer; the request ran once |
 | An owner stops answering | the records in flight at it wait, within the core's two pools for its domain, until its wait's deadline ends it, 40 s for F2FS and FAT; its end answers them `EIO` and frees their entries, and its supervisor starts it again ([Admission](#admission)); the file threads and the handler go on; a signal whose action ends the program ends it | a call on that owner waits, as on a disk that hangs, then answers `EIO`; once the owner holds every work entry of the domain at its server, the domain's calls on that server's other owners wait too, until its end; calls on every other server are not delayed |
 | A server's core stops reading its record lane | the records for it stay in the caller's core, within its two pools for that domain; the file thread serves every other caller and lane | calls on that domain's files wait; no other call does |
@@ -1847,6 +1909,7 @@ step. An owner is one process and runs one record at a time.
 | A read through an open made write-only, a write through one made read-only, and a read, a write or a `readdir` through an open with no access | `EBADF` |
 | A change through a description whose authority is not `rw`, or through an entry or a grant that takes no write | `EROFS` |
 | An open when the image's table holds `prog_fds_max` opens | `EMFILE` |
+| An `open` at an owner whose grant already holds 4,096 opens of the sending domain | `EMFILE` ([Trees](#trees)) |
 | A write, a create or a truncation that would pass `/tmp`'s cap, or pages the domain cannot give | `ENOSPC`, nothing written |
 | A path through more than 32 links | `ELOOP` |
 | A `rename` or a `link` between two trees | `EXDEV` |
@@ -1965,8 +2028,9 @@ the cap; one gate, one image entry, its opens up to `prog_fds_max`,
 and 16 request slots. A domain at an owner: 16 records, those its ended
 images left and those whose replies it has not read among them, and
 their replies, in the lane's payload slots that client's records
-already hold; opens up to the
-owner's pool for a client; and the owner's time for one record at a
+already hold; 4,096 opens for each of its grants
+([Trees](#trees)); 16 waiting locks, and held locks up to each grant's
+share of 256 ([Record locks](#record-locks)); and the owner's time for one record at a
 time. An edge at a bridge: 256 fids and 64 requests in flight. A client
 that reads many files makes the block cache drop other clients' clean
 blocks, and costs them a device read, never a wrong answer. A ring of
@@ -2109,7 +2173,8 @@ fail on.
 | A reply is published once (host threads, under ThreadSanitizer) | a slot driven through records N and N+1, whose completions run on two threads with the first delayed: each requester takes its own reply and bytes | the cell written after the lock: N's reply lands over N+1's; or the sequence word stored before the reply: the sanitizer reports the race |
 | A reply before `wait` (programs suite, a stand-in owner) | a record answered before the file thread's `wait` reaches the caller: the caller returns the reply, once | the requester sleeping before it checks its slot: it never wakes |
 | A reply is held to its request (host, two stand-in owners) | a reply with more bytes than asked, for no record in flight, with another owner's tag, a duplicate, a retired generation or another operation completes nothing | the count taken from the reply: the core copies past the data slot under AddressSanitizer; or the owner not compared: another owner's reply completes the record |
-| A record outlives its caller (host, a stand-in owner in another domain) | an image ends with a `read` and an `open` in flight, a new image takes its index, and then the owner answers; and an Erlang process ends with an `open` in flight: nothing is written into either image's area, each open made is closed once, every entry is free and the owner holds no row or open | the answer routed by the image's index: the new image's cell takes the old reply; or the reply delivered to the calling process alone: the owner's open stays |
+| A record outlives its caller (host, a stand-in owner in another domain, and one in the caller's own) | an image ends with a `read` and an `open` in flight, a new image takes its index, and then the owner answers; an Erlang process ends with an `open` in flight; and an Erlang process ends with no record in flight, holding an open at each of the two owners: nothing is written into either image's area, each open made is closed once, every entry is free and neither owner holds a row or an open | the answer routed by the image's index: the new image's cell takes the old reply; or the reply delivered to the calling process alone: the owner's open stays; or the sender's monitor dropped with the caller's last record in flight, or the own-domain owner's monitor removed: the held open stays at that owner |
+| A grant's opens are bounded (host, an owner) | 4,096 opens through one grant succeed and the next answers `EMFILE`, while another grant of the same domain on the tree still opens; after a `close` the grant opens once more | the count kept for the domain rather than the grant: the second grant's open answers `EMFILE`; or the count not lowered at a `close`: the open after it answers `EMFILE` |
 | The serving core holds only its owner's states (host, property, F2FS's volume over a stand-in device as the owner) | reads answered by the core interleaved with writes, truncations, renames and unlinks through the owner: every answer equals the owner's for a state between the record's arrival and its answer, and a read after a change's reply sees the change | the change report applied after the reply is published: a read after a write's reply returns the old bytes |
 | A record lane (host, two cores over a shared ring, and its fuzz target) | `file_records` records in flight each way, replies out of order, a client that stops reading: every record is answered once and the server serves a second client meanwhile | a reply written past the client's free slots: the client's earlier reply is overwritten |
 | A record bell wakes the file thread (native suite, a serving domain whose schedulers are parked with nothing to run) | a client's `stat` through the record lane is answered, and the server's executors stay parked | the bell bound to the runtime's group: the delivery wakes an executor that finds nothing to run, and the `stat` is never answered |
@@ -2136,7 +2201,7 @@ fail on.
 | One resolver (host, differential, and its fuzz target) | the C resolver returns the Erlang resolver's actions over the path corpus | a link count that never ends: the fuzz target reports the loop |
 | Erlang behaves like stock OTP (the oracle suites) | OTP's `file_SUITE` and `prim_file_SUITE` give on the core what they give on stock OTP | a `read_file_info` whose reply leaves out `mtime`: the comparison with stock OTP differs |
 | The bridge's fids (host, property over a stand-in owner, against a model of 9P2000.L's fid and tag rules) | random sequences of `walk`, clones, `lopen`, `lcreate`, I/O, `rename`, `remove`, `clunk`, `flush`, `version` and the edge's end, with renames and unlinks of walked files between them, give the model's replies; a walk, a rename of the walked file, then a `getattr` on the fid answers the file's attributes; nothing is held after `version` or the edge's end | a walked fid kept as its path and walked again at its next use: after the rename the `getattr` answers `ENOENT`; or a `remove` by the walked name without its check: after a rename and a new file under the old name, the new file is removed |
-| A flush (host, a stand-in owner that answers late) | a flushed `read` gets its `Rflush` after the read's own reply or its cancel, never before; a later request with the same tag gets its own reply | `Rflush` sent at the `flush`: the old read's reply reaches the reused tag |
+| A flush (host, a stand-in owner that answers late) | a flushed `read` gets its `Rflush` after the read's own reply, never before, and a flushed waiting lock after the lock's `EINTR`, which its cancel brings; a later request with the same tag gets its own reply | `Rflush` sent at the `flush`: the old read's reply reaches the reused tag |
 | Shared mappings (programs suite) | `mmap` with `MAP_SHARED` of a `/tmp` file opened `O_RDWR` answers `ENODEV` with `PROT_READ` alone and with `PROT_WRITE`; a shared mapping of a file of the release slice reads its bytes, and `mprotect` to `PROT_WRITE` on it answers `EACCES`; a private mapping of a `/tmp` file is a copy as today, writable, and the file is unchanged after a store through it | the refusal keyed on `PROT_WRITE` rather than on the entry's provider: the read-only `/tmp` mapping is made; the shared mapping's capability made with `WRITE`: `mprotect` succeeds |
 | musl reads its files from any tree (programs suite) | with `TZ` naming a zone of non-zero offset whose file lies under `/data`, and again under `/tmp`, `localtime` gives that zone's offset and name; a message catalog under `/tmp` gives its string through `catopen` and `catgets`, and a translation under `/tmp` through `dcgettext` | `__map_file` with `MAP_SHARED`: `localtime` answers UTC and the translation its untranslated text |
 
@@ -2173,24 +2238,33 @@ from the package before it, never from today's stamped legs.
 2. **Rung 2, F2FS keeps the data it read.** The block cache's data
    kind and its share. Erlang, the storage domain alone.
 3. **Rung 3, one owner,** in three changes measured apart. First the
-   hops alone: F2FS's volume as its tree's owner, with grants, opens
-   and records as rows, the term requests as they are, and the owner's
-   replies with `[nosuspend, notify]`, and each domain's one sender,
-   through which every record for another domain goes, running with
-   `async_dist` and keeping the domain's two pools of `file_records`,
-   which this change declares in `abi/protocols/file.txt`
-   ([Crossings](#crossings), [Admission](#admission)); then every
-   tree. Second the
-   record's declaration and its generated Erlang in place of the
-   terms. Third F2FS's step, if package 0's profile says what it
-   spends. The grant processes, the term profile and the fid owners go
-   with the first. Erlang, every domain.
+   hops alone: one owner for each tree, with grants, opens and records
+   as rows, and the owner's replies with `[nosuspend, notify]`; each
+   domain's one sender, through which every record for another domain
+   goes, running with `async_dist`, keeping the domain's two pools of
+   `file_records` and closing an ended caller's opens; and the record's
+   operations and `file_records`, declared once in
+   `abi/protocols/file.txt` and emitted as a term grammar
+   ([The file record](#the-file-record), [Crossings](#crossings),
+   [Admission](#admission)). F2FS's volume is built as its tree's
+   owner first and measured against a caller of its own; then every
+   tree, the bridge among them ([The bridge](#the-bridge)), cuts over
+   in one step with the volume already the owner, so no forwarding hop
+   from a grant to the volume and no client or server that speaks both
+   protocols ever ships. The grant processes, 9P2000.L's term profile
+   inside the machine, the fid owners and a tree service's facet
+   quantities go with this change. Second the binary layouts of the
+   same declaration and their generated Erlang in place of the terms.
+   Third F2FS's step, if package 0's profile says what it spends. The
+   session's path call's and description's processes stay until
+   rung 4. Erlang, every domain.
 4. **Rung 4, the session's core.** First the gate, the record's C
    layouts, the file thread, request slots and cells, with every
    record handed to the session's Erlang as its owner, and the
    throwaway `fstat` step through the gate with the real decoder and
    the open table, measured under HVF and on the board. Then the
-   core's callers, descriptions and `/tmp`'s tree. Then the resolver in
+   core's callers, descriptions and `/tmp`'s tree, in place of the
+   session's path call's and description's processes. Then the resolver in
    C and `prim_file` on the core. Until package 5, the core hands
    every record for another domain's file to the domain's sender of
    package 3.
@@ -2367,15 +2441,83 @@ device's write is most of a write.
 
 ## Open decisions
 
-None.
+1. **Whether the sender restarts on its own.** Both advisors put
+   `erx_file_sender` in the `erx` application, registered locally, as
+   a pure core under a thin process, started before anything in the
+   runtime can call on another domain's file. They differ on its
+   supervisor.
+   * Opus: a permanent child of `kernel_sup`, started ahead of
+     `kernel_safe_sup`, so its end ends the runtime (`kernel_sup` is
+     `one_for_all` with intensity 0, `otp/lib/kernel/src/kernel.erl`,
+     `init([])`). A restarted sender would start with empty pools and
+     no record of its callers' opens while owners still hold rows for
+     the records the old one sent, so the domain's count would no
+     longer match the owners' rows, and the old callers' opens would
+     stay at their owners until each grant ends.
+   * Codex: a child of `kernel_safe_sup`, beside `erx_ns` and `/tmp`,
+     which start there (`kernel.erl`, `init(safe)`), restarted as they
+     are.
+   * Recommendation: Opus's. The sender's state is the domain's half
+     of a count the owners keep the other half of, and the recovery
+     that already exists for state no restart can rebuild is the
+     domain's end, after which every owner drops the domain's rows and
+     opens ([Trees](#trees)).
+2. **Whether the refusal counts get an inspection row.** An owner counts
+   the records it refuses `EAGAIN` and the refusal replies the
+   connection refuses ([Trees](#trees)); a core, and the sender at
+   rungs 3 and 4, counts the replies it drops
+   ([Refusals and error results](#refusals-and-error-results)). Both
+   advisors keep the counts in the owner's state, changed by its pure
+   transition, with no row or process of their own.
+   * Opus: the counts also in the sender's core, read by each
+     process's `info/1`, and no row in `abi/inspection.txt` until a
+     design names a reader of them.
+   * Codex: name their lifetime and fields in this design and declare
+     them in `abi/inspection.txt`, as the existing inspection mechanism
+     reports state a service keeps.
+   * Recommendation: Opus's. Only a sender that breaks the protocol
+     makes either count move, erXos's runtime never does, and a row
+     with no reader is a check that earns no place; the row is added
+     with the first view that shows it.
+
+### Open items of the record's declaration
+
+These are left open by the text above, and are settled in this design
+before `abi/protocols/file.txt` declares the operations they touch.
+
+* **A rename from an open with no access.** The bridge's `rename`
+  takes the fid's open as its source and acts only while the walked
+  name still names the open's node ([The bridge](#the-bridge)), but
+  the operations name only `remove` in that form: whether this is a
+  form of `rename` with an open in place of the source's place, or an
+  operation of its own, is not declared.
+* **A walk that stops short other than at a link.** A walk that stops
+  at a link or short of its names answers with how many names were
+  walked and what was met ([The file record](#the-file-record)). What
+  the reply carries when the walk stops at a missing name or at a node
+  that is not a directory, and whether the resolver goes on from such a stop or answers its errno,
+  is not stated.
+* **The bridge's walk reply.** A `walk`'s reply carries the qid of
+  each name walked, up to 16, but a reply holds one value and one
+  attribute layout; whether the qids come back in the sender's data
+  slot, and in what layout, is not stated.
+* **The extended attributes' size query.** 9P2000.L's `xattrwalk` and
+  POSIX's `getxattr` with no buffer ask for an attribute's size alone;
+  whether that is a read of the attribute with a count of 0 whose
+  value is the size, or an operation of its own, is not declared.
+* **The marks' vocabulary.** Each operation is marked with what it
+  touches, and the generator derives from the marks which operations
+  each rule of this document covers
+  ([The file record](#the-file-record)). The closed set of marks, and
+  the rule each one drives, is not yet fixed.
 
 ## What changes in the owning documents
 
 | Document | What changes |
 | --- | --- |
 | [design.md](design.md#decisions) | its decisions on the file protocol, file servers and shared mappings state this design's: a record inside the machine and 9P2000.L at the edges, one owner for each tree, a C core in every runtime with record lanes between them, and a shared mapping only of a file that cannot change |
-| [design-files.md](design-files.md): the file protocol, fid owners, pipelined requests, operands by names, the codec, the bridge | inside the machine a request is a record ([The file record](#the-file-record)); the 9P2000.L sections describe the bridge and its codec at the edges; fids, their owners, pipelined requests and F10 go, and an open is a row; the bridge maps an edge's fids to descriptions of its core, a walked fid to an open with no access, and keeps the bounds and orders of a grant for its edge ([The bridge](#the-bridge)) |
-| [design-files.md](design-files.md#serving-the-erx_fs-behaviour): serving, who a grant is for, bounds, waiting requests, shared mappings | an owner is one process for a tree; a grant, an open and a record are rows, a grant by a number the owner never reuses, in the owner at rung 3 and in its runtime's core once records arrive over lanes, the grant rows written by the owner alone; F1 and F4 are stated on rows; a keeper is the owner answering later; a lock that must wait is held on one of its client domain's wait entries, at most `file_records` for each client domain, in place of a grant's 64 held requests, and past them a lock that must wait answers `enolck` ([Admission](#admission)); `MAP_SHARED` of a file that can change answers `ENODEV`, and the mapper, its object, its write-back and the session's table of open files go, with F7 and F8 restated ([Mapped files](#mapped-files)) |
+| [design-files.md](design-files.md): the file protocol, fid owners, pipelined requests, operands by names, the codec, the bridge | inside the machine a request is a record ([The file record](#the-file-record)); the 9P2000.L sections describe the bridge and its codec at the edges; fids, their owners, pipelined requests and F10 go, and an open is a row; the bridge maps an edge's fids to descriptions of its core, and at rung 3 to owner opens it makes through its domain's sender, a walked fid to an open with no access, and keeps the bounds and orders of a grant for its edge ([The bridge](#the-bridge)) |
+| [design-files.md](design-files.md#serving-the-erx_fs-behaviour): serving, who a grant is for, bounds, waiting requests, shared mappings | an owner is one process for a tree; a grant, an open and a record are rows, a grant by a number the owner never reuses, in the owner at rung 3 and in its runtime's core once records arrive over lanes, the grant rows written by the owner alone; F1 and F4 are stated on rows; a keeper is the owner answering later; a lock that must wait is held on one of its client domain's wait entries, at most `file_records` for each client domain, in place of a grant's 64 held requests, and past them a lock that must wait answers `enolck`, while the share of 256 locks stays; `file_records` is the one bound on records, so a grant's `in_flight` and `msize` and a tree service's facet quantities go, but for `files_max_frame_min`; a grant's opens are at most 4,096, past which an `open` answers `emfile`, in place of the pool of fids ([Admission](#admission)); `MAP_SHARED` of a file that can change answers `ENODEV`, and the mapper, its object, its write-back and the session's table of open files go, with F7 and F8 restated ([Mapped files](#mapped-files)) |
 | [design-files.md](design-files.md#erlang-clients-prim_file-and-erx_file_remote), [design-files.md](design-files.md#native-clients-liberxs-file-client), [design-files.md](design-files.md#resolving-a-path) | both clients are callers of the runtime's core; a namespace entry names an owner's pid and a grant's number; the resolver is the core's |
 | [design-programs.md](design-programs.md): the handler, the channel, the program protocol, descriptors and files, file objects, performance | the handler has no part in a file call; the `file` and `local` cases leave the channel; a description is a row of the core; `MAP_SHARED` of a file that can change answers `ENODEV`, no shared mapping of a file is made with `WRITE`, and the mapper, the mapping open and the mapping quota go, with P14 restated; "Interrupted calls" gains a blocking lock, `F_SETLKW` and `lockf`'s `F_LOCK`: `EINTR` after a handler without `SA_RESTART`, restarted after one with it, its wait woken as every wait is and its cancel sent by the waiting thread; an `exec`'s quiesce wakes every other worker at its start, so a lock's wait is cancelled and the worker waits at the region's entry ([Waiting](#waiting)) |
 | [design-tmp.md](design-tmp.md) | the tree is the core's; `erx_ramfs` is the owner process for a grant on it and calls the core; the grant's heap bound, T1 and T6 go |
@@ -2383,6 +2525,7 @@ None.
 | [design-storage.md](design-storage.md#the-metadata-cache), [design-drives.md](design-drives.md) | the data share, stated there with this design; the FAT volume as an owner |
 | [design-runtime.md](design-runtime.md#files), [design-fiasco.md](design-fiasco.md#message-gates), [design-abi.md](design-abi.md#program-protocol) | the core and the file thread in every runtime, and the gate, stated there with this design; a file gate's label is the image's index and generation; `abi/protocols/file.txt` and its generator; on Fiasco a doorbell another domain rings is bound to no thread above the base, so a record lane's bell binds to its reader's file thread ([design-fiasco.md](design-fiasco.md#urgency)) |
 | [design-domains.md](design-domains.md#record-lanes), [design-system.md](design-system.md#the-domain-library) | a connection between a domain and a file server it holds a grant at has two record lanes beside its two lanes, made and charged with it, each a ring of 32 records, 16 for work entries with a payload slot each and 16 for wait entries without, and each with a bell its reader binds to its file thread; a process whose sends to another domain are bounded by what it has in flight runs with `async_dist` ([design-domains.md](design-domains.md#flow-control)) |
+| [design-system.md](design-system.md) property 16, `abi/services/files.txt` | a tree service's facet takes no quantities, so property 16 keeps the floor of `files_max_frame_min` on each receiver's `max_frame` and loses its clause on the facet's `max_request` ([Admission](#admission)) |
 
 The owning documents state this design where their own decisions are:
 their leads, F9 and P1, the block cache, the thread table and the gate
