@@ -100,7 +100,7 @@ places() ->
 
 call(Grant, Request) ->
     Alias = alias([reply]),
-    Grant ! {erx_9p, Alias, self(), Request},
+    to(Grant, {erx_9p, Alias, self(), Request}),
     receive {erx_9p, Alias, Reply} -> Reply after ?WAIT_MS -> erlang:error({no_reply, Request}) end.
 
 %% Reads number N's file until it has given Count records, at most 256 a read, decoding
@@ -360,3 +360,9 @@ a_function_finds_no_input_number_test() ->
 
 stop(#{places := Places}) ->
     exit(Places, shutdown).
+
+%% Grants ----------------------------------------------------------------
+
+%% A frame sent to a grant, as a client of the owner's own domain sends it.
+to({Owner, No}, Frame) ->
+    Owner ! {No, Frame}.

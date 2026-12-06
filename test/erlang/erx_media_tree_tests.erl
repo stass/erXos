@@ -48,12 +48,12 @@ start_proxy(Proxy) ->
     ok = erx_facets:install(#{{drive, 0} => {?ERX_SERVICE_DRIVE, Facet}}),
     Grant = attached(),
     [unlink(Pid) || Pid <- [Sup, Proxy, Facet]],
-    #{grant => Grant, proxy => Proxy, ended => [Grant, Sup, Facet, Proxy]}.
+    #{grant => Grant, proxy => Proxy, ended => [pid(Grant), Sup, Facet, Proxy]}.
 
 %% A grant of the tree attached at fid 1, not linked to the test.
 attached() ->
-    {ok, Grant, _} = erx_fs:start_link(erx_media_tree, media, rw),
-    unlink(Grant),
+    Grant = started(erx_fs:start_link(erx_media_tree, media, rw)),
+    unlink(pid(Grant)),
     {ok, _} = call(Grant, {attach, 1, ?NOFID, <<"root">>, <<"media">>, 0}),
     Grant.
 
@@ -68,7 +68,7 @@ kill_and_wait(Pid) ->
 %% A request answered within the reply bound, or the case fails with the request.
 call(Grant, Request) ->
     Alias = alias([reply]),
-    Grant ! {erx_9p, Alias, self(), Request},
+    to(Grant, {erx_9p, Alias, self(), Request}),
     receive
         {erx_9p, Alias, Reply} -> Reply
     after ?REPLY_BOUND ->
@@ -360,7 +360,7 @@ a_removed_stick_answers_eio_test() ->
         {ok, _} = call(Grant, {walk, 1, 3, [<<"disk0">>, <<"s1">>]}),
         ok = erx_ram_window:fault(Proxy, {read, silent}),
         Alias = alias([reply]),
-        Grant ! {erx_9p, Alias, self(), {read, 2, 0, 4096}},
+        to(Grant, {erx_9p, Alias, self(), {read, 2, 0, 4096}}),
         ?assertEqual(waiting, receive {erx_9p, Alias, Early} -> {answered, Early} after 200 -> waiting end),
         exit(Proxy, kill),
         ?assertEqual({error, eio}, receive {erx_9p, Alias, Reply} -> Reply after ?REPLY_BOUND -> hung end),
@@ -462,7 +462,7 @@ moves_into_a_new_directory() ->
 %% Requests sent all at once, each to an alias of its own, as erx_file_remote's exchange
 %% sends them; each reply reduced to ok or its error, or no_reply past the bound.
 exchanged(Grant, Requests) ->
-    Aliases = [begin Alias = alias([reply]), Grant ! {erx_9p, Alias, self(), Request}, Alias end
+    Aliases = [begin Alias = alias([reply]), to(Grant, {erx_9p, Alias, self(), Request}), Alias end
                || Request <- Requests],
     [receive {erx_9p, Alias, Reply} -> settled(Reply) after ?REPLY_BOUND -> no_reply end
      || Alias <- Aliases].
@@ -510,7 +510,7 @@ fids_leave_the_table_as_they_found_it_test() ->
         ok = call(Other, {clunk, 2}),
         ?assertMatch({ok, #{size := 0}}, call(Grant, {getattr, 3, 16#7ff})),
         ?assertEqual(Before + 2, table_size()),
-        kill_and_wait(Other),
+        kill_and_wait(pid(Other)),
         ?assertEqual(Before + 1, table_size()),
         ok = call(Grant, {clunk, 3}),
         ?assertEqual(Before, table_size())
@@ -827,3 +827,15 @@ a_compressed_erofs_stick_is_refused_by_name_test() ->
     after
         stop(Tree)
     end.
+
+%% Grants ----------------------------------------------------------------
+
+%% A grant as its owner's start answered it, {Owner, GrantNo}.
+started({ok, Owner, Handle}) ->
+    {Owner, erx_fs:handle_number(Handle)}.
+
+pid({Owner, _No}) -> Owner.
+
+%% A frame sent to a grant, as a client of the owner's own domain sends it.
+to({Owner, No}, Frame) ->
+    Owner ! {No, Frame}.

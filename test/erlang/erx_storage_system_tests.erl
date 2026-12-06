@@ -47,14 +47,14 @@ open(Bytes, Records) ->
 
 %% An attached grant with Rights on Tree, fid 1 at its root.
 grant(Tree, Rights) ->
-    {ok, Grant, _} = erx_fs:start_link(erx_erofs_tree, Tree, Rights),
-    unlink(Grant),
+    Grant = started(erx_fs:start_link(erx_erofs_tree, Tree, Rights)),
+    unlink(pid(Grant)),
     {ok, _} = call(Grant, {attach, 1, ?NOFID, <<"user">>, ?TREE, 0}),
     Grant.
 
 call(Grant, Request) ->
     Alias = alias([reply]),
-    Grant ! {erx_9p, Alias, self(), Request},
+    to(Grant, {erx_9p, Alias, self(), Request}),
     receive
         {erx_9p, Alias, Reply} -> Reply
     after 5000 ->
@@ -326,7 +326,7 @@ minted_grants_of_no_tree_end_test() ->
     ?assertEqual(none, Outcome),
     ?assertMatch([<<"no system tree: ", _/binary>>], logged()),
     Grant = minted(Outcome, ro),
-    Monitor = monitor(process, Grant),
+    Monitor = monitor(process, pid(Grant)),
     ?assertEqual({shutdown, no_tree}, receive {'DOWN', Monitor, _, _, Why} -> Why after 5000 -> alive end).
 
 %% The system domain's grant with Rights, as the mint makes it: under the mint's
@@ -336,7 +336,7 @@ minted(Outcome, Rights) ->
     {ok, Grants} = erx_fs_grants:start_pending(erx_erofs_tree, ?TREE),
     unlink(Grants),
     {ok, Grant, _Tree} = erx_fs_mint:grant(Grants, ?SYSTEM, ?SYSTEM, <<"system">>, #{rights => Rights}, ?MODULE),
-    ok = erx_fs:outcome(Grant, Outcome),
+    ok = erx_fs:outcome(pid(Grant), Outcome),
     Grant.
 
 %% The stand-in of the export table, which exports every grant.
@@ -354,13 +354,26 @@ exchange(Grant, Requests) ->
     Owner = binary_to_term(<<131, 88, 119, 9, "d@erxos11", 1:32, 0:32, ?SYSTEM:32>>),
     Aliased = [{binary_to_term(<<131, 90, 3:16, 119, 9, "d@erxos11", ?SYSTEM:32, Id:32, 2:32, 3:32>>), Request}
                || {Id, Request} <- lists:enumerate(Requests)],
+    {Server, No} = Grant,
     _ = erlang:trace_pattern({erlang, send, 2}, true, []),
-    1 = erlang:trace(Grant, true, [call]),
-    true = erlang:suspend_process(Grant),
-    _ = [Grant ! {erx_origin, ?SYSTEM, {erx_9p, Alias, Owner, Request}} || {Alias, Request} <- Aliased],
-    true = erlang:resume_process(Grant),
+    1 = erlang:trace(Server, true, [call]),
+    true = erlang:suspend_process(Server),
+    _ = [Server ! {erx_origin, ?SYSTEM, {No, {erx_9p, Alias, Owner, Request}}} || {Alias, Request} <- Aliased],
+    true = erlang:resume_process(Server),
     [receive
-         {trace, Grant, call, {erlang, send, [Alias, {erx_9p, Alias, Reply}]}} -> Reply
+         {trace, Server, call, {erlang, send, [Alias, {erx_9p, Alias, Reply}]}} -> Reply
      after 5000 ->
          erlang:error({no_reply, Request})
      end || {Alias, Request} <- Aliased].
+
+%% Grants ----------------------------------------------------------------
+
+%% A grant as its owner's start answered it, {Owner, GrantNo}.
+started({ok, Owner, Handle}) ->
+    {Owner, erx_fs:handle_number(Handle)}.
+
+pid({Owner, _No}) -> Owner.
+
+%% A frame sent to a grant, as a client of the owner's own domain sends it.
+to({Owner, No}, Frame) ->
+    Owner ! {No, Frame}.

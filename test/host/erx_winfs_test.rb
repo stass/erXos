@@ -27,7 +27,7 @@ class ErxWinfsTest < Minitest::Test
                erlang/apps/erx_display/src/erx_splash.erl erlang/apps/erx_memdraw/src/erx_mask.erl
                build/gen/erlang/apps/erx_display/src/erx_splash_mark.erl]
   FILES = %w[erx_fs erx_fs_grant erx_fs_grants erx_fs_node erx_fs_version].map { |name| "erlang/apps/erx_files/src/#{name}.erl" } +
-          ['erlang/apps/erx/src/erx_fs_waits.erl']
+          ['erlang/apps/erx/src/erx_fs_waits.erl', 'test/erlang/stand_in/erx_dist.erl']
   MODULES = (['erlang/apps/erx_memdraw/src/erx_memdraw.erl', 'erlang/apps/erx_memdraw/src/erx_chan.erl', GRAMMAR] + DISPLAY + FILES +
              ['erlang/apps/erx/src/erx_facet.erl', 'erlang/apps/erx_fb/src/erx_fb_sup.erl', 'test/erlang/erx_winfs_tests.erl',
               'test/erlang/erx_input_follower_tests.erl']).freeze

@@ -205,9 +205,9 @@ which `erx_ns`'s process walked and owns. The file's length, by a
 `{error, eio}` when the server does not say the
 length or the layout does not fit the file.
 """.
--spec open_file({pid(), binary(), ro | rw | rx}, non_neg_integer(), erx_verity_tree:layout()) ->
+-spec open_file(erx_file_remote:grant(), non_neg_integer(), erx_verity_tree:layout()) ->
           {ok, image()} | {error, eio}.
-open_file({Server, _, _} = Grant, Fid, Layout) when is_pid(Server), is_integer(Fid), is_map(Layout) ->
+open_file({{Owner, No}, _, _} = Grant, Fid, Layout) when is_pid(Owner), is_integer(No), is_integer(Fid), is_map(Layout) ->
     case erx_file_remote:exchange(Grant, [{getattr, Fid, ?ERX_P9_GETATTR_MASK_SIZE}]) of
         [{ok, #{size := Size}}] when is_integer(Size), Size >= 0 ->
             opened({file, Grant, Fid}, Size div ?BLOCK, Layout);

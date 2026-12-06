@@ -33,8 +33,8 @@ line() ->
 
 %% A grant of Line's tree, with the fids line/0 describes.
 tree(Line) ->
-    {ok, Grant, _} = erx_fs:start_link(erx_line_fs, Line, rw),
-    unlink(Grant),
+    Grant = granted(erx_fs:start_link(erx_line_fs, Line, rw)),
+    unlink(pid(Grant)),
     {ok, _} = call(Grant, {attach, 1, ?NOFID, <<"user">>, ?ERX_LINE_TREE_BYTES, 0}),
     {ok, _} = call(Grant, {walk, 1, 2, [<<"data">>]}),
     {ok, _} = call(Grant, {walk, 1, 3, [<<"data">>]}),
@@ -60,7 +60,7 @@ starts(Answers) ->
     end.
 
 stop(#{line := Line, grant := Grant}) ->
-    exit(Grant, kill),
+    exit(pid(Grant), kill),
     exit(Line, kill),
     persistent_term:erase({erx, serves}).
 
@@ -101,7 +101,7 @@ call(Grant, Request) ->
 
 send(Grant, Request) ->
     Alias = alias([reply]),
-    Grant ! {erx_9p, Alias, self(), Request},
+    to(Grant, {erx_9p, Alias, self(), Request}),
     Alias.
 
 reply_within(Alias, Timeout) ->
@@ -598,7 +598,8 @@ grants(#{line := Line, driver := Driver}) ->
 %% the line.
 the_line_starts_its_trees_grants_test() ->
     #{driver := Driver} = Fixture = line(),
-    {ok, {Grant, _Tree, rw}} = erx_fs_grants:own(grants(Fixture)),
+    {ok, {Owner, No, _Tree, rw}} = erx_fs_grants:own(grants(Fixture)),
+    Grant = {Owner, No},
     {ok, _} = call(Grant, {attach, 1, ?NOFID, <<"user">>, ?ERX_LINE_TREE_BYTES, 0}),
     {ok, _} = call(Grant, {walk, 1, 2, [<<"data">>]}),
     {ok, _, _} = call(Grant, {lopen, 2, ?O_RDWR}),
@@ -632,12 +633,12 @@ the_keeper_and_its_grants_end_together_test_() ->
     exit(Line, kill),
     ?assertEqual({error, eio}, reply_within(Held, 1000)),
     receive {'DOWN', Watch, process, Grants, _} -> ok after 1000 -> erlang:error(grants_kept) end,
-    exit(Grant, kill),
+    exit(pid(Grant), kill),
     #{line := Again} = Second = line(),
     Keeper = monitor(process, Again),
     exit(grants(Second), kill),
     receive {'DOWN', Keeper, process, Again, {grants_ended, killed}} -> ok after 5000 -> erlang:error(keeper_kept) end,
-    exit(maps:get(grant, Second), kill)
+    exit(pid(maps:get(grant, Second)), kill)
     end}.
 
 %% Report ------------------------------------------------------------------
@@ -685,5 +686,17 @@ the_keepers_exit_reason_holds_no_term_of_the_grants_test_() ->
     ok = sys:terminate(grants(Fixture), {boom, <<"GRANTS-SECRET">>}),
     receive {'DOWN', Keeper, process, Line, Reason} -> ?assertEqual({grants_ended, boom}, Reason)
     after 5000 -> erlang:error(keeper_kept) end,
-    exit(Grant, kill)
+    exit(pid(Grant), kill)
     end}.
+
+%% Grants ----------------------------------------------------------------
+
+%% A grant as its owner's start answered it, {Owner, GrantNo}.
+granted({ok, Owner, Handle}) ->
+    {Owner, erx_fs:handle_number(Handle)}.
+
+pid({Owner, _No}) -> Owner.
+
+%% A frame sent to a grant, as a client of the owner's own domain sends it.
+to({Owner, No}, Frame) ->
+    Owner ! {No, Frame}.

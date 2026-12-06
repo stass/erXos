@@ -326,9 +326,9 @@ the_rw_grant_leaves_its_handle_test() ->
     try
         {ok, Rx, _} = erx_session_export:start_shared(Args, rx),
         ?assertEqual(none, erx_session_export:shared()),
-        {ok, Rw, {Rw, _, rw} = Handle} = erx_session_export:start_shared(Args, rw),
+        {ok, Rw, {Rw, _, _, rw} = Handle} = erx_session_export:start_shared(Args, rw),
         ?assertEqual(Handle, erx_session_export:shared()),
-        {ok, Again, {Again, _, rw} = Restarted} = erx_session_export:start_shared(Args, rw),
+        {ok, Again, {Again, _, _, rw} = Restarted} = erx_session_export:start_shared(Args, rw),
         ?assertEqual(Restarted, erx_session_export:shared()),
         [begin unlink(Grant), exit(Grant, kill) end || Grant <- [Rx, Rw, Again]]
     after
@@ -336,20 +336,23 @@ the_rw_grant_leaves_its_handle_test() ->
     end.
 
 %% A grant of the tree with Rights, as erx_session_sup starts it, with a generator of
-%% sevens; fid 1 is attached to its root.
+%% sevens; fid 1 is attached to its root. The grant is where it is, its owner and its
+%% number.
 grant(Rights) ->
     ok = erx_fs_version:init(),
     Args = #{principal => ?PRINCIPAL, commands => ?COMMANDS,
              entropy => fun(Size) -> binary:copy(<<7>>, Size) end},
-    {ok, Grant, _} = erx_fs:start_link(erx_session_export, Args, Rights),
-    unlink(Grant),
+    {ok, Owner, Handle} = erx_fs:start_link(erx_session_export, Args, Rights),
+    unlink(Owner),
+    Grant = {Owner, erx_fs:handle_number(Handle)},
     {ok, _Qid} = call(Grant, {attach, 1, ?ERX_P9_NOFID, <<"user">>, <<"export">>, 0}),
     Grant.
 
-%% One request and its reply, as erx_file_remote sends it: to a fresh alias.
-call(Grant, Request) ->
+%% One request and its reply, as erx_file_remote sends it from the owner's own domain:
+%% to a fresh alias.
+call({Owner, No}, Request) ->
     Alias = alias([reply]),
-    Grant ! {erx_9p, Alias, self(), Request},
+    Owner ! {No, {erx_9p, Alias, self(), Request}},
     receive
         {erx_9p, Alias, Reply} -> Reply
     after 2000 ->
@@ -376,7 +379,8 @@ the_rw_grant_reads_etc_and_lists_dev_as_character_devices_test() ->
     ?assertEqual([{<<"null">>, ?ERX_P9_DT_CHR}, {<<"tty">>, ?ERX_P9_DT_CHR},
                   {<<"urandom">>, ?ERX_P9_DT_CHR}, {<<"zero">>, ?ERX_P9_DT_CHR}],
                  listing(Grant, 3)),
-    exit(Grant, kill).
+    {Owner, _No} = Grant,
+    exit(Owner, kill).
 
 the_rw_grant_creates_into_a_device_test() ->
     Grant = grant(rw),
@@ -384,7 +388,8 @@ the_rw_grant_creates_into_a_device_test() ->
     ?assertMatch({ok, _Qid, _Iounit},
                  call(Grant, {lcreate, 2, <<"null">>, ?ERX_P9_O_WRONLY, 8#644, 0})),
     ?assertEqual({ok, 3, 0}, call(Grant, {write, 2, 0, <<"abc">>})),
-    exit(Grant, kill).
+    {Owner, _No} = Grant,
+    exit(Owner, kill).
 
 %% The design's case (docs/design-files.md, "Verification and testing"): an lopen of
 %% /dev/tty answers enxio, whatever its access, and leaves the fid unopened.
@@ -394,7 +399,8 @@ the_export_answers_an_lopen_of_tty_with_enxio_test() ->
     [?assertEqual({error, enxio}, call(Grant, {lopen, 2, Flags}))
      || Flags <- [0, ?ERX_P9_O_WRONLY, ?ERX_P9_O_RDWR]],
     ?assertEqual({error, ebadf}, call(Grant, {write, 2, 0, <<"hi">>})),
-    exit(Grant, kill).
+    {Owner, _No} = Grant,
+    exit(Owner, kill).
 
 the_rx_grant_lists_bin_and_refuses_writes_test() ->
     Grant = grant(rx),
@@ -403,7 +409,8 @@ the_rx_grant_lists_bin_and_refuses_writes_test() ->
     walk_to(Grant, 3, [<<"dev">>]),
     ?assertEqual({error, erofs},
                  call(Grant, {lcreate, 3, <<"null">>, ?ERX_P9_O_WRONLY, 8#644, 0})),
-    exit(Grant, kill).
+    {Owner, _No} = Grant,
+    exit(Owner, kill).
 
 %% ---------------------------------------------------------------------------
 %% What the supervisor starts the export from

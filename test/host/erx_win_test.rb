@@ -30,7 +30,7 @@ class ErxWinTest < Minitest::Test
                erx_wm_single erx_input].map { |name| "erlang/apps/erx_display/src/#{name}.erl" } +
             %w[build/gen/erlang/apps/erx_display/src/erx_keymap.erl build/gen/erlang/apps/erx/src/generated/erx_input_codec.erl]
   FILES = %w[erx_fs erx_fs_grant erx_fs_grants erx_fs_node erx_fs_version].map { |name| "erlang/apps/erx_files/src/#{name}.erl" } +
-          ['erlang/apps/erx/src/erx_fs_waits.erl']
+          ['erlang/apps/erx/src/erx_fs_waits.erl', 'test/erlang/stand_in/erx_dist.erl']
   CONN_SOURCE = 'erlang/apps/erx_win/src/erx_draw_conn.erl'
   CORE_SOURCE = 'erlang/apps/erx_win/src/erx_win_core.erl'
   CLIENT = %w[erx_win_core erx_win_sup erx_pixels erx_pixels_core erx_draw erx_draw_core

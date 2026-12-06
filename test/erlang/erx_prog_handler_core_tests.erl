@@ -791,8 +791,8 @@ kill_while_a_file_request_waits_test() ->
 %% Narrowing: each path an entry of its own, rooted where the path lies on
 %% the starter's deepest entry holding it, with its rights or read-only.
 narrowing_test_() ->
-    %% The grants' provider, one pid for the table and the expected entries alike.
-    Provider = self(),
+    %% The grants' provider, one row for the table and the expected entries alike.
+    Provider = {self(), 1},
     Table = [#{point => [], provider => release, root => [], rights => ro},
              #{point => [<<"data">>], provider => {grant, Provider, <<"t">>}, root => [<<"r">>], rights => rw}],
     Narrow = fun(Within) -> files_of(erx_prog_handler_core:new(?PID, [], (files())#{table := Table, within := Within})) end,
@@ -831,7 +831,7 @@ display_facet_entries_pass_the_core_test_() ->
 %% entry at or below one is refused, since the entry would hide the name or
 %% put a mount beneath a file.
 export_names_test_() ->
-    Provider = self(),
+    Provider = {self(), 1},
     Bind = fun(Point) -> #{point => Point, provider => {grant, Provider, <<"t">>}, root => [], rights => rw} end,
     Start = fun(Entries, Within) ->
                     files_of(erx_prog_handler_core:new(?PID, [], (files())#{table := ?TABLE ++ Entries,
@@ -852,11 +852,11 @@ window_test_() ->
     NewOn = fun(Entries, Fds, Display) ->
                     erx_prog_handler_core:new(?PID, Fds, (files())#{table := ?TABLE ++ Entries, window => Display})
             end,
-    Provider = self(),
+    Provider = {self(), 1},
     Bind = fun(Point) -> #{point => Point, provider => {grant, Provider, <<"t">>}, root => [], rights => rw} end,
     Grant = list_to_pid("<0.4242.0>"),
     %% The entry takes its tree and rights from the grant's handle.
-    Dev = #{point => [<<"dev">>], provider => {grant, Grant, <<"dev-tree">>}, root => [<<"dev">>], rights => rw},
+    Dev = #{point => [<<"dev">>], provider => {grant, {Grant, 1}, <<"dev-tree">>}, root => [<<"dev">>], rights => rw},
     New = fun(Entries, Fds) -> NewOn(Entries, Fds, display) end,
     Narrowed = fun(Within) ->
                        Table = ?TABLE ++ [Bind([<<"data">>]), Bind([<<"dev">>])],
@@ -865,7 +865,7 @@ window_test_() ->
                end,
     {ok, C0, [holder]} = New([Bind([<<"data">>]), Bind([<<"dev">>]), Bind([<<"dev">>, <<"usb">>])], []),
     {C1, Window} = erx_prog_handler_core:step(C0, {holder, ok}),
-    {C2, Start} = erx_prog_handler_core:step(C1, {windowed, {Grant, <<"dev-tree">>, rw}}),
+    {C2, Start} = erx_prog_handler_core:step(C1, {windowed, {Grant, 1, <<"dev-tree">>, rw}}),
     {_, [{open, _, _, _, _, Table, _}]} =
         erx_prog_handler_core:step(run(C2, [started]), ?ASK(7, {file, lopen, <<"x">>, 0})),
     {_, Refused} = erx_prog_handler_core:step(C1, {refused, enodev}),
@@ -906,8 +906,8 @@ window_test_() ->
 first_window_test_() ->
     Draw = ?ASK(7, {file, lopen, <<"/dev/draw">>, 2}),
     {C1, Asked} = erx_prog_handler_core:step(running(), Draw),
-    Dev = #{point => [<<"dev">>], provider => {grant, self(), <<"dev-tree">>}, root => [<<"dev">>], rights => rw},
-    {C2, Opened} = erx_prog_handler_core:step(C1, {first_window, {ok, {self(), <<"dev-tree">>, rw}}}),
+    Dev = #{point => [<<"dev">>], provider => {grant, {self(), 1}, <<"dev-tree">>}, root => [<<"dev">>], rights => rw},
+    {C2, Opened} = erx_prog_handler_core:step(C1, {first_window, {ok, {self(), 1, <<"dev-tree">>, rw}}}),
     {C3, Refused} = erx_prog_handler_core:step(C1, {first_window, {error, enodev}}),
     Failed = run(C1, [{first_window, {failed, enomem}}]),
     Relayed = fun(C, Path) -> element(2, erx_prog_handler_core:step(sent(C), ?ASK(8, {file, lopen, Path, 0}))) end,
@@ -920,12 +920,12 @@ first_window_test_() ->
             end,
     %% A windowed parent's own /dev, as a child it forks holds it, read-only as a
     %% spawn narrowed to /dev read-only holds it.
-    ParentDev = #{point => [<<"dev">>], provider => {grant, self(), <<"export">>}, root => [<<"dev">>], rights => rw},
+    ParentDev = #{point => [<<"dev">>], provider => {grant, {self(), 1}, <<"export">>}, root => [<<"dev">>], rights => rw},
     %% The release slice narrowed to /dev read-only.
     ReleaseDev = #{point => [<<"dev">>], provider => release, root => [<<"dev">>], rights => ro},
     %% A grant of another provider mounted at /dev, the device service's tree as an
     %% administrator's session mounts it, takes every name the export does not serve.
-    DeviceDev = #{point => [<<"dev">>], provider => {grant, self(), <<"dev">>}, root => [], rights => rw},
+    DeviceDev = #{point => [<<"dev">>], provider => {grant, {self(), 1}, <<"dev">>}, root => [], rights => rw},
     [?_assertEqual([{first_window, none}], Asked),
      %% The window's /dev stands at /dev, and the open goes there.
      ?_assertEqual([{open, 7, <<"/dev/draw">>, 2, none, ?WINDOWED(?TABLE ++ [Dev]), [<<"data">>]}], Opened),
@@ -977,8 +977,8 @@ first_window_test_() ->
 %% join nothing.
 joined_test_() ->
     Export = list_to_pid("<0.4343.0>"),
-    Handle = {Export, <<"export">>, rw},
-    On = fun(Point) -> #{point => Point, provider => {grant, Export, <<"export">>}, root => Point, rights => rw} end,
+    Handle = {Export, 1, <<"export">>, rw},
+    On = fun(Point) -> #{point => Point, provider => {grant, {Export, 1}, <<"export">>}, root => Point, rights => rw} end,
     Devices = [<<"null">>, <<"tty">>, <<"urandom">>, <<"zero">>],
     %% The device service's tree as an administrator's session mounts it.
     DeviceDev = #{point => [<<"dev">>], provider => {facet, dev}, root => [], rights => ro},
@@ -997,7 +997,7 @@ joined_test_() ->
      ?_assertEqual(?TABLE ++ [Below, On([<<"dev">>])], erx_prog_handler_core:joined(?TABLE ++ [Below], shared, ?DEV(Handle))),
      %% A grant at /dev is joined: the export's devices stand before it.
      ?_assertEqual(Joined, erx_prog_handler_core:joined(?TABLE ++ [DeviceDev], shared, ?DEV(Handle))),
-     [?_assertEqual({{grant, Export, <<"export">>}, [<<"dev">>, Name]}, Reached(<<"/dev/", Name/binary>>))
+     [?_assertEqual({{grant, {Export, 1}, <<"export">>}, [<<"dev">>, Name]}, Reached(<<"/dev/", Name/binary>>))
       || Name <- Devices],
      ?_assertEqual({{facet, dev}, [<<"virtio0">>, <<"status">>]}, Reached(<<"/dev/virtio0/status">>)),
      ?_assertEqual({{facet, dev}, [<<"draw">>]}, Reached(<<"/dev/draw">>)),
@@ -1016,10 +1016,10 @@ joined_test_() ->
 %% apart as a command or a program (docs/design-programs.md, "What a program can start").
 bin_joined_test_() ->
     Export = list_to_pid("<0.4344.0>"),
-    Rx = {Export, <<"export">>, rx},
-    Bin = #{point => [<<"bin">>], provider => {grant, Export, <<"export">>}, root => [<<"bin">>], rights => rx},
+    Rx = {Export, 1, <<"export">>, rx},
+    Bin = #{point => [<<"bin">>], provider => {grant, {Export, 1}, <<"export">>}, root => [<<"bin">>], rights => rx},
     Own = #{point => [<<"bin">>], provider => {facet, apps}, root => [], rights => rx},
-    Tmp = #{point => [<<"tmp">>], provider => {grant, self(), <<"t">>}, root => [], rights => rw},
+    Tmp = #{point => [<<"tmp">>], provider => {grant, {self(), 1}, <<"t">>}, root => [], rights => rw},
     Walk = fun(_Entry, Names) -> {[directory || _ <- tl(Names)] ++ [other], ok} end,
     Info = fun(_Entry, _Names) -> #file_info{type = regular, mode = 8#100555} end,
     Callbacks = #{walk => Walk, info => Info},
@@ -1045,13 +1045,13 @@ bin_joined_test_() ->
 %% windowed start, and a writable one is replaced by the window's own /dev.
 a_grant_at_dev_caps_a_window_test_() ->
     DeviceDev = #{point => [<<"dev">>], provider => {facet, dev}, root => [], rights => rw},
-    Window = {self(), <<"export">>, rw},
+    Window = {self(), 1, <<"export">>, rw},
     New = fun(Entry) -> erx_prog_handler_core:new(?PID, [], (files())#{table := ?TABLE ++ [Entry], window => display}) end,
     {ok, Writable, [holder]} = New(DeviceDev),
     {_, [{open, _, _, _, _, Table, _}]} =
         erx_prog_handler_core:step(run(Writable, [{holder, ok}, {windowed, Window}, started]),
                                    ?ASK(7, {file, lopen, <<"x">>, 0})),
-    Own = #{point => [<<"dev">>], provider => {grant, self(), <<"export">>}, root => [<<"dev">>], rights => rw},
+    Own = #{point => [<<"dev">>], provider => {grant, {self(), 1}, <<"export">>}, root => [<<"dev">>], rights => rw},
     [?_assertEqual({error, eacces}, New(DeviceDev#{rights := ro})),
      ?_assertEqual(?WINDOWED(?TABLE ++ [Own]), Table)].
 

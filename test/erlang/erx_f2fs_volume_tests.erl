@@ -2309,7 +2309,7 @@ set_attrs(Target, Changes, Volume) -> erx_f2fs_volume:call(Volume, {setattr, {Ta
 %% other than the domain's is eperm, and a mode's type bits change nothing.
 a_grant_sets_modes_times_and_sizes_test() ->
     {Volume, _Device} = start_on(fresh(), read_write),
-    {ok, Grant, _} = erx_fs:start_link(erx_f2fs, {Volume, <<"/">>, #{}}, rw),
+    Grant = started(erx_fs:start_link(erx_f2fs, {Volume, <<"/">>, #{}}, rw)),
     try
         {ok, _} = grant_call(Grant, {attach, 1, 16#ffffffff, <<"user">>, <<"data">>, 0}),
         {ok, _} = grant_call(Grant, {mkdir, 1, <<"ssh">>, 8#755, 0}),
@@ -2333,8 +2333,8 @@ a_grant_sets_modes_times_and_sizes_test() ->
         ok = grant_call(Grant, {setattr, 2, (wire_unset())#{valid := ?ERX_P9_SETATTR_VALID_MODE, mode := 8#170700}}),
         ?assertMatch({ok, #{mode := 8#40700}}, grant_call(Grant, {getattr, 2, 16#7ff}))
     after
-        unlink(Grant),
-        exit(Grant, kill),
+        unlink(pid(Grant)),
+        exit(pid(Grant), kill),
         true = stop(Volume)
     end.
 
@@ -2343,7 +2343,7 @@ a_grant_sets_modes_times_and_sizes_test() ->
 %% other owners and times outside its valid bits.
 a_chmod_through_a_grant_changes_only_the_mode_test() ->
     {Volume, _Device} = start_on(fresh(), read_write),
-    {ok, Grant, _} = erx_fs:start_link(erx_f2fs, {Volume, <<"/">>, #{}}, rw),
+    Grant = started(erx_fs:start_link(erx_f2fs, {Volume, <<"/">>, #{}}, rw)),
     try
         {ok, _} = grant_call(Grant, {attach, 1, 16#ffffffff, <<"user">>, <<"data">>, 0}),
         {ok, []} = grant_call(Grant, {walk, 1, 2, []}),
@@ -2359,8 +2359,8 @@ a_chmod_through_a_grant_changes_only_the_mode_test() ->
         ?assertEqual(8#100600, maps:get(mode, After)),
         ?assertEqual(maps:with(Kept, Before), maps:with(Kept, After))
     after
-        unlink(Grant),
-        exit(Grant, kill),
+        unlink(pid(Grant)),
+        exit(pid(Grant), kill),
         true = stop(Volume)
     end.
 
@@ -2382,7 +2382,7 @@ wire_unset() ->
 
 grant_call(Grant, Request) ->
     Alias = alias([reply]),
-    Grant ! {erx_9p, Alias, self(), Request},
+    to(Grant, {erx_9p, Alias, self(), Request}),
     receive
         {erx_9p, Alias, Reply} -> Reply
     after 5000 ->
@@ -3760,3 +3760,15 @@ core(Volume) -> maps:get(core, sys:get_state(Volume)).
 
 %% The free sections of a running volume's state.
 free_sections(Volume) -> length(erx_f2fs_core:free_sections(core(Volume))).
+
+%% Grants ----------------------------------------------------------------
+
+%% A grant as its owner's start answered it, {Owner, GrantNo}.
+started({ok, Owner, Handle}) ->
+    {Owner, erx_fs:handle_number(Handle)}.
+
+pid({Owner, _No}) -> Owner.
+
+%% A frame sent to a grant, as a client of the owner's own domain sends it.
+to({Owner, No}, Frame) ->
+    Owner ! {No, Frame}.

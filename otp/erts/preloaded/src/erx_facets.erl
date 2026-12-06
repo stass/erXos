@@ -283,8 +283,8 @@ has to follow the registry. Two more providers are resolved here
   there, as it is for a bind; a bind of a place
   below it, whose root starts with a name, is on that name's facet, or
   `ended` when the registry holds none;
-* `{own, Name, Interface, Pid, Tree}`, a tree the domain serves for itself
-  (erx_ns:mount_own/2), is on its grant `{grant, Pid, Tree}`, of the
+* `{own, Name, Interface, Grant, Tree}`, a tree the domain serves for itself
+  (erx_ns:mount_own/2), is on its grant `{grant, Grant, Tree}`, of the
   interface the entry keeps, which the mount took from the domain's
   declaration (erx_serves), so it needs no registry.
 

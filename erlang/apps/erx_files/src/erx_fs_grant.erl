@@ -67,7 +67,7 @@ check rejected, a clunk, an owner's end.
 
 -export([new/1, admit_root/2, next_held/1, root_refused/1, refused/2, refused/3, tree/1, rights/1, handle_frame/2, monitored/3, waiting/3,
          answered/3, down/3,
-         client_ended/1, drained/1, info/1, in_flight_max/0, fid_words/2,
+         client_ended/1, revoked/1, drained/1, info/1, in_flight_max/0, fid_words/2,
          page_entries/1]).
 
 -export_type([grant/0, effect/0, rights/0, client/0]).
@@ -328,8 +328,16 @@ The answers of a grant whose root is pending and was refused: `eio` to every req
 it holds, which its row then never runs.
 """.
 -spec root_refused(grant()) -> [effect()].
-root_refused(#grant{aliases = Live}) ->
-    [{reply, Alias, {error, eio}} || Alias <- maps:keys(Live)].
+root_refused(Grant) ->
+    failed_in_flight(Grant).
+
+%% eio to every request of the client's in flight: each live alias but a keeper's,
+%% which is the grant's own.
+failed_in_flight(#grant{aliases = Live}) ->
+    [{reply, Alias, {error, eio}} || Alias := #live{what = What} <- Live, not is_keeper(What)].
+
+is_keeper({keeper, _}) -> true;
+is_keeper(_) -> false.
 
 -doc """
 The answer to a frame of `Client`'s that names no grant of `Client`'s at its owner:
@@ -343,9 +351,10 @@ refused(Frame, Client) ->
 -doc """
 The answer `Posix` to a frame of `Client`'s that its owner takes no row for, to its
 alias as refused/2 answers one: `eacces` for a grant it names none of, `eagain` for a
-frame past the client's bound (erx_fs's overrun).
+frame past the client's bound (erx_fs's overrun), `eio` for a grant taken back that
+drains (revoked/1).
 """.
--spec refused(term(), client(), eacces | eagain) -> [effect()].
+-spec refused(term(), client(), eacces | eagain | eio) -> [effect()].
 refused(Frame, Client, Posix) ->
     case erx_9p_grammar:decode_request_frame(Frame) of
         {ok, Alias, _Owner, _Request} -> refusal(Alias, Client, Posix);
@@ -543,6 +552,18 @@ owner's end does; the shell takes no frame after this and ends once
 client_ended(#grant{fids = Fids} = Grant) ->
     lists:foldl(fun(Fid, Step) -> then(Step, fun(G) -> end_owned(Fid, G) end) end,
                 drain(Grant#grant{ended = true}), maps:keys(Fids)).
+
+-doc """
+The grant taken back while its client goes on (docs/design-file-requests.md,
+"Concurrency and failure"): every request of the client's in flight, held at a
+keeper, pending, waiting to end its fid or a flush, is answered `eio` at once,
+whatever its order, and the
+grant then drains as at its client's end (client_ended/1), so no later answer
+reaches the client and no request it held makes an open.
+""".
+-spec revoked(grant()) -> {[effect()], grant()}.
+revoked(#grant{ended = false} = Grant) ->
+    then({failed_in_flight(Grant), Grant}, fun client_ended/1).
 
 -doc "Whether every fid has ended and its clunk has run.".
 -spec drained(grant()) -> boolean().
@@ -1364,9 +1385,16 @@ on_open(Fid, #grant{fids = Fids} = Grant, Call) ->
 
 %% The one way to the tree's callbacks: Callback with Arguments and the
 %% grant's handle, or its own tree, which the callback's answer replaces
-%% (docs/design-files.md, "A handle, or a tree of the grant's own"). An own
-%% tree's answer that is no pair is a fault of the module and ends the grant.
-%% A tree without an optional callback answers Absent and changes nothing.
+%% (docs/design-files.md, "A handle, or a tree of the grant's own"). A
+%% callback that fails with an error or a throw, or an own tree's answer that
+%% is no pair, answers
+%% `failed`, which is none of any callback's shapes, so the one request it
+%% serves is answered eio as a malformed answer is, and an own tree stays as it
+%% was given: one owner serves every grant of its tree, and the module's fault
+%% ends no other request (docs/design-file-requests.md, "Trees"). An exit, as
+%% a call to a tree process that has gone makes, passes, and ends the owner,
+%% whose supervisor starts it again: its tree is gone for every grant. A tree
+%% without an optional callback answers Absent and changes nothing.
 tree(Callback, Arguments, Grant) ->
     tree(Callback, Arguments, none, Grant).
 
@@ -1375,12 +1403,16 @@ tree(Callback, Arguments, Absent, #grant{module = Module, fs = Fs} = Grant) ->
         false when Absent =/= none ->
             {Absent, Grant};
         _ ->
-            case Fs of
-                {ok, Handle} ->
-                    {apply(Module, Callback, Arguments ++ [Handle]), Grant};
-                {own, Tree} ->
-                    {Answer, Tree1} = apply(Module, Callback, Arguments ++ [Tree]),
-                    {Answer, Grant#grant{fs = {own, Tree1}}}
+            try
+                case Fs of
+                    {ok, Handle} ->
+                        {apply(Module, Callback, Arguments ++ [Handle]), Grant};
+                    {own, Tree} ->
+                        {Answer, Tree1} = apply(Module, Callback, Arguments ++ [Tree]),
+                        {Answer, Grant#grant{fs = {own, Tree1}}}
+                end
+            catch
+                Class:_ when Class =/= exit -> {failed, Grant}
             end
     end.
 

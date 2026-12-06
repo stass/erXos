@@ -25,8 +25,8 @@ core() ->
     core(#{}).
 
 core(Options) ->
-    A = spawn(fun() -> receive stop -> ok end end),
-    B = spawn(fun() -> receive stop -> ok end end),
+    A = {spawn(fun() -> receive stop -> ok end end), 1},
+    B = {spawn(fun() -> receive stop -> ok end end), 1},
     Trees = fun(<<"a">>) -> {ok, A, <<"a">>}; (<<"b">>) -> {ok, B, <<"b">>}; (_) -> error end,
     {erx_hostlink_9p:new(Options#{trees => Trees, alias => fun make_ref/0}), A, B}.
 
@@ -166,12 +166,13 @@ attach_names_only_listed_trees_test() ->
 %% answers the tree data, which its point's name does not select
 %% (docs/design-live.md, "A host client mounts an erXos tree").
 attach_relays_the_grants_own_tree_test() ->
-    Grant = spawn(fun() -> receive stop -> ok end end),
+    Owner = spawn(fun() -> receive stop -> ok end end),
+    Grant = {Owner, 1},
     Trees = fun(<<"packages">>) -> {ok, Grant, <<"data">>}; (_) -> error end,
     Bridge = erx_hostlink_9p:new(#{trees => Trees, alias => fun make_ref/0}),
     {_, Alias, Effects} = host(2, {attach, 1, ?NOFID, <<"u">>, <<"packages">>, 0}, 101, versioned(Bridge)),
     ?assertEqual([{Grant, Alias, {attach, 101, ?NOFID, <<"u">>, <<"data">>, 0}}], sent(Effects)),
-    Grant ! stop.
+    Owner ! stop.
 
 %% The grant a host's Aname reaches is the whole grant mounted at the top-level point
 %% of that name, among the listed names, whatever tree it answers: two grants of one
@@ -512,15 +513,17 @@ configured_trees(Value) ->
 
 %%% The bridge process over a real grant ---------------------------------
 
-%% A bridge of tree test, served by an erx_fs grant of erx_fs_test_tree.
+%% A bridge of tree test, served by an erx_fs grant of erx_fs_test_tree, and the grant's
+%% owner.
 bridge(Options) ->
-    {ok, Grant, _} = erx_fs:start_link(erx_fs_test_tree, [], rw),
-    unlink(Grant),
+    {ok, Owner, Handle} = erx_fs:start_link(erx_fs_test_tree, [], rw),
+    unlink(Owner),
+    Grant = {Owner, erx_fs:handle_number(Handle)},
     Counter = atomics:new(1, []),
     Draw = fun() -> atomics:add_get(Counter, 1, 1) end,
     Trees = fun(<<"test">>) -> {ok, Grant, <<"test">>}; (_) -> error end,
     {Bridge, Ref} = erx_hostlink_files:start(self(), Options#{trees => Trees, draw_fid => Draw}),
-    {Bridge, Ref, Grant}.
+    {Bridge, Ref, Owner}.
 
 %% Sends one request and waits for its answer.
 call(Bridge, Tag, Request) ->
@@ -534,7 +537,7 @@ call(Bridge, Tag, Request) ->
     end.
 
 a_host_reads_what_it_wrote_test() ->
-    {Bridge, _, Grant} = bridge(#{}),
+    {Bridge, _, Owner} = bridge(#{}),
     {ok, ?MSIZE, <<"9P2000.L">>} = call(Bridge, ?NOFID band 16#ffff, {version, ?MSIZE, <<"9P2000.L">>}),
     {ok, {16#80, _, _}} = call(Bridge, 1, {attach, 10, ?NOFID, <<"u">>, <<"test">>, 0}),
     {ok, [_, _]} = call(Bridge, 2, {walk, 10, 11, [<<"a">>, <<"f">>]}),
@@ -550,7 +553,7 @@ a_host_reads_what_it_wrote_test() ->
     ok = call(Bridge, 6, {clunk, 11}),
     ?assertEqual({error, ebadf}, call(Bridge, 7, {read, 11, 0, 10})),
     exit(Bridge, kill),
-    exit(Grant, kill).
+    exit(Owner, kill).
 
 read_all(Bridge, Fid, At, Acc) ->
     case call(Bridge, 5, {read, Fid, At, 65536}) of
@@ -559,7 +562,7 @@ read_all(Bridge, Fid, At, Acc) ->
     end.
 
 errors_and_limits_reach_the_host_test() ->
-    {Bridge, _, Grant} = bridge(#{pool => 2}),
+    {Bridge, _, Owner} = bridge(#{pool => 2}),
     {ok, _, _} = call(Bridge, 0, {version, ?MSIZE, <<"9P2000.L">>}),
     ?assertEqual({error, enoent}, call(Bridge, 1, {attach, 10, ?NOFID, <<"u">>, <<"data">>, 0})),
     {ok, _} = call(Bridge, 1, {attach, 10, ?NOFID, <<"u">>, <<"test">>, 0}),
@@ -570,7 +573,7 @@ errors_and_limits_reach_the_host_test() ->
     ?assertEqual({error, emfile}, call(Bridge, 4, {walk, 10, 12, []})),
     ?assertEqual(ok, call(Bridge, 5, {flush, 3})),
     exit(Bridge, kill),
-    exit(Grant, kill).
+    exit(Owner, kill).
 
 the_bridge_ends_with_its_link_test() ->
     Link = spawn(fun() -> receive stop -> ok end end),
@@ -582,8 +585,9 @@ the_bridge_ends_with_its_link_test() ->
     end.
 
 the_bridges_end_clunks_its_fids_test() ->
-    {ok, Grant, _} = erx_fs:start_link(erx_fs_test_tree, [{observer, self()}], rw),
-    unlink(Grant),
+    {ok, Owner, Handle} = erx_fs:start_link(erx_fs_test_tree, [{observer, self()}], rw),
+    unlink(Owner),
+    Grant = {Owner, erx_fs:handle_number(Handle)},
     Counter = atomics:new(1, []),
     {Bridge, Ref} = erx_hostlink_files:start(self(), #{trees => fun(_) -> {ok, Grant, <<"test">>} end,
                                                         draw_fid => fun() -> atomics:add_get(Counter, 1, 1) end}),
@@ -598,7 +602,7 @@ the_bridges_end_clunks_its_fids_test() ->
     receive {tree_call, clunk} -> ok
     after 5000 -> erlang:error(the_open_file_outlived_the_bridge)
     end,
-    exit(Grant, kill).
+    exit(Owner, kill).
 
 flush_tree_calls() ->
     receive {tree_call, _} -> flush_tree_calls()

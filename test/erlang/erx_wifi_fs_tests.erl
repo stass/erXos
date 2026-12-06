@@ -23,13 +23,13 @@ service() ->
     true = register(erx_wifi_station, Station),
     {ok, Fs} = erx_wifi_fs:start_link(),
     unlink(Fs),
-    {ok, Grant, _} = erx_fs:start_link(erx_wifi_fs_tree, Fs, rw),
-    unlink(Grant),
+    Grant = started(erx_fs:start_link(erx_wifi_fs_tree, Fs, rw)),
+    unlink(pid(Grant)),
     {ok, _} = call(Grant, {attach, 1, ?NOFID, <<"user">>, <<"wifi">>, 0}),
     #{fs => Fs, grant => Grant, station => Station}.
 
-stop(Service) ->
-    [kill(Pid) || Pid <- maps:values(Service), is_process_alive(Pid)],
+stop(#{grant := Grant} = Service) ->
+    [kill(Pid) || Pid <- maps:values(Service#{grant := pid(Grant)}), is_process_alive(Pid)],
     ok.
 
 kill(Pid) ->
@@ -73,7 +73,7 @@ call(Grant, Request) ->
 
 send(Grant, Request) ->
     Alias = alias([reply]),
-    Grant ! {erx_9p, Alias, self(), Request},
+    to(Grant, {erx_9p, Alias, self(), Request}),
     Alias.
 
 reply_within(Alias, Timeout) ->
@@ -203,7 +203,7 @@ a_flushed_scan_is_settled_by_the_stations_answer_test() ->
     ?assertEqual(ok, reply_within(Flush, 1000)),
     _ = write(Grant, 3, <<"scan">>),
     {scan, Late} = taken(1000),
-    kill(Grant),
+    kill(pid(Grant)),
     answer(Late, ok),
     %% The service has taken the late answer, which it ignores, before this call.
     ?assertEqual({error, einval}, gen_server:call(Fs, ping, 1000)),
@@ -224,3 +224,15 @@ the_stations_end_ends_the_file_service_test() ->
 the_top_starts_the_mint_alone_test() ->
     {ok, {_Flags, Children}} = erx_wifi_top:init([]),
     ?assertEqual([erx_wifi_tree_mint], [Id || #{id := Id} <- Children]).
+
+%% Grants ----------------------------------------------------------------
+
+%% A grant as its owner's start answered it, {Owner, GrantNo}.
+started({ok, Owner, Handle}) ->
+    {Owner, erx_fs:handle_number(Handle)}.
+
+pid({Owner, _No}) -> Owner.
+
+%% A frame sent to a grant, as a client of the owner's own domain sends it.
+to({Owner, No}, Frame) ->
+    Owner ! {No, Frame}.

@@ -117,7 +117,7 @@ made with, and makes no other effect itself.
 %% A request at its grant: the alias its reply comes to, the request as the
 %% grant received it and as the host sent it.
 -record(request, {alias :: reference(),
-                  grant :: pid(),
+                  grant :: erx_fs_grants:address(),
                   sent :: tuple(),
                   edge :: tuple()}).
 %% A flush in the chain of the request sent to `target`, at `seq` in the
@@ -125,7 +125,7 @@ made with, and makes no other effect itself.
 %% alias; or done, its grant's reply in or its grant ended, waiting only
 %% for its turn.
 -record(flush, {target :: reference(),
-                grant :: pid(),
+                grant :: erx_fs_grants:address(),
                 seq :: non_neg_integer(),
                 at = held :: held | {sent, reference()} | done}).
 -type slot() :: #request{} | #flush{}.
@@ -136,17 +136,17 @@ made with, and makes no other effect itself.
                  requests_max :: pos_integer(),
                  tags_max :: pos_integer(),
                  msize = none :: none | ?MSIZE_MIN..?MSIZE_MAX,
-                 fids = #{} :: #{non_neg_integer() => {pid(), non_neg_integer()}},
+                 fids = #{} :: #{non_neg_integer() => {erx_fs_grants:address(), non_neg_integer()}},
                  slots = #{} :: #{tag() => slot()},
                  %% The next flush's place in its chain: a clock, not a count.
                  seq = 0 :: non_neg_integer(),
-                 grants = #{} :: #{pid() => true},
+                 grants = #{} :: #{erx_fs_grants:address() => true},
                  counts = #{} :: #{atom() => pos_integer()}}).
 
 -opaque bridge() :: #bridge{}.
 %% The grant an attach's Aname names, among the names the host may reach, and the
 %% tree that grant answers, which the relayed attach names; error for any other name.
--type trees() :: fun((binary()) -> {ok, pid(), Tree :: binary()} | error).
+-type trees() :: fun((binary()) -> {ok, erx_fs_grants:address(), Tree :: binary()} | error).
 %% A message of the host with a fid drawn for it, which the request may use; a
 %% grant's reply to an alias; a grant's end.
 -type event() :: {host, binary(), non_neg_integer()}
@@ -154,8 +154,8 @@ made with, and makes no other effect itself.
                | {grant_down, erx_fs_grants:address()}.
 -type effect() :: {host, binary()}
                 | {grant, erx_fs_grants:address(), reference(), tuple()}
-                | {monitor, pid()}
-                | {clunk, pid(), non_neg_integer()}
+                | {monitor, erx_fs_grants:address()}
+                | {clunk, erx_fs_grants:address(), non_neg_integer()}
                 | {unalias, reference()}.
 
 -doc """
@@ -284,7 +284,7 @@ route({attach, Fid, Afid, Uname, Aname, NUname}, Drawn, #bridge{trees = Trees} =
     case {Afid, new_fid(Fid, B)} of
         {?ERX_P9_NOFID, ok} ->
             case Trees(Aname) of
-                {ok, Grant, Tree} when is_pid(Grant), is_binary(Tree) ->
+                {ok, {Owner, No} = Grant, Tree} when is_pid(Owner), is_integer(No), is_binary(Tree) ->
                     {ok, Grant, {attach, Drawn, ?ERX_P9_NOFID, Uname, Tree, NUname}};
                 _ ->
                     {error, enoent}

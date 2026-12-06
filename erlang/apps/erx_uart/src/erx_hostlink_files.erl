@@ -113,7 +113,7 @@ mounts a whole grant at the top-level point `Aname`, as an `erx_ns` entry
 which the relayed attach names: several grants may answer one tree, so the
 point, not the tree, selects the grant; `error` otherwise. Pure, for the tests.
 """.
--spec tree_grant(binary(), [binary()], erx_ns:table()) -> {ok, pid(), binary()} | error.
+-spec tree_grant(binary(), [binary()], erx_ns:table()) -> {ok, erx_fs_grants:address(), binary()} | error.
 tree_grant(Aname, Names, Table) ->
     Mounted = [{Pid, Tree} || #{point := [Point], provider := {grant, Pid, Tree}, root := []} <- Table,
                               Point =:= Aname],

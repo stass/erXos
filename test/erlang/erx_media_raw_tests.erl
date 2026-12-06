@@ -209,20 +209,20 @@ stop(#{ended := Pids}) ->
 flush_window() -> receive {window, _} -> flush_window() after 0 -> ok end.
 
 grant(Module, Tree) ->
-    {ok, Grant, _} = erx_fs:start_link(Module, Tree, rw),
-    unlink(Grant),
+    Grant = started(erx_fs:start_link(Module, Tree, rw)),
+    unlink(pid(Grant)),
     {ok, _} = call(Grant, {attach, 1, ?NOFID, <<"root">>, atom_to_binary(Tree), 0}),
     Grant.
 
 call(Grant, Request) ->
     Alias = alias([reply]),
-    Grant ! {erx_9p, Alias, self(), Request},
+    to(Grant, {erx_9p, Alias, self(), Request}),
     receive {erx_9p, Alias, Reply} -> Reply after ?BOUND -> erlang:error({no_reply, Request}) end.
 
 %% Sends Request and answers its alias, for a reply the test collects later.
 send(Grant, Request) ->
     Alias = alias([reply]),
-    Grant ! {erx_9p, Alias, self(), Request},
+    to(Grant, {erx_9p, Alias, self(), Request}),
     Alias.
 
 reply(Alias) ->
@@ -389,7 +389,7 @@ grant_end(#{window := Window}) ->
     Window ! hold,
     _Write = send(Raw, {write, 2, 0, <<7:4096>>}),
     ?assertEqual({held, 64}, next_window()),
-    exit(Raw, kill),
+    exit(pid(Raw), kill),
     timer:sleep(100),
     ?assertEqual(raw, volume(1)),
     Window ! release,
@@ -558,3 +558,15 @@ last_window() -> lists:last([none | windows()]).
 %% Once the window has told Request, skipping what it told before.
 until_window(Request) ->
     receive {window, Request} -> ok; {window, _Other} -> until_window(Request) after ?BOUND -> timeout end.
+
+%% Grants ----------------------------------------------------------------
+
+%% A grant as its owner's start answered it, {Owner, GrantNo}.
+started({ok, Owner, Handle}) ->
+    {Owner, erx_fs:handle_number(Handle)}.
+
+pid({Owner, _No}) -> Owner.
+
+%% A frame sent to a grant, as a client of the owner's own domain sends it.
+to({Owner, No}, Frame) ->
+    Owner ! {No, Frame}.

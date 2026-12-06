@@ -34,9 +34,15 @@ pid, a process of another domain included, can send it any term, and a
 `gen_server` would act on a `system` message (`sys:replace_state/2`,
 `sys:suspend/1`) or a call from it. Its own domain changes its rows with
 grant/3 and revoke/2. A row whose client has ended, or whose grant was taken
-back, drains: it takes no frame, clunks every fid by rule 5, answers nothing
-and goes once the last clunk has run. A tree that wants a process for each
-client starts one owner for each grant (start_link/3,4), which ends with it.
+back, drains: it serves no frame, clunks every fid by rule 5 and goes once the
+last clunk has run. A grant taken back answers its client's requests in flight,
+and every frame it sends while the row drains, `eio`; one whose client has ended
+has no one to answer. A callback that fails, `init` included, fails the one
+request or grant it serves, as an answer of none of its shapes does, and ends no
+other; one that exits, as a call to a tree process that has gone does, ends the
+owner, whose supervisor starts it again.
+A tree that wants a process for each client starts one owner for each grant
+(start_link/3,4), which ends with it.
 
 The owner runs every callback itself, one at a time, in the order the
 requests arrive, and none waits for an event: a read or a write that must
@@ -232,7 +238,7 @@ tree of files.
 -spec start_owner(module(), {ok, term()} | {pending, binary()}, map()) -> {ok, pid()}.
 start_owner(Module, Base, Options) ->
     proc_lib:start_link(?MODULE, init, [self(), {Module, Base, Options, none}], infinity,
-                        [{async_dist, false}, {max_heap_size, heap(reserve_words(Module, #{}))}]).
+                        spawn_options(Module)).
 
 -doc """
 Starts an owner of `Module`'s tree from `Args` with one grant, as start_link/4 does
@@ -254,7 +260,7 @@ start_owner/3's. A grant refused ends the owner and is the answer.
           {ok, pid(), grant_handle()} | {error, term()}.
 start_link(Module, Args, Rights, Options) ->
     proc_lib:start_link(?MODULE, init, [self(), {Module, {ok, Args}, Options, {Rights, Options}}], infinity,
-                        [{async_dist, false}, {max_heap_size, heap(reserve_words(Module, #{}))}]).
+                        spawn_options(Module)).
 
 -doc """
 Serves one grant of `Module`'s tree to the server's own domain, as start_link/3
@@ -316,8 +322,9 @@ grant(Owner, Rights, Options) ->
     call(Owner, {grant, Rights, Options}).
 
 -doc """
-Takes back the grant `GrantNo` of `Owner`: it drains as at its client's end, its row
-goes once its fids have ended, and its number reaches no row from then on.
+Takes back the grant `GrantNo` of `Owner`: its requests in flight are answered `eio`,
+it drains as at its client's end, its row goes once its fids have ended, and its
+number reaches no row from then on.
 """.
 -spec revoke(pid(), pos_integer()) -> ok.
 revoke(Owner, GrantNo) ->
@@ -375,6 +382,16 @@ largest_node(Module) ->
         false -> ?SMALL_NODE
     end.
 
+%% The owner's spawn options. It never suspends on a busy connection (transmit/2),
+%% and its mailbox is kept off its heap, so frames that come faster than it takes
+%% them wait outside the heap bound, which counts only what its rows hold
+%% (reserve_words/2), and a flood of them ends no owner and no other client's grant.
+%% What bounds the queue itself is each client domain's sender, which keeps at most
+%% file_records records in flight at a domain (docs/design-file-requests.md,
+%% "Admission"); until it does, a flood grows the owner's domain's memory (TODO.md).
+spawn_options(Module) ->
+    [{async_dist, false}, {message_queue_data, off_heap}, {max_heap_size, heap(reserve_words(Module, #{}))}].
+
 heap(Words) ->
     #{size => Words, kill => true, include_shared_binaries => true}.
 
@@ -399,11 +416,17 @@ init(Parent, {Module, Base, Options, First}) ->
             end
     end.
 
-%% A callback module's tree from its arguments: a handle to it, or the tree itself.
+%% A callback module's tree from its arguments, {ok, Fs}: Fs is init's answer, a handle
+%% to the tree or the tree itself. An init that fails or answers neither refuses the
+%% one grant it would start, as a refused root does, and ends no other grant of the
+%% owner; one that exits ends the owner, as a callback's exit does (erx_fs_grant).
 start_tree(Module, Args) ->
-    case Module:init(Args) of
-        {ok, _} = Handle -> Handle;
-        {own, _} = Own -> Own
+    try Module:init(Args) of
+        {ok, _} = Fs -> {ok, Fs};
+        {own, _} = Fs -> {ok, Fs};
+        _ -> {error, init}
+    catch
+        Class:_ when Class =/= exit -> {error, init}
     end.
 
 %% A new row: its grant made on the owner's tree, the owner exported to its client,
@@ -437,7 +460,8 @@ new_grant({pending, Tree}, _Subtree, Bounds, _Module) ->
 new_grant({ok, Args}, Subtree, Bounds, Module) ->
     maybe
         {ok, Rooted} ?= rooted(Module, Args, Subtree),
-        erx_fs_grant:new(Bounds#{fs => start_tree(Module, Rooted)})
+        {ok, Fs} ?= start_tree(Module, Rooted),
+        erx_fs_grant:new(Bounds#{fs => Fs})
     end.
 
 rooted(_Module, Args, none) -> {ok, Args};
@@ -446,14 +470,21 @@ rooted(Module, Args, {Subtree, Grantee}) -> subtree(Module, Args, Subtree, Grant
 -doc """
 The arguments of a grant for `Grantee` rooted at `Tree` within the tree `Args`
 name, from the tree's module, which roots none there unless it has subtree/3 and
-that answers it: `{ok, Args1}` or `{error, einval}`.
+that answers it: `{ok, Args1}` or `{error, einval}`, as a subtree/3 that fails is.
 """.
 -spec subtree(module(), term(), atom(), erx_fs_grants:grantee()) -> {ok, term()} | {error, einval}.
 subtree(Module, Args, Tree, Grantee) ->
     _ = code:ensure_loaded(Module),
     case erlang:function_exported(Module, subtree, 3) of
-        true -> Module:subtree(Args, Tree, Grantee);
-        false -> {error, einval}
+        true ->
+            try Module:subtree(Args, Tree, Grantee) of
+                {ok, _} = Rooted -> Rooted;
+                _ -> {error, einval}
+            catch
+                Class:_ when Class =/= exit -> {error, einval}
+            end;
+        false ->
+            {error, einval}
     end.
 
 %% The owner is exported to each client domain it has a row for, with send alone,
@@ -495,7 +526,8 @@ admit(No, Args, #owner{module = Module, rows = Rows} = Owner) ->
     #{No := #row{grant = Grant, subtree = Subtree, client = Client}} = Rows,
     Admitted = maybe
                    {ok, Rooted} ?= rooted(Module, Args, Subtree),
-                   erx_fs_grant:admit_root(start_tree(Module, Rooted), Grant)
+                   {ok, Fs} ?= start_tree(Module, Rooted),
+                   erx_fs_grant:admit_root(Fs, Grant)
                end,
     case Admitted of
         {ok, Grant1} ->
@@ -547,10 +579,10 @@ loop(Owner) ->
             ?MODULE:loop(Owner)
     end.
 
-%% A frame for grant No from Domain: its row's when the row is Domain's and serves,
-%% nothing for a row that drains, whose client has ended or whose grant was taken back,
-%% and eacces to any other, through the funnel's reading of its alias; eagain at once
-%% from a domain past its bound (overrun/3).
+%% A frame for grant No from Domain: its row's when the row is Domain's and serves, eio
+%% for a row that drains, whose grant was taken back from a client that goes on, and
+%% eacces to any other, through the funnel's reading of its alias; eagain at once from a
+%% domain past its bound (overrun/3).
 frame(Domain, No, Message, Frame, Owner) ->
     case stopped(Domain, Owner) of
         true -> overrun(Domain, Frame, Owner);
@@ -562,27 +594,35 @@ served(Domain, No, Message, Frame, #owner{rows = Rows} = Owner) ->
         #{No := #row{client = Domain, state = serving, grant = Grant}} ->
             perform(No, erx_fs_grant:handle_frame(Message, Grant), Owner);
         #{No := #row{client = Domain, state = draining}} ->
-            Owner;
+            send_all(erx_fs_grant:refused(Frame, Domain, eio), Domain, Owner);
         #{} ->
             send_all(erx_fs_grant:refused(Frame, Domain), Domain, Owner)
     end.
 
 control({grant, Rights, Options}, Owner) when is_map(Options) ->
     add(Rights, Options, Owner);
-control({revoke, No}, #owner{rows = Rows} = Owner) when is_map_key(No, Rows) ->
-    {ok, ended([No], Owner)};
+control({revoke, No}, #owner{rows = Rows} = Owner)
+  when is_map_key(No, Rows), (map_get(No, Rows))#row.state =:= serving ->
+    {ok, ended([No], fun erx_fs_grant:revoked/1, Owner)};
 control({revoke, _No}, Owner) ->
     {ok, Owner};
 control(info, #owner{rows = Rows, refused = Refused, overrun = Overrun, lost = Lost} = Owner) ->
     {#{rows => map_size(Rows), refused => #{Domain => queue:len(Queue) || Domain := {_Node, Queue} <- Refused},
        overrun => Overrun, lost => Lost}, Owner}.
 
-%% A DOWN: a watch's, which ends every row whose client it watches, or of a monitor a
-%% row made, of a fid's owner or of a keeper, which goes to that row.
-down(Ref, _Ends, #owner{watched = Watched, watches = Watches, rows = Rows} = Owner) when is_map_key(Ref, Watched) ->
+%% A DOWN: a watch's, which ends every row whose client it watches, and the replies
+%% refused to each client domain left with no row that serves, which no one will take;
+%% or of a monitor a row made, of a fid's owner or of a keeper, which goes to that row.
+down(Ref, _Ends, #owner{watched = Watched, watches = Watches, rows = Rows, refused = Refused} = Owner)
+  when is_map_key(Ref, Watched) ->
     #{Ref := Ends} = Watched,
-    Nos = [No || No := #row{ends = E, state = serving} <- Rows, E =:= Ends],
-    ended(Nos, Owner#owner{watched = maps:remove(Ref, Watched), watches = maps:remove(Ends, Watches)});
+    Ended = [No || No := #row{ends = E, state = serving} <- Rows, E =:= Ends],
+    Serving = [Client || #row{client = Client, ends = E, state = serving} <- maps:values(Rows), E =/= Ends],
+    Gone = [Client || #row{client = Client, ends = E} <- maps:values(Rows), E =:= Ends,
+                      not lists:member(Client, Serving)],
+    ended(Ended, fun erx_fs_grant:client_ended/1,
+          Owner#owner{watched = maps:remove(Ref, Watched), watches = maps:remove(Ends, Watches),
+                      refused = maps:without(Gone, Refused)});
 down(Ref, Pid, #owner{refs = Refs} = Owner) when is_map_key(Ref, Refs), is_pid(Pid) ->
     No = map_get(Ref, Refs),
     perform(No, erx_fs_grant:down(Ref, Pid, grant_of(No, Owner)), Owner#owner{refs = maps:remove(Ref, Refs)});
@@ -599,13 +639,14 @@ answered(_Ref, _Result, Owner) ->
 grant_of(No, #owner{rows = Rows}) ->
     (map_get(No, Rows))#row.grant.
 
-%% Rows whose client has ended or whose grant was taken back drain (docs/design-files.md,
-%% "What waiting holds"): each takes no frame, clunks every fid by rule 5, answers
-%% nothing, and goes once the last clunk has run.
-ended(Nos, Owner) ->
+%% Rows whose client has ended (erx_fs_grant:client_ended/1) or whose grant was taken
+%% back (erx_fs_grant:revoked/1, which first answers the client's requests in flight eio)
+%% drain (docs/design-files.md, "What waiting holds"): each takes no frame, clunks every
+%% fid by rule 5, answers nothing more, and goes once the last clunk has run.
+ended(Nos, Drain, Owner) ->
     lists:foldl(fun(No, #owner{rows = Rows} = O) ->
                         #{No := Row} = Rows,
-                        perform(No, erx_fs_grant:client_ended(Row#row.grant),
+                        perform(No, Drain(Row#row.grant),
                                 O#owner{rows = Rows#{No := Row#row{state = draining}}})
                 end, Owner, Nos).
 
@@ -857,10 +898,10 @@ size_settable(#{}, _Kind, _Mode, _Via, _MaxSize) ->
     ok.
 
 -doc """
-What proc_lib's crash report shows of a grant that crashes: its reason's name alone. The
-grant holds its client's frames, a Bluetooth line's writes among them, in its state, its
+What proc_lib's crash report shows of an owner that crashes: its reason's name alone. The
+owner holds its clients' frames, a Bluetooth line's writes among them, in its state, its
 mailbox and its frames' arguments, and exporting this is what makes the report hide all
-three (erx_report:status/2). The grant takes no `sys` message, so no status is asked of it
+three (erx_report:status/2). The owner takes no `sys` message, so no status is asked of it
 otherwise.
 """.
 -spec format_status(#{atom() => term()}) -> #{atom() => term()}.

@@ -51,8 +51,8 @@ store_loop(State) ->
 
 %% A grant of the tree of the service Fs, with fid 1 at the root.
 grant(Fs) ->
-    {ok, Grant, _} = erx_fs:start_link(erx_bt_fs_tree, Fs, rw),
-    unlink(Grant),
+    Grant = started(erx_fs:start_link(erx_bt_fs_tree, Fs, rw)),
+    unlink(pid(Grant)),
     {ok, _} = call(Grant, {attach, 1, ?NOFID, <<"user">>, <<"bt">>, 0}),
     #{fs => Fs, grant => Grant}.
 
@@ -60,6 +60,19 @@ stop(Service) ->
     [kill(maps:get(Key, Service)) || Key <- [grant, fs, store], is_map_key(Key, Service)],
     ok.
 
+%% A grant as its owner's start answered it, {Owner, GrantNo}.
+started({ok, Owner, Handle}) ->
+    {Owner, erx_fs:handle_number(Handle)}.
+
+pid({Owner, _No}) -> Owner.
+
+%% A frame sent to a grant, as a client of the owner's own domain sends it.
+to({Owner, No}, Frame) ->
+    Owner ! {No, Frame}.
+
+%% A grant ends with its owner, a process of its own here.
+kill({Owner, _No}) ->
+    kill(Owner);
 kill(Pid) ->
     Monitor = monitor(process, Pid),
     exit(Pid, kill),
@@ -84,7 +97,7 @@ call(Grant, Request) ->
 
 send(Grant, Request) ->
     Alias = alias([reply]),
-    Grant ! {erx_9p, Alias, self(), Request},
+    to(Grant, {erx_9p, Alias, self(), Request}),
     Alias.
 
 reply_within(Alias, Timeout) ->
@@ -265,7 +278,7 @@ the_window_starts_with_the_store_and_ends_with_it_test() ->
                       exit(whereis(erx_bt_store), kill),
                       receive {'DOWN', Monitor, _, _, _} -> ok after 1000 -> erlang:error(window_not_ended) end,
                       receive {'DOWN', Stack, _, _, _} -> ok after 1000 -> erlang:error(stack_not_ended) end,
-                      exit(maps:get(grant, Unread), kill)
+                      exit(pid(maps:get(grant, Unread)), kill)
               end).
 
 %% The window's end ends the stack, and so the domain, rather than restart it
@@ -293,7 +306,7 @@ forget_all_ends_the_refusal_of_a_store_unknown_since_its_start_test() ->
                       ok = file:make_dir(Volume),
                       ?assertEqual(ok, ctl(Grant, 3, <<"forget all\n">>)),
                       ?assertMatch({ok, _, _}, open(Grant, 5)),
-                      exit(Grant, kill)
+                      exit(pid(Grant), kill)
               end).
 
 %% The store, not the grant, tells the window of a confirmed forget
@@ -351,9 +364,9 @@ both_mints_start_before_the_top_returns_and_the_window_ends_it_test() ->
                             Mint ! {erx_origin, ?ERX_SYSTEM_DOMAIN_ID,
                                     {erx_facet_mint, 9, bluetooth, ?ERX_SYSTEM_DOMAIN_ID, <<"system">>, #{}}},
                             {ok, Grant, <<"bt">>} = minted(9, 1000),
-                            GrantDown = monitor(process, Grant),
+                            GrantDown = monitor(process, pid(Grant)),
                             _ = erlang:trace_pattern({erlang, send, 2}, true, []),
-                            1 = erlang:trace(Grant, true, [call]),
+                            1 = erlang:trace(pid(Grant), true, [call]),
                             Attach = system_send(Grant, {attach, 1, ?NOFID, <<"user">>, <<"bt">>, 0}),
                             ?assertEqual(none, system_answer(Grant, Attach, 200)),
                             {ok, _} = supervisor:start_child(Top, #{id => erx_bt_sup, type => supervisor,
@@ -374,18 +387,18 @@ both_mints_start_before_the_top_returns_and_the_window_ends_it_test() ->
 
 %% Sends Request to Grant in the system domain's envelope, with the system domain's names,
 %% and answers its alias.
-system_send(Grant, Request) ->
+system_send({Owner, No}, Request) ->
     System = ?ERX_SYSTEM_DOMAIN_ID,
     Alias = binary_to_term(<<131, 90, 3:16, 119, 9, "d@erxos11", System:32, 1:32, 2:32, 3:32>>),
-    Owner = binary_to_term(<<131, 88, 119, 9, "d@erxos11", 1:32, 0:32, System:32>>),
-    Grant ! {erx_origin, System, {erx_9p, Alias, Owner, Request}},
+    FidOwner = binary_to_term(<<131, 88, 119, 9, "d@erxos11", 1:32, 0:32, System:32>>),
+    Owner ! {erx_origin, System, {No, {erx_9p, Alias, FidOwner, Request}}},
     Alias.
 
 %% Grant's answer to Alias, which the test reads from a trace of the grant's calls of
 %% erlang:send/2, as stock cannot reach another domain's alias, within Wait ms, or none.
-system_answer(Grant, Alias, Wait) ->
+system_answer({Owner, _No}, Alias, Wait) ->
     receive
-        {trace, Grant, call, {erlang, send, [Alias, {erx_9p, Alias, Reply}]}} -> Reply
+        {trace, Owner, call, {erlang, send, [Alias, {erx_9p, Alias, Reply}]}} -> Reply
     after Wait ->
         none
     end.
@@ -429,7 +442,7 @@ ctl_forgets_a_bond_by_its_id_and_refuses_the_rest_test() ->
                       ?assertMatch({ok, _, _}, call(Grant, {lcreate, 4, <<"ctl">>,
                                                             ?ERX_P9_O_WRONLY bor ?ERX_P9_O_TRUNC, 8#200, 0})),
                       ?assertMatch({ok, _, _}, call(Grant, {write, 4, 0, <<"forget all">>})),
-                      exit(Grant, kill)
+                      exit(pid(Grant), kill)
               end).
 
 %% bonds lists every kept bond, one record a line in the order of their ids, the same
@@ -453,7 +466,7 @@ bonds_lists_every_kept_bond_test() ->
                                                  binary:encode_hex(binary:copy(Key, 2), lowercase)]],
                       [?assertEqual({error, eacces}, whole(Grant, 3, <<"bonds">>, Flags))
                        || Flags <- [?ERX_P9_O_WRONLY, ?ERX_P9_O_RDWR]],
-                      exit(Grant, kill)
+                      exit(pid(Grant), kill)
               end).
 
 %% bonds answers eio while the store is unknown since its start, rather than an empty
@@ -466,7 +479,7 @@ bonds_answers_eio_while_the_store_is_unknown_since_its_start_test() ->
                       ok = file:make_dir(Volume),
                       ?assertEqual(ok, ctl(Grant, 3, <<"forget all">>)),
                       ?assertEqual({ok, <<>>}, whole(Grant, 2, <<"bonds">>, 0)),
-                      exit(Grant, kill)
+                      exit(pid(Grant), kill)
               end).
 
 %% An open of pair for reading alone, or writing alone, is eacces and opens no window, so
@@ -529,9 +542,9 @@ a_link_killed_after_keeping_leaves_the_store_to_decide_test() ->
 the_openers_end_closes_the_window_test() ->
     #{fs := Fs, grant := Grant} = S = service(read),
     window(Grant, 2, <<"display">>),
-    exit(Grant, kill),
-    {ok, Other, _} = erx_fs:start_link(erx_bt_fs_tree, Fs, rw),
-    unlink(Other),
+    exit(pid(Grant), kill),
+    Other = started(erx_fs:start_link(erx_bt_fs_tree, Fs, rw)),
+    unlink(pid(Other)),
     {ok, _} = call(Other, {attach, 1, ?NOFID, <<"user">>, <<"bt">>, 0}),
     ?assertMatch({ok, _, _}, open(Other, 2)),
     stop(S#{grant := Other}).

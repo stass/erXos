@@ -16,19 +16,23 @@
 -define(THIRD, 9).
 -define(CLUNK, {clunk, 1}).
 
+%% Where the server Server stands as a client holds a grant, {Owner, GrantNo}: the
+%% server plays the grant's owner, and a request reaches it as {GrantNo, Frame}.
+at(Server) -> {Server, 1}.
+
 %% A server that takes each of Count requests, sends the messages Answer(Alias, Index)
 %% makes, the Index'th request's, to its alias, and ends once it has answered them all,
 %% so a request no message answered meets the server's end.
 server(Count, Answer) ->
     spawn(fun() ->
-                  Aliases = [receive {erx_9p, Alias, _Owner, _Request} -> Alias end || _ <- lists:seq(1, Count)],
+                  Aliases = [receive {_No, {erx_9p, Alias, _Owner, _Request}} -> Alias end || _ <- lists:seq(1, Count)],
                   [[Alias ! Message || Message <- Answer(Alias, Index)]
                    || {Index, Alias} <- lists:zip(lists:seq(1, Count), Aliases)]
           end).
 
 %% The client's answer to one clunk that the server answers with Messages(Alias).
 clunk(Messages) ->
-    [Answer] = erx_file_remote:sent(server(1, fun(Alias, 1) -> Messages(Alias) end), [?CLUNK]),
+    [Answer] = erx_file_remote:sent(at(server(1, fun(Alias, 1) -> Messages(Alias) end)), [?CLUNK]),
     Answer.
 
 bare_reply_of_a_server_of_this_domain_is_taken_test() ->
@@ -79,7 +83,7 @@ pipelined_replies_meet_their_requests_test() ->
                           (Alias, 2) -> [{erx_9p, Alias, ok}];
                           (_Alias, 3) -> []
                        end),
-    ?assertEqual([{error, enoent}, ok, {error, eio}], erx_file_remote:sent(Server, [?CLUNK, ?CLUNK, ?CLUNK])).
+    ?assertEqual([{error, enoent}, ok, {error, eio}], erx_file_remote:sent(at(Server), [?CLUNK, ?CLUNK, ?CLUNK])).
 
 %% The exchange's two halves, for a keeper that holds a read while it serves others
 %% (docs/design-display.md, "Erlang clients"): send/2 answers a request's id at once, and
@@ -98,7 +102,7 @@ next() ->
 
 sent_read(Answer) ->
     ok = empty(),
-    {ok, Id} = erx_file_remote:send({server(1, Answer), <<"t">>, rw}, ?READ),
+    {ok, Id} = erx_file_remote:send({at(server(1, Answer)), <<"t">>, rw}, ?READ),
     Id.
 
 sent_read_answers_eio_at_its_grants_end_test() ->
@@ -127,8 +131,8 @@ sent_read_takes_only_its_own_reply_test() ->
 %% through rights other than rw, and a walk naming ".", ".." or an empty name.
 send_refuses_as_the_exchange_does_test() ->
     Server = server(1, fun(_Alias, 1) -> [] end),
-    ?assertEqual({error, erofs}, erx_file_remote:send({Server, <<"t">>, ro}, {write, 1, 0, <<"k">>})),
-    [?assertEqual({error, einval}, erx_file_remote:send({Server, <<"t">>, rw}, {walk, 1, 2, Names}))
+    ?assertEqual({error, erofs}, erx_file_remote:send({at(Server), <<"t">>, ro}, {write, 1, 0, <<"k">>})),
+    [?assertEqual({error, einval}, erx_file_remote:send({at(Server), <<"t">>, rw}, {walk, 1, 2, Names}))
      || Names <- [[<<"..">>], [<<".">>], [<<>>], [<<"d">>, <<"..">>]]],
     ?assertEqual(true, is_process_alive(Server)),
     exit(Server, kill).
@@ -137,12 +141,12 @@ send_refuses_as_the_exchange_does_test() ->
 %% the read's with the record the server had already taken for it.
 flush_names_the_sent_read_test() ->
     Server = spawn(fun() ->
-                           {Read, Flush} = receive {erx_9p, A, _, ?READ} -> receive {erx_9p, F, _, {flush, A}} -> {A, F} end end,
+                           {Read, Flush} = receive {_, {erx_9p, A, _, ?READ}} -> receive {_, {erx_9p, F, _, {flush, A}}} -> {A, F} end end,
                            Read ! {erx_9p, Read, {ok, <<"k">>}},
                            Flush ! {erx_9p, Flush, ok},
                            receive stop -> ok end
                    end),
-    Grant = {Server, <<"t">>, rw},
+    Grant = {at(Server), <<"t">>, rw},
     ok = empty(),
     {ok, Id} = erx_file_remote:send(Grant, ?READ),
     {ok, FlushId} = erx_file_remote:send_flush(Grant, Id),
@@ -167,7 +171,7 @@ tree_server() ->
 
 tree_loop(Fids) ->
     receive
-        {erx_9p, Alias, _Owner, Request} ->
+        {_No, {erx_9p, Alias, _Owner, Request}} ->
             {Reply, Next} = tree_reply(Request, Fids),
             Alias ! {erx_9p, Alias, Reply},
             tree_loop(Next)
@@ -194,7 +198,7 @@ walked([<<"f">> | _]) -> [?QFILE];
 walked([<<"l">> | _]) -> [?QLINK].
 
 open(Where, Flags, Mode) ->
-    erx_file_remote:open_flags({tree_server(), <<"t">>, rw}, Where, Flags, Mode).
+    erx_file_remote:open_flags({at(tree_server()), <<"t">>, rw}, Where, Flags, Mode).
 
 %% O_NOFOLLOW: a link at the last name answers emlink, for an lopen and an lcreate, an
 %% exclusive one eexist first; without it the link goes back to the resolver to follow,
@@ -241,7 +245,7 @@ frame_server(Test) ->
 
 frame_loop(Test) ->
     receive
-        {erx_9p, Alias, _Owner, _Request} = Message ->
+        {_No, {erx_9p, Alias, _Owner, _Request}} = Message ->
             case erlang:external_size(Message) > ?ERX_FILES_MAX_FRAME_MIN of
                 true -> Test ! {dropped, self()};
                 false ->
@@ -251,11 +255,12 @@ frame_loop(Test) ->
             frame_loop(Test)
     end.
 
-%% A write whose message to a grant is Bytes long when this process sends it, as the
-%% client does in it: an alias made here encodes at the size of the client's.
+%% A write whose message to a grant, {GrantNo, Frame} as its owner receives it, is Bytes
+%% long when this process sends it, as the client does in it: an alias made here encodes
+%% at the size of the client's.
 write_of(Bytes) ->
     Alias = erlang:alias(),
-    Empty = erlang:external_size({erx_9p, Alias, self(), {write, 1, 0, <<>>}}),
+    Empty = erlang:external_size({1, {erx_9p, Alias, self(), {write, 1, 0, <<>>}}}),
     erlang:unalias(Alias),
     {write, 1, 0, binary:copy(<<0>>, Bytes - Empty)}.
 
@@ -264,7 +269,7 @@ write_past_the_frame_bound_is_refused_before_it_is_sent_test_() ->
      fun() ->
              ok = empty(),
              Server = frame_server(self()),
-             Grant = {Server, <<"t">>, rw},
+             Grant = {at(Server), <<"t">>, rw},
              Over = write_of(?ERX_FILES_MAX_FRAME_MIN + 1),
              ?assertEqual([{error, einval}], erx_file_remote:exchange(Grant, [Over])),
              ?assertEqual([{error, einval}, {error, einval}],
@@ -296,7 +301,7 @@ batch_server(Data, Size, Fault) ->
 
 batch_loop(Test, File, Fids, Held) ->
     receive
-        {erx_9p, _, _, _} = Message -> batch_loop(Test, File, Fids, [Message | Held])
+        {_No, {erx_9p, _, _, _} = Message} -> batch_loop(Test, File, Fids, [Message | Held])
     after 250 ->
             Batch = lists:zip(lists:seq(1, length(Held)), lists:reverse(Held)),
             Next = lists:foldl(fun({Position, {erx_9p, Alias, _, Request}}, Acc) ->
@@ -342,7 +347,7 @@ pattern(Bytes) ->
     << <<(At rem 251)>> || At <- lists:seq(0, Bytes - 1) >>.
 
 opened(Server) ->
-    {ok, Fd} = erx_file_remote:open_flags({Server, <<"t">>, rw}, {target, [<<"f">>]}, 0, none),
+    {ok, Fd} = erx_file_remote:open_flags({at(Server), <<"t">>, rw}, {target, [<<"f">>]}, 0, none),
     _ = batches(Server),
     Fd.
 
@@ -391,7 +396,7 @@ read_file_of_a_mib_reads_in_four_waits_test_() ->
      fun() ->
              Data = pattern(?MIB),
              Server = batch_server(Data, ?MIB),
-             ?assertEqual({ok, Data}, erx_file_remote:read_file({Server, <<"t">>, rw}, {target, [<<"f">>]})),
+             ?assertEqual({ok, Data}, erx_file_remote:read_file({at(Server), <<"t">>, rw}, {target, [<<"f">>]})),
              ?assertEqual([[walk, lopen], [getattr], units(0, 3), units(4, 7), units(8, 11), units(12, 15), [clunk]],
                           batches(Server))
      end}.
@@ -457,12 +462,12 @@ listing_server(Names) ->
 
 listing_loop(Test, Entries, Fids) ->
     receive
-        {erx_9p, Alias, _Owner, {readdir, _, Offset, Count}} ->
+        {_No, {erx_9p, Alias, _Owner, {readdir, _, Offset, Count}}} ->
             Test ! {readdir, self(), Count},
             Past = [{?QFILE, I, ?ERX_P9_DT_REG, Name} || {I, Name} <- Entries, I > Offset],
             Alias ! {erx_9p, Alias, {ok, fitting(Past, Count)}},
             listing_loop(Test, Entries, Fids);
-        {erx_9p, Alias, _Owner, Request} ->
+        {_No, {erx_9p, Alias, _Owner, Request}} ->
             {Reply, Next} = tree_reply(Request, Fids),
             Alias ! {erx_9p, Alias, Reply},
             listing_loop(Test, Entries, Next)
@@ -484,7 +489,7 @@ listing_takes_a_page_per_64_kib_test() ->
     [begin
          Names = [iolist_to_binary(io_lib:format("n~7..0b", [I])) || I <- lists:seq(1, N)],
          Server = listing_server(Names),
-         ?assertEqual({ok, Names}, erx_file_remote:list_dir({Server, <<"t">>, rw}, {target, [<<"d">>]})),
+         ?assertEqual({ok, Names}, erx_file_remote:list_dir({at(Server), <<"t">>, rw}, {target, [<<"d">>]})),
          ?assertEqual(lists:duplicate(Pages, ?ERX_P9_IO_MAX), readdir_counts(Server)),
          exit(Server, kill)
      end || {N, Pages} <- [{0, 1}, {2048, 2}, {2049, 3}, {6000, 4}]].
@@ -494,7 +499,7 @@ one_request_server(Reply) ->
     Test = self(),
     spawn(fun() ->
                   receive
-                      {erx_9p, Alias, _Owner, Request} ->
+                      {_No, {erx_9p, Alias, _Owner, Request}} ->
                           Test ! {took, Request},
                           Alias ! {erx_9p, Alias, Reply}
                   end
@@ -510,7 +515,7 @@ taken() ->
 stat_is_one_request_by_names_test() ->
     {ok, Attr} = file_attr(),
     Stat = fun(Reply, Names) ->
-                   Answer = erx_file_remote:read_file_info({one_request_server(Reply), <<"t">>, rw},
+                   Answer = erx_file_remote:read_file_info({at(one_request_server(Reply)), <<"t">>, rw},
                                                            {target, Names}, true),
                    {Answer, taken()}
            end,
@@ -527,14 +532,14 @@ stat_is_one_request_by_names_test() ->
     Test = self(),
     Server = spawn(fun() -> deep_loop(Test, Attr) end),
     ?assertMatch({file_info, 0, regular, _, _, _, _, _, _, _, _, _, _, _},
-                 erx_file_remote:read_file_info({Server, <<"t">>, rw}, {target, Deep}, true)),
+                 erx_file_remote:read_file_info({at(Server), <<"t">>, rw}, {target, Deep}, true)),
     exit(Server, kill),
     ?assertMatch([{walk, ?ERX_P9_NOFID, Fid, [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _]},
                   {getattr, {Fid, [<<"d">>]}, _}, {clunk, Fid}], taken()).
 
 deep_loop(Test, Attr) ->
     receive
-        {erx_9p, Alias, _Owner, Request} ->
+        {_No, {erx_9p, Alias, _Owner, Request}} ->
             Test ! {took, Request},
             Alias ! {erx_9p, Alias, deep_reply(Request, Attr)},
             deep_loop(Test, Attr)
@@ -553,7 +558,7 @@ read_only_rename_stats_each_path_test() ->
     Rename = fun(Replies) ->
                      Test = self(),
                      Server = spawn(fun() -> answer_each(Test, Replies) end),
-                     Answer = erx_file_remote:rename({Server, <<"t">>, ro}, {parent, [<<"a">>], <<"x">>},
+                     Answer = erx_file_remote:rename({at(Server), <<"t">>, ro}, {parent, [<<"a">>], <<"x">>},
                                                      {parent, [<<"b">>], <<"y">>}),
                      exit(Server, kill),
                      {Answer, taken()}
@@ -567,7 +572,7 @@ read_only_rename_stats_each_path_test() ->
 answer_each(Test, Replies) ->
     lists:foreach(fun(Reply) ->
                           receive
-                              {erx_9p, Alias, _Owner, Request} ->
+                              {_No, {erx_9p, Alias, _Owner, Request}} ->
                                   Test ! {took, Request},
                                   Alias ! {erx_9p, Alias, Reply}
                           end

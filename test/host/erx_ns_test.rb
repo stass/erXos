@@ -58,8 +58,8 @@ class ErxNsTest < Minitest::Test
   ClientFault = Data.define(:name, :from, :to, :caught_by)
   CLIENT_FAULTS = [
     ClientFault.new(name: 'an attach sent with every exchange',
-                    from: "        none -> sent(Pid, Requests);\n",
-                    to: "        none -> tl(sent(Pid, [{attach, 0, ?ERX_P9_NOFID, <<>>, <<\"data\">>, 0} | Requests]));\n",
+                    from: "        none -> sent(At, Requests);\n",
+                    to: "        none -> tl(sent(At, [{attach, 0, ?ERX_P9_NOFID, <<>>, <<\"data\">>, 0} | Requests]));\n",
                     caught_by: 'a_file_call_walks_from_nofid_and_never_attaches_test'),
     ClientFault.new(name: "the grammar's full decode back in the client's refusals",
                     from: 'case {dot_walk(Request), ',

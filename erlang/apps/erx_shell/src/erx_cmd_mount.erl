@@ -189,8 +189,8 @@ escape(Text) -> erx_text:escape_field(Text).
 
 source(release, Root) -> named_source(<<"release">>, Root);
 source({erofs, _Fs}, Root) -> named_source(<<"erofs">>, Root);
-source({grant, Pid, Tree}, Root) ->
-    iolist_to_binary([pid_to_list(Pid), $:, path([Tree | Root])]);
+source({grant, {Owner, _No}, Tree}, Root) ->
+    iolist_to_binary([pid_to_list(Owner), $:, path([Tree | Root])]);
 source(ended, Root) -> named_source(<<"ended">>, Root).
 
 named_source(Name, []) -> Name;

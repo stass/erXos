@@ -825,22 +825,22 @@ a_grant_without_its_root_is_not_started(Module, Volume, Stop) ->
 a_large_directory_lists_and_empties_through_a_grant(Module, Volume, _Stop) ->
     {ok, Options} = erx_fs_grants:grant_options(#{max_request => ?ERX_FILES_MAX_FRAME_MIN,
                                                   in_flight => 16, max_heap_size => ?DATA_HEAP_WORDS}),
-    {ok, Grant, _} = erx_fs:start_link(Module, erx_storage_data:args(Module, Volume, data), rw, Options),
-    unlink(Grant),
-    Monitor = monitor(process, Grant),
+    Grant = started(erx_fs:start_link(Module, erx_storage_data:args(Module, Volume, data), rw, Options)),
+    unlink(pid(Grant)),
+    Monitor = monitor(process, pid(Grant)),
     try
         {ok, _} = p9(Grant, {attach, 1, ?ERX_P9_NOFID, <<"user">>, <<"data">>, 0}),
         Short = [integer_to_binary(Index) || Index <- lists:seq(1, ?LARGE_ENTRIES)],
         Long = [iolist_to_binary(io_lib:format("~255..0w", [Index])) || Index <- lists:seq(1, 400)],
         ok = filled_listed_emptied(Grant, <<"short">>, Short),
         ok = filled_listed_emptied(Grant, <<"long">>, Long),
-        true = erlang:garbage_collect(Grant),
+        true = erlang:garbage_collect(pid(Grant)),
         receive
             {'DOWN', Monitor, _, _, Reason} -> erlang:error({grant_ended, Reason})
         after 0 -> ok
         end
     after
-        exit(Grant, kill)
+        exit(pid(Grant), kill)
     end.
 
 %%% The supervisor's start (docs/design-startup.md, "Starts and devices")
@@ -922,10 +922,10 @@ filled_listed_emptied(Grant, Name, Names) ->
 %% One 9P request to Grant and its reply, as erx_file_remote sends it: to a fresh alias.
 p9(Grant, Request) ->
     Alias = alias([reply]),
-    Grant ! {erx_9p, Alias, self(), Request},
+    to(Grant, {erx_9p, Alias, self(), Request}),
     receive
         {erx_9p, Alias, Reply} -> Reply;
-        {'DOWN', _, process, Grant, Reason} -> erlang:error({grant_ended, Reason, Request})
+        {'DOWN', _, process, _, Reason} -> erlang:error({grant_ended, Reason, Request})
     after 10000 ->
         erlang:error({no_reply, Request})
     end.
@@ -985,3 +985,15 @@ escapes(Module, Root, Name, Fs) ->
      Module:unlink(Root, <<".">>, directory, Fs),
      Module:rename(Root, <<"..">>, Root, <<"moved">>, Fs),
      Module:rename(Root, Name, Root, <<"..">>, Fs)].
+
+%% Grants ----------------------------------------------------------------
+
+%% A grant as its owner's start answered it, {Owner, GrantNo}.
+started({ok, Owner, Handle}) ->
+    {Owner, erx_fs:handle_number(Handle)}.
+
+pid({Owner, _No}) -> Owner.
+
+%% A frame sent to a grant, as a client of the owner's own domain sends it.
+to({Owner, No}, Frame) ->
+    Owner ! {No, Frame}.

@@ -235,7 +235,7 @@ class ErxProgHandlerTest < Minitest::Test
     # /bin; a spawn resolved without the join is caught by the QEMU spawn case alone.
     'a /bin join that overrides the table\'s own /bin' =>
       Mutant.new(file: CORE, original: "        _ -> Table\n    end.\n",
-                 replacement: "        _ -> Table ++ [\#{point => [<<\"bin\">>], provider => {grant, Pid, Tree}, " \
+                 replacement: "        _ -> Table ++ [\#{point => [<<\"bin\">>], provider => {grant, {Owner, No}, Tree}, " \
                               "root => [<<\"bin\">>], rights => Rights}]\n    end.\n",
                  caught_by: 'bin_joined_test_'),
     'a program image resolved through table/1, which refuses a program table' =>

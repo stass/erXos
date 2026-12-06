@@ -43,14 +43,12 @@ places() ->
      end || N <- numbers()],
     #{places => Places, grant => Grant, streams => Streams}.
 
-%% An own grant of the places' input tree, under the supervisor of the tree's grants,
-%% handed the tree's outcome by the test: the mint hands it to the grants it starts, and
-%% the test starts this one there itself. The HID function's cases take it too
-%% (erx_usb_hid_tests).
+%% An own grant of the places' input tree, a row of the tree's owner under the supervisor
+%% of the tree's grants, rooted by the outcome the mint's preparer hands the owner. The
+%% HID function's cases take it too (erx_usb_hid_tests).
 own_grant(Places) ->
-    {ok, {Grant, _Tree, _Rights}} = erx_fs_grants:own(mint_grants(Places)),
-    ok = erx_fs:outcome(Grant, {ok, streams(Places)}),
-    Grant.
+    {ok, {Owner, No, _Tree, _Rights}} = erx_fs_grants:own(mint_grants(Places)),
+    {Owner, No}.
 
 %% The supervisor of the input tree's grants, which the places' mint starts linked to
 %% itself at its start, beside its preparer.
@@ -80,7 +78,7 @@ call(Grant, Request) ->
 
 send(Grant, Request) ->
     Alias = alias([reply]),
-    Grant ! {erx_9p, Alias, self(), Request},
+    to(Grant, {erx_9p, Alias, self(), Request}),
     Alias.
 
 reply_within(Alias, Timeout) ->
@@ -410,3 +408,9 @@ drain_number(P, N, #model{numbers = Numbers} = M) ->
         #{read := none} -> drain_number(P, N, read(P, N, M));
         #{} -> drain_number(P, N, settle(P, N, M))
     end.
+
+%% Grants ----------------------------------------------------------------
+
+%% A frame sent to a grant, as a client of the owner's own domain sends it.
+to({Owner, No}, Frame) ->
+    Owner ! {No, Frame}.

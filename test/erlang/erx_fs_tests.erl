@@ -1942,3 +1942,108 @@ traced_sends(Owner, Count) ->
     after 1000 ->
         []
     end.
+
+%% A grant of the owner's own domain, as start_link/3 answers one: its owner and number.
+own_grant(Owner) ->
+    {ok, Handle} = erx_fs:grant(Owner, rw, #{}),
+    {Owner, erx_fs:handle_number(Handle)}.
+
+%% A grant taken back while a read of it waits at its keeper (docs/design-file-requests.md,
+%% "Concurrency and failure"): the read is answered eio at once, the keeper's request is
+%% flushed and the fid clunked, a further frame of the client, which has not ended, is
+%% answered rather than dropped, and the row goes while the owner serves on.
+a_revoke_answers_its_grants_records_eio_test() ->
+    Keeper = erx_fs_stream_tree:start_keeper(),
+    {ok, Owner} = erx_fs:start_owner(erx_fs_stream_tree, {ok, Keeper}, #{}),
+    unlink(Owner),
+    {Owner, No} = Grant = own_grant(Owner),
+    {ok, _} = attach(Grant, 1),
+    {ok, _} = walk(Grant, 1, 2, [<<"s">>]),
+    {ok, _, _} = call(Grant, {lopen, 2, ?O_RDONLY}),
+    Read = send(Grant, self(), {read, 2, 0, 16}),
+    {ok, []} = walk(Grant, 1, 3, []),
+    ?assertMatch([_], erx_fs_stream_tree:held(Keeper)),
+    ok = erx_fs:revoke(Owner, No),
+    ?assertEqual({error, eio}, reply_within(Read, 2000)),
+    ?assertMatch({error, _}, call(Grant, {version, 8192, <<"9P2000.L">>})),
+    ok = rows_left(Owner, 0, 2000),
+    ?assertEqual([flushed, {clunk, 0}], erx_fs_stream_tree:log(Keeper)),
+    ?assertEqual(none, reply_within(Read, 0)),
+    ?assert(is_process_alive(Owner)),
+    exit(Owner, kill),
+    unlink(Keeper),
+    exit(Keeper, kill).
+
+%% A callback that crashes fails the record it serves, eio, and no other: the owner
+%% serves every grant on, the crashed one included, once its tree answers again.
+a_crashing_callback_fails_only_its_record_test() ->
+    Crash = counters:new(1, []),
+    Answer = fun(Root) ->
+                     case counters:get(Crash, 1) of
+                         0 -> Root;
+                         _ -> error(crashed)
+                     end
+             end,
+    {ok, Owner} = erx_fs:start_owner(erx_fs_test_tree, {ok, [{root_answer, Answer}]}, #{}),
+    unlink(Owner),
+    First = own_grant(Owner),
+    Second = own_grant(Owner),
+    ok = counters:put(Crash, 1, 1),
+    ?assertEqual({error, eio}, attach(First, 1)),
+    ok = counters:put(Crash, 1, 0),
+    ?assertEqual({ok, ?ROOT_QID}, attach(Second, 1)),
+    ?assertEqual({ok, ?ROOT_QID}, attach(First, 1)),
+    ?assert(is_process_alive(Owner)),
+    exit(Owner, kill).
+
+%% A tree whose init crashes refuses the grant it would start, and on a pending tree
+%% answers eio to the requests its grant held, as a refused root does; the owner, whose
+%% other grants it would end, goes on.
+a_crashing_init_refuses_only_its_grant_test() ->
+    {ok, Owner} = erx_fs:start_owner(erx_fs_test_tree, {ok, not_a_list}, #{}),
+    unlink(Owner),
+    ?assertMatch({error, _}, erx_fs:grant(Owner, rw, #{})),
+    ?assert(is_process_alive(Owner)),
+    {ok, Pending} = erx_fs:start_owner(erx_fs_test_tree, {pending, ?TREE}, #{}),
+    unlink(Pending),
+    Held = send(own_grant(Pending), self(), {version, 8192, <<"9P2000.L">>}),
+    ok = erx_fs:outcome(Pending, {ok, not_a_list}),
+    ?assertEqual({error, eio}, reply_within(Held, 2000)),
+    ok = rows_left(Pending, 0, 2000),
+    ?assert(is_process_alive(Pending)),
+    [exit(O, kill) || O <- [Owner, Pending]].
+
+%% Frames that arrive faster than the owner takes them wait outside its heap: a flood of
+%% twice its heap bound in write frames, queued while it is suspended, ends no owner,
+%% and each is answered.
+a_flood_of_frames_ends_no_owner_test() ->
+    Owner = bare_owner(),
+    Grant = own_grant(Owner),
+    Data = binary:copy(<<0>>, 65000),
+    Count = 2 * erx_fs:reserve_words(erx_fs_test_tree, #{}) * erlang:system_info(wordsize) div byte_size(Data),
+    Watch = monitor(process, Owner),
+    erlang:suspend_process(Owner),
+    Aliases = [send(Grant, self(), {write, 9, 0, Data}) || _ <- lists:seq(1, Count)],
+    erlang:resume_process(Owner),
+    ?assertEqual({ok, 8192, <<"9P2000.L">>}, call(Grant, {version, 8192, <<"9P2000.L">>})),
+    ?assertEqual([], [Alias || Alias <- Aliases, reply_within(Alias, 0) =/= {error, ebadf}]),
+    demonitor(Watch, [flush]),
+    exit(Owner, kill).
+
+%% Replies a client domain's connection refused go with the domain: at its end its
+%% rows drain and the owner holds none of its replies, which no one would take.
+a_refused_queue_ends_with_its_domain_test() ->
+    Owner = bare_owner(),
+    Holder = spawn(fun() -> receive go -> ok end end),
+    {ok, {Owner, No, ?TREE, rw}} = erx_fs:grant(Owner, rw, #{client => ?CLIENT, ends_with => Holder}),
+    ok = erx_dist:refuse(?CLIENT, true),
+    try
+        _ = [ask(Owner, ?CLIENT, No, N, {version, 8192, <<"9P2000.L">>}) || N <- lists:seq(1, 3)],
+        ?assertMatch(#{rows := 1, refused := #{?CLIENT := 3}}, erx_fs:info(Owner)),
+        Holder ! go,
+        ok = rows_left(Owner, 0, 2000),
+        ?assertMatch(#{refused := Refused} when map_size(Refused) =:= 0, erx_fs:info(Owner))
+    after
+        erx_dist:refuse(?CLIENT, false),
+        exit(Owner, kill)
+    end.

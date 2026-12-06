@@ -33,13 +33,13 @@
 
 grant() ->
     ok = erx_fs_version:init(),
-    {ok, Grant, _} = erx_fs:start_link(erx_ramfs, ?CAP, rw),
-    unlink(Grant),
+    Grant = started(erx_fs:start_link(erx_ramfs, ?CAP, rw)),
+    unlink(pid(Grant)),
     Grant.
 
 call(Grant, Request) ->
     Alias = alias([reply]),
-    Grant ! {erx_9p, Alias, self(), Request},
+    to(Grant, {erx_9p, Alias, self(), Request}),
     receive {erx_9p, Alias, Reply} -> Reply
     after ?REPLY_BOUND -> erlang:error({no_reply, Request})
     end.
@@ -91,7 +91,7 @@ with_tables(Case) ->
     try Case(Table)
     after
         persistent_term:erase(erx_ns),
-        [exit(Grant, kill) || Grant <- [Program, Other, Runtime]]
+        [exit(pid(Grant), kill) || Grant <- [Program, Other, Runtime]]
     end.
 
 at(Call, Table) -> ?PRIM:erx_call_at(Call, Table, []).
@@ -418,10 +418,10 @@ rename_onto_a_full_directory_is_enotempty_test() ->
 %% the fid for its getattr and setattr, is the call that makes fids for the runner to
 %% end. A proxy in front of the program's grant tells the test each walk.
 path_call_answers_the_handler_on_its_slot_test() ->
-    with_tables(fun([Release, #{provider := {grant, Program, Tree}} = Data | Rest]) ->
+    with_tables(fun([Release, #{provider := {grant, {_, No} = Program, Tree}} = Data | Rest]) ->
                         Test = self(),
                         Proxy = spawn(fun() -> withholding(Program, Test, none) end),
-                        T = [Release, Data#{provider := {grant, Proxy, Tree}} | Rest],
+                        T = [Release, Data#{provider := {grant, {Proxy, No}, Tree}} | Rest],
                         Runner = erx_file_description:path_caller(),
                         Monitor = monitor(process, Runner),
                         Answer = fun(Slot, Call, Cwd) ->
@@ -453,10 +453,10 @@ path_call_answers_the_handler_on_its_slot_test() ->
 %% Operands by names). A proxy in front of the program's grant tells the test each walk
 %% and its owner, and holds back the setattr.
 a_handlers_end_releases_its_path_calls_fids_test() ->
-    with_tables(fun([Release, #{provider := {grant, Program, Tree}} = Data | Rest]) ->
+    with_tables(fun([Release, #{provider := {grant, {_, No} = Program, Tree}} = Data | Rest]) ->
                         Test = self(),
                         Proxy = spawn(fun() -> withholding(Program, Test, setattr) end),
-                        T = [Release, Data#{provider := {grant, Proxy, Tree}} | Rest],
+                        T = [Release, Data#{provider := {grant, {Proxy, No}, Tree}} | Rest],
                         Handler = spawn(fun() ->
                                                 Runner = erx_file_description:path_caller(),
                                                 ok = erx_file_description:path_call(Runner, 7, {chmod, <<"/data/f">>, 8#600, follow}, T, []),
@@ -477,19 +477,19 @@ a_handlers_end_releases_its_path_calls_fids_test() ->
 
 -define(PROBE, 999999).
 
-%% Forwards to Grant every request but those of the operation Held, which it holds back
+%% Takes frames as a grant's owner does, {GrantNo, Frame}, and forwards to Grant every
+%% request but those of the operation Held, which it holds back
 %% (none holds back nothing, as no request is a none), telling Test each walk's owner and
 %% new fid, and each request held.
 withholding(Grant, Test, Held) ->
     receive
-        {erx_9p, _, _, Request} = Message when element(1, Request) =:= Held ->
-            Test ! withheld,
-            _ = Message;
-        {erx_9p, _, Owner, {walk, _, Fid, _}} = Message ->
+        {_No, {erx_9p, _, _, Request}} when element(1, Request) =:= Held ->
+            Test ! withheld;
+        {_No, {erx_9p, _, Owner, {walk, _, Fid, _}} = Frame} ->
             Test ! {walked, Owner, Fid},
-            Grant ! Message;
-        Message ->
-            Grant ! Message
+            to(Grant, Frame);
+        {_No, Frame} ->
+            to(Grant, Frame)
     end,
     withholding(Grant, Test, Held).
 
@@ -519,3 +519,15 @@ released(Grant, Fid, Tries) ->
         Answer ->
             Answer
     end.
+
+%% Grants ----------------------------------------------------------------
+
+%% A grant as its owner's start answered it, {Owner, GrantNo}.
+started({ok, Owner, Handle}) ->
+    {Owner, erx_fs:handle_number(Handle)}.
+
+pid({Owner, _No}) -> Owner.
+
+%% A frame sent to a grant, as a client of the owner's own domain sends it.
+to({Owner, No}, Frame) ->
+    Owner ! {No, Frame}.

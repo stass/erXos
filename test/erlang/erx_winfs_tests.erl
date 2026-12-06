@@ -133,12 +133,17 @@ mint(Grantee, Limits) ->
     {ok, _} = call(Grant, {attach, 1, ?NOFID, <<"user">>, <<"windows">>, 0}),
     Grant.
 
+%% A frame sent to Grant, {Owner, GrantNo} as its mint answered it, as a client of the
+%% owner's own domain sends it.
+to({Owner, No}, Frame) ->
+    Owner ! {No, Frame}.
+
 call(Grant, Request) ->
     call(Grant, self(), Request).
 
 call(Grant, Owner, Request) ->
     Alias = alias([reply]),
-    Grant ! {erx_9p, Alias, Owner, Request},
+    to(Grant, {erx_9p, Alias, Owner, Request}),
     receive {erx_9p, Alias, Reply} -> Reply
     after ?WAIT -> error({no_reply, Request})
     end.
@@ -360,7 +365,7 @@ waiting_reads() ->
 %% Request sent to Grant, whose reply comes to the test under the alias answered.
 send(Grant, Request) ->
     Alias = alias([reply]),
-    Grant ! {erx_9p, Alias, self(), Request},
+    to(Grant, {erx_9p, Alias, self(), Request}),
     Alias.
 
 %% The reply to Alias within Timeout milliseconds, or none.

@@ -166,7 +166,7 @@ anywhere else, an executable file.
 -spec bin_image(term(), [binary()]) -> {command, binary()} | {program, binary()} | none.
 bin_image(Provider, Names) ->
     case {persistent_term:get(?BIN, none), Names} of
-        {{{Pid, Tree, _Rights}, Commands}, [<<"bin">>, Name]} when Provider =:= {grant, Pid, Tree} ->
+        {{{Owner, No, Tree, _Rights}, Commands}, [<<"bin">>, Name]} when Provider =:= {grant, {Owner, No}, Tree} ->
             case lists:member(Name, Commands) of
                 true -> {command, Name};
                 false -> {program, Name}

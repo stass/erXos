@@ -32,13 +32,13 @@ stock OTP and seeds a fault for each.
 %% A grant holding its own tree; the file version counter is the one the tests share.
 start() ->
     ok = erx_fs_version:init(),
-    {ok, Grant, _} = erx_fs:start_link(erx_ramfs, ?CAP, rw),
-    unlink(Grant),
+    Grant = started(erx_fs:start_link(erx_ramfs, ?CAP, rw)),
+    unlink(pid(Grant)),
     {ok, _} = attach(Grant, 1),
     Grant.
 
 stop(Grant) ->
-    exit(Grant, kill).
+    exit(pid(Grant), kill).
 
 %% A grant that ends while the request is out fails the case at once with the request, so
 %% that a grant that crashed on it is a failed case and not a timed out one. The reply
@@ -49,13 +49,13 @@ call(Grant, Request) ->
 
 call_as(Grant, Sender, Request) ->
     Alias = alias([reply]),
-    Monitor = monitor(process, Grant),
-    Grant ! {erx_9p, Alias, Sender, Request},
+    Monitor = monitor(process, pid(Grant)),
+    to(Grant, {erx_9p, Alias, Sender, Request}),
     receive
         {erx_9p, Alias, Reply} ->
             demonitor(Monitor, [flush]),
             Reply;
-        {'DOWN', Monitor, process, Grant, Reason} ->
+        {'DOWN', Monitor, process, _, Reason} ->
             erlang:error({grant_ended, Reason, Request})
     after ?REPLY_BOUND ->
         erlang:error({no_reply, Request})
@@ -199,15 +199,15 @@ each_request_is_one_message_each_way_test() ->
     Self = self(),
     Monitors = [{erlang, monitor, 2}, {erlang, monitor, 3}],
     [1 = erlang:trace_pattern(P, true, [global]) || P <- Monitors],
-    1 = erlang:trace(Grant, true, [send, 'receive', call, {tracer, Self}]),
+    1 = erlang:trace(pid(Grant), true, [send, 'receive', call, {tracer, Self}]),
     Replies = try [call(Grant, R) || R <- Requests]
               after
-                  _ = erlang:trace(Grant, false, [send, 'receive', call]),
+                  _ = erlang:trace(pid(Grant), false, [send, 'receive', call]),
                   [erlang:trace_pattern(P, false, [global]) || P <- Monitors]
               end,
     ?assertMatch([{ok, [_]}, {ok, _}, {ok, []}, {ok, _, _}, {ok, <<7:8, _/binary>>}, ok, ok],
                  Replies),
-    Events = drain_trace(erlang:trace_delivered(Grant), []),
+    Events = drain_trace(erlang:trace_delivered(pid(Grant)), []),
     Received = [M || {trace, _, 'receive', M} <- Events],
     Sent = [M || {trace, _, send, M, _} <- Events],
     Calls = [C || {trace, _, call, C} <- Events],
@@ -276,7 +276,7 @@ names_that_break_the_grammar_are_refused_before_a_callback_test() ->
                                          || Name <- ?BAD_NAMES, Request <- named_requests(Name)]
                                 end),
     %% A grant that answered by crashing is not a grant that refused.
-    ?assert(is_process_alive(Grant)),
+    ?assert(is_process_alive(pid(Grant))),
     ?assertEqual([], [Reply || {_, Reply} <- Replies, element(1, Reply) =/= error]),
     ?assertEqual([], Called),
     %% Nothing was made.
@@ -477,7 +477,7 @@ settled_free(Grant, Seen, Tries) ->
 exchange(Grant, Requests) ->
     Aliases = [begin
                    Alias = alias([reply]),
-                   Grant ! {erx_9p, Alias, self(), Request},
+                   to(Grant, {erx_9p, Alias, self(), Request}),
                    Alias
                end || Request <- Requests],
     [receive {erx_9p, Alias, Reply} -> Reply after ?REPLY_BOUND -> erlang:error({no_reply, Request}) end
@@ -492,8 +492,8 @@ exchange(Grant, Requests) ->
 %% f keeps its data through both, and no fid a failed request was to make exists.
 requests_behind_a_failed_request_change_nothing_test() ->
     ok = erx_fs_version:init(),
-    {ok, Grant, _} = erx_fs:start_link(erx_ramfs, ?CAP, rw, #{pool => 4}),
-    unlink(Grant),
+    Grant = started(erx_fs:start_link(erx_ramfs, ?CAP, rw, #{pool => 4})),
+    unlink(pid(Grant)),
     {ok, _} = attach(Grant, 1),
     write_file(Grant, <<"f">>, <<"data">>, 2),
     {ok, [_]} = call(Grant, {walk, 1, 2, [<<"f">>]}),
@@ -520,9 +520,9 @@ requests_behind_a_failed_request_change_nothing_test() ->
 %% fid 1 on its root.
 bounded(Cap) ->
     ok = erx_fs_version:init(),
-    {ok, Grant, _} = erx_fs:start_link(erx_ramfs, Cap, rw,
-                                       #{max_heap_size => erx_ramfs_sup:heap_words(Cap)}),
-    unlink(Grant),
+    Grant = started(erx_fs:start_link(erx_ramfs, Cap, rw,
+                                       #{max_heap_size => erx_ramfs_sup:heap_words(Cap)})),
+    unlink(pid(Grant)),
     {ok, _} = attach(Grant, 1),
     Grant.
 
@@ -619,27 +619,28 @@ fill_one(Grant, Fid, Size, Data) ->
 %% The tree the grant holds, as the step that answers a statfs returns it, checked
 %% with erx_ramfs_core:check/1: a return trace of the core's step/4 shows it.
 check_tree(Grant) ->
+    Owner = pid(Grant),
     1 = erlang:trace_pattern({erx_ramfs_core, step, 4}, [{'_', [], [{return_trace}]}], [local]),
-    1 = erlang:trace(Grant, true, [call, {tracer, self()}]),
+    1 = erlang:trace(Owner, true, [call, {tracer, self()}]),
     try
         {ok, _} = call(Grant, {statfs, 1}),
         receive
-            {trace, Grant, return_from, {erx_ramfs_core, step, 4}, {_, Tree}} ->
+            {trace, Owner, return_from, {erx_ramfs_core, step, 4}, {_, Tree}} ->
                 ?assertEqual(ok, erx_ramfs_core:check(Tree))
         after ?REPLY_BOUND ->
             erlang:error(no_step_traced)
         end
     after
-        _ = erlang:trace(Grant, false, [call]),
+        _ = erlang:trace(Owner, false, [call]),
         erlang:trace_pattern({erx_ramfs_core, step, 4}, false, [local])
     end.
 
 %% A grant still alive, its monitor never fired.
 assert_serving(Grant, Monitor) ->
     receive
-        {'DOWN', Monitor, process, Grant, Reason} -> erlang:error({grant_killed, Reason})
+        {'DOWN', Monitor, process, _, Reason} -> erlang:error({grant_killed, Reason})
     after 0 ->
-        ?assert(is_process_alive(Grant))
+        ?assert(is_process_alive(pid(Grant)))
     end.
 
 %% docs/design-tmp.md, "The heap bound", at a tmp of 0: the grant holds its whole
@@ -647,7 +648,7 @@ assert_serving(Grant, Monitor) ->
 %% wait in its mailbox at once; it serves throughout.
 a_tmp_of_0_serves_at_its_bounds_test() ->
     Grant = bounded(0),
-    Monitor = monitor(process, Grant),
+    Monitor = monitor(process, pid(Grant)),
     Fids = fill_pool(Grant, 1, 2),
     ?assertEqual(erx_fs_grant_pool(), length(Fids) + 1),
     ok = call(Grant, {clunk, lists:last(Fids)}),
@@ -666,10 +667,10 @@ a_tmp_of_0_serves_at_its_bounds_test() ->
 %% other process.
 the_supervisors_grant_hides_its_state_test() ->
     ok = erx_fs_version:init(),
-    {ok, Grant, _} = erx_fs:start_link(erx_ramfs, 0, rw, erx_ramfs_sup:grant_options(0)),
-    unlink(Grant),
+    Grant = started(erx_fs:start_link(erx_ramfs, 0, rw, erx_ramfs_sup:grant_options(0))),
+    unlink(pid(Grant)),
     ?assertMatch({ok, _}, attach(Grant, 1)),
-    ?assertEqual({dictionary, []}, process_info(Grant, dictionary)),
+    ?assertEqual({dictionary, []}, process_info(pid(Grant), dictionary)),
     stop(Grant).
 
 %% The pool a grant takes by default (erx_fs:start_link/4).
@@ -693,7 +694,7 @@ a_32_mib_tmp_serves_at_its_bounds_test_() ->
 %% and check/1 holds at the end.
 serves_at_its_bounds(Cap, Dirs) ->
     Grant = bounded(Cap),
-    Monitor = monitor(process, Grant),
+    Monitor = monitor(process, pid(Grant)),
     Names = [long_name(N) || N <- lists:seq(1, Dirs)],
     [{ok, _} = call(Grant, {mkdir, 1, Name, 8#755, 0}) || Name <- Names],
     Fids = walk_pool(Grant, 2, Names),
@@ -731,13 +732,13 @@ deep_fids_serve_at_their_bounds_test_() ->
     {timeout, 600,
      fun() ->
              Grant = bounded(32 * 1024 * 1024),
-             Monitor = monitor(process, Grant),
+             Monitor = monitor(process, pid(Grant)),
              {ok, []} = call(Grant, {walk, 1, 2, []}),
              Depth = chain(Grant, 2, infinity),
              ?assert(Depth > 50000),
              Fids = deep_pool(Grant, 3, 400),
              ?assertEqual(erx_fs_grant_pool(), length(Fids) + 2),
-             erlang:garbage_collect(Grant),
+             erlang:garbage_collect(pid(Grant)),
              assert_serving(Grant, Monitor),
              check_tree(Grant),
              stop(Grant)
@@ -748,14 +749,26 @@ deep_fids_serve_at_their_bounds_test_() ->
 %% reserve unless the grant keeps only each name's own bytes.
 carved_names_pin_nothing_test() ->
     Grant = bounded(64 * 1024),
-    Monitor = monitor(process, Grant),
+    Monitor = monitor(process, pid(Grant)),
     Name = long_name(1),
     {ok, _} = call(Grant, {mkdir, 1, Name, 8#755, 0}),
     Carried = [<<Name/binary, (binary:copy(<<N:32>>, 262080))/binary>> || N <- lists:seq(1, 64)],
     [{ok, [_]} = call(Grant, {walk, 1, Fid, [binary:part(Big, 0, 255)]})
      || {Fid, Big} <- lists:zip(lists:seq(10, 73), Carried)],
-    erlang:garbage_collect(Grant),
+    erlang:garbage_collect(pid(Grant)),
     assert_serving(Grant, Monitor),
     check_tree(Grant),
     ?assertEqual(64, length(Carried)),
     stop(Grant).
+
+%% Grants ----------------------------------------------------------------
+
+%% A grant as its owner's start answered it, {Owner, GrantNo}.
+started({ok, Owner, Handle}) ->
+    {Owner, erx_fs:handle_number(Handle)}.
+
+pid({Owner, _No}) -> Owner.
+
+%% A frame sent to a grant, as a client of the owner's own domain sends it.
+to({Owner, No}, Frame) ->
+    Owner ! {No, Frame}.

@@ -84,7 +84,7 @@
 -type rights() :: erx_abi_enums:files_rights().
 -type provider() :: release | {erofs, erx_erofs:fs()} | {grant, erx_fs_grants:address(), Tree :: name()}
                   | {facet, Name :: atom()} | {facets, svc}
-                  | {own, Name :: atom(), erx_facets:interface(), pid(), Tree :: name()}
+                  | {own, Name :: atom(), erx_facets:interface(), erx_fs_grants:address(), Tree :: name()}
                   | ended.
 %% An image's entry also holds the grant and fid the image is read through.
 -type entry() :: #{point := [name()], provider := provider(), root := [name()], rights := rights(),

@@ -69,7 +69,16 @@ stop(_Ns) ->
 
 table() -> erx_ns_prim_stub:erx_mounts().
 
-grant() -> spawn(fun() -> receive stop -> ok end end).
+%% A grant's address as a client holds it, {Owner, GrantNo}: a process standing in for
+%% the tree's owner and a number for the grant among its rows.
+grant() -> {spawn(fun() -> receive stop -> ok end end), erlang:unique_integer([positive])}.
+
+pid({Owner, _No}) -> Owner.
+
+number({_Owner, No}) -> No.
+
+%% The handle erx_fs:start_link/3,4 answers for the grant Grant on Tree with Rights.
+handle({Owner, No}, Tree, Rights) -> {Owner, No, Tree, Rights}.
 
 boot_table_until_a_change() ->
     ?assertEqual(undefined, persistent_term:get(erx_ns, undefined)),
@@ -77,41 +86,42 @@ boot_table_until_a_change() ->
 
 mount_adds_a_grant_entry() ->
     Grant = grant(),
-    ?assertEqual(ok, erx_ns:mount({Grant, <<"tmp">>, rw}, <<"/tmp/">>, [rw])),
+    ?assertEqual(ok, erx_ns:mount(handle(Grant, <<"tmp">>, rw), <<"/tmp/">>, [rw])),
     ?assertEqual([?RELEASE, #{point => [<<"tmp">>], provider => {grant, Grant, <<"tmp">>}, root => [],
                               rights => rw}], persistent_term:get(erx_ns)),
-    ?assertEqual(ok, erx_ns:mount({Grant, <<"t">>, rw}, "/a//b", [])),
+    ?assertEqual(ok, erx_ns:mount(handle(Grant, <<"t">>, rw), "/a//b", [])),
     ?assertMatch([_, _, #{point := [<<"a">>, <<"b">>], rights := ro}], table()).
 
 mount_refusals() ->
     Grant = grant(),
-    ok = erx_ns:mount({Grant, <<"tmp">>, rw}, <<"/tmp">>, [rw]),
+    ok = erx_ns:mount(handle(Grant, <<"tmp">>, rw), <<"/tmp">>, [rw]),
     Before = table(),
     Long = binary:copy(<<"n">>, 256),
     [?assertEqual({error, Reason}, erx_ns:mount(Source, Point, Options))
      || {Reason, Source, Point, Options} <-
-            [{eexist, {Grant, <<"tmp">>, rw}, <<"/tmp/">>, []},
-             {einval, {Grant, <<"a/b">>, rw}, <<"/x">>, []},
-             {einval, {Grant, <<"..">>, rw}, <<"/x">>, []},
-             {einval, {Grant, <<>>, rw}, <<"/x">>, []},
-             {einval, {Grant, rw}, <<"/x">>, []},
-             {einval, {Grant, <<"t">>, rw}, <<"/x">>, [rw, ro]},
-             {einval, {Grant, <<"t">>, rw}, <<"/x">>, [{tree, <<"t">>}]},
-             {einval, {Grant, t, rw}, <<"/x">>, []},
-             {einval, {Grant, "t", rw}, <<"/x">>, []},
-             {einval, {Grant, <<"t">>, rw}, <<"/x">>, [{tree, <<"t">>}, rw]},
-             {einval, {Grant, <<"t">>, rw}, <<"x">>, []},
-             {einval, {Grant, <<"t">>, rw}, <<"/a/../b">>, []},
-             {einval, {Grant, <<"t">>, rw}, <<"/a/./b">>, []},
-             {einval, {Grant, <<"t">>, rw}, <<"/a", 0, "b">>, []},
-             {einval, {Grant, <<"t">>, rw}, <<"/", 16#ff>>, []},
+            [{eexist, handle(Grant, <<"tmp">>, rw), <<"/tmp/">>, []},
+             {einval, handle(Grant, <<"a/b">>, rw), <<"/x">>, []},
+             {einval, handle(Grant, <<"..">>, rw), <<"/x">>, []},
+             {einval, handle(Grant, <<>>, rw), <<"/x">>, []},
+             {einval, {pid(Grant), number(Grant), rw}, <<"/x">>, []},
+             {einval, handle(Grant, <<"t">>, rw), <<"/x">>, [rw, ro]},
+             {einval, handle(Grant, <<"t">>, rw), <<"/x">>, [{tree, <<"t">>}]},
+             {einval, handle(Grant, t, rw), <<"/x">>, []},
+             {einval, handle(Grant, "t", rw), <<"/x">>, []},
+             {einval, handle(Grant, <<"t">>, rw), <<"/x">>, [{tree, <<"t">>}, rw]},
+             {einval, handle(Grant, <<"t">>, rw), <<"x">>, []},
+             {einval, handle(Grant, <<"t">>, rw), <<"/a/../b">>, []},
+             {einval, handle(Grant, <<"t">>, rw), <<"/a/./b">>, []},
+             {einval, handle(Grant, <<"t">>, rw), <<"/a", 0, "b">>, []},
+             {einval, handle(Grant, <<"t">>, rw), <<"/", 16#ff>>, []},
              {einval, not_a_pid, <<"/x">>, [{tree, <<"t">>}]},
-             {einval, {not_a_pid, <<"t">>, rw}, <<"/x">>, []},
+             {einval, {not_a_pid, 1, <<"t">>, rw}, <<"/x">>, []},
+             {einval, {pid(Grant), not_a_number, <<"t">>, rw}, <<"/x">>, []},
              {einval, Grant, <<"/x">>, [{tree, <<"t">>}]},
-             {einval, {Grant, <<"t">>, bogus}, <<"/x">>, []},
-             {einval, {remote_pid(), <<"t">>, rw}, <<"/x">>, []},
-             {enametoolong, {Grant, <<"t">>, rw}, <<"/", Long/binary>>, []},
-             {enametoolong, {Grant, <<"t">>, rw}, iolist_to_binary(lists:duplicate(257, <<"/n">>)), []}]],
+             {einval, handle(Grant, <<"t">>, bogus), <<"/x">>, []},
+             {einval, {remote_pid(), 1, <<"t">>, rw}, <<"/x">>, []},
+             {enametoolong, handle(Grant, <<"t">>, rw), <<"/", Long/binary>>, []},
+             {enametoolong, handle(Grant, <<"t">>, rw), iolist_to_binary(lists:duplicate(257, <<"/n">>)), []}]],
     ?assertEqual(Before, table()).
 
 %% A grant pid's mount names the grant as {Pid, Tree, Rights}, the rights it was started with,
@@ -121,7 +131,7 @@ mount_refusals() ->
 %% and only an rx grant gives an rx entry. A bind of the entry keeps the lowered rights.
 a_grant_entry_takes_the_lesser_of_its_rights_and_its_grants() ->
     Grant = grant(),
-    [ok = erx_ns:mount({Grant, <<"t">>, Granted}, Point, [Asked])
+    [ok = erx_ns:mount(handle(Grant, <<"t">>, Granted), Point, [Asked])
      || {Point, Granted, Asked} <- [{<<"/x">>, rw, rx}, {<<"/w">>, rw, rw}, {<<"/r">>, ro, rw},
                                     {<<"/e">>, rx, rx}, {<<"/o">>, rx, ro}]],
     ok = erx_ns:bind(<<"/x">>, <<"/b">>),
@@ -132,7 +142,7 @@ a_grant_entry_takes_the_lesser_of_its_rights_and_its_grants() ->
 
 bind_roots_at_the_place_from_reaches() ->
     Grant = grant(),
-    ok = erx_ns:mount({Grant, <<"tmp">>, rw}, <<"/tmp">>, [rw]),
+    ok = erx_ns:mount(handle(Grant, <<"tmp">>, rw), <<"/tmp">>, [rw]),
     ?assertEqual(ok, erx_ns:bind(<<"/tmp/a/./c/../d">>, <<"/b">>, [ro])),
     ?assertEqual(ok, erx_ns:bind(<<"/lib/x">>, <<"/y">>)),
     ?assertEqual(ok, erx_ns:bind(<<"/b/e">>, <<"/z">>)),
@@ -163,7 +173,7 @@ bind_refusals() ->
 
 unmount_removes_exactly_one_entry() ->
     Grant = grant(),
-    ok = erx_ns:mount({Grant, <<"tmp">>, rw}, <<"/tmp">>, [rw]),
+    ok = erx_ns:mount(handle(Grant, <<"tmp">>, rw), <<"/tmp">>, [rw]),
     ok = erx_ns:bind(<<"/tmp">>, <<"/t">>),
     ?assertEqual({error, ebusy}, erx_ns:unmount(<<"/">>)),
     ?assertEqual({error, ebusy}, erx_ns:unmount(<<"//">>)),
@@ -180,38 +190,38 @@ the_table_holds_at_most_64_entries() ->
 an_ended_grant_marks_every_entry_of_it_ended() ->
     Grant = grant(),
     Other = grant(),
-    ok = erx_ns:mount({Grant, <<"tmp">>, rw}, <<"/tmp">>, [rw]),
+    ok = erx_ns:mount(handle(Grant, <<"tmp">>, rw), <<"/tmp">>, [rw]),
     ok = erx_ns:bind(<<"/tmp/a">>, <<"/b">>, [ro]),
-    ok = erx_ns:mount({Other, <<"o">>, rw}, <<"/o">>, []),
-    Grant ! stop,
-    wait_down(Grant),
+    ok = erx_ns:mount(handle(Other, <<"o">>, rw), <<"/o">>, []),
+    pid(Grant) ! stop,
+    wait_down(pid(Grant)),
     ?assertMatch([#{point := [], provider := release}, #{point := [<<"tmp">>], provider := ended, rights := rw},
                   #{point := [<<"b">>], provider := ended, root := [<<"a">>]},
                   #{point := [<<"o">>], provider := {grant, Other, <<"o">>}}], settled()),
     %% The ended entry stays until it is unmounted, and a later mount at its point
     %% after that holds the new grant.
-    ?assertEqual({error, eexist}, erx_ns:mount({Other, <<"tmp">>, rw}, <<"/tmp">>, [])),
+    ?assertEqual({error, eexist}, erx_ns:mount(handle(Other, <<"tmp">>, rw), <<"/tmp">>, [])),
     ok = erx_ns:unmount(<<"/tmp">>),
-    ok = erx_ns:mount({Other, <<"tmp">>, rw}, <<"/tmp">>, []),
+    ok = erx_ns:mount(handle(Other, <<"tmp">>, rw), <<"/tmp">>, []),
     ?assertMatch(#{provider := {grant, Other, <<"tmp">>}}, lists:last(table())).
 
 a_grant_ended_while_the_process_was_down_ends_on_restart() ->
     Grant = grant(),
-    ok = erx_ns:mount({Grant, <<"tmp">>, rw}, <<"/tmp">>, [rw]),
+    ok = erx_ns:mount(handle(Grant, <<"tmp">>, rw), <<"/tmp">>, [rw]),
     Ns = whereis(erx_ns),
     exit(Ns, kill),
     wait_down(Ns),
     ?assertMatch([_, #{provider := {grant, Grant, _}}], table()),
-    Grant ! stop,
-    wait_down(Grant),
+    pid(Grant) ! stop,
+    wait_down(pid(Grant)),
     {ok, Again} = erx_ns:start_link(erx_ns_prim_stub),
     unlink(Again),
     ?assertMatch([#{point := [], provider := release}, #{point := [<<"tmp">>], provider := ended}], settled()).
 
 a_malformed_request_answers_einval_and_changes_nothing() ->
     [?assertEqual({error, einval}, gen_server:call(erx_ns, Request))
-     || Request <- [nonsense, {mount, <<"/x">>, {self(), <<"t">>, rw}, bad}, {bind, 1, 2, []}, {unmount, {}},
-                    {mount, <<"/x">>, {self(), <<"t">>, rw}, [rw | tail]}]],
+     || Request <- [nonsense, {mount, <<"/x">>, {self(), 1, <<"t">>, rw}, bad}, {bind, 1, 2, []}, {unmount, {}},
+                    {mount, <<"/x">>, {self(), 1, <<"t">>, rw}, [rw | tail]}]],
     ?assertEqual(undefined, persistent_term:get(erx_ns, undefined)),
     ?assert(is_process_alive(whereis(erx_ns))).
 
@@ -221,9 +231,10 @@ a_malformed_request_answers_einval_and_changes_nothing() ->
 %% packages grant answers it, observed by the case; and the
 %% app's record naming it there with its layout, as the session's agent holds it.
 app_package(Bytes) ->
-    {ok, Grant, _} = erx_fs:start_link(erx_fs_test_tree, [{observer, self()}, {name, <<"data">>},
+    {ok, Owner, Handle} = erx_fs:start_link(erx_fs_test_tree, [{observer, self()}, {name, <<"data">>},
                                                       {file, <<"clock.app">>, Bytes}], rx),
-    unlink(Grant),
+    unlink(Owner),
+    Grant = {Owner, erx_fs:handle_number(Handle)},
     %% The grant's start asks the tree's root once, before it answers.
     [root] = tree_calls(),
     persistent_term:put({erx, facets}, erx_facets:value(1, #{packages => {?ERX_SERVICE_FILES, {Grant, <<"data">>, rx}}})),
@@ -374,13 +385,13 @@ a_facet_mount_reads_the_registry_at_use() ->
     persistent_term:put({erx, facets}, erx_facets:value(1, #{data => {?ERX_SERVICE_FILES, {Second, <<"data">>, rw}},
                                              other => {?ERX_SERVICE_FILES, {First, <<"data">>, rw}}})),
     ?assertMatch([_, #{provider := {grant, Second, _}}, #{provider := {grant, Second, _}}], at_use()),
-    Remote = remote_pid(),
+    Remote = {remote_pid(), 1},
     persistent_term:put({erx, facets}, erx_facets:value(1, #{data => {?ERX_SERVICE_FILES, {Remote, <<"data">>, rw}}})),
     ?assertMatch([_, #{provider := {grant, Remote, _}}, #{provider := {grant, Remote, _}}], at_use()),
     persistent_term:put({erx, facets}, erx_facets:value(1, #{data => {?ERX_SERVICE_FILES, {First, <<"volume">>, rw}}})),
     ?assertMatch([_, #{provider := {grant, First, <<"volume">>}}, #{provider := {grant, First, <<"volume">>}}],
                  at_use()),
-    persistent_term:put({erx, facets}, erx_facets:value(1, #{data => {?ERX_SERVICE_FILES, First}})),
+    persistent_term:put({erx, facets}, erx_facets:value(1, #{data => {?ERX_SERVICE_FILES, pid(First)}})),
     ?assertMatch([_, #{provider := ended}, #{provider := ended}], at_use()),
     ?assertEqual(#{}, maps:get(monitors, sys:get_state(erx_ns))).
 
@@ -401,7 +412,7 @@ a_facet_entry_takes_the_lesser_of_its_rights_and_its_grants() ->
     ?assertEqual([rw, ro, ro, ro], Rights(rw)),
     ?assertEqual([ro, ro, ro, ro], Rights(ro)),
     ?assertEqual([ro, rx, ro, rx], Rights(rx)),
-    persistent_term:put({erx, facets}, erx_facets:value(1, #{data => {?ERX_SERVICE_FILES, Grant}})),
+    persistent_term:put({erx, facets}, erx_facets:value(1, #{data => {?ERX_SERVICE_FILES, pid(Grant)}})),
     ?assertMatch([_, #{provider := ended}, #{provider := ended}, #{provider := ended}, #{provider := ended}],
                  at_use()).
 
@@ -412,8 +423,8 @@ a_facet_grant_that_ends_leaves_the_table_and_survives_a_restart() ->
     ok = erx_ns:mount({facet, data}, <<"/data">>, [rw]),
     Grant = grant(),
     persistent_term:put({erx, facets}, erx_facets:value(1, #{data => {?ERX_SERVICE_FILES, {Grant, <<"data">>, rw}}})),
-    Grant ! stop,
-    wait_down(Grant),
+    pid(Grant) ! stop,
+    wait_down(pid(Grant)),
     Before = settled(),
     ?assertMatch([_, #{provider := {facet, data}}], Before),
     ?assertMatch([_, #{provider := {grant, Grant, _}}], at_use()),
@@ -529,24 +540,24 @@ an_apps_tree_shows_at_svc_by_its_name() ->
 an_own_tree_mounts_its_grant_at_its_place() ->
     declare([{machine, ?ERX_SERVICE_SVC}, {apps, ?ERX_SERVICE_FILES}, {inspect, ?ERX_SERVICE_FILES}]),
     First = grant(),
-    ?assertEqual(ok, erx_ns:mount_own(machine, {First, <<"machine">>, rw})),
+    ?assertEqual(ok, erx_ns:mount_own(machine, handle(First, <<"machine">>, rw))),
     ?assertEqual([?RELEASE, #{point => [<<"svc">>, <<"machine">>],
                               provider => {own, machine, ?ERX_SERVICE_SVC, First, <<"machine">>},
                               root => [], rights => rw}], settled()),
-    First ! stop,
+    pid(First) ! stop,
     Second = grant(),
-    ?assertEqual(ok, erx_ns:mount_own(machine, {Second, <<"volume">>, ro})),
+    ?assertEqual(ok, erx_ns:mount_own(machine, handle(Second, <<"volume">>, ro))),
     ?assertEqual([?RELEASE, #{point => [<<"svc">>, <<"machine">>],
                               provider => {own, machine, ?ERX_SERVICE_SVC, Second, <<"volume">>},
                               root => [], rights => ro}], settled()),
-    ?assertEqual(ok, erx_ns:mount_own(apps, {Second, <<"apps">>, rw})),
+    ?assertEqual(ok, erx_ns:mount_own(apps, handle(Second, <<"apps">>, rw))),
     ?assertEqual([[<<"svc">>, <<"machine">>], [<<"apps">>]], [Point || #{point := Point} <- tl(settled())]),
-    ?assertEqual({error, enoent}, erx_ns:mount_own(echo, {Second, <<"echo">>, rw})),
-    ?assertEqual({error, enoent}, erx_ns:mount({own, echo, {Second, <<"echo">>, rw}}, <<"/echo">>, [rw])),
+    ?assertEqual({error, enoent}, erx_ns:mount_own(echo, handle(Second, <<"echo">>, rw))),
+    ?assertEqual({error, enoent}, erx_ns:mount({own, echo, handle(Second, <<"echo">>, rw)}, <<"/echo">>, [rw])),
     ?assertEqual([[<<"svc">>, <<"machine">>], [<<"apps">>]], [Point || #{point := Point} <- tl(settled())]),
-    ?assertEqual({error, enoent}, erx_ns:mount_own(inspect, {Second, <<"inspect">>, rw})),
-    Second ! stop,
-    wait_down(Second),
+    ?assertEqual({error, enoent}, erx_ns:mount_own(inspect, handle(Second, <<"inspect">>, rw))),
+    pid(Second) ! stop,
+    wait_down(pid(Second)),
     ?assertEqual([ended, ended], [Provider || #{provider := Provider} <- tl(settled())]).
 
 %% An own tree's entry is marked from the interface its provider keeps, as a facet's
@@ -557,8 +568,8 @@ an_own_service_tree_is_marked() ->
     declare([{machine, ?ERX_SERVICE_SVC}, {apps, ?ERX_SERVICE_FILES}]),
     Machine = grant(),
     Apps = grant(),
-    ok = erx_ns:mount_own(machine, {Machine, <<"machine">>, rw}),
-    ok = erx_ns:mount_own(apps, {Apps, <<"apps">>, rw}),
+    ok = erx_ns:mount_own(machine, handle(Machine, <<"machine">>, rw)),
+    ok = erx_ns:mount_own(apps, handle(Apps, <<"apps">>, rw)),
     ok = erx_ns:bind(<<"/svc/machine">>, <<"/mnt">>, [ro]),
     ?assertEqual([#{point => [<<"svc">>, <<"machine">>], provider => {grant, Machine, <<"machine">>}, root => [],
                     rights => rw, nofollow => true},
@@ -575,7 +586,7 @@ a_mount_below_svc_shadows_the_facet_of_its_name() ->
     Bt = grant(),
     Own = grant(),
     persistent_term:put({erx, facets}, erx_facets:value(1, #{bluetooth => {?ERX_SERVICE_SVC, {Bt, <<"bt">>, ro}}})),
-    ok = erx_ns:mount({Own, <<"mine">>, rw}, <<"/svc/bluetooth">>, [rw]),
+    ok = erx_ns:mount(handle(Own, <<"mine">>, rw), <<"/svc/bluetooth">>, [rw]),
     ok = erx_ns:bind(<<"/svc/bluetooth">>, <<"/mnt">>, [ro]),
     ?assertEqual([{[<<"svc">>, <<"bluetooth">>], {grant, Own, <<"mine">>}}, {[<<"mnt">>], {grant, Own, <<"mine">>}}],
                  [{Point, Provider} || #{point := Point, provider := Provider} <- tl(at_use())]),
@@ -624,7 +635,7 @@ facet_mount_refusals() ->
              {einval, {facet, data}, <<"/data">>, [{tree, <<"data">>}, rw]},
              {einval, {facet, data}, <<"/data">>, [{tree, <<"data">>}, rw, ro]},
              {einval, {facet, data}, <<"data">>, [{tree, <<"data">>}]},
-             {einval, {remote_pid(), <<"data">>, rw}, <<"/data">>, [rw]}]],
+             {einval, {remote_pid(), 1, <<"data">>, rw}, <<"/data">>, [rw]}]],
     ?assertEqual(undefined, persistent_term:get(erx_ns, undefined)).
 
 %% An entry on a facet the registry holds as one of the media interface carries the
@@ -646,7 +657,7 @@ a_media_facet_entry_follows_no_link() ->
     ok = erx_ns:mount({facet, usb}, <<"/usb">>, [rw]),
     ok = erx_ns:mount({facet, data}, <<"/data">>, [rw]),
     ok = erx_ns:bind(<<"/data">>, <<"/d">>),
-    ok = erx_ns:mount({grant(), <<"media">>, rw}, <<"/own">>, [rw]),
+    ok = erx_ns:mount(handle(grant(), <<"media">>, rw), <<"/own">>, [rw]),
     {ok, Program} = erx_ns:change({bind, <<"/media/disk0">>, <<"/p">>, [ro]}, table(), erx_ns_prim_stub),
     Marked = fun(Table) -> [Point || #{point := Point, nofollow := true} <- Table] end,
     ?assertEqual({[], [], []}, {Marked(table()), Marked(Program), Marked(at_use())}),
@@ -716,13 +727,13 @@ flush() ->
 %% here until erx_path:lesser/2 orders it; a grant of rights outside the ABI answers eio.
 every_pair_of_the_abis_rights_is_ordered_test() ->
     Members = [Rights || {Rights, _} <- ?ERX_FILES_RIGHTS_MEMBERS],
-    Pid = self(),
+    Grant = {self(), 1},
     Entry = fun(Asked) -> #{point => [<<"d">>], provider => {facet, data}, root => [], rights => Asked} end,
-    [?assertMatch([#{provider := {grant, Pid, <<"data">>}}],
-                  with_registry([Entry(Asked)], #{data => {?ERX_SERVICE_FILES, {Pid, <<"data">>, Granted}}}))
+    [?assertMatch([#{provider := {grant, Grant, <<"data">>}}],
+                  with_registry([Entry(Asked)], #{data => {?ERX_SERVICE_FILES, {Grant, <<"data">>, Granted}}}))
      || Asked <- Members, Granted <- Members],
     ?assertMatch([#{provider := ended}],
-                 with_registry([Entry(rw)], #{data => {?ERX_SERVICE_FILES, {Pid, <<"data">>, bogus}}})).
+                 with_registry([Entry(rw)], #{data => {?ERX_SERVICE_FILES, {Grant, <<"data">>, bogus}}})).
 
 %% The client on a grant of erx_fs (design-files.md, Version and attach, and Erlang
 %% clients): each operation walks from NOFID, the grant's root, into fids of its own and
@@ -747,12 +758,12 @@ a_file_call_walks_from_nofid_and_never_attaches_test() ->
 %% nothing; every other malformed request is the funnel's to refuse, so it reaches the
 %% grant and comes back as the funnel's einval, as a negative count does.
 the_funnel_alone_checks_a_request_against_the_grammar_test() ->
-    {Grant, {Pid, Tree, rw} = Entry} = traced_grant([]),
+    {Grant, {At, Tree, rw} = Entry} = traced_grant([]),
     ?assertEqual([{error, einval}], erx_file_remote:exchange(Entry, [{read, 1, 0, -1}])),
     ?assertMatch([{read, 1, 0, -1}], received(Grant)),
     [?assertEqual([{error, einval}], erx_file_remote:exchange(Entry, [{walk, ?ERX_P9_NOFID, 1, Names}]))
      || Names <- [[<<".">>], [<<"..">>], [<<>>], [<<"d">>, <<"..">>]]],
-    ?assertEqual([{error, erofs}], erx_file_remote:exchange({Pid, Tree, ro}, [{write, 1, 0, <<"k">>}])),
+    ?assertEqual([{error, erofs}], erx_file_remote:exchange({At, Tree, ro}, [{write, 1, 0, <<"k">>}])),
     ?assertEqual([], received(Grant)),
     stop_grant(Grant).
 
@@ -763,13 +774,13 @@ an_open_fid_on_an_ended_grant_answers_eio_test() ->
     stop_grant(Grant),
     ?assertEqual({error, eio}, erx_file_remote:open_fid(Entry, [<<"f">>])).
 
-%% A writable grant of erx_fs_test_tree whose received messages the case traces, and its
-%% entry as a namespace holds it.
+%% A writable grant of erx_fs_test_tree whose owner's received messages the case traces,
+%% and its entry as a namespace holds it: where the grant is, its tree and its rights.
 traced_grant(Args) ->
-    {ok, Grant, Entry} = erx_fs:start_link(erx_fs_test_tree, [{name, <<"data">>} | Args], rw),
-    unlink(Grant),
-    1 = erlang:trace(Grant, true, ['receive']),
-    {Grant, Entry}.
+    {ok, Owner, Handle} = erx_fs:start_link(erx_fs_test_tree, [{name, <<"data">>} | Args], rw),
+    unlink(Owner),
+    1 = erlang:trace(Owner, true, ['receive']),
+    {Owner, {{Owner, erx_fs:handle_number(Handle)}, erx_fs:handle_tree(Handle), rw}}.
 
 %% The requests the grant received since the last call, in order.
 received(Grant) ->
@@ -779,7 +790,7 @@ received(Grant) ->
 
 traced(Grant) ->
     receive
-        {trace, Grant, 'receive', {erx_9p, _, _, Request}} -> [Request | traced(Grant)];
+        {trace, Grant, 'receive', {_No, {erx_9p, _, _, Request}}} -> [Request | traced(Grant)];
         {trace, Grant, 'receive', _} -> traced(Grant)
     after 0 -> []
     end.

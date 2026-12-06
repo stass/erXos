@@ -51,7 +51,7 @@ with_dev(Case) ->
                                try Case(Fixture, Dev)
                                after
                                    _ = erlang:trace(all, false, [call]),
-                                   exit(Tree, kill)
+                                   exit(pid(Tree), kill)
                                end
                        end).
 
@@ -66,22 +66,22 @@ dev(Name) ->
     {ok, Conn} = erx_draw_conn:start(#{window => Window}),
     Args = #{window => #{window => Window, conn => Conn, display => ?SERVICE,
                          clipboard => erx_win:clipboard(?SERVICE)}},
-    {ok, Tree, _} = erx_fs:start_link(erx_session_export, Args, rw, #{client => own}),
-    unlink(Tree),
+    Tree = started(erx_fs:start_link(erx_session_export, Args, rw, #{client => own})),
+    unlink(pid(Tree)),
     {ok, _} = call(Tree, {attach, ?ROOT, ?ERX_P9_NOFID, <<"user">>, <<"export">>, 0}),
     #{tree => Tree, window => Window, conn => Conn}.
 
 %% One request and its reply, as erx_file_remote sends it: to a fresh alias.
 call(Grant, Request) ->
     Alias = alias([reply]),
-    Grant ! {erx_9p, Alias, self(), Request},
+    to(Grant, {erx_9p, Alias, self(), Request}),
     receive {erx_9p, Alias, Reply} -> Reply after ?WAIT -> erlang:error({no_reply, Request}) end.
 
 %% One request sent and not waited for: the alias its reply comes to, which stays active
 %% after the reply, so a second reply to it would arrive too.
 send(Grant, Request) ->
     Alias = alias(),
-    Grant ! {erx_9p, Alias, self(), Request},
+    to(Grant, {erx_9p, Alias, self(), Request}),
     Alias.
 
 %% The reply at Alias, or none when none arrives within Wait milliseconds.
@@ -171,7 +171,7 @@ clipboard_grant() ->
 %% Whether Grant watches Owner, as a grant watches a client holding an open fid on it.
 watches(Grant, Owner) ->
     {monitored_by, Watchers} = process_info(Owner, monitored_by),
-    lists:member(Grant, Watchers).
+    lists:member(pid(Grant), Watchers).
 
 %% Runs Fun in a process of its own that stays alive, so the fids it makes stay its own
 %% until it ends: its answer and the process.
@@ -272,7 +272,7 @@ waiting_kbd_reads_on_two_windows_leave_the_display_grant_free_test() ->
             ?assertEqual(ok, erx_win:present(Window1, [{0, 0, 1, 1}])),
             ?assertEqual([], [Answer || Read <- Reads, (Answer = replied(Read, 0)) =/= none])
         after
-            exit(Tree2, kill)
+            exit(pid(Tree2), kill)
         end
     end).
 
@@ -305,7 +305,7 @@ sent_counts() ->
 the_handler_and_its_dev_end_at_the_connection_s_end_test() ->
     erx_win_tests:with(fun(_Fixture) ->
         ok = erx_fs_version:init(),
-        {{ok, {Tree, _, _}}, Handler} = in_holder(fun() -> erx_session_export:start_window(?SERVICE) end),
+        {{ok, {Tree, _, _, _}}, Handler} = in_holder(fun() -> erx_session_export:start_window(?SERVICE) end),
         {links, Links} = process_info(Handler, links),
         [Conn] = Links -- [Tree],
         Watches = [monitor(process, Ended) || Ended <- [Handler, Tree]],
@@ -327,3 +327,15 @@ the_clipboard_opens_on_a_fid_of_its_own_test() ->
         ?assertMatch({error, _}, erx_win:clipboard_open(?SERVICE, 0)),
         [Pid ! stop || Pid <- [Refused, Holder]]
     end).
+
+%% Grants ----------------------------------------------------------------
+
+%% A grant as its owner's start answered it, {Owner, GrantNo}.
+started({ok, Owner, Handle}) ->
+    {Owner, erx_fs:handle_number(Handle)}.
+
+pid({Owner, _No}) -> Owner.
+
+%% A frame sent to a grant, as a client of the owner's own domain sends it.
+to({Owner, No}, Frame) ->
+    Owner ! {No, Frame}.

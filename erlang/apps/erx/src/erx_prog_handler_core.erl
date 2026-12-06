@@ -716,8 +716,8 @@ dev_rights(Table) -> [Rights || #{rights := Rights} <- at_dev(Table)].
 %% the rights its handle carries, in place of every entry at /dev itself
 %% (docs/design-files.md, "A program's window", step 4), a grant the session
 %% mounts there among them, whose rights capped the window (writes_dev/2).
-window_dev(Table, {Pid, Tree, Rights}) ->
-    without_dev(Table) ++ [#{point => [<<"dev">>], provider => {grant, Pid, Tree},
+window_dev(Table, {Owner, No, Tree, Rights}) ->
+    without_dev(Table) ++ [#{point => [<<"dev">>], provider => {grant, {Owner, No}, Tree},
                              root => [<<"dev">>], rights => Rights}].
 
 without_dev(Table) -> [Entry || #{point := Point} = Entry <- Table, Point =/= [<<"dev">>]].
@@ -761,19 +761,19 @@ dev_joined(Table, own, _Shared) ->
     Table;
 dev_joined(Table, shared, none) ->
     Table;
-dev_joined(Table, shared, {Pid, Tree, Rights}) ->
+dev_joined(Table, shared, {Owner, No, Tree, Rights}) ->
     Points = case at_dev(Table) of
                  [] -> [[<<"dev">>]];
                  [_ | _] -> [[<<"dev">>, Name] || Name <- map_get(dev, exported())]
              end,
-    Table ++ [#{point => Point, provider => {grant, Pid, Tree}, root => Point, rights => Rights}
+    Table ++ [#{point => Point, provider => {grant, {Owner, No}, Tree}, root => Point, rights => Rights}
               || Point <- Points].
 
 bin_joined(Table, none) ->
     Table;
-bin_joined(Table, {Pid, Tree, Rights}) ->
+bin_joined(Table, {Owner, No, Tree, Rights}) ->
     case [Point || #{point := Point} <- Table, Point =:= [] orelse Point =:= [<<"bin">>]] of
-        [[]] -> Table ++ [#{point => [<<"bin">>], provider => {grant, Pid, Tree}, root => [<<"bin">>], rights => Rights}];
+        [[]] -> Table ++ [#{point => [<<"bin">>], provider => {grant, {Owner, No}, Tree}, root => [<<"bin">>], rights => Rights}];
         _ -> Table
     end.
 
@@ -858,8 +858,8 @@ step(#core{phase = reserving, todo = [{N, {buffer, _, _}} | Todo], made = Made, 
      {reserved, {mem, Lease, Pages, Offset}}) when ?IS_POS(Lease), ?IS_POS(Pages) ->
     reserve_next(C#core{todo = Todo, made = [{N, {mem, Lease, Pages}} | Made],
                         offsets = [{N, Offset} | Offsets]});
-step(#core{phase = reserving, todo = [], window = {window, _}} = C, {windowed, {Pid, _, _} = DevGrant})
-  when is_pid(Pid) ->
+step(#core{phase = reserving, todo = [], window = {window, _}} = C, {windowed, {Owner, No, _, _} = DevGrant})
+  when is_pid(Owner), ?IS_POS(No) ->
     reserve_next((windowed(C, DevGrant))#core{window = none});
 step(#core{phase = reserving} = C, {refused, Errno}) when is_atom(Errno) ->
     {C#core{phase = {ended, normal}}, undo(C) ++ [{answer, {error, Errno}}]};
@@ -985,8 +985,8 @@ step(C, _Event) ->
 %% /dev; a window that failed once its opening began ends the handler.
 first_window(C, Slot, Case, _Path, _Flags, _Mode, {error, enodev}) ->
     file_reply(C, Case, Slot, {error, enodev});
-first_window(C, Slot, Case, Path, Flags, Mode, {ok, {Pid, _, _} = DevGrant})
-  when is_pid(Pid) ->
+first_window(C, Slot, Case, Path, Flags, Mode, {ok, {Owner, No, _, _} = DevGrant})
+  when is_pid(Owner), ?IS_POS(No) ->
     relay_open((windowed(C, DevGrant))#core{first = never}, Slot, Case, Path, Flags, Mode);
 first_window(C, _Slot, _Case, _Path, _Flags, _Mode, {failed, Errno}) when is_atom(Errno) ->
     {C#core{phase = {ended, {shutdown, {window, Errno}}}, queue = queue:new()}, []}.

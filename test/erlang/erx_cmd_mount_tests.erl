@@ -22,8 +22,9 @@ line(Entry, Type) -> iolist_to_binary(erx_cmd_mount:line(Entry, Type)).
 entry(Provider, Point, Root, Rights) ->
     #{point => Point, provider => Provider, root => Root, rights => Rights}.
 
-%% A pid of this node, printed as pid_to_list/1 prints it.
-server() -> list_to_pid("<0.88.0>").
+%% A grant's address on a server of this node, {Owner, GrantNo}: its owner prints as
+%% pid_to_list/1 prints it.
+server() -> {list_to_pid("<0.88.0>"), 1}.
 
 %%% Layout
 
@@ -149,19 +150,19 @@ start_media() ->
     persistent_term:put(erx_ns_prim_stub_walk, true),
     {ok, Ns} = erx_ns:start_link(erx_ns_prim_stub),
     unlink(Ns),
-    {ok, Grant, Handle} = erx_fs:start_link(erx_fs_test_tree, [{name, <<"media">>}], rw),
-    unlink(Grant),
+    {ok, Owner, Handle} = erx_fs:start_link(erx_fs_test_tree, [{name, <<"media">>}], rw),
+    unlink(Owner),
     ok = erx_ns:mount(Handle, <<"/media">>, [rw]),
     ok = erx_ns:mount_facets([]),
-    1 = erlang:trace(Grant, true, ['receive']),
-    {Ns, Grant}.
+    1 = erlang:trace(Owner, true, ['receive']),
+    {Ns, {Owner, erx_fs:handle_number(Handle)}}.
 
-stop_media({Ns, Grant}) ->
+stop_media({Ns, {Owner, _No}}) ->
     [begin
          Ref = monitor(process, Pid),
          exit(Pid, kill),
          receive {'DOWN', Ref, process, Pid, _} -> ok end
-     end || Pid <- [Ns, Grant]],
+     end || Pid <- [Ns, Owner]],
     persistent_term:erase(erx_ns),
     persistent_term:erase(erx_ns_prim_stub_walk),
     flush().
@@ -202,7 +203,9 @@ write_at(Path, Bytes) ->
             Refused
     end.
 
-%% The requests the grant received since the last call.
+%% The requests the grant's owner received since the last call.
+received({Owner, _No}) ->
+    received(Owner);
 received(Grant) ->
     Ref = erlang:trace_delivered(Grant),
     receive {trace_delivered, Grant, Ref} -> ok end,

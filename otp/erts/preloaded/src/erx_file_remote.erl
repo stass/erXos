@@ -74,7 +74,7 @@
 %% one request and answers its id at once, send_flush/2 sends a flush of the request an
 %% id names, and take/2 tells whether a message the caller received answers an id.
 -export([exchange/2, send/2, send_flush/2, take/2]).
--export_type([request_id/0]).
+-export_type([request_id/0, grant/0]).
 -export([read_file_info/3, read_link/2, list_dir/2, write_file_info/3, set_attr/4, make_dir/2, make_dir/3,
          del_dir/2, delete/2, rename/3, make_link/3, make_symlink/3]).
 -export([open/3, open_flags/4, open_fid/2, read_file/2, set_cwd/2, identity/2, statfs/2, readdir/3]).
@@ -88,7 +88,9 @@
 -include("file.hrl").
 -include("generated/erx_abi.hrl").
 
--type grant() :: {pid(), Tree :: binary(), Rights :: erx_abi_enums:files_rights()}.
+%% A grant as a client holds it: where it is, its tree's owner and its number among the
+%% owner's rows, with its tree and its rights.
+-type grant() :: {{pid(), pos_integer()}, Tree :: binary(), Rights :: erx_abi_enums:files_rights()}.
 %% Where the resolver's last action lies on the grant, as names from the tree's root.
 -type where() :: {target, [binary()]} | {parent, [binary()], Name :: binary()}.
 %% erx_path's reply of a walk: the kind of each name passed, and how it ended.
@@ -1578,7 +1580,8 @@ addressed(Monitor, Request) ->
 %% the receiving domain drops a payload past its max_frame without a reply
 %% (design-domains.md, Payload size); every domain that serves or holds a files grant
 %% takes at least files_max_frame_min (property 16 of design-system.md), so a message
-%% within it, as external_size/1 measures its encoding, passes any grant's max_frame;
+%% within it, as the owner receives it, {GrantNo, Message}, and as external_size/1
+%% measures its encoding, passes any grant's max_frame;
 %% the receiver's other limits (max_message_heap, funnel_depth, the facet's
 %% max_request) are not checked here. A grant of
 %% this domain, reached without a frame, has the same bound, so the answer does not
@@ -1588,7 +1591,7 @@ addressed(Monitor, Request) ->
 %% einval here, before anything is sent, instead of leaving its caller waiting for a
 %% reply that never comes.
 posted({Owner, No}, Addressed) ->
-    case oversized(Addressed) of
+    case oversized(No, Addressed) of
         false ->
             {ok, [begin erlang:send(Owner, {No, Message}), Id end || {Id, Message} <- Addressed]};
         true ->
@@ -1596,9 +1599,9 @@ posted({Owner, No}, Addressed) ->
             {error, einval}
     end.
 
-oversized([]) -> false;
-oversized([{_, Message} | Addressed]) ->
-    erlang:external_size(Message) > ?ERX_FILES_MAX_FRAME_MIN orelse oversized(Addressed).
+oversized(_No, []) -> false;
+oversized(No, [{_, Message} | Addressed]) ->
+    erlang:external_size({No, Message}) > ?ERX_FILES_MAX_FRAME_MIN orelse oversized(No, Addressed).
 
 %% Liveness is live until the grant's monitor fires, and gone after, when each request
 %% left answers with what arrived before the end.

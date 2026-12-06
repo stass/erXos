@@ -335,5 +335,13 @@ present_area_end_test() ->
 
 call(Grant, Request) ->
     Alias = alias([reply]),
-    Grant ! {erx_9p, Alias, self(), Request},
+    to(Grant, {erx_9p, Alias, self(), Request}),
     receive {erx_9p, Alias, Reply} -> Reply after ?WAIT -> error({no_reply, Request}) end.
+
+%% Grants ----------------------------------------------------------------
+
+pid({Owner, _No}) -> Owner.
+
+%% A frame sent to a grant, as a client of the owner's own domain sends it.
+to({Owner, No}, Frame) ->
+    Owner ! {No, Frame}.

@@ -696,6 +696,11 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Security residuals
 
+* [Medium] files, a flood of frames at a tree's owner (`erlang/apps/erx_files/src/erx_fs.erl`, `spawn_options/1`;
+  design-file-requests.md, "Admission"): the owner's mailbox is off its heap, so frames a client domain sends
+  faster than the owner takes them end no owner, but nothing bounds their queue until each domain's sender
+  keeps at most `file_records` records in flight at a domain (package 3, T3); until then a client that
+  floods an owner grows the serving domain's memory.
 * [Low] files, the domain's file version counter as an activity channel (`erlang/apps/erx_files/src/erx_fs_version.erl`;
   design-files.md, "Identity and version"): every file server of a domain draws its files' versions from
   one counter, as erx_ramfs its inode numbers and the session export its paths, so a client that reads

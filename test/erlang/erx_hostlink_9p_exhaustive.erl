@@ -51,7 +51,7 @@ On every trace it checks, as the host and the grant see the bridge:
 %%   what it names and of the request its chain ends in;
 %% * flushes: the flushes admitted for each request id.
 -record(world, {bridge,
-                grant :: pid(),
+                grant :: {pid(), pos_integer()},
                 outstanding = [] :: [{reference(), request | {flush, reference()}}],
                 sent = #{} :: #{reference() => pos_integer()},
                 abandonable = [] :: [pos_integer()],
@@ -76,7 +76,7 @@ run() ->
 
 %% A session with fid 1 attached to tree a, the one grant's.
 world(Requests, Tags, Budget) ->
-    Grant = spawn(fun() -> receive stop -> ok end end),
+    Grant = {spawn(fun() -> receive stop -> ok end end), 1},
     Trees = fun(<<"a">>) -> {ok, Grant, <<"a">>}; (_) -> error end,
     B0 = erx_hostlink_9p:new(#{trees => Trees, alias => fun make_ref/0, requests => Requests, tags => Tags}),
     {B1, _} = erx_hostlink_9p:step({host, erx_9p:encode(100, {version, ?MSIZE, <<"9P2000.L">>}), 0}, B0),

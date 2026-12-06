@@ -42,8 +42,8 @@ must have been answered.
 
 run([Seed]) ->
     rand:seed(exsss, {9, 4, list_to_integer(Seed)}),
-    A = spawn(fun() -> receive stop -> ok end end),
-    B = spawn(fun() -> receive stop -> ok end end),
+    A = {spawn(fun() -> receive stop -> ok end end), 1},
+    B = {spawn(fun() -> receive stop -> ok end end), 1},
     Trees = fun(<<"a">>) -> {ok, A, <<"a">>}; (<<"b">>) -> {ok, B, <<"b">>}; (_) -> error end,
     Options = #{trees => Trees, pool => ?POOL, alias => fun make_ref/0},
     lists:foreach(fun(_) -> round(erx_hostlink_9p:new(Options), [A, B]) end, lists:seq(1, ?ROUNDS)),

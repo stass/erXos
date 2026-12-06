@@ -465,7 +465,7 @@ a_first_draw_without_a_display_is_enodev_and_retried(_) ->
                        H ! {erx_channel, Port, ?OPEN(4, <<"/dev/draw">>)},
                        NoDisplay = fake(send),
                        Alive = is_process_alive(H) andalso not closed(Port, 5),
-                       persistent_term:put({erx, facets}, erx_facets:value(1, #{display => {?ERX_SERVICE_WINDOWS, {self(), ?ERX_WINDOWS_TREE_BYTES, rw}}})),
+                       persistent_term:put({erx, facets}, erx_facets:value(1, #{display => {?ERX_SERVICE_WINDOWS, {{self(), 1}, ?ERX_WINDOWS_TREE_BYTES, rw}}})),
                        H ! {erx_channel, Port, ?OPEN(5, <<"/dev/draw">>)},
                        Windows = told(opened),
                        Relayed = told(open),
@@ -481,7 +481,7 @@ a_first_draw_without_a_display_is_enodev_and_retried(_) ->
 %% once, with its errno.
 a_first_draw_the_connection_refuses_ends_the_program(_) ->
     first_draw(fun() ->
-                       persistent_term:put({erx, facets}, erx_facets:value(1, #{display => {?ERX_SERVICE_WINDOWS, {self(), ?ERX_WINDOWS_TREE_BYTES, rw}}})),
+                       persistent_term:put({erx, facets}, erx_facets:value(1, #{display => {?ERX_SERVICE_WINDOWS, {{self(), 1}, ?ERX_WINDOWS_TREE_BYTES, rw}}})),
                        persistent_term:put(erx_draw_conn, true),
                        ok = logger:add_handler(?MODULE, ?MODULE, #{config => #{to => self()}}),
                        {H, Port, []} = started([]),
@@ -506,7 +506,7 @@ a_first_draw_the_connection_refuses_ends_the_program(_) ->
 %% window.
 window_names_before_draw_are_enoent(_) ->
     first_draw(fun() ->
-                       persistent_term:put({erx, facets}, erx_facets:value(1, #{display => {?ERX_SERVICE_WINDOWS, {self(), ?ERX_WINDOWS_TREE_BYTES, rw}}})),
+                       persistent_term:put({erx, facets}, erx_facets:value(1, #{display => {?ERX_SERVICE_WINDOWS, {{self(), 1}, ?ERX_WINDOWS_TREE_BYTES, rw}}})),
                        {H, Port, []} = started([]),
                        H ! {erx_channel, Port, ?OPEN(4, <<"/dev/ctl">>)},
                        Ctl = fake(send),
@@ -524,7 +524,7 @@ window_names_before_draw_are_enoent(_) ->
 %% not the order they were sent in.
 opens_behind_the_first_draw_meet_its_tree(_) ->
     first_draw(fun() ->
-                       persistent_term:put({erx, facets}, erx_facets:value(1, #{display => {?ERX_SERVICE_WINDOWS, {self(), ?ERX_WINDOWS_TREE_BYTES, rw}}})),
+                       persistent_term:put({erx, facets}, erx_facets:value(1, #{display => {?ERX_SERVICE_WINDOWS, {{self(), 1}, ?ERX_WINDOWS_TREE_BYTES, rw}}})),
                        {H, Port, []} = started([]),
                        [H ! {erx_channel, Port, ?OPEN(Slot, Path)}
                         || {Slot, Path} <- [{4, <<"/dev/draw">>}, {5, <<"/dev/ctl">>}, {6, <<"/dev/kbd">>},
@@ -557,7 +557,7 @@ program_table_test_() ->
 a_display_installed_after_the_start_is_left_out(_) ->
     Table = [?FACET_ENTRY([<<"n">>, <<"display">>], display)],
     Before = erx_facets:program_table(erx_facets:program(Table)),
-    ok = erx_facets:install(#{display => {?ERX_SERVICE_WINDOWS, {self(), ?ERX_WINDOWS_TREE_BYTES, rw}}}),
+    ok = erx_facets:install(#{display => {?ERX_SERVICE_WINDOWS, {{self(), 1}, ?ERX_WINDOWS_TREE_BYTES, rw}}}),
     After = erx_facets:program_table(erx_facets:program(Table)),
     [?_assertMatch([#{provider := ended}], Before),
      ?_assertEqual([], After)].
@@ -567,11 +567,11 @@ a_display_installed_after_the_start_is_left_out(_) ->
 a_files_facet_replaced_by_a_display_is_left_out(_) ->
     Server = self(),
     Data = ?FACET_ENTRY([<<"data">>], data),
-    ok = erx_facets:install(#{data => {?ERX_SERVICE_FILES, {Server, <<"data">>, rw}}}),
+    ok = erx_facets:install(#{data => {?ERX_SERVICE_FILES, {{Server, 1}, <<"data">>, rw}}}),
     Files = erx_facets:program_table(erx_facets:program([Data])),
-    ok = erx_facets:install(#{data => {?ERX_SERVICE_WINDOWS, {Server, <<"data">>, rw}}}),
+    ok = erx_facets:install(#{data => {?ERX_SERVICE_WINDOWS, {{Server, 1}, <<"data">>, rw}}}),
     Display = erx_facets:program_table(erx_facets:program([Data])),
-    [?_assertEqual([Data#{provider := {grant, Server, <<"data">>}}], Files),
+    [?_assertEqual([Data#{provider := {grant, {Server, 1}, <<"data">>}}], Files),
      ?_assertEqual([], Display)].
 
 %% A display installed as notes, whose server names its tree notes, not the windows
@@ -582,10 +582,10 @@ a_display_under_another_name_and_its_bind_are_left_out(_) ->
     Notes = ?FACET_ENTRY([<<"n">>, <<"notes">>], notes),
     Bind = Notes#{point := [<<"mnt">>, <<"w">>], root := [<<"client">>]},
     Data = ?FACET_ENTRY([<<"data">>], data),
-    ok = erx_facets:install(#{notes => {?ERX_SERVICE_WINDOWS, {Server, <<"notes">>, rw}},
-                              data => {?ERX_SERVICE_FILES, {Server, <<"data">>, rw}}}),
+    ok = erx_facets:install(#{notes => {?ERX_SERVICE_WINDOWS, {{Server, 1}, <<"notes">>, rw}},
+                              data => {?ERX_SERVICE_FILES, {{Server, 1}, <<"data">>, rw}}}),
     Granted = erx_facets:program_table(erx_facets:program([Notes, Bind, Data])),
-    ?_assertEqual([Data#{provider := {grant, Server, <<"data">>}}], Granted).
+    ?_assertEqual([Data#{provider := {grant, {Server, 1}, <<"data">>}}], Granted).
 
 %% A program's table with a display's facet at /n/display, beside the release slice
 %% (docs/design-files.md, "Narrowing for a program"): the handler resolves the image
@@ -635,7 +635,7 @@ a_path_call_walks_the_export_as_it_stands(_) ->
                          {H, Port, []} = started([]),
                          Called = fun(Export, Slot) ->
                                           persistent_term:put({erx_session_export, shared},
-                                                              {Export, <<"export">>, rw}),
+                                                              {Export, 1, <<"export">>, rw}),
                                           H ! {erx_channel, Port,
                                                {erx_prog, 1, Slot, {file, stat, <<"/dev/null">>, follow}}},
                                           receive {erx_win, {path_call, _Call, Table}} -> Table
@@ -644,13 +644,13 @@ a_path_call_walks_the_export_as_it_stands(_) ->
                                   end,
                          Opened = fun(Export, Slot) ->
                                           persistent_term:put({erx_session_export, shared},
-                                                              {Export, <<"export">>, rw}),
+                                                              {Export, 1, <<"export">>, rw}),
                                           H ! {erx_channel, Port, ?OPEN(Slot, <<"/dev/null">>)},
                                           receive {erx_win, {open, _Path, Table}} -> Table
                                           after ?WAIT -> none
                                           end
                                   end,
-                         At = fun(Export) -> #{point => [<<"dev">>], provider => {grant, Export, <<"export">>},
+                         At = fun(Export) -> #{point => [<<"dev">>], provider => {grant, {Export, 1}, <<"export">>},
                                                root => [<<"dev">>], rights => rw}
                               end,
                          [First, Second] = [list_to_pid("<0.4545.0>"), list_to_pid("<0.4546.0>")],
@@ -785,7 +785,7 @@ held_runner() ->
 on_a_display(Entries, Case) ->
     Display = ?FACET_ENTRY([<<"n">>, <<"display">>], display),
     persistent_term:put({erx_file_description, table}, Entries ++ [Display]),
-    ok = erx_facets:install(#{display => {?ERX_SERVICE_WINDOWS, {self(), ?ERX_WINDOWS_TREE_BYTES, rw}}}),
+    ok = erx_facets:install(#{display => {?ERX_SERVICE_WINDOWS, {{self(), 1}, ?ERX_WINDOWS_TREE_BYTES, rw}}}),
     try Case()
     after
         [persistent_term:erase(Key) || Key <- [{erx_file_description, table}, {erx, facets}, erx_win]]

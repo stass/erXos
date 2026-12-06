@@ -3077,9 +3077,14 @@ other client's request can come between its parts:
   callback's shapes, a next state appended to a handle's answer
   included, reaches the client as `eio`; an own tree's pair whose
   `Answer` is none of its callback's shapes reaches the client as
-  `eio` and the grant keeps its `Tree1`, and an answer that is no pair
-  is a fault of the module, which ends the grant, as the crash of a
-  tree's process ends the grants linked to it. A callback keeps no
+  `eio` and the grant keeps its `Tree1`. A callback that fails with an
+  error or a throw, `init` included, or an own tree's answer that is no pair, is a fault of the
+  module that fails only the request it serves, `eio`, or for `init` the
+  one grant it would start, and the grant keeps the `Tree` it passed in:
+  one owner process serves every grant of its tree, so a callback's
+  fault ends no other client's requests. A callback's exit, as a call
+  to a tree process that has gone makes, and the crash of a tree's own
+  process end the owner, whose supervisor starts it again. A callback keeps no
   state in the process that calls it but an own tree, which the grant
   holds and passes in, and an answer turned into `eio` does not undo
   what the tree did.
