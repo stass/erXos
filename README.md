@@ -308,7 +308,14 @@ Eshell V17.1.1 (type help(). for help)
   log that names where the fault struck: the instruction, the cause and
   the address. The domain service starts the manifest's domains
   and creates others on request; domains message each other as Erlang
-  nodes do.
+  nodes do. `erlang:send/3` takes the
+  option `notify` beside `nosuspend`: a send to another domain that is
+  refused because the connection's queue is busy returns `nosuspend` as in
+  stock OTP, and the sender then gets one `{erx_lane_ready, Node}` message
+  when the queue is free again or the connection ends. `notify` without
+  `nosuspend`, or toward the sender's own node, is `badarg`; this is a
+  documented difference from stock OTP
+  ([design-runtime.md](docs/design-runtime.md#connections-in-erts)).
 * On the development manifests a session's share spans every CPU, so its
   programs may pin a thread to any CPU. A program can therefore load, and
   on the Pi 4 heat, the whole board; Fiasco has no quota to stop it
@@ -445,6 +452,23 @@ Eshell V17.1.1 (type help(). for help)
   the tree's root hash first, and a block that does not match answers
   `eio`. Image packages lie in the partition's `apps/`; no slot writer or
   update is built to write the partition.
+* F2FS's block cache keeps the data of `/data` files in a 4 MiB share of its
+  own, so a read of a block the cache holds does not reach the device. On
+  an Apple M3 Max with QEMU 11.1.3 `virt` under HVF at 1 guest CPU, built by
+  Homebrew clang 23.1.3 with the tree's default flags, the posix bench's
+  `/data` read rows (mean of 10,000 reads, one run each) fall from 146 us to
+  67 us for 4 KiB of the same block and from 311 us to 108 us for 64 KiB of
+  the same blocks. The baseline is the tree without the data share. A read
+  of a block not yet cached costs about 23 us more (147 us to 170 us), the
+  admission into the share; the bench has no 64 KiB cold row.
+* A path operation on a file or directory (`stat`, `readlink`, `statfs`,
+  `mkdir`, `symlink`, `link`, `unlink`, `rename`) names its node by its
+  names in one request to the file's grant, which walks, runs the
+  operation and keeps no fid, where a `stat` was a walk, a `getattr` and
+  a `clunk`. On the same host, accelerator and compiler, with the same
+  bench (median of the posix program's `stat` cell, one boot each), `stat`
+  falls from 42.1 us to 36.8 us on `/tmp` and from 160.6 us to 130.0 us on
+  `/data`. `open` and `close` are unchanged.
 * An F2FS codec reads a volume's superblock and checkpoint pack, its node
   and segment tables, journals, inodes and directory entries, and a mount
   core picks the superblock copy and checkpoint pack and decides the mount
