@@ -1,4 +1,5 @@
 app flavorjit
   applications erx_flavor
   runtime jit
+  memory 62914560
   license "BSD-2-Clause"

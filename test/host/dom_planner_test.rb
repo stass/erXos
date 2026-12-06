@@ -358,7 +358,7 @@ class DomPlannerTest < Minitest::Test
         row.byteslice(72, 4).unpack1('V') == @codec.member('mf_grantee', 'system')
     end
     jit = @codec.decode_layout('erx_mf_apps', bytes, offset: apps, prefix: true).fetch('jit_runtime')
-    assert_equal ["apps template=#{template} first=2 max=4 memory=137363456 principals=5 jit_runtime=#{jit}"],
+    assert_equal ["apps template=#{template} first=2 max=4 memory=128974848 principals=5 jit_runtime=#{jit}"],
                  view_lines(bytes, 'apps').grep(/^apps /)
     { 'app-template' => [apps + 12, template - 1,
                          'an apps row whose app_template is not the session template naming no principal'],

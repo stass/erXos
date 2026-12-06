@@ -68,7 +68,7 @@ refused_test() ->
 %% derives: the template's packages and system rows and one row for each of the
 %% row's services, data, the display and the network, each a row of its own.
 packed_manifest_test() ->
-    {ok, #{apps := #{memory := 137363456, max := 4, packages_row := Packages, system_row := System,
+    {ok, #{apps := #{memory := 128974848, max := 4, packages_row := Packages, system_row := System,
                      services := [#{name := <<"data">>, windows := false, row := Data},
                                   #{name := <<"display">>, windows := true, row := Display},
                                   #{name := <<"net">>, windows := false, row := Net}],

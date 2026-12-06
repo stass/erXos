@@ -1,4 +1,5 @@
 app dataone
   applications erx_appdata
   needs data
+  memory 62914560
   license "BSD-2-Clause"

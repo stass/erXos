@@ -458,9 +458,9 @@ The row's size follows from how the build counts it:
     image's archive needs.
   * The Raspberry Pi 4 sets `max` 4, the card's dashboard and three more
     apps a user installs, so the display pays for four pixel areas, and
-    `memory` 2922 MiB, what the 4 GB board leaves beside the system's
+    `memory` 2880 MiB, what the 4 GB board leaves beside the system's
     budgets and about 256 MiB for the archive: two apps of about
-    1.42 GiB each, room for an unkernel machine apiece. QEMU's `raspi4b`
+    1.40 GiB each, room for an unkernel machine apiece. QEMU's `raspi4b`
     model, with less RAM, boots the board's manifest with the row
     shrunk to it ([design-platforms.md](design-platforms.md#bring-up-under-qemu),
     "The model's image"). A QEMU `virt` machine with more RAM
@@ -485,12 +485,14 @@ The row's size follows from how the build counts it:
   `root_memory` and counted by property 4, that the apps running at
   once share, and the kernel refuses a start that does not fit. So it is
   sized for the apps that run together, not for every app the row can
-  hold: two at the default 64 MiB, each with its session's outer budget
-  of 1 MiB, 130 MiB, which the two-app tests of
-  [Verification and testing](#verification-and-testing) need and which
-  clause 4 needs for a running app beside the principal's wall of one
-  that has ended and not yet retired; the row's 131 MiB (137,363,456
-  bytes) holds them.
+  hold. On QEMU `virt` that is two apps of 60 MiB, each with its
+  session's outer budget of 1 MiB, which the two-app tests of
+  [Verification and testing](#verification-and-testing) need, and 1 MiB
+  for the outer budget of one that has ended (clause 4): the row's
+  123 MiB (128,974,848 bytes). The two-app fixtures declare 60 MiB, and
+  an app at the default 64 MiB runs alone there, beside the storage
+  domain's 8 MiB for the block cache's shares
+  ([design-storage.md](design-storage.md#the-metadata-cache)).
   `root_memory` grows by it, and the packer's check of each board's
   development machine proves that the RAM left beside it still holds
   the archive.

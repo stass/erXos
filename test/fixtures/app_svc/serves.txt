@@ -1,4 +1,5 @@
 app svcecho
   applications erx_svcecho
   serves svc
+  memory 62914560
   license "BSD-2-Clause"

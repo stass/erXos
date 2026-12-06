@@ -162,7 +162,7 @@ limits session
   objects 64
   mappings 128
 limits storage
-  memory 31457280
+  memory 39845888
   outer 1048576
   grant @share.users
   spaces none

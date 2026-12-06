@@ -65,8 +65,8 @@
 # manifest's system baseline; the storage domain holds the block driver and F2FS);
 # 1,000 more idle processes
 # add about 4 MiB, and the rest of the baseline over ERTS and /tmp, 5.8 MiB, is the
-# margin. The system principal's 337 MiB and 48 KiB holds root's one session, whose limits'
-# memory is 36 MiB and outer 1 MiB, the storage domain, 30 MiB and outer 1 MiB, the
+# margin. The system principal's 345 MiB and 48 KiB holds root's one session, whose limits'
+# memory is 36 MiB and outer 1 MiB, the storage domain, 38 MiB and outer 1 MiB, the
 # network domain, 36 MiB and outer 1 MiB, the web domain, 24 MiB and outer 1 MiB, the
 # display domain, 24 MiB and outer 97 MiB and 48 KiB (see below), the PCIe domain, 25 MiB and
 # outer 1 MiB, the USB domain, 32 MiB and outer 1 MiB, the media domain, 25 MiB and outer 1 MiB, and 1 MiB for the outer budget of a domain
@@ -106,8 +106,10 @@
 # since the manifest places the device; with it the devices' 11.375 MiB take the
 # contiguous pool to its 16 MiB bound (docs/design-fiasco.md, "The pool"), which the
 # boot keeps beside root_memory, and leave 4.625 MiB for any other device's memory.
-# The storage domain's 30 MiB is its
-# use rounded up to a whole MiB: 7,635 pool pages, 29.8 MiB, with BeamAsm (more than the
+# The storage domain's 38 MiB (development.txt, limits storage) is its use rounded up
+# to a whole MiB, 30 MiB, and the 8 MiB of the block cache's two full shares, 4 MiB of
+# metadata and 4 MiB of files' data (erx_f2fs_volume's CACHE_SHARES), which its use at
+# rest does not hold. Its use: 7,635 pool pages, 29.8 MiB, with BeamAsm (more than the
 # interpreter the row runs: docs/design-shared-code.md, DlJitExtra), erx_blk
 # and erx_storage running and /data mounted, at rest, measured as Footprint measures
 # (the root's pool pages in use with the domain up minus those once it has ended;
@@ -169,12 +171,12 @@
 #
 # The development machine admits the system domain, root's session and the storage, network,
 # web, display, PCIe, USB and media domains. Admission charges budgets, not use: the system baseline, 46 MiB,
-# the system principal's 337 MiB and 48 KiB (root's session, 36 MiB and outer 1 MiB, the storage
-# domain, 30 MiB and outer 1 MiB, the network domain, 36 MiB and outer 1 MiB, the web
+# the system principal's 345 MiB and 48 KiB (root's session, 36 MiB and outer 1 MiB, the storage
+# domain, 38 MiB and outer 1 MiB, the network domain, 36 MiB and outer 1 MiB, the web
 # domain, 24 MiB and outer 1 MiB, the display domain, 24 MiB and outer 97 MiB and 48 KiB, the PCIe
 # domain, 25 MiB and outer 1 MiB, the USB domain, 32 MiB and outer 1 MiB, the media domain,
 # 25 MiB and outer 1 MiB, and an ended domain's
-# outer 1 MiB), the apps row's 131 MiB and the devices' 11.375 MiB
+# outer 1 MiB), the apps row's 123 MiB and the devices' 11.375 MiB
 # promise all of root_memory but its 8 MiB margin. The network
 # domain's 36 MiB is its use rounded up to a whole MiB, 34 MiB, and 2 MiB of headroom:
 # 8,603 pool pages, 33.6 MiB, with BeamAsm (more than the interpreter the row runs) and
@@ -269,20 +271,21 @@ limits display
   objects 32
   mappings 64
 principal system
-  memory 353419264
+  memory 361807872
   grant @share.users
   domains 1
   names 64
   default_limits @limits.native
   ceiling_limits @limits.native
-# The apps row (docs/design-packaging.md, "The apps row"): 131 MiB, two apps of the
-# default 64 MiB with their sessions' outer 1 MiB and the outer budget of one that has
-# ended; max 4, which the archive's room beside root_memory bounds; and data, the display and
+# The apps row (docs/design-packaging.md, "The apps row"): 123 MiB, two apps of
+# 60 MiB with their sessions' outer 1 MiB and the outer budget of one that has ended, so
+# the kiosk suite's two-app fixtures declare 60 MiB and one app at the default 64 MiB
+# runs at a time; max 4, which the archive's room beside root_memory bounds; and data, the display and
 # net, which the build grants the app template. Each app is a principal with a domains
 # quota of one, so max_domains is the seven configured domains, the system principal's one session
 # and the four apps.
 apps
-  memory 137363456
+  memory 128974848
   max 4
   services data display net
 machine

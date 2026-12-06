@@ -182,10 +182,10 @@ because every read of a package is uncached
   `update = none` and fetches the file, tar and zip downloads its
   `deps.lock` pins into `build/examples/NAME`
   (`tools/lib/erx/example_fetch.rb`).
-* An app's memory comes from the `apps` row's one budget: 131 MiB on
-  QEMU `virt` (`config/manifest/qemu-virt-development.txt:280-283`) and
-  66 MiB on the Raspberry Pi 4, whose `max` is 1
-  (`config/manifest/raspi4b-development.txt:110-113`). The `users`
+* An app's memory comes from the `apps` row's one budget: 123 MiB on
+  QEMU `virt` (`config/manifest/qemu-virt-development.txt`, the `apps`
+  row) and 2880 MiB on the Raspberry Pi 4, whose `max` is 4
+  (`config/manifest/raspi4b-development.txt`, the `apps` row). The `users`
   pool that sizes an app's slice from the machine is designed
   ([design-app-model.md](design-app-model.md#memory), step 9 of its
   order of work) and not built.

@@ -1,3 +1,4 @@
 app svcnone
   applications erx_svcecho
+  memory 62914560
   license "BSD-2-Clause"

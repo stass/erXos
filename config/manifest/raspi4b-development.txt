@@ -85,14 +85,14 @@ limits display
   mappings 64
 # The system principal holds root's one session, 36 MiB and outer 1 MiB, and 1 MiB for
 # the outer budget of a domain that has ended while another still holds a connection to
-# it, as QEMU virt's comment explains; the storage domain, 30 MiB and outer 1 MiB; the
+# it, as QEMU virt's comment explains; the storage domain, 38 MiB and outer 1 MiB; the
 # network domain, 36 MiB and outer 1 MiB; the display domain, 40 MiB and outer 105 MiB
 # and 52 KiB; the PCIe domain, 25 MiB and outer 1 MiB; the USB domain, 32 MiB and outer
 # 1 MiB; the media domain, 25 MiB and outer 1 MiB; the Bluetooth domain, 32 MiB and
-# outer 1 MiB; and the WiFi domain, 32 MiB and outer 1 MiB: 402 MiB and 52 KiB in all.
+# outer 1 MiB; and the WiFi domain, 32 MiB and outer 1 MiB: 410 MiB and 52 KiB in all.
 # The system baseline is QEMU virt's 46 MiB.
 # root_memory, 3346 MiB and 52 KiB before ntpd's and bleuart's principals add their own
-# (their comments), admits the baseline, the principal's 402 MiB and 52 KiB, the apps row's 2888 MiB, the SD
+# (their comments), admits the baseline, the principal's 410 MiB and 52 KiB, the apps row's 2880 MiB, the SD
 # controller's 1 MiB of DMA memory, GENET's 1 MiB of device memory and the VL805's 1 MiB
 # of contiguous memory with 7 MiB no one is promised. Of what the 4 GB Pi 4 the record
 # names leaves the root, RAM less fiasco_reserve, 3718 MiB, it leaves the archive about
@@ -100,15 +100,15 @@ limits display
 # model has less of the record's RAM, so its suite packs this manifest with the apps
 # row and root_memory shrunk by the room the model lacks (ProductionImage::Machine.qemu_model).
 principal system
-  memory 421580800
+  memory 429969408
   grant @share.users
   domains 1
   names 64
   default_limits @limits.native
   ceiling_limits @limits.native
-# The apps row (docs/design-packaging.md, "The apps row"): 2888 MiB, what the 4 GB board
+# The apps row (docs/design-packaging.md, "The apps row"): 2880 MiB, what the 4 GB board
 # leaves beside the system's budgets and the archive's room (root_memory's comment): two
-# apps of 1442 MiB, about 1.41 GiB, each, room for an unkernel machine apiece as separate
+# apps of 1438 MiB, about 1.40 GiB, each, room for an unkernel machine apiece as separate
 # apps, with each session's outer 1 MiB, the outer budget of one that has ended and 1 MiB
 # to spare, or more apps that declare less between them; max 4, the card's dashboard and three more
 # apps a user installs, so the display domain's outer budget pays for four pixel areas,
@@ -117,7 +117,7 @@ principal system
 # quota of one, so max_domains is the eight configured domains, the system principal's one
 # session, the four apps, ntpd and bleuart.
 apps
-  memory 3028287488
+  memory 3019898880
   max 4
   services data display net
 machine

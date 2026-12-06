@@ -1,3 +1,4 @@
 app flavoremu
   applications erx_flavor
+  memory 62914560
   license "BSD-2-Clause"
