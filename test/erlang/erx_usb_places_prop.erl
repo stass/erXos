@@ -160,15 +160,15 @@ reads_take_whole_records_test() ->
     ?assertEqual({ok, erx_input_codec:encode({key, up, 1})}, call(Grant, {read, open(P, 0), 0, 4096})),
     stop(P).
 
-%% A read waiting on an open that closes is answered and takes nothing; the next read
-%% gets the records.
+%% A read waiting on an open that closes is answered by its keeper, eintr since
+%% nothing of it had begun, and takes nothing; the next read gets the records.
 a_close_answers_a_waiting_read_and_takes_nothing_test() ->
     #{grant := Grant, places := Places, streams := Streams} = P = places(),
     Closing = opened(Grant, name(0)),
     Read = send(Grant, {read, Closing, 0, 4096}),
     ?assertEqual(none, reply_within(Read, 50)),
     ?assertEqual(ok, call(Grant, {close, Closing})),
-    ?assertEqual({error, eio}, reply_within(Read, 1000)),
+    ?assertEqual({error, eintr}, reply_within(Read, 1000)),
     F = function(Places),
     F ! occupy,
     ?assertMatch({ok, 0, _}, answer(occupied, F)),

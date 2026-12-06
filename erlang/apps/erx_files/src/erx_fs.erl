@@ -147,7 +147,8 @@ collection counts them (reserve_words/2).
 -callback forget(Node :: term(), Fs :: term()) -> term().
 %% A Handle that only holds Node, for an open with no access: no permission
 %% check and none of open's effects, and it serves no read, write or readdir.
-%% Only clunk of that Handle releases the hold. A tree adds hold with forget.
+%% Only clunk of that Handle releases the hold. A tree that adds hold adds
+%% forget too.
 -callback hold(Node :: term(), Fs :: term()) ->
               answer({ok, Handle :: term()} | {error, file:posix()}).
 -callback getattr(Node :: term(), Fs :: term()) ->

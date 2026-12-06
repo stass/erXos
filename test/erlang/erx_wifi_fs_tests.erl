@@ -212,11 +212,12 @@ a_held_scan_whose_writer_ends_is_settled_by_the_stations_answer_test() ->
     receive {writing, Writer} -> ok after 1000 -> erlang:error(not_writing) end,
     {scan, From} = taken(1000),
     kill(Writer),
-    %% The owner has taken the writer's end, and so sent the service its flush, once
-    %% the held record is gone; the write stays held until the station answers.
-    ok = until(fun() -> maps:get(records, erx_fs:info(pid(Grant))) =:= 0 end),
+    %% The writer's end flushes the station's keeper, but its write stays a held row of
+    %% the owner until the station answers it, which settles it.
+    ok = until(fun() -> not is_process_alive(Writer) end),
     ?assertMatch([_], erx_fs_waits:list(sys:get_state(Fs))),
     answer(From, ok),
+    ok = until(fun() -> maps:get(records, erx_fs:info(pid(Grant))) =:= 0 end),
     ok = until(fun() -> erx_fs_waits:list(sys:get_state(Fs)) =:= [] end),
     Write = write(Grant, <<"scan">>),
     {scan, Next} = taken(1000),

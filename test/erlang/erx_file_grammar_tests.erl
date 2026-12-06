@@ -47,6 +47,7 @@ records() ->
      {lock, ?WAIT, 9, rdlck, 10, 5, 42, true},
      {getlock, ?WORK, 9, wrlck, 0, 0, 42},
      {remove, ?WORK, 9},
+     {rename_open, ?WORK, 9, ?PLACE, <<"g">>},
      {cancel, ?WAIT}].
 
 ok(Record) -> ?G:decode(Record) =:= {ok, Record}.
@@ -154,7 +155,7 @@ writes_test() ->
     ?assertEqual([bytes, size, names], ?G:changes(Open(rdwr, [create, trunc]))),
     ?assertEqual([attrs], ?G:changes({setattr, ?WORK, ?PLACE, #{}})),
     ?assertEqual([attrs, size], ?G:changes({setattr, ?WORK, ?PLACE, #{size => 0}})),
-    Writing = [write, setattr, mkdir, unlink, rename, link, symlink, setxattr, removexattr, remove],
+    Writing = [write, setattr, mkdir, unlink, rename, link, symlink, setxattr, removexattr, remove, rename_open],
     [?assertEqual(lists:member(element(1, Record), Writing) orelse element(1, Record) =:= open
                       andalso element(4, Record) =/= read andalso element(4, Record) =/= none,
                   ?G:writes(Record)) || Record <- records()],

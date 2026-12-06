@@ -172,6 +172,24 @@ rename_open_checks_and_records_its_walked_name_test() ->
     {Root, O8} = open(1, {grant, 11, []}, none, O7),
     ?assertEqual({error, exdev}, reply(1, r(rename_open, [Root, {grant, 11, []}, <<"k">>]), O8)).
 
+%% A rename_open across directories keeps the open's one hold: it takes no
+%% second hold and clunks none, and the directory the open named is forgotten
+%% while the one it names now is kept until the open ends, whose remove clunks
+%% the hold once and forgets that directory.
+rename_open_keeps_its_hold_test() ->
+    {Fs, _, O0} = new([{11, 1, rw, []}]),
+    {Path, O1} = open(1, {grant, 11, [<<"a">>, <<"f">>]}, none, O0),
+    {ok, A} = ?TREE:ino(Fs, [<<"a">>]),
+    {ok, B} = ?TREE:ino(Fs, [<<"a">>, <<"b">>]),
+    {ok, F} = ?TREE:ino(Fs, [<<"a">>, <<"f">>]),
+    ?assertEqual(0, ?TREE:forgets(Fs, A)),
+    {ok, O2} = call(1, r(rename_open, [Path, {grant, 11, [<<"a">>, <<"b">>]}, <<"g">>]), O1),
+    ?assertEqual({1, 0}, {?TREE:calls(Fs, hold), ?TREE:clunks(Fs, {held, F})}),
+    ?assertEqual({1, 0}, {?TREE:forgets(Fs, A), ?TREE:forgets(Fs, B)}),
+    {ok, _} = call(1, r(remove, [Path]), O2),
+    ?assertEqual(none, ?TREE:ino(Fs, [<<"a">>, <<"b">>, <<"g">>])),
+    ?assertEqual({1, 1}, {?TREE:clunks(Fs, {held, F}), ?TREE:forgets(Fs, B)}).
+
 %% A place names a directory for the records that change names in one: an open
 %% on a directory renames within it, as renameat does, and one on a file, or a
 %% file reached by names, is enotdir before the tree sees it; so is a readdir

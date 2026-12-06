@@ -517,3 +517,10 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   closure ([plan.md](plan.md#m11-security-closure)), where a release build may prefer ending the machine with
   a crash record.
 
+* [Low] live, host-link files bridge (`erlang/apps/erx_uart/src/erx_hostlink_files.erl`): the bridge
+  still chooses own domain or sender and builds the record, send and cancel messages itself, a second
+  copy of what `erx_file_remote` exports as `put_record/2`, `answered/2` and `cancel/1`; route it
+  through those. Its tests (`test/erlang/erx_hostlink_9p_tests.erl`) drop the owner's wait, flush and
+  demonitor effects, so no case covers a held record against the bridge: a cancel answered `eintr`,
+  `eio` at a keeper's end, or a clunk that waits for its keepers. Add one with a read the test tree's
+  keeper holds.

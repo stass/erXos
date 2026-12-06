@@ -686,3 +686,11 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   rings for the window's life. Asking `[domains, Id]` for each kept row would let its `{error, scope}` end it.
 * [Low] desktop, stats (`erx_desk_stats_core.erl`, `machine/4`): a machine record whose `memory_free` exceeds
   `memory_total`, two reporters apart, gives a negative used share instead of a gap.
+* [Medium] `erlang/apps/erx_display/src/erx_winfs.erl`, [The window tree](design-display.md#the-window-tree):
+  a window's life rests on `erx_fs_owner` forgetting a node only when no open of its grant names it. The
+  owner design of the file-requests branch (Trees) drops those counts: a walk's hold lasts one record and a
+  step forgets every node it walked, so the step of the directory's own open would forget the window's
+  node and end it at once, and that design and design-display's "learns it from the grant's forget"
+  already disagree. Fix by construction when the owner follows that design: `erx_winfs` serves `hold/2`
+  for a window's directory, ends the window at the clunk of its last hold, and `forget/2` no longer ends
+  one; design-display's text changes with it.
