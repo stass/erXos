@@ -9,10 +9,10 @@ module Erx
   module ABI
     # Emits the Erlang grammar of a record protocol (abi/protocols/file.txt):
     # decode/1 of a record, decode_reply/2 of its reply, changes/1 and
-    # writes/1 from its marks, is_name/1 and operations/0. Every check is a
-    # total boolean function over any term: no atom is made, no list is
-    # walked past its maximum, and only BIFs are called, so a preloaded
-    # module may use it. The model is closed (abi_records.rb), so this file
+    # writes/1 from its marks, pool/1 from its waits, is_name/1 and
+    # operations/0. Every check is a total boolean function over any term:
+    # no atom is made, no list is walked past its maximum, and only BIFs are
+    # called, so a preloaded module may use it. The model is closed (abi_records.rb), so this file
     # only renders.
     class RecordGrammarEmitter
       BASE_MAX = { 'u8' => 0xff, 'u16' => 0xffff, 'u32' => 0xffff_ffff, 'u64' => 0xffff_ffff_ffff_ffff }.freeze
@@ -32,7 +32,7 @@ module Erx
 
       def emit
         [ErlangEmitter::NOTICE.chomp, header, exports, macros, decoding, requests, tags, replies,
-         marks, catalog, kind_checks, helpers].join("\n\n") + "\n"
+         marks, pools, catalog, kind_checks, helpers].join("\n\n") + "\n"
       end
 
       private
@@ -50,7 +50,7 @@ module Erx
       end
 
       def exports
-        "-export([decode/1, decode_reply/2, changes/1, writes/1, is_name/1, operations/0])."
+        "-export([decode/1, decode_reply/2, changes/1, writes/1, pool/1, is_name/1, operations/0])."
       end
 
       # Every limit the table names becomes a macro of the same name.
@@ -177,6 +177,19 @@ module Erx
         "%% What Record changes: bytes, size, names or attrs (docs/design-file-requests.md#the-file-record).\n" \
           "%% Record must have passed decode/1.\n" \
           "-spec changes(tuple()) -> [bytes | size | names | attrs].\n" + clauses.join(";\n") + '.'
+      end
+
+      # The pool each record takes its entry from, as its "waits" line says;
+      # the sender reads it before the record has a tag.
+      def pools
+        clauses = @records.select { |record| record.fetch(:waits) }.map do |record|
+          names = record.fetch(:fields).map { |field, _| field == record.fetch(:waits) ? 'true' : '_' }
+          "pool(#{pattern(record.fetch(:name), ['_'] + names)}) ->\n    wait"
+        end
+        "%% The pool Record takes its entry from (docs/design-file-requests.md#admission): wait\n" \
+          "%% for a record that may wait and whose flag asks, work for every other. Record has a\n" \
+          "%% record's shape; its tag is not read.\n" \
+          "-spec pool(tuple()) -> work | wait.\n" + (clauses + ["pool(_) ->\n    work."]).join(";\n")
       end
 
       def condition(rule)

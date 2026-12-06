@@ -69,6 +69,8 @@
              erx_driver_ctl,
              erx_facet,
              erx_file_description,
+             erx_file_sender,
+             erx_file_sender_core,
              erx_fs_waits,
              erx_hold,
              erx_input_codec,

@@ -121,6 +121,17 @@ bounds_test() ->
     ?assertNot(ok({close, ?WORK, 9, extra})),
     ?assertEqual({error, einval}, ?G:decode(not_a_record)).
 
+%% Only a lock that asks to wait takes a wait entry, whatever its tag, and a record the
+%% wait pool admits is one pool/1 sends there.
+pool_test() ->
+    Lock = fun(Tag, Wait) -> {lock, Tag, 9, wrlck, 0, 0, 1, Wait} end,
+    ?assertEqual(wait, ?G:pool(Lock(none, true))),
+    ?assertEqual(work, ?G:pool(Lock(none, false))),
+    ?assertEqual(work, ?G:pool({getlock, none, 9, wrlck, 0, 0, 1})),
+    [?assertEqual(ok(setelement(2, Record, ?WAIT)), ?G:pool(Record) =:= wait)
+     || Record <- [Lock(?WORK, true), Lock(?WORK, false) | records()],
+        element(1, Record) =/= cancel].
+
 writes_test() ->
     Open = fun(Access, Flags) -> {open, ?WORK, ?PLACE, Access, Flags, 0} end,
     ?assertNot(?G:writes(Open(read, [nofollow, directory]))),

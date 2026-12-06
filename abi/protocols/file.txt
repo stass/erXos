@@ -7,7 +7,7 @@
 # tools/lib/erx/abi_emit_record_grammar.rb generates
 # build/gen/otp/erts/preloaded/src/erx_file_grammar.erl from it: decode/1
 # for a record, decode_reply/2 for its reply, writes/1 and changes/1 from
-# the marks, and is_name/1.
+# the marks, pool/1 from the waits, and is_name/1.
 #
 # A record is {Operation, Tag, Field...}, its fields in the order below.
 # Its Tag is {Pool, Entry, Generation}: Pool is work or wait, the pool the
