@@ -384,9 +384,10 @@ last_end() ->
 %% check (erx_facet:start/3). b's ready answer carries a facet in front of log's
 %% process, bound to b and within the row's max_request, with the interface the
 %% manifest's {system, log} row states; a's carries none. Neither names a system-served
-%% grant among the facets still to come by installation, and no grant reaches the mint
-%% core, where no ready report would ever mint one: the system domain sends none (the
-%% split in booted/1).
+%% grant among the facets still to come by installation. Each grant has its record in
+%% the mint core, which starts no operation for one: b's log is installed from its
+%% answer, and a's two, which its answer left out, stay idle. So the inspect view of a
+%% scope whose grantee is b covers log, and one of a covers nothing.
 %% It starts the service itself: the trace of the domain pids goes to the process that
 %% asks for it, and EUnit runs a fixture's setup in another process than its test.
 served_test() ->
@@ -426,11 +427,13 @@ served() ->
     %% Neither answer names a system-served grant among those still to come by
     %% installation, and the mint core starts no operation for one: it mints a grant
     %% only from its server row's ready report, and the system domain sends none. It
-    %% records the grant the answer installed, as installed, and nothing more. Each of
-    %% these checks alone fails when the split hands the mint core those grants.
+    %% records the grant the answer installed as installed, and the others idle.
     ?assertEqual({#{}, []}, A),
     ?assertEqual([], GrantedB),
-    ?assertEqual(#{{0, log} => {installed, {?ERX_SYSTEM_DOMAIN_ID, 6}, Facet}}, grants()).
+    ?assertEqual(#{{0, log} => {installed, {?ERX_SYSTEM_DOMAIN_ID, 6}, Facet}, {1, clock} => idle, {1, log} => idle},
+                 grants()),
+    ?assertEqual([log], held(6)),
+    ?assertEqual([], held(5)).
 
 %% The manifest's drive windows reach the mint core as grants (docs/design-drives.md,
 %% "How the grant reaches the media domain"), each held by its window row's holder: a's

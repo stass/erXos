@@ -84,15 +84,17 @@ for its whole introduction, mint and installation. Introducing is skipped
 for the system domain as grantee, which every domain is connected to.
 
 The system domain's grants (docs/design-service-namespace.md, "Who reads
-it"). A grant of a service the system domain serves has no operation here:
-the facets answer to its grantee's agent report mints and installs it
-(erx_domain_srv), and {system_installed, Grantee, Id, Facets} then records each
-installed, its server system and its pair the system domain and Id, while Id
-is Grantee's current incarnation. reconcile/1 deletes such a record once its
-pair is no longer current, when its grantee's incarnation ends, and never
-starts an operation for one, so the next incarnation holds only what its own
-answer installed. So every grant a domain holds, whoever serves it, has one
-record, and installed_services/2 reads what a domain holds from it alone.
+it"). A grant of a service the system domain serves has the record and the
+states of any other, its server system, which is always ready: it is kept
+from its row as any grant, its pair is the system domain and its grantee's
+incarnation, and it is idle while it carries no current pair. Only its
+delivery differs. The facets answer to its grantee's agent report mints and
+installs it (erx_domain_srv), so start/4 begins no operation for it and
+leaves it idle, and {system_installed, Grantee, Id, Facets} records each of
+Facets installed on that pair while Id is Grantee's current incarnation. So
+every grant a domain holds, whoever serves it, has one record, and a reader
+that must tell a grant the answer delivers from one a mint delivers, as
+granted_services/2 does, reads the record's server.
 
 The pixel area (docs/design-display.md, "The pixel area"). A pixel area is
 a fact of a pair of domains, not of an introduction: pair_area/3 decides it
@@ -232,8 +234,8 @@ from one counter, so a tag names one of them at most.
                | {installed, pair(), erx_facets:facet()}
                | {failed, pair(), reason()}.
 -type config() :: #{services := [{Server :: row(), name()}],
-                    grants := [{Grantee :: row() | system | {template, template()}, name(), Server :: row(),
-                                Limits :: map()}],
+                    grants := [{Grantee :: row() | system | {template, template()}, name(),
+                                Server :: row() | system, Limits :: map()}],
                     owner := fun((pid()) -> non_neg_integer()),
                     files => [name()],
                     windows => [name()],
@@ -299,8 +301,8 @@ from one counter, so a tag names one of them at most.
 
 -doc """
 The state of a boot from the manifest's service rows, each a server row and a
-name, and its facet rows served by configured domains, each a grantee, the
-service's name, its server row and the grant's limits. A grantee
+name, and its facet rows, each a grantee, the service's name, its server row
+or system and the grant's limits. A grantee
 {template, T}'s grants are kept nowhere here: each session carries the facet
 rows its plan gave it, in its ready report and as a party. Files names the
 services of the interfaces whose parameters files_grant checks
@@ -388,8 +390,11 @@ granted_names(Grantee, State) ->
 The services of configured domains the manifest grants Grantee, as
 granted_names/2 finds them, each its name and its server row, sorted by name: the
 pair that names a service's interface, since two servers may each serve a service
-of one name. A drive grant, installed under {drive, N} and no service's name, is
-none of them: its grantee learns it from its registry.
+of one name. These are the grants a mint delivers after the facets answer, which
+names them so its grantee mounts them first; the record's server tells them
+from the system domain's, which the answer itself installs. A drive grant,
+installed under {drive, N} and no service's name, is none of them: its grantee
+learns it from its registry.
 """.
 -spec granted_services(row() | system, state()) -> [{name(), row()}].
 granted_services(Grantee, #{grants := Grants}) ->
@@ -595,13 +600,12 @@ on_event({session_ended, Id}, #{sessions := Sessions} = State) ->
             %% A session the core never heard reach it may still be a line's peer.
             end_lines(Id, State)
     end;
-on_event({system_installed, Grantee, Id, Facets}, #{grants := Grants} = State) ->
+on_event({system_installed, Grantee, Id, Facets}, State) ->
     case grantee_id(Grantee, State) of
         Id ->
             Pair = {?ERX_SYSTEM_DOMAIN_ID, Id},
-            Installed = #{{Grantee, Name} => (entry(system, Name, #{}, false))#{state := {installed, Pair, Facet}}
-                          || Name := Facet <- Facets},
-            {[], State#{grants := maps:merge(Grants, Installed)}};
+            {[], maps:fold(fun(Name, Facet, Acc) -> set_grant({Grantee, Name}, {installed, Pair, Facet}, Acc) end,
+                           State, Facets)};
         _NotCurrent ->
             {[], State}
     end;
@@ -926,16 +930,18 @@ reconcile(#{grants := Grants} = State) ->
 
 follow(Key, State) ->
     Want = current_pair(Key, State),
-    #{server := Server, state := Have} = grant_entry(Key, State),
-    case {carried_pair(Have), Server} of
-        {Want, _} -> {[], State};
-        %% The system domain's grant ended with its grantee's incarnation; only the next
-        %% incarnation's facets answer grants it again.
-        {_, system} -> {[], remove_grant(Key, State)};
+    #{state := Have} = grant_entry(Key, State),
+    case carried_pair(Have) of
+        Want -> {[], State};
         _ -> start(Key, Want, cancel(Have), State)
     end.
 
+%% The grant Key's delivery to Pair: none for a grant with no current pair, the
+%% facets answer for one the system domain serves, which installs it at its
+%% grantee's agent report (system_installed), and otherwise an operation.
 start(Key, none, Cancel, State) ->
+    {Cancel, set_grant(Key, idle, State)};
+start(Key, {?ERX_SYSTEM_DOMAIN_ID, _GranteeId}, Cancel, State) ->
     {Cancel, set_grant(Key, idle, State)};
 start({Grantee, _Name} = Key, {ServerId, GranteeId} = Pair, Cancel,
       #{next_tag := Tag, deadline := Deadline} = State) ->
@@ -1136,9 +1142,6 @@ find(Tag, #{grants := Grants}) ->
 
 grant_entry(Key, #{grants := Grants}) ->
     maps:get(Key, Grants).
-
-remove_grant(Key, #{grants := Grants} = State) ->
-    State#{grants := maps:remove(Key, Grants)}.
 
 set_grant(Key, Grant, #{grants := Grants} = State) ->
     State#{grants := Grants#{Key := (maps:get(Key, Grants))#{state := Grant}}}.

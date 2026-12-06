@@ -399,12 +399,11 @@ booted(#{lib := Lib} = State) ->
         {{ok, #{host := Host, boot_timeout_s := Seconds, domains := Rows} = Boot}, {ok, Templates}} ->
             Configured = maps:from_list([{Row, Entry} || #{row := Row} = Entry <- Rows]),
             %% The manifest's service rows of configured domains and its facet rows,
-            %% which the manifest check has proved consistent: a configured domain's
-            %% service, and a grant to a session template's sessions, which only a
-            %% configured domain serves, go to the mint core, the system domain's
-            %% to the ready answers.
-            {System, Minted} = lists:partition(fun({_Grantee, _Name, Server, _Limits}) -> Server =:= system end,
-                                               maps:get(grants, Boot, [])),
+            %% which the manifest check has proved consistent: every grant goes to
+            %% the mint core, which keeps its record, and the system domain's also
+            %% to the facets answers, which deliver them.
+            Grants = maps:get(grants, Boot, []),
+            System = [Grant || {_Grantee, _Name, system, _Limits} = Grant <- Grants],
             %% erx_domain_mints takes each configured domain's service as {Server,
             %% Name}; the interface number tells files services, of the interfaces
             %% whose parameters files_grant checks, ?ERX_FILES_GRANT_SERVICES,
@@ -427,7 +426,7 @@ booted(#{lib := Lib} = State) ->
             Interfaces = maps:from_list([{{Server, Name}, Interface}
                                          || {Server, Name, Interface} <- maps:get(services, Boot, [])]),
             Mints = erx_domain_mints:new((maps:get(mint_config, State))#{services => Services,
-                                           grants => Minted, files => Files, windows => Windows,
+                                           grants => Grants, files => Files, windows => Windows,
                                            inputs => Inputs, interfaces => Interfaces, drives => Drives}),
             %% Only configured rows, each its index, read Served: a {template, T}
             %% grant reaches each session through the session's own facet rows, and
@@ -1278,7 +1277,7 @@ answer_agent(Id, #{origin := Origin, node := Node, start := Start} = Domain, Sta
         {configured, Row} ->
             mints({system_installed, Row, Id, Installed}, mints({reachable, Row, Id, Node}, Recorded));
         {session, _Template} ->
-            Reachable = mints({session_reachable, minted_rows(Domain), Id, Node, marked(Start), trees(Domain)},
+            Reachable = mints({session_reachable, held_rows(Domain), Id, Node, marked(Start), trees(Domain)},
                               Recorded),
             mints({system_installed, {session, Id}, Id, Installed}, Reachable);
         request ->
@@ -1560,9 +1559,16 @@ trees(#{rows := Rows, tree := Tree}) ->
     maps:merge(Serves, maps:from_list([{commands, case maps:get(rights, Limits, rw) of rw -> rw; _ -> ro end}
                                        || {start, system, Limits} <- Rows])).
 
-%% A session's rows of configured domains' services, which the mint core grants it.
+%% A session's rows of configured domains' services, which a mint delivers after its
+%% facets answer.
 minted_rows(#{rows := Rows}) ->
     [Row || {_Name, Server, _Limits} = Row <- Rows, Server =/= system].
+
+%% Every grant a session holds, as the mint core records it: its rows, the system
+%% domain's among them, and the code_objects facet the service's policy grants it.
+held_rows(#{rows := Rows}) ->
+    {Name, _Kind, Limits} = code_objects_row(),
+    Rows ++ [{Name, system, Limits}].
 
 served(Grantee, Rows) ->
     Servers = persistent_term:get({erx, serves}, #{}),

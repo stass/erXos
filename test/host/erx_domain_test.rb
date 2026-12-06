@@ -170,16 +170,17 @@ class ErxDomainTest < Minitest::Test
     # The session mark (docs/design-system.md, "Facets a configured domain serves"): a
     # server's end that drops the grants' marks, so its new incarnation's re-mint of the
     # display's session's grant carries none.
-    # Every grant has one record (docs/design-service-namespace.md, "Who reads it"): a
-    # grant of the system domain's service the answer installed and the core never
-    # recorded covers nothing; one kept past its grantee's incarnation covers the next.
+    # Every grant has one record and one lifecycle (docs/design-service-namespace.md,
+    # "Who reads it"): a grant of the system domain's service the answer installed and
+    # the core never recorded covers nothing; one the core delivers by an operation, as
+    # it does a configured domain's, sends the system domain a mint it never answers.
     Fault.new(name: "the system domain's grants left unrecorded", file: MINTS,
-              from: '{[], State#{grants := maps:merge(Grants, Installed)}};',
-              to: '{[], State#{grants := maps:merge(Grants, maps:with([], Installed))}};',
+              from: 'set_grant({Grantee, Name}, {installed, Pair, Facet}, Acc) end,',
+              to: 'set_grant({Grantee, Name}, idle, Acc) end,',
               caught_by: 'system_domains_grants_are_recorded_from_the_answer_test'),
-    Fault.new(name: "a system domain's grant kept past its grantee", file: MINTS,
-              from: '{_, system} -> {[], remove_grant(Key, State)};',
-              to: '{_, system} -> {[], State};',
+    Fault.new(name: "a system domain's grant delivered by an operation", file: MINTS,
+              from: 'start(Key, {?ERX_SYSTEM_DOMAIN_ID, _GranteeId}, Cancel, State) ->',
+              to: 'start(Key, {?ERX_SYSTEM_DOMAIN_ID, _GranteeId, _Never}, Cancel, State) ->',
               caught_by: 'system_domains_grants_are_recorded_from_the_answer_test'),
     Fault.new(name: 'a re-mint that drops the session mark', file: MINTS,
               from: %q{reconcile(State#{rows := Rows#{Row => {Id, ended}}})},

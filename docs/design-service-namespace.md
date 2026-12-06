@@ -659,14 +659,18 @@ domain, so it adds no round trip. An app's tree, installed under
 
 Every grant has such a record, in the domain service's mint core
 (`erx_domain_mints`), whoever serves it, so coverage has one source.
-A grant of a configured domain's service is recorded by the core's own
+The record and its lifecycle are the same for every grant: kept from
+its row, `installed` on the pair of its server's and its grantee's
+incarnations, and idle once either ends. Only the delivery differs. A
+grant of a configured domain's service is delivered by the core's own
 operation. A grant of a service the system domain serves, `start` or
-`machine`, has no operation there: the facets answer to the grantee's
-agent report mints and installs it, and the core records it
-`installed` from that answer, for that incarnation of the grantee. It
-leaves `installed` when that incarnation ends, and the next
-incarnation holds what its own answer installs. The system domain is
-the server's incarnation, and it ends only with the machine.
+`machine`, is delivered by the facets answer to the grantee's agent
+report, which mints and installs it, and the core then records it
+`installed` for that incarnation of the grantee; the core starts no
+operation for it. The system domain is the server's incarnation, and
+it ends only with the machine. A reader that must tell the two
+deliveries apart, as the facets answer's list of grants still to come
+does, reads the record's server.
 
 ### Paths as text
 

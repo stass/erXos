@@ -567,28 +567,41 @@ session_of_no_rows_holds_nothing_test() ->
 
 installed(Id, State) -> erx_domain_mints:installed_services(Id, State).
 
-%% The system domain's grants, which the facets answer minted at the agent report,
-%% are recorded installed from that answer, with no operation of their own, and
-%% leave no record once their grantee's incarnation has ended: G's next incarnation
-%% holds only what its own answer gave it, and no operation starts for start. An
-%% answer for an incarnation that is not its grantee's current one records nothing.
+%% A configuration that also grants G start, a service the system domain serves.
+with_system_grant() ->
+    Config = config([?G]),
+    erx_domain_mints:new(Config#{grants := maps:get(grants, Config) ++ [{?G, start, system, #{}}]}).
+
+%% The system domain's grant has one record and one lifecycle, as any grant: it is
+%% kept from the configuration, idle until its grantee's facets answer installs it on
+%% the pair {system domain, its incarnation}, and idle again once that incarnation
+%% ends. Only its delivery differs: the core starts no operation for it, as the
+%% answer delivers it. An answer for an incarnation that is not its grantee's
+%% current one records nothing.
 system_domains_grants_are_recorded_from_the_answer_test() ->
+    Declared = with_system_grant(),
+    ?assertEqual(idle, maps:get({?G, start}, erx_domain_mints:grants(Declared))),
     {Actions, State} = run([{reachable, ?G, 6, node_of(6)}, {system_installed, ?G, 6, #{start => facet(4)}},
-                            {system_installed, ?G, 5, #{machine => facet(4)}}], new()),
+                            {system_installed, ?G, 5, #{start => facet(5)}}], Declared),
     ?assertEqual([[], [], []], Actions),
     ?assertEqual({installed, {?ERX_SYSTEM_DOMAIN_ID, 6}, facet(4)},
                  maps:get({?G, start}, erx_domain_mints:grants(State))),
     ?assertEqual([start], installed(6, State)),
+    %% The grants still to come by a mint, which the facets answer names beside its own.
     ?assertEqual([data], erx_domain_mints:granted_names(?G, State)),
     {Later, Restarted} = run([{ended, ?G, 6}, {reachable, ?G, 7, node_of(7)}], State),
     ?assertEqual([[], []], Later),
     ?assertEqual([], installed(6, Restarted)),
     ?assertEqual([], installed(7, Restarted)),
-    ?assertNot(maps:is_key({?G, start}, erx_domain_mints:grants(Restarted))).
+    ?assertEqual(idle, maps:get({?G, start}, erx_domain_mints:grants(Restarted))),
+    {_, Again} = run([{system_installed, ?G, 7, #{start => facet(4)}}], Restarted),
+    ?assertEqual([start], installed(7, Again)).
 
-%% A session's: recorded from its answer, and gone with the session.
+%% A session's: kept from its rows, the system domain's beside its configured
+%% servers', installed from its answer, and gone with the session.
 a_sessions_system_grants_end_with_it_test() ->
-    {_, State} = run([{session_reachable, ?ROWS, 9, node_of(9), none, #{}},
+    Rows = ?ROWS ++ [{start, system, #{}}, {code_objects, system, #{}}],
+    {_, State} = run([{session_reachable, Rows, 9, node_of(9), none, #{}},
                       {system_installed, {session, 9}, 9, #{start => facet(4), code_objects => facet(4)}}],
                      sessions()),
     ?assertEqual([code_objects, start], installed(9, State)),
