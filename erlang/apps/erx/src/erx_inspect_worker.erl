@@ -7,12 +7,14 @@ A query worker of the system domain (docs/design-live.md, "The query
 worker"): one process per inspector query, which collects what its own
 runtime knows through erx_inspector's core and asks other domains' agents
 (erx_inspect_agent) for what only their runtimes know, then sends the one
-answer and exits. A top-level path the schema marks as served by a
-configured domain (erx_schema:served_by/1) it asks of that domain's living
-incarnation alone, a record or a listing's entries alike
-(served_query/3); on a machine whose boot manifest configures
-no domain of that name, the path and every path below it name nothing
-(absent/2).
+answer and exits. A service's path, `[svc, NAME | _]`, it routes by the
+server the domain service's view names for NAME: the system domain's it
+collects in its own runtime, and a configured domain's, as a top-level path
+the schema marks as served by a configured domain (erx_schema:served_by/1),
+it asks of that domain's living incarnation alone, a record or a listing's
+entries alike (served_query/3). On a machine whose boot manifest declares
+no such service, or configures no domain of that name, the path and every
+path below it name nothing (absent/2).
 
 * **Who starts it.** A local call in the system domain (call/3), whose
   caller takes the answer at an alias of its own, or an inspect facet
@@ -74,10 +76,11 @@ calls reach the system domain's own domain library.
 -type query() :: {inspect, [erx_schema:segment()], map()} | {entries, [erx_schema:segment()]}
                | {literals, [erx_schema:segment()]}.
 %% The domain service's view: the domains a scope covers, the names of the
-%% rows the boot manifest configures, the same whatever the scope, and for a
-%% principal's scope the services its grantee holds now.
+%% rows the boot manifest configures and each svc service's server, the
+%% system domain or a configured row's name, the same whatever the scope, and
+%% for a principal's scope the services its grantee holds now.
 -type view() :: #{domains := [erx_domain_core:inspect_entry()], configured := [binary()],
-                  services => [atom()]}.
+                  servers := #{binary() => system | binary()}, services => [atom()]}.
 %% view gives what a scope covers, `all` or `{principal, P, D}`;
 %% query_max narrows the query's deadline, for a caller's own timeout
 %% (erx_inspector:inspect/2) or a test; agent_wait narrows an agent's wait
@@ -197,6 +200,7 @@ context(Scope, Options, Owner) ->
       system => maps:get(system, Options, fun erx_inspector:system_report/0),
       devices => maps:get(devices, Options, fun erx_inspector:devices/0),
       scope => Resolved, domains => Domains, known => Known, configured => configured(Answer),
+      servers => servers(Answer),
       machine => machine(ViewScope, Answer, View), self => erx_inspector:runtime_domain()}.
 
 view_scope({principal, _, _} = Scope) -> Scope;
@@ -226,6 +230,11 @@ resolve(Ids, unavailable) when is_list(Ids) -> {Ids, [], false}.
 %% is absent only where the view says no row configures its domain.
 configured({ok, #{configured := Names}}) -> Names;
 configured(unavailable) -> unknown.
+
+%% Each svc service's server, unknown without the view: a service's path is
+%% absent only where the view names no server of its service.
+servers({ok, #{servers := Servers}}) -> Servers;
+servers(unavailable) -> unknown.
 
 %% The whole machine's view, which served_query/3 finds a serving incarnation in:
 %% the view the scope asked when that was the machine's, so presence and
@@ -259,18 +268,22 @@ queried({inspect, Path, _Options}) -> Path;
 queried({entries, Path}) -> Path;
 queried({literals, Path}) -> Path.
 
-%% Whether Path is a service's path a configured domain serves
-%% (erx_schema:served_by/1) on a machine whose boot manifest, as the view
-%% gives it, configures no domain of its name, or a path below one
-%% (docs/design-live.md, "A service's path"). With the view unknown it is never absent. An
-%% absent path answers as a path outside the scope does, `{error, scope}`,
-%% so a reader the path's visibility refuses learns nothing of what the
-%% machine configures.
-absent(Path, #{configured := Configured}) ->
-    case {erx_schema:served_by(Path), Configured} of
-        {none, _Configured} -> false;
-        {{ok, _Name}, unknown} -> false;
-        {{ok, Name}, Names} -> not lists:member(Name, Names)
+%% Whether Path names nothing on this machine as the view gives it: a
+%% service's path whose service no service row declares
+%% (docs/design-service-namespace.md, "Who reports a service's state"), or a
+%% path a configured domain serves (erx_schema:served_by/1) where the boot
+%% manifest configures no domain of its name (docs/design-live.md, "A
+%% service's path"), or a path below either. With the view unknown it is
+%% never absent. An absent path answers as a path outside the scope does,
+%% `{error, scope}`, so a reader the path's visibility refuses learns nothing
+%% of what the machine configures.
+absent(Path, #{configured := Configured, servers := Servers}) ->
+    case {erx_schema:service(Path), erx_schema:served_by(Path)} of
+        {{ok, _Service}, _ServedBy} when Servers =:= unknown -> false;
+        {{ok, Service}, _ServedBy} -> not maps:is_key(Service, Servers);
+        {none, {ok, _Name}} when Configured =:= unknown -> false;
+        {none, {ok, Name}} -> not lists:member(Name, Configured);
+        {none, none} -> false
     end.
 
 present({entries, [processes]}, Context) ->
@@ -371,17 +384,31 @@ role_child(_Role, _Rest) -> named.
 %% * {served, Name}: a path the configured domain Name serves, its record or
 %%   a listing's entries, from the agent
 %%   of its living incarnation (served_query/3), on a machine where it is not
-%%   absent (absent/2, decided before any route);
-%% * local: every other path, and every path outside the scope, by the core.
-route(Path, #{scope := Scope, self := Self}) ->
+%%   absent (absent/2, decided before any route): a service's path whose
+%%   server the view names Name, or one the schema marks served by Name;
+%%   Name is unknown for a service's path while the view is;
+%% * local: a service's path the system domain serves, every other path,
+%%   and every path outside the scope, by the core.
+route(Path, #{scope := Scope, self := Self} = Context) ->
     Reachable = erx_inspector:declared_reachable(Path, erx_schema:resolve(Path), Scope),
     case {Path, Reachable, erx_schema:served_by(Path)} of
+        {[svc | _], {ok, {service, _Name}}, none} -> server(Path, Context);
         {_Path, {ok, _Owner}, {ok, Name}} -> {served, Name};
         {[processes, {pid, Domain, _, _}], {ok, _Owner}, none} when Domain =/= Self -> {agent, Domain};
         {[domains, Domain], {ok, _Owner}, none} when Domain =/= Self -> {agent, Domain};
         {[domains, Domain, Object], {ok, _Owner}, none} when Domain =/= Self, Object =:= group orelse Object =:= budget ->
             {root_object, Domain, Object};
         _ -> local
+    end.
+
+%% The route of a service's path that the scope reaches, by its service's server
+%% in the view; absent/2 has refused a service the view names no server of.
+server(Path, #{servers := Servers}) ->
+    {ok, Service} = erx_schema:service(Path),
+    case Servers of
+        unknown -> {served, unknown};
+        #{Service := system} -> local;
+        #{Service := Name} -> {served, Name}
     end.
 
 %% Domain's group or budget as the scope sees it, while the view holds the
@@ -427,7 +454,10 @@ remote({inspect, Path, _Options} = Query, Domain, #{domains := Domains, known :=
 %% started on request or as a session is never asked. With no living
 %% incarnation of the configured row, each runtime attribute is
 %% unavailable; with no agent yet, or the view unknown, unknown; and a
-%% listing is partial with no entry known (unanswered/4).
+%% listing is partial with no entry known (unanswered/4). A service's path whose
+%% server the view could not name is unknown too.
+served_query(Query, unknown, Context) ->
+    unanswered(Query, {none, served}, unknown, Context);
 served_query(Query, Name, #{machine := Machine} = Context) ->
     case serving(Name, Machine()) of
         unknown -> unanswered(Query, {none, served}, unknown, Context);
@@ -502,10 +532,11 @@ standin(Path, Of, Status, Context) ->
 standin_children({literals, Literals}) -> Literals;
 standin_children({variable, _Descriptor}) -> {partial, []}.
 
-%% Record as the scope sees it: a served path is a top-level path, which the
-%% machine owns, and any other is its domain's.
-of_scoped(Record, {_Domain, served}, #{scope := Scope}) ->
-    erx_inspector:scoped(Record, machine, Scope);
+%% Record as the scope sees it: a served path is its owner's
+%% (erx_inspector:owner/1), a service's path the service's and a top-level
+%% path the machine's, and any other is its domain's.
+of_scoped(#{path := Path} = Record, {_Domain, served}, #{scope := Scope}) ->
+    erx_inspector:scoped(Record, erx_inspector:owner(Path), Scope);
 of_scoped(Record, {Domain, _Service}, Context) ->
     scoped(Record, Domain, Context).
 

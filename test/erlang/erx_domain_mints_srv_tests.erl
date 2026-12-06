@@ -717,6 +717,27 @@ session_without_machine_grant_test() ->
         files_cleanup(Started)
     end.
 
+%% The inspect view names each svc service's server, whatever the scope and whether or
+%% not a grant of it is installed (docs/design-service-namespace.md, "Who reports a
+%% service's state"): the system domain for machine here, and below the configured row
+%% a, by its name, for echo, which a service of another interface would not be.
+the_view_names_each_svc_services_server_test() ->
+    Tree = tree_setup(machine, ?ERX_SERVICE_SVC, []),
+    try
+        [?assertEqual(#{<<"machine">> => system}, maps:get(servers, erx_domain:inspect_view(Scope)))
+         || Scope <- [all, {principal, 1, 5}]]
+    after
+        files_cleanup(Tree)
+    end,
+    [begin
+         Started = setup(Interface),
+         try
+             ?assertEqual(Servers, maps:get(servers, erx_domain:inspect_view(all)))
+         after
+             cleanup(Started)
+         end
+     end || {Interface, Servers} <- [{?ERX_SERVICE_SVC, #{<<"echo">> => <<"a">>}}, {1, #{}}]].
+
 %% A configured domain whose row the manifest grants machine, a tree of the svc interface
 %% the system domain serves, finds the tree's grant in its facets answer, named by its
 %% principal's user name as a session's is, and the grant's one record, installed from

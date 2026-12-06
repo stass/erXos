@@ -15,10 +15,11 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   rules of the `svc` branch, `erx_schema:service/1` and `erx_schema:files/1` and the source check
   `Erx::ServiceNames` are built, and so are `inspect_scope/4` with the grantee's id, the owner
   `{service, NAME}` in `erx_inspector` and coverage from the grantee's installed grant records, read at
-  each query, one record for every grant, the system domain's included; the schema declares no `svc` path
-  until step 4. What remains: (3) the
-  inspect view carrying each service's server, and the worker and the agent routing by it; (4)
-  `erx_procfs`'s two roots and its reuse of what a walk
+  each query, one record for every grant, the system domain's included, and the inspect view naming each
+  service's server, by which the query worker routes a service's path and the agent answers one its
+  declaration serves; the schema declares no `svc` path until step 4. What remains: (4)
+  `erx_procfs`'s two roots, the host runtime's inspect view (`erx_inspector:view/1`) naming the system
+  domain the server of the services it serves, and its reuse of what a walk
   learned (no query for an unmarked literal directory below a service, the walk's record kept for the open,
   the build asked once a grant), the `/svc` entry's expansion in `erx_facets:table/1` by installed name, and
   `mount_own/2` placing a described service's tree file by file, each tree listing `erx_schema:files/1`;

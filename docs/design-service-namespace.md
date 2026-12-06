@@ -143,7 +143,11 @@ service is a file tree its owner serves."
   `installed`; no path under `svc` is declared yet, so the coverage
   reaches nothing until the paths move.
 * `erx_inspect_agent:reports/2` lets an agent answer a served path when
-  `erx_schema:served_by/1` gives its own domain's name (line 156).
+  `erx_schema:served_by/1` gives its own domain's name, and a path
+  `[svc, NAME | _]` when its declaration serves NAME as `svc`; the
+  domain service's inspect view names each `svc` service's server, by
+  which the query worker routes such a path, and no such path is
+  declared yet.
 * `erx_facets:table/1` turns the `/svc` entry into one entry for each
   facet of interface `svc` the registry holds, at `/svc/NAME`, on the
   facet's grant (`otp/erts/preloaded/src/erx_facets.erl`, lines

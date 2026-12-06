@@ -4,7 +4,9 @@
 
 require 'minitest/autorun'
 require 'open3'
+require 'fileutils'
 require 'tmpdir'
+require_relative '../../tools/lib/erx/abi'
 require_relative '../fixtures/erlang_build'
 
 # Runs the EUnit cases of the inspector on stock's emulator (ERX_ERL and ERX_ERLC, which
@@ -13,15 +15,37 @@ require_relative '../fixtures/erlang_build'
 # table's records (test/erlang/erx_app_records_tests.erl), the clock's record
 # (test/erlang/erx_time_records_tests.erl), the runtime
 # agent and the query worker
-# (test/erlang/erx_inspect_agent_tests.erl, erx_inspect_worker_tests.erl), against
+# (test/erlang/erx_inspect_agent_tests.erl, erx_inspect_worker_tests.erl), and the route of a
+# service's path (test/erlang/erx_inspect_route_tests.erl, against erx_schema generated with
+# ROUTE_PATHS, since abi/inspection.txt declares no svc path yet), against
 # the applications compiled whole (ErlangBuild). erx_object_info and erx_clock_nif are compiled
 # but their NIFs are never loaded: the cases reach the kernel only through the pure core.
 class ErxInspectorTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   # The applications the suites exercise, compiled whole (ErlangBuild), and the suites.
   APPLICATIONS = %w[erx erx_shell].freeze
-  TESTS = %w[erx_kernel_records erx_inspector erx_app_records erx_time_records erx_inspect_agent
-             erx_inspect_worker erx_inspect_facet].map { |name| "test/erlang/#{name}_tests.erl" }.freeze
+  TESTS = (%w[erx_kernel_records erx_inspector erx_app_records erx_time_records erx_inspect_agent
+              erx_inspect_worker erx_inspect_facet erx_inspect_route].map { |name| "test/erlang/#{name}_tests.erl" } +
+           ['test/erlang/erx_probe_records.erl']).freeze
+  # The generated erx_schema, which the route suite replaces with one generated from
+  # abi/ with ROUTE_PATHS added: two services under svc, radio, whose attributes runtime
+  # reports, and probe, marked visible owner, whose attributes the service reports
+  # (docs/design-service-namespace.md, "The schema's `svc` branch").
+  Erx::Generated.ensure(root: ROOT)
+  SCHEMA = File.join(Erx::Generated::OUTPUT, Erx::ABI::InspectionEmitter::ERLANG_PATH)
+  ROUTE = 'erx_inspect_route_tests'
+  ROUTE_PATHS = <<~TEXT.gsub(/^/, '  ')
+    kind radio
+      attr channel count reporters runtime visible any build all projections shell,host,proc,web
+      attr peers count reporters runtime visible owner build all projections shell,host,proc,web
+    kind probe
+      attr level count reporters service visible any build all projections shell,host,proc,web
+      attr secret count reporters service visible owner build all projections shell,host,proc,web
+    path listing svc
+    path radio svc radio
+    path probe svc probe
+      visible owner
+  TEXT
   ERX = 'erlang/apps/erx'
 
   # Each fault replaces one passage of one source, and the case it names must fail.
@@ -181,7 +205,22 @@ class ErxInspectorTest < Minitest::Test
     Fault.new(name: 'a path visible all open to a scoped caller', file: INSPECTOR,
               from: "        true -> error;\n        false -> reachable(Path, lists:member(owner, Visible), Scope)",
               to: "        true -> {ok, machine};\n        false -> reachable(Path, lists:member(owner, Visible), Scope)",
-              tests: 'erx_inspect_worker_tests', caught_by: 'a_scoped_caller_reaches_no_device_path_test')
+              tests: 'erx_inspect_worker_tests', caught_by: 'a_scoped_caller_reaches_no_device_path_test'),
+    Fault.new(name: "a service's path asked of a domain named like the service", file: WORKER,
+              from: '#{Service := Name} -> {served, Name}', to: '#{Service := _Name} -> {served, Service}',
+              tests: ROUTE, caught_by: 'a_configured_servers_service_is_asked_of_its_agent_test'),
+    Fault.new(name: 'a service no service row declares present', file: WORKER,
+              from: '{{ok, Service}, _ServedBy} -> not maps:is_key(Service, Servers);',
+              to: '{{ok, _Service}, _ServedBy} -> false;',
+              tests: ROUTE, caught_by: 'a_service_no_row_declares_names_nothing_test'),
+    Fault.new(name: "a service's record scoped as the machine's", file: WORKER,
+              from: 'erx_inspector:scoped(Record, erx_inspector:owner(Path), Scope);',
+              to: '_ = Path, erx_inspector:scoped(Record, machine, Scope);',
+              tests: ROUTE, caught_by: 'a_services_owner_attributes_follow_its_grant_test'),
+    Fault.new(name: "an agent that answers any service's path", file: AGENT,
+              from: '{ok, Service} -> erx_serves:find(Service) =:= {ok, ?ERX_SERVICE_SVC};',
+              to: '{ok, _Service} -> true;',
+              tests: ROUTE, caught_by: 'an_agent_answers_only_the_services_it_declares_test')
   ].freeze
 
   def test_kernel_record_cases_pass_under_eunit
@@ -212,6 +251,10 @@ class ErxInspectorTest < Minitest::Test
     eunit('erx_inspect_facet_tests')
   end
 
+  def test_service_route_cases_pass_under_eunit
+    eunit(ROUTE)
+  end
+
   def test_the_cases_catch_each_seeded_fault
     FAULTS.each do |fault|
       source = File.read(File.join(ROOT, fault.file))
@@ -231,8 +274,9 @@ class ErxInspectorTest < Minitest::Test
   end
 
   # Compiles the applications and the suites, with replaced as ErlangBuild.compile takes it,
-  # and runs Suite's cases (EunitRun).
+  # and runs Suite's cases (EunitRun); the route suite's against its own erx_schema.
   def eunit_run(suite, replaced: {})
+    replaced = replaced.merge(SCHEMA => route_schema) if suite == ROUTE
     Dir.mktmpdir('erx-inspector-test') do |work|
       ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS, replaced: replaced)
       report, errors, status = Open3.capture3('gtimeout', '-k', '10', '120', ENV.fetch('ERX_ERL'), '-noshell',
@@ -240,6 +284,16 @@ class ErxInspectorTest < Minitest::Test
                                               '-eval', ErlangBuild.eunit_eval(suite, keep_log: true),
                                               chdir: work, stdin_data: '')
       EunitRun.new(passed: ErlangBuild.eunit_passed?(report, status), report: report, text: "#{report}\n--- standard error ---\n#{errors}")
+    end
+  end
+
+  # erx_schema generated from a copy of abi/ whose inspection.txt ends with ROUTE_PATHS.
+  def route_schema
+    @route_schema ||= Dir.mktmpdir('erx-route-schema') do |root|
+      FileUtils.cp_r(File.join(ROOT, 'abi'), root)
+      File.write(File.join(root, 'abi/inspection.txt'), ROUTE_PATHS, mode: 'a')
+      schema = Erx::ABI::Model.validate(Erx::ABI::Sources.read(root: root))
+      Erx::ABI::InspectionEmitter.erlang(schema.inspection, schema)
     end
   end
 end

@@ -20,7 +20,10 @@ only this runtime knows, its processes and the paths below them.
   no inspection record shows the count yet.
 * It answers only what its own domain reports (reports/2): `[domains, Self |
   _]`, and `[processes, P | _]` for a `P` of its own domain, every path
-  the schema declares below a process included; a path the schema marks
+  the schema declares below a process included; a service's path `[svc,
+  NAME | _]` when its own declaration (erx_serves:declared/0) says it
+  serves NAME of the interface svc (docs/design-service-namespace.md, "Who
+  reports a service's state"); a path the schema marks
   as served by a configured domain of its domain's name, its node's name
   before the `@` (docs/design-live.md, "A service's path"), with every
   path below it; and the listing
@@ -42,6 +45,8 @@ only this runtime knows, its processes and the paths below them.
 -export([start_link/0, start_link/2, answer/2, handle/3, reports/2, node_name/1]).
 -export_type([agent_self/0]).
 -export([init/2]).
+
+-include("generated/erx_abi.hrl").
 
 -type query() :: {inspect, [erx_schema:segment()], map()} | {entries, [erx_schema:segment()]}.
 -type answer() :: erx_inspector:answer() | erx_inspector:entries().
@@ -141,9 +146,10 @@ runtime_only(#{kind := Kind, attrs := Attrs} = Record) ->
 
 -doc """
 Whether domain Self reports Path, a path its runtime speaks for: its own
-domain's paths, a process of its own domain with every path below it,
-and a path the schema marks as served by a configured domain of Self's
-name. This is the bound on what the
+domain's paths, a process of its own domain with every path below it, a
+service's path whose service its declaration says it serves as svc, and a
+path the schema marks as served by a configured domain of Self's name.
+This is the bound on what the
 agent answers, not a promise of an answer: below `[domains, Self]`,
 erx_inspector collects a domain's paths only in the system domain
 (erx_inspector:collects_domain/2), so such a path is still `{error,
@@ -153,7 +159,11 @@ erx_runtime_records.
 -spec reports(term(), agent_self()) -> boolean().
 reports([domains, Id | _], {Id, _Name}) -> true;
 reports([processes, {pid, Id, _Number, _Serial} | _], {Id, _Name}) -> true;
-reports(Path, {_Id, Name}) -> erx_schema:served_by(Path) =:= {ok, Name}.
+reports(Path, {_Id, Name}) ->
+    case erx_schema:service(Path) of
+        {ok, Service} -> erx_serves:find(Service) =:= {ok, ?ERX_SERVICE_SVC};
+        none -> erx_schema:served_by(Path) =:= {ok, Name}
+    end.
 
 -doc "A domain's name as its node Node spells it: the node's name before the `@`.".
 -spec node_name(node()) -> binary().

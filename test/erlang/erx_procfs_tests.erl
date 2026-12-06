@@ -133,7 +133,7 @@ a_listing_lists_its_ids_and_markers_test() ->
 %% and its own domain's directory is reached.
 a_scoped_tree_lists_its_own_domains_test() ->
     View = fun(_Scope) -> {ok, #{domains => [{10, none, #{name => <<"web">>, principal => 7, state => running}}],
-                                  configured => [], services => []}} end,
+                                  configured => [], servers => #{}, services => []}} end,
     Lookup = fun({_Question, Path}) -> erx_inspect_worker:call({inspect, Path, #{}}, {principal, 7, 70}, #{view => View}) end,
     ?assertEqual([<<"status">>, <<"10">>], names(erx_procfs_core:listing([domains], Lookup({listing, [domains]}), Lookup))),
     ?assertMatch({ok, {dir, [domains, 10]}}, erx_procfs_core:walk([domains], <<"10">>, Lookup)),
@@ -363,7 +363,7 @@ the_root_listing_gathers_no_record_test() ->
 literals_name_what_each_child_s_query_names_test() ->
     View = fun(_Scope) -> {ok, #{domains => [{10, none, #{name => <<"web">>, principal => 7, state => running}},
                                              {11, ended, #{name => <<"old">>, principal => 7, state => ended}}],
-                                  configured => [], services => []}} end,
+                                  configured => [], servers => #{}, services => []}} end,
     Kernel = fun(Object, Domain) -> kernel_record(Object, Domain) end,
     %% A USB controller, a block device and a name the table does not hold.
     Devices = fun() -> {ok, [#{index => 9, compatible => <<"pci1b36,000d">>, role => usb},

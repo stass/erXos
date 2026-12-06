@@ -77,7 +77,7 @@ that has no collector here is
 
 -export([inspect/1, inspect/2, entries/1, literals/1, overview/0]).
 -export([inspect/3, entries/2, literals/2, literals/3, collects/1, route/4, proc_id/1, runtime_domain/0, is_system_runtime/0]).
--export([scoped/3, declared_reachable/3, listing/2, children/2, collects_domain/2]).
+-export([scoped/3, declared_reachable/3, owner/1, listing/2, children/2, collects_domain/2]).
 -export([page/0, page_add/2, page_full/1, page_entries/2, view/1, system_report/0, devices/0, device_name/1]).
 -export_type([scope/0, query_scope/0, answer/0, entries/0, literals/0, page/0]).
 
@@ -214,7 +214,7 @@ view(Scope) ->
             catch exit:_ -> unavailable
             end;
         _ ->
-            {ok, #{domains => [], configured => [], services => []}}
+            {ok, #{domains => [], configured => [], servers => #{}, services => []}}
     end.
 
 -doc """
@@ -420,9 +420,13 @@ covered(all, _Owner) -> true;
 covered(Covered, {domain, Domain}) -> lists:member(Domain, Covered);
 covered(Covered, {service, _Name} = Service) -> lists:member(Service, Covered).
 
-%% A path's owner, by construction from the path: a process is the domain
-%% its proc_id() names, and a path under svc the service its second
-%% segment names (docs/design-service-namespace.md, "The scope").
+-doc """
+A path's owner, by construction from the path: a process is the domain
+its proc_id() names, a path under svc the service its second segment
+names (docs/design-service-namespace.md, "The scope"), and any other path
+the machine.
+""".
+-spec owner([erx_schema:segment()]) -> owner().
 owner([domains, Domain | _]) -> {domain, Domain};
 owner([processes, {pid, Domain, _Number, _Serial}]) -> {domain, Domain};
 owner([svc, Name | _]) when is_atom(Name) -> {service, Name};
@@ -505,7 +509,7 @@ collect([time], _Scope) ->
 collect([cpufreq, _Clock] = Path, Scope) ->
     entry(Path, enumerate([cpufreq], Scope));
 collect(Path, Scope) ->
-    case erx_schema:served_by(Path) of
+    case collector(Path) of
         {ok, Name} -> served(Name, collect, Path);
         none -> listing(Path, enumerate(Path, Scope))
     end.
@@ -544,16 +548,25 @@ enumerate([processes], Scope) ->
     Records = [Record || Pid <- Pids, {ok, Record} <- [erx_process_records:process(Pid, Domain)]],
     page_entries(page_add(Records, page()), Status);
 enumerate(Path, _Scope) ->
-    case erx_schema:served_by(Path) of
+    case collector(Path) of
         {ok, Name} -> served(Name, entries, Path);
         none -> {error, unsupported}
     end.
 
-%% A path the schema marks as served by the configured domain Name, collected by
-%% Function of that domain's collector, `erx_NAME_records`, a module of the serving
-%% application (docs/design-live.md, "A service's path"): a runtime
-%% without that application answers `{error, unavailable}`. The name is the schema's,
-%% so the atom is one the build already knows.
+%% The name of the collector of Path: a service's path is collected by its service's
+%% collector, in its server's runtime, and a path the schema marks served_by NAME by
+%% the collector of the configured domain NAME; no path under svc carries that mark.
+collector(Path) ->
+    case erx_schema:service(Path) of
+        {ok, Name} -> {ok, Name};
+        none -> erx_schema:served_by(Path)
+    end.
+
+%% Path collected by Function of `erx_NAME_records`, Name its collector's
+%% (collector/1), a module of the serving application (docs/design-live.md, "A
+%% service's path"; docs/design-service-namespace.md, "Who reports a service's
+%% state"): a runtime without that application answers `{error, unavailable}`. The name
+%% is the schema's, so the atom is one the build already knows.
 served(Name, Function, Path) ->
     Module = binary_to_atom(<<"erx_", Name/binary, "_records">>),
     case code:ensure_loaded(Module) of

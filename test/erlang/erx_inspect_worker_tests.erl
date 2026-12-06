@@ -60,7 +60,7 @@ options(View, Configured) ->
 
 %% The domain service's view of Domains, on a machine whose manifest configures
 %% the rows Configured.
-view(Domains, Configured) -> #{domains => Domains, configured => Configured, services => []}.
+view(Domains, Configured) -> #{domains => Domains, configured => Configured, servers => #{}, services => []}.
 
 entry({D, ended}) -> {D, ended, none};
 entry({D, Agent}) -> living(D, Agent);

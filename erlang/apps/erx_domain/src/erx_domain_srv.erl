@@ -516,7 +516,8 @@ handle_call(system_report, _From, #{principals := #{system := System}} = State) 
 handle_call({inspect_view, Scope}, _From, #{core := Core, configured := Configured, mints := Mints} = State)
   when Scope =:= all; is_tuple(Scope), tuple_size(Scope) =:= 3, element(1, Scope) =:= principal ->
     View = #{domains => erx_domain_core:inspect_view(Scope, Core),
-             configured => lists:usort([Name || #{name := Name} <- maps:values(Configured)])},
+             configured => lists:usort([Name || #{name := Name} <- maps:values(Configured)]),
+             servers => servers(Configured, Mints)},
     {reply, held(Scope, View, Mints), State};
 %% The machine's end has begun (erx_domain:end_begin/0): no domain is created or restarted
 %% from now on (erx_domain_core:end_begin/1).
@@ -1283,6 +1284,17 @@ answer_agent(Id, #{origin := Origin, node := Node, start := Start} = Domain, Sta
         request ->
             Recorded
     end.
+
+%% Each svc service's server as the inspect view names it, whatever the scope: the
+%% system domain, or the name of the configured row that serves it, whose living
+%% incarnation's agent the query worker asks (docs/design-service-namespace.md, "Who
+%% reports a service's state"). The manifest's service rows are its only source.
+servers(Configured, Mints) ->
+    maps:from_list([{atom_to_binary(Name), server_name(Server, Configured)}
+                    || {Name, Server} <- erx_domain_mints:svc_servers(Mints)]).
+
+server_name(system, _Configured) -> system;
+server_name(Row, Configured) -> maps:get(name, maps:get(Row, Configured)).
 
 %% The inspect view of a principal's scope carries the services its grantee holds now,
 %% each one whose grant to the grantee the mint core records installed

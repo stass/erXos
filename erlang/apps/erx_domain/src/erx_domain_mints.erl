@@ -198,7 +198,7 @@ from one counter, so a tag names one of them at most.
 """.
 
 -export([new/1, step/2, deadline/0, grants/1, granted/3, granted_names/2, granted_services/2, granted_of/3,
-         installed_services/2, in_place/3, settled/3,
+         installed_services/2, svc_servers/1, in_place/3, settled/3,
          pair_area/3]).
 -export_type([state/0, config/0, event/0, action/0, grant/0, key/0, pair/0, query/0]).
 
@@ -417,6 +417,17 @@ installed_services(Id, #{grants := Grants, interfaces := Interfaces}) ->
                                               state := {installed, {_ServerId, Holder}, _}} <- Grants,
                          Holder =:= Id, Name =:= Service,
                          maps:get({Server, Service}, Interfaces, none) =:= ?ERX_SERVICE_SVC]).
+
+-doc """
+Each service of the interface svc the manifest declares, with its server, a
+configured row or `system`, read from the service rows whether or not a grant of
+it is installed. The domain service's inspect view names each one's server, by
+which the inspector's query worker routes a path `[svc, NAME | _]`
+(docs/design-service-namespace.md, "Who reports a service's state").
+""".
+-spec svc_servers(state()) -> [{name(), row() | system}].
+svc_servers(#{interfaces := Interfaces}) ->
+    lists:sort([{Name, Server} || {Server, Name} := ?ERX_SERVICE_SVC <- Interfaces]).
 
 -doc """
 The names of the services granted_services/2 finds for Grantee whose interface, the
