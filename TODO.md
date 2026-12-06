@@ -296,9 +296,7 @@ document's "residual risks accepted" paragraph.
   applets and `spawn-wait` of `true`, `pipeline` and `untar` are `unsupported` everywhere.
   Still to build: toybox's import; Linux's initramfs and erXos's `posix` image gaining the
   applets and `BenchCorpus`'s tree and archive at `/bench`, each image builder passing
-  `ERX_PEER_TOYBOX` and the corpus paths so one source states what the image holds; erXos's
-  `ERX_PEER_SELF`, the program's path in its release (the default is Linux's
-  `/erx_peer_bench`), from `PosixBench` before `posix_spawn` runs there; the seeded
+  `ERX_PEER_TOYBOX` and the corpus paths so one source states what the image holds; the seeded
   `spawn-main` fault of the design's test table; and one Genode build, whose C library's
   `posix_spawn`, `waitpid`, `opendir` and `mkdir` the file now uses, unverified.
 * [Medium] An app's runtime (docs/design-packaging.md, "An app's runtime"): the declaration's

@@ -525,7 +525,10 @@ within_refusals_test() ->
 %% A program within paths starts with exactly those paths, each made
 %% absolute against the working directory and read-only, and nothing else;
 %% within no path it starts with none, and without within with the
-%% session's whole namespace. The stand-in command server hands out a
+%% session's whole namespace and, with its `/bin`, the right to start
+%% commands, which a program within paths lacks, since within's read-only
+%% grants run nothing (docs/design-programs.md, "What a program can
+%% start"). The stand-in command server hands out a
 %% handler that tells the test the start spec it was sent and refuses it.
 %% Every path named lies in the test's own directory, never one such as
 %% /tmp that may hold that directory, which would drop the other paths.
@@ -553,7 +556,7 @@ within_start_spec_test() ->
                      Spec([<<"within">>, <<"sub">>, Dir, <<"--">>, <<"exit42">>])),
         ?assertEqual(#{image => <<"bin/exit42">>, argv => [<<"/bin/exit42">>], within => [], spawn => false},
                      Spec([<<"within">>, <<"--">>, <<"/bin/exit42">>])),
-        ?assertEqual(#{image => <<"bin/exit42">>, argv => [<<"exit42">>], within => all, spawn => false},
+        ?assertEqual(#{image => <<"bin/exit42">>, argv => [<<"exit42">>], within => all, spawn => true},
                      Spec([<<"exit42">>]))
     after
         Watch = monitor(process, Server),

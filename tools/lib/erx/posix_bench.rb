@@ -39,8 +39,10 @@ module Erx
     # is charged to, and carves the other half as its programs' pool
     # (docs/design-system.md, "Resource policy").
     GROWTH_MIB = 2 * TMP_MIB
-    # The program's define on erXos, beside PeerBench.flags and a seed's.
-    ERXOS_FLAG = '-DERX_PEER_ERXOS'
+    # The program's defines on erXos, beside PeerBench.flags and a seed's: erXos's own,
+    # and the path a copy of the program is started from, the release's /bin, where
+    # Programs.test_image puts it and rc finds it (erx_shell_program:find/1).
+    ERXOS_FLAGS = ['-DERX_PEER_ERXOS', %(-DERX_PEER_SELF="/bin/#{PROGRAM}")].freeze
     # The name of root's session's own limits and runtime limits in the image's manifest.
     ROOT_SESSION = 'root_session'
 
@@ -93,7 +95,7 @@ module Erx
     # The program's flags beyond the tree's for runs of benchmark under accel: erXos's
     # define, PeerBench's and seeded, a seeded fault's.
     def flags(accel:, benchmark:, seeded: [])
-      [ERXOS_FLAG, *PeerBench.flags(accel: accel, benchmark: benchmark), *seeded].freeze
+      [*ERXOS_FLAGS, *PeerBench.flags(accel: accel, benchmark: benchmark), *seeded].freeze
     end
 
     # The line typed at root's command shell: the program's benchmark (posix or rate) at

@@ -84,9 +84,10 @@ class PosixBenchTest < Minitest::Test
 
   def test_flags_build_the_erxos_branch_with_the_peer_flags_and_a_seed
     flags = Erx::PosixBench.flags(accel: 'tcg', benchmark: 'posix', seeded: ['-DERX_PEER_SEED_NO_PROBE'])
-    assert_equal '-DERX_PEER_ERXOS', flags.first
+    # A copy starts from the release's /bin, where rc finds the program, not Linux's /.
+    assert_equal ['-DERX_PEER_ERXOS', '-DERX_PEER_SELF="/bin/erx_peer_bench"'], flags.first(2)
     assert_equal '-DERX_PEER_SEED_NO_PROBE', flags.last
-    assert_equal Erx::PeerBench.flags(accel: 'tcg', benchmark: 'posix'), flags[1...-1]
+    assert_equal Erx::PeerBench.flags(accel: 'tcg', benchmark: 'posix'), flags[2...-1]
   end
 
   def test_guest_boots_one_cpu_and_the_boot_count

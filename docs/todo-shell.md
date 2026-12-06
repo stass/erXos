@@ -840,9 +840,10 @@ to the corpus and follow rc
   (`within: echo: Erlang commands are not supported yet`); `-f inspect` and `-f signal` need a
   program's handler that holds a right, and the facet the system domain makes for the program's
   command domain ([design-programs.md](design-programs.md#facets)), so `-f` is refused; and naming
-  `/bin` keeps the program commands only once a program can start one, when the shell gives the
-  `spawn` right with `/bin` and `/bin` keeps its `rx` (every program starts with `spawn => false`, and
-  `within` asks `ro` of every path) (`erlang/apps/erx_shell/src/erx_shell_runner.erl`, `within/3`;
+  `/bin` keeps the program commands only once `/bin` keeps its `rx` and the shell gives the `spawn`
+  right with it (a program the shell starts with the session's whole namespace holds the right, but
+  `within` asks `ro` of every path, so its programs start with `spawn => false`)
+  (`erlang/apps/erx_shell/src/erx_shell_runner.erl`, `within/3`;
   `erlang/apps/erx_shell/src/erx_shell_program.erl`).
 * [Low] shell and programs, `within`'s refusals name the program, not the path, when the handler
   refuses: a path `file:read_file_info` reaches but no entry of the session's table holds (a
