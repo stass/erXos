@@ -848,7 +848,11 @@ processes:
   A record from the owner's own domain counts against neither limit
   and takes no row, except one that waits for another party, which the
   owner keeps by its tag until its keeper answers it
-  ([Crossings](#crossings)).
+  ([Crossings](#crossings)). The one bound on them is the pending
+  tree's: the owner holds the records that come while its tree is
+  pending until the tree is ready, and since its own domain has no
+  sender to bound them, own-domain records are refused (`EAGAIN`,
+  counted) only while the tree is pending, past `file_records`.
 
 These tables are the owner's in Erlang while records reach it as
 messages, at rung 3 of [the ladder](#the-ladder); once records arrive
