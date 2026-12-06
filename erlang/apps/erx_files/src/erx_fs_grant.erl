@@ -874,16 +874,70 @@ admit(Alias, _, Request, #grant{in_flight = InFlight, in_flight_max = Max} = Gra
   when InFlight >= Max ->
     finish(Alias, Request, {error, emfile}, Grant);
 admit(Alias, Owner, Request, Grant) ->
-    Directories = erx_9p_grammar:directory_fids(Request),
+    Operands = erx_9p_grammar:operands(Request),
+    case lists:any(fun is_tuple/1, Operands) of
+        false ->
+            run_request(Alias, Owner, Request, Request, fun(Reply) -> Reply end, Grant, Grant);
+        true ->
+            by_names(Alias, Owner, Request, walk_operands(Operands, Grant), Grant)
+    end.
+
+%% A request by names (docs/design-files.md, "Operands by names") is answered as
+%% the walk of each named operand into a fresh fid, the request on those fids and
+%% their clunks would be, but makes no fid: each named operand walks from its fid,
+%% or from the root for NOFID, as walk/5 walks, and stands for the request's run as
+%% {place, At}, the place the walk reached, which no fid table holds, so no fid is
+%% made, no owner monitored and nothing clunked. The request runs only when every
+%% walk passed all its names, and is answered {walked, Walks, Reply}; otherwise it is
+%% answered {walked, Walks} and nothing ran. The nodes the walks held are forgotten
+%% as the step ends, as a walk's are that names no fid (drain/1).
+by_names(Alias, Owner, Request, {passed, Walks, Places, Walked}, Grant) ->
+    run_request(Alias, Owner, Request, erx_9p_grammar:set_operands(Request, Places),
+                fun(Reply) -> {walked, Walks, Reply} end, Walked, Grant);
+by_names(Alias, _, Request, {stopped, Walks, Walked}, Grant) ->
+    finish(Alias, Request, {walked, Walks}, Walked, Grant).
+
+%% Runs Request as Placed, its operands where the walks reached, on Grant as the
+%% walks left it, and answers Answer(Reply). Before is the grant as the request
+%% found it, which a reply the grammar rejects keeps.
+run_request(Alias, Owner, Request, Placed, Answer, Grant, Before) ->
+    Directories = erx_9p_grammar:directory_fids(Placed),
     case lists:all(fun(Fid) -> directory_or_unheld(Fid, Grant) end, Directories) of
         true ->
-            case dispatch(Owner, Request, Grant) of
+            case dispatch(Owner, Placed, Grant) of
                 {wait, Keeper, Held, Grant1} -> hand_over(Alias, Request, Keeper, Held, Grant1);
-                {Reply, Grant1} -> finish(Alias, Request, Reply, Grant1, Grant)
+                {Reply, Grant1} -> finish(Alias, Request, Answer(Reply), Grant1, Before)
             end;
         false ->
-            finish(Alias, Request, {error, enotdir}, Grant)
+            finish(Alias, Request, Answer({error, enotdir}), Grant, Before)
     end.
+
+%% Each operand's walk, in request order, as {passed, Walks, Places, Grant} when
+%% every walk passed all its names, else {stopped, Walks, Grant}: Walks holds what
+%% a walk of each named operand answers, and Places each operand as the request
+%% runs on it, a fid as it is and a named operand as {place, At}.
+walk_operands(Operands, Grant) ->
+    {Walks, Places, Walked} = lists:foldl(fun walk_operand/2, {[], [], Grant}, Operands),
+    case lists:member(stopped, Places) of
+        false -> {passed, lists:reverse(Walks), lists:reverse(Places), Walked};
+        true -> {stopped, lists:reverse(Walks), Walked}
+    end.
+
+walk_operand({From, Names}, {Walks, Places, Grant}) ->
+    {Walk, Place, Grant1} =
+        case walk_start(From, Grant) of
+            {ok, At} ->
+                case walk_names(Names, At, [], Grant) of
+                    {done, Reached, Qids, G} -> {{ok, lists:reverse(Qids)}, {place, Reached}, G};
+                    {stopped, [], Posix, G} -> {{error, Posix}, stopped, G};
+                    {stopped, Qids, _, G} -> {{ok, lists:reverse(Qids)}, stopped, G}
+                end;
+            {error, _} = Error ->
+                {Error, stopped, Grant}
+        end,
+    {[Walk | Walks], [Place | Places], Grant1};
+walk_operand(Fid, {Walks, Places, Grant}) ->
+    {Walks, [Fid | Places], Grant}.
 
 %% Whether Fid, one that erx_9p_grammar:directory_fids/1 lists for a request
 %% (the directory a make, an unlink or a rename acts in, or the fid a listing
@@ -893,7 +947,10 @@ admit(Alias, Owner, Request, Grant) ->
 %% directory as one, since a node's qid, recorded when its fid was walked,
 %% keeps its type while the node lives (design-files.md, qid identity). A walk
 %% checks each name it passes itself (walk_step/3). A fid the grant does not
-%% hold is left to dispatch/3, which answers ebadf.
+%% hold is left to dispatch/3, which answers ebadf; a place a request by names
+%% walked to is checked as a fid at it would be.
+directory_or_unheld({place, {_, {Type, _, _}, _}}, _) ->
+    Type band ?ERX_P9_QTDIR =/= 0;
 directory_or_unheld(Fid, #grant{fids = Fids}) ->
     case Fids of
         #{Fid := #fid{at = {_, {Type, _, _}, _}}} -> Type band ?ERX_P9_QTDIR =/= 0;
@@ -1291,6 +1348,10 @@ tree(Callback, Arguments, Absent, #grant{module = Module, fs = Fs} = Grant) ->
             end
     end.
 
+%% The node a request's fid stands at, or a place a request by names walked to
+%% (by_names/5), which no fid table holds.
+node_of({place, {Node, _, _}}, _) ->
+    {ok, Node};
 node_of(Fid, #grant{fids = Fids}) ->
     case Fids of
         #{Fid := #fid{at = {Node, _, _}}} -> {ok, Node};

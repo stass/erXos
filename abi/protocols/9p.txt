@@ -62,7 +62,14 @@
 # (attach's fid, walk's and xattrwalk's new_fid; walk's may be its own fid);
 # "start", a fid that may name any node or be NOFID, the grant's root, the
 # one role whose field also admits NOFID (walk's fid). The generated codec's
-# fids/1 lists each fid with its attribute and map_fids/2 renames each.
+# fids/1 lists each fid with its attribute and map_fids/2 renames each. A node
+# or directory fid whose request leaves it as it found it may also be marked
+# "named": inside the machine it then admits {Fid, Names} in the fid's place,
+# the node a walk of Names from Fid reaches, checked as walk's fid and names
+# are, and the request is answered {walked, Walks, Reply} or {walked, Walks}
+# (docs/design-files.md, "Operands by names"). 9P2000.L has no such form, so
+# the codec encodes none; the generated grammar's operands/1 lists the named
+# fields' values and set_operands/2 replaces them.
 
 limit p9_nofid u32 0xffffffff
 limit p9_notag u16 0xffff
@@ -247,7 +254,7 @@ protocol erx_9p
     field fsid u64
     field namelen u32
   operation statfs 8
-    request fid fid node
+    request fid fid node named
     reply statfs statfs
   operation lopen 12
     request fid fid node
@@ -265,14 +272,14 @@ protocol erx_9p
     reply iounit u32
     writes always
   operation symlink 16
-    request fid fid directory
+    request fid fid directory named
     request name name
     request target target
     request gid u32
     reply qid qid
     writes always
   operation mknod 18
-    request dfid fid directory
+    request dfid fid directory named
     request name name
     request mode u32
     request major u32
@@ -281,14 +288,14 @@ protocol erx_9p
     reply qid qid
     writes always
   operation readlink 22
-    request fid fid node
+    request fid fid node named
     reply target target
   operation getattr 24
-    request fid fid node
+    request fid fid node named
     request request_mask u64
     reply attr attr
   operation setattr 26
-    request fid fid node
+    request fid fid node named
     request attr set_attr
     writes always
   operation xattrwalk 30
@@ -334,25 +341,25 @@ protocol erx_9p
     reply proc_id u32
     reply client_id string
   operation link 70
-    request dfid fid directory
-    request fid fid node
+    request dfid fid directory named
+    request fid fid node named
     request name name
     writes always
   operation mkdir 72
-    request dfid fid directory
+    request dfid fid directory named
     request name name
     request mode u32
     request gid u32
     reply qid qid
     writes always
   operation renameat 74
-    request old_dir_fid fid directory
+    request old_dir_fid fid directory named
     request old_name name
-    request new_dir_fid fid directory
+    request new_dir_fid fid directory named
     request new_name name
     writes always
   operation unlinkat 76
-    request dir_fid fid directory
+    request dir_fid fid directory named
     request name name
     request flags unlink_flags
     writes always

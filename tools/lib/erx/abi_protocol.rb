@@ -58,6 +58,12 @@ module Erx
       FID_ATTRIBUTES = %w[directory node new start].freeze
       # The one role whose field also admits the value its kind excepts.
       START = 'start'
+      # The mark after a fid's role that lets the field name its node by names, a
+      # walk's start and names in the fid's place (docs/design-files.md, "Operands by
+      # names"), and the roles that take it: a request that makes a fid, or walks
+      # from one, names it by a fid only.
+      NAMED = 'named'
+      NAMED_ROLES = %w[directory node].freeze
       MAX_ERRORS = 64
       # An error reply is a reply of no operation, and the codec carries a reply as
       # {reply, Operation, Reply}, so neither word may name an operation.
@@ -166,7 +172,25 @@ module Erx
         { name: name, module: "#{name}_grammar", source: declaration.line.path,
           errors: errors.map(&:first).freeze, error_numbers: errors, error_type: error_type,
           kinds: kinds.freeze,
-          operations: operations.freeze }.freeze
+          operations: operations.freeze, named_walk: named_walk(declaration, operations, kinds) }.freeze
+      end
+
+      # The walk a named field is checked as (docs/design-files.md, "Operands by names"):
+      # nil when no field is marked named, else the one operation with a start fid, as
+      # {operation:, names:}, names its one request field that is no fid, a list. A
+      # named operand is that walk's start and names, so a protocol with named fields
+      # needs exactly one such walk.
+      def named_walk(declaration, operations, kinds)
+        return nil if operations.all? { |item| item.fetch(:named).empty? }
+
+        walks = operations.select { |item| item.fetch(:fids).any? { |_, role| role == START } }
+        declaration.fail!("a #{NAMED} field needs one operation with a #{START} fid") unless walks.size == 1
+        walk = walks.first
+        names = walk.fetch(:request).reject { |field, _| walk.fetch(:fids).to_h.key?(field) }
+        unless names.size == 1 && kinds.dig(names.first.last, :form) == 'list'
+          declaration.fail!("the #{START} fid's operation has one field besides its fids, a list of names")
+        end
+        { operation: walk.fetch(:name), names: names.first.first }.freeze
       end
 
       def kind(form, words, children, line, kinds, constants)
@@ -421,24 +445,26 @@ module Erx
         checks = []
         directories = []
         fids = []
+        named = []
         marker = nil
         refused = false
         children.each do |child|
           keyword, *rest = child.words
           case [keyword, rest.size]
-          in ['request', 2..3]
+          in ['request', 2..4]
             field_name, kind = field(rest.take(2), child, kinds)
-            attribute = fid_attribute(rest, child)
+            attribute = fid_attribute(rest.take(3), child)
             request << [field_name, checked_kind(kind, attribute, kinds)].freeze
             directories << field_name if attribute == 'directory'
             fids << [field_name, attribute].freeze if attribute
+            named << field_name if named_mark?(rest.drop(3), attribute, child)
           in ['reply', 2] then reply << field(rest, child, kinds)
           in ['reply', 3]
             # A bad name, kind or attribute word is reported as such first.
             field(rest.take(2), child, kinds)
             fid_attribute(rest, child)
             child.fail!('only a request field takes an attribute')
-          in ['request' | 'reply', 4..]
+          in ['request', 5..] | ['reply', 4..]
             field(rest.take(2), child, kinds)
             child.fail!('a field has at most one attribute')
           in ['refused', 0] then refused = true
@@ -455,7 +481,7 @@ module Erx
           line.fail!('too many fields') if fields.size > MAX_FIELDS
         end
         { name: name, type: type, request: request.freeze, reply: refused ? nil : reply.freeze,
-          directories: directories.freeze, fids: fids.freeze,
+          directories: directories.freeze, fids: fids.freeze, named: named.freeze,
           checks: checks.map { |item| check(item, line, request, reply, kinds) }.freeze,
           writes: writes(marker, line, request, constants) }.freeze
       end
@@ -481,6 +507,17 @@ module Erx
           line.fail!("unknown field attribute #{attribute}")
         in [false, String] then line.fail!("only a field of kind #{FID_KIND} takes an attribute, not #{kind_name}")
         in [true, String] then attribute
+        end
+      end
+
+      # NAME fid ROLE [named]: whether a fid field also names its node by names. Only a
+      # node or directory fid takes the mark, which follows its role.
+      def named_mark?(words, attribute, line)
+        case words
+        in [] then false
+        in [NAMED] if NAMED_ROLES.include?(attribute) then true
+        in [NAMED] then line.fail!("only a #{NAMED_ROLES.join(' or ')} fid takes #{NAMED}")
+        in [word] then line.fail!("unknown field attribute #{word}")
         end
       end
 

@@ -51,7 +51,7 @@ module Erx
 
       def emit
         [ErlangEmitter::NOTICE.chomp, header, exports, macros, decoding, requests, replies, checks,
-         writes, directories, catalog, builders, kind_checks, helpers].join("\n\n") + "\n"
+         writes, directories, operands, catalog, builders, kind_checks, helpers].compact.join("\n\n") + "\n"
       end
 
       private
@@ -81,9 +81,12 @@ module Erx
         # A server admits the root its tree answers, a tree name and a qid, by the
         # grammar's own kinds (docs/design-files.md, "The root is admitted when the
         # grant is made").
+        # A server runs a request by names on the places its walks reached, and a client
+        # checks the names it sends (docs/design-files.md, "Operands by names").
+        named = @protocol[:named_walk] ? ['operands/1', 'set_operands/2'] : []
         ["-export([decode_request/1, decode_request_frame/1, decode_reply/2, writes/1,\n" \
          '         directory_fids/1, operations/0, message_type/1, is_name/1, is_qid/1]).',
-         export_list(packed + builders)].join("\n")
+         export_list(named + packed + builders)].join("\n")
       end
 
       def export_list(functions)
@@ -126,15 +129,15 @@ module Erx
 
           %% {ok, Reply} for an error reply of the table whatever Request is, since it states
           %% only the server's refusal, and for a reply of Request's operation that its checks
-          %% hold to Request when the grammar accepts Request; {error, eio} for every other
-          %% pair, so no reply is taken on the bounds of a request the grammar refuses. It
+          %% hold to Request when the grammar accepts Request, with its walks' answers for a
+          %% request by names (answers/2); {error, eio} for every other pair, so no reply is
+          %% taken on the bounds of a request the grammar refuses. It
           %% never raises, so a caller need not check its request first: the server refuses
           %% a malformed one with an error reply, which reaches the caller as it is.
           -spec decode_reply(term(), term()) -> {ok, term()} | {error, eio}.
           decode_reply(Request, Reply) ->
               Taken = reply_shape(error, Reply) orelse
-                          (valid_request(Request) andalso reply_shape(element(1, Request), Reply)
-                           andalso held_to(Request, Reply)),
+                          (valid_request(Request) andalso #{reply_taken}),
               case Taken of
                   true -> {ok, Reply};
                   false -> {error, eio}
@@ -146,7 +149,7 @@ module Erx
         clauses = @operations.map do |operation|
           fields = operation.fetch(:request)
           "valid_request(#{pattern(operation.fetch(:name), fields.map { |field, _| variable(field) })}) ->\n    " +
-            conjunction(fields.map { |field, kind| "#{check(kind)}(#{variable(field)})" })
+            conjunction(fields.map { |field, kind| "#{field_check(operation, field, kind)}(#{variable(field)})" })
         end
         "%% Each operation's request, field by field in 9P2000.L's order.\n" +
           (clauses + ["valid_request(_) ->\n    false."]).join(";\n")
@@ -228,7 +231,93 @@ module Erx
         end
         "%% The fids of Request that must name a directory (\"directory\" in the table), in\n" \
           "%% request order. Request must have passed decode_request/1.\n" \
-          "-spec directory_fids(tuple()) -> [non_neg_integer()].\n" + clauses.join(";\n") + '.'
+          "%% A named field's value is listed as it stands, a fid or what the server put there.\n" \
+          "-spec directory_fids(tuple()) -> [term()].\n" + clauses.join(";\n") + '.'
+      end
+
+      # How decode_reply/2 takes a reply to a request the grammar accepted.
+      def reply_taken
+        return "reply_shape(element(1, Request), Reply)\n                     andalso held_to(Request, Reply)" unless @protocol[:named_walk]
+
+        'answers(Request, Reply)'
+      end
+
+      # A field the table marks named takes an operand, a fid or a walk's start and names.
+      def field_check(operation, field, kind)
+        operation.fetch(:named).include?(field) ? 'is_operand' : check(kind)
+      end
+
+      # Requests by names (docs/design-files.md, "Operands by names"): the operand check,
+      # operands/1 and set_operands/2, a clause for each operation with named fields, and
+      # the reply rule answers/3. nil for a protocol that marks no field named.
+      def operands
+        walk = @protocol[:named_walk] or return nil
+        operation = @operations.find { |item| item.fetch(:name) == walk.fetch(:operation) }
+        start = operation.fetch(:fids).find { |_, role| role == Protocols::START }.first
+        kinds = operation.fetch(:request).to_h
+        walk_request = operation.fetch(:request).map { |field, _| field == walk.fetch(:names) ? 'Names' : 'Fid' }
+        named = @operations.reject { |item| item.fetch(:named).empty? }
+        listed = named.map do |item|
+          names = item.fetch(:request).map { |field, _| item.fetch(:named).include?(field) ? variable(field) : '_' }
+          "operands(#{pattern(item.fetch(:name), names)}) ->\n    [#{item.fetch(:named).map { |field| variable(field) }.join(', ')}]"
+        end
+        set = named.map do |item|
+          fields = item.fetch(:request).map { |field, _| item.fetch(:named).include?(field) ? '_' : variable(field) }
+          values = item.fetch(:named).map { |field| variable(field) }
+          "set_operands(#{pattern(item.fetch(:name), fields)}, [#{values.join(', ')}]) ->\n    " +
+            pattern(item.fetch(:name), item.fetch(:request).map { |field, _| variable(field) })
+        end
+        <<~ERLANG.chomp
+          %% A field the table marks named: a fid, or {Fid, Names}, the node a walk of Names from
+          %% Fid reaches, each checked as #{walk.fetch(:operation)}'s are, so Fid may be NOFID, the grant's root.
+          is_operand({Fid, Names}) ->
+              #{check(kinds.fetch(start))}(Fid)
+                  andalso #{check(kinds.fetch(walk.fetch(:names)))}(Names);
+          is_operand(Value) ->
+              #{check(Protocols::FID_KIND)}(Value).
+
+          %% The values of Request's fields the table marks named, in request order: each a fid,
+          %% or {Fid, Names} for one that names its node by names; [] for any other term.
+          -spec operands(term()) -> [term()].
+          #{(listed + ["operands(_) ->\n    []."]).join(";\n")}
+
+          %% Request, of an operation with named fields, with their values replaced in order by
+          %% Values.
+          -spec set_operands(tuple(), [term()]) -> tuple().
+          #{set.join(";\n")}.
+
+          %% Whether Reply answers Request, whose operands that name nodes by names are Named:
+          %% with none, the operation's own reply held to Request; with some, {walked, Walks,
+          %% Reply} when every walk passed all its names, Reply the operation's own, or
+          %% {walked, Walks} when one did not and the request did not run. Each of Walks is what
+          %% a #{walk.fetch(:operation)} of its operand's names from its fid answers, in order.
+          answers(Request, Reply) ->
+          answers(Request, [Operand || {_, _} = Operand <- operands(Request)], Reply).
+
+      answers(Request, [], Reply) ->
+              reply_shape(element(1, Request), Reply) andalso held_to(Request, Reply);
+          answers(Request, Named, {walked, Walks, Reply}) ->
+              walks_answer(Named, Walks, true, true) andalso answers(Request, [], Reply);
+          answers(_, Named, {walked, Walks}) ->
+              walks_answer(Named, Walks, false, true);
+          answers(_, _, _) ->
+              false.
+
+          %% Whether Walks answers each of Named in order, and whether every walk passed all its
+          %% names (All, so far) is Passed.
+          walks_answer([{Fid, Names} | Named], [Walk | Walks], Passed, All) ->
+              reply_shape(#{walk.fetch(:operation)}, Walk) andalso held_to(#{pattern(walk.fetch(:operation), walk_request)}, Walk)
+                  andalso walks_answer(Named, Walks, Passed, All andalso walk_passed(Names, Walk));
+          walks_answer([], [], Passed, All) ->
+              Passed =:= All;
+          walks_answer(_, _, _, _) ->
+              false.
+
+          walk_passed(Names, {ok, Qids}) ->
+              length(Qids) =:= length(Names);
+          walk_passed(_, _) ->
+              false.
+        ERLANG
       end
 
       def catalog

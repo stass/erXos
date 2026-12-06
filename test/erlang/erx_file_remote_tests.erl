@@ -488,3 +488,58 @@ listing_takes_a_page_per_64_kib_test() ->
          ?assertEqual(lists:duplicate(Pages, ?ERX_P9_IO_MAX), readdir_counts(Server)),
          exit(Server, kill)
      end || {N, Pages} <- [{0, 1}, {2048, 2}, {2049, 3}, {6000, 4}]].
+
+%% A stand-in grant that answers one request with Reply and tells the test what it took.
+one_request_server(Reply) ->
+    Test = self(),
+    spawn(fun() ->
+                  receive
+                      {erx_9p, Alias, _Owner, Request} ->
+                          Test ! {took, Request},
+                          Alias ! {erx_9p, Alias, Reply}
+                  end
+          end).
+
+taken() ->
+    receive {took, Request} -> [Request | taken()] after 0 -> [] end.
+
+%% A stat names its node by names: one request to the grant, with no walk and no clunk,
+%% so no fid is made or dropped (docs/design-files.md, Operands by names). A walk that
+%% stops goes to the resolver's resumption, and so does an error the grant states for
+%% the whole request.
+stat_is_one_request_by_names_test() ->
+    {ok, Attr} = file_attr(),
+    Stat = fun(Reply, Names) ->
+                   Answer = erx_file_remote:read_file_info({one_request_server(Reply), <<"t">>, rw},
+                                                           {target, Names}, true),
+                   {Answer, taken()}
+           end,
+    ?assertMatch({{file_info, 0, regular, _, _, _, _, _, _, _, _, _, _, _}, [{getattr, {?ERX_P9_NOFID, [<<"d">>, <<"f">>]}, _}]},
+                 Stat({walked, [{ok, [?QDIR, ?QFILE]}], {ok, Attr}}, [<<"d">>, <<"f">>])),
+    ?assertMatch({{resume, 1, {[directory], {error, enoent}}}, [_]},
+                 Stat({walked, [{ok, [?QDIR]}]}, [<<"d">>, <<"f">>])),
+    ?assertMatch({{resume, 1, {[link], ok}}, [_]},
+                 Stat({walked, [{ok, [?QLINK]}], {ok, Attr}}, [<<"l">>])),
+    ?assertMatch({{resume, 1, {[], {error, emfile}}}, [_]}, Stat({error, emfile}, [<<"f">>])),
+    %% A path past one request's sixteen names walks its first sixteen into a fid of its
+    %% own, names the rest from that fid, and clunks it.
+    Deep = [<<"d">> || _ <- lists:seq(1, 17)],
+    Test = self(),
+    Server = spawn(fun() -> deep_loop(Test, Attr) end),
+    ?assertMatch({file_info, 0, regular, _, _, _, _, _, _, _, _, _, _, _},
+                 erx_file_remote:read_file_info({Server, <<"t">>, rw}, {target, Deep}, true)),
+    exit(Server, kill),
+    ?assertMatch([{walk, ?ERX_P9_NOFID, Fid, [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _]},
+                  {getattr, {Fid, [<<"d">>]}, _}, {clunk, Fid}], taken()).
+
+deep_loop(Test, Attr) ->
+    receive
+        {erx_9p, Alias, _Owner, Request} ->
+            Test ! {took, Request},
+            Alias ! {erx_9p, Alias, deep_reply(Request, Attr)},
+            deep_loop(Test, Attr)
+    end.
+
+deep_reply({walk, _, _, Names}, _) -> {ok, [?QDIR || _ <- Names]};
+deep_reply({getattr, {_, [_]}, _}, Attr) -> {walked, [{ok, [?QFILE]}], {ok, Attr}};
+deep_reply({clunk, _}, _) -> ok.

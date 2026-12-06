@@ -1705,3 +1705,78 @@ pending_root_log(Lines) ->
 -doc false.
 log(Event, #{config := #{test := Test}}) ->
     Test ! {logged, Event}.
+
+%% Requests by names (docs/design-files.md, Operands by names): a getattr that names its
+%% node by names is one request, answered with the walk's qids and the getattr's reply,
+%% and the grant's fid table and owners are the same before and after, as they are after
+%% a walk that stops, one that stops at a link and one that fails at its first name. No
+%% owner is monitored for it.
+a_stat_by_names_is_one_request_and_makes_no_fid_test() ->
+    Core = core(rw),
+    Counted = fun(G) -> maps:with([fids, owners], erx_fs_grant:info(G)) end,
+    Before = Counted(Core),
+    lists:foreach(
+      fun({Names, Expected}) ->
+              Alias = make_ref(),
+              {Effects, Core1} = erx_fs_grant:handle_frame(
+                                   {erx_9p, Alias, self(), {getattr, {?NOFID, Names}, 16#7ff}}, Core),
+              ?assertMatch([{reply, Alias, _}], Effects),
+              [{reply, Alias, Reply}] = Effects,
+              ?assert(Expected(Reply), {Names, Reply}),
+              ?assertEqual(Before, Counted(Core1))
+      end,
+      [{[<<"a">>], fun({walked, [{ok, [?A_QID]}], {ok, #{qid := ?A_QID}}}) -> true; (_) -> false end},
+       {[], fun({walked, [{ok, []}], {ok, #{qid := ?ROOT_QID}}}) -> true; (_) -> false end},
+       {[<<"a">>, <<"missing">>], fun(R) -> R =:= {walked, [{ok, [?A_QID]}]} end},
+       {[<<"l">>, <<"b">>], fun(R) -> R =:= {walked, [{ok, [?LINK_QID]}]} end},
+       {[<<"missing">>], fun(R) -> R =:= {walked, [{error, enoent}]} end}]).
+
+%% A request by names whose walk stops runs nothing: an unlinkat of victim f behind a
+%% name that is missing, at the root or below a, leaves both fs in place, and the tree
+%% sees only the walks.
+a_walk_by_names_that_stops_runs_nothing_test() ->
+    Grant = grant(rw),
+    flush_tree_calls(),
+    ?assertEqual({walked, [{error, enoent}]},
+                 call(Grant, {unlinkat, {?NOFID, [<<"missing">>]}, <<"f">>, 0})),
+    ?assertEqual({walked, [{ok, [?A_QID]}]},
+                 call(Grant, {unlinkat, {?NOFID, [<<"a">>, <<"missing">>]}, <<"f">>, 0})),
+    ?assertEqual({walked, [{ok, [?A_QID]}, {error, enoent}]},
+                 call(Grant, {renameat, {?NOFID, [<<"a">>]}, <<"f">>, {?NOFID, [<<"missing">>]}, <<"g">>})),
+    ?assertEqual([], [Call || Call <- tree_calls(), Call =/= walk, Call =/= forget]),
+    ?assertMatch({walked, [{ok, [_]}], {ok, _}}, call(Grant, {getattr, {?NOFID, [<<"f">>]}, 16#7ff})),
+    ?assertMatch({walked, [{ok, [?A_QID, _]}], {ok, _}},
+                 call(Grant, {getattr, {?NOFID, [<<"a">>, <<"f">>]}, 16#7ff})),
+    stop(Grant).
+
+%% Every operation the table marks named runs by names as it runs on fids: a walk from a
+%% fid the grant holds, and from one it does not (ebadf), a make in a named directory, a
+%% rename between two named directories, an unlink, a directory operation at a file
+%% (enotdir, before the tree sees it), and a change on a read-only grant (erofs, before any
+%% walk). A walk by names never climbs: ".." is refused einval by the grammar.
+operations_by_names_test() ->
+    Grant = grant(rw),
+    {ok, _} = attach(Grant, 1),
+    ?assertMatch({walked, [{ok, [?A_QID]}], {ok, #{qid := ?A_QID}}},
+                 call(Grant, {getattr, {1, [<<"a">>]}, 16#7ff})),
+    ?assertEqual({walked, [{error, ebadf}]}, call(Grant, {getattr, {7, [<<"a">>]}, 16#7ff})),
+    {walked, [{ok, [?A_QID]}], {ok, {16#80, 0, _}}} =
+        call(Grant, {mkdir, {?NOFID, [<<"a">>]}, <<"d">>, 8#755, 0}),
+    ?assertEqual({walked, [{ok, [?A_QID]}, {ok, []}], ok},
+                 call(Grant, {renameat, {?NOFID, [<<"a">>]}, <<"f">>, {1, []}, <<"g">>})),
+    ?assertEqual({ok, [?A_QID]}, walk(Grant, 1, 2, [<<"a">>, <<"f">>])),
+    ?assertEqual({walked, [{ok, []}], ok}, call(Grant, {unlinkat, {?NOFID, []}, <<"g">>, 0})),
+    ?assertEqual({error, enoent}, walk(Grant, 1, 2, [<<"g">>])),
+    flush_tree_calls(),
+    ?assertMatch({walked, [{ok, [{0, _, _}]}], {error, enotdir}},
+                 call(Grant, {mkdir, {?NOFID, [<<"f">>]}, <<"d">>, 8#755, 0})),
+    ?assertEqual([], [Call || Call <- tree_calls(), Call =/= walk, Call =/= forget]),
+    ?assertEqual({ok, <<"a">>}, element(3, call(Grant, {readlink, {?NOFID, [<<"l">>]}}))),
+    ?assertEqual({error, einval}, call(Grant, {getattr, {?NOFID, [<<"a">>, <<"..">>]}, 16#7ff})),
+    stop(Grant),
+    ReadOnly = grant(ro),
+    flush_tree_calls(),
+    ?assertEqual({error, erofs}, call(ReadOnly, {unlinkat, {?NOFID, [<<"a">>]}, <<"f">>, 0})),
+    ?assertEqual([], tree_calls()),
+    ?assertMatch({walked, [{ok, [?A_QID]}], {ok, _}}, call(ReadOnly, {getattr, {?NOFID, [<<"a">>]}, 16#7ff})),
+    stop(ReadOnly).

@@ -382,11 +382,11 @@ class ErxFsTest < Minitest::Test
               to: '    case is_list(Entries) andalso lists:all(fun(Entry) -> entries([Entry]) end, Entries) of',
               caught_by: 'improper_listing_is_eio_test'),
     Fault.new(name: "a rename's new directory may be a file", file: TABLE,
-              from: "    request new_dir_fid fid directory\n", to: "    request new_dir_fid fid node\n",
+              from: "    request new_dir_fid fid directory named\n", to: "    request new_dir_fid fid node named\n",
               caught_by: 'directory_operations_on_a_file_or_a_link_reach_no_tree_test'),
     Fault.new(name: "a link's checked fid is its source, not its directory", file: TABLE,
-              from: "  operation link 70\n    request dfid fid directory\n    request fid fid node\n",
-              to: "  operation link 70\n    request dfid fid node\n    request fid fid directory\n",
+              from: "  operation link 70\n    request dfid fid directory named\n    request fid fid node named\n",
+              to: "  operation link 70\n    request dfid fid node named\n    request fid fid directory named\n",
               caught_by: 'directory_operations_on_a_file_or_a_link_reach_no_tree_test'),
     Fault.new(name: 'a file opened is listed by the tree', file: TABLE,
               from: "  operation readdir 40\n    request fid fid directory\n",
@@ -412,7 +412,15 @@ class ErxFsTest < Minitest::Test
     Fault.new(name: "a made listing's page walked from its head", file: NODE,
               from: '{ok, [element(At, Entries) || At <- lists:seq(Offset + 1, Last)]};',
               to: '{ok, lists:sublist(tuple_to_list(Entries), Offset + 1, Last - Offset)};',
-              caught_by: 'made_listing_pages_cost_their_own_entries_test')
+              caught_by: 'made_listing_pages_cost_their_own_entries_test'),
+    Fault.new(name: 'a request by names that runs where its walk stopped', file: GRANT,
+              from: '{stopped, [], Posix, G} -> {{error, Posix}, stopped, G};',
+              to: '{stopped, [], Posix, G} -> {{error, Posix}, {place, At}, G};',
+              caught_by: 'a_walk_by_names_that_stops_runs_nothing_test'),
+    Fault.new(name: 'a named operand that enters a fid in the table', file: GRANT,
+              from: '{done, Reached, Qids, G} -> {{ok, lists:reverse(Qids)}, {place, Reached}, G};',
+              to: '{done, Reached, Qids, G} -> {{ok, lists:reverse(Qids)}, {place, Reached}, add_fid(From, self(), Reached, G)};',
+              caught_by: 'a_stat_by_names_is_one_request_and_makes_no_fid_test')
   ].freeze
 
   def test_the_cases_pass

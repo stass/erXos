@@ -11,12 +11,15 @@
 %% arrives read-only, and a request that writes is refused with erofs here, before
 %% anything is sent. This module never reads a path's text.
 %%
-%% Each operation walks from NOFID, the grant's root (design-files.md, Version and
-%% attach), into new fids of its own, acts on the fid the walks reached and clunks every
-%% fid it made, all sent together; it sends no attach and so has no root fid to clunk.
-%% A request names only a walk's new fid, which exists only if the walk passed every
-%% name, so after a walk that stops early the request fails with ebadf and changes
-%% nothing. The operation then
+%% Each operation names its paths from NOFID, the grant's root (design-files.md, Version
+%% and attach); it sends no attach and so has no root fid to clunk. One whose request
+%% the grammar marks named (a stat, a mkdir, an unlink, a rename) sends that one request
+%% with each path as {NOFID, Names}, and holds no fid (design-files.md, Operands by
+%% names); the grant runs it only if every walk passed all its names. One that opens
+%% walks into new fids of its own, acts on the fids the walks reached and clunks every
+%% fid it made, all sent together; a request names only a walk's new fid, which exists
+%% only if the walk passed every name, so after a walk that stops early the request
+%% fails with ebadf and changes nothing. Either way the operation then
 %% answers {resume, Which, Reply}, the walk's reply for the Which'th of its paths, as it
 %% does when the walk ends on a link it follows, or a parent's walk on a name that is not
 %% a directory;
@@ -1294,16 +1297,52 @@ last_passed(Kind, directory) -> Kind =:= directory.
 
 %% The exchange ---------------------------------------------------------------
 
-%% Reaches each path from the grant's root, sends Act on the fids the paths reached,
-%% then clunks every fid the walks made, all together. The answer is the first path's
-%% resumption, in order, else Act's reply.
--spec act(grant(), [{[binary()], mode()}], fun(([non_neg_integer()]) -> tuple())) -> term().
+%% Sends Act on each path as a named operand (design-files.md, Operands by names): a
+%% path of at most ?ERX_P9_MAXWELEM names is {NOFID, Names}, so a stat, an unlink or a
+%% mkdir is one request that makes no fid. A longer path walks its first names, a chunk
+%% at a time, into fids of its own, names the rest from the last of them, and clunks them
+%% after Act, all sent together. The answer is the first path's resumption, in order,
+%% else Act's reply. Only an operation whose request the grammar marks named, and which
+%% may run on a last link it follows without harm, comes here: the grant runs it once
+%% every name is walked, a last link included (session/4 for one that may not).
+-spec act(grant(), [{[binary()], mode()}], fun(([term()]) -> tuple())) -> term().
 act(Grant, Paths, Act) ->
-    {Reaches, Walks} = reaches(Paths),
+    Reaches = [named_reach(Names, Mode) || {Names, Mode} <- Paths],
+    Walks = [Walk || {Ws, _, _} <- Reaches, Walk <- Ws],
     Clunks = [{clunk, Fid} || {walk, _, Fid, _} <- Walks],
-    Requests = Walks ++ [Act([Fid || {_, Fid, _} <- Reaches]) | Clunks],
+    Requests = Walks ++ [Act([Operand || {_, Operand, _} <- Reaches]) | Clunks],
     {Walked, [Reply | _]} = split_at(length(Walks), exchange(Grant, Requests)),
-    on_ok(reached(Reaches, Walked), Reply).
+    {Named, Answer} = by_names(Reply, length(Paths)),
+    Read = [{Ws ++ [{walk, From, named, Names}], Operand, Mode} || {Ws, {From, Names} = Operand, Mode} <- Reaches],
+    on_ok(reached(Read, path_replies(Reaches, Walked, Named)), Answer).
+
+%% A path's walks and its named operand: none and {NOFID, Names} for a path of at most
+%% ?ERX_P9_MAXWELEM names; else walks of all but its last 1 to ?ERX_P9_MAXWELEM names
+%% into fids of its own, and those last names from the last fid.
+named_reach(Names, Mode) ->
+    {Head, Last} = split_at(((length(Names) - 1) div ?ERX_P9_MAXWELEM) * ?ERX_P9_MAXWELEM, Names),
+    case Head of
+        [] ->
+            {[], {?ERX_P9_NOFID, Last}, Mode};
+        _ ->
+            {Walks, Fid} = walks(?ERX_P9_NOFID, Head),
+            {Walks, {Fid, Last}, Mode}
+    end.
+
+%% Act's reply as each named operand's walk and Act's own reply: {walked, Walks, Reply}
+%% and {walked, Walks} as the grammar took them (decode_reply/2), and an error the grant
+%% or this client states for the whole request as every walk's, so the resolver answers
+%% it as a walk's error.
+by_names({walked, Walks, Reply}, _) -> {Walks, Reply};
+by_names({walked, Walks}, _) -> {Walks, {error, eio}};
+by_names({error, _} = Error, Count) -> {lists:duplicate(Count, Error), Error}.
+
+%% Each path's replies in order, its walks' then its named operand's.
+path_replies([{Walks, _, _} | Reaches], Walked, [Named | Nameds]) ->
+    {Mine, Others} = split_at(length(Walks), Walked),
+    Mine ++ [Named | path_replies(Reaches, Others, Nameds)];
+path_replies([], _, []) ->
+    [].
 
 %% As act/3, but First's requests go with the walks, and Then runs on the fids and
 %% First's replies before the clunks are sent, for an operation of several round trips.
@@ -1485,10 +1524,14 @@ refused([Request | Requests], Rights) ->
         {false, false} -> refused(Requests, Rights)
     end.
 
-%% Whether Request is a walk naming ".", ".." or an empty name. It never raises, as
-%% writes/1 never does, whatever term a caller hands the exchange.
+%% Whether Request is a walk, or names an operand by names, naming ".", ".." or an empty
+%% name. It never raises, as writes/1 and operands/1 never do, whatever term a caller
+%% hands the exchange.
 dot_walk({walk, _, _, Names}) -> dot_names(Names);
-dot_walk(_) -> false.
+dot_walk(Request) -> lists:any(fun dot_operand/1, erx_9p_grammar:operands(Request)).
+
+dot_operand({_, Names}) -> dot_names(Names);
+dot_operand(_) -> false.
 
 %% erx-seed: file-remote-dotdot
 dot_names([Name | _]) when Name =:= <<>>; Name =:= <<".">>; Name =:= <<"..">> -> true;

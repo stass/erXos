@@ -402,3 +402,80 @@ builders_test() ->
     ?assertError(badarg, ?G:mkdir_request(1, bytes(256), 0, 0)),
     ?assertError(badarg, ?G:read_reply(bytes(65537))),
     ?assertError(badarg, ?G:error_reply(econnrefused)).
+
+%% A field the table marks named takes {Fid, Names} in a fid's place, Fid any u32,
+%% NOFID the grant's root, and Names a walk's names (docs/design-files.md, Operands by
+%% names); a field it does not mark, and a request that opens, makes or ends a fid,
+%% takes fids only.
+named_operands_test() ->
+    Here = {?NOFID, [<<"a">>, <<"b">>]},
+    SetAttr = #{valid => 1, mode => 8#644, uid => 0, gid => 0, size => 0, atime_sec => 0,
+                atime_nsec => 0, mtime_sec => 0, mtime_nsec => 0},
+    lists:foreach(fun ok/1,
+                  [{getattr, Here, 16#3fff}, {getattr, {1, []}, 0}, {setattr, Here, SetAttr},
+                   {readlink, Here}, {statfs, Here}, {mkdir, Here, <<"d">>, 8#755, 0},
+                   {mknod, Here, <<"n">>, 0, 0, 0, 0}, {symlink, Here, <<"l">>, <<"t">>, 0},
+                   {unlinkat, Here, <<"f">>, 0}, {renameat, Here, <<"a">>, {1, []}, <<"b">>},
+                   {renameat, 1, <<"a">>, Here, <<"b">>}, {link, Here, Here, <<"h">>},
+                   {getattr, {0, [bytes(255) || _ <- lists:seq(1, 16)]}, 0}]),
+    lists:foreach(fun bad/1,
+                  [{lopen, Here, 0}, {walk, Here, 2, []}, {walk, 1, Here, []}, {clunk, Here},
+                   {remove, Here}, {read, Here, 0, 1}, {readdir, Here, 0, 1},
+                   {lcreate, Here, <<"f">>, 0, 0, 0}, {xattrwalk, Here, 2, <<>>},
+                   {fsync, Here, 0},
+                   {getattr, {?NOFID, [<<"..">>]}, 0}, {getattr, {?NOFID, [<<".">>]}, 0},
+                   {getattr, {?NOFID, [<<>>]}, 0}, {getattr, {?NOFID, [<<"a/b">>]}, 0},
+                   {getattr, {?NOFID, [<<"a">> || _ <- lists:seq(1, 17)]}, 0},
+                   {getattr, {?NOFID, [bytes(256)]}, 0}, {getattr, {?NOFID + 1, []}, 0},
+                   {getattr, {-1, []}, 0}, {getattr, {?NOFID, <<"a">>}, 0},
+                   {getattr, {?NOFID, [<<"a">> | <<"b">>]}, 0}, {getattr, {?NOFID}, 0},
+                   {getattr, {?NOFID, [], x}, 0}]),
+    ?assertEqual([Here], ?G:operands({getattr, Here, 0})),
+    ?assertEqual([1, Here], ?G:operands({renameat, 1, <<"a">>, Here, <<"b">>})),
+    ?assertEqual([], ?G:operands({lopen, 1, 0})),
+    ?assertEqual([], ?G:operands(nonsense)),
+    ?assertEqual({renameat, 1, <<"a">>, 2, <<"b">>},
+                 ?G:set_operands({renameat, Here, <<"a">>, Here, <<"b">>}, [1, 2])),
+    ?assertEqual([Here], ?G:directory_fids({unlinkat, Here, <<"f">>, 0})),
+    ?assert(?G:writes({unlinkat, Here, <<"f">>, 0})),
+    ?assertNot(?G:writes({getattr, Here, 0})).
+
+%% A request by names is answered {walked, Walks, Reply} when every walk passed all its
+%% names, Reply its own reply held to it, or {walked, Walks} when one did not; each of
+%% Walks answers its operand as a walk would, one for each named operand in order. An
+%% error the grant states for the whole request is taken as for any request.
+named_replies_test() ->
+    Two = {?NOFID, [<<"a">>, <<"b">>]},
+    Stat = {getattr, Two, 0},
+    Attr = #{valid => 0, qid => ?QID, mode => 0, uid => 0, gid => 0, nlink => 1, rdev => 0,
+             size => 0, blksize => 4096, blocks => 0, atime_sec => 0, atime_nsec => 0,
+             mtime_sec => 0, mtime_nsec => 0, ctime_sec => 0, ctime_nsec => 0, btime_sec => 0,
+             btime_nsec => 0, gen => 0, data_version => 0},
+    reply_ok(Stat, {walked, [{ok, [?QID, ?QID]}], {ok, Attr}}),
+    reply_ok(Stat, {walked, [{ok, [?QID, ?QID]}], {error, enoent}}),
+    reply_ok(Stat, {walked, [{ok, [?QID]}]}),
+    reply_ok(Stat, {walked, [{error, enoent}]}),
+    reply_ok(Stat, {error, erofs}),
+    reply_ok({getattr, {1, []}, 0}, {walked, [{ok, []}], {ok, Attr}}),
+    reply_ok({getattr, {1, []}, 0}, {walked, [{error, ebadf}]}),
+    Rename = {renameat, Two, <<"x">>, {1, [<<"c">>]}, <<"y">>},
+    reply_ok(Rename, {walked, [{ok, [?QID, ?QID]}, {ok, [?QID]}], ok}),
+    reply_ok(Rename, {walked, [{ok, [?QID, ?QID]}, {error, enoent}]}),
+    reply_ok({renameat, 1, <<"x">>, {1, [<<"c">>]}, <<"y">>}, {walked, [{ok, [?QID]}], ok}),
+    lists:foreach(fun(Reply) -> reply_bad(Stat, Reply) end,
+                  [{ok, Attr},
+                   %% A request that ran after a walk that stopped, or one that did not run
+                   %% after every walk passed.
+                   {walked, [{ok, [?QID]}], {ok, Attr}}, {walked, [{error, enoent}], {ok, Attr}},
+                   {walked, [{ok, [?QID, ?QID]}]},
+                   %% More qids than names, none for a name, or a walk per operand broken.
+                   {walked, [{ok, [?QID, ?QID, ?QID]}], {ok, Attr}}, {walked, [{ok, []}]},
+                   {walked, [], {ok, Attr}}, {walked, [{ok, [?QID, ?QID]}, {ok, []}], {ok, Attr}},
+                   {walked, {ok, [?QID, ?QID]}, {ok, Attr}}, {walked, [{ok, [?QID, ?QID]}] ++ x, ok},
+                   {walked, [{ok, [?QID, ?QID]}], {ok, Attr, Attr}}, {walked, [{error, nonsense}]},
+                   {walked, [{ok, [?QID, ?QID]}], ok}]),
+    reply_bad(Rename, {walked, [{ok, [?QID, ?QID]}, {ok, [?QID]}]}),
+    reply_bad(Rename, {walked, [{ok, [?QID, ?QID]}], ok}),
+    %% A request without a named operand takes no walked reply.
+    reply_bad({getattr, 1, 0}, {walked, [], {ok, Attr}}),
+    reply_bad({getattr, 1, 0}, {walked, []}).

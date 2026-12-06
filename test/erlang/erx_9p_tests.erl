@@ -397,3 +397,12 @@ encode_within_msize_test() ->
     ?assertEqual({error, msize}, ?C:encode(1, Write, 65536)),
     ?assertMatch({ok, <<65559:32/little, _/binary>>}, ?C:encode(1, Write, 65559)),
     ?assertError(badarg, ?C:encode(1, Write, 6)).
+
+%% 9P2000.L has no request by names, so the codec never encodes one, nor its reply
+%% (docs/design-files.md, Operands by names).
+named_operands_never_cross_an_edge_test() ->
+    Here = {?NOFID, [<<"a">>]},
+    {ok, _} = ?G:decode_request({getattr, Here, 0}),
+    ?assertError(badarg, ?C:encode(1, {getattr, Here, 0})),
+    ?assertError(badarg, ?C:encode(1, {unlinkat, Here, <<"f">>, 0})),
+    ?assertError(badarg, ?C:encode(1, {reply, getattr, {walked, [{ok, []}]}})).
