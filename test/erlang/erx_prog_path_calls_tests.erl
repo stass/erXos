@@ -413,12 +413,14 @@ rename_onto_a_full_directory_is_enotempty_test() ->
 %% The handler's runner: one process runs each call over the table it is handed from
 %% the working directory and answers the calling process on the call's slot, the fids
 %% it walked already ended, so it holds nothing while it waits for the next call; it
-%% ends at path_caller_end/1. A proxy in front of the program's grant tells the test
-%% each walk.
+%% ends at path_caller_end/1. A stat names its path in one request and walks no fid
+%% (design-files.md, Operands by names), so the chmod, which walks to the file and keeps
+%% the fid for its getattr and setattr, is the call that makes fids for the runner to
+%% end. A proxy in front of the program's grant tells the test each walk.
 path_call_answers_the_handler_on_its_slot_test() ->
     with_tables(fun([Release, #{provider := {grant, Program, Tree}} = Data | Rest]) ->
                         Test = self(),
-                        Proxy = spawn(fun() -> withholding(Program, Test) end),
+                        Proxy = spawn(fun() -> withholding(Program, Test, none) end),
                         T = [Release, Data#{provider := {grant, Proxy, Tree}} | Rest],
                         Runner = erx_file_description:path_caller(),
                         Monitor = monitor(process, Runner),
@@ -429,30 +431,35 @@ path_call_answers_the_handler_on_its_slot_test() ->
                                          end
                                  end,
                         Stat = Answer(7, {stat, <<"f">>, follow}, [<<"data">>]),
-                        Again = Answer(8, {stat, <<"/data/none">>, follow}, []),
+                        Changed = Answer(8, {chmod, <<"f">>, 8#600, follow}, [<<"data">>]),
+                        Again = Answer(9, {stat, <<"/data/none">>, follow}, []),
                         Walks = walks(),
+                        Released = [released(Program, Fid, 50) || {_, Fid} <- Walks],
                         ok = erx_file_description:path_caller_end(Runner),
                         Down = receive {'DOWN', Monitor, _, _, Why} -> Why after ?REPLY_BOUND -> none end,
                         exit(Proxy, kill),
                         ?assertMatch({ok, #file_info{size = 3}}, Stat),
+                        ?assertEqual(ok, Changed),
                         ?assertNotEqual([], Walks),
-                        [?assertEqual({error, ebadf}, released(Program, Fid, 50)) || {_, Fid} <- Walks],
+                        [?assertEqual({error, ebadf}, Gone) || Gone <- Released],
                         ?assertEqual({error, enoent}, Again),
                         ?assertEqual(shutdown, Down)
                 end).
 
 %% The runner owns every fid it walks, so the handler's end, which ends the runner
 %% linked to it, ends those fids too, while the server still withholds the call's
-%% answer. A proxy in front of the program's grant tells the test each walk and its
-%% owner, and holds back the mkdir.
+%% answer. The call is a chmod, which walks to the file before its setattr, so its fid
+%% exists while the setattr is held; an operation by names walks none (design-files.md,
+%% Operands by names). A proxy in front of the program's grant tells the test each walk
+%% and its owner, and holds back the setattr.
 a_handlers_end_releases_its_path_calls_fids_test() ->
     with_tables(fun([Release, #{provider := {grant, Program, Tree}} = Data | Rest]) ->
                         Test = self(),
-                        Proxy = spawn(fun() -> withholding(Program, Test) end),
+                        Proxy = spawn(fun() -> withholding(Program, Test, setattr) end),
                         T = [Release, Data#{provider := {grant, Proxy, Tree}} | Rest],
                         Handler = spawn(fun() ->
                                                 Runner = erx_file_description:path_caller(),
-                                                ok = erx_file_description:path_call(Runner, 7, {mkdir, <<"/data/n">>, 8#755}, T, []),
+                                                ok = erx_file_description:path_call(Runner, 7, {chmod, <<"/data/f">>, 8#600, follow}, T, []),
                                                 Test ! {runner, Runner},
                                                 receive stop -> ok end
                                         end),
@@ -470,11 +477,12 @@ a_handlers_end_releases_its_path_calls_fids_test() ->
 
 -define(PROBE, 999999).
 
-%% Forwards every request to Grant but a mkdir, which it holds back, telling Test each
-%% walk's owner and new fid, and the mkdir held.
-withholding(Grant, Test) ->
+%% Forwards to Grant every request but those of the operation Held, which it holds back
+%% (none holds back nothing, as no request is a none), telling Test each walk's owner and
+%% new fid, and each request held.
+withholding(Grant, Test, Held) ->
     receive
-        {erx_9p, _, _, Request} = Message when element(1, Request) =:= mkdir ->
+        {erx_9p, _, _, Request} = Message when element(1, Request) =:= Held ->
             Test ! withheld,
             _ = Message;
         {erx_9p, _, Owner, {walk, _, Fid, _}} = Message ->
@@ -483,18 +491,18 @@ withholding(Grant, Test) ->
         Message ->
             Grant ! Message
     end,
-    withholding(Grant, Test).
+    withholding(Grant, Test, Held).
 
 %% The walks the proxy has told of so far.
 walks() ->
     receive {walked, Owner, Fid} -> [{Owner, Fid} | walks()] after 0 -> [] end.
 
-%% The walks the proxy told of before it held back the mkdir.
+%% The walks the proxy told of before it held back the setattr.
 withheld_walks() ->
     receive
         {walked, Owner, Fid} -> [{Owner, Fid} | withheld_walks()];
         withheld -> []
-    after ?REPLY_BOUND -> erlang:error(no_mkdir)
+    after ?REPLY_BOUND -> erlang:error(no_setattr)
     end.
 
 %% A clone of Fid, made and clunked again while Fid lives, Tries times at most, until
