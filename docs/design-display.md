@@ -379,6 +379,7 @@ that one module that one name and refuses it in any other.
 -type window() :: #{id := window_id(),
                     dir := {Client :: binary(), Name :: binary()}, % its directory in the tree
                     holder := pid(),           % the mkdir's Owner; the window ends with it
+                    phase := made | held,      % held once its mkdir's forget has passed
                     front := boolean(),        % its grant's front, fixed when it is made
                     rect := rect(),            % on the screen; the policy's to set
                     state := shown | hidden,
@@ -892,11 +893,24 @@ directory; the window takes the next `window_id()` within the display,
 and the name is the client's, as any directory's is. Ids are never
 reused and never wrap: once a display has issued id 2^31 - 1, every
 later `mkdir` fails with `ENOSPC`, and the display logs once that its
-window ids are spent. The `mkdir`'s
-`Owner` ([Fid owners](design-files.md#fid-owners)) is the window's
-holder: a window ends when its holder ends, when its directory is
-removed, or when its grant ends, whichever comes first, as a fid ends at
-its owner's end. `mouse` and
+window ids are spent. A window lives while an open of its directory
+holds it. Its client opens the directory with no access in the round
+that makes the window and keeps that open for the window's life, as
+`erx_win` does. The window ends when its grant's opens name its
+directory no more, which the tree learns from the grant's `forget` of
+it ([Serving](design-files.md#serving-the-erx_fs-behaviour)), when its
+directory is removed, or when its grant ends, whichever comes first. The
+grant's first `forget` of the directory is the `mkdir`'s own, at the end
+of the record that made it, before any open could reach it, and does not
+end the window; until the window is held so, the `mkdir`'s `Owner`
+([Fid owners](design-files.md#fid-owners)) is its holder, whose end
+ends it. So the window ends with the process that holds the open, in
+the display's domain or in another: an owner closes the opens of an
+ended caller of its own domain, and the domain's sender those of an
+ended caller at another domain
+([Crossings](design-file-requests.md#crossings)). The holder alone
+could not do that across domains, since there the `mkdir`'s `Owner` is
+the sender, which outlives every caller. `mouse` and
 `wctl` are the formats of Plan 9 and 9front, and `kbd` is the format of
 9front's `kbd` file as kbdfs(8) describes it (9front, commit
 `eb49f1f8788c`, `sys/man/8/kbdfs`, lines 208-236). A record is one byte

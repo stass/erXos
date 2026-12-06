@@ -123,9 +123,12 @@ window process is their keeper
 serves no terminal file, because a terminal is a program's choice
 (section 22.2.3).
 
-A window ends when the process that made it ends, when its directory
-is removed, or when the grant ends. The window server records each
-window's maker and monitors it, so no field in shared memory decides
+A window lives while an open of its directory holds it: its client
+keeps one, with no access, from the round that makes the window. The
+window ends when that open closes, which the client's end brings about
+in whichever domain it runs, when its directory is removed, or when
+the grant ends. The window server learns of each from the file
+server's own records of opens, so no field in shared memory decides
 who may act on a window. Each window counts against the grant's
 `windows` quota, which the manifest sets.
 
