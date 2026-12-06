@@ -391,7 +391,7 @@ heap(Words) ->
 init(Parent, {Module, Base, Options, First}) ->
     _ = process_flag(sensitive, maps:get(sensitive, Options, false)),
     {module, Module} = code:ensure_loaded(Module),
-    Owner = #owner{module = Module, base = Base, core = erx_fs_owner:new(Module), lone = First =/= none},
+    Owner = #owner{module = Module, base = Base, core = erx_fs_owner:new(Module, self()), lone = First =/= none},
     case First of
         none ->
             proc_lib:init_ack(Parent, {ok, self()}),
@@ -511,23 +511,29 @@ bounded(#owner{module = Module, rows = Rows} = Owner) ->
 %% and the records held meanwhile then run, oldest first; a row whose root is refused
 %% goes, and its records are answered as any record for no grant is. At none there is
 %% no tree, and the owner ends, which its clients see as its end.
-outcome_came({ok, Args}, #owner{base = {pending, _}, rows = Rows, held = Held} = Owner) ->
-    Admitted = lists:foldl(fun(No, O) -> admit(No, O) end,
+outcome_came({ok, Args}, #owner{base = {pending, Tree}, rows = Rows, held = Held} = Owner) ->
+    Admitted = lists:foldl(fun(No, O) -> admit(Tree, No, O) end,
                            Owner#owner{base = {ok, Args}, held = [], held_own = 0},
                            lists:sort(maps:keys(Rows))),
     lists:foldl(fun handle/2, Admitted, lists:reverse(Held));
 outcome_came(none, #owner{base = {pending, _}}) ->
     exit({shutdown, no_tree}).
 
-admit(No, #owner{rows = Rows} = Owner) ->
+admit(Pending, No, #owner{rows = Rows} = Owner) ->
     #{No := #row{client = Client, subtree = Subtree, rights = Rights}} = Rows,
-    case new_grant(No, Client, Subtree, Rights, Owner) of
+    case named(Pending, Subtree, new_grant(No, Client, Subtree, Rights, Owner)) of
         {ok, _Tree, _Served, Owner1} ->
             Owner1;
         {error, Reason} ->
             logger:notice("files: a grant for domain ~0p ended: its root was refused (~0p)", [Client, Reason]),
             remove(No, Owner)
     end.
+
+%% A pending row with no subtree was answered the pending tree's name at its start, so
+%% a root the outcome names otherwise is refused, and the grant made on it dropped
+%% with the core it was made in.
+named(Pending, none, {ok, Tree, _Served, _Owner}) when Tree =/= Pending -> {error, {tree, Tree}};
+named(_Pending, _Subtree, Made) -> Made.
 
 %% The owner's loop. A record of another domain is taken only in its envelope, and
 %% reaches only that domain's rows in the core, so a grant number learned by another

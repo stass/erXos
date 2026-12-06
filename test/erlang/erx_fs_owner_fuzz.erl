@@ -33,6 +33,10 @@
 -define(NAMES, [<<"p">>, <<"p">>, <<"p">>, <<"a">>, <<"b">>, <<"f">>, <<"top">>, <<"p">>, <<"l">>, <<"sub">>, <<"s">>, <<"n">>,
                 <<"..">>, <<"a/b">>, <<>>]).
 
+%% The shell a core of these cases is run by, which stands for the owner's process: a
+%% process other than the test, which erx_fs_owner_test_tree's pipe names its keeper.
+shell() -> spawn(fun() -> ok end).
+
 run([Seed]) ->
     rand:seed(exsss, {20, 26, list_to_integer(Seed)}),
     lists:foreach(fun(_) -> sequence() end, lists:seq(1, ?SEQUENCES)),
@@ -48,7 +52,7 @@ sequence() ->
                               Rights = case No of 21 -> ro; _ -> rw end,
                               {{ok, _, _}, O1} = erx_fs_owner:grant(No, Domain, {ok, {Tab, Ino}}, Rights, O),
                               O1
-                      end, erx_fs_owner:new(?TREE), Grants),
+                      end, erx_fs_owner:new(?TREE, shell()), Grants),
     Callers = [spawn(fun() -> receive stop -> ok end end) || _ <- [1, 2]],
     State = #{owner => Owner, grants => Grants, awaiting => #{}, waits => #{}, opens => [0, 1],
               callers => Callers, dup => none},

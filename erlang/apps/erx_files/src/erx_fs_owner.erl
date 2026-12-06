@@ -83,7 +83,7 @@ is. A `remove` from an open with no access checks first that the name it was
 walked by still names its node (`still_named/4`).
 """.
 
--export([new/1, grant/5, effective_rights/2, revoke/2, domain_down/2, record/4, local_record/3, refuse_local/3,
+-export([new/2, grant/5, effective_rights/2, revoke/2, domain_down/2, record/4, local_record/3, refuse_local/3,
          caller_down/2,
          waiting/4, answered/3,
          keeper_down/2, sent/3, lane_ready/2, lost/1, info/1, opens_max/0,
@@ -154,20 +154,24 @@ walked by still names its node (`still_named/4`).
                  blocked = false :: boolean()}).
 
 -record(owner, {module :: module(),
+                shell :: pid(),
                 grants = #{} :: #{grant_no() => #grant{}},
                 domains = #{} :: #{domain() => #domain{}},
                 waits = #{} :: #{reference() => {domain(), key()}},
                 refused = 0 :: non_neg_integer(),
-                lost = 0 :: non_neg_integer()}).
+                lost = 0 :: non_neg_integer(),
+                crashed = 0 :: non_neg_integer()}).
 
 %% One step of a record: the grant it runs through and its domain's rows,
 %% written back into the owner when the step ends.
 -record(step, {module :: module(),
+               shell :: pid(),
                from :: pid() | none,
                opener :: pid() | none,
                grant_no :: grant_no(),
                grant :: #grant{},
-               domain :: #domain{}}).
+               domain :: #domain{},
+               crashed = 0 :: non_neg_integer()}).
 
 -opaque owner() :: #owner{}.
 -type effect() :: {send, domain(), [{pid(), tag(), term()}]}
@@ -176,9 +180,13 @@ walked by still names its node (`still_named/4`).
                 | {monitor, pid()} | {demonitor, pid()}
                 | {flush, pid(), reference()}.
 
--spec new(module()) -> owner().
-new(Module) ->
-    #owner{module = Module}.
+-doc """
+The core of an owner of the tree Module serves, run by the shell `Shell`, the
+owner's process, on which no keeper's wait is ever answered (io/4).
+""".
+-spec new(module(), pid()) -> owner().
+new(Module, Shell) when is_pid(Shell) ->
+    #owner{module = Module, shell = Shell}.
 
 -spec opens_max() -> pos_integer().
 opens_max() -> ?OPENS_MAX.
@@ -229,6 +237,8 @@ grant(No, Domain, Fs, Rights, #owner{module = Module, grants = Grants} = Owner)
                 false ->
                     {{error, enotdir}, Owner}
             end;
+        {crashed, _} ->
+            {{error, eio}, Owner#owner{crashed = Owner#owner.crashed + 1}};
         {Other, _} ->
             {failed(Other), Owner}
     end.
@@ -356,10 +366,10 @@ refuse_local(Caller, Term, #owner{refused = Refused} = Owner) ->
 caller_down(Caller, Owner) ->
     watching(Owner, caller_ended(Caller, Owner)).
 
-caller_ended(Caller, #owner{module = Module} = Owner) ->
+caller_ended(Caller, #owner{module = Module, shell = Shell} = Owner) ->
     #domain{opens = Opens} = domain(own, Owner),
     Owner1 = maps:fold(fun(N, #open{grant = No, opener = By} = Open, O) when By =:= Caller ->
-                               Step = #step{module = Module, from = none, opener = none, grant_no = No,
+                               Step = #step{module = Module, shell = Shell, from = none, opener = none, grant_no = No,
                                             grant = maps:get(No, O#owner.grants),
                                             domain = domain(own, O)},
                                end_step(own, element(2, end_open(N, Open, Step)), O);
@@ -411,13 +421,14 @@ lost(#owner{lost = Lost} = Owner) ->
     Owner#owner{lost = Lost + 1}.
 
 -spec info(owner()) -> #{atom() => non_neg_integer()}.
-info(#owner{grants = Grants, domains = Domains, refused = Refused, lost = Lost}) ->
+info(#owner{grants = Grants, domains = Domains, refused = Refused, lost = Lost, crashed = Crashed}) ->
     #{grants => map_size(Grants),
       domains => map_size(Domains),
       opens => lists:sum([map_size(O) || _ := #domain{opens = O} <- Domains]),
       rows => lists:sum([map_size(R) || _ := #domain{rows = R} <- Domains]),
       refused => Refused,
-      lost => Lost}.
+      lost => Lost,
+      crashed => Crashed}.
 
 %%% A record's run.
 
@@ -478,12 +489,12 @@ watched(#domain{openers = Openers, rows = Rows}) ->
 %% The checks before any callback, then the run: a refusal leaves the owner
 %% unchanged, and nothing the run meets is a refusal. An open the run makes
 %% in the owner's own domain names From as its opener.
-perform(Domain, From, Record, #owner{module = Module} = Owner) ->
+perform(Domain, From, Record, #owner{module = Module, shell = Shell} = Owner) ->
     case checks(Domain, Record, Owner) of
         {ok, No, Subject, D} ->
             Grant = maps:get(No, Owner#owner.grants),
             Opener = case Domain of own -> From; _ -> none end,
-            Step = #step{module = Module, from = From, opener = Opener, grant_no = No, grant = Grant,
+            Step = #step{module = Module, shell = Shell, from = From, opener = Opener, grant_no = No, grant = Grant,
                          domain = D},
             {Outcome, Step1} = run(Record, Subject, Step),
             {Outcome, end_step(Domain, Step1, Owner)};
@@ -835,9 +846,12 @@ name(Nodes, Delta, Named) ->
 
 %%% Callbacks.
 
-io(Callback, Arguments, Absent, #step{grant_no = No} = Step) ->
+%% A read or a write its tree hands to a keeper waits there, unless the keeper is
+%% the shell itself, which answers no wait of its own: that one fails eio at once.
+io(Callback, Arguments, Absent, #step{shell = Shell, grant_no = No} = Step) ->
     case tree(Callback, Arguments, Absent, Step) of
-        {{wait, Keeper, Request}, Step1} when is_pid(Keeper) -> {{wait, No, Keeper, Request}, Step1};
+        {{wait, Keeper, Request}, Step1} when is_pid(Keeper), Keeper =/= Shell -> {{wait, No, Keeper, Request}, Step1};
+        {{wait, Shell, _}, Step1} -> {{reply, {error, eio}}, Step1};
         {Answer, Step1} -> {{reply, io_answer(Callback, Answer)}, Step1}
     end.
 
@@ -944,9 +958,17 @@ checked(Record, Reply) ->
 tree(Callback, Arguments, Step) ->
     tree(Callback, Arguments, none, Step).
 
-tree(Callback, Arguments, Absent, #step{module = Module, grant = #grant{fs = Fs} = Grant} = Step) ->
-    {Answer, Fs1} = callback(Module, Callback, Arguments, Absent, Fs),
-    {Answer, Step#step{grant = Grant#grant{fs = Fs1}}}.
+tree(Callback, Arguments, Absent, #step{module = Module, grant = #grant{fs = Fs} = Grant, crashed = Crashed} = Step) ->
+    case callback(Module, Callback, Arguments, Absent, Fs) of
+        {crashed, Fs1} -> {{error, eio}, Step#step{grant = Grant#grant{fs = Fs1}, crashed = Crashed + 1}};
+        {Answer, Fs1} -> {Answer, Step#step{grant = Grant#grant{fs = Fs1}}}
+    end.
+
+%% A callback that raises an error or throws answers `crashed`, which fails the
+%% record it serves eio and is counted (info/1), with the tree the grant held
+%% before the call: an own tree's state from before it, while what a tree did
+%% through its handle stays done. No reason reaches a client. An exit ends the
+%% owner, as a tree that ends its owner means it to.
 
 callback(Module, Callback, Arguments, Absent, Fs) ->
     case erlang:function_exported(Module, Callback, length(Arguments) + 1) of
@@ -955,12 +977,12 @@ callback(Module, Callback, Arguments, Absent, Fs) ->
         _ ->
             try applied(Module, Callback, Arguments, Fs)
             catch
-                Class:_ when Class =/= exit -> {{error, eio}, Fs}
+                Class:_ when Class =/= exit -> {crashed, Fs}
             end
     end.
 
-%% A callback's crash fails the record it serves, eio, and leaves its tree as it
-%% was; an exit ends the owner, as a tree that ends its owner means it to.
+%% A callback's answer with the tree that follows it: an own tree's next state,
+%% or the handle unchanged.
 applied(Module, Callback, Arguments, {ok, Handle} = Fs) ->
     {apply(Module, Callback, Arguments ++ [Handle]), Fs};
 applied(Module, Callback, Arguments, {own, Tree}) ->
@@ -972,9 +994,10 @@ loose(Node, #step{grant = #grant{loose = Loose} = Grant} = Step) ->
 
 %% Every step ends here: the tree forgets each node of the step that no open
 %% names, and the step's grant and domain go back into the owner.
-end_step(Domain, #step{grant_no = No, grant = Grant, domain = D}, Owner) ->
+end_step(Domain, #step{grant_no = No, grant = Grant, domain = D, crashed = Crashed}, Owner) ->
     Owner1 = put_domain(Domain, D, Owner),
-    Owner1#owner{grants = (Owner1#owner.grants)#{No := drain(Owner#owner.module, Grant)}}.
+    Owner1#owner{grants = (Owner1#owner.grants)#{No := drain(Owner#owner.module, Grant)},
+                 crashed = Owner#owner.crashed + Crashed}.
 
 drain(Module, #grant{loose = Loose, named = Named, root = {Root, _, _}} = Grant) ->
     lists:foldl(fun(Node, #grant{fs = Fs} = G) ->
@@ -986,10 +1009,11 @@ drain(Module, #grant{loose = Loose, named = Named, root = {Root, _, _}} = Grant)
 %%% Ending rows.
 
 %% A grant's end: each of its opens ends, as a close would, and its row goes.
-end_grant(No, #owner{module = Module, grants = Grants} = Owner) ->
+end_grant(No, #owner{module = Module, shell = Shell, grants = Grants} = Owner) ->
     #grant{domain = Domain} = Grant = maps:get(No, Grants),
     D = domain(Domain, Owner),
-    Step0 = #step{module = Module, from = none, opener = none, grant_no = No, grant = Grant, domain = D},
+    Step0 = #step{module = Module, shell = Shell, from = none, opener = none, grant_no = No, grant = Grant,
+                  domain = D},
     #step{grant = Ended, domain = D1} =
         maps:fold(fun(N, #open{grant = G} = Open, S) when G =:= No -> element(2, end_open(N, Open, S));
                      (_, _, S) -> S

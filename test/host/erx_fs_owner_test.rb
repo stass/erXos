@@ -22,6 +22,9 @@ class ErxFsOwnerTest < Minitest::Test
 
   # Each fault replaces one passage of the owner; the case named in caught_by must fail.
   FAULTS = [
+    Fault.new(name: "a keeper that is the owner itself waited on, so its record is never answered",
+              from: 'when is_pid(Keeper), Keeper =/= Shell ->', to: 'when is_pid(Keeper) ->',
+              caught_by: 'a_keeper_that_is_the_owner_is_answered_eio_test'),
     Fault.new(name: 'a record past the limit dropped instead of answered eagain',
               from: '{[{send_once, From, Tag, {error, eagain}}], Owner#owner{refused = Refused + 1}};',
               to: '{[], Owner#owner{refused = Refused + 1}};',

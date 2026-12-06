@@ -17,6 +17,10 @@ reply unless the case stands for a connection that refuses them.
 r(Operation, Fields) -> r(Operation, 0, Fields).
 r(Operation, Entry, Fields) -> list_to_tuple([Operation, {work, Entry, 0} | Fields]).
 
+%% The shell a core of these cases is run by, which stands for the owner's process: a
+%% process other than the test, which erx_fs_owner_test_tree's pipe names its keeper.
+shell() -> spawn(fun() -> ok end).
+
 new(Grants) ->
     {_, Root} = Fs = ?TREE:new(),
     Owner = lists:foldl(fun({No, Domain, Rights, Names}, O) ->
@@ -24,7 +28,7 @@ new(Grants) ->
                                 {{ok, _, _}, O1} = erx_fs_owner:grant(No, Domain, {ok, {element(1, Fs), Ino}},
                                                               Rights, O),
                                 O1
-                        end, erx_fs_owner:new(?TREE), Grants),
+                        end, erx_fs_owner:new(?TREE, shell()), Grants),
     {Fs, Root, Owner}.
 
 %% One record's reply, with every reply of the domain taken.
@@ -238,6 +242,20 @@ a_keepers_wait_is_a_row_test() ->
     {Ended, O11} = erx_fs_owner:revoke(11, erx_fs_owner:waiting(1, Tag, Alias4, O10)),
     ?assertEqual([{flush, Me, Alias4}, {send, 1, [{Me, Tag, {error, eio}}]}], Ended),
     ?assertMatch(#{grants := 0, opens := 0}, erx_fs_owner:info(O11)).
+
+%% A keeper that is the owner itself would never answer, as the owner answers no wait
+%% of its own: a read its tree hands to the owner's shell is answered eio at once and
+%% holds no row. erx_fs_owner_test_tree's pipe names the calling process its keeper,
+%% here the test, which is this core's shell.
+a_keeper_that_is_the_owner_is_answered_eio_test() ->
+    Me = self(),
+    {Tab, _} = Fs = ?TREE:new(),
+    {ok, Root} = ?TREE:ino(Fs, []),
+    {{ok, _, _}, O0} = erx_fs_owner:grant(11, 1, {ok, {Tab, Root}}, rw, erx_fs_owner:new(?TREE, Me)),
+    {P, O1} = open(1, {grant, 11, [<<"p">>]}, read, O0),
+    Read = r(read, [P, 0, 10]),
+    Tag = element(2, Read),
+    ?assertMatch({[{send, 1, [{Me, Tag, {error, eio}}]}], _}, erx_fs_owner:record(1, Me, Read, O1)).
 
 %% A domain's end ends its grants, opens and records, sends nothing to it, and
 %% flushes the keepers of its records; another domain's rows stay.

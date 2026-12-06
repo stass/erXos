@@ -3080,7 +3080,9 @@ other client's request can come between its parts:
   `eio` and the grant keeps its `Tree1`. A callback that fails with an
   error or a throw, `init` included, or an own tree's answer that is no pair, is a fault of the
   module that fails only the request it serves, `eio`, or for `init` the
-  one grant it would start, and the grant keeps the `Tree` it passed in:
+  one grant it would start, and the grant keeps the `Tree` it passed in;
+  the owner counts it in its report (`crashed`), and no reason reaches
+  the client:
   one owner process serves every grant of its tree, so a callback's
   fault ends no other client's requests. A callback's exit, as a call
   to a tree process that has gone makes, and the crash of a tree's own
@@ -3234,8 +3236,8 @@ server, `/proc`, `/dev` and a session's export. So one implementation of
 the protocol's decoding and checks stands in front of every tree, and
 every grant is a process that can be inspected,
 traced, supervised and upgraded live like any other; an Erlang callback
-that crashes on a crafted input ends its grant's process, never the
-server's memory.
+that crashes on a crafted input fails the request it serves, `eio`, and
+one that exits ends its tree's owner, never the server's memory.
 
 ### Shared mappings
 

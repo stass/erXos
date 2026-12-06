@@ -45,7 +45,6 @@ stop(Grant) ->
     exit(pid(Grant), kill).
 
 at({_, No}, Names) -> {grant, No, Names}.
-in(Open, Names) -> {open, Open, Names}.
 
 %% Sends Request, a record without its tag, bare and tagged with a reference, as a
 %% caller of the owner's own domain sends one: the tag.
@@ -308,7 +307,7 @@ wait_held(Keeper, Count, Wait) ->
 %% core raises nothing, and serves its other grant on. The first grant's tree is gone,
 %% so every callback of it crashes.
 a_crashing_callback_fails_only_its_record_test() ->
-    {Tab, O0} = core_grant(1, erx_fs_owner:new(erx_fs_owner_test_tree)),
+    {Tab, O0} = core_grant(1, erx_fs_owner:new(erx_fs_owner_test_tree, shell())),
     {_, O1} = core_grant(2, O0),
     true = ets:delete(Tab),
     {T1, T2} = {make_ref(), make_ref()},
@@ -316,6 +315,23 @@ a_crashing_callback_fails_only_its_record_test() ->
     ?assertEqual([{error, eio}], replies(E1, T1)),
     {E2, _} = erx_fs_owner:local_record(self(), {getattr, T2, {grant, 2, [<<"top">>]}}, O2),
     ?assertMatch([{ok, #{}}], replies(E2, T2)).
+
+%% A callback that raises an error or throws fails what it serves eio and is counted
+%% in the core's info, while one that exits raises out of the core, so the owner ends
+%% with it, as a tree that ends its owner means it to. The root's callback of a new
+%% grant raises here.
+a_callbacks_exit_ends_the_owner_and_its_crash_does_not_test_() ->
+    Grant = fun(Raise) ->
+                    {ok, Fs} = erx_fs_test_tree:init([{root_answer, fun(_) -> Raise() end}]),
+                    erx_fs_owner:grant(1, own, {ok, Fs}, rw, erx_fs_owner:new(erx_fs_test_tree, shell()))
+            end,
+    Crashed = fun(Raise) ->
+                      {{error, eio}, Core} = Grant(Raise),
+                      ?assertMatch(#{crashed := 1, grants := 0}, erx_fs_owner:info(Core))
+              end,
+    [{"error", fun() -> Crashed(fun() -> error(boom) end) end},
+     {"throw", fun() -> Crashed(fun() -> throw(boom) end) end},
+     {"exit", fun() -> ?assertExit(boom, Grant(fun() -> exit(boom) end)) end}].
 
 %% A grant numbered No of a new erx_fs_owner_test_tree in the core Owner, for the
 %% owner's own domain: the tree's table and the core.
@@ -328,6 +344,10 @@ core_grant(No, Owner) ->
 %% The replies under Tag among a core's effects.
 replies(Effects, Tag) ->
     [R || {send_once, _, T, R} <- Effects, T =:= Tag] ++ [R || {send, _, Rs} <- Effects, {_, T, R} <- Rs, T =:= Tag].
+
+%% The shell a core of these cases is run by, which stands for the owner's process: a
+%% process other than the test, which erx_fs_owner_test_tree's pipe names its keeper.
+shell() -> spawn(fun() -> ok end).
 
 %% A tree whose init crashes refuses the grant it would start, and on a pending tree
 %% answers the records its grant held as any record for no grant is; the owner, whose
@@ -416,12 +436,14 @@ a_pending_grant_ends_with_its_connection_test() ->
     ?assertEqual({error, eacces}, call(Grant, {getattr, at(Grant, [])})),
     stop(Grant).
 
-%% An outcome whose root is no directory ends the grant's row
+%% An outcome whose root is no directory, or names another tree than the pending one its
+%% mint answered, ends the grant's row
 %% with one log line: its held record is answered as any record for no grant is and
 %% never run, and the owner, which another grant's client may be using, goes on.
 a_refused_pending_root_ends_the_grant_test_() ->
     File = fun({ok, Tree, _, _}) -> {ok, Tree, 6, {0, 0, 6}} end,
-    [fun() -> refused_pending_root([{root_answer, File}]) end].
+    [fun() -> refused_pending_root([{root_answer, File}]) end,
+     fun() -> refused_pending_root([{name, <<"other">>}]) end].
 
 refused_pending_root(Args) ->
     ok = logger:add_handler(?MODULE, ?MODULE, #{config => #{test => self()}, level => all}),
@@ -528,13 +550,18 @@ write_answers_where_it_wrote_test() ->
     stop(Grant).
 
 %% A size change through an open is the open's, as ftruncate's is: through one opened
-%% only for reading it is refused, by its node's place it is not.
+%% only for reading the owner refuses it before any callback, by its node's place it
+%% is not. erx_fs_owner_test_tree takes every setattr, so the refusal is the owner's.
 truncate_through_a_read_only_open_is_refused_test() ->
-    Grant = grant(rw),
-    Open = open(Grant, at(Grant, [<<"f">>]), read),
-    ?assertEqual({error, einval}, call(Grant, {setattr, in(Open, []), #{size => 0}})),
-    ?assertEqual(ok, call(Grant, {setattr, at(Grant, [<<"f">>]), #{size => 0}})),
-    stop(Grant).
+    {Tab, O0} = core_grant(1, erx_fs_owner:new(erx_fs_owner_test_tree, shell())),
+    {T1, T2, T3} = {make_ref(), make_ref(), make_ref()},
+    {E1, O1} = erx_fs_owner:local_record(self(), {open, T1, {grant, 1, [<<"top">>]}, read, [], 0}, O0),
+    [{ok, Open}] = replies(E1, T1),
+    {E2, O2} = erx_fs_owner:local_record(self(), {setattr, T2, {open, Open, []}, #{size => 0}}, O1),
+    ?assertEqual([{error, einval}], replies(E2, T2)),
+    ?assertEqual(0, erx_fs_owner_test_tree:calls({Tab, none}, setattr)),
+    {E3, _} = erx_fs_owner:local_record(self(), {setattr, T3, {grant, 1, [<<"top">>]}, #{size => 0}}, O2),
+    ?assertEqual([ok], replies(E3, T3)).
 
 %% A listing fills its count with as many entries as fit as they are packed, and a count
 %% too small for the first entry is einval.
@@ -626,7 +653,7 @@ a_keepers_end_answers_its_reads_eio_test() ->
 %% 40 reaches the caller eio. The core's pipe p waits with the caller
 %% as its keeper (erx_fs_owner_test_tree).
 a_keepers_answer_is_held_to_its_shapes_test() ->
-    {_, O0} = core_grant(1, erx_fs_owner:new(erx_fs_owner_test_tree)),
+    {_, O0} = core_grant(1, erx_fs_owner:new(erx_fs_owner_test_tree, shell())),
     {T1, T2} = {make_ref(), make_ref()},
     {E1, O1} = erx_fs_owner:local_record(self(), {open, T1, {grant, 1, [<<"p">>]}, read, [], 0}, O0),
     [{ok, Open}] = replies(E1, T1),
