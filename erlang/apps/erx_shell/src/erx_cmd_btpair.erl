@@ -38,7 +38,8 @@ Authority. The command needs the `bluetooth` tree, so a session whose
 template grants none refuses it with the shell's `no_facet` before it
 starts. It starts nothing of the Bluetooth stack: erx_bt_client, which
 holds erx_bt_pair, is a library, which it declares with `-erx_needs_apps`,
-so a release without it, the system release, refuses it before its facet.
+so a release without it refuses it, after the facet check: the system
+shell, which holds no `bluetooth` grant, answers `no_facet`.
 
 parse/1 and outcome/2 decide; window/3 is the effect over an opened file.
 """.

@@ -63,8 +63,8 @@ class ErxCmdNewfsMsdosTest < Minitest::Test
               to: "    case file:position(Fd, 0) of\n        {ok, 0} ->\n            case ok of",
               caught_by: 'c_creates_the_file_at_its_size_test'),
     Fault.new(name: 'the shell running a command whose applications the release lacks', file: RUNNER,
-              from: 'case {Absent, [Need || Need <- Needs, not is_map_key(Need, Facets)]} of',
-              to: 'case {[], [Need || Need <- Needs, not is_map_key(Need, Facets)]} of',
+              from: 'case {Missing, Absent} of',
+              to: 'case {Missing, []} of',
               caught_by: 'the_shell_refuses_it_where_the_release_lacks_the_readers_test')
   ].freeze
 

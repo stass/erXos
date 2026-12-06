@@ -25,9 +25,13 @@ checks the mode written, each line printed and that the file was closed.
 %% ---------------------------------------------------------------------------
 
 run_line(Source, Facets) ->
+    run_line(Source, Facets, [erx_bt_client]).
+
+%% A line run in a release that ships the applications Shipped.
+run_line(Source, Facets, Shipped) ->
     {Table, []} = erx_shell_namespace:build(
                     [{erx_cmd_btpair, erx_cmd_btpair:module_info(attributes),
-                      erx_cmd_btpair:module_info(exports)}]),
+                      erx_cmd_btpair:module_info(exports)}], Shipped),
     State = erx_shell_runner:state(#{cwd => <<"/">>, fds => #{0 => null, 1 => sink(out), 2 => sink(err)},
                                      table => Table, facets => fun() -> Facets end}),
     Shell = erx_shell_eval:new(#{}, erx_shell_runner:runner(), State),
@@ -54,6 +58,17 @@ parse_test_() ->
 %% A session without the grant: the shell refuses before the command starts.
 no_facet_test() ->
     ?assertEqual({<<"no_facet">>, <<>>, <<"btpair: no_facet\n">>}, run_line(<<"btpair display">>, #{})).
+
+%% The system shell: its release ships no erx_bt_client and its session holds no
+%% grant. The missing grant is the true reason, so the shell names it.
+no_facet_before_the_release_test() ->
+    ?assertEqual({<<"no_facet">>, <<>>, <<"btpair: no_facet\n">>}, run_line(<<"btpair display">>, #{}, [])).
+
+%% A session holding the grant, in a release without the library.
+not_available_with_the_grant_test() ->
+    ?assertEqual({<<"not_available">>, <<>>,
+                  <<"btpair: not available in this release: needs erx_bt_client\n">>},
+                 run_line(<<"btpair display">>, #{bluetooth => grant}, [])).
 
 usage_test_() ->
     [?_assertEqual({<<"usage">>, <<>>, <<"usage: btpair display | nodisplay\n">>},

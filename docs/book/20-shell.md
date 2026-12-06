@@ -223,7 +223,9 @@ before it starts. A command that calls a library a release may leave
 out declares it too, as `newfs_msdos` does with
 `-erx_needs_apps([erx_fat, erx_media])`, and in a release without it
 the shell refuses the command before it starts: `newfs_msdos: not
-available in this release: needs erx_fat, erx_media`. The shell and every command it runs there hold the
+available in this release: needs erx_fat, erx_media`. A command that
+needs both a service and a library is refused for the service first,
+since without it no release could run the command. The shell and every command it runs there hold the
 session's authority and nothing more; none has authority of its own.
 
 The escape hatch is Erlang itself. `erl` runs the Erlang shell above

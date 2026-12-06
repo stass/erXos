@@ -354,14 +354,17 @@ command(#{name := Name, module := Module, usage := Usage, needs := Needs, absent
             stdin => stream(0, S), stdout => stream(1, S), stderr => stream(2, S),
             facets => Facets},
     Ctx = maps:merge(Ctx0, maps:merge(maps:with([run_shell, size], S), job_control(S))),
-    case {Absent, [Need || Need <- Needs, not is_map_key(Need, Facets)]} of
+    %% The facets first: a session without them could run the command in no
+    %% release, so their absence is the true reason, also in the system shell.
+    Missing = [Need || Need <- Needs, not is_map_key(Need, Facets)],
+    case {Missing, Absent} of
         {[_ | _], _} ->
+            safe_say(Ctx, [Name, <<": no_facet">>]),
+            <<"no_facet">>;
+        {[], [_ | _]} ->
             safe_say(Ctx, [Name, <<": not available in this release: needs ">>,
                            lists:join(<<", ">>, [atom_to_binary(App) || App <- Absent])]),
             <<"not_available">>;
-        {[], [_ | _]} ->
-            safe_say(Ctx, [Name, <<": no_facet">>]),
-            <<"no_facet">>;
         {[], []} ->
             outcome(isolated(Name, fun() -> invoke(Module, Args, Ctx) end), Usage, Ctx)
     end.

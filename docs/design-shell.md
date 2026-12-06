@@ -2487,7 +2487,9 @@ the library applications it calls that a release may leave out: those
 its application lists in `optional_applications`, other than a
 service's. In a release that does not ship one of them, the shell
 refuses the command before it runs, printing `NAME: not available in
-this release: needs APP, ...`, with status `not_available`.
+this release: needs APP, ...`, with status `not_available`. It checks
+the facets first, since a session without them could run the command in
+no release: there the answer is `no_facet`, whatever the release ships.
 A session's facets are its domain's (`erx:caps/0`):
 each facet the domain service minted for the domain, a pid by its name,
 the inspect facet among them. A session's inspector
