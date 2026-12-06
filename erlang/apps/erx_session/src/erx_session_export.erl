@@ -178,7 +178,7 @@ bin_image(Provider, Names) ->
 -doc """
 A program's own `/dev` on a window of its own on `Display` (docs/design-files.md,
 "A program's window"), started in the calling process, the program's handler, which
-becomes the one owner of all three: the window's holder (erx_win:open/2), the draw
+becomes the one owner of all three: the holder of the window's open (erx_win:open/2), the draw
 connection's starter and what the tree's grant ends with. Each therefore ends when the
 handler does, whatever its reason, and a refused start undoes nothing by hand. The
 handler is linked to the connection, which ends `normal` only at the handler's end, so

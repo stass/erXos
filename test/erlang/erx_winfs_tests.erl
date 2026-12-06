@@ -5,7 +5,10 @@
 %% single policy, its grants started as erx_fs grants of this domain, erx_window, and
 %% erx_screen over a driver model, with erx_memdraw's NIF built for the host and a
 %% stand-in pixel area (test/display/erx_area_stand_in.c). A client is the test,
-%% speaking the file protocol to its grant as erx_file_remote does.
+%% sending file records to its grant as a process of the owner's own domain does, bare
+%% and tagged with a reference (docs/design-file-requests.md, "Crossings"); it holds an
+%% open of each window's directory with no access, as erx_win does, which holds the
+%% window.
 %%
 %% G1: under the single policy the session's first window is shown and every other
 %% window hidden, a hidden window's kbd receives nothing and its wctl show is refused,
@@ -39,8 +42,6 @@
 -define(OTHER, 20).
 %% A grantee whose grant carries front, as root's session template's does.
 -define(FRONT, 30).
--define(NOFID, 16#ffffffff).
--define(AT_REMOVEDIR, 16#200).
 -define(O_RDONLY, 0).
 -define(O_WRONLY, 1).
 -define(O_RDWR, 2).
@@ -125,35 +126,45 @@ give_area(Grantee) ->
 area_of(Grantee) ->
     persistent_term:get({?MODULE, area, Grantee}, {error, none}).
 
-%% A mint of Grantee's grant, and the grant attached as fid 1.
+%% A mint of Grantee's grant: {Owner, GrantNo}.
 mint(Grantee, Limits) ->
     Tag = erlang:unique_integer([positive]),
     erx_winfs ! {erx_origin, ?SYSTEM, {erx_facet_mint, Tag, ?SERVICE, Grantee, root, Limits}},
-    Grant = receive {minted, Tag, {ok, G, _Tree}} -> G after ?WAIT -> error(no_mint) end,
-    {ok, _} = call(Grant, {attach, 1, ?NOFID, <<"user">>, <<"windows">>, 0}),
-    Grant.
+    receive {minted, Tag, {ok, Grant, _Tree}} -> Grant after ?WAIT -> error(no_mint) end.
 
-%% A frame sent to Grant, {Owner, GrantNo} as its mint answered it, as a client of the
-%% owner's own domain sends it.
-to({Owner, No}, Frame) ->
-    Owner ! {No, Frame}.
+%% Path from Grant's root, as a record names a place.
+place({_Owner, No}, Path) ->
+    {grant, No, Path}.
 
-call(Grant, Request) ->
-    call(Grant, self(), Request).
-
-call(Grant, Owner, Request) ->
-    Alias = alias([reply]),
-    to(Grant, {erx_9p, Alias, Owner, Request}),
-    receive {erx_9p, Alias, Reply} -> Reply
-    after ?WAIT -> error({no_reply, Request})
+%% One record and its reply.
+call(Grant, Record) ->
+    case reply_within(send(Grant, Record), ?WAIT) of
+        none -> error({no_reply, Record});
+        Reply -> Reply
     end.
 
-%% Request sent from a process of its own, whose reply reaches the test as
-%% {answered, Tag, Reply}.
-call_async(Grant, Request) ->
+%% A record sent and not waited for, bare and tagged with a fresh reference, which its
+%% reply carries.
+send({Owner, _No}, Record) ->
+    Tag = make_ref(),
+    Owner ! ?ERX_FILE_MSG_RECORD(self(), setelement(2, Record, Tag)),
+    Tag.
+
+%% The reply to the record tagged Tag within Timeout milliseconds, or none.
+reply_within(Tag, Timeout) ->
+    receive ?ERX_FILE_MSG_REPLY(Tag, Reply) -> Reply after Timeout -> none end.
+
+%% A cancel of the record tagged Tag, which has no reply of its own.
+cancel({Owner, _No}, Tag) ->
+    Owner ! ?ERX_FILE_MSG_RECORD(self(), {cancel, Tag}),
+    ok.
+
+%% Record sent from a process of its own, whose reply reaches the test as
+%% {answered, Tag, Reply}; an open is the domain's, so any of its processes may use it.
+call_async(Grant, Record) ->
     Test = self(),
     Tag = make_ref(),
-    spawn(fun() -> Test ! {answered, Tag, call(Grant, Test, Request)} end),
+    spawn(fun() -> Test ! {answered, Tag, call(Grant, Record)} end),
     Tag.
 
 answered(Tag) ->
@@ -162,23 +173,51 @@ answered(Tag) ->
 unanswered(Tag) ->
     receive {answered, Tag, Reply} -> error({answered, Reply}) after ?QUIET -> ok end.
 
+%% A process that runs what by/2 hands it until it is told stop; the opens it makes are
+%% its own, so its end closes them.
+holder() ->
+    spawn(fun Hold() -> receive {run, From, Fun} -> From ! {ran, self(), Fun()}, Hold(); stop -> ok end end).
+
+by(Holder, Fun) ->
+    Holder ! {run, self(), Fun},
+    receive {ran, Holder, Answer} -> Answer after ?WAIT -> error(no_holder) end.
+
+%% Makes window Name and opens its directory with no access, which holds the window
+%% until the open closes, at the latest at the caller's end: that open, or the mkdir's
+%% refusal.
 mkdir(Grant, Name) ->
-    call(Grant, {mkdir, 1, Name, 8#755, 0}).
+    case call(Grant, {mkdir, tag, place(Grant, []), Name, 8#755}) of
+        {ok, _Qid} ->
+            {ok, Dir, _} = call(Grant, {open, tag, place(Grant, [Name]), none, [directory], 0}),
+            {ok, Dir};
+        Refused ->
+            Refused
+    end.
 
-%% Opens window Name's File as Fid.
-open(Grant, Fid, Name, File, Flags) ->
-    {ok, _} = call(Grant, {walk, 1, Fid, [Name, File]}),
-    ok = element(1, call(Grant, {lopen, Fid, Flags})),
-    Fid.
+%% Opens window Name's File with the 9P2000.L access mode and O_TRUNC of Flags: the open.
+open(Grant, Name, File, Flags) ->
+    opened(Grant, [Name, File], Flags).
 
-read(Grant, Fid) ->
-    call(Grant, {read, Fid, 0, 4096}).
+opened(Grant, Path, Flags) ->
+    Kept = [trunc || Flags band ?ERX_P9_O_TRUNC =/= 0],
+    {ok, N, _Qids} = call(Grant, {open, tag, place(Grant, Path), access(Flags), Kept, 0}),
+    N.
 
-write(Grant, Fid, Data) ->
-    call(Grant, {write, Fid, 0, Data}).
+access(Flags) ->
+    case Flags band ?ERX_P9_O_ACCMODE of
+        ?O_RDONLY -> read;
+        ?O_WRONLY -> write;
+        ?O_RDWR -> rdwr
+    end.
 
-state(Grant, Fid) ->
-    {ok, Text} = read(Grant, Fid),
+read(Grant, N) ->
+    call(Grant, {read, tag, N, 0, 4096}).
+
+write(Grant, N, Data) ->
+    call(Grant, {write, tag, N, 0, Data}).
+
+state(Grant, Open) ->
+    {ok, Text} = read(Grant, Open),
     lists:last(binary:split(string:trim(Text), <<" ">>, [global, trim_all])).
 
 %% A keyboard driver's record of KEY_A going down, evdev code 30.
@@ -216,8 +255,8 @@ single_policy() ->
     _ = give_area(?SESSION),
     Session = mint(?SESSION, #{session => true, windows => 2}),
     Other = mint(?OTHER, #{windows => 2}),
-    Holder = spawn(fun() -> receive stop -> ok end end),
-    {ok, _} = call(Session, Holder, {mkdir, 1, <<"first">>, 8#755, 0}),
+    Holder = holder(),
+    {ok, _} = by(Holder, fun() -> mkdir(Session, <<"first">>) end),
     {ok, _} = mkdir(Session, <<"second">>),
     {ok, _} = mkdir(Other, <<"x">>),
     ?assertEqual({error, eexist}, mkdir(Other, <<"x">>)),
@@ -225,34 +264,34 @@ single_policy() ->
     ?assertEqual({error, edquot}, mkdir(Other, <<"z">>)),
     %% An existing name is found before the quota, as FreeBSD's mkdir finds it.
     ?assertEqual({error, eexist}, mkdir(Other, <<"x">>)),
-    First = open(Session, 2, <<"first">>, <<"wctl">>, ?O_RDWR),
-    Second = open(Session, 3, <<"second">>, <<"wctl">>, ?O_RDWR),
-    OtherWctl = open(Other, 2, <<"x">>, <<"wctl">>, ?O_RDWR),
+    First = open(Session, <<"first">>, <<"wctl">>, ?O_RDWR),
+    Second = open(Session, <<"second">>, <<"wctl">>, ?O_RDWR),
+    OtherWctl = open(Other, <<"x">>, <<"wctl">>, ?O_RDWR),
     ?assertEqual(<<"visible">>, state(Session, First)),
     ?assertEqual(<<"hidden">>, state(Session, Second)),
     ?assertEqual(<<"hidden">>, state(Other, OtherWctl)),
     ?assertEqual({error, einval}, write(Session, Second, <<"unhide\n">>)),
     ?assertEqual({error, einval}, write(Other, OtherWctl, <<"unhide\n">>)),
     %% Once the first window's frame is on the screen, typing reaches it alone.
-    {ok, _, _} = write(Session, open(Session, 9, <<"first">>, <<"ctl">>, ?O_RDWR), <<"present 0 8 4\n">>),
-    FirstKbd = open(Session, 4, <<"first">>, <<"kbd">>, ?O_RDONLY),
-    SecondKbd = open(Session, 5, <<"second">>, <<"kbd">>, ?O_RDONLY),
-    HiddenRead = call_async(Session, {read, SecondKbd, 0, 64}),
-    OtherKbd = call_async(Other, {read, open(Other, 3, <<"x">>, <<"kbd">>, ?O_RDONLY), 0, 64}),
+    {ok, _, _} = write(Session, open(Session, <<"first">>, <<"ctl">>, ?O_RDWR), <<"present 0 8 4\n">>),
+    FirstKbd = open(Session, <<"first">>, <<"kbd">>, ?O_RDONLY),
+    SecondKbd = open(Session, <<"second">>, <<"kbd">>, ?O_RDONLY),
+    HiddenRead = call_async(Session, {read, tag, SecondKbd, 0, 64}),
+    OtherKbd = call_async(Other, {read, tag, open(Other, <<"x">>, <<"kbd">>, ?O_RDONLY), 0, 64}),
     ok = key_a(),
     ?assertEqual({ok, <<"ka", 0>>}, read(Session, FirstKbd)),
     ?assertEqual({ok, <<"ca", 0>>}, read(Session, FirstKbd)),
     ok = unanswered(HiddenRead),
     ok = unanswered(OtherKbd),
-    {ok, _} = call(Session, {walk, 1, 6, [<<"first">>, <<"mouse">>]}),
-    ?assertEqual({error, eacces}, call(Session, {lopen, 6, ?O_RDWR})),
+    ?assertEqual({error, eacces},
+                 call(Session, {open, tag, place(Session, [<<"first">>, <<"mouse">>]), rdwr, [], 0})),
     %% The holder's end ends the shown window; the session's next oldest is shown.
     Holder ! stop,
     ok = shown_soon(Session, Second),
     {ok, _} = mkdir(Session, <<"third">>),
-    Third = open(Session, 7, <<"third">>, <<"wctl">>, ?O_RDWR),
+    Third = open(Session, <<"third">>, <<"wctl">>, ?O_RDWR),
     ?assertEqual(<<"hidden">>, state(Session, Third)),
-    ok = call(Session, {unlinkat, 1, <<"second">>, ?AT_REMOVEDIR}),
+    ok = call(Session, {unlink, tag, place(Session, []), <<"second">>, true}),
     ok = shown_soon(Session, Third),
     ?assertEqual({error, eio}, read(Session, Second)),
     %% The hidden read of the removed window ends with it.
@@ -272,17 +311,17 @@ front_mark() ->
     Front = mint(?FRONT, #{front => true}),
     Other = mint(?OTHER, #{}),
     {ok, _} = mkdir(Session, <<"home">>),
-    Home = open(Session, 2, <<"home">>, <<"wctl">>, ?O_RDWR),
+    Home = open(Session, <<"home">>, <<"wctl">>, ?O_RDWR),
     ?assertEqual(<<"visible">>, state(Session, Home)),
     {ok, _} = mkdir(Front, <<"f">>),
-    FrontWctl = open(Front, 2, <<"f">>, <<"wctl">>, ?O_RDWR),
+    FrontWctl = open(Front, <<"f">>, <<"wctl">>, ?O_RDWR),
     ?assertEqual(<<"visible">>, state(Front, FrontWctl)),
     ?assertEqual(<<"hidden">>, state(Session, Home)),
     {ok, _} = mkdir(Other, <<"x">>),
-    OtherWctl = open(Other, 2, <<"x">>, <<"wctl">>, ?O_RDWR),
+    OtherWctl = open(Other, <<"x">>, <<"wctl">>, ?O_RDWR),
     ?assertEqual(<<"hidden">>, state(Other, OtherWctl)),
     ?assertEqual(<<"visible">>, state(Front, FrontWctl)),
-    ok = call(Front, {unlinkat, 1, <<"f">>, ?AT_REMOVEDIR}),
+    ok = call(Front, {unlink, tag, place(Front, []), <<"f">>, true}),
     ok = shown_soon(Session, Home),
     ?assertEqual(<<"hidden">>, state(Other, OtherWctl)),
     stop(World).
@@ -298,7 +337,7 @@ empty_screen() ->
     Session = mint(?SESSION, #{session => true, windows => 1}),
     ?assertEqual([], erx_winfs:attach({0, 0, 0, ?HEIGHT}, <<"x8r8g8b8">>)),
     {ok, _} = mkdir(Session, <<"w">>),
-    Wctl = open(Session, 2, <<"w">>, <<"wctl">>, ?O_RDWR),
+    Wctl = open(Session, <<"w">>, <<"wctl">>, ?O_RDWR),
     {ok, Text} = read(Session, Wctl),
     ?assertMatch([<<"0">>, <<"0">>, <<"8">>, <<"4">> | _], string:lexemes(Text, " ")),
     ?assertEqual(<<"visible">>, state(Session, Wctl)),
@@ -307,22 +346,22 @@ empty_screen() ->
     end,
     stop(World).
 
-shown_soon(Grant, Fid) ->
-    shown_soon(Grant, Fid, 50).
+shown_soon(Grant, Open) ->
+    shown_soon(Grant, Open, 50).
 
 shown_soon(_Grant, _Fid, 0) ->
     error(never_shown);
-shown_soon(Grant, Fid, Tries) ->
-    case state(Grant, Fid) of
+shown_soon(Grant, Open, Tries) ->
+    case state(Grant, Open) of
         <<"visible">> -> ok;
-        _ -> timer:sleep(20), shown_soon(Grant, Fid, Tries - 1)
+        _ -> timer:sleep(20), shown_soon(Grant, Open, Tries - 1)
     end.
 
 %% Waiting reads ---------------------------------------------------------------
 
 %% docs/design-display.md, "The window tree": a read of kbd that finds no record waits
 %% at the window process, its keeper, so the grant goes on with its client's other
-%% requests; a flush of the read and a clunk of its fid answer it EINTR, and a key that
+%% records; a cancel of the read and a close of its open answer it EINTR, and a key that
 %% comes after takes no flushed read.
 a_waiting_kbd_read_holds_up_nothing_of_its_grant_test_() ->
     {timeout, 60, fun waiting_reads/0}.
@@ -333,44 +372,33 @@ waiting_reads() ->
     Session = mint(?SESSION, #{session => true, windows => 2}),
     {ok, _} = mkdir(Session, <<"shown">>),
     {ok, _} = mkdir(Session, <<"hidden">>),
-    Label = open(Session, 2, <<"hidden">>, <<"label">>, ?O_RDWR),
-    Wctl = open(Session, 3, <<"hidden">>, <<"wctl">>, ?O_RDWR),
-    HiddenKbd = open(Session, 4, <<"hidden">>, <<"kbd">>, ?O_RDONLY),
-    ShownKbd = open(Session, 5, <<"shown">>, <<"kbd">>, ?O_RDONLY),
+    Label = open(Session, <<"hidden">>, <<"label">>, ?O_RDWR),
+    Wctl = open(Session, <<"hidden">>, <<"wctl">>, ?O_RDWR),
+    HiddenKbd = open(Session, <<"hidden">>, <<"kbd">>, ?O_RDONLY),
+    ShownKbd = open(Session, <<"shown">>, <<"kbd">>, ?O_RDONLY),
     ?assertEqual(<<"hidden">>, state(Session, Wctl)),
-    %% A read of the hidden window's kbd waits; a write and a clunk on other fids of
+    %% A read of the hidden window's kbd waits; a write and a close on other opens of
     %% the same grant are answered meanwhile.
-    Hidden = send(Session, {read, HiddenKbd, 0, 64}),
+    Hidden = send(Session, {read, tag, HiddenKbd, 0, 64}),
     ?assertEqual({ok, 4, 0}, write(Session, Label, <<"term">>)),
-    ?assertEqual(ok, call(Session, {clunk, Wctl})),
+    ?assertEqual(ok, call(Session, {close, tag, Wctl})),
     ?assertEqual(none, reply_within(Hidden, ?QUIET)),
-    %% Its flush answers it EINTR, then the flush is answered.
-    Flush = send(Session, {flush, Hidden}),
+    %% Its cancel answers it EINTR.
+    ok = cancel(Session, Hidden),
     ?assertEqual({error, eintr}, reply_within(Hidden, ?WAIT)),
-    ?assertEqual(ok, reply_within(Flush, ?WAIT)),
     %% A flushed read of the shown window, which is on the screen, takes no key: the next
     %% read has it.
-    {ok, _, _} = write(Session, open(Session, 6, <<"shown">>, <<"ctl">>, ?O_RDWR), <<"present 0 8 4\n">>),
-    Shown = send(Session, {read, ShownKbd, 0, 64}),
-    ?assertEqual(ok, call(Session, {flush, Shown})),
+    {ok, _, _} = write(Session, open(Session, <<"shown">>, <<"ctl">>, ?O_RDWR), <<"present 0 8 4\n">>),
+    Shown = send(Session, {read, tag, ShownKbd, 0, 64}),
+    ok = cancel(Session, Shown),
     ?assertEqual({error, eintr}, reply_within(Shown, ?WAIT)),
     ok = key_a(),
     ?assertEqual({ok, <<"ka", 0>>}, read(Session, ShownKbd)),
-    %% A clunk of the fid answers the read waiting on it EINTR first.
-    Clunked = send(Session, {read, HiddenKbd, 0, 64}),
-    ?assertEqual(ok, call(Session, {clunk, HiddenKbd})),
-    ?assertEqual({error, eintr}, reply_within(Clunked, 0)),
+    %% A close of the open answers the read waiting on it EINTR.
+    Closed = send(Session, {read, tag, HiddenKbd, 0, 64}),
+    ?assertEqual(ok, call(Session, {close, tag, HiddenKbd})),
+    ?assertEqual({error, eintr}, reply_within(Closed, ?WAIT)),
     stop(World).
-
-%% Request sent to Grant, whose reply comes to the test under the alias answered.
-send(Grant, Request) ->
-    Alias = alias([reply]),
-    to(Grant, {erx_9p, Alias, self(), Request}),
-    Alias.
-
-%% The reply to Alias within Timeout milliseconds, or none.
-reply_within(Alias, Timeout) ->
-    receive {erx_9p, Alias, Reply} -> Reply after Timeout -> none end.
 
 %% Keys and the frame on the screen ------------------------------------------------
 
@@ -385,16 +413,16 @@ next_window() ->
     ok = held_and_answered(),
     _ = give_area(?SESSION),
     Session = mint(?SESSION, #{session => true, windows => 2}),
-    Holder = spawn(fun() -> receive stop -> ok end end),
-    {ok, _} = call(Session, Holder, {mkdir, 1, <<"first">>, 8#755, 0}),
+    Holder = holder(),
+    {ok, _} = by(Holder, fun() -> mkdir(Session, <<"first">>) end),
     {ok, _} = mkdir(Session, <<"second">>),
-    ok = present_held(Session, <<"first">>, 2),
-    FirstKbd = open(Session, 3, <<"first">>, <<"kbd">>, ?O_RDONLY),
+    ok = present_held(Session, <<"first">>),
+    FirstKbd = open(Session, <<"first">>, <<"kbd">>, ?O_RDONLY),
     ok = type_a(),
     ?assertEqual({ok, <<"ka", 0>>}, read(Session, FirstKbd)),
     Holder ! stop,
     _ = flushed(),
-    Second = call_async(Session, {read, open(Session, 4, <<"second">>, <<"kbd">>, ?O_RDONLY), 0, 64}),
+    Second = call_async(Session, {read, tag, open(Session, <<"second">>, <<"kbd">>, ?O_RDONLY), 0, 64}),
     ok = type_a(),
     ok = unanswered(Second),
     ok = answer_frame(),
@@ -416,15 +444,15 @@ reader() ->
     _ = give_area(?SESSION),
     Session = mint(?SESSION, #{session => true, windows => 1}),
     {ok, _} = mkdir(Session, <<"first">>),
-    ok = present_held(Session, <<"first">>, 2),
-    Kbd = open(Session, 3, <<"first">>, <<"kbd">>, ?O_RDONLY),
+    ok = present_held(Session, <<"first">>),
+    Kbd = open(Session, <<"first">>, <<"kbd">>, ?O_RDONLY),
     Down = erx_input_codec:encode({key, down, 30}),
     <<Head:3/binary, Tail/binary>> = Down,
     %% A key whose code, 0xffff, lies past evdev_key_max: tag 4, edge 0, code little-endian.
     Outside = <<4, 0, 16#ff, 16#ff, 0:((erx_input_codec:size() - 4) * 8)>>,
     First = start_reader(<<"input/hid0">>),
     ok = answer_read(First, {ok, <<Outside/binary, Head/binary>>}),
-    Held = call_async(Session, {read, Kbd, 0, 64}),
+    Held = call_async(Session, {read, tag, Kbd, 0, 64}),
     ok = await_read(First),
     ok = unanswered(Held),
     ok = answer_read(First, {ok, Tail}),
@@ -478,13 +506,13 @@ chosen_window() ->
     _ = give_area(?SESSION),
     Session = mint(?SESSION, #{session => true, windows => 1}),
     {ok, _} = mkdir(Session, <<"a">>),
-    ok = present_held(Session, <<"a">>, 2),
-    A = call_async(Session, {read, open(Session, 3, <<"a">>, <<"kbd">>, ?O_RDONLY), 0, 64}),
+    ok = present_held(Session, <<"a">>),
+    A = call_async(Session, {read, tag, open(Session, <<"a">>, <<"kbd">>, ?O_RDONLY), 0, 64}),
     _ = give_area(?OTHER),
     Newer = mint(?OTHER, #{session => true, windows => 1}),
     _ = flushed(),
     {ok, _} = mkdir(Newer, <<"b">>),
-    B = call_async(Newer, {read, open(Newer, 2, <<"b">>, <<"kbd">>, ?O_RDONLY), 0, 64}),
+    B = call_async(Newer, {read, tag, open(Newer, <<"b">>, <<"kbd">>, ?O_RDONLY), 0, 64}),
     ok = type_a(),
     ok = unanswered(A),
     ok = unanswered(B),
@@ -508,13 +536,13 @@ lost_frame() ->
     ok = held_and_answered(),
     _ = give_area(?SESSION),
     Session = mint(?SESSION, #{session => true, windows => 2}),
-    Holder = spawn(fun() -> receive stop -> ok end end),
-    {ok, _} = call(Session, Holder, {mkdir, 1, <<"first">>, 8#755, 0}),
+    Holder = holder(),
+    {ok, _} = by(Holder, fun() -> mkdir(Session, <<"first">>) end),
     {ok, _} = mkdir(Session, <<"second">>),
-    ok = present_held(Session, <<"first">>, 2),
+    ok = present_held(Session, <<"first">>),
     Holder ! stop,
     _ = flushed(),
-    Second = call_async(Session, {read, open(Session, 3, <<"second">>, <<"kbd">>, ?O_RDONLY), 0, 64}),
+    Second = call_async(Session, {read, tag, open(Session, <<"second">>, <<"kbd">>, ?O_RDONLY), 0, 64}),
     ok = kill(Driver),
     _ = sys:get_state(erx_screen),
     ok = type_a(),
@@ -542,26 +570,26 @@ front_keys() ->
     _ = give_area(?SESSION),
     Kiosk = mint(?SESSION, #{session => true, windows => 1}),
     {ok, _} = mkdir(Kiosk, <<"kiosk">>),
-    ok = present_held(Kiosk, <<"kiosk">>, 2),
-    KioskKbd = open(Kiosk, 3, <<"kiosk">>, <<"kbd">>, ?O_RDONLY),
+    ok = present_held(Kiosk, <<"kiosk">>),
+    KioskKbd = open(Kiosk, <<"kiosk">>, <<"kbd">>, ?O_RDONLY),
     _ = give_area(?FRONT),
     Front = mint(?FRONT, #{windows => 1, front => true}),
     ok = no_flush(),
-    Holder = spawn(fun() -> receive stop -> ok end end),
+    Holder = holder(),
     %% Held across the opening, well inside the 500 ms before it would repeat.
     ok = key_a(),
     ?assertEqual({ok, <<"ka", 0>>}, read(Kiosk, KioskKbd)),
     ?assertEqual({ok, <<"ca", 0>>}, read(Kiosk, KioskKbd)),
-    {ok, _} = call(Front, Holder, {mkdir, 1, <<"doom">>, 8#755, 0}),
+    {ok, _} = by(Holder, fun() -> mkdir(Front, <<"doom">>) end),
     _ = flushed(),
-    FrontRead = call_async(Front, {read, open(Front, 2, <<"doom">>, <<"kbd">>, ?O_RDONLY), 0, 64}),
+    FrontRead = call_async(Front, {read, tag, open(Front, <<"doom">>, <<"kbd">>, ?O_RDONLY), 0, 64}),
     ok = type_b(),
     ok = unanswered(FrontRead),
     ok = answer_frame(),
     ok = erx_winfs:input(<<"kbd">>, {key, up, 30}),
     ?assertEqual({ok, <<"K", 0>>}, read(Kiosk, KioskKbd)),
     ok = unanswered(FrontRead),
-    KioskRead = call_async(Kiosk, {read, KioskKbd, 0, 64}),
+    KioskRead = call_async(Kiosk, {read, tag, KioskKbd, 0, 64}),
     ok = type_a(),
     ?assertEqual({ok, <<"ka", 0>>}, answered(FrontRead)),
     ok = unanswered(KioskRead),
@@ -584,9 +612,9 @@ held_and_answered() ->
     _ = flushed(),
     answer_frame().
 
-%% Window Name presents its whole buffer through ctl as Fid, and its frame is answered.
-present_held(Grant, Name, Fid) ->
-    Present = call_async(Grant, {write, open(Grant, Fid, Name, <<"ctl">>, ?O_RDWR), 0, <<"present 0 8 4\n">>}),
+%% Window Name presents its whole buffer through ctl, and its frame is answered.
+present_held(Grant, Name) ->
+    Present = call_async(Grant, {write, tag, open(Grant, Name, <<"ctl">>, ?O_RDWR), 0, <<"present 0 8 4\n">>}),
     ok = held_and_answered(),
     {ok, _, _} = answered(Present),
     ok.
@@ -607,13 +635,13 @@ click_picks() ->
     Other = mint(?OTHER, #{windows => 2}),
     {ok, _} = mkdir(Session, <<"a">>),
     {ok, _} = mkdir(Other, <<"b">>),
-    Corner = corner(Other, open(Other, 2, <<"b">>, <<"wctl">>, ?O_RDONLY)),
+    Corner = corner(Other, open(Other, <<"b">>, <<"wctl">>, ?O_RDONLY)),
     %% b's first present ends the splash, which until then hides every border.
-    {ok, _, _} = write(Other, open(Other, 4, <<"b">>, <<"ctl">>, ?O_RDWR), <<"present 0 8 4\n">>),
+    {ok, _, _} = write(Other, open(Other, <<"b">>, <<"ctl">>, ?O_RDWR), <<"present 0 8 4\n">>),
     ok = drain_flushes(),
     ?assertEqual(rgb(erx_theme:color(light, line)), pixel(World, Corner)),
-    Kbd = open(Other, 3, <<"b">>, <<"kbd">>, ?O_RDONLY),
-    Typed = call_async(Other, {read, Kbd, 0, 64}),
+    Kbd = open(Other, <<"b">>, <<"kbd">>, ?O_RDONLY),
+    Typed = call_async(Other, {read, tag, Kbd, 0, 64}),
     %% No window is current until the user picks one.
     ok = type_a(),
     ok = unanswered(Typed),
@@ -625,9 +653,9 @@ click_picks() ->
     ok = type_a(),
     ?assertEqual({ok, <<"ka", 0>>}, answered(Typed)),
     {ok, _} = mkdir(Session, <<"c">>),
-    AKbd = call_async(Session, {read, open(Session, 2, <<"a">>, <<"kbd">>, ?O_RDONLY), 0, 64}),
-    CKbd = call_async(Session, {read, open(Session, 3, <<"c">>, <<"kbd">>, ?O_RDONLY), 0, 64}),
-    AWctl = open(Session, 4, <<"a">>, <<"wctl">>, ?O_RDWR),
+    AKbd = call_async(Session, {read, tag, open(Session, <<"a">>, <<"kbd">>, ?O_RDONLY), 0, 64}),
+    CKbd = call_async(Session, {read, tag, open(Session, <<"c">>, <<"kbd">>, ?O_RDONLY), 0, 64}),
+    AWctl = open(Session, <<"a">>, <<"wctl">>, ?O_RDWR),
     ok = element(1, write(Session, AWctl, <<"top\n">>)),
     ok = element(1, write(Session, AWctl, <<"hide\n">>)),
     ok = element(1, write(Session, AWctl, <<"show\n">>)),
@@ -645,15 +673,15 @@ type_a() ->
 %% Reads the window's kbd until a down of KEY_A arrives.
 typed_soon(_Grant, _Fid, 0) ->
     error(never_typed);
-typed_soon(Grant, Fid, Tries) ->
-    case read(Grant, Fid) of
+typed_soon(Grant, Open, Tries) ->
+    case read(Grant, Open) of
         {ok, <<"ka", 0, _/binary>>} -> ok;
-        {ok, _Other} -> typed_soon(Grant, Fid, Tries - 1)
+        {ok, _Other} -> typed_soon(Grant, Open, Tries - 1)
     end.
 
-%% The top left corner of the window whose wctl Fid is: its first two numbers.
-corner(Grant, Fid) ->
-    {ok, Text} = read(Grant, Fid),
+%% The top left corner of the window whose wctl Open is: its first two numbers.
+corner(Grant, Open) ->
+    {ok, Text} = read(Grant, Open),
     [X, Y | _] = string:lexemes(Text, " "),
     {binary_to_integer(X), binary_to_integer(Y)}.
 
@@ -676,23 +704,23 @@ never_answers() ->
     _ = give_area(?SESSION),
     Session = mint(?SESSION, #{session => true, windows => 2}),
     {ok, _} = mkdir(Session, <<"w">>),
-    Wctl = open(Session, 2, <<"w">>, <<"wctl">>, ?O_RDWR),
-    Ctl = open(Session, 3, <<"w">>, <<"ctl">>, ?O_RDWR),
+    Wctl = open(Session, <<"w">>, <<"wctl">>, ?O_RDWR),
+    Ctl = open(Session, <<"w">>, <<"ctl">>, ?O_RDWR),
     lists:foreach(fun(_) ->
                           {error, einval} = write(Session, Wctl, <<"move -minx 1 -miny 1\n">>)
                   end, lists:seq(1, 50000)),
     lists:foreach(fun(_) ->
-                          {ok, _} = mkdir(Session, <<"t">>),
-                          ok = call(Session, {unlinkat, 1, <<"t">>, ?AT_REMOVEDIR})
+                          {ok, Dir} = mkdir(Session, <<"t">>),
+                          ok = call(Session, {remove, tag, Dir})
                   end, lists:seq(1, 25000)),
     %% Both answer, the screen has taken every layout, and the frame it started with is
     %% the only one the driver has seen.
-    {ok, [_]} = call(Session, {walk, 1, 4, [<<"w">>]}),
+    {ok, _} = call(Session, {getattr, tag, place(Session, [<<"w">>])}),
     _ = sys:get_state(Screen, ?WAIT),
     ?assertEqual({message_queue_len, 0}, process_info(Screen, message_queue_len)),
     ok = no_flush(),
     %% A present held behind the frame is answered EIO when the screen ends.
-    Held = call_async(Session, {write, Ctl, 0, <<"present 0 8 4\n">>}),
+    Held = call_async(Session, {write, tag, Ctl, 0, <<"present 0 8 4\n">>}),
     ok = unanswered(Held),
     kill(Screen),
     ?assertEqual({error, eio}, answered(Held)),
@@ -710,7 +738,7 @@ push_counts() ->
     Session = mint(?SESSION, #{session => true}),
     {ok, _} = mkdir(Session, <<"w">>),
     drain_flushes(),
-    Ctl = open(Session, 2, <<"w">>, <<"ctl">>, ?O_RDWR),
+    Ctl = open(Session, <<"w">>, <<"ctl">>, ?O_RDWR),
     %% The display's channel, the scale and the palette, the first when the options name none.
     ?assertEqual({ok, <<"x8r8g8b8 1/1 light\n">>}, read(Session, Ctl)),
     %% The first present ends the splash: the whole screen is repainted.
@@ -728,7 +756,7 @@ push_counts() ->
     _ = give_area(?OTHER),
     Other = mint(?OTHER, #{}),
     {ok, _} = mkdir(Other, <<"x">>),
-    OtherCtl = open(Other, 2, <<"x">>, <<"ctl">>, ?O_RDWR),
+    OtherCtl = open(Other, <<"x">>, <<"ctl">>, ?O_RDWR),
     ?assertMatch({ok, _, _}, write(Other, OtherCtl, <<"present 0 8 4\n">>)),
     ok = no_flush(),
     %% A present past the area's end, or at an offset that is not whole pages, is
@@ -744,13 +772,13 @@ presents_without_an_area_are_refused_test() ->
     World = start(answer),
     Grant = mint(?OTHER, #{}),
     {ok, _} = mkdir(Grant, <<"w">>),
-    Ctl = open(Grant, 2, <<"w">>, <<"ctl">>, ?O_RDWR),
+    Ctl = open(Grant, <<"w">>, <<"ctl">>, ?O_RDWR),
     ?assertEqual({error, enxio}, write(Grant, Ctl, <<"present 0 8 4\n">>)),
     ?assertEqual({error, einval}, write(Grant, Ctl, <<"present\n">>)),
-    Label = open(Grant, 3, <<"w">>, <<"label">>, ?O_RDWR),
+    Label = open(Grant, <<"w">>, <<"label">>, ?O_RDWR),
     ?assertMatch({ok, _, _}, write(Grant, Label, <<"term">>)),
     ?assertEqual({ok, <<"term">>}, read(Grant, Label)),
-    ?assertEqual({error, einval}, call(Grant, {write, Label, 1, <<"x">>})),
+    ?assertEqual({error, einval}, call(Grant, {write, tag, Label, 1, <<"x">>})),
     stop(World).
 
 %% The mint grants requests of the display's service alone: one carrying the configured
@@ -819,51 +847,43 @@ the_window_tree_answers_as_the_made_trees_do_test_() ->
 made_tree() ->
     World = start(answer),
     Session = mint(?SESSION, #{session => true, windows => 2}),
-    Root = 1,
     {ok, _} = mkdir(Session, <<"first">>),
-    Before = open_root(Session, 2),
+    Before = open_root(Session),
     {ok, _} = mkdir(Session, <<"second">>),
     ?assertEqual([{1, <<"first">>}], listed(Session, Before, 0)),
-    After = open_root(Session, 3),
+    After = open_root(Session),
     ?assertEqual([{1, <<"first">>}, {2, <<"second">>}], listed(Session, After, 0)),
     ?assertEqual([{2, <<"second">>}], listed(Session, After, 1)),
-    {ok, _} = call(Session, {walk, Root, 4, []}),
-    ?assertEqual({error, eisdir}, call(Session, {lopen, 4, ?O_RDWR})),
-    {ok, Dir} = call(Session, {getattr, Root, 0}),
+    ?assertEqual({error, eisdir}, call(Session, {open, tag, place(Session, []), rdwr, [], 0})),
+    {ok, Dir} = call(Session, {getattr, tag, place(Session, [])}),
     ?assertMatch(#{nlink := 2, uid := 0, size := 0}, Dir),
     ?assertEqual(?ERX_P9_S_IFDIR bor 8#700, maps:get(mode, Dir)),
-    Mouse = 5,
-    {ok, _} = call(Session, {walk, Root, Mouse, [<<"first">>, <<"mouse">>]}),
-    {ok, File} = call(Session, {getattr, Mouse, 0}),
+    {ok, File} = call(Session, {getattr, tag, place(Session, [<<"first">>, <<"mouse">>])}),
     ?assertMatch(#{nlink := 1}, File),
     ?assertEqual(?ERX_P9_S_IFREG bor 8#400, maps:get(mode, File)),
     ?assertEqual(maps:get(valid, File), maps:get(valid, Dir)),
     ?assertNotEqual(0, maps:get(valid, Dir) band ?ERX_P9_GETATTR_MASK_UID),
-    ?assertMatch({ok, #{type := ?ERX_P9_MAGIC_RAMFS, bsize := ?ERX_PAGE_SIZE}}, call(Session, {statfs, Root})),
+    ?assertMatch({ok, #{type := ?ERX_P9_MAGIC_RAMFS, bsize := ?ERX_PAGE_SIZE}}, call(Session, {statfs, tag, place(Session, [])})),
     stop(World).
 
-%% Opens the client's directory for reading as Fid.
-open_root(Grant, Fid) ->
-    {ok, _} = call(Grant, {walk, 1, Fid, []}),
-    ok = element(1, call(Grant, {lopen, Fid, ?O_RDONLY})),
-    Fid.
+%% Opens the client's directory for reading.
+open_root(Grant) ->
+    opened(Grant, [], ?O_RDONLY).
 
-%% The offsets and names of Fid's listing from Offset.
-listed(Grant, Fid, Offset) ->
-    {ok, Entries} = call(Grant, {readdir, Fid, Offset, 4096}),
+%% The offsets and names of open N's listing from Offset.
+listed(Grant, N, Offset) ->
+    {ok, Entries} = call(Grant, {readdir, tag, N, Offset, 4096}),
     [{At, Name} || {_, At, _, Name} <- Entries].
 
 %% The clipboard ---------------------------------------------------------------
 
-%% Opens the root's clipboard as Fid.
-open_clipboard(Grant, Fid, Flags) ->
-    {ok, _} = call(Grant, {walk, 1, Fid, [<<"clipboard">>]}),
-    ok = element(1, call(Grant, {lopen, Fid, Flags})),
-    Fid.
+%% Opens the root's clipboard with Flags.
+open_clipboard(Grant, Flags) ->
+    opened(Grant, [<<"clipboard">>], Flags).
 
-%% The names the grant's root lists from Offset, through a new open of it as Fid.
-names(Grant, Fid, Offset) ->
-    [Name || {_At, Name} <- listed(Grant, open_root(Grant, Fid), Offset)].
+%% The names the grant's root lists from Offset, through a new open of it.
+names(Grant, Offset) ->
+    [Name || {_At, Name} <- listed(Grant, open_root(Grant), Offset)].
 
 %% What one grant writes to /clipboard every grant whose limits carry clipboard reads back, from
 %% any offset. Each write lands at its offset, which its answer names, so writes in turn
@@ -873,43 +893,40 @@ clipboard_is_shared_by_the_grants_that_carry_it_test() ->
     World = start(answer),
     Copier = mint(?SESSION, #{clipboard => true}),
     Paster = mint(?OTHER, #{clipboard => true}),
-    Copy = open_clipboard(Copier, 2, ?O_RDWR),
-    Paste = open_clipboard(Paster, 2, ?O_RDONLY),
+    Copy = open_clipboard(Copier, ?O_RDWR),
+    Paste = open_clipboard(Paster, ?O_RDONLY),
     ?assertEqual({ok, <<>>}, read(Paster, Paste)),
     ?assertEqual({ok, 5, 0}, write(Copier, Copy, <<"hello">>)),
-    ?assertEqual({ok, 6, 5}, call(Copier, {write, Copy, 5, <<" world">>})),
+    ?assertEqual({ok, 6, 5}, call(Copier, {write, tag, Copy, 5, <<" world">>})),
     ?assertEqual({ok, <<"hello world">>}, read(Paster, Paste)),
-    ?assertEqual({ok, <<"llo">>}, call(Paster, {read, Paste, 2, 3})),
-    ?assertEqual({ok, <<>>}, call(Paster, {read, Paste, 99, 4096})),
-    ?assertEqual({ok, 1, 1}, call(Copier, {write, Copy, 1, <<"a">>})),
-    ?assertEqual({ok, 0, 99}, call(Copier, {write, Copy, 99, <<>>})),
+    ?assertEqual({ok, <<"llo">>}, call(Paster, {read, tag, Paste, 2, 3})),
+    ?assertEqual({ok, <<>>}, call(Paster, {read, tag, Paste, 99, 4096})),
+    ?assertEqual({ok, 1, 1}, call(Copier, {write, tag, Copy, 1, <<"a">>})),
+    ?assertEqual({ok, 0, 99}, call(Copier, {write, tag, Copy, 99, <<>>})),
     ?assertEqual({ok, <<"hallo world">>}, read(Paster, Paste)),
     stop(World).
 
-%% An open for writing with O_TRUNC empties the clipboard, through lopen or through
-%% lcreate, which opens it as an open with O_CREAT does; one for reading leaves it.
+%% An open for writing with O_TRUNC empties the clipboard, whether or not it carries
+%% create; one for reading leaves it.
 %% O_APPEND, access mode 3 and an exclusive create are refused.
 clipboard_opens_test() ->
     World = start(answer),
     Grant = mint(?SESSION, #{clipboard => true}),
-    Clipboard = open_clipboard(Grant, 2, ?O_RDWR),
+    Clipboard = open_clipboard(Grant, ?O_RDWR),
     {ok, _, _} = write(Grant, Clipboard, <<"text">>),
-    _ = open_clipboard(Grant, 3, ?O_RDONLY bor ?ERX_P9_O_TRUNC),
+    _ = open_clipboard(Grant, ?O_RDONLY bor ?ERX_P9_O_TRUNC),
     ?assertEqual({ok, <<"text">>}, read(Grant, Clipboard)),
-    _ = open_clipboard(Grant, 4, ?O_WRONLY bor ?ERX_P9_O_TRUNC),
+    _ = open_clipboard(Grant, ?O_WRONLY bor ?ERX_P9_O_TRUNC),
     ?assertEqual({ok, <<>>}, read(Grant, Clipboard)),
     {ok, _, _} = write(Grant, Clipboard, <<"text">>),
-    {ok, _} = call(Grant, {walk, 1, 5, []}),
-    ?assertMatch({ok, _, _}, call(Grant, {lcreate, 5, <<"clipboard">>, ?O_WRONLY bor ?ERX_P9_O_TRUNC, 8#666, 0})),
+    {ok, Created, _} = call(Grant, {open, tag, place(Grant, [<<"clipboard">>]), write, [create, trunc], 8#666}),
     ?assertEqual({ok, <<>>}, read(Grant, Clipboard)),
-    ?assertEqual({ok, 2, 0}, write(Grant, 5, <<"hi">>)),
+    ?assertEqual({ok, 2, 0}, write(Grant, Created, <<"hi">>)),
     ?assertEqual({ok, <<"hi">>}, read(Grant, Clipboard)),
-    {ok, _} = call(Grant, {walk, 1, 6, []}),
     ?assertEqual({error, eexist},
-                 call(Grant, {lcreate, 6, <<"clipboard">>, ?O_WRONLY bor ?ERX_P9_O_EXCL, 8#666, 0})),
-    {ok, _} = call(Grant, {walk, 1, 7, [<<"clipboard">>]}),
-    ?assertEqual({error, einval}, call(Grant, {lopen, 7, ?O_WRONLY bor ?ERX_P9_O_APPEND})),
-    ?assertEqual({error, einval}, call(Grant, {lopen, 7, 3 bor ?ERX_P9_O_TRUNC})),
+                 call(Grant, {open, tag, place(Grant, [<<"clipboard">>]), write, [create, excl], 8#666})),
+    ?assertEqual({error, einval}, call(Grant, {open, tag, place(Grant, [<<"clipboard">>]), write, [append], 0})),
+    ?assertEqual({error, einval}, call(Grant, {open, tag, place(Grant, [<<"clipboard">>]), none, [trunc], 0})),
     ?assertEqual({ok, <<"hi">>}, read(Grant, Clipboard)),
     stop(World).
 
@@ -922,19 +939,18 @@ clipboard_is_the_tree_s_own_name_test() ->
     Without = mint(?OTHER, #{windows => 2}),
     {ok, _} = mkdir(With, <<"w">>),
     {ok, _} = mkdir(Without, <<"w">>),
-    ?assertEqual({error, enoent}, call(Without, {walk, 1, 2, [<<"clipboard">>]})),
-    ?assertEqual([<<"w">>], names(Without, 2, 0)),
-    ?assertEqual([<<"clipboard">>, <<"w">>], names(With, 2, 0)),
-    ?assertEqual([<<"w">>], names(With, 3, 1)),
-    {ok, _} = call(Without, {walk, 1, 3, []}),
-    ?assertEqual({error, eperm}, call(Without, {lcreate, 3, <<"clipboard">>, ?O_WRONLY, 8#666, 0})),
+    ?assertEqual({error, enoent}, call(Without, {getattr, tag, place(Without, [<<"clipboard">>])})),
+    ?assertEqual([<<"w">>], names(Without, 0)),
+    ?assertEqual([<<"clipboard">>, <<"w">>], names(With, 0)),
+    ?assertEqual([<<"w">>], names(With, 1)),
+    ?assertEqual({error, eperm},
+                 call(Without, {open, tag, place(Without, [<<"clipboard">>]), write, [create], 8#666})),
     ?assertEqual({error, eexist}, mkdir(With, <<"clipboard">>)),
     ?assertEqual({error, eexist}, mkdir(Without, <<"clipboard">>)),
-    ?assertEqual({error, eperm}, call(With, {unlinkat, 1, <<"clipboard">>, 0})),
-    ?assertEqual({error, enotdir}, call(With, {unlinkat, 1, <<"clipboard">>, ?AT_REMOVEDIR})),
+    ?assertEqual({error, eperm}, call(With, {unlink, tag, place(With, []), <<"clipboard">>, false})),
+    ?assertEqual({error, enotdir}, call(With, {unlink, tag, place(With, []), <<"clipboard">>, true})),
     %% It is a regular file of one link, readable and writable by its owner.
-    {ok, _} = call(With, {walk, 1, 4, [<<"clipboard">>]}),
-    {ok, Attr} = call(With, {getattr, 4, 0}),
+    {ok, Attr} = call(With, {getattr, tag, place(With, [<<"clipboard">>])}),
     ?assertMatch(#{nlink := 1}, Attr),
     ?assertEqual(?ERX_P9_S_IFREG bor 8#600, maps:get(mode, Attr)),
     stop(World).
@@ -948,21 +964,21 @@ clipboard_is_bounded_test_() ->
 clipboard_bound() ->
     World = start(answer),
     Grant = mint(?SESSION, #{clipboard => true}),
-    Clipboard = open_clipboard(Grant, 2, ?O_RDWR),
+    Clipboard = open_clipboard(Grant, ?O_RDWR),
     Bound = ?ERX_WINDOWS_CLIPBOARD_BYTES,
     Chunk = 32768,
     Full = Bound div Chunk,
     lists:foreach(fun(N) ->
                           ?assertEqual({ok, Chunk, N * Chunk},
-                                       call(Grant, {write, Clipboard, N * Chunk, binary:copy(<<N>>, Chunk)}))
+                                       call(Grant, {write, tag, Clipboard, N * Chunk, binary:copy(<<N>>, Chunk)}))
                   end, lists:seq(0, Full - 1)),
     Last = Full - 1,
-    ?assertEqual({error, efbig}, call(Grant, {write, Clipboard, Bound, <<"x">>})),
-    ?assertEqual({error, efbig}, call(Grant, {write, Clipboard, Bound - 1, <<"xy">>})),
-    ?assertEqual({error, efbig}, call(Grant, {write, Clipboard, 1 bsl 63, <<"x">>})),
-    ?assertEqual({ok, <<Last, Last>>}, call(Grant, {read, Clipboard, Bound - 2, 4096})),
-    ?assertEqual({ok, 1, Bound - 1}, call(Grant, {write, Clipboard, Bound - 1, <<"z">>})),
-    ?assertEqual({ok, <<Last, "z">>}, call(Grant, {read, Clipboard, Bound - 2, 4096})),
+    ?assertEqual({error, efbig}, call(Grant, {write, tag, Clipboard, Bound, <<"x">>})),
+    ?assertEqual({error, efbig}, call(Grant, {write, tag, Clipboard, Bound - 1, <<"xy">>})),
+    ?assertEqual({error, efbig}, call(Grant, {write, tag, Clipboard, 1 bsl 62, <<"x">>})),
+    ?assertEqual({ok, <<Last, Last>>}, call(Grant, {read, tag, Clipboard, Bound - 2, 4096})),
+    ?assertEqual({ok, 1, Bound - 1}, call(Grant, {write, tag, Clipboard, Bound - 1, <<"z">>})),
+    ?assertEqual({ok, <<Last, "z">>}, call(Grant, {read, tag, Clipboard, Bound - 2, 4096})),
     %% A mint whose clipboard is not a boolean is refused.
     Tag = erlang:unique_integer([positive]),
     erx_winfs ! {erx_origin, ?SYSTEM, {erx_facet_mint, Tag, ?SERVICE, ?OTHER, root, #{clipboard => 1}}},
@@ -981,17 +997,17 @@ concurrent_writers() ->
     Writers = 64,
     Tags = [begin
                 Grant = lists:nth(K rem 4 + 1, Grants),
-                Fid = open_clipboard(Grant, K + 2, ?O_WRONLY),
-                call_async(Grant, {write, Fid, K * Size, binary:copy(<<K>>, Size)})
+                Open = open_clipboard(Grant, ?O_WRONLY),
+                call_async(Grant, {write, tag, Open, K * Size, binary:copy(<<K>>, Size)})
             end || K <- lists:seq(0, Writers - 1)],
     ?assertEqual(lists:duplicate(Writers, ok), [element(1, answered(Tag)) || Tag <- Tags]),
-    Read = open_clipboard(hd(Grants), Writers + 2, ?O_RDONLY),
+    Read = open_clipboard(hd(Grants), ?O_RDONLY),
     Expected = << <<(binary:copy(<<K>>, Size))/binary>> || K <- lists:seq(0, Writers - 1) >>,
     ?assertEqual(Expected, read_all(hd(Grants), Read, 0)),
     stop(World).
 
-read_all(Grant, Fid, Offset) ->
-    case call(Grant, {read, Fid, Offset, 8192}) of
+read_all(Grant, Open, Offset) ->
+    case call(Grant, {read, tag, Open, Offset, 8192}) of
         {ok, <<>>} -> <<>>;
-        {ok, Bytes} -> <<Bytes/binary, (read_all(Grant, Fid, Offset + byte_size(Bytes)))/binary>>
+        {ok, Bytes} -> <<Bytes/binary, (read_all(Grant, Open, Offset + byte_size(Bytes)))/binary>>
     end.

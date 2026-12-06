@@ -45,6 +45,7 @@ class ErxWinTest < Minitest::Test
                 build/gen/erlang/apps/erx_display/src/erx_splash_mark.erl
                 build/gen/otp/erts/preloaded/src/erx_9p_grammar.erl
                 build/gen/otp/erts/preloaded/src/erx_file_grammar.erl
+                otp/erts/preloaded/src/erx_file_remote.erl
                 erlang/apps/erx/src/erx_facet.erl] + [GPU] + DISPLAY + FILES + CLIENT + DEV +
              TESTS.map { |name| "test/erlang/#{name}.erl" }).freeze
   STAND_INS = {
@@ -174,7 +175,7 @@ class ErxWinTest < Minitest::Test
              anchor: 'Sent = [Of || {Of, _Id} <- maps:values(Reads), Of =:= File],',
              replacement: 'Sent = [],',
              suite: 'erx_win_dev_tests',
-             catching_case: 'waiting_kbd_reads_on_two_windows_leave_the_display_grant_free_test'),
+             catching_case: 'waiting_kbd_reads_on_two_windows_send_one_read_each_to_the_display_test'),
     Seed.new(fault: "a connection that sends a read waiting behind another on to the display",
              path: CONN_SOURCE,
              anchor: 'Sent = [Of || {Of, _Id} <- maps:values(Reads), Of =:= File],',
@@ -192,7 +193,13 @@ class ErxWinTest < Minitest::Test
              anchor: '[{Wait, Count} || {Wait, {read, Of, Count}, waiting} <- erx_fs_waits:list(Waits),',
              replacement: '[{Wait, 64} || {Wait, {read, Of, _}, waiting} <- erx_fs_waits:list(Waits),',
              suite: 'erx_win_tests',
-             catching_case: 'a_short_kbd_read_leaves_its_record_test')
+             catching_case: 'a_short_kbd_read_leaves_its_record_test'),
+    Seed.new(fault: "a window that outlives the close of its directory's open",
+             path: 'erlang/apps/erx_display/src/erx_winfs.erl',
+             anchor: "        [\#{phase := live}] ->\n            {ok, arrange(end_window(Id, State))};\n",
+             replacement: "        [\#{phase := live}] ->\n            {ok, State};\n",
+             suite: 'erx_win_tests',
+             catching_case: 'a_window_of_another_domain_ends_with_its_caller_test')
   ].freeze
 
   def setup

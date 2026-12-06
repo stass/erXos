@@ -26,9 +26,10 @@ class ErxWinfsTest < Minitest::Test
                build/gen/erlang/apps/erx_memdraw/src/erx_theme.erl
                erlang/apps/erx_display/src/erx_splash.erl erlang/apps/erx_memdraw/src/erx_mask.erl
                build/gen/erlang/apps/erx_display/src/erx_splash_mark.erl]
-  FILES = %w[erx_fs erx_fs_grant erx_fs_grants erx_fs_node erx_fs_version].map { |name| "erlang/apps/erx_files/src/#{name}.erl" } +
+  FILES = %w[erx_fs erx_fs_owner erx_fs_grant erx_fs_grants erx_fs_node erx_fs_version].map { |name| "erlang/apps/erx_files/src/#{name}.erl" } +
           ['erlang/apps/erx/src/erx_fs_waits.erl', 'test/erlang/stand_in/erx_dist.erl']
-  MODULES = (['erlang/apps/erx_memdraw/src/erx_memdraw.erl', 'erlang/apps/erx_memdraw/src/erx_chan.erl', GRAMMAR] + DISPLAY + FILES +
+  MODULES = (['erlang/apps/erx_memdraw/src/erx_memdraw.erl', 'erlang/apps/erx_memdraw/src/erx_chan.erl', GRAMMAR,
+              'build/gen/otp/erts/preloaded/src/erx_file_grammar.erl'] + DISPLAY + FILES +
              ['erlang/apps/erx/src/erx_facet.erl', 'erlang/apps/erx_fb/src/erx_fb_sup.erl', 'test/erlang/erx_winfs_tests.erl',
               'test/erlang/erx_input_follower_tests.erl']).freeze
   # The display's log is the debug log of erx_log's NIF, which stock's emulator has not.
@@ -110,7 +111,7 @@ class ErxWinfsTest < Minitest::Test
 
     text, status = eunit(WAITING_CASE, replaced: { WINFS => source.sub(STREAM_READ, READ_IN_CALLBACK) })
     refute status.success?, text
-    assert_match(/no_reply,\{write,2/, text)
+    assert_match(/no_reply,\{write,tag,2/, text)
   end
 
   # docs/design-display.md, "Verification and testing", a front window: an erx_winfs that

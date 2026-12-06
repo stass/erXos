@@ -7,10 +7,13 @@ The client library for windows (docs/design-display.md, "Erlang clients"),
 for an Erlang process in any domain that holds a display's grant.
 
 `open(Display, Options)` makes a window in the domain's directory of the
-display's tree with the caller as its holder, so the window ends when the
-caller does, and allocates its buffer at the screen's size from the
-domain's pixel area through `erx_pixels`, owned by the caller too. The
-answer is a handle holding the opens of the window's files, the display's
+display's tree and keeps an open of the window's directory with no access,
+which holds the window: the display ends the window when that open closes
+(docs/design-display.md, "The window tree"). The open is the caller's, so
+the window ends when the caller does, whichever domain the display is in.
+It allocates the window's buffer at the screen's size from the domain's
+pixel area through `erx_pixels`, owned by the caller too. The answer is a
+handle holding the opens of the window's directory and files, the display's
 channel, the buffer and the window's rectangle. The opens are the
 caller's, ended at its end; any process of the domain may use the handle
 meanwhile (docs/design-file-requests.md, "Crossings"), as a
@@ -88,7 +91,6 @@ made, and an area with no room answers `{error, enomem}` after the
 -define(KBD_READ, ?ERX_WINDOWS_QUEUE_BYTES).
 %% A record's tag as this module builds it; sent/2 sets its own (abi/protocols/file.txt).
 -define(TAG, {work, 0, 0}).
--define(DOWN(Monitor), {'DOWN', Monitor, process, _, _}).
 
 -doc """
 What `open/2` takes: `name`, the window's directory, else a name of its
@@ -119,6 +121,7 @@ opened with `buffer => none`.
 -opaque window() :: #{tree := tree(),
                       peer := non_neg_integer(),
                       name := binary(),
+                      dir := non_neg_integer(),
                       opens := #{ctl | mouse | kbd | wctl | label => non_neg_integer()},
                       chan := erx_win_core:chan(),
                       scale := {pos_integer(), pos_integer()},
@@ -132,7 +135,8 @@ opened with `buffer => none`.
 
 -doc """
 Makes a window on the display `Display`, the name of its grant in this
-domain's registry, with the caller as holder. `{error, none}` when the
+domain's registry, held by an open of the caller's, so it ends at the
+caller's end. `{error, none}` when the
 domain holds no grant of that name or, for a window with a buffer, has no
 pixel area to the display, `{error, eacces}` when the grant of that name is
 not an `rw` grant of the `windows` interface, `{error, enomem}` when the area has no room for
@@ -238,12 +242,7 @@ write_at(#{tree := Tree, opens := Opens}, File, Offset, Bytes) when ?RELAYED(Fil
     one(Tree, {write, ?TAG, map_get(File, Opens), Offset, Bytes}).
 
 -doc "A read `send_read/4` sent, not yet answered.".
-%% A record sent and not yet answered: where it went, to an owner of the caller's own
-%% domain under the record's tag or to the domain's sender under the reference it
-%% answers by; a monitor of that process; and the record the reply is held to.
--record(request_id, {route :: {own, pid(), reference()} | {sender, pid(), reference()},
-                     monitor :: reference(), record :: tuple()}).
--opaque request() :: #request_id{}.
+-opaque request() :: erx_file_remote:pending().
 
 -doc """
 Sends a read of `Count` bytes at `Offset` of the window's `kbd` or `mouse`
@@ -255,7 +254,7 @@ another domain and this one runs no sender.
 -spec send_read(window(), kbd | mouse, non_neg_integer(), non_neg_integer()) ->
           {ok, request()} | {error, eio}.
 send_read(#{tree := Tree, opens := Opens}, File, Offset, Count) when File =:= kbd; File =:= mouse ->
-    sent(Tree, {read, ?TAG, map_get(File, Opens), Offset, Count}).
+    erx_file_remote:put_record(Tree, {read, ?TAG, map_get(File, Opens), Offset, Count}).
 
 -doc """
 `{reply, Answer}` when `Message`, a message the caller received, answers
@@ -265,8 +264,8 @@ sender, has ended. `no_reply` for any other message. An answered id is
 spent.
 """.
 -spec reply(term(), request()) -> {reply, {ok, binary()} | {error, atom()}} | no_reply.
-reply(Message, #request_id{} = Id) ->
-    case answered(Message, Id) of
+reply(Message, Id) ->
+    case erx_file_remote:answered(Message, Id) of
         {answer, Answer} -> {reply, Answer};
         none -> no_reply
     end.
@@ -278,12 +277,8 @@ for it yet or the record it had, and `reply/2` takes that answer for `Id`.
 A cancel of a read already answered does nothing.
 """.
 -spec send_flush(window(), request()) -> ok.
-send_flush(#{}, #request_id{route = {own, Owner, Tag}}) ->
-    Owner ! ?ERX_FILE_MSG_RECORD(self(), {cancel, Tag}),
-    ok;
-send_flush(#{}, #request_id{route = {sender, Sender, Ref}}) ->
-    Sender ! ?ERX_FILE_MSG_CANCEL(self(), Ref),
-    ok.
+send_flush(#{}, Id) ->
+    erx_file_remote:cancel(Id).
 
 -doc """
 The display's clipboard opened by an open of its own: the display's tree and
@@ -400,23 +395,31 @@ name(#{}) -> <<"w", (integer_to_binary(erlang:unique_integer([positive])))/binar
 allocation(#{buffer := none}) -> none;
 allocation(Options) when not is_map_key(buffer, Options) -> alloc.
 
-%% Makes the window, then opens its directory with no access and each of its files, all
-%% in one round, reads its channel and place and allocates its buffer. A failure once
-%% its directory is open removes it through that open, which the owner
-%% removes only while the name still names the node that open reached, so a refused
-%% open never removes a window another process made under the same name.
+%% Makes the window, opens its directory with no access and opens each of its files, all
+%% in one round, then reads its channel and place and allocates its buffer. The
+%% directory's open holds the window for its life (docs/design-display.md, "The window
+%% tree"); one round has the owner take it right after the mkdir, in the order sent, so
+%% a caller's end between the two cannot leave a window no open holds. A refused mkdir
+%% closes whatever the round's opens reached, another process's window of that name.
 open_on({_, No, rw} = Tree, Peer, Name, Allocation) ->
-    case one(Tree, {mkdir, ?TAG, {grant, No, []}, Name, 8#755}) of
-        {ok, _Qid} -> opened_window(Tree, Peer, Name, Allocation);
-        Refused -> refused(Refused)
-    end.
-
-%% The window's directory was made: open it whole or remove it.
-opened_window({_, No, rw} = Tree, Peer, Name, Allocation) ->
-    Records = [{open, ?TAG, {grant, No, [Name]}, none, [directory], 0}
+    Records = [{mkdir, ?TAG, {grant, No, []}, Name, 8#755},
+               {open, ?TAG, {grant, No, [Name]}, none, [directory], 0}
                | [{open, ?TAG, {grant, No, [Name, atom_to_binary(File)]}, Access, [], 0}
                   || {File, Access} <- files()]],
-    [DirAnswer | Answers] = records(Tree, Records),
+    [Made, DirAnswer | Answers] = erx_file_remote:records(Tree, Records),
+    case Made of
+        {ok, _Qid} ->
+            opened_window(Tree, Peer, Name, Allocation, DirAnswer, Answers);
+        Refused ->
+            close(Tree, [Open || {ok, Open, _} <- [DirAnswer | Answers]]),
+            refused(Refused)
+    end.
+
+%% The window's directory was made: keep it whole or remove it. A failure once its
+%% directory is open removes it through that open, which the owner removes only while
+%% the name still names the node that open reached, so a refused open never removes a
+%% window another process made under the same name.
+opened_window(Tree, Peer, Name, Allocation, DirAnswer, Answers) ->
     Opens = maps:from_list([{File, Open} || {{File, _}, {ok, Open, _}} <- lists:zip(files(), Answers)]),
     %% The handle as far as the files: what read_with/4 and placed/1 need.
     Files = #{tree => Tree, peer => Peer, name => Name, opens => Opens},
@@ -428,9 +431,8 @@ opened_window({_, No, rw} = Tree, Peer, Name, Allocation) ->
                  {ok, maps:merge(Files, Display#{own => Own, rect => Rect})}
              end,
     case {Answer, DirAnswer} of
-        {{ok, _}, {ok, Dir, _}} ->
-            close(Tree, [Dir]),
-            Answer;
+        {{ok, Window}, {ok, Dir, _}} ->
+            {ok, Window#{dir => Dir}};
         {{error, _} = Refused, {ok, Dir, _}} ->
             %% A remove ends the open it names only when it removes; any other answer
             %% leaves the open to close.
@@ -438,8 +440,8 @@ opened_window({_, No, rw} = Tree, Peer, Name, Allocation) ->
             close(Tree, [Dir || Removed =/= ok] ++ maps:values(Opens)),
             Refused;
         {{error, _} = Refused, _} ->
-            %% No open reached the directory, so nothing removes the window here: it
-            %% ends with its holder.
+            %% No open reached the directory, so nothing removes the window here and no
+            %% open holds it: it ends with its holder, the mkdir's sender, or with the grant.
             close(Tree, maps:values(Opens)),
             Refused
     end.
@@ -490,7 +492,7 @@ sized({ok, _} = Bytes) -> Bytes;
 sized({error, einval}) -> {error, eio}.
 
 close(Tree, Opens) ->
-    _ = records(Tree, [{close, ?TAG, Open} || Open <- Opens]),
+    _ = erx_file_remote:records(Tree, [{close, ?TAG, Open} || Open <- Opens]),
     ok.
 
 %% Files ----------------------------------------------------------------------
@@ -515,95 +517,5 @@ write(#{tree := Tree, opens := Opens}, File, Data) ->
     end.
 
 one(Tree, Record) ->
-    [Answer] = records(Tree, [Record]),
+    [Answer] = erx_file_remote:records(Tree, [Record]),
     Answer.
-
-
-%% The records to the display ---------------------------------------------------
-
-%% Every record the window sends passes here or sent/2, the two halves of one exchange:
-%% records to the display's owner, every one sent before any reply is taken, and their
-%% answers in order (erx_file_remote's records, docs/design-file-requests.md,
-%% "Crossings"). The owner holds each record to the file protocol's grammar and refuses
-%% a malformed one einval.
--spec records(tree(), [tuple()]) -> [term()].
-records(Tree, Records) ->
-    [taken(Sent) || Sent <- [sent(Tree, Record) || Record <- Records]].
-
-%% A record to an owner of the caller's own domain goes bare, its tag a reference made
-%% here, under a monitor of the owner; one to an owner of another domain goes to the
-%% domain's sender, under a monitor of the sender, which tags it with an entry of its
-%% pools and answers it under a reference. eio when the domain runs no sender.
--spec sent(tree(), tuple()) -> {ok, request()} | {error, eio}.
-sent({Owner, _, rw}, Record) ->
-    case erx_dist:owner(Owner) =:= erx_dist:owner(self()) of
-        true ->
-            Tag = make_ref(),
-            Monitor = erlang:monitor(process, Owner),
-            Tagged = setelement(2, Record, Tag),
-            Owner ! ?ERX_FILE_MSG_RECORD(self(), Tagged),
-            {ok, #request_id{route = {own, Owner, Tag}, monitor = Monitor, record = Tagged}};
-        false ->
-            case whereis(erx_file_sender) of
-                undefined ->
-                    {error, eio};
-                Sender ->
-                    %% erx_file_sender:send/2's message, sent to the pid monitored.
-                    Ref = make_ref(),
-                    Monitor = erlang:monitor(process, Sender),
-                    Sender ! ?ERX_FILE_MSG_SEND(self(), Ref, Owner, Record),
-                    {ok, #request_id{route = {sender, Sender, Ref}, monitor = Monitor, record = Record}}
-            end
-    end.
-
-%% Waits for what answers a record sent: its reply, or eio at its owner's or its
-%% sender's end.
-taken({ok, #request_id{route = {own, _, Tag}, monitor = Monitor} = Id}) ->
-    receive
-        ?ERX_FILE_MSG_REPLY(Tag, _) = Message -> answer(Message, Id);
-        ?DOWN(Monitor) = Message -> answer(Message, Id)
-    end;
-taken({ok, #request_id{route = {sender, _, Ref}, monitor = Monitor} = Id}) ->
-    receive
-        ?ERX_FILE_MSG_ANSWER(Ref, _) = Message -> answer(Message, Id);
-        ?DOWN(Monitor) = Message -> answer(Message, Id)
-    end;
-taken({error, eio}) ->
-    {error, eio}.
-
-answer(Message, Id) ->
-    {answer, Answer} = answered(Message, Id),
-    Answer.
-
-%% What a message the caller received is to Id: {answer, Answer} for its reply or its
-%% owner's or sender's end, else none. An owner of the own domain's reply is held to
-%% its record, as it was sent, by the grammar here: a count
-%% or bytes past what the record asked, or any shape not the record's, is eio. The
-%% sender has held a reply from another domain to its record already. The record is
-%% spent once answered.
-answered(Message, #request_id{route = {own, _, Tag}, monitor = Monitor, record = Record}) ->
-    case Message of
-        ?ERX_FILE_MSG_REPLY(Tag, Reply) ->
-            erlang:demonitor(Monitor, [flush]),
-            {answer, checked(Record, Reply)};
-        ?DOWN(Monitor) ->
-            {answer, {error, eio}};
-        _ ->
-            none
-    end;
-answered(Message, #request_id{route = {sender, _, Ref}, monitor = Monitor}) ->
-    case Message of
-        ?ERX_FILE_MSG_ANSWER(Ref, Answer) ->
-            erlang:demonitor(Monitor, [flush]),
-            {answer, Answer};
-        ?DOWN(Monitor) ->
-            {answer, {error, eio}};
-        _ ->
-            none
-    end.
-
-checked(Record, Reply) ->
-    case erx_file_grammar:decode_reply(Record, Reply) of
-        {ok, Valid} -> Valid;
-        {error, eio} -> {error, eio}
-    end.

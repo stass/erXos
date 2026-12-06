@@ -43,6 +43,8 @@
 -define(PAGE, 4096).
 -define(AREA, 16384).
 -define(WAIT, 5000).
+%% A domain the test stands the display's grant in for, so its records pass the sender.
+-define(OTHER_DOMAIN, 99).
 
 -doc false.
 info(Driver) ->
@@ -339,3 +341,91 @@ getattr({Owner, No}, Name) ->
     Tag = make_ref(),
     Owner ! ?ERX_FILE_MSG_RECORD(self(), {getattr, Tag, {grant, No, [Name]}}),
     receive ?ERX_FILE_MSG_REPLY(Tag, Reply) -> Reply after ?WAIT -> error({no_reply, Name}) end.
+
+%% A display of another domain (docs/design-file-requests.md, "Crossings"): the window's
+%% records pass the domain's sender, so its mkdir is the sender's, and the window ends at
+%% its caller's end because the sender closes the caller's open of its directory. Its
+%% name is then free again and the grant's windows quota spent on it is back.
+a_window_of_another_domain_ends_with_its_caller_test() ->
+    with(fun(#{grant := {Owner, _} = Grant}) ->
+        persistent_term:put({erx_dist, Owner}, ?OTHER_DOMAIN),
+        Sender = sender(),
+        try
+            {{ok, Window}, Caller} = in_caller(fun() -> erx_win:open(?SERVICE, #{name => <<"far">>,
+                                                                                 buffer => none}) end),
+            ?assertMatch({ok, _}, getattr(Grant, <<"far">>)),
+            ?assertEqual(ok, erx_win:label(Window, <<"far">>)),
+            ok = ended(Caller),
+            ?assertEqual({error, enoent}, gone_soon(Grant, <<"far">>, 50)),
+            {{ok, _}, Again} = in_caller(fun() -> erx_win:open(?SERVICE, #{name => <<"far">>,
+                                                                           buffer => none}) end),
+            {{ok, _}, Second} = in_caller(fun() -> erx_win:open(?SERVICE, #{buffer => none}) end),
+            [ok = ended(Pid) || Pid <- [Again, Second]]
+        after
+            kill(Sender),
+            persistent_term:erase({erx_dist, Owner})
+        end
+    end).
+
+%% Runs Fun in a process of its own that stays alive until ended/1: Fun's answer and the
+%% process.
+in_caller(Fun) ->
+    Test = self(),
+    Caller = spawn(fun() -> Test ! {held, self(), Fun()}, receive stop -> ok end end),
+    receive {held, Caller, Answer} -> {Answer, Caller} after ?WAIT -> error(no_caller) end.
+
+ended(Caller) ->
+    Ref = monitor(process, Caller),
+    Caller ! stop,
+    receive {'DOWN', Ref, process, Caller, _} -> ok end.
+
+%% Name's getattr once it answers enoent, or its last answer after Tries tries.
+gone_soon(Grant, Name, Tries) ->
+    case getattr(Grant, Name) of
+        {error, enoent} = Gone -> Gone;
+        Answer when Tries =:= 0 -> Answer;
+        _ -> timer:sleep(20), gone_soon(Grant, Name, Tries - 1)
+    end.
+
+%% A stand-in for the domain's sender, registered as erx_file_sender: it sends each
+%% caller's record to its owner under a tag of its own, answers the caller under the
+%% caller's reference, keeps the opens each caller holds from their replies, and closes
+%% them at the caller's end (docs/design-file-requests.md, "The sender closes an ended
+%% caller's opens"). A cancel it sends on as the owner's cancel of its own tag.
+sender() ->
+    Pid = spawn(fun() -> sending(#{}, #{}) end),
+    true = register(erx_file_sender, Pid),
+    Pid.
+
+sending(Sent, Opens) ->
+    receive
+        ?ERX_FILE_MSG_SEND(Caller, Ref, Owner, Record) ->
+            Tag = make_ref(),
+            Owner ! ?ERX_FILE_MSG_RECORD(self(), setelement(2, Record, Tag)),
+            Watched = case Opens of
+                          #{Caller := _} -> Opens;
+                          #{} -> _ = monitor(process, Caller), Opens#{Caller => []}
+                      end,
+            sending(Sent#{Tag => {Caller, Ref, Owner, Record}}, Watched);
+        ?ERX_FILE_MSG_CANCEL(Caller, Ref) ->
+            _ = [Owner ! ?ERX_FILE_MSG_RECORD(self(), {cancel, Tag})
+                 || {Tag, {C, R, Owner, _}} <- maps:to_list(Sent), C =:= Caller, R =:= Ref],
+            sending(Sent, Opens);
+        ?ERX_FILE_MSG_REPLY(Tag, Reply) when is_map_key(Tag, Sent) ->
+            {{Caller, Ref, Owner, Record}, Rest} = maps:take(Tag, Sent),
+            Caller ! ?ERX_FILE_MSG_ANSWER(Ref, Reply),
+            Held = maps:get(Caller, Opens, []),
+            sending(Rest, Opens#{Caller => held(Owner, Record, Reply, Held)});
+        ?ERX_FILE_MSG_REPLY(_, _) ->
+            %% The answer to a close sent at a caller's end.
+            sending(Sent, Opens);
+        {'DOWN', _, process, Caller, _} ->
+            _ = [Owner ! ?ERX_FILE_MSG_RECORD(self(), {close, make_ref(), N})
+                 || {Owner, N} <- maps:get(Caller, Opens, [])],
+            sending(Sent, maps:remove(Caller, Opens))
+    end.
+
+held(Owner, {open, _, _, _, _, _}, {ok, N, _}, Held) -> [{Owner, N} | Held];
+held(Owner, {close, _, N}, _, Held) -> lists:delete({Owner, N}, Held);
+held(Owner, {remove, _, N}, ok, Held) -> lists:delete({Owner, N}, Held);
+held(_Owner, _Record, _Reply, Held) -> Held.
