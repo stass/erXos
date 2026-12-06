@@ -3,26 +3,22 @@
 
 %% The line tree and its keeper (docs/design-bluetooth.md, "The controller's line";
 %% docs/design-files.md, "Waiting requests"): erx_line_fs served by a real erx_fs grant,
-%% over erx_line, whose driver is a model the test drives. Each wait the cases assert on
-%% has a deadline of 1 s.
+%% over erx_line, whose driver is a model the test drives. The cases reach the tree as a
+%% caller of the owner's own domain does, by file records (docs/design-file-requests.md,
+%% "Trees"). Each wait the cases assert on has a deadline of 1 s.
 -module(erx_line_tests).
 
 -include_lib("eunit/include/eunit.hrl").
 -include("generated/erx_abi.hrl").
 -include("erx_fs_waits.hrl").
 
--define(NOFID, 16#ffffffff).
--define(O_RDONLY, 0).
--define(O_WRONLY, 1).
--define(O_RDWR, 2).
 %% The off and on times of the power line powered/1 gives a line.
 -define(OFF_MS, 60).
 -define(ON_MS, 90).
 
 %% Fixtures --------------------------------------------------------------
 
-%% A line and a grant of its tree, with fid 1 at the root, fids 2 and 3 opened on data
-%% for reading and for writing, fid 4 on ctl and fid 5 on the root for reading. The
+%% A line and a grant of its tree, with the opens tree/1 names. The
 %% model driver reports itself to the test as {driver, Pid} at each start.
 line() ->
     Test = self(),
@@ -31,20 +27,23 @@ line() ->
     Driver = driver_started(),
     #{line => Line, grant => tree(Line), driver => Driver}.
 
-%% A grant of Line's tree, with the fids line/0 describes.
+%% A grant of Line's tree, {Owner, GrantNo, Opens}: Opens names the opens the cases use,
+%% data opened for reading (data_in) and for writing (data_out), ctl for writing (ctl) and
+%% the root for reading (root).
 tree(Line) ->
-    Grant = granted(erx_fs:start_link(erx_line_fs, Line, rw)),
-    unlink(pid(Grant)),
-    {ok, _} = call(Grant, {attach, 1, ?NOFID, <<"user">>, ?ERX_LINE_TREE_BYTES, 0}),
-    {ok, _} = call(Grant, {walk, 1, 2, [<<"data">>]}),
-    {ok, _} = call(Grant, {walk, 1, 3, [<<"data">>]}),
-    {ok, _} = call(Grant, {walk, 1, 4, [<<"ctl">>]}),
-    {ok, _} = call(Grant, {walk, 1, 5, []}),
-    {ok, _, _} = call(Grant, {lopen, 2, ?O_RDONLY}),
-    {ok, _, _} = call(Grant, {lopen, 3, ?O_WRONLY}),
-    {ok, _, _} = call(Grant, {lopen, 4, ?O_WRONLY}),
-    {ok, _, _} = call(Grant, {lopen, 5, ?O_RDONLY}),
-    Grant.
+    {Owner, No} = granted(erx_fs:start_link(erx_line_fs, Line, rw)),
+    unlink(Owner),
+    Grant = {Owner, No, #{}},
+    {Owner, No, #{data_in => open(Grant, [<<"data">>], read), data_out => open(Grant, [<<"data">>], write),
+                  ctl => open(Grant, [<<"ctl">>], write), root => open(Grant, [], read)}}.
+
+%% Opens Names from the grant's root with Access: the open's number.
+open(Grant, Names, Access) ->
+    {ok, Open} = call(Grant, open_record(Grant, Names, Access)),
+    Open.
+
+open_record({_Owner, No, _Opens}, Names, Access) ->
+    {open, {grant, No, Names}, Access, [], 0}.
 
 %% A start function whose starts answer Answers in turn, each a refusal or ok, which
 %% starts the model driver.
@@ -99,26 +98,34 @@ call(Grant, Request) ->
         Reply -> Reply
     end.
 
-send(Grant, Request) ->
-    Alias = alias([reply]),
-    to(Grant, {erx_9p, Alias, self(), Request}),
-    Alias.
+%% Sends Request, a record without its tag whose open is a number or a name tree/1 gave
+%% it, bare and tagged with a reference, as a caller of the owner's own domain sends one:
+%% the tag.
+send({Owner, _No, Opens}, Request) ->
+    Tag = make_ref(),
+    Owner ! ?ERX_FILE_MSG_RECORD(self(), erlang:insert_element(2, opened(Request, Opens), Tag)),
+    Tag.
 
-reply_within(Alias, Timeout) ->
-    receive {erx_9p, Alias, Reply} -> Reply after Timeout -> none end.
+opened(Request, Opens) when is_atom(element(2, Request)) ->
+    setelement(2, Request, maps:get(element(2, Request), Opens));
+opened(Request, _Opens) ->
+    Request.
+
+reply_within(Tag, Timeout) ->
+    receive ?ERX_FILE_MSG_REPLY(Tag, Reply) -> Reply after Timeout -> none end.
 
 %% Waiting reads -----------------------------------------------------------
 
 %% The regression: a read of data that waits for the controller holds up no write of
-%% data, no read of another file and no clunk of another fid; the controller's bytes
+%% data, no read of another file and no close of another open; the controller's bytes
 %% then answer it, once.
 a_waiting_read_blocks_no_other_request_test() ->
     #{grant := Grant, driver := Driver} = Line = line(),
-    Read = send(Grant, {read, 2, 0, 16}),
-    Write = send(Grant, {write, 3, 0, <<"cmd">>}),
+    Read = send(Grant, {read, data_in, 0, 16}),
+    Write = send(Grant, {write, data_out, 0, <<"cmd">>}),
     ?assertMatch({_, <<"cmd">>}, output(Driver, 1000)),
-    ?assertMatch({ok, _}, call(Grant, {readdir, 5, 0, 4096})),
-    ?assertEqual(ok, call(Grant, {clunk, 5})),
+    ?assertMatch({ok, _}, call(Grant, {readdir, root, 0, 4096})),
+    ?assertEqual(ok, call(Grant, {close, root})),
     ?assertEqual(none, reply_within(Read, 0)),
     ?assertEqual(none, reply_within(Write, 0)),
     Driver ! {input, <<"evt">>},
@@ -129,7 +136,7 @@ a_waiting_read_blocks_no_other_request_test() ->
 %% A write is answered with its count once the driver has written it, not before.
 a_write_is_answered_once_the_driver_wrote_it_test() ->
     #{grant := Grant, driver := Driver} = Line = line(),
-    Write = send(Grant, {write, 3, 7, <<"cmd">>}),
+    Write = send(Grant, {write, data_out, 7, <<"cmd">>}),
     {Ref, <<"cmd">>} = output(Driver, 1000),
     ?assertEqual(none, reply_within(Write, 100)),
     Driver ! {written, Ref},
@@ -139,8 +146,8 @@ a_write_is_answered_once_the_driver_wrote_it_test() ->
 %% Writes reach the driver one at a time, in order.
 writes_reach_the_driver_one_at_a_time_test() ->
     #{grant := Grant, driver := Driver} = Line = line(),
-    First = send(Grant, {write, 3, 0, <<"a">>}),
-    Second = send(Grant, {write, 3, 0, <<"b">>}),
+    First = send(Grant, {write, data_out, 0, <<"a">>}),
+    Second = send(Grant, {write, data_out, 0, <<"b">>}),
     {Ref, <<"a">>} = output(Driver, 1000),
     ?assertEqual(none, output(Driver, 100)),
     Driver ! {written, Ref},
@@ -160,7 +167,7 @@ a_run_of_writes_leaves_at_most_one_timer_armed_test() ->
     1 = erlang:trace(Keeper, true, [call, {tracer, self()}]),
     try
         lists:foreach(fun(_) ->
-                              Write = send(Grant, {write, 3, 0, <<"w">>}),
+                              Write = send(Grant, {write, data_out, 0, <<"w">>}),
                               {Ref, <<"w">>} = output(Driver, 1000),
                               Driver ! {written, Ref},
                               ?assertEqual({ok, 1, 0}, reply_within(Write, 1000))
@@ -190,55 +197,52 @@ timers_started(Pid) ->
 %% next read, and waiting reads take bytes in the order they arrived.
 reads_take_buffered_bytes_in_order_test() ->
     #{grant := Grant, driver := Driver} = Line = line(),
-    {ok, _} = call(Grant, {walk, 1, 6, [<<"data">>]}),
-    {ok, _, _} = call(Grant, {lopen, 6, ?O_RDONLY}),
-    First = send(Grant, {read, 2, 0, 2}),
-    Second = send(Grant, {read, 6, 0, 16}),
+    Other = open(Grant, [<<"data">>], read),
+    First = send(Grant, {read, data_in, 0, 2}),
+    Second = send(Grant, {read, Other, 0, 16}),
     Driver ! {input, <<"abcde">>},
     ?assertEqual({ok, <<"ab">>}, reply_within(First, 1000)),
     ?assertEqual({ok, <<"cde">>}, reply_within(Second, 1000)),
     Driver ! {input, <<"xyz">>},
-    ?assertEqual({ok, <<"x">>}, call(Grant, {read, 2, 0, 1})),
-    ?assertEqual({ok, <<"yz">>}, call(Grant, {read, 6, 0, 16})),
+    ?assertEqual({ok, <<"x">>}, call(Grant, {read, data_in, 0, 1})),
+    ?assertEqual({ok, <<"yz">>}, call(Grant, {read, Other, 0, 16})),
     stop(Line).
 
-%% A flush of a waiting read answers it eintr, then the flush; the bytes that come
-%% later go to the next reader.
-a_flush_answers_a_waiting_read_eintr_test() ->
-    #{grant := Grant, driver := Driver} = Line = line(),
-    Read = send(Grant, {read, 2, 0, 16}),
-    Flush = send(Grant, {flush, Read}),
-    ?assertEqual({error, eintr}, reply_within(Read, 1000)),
-    ?assertEqual(ok, reply_within(Flush, 1000)),
+%% A reader's end flushes the read it left waiting from the keeper (erx_fs_owner's
+%% caller_down), and the bytes that come later go to the next reader.
+a_readers_end_flushes_its_waiting_read_test() ->
+    #{grant := Grant, line := Keeper, driver := Driver} = Line = line(),
+    Test = self(),
+    %% The owner watches a caller of its own domain while an open it made is open, so the
+    %% reader reads through its own.
+    Reader = spawn(fun() ->
+                           Own = open(Grant, [<<"data">>], read),
+                           Test ! {sent, send(Grant, {read, Own, 0, 16})},
+                           receive after infinity -> ok end
+                   end),
+    receive {sent, _} -> ok end,
+    Monitor = monitor(process, Reader),
+    exit(Reader, kill),
+    receive {'DOWN', Monitor, process, Reader, _} -> ok end,
+    %% The owner has taken the reader's end once it answers a later record, and the
+    %% keeper its flush once it answers.
+    {ok, _} = call(Grant, {readdir, root, 0, 4096}),
+    _ = sys:get_state(Keeper),
     Driver ! {input, <<"evt">>},
-    ?assertEqual({ok, <<"evt">>}, call(Grant, {read, 2, 0, 16})),
-    stop(Line).
-
-%% A clunk of the reading fid answers its waiting read eintr, then the clunk, and
-%% takes no byte the next reader should have.
-a_clunk_settles_a_waiting_read_test() ->
-    #{grant := Grant, driver := Driver} = Line = line(),
-    Read = send(Grant, {read, 2, 0, 16}),
-    Clunk = send(Grant, {clunk, 2}),
-    ?assertEqual({error, eintr}, reply_within(Read, 1000)),
-    ?assertEqual(ok, reply_within(Clunk, 1000)),
-    {ok, _} = call(Grant, {walk, 1, 2, [<<"data">>]}),
-    {ok, _, _} = call(Grant, {lopen, 2, ?O_RDONLY}),
-    Driver ! {input, <<"evt">>},
-    ?assertEqual({ok, <<"evt">>}, call(Grant, {read, 2, 0, 16})),
+    ?assertEqual({ok, <<"evt">>}, call(Grant, {read, data_in, 0, 16})),
     stop(Line).
 
 %% The keeper's end answers every request it held eio, a waiting read and a write the
 %% driver holds, and the grant goes on serving.
 the_keepers_end_answers_its_requests_eio_test() ->
     #{grant := Grant, line := Keeper, driver := Driver} = Line = line(),
-    Read = send(Grant, {read, 2, 0, 16}),
-    Write = send(Grant, {write, 3, 0, <<"cmd">>}),
+    Read = send(Grant, {read, data_in, 0, 16}),
+    Write = send(Grant, {write, data_out, 0, <<"cmd">>}),
     {_, <<"cmd">>} = output(Driver, 1000),
     exit(Keeper, kill),
     ?assertEqual({error, eio}, reply_within(Read, 1000)),
     ?assertEqual({error, eio}, reply_within(Write, 1000)),
-    ?assertMatch({ok, _}, call(Grant, {readdir, 5, 0, 4096})),
+    ?assertMatch({ok, _}, call(Grant, {readdir, root, 0, 4096})),
     stop(Line).
 
 %% Resets ------------------------------------------------------------------
@@ -248,16 +252,16 @@ the_keepers_end_answers_its_requests_eio_test() ->
 %% during the reset waits for it and goes to the new driver.
 a_reset_ends_the_driver_and_starts_it_afresh_test() ->
     #{grant := Grant, driver := Driver} = Line = line(),
-    Held = send(Grant, {write, 3, 0, <<"stuck">>}),
+    Held = send(Grant, {write, data_out, 0, <<"stuck">>}),
     {_, <<"stuck">>} = output(Driver, 1000),
-    Read = send(Grant, {read, 2, 0, 16}),
-    Reset = send(Grant, {write, 4, 0, <<"reset\n">>}),
+    Read = send(Grant, {read, data_in, 0, 16}),
+    Reset = send(Grant, {write, ctl, 0, <<"reset\n">>}),
     ?assertEqual({error, eio}, reply_within(Held, 1000)),
     ?assertEqual({error, eio}, reply_within(Read, 1000)),
     Fresh = driver_started(),
     ?assertEqual({ok, 6, 0}, reply_within(Reset, 1000)),
     ?assertNot(is_process_alive(Driver)),
-    After = send(Grant, {write, 3, 0, <<"cmd">>}),
+    After = send(Grant, {write, data_out, 0, <<"cmd">>}),
     {Ref, <<"cmd">>} = output(Fresh, 1000),
     Fresh ! {written, Ref},
     ?assertEqual({ok, 3, 0}, reply_within(After, 1000)),
@@ -268,12 +272,11 @@ a_reset_ends_the_driver_and_starts_it_afresh_test() ->
 %% fresh driver is handed neither.
 a_reset_goes_ahead_of_waiting_writes_test() ->
     #{grant := Grant, driver := Driver} = Line = line(),
-    {ok, _} = call(Grant, {walk, 1, 6, [<<"data">>]}),
-    {ok, _, _} = call(Grant, {lopen, 6, ?O_WRONLY}),
-    Held = send(Grant, {write, 3, 0, <<"stuck">>}),
+    Other = open(Grant, [<<"data">>], write),
+    Held = send(Grant, {write, data_out, 0, <<"stuck">>}),
     {_, <<"stuck">>} = output(Driver, 1000),
-    Behind = send(Grant, {write, 6, 0, <<"next">>}),
-    Reset = send(Grant, {write, 4, 0, <<"reset">>}),
+    Behind = send(Grant, {write, Other, 0, <<"next">>}),
+    Reset = send(Grant, {write, ctl, 0, <<"reset">>}),
     ?assertEqual({error, eio}, reply_within(Held, 1000)),
     ?assertEqual({error, eio}, reply_within(Behind, 1000)),
     Fresh = driver_started(),
@@ -286,10 +289,10 @@ a_reset_drops_what_the_old_driver_read_test() ->
     #{grant := Grant, line := Keeper, driver := Driver} = Line = line(),
     ok = input(Driver, <<"old">>),
     _ = sys:get_state(Keeper),
-    ?assertEqual({ok, 5, 0}, call(Grant, {write, 4, 0, <<"reset">>})),
+    ?assertEqual({ok, 5, 0}, call(Grant, {write, ctl, 0, <<"reset">>})),
     Fresh = driver_started(),
     Fresh ! {input, <<"new">>},
-    ?assertEqual({ok, <<"new">>}, call(Grant, {read, 2, 0, 16})),
+    ?assertEqual({ok, <<"new">>}, call(Grant, {read, data_in, 0, 16})),
     stop(Line).
 
 %% A driver that does not start, as on an empty transport, leaves the line broken with
@@ -304,14 +307,14 @@ a_driver_that_does_not_start_leaves_the_line_broken_test() ->
     {ok, Keeper} = Started,
     unlink(Keeper),
     Grant = tree(Keeper),
-    ?assertEqual({error, eio}, call(Grant, {read, 2, 0, 16})),
-    ?assertEqual({error, eio}, call(Grant, {write, 3, 0, <<"cmd">>})),
-    ?assertEqual({error, eio}, call(Grant, {write, 4, 0, <<"reset">>})),
+    ?assertEqual({error, eio}, call(Grant, {read, data_in, 0, 16})),
+    ?assertEqual({error, eio}, call(Grant, {write, data_out, 0, <<"cmd">>})),
+    ?assertEqual({error, eio}, call(Grant, {write, ctl, 0, <<"reset">>})),
     ?assert(is_process_alive(Keeper)),
-    ?assertEqual({ok, 5, 0}, call(Grant, {write, 4, 0, <<"reset">>})),
+    ?assertEqual({ok, 5, 0}, call(Grant, {write, ctl, 0, <<"reset">>})),
     Driver = driver_started(),
     ok = input(Driver, <<"up">>),
-    ?assertEqual({ok, <<"up">>}, call(Grant, {read, 2, 0, 16})),
+    ?assertEqual({ok, <<"up">>}, call(Grant, {read, data_in, 0, 16})),
     stop(#{line => Keeper, grant => Grant}).
 
 %% A driver that ends outside a reset, as a broken queue ends one, leaves the line broken
@@ -323,12 +326,12 @@ a_driver_s_end_leaves_the_line_broken_until_a_reset_test() ->
     exit(Driver, broken_queue),
     receive {'DOWN', Monitor, process, Driver, _} -> ok end,
     _ = sys:get_state(Keeper),
-    ?assertEqual({error, eio}, call(Grant, {read, 2, 0, 16})),
-    ?assertEqual({error, eio}, call(Grant, {write, 3, 0, <<"cmd">>})),
-    ?assertEqual({ok, 5, 0}, call(Grant, {write, 4, 0, <<"reset">>})),
+    ?assertEqual({error, eio}, call(Grant, {read, data_in, 0, 16})),
+    ?assertEqual({error, eio}, call(Grant, {write, data_out, 0, <<"cmd">>})),
+    ?assertEqual({ok, 5, 0}, call(Grant, {write, ctl, 0, <<"reset">>})),
     Fresh = driver_started(),
     ok = input(Fresh, <<"up">>),
-    ?assertEqual({ok, <<"up">>}, call(Grant, {read, 2, 0, 16})),
+    ?assertEqual({ok, <<"up">>}, call(Grant, {read, data_in, 0, 16})),
     stop(Line).
 
 %% Resets queued behind one whose fresh driver does not start each begin in turn, the
@@ -341,7 +344,7 @@ resets_queued_behind_a_failed_start_each_run_test() ->
     unlink(Keeper),
     _ = driver_started(),
     Grant = tree(Keeper),
-    Resets = [send(Grant, {write, 4, 0, <<"reset">>}) || _ <- [1, 2, 3]],
+    Resets = [send(Grant, {write, ctl, 0, <<"reset">>}) || _ <- [1, 2, 3]],
     ?assertEqual([{error, eio}, {error, eio}, {ok, 5, 0}], [reply_within(Reset, 1000) || Reset <- Resets]),
     _ = driver_started(),
     stop(#{line => Keeper, grant => Grant}).
@@ -377,7 +380,7 @@ answer(From, Answer) ->
 %% Waits until the line has taken every request sent to the grant before: the grant answers a
 %% readdir after handing those on.
 settled(#{line := Line, grant := Grant}) ->
-    {ok, _} = call(Grant, {readdir, 5, 0, 4096}),
+    {ok, _} = call(Grant, {readdir, root, 0, 4096}),
     _ = sys:get_state(Line),
     ok.
 
@@ -389,7 +392,7 @@ settled(#{line := Line, grant := Grant}) ->
 a_reset_power_cycles_between_two_fresh_starts_test() ->
     #{grant := Grant} = Line = powered([ok, ok, ok]),
     Old = driver_started(),
-    Reset = send(Grant, {write, 4, 0, <<"reset">>}),
+    Reset = send(Grant, {write, ctl, 0, <<"reset">>}),
     {none, Held} = started(),
     ?assertNot(is_process_alive(Old)),
     Holding = driver_started(),
@@ -405,7 +408,7 @@ a_reset_power_cycles_between_two_fresh_starts_test() ->
     ?assertNot(is_process_alive(Holding)),
     Fresh = driver_started(),
     ?assertEqual({ok, 5, 0}, reply_within(Reset, 1000)),
-    After = send(Grant, {write, 3, 0, <<"cmd">>}),
+    After = send(Grant, {write, data_out, 0, <<"cmd">>}),
     {Ref, <<"cmd">>} = output(Fresh, 1000),
     Fresh ! {written, Ref},
     ?assertEqual({ok, 3, 0}, reply_within(After, 1000)),
@@ -417,12 +420,12 @@ a_reset_power_cycles_between_two_fresh_starts_test() ->
 a_power_cycle_s_input_never_reaches_a_reader_test() ->
     #{grant := Grant} = Line = powered([ok, ok, ok]),
     _ = driver_started(),
-    Reset = send(Grant, {write, 4, 0, <<"reset">>}),
+    Reset = send(Grant, {write, ctl, 0, <<"reset">>}),
     {none, _} = started(),
     Holding = driver_started(),
     {off, _, OffFrom} = notified(),
     ok = input(Holding, <<"powering">>),
-    ?assertEqual({error, eio}, call(Grant, {read, 2, 0, 16})),
+    ?assertEqual({error, eio}, call(Grant, {read, data_in, 0, 16})),
     answer(OffFrom, ok),
     {on, _, OnFrom} = notified(),
     ok = input(Holding, <<"powered">>),
@@ -431,7 +434,7 @@ a_power_cycle_s_input_never_reaches_a_reader_test() ->
     Fresh = driver_started(),
     ?assertEqual({ok, 5, 0}, reply_within(Reset, 1000)),
     ok = input(Fresh, <<"up">>),
-    ?assertEqual({ok, <<"up">>}, call(Grant, {read, 2, 0, 16})),
+    ?assertEqual({ok, <<"up">>}, call(Grant, {read, data_in, 0, 16})),
     stop(Line).
 
 %% A notification answered with an error, the off one or the on one, fails the reset by
@@ -449,10 +452,10 @@ failed_notification(Failing, Error) ->
     Refused = case Error of etimedout -> etimedout; _ -> eio end,
     #{grant := Grant} = Line = powered([ok, ok, ok, ok]),
     _ = driver_started(),
-    Reset = send(Grant, {write, 4, 0, <<"reset">>}),
+    Reset = send(Grant, {write, ctl, 0, <<"reset">>}),
     {none, _} = started(),
     Holding = driver_started(),
-    Write = send(Grant, {write, 3, 0, <<"cmd">>}),
+    Write = send(Grant, {write, data_out, 0, <<"cmd">>}),
     ok = settled(Line),
     ?assertEqual(none, reply_within(Write, 0)),
     {off, _, OffFrom} = notified(),
@@ -470,9 +473,9 @@ failed_notification(Failing, Error) ->
     ?assertEqual(none, output(Holding, 0)),
     ?assertEqual(none, receive {notified, _, _, _} = Next -> Next after 100 -> none end),
     ?assertEqual(none, receive {started, _, _} = Next -> Next after 0 -> none end),
-    ?assertEqual({error, eio}, call(Grant, {read, 2, 0, 16})),
-    ?assertEqual({error, eio}, call(Grant, {write, 3, 0, <<"cmd">>})),
-    Again = send(Grant, {write, 4, 0, <<"reset">>}),
+    ?assertEqual({error, eio}, call(Grant, {read, data_in, 0, 16})),
+    ?assertEqual({error, eio}, call(Grant, {write, data_out, 0, <<"cmd">>})),
+    Again = send(Grant, {write, ctl, 0, <<"reset">>}),
     {none, _} = started(),
     _ = driver_started(),
     {off, _, Off} = notified(),
@@ -483,7 +486,7 @@ failed_notification(Failing, Error) ->
     Fresh = driver_started(),
     ?assertEqual({ok, 5, 0}, reply_within(Again, 1000)),
     ok = input(Fresh, <<"up">>),
-    ?assertEqual({ok, <<"up">>}, call(Grant, {read, 2, 0, 16})),
+    ?assertEqual({ok, <<"up">>}, call(Grant, {read, data_in, 0, 16})),
     stop(Line).
 
 %% A holding start that fails ends the reset there: it answers eio, no notification is
@@ -491,11 +494,11 @@ failed_notification(Failing, Error) ->
 a_holding_start_that_fails_fails_the_reset_test() ->
     #{grant := Grant} = Line = powered([ok, {error, no_device}]),
     _ = driver_started(),
-    ?assertEqual({error, eio}, call(Grant, {write, 4, 0, <<"reset">>})),
+    ?assertEqual({error, eio}, call(Grant, {write, ctl, 0, <<"reset">>})),
     {none, _} = started(),
     ?assertEqual(none, receive {notified, _, _, _} = Next -> Next after 100 -> none end),
-    ?assertEqual({error, eio}, call(Grant, {read, 2, 0, 16})),
-    ?assertEqual({error, eio}, call(Grant, {write, 3, 0, <<"cmd">>})),
+    ?assertEqual({error, eio}, call(Grant, {read, data_in, 0, 16})),
+    ?assertEqual({error, eio}, call(Grant, {write, data_out, 0, <<"cmd">>})),
     stop(Line).
 
 %% A start with the grant's flow that fails after a power cycle fails the reset: it
@@ -504,7 +507,7 @@ a_holding_start_that_fails_fails_the_reset_test() ->
 a_fresh_start_that_fails_after_the_power_cycle_fails_the_reset_test() ->
     #{grant := Grant} = Line = powered([ok, ok, {error, no_device}]),
     _ = driver_started(),
-    Reset = send(Grant, {write, 4, 0, <<"reset">>}),
+    Reset = send(Grant, {write, ctl, 0, <<"reset">>}),
     {none, _} = started(),
     Holding = driver_started(),
     {off, _, Off} = notified(),
@@ -514,8 +517,8 @@ a_fresh_start_that_fails_after_the_power_cycle_fails_the_reset_test() ->
     {grant, _} = started(),
     ?assertEqual({error, eio}, reply_within(Reset, 1000)),
     ?assertNot(is_process_alive(Holding)),
-    ?assertEqual({error, eio}, call(Grant, {read, 2, 0, 16})),
-    ?assertEqual({error, eio}, call(Grant, {write, 3, 0, <<"cmd">>})),
+    ?assertEqual({error, eio}, call(Grant, {read, data_in, 0, 16})),
+    ?assertEqual({error, eio}, call(Grant, {write, data_out, 0, <<"cmd">>})),
     stop(Line).
 
 %% A holding driver that ends during the power cycle is not a failure: the power cycle
@@ -523,7 +526,7 @@ a_fresh_start_that_fails_after_the_power_cycle_fails_the_reset_test() ->
 a_holding_driver_that_ends_early_leaves_the_power_cycle_going_test() ->
     #{grant := Grant} = Line = powered([ok, ok, ok]),
     _ = driver_started(),
-    Reset = send(Grant, {write, 4, 0, <<"reset">>}),
+    Reset = send(Grant, {write, ctl, 0, <<"reset">>}),
     {none, _} = started(),
     Holding = driver_started(),
     {off, _, Off} = notified(),
@@ -537,16 +540,15 @@ a_holding_driver_that_ends_early_leaves_the_power_cycle_going_test() ->
     Fresh = driver_started(),
     ?assertEqual({ok, 5, 0}, reply_within(Reset, 1000)),
     ok = input(Fresh, <<"up">>),
-    ?assertEqual({ok, <<"up">>}, call(Grant, {read, 2, 0, 16})),
+    ?assertEqual({ok, <<"up">>}, call(Grant, {read, data_in, 0, 16})),
     stop(Line).
 
 %% ctl takes reset alone; anything else is einval, and ctl does not open for reading.
 ctl_takes_reset_alone_test() ->
     #{grant := Grant} = Line = line(),
-    ?assertEqual({error, einval}, call(Grant, {write, 4, 0, <<"off">>})),
-    ?assertEqual({error, einval}, call(Grant, {write, 4, 0, <<"reset\n\n">>})),
-    {ok, _} = call(Grant, {walk, 1, 6, [<<"ctl">>]}),
-    ?assertEqual({error, eacces}, call(Grant, {lopen, 6, ?O_RDONLY})),
+    ?assertEqual({error, einval}, call(Grant, {write, ctl, 0, <<"off">>})),
+    ?assertEqual({error, einval}, call(Grant, {write, ctl, 0, <<"reset\n\n">>})),
+    ?assertEqual({error, eacces}, call(Grant, open_record(Grant, [<<"ctl">>], read))),
     stop(Line).
 
 %% A request of no kind the tree sends, handed to the keeper by any process of the system
@@ -559,7 +561,7 @@ an_unknown_request_is_refused_and_the_line_lives_on_test() ->
     ?assertEqual({error, einval}, receive ?ERX_FS_ANSWER(Alias, Result) -> Result after 1000 -> none end),
     Keeper ! ?ERX_FS_WAIT(nobody, {read, 1}),
     _ = sys:get_state(Keeper),
-    Write = send(Grant, {write, 3, 0, <<"cmd">>}),
+    Write = send(Grant, {write, data_out, 0, <<"cmd">>}),
     {Ref, <<"cmd">>} = output(Driver, 1000),
     Driver ! {written, Ref},
     ?assertEqual({ok, 3, 0}, reply_within(Write, 1000)),
@@ -571,11 +573,11 @@ a_broken_line_answers_reads_eio_until_a_reset_test() ->
     #{grant := Grant, driver := Driver} = Line = line(),
     ok = input(Driver, <<"kept">>),
     ok = input(Driver, binary:copy(<<0>>, ?ERX_LINE_RX_MAX)),
-    ?assertEqual({error, eio}, call(Grant, {read, 2, 0, 16})),
-    ?assertEqual({ok, 5, 0}, call(Grant, {write, 4, 0, <<"reset">>})),
+    ?assertEqual({error, eio}, call(Grant, {read, data_in, 0, 16})),
+    ?assertEqual({ok, 5, 0}, call(Grant, {write, ctl, 0, <<"reset">>})),
     Fresh = driver_started(),
     Fresh ! {input, <<"new">>},
-    ?assertEqual({ok, <<"new">>}, call(Grant, {read, 2, 0, 16})),
+    ?assertEqual({ok, <<"new">>}, call(Grant, {read, data_in, 0, 16})),
     stop(Line).
 
 %% parse/1 makes no atom and takes exactly reset, with at most one newline.
@@ -599,15 +601,13 @@ grants(#{line := Line, driver := Driver}) ->
 the_line_starts_its_trees_grants_test() ->
     #{driver := Driver} = Fixture = line(),
     {ok, {Owner, No, _Tree, rw}} = erx_fs_grants:own(grants(Fixture)),
-    Grant = {Owner, No},
-    {ok, _} = call(Grant, {attach, 1, ?NOFID, <<"user">>, ?ERX_LINE_TREE_BYTES, 0}),
-    {ok, _} = call(Grant, {walk, 1, 2, [<<"data">>]}),
-    {ok, _, _} = call(Grant, {lopen, 2, ?O_RDWR}),
-    Write = send(Grant, {write, 2, 0, <<"cmd">>}),
+    Grant = {Owner, No, #{}},
+    Data = open(Grant, [<<"data">>], rdwr),
+    Write = send(Grant, {write, Data, 0, <<"cmd">>}),
     {Ref, <<"cmd">>} = output(Driver, 1000),
     Driver ! {written, Ref},
     ?assertMatch({ok, 3, _}, reply_within(Write, 1000)),
-    Read = send(Grant, {read, 2, 0, 16}),
+    Read = send(Grant, {read, Data, 0, 16}),
     Driver ! {input, <<"evt">>},
     ?assertEqual({ok, <<"evt">>}, reply_within(Read, 1000)),
     stop(Fixture).
@@ -629,7 +629,7 @@ the_keeper_and_its_grants_end_together_test_() ->
     #{line := Line, grant := Grant} = First = line(),
     Grants = grants(First),
     Watch = monitor(process, Grants),
-    Held = send(Grant, {read, 2, 0, 16}),
+    Held = send(Grant, {read, data_in, 0, 16}),
     exit(Line, kill),
     ?assertEqual({error, eio}, reply_within(Held, 1000)),
     receive {'DOWN', Watch, process, Grants, _} -> ok after 1000 -> erlang:error(grants_kept) end,
@@ -649,9 +649,9 @@ the_keeper_and_its_grants_end_together_test_() ->
 %% secrets.
 the_status_shows_no_byte_of_the_line_test() ->
     #{grant := Grant, driver := Driver, line := Line} = Fixture = line(),
-    _ = send(Grant, {write, 3, 0, <<"WRITE-IN-FLIGHT-SECRET">>}),
+    _ = send(Grant, {write, data_out, 0, <<"WRITE-IN-FLIGHT-SECRET">>}),
     {_Ref, _} = output(Driver, 1000),
-    _ = send(Grant, {write, 3, 0, <<"WRITE-WAITING-SECRET">>}),
+    _ = send(Grant, {write, data_out, 0, <<"WRITE-WAITING-SECRET">>}),
     input(Driver, <<"RECEIVED-SECRET">>),
     {status, Line, _, Items} = sys:get_status(Line),
     Shown = lists:flatten(io_lib:format("~0tp", [Items])),
@@ -695,8 +695,4 @@ the_keepers_exit_reason_holds_no_term_of_the_grants_test_() ->
 granted({ok, Owner, Handle}) ->
     {Owner, erx_fs:handle_number(Handle)}.
 
-pid({Owner, _No}) -> Owner.
-
-%% A frame sent to a grant, as a client of the owner's own domain sends it.
-to({Owner, No}, Frame) ->
-    Owner ! {No, Frame}.
+pid({Owner, _No, _Opens}) -> Owner.

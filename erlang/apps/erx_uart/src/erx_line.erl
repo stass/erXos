@@ -152,13 +152,13 @@ dropped.
 
 -doc """
 Starts a line whose driver Start starts and whose device's power line is Power, linked
-to the caller. Its heap, shared binaries included, covers the buffer and one full
-grant's requests in flight, each at most `line_rx_max` bytes, so neither can grow past
-it.
+to the caller. Its heap, shared binaries included, covers the buffer and the records one
+domain's sender holds in flight at once (`file_records`, abi/protocols/file.txt), each
+at most `line_rx_max` bytes, so neither can grow past it.
 """.
 -spec start_link(start(), power()) -> {ok, pid()}.
 start_link(Start, Power) when is_function(Start, 2) ->
-    Words = (erx_fs_grant:in_flight_max() + 2) * ?ERX_LINE_RX_MAX div erlang:system_info(wordsize),
+    Words = (?ERX_FILE_RECORDS + 2) * ?ERX_LINE_RX_MAX div erlang:system_info(wordsize),
     Heap = #{size => Words + 65536, kill => true, include_shared_binaries => true},
     gen_server:start_link(?MODULE, {Start, Power}, [{spawn_opt, [{max_heap_size, Heap}]}]).
 

@@ -45,7 +45,7 @@ class ErxLineTest < Minitest::Test
              anchor: "event({info, Message}, _Now, #core{waits = Waits} = C) ->\n",
              replacement: "event({info, ?ERX_FS_FLUSH(_)}, _Now, C) ->\n    {C, []};\n" \
                           "event({info, Message}, _Now, #core{waits = Waits} = C) ->\n",
-             catching_case: 'a_flush_answers_a_waiting_read_eintr_test'),
+             catching_case: 'a_readers_end_flushes_its_waiting_read_test'),
     Seed.new(fault: 'a reset that waits for the write the driver holds',
              module_path: CORE,
              anchor: "        [{Reset, Done} | _] -> begin_reset(Reset, Done, C);\n",
