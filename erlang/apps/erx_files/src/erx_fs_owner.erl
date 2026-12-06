@@ -86,7 +86,8 @@ walked by still names its node (`still_named/4`).
 -export([new/1, grant/5, effective_rights/2, revoke/2, domain_down/2, record/4, local_record/3, refuse_local/3,
          caller_down/2,
          waiting/4, answered/3,
-         keeper_down/2, sent/3, lane_ready/2, lost/1, info/1, opens_max/0]).
+         keeper_down/2, sent/3, lane_ready/2, lost/1, info/1, opens_max/0,
+         grant_words/1]).
 
 -export_type([owner/0, effect/0, domain/0]).
 
@@ -181,6 +182,34 @@ new(Module) ->
 
 -spec opens_max() -> pos_integer().
 opens_max() -> ?OPENS_MAX.
+
+-doc """
+What one grant may make its owner hold at the core's bounds, in words, for a
+tree whose largest node or handle is `Node`: on the heap, its grant row and
+its `OPENS_MAX` opens at their largest, each with its entry in the domain's
+table, its node's count of names and a lone node; and its domain's rows,
+`file_records` on each of the work and wait pools, each with its key in the
+table and in the outbox. Off the heap, each row's reply of one frame,
+`files_max_frame_min` bytes, the largest a reply carries. Every term is
+measured as the core builds it, so a change to a row changes the bound.
+""".
+-spec grant_words(term()) -> {Heap :: pos_integer(), OffHeap :: pos_integer()}.
+grant_words(Node) ->
+    Name = binary:copy(<<"x">>, ?ERX_NAME_MAX),
+    Qid = {255, 16#ffffffff, 16#ffffffffffffffff},
+    Open = #open{grant = 16#ffffffffffffffff, opener = self(), node = Node, qid = Qid,
+                 how = {io, rdwr, Node}},
+    Named = {Open, Node, 16#ffffffff, Node},
+    Grant = #grant{domain = 16#ffffffff, root = {Node, Qid, {Node, Name}}, rights = rw,
+                   fs = {ok, Node}},
+    Key = {work, 16#ffffffff},
+    Row = #row{tag = {work, 16#ffffffff, 16#ffffffff}, from = self(), state = {answered, ok}},
+    Rows = 2 * ?ERX_FILE_RECORDS,
+    Entry = erts_debug:flat_size(maps:from_keys(lists:seq(1, ?OPENS_MAX), [])) / ?OPENS_MAX,
+    Heap = erts_debug:flat_size(Grant)
+        + ?OPENS_MAX * (erts_debug:flat_size(Named) + 3 * Entry)
+        + Rows * (erts_debug:flat_size({Key, Row, [Key]}) + 2 * Entry),
+    {ceil(Heap), Rows * ceil(?ERX_FILES_MAX_FRAME_MIN / erlang:system_info(wordsize))}.
 
 %% A grant's row: No is drawn by the shell from erlang:unique_integer/1, so
 %% no number is ever made twice in the runtime. Fs is what the tree's

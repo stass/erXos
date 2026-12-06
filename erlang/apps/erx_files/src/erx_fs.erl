@@ -62,7 +62,7 @@ not one of its shapes reaches the client as `eio`.
 """.
 
 -export([start_owner/3, start_link/3, start_link/4, start_mounted/4, start_mounted/5, grant/3, revoke/2, info/1,
-         outcome/2, reserve_words/2]).
+         outcome/2, reserve_words/1]).
 -export([init/2, loop/1, format_status/1]).
 -export([handle_tree/1, handle_number/1, subtree/4]).
 -export([open_permitted/3, search_permitted/1, setattr_changes/1, setattr_permitted/5]).
@@ -172,29 +172,23 @@ not one of its shapes reaches the client as `eio`.
               answer({ok, term()} | {error, file:posix()}).
 %% A tree whose node or handle terms can be larger than a few words adds
 %% largest_node: the largest node or handle any of its grants answers, a term
-%% the grant's heap reserve counts each fid's copies of (reserve_words/2).
+%% the grant's heap reserve counts each open's copies of (reserve_words/1).
 -callback largest_node() -> term().
 -optional_callbacks([subtree/3, forget/2, readlink/2, write/4, make/4, setattr/3,
                      unlink/4, rename/5, fsync/2, xattr/3, largest_node/0]).
 
-%% The reserve's parts (reserve_words/2), in words. A grant's own state with no
-%% fid, and each of its pool's fids at its largest, whatever its depth, as
-%% erx_fs_grant:fid_words/2 measures it, with the tree's largest node, or a node
-%% of a few words for a tree without largest_node/0. A collection meets the
-%% bound with more than the live words: a full sweep with the young and old heaps
-%% and the heap it copies into, a minor one with more (erl_gc.c,
-%% minor_collection and major_collection). The reserve counts its heap words
-%% three times, a factor /tmp's deep-fid case measures enough for a grant at its
-%% bounds, not one ERTS guarantees (docs/todo-storage.md); binaries off the heap
-%% count once. A request in flight counts its frame twice: the message and the
-%% payload a callback may copy from it, both binaries off the heap.
+%% The reserve's parts (reserve_words/1), in words. The owner's own state with no
+%% grant, and what one grant may make the core hold at its bounds
+%% (erx_fs_owner:grant_words/1), with the tree's largest node, or a node of a few
+%% words for a tree without largest_node/0. A collection meets the bound with more
+%% than the live words: a full sweep with the young and old heaps and the heap it
+%% copies into, a minor one with more (erl_gc.c, minor_collection and
+%% major_collection). The reserve counts its heap words three times, a factor
+%% /tmp's deep-fid case measured enough for a grant at its bounds, not one ERTS
+%% guarantees (docs/todo-storage.md); the replies off the heap count once.
 -define(BASE_WORDS, 65536).
 -define(SMALL_NODE, {node, 16#ffffffffffffffff}).
 -define(COLLECTION_COPIES, 3).
--define(FRAME_COPIES, 2).
--define(DEFAULT_POOL, 4096).
--define(DEFAULT_IN_FLIGHT, 64).
--define(DEFAULT_MSIZE, 65560).
 
 %% A grant's row in the shell: the domain it serves, the subtree a facet row roots it at
 %% (kept until a pending tree's outcome roots it), the rights it was asked, what its
@@ -313,9 +307,9 @@ rights it serves, `ro` for `rw` on a tree that writes nothing. `Options`:
   name it. At its end the grant drains, answering nothing, and its row goes;
 * `subtree`, `{Tree, Grantee}` for a grant a facet row roots at the tree's subtree
   `Tree` (subtree/4); `{error, einval}` where the module roots none there;
-* `pool`, `in_flight` and `msize`, its bounds (erx_fs_grant:new/1), and
-  `max_heap_size`, the words it adds to the owner's heap bound (by default the
-  reserve of reserve_words/2).
+* `max_heap_size`, the words it adds to the owner's heap bound, for a tree
+  that keeps its state in the owner (by default the reserve of
+  reserve_words/1).
 
 On a tree in hand the root is asked once and checked before the grant takes any
 request, and a root that fails is `{error, root}`. On a pending tree the grant
@@ -360,21 +354,16 @@ outcome(Owner, Outcome) when Outcome =:= none; tuple_size(Outcome) =:= 2, elemen
     ok.
 
 -doc """
-What any grant of `Module`'s tree and these bounds may hold beside the tree's own
-state, in words: its root and state, its pool of fids each at its largest, with
-its place, its per-node counts and its owner's monitor, and its requests in
-flight with a full frame each (docs/design-tmp.md, "The grant's heap bound"). The
-same for every grant of the same tree and bounds, and never zero.
+What any grant of `Module`'s tree may make its owner hold beside the tree's own
+state, in words: the owner's own state, the grant's opens at their bound, each
+holding the tree's largest node, and its domain's records with a full reply each
+(docs/design-file-requests.md, "Trees"). The same for every grant of the same
+tree, and never zero.
 """.
--spec reserve_words(module(), #{pool => pos_integer(), in_flight => pos_integer(),
-                                msize => pos_integer(), atom() => term()}) -> pos_integer().
-reserve_words(Module, Options) ->
-    Pool = maps:get(pool, Options, ?DEFAULT_POOL),
-    InFlight = maps:get(in_flight, Options, ?DEFAULT_IN_FLIGHT),
-    Msize = maps:get(msize, Options, ?DEFAULT_MSIZE),
-    {FidHeap, FidOffHeap} = erx_fs_grant:fid_words(Pool, largest_node(Module)),
-    ?COLLECTION_COPIES * (?BASE_WORDS + Pool * FidHeap) + Pool * FidOffHeap
-        + InFlight * ceil(?FRAME_COPIES * Msize / erlang:system_info(wordsize)).
+-spec reserve_words(module()) -> pos_integer().
+reserve_words(Module) ->
+    {Heap, OffHeap} = erx_fs_owner:grant_words(largest_node(Module)),
+    ?COLLECTION_COPIES * (?BASE_WORDS + Heap) + OffHeap.
 
 largest_node(Module) ->
     {module, Module} = code:ensure_loaded(Module),
@@ -386,12 +375,12 @@ largest_node(Module) ->
 %% The owner's spawn options. It never suspends on a busy connection (transmit/2),
 %% and its mailbox is kept off its heap, so frames that come faster than it takes
 %% them wait outside the heap bound, which counts only what its rows hold
-%% (reserve_words/2), and a flood of them ends no owner and no other client's grant.
+%% (reserve_words/1), and a flood of them ends no owner and no other client's grant.
 %% What bounds the queue itself is each client domain's sender, which keeps at most
 %% file_records records in flight at a domain (docs/design-file-requests.md,
 %% "Admission"); until it does, a flood grows the owner's domain's memory (TODO.md).
 spawn_options(Module) ->
-    [{async_dist, false}, {message_queue_data, off_heap}, {max_heap_size, heap(reserve_words(Module, #{}))}].
+    [{async_dist, false}, {message_queue_data, off_heap}, {max_heap_size, heap(reserve_words(Module))}].
 
 heap(Words) ->
     #{size => Words, kill => true, include_shared_binaries => true}.
@@ -444,7 +433,7 @@ add(Rights, Options, #owner{rows = Rows} = Owner) ->
         {ok, Tree, Served, Owner1} ?= new_grant(No, Client, Subtree, Rights, Owner),
         ok ?= export(Client, [send], Exports),
         Row = #row{client = Client, subtree = Subtree, rights = Rights, ends = Ends, exports = Exports,
-                   heap = maps:get(max_heap_size, Options, reserve_words(Owner#owner.module, Options))},
+                   heap = maps:get(max_heap_size, Options, reserve_words(Owner#owner.module))},
         {{ok, {self(), No, Tree, Served}}, bounded(watch(Ends, Owner1#owner{rows = Rows#{No => Row}}))}
     else
         {error, _} = Refused -> {Refused, Owner}
@@ -512,7 +501,7 @@ watch(Ends, #owner{watches = Watches, watched = Watched} = Owner) ->
 %% The owner's heap bound: each row's, or one grant's reserve while it has none.
 bounded(#owner{module = Module, rows = Rows} = Owner) ->
     Words = case maps:values(Rows) of
-                [] -> reserve_words(Module, #{});
+                [] -> reserve_words(Module);
                 Each -> lists:sum([Heap || #row{heap = Heap} <- Each])
             end,
     _ = process_flag(max_heap_size, heap(Words)),

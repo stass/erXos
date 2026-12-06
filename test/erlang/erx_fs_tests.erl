@@ -2045,7 +2045,7 @@ a_flood_of_frames_ends_no_owner_test() ->
     Owner = bare_owner(),
     Grant = own_grant(Owner),
     Data = binary:copy(<<0>>, 65000),
-    Count = 2 * erx_fs:reserve_words(erx_fs_test_tree, #{}) * erlang:system_info(wordsize) div byte_size(Data),
+    Count = 2 * erx_fs:reserve_words(erx_fs_test_tree) * erlang:system_info(wordsize) div byte_size(Data),
     Watch = monitor(process, Owner),
     erlang:suspend_process(Owner),
     Aliases = [send(Grant, self(), {write, 9, 0, Data}) || _ <- lists:seq(1, Count)],

@@ -82,7 +82,7 @@ class ErxRamfsTest < Minitest::Test
               to: '    #{max_heap_size => heap_words(Cap), sensitive => false}.',
               caught_by: 'the_supervisors_grant_hides_its_state_test'),
     Fault.new(name: 'a heap bound of the tree alone, without the reserve', file: "#{APP}/erx_ramfs_sup.erl",
-              from: '    erx_fs:reserve_words(erx_ramfs, #{}) + ceil(2 * TreeBytes / erlang:system_info(wordsize)).',
+              from: '    erx_fs:reserve_words(erx_ramfs) + ceil(2 * TreeBytes / erlang:system_info(wordsize)).',
               to: '    ceil(2 * TreeBytes / erlang:system_info(wordsize)).',
             caught_by: 'a_64_kib_tmp_serves_at_its_bounds_test'),
     # docs/design-tmp.md, "The heap bound": a grant that keeps each place a walk passes

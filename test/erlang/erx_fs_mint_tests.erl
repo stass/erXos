@@ -44,28 +44,20 @@ only_the_system_domains_mint_request_is_granted_test() ->
 
 %% Grant options -------------------------------------------------------------
 
-%% A row's limits become the grant's bounds, capped at erx_fs_grant's, and its rights the
-%% grant's, rw where it states none, and its tree the grant's root, the tree's own where
-%% it states none; a row below 9P's least message size, with a bound that is not
-%% positive, with rights other than ro, rw and rx, or with a tree that is no member of
-%% files_tree, is refused.
+%% A row's rights become the grant's, rw where it states none, and its tree the grant's root;
+%% its quantities bind no grant. A row with rights other than ro, rw and rx, or with a
+%% tree that is no member of files_tree, is refused.
 grant_options_test() ->
-    ?assertEqual({ok, #{rights => rw, in_flight => 64, msize => 65560}}, erx_fs_grants:grant_options(#{})),
-    ?assertEqual({ok, #{rights => rw, in_flight => 16, msize => 65560, max_heap_size => 262144}},
+    ?assertEqual({ok, #{rights => rw}}, erx_fs_grants:grant_options(#{})),
+    ?assertEqual({ok, #{rights => rw}},
                  erx_fs_grants:grant_options(#{in_flight => 16, max_request => 65560,
-                                              max_heap_size => 262144, reductions => 100})),
-    ?assertEqual({ok, #{rights => rw, in_flight => 64, msize => 65560}},
-                 erx_fs_grants:grant_options(#{in_flight => 1000, max_request => 131072})),
-    ?assertEqual({ok, #{rights => rw, in_flight => 1, msize => 4096}},
-                 erx_fs_grants:grant_options(#{in_flight => 1, max_request => 4096})),
-    [?assertEqual({ok, #{rights => Rights, in_flight => 64, msize => 65560}},
-                  erx_fs_grants:grant_options(#{rights => Rights})) || Rights <- [ro, rw, rx]],
-    [?assertEqual({ok, #{rights => rx, tree => Tree, in_flight => 64, msize => 65560}},
+                                              max_heap_size => 65536, reductions => 100})),
+    [?assertEqual({ok, #{rights => Rights}}, erx_fs_grants:grant_options(#{rights => Rights}))
+     || Rights <- [ro, rw, rx]],
+    [?assertEqual({ok, #{rights => rx, tree => Tree}},
                   erx_fs_grants:grant_options(#{rights => rx, tree => Tree})) || Tree <- [apps, installed]],
     [?assertEqual({error, einval}, erx_fs_grants:grant_options(Limits))
-     || Limits <- [#{max_request => 4095}, #{in_flight => 0}, #{max_heap_size => 0}, #{max_heap_size => 100},
-                   #{in_flight => many}, #{max_request => -1}, #{max_heap_size => big},
-                   #{rights => rwx}, #{rights => <<"ro">>}, #{rights => 1},
+     || Limits <- [#{rights => rwx}, #{rights => <<"ro">>}, #{rights => 1},
                    #{tree => packages}, #{tree => <<"installed">>}, #{tree => 2}]].
 
 %% Limits a row would refuse start no grant and export nothing.

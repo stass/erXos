@@ -18,7 +18,7 @@ grant instead (start_link/1, grant/4).
 The end of a grant, by its client's end, ends nothing else, while the owner's end
 ends every grant of its tree.
 
-Of a facet row's limits and parameters a grant applies five (grant_options/1):
+Of a facet row's limits and parameters a grant applies two (grant_options/1):
 
 * `rights`, the files interface's parameter (abi/services/files.txt), `ro`, `rw`
   or `rx`, and `rw` for a row that states none; an `ro` or `rx` grant refuses
@@ -31,14 +31,11 @@ Of a facet row's limits and parameters a grant applies five (grant_options/1):
   a row that states none roots the grant at the tree's root. A pending grant has
   its tree's arguments only at the outcome, so there a refused subtree ends the
   grant, with the one line of a refused root (erx_fs:grant/3);
-* `in_flight`, the most requests it holds at once, at most erx_fs_grant's 64;
-* `max_request`, the largest message size it agrees to at version (advertised,
-  not checked against each frame), at most 9P's 65,560; a row below 9P's least,
-  4,096, is refused with `{error, einval}`;
-* `max_heap_size`, its process's heap bound in words, shared binaries included.
 
-`reductions` and `period_ns` bind no erx_fs grant, as they bind no facet yet
-(erx_facet).
+The row's quantities, `max_request`, `in_flight`, `reductions`, `period_ns` and
+`max_heap_size`, bind no grant: a grant's records are bounded by `file_records`
+and its opens and its owner's heap by the owner (erx_fs:reserve_words/1;
+docs/design-file-requests.md, "Admission").
 """.
 
 -behaviour(supervisor).
@@ -50,9 +47,6 @@ Of a facet row's limits and parameters a grant applies five (grant_options/1):
 
 -include("generated/erx_abi.hrl").
 
--define(IN_FLIGHT_MAX, 64).
--define(MSIZE_MIN, 4096).
--define(MSIZE_MAX, 65560).
 %% The limits an own grant (own/1,2) starts with, from which its facet's rights follow.
 -define(OWN, #{rights => rw}).
 
@@ -190,34 +184,18 @@ rights(Limits) ->
 
 -doc """
 The grant's rights and the erx_fs options a facet row's Limits give it, or
-`{error, einval}` for a row whose `max_request` is below 9P's least message size,
-whose `in_flight` is not positive, whose `max_heap_size` is below the emulator's
-least heap, whose `rights` is not `ro`, `rw` or `rx`, or whose `tree` is no member of
-`files_tree`. A limit the row leaves out keeps erx_fs's bound, rights it leaves out
-are `rw`, and a tree it states is the options' `tree`.
+`{error, einval}` for a row whose `rights` is not `ro`, `rw` or `rx`, or whose
+`tree` is no member of `files_tree`. Rights the row leaves out are `rw`, and a
+tree it states is the options' `tree`.
 """.
 -spec grant_options(map()) -> {ok, map()} | {error, einval}.
 grant_options(Limits) ->
     Rights = rights(Limits),
     Tree = maps:with([tree], Limits),
-    InFlight = maps:get(in_flight, Limits, ?IN_FLIGHT_MAX),
-    Msize = maps:get(max_request, Limits, ?MSIZE_MAX),
-    Heap = maps:get(max_heap_size, Limits, none),
-    {min_heap_size, LeastHeap} = erlang:system_info(min_heap_size),
     case lists:keymember(Rights, 1, ?ERX_FILES_RIGHTS_MEMBERS)
-        andalso lists:all(fun(Member) -> lists:keymember(Member, 1, ?ERX_FILES_TREE_MEMBERS) end, maps:values(Tree))
-        andalso is_integer(InFlight) andalso InFlight > 0
-        andalso is_integer(Msize) andalso Msize >= ?MSIZE_MIN
-        andalso (Heap =:= none orelse is_integer(Heap) andalso Heap >= LeastHeap) of
-        true ->
-            Options = Tree#{rights => Rights, in_flight => min(InFlight, ?IN_FLIGHT_MAX),
-                            msize => min(Msize, ?MSIZE_MAX)},
-            {ok, case Heap of
-                     none -> Options;
-                     _ -> Options#{max_heap_size => Heap}
-                 end};
-        false ->
-            {error, einval}
+        andalso lists:all(fun(Member) -> lists:keymember(Member, 1, ?ERX_FILES_TREE_MEMBERS) end, maps:values(Tree)) of
+        true -> {ok, Tree#{rights => Rights}};
+        false -> {error, einval}
     end.
 
 -doc false.
