@@ -1288,10 +1288,11 @@ specification changes none:
 | the async pool | 1 | ERTS's default `+A 1` (`erl_init.c:800`) |
 | the backend's own threads in each space, on Fiasco the reaper and the dispatcher | 2 | `liberx/backend/fiasco/task_start.c:88` |
 | the gate worker, in a domain that creates sub-spaces | 1 | `sys/erxos/erx_gate.c:137-145` |
+| the file thread, in a runtime that runs programs: a worker at seat 0 that waits for its programs' file calls, steps the runtime's file core and replies | 1 | [design-file-requests.md](design-file-requests.md#the-file-gate-and-the-file-thread) |
 | the urgent scheduler, in a runtime that starts one | 1 | [Scheduling](#scheduling) |
 
-So `T` is `2S + 8`, one more in a domain whose page names a sub-space
-group, and one more in a runtime that starts the urgent scheduler, which
+So `T` is `2S + 8`, two more in a domain whose page names a sub-space
+group, the gate worker and the file thread, and one more in a runtime that starts the urgent scheduler, which
 on Fiasco is one of the root or driver band and only if
 [design-fiasco.md](design-fiasco.md#open-decisions) builds it; the
 figures below count none. The system domain runs in the root task, which adds the
@@ -2476,7 +2477,13 @@ reporting `{exit_status, N}`. Its program side, the spaces it runs in,
 the channel protocol, the handler's duties and the personality are
 [design-programs.md](design-programs.md#a-program-is-a-port); the port
 driver, `erx_program`, is the runtime's side and makes every kernel call
-about a program.
+about a program. With an image's channel it makes the image's entry in
+the runtime's file core and the image's file gate, bound to the file
+thread, and it ends both at the image's exit record; a file record the
+core asks of Erlang reaches the port's handler through the port's input
+task, and the handler's reply to it goes through the driver to the
+record's reply cell
+([design-file-requests.md](design-file-requests.md#waiting)).
 
 **Starting.** `erx_program:start(Spec)` opens a port on the driver; the
 driver's `start` is a plan validated whole before any effect, then
@@ -3117,14 +3124,19 @@ a nanosecond value.
 `prim_file`'s Erlang interface and NIF stay; its platform layer, the
 `efile_*` functions, is erXos's `erx_prim_file.c`. `prim_file`'s Erlang
 side resolves every path through the domain's namespace with
-`erx_path`, preloaded Erlang, in the calling process; a path on a file
-server goes to `erx_file_remote`, preloaded with it, which speaks the
+the runtime's one resolver, a C17 function of the file core that it calls
+through its NIF and whose table the core holds
+([design-files.md](design-files.md#resolving-a-path)), in the calling
+process; a path in a tree the runtime's file core holds, as `/tmp` is, is
+answered by the core in that NIF call
+([design-file-requests.md](design-file-requests.md#trees)); a path on a file
+server goes to `erx_file_remote`, preloaded with `prim_file`, which speaks the
 file protocol, 9P2000.L's operations carried as Erlang terms, in the calling
 process over the domain's connection to the server, or by local messages
 to a server in the domain itself
 ([design-files.md](design-files.md#erlang-clients-prim_file-and-erx_file_remote)).
-It has two local providers, both read-only, and every domain runs one file
-server of its own:
+It has two local providers that are read-only and one that is a tree of
+the runtime's file core:
 
 * **the release file system**, read-only: the files of the domain's release
   slice, listed by the boot image's index and mounted at `/`. Reading a
@@ -3142,19 +3154,21 @@ server of its own:
   the manifest the boot image holds, and returns only blocks that
   matched; the reader parses no block that `erx_verity` did not return
   ([design-storage.md](design-storage.md#invariants) E1);
-* **a RAM file system** per domain at `/tmp`, an `erx_fs` server,
-  `erx_ramfs`, that runs in the domain and is mounted as a grant like any
-  other ([design-tmp.md](design-tmp.md)): in the domain's memory and
+* **a RAM file system** per domain at `/tmp`, a memory tree of the
+  runtime's file core, which `prim_file`'s NIF calls for the runtime's own
+  Erlang and the session's file thread steps for a program's file call
+  ([design-tmp.md](design-tmp.md),
+  [design-file-requests.md](design-file-requests.md#trees)): in the
+  domain's memory and
   charged to its budget, with a cap of its own, the spec's `tmp` (an
   eighth of `memory` by default), beyond which a write fails with
   `{error, enospc}`, so filling it, by the session's programs or
   directly, stops at the cap with nothing of the refused request done. The
-  cap bounds what `/tmp` stores, not the runtime's memory: ERTS's own
-  overhead for what it stores comes on top, and an allocation failure
-  past the domain's budget is fatal for the domain, as any ERTS
-  allocation failure is ([design-tmp.md](design-tmp.md#data-model)). A
-  session's programs reach its `/tmp` through fids on the session's grant
-  of it, as they reach any grant, and
+  cap bounds what `/tmp` stores; what the tree holds beyond that is the
+  core's own pages, counted, and a page the domain's budget cannot give
+  refuses the request ([design-tmp.md](design-tmp.md#data-model)). A
+  session's programs reach its `/tmp` through their narrowed tables, whose
+  entry names the tree of the session's core, and
   their shared mappings of its files are the session's, as of any file:
   the session keeps one memory object per file its programs map shared,
   fills it with ordinary reads and writes it back with ordinary writes

@@ -6,12 +6,17 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 ## Major initiatives
 
 * [High] programs, file requests ([design-file-requests.md](design-file-requests.md#order-of-work)): on the
-  Raspberry Pi 4 a program's small file calls on `/tmp` take 80 to 245 times Linux's on the same board and its
-  64 KiB calls 10 to 18 times ([the measurements](design-file-requests.md#the-measurements), with their hosts and
-  builds). Not built: package 1 of the design's order of work, which waits for no decision (a request by
-  names in the file protocol, measured first as a throwaway `getattr`, and `st_blksize` with stdio's buffer in
-  `liberx` and musl); and packages 2 to 5 (the file record, the file core with `/tmp`'s tree, the resolver in C, the
-  file gate on Fiasco), which wait for the design's three open decisions.
+  Raspberry Pi 4 a program's small file calls on `/tmp` take 82 to 218 times Linux's on the same board and its
+  64 KiB calls 10 to 19 times, and under HVF a call on `/data` costs 2.5 to 16 times the same call on `/tmp`
+  ([the measurements](design-file-requests.md#the-measurements), with their hosts and builds). Not built, in
+  the design's order of work: package 0, the `/data` rows on the board and Linux on F2FS on the same card;
+  package 1, which waits for no decision (a request by names in the file protocol, and `st_blksize` with
+  stdio's buffer); packages 3 to 5, on decisions taken (the file record, the file gate on Fiasco and the
+  reply cell; the file core with `/tmp`'s tree; the resolver in C), with the mechanism sections of
+  [design-tmp.md](design-tmp.md), [design-programs.md](design-programs.md) and
+  [design-files.md](design-files.md) rewritten onto the core as each lands; and packages 2 and 6 to 9 (file
+  data kept in F2FS's block cache; record lanes and a file core at the storage domain; its pages, names and
+  attributes; buffered writes in F2FS), which wait for the design's open decisions.
 * [High] programs, an executable file as a program's image
   ([design-programs.md](design-programs.md#what-a-program-can-start), "File objects"; plan 1b-D,
   "`erx_exec` with `rx` grants"): not built past the resolve. `erx_program:start/1` takes only a program of

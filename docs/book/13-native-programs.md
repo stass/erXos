@@ -18,8 +18,9 @@
 > catchable signals, job control that
 > pauses a program, terminal input and sockets for programs, toybox,
 > the second tier (`fork`, `exec`, shared libraries), the
-> POSIX-lite personality as a whole, and file calls answered by a file
-> core in the session, three of whose parts wait for a decision.
+> POSIX-lite personality as a whole, and file calls answered from
+> memory by a file core: in the session for `/tmp`, and, as open
+> decisions, at a file's server for a tree another domain stores.
 
 **Background needed.** [Chapter 1](01-operating-systems.md) for
 exit status and signals (section 1.3.6), file descriptors (section
@@ -236,13 +237,18 @@ a file request is a fixed record, not a term, and for a file the
 session itself holds it does not reach the handler. A file core, C
 inside the session's runtime, holds each program's opens and `/tmp`'s
 tree and answers a record in one step that never waits, reached by
-one kernel IPC call from the calling thread or by the channel. A
-record the core cannot answer, for a file of another domain's server,
-a file mapped shared or a record lock, comes to the handler, which
-serves it as this section describes. The three rules above stand, and
-the core resolves a path over the program's own table and nothing
-else. Three parts of the design are open decisions: `/tmp`'s tree in
-C, one path resolver in C, and a message through a gate on Fiasco
+one kernel IPC call from the calling thread through its image's file
+gate. A record the core cannot answer at once waits. One that is
+Erlang's, for a terminal, a file of a live tree such as `/proc`, a
+file mapped shared or a record lock, comes to the handler, which
+serves it as this section describes, and its reply arrives in a cell
+of the data area. The three rules above stand, and the core resolves
+a path over the program's own table and nothing else. For a file
+another domain stores, the design passes the record from the
+session's core to a core at the file's server, which answers from the
+names, attributes and pages it holds in front of its Erlang file
+system, so a program still reaches no server but its session. That
+part is among the design's open decisions
 ([design-file-requests.md](../design-file-requests.md)).
 
 ### 13.2.3 The command server

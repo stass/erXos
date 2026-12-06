@@ -123,7 +123,7 @@ gives the question the document settles.
 | [design-pipes.md](../design-pipes.md) | Pipes in user space |
 | [design-files.md](../design-files.md) | Namespaces, the file protocol (9P2000.L), file servers and shared mappings |
 | [design-tmp.md](../design-tmp.md) | The RAM file system at `/tmp` |
-| [design-file-requests.md](../design-file-requests.md) | A program's file call as one record that a file core in its session answers: costs, targets and open decisions |
+| [design-file-requests.md](../design-file-requests.md) | A file call answered from memory at every file server: the file record, the file core, record lanes between cores, costs, targets and open decisions |
 | [design-storage.md](../design-storage.md) | Partitions, the boot image, system partitions, EROFS, FAT and updates through two slots |
 | [design-f2fs.md](../design-f2fs.md) | erXos's F2FS, the main read-write file system, in Erlang |
 | [design-drives.md](../design-drives.md) | Drives: every medium but the boot card, served whole; its table, its formats and its volumes at `/media` |

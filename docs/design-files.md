@@ -44,15 +44,21 @@ section linked:
   names](#operands-by-names)); one codec, `erx_9p`, carries its bytes
   at the edges ([The codec](#the-codec)).
 * **A program's file server is its session.** A program holds no grant,
-  no fid and no namespace; its handler keeps its table, narrowed from its
+  no fid and no namespace; its session keeps its table, narrowed from its
   starter's, so a program cannot be a confused deputy and a server never
   sees a program (F9, [Narrowing for a
-  program](#narrowing-for-a-program)).
+  program](#narrowing-for-a-program)). Its file call is one fixed record
+  through its image's file gate, which the session's file core answers
+  from memory or asks of the program's handler
+  ([design-file-requests.md](design-file-requests.md)).
 * **Resolution is physical, as FreeBSD's `namei`**, done by the client
   over its own record of where it stands, so a server receives only plain
   names and never follows a link ([Resolving a path](#resolving-a-path)).
 * **One resolver, one grammar, one codec, one server behaviour**:
-  `erx_path` resolves every path in every runtime and handler; every
+  one C17 function resolves every path, in the session's file core for a
+  program's file call and through `prim_file`'s NIF for every runtime's
+  Erlang, with `erx_path`, the same contract in Erlang, as its oracle
+  ([Resolving a path](#resolving-a-path)); every
   request goes to a fresh alias, so no reply can be forged or reused; and
   every file server is an `erx_fs` callback module, so every grant is a
   process that can be inspected, traced and supervised
@@ -284,7 +290,7 @@ of each slot's system partition
 | **F6.** No grant carries write and execute together, and a session's handler gives a program code from a file only through an `rx` entry of the program's, the file-level twin of K8 (on Fiasco: [FD8](design-fiasco.md#downsides-against-erxoss-kernel)). It protects a program from running a file that it or another program could rewrite, not a program from its session, which is the trusted supplier of its programs' code ([design-system.md](design-system.md#creating-a-domain), "Code objects for a session") | a grant's rights are one of `ro`, `rw` and `rx`, a type with no value for both; an `rx` grant writes nothing (F5); an entry's rights only lower the grant's beneath it, so the handler's image check, before the session's command server fills a code object, needs `rx` on the entry the path resolved through, which an entry has only over an `rx` grant beneath it: a facet's grant, whose rights a resolution lowers the entry to, a grant pid's, whose rights its mount lowers the entry to, or for an EROFS entry the grant its fid came through ([Building, binding and mounting](#building-binding-and-mounting), "Rights beneath an entry"; [design-programs.md](design-programs.md#file-objects)); a handler gives a program rights within its starter's; an EROFS mount's rights are `ro` or `rx`, and `rx` only through an `rx` grant, and no argument of the mount names a layout | a rights representation with separate write and execute bits; a resolution that keeps the rights a facet's mount asked, which runs a file through an `rx` entry on an `rw` grant; a grant pid's mount whose rights come from its options alone; a code object filled from a fid on an `ro` or `rw` grant; an EROFS mount whose rights come from its options or its source rather than its fid's grant | the grammar's rights type; a test that running a file through an `ro` and through an `rw` mount fails with `EACCES` and that an `rx` grant refuses every writing operation; a test that a session's `erx_ns:mount({facet, data}, "/x", [rx])` succeeds and that running a file the session wrote there fails with `EACCES`; a test that an `rx` mount of a file of `/apps`, reached through the `rw` `apps` grant, is refused with `eacces`, while `/app` mounts `rx` through the `rx` `packages` grant; a test that an `rx` mount of an `rw` grant pid makes an `ro` entry; seeded: a resolution that keeps the rights a facet's mount asked, which the `/x` test catches, a grant pid's mount that keeps the rights its options ask, which the grant pid test catches, and a mount that takes its rights from its options alone, which the `/apps` test catches |
 | **F7.** A file's bytes, as one session's programs see them, live in one place per session (on Fiasco: [FD9](design-fiasco.md#downsides-against-erxoss-kernel)) | while any program of a session maps a file shared, the session's one object for the file holds them: every mapping of the file in the session maps that object, and the handlers send every read, write and size change of the file by the session's programs to the file's mapper, which serves them from the object; the session's file table holds at most one mapper per file, keyed by the server's domain, the tree and the qid path | a second object for one file in one session; a handler that relays such a read or write to the server past the mapper; a mapping installed past the filled extent; a write's bytes put in the object before the server acknowledged them | an exhaustive model of one mapper, its object and its server under interleaved stores, reads, writes the server takes whole, in part or not at all, extending writes, truncations, failed fills and write-backs up to depth 8, against a flat file; two programs of one session, one storing through a mapping and one reading through a descriptor |
 | **F8.** Every store through a shared mapping reaches the file's server as an ordinary write, at a point POSIX names (on Fiasco: [FD9](design-fiasco.md#downsides-against-erxoss-kernel)) | the mapper writes back, with the protocol's `write`, every page the kernel reports as stored to since the last write-back (`erx_mem_dirty`), at `msync`, at every close of a mapping's open (a program's last `munmap` of the file, its `exec` and its end) and at the `close` that leaves the session's programs no open of the file, and deletes the object only after its last write-back; a write-back that fails is returned to the call that caused it, or logged at a program's end ([Shared mappings](#shared-mappings)) | an object deleted before its last write-back; a stored page the report leaves out; a program's end that the mapper does not see; a failed write-back reported nowhere | a test per write-back point, reading the file through another domain after it; a store made while a write-back runs, which the next write-back carries; a server that fails a write-back, whose `msync`, `munmap` and `close` return `EIO` and whose program's end leaves a log line |
-| **F9.** A program reaches a file only through its handler | a program's sub-space holds its channel, its data area and the memory its session mapped, and nothing else: no grant pid, no fid, no lane to any server; its handler acts only on the program's own table and the files it opened ([design-programs.md](design-programs.md#invariants)) | a capability to a lane or a grant installed in a sub-space; a handler that resolves a program's path over any table but the program's | a sub-space test that enumerates a program's capabilities and finds only its channel and mapped memory; a hostile program that names another program's open numbers, every request failing with `EBADF` |
+| **F9.** A program reaches a file only through its session | a program's sub-space holds its channel, its data area, its image's file gate, on which it can only call, and the memory its session mapped, and nothing else: no grant pid, no fid, no lane to any server; the gate's label, which the session set, names the image, so the session's file core and the program's handler act only on the program's own table and the files it opened ([design-programs.md](design-programs.md#invariants), [design-file-requests.md](design-file-requests.md#security)) | a capability to a lane or a grant installed in a sub-space; a gate passed with more than `CALL`; an image taken from a field of a record; a path resolved over any table but the program's | a sub-space test that enumerates a program's capabilities and finds only its channel, its file gate and mapped memory; a hostile program that names another program's open numbers, every request failing with `EBADF` |
 | **F10.** A fid ends exactly once, and, if nothing ended it before, when the grant handles its owner's `DOWN` | the grant's fid table is the one record of a fid and the grant alone ends one, at its `clunk`, its `remove`, its owner's end or the grant's end; the grant monitors every owner, signals between two processes keep their order, so an owner's `DOWN` follows every request it sent, and monitoring a process that has already ended delivers its `DOWN` at once, as OTP's monitors do ([Fid owners](#fid-owners)) | a fid made without its owner monitored; a client that keeps its own record of fids to clean up | the exhaustive model of a grant's fid table with owners' ends among its events; the ended-owner and killed-opener tests ([design-tmp.md](design-tmp.md#verification)) |
 | **F11.** Every name of a resolution's place is a directory the resolution reached | a name joins the place only when a walk's reply gives it a directory's qid, or when it is an entry's mount point or lies above one, a directory of the namespace itself; `..` removes the place's last name, nothing at `/`, and `.` leaves the place as it is, so neither acts on a name not yet walked; the parent of a place is therefore the directory the walk came down through, which makes `..` physical, and at an entry's top it is the parent of the entry's mount point ([Resolving a path](#resolving-a-path)) | a resolver that adds a run's names to the place before their walk answers; a `..` that removes a name of the run; a walk that carries `.` or `..` | the resolver's fuzz target, differential against a reference model of FreeBSD's lookup; its property that no walk names `.` or `..` |
 
@@ -1071,10 +1077,15 @@ at an edge as long as Linux makes it. A lock ends when its owner unlocks
 it, when the fid that took it is clunked, or when its grant ends. A
 program's locks on a file, keyed by its `ProcId`, also end at every close
 by the program of a descriptor of that file, whichever description the
-descriptor named, as POSIX says: `liberx` tells the handler of each close,
+descriptor named, as POSIX says: `liberx` sends each close,
 a `dup`'s included ([Native clients](#native-clients-liberxs-file-client)),
+every close of a process that has asked for a lock reaches its handler
+([design-file-requests.md](design-file-requests.md#record-locks)),
 and the handler sends an unlock of the whole file for that `ProcId` when
-the program holds a lock on the file. They end too when the program ends,
+the program holds a lock on the file. A tree a session's own file core
+holds carries the rule on a table's end for its programs' opens, which
+pass no grant: every open made under a lock table that has ended answers
+`EIO`. They end too when the program ends,
 whether or not a sibling still holds the description they were taken
 through: the handler then sends, on each file the program locked, the
 same unlock.
@@ -1331,8 +1342,22 @@ server, every walk carries only plain names (F2), and an entry's top, a
 bind's root, a narrowed program's mount and `/` need no rule of their
 own.
 
-**The resolver.** `erx_path` is a pure Erlang module, preloaded with
-`prim_file`, that resolves one path against one table and one working
+**One implementation.** In an image resolution has one implementation:
+a C17 pure function of the runtime's file core, with the contract this
+section states, that takes a table, a working directory, a path and
+where it stands and returns the next action
+([design-file-requests.md](design-file-requests.md#one-resolver)). A
+program's file call is resolved in the session's file core, in the step
+that answers it, and the runtime's Erlang calls the same function
+through `prim_file`'s NIF and performs each action it returns. A
+namespace table is a value the core holds, replaced whole at a mount, a
+bind or an unmount, and a program's narrowed table is another, set by
+its handler. `erx_path`, described next, states the contract in Erlang:
+it is the oracle the C function is tested against, over the path corpus
+and by the resolver's fuzz target, and ships in no image.
+
+**The resolver.** `erx_path` is a pure Erlang module
+that resolves one path against one table and one working
 directory, both handed to it as terms. It reaches a tree only through two
 callbacks its caller gives it, one that walks names on an entry and one
 that reads the link a walk reaches; it keeps the place, the names still
@@ -2139,6 +2164,9 @@ the starter's:
 
 A program's table is a value: each of the program's paths resolves over
 it as `prim_file` resolves a domain's over the domain's table, in the
+step of the session's file core that takes the call
+([design-file-requests.md](design-file-requests.md#one-resolver)) and,
+for a record the core asks of Erlang, in the
 process that acts on the path, an open-file description's or a path
 call's ([design-programs.md](design-programs.md#the-handler)), walking
 from the grant's root through the entry's `root` with the names the
@@ -3736,8 +3764,15 @@ the session, and its paths resolve by the same resolver: a program's
 ### Native clients: `liberx`'s file client
 
 A native program's musl calls `liberx` for every file function, and
-`liberx` turns each into a request on the program's channel to its handler
-([design-programs.md](design-programs.md#the-channel)). `liberx` keeps the
+`liberx` turns each into a request to its session: one fixed record, sent
+by a kernel IPC call through the image's file gate to the session's file
+thread, whose file core answers it from memory when the file is of a tree
+the session's core holds, as `/tmp` is, and otherwise asks it of the
+program's handler
+([design-file-requests.md](design-file-requests.md#the-construction)).
+What this section says the handler does for a request is what it does
+for a record asked of it, and what it says of the request's meaning, its
+bounds and its POSIX behaviour holds whoever answers. `liberx` keeps the
 program's table of at most 1,024 descriptors, in which a file is one kind
 of object beside pipe ends and sockets, and descriptors 0, 1 and 2 are the
 standard streams

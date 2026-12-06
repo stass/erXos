@@ -17,8 +17,10 @@
 > export serving the session's local files; shared mappings of files;
 > a `sysctl(3)` reader for programs; an app's own tree at
 > `/svc/NAME`; a request that names its file by names and makes no fid;
-> and a program's file request as a record that a file core in its
-> session answers, three of whose parts wait for a decision.
+> and a program's file request as a record that a file core answers
+> from memory: in its session for `/tmp`, with `/tmp`'s tree and the
+> path resolver in C, and, as open decisions, at a file's server for
+> a tree another domain stores.
 
 **Background needed.** [Chapter 1](01-operating-systems.md) for
 files, paths, descriptors and mounting (section 1.6);
@@ -466,10 +468,15 @@ resolver over the program's table
 ([chapter 13](13-native-programs.md#1322-the-handler)). The bytes of
 a read or a write move through the program's **data area**, memory the
 session made and mapped into the program, rather than in messages on
-the channel. What such a request costs, and a design in which the
-session answers it from a core in C for the files it holds itself, are
-in [design-file-requests.md](../design-file-requests.md), with the
-decisions that design leaves open.
+the channel. What such a request costs is in
+[design-file-requests.md](../design-file-requests.md), with the
+design that replaces this path: the request is a fixed record sent by
+one kernel call, and a core in C answers it from memory, in the
+session for the files the session holds and, in that design's open
+decisions, at the server of a stored file, in front of the Erlang
+file system that owns the medium. The resolver of this chapter is one
+C function in that design, which Erlang calls too, with the Erlang
+module as its test oracle.
 
 ## 14.3 Narrowing for a program, and shared mappings
 
@@ -606,9 +613,11 @@ The shape pays for its simplicity in time: every request is messages
 between Erlang processes, and by the measurements
 [design-file-requests.md](../design-file-requests.md) records, a
 program's read from `/tmp` costs well above the same request answered
-in C inside the session. That document weighs moving the tree into a
-core in C that programs and Erlang both call, and leaves it as an open
-decision; until it is taken, `/tmp` is as this section describes.
+in C inside the session. In the design the tree is therefore held by
+a core in C inside the runtime, which programs and Erlang both call,
+with the same nodes, pages, cap and answers, and with the Erlang step
+of this section kept as the oracle the core is tested against
+([design-tmp.md](../design-tmp.md#where-tmp-runs)).
 
 ## 14.5 State is a file to read, control is a file to write
 

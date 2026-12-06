@@ -14,21 +14,42 @@ says how it works inside.
 
 Decisions every reader needs:
 
-* **`/tmp` is a file server like any other.** `erx_ramfs` is a module of
-  the `erx_fs` behaviour ([design-files.md](design-files.md#serving-the-erx_fs-behaviour))
-  that runs in the domain itself; it, `erx_ramfs_core` and `erx_ramfs_sup`
-  belong to the `erx_files` application with `erx_fs`. The runtime mounts its grant at `/tmp`
-  as it mounts any grant, and `prim_file` reaches it through
-  `erx_file_remote`, the client every file server has. There is no
-  local provider for it and no namespace kind of its own.
-* **The grant owns the tree.** The tree is one value, held by `/tmp`'s
-  one grant, the domain's own, as an own tree of `erx_fs`
-  ([design-files.md](design-files.md#serving-the-erx_fs-behaviour)):
-  every callback `erx_fs` makes is one step of a pure function,
-  `erx_ramfs_core:step/4`, on that value, run in the grant's process.
-  Nothing else reads or writes the tree, so every request is atomic with
-  respect to every other without a lock, and a request costs the
-  client's message and its reply and nothing more.
+* **`/tmp` is a memory tree of the runtime's file core.** The tree's
+  nodes, names and pages are held by the domain's file core, C17, under
+  the core's one lock
+  ([design-file-requests.md](design-file-requests.md#trees)). A
+  program's file call reaches it as a file record that the session's
+  file thread steps; the runtime's own Erlang reaches it as a local
+  provider of its domain, `prim_file` resolving the path and calling the
+  core through its NIF, as it reaches the release slice; a grant on the
+  tree is an `erx_fs` grant whose callback module, `erx_ramfs`, calls
+  the same core
+  ([design-files.md](design-files.md#serving-the-erx_fs-behaviour)).
+  Every step is atomic with respect to every other, by the lock
+  ([Where `/tmp` runs](#where-tmp-runs)).
+* **The tree's contract is one pure step, and Erlang states it.** What
+  each request does to the tree is `erx_ramfs_core:step/4`, a pure
+  function on the tree as one value, which this document describes with
+  the grant that runs it: the form in which the tree is tested, and the
+  oracle of the core. The core's C gives the same reply and the same
+  tree for every sequence of requests
+  ([design-file-requests.md](design-file-requests.md#tests)), and
+  `erx_ramfs_core` ships in no image.
+* **Where the two forms differ, the core's is the system's.** What the
+  sections below say of the grant's process holds for the oracle's
+  form: the path of a request ([Overview](#overview)), T1 and T6, the
+  heap bound ([Starting and mounting](#starting-and-mounting)),
+  [Concurrency](#concurrency) and the grant's restart
+  ([Failure handling](#failure-handling)). In an image the core has one
+  lock in place of the one process; its pages and its reserve in place
+  of the heap bound, so what the tree holds beyond its charges is
+  counted pages and not ERTS's; and a memory error of the core ends the
+  runtime, where a crash of the grant restarts `/tmp` empty
+  ([design-file-requests.md](design-file-requests.md#the-file-core),
+  [Concurrency and failure](design-file-requests.md#concurrency-and-failure)).
+  The invariants T2 to T5, the data model, the operations, the client's
+  answers and the differences from stock OTP are the tree's in both
+  forms.
 * **A walked fid keeps its node, as FreeBSD's tmpfs does.** A node lives
   while a name names it, an open holds it or a grant's fid names it. The
   walk takes the grant's hold in the step that finds the node, so no
@@ -53,16 +74,20 @@ Decisions every reader needs:
 
 ## Where `/tmp` runs
 
-Three shapes were weighed. The decision is recorded here because it
-removes a namespace kind and a path of the session's export.
+Three shapes were weighed, and (a) is chosen, as the runtime's file
+core. The decision is recorded here because it fixes what a program's
+file call and the runtime's own Erlang pass on their way to the tree.
 
-* **(a) C in `prim_file`'s NIF**, beside the release file system: nodes,
-  sorted directory arrays and page tables in `erx_prim_file.c` under one
-  mutex, served on the dirty I/O schedulers.
+* **(a) C in the runtime**, the shape chosen: nodes, sorted directory
+  arrays and page tables in the runtime's file core under one lock
+  ([design-file-requests.md](design-file-requests.md#the-file-core)),
+  which the session's file thread steps for a program's file record and
+  `prim_file`'s NIF calls for the runtime's own Erlang, beside the
+  release file system.
 * **(b) Erlang in the calling process**, as the EROFS reader serves its
   mounts: the NIF answers `{ram, Names}`, `prim_file` sends the operation
   to one tree process of the domain and returns what the NIF would have.
-* **(c) An `erx_fs` server**, the shape chosen: the core of (b) behind
+* **(c) An `erx_fs` server**: the core of (b) behind
   `erx_fs`'s callbacks, held in the grant's own process, reached through
   a grant like `/data` or `/proc`. It runs in the domain itself, not in
   a service elsewhere: the
@@ -74,59 +99,48 @@ removes a namespace kind and a path of the session's export.
   payload into and out of two lanes, and would have to drop a client's
   files when its connection ends.
 
-| | (a) C in the NIF | (b) Erlang, own dispatch | (c) `erx_fs` server in the domain |
+| | (a) C in the runtime | (b) Erlang, own dispatch | (c) `erx_fs` server in the domain |
 | --- | --- | --- | --- |
-| Cost of one operation | one move to a dirty I/O scheduler and back, one mutex | one message round trip to the tree process; a path operation resolves its path in `erx_path` first | one message round trip to the grant process, which steps the tree it holds; a path operation resolves its path in `erx_path` first, an operation on an open file does not |
+| Cost of one operation | one step under the core's lock: from a program one kernel IPC call to the session's file thread, from Erlang one NIF call | one message round trip to the tree process; a path operation resolves its path in `erx_path` first | one message round trip to the grant process, which steps the tree it holds; a path operation resolves its path in `erx_path` first, an operation on an open file does not |
 | Copies of data | one, in the caller | one, in the tree process (writes) or the caller (reads); binaries pass between processes by reference | the same as (b); payloads are cut into requests of at most 64 KiB, so a 32 MiB file, the default cap, is 512 reads |
 | Atomicity: rename, open after unlink, the cap under concurrent writers | from the mutex, for every call | from the one process, for every call | from the one process, for every request; a write over 64 KiB is several requests ([design-files.md](design-files.md#open-files-and-offsets)) |
 | POSIX's calls | each implemented directly | each implemented directly | through 9P2000.L, which needs rules of erXos's servers and client: create-or-open in `lcreate`, truncation by an open fid's access, an append's offset in `write`'s reply; every server shares them |
 | A bug | can corrupt the runtime's memory; in the system domain that resets the machine | crashes the tree process; `/tmp` restarts empty | the same as (b); open files then answer `eio`, as for any server that dies |
-| Memory beyond the cap | the allocator's overhead per page and node; `enif_alloc` returning NULL answers `enospc` | ERTS's overhead per object and garbage awaiting collection, not bounded by a figure; an allocation failure ends the domain, as any ERTS allocation's does | the same as (b) |
-| New concepts in the system | a third local provider in C, `ERX_NS_RAM`, a tree in the session's export for `/tmp` | `ERX_NS_RAM`, a `{ram, ...}` answer and its dispatch in `prim_file`, a module that mirrors the NIF's interface, a tree in the export | one `erx_fs` module; `ERX_NS_RAM` and the export's `/tmp` tree are deleted |
+| Memory beyond the cap | the core's own pages, counted: a node and an entry are cut from pages and a file's chunk is one page; a page the domain cannot give answers `enospc` | ERTS's overhead per object and garbage awaiting collection, not bounded by a figure; an allocation failure ends the domain, as any ERTS allocation's does | the same as (b) |
+| New concepts in the system | the file core, which answers every file of a memory or a stored tree ([design-file-requests.md](design-file-requests.md#what-is-added-and-what-is-removed)), and a local provider kind for a tree of the core | `ERX_NS_RAM`, a `{ram, ...}` answer and its dispatch in `prim_file`, a module that mirrors the NIF's interface, a tree in the export | one `erx_fs` module; `ERX_NS_RAM` and the export's `/tmp` tree are deleted |
 | What it needs first | nothing | `prim_file`'s dispatch of non-local answers | `erx_fs` and `erx_file_remote`, with fid owners, which every file server needs |
 
-(c) wins on the model a maintainer must hold. Every file system is a
-server reached through one client, so `/tmp` adds a module, not a path:
-the namespace keeps two local providers, both read-only, and anything
-writable is a server; a session's programs reach `/tmp` through fids on
-the session's grant, as they reach `/data`, instead of through a second
-tree in the session's export; the identity, version, open-file and
-mapping rules of [design-files.md](design-files.md) apply to it unchanged;
-and it is Erlang, as system code is. (b) has the same core and the same
-one hop, but keeps a provider kind and a dispatch that exist only for
-`/tmp`. (a) is likely the fastest and refuses an allocation failure gracefully, but
-that refusal protects little, since the rest of the runtime meets the
-same exhausted budget a moment later, while a bug in it is a memory error
-in every domain's runtime.
+(a) is chosen, on what a call costs. (c) has the smallest model of the
+three when the tree is looked at alone: every file system is a server
+reached through one client, so `/tmp` adds a module and no path. Its
+price is hops. Measured with `tools/erx bench posix` under HVF (one
+CPU, Apple M3 Max, QEMU 11.1.3, Homebrew clang 23.1.3, landing profile,
+master `dfac094ba`; the record is `bench/2026-12-05-copy-blocks-why/`
+of the history repository), a program's 4 KiB `pread` of a `/tmp` file
+through (c) spends 4.1 us of its stamped 12.1 us between its handler
+and the grant and back, and the rest on the program's way to its
+handler and back. The same requests answered in C inside the session
+cost 3.8 to 5.4 us where they cost 6.7 to 42.5 us through Erlang
+(`bench-investigations/2026-12-05-c-answer/`), and on a Raspberry Pi 4
+a file call through Erlang takes 80 to 218 times Linux's
+([design-file-requests.md](design-file-requests.md#the-measurements),
+with its hosts and builds).
 
-Two costs fall on (c). POSIX's calls, which (a) and (b) implement
-directly, reach the tree through 9P2000.L, which carries some of them
-only by rules of erXos's own (the POSIX row) and leaves a write over
-64 KiB not atomic against another writer; and its memory beyond the
-cap, like (b)'s, is ERTS's and has no figure, where (a)'s is the
-allocator's. The first is paid once for every server, `/data`
-included, which must follow the same rules whatever `/tmp` does, and the
-second is shared with (b). They narrow (a)'s distance from (c) without
-changing the choice.
-
-The price of (c) is hops, and the tree lives in the grant to keep them
-to one: `/tmp`'s tree has one grant, so the grant already orders every
-request the tree takes, and a tree process in front of the core would
-only add its round trip. Measured with `tools/erx bench posix` under HVF
-(one CPU, Apple M3 Max, QEMU 11.1.3, Homebrew clang 23.1.3, landing
-profile, master `dfac094ba`; the record is
-`bench/2026-12-05-copy-blocks-why/` of the history repository), a
-program's 4 KiB `pread` of a `/tmp` file spends 4.1 us of its stamped
-12.1 us between its handler and the grant and back, 1.3 us of that in
-the grant's decode and the tree's step, and the rest of the call on the
-program's way to its handler and back. The same requests answered in C
-inside the session, as (a) would answer them, cost 3.8 to 5.4 us where
-they cost 6.7 to 42.5 us through Erlang
-(`bench-investigations/2026-12-05-c-answer/`).
-[design-file-requests.md](design-file-requests.md#open-decisions) weighs
-(a) again on those numbers, as a core in the runtime that programs and
-Erlang both call, and asks whether the tree moves there. Until that
-decision is taken, (c) stands as written here.
+The model does not grow with (a) as the table's rows weigh it, because
+the C is not `/tmp`'s own. The file core answers every file of a
+memory or a stored tree, for programs and for Erlang, so `/tmp` is the
+core's tree with nothing behind it, and adds a kind of tree and no
+path ([design-file-requests.md](design-file-requests.md#trees)). What
+(c) gives is kept: the identity, version, open-file and mapping rules
+of [design-files.md](design-files.md) apply to the tree unchanged, a
+grant on it is served through `erx_fs`, and the Erlang step stays, as
+the core's oracle. What (a) costs is its bug row: a memory error of
+the core is the runtime's, which in a session ends the session with
+its programs and in the system domain resets the machine. The core is
+held to the rules of a C parser of untrusted input for it, and
+[design-file-requests.md](design-file-requests.md#security) states
+that price. Its memory beyond the cap is its own pages, counted, where
+(b)'s and (c)'s is ERTS's and has no figure.
 
 **Prior art.** Plan 9's `ramfs(4)` is a user-level process that serves a
 tree in its memory over 9P and mounts itself, by default on `/tmp`: shape
@@ -155,6 +169,13 @@ request through it never misses a node that a rename or an unlink took
 the name of in between ([Fids and nodes](#fids-and-nodes)).
 
 ## Overview
+
+In an image a request reaches the tree's step in the file core: a
+program's by its file record, the runtime's own Erlang's by `prim_file`'s
+NIF, with no process between
+([design-file-requests.md](design-file-requests.md#the-construction)).
+The picture and the steps below are the oracle's form, in which a grant
+holds the tree and every request is a message to it.
 
 ```text
   domain D (ERTS)
@@ -444,6 +465,19 @@ bytes.
 
 ## Starting and mounting
 
+In an image the runtime makes the tree in its file core at its start,
+with the cap that `erx_ns:tmp_limit/0` reads from the `tmp` field of
+the runtime's startup limits
+([design-runtime.md](design-runtime.md#starting-a-runtime)), and mounts
+it at `/tmp` with rights `rw` as a local provider of the domain.
+`erx_ramfs_sup`, a child of `kernel_safe_sup`, starts the tree's lock
+table, which raises the tree's lock generation as it starts
+([design-file-requests.md](design-file-requests.md#record-locks)), and
+the grants on the tree, if the domain's policy gives any. The tree has
+no heap bound: its memory is the core's pages, and the cap and the
+domain's budget are what a request meets. The rest of this section, to
+the mount's place in the start order, is the oracle's form.
+
 `erx_ramfs_sup`, a child of `kernel_safe_sup` added by an edit to
 `lib/kernel/src/kernel.erl`, starts in every domain that runs ERTS, the
 system domain included. It passes the cap, read by `erx_ns:tmp_limit/0` from the `tmp` field of the
@@ -512,13 +546,18 @@ turns its open files' next operations into `eio`.
 `kernel_safe_sup` starts after `code_server` and `file_server_2`, before
 any application of the release; a path under `/tmp` before the mount
 resolves to the release file system's `/`, where it is missing
-(`enoent`). A session reaches its programs' `/tmp` through fids on the
-session's own grant, walked by its handlers like those of any grant
-([design-files.md](design-files.md#narrowing-for-a-program)), and a
-program's shared mapping of a `/tmp` file is served by the session's
+(`enoent`). A session's programs reach `/tmp` as an entry of their
+narrowed tables that names the tree of the session's core, resolved in
+the step ([design-file-requests.md](design-file-requests.md#one-resolver)),
+and a program's shared mapping of a `/tmp` file is served by the session's
 mapper like any other ([design-files.md](design-files.md#shared-mappings)).
 
 ## Concurrency
+
+In an image the core's one lock orders the steps, as the grant's process
+orders them in the oracle's form this section describes; the unit is one
+request in both, and the work of each step is the same
+([design-file-requests.md](design-file-requests.md#concurrency-and-failure)).
 
 The grant is the only place the tree exists, and a step never waits
 for another process: it reads its arguments and the tree and returns.
@@ -549,6 +588,13 @@ each delays the steps behind it. `check/1`, which grows with the tree,
 runs only in tests.
 
 ## Failure handling
+
+The rows on the cap, a walk of `..`, a node that lost its names and the
+version counter are the tree's in both forms. In an image the others
+are the core's: a caller that ends drops its shares at its image's exit
+record, a memory error of the core ends the runtime, and the end of the
+tree's lock table ends every open made under it
+([design-file-requests.md](design-file-requests.md#concurrency-and-failure)).
 
 | Failure | Detection | What remains | Cleanup | What the user sees |
 | --- | --- | --- | --- | --- |
