@@ -17,7 +17,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  *
- * Modified by erXos: display_string/2 has no standard-input branch, and its write loop adds only what a write wrote; process_flag(sensitive, _) keeps the erx_untraced trace flag; monitor/2,3 answers a monitor of another domain's registered name itself; link/1,2 and monitor/2,3 answer a link or monitor of a pid of another run of a connected domain's node themselves (edit 66); list_to_pid, list_to_port and list_to_ref read a node's creation and refuse a number past its width. List_to_ref takes four words for this node, and unalias/1 ends the alias in the alias registry (edit 17 of docs/design-runtime.md). No group leader of another domain is set: group_leader/2 refuses a leader or a member of another domain, and erts_set_group_leader such a leader (edit 83). hibernate/3 drops prim_eval's held frames with the stack that owned them (edit 78).
+ * Modified by erXos: display_string/2 has no standard-input branch, and its write loop adds only what a write wrote; process_flag(sensitive, _) keeps the erx_untraced trace flag; monitor/2,3 answers a monitor of another domain's registered name itself; link/1,2 and monitor/2,3 answer a link or monitor of a pid of another run of a connected domain's node themselves (edit 66); list_to_pid, list_to_port and list_to_ref read a node's creation and refuse a number past its width. List_to_ref takes four words for this node, and unalias/1 ends the alias in the alias registry (edit 17 of docs/design-runtime.md). No group leader of another domain is set: group_leader/2 refuses a leader or a member of another domain, and erts_set_group_leader such a leader (edit 83). hibernate/3 drops prim_eval's held frames with the stack that owned them (edit 78). erlang:send/3 takes notify with nosuspend toward another node: a sender refused as busy is told {erx_lane_ready, Node} once (edit 67).
  *
  * %CopyrightEnd%
  */
@@ -2471,7 +2471,7 @@ ebif_bang_2(BIF_ALIST_2)
 static Sint remote_send(Process *p, DistEntry *dep,
 			Eterm to, Eterm node, Eterm full_to, Eterm msg,
                         Eterm return_term, Eterm *ctxpp,
-                        int connect, int suspend, int prio)
+                        int connect, int suspend, int notify, int prio)
 {
     Sint res;
     int code;
@@ -2490,6 +2490,8 @@ static Sint remote_send(Process *p, DistEntry *dep,
 	break;
     case ERTS_DSIG_PREP_WOULD_SUSPEND:
 	ASSERT(!suspend);
+	if (notify) /* erXos: edit 67 */
+	    erts_dist_notify_when_ready(p, dep, ctx.connection_id);
 	res = SEND_YIELD;
 	break;
     case ERTS_DSIG_PREP_CONNECTED:
@@ -2547,7 +2549,7 @@ static Sint remote_send(Process *p, DistEntry *dep,
 
 static Sint
 do_send(Process *p, Eterm to, Eterm msg, Eterm return_term, Eterm *refp,
-        Eterm *dist_ctx, int connect, int suspend, int prio)
+        Eterm *dist_ctx, int connect, int suspend, int notify, int prio)
 {
     Eterm portid;
     Port *pt;
@@ -2592,7 +2594,7 @@ do_send(Process *p, Eterm to, Eterm msg, Eterm return_term, Eterm *refp,
 	    return 0;
 	}
 	return remote_send(p, dep, to, dep->sysname, to, msg, return_term,
-                           dist_ctx, connect, suspend, prio);
+                           dist_ctx, connect, suspend, notify, prio);
     } else if (is_atom(to)) {
 	Eterm id = erts_whereis_name_to_id(p, to);
 
@@ -2750,7 +2752,7 @@ do_send(Process *p, Eterm to, Eterm msg, Eterm return_term, Eterm *refp,
         }
 
 	ret = remote_send(p, dep, tp[1], tp[2], to, msg, return_term,
-                          dist_ctx, connect, suspend, prio);
+                          dist_ctx, connect, suspend, notify, prio);
 
         if (deref_dep)
             erts_deref_dist_entry(dep);
@@ -2784,6 +2786,24 @@ send_altact_message: {
 
 }
 
+/*
+ * erXos: edit 67 of docs/design-runtime.md. Whether a send to `to` goes to another node:
+ * a remote pid or alias, or {Name, Node} with Node not this node's name. Only such a
+ * send can be refused as busy, so only it takes the option notify.
+ */
+static int
+send_to_other_node(Eterm to)
+{
+    Eterm *tp;
+
+    if (is_external_pid(to) || is_external_ref(to))
+	return 1;
+    if (!is_tuple_arity(to, 2))
+	return 0;
+    tp = tuple_val(to);
+    return is_atom(tp[2]) && tp[2] != erts_this_dist_entry->sysname;
+}
+
 BIF_RETTYPE send_3(BIF_ALIST_3)
 {
     BIF_RETTYPE retval;
@@ -2795,7 +2815,7 @@ BIF_RETTYPE send_3(BIF_ALIST_3)
 
     Eterm l = opts;
     Sint result;
-    int connect = 1, suspend = 1, prio = 0;
+    int connect = 1, suspend = 1, notify = 0, prio = 0;
     Eterm ctx;
 
     ERTS_MSACC_PUSH_STATE_M_X();
@@ -2805,6 +2825,8 @@ BIF_RETTYPE send_3(BIF_ALIST_3)
 	    connect = 0;
 	} else if (CAR(list_val(l)) == am_nosuspend) {
 	    suspend = 0;
+	} else if (CAR(list_val(l)) == am_notify) {
+	    notify = 1; /* erXos: edit 67 */
 	} else if (CAR(list_val(l)) == am_priority) {
 	    prio = !0;
 	} else {
@@ -2819,13 +2841,18 @@ BIF_RETTYPE send_3(BIF_ALIST_3)
 	ERTS_BIF_PREP_ERROR(retval, p, BADARG | EXF_HAS_EXT_INFO);
 	goto done;
     }
+    if (notify && (suspend || !send_to_other_node(to))) {
+	BIF_P->fvalue = am_badopt;
+	ERTS_BIF_PREP_ERROR(retval, p, BADARG | EXF_HAS_EXT_INFO);
+	goto done;
+    }
 
 #ifdef DEBUG
     ref = NIL;
 #endif
 
     ERTS_MSACC_SET_STATE_CACHED_M_X(ERTS_MSACC_STATE_SEND);
-    result = do_send(p, to, msg, am_ok, &ref, &ctx, connect, suspend, prio);
+    result = do_send(p, to, msg, am_ok, &ref, &ctx, connect, suspend, notify, prio);
     ERTS_MSACC_POP_STATE_M_X();
 
     if (result >= 0) {
@@ -2944,7 +2971,7 @@ Eterm erl_send(Process *p, Eterm to, Eterm msg)
     ref = NIL;
 #endif
 
-    result = do_send(p, to, msg, msg, &ref, &ctx, 1, 1, 0);
+    result = do_send(p, to, msg, msg, &ref, &ctx, 1, 1, 0, 0);
 
     ERTS_MSACC_POP_STATE_M_X();
 

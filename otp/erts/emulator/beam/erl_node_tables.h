@@ -17,7 +17,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  *
- * Modified by erXos: a distribution entry carries its connection's serial.
+ * Modified by erXos: a distribution entry carries its connection's serial, and the
+ * senders it refused with [nosuspend, notify] (edit 67).
  *
  * %CopyrightEnd%
  */
@@ -161,6 +162,9 @@ struct dist_entry_ {
     erts_atomic64_t out;
     ErtsDistOutputQueue out_queue;
     struct ErtsProcList_ *suspended;
+    struct ErtsProcList_ *notify_list; /* erXos: senders refused with [nosuspend, notify],
+                                          told when the queue stops being busy or the
+                                          connection ends (edit 67) */
 
     ErtsDistOutputQueue tmp_out_queue;
     ErtsDistOutputQueue finalized_out_queue;

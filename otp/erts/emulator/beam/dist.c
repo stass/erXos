@@ -27,7 +27,9 @@
  * pid of an ended domain of a connected peer's name (edit 66). A spawn toward the
  * system domain's node fails with noconnection and writes nothing. No group leader
  * crosses a domain (edit 83): a spawn request toward another domain names its sender as
- * the group leader, and a child spawned for another domain takes this node's init.
+ * the group leader, and a child spawned for another domain takes this node's init. A
+ * sender refused as busy with [nosuspend, notify] is told {erx_lane_ready, Node} where a
+ * suspended sender would resume (edit 67).
  *
  * %CopyrightEnd%
  */
@@ -293,22 +295,107 @@ Uint erts_dist_cache_size(void)
     return (Uint) erts_atomic_read_mb(&no_caches)*sizeof(ErtsAtomCache);
 }
 
-static ErtsProcList *
+/*
+ * erXos: edit 67 of docs/design-runtime.md. The processes an entry wakes when its queue
+ * stops being busy or its connection ends: the senders it suspended, which resume, and
+ * the senders it refused with [nosuspend, notify], which are told {erx_lane_ready, Node}.
+ */
+typedef struct {
+    ErtsProcList *suspended;
+    ErtsProcList *notify;
+} ErtsDeWaiters;
+
+/*
+ * The one place that takes an entry's waiters, under qlock; neither list while the
+ * entry's exit is scheduled, so the end's own call, which unsets the exit flag, takes
+ * both. The caller wakes them with wake_de_waiters() once it has dropped its locks.
+ */
+static ErtsDeWaiters
 get_suspended_on_de(DistEntry *dep, erts_aint32_t unset_qflgs)
 {
+    ErtsDeWaiters waiters = {NULL, NULL};
     erts_aint32_t qflgs;
     ERTS_LC_ASSERT(erts_lc_mtx_is_locked(&dep->qlock));
     qflgs = de_qflags_read_unset(dep, unset_qflgs);
     qflgs &= ~unset_qflgs;
     if (qflgs & ERTS_DE_QFLG_EXIT) {
 	/* No resume when exit has been scheduled */
-	return NULL;
+	return waiters;
     }
-    else {
-	ErtsProcList *suspended = dep->suspended;
-	dep->suspended = NULL;
-	erts_proclist_fetch(&suspended, NULL);
-	return suspended;
+    waiters.suspended = dep->suspended;
+    dep->suspended = NULL;
+    erts_proclist_fetch(&waiters.suspended, NULL);
+    waiters.notify = dep->notify_list;
+    dep->notify_list = NULL;
+    erts_proclist_fetch(&waiters.notify, NULL);
+    return waiters;
+}
+
+/* Queues {erx_lane_ready, Node} to rp, of which the caller holds rp_locks. */
+static void
+send_lane_ready(Process *rp, ErtsProcLocks rp_locks, Eterm node)
+{
+    ErtsProcLocks locks = rp_locks;
+    Eterm *hp;
+    ErlOffHeap *ohp;
+    ErtsMessage *mp = erts_alloc_message_heap(rp, &locks, 3, &hp, &ohp);
+
+    erts_queue_message(rp, locks, mp, TUPLE2(hp, am_erx_lane_ready, node), am_system);
+    if (locks & ~rp_locks)
+        erts_proc_unlock(rp, locks & ~rp_locks);
+}
+
+/*
+ * Resumes the suspended waiters and tells each enlisted one, if it still lives, that
+ * the lane to node is ready. No lock of the entry is held. Returns how many it woke.
+ */
+static int
+wake_de_waiters(ErtsDeWaiters waiters, Eterm node)
+{
+    int woken = erts_resume_processes(waiters.suspended);
+    ErtsProcList *plp = waiters.notify;
+
+    while (plp) {
+        ErtsProcList *next = plp->next;
+        Process *rp = erts_proc_lookup(plp->u.pid);
+
+        if (rp && erts_proclist_same(plp, rp)) {
+            send_lane_ready(rp, 0, node);
+            woken++;
+        }
+        erts_proclist_destroy(plp);
+        plp = next;
+    }
+    return woken;
+}
+
+/*
+ * The send of c_p that dep refused as busy asked with notify, and connection_id is the
+ * connection that refused it, recorded under the lock its busy check held. c_p is
+ * enlisted only while dep still has that connection and, read again under qlock as
+ * the suspend path reads it, is still busy: then the next get_suspended_on_de() takes
+ * it. Otherwise the queue has drained or that connection has ended already, and c_p is
+ * told at once. So each refusal is followed by exactly one {erx_lane_ready, Node}.
+ */
+void
+erts_dist_notify_when_ready(Process *c_p, DistEntry *dep, Uint32 connection_id)
+{
+    ErtsProcList *plp = erts_proclist_create(c_p);
+    int enlisted = 0;
+
+    ERTS_LC_ASSERT(ERTS_PROC_LOCK_MAIN == erts_proc_lc_my_proc_locks(c_p));
+    erts_de_rlock(dep);
+    erts_mtx_lock(&dep->qlock);
+    if (dep->connection_id == connection_id
+        && (de_qflags_read(dep) & ERTS_DE_QFLG_BUSY)) {
+        erts_proclist_store_last(&dep->notify_list, plp);
+        enlisted = 1;
+    }
+    erts_mtx_unlock(&dep->qlock);
+    erts_de_runlock(dep);
+    if (!enlisted) {
+        erts_proclist_destroy(plp);
+        send_lane_ready(c_p, ERTS_PROC_LOCK_MAIN, dep->sysname);
     }
 }
 
@@ -1056,7 +1143,7 @@ int erts_do_net_exits(DistEntry *dep, Eterm reason)
         ErtsMonLnkDist *mld;
         DistSeqNode *sequences;
         ErtsAtomCache *cache;
-        ErtsProcList *suspendees;
+        ErtsDeWaiters suspendees;
         ErtsDistOutputBuf *obuf;
 	Uint64 flags;
 
@@ -1146,7 +1233,7 @@ int erts_do_net_exits(DistEntry *dep, Eterm reason)
                                                ? am_connection_closed
                                                : reason));
 
-        erts_resume_processes(suspendees);
+        wake_de_waiters(suspendees, nodename);
 
         delete_cache(cache);
 
@@ -3471,6 +3558,8 @@ retry:
         ctx->ignore_busy = 0;
         if (no_suspend) {
             if (de_qflags_read(dep) & ERTS_DE_QFLG_BUSY) {
+                /* erXos: edit 67, the connection that refused, for a notify */
+                ctx->connection_id = dep->connection_id;
                 res = ERTS_DSIG_PREP_WOULD_SUSPEND;
                 goto fail;
             }
@@ -4366,10 +4455,10 @@ erts_dist_command(Port *prt, int initial_reds)
 	    && de_busy
             && qsize < erts_dist_buf_busy_limit) {
 	    int resumed;
-	    ErtsProcList *suspendees = get_suspended_on_de(dep, ERTS_DE_QFLG_BUSY);
+	    ErtsDeWaiters suspendees = get_suspended_on_de(dep, ERTS_DE_QFLG_BUSY);
 	    erts_mtx_unlock(&dep->qlock);
 
-	    resumed = erts_resume_processes(suspendees);
+	    resumed = wake_de_waiters(suspendees, dep->sysname);
 	    reds -= resumed*ERTS_PORT_REDS_DIST_CMD_RESUMED;
 	}
 	else
@@ -4846,13 +4935,9 @@ dist_ctrl_get_data_1(BIF_ALIST_1)
         erts_mtx_unlock(&dep->qlock);
     }
     else {
-        ErtsProcList *resume_procs = NULL;
-        resume_procs = get_suspended_on_de(dep, ERTS_DE_QFLG_BUSY);
+        ErtsDeWaiters resume_procs = get_suspended_on_de(dep, ERTS_DE_QFLG_BUSY);
         erts_mtx_unlock(&dep->qlock);
-        if (resume_procs) {
-            int resumed = erts_resume_processes(resume_procs);
-            reds -= resumed*ERTS_PORT_REDS_DIST_CMD_RESUMED;
-        }
+        reds -= wake_de_waiters(resume_procs, dep->sysname)*ERTS_PORT_REDS_DIST_CMD_RESUMED;
     }
 
     if (get_size) {
@@ -5772,7 +5857,7 @@ Sint erts_abort_pending_connection_rwunlock(DistEntry* dep,
     if (dep->state == ERTS_DE_STATE_PENDING) {
         ErtsAtomCache *cache;
         ErtsDistOutputBuf *obuf;
-        ErtsProcList *resume_procs;
+        ErtsDeWaiters resume_procs;
         Sint reds = 0;
         ErtsMonLnkDist *mld;
 
@@ -5802,10 +5887,7 @@ Sint erts_abort_pending_connection_rwunlock(DistEntry* dep,
             NULL, mld, NULL, THE_NON_VALUE,
             THE_NON_VALUE, THE_NON_VALUE);
 
-        if (resume_procs) {
-            int resumed = erts_resume_processes(resume_procs);
-            reds += resumed*ERTS_PORT_REDS_DIST_CMD_RESUMED;
-        }
+        reds += wake_de_waiters(resume_procs, dep->sysname)*ERTS_PORT_REDS_DIST_CMD_RESUMED;
 
 	delete_cache(cache);
 	free_de_out_queues(dep, obuf);

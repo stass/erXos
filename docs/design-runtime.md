@@ -2183,7 +2183,8 @@ suspends. Edit 67 adds the notification:
 
 1. **Enlisting.** The refusal records the entry's `connection_id` under
    the lock the busy check holds. A refused send with `notify` then
-   enlists the process on the entry's `notify` list, beside `suspended`,
+   enlists the process on the entry's `notify_list`, beside `suspended`
+   (stock's `notify` is the controller's own data notification),
    only while the entry still has that connection and, read again under
    `qlock` as the suspend path reads it, is still busy; otherwise it sends
    the notification at once, since the queue drained or the refusing
@@ -2193,13 +2194,14 @@ suspends. Edit 67 adds the notification:
 2. **Telling.** Every site that resumes suspended senders, the output
    path under the limit, the controller's data path and a connection's
    end, gets them from the one function `get_suspended_on_de` under
-   `qlock`, which also takes the `notify` list and returns neither list
+   `qlock`, which also takes the `notify_list` and returns neither list
    while the entry's exit is scheduled, so the end's own call takes both; its callers send
    `{erx_lane_ready, Node}` to each enlisted process once they have
    dropped the lock. A refused sender is told exactly where a suspended
    one would resume, and no site can be forgotten.
 3. **The option.** `erlang:send/3` takes `notify` only with `nosuspend`
-   and a destination on another node; elsewhere it is `badarg`.
+   and a destination on another node (a remote pid or alias, or
+   `{Name, Node}` with `Node` not this node); elsewhere it is `badarg`.
 
 A process enlisted twice is told twice; the socket process sends nothing
 between a refusal and its notification, so it is enlisted at most once.

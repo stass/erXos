@@ -230,6 +230,12 @@ module Erx
     # introduction answers ok once both domains have (SdIntro). The record arrives behind
     # the full, paused lane, and the stray call writes none: Taken is N exactly. Before the
     # hold, a process in each domain asks net_kernel for nodeup (SdUpW).
+    # Edit 67 of docs/design-runtime.md, while the lane is full: notify without nosuspend,
+    # and with it toward this node, are badarg (SdRnb); the shell's send with
+    # [nosuspend, notify] (SdRns) and a plain nosuspend send of another process (SdRnq) are
+    # refused, and once the hold ends and the queue drains the shell is told
+    # {erx_lane_ready, erts@erxos} exactly once (SdRnr, SdRn2) and the other process
+    # nothing (SdRnv).
     RECORDS = 1
     SERVICE_KILL_TABLE = 'SdTid=' + CONFIGURED_ID.to_s + ',' \
                          'SdHold=fun()->receive {erx_origin,_,{sd_hold,SdHr,SdHn}}->ok end,SdHp=hd([SdHq||SdHq<-erlang:ports(),' \
@@ -253,11 +259,21 @@ module Erx
                          'after 10000->timeout end,SdP0=SdPaused(),' \
                          'SdFill=fun SdFl(0)->never;SdFl(SdFk)->case erlang:send(SdSink,<<0:8192>>,[nosuspend]) of ' \
                          'nosuspend->full;_->SdFl(SdFk-1) end end,SdFull=SdFill(100000),' \
+                         "SdRnb={try erlang:send(SdSink,sd_n,[notify]) catch error:badarg->badarg end," \
+                         "try erlang:send(self(),sd_n,[nosuspend,notify]) catch error:badarg->badarg end," \
+                         "try erlang:send({sd_none,node()},sd_n,[nosuspend,notify]) catch error:badarg->badarg end}," \
+                         'SdRns=erlang:send(SdSink,sd_n,[nosuspend,notify]),SdRns0=self(),' \
+                         'SdRnp=spawn(fun()->SdRns0!{sd_rnq,self(),erlang:send(SdSink,sd_p,[nosuspend])},' \
+                         'receive {sd_rnp,SdRnr}->SdRnr!{sd_rnp,self(),receive SdRnm->SdRnm after 0->none end} end end),' \
+                         'SdRnq=receive {sd_rnq,SdRnp,SdRnq0}->SdRnq0 after 5000->timeout end,' \
                          'SdStray=try erlang:port_control(SdSys,3,[<<0:32>>,term_to_binary({22,self(),SdTag}),' \
                          'term_to_binary({erx_connection_down,999,noconnection})]) catch error:badarg->badarg end,' \
                          "SdIn=SdCall(fun()->erx_domain:introduce(SdDom(SdTid),SdDom(#{DOMAINS.fetch('peer')})) end)," \
                          "SdHeld=receive {erx_origin,_,{sd_held,SdHo,SdHg1,SdHt3,SdHw3}}->{SdHg1,SdHt3,SdHw3};{'DOWN',SdHm,_,_,SdHx1}->{down,SdHx1} " \
-                         'after 60000->timeout end,SdIntro=receive {sd_called,SdIn,SdIr}->SdIr after 60000->timeout end'
+                         'after 60000->timeout end,SdIntro=receive {sd_called,SdIn,SdIr}->SdIr after 60000->timeout end,' \
+                         'SdRnr=receive {erx_lane_ready,erts@erxos}->ok after 30000->timeout end,' \
+                         'SdRn2=receive {erx_lane_ready,_}->twice after 1000->once end,' \
+                         'SdRnp!{sd_rnp,self()},SdRnv=receive {sd_rnp,SdRnp,SdRnm1}->SdRnm1 after 5000->timeout end'
     # The introduced pair (docs/design-domains.md, "Introduction and connection down"):
     # the node each domain's watcher saw come up, each domain's nodes(), and a gen_server
     # call from erts to a process of peer, which peer exported to erts with send, so the
@@ -470,7 +486,10 @@ module Erx
     # the exit's reason). Then it links, unlinks and links again at once, which replaces the
     # link being unlinked unless its exit came between (SdNrx, the first exit's reason), and
     # demonitors a new monitor (SdNdm); neither unlink/1 nor demonitor/2 may send a frame.
-    # Last it waits three seconds for a nodedown.
+    # Last it waits three seconds for a nodedown. Before peer's side is ended, SdReh holds
+    # peer's system ring (SdRea) and the shell fills its queue to peer (SdRefu) and sends
+    # with [nosuspend, notify], refused (SdRes): the end tells it {erx_lane_ready,
+    # peer@erxos} exactly once (SdRer, SdRe2; edit 67 of docs/design-runtime.md).
     SERVICE_KILL_ENDS = 'SdPp=spawn(peer@erxos,timer,sleep,[infinity]),SdW1=SdWatch(SdPp),SdW1!sd_go,' \
                         'SdNw=spawn(erts@erxos,fun()->ok=net_kernel:monitor_nodes(true),SdDs!{sd_nwatching,self()},' \
                         'SdNe=[receive {SdNk,peer@erxos}->SdNk after 180000->timeout end||_<-[1,2]],' \
@@ -485,10 +504,19 @@ module Erx
                         'SdNh=receive {erx_origin,_,{sd_nwatching,SdNw}}->ok after 10000->timeout end,' \
                         'SdPort=hd([SdPt||SdPt<-erlang:ports(),{name,SdNm}<-[erlang:port_info(SdPt,name)],' \
                         'lists:suffix(" peer@erxos",SdNm)]),' \
+                        'SdReh=spawn(peer@erxos,fun()->SdRet=hd([SdRep||SdRep<-erlang:ports(),' \
+                        'erlang:port_info(SdRep,name)=:={name,"erx_lane system"}]),erlang:port_control(SdRet,4,<<1>>),' \
+                        'SdDs!{sd_reheld,self()},receive after infinity->ok end end),' \
+                        'SdRea=receive {erx_origin,_,{sd_reheld,SdReh}}->ok after 10000->timeout end,' \
+                        'SdRef=fun SdRefl(0)->never;SdRefl(SdRek)->case erlang:send(SdPp,<<0:8192>>,[nosuspend]) of ' \
+                        'nosuspend->full;_->SdRefl(SdRek-1) end end,SdRefu=SdRef(100000),' \
+                        'SdRes=erlang:send(SdPp,sd_n,[nosuspend,notify]),' \
                         "exit(SdPort,{domain_down,#{DOMAINS.fetch('erts')},x}),SdE1=SdUntil(1,600)," \
                         'SdLeft=fun SdLf(0)->SdLives();SdLf(SdLk)->case SdLives() of [_]=SdLl->SdLl;_->timer:sleep(100),SdLf(SdLk-1) end end,' \
                         'SdL1=SdLeft(600),' \
-                        'SdV1=receive {sd_watched,SdW1,SdV1w}->SdV1w after 60000->timeout end'
+                        'SdV1=receive {sd_watched,SdW1,SdV1w}->SdV1w after 60000->timeout end,' \
+                        'SdRer=receive {erx_lane_ready,peer@erxos}->ok after 30000->timeout end,' \
+                        'SdRe2=receive {erx_lane_ready,_}->twice after 1000->once end'
     # SERVICE_KILL_LATER, a later domain of the ended name (docs/design-domains.md, "Domain
     # ids, pids and references"): the shell creates peer again from SdSpec, which
     # service_kill_checkpoints binds (later_spec), and introduces it to erts. It has the
@@ -543,7 +571,7 @@ module Erx
     # The domain service never reuses an id: the four configured domains took the first
     # four, and the later peer is the first domain created after them.
     LATER_ID = STORAGE_ID + 1
-    LATER_DOMAIN_ANSWER = "{later_domain,ok,{#{LATER_ID},ok},{[nodedown,nodeup],{noproc,noproc,noproc,noproc,true},up},ok,sd_new,#{LATER_ID},false}"
+    LATER_DOMAIN_ANSWER = "{later_domain,ok,{#{LATER_ID},ok},{[nodedown,nodeup],{noproc,noproc,noproc,noproc,true},up},ok,sd_new,#{LATER_ID},false,{ok,full,nosuspend,ok,once}}"
     LATER_DOMAIN_START = /\A#{PROMPT}\{later_domain,/n
     # SERVICE_KILL_HALT: a watcher of a process of erts, and erts made to kill its own
     # agent, its pid asked of erts first, since the system domain may only send to it, by
@@ -580,7 +608,7 @@ module Erx
                           "SdForged(#{DOMAINS.fetch('erts')},erts@erxos)," \
                           '{SdSpin(erts@erxos),case {SdSpin(node()),erlang:system_info(logical_processors)>1} of ' \
                           '{SdSx,SdSx}->true;SdSy->SdSy end}}])',
-      'control-table' => "#{SERVICE_KILL_TABLE},io:format(\"~0kp~n\",[{control_table,SdHolding,SdFull,SdPaused()>SdP0,SdStray,SdIntro,SdHeld}])",
+      'control-table' => "#{SERVICE_KILL_TABLE},io:format(\"~0kp~n\",[{control_table,SdHolding,SdFull,SdPaused()>SdP0,SdStray,SdIntro,SdHeld,{SdRnb,SdRns,SdRnq,SdRnr,SdRn2,SdRnv}}])",
       'introduced' => "#{SERVICE_KILL_INTRODUCED},io:format(\"~0kp~n\",[{introduced,SdUps,SdNodes,SdServing,SdPong}])",
       'hostile' => "#{SERVICE_KILL_HOSTILE},io:format(\"~0kp~n\",[{hostile,SdZr,SdZw,SdZad,SdZdd,SdZx,SdZvs,SdZpong,SdZph}])",
       'connection-down' => "#{SERVICE_KILL_DOWN},io:format(\"~0kp~n\"," \
@@ -588,7 +616,7 @@ module Erx
       'connection-churn' => "#{SERVICE_KILL_CHURN},io:format(\"~0kp~n\",[{connection_churn,#{CHURN_CYCLES},SdChurn}])",
       'ignored-down' => "#{SERVICE_KILL_IGNORED},io:format(\"~0kp~n\",[{ignored_down,SdYh,SdYc,SdYp,SdYv,SdYr,SdYn,SdYi}])",
       'later-domain' => "#{SERVICE_KILL_ENDS},#{SERVICE_KILL_LATER}," \
-                        'io:format("~0kp~n",[{later_domain,SdNh,SdLi,SdLv,SdLqr,SdLqv,SdLn,SdLsv}])',
+                        'io:format("~0kp~n",[{later_domain,SdNh,SdLi,SdLv,SdLqr,SdLqv,SdLn,SdLsv,{SdRea,SdRefu,SdRes,SdRer,SdRe2}}])',
       'domain-ends' => "#{SERVICE_KILL_HALT}," \
                        'io:format("~0kp~n",[{domain_ends,SdE1,SdL1,SdV1,SdG2,SdE2,SdV2,SdB1,SdB2,SdV3,SdV4}]),' \
                        'exit(whereis(erx_domain_srv),kill).'
@@ -683,7 +711,7 @@ module Erx
     DOMAIN_ENDS_START = /\A#{PROMPT}\{domain_ends,/n
     # The lane filled and the side paused, the stray call refused, the introduction up, and
     # erts's port took its record and nothing more, none rewritten.
-    CONTROL_TABLE_ANSWER = "{control_table,ok,full,true,badarg,ok,{ok,#{RECORDS},0}}"
+    CONTROL_TABLE_ANSWER = "{control_table,ok,full,true,badarg,ok,{ok,#{RECORDS},0},{{badarg,badarg,badarg},nosuspend,nosuspend,ok,once,none}}"
     CONTROL_TABLE_START = /\A#{PROMPT}\{control_table,/n
     # erts saw peer come up and peer erts, each lists the other and the system domain, and
     # the call from erts reached peer's process from erts's id and came back.

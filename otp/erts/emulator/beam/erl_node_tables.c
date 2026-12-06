@@ -18,7 +18,8 @@
  * limitations under the License.
  *
  * Modified by erXos: a channel number names the node of that creation, and each new
- * connection of an entry takes a serial no other connection of the boot has.
+ * connection of an entry takes a serial no other connection of the boot has. An entry
+ * starts with no refused sender to tell (edit 67).
  *
  * %CopyrightEnd%
  */
@@ -205,6 +206,7 @@ dist_table_alloc(void *dep_tmpl)
     dep->out_queue.first		= NULL;
     dep->out_queue.last			= NULL;
     dep->suspended			= NULL;
+    dep->notify_list			= NULL;
 
     dep->tmp_out_queue.first    	= NULL;
     dep->tmp_out_queue.last     	= NULL;

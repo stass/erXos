@@ -17,7 +17,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  *
- * Modified by erXos: declares erts_dist_peer_is_domain, erts_dist_pid_of_other_domain and erts_dist_other_run, and the encode context names the domain a frame is for (edit 8).
+ * Modified by erXos: declares erts_dist_peer_is_domain, erts_dist_pid_of_other_domain, erts_dist_other_run and erts_dist_notify_when_ready (edit 67), and the encode context names the domain a frame is for (edit 8).
  *
  * %CopyrightEnd%
  */
@@ -444,6 +444,8 @@ extern int erts_dist_peer_is_domain(DistEntry *);
 extern int erts_dist_pid_of_other_domain(Eterm);
 /* erXos: whether a domain peer's pid is of another run than the connection's (edit 66). */
 extern int erts_dist_other_run(DistEntry *, Eterm);
+/* erXos: enlists a sender refused with [nosuspend, notify] to be told (edit 67). */
+extern void erts_dist_notify_when_ready(Process *, DistEntry *, Uint32);
 extern int erts_dsig_send_spawn_reply(ErtsDSigSendContext *, Eterm, Eterm, Eterm, Eterm, Eterm);
 
 extern int erts_dsig_send(ErtsDSigSendContext *dsdp);
