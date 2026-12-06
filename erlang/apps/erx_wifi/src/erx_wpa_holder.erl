@@ -27,7 +27,7 @@ change takes effect, as the file has it, and is answered `eio`, its outcome unkn
 with its marks still `pending`, so no later write puts back what it replaced.
 
 What leaves is what the protocol gives: `ptk` answers the PTK's keys and `names` each
-entry's SSID, which secrets it can use, its identifier and its mark, never a key. Nothing
+entry's SSID, which secrets it has, its identifier and its mark, never a key. Nothing
 here logs, and no error term carries a request or an entry: a refusal is an atom.
 """.
 
@@ -210,12 +210,12 @@ request({wpa_key, {ptk, #{ssid := Ssid, akm := Akm, aa := Aa, spa := Spa, anonce
 request({wpa_admin, {set, #{ssid := Ssid, pmk := Pmk} = Request}}, #{entries := Entries} = State)
   when map_size(Request) =:= 2, ?SSID(Ssid), ?BYTES(Pmk, ?ERX_WPA_PMK_SIZE) ->
     case Entries of
-        #{Ssid := #{mark := Mark}} ->
-            set(Ssid, Pmk, Mark, State);
+        #{Ssid := Entry} ->
+            set(Ssid, Entry#{pmk := Pmk}, State);
         #{} when map_size(Entries) >= ?ERX_WIFI_NETWORKS_MAX ->
             {reply, {error, full}, State};
         #{} ->
-            set(Ssid, Pmk, none, State)
+            set(Ssid, #{pmk => Pmk, sae => none, mark => none}, State)
     end;
 request({wpa_admin, {forget, Ssid}}, #{entries := Entries} = State) when ?SSID(Ssid) ->
     case Entries of
@@ -251,9 +251,12 @@ publish_if_pending(#{entries := Entries} = Marked) ->
 marked(#{mark := none} = Entry) -> Entry#{mark := pending};
 marked(Entry) -> Entry.
 
-%% The entry's secrets replaced and its mark kept: a `set` never clears a mark.
-set(Ssid, Pmk, Mark, #{entries := Entries} = State) ->
-    Set = State#{entries := Entries#{Ssid => #{pmk => Pmk, sae => none, mark => Mark}}},
+%% Entry kept under Ssid. A `set` replaces the PMK and keeps the entry's mark, since a
+%% `set` never clears a mark, and its SAE secret, since it carries no SAE values to
+%% replace it with (docs/todo-network.md, SAE's secret half), so giving a PSK never
+%% loses an SAE secret.
+set(Ssid, Entry, #{entries := Entries} = State) ->
+    Set = State#{entries := Entries#{Ssid => Entry}},
     publish(Set, ok, {error, eio}, {{error, unavailable}, State}).
 
 %% The file of State, to be answered Answer with the marks kept once written, Unsynced
@@ -279,11 +282,12 @@ ptk(Ssid, Akm, Aa, Spa, ANonce, SNonce, #{entries := Entries}) ->
         #{} -> {error, no_secret}
     end.
 
-%% The names list the secrets the holder can use. It holds no SAE exchange and refuses
-%% `sae_commit` (docs/todo-network.md, SAE's secret half), so an entry's SAE secret,
-%% which the file keeps, is not listed: the choice takes PSK where the entry has a PMK
-%% and the BSS offers it, and never picks an SAE join the holder would refuse.
 names(#{entries := Entries}) ->
     %% erx-seed: wpa-holder-names-carry-pmk
-    [#{ssid => Ssid, psk => Pmk =/= none, sae => false, identifier => none, mark => Mark}
-     || {Ssid, #{pmk := Pmk, mark := Mark}} <- lists:sort(maps:to_list(Entries))].
+    [#{ssid => Ssid, psk => Pmk =/= none, sae => Sae =/= none,
+       identifier => case Sae of
+                         #{identifier := Id} -> Id;
+                         none -> none
+                     end,
+       mark => Mark}
+     || {Ssid, #{pmk := Pmk, sae := Sae, mark := Mark}} <- lists:sort(maps:to_list(Entries))].

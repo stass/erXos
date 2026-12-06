@@ -159,15 +159,12 @@ a_file_of_16_entries_round_trips_test() ->
     ?assertEqual(answer(ptk(7, psk), State), answer(ptk(7, psk), Read)),
     ?assertEqual(Bytes, erx_wpa_holder:encode(Read)).
 
-%% The file keeps SAE secrets and their marks, but the names list no SAE secret while
-%% the holder answers no SAE operation, so the choice never picks SAE for a join the
-%% holder would refuse at `sae_commit` (docs/todo-network.md, SAE's secret half).
 a_file_keeps_sae_secrets_and_their_marks_test() ->
     Bytes = <<(header(2))/binary, (sae_entry(<<"a">>, <<>>))/binary, (sae_entry(<<"b">>, <<"id">>))/binary>>,
     {ok, Read} = erx_wpa_holder:loaded(Bytes),
     ?assertEqual(Bytes, erx_wpa_holder:encode(Read)),
-    ?assertEqual([#{ssid => <<"a">>, psk => false, sae => false, identifier => none, mark => kept},
-                  #{ssid => <<"b">>, psk => false, sae => false, identifier => none, mark => kept}],
+    ?assertEqual([#{ssid => <<"a">>, psk => false, sae => true, identifier => none, mark => kept},
+                  #{ssid => <<"b">>, psk => false, sae => true, identifier => <<"id">>, mark => kept}],
                  names(Read)),
     ?assertEqual({error, sae_only}, answer({wpa_key, {ptk, #{ssid => <<"a">>, akm => psk, aa => ?AA, spa => ?SPA,
                                                              anonce => ?ANONCE, snonce => ?SNONCE}}}, Read)).
@@ -298,3 +295,13 @@ log(#{msg := Msg, meta := Meta} = Event, #{config := #{to := To}}) ->
 %% A core request through the process's entry for its facet.
 call({wpa_key, Operation}) -> erx_wifi_keys_dev:request(Operation);
 call({wpa_admin, Operation}) -> erx_wifi_keys_dev:admin(Operation).
+
+%% A `set`, which carries a PMK alone, keeps the entry's SAE secret and its identifier,
+%% in memory and in the file, so giving a network's PSK never loses its SAE secret.
+a_set_keeps_the_entrys_sae_secret_test() ->
+    {ok, Read} = erx_wpa_holder:loaded(<<(header(1))/binary, (sae_entry(<<"a">>, <<"id">>))/binary>>),
+    Set = state({wpa_admin, {set, #{ssid => <<"a">>, pmk => pmk(1)}}}, Read),
+    Expected = [#{ssid => <<"a">>, psk => true, sae => true, identifier => <<"id">>, mark => kept}],
+    ?assertEqual(Expected, names(Set)),
+    {ok, Reread} = erx_wpa_holder:loaded(erx_wpa_holder:encode(Set)),
+    ?assertEqual(Expected, names(Reread)).

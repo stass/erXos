@@ -59,7 +59,8 @@ pmf_row(0, #{mfpr := false}, _Mfp) -> none.
 usable(#{key_mgmt := Allowed}, Keys, #{akms := Offered}, H2e, Pmf, #{sae_ext := SaeExt}) ->
     [Akm || Akm <- ?AKMS, lists:member(Akm, Allowed), lists:member(Akm, Offered),
             case Akm of
-                sae -> maps:get(sae, Keys) andalso SaeExt andalso H2e andalso Pmf =/= none;
+                %% SAE is out of the station's order while the key holder has no SAE.
+                sae -> false andalso maps:get(sae, Keys) andalso SaeExt andalso H2e andalso Pmf =/= none;
                 _ -> maps:get(psk, Keys) andalso not maps:get(sae_only, Keys)
             end].
 
@@ -95,8 +96,8 @@ check_admission({Block, Keys, #{security := Security, h2e := H2e} = Bss, Chip} =
                 [] ->
                     ?assertMatch({refused, _}, Admission, Case);
                 _ ->
-                    %% SAE when it is usable, PSK-SHA256 before PSK: no downgrade.
-                    Best = hd([A || A <- [sae, psk_sha256, psk], lists:member(A, Usable)]),
+                    %% PSK-SHA256 before PSK: no downgrade.
+                    Best = hd([A || A <- [psk_sha256, psk], lists:member(A, Usable)]),
                     ?assertEqual({ok, Best, Pmf}, Admission, Case),
                     (maps:get(key_mgmt, Block) =:= [sae] orelse maps:get(sae_only, Keys))
                         andalso ?assertEqual(sae, Best, Case)
@@ -140,12 +141,23 @@ verdicts(View) -> [V || {_, V} <- maps:get(verdicts, erx_wifi_choose:choose(View
 a_secret_alone_makes_a_network_joinable_with_the_default_block_test() ->
     Bss = bss(<<"home">>, <<1:48>>, -50, ?MIXED, true),
     View = view([Bss], #{names => {ok, #{<<"home">> => entry(true, true)}}}),
-    ?assertMatch(#{pick := #{bss := Bss, akm := sae, pmf := capable}}, erx_wifi_choose:choose(View)),
+    ?assertMatch(#{pick := #{bss := Bss, akm := psk, pmf := capable}}, erx_wifi_choose:choose(View)),
     ?assertEqual([{candidate, psk, capable}],
                  verdicts(View#{names := {ok, #{<<"home">> => entry(true, false)}}})).
 
+%% While the key holder has no SAE, SAE is out of the station's order: an SSID whose only
+%% secret is SAE's is refused `akm_unsupported` on a WPA3 and a mixed access point alike,
+%% never `no_secret` or `unknown`, which would invite a passphrase it already has.
+an_sae_only_secret_is_no_supported_key_management_test() ->
+    Bsss = [bss(<<"home">>, <<1:48>>, -50, ?WPA3, true), bss(<<"home">>, <<2:48>>, -50, ?MIXED, true)],
+    Names = {ok, #{<<"home">> => entry(false, true)}},
+    ?assertEqual([{refused, akm_unsupported}, {refused, akm_unsupported}], verdicts(view(Bsss, #{names => Names}))),
+    Blocks = #{<<"home">> => erx_wifi_choose:default_block()},
+    ?assertEqual([{refused, akm_unsupported}, {refused, akm_unsupported}],
+                 verdicts(view(Bsss, #{blocks => Blocks, names => Names}))).
+
 the_names_tell_unknown_from_no_secret_and_unavailable_says_neither_test() ->
-    Bsss = [bss(<<"home">>, <<1:48>>, -50, ?WPA3, true), bss(<<"cafe">>, <<2:48>>, -50, ?WPA3, true)],
+    Bsss = [bss(<<"home">>, <<1:48>>, -50, ?MIXED, true), bss(<<"cafe">>, <<2:48>>, -50, ?MIXED, true)],
     Blocks = #{<<"home">> => erx_wifi_choose:default_block()},
     ?assertEqual([{refused, no_secret}, unknown], verdicts(view(Bsss, #{blocks => Blocks}))),
     ?assertEqual([{refused, keys_unavailable}, {refused, keys_unavailable}],

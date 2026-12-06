@@ -65,7 +65,10 @@ the elements, and this module decides from their values.
 -define(OPEN_BLOCK, #{key_mgmt => [none], ieee80211w => 0, priority => 0, scan_ssid => false}).
 %% The supported AKMs in the order the station prefers them, wpa_supplicant's
 %% (wpa_supplicant.c:2140-2169).
--define(PREFERRED, [sae, psk_sha256, psk]).
+%% The design's order is SAE, PSK-SHA256, PSK. SAE returns to it with the key holder's
+%% SAE operations (docs/todo-network.md, SAE's secret half): the holder refuses
+%% `sae_commit`, so an SAE join could only fail.
+-define(PREFERRED, [psk_sha256, psk]).
 
 -doc """
 The block of a network known only by its secret, and every value a block leaves
@@ -173,8 +176,8 @@ Whether a BSS may be joined under Block, and with which AKM and PMF; `none` and
 `none` for an open network. An open block takes an open BSS alone and every other
 block a protected BSS alone. A protected BSS is refused, in this order, when the
 names are unavailable, by the design's PMF table, and when it does not offer
-CCMP-128 as its pairwise and group cipher. Then the AKM: the station takes SAE,
-then PSK-SHA256, then PSK, of those that pass every rule below; when none passes,
+CCMP-128 as its pairwise and group cipher. Then the AKM: the station takes those of
+?PREFERRED, PSK-SHA256 then PSK, that pass every rule below; when none passes,
 the refusal is that of the rule that removed the last one. The rules run in this
 order, so `no_secret`, for which a front end offers a passphrase, is reported
 only where a secret would make the BSS joinable:
@@ -184,7 +187,8 @@ only where a secret would make the BSS joinable:
 3. `no_sae_ext`, `no_h2e`: SAE only with `sae_ext` and hash-to-element;
 4. `pmf_required` or, where the firmware does not answer `mfp`,
    `pmf_unavailable`: SAE only with PMF;
-5. `no_secret`: the AKM's own secret is listed.
+5. `no_secret`: the AKM's own secret is listed; `akm_unsupported` when the SSID's
+   only secret is SAE's.
 """.
 -spec admit(block(), keys(), bss(), chip()) -> {ok, akm() | none, pmf()} | {refused, reason()}.
 admit(Block, Keys, Bss, Chip) ->
@@ -222,7 +226,7 @@ admitted(#{key_mgmt := Allowed, ieee80211w := W}, Keys, #{security := {rsn, Rsn}
              {no_sae_ext, fun(Akm) -> Akm =/= sae orelse SaeExt end},
              {no_h2e, fun(Akm) -> Akm =/= sae orelse H2e end},
              {NoPmf, fun(Akm) -> Akm =/= sae orelse Pmf =/= none end},
-             {no_secret, fun(Akm) -> own_secret(Akm, Keys) end}],
+             {no_secret(Keys), fun(Akm) -> own_secret(Akm, Keys) end}],
     [Akm | _] = lists:foldl(fun keep/2, [Akm || Akm <- ?PREFERRED, lists:member(Akm, Allowed)], Rules),
     {ok, Akm, Pmf}.
 
@@ -232,6 +236,11 @@ keep({Reason, Passes}, Akms) ->
         [] -> refuse(Reason);
         Kept -> Kept
     end.
+
+%% The refusal when no AKM's own secret is listed: a secret listed for SAE alone, which
+%% ?PREFERRED leaves out, is no supported key management, never a missing secret.
+no_secret(#{sae := true}) -> akm_unsupported;
+no_secret(_Keys) -> no_secret.
 
 own_secret(sae, #{sae := Sae}) -> Sae;
 own_secret(_Psk, #{psk := Psk}) -> Psk.

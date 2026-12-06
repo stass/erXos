@@ -957,8 +957,12 @@ handing call's socket process exit and its connection's, is not yet looked for. 
     `sae_key`, SAE's `ptk` from its exchange, and `set` with the two hashed values, from
     which `erx_wpa_arith` makes PT; `erx_wpa_holder` takes only a PMK in `set`, answers
     `no_pmk` to every SAE `ptk` and refuses `sae_commit` and `sae_key` as `badarg`, though
-    the `keys` file carries PT and its identifier; until this half answers, `names` lists
-    no SAE secret, so the choice never picks SAE, and lists it again with it) and
+    the `keys` file and `names` carry PT and its identifier; until this half answers, the
+    choice leaves SAE out of its order (`erx_wifi_choose` ?PREFERRED) and refuses an SSID
+    whose only secret is SAE's `akm_unsupported`, and `set`, which takes no SAE values,
+    keeps an entry's SAE secret; SAE returns to the order with this half, and with it
+    `erx_wifi_station_test.rb`'s seeds of SAE admitted by any secret and of SAE dropped
+    for a held BSS) and
     `wlankey`'s hashed
     values (`erx_wpa_secret`). `crypto`'s `sae_pt/3`, `sae_commit/5`
     and `sae_key/5` ("OTP's `crypto`: SAE's arithmetic"), which the holder calls, are built
