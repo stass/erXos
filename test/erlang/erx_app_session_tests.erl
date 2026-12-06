@@ -115,8 +115,8 @@ every_scope_names_the_apps_principal_test() ->
     {Second, _} = started(header(<<"notes">>, 16 * ?MIB, []), development, manifest([]), Apps),
     ?assertMatch(#{entry := 0, principal := 6, prefix := <<"clock">>}, First),
     ?assertMatch(#{entry := 1, principal := 7, prefix := <<"notes">>}, Second),
-    ?assertEqual({principal, 6}, erx_domain_core:inspect_scope(maps:get(principal, First), [], true)),
-    ?assertEqual({principal, 7}, erx_domain_core:inspect_scope(maps:get(principal, Second), [], true)).
+    ?assertEqual({principal, 6, 30}, erx_domain_core:inspect_scope(maps:get(principal, First), [], true, 30)),
+    ?assertEqual({principal, 7, 31}, erx_domain_core:inspect_scope(maps:get(principal, Second), [], true, 31)).
 
 %% An app's runtime (docs/design-packaging.md, "An app's runtime"): the header's,
 %% passed through admission and registration to the plan, which the library

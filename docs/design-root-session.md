@@ -96,8 +96,8 @@ What the tree does, read from the code and the design documents:
   principal's own domains, resolved at each use
   ([design-live.md](design-live.md#one-load-three-routes), V11). The
   inspect facet's scope is built the same way
-  (`erx_domain_core:inspect_scope/3`,
-  `erlang/apps/erx_domain/src/erx_domain_core.erl:442-458`); the code
+  (`erx_domain_core:inspect_scope/4`,
+  `erlang/apps/erx_domain/src/erx_domain_core.erl`); the code
   facet's `code_scope/3` is designed and not built, and the development
   manifests grant root's session the install facet, whose scope is the
   system domain alone, but no code facet yet. Every ERTS runtime refuses

@@ -424,12 +424,13 @@ served() ->
     ?assertEqual([log], maps:keys(Facets)),
     ?assertMatch(#{grantee := 6, max_request := 64, in_flight := 2}, erx_facet:info(Facet)),
     %% Neither answer names a system-served grant among those still to come by
-    %% installation, and the mint core holds none: the mint core mints a grant only
-    %% from its server row's ready report, and the system domain sends none. Each of
+    %% installation, and the mint core starts no operation for one: it mints a grant
+    %% only from its server row's ready report, and the system domain sends none. It
+    %% records the grant the answer installed, as installed, and nothing more. Each of
     %% these checks alone fails when the split hands the mint core those grants.
     ?assertEqual({#{}, []}, A),
     ?assertEqual([], GrantedB),
-    ?assertEqual(#{}, grants()).
+    ?assertEqual(#{{0, log} => {installed, {?ERX_SYSTEM_DOMAIN_ID, 6}, Facet}}, grants()).
 
 %% The manifest's drive windows reach the mint core as grants (docs/design-drives.md,
 %% "How the grant reaches the media domain"), each held by its window row's holder: a's
@@ -632,6 +633,9 @@ session_files_grant_test() ->
         DomainPid = domain_pid(Id),
         #{start := {?ERX_SERVICE_FILES, {Grant, <<"test">>, rw}}} = Facets = maps:get(DomainPid, answers([DomainPid])),
         ?assertEqual([code_objects, start], lists:sort(maps:keys(Facets))),
+        %% Every grant the answer minted is recorded: the view gives the session's
+        %% services, which an inspect facet of its scope covers.
+        ?assertEqual([code_objects, start], held(Id)),
         ?assertEqual([Grant], [Child || {_, Child, _, _} <- supervisor:which_children(Grants)]),
         %% The grant exports itself to the session, after the session's start.
         ok = await_call({start, Id}),
@@ -640,7 +644,9 @@ session_files_grant_test() ->
         exit(DomainPid, kill),
         receive {'DOWN', Ref, process, Grant, Reason} -> ?assertEqual({shutdown, connection_ended}, Reason)
         after 2000 -> error(grant_outlived_its_domain)
-        end
+        end,
+        %% Its grants ended with it, and so did what they covered.
+        poll(fun() -> held(Id) end, fun(Held) -> Held =:= [] end, 100)
     after
         files_cleanup(Started)
     end.
@@ -652,6 +658,7 @@ session_without_files_grant_test() ->
     try
         {ok, {erx_domain, Id, _, _}} = erx_domain:start_session(1, #{}),
         ?assertEqual([code_objects], maps:keys(maps:get(domain_pid(Id), answers([domain_pid(Id)])))),
+        ?assertEqual([code_objects], held(Id)),
         ?assertEqual([], supervisor:which_children(Grants))
     after
         files_cleanup(Started)
@@ -1083,7 +1090,9 @@ app_session() ->
         erlang:trace(PidA, true, ['receive', {tracer, Self}]),
         Key = {{session, 7}, clip},
         #{Key := {introducing, {5, 7}, _}} = Grants = wait(fun(#{Key := {introducing, _, _}}) -> true end),
-        ?assertEqual([Key], [K || {{session, 7}, _} = K <- maps:keys(Grants)]),
+        %% Beside it, the system domain's code_objects, recorded from the facets answer.
+        ?assertEqual([Key, {{session, 7}, code_objects}],
+                     lists:sort([K || {{session, 7}, _} = K <- maps:keys(Grants)])),
         PidA ! {erx_origin, 5, {erx_connection_mapped, 7}},
         Pid7 ! {erx_origin, 7, {erx_connection_mapped, 5}},
         #{Key := {minting, {5, 7}, Tag}} = wait(fun(#{Key := {minting, _, _}}) -> true end),
@@ -1103,7 +1112,7 @@ app_session() ->
         {Between, {_, app, App}} = received(Pid7, fun({_, app, _}) -> true end, []),
         ?assertEqual(?APP_RECORD, App),
         ?assertEqual([], [M || {_, facets, _, _} = M <- Between]),
-        ?assertEqual([Key], [K || {{session, 7}, _} = K <- maps:keys(grants())])
+        ?assertEqual([Key, {{session, 7}, code_objects}], lists:sort([K || {{session, 7}, _} = K <- maps:keys(grants())]))
     after
         erlang:trace(all, false, ['receive'])
     end.
@@ -1163,6 +1172,9 @@ expire(Message) ->
     ok.
 
 grants() -> maps:get(grants, gen_server:call(erx_domain_srv, mints)).
+
+%% The services domain Id holds, as the inspect view of a scope with grantee Id gives them.
+held(Id) -> maps:get(services, erx_domain:inspect_view({principal, 1, Id})).
 counts() -> maps:get(counts, gen_server:call(erx_domain_srv, mints)).
 
 %% The grants once Match holds for them, within a hundred polls 30 ms apart.

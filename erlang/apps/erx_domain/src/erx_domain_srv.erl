@@ -76,7 +76,7 @@ session's template, and the code_objects facet the service grants every
 session by its own policy (code_objects_row/0), go in the domain's ready
 answer, each in front of the
 process its service named with erx_facet:serve/2 (served/2); the inspect
-facet with the scope erx_domain_core:inspect_scope/3 gives the domain's
+facet with the scope erx_domain_core:inspect_scope/4 gives the domain's
 principal (system_facet/4); and for a service of an interface abi/services
 declares served_as tree (?ERX_TREE_SERVICES), an
 erx_fs grant that the process its service named, an erx_fs_grants
@@ -290,7 +290,7 @@ system_facts(#{inspect_policy := _, principals := _}) ->
 system_facts(_Opts) ->
     erx_build:system_facts().
 
-%% What every inspect facet's scope is decided from (erx_domain_core:inspect_scope/3): the
+%% What every inspect facet's scope is decided from (erx_domain_core:inspect_scope/4): the
 %% system manifest's system-shell principals and its development flag, from its Facts; a
 %% host test names its own.
 inspect_policy(#{inspect_policy := #{roots := Roots, development := Development} = Policy}, _Facts)
@@ -514,10 +514,11 @@ handle_call({line, Name, Session, Peer, Opening}, From, State) ->
 handle_call(system_report, _From, #{principals := #{system := System}} = State) ->
     {Init, _Progress} = init:get_status(),
     {reply, erx_domain_core:system_report(System, node(), Init), State};
-handle_call({inspect_view, Scope}, _From, #{core := Core, configured := Configured} = State)
-  when Scope =:= all; is_tuple(Scope), tuple_size(Scope) =:= 2, element(1, Scope) =:= principal ->
-    {reply, #{domains => erx_domain_core:inspect_view(Scope, Core),
-              configured => lists:usort([Name || #{name := Name} <- maps:values(Configured)])}, State};
+handle_call({inspect_view, Scope}, _From, #{core := Core, configured := Configured, mints := Mints} = State)
+  when Scope =:= all; is_tuple(Scope), tuple_size(Scope) =:= 3, element(1, Scope) =:= principal ->
+    View = #{domains => erx_domain_core:inspect_view(Scope, Core),
+             configured => lists:usort([Name || #{name := Name} <- maps:values(Configured)])},
+    {reply, held(Scope, View, Mints), State};
 %% The machine's end has begun (erx_domain:end_begin/0): no domain is created or restarted
 %% from now on (erx_domain_core:end_begin/1).
 handle_call(end_begin, _From, #{core := Core} = State) ->
@@ -1265,16 +1266,33 @@ reachable(Id, Ref, #{core := Core} = State) ->
             State
     end.
 
+%% Domain Id's agent report: the facets answer, then the mint core hears of the report
+%% and of the grants of the system domain's services the answer installed, which it
+%% records beside the grants configured domains serve, so every grant a domain holds
+%% has one record (docs/design-service-namespace.md, "Who reads it").
 answer_agent(Id, #{origin := Origin, node := Node, start := Start} = Domain, State) ->
-    Answered = grant_facets(Id, served(Origin, Domain, State), granted(Origin, Domain, State), State),
-    {Links, Actions} = erx_domain_links:reachable(Id, maps:get(links, Answered)),
-    Recorded = perform(Actions, Answered#{links := Links}),
+    Installed = grant_facets(Id, served(Origin, Domain, State), granted(Origin, Domain, State), State),
+    {Links, Actions} = erx_domain_links:reachable(Id, maps:get(links, State)),
+    Recorded = perform(Actions, State#{links := Links}),
     case Origin of
-        {configured, Row} -> mints({reachable, Row, Id, Node}, Recorded);
-        {session, _Template} -> mints({session_reachable, minted_rows(Domain), Id, Node, marked(Start), trees(Domain)},
-                                      Recorded);
-        request -> Recorded
+        {configured, Row} ->
+            mints({system_installed, Row, Id, Installed}, mints({reachable, Row, Id, Node}, Recorded));
+        {session, _Template} ->
+            Reachable = mints({session_reachable, minted_rows(Domain), Id, Node, marked(Start), trees(Domain)},
+                              Recorded),
+            mints({system_installed, {session, Id}, Id, Installed}, Reachable);
+        request ->
+            Recorded
     end.
+
+%% The inspect view of a principal's scope carries the services its grantee holds now,
+%% each one whose grant to the grantee the mint core records installed
+%% (docs/design-service-namespace.md, "The scope"); scope all covers every service,
+%% so its view names none.
+held({principal, _Principal, Grantee}, View, Mints) ->
+    View#{services => erx_domain_mints:installed_services(Grantee, Mints)};
+held(all, View, _Mints) ->
+    View.
 
 %% Domain Id's ready report, which its domain pid passed on with Ref and with the
 %% inspection agent it kept, Inspect, which the domain's record holds for its life
@@ -1345,7 +1363,8 @@ marked(#{}) -> none.
 %% erx_fs grant its erx_fs_grants supervisor starts, and ends with that supervisor. The answer
 %% goes to the domain pid, which hands it to the domain's agent, which installs it before
 %% `kernel`'s start returns (erx_connections:await_facets/0). The runtime waits for it,
-%% so every domain that reported is answered, with no facets too. Granted,
+%% so every domain that reported is answered, with no facets too, and the facets of
+%% Served it installed are returned by name, for the mint core to record. Granted,
 %% the names and interfaces of the facets of configured domains the manifest grants the
 %% domain (granted/3), goes with it, so the domain mounts what it is granted before the grants
 %% are installed (docs/design-system.md, "Facets a configured domain serves"). Each facet goes
@@ -1362,7 +1381,7 @@ grant_facets(Id, Served, Granted, #{core := Core, exports := Exports} = State) -
     %% (answer_sessions/2), so the app's code never starts before its grants exist.
     Answer = #{Name => {facet_interface(Name, State), Facet} || Name := Facet <- Minted},
     Pid ! {Ref, facets, Answer, Granted},
-    State.
+    maps:with(maps:keys(Systems), Minted).
 
 %% The interface number the ready answer gives its facet Name, which the domain's registry
 %% keeps and no server sets (erx_facets:program_table/1). A spec's one facet, console
@@ -1375,13 +1394,14 @@ facet_interface(code_objects, _State) -> ?ERX_SERVICE_CODE_OBJECTS;
 facet_interface(Name, #{interfaces := Interfaces}) -> map_get({system, Name}, Interfaces).
 
 %% The facet of a service the system domain serves, for Domain, the domain service's
-%% entry of the grantee: the inspect facet, whose scope erx_domain_core:inspect_scope/3
-%% alone decides from the domain's principal (docs/design-live.md, "The inspect
+%% entry of the grantee: the inspect facet, whose scope erx_domain_core:inspect_scope/4
+%% alone decides from the domain's principal and id (docs/design-live.md, "The inspect
 %% service"), the login facet, an erx_domain_facet in front of the service's process,
 %% or, for a tree service, the grant its erx_fs_grants supervisor starts (mint/5).
-system_facet(inspect, {message, Behind, Limits}, #{principal := Principal},
+system_facet(inspect, {message, Behind, Limits}, #{id := Id, principal := Principal},
              #{inspect_policy := #{roots := Roots, development := Development}}) ->
-    {facet, erx_inspect_facet, Behind, Limits#{scope => erx_domain_core:inspect_scope(Principal, Roots, Development)}};
+    Scope = erx_domain_core:inspect_scope(Principal, Roots, Development, Id),
+    {facet, erx_inspect_facet, Behind, Limits#{scope => Scope}};
 system_facet(login, {message, Behind, Limits}, _Domain, _State) ->
     %% docs/design-login.md, "Who holds it": the row's line and logins, which the
     %% manifest check holds to the holder's entry; erx_login_facet:init/1 reads the line.

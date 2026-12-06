@@ -60,7 +60,7 @@ options(View, Configured) ->
 
 %% The domain service's view of Domains, on a machine whose manifest configures
 %% the rows Configured.
-view(Domains, Configured) -> #{domains => Domains, configured => Configured}.
+view(Domains, Configured) -> #{domains => Domains, configured => Configured, services => []}.
 
 entry({D, ended}) -> {D, ended, none};
 entry({D, Agent}) -> living(D, Agent);
@@ -227,12 +227,24 @@ error_answers_test() ->
 %% processes are not listed, and a domain outside the view names nothing.
 a_principals_scope_is_its_domains_test() ->
     View = [{?D, listing(?D, 3, 0)}],
-    {ok, Records} = erx_inspect_worker:call({entries, [processes]}, {principal, 7}, options(View)),
+    {ok, Records} = erx_inspect_worker:call({entries, [processes]}, {principal, 7, 70}, options(View)),
     ?assertEqual(Records, entries_of(?D, Records)),
     ?assertEqual(3, length(Records)),
     ?assertEqual({error, scope},
-                 erx_inspect_worker:call({inspect, [processes, {pid, ?D + 1, 1, 0}], #{}}, {principal, 7},
+                 erx_inspect_worker:call({inspect, [processes, {pid, ?D + 1, 1, 0}], #{}}, {principal, 7, 70},
                                          options(View))).
+
+%% {principal, P, D} runs at the domains of the view and the services the view says D
+%% holds now, read at each query (docs/design-service-namespace.md, "The scope"); scope
+%% all at every domain; and a principal's scope without the view is unknown, so the
+%% query fails rather than answer as if the grantee held nothing.
+a_principals_scope_covers_the_services_its_grantee_holds_test() ->
+    View = [living(?D, none)],
+    Held = {ok, (view(View, []))#{services := [cpufreq, start]}},
+    ?assertMatch({[?D, {service, cpufreq}, {service, start}], View, true},
+                 erx_inspect_worker:resolve({principal, 7, ?D}, Held)),
+    ?assertMatch({all, View, true}, erx_inspect_worker:resolve(all, Held)),
+    ?assertMatch({unknown, [], false}, erx_inspect_worker:resolve({principal, 7, ?D}, unavailable)).
 
 %% An ordinary session's scope, {principal, P}, reaches no machine-wide path
 %% but the machine's record, its CPUs and the processes
@@ -241,7 +253,7 @@ a_principals_scope_is_its_domains_test() ->
 %% (docs/design-live.md, "Scopes").
 a_session_reads_no_other_principals_domain_test() ->
     View = [{?D, listing(?D, 1, 0)}],
-    Ask = fun(Query) -> erx_inspect_worker:call(Query, {principal, 7}, options(View)) end,
+    Ask = fun(Query) -> erx_inspect_worker:call(Query, {principal, 7, 70}, options(View)) end,
     System = erx_kernel_records:system_domain(),
     [?assertEqual({error, scope}, Ask(Query))
      || Query <- [{inspect, [groups], #{}}, {inspect, [budgets], #{}}, {inspect, [kernel], #{}},
@@ -283,7 +295,7 @@ a_listing_is_cut_by_bytes_test() ->
 %% checks the view; docs/design-live.md, "Scopes").
 a_scoped_listing_holds_only_its_domains_test() ->
     View = [{?D, counting(?D)}, {?D + 2, counting(?D + 2)}],
-    Ask = fun(Query) -> erx_inspect_worker:call(Query, {principal, 7}, options(View)) end,
+    Ask = fun(Query) -> erx_inspect_worker:call(Query, {principal, 7, 70}, options(View)) end,
     ?assertMatch({ok, #{kind := listing, children := [?D, ?D + 2]}}, Ask({inspect, [domains], #{}})),
     {ok, Records} = Ask({entries, [domains]}),
     ?assertEqual([[domains, ?D], [domains, ?D + 2]], [Path || #{path := Path} <- Records]),
@@ -375,8 +387,8 @@ the_system_domains_own_record_test() ->
 a_scoped_caller_reads_only_its_domains_group_test() ->
     View = [{?D, none}, {?D + 1, ended}],
     Ask = fun(Scope, Options, Path) -> erx_inspect_worker:call({inspect, Path, #{}}, Scope, Options) end,
-    ?assertMatch({ok, #{kind := group}}, Ask({principal, 7}, options(View), [domains, ?D, group])),
-    [?assertEqual({error, scope}, Ask({principal, 7}, options(View), [domains, D, Kind]))
+    ?assertMatch({ok, #{kind := group}}, Ask({principal, 7, 70}, options(View), [domains, ?D, group])),
+    [?assertEqual({error, scope}, Ask({principal, 7, 70}, options(View), [domains, D, Kind]))
      || D <- [?D + 1, ?D + 2], Kind <- [group, budget]],
     ?assertEqual({error, scope}, Ask(all, #{view => fun(_) -> unavailable end}, [domains, ?D, group])).
 
@@ -496,7 +508,7 @@ a_served_listings_entries_are_the_agents_test() ->
 %% its verdict, which is visible to scope all alone.
 a_served_listings_entries_are_scoped_test() ->
     Own = agent(?D, fun({entries, [wifi, scan]}) -> {ok, [bss_record(<<"02:00:00:00:00:01">>)]} end),
-    {ok, [#{attrs := Attrs}]} = scan_entries(Own, {principal, 1}),
+    {ok, [#{attrs := Attrs}]} = scan_entries(Own, {principal, 1, 70}),
     ?assert(maps:is_key(ssid, Attrs)),
     ?assertNot(maps:is_key(verdict, Attrs)),
     {ok, [#{attrs := All}]} = scan_entries(Own),
@@ -522,7 +534,7 @@ a_served_listings_entries_must_agree_with_the_listing_test() ->
 a_served_path_is_the_machines_test() ->
     Own = agent(?D, fun(_Query) -> {ok, bt_record({pid, ?D, 3, 0})} end),
     ?assertEqual({error, scope},
-                 erx_inspect_worker:call({inspect, [bt], #{}}, {principal, 1}, options([bt(?D, Own, true)]))).
+                 erx_inspect_worker:call({inspect, [bt], #{}}, {principal, 1, 70}, options([bt(?D, Own, true)]))).
 
 %% A USB controller whose holder is down, a block device and a device of
 %% no kind, as the device service's table gives them.
@@ -542,7 +554,7 @@ the_usb_literal_follows_the_device_role_test() ->
     ?assertEqual({ok, []}, Literals(all, [devices, <<"3-virtio,mmio">>])),
     ?assertEqual({ok, []}, Literals(all, [devices, <<"4">>])),
     ?assertEqual({ok, [ports, devices]}, Literals(all, [devices, <<"9-pci1b36,000d">>, usb])),
-    ?assertEqual({error, scope}, Literals({principal, 7}, [devices, <<"9-pci1b36,000d">>])).
+    ?assertEqual({error, scope}, Literals({principal, 7, 70}, [devices, <<"9-pci1b36,000d">>])).
 
 %% Below [devices] a path names something only for a device the table
 %% holds, and a device's usb tree only for a device of role usb
@@ -590,7 +602,7 @@ reads() ->
 %% construction"), and the table is never read for it.
 a_scoped_caller_reaches_no_device_path_test() ->
     Unread = (device_options())#{devices => fun() -> unavailable end},
-    [?assertEqual({Query, {error, scope}}, {Query, erx_inspect_worker:call(Query, {principal, 7}, Options)})
+    [?assertEqual({Query, {error, scope}}, {Query, erx_inspect_worker:call(Query, {principal, 7, 70}, Options)})
      || Options <- [device_options(), Unread],
         Path <- [[devices], [devices, <<"9-pci1b36,000d">>], [devices, <<"9-pci1b36,000d">>, usb],
                  [devices, <<"9-pci1b36,000d">>, usb, devices]],

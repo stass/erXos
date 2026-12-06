@@ -561,6 +561,53 @@ session_of_no_rows_holds_nothing_test() ->
     ?assertEqual([[], [], []], Actions),
     ?assertEqual(#{{{session, 9}, data} => {minting, {5, 9}, 1}}, session_grants(State)).
 
+%% Coverage (docs/design-service-namespace.md, "Who reads it"): the services a
+%% domain holds are those whose grant to it is installed now, its configured
+%% servers' and the system domain's alike, all from the core's records.
+
+installed(Id, State) -> erx_domain_mints:installed_services(Id, State).
+
+%% The system domain's grants, which the facets answer minted at the agent report,
+%% are recorded installed from that answer, with no operation of their own, and
+%% leave no record once their grantee's incarnation has ended: G's next incarnation
+%% holds only what its own answer gave it, and no operation starts for start. An
+%% answer for an incarnation that is not its grantee's current one records nothing.
+system_domains_grants_are_recorded_from_the_answer_test() ->
+    {Actions, State} = run([{reachable, ?G, 6, node_of(6)}, {system_installed, ?G, 6, #{start => facet(4)}},
+                            {system_installed, ?G, 5, #{machine => facet(4)}}], new()),
+    ?assertEqual([[], [], []], Actions),
+    ?assertEqual({installed, {?ERX_SYSTEM_DOMAIN_ID, 6}, facet(4)},
+                 maps:get({?G, start}, erx_domain_mints:grants(State))),
+    ?assertEqual([start], installed(6, State)),
+    ?assertEqual([data], erx_domain_mints:granted_names(?G, State)),
+    {Later, Restarted} = run([{ended, ?G, 6}, {reachable, ?G, 7, node_of(7)}], State),
+    ?assertEqual([[], []], Later),
+    ?assertEqual([], installed(6, Restarted)),
+    ?assertEqual([], installed(7, Restarted)),
+    ?assertNot(maps:is_key({?G, start}, erx_domain_mints:grants(Restarted))).
+
+%% A session's: recorded from its answer, and gone with the session.
+a_sessions_system_grants_end_with_it_test() ->
+    {_, State} = run([{session_reachable, ?ROWS, 9, node_of(9), none, #{}},
+                      {system_installed, {session, 9}, 9, #{start => facet(4), code_objects => facet(4)}}],
+                     sessions()),
+    ?assertEqual([code_objects, start], installed(9, State)),
+    {_, Ended} = run([{session_ended, 9}], State),
+    ?assertEqual([], installed(9, Ended)),
+    ?assertEqual(#{}, session_grants(Ended)).
+
+%% A configured server's grant covers its grantee while installed, and not once the
+%% server's incarnation ends (revoked); a session whose plan gave it no row of data
+%% holds none, though another session does (never given).
+installed_services_follow_the_grants_test() ->
+    {_, State} = run([{session_reachable, [], 11, node_of(11), none, #{}}], two_sessions_installed()),
+    ?assertEqual([data], installed(9, State)),
+    ?assertEqual([], installed(11, State)),
+    ?assertEqual([], installed(5, State)),
+    {_, Revoked} = run([{ended, ?S, 5}], State),
+    ?assertEqual([], installed(9, Revoked)),
+    ?assertEqual([], installed(10, Revoked)).
+
 %% Each ended session leaves nothing behind: the core is the same size after many as
 %% after one.
 repeated_sessions_leave_no_entry_test() ->
@@ -1298,6 +1345,8 @@ an_app_tree_is_granted_to_each_commander_test() ->
     {[[], First | Steps], Installed} = run([provider(), app_ready(?ADMIN, #{commands => ro}, #{}) | Rest], trees_new()),
     ?assertEqual(Expected, [First | Steps]),
     ?assertEqual({installed, {?APP, ?ADMIN}, {facet(?APP), ?DASH, ro}}, tree_grant(Installed, ?ADMIN)),
+    %% An app's tree is no service's grant: it covers nothing.
+    ?assertEqual([], erx_domain_mints:installed_services(?ADMIN, Installed)),
     {[[], Again | More], _} = run([app_ready(?ADMIN, #{commands => ro}, #{}), provider() | Rest], trees_new()),
     ?assertEqual(Expected, [Again | More]).
 

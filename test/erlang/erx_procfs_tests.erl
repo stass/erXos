@@ -107,7 +107,7 @@ a_served_path_is_in_the_tree_where_configured_test() ->
                    {lists:member(<<"bt">>, names(erx_procfs_core:listing([], none, Lookup))),
                     erx_procfs_core:walk([], <<"bt">>, Lookup), erx_procfs_core:listing([bt], none, Lookup)}
            end,
-    Machine = fun(Configured) -> fun(_Scope) -> {ok, #{domains => [], configured => Configured}} end end,
+    Machine = fun(Configured) -> fun(_Scope) -> {ok, #{domains => [], configured => Configured, services => []}} end end,
     ?assertMatch({false, {error, enoent}, [{<<"status">>, _}]}, Tree(Machine([<<"web">>]))),
     ?assertMatch({true, {ok, {dir, [bt]}}, _}, Tree(Machine([<<"bt">>]))),
     ?assertMatch({true, {ok, {dir, [bt]}}, _}, Tree(fun(_Scope) -> unavailable end)).
@@ -133,8 +133,8 @@ a_listing_lists_its_ids_and_markers_test() ->
 %% and its own domain's directory is reached.
 a_scoped_tree_lists_its_own_domains_test() ->
     View = fun(_Scope) -> {ok, #{domains => [{10, none, #{name => <<"web">>, principal => 7, state => running}}],
-                                  configured => []}} end,
-    Lookup = fun({_Question, Path}) -> erx_inspect_worker:call({inspect, Path, #{}}, {principal, 7}, #{view => View}) end,
+                                  configured => [], services => []}} end,
+    Lookup = fun({_Question, Path}) -> erx_inspect_worker:call({inspect, Path, #{}}, {principal, 7, 70}, #{view => View}) end,
     ?assertEqual([<<"status">>, <<"10">>], names(erx_procfs_core:listing([domains], Lookup({listing, [domains]}), Lookup))),
     ?assertMatch({ok, {dir, [domains, 10]}}, erx_procfs_core:walk([domains], <<"10">>, Lookup)),
     ?assertEqual({error, enoent}, erx_procfs_core:walk([domains], <<"4">>, Lookup)).
@@ -363,7 +363,7 @@ the_root_listing_gathers_no_record_test() ->
 literals_name_what_each_child_s_query_names_test() ->
     View = fun(_Scope) -> {ok, #{domains => [{10, none, #{name => <<"web">>, principal => 7, state => running}},
                                              {11, ended, #{name => <<"old">>, principal => 7, state => ended}}],
-                                  configured => []}} end,
+                                  configured => [], services => []}} end,
     Kernel = fun(Object, Domain) -> kernel_record(Object, Domain) end,
     %% A USB controller, a block device and a name the table does not hold.
     Devices = fun() -> {ok, [#{index => 9, compatible => <<"pci1b36,000d">>, role => usb},
@@ -385,11 +385,11 @@ literals_name_what_each_child_s_query_names_test() ->
                                  Path <- expand([Values(Segment) || Segment <- Pattern])]),
     ?assert(length(Paths) >= 6),
     [?assertEqual({Path, Scope, by_child(Path, Scope, Ask)}, {Path, Scope, shown(Ask({literals, Path}, Scope))})
-     || Scope <- [all, {principal, 7}], Path <- Paths],
-    ?assertEqual({ok, [cpus, domains, processes, time, cpufreq]}, Ask({literals, []}, {principal, 7})),
-    ?assertEqual({ok, [budget, group]}, Ask({literals, [domains, 10]}, {principal, 7})),
-    ?assertEqual({ok, []}, Ask({literals, [domains, 11]}, {principal, 7})),
-    ?assertEqual({error, scope}, Ask({literals, [domains, System]}, {principal, 7})),
+     || Scope <- [all, {principal, 7, 70}], Path <- Paths],
+    ?assertEqual({ok, [cpus, domains, processes, time, cpufreq]}, Ask({literals, []}, {principal, 7, 70})),
+    ?assertEqual({ok, [budget, group]}, Ask({literals, [domains, 10]}, {principal, 7, 70})),
+    ?assertEqual({ok, []}, Ask({literals, [domains, 11]}, {principal, 7, 70})),
+    ?assertEqual({error, scope}, Ask({literals, [domains, System]}, {principal, 7, 70})),
     ?assertEqual({ok, [budget, group, threads, modules, processes]}, Ask({literals, [domains, System]}, all)).
 
 %% The literal children the tree showed below Path when it asked one query

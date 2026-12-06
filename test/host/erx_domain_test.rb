@@ -170,6 +170,17 @@ class ErxDomainTest < Minitest::Test
     # The session mark (docs/design-system.md, "Facets a configured domain serves"): a
     # server's end that drops the grants' marks, so its new incarnation's re-mint of the
     # display's session's grant carries none.
+    # Every grant has one record (docs/design-service-namespace.md, "Who reads it"): a
+    # grant of the system domain's service the answer installed and the core never
+    # recorded covers nothing; one kept past its grantee's incarnation covers the next.
+    Fault.new(name: "the system domain's grants left unrecorded", file: MINTS,
+              from: '{[], State#{grants := maps:merge(Grants, Installed)}};',
+              to: '{[], State#{grants := maps:merge(Grants, maps:with([], Installed))}};',
+              caught_by: 'system_domains_grants_are_recorded_from_the_answer_test'),
+    Fault.new(name: "a system domain's grant kept past its grantee", file: MINTS,
+              from: '{_, system} -> {[], remove_grant(Key, State)};',
+              to: '{_, system} -> {[], State};',
+              caught_by: 'system_domains_grants_are_recorded_from_the_answer_test'),
     Fault.new(name: 'a re-mint that drops the session mark', file: MINTS,
               from: %q{reconcile(State#{rows := Rows#{Row => {Id, ended}}})},
               to: %q{reconcile(State#{rows := Rows#{Row => {Id, ended}},
@@ -263,14 +274,6 @@ class ErxDomainTest < Minitest::Test
     # it can check, so a callback without operation/1 starts and admits every operation.
     Fault.new(name: 'a served grant that drops its operations', file: SERVICE,
               from: 'Limits#{operations => maps:get(operations, Limits, [])}', to: 'maps:remove(operations, Limits)',
-              caught_by: 'served_test'),
-    # The split of the manifest's grants: those the system domain serves are answered by the
-    # ready answers alone. Handed to the mint core as well, each is kept there as a grant of a
-    # configured domain's service that no ready report ever mints, and the grantee's ready
-    # answer names it among the facets still to come by installation, which never comes.
-    Fault.new(name: 'a system-served grant handed to the mint core as well', file: SERVICE,
-              from: 'grants => Minted, files => Files, windows => Windows,',
-              to: 'grants => System ++ Minted, files => Files, windows => Windows,',
               caught_by: 'served_test'),
     # The system domain's namespace (docs/design-system.md, "A session takes the console"):
     # a wait answered before its files grant settles lets the start table read rc.conf
@@ -431,8 +434,8 @@ class ErxDomainTest < Minitest::Test
     # report"): a domain whose start waits for a facet never reports ready, so it is
     # held to its boot timeout with nothing to start from.
     Fault.new(name: 'the facets answer not sent at the agent report', file: SERVICE,
-              from: '    Answered = grant_facets(Id, served(Origin, Domain, State), granted(Origin, Domain, State), State),',
-              to: '    Answered = State, _ = fun() -> grant_facets(Id, served(Origin, Domain, State), granted(Origin, Domain, State), State) end,',
+              from: '    Installed = grant_facets(Id, served(Origin, Domain, State), granted(Origin, Domain, State), State),',
+              to: '    Installed = #{}, _ = fun() -> grant_facets(Id, served(Origin, Domain, State), granted(Origin, Domain, State), State) end,',
               caught_by: 'service_test_'),
     # Grantee eligibility at the ready report (docs/design-startup.md, "A grantee from
     # its agent report"): a grantee whose start waits for its grant never gets it.

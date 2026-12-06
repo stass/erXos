@@ -120,8 +120,22 @@ class ErxInspectorTest < Minitest::Test
     Fault.new(name: 'the CPUs closed to a scoped caller', file: INSPECTOR,
               from: "scoped_machine_path([cpus]) -> true;\nscoped_machine_path([cpus, _Index]) -> true;\n", to: '',
               tests: 'erx_inspector_tests', caught_by: 'machine_paths_a_scope_reaches_test'),
+    # A service's path (docs/design-service-namespace.md, "Verification and testing"):
+    # covered whatever the grantee holds, owned by the machine, or a scope blind to
+    # the services the view says the grantee holds.
+    Fault.new(name: "a service's path covered whatever its grantee holds", file: INSPECTOR,
+              from: '{service, _Name} = Owner -> answer(not Closed orelse covered(Scope, Owner), Owner);',
+              to: '{service, _Name} = Owner -> answer(Closed orelse true, Owner);',
+              tests: 'erx_inspector_tests', caught_by: 'a_services_path_is_covered_by_the_grantees_grants_test'),
+    Fault.new(name: "a service's path owned by the machine", file: INSPECTOR,
+              from: "owner([svc, Name | _]) when is_atom(Name) -> {service, Name};\n", to: '',
+              tests: 'erx_inspector_tests', caught_by: 'a_services_path_is_covered_by_the_grantees_grants_test'),
+    Fault.new(name: 'a scope blind to the services its grantee holds', file: WORKER,
+              from: '++ [{service, Name} || Name <- Held]',
+              to: '++ [{service, Name} || Name <- Held, Name =:= none]',
+              tests: 'erx_inspect_worker_tests', caught_by: 'a_principals_scope_covers_the_services_its_grantee_holds_test'),
     Fault.new(name: 'a domain path open to any scope', file: INSPECTOR,
-              from: '{domain, Domain} = Owner -> answer(covered(Scope, Domain), Owner);',
+              from: '{domain, _Domain} = Owner -> answer(covered(Scope, Owner), Owner);',
               to: '{domain, _Domain} = Owner -> answer(true, Owner);',
               tests: 'erx_inspect_worker_tests', caught_by: 'a_session_reads_no_other_principals_domain_test'),
     Fault.new(name: 'a domains listing that lists the system domain to any scope', file: WORKER,
@@ -165,8 +179,8 @@ class ErxInspectorTest < Minitest::Test
               to: '{_Reach, {ok, #{pattern := Pattern}}} -> device_segment(Pattern, Path);',
               tests: 'erx_inspect_worker_tests', caught_by: 'a_scoped_caller_reaches_no_device_path_test'),
     Fault.new(name: 'a path visible all open to a scoped caller', file: INSPECTOR,
-              from: "        true -> error;\n        false -> reachable(Path, Scope)",
-              to: "        true -> {ok, machine};\n        false -> reachable(Path, Scope)",
+              from: "        true -> error;\n        false -> reachable(Path, lists:member(owner, Visible), Scope)",
+              to: "        true -> {ok, machine};\n        false -> reachable(Path, lists:member(owner, Visible), Scope)",
               tests: 'erx_inspect_worker_tests', caught_by: 'a_scoped_caller_reaches_no_device_path_test')
   ].freeze
 

@@ -82,7 +82,7 @@ facet(Scope, View, Wait) ->
 
 %% The view as the domain service gives it, each {D, Agent} a living domain.
 view(unavailable) -> unavailable;
-view(Domains) -> {ok, #{domains => [living(D, Agent) || {D, Agent} <- Domains], configured => []}}.
+view(Domains) -> {ok, #{domains => [living(D, Agent) || {D, Agent} <- Domains], configured => [], services => []}}.
 
 living(D, Agent) -> {D, Agent, #{name => <<"web">>, principal => ?PRINCIPAL, state => running}}.
 
@@ -98,7 +98,7 @@ call(Facet, Request) -> call(Facet, Request, 2000).
 %% worker runs, and a release build's root session, of scope {principal, P}, gets
 %% the answer of a path that names nothing for the kernel log.
 a_holder_cannot_widen_its_scope_test() ->
-    Facet = facet({principal, ?PRINCIPAL}, fun() -> [] end, 500),
+    Facet = facet({principal, ?PRINCIPAL, 70}, fun() -> [] end, 500),
     ?assertEqual({error, badarg}, call(Facet, {inspect, [kernel, log], #{scope => all}})),
     ?assertEqual({error, badarg}, call(Facet, {entries, [processes], all})),
     ?assertEqual({error, scope}, call(Facet, {inspect, [kernel, log], #{}})),
@@ -110,7 +110,7 @@ a_holder_cannot_widen_its_scope_test() ->
 a_principals_scope_follows_its_domains_test() ->
     Domains = ets:new(domains, [public]),
     View = fun() -> ets:tab2list(Domains) end,
-    Facet = facet({principal, ?PRINCIPAL}, View, 500),
+    Facet = facet({principal, ?PRINCIPAL, 70}, View, 500),
     Agent = agent(?D, answer),
     Path = [processes, {pid, ?D, 5, 0}],
     ?assertEqual({error, scope}, call(Facet, {inspect, Path, #{}})),
@@ -127,7 +127,7 @@ a_principals_scope_follows_its_domains_test() ->
 %% is a failed query, never the answer of a path that names nothing: the grantee's
 %% own process does not read as gone while the service is busy.
 an_unknown_principals_scope_fails_the_query_test() ->
-    Facet = facet({principal, ?PRINCIPAL}, fun() -> unavailable end, 500),
+    Facet = facet({principal, ?PRINCIPAL, 70}, fun() -> unavailable end, 500),
     ?assertEqual({error, failed}, call(Facet, {inspect, [processes, {pid, ?D, 5, 0}], #{}})),
     ?assertEqual({error, failed}, call(Facet, {inspect, [processes], #{}})),
     ?assertEqual({error, failed}, call(Facet, {entries, [processes]})).

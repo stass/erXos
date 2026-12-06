@@ -137,10 +137,11 @@ service is a file tree its owner serves."
   a scoped facet reads: the machine, the CPUs, `[time]`, `[cpufreq]`
   and its clocks, `[wifi]` and its scan
   (`erlang/apps/erx/src/erx_inspector.erl`, lines 392-403).
-* `erx_domain_core:inspect_scope/3` answers `all` or `{principal, P}`.
-  The start table's tree in the scope of a session that holds `start`,
-  which [design-live.md](design-live.md#the-inspect-service) describes,
-  is not built ([todo-inspection.md](todo-inspection.md)).
+* `erx_domain_core:inspect_scope/4` answers `all` or `{principal, P,
+  D}`, and the query worker resolves it at each query to P's domains
+  and `{service, NAME}` for each grant record of D in the state
+  `installed`; no path under `svc` is declared yet, so the coverage
+  reaches nothing until the paths move.
 * `erx_inspect_agent:reports/2` lets an agent answer a served path when
   `erx_schema:served_by/1` gives its own domain's name (line 156).
 * `erx_facets:table/1` turns the `/svc` entry into one entry for each
@@ -655,6 +656,17 @@ the state `installed`. The lookup is one more key in the records the
 query already reads for the principal's domains, in the system
 domain, so it adds no round trip. An app's tree, installed under
 `{svc, Name}`, is in no scope: an app has no record to cover.
+
+Every grant has such a record, in the domain service's mint core
+(`erx_domain_mints`), whoever serves it, so coverage has one source.
+A grant of a configured domain's service is recorded by the core's own
+operation. A grant of a service the system domain serves, `start` or
+`machine`, has no operation there: the facets answer to the grantee's
+agent report mints and installs it, and the core records it
+`installed` from that answer, for that incarnation of the grantee. It
+leaves `installed` when that incarnation ends, and the next
+incarnation holds what its own answer installs. The system domain is
+the server's incarnation, and it ends only with the machine.
 
 ### Paths as text
 

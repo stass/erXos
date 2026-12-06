@@ -25,11 +25,15 @@ whose scope the system domain fixed when it minted it
   answer which literal children of a path name something, from the
   schema, the scope and what decides a path's existence before anything
   is collected (collects/1), so they gather no record.
-* A scope is `all` or a list of domain ids. A path's owner is decided by
-  construction: `[domains, D | _]` and `[processes, {pid, D, N, S}]` are
-  D's, and every other path is the machine's. A path the
+* A scope is `all` or the list of what it covers: domain ids, and
+  `{service, NAME}` for each service whose grant to the facet's grantee
+  is installed (docs/design-service-namespace.md, "Who reads it"). A
+  path's owner is decided by construction: `[domains, D | _]` and
+  `[processes, {pid, D, N, S}]` are D's, `[svc, NAME | _]` is the
+  service NAME's, and every other path is the machine's. A path the
   schema marks `visible all` needs scope `all`, a domain's path needs its
-  domain in the scope, and a path outside the scope gets the answer of a
+  domain in the scope, a service's path marked `visible owner` needs the
+  service in the scope, and a path outside the scope gets the answer of a
   path that names nothing, `{error, scope}`, so a scoped caller cannot
   learn whether it exists. A path whose domain this runtime does not
   collect (collects/1) names nothing either, decided as the scope is,
@@ -39,7 +43,7 @@ whose scope the system domain fixed when it minted it
   the clock.
 * Of a record it may reach, the caller sees the attributes whose
   visibility class its scope admits (scoped/3): `any` always, `owner`
-  with scope `all` or its owner's domain in the scope, `all` with scope
+  with scope `all` or its owner, a domain or a service, in the scope, `all` with scope
   `all`; `system_shell` never, since no query here presents the
   system-shell facet.
 
@@ -79,18 +83,21 @@ that has no collector here is
 
 -include("generated/erx_abi.hrl").
 
--type scope() :: all | [non_neg_integer()].
-%% A query's scope as an inspect facet holds it: {principal, P} is P's
-%% domains, which the query worker resolves to a scope() at each query.
--type query_scope() :: scope() | {principal, pos_integer()}.
+%% Everything, or what a scope covers: domains by id and the services its
+%% grantee holds.
+-type scope() :: all | [non_neg_integer() | {service, atom()}].
+%% A query's scope as an inspect facet holds it: {principal, P, D} is P's
+%% domains and the services D holds, which the query worker resolves to a
+%% scope() at each query.
+-type query_scope() :: scope() | {principal, pos_integer(), pos_integer()}.
 -type answer() :: {ok, erx_schema:record()}
                   | {error, scope | unsupported | invalid | failed | no_facet | busy | badarg}.
 -type options() :: #{offset => non_neg_integer(), limit => pos_integer(), timeout => pos_integer()}.
 -type entries() :: {ok | partial, [erx_schema:record()]}
                    | {error, scope | unsupported | failed | no_facet | busy | badarg}.
 -type literals() :: {ok, [atom()]} | {error, scope | failed | no_facet | busy | badarg}.
-%% Whose a path is: the machine's, or a domain's by its id.
--type owner() :: machine | {domain, non_neg_integer()}.
+%% Whose a path is: the machine's, a domain's by its id, or a service's by its name.
+-type owner() :: machine | {domain, non_neg_integer()} | {service, atom()}.
 %% A listing's page while it is built: its records, newest first, their
 %% count, the bytes their answer encodes to, and whether a record was
 %% refused for want of room.
@@ -192,13 +199,14 @@ route(false, Facet, Query, Wait) ->
 
 -doc """
 The other domains a query worker may ask, from the domain service on
-erXos, with the names of the rows its boot manifest configures; a host
-runtime stands for the system domain alone and knows no other, and
-configures none. A service that does not answer leaves the worker without a view,
+erXos, with the names of the rows its boot manifest configures and, for a
+principal's scope, the services its grantee holds; a host runtime stands
+for the system domain alone and knows no other, and configures and holds
+none. A service that does not answer leaves the worker without a view,
 which it reports as partial, never as an empty machine. The worker's
 default view, the system domain's own and its facets'.
 """.
--spec view(all | {principal, pos_integer()}) -> {ok, erx_inspect_worker:view()} | unavailable.
+-spec view(all | {principal, pos_integer(), pos_integer()}) -> {ok, erx_inspect_worker:view()} | unavailable.
 view(Scope) ->
     case erlang:system_info(os_type) of
         {unix, erxos} ->
@@ -206,7 +214,7 @@ view(Scope) ->
             catch exit:_ -> unavailable
             end;
         _ ->
-            {ok, #{domains => [], configured => []}}
+            {ok, #{domains => [], configured => [], services => []}}
     end.
 
 -doc """
@@ -364,18 +372,20 @@ declared_reachable(_Path, {error, unknown_path}, _Scope) ->
 declared_reachable(Path, {ok, #{visible := Visible}}, Scope) when Scope =/= all ->
     case lists:member(all, Visible) of
         true -> error;
-        false -> reachable(Path, Scope)
+        false -> reachable(Path, lists:member(owner, Visible), Scope)
     end;
 declared_reachable(Path, {ok, _Declaration}, Scope) ->
-    reachable(Path, Scope).
+    reachable(Path, false, Scope).
 
-%% A path no declaration closes to a scoped caller: a domain's when its
-%% domain is in the scope; the machine's only when it is one a scoped
-%% caller may read (scoped_machine_path/1), so a machine-wide path declared
-%% later is closed to scoped callers until it is named there.
-reachable(Path, Scope) ->
+%% A path no visible all mark closes to a scoped caller: a domain's when its
+%% domain is in the scope; a service's when no visible owner mark closes it
+%% (Closed) or the service is in the scope; the machine's only when it is one
+%% a scoped caller may read (scoped_machine_path/1), so a machine-wide path
+%% declared later is closed to scoped callers until it is named there.
+reachable(Path, Closed, Scope) ->
     case owner(Path) of
-        {domain, Domain} = Owner -> answer(covered(Scope, Domain), Owner);
+        {domain, _Domain} = Owner -> answer(covered(Scope, Owner), Owner);
+        {service, _Name} = Owner -> answer(not Closed orelse covered(Scope, Owner), Owner);
         machine -> answer(Scope =:= all orelse scoped_machine_path(Path), machine)
     end.
 
@@ -405,13 +415,17 @@ scoped_machine_path(_Path) -> false.
 answer(true, Owner) -> {ok, Owner};
 answer(false, _Owner) -> error.
 
-covered(all, _Domain) -> true;
-covered(Domains, Domain) -> lists:member(Domain, Domains).
+%% Whether Scope covers Owner, a domain or a service.
+covered(all, _Owner) -> true;
+covered(Covered, {domain, Domain}) -> lists:member(Domain, Covered);
+covered(Covered, {service, _Name} = Service) -> lists:member(Service, Covered).
 
 %% A path's owner, by construction from the path: a process is the domain
-%% its proc_id() names.
+%% its proc_id() names, and a path under svc the service its second
+%% segment names (docs/design-service-namespace.md, "The scope").
 owner([domains, Domain | _]) -> {domain, Domain};
 owner([processes, {pid, Domain, _Number, _Serial}]) -> {domain, Domain};
+owner([svc, Name | _]) when is_atom(Name) -> {service, Name};
 owner(_Path) -> machine.
 
 -doc """
@@ -434,7 +448,8 @@ class(Kind, Key) ->
 visible(system_shell, _Owner, _Scope) -> false;
 visible(any, _Owner, _Scope) -> true;
 visible(_Class, _Owner, all) -> true;
-visible(owner, {domain, Domain}, Domains) -> covered(Domains, Domain);
+visible(owner, {domain, _Domain} = Owner, Scope) -> covered(Scope, Owner);
+visible(owner, {service, _Name} = Owner, Scope) -> covered(Scope, Owner);
 visible(_Class, _Owner, _Domains) -> false.
 
 project({ok, Record}, Owner, Scope) -> {ok, scoped(Record, Owner, Scope)};
@@ -522,7 +537,7 @@ enumerate([domains, _Domain, threads], _Scope) ->
     erx_kernel_records:threads();
 enumerate([processes], Scope) ->
     Domain = runtime_domain(),
-    {Status, Pids} = first_page(case covered(Scope, Domain) of
+    {Status, Pids} = first_page(case covered(Scope, {domain, Domain}) of
                                     true -> erlang:processes();
                                     false -> []
                                 end),

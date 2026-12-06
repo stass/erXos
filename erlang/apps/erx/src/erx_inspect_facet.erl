@@ -8,12 +8,14 @@ travels"): the erx_facet callback the domain service mints, in the system
 domain, for each grantee of the `inspect` service, in front of
 erx_inspect_srv.
 
-* **Its scope.** The grant's `scope`, `all` or `{principal, P}`, is fixed
-  at the mint by erx_domain_core:inspect_scope/3 and lives only here. A
-  request carries a path and its options and nothing else
-  (erx_inspect_query), so no holder can name or widen a scope;
-  `{principal, P}` is resolved to P's domains by the worker at each query,
-  so a domain the principal starts later is in scope from its start.
+* **Its scope.** The grant's `scope`, `all` or `{principal, P, D}`, D the
+  grantee's domain, is fixed at the mint by
+  erx_domain_core:inspect_scope/4 and lives only here. A request carries a
+  path and its options and nothing else (erx_inspect_query), so no holder
+  can name or widen a scope; `{principal, P, D}` is resolved by the worker
+  at each query to P's domains and the services D holds, so a domain the
+  principal starts later is in scope from its start, and a service from
+  when D's grant of it is installed until that grant ends.
 * **Its work.** admit/3 decodes the request and refuses anything the
   interface does not take with `{error, badarg}`. Each request it admits
   runs in a query worker of its own (erx_inspect_worker:serve/3), started
@@ -43,7 +45,8 @@ init(#{scope := Scope} = Grant) ->
     {ok, #{scope => Scope, worker => maps:get(worker, Grant, #{view => fun erx_inspector:view/1})}}.
 
 scope(all) -> true;
-scope({principal, Principal}) -> is_integer(Principal) andalso Principal > 0;
+scope({principal, Principal, Grantee}) ->
+    is_integer(Principal) andalso Principal > 0 andalso is_integer(Grantee) andalso Grantee > 0;
 scope(_Scope) -> false.
 
 -doc """

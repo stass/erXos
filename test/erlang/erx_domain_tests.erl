@@ -186,15 +186,15 @@ deaths_kept_test() ->
 %% naming none has no root.
 inspect_scope_test() ->
     Cases = [{1, [1], true, all},
-             {2, [1], true, {principal, 2}},
-             {1, [1], false, {principal, 1}},
-             {2, [1], false, {principal, 2}},
+             {2, [1], true, {principal, 2, 20}},
+             {1, [1], false, {principal, 1, 20}},
+             {2, [1], false, {principal, 2, 20}},
              {3, [1, 3], true, all},
              {7, [7], true, all},
-             {1, [7], true, {principal, 1}},
-             {1, [], true, {principal, 1}}],
+             {1, [7], true, {principal, 1, 20}},
+             {1, [], true, {principal, 1, 20}}],
     [?assertEqual({Principal, Roots, Development, Scope},
-                  {Principal, Roots, Development, erx_domain_core:inspect_scope(Principal, Roots, Development)})
+                  {Principal, Roots, Development, erx_domain_core:inspect_scope(Principal, Roots, Development, 20)})
      || {Principal, Roots, Development, Scope} <- Cases].
 
 %% Restarts after ends that were not boot timeouts: at most 2 within 10 s, as OTP
@@ -2006,9 +2006,9 @@ inspect_view_test() ->
     Eleven = {11, none, #{name => <<"tty">>, principal => 2, state => booting, configured => false}},
     Twelve = {12, none, #{name => <<"bt">>, principal => 2, state => booting, configured => false}},
     ?assertEqual([{8, ended, none}, Nine, {10, ended, none}, Eleven, Twelve], erx_domain_core:inspect_view(all, State)),
-    ?assertEqual([{8, ended, none}, Nine], erx_domain_core:inspect_view({principal, 1}, State)),
-    ?assertEqual([{10, ended, none}, Eleven, Twelve], erx_domain_core:inspect_view({principal, 2}, State)),
-    ?assertEqual([], erx_domain_core:inspect_view({principal, 3}, State)).
+    ?assertEqual([{8, ended, none}, Nine], erx_domain_core:inspect_view({principal, 1, 9}, State)),
+    ?assertEqual([{10, ended, none}, Eleven, Twelve], erx_domain_core:inspect_view({principal, 2, 9}, State)),
+    ?assertEqual([], erx_domain_core:inspect_view({principal, 3, 9}, State)).
 
 %% The service's report of the system domain, which is not in its view: the
 %% system principal, its state from init's (booting while init starts the

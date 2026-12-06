@@ -193,6 +193,30 @@ scoped_record_keeps_what_the_scope_sees_test() ->
     ?assertEqual(Process, maps:get(attrs, erx_inspector:scoped(Record, {domain, ?SYSTEM}, [?SYSTEM]))),
     ?assertEqual(#{}, maps:get(attrs, erx_inspector:scoped(Record, {domain, ?SYSTEM}, [5]))).
 
+%% A service's path is the service's own (docs/design-service-namespace.md, "Who
+%% reads it"): its owner is {service, NAME}, which a scope covers when it is all or
+%% names the service among what it covers, the grantee's installed grants the worker
+%% read at the query. A path marked visible owner is reached only so, one marked
+%% visible all only by scope all, and an unmarked one by every scope; an owner
+%% attribute is kept only where the service is covered, and a domain in the scope
+%% covers no service. The schema declares no svc path yet, so the declarations are
+%% given here.
+a_services_path_is_covered_by_the_grantees_grants_test() ->
+    Owner = {ok, #{visible => [owner]}},
+    Held = [5, {service, start}],
+    ?assertEqual({ok, {service, start}}, erx_inspector:declared_reachable([svc, start], Owner, all)),
+    ?assertEqual({ok, {service, start}}, erx_inspector:declared_reachable([svc, start, rows, ntpd], Owner, Held)),
+    ?assertEqual(error, erx_inspector:declared_reachable([svc, start], Owner, [5])),
+    ?assertEqual(error, erx_inspector:declared_reachable([svc, start], Owner, [5, {service, bluetooth}])),
+    ?assertEqual({ok, {service, cpufreq}}, erx_inspector:declared_reachable([svc, cpufreq], {ok, #{visible => []}}, [5])),
+    ?assertEqual(error, erx_inspector:declared_reachable([svc, start], {ok, #{visible => [all]}}, Held)),
+    Process = maps:get(attrs, element(2, erx_process_records:record(self(), info(), ?SYSTEM))),
+    Record = #{kind => process, attrs => Process},
+    ?assertEqual(Process, maps:get(attrs, erx_inspector:scoped(Record, {service, start}, Held))),
+    ?assertEqual(Process, maps:get(attrs, erx_inspector:scoped(Record, {service, start}, all))),
+    ?assertEqual(#{}, maps:get(attrs, erx_inspector:scoped(Record, {service, start}, [5, {service, wifi}]))),
+    ?assertEqual(#{}, maps:get(attrs, erx_inspector:scoped(Record, {domain, 5}, [{service, start}]))).
+
 %% Of a CPU, a scoped caller sees the machine's load, its idle time and ready
 %% threads, and nothing else: not the thread it runs, its interrupts or its
 %% throttled groups. It is what inspect/3 answers for [cpus, 0] once the

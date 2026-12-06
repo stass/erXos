@@ -6,7 +6,7 @@
 The domain service's pure core (docs/design-system.md, "The domain service's
 record"; docs/design-domains.md, "Domain ids, pids and references"): ids,
 names, each domain's life, death records, configured restarts, the scope
-of a domain's inspect facet (inspect_scope/3) and the plan of an app's
+of a domain's inspect facet (inspect_scope/4) and the plan of an app's
 session (app_session/4). It makes
 no call; erx_domain_srv does the effects and keeps the state in its own heap.
 
@@ -41,7 +41,7 @@ state is a bug of the caller and fails with a badmatch.
 -export([new/1, host/1, end_begin/1, admit/4, built/5, running/2, reachable/2, ready/3, stopping/2, failed/2, ended/5,
          restart/6, held_start/4, held/1, intensity/4, fetch/2, find_pid/2, deaths/2, domains/1, info/1, fault_where/2, session_prefix/3,
          session_name/3, session_reserved/1, names_quota/0, system_user/0, app_session/4]).
--export([inspect_scope/3, inspect_view/2, system_report/3]).
+-export([inspect_scope/4, inspect_view/2, system_report/3]).
 -export_type([state/0, domain/0, origin/0, info/0, slogan/0, inspect_scope/0, inspect_entry/0, system_report/0,
               app_session/0, template_row/0, session_row/0, intensity/0, reached/0, restart/0]).
 
@@ -91,8 +91,9 @@ state is a bug of the caller and fails with a badmatch.
 %% This service's report of the system domain (system_report/3): its state
 %% and principal, and its name where its runtime is alive.
 -type system_report() :: #{name => binary(), principal := pos_integer(), state := booting | running}.
-%% Every domain, or the domains of one principal (inspect_scope/3).
--type inspect_scope() :: all | {principal, pos_integer()}.
+%% Every domain and service, or the domains of one principal and the services
+%% its grantee's domain holds (inspect_scope/4).
+-type inspect_scope() :: all | {principal, pos_integer(), pos_integer()}.
 %% A domain of the inspect view (inspect_view/2): its id, its inspection
 %% agent, and this service's report of it, none for a domain that ended;
 %% configured holds for a domain of a configured row alone, so a path such a
@@ -570,21 +571,25 @@ fault_addr(_Kind, _Addr) ->
 hex(N) -> ["0x", string:lowercase(integer_to_list(N, 16))].
 
 -doc """
-The scope of the inspect facet the service mints for a domain of Principal
-(docs/design-live.md, "The inspect service"): `all`, every domain, for root
-in a development build, and otherwise `{principal, Principal}`, the
-principal's own domains, which the inspector resolves at each query. Root is
-any of Roots, the system manifest's system-shell principals, and Development
-is the manifest's development flag (erx_build:development/0); the caller
-reads both, so no principal number is root by itself. This is the one
-decision of an inspect facet's scope.
+The scope of the inspect facet the service mints for Grantee, a domain of
+Principal (docs/design-live.md, "The inspect service";
+docs/design-service-namespace.md, "The scope"): `all`, every domain and
+service, for root in a development build, and otherwise
+`{principal, Principal, Grantee}`: the principal's own domains, and the
+services whose grant to Grantee is installed, both of which the inspector
+resolves at each query, so no set of services is fixed here. Root is any of
+Roots, the system manifest's system-shell principals, and Development is the
+manifest's development flag (erx_build:development/0); the caller reads
+both, so no principal number is root by itself. This is the one decision of
+an inspect facet's scope.
 """.
--spec inspect_scope(pos_integer(), [pos_integer()], boolean()) -> inspect_scope().
-inspect_scope(Principal, Roots, Development)
-  when is_integer(Principal), Principal > 0, is_list(Roots), is_boolean(Development) ->
+-spec inspect_scope(pos_integer(), [pos_integer()], boolean(), pos_integer()) -> inspect_scope().
+inspect_scope(Principal, Roots, Development, Grantee)
+  when is_integer(Principal), Principal > 0, is_list(Roots), is_boolean(Development),
+       is_integer(Grantee), Grantee > 0 ->
     case Development andalso lists:member(Principal, Roots) of
         true -> all;
-        false -> {principal, Principal}
+        false -> {principal, Principal, Grantee}
     end.
 
 -doc """
@@ -593,9 +598,10 @@ The domains Scope covers, for the inspector's query worker
 domain of the scope with the inspection agent its ready report named,
 `none` while it has none, and this service's report of it, its name,
 principal and state; and each domain whose death record is kept, `ended`
-with no report. `{principal, P}` covers P's domains, living and ended, so
-the inspector resolves a principal's scope from these records at each
-query.
+with no report. `{principal, P, D}` covers P's domains, living and ended,
+so the inspector resolves a principal's scope from these records at each
+query; the services D holds are the mint core's to say
+(erx_domain_mints:installed_services/2).
 """.
 -spec inspect_view(inspect_scope(), state()) -> [inspect_entry()].
 inspect_view(Scope, #{domains := Domains, deaths := Deaths}) ->
@@ -645,8 +651,8 @@ inspect_state(ready) -> running;
 inspect_state(stopping) -> ending.
 
 covers(all, _Principal) -> true;
-covers({principal, Principal}, Principal) -> true;
-covers({principal, _Other}, _Principal) -> false.
+covers({principal, Principal, _Grantee}, Principal) -> true;
+covers({principal, _Other, _Grantee}, _Principal) -> false.
 
 %% Only a crash's death carries a slogan.
 death(#{info := crash} = Death, Slogan) when Slogan =/= none -> Death#{slogan => Slogan};

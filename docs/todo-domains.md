@@ -249,7 +249,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `system_facts/1` is tested on no manifest that names a system-shell principal. The service tests' export
   stand-in has no `owner/1`, so a request cannot go through a facet the service minted. Give it one, mint with
   `inspect_policy => #{roots => [1], development => false}` for principal 1, expect `{error, scope}` for
-  `[kernel, log]`, and seed `inspect_scope/3` replaced by `all`; test `system_facts/1` on a packed manifest.
+  `[kernel, log]`, and seed `inspect_scope/4` replaced by `all`; test `system_facts/1` on a packed manifest.
 * [Low] facets, a request past `max_request` (`erlang/apps/erx/src/erx_inspector.erl`, `route/4`): the facet
   drops it unanswered, so the inspector waits `inspect_query_max` and a margin before `{error, failed}`. It can
   refuse such a request at once from the grant's `max_request` (`erx_facet:info/1`).

@@ -83,6 +83,17 @@ An operation has a tag, a number the core never reuses, and one deadline
 for its whole introduction, mint and installation. Introducing is skipped
 for the system domain as grantee, which every domain is connected to.
 
+The system domain's grants (docs/design-service-namespace.md, "Who reads
+it"). A grant of a service the system domain serves has no operation here:
+the facets answer to its grantee's agent report mints and installs it
+(erx_domain_srv), and {system_installed, Grantee, Id, Facets} then records each
+installed, its server system and its pair the system domain and Id, while Id
+is Grantee's current incarnation. reconcile/1 deletes such a record once its
+pair is no longer current, when its grantee's incarnation ends, and never
+starts an operation for one, so the next incarnation holds only what its own
+answer installed. So every grant a domain holds, whoever serves it, has one
+record, and installed_services/2 reads what a domain holds from it alone.
+
 The pixel area (docs/design-display.md, "The pixel area"). A pixel area is
 a fact of a pair of domains, not of an introduction: pair_area/3 decides it
 from the two parties' origins alone, a configured row's by the manifest's
@@ -184,7 +195,8 @@ of the operation is kept after it. Grants and line operations take their tags
 from one counter, so a tag names one of them at most.
 """.
 
--export([new/1, step/2, deadline/0, grants/1, granted/3, granted_names/2, granted_services/2, granted_of/3, in_place/3, settled/3,
+-export([new/1, step/2, deadline/0, grants/1, granted/3, granted_names/2, granted_services/2, granted_of/3,
+         installed_services/2, in_place/3, settled/3,
          pair_area/3]).
 -export_type([state/0, config/0, event/0, action/0, grant/0, key/0, pair/0, query/0]).
 
@@ -238,6 +250,7 @@ from one counter, so a tag names one of them at most.
                | {session_ready, id(), node(), trees(), Provides :: term()}
                | {line, Asker :: term(), name(), Session :: id(), Peer :: id(), Opening :: pid()}
                | {session_ended, id()}
+               | {system_installed, row() | {session, id()}, id(), #{name() => erx_facets:facet()}}
                | {introduced, tag(), ok | {error, term()}}
                | {minted, Origin :: non_neg_integer(), Tag :: term(), Reply :: term()}
                | {installed, Origin :: non_neg_integer(), Tag :: term()}
@@ -259,7 +272,7 @@ from one counter, so a tag names one of them at most.
 -type incarnation() :: {id(), reachable, node()} | {id(), ready, node(), Providers :: #{name() => pid()}}
                      | {id(), ended}.
 -opaque state() :: #{declared := #{row() => [name()]},
-                     grants := #{key() => #{server := row() | {app, binary()}, service := name(), limits := map(),
+                     grants := #{key() => #{server := row() | system | {app, binary()}, service := name(), limits := map(),
                                             mark := boolean(), state := grant()}},
                      providers := #{binary() => {id(), pid()}},
                      commanders := #{id() => ro | rw},
@@ -381,7 +394,20 @@ none of them: its grantee learns it from its registry.
 -spec granted_services(row() | system, state()) -> [{name(), row()}].
 granted_services(Grantee, #{grants := Grants}) ->
     lists:usort([{Name, Server} || {Holder, Name} := #{server := Server, service := Service} <- Grants,
-                                   Holder =:= Grantee, Name =:= Service]).
+                                   Holder =:= Grantee, Name =:= Service, Server =/= system]).
+
+-doc """
+The services whose grant to the domain Id is installed now, sorted: those its
+configured servers serve and those of the system domain its facets answer
+installed, read from the grants' one record. An inspect facet whose grantee is
+Id covers these services (docs/design-service-namespace.md, "Who reads it"). A
+drive window, installed under {drive, N}, and an app's tree, under
+{svc, Name}, are no service's grant and cover nothing.
+""".
+-spec installed_services(id(), state()) -> [name()].
+installed_services(Id, #{grants := Grants}) ->
+    lists:usort([Name || {_Grantee, Name} := #{service := Service, state := {installed, {_Server, Holder}, _}} <- Grants,
+                         Holder =:= Id, Name =:= Service]).
 
 -doc """
 The names of the services granted_services/2 finds for Grantee whose interface, the
@@ -568,6 +594,16 @@ on_event({session_ended, Id}, #{sessions := Sessions} = State) ->
         false ->
             %% A session the core never heard reach it may still be a line's peer.
             end_lines(Id, State)
+    end;
+on_event({system_installed, Grantee, Id, Facets}, #{grants := Grants} = State) ->
+    case grantee_id(Grantee, State) of
+        Id ->
+            Pair = {?ERX_SYSTEM_DOMAIN_ID, Id},
+            Installed = #{{Grantee, Name} => (entry(system, Name, #{}, false))#{state := {installed, Pair, Facet}}
+                          || Name := Facet <- Facets},
+            {[], State#{grants := maps:merge(Grants, Installed)}};
+        _NotCurrent ->
+            {[], State}
     end;
 on_event({line, Asker, Name, Session, Peer, Opening}, State) ->
     request_line(Asker, Name, Session, Peer, Opening, State);
@@ -890,9 +926,12 @@ reconcile(#{grants := Grants} = State) ->
 
 follow(Key, State) ->
     Want = current_pair(Key, State),
-    #{state := Have} = grant_entry(Key, State),
-    case carried_pair(Have) of
-        Want -> {[], State};
+    #{server := Server, state := Have} = grant_entry(Key, State),
+    case {carried_pair(Have), Server} of
+        {Want, _} -> {[], State};
+        %% The system domain's grant ended with its grantee's incarnation; only the next
+        %% incarnation's facets answer grants it again.
+        {_, system} -> {[], remove_grant(Key, State)};
         _ -> start(Key, Want, cancel(Have), State)
     end.
 
@@ -1049,7 +1088,10 @@ drop_own_tree(Id, {Name, _Mint}, #{grants := Grants} = State) ->
         #{} -> {[], State}
     end.
 
-%% The id of Server's ready incarnation that provides Service, or none.
+%% The id of Server's ready incarnation that provides Service, or none; the system
+%% domain is always ready.
+server_id(system, _Service, _State) ->
+    ?ERX_SYSTEM_DOMAIN_ID;
 server_id({app, Name}, svc, #{providers := Providers}) ->
     case Providers of
         #{Name := {Id, _Mint}} -> Id;
@@ -1094,6 +1136,9 @@ find(Tag, #{grants := Grants}) ->
 
 grant_entry(Key, #{grants := Grants}) ->
     maps:get(Key, Grants).
+
+remove_grant(Key, #{grants := Grants} = State) ->
+    State#{grants := maps:remove(Key, Grants)}.
 
 set_grant(Key, Grant, #{grants := Grants} = State) ->
     State#{grants := Grants#{Key := (maps:get(Key, Grants))#{state := Grant}}}.

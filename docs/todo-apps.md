@@ -13,12 +13,10 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   each step one change with its tests and seeded faults, and each path moving with every reader and
   writer of it (commands, `tools/lib/erx/*.rb`, the guide, README). The `files` mark, the generator's
   rules of the `svc` branch, `erx_schema:service/1` and `erx_schema:files/1` and the source check
-  `Erx::ServiceNames` are built; the schema declares no `svc` path until step 4. What remains: (2)
-  `inspect_scope/4` with the grantee's id, coverage from its installed grant records read at each query,
-  and the owner `{service, NAME}` in `erx_inspector`, where the domain service keeps no grant record of a
-  service the system domain serves (`start`, `machine`): `erx_domain_mints` records only the grants of
-  configured domains' services, and the system domain's are minted in the facets answer, so the design's
-  coverage of `start` needs either such records or a rule for the system domain's grants; (3) the
+  `Erx::ServiceNames` are built, and so are `inspect_scope/4` with the grantee's id, the owner
+  `{service, NAME}` in `erx_inspector` and coverage from the grantee's installed grant records, read at
+  each query, one record for every grant, the system domain's included; the schema declares no `svc` path
+  until step 4. What remains: (3) the
   inspect view carrying each service's server, and the worker and the agent routing by it; (4)
   `erx_procfs`'s two roots and its reuse of what a walk
   learned (no query for an unmarked literal directory below a service, the walk's record kept for the open,

@@ -67,23 +67,25 @@ calls reach the system domain's own domain library.
 """.
 
 -export([call/3, start/3, await/1, serve/3]).
--export([check/3, owned/2]).
+-export([check/3, owned/2, resolve/2]).
 
 -include("generated/erx_abi.hrl").
 
 -type query() :: {inspect, [erx_schema:segment()], map()} | {entries, [erx_schema:segment()]}
                | {literals, [erx_schema:segment()]}.
-%% The domain service's view: the domains a scope covers, and the names of the
-%% rows the boot manifest configures, the same whatever the scope.
--type view() :: #{domains := [erx_domain_core:inspect_entry()], configured := [binary()]}.
-%% view gives the domains a scope covers, `all` or `{principal, P}`;
+%% The domain service's view: the domains a scope covers, the names of the
+%% rows the boot manifest configures, the same whatever the scope, and for a
+%% principal's scope the services its grantee holds now.
+-type view() :: #{domains := [erx_domain_core:inspect_entry()], configured := [binary()],
+                  services => [atom()]}.
+%% view gives what a scope covers, `all` or `{principal, P, D}`;
 %% query_max narrows the query's deadline, for a caller's own timeout
 %% (erx_inspector:inspect/2) or a test; agent_wait narrows an agent's wait
 %% for a test; kernel collects a domain's group or budget, for a test;
 %% system gives the domain service's report of the system domain
 %% (erx_inspector:system_report/0), for a test; devices reads the device
 %% service's table, erx_inspector:devices/0 by default, for a test.
--type options() :: #{view := fun((all | {principal, pos_integer()}) -> {ok, view()} | unavailable),
+-type options() :: #{view := fun((all | {principal, pos_integer(), pos_integer()}) -> {ok, view()} | unavailable),
                      kernel => fun((group | budget, pos_integer()) -> erx_schema:record()),
                      system => fun(() -> {ok, erx_domain_core:system_report()} | none | unavailable),
                      devices => fun(() -> {ok, [erx_domain_lib:device()]} | unavailable),
@@ -179,11 +181,9 @@ forwarded(Facet, Owner, Until, Scope, Options) ->
         ok
     end.
 
-%% What the query runs under: its deadline, the scope resolved to domain
-%% ids, the domains it may ask with their agents, and whether the view is
-%% known; an unknown view makes every listing partial. A principal's scope
-%% is its domains in the view, so without the view it is unknown, and the
-%% query fails rather than answer as if the principal had no domains. Owner
+%% What the query runs under: its deadline, the scope resolved to what it
+%% covers (resolve/2), the domains it may ask with their agents, and whether
+%% the view is known; an unknown view makes every listing partial. Owner
 %% is the monitor of the process that started the worker, whose end ends it.
 context(Scope, Options, Owner) ->
     QueryMax = maps:get(query_max, Options, ?ERX_INSPECT_QUERY_MAX),
@@ -199,13 +199,25 @@ context(Scope, Options, Owner) ->
       scope => Resolved, domains => Domains, known => Known, configured => configured(Answer),
       machine => machine(ViewScope, Answer, View), self => erx_inspector:runtime_domain()}.
 
-view_scope({principal, _} = Scope) -> Scope;
+view_scope({principal, _, _} = Scope) -> Scope;
 view_scope(_Scope) -> all.
 
+-doc """
+The scope a query of the facet's Scope runs at, from the domain service's
+view Answer, with the view's domains it may ask and whether the view is
+known. `{principal, P, D}` covers P's domains in the view and each service
+the view says D holds now, `{service, NAME}`, so what it covers is read at
+each query (docs/design-service-namespace.md, "The scope"); without the
+view it is unknown, and the query fails rather than answer as if the
+principal had no domains and its grantee held nothing.
+""".
+-spec resolve(erx_inspector:query_scope(), {ok, view()} | unavailable) ->
+          {erx_inspector:scope() | unknown, [erx_domain_core:inspect_entry()], boolean()}.
 resolve(all, {ok, #{domains := View}}) -> {all, View, true};
 resolve(all, unavailable) -> {all, [], false};
-resolve({principal, _}, {ok, #{domains := View}}) -> {[Id || {Id, _Agent, _Service} <- View], View, true};
-resolve({principal, _}, unavailable) -> {unknown, [], false};
+resolve({principal, _, _}, {ok, #{domains := View, services := Held}}) ->
+    {[Id || {Id, _Agent, _Service} <- View] ++ [{service, Name} || Name <- Held], View, true};
+resolve({principal, _, _}, unavailable) -> {unknown, [], false};
 resolve(Ids, {ok, #{domains := View}}) when is_list(Ids) ->
     {Ids, [Entry || {Id, _, _} = Entry <- View, lists:member(Id, Ids)], true};
 resolve(Ids, unavailable) when is_list(Ids) -> {Ids, [], false}.

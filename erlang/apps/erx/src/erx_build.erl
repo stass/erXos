@@ -134,7 +134,7 @@ The facts of the system manifest `file:read_file/1` returned, from one parse
 of it:
 
 * roots, its system-shell principals by principal number, the principals
-  erx_domain_core:inspect_scope/3 takes as root;
+  erx_domain_core:inspect_scope/4 takes as root;
 * development, its development flag (development/1);
 * principals, its system principal's number and each principal's name by
   number (principals/1), which erx_domain_core:session_prefix/3 names a

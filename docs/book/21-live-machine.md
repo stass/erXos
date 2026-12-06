@@ -239,19 +239,23 @@ The agent, the query worker and the inspect facet are **Built**.
 
 ### 21.1.4 Scope
 
-A scope is either `all` or `{principal, P}`. It names a principal, not
-a list of domains, because the worker resolves P to its domains at each
-query, so a domain the principal starts later is in scope from its
-start (`erlang/apps/erx/src/erx_inspect_facet.erl`). In a development
+A scope is either `all` or `{principal, P, D}`, a principal and the
+grantee's own domain. It names them, not a list of domains or
+services, because the worker resolves P to its domains and D to the
+services it holds at each query, so a domain the principal starts
+later is in scope from its start
+(`erlang/apps/erx/src/erx_inspect_facet.erl`). In a development
 build root's session holds a facet of scope `all`; in a release build
 only the system shell, at a console line marked secure, inspects the
 whole machine ([design-live.md, Inspection](../design-live.md#inspection)).
-The design adds the grantee's own domain to a scope, `{principal, P,
-D}`, for the state of a service: what the schema marks `owner` there is
-read by a session while it holds that service's tree, which the worker
-learns from the domain service's grant records at each query, as it
-learns the principal's domains. A tree an app was offered and not
-given, or one whose grant has ended, shows it nothing
+The services D holds decide who reads a service's own state: what the
+schema marks `owner` under `svc` is read by a session while it holds
+that service's tree, which the worker learns from the domain service's
+grant records, one for every grant whoever serves it
+(`erlang/apps/erx_domain/src/erx_domain_mints.erl`). The scope and
+its coverage are built; the paths under `svc` it governs are designed.
+A tree an app was offered and not given, or one whose grant has ended,
+shows it nothing
 ([design-service-namespace.md, Who reads it](../design-service-namespace.md#who-reads-it)).
 So in a release build the session that holds the Bluetooth tree reads
 the controller's state and counters and the bonds, and the one that
