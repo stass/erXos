@@ -45,3 +45,9 @@ inspection 7
   path listing log
     entries label 100
     append_only
+  path listing svc
+  path thing svc radio
+    files ctl pair
+  path listing svc radio peers
+  path process svc radio peers *index
+  path listing svc clock

@@ -459,7 +459,7 @@ module Erx
                    trace_rows/0, trace_row/1,
                    reporter_label/1, unit_label/1, type/1, declarations/0, valid/2, validate_attr/4,
                    validate_record/1, resolve/1, resolve_text/1, segment_text/1, report_layout/1, decode_report/2,
-                   served_by/1, status_name/1]).
+                   served_by/1, service/1, files/1, status_name/1]).
           -export_type([record/0, attr/0, reporter/0, value/0, segment/0, proc_id/0, descriptor/0, declaration/0]).
           %% record() is the inspection record's name in docs/design-live.md.
           -compile({nowarn_redefined_builtin_type, [{record, 0}]}).
@@ -512,7 +512,9 @@ module Erx
           label_functions(inspection),
           type_function(inspection),
           declarations_function(inspection),
-          served_by_function(inspection)
+          served_by_function(inspection),
+          service_function(inspection),
+          files_function(inspection)
         ]
         sections.join("\n\n") + "\n"
       end
@@ -617,6 +619,33 @@ module Erx
          "%% mark of its top-level segment, or none.\n" \
          '-spec served_by(term()) -> {ok, binary()} | none.',
          *clauses, "served_by(_Path) ->\n    none."].join("\n")
+      end
+
+      # One clause for each service the schema's svc branch describes, which
+      # every path below svc NAME inherits (docs/design-service-namespace.md,
+      # "The schema's `svc` branch").
+      def service_function(inspection)
+        clauses = inspection.paths.select { |path| path.service && path.segments.size == 2 }.map do |path|
+          "service([#{atom(Inspection::SERVICES)}, #{atom(path.service)} | _]) ->\n    {ok, #{binary(path.service)}};"
+        end
+        ["%% The service a path under svc belongs to, the name of its manifest\n" \
+         "%% row, or none for a path outside a service.\n" \
+         '-spec service(term()) -> {ok, binary()} | none.',
+         *clauses, "service(_Path) ->\n    none."].join("\n")
+      end
+
+      # One clause for each described service, its files mark: the one list
+      # of the files its tree serves beside its records.
+      def files_function(inspection)
+        clauses = inspection.paths.select { |path| path.service && path.segments.size == 2 }.map do |path|
+          files = (path.files || []).map { |name| binary(name) }
+          "files(#{binary(path.service)}) ->\n    {ok, [#{files.join(', ')}]};"
+        end
+        ["%% The files the tree of the described service Name serves beside its\n" \
+         "%% records, as service/1 names it, in the mark's order; none for a\n" \
+         "%% service the schema does not describe.\n" \
+         '-spec files(term()) -> {ok, [binary()]} | none.',
+         *clauses, "files(_Name) ->\n    none."].join("\n")
       end
 
       # A member type by name; a built-in or a root type inline.

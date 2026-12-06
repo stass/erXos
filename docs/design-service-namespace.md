@@ -378,7 +378,8 @@ what they mean for a domain's:
 
 A service's path that carries no `visible` mark is reached by every
 facet, and the generator requires such a path, where its kind has
-attributes, to hold at least one of class `any`, so no reader is shown
+attributes, to hold at least one of class `any` in every build, so no
+reader is shown
 a record all of whose attributes are withheld. A path
 marked `visible owner` or `visible all` answers `{error, scope}` to
 every other caller, as a path that names nothing does.
@@ -622,8 +623,11 @@ with a sample that breaks only it:
   check ([design-app-trees.md](design-app-trees.md#invariants)) with
   "a service's path" where it said "a top-level path a configured
   domain serves";
-* a service's path with no `visible` mark, whose kind has attributes,
-  holds one of class `any`.
+* a service's path that no `visible` mark of its own or of a prefix
+  closes (`visible any` closes nothing), whose kind has attributes,
+  holds one of class `any` that every build reports;
+* no path has a literal segment `status`, the name of a record's
+  file, and no path under `svc` carries `served_by`.
 
 It generates `erx_schema:service/1`, a path's service or `none`, and
 `erx_schema:files/1`, a described service's files, the one list of
@@ -895,16 +899,18 @@ among them. Nothing here blocks release 0.2, and WiFi keeps
 `/proc/wifi` until its step. [todo-apps.md](todo-apps.md) tracks the
 steps.
 
-1. **The schema.** The `svc` branch, the `files` mark and the
-   generator's rules, with `erx_schema:service/1`. The branch is
-   empty, so nothing moves.
+1. **The schema.** The `files` mark and the generator's rules of the
+   `svc` branch, with `erx_schema:service/1`, `erx_schema:files/1` and
+   the source check of the described names. The schema declares no
+   `svc` path yet, so nothing moves.
 2. **The scope.** `inspect_scope/4` with the grantee's id, the owner
    `{service, NAME}` in `erx_inspector`, and coverage from the
    grantee's installed grant records, read at each query.
 3. **The route.** The inspect view carries each service's server; the
    worker and the agent route a service's path by it. `served_by`
    stays for the paths that have not moved.
-4. **The directory.** `erx_procfs`'s two roots and its three rules of
+4. **The directory.** The listing `svc` declared, `erx_procfs`'s two
+   roots, so `/proc` never lists it, and its three rules of
    [Reading state](#reading-state), the `/svc` entry's expansion by
    installed name and `mount_own/2`'s placement, with
    `erx_schema:files/1` the one list of a tree's files.

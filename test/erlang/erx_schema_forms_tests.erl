@@ -140,7 +140,8 @@ match(_, _) -> false.
 
 resolve_term_test() ->
     Paths = [{[], listing}, {[things], listing}, {[things, 3], thing}, {[things, 3, secret], listing},
-             {[named], listing}, {[named, <<"a.b">>], thing}, {[owners, {pid, 0, 1, 0}], process}, {[log], listing}],
+             {[named], listing}, {[named, <<"a.b">>], thing}, {[owners, {pid, 0, 1, 0}], process}, {[log], listing},
+             {[svc], listing}, {[svc, radio], thing}, {[svc, radio, peers, 4], process}, {[svc, clock], listing}],
     [begin
          ?assertEqual(1, matching(Path)),
          ?assertMatch({ok, #{kind := Kind}}, erx_schema:resolve(Path))
@@ -156,9 +157,24 @@ path_marks_test() ->
     {ok, Log} = erx_schema:resolve([log]),
     ?assertMatch(#{entries := {{type, label}, 100}, append_only := true, visible := []}, Log),
     {ok, Root} = erx_schema:resolve([]),
-    ?assertEqual({literals, [things, named, owners, log]}, maps:get(children, Root)),
+    ?assertEqual({literals, [things, named, owners, log, svc]}, maps:get(children, Root)),
     {ok, Things} = erx_schema:resolve([things]),
     ?assertEqual({variable, {type, index}}, maps:get(children, Things)).
+
+%% The services' branch (docs/design-service-namespace.md, "The schema's
+%% `svc` branch"): a path's service is its second segment under svc, and a
+%% described service's files are its mark's, none where it has no mark.
+service_test() ->
+    [?assertEqual({ok, <<"radio">>}, erx_schema:service(Path))
+     || Path <- [[svc, radio], [svc, radio, peers], [svc, radio, peers, 4]]],
+    ?assertEqual({ok, <<"clock">>}, erx_schema:service([svc, clock])),
+    [?assertEqual(none, erx_schema:service(Path))
+     || Path <- [[], [svc], [things, 3], [radio], [<<"svc">>, radio], [svc, <<"radio">>], svc, not_a_path]].
+
+files_test() ->
+    ?assertEqual({ok, [<<"ctl">>, <<"pair">>]}, erx_schema:files(<<"radio">>)),
+    ?assertEqual({ok, []}, erx_schema:files(<<"clock">>)),
+    [?assertEqual(none, erx_schema:files(Name)) || Name <- [radio, <<"peers">>, <<"svc">>, <<"things">>, <<>>]].
 
 resolve_text_test() ->
     Texts = [{<<>>, []}, {<<"/">>, []}, {<<"things">>, [things]}, {<<"/things/3">>, [things, 3]},

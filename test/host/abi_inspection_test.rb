@@ -349,6 +349,98 @@ class AbiInspectionTest < Minitest::Test
     model(bare.sub('reporters runtime', 'reporters service'))
   end
 
+  # The services' branch (docs/design-service-namespace.md, "The schema's
+  # `svc` branch"): each path below `svc` names its service, the files
+  # mark is the service path's, a runtime kind may sit at a service's
+  # path, and each rule is seeded by a sample that breaks only it.
+  SERVICES = <<~INSPECTION
+    inspection 1
+      integer index 0 9
+      kind stack
+        attr state index reporters runtime visible all build all projections shell
+        attr name index reporters runtime visible any build all projections shell
+      kind clock
+        attr rate index reporters service visible owner build all projections shell
+      path listing
+      path listing svc
+      path stack svc radio
+        files ctl pair
+      path listing svc radio peers
+      path stack svc radio peers *index
+      path clock svc cpufreq
+        visible owner
+  INSPECTION
+
+  def test_the_services_branch_names_each_path_s_service_and_files
+    paths = model(SERVICES).inspection.paths
+    assert_equal [nil, nil, 'radio', 'radio', 'radio', 'cpufreq'], paths.map(&:service)
+    assert_equal [nil, nil, %w[ctl pair], nil, nil, nil], paths.map(&:files)
+  end
+
+  def test_svc_is_a_listing
+    assert_refused(SERVICES.sub("  path listing svc\n", "  path clock svc\n"), /\[svc\] is a listing/)
+  end
+
+  def test_a_service_is_a_literal_segment
+    variable = SERVICES.sub(/  path stack svc radio\n.*\z/m, "  path clock svc *index\n")
+    assert_refused(variable, /a service under svc is a literal segment/)
+  end
+
+  def test_a_path_below_a_service_continues_with_a_literal_segment
+    variable = SERVICES.sub("  path listing svc radio peers\n  path stack svc radio peers *index\n",
+                            "  path stack svc radio *index\n")
+    assert_refused(variable, /a path below a service continues with a literal segment/)
+  end
+
+  def test_files_marks_a_service_s_path_alone
+    deeper = SERVICES.sub("    files ctl pair\n", '').sub("svc radio peers\n", "svc radio peers\n    files ctl\n")
+    assert_refused(deeper, /files marks a service's path, svc NAME, alone/)
+    top = SERVICES.sub("    files ctl pair\n", '').sub("  path listing svc\n", "  path listing svc\n    files ctl\n")
+    assert_refused(top, /files marks a service's path, svc NAME, alone/)
+  end
+
+  def test_files_names_no_status_no_record_and_no_name_twice
+    assert_refused(SERVICES.sub('files ctl pair', 'files ctl status'), /files names status, the record's own file/)
+    assert_refused(SERVICES.sub('files ctl pair', 'files ctl peers'), /files names peers, a record of the service/)
+    assert_refused(SERVICES.sub('files ctl pair', 'files ctl ctl'), /files names ctl twice/)
+    assert_refused(SERVICES.sub('files ctl pair', 'files'), /expected files NAME/)
+  end
+
+  def test_an_unmarked_service_path_holds_an_attribute_of_class_any
+    hidden = SERVICES.sub('visible any build', 'visible all build')
+    assert_refused(hidden, /service path svc radio, which no visible mark closes, holds no attribute of class any/)
+    model(SERVICES.sub("    files ctl pair\n", "    files ctl pair\n    visible owner\n").sub('visible any build', 'visible all build'))
+  end
+
+  # A visible any mark closes nothing, and an attribute a release build
+  # leaves out is no attribute every build shows.
+  def test_visible_any_and_a_development_attribute_do_not_meet_the_any_rule
+    open = SERVICES.sub("    files ctl pair\n", "    files ctl pair\n    visible any\n").sub('visible any build', 'visible all build')
+    assert_refused(open, /service path svc radio, which no visible mark closes/)
+    development = SERVICES.sub('visible any build all', 'visible any build development')
+    assert_refused(development, /service path svc radio, which no visible mark closes/)
+  end
+
+  # A record never takes the name of a directory's status file, which
+  # /proc's walk answers before any child.
+  def test_a_record_named_status_is_refused
+    assert_refused(SERVICES.sub('svc radio peers', 'svc radio status'), /status is a record's own file/)
+  end
+
+  # A service's server is the manifest's, never a served_by mark.
+  def test_served_by_on_the_services_branch_is_refused
+    assert_refused(SERVICES.sub("  path listing svc\n", "  path listing svc\n    served_by bt\n"),
+                   /served_by marks no path of svc/)
+  end
+
+  # AT1 with a service's path (docs/design-app-trees.md): a runtime kind
+  # outside svc and the other reporting paths is refused, as before.
+  def test_a_runtime_kind_at_a_service_path_alone_is_admitted
+    model(SERVICES)
+    outside = SERVICES + "  path stack radio\n"
+    assert_refused(outside, /kind stack, which runtime reports, is at a top-level path no served_by marks/)
+  end
+
   # AT1 below the top level (docs/design-app-trees.md): a runtime kind deeper
   # in a machine path that names no domain, process or device is refused too.
   def test_a_runtime_kind_at_a_machine_path_of_no_owner_is_refused

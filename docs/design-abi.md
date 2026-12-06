@@ -864,11 +864,15 @@ A path's marks, at four spaces:
   named twice; a variable segment directly below `[svc, NAME]`; a
   kind with an attribute `runtime` reports at a path that is not
   under a domain id, a process id, a device or a service's path;
-  and a service's path with no `visible` mark whose kind has
-  attributes and none of class `any`. It generates
+  a service's path that no `visible` mark but `any`, its own or a
+  prefix's, closes, whose kind has attributes and none of class
+  `any` with `build all`; a literal segment `status`; and
+  `served_by` under `svc`. It generates
   `erx_schema:service/1`, which gives a path's service as `{ok,
   Binary}`, or `none`, and `erx_schema:files/1`, a described
-  service's files, the one list of them: `erx_facets` places an
+  service's files by the name `service/1` gives, `{ok, [Binary]}`
+  in the mark's order, or `none` for a name the schema does not
+  describe, the one list of them: `erx_facets` places an
   entry for each in the directory of a tree installed under the
   service's name, an atom, and the service's tree lists and walks
   those names and no other. The path exists only on a machine whose

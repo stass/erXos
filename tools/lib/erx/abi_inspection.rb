@@ -40,10 +40,13 @@ module Erx
     # is marked with (docs/design-display.md, "Presentations"), or nil.
     # SERVED_BY is the name of the configured domain that serves the path,
     # the mark of its top-level prefix, or nil (docs/design-live.md, "A service's
-    # path").
+    # path"). SERVICE is the service a path under `svc` belongs to, its second
+    # segment, or nil; FILES is the files the `files` mark gives a service's
+    # own path, svc NAME, or nil (docs/design-service-namespace.md, "The
+    # schema's `svc` branch").
     InspectionPath = Struct.new(:kind, :segments, :entries, :append_only, :present,
-                                :visibility, :served_by, :literal_children, :variable_child,
-                                keyword_init: true)
+                                :visibility, :served_by, :service, :files, :literal_children,
+                                :variable_child, keyword_init: true)
     InspectionSchema = Struct.new(:version, :units, :types, :member_types, :stopgaps,
                                   :kinds, :paths, :trace_rows, keyword_init: true)
 
@@ -70,6 +73,11 @@ module Erx
       MAX_LIST = 1000
       MAX_TUPLE = 16
       MAX_SEGMENTS = 16
+      # The top-level literal of the services' branch, and the file every
+      # record of a service is shown as, which no tree's file may take
+      # (docs/design-service-namespace.md, "The schema's `svc` branch").
+      SERVICES = 'svc'
+      STATUS_FILE = 'status'
       MAX_SEGMENT_TEXT = 256
       # A presentation's name is the `type` of the OSC 8 link grammar
       # (docs/design-display.md, "Links and the input context"): a lower-case
@@ -499,6 +507,7 @@ module Erx
             check_prefixes(line, item, shapes)
             check_extension(line, item, shapes)
             check_served(line, item, shapes, kinds)
+            check_service(line, item, shapes, kinds)
           end
           check_presentations(declared, types)
           declared.map { |_line, item| complete(item, shapes) }
@@ -554,13 +563,42 @@ module Erx
           line.fail!("a path has at most #{MAX_SEGMENTS} segments") if segments.size > MAX_SEGMENTS
           marks = path_marks(children, types)
           line.fail!('served_by marks a top-level literal path alone') if marks[:served_by] && (segments.size != 1 || segments.first.variable?)
+          line.fail!("served_by marks no path of #{SERVICES}, whose server the manifest names") if marks[:served_by] && service_branch?(segments)
+          check_service_segments(line, kind, segments, marks[:files])
           [line, InspectionPath.new(kind: kind, segments: segments, entries: marks[:entries],
                                     append_only: marks[:append_only], present: marks[:present],
-                                    visibility: marks[:visible], served_by: marks[:served_by])]
+                                    visibility: marks[:visible], served_by: marks[:served_by],
+                                    files: marks[:files])]
         end
 
+        # The rules of the services' branch that one path decides: `svc` is a
+        # listing, each service and each name directly inside a service's
+        # directory is a literal segment the schema fixes, and the files mark
+        # sits on a service's own path, svc NAME, naming neither the record's
+        # status file nor a file twice.
+        def check_service_segments(line, kind, segments, files)
+          under = service_branch?(segments)
+          line.fail!('[svc] is a listing') if under && segments.size == 1 && kind != 'listing'
+          line.fail!('a service under svc is a literal segment') if under && segments[1]&.variable?
+          line.fail!('a path below a service continues with a literal segment') if under && segments[2]&.variable?
+          return unless files
+
+          line.fail!("files marks a service's path, svc NAME, alone") unless under && segments.size == 2
+          line.fail!("files names #{STATUS_FILE}, the record's own file") if files.include?(STATUS_FILE)
+          twice = files.tally.find { |_name, count| count > 1 }
+          line.fail!("files names #{twice.first} twice") if twice
+        end
+
+        def service_branch?(segments) = segments.first&.literal == SERVICES
+
+        # The service a path under svc belongs to, its second segment's name.
+        def service_of(segments) = service_branch?(segments) ? segments[1]&.literal : nil
+
         def segment(word, line, types)
-          return InspectionSegment.new(literal: plain(word, line)) unless word.start_with?('*')
+          unless word.start_with?('*')
+            line.fail!("#{STATUS_FILE} is a record's own file, never a path's segment") if word == STATUS_FILE
+            return InspectionSegment.new(literal: plain(word, line))
+          end
 
           name = word.delete_prefix('*')
           type = reference(name, line)
@@ -597,6 +635,9 @@ module Erx
             when 'served_by'
               line.fail!('expected served_by NAME') unless words.size == 2
               marks[:served_by] = plain(words[1], line)
+            when 'files'
+              line.fail!('expected files NAME...') unless words.size >= 2
+              marks[:files] = words.drop(1).map { |word| plain(word, line) }
             else
               line.fail!("unknown path mark #{mark}")
             end
@@ -614,20 +655,47 @@ module Erx
         # What the served_by mark promises (docs/design-abi.md, "Inspection
         # schema"): a served path's kind is reported by runtime alone, the
         # serving domain's, and a kind runtime reports sits only below a
-        # domain id, a process id or a device, or at a top-level path a
-        # configured domain serves, so no runtime speaks for the machine.
+        # domain id, a process id or a device, at a service's path under svc,
+        # or at a top-level path a configured domain serves, so no runtime
+        # speaks for the machine.
         def check_served(line, item, shapes, kinds)
           attrs = kinds.fetch(item.kind, [])
           if served_by(item, shapes)
             others = attrs.reject { |attr| attr.reporters == ['runtime'] }.map(&:key)
             line.fail!("served kind #{item.kind} has attributes another reporter than runtime reports: #{others.join(', ')}") if others.any?
-          elsif attrs.none? { |attr| attr.reporters.include?('runtime') } || names_reporter(item)
+          elsif attrs.none? { |attr| attr.reporters.include?('runtime') } || names_reporter(item) || service_of(item.segments)
             nil
           elsif item.segments.size == 1
             line.fail!("kind #{item.kind}, which runtime reports, is at a top-level path no served_by marks")
           else
             line.fail!("kind #{item.kind}, which runtime reports, is at a machine path that names no domain, process or device")
           end
+        end
+
+        # The rules of the services' branch that need the whole schema: a
+        # service's files name no record of it, and a service's path that no
+        # visible mark closes, its own or a prefix's, holds an attribute every
+        # facet reads, so no reader is shown a record all of whose attributes
+        # are withheld.
+        def check_service(line, item, shapes, kinds)
+          return unless service_of(item.segments)
+
+          clash = (item.files || []).find { |name| children_of(item, shapes).any? { |child| child.literal == name } }
+          line.fail!("files names #{clash}, a record of the service") if clash
+          attrs = kinds.fetch(item.kind, [])
+          closed = (visibility_of(item, shapes) - ['any']).any?
+          read_by_all = attrs.any? { |attr| attr.visible == 'any' && attr.build == 'all' }
+          return if attrs.empty? || closed || read_by_all
+
+          text = item.segments.map { |segment| segment.literal || "*#{segment.type}" }.join(' ')
+          line.fail!("service path #{text}, which no visible mark closes, holds no attribute of class any in every build")
+        end
+
+        # The visibility marks of ITEM and of its prefixes, outermost first.
+        def visibility_of(item, shapes)
+          (0..item.segments.size).filter_map do |length|
+            shapes.fetch(shape_of(item.segments.take(length))).last.visibility
+          end.uniq
         end
 
         # The segment types that name the domain whose runtime reports a
@@ -674,13 +742,11 @@ module Erx
 
         def complete(item, shapes)
           children = children_of(item, shapes)
-          visibility = (0..item.segments.size).filter_map do |length|
-            shapes.fetch(shape_of(item.segments.take(length))).last.visibility
-          end.uniq
           item.dup.tap do |result|
-            result.visibility = visibility
+            result.visibility = visibility_of(item, shapes)
             result.append_only = item.append_only || false
             result.served_by = served_by(item, shapes)
+            result.service = service_of(item.segments)
             result.literal_children = children.reject(&:variable?).map(&:literal)
             result.variable_child = children.find(&:variable?)&.type
           end
