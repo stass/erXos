@@ -14,9 +14,9 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   stdio's buffer); packages 3 to 5, on decisions taken (the file record, the file gate on Fiasco and the
   reply cell; the file core with `/tmp`'s tree; the resolver in C), with the mechanism sections of
   [design-tmp.md](design-tmp.md), [design-programs.md](design-programs.md) and
-  [design-files.md](design-files.md) rewritten onto the core as each lands; and packages 2 and 6 to 9 (file
+  [design-files.md](design-files.md) rewritten onto the core as each lands; and packages 2 and 6 to 8 (file
   data kept in F2FS's block cache; record lanes and a file core at the storage domain; its pages, names and
-  attributes; buffered writes in F2FS), which wait for the design's open decisions.
+  attributes), which wait for the design's open decisions.
 * [High] programs, an executable file as a program's image
   ([design-programs.md](design-programs.md#what-a-program-can-start), "File objects"; plan 1b-D,
   "`erx_exec` with `rx` grants"): not built past the resolve. `erx_program:start/1` takes only a program of
