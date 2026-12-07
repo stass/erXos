@@ -2197,8 +2197,8 @@ reader does.
 The packer fixes what the tree holds: `NAME.app`, each image package of
 the slot, a self-checking file, and nothing else. Two rows of the
 manifest grant the tree
-([design-packaging.md](design-packaging.md#the-apps-row), "the `system`
-rows"): the system domain's, `ro`, from which the package process reads
+([design-packaging.md](design-packaging.md#the-apps-row)):
+the system domain's, `ro`, from which the package process reads
 image packages' headers
 ([design-packaging.md](design-packaging.md#boot-and-recovery)), and the
 app template's, `rx`, from which an app's session mounts its package at
