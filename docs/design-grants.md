@@ -690,11 +690,12 @@ operation, the system domain's in the facets answer.
 
 The rules are one Datalog program, `tools/lib/erx/grants.dl`, in the
 language of Strata (strata-datalog), a stratified Datalog engine in
-Ruby, fetched unmodified by `make fetch` at the commit and SHA-256
-`deps.lock` pins, into `build/third_party/ruby-strata-ca3bf78/`
-(decision D2). The
+Ruby that the tree carries at `tools/strata/`, pinned to one commit
+of its repository, with an `ORIGIN.md` beside it that records the
+repository, the commit and the SHA-256 of what was imported; the
+manifest check loads it with `require` from there (decision D2). The
 program is the rules' one implementation, and the notation below is
-its language, specified by Strata's `LANGUAGE.md`: every relation
+its language, specified by `tools/strata/LANGUAGE.md`: every relation
 declares named, typed columns, a rule derives rows from rows, and
 `forbid LABEL if BODY` states a constraint the rows must never meet.
 No Ruby method restates a rule. The manifest check's grant module,
@@ -1151,7 +1152,7 @@ These look like wins and are not:
 * An interface declares its rights and their default; a service may
   state a ceiling.
 * The grant rules are a Strata program: a second language in the
-  manifest check, read by its specification, Strata's `LANGUAGE.md`.
+  manifest check, read by its specification, `tools/strata/LANGUAGE.md`.
   The grant module states each line as facts carrying its manifest
   line, and maps each finding's label to its message; each constraint
   keeps its one sample.
@@ -1235,8 +1236,8 @@ rule in Ruby.
    ceiling; aliases; omitted rights resolved to the default within the
    ceiling before any row's explicit rights are dropped; the files
    entry's two bits, the `homes` role and the write-and-exec rule, so executable homes
-   are kept; `SourceGrants.read_only` goes. Strata enters `deps.lock`
-   as a pinned commit and SHA-256, and the grant program and module
+   are kept; `SourceGrants.read_only` goes. Strata enters the tree at
+   `tools/strata/` with its `ORIGIN.md`, and the grant program and module
    start with the rights rules and `above_ceiling`,
    `ceiling_outside`, `write_and_exec` and `home_rights`; until step 4
    writes lines, the module states each facet row as the line step 4
@@ -1381,8 +1382,9 @@ Each is taken.
   depends on it.
 * **D2. The rules are a Strata program.** The build evaluates the grant
   rules with Strata (strata-datalog, MIT), a stratified Datalog engine
-  in Ruby that `make fetch` fetches unmodified at a pinned commit and
-  SHA-256 (`deps.lock`) and the manifest check loads with `require`; the program `tools/lib/erx/grants.dl` is
+  in Ruby that the tree carries at `tools/strata/`, pinned to one
+  commit and recorded in its `ORIGIN.md`, and that the manifest check
+  loads with `require`; the program `tools/lib/erx/grants.dl` is
   the rules' one implementation, and no Ruby method restates a rule.
   The start's narrowing of an app's offers stays the plan
   `erx_domain_core` makes in the system domain, where no Ruby runs.
@@ -1403,7 +1405,12 @@ Each is taken.
   checker's logic beyond its declared bounds stays in Ruby; a finding
   is located in the program, so every fact carries its manifest line;
   and Strata takes only UTF-8 strings, so each name the reader returns
-  is re-tagged.
+  is re-tagged. Strata is carried in the tree although only the build
+  uses it, unmodified: an accepted exception to CLAUDE.md's rule that
+  tools and test oracles stay out of the tree, which the dependency
+  table of [design.md](design.md) states in Strata's row. Upstream is
+  not tracked, so a fix to Strata is erXos's, as for the other
+  imported code.
 * **D3. An app's package grant is rooted at its own package file.** An
   app reads no other app's package and nothing else of the system
   partition. Reason: it narrows authority; it costs a file root in two

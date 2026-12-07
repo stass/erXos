@@ -419,7 +419,7 @@ relation, written as `grant` and `offer` lines of each service's row,
 one record and one lifecycle per grant, and the namespace, `/svc`
 visibility and connection quotas read from it. Its rules are one
 Datalog program, `tools/lib/erx/grants.dl`, which the manifest check
-runs with Strata, fetched unmodified at a pinned commit; each refusal
+runs with Strata, carried in the tree at `tools/strata/`; each refusal
 is a constraint of it with one sample that breaks only it, and no step
 adds a grant rule in Ruby. Its eight steps follow
 package 3 of
@@ -433,7 +433,7 @@ branch with its tests and seeded faults.
 | --- | --- |
 | 1. Limits | tree interfaces take no quantities; `reductions` and `period_ns` leave the interfaces, the rows and the packed facet record; the `files` exemption from the restatement refusal goes |
 | 2. One lifecycle | a grant record names its server's owner; local mints carry tags; a system-domain tree service's grants return to `idle` when its supervisor ends and are minted again |
-| 3. Rights | Strata pinned in `deps.lock` by commit and SHA-256, and the grant program and module started; interfaces declare rights and their default; the service ceiling and the aliases; `above_ceiling`, `ceiling_outside`, `home_rights` and `write_and_exec`, the last keeping executable homes |
+| 3. Rights | Strata imported at `tools/strata/` with its `ORIGIN.md`, and the grant program and module started; interfaces declare rights and their default; the service ceiling and the aliases; `above_ceiling`, `ceiling_outside`, `home_rights` and `write_and_exec`, the last keeping executable homes |
 | 4. Lines in the service row | the `facet` record and its `name` label go; the program's facts come from lines; `wrong_verb` and `written`'s declarations tie each verb to its grantee kind and refuse a grantee named twice or unknown; each board's `holds` and `offered` rows equal its parent commit's expanded relation |
 | 5. Classes and named holders | `users`, precedence and `mount` in the program, with `role_line`, `two_homes` and `mount_clash`; `WELL_KNOWN` and the derived grantee kinds go, `wifi_etc`'s administrators named in lines; `erx_ns:place/1` goes |
 | 6. Apps | `offer`, the `apps` class and `unscoped`, the apps row's `services` and `gatt` gone; each app's grant rooted at its own package file; `parts`, `confined`, `trusted` per build kind and `untrusted` |
