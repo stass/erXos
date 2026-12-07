@@ -192,9 +192,9 @@ mount_init(Parent) ->
 mounted(Volume, {ok, Window}) ->
     {ok, State} = data_mount(mount(Window, mode(erx_device_record:records()), boot_option())),
     ok = erx_f2fs_volume:hand(Volume, State),
-    {ok, {Volume, _No, _Tree, Rights} = Handle} = data_mount(erx_fs:grant(Volume, rw, #{args => args(data)})),
+    {ok, Handle} = data_mount(erx_fs:grant(Volume, rw, #{args => args(data)})),
     _ = erx_ns:unmount(?POINT),
-    ok = data_mount(erx_ns:mount(Handle, ?POINT, [Rights]));
+    ok = data_mount(erx_ns:mount(Handle, ?POINT, [rw]));
 mounted(Volume, none) ->
     erx_fs:outcome(Volume, none);
 mounted(_Volume, {error, Reason}) ->

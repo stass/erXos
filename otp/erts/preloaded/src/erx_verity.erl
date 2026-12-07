@@ -137,7 +137,7 @@ this module.
 
 %% Where an image's blocks come from: the block service's window on it, or a fid open
 %% for reading on a file server's grant, whose blocks are the file's 4 KiB blocks.
--type source() :: {window, pid()} | {file, {pid(), binary(), ro | rw | rx}, non_neg_integer()}.
+-type source() :: {window, pid()} | {file, erx_file_remote:grant(), non_neg_integer()}.
 
 %% How an open image's blocks are checked against its tree.
 -type checking() :: #{salted := erx_bytes:sha256_state(), root_hash := <<_:256>>,

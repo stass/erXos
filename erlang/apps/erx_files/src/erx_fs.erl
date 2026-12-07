@@ -123,9 +123,11 @@ collection counts them (reserve_words/2).
 %% The grant's tree: {ok, Fs}, a handle to a tree kept elsewhere, the same for the
 %% grant's life; or {own, Tree}, a tree value init made, which only this grant holds.
 %% For an own tree every callback below takes the current Tree in Fs's place and
-%% answers {Answer, Tree1}, forget {ok, Tree1}, and the grant keeps Tree1.
+%% answers {Answer, Tree1}, forget {ok, Tree1}, and the grant keeps Tree1. On an owner
+%% started shared, init answers {shared, Grant}: the grant's own value beside the
+%% owner's one tree (moduledoc).
 -type answer(Answer) :: Answer | {Answer, Tree1 :: term()}.
--callback init(Args :: term()) -> {ok, Fs :: term()} | {own, Tree :: term()}.
+-callback init(Args :: term()) -> {ok, Fs :: term()} | {own, Tree :: term()} | {shared, Grant :: term()}.
 %% A tree whose grants a facet row's `tree` may root within it (abi/services/files.txt)
 %% adds subtree: the init Args of a grant of the tree Args name, rooted at the root Tree
 %% names for Grantee, the domain the grant is for and the principal its mint named

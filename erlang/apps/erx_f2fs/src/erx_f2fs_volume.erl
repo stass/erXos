@@ -689,23 +689,16 @@ info(_Message, State) ->
     {ok, State}.
 
 %% A request of call/2 from Caller: its reply and what follows, the volume
-%% going on or ending.
-called(Request, Caller, State) ->
-    case tested(Request, State) of
-        none -> served(Request, Caller, State);
-        Tested -> Tested
-    end.
-
+%% going on or ending. A test build adds the volume's tests' one hook,
+%% {apply, Fun}: Fun run on the state in the volume process, {Reply, State1}.
 -ifdef(TEST).
-%% The volume's tests' one hook: Fun run on the state in the volume process,
-%% {Reply, State1}.
-tested({apply, Fun}, State) ->
+called({apply, Fun}, _Caller, State) ->
     {Reply, State1} = Fun(State),
     {Reply, {ok, State1}};
-tested(_Request, _State) ->
-    none.
+called(Request, Caller, State) ->
+    served(Request, Caller, State).
 -else.
-tested(_Request, _State) -> none.
+called(Request, Caller, State) -> served(Request, Caller, State).
 -endif.
 
 served(unmount, _Caller, #{core := _} = State) ->

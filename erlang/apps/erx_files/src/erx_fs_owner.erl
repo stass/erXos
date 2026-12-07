@@ -283,7 +283,7 @@ grant_words(Node) ->
 %% A grant's row: No is drawn by the shell from erlang:unique_integer/1, so
 %% no number is ever made twice in the runtime. Fs is what the tree's
 %% init/1 answered for the grant; its root is asked here.
--spec grant(grant_no(), domain(), {ok, term()} | {own, term()},
+-spec grant(grant_no(), domain(), {ok, term()} | {own, term()} | {shared, term()},
             erx_abi_enums:files_rights(), owner()) ->
           {{ok, Tree :: binary(), erx_abi_enums:files_rights()}, owner()} | {{error, atom()}, owner()}.
 grant(No, Domain, Fs, Rights, #owner{module = Module, grants = Grants, tree = Shared} = Owner)
@@ -899,13 +899,13 @@ open_at(Access, Flags, Names, Walked, {Node, Qid, _} = At, Step) ->
 %% its node go (docs/design-file-requests.md#trees).
 hold_open(Node, Qid, Entry, Qids, Step) ->
     case tree(hold, [Node], Step) of
-        {{ok, Hold}, Step1} -> add_open(#open{node = Node, qid = Qid, how = {path, Entry, Hold}}, Qids, Step1);
+        {{ok, Hold}, Step1} -> add_open(Node, Qid, {path, Entry, Hold}, Qids, Step1);
         {Other, Step1} -> {{reply, failed(Other)}, Step1}
     end.
 
 open_node(Access, Flags, Node, Qid, Qids, Step) ->
     case tree(open, [Node, p9_flags(Access, Flags)], Step) of
-        {{ok, Handle}, Step1} -> add_open(#open{node = Node, qid = Qid, how = {io, Access, Handle}}, Qids, Step1);
+        {{ok, Handle}, Step1} -> add_open(Node, Qid, {io, Access, Handle}, Qids, Step1);
         {Other, Step1} -> {{reply, failed(Other)}, Step1}
     end.
 
@@ -933,7 +933,7 @@ create(Access, Flags, Mode, Start, Names, Step) ->
 make_open(Access, Flags, Mode, Dir, Name, Walked, Step) ->
     case tree(make, [Dir, Name, {file, Mode, p9_flags(Access, Flags)}], {error, eperm}, Step) of
         {{ok, Node, Qid, Handle}, Step1} when ?IS_QID(Qid) ->
-            add_open(#open{node = Node, qid = Qid, how = {io, Access, Handle}}, Walked ++ [Qid], loose(Node, Step1));
+            add_open(Node, Qid, {io, Access, Handle}, Walked ++ [Qid], loose(Node, Step1));
         {Other, Step1} ->
             {{reply, failed(Other)}, Step1}
     end.
@@ -941,10 +941,10 @@ make_open(Access, Flags, Mode, Dir, Name, Walked, Step) ->
 %% The one place an open is made: its number is the domain's next free one,
 %% and its reply carries the qids of the nodes its walk reached, or a held
 %% mkdir's the made directory's qid.
-add_open(#open{} = Open0, Qids, #step{grant_no = No, grant = #grant{opens = Count} = Grant, opener = Opener,
-                                      domain = #domain{opens = Opens, next_open = Next} = D} = Step) ->
+add_open(Node, Qid, How, Qids, #step{grant_no = No, grant = #grant{opens = Count} = Grant, opener = Opener,
+                                     domain = #domain{opens = Opens, next_open = Next} = D} = Step) ->
     N = free_open(Next, Opens),
-    Open = Open0#open{grant = No, opener = Opener},
+    Open = #open{grant = No, opener = Opener, node = Node, qid = Qid, how = How},
     Grant1 = Grant#grant{opens = Count + 1},
     D1 = D#domain{opens = Opens#{N => Open}, next_open = (N + 1) rem ?U32,
                   openers = opened(Opener, 1, D#domain.openers)},
