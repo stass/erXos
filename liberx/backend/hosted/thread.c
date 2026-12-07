@@ -76,15 +76,6 @@ thread_slot(uint64_t thread)
 	return (&threads[thread - HANDLE_BASE]);
 }
 
-/* The thread a handle names, or NULL. Under thread_lock. */
-static hosted_thread_t *
-thread_find(uint64_t thread)
-{
-	hosted_thread_t *const slot = thread_slot(thread);
-
-	return (slot != NULL && slot->state != THREAD_FREE ? slot : NULL);
-}
-
 /* save keeps the stack being left's fake frames for its return; NULL ends them, for a stack never returned to. */
 static void
 sanitizer_before_switch(void **save, uint64_t top)
@@ -336,14 +327,16 @@ erx_thread_set_affinity(uint64_t thread, uint64_t mask)
 {
 	const long cpus = sysconf(_SC_NPROCESSORS_ONLN);
 	const uint64_t all = cpus >= 64 ? UINT64_MAX : (UINT64_C(1) << (cpus > 0 ? cpus : 1)) - 1;
-	bool named;
+	const hosted_thread_t *slot;
+	bool exists;
 
 	(void)pthread_mutex_lock(&thread_lock);
-	named = thread_find(thread) != NULL;
+	slot = thread_slot(thread);
+	exists = slot != NULL && slot->state != THREAD_FREE;
 	(void)pthread_mutex_unlock(&thread_lock);
-	if (!named)
+	if (slot == NULL)
 		return (ERX_ESTALE);
-	return ((mask & all) != 0 ? ERX_OK : ERX_EINVAL);
+	return (exists && (mask & all) != 0 ? ERX_OK : ERX_EINVAL);
 }
 
 int
@@ -353,8 +346,8 @@ erx_thread_set_clear_word(uint64_t thread, uint64_t word)
 	int status = ERX_EINVAL;
 
 	(void)pthread_mutex_lock(&thread_lock);
-	self = thread_find(thread);
-	if (self != NULL) {
+	self = thread_slot(thread);
+	if (self != NULL && self->state != THREAD_FREE) {
 		self->clear_word = word;
 		status = ERX_OK;
 	}

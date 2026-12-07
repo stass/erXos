@@ -881,7 +881,7 @@ join_helper(uint64_t arg)
 /*
  * musl's join, without musl: the word holds a nonzero identifier until the backend
  * clears it, and a thread reuses the same stack as soon as it does. The joined
- * handle names no thread.
+ * handle names no thread: a start or an affinity of it is ERX_EINVAL.
  */
 static bool
 case_join_loop(void)
@@ -903,7 +903,7 @@ case_join_loop(void)
 		if (status != ERX_OK || erx_thread_set_clear_word(thread, word_addr(&join_word)) != ERX_OK ||
 		    erx_thread_start(thread) != ERX_OK || !function_api_wait_for(&join_word, 0) ||
 		    atomic_load_explicit(&join_seen, memory_order_acquire) != round ||
-		    erx_thread_start(thread) != ERX_EINVAL)
+		    erx_thread_start(thread) != ERX_EINVAL || erx_thread_set_affinity(thread, 1) != ERX_EINVAL)
 			return (false);
 	}
 	return (erx_vm_release(ERX_CAP_SELF, base, STACK_BYTES) == ERX_OK);
