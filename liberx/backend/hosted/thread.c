@@ -67,13 +67,22 @@ static _Thread_local hosted_thread_t *thread_self;
 
 _Static_assert(sizeof(erx_thread_start_t) <= sizeof(((erx_utcb_t *)NULL)->mr), "a start record fits the message registers");
 
+/* The record a handle indexes, free or not, or NULL for a value outside the handles. Under thread_lock. */
+static hosted_thread_t *
+thread_slot(uint64_t thread)
+{
+	if (thread < HANDLE_BASE || thread - HANDLE_BASE >= THREADS_MAX)
+		return (NULL);
+	return (&threads[thread - HANDLE_BASE]);
+}
+
 /* The thread a handle names, or NULL. Under thread_lock. */
 static hosted_thread_t *
 thread_find(uint64_t thread)
 {
-	if (thread < HANDLE_BASE || thread - HANDLE_BASE >= THREADS_MAX)
-		return (NULL);
-	return (threads[thread - HANDLE_BASE].state != THREAD_FREE ? &threads[thread - HANDLE_BASE] : NULL);
+	hosted_thread_t *const slot = thread_slot(thread);
+
+	return (slot != NULL && slot->state != THREAD_FREE ? slot : NULL);
 }
 
 /* save keeps the stack being left's fake frames for its return; NULL ends them, for a stack never returned to. */
@@ -216,8 +225,12 @@ erx_thread_start(uint64_t thread)
 	int status = ERX_EINVAL;
 
 	(void)pthread_mutex_lock(&thread_lock);
-	self = thread_find(thread);
-	/* A value that names no thread is ERX_ESTALE, as a stale capability is on every backend. */
+	self = thread_slot(thread);
+	/*
+	 * A value outside the thread handles is ERX_ESTALE, as a stale capability is on every
+	 * backend. A handle inside them is an index, as natively: a thread that is not
+	 * created, a joined one included, is refused with ERX_EINVAL.
+	 */
 	if (self == NULL)
 		status = ERX_ESTALE;
 	if (self != NULL && self->state == THREAD_CREATED) {
