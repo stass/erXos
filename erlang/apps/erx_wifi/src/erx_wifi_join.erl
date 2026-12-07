@@ -35,7 +35,7 @@ group key handshake", in their order.
 -include("generated/erx_abi.hrl").
 
 -export([new/0, table/0, step/3, state/1, deadline/1, opened/1]).
--export_type([join/0, event/0, action/0, ctx/0]).
+-export_type([join/0, event/0, action/0, ctx/0, sent_rsn/0]).
 
 %% The handshake's deadlines, in milliseconds ("Joining", "Deadlines"); the connect's,
 %% wifi_connect_ms, and the time a port must stay open for its end not to count against
@@ -58,7 +58,11 @@ group key handshake", in their order.
                | {key, reference(), term()} | {deadline, reference()}.
 -type install() :: erx_wifi_mlme:install().
 -type action() :: {chip, erx_wifi_mlme:request()} | {keys, reference(), erx_wpa_holder:key_operation()}
-                | {ended, erx_wifi_memory:class(), term()}.
+                | {ended, erx_wifi_memory:class(), term()} | {log, sent_rsn()}.
+%% An association request whose RSN element is not the station's: the first field that
+%% differs, the station's element and the request's, for the station's log.
+-type sent_rsn() :: {sent_rsn_differs, sent_field(), binary(), binary() | none}.
+-type sent_field() :: akms | pairwise | group | mfpc | mfpr | absent | undecodable | other.
 %% `idle` carries only its counts. A join adds the association's fields: the BSS and
 %% the join's AKM and PMF, the station's elements (`own`), the scan's for the BSS
 %% (`scan`) and the association request's (`sent`); the supplicant's watermark,
@@ -176,8 +180,28 @@ connect_confirm(sae, {connect_confirm, _, {ok, _}}, #{sae := Sae} = Join, Ctx) w
 connect_confirm(_State, {connect_confirm, _, {ok, #{rsn := Rsn, rsnxe := Rsnxe} = Sent}}, #{own := #{rsn := Rsn}} = Join,
                 #{now := Now}) when Rsnxe =:= none; is_binary(Rsnxe) ->
     {[], Join#{state := keys, sent := Sent, deadline := Now + ?FIRST_MESSAGE_MS}};
-connect_confirm(_State, {connect_confirm, _, {ok, _}}, Join, Ctx) ->
-    finish(Join, sent_rsn_differs, Ctx).
+connect_confirm(_State, {connect_confirm, _, {ok, #{rsn := Sent}}}, #{own := #{rsn := Own}} = Join, Ctx) ->
+    Field = differing_field(Own, Sent),
+    {Actions, Idle} = finish(Join, {sent_rsn_differs, Field}, Ctx),
+    {[{log, {sent_rsn_differs, Field, Own, Sent}} | Actions], Idle}.
+
+%% The first of the RSN element's values that differs between the station's element and
+%% the one the association request carried: `absent` when it carried none,
+%% `undecodable` when it does not parse, and `other` when only bytes read/1 does not
+%% read differ (the capabilities' other bits, PMKIDs, the group management cipher).
+differing_field(_Own, none) ->
+    absent;
+differing_field(Own, Sent) ->
+    {ok, #{rsn := Ours}} = erx_wifi_elements:read(Own),
+    case erx_wifi_elements:read(Sent) of
+        {ok, #{rsn := Theirs}} ->
+            case [Key || Key <- [akms, pairwise, group, mfpc, mfpr], maps:get(Key, Ours) =/= maps:get(Key, Theirs)] of
+                [First | _] -> First;
+                [] -> other
+            end;
+        {error, _} ->
+            undecodable
+    end.
 
 %% ---- SAE, through erx_sae ----
 

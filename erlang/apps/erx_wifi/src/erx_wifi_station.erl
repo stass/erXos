@@ -185,7 +185,16 @@ act({log, {conf_refused, Refusal}}, Station) ->
     %% so no byte of the file reaches the log.
     logger:notice("wifi: /etc/wpa_supplicant.conf not taken (~ts); the configuration is unchanged~ts",
                   [erx_wifi_records:conf_refusal(Refusal), secret_hint(Refusal)]),
+    Station;
+%% Both elements in hex, so no byte the firmware answered reaches the log as text. An
+%% RSN element holds no key: at most PMKIDs, which the association request sends in clear.
+act({log, {sent_rsn_differs, Field, Own, Sent}}, Station) ->
+    logger:notice("wifi: the association request's RSN element is not the station's (~s): station ~s, sent ~s",
+                  [Field, binary:encode_hex(Own, lowercase), sent_hex(Sent)]),
     Station.
+
+sent_hex(none) -> "none";
+sent_hex(Sent) -> binary:encode_hex(Sent, lowercase).
 
 secret_hint({config, _, secret_in_file}) -> "; a network's secret is given with wlankey";
 secret_hint(_Refusal) -> "".

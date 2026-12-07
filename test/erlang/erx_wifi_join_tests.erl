@@ -643,7 +643,35 @@ leave_names_its_802_11_reason_test() ->
     ?assertEqual(unspecified, Reason(Open, {deadline, Ref}, ?ERX_WIFI_CONNECT_MS)),
     ?assertMatch({_, [{chip, {port, Ref, open}}]},
                  erx_wifi_join:step(Open, {connect_confirm, Ref, {ok, not_requested}}, Ctx)),
-    Psk = Join(psk, <<"rsn">>),
-    ?assertEqual(unspecified, Reason(Psk, {connect_confirm, Ref, {ok, #{rsn => <<"other">>, rsnxe => none}}}, 0)),
-    {Keys, []} = erx_wifi_join:step(Psk, {connect_confirm, Ref, {ok, #{rsn => <<"rsn">>, rsnxe => none}}}, Ctx),
+    Rsn = erx_wifi_elements:station_rsn(psk, none),
+    Psk = Join(psk, Rsn),
+    ?assertEqual(unspecified, Reason(Psk, {connect_confirm, Ref, {ok, #{rsn => erx_wifi_elements:station_rsn(psk, capable), rsnxe => none}}}, 0)),
+    {Keys, []} = erx_wifi_join:step(Psk, {connect_confirm, Ref, {ok, #{rsn => Rsn, rsnxe => none}}}, Ctx),
     ?assertEqual(handshake_timeout, Reason(Keys, {deadline, Ref}, 10_000)).
+
+%% An association request whose RSN element is not the station's ends the join with the
+%% element's first field that differs, in last_end, and a log action carrying both
+%% elements: the RSN element's values in order, `absent` when the request carried none,
+%% `undecodable` when it does not parse, `other` when only bytes nothing reads differ.
+sent_rsn_names_the_field_test() ->
+    Ref = make_ref(),
+    Ctx = #{now => 0, random => <<0:256>>},
+    Own = erx_wifi_elements:station_rsn(psk, capable),
+    Elements = #{rsn => Own, rsnxe => none},
+    Request = #{candidate => #{bss => #{bssid => <<1, 2, 3, 4, 5, 6>>, ssid => <<"n">>}, akm => psk, pmf => capable},
+                address => <<2, 0, 0, 0, 0, 1>>, own => Elements, scan => Elements},
+    {Joining, _} = erx_wifi_join:step(erx_wifi_join:new(), {join, Ref, Request}, Ctx),
+    Field = fun(Sent) ->
+                    {Idle, Actions} = erx_wifi_join:step(Joining, {connect_confirm, Ref, {ok, #{rsn => Sent, rsnxe => none}}}, Ctx),
+                    ?assertEqual(idle, erx_wifi_join:state(Idle)),
+                    [{ended, bss, {sent_rsn_differs, F}}] = [E || {ended, _, _} = E <- Actions],
+                    ?assertEqual([{log, {sent_rsn_differs, F, Own, Sent}}], [L || {log, _} = L <- Actions]),
+                    F
+            end,
+    ?assertEqual(mfpc, Field(erx_wifi_elements:station_rsn(psk, none))),
+    ?assertEqual(mfpr, Field(erx_wifi_elements:station_rsn(psk, required))),
+    ?assertEqual(akms, Field(erx_wifi_elements:station_rsn(psk_sha256, capable))),
+    ?assertEqual(absent, Field(none)),
+    ?assertEqual(undecodable, Field(<<48, 2, 9, 0>>)),
+    <<48, Length, Body/binary>> = Own,
+    ?assertEqual(other, Field(<<48, (Length + 2), Body/binary, 0, 0>>)).

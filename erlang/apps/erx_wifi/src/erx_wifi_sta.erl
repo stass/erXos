@@ -140,7 +140,7 @@ description's, and the join machine's.
 -type action() :: {chip, erx_wifi_mlme:request()} | {reply, from(), answer()}
                 | {timer, deadline(), non_neg_integer()} | {read_conf, from()} | {names, names_for()}
                 | {keys, reference(), erx_wpa_holder:key_operation()}
-                | {log, {start_refused, integer()} | {conf_refused, conf_refusal()}}.
+                | {log, {start_refused, integer()} | {conf_refused, conf_refusal()} | erx_wifi_join:sent_rsn()}.
 -doc "The step's inputs from the process: the time in milliseconds, a fresh reference, and for an EAPOL frame 32 random bytes.".
 -type ctx() :: #{now := integer(), ref := reference(), random => <<_:256>>}.
 -doc """
