@@ -3,7 +3,7 @@
 
 -module(erx_appdata).
 -moduledoc """
-The kiosk suite's app data fixture (tools/lib/erx/kiosk.rb, the data cell;
+The kiosk suite's app data fixture (tools/lib/erx/app_cells.rb, the data cell;
 docs/design-packaging.md, "Where an app's files lie" and PK4): the one
 application of two fixture packages, `dataone` and `datatwo`, each of
 which declares `needs data`. Each package holds its own name in

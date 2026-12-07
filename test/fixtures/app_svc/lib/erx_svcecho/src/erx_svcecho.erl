@@ -3,7 +3,7 @@
 
 -module(erx_svcecho).
 -moduledoc """
-The kiosk suite's app tree fixture (tools/lib/erx/kiosk.rb, the svc cell;
+The kiosk suite's app tree fixture (tools/lib/erx/app_cells.rb, the svc cell;
 docs/design-app-trees.md, "Serving: `erx_svc`"): the one application of two fixture
 packages, `svcecho`, whose declaration says `serves svc`, and `svcnone`,
 whose declaration does not. Each package holds its own name in

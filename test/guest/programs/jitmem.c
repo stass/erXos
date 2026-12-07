@@ -4,7 +4,7 @@
  */
 
 /*
- * The kiosk suite's JIT probe (tools/lib/erx/kiosk.rb, the runtime cell;
+ * The kiosk suite's JIT probe (tools/lib/erx/app_cells.rb, the runtime cell;
  * docs/design-programs.md, P10): a program each fixture app's session starts,
  * which asks the kernel for one page of plain memory and then one page of
  * JIT memory on its own budget.  No program's space is a JIT space, so the

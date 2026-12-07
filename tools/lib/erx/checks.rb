@@ -126,11 +126,11 @@ module Erx
     TEST_IMAGE_ENTRY = /\bbuild_test_image\b|\btest_code:\s*true\b/
     # The development login key admits its holder as root (docs/design-ssh.md, "Login
     # keys"), and the images the website offers carry none. So only the QEMU harnesses
-    # that serve SSH (LOGIN_KEY_BUILDERS, the kiosk's for the soak's quotes cell) pass the production image's login_key keyword,
+    # that serve SSH (LOGIN_KEY_BUILDERS: the kiosk's soak sets it, and the boot of its cells, AppBoot, passes it on) pass the production image's login_key keyword,
     # which LOGIN_KEY_DEFINER defines; the website's builders, the interactive boot
     # (`tools/erx boot --without-web`) and `tools/erx pack`, are not among them, so the
     # images they make have no key. The check reads lines, as the test image one does.
-    LOGIN_KEY_BUILDERS = %w[tools/lib/erx/network_domain.rb tools/lib/erx/kiosk.rb].freeze
+    LOGIN_KEY_BUILDERS = %w[tools/lib/erx/network_domain.rb tools/lib/erx/kiosk.rb tools/lib/erx/app_boot.rb].freeze
     LOGIN_KEY_DEFINER = 'tools/lib/erx/production_image.rb'
     LOGIN_KEY_ENTRY = /\blogin_key:/
     # Root files a test image adds to its trust store make it a test image
@@ -149,7 +149,7 @@ module Erx
     # kernel lines case) pass that keyword, and only the medium's kind and build
     # (TEST_PROGRAMS_DEFINER) take it. The check reads lines, as the test image one does, so
     # it catches the keyword as written in a call, not a name assembled from pieces.
-    TEST_PROGRAMS_BUILDERS = %w[tools/lib/erx/kiosk.rb tools/lib/erx/native_console_ring.rb].freeze
+    TEST_PROGRAMS_BUILDERS = %w[tools/lib/erx/kiosk.rb tools/lib/erx/app_cells.rb tools/lib/erx/native_console_ring.rb].freeze
     TEST_PROGRAMS_DEFINER = 'tools/lib/erx/production_image.rb'
     TEST_PROGRAMS_ENTRY = /\btest_programs:/
     # Each rule that only some tools sources may name an entry point: its pattern, the

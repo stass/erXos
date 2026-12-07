@@ -3,7 +3,7 @@
 
 -module(erx_spinner).
 -moduledoc """
-The kiosk suite's band fixture (tools/lib/erx/kiosk.rb, the band cell;
+The kiosk suite's band fixture (tools/lib/erx/app_cells.rb, the band cell;
 docs/design-fiasco.md, "Verification", app session band): the one application
 of the package `spinner`, an app whose code keeps every normal scheduler of its
 session busy, as untrusted code may.

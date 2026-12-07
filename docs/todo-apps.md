@@ -70,7 +70,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   copies (one source for every fact); share the mint step with `erx_fs_mint` (one exported function); pass the
   table's id rather than its name to the grants; bump the root's qid version when a file is added; and test a
   flush of a begun ctl write and a mint request granted and dropped.
-* [Medium] apps, the kiosk suite's svc cell (`tools/lib/erx/kiosk.rb`, `svc_points`): root types its commands
+* [Medium] apps, the kiosk suite's svc cell (`tools/lib/erx/app_cells.rb`, `svc_points`): root types its commands
   once both fixture apps log their lines, but an app logs `serving` when its own `erx_svc` takes the status,
   before the domain service installs root's grant of the tree (design-app-trees.md, "Granting", within 10 s),
   so on a loaded host the first `cat /svc/svcecho/status` can answer no such file and the cell fail with the

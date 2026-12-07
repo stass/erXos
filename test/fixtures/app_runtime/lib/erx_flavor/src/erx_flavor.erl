@@ -3,7 +3,7 @@
 
 -module(erx_flavor).
 -moduledoc """
-The kiosk suite's runtime fixture (tools/lib/erx/kiosk.rb, the runtime cell;
+The kiosk suite's runtime fixture (tools/lib/erx/app_cells.rb, the runtime cell;
 docs/design-packaging.md, "An app's runtime"): the one application of two
 fixture packages, `flavoremu`, whose declaration leaves `runtime` out, and
 `flavorjit`, which declares `runtime jit`. Each package holds its own name in

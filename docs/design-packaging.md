@@ -2763,7 +2763,7 @@ request, for the races between a publication and a command.
   `/app` mount is refused and nothing is shown; `--enable` dropped,
   which leaves the screen blank;
 * two apps, neither of which sees the other's domains or files; for the
-  files, the kiosk suite's data cell (`tools/lib/erx/kiosk.rb`) boots
+  files, the kiosk suite's data cell (`tools/lib/erx/app_cells.rb`) boots
   two fixture packages that each need `data`, write a file under `/data`
   and list their own alone. Seeded: the storage service's `apps` rule rooted at
   the volume's root;
