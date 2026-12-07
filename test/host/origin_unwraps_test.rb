@@ -19,17 +19,14 @@ class OriginUnwrapsTest < Minitest::Test
   GEN = 'otp/lib/stdlib/src/gen.erl'
   FILE_REMOTE = 'otp/erts/preloaded/src/erx_file_remote.erl'
   UNWRAP = '{erx_origin, _, {erx_9p, Alias, Reply}} -> {reply, Reply}'
-  # The one place erx_file_remote names the envelope: the macro its takes of a reply use.
-  ENVELOPED = '-define(ENVELOPED(Alias, Reply), {erx_origin, _, {erx_9p, Alias, Reply}}).'
 
   def found(files) = Erx::OriginUnwraps.violations(files).map { |violation| [violation.path, violation.line] }
 
-  def test_the_tree_passes_and_gen_and_erx_file_remote_unwrap_replies
+  def test_the_tree_passes_and_gen_unwraps_replies
     paths = Erx::OriginUnwraps::SCOPE.flat_map { |glob| Dir.glob(glob, base: ROOT) }
     files = paths.to_h { |path| [path, File.binread(File.join(ROOT, path))] }
     assert_empty Erx::OriginUnwraps.violations(files).map(&:to_s)
     assert_match(/^ +\{erx_origin, _, \{\[alias \| Mref\], Reply\}\} ->$/, files.fetch(GEN))
-    assert_equal 1, files.fetch(FILE_REMOTE).scan(ENVELOPED).size
   end
 
   # erx_file_remote's unwrap in erx_verity, a preloaded client that owns no protocol
@@ -37,7 +34,7 @@ class OriginUnwrapsTest < Minitest::Test
   def test_the_file_reply_unwrap_outside_its_owner_fails
     verity = 'otp/erts/preloaded/src/erx_verity.erl'
     assert_equal [[verity, 2]], found(verity => "answers(Alias) ->\n    receive #{UNWRAP} end.\n")
-    assert_empty found(FILE_REMOTE => "reply(Alias) ->\n    receive #{UNWRAP} end.\n")
+    assert_equal [[FILE_REMOTE, 2]], found(FILE_REMOTE => "reply(Alias) ->\n    receive #{UNWRAP} end.\n")
   end
 
   # No io request or reply crosses a domain (edit 83 of design-runtime), so io taking a

@@ -406,7 +406,19 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   carries a remote one. No case fills a grant at the worst case it models (`OPENS_MAX` opens on distinct nodes,
   255-byte names, every row of both pools held) and no seeded fault in `grant_words/1` is caught. Measure an
   owner state built through `record/4` at N and N+k opens instead, and add that case with its seed.
-* [Medium] files, trees whose nodes outgrow the default (`erx_fs.erl`, `largest_node/0`): a tree without
+* [Low] files, the owner's core runs its tree's callbacks itself (`erlang/apps/erx_files/src/erx_fs_owner.erl`,
+  `tree/4`): the module calls itself the pure core, but each step calls the tree's callback module inline, a
+  shared tree's writes included, so replaying a step repeats an unlink or a clunk instead of reproducing an
+  effect list. Make the process shell, `erx_fs`, the callbacks' one executor feeding their results to pure
+  transitions, or correct the module doc and design-files.md ("Serving: the `erx_fs` behaviour").
+* [Medium] files, design-files.md still describes the 9P client's request checks in the present tense
+  ([design-files.md](design-files.md#erlang-clients-prim_file-and-erx_file_remote)): the paragraph that
+  begins "Every request the client sends passes one function" and its bullets (`writes/1`, the
+  `files_max_frame_min` refusal, `erx_9p_grammar`'s two functions), the F2 row, and the seeds "a fid counter
+  that hands out the lowest free number" and "the client's two refusals". The client now sends records,
+  refuses a write through a non-`rw` entry per operation (`erx_file_remote.erl`, `opened/3` among them), and
+  the owner decodes every record against `erx_file_grammar` (`erx_fs_owner:record/4`, `local_record/3`),
+  whose `name` kind refuses empty, `.`, `..`, NUL and `/`. Rewrite the section for records.* [Medium] files, trees whose nodes outgrow the default (`erx_fs.erl`, `largest_node/0`): a tree without
   `largest_node/0` is counted with a node of a few words, and nothing fails when one is larger;
   `erx_procfs`'s `{dir, Path}` nodes hold a list of inspector ids that grows with depth. Declare procfs's
   bound (it has `ERX_INSPECT_NAME_MAX` names and a depth its inspector bounds) or make the callback

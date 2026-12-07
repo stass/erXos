@@ -907,17 +907,13 @@ grant_gone(Show) ->
     ok = erx_ns:unmount(<<"/d">>).
 
 %% A client with one seeded fault, loaded over the preloaded one, and the case that must
-%% catch it: walks that act on their fid in place, which delete the deep victim
-%% (deep_victim/2); an append's offset from a getattr's size, which finds the other
+%% catch it: an append's offset from a getattr's size, which finds the other
 %% appender's byte; an offset left where it was on an error; an append's unknown At read
 %% as a fid's without append.
 seeded(Seed) ->
     load_seeded_client(Seed),
     Show = fun(Case, Result) -> io:format("seeded ~s\t~0tp~n", [Case, Result]) end,
     case Seed of
-        "walk" ->
-            ok = erx_ns:mount(test_handle([]), <<"/t">>, [rw]),
-            deep_victim(Show, "deep victim");
         "append" -> appends(Show);
         "cap" -> past_the_cap(Show);
         "unknown" -> unknown_at(Show)

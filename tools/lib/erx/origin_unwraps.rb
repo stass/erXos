@@ -24,8 +24,8 @@ module Erx
   #
   # OWNERS holds the modules whose unwrap is built, a subset of the owners design.md's
   # chokepoint row names: gen takes call replies (edit 58), erts_internal's
-  # dist_spawn_init a spawn's argument list, and erx_file_remote, the preloaded client
-  # of the file protocol, a file server's replies. Each later edit adds its own module.
+  # dist_spawn_init a spawn's argument list. Each later edit adds its own module; the
+  # domain's file sender, erx_file_sender, takes an owner's replies outside this scope.
   # No io request or reply crosses a domain (edit 83), so neither io nor any io server is an owner.
   module OriginUnwraps
     SCOPE = %w[otp/**/*.{erl,hrl}].freeze
@@ -33,7 +33,6 @@ module Erx
     OWNERS = %w[
       otp/lib/stdlib/src/gen.erl
       otp/erts/preloaded/src/erts_internal.erl
-      otp/erts/preloaded/src/erx_file_remote.erl
     ].freeze
     ENVELOPE = /(?<![A-Za-z0-9_@'])(?:erx_origin|'erx_origin')(?![A-Za-z0-9_@'])/
 

@@ -522,13 +522,6 @@ class RuntimePrimFileTest < Minitest::Test
     assert_empty wrong, wrong.join("\n")
   end
 
-  # Seeded: a client whose walks from a fid of its own act on that fid in place deletes
-  # the deep victim through a missing directory, which the deep victim case must catch.
-  def test_seeded_walk_in_place_removes_the_victim
-    seeded, lines = seeded_run('walk')
-    assert_equal '{error,enoent}', seeded.fetch('seeded deep victim kept', 'missing'), lines.last(20).join("\n")
-  end
-
   # Seeded: a client that sets an append's offset from a getattr's size, which the
   # appends case catches as a byte of the other appender's before the offset; one that
   # leaves the offset where it was on an error, which the write past the cap catches; one
