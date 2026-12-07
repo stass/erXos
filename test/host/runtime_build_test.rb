@@ -147,6 +147,8 @@ class RuntimeBuildTest < Minitest::Test
     %w[configure erts/configure make/configure erts/emulator/Makefile.in erts/config.h.in erts/autoconf/config.sub
        otp_only.c OTP_VERSION].each { |path| write_otp(path, 'stock') }
     write_otp(Runtime::XCOMP_FILE, 'stock')
+    # The table of BIFs the build reads to check the preloaded beams' calls (PreloadCalls).
+    write_otp(Erx::PreloadCalls::BIF_TABLE, "bif erlang:halt/0\n")
     Runtime::LIBERX_SOURCES.each { |path| write_tree(path, 'stock') }
     # erXos's applications, test-only ones included, each with its resource file and no
     # modules: the build refuses a tree without them, and the recording runner compiles
