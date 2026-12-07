@@ -143,7 +143,7 @@ and its function table; it has no `kw_resume`, `linux_banner` or
 `_end`, imports no `wasm_snapshot_point` and no `random_get`, and its
 memory import declares no maximum, which unkernel_beam's fixed-size
 memory satisfies. It is uniprocessor, and sizes its RAM from the memory
-it is given (freebsd-unkernel `PLAN.md:101`). Built on the Mac Pro, the
+it is given (freebsd-unkernel `PLAN.md:101`). Built on a second development host, the
 lowered module is 27,773,857 bytes, of which about 23.0 MB is DWARF;
 the web build strips it to about 4 MB (`docs/build.md:124-125`). The
 single-user initrd `rootfs/root.tar`, a tarfs of the kwbox multi-call
