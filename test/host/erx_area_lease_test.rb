@@ -104,15 +104,38 @@ class ErxAreaLeaseTest < Minitest::Test
     Dir.mktmpdir('erx-area-lease-mutant-') do |directory|
       MUTANTS.each do |name, mutant|
         output, = run_cases(**seeded(mutant, directory, name))
-        started = output.scan(/erx_\w+_tests: (\w+)\.\.\./).flatten.last
-        caught = output.match?(/erx_\w+_tests: #{mutant.catching_case}[^\n]*\*failed\*/) ||
-                 (mutant.crashes && started == mutant.catching_case && !output.match?(ErlangBuild::EUNIT_SUMMARY))
-        assert caught, "seeded fault not caught: #{name}\n#{output}"
+        assert caught?(mutant, output), "seeded fault not caught: #{name}\n#{output}"
       end
     end
   end
 
+  # A crash of the emulator loses the output lines that had not yet reached the pipe, the
+  # one that names the case it crashed in among them, so a seeded fault that may crash
+  # (Mutant#crashes) is caught when the run has no EUnit summary and its catching case
+  # never finished, whether or not its own line survived.
+  def test_a_crash_that_loses_its_last_lines_counts_as_caught
+    mutant = MUTANTS.fetch('zero/3 without its bound check')
+    lost = <<~OUTPUT
+      erx_area_lease_tests: numbers_are_never_given_again_test...ok
+      erx_area_lease_tests: zero_clears_exactly_its_range_test...ok
+      gtimeout: the monitored command dumped core
+    OUTPUT
+    assert caught?(mutant, lost)
+    assert caught?(mutant, "#{lost}erx_area_lease_tests: zero_refusals_test...")
+    refute caught?(mutant, "#{lost.lines.first}erx_area_lease_tests: zero_refusals_test...ok\n  All 19 tests passed.\n")
+    refute caught?(mutant, lost.sub('zero_clears_exactly_its_range_test', 'zero_refusals_test'))
+  end
+
   private
+
+  # Whether the run's output shows mutant caught: its catching case failed, or the run
+  # crashed before the case finished.
+  def caught?(mutant, output)
+    return true if output.match?(/erx_\w+_tests: #{mutant.catching_case}[^\n]*\*failed\*/)
+
+    finished = /erx_\w+_tests: #{mutant.catching_case}\.\.\.(\[[^\]]*\] )?ok/
+    mutant.crashes && !output.match?(ErlangBuild::EUNIT_SUMMARY) && !output.match?(finished)
+  end
 
   # The run's arguments for mutant: its file's text with the anchor replaced, written to
   # directory for a C file and handed to ErlangBuild for an Erlang module.
