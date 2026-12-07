@@ -627,6 +627,28 @@ to the corpus and follow rc
   and `group` keeps what one `get_line` did not take. Handing a group's unread
   input to the group that takes the console needs a request `group` does not
   have (`erlang/apps/erx/src/erx_console.erl`, `lib/kernel/src/group.erl`).
+* [Medium] console and session ttys, a paste of more than 4 KiB is lost
+  past the tty's bound: the hosted console answers its driver as soon as
+  the bytes are in the tty, for a terminal (`erx_console.erl`, `fill/1`
+  and `serve/1`), and a session's relay takes all of a master's
+  `tty_input` (`erx_session_relay_core.erl:575`), so `erx_tty:input/3`
+  drops whatever exceeds 4 KiB, with a bell under `IMAXBEL`, and marks the
+  loss ([design-live.md](design-live.md), "Lost input"). Medium, not High:
+  the loss is marked, so the damaged line never runs and no command runs
+  cut; but any paste of a script or a long here-document fails whole.
+  FreeBSD's pty holds the writer back instead: `ptsdev_write` hands its
+  bytes to `ttydisc_rint_simple` and, while some are left, sleeps on
+  `pts_inwait` (`sys/kern/tty_pts.c:184-245`); `ttydisc_rint` refuses a
+  byte at a full queue (`sys/kern/tty_ttydisc.c:1220-1236`) until a read
+  drains the queue below its low mark (`tty_ttydisc.c:428-432`), whose
+  wakeup, `ptsdrv_inwakeup`, wakes the writer (`tty_pts.c:631-636`); it
+  drops only a full queue holding no finished line (`tty_ttydisc.c:1232-1233`).
+  freebsd-src `releng/15.0` commit `2b7df8c1`, in
+  `~/erxos-ref/sources/freebsd-15.0-tty` with SHA-256 sums. Hold a
+  terminal's driver, and a session's master, back as a pipe already is,
+  answering once the rest fits. The price is FreeBSD's: a `Ctrl-C` typed
+  after a paste waits behind it. design-live.md's "a master cannot be held
+  back" changes with it.
 * [Low] shell, a runner's reply of the wrong shape: `with_redirs`, a
   substitution's capture and `whatis` match the reply directly, so a
   runner that breaks its contract crashes the evaluator with the whole
