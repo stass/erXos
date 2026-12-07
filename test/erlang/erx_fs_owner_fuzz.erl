@@ -54,16 +54,15 @@
 shell() -> spawn(fun() -> ok end).
 
 run([Seed]) ->
-    rand:seed(exsss, {20, 26, list_to_integer(Seed)}),
     another_domains_open(),
+    rand:seed(exsss, {20, 26, list_to_integer(Seed)}),
     Reached = lists:foldl(fun(_, Acc) -> maps:merge_with(fun(_, A, B) -> A + B end, Acc, sequence()) end,
                           #{}, lists:seq(1, ?SEQUENCES)),
     io:format("fuzz: reached ~0p~n", [Reached]),
     io:format("fuzz: ~b sequences ok~n", [?SEQUENCES]).
 
 %% One sequence, answering how many reads and writes it had served and records it had
-%% handed a keeper: an owner with grants 11 and 12 for its own domain, 21 for domain 1
-%% (read-only, as every grant of domain 1 is) and 22 for domain 2, all on one tree.
+%% handed a keeper.
 sequence() ->
     with_owner(fun(State) -> maps:get(reached, lists:foldl(fun(_, S) -> step(S) end, State, lists:seq(1, ?STEPS))) end).
 
@@ -74,12 +73,17 @@ another_domains_open() ->
     with_owner(fun(S0) ->
                        S1 = sent(S0#{take := all}, 1, domain_pid(1), {open, {work, 0, 0}, {grant, 21, [<<"top">>]}, read, [], 8#644},
                                  fun(Term, O) -> erx_fs_owner:record(1, domain_pid(1), Term, O) end),
-                       [N] = maps:keys(maps:get(1, maps:get(opened, S1))),
+                       N = case maps:keys(maps:get(1, maps:get(opened, S1))) of
+                               [Opened] -> Opened;
+                               None -> fail(fixed_open_failed, None)
+                           end,
                        sent(S1, 2, domain_pid(2), {read, {work, 0, 0}, N, 0, 4},
                             fun(Term, O) -> erx_fs_owner:record(2, domain_pid(2), Term, O) end)
                end).
 
-%% Fun applied to a fresh owner and its shell's state, then both ended.
+%% Fun applied to a fresh owner and its shell's state, then both ended: an owner with
+%% grants 11 and 12 for its own domain, 21 for domain 1 (read-only, as every grant of
+%% domain 1 is) and 22 for domain 2, all on one tree.
 with_owner(Fun) ->
     {Tab, Root} = ?TREE:new(),
     Callers = [spawn(fun() -> receive stop -> ok end end) || _ <- [1, 2]],

@@ -445,7 +445,7 @@ messages.
 ### 14.2.4 Serving: the `erx_fs` behaviour
 
 What does it take to write a file server? A callback module of the
-`erx_fs` behaviour. The behaviour owns the records, the rows, the locks
+`erx_fs` behaviour. The behaviour owns the records, the rows
 and every check; the module answers questions about its tree
 ([design-files.md, Serving: the `erx_fs` behaviour](../design-files.md#serving-the-erx_fs-behaviour)).
 The core of the interface:

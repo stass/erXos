@@ -233,6 +233,14 @@ goes to the document of the subsystem its component pointer names.
 
 ## Security residuals
 
+* [High] files, a remote record's reply goes to any pid it names (`erlang/apps/erx_files/src/erx_fs.erl`,
+  `received/2`; `erx_fs_owner:record/4`): the owner sends the reply of `{erx_origin, D, {erx_file, From, Record}}`
+  to `From` checking only that it is a pid, and `erx_file_sender_core:reply/4` matches a reply by the server's
+  domain and its tag alone, so domain 1 can name domain 2's sender as `From` on a read of its own open and have
+  its bytes taken as the reply to domain 2's record on the same entry and generation. Reply only to `D`'s
+  sender, or refuse a `From` not of `D`, with an owner case whose `From` is another domain's
+  ([design-files.md](docs/design-files.md#invariants), F1).
+
 * [Medium] What a grantee can make the serving domain spend through the WiFi domain's
   two facets: the lent link's driver (erlang/apps/erx_net/erxos/erx_net_ether.erl) and the
   SDIO host's proxy (erlang/apps/erx_blk/src/erx_sdio_proxy.erl) run under their facet
