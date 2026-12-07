@@ -4410,6 +4410,8 @@ request function.
   whose row is still held (`record_on_a_held_tag_answered`); a tree's
   answer taken without its reply check (`reply_outside_its_shapes`); a
   keeper handed a record on a work entry (`keeper_handed_a_work_entry`);
+  a mkdir with `hold` that keeps the directory it made when its hold
+  fails (`a_held_mkdir_whose_hold_fails_leaves_nothing_test`);
 * host link bridge: a fid table that admits one fid past its pool; a
   flush placed before an earlier message; an `Rflush` sent before its
   request's reply (each caught by the bridge's fuzz target);

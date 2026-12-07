@@ -16,7 +16,7 @@ owner made it. A read or a write of a pipe waits, and one of the disk is work
 its keeper.
 """.
 
--export([new/0, ino/2, qids/2, calls/2, forgets/2, clunks/2,
+-export([new/0, ino/2, qids/2, calls/2, forgets/2, clunks/2, refuse_holds/1,
          root/1, walk/3, forget/2, getattr/2, open/3, hold/2, read/4, write/4, readdir/4,
          readlink/2, statfs/1, clunk/2, make/4, setattr/3, unlink/4, rename/5, fsync/2]).
 
@@ -53,6 +53,9 @@ ino({Tab, Root}, Names) ->
 calls({Tab, _}, Callback) -> counter(Tab, {calls, Callback}).
 forgets({Tab, _}, Ino) -> counter(Tab, {forgets, Ino}).
 clunks({Tab, _}, Handle) -> counter(Tab, {clunks, Handle}).
+
+%% From now on every hold/2 answers enfile, as a tree out of holds does.
+refuse_holds({Tab, _}) -> ets:insert(Tab, {refuse, hold}).
 
 root({Tab, Root} = Fs) ->
     count(Fs, root),
@@ -146,9 +149,12 @@ clunk(Handle, {Tab, _} = Fs) ->
     ok.
 
 %% A hold of Ino for an open with no access, clunked as any handle is.
-hold(Ino, Fs) ->
+hold(Ino, {Tab, _} = Fs) ->
     count(Fs, hold),
-    {ok, {held, Ino}}.
+    case ets:member(Tab, refuse) of
+        true -> {error, enfile};
+        false -> {ok, {held, Ino}}
+    end.
 
 make(Dir, Name, What, {Tab, _} = Fs) ->
     count(Fs, make),

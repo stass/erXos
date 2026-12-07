@@ -16,6 +16,10 @@
 %% holds no grant until one is given back to it. A shell here performs the core's
 %% effects as erx_fs does, with references of its own in place of monitors.
 %%
+%% Ahead of the sequences, one fixed case (another_domains_open/0) reads an open only another
+%% domain was given, so the check of whose open served a record meets that record on every
+%% run rather than when a sequence happens to send it.
+%%
 %% Whatever arrives, the core never raises, and:
 %% * a reply goes only to a record its domain sent and still awaits, under that record's
 %%   tag, and erx_file_grammar:decode_reply/2 accepts it for that record; a refusal with
@@ -51,6 +55,7 @@ shell() -> spawn(fun() -> ok end).
 
 run([Seed]) ->
     rand:seed(exsss, {20, 26, list_to_integer(Seed)}),
+    another_domains_open(),
     Reached = lists:foldl(fun(_, Acc) -> maps:merge_with(fun(_, A, B) -> A + B end, Acc, sequence()) end,
                           #{}, lists:seq(1, ?SEQUENCES)),
     io:format("fuzz: reached ~0p~n", [Reached]),
@@ -60,17 +65,33 @@ run([Seed]) ->
 %% handed a keeper: an owner with grants 11 and 12 for its own domain, 21 for domain 1
 %% (read-only, as every grant of domain 1 is) and 22 for domain 2, all on one tree.
 sequence() ->
+    with_owner(fun(State) -> maps:get(reached, lists:foldl(fun(_, S) -> step(S) end, State, lists:seq(1, ?STEPS))) end).
+
+%% The fixed case of an open named across domains, which a random sequence reaches
+%% only now and then: domain 1 opens top, and domain 2, which asked for no open, reads
+%% the number domain 1 was given. Every reply is taken, so the read's is checked.
+another_domains_open() ->
+    with_owner(fun(S0) ->
+                       S1 = sent(S0#{take := all}, 1, domain_pid(1), {open, {work, 0, 0}, {grant, 21, [<<"top">>]}, read, [], 8#644},
+                                 fun(Term, O) -> erx_fs_owner:record(1, domain_pid(1), Term, O) end),
+                       [N] = maps:keys(maps:get(1, maps:get(opened, S1))),
+                       sent(S1, 2, domain_pid(2), {read, {work, 0, 0}, N, 0, 4},
+                            fun(Term, O) -> erx_fs_owner:record(2, domain_pid(2), Term, O) end)
+               end).
+
+%% Fun applied to a fresh owner and its shell's state, then both ended.
+with_owner(Fun) ->
     {Tab, Root} = ?TREE:new(),
     Callers = [spawn(fun() -> receive stop -> ok end end) || _ <- [1, 2]],
     Empty = #{owner => erx_fs_owner:new(?TREE, shell()), tab => Tab, root => Root, grants => #{}, next_no => 100,
               awaiting => #{}, waits => #{}, opens => maps:from_keys(?DOMAINS, [0, 1]),
               opened => maps:from_keys(?DOMAINS, #{}), asked => maps:from_keys(?DOMAINS, 0),
-              callers => Callers, dup => none, dups => #{},
+              callers => Callers, dup => none, dups => #{}, take => some,
               reached => #{read => 0, write => 0, wait => 0}},
     State = lists:foldl(fun({No, Domain}, S) -> give(No, Domain, S) end, Empty,
                         [{11, own}, {12, own}, {21, 1}, {22, 2}]),
     try
-        maps:get(reached, lists:foldl(fun(_, S) -> step(S) end, State, lists:seq(1, ?STEPS)))
+        Fun(State)
     after
         [exit(C, kill) || C <- Callers],
         ets:delete(Tab)
@@ -112,7 +133,8 @@ remote(#{awaiting := Awaiting} = S) ->
               _ -> fresh(Domain, {pick([work, wait]), rand:uniform(?ERX_FILE_RECORDS + 2) - 1, rand:uniform(3) - 1},
                          Awaiting)
           end,
-    sent(S, Domain, domain_pid(Domain), Tag, fun(Term, O) -> erx_fs_owner:record(Domain, domain_pid(Domain), Term, O) end).
+    sent(S, Domain, domain_pid(Domain), random_record(S, Domain, Tag),
+         fun(Term, O) -> erx_fs_owner:record(Domain, domain_pid(Domain), Term, O) end).
 
 %% A record from a caller of the owner's own domain, its tag now and then one it already
 %% has in flight, and now and then a pool entry, which only another domain uses.
@@ -123,7 +145,7 @@ local(#{awaiting := Awaiting, callers := Callers} = S) ->
               {2, _} -> {work, 0, 0};
               _ -> make_ref()
           end,
-    sent(S, own, Caller, Tag, fun(Term, O) -> erx_fs_owner:local_record(Caller, Term, O) end).
+    sent(S, own, Caller, random_record(S, own, Tag), fun(Term, O) -> erx_fs_owner:local_record(Caller, Term, O) end).
 
 fresh(Domain, {Pool, Index, Gen} = Tag, Awaiting) ->
     case Awaiting of
@@ -131,13 +153,16 @@ fresh(Domain, {Pool, Index, Gen} = Tag, Awaiting) ->
         #{} -> Tag
     end.
 
+%% A random record from Domain under Tag, now and then misshapen.
+random_record(S, Domain, Tag) ->
+    shaped(erlang:insert_element(2, record(S, Domain), Tag)).
+
 %% Sends a record and checks the effects. A record on an entry Domain awaits is a
 %% duplicate, which the core refuses at once: `dup`, its key, lasts for the effects
 %% of its own send, where the refusal comes, and `dups`, its tag, until a record
 %% with that tag is admitted again, so a row's reply under it is the duplicate's.
 %% `asked` counts the opens each domain asked for (foreign/3).
-sent(#{awaiting := Awaiting, asked := Asked, dups := Dups} = S0, Domain, From, Tag, Send) ->
-    Term = shaped(erlang:insert_element(2, record(S0, Domain), Tag)),
+sent(#{awaiting := Awaiting, asked := Asked, dups := Dups} = S0, Domain, From, Term, Send) ->
     S = S0#{asked := Asked#{Domain := maps:get(Domain, Asked) + asks_open(Term)}},
     Key = {Domain, key(tag_of(Term))},
     Sent = {Domain, tag_of(Term)},
@@ -219,10 +244,13 @@ core(#{owner := Owner} = S, Step) ->
 %% Effects -------------------------------------------------------------------
 
 %% The connection takes some of the replies, now and then none, and the rest stay rows
-%% until lane_ready/2 sends them again. The opens all of them answer are the domain's
-%% from now on, taken or not.
-effect({send, Domain, Replies}, #{owner := O} = S) ->
-    Taken = case rand:uniform(4) of 1 -> rand:uniform(length(Replies) + 1) - 1; _ -> length(Replies) end,
+%% until lane_ready/2 sends them again; in a fixed case, `take` all, it takes them all.
+%% The opens all of them answer are the domain's from now on, taken or not.
+effect({send, Domain, Replies}, #{owner := O, take := Take} = S) ->
+    Taken = case {Take, rand:uniform(4)} of
+                {some, 1} -> rand:uniform(length(Replies) + 1) - 1;
+                _ -> length(Replies)
+            end,
     {Took, _} = lists:split(Taken, Replies),
     S0 = lists:foldl(fun({_, Tag, Reply}, Acc) -> opened(Domain, Tag, Reply, Acc) end, S, Replies),
     S1 = lists:foldl(fun({From, Tag, Reply}, Acc) -> replied(Domain, From, Tag, Reply, Acc) end, S0, Took),

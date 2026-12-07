@@ -21,7 +21,8 @@ require_relative '../lib/erx/fuzz_warm'
 # which a check must catch, each by the check its verdict names:
 # * a grant looked up by its number alone: records naming another domain's grant reach
 #   the check of whose grant served them;
-# * an open looked up in another domain's opens: the same for open numbers;
+# * an open looked up in another domain's opens: the same for open numbers, met on every
+#   run by the target's fixed case, a read of an open only another domain was given;
 # * a record on a held entry admitted: the sequences reuse held entries and the check
 #   reads which record a reply answers;
 # * a tree's answer taken unchecked: the sequences reach the keeper of the pipe and the

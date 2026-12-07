@@ -264,6 +264,15 @@ a_held_mkdir_answers_its_open_test() ->
     ?assertEqual(none, ?TREE:ino(Fs, [<<"spent">>])),
     ?assertMatch({ok, _}, reply(1, r(mkdir, [{grant, 11, []}, <<"spent">>, 8#755, false]), Full)).
 
+%% A mkdir with hold whose hold the tree refuses leaves no directory: the owner
+%% unlinks the one it made before it answers the refusal.
+a_held_mkdir_whose_hold_fails_leaves_nothing_test() ->
+    {Fs, _, O0} = new([{11, 1, rw, []}]),
+    ?TREE:refuse_holds(Fs),
+    ?assertEqual({error, enfile}, reply(1, r(mkdir, [{grant, 11, []}, <<"unheld">>, 8#755, true]), O0)),
+    ?assertEqual(none, ?TREE:ino(Fs, [<<"unheld">>])),
+    ?assertMatch({ok, _}, reply(1, r(mkdir, [{grant, 11, []}, <<"unheld">>, 8#755, false]), O0)).
+
 %% Opens with no access count against the same bound.
 opens_with_no_access_are_bounded_test() ->
     {_, _, O0} = new([{11, 1, rw, []}]),
