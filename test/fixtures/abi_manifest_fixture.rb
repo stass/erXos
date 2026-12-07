@@ -2,11 +2,18 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
 
+require_relative '../../tools/lib/erx/generated_abi'
+
 # Independent byte oracle: offsets and encodings come from the published
-# format, not the generator's model or encoder. The fixture is structurally
-# complete; these bytes make no claim that its resource policy is admitted.
+# format, not the generator's model or encoder. The one exception is the
+# header's version, which the generator derives as a hash of the layouts;
+# the fixture takes it from the generated codec rather than re-implement that
+# hash. The fixture is structurally complete; these bytes make no claim that
+# its resource policy is admitted.
 module AbiManifestFixture
   module_function
+
+  MANIFEST_VERSION = Erx::ABI::Generated::CODEC.constant('manifest_version')
 
   # The header's size (abi/manifest.txt's erx_manifest), where the principal row
   # starts; then the limits row (the principal row is 80 bytes, the domains table
@@ -34,7 +41,7 @@ module AbiManifestFixture
     text = 'node/uart@0fixturerootnativenative'.b
     bytes = "\0".b * (STRINGS_AT + text.bytesize)
     integer(bytes, 0, 0x4d585245)
-    integer(bytes, 4, 1, width: 2)
+    integer(bytes, 4, MANIFEST_VERSION, width: 2)
     integer(bytes, 6, 3, width: 2)
     integer(bytes, 8, bytes.bytesize)
     integer(bytes, 12, HEADER)
