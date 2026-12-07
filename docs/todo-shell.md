@@ -879,6 +879,13 @@ to the corpus and follow rc
 
 ## Planned features
 
+* [Medium] shell, authority at the shell ([design-authority-ux.md](design-authority-ux.md)): not built. `ls -l`
+  prints three triplets and the owner and group numbers; no `id`, `whoami` or `ns` command exists; a namespace
+  entry and a grant record keep no source; `abi/inspection.txt` declares no path for a domain's grants or for a
+  session's programs; a write through a read-only grant answers `erofs`, and no note names a refused holding;
+  `within` has no `-w`; the `login` facet's rows carry no `admits`, and `bleuart` reaches root's shell through
+  `root_line`. The order is [plan.md](plan.md#order-of-work-authority-at-the-shell)'s, and the design's four
+  [open decisions](design-authority-ux.md#open-decisions) gate the steps that name them.
 * [Medium] shell, what `within` does not do yet ([design-shell.md](design-shell.md#starting-programs)):
   it narrows a program command to read-only grants of the paths it names and refuses the rest with
   status `not supported`. Three parts wait on pieces not built: `within` before an Erlang command needs

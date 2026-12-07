@@ -343,6 +343,10 @@ shell and for `erx:` functions that run commands:
    ([design-system.md](design-system.md#a-sessions-request)); `fsck_fat`
    and `fsck`, which find what FreeBSD's fsck_msdosfs(8) finds, with
    options of their own, over a drive's raw sectors ([design-fsck-fat.md](design-fsck-fat.md));
+   `id` and `whoami`, which print the session's principal and session,
+   and `ns`, which prints what a session or a program holds
+   ([design-authority-ux.md](design-authority-ux.md#identity)), so
+   toybox's `id` and `whoami` are never built;
    and erXos's own `i`, `domains`, `source`, `trace`,
    `attach`, `mount` and `umount` ([Interfaces](#interfaces)), and `load`, which loads code
    into a domain through the session's install or code facet
@@ -788,12 +792,16 @@ With more than one operand, files come first, and each directory's names
 follow an empty line and a line with its name and `:`. `-d` lists a
 directory as a file, by its own name and among the files, with no
 heading and no `total` line, as FreeBSD's `-d` does. `-l`
-writes FreeBSD's long format: a `total` line for each directory, then for
-each name its mode, link count, owner, group, size, modification time
-and name, the time as FreeBSD formats it, with the hour and minute for
-a time within six months of now and the year otherwise. A value the file server does not report, such
-as an owner on a file system that keeps none, prints `-` in its column,
-so every line keeps its columns. A name is written through the line
+writes a `total` line for each directory, then for each name the seven
+fields of FreeBSD's long format: the file's type with one triplet, link
+count, owner, group, size, modification time and name, the time as
+FreeBSD formats it, with the hour and minute for a time within six
+months of now and the year otherwise. The triplet is the caller's own
+rights, the entry the name resolves through met with the file's mode,
+and the owner and group fields print `-`, since no file has either
+([design-authority-ux.md](design-authority-ux.md#the-long-listing)). A
+value the file server does not report prints `-` in its column too, so
+every line keeps its columns. A name is written through the line
 escape at a terminal and as its bytes elsewhere
 ([Pipelines](#pipelines)).
 
@@ -809,9 +817,11 @@ them, following no symbolic link; FreeBSD would set a link's own mode,
 which nothing reads, and erXos gives a link none to set. A file whose
 permission bits would not change is left alone. The mode is set through
 `file:change_mode/2`, which carries every bit of 07777, the sticky bit
-among them ([design-files.md](design-files.md), "Modes"). A mode records what `ls -l` shows; only the
-execute bit gates anything, the start of a program
-([design-app-model.md](design-app-model.md), AM2). A mode setmode(3)
+among them ([design-files.md](design-files.md), "Modes"). The execute
+bit gates the start of a program
+([design-app-model.md](design-app-model.md), AM2); what else a mode
+gates, and what `ls -l` shows of it, is
+[design-authority-ux.md](design-authority-ux.md#a-files-mode)'s. A mode setmode(3)
 refuses is `chmod: invalid file mode: MODE`, a file that cannot be read
 or changed is `chmod: path: reason`, the path through the line escape
 as every command's diagnostic writes its subject, and either makes the status 1, as

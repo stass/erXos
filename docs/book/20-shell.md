@@ -16,7 +16,9 @@
 > `/etc/start.conf` and start flags; interrupting and killing a session
 > from the menu; terminal input to native programs through `/dev/tty`;
 > stopping a native program with `Ctrl-Z`, the `Ctrl-T` status line,
-> `within` before an Erlang command and its `-f` rights, `rc` as a program for `system` and `popen`, toybox, the
+> `within` before an Erlang command and its `-f` rights, the surfaces
+> of section 20.2.8 (the long listing's rights, `ns`, `id` and `whoami`,
+> and the note at a refusal), `rc` as a program for `system` and `popen`, toybox, the
 > `secure` attribute and password logins at the console, the SSH domain
 > itself with its host key in the vault, the system domain's login
 > facet, evi, the screen editor run as `vi`, and the input-loss event
@@ -314,6 +316,34 @@ which a C program's `system` and `popen` run as `rc -c`
 ([design-shell.md, rc as a
 program](../design-shell.md#rc-as-a-program)). Both are designed and not
 built.
+
+### 20.2.8 Seeing what is held
+
+`within` hands a command less than the session holds. Four designed
+surfaces let a person see what was handed, to a command or to the
+session itself, and none of them is built
+([design-authority-ux.md](../design-authority-ux.md)). They share one
+idea: each reads the same rows the checks read, so none can show a
+right that does not hold.
+
+* The long listing, `ls -l`, is designed to show one triplet for each
+  file: the caller's own rights, through the namespace entry by which
+  it reaches the file. Where UNIX prints an owner and a group it prints
+  `-`, since an erXos file has neither. The same directory, listed by a
+  command that was handed it read-only, shows no `w`. The built `ls -l`
+  prints three triplets and two owner numbers, as FreeBSD's does.
+* `ns` is designed to print what a session or a program holds, one row
+  a line, each with the act that made it: the board's template, an
+  app's request, `mount`, or the command line that started a program.
+  For a program it also prints the `within` line that would start it
+  again with the same holdings.
+* A refusal is designed to name its cause to the person who can act on
+  it. When a command fails because something it was not handed refused
+  it, the shell adds a line that names the holding, for the person who
+  started the command; the command itself sees only its error.
+* `id` and `whoami` are designed to print the session's principal and
+  the session. There is no `su`: acting as someone else is logging in
+  as them, which starts a second session beside the first.
 
 ## 20.3 UNIX tools over live Erlang state
 

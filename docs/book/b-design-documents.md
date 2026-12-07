@@ -156,6 +156,7 @@ gives the question the document settles.
 | [design-web.md](../design-web.md) | The web client and its two front ends |
 | [design-book-site.md](../design-book-site.md) | The book on the website: Markdown rendered to static pages at build time, diagrams drawn from the book's Mermaid, typography and fonts |
 | [design-app-model.md](../design-app-model.md) | The app model: a program is a file, an app is a package, the board is the manifest |
+| [design-authority-ux.md](../design-authority-ux.md) | Authority at the shell: the long listing's rights, `ns`, what a refusal says, the identity commands, remote logins |
 | [design-apps.md](../design-apps.md) | Apps as principals, the start table and `service` |
 | [design-packaging.md](../design-packaging.md) | Packages: one file per app, admission, install and update at run time, the SDK |
 | [design-app-trees.md](../design-app-trees.md) | Every service's own tree at `/svc/NAME` |

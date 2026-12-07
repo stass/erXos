@@ -2801,8 +2801,11 @@ one multicall program over the POSIX-lite personality. Its library's process
 helpers, which use `vfork` and `exec`, are rewritten over `posix_spawn` in
 erXos's tree, so `env`, `timeout`, `watch`, `xargs` and `find -exec` start
 programs. Its applets that need a terminal, `fork` or process groups, such
-as `sh`, `less`, `login` and `setsid`, build in the second tier
-([The second tier](#the-second-tier)); those that need priorities (`nice`)
+as `sh`, `less` and `setsid`, build in the second tier
+([The second tier](#the-second-tier)); those that report or change UNIX's
+users, groups and logins, `login` among them, are not built, since erXos
+has a principal and a session in their place
+([design-authority-ux.md](design-authority-ux.md#identity)); those that need priorities (`nice`)
 or their children's resource use (`time`), and its Linux-specific applets
 (`ps`, `top`, `kill`, `pgrep`, `pkill`, `free`, `uptime`, `mount`,
 `ifconfig` and the other readers of Linux's `/proc`), are not built;
@@ -3762,9 +3765,10 @@ define it.
   alone decide. So `access` and `faccessat` walk to the file and answer
   from the rights of the grant the path resolves through: `W_OK` needs
   `rw`, and `X_OK` needs `rx` for a file and any grant for a directory, so
-  `test -w` and `test -x` predict what `open` and `posix_spawn` do; a
-  server's own refusal, such as a read-only file of `/proc`, shows when
-  the file is opened.
+  `test -w` and `test -x` predict what `open` and `posix_spawn` do; the
+  file's own mode joins the answer as
+  [design-authority-ux.md](design-authority-ux.md#the-rights-function)
+  states, the one function that also gives the long listing its rights.
 * **Time and resources.** `getrusage` of `RUSAGE_SELF` reports the
   program's group's CPU time from its status area as user time, with no
   system time, since the kernel does not split them; `RUSAGE_CHILDREN`

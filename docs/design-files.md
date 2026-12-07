@@ -3663,7 +3663,7 @@ code then converts as it converts a local file's, its times under
 | `major_device` | a number the namespace gives each mounted tree, the same for every path into that tree while it is mounted, standing for `st_dev` |
 | `minor_device` | `rdev`, 0 for anything but a device |
 | `atime`, `mtime`, `ctime` | the `_sec` fields; the nanoseconds are dropped, as stock reads `st_atime` |
-| `access` | `read_write`, `read`, `write` or `none` from the owner's read and write bits, as stock's `check_access` reads them for the file's owner; for a path, from the file the path reaches after its links, as stock's `access(2)` follows them, so `read_link_info` of a link reports its target's access, read with `read_file_info` of the same path, and `none` for a link that resolves to nothing |
+| `access` | `read_write`, `read`, `write` or `none`: the caller's own access, from the owner's read and write bits, as stock's `check_access` reads them for the file's owner, with `write` only through an entry that has it, as stock's `access(2)` answers on a read-only mount ([design-authority-ux.md](design-authority-ux.md#the-rights-function)); for a path, from the file the path reaches after its links, as stock's `access(2)` follows them, so `read_link_info` of a link reports its target's access, read with `read_file_info` of the same path, and `none` for a link that resolves to nothing |
 
 `write_file_info` sends what stock's `write_file_info_1` would set, in its
 order and with its defaults: an owner and group if either is given, then

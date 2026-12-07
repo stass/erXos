@@ -366,7 +366,7 @@ document's "residual risks accepted" paragraph.
 * [Drivers and platforms](docs/todo-drivers.md#planned-features): drivers and the device layer: PCIe, DMA, the device tree, GENET, SD, UART, pin control, the CPU's clock, the platforms and boards.
   51 items (29 Medium, 22 Low).
 * [Shell and programs](docs/todo-shell.md#planned-features): the command shell (rc), programs, the console line and the terminal.
-  32 items (1 High, 14 Medium, 17 Low).
+  33 items (1 High, 15 Medium, 17 Low).
 * [Sessions and SSH](docs/todo-session.md#planned-features): sessions, SSH, the vault and login.
   38 items (11 Medium, 27 Low).
 * [Apps and the start service](docs/todo-apps.md#planned-features): applications and packages, the demo apps.

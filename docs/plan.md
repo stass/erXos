@@ -883,6 +883,51 @@ about 10 MB and, under HVF, a round trip of 3 us with executors busy and
 facets' limits; where a number misses its budget, the design returns to the
 user with the numbers before M8 and M10 build on it.
 
+### Order of work: authority at the shell
+
+The design is [design-authority-ux.md](design-authority-ux.md); its work lands in this order.
+
+Each step is one change with its tests. Nothing here blocks release
+0.2, which ships SSH's stage 1 and `bleuart` over `root_line` as its
+scope states. Steps 2 to 4 change only commands of the shell and one
+field of the namespace table; whether 0.2 takes them is
+[open decision 4](design-authority-ux.md#open-decisions) of the design.
+The rest follows 0.2. A step that waits on an open decision says so.
+
+1. **The designs.** The rows of
+   [Sections of other designs that change](design-authority-ux.md#sections-of-other-designs-that-change)
+   that are not made with the design, each with the step below that
+   builds it, and those that wait on an open decision once it is taken,
+   with the book's chapters that describe them.
+2. **`id` and `whoami`**, from the session's start record, with the
+   catalog test.
+3. **The long listing.** The rights function, `#file_info.access`
+   through the entry, `ls -l`'s first field and its owner and group
+   fields, AU1's property test on each kind of tree and the listing's
+   counting test. The file's read and write bits wait on open
+   decision 1.
+4. **`ns` of the caller's own session and programs.** An entry's
+   source, stamped by each constructor; `ns`; a facet's entry written
+   by the facet's name, in `mount` too; AU4's and AU5's tests.
+5. **Refusal causes.** The cause table in the ABI's source, generated
+   for C and Erlang; `ENOTCAPABLE` at the entry and in the handler;
+   musl's and rc's searches of the path; AU2's tests. Waits on open
+   decision 2.
+6. **Notes.** The handler's refusal record in a program's end, the
+   shell's note at a failed job's end, the funnel's note for an Erlang
+   command, the log record, and AU3's test.
+7. **`within -w`**, with step 11 of the
+   [app model's order](#order-of-work-app-model).
+8. **Grant records and `ns -d`.** A grant record's source, the `grants`
+   path in `abi/inspection.txt`, and the program record's namespace
+   that [design-live.md](design-live.md#paths) names, with the scope
+   test and the test that nothing is fabricated.
+9. **Remote logins.** `admits` on the `login` facet's rows,
+   `open_login` in `root_line`'s place, the manifest check's two rules,
+   and the principal for remote work in the shipped manifests, with
+   stage 2 of [design-ssh.md](design-ssh.md#stages). Waits on open
+   decision 3.
+
 ## Track P: The POSIX-lite personality
 
 **Goal.** UNIX programs recompiled without porting
