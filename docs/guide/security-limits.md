@@ -106,13 +106,22 @@ or read on it.
   boot to import them. A separate SSH domain on port 22 comes in 0.3 and
   removes both ([design-ssh.md](../design-ssh.md#stages), H8;
   [TODO items](../todo-session.md#security-residuals)).
-* **Root's session can write root's login keys, and so can anyone who
-  holds the card.** Root's keys are the lines of
+* **SSH and `bleuart` let `root` in remotely.** On 0.2's published images
+  a login over SSH, and a connection to `bleuart` where it is on, is a
+  login as `root`, with root's whole session: the machine's control, code
+  loading, the clock, the raw drives and the radios. From 0.3 no published
+  image lets `root` in over the network or a radio: SSH and `bleuart` log
+  in a principal `remote`, whose session holds none of those
+  ([design-login.md](../design-login.md#who-comes-in-remotely),
+  [TODO item](../todo-session.md#planned-features)).
+* **Root's session can write the login keys, and so can anyone who
+  holds the card.** In 0.2 the login keys are root's, the lines of
   `/root/.ssh/authorized_keys` on the data partition, which the first boot
   imports from the card. Whatever runs in root's session can add a key
   there that lasts, and whoever can write the card can make themselves
-  root. The 0.3 SSH domain reads the card's keys itself and the copy goes
-  ([design-ssh.md](../design-ssh.md#roots-login-keys-on-the-medium),
+  root. From 0.3 the keys are `remote`'s, the SSH domain reads the card's
+  keys itself and the copy goes
+  ([design-ssh.md](../design-ssh.md#login-keys-on-the-medium),
   H8). Until then the keys are only as sound as the storage domain that
   reads the card's file and serves them.
 * **The host key may be weak.** When a boot's random seed is short,
@@ -174,7 +183,9 @@ or read on it.
   on the published card and on by default on a card you build yourself.
   `service bleuart stop` turns it off for the running boot, and
   `service bleuart disable` keeps it off at later boots
-  ([design-bluetooth.md](../design-bluetooth.md#the-console)).
+  ([design-bluetooth.md](../design-bluetooth.md#the-console)). From 0.3 the
+  client gets a shell as `remote` instead of `root`, in a session of its own
+  ([design-login.md](../design-login.md#risks-and-open-decisions), 5 and 6).
 * **Bluetooth bond keys are plain files on the data partition.** Anyone
   with a copy of the card reads them, and a forgotten bond's keys can
   stay there until the next successful write

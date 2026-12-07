@@ -251,7 +251,7 @@ its login facet and its host key, through `ssh_state` before the vault
 and the vault's facet from stage 4. In a release manifest the check
 refuses an SSH domain without the vault's host key facet, and so, before
 the vault, any SSH domain at all, and refuses the `record_volume` window
-([Root's login keys on the medium](#roots-login-keys-on-the-medium)); `erx_ssh` starts
+([Login keys on the medium](#login-keys-on-the-medium)); `erx_ssh` starts
 no daemon under a release's build facts, as `erx_ssh_dev` does at stage
 1. So a release build reads no `authorized_keys` and admits no
 development key. The system manifest lists the facet in the checked-in
@@ -459,7 +459,7 @@ Against the requirements:
   64 KiB, each decoded by one bounded Erlang decoder of the facet's,
   `erx_ssh_wire`, with a fuzz target. The decoder compares the fixed
   blobs whole against their one layout (the key blob's matcher is
-  `erx_boot_keys:key_blob/1`, which every reader of root's login keys
+  `erx_boot_keys:key_blob/1`, which every reader of the medium's login keys
   shares and `erx_ssh_wire:key_blob/1` calls), and for each of the five strings
   checks its length against the bytes that remain before it takes the
   string; beyond its five strings the exchange input is only hashed. The
@@ -576,7 +576,7 @@ the boot-selection record, before the first boot. The storage domain
 serves its keys as the `login_keys` tree, and the principal service's
 one lookup reads them at each key login and
 keeps nothing
-([Root's login keys on the medium](#roots-login-keys-on-the-medium)).
+([Login keys on the medium](#login-keys-on-the-medium)).
 No file of root's session holds a key, so nothing that runs in the
 session can add a login; whoever can write the medium can, a limitation
 of every build before the vault, stated in the user documentation.
@@ -619,9 +619,10 @@ and the host key's file are a development-build residual recorded in
 `TODO.md`. The interface has no passphrase operation before the vault,
 since no passphrase exists.
 
-### Root's login keys on the medium
+### Login keys on the medium
 
-The construction: **the file is read at the edge, the system domain
+The keys are `root`'s in 0.2, where stage 1's daemon admits `root` alone, and
+`remote`'s from 0.3. The construction: **the file is read at the edge, the system domain
 receives only key blobs, and its one lookup reads them at each key
 login.** The
 storage domain that serves `system` reads `authorized_keys` through a
@@ -746,10 +747,10 @@ holds none; its service row states `rights ro` and `confined`
 ([design-grants.md](design-grants.md#roots)), so every grant of it is
 read-only and is the system domain's or, in a development build only,
 the system principal's session template's (`grant @session.system`),
-whose import of [stage 1](#stages) reads root's keys (decision D6 of
+whose import of [stage 1](#stages) reads the keys (decision D6 of
 [design-grants.md](design-grants.md#decisions)), and a release build's
 templates hold none; a manifest holds at most one `record_volume` window; and that
-window lies only on the domain that holds the `system` window. So the domain that serves root's keys is the
+window lies only on the domain that holds the `system` window. So the domain that serves the keys is the
 one whose read-only window covers the record partition, and no manifest
 can name another, the SSH domain among them, as their source.
 
@@ -769,7 +770,7 @@ or reads the record partition. The word grants nothing by itself: the
 window is a range of the block device, which only that holder holds.
 
 **How the system domain reads it.** The principal service's lookup of
-root's keys reads the file at each key login, and stage 1's import
+the medium's keys reads the file at each key login, and stage 1's import
 ([Stages](#stages)) reads it alike: `root` from its start until they hold 817 bytes, one
 past 16 keys' 816, or meet its end, each read asking for no more than
 what is left of the 817, on a file opened without read-ahead, so no
@@ -799,7 +800,7 @@ for any other name, `root` included, with nothing read, and
 `unavailable` when the read fails (`eio`, no grant, or `eagain` past the
 deadline), when `medium_keys/1` refuses the file, or when no `remote`
 principal is found; `eagain` it
-waits out within that deadline ([When it is there](#roots-login-keys-on-the-medium)).
+waits out within that deadline ([When it is there](#login-keys-on-the-medium)).
 
 **When it is there.** The reader takes as long as the medium does, and
 the tree's lifecycle keeps that wait from reaching anything but key
@@ -810,7 +811,7 @@ logins:
   service, and like every mint it names itself the service's provider
   before the domain's ready report. Its mount asks the block service for
   the `record_volume` window, which it serves exactly when the manifest
-  gives the domain that window ([Who publishes it](#roots-login-keys-on-the-medium)),
+  gives the domain that window ([Who publishes it](#login-keys-on-the-medium)),
   answers `none` without it, and otherwise starts the holder, a process
   linked to the mint, and answers its pid as the tree's arguments; the
   mount waits for no read. The holder reads nothing until a file of the
@@ -1260,7 +1261,7 @@ identifier.
    alone. `erx_ssh_dev:boot/1`, once its daemon listens, imports the
    medium's keys into it while it is absent, reading `login_keys`' `root`
    as the lookup does
-   ([Root's login keys on the medium](#roots-login-keys-on-the-medium))
+   ([Login keys on the medium](#login-keys-on-the-medium))
    through a read-only grant that the development manifest gives root's
    session template, and writing each blob that `erx_boot_keys:decode/1`
    takes back as one canonical `ssh-ed25519` line, the file 0600 in a
@@ -1311,7 +1312,7 @@ identifier.
    signature check, the `ssh_state` service, `erx_tty_line`
    with its ttys and jobs, the channel and algorithm policies and the
    limits, in development builds with `remote` and its keys from the
-   medium ([Root's login keys on the medium](#roots-login-keys-on-the-medium)),
+   medium ([Login keys on the medium](#login-keys-on-the-medium)),
    and no root login over SSH on a published image
    ([design-login.md](design-login.md#who-comes-in-remotely)).
    It replaces stage 1's daemon, in the login design's package 5
@@ -1319,7 +1320,7 @@ identifier.
    its own check of keys, the copy in root's home and its import, root's
    session template's grant of `login_keys`, the release file at
    `abi/erx_abi.txt`'s `ssh_authorized_keys_path` and the packer's
-   refusal of that file are deleted, so root's keys have one source, the
+   refusal of that file are deleted, so the medium's keys, `remote`'s from 0.3, have one source, the
    medium's file, and one reader, the principal service's lookup at each
    key login.
 3. **The Raspberry Pi 4** (1b-I). Stage 2 over the board's Ethernet.
@@ -1381,7 +1382,7 @@ change.
 | **H5.** The system domain runs no OpenSSL; neither it nor the vault parses an SSH packet, and the vault decodes no SSH structure | the facet's decoder compares two fixed-format blobs against their one layout and takes five length-prefixed strings, each checked against the bytes that remain, in Erlang; the facet hashes the input as given with `erx_bytes:sha256/1` and checks Ed25519 with the update verifier, which alone decodes a key's bytes as a point; the vault sees lookups, passphrases, 32-byte exchange hashes and key blobs the principal service has already decoded |
 | **H6.** The host key never changes silently | it is made only when absent, and a corrupt one stops the daemon |
 | **H7.** A key login names one exchange that began after the facet chose its cookie and that carried this machine's host key | the facet derives the session identifier from the exchange input itself, finds its own outstanding cookie and the host key in that input, and retires the cookie at the login |
-| **H8.** Before the vault, root's login keys are the keys of the medium's `authorized_keys` and nothing else, read at each key login by the principal service's one lookup, and no copy of them is kept; no domain can write the medium's file; and the only grants of `login_keys` are read-only, the system domain's and, for stage 1's import and in a development build only, the system principal's session template's, and serve only key blobs. Stage 1's daemon, which checks keys itself against a copy in root's home that root's session can write, is the one exception, a limitation of 0.1 and 0.2 that stage 2 deletes with the copy and that grant | the slot writer's record windows are one sector each, the reader refuses a volume whose FATs or root directory cover either sector, and the reader's `record_volume` window is not writable; the manifest check makes `login_keys`' server the holder of that window and its grants read-only and the system domain's or, in a development build, root's session template's; the storage domain decodes the lines and serves 51-byte blobs; the principal service's lookup reads at most 817 bytes of blobs at each login, keeps nothing, and takes them only through `erx_login:medium_keys/1`, which checks each with `erx_ssh_wire` and refuses the whole file for a fault |
+| **H8.** Before the vault, the login keys are the keys of the medium's `authorized_keys` and nothing else, read at each key login by the principal service's one lookup, and no copy of them is kept; no domain can write the medium's file; and the only grants of `login_keys` are read-only, the system domain's and, for stage 1's import and in a development build only, the system principal's session template's, and serve only key blobs. Stage 1's daemon, which checks keys itself against a copy in root's home that root's session can write, is the one exception, a limitation of 0.1 and 0.2 that stage 2 deletes with the copy and that grant | the slot writer's record windows are one sector each, the reader refuses a volume whose FATs or root directory cover either sector, and the reader's `record_volume` window is not writable; the manifest check makes `login_keys`' server the holder of that window and its grants read-only and the system domain's or, in a development build, root's session template's; the storage domain decodes the lines and serves 51-byte blobs; the principal service's lookup reads at most 817 bytes of blobs at each login, keeps nothing, and takes them only through `erx_login:medium_keys/1`, which checks each with `erx_ssh_wire` and refuses the whole file for a fault |
 
 ## Failure handling
 
@@ -1480,10 +1481,10 @@ session writes, and a subsystem other than `sftp` is
   it, so whoever holds that clone's key directory logs in as `root` to
   every development image the clone builds for a harness, and to nothing
   else.
-* **Root's keys on the medium** (before the vault). Whoever can write the
-  medium adds a login as `root`, the known limitation above. While the
+* **The login keys on the medium** (before the vault). Whoever can write the
+  medium adds a login as `root` in 0.2 and as `remote` from 0.3, the known limitation above. While the
   machine runs no domain can write the file, and the manifest check makes
-  the domain that reads it the only one that can publish root's keys, but
+  the domain that reads it the only one that can publish the keys, but
   its keys are as sound as that storage domain: that domain serves `system` to
   every domain, so a flaw in it that a client's requests could steer
   would be a way to root's login. Development builds run trusted code
@@ -1550,7 +1551,7 @@ multiple of 51 or past 816 bytes refused).
 | release builds: the manifest check refuses an SSH domain without the host key facet and any `record_volume` window; `erx_ssh` under a release's build facts answers `not_development` | the check skipping the `record_volume` row, or passing an SSH domain without the host key facet: that manifest passes; `erx_ssh` not reading the build facts: it listens |
 | each product's manifest: the browser demo's holds no SSH domain or `record_volume` window, the card's and the QEMU release medium's hold both, and neither medium as built holds `authorized_keys` | `ssh` dropped from `site_leaves_out`: the demo holds an SSH domain; the published medium build taking out the SSH domain: the card holds none; the medium build passing the development key: the medium holds `authorized_keys` |
 | a downloadable medium (QEMU): with no key it boots with no SSH login and says so; a key line with a comment and CRLF, appended by fsimg's append mode as a user's computer writes it, logs in | the reader looking up the short name alone, or refusing a file in the record's erase unit: the login fails; the medium's manifest without the SSH domain: nothing listens |
-| the login keys' publisher and grants: the manifest check refuses every publisher, interface, grant and window placement [Who publishes it](#roots-login-keys-on-the-medium) excludes | the server comparison removed: a `login_keys` served by the SSH domain passes; the holder comparison removed: the window on the web domain passes; the window count not checked: two windows pass; the grantee check admitting any session template: another principal's grant passes; `trusted` ignoring the build kind: root's template's grant in a release manifest passes |
+| the login keys' publisher and grants: the manifest check refuses every publisher, interface, grant and window placement [Who publishes it](#login-keys-on-the-medium) excludes | the server comparison removed: a `login_keys` served by the SSH domain passes; the holder comparison removed: the window on the web domain passes; the window count not checked: two windows pass; the grantee check admitting any session template: another principal's grant passes; `trusted` ignoring the build kind: root's template's grant in a release manifest passes |
 | the reader's isolation and lifecycle: with the reader held past the 10-second grant deadline, `system` is served, the grant installed and the login `unavailable`, and the next login after release logs in; a killed reader or a failed sector read gives `read failed` and `eio`, not an empty file; messages after the result change nothing | the medium read at the mount: the grant fails at its deadline; a lookup that does not wait out its `eagain` read: the first login after release is `unavailable`; the result published only by the reader's message: a killed reader leaves `eagain`; an empty file published for a killed reader: `root` reads as no keys |
 | storage restarts: each restart reads the medium again and a key login logs in; the lookup reads `root` at each login, so the login after a restart reads the new grant | the reader run only at the first start of the boot: `root` answers `eagain` for good; an empty file published for a killed reader: the login after the restart is `no_match`; the file kept between lookups: a key removed from the medium still logs in, and the new grant is never read |
 | the SSH domain's grants: a row holding any files grant but `ssh_state`'s is refused | the check not looking at files grants: the row with `data` passes |
@@ -1571,7 +1572,7 @@ multiple of 51 or past 816 bytes refused).
 | the fuzz target of `medium_keys/1` | the bound taken as 17 keys' length: a 17-key input is accepted; the small-order check skipped for the last blob: a list ending in the neutral point is accepted |
 | no domain writes the file: every record-partition window but `boot_selection` and `reset_count` refuses a write, and those two answer `erange` outside their sector | the table's single window over the whole partition kept: a write to the root directory's sector succeeds |
 | the lookup's read of `login_keys` and stage 1's import (`erx_ssh_dev_tests`): a bad length, more than 16 keys, another type or the neutral point refuses the whole file, and the import writes nothing; an overstated size reads two keys; an endless file is read for 817 bytes; an oversized reply gives `eio`; a key removed from the medium is refused at the next login; `eagain` is waited out | the small-order check skipped: the neutral point is admitted; the lookup reading with `file:read_file/1`: the server counts reads past 817 bytes; a lookup that keeps its answer: the removed key still logs in |
-| root's keys end to end (QEMU): the development key in the record volume logs in; the line prefixed by `restrict` is refused with `line 1: not a plain ssh-ed25519 key`; no file shows `root has no SSH login key` | the image build writing the key into the system release instead: the first case fails |
+| the medium's keys end to end (QEMU): the development key in the record volume logs in; the line prefixed by `restrict` is refused with `line 1: not a plain ssh-ed25519 key`; no file shows `root has no SSH login key` | the image build writing the key into the system release instead: the first case fails |
 | login keys (stage 4): `sshkeys add` needs the passphrase, `sshkeys del` removes at once, a key written to the medium by hand under `device` does not open | the add path skipping the passphrase check: the wrong passphrase succeeds |
 
 The Raspberry Pi 4 guide has the user write `authorized_keys` onto the
@@ -1591,7 +1592,7 @@ boots the card and logs in.
 | the console interface's seven messages | a channel and a tty | `abi/services/console.txt` ([design-live.md](design-live.md#paths)) |
 | the credentials facet: `login_keys`, `add_login_key`, `del_login_key` | a session and the principal service | the principal service's service file, citing [Login keys](#login-keys) |
 | `{ssh_host, Name}` key facet | the SSH domain and the vault | [design-system.md](design-system.md#the-vault) |
-| the `login_keys` files service, read-only, of one file, `root`, of 51-byte key blobs (before the vault) | the storage domain that serves `system`, and the system domain and root's session, whose import of stage 1 reads it | the `login_keys` service row and its lines, citing [Root's login keys on the medium](#roots-login-keys-on-the-medium) |
+| the `login_keys` files service, read-only, of one file, `root`, of 51-byte key blobs (before the vault) | the storage domain that serves `system`, and the system domain and root's session, whose import of stage 1 reads it | the `login_keys` service row and its lines, citing [Login keys on the medium](#login-keys-on-the-medium) |
 | the `ssh_state` files service, read-write, the host key's directory (before the vault) | the storage domain and the SSH domain | the `ssh_state` service row and its line, citing [Host keys](#host-keys) |
 | the `record_volume` window role, configured and not writable | the block driver and the storage domain | `abi/manifest.txt`, citing [design-storage.md](design-storage.md#invariants), PW1 |
 
@@ -1696,8 +1697,8 @@ boots the card and logs in.
   manifest argument turns the method off. Before the vault the daemon
   offers `publickey` alone ([Logging in](#logging-in)).
 * **A key login reads the storage domain.** The principal service's
-  lookup reads root's keys at each login
-  ([How the system domain reads it](#roots-login-keys-on-the-medium)), so
+  lookup reads the medium's keys at each login
+  ([How the system domain reads it](#login-keys-on-the-medium)), so
   front ends can drive the storage domain's reads at login rate, up to the
   login service's `in_flight` bound of 8 at a time. A Phase 2 residual;
   the holder answers from memory, so a read is not a sector read.

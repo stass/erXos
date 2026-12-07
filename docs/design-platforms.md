@@ -1308,7 +1308,7 @@ same code on every platform, writes one format; the Raspberry Pi's is
 chosen because its firmware cannot read another. The record's partition
 is the medium's first, 8 MiB long (`medium_record_sectors`), one FAT16
 volume labelled `ERXOS`, since it is the volume a user writes first-boot
-files to ([design-ssh.md](design-ssh.md#roots-login-keys-on-the-medium)),
+files to ([design-ssh.md](design-ssh.md#login-keys-on-the-medium)),
 laid out in MiB regions, the layout's alignment and the erase unit
 the medium assumes, so that the record and the reset count each have an
 erase unit of their own. Counted from the partition's first sector:

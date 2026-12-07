@@ -427,13 +427,13 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Security residuals
 
-* [Low] SSH, root's login keys on the medium (development builds, before the vault;
-  [design-ssh.md](design-ssh.md#roots-login-keys-on-the-medium)): the keys are as sound as the
+* [Low] SSH, the login keys on the medium (development builds, before the vault;
+  [design-ssh.md](design-ssh.md#login-keys-on-the-medium)): the keys are as sound as the
   storage domain that reads `authorized_keys` and serves them as `login_keys`, and that domain serves
   `system` to every domain and `data` to every principal, so a flaw in it that a client's requests could steer would be a way to
-  root's login. A storage domain whose only client is the system domain, as the vault's is, would
+  a login as `root` in 0.2 and as `remote` from 0.3. A storage domain whose only client is the system domain, as the vault's is, would
   close it; the vault's arrival, after which the file is not read, closes it too.
-* [Medium] SSH, the browser demo's manifest ([design-ssh.md](design-ssh.md#roots-login-keys-on-the-medium)):
+* [Medium] SSH, the browser demo's manifest ([design-ssh.md](design-ssh.md#login-keys-on-the-medium)):
   `config/platforms/qemu-virt.json:9`'s `site_leaves_out` gains `ssh` in the same change that puts the SSH
   domain into the development manifest, or the demo's image holds a domain that no one can give a key.
   The same change (P7, the SSH domain's package) takes the `record_volume` window, the `login_keys`
@@ -443,7 +443,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   row say the demo holds no `record_volume` window. Until then they are inert there: the demo's
   storage domain reads a medium with no `authorized_keys`, so `login_keys` serves an empty `root`, and no
   SSH domain reads it.
-* [Medium] SSH, release builds and the record volume ([design-ssh.md](design-ssh.md#roots-login-keys-on-the-medium),
+* [Medium] SSH, release builds and the record volume ([design-ssh.md](design-ssh.md#login-keys-on-the-medium),
   the test row "release builds refuse the development key"): the manifest check does not yet refuse a
   release-kind manifest that holds a `record_volume` window, since `Check#check_mode`
   (`tools/lib/erx/manifest.rb`) refuses every manifest that is not of the development kind. When
@@ -462,7 +462,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   domain reaches through `ssh_state` and whoever reads the data partition
   reads. So whoever takes the key poses as this machine to clients, and a
   compromised SSH domain logs in as root whenever a client holding one of
-  root's keys completes an exchange with it, under any host key that
+  the medium's keys completes an exchange with it, under any host key that
   client accepts. Stage 4 closes both, with the vault's host key and the
   facet's comparison of it.
 * [Medium] ssh, a channel's window and packet
@@ -504,19 +504,17 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Planned features
 
-* [Medium] login, remote logins ([design-login.md](design-login.md#who-comes-in-remotely)): not built.
-  The login facet has `root_line` and no `admits`; no manifest declares a `remote` principal or template; the
-  manifest check refuses nothing for the system principal at a front end, and the published medium's build checks
-  no `login` row. `open_login` in `root_line`'s place, `admits` with its check before every credential, the
-  `remote` principal and template in the board manifests, and the two manifest rules are package 6 of the login
-  design's build order; which of them 0.2's published images take is that design's open decision 6. The
-  medium's login keys become `remote`'s with SSH's stage 2, and the documents that still call them root's follow
-  in the same change: [design-ssh.md](design-ssh.md#roots-login-keys-on-the-medium) (the section's title, H8 and
-  its tests), [design-storage.md](design-storage.md), [design-startup.md](design-startup.md),
-  [design-platforms.md](design-platforms.md), [design-fiasco.md](design-fiasco.md),
-  [design-drives.md](design-drives.md), [design-app-model.md](design-app-model.md) (AM5 and decisions 14, 15
-  and 20, which reserve a wall for root's SSH login), the guide's `security-limits.md`, and the book's chapters
-  16 and 20.
+* [Medium] login, remote logins, 0.3 ([design-login.md](design-login.md#who-comes-in-remotely), decision 6):
+  not built. 0.2's published images keep SSH's stage 1 and `bleuart` over `root_line` in root's session, so both
+  let `root` in remotely, published limitations
+  ([security-limits.md](guide/security-limits.md#ssh-and-login)). From 0.3 neither does: the login facet has
+  `open_login` in `root_line`'s place and `admits` with its check before every credential, the board manifests
+  declare the `remote` principal and template, the manifest check refuses the system principal at a front end of
+  a release manifest and a published medium, and SSH's stage 2 moves the daemon onto the facet with the medium's
+  login keys as `remote`'s (packages 5 and 6 of the login design's build order). Today the facet has `root_line`
+  and no `admits`, no manifest declares `remote`, and the published medium's build checks no `login` row. When
+  the keys become `remote`'s, the limitation items of the guide's `security-limits.md` for SSH and `bleuart` and
+  the 0.2 sentences of [plan.md](plan.md#02-the-first-release-a-development-build) are deleted in the same change.
 
 * [Low] native programs' listings (`erx_file_description`, [design-programs.md](design-programs.md),
   "Listing a directory"): an entry's `d_ino` is the `st_ino` a `stat` gives, and that is 0 for a name
@@ -537,7 +535,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   [design-ssh.md](design-ssh.md#stages), stage 2; `erlang/apps/erx_session/src/erx_ssh_dev.erl`): when SSH
   moves onto the login facet, `erx_ssh_dev`'s own check of keys and the writable copy in root's home,
   `/root/.ssh/authorized_keys`, with its first-boot import (`import/2`, `import_when_ready/1`), retire, so
-  root's keys come only from the card's `login_keys` tree, through the principal service's lookup, read at each key
+  the medium's keys, `remote`'s from 0.3, come only from the card's `login_keys` tree, through the principal service's lookup, read at each key
   login, until the vault. Root's session template's grant of `login_keys` goes in the same change (the item
   on that grant below). The README's SSH steps, the Raspberry Pi 4 guide and the book's appendix C
   (`docs/book/c-building.md`), which tell users of the copy, change with it.
@@ -593,7 +591,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   domain takes port 22.
 * [Low] SSH, the browser demo's record volume
   (`tools/lib/erx/platform.rb`, `site_manifest_source`;
-  [design-ssh.md](design-ssh.md#roots-login-keys-on-the-medium)):
+  [design-ssh.md](design-ssh.md#login-keys-on-the-medium)):
   the design says the demo's manifest holds no `record_volume` window,
   but qemu-virt's site manifest leaves out only web and display, so it
   keeps the window, `login_keys` and both its grants. Harmless, since

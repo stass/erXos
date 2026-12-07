@@ -384,7 +384,7 @@ end logs anyone in by passphrase; no checker is built before the vault
 
 The principal service's lookup of the medium's login keys, `remote`'s,
 is its read of the `login_keys` tree
-([design-ssh.md](design-ssh.md#roots-login-keys-on-the-medium)),
+([design-ssh.md](design-ssh.md#login-keys-on-the-medium)),
 and answers both a key login and a `key_ok`. It reads at each lookup and
 keeps nothing: for `remote` it reads the tree's `remote` through the system
 domain's grant, at most 817 bytes, one past 16 blobs, and
@@ -684,6 +684,9 @@ Three rules and one principal decide who comes in.
    ([design-live.md](design-live.md#the-console)) keep the system shell
    out of every front end in every build; this rule keeps out the rest
    of root's session.
+   The rule binds from 0.3: 0.2's published images keep SSH's stage 1
+   and `bleuart` in root's session, published limitations
+   ([Risks and open decisions](#risks-and-open-decisions), 6).
 
 **`remote`.** erXos's board manifests give remote work a principal of
 its own, `remote`, and their SSH, web and `bleuart` rows admit it. Its
@@ -701,7 +704,7 @@ would share root's home, which is writable and may run files, so the
 smaller session could leave a file for the larger one to run; a
 principal has a home of its own and needs no new concept. Before the
 vault, `remote`'s login keys are the medium's
-([design-ssh.md](design-ssh.md#roots-login-keys-on-the-medium)).
+([design-ssh.md](design-ssh.md#login-keys-on-the-medium)).
 
 **What `start` reaches.** `start` is authority over apps, and a board
 that gives it to `remote` gives every remote login that authority:
@@ -788,27 +791,23 @@ then finds no start table.
    facet. The host link's `web` facet, which mints root's `web_line`
    for the web domain (`erx_hostlink_web:root_line/2`), is the host
    link's, a console line's, and not an operation of `login`.
-6. **Release 0.2's published images.** 0.2 ships SSH's stage 1,
-   `erx_ssh_dev` in root's session, and `bleuart` over `root_line` on
-   its published images ([plan.md](plan.md#02-the-first-release-a-development-build)),
-   so as 0.2's scope stands both let `root` in remotely on a published
-   image, which rule 3 of
-   [Who comes in remotely](#who-comes-in-remotely) refuses. The choices:
-   * **(a)** 0.2's published images keep both, each a published known
-     limitation, and the rule binds from SSH's stage 2 and `open_login`
-     in 0.3;
-   * **(b)** 0.2 takes `open_login` and `remote` for `bleuart`, whose
-     facet is built, and keeps SSH's stage 1 as root's on its published
-     images, a published known limitation until stage 2;
-   * **(c)** as (b), and stage 1's daemon also leaves root's session for
-     a session of `remote` that the start table starts, as `bleuart`'s
-     is, with `remote`'s keys from the medium.
+6. **Decided: release 0.2's published images.** SSH's stage 1,
+   `erx_ssh_dev` in root's session, and `bleuart` over `root_line`
+   both stay as they are in 0.2: each is a published limitation, and
+   each lets `root` in remotely on a published image, which rule 3 of
+   [Who comes in remotely](#who-comes-in-remotely) refuses. The rule
+   binds from 0.3, which brings SSH's stage 2, `open_login` and
+   `remote` together
+   ([plan.md](plan.md#02-the-first-release-a-development-build),
+   [Security limits of 0.2](guide/security-limits.md)). What it costs:
+   * a remote login to a 0.2 image runs as `root`, with root's session
+     and the whole of root's template, and `bleuart` needs no key and
+     no pairing at all, so anyone in radio range has root's shell;
+   * the medium's login keys are root's on 0.2, and become `remote`'s
+     from 0.3, in the same change that moves SSH to the login facet
+     (package 5 of the build order).
 
-   **Recommended:** (b). `open_login` is one operation on a facet that
-   is built, and it removes the route that needs no proof at all, open
-   to anyone in radio range; stage 1 at least needs a key the medium
-   holds. Moving stage 1 off root's session would build a session start
-   for a daemon that stage 2's login facet replaces, work on a stopgap
-   that the working agreement's delivery rules advise against. This
-   decision blocks only the manifests and the scope list of 0.2's
-   published images.
+   Moving either route off root's session in 0.2 would build session
+   starts for a daemon and a route that stage 2's login facet and
+   `open_login` replace, work on a stopgap that the working agreement's
+   delivery rules advise against.

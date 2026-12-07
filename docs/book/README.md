@@ -1477,7 +1477,7 @@ partition; the boot-selection record the packer writes and the QEMU
 harness reads; the system partition as an EROFS image with a dm-verity
 hash tree, read only through blocks that pass the tree, and the
 partition's packages served as the `system` tree; the pure FAT reader
-for root's login keys on the card; erXos's F2FS's power-cut harness,
+for the login keys on the card; erXos's F2FS's power-cut harness,
 run on the host; the FAT server, the media domain and drives of FAT and EROFS
 volumes. Designed: the slot writer, updates with a trial boot and a
 commit, the reset count, the vault's storage domain and drives' F2FS volumes.

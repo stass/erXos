@@ -1972,8 +1972,9 @@ website's browser demo runs 0.1's image.
   session can write the home copy, so a root login can add a key that
   lasts, and whoever can write the card can make themselves root: known
   limitations. The home copy and stage 1's own check of keys go with
-  `erx_ssh_dev` when SSH moves onto the login facet, after which root's
-  keys are read from the card at each key login until the vault.
+  `erx_ssh_dev` when SSH moves onto the login facet, after which the
+  keys, `remote`'s from then on, are read from the card at each key login
+  until the vault.
 * **`ps` and `top` over SSH**: the command shell's `ps` and `top` in
   root's SSH session list the session's own process table, its `rc` and
   the programs it runs, as a UNIX user's `ps` lists their own processes
@@ -2141,9 +2142,10 @@ MSIs.
   [track B](#track-b-bluetooth)'s demo path, with `bleuart`, root's shell
   over its serial service, on the login facet's `root_line`; SSH's
   stage 1 ([design-ssh.md](design-ssh.md#stages)), `erx_ssh_dev` on
-  port 2222 in root's session; whether 0.2's published images let
-  `root` in by either route is open decision 6 of
-  [design-login.md](design-login.md#risks-and-open-decisions); SFTP and `scp`
+  port 2222 in root's session; both let `root` in remotely on 0.2's
+  published images, published limitations that 0.3's `remote` principal
+  and `open_login` end (decision 6 of
+  [design-login.md](design-login.md#risks-and-open-decisions)); SFTP and `scp`
   ([design-ssh.md](design-ssh.md#sftp)) follow 0.2; and M12's boards and storage,
   with erXos's F2FS, M13 in its 0.2 form, in littlefs's place on the
   boards' data and vault partitions, every grant of the data
@@ -2287,6 +2289,10 @@ MSIs.
   code runs in root's own session with root's authority, and root's
   session holds a read-only grant of the card's login keys, until the SSH
   domain of 0.3 removes both ([design-ssh.md](design-ssh.md#stages), H8).
+  So is the other half of that stage: SSH's stage 1 and `bleuart` both log
+  in `root`, with root's whole session, on the published images, until 0.3's
+  `remote` principal and `open_login` take them over
+  ([design-login.md](design-login.md#risks-and-open-decisions), 6).
 
 0.2's images are built and their hashes published as M11 says, with
 LLVM 23.1.3 pinned for Fiasco and for everything else.

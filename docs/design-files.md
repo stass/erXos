@@ -304,8 +304,8 @@ of each slot's system partition
 | **F2.** No request reaches above its grant's root | a grant's root is fixed at the server before the grant serves its first frame, and a walk only descends from it: the grammar refuses a walk name that is empty, `.` or `..` or holds `/` or NUL, so the funnel answers a walk naming `..` `einval` before any callback, where walk(5) has `..` move up and stay at the root; the server follows no link during a walk or an open, so a link's text is resolved by the client through its own namespace; erXos's clients send neither `.` nor `..`, since both act on the client's place (F11) and every walk `erx_path` asks for carries only plain names, and the client's one request function refuses a walk that names `.`, `..` or an empty name | a server that accepts `/` inside a name, walks `..`, follows a link during a walk or an open, or roots a grant from anything the client sends after it is made | the resolver's fuzz target and properties; the grammar's refusals; an `erx_fs` test whose walks of `..` from the root and from below it are refused, and whose links point above the root, at other mounts and in loops |
 | **F3.** Rearranging a namespace or narrowing it for a program never adds authority | `bind` copies an entry that exists, narrowed to a subtree; `unmount` removes one; `mount` takes a pid, which by F1 reaches only what the domain holds; a handler gives a program only entries of its starter's table, each on the provider of the starter's entry, rooted at or below that entry's root, with rights no wider than the starter's there, and walks for it only names the resolver produced over that table; no program's resolution reaches a facet that the registry holds as one of the `windows` interface, an interface the domain service sets and no server's reply does, read at every resolution, so no installation, replacement or name lets one through, and every description a program holds was opened through a program's resolution, so none lies on one; the one addition, for a program with a window, one its starter asked for or one its handler opened at its first open of `/dev/draw`, is a `/dev` tree of the session's own that serves that window's files through the session's own grant of the display the starter names, less the window's `ctl`, which the starter could open itself, in place of the export's `/dev`, which every program reaches, and of any entry at exactly `/dev`, whose rights cap it ([A program's window](#a-programs-window)) | an operation that creates a pid or a fid beyond its source; a handler that walks `..` for a program, records wider rights than its starter's, resolves for a program a facet of the `windows` interface, decides that from a tree's name or once at the program's start, or admits into a program's open table a description that no program's table opened | property tests over sequences of operations: the set of pids in the table only shrinks or gains pids the domain already held; a property test over chains of spawns that every program's mounts lie within, and carry rights within, its starter's, and that no program's resolution reaches a facet of the `windows` interface, over installations, replacements and names that arrive after the program starts |
 | **F4.** A client spends a server's CPU and memory only within the server's admission (on Fiasco: [FD31](design-fiasco.md#downsides-against-erxoss-kernel)) | the protocol checks fid, request, payload and lock bounds before any callback; a grant is one process with a `max_heap_size` that counts its binaries, so what it holds for its client is bounded by its fid pool times the server's per-fid bound; the server runs on its own group's grant and its grant processes schedule among themselves as Erlang processes do, so a flooding client fills its own lane and waits in its own runtime ([design-domains.md](design-domains.md#connections), [design-scheduler.md](design-scheduler.md#service-work)); a request that waits for an event, a blocking lock or a stream's read or write, is a waiting request held by the process that owns what it waits for, the tree's lock table for a lock and the tree's keeper for a stream ([Serving](#serving-the-erx_fs-behaviour), "Waiting requests"), within the client's requests in flight, and nothing in the server blocks on it | a callback before admission; a grant that holds unbounded state for one fid; a server thread that runs on a client's time; a request whose work grows with the client's input outside the grammar's bounds; a callback that waits for an event in the grant, which runs the client's other requests | hostile-client tests below: fid floods, lock floods, retained `/proc` results, a tiny expensive request, a client that never drains its replies, a window of waiting reads that is flushed and clunked |
-| **F5.** A read-only grant never writes | a grant with rights `ro` or `rx` refuses with `erofs`, as part of decoding the request and so before any callback, every operation the protocol's table marks as writing: `lopen` for writing or with truncation, `lcreate` whatever its flags, since whether it creates a file only the server learns, `write`, `setattr`, `remove`, `unlinkat`, `rename`, `renameat`, `link`, `symlink`, `mknod`, `mkdir`, `xattrcreate`, and a write lock | an operation added to the table and not marked; a request that reaches the grant's dispatch by a path other than its decoding funnel | the refusal set is generated from the protocol's operation table, each operation marked as reading or writing; a test of every writing operation through a read-only grant |
-| **F6.** No grant carries write and execute together, and a session's handler gives a program code from a file only through an `rx` entry of the program's, the file-level twin of K8 (on Fiasco: [FD8](design-fiasco.md#downsides-against-erxoss-kernel)). It protects a program from running a file that it or another program could rewrite, not a program from its session, which is the trusted supplier of its programs' code ([design-system.md](design-system.md#creating-a-domain), "Code objects for a session") | a grant's rights are one of `ro`, `rw` and `rx`, a type with no value for both; an `rx` grant writes nothing (F5); an entry's rights only lower the grant's beneath it, so the handler's image check, before the session's command server fills a code object, needs `rx` on the entry the path resolved through, which an entry has only over an `rx` grant beneath it: a facet's grant, whose rights a resolution lowers the entry to, a grant pid's, whose rights its mount lowers the entry to, or for an EROFS entry the grant its fid came through ([Building, binding and mounting](#building-binding-and-mounting), "Rights beneath an entry"; [design-programs.md](design-programs.md#file-objects)); a handler gives a program rights within its starter's; an EROFS mount's rights are `ro` or `rx`, and `rx` only through an `rx` grant, and no argument of the mount names a layout | a rights representation with separate write and execute bits; a resolution that keeps the rights a facet's mount asked, which runs a file through an `rx` entry on an `rw` grant; a grant pid's mount whose rights come from its options alone; a code object filled from a fid on an `ro` or `rw` grant; an EROFS mount whose rights come from its options or its source rather than its fid's grant | the grammar's rights type; a test that running a file through an `ro` and through an `rw` mount fails with `EACCES` and that an `rx` grant refuses every writing operation; a test that a session's `erx_ns:mount({facet, data}, "/x", [rx])` succeeds and that running a file the session wrote there fails with `EACCES`; a test that an `rx` mount of a file of `/apps`, reached through the `rw` `apps` grant, is refused with `eacces`, while `/app` mounts `rx` through the `rx` `packages` grant; a test that an `rx` mount of an `rw` grant pid makes an `ro` entry; seeded: a resolution that keeps the rights a facet's mount asked, which the `/x` test catches, a grant pid's mount that keeps the rights its options ask, which the grant pid test catches, and a mount that takes its rights from its options alone, which the `/apps` test catches |
+| **F5.** A read-only grant never writes | a grant whose rights lack `write` refuses with `erofs`, as part of decoding the request and so before any callback, every operation the protocol's table marks as writing: `lopen` for writing or with truncation, `lcreate` whatever its flags, since whether it creates a file only the server learns, `write`, `setattr`, `remove`, `unlinkat`, `rename`, `renameat`, `link`, `symlink`, `mknod`, `mkdir`, `xattrcreate`, and a write lock | an operation added to the table and not marked; a request that reaches the grant's dispatch by a path other than its decoding funnel | the refusal set is generated from the protocol's operation table, each operation marked as reading or writing; a test of every writing operation through a read-only grant |
+| **F6.** A session's handler gives a program code from a file only through an entry that allows execution, and a tree is writable and executable at once only where the manifest marks a user's home so, never for an app (AM2 and AM3 of [design-app-model.md](design-app-model.md#where-execution-is-allowed)); the file-level twin of K8 (on Fiasco: [FD8](design-fiasco.md#downsides-against-erxoss-kernel)). It protects a program from running a file that it or another program could rewrite, not a program from its session, which is the trusted supplier of its programs' code ([design-system.md](design-system.md#creating-a-domain), "Code objects for a session") | a grant's rights are two bits, `write` and `exec`, each its own fact; a grant without `write` writes nothing (F5); an entry's rights only lower the grant's beneath it, each bit on its own, so the handler's image check, before the session's command server fills a code object, needs `exec` on the entry the path resolved through, which an entry has only over a grant marked `exec`: a facet's grant, whose rights a resolution lowers the entry to, a grant pid's, whose rights its mount lowers the entry to, or for an EROFS entry the grant its fid came through ([Building, binding and mounting](#building-binding-and-mounting), "Rights beneath an entry"; [design-programs.md](design-programs.md#file-objects)); the manifest check admits `exec` on a row that is `ro`, or on the `home` row the build derives for a session template whose `home` field says `exec`; a handler gives a program rights within its starter's; an EROFS mount never has `write`, and has `exec` only through a grant marked `exec`, and no argument of the mount names a layout | a resolution that keeps the rights a facet's mount asked, which runs a file through an `exec` entry on a grant not marked `exec`; a grant pid's mount whose rights come from its options alone; a code object filled from a fid on a grant not marked `exec`; an EROFS mount whose rights come from its options or its source rather than its fid's grant; a lowering that takes either side's bit | a test that running a file through a mount of a grant not marked `exec` fails with `EACCES`, and through the app template's `data` grant too, which is `rw` and unmarked; a test that a session's `erx_ns:mount({facet, data}, "/x", [exec])` succeeds and that running a file the session wrote there fails with `EACCES`; a test that an `exec` mount of a file of `/apps`, reached through the `rw` `apps` grant, is refused with `eacces`, while `/app` mounts `exec` through the `packages` grant, which is marked; a test that an `exec` mount of a grant pid not marked `exec` makes a `noexec` entry; a test that a file written to a home marked `exec` runs; seeded: a resolution that keeps the rights a facet's mount asked, which the `/x` test catches, a grant pid's mount that keeps the rights its options ask, which the grant pid test catches, a mount that takes its rights from its options alone, which the `/apps` test catches, and a lowering that takes either side's bit, which the `noexec` test catches |
 | **F7.** A mapping of a file never shows a copy where POSIX promises the file | every mapping of a file is of its sealed data object ([design-programs.md](design-programs.md#file-objects)); `MAP_SHARED` is made only of a file whose entry's own provider is a local provider, the release slice or an EROFS image, which cannot change, and of any other file answers `ENODEV`, decided by where the file resolves and never by the caller's rights or the mapping's protection ([Shared mappings](#shared-mappings)) | a shared mapping of a file of `/tmp` or of a server's tree; the decision taken from the open's mode or from `PROT_WRITE` | a test that maps a `/tmp` file opened `O_RDWR` shared, with `PROT_READ` alone and with `PROT_WRITE`, and gets `ENODEV` both times, and maps a file of the release slice shared and reads its bytes; a seeded refusal keyed on `PROT_WRITE`, which the read-only case catches |
 | **F8.** No store through a mapping reaches a file | a shared mapping's capability is made without `WRITE`, and a private mapping is a copy-on-write child of a sealed object, so no page a program stores to is ever written to a file and nothing reports stored pages ([Shared mappings](#shared-mappings)) | a shared mapping's capability made with `WRITE`; a private mapping of the file's object itself, writable | `mprotect` to `PROT_WRITE` on a shared mapping of a file of the release slice answers `EACCES`, and a store through a private mapping of a `/tmp` file leaves the file unchanged; a seeded capability with `WRITE`, which the `mprotect` case catches |
 | **F9.** A program reaches a file only through its session | a program's sub-space holds its channel, its data area, its image's file gate, on which it can only call, and the memory its session mapped, and nothing else: no grant pid, no fid, no lane to any server; the gate's label, which the session set, names the image, so the session's file core and the program's handler act only on the program's own table and the files it opened ([design-programs.md](design-programs.md#invariants), [design-file-requests.md](design-file-requests.md#security)) | a capability to a lane or a grant installed in a sub-space; a gate passed with more than `CALL`; an image taken from a field of a record; a path resolved over any table but the program's | a sub-space test that enumerates a program's capabilities and finds only its channel, its file gate and mapped memory; a hostile program that names another program's open numbers, every request failing with `EBADF` |
@@ -360,8 +360,10 @@ of each slot's system partition
                   | ended.                 % a grant that has ended: every
                                            % request answers eio, unsent
 
--type rights() :: ro | rw | rx.            % no value writes and runs
-                                           % together (F6)
+-type rights() :: #{write := boolean(),   % false: the grant refuses every
+                                          % writing operation (F5)
+                    exec := boolean()}.   % false: no handler takes code
+                                          % through this entry (F6)
 
 -type table() :: [entry()].                % at most ERX_NS_MOUNTS_MAX (64)
 -type place() :: [name()].                 % absolute; every name a directory
@@ -1772,7 +1774,7 @@ a tree carries its grant's rights, a set of `read`, `write` and
 manifest ([design-grants.md](design-grants.md#rights)), so a tree whose
 programs a domain may run, such as a directory of executables, comes
 only from a facet granted `exec`, and only a person's home, on a line
-of the one `homes` service, holds `write` and `exec` together.
+of the one `homes` service, holds `write` and `exec` together (F6).
 
 **Binding.** `erx_ns:bind(From, To)` makes the subtree visible at `From`
 visible at `To` as well: it adds an entry with the mount that `From`
@@ -1823,12 +1825,13 @@ construction rather than by a check at each use:
   manifest and no reply of the server's sets (above), and the grant's
   tree (below, "The tree beneath an entry"). A resolution
   gives the entry the lesser of the rights its mount asked and the
-  facet's (`erx_facets:table/1`): `ro` lies below `rw` and `rx`,
-  and `rw` and `rx`, which no grant holds together, meet at `ro`. A
+  facet's (`erx_facets:table/1`), each of `write` and `exec` on its own, so
+  an entry has a bit only where the mount asked for it and the grant has
+  it. A
   facet's mount compares the rights it asks with nothing, since the
   grant may not have arrived yet: a session that mounts `{facet, data}` at `/x` with
-  `rx` makes an entry that resolves `ro`, through which nothing runs
-  and nothing is written, since `data`'s grant is `rw`;
+  `exec` makes an entry that resolves without it, through which nothing
+  runs, since `data`'s grant is not marked `exec`;
 * beneath a grant pid's entry is a grant of the domain's own, which the
   mount takes as `{Pid, Tree, Rights}`, built by what started the grant
   with the tree it answered and the rights it serves:
@@ -1837,19 +1840,19 @@ construction rather than by a check at each use:
   `erx_ns:mount_own/2` mounts.
   `erx_ns` gives the entry the lesser of those and the rights the
   options ask, by the order a facet's entry is lowered by
-  (`erx_path:lesser/2`), so an `rx` mount of an `rw` grant is `ro`. A
+  (`erx_path:lesser/2`, the two bits' conjunction), so an `exec` mount of a grant not marked `exec` is `noexec`. A
   grant of another domain is never mounted by pid. Each grant of a session's
   export is likewise started with the rights of the local entry it
   serves ([Narrowing for a program](#narrowing-for-a-program));
 * beneath an EROFS entry is the grant the mount's fid came through: the
-  entry is `ro` or `rx`, and `rx` only through an `rx` grant (below).
+  entry never writes, and runs files only through a grant marked `exec` (below).
 
 A write needs no check of the client's for this, since a grant whose
-rights are not `rw` refuses every writing operation itself (F5);
+rights lack `write` refuses every writing operation itself (F5);
 running a file does, since a server cannot tell a read for code from
-any other read, so the handler's image check needs `rx` on the entry
+any other read, so the handler's image check needs `exec` on the entry
 the path resolved through, which by the rules above an entry has only
-over an `rx` grant ([design-programs.md](design-programs.md#file-objects)).
+over a grant marked `exec` ([design-programs.md](design-programs.md#file-objects)).
 
 **The tree beneath an entry.** An entry on a grant names the tree its
 grant's files lie in, the numbering their qid paths come from
@@ -1894,7 +1897,7 @@ receives the tree with the pid:
   "the mint's reply"), and the registry holds `{Pid, Tree, Rights}`. A
   facet's entry names only the facet, so its tree is whatever the
   registry holds at each resolution, and two facets of one tree, such as
-  an `rw` and an `rx` facet of one volume, give its files one identity;
+  a writable and an `exec` facet of one volume, give its files one identity;
 * a grant the domain started itself is mounted from the handle its
   starter built from that answer, `{Pid, Tree, Rights}`, as its rights
   are (above).
@@ -1963,16 +1966,16 @@ of two places the system domain fixed, and no argument carries them.
 
 Every decision the mount makes about what the domain may do with the
 image rests on the grant its fid came through, never on the source or
-the caller: the entry's rights are those `Options` name, `ro` when it
-names none. An image is never written, so they are `ro` or `rx`, and a
-mount that asks for `rw` is refused with `einval`; `ro` is allowed
-through a grant of any rights, `rx` only through an `rx` grant, and a
-mount that asks for `rx` through an `ro` or `rw` grant is refused with
-`eacces`, each before the table changes. An image is therefore mounted `rx` only through an `rx` grant,
-which writes nothing (F5), so a session runs no code from an image it
-could rewrite (F6): `/app` is `rx` through the app template's `rx`
-`packages` and `system` grants, a mount of a file of `/apps`, through
-the `rw` `apps` grant, is at most `ro`, and a file under `/tmp` or
+the caller: the entry's rights are those `Options` name, read-only without `exec` when it
+names none. An image is never written, so `write` is never among them, and a
+mount that asks for `rw` is refused with `einval`; a read-only mount is allowed
+through a grant of any rights, `exec` only through a grant marked `exec`, and a
+mount that asks for `exec` through any other grant is refused with
+`eacces`, each before the table changes. An image is therefore mounted `exec` only through a grant marked `exec`,
+which the manifest check admits only on a row that is `ro` (F6), so a session runs no code from an image it
+could rewrite: `/app` is `exec` through the app template's
+`packages` and `system` grants, both marked `exec`, a mount of a file of `/apps`, through
+the `rw` `apps` grant, is at most read-only without `exec`, and a file under `/tmp` or
 `/data` is mounted by neither source. So the entry's rights never exceed
 those of the grant its fid came through. A file below the mount is a file of the
 domain's own local provider: its identity is the domain, the mount's
@@ -2162,7 +2165,7 @@ the Linux number it answers; a number no member names prints in hex,
 and a server that does not answer, or an ended grant, prints `-`. The
 options are FreeBSD's words in their order (`MNTOPT_NAMES`,
 `sys/sys/mount.h`): `local` for a provider the domain reads itself and
-`read-only` for rights other than `rw`. A tree another process serves has no
+`read-only` for rights without `write` and `noexec` for rights without `exec`. A tree another process serves has no
 word, as FreeBSD's NFS mounts have none: its `PID:/TREE` source shows it. The type
 is a name of `mount`'s or a number, never text a server chose, and every
 name goes through the field escape (`erx_text:escape_field/1`).
@@ -2191,7 +2194,7 @@ the starter's:
   a provider unmounted and mounted again, at the same point or another,
   is another tree, whose files never share an identity with the old
   one's ([Identity and version](#identity-and-version)); one more tree
-  serves `/bin`, an `rx` directory of the session's program commands;
+  serves `/bin`, an `exec` directory of the session's program commands;
   `/dev/null`, `/dev/zero`, `/dev/urandom` and `/dev/tty`; and
   `/etc/passwd` and `/etc/group`, with qid paths from the session's
   counter ([design-programs.md](design-programs.md)). Each tree has
@@ -2539,7 +2542,7 @@ handler, after building the program's table:
 1. opens the window with `erx_win:open/2`, as its holder;
 2. starts the connection on it, as its starter;
 3. starts the `/dev` tree's grant for its own domain (`client => own`),
-   `rw`, ending with the handler (`ends_with => self()`);
+   with `write`, ending with the handler (`ends_with => self()`);
 4. puts in the program's table, at `/dev`, an entry on the grant with
    `root` `[<<"dev">>]`, whose tree and rights are those of the handle
    the grant's start answered (`erx_fs:start_link/4`), in place of
@@ -2562,7 +2565,7 @@ nothing at `/dev`, whose table, like the boot table that holds the
 release slice at `/` read-only alone, has no entry there; an entry above
 `/dev`, such as that read-only root, does not cap the entry. An entry at
 exactly `/dev`, the starter's or one its narrowing left, caps it: a
-program draws by writing `draw`, so a window is useful only at `rw`, and
+program draws by writing `draw`, so a window is useful only where the entry writes, and
 a table with an entry at exactly `/dev` that cannot write refuses the
 start with `EACCES` when the handler builds the program's table, before
 step 1 opens anything, rather than start a window nothing can draw to;
@@ -3091,7 +3094,7 @@ other client's request can come between its parts:
   otherwise, so no client has the grant answer a third domain), its
   `Owner` is a process of the client's domain (`einval` otherwise), and
   it does not write while the tree has no `write`
-  callback or the grant is `ro` or `rx` (`erofs`, F5); dispatch takes
+  callback or the grant lacks `write` (`erofs`, F5); dispatch takes
   only what the funnel admitted, so no path reaches a callback with a
   writing request on a read-only grant. `erx_fs` then checks the bounds, maps fids to nodes, and
   refuses with `enotdir` a request whose directory fid (such as the
@@ -3294,13 +3297,13 @@ client reaches through it and which no request carries, since a grant
 reaches files of exactly one tree
 ([Building, binding and mounting](#building-binding-and-mounting),
 "The tree beneath an entry"), and `rights`
-is the entry's `ro`, `rw` or `rx`, so a read-only bind of an `rw` grant
+is the entry's `write` and `exec` bits, so a read-only bind of a writable grant
 reaches its client read-only and the client never sends a request that
 writes through it. Every request the client sends passes one function,
 which makes the two refusals the client's own properties rest on:
 it refuses with `erofs`, sending nothing, a request that
 the generated grammar's `writes/1` marks as writing when the entry's
-rights are other than `rw`, as the grant's own funnel refuses it for
+rights lack `write`, as the grant's own funnel refuses it for
 the grant's rights; and it refuses with `einval`, sending nothing, a
 walk that names `.`, `..` or an empty name, so no walk a client sends
 carries one, whoever built it (F2, F3, F11). It also enforces one
@@ -3789,7 +3792,7 @@ with a read or a write on the new fid; `chdir` moves the working directory
 the handler keeps, which it resolves and checks as `set_cwd` does,
 storing the place it reached, and `getcwd` asks for that place, the
 directory's own path, as FreeBSD's `getcwd` answers it; `posix_spawn` asks the handler, which opens the
-executable through the program's `rx` mount and starts the child
+executable through the program's `exec` mount and starts the child
 ([design-programs.md](design-programs.md#what-a-program-can-start));
 `getdents` pages directories with `readdir`, and `telldir` and `seekdir`
 keep and send its offset. `mmap` of a file asks the handler for the
@@ -4281,7 +4284,7 @@ request function.
   grant makes a fid whose `getattr` answers the root, and once the
   tree draws the root a new version, that `getattr` and an `attach`'s
   reply at the edge carry the new version, not the start's.
-* Trees: two facets of one tree, one `rw` and one `rx`, mounted at two
+* Trees: two facets of one tree, one writable and one marked `exec`, mounted at two
   points of a session, through which a file mapped from both points has
   one file object; overlapping grants with different roots, root's
   development session holding the `data` facet at `/data` and its
@@ -4322,11 +4325,12 @@ request function.
   each carved from a binary of its own of 1 MiB, more of them together
   than the reserve, which leave the grant under it (seeded: the name kept as the request carried
   it, which pins every larger binary and kills the grant).
-* F5 and F6: every writing operation through an `ro` and an `rx` grant,
+* F5 and F6: every writing operation through a grant without `write`,
   refused before its callback by a refusal test generated from the
-  operation table; running a file through an `ro` or `rw` mount, through
-  an `rx` mount of the session's `data` facet, and through an `rx` EROFS
-  mount of a file of `/apps`, each refused.
+  operation table; running a file through a mount not marked `exec`,
+  through an `exec` mount of the session's `data` facet, and through an
+  `exec` EROFS mount of a file of `/apps`, each refused; running a file
+  written to a home marked `exec`, which runs.
 * Envelopes and owners: frames in a third domain's envelope and bare
   frames at a grant for another domain, dropped and counted; owners named
   on another's behalf that have already ended, whose fids still end.
@@ -4365,8 +4369,8 @@ request function.
   `FOLLOW` (`del_dir("dlnk/")`); a working directory stored as written
   (`get_cwd` after `set_cwd` through a link);
 * client: a request function without its refusal of `.` and `..`, or
-  without its `erofs` refusal (a write through a read-only bind of an
-  `rw` grant); a client that attaches before it walks (the count of an
+  without its `erofs` refusal (a write through a read-only bind of a
+  writable grant); a client that attaches before it walks (the count of an
   open's requests); an
   operation sent with a walk whose names still needed a check; replies
   taken only bare, or another alias's taken out of an envelope; the

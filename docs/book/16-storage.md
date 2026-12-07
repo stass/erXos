@@ -14,7 +14,7 @@
 > A's system partition as an EROFS image with a dm-verity hash tree,
 > the EROFS reader in every runtime reads only blocks that pass the
 > tree, and the storage domain serves the partition's packages as the
-> `system` tree. The pure FAT reader that finds root's login keys on
+> `system` tree. The pure FAT reader that finds the login keys on
 > the card is built. So are drives: the media domain serves the FAT and EROFS
 > volumes of a USB stick or a second disk at `/media`, ejects them, mounts them
 > in a session, and `fsck_fat` and `newfs_msdos` check and make a FAT volume
@@ -179,7 +179,7 @@ table, admits it only if it matches `abi/medium.txt`, and starts a
 window for the record partition, each boot partition, the vault's
 partition and the data partition. From the boot value (section
 16.6.2) it adds read-only windows on the booted slot's system
-partition and on the whole record partition, for root's login keys.
+partition and on the whole record partition, for the card's login keys.
 It hands windows only to processes of its own domain. This is built.
 
 A window carries at most its transport's largest request, `max_sectors`
@@ -486,9 +486,10 @@ holds `login_keys` only in a development build
 ([design-grants.md](../design-grants.md#decisions), D6), reads
 `login_keys` and writes the keys there; from then on SSH reads only
 that copy, which root edits like any file. This is built. In the
-design the copy goes when SSH moves onto the login facet: root's keys
-then come from the card alone, until the vault ([design-ssh.md, Root's
-login keys on the medium](../design-ssh.md#roots-login-keys-on-the-medium)).
+design the copy goes when SSH moves onto the login facet, in 0.3: the
+card's login keys, `remote`'s from then on, come from the card alone,
+until the vault ([design-ssh.md, Login keys on the
+medium](../design-ssh.md#login-keys-on-the-medium)).
 The storage domain decides the file once for its incarnation and
 answers later reads from memory. The principal service's lookup reads
 `login_keys` at each key login and keeps nothing, so a restart of the

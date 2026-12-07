@@ -739,9 +739,9 @@ facet of the system domain and the use of its host key, which the key
 vault signs with so the domain never holds the private key
 ([design-ssh.md, The SSH domain](../design-ssh.md#the-ssh-domain)).
 The daemon's own check of keys and the copy in root's home go with it:
-until the vault, root's keys are only those on the card, which the
+until the vault, the login keys, `remote`'s from 0.3, are only those on the card, which the
 principal service's one lookup reads at each key login
-([design-ssh.md, Root's login keys on the medium](../design-ssh.md#roots-login-keys-on-the-medium)).
+([design-ssh.md, Login keys on the medium](../design-ssh.md#login-keys-on-the-medium)).
 Figure 20.3 shows a login's path.
 
 ```mermaid

@@ -178,7 +178,7 @@ machinery:
   authority outside that ceiling.
 * **AM-R5.** The board's own domains keep what the build proved for
   them whatever programs and apps run, and a person can log in at a
-  console line, and root over SSH where the manifest reserves it,
+  console line, and `remote` over SSH where the manifest reserves it,
   however much memory the apps have taken.
 * **AM-R6.** The manifest states no number the build can compute, and
   the machine's memory beyond the board's own is usable without an
@@ -253,7 +253,7 @@ manifest names them.
 | **AM2.** A program starts or maps a file as code only through an entry of its own table that allows execution, and only if the file's mode has its owner's execute bit | an entry's rights never exceed its grant's, bit by bit, and a grant allows execution only where its manifest row is marked; the handler's image check reads the entry the path resolved through and the file's mode before a code object is made or found, for a spawn, an `exec` and a code `map` alike | a resolution that keeps the rights a mount asked; a code object handed over without the check; a cache hit that skips it | a file run from a home, from `/tmp` and from a `noexec` bind of a home; a file without an execute bit; seeded: a check that ignores the entry, one that ignores the mode, and a lowering that takes either side's bit |
 | **AM3.** A tree is writable and executable at once only where the manifest marks a user's home so, and never for an app | the manifest check admits `write` with `exec` only on a line of the one service with the `homes` role, whose lines name only people's templates and root each at its own home ([design-grants.md](design-grants.md#rights), `write_and_exec`); an app holds `exec` only through its package rule, read-only | a line with `rwx` on any other service; a `homes` role that takes an offer | the manifest check's seeded rows; a QEMU test that a native app's program cannot start or map a file it wrote to `/data` |
 | **AM4.** No file of a data partition gives an app a service, a grant or a user beyond its sealed declaration and the board's offer, or, in a release build, adds a signer | the start table holds a row only for a manifest row or an admitted package (AP3 of [design-apps.md](design-apps.md#invariants)); settings have no adding field (AM1); a package's needs are sealed under a key the boot image trusts | a local line that adds a row; a signer read from the data partition in a release build | the merge's host test of unknown rows and fields; the signer tests of [design-packaging.md](design-packaging.md#invariants) |
-| **AM5.** The board's own domains keep their memory, and each reserved login its own, whatever runs for users | the root budget has two children that are walls: the system's, at the sum the build proves, and `users`, the remainder; at boot, before any app starts, each reserved login (each console line, and root's SSH login where the manifest reserves it) takes a wall from `users` that it holds for the boot, and its logins are carved inside it; every other session, app and command domain is carved from what remains of `users` | a slice carved from the root; a `users` budget that borrows; a console or SSH login carved from `users` directly | a QEMU test that fills `users` with apps, finds every configured domain's budget as the build planned it, and logs in at the console and as root over SSH; seeded: a carve from the root budget, a console login carved from `users`, and an SSH login carved from `users` |
+| **AM5.** The board's own domains keep their memory, and each reserved login its own, whatever runs for users | the root budget has two children that are walls: the system's, at the sum the build proves, and `users`, the remainder; at boot, before any app starts, each reserved login (each console line, and `remote`'s SSH login where the manifest reserves it) takes a wall from `users` that it holds for the boot, and its logins are carved inside it; every other session, app and command domain is carved from what remains of `users` | a slice carved from the root; a `users` budget that borrows; a console or SSH login carved from `users` directly | a QEMU test that fills `users` with apps, finds every configured domain's budget as the build planned it, and logs in at the console and as `remote` over SSH; seeded: a carve from the root budget, a console login carved from `users`, and an SSH login carved from `users` |
 | **AM6.** Every app is a package, and an image's package and an installed one give the same session | one admission and one session plan (PK10 of [design-packaging.md](design-packaging.md#invariants)); the manifest's `app` row and the facet rows granted to it add to the offer for a named package of the image and create no session template | a session template whose release is an app's own; a second starter of app sessions | a build check that no release script is named for an app; the session plan's host test over one header admitted both ways |
 | **AM7.** A script's interpreter runs exactly the bytes the handler read and checked, and never opens the script by path | the handler reads the script once into a sealed data object keyed by its version; an Erlang interpreter is handed the object's bytes in its start frame, and a native one a read-only descriptor of the object, named `/dev/fd/N` on its command line; no path to the script reaches the interpreter as the thing to run | an interpreter handed the script's path; a descriptor opened on the file's server rather than over the sealed object | the `within` and replaced-script cases for `rc` and for `awk`; seeded: an interpreter handed the path |
 
@@ -809,7 +809,7 @@ connections.
 | Domain | Its slice | Carved from |
 | --- | --- | --- |
 | an app's session | the declaration's `memory`, 64 MiB when it states none, or the row's `memory` setting | `users` |
-| a login session at a console line, or root's first login over SSH where the manifest reserves one | its template's `memory`; or, when the template states `share N` and that is more, one Nth of `users` as sized at boot | its reserved login's wall |
+| a login session at a console line, or `remote`'s first login over SSH where the manifest reserves one | its template's `memory`; or, when the template states `share N` and that is more, one Nth of `users` as sized at boot | its reserved login's wall |
 | any other login session | the same | `users` |
 | a command domain | its limits record's `memory` | `users` |
 
@@ -827,19 +827,21 @@ an app, however much the apps have taken; what that person's programs
 start beyond the session, a command domain, an escript, comes from
 `users` as anyone's does.
 
-**Root's SSH login may hold one too.** A board without a screen is
-reached over SSH, so the manifest may reserve a wall for root's login
-over SSH, by a field of root's session template that `abi/manifest.txt`
-names with the `users` pool. It is a reserved login as a console line
+**`remote`'s SSH login may hold one too.** A board without a screen is
+reached over SSH, and a login over SSH is a session of `remote`
+([design-login.md](design-login.md#who-comes-in-remotely)), so the
+manifest may reserve a wall for `remote`'s login over SSH, by a field of
+`remote`'s session template that `abi/manifest.txt` names with the
+`users` pool. It is a reserved login as a console line
 is, with the same words and the same mechanism: at boot, before any app
-starts, a wall the size of the slice root's template gives is taken
-from `users` and held for the boot; root's login over SSH while no
-session of root's holds it is carved inside it, and the wall is offered
-again once that session has retired. A second concurrent root login
+starts, a wall the size of the slice `remote`'s template gives is taken
+from `users` and held for the boot; `remote`'s login over SSH while no
+session of `remote`'s holds it is carved inside it, and the wall is offered
+again once that session has retired. A second concurrent remote login
 over SSH, and every other user's, comes from `users` as any login's
 does. It is the manifest's choice per board: the development manifests
 reserve it, and a board with a screen may leave it out. Where the SSH
-server runs does not change: the wall holds root's session, not the
+server runs does not change: the wall holds `remote`'s session, not the
 server. The reservation needs a login over SSH to be a session of its
 own, which it is from stage 2 of
 [design-ssh.md](design-ssh.md#stages), where the server is a configured
@@ -925,7 +927,7 @@ The gate that chooses the kernel decides it (decision 17 of
 | When | Who | What |
 | --- | --- | --- |
 | build | the manifest check | every device has one holder; the board's own domains fit the system's sum; `max` places at the whole offer to apps, and each `offer @app.NAME` line once more, fit every table, connection quota and pixel area; every line's parameter and holder checks, those offered to an app included; the write-and-exec rule (AM3); the image's packages pass admission; `root_memory` |
-| boot | the root task, the console and root's SSH login | the root budget is at least `root_memory`; `users` is the remainder; each console line's wall, and root's SSH login's where the manifest reserves it, is carved before any app starts |
+| boot | the root task, the console and `remote`'s SSH login | the root budget is at least `root_memory`; `users` is the remainder; each console line's wall, and `remote`'s SSH login's where the manifest reserves it, is carved before any app starts |
 | install | the package process | the file check, the signature, admission: needs within the offer, GATT services apart, a free place of `max` |
 | start | the start service and the kernel | the row's settings, judged; the slice carved from `users` or refused; the display free |
 | run | the handler | the entry and the execute bit of every file started; the rights `within` left |
@@ -1006,13 +1008,13 @@ file of the data partition widens (AM1, AM4).
 * **`users` full.** A start is refused with `no_memory` and counted
   against the row's intensity, and nothing that runs is touched: no
   slice is shrunk for another, and nothing is killed. A console line's
-  login still starts, inside its line's wall, as does root's login over
+  login still starts, inside its line's wall, as does `remote`'s login over
   SSH where its wall is reserved, and from it `service NAME stop` frees
   what that app held once its session retires.
 * **A login at a console line after a logout.** The line offers its
   next login once the ended session has retired inside the line's
   wall, so a login never waits on memory an app holds and never finds
-  the wall short. Root's reserved SSH login does the same.
+  the wall short. `remote`'s reserved SSH login does the same.
 * **An image package withheld at boot or recovery.** Its place of
   `max` is free, and an installed app that takes it is counted at the
   whole offer, as the build counted that place; its facet rows go
@@ -1083,7 +1085,7 @@ every setting on it.
   program like any other; its descriptor of the script grants nothing
   its starter could not read.
 * **The console stays reachable.** Each console line's login, and
-  root's over SSH where the manifest reserves it, is carved in a wall
+  `remote`'s over SSH where the manifest reserves it, is carved in a wall
   held from boot, so no app's memory, raised by a setting or not, keeps
   the person who administers the machine from logging in.
 * **Text.** This design adds no sink that shows text: an app's name, a
@@ -1117,7 +1119,7 @@ under test ran.
 | with `max 2`, one image package that needs no display and `display` offered: storage withholds the image package's header at boot and at recovery, and two installed display apps start with their pixel areas | a count that takes image packages at their needs, on which the second app's pixel area is short |
 | `NAME_memory` above the declaration starts the app at that size, judged at its whole wall, and one above the pool refuses it with `no_memory` while every configured domain's budget stays as planned | a slice carved from the root budget; a judgement of the own budget alone |
 | apps fill `users`; root logs in at the UART, runs `service NAME stop`, logs out and logs in again, and logs in once more while the ended session is still retiring | a console login carved from `users` directly, on which the first login fails |
-| from SSH stage 2, apps fill `users` on a development manifest; root logs in over SSH, logs out and logs in again, and a second concurrent root login over SSH is refused with `no_memory`; on a manifest that reserves no SSH wall the first is refused too | an SSH login carved from `users` directly, on which the first login fails; a reservation made whatever the manifest says, on which the last refusal does not come |
+| from SSH stage 2, apps fill `users` on a development manifest; `remote` logs in over SSH, logs out and logs in again, and a second concurrent `remote` login over SSH is refused with `no_memory`; on a manifest that reserves no SSH wall the first is refused too | an SSH login carved from `users` directly, on which the first login fails; a reservation made whatever the manifest says, on which the last refusal does not come |
 | `erx-app pack hello` gives a package whose session holds its package and nothing else | a synthesized declaration that names every offered service |
 | each shipped manifest boots at exactly its derived `root_memory`, with every configured domain, reserved login and enabled package started (property 12's planner) | a derivation that leaves out the outer budgets or the reserved logins, on which the planner fails |
 | a machine with more memory than `root_memory`, and one with sixteen times more, show `users` as the remainder, root's session at an eighth of it, and start two apps the least machine could not hold | a pool sized from `root_memory` on every machine; a principal ceiling left in the judgement, on which the larger machine's login is refused |
@@ -1160,8 +1162,8 @@ build, and an installation re-creates what an earlier build wrote.
 | [design.md](design.md#invariants) and [Decisions](design.md#decisions) | the row "No grant writes and runs a file together", the decision "A program starts what its `/bin` lists", the decision "An app is a principal with a session template" and the format row of `/etc/start.conf` |
 | [design-login.md](design-login.md#who-holds-it) | the `bleuart` holder is the image's package `bleuart`, a grantee of the kind `app`, held to the same `line`, operations and `logins` |
 | [design-live.md](design-live.md#the-console) | each console line holds its login's wall from boot and offers its next login once the ended session has retired |
-| [design-ssh.md](design-ssh.md#roots-login-keys-on-the-medium) | in a development build, the same tree serves `package_keys` beside root's keys |
-| [design-ssh.md](design-ssh.md#stages) | from stage 2, root's login over SSH is carved in its reserved wall where the manifest reserves one, and from `users` otherwise |
+| [design-ssh.md](design-ssh.md#login-keys-on-the-medium) | in a development build, the same tree serves `package_keys` beside the login keys |
+| [design-ssh.md](design-ssh.md#stages) | from stage 2, `remote`'s login over SSH is carved in its reserved wall where the manifest reserves one, and from `users` otherwise |
 | the book, chapters 13, 14, 20 and 23, and the guide | follow each design edit in its own commit; the guide gains "Run your own program" and "Write an app" |
 
 Deleted outright: the `rx` value and the rule that `rw` and `rx` meet
@@ -1236,8 +1238,8 @@ domain does not hold; a space never outlives its parent; only
 | --- | --- | --- | --- |
 | a person runs a file a compromised storage domain replaced | low | their session's rights | an `rwx` line of the home service is the manifest's choice; stated in the release's known limits |
 | an Erlang script costs a domain for each run | certain | slow, memory-heavy scripts | measured on the watch list ([todo-performance.md](todo-performance.md)); a command domain is kept while its program runs |
-| apps fill `users`, so a login over the web, another person's, or a second root login over SSH is refused | medium | that login waits until an app stops | each console line, and root's SSH login where the manifest reserves it, always admits (decision 15) |
-| the reserved logins' walls hold memory nobody is using | certain | on a large machine an eighth of `users` per wall | one wall per console line the machine serves, and root's SSH wall only where the manifest reserves it; `share` is the manifest's choice per template |
+| apps fill `users`, so a login over the web, another person's, or a second `remote` login over SSH is refused | medium | that login waits until an app stops | each console line, and `remote`'s SSH login where the manifest reserves it, always admits (decision 15) |
+| the reserved logins' walls hold memory nobody is using | certain | on a large machine an eighth of `users` per wall | one wall per console line the machine serves, and `remote`'s SSH wall only where the manifest reserves it; `share` is the manifest's choice per template |
 | `share` gives one login more than the next can have | medium | a second login refused with `no_memory` | the template's share is the manifest's; the refusal names the pool |
 | `users` on the smallest board is tight once the board's apps are packages at the default 64 MiB | medium | an image that does not boot there | the board's apps declare their real memory; the build refuses the image, naming the sum |
 | an app wants to run an Erlang script or an Erlang command | medium | refused with `EAGAIN` | its Erlang part is OTP applications in its session; a script with a native interpreter runs (decision 22) |
@@ -1293,11 +1295,11 @@ domain does not hold; a space never outlives its parent; only
 14. **Apps and logins share `users`**, with each reserved login's wall
     beside them; there is no separate pool for apps. A large app, or
     many, can keep a login over the web, another person's login, a
-    second root login over SSH and any command domain from starting,
+    second `remote` login over SSH and any command domain from starting,
     each refused with `no_memory` until memory is free; the person who
     administers the machine can always log in at its console, and over
     SSH where the board reserves it from SSH stage 2, and stop an app.
-15. **Root's SSH login may hold a reserved wall**, as each console line
+15. **`remote`'s SSH login may hold a reserved wall**, as each console line
     does ([Slices](#slices)), carved from `users` at boot before any
     app starts. It is the manifest's choice per board: a board without
     a screen reserves it, one with a screen may leave it out, and the
@@ -1322,16 +1324,16 @@ domain does not hold; a space never outlives its parent; only
     already held work on, and a command domain gets a network facet
     only when its program holds `net`.
 20. **A development build also trusts the package keys of its
-    medium**: a `package_keys` file beside root's `authorized_keys`,
-    served the way root's medium keys are
-    ([design-ssh.md](design-ssh.md#roots-login-keys-on-the-medium)).
+    medium**: a `package_keys` file beside the medium's `authorized_keys`,
+    served the way the login keys are
+    ([design-ssh.md](design-ssh.md#login-keys-on-the-medium)).
     The storage domain that serves `system` reads it through a
     read-only window, decodes at most 16 lines and serves only
     fixed-size Ed25519 key blobs, which the package process checks
     whole; a file with any malformed line trusts no key from it and is
     reported. That makes the storage domain a package-signing authority
     for that boot, which is accepted: in a development build the same
-    domain already supplies root's login keys, which give more than a
+    domain already supplies the login keys, which give more than a
     package can, since an app takes only the board's offer. A release
     build trusts the boot image's keys alone.
 21. **A prebuilt SDK is published beside each published image**, from

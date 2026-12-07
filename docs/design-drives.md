@@ -1809,7 +1809,7 @@ resolver keeps one rule, to follow no link in a tree whose provider
 carries the mark
 ([design-files.md](design-files.md#building-binding-and-mounting)). A
 drive is a stranger's bytes: a link there to `/root/.ssh/authorized_keys`
-must not make a copy onto the stick write root's keys. The interface's
+must not make a copy onto the stick write a login key file. The interface's
 rights admit no `rx`, so no `media` grant runs code and nothing runs
 from a drive; a program on a stick is copied off and run from where its
 user may run it.

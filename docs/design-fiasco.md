@@ -4358,7 +4358,7 @@ lowercase hex, with which `erx_storage_system` opens the image in
 The sixth word, the `record_volume` window role's name, is there exactly
 when the manifest holds a `record_volume` window, which the manifest
 check gives only the `system` window's holder
-([design-ssh.md](design-ssh.md#roots-login-keys-on-the-medium)) and the
+([design-ssh.md](design-ssh.md#login-keys-on-the-medium)) and the
 domain library's view refuses on any other row. It tells that holder's
 block service to start the read-only `record_volume` window on the whole
 record partition (`erx_blk_table:booted/1`), whatever slot the boot

@@ -420,7 +420,7 @@ From the development manifests' grants to `@session.system`:
 | `install` | loads into the system domain | `load` |
 | `code` | `missing`, `put` and `load` into the domains of its scope, and with `load` spawn into them | `load -d`, `erpc`, `rpc` |
 | `root_clock` | setting the clock | `date` |
-| `data_session`, `login_keys_session` | `/data`, root's login keys | files, `erx_ssh_dev` |
+| `data_session`, `login_keys_session` | `/data`, the card's login keys, for stage 1's import in 0.2 | files, `erx_ssh_dev` |
 | `net` | the network stack | `ifconfig`, `ping`, `erx_ssh_dev` |
 | `display_root`, `media`, `media_raw`, `bluetooth_root`, `wifi_root` | the display, media, Bluetooth and WiFi services | their commands and apps |
 
