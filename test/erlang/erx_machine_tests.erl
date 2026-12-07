@@ -212,7 +212,8 @@ next() ->
 %% names its grants the machine service and mounts one grant of them, bound to the
 %% system domain, at /svc/machine in the domain's own namespace, from the interface the
 %% domain's declaration gives its name (docs/design-shell.md,
-%% "Interfaces"). The grant is a child of the grants, so it ends with them.
+%% "Interfaces"). The grant is a row of the tree's owner, a child of the grants, so it
+%% ends with them.
 serving_mounts_the_own_grant_test() ->
     persistent_term:erase(erx_ns),
     {ok, Ns} = erx_ns:start_link(erx_ns_prim_stub),
@@ -220,10 +221,10 @@ serving_mounts_the_own_grant_test() ->
     {ok, Grants} = erx_machine_fs:start_link(),
     try
         ?assert(lists:member(machine, erx_facet:served())),
-        [#{point := [<<"svc">>, <<"machine">>], provider := {own, machine, ?ERX_SERVICE_SVC, Own, <<"machine">>},
+        [#{point := [<<"svc">>, <<"machine">>], provider := {own, machine, ?ERX_SERVICE_SVC, {Owner, _No}, <<"machine">>},
            rights := rw}] =
             [Entry || #{point := [<<"svc">>, <<"machine">>]} = Entry <- erx_ns_prim_stub:erx_mounts()],
-        ?assertEqual([Own], [Pid || {_, Pid, _, _} <- supervisor:which_children(Grants)])
+        ?assertEqual([Owner], [Pid || {_, Pid, _, _} <- supervisor:which_children(Grants)])
     after
         [begin unlink(Pid), exit(Pid, kill) end || Pid <- [Grants, Ns]],
         persistent_term:erase(erx_ns),

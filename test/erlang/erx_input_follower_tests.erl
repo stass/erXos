@@ -47,7 +47,7 @@ setup() ->
                          changed => fun(Generation) -> gen_server:send_request(Agent, {changed, Generation}) end,
                          resolve => fun(Name) ->
                                             case persistent_term:get(?GRANTS) of
-                                                #{Name := Server} -> {ok, {Server, atom_to_binary(Name), ro}};
+                                                #{Name := Server} -> {ok, {Server, 1, ro}};
                                                 #{} -> {error, enoent}
                                             end
                                     end,
@@ -134,7 +134,7 @@ an_ended_facet_is_not_followed_again() ->
     ?assertEqual([<<"mouse/hid0">>], devices(started(?QUIET_MS))),
     ?assertEqual([Mouse], listings()),
     #{trees := #{kbd := Kbd}} = sys:get_state(persistent_term:get(?FOLLOWER)),
-    ?assertEqual(#{grant => {Server, <<"kbd">>, ro}, phase => ended}, Kbd).
+    ?assertEqual(#{grant => {Server, 1, ro}, phase => ended}, Kbd).
 
 %% The ready answer, its names and the input facet, installed after the follower read the
 %% generation and then after it read the names, each woken by another installation: the

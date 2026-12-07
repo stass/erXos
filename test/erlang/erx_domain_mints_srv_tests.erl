@@ -622,30 +622,29 @@ inspect_cleanup(Started) ->
     served_cleanup(Started).
 
 %% A session's template granted start, a service of the files interface the system domain
-%% serves, finds in its ready answer an erx_fs grant that the service's erx_fs_grants
-%% supervisor started, exported to the session alone and ending with its domain pid;
-%% no facet stands in front of it (docs/design-system.md, "Facets of the system
-%% domain's services").
+%% serves, finds in its ready answer a grant, a row of the tree's owner, which the
+%% service's erx_fs_grants supervisor started, exported to the session alone and ending
+%% with its domain pid while the owner serves on; no facet stands in front of it
+%% (docs/design-system.md, "Facets of the system domain's services").
 session_files_grant_test() ->
     Started = {_, _, Grants} = files_setup([{{template, 0}, start, system, #{max_request => 131072, in_flight => 4}}]),
     try
         {ok, {erx_domain, Id, _, _}} = erx_domain:start_session(1, #{}),
         DomainPid = domain_pid(Id),
-        #{start := {?ERX_SERVICE_FILES, {Grant, <<"test">>, rw}}} = Facets = maps:get(DomainPid, answers([DomainPid])),
+        #{start := {?ERX_SERVICE_FILES, {{Owner, _No}, <<"test">>, rw}}} = Facets = maps:get(DomainPid, answers([DomainPid])),
         ?assertEqual([code_objects, start], lists:sort(maps:keys(Facets))),
         %% Every grant the answer minted is recorded, and none covers: start here is of
         %% the files interface, and only a service of svc is at /svc.
         ?assertMatch(#{{{session, Id}, start} := {installed, _, _}}, grants()),
         ?assertEqual([], held(Id)),
-        ?assertEqual([Grant], [Child || {_, Child, _, _} <- supervisor:which_children(Grants)]),
-        %% The grant exports itself to the session, after the session's start.
+        ?assertEqual([Owner], [Child || {_, Child, _, _} <- supervisor:which_children(Grants)]),
+        ?assertMatch(#{rows := 1}, erx_fs:info(Owner)),
+        %% The grant exports its owner to the session, after the session's start.
         ok = await_call({start, Id}),
         ?assertEqual({export, Id, [send]}, erx_domain_fake_lib:next_call()),
-        Ref = monitor(process, Grant),
         exit(DomainPid, kill),
-        receive {'DOWN', Ref, process, Grant, Reason} -> ?assertEqual({shutdown, connection_ended}, Reason)
-        after 2000 -> error(grant_outlived_its_domain)
-        end,
+        poll(fun() -> erx_fs:info(Owner) end, fun(#{rows := Rows}) -> Rows =:= 0 end, 100),
+        ?assert(is_process_alive(Owner)),
         %% Its grants ended with it.
         poll(fun grants/0, fun(Now) -> not is_map_key({{session, Id}, start}, Now) end, 100)
     after
@@ -653,13 +652,14 @@ session_files_grant_test() ->
     end.
 
 %% A session whose template the manifest does not grant start finds no grant, though
-%% another template holds one, and the service starts none.
+%% another template holds one, and the tree's owner holds no row.
 session_without_files_grant_test() ->
     Started = {_, _, Grants} = files_setup([{{template, 1}, start, system, #{max_request => 131072}}]),
     try
         {ok, {erx_domain, Id, _, _}} = erx_domain:start_session(1, #{}),
         ?assertEqual([code_objects], maps:keys(maps:get(domain_pid(Id), answers([domain_pid(Id)])))),
-        ?assertEqual([], supervisor:which_children(Grants))
+        [{_, Owner, _, _}] = supervisor:which_children(Grants),
+        ?assertMatch(#{rows := 0}, erx_fs:info(Owner))
     after
         files_cleanup(Started)
     end.
@@ -673,8 +673,8 @@ session_line_grant_test() ->
                                           [{{template, 0}, line, system, #{max_request => 131072}}]),
     try
         {ok, {erx_domain, Id, _, _}} = erx_domain:start_session(1, #{}),
-        #{line := {?ERX_SERVICE_LINE, {Grant, <<"test">>, rw}}} = maps:get(domain_pid(Id), answers([domain_pid(Id)])),
-        ?assertEqual([Grant], [Child || {_, Child, _, _} <- supervisor:which_children(Grants)])
+        #{line := {?ERX_SERVICE_LINE, {{Owner, _No}, <<"test">>, rw}}} = maps:get(domain_pid(Id), answers([domain_pid(Id)])),
+        ?assertEqual([Owner], [Child || {_, Child, _, _} <- supervisor:which_children(Grants)])
     after
         files_cleanup(Started)
     end.
@@ -875,8 +875,8 @@ sessions() ->
     %% Echo is of the windows interface, served as a tree: the reply names the tree, and
     %% the session holds the facet on it with the rights of the template's row, rw.
     Facet = pid('a@erxos', 5, 7),
-    Reply = {ok, Facet, <<"echo">>},
-    Held = {Facet, <<"echo">>, rw},
+    Reply = {ok, {Facet, 1}, <<"echo">>},
+    Held = {{Facet, 1}, <<"echo">>, rw},
     PidA ! {erx_origin, 5, {erx_facet_minted, Tag, Reply}},
     ?assertEqual(Held, receive {trace, Pid7, 'receive', {_, install, Tag, echo, _, F}} -> F after 2000 -> none end),
     PidB ! {erx_origin, 6, {erx_facets_installed, Tag}},
@@ -935,7 +935,7 @@ namespace() ->
     PidA ! {erx_origin, 5, {erx_connection_mapped, 7}},
     Pid7 ! {erx_origin, 7, {erx_connection_mapped, 5}},
     #{Key := {minting, {5, 7}, Tag}} = wait(fun(#{Key := {minting, _, _}}) -> true end),
-    PidA ! {erx_origin, 5, {erx_facet_minted, Tag, {ok, pid('a@erxos', 5, 7), <<"echo">>}}},
+    PidA ! {erx_origin, 5, {erx_facet_minted, Tag, {ok, {pid('a@erxos', 5, 7), 1}, <<"echo">>}}},
     receive {trace, Pid7, 'receive', {_, install, Tag, echo, _, _}} -> ok after 2000 -> error(no_install) end,
     ?assertEqual(none, answer(Started, 200)),
     Pid7 ! {erx_origin, 7, {erx_facets_installed, Tag}},
@@ -959,7 +959,7 @@ system_namespace() ->
     #{{system, echo} := {minting, {5, 4}, Tag}} = wait(fun(#{{system, echo} := {minting, _, _}}) -> true end),
     %% wait_response/2 keeps the request on its timeout, where receive_response/2 abandons it.
     ?assertEqual(timeout, gen_server:wait_response(First, 200)),
-    domain_pid(5) ! {erx_origin, 5, {erx_facet_minted, Tag, {ok, pid('a@erxos', 5, 3), <<"echo">>}}},
+    domain_pid(5) ! {erx_origin, 5, {erx_facet_minted, Tag, {ok, {pid('a@erxos', 5, 3), 1}, <<"echo">>}}},
     ?assertEqual({reply, ok}, gen_server:receive_response(First, 2000)),
     ?assertEqual({reply, ok}, gen_server:receive_response(erx_domain:system_namespace(), 2000)).
 
@@ -1165,7 +1165,7 @@ app_session() ->
         ?assertMatch({erx_facet_mint, Tag, clip, 7, <<"clock">>, #{max_request := 32}},
                      receive {trace, PidA, 'receive', {_, mint, _, {erx_facet_mint, Tag, _, _, _, _} = R}} -> R
                      after 2000 -> none end),
-        PidA ! {erx_origin, 5, {erx_facet_minted, Tag, {ok, pid('a@erxos', 5, 7), <<"clip">>}}},
+        PidA ! {erx_origin, 5, {erx_facet_minted, Tag, {ok, {pid('a@erxos', 5, 7), 1}, <<"clip">>}}},
         Installation = fun({_, install, _, _, _, _}) -> true end,
         {Before, {_, install, Tag, clip, ?ERX_SERVICE_FILES, _}} = received(Pid7, Installation, []),
         ?assertEqual([[{clip, ?ERX_SERVICE_FILES}]], [Granted || {_, facets, _, Granted} <- Before]),

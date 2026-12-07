@@ -162,7 +162,7 @@ class ErxDomainTest < Minitest::Test
               to: '<- Rows, T >= 0, Template >= 0].',
               caught_by: 'session_without_files_grant_test'),
     # A tree grant of a system domain's service bound to another domain than its
-    # grantee: the grant exports itself to that domain, not to the session.
+    # grantee: the owner exports itself to that domain for the row, not to the session.
     Fault.new(name: 'a tree grant bound to another client', file: SERVICE,
               from: 'Binding = #{client => Id, ends_with => DomainPid, exports => Exports},',
               to: 'Binding = #{client => Id + 1, ends_with => DomainPid, exports => Exports},',

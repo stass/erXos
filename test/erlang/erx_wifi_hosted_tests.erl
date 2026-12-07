@@ -176,7 +176,7 @@ a_late_grant_is_waited_for_and_the_station_joins_from_the_file_test_() ->
             try
                 ?assertEqual(waiting, receive {started, _} -> started after 300 -> waiting end),
                 ?assertEqual([undefined, undefined], [whereis(Name) || Name <- [erx_wifi_station, erx_bwfm]]),
-                erx_facets:install(#{Name => {?ERX_SERVICE_FILES, erx_facets:files(Files, atom_to_binary(Name), Rights)}
+                erx_facets:install(#{Name => {?ERX_SERVICE_FILES, erx_facets:files({Files, 1}, atom_to_binary(Name), Rights)}
                                      || {Name, Rights} <- [{wifi_etc, ro}, {wifi_state, rw}]}),
                 ?assertEqual({started, ok}, receive {started, _} = Started -> Started after ?WAIT -> none end),
                 ?assertEqual([{{facet, wifi_etc}, <<"/etc">>, [ro]}, {{facet, wifi_state}, <<"/data/wifi">>, [rw]}],

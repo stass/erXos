@@ -5,6 +5,7 @@
 # now uses closure, so this list only shrinks.
 erx_9p.rb: its codec is generated from abi/, and a seed in generated text has no marker line in the tree
 erx_9p_grammar.rb: its codec is generated from abi/, and a seed in generated text has no marker line in the tree
+erx_file_grammar.rb: its decoder is generated from abi/, and a seed in generated text has no marker line in the tree
 erx_draw_codec.rb: its codec is generated from abi/, and a seed in generated text has no marker line in the tree
 erx_input_codec.rb: its codec is generated from abi/, and a seed in generated text has no marker line in the tree
 erx_schema.rb: its validator is generated from abi/, and a seed in generated text has no marker line in the tree

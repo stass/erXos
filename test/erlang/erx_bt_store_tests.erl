@@ -688,7 +688,7 @@ changed_after(From, Generation) ->
 %% The storage domain's bt_state grant installed, as the system domain's connection
 %% agent installs it, a first grant or a storage restart's re-grant.
 grant() ->
-    erx_facets:install(#{bt_state => {?ERX_SERVICE_FILES, erx_facets:files(self(), <<>>, rw)}}).
+    erx_facets:install(#{bt_state => {?ERX_SERVICE_FILES, erx_facets:files({self(), 1}, <<>>, rw)}}).
 
 %% The scripted backend behind the grant: until the registry holds bt_state its files
 %% answer nothing, as a facet entry with no installed grant answers eio; and each get is
@@ -830,11 +830,11 @@ ended_grant_reads_only_at_its_successor_test() ->
         try
             Script = script(blob([bond(1)]), [], []),
             Ended = ended_process(),
-            erx_facets:install(#{bt_state => {?ERX_SERVICE_FILES, erx_facets:files(Ended, <<>>, rw)}}),
+            erx_facets:install(#{bt_state => {?ERX_SERVICE_FILES, erx_facets:files({Ended, 1}, <<>>, rw)}}),
             Store = start_backend(ended_grant(Ended, Script), 150, #{pace => {20, 20}}),
             ?assertMatch(#{store := unknown, reason := store_unavailable}, erx_bt_store:facts()),
             ?assertEqual(running, ended(Store, 300)),
-            erx_facets:install(#{other => {?ERX_SERVICE_FILES, erx_facets:files(self(), <<>>, rw)}}),
+            erx_facets:install(#{other => {?ERX_SERVICE_FILES, erx_facets:files({self(), 1}, <<>>, rw)}}),
             ?assertEqual(running, ended(Store, 200)),
             ?assertEqual(1, length(gets())),
             ?assertEqual([{warning, #{what => bt_state_unavailable}}],
@@ -854,9 +854,9 @@ a_replaced_grant_ending_is_no_fault_test() ->
         Script = script(blob([bond(1)]), [unavailable, unavailable], []),
         [Earlier, Successor] = [spawn(fun() -> receive stop -> ok end end) || _ <- [1, 2]],
         try
-            erx_facets:install(#{bt_state => {?ERX_SERVICE_FILES, erx_facets:files(Earlier, <<>>, rw)}}),
+            erx_facets:install(#{bt_state => {?ERX_SERVICE_FILES, erx_facets:files({Earlier, 1}, <<>>, rw)}}),
             Store = start_backend(granted(Script), 150, #{pace => {5000, 5000}}),
-            erx_facets:install(#{bt_state => {?ERX_SERVICE_FILES, erx_facets:files(Successor, <<>>, rw)}}),
+            erx_facets:install(#{bt_state => {?ERX_SERVICE_FILES, erx_facets:files({Successor, 1}, <<>>, rw)}}),
             receive {get, _} -> ok end,
             receive {get, _} -> ok after 2000 -> error(no_read_at_the_re_grant) end,
             ?assertMatch(#{store := unknown, reason := store_unavailable}, erx_bt_store:facts()),
@@ -867,7 +867,7 @@ a_replaced_grant_ending_is_no_fault_test() ->
         end
     end).
 
-%% A process that has ended, as the pid of a grant whose server ended.
+%% A process that has ended, as the owner of a tree whose end ends its grants.
 ended_process() ->
     {Pid, Monitor} = spawn_monitor(fun() -> ok end),
     receive {'DOWN', Monitor, process, Pid, _} -> Pid end.

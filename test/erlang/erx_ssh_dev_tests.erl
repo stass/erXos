@@ -708,7 +708,7 @@ model_install(Agent, Name) ->
     Pid = spawn(fun() -> receive after infinity -> ok end end),
     Facet = case Name of
                 net -> {?ERX_SERVICE_NET, Pid};
-                data -> {?ERX_SERVICE_FILES, {Pid, <<"data">>, rw}}
+                data -> {?ERX_SERVICE_FILES, erx_facets:files({Pid, 1}, <<"data">>, rw)}
             end,
     Agent ! {install, #{Name => Facet}, self()},
     receive {installed, Agent} -> Pid end.

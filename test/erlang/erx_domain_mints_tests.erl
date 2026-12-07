@@ -108,8 +108,10 @@ forged(Domain) -> pid(node_of(?THIRD), Domain, 2).
 -define(TREE, <<"data">>).
 %% The app whose tree the app tree cases and the exploration grant.
 -define(DASH, <<"dash">>).
-reply(Domain) -> {ok, facet(Domain), ?TREE}.
-held(Domain) -> {facet(Domain), ?TREE, rw}.
+%% Where a tree service's grant is: its owner and its grant's number (erx_fs_grants:started/1).
+address(Domain) -> {facet(Domain), 1}.
+reply(Domain) -> {ok, address(Domain), ?TREE}.
+held(Domain) -> {address(Domain), ?TREE, rw}.
 
 ready(Row, Id, Provides) -> {ready, Row, Id, node_of(Id), Provides}.
 
@@ -161,8 +163,8 @@ installed_by(Interface, Limits, Reply) ->
 %% an entry" and "Rights beneath an entry").
 a_tree_install_carries_its_replys_tree_and_its_rows_rights_test() ->
     Files = fun(Limits) -> installed_by(?ERX_SERVICE_FILES, Limits, reply(5)) end,
-    ?assertEqual([{install, 1, 6, data, ?ERX_SERVICE_FILES, {facet(5), ?TREE, rx}}], Files(#{rights => rx})),
-    ?assertEqual([{install, 1, 6, data, ?ERX_SERVICE_FILES, {facet(5), ?TREE, ro}}],
+    ?assertEqual([{install, 1, 6, data, ?ERX_SERVICE_FILES, {address(5), ?TREE, rx}}], Files(#{rights => rx})),
+    ?assertEqual([{install, 1, 6, data, ?ERX_SERVICE_FILES, {address(5), ?TREE, ro}}],
                  Files(#{rights => ro, max_request => 4096})),
     ?assertEqual([{install, 1, 6, data, ?ERX_SERVICE_FILES, held(5)}], Files(#{})),
     ?assertEqual([{install, 1, 6, data, ?ERX_SERVICE_LOG, facet(5)}],
@@ -171,13 +173,16 @@ a_tree_install_carries_its_replys_tree_and_its_rows_rights_test() ->
 %% The mint's reply is untrusted (docs/design-system.md, "the mint's reply"). A tree
 %% service's reply names its tree as a plain name (erx_9p_grammar:is_name/1), so a tree
 %% that climbs out of the grant's or reaches beneath another, or that is no binary, fails
-%% the operation, as does a bare pid, which names no tree; a message service's reply
+%% the operation, as does a bare pid, with a tree or without, which names no grant of the
+%% owner's; a message service's reply
 %% that names a tree fails it too. Nothing is installed.
 a_reply_names_a_plain_tree_exactly_for_a_tree_service_test() ->
     Failed = [{disarm, 1}, {failed, {?G, data}, {5, 6}, bad_reply}],
-    [?assertEqual(Failed, installed_by(?ERX_SERVICE_FILES, ?LIMITS, {ok, facet(5), Tree}))
+    [?assertEqual(Failed, installed_by(?ERX_SERVICE_FILES, ?LIMITS, {ok, address(5), Tree}))
      || Tree <- [<<"../x">>, <<"..">>, <<"a/b">>, <<>>, data]],
     ?assertEqual(Failed, installed_by(?ERX_SERVICE_FILES, ?LIMITS, {ok, facet(5)})),
+    ?assertEqual(Failed, installed_by(?ERX_SERVICE_FILES, ?LIMITS, {ok, facet(5), ?TREE})),
+    [?assertEqual(Failed, installed_by(?ERX_SERVICE_FILES, ?LIMITS, {ok, {facet(5), No}, ?TREE})) || No <- [0, -1, x]],
     ?assertEqual(Failed, installed_by(?ERX_SERVICE_LOG, ?LIMITS, reply(5))).
 
 %% A grant of an input service is read-only by construction (abi/services/input.txt): its
@@ -190,7 +195,7 @@ an_input_grant_is_minted_and_held_read_only_test() ->
                                        {minted, 5, 1, reply(5)}], erx_domain_mints:new(Config)),
                    lists:nthtail(2, Actions)
            end,
-    [?assertEqual([[{mint, 1, mint(5), data, 6, maps:put(rights, ro, ?LIMITS)}], [{install, 1, 6, data, ?ERX_SERVICE_FILES, {facet(5), ?TREE, ro}}]],
+    [?assertEqual([[{mint, 1, mint(5), data, 6, maps:put(rights, ro, ?LIMITS)}], [{install, 1, 6, data, ?ERX_SERVICE_FILES, {address(5), ?TREE, ro}}]],
                   Mint(Limits)) || Limits <- [?LIMITS, maps:put(rights, rw, ?LIMITS)]].
 
 in_order_test() ->
@@ -350,7 +355,7 @@ restart_installs_the_new_facet_test() ->
 
 reply_with_a_facet_of_another_domain_fails_test() ->
     lists:foreach(fun(Facet) ->
-                          {[Actions], State} = run([{minted, 5, 1, {ok, Facet, ?TREE}}], minting()),
+                          {[Actions], State} = run([{minted, 5, 1, {ok, {Facet, 1}, ?TREE}}], minting()),
                           ?assertEqual([{disarm, 1}, {failed, {?G, data}, {5, 6}, bad_reply}], Actions),
                           ?assertEqual({failed, {5, 6}, bad_reply}, grant(State))
                   end, [facet(?THIRD), forged(5)]).
@@ -863,7 +868,7 @@ apply_action({mint, Tag, Mint, svc, GranteeId, Limits}, #{reqs := Reqs} = Env, N
 apply_action({install, Tag, GranteeId, {svc, ?DASH}, Interface, Facet},
              #{reqs := Reqs, introduced := Introduced, installs := Installs} = Env, Node, Label, Seen) ->
     (is_commander(GranteeId, Env) andalso Interface =:= ?ERX_SERVICE_SVC
-     andalso Facet =:= {facet(provider_id(Env)), ?TREE, tree_rights(GranteeId)} andalso lists:member(Tag, Introduced))
+     andalso Facet =:= {address(provider_id(Env)), ?TREE, tree_rights(GranteeId)} andalso lists:member(Tag, Introduced))
         orelse violation(authentic_tree_install, Node, Label, Seen),
     Env#{reqs := lists:sort([{install, Tag, GranteeId} | Reqs]), installs := lists:sort([{Tag, GranteeId} | Installs])};
 apply_action({mint, Tag, Mint, data, GranteeId, Limits}, #{reqs := Reqs} = Env, Node, Label, Seen) ->
@@ -970,7 +975,7 @@ current_pair({{session, Id}, start}, Env) -> {?ERX_SYSTEM_DOMAIN_ID, grantee_ses
 
 %% The facet an installed grant Key with Pair carries: its server's, with rw, or for an
 %% app tree its commander's start rights.
-installed_facet({{session, Id}, {svc, ?DASH}}, {ServerId, Id}) -> {facet(ServerId), ?TREE, tree_rights(Id)};
+installed_facet({{session, Id}, {svc, ?DASH}}, {ServerId, Id}) -> {address(ServerId), ?TREE, tree_rights(Id)};
 installed_facet({_Grantee, start}, {_System, GranteeId}) -> system_facet(GranteeId);
 installed_facet(_Key, {ServerId, _GranteeId}) -> held(ServerId).
 
@@ -1134,7 +1139,7 @@ answers({introduce, Tag}, #{introduced := Introduced, armed := Armed} = Env) ->
 answers({mint, Tag, ServerId}, Env) ->
     Replies = [{honest, reply(ServerId)}] ++
         [{Kind, Reply} || hostile(Env), {Kind, Reply} <- [{third_facet, reply(?THIRD)},
-                                                          {forged_facet, {ok, forged(ServerId), ?TREE}},
+                                                          {forged_facet, {ok, {forged(ServerId), 1}, ?TREE}},
                                                           {refused, {error, enospc}}]],
     [{{answer, Tag, Kind}, none, spend(Kind, send({minted, ServerId, Tag, Reply}, Env))} || {Kind, Reply} <- Replies];
 answers({install, Tag, GranteeId}, Env) ->
@@ -1437,12 +1442,12 @@ tree_grant(State, Commander) -> maps:get({{session, Commander}, {svc, ?DASH}}, e
 an_app_tree_is_granted_to_each_commander_test() ->
     Expected = [[{arm, 1, 10000}, {introduce, 1, ?APP, ?ADMIN}],
                 [{mint, 1, mint(?APP), svc, ?ADMIN, tree_limits(ro)}],
-                [{install, 1, ?ADMIN, {svc, ?DASH}, ?ERX_SERVICE_SVC, {facet(?APP), ?DASH, ro}}],
+                [{install, 1, ?ADMIN, {svc, ?DASH}, ?ERX_SERVICE_SVC, {address(?APP), ?DASH, ro}}],
                 [{disarm, 1}]],
-    Rest = [{introduced, 1, ok}, {minted, ?APP, 1, {ok, facet(?APP), ?DASH}}, {installed, ?ADMIN, 1}],
+    Rest = [{introduced, 1, ok}, {minted, ?APP, 1, {ok, address(?APP), ?DASH}}, {installed, ?ADMIN, 1}],
     {[[], First | Steps], Installed} = run([provider(), app_ready(?ADMIN, #{commands => ro}, #{}) | Rest], trees_new()),
     ?assertEqual(Expected, [First | Steps]),
-    ?assertEqual({installed, {?APP, ?ADMIN}, {facet(?APP), ?DASH, ro}}, tree_grant(Installed, ?ADMIN)),
+    ?assertEqual({installed, {?APP, ?ADMIN}, {address(?APP), ?DASH, ro}}, tree_grant(Installed, ?ADMIN)),
     %% An app's tree is no service's grant: it covers nothing.
     ?assertEqual([], erx_domain_mints:installed_services(?ADMIN, Installed)),
     {[[], Again | More], _} = run([app_ready(?ADMIN, #{commands => ro}, #{}), provider() | Rest], trees_new()),
@@ -1473,7 +1478,7 @@ a_tree_only_its_serving_session_provides_test() ->
 %% app's row carries it on; a commander's end deletes its grants.
 a_tree_follows_its_provider_and_ends_with_its_commander_test() ->
     Installed = [provider(), app_ready(?ADMIN, #{commands => rw}, #{}), {introduced, 1, ok},
-                 {minted, ?APP, 1, {ok, facet(?APP), ?DASH}}, {installed, ?ADMIN, 1}],
+                 {minted, ?APP, 1, {ok, address(?APP), ?DASH}}, {installed, ?ADMIN, 1}],
     {_, Ended} = run(Installed ++ [{session_ended, ?APP}], trees_new()),
     ?assertEqual(idle, tree_grant(Ended, ?ADMIN)),
     Next = ?APP + 1,

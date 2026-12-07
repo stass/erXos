@@ -75,11 +75,17 @@ call(Grant, Request) ->
     end.
 
 %% Records sent as one exchange, every one before the first reply is read, and their
-%% replies in order.
+%% replies in order; an owner that ends meanwhile fails the case at once, as in call/2.
 exchange(Grant, Requests) ->
+    Monitor = monitor(process, pid(Grant)),
     Tags = [send(Grant, Request) || Request <- Requests],
-    [receive ?ERX_FILE_MSG_REPLY(Tag, Reply) -> Reply after ?REPLY_BOUND -> erlang:error({no_reply, Request}) end
-     || {Tag, Request} <- lists:zip(Tags, Requests)].
+    Replies = [receive
+                   ?ERX_FILE_MSG_REPLY(Tag, Reply) -> Reply;
+                   {'DOWN', Monitor, process, _, Reason} -> erlang:error({owner_ended, Reason, Request})
+               after ?REPLY_BOUND -> erlang:error({no_reply, Request})
+               end || {Tag, Request} <- lists:zip(Tags, Requests)],
+    demonitor(Monitor, [flush]),
+    Replies.
 
 %% An open of Place with Access: its number.
 open(Grant, Place, Access) ->
