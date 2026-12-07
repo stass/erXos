@@ -798,7 +798,8 @@ whatever is left. erXos does the same with what every OTP node
 already has: the domain service has each domain's connection agent
 call `init:stop/0`, so the domain's applications stop in the reverse
 of their start order, each running its own stop. A session first sends
-every program in its process table `SIGTERM` and gives them 2 seconds.
+every program in its process table `SIGTERM`, starts none after it, and
+gives them 2 seconds.
 At 3 seconds the domain library's fault thread, not the domain
 service, stops every domain that has not ended, so a domain service
 that loses the request still cannot leave a domain running. The

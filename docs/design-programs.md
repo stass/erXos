@@ -1628,7 +1628,7 @@ handler that asks keeps serving its program meanwhile (P3):
 | `{await, Tag}` | the shell's job table, once a job's evaluator has ended ([design-shell.md](design-shell.md#job-control)) | answers `{programs_ended, Tag}` once no row carries `Tag`, at once when none does, and otherwise when the `'DOWN'` that removes the last such row arrives |
 | `{kill, Scope, Target, Signal, Sender}` | a program's handler, for a `kill` whose target is neither its program nor one of its children | hands `Signal` from `Sender` to the handler of each row that `Target` names within `Scope`, the requester's `signal` right or, in the second tier, its POSIX session; answers `ok`, or `{error, esrch}` when no row is in scope, pid 1 included |
 | `{probe, Scope, Target}` | a program's handler, for a probe whose target is neither its program nor one of its children | answers as `kill` with the same `Scope` and `Target` would, `ok` or `{error, esrch}`, and hands nothing to any handler |
-| `stop_programs` | `erx_session`'s `prep_stop/1`, when the session's applications stop ([The session's stop](#the-sessions-stop)) | hands `SIGTERM` from 1 to the handler of every row; answers `programs_ended` once no row remains, at once when none does |
+| `stop_programs` | `erx_session`'s `prep_stop/1`, when the session's applications stop ([The session's stop](#the-sessions-stop)) | hands `SIGTERM` from 1 to the handler of every row; answers `programs_ended` once no row remains, at once when none does; from then answers every `handler` and `reserve` call `{error, eagain}` |
 | `{job, Tag, Action}`, `Action` being `pause`, `resume` or `{signal, Signal}` | the shell's job table, through the effects the shell carries out, `Ctrl-C` among them ([design-shell.md](design-shell.md#the-terminal-relays-protocol)) | sends `Action` to the handler of each row with the tag: a program's handler carries it out with the `job` cause ([Job control](#job-control)), and a command's stream relay as [What a program can start](#what-a-program-can-start) says |
 
 A spawn is an effect, so the pure core decides it and the server
@@ -2247,6 +2247,16 @@ hands `SIGTERM` from 1, the session, to the handler of every row of its
 process table, as a `kill` over the session's whole scope does, and
 answers `programs_ended` once no row remains, as `{await, Tag}` answers
 for one job ([The command server](#the-command-server)).
+
+From `stop_programs` on, the server **admits no new row**: it answers
+every later `{handler, ...}` and `{reserve, ...}` with
+`{error, eagain}`, so a spawn or a `fork` while the session stops
+fails with `EAGAIN`, as one past the last process id does. The server
+takes its calls one at a time, so a reservation answered before
+`stop_programs` made a row, which gets `SIGTERM` with the rest, and one
+after it made none: no program can start unsignalled, and none comes
+in to renew the wait. A program whose `SIGTERM` handler starts another
+program meets the refusal, which is the price of that one rule.
 
 The recipients are the process table's rows, so a program that the
 shell, a spawn or a `fork` started, and an Erlang command's stream
@@ -3914,6 +3924,7 @@ test:
 | running or mapping a file that changes twice while its file object is filled fails with `ETXTBSY` | a file object holds one version of a file ([File objects](#file-objects)) |
 | no `SIGHUP` at the end of a session | a program ends with its session (P9) |
 | when the session stops, as at the machine's end, a program gets `SIGTERM` and then 2 s, where FreeBSD's init gives it 10 s before `SIGKILL` | the ordered end gives a domain 3 s in all, so one hung program costs a reboot 2 s ([The session's stop](#the-sessions-stop)) |
+| once the session stops, `fork` and spawning fail with `EAGAIN`, where FreeBSD lets a process fork until its `SIGKILL` | no program then starts without the session's `SIGTERM` ([The session's stop](#the-sessions-stop)) |
 | no `sigaltstack`, no `RUSAGE_CHILDREN` | no stack switching; no usage reports from children |
 | `PROT_EXEC` in `mmap` and `mprotect` fails with `ENOTSUP`, and a shared library with text relocations is refused | only the loader maps code, and code is never writable (P10) |
 | in the first tier, `MAP_SHARED` mappings of files fail with `ENOTSUP` | a mapping of a file is the second tier's |
@@ -4047,6 +4058,14 @@ runs the suites' `fork`, `exec`, `dlopen` and terminal cases.
   the process table, which misses the forked child; a `prep_stop/1`
   without its 2 s bound, which holds the session until the domain's
   deadline.
+* **Admission while stopping.** `erx_command_core` on the host over
+  every interleaving of `stop_programs` with `handler` and `reserve`
+  calls from a program that forks in a loop: each row made before
+  `stop_programs` gets exactly one `SIGTERM`, each call after it is
+  answered `{error, eagain}` and makes no row, and `programs_ended`
+  follows the last of the earlier rows' `'DOWN'`s. Seed: a core that
+  still admits after `stop_programs`, whose late row gets no `SIGTERM`
+  and holds `prep_stop/1` for its whole 2 s.
 * **Build checks.** The entry macro on every exported function of
   `liberx`'s program layer, with a seeded function without it; the event
   executor's call graph free of kept locks, with a seeded call to
