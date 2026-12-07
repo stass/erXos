@@ -301,7 +301,7 @@ of each slot's system partition
 | Invariant | Why it holds | What would break it | How it is checked |
 | --- | --- | --- | --- |
 | **F1.** A path never reaches a file server the domain does not hold | a request is a frame on the lane from the client's domain to the server's, addressed to a grant pid; the server's funnel admits a frame only to a pid its runtime exported to the domain that lane belongs to, with `send` ([design-domains.md](design-domains.md#invariants) D3); a grant's pid reaches a domain only through the system domain's introduction of the two; a namespace entry stores only a pid | a request path that names servers by anything but a pid; a server that acts on a pid named inside a request; a runtime that exported a grant to a domain the server did not make it for | a domain test mounts a pid its domain was never introduced to and finds every request fails with `eio`; the funnel's export tests |
-| **F2.** No request reaches above its grant's root | a grant's root is fixed at the server before the grant serves its first frame, and a walk only descends from it: the grammar refuses a walk name that is empty, `.` or `..` or holds `/` or NUL, so the funnel answers a walk naming `..` `einval` before any callback, where walk(5) has `..` move up and stay at the root; the server follows no link during a walk or an open, so a link's text is resolved by the client through its own namespace; erXos's clients send neither `.` nor `..`, since both act on the client's place (F11) and every walk `erx_path` asks for carries only plain names, and the client's one request function refuses a walk that names `.`, `..` or an empty name | a server that accepts `/` inside a name, walks `..`, follows a link during a walk or an open, or roots a grant from anything the client sends after it is made | the resolver's fuzz target and properties; the grammar's refusals; an `erx_fs` test whose walks of `..` from the root and from below it are refused, and whose links point above the root, at other mounts and in loops |
+| **F2.** No request reaches above its grant's root | a grant's root is fixed at its owner when the grant is made, every record names its place by that grant's number or by an open the owner made beneath it, and a walk only descends from there: the owner decodes every record against `erx_file_grammar` before any callback, and the grammar's `name` kind refuses a name that is empty, `.` or `..` or holds `/` or NUL, so a record naming `..` is answered `einval`, where walk(5) has `..` move up and stay at the root; the owner follows no link during a walk, so a link's text is resolved by the client through its own namespace; erXos's clients send neither `.` nor `..`, since both act on the client's place (F11) and every walk `erx_path` asks for carries only plain names | an owner that accepts `/` inside a name, walks `..`, follows a link during a walk, or roots a grant from anything a record carries | the resolver's fuzz target and properties; the grammar's refusals (`erx_file_grammar_tests`); `erx_storage_data_tests`, whose links made in a home point above it, relative and absolute |
 | **F3.** Rearranging a namespace or narrowing it for a program never adds authority | `bind` copies an entry that exists, narrowed to a subtree; `unmount` removes one; `mount` takes a pid, which by F1 reaches only what the domain holds; a handler gives a program only entries of its starter's table, each on the provider of the starter's entry, rooted at or below that entry's root, with rights no wider than the starter's there, and walks for it only names the resolver produced over that table; no program's resolution reaches a facet that the registry holds as one of the `windows` interface, an interface the domain service sets and no server's reply does, read at every resolution, so no installation, replacement or name lets one through, and every description a program holds was opened through a program's resolution, so none lies on one; the one addition, for a program with a window, one its starter asked for or one its handler opened at its first open of `/dev/draw`, is a `/dev` tree of the session's own that serves that window's files through the session's own grant of the display the starter names, less the window's `ctl`, which the starter could open itself, in place of the export's `/dev`, which every program reaches, and of any entry at exactly `/dev`, whose rights cap it ([A program's window](#a-programs-window)) | an operation that creates a pid or a fid beyond its source; a handler that walks `..` for a program, records wider rights than its starter's, resolves for a program a facet of the `windows` interface, decides that from a tree's name or once at the program's start, or admits into a program's open table a description that no program's table opened | property tests over sequences of operations: the set of pids in the table only shrinks or gains pids the domain already held; a property test over chains of spawns that every program's mounts lie within, and carry rights within, its starter's, and that no program's resolution reaches a facet of the `windows` interface, over installations, replacements and names that arrive after the program starts |
 | **F4.** A client spends a server's CPU and memory only within the server's admission (on Fiasco: [FD31](design-fiasco.md#downsides-against-erxoss-kernel)) | the protocol checks fid, request, payload and lock bounds before any callback; a grant is one process with a `max_heap_size` that counts its binaries, so what it holds for its client is bounded by its fid pool times the server's per-fid bound; the server runs on its own group's grant and its grant processes schedule among themselves as Erlang processes do, so a flooding client fills its own lane and waits in its own runtime ([design-domains.md](design-domains.md#connections), [design-scheduler.md](design-scheduler.md#service-work)); a request that waits for an event, a blocking lock or a stream's read or write, is a waiting request held by the process that owns what it waits for, the tree's lock table for a lock and the tree's keeper for a stream ([Serving](#serving-the-erx_fs-behaviour), "Waiting requests"), within the client's requests in flight, and nothing in the server blocks on it | a callback before admission; a grant that holds unbounded state for one fid; a server thread that runs on a client's time; a request whose work grows with the client's input outside the grammar's bounds; a callback that waits for an event in the grant, which runs the client's other requests | hostile-client tests below: fid floods, lock floods, retained `/proc` results, a tiny expensive request, a client that never drains its replies, a window of waiting reads that is flushed and clunked |
 | **F5.** A read-only grant never writes | a grant whose rights lack `write` refuses with `erofs`, as part of decoding the request and so before any callback, every operation the protocol's table marks as writing: `lopen` for writing or with truncation, `lcreate` whatever its flags, since whether it creates a file only the server learns, `write`, `setattr`, `remove`, `unlinkat`, `rename`, `renameat`, `link`, `symlink`, `mknod`, `mkdir`, `xattrcreate`, and a write lock | an operation added to the table and not marked; a request that reaches the grant's dispatch by a path other than its decoding funnel | the refusal set is generated from the protocol's operation table, each operation marked as reading or writing; a test of every writing operation through a read-only grant |
@@ -3349,87 +3349,66 @@ reaches files of exactly one tree
 "The tree beneath an entry"), and `rights`
 is the entry's `write` and `exec` bits, so a read-only bind of a writable grant
 reaches its client read-only and the client never sends a request that
-writes through it. Every request the client sends passes one function,
-which makes the two refusals the client's own properties rest on:
-it refuses with `erofs`, sending nothing, a request that
-the generated grammar's `writes/1` marks as writing when the entry's
-rights lack `write`, as the grant's own funnel refuses it for
-the grant's rights; and it refuses with `einval`, sending nothing, a
-walk that names `.`, `..` or an empty name, so no walk a client sends
-carries one, whoever built it (F2, F3, F11). It also enforces one
-limit of the transport, which is not a check of the grammar: a request
-whose message, encoded as a frame's payload, passes
-`files_max_frame_min` is refused with `einval`, sending nothing,
-since a grant of another domain is reached through frames, every domain that serves or holds a `files` grant takes frames
-of at least that size (property 16 of design-system.md), and a longer
-one is dropped there without a reply
-([design-domains.md](design-domains.md), "Payload size"), which would
-leave the caller waiting for ever. The bound holds a write of the
-64 KiB transfer unit with its encoding, so it refuses only requests
-the grant's funnel refuses `einval` for passing the grammar's bounds,
-and it holds for a grant of the client's own domain too, so the answer
-does not depend on where the grant is served. It does not check the rest
-of a request against the grammar: every request comes from code of the
-client's own domain: a caller of `erx_file_remote`'s records
-(`records/2`, `put_record/2`), `erx_ns` and `erx_verity` for the EROFS
-file mount (`erx_file_remote:open_image/2`, `image/3`), or `erx_win`, which sends its
-own (`erx_win:exchange/2` and `send/2`), and the
-grant's funnel decodes every frame against the grammar before any
-callback sees it and answers a malformed one `einval`
-([Failure handling](#failure-handling-diagnostics-and-debuggability)),
-so a malformed request, a read whose count passes the protocol's bound
-among them, is refused by the server and reaches its caller as that
-ordinary `{error, einval}`. The grammar, `erx_9p_grammar`, is preloaded
-with the client, and the two generated functions the client calls on
-every request are total, so neither assumes a request the client
-checked:
+writes through it. The client sends file records
+([design-file-requests.md](design-file-requests.md#the-file-record)),
+and the checks the files properties rest on are the owner's, made
+before any callback: the owner decodes every record against the
+generated grammar, `erx_file_grammar`, a record of another domain in
+`erx_fs_owner:record/4` and one of its own in `local_record/3`, and
+answers one that does not decode `einval`. The grammar's `name` kind
+refuses an empty name, `.`, `..` and a name that holds `/` or NUL, so
+no walk a record asks for climbs above its grant's root or names the
+client's place, whoever built the record (F2, F3, F11); and the owner
+refuses `erofs` a record that the grammar's `writes/1` marks as
+changing something when its grant's rights lack `write` (F5).
+The client makes one refusal of its own, for what the owner cannot
+see, since a record carries the grant's number and not the entry's
+rights: on an entry whose rights lack `write`, no record that
+the grammar's `writes/1` marks is sent. The one function every record
+passes, `records/2`, refuses such a record `erofs`, so the property
+holds whichever caller built the record; an operation that changes a
+name looks its names up first only so that a missing directory or a
+link answers before `erofs`, as FreeBSD's lookup refuses the last name
+of a change on a read-only mount. The client checks nothing else of a record before it
+sends it: every record comes from code of its own domain,
+`erx_file_remote` itself, a caller of its records (`records/2`,
+`put_record/2`), `erx_ns` and `erx_verity` for the EROFS file mount
+(`open_image/2`, `image/3`), or `erx_win`, and a malformed one
+reaches its caller as the owner's `einval`.
 
-* `writes/1` reads only a term's operation and the field the table
-  marks: it answers `true` for a term of an operation the table marks
-  as writing whose marked field, where its rule reads one, is an
-  integer of the field's kind and matches the rule, and `false` for a
-  term of no operation and for one whose marked field fails its kind
-  or its rule; it never raises. Since it checks no other field, it
-  answers `true` for some malformed requests of a writing operation,
-  and no answer for a malformed request lets anything write, since the
-  grant's funnel refuses that request `einval` before its own rights
-  check, so a `true` only refuses it sooner;
-* `decode_reply/2` holds a reply to its request and never raises: an
-  error reply `{error, Posix}`, `Posix` one of the table's errors, is
-  answered as it is whatever the request, since it states only the
-  server's refusal; any other reply is answered only when the request
-  is one the grammar accepts and the reply has its operation's shape and
-  holds to it by the operation's checks, such as a read's data no
-  longer than its count; every other pair is `{error, eio}`. So a
-  server's refusal of a malformed request stays the caller's ordinary
-  error, and no reply is taken on the bounds of a request the grammar
-  refuses: a reply that is not an error, to such a request, is `eio`.
+Each reply is held to its record by `erx_file_grammar:decode_reply/2`,
+which never raises: an error reply `{error, Errno}`, `Errno` one of
+`abi/errno.txt`'s, is answered as it is whatever the record, since it
+states only the owner's refusal; any other reply is answered only
+when the record decodes and the reply has its operation's shape and
+holds to it by the operation's checks, such as a read's data no
+longer than its count; every other pair is `{error, eio}`. The client
+holds a reply from an owner of its own domain itself, and the
+domain's sender, `erx_file_sender`, holds one from an owner of
+another domain before it hands it on
+([Crossings](design-file-requests.md#crossings)).
 
-The reply check keeps all its bounds; what the client sheds is the
-validation of each request before its send, and `decode_reply/2`
-validates a request only for a reply that is not an error. The server's
-own uses are unchanged, since the grant and the host link's bridge hand
-`decode_reply/2` only requests the grammar accepted. The client walks an action's names, whose first are the
-entry's `root` names, from `NOFID`, the grant's root, into a new fid
-([Version and attach](#version-and-attach)), and never sends `attach`.
-The client is the resolver's executor:
-it performs each walk and link read the resolver asks for, sends the
-operation with a target's or a parent's walk, calls the resumption with
-the walk's reply when the walk did not pass as the operation asks, having
-stopped short, ended on a link the operation follows, or, for a parent,
-ended on a file that is not a directory, and never reads a
-path's names itself. A walk's reply comes from the server and is
-untrusted: one that lists a qid after a qid that is not a directory names
-a walk on from a file, which no server makes, and answers `eio`. Each
-request goes out with an alias of its own, which only the server is
-handed, and the client takes the reply at that alias bare, from a server
-of its own domain, or in one envelope, `{erx_origin, D, {erx_9p, Alias,
-Reply}}`, from a server of another, whatever `D`: an alias cannot be
-guessed, so whoever answers at it answers for the server, the rule `gen`
-follows for a call's reply
-([design-domains.md](design-domains.md#the-peer)). The reply is held to
-its request by the grammar either way, and a request whose server ends
-before its reply arrives answers `eio`. A link that leads a resolution from a grant onto
+Each operation is one record on a place: the grant's root, named by
+the grant's number, and the action's names walked from it, whose
+first are the entry's `root` names. A path of more than
+`file_names_max` names is reached a chunk at a time through opens with
+no access, which the client closes once the operation has its answer.
+The client is the resolver's executor: the owner walks the names and
+runs the operation in one step, and when the walk meets a link short
+of its last name, or a last link the operation follows, nothing runs
+and the reply says how many names were walked; the client then hands
+the resolver that walk, and the resolver reads the link and goes on
+([One resolver](design-file-requests.md#one-resolver)). The client
+never reads a path's names itself. A walk's reply comes from the
+owner and is untrusted: one whose names before the last are not all
+directories names a walk on from a file, which no owner makes, and
+answers `eio` (`passed/2`). A record to an owner of the client's own
+domain goes to the owner bare, tagged with a reference the caller
+makes, and its reply comes back bare under that reference; a record
+to an owner of another domain goes through the domain's sender, which
+tags it with an entry of its pools and answers the caller under the
+caller's reference. An owner's end, or the sender's, before the reply
+arrives answers `eio`. A link that leads a resolution from a grant onto
 the release or an EROFS image leaves the resolver's next action on that
 entry, and `prim_file` runs the operation there, as on any path the
 caller writes. `erx_file_remote` and `erx_path` are preloaded, as
@@ -4415,10 +4394,10 @@ request function.
   link (the change made inside a walk); a last link followed only under
   `FOLLOW` (`del_dir("dlnk/")`); a working directory stored as written
   (`get_cwd` after `set_cwd` through a link);
-* client: a request function without its refusal of `.` and `..`, or
-  without its `erofs` refusal (a write through a read-only bind of a
-  writable grant); a client that attaches before it walks (the count of an
-  open's requests); an
+* client: an operation that writes without its `erofs` refusal on an
+  entry whose rights lack `write`
+  (`a_read_only_entry_writes_nothing_test`: a `mkdir` through a
+  read-only bind of a writable grant); an
   operation sent with a walk whose names still needed a check; replies
   taken only bare, or another alias's taken out of an envelope; the
   numeric offset rule applied to `At` = `unknown`; one operation's reply
@@ -4432,8 +4411,7 @@ request function.
 * grant: a fid kept after a failed walk; a later fid made for an ended
   owner without monitoring it again; an owner's monitor kept after its
   last fid; a frame taken out of any domain's envelope; a clunk answered
-  `ok` before the tree's `clunk` ran; a fid counter that hands out the
-  lowest free number; a protocol table that marks a directory fid
+  `ok` before the tree's `clunk` ran; a protocol table that marks a directory fid
   `node`; a flush answered before its request, or a flush of a waiting
   clunk answered at once; a fid's number freed when its clunk is taken;
   waits keyed by handle; a grant that does not monitor its keeper; an
@@ -4531,10 +4509,10 @@ sequential reads of 1 GiB from an Erlang process and from a program, and
 a `find` over 10,000 files on QEMU under HVF, against the same operations
 on a local mount, as the baseline.
 
-**A request inside the domain.** A request to a grant of the caller's
-own domain crosses no connection: it is one message to an alias of the
-grant and one reply to an alias of the caller, the grant's funnel and
-reply check, and the client's two refusals and reply check. A callback
+**A request inside the domain.** A record to an owner of the caller's
+own domain crosses no connection: it is one message to the owner and
+one reply to the caller, the owner's decode of the record and check of
+its reply, and the client's check of the reply. A callback
 of a tree kept in a process of its own adds a round trip to that
 process with a monitor; a callback of an own tree adds none. An
 operation's requests go together, so an operation whose walks reach
