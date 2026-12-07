@@ -1579,6 +1579,64 @@ requests and no table of optional driver operations: wpa_supplicant's
 driver interface has 193 (`driver.h:3543`), drawn around every driver's
 features, and erXos has one chip.
 
+### Leaving as the stack stops
+
+An access point that still holds the station's protected association
+refuses or ignores a new one until it has checked the old one
+([Failure memory](#failure-memory), F22). The station's `leave` ends
+that association: on the Raspberry Pi 4, under `ieee80211w=1`, two
+boots after `echo leave > /svc/wifi/ctl` and `reboot` had their lease
+at 23.1 s, and two after a plain `reboot` failed their first join and
+had it at 44.5 s and 62.0 s (`~/erxos-history/board/2026-12-07-wifi-boot/`,
+history commit `2bb906d`). So **the chip process leaves the network
+whenever its supervisor stops it**, sending the request `leave` sends,
+and the machine's ordered end, which asks the WiFi domain to stop
+([design-system.md](design-system.md#stopping-the-domains)), makes
+every reboot a reboot after a leave.
+
+The chip process traps exits, and its child specification in
+`erx_wifi_sup` gives it 1 s to stop. Its `terminate/2`, for the reason
+`shutdown` alone, which its supervisor gives, and while `erx_bwfm_mlme`
+holds a connection, hands that core the station's own request for it,
+`{disconnect, Ref, auth_leave}`, which becomes `BWFM_C_DISASSOC` with
+reason 3 and the BSS's address ([The seam](#the-seam-to-the-station)),
+and runs the bus core's actions itself, as its loop does, until the
+request's reply or `wifi_leave_ms` (500 ms) from `terminate/2`'s start,
+whichever comes first; then it ends. A request already in flight goes
+first and the deadline counts from the start, so a firmware slow to
+answer costs the leave, never the stop. It sends nothing else: no
+`down` and no key deletion, since the machine's end or the domain's
+restart follows, and the next start loads the firmware afresh. Reason 3
+is 802.11's "sending station is leaving" (`IEEE80211_REASON_AUTH_LEAVE`,
+`sys/net80211/ieee80211.h:1969` at FreeBSD 15.1.0), the reason the
+station's `leave` sends (`erx_wifi_join`'s `leave_reason/1`) and the one
+the boots above show the access point accepts. FreeBSD's net80211, which
+builds its own frames, sends a disassociation with reason 8 when a
+station leaves from its run state (`ieee80211_sta.c:252-256`); the
+firmware chooses the frame here, and the reason is the one measured.
+
+What follows from it:
+
+* **Every stop the supervisors carry out leaves.** The domain's stop
+  stops `erx_wifi_top`, which stops `erx_wifi_sup`, which stops its
+  children in the reverse of their start order, so the chip process
+  leaves while the station still holds the association's keys. A
+  failure of the station or of the file service ends the stack the same
+  way, `one_for_all` with intensity 0 stopping every other child with
+  `shutdown`, so the restarted domain finds the access point free.
+* **The chip process's own end does not.** It ends itself with an
+  error or `{shutdown, Why}` when its bus, its card or its firmware
+  failed, and a request to them then waits on what failed; the access
+  point keeps its hold, and the failure memory's 2 s first rung paces
+  the next join. An exit signal from another linked process ends it
+  with that reason, as it did before it trapped exits, so trapping
+  changes no end but its supervisor's stop.
+* **The storage domain still serves `sdio`** when the ordered end asks
+  the WiFi domain to stop, since the storage domain is in the end's
+  kept set. When the storage domain itself ends, the attachment ends
+  first and the chip process ends with it, not by its supervisor's
+  stop, so it sends nothing.
+
 ## The station
 
 `erx_wifi_station` is one process around one pure function,
@@ -1921,8 +1979,9 @@ What the memory is for:
   fails is tried again when its hold ends, at 10 s and then less often,
   so no other backoff follows a failed join.
 * **An access point that asks for a moment gets one.** A station that
-  restarted without leaving, after a reboot, a power loss or a crash of
-  the WiFi domain, finds an access point that still holds its protected
+  restarted without leaving, after a power loss, a failure of the chip
+  process or a reboot whose leave missed its deadline ([Leaving as the
+  stack stops](#leaving-as-the-stack-stops)), finds an access point that still holds its protected
   association: under PMF it refuses the new association for now,
   802.11's status 30, or does not answer, until its SA Query of the old
   association times out. The ladder's first rung for that cause, a
@@ -3165,6 +3224,7 @@ so that there PT, PWE and `rand` are never terms.
 | The SDIO host faults | `erx_sdio_sup`; the client's monitor of its attachment's proxy | EMMC2, `/data` and line 126, on which the host never signalled | restarted at most once per `sdio_host_hold_ms`, for as long as the storage domain runs; the attachment and its proxy end with it, so the chip process ends and the WiFi domain restarts, its `attach` answered `failed` until the next host registers, which it waits out with `erx_ladder`'s pause; a supervisor ended by a defect, a host whose start fails, leaves WiFi down until the storage domain's next start |
 | The storage domain restarts | the attachment's monitor | the network domain | the WiFi domain ends with its attachment, and its restart waits for the storage domain's facet, as at boot |
 | The WiFi domain restarts | the offer's monitor in the network domain | `genet0` and every connection on it; the networks' entries | `wlan0`'s link ends; the new chip process offers again once its firmware runs, and the station joins with an empty memory |
+| The firmware does not answer the leave as the stack stops | `wifi_leave_ms`, 500 ms from `terminate/2`'s start | nothing of the stack, which is stopping | the chip process ends without the answer; the access point keeps its hold and the next join is paced by the failure memory |
 | The network domain restarts | the chip process's monitor of the driver | the association | the chip process offers again after `erx_ladder`'s pause until the network domain answers, with a new `Ref`, and sends the new link the port's state, `up` while the association's port is open |
 
 Each failure ends at most the conversation it is part of, and the
@@ -3253,8 +3313,9 @@ numbers, and the chip's deadlines), `abi/formats/wifi.txt` (the chip
 process's waits and pauses and `wifi_ether_credit`; the scan's
 deadline `wifi_scan_ms`, 10,000; the lifecycle's `wifi_scan_min`, 1,000,
 and `wifi_scan_max`, 60,000; `wifi_bss_max`, 64; `wifi_ind_credit`,
-32, the bound on a scan's SSIDs being `wifi_networks_max`; and the station's bound for answering
-a `scan`, `wifi_scan_answer_ms`, 12,000),
+32, the bound on a scan's SSIDs being `wifi_networks_max`; the station's bound for answering
+a `scan`, `wifi_scan_answer_ms`, 12,000; and the leave's deadline as the
+stack stops, `wifi_leave_ms`, 500),
 `abi/formats/ieee80211.txt` (element ids, RSN and RSNXE
 fields, suite selectors, the AKM table, EAPOL-Key frames and KDEs, the
 Transition Disable KDE and its bits, status and reason codes, SAE's
@@ -4095,6 +4156,10 @@ implementations. Each runs in hosted mode in well under a second:
 | WPA3, deauthentication 3 s after each port opens | the BSS held as a short link | a memory that counts only ends before the port |
 | the holder stalled to its 2 s deadline while the chip floods EAPOL-Key and SAE frames, events and 1,000 BSSs a scan, then a scan that never ends | the mailbox within the credit and requests in flight, the BSS table within 64, drops counted, the scan ended at its deadline, the handshake completing once the holder answers | a chip process that ignores the credit; an unbounded BSS table; no scan deadline |
 | the parsers ended by an exception during a handshake | the domain restarts and joins again, nothing marked in a report | the report filter left out |
+| joined under WPA2 and under WPA3 with PMF, the stack stopped by its supervisor | the air sees one `BWFM_C_DISASSOC` with reason 3 and the BSS's address before the chip process ends, within 500 ms | a chip process that does not trap exits, so its `terminate/2` never runs |
+| joined, the stack stopped while the fake chip never answers the leave | the chip process ends 500 ms after its `terminate/2` began, before its supervisor's 1 s | the leave's deadline removed, so the supervisor kills the process at 1 s |
+| joined, the station ended by an exception | the leave is sent before the domain ends, and the restarted domain joins at its first attempt | a leave sent only for the domain's stop, not for the supervisor's stop after a sibling's failure |
+| joined, the chip process ended by a missing control reply | no leave is sent | a `terminate/2` that leaves for every reason, which then waits on the failed bus |
 
 **The test access point.** hostapd 2.12, unmodified, on a Linux host
 with an access-point radio, started by the Ruby harness with one of a
@@ -4127,7 +4192,11 @@ which shows whether the firmware checks management frames as
 (F14); the WiFi domain killed under load and rejoining while `genet0`
 carries on; a 64 MiB write to `/data` and a TCP transfer over `wlan0`
 together, no storage request near its deadline; the storage domain's
-power-cut checklist with WiFi under load. QEMU has no WiFi device for
+power-cut checklist with WiFi under load; a plain `reboot` while joined
+to a network with `ieee80211w=1`, twice, each next boot joining at its
+first attempt with its lease near the 23 s that a `leave` before
+`reboot` gives; the 2026-12-07 boots, whose `reboot` stopped no domain,
+are this step's failing run. QEMU has no WiFi device for
 any machine.
 
 ## Interfaces
@@ -4596,6 +4665,17 @@ was not read.
 | `brcmfmac/cyw/core.c` | `46c89a25abefa2adc3445fd1408dd7643bf992f74783b3bc821fa32a29f6b107` |
 | `brcmfmac/cyw/fwil_types.h` | `e700b02a130f543f12a238928f84ec9b70b238750ca15d3dfb7570b73bf4973c` |
 | `brcmfmac/wcc/core.c` | `a9ce6bb39905dcbf13e4276adc7563c8e20a57768070646abcab48f6c2199885` |
+
+**FreeBSD release/15.1.0**, from
+`https://raw.githubusercontent.com/freebsd/freebsd-src/release/15.1.0/`,
+read 2026-12-07 for the reason a leaving station sends ([Leaving as the
+stack stops](#leaving-as-the-stack-stops)):
+
+| File | SHA-256 |
+| --- | --- |
+| `sys/net80211/ieee80211.h` | `d0ed96adf7d3e5afcc4debe25c57286db4dd54381b7589549ffecf3a2d325c99` |
+| `sys/net80211/ieee80211_sta.c` | `9df0ac3ff4015239e478b593a0e3a45ddee834c24888ceb513285a7e5d28ea91` |
+| `sys/net80211/ieee80211_proto.c` | `ef1f4ac0ea1d2f189c3dcb7137a75daf0aabd9b784560d7bac3d75b18f1df704` |
 
 **wpa_supplicant 2.12**, `https://w1.fi/releases/wpa_supplicant-2.12.tar.gz`
 (`08e23937e16d0155e55cab2b51f51fbe10d80a1aa91c4e15442645059b737ef6`),

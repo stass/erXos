@@ -2503,6 +2503,12 @@ Further decisions, each with its detail in the document named:
 * **Every requested end has one owner**, which latches the ending record
   before irreversible preparation and never half-resumes the system
   ([design-system.md](design-system.md#ending-a-domain)).
+* **The ordered end asks domains to stop before it stops them**: every
+  domain the preparation does not need is asked, all at once, through
+  its own `init:stop/0`, and stopped at 3 s if it has not ended, so a
+  domain's applications, the WiFi domain's leave among them, run their
+  stop before the storage freeze
+  ([design-system.md](design-system.md#stopping-the-domains)).
 * **The watchdog's period and deadlines**, by default a 1 s period, a 5 s
   deadline after each pet and a 60 s boot deadline, set by
   `erx.watchdog=P,D,B` ([design-kernel.md](design-kernel.md#the-watchdog),

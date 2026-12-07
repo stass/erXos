@@ -27,7 +27,8 @@
 > tried on the board: WPA2 and WPA3, the key holder, the public half of
 > the WPA3 SAE exchange, the EAPOL-Key codec and the WPA key arithmetic.
 > Designed: SAE's three functions in OTP's `crypto`, the Transition
-> Disable report, `wlankey` and the join words of `ifconfig wlan0`.
+> Disable report, `wlankey`, the join words of `ifconfig wlan0` and
+> the leave the chip process sends as the stack stops.
 
 **Background needed.** [Chapter 3](03-erlang.md): processes, NIFs and
 supervisors. [Chapter 6](06-construction.md), section 6.3: state
@@ -396,10 +397,21 @@ A join that ends `bss`, `transient` or `secret` holds that access point for 10 s
 doubling with each consecutive failure up to 300 s, so a broken
 access point does not block the rest of its network. A first
 failure that ended `transient` holds it only 2 s: a station that
-restarted without leaving, after a reboot or a power loss, finds an access point
+restarted without leaving finds an access point
 that still holds its protected association and refuses or ignores the
 new one until it has checked the old one, so the station asks again
-soon, and only once before the ordinary ladder takes over. Three
+soon, and only once before the ordinary ladder takes over. Leaving
+is the better cure, so the chip process leaves whenever its
+supervisor stops it: its `terminate/2` sends the firmware the
+station's own leave, reason 3, and waits at most half a second for the
+answer. A reboot asks the WiFi domain to stop
+([chapter 24](24-startup.md#2463-the-ordered-end-the-design-adds)),
+so only a power loss, a failure of the chip process itself or a leave
+the firmware does not answer in time leaves the hold behind. On the
+Pi 4, a boot that followed a leave had its address at 23 seconds,
+and two that followed a reboot without one had it at 44 and 62. The leave is
+designed and not built
+([design-wifi.md, Leaving as the stack stops](../design-wifi.md#leaving-as-the-stack-stops)). Three
 consecutive `secret` endings hold the SSID's password for 300 s,
 doubling up to an hour, with the verdict `{held, secret_failed,
 Until}`: "the password may be wrong". A new password ends the hold.

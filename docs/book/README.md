@@ -1602,7 +1602,8 @@ at boot, after leaving it and after the WiFi domain is killed. Built with
 host tests and not tried on the board: WPA2 and WPA3, the key holder,
 the public half of SAE, the EAPOL-Key codec and the WPA key arithmetic.
 Designed: SAE's three functions in `crypto`, the Transition Disable
-report and the join words of `ifconfig wlan0`.
+report, the join words of `ifconfig wlan0` and the leave as the stack
+stops, at every reboot.
 
 1. **WiFi on the CYW43455.** What the chip offers, where its firmware is
    trusted and where it is not, and the driver's place beside the network
@@ -1958,8 +1959,9 @@ code that arms the board's hardware watchdog; one end path with a
 crash record on the console; `reboot` and `halt`; seeding from the Pi
 4's hardware random generator; reproducible images. Designed: a typed
 login at the console; the manifest's partial boot; a watchdog pet that
-waits on the services' answers; the ordered end's deadline, the
-vault's quiesce and the storage freeze; the reset count and the rescue
+waits on the services' answers; the ordered end's deadline, its stop
+of the domains, the vault's quiesce and the storage freeze; the reset
+count and the rescue
 configuration; the trial request; a release that refuses to boot on a
 weak seed; signed slots; the Raspberry Pi 5.
 

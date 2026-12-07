@@ -17,7 +17,7 @@
 > **Designed:** a typed login at the console; the manifest's partial
 > boot; a domain's authority delivered before its applications start,
 > and no start that waits on a device; a watchdog pet that waits on the services' answers; the
-> ordered end's deadline, the vault's quiesce and the storage services'
+> ordered end's deadline, its stop of the domains, the vault's quiesce and the storage services'
 > freeze (the media service's freeze is built);
 > the reset count and the rescue configuration; the trial request;
 > signed slots; the Raspberry Pi 5.
@@ -783,10 +783,31 @@ Step 6 above is stock OTP's shutdown, which waits on each application
 as long as it takes. The design's **ordered end** is stricter
 ([design-system.md, Shutting down](../design-system.md#shutting-down)).
 The coordinator first has the domain library install an **ending
-record**: the requested end and a deadline 10 seconds away, past
+record**: the requested end and a deadline 13 seconds away, past
 which the library's fault thread, which runs no Erlang, resets the
 machine, so no hung service holds it up. No domain is created or
-restarted after that. Then the vault stops its sealing backend
+restarted after that.
+
+Next the coordinator stops the domains. A domain that the machine's
+end simply cuts off runs nothing on its way out, and the WiFi domain
+shows what that costs: the access point still holds the station's
+protected association, and on the Pi 4 the next boot's first join
+failed and its address came 20 to 40 seconds late. FreeBSD's init
+sends every process `SIGTERM` at once, waits, and sends `SIGKILL` to
+whatever is left. erXos does the same with what every OTP node
+already has: the domain service has each domain's connection agent
+call `init:stop/0`, so the domain's applications stop in the reverse
+of their start order, each running its own stop, and at 3 seconds it
+stops every domain that has not ended. The domains asked are all but
+the **kept set**, the domains the next two steps need: the storage
+services, the media service, the vault and whatever they depend on,
+which the manifest check computes beside the boot order. So the WiFi
+domain leaves its network while the storage domain that carries its
+last request still runs, and a session's application saves its state
+to storage that has not yet frozen
+([design-system.md, Stopping the domains](../design-system.md#stopping-the-domains)).
+
+Then the vault stops its sealing backend
 within 2 seconds, and every storage service freezes within 5,
 writing a checkpoint of every write it acknowledged and refusing
 later ones. A requested trial goes ahead only when both succeed,
@@ -794,8 +815,10 @@ and otherwise resets into the committed slot; `off` and `reset` go
 ahead regardless, logging that durability is
 incomplete.
 
-The ending record, its deadline, the vault's quiesce and the storage
-services' freeze are designed and not built; the coordinator keeps the
+The ending record, its deadline, the stop of the domains, the vault's
+quiesce and the storage services' freeze are designed and not built;
+as built, the ordered end stops no domain before the machine ends, and
+the coordinator keeps the
 accepted request in its own state. Its freeze is built for the media
 service: before init's stop it asks every durability facet the system
 domain holds for a freezing checkpoint, all at once, waits at most 5
@@ -878,6 +901,7 @@ is ever asked for. The trial request is designed and not built.
 | A configured domain fails or hangs at boot | restarted within its intensity, then held until its next start is due | the domain's end lines; the inspector |
 | A system service other than the domain service | restarted alone by its supervisor | a crash report |
 | The domain service, or the system runtime | the machine resets | crash record, `erx: end reset` |
+| A domain does not stop when the ordered end asks (designed) | stopped at 3 seconds; the end goes on | a log line naming the domain |
 | ERTS stops petting | the root's thread resets the machine | crash record with the watchdog cause |
 | Fiasco or the watchdog thread stops (Pi 4) | the hardware watchdog resets the board | nothing; the board reboots |
 | A hang before the root's watchdog thread | nothing | a hung machine; power cycle |
