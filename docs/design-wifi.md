@@ -1626,7 +1626,9 @@ timer with what remains of it, and runs each step list with
 to answer, a host whose command waits on the card, nor a connection to
 the storage domain that holds back the list's send can keep
 `terminate/2` past 500 ms: each costs the leave, never the stop, and
-the supervisor's 1 s is never what ends it. It sends nothing else: no
+once `terminate/2` has begun the supervisor's 1 s is never what ends
+it. A bus list already running under `run/3` when the stop arrives
+delays the start of `terminate/2` by that list's own command times. It sends nothing else: no
 `down` and no key deletion, since the machine's end or the domain's
 restart follows, and the next start loads the firmware afresh. Reason 3
 is 802.11's "sending station is leaving" (`IEEE80211_REASON_AUTH_LEAVE`,
