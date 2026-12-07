@@ -8,7 +8,8 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 * [Medium] 0.2 on Fiasco, `tools/lib/erx/manifest.rb`: property 19's clause 9
   ([design-packaging.md](design-packaging.md#the-builds-check)) is not built, so nothing shares out the
   page index's labels, the task table's `ERX_FIASCO_TASK_ROWS` or the threads' share of the root's slot pool
-  (`ERX_FIASCO_POOL_THREAD_PAIRS`) by the limits records' `threads`, `objects` and `mappings`, and one
+  (`ERX_FIASCO_POOL_THREAD_PAIRS`) by per-domain thread, object and mapping limits, which the limits
+  records gain with their enforcement (the first release build item below), and one
   domain can run the pool or the task table dry for every other, whose creates then answer `ERX_ENOMEM`.
   The figures the clause reads are the ABI generator's, the backend's own (`fiasco_page_labels`,
   `fiasco_task_rows`, `fiasco_pool_thread_pairs`; design-fiasco.md, "Where the figures clause 9 reads
@@ -205,9 +206,10 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   and crash triage are taken on the LLVM-built kernel, before the first release build. Upstream's reason for
   `-no-integrated-as` in Fiasco's `Makeconf` is unknown (unverified), so the integrated assembler's output for
   Fiasco's `.S` files is covered only by the QEMU suites until then.
-* [High] first release build on Fiasco, `liberx/backend/fiasco` and `liberx/system`: the per-domain thread, object and
-  mapping limits the domain-limits record holds (`threads`, `objects`, `mappings`, sized from a measured
-  boot) are not enforced. They are carried to the root in `domain_space_create` beside the bands and the
+* [High] first release build on Fiasco, `abi/manifest.txt`, `liberx/backend/fiasco` and `liberx/system`: the
+  per-domain thread, object and mapping limits are not built. They come back to the domain-limits record
+  (`threads`, `objects`, `mappings`, sized from a measured boot, ~/erxos-history/dom-limits-2026-12-02/)
+  with their enforcement, never before it, and are carried to the root in `domain_space_create` beside the bands and the
   CPU set it carries ([design-abi.md](design-abi.md#principal-domain-and-limit-records)), so an app's session
   takes them from the app template's `limits session` record as every other limit but its band
   ([design-packaging.md](design-packaging.md)), with no
@@ -220,7 +222,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   [design-system.md](design-system.md#the-manifest) lists the fields). With enforcement the build's check
   refuses a record whose `threads` is below its runtime's start under the effective grant (ERTS sizes its
   schedulers from the grant's CPU set), so a wider `cpuset` or a board with more CPUs that does not raise
-  `threads` fails the build rather than the boot; the reader refuses only zero today.
+  `threads` fails the build rather than the boot, and the reader refuses a zero.
 * [High] first release build on Fiasco, `tools/lib/erx` manifest check: property 19's clause 9
   ([design-packaging.md](design-packaging.md#the-builds-check)), the root's machine-wide tables and its
   kernel memory holding the configured domains' shares plus `max` times the app template's and every session

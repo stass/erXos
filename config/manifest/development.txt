@@ -122,13 +122,6 @@ runtime_limits display
   atoms 16384
   foreign_atoms 1024
   processes 1024
-# Every limits record's threads, objects and mappings (Fiasco's per-domain limits,
-# docs/design-fiasco.md "Memory and budgets") are twice the peak the root counted for
-# the domain on the qemu-virt kiosk boot at 1 and 4 CPUs, rounded up to a power of
-# two: at least 32 each for a configured domain, at least 64 for the session record,
-# which every session and app session takes. raspi4b's bt takes usb's figures and its
-# display qemu-virt's, by analogy. native, the partial-boot test domains', is not
-# measured: one task's whole thread table, and room for the native suites' objects.
 limits native
   memory 16777216
   outer 1048576
@@ -142,9 +135,6 @@ limits native
   band app
   peer_held 4096
   peer_held_total 4096
-  threads 128
-  objects 1024
-  mappings 1024
 limits session
   memory 37748736
   outer 1048576
@@ -158,9 +148,6 @@ limits session
   band interactive
   peer_held 4096
   peer_held_total 4096
-  threads 64
-  objects 64
-  mappings 128
 limits storage
   memory 39845888
   outer 1048576
@@ -174,9 +161,6 @@ limits storage
   band driver
   peer_held 4096
   peer_held_total 4096
-  threads 32
-  objects 32
-  mappings 32
 # The network domain's limits. Its connections quota holds what property 20 of
 # docs/design-system.md counts on the board that joins it to the most domains, the
 # Raspberry Pi 4, where the WiFi domain holds the wlan0 facet it serves.
@@ -193,9 +177,6 @@ limits network
   band driver
   peer_held 4096
   peer_held_total 4096
-  threads 32
-  objects 32
-  mappings 32
 # The system principal's session template, root's session: it starts erx_session and
 # then SSH's stage-1 daemon on port 2222, which erx_ssh_dev:boot/1 starts once the
 # session holds its net and data facets, and only in a development build
@@ -492,9 +473,6 @@ limits pcie
   band driver
   peer_held 4096
   peer_held_total 4096
-  threads 32
-  objects 32
-  mappings 32
 domain pcie
   principal @principal.system
   limits @limits.pcie

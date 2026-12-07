@@ -62,9 +62,6 @@ module Erx
     # The domain's own budget and its outer one: what native_domain's ERTS domain runs in.
     DOMAIN_MEMORY = 160 << 20
     DOMAIN_OUTER = 1 << 20
-    # Each domain's Fiasco limits, threads, objects and mappings: a configured domain's
-    # figures, which config/manifest/development.txt's limits records explain.
-    FIASCO_LIMITS = { threads: 32, objects: 32, mappings: 32 }.freeze
     # The boot script the domain runs, of the applications every domain boots through, as
     # the image's build defines a boot script named by a manifest row (ProductionImage).
     DOMAIN_BOOT = ProductionImage.domain_boot('erts')
@@ -105,8 +102,7 @@ module Erx
     DOMAIN_ROW = EIGHTH_SHARE +
                  "limits erts\n  memory #{DOMAIN_MEMORY}\n  outer #{DOMAIN_OUTER}\n  grant @share.eighth\n  spaces none\n" \
                  "  lane 4096\n  connections 0\n  crash 0\n  flags none\n  runtime_limits @runtime_limits.system\n  band interactive\n" \
-                 "  peer_held 4096\n  peer_held_total 4096\n  threads #{FIASCO_LIMITS.fetch(:threads)}\n" \
-                 "  objects #{FIASCO_LIMITS.fetch(:objects)}\n  mappings #{FIASCO_LIMITS.fetch(:mappings)}\n" \
+                 "  peer_held 4096\n  peer_held_total 4096\n" \
                  "domain erts\n  principal @principal.system\n  limits @limits.erts\n  kind service\n  flags none\n" \
                  "  runtime @artifact.#{ProductionImage::DOMAIN_RUNTIME_ARTIFACT}\n  release @artifact.#{DOMAIN_BOOT.name}\n" \
                  "  restarts 0\n  restart_period_s 5\n  args \"#{DOMAIN_ARGS.join(' ')}\"\n"
@@ -772,9 +768,6 @@ module Erx
           band driver
           peer_held 4096
           peer_held_total 4096
-          threads #{FIASCO_LIMITS.fetch(:threads)}
-          objects #{FIASCO_LIMITS.fetch(:objects)}
-          mappings #{FIASCO_LIMITS.fetch(:mappings)}
       ROW
 
       # Start type load for the modules a domain cannot start, in domain releases; in the

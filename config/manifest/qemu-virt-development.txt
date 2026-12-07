@@ -249,9 +249,6 @@ limits web
   band interactive
   peer_held 4096
   peer_held_total 4096
-  threads 32
-  objects 32
-  mappings 32
 # The display domain's limits, whose figures this part's opening comment explains (its
 # display domain paragraph): 24 MiB and outer 1 MiB and twelve pixel areas with their
 # lanes. Its connections quota holds what property 20 of docs/design-system.md counts.
@@ -268,9 +265,6 @@ limits display
   band interactive
   peer_held 4096
   peer_held_total 4096
-  threads 32
-  objects 32
-  mappings 64
 principal system
   memory 361807872
   grant @share.users
@@ -486,9 +480,6 @@ limits usb
   band driver
   peer_held 4096
   peer_held_total 4096
-  threads 32
-  objects 32
-  mappings 32
 domain usb
   principal @principal.system
   limits @limits.usb
@@ -581,9 +572,6 @@ limits media
   band interactive
   peer_held 4096
   peer_held_total 4096
-  threads 32
-  objects 32
-  mappings 32
 domain media
   principal @principal.system
   limits @limits.media

@@ -478,10 +478,8 @@ module Erx
                  'runtime_limits' => 'runtime_limits', 'lane_class' => 'lane_classes',
                  'image' => 'images', 'domain' => 'domains' }.freeze
       # A limits record's plain counts, each required and each a principal's default at most
-      # its ceiling; threads, objects and mappings are Fiasco's per-domain limits
-      # (docs/design-abi.md, "Principal, domain and limit records").
-      LIMIT_COUNTS = %w[memory outer lane connections crash peer_held peer_held_total
-                        threads objects mappings].freeze
+      # its ceiling.
+      LIMIT_COUNTS = %w[memory outer lane connections crash peer_held peer_held_total].freeze
       # What a framebuffer row names (docs/design-device-tree.md, "The framebuffer record"):
       # the node whose children the root searches, and the compatible string the one child
       # it takes must carry.
@@ -1120,10 +1118,6 @@ module Erx
         rows['limits'] = records('limits').sort_by(&:name).map do |record|
           values = { 'name' => record.name }
           LIMIT_COUNTS.each { |key| values[key] = number(record, key) }
-          # A domain runs a thread, holds its task and maps its image.
-          %w[threads objects mappings].each do |key|
-            invalid("a domain's #{key} limit is at least one", "limits.#{key}") if values.fetch(key).zero?
-          end
           storage_room(values.fetch('memory')) if record.name == 'storage'
           values['grant'] = share(record, 'grant')
           values['flags'] = flags(record, 'flags', 'mf_limits_flags')

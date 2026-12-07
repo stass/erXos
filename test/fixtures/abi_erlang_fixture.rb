@@ -53,13 +53,13 @@ module AbiErlangFixture
   # runtime and release 2), its service (service, interface 1), one facet of that
   # service (access, with fixed limits) and the facet's one parameter (key 1),
   # whose kind, scalar, index and text are the arguments. Header, principal80,
-  # domain64, limits176, runtime-limits56, service24, facet80, parameter32, then
+  # domain64, limits160, runtime-limits56, service24, facet80, parameter32, then
   # strings.
   def parameter(kind:, scalar: 0, index: 0, text: ''.b)
     original = AbiManifestFixture.valid
     domain_at = AbiManifestFixture::LIMITS_AT
     limits_at = domain_at + 64
-    runtime_at = limits_at + 176
+    runtime_at = limits_at + 160
     service_at = runtime_at + 56
     facet_at = service_at + 24
     parameter_at = facet_at + 80

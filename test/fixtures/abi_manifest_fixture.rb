@@ -10,10 +10,10 @@ module AbiManifestFixture
 
   # The header's size (abi/manifest.txt's erx_manifest), where the principal row
   # starts; then the limits row (the principal row is 80 bytes, the domains table
-  # empty), the runtime-limits row (limits 176) and the strings (runtime limits 56).
+  # empty), the runtime-limits row (limits 160) and the strings (runtime limits 56).
   HEADER = 512
   LIMITS_AT = HEADER + 80
-  RUNTIME_AT = LIMITS_AT + 176
+  RUNTIME_AT = LIMITS_AT + 160
   STRINGS_AT = RUNTIME_AT + 56
 
   def integer(bytes, offset, value, width: 4)
@@ -84,9 +84,6 @@ module AbiManifestFixture
     integer(bytes, LIMITS_AT + 140, 3) # band app
     integer(bytes, LIMITS_AT + 144, 4096, width: 8)
     integer(bytes, LIMITS_AT + 152, 4096, width: 8)
-    integer(bytes, LIMITS_AT + 160, 64) # threads
-    integer(bytes, LIMITS_AT + 164, 1024) # objects
-    integer(bytes, LIMITS_AT + 168, 1024) # mappings
     span(bytes, RUNTIME_AT, 28, 6)
     integer(bytes, RUNTIME_AT + 8, 4096)
     integer(bytes, RUNTIME_AT + 12, 8192)
@@ -140,7 +137,7 @@ module AbiManifestFixture
     original = valid
     domain_at = LIMITS_AT
     limits_at = domain_at + 64
-    runtime_at = limits_at + 176
+    runtime_at = limits_at + 160
     service_at = runtime_at + 56
     facet_at = service_at + 24
     parameter_at = facet_at + 80
@@ -154,7 +151,7 @@ module AbiManifestFixture
     integer(service, 8, 0xffffffff)
     facet = "\0".b * 80
     span(facet, 0, 18, 4)
-    # Header512, principal80, domain64, limits176, runtime-limits56,
+    # Header512, principal80, domain64, limits160, runtime-limits56,
     # service24, facet80, parameter32, then strings.
     span(facet, 16, parameter_at, 0)
     span(facet, 24, parameter_at, 1)
@@ -164,7 +161,7 @@ module AbiManifestFixture
     span(parameter, 16, 34, text.bytesize) unless text.empty?
     integer(parameter, 24, index)
     strings = original.byteslice(STRINGS_AT..-1) + text
-    bytes = original.byteslice(0, LIMITS_AT) + domain + original.byteslice(LIMITS_AT, 232) + service + facet + parameter + strings
+    bytes = original.byteslice(0, LIMITS_AT) + domain + original.byteslice(LIMITS_AT, 216) + service + facet + parameter + strings
     integer(bytes, 8, bytes.bytesize)
     integer(bytes, 6, 1, width: 2)
     span(bytes, 216, domain_at, 1)
@@ -185,7 +182,7 @@ module AbiManifestFixture
   end
 
   # The valid fixture plus one session record; every field index is 0 and
-  # args and env are empty. Header512, principal80, sessions40, limits176,
+  # args and env are empty. Header512, principal80, sessions40, limits160,
   # runtime-limits56, then strings.
   def session_template(**fields)
     original = valid
@@ -193,9 +190,9 @@ module AbiManifestFixture
     fields.each { |name, value| integer(session, SESSION_FIELDS.fetch(name), value) }
     strings = original.byteslice(STRINGS_AT..-1)
     limits_at = LIMITS_AT + 40
-    runtime_at = limits_at + 176
+    runtime_at = limits_at + 160
     strings_at = runtime_at + 56
-    bytes = original.byteslice(0, LIMITS_AT) + session + original.byteslice(LIMITS_AT, 232) + strings
+    bytes = original.byteslice(0, LIMITS_AT) + session + original.byteslice(LIMITS_AT, 216) + strings
     integer(bytes, 8, bytes.bytesize)
     integer(bytes, 6, 1, width: 2)
     span(bytes, 224, limits_at, 1)
@@ -215,7 +212,7 @@ module AbiManifestFixture
 
   # The valid fixture as a development manifest plus count start rows, each
   # enabled, of principal 0, with no display and 5 restarts in 600 s, and fields
-  # overriding the first row. Header512, principal80, limits176,
+  # overriding the first row. Header512, principal80, limits160,
   # runtime-limits56, the start rows, then strings.
   def start_rows(count: 1, partial: false, **fields)
     original = valid
@@ -302,7 +299,7 @@ module AbiManifestFixture
       principals: [valid.byteslice(HEADER, 80)],
       domains: [name.('storage') + [0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0].pack('V14')],
       sessions: [[0xffffffff, *[0] * 9], [0] * 10].map { |fields| fields.pack('V10') },
-      limits: [valid.byteslice(LIMITS_AT, 176)],
+      limits: [valid.byteslice(LIMITS_AT, 160)],
       runtime_limits: [valid.byteslice(RUNTIME_AT, 56)],
       services: [['packages', 0, 5], ['display', 0xffffffff, 8], ['data', 0, 5], ['spare', 0, 5], ['system', 0, 5]]
         .map { |label, server, interface| name.(label) + [server, interface, 0].pack('V2Q<') },

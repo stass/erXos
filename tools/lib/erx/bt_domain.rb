@@ -48,9 +48,6 @@ module Erx
     # interpreter domain of the same base with erx_bt and crypto loaded; it is not yet
     # measured at rest. Its outer budget is MediumBoot's, 1 MiB, as every service domain's.
     MEMORY = 32 << 20
-    # Each domain's Fiasco limits, threads, objects and mappings: a configured domain's
-    # figures, which config/manifest/development.txt's limits records explain.
-    FIASCO_LIMITS = { threads: 32, objects: 32, mappings: 32 }.freeze
     # The domain's rows (docs/design-bluetooth.md, "The Bluetooth domain"). Its runtime
     # limits are the PCIe domain's, whose max_frame, 131,072, is the line tree's floor,
     # files_max_frame_min (property 16). Its grant is a share of its own, 50 mcpu on CPU
@@ -104,9 +101,6 @@ module Erx
         band driver
         peer_held 4096
         peer_held_total 4096
-        threads #{FIASCO_LIMITS.fetch(:threads)}
-        objects #{FIASCO_LIMITS.fetch(:objects)}
-        mappings #{FIASCO_LIMITS.fetch(:mappings)}
       domain #{DOMAIN}
         principal @principal.system
         limits @limits.#{DOMAIN}
@@ -173,9 +167,6 @@ module Erx
         band interactive
         peer_held 4096
         peer_held_total 4096
-        threads #{FIASCO_LIMITS.fetch(:threads)}
-        objects #{FIASCO_LIMITS.fetch(:objects)}
-        mappings #{FIASCO_LIMITS.fetch(:mappings)}
       domain #{ECHO_DOMAIN}
         principal @principal.system
         limits @limits.#{ECHO_DOMAIN}

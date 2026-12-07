@@ -2279,19 +2279,6 @@ class ManifestCheckTest < Minitest::Test
     refused(Erx::Manifest::Unsupported, 'machine.flags', source, context(build_kind: 'release'), message: /M11/)
   end
 
-  # Every limits record states its threads, objects and mappings, Fiasco's per-domain
-  # limits, with no default the reader supplies, and a domain runs at least one thread
-  # (docs/design-abi.md, "Principal, domain and limit records").
-  def test_a_limits_record_without_its_fiasco_limits_is_refused
-    %w[threads objects mappings].each do |field|
-      without = changed(@source.sub(/^  #{field} \d+\n/, ''))
-      error = assert_raises(Erx::ABI::SchemaError) { admit(without) }
-      assert_match(/missing required manifest properties: #{field}\z/, error.message)
-    end
-    refused(Erx::Manifest::Invalid, 'limits.threads', changed(@source.sub(/^  threads \d+$/, '  threads 0')),
-            message: /threads limit is at least one/)
-  end
-
   def test_a_build_kind_conflict_is_still_refused
     refused(Erx::Manifest::Invalid, 'machine.flags', @source, context(build_kind: 'release'),
             message: /configuration conflicts with checked build kind/)

@@ -543,14 +543,7 @@ layout erx_mf_system_image wire_le 8 96
   field salt u8 32 count 32
   field root_hash u8 64 count 32
   zero reserved all
-# A domain-limits record (docs/design-abi.md, "Principal, domain and limit
-# records"). threads, objects and mappings are Fiasco's per-domain limits
-# (docs/design-fiasco.md, "Memory and budgets"): the threads across the
-# domain's tasks, its sub-spaces' included; the objects it holds, each of which
-# takes a record and a page-index label of the root's; and the mappings the root
-# makes into its tasks. Every record states all three, each at least one, with
-# no default a reader supplies.
-layout erx_mf_limits wire_le 8 176
+layout erx_mf_limits wire_le 8 160
   field name erx_mf_str 0
   field memory u64 8
   field outer u64 16
@@ -564,11 +557,6 @@ layout erx_mf_limits wire_le 8 176
   field band band 140
   field peer_held u64 144
   field peer_held_total u64 152
-  field threads u32 160
-  field objects u32 164
-  field mappings u32 168
-  field reserved u32 172
-  zero reserved all
 layout erx_mf_runtime_limits wire_le 8 56
   field name erx_mf_str 0
   field max_frame u32 8
@@ -775,9 +763,6 @@ reader manifest erx_manifest @manifest_bytes_max
   optional limits[].spaces limits[].flags spaces
   range limits[].grant.slice_us @slice_min_us @slice_max_us
   range limits[].spaces.slice_us @slice_min_us @slice_max_us
-  range limits[].threads 1 4294967295
-  range limits[].objects 1 4294967295
-  range limits[].mappings 1 4294967295
   string runtime_limits[].name.offset runtime_limits[].name.length strings identifier 63 empty no
   string lane_classes[].name.offset lane_classes[].name.length strings identifier 63 empty no
   string units[].name.offset units[].name.length strings identifier 63 empty no
