@@ -128,6 +128,8 @@ module Erx
         build(command_arguments, **collaborators)
       when 'check-runtime-seam'
         check_runtime_seam(command_arguments, **collaborators)
+      when 'check-hosted-tests'
+        check_hosted_tests(command_arguments, **collaborators)
       when 'boot'
         boot(command_arguments, **collaborators)
       when 'ssh'
@@ -326,6 +328,21 @@ module Erx
       if RbConfig::CONFIG.fetch('host_os').include?('darwin')
         Terminal.puts('LeakSanitizer and ASan initialization-order checks: unsupported on macOS; Linux run required')
       end
+      0
+    end
+
+    # The host tests that only the hosted runtime and backend can run
+    # (Runtime::HOSTED_ONLY_TESTS), which `make check-runtime-hosted` runs first.
+    def self.check_hosted_tests(arguments, runner_class: Runner, runtime: method(:with_test_runtime), platform: RUBY_PLATFORM,
+                                env: ENV)
+      no_arguments(arguments)
+      runner = runner_class.new(owner_root: ROOT, log_dir: File.join(ROOT, 'build/logs'))
+      tests = Runtime::HOSTED_ONLY_TESTS.map { |path| File.join(ROOT, path) }
+      left_out = []
+      runtime.call(runner: runner) do |environment|
+        left_out = run_tests(tests, runner: runner, name: 'hosted-tests', environment: environment, platform: platform, env: env)
+      end
+      Terminal.puts("hosted tests passed#{not_run_note(left_out)}")
       0
     end
 
@@ -913,7 +930,7 @@ module Erx
     end
 
     def self.help(_arguments)
-      Terminal.puts('usage: tools/erx boot [--accel tcg|hvf] [--cpus N] [--jobs N] [--hostlink] [--without-web] [--medium PATH [--print]] | build fiasco | build release-kernel | build runtime | build rc-oracle | build glyphs | build fsimg | build herd7 | build lvgl | build web | build l4re --docker-context NAME [--jobs N] | qemu | oracle build|run|probe|install | oracle hosted [--suites LIST] | oracle qemu [--suites LIST] | bench WORKLOAD | bench NAME --systems LIST [--kernel-words LIST] | bench g3 --accel tcg|hvf | bench g5 --accel tcg|hvf | bench boot --accel tcg|hvf [--runs N] [--image PATH] | bench bytes --accel hvf [--image PATH] | bench web --accel hvf | bench NAME --env pi4-4gb-erxos --console DEVICE|tcp:HOST:PORT --ssh DEST [--ssh-identity FILE] --key FILE [--http DIR] [--runs N] [--set DIR... | --kernel-words LIST] | bench import NAME --env pi4-4gb-erxos --queue FILE LOG | bench NAME --env pi4-4gb-l4re --console DEVICE|tcp:HOST:PORT --ssh DEST --key FILE [--http DIR] | bench import NAME --env pi4-4gb-l4re --subject FILE LOG | bench net-freebsd --host H [--runs N] [--only LIST] [--require-fast-path] | conformance | check-boot-image | check-debug-log | check-qemu [--suite NAME] [--fresh] [--one-at-a-time] [--remote DEST] [--busy-load LOAD] | fetch | generate | check | check-reproducible [--platform NAME] | check-runtime-seam | check-fuzz | check-sanitizers | check-stack-proof | check-oracle | check-libc-test ACCEL CPUS | check-tla | check-cbmc [--filter TEXT] | probe-faults [--directory DIR] | probe-faults --fetch [--cache DIR] | check-litmus | sysreg refresh [--verify] [--root PATH] | gates | pack [--medium | --published] [--platform NAME] [--app DIR|FILE]... [--enable NAME]... [--signer FILE]... | pack --bondcheck --platform raspi4b | pack --probe header --platform raspi4b | sdk export DIR | load (--socket PATH [--build HEX] | --ssh DEST) (--system | --domain D) FILE... | watch (--socket PATH [--build HEX] | --ssh DEST) (--system | --domain D) [--interval S] DIR | debug [-n] FILE [COMMAND [ARGUMENT...] | -] | files --socket PATH --listen SOCK [--build HEX] [--once] | netboot [--tftp DIR] [--platform NAME] [--bondcheck] | web --socket PATH [--build HEX] [--port N] | status | setup [--bootstrap] [--jobs N] | ssh [--port N] [COMMAND ...] | soak judge RUN [--console FILE] | soak qemu [--length SECONDS] [--run NAME] [--no-build] [--leak] | soak board --address A --identity KEY --receipt RECEIPT --card SHA256 [--length SECONDS] [--run NAME]')
+      Terminal.puts('usage: tools/erx boot [--accel tcg|hvf] [--cpus N] [--jobs N] [--hostlink] [--without-web] [--medium PATH [--print]] | build fiasco | build release-kernel | build runtime | build rc-oracle | build glyphs | build fsimg | build herd7 | build lvgl | build web | build l4re --docker-context NAME [--jobs N] | qemu | oracle build|run|probe|install | oracle hosted [--suites LIST] | oracle qemu [--suites LIST] | bench WORKLOAD | bench NAME --systems LIST [--kernel-words LIST] | bench g3 --accel tcg|hvf | bench g5 --accel tcg|hvf | bench boot --accel tcg|hvf [--runs N] [--image PATH] | bench bytes --accel hvf [--image PATH] | bench web --accel hvf | bench NAME --env pi4-4gb-erxos --console DEVICE|tcp:HOST:PORT --ssh DEST [--ssh-identity FILE] --key FILE [--http DIR] [--runs N] [--set DIR... | --kernel-words LIST] | bench import NAME --env pi4-4gb-erxos --queue FILE LOG | bench NAME --env pi4-4gb-l4re --console DEVICE|tcp:HOST:PORT --ssh DEST --key FILE [--http DIR] | bench import NAME --env pi4-4gb-l4re --subject FILE LOG | bench net-freebsd --host H [--runs N] [--only LIST] [--require-fast-path] | conformance | check-boot-image | check-debug-log | check-qemu [--suite NAME] [--fresh] [--one-at-a-time] [--remote DEST] [--busy-load LOAD] | fetch | generate | check | check-reproducible [--platform NAME] | check-runtime-seam | check-hosted-tests | check-fuzz | check-sanitizers | check-stack-proof | check-oracle | check-libc-test ACCEL CPUS | check-tla | check-cbmc [--filter TEXT] | probe-faults [--directory DIR] | probe-faults --fetch [--cache DIR] | check-litmus | sysreg refresh [--verify] [--root PATH] | gates | pack [--medium | --published] [--platform NAME] [--app DIR|FILE]... [--enable NAME]... [--signer FILE]... | pack --bondcheck --platform raspi4b | pack --probe header --platform raspi4b | sdk export DIR | load (--socket PATH [--build HEX] | --ssh DEST) (--system | --domain D) FILE... | watch (--socket PATH [--build HEX] | --ssh DEST) (--system | --domain D) [--interval S] DIR | debug [-n] FILE [COMMAND [ARGUMENT...] | -] | files --socket PATH --listen SOCK [--build HEX] [--once] | netboot [--tftp DIR] [--platform NAME] [--bondcheck] | web --socket PATH [--build HEX] [--port N] | status | setup [--bootstrap] [--jobs N] | ssh [--port N] [COMMAND ...] | soak judge RUN [--console FILE] | soak qemu [--length SECONDS] [--run NAME] [--no-build] [--leak] | soak board --address A --identity KEY --receipt RECEIPT --card SHA256 [--length SECONDS] [--run NAME]')
       0
     end
 

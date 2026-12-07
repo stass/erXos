@@ -124,9 +124,7 @@ check-runtime-seam:
 check-runtime-hosted: export ERX_ERL = $(CURDIR)/build/oracle/jit/install/bin/erl
 check-runtime-hosted: export ERX_ERLC = $(CURDIR)/build/oracle/jit/install/bin/erlc
 check-runtime-hosted:
-	$(RUBY) test/host/hosted_executor_test.rb
-	$(RUBY) test/host/hosted_function_api_test.rb
-	$(RUBY) test/host/runtime_build_test.rb
+	$(RUBY) tools/erx check-hosted-tests
 	$(RUBY) tools/erx build runtime --jobs $(JOBS)
 	$(RUBY) test/integration/runtime_event_test.rb
 	$(RUBY) test/integration/runtime_device_test.rb

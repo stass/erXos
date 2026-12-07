@@ -70,8 +70,8 @@ application and runs the module. Integration tests in `test/integration/`
 run the same way, `ruby test/integration/NAME_test.rb`; the ones `make check`
 leaves out are listed in `STANDALONE_INTEGRATION_TESTS` in `tools/erx`, and
 `make check-runtime-hosted` runs the hosted runtime's, and first the host tests only macOS
-runs (`hosted_executor_test.rb`, `hosted_function_api_test.rb`, `runtime_build_test.rb`), which a
-Linux check host leaves out. The Mac landing gate runs it.
+runs (`tools/erx check-hosted-tests`, the files of `HOSTED_ONLY_TESTS` in
+`tools/lib/erx/runtime.rb`), which a Linux check host leaves out. The Mac landing gate runs it.
 
 `tools/erx gates` lists what the gates discover: the sanitizer tests, the
 test pool, the QEMU suites, the native fuzz targets and the chokepoint

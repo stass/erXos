@@ -488,6 +488,18 @@ end
     refute_empty step_commands(commands, 'sanitizer-tests')
   end
 
+  # `make check-runtime-hosted` names no test file: the command reads the list from
+  # Erx::Runtime::HOSTED_ONLY_TESTS, so the Makefile holds no second copy.
+  def test_check_hosted_tests_runs_exactly_the_hosted_only_tests
+    commands = []
+    with_checks(commands) do |collaborators|
+      status, output = run_cli('check-hosted-tests', **collaborators.slice(:runner_class, :runtime), platform: MACOS)
+      assert_equal 0, status, output
+    end
+    assert_equal hosted_only.sort, step_commands(commands, 'hosted-tests').map { |argv, _options| argv.last }.sort
+    refute_includes File.read(File.join(Erx::ROOT, 'Makefile')), 'test/host/hosted_'
+  end
+
   def test_ubsan_gate_fails_when_the_host_run_fails
     commands = []
     with_checks(commands, fail_name: 'sanitizer-tests') do |collaborators|
