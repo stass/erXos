@@ -16,6 +16,7 @@ require_relative 'production_image'
 require_relative 'qemu'
 require_relative 'runner'
 require_relative 'system_domain'
+require_relative 'typed_bench'
 
 module Erx
   # The xdomain bench image (docs/design-bench.md, "5. `xdomain`: one message, one domain
@@ -37,11 +38,9 @@ module Erx
     MODULES = ['erx_bench_hist', *GUESTS.values].freeze
     # The priorities an erlang-timer cell may ask for, ERTS's process priorities.
     PRIORITIES = %w[low normal high max].freeze
-    # How long the shell waits for each module's load and for the cells' lines.
-    LOAD_SECONDS = 120
+    # How long the shell waits for the cells' lines, and erpc for the guest.
     RUN_SECONDS = 600
     ERPC_SECONDS = 540
-    DONE = 'erx: bench: done'
 
     module_function
 
@@ -58,8 +57,7 @@ module Erx
     # their landing profiles, on the counter, which ERTS's monotonic time reads; every
     # cell is stamped on one CPU, so no pair is calibrated.
     def asked(benchmarks)
-      BenchMeasurement::Asked.new(benchmarks: benchmarks.map { |benchmark| NativeBench.wanted(benchmark, boot: BOOT) },
-                                  clock: 'counter', pairs: [])
+      TypedBench.asked(benchmarks, boot: BOOT)
     end
 
     # The line that runs the cells in peer and prints its answer, a line each, then DONE:
@@ -71,8 +69,8 @@ module Erx
     # conditions are the declared ones. erpc's deadline ends before the checkpoint's, so
     # a guest that never answers shows as erpc's timeout in the serial log.
     def run_line(asked)
-      "[io:put_chars([XbL,$\n])||XbL<-erpc:call(#{NODE},erx_bench_hist,run,[#{guests(asked, echo: 'facet')}]," \
-        "#{ERPC_SECONDS * 1000})],io:format(\"#{DONE}~n\").\r"
+      TypedBench.run_line("[io:put_chars([XbL,$\n])||XbL<-erpc:call(#{NODE},erx_bench_hist,run,[#{guests(asked, echo: 'facet')}]," \
+                          "#{ERPC_SECONDS * 1000})]")
     end
 
     # The guest list erx_bench_hist's run/1 and main/1 take for asked's benchmarks, as
@@ -81,17 +79,10 @@ module Erx
     def guests(asked, echo:)
       terms = asked.benchmarks.map do |wanted|
         name = wanted.benchmark.name
-        profile = only(wanted.cells.map { |cell| wanted.profiles.fetch(cell.operation) }, "#{name} cells mix profiles")
+        profile = TypedBench.profile(wanted)
         "{#{GUESTS.fetch(name)},#{arguments(name, profile, wanted.cells, echo: echo)}}"
       end
       "[#{terms.join(',')}]"
-    end
-
-    # The guest's lines in a serial log; a boot that timed out may have been cut inside
-    # its last line, which a line end has not closed, so that one is dropped.
-    def lines(serial, timed_out:)
-      closed = timed_out ? serial.b.sub(/[^\n]*\z/n, '') : serial
-      NativeBench.guest_lines(closed)
     end
 
     # The map a benchmark's guest module takes for its cells, which share profile:
@@ -100,7 +91,7 @@ module Erx
     def arguments(name, profile, cells, echo:)
       case name
       in 'xdomain'
-        bytes = only(cells.map { |cell| cell.parameters.fetch('bytes') }, 'xdomain cells ask for different request sizes')
+        bytes = TypedBench.only(cells.map { |cell| cell.parameters.fetch('bytes') }, 'xdomain cells ask for different request sizes')
         "\#{warmup=>#{profile.warmup},samples=>#{profile.samples},bytes=>#{bytes},echo=>#{echo}}"
       in 'wake'
         raise Error, 'the xdomain boot times only wake\'s erlang-timer' unless cells.all? { |cell| cell.operation == 'erlang-timer' }
@@ -113,29 +104,13 @@ module Erx
       end
     end
 
-    def only(values, mixed) = values.uniq.then { |found| found.one? ? found.first : raise(Error, mixed) }
-    private_class_method :arguments, :only
+    private_class_method :arguments
 
     # Everything typed at the system's Erlang shell after its banner, each with the answer
     # that says it was handled: each module's load lines, from beams, its name to its
     # beam's bytes, then the run line.
     def exchanges(beams, asked)
-      loads = MODULES.each_with_index.flat_map do |name, index|
-        lines = BenchGuest.load_lines(beams.fetch(name), module_name: name, prefix: "Xb#{index}x", node: NODE)
-        lines.each_with_index.map do |line, step|
-          answer = step == lines.size - 1 ? BenchGuest::BEAM_DIGEST : BenchGuest::SHELL_OK
-          BenchGuest::Exchange.new("load-#{name}-#{step}", line, answer, LOAD_SECONDS)
-        end
-      end
-      [*loads, BenchGuest::Exchange.new('cells', run_line(asked), /\A#{Regexp.escape(DONE)}\r*\n\z/n, RUN_SECONDS)]
-    end
-
-    # The production checkpoints on to the system's Erlang shell
-    # (ProductionImage::Run.system_shell), which takes the first exchange's line, then each
-    # exchange's answer, which types the next one's.
-    def checkpoints(points, steps)
-      [*ProductionImage::Run.system_shell(points),
-       ProductionImage::Run::ERLANG_SHELL.merge(type: steps.first.line).freeze, *BenchGuest.answers(steps)].freeze
+      TypedBench.exchanges(modules: MODULES, beams: beams, prefix: 'Xb', node: NODE, run_line: run_line(asked), run_seconds: RUN_SECONDS)
     end
 
     # One boot of the xdomain bench image: its serial log, seconds, the guest's lines, the
@@ -168,7 +143,7 @@ module Erx
         points = ProductionImage::Run.checkpoints(built, root: @root, watchdog: MediumBoot::Run::WATCHDOG, cpus: cpus,
                                                          manifest_source: @manifest, memory_mib: memory_mib, test_image: true)
         directory = File.join(@root, 'build/qemu', "xdomain-bench-#{accel}-#{cpus}cpu-#{Process.pid}-#{Random.bytes(8).unpack1('H*')}")
-        checkpoints = XdomainBench.checkpoints(points, XdomainBench.exchanges(beams.transform_values(&:bytes), asked))
+        checkpoints = TypedBench.checkpoints(points, XdomainBench.exchanges(beams.transform_values(&:bytes), asked))
         report, timed_out = begin
           [Qemu.new(root: @root, runner: @runner)
                .run(platform: @machine.platform, accel: accel, cpus: cpus, image: built.single, memory_mib: memory_mib,
@@ -178,7 +153,7 @@ module Erx
           [JsonInput.parse(File.binread(File.join(directory, 'report.json'), 1024 * 1024 + 1), max_bytes: 1024 * 1024, label: 'QEMU report'), e.message]
         end
         serial = File.expand_path(report.fetch('serial_log'), @root)
-        { serial: serial, seconds: report['elapsed_seconds'], lines: XdomainBench.lines(File.binread(serial), timed_out: timed_out),
+        { serial: serial, seconds: report['elapsed_seconds'], lines: TypedBench.lines(File.binread(serial), timed_out: timed_out),
           image_sha256: report.fetch('image_sha256'), workloads: beams.transform_values(&:sha256), compiler: @compiler,
           qemu_version: report['qemu_version'], command_line: @command_line, reused_from: report['reused_from'],
           timed_out: timed_out }.freeze

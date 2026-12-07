@@ -47,6 +47,7 @@ class LockholdBenchTest < Minitest::Test
   def test_the_run_line_passes_every_declared_cell_and_the_landing_sizes
     steps = Bench.exchanges({ 'erx_bench_hist' => 'a' * 10, 'erx_lockhold_bench' => 'b' * 10 }, Bench.asked, spec: '#{}')
     line = steps.last.line
+    assert line.start_with?('[io:put_chars([LhL,$\\n])||LhL<-erx_bench_hist:run([{erx_lockhold_bench,')
     assert_includes line, '{erx_lockhold_bench,#{warmup=>10,samples=>100,ops=>1000,'
     assert_includes line, ',spec=>#{},beam=>iolist_to_binary([Lh1x0]),'
     %w[idle spinner w6].product(%w[ets-counter own-counter]).each do |load, operation|

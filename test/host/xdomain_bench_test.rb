@@ -32,15 +32,15 @@ class XdomainBenchTest < Minitest::Test
     assert_includes line, 'erpc:call(peer@erxos,erx_bench_hist,run,' \
                           "[[{erx_xdomain_bench,\#{warmup=>#{fast.warmup},samples=>#{fast.samples},bytes=>64,echo=>facet}}," \
                           "{erx_wake_bench,\#{samples=>#{periodic.samples},priorities=>[normal]}}]],"
-    assert line.end_with?("io:format(\"#{Bench::DONE}~n\").\r")
+    assert line.end_with?("io:format(\"#{Erx::TypedBench::DONE}~n\").\r")
   end
 
   # A boot cut short at a checkpoint may end inside a line, which is dropped; the rest
   # of the log's guest lines are kept, as they are for a boot that ran to its end.
   def test_a_timed_out_boot_drops_its_unclosed_last_line
     serial = "x\r\nCLOCK {}\r\nBENCH {\"a\":1}\r\nBENCH {\"a\""
-    assert_equal ['CLOCK {}', 'BENCH {"a":1}'], Bench.lines(serial, timed_out: 'QEMU checkpoint timed out: cells')
-    assert_equal ['CLOCK {}', 'BENCH {"a":1}', 'BENCH {"a"'], Bench.lines(serial, timed_out: nil)
+    assert_equal ['CLOCK {}', 'BENCH {"a":1}'], Erx::TypedBench.lines(serial, timed_out: 'QEMU checkpoint timed out: cells')
+    assert_equal ['CLOCK {}', 'BENCH {"a":1}', 'BENCH {"a"'], Erx::TypedBench.lines(serial, timed_out: nil)
   end
 
   def test_a_guest_argument_outside_the_declarations_is_refused
@@ -67,11 +67,11 @@ class XdomainBenchTest < Minitest::Test
                  loads.map { |step| step.line[/\A\{module,[a-z_]+\}=erpc:call\(peer@erxos,code,load_binary,/] }
     assert_equal Bench.run_line(asked), steps.last.line
     shell = Erx::ProductionImage::Run.first_shell(root_session: false).last
-    points = Bench.checkpoints([{ name: 'boot', pattern: /y/, seconds: 1 }, shell], steps)
+    points = Erx::TypedBench.checkpoints([{ name: 'boot', pattern: /y/, seconds: 1 }, shell], steps)
     assert_equal Erx::ProductionImage::Run::ERL_LINE, points[1].fetch(:type)
     assert_equal steps.first.line, points[2].fetch(:type)
     refute points.last.key?(:type)
-    assert_match points.last.fetch(:pattern), "#{Bench::DONE}\r\n"
+    assert_match points.last.fetch(:pattern), "#{Erx::TypedBench::DONE}\r\n"
   end
 
   # The session's guest of the xdomain boot (Erx::BenchSystem): it boots the image at the

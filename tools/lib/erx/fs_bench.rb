@@ -2,19 +2,16 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
 
-require 'json'
 require 'time'
 require_relative 'bench'
 require_relative 'bench_g3'
 require_relative 'bench_guest'
-require_relative 'bench_measurement'
 require_relative 'bench_suite'
 require_relative 'error'
 require_relative 'medium_boot'
-require_relative 'native_bench'
-require_relative 'output_directory'
 require_relative 'production_image'
-require_relative 'xdomain_bench'
+require_relative 'runner'
+require_relative 'typed_bench'
 
 module Erx
   # tools/erx bench fs (docs/design-f2fs.md, "Performance"): the data file system's
@@ -34,8 +31,6 @@ module Erx
     BENCHMARK = 'fs'
     MODULES = %w[erx_bench_hist erx_fs_bench].freeze
     DIRECTORY = '/data/erx-bench-fs'
-    DONE = 'erx: bench: done'
-    LOAD_SECONDS = 120
     RUN_SECONDS = 1800
     MIB = 1 << 20
 
@@ -45,18 +40,16 @@ module Erx
 
     # What the boot asks of its guest: every fs cell at its landing profile, on the counter.
     def asked
-      BenchMeasurement::Asked.new(benchmarks: [NativeBench.wanted(benchmark, boot: BOOT)], clock: 'counter', pairs: [])
+      TypedBench.asked([benchmark], boot: BOOT)
     end
 
     # The map erx_fs_bench:cells/2 takes, from the declared cells and their profile: the
     # one source of every cell's operation and parameters is the declaration.
     def arguments(asked)
       wanted = asked.find(BENCHMARK)
-      profile = wanted.cells.map { |cell| wanted.profiles.fetch(cell.operation) }.uniq
-      raise Error, 'fs cells mix profiles' unless profile.one?
-
+      profile = TypedBench.profile(wanted)
       cells = wanted.cells.map { |cell| "\#{operation=><<\"#{cell.operation}\">>,parameters=>#{parameters(cell.parameters)}}" }
-      "\#{warmup=>#{profile.first.warmup},samples=>#{profile.first.samples},directory=><<\"#{DIRECTORY}\">>,cells=>[#{cells.join(',')}]}"
+      "\#{warmup=>#{profile.warmup},samples=>#{profile.samples},directory=><<\"#{DIRECTORY}\">>,cells=>[#{cells.join(',')}]}"
     end
 
     # A cell's parameters as an Erlang map of integers, the only value a declaration holds.
@@ -70,27 +63,20 @@ module Erx
     end
 
     def run_line(asked)
-      "[io:put_chars([FsL,$\\n])||FsL<-erx_bench_hist:run([{erx_fs_bench,#{arguments(asked)}}])],io:format(\"#{DONE}~n\").\r"
+      TypedBench.run_line("[io:put_chars([FsL,$\\n])||FsL<-erx_bench_hist:run([{erx_fs_bench,#{arguments(asked)}}])]")
     end
 
     # Everything typed at the system's Erlang shell, each with the answer that says it was
     # handled: each module's load lines, then the run line.
     def exchanges(beams, asked)
-      loads = MODULES.each_with_index.flat_map do |name, index|
-        lines = BenchGuest.load_lines(beams.fetch(name), module_name: name, prefix: "Fs#{index}x")
-        lines.each_with_index.map do |line, step|
-          answer = step == lines.size - 1 ? BenchGuest::BEAM_DIGEST : BenchGuest::SHELL_OK
-          BenchGuest::Exchange.new("load-#{name}-#{step}", line, answer, LOAD_SECONDS)
-        end
-      end
-      [*loads, BenchGuest::Exchange.new('cells', run_line(asked), /\A#{Regexp.escape(DONE)}\r*\n\z/n, RUN_SECONDS)]
+      TypedBench.exchanges(modules: MODULES, beams: beams, prefix: 'Fs', run_line: run_line(asked), run_seconds: RUN_SECONDS)
     end
 
     # The checkpoints from the system's command shell point on: its erl line, the Erlang
     # shell, then each exchange.
     def checkpoints(shell, steps)
       [shell.merge(type: ProductionImage::Run::ERL_LINE).freeze,
-       ProductionImage::Run::ERLANG_SHELL.merge(seconds: LOAD_SECONDS, type: steps.first.line).freeze,
+       ProductionImage::Run::ERLANG_SHELL.merge(seconds: BenchGuest::LOAD_SECONDS, type: steps.first.line).freeze,
        *BenchGuest.answers(steps)].freeze
     end
 
@@ -98,17 +84,9 @@ module Erx
     # the rate at the median, and for a cell that moves a file's bytes the throughput
     # (MiB/s). A cell without samples, or whose median is zero ticks, has none.
     def figures(cell)
-      raw = cell.detail['raw']
-      return {} unless cell.status == 'measured' && raw.is_a?(Array) && !raw.empty?
-
-      hz = cell.detail.fetch('frequency_hz')
-      median = raw.sort[(raw.size - 1) / 2]
-      return {} unless median.positive?
-
-      seconds = median.to_r / hz
-      parameters = cell.conditions.parameters
-      { 'median_us' => microseconds(median, hz), 'max_us' => microseconds(raw.max, hz),
-        'per_second' => (1 / seconds).to_f.round(1), **throughput(parameters, seconds) }
+      TypedBench.figures(cell) do |seconds|
+        { 'per_second' => (1 / seconds).to_f.round(1), **throughput(cell.conditions.parameters, seconds) }
+      end
     end
 
     # The throughput (MiB/s) of a cell that moves a file's bytes in chunks, none for the rest.
@@ -118,23 +96,15 @@ module Erx
       { 'mib_per_second' => (parameters.fetch('bytes') / seconds / MIB).to_f.round(3) }
     end
 
-    def microseconds(ticks, hz) = (ticks.to_r / hz * 1_000_000).to_f.round(1)
-
-    # The guest's lines in a serial log, the last dropped when a timeout cut it.
-    def lines(serial, timed_out:) = XdomainBench.lines(serial, timed_out: timed_out)
-
     # The report of one run: its context and each cell judged.
     def report(serial, context:, timed_out:)
-      judged = BenchMeasurement.boot(lines(serial, timed_out: timed_out), asked, timed_out: timed_out)
-      cells = judged.fetch(:cells).map do |cell|
+      TypedBench.report(BENCHMARK, serial, asked: asked, context: context, timed_out: timed_out) do |cell|
         { 'operation' => cell.operation, 'parameters' => cell.conditions.parameters, 'status' => cell.status,
-          'reason' => cell.reason, **figures(cell) }.compact
+          'reason' => cell.reason, **figures(cell) }
       end
-      { 'benchmark' => BENCHMARK, 'context' => context, 'cells' => cells, 'refused' => judged.fetch(:refused),
-        'complete' => cells.all? { |cell| %w[measured unsupported].include?(cell['status']) } }
     end
 
-    private_class_method :microseconds, :throughput
+    private_class_method :throughput
 
     # One run on QEMU: the medium's boot with the checkpoints above, then its report, written
     # to build/bench/fs-<time>/result.json. The context names the host, accelerator, QEMU
@@ -171,11 +141,7 @@ module Erx
       end
 
       def write(report)
-        stamp = "fs-#{Time.now.utc.strftime('%Y%m%dT%H%M%S')}-#{Random.bytes(4).unpack1('H*')}"
-        directory = OutputDirectory.prepare(root: @root, path: File.join(@root, 'build/bench', stamp))
-        path = File.join(directory, 'result.json')
-        File.write(path, "#{JSON.pretty_generate(report)}\n")
-        report.merge('report' => path)
+        TypedBench.write(@root, "fs-#{Time.now.utc.strftime('%Y%m%dT%H%M%S')}-#{Random.bytes(4).unpack1('H*')}", report)
       end
     end
   end

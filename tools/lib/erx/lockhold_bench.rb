@@ -2,26 +2,22 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
 
-require 'json'
 require 'time'
 require_relative 'abi'
 require_relative 'bench'
 require_relative 'bench_g3'
 require_relative 'bench_guest'
-require_relative 'bench_measurement'
 require_relative 'bench_suite'
 require_relative 'error'
 require_relative 'fiasco'
 require_relative 'kernel_words'
 require_relative 'manifest_edit'
 require_relative 'medium_boot'
-require_relative 'native_bench'
-require_relative 'output_directory'
 require_relative 'production_image'
 require_relative 'qemu'
 require_relative 'runner'
 require_relative 'system_domain'
-require_relative 'xdomain_bench'
+require_relative 'typed_bench'
 
 module Erx
   # tools/erx bench lockhold (docs/design-bench.md, "7. `lockhold`: a runtime's locks beside
@@ -41,8 +37,8 @@ module Erx
     BOOT = 'lockhold'
     BENCHMARK = 'lockhold'
     MODULES = %w[erx_bench_hist erx_lockhold_bench].freeze
-    DONE = 'erx: bench: done'
-    LOAD_SECONDS = 120
+    # The shell variables that hold the modules' beam pieces start with this.
+    PREFIX = 'Lh'
     # The run line's deadline, and the margin of it the guest keeps for the calls it
     # does not cut to it (its few domain stops, each at most 10 s, and printing the BENCH
     # lines): every other wait of the guest is cut to RUN_SECONDS less RUN_MARGIN_SECONDS
@@ -66,7 +62,7 @@ module Erx
 
     # Every lockhold cell at its landing profile, on the counter.
     def asked
-      BenchMeasurement::Asked.new(benchmarks: [NativeBench.wanted(benchmark, boot: BOOT)], clock: 'counter', pairs: [])
+      TypedBench.asked([benchmark], boot: BOOT)
     end
 
     # The site manifest of platform made MediumBoot's, with room for its configured
@@ -109,62 +105,38 @@ module Erx
     # and each declared cell.
     def arguments(asked, spec:, beam:)
       wanted = asked.find(BENCHMARK)
-      profile = only(wanted.cells.map { |cell| wanted.profiles.fetch(cell.operation) }, 'lockhold cells mix profiles')
-      ops = only(wanted.cells.map { |cell| cell.parameters.fetch('ops') }, 'lockhold cells ask for different ops')
+      profile = TypedBench.profile(wanted)
+      ops = TypedBench.only(wanted.cells.map { |cell| cell.parameters.fetch('ops') }, 'lockhold cells ask for different ops')
       cells = wanted.cells.map { |cell| "\#{operation=><<\"#{cell.operation}\">>,load=><<\"#{cell.load}\">>}" }
       "\#{warmup=>#{profile.warmup},samples=>#{profile.samples},ops=>#{Integer(ops)}," \
         "run_ms=>#{(RUN_SECONDS - RUN_MARGIN_SECONDS) * 1000},spec=>#{spec},beam=>#{beam}," \
         "cells=>[#{cells.join(',')}]}"
     end
 
-    def only(values, mixed) = values.uniq.then { |found| found.one? ? found.first : raise(Error, mixed) }
-
     # Everything typed at the system's Erlang shell: each module's load lines, then the
     # run line, whose beam is the guest's pieces the shell bound.
     def exchanges(beams, asked, spec:)
-      prefixes = MODULES.each_index.map { |index| "Lh#{index}x" }
-      loads = MODULES.zip(prefixes).map do |name, prefix|
-        BenchGuest.load_lines(beams.fetch(name), module_name: name, prefix: prefix)
-      end
-      guest = MODULES.index('erx_lockhold_bench')
-      beam = BenchGuest.bound_beam(beams.fetch('erx_lockhold_bench'), prefix: prefixes[guest])
-      steps = MODULES.zip(loads).flat_map do |name, lines|
-        lines.each_with_index.map do |line, step|
-          answer = step == lines.size - 1 ? BenchGuest::BEAM_DIGEST : BenchGuest::SHELL_OK
-          BenchGuest::Exchange.new("load-#{name}-#{step}", line, answer, LOAD_SECONDS)
-        end
-      end
-      run = "[io:put_chars([LhL,$\\n])||LhL<-erx_bench_hist:run([{erx_lockhold_bench," \
-            "#{arguments(asked, spec: spec, beam: beam)}}])],io:format(\"#{DONE}~n\").\r"
-      [*steps, BenchGuest::Exchange.new('cells', run, /\A#{Regexp.escape(DONE)}\r*\n\z/n, RUN_SECONDS)]
+      guest = 'erx_lockhold_bench'
+      beam = BenchGuest.bound_beam(beams.fetch(guest), prefix: TypedBench.piece_prefix(PREFIX, MODULES.index(guest)))
+      run = TypedBench.run_line("[io:put_chars([LhL,$\\n])||LhL<-erx_bench_hist:run([{#{guest}," \
+                                "#{arguments(asked, spec: spec, beam: beam)}}])]")
+      TypedBench.exchanges(modules: MODULES, beams: beams, prefix: PREFIX, run_line: run, run_seconds: RUN_SECONDS)
     end
 
     # A cell's figures from its raw samples: the median round in microseconds and the
     # operations a second at the median, every process's ops over the round.
     def figures(cell, cpus:)
-      raw = cell.detail['raw']
-      return {} unless cell.status == 'measured' && raw.is_a?(Array) && !raw.empty?
-
-      hz = cell.detail.fetch('frequency_hz')
-      median = raw.sort[(raw.size - 1) / 2]
-      return {} unless median.positive?
-
-      operations = 2 * cpus * cell.conditions.parameters.fetch('ops')
-      { 'median_us' => (median.to_r / hz * 1_000_000).to_f.round(1), 'max_us' => (raw.max.to_r / hz * 1_000_000).to_f.round(1),
-        'ops_per_second' => (operations * hz / median.to_r).to_f.round }
+      TypedBench.figures(cell) do |seconds|
+        { 'ops_per_second' => (2 * cpus * cell.conditions.parameters.fetch('ops') / seconds).to_f.round }
+      end
     end
 
     def report(serial, context:, timed_out:)
-      judged = BenchMeasurement.boot(XdomainBench.lines(serial, timed_out: timed_out), asked, timed_out: timed_out)
-      cells = judged.fetch(:cells).map do |cell|
+      TypedBench.report(BENCHMARK, serial, asked: asked, context: context, timed_out: timed_out) do |cell|
         { 'operation' => cell.operation, 'load' => cell.conditions.load, 'status' => cell.status, 'reason' => cell.reason,
-          **figures(cell, cpus: context.fetch('cpus')) }.compact
+          **figures(cell, cpus: context.fetch('cpus')) }
       end
-      { 'benchmark' => BENCHMARK, 'context' => context, 'cells' => cells, 'refused' => judged.fetch(:refused),
-        'complete' => cells.all? { |cell| %w[measured unsupported].include?(cell['status']) } }
     end
-
-    private_class_method :only
 
     # One run on QEMU's virt under HVF at cpus CPUs: the image's boot with the
     # checkpoints above, then its report, written to build/bench/lockhold-<time>/result.json.
@@ -207,7 +179,7 @@ module Erx
         report, timed_out = begin
           [Qemu.new(root: @root, runner: @runner)
                .run(platform: @machine.platform, accel: ACCEL, cpus: cpus, image: built.single, memory_mib: @machine.memory_mib,
-                    checkpoints: XdomainBench.checkpoints(points, steps), directory: directory, command_line: @command_line), nil]
+                    checkpoints: TypedBench.checkpoints(points, steps), directory: directory, command_line: @command_line), nil]
         rescue TranscriptTimeout => e
           [JsonInput.parse(File.binread(File.join(directory, 'report.json'), 1024 * 1024 + 1), max_bytes: 1024 * 1024, label: 'QEMU report'),
            e.message]
@@ -224,11 +196,7 @@ module Erx
       end
 
       def write(report)
-        stamp = "lockhold-#{Time.now.utc.strftime('%Y%m%dT%H%M%S')}-#{Random.bytes(4).unpack1('H*')}"
-        directory = OutputDirectory.prepare(root: @root, path: File.join(@root, 'build/bench', stamp))
-        path = File.join(directory, 'result.json')
-        File.write(path, "#{JSON.pretty_generate(report)}\n")
-        report.merge('report' => path)
+        TypedBench.write(@root, "lockhold-#{Time.now.utc.strftime('%Y%m%dT%H%M%S')}-#{Random.bytes(4).unpack1('H*')}", report)
       end
     end
   end
