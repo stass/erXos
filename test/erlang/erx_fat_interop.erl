@@ -28,6 +28,8 @@
 -export([main/1]).
 
 -define(SECTOR, 512).
+%% The process dictionary key under which a change notes the nodes it named (held/1).
+-define(HELD, erx_fat_interop_held).
 
 main(["dump", Image, Manifest]) ->
     run(fun() -> dump(medium(Image), Manifest) end);
@@ -134,23 +136,41 @@ apply_ops(Medium, OpsFile, Out, ResultsFile) ->
     {Results, After} = with_volume_medium(Medium, Volume,
                                           fun(Pid) ->
                                                   #{mount := rw} = erx_media_volume:outcome(Pid),
-                                                  Results = [change(Pid, Op) || Op <- Ops],
+                                                  Results = [changed(Pid, Op) || Op <- Ops],
                                                   ok = erx_media_volume:fsync(Pid),
                                                   Results
                                           end),
     ok = file:write_file(Out, After),
     ok = file:write_file(ResultsFile, [[term(Result), ".\n"] || Result <- Results]).
 
+%% One change, then every node it named forgotten, as a grant of the files service
+%% forgets a node once none of its fids names it (erx_fs, `forget/2`): the volume
+%% counts each node a holder keeps against its table (erx_media_volume:table_max/0),
+%% so a scenario that names more nodes than the table holds must let each change's go.
+%% forget/2 is a cast, so each reaches the volume before the next change's calls.
+changed(Pid, Op) ->
+    put(?HELD, []),
+    Result = change(Pid, Op),
+    [erx_media_volume:forget(Pid, Node) || Node <- lists:usort(erase(?HELD))],
+    Result.
+
+%% A named answer of the volume, its node noted for changed/2 to forget.
+held({ok, _Kind, Node} = Named) ->
+    put(?HELD, [Node | get(?HELD)]),
+    Named;
+held(Answer) ->
+    Answer.
+
 %% One change, answering `ok` or, for `fill`, {filled, Size}; anything else the
 %% volume answers fails the run, except under `refused`, which answers the error, or
 %% {not_refused, Answer} for a change the volume made.
 change(Pid, {mkdir, Path}) ->
     {Dir, Name} = parent(Pid, Path),
-    {ok, dir, _} = erx_media_volume:mkdir(Pid, Dir, Name),
+    {ok, dir, _} = held(erx_media_volume:mkdir(Pid, Dir, Name)),
     ok;
 change(Pid, {create, Path, Payload}) ->
     {Dir, Name} = parent(Pid, Path),
-    {ok, file, File} = erx_media_volume:create(Pid, Dir, Name),
+    {ok, file, File} = held(erx_media_volume:create(Pid, Dir, Name)),
     written(Pid, File, 0, payload(Payload));
 change(Pid, {write, Path, Offset, Payload}) ->
     written(Pid, file(Pid, Path), Offset, payload(Payload));
@@ -173,7 +193,7 @@ change(Pid, {rename, From, To}) ->
     ok = erx_media_volume:rename(Pid, FromDir, FromName, ToDir, ToName);
 change(Pid, {fill, Path, Payload}) ->
     {Dir, Name} = parent(Pid, Path),
-    {ok, file, File} = erx_media_volume:create(Pid, Dir, Name),
+    {ok, file, File} = held(erx_media_volume:create(Pid, Dir, Name)),
     {filled, filled(Pid, File, 0, payload(Payload))};
 change(Pid, {refused, Op}) ->
     try change(Pid, Op) of
@@ -212,9 +232,9 @@ node_at(Pid, Path) -> walked(Pid, binary:split(Path, <<"/">>, [global])).
 
 file(Pid, Path) ->
     {Dir, Name} = parent(Pid, Path),
-    {ok, file, File} = erx_media_volume:walk(Pid, Dir, Name),
+    {ok, file, File} = held(erx_media_volume:walk(Pid, Dir, Name)),
     File.
 
 walked(Pid, Names) ->
-    {ok, dir, Root} = erx_media_volume:root(Pid),
-    lists:foldl(fun(Name, Dir) -> {ok, _, Next} = erx_media_volume:walk(Pid, Dir, Name), Next end, Root, Names).
+    {ok, dir, Root} = held(erx_media_volume:root(Pid)),
+    lists:foldl(fun(Name, Dir) -> {ok, _, Next} = held(erx_media_volume:walk(Pid, Dir, Name)), Next end, Root, Names).
