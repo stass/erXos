@@ -134,8 +134,7 @@ typedef struct erx_boot_row {
 bool	erx_boot_held_row(const erx_manifest_view_t *view, const char *compatible, erx_boot_row_t *row);
 
 /*
- * The pins rows the root writes once at boot (docs/design-pinctrl.md, "What the code does
- * today"): each row whose device column is device, the row of the pin controller the
+ * The pins rows the root writes once at boot (docs/design-pinctrl.md, "Before and after"): each row whose device column is device, the row of the pin controller the
  * system domain holds (erx_boot_held_row), of a pin first or above, that sets a device's
  * pin to a signal in its default state. A row of another controller is its holder's to
  * apply, a pin below first is config.txt's, and a device's other states and plain GPIO
