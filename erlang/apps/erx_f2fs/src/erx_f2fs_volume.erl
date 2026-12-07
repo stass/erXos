@@ -264,7 +264,7 @@ mounted(State, false) ->
 mounted(#{volume := Volume} = State, true) ->
     case stepped(fun(Given) -> erx_f2fs_core:state(Volume, Given) end, State) of
         {ok, Core} ->
-            case reaped(State#{core => Core}) of
+            case reaped(State#{core => Core, verdict => erx_f2fs_clean:no_verdict()}) of
                 {ok, #{stuck := Stuck, core := Reaped} = Freed} when map_size(Stuck) =:= 0 ->
                     case erx_f2fs_core:unheld_orphans(Reaped) of
                         [] ->
@@ -603,14 +603,16 @@ after_release(State) ->
     end.
 
 %% State, with one cleaning step asked for, to run after the requests
-%% already waiting, when the cleaner is due.
-cleaning(#{core := Core} = State) ->
-    case erx_f2fs_clean:due(Core) of
+%% already waiting, when the cleaner is due, and the verdict kept for the
+%% next request (erx_f2fs_clean:due/2).
+cleaning(#{core := Core, verdict := Verdict} = State) ->
+    {Due, Kept} = erx_f2fs_clean:due(Core, Verdict),
+    case Due of
         true -> self() ! clean;
         false -> ok
     end,
-    State;
-cleaning(State) ->
+    State#{verdict := Kept};
+cleaning(State) when not is_map_key(core, State) ->
     State.
 
 %% State with its next checkpoint tick due one period from now, the one
@@ -710,7 +712,7 @@ frozen(#{core := _} = State) ->
         {ok, #{core := Core, tick := Tick, monitors := Monitors} = Committed} ->
             _ = erlang:cancel_timer(Tick),
             _ = [demonitor(Monitor, [flush]) || Monitor <- maps:values(Monitors)],
-            {ok, (maps:without([core, tick], Committed))#{volume := erx_f2fs_core:frozen_view(Core),
+            {ok, (maps:without([core, verdict, tick], Committed))#{volume := erx_f2fs_core:frozen_view(Core),
                                                          monitors := #{}}};
         {error, _} = Failed ->
             Failed

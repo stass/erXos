@@ -44,6 +44,38 @@ filling_churning_and_deleting_with_wide_sections_test_() ->
                      end}}
      || S <- [2, 4, 8]].
 
+%% A walk, an open, a read and a getattr change nothing whether the cleaner
+%% is due depends on, only holds, so the volume answers it from the
+%% verdict it kept and counts no free section; and once the cleaner is
+%% due, such a request, here a getattr, still asks for a cleaning step.
+%% The file's make holds are released first, so the walk and the open
+%% place new ones.
+a_request_that_changes_only_holds_counts_no_free_section_test() ->
+    {Volume, _Device} = erx_f2fs_volume_tests:start_on(erx_f2fs_volume_tests:fresh(), read_write),
+    Root = erx_f2fs_volume_tests:root_of(Volume),
+    {Name, Made} = made(Volume, Root, <<"a">>),
+    {ok, _, _} = erx_f2fs:write(Made, 0, block(Name, 0, 1), Volume),
+    {ok, Held, _} = erx_f2fs:walk(Root, Name, Volume),
+    ok = erx_f2fs:clunk(Made, Volume),
+    ok = erx_f2fs:forget(Held, Volume),
+    {Node, Counted} = counted({erx_f2fs_core, free_sections, 1},
+                              fun() ->
+                                      {ok, Walked, _} = erx_f2fs:walk(Root, Name, Volume),
+                                      {ok, Handle} = erx_f2fs:open(Walked, 0, Volume),
+                                      {ok, _} = erx_f2fs:read(Handle, 0, ?BLOCK, Volume),
+                                      {ok, _} = erx_f2fs:getattr(Walked, Volume),
+                                      Walked
+                              end),
+    ?assertEqual(0, Counted),
+    sys:replace_state(Volume, fun(#{core := Core} = S) -> S#{core := until_due(Core)} end),
+    {_, Steps} = counted({erx_f2fs_clean, step, 2},
+                         fun() ->
+                                 {ok, _} = erx_f2fs:getattr(Node, Volume),
+                                 sys:get_state(Volume)
+                         end),
+    ?assert(Steps > 0),
+    erx_f2fs_volume_tests:stop(Volume).
+
 %% A cleaning step that fails a check, here over a section whose SSA block
 %% names for each valid block the slot after its own, passes the section
 %% over: the volume adopts the state the step answers, so the next steps
@@ -234,3 +266,15 @@ until_due(Core) ->
 
 %% The core state of a running volume.
 core(Volume) -> maps:get(core, sys:get_state(Volume)).
+
+%% What Run answers and the calls of exported function MFA it made, in any
+%% process.
+counted(MFA, Run) ->
+    1 = erlang:trace_pattern(MFA, true, [call_count]),
+    try
+        Answer = Run(),
+        {call_count, Count} = erlang:trace_info(MFA, call_count),
+        {Answer, Count}
+    after
+        erlang:trace_pattern(MFA, false, [call_count])
+    end.

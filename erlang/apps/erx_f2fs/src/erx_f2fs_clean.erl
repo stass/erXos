@@ -37,11 +37,12 @@ and a passed section is a candidate again once it is free.
 
 step/2 answers which of these the volume does next; whether the step's
 state has room is the room rule's question (erx_f2fs_core:room/2, with
-cleaning), and when cleaning runs is due/1's.
+cleaning), and when cleaning runs is due/1's, which due/2 keeps between
+requests.
 """.
 
--export([due/1, step/2]).
--export_type([answer/0]).
+-export([due/1, due/2, no_verdict/0, step/2]).
+-export_type([answer/0, verdict/0]).
 
 -include("generated/erx_abi.hrl").
 
@@ -64,6 +65,33 @@ an invalid block; or nothing, as no free section takes the move's blocks.
 -spec due(erx_f2fs_core:state()) -> boolean().
 due(State) ->
     length(erx_f2fs_core:free_sections(State)) < erx_f2fs_plan:need(State) + ?BACKGROUND_SECTIONS.
+
+-doc """
+A verdict of due/1 as the volume keeps it between requests: none yet, or
+the verdict over a state's space (erx_f2fs_core:space/1).
+""".
+-opaque verdict() :: none | {erx_f2fs_core:state(), boolean()}.
+
+-doc "The verdict kept before due/2 is first asked.".
+-spec no_verdict() -> verdict().
+no_verdict() -> none.
+
+-doc """
+due/1 over State, and the verdict to keep: Verdict's own when it was
+taken over State's space, so a state that differs from it only in its
+holds reads no free section and plans no checkpoint; else due/1's over
+State's space, taken afresh, which is due/1's over State.
+""".
+-spec due(erx_f2fs_core:state(), verdict()) -> {boolean(), verdict()}.
+due(State, Verdict) ->
+    Space = erx_f2fs_core:space(State),
+    case Verdict of
+        {Space, Kept} ->
+            {Kept, Verdict};
+        _ ->
+            Due = due(Space),
+            {Due, {Space, Due}}
+    end.
 
 -doc """
 The next cleaning step over State from Blocks, the metadata cache:

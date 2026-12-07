@@ -76,7 +76,7 @@ frozen volume reads frozen_view/1, the same volume with nothing to change.
 
 -export([kinds/1, forms/3, written_kind/3, nat/2, inode/3, file_ref/1, ref_nid/1, largest_ref/0, presented/3, slot/4, read/5, symlink/3, lookup/4, readdir/4]).
 -export([state/2, allocate/3, set_slot/5, set_node/5, put_node/3, put_dentries/3, logs/1,
-         free_sections/1, charge/1, charge_bound/0, room/2, cut_free/3, changed/1, dirty/1, epoch/1, committed/3, view/1, write/6, encode_node/2,
+         free_sections/1, space/1, charge/1, charge_bound/0, room/2, cut_free/3, changed/1, dirty/1, epoch/1, committed/3, view/1, write/6, encode_node/2,
          change/4, scan/3, pooled/3, free_nids/1, spent/1, max_size/1, hold/4, release/4, release_grant/2, walked/2, unheld_orphans/1]).
 -export([closed/1, segment/3, held_node/3, value_slot/2, victim/1, put_victim/2, passed/1, pass_over/2]).
 -export([frozen_view/1]).
@@ -996,6 +996,16 @@ logs(#state{logs = Logs}) -> [maps:get(Type, Logs) || Type <- lists:seq(0, ?ERX_
 -doc "The free sections, in order.".
 -spec free_sections(state()) -> [non_neg_integer()].
 free_sections(#state{free = Free}) -> Free.
+
+-doc """
+State as the room rule and the cleaner read it (docs/design-f2fs.md,
+"Space and the cleaner"): State without its holds, which no space
+decision reads, so two states that differ only in the holds walks, makes
+and opens place have one space, and a verdict over the one is the
+verdict over the other.
+""".
+-spec space(state()) -> state().
+space(State) -> State#state{holds = #{}}.
 
 %%% What the cleaner reads (docs/design-f2fs.md, "The cleaner")
 

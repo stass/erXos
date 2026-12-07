@@ -1914,7 +1914,13 @@ want of room (F2-R8).
 The cleaner is steps of the volume process. When free sections fall
 below `need + 6`, the volume runs cleaning steps between requests: after
 each request it asks itself for one step, which runs behind the requests
-already waiting. When the rule refuses a request's step, the step waits
+already waiting. Whether it is below is kept with the state it was
+asked of less its holds, which no space decision reads, and asked again
+only when that state has changed: by the request itself, or since the
+request before by a cleaning step, a tick's checkpoint or an orphan
+freed at a release. So a request that changes only holds, a read, a
+walk or a `getattr`, plans no checkpoint to answer it; the kept verdict
+holds one earlier state of the volume, until the next request. When the rule refuses a request's step, the step waits
 for rounds of foreground cleaning, each a cleaning step while free
 sections are below `need + 6` and a checkpoint of what the epoch holds
 when no step can be taken, and answers `enospc` when a round can make no
@@ -3384,6 +3390,16 @@ the cache for a block's first read, and none for a block the cache holds:
 | a checkpoint of N dirty nodes | N calls of `epoch/1`, each sorting N nodes and expanding every summary | one | one |
 | a node in use while a read of many data blocks or a one-time walk passes | read again after 1,024 other blocks, with one first-in first-out order for every kind | not read while it stays in the protected segment | none |
 | a short append into a file's last block | its old bytes found among the last 1,024 blocks read or written | one read of the block from the medium a write | none, with a per-file buffer the card measurement decides |
+
+Whether the cleaner is due is kept between requests ("The cleaner"), so
+K reads, walks or `getattr`s of a read-write volume plan no checkpoint
+for it, where asking afresh plans one each. Its counting test,
+`a_request_that_changes_only_holds_counts_no_free_section_test` in
+`test/erlang/erx_f2fs_clean_volume_tests.erl`, counts no call of
+`free_sections/1` over a read, a walk and a `getattr` after a write,
+and checks that once the cleaner is due a `getattr` still asks for a
+cleaning step. It is seeded with a kept verdict reused after its state
+has changed, and with holds left in the state it is kept over.
 
 Each row has a counting test on the host, over a fake window that counts
 requests, with call counts (`erlang:trace_pattern/3` with `call_count`)
