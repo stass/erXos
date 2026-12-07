@@ -9,6 +9,10 @@ JOBS ?= 4
 PLATFORM ?= qemu-virt
 FLAVOUR ?= emu
 DOCKER_CONTEXT ?=
+# Stock OTP's erl and erlc, built by `make oracle-bootstrap`: what the host tests that read
+# ERX_ERL and ERX_ERLC run on.
+ORACLE_BIN = $(CURDIR)/build/oracle/jit/install/bin
+ORACLE_ENV = ERX_ERL=$(ORACLE_BIN)/erl ERX_ERLC=$(ORACLE_BIN)/erlc
 
 .DEFAULT_GOAL := all
 
@@ -121,8 +125,8 @@ check-runtime-seam:
 # which a Linux check host leaves out; then builds the hosted runtime and drives a terminal
 # to `1>`. The dialogue has a budget of 60 s; the build takes minutes. `make check` builds
 # no runtime and runs neither.
-check-runtime-hosted: export ERX_ERL = $(CURDIR)/build/oracle/jit/install/bin/erl
-check-runtime-hosted: export ERX_ERLC = $(CURDIR)/build/oracle/jit/install/bin/erlc
+check-runtime-hosted: export ERX_ERL = $(ORACLE_BIN)/erl
+check-runtime-hosted: export ERX_ERLC = $(ORACLE_BIN)/erlc
 check-runtime-hosted:
 	$(RUBY) tools/erx check-hosted-tests
 	$(RUBY) tools/erx build runtime --jobs $(JOBS)
@@ -175,7 +179,7 @@ check-litmus:
 check-rc-oracle:
 	$(RUBY) tools/erx build rc-oracle
 	$(RUBY) test/integration/rc_oracle_test.rb
-	ERX_ERL=$(CURDIR)/build/oracle/jit/install/bin/erl ERX_ERLC=$(CURDIR)/build/oracle/jit/install/bin/erlc \
+	$(ORACLE_ENV) \
 		$(RUBY) test/integration/erx_shell_corpus_test.rb
 
 check-arch-terms:
@@ -203,9 +207,9 @@ check-oracle:
 # The reporter's own tests run first, on stock OTP (make oracle-bootstrap),
 # then its log tree's, on both.
 check-oracle-hosted:
-	ERX_ERL=$(CURDIR)/build/oracle/jit/install/bin/erl ERX_ERLC=$(CURDIR)/build/oracle/jit/install/bin/erlc \
+	$(ORACLE_ENV) \
 		$(RUBY) test/integration/oracle_reporter_test.rb
-	ERX_ERL=$(CURDIR)/build/oracle/jit/install/bin/erl ERX_ERLC=$(CURDIR)/build/oracle/jit/install/bin/erlc \
+	$(ORACLE_ENV) \
 		$(RUBY) test/integration/oracle_ct_oracle_test.rb
 	$(RUBY) test/integration/oracle_log_tree_test.rb
 	$(RUBY) tools/erx oracle hosted
