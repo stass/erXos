@@ -972,6 +972,13 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `erx_bwfm_bcdc` refuse, as `flags`, a header that sets a bit neither driver names (the SDPCM channel byte's bits
   6:4, the BCDC control flags' 11:2, the data header's flags 1:0, priority 7:3 and second flags 7:4). W1's board
   run confirms the firmware sets none; a bit it does set gets a named range in `abi/formats/bwfm.txt`.
+* [Medium] WiFi, the first protected join after a boot (`erx_wifi_join`, `connect_confirm`): on the Pi 4 it ends
+  `sent_rsn_differs` after a firmware `auth` failure, and the paced retry joins about 20 to 40 s later
+  (`~/erxos-history/board/2026-12-07-wifi-wpa2/`). The station's element is the same for every join of a boot, so
+  the firmware's `assoc_req_ies` answer differs; the join now names the differing field in `last_end` and logs both
+  elements in hex. A board rerun reads them; candidates are a firmware-built element after the failed
+  authentication (other RSN capabilities or AKMs) or a reassociation request, whose fixed fields are 10 bytes, not
+  `bwfm_assoc_req_fixed`'s 4 (unverified).
 * [Low] pin control, the host link's overlay (`hw/dts/raspi4b-uart3.dtso`): remove `pinctrl-names` and `pinctrl-0`,
   which nothing reads and which state rows 4 and 5 of the header map a second time.
 * [Low] pin control, `erx_pins_bcm2711` (`erlang/apps/erx_pins/src/erx_pins_bcm2711.erl`): a pin's field is read

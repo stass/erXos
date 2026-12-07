@@ -54,9 +54,13 @@ when its link comes back up (reboot/2); the client keeps no lease across a resta
   address into INIT until a new lease replaces it; erXos drops it, since an address no
   server confirmed on this link may belong to another network: the interface holds an
   address only while the client holds its lease. A link back on the same network whose
-  server stays silent for those 10 seconds loses the address until a server answers.
+  server stays silent for those 10 seconds loses the address until a server answers, and
+  a link on another network whose server stays silent, as RFC 2131 4.3.2 has a server
+  with no record of the client do, gets its new address 10 seconds later. A rebooting
+  REQUEST waits no longer than to the timeout or the lease's end. A confirmed lease is
+  configured again even when unchanged, so the interface announces its address.
 
-Retransmissions in `selecting` and `requesting` follow `dhclient`'s timing rather than
+Retransmissions in `selecting`, `requesting` and `rebooting` follow `dhclient`'s timing rather than
 section 4.1's 4 seconds doubling to 64: whole seconds, from an interval of 3 seconds
 (`initial_interval`) that each send grows by a uniform 0 to twice itself less a second,
 on average doubling it, and that is drawn again from 7 to 21 seconds once it passes 15
@@ -69,7 +73,7 @@ waits indefinitely, a deliberate departure from `dhclient`, which gives up after
 60-second `timeout` (clparse.c:78, dhclient.c:1342-1347) and starts again only after
 its 300-second `retry_interval` (clparse.c:81, `state_panic`, dhclient.c:1521): a kiosk
 whose router comes up late must get its address within one wait, at most 21 seconds,
-of the router answering. The fresh start at each link up covers a cable plugged in
+of the router answering. The new exchange after each link up covers a cable plugged in
 later, not a router that answers later over a link already up.
 After a NAK the DISCOVER waits an exchange's first wait, where `dhclient` starts again at
 once (`dhcpnak`), so a server that refuses every REQUEST cannot hold the client in a
@@ -248,16 +252,20 @@ expired(#core{phase = requesting} = Core, Now) ->
 expired(#core{phase = bound} = Core, Now) ->
     {Xid, Gen} = draw_xid(Core#core.gen),
     expired(Core#core{phase = renewing, xid = Xid, gen = Gen, began = Now, asked = Now}, Now);
-%% The clauses below are tried in order: the lease's end first, then T2, then a plain
-%% retransmission of renewing or rebinding.
+%% The clauses below are tried in order: the lease's end first; then the reboot's timeout and
+%% its retransmission; then T2, and a plain retransmission of renewing or rebinding.
 expired(#core{phase = Phase, times = #times{expiry = Expiry}} = Core, Now)
   when Phase =:= renewing orelse Phase =:= rebinding orelse Phase =:= rebooting, Now >= Expiry ->
     drop_and_discover(Core, Now);
 expired(#core{phase = rebooting, began = Began} = Core, Now) when Now - Began > ?REBOOT_TIMEOUT_MS ->
     drop_and_discover(Core, Now);
-expired(#core{phase = rebooting, lease = #{addr := Addr}} = Core, Now) ->
+expired(#core{phase = rebooting, lease = #{addr := Addr}, times = #times{expiry = Expiry}} = Core, Now) ->
     Msg = client_message(Core, Now, #{message_type => request, requested_ip => Addr}),
-    retransmit({send, broadcast, ?ANY, Msg}, first_request(Core, Now), Now);
+    {#core{began = Began, deadline = Next} = Sent, Actions} =
+        retransmit({send, broadcast, ?ANY, Msg}, first_request(Core, Now), Now),
+    %% dhclient's rhythm, but no wait past the reboot's timeout or the lease's end, so an
+    %% address no server confirmed leaves the interface on time.
+    {Sent#core{deadline = lists:min([Next, Began + ?REBOOT_TIMEOUT_MS + 1, Expiry])}, Actions};
 expired(#core{phase = renewing, times = #times{t2 = T2}} = Core, Now) when Now >= T2 ->
     renew(Core#core{phase = rebinding}, Now);
 expired(#core{phase = Phase} = Core, Now) when Phase =:= renewing; Phase =:= rebinding ->
@@ -299,7 +307,8 @@ renew(#core{phase = Phase, lease = #{addr := Addr, server := Server}, times = Ti
 %% Half the time left, but at least a minute or all of it (RFC 2131 section 4.4.5).
 renew_wait(Left) -> max(Left div 2, min(Left, ?RENEW_MIN_MS)).
 
-%% Sends one message of selecting or requesting and waits the next backoff for an answer.
+%% Sends one message of selecting, requesting or rebooting and waits the next backoff for an
+%% answer.
 %% An exchange's first send (no sends yet) takes its first wait; `interval` is read only
 %% after that.
 retransmit(Send, #core{sends = Sends, interval = Last, gen = Gen} = Core, Now) ->
@@ -354,7 +363,7 @@ reply(ack, Ack, #core{phase = Phase, lease = Old} = Core, _Now)
         {ok, Lease, Times} ->
             {Core#core{phase = bound, xid = none, sends = 0, offer = none, lease = Lease,
                        times = Times, deadline = Times#times.t1},
-             configure(Lease, Old)};
+             configure(Lease, confirmed(Phase, Old))};
         _ ->
             {Core, []}
     end;
@@ -390,6 +399,11 @@ answers(#dhcp4{yiaddr = Addr}, #core{phase = Phase, lease = #{addr := Addr}})
     true;
 answers(_, _) ->
     false.
+
+%% A lease confirmed after a reboot is configured again even when unchanged, so the
+%% interface announces its address on the link it came back up on.
+confirmed(rebooting, _Old) -> none;
+confirmed(_Phase, Old) -> Old.
 
 %% A renewal that changes nothing the interface holds configures nothing again; the
 %% server identifier is the client's own, not the interface's.

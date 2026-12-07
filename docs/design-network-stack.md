@@ -2629,7 +2629,10 @@ So a link that comes up on another network, a WiFi station that joined
 another one among them, holds the old address only while it is asked
 for, and the interface never holds an address the client holds no
 lease for; a link back on the same network whose server stays silent
-for those 10 seconds loses its address until a server answers. The
+for those 10 seconds loses its address until a server answers, and one
+on another network whose server stays silent, as RFC 2131 4.3.2 has a
+server with no record of the client do, gets its new address 10 seconds
+later. The
 interface does nothing else on a link change: FreeBSD's
 IPv6 does nothing on a link event outside its `EXPERIMENTAL` option
 (`nd6_ifnet_link_event`, `nd6_rtr.c:339-351`), and `ether_output` tests

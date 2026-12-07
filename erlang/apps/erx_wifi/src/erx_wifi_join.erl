@@ -180,10 +180,11 @@ connect_confirm(sae, {connect_confirm, _, {ok, _}}, #{sae := Sae} = Join, Ctx) w
 connect_confirm(_State, {connect_confirm, _, {ok, #{rsn := Rsn, rsnxe := Rsnxe} = Sent}}, #{own := #{rsn := Rsn}} = Join,
                 #{now := Now}) when Rsnxe =:= none; is_binary(Rsnxe) ->
     {[], Join#{state := keys, sent := Sent, deadline := Now + ?FIRST_MESSAGE_MS}};
-connect_confirm(_State, {connect_confirm, _, {ok, #{rsn := Sent}}}, #{own := #{rsn := Own}} = Join, Ctx) ->
-    Field = differing_field(Own, Sent),
+connect_confirm(_State, {connect_confirm, _, {ok, Sent}}, #{own := #{rsn := Own}} = Join, Ctx) ->
+    SentRsn = case Sent of #{rsn := Rsn} -> Rsn; not_requested -> none end,
+    Field = differing_field(Own, SentRsn),
     {Actions, Idle} = finish(Join, {sent_rsn_differs, Field}, Ctx),
-    {[{log, {sent_rsn_differs, Field, Own, Sent}} | Actions], Idle}.
+    {[{log, {sent_rsn_differs, Field, Own, SentRsn}} | Actions], Idle}.
 
 %% The first of the RSN element's values that differs between the station's element and
 %% the one the association request carried: `absent` when it carried none,
@@ -194,6 +195,8 @@ differing_field(_Own, none) ->
 differing_field(Own, Sent) ->
     {ok, #{rsn := Ours}} = erx_wifi_elements:read(Own),
     case erx_wifi_elements:read(Sent) of
+        {ok, #{rsn := none}} ->
+            absent;
         {ok, #{rsn := Theirs}} ->
             case [Key || Key <- [akms, pairwise, group, mfpc, mfpr], maps:get(Key, Ours) =/= maps:get(Key, Theirs)] of
                 [First | _] -> First;

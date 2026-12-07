@@ -672,6 +672,8 @@ sent_rsn_names_the_field_test() ->
     ?assertEqual(mfpr, Field(erx_wifi_elements:station_rsn(psk, required))),
     ?assertEqual(akms, Field(erx_wifi_elements:station_rsn(psk_sha256, capable))),
     ?assertEqual(absent, Field(none)),
+    {_, NotRequested} = erx_wifi_join:step(Joining, {connect_confirm, Ref, {ok, not_requested}}, Ctx),
+    ?assertEqual([{ended, bss, {sent_rsn_differs, absent}}], [E || {ended, _, _} = E <- NotRequested]),
     ?assertEqual(undecodable, Field(<<48, 2, 9, 0>>)),
     <<48, Length, Body/binary>> = Own,
     ?assertEqual(other, Field(<<48, (Length + 2), Body/binary, 0, 0>>)).

@@ -122,9 +122,10 @@ reboot_test() ->
     ?assertEqual(none, erx_dhcp4_core:xid(Refused)),
     {_, [{send, broadcast, ?ANY, #dhcp4{options = #{message_type := discover}}}]} =
         erx_dhcp4_core:step(timeout, Refused, erx_dhcp4_core:next_deadline(Refused)),
-    %% The same network's server, any of them, confirms it: bound again, nothing configured.
+    %% The same network's server, any of them, confirms it: bound again, and configured
+    %% again, unchanged, so the interface announces the address on the new link.
     Ack = reply(ack, X, ack_options()),
-    {Again, []} = erx_dhcp4_core:step({reply, Ack#dhcp4{options = (Ack#dhcp4.options)#{server_id => <<10, 0, 2, 3>>}}},
+    {Again, [{configure, #{addr := ?ADDR}}]} = erx_dhcp4_core:step({reply, Ack#dhcp4{options = (Ack#dhcp4.options)#{server_id => <<10, 0, 2, 3>>}}},
                                       Rebooting, T + 5),
     ?assertEqual(T + 1800 * 1000, erx_dhcp4_core:next_deadline(Again)),
     %% An ACK for another address is not the answer.
@@ -139,6 +140,7 @@ reboot_unanswered_test() ->
     {First, [{send, _, _, #dhcp4{options = #{message_type := request}}}]} =
         erx_dhcp4_core:step(timeout, erx_dhcp4_core:reboot(Bound, T), T),
     Last = lists:last(sends_until(First, T + 10 * 1000)),
+    ?assert(erx_dhcp4_core:next_deadline(Last) =< T + 10 * 1000 + 1),
     {Discover, [unconfigure, {send, broadcast, ?ANY, #dhcp4{options = #{message_type := discover}}}]} =
         erx_dhcp4_core:step(timeout, Last, erx_dhcp4_core:next_deadline(Last)),
     ?assertNotEqual(none, erx_dhcp4_core:xid(Discover)).
@@ -155,10 +157,12 @@ sends_until(Core, Until) ->
     end.
 
 %% A lease that ended while the link was down is not asked for again, and a client with
-%% no lease starts from a DISCOVER.
+%% no lease starts from a DISCOVER. A rebooting REQUEST waits no longer than the lease.
 reboot_without_lease_test() ->
     {Bound, _} = bound_core(),
     End = 100 + 3600 * 1000,
+    {Late, [{send, _, _, _}]} = erx_dhcp4_core:step(timeout, erx_dhcp4_core:reboot(Bound, End - 1000), End - 1000),
+    ?assertEqual(End, erx_dhcp4_core:next_deadline(Late)),
     {_, [unconfigure, {send, broadcast, ?ANY, #dhcp4{options = #{message_type := discover}}}]} =
         erx_dhcp4_core:step(timeout, erx_dhcp4_core:reboot(Bound, End), End),
     {_, [{send, broadcast, ?ANY, #dhcp4{options = #{message_type := discover}}}]} =
