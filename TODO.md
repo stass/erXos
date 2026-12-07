@@ -84,6 +84,11 @@ goes to the document of the subsystem its component pointer names.
   (`hold/4`, `release/4`, `release_grant/2`, `walked/2` and `unheld_orphans/1` taking them as an
   argument), would make it hold by construction, delete `space/1`, and let the verdict be kept
   over the core itself.
+* [Medium] `make check-fat-interop` (test/erlang/erx_fat_interop.erl, `change/2`): the
+  quick cases fsimg-fat32-512, mformat-fat16-2k-mbr and macos-newfs-fat32-512 fail when
+  erXos applies the scenario's changes: erx_media_volume:create/3 answers `{error, enfile}`,
+  so the test holds nodes past the volume's table (`table_max/0`) or the table leaks them.
+  Fix: find which, release what the test walks, and run the target at the milestone gate.
 * [Medium] prim_file's rename of a top (otp/erts/preloaded/src/prim_file.erl, `erx_rename`):
   a rename whose source or destination is the top of a mount or a bind answers `ebusy`,
   the source's before its destination is resolved. docs/design-files.md, "Errors.",

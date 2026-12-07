@@ -98,7 +98,7 @@ entry(Fat, Node, Names) ->
         dir ->
             [line(Common) | tree(Fat, Node, Names)];
         file ->
-            {ok, Bytes} = erx_fat:read(Node, 0, Size + 1, Fat),
+            {ok, Bytes, _Read} = erx_fat:read(Node, 0, Size + 1, Fat),
             Size = byte_size(Bytes),
             line(Common ++ [integer_to_binary(Size), binary:encode_hex(erlang:md5(Bytes), lowercase)])
     end.

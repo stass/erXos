@@ -17,7 +17,7 @@ DOCKER_CONTEXT ?=
 .PHONY: generate web pack
 .PHONY: check-reproducible check-fuzz check-sanitizers check-asan check-ubsan check-tsan
 .PHONY: check-runtime-seam check-runtime-hosted check-openssl
-.PHONY: check-stack-proof check-conformance check-debug-log check-qemu check-qemu-mutant check-native-seeds check-license-seed check-boot-image
+.PHONY: check-stack-proof check-conformance check-debug-log check-qemu check-qemu-mutant check-native-seeds check-license-seed check-fat-interop check-boot-image
 
 all: build
 
@@ -88,7 +88,8 @@ check-openssl:
 
 # Each seeded failure of the threads, watchdog, task and interrupt suites and of the
 # benchmarks' guests, erXos's and Linux's, seen to fail. Needs a built kernel, and for
-# Linux's guests `tools/erx fetch --linux` and the oracle's install export.
+# Linux's guests `tools/erx fetch --linux` and the oracle's install export. It runs at
+# the milestone gate.
 check-native-seeds:
 	$(RUBY) test/integration/native_seeds_test.rb
 	$(RUBY) test/integration/linux_guest_seed_test.rb
@@ -96,12 +97,19 @@ check-native-seeds:
 # The license allowlist check over QEMU's published medium, which passes with Fiasco's
 # notices in its NOTICES, and its seed, a file recorded under GPL-2.0 added to a QEMU test
 # medium, which the pack refuses (docs/design.md, "Licenses and notices"). It packs whole
-# media, the published one with the Doom example on it, so no gate runs it: `make check`
-# excuses its test file. It needs that example fetched and the tools its test file's
+# media, the published one with the Doom example on it, so it runs at the milestone gate
+# and `make check` excuses its test file. It needs that example fetched and the tools its test file's
 # header names. It rebuilds build/fiasco and replaces build/production-image/qemu-virt,
 # so run no QEMU gate beside it.
 check-license-seed:
 	$(RUBY) test/integration/license_seed_test.rb
+
+# The FAT server against every other FAT implementation at hand, every case
+# (test/host/erx_fat_interop_test.rb, which names the tools it needs). It runs macOS's
+# FAT tools for minutes, so it runs at the milestone gate, on macOS, and `make check`
+# skips it (Runtime::FAT_INTEROP_RULE).
+check-fat-interop:
+	ERX_FAT_INTEROP=all $(RUBY) -Itools/lib test/host/erx_fat_interop_test.rb
 
 # ERTS's imports against sys/erxos/imports.txt, on the built hosted runtime. It
 # fails when the runtime is not built or is older than the tree.

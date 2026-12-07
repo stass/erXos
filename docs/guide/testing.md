@@ -15,7 +15,9 @@ rules for what counts as evidence are in
 * **The milestone gate** is for declaring a milestone reached or merging a
   large branch, and runs in the background on a spare host: `check-oracle`,
   the sanitizers, the fuzz budgets, `check-reproducible`, `check-cbmc`,
-  `check-tla`, `check-litmus` and the full QEMU suite. A failure there is
+  `check-tla`, `check-litmus`, the seeded failures (`check-native-seeds`,
+  `check-license-seed`), the FAT interoperability test (`check-fat-interop`)
+  and the full QEMU suite. A failure there is
   fixed forward with a regression test; it holds back nothing that already
   landed unless it also breaks the landing gate.
 

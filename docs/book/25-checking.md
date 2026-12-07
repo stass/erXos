@@ -280,8 +280,8 @@ must fail the cell its fault breaks. The bench suite's landing
 matrix boots only the unseeded images. `make check-license-seed`
 packs QEMU's published medium, whose whole closure must
 pass the license allowlist check, and then a QEMU test medium with
-one program recorded under GPL-2.0 added, which the pack must refuse. All of
-these seeds are **Built**.
+one program recorded under GPL-2.0 added, which the pack must refuse. Both
+run at the milestone gate. All of these seeds are **Built**.
 
 One more seed guards the gates themselves. Gates find what they run
 from files in the tree (section 25.8), so deleting a fuzz target or a
