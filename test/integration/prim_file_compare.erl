@@ -433,6 +433,7 @@ remote("release") ->
     Show("symlink made", prim_file:read_link(<<"/t/victim">>)),
     Show("delete victim", prim_file:delete(<<"/t/missing/victim">>)),
     Show("victim kept", prim_file:read_link(<<"/t/victim">>)),
+    deep_victim(Show, "deep victim"),
     Show("delete link", prim_file:delete(<<"/t/victim">>)),
     Show("link deleted", prim_file:read_link_info(<<"/t/victim">>)),
     Show("symlink dot", prim_file:make_symlink(<<"t">>, <<"/t/a/.">>)),
@@ -612,6 +613,39 @@ same_device(One, Other) ->
 sorted({ok, Names}) -> {ok, lists:sort(Names)};
 sorted(Other) -> Other.
 
+%% A hostile server's answer to a request whose node is named by names
+%% (design-files.md, Operands by names), as a grant answers one: Walk's reply for each
+%% named operand's names, then Reply's for the request. The client names every path of
+%% at most 16 names so, and walks nothing first; any other request gets Reply's answer.
+%% The inverse of erx_file_remote:by_names/2, which reads such an answer.
+answer_by_names(Walk, Reply) ->
+    fun(Request) ->
+            case [Names || {_, Names} <- erx_9p_grammar:operands(Request)] of
+                [] -> Reply(Request);
+                Named -> {walked, [Walk(Names) || Names <- Named], Reply(Request)}
+            end
+    end.
+
+%% A link `victim` in w/.../w/n below /t, 16 w deep, and a delete of it by the path
+%% w/.../w/missing/n/.../n/victim, 16 n deep, whose directory is 33 names long: the
+%% client walks its first 16 names into a fid of its own, the next 16 from that fid
+%% into another, and names the last n, then victim, from that one. A walk in place
+%% would leave the second walk stopped at `missing` with its fid still on the 16th w,
+%% from which the last n and victim name the link, and the unlinkat would remove it.
+%% Cleans up after itself.
+deep_victim(Show, Case) ->
+    Deep = [filename:join([<<"/t">> | lists:duplicate(N, <<"w">>)]) || N <- lists:seq(1, 16)],
+    Holder = filename:join(lists:last(Deep), <<"n">>),
+    [ok = prim_file:make_dir(Dir) || Dir <- Deep ++ [Holder]],
+    Victim = filename:join(Holder, <<"victim">>),
+    ok = prim_file:make_symlink(<<"f">>, Victim),
+    Missing = filename:join([lists:last(Deep), <<"missing">> | lists:duplicate(16, <<"n">>)]),
+    Show(Case ++ " delete", prim_file:delete(filename:join(Missing, <<"victim">>))),
+    Show(Case ++ " kept", prim_file:read_link(Victim)),
+    _ = prim_file:delete(Victim),
+    [ok = prim_file:del_dir(Dir) || Dir <- lists:reverse(Deep ++ [Holder])],
+    ok.
+
 %% How many times each of Names appears in Path's listing.
 listed(Path, Names) ->
     {ok, Listed} = prim_file:list_dir(Path),
@@ -629,44 +663,35 @@ hostile(Show) ->
                                    end
                            end)
              end,
-    Cases = [{"junk", fun(_) -> junk end},
-             {"bad qid", fun({attach, _, _, _, _, _}) -> {ok, {0, 0, -1}}; (_) -> ok end},
-             {"improper qids", fun({attach, _, _, _, _, _}) -> {ok, {16#80, 0, 1}};
-                                  ({walk, _, _, _}) -> {ok, [{16#80, 0, 2} | x]};
-                                  (_) -> ok end},
-             {"long walk", fun({attach, _, _, _, _, _}) -> {ok, {16#80, 0, 1}};
-                              ({walk, _, _, _}) -> {ok, lists:duplicate(20, {16#80, 0, 2})};
-                              (_) -> ok end},
-             {"attr", fun({attach, _, _, _, _, _}) -> {ok, {16#80, 0, 1}};
-                         ({walk, _, _, Names}) -> {ok, [{16#80, 0, 2} || _ <- Names]};
-                         ({getattr, _, _}) -> {ok, #{mode => -1}};
-                         (_) -> ok end},
-             {"endless links", fun({attach, _, _, _, _, _}) -> {ok, {16#80, 0, 1}};
-                                  ({walk, _, _, Names}) -> {ok, [{2, 0, 2} || _ <- Names]};
-                                  ({readlink, _}) -> {ok, <<"x">>};
-                                  (_) -> ok end},
-             {"link attr", fun({attach, _, _, _, _, _}) -> {ok, {16#80, 0, 1}};
-                              ({walk, _, _, Names}) -> {ok, [{0, 0, 2} || _ <- Names]};
-                              ({getattr, _, _}) -> {ok, link_attr()};
-                              (_) -> ok end},
-             {"bad link", fun({attach, _, _, _, _, _}) -> {ok, {16#80, 0, 1}};
-                             ({walk, _, _, Names}) -> {ok, [{2, 0, 2} || _ <- Names]};
-                             ({readlink, _}) -> {ok, <<"a", 0, "b">>};
-                             (_) -> ok end}],
+    %% Valid answers for everything but the case's fault: a getattr of a regular file, so
+    %% a client that took the fault would answer {ok, ...}, not eio, as the control does;
+    %% and one of a link, which the link cases follow or refuse.
+    AsFile = fun(_) -> {ok, attr(8#100644, 0)} end,
+    AsLink = fun(_) -> {ok, link_attr()} end,
+    Files = fun(Names) -> {ok, [{0, 0, 2} || _ <- Names]} end,
+    Links = fun(Names) -> {ok, [{2, 0, 2} || _ <- Names]} end,
+    Cases = [{"control", answer_by_names(Files, AsFile)},
+             {"junk", fun(_) -> junk end},
+             {"bad qid", answer_by_names(fun(_) -> {ok, [{0, 0, -1}]} end, AsFile)},
+             {"improper qids", answer_by_names(fun(_) -> {ok, [{0, 0, 2} | x]} end, AsFile)},
+             {"long walk", answer_by_names(fun(_) -> {ok, lists:duplicate(20, {16#80, 0, 2})} end, AsFile)},
+             {"attr", answer_by_names(Files, fun(_) -> {ok, (attr(8#100644, 0))#{mode := -1}} end)},
+             {"endless links", answer_by_names(Links, fun({readlink, _}) -> {ok, <<"x">>};
+                                                        (Request) -> AsLink(Request) end)},
+             {"link attr", answer_by_names(Files, AsLink)},
+             {"bad link", answer_by_names(Links, fun({readlink, _}) -> {ok, <<"a", 0, "b">>};
+                                                   (Request) -> AsLink(Request) end)}],
     [begin
          ok = erx_ns:mount({Server(Reply), <<"h">>, rw}, <<"/h">>, [rw]),
-         Show("hostile " ++ Name, prim_file:read_file_info(<<"/h/x">>)),
+         Show("hostile " ++ Name, info(prim_file:read_file_info(<<"/h/x">>))),
          ok = erx_ns:unmount(<<"/h">>)
      end || {Name, Reply} <- Cases],
-    Escaping = Server(fun({attach, _, _, _, _, _}) -> {ok, {16#80, 0, 1}};
-                         ({walk, _, _, Names}) -> {ok, [{16#80, 0, 2} || _ <- Names]};
+    Escaping = Server(fun({walk, _, _, Names}) -> {ok, [{16#80, 0, 2} || _ <- Names]};
                          ({lopen, _, _}) -> {ok, {16#80, 0, 2}, 0};
                          ({readdir, _, 0, _}) -> {ok, [{{0, 0, 3}, 1, 0, <<"../../x">>}]};
+                         ({readdir, _, _, _}) -> {ok, []};
                          (_) -> ok end),
-    LinkAttr = Server(fun({attach, _, _, _, _, _}) -> {ok, {16#80, 0, 1}};
-                         ({walk, _, _, Names}) -> {ok, [{0, 0, 2} || _ <- Names]};
-                         ({getattr, _, _}) -> {ok, link_attr()};
-                         (_) -> ok end),
+    LinkAttr = Server(answer_by_names(Files, AsLink)),
     ok = erx_ns:mount({LinkAttr, <<"h">>, rw}, <<"/h">>, [rw]),
     Show("hostile link attr info", info(prim_file:read_link_info(<<"/h/x">>))),
     ok = erx_ns:unmount(<<"/h">>),
@@ -885,8 +910,8 @@ grant_gone(Show) ->
     ok = erx_ns:unmount(<<"/d">>).
 
 %% A client with one seeded fault, loaded over the preloaded one, and the case that must
-%% catch it: walks that act on their fid in place, which delete /t/victim for
-%% /t/missing/victim; an append's offset from a getattr's size, which finds the other
+%% catch it: walks that act on their fid in place, which delete the deep victim
+%% (deep_victim/2); an append's offset from a getattr's size, which finds the other
 %% appender's byte; an offset left where it was on an error; an append's unknown At read
 %% as a fid's without append.
 seeded(Seed) ->
@@ -895,9 +920,7 @@ seeded(Seed) ->
     case Seed of
         "walk" ->
             ok = erx_ns:mount(test_handle([]), <<"/t">>, [rw]),
-            ok = prim_file:make_symlink(<<"f">>, <<"/t/victim">>),
-            Show("delete", prim_file:delete(<<"/t/missing/victim">>)),
-            Show("victim", prim_file:read_link(<<"/t/victim">>));
+            deep_victim(Show, "deep victim");
         "append" -> appends(Show);
         "cap" -> past_the_cap(Show);
         "unknown" -> unknown_at(Show)

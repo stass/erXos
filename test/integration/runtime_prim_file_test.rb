@@ -351,7 +351,9 @@ class RuntimePrimFileTest < Minitest::Test
 
   def test_the_provider_holds_its_fixed_answers
     release = table(@fixture.release)
-    assert_equal '{1,0,0,0,0,0,0,0,0}', release.fetch('pin info')
+    # One link; devices, owner, group and times 0; an inode of its own, never 0
+    # (design-runtime.md, Files: read_file_info).
+    assert_match(/\A\{1,0,0,[1-9]\d*,0,0,0,0,0\}\z/, release.fetch('pin info'))
     assert_equal '{directory,365,0,1}', release.fetch('pin top')
     assert_equal 'ok', release.fetch('pin advise')
     assert_equal '{error,enotsup}', release.fetch('pin allocate')
@@ -432,6 +434,7 @@ class RuntimePrimFileTest < Minitest::Test
     'delete file dot' => '{error,enotdir}', 'delete dir dot' => '{error,eperm}', 'delete dir' => '{error,eperm}',
     'delete root' => '{error,eperm}', 'symlink' => 'ok', 'symlink made' => '{ok,"f"}',
     'delete victim' => '{error,enoent}', 'victim kept' => '{ok,"f"}', 'delete link' => 'ok',
+    'deep victim delete' => '{error,enoent}', 'deep victim kept' => '{ok,"f"}',
     'link deleted' => '{error,enoent}', 'symlink dot' => '{error,eexist}',
     'symlink missing dotdot' => '{error,enoent}', 'symlink root' => '{error,eexist}',
     'rename' => 'ok', 'renamed' => "{{error,enoent},#{DIRECTORY}}", 'rename missing' => '{error,enoent}',
@@ -472,6 +475,7 @@ class RuntimePrimFileTest < Minitest::Test
 'link ro absolute' => 'ok', 'link ro absolute written' => "{ok,regular,0,read_write,#{0o100600}}",
 'link ro delete' => '{error,erofs}', 'link fids held' => '0',
     'link ro to writable' => "{ok,#{DIRECTORY},ok,{error,enoent}}", 'link sixteenth name' => "{ok,regular,0,read_write,#{0o100600}}",
+    'hostile control' => FILE,
     'hostile junk' => '{error,eio}', 'hostile bad qid' => '{error,eio}', 'hostile improper qids' => '{error,eio}',
     'hostile long walk' => '{error,eio}', 'hostile attr' => '{error,eio}', 'hostile dies' => '{error,eio}', 'hostile listing' => '{error,eio}',
     'hostile endless links' => '{error,eloop}', 'hostile bad link' => '{error,eio}',
@@ -518,11 +522,11 @@ class RuntimePrimFileTest < Minitest::Test
     assert_empty wrong, wrong.join("\n")
   end
 
-  # Seeded: a client whose walks act on their fid in place deletes /t/victim for
-  # /t/missing/victim, which the victim case must catch.
+  # Seeded: a client whose walks from a fid of its own act on that fid in place deletes
+  # the deep victim through a missing directory, which the deep victim case must catch.
   def test_seeded_walk_in_place_removes_the_victim
     seeded, lines = seeded_run('walk')
-    assert_equal '{error,enoent}', seeded.fetch('seeded victim', 'missing'), lines.last(20).join("\n")
+    assert_equal '{error,enoent}', seeded.fetch('seeded deep victim kept', 'missing'), lines.last(20).join("\n")
   end
 
   # Seeded: a client that sets an append's offset from a getattr's size, which the
@@ -696,7 +700,9 @@ class RuntimePrimFileTest < Minitest::Test
   CLIENT = 'otp/erts/preloaded/src/erx_file_remote.erl'
   # Each seeded client: the passage of the client it changes, once, and what it puts there.
   SEEDS = {
-    'walk' => ["    {[{walk, From, New, NameList}], New};\n", "    _ = New,\n    {[{walk, From, From, NameList}], From};\n"],
+    'walk' => ["    {[{walk, From, New, NameList}], New};\n",
+               "    case From of\n        ?ERX_P9_NOFID -> {[{walk, From, New, NameList}], New};\n" \
+               "        _ -> {[{walk, From, From, NameList}], From}\n    end;\n"],
     'append' => ["        {_, _} when is_integer(At) -> checked_offset(At + Count);\n",
                  "        {_, \#{append := false}} when is_integer(At) -> checked_offset(At + Count);\n" \
                  "        {_, \#{append := true}} -> size_of(File);\n"],
