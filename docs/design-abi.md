@@ -2050,21 +2050,25 @@ CARDINALITY BOUND checked_by HELPER`.
   every entry on a facet of one of them `nofollow` at each resolution,
   naming no interface itself ([design-drives.md](design-drives.md#links-and-rights),
   [design-app-trees.md](design-app-trees.md#links)).
-* `offered_to apps` says that an `offer apps` line may offer every app
-  a grant of the whole tree or service. It is the allow-list of the
-  `unscoped` refusal of
-  [design-grants.md](design-grants.md#the-rules): no general offer
-  reaches an interface that does not state it, unless its service has
-  the `parts` role, so a new interface stays out of apps' general reach
-  until its file says otherwise. `net`, `windows`, `ble` and `inspect`
-  state it because their servers scope each grant to its holder, and
-  `media_raw` because every drive's sectors are no app's own and the
-  raw-sectors decision of [design.md](design.md#decisions) lets a board
-  offer them whole; of the `files` services only one with the `parts`
-  role, the data partition's, whose server roots each offer at the
-  app's own directory, is offered. `media`, whose tree holds each
-  drive's `ctl`, does not state it, and `media_offered` refuses every
-  offer of it, named ones too.
+* `offered_to apps` says that an `offer` line, `offer apps` or `offer
+  @app.N` alike, may offer an app a grant of the whole tree or service.
+  It is the allow-list of the `unscoped` refusal of
+  [design-grants.md](design-grants.md#the-rules): no offer, general or
+  named, reaches an interface that does not state it, unless its
+  service has the `parts` role, so a new interface stays out of every
+  app's reach until its file says otherwise. `net`, `windows`, `ble`
+  and `inspect` state it because their servers scope each grant to its
+  holder; `media_raw` because every drive's sectors are no app's own
+  and the raw-sectors decision of [design.md](design.md#decisions) lets
+  a board offer them whole; and `clock` and `login` because the
+  board's own packages take them by name, `ntpd` the clock's `sample`
+  and `bleuart` the login service's `root_line`, the latter held to
+  its holder table by `login_grant` (decision D8 and open decision O1
+  of [design-grants.md](design-grants.md#decisions)). Of the `files`
+  services only one with the `parts` role, the data partition's, whose
+  server roots each offer at the app's own directory, is offered.
+  `media`, whose tree holds each drive's `ctl`, `start`, `machine` and
+  `dev` do not state it, so no line offers them to any app.
 * The interface's rights are a set of names, and their default: `files`
   declares `read`, `write` and `exec`, default `read` and `write`;
   `svc`, `media` and `media_raw` declare `read` and `write`; a message interface's

@@ -50,9 +50,7 @@ reviewer, one by a Codex reviewer, read-only, at master `9aec71151`)
 reached the same verdict: the run-time half is sound (one registry,
 rights that narrow at each step, an app's grants as an intersection),
 and the specification half is not. Both proposed one grant relation and
-one lifecycle, which this document designs. Three of their findings
-the code has answered
-([What the code does today](#what-the-code-does-today)).
+one lifecycle, which this document designs.
 
 ### Who needs grants
 
@@ -134,122 +132,6 @@ is stated where the resource is provided, every derived holder narrows
 it, nothing is reachable by default, and the per-holder view (a name
 space, a routing table, a `use` list) is derived, not written twice.
 
-## What the code does today
-
-Read at commit `1eae79bbe`, master `f825b7705` with the three
-subtractions listed last in this section.
-
-**Interfaces.** Each `abi/services/NAME.txt` declares an interface: its
-transport (`served_as message` or `tree`), operations, parameters each
-with a Ruby checker named per parameter (`checked_by`), `quantity`
-defaults, and, for `ble`, `inspect`, `net` and `windows`, the mark
-`offered_to apps`. Three interfaces carry three rights enums for one
-concept (`files_rights`, `svc_rights`, `media_rights`); `files_rights`
-is `ro`, `rw` or `rx`, a type with no value for writing and running
-together (F6 of [design-files.md](design-files.md#invariants)). `files`
-carries `files_tree` (`apps`, `installed`, `home`), each value tied to
-one service (`abi/services/files.txt`). `net` declares no operations: a
-grant of it is its parameters (`sockets`, `buffers`, `ports`, `listen`),
-which `net_grant` checks (`abi/services/net.txt:3-35`).
-
-**Rows.** A board's manifest has `service` rows (name, server,
-interface) and separate `facet` rows (row id, `name` label, grantee,
-service, `operations`, parameters, quantities); see
-`config/manifest/development.txt` and the boards' files. A facet row's
-grantee is `system`, a configured domain or a session template
-(`abi/manifest.txt:113-116`). The packed facet record holds six
-quantities (`abi/manifest.txt:641-656`).
-
-**Derived rows.** `WELL_KNOWN` (`tools/lib/erx/manifest.rb:616-686`)
-lists eleven services by the hex name constants of
-`abi/manifest.txt:214-258`, and for each: its interface, what makes the
-build derive its rows, its window, the rows it derives and who may hold
-a source row of it. The derived grantees are of six kinds: the system
-domain, the app template, every user's template, `HolderDomain` (a
-domain by name), `ServerOf` (the server of an interface) and
-`GranteesOf` (the holders of another tree), with `SourceGrants`
-restricting source rows (`manifest.rb:528-570`). The app template's
-`packages` row is `rx` rooted at `installed/`, and its `system` row `rx`
-over the whole partition (`manifest.rb:621-631`), so every app reads
-every package. Those two rows are found through two fields of the
-packed apps record, `packages_facet` and `system_facet`
-(`abi/manifest.txt:507-508`), which
-`liberx/system/dom_boot_view.c:1164-1189` checks by name. The apps
-row's `services`, intersected with the interface's `offered_to apps`
-mark or the data service's exception (`manifest.rb:2282-2295`), is the
-offer; its `gatt` is the `services` parameter of the app template's
-`ble` row (`manifest.rb:2333-2350`).
-
-**An app's session.** Its rows are the template's `packages` and
-`system` rows, the rows of the offer its `needs` kept, each whole, and
-the `ble` row with its `services` replaced by the intersection of the
-row's set and the app's sealed GATT services
-(`erlang/apps/erx_domain/src/erx_domain_core.erl:221-260`). `erx_app`
-mounts `/app` by opening the package file the app's record names
-through the `packages` or `system` grant, checking it with
-`erx_verity` against the layout admission built and mounting the image
-with `erx_erofs` (`erlang/apps/erx/src/erx_ns.erl:545-552, 587-600`).
-
-**Designed and not built.** The accepted app model gives an entry two
-independent rights, `write` and `exec`, and lets a person's home both
-write and run where the session template says `home exec`, never an
-app's tree (AM2 and AM3 of
-[design-app-model.md](design-app-model.md#invariants), and its table of
-trees, `design-app-model.md:305-315`). It lets the board grant one of
-its own image packages exact rows, `clock.sample` for `ntpd`, a two-socket
-network, `login`'s `root_line` for `bleuart`, which replace the `apps`
-row's offer of the same service for that package alone
-(`design-app-model.md:686-741`). No board yet has an `app` row.
-
-**Limits.** A facet row states a quantity only to override its
-interface's; rows of `files` are exempt and keep 23 restated lines. Of
-the six, `reductions` and `period_ns` bind no grant
-(`erlang/apps/erx_files/src/erx_fs_grants.erl:39-40`), and on `files-p3`
-no quantity binds a tree grant
-(`files-p3:erlang/apps/erx_files/src/erx_fs_grants.erl:35-38`;
-`docs/design-file-requests.md` on master, "Admission"). Of message
-grants, `max_heap_size` binds only where a process the grant starts
-runs under it: the drive proxy (`erx_blk_drive_proxy.erl:50-53`), the
-SDIO proxy (`erx_sdio_proxy.erl:51-54`) and the Ethernet link process
-(`erx_net_ether.erl:64-65`); `erx_facet` runs under none, a residual
-its module states (`erx_facet.erl:95-98`) and
-[todo-domains.md](todo-domains.md) records. Each limits
-record's `connections` quota is written by hand and checked against the
-pairs the build counts, at each template's instances and one more for a
-predecessor still closing (`manifest.rb:3543-3600`), although
-[design-app-model.md](design-app-model.md#what-the-build-derives) lists
-each server's connections as derived.
-
-**Run time.** The domain service mints each grant: a service the system
-domain serves in the facets answer, through `system_facet/4`, one clause
-per service name (`erlang/apps/erx_domain/src/erx_domain_srv.erl:1400-1440`),
-and a configured domain's through the mint core. Every rowed grant, the
-system domain's included, keeps one record with one lifecycle in the
-mint core. A local installation report is accepted when its grantee's
-incarnation is current; the record's pair names the system domain as
-the server, which a service's own restart inside the system domain does
-not change (`erlang/apps/erx_domain/src/erx_domain_mints.erl:607-616`).
-A system-domain tree grant ends with its supervisor and is not minted
-again (`erx_domain_srv.erl:1487-1491`). `code_objects` is added by
-policy with no row (`code_objects_row/0`). Drive windows' grants and
-app trees ([design-app-trees.md](design-app-trees.md#the-grant)) are
-kept in mint-core records by rules of their own designs.
-
-**Names.** Where a tree appears in a session is a clause per name in
-`erx_ns:place/1` (`erlang/apps/erx/src/erx_ns.erl:239-258`), with
-`packages_place/0` for the system domain; which directory of the data
-volume a service is, a clause per name in `erx_storage_data:place/1`
-(`erlang/apps/erx_storage/src/erx_storage_data.erl:354-362`); which
-service a path of inspection belongs to, `served_by` lines
-(`abi/inspection.txt:543,550`) and `scoped_machine_path/1` of
-`erx_inspector`.
-
-**Findings the code has answered.** Apps may take only a service whose
-interface carries the `offered_to apps` allow mark, with no deny-list
-(`e619f0400`, `b05bf710b`); a restated quantity is refused except on
-`files` rows (`34d4c87bc`); and the system domain's grants keep one
-record, not two (`4c33470b1`, `4cd6172da`, `b03e1cd56`).
-
 ## Requirements
 
 1. **One statement of who may hold a service**, readable in one place,
@@ -272,13 +154,20 @@ record, not two (`4c33470b1`, `4cd6172da`, `b03e1cd56`).
 6. **A path never reaches a server the domain does not hold.** Consumer:
    the same list.
 7. **An app's grant reaches only what is its own or what its server
-   scopes to it**, apart from the removable drives' sectors, which a
+   scopes to it**, whether the board offers it to every app or to one
+   package by name, apart from the three interfaces marked for apps
+   whose servers scope nothing: the removable drives' sectors, which a
    board may offer apps whole (the raw-sectors decision of
-   [design.md](design.md#decisions)). Consumer: property 19's first
-   clause; without it one app reads another's files.
+   [design.md](design.md#decisions)), and the clock's `sample` and the
+   login service's `root_line`, which the board's own packages `ntpd`
+   and `bleuart` take ([open decision O1](#open-decisions)). Consumer:
+   property 19's first clause; without it one app reads another's
+   files, or a board's named line gives one app the start table or
+   the drives' `ctl`.
 8. **The board's own image packages keep their exact grants**, which
-   replace the general offer for that package alone. Consumer: `ntpd`,
-   `bleuart` and the app model's "The offer to apps".
+   replace the general offer for that package alone and meet every rule
+   the general offer meets. Consumer: `ntpd`, `bleuart` and the app
+   model's "The offer to apps".
 9. **Parameters that carry authority are part of the grant**, with
    their checks and their narrowing: GATT services, ports, login lines,
    window counts. Consumer: every service whose grant is its
@@ -389,7 +278,7 @@ A service row holds:
 | `confined` | a grant of the whole tree goes only to a trusted grantee ([Roots](#roots)); a service with `parts` is so already and does not say it | not confined |
 | `mount PATH` | where a holder's namespace places the tree; `~` is the grantee's home, `/root` for `root` and `/home/NAME` otherwise | not mounted (an `svc` tree appears at `/svc/NAME` by its own rule) |
 | `grant WHO [RIGHTS] [at PATH] [PARAM VALUE]...` | a grant to `system`, `@domain.D`, `@session.T` or the class `users` | rights: the interface's default within the ceiling; root: as the role says, else the whole tree; parameters: the interface's defaults |
-| `offer WHO [RIGHTS] [PARAM VALUE]...` | a grant to `@app.N` or the class `apps`, held only by an app that requests the service and is not denied it | as for `grant` |
+| `offer WHO [RIGHTS] [PARAM VALUE]...` | a grant to `@app.N` or the class `apps`, held only by an app that requests the service and is not denied it; either kind only of a service whose interface is marked `offered_to apps` or whose role is `parts` | as for `grant` |
 
 The relation's columns are the line's: the **grantee** (`WHO`, a class
 expanded to its members), the **service**, the **rights**, the **root**
@@ -439,6 +328,16 @@ whole, parameters and rights included, as
 and `grant @session.system rwx` of the home replaces the `homes` role's
 `rw` for the system principal's template alone. A service names a
 grantee, or a class, at most once.
+
+Precedence chooses which line applies and widens nothing: every rule
+judges a named offer as it judges the general one. In particular an
+offer of either kind is refused unless its interface carries the
+`offered_to apps` mark or its service has the `parts` role
+(`unscoped`, [The rules](#the-rules)), so naming a package gives it no
+interface that the `apps` class could not be offered, and no rule
+names one interface to keep it from apps: the interfaces without the
+mark, `media`, `start`, `machine` and `dev` among them, are kept from
+every app by that one rule.
 
 **Fixed rules.** These grants are no line, each stated by its own
 design and keyed to its own facts:
@@ -587,8 +486,8 @@ Every app holds one grant of its own package, `rx`, by a fixed rule
 Two tree modules gain rooting at a file: `erx_f2fs`'s rules for
 `packages` and the `system` tree's module, `erx_storage_system`, which
 roots nothing today. Whether `erx_fs` serves a grant whose root is a
-regular file needs no change is unverified; step 6b settles it with the
-first test below.
+regular file needs no change is unverified; the first test below
+settles it.
 
 ### Parameters
 
@@ -850,12 +749,10 @@ forbid home_rights if
   not rights(service: s, line: l, right: :write).
 forbid two_homes if
   role(service: a, role: :homes), role(service: b, role: :homes), a < b.
+# Every offer, to apps or to one package, needs its interface's mark.
 forbid unscoped if
-  line(service: s, line: l, verb: :offer, who: "apps"), root(service: s, line: l, root: :whole),
+  line(service: s, line: l, verb: :offer), root(service: s, line: l, root: :whole),
   service(id: s, interface: i), interface(id: i, offered: 0).
-# No app holds the drives' ctl (design-drives.md, "Manifest rows").
-forbid media_offered if
-  line(service: s, line: l, verb: :offer), service(id: s, interface: :media).
 forbid untrusted if
   applies(who: g, service: s, line: l), root(service: s, line: l, root: :whole),
   restricted(service: s), not trusted(who: g).
@@ -979,19 +876,26 @@ the program and the plan state no rule twice.
   record; the mount says where it appears, never what it reaches, and
   the resolver maps a path to the held grant as
   [design-files.md](design-files.md) states.
-* **Apps scoped (7).** A general offer is refused unless its interface
-  is marked `offered_to apps` or its service has the `parts` role,
-  which roots it at the app's own part. The mark stands on an interface
-  whose server scopes each grant to its holder (`net`, `windows`, `ble`,
-  `inspect`), and on `media_raw`, every drive's sectors, which no app
-  owns and the raw-sectors decision gives whole; the drives' `media`
-  tree, whose `ctl` commands every drive, is an interface of its own
-  that `media_offered` keeps from every offer, general or named. An
-  image package's own lines are checked by each service's
-  rules, and every whole-tree grant of a `parts` or `confined` service
-  by `untrusted`. With D3, every tree an app holds is its own part,
-  `media_raw` apart, and the data service needs no exception.
-* **Image packages (8).** The precedence rule.
+* **Apps scoped (7).** An offer, to every app or to one package, is
+  refused unless its interface is marked `offered_to apps` or its
+  service has the `parts` role, which roots it at the app's own part
+  (`unscoped`, decision D8). The mark is the one allow-list of what an
+  app can hold; nothing else lists interfaces apps may or may not
+  take. It stands on an interface whose server scopes each grant to
+  its holder (`net`, `windows`, `ble`, `inspect`); on `media_raw`,
+  every drive's sectors, which no app owns and the raw-sectors
+  decision gives whole; and on `clock` and `login`, for the board's
+  own packages' lines, `ntpd`'s `sample` and `bleuart`'s `root_line`,
+  where `login_grant`'s holder table refuses a `login` line to every
+  grantee but `bleuart` (O1). The interfaces that would give an app
+  the machine carry no mark, among them `media`, whose tree holds each
+  drive's `ctl`, `start`, `machine`, `dev`, `install` and `code`, so no
+  line, named or general, offers them. Every whole-tree grant of a `parts`
+  or `confined` service is judged by `untrusted` too. With D3, every
+  tree an app holds is its own part, `media_raw` apart, and the data
+  service needs no exception.
+* **Image packages (8).** The precedence rule, under which a named
+  line replaces the general one and meets the same rules.
 * **Parameters (9).** [Parameters](#parameters).
 * **One record (10).** [One mint path, one record](#one-mint-path-one-record).
 * **Limits (11).** Each interface takes only the quantities something
@@ -1033,8 +937,7 @@ declaration Strata checks, and the manifest check raises it as
 | `role_line` | constraint | "service NAME has role ROLE, which takes no `VERB WHO` (LINE)" |
 | `home_rights` | constraint | "service NAME's LINE holds a home without write; a home is held rw or rwx" |
 | `two_homes` | constraint | "services NAME and OTHER both have role homes" |
-| `unscoped` | constraint | "service NAME offers apps its whole tree, but its interface is not offered to apps and the service has no parts for apps" |
-| `media_offered` | constraint | "service NAME's LINE offers an app the drives' media tree, whose ctl commands every drive; offer media_raw for sectors" |
+| `unscoped` | constraint | "service NAME's LINE offers WHO its whole tree, but its interface I is not offered to apps and the service has no parts for apps" |
 | `untrusted` | constraint | "service NAME's whole tree goes only to the system domain, or in a development build to the system principal's templates, not to WHO (from LINE)" |
 | `above_ceiling` | constraint | "service NAME's LINE states right X beyond the service's rights" |
 | `ceiling_outside` | constraint | "service NAME's rights name X, which its interface I does not declare" |
@@ -1124,7 +1027,7 @@ net]` mints exactly four grants (its package, `data` own, `net` and
 | An existing service to an existing party | a facet row; both parties' `connections` when the pair is new; `erx_ns:place/1` for a tree to mount | one line |
 | A new state store of one domain | service row; hex constant; `WELL_KNOWN` entry, perhaps a new grantee kind; storage's name table; `erx_ns:place/1`; quotas; a property-19 clause and its seed | a service row with `mount` and one line; storage's name table |
 | A service offered to apps | apps row `services`, and the interface's mark | `offer apps` on the service, and the interface's mark |
-| An exact grant to an image package | (designed) a facet row to `@app.N` | an `offer @app.N` line |
+| An exact grant to an image package | (designed) a facet row to `@app.N` | an `offer @app.N` line, on an interface the mark allows |
 
 ### Obligations removed
 
@@ -1198,7 +1101,8 @@ property this design restates.
 | `erx_app_admit_test`: request and deny | an app with no `needs` holds no `data` and no `net`; with `needs [data]` it holds `data` own and not `net`; with `deny="data"` neither; `gatt` alone gives `ble` (AM1's property test over generated offers, needs, `gatt` and denials is kept) | `deny` ignored; `gatt` not implying `ble`; a plan holding every offer |
 | `erx_app_admit_test`: GATT | an app with GATT `[hrs]` offered `ble` `services [hrs, bas]` holds `services [hrs]` | the intersection removed from `granted/4` |
 | `erx_app_admit_test`: empty rights | an app with `needs [net]` holds `net`, whose grant has no operations, with the line's `sockets` | a grant with an empty rights set dropped as holding nothing |
-| `manifest_domains_test`: image packages | `ntpd` holds `net` with `sockets 2` and no other parameter of `offer apps`; `kiosk`, another image package, holds `sockets 64`; `offer @app.ntpd sample` of `clock` is accepted, `offer apps` of `clock` refused `unscoped` | the parameters of both lines merged: `ntpd` holds `sockets 64`; `unscoped` applied to named lines: `ntpd`'s clock refused |
+| `manifest_domains_test`: image packages | `ntpd` holds `net` with `sockets 2` and no other parameter of `offer apps`; `kiosk`, another image package, holds `sockets 64`; `offer @app.ntpd sample` of `clock`, whose interface carries the mark, is accepted | the parameters of both lines merged: `ntpd` holds `sockets 64` |
+| `manifest_domains_test`: named offers | `offer @app.kiosk` of `start`, of `machine`, of `dev` and of `media` are each refused `unscoped` naming the line, as `offer apps` of each is; `offer @app.kiosk` of `data` is accepted and rooted at `kiosk`'s own directory | `unscoped` judged on general lines alone (its `line` fact narrowed to `who: "apps"`): the named offer of `start` packs |
 | `manifest_domains_test`: login holders | `offer @app.bleuart root_line line tty_line logins 1` of `login` accepted; the same to `@app.other` refused by `login_grant` | the holder table keyed by name alone (design-login's own seed, kept) |
 | `manifest_domains_test`: twice | two lines naming `@session.system` on one service refused; `grant users rw` with `grant @session.system rwx` of `home` accepted, and the system template holds `rwx`, every other person `rw` | precedence by line order: the `users` line applies to the system template |
 | `manifest_domains_test`: untrusted | in a development manifest with templates of principals `system` and `alice`, `grant users rw` of `data` refused naming `@session.alice`; with only the system principal's templates, accepted; in a release manifest, refused; `grant @session.system rw` of `data` accepted in a development manifest and refused `untrusted` in a release manifest, as the code refuses it today, while that template's home stays held in both | `untrusted` judged on the written class; `trusted` ignoring the principal; `development` dropped from `trusted` |
@@ -1212,103 +1116,10 @@ property this design restates.
 | `manifest_domains_test`: quantities | a `files` line stating `in_flight` refused; a `net` line stating its default refused | the tree-interface rule removed |
 | `abi_schema_test` | an interface whose default rights lie outside its declared rights is refused | the reader's subset check removed |
 | `manifest_check_test`: connections | a limits record stating no `connections` takes property 20's count, with `max` app instances, each image package once more and one predecessor; one stating more keeps it; one stating less is refused | image packages not counted once more; the floor dropped: the record stating less packs |
-| step 4's comparison | each board's expanded relation, normalized as (grantee, service, rights, root, parameters) sets, equals the parent commit's | a swapped grantee |
+| the lines' comparison ([plan.md](plan.md#order-of-work-grants), step 4) | each board's expanded relation, normalized as (grantee, service, rights, root, parameters) sets, equals the parent commit's | a swapped grantee |
 | `erx_ns_test`: mounts | a session holding `bt_state` mounts it at the row's path; `~` gives `/root` for root | `place/1` by name restored: a renamed mount fails |
 | `erx_domain_test`: local restart | a system-domain tree service's supervisor ends; its grants go `idle`, the scoped reader no longer covers it, and they are installed again under the successor; the old owner's delayed completion is ignored | the re-mint skipped; the tag check removed: the late completion installs under the ended owner; the owner's end leaving records `installed`: coverage stays |
 | `erx_domain_test`: count | an app session with `needs [data, net]` mints exactly four grants | `code_objects` minted twice |
-
-## Order of work
-
-The design starts once package 3 of
-[design-file-requests.md](design-file-requests.md#order-of-work), one
-owner for each tree, has landed, since that package removes the
-per-grant file process whose quantities step 1 deletes
-([plan.md](plan.md#grant-work)). Each step is one branch, with its
-tests and seeds, and updates, in the same branch, the book's status
-boxes for what it builds and the owning documents wherever their text
-still names a facet row, a derived row or a name constant it removes.
-Each branch passes `make check`, the QEMU suites it touches, and, where
-it changes the packed manifest, the fuzz target of the system
-manifest's reader with its seeds regenerated. From step 3 on, every
-grant rule a step adds is a rule or constraint of the grant program,
-landing with its sample in `manifest_grants_test`; no step adds a grant
-rule in Ruby.
-
-1. **Limits, on `files-p3`.** Once the file-request admission lands with
-   its frame, record, open and lock bounds, tree interfaces take no
-   quantities; `reductions` and `period_ns` leave the interfaces, the
-   rows and the packed facet record (D4); the files exemption from the
-   restatement refusal goes. Tests: quantities.
-2. **One lifecycle.** The record names its server's owner; local mints
-   carry tags; a system-domain tree service's grants return to `idle`
-   when its supervisor ends and are minted again. Tests: local restart,
-   and the exploration's new transitions.
-3. **Rights.** Interfaces declare rights and their default; the service
-   ceiling; aliases; omitted rights resolved to the default within the
-   ceiling before any row's explicit rights are dropped; the files
-   entry's two bits, the `homes` role and the write-and-exec rule, so executable homes
-   are kept; `SourceGrants.read_only` goes. Strata enters the tree at
-   `tools/strata/` with its `ORIGIN.md`, and the grant program and module
-   start with the rights rules and `above_ceiling`,
-   `ceiling_outside`, `write_and_exec` and `home_rights`; until step 4
-   writes lines, the module states each facet row as the line step 4
-   writes for it, and until step 5 a derived row at its service row's
-   line. Tests: defaults, write and exec, AM2 and AM3's,
-   `abi_schema_test`, the samples so far, lines. The evaluation left
-   two things for this step to settle when it writes `grants.dl`: its
-   comparison with today's check covered rights and roots, not
-   parameters, so the step's comparison includes them; and its
-   `low_port_*` constraints do not match today's `check_net_ports`
-   (`manifest.rb:3745`), which reads `net_unprivileged_port`, refuses
-   a shared low port per network server and checks `listen`, so they
-   stay out of the program, with that rule in `net_grant`.
-4. **Lines in the service row, parties only.** The `facet` record and
-   its `name` label go; `manifest_edit.rb` and the suites' manifest
-   generators write lines, and the module states its facts from them;
-   `wrong_verb` and `written`'s two declarations tie verbs to grantee
-   kinds and refuse a grantee named twice or unknown. Each board's
-   `holds` and `offered` rows, normalized, are compared with the parent
-   commit's expanded relation. Tests: the comparison, verbs, twice.
-5. **`users`, precedence, `mount`, named holders.** `HolderDomain`,
-   `ServerOf`, `GranteesOf`, `store` and their `WELL_KNOWN` entries go
-   (D5), `wifi_etc`'s administrators included; `erx_mf_service` gains
-   the mount string in its reserved field; `erx_ns:place/1` and
-   `packages_place/0` go. The program gains the `users` class, the
-   precedence rule, `role_line`, `two_homes` and `mount_clash`. Tests:
-   roles, untrusted, mounts.
-6. **Apps**, in three branches:
-   * **a. Offers and admission.** `offer`, the `apps` class and the
-     image packages' lines; the apps row's `services` and `gatt` and
-     the packed `app_services` go; the program gains `offered`,
-     `unscoped` and `media_offered`; `media_raw` becomes an interface
-     of its own, marked `offered_to apps`, and its source restriction to
-     root's template goes; the session's plan applies request, deny and
-     GATT to offers as it does today. Tests: request and deny,
-     GATT, empty rights, image packages, login holders, the raw grant's
-     lines of [design-drives.md](design-drives.md#host-tests).
-   * **b. The own package (D3).** The `packages` role, in the
-     program's `role_takes`; file roots in `erx_f2fs`'s rules and
-     `erx_storage_system`; the package rule from admission's place;
-     `packages_facet`, `system_facet` and the boot view's check go.
-     Tests: a file root, package bytes, package source, the count.
-   * **c. Confinement (D6).** `parts`, `confined`, `trusted` per build
-     kind, and `untrusted`, in the program; `files_tree`, the data exception and the hex constants go.
-     Tests: untrusted, own.
-7. **Derived connections.** A limits record's `connections` becomes
-   optional, the count its floor and default; the count runs over every
-   line, at instances and predecessors.
-   Tests: connections.
-8. **Operations are rights.** `operations` becomes the rights of a
-   message interface, and a configured server's facet filters them as
-   the system domain's does, which lifts the refusal of
-   `manifest.rb:4062`. Test: a configured server's facet refuses an
-   operation its grant lacks; seed: the filter skipped.
-
-Can wait, with no step here: the inspection steps of
-[plan.md](plan.md#order-of-work-service-namespace),
-which remove `served_by` on their own schedule; binding each
-interface's checker once instead of per parameter; and the console's
-undeclared facet of `tools/lib/erx/facet_names.rb:83-90`.
 
 ## Alternatives considered
 
@@ -1370,10 +1181,11 @@ decision that carries it. The owning documents state the design's side.
 | `wifi_etc`'s administrators are named in its lines | the build derives its rows from the holders of `wifi`, with no more rights than theirs (`GranteesOf`) | D5 |
 | `bt_state`'s holder is named; `ssh_state`'s and `wifi_state`'s by line | `bt_state`'s holder is the server of `ble` whatever its name (`ServerOf`), the others the domains named `ssh` and `wifi` (`HolderDomain`) | D5 |
 | In a release build no session template holds `login_keys` | root's template may hold it in any build (`SourceGrants` `root: :always`) | D6 |
-| `media_raw` is an interface of its own, offered to apps; any template, and any app by offer, may hold it in any build; no offer, general or named, reaches `media` | `media_raw` is a service of the `media` interface; only root's template may hold it (`SourceGrants`); an `apps` row may name no service of the `media` interface | the raw-sectors decision of [design.md](design.md#decisions) |
+| `media_raw` is an interface of its own, offered to apps; any template, and any app by offer, may hold it in any build | `media_raw` is a service of the `media` interface; only root's template may hold it (`SourceGrants`); an `apps` row may name no service of the `media` interface | the raw-sectors decision of [design.md](design.md#decisions) |
+| Every offer to apps, general or naming one package, needs its interface's `offered_to apps` mark or its service's `parts` role, so none reaches `media`, `start`, `machine` or `dev`; `clock` and `login` carry the mark for `ntpd`'s and `bleuart`'s lines | the mark bounds the apps row's `services` alone (`offered_to_apps?`, `manifest.rb:2276-2289`); an image package's own rows are designed and no board has one | D8 |
 | The general offer to apps may state rights and any parameter of its interface, as `offer apps sockets 64` does | the `apps` row offers each service at its interface's defaults and states only the GATT services | D7 |
 | The executable home is a line of the home service; the behaviour, per template, is the one AM3 designs | AM3's mark is designed and not built | D1 |
-| A system-domain tree service's grants are minted again after its supervisor restarts | they end for good (`erx_domain_srv.erl:1487-1491`) | D1 |
+| A system-domain tree service's grants are minted again after its supervisor restarts | they end for good (`erx_domain_srv.erl:1499-1500`) | D1 |
 
 Kept, and tested above: executable homes (AM2, AM3), and only homes,
 since only the one `homes` service writes and runs; every person's home
@@ -1385,7 +1197,8 @@ parameter check.
 
 ## Decisions
 
-Each is taken.
+D1 to D8 are taken; O1, under [Open decisions](#open-decisions), is
+open.
 
 * **D1. The model and the manifest format: taken.** Grant and offer
   lines in the service row, the verb tied to the grantee's kind, two
@@ -1393,8 +1206,8 @@ Each is taken.
   `confined`, the rights ceiling and defaults, `mount`, the executable
   home as a line, and the restart contract. Reason: who may hold a
   service is then stated once, at the service, in place of six forms
-  kept in step, and every step of [Order of work](#order-of-work)
-  depends on it.
+  kept in step, and every step of
+  [plan.md's order of work](plan.md#order-of-work-grants) depends on it.
 * **D2. The rules are a Strata program.** The build evaluates the grant
   rules with Strata (strata-datalog, MIT), a stratified Datalog engine
   in Ruby that the tree carries at `tools/strata/`, pinned to one
@@ -1410,8 +1223,9 @@ Each is taken.
   (`~/erxos-scratch/strata-eval/`: `grants.dl`, `adapter.rb`,
   `compare.log`) derived both boards' grants, compared as grantee,
   service, root and rights, as today's check does, apart from D3's
-  intended change, in 6.6 to 7.8 ms a board; step 3 of
-  [Order of work](#order-of-work) carries the comparison to parameters. What it
+  intended change, in 6.6 to 7.8 ms a board; the step that writes
+  `grants.dl` ([plan.md](plan.md#order-of-work-grants), step 3) carries
+  the comparison to parameters. What it
   costs: a second language in the manifest check, beside the Ruby that
   keeps the sums, budgets and parameter checkers; and a module that
   states the facts in the engine's terms. Strata has no compound value,
@@ -1459,6 +1273,46 @@ Each is taken.
   (`offer apps` taking no parameter but `ble`'s `services`); no
   parameter passes its checker's bounds, and a board can give installed
   apps less than the default, such as fewer sockets.
+* **D8. Every offer needs the mark.** An `offer` line, whether it names
+  `apps` or one package, is refused unless its interface carries
+  `offered_to apps` or its service has the `parts` role (`unscoped`);
+  its rights and parameters are then bounded as D7 states. No rule
+  names an interface to keep it from apps. Reason: authority is an
+  allow-list, and precedence decides only which line applies, so a
+  named line judged by fewer rules than the general one would give one
+  package what no app may be offered, `start`, `machine`, `dev` or the
+  drives' `media` tree among them, and each such interface would need
+  a rule of its own. The board's own packages' lines need the mark on
+  `clock` and `login`, which their designs give them (O1).
+
+### Open decisions
+
+* **O1. `clock` offerable to every app.** `ntpd`'s `sample` and
+  `bleuart`'s `root_line` are named offers, so D8 marks `clock` and
+  `login` `offered_to apps`. `login` stays confined by `login_grant`,
+  whose holder table refuses a `login` line to every app but
+  `bleuart`, `offer apps` included
+  ([design-login.md](design-login.md#who-holds-it)). `clock` has no
+  such table, so a board could write `offer apps` of `clock` and give
+  every app that requests it `sample`, and `set` too unless the line
+  states rights without it: steering the wall clock that TLS
+  checks certificates against
+  ([design-time.md](design-time.md#who-may-set-it)). The options:
+  * **(a) One mark, as designed.** A general offer of `clock` is a
+    board's explicit line, reviewed with the board, as a general offer
+    of `media_raw` is. Costs nothing.
+  * **(b) A second value of the mark, `offered_to image`,** for an
+    interface only a package of the image, which the manifest pins by
+    hash, may be offered by name; `clock` and `login` take it, and
+    `unscoped` refuses a general offer of it. Costs one value of a
+    closed set and one more condition in `unscoped`.
+
+  Recommendation: (a). The mark keeps out of every app's reach the
+  interfaces no app may hold; which apps hold a markable one is the
+  board's line, and the build already refuses every interface that is
+  not marked. (b) protects only against a line the board's author
+  writes on purpose, and `login`, the one interface where that matters
+  most, is already held to its holder table.
 
 ## The owning documents
 
@@ -1466,15 +1320,15 @@ Each states its part of the design by citing this one.
 
 | Document | What it states from this design |
 | --- | --- |
-| [design-system.md](design-system.md#the-manifest) | the manifest's services as service rows with lines; property 8's login-key clause and property 19's holder clauses as the refusals above; property 20's quotas derived over every line; a mint record naming its server's owner |
+| [design-system.md](design-system.md#the-manifest) | the manifest's services as service rows with lines; the grant rules as the Strata program the check runs; property 20's quotas derived over every line; a mint record naming its server's owner |
 | [design-domains.md](design-domains.md#facets) | a facet is the run-time form of a grant; its quantities are its interface's |
-| [design-packaging.md](design-packaging.md#the-apps-row) | the apps row without `services` and `gatt`; the offer as the `offer` lines; the package grant rooted at the package's file, the record naming no file (D3) |
+| [design-packaging.md](design-packaging.md#the-apps-row) | the apps row without `services` and `gatt`; the offer as the `offer` lines; property 19's first clause as `unscoped` over every offer, named or general (D8); the package grant rooted at the package's file, the record naming no file (D3) |
 | [design-app-model.md](design-app-model.md#what-an-app-holds) | the offer, the image packages' lines, the request and the deny as the rules here; AM3's mark as the home service's line |
-| [design-abi.md](design-abi.md) | interfaces declaring rights and their default; tree interfaces taking no quantities |
+| [design-abi.md](design-abi.md) | interfaces declaring rights and their default; tree interfaces taking no quantities; `offered_to apps` as the allow-list of every offer, on `net`, `windows`, `ble`, `inspect`, `media_raw`, `clock` and `login` (D8) |
 | [design-files.md](design-files.md) | a grant's root as the whole tree, the grantee's own part as its service's role says, or, for a package, one file; mounts from the service row |
 | [design-service-namespace.md](design-service-namespace.md#who-reads-it) | coverage read from the one record, as it states |
-| [design-bluetooth.md](design-bluetooth.md), [design-ssh.md](design-ssh.md), [design-wifi.md](design-wifi.md) | each store's holder, and `wifi_etc`'s administrators, as lines (D5); `login_keys` to templates in development builds only (D6) |
-| [design-drives.md](design-drives.md#raw-sectors) | `media_raw` an interface of its own, held by its lines in every build and offered to apps as a board chooses; `media_offered` |
+| [design-bluetooth.md](design-bluetooth.md), [design-ssh.md](design-ssh.md), [design-wifi.md](design-wifi.md) | each store's holder, and `wifi_etc`'s administrators, as lines (D5); `login_keys` `ro` and `confined`, to the system domain and, in development builds only, the system principal's templates ([design-ssh.md](design-ssh.md#roots-login-keys-on-the-medium), "Who publishes it"; D6) |
+| [design-drives.md](design-drives.md#raw-sectors) | `media_raw` an interface of its own, held by its lines in every build and offered to apps as a board chooses; `media` offered to no app, its interface carrying no mark (D8) |
 | the book's chapters 11, 14, 16 to 19 and 23 | the manifest's grants as one relation |
 
 ## References

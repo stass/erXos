@@ -425,8 +425,8 @@ adds a grant rule in Ruby. Its eight steps follow
 package 3 of
 [design-file-requests.md](design-file-requests.md#order-of-work), one
 owner for each tree, which removes the per-grant file process, and run
-in the order
-[design-grants.md](design-grants.md#order-of-work) gives, each one
+in the order of
+[Order of work: grants](#order-of-work-grants), each one
 branch with its tests and seeded faults.
 
 | Step | Required result |
@@ -436,9 +436,109 @@ branch with its tests and seeded faults.
 | 3. Rights | Strata imported at `tools/strata/` with its `ORIGIN.md`, and the grant program and module started; interfaces declare rights and their default; the service ceiling and the aliases; `above_ceiling`, `ceiling_outside`, `home_rights` and `write_and_exec`, the last keeping executable homes |
 | 4. Lines in the service row | the `facet` record and its `name` label go; the program's facts come from lines; `wrong_verb` and `written`'s declarations tie each verb to its grantee kind and refuse a grantee named twice or unknown; each board's `holds` and `offered` rows equal its parent commit's expanded relation |
 | 5. Classes and named holders | `users`, precedence and `mount` in the program, with `role_line`, `two_homes` and `mount_clash`; `WELL_KNOWN` and the derived grantee kinds go, `wifi_etc`'s administrators named in lines; `erx_ns:place/1` goes |
-| 6. Apps | `offer`, the `apps` class, `unscoped` and `media_offered`, `media_raw` an interface of its own offered to apps, the apps row's `services` and `gatt` gone; each app's grant rooted at its own package file; `parts`, `confined`, `trusted` per build kind and `untrusted` |
+| 6. Apps | `offer`, the `apps` class, `unscoped` over every offer, named or general, `clock` and `login` marked `offered_to apps`, `media_raw` an interface of its own offered to apps, the apps row's `services` and `gatt` gone; each app's grant rooted at its own package file; `parts`, `confined`, `trusted` per build kind and `untrusted` |
 | 7. Derived connections | the connection count over every line is each limits record's floor and default; a stated quota above it stays |
 | 8. Operations are rights | a configured server's facet filters operations as the system domain's does |
+
+### Order of work: grants
+
+The design is [design-grants.md](design-grants.md); its work lands in
+this order. A decision named D1 to D8 is that design's
+([Decisions](design-grants.md#decisions)), and the tests each step
+names are rows of its [Tests](design-grants.md#tests).
+
+The design starts once package 3 of
+[design-file-requests.md](design-file-requests.md#order-of-work), one
+owner for each tree, has landed, since that package removes the
+per-grant file process whose quantities step 1 deletes
+([Grant work](#grant-work)). Each step is one branch, with its
+tests and seeds, and updates, in the same branch, the book's status
+boxes for what it builds and the owning documents wherever their text
+still names a facet row, a derived row or a name constant it removes.
+Each branch passes `make check`, the QEMU suites it touches, and, where
+it changes the packed manifest, the fuzz target of the system
+manifest's reader with its seeds regenerated. From step 3 on, every
+grant rule a step adds is a rule or constraint of the grant program,
+landing with its sample in `manifest_grants_test`; no step adds a grant
+rule in Ruby.
+
+1. **Limits, on `files-p3`.** Once the file-request admission lands with
+   its frame, record, open and lock bounds, tree interfaces take no
+   quantities; `reductions` and `period_ns` leave the interfaces, the
+   rows and the packed facet record (D4); the files exemption from the
+   restatement refusal goes. Tests: quantities.
+2. **One lifecycle.** The record names its server's owner; local mints
+   carry tags; a system-domain tree service's grants return to `idle`
+   when its supervisor ends and are minted again. Tests: local restart,
+   and the exploration's new transitions.
+3. **Rights.** Interfaces declare rights and their default; the service
+   ceiling; aliases; omitted rights resolved to the default within the
+   ceiling before any row's explicit rights are dropped; the files
+   entry's two bits, the `homes` role and the write-and-exec rule, so executable homes
+   are kept; `SourceGrants.read_only` goes. Strata enters the tree at
+   `tools/strata/` with its `ORIGIN.md`, and the grant program and module
+   start with the rights rules and `above_ceiling`,
+   `ceiling_outside`, `write_and_exec` and `home_rights`; until step 4
+   writes lines, the module states each facet row as the line step 4
+   writes for it, and until step 5 a derived row at its service row's
+   line. Tests: defaults, write and exec, AM2 and AM3's,
+   `abi_schema_test`, the samples so far, lines. The evaluation left
+   two things for this step to settle when it writes `grants.dl`: its
+   comparison with today's check covered rights and roots, not
+   parameters, so the step's comparison includes them; and its
+   `low_port_*` constraints do not match today's `check_net_ports`
+   (`manifest.rb:3745`), which reads `net_unprivileged_port`, refuses
+   a shared low port per network server and checks `listen`, so they
+   stay out of the program, with that rule in `net_grant`.
+4. **Lines in the service row, parties only.** The `facet` record and
+   its `name` label go; `manifest_edit.rb` and the suites' manifest
+   generators write lines, and the module states its facts from them;
+   `wrong_verb` and `written`'s two declarations tie verbs to grantee
+   kinds and refuse a grantee named twice or unknown. Each board's
+   `holds` and `offered` rows, normalized, are compared with the parent
+   commit's expanded relation. Tests: the comparison, verbs, twice.
+5. **`users`, precedence, `mount`, named holders.** `HolderDomain`,
+   `ServerOf`, `GranteesOf`, `store` and their `WELL_KNOWN` entries go
+   (D5), `wifi_etc`'s administrators included; `erx_mf_service` gains
+   the mount string in its reserved field; `erx_ns:place/1` and
+   `packages_place/0` go. The program gains the `users` class, the
+   precedence rule, `role_line`, `two_homes` and `mount_clash`. Tests:
+   roles, untrusted, mounts.
+6. **Apps**, in three branches:
+   * **a. Offers and admission.** `offer`, the `apps` class and the
+     image packages' lines; the apps row's `services` and `gatt` and
+     the packed `app_services` go; the program gains `offered`, and
+     `unscoped` judged on every offer, named or general (D8); `clock`
+     and `login` gain the `offered_to apps` mark for `ntpd`'s and
+     `bleuart`'s lines; `media_raw` becomes an interface
+     of its own, marked `offered_to apps`, and its source restriction to
+     root's template goes; the session's plan applies request, deny and
+     GATT to offers as it does today. Tests: request and deny,
+     GATT, empty rights, image packages, named offers, login holders, the raw grant's
+     lines of [design-drives.md](design-drives.md#host-tests).
+   * **b. The own package (D3).** The `packages` role, in the
+     program's `role_takes`; file roots in `erx_f2fs`'s rules and
+     `erx_storage_system`; the package rule from admission's place;
+     `packages_facet`, `system_facet` and the boot view's check go.
+     Tests: a file root, package bytes, package source, the count.
+   * **c. Confinement (D6).** `parts`, `confined`, `trusted` per build
+     kind, and `untrusted`, in the program; `files_tree`, the data exception and the hex constants go.
+     Tests: untrusted, own.
+7. **Derived connections.** A limits record's `connections` becomes
+   optional, the count its floor and default; the count runs over every
+   line, at instances and predecessors.
+   Tests: connections.
+8. **Operations are rights.** `operations` becomes the rights of a
+   message interface, and a configured server's facet filters them as
+   the system domain's does, which lifts the refusal of
+   `manifest.rb:4062`. Test: a configured server's facet refuses an
+   operation its grant lacks; seed: the filter skipped.
+
+Can wait, with no step here: the inspection steps of
+[Order of work: service namespace](#order-of-work-service-namespace),
+which remove `served_by` on their own schedule; binding each
+interface's checker once instead of per parameter; and the console's
+undeclared facet of `tools/lib/erx/facet_names.rb:83-90`.
 
 ## M0: The tree, the toolchain and the oracle
 

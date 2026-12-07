@@ -214,12 +214,16 @@ No app reads another app's package
 The manifest check of chapter 7
 ([section 7.7.1](07-one-source.md#771-the-check)) then counts the app
 template as `max` principals in every per-principal sum, each holding
-every offer. The row offers only what an allow-list
-permits: a service whose interface's ABI file says `offered_to apps`
-(the network, windows, Bluetooth, inspection and a drive's raw
-sectors), or the data partition's, rooted at each app's own directory.
-So no app can be offered the start table, the package store or the
-machine's control. Raw sectors are the one tree an app may be offered
+every offer. Every offer, to every app or to one package of the
+image by name, is held to one allow-list: a service whose interface's
+ABI file says `offered_to apps` (the network, windows, Bluetooth,
+inspection, a drive's raw sectors, and the clock and login services
+that the image's `ntpd` and `bleuart` take by name), or the data
+partition's, rooted at each app's own directory
+([design-grants.md, How each requirement follows](../design-grants.md#how-each-requirement-follows)).
+So no app, installed or the board's own, can be offered the start
+table, the package store, the machine's control or a drive's `ctl`.
+Raw sectors are the one tree an app may be offered
 whole: a board that offers them lets an app that asks reach every
 removable drive while it runs
 ([design-drives.md, Raw sectors](../design-drives.md#raw-sectors)).

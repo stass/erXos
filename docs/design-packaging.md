@@ -288,7 +288,8 @@ machine takes no packages. Its fields:
 What an app may hold is no field of the row. It is the `offer` lines
 of the services' rows ([design-grants.md](design-grants.md#the-relation-stated-at-the-service)):
 `offer apps` for every app, and `offer @app.N` for a package `N` of the
-image, which replaces `offer apps` for that package alone. A line may
+image, which replaces `offer apps` for that package alone and meets the
+same rules. A line may
 state rights and any parameter of its interface, each within its
 interface's checker (decision D7 of
 [design-grants.md](design-grants.md#decisions)), so a board can give
@@ -343,16 +344,17 @@ board's source does not hold and the build record lists:
   parameter its interface's default, each checked by its interface's
   checker, and with the quantities its interface declares
   ([design-grants.md](design-grants.md#limits)); the template holds
-  no other row, which the boot view checks. An `offer apps` line is
-  refused unless its interface carries `offered_to apps` or its
-  service has the `parts` role,
-  which roots each offer at the app's own part (`unscoped`); the data
+  no other row, which the boot view checks. An `offer` line, `offer
+  apps` or `offer @app.N` alike, is refused unless its interface
+  carries `offered_to apps` or its service has the `parts` role,
+  which roots each offer at the app's own part (`unscoped`, decision D8
+  of [design-grants.md](design-grants.md#decisions)); the data
   partition's storage service has that role, so an app's `data` grant
   is rooted among the app directories ([Where an app's files
-  lie](#where-an-apps-files-lie)). A service of the `media` interface
-  is never offered, generally or by name (`media_offered`): its grant
-  reaches every drive's volumes and the `ctl` that ejects each drive
-  ([design-drives.md](design-drives.md#paths),
+  lie](#where-an-apps-files-lie)). The `media` interface carries no
+  mark, so no app is offered a service of it, generally or by name:
+  its grant reaches every drive's volumes and the `ctl` that ejects
+  each drive ([design-drives.md](design-drives.md#paths),
   [Commands](design-drives.md#commands)). A board may offer
   `media_raw`, every drive's sectors, whose interface carries the mark
   and whose tree holds no `ctl`; an app that requests it and is not
@@ -511,10 +513,12 @@ the packages are well formed**, beside those of
 
 1. at most one `apps` row; the offer to apps is the services' `offer`
    lines, checked by the rules of
-   [design-grants.md](design-grants.md#the-rules): an `offer apps` line
-   is refused unless its interface's ABI file says `offered_to apps`
-   (`net`, `windows`, `ble`, `inspect` and `media_raw`) or its service has the
-   `parts` role, as the data partition's storage service has, which
+   [design-grants.md](design-grants.md#the-rules): an `offer` line,
+   whether it offers every app or names one package of the image, is
+   refused unless its interface's ABI file says `offered_to apps`
+   (`net`, `windows`, `ble`, `inspect`, `media_raw`, and `clock` and
+   `login` for the image packages `ntpd` and `bleuart`) or its service
+   has the `parts` role, as the data partition's storage service has, which
    roots each app's grant at its own directory
    ([Where an app's files lie](#where-an-apps-files-lie)); and `ble`'s
    offer line's `services` are checked by `ble_grant` as any `ble`
@@ -523,12 +527,13 @@ the packages are well formed**, beside those of
    data still fitting
    ([design-bluetooth.md](design-bluetooth.md#declarations-abigatt)).
    So a new interface is refused to apps until its ABI file offers it, and
-   no app takes a package tree, whose `packages` role takes no offer, `dev`,
-   `start` or `machine`, which would show it every device or let it command
-   the start table or end the machine
-   ([design-system.md](design-system.md#a-sessions-request)), or `media`,
-   whose grant reaches every drive's `ctl`, which `media_offered` keeps
-   from named offers too. Property 17 checks the resolved
+   no app, installed or of the image, takes a package tree, whose
+   `packages` role takes no offer, `dev`, `start` or `machine`, which
+   would show it every device or let it command the start table or end
+   the machine ([design-system.md](design-system.md#a-sessions-request)),
+   or `media`, whose grant reaches every drive's `ctl`: none of their
+   interfaces carries the mark, and a named offer meets the rule as the
+   general one does. Property 17 checks the resolved
    manifest for `etc` whatever the rows' source, since every writable
    grant of the `etc` tree must belong to the system domain or to a
    template that holds a writable `start`

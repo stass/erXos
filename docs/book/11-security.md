@@ -431,6 +431,11 @@ service and the machine's settings do not deny it, so no line can give
 an app anything unconditionally. For each grantee one line applies,
 the one naming it or else the one naming its class, and rights only
 narrow from the interface's to the service's ceiling to the line's.
+An `offer`, to every app or to one package by name, is refused unless
+the interface's file under `abi/services/` marks it `offered_to apps`
+or the service's tree has a part for each app, so naming a package
+never gives it what no app may hold, such as the start table or the
+machine's control.
 The manifest check refuses a row whose interface no file under
 `abi/services/` declares
 ([chapter 7](07-one-source.md#78-declared-services-and-inspection-paths)).

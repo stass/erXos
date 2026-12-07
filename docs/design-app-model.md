@@ -736,7 +736,8 @@ service clock
   authenticates, and the build refuses an `app` row with no package.
 * **`offer @app.NAME`** is the board's offer of a service to that one
   package, with its rights and parameters, checked by the rules that
-  hold every line: each service's parameter checks and, for `login`,
+  hold every line: its interface's `offered_to apps` mark, as for
+  `offer apps`, each service's parameter checks and, for `login`,
   the holder table of [design-login.md](design-login.md#who-holds-it),
   whose `bleuart` holder is the image's package `bleuart`. The package
   holds it only for a service its needs name, as it holds `offer apps`,
