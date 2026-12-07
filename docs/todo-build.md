@@ -1021,7 +1021,22 @@ design does not have, to be deleted so no side-by-side table can show it under s
 * [Low] tools, `tools/lib`: about 75 `FileUtils.mkdir_p` calls make directories without `OutputDirectory`, so a file in the way (on macOS also one whose name differs only in case, as `build/fiasco/NOTICES` for `notices`) fails with a bare `File exists` instead of naming it. Sort them into staging directories inside a `mktmpdir`, which are safe, and build output directories, which go through `OutputDirectory.prepare`; a chokepoint check could then refuse a new direct one.
 * [Low] tools, `tools/lib/erx/boot_image.rb`: `BootImage#build` removes its directory before `OutputDirectory.prepare` checks the path, so a `build/` that links out of the tree has the linked directory removed. Clear it through a check first, as `ProductionImage.clear_directory` does, with a test like `production_image_test.rb`'s link test.
 * [Medium] tools, `tools/lib/erx/fuzz_drivers.rb` (`target_names`): `tools/erx gates` and `check-fuzz` load every fuzz driver that declares `targets=` into the tool process, and the drivers load test fixtures (`tools/fuzz/host_metadata.rb` loads `test/fixtures/sysreg_fixture.rb`), so a driver that loads `generated_tree` would make those commands need an LLVM clang again, past `check_tool_loads`, which sees only direct loads. Read the target names in a child process or from the driver's `erx-gate:` header, so no driver code enters the tool process; and make `test/fixtures/sanitizer_environment.rb` and `generated_tree.rb` explicit calls rather than effects of being loaded.
-* [Low] tests, `test/integration/runtime_console_test.rb` (`make check-runtime-hosted`): the cases that start the Erlang shell wait for `1> ` at the start of a line, but the hosted system domain is a named node and its shell prompts `(system@erxos)1> `, so every `with_erxos` case times out before it begins. Match the prompt with its node name, or make the patterns node-agnostic as the `Ctrl-G` case is.
+* [Medium] runtime, `test/integration/runtime_console_test.rb`, `test_a_session_shows_what_stock_shows`
+  (`make check-runtime-hosted`): fails on every run at the dialogue's line 16, the `io:format` with escapes, whose
+  echo ends exactly at column 80. Stock's edlin gets the typed line in one piece and writes it whole; erXos's
+  console (`erx_console:read_own/1`) answers each of the group's asks with one character, so edlin echoes it a
+  character at a time, flashes the matching bracket at each `]` and `)`, and at column 80 writes `. \b`, after
+  which its redraw on Enter (`\e[A\e[J`) moves up one row too few and the line shows twice. Stock shows the same
+  only when a person types the line slowly. Either the console hands a group every byte its tty holds when the
+  group asks, as stock's user_drv does (a change to docs/design-live.md, "Both consoles read on demand"), or the
+  comparison stops depending on how the input was cut. Until then the gate stops here and runs none of its later files.
+* [Medium] runtime, `test/integration/runtime_prim_file_test.rb` (`make check-runtime-hosted`, after the console
+  test): three cases fail on a fresh build. `test_the_provider_holds_its_fixed_answers` answers
+  `{1,0,0,260,0,0,0,0,0}` where it expects `{1,0,0,0,0,0,0,0,0}`; `test_erx_file_remote_answers_as_the_design_states`
+  gets `{error,eio}` for the hostile endless links (want `{error,eloop}`) and for the hostile link's attributes
+  (want `{ok,symlink,none,41380}`); `test_seeded_walk_in_place_removes_the_victim` fails at line 525. Not yet
+  diagnosed. The release, literal-token, eval-receive, dirty-IO reductions, prepare-loading and service-NIF files
+  after it pass.
 * [Medium] tooling, configured-domain ids in the QEMU harnesses: `MediumBoot` (`NETWORK_ID`, `STORAGE_ID`, `DOMAIN_IDS`, `FREE_ID` and the catalogue rows of `DlControl` and `DlDevices`), `SystemDomain`, `SessionDomain::FIRST_SESSION`, `Regrant` and `DeviceGive::RESTART_ID` each re-derive by hand that configured domains boot in name order and that each later create spends an id, so adding a configured domain edits six files. Derive every id and row from one helper that sorts the manifest's configured domain names with the cell's added rows.
 * [Low] test, `erx_erofs`: the fixtures fsimg writes hold no hard link (fsimg writes none), no chunk-based
   file (incompatible bit 0x4, which the reader refuses) and no regular file in the plain layout with a

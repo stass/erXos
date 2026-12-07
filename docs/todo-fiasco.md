@@ -816,15 +816,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   never calls `query_psci_method()`, so `reboot_psci` uses the default `Psci_smc`
   (`platform-arm.h:96`) while QEMU virt's device tree says hvc; bootstrap's own reboot path on
   virt would issue SMC through the wrong conduit. The fix is one call in `init`, with a test.
-
-* [Medium] hosted runtime test, network rows (`test/integration/runtime_hosted_smoke_test.rb`,
-  `test_init_runs_from_the_archive_alone`): the rows `gen_tcp:listen(0, [])` (expects `{error,enotsup}`, which
-  `erx_gen_tcp:listen/2` does not answer: it asks the grant) and
-  `gen_udp:open(0, [])` (expects an `erx_gen_udp` socket) assume the system release ships `erx_net`, but it has
-  not since the stack left the system domain (`ReleaseFiles::SYSTEM_APPLICATIONS`), so the first answers `undefined
-  function erx_gen_tcp:listen/2` and the test fails; `erx_gen_tcp` also exports `listen/2` now. Decide what
-  gen_tcp and gen_udp answer in a domain that ships no network code (an undefined-function exception is no
-  answer a caller can handle) and pin that, and move the backend rows to a domain that holds the network.
 * [Low] upstream, the run queues' wakeup-other check (`otp/erts/emulator/beam/erl_process.c`,
   `wakeup_other_check`): stock OTP 29.1.2 lets a dirty queue's `int` counters grow until they wrap (its dirty
   CPU calls are charged their elapsed time, and every dirty call at least 400 reductions), and for `+swt low`

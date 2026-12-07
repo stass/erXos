@@ -337,10 +337,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 * [Medium] `otp/erts/emulator/nifs/erxos/erx_device_nif.c` (`status_error`): a hand-kept copy of the ABI's
   status-to-atom table; a status it lacks reaches Erlang as `{error, {status, N}}`. Generate it from
   `abi/errno.txt`, as the other tables are, or route it through the one table ERTS already generates.
-* [Medium] runtime, `test/integration/runtime_hosted_smoke_test.rb` fails twice on the hosted
-  runtime: `gen_tcp:listen(0, [])` raises `undefined function erx_gen_tcp:listen/2` where the
-  test expects `{error,enotsup}`, and `erx_device.o` imports `aligned_alloc`, which the seam's
-  import list lacks. Neither touches code loading.
 * [Medium] runtime builds (`tools/lib/erx/runtime.rb` `Runtime::LOCK`): the lock covers each runtime build and
   clean only, so two gates in one tree still meet outside it. A build removes the build record and relinks the
   emulator while the other gate reads them after its own build returned: `Runtime.check_current`, the hosted test

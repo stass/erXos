@@ -9,6 +9,7 @@ require 'openssl'
 require 'pty'
 require 'tmpdir'
 require 'io/wait'
+require_relative '../../tools/lib/erx/generated_abi'
 require_relative '../../tools/lib/erx/runtime'
 require_relative '../../tools/lib/erx/runtime_seam'
 require_relative '../../tools/lib/erx/medium_boot'
@@ -28,6 +29,12 @@ class RuntimeHostedSmokeTest < Minitest::Test
   BUDGET_SECONDS = 60
   # The Erlang shell prompt's node name, (system@erxos), before its count.
   PROMPT = '(?:\(\S+\))?'
+  # A terminal's console takes at most this many bytes ahead of the shell's reads and drops
+  # the rest as a loss, which leaves the line unfinished (docs/design-live.md, "Lost input"),
+  # so each expression is one line within it, written after the last prompt.
+  TTY_INPUT_BYTES = Erx::ABI::Generated::CODEC.constant('tty_max_input')
+  # A probe's base64 per line, with room left in the bound for the line's binding.
+  PROBE_PIECE_BYTES = TTY_INPUT_BYTES / 2
   ESCAPE_SEQUENCE = /\e\[[0-9;?]*[A-Za-z]/n
   GROUP_LINE = /erx: hosted: group: parked (\d+) of (\d+)\n/
   # What an idle sample waits for, and the most an idle runtime may spend, with liberx's
@@ -348,8 +355,7 @@ class RuntimeHostedSmokeTest < Minitest::Test
       digests = oracle_sha256_digests(directory)
       assert_equal 15, digests.size
       assert_answers(
-        "{module, erx_sha256_probe} = code:load_binary(erx_sha256_probe, \"probe\", base64:decode(\"#{probe}\")), " \
-        'loaded.' => /^loaded$/,
+        **probe_loading('erx_sha256_probe', probe),
         "erx_sha256_probe:check([#{digests.map { |digest| "<<\"#{digest}\">>" }.join(',')}])." =>
           /^\{sha256,\[\],\[\],\[\],\[\]\}$/
       )
@@ -365,8 +371,7 @@ class RuntimeHostedSmokeTest < Minitest::Test
     Dir.mktmpdir('erx-hosted-ed25519-') do |directory|
       probe = compiled_fixture('erx_ed25519_probe', directory)
       assert_answers(
-        "{module, erx_ed25519_probe} = code:load_binary(erx_ed25519_probe, \"probe\", base64:decode(\"#{probe}\")), " \
-        'loaded.' => /^loaded$/,
+        **probe_loading('erx_ed25519_probe', probe),
         "erx_ed25519_probe:check(#{ed25519_vectors}, #{ed25519_long_signature})." => /^\{ed25519,\[\],\[\],\[\]\}$/
       )
     end
@@ -383,8 +388,7 @@ class RuntimeHostedSmokeTest < Minitest::Test
       probe = compiled_fixture('erx_net_bytes_probe', directory)
       answers = stand_in_net_bytes_answers(directory)
       assert_answers(
-        "{module, erx_net_bytes_probe} = code:load_binary(erx_net_bytes_probe, \"probe\", base64:decode(\"#{probe}\")), " \
-        'loaded.' => /^loaded$/,
+        **probe_loading('erx_net_bytes_probe', probe),
         "erx_net_bytes_probe:check(#{answers})." => /^\{net_bytes,\[\],\[\]\}$/
       )
     end
@@ -424,8 +428,7 @@ class RuntimeHostedSmokeTest < Minitest::Test
       probe = compiled_fixture('erx_code_reload_probe', directory)
       assert_answers(
         'is_pid(whereis(erx_code)) andalso erlang:system_info(schedulers_online) >= 4.' => /^true$/,
-        "{module, erx_code_reload_probe} = code:load_binary(erx_code_reload_probe, \"probe\", " \
-        "base64:decode(\"#{probe}\")), loaded." => /^loaded$/,
+        **probe_loading('erx_code_reload_probe', probe),
         'erx_code_reload_probe:run(1000).' => /^\{reload,\d+,1000,0,4,true,1000\}$/
       )
     end
@@ -485,8 +488,7 @@ class RuntimeHostedSmokeTest < Minitest::Test
   def test_a_library_load_is_refused_without_reaching_the_host
     probe = compiled_load_nif_probe
     assert_answers(
-      "{module, load_nif_probe} = code:load_binary(load_nif_probe, \"probe\", base64:decode(\"#{probe}\")), loaded." =>
-        /^loaded$/,
+      **probe_loading('load_nif_probe', probe),
       'load_nif_probe:go("/nosuch/lib").' =>
         %r{^\{error,\{load_failed,"Failed to load NIF library /nosuch/lib: 'only NIFs linked into the runtime image load'"\}\}$},
       'erl_ddll:load_driver("/nosuch", "nodrv").' => /^\{error,no_ddll_available\}$/
@@ -651,6 +653,11 @@ class RuntimeHostedSmokeTest < Minitest::Test
 
   # Types each expression at a prompt of one node and matches its answer, then halts.
   def assert_answers(expected, environment = {})
+    overlong = expected.keys.find { |expression| expression.bytesize + 1 > TTY_INPUT_BYTES }
+    if overlong
+      flunk("#{overlong[0, 60]}... (#{overlong.bytesize} bytes) and its newline do not fit the console's " \
+            "#{TTY_INPUT_BYTES}-byte input bound, which drops what a terminal types past it")
+    end
     Dir.mktmpdir('erx-hosted-home-') do |home|
       spawn_shell(home, environment) do |reader, writer, pid|
         transcript = +''
@@ -667,6 +674,19 @@ class RuntimeHostedSmokeTest < Minitest::Test
         expected.values.zip(answers).each { |pattern, answer| assert_match pattern, answer }
       end
     end
+  end
+
+  # The expressions that load a probe's BEAM, given in base64, each answering its pattern:
+  # the base64 is bound in pieces, a line each, since a line typed whole must fit the
+  # console's input bound, then joined, decoded and loaded.
+  def probe_loading(name, probe)
+    pieces = probe.scan(/.{1,#{PROBE_PIECE_BYTES}}/)
+    piece_bindings = pieces.each_with_index.to_h do |piece, index|
+      ["Probe#{index} = <<\"#{piece}\">>, bound.", /^bound$/]
+    end
+    joined = pieces.size.times.map { |index| "Probe#{index}/binary" }.join(', ')
+    piece_bindings.merge("{module, #{name}} = code:load_binary(#{name}, \"probe\", base64:decode(<<#{joined}>>)), " \
+                'loaded.' => /^loaded$/)
   end
 
   # The fixture's BEAM, in base64, compiled on the host by the oracle's erlc, so the probe
