@@ -439,8 +439,8 @@ seam(Input, State) ->
 %% The seam's core's answer to Input carried out in order after Requests: a control
 %% request kept for the bus, the station's EAPOL frame kept for it behind those, as the
 %% connection's data frame from wlan0's address, the connection's frames still at the bus
-%% forgotten at its end, an indication sent to the station, a timer armed for the scan's
-%% deadline, Due on the process's clock, or the end.
+%% forgotten at its end, an indication sent to the station, a line logged, a timer armed
+%% for the scan's deadline, Due on the process's clock, or the end.
 seam_step(Input, Requests, #state{mlme = Mlme, clock = Clock} = State) ->
     case erx_bwfm_mlme:next(Input, Clock(), Mlme) of
         {Effects, done, Next} -> lists:foldl(fun seam_effect/2, {Requests, State#state{mlme = Next}}, Effects);
@@ -456,6 +456,9 @@ seam_effect({forget, Ref}, {Requests, State}) ->
     {Requests ++ [{forget, {station, Ref}}], State};
 seam_effect({indicate, Indication}, {Requests, #state{station = Station} = State}) ->
     Station ! Indication,
+    {Requests, State};
+seam_effect({log, Format, Arguments}, {Requests, State}) ->
+    log(Format, Arguments),
     {Requests, State};
 seam_effect({deadline, Due}, {Requests, #state{clock = Clock, timer = Timer} = State}) ->
     _ = Timer(max(0, Due - Clock()), deadline),

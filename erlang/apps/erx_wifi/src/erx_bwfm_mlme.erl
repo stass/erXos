@@ -84,7 +84,10 @@ The join ("One connection, and what tags an event" and "An early EAPOL frame"):
   it `malformed`, the check counted by its name. While the connect is pending,
   `set_ssid` with any other status, from any address, or `link` with status
   `no_networks` fails it with the event's status; `auth` and `assoc` failures from
-  the BSS are counted as `auth_failed` and `assoc_failed` and never confirm. A
+  the BSS are counted as `auth_failed` and `assoc_failed` and never confirm; each is
+  logged while the connect is pending with the event's status and reason, the BSS's
+  address and the join's channel, so a board run tells a BSS that never answered,
+  status 2 (F22), from another failure. A
   connect takes at most one confirmation.
 * `deauth`, `deauth_ind`, `disassoc_ind`, and `link` without the link bit, from the
   BSS's address, end the connection: one `{disconnected, Ref, By, Reason}`, By `ap`
@@ -153,10 +156,10 @@ and on the bus, so the chip process shows a summary of the core, never the core
 -type waiting() :: {purpose(), erx_bwfm_bus:kind(), atom(), binary()}
                  | {{frame, reference()}, erx_wifi_mlme:bssid(), binary()}.
 
-%% The one connection: the station's reference, the BSS's address, whether its join is
-%% protected, where its confirmation stands, and the newest EAPOL frame from the BSS
-%% before the confirmation.
--record(conn, {ref :: reference(), bssid :: erx_wifi_mlme:bssid(), protected :: boolean(),
+%% The one connection: the station's reference, the BSS's address and the channel its
+%% join named, whether its join is protected, where its confirmation stands, and the
+%% newest EAPOL frame from the BSS before the confirmation.
+-record(conn, {ref :: reference(), bssid :: erx_wifi_mlme:bssid(), channel :: pos_integer(), protected :: boolean(),
                phase = pending :: pending | reading | confirmed | failed,
                held = none :: none | binary()}).
 
@@ -191,12 +194,13 @@ or the scan's deadline.
 -doc """
 What the chip process carries out: a control request for the bus, an EAPOL frame
 of the connection Ref for the data path to send to an address, the connection's end,
-whose frames the data path still holds it drops, an indication for the station, or
-a timer that hands the core `deadline` at the absolute monotonic time Due in ms.
+whose frames the data path still holds it drops, an indication for the station, a
+line for the log, or a timer that hands the core `deadline` at the absolute
+monotonic time Due in ms.
 """.
 -type effect() :: {request, erx_bwfm_bus:kind(), atom(), binary()}
                 | {eapol, reference(), erx_wifi_mlme:bssid(), binary()} | {forget, reference()}
-                | {indicate, erx_wifi_mlme:indication()} | {deadline, integer()}.
+                | {indicate, erx_wifi_mlme:indication()} | {log, io:format(), [term()]} | {deadline, integer()}.
 -doc "What the process does after the effects: wait for the next input, or end.".
 -type then() :: done | {stop, reason()}.
 -doc "Why the core ends the process: `up` refused with the firmware's status.".
@@ -259,7 +263,7 @@ step({request, {connect, Ref, Bss, Akm, Pmf, Elements}}, _Now, Mlme)
     Settings = [{{connect, Ref}, set, Name, Value} || {Name, Value} <- erx_bwfm_rsn:settings(Akm, Pmf, Elements)],
     Join = {{connect, Ref}, set, join, join(Ssid, Bssid, Channel)},
     {Forgets, #mlme{waiting = Waiting} = Forgot} = forget(Mlme),
-    then(Forgets, send(Forgot#mlme{conn = #conn{ref = Ref, bssid = Bssid, protected = Akm =/= none},
+    then(Forgets, send(Forgot#mlme{conn = #conn{ref = Ref, bssid = Bssid, channel = Channel, protected = Akm =/= none},
                                    waiting = Waiting ++ Settings ++ [Join]}));
 step({request, {connect, _Ref, _Bss, _Akm, _Pmf, _Elements}}, _Now, Mlme) ->
     {Forgets, Forgot} = forget(Mlme),
@@ -352,10 +356,10 @@ bss_event(#{kind := Kind, status := Status}, #mlme{conn = #conn{phase = pending}
   when Kind =:= set_ssid;
        Kind =:= link, Status =:= ?ERX_BWFM_EVENT_STATUS_NO_NETWORKS ->
     connect_failed(Status, Mlme);
-bss_event(#{kind := auth, status := Status}, Mlme) when Status =/= ?ERX_BWFM_EVENT_STATUS_SUCCESS ->
-    {[], count(auth_failed, Mlme)};
-bss_event(#{kind := assoc, status := Status}, Mlme) when Status =/= ?ERX_BWFM_EVENT_STATUS_SUCCESS ->
-    {[], count(assoc_failed, Mlme)};
+bss_event(#{kind := auth, status := Status} = Event, Mlme) when Status =/= ?ERX_BWFM_EVENT_STATUS_SUCCESS ->
+    {failure_log(Event, Mlme), count(auth_failed, Mlme)};
+bss_event(#{kind := assoc, status := Status} = Event, Mlme) when Status =/= ?ERX_BWFM_EVENT_STATUS_SUCCESS ->
+    {failure_log(Event, Mlme), count(assoc_failed, Mlme)};
 bss_event(#{kind := Kind, reason := Reason, link := Link}, #mlme{conn = #conn{ref = Ref}} = Mlme)
   when Kind =:= deauth; Kind =:= deauth_ind; Kind =:= disassoc_ind; Kind =:= link, not Link ->
     then([{indicate, {disconnected, Ref, by(Kind), Reason}}], forget(Mlme));
@@ -363,6 +367,19 @@ bss_event(#{kind := Kind}, Mlme) when Kind =:= auth; Kind =:= assoc; Kind =:= di
     {[], Mlme};
 bss_event(#{kind := _Other}, Mlme) ->
     {[], count(unexpected_event, Mlme)}.
+
+%% The log line of a failed `auth` or `assoc` from the connection's BSS while its connect
+%% is pending, none after, so a connection logs no more lines than its join raises: the
+%% firmware's status, whose timeout, 2, is a BSS that never answered (F22), and its
+%% reason, which F22 has seen only as zero (what a refusing BSS puts there is
+%% UNVERIFIED); the BSS's address and the channel the join named. Every value is a
+%% number or an address, so no byte the air sent reaches the log as text.
+failure_log(#{kind := Kind, status := Status, reason := Reason},
+            #mlme{conn = #conn{bssid = Bssid, channel = Channel, phase = pending}}) ->
+    [{log, "~s failed from ~s on channel ~b: status ~b, reason ~b",
+      [Kind, erx_bwfm:address_text(Bssid), Channel, Status, Reason]}];
+failure_log(_Event, _Mlme) ->
+    [].
 
 %% Who ended the link: the access point's frames raise the two _ind events.
 by(deauth_ind) -> ap;

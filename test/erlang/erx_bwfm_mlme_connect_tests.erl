@@ -115,9 +115,24 @@ failures_while_pending_test() ->
     ?assertEqual([{indicate, {connect_confirm, Ref, {failed, 1}}}], effects(next(event(set_ssid, 1, ?Z), M1))),
     ?assertEqual([{indicate, {connect_confirm, Ref, {failed, 3}}}],
                  effects(next(event(link, ?ERX_BWFM_EVENT_STATUS_NO_NETWORKS, ?X, false), M1))),
-    {[], M2} = next(event(auth, 1, ?X), M1),
-    {[], M3} = next(event(assoc, 2, ?X), M2),
+    {[{log, _, _}], M2} = next(event(auth, 1, ?X), M1),
+    {[{log, _, _}], M3} = next(event(assoc, 2, ?X), M2),
     ?assertEqual([{assoc_failed, 1}, {auth_failed, 1}], erx_wifi_counts:to_list(erx_bwfm_mlme:counts(M3))).
+
+%% Each `auth` or `assoc` failure from the BSS while the connect is pending is logged
+%% with the event's status and reason, the BSS's address and the join's channel, so a
+%% board run tells a BSS that never answered (status 2, F22) from another failure; once
+%% the connect is confirmed such an event is counted and not logged.
+auth_and_assoc_failures_are_logged_test() ->
+    {_Ref, M1} = joining(),
+    {[{log, Auth, AuthArguments}], M2} = next(event(auth, 2, ?X, false, 0), M1),
+    ?assertEqual("auth failed from 02:00:00:00:00:0a on channel 6: status 2, reason 0",
+                 lists:flatten(io_lib:format(Auth, AuthArguments))),
+    {[{log, Assoc, AssocArguments}], _M3} = next(event(assoc, 1, ?X, false, 30), M2),
+    ?assertEqual("assoc failed from 02:00:00:00:00:0a on channel 6: status 1, reason 30",
+                 lists:flatten(io_lib:format(Assoc, AssocArguments))),
+    {_, Confirmed} = next(event(set_ssid, ?SUCCESS, ?X), M1),
+    ?assertEqual({[], [{auth_failed, 1}]}, counted(next(event(auth, 2, ?X), Confirmed))).
 
 %%% The link's end
 
