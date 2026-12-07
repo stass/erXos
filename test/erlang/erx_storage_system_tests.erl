@@ -162,7 +162,7 @@ refuses_writes(Tree, Rights) ->
     ?assertEqual({error, erofs}, call(Grant, {open, Big, write, [], 0})),
     ?assertEqual({error, erofs}, call(Grant, {open, Big, read, [trunc], 0})),
     ?assertEqual({error, erofs}, call(Grant, {open, place(Grant, [<<"new.app">>]), rdwr, [create], 8#644})),
-    ?assertEqual({error, erofs}, call(Grant, {mkdir, Root, <<"d">>, 8#755})),
+    ?assertEqual({error, erofs}, call(Grant, {mkdir, Root, <<"d">>, 8#755, false})),
     ?assertEqual({error, erofs}, call(Grant, {unlink, Root, <<"big.app">>, false})),
     ?assertEqual({error, erofs}, call(Grant, {rename, Root, <<"big.app">>, Root, <<"b.app">>})),
     ?assertEqual({error, erofs}, call(Grant, {setattr, Big, #{mode => 0, uid => 0, gid => 0, size => 0,

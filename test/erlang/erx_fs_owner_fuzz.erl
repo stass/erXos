@@ -317,7 +317,13 @@ foreign(Domain, Term, #{grants := Grants, opened := Opened, asked := Asked}) ->
               end, fields(Term))
         orelse lists:any(Open, opens_of(Term)).
 
-asks_open(Term) when is_tuple(Term), element(1, Term) =:= open -> 1;
+%% A mkdir, with hold when its name is of odd length, which draws no number of its own.
+held_or_not(Place, Name) when is_binary(Name) -> {mkdir, Place, Name, 8#755, byte_size(Name) rem 2 =:= 1};
+held_or_not(Place, Name) -> {mkdir, Place, Name, 8#755, false}.
+
+%% A record that makes an open when it succeeds: an open, or a mkdir with hold.
+asks_open({open, _, _, _, _, _}) -> 1;
+asks_open({mkdir, _, _, _, _, true}) -> 1;
 asks_open(_) -> 0.
 
 fields(Term) when is_tuple(Term) -> tuple_to_list(Term);
@@ -333,17 +339,22 @@ opens_of(_) -> [].
 
 %% An open the core answered Domain joins the opens Domain's later records use, the
 %% latest eight, and the numbers Domain was ever given.
-opened(Domain, Tag, {ok, N, _}, #{awaiting := Awaiting, opens := Opens, opened := Opened} = S) when is_integer(N) ->
+opened(Domain, Tag, {ok, N, _}, #{awaiting := Awaiting} = S) when is_integer(N) ->
     Key = {Domain, key(Tag)},
     case Awaiting of
-        #{Key := #awaited{term = Term}} when element(1, Term) =:= open ->
-            S#{opens := Opens#{Domain := lists:sublist([N | maps:get(Domain, Opens)], 8)},
-               opened := Opened#{Domain := (maps:get(Domain, Opened))#{N => true}}};
+        #{Key := #awaited{term = Term}} ->
+            opened_by(asks_open(Term), Domain, N, S);
         #{} ->
             S
     end;
 opened(_, _, _, S) ->
     S.
+
+opened_by(0, _, _, S) ->
+    S;
+opened_by(1, Domain, N, #{opens := Opens, opened := Opened} = S) ->
+    S#{opens := Opens#{Domain := lists:sublist([N | maps:get(Domain, Opens)], 8)},
+               opened := Opened#{Domain := (maps:get(Domain, Opened))#{N => true}}}.
 
 is_error({error, Errno}) -> is_atom(Errno);
 is_error(_) -> false.
@@ -371,7 +382,7 @@ record(#{opens := Opens} = S, Domain) ->
                  11 -> {getattr, Place()};
                  12 -> {setattr, Place(), pick([#{mode => 8#600}, #{size => 0}, #{mtime => {1, 2}}])};
                  13 -> {readdir, Open, 0, pick([0, 30, 4096])};
-                 14 -> {mkdir, Place(), name(), 8#755};
+                 14 -> held_or_not(Place(), name());
                  15 -> pick([{unlink, Place(), name(), pick([true, false])}, {rename, Place(), name(), Place(), name()}]);
                  16 -> pick([{remove, Open}, {statfs, Place()}])
              end,

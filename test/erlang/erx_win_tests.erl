@@ -274,6 +274,25 @@ no_allocator_test() ->
         ?assertEqual({error, enoent}, getattr(Grant, <<"first">>))
     end).
 
+%% A grant whose opens are all spent: the window's mkdir is refused emfile with its
+%% open, so no window is made that no open holds. Once the opens are back the name is
+%% free (docs/design-file-requests.md, "The file record").
+no_open_left_test() ->
+    with(fun(#{grant := {Owner, No} = Grant}) ->
+        Fill = fun(_) -> {ok, Open, _} = record(Owner, {open, make_ref(), {grant, No, []}, none, [], 0}), Open end,
+        Opens = lists:map(Fill, lists:seq(1, erx_fs_owner:opens_max())),
+        ?assertEqual({error, emfile}, erx_win:open(?SERVICE, #{name => <<"spent">>, buffer => none})),
+        [ok = record(Owner, {close, make_ref(), Open}) || Open <- Opens],
+        ?assertEqual({error, enoent}, getattr(Grant, <<"spent">>)),
+        ?assertMatch({ok, _}, erx_win:open(?SERVICE, #{name => <<"spent">>, buffer => none}))
+    end).
+
+%% A record of this domain sent to Owner, and its reply.
+record(Owner, Record) ->
+    Tag = element(2, Record),
+    Owner ! ?ERX_FILE_MSG_RECORD(self(), Record),
+    receive ?ERX_FILE_MSG_REPLY(Tag, Reply) -> Reply after ?WAIT -> error({no_reply, Record}) end.
+
 %% A range allocated by someone else, as a program's handler lends one, and the area
 %% filled behind it: an open that allocated anything would answer enomem.
 lent_range() ->
@@ -426,6 +445,7 @@ sending(Sent, Opens) ->
     end.
 
 held(Owner, {open, _, _, _, _, _}, {ok, N, _}, Held) -> [{Owner, N} | Held];
+held(Owner, {mkdir, _, _, _, _, true}, {ok, N, _}, Held) -> [{Owner, N} | Held];
 held(Owner, {close, _, N}, _, Held) -> lists:delete({Owner, N}, Held);
 held(Owner, {remove, _, N}, ok, Held) -> lists:delete({Owner, N}, Held);
 held(_Owner, _Record, _Reply, Held) -> Held.

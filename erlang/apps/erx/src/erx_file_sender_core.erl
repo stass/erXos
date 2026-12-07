@@ -31,7 +31,8 @@ every entry, so no tag repeats within 2^32 records whichever pools the
 core forgets.
 
 For each caller the core keeps how many of its records are queued or in
-flight and the opens it holds at other domains: an `open`'s reply adds
+flight and the opens it holds at other domains: an `open`'s reply, or a
+`mkdir`'s with `hold`, adds
 one, the caller's `close` takes it away. It asks for a monitor of a caller
 while the caller has either, and of an owner while an entry is in flight
 at it. At a caller's end its records lose their destination, each of its
@@ -310,10 +311,17 @@ deliver(Domain, #entry{to = {Caller, Ref}, owner = Owner, record = Record}, Answ
     Core1 = emit({reply, Caller, Ref, Answer}, Core),
     caller(Caller, fun(#caller{records = N} = C) -> opened(Domain, Owner, Record, Answer, C#caller{records = N - 1}) end,
            Core1);
-deliver(Domain, #entry{to = none, owner = Owner, record = Record}, {ok, Open, _}, Core) when element(1, Record) =:= open ->
-    admit(#entry{owner = Owner, record = {close, none, Open}, to = none}, Domain, Core);
-deliver(_, #entry{to = none}, _, Core) ->
-    Core.
+deliver(Domain, #entry{to = none, owner = Owner, record = Record}, Answer, Core) ->
+    case made_open(Record, Answer) of
+        {ok, Open} -> admit(#entry{owner = Owner, record = {close, none, Open}, to = none}, Domain, Core);
+        none -> Core
+    end.
+
+%% The open a record's answer made, which its caller holds: an open's, or a
+%% mkdir's with hold. No other answer makes one.
+made_open({open, _, _, _, _, _}, {ok, Open, _}) -> {ok, Open};
+made_open({mkdir, _, _, _, _, true}, {ok, Open, _}) -> {ok, Open};
+made_open(_, _) -> none.
 
 %%% Callers
 
@@ -341,10 +349,11 @@ closing(Owner, {close, _, Open}, #caller{opens = Opens} = C) ->
 closing(_, _, C) ->
     C.
 
-opened(Domain, Owner, Record, {ok, Open, _}, #caller{opens = Opens} = C) when element(1, Record) =:= open ->
-    C#caller{opens = Opens#{{Owner, Open} => Domain}};
-opened(_, _, _, _, C) ->
-    C.
+opened(Domain, Owner, Record, Answer, #caller{opens = Opens} = C) ->
+    case made_open(Record, Answer) of
+        {ok, Open} -> C#caller{opens = Opens#{{Owner, Open} => Domain}};
+        none -> C
+    end.
 
 %% A caller's end: its entries in flight and queued records lose their
 %% destination, its held records waiting for a wait entry are dropped, its

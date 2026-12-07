@@ -60,6 +60,7 @@ class ErxFileGrammarTest < Minitest::Test
       "  record odd\n    field place place\n    field access access\n    changes bytes when access is all" =>
         /access cannot hold all/,
       "  record odd\n    field open open\n    waits when wait\n    field wait boolean" => /wait is no boolean field above/,
+      "  record odd\n    field open open\n    changes nothing\n    reply qid qid when open" => /open is no boolean field above/,
       "  record odd\n    cancels" => /one cancels record/,
       "  record ok\n    field open open" => /cannot be named ok/,
       "  record close\n    field open open\n    changes nothing" => /duplicate record/,

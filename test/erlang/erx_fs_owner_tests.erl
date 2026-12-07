@@ -89,7 +89,7 @@ grants_are_their_domains_test() ->
     ?assertEqual(Sub, ino(reply(1, r(getattr, [{grant, 12, []}]), O0))),
     %% Nothing above the narrower grant's root, and no write through it.
     ?assertEqual({error, enoent}, reply(1, r(getattr, [{grant, 12, [<<"a">>]}]), O0)),
-    ?assertEqual({error, erofs}, reply(1, r(mkdir, [{grant, 12, []}, <<"x">>, 8#755]), O0)),
+    ?assertEqual({error, erofs}, reply(1, r(mkdir, [{grant, 12, []}, <<"x">>, 8#755, false]), O0)),
     ?assertEqual({error, erofs}, reply(1, r(open, [{grant, 12, [<<"s">>]}, write, [], 0]), O0)),
     {Narrow, O1} = open(1, {grant, 12, [<<"s">>]}, read, O0),
     {Wide, O2} = open(1, {grant, 11, [<<"top">>]}, read, O1),
@@ -202,7 +202,7 @@ a_directory_place_is_a_directory_test() ->
     ?assertEqual({ok, F}, ?TREE:ino(Fs, [<<"h">>])),
     {H, O3} = open(1, {grant, 11, [<<"h">>]}, none, O2),
     ?assertEqual({error, enotdir}, reply(1, r(rename, [{open, H, []}, <<"h">>, {grant, 11, []}, <<"x">>]), O3)),
-    ?assertEqual({error, enotdir}, reply(1, r(mkdir, [{grant, 11, [<<"top">>]}, <<"x">>, 8#755]), O3)),
+    ?assertEqual({error, enotdir}, reply(1, r(mkdir, [{grant, 11, [<<"top">>]}, <<"x">>, 8#755, false]), O3)),
     {Top, O4} = open(1, {grant, 11, [<<"top">>]}, read, O3),
     ?assertEqual({error, enotdir}, reply(1, r(readdir, [Top, 0, 4096]), O4)),
     ?assertEqual(0, ?TREE:calls(Fs, readdir) + ?TREE:calls(Fs, make)),
@@ -247,6 +247,22 @@ opens_per_grant_are_bounded_test() ->
     ?assertEqual({error, emfile}, reply(1, r(open, [{grant, 11, [<<"top">>]}, none, [], 0]), Full)),
     {ok, Closed} = call(1, r(close, [hd(Opens)]), Full),
     ?assertMatch({ok, _, _}, reply(1, Open, Closed)).
+
+%% A mkdir with hold answers an open with no access of the directory it made,
+%% which counts against the same bound: at the bound it is refused emfile and
+%% makes nothing. The open is held as an open's walk holds its node: a remove
+%% through it removes the directory by the name it was made under.
+a_held_mkdir_answers_its_open_test() ->
+    {Fs, _, O0} = new([{11, 1, rw, []}]),
+    {{ok, Dir, Qid}, O1} = call(1, r(mkdir, [{grant, 11, []}, <<"held">>, 8#755, true]), O0),
+    ?assertMatch({ok, #{qid := Qid}}, reply(1, r(getattr, [{open, Dir, []}]), O1)),
+    {ok, O2} = call(1, r(remove, [Dir]), O1),
+    ?assertEqual(none, ?TREE:ino(Fs, [<<"held">>])),
+    {_, Full} = lists:mapfoldl(fun(_, O) -> open(1, {grant, 11, [<<"top">>]}, none, O) end,
+                               O2, lists:seq(1, erx_fs_owner:opens_max())),
+    ?assertEqual({error, emfile}, reply(1, r(mkdir, [{grant, 11, []}, <<"spent">>, 8#755, true]), Full)),
+    ?assertEqual(none, ?TREE:ino(Fs, [<<"spent">>])),
+    ?assertMatch({ok, _}, reply(1, r(mkdir, [{grant, 11, []}, <<"spent">>, 8#755, false]), Full)).
 
 %% Opens with no access count against the same bound.
 opens_with_no_access_are_bounded_test() ->
@@ -572,7 +588,7 @@ qids_in_replies_test() ->
     ?assertMatch({2, _, _}, QK),
     ?assertEqual({walked, place, 1, link, ?TREE:qids(Fs, [<<"a">>, <<"k">>])},
                  reply(1, r(getattr, [{grant, 11, [<<"a">>, <<"k">>, <<"f">>]}]), O2)),
-    {{ok, QD}, O3} = call(1, r(mkdir, [{grant, 11, [<<"a">>]}, <<"d">>, 8#755]), O2),
+    {{ok, QD}, O3} = call(1, r(mkdir, [{grant, 11, [<<"a">>]}, <<"d">>, 8#755, false]), O2),
     ?assertEqual(lists:last(?TREE:qids(Fs, [<<"a">>, <<"d">>])), QD),
     {ok, #{qid := QF, data_version := Version, valid := Valid}} = reply(1, r(getattr, [{grant, 11, Abf}]), O3),
     ?assertEqual(lists:last(?TREE:qids(Fs, Abf)), QF),

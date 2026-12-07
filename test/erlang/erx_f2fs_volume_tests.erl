@@ -2342,7 +2342,7 @@ a_grant_sets_modes_times_and_sizes_test() ->
     Ssh = place(Grant, [<<"ssh">>]),
     Key = place(Grant, [<<"ssh">>, <<"key">>]),
     try
-        {ok, _} = recorded(Grant, {mkdir, place(Grant, []), <<"ssh">>, 8#755}),
+        {ok, _} = recorded(Grant, {mkdir, place(Grant, []), <<"ssh">>, 8#755, false}),
         ok = recorded(Grant, {setattr, Ssh, #{mode => 8#700}}),
         ok = recorded(Grant, {setattr, Ssh, #{atime => {54, 0}, mtime => {55, 0}}}),
         ?assertMatch({ok, #{mode := 8#40700, atime := {54, 0}, mtime := {55, 0}}}, recorded(Grant, {getattr, Ssh})),
@@ -2368,7 +2368,7 @@ a_stat_of_three_names_is_one_message_to_the_volume_test() ->
     Grant = started(erx_fs:grant(Volume, rw, #{args => {<<"/">>, #{}}})),
     Names = [<<"a">>, <<"b">>, <<"c">>],
     try
-        _ = [{ok, _} = recorded(Grant, {mkdir, place(Grant, lists:sublist(Names, N - 1)), lists:nth(N, Names), 8#755})
+        _ = [{ok, _} = recorded(Grant, {mkdir, place(Grant, lists:sublist(Names, N - 1)), lists:nth(N, Names), 8#755, false})
              || N <- [1, 2, 3]],
         Stat = {getattr, place(Grant, Names)},
         {ok, _} = recorded(Grant, Stat),
@@ -2399,7 +2399,7 @@ a_volume_serving_stays_within_its_heap_bound_test_() ->
         Payload = binary:copy(<<"x">>, 4096),
         Places = [[integer_to_binary(D), integer_to_binary(F)] || D <- lists:seq(1, 20), F <- lists:seq(1, 100)],
         try
-            [{ok, _} = recorded(Grant, {mkdir, place(Grant, []), integer_to_binary(D), 8#755}) || D <- lists:seq(1, 20)],
+            [{ok, _} = recorded(Grant, {mkdir, place(Grant, []), integer_to_binary(D), 8#755, false}) || D <- lists:seq(1, 20)],
             [begin
                  {ok, Open, _} = recorded(Grant, {open, place(Grant, Place), rdwr, [create], 8#644}),
                  {ok, 4096, _} = recorded(Grant, {write, Open, 0, Payload}),

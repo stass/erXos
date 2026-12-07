@@ -561,7 +561,8 @@ caller asks the owner again for what the owner held a moment before:
 * a record whose walk stops short of its names, as below, replies with
   the same list: the qid of each name it walked and, when it stopped
   at a link, the link's last;
-* `mkdir` and `symlink` reply `{ok, Qid}`, the made node's;
+* `mkdir` and `symlink` reply `{ok, Qid}`, the made node's, and a
+  `mkdir` with `hold` `{ok, Open, Qid}`, as below;
 * `getattr`'s attributes carry the node's qid in place of its inode
   number, whose value is the qid's path, and its `data_version`, with
   that field's bit in the mask when the tree gave it.
@@ -577,8 +578,32 @@ A record makes nothing its sender must later drop. An operation on a
 place walks the names and runs in one request of its owner; when the
 walk stops at a link or short of its names, the operation has not run,
 the reply says how many names were walked and what was met, with their
-qids, and the caller's resolver goes on from there. Only `open` makes
-anything, an open, which `close` ends.
+qids, and the caller's resolver goes on from there. Only `open`, and a
+`mkdir` with `hold`, make anything, an open, which `close` ends.
+
+**A `mkdir` with `hold` answers an open of the directory it made.** Its
+reply is `{ok, Open, Qid}`: an open with no access of the made
+directory, held as any open with no access is (below), and the
+directory's qid. The owner makes the directory and its open in one
+request, or neither: a grant whose opens are spent refuses the `mkdir`
+`EMFILE` before it makes anything, and when the tree's `hold` of the node
+its `make` has just answered fails, the owner unlinks that node again
+before it answers the failure. So a caller
+that needs the directory walks its name no second time, no process can
+remove the name and make another under it between the two, and no
+directory is made that its caller cannot hold. The window system's
+client needs that: a window lives while an open of its directory holds
+it, so a window made with no open would outlive its client
+([design-display.md](design-display.md#the-window-tree)). It costs one
+record, which makes the directory and its open; a `mkdir` and an `open`
+of its name would be two. A caller that does not want the open would
+close it, one more record and one more round, so a `mkdir` holds only
+when its record says `hold`: the window system's client is the one
+caller that does, and a program's `mkdir`, the bridge's `Tmkdir` and an
+Erlang caller's `file:make_dir/1` send `mkdir` without it and get
+`{ok, Qid}`. The open counts against the grant's opens, and the sender
+keeps it as its caller's and closes it at the caller's end as it does
+an `open`'s, as [Crossings](#crossings) states.
 
 An `open` takes an access mode: read, write, both, or **none**. An open
 with no access holds its node and nothing else, as FreeBSD's `O_PATH`
@@ -592,8 +617,11 @@ serves `getattr`, `setattr` by node, `readlink`, the extended
 attributes, a place's start, an `open` with no names, which opens the
 node it holds with an access mode, as FreeBSD's `openat` with an empty
 path and `O_EMPTY_PATH` does, and the two records below that act on
-the name it was walked to. The bridge is its one user
-([The bridge](#the-bridge)); a program is not offered it.
+the name it was walked to. The bridge, the Erlang client's walk of a
+path longer than one record carries, and the window system's client,
+through a `mkdir` with `hold`, are its users ([The bridge](#the-bridge),
+[design-display.md](design-display.md#the-window-tree)); a program is
+not offered it.
 
 **An open with no access whose last name is a link opens the link
 itself**, as FreeBSD's `open` with `O_PATH` and `O_NOFOLLOW` does:
@@ -1132,7 +1160,8 @@ the sender, and the caller's flush waits for no event.
 
 **The sender closes an ended caller's opens.** For each Erlang caller
 it also keeps the opens the caller holds at other domains, from the
-records that pass through it: an `open`'s reply adds one, and the
+records that pass through it: an `open`'s reply, or a `mkdir`'s with
+`hold`, adds one, and the
 caller's `close` takes it away. At the caller's end it sends a `close`
 for each, a record like any other on a work entry, so no open of an
 ended process stays at an owner until its grant or its domain ends. It
@@ -2272,6 +2301,7 @@ the programs suite on QEMU; the others run on the host.
 | an `unlink` of the last name of a closed 64 KiB file in `/tmp` | the reserve full | steps; pages returned to the domain, after the step | 1; 16 |
 | `stat` of a path of three names on another domain's tree whose names and attributes its owner filled | | records each way through the lanes; Erlang messages in either domain; opens made; rows left after the reply | 1 and 1; 0; 0; 0 |
 | the same at rung 3, on a stand-in owner | | messages each way between the domains; messages each way inside the client domain, through its sender; the owner's messages to any other process; opens made; the owner's rows after the reply | 1 and 1; 1 and 1; 0; 0; 0 |
+| a `mkdir` with `hold`, as the window system's client makes a window | a grant's owner over a stand-in tree, then the same grant with its opens spent | records handed to the owner for the directory and its open; opens made; directories made once the opens are spent | 1; 1; 0 |
 | a `write` of 4 KiB on another domain's file, then a `read` of it from a second client | | records handed to the owner; change reports in the owner's reply; the second client's answer | 1; 1; the bytes written |
 | `open`, a 4 KiB `read` and `close` on the same | | messages each way for each, the deferred `close` among them; copies of the read's bytes on both sides; the owner's rows and opens after the `close`'s reply | 1 and 1 each; 4: the cached block goes into the reply uncopied, then into the connection's lane, out of it, into the data slot, into the caller's buffer; 0 and 0 |
 | a second 4 KiB `read` of the same block on F2FS's volume over a stand-in device | the block read before | device reads; cache inserts | 0; 0 |

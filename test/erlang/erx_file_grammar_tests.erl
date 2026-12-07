@@ -31,7 +31,7 @@ records() ->
      {getattr, ?WORK, ?AT},
      {setattr, ?WORK, ?PLACE, #{mode => 8#644, atime => {1, 0}}},
      {readdir, ?WORK, 9, 0, 4096},
-     {mkdir, ?WORK, ?PLACE, <<"d">>, 8#755},
+     {mkdir, ?WORK, ?PLACE, <<"d">>, 8#755, false},
      {unlink, ?WORK, ?PLACE, <<"d">>, true},
      {rename, ?WORK, ?PLACE, <<"a">>, {grant, 5, []}, <<"b">>},
      {link, ?WORK, ?AT, ?PLACE, <<"l">>},
@@ -65,14 +65,14 @@ name_test() ->
     ?assertNot(?G:is_name(TooLong)),
     ?assert(ok({getattr, ?WORK, {grant, 1, [Longest]}})),
     ?assertNot(ok({getattr, ?WORK, {grant, 1, [TooLong]}})),
-    ?assertNot(ok({mkdir, ?WORK, ?PLACE, TooLong, 0})).
+    ?assertNot(ok({mkdir, ?WORK, ?PLACE, TooLong, 0, false})).
 
 %% A walk only descends: no "..", ".", empty name, slash, NUL or invalid UTF-8.
 dotdot_test() ->
     [begin
          ?assertNot(?G:is_name(Bad)),
          ?assertNot(ok({getattr, ?WORK, {grant, 1, [<<"a">>, Bad]}})),
-         ?assertNot(ok({mkdir, ?WORK, ?PLACE, Bad, 0}))
+         ?assertNot(ok({mkdir, ?WORK, ?PLACE, Bad, 0, false}))
      end || Bad <- [<<"..">>, <<".">>, <<>>, <<"a/b">>, <<"a", 0>>, <<16#ff>>, "a", a]],
     ?assert(?G:is_name(<<"...">>)),
     ?assert(?G:is_name(<<"..a">>)).
@@ -218,7 +218,13 @@ qids_test() ->
          ?assertEqual({ok, {ok, ?QID}}, ?G:decode_reply(Made, {ok, ?QID})),
          ?assertEqual({error, eio}, ?G:decode_reply(Made, ok)),
          ?assertEqual({error, eio}, ?G:decode_reply(Made, {ok, {0, 1 bsl 32, 0}}))
-     end || Made <- [{mkdir, ?WORK, ?PLACE, <<"d">>, 8#755}, {symlink, ?WORK, ?PLACE, <<"s">>, <<"t">>}]].
+     end || Made <- [{mkdir, ?WORK, ?PLACE, <<"d">>, 8#755, false}, {symlink, ?WORK, ?PLACE, <<"s">>, <<"t">>}]],
+    %% A mkdir with hold answers the made directory's open before its qid, and only then.
+    Held = {mkdir, ?WORK, ?PLACE, <<"d">>, 8#755, true},
+    ?assertEqual({ok, {ok, 3, ?QID}}, ?G:decode_reply(Held, {ok, 3, ?QID})),
+    ?assertEqual({error, eio}, ?G:decode_reply(Held, {ok, ?QID})),
+    ?assertEqual({error, eio}, ?G:decode_reply(Held, {ok, 1 bsl 32, ?QID})),
+    ?assertEqual({error, eio}, ?G:decode_reply({mkdir, ?WORK, ?PLACE, <<"d">>, 8#755, false}, {ok, 3, ?QID})).
 
 %% held answers only a read or a write on a work entry: one on a wait entry is the
 %% keeper's, and no other record is ever held.

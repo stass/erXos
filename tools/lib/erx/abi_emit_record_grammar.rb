@@ -132,7 +132,7 @@ module Erx
       # checks, and one for each place field's stopped walk.
       def replies
         clauses = @records.reject { |record| record.fetch(:cancels) }
-                          .flat_map { |record| [own_reply(record), *held_reply(record), *walked_replies(record)] }
+                          .flat_map { |record| [*own_replies(record), *held_reply(record), *walked_replies(record)] }
         "%% A record's own reply, or for a field that holds a place, a walk that stopped at the\n" \
           "%% name at index WalkedCount of the place's names: at a link, or at an errno past its\n" \
           "%% first name, with the qids of the names walked and the link's; or held, for a\n" \
@@ -142,12 +142,31 @@ module Erx
           "is_error({error, Errno}) ->\n    lists:member(Errno, ?ERRNOS);\nis_error(_) ->\n    false."
       end
 
-      def own_reply(record)
-        checks = record.fetch(:checks)
-        fields = record.fetch(:reply)
+      # One clause for each value of the boolean fields a reply field is
+      # answered "when": the clause binds each to its atom and holds the reply
+      # fields its values answer, and the checks on those fields alone.
+      def own_replies(record)
+        conditions = record.fetch(:reply_when).values.uniq
+        [true, false].repeated_permutation(conditions.size).map do |values|
+          bound = conditions.zip(values).to_h
+          fields = record.fetch(:reply).select do |field, _|
+            condition = record.fetch(:reply_when)[field]
+            condition.nil? || bound.fetch(condition)
+          end
+          own_reply(record, fields, bound)
+        end
+      end
+
+      def own_reply(record, fields, bound)
+        answered = fields.map(&:first)
+        checks = record.fetch(:checks).select { |item| answered.include?(item.dig(:reply, :field)) }
         counted = record.fetch(:places).first if fields.any? { |_, kind| kind == Records::QIDS_KIND }
         read_request = checks.map { |item| item.dig(:request, :field) } + [counted].compact
-        request_names = record.fetch(:fields).map { |field, _| read_request.include?(field) ? variable(field) : '_' }
+        request_names = record.fetch(:fields).map do |field, _|
+          next bound.fetch(field).to_s if bound.key?(field)
+
+          read_request.include?(field) ? variable(field) : '_'
+        end
         reply_variable = lambda do |field|
           base = variable(field)
           record.fetch(:fields).any? { |name, _| variable(name) == base } ? "Reply#{base}" : base

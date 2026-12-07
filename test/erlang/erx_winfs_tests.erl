@@ -186,7 +186,7 @@ by(Holder, Fun) ->
 %% until the open closes, at the latest at the caller's end: that open, or the mkdir's
 %% refusal.
 mkdir(Grant, Name) ->
-    case call(Grant, {mkdir, tag, place(Grant, []), Name, 8#755}) of
+    case call(Grant, {mkdir, tag, place(Grant, []), Name, 8#755, false}) of
         {ok, _Qid} ->
             {ok, Dir, _} = call(Grant, {open, tag, place(Grant, [Name]), none, [directory], 0}),
             {ok, Dir};
@@ -851,7 +851,7 @@ window_holds() ->
     World = start(answer),
     _ = give_area(?SESSION),
     Session = mint(?SESSION, #{session => true, windows => 2}),
-    {ok, _} = call(Session, {mkdir, tag, place(Session, []), <<"w">>, 8#755}),
+    {ok, _} = call(Session, {mkdir, tag, place(Session, []), <<"w">>, 8#755, false}),
     Wctl = open(Session, <<"w">>, <<"wctl">>, ?O_RDWR),
     {ok, Dir, _} = call(Session, {open, tag, place(Session, [<<"w">>]), none, [directory], 0}),
     {ok, Again, _} = call(Session, {open, tag, place(Session, [<<"w">>]), none, [directory], 0}),

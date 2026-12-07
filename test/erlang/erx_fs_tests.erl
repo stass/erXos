@@ -150,7 +150,7 @@ asked(Owner, D, Entry, Request) ->
     replied(Owner, ask(Owner, D, Entry, Request), 2000).
 
 %% A mkdir under grant No's root: what it answers shows whose grant it reached.
-mkdir(No, Name) -> {mkdir, {grant, No, []}, Name, 8#755}.
+mkdir(No, Name) -> {mkdir, {grant, No, []}, Name, 8#755, false}.
 
 %% One domain's two grants on one tree keep their own rights, each record reaching the
 %% grant its number names; a grant taken back answers eacces to its old number and, made
@@ -498,7 +498,7 @@ writes(G) ->
     Root = at(G, []),
     [{open, at(G, [<<"f">>]), write, [], 0}, {open, at(G, [<<"f">>]), rdwr, [], 0},
      {open, at(G, [<<"f">>]), read, [trunc], 0}, {open, at(G, [<<"n">>]), read, [create], 8#644},
-     {mkdir, Root, <<"d">>, 8#755}, {unlink, Root, <<"f">>, false},
+     {mkdir, Root, <<"d">>, 8#755, false}, {unlink, Root, <<"f">>, false},
      {rename, Root, <<"f">>, Root, <<"g">>}, {link, at(G, [<<"f">>]), Root, <<"h">>},
      {symlink, Root, <<"s">>, <<"t">>}, {setattr, at(G, [<<"f">>]), #{mode => 8#600}}].
 
@@ -569,7 +569,7 @@ truncate_through_a_read_only_open_is_refused_test() ->
 %% too small for the first entry is einval.
 readdir_fills_its_count_test() ->
     Grant = grant(rw),
-    [{ok, _} = call(Grant, {mkdir, at(Grant, [<<"a">>]), <<(integer_to_binary(N))/binary, (binary:copy(<<"x">>, 18))/binary>>, 8#755})
+    [{ok, _} = call(Grant, {mkdir, at(Grant, [<<"a">>]), <<(integer_to_binary(N))/binary, (binary:copy(<<"x">>, 18))/binary>>, 8#755, false})
      || N <- lists:seq(10, 49)],
     Open = open(Grant, at(Grant, [<<"a">>]), read),
     Entry = ?ERX_P9_DIRENT_FIXED + 20,
@@ -586,7 +586,7 @@ directory_operations_on_a_file_or_a_link_reach_no_tree_test() ->
     File = open(Grant, at(Grant, [<<"f">>]), read),
     _ = tree_calls(),
     ?assertEqual({error, enotdir}, call(Grant, {readdir, File, 0, 4096})),
-    ?assertEqual({error, enotdir}, call(Grant, {mkdir, at(Grant, [<<"f">>]), <<"d">>, 8#755})),
+    ?assertEqual({error, enotdir}, call(Grant, {mkdir, at(Grant, [<<"f">>]), <<"d">>, 8#755, false})),
     ?assertEqual([], [C || C <- tree_calls(), C =/= walk]),
     stop(Grant).
 
@@ -599,7 +599,7 @@ stale(Args) ->
 
 answers_with_a_state_are_eio_in_the_grant_test() ->
     Grant = stale([{stale, [make, getattr]}]),
-    ?assertEqual({error, eio}, call(Grant, {mkdir, at(Grant, []), <<"d">>, 8#755})),
+    ?assertEqual({error, eio}, call(Grant, {mkdir, at(Grant, []), <<"d">>, 8#755, false})),
     ?assertEqual({error, eio}, call(Grant, {getattr, at(Grant, [<<"a">>])})),
     ?assertMatch({ok, _, _}, call(Grant, {open, at(Grant, [<<"a">>]), read, [], 0})),
     stop(Grant).

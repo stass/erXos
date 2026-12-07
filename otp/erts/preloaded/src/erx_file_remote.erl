@@ -321,7 +321,7 @@ make_dir(Grant, Where) ->
 %% A directory made with Mode, which a native program's mkdir gives less its umask.
 -spec make_dir(grant(), where(), 0..8#7777) -> ok | {error, posix()} | resume().
 make_dir(Grant, Where, Mode) ->
-    made(Grant, Where, fun(Place, Name) -> {mkdir, ?TAG, Place, Name, Mode} end).
+    made(Grant, Where, fun(Place, Name) -> {mkdir, ?TAG, Place, Name, Mode, false} end).
 
 -spec make_symlink(grant(), where(), Target :: path()) -> ok | {error, posix()} | resume().
 make_symlink(Grant, Where, EncodedTarget) ->
@@ -1434,11 +1434,16 @@ one(Grant, Record) ->
     Answer.
 
 %% Records to the grant's owner, every one sent before any reply is taken, and their
-%% answers in order.
+%% answers in order. A record the grammar marks as changing anything is refused erofs,
+%% sending nothing, through an entry that is not rw, so a read-only bind of an rw grant
+%% writes nothing whichever caller built the record; an operation that writes looks its
+%% names up first only for FreeBSD's order of errors.
 -spec records(grant(), [tuple()]) -> [term()].
-records(Grant, Records) ->
-    {Owner, _, _} = Grant,
-    Sent = [put_record(Owner, Record) || Record <- Records],
+records({Owner, _, Rights}, Records) ->
+    Sent = [case Rights =/= rw andalso erx_file_grammar:writes(Record) of
+                true -> {error, erofs};
+                false -> put_record(Owner, Record)
+            end || Record <- Records],
     [taken(Pending) || Pending <- Sent].
 
 %% A record to Owner, a grant's owner: to an owner of the caller's own domain it goes bare, its tag a reference made
@@ -1480,8 +1485,8 @@ taken({ok, {sender, _, Ref, Monitor} = Pending}) ->
         ?ERX_FILE_MSG_ANSWER(Ref, _) = Message -> answer(Message, Pending);
         ?DOWN(Monitor) = Message -> answer(Message, Pending)
     end;
-taken({error, eio}) ->
-    {error, eio}.
+taken({error, _} = Refused) ->
+    Refused.
 
 answer(Message, Pending) ->
     {answer, Answer} = answered(Message, Pending),

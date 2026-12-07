@@ -70,8 +70,11 @@ walk that fails at a name past its first answers
 `{walked, Field, Count, Errno, Qids}`, `Count` names walked before it. A
 reply that reaches or makes a node carries the qids the tree answered: an
 open those of the nodes its walk reached, or its start's; a mkdir and a
-symlink the made node's; a getattr its node's, with its data_version. An
-open with no access whose last name is a link opens the link.
+symlink the made node's; a getattr its node's, with its data_version. A
+mkdir with `hold` also answers an open with no access of the directory it
+made, which `admit/3` refuses `emfile` before anything is made when the
+grant's opens are spent, so no directory is made that its caller cannot
+hold. An open with no access whose last name is a link opens the link.
 
 A tree that offers `forget/2` holds each node its `walk/3` and `make/4`
 answer for the grant, for one record: `loose` lists the nodes answered
@@ -646,6 +649,8 @@ open_of(N, #domain{opens = Opens}) ->
 %% The access mode an open record needs, and the opens a grant may hold.
 admit({open, _, _, _, _, _}, _, #grant{opens = Opens}) when Opens >= ?OPENS_MAX ->
     refuse(emfile);
+admit({mkdir, _, _, _, _, true}, _, #grant{opens = Opens}) when Opens >= ?OPENS_MAX ->
+    refuse(emfile);
 admit({open, _, _, none, Flags, _}, _, _) ->
     case lists:member(create, Flags) orelse lists:member(trunc, Flags) of
         true -> refuse(einval);
@@ -737,8 +742,10 @@ run({readlink, _, _}, [{place, Start, Names}], Step) ->
              fun({Node, _, _}, _, S) -> reply(fun shaped/1, tree(readlink, [Node], {error, einval}, S)) end);
 run({statfs, _, _}, [{place, Start, Names}], Step) ->
     on_place(place, Start, Names, Step, fun(_, _, S) -> reply(fun shaped/1, tree(statfs, [], S)) end);
-run({mkdir, _, _, Name, Mode}, [{place, Start, Names}], #step{from = From} = Step) ->
+run({mkdir, _, _, Name, Mode, false}, [{place, Start, Names}], #step{from = From} = Step) ->
     on_dir(place, Start, Names, Step, fun(Dir, _, S) -> make(Dir, Name, {directory, Mode, From}, S) end);
+run({mkdir, _, _, Name, Mode, true}, [{place, Start, Names}], #step{from = From} = Step) ->
+    on_dir(place, Start, Names, Step, fun(Dir, _, S) -> make_held(Dir, Name, {directory, Mode, From}, S) end);
 run({symlink, _, _, Name, Target}, [{place, Start, Names}], Step) ->
     on_dir(place, Start, Names, Step, fun(Dir, _, S) -> make(Dir, Name, {symlink, Target}, S) end);
 run({unlink, _, _, Name, Directory}, [{place, Start, Names}], Step) ->
@@ -915,7 +922,8 @@ make_open(Access, Flags, Mode, Dir, Name, Walked, Step) ->
     end.
 
 %% The one place an open is made: its number is the domain's next free one,
-%% and its reply carries the qids of the nodes its walk reached.
+%% and its reply carries the qids of the nodes its walk reached, or a held
+%% mkdir's the made directory's qid.
 add_open(#open{} = Open0, Qids, #step{grant_no = No, grant = #grant{opens = Count} = Grant, opener = Opener,
                                       domain = #domain{opens = Opens, next_open = Next} = D} = Step) ->
     N = free_open(Next, Opens),
@@ -1031,6 +1039,24 @@ make(Dir, Name, What, Step) ->
     case tree(make, [Dir, binary:copy(Name), What], {error, eperm}, Step) of
         {{ok, Node, _}, Step1} when element(1, What) =:= link -> {{reply, ok}, loose(Node, Step1)};
         {{ok, Node, Qid}, Step1} -> {{reply, {ok, Qid}}, loose(Node, Step1)};
+        {Other, Step1} -> {{reply, failed(Other)}, Step1}
+    end.
+
+%% A mkdir with hold answers the made directory's open with no access, held as an
+%% open's walk holds its node (hold_open/5), so no caller walks its name again and
+%% no node is made that no open holds: admit/3 refused it emfile before anything was
+%% made, and a node whose hold fails is unlinked again before the failure is answered.
+make_held(Dir, Name0, What, Step) ->
+    Name = binary:copy(Name0),
+    case tree(make, [Dir, Name, What], {error, eperm}, Step) of
+        {{ok, Node, Qid}, Step1} when ?IS_QID(Qid) ->
+            case hold_open(Node, Qid, {Dir, Name}, Qid, loose(Node, Step1)) of
+                {{reply, {error, _}}, Step2} = Refused ->
+                    {_, Step3} = tree(unlink, [Dir, Name, {node, Node}], {error, eperm}, Step2),
+                    setelement(2, Refused, Step3);
+                Held ->
+                    Held
+            end;
         {Other, Step1} -> {{reply, failed(Other)}, Step1}
     end.
 

@@ -144,7 +144,7 @@ a_grant_serves_its_row_s_rights_test_() ->
     Writes = fun(Grant) ->
                      [{open, place(Grant, [<<"n">>]), read, [create], 8#644},
                       {open, place(Grant, [<<"f">>]), write, [], 0},
-                      {mkdir, root(Grant), <<"d">>, 8#755}]
+                      {mkdir, root(Grant), <<"d">>, 8#755, false}]
              end,
     Answers = fun(Limits) ->
                       with_grants(fun(Grants) ->

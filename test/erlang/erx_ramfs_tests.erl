@@ -203,7 +203,7 @@ a_stopped_walk_keeps_nothing_test() ->
 a_removed_directorys_fid_keeps_it_until_its_clunk_test() ->
     Grant = start(),
     Free = free(Grant),
-    {ok, _} = call(Grant, {mkdir, at(Grant, []), <<"d">>, 8#755}),
+    {ok, _} = call(Grant, {mkdir, at(Grant, []), <<"d">>, 8#755, false}),
     Held = hold(Grant, [<<"d">>]),
     ok = call(Grant, {unlink, at(Grant, []), <<"d">>, true}),
     ?assertMatch({ok, #{nlink := 0}}, getattr(Grant, in(Held, []))),
@@ -297,7 +297,7 @@ named_requests(Grant, Name) ->
     [{open, at(Grant, [Name]), rdwr, [create], 8#644},
      {open, at(Grant, [Name]), none, [], 0},
      {getattr, at(Grant, [Name])},
-     {mkdir, Root, Name, 8#755},
+     {mkdir, Root, Name, 8#755, false},
      {symlink, Root, Name, <<"t">>},
      {link, at(Grant, [<<"f">>]), Root, Name},
      {unlink, Root, Name, false},
@@ -515,7 +515,7 @@ chain(Grant, Cursor, Depth) -> chain(Grant, Cursor, Depth, 0).
 chain(_Grant, Cursor, Depth, Depth) ->
     {Depth, Cursor};
 chain(Grant, Cursor, Depth, Made) ->
-    case call(Grant, {mkdir, in(Cursor, []), <<"d">>, 8#755}) of
+    case call(Grant, {mkdir, in(Cursor, []), <<"d">>, 8#755, false}) of
         {ok, _} ->
             Next = open(Grant, in(Cursor, [<<"d">>]), none),
             close(Grant, Cursor),
@@ -633,7 +633,7 @@ a_tmp_of_0_serves_at_its_bounds_test() ->
     [close(Grant, Open) || Open <- lists:nthtail(length(Opens) - 2, Opens)],
     Root = open(Grant, at(Grant, []), read),
     ?assertEqual({error, enospc}, call(Grant, {open, at(Grant, [<<"f">>]), rdwr, [create], 8#644})),
-    ?assertEqual({error, enospc}, call(Grant, {mkdir, at(Grant, []), <<"d">>, 8#755})),
+    ?assertEqual({error, enospc}, call(Grant, {mkdir, at(Grant, []), <<"d">>, 8#755, false})),
     ?assertEqual({error, enospc}, call(Grant, {symlink, at(Grant, []), <<"l">>, <<"t">>})),
     ?assert(lists:all(fun({error, _}) -> true; (_) -> false end, writes_in_flight(Grant, Root))),
     assert_serving(Grant, Monitor),
@@ -668,7 +668,7 @@ serves_at_its_bounds(Cap, Dirs) ->
     Grant = bounded(Cap),
     Monitor = monitor(process, pid(Grant)),
     Names = [long_name(N) || N <- lists:seq(1, Dirs)],
-    [{ok, _} = call(Grant, {mkdir, at(Grant, []), Name, 8#755}) || Name <- Names],
+    [{ok, _} = call(Grant, {mkdir, at(Grant, []), Name, 8#755, false}) || Name <- Names],
     Opens = walk_pool(Grant, Names),
     ?assertEqual(erx_fs_owner:opens_max(), length(Opens)),
     Spare = lists:last(Opens),
@@ -723,7 +723,7 @@ carved_names_pin_nothing_test() ->
     Grant = bounded(64 * 1024),
     Monitor = monitor(process, pid(Grant)),
     Name = long_name(1),
-    {ok, _} = call(Grant, {mkdir, at(Grant, []), Name, 8#755}),
+    {ok, _} = call(Grant, {mkdir, at(Grant, []), Name, 8#755, false}),
     Carried = [<<Name/binary, (binary:copy(<<N:32>>, 262080))/binary>> || N <- lists:seq(1, 64)],
     [{ok, _, _} = call(Grant, {open, at(Grant, [binary:part(Big, 0, 255)]), none, [], 0}) || Big <- Carried],
     erlang:garbage_collect(pid(Grant)),

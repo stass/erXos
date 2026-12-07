@@ -46,6 +46,7 @@ record(read) -> {read, none, 1, erlang:unique_integer([positive]) rem 100000000,
 record(stream) -> {read, none, ?STREAM, erlang:unique_integer([positive]) rem 100000000, 8};
 record(lock) -> {lock, none, 1, wrlck, 0, 1, 7, true};
 record(open) -> {open, none, {grant, 1, [<<"f">>]}, read, [], 0};
+record(mkdir) -> {mkdir, none, {grant, 1, []}, <<"d">>, 8#755, true};
 record({close, Open}) -> {close, none, Open}.
 
 %% Every event the model can take next.
@@ -388,6 +389,25 @@ a_record_outlives_its_caller_test() ->
               ?assertMatch(#{held := 0, queued := 0, callers := 0, owners := 0}, erx_file_sender:info())
       end).
 
+%% A mkdir with hold makes an open as an open does: one answered after its
+%% caller ended is closed, and so is one its caller held when it ended.
+a_held_mkdirs_open_ends_with_its_caller_test() ->
+    with_sender(
+      fun(Domains) ->
+              Owner = stand_in(Domains, 2),
+              A = caller(),
+              run(A, fun() -> erx_file_sender:send(Owner, record(mkdir)) end),
+              until(fun() -> maps:get(held, owner_state(Owner)) =:= 1 end),
+              stop(A),
+              answer_until(Owner, fun() -> maps:get(closes, owner_state(Owner)) =:= 1 end),
+              B = caller(),
+              run(B, fun() -> erx_file_sender:send(Owner, record(mkdir)) end),
+              answer_until(Owner, fun() -> length(replies(B)) =:= 1 end),
+              stop(B),
+              answer_until(Owner, fun() -> maps:get(closes, owner_state(Owner)) =:= 2 end),
+              ?assertMatch(#{opens := #{}}, owner_state(Owner))
+      end).
+
 %% A process that ends with no record in flight, holding an open at each of
 %% two owners of two domains: the sender's monitor of it outlived its last
 %% record, and it closes each open once.
@@ -608,7 +628,8 @@ answer(Domain, #{order := [Tag | Order], rows := Rows, opens := Opens, next := N
                           {read, _, _, _, _} -> {{ok, <<>>}, State};
                           {lock, _, _, _, _, _, _, _} -> {ok, State};
                           {close, _, _} -> {ok, State};
-                          {open, _, _, _, _, _} -> {{ok, Next, [{0, 0, Next}]}, State#{opens := Opens#{Next => made}, next := Next + 1}}
+                          {open, _, _, _, _, _} -> {{ok, Next, [{0, 0, Next}]}, State#{opens := Opens#{Next => made}, next := Next + 1}};
+                          {mkdir, _, _, _, _, true} -> {{ok, Next, {0, 0, Next}}, State#{opens := Opens#{Next => made}, next := Next + 1}}
                       end,
     Sender ! {erx_origin, Domain, ?ERX_FILE_MSG_REPLY(Tag, Reply)},
     State1#{order := Order, rows := maps:remove(Tag, Rows)}.

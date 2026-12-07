@@ -395,54 +395,49 @@ name(#{}) -> <<"w", (integer_to_binary(erlang:unique_integer([positive])))/binar
 allocation(#{buffer := none}) -> none;
 allocation(Options) when not is_map_key(buffer, Options) -> alloc.
 
-%% Makes the window, opens its directory with no access and opens each of its files, all
-%% in one round, then reads its channel and place and allocates its buffer. The
-%% directory's open holds the window for its life (docs/design-display.md, "The window
-%% tree"); one round has the owner take it right after the mkdir, in the order sent, so
-%% a caller's end between the two cannot leave a window no open holds. A refused mkdir
-%% closes whatever the round's opens reached, another process's window of that name.
+%% Makes the window, holding its directory by the mkdir's open with no access, and opens
+%% each of its files, all in one round, then reads its channel and place and allocates
+%% its buffer. The directory's open holds the window for its life (docs/design-display.md,
+%% "The window tree"); the owner makes it with the window or refuses both
+%% (docs/design-file-requests.md, "The file record"), so no window is made that no open
+%% holds. A refused mkdir closes whatever the round's opens reached, another process's
+%% window of that name.
 open_on({_, No, rw} = Tree, Peer, Name, Allocation) ->
-    Records = [{mkdir, ?TAG, {grant, No, []}, Name, 8#755},
-               {open, ?TAG, {grant, No, [Name]}, none, [directory], 0}
+    Records = [{mkdir, ?TAG, {grant, No, []}, Name, 8#755, true}
                | [{open, ?TAG, {grant, No, [Name, atom_to_binary(File)]}, Access, [], 0}
                   || {File, Access} <- files()]],
-    [Made, DirAnswer | Answers] = erx_file_remote:records(Tree, Records),
+    [Made | Answers] = erx_file_remote:records(Tree, Records),
     case Made of
-        {ok, _Qid} ->
-            opened_window(Tree, Peer, Name, Allocation, DirAnswer, Answers);
+        {ok, Dir, _Qid} ->
+            opened_window(Tree, Peer, Name, Allocation, Dir, Answers);
         Refused ->
-            close(Tree, [Open || {ok, Open, _} <- [DirAnswer | Answers]]),
+            close(Tree, [Open || {ok, Open, _} <- Answers]),
             refused(Refused)
     end.
 
-%% The window's directory was made: keep it whole or remove it. A failure once its
-%% directory is open removes it through that open, which the owner removes only while
-%% the name still names the node that open reached, so a refused open never removes a
-%% window another process made under the same name.
-opened_window(Tree, Peer, Name, Allocation, DirAnswer, Answers) ->
+%% The window's directory was made and Dir holds it: keep it whole or remove it. A
+%% failure removes it through Dir, which the owner removes only while the name still
+%% names the node Dir holds, so a failure never removes a window another process made
+%% under the same name.
+opened_window(Tree, Peer, Name, Allocation, Dir, Answers) ->
     Opens = maps:from_list([{File, Open} || {{File, _}, {ok, Open, _}} <- lists:zip(files(), Answers)]),
     %% The handle as far as the files: what read_with/4 and placed/1 need.
     Files = #{tree => Tree, peer => Peer, name => Name, opens => Opens},
     Answer = maybe
-                 ok ?= first_refusal([DirAnswer | Answers]),
+                 ok ?= first_refusal(Answers),
                  {ok, #{chan := Chan} = Display} ?= read_with(Files, ctl, ?ERX_WINDOWS_LINE_MAX, fun erx_win_core:ctl/1),
                  {ok, #{rect := Rect}} ?= placed(Files),
                  {ok, Own} ?= own(Allocation, Peer, Rect, Chan),
                  {ok, maps:merge(Files, Display#{own => Own, rect => Rect})}
              end,
-    case {Answer, DirAnswer} of
-        {{ok, Window}, {ok, Dir, _}} ->
+    case Answer of
+        {ok, Window} ->
             {ok, Window#{dir => Dir}};
-        {{error, _} = Refused, {ok, Dir, _}} ->
+        {error, _} = Refused ->
             %% A remove ends the open it names only when it removes; any other answer
             %% leaves the open to close.
             Removed = one(Tree, {remove, ?TAG, Dir}),
             close(Tree, [Dir || Removed =/= ok] ++ maps:values(Opens)),
-            Refused;
-        {{error, _} = Refused, _} ->
-            %% No open reached the directory, so nothing removes the window here and no
-            %% open holds it: it ends with its holder, the mkdir's sender, or with the grant.
-            close(Tree, maps:values(Opens)),
             Refused
     end.
 

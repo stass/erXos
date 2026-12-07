@@ -43,7 +43,9 @@
 # its tuple or none for a bare atom:
 # * "record NAME" starts a record; its lines follow.
 # * "field NAME KIND": a request field, in the record's order.
-# * "reply NAME KIND": a reply field, in the reply's order.
+# * "reply NAME KIND": a reply field, in the reply's order; with
+#   "when FIELD" the reply holds it only when the boolean request FIELD
+#   above is true.
 # * "check R.M le Q.M": a reply field held to a request field, measured
 #   as in protocols/9p.txt (value, bytes, length or packed).
 # * "changes WHAT", WHAT one of bytes, size, names or attrs, optionally
@@ -227,10 +229,14 @@ protocol erx_file
     field count count
     reply entries dirents
     check entries.packed le count.value
+  # With hold, the made directory's open with no access, made with it or
+  # not at all (docs/design-file-requests.md#the-file-record).
   record mkdir
     field place place
     field name name
     field mode mode
+    field hold boolean
+    reply open open when hold
     reply qid qid
     changes names
   record unlink

@@ -21,11 +21,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   a tick moves a repeat's time one period on from its last, as the design says, so after the window system
   stalls for a while each following tick sends one repeat at once until the repeat catches up with the clock.
   Settle in the design whether a late repeat skips to the next period after the tick.
-* [Medium] `erlang/apps/erx_display/src/erx_winfs.erl`, [The window tree](design-display.md#the-window-tree):
-  a refused open of a window's directory (`emfile`) after its mkdir leaves a window no open holds, which then
-  lasts until its holder, the domain's sender for a display of another domain, or its grant ends, keeping its
-  name and a `windows` quota. Fix by construction in `erx_fs_owner`: a `mkdir` that answers an open of the
-  made directory with no access, so no window is ever made unheld.
 * [Low] `erlang/apps/erx_display/src/erx_window.erl`, [The window tree](design-display.md#the-window-tree): `take/3`
   has no clause for a request of no known kind, so one a process of the display domain hands the keeper is a
   `function_clause` crash of the window, as `erx_line_core:take/3` refuses it `einval`. Fix: the same refusal, with its test.

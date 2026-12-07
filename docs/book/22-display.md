@@ -124,7 +124,8 @@ serves no terminal file, because a terminal is a program's choice
 (section 22.2.3).
 
 A window lives while an open of its directory holds it: its client
-keeps one, with no access, from the round that makes the window. The
+keeps one, with no access, which the `mkdir` that makes the window
+answers, so the window and its open are made together or not at all. The
 window ends when that open closes, which the client's end brings about
 in whichever domain it runs, when its directory is removed, or when
 the grant ends. The window server learns of each from the file

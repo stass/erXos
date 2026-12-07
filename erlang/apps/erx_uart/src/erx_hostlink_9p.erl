@@ -388,7 +388,7 @@ plan({readlink, Fid}, B) ->
 plan({statfs, Fid}, B) ->
     on([Fid], fun([N]) -> {statfs, ?TAG, {open, N, []}} end, B);
 plan({mkdir, Dir, Name, Mode, _Gid}, B) ->
-    on([Dir], fun([D]) -> {mkdir, ?TAG, {open, D, []}, Name, Mode band ?ALLPERMS} end, B);
+    on([Dir], fun([D]) -> {mkdir, ?TAG, {open, D, []}, Name, Mode band ?ALLPERMS, false} end, B);
 plan({symlink, Dir, Name, Target, _Gid}, B) ->
     on([Dir], fun([D]) -> {symlink, ?TAG, {open, D, []}, Name, Target} end, B);
 plan({link, Dir, Fid, Name}, B) ->

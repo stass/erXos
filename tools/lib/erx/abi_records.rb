@@ -108,6 +108,7 @@ module Erx
         line.fail!("a record cannot be named #{name}") if REPLY_ATOMS.include?(name)
         fields = []
         reply = []
+        reply_when = {}
         checks = []
         changes = []
         waits = nil
@@ -119,6 +120,9 @@ module Erx
           case [keyword, rest.size]
           in ['field', 2] then fields << field(rest, child, kinds)
           in ['reply', 2] then reply << field(rest, child, kinds)
+          in ['reply', 4] if rest[2] == 'when'
+            reply << field(rest.first(2), child, kinds)
+            reply_when[rest.first] = boolean_field(child, rest.last, fields)
           in ['check', 3] if rest[1] == 'le' then checks << [child, rest]
           in ['changes', 1] if rest == ['nothing']
             child.fail!('duplicate changes') if nothing
@@ -141,7 +145,7 @@ module Erx
         line.fail!('a record that holds may not wait or cancel') if holds && (waits || cancels)
         marks!(line, cancels: cancels, nothing: nothing, changes: changes, reply: reply, checks: checks)
         line.fail!('duplicate changes') unless changes.map { |item| item.fetch(:what) }.uniq.size == changes.size
-        { name: name, fields: fields.freeze, reply: reply.freeze, cancels: cancels, waits: waits, holds: holds,
+        { name: name, fields: fields.freeze, reply: reply.freeze, reply_when: reply_when.freeze, cancels: cancels, waits: waits, holds: holds,
           places: fields.select { |_, kind| kind == 'place' }.map(&:first).freeze,
           checks: checks.map { |child, rest| Protocols.check(rest, child, fields, reply, kinds) }.freeze,
           changes: changes.freeze }.freeze
