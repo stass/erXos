@@ -67,7 +67,11 @@ static _Thread_local hosted_thread_t *thread_self;
 
 _Static_assert(sizeof(erx_thread_start_t) <= sizeof(((erx_utcb_t *)NULL)->mr), "a start record fits the message registers");
 
-/* The record a handle indexes, free or not, or NULL for a value outside the handles. Under thread_lock. */
+/*
+ * The record a handle indexes, free or not, or NULL for a value outside the handles. Under thread_lock.
+ * A handle is its index with no generation, as on Fiasco: after a join, a handle of the old thread
+ * names the index's next thread (docs/design-fiasco.md, downsides table, FD2).
+ */
 static hosted_thread_t *
 thread_slot(uint64_t thread)
 {
