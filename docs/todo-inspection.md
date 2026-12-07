@@ -517,10 +517,17 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   closure ([plan.md](plan.md#m11-security-closure)), where a release build may prefer ending the machine with
   a crash record.
 
-* [Low] live, host-link files bridge (`erlang/apps/erx_uart/src/erx_hostlink_files.erl`): the bridge
-  still chooses own domain or sender and builds the record, send and cancel messages itself, a second
-  copy of what `erx_file_remote` exports as `put_record/2`, `answered/2` and `cancel/1`; route it
-  through those. Its tests (`test/erlang/erx_hostlink_9p_tests.erl`) drop the owner's wait, flush and
-  demonitor effects, so no case covers a held record against the bridge: a cancel answered `eintr`,
-  `eio` at a keeper's end, or a clunk that waits for its keepers. Add one with a read the test tree's
-  keeper holds.
+* [Medium] live, host-link files bridge (`erlang/apps/erx_uart/src/erx_hostlink_files.erl`, `init/2`): the
+  bridge watches only the sender that runs when it starts, while `erx_file_remote:put_record/2` looks the
+  sender up for every record, so a sender started later, or a record's own `DOWN` taken before the
+  tagged `sender_down`, sends a request on a fid whose open at another domain the old sender's end
+  closed through a new sender. Make it hold by construction: the bridge's records go only through the
+  sender it watches, or any end of a sender route ends the bridge.
+* [Medium] live, host-link files bridge (`erx_hostlink_files`, `#shell.pending`): the shell keeps the
+  record handles beside the core's slots and a cancel takes its handle by `map_get/2`, so a core effect
+  that drifts out of step ends the bridge. Have the core carry the handle (a `{sent, Ref, Handle}` event)
+  so a cancel names it. An own-domain owner's end fails each record in flight twice, by the core's
+  `owner_down` and by the record's own monitor, and the second is counted as `stray_reply`; and the
+  answer scan walks every pending record per message, up to the tags plus the closes, which an owner
+  that never answers lets grow. No case covers a record answered `eio` with no sender, a cancel through
+  the sender, `eio` at a keeper's end, or a clunk that waits for its keepers.

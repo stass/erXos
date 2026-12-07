@@ -232,32 +232,89 @@ a_flush_of_a_held_request_and_two_flushes_in_order_test() ->
 %% The bridge process sends its records bare to an owner of its own domain,
 %% under the record's reference, and a host reads what it walked to.
 the_process_serves_a_host_test() ->
-    Owner = spawn_link(fun() -> owner_loop(element(3, world())) end),
-    Trees = fun(<<"t">>) -> {ok, {Owner, ?GRANT}, <<"t">>}; (_) -> error end,
-    {Bridge, _} = erx_hostlink_files:start(self(), #{trees => Trees, local => fun(_) -> true end}),
+    {Bridge, Owner} = bridge(),
     {ok, ?MSIZE, <<"9P2000.L">>} = exchange(Bridge, 1, {version, ?MSIZE, <<"9P2000.L">>}),
     {ok, _} = exchange(Bridge, 2, {attach, 1, ?NOFID, <<"u">>, <<"t">>, 0}),
     {ok, [_, _]} = exchange(Bridge, 3, {walk, 1, 2, [<<"a">>, <<"f">>]}),
     {ok, _, _} = exchange(Bridge, 4, {lopen, 2, ?RDONLY}),
     ?assertEqual({ok, <<"hello">>}, exchange(Bridge, 5, {read, 2, 0, 100})),
+    ended(Bridge, Owner).
+
+%% A record its tree's keeper holds crosses the bridge: a read of a pipe is answered
+%% when the keeper answers it, and a flush of one cancels it, whose keeper answers
+%% eintr before the Rflush goes.
+a_held_record_crosses_the_bridge_test() ->
+    {Bridge, Owner} = bridge(),
+    {ok, ?MSIZE, <<"9P2000.L">>} = exchange(Bridge, 1, {version, ?MSIZE, <<"9P2000.L">>}),
+    {ok, _} = exchange(Bridge, 2, {attach, 1, ?NOFID, <<"u">>, <<"t">>, 0}),
+    {ok, [_]} = exchange(Bridge, 3, {walk, 1, 2, [<<"p">>]}),
+    {ok, _, _} = exchange(Bridge, 4, {lopen, 2, ?RDONLY}),
+    Bridge ! {files_in, self(), erx_9p:encode(5, {read, 2, 0, 100})},
+    Alias = receive {held, A, {read, _, 100}} -> A after 5000 -> erlang:error(not_held) end,
+    receive {files_out, Bridge, Early} -> erlang:error({answered_before_its_keeper, Early}) after 50 -> ok end,
+    Owner ! {keeper, Alias, {ok, <<"late">>}},
+    ?assertEqual({5, {ok, <<"late">>}}, host_reply(Bridge)),
+    Bridge ! {files_in, self(), erx_9p:encode(6, {read, 2, 0, 100})},
+    Held = receive {held, H, {read, _, 100}} -> H after 5000 -> erlang:error(not_held) end,
+    Bridge ! {files_in, self(), erx_9p:encode(7, {flush, 6})},
+    receive {flushed, Held} -> Owner ! {keeper, Held, {error, eintr}} after 5000 -> erlang:error(not_flushed) end,
+    ?assertEqual({6, {error, eintr}}, host_reply(Bridge)),
+    ?assertEqual({7, ok}, host_reply(Bridge)),
+    ended(Bridge, Owner).
+
+%% A bridge over an owner process of the stand-in tree, whose keeper's waits the
+%% case plays: each wait is told to the case as {held, Alias, Request} and each
+%% flush of one as {flushed, Alias}, and {keeper, Alias, Answer} answers it.
+bridge() ->
+    Case = self(),
+    Owner = spawn_link(fun() -> owner_loop(Case, element(3, world())) end),
+    Trees = fun(<<"t">>) -> {ok, {Owner, ?GRANT}, <<"t">>}; (_) -> error end,
+    {Bridge, _} = erx_hostlink_files:start(self(), #{trees => Trees}),
+    {Bridge, Owner}.
+
+ended(Bridge, Owner) ->
     exit(Bridge, kill),
     unlink(Owner),
     exit(Owner, kill).
 
-owner_loop(O) ->
+owner_loop(Case, O) ->
     receive
         ?ERX_FILE_MSG_RECORD(From, Term) ->
             {Effects, O1} = erx_fs_owner:local_record(From, Term, O),
-            [To ! ?ERX_FILE_MSG_REPLY(Tag, Reply) || {send_once, To, Tag, Reply} <- Effects],
-            owner_loop(O1)
+            owner_loop(Case, lists:foldl(fun(E, Acc) -> owner_effect(Case, E, Acc) end, O1, Effects));
+        {keeper, Alias, Answer} ->
+            {Effects, O1} = erx_fs_owner:answered(Alias, Answer, O),
+            owner_loop(Case, lists:foldl(fun(E, Acc) -> owner_effect(Case, E, Acc) end, O1, Effects));
+        _ ->
+            owner_loop(Case, O)
     end.
+
+owner_effect(_, {send_once, To, Tag, Reply}, O) ->
+    To ! ?ERX_FILE_MSG_REPLY(Tag, Reply),
+    O;
+owner_effect(_, {send, Domain, Replies}, O) ->
+    [To ! ?ERX_FILE_MSG_REPLY(Tag, Reply) || {To, Tag, Reply} <- Replies],
+    erx_fs_owner:sent(Domain, length(Replies), O);
+owner_effect(Case, {wait, Domain, Tag, _Keeper, Request}, O) ->
+    Alias = make_ref(),
+    Case ! {held, Alias, Request},
+    erx_fs_owner:waiting(Domain, Tag, Alias, O);
+owner_effect(Case, {flush, _Keeper, Alias}, O) ->
+    Case ! {flushed, Alias},
+    O;
+owner_effect(_, _, O) ->
+    O.
 
 exchange(Bridge, Tag, Request) ->
     Bridge ! {files_in, self(), erx_9p:encode(Tag, Request)},
+    {Tag, Reply} = host_reply(Bridge),
+    Reply.
+
+host_reply(Bridge) ->
     receive
         {files_out, Bridge, Bytes} ->
             {ok, Tag, {reply, _, Reply}} = erx_9p:decode(Bytes, ?MSIZE),
-            Reply
+            {Tag, Reply}
     after 5000 ->
         erlang:error(no_answer)
     end.

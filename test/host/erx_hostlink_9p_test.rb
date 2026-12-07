@@ -16,7 +16,8 @@ require_relative '../fixtures/erlang_build'
 class ErxHostlink9pTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   APPLICATIONS = %w[erx erx_files erx_uart].freeze
-  TESTS = %w[test/erlang/erx_fs_owner_test_tree.erl test/erlang/erx_hostlink_9p_tests.erl].freeze
+  TESTS = %w[test/erlang/erx_fs_owner_test_tree.erl test/erlang/stand_in/erx_dist.erl
+             test/erlang/erx_hostlink_9p_tests.erl].freeze
 
   Fault = Data.define(:name, :file, :from, :to, :caught_by)
   FAULTS = [

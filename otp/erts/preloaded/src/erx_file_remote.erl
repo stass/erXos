@@ -83,7 +83,7 @@
 %% Records to a grant's owner and their answers: records/2 for a round; for a record
 %% whose answer arrives among a process's other messages, put_record/2 to send it,
 %% answered/2 to tell its answer from the rest and cancel/1 to cancel it, as erx_win's
-%% reads of kbd and mouse are.
+%% reads of kbd and mouse and the host link's bridge's records are.
 -export([records/2, put_record/2, answered/2, cancel/1]).
 
 -include("file.hrl").
@@ -1452,15 +1452,16 @@ one(Grant, Record) ->
 %% answers in order.
 -spec records(grant(), [tuple()]) -> [term()].
 records(Grant, Records) ->
-    Sent = [put_record(Grant, Record) || Record <- Records],
+    {Owner, _, _} = Grant,
+    Sent = [put_record(Owner, Record) || Record <- Records],
     [taken(Pending) || Pending <- Sent].
 
-%% A record to an owner of the caller's own domain goes bare, its tag a reference made
-%% here, under a monitor of the owner; one to an owner of another domain goes to the
+%% A record to Owner, a grant's owner: to an owner of the caller's own domain it goes bare, its tag a reference made
+%% here, under a monitor of the owner; to an owner of another domain it goes to the
 %% domain's sender, under a monitor of the sender, which answers it under a reference.
 %% eio when the domain runs no sender.
--spec put_record(grant(), tuple()) -> {ok, pending()} | {error, eio}.
-put_record({Owner, _, _}, Record) ->
+-spec put_record(pid(), tuple()) -> {ok, pending()} | {error, eio}.
+put_record(Owner, Record) ->
     case erx_dist:owner(Owner) =:= erx_dist:owner(self()) of
         true ->
             Tag = make_ref(),

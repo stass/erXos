@@ -253,8 +253,8 @@ another domain and this one runs no sender.
 """.
 -spec send_read(window(), kbd | mouse, non_neg_integer(), non_neg_integer()) ->
           {ok, request()} | {error, eio}.
-send_read(#{tree := Tree, opens := Opens}, File, Offset, Count) when File =:= kbd; File =:= mouse ->
-    erx_file_remote:put_record(Tree, {read, ?TAG, map_get(File, Opens), Offset, Count}).
+send_read(#{tree := {Owner, _, _}, opens := Opens}, File, Offset, Count) when File =:= kbd; File =:= mouse ->
+    erx_file_remote:put_record(Owner, {read, ?TAG, map_get(File, Opens), Offset, Count}).
 
 -doc """
 `{reply, Answer}` when `Message`, a message the caller received, answers

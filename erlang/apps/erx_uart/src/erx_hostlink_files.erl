@@ -17,15 +17,18 @@ replaced session leaves nothing open on the machine. It ends too when
 
 It takes the files stream's bodies as `{files_in, Link, Bytes}` and hands
 the core's host messages back as `{files_out, Bridge, Bytes}`. It sends the
-core's file records by their owner's domain
-(docs/design-file-requests.md, "Crossings"): to an owner of its own
-domain, the system domain's `/proc` among them, bare, tagged with the
-record's reference, as erx_file_remote's put_record does; to one of
-another domain, through the domain's sender, `erx_file_sender`. The two
-routes' replies, `?ERX_FILE_MSG_REPLY` from its own domain and
-`?ERX_FILE_MSG_ANSWER` from the sender, are the core's replies by that
-reference; anything else the bridge receives is dropped. The sender's end
-ends the bridge, whose records in flight there would get no reply.
+core's file records and cancels as every Erlang caller does, by
+`erx_file_remote:put_record/2` and `cancel/1`, which route each by its
+owner's domain (docs/design-file-requests.md, "Crossings"), and tells
+each record's answer from its other messages by `answered/2`, which
+holds an own-domain owner's reply to its record and answers `eio` at the
+owner's or the sender's end; the core takes it as the reply to the
+reference it sent the record under. Anything else the bridge receives is
+dropped. The sender's end ends the bridge, whose opens at other domains
+it closed. The core still watches each owner of its own domain for the
+fids at it, so a record in flight at an owner that ends is failed twice,
+by the core and by its own pending's end, and the second is counted as a
+stray reply.
 
 Which trees the host may reach is the host-link configuration's:
 `files_trees` in `erx_uart`'s environment, a list of atoms, when it sets
@@ -46,10 +49,16 @@ attach opens (`tree_grant/3`).
 %% slots, and a message it holds by the stream's msize.
 -define(MAX_HEAP_WORDS, 1048576).
 
+%% The bridge's process: the host link's process, the core, and each record in
+%% flight by the reference the core sent it under, as erx_file_remote sent it.
+-record(shell, {link :: pid(),
+                bridge :: erx_hostlink_9p:bridge(),
+                pending = #{} :: #{reference() => erx_file_remote:pending()}}).
+
 -doc """
 Starts a bridge for `Link`, the host link's process, and monitors it from the
-caller. `Options` may set `trees`, the core's tree lookup, `local`, which
-tells an owner of the bridge's own domain, and `pool`, for the tests.
+caller. `Options` may set `trees`, the core's tree lookup, and `pool`, for
+the tests.
 """.
 -spec start(pid(), map()) -> {pid(), reference()}.
 start(Link, Options) ->
@@ -72,56 +81,61 @@ init(Link, Options) ->
                             end,
                     fun(Aname) -> tree_grant(Aname, Names, prim_file:erx_table()) end
             end,
-    %% kernel_sup starts the sender before any host-link session; with none
-    %% the bridge ends at its first record for another domain.
+    %% kernel_sup starts the sender before any host-link session; with none a
+    %% record for another domain is answered eio.
     _ = [erlang:monitor(process, Sender, [{tag, sender_down}]) || Sender <- [whereis(erx_file_sender)], is_pid(Sender)],
-    Local = maps:get(local, Options, fun(Owner) -> erx_dist:owner(Owner) =:= erx_dist:owner(self()) end),
     Clock = fun() -> {erlang:system_time(second), erlang:system_time(nanosecond) rem 1000000000} end,
     Bridge = erx_hostlink_9p:new((maps:with([pool], Options))#{trees => Trees, ref => fun make_ref/0,
                                                                 clock => Clock}),
-    loop(Link, Local, Bridge).
+    loop(#shell{link = Link, bridge = Bridge}).
 
-loop(Link, Local, Bridge) ->
+loop(#shell{link = Link} = S) ->
     receive
         {files_in, Link, Bytes} when is_binary(Bytes) ->
-            loop(Link, Local, step({host, Bytes}, Link, Local, Bridge));
-        ?ERX_FILE_MSG_REPLY(Ref, Reply) when is_reference(Ref) ->
-            loop(Link, Local, step({reply, Ref, Reply}, Link, Local, Bridge));
-        ?ERX_FILE_MSG_ANSWER(Ref, Reply) when is_reference(Ref) ->
-            loop(Link, Local, step({reply, Ref, Reply}, Link, Local, Bridge));
+            loop(step({host, Bytes}, S));
         {'DOWN', _Ref, process, Link, _Reason} ->
             exit(normal);
         {{owner_down, Owner}, _Ref, process, Owner, _Reason} ->
-            loop(Link, Local, step({owner_down, Owner}, Link, Local, Bridge));
+            loop(step({owner_down, Owner}, S));
         {sender_down, _Ref, process, _Sender, Reason} ->
             exit({sender_down, Reason});
-        _Other ->
-            loop(Link, Local, Bridge)
+        Message ->
+            loop(answer(Message, S))
     end.
 
-step(Event, Link, Local, Bridge) ->
-    {Bridge1, Effects} = erx_hostlink_9p:step(Event, Bridge),
-    lists:foreach(fun(Effect) -> act(Effect, Link, Local) end, Effects),
-    Bridge1.
+%% The record a message answers, among the records and closes in flight, is told by
+%% erx_file_remote.
+answer(Message, #shell{pending = Pending} = S) ->
+    Answers = [{Ref, Answer} || Ref := Sent <- Pending,
+                                {answer, Answer} <- [erx_file_remote:answered(Message, Sent)]],
+    case Answers of
+        [{Ref, Answer} | _] -> step({reply, Ref, Answer}, S#shell{pending = maps:remove(Ref, Pending)});
+        [] -> S
+    end.
 
-act({host, Bytes}, Link, _Local) ->
-    Link ! {files_out, self(), Bytes};
-act({record, Owner, Ref, Record}, _Link, Local) ->
-    case Local(Owner) of
-        true -> Owner ! ?ERX_FILE_MSG_RECORD(self(), setelement(2, Record, Ref));
-        false -> erx_file_sender ! ?ERX_FILE_MSG_SEND(self(), Ref, Owner, Record)
+step(Event, #shell{bridge = Bridge} = S) ->
+    {Bridge1, Effects} = erx_hostlink_9p:step(Event, Bridge),
+    lists:foldl(fun act/2, S#shell{bridge = Bridge1}, Effects).
+
+act({host, Bytes}, #shell{link = Link} = S) ->
+    Link ! {files_out, self(), Bytes},
+    S;
+%% A record the domain cannot send, to another domain while it runs no sender, is
+%% answered eio at once.
+act({record, Owner, Ref, Record}, #shell{pending = Pending} = S) ->
+    case erx_file_remote:put_record(Owner, Record) of
+        {ok, Sent} -> S#shell{pending = Pending#{Ref => Sent}};
+        {error, eio} -> step({reply, Ref, {error, eio}}, S)
     end;
-act({cancel, Owner, Ref}, _Link, Local) ->
-    case Local(Owner) of
-        true -> Owner ! ?ERX_FILE_MSG_RECORD(self(), {cancel, Ref});
-        false -> erx_file_sender ! ?ERX_FILE_MSG_CANCEL(self(), Ref)
-    end;
+act({cancel, _Owner, Ref}, #shell{pending = Pending} = S) ->
+    ok = erx_file_remote:cancel(map_get(Ref, Pending)),
+    S;
 %% Only an owner of the bridge's own domain is watched: the sender answers eio
 %% for an owner of another domain that ends, after any reply it already sent,
 %% which a monitor of its own could overtake.
-act({monitor, Owner}, _Link, Local) ->
-    _ = [erlang:monitor(process, Owner, [{tag, {owner_down, Owner}}]) || Local(Owner)],
-    ok.
+act({monitor, Owner}, S) ->
+    _ = [erlang:monitor(process, Owner, [{tag, {owner_down, Owner}}]) || erx_dist:owner(Owner) =:= erx_dist:owner(self())],
+    S.
 
 -doc """
 The grant `Aname` names when it is one of `Names` and the namespace `Table`
