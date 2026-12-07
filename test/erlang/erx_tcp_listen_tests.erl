@@ -54,9 +54,13 @@ listen_test_() ->
       {"close is answered and ends the listener, deleting its key", fun close_ends_the_listener/0},
       {"once close is answered the port is free to listen on again", fun close_frees_the_port_before_its_answer/0}]].
 
+%% The tables gone, their registered name with them, before the next case
+%% starts its own.
 cleanup(Tables) ->
     unlink(Tables),
+    Gone = monitor(process, Tables),
     exit(Tables, kill),
+    receive {'DOWN', Gone, process, Tables, _} -> ok end,
     flush(),
     process_flag(trap_exit, false).
 

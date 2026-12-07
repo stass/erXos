@@ -118,10 +118,13 @@ collect_asks_the_processes_test_() ->
         exit(Station, kill),
         receive {'DOWN', Watch, process, Station, killed} -> ok end,
         Mute = spawn(fun() -> receive never -> ok end end),
-        true = register(erx_wifi_station, Mute),
-        {ok, #{attrs := Late}} = erx_wifi_records:collect([wifi]),
-        ?assertEqual({runtime, {timeout, ?WAIT}}, maps:get(chip, Late)),
-        exit(Mute, kill)
+        try
+            true = register(erx_wifi_station, Mute),
+            {ok, #{attrs := Late}} = erx_wifi_records:collect([wifi]),
+            ?assertEqual({runtime, {timeout, ?WAIT}}, maps:get(chip, Late))
+        after
+            ended(Mute)
+        end
     end}.
 
 %% The supervisor starts the station before the chip process, which sends it the

@@ -16,7 +16,8 @@ the harness's take/3 and give/1 stand in for the program driver.
 -define(PAGE, 4096).
 -define(PAGES, 4).
 
-%% Runs Case with an agent and an allocator, and stops both after it.
+%% Runs Case with an agent and an allocator, and stops both after it, the
+%% agent's registered name gone with it before the next case registers its own.
 with(Case) ->
     Test = self(),
     Agent = spawn(fun() -> agent(Test) end),
@@ -26,7 +27,9 @@ with(Case) ->
         Case()
     after
         gen_server:stop(Pixels),
-        Agent ! stop
+        Gone = monitor(process, Agent),
+        Agent ! stop,
+        receive {'DOWN', Gone, process, Agent, _} -> ok end
     end.
 
 %% The agent: maps the areas in its own process, as erx_connections does, and
