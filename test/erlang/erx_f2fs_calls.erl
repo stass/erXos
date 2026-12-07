@@ -9,13 +9,13 @@ the volume's request, whose holds are the calling process's, so a test walks, op
 and forgets as a grant does without an owner's rows, and root/1 is the volume's
 root. On `{Volume, Grant}`, a grant's value of erx_f2fs:init/1 that init/1 here
 makes from `{Volume, Args}`, each is erx_f2fs's own callback run on the volume's
-state in the volume process, through the test build's hook; with subtree/3 and
-largest_node/0 this module is then an erx_fs tree of handles, whose owner reaches
+state in the volume process, through the test build's hook; with subtree/3
+this module is then an erx_fs tree of handles, whose owner reaches
 the volume as a grant of the shared tree does.
 """.
 -behaviour(erx_fs).
 
--export([init/1, subtree/3, largest_node/0, root/1, walk/3, forget/2, getattr/2, open/3, hold/2, read/4,
+-export([init/1, subtree/3, root/1, walk/3, forget/2, getattr/2, open/3, hold/2, read/4,
          readdir/4, readlink/2, statfs/1, clunk/2, write/4, make/4, setattr/3, unlink/4, rename/5, fsync/2,
          xattr/3]).
 -export([state/1, replace_state/2]).
@@ -28,7 +28,6 @@ subtree({Volume, Args}, Tree, Grantee) ->
         {ok, Rooted} -> {ok, {Volume, Rooted}};
         {error, _} = Refused -> Refused
     end.
-largest_node() -> erx_f2fs:largest_node().
 
 root(Volume) when is_pid(Volume) ->
     case erx_f2fs_volume:call(Volume, root) of

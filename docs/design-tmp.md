@@ -36,12 +36,12 @@ Decisions every reader needs:
   `erx_ramfs_core` ships in no image.
 * **Where the two forms differ, the core's is the system's.** What the
   sections below say of the grant's process holds for the oracle's
-  form: the path of a request ([Overview](#overview)), T1 and T6, the
-  heap bound ([Starting and mounting](#starting-and-mounting)),
+  form: the path of a request ([Overview](#overview)), T1 and T6, what
+  a grant may hold ([Starting and mounting](#starting-and-mounting)),
   [Concurrency](#concurrency) and the grant's restart
   ([Failure handling](#failure-handling)). In an image the core has one
   lock in place of the one process; its pages and its reserve in place
-  of the heap bound, so what the tree holds beyond its charges is
+  of the process's heap, so what the tree holds beyond its charges is
   counted pages and not ERTS's; and a memory error of the core ends the
   runtime, where a crash of the grant restarts `/tmp` empty
   ([design-file-requests.md](design-file-requests.md#the-file-core),
@@ -486,13 +486,12 @@ into the one `erx_fs` grant it starts for the domain itself, with rights
 `init/1` makes the empty tree and answers it as an own tree. Before
 mounting, it loads every module the grant can call (T6).
 
-**The grant's heap bound.** Every grant runs under a `max_heap_size`
-that counts its binaries and bounds its own state
-([design-files.md](design-files.md#serving-the-erx_fs-behaviour)); here
-that state includes the tree, so the supervisor sets the bound as the
-sum of two parts, counted together for a collection:
+**What a grant may hold.** The grant runs under no heap bound of its
+own. What it holds is bounded by counts it enforces, each met as a
+refusal before anything is built, and its memory in all by the
+domain's budget; its state includes the tree, so it holds two parts:
 
-* **The reserve**, what any grant of `erx_fs` may hold at its bounds
+* **The grant's part**, what any grant of `erx_fs` may hold at its bounds
   with no tree at all: its root, its pool of fids, its owners' monitors
   and its 64 requests in flight with up to 64 KiB of payload each
   ([design-files.md](design-files.md#bounds)). A fid's part is fixed:
@@ -502,42 +501,38 @@ sum of two parts, counted together for a collection:
   carved from stays pinned, and two per-node counts, whatever its
   depth, since the grant keeps no chain of directories for it
   ([design-files.md](design-files.md#serving-the-erx_fs-behaviour),
-  "What a fid denotes"). So the reserve is the grant's own state plus
+  "What a fid denotes"). So the grant's part is its own state plus
   the pool times one fid at its largest, measured on the grant's own
-  records; `erx_fs` computes it from the grant's bounds and its tree, the
-  same figure for every grant of the same tree and bounds, so it is never zero and a `tmp` of 0 still serves every
-  request its bounds admit.
+  records (`erx_fs_owner:grant_words/1`), a figure a host test holds a
+  full grant to and not a bound set on the process.
 * **The tree at its cap**, `cap` times `1 + o`, where `o` is ERTS's
   memory per charged byte beyond the charge (headers, map entries,
-  records), a constant of `erx_ramfs` set above the worst ratio a tree
+  records), taken as 1, above the estimated worst ratio a tree
   reaches, a cap full of empty files, directories and links, whose
   measurement the [watch list](todo-performance.md) holds.
 
-Both parts' heap words are live words, and the bound counts their
-sum three times (a reply held off the heap once): ERTS checks
-`max_heap_size` during a collection, against the
-heap in use, garbage included (a write rebuilds each chunk it touches,
-a step the nodes and maps on its path, and the old ones stay until the
-next collection), plus the heaps it copies into, so the tree, which is
-most of the heap, is counted the same way as the reserve. Three is an
-allowance, not a bound ERTS keeps: the deep-fid case's minor
-collection checked 3.4 times its live words, at about 0.7 of the
-live words the bound allows, so a grant nearer its bound is not
-shown to fit.
+Both parts are live words. A collection needs more than these while it
+runs: the heap in use, garbage included (a write rebuilds each chunk it
+touches, a step the nodes and maps on its path, and the old ones stay
+until the next collection), and the heap it copies into, which no fixed
+multiple of the live words bounds.
 
-The cap and the grant's bounds, not the heap bound, are what a legal
-request meets: a request that would pass the cap is refused with
-`enospc` before it builds anything (T2), a new fid past the pool with
-`emfile`, and a request past the requests in flight with `emfile`; a
-walk adds nothing that grows with depth, so no sequence of legal walks
-grows the grant's state past the reserve. Every part of the bound
-therefore follows from a bound the grant enforces, except `o`, which
-is measured: the heap bound is reached only if `o` is set below what
-ERTS spends or a bug leaks, and then the grant is killed and `/tmp`
-restarts empty, as for any crash ([Failure handling](#failure-handling)). Whether
-three times the live words cover collection under every request mix is
-not derived from ERTS's collector here, and is an open item of
-[todo-storage.md](todo-storage.md).
+The cap and the grant's counts are what a legal request meets: a
+request that would pass the cap is refused with `enospc` before it
+builds anything (T2), a new open past the grant's 4,096 with `emfile`,
+and a record past `file_records` on a pool with `eagain`
+([design-file-requests.md](design-file-requests.md#admission)); a walk
+adds nothing that grows with depth, so no sequence of legal walks grows
+the grant's state past its part. Containment is those counts and the
+domain's budget, a wall, and not a heap bound: a `max_heap_size` that
+kills on a collection's projected size would end `/tmp` for every
+process of the domain at an ordinary collection, so the grant has none.
+A client at its declared limits, a cap full and a full set of opens, can
+therefore pass a budget not sized from them and end the serving domain
+([Failure handling](#failure-handling)); for `/tmp` that domain is the
+client itself, which ends no other domain. Sizing the serving domain's
+budget from what it admits is a release-blocking item of
+[TODO.md](../TODO.md).
 
 The grant and the lock table the grant starts, as a grant that is a
 tree of its own does ([design-files.md](design-files.md#locks)), are one
@@ -605,7 +600,7 @@ tree's lock table ends every open made under it
 | --- | --- | --- | --- | --- |
 | A write request, create or link would pass the cap | the step's charge check, before it builds anything | the tree as before the step; of a caller's write over 64 KiB, the requests before it | none | `{error, enospc}`, with an open file's offset past what was written; `ENOSPC` to a program |
 | The domain's budget is exhausted | ERTS's allocator | nothing: the domain ends | the domain library | as any ERTS allocation failure ([design-runtime.md](design-runtime.md#crash-handling)); the cap keeps `/tmp`'s charges to their share, ERTS's overhead on top ([Charges](#data-model)) |
-| A bug crashes the grant or the lock table, or the grant passes its heap bound | the link, then the supervisor | nothing of `/tmp` | both end; `/tmp` restarts empty and is mounted again | `{error, eio}` for files open before, as for any server that died; a crash report in the log; for the heap bound it is ERTS's own `max_heap_size` report, which names the bound and the grant, killed at once with no code of its own run, and the tree's `held` is what `statfs`, as `df /tmp` shows it, answered before |
+| A bug crashes the grant or the lock table | the link, then the supervisor | nothing of `/tmp` | both end; `/tmp` restarts empty and is mounted again | `{error, eio}` for files open before, as for any server that died; a crash report in the log |
 | A walk names `..` | `erx_fs`'s funnel, by the grammar's refusal of the name, before any callback | everything as before | none | `{error, einval}`; erXos's clients resolve `..` themselves and never send it ([design-files.md](design-files.md#serving-the-erx_fs-behaviour)) |
 | A caller ends during a request or with files open | the grant's monitor on the fid's owner ([design-files.md](design-files.md#fid-owners)) | the effects of the steps that ran | the grant clunks every fid the caller owned, after every request it sent; a removed file it held open is freed | nothing |
 | A request names a fid whose node lost its names | the node's `links`, 0 | the node, held by the fid | the grant forgets it when no fid names it | `getattr` answers with `nlink` 0; `lopen` of a file opens it; `lopen` of a directory and `walk` answer `{error, enoent}` |
@@ -722,9 +717,9 @@ the code under test ran.
   is one exchange of a walk from `NOFID`, a clone and an `lopen`.
 Seeded: a callback that calls a process of its own, as a tree process
   would be called; a client that sends `attach`.
-* **The heap bound.** EUnit cases of `erx_ramfs_tests` on the stock
-  emulator, each grant started with the bound the supervisor computes
-  and no other change: at a `tmp` of 0, every creation answers `enospc`
+* **What a grant may hold.** EUnit cases of `erx_ramfs_tests` on the
+  stock emulator, each grant started with the options the supervisor
+  gives and no other change: at a `tmp` of 0, every creation answers `enospc`
   while the grant holds its whole pool of fids on the root and its 64
   requests in flight each carry a 64 KiB write; at a `tmp` of 64 KiB,
   the same full pool, its fids walked to a few directories they share,
@@ -733,23 +728,23 @@ Seeded: a callback that calls a process of its own, as a tree process
   name has 255 bytes; at both, the tree filled to its cap
   with 4 KiB files and then with one file, then every chunk
   overwritten a hundred times, then everything removed and filled
-  again. At 64 KiB also 64 fids, each walked by a 255-byte name carved
-  from a binary of its own of 1 MiB, which together pass the reserve
-  unless the grant keeps only the name's own bytes.
+  again. At 64 KiB also a full pool refused its next open with
+  `emfile`, then closed and a file written by 64 requests in flight,
+  the grant collected after each of two such rounds; and 64 fids, each
+  walked by a 255-byte name carved from a binary of its own of 1 MiB,
+  of which the grant holds none after a full sweep.
   At 32 MiB also the walks of the deep-fid case: the full pool,
   each fid walked on its own from `NOFID` and then in place, 16 names
   at a time, about 400 directories down a chain of 1-byte names, and
   one fid walked in place one directory at a time down the deepest
   chain the cap allows, about 100,000 directories; with a fid's cost
   fixed, each walk in place costs the grant the same at any depth, so
-  the case is linear in its walks. The grant serves throughout, is
-  never killed, and `check/1` holds at the end. Seeded: a bound of the
-  tree's part alone, without the reserve, which the 64 KiB run's full
-  pool and requests in flight pass, killing the grant; and a fid that
-  keeps the chain of directories it was walked through, which the
-  deep-fid case passes, killing the grant; and a fid's name kept as
-  the request carried it, which the carved names pass, killing the
-  grant.
+  the case is linear in its walks, and after a full sweep the pool
+  holds no more than the grant's figure (`erx_fs_owner:grant_words/1`).
+  The grant serves throughout and `check/1` holds at the end. Seeded:
+  a fid that keeps the chain of directories it was walked through,
+  which passes the figure; and a fid's name kept as the request
+  carried it, which keeps the carved binaries.
 * **Restart.** The grant killed with files open: their operations
   answer `eio`, `/tmp` is mounted again and empty, and new inode numbers
   lie above every old one. Seeded: inode numbers drawn from a counter in

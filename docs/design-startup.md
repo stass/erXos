@@ -239,8 +239,8 @@ mounted.
   begun, the event being its root; so a flush of a held request cancels
   it, answered `{error, eintr}`, by the rule every waiting request
   follows ([design-files.md](design-files.md#flush)). Admission comes
-  before retention, so every held request is one the heap reserve
-  (`erx_fs:reserve_words/2`) already counts at the frame size the funnel
+  before retention, so every held request is one the grant's figure
+  (`erx_fs_owner:grant_words/1`) already counts at the frame size the funnel
   admits. Its monitor of the connection it ends with comes first, as for
   every grant, and the connection's `'DOWN'` ends the grant.
 * **Admission.** At `{ok, Args}` the grant starts its tree's state from
@@ -259,8 +259,8 @@ mounted.
 A grant that ends answers nothing more: each client's request in flight
 answers `eio` through the client's monitor on the grant, as at any
 server's end ([design-files.md](design-files.md#erlang-clients-prim_file-and-erx_file_remote)).
-The mint core keeps such a grant `installed`, as it keeps a grant that its
-heap bound ended, and the grantee finds a dead facet, which it treats as
+The mint core keeps such a grant `installed`, as it keeps a grant that a
+crash ended, and the grantee finds a dead facet, which it treats as
 the service unavailable, until either incarnation of the pair changes.
 
 Grants that are not a mint's, a domain's own and the trees the system

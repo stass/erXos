@@ -65,8 +65,8 @@
 %% image's bytes, einval for more than MaxSectors, as a transport refuses a
 %% request longer than it carries, or eio once told to fail, and counts the
 %% reads of each block it served. Its bytes are a copy, as a device's are its
-%% own, so the volume's heap bound, which counts the binaries it holds, counts
-%% what it read and not the whole image each answer is part of.
+%% own, so the volume holds what it read and not the whole image each answer is
+%% part of.
 device(Image, MaxSectors) ->
     spawn_link(fun() -> device_loop(Image, MaxSectors, false, #{}) end).
 
@@ -2384,12 +2384,10 @@ a_stat_of_three_names_is_one_message_to_the_volume_test() ->
         true = stop(Volume)
     end.
 
-%% The volume's heap bound counts its state beside its grants' reserves
-%% (erx_fs, start_owner/3's `shared`): a volume mounted under the storage
-%% domain's allowance of 8 MiB serves 2,000 files of 4 KiB written in 20
-%% directories through one grant, each statted and the volume checkpointed,
-%% and is not killed by its bound.
-a_volume_serving_stays_within_its_heap_bound_test_() ->
+%% A volume mounted under the storage domain's allowance of 8 MiB serves 2,000
+%% files of 4 KiB written in 20 directories through one grant, each statted and
+%% the volume checkpointed, and goes on serving.
+a_volume_serves_two_thousand_files_through_one_grant_test_() ->
     {timeout, 120, fun() ->
         {ok, Volume} = erx_f2fs_volume:start_link(window_on(fresh()), #{allowance => 8 bsl 20, shares => ?SHARES, mode => read_write,
                                                                         period => ?LONG_PERIOD}),

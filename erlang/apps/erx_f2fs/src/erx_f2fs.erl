@@ -38,7 +38,7 @@ starts the volume (docs/design-storage.md, "The first boot").
 -behaviour(erx_fs).
 
 -export([format/2, tree_name/0]).
--export([init/1, adopt/1, handle_info/2, subtree/3, root/1, largest_node/0, walk/3, forget/2, getattr/2, open/3, hold/2, read/4, readdir/4, readlink/2, statfs/1,
+-export([init/1, adopt/1, handle_info/2, subtree/3, root/1, walk/3, forget/2, getattr/2, open/3, hold/2, read/4, readdir/4, readlink/2, statfs/1,
          clunk/2, write/4, make/4, setattr/3, unlink/4, rename/5, fsync/2, xattr/3]).
 
 -include("generated/erx_abi.hrl").
@@ -137,12 +137,6 @@ tree_name() -> ?TREE.
 -doc false.
 -spec subtree(args(), atom(), erx_fs_grants:grantee()) -> {ok, args()} | {error, einval}.
 subtree(Args, Tree, Grantee) -> erx_fs_grants:ruled(Args, Tree, Grantee).
-
-%% The largest node or handle the volume answers, a handle on the largest
-%% nid and generation (erx_fs:largest_node/0).
--doc false.
--spec largest_node() -> handle().
-largest_node() -> erx_f2fs_request:largest_handle().
 
 -doc false.
 -spec root(fs()) -> {{ok, binary(), node_ref(), erx_fs:qid()} | error(), map()}.

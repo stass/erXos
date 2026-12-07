@@ -76,7 +76,7 @@ args(_Module, Volume, Tree) -> {Volume, erx_storage_data:args(Tree)}.
 volume_mount(Window, Mode, Recovery) ->
     case erx_storage_data:mount(Window, Mode, Recovery) of
         {ok, State} ->
-            {ok, Volume} = erx_f2fs_volume:start(1 bsl 30),
+            {ok, Volume} = erx_f2fs_volume:start(),
             ok = erx_f2fs_volume:hand(Volume, State),
             {ok, Volume};
         Failed ->

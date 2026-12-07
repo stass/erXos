@@ -74,7 +74,7 @@ every change since the checkpoint and no summary a commit replaced. A
 frozen volume reads frozen_view/1, the same volume with nothing to change.
 """.
 
--export([kinds/1, forms/3, written_kind/3, nat/2, inode/3, file_ref/1, ref_nid/1, largest_ref/0, presented/3, slot/4, read/5, symlink/3, lookup/4, readdir/4]).
+-export([kinds/1, forms/3, written_kind/3, nat/2, inode/3, file_ref/1, ref_nid/1, presented/3, slot/4, read/5, symlink/3, lookup/4, readdir/4]).
 -export([state/2, allocate/3, set_slot/5, set_node/5, put_node/3, put_dentries/3, logs/1,
          free_sections/1, charge/1, charge_bound/0, room/2, cut_free/3, changed/1, dirty/1, epoch/1, committed/3, view/1, write/6, encode_node/2,
          change/4, scan/3, pooled/3, free_nids/1, spent/1, max_size/1, no_holds/0, hold/4, release/4, release_grant/2, walked/2,
@@ -283,10 +283,6 @@ inode(Volume, Ino, Blocks) ->
 -doc "The file reference naming Inode: its nid and its generation.".
 -spec file_ref(erx_f2fs_codec:inode()) -> node_ref().
 file_ref(#{footer := #{ino := Ino}, i_generation := Generation}) -> {Ino, Generation}.
-
--doc "The largest node, on the largest nid and generation, which only sizes a grant's reserve.".
--spec largest_ref() -> node_ref().
-largest_ref() -> {16#ffffffff, 16#ffffffff}.
 
 -doc """
 Node's nid, which a failed read of its inode is logged under. A term that

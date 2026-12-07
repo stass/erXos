@@ -71,7 +71,7 @@ the grant starts (rules/1, `{make, Path}`).
 **The supervisor** (docs/design-startup.md, "The pending root";
 docs/design-f2fs.md, "The layout and the mount") starts, in this order, none of
 them waiting on the device (docs/design-recovery.md, "Restarts are paced"): the
-volume (erx_f2fs_volume:start/1), pending, registered as erx_storage_volume, the
+volume (erx_f2fs_volume:start/0), pending, registered as erx_storage_volume, the
 owner of every data tree's grants, which takes grants as rows and holds their
 records until it has its state; the mount, in a process of its own, whose start
 returns before it asks the block service for the data window; and, for each tree
@@ -156,11 +156,11 @@ init([]) ->
 -doc """
 Starts the data volume, linked to the caller, pending: the owner of every data tree's
 grants, registered as erx_storage_volume, which takes grants as rows at once and holds
-their records until the mount hands it the mounted volume (erx_f2fs_volume:start/1).
+their records until the mount hands it the mounted volume (erx_f2fs_volume:start/0).
 """.
 -spec start_volume() -> {ok, pid()}.
 start_volume() ->
-    {ok, Volume} = erx_f2fs_volume:start(?ALLOWANCE),
+    {ok, Volume} = erx_f2fs_volume:start(),
     true = register(?NAME, Volume),
     {ok, Volume}.
 

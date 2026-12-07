@@ -666,12 +666,16 @@ Three choices, after FreeBSD's tmpfs, shape the tree.
   zeros.
 * **A cap.** The tree counts its chunks, plus a fixed charge for each
   node and name, against a cap in the domain's startup limits. A step that would pass the cap
-  changes nothing and answers `{error, enospc}`. The grant's heap
-  bound is set above the cap: a reserve for its opens and records in
-  flight, which every grant has, and the tree at its cap, the two
-  counted three times over for what a collection holds beyond them,
-  so a legal request is meant to meet the cap, not the bound; that
-  the factor is enough near the cap is measured, not proven.
+  changes nothing and answers `{error, enospc}`. The grant has
+  no heap bound: a legal request meets the cap, or the grant's 4,096
+  opens and its records on each pool, as a refusal, and what the tree
+  and the grant hold in all is bounded by the domain's budget. A heap
+  bound would not contain a client, since ERTS checks one against a
+  collection's projected size, which no fixed multiple of the live
+  words bounds, and its kill ends the service for every client at once.
+  So a client at its declared limits can still pass a budget not sized
+  from them and end the serving domain; for `/tmp` that domain is the
+  client itself.
 
 Take `echo hello > /tmp/hi` from root's shell. The client sends an
 `open` of `hi` that creates it, then `write`, then `close` to the

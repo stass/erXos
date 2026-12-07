@@ -395,8 +395,8 @@ open({file, Name}, Flags, _Fs) ->
     end.
 
 %% A read takes the file as it is then. A handle holds the file's name alone, so a
-%% grant's fids hold none of the bytes, which its heap reserve does not count
-%% (erx_fs, largest_node/0); a read holds at most svc_status_max bytes at once.
+%% grant's opens hold none of the bytes; a read holds at most svc_status_max bytes
+%% at once.
 -doc false.
 read({file, Name}, Offset, Count, Fs) ->
     {Name, _, _, Bytes} = row(Name, Fs),

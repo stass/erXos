@@ -10,7 +10,7 @@ require_relative '../fixtures/erlang_build'
 # Runs test/erlang/erx_ramfs_tests.erl, the EUnit cases of /tmp's owner over its real tree,
 # reached by file records of the owner's own domain, on stock's emulator (ERX_ERL and
 # ERX_ERLC, which make check supplies) against the sources as they are. Then each seeded
-# fault of docs/design-tmp.md's "Fids and nodes", "One message each way", "The heap bound"
+# fault of docs/design-tmp.md's "Fids and nodes", "One message each way", "What a grant may hold"
 # and "Grammar on the local route" items, applied to a copy of one module, must fail the
 # case named for it, which alone is run and so shows that case runs the code the fault
 # breaks. The open that held a node is the owner's open (erx_fs_owner), which took the
@@ -69,14 +69,10 @@ class ErxRamfsTest < Minitest::Test
                   'erx_ramfs_core:step(Request, Stamp, time_ns(), Tree);',
               caught_by: 'each_request_is_one_message_each_way_test'),
     Fault.new(name: 'a grant that is not sensitive', file: "#{APP}/erx_ramfs_sup.erl",
-              from: '    #{max_heap_size => heap_words(Cap), sensitive => true}.',
-              to: '    #{max_heap_size => heap_words(Cap), sensitive => false}.',
+              from: '    #{sensitive => true}.',
+              to: '    #{sensitive => false}.',
               caught_by: 'the_supervisors_grant_hides_its_state_test'),
-    Fault.new(name: 'a heap bound of the tree alone, without the reserve', file: "#{APP}/erx_ramfs_sup.erl",
-              from: '    erx_fs:reserve_words(erx_ramfs, ceil(TreeBytes / erlang:system_info(wordsize))).',
-              to: '    3 * ceil(TreeBytes / erlang:system_info(wordsize)).',
-            caught_by: 'a_64_kib_tmp_serves_at_its_bounds_test'),
-    # docs/design-tmp.md, "The heap bound": an owner that keeps each place a walk passes
+    # docs/design-tmp.md, "What a grant may hold": an owner that keeps each place a walk passes
     # through, as the chain of directories a fid once kept did, so what it holds grows with
     # its opens' depth.
     Fault.new(name: 'an owner that keeps the places its walks passed', file: OWNER,

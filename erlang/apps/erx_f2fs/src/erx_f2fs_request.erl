@@ -98,7 +98,7 @@ costs a request about a quarter of a core call per block it claims, not
 one per slot.
 """.
 
--export([reader/2, start/2, numbered/2, handle_hold/1, largest_handle/0]).
+-export([reader/2, start/2, numbered/2, handle_hold/1]).
 -export_type([request/0, reader/0, node_ref/0, handle/0, step/0, move/0, failure/0]).
 
 -include("generated/erx_abi.hrl").
@@ -285,11 +285,6 @@ numbered(Reply, _No) ->
 -spec handle_hold(term()) -> {node_ref(), {open, non_neg_integer()}} | none.
 handle_hold({Node, Access, Append, No}) when is_atom(Access), is_boolean(Append), is_integer(No) -> {Node, {open, No}};
 handle_hold(_Malformed) -> none.
-
-%% The largest handle, which only sizes a grant's reserve (erx_f2fs:largest_node/0).
--doc false.
--spec largest_handle() -> handle().
-largest_handle() -> {erx_f2fs_core:largest_ref(), read_write, false, 16#ffffffffffffffff}.
 
 %% A step that reads node Nid's inode, a nid the medium names, and goes on
 %% with Then over it; the core's failure, the inode's or one Then meets, is
@@ -889,7 +884,7 @@ after_call(Dir, Found, Next, Max, Call) ->
 
 %% Each entry of directory Dir with its inode's qid, read a step each. A name
 %% owns its bytes: decoded, it is a part of its cached dentry block, whose whole
-%% 4 KiB a grant's heap bound would count for each name it answers.
+%% 4 KiB a grant's owner would otherwise keep for each name it answers.
 dirents(_Dir, [], Dirents) ->
     {reply, {ok, lists:reverse(Dirents)}};
 dirents(Dir, [#{name := Name, ino := Ino, file_type := Type, position := At} | Entries], Dirents) ->

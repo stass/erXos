@@ -98,13 +98,6 @@ goes to the document of the subsystem its component pointer names.
   answered `eio` until a wait entry frees or its caller cancels or ends. Counting queued
   held records in the owner's busy count, with a case where the domain's wait entries are
   all taken and the owner ends, closes it.
-* [Medium] The volume owner's heap bound and the epoch (erlang/apps/erx_f2fs/src/erx_f2fs_volume.erl,
-  `STATE_WORDS`): the bound counts the volume's state as the allowance's words plus 1 Mi words
-  measured on one workload; the epoch's dirty nodes and the grants' holds in the volume's
-  `holds` map are charged to no row and have no cap of their own, so a grant writing many
-  small files within one checkpoint period could pass the bound, which kills /data for every
-  domain. A dirty-node cap that checkpoints early, or holds charged to their row, with a
-  counting case, closes it.
 * [Medium] A shared tree takes its messages by exclusion (erlang/apps/erx_files/src/erx_fs.erl,
   `received/2`, `tree_message/2`): every bare message the owner does not recognise reaches the
   tree's handle_info/2, so a new owner message or a tree monitor colliding with the owner's
@@ -232,6 +225,40 @@ goes to the document of the subsystem its component pointer names.
   163 items (73 Medium, 90 Low).
 
 ## Security residuals
+
+* [High] files and storage, the serving domain's memory: one client at its declared limits can end a
+  shared file owner's domain (`erlang/apps/erx_files/src/erx_fs.erl`, `erx_fs_owner.erl`; design-files.md,
+  "Bounds"; design-tmp.md, "What a grant may hold"). Blocks a release. The owner serves every client of its
+  tree and runs under no heap bound, since a `max_heap_size` kill is decided on a collection's projected
+  allocation, garbage and the heap it copies into included, which no fixed multiple of the live words bounds
+  (a full grant of 4,096 opens killed /tmp's owner at 3 times its live words; 12.2 times was reproduced on
+  OTP 28; `otp/erts/emulator/beam/erl_gc.c`, `minor_collection` and `major_collection`), and the kill would
+  end the service for every client. Containment is the grants' counts (4,096 opens, `file_records` rows on
+  each pool) and the domain's budget, a wall: passing the budget ends the serving domain alone, its clients
+  see `eio`, /tmp restarts empty and /data loses what was not yet durable. Every `erx_fs` owner runs so,
+  not only /tmp's and the F2FS volume's: in the system domain `/dev` (`erx_devfs`), `/svc` (`erx_svc`) and
+  `/svc/machine` (`erx_machine_fs`), where a session at its declared limits adds up to one grant's figure for
+  each grant it holds and passing the budget ends the system domain, which resets the machine; and the
+  display domain's window trees, the UART domain's line and the session export, each ending its own domain. Closing it takes all of:
+  * an allocation allowance enforced in ERTS at allocation, collection workspace included, which reclaims
+    garbage within the allowance before it refuses, so a client's spending is bounded where it is made and
+    not by every request path's arithmetic;
+  * server admission sized from the grants admitted: a grant is admitted only while its figure
+    (`erx_fs_owner:grant_words/1`, about 219,000 words with worst-case terms) and its share of collection
+    workspace fit beside the server's other memory, and the grants one client domain may hold at an owner
+    are bounded;
+  * bounds on what a grant holds that no count covers: a directory handle that holds a whole listing (the
+    system tree's, `erx_storage_system.erl`), `readdir`'s answers retained as Erlang terms, and nodes whose
+    size grows with depth (`erx_procfs`'s `{dir, Path}`); and on the owner's mailbox (todo-storage.md, "a
+    flood of frames at a tree's owner"), which a hostile domain fills by bypassing its sender;
+  * the storage domain's budget derived from its grants: `limits storage` is 38 MiB, about 37.8 MiB of it
+    used at rest with both cache shares full (todo-storage.md, "the cache shares' room"), while the
+    collection of one full grant peaked at about 1.35 million words (10.8 MiB) and the F2FS volume's heap at
+    about 1.2 million words, 1.9 million with the binaries it held (2,000 files of 4 KiB in 20 directories
+    through one grant, 128 MiB and 4 GiB volumes, stock OTP 29.1.2's JIT emulator on an Apple Silicon host);
+    the epoch's dirty nodes and the grants' holds in the volume's `holds` map have no cap of their own.
+  Candidates beside these: a lower `OPENS_MAX`, or the C file core, which holds rows with no collection
+  copies. Measured on the host only, not on QEMU.
 
 * [Medium] runtime, `erx_dist:owner/1` reads a pid's creation alone (`otp/erts/emulator/sys/erxos/erx_exports.c`),
   while ERTS routes a send by the node name alone, so a domain can name as a reply's target a pid with its own

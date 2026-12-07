@@ -2412,14 +2412,16 @@ domain monitors this domain's connection to the grantee
 over a new connection, and no grant of the old incarnation remains to
 take its frames. The system domain's grant lives as long as the storage
 domain. The grants are temporary children of a supervisor linked to the
-mint, so a grant's end, by its connection or its heap bound, ends nothing
+mint, so a grant's end, by its connection or a crash, ends nothing
 else, while the volume's end ends the mint and every grant, and the
 domain's restart answers new mint requests over the new volume. The
 facet row's quantities, `max_request`, `in_flight`, `reductions`,
 `period_ns` and `max_heap_size`, bind no grant: a grant's records are
-bounded by `file_records`, and its opens and its owner's heap by the
-owner (`erx_fs_owner`, `erx_fs:reserve_words/2`;
-[design-file-requests.md](design-file-requests.md#admission)).
+bounded by `file_records`, and its opens by the owner (`erx_fs_owner`;
+[design-file-requests.md](design-file-requests.md#admission)); the
+owner itself runs under no heap bound, and the storage domain's budget
+is what bounds it in all
+([design-files.md](design-files.md#bounds)).
 The grantee's namespace reads its `data` grant at each lookup, so the
 mint keeps no record of what it handed out.
 

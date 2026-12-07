@@ -7,12 +7,12 @@ The volume of a mounted F2FS volume (docs/design-f2fs.md, "One process
 owns a volume" and "Processes and ownership"): its state, and the volume
 process that holds it, reads and writes its window and is the one client
 of that window. The volume process is its tree's owner, an erx_fs owner of
-the shared tree erx_f2fs serves (start/1): each erx_fs callback of a grant
+the shared tree erx_f2fs serves (start/0): each erx_fs callback of a grant
 is one step of this module on the state the owner keeps (step/3,
 release/4), so a record's walk and operation run in the process that
 holds the state, with no other process between and no call to make.
 
-The volume starts pending (start/1), before anything waits on the device,
+The volume starts pending (start/0), before anything waits on the device,
 and takes grants as rows at once; mount/2 mounts a window in the process
 that calls it, the mount process, the window's only client until it hands
 the mounted state to the volume as its tree's outcome (erx_fs:outcome/2),
@@ -128,7 +128,7 @@ and keeps none apart. A request reads them through its reader
 (erx_f2fs_request:reader/2). A
 counter that can draw no more fails the mount, or refuses the step, eio.
 """.
--export([start/1, mount/2, hand/2, start_link/2, call/2, checkpoint/2, unmount/1]).
+-export([start/0, mount/2, hand/2, start_link/2, call/2, checkpoint/2, unmount/1]).
 %% The steps of the volume's owner, for erx_f2fs's callbacks.
 -export([adopt/1, step/3, release/4, info/2]).
 
@@ -144,42 +144,25 @@ counter that can draw no more fails the mount, or refuses the step, eio.
 -define(SECTORS_PER_BLOCK, (?BLOCK_SIZE div ?SECTOR_SIZE)).
 %% The log a write's blocks are claimed in (docs/design-f2fs.md, "Scope: features and forms").
 -define(WARM_DATA, 1).
-%% The volume state's live words beyond the mount's tables, which its allowance
-%% bounds: the core's other maps, the versions and the epoch's dirty nodes, and a
-%% step's working set, the blocks and terms it holds while it runs. The cache's
-%% tables are ETS, off the heap, and bounded by ?CACHE_SHARE alone; its blocks count
-%% only while a step holds them. A collection of the volume's heap meets the bound
-%% with three times its live words (erx_fs:reserve_words/2), so the bound's tree
-%% part is three times these and the allowance's words. Measured through a grant
-%% writing 2,000 files of 4 KiB in 20 directories, statting each and checkpointing,
-%% on read-write volumes of 128 MiB and 4 GiB (stock OTP 29.1.2's JIT emulator on an
-%% Apple Silicon host): the volume's heap peaked at 955,773 and 1,196,386 words, and
-%% at 1,971,332 and 1,892,544 words with the binaries it held; its state was 93,193
-%% and 187,893 words; its cache's tables held 142,484 words off the heap.
--define(STATE_WORDS, (1 bsl 20)).
-
 -doc """
 Starts the volume, linked to the caller, pending: its tree's owner, which
 takes grants as rows and holds their records until the mount hands it the
 mounted state (mount/2, erx_fs:outcome/2), or ends at an outcome of none.
-Its heap bound counts, beside its rows', the state of a mount of at most
-Allowance bytes of tables, the allowance mount/2 is given.
 """.
--spec start(non_neg_integer()) -> {ok, pid()}.
-start(Allowance) ->
-    erx_fs:start_owner(erx_f2fs, {pending, erx_f2fs:tree_name()},
-                       #{shared => Allowance div erlang:system_info(wordsize) + ?STATE_WORDS}).
+-spec start() -> {ok, pid()}.
+start() ->
+    erx_fs:start_owner(erx_f2fs, {pending, erx_f2fs:tree_name()}, #{shared => true}).
 
 -doc """
 The volume over Window, mounted in the caller (mount/2) and handed to a
-volume start/1 starts, linked to the caller: {ok, Pid}, or the mount's
+volume start/0 starts, linked to the caller: {ok, Pid}, or the mount's
 failure, with no volume left.
 """.
 -spec start_link(pid(), #{allowance := non_neg_integer(), shares := erx_blk_cache:shares(),
                           mode => read_only | read_write, period => pos_integer()}) ->
           {ok, pid()} | {error, {refused, atom()} | atom()}.
-start_link(Window, #{allowance := Allowance} = Options) when is_pid(Window) ->
-    {ok, Volume} = start(Allowance),
+start_link(Window, #{allowance := _} = Options) when is_pid(Window) ->
+    {ok, Volume} = start(),
     case mount(Window, Options) of
         {ok, State} ->
             ok = hand(Volume, State),
@@ -242,7 +225,7 @@ either way.
 unmount(Volume) -> call(Volume, unmount).
 
 -doc """
-Hands Volume, a volume start/1 started, State, which mount/2 answered in the calling
+Hands Volume, a volume start/0 started, State, which mount/2 answered in the calling
 process: its outcome, after the cache's tables pass to it, so the calling process
 holds nothing of the volume from then on.
 """.

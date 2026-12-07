@@ -369,22 +369,31 @@ a_crashing_init_refuses_only_its_grant_test() ->
     ?assert(is_process_alive(Pending)),
     [exit(O, kill) || O <- [Owner, Pending]].
 
-%% Records that arrive faster than the owner takes them wait outside its heap: a flood of
-%% twice its heap bound in writes, queued while it is suspended, ends no owner, and each
-%% is answered.
-a_flood_of_frames_ends_no_owner_test() ->
+%% What one grant may make its owner hold, erx_fs_owner:grant_words/1, is what a grant
+%% at its bounds holds: a grant's whole set of opens taken on one file, each reading it,
+%% and the next refused emfile; after a full sweep the owner's live words beyond those
+%% it held before the opens stay within the figure for the tree's handle. The figure
+%% is a worst case, of the largest qids and handles, so this tree's small ones sit
+%% about 30 words an open under it; its seeded fault holds 64 words more an open.
+a_full_grant_holds_within_its_figure_test() ->
     Owner = bare_owner(),
     Grant = own_grant(Owner),
-    Data = binary:copy(<<0>>, 65000),
-    Count = 2 * erx_fs:reserve_words(erx_fs_test_tree, 0) * erlang:system_info(wordsize) div byte_size(Data),
-    Watch = monitor(process, Owner),
-    erlang:suspend_process(Owner),
-    Tags = [send(Grant, {write, 9, 0, Data}) || _ <- lists:seq(1, Count)],
-    erlang:resume_process(Owner),
-    ?assertMatch({ok, #{}}, call(Grant, {getattr, at(Grant, [])})),
-    ?assertEqual([], [Tag || Tag <- Tags, reply_within(Tag, 0) =/= {error, ebadf}]),
-    demonitor(Watch, [flush]),
+    ok = call(Grant, {close, open(Grant, at(Grant, [<<"f">>]), rdwr, [create])}),
+    Before = live_words(Owner),
+    Opens = [open(Grant, at(Grant, [<<"f">>]), read) || _ <- lists:seq(1, erx_fs_owner:opens_max())],
+    ?assertEqual({error, emfile}, call(Grant, {open, at(Grant, [<<"f">>]), read, [], 8#644})),
+    {Figure, _OffHeap} = erx_fs_owner:grant_words({16#ffffffffffffffff, read, false}),
+    Held = live_words(Owner) - Before,
+    ?assert(Held =< Figure),
+    ?assertEqual(erx_fs_owner:opens_max(), length(Opens)),
     exit(Owner, kill).
+
+%% The words Process's heaps hold after a full sweep: the sweep leaves no garbage
+%% and moves every live term into the young heap.
+live_words(Process) ->
+    true = erlang:garbage_collect(Process),
+    {garbage_collection_info, Info} = process_info(Process, garbage_collection_info),
+    proplists:get_value(heap_size, Info) + proplists:get_value(old_heap_size, Info).
 
 %% The pending root (docs/design-startup.md, "The pending root") -----------
 

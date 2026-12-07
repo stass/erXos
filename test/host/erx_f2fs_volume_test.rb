@@ -19,7 +19,6 @@ class ErxF2fsVolumeTest < Minitest::Test
   OWNER = 'erlang/apps/erx_files/src/erx_fs_owner.erl'
   VOLUME = 'erlang/apps/erx_f2fs/src/erx_f2fs_volume.erl'
   TREE = 'erlang/apps/erx_f2fs/src/erx_f2fs.erl'
-  OWNER_SHELL = 'erlang/apps/erx_files/src/erx_fs.erl'
   REQUEST = 'erlang/apps/erx_f2fs/src/erx_f2fs_request.erl'
   CORE = 'erlang/apps/erx_f2fs/src/erx_f2fs_core.erl'
   CODEC = 'erlang/apps/erx_f2fs/src/erx_f2fs_codec.erl'
@@ -324,11 +323,7 @@ class ErxF2fsVolumeTest < Minitest::Test
              anchor: 'call(Request, {{Holder, _Root}, Volume}) -> step(Request, Holder, Volume).',
              replacement: 'call(Request, {{Holder, _Root}, Volume}) -> self() ! {seeded_call, Request}, ' \
                           'step(Request, Holder, Volume).',
-             caught_by: 'a_stat_of_three_names_is_one_message_to_the_volume_test'),
-    Seed.new(fault: 'a shared owner bounded by its rows alone', source: OWNER_SHELL,
-             anchor: '_ = process_flag(max_heap_size, heap(Words + ?COLLECTION_COPIES * tree_words(Shared))),',
-             replacement: '_ = process_flag(max_heap_size, heap(Words + 0 * tree_words(Shared))),',
-             caught_by: 'a_volume_serving_stays_within_its_heap_bound_test_')
+             caught_by: 'a_stat_of_three_names_is_one_message_to_the_volume_test')
   ].freeze
 
   def test_eunit_cases_pass

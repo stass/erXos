@@ -234,8 +234,8 @@ facet storage_ctl
 # mount"); the system domain's travels on the storage domain's system connection. Its max_request is files_max_frame_min (property 16), not the
 # largest 9P msize, 65560, since a request is measured as its encoded Erlang term, which
 # for a 64 KiB write with its envelope is longer than that; in_flight caps the requests the grant holds at once; max_heap_size, in
-# words (2 MiB), bounds the grant's process, which holds up to in_flight write requests of
-# 64 KiB with their data. reductions and period_ns bind no erx_fs grant.
+# words (2 MiB), reductions and period_ns bind no erx_fs grant, whose owner runs under no heap
+# bound (docs/design-files.md, "Bounds").
 # Its connections quota holds what property 20 of docs/design-system.md counts.
 service data
   server @domain.storage
@@ -567,8 +567,8 @@ facet machine
 # window from the session replaces the entry with its own /dev instead of being refused
 # for an entry it cannot write (docs/design-files.md, "A program's window"). Its
 # max_request is files_max_frame_min (property 16); a status file is a few lines, so few
-# requests are in flight; max_heap_size, in words (1 MiB), bounds the grant's process,
-# which holds its fids and the status texts they opened.
+# requests are in flight; max_heap_size, in words (1 MiB), binds no erx_fs grant, whose owner
+# runs under no heap bound (docs/design-files.md, "Bounds").
 service dev
   server system
   interface files

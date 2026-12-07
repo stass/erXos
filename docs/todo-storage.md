@@ -390,47 +390,17 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   open behind it, and the writer's grant, for as long as those reads take, each bounded by the
   40 s deadline of a request through the window proxy; a grant's callback otherwise waits on no event (`erx_fs`). Answer the eject as a
   waiting request whose keeper is the drive process, so only the writer waits.
-* [High] files, a grant's heap bound does not model ERTS's collections (`erlang/apps/erx_files/src/erx_fs.erl`,
-  `reserve_words/2`; `erlang/apps/erx_files/src/erx_ramfs_sup.erl`, `heap_words/1`): the bound counts the
-  reserve's heap words and `/tmp`'s tree together three times, a factor measured on /tmp's deep-fid case
-  (a minor collection there checked 21.07 million words against 6.17 million live), but
-  ERTS checks `max_heap_size` during a collection against the heaps' allocated sizes plus the heap it
-  copies into: at a major collection the young and old heaps and `next_heap_size` of their use, at a
-  minor one with no old heap yet about five times the young heap's use (`otp/erts/emulator/beam/erl_gc.c`,
-  `minor_collection` and `major_collection`). A legal request mix near `/tmp`'s cap may then kill the grant
-  at a collection, and `/tmp` restarts empty. Derive the factor from those checks rather than measure it,
-  with a case that drives a full pool at its worst and a full tree through collections.
-* [Medium] files, the per-grant reserve builds a grant's worst case by hand
-  (`erlang/apps/erx_files/src/erx_fs_owner.erl:261`, `grant_words/1`): it measures each term as the core builds
-  it, but chooses the terms itself, a row's `from` among them, a local pid where a record of another domain
-  carries a remote one. No case fills a grant at the worst case it models (`OPENS_MAX` opens on distinct nodes,
-  255-byte names, every row of both pools held) and no seeded fault in `grant_words/1` is caught. Measure an
-  owner state built through `record/4` at N and N+k opens instead, and add that case with its seed.
 * [Low] files, the owner's core runs its tree's callbacks itself (`erlang/apps/erx_files/src/erx_fs_owner.erl`,
   `tree/4`): the module calls itself the pure core, but each step calls the tree's callback module inline, a
   shared tree's writes included, so replaying a step repeats an unlink or a clunk instead of reproducing an
   effect list. Make the process shell, `erx_fs`, the callbacks' one executor feeding their results to pure
   transitions, or correct the module doc and design-files.md ("Serving: the `erx_fs` behaviour").
-* [Medium] files, trees whose nodes outgrow the default (`erx_fs.erl`, `largest_node/0`): a tree without
-  `largest_node/0` is counted with a node of a few words, and nothing fails when one is larger;
-  `erx_procfs`'s `{dir, Path}` nodes hold a list of inspector ids that grows with depth. Declare procfs's
-  bound (it has `ERX_INSPECT_NAME_MAX` names and a depth its inspector bounds) or make the callback
-  required.
-
-* [Medium] files, facet-row grants under a heap bound below their reserve (`abi/services/files.txt`,
-  `max_heap_size`; `erlang/apps/erx_files/src/erx_fs.erl`, `reserve_words/2`): a facet row's grant
-  runs under the row's `max_heap_size` of 262,144 words with the default pool of 4,096 fids, while
-  `reserve_words/2` puts that pool alone above 1.5 million words, so a client that opens its whole
-  pool kills its own grant at the heap bound rather than meeting `emfile`. The failure is safe (the
-  grant ends, its client sees `eio`) and the tree's `largest_node/0` is not counted. Derive the row's
-  heap bound from `reserve_words/2` and the row's pool, or shrink the row's pool to what its bound
-  holds.
 * [Low] storage, the system tree's node grows with its depth (`erx_storage_system.erl`, `walk/3`,
   `open/3`): a node is the list of names below `apps/` and a directory's handle its whole listing, so
-  neither is bounded and the tree declares no `largest_node/0`; its grants run under the facet row's
-  fixed heap bound. The image is trusted, so a deep tree costs only its own grant. Give a node a
-  constant size (the image's inode number) or refuse a walk past a path of 1,023 bytes, and declare
-  the largest node.
+  neither is bounded; what it holds counts against the
+  storage domain's budget (TODO.md, the serving domain's memory). The image is trusted, so only a bad image
+  reaches it. Give a node a
+  constant size (the image's inode number) or refuse a walk past a path of 1,023 bytes.
 * [Low] hostlink, a malformed `Tclunk` keeps the bridge's fid (`erx_hostlink_9p.erl`, `refused/2`):
   the bridge answers a request the codec refuses on a free tag `einval` and changes no fid, so a
   `Tclunk` or `Tremove` the codec refuses leaves the bridge's fid and its owner's open in place, where
@@ -527,7 +497,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   revision through the field escape anyway.
 * [Medium] the system domain's own grants, `erlang/apps/erx_files/src/erx_fs_grants.erl`
   (`own/1,2`), `erx_machine_fs:start_link/0` and `erx_starter_fs:start_link/1`: the own grant
-  is a temporary child of the grants supervisor, so one that ends alone, at its heap bound for
+  is a temporary child of the grants supervisor, so one that ends alone, at a crash for
   instance, leaves the system shell's `/svc/machine` or `/svc/start` answering `eio` until the grants
   supervisor itself restarts, where docs/design-system.md ("A session's request", Failure)
   has it started again and remounted, as `erx_devfs` and `erx_storage_data` keep theirs. Each
@@ -684,7 +654,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Security residuals
 
-* [Medium] files, a flood of frames at a tree's owner (`erlang/apps/erx_files/src/erx_fs.erl`, `spawn_options/1`;
+* [Medium] files, a flood of frames at a tree's owner (`erlang/apps/erx_files/src/erx_fs.erl`, `spawn_options/0`;
   design-file-requests.md, "Admission"): the owner's mailbox is off its heap, so frames a client domain sends
   faster than the owner takes them end no owner, but nothing bounds their queue until each domain's sender
   keeps at most `file_records` records in flight at a domain (package 3, T3); until then a client that

@@ -260,7 +260,10 @@ table and in its opener's count, and a node walked in its step; and its domain's
 `file_records` on each of the work and wait pools, each with its key in the
 table and in the outbox. Off the heap, each row's reply of one frame,
 `files_max_frame_min` bytes, the largest a reply carries. Every term is
-measured as the core builds it, so a change to a row changes the bound.
+measured as the core builds it, so a change to a row changes the figure. No
+bound is set from it: it is the figure a host test holds a full grant to
+(erx_fs_tests), and the sizing the serving domain's budget is to start from
+(TODO.md, the serving domain's memory).
 """.
 -spec grant_words(term()) -> {Heap :: pos_integer(), OffHeap :: pos_integer()}.
 grant_words(Node) ->

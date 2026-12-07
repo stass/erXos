@@ -491,13 +491,20 @@ every_way_of_letting_go_gives_the_space_back_test() ->
     ?assertEqual(ok, wait_free(Grant, Free, 100)),
     stop(Grant).
 
-%% The heap bound --------------------------------------------------------------
+%% A grant at its bounds ---------------------------------------------------------
 
 -define(WRITE, 65536).
 
-%% A grant of a tmp of Cap bytes under the heap bound erx_ramfs_sup gives it.
-bounded(Cap) ->
-    start(#{cap => Cap, max_heap_size => erx_ramfs_sup:heap_words(Cap)}).
+%% A grant of a tmp of Cap bytes, not sensitive, so that a case can trace it.
+tmp_grant(Cap) ->
+    start(#{cap => Cap}).
+
+%% The words Process's heaps hold after a full sweep, which leaves no garbage and
+%% moves every live term into the young heap.
+live_words(Process) ->
+    true = erlang:garbage_collect(Process),
+    {garbage_collection_info, Info} = process_info(Process, garbage_collection_info),
+    proplists:get_value(heap_size, Info) + proplists:get_value(old_heap_size, Info).
 
 %% Opens of Place with no access until the grant's opens are all taken; answers the opens
 %% made. The open past the last is refused with emfile.
@@ -628,11 +635,11 @@ assert_serving(Grant, Monitor) ->
         ?assert(is_process_alive(pid(Grant)))
     end.
 
-%% docs/design-tmp.md, "The heap bound", at a tmp of 0: the grant holds its whole set of
+%% docs/design-tmp.md, "What a grant may hold", at a tmp of 0: the grant holds its whole set of
 %% opens on the root, every creation answers enospc, and 64 writes of 64 KiB wait in the
 %% owner's mailbox at once; it serves throughout.
 a_tmp_of_0_serves_at_its_bounds_test() ->
-    Grant = bounded(0),
+    Grant = tmp_grant(0),
     Monitor = monitor(process, pid(Grant)),
     Opens = fill_opens(Grant, at(Grant, [])),
     ?assertEqual(erx_fs_owner:opens_max(), length(Opens)),
@@ -646,17 +653,38 @@ a_tmp_of_0_serves_at_its_bounds_test() ->
     check_tree(Grant),
     stop(Grant).
 
+%% docs/design-tmp.md, "What a grant may hold": a client at its declared limits meets
+%% them as refusals, and its owner serves on. A grant of a tmp of 64 KiB takes its
+%% whole set of opens, the next is refused emfile, and with the opens closed, a file
+%% written by 64 writes of 64 KiB in flight and the owner collected after each of two
+%% such rounds, the owner still serves.
+a_full_grant_is_refused_emfile_and_its_owner_serves_test() ->
+    Grant = tmp_grant(64 * 1024),
+    Monitor = monitor(process, pid(Grant)),
+    Name = long_name(1),
+    {ok, _} = call(Grant, {mkdir, at(Grant, []), Name, 8#755, false}),
+    Opens = walk_pool(Grant, [Name]),
+    ?assertEqual(erx_fs_owner:opens_max(), length(Opens)),
+    ?assertEqual({error, emfile}, call(Grant, {open, at(Grant, [Name]), none, [], 0})),
+    [close(Grant, Open) || Open <- Opens],
+    Big = create(Grant, <<"big">>),
+    lists:foreach(fun(_) ->
+                          _ = writes_in_flight(Grant, Big),
+                          true = erlang:garbage_collect(pid(Grant))
+                  end, [first, second]),
+    assert_serving(Grant, Monitor),
+    stop(Grant).
+
 %% The grant erx_ramfs_sup starts is sensitive: its state is the domain's files, so
 %% process_info shows none of its dictionary, which proc_lib fills for any other process.
 the_supervisors_grant_hides_its_state_test() ->
-    Grant = start(maps:merge(#{cap => 0}, erx_ramfs_sup:grant_options(0))),
+    Grant = start(maps:merge(#{cap => 0}, erx_ramfs_sup:grant_options())),
     ?assertMatch({ok, _}, getattr(Grant, at(Grant, []))),
     ?assertEqual({dictionary, []}, process_info(pid(Grant), dictionary)),
     stop(Grant).
 
-%% docs/design-tmp.md, "The heap bound", at a tmp of 64 KiB, the opens on four
-%% directories they share, since 4,096 directories of 255-byte names would pass the cap;
-%% the case its seeded fault, a bound without the reserve, must fail.
+%% docs/design-tmp.md, "What a grant may hold", at a tmp of 64 KiB, the opens on four
+%% directories they share, since 4,096 directories of 255-byte names would pass the cap.
 a_64_kib_tmp_serves_at_its_bounds_test() ->
     serves_at_its_bounds(64 * 1024, 4).
 
@@ -671,7 +699,7 @@ a_32_mib_tmp_serves_at_its_bounds_test_() ->
 %% removed and the 4 KiB files made again. The owner serves throughout and check/1 holds
 %% at the end.
 serves_at_its_bounds(Cap, Dirs) ->
-    Grant = bounded(Cap),
+    Grant = tmp_grant(Cap),
     Monitor = monitor(process, pid(Grant)),
     Names = [long_name(N) || N <- lists:seq(1, Dirs)],
     [{ok, _} = call(Grant, {mkdir, at(Grant, []), Name, 8#755, false}) || Name <- Names],
@@ -702,37 +730,42 @@ serves_at_its_bounds(Cap, Dirs) ->
     check_tree(Grant),
     stop(Grant).
 
-%% docs/design-tmp.md, "The heap bound", the deep-open case at a tmp of 32 MiB: one open
-%% stepped down one directory at a time, the deepest chain the cap allows, and the rest
-%% of the grant's opens each walked on its own 400 directories down it. An open's cost
-%% is fixed, so each walk costs the same at any depth; the owner serves throughout, and
+%% docs/design-tmp.md, "What a grant may hold", the deep-open case at a tmp of 32 MiB:
+%% one open stepped down one directory at a time, the deepest chain the cap allows, and
+%% the rest of the grant's opens each walked on its own 400 directories down it. An
+%% open's cost is fixed, so after a full sweep the opens hold no more than one grant's
+%% figure (erx_fs_owner:grant_words/1) at any depth; the owner serves throughout, and
 %% ends with its tree rather than climbing back out of it.
 deep_fids_serve_at_their_bounds_test_() ->
     {timeout, 600,
      fun() ->
-             Grant = bounded(32 * 1024 * 1024),
+             Grant = tmp_grant(32 * 1024 * 1024),
              Monitor = monitor(process, pid(Grant)),
              {Depth, _Bottom} = chain(Grant, hold(Grant, []), infinity),
              ?assert(Depth > 50000),
+             Before = live_words(pid(Grant)),
              Opens = deep_pool(Grant, 400),
              ?assertEqual(erx_fs_owner:opens_max(), length(Opens) + 2),
-             erlang:garbage_collect(pid(Grant)),
+             {Figure, _OffHeap} = erx_fs_owner:grant_words(16#ffffffffffffffff),
+             ?assert(live_words(pid(Grant)) - Before =< Figure),
              assert_serving(Grant, Monitor),
              check_tree(Grant),
              stop(Grant)
      end}.
 
-%% docs/design-tmp.md, "The heap bound": 64 opens with no access at a tmp of 64 KiB, each
-%% walked by a 255-byte name carved from a binary of its own of 1 MiB, which together
-%% pass the reserve unless the owner keeps only each name's own bytes.
+%% docs/design-tmp.md, "What a grant may hold": 64 opens with no access at a tmp of
+%% 64 KiB, each walked by a 255-byte name carved from a binary of its own of 1 MiB; the
+%% owner keeps only each name's own bytes, so after a full sweep it holds none of them.
 carved_names_pin_nothing_test() ->
-    Grant = bounded(64 * 1024),
+    Grant = tmp_grant(64 * 1024),
     Monitor = monitor(process, pid(Grant)),
     Name = long_name(1),
     {ok, _} = call(Grant, {mkdir, at(Grant, []), Name, 8#755, false}),
     Carried = [<<Name/binary, (binary:copy(<<N:32>>, 262080))/binary>> || N <- lists:seq(1, 64)],
     [{ok, _, _} = call(Grant, {open, at(Grant, [binary:part(Big, 0, 255)]), none, [], 0}) || Big <- Carried],
-    erlang:garbage_collect(pid(Grant)),
+    true = erlang:garbage_collect(pid(Grant)),
+    {binary, Held} = process_info(pid(Grant), binary),
+    ?assertEqual([], [Size || {_, Size, _} <- Held, Size > 65536]),
     assert_serving(Grant, Monitor),
     check_tree(Grant),
     ?assertEqual(64, length(Carried)),

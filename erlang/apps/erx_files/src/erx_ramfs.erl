@@ -28,7 +28,6 @@ every hold it took; `erx_ramfs_sup` restarts `/tmp` whole.
 -export([init/1, root/1, walk/3, forget/2, hold/2, getattr/2, open/3, read/4, readdir/4,
          readlink/2, statfs/1, clunk/2, write/4, make/4,
          setattr/3, unlink/4, rename/5, fsync/2]).
--export([overhead_ratio/0]).
 
 %% The tree's name: its root answers it, attach's Aname names it.
 -define(TREE, <<"tmp">>).
@@ -41,20 +40,10 @@ every hold it took; `erx_ramfs_sup` restarts `/tmp` whole.
                         bor ?ERX_P9_GETATTR_MASK_BLOCKS
                         bor ?ERX_P9_GETATTR_MASK_DATA_VERSION)).
 -define(NS, 1000000000).
-%% ERTS's memory per charged byte beyond the charge, `o` of "The grant's heap
-%% bound" (docs/design-tmp.md): set above the worst ratio a tree of empty files
-%% reaches, whose node, map entries and listing entry cost about as much as
-%% their fixed charges.
--define(OVERHEAD_RATIO, 1).
 
 %% ---------------------------------------------------------------------------
 %% The tree in the grant
 %% ---------------------------------------------------------------------------
-
--doc "`o` of the grant's heap bound: ERTS's memory per charged byte beyond the charge.".
--spec overhead_ratio() -> pos_integer().
-overhead_ratio() ->
-    ?OVERHEAD_RATIO.
 
 %% An empty tree under a cap of Cap bytes of charges, which only this grant
 %% holds; a cap of 0 makes a `/tmp` that refuses every creation with enospc.

@@ -303,7 +303,7 @@ of each slot's system partition
 | **F1.** A path never reaches a file server the domain does not hold | a request is a record to its tree's one owner, and a namespace entry stores the owner's pid and a grant number; a record from another domain is a message of the connection, admitted by the server's funnel only to a pid its runtime exported to the domain that lane belongs to, with `send` ([design-domains.md](design-domains.md#invariants) D3), and arrives as `{erx_origin, D, {erx_file, From, Record}}`, `D` set by the receiving runtime; the owner finds a record's grant by its number among `D`'s rows alone and an open among `D`'s opens alone, so a number another domain learned reaches no row (`eacces`, `ebadf`); a grant row is written by the owner alone, when its server is asked to make a grant for a domain, by the system domain's mint, and the owner's pid reaches a domain only through the system domain's introduction of the two ([design-file-requests.md](design-file-requests.md#crossings)); a remote record's replies go to the sender it names, `From`, and `erx_fs_owner:record/4`, the one way a remote record enters the owner's core, takes only a `From` of `D`, the domain its creation names as `erx_dist:owner/1` reads it: a record whose `From` is of another domain is answered to no one and counted, so no reply, a refusal included, reaches a process of another domain (a pid that carries `D`'s creation under another domain's node name is no process of that domain, [design-domains.md](design-domains.md#invariants) D2, though the reply then travels on that domain's connection to be dropped by its funnel, a security residual in [TODO.md](../TODO.md#security-residuals)) | an owner that finds a grant or an open by its number alone; an owner that takes a record's domain from anything but its envelope, or acts on a pid named inside a record; an owner that replies to a `From` of another domain than `D`; a runtime that exported an owner to a domain the system domain did not introduce | `erx_fs_owner_tests`' `grants_are_their_domains_test`, where another domain's grant and open numbers answer `eacces` and `ebadf`; the owner's fuzz target, whose `another_domains_name_served` check catches a grant or an open looked up outside its domain's rows; `a_record_naming_another_domains_sender_is_answered_to_no_one_test`, where domain 1 names domain 2's sender and nothing is sent; the fuzz target's `reply_to_another_domains_sender` check, which records naming another domain's sender meet and its seed `fs-owner-from-domain` must trip; the funnel's export tests |
 | **F2.** No request reaches above its grant's root | a grant's root is fixed at its owner when the grant is made, every record names its place by that grant's number or by an open the owner made beneath it, and a walk only descends from there: the owner decodes every record against `erx_file_grammar` before any callback, and the grammar's `name` kind refuses a name that is empty, `.` or `..` or holds `/` or NUL, so a record naming `..` is answered `einval`, where walk(5) has `..` move up and stay at the root; the owner follows no link during a walk, so a link's text is resolved by the client through its own namespace; erXos's clients send neither `.` nor `..`, since both act on the client's place (F11) and every walk `erx_path` asks for carries only plain names | an owner that accepts `/` inside a name, walks `..`, follows a link during a walk, or roots a grant from anything a record carries | the resolver's fuzz target and properties; the grammar's refusals (`erx_file_grammar_tests`); `erx_storage_data_tests`, whose links made in a home point above it, relative and absolute |
 | **F3.** Rearranging a namespace or narrowing it for a program never adds authority | `bind` copies an entry that exists, narrowed to a subtree; `unmount` removes one; `mount` takes a pid, which by F1 reaches only what the domain holds; a handler gives a program only entries of its starter's table, each on the provider of the starter's entry, rooted at or below that entry's root, with rights no wider than the starter's there, and walks for it only names the resolver produced over that table; no program's resolution reaches a facet that the registry holds as one of the `windows` interface, an interface the domain service sets and no server's reply does, read at every resolution, so no installation, replacement or name lets one through, and every description a program holds was opened through a program's resolution, so none lies on one; the one addition, for a program with a window, one its starter asked for or one its handler opened at its first open of `/dev/draw`, is a `/dev` tree of the session's own that serves that window's files through the session's own grant of the display the starter names, less the window's `ctl`, which the starter could open itself, in place of the export's `/dev`, which every program reaches, and of any entry at exactly `/dev`, whose rights cap it ([A program's window](#a-programs-window)) | an operation that creates a pid or a fid beyond its source; a handler that walks `..` for a program, records wider rights than its starter's, resolves for a program a facet of the `windows` interface, decides that from a tree's name or once at the program's start, or admits into a program's open table a description that no program's table opened | property tests over sequences of operations: the set of pids in the table only shrinks or gains pids the domain already held; a property test over chains of spawns that every program's mounts lie within, and carry rights within, its starter's, and that no program's resolution reaches a facet of the `windows` interface, over installations, replacements and names that arrive after the program starts |
-| **F4.** A client spends a server's CPU and memory only within the server's admission (on Fiasco: [FD31](design-fiasco.md#downsides-against-erxoss-kernel)) | the owner decodes every record against `erx_file_grammar` and checks its pool entry, its grant or open and its rights before any callback; a client domain holds at most `file_records` records on each of its two pools at a server, the bound of its sender's pools, and a record on an entry whose row the owner still holds is answered `eagain` with no row; a grant holds at most 4,096 opens, past which an `open` answers `emfile`; the owner's heap bound counts each grant at its worst case (`erx_fs_owner:grant_words/1`); a reply goes out with `[nosuspend, notify]` and its row stays until the connection takes it, so a client that never drains its replies holds only its own rows; the server runs on its own group's grant, so a flooding client's records wait in its own sender and runtime ([design-domains.md](design-domains.md#connections), [design-scheduler.md](design-scheduler.md#service-work)); a record that waits for an event, a blocking lock or a stream's read or write, is held by the keeper that owns what it waits for, on one of the client's wait entries, and nothing in the owner blocks on it ([design-file-requests.md](design-file-requests.md#admission)) | a callback before the checks; a row kept past the taking of its reply; a domain whose records are not bounded by its pools; a grant whose opens are not bounded; a callback that waits for an event in the owner, which runs every client's records | `a_record_past_the_owners_limit_test`, `opens_per_grant_are_bounded_test`, `a_held_read_on_a_work_entry_is_answered_held_test` and `a_keepers_wait_is_a_row_test` of `erx_fs_owner_tests`; the owner's fuzz target, whose sequences reuse held entries and block the connection; the hostile-client tests below |
+| **F4.** A client spends a server's CPU and memory only within the server's admission (on Fiasco: [FD31](design-fiasco.md#downsides-against-erxoss-kernel)) | the owner decodes every record against `erx_file_grammar` and checks its pool entry, its grant or open and its rights before any callback; a client domain holds at most `file_records` records on each of its two pools at a server, the bound of its sender's pools, and a record on an entry whose row the owner still holds is answered `eagain` with no row; a grant holds at most 4,096 opens, past which an `open` answers `emfile`; what a grant at its bounds holds in the owner is measured against `erx_fs_owner:grant_words/1`, and the owner runs under no heap bound: these counts and the serving domain's budget are the containment, and a client at its declared limits can still end the serving domain while that budget is not sized from the grants it admits ([Bounds](#bounds)); a reply goes out with `[nosuspend, notify]` and its row stays until the connection takes it, so a client that never drains its replies holds only its own rows; the server runs on its own group's grant, so a flooding client's records wait in its own sender and runtime ([design-domains.md](design-domains.md#connections), [design-scheduler.md](design-scheduler.md#service-work)); a record that waits for an event, a blocking lock or a stream's read or write, is held by the keeper that owns what it waits for, on one of the client's wait entries, and nothing in the owner blocks on it ([design-file-requests.md](design-file-requests.md#admission)) | a callback before the checks; a row kept past the taking of its reply; a domain whose records are not bounded by its pools; a grant whose opens are not bounded; a callback that waits for an event in the owner, which runs every client's records | `a_record_past_the_owners_limit_test`, `opens_per_grant_are_bounded_test`, `a_held_read_on_a_work_entry_is_answered_held_test` and `a_keepers_wait_is_a_row_test` of `erx_fs_owner_tests`; the owner's fuzz target, whose sequences reuse held entries and block the connection; the hostile-client tests below |
 | **F5.** A read-only grant never writes | the owner refuses with `erofs`, after decoding and before any callback, every record that `erx_file_grammar:writes/1` marks as changing something, through a grant whose rights lack `write`; the generator derives `writes/1` from the `changes` line every record of `abi/protocols/file.txt` carries, so an `open` for writing or with `trunc` or `create`, a `write`, `setattr`, `mkdir`, `unlink`, `rename`, `link`, `symlink`, `remove`, `rename_open` and an extended attribute's change are refused, and a record that states no `changes` line fails the build | a record added to the table that states it changes nothing when it does; a record that reaches a callback by a path other than the owner's checks | `erx_file_grammar_tests`' `writes_test`; `grants_are_their_domains_test`, whose read-only grant refuses a `mkdir` and an `open` for writing; the client's `a_read_only_entry_writes_nothing_test` |
 | **F6.** A session's handler gives a program code from a file only through an entry that allows execution, and a tree is writable and executable at once only where the manifest marks a user's home so, never for an app (AM2 and AM3 of [design-app-model.md](design-app-model.md#where-execution-is-allowed)); the file-level twin of K8 (on Fiasco: [FD8](design-fiasco.md#downsides-against-erxoss-kernel)). It protects a program from running a file that it or another program could rewrite, not a program from its session, which is the trusted supplier of its programs' code ([design-system.md](design-system.md#creating-a-domain), "Code objects for a session") | a grant's rights are two bits, `write` and `exec`, each its own fact; a grant without `write` writes nothing (F5); an entry's rights only lower the grant's beneath it, each bit on its own, so the handler's image check, before the session's command server fills a code object, needs `exec` on the entry the path resolved through, which an entry has only over a grant marked `exec`: a facet's grant, whose rights a resolution lowers the entry to, a grant pid's, whose rights its mount lowers the entry to, or for an EROFS entry the grant its fid came through ([Building, binding and mounting](#building-binding-and-mounting), "Rights beneath an entry"; [design-programs.md](design-programs.md#file-objects)); the manifest check admits `exec` on a row that is `ro`, or on the `home` row the build derives for a session template whose `home` field says `exec`; a handler gives a program rights within its starter's; an EROFS mount never has `write`, and has `exec` only through a grant marked `exec`, and no argument of the mount names a layout | a resolution that keeps the rights a facet's mount asked, which runs a file through an `exec` entry on a grant not marked `exec`; a grant pid's mount whose rights come from its options alone; a code object filled from a fid on a grant not marked `exec`; an EROFS mount whose rights come from its options or its source rather than its fid's grant; a lowering that takes either side's bit | a test that running a file through a mount of a grant not marked `exec` fails with `EACCES`, and through the app template's `data` grant too, which is `rw` and unmarked; a test that a session's `erx_ns:mount({facet, data}, "/x", [exec])` succeeds and that running a file the session wrote there fails with `EACCES`; a test that an `exec` mount of a file of `/apps`, reached through the `rw` `apps` grant, is refused with `eacces`, while `/app` mounts `exec` through the `packages` grant, which is marked; a test that an `exec` mount of a grant pid not marked `exec` makes a `noexec` entry; a test that a file written to a home marked `exec` runs; seeded: a resolution that keeps the rights a facet's mount asked, which the `/x` test catches, a grant pid's mount that keeps the rights its options ask, which the grant pid test catches, a mount that takes its rights from its options alone, which the `/apps` test catches, and a lowering that takes either side's bit, which the `noexec` test catches |
 | **F7.** A mapping of a file never shows a copy where POSIX promises the file | every mapping of a file is of its sealed data object ([design-programs.md](design-programs.md#file-objects)); `MAP_SHARED` is made only of a file whose entry's own provider is a local provider, the release slice or an EROFS image, which cannot change, and of any other file answers `ENODEV`, decided by where the file resolves and never by the caller's rights or the mapping's protection ([Shared mappings](#shared-mappings)) | a shared mapping of a file of `/tmp` or of a server's tree; the decision taken from the open's mode or from `PROT_WRITE` | a test that maps a `/tmp` file opened `O_RDWR` shared, with `PROT_READ` alone and with `PROT_WRITE`, and gets `ENODEV` both times, and maps a file of the release slice shared and reads its bytes; a seeded refusal keyed on `PROT_WRITE`, which the read-only case catches |
@@ -586,8 +586,8 @@ no fid, as soon as a flush leaves no held request but itself naming
 its fid. So every held request other than a clunk or `remove` is one
 of the requests in flight, and each held clunk or `remove` ends a
 different fid that one of them names. Since admission comes before
-retention, those requests in flight are what the grant's heap reserve
-counts at the frame size the funnel admits (`erx_fs:reserve_words/2`),
+retention, those requests in flight are what the grant's figure
+counts at the frame size the funnel admits (`erx_fs_owner:grant_words/1`),
 and the endings beside them are bounded by the fids they name, as a
 serving grant's endings are by its fids, so a pending grant needs no
 memory a serving one does not; and its monitor of what it ends with comes before
@@ -975,9 +975,9 @@ owns them, as fill the words of a frame of the grant's largest message
 size, 149 for a 65,560-byte frame on a 64-bit runtime. The tree's
 answer arrives on the grant's heap as terms, about five times its packed
 size for short names, and a heap grown to hold `p9_dirents_max` of them
-is what each later collection counts against the grant's heap bound, so
-a full page of a large directory would end the grant that lists it; the
-page keeps the answer within the frame the heap reserve counts for each
+is what each later collection copies, so a full page of a large
+directory would cost the serving domain many times its frame; the page
+keeps the answer within the frame the grant's figure counts for each
 request. So a directory of N entries that pack in B bytes is at least
 max(ceil(N / 149), ceil(B / 64 KiB)) + 1 round trips, and one more for
 each page the whole entries leave short, the least a client that cannot
@@ -1164,6 +1164,18 @@ boundary and can reach the tree without a grant.
 
 #### Bounds
 
+The bounds below are counts, each met as a refusal before anything is
+built, and they and the serving domain's budget, a wall, are what
+contain a client. A grant's process runs under no heap bound: the
+owner serves every grant of its tree, and a `max_heap_size` that kills
+on a collection's projected size would end the service for all of them
+at an ordinary collection. A client at its declared limits can still
+pass a budget not sized from the grants it admits and end the serving
+domain, which takes no other domain's memory but ends the service for
+every client, and for a tree the system domain serves resets the
+machine; sizing that budget is a release-blocking item of
+[TODO.md](../TODO.md).
+
 At every server, each grant holds at most its **pool** of fids, 4,096 by
 default, which the server's policy may set for each grant; at most 64
 requests in flight, waiting requests among them, and besides them at
@@ -1197,12 +1209,10 @@ value at most 65,536 bytes. No bound limits a fid's depth, because
 nothing the grant keeps for a fid grows with it ([Serving](#serving-the-erx_fs-behaviour),
 "What a fid denotes"): what a grant keeps for its fids is its pool times
 one fid at its largest, its record with a name of at most 255 bytes that
-owns exactly its bytes and two per-node counts, and `erx_fs` derives a
-grant's heap reserve from that, measuring one such fid on the grant's own
-records. The node and handle terms a fid holds are its tree's: a tree
-whose terms can be larger than a few words names its largest with the
-behaviour's `largest_node/0`, and the reserve counts each fid's copies of
-it. A session's handlers draw their programs'
+owns exactly its bytes and two per-node counts; `erx_fs_owner:grant_words/1`
+measures one such fid on the grant's own records, the figure a host test
+holds a full grant to. The node and handle terms a fid holds are its
+tree's, and nothing bounds their size but the tree. A session's handlers draw their programs'
 fids from the session's grants, at most 256 for each program, and leave a
 quarter of each grant's pool to the session's own processes, so the
 programs a session starts cannot spend the fids the session needs to go
@@ -3027,7 +3037,7 @@ other client's request can come between its parts:
   which its tree sets from those counts
   ([design-display.md](design-display.md#the-window-process),
   [design-bluetooth.md](design-bluetooth.md#the-controllers-line)); a
-  grant's heap bound counts only the grant's own process. A grant whose
+  grant's owner runs under none ([Bounds](#bounds)). A grant whose
   client has ended **drains**: it takes no frame from then on, clunks
   every fid by rule 5 and ends once the last clunk has run, so nothing
   of it outlasts the effects its keepers had begun. Until it ends it is
@@ -3037,8 +3047,8 @@ other client's request can come between its parts:
   old one has drained. A grant that crashes promises no callback: its
   keepers drop its requests (rule 7), and the tree and the lock table
   release what they keep for it at its `DOWN`, as the tree drops its
-  holds. A process that passes its heap bound is killed, and its end is
-  handled as above, a keeper's by rule 6 and a grant's by rule 7.
+  holds. A keeper that passes its heap bound is killed, and its end is
+  handled by rule 6.
 
   The owner's decisions are its pure core, `erx_fs_owner`, which takes
   each record, keeper's answer and end, caller's end and domain's end
@@ -3116,10 +3126,7 @@ other client's request can come between its parts:
   grant's row names the arguments its `init/1` starts from, since one
   owner serves several trees' rows; and a failure of any of its
   callbacks ends the owner, since the tree may have written what its
-  state before the call does not record. Its heap bound is its rows'
-  reserves, as any owner's, and the tree's own live words at their
-  largest, which the owner's start gives and the bound counts once,
-  however many grants reach the tree. An answer that is none of its
+  state before the call does not record. An answer that is none of its
   callback's shapes, a next state appended to a handle's answer
   included, reaches the client as `eio`; an own tree's pair whose
   `Answer` is none of its callback's shapes reaches the client as
@@ -3227,11 +3234,8 @@ other client's request can come between its parts:
   bytes: a name carved from a larger binary, which a client in the
   server's own domain can send, pins none of the rest. The grant's
   bookkeeping for a fid is thus fixed; the node term is the tree's, and
-  a tree whose node or handle terms can be larger than a few words names
-  its largest with `largest_node/0`, which the grant's heap reserve
-  counts for each fid; it counts the grant's heap words three times, a
-  measured allowance for what ERTS's collections count beyond the live
-  words, and its binaries off the heap once. `/tmp`'s node is an inode number and F2FS's a node id with its generation, each fixed in size,
+  a tree whose node or handle terms can be larger than a few words
+  makes each fid cost that much more of its domain's memory. `/tmp`'s node is an inode number and F2FS's a node id with its generation, each fixed in size,
   so their fids cost the same at any depth; a tree whose node is its path
   would hold a node that grows with depth only within that tree's own
   bound on a path. A fid keeps its node when another grant
@@ -3899,7 +3903,7 @@ recovers a value's exact bytes
   root to the server's own domain, and `start_link/4`, whose options name
   the client domain (`client`, `own` or the domain's id), the grant's
   pool (`pool`), its bounds on requests in flight and message size
-  (`in_flight`, `msize`) and its process's heap (`max_heap_size`), and
+  (`in_flight`, `msize`), and
   what the grant ends with (`ends_with`, which the grant monitors, so it
   ends at that end whatever its reason: for another domain the port of
   the connection to the client or, in the system domain, which holds no
@@ -4127,8 +4131,8 @@ can mark a domain's file protocol frames.
   match a later request. A lock's owner is the lane's domain, never the
   request's `ClientId`.
 * **Resource limits.** F4. A server runs on its own capped grant and
-  holds, per client, one grant process with a bounded heap, a bounded fid
-  pool and a bounded lock table; a client that floods fills its own lane
+  holds, per client, a bounded fid pool, bounded records and a bounded
+  lock table, within the server domain's budget ([Bounds](#bounds)); a client that floods fills its own lane
   and waits. A fid count is not a CPU bound: the server's grant is.
 * **Leaks.** An error never reveals whether a path outside the caller's
   namespace exists, since such a path resolves to no server at all; a
@@ -4346,9 +4350,9 @@ request function.
   its own client's grant, and a window of 64 waiting reads that holds no
   server process beyond its grant and the keeper and can still be flushed
   and clunked; and deep fids, a full pool each walked on its own about
-  400 directories deep, under the heap reserve with no tree part, which
-  the grant serves without being killed (seeded: a fid that keeps the
-  chain of directories it was walked through, which kills the grant;
+  400 directories deep, which the grant serves holding no more than its
+  figure after a full sweep (seeded: a fid that keeps the chain of
+  directories it was walked through, which passes the figure;
   `/tmp`'s case of [design-tmp.md](design-tmp.md#verification) runs it
   against a tree of the grant's own), and fids walked by legal names
   each carved from a binary of its own of 1 MiB, more of them together
