@@ -51,7 +51,9 @@ An open of the owner's own domain is the domain's, as another domain's open
 is that domain's: any process of the domain may use it, and the end of the
 process that made it ends it.
 
-A record passes, in order: the grammar's decoder (`erx_file_grammar`), its
+A record passes, in order: for one from another domain, the domain of the
+sender its replies go to, which must be the domain it came from, or nothing
+answers it (F1); the grammar's decoder (`erx_file_grammar`), its
 pool entry, the lookup of its grant or open in its domain's rows, the
 grant's rights against what the record changes (`erx_file_grammar:writes/1`,
 F5), and then runs. Everything before the run is decided before any
@@ -343,11 +345,21 @@ domain_down(Domain, #owner{grants = Grants} = Owner) ->
     D1 = D#domain{gone = true, rows = Held, outbox = [], blocked = false},
     {Flushes, tidy(Domain, put_domain(Domain, D1, Owner1#owner{waits = Waits1}))}.
 
-%% One record from another domain, Domain, whose replies go to From. Its tag
-%% names an entry of the sender's pools; a reference, the own domain's tag,
-%% is refused.
+%% One record from another domain, Domain, whose replies go to From, Domain's
+%% sender. This is the one way a remote record enters the core, and it takes
+%% only a From of Domain, the domain the pid claims as erx_dist:owner/1 reads
+%% it: any other is answered to no one and counted, so no reply, a refusal
+%% included, ever goes to a process of another domain (F1). Its tag names an
+%% entry of the sender's pools; a reference, the own domain's tag, is refused.
 -spec record(pos_integer(), pid(), term(), owner()) -> {[effect()], owner()}.
 record(Domain, From, Term, #owner{refused = Refused} = Owner) ->
+    case erx_dist:owner(From) of
+        %% erx-seed: fs-owner-from-domain
+        Domain -> remote_record(Domain, From, Term, Owner);
+        _ -> {[], Owner#owner{refused = Refused + 1}}
+    end.
+
+remote_record(Domain, From, Term, #owner{refused = Refused} = Owner) ->
     case erx_file_grammar:decode(Term) of
         {ok, Record} when is_reference(element(2, Record)) ->
             {[{send_once, From, element(2, Record), {error, einval}}], Owner#owner{refused = Refused + 1}};
@@ -662,6 +674,11 @@ admit({readdir, _, _, _, _}, {open, _, #open{qid = Qid} = Open}, _) ->
     is_dir(Qid) orelse refuse(enotdir);
 admit({write, _, _, _, _}, {open, _, Open}, _) -> access(Open, [write, rdwr]);
 admit({fsync, _, _, _}, {open, _, Open}, _) -> access(Open, [read, write, rdwr]);
+%% A lock asks of its open what FreeBSD's fcntl asks of a descriptor: read access
+%% for a read lock and write access for a write lock, ebadf without. An open through
+%% a read-only grant never has write access (F5), so such a grant takes no write lock.
+admit({lock, _, _, rdlck, _, _, _, _}, {open, _, Open}, _) -> access(Open, [read, rdwr]);
+admit({lock, _, _, wrlck, _, _, _, _}, {open, _, Open}, _) -> access(Open, [write, rdwr]);
 admit({remove, _, _}, {open, _, #open{how = {path, {_, _}, _}}}, _) -> ok;
 admit({remove, _, _}, {open, _, #open{how = {path, none, _}}}, _) -> refuse(ebusy);
 admit({remove, _, _}, {open, _, _}, _) -> refuse(ebadf);

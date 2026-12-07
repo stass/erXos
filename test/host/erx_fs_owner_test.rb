@@ -13,6 +13,7 @@ require_relative '../fixtures/erlang_build'
 class ErxFsOwnerTest < Minitest::Test
   APPLICATIONS = %w[erx_files].freeze
   TESTS = %w[
+    test/erlang/stand_in/erx_dist.erl
     test/erlang/erx_fs_owner_test_tree.erl
     test/erlang/erx_fs_owner_tests.erl
   ].freeze
@@ -22,6 +23,12 @@ class ErxFsOwnerTest < Minitest::Test
 
   # Each fault replaces one passage of the owner; the case named in caught_by must fail.
   FAULTS = [
+    Fault.new(name: "a record's sender taken from any domain, so its reply reaches another domain's",
+              from: 'Domain -> remote_record(', to: '_ when is_integer(Domain) -> remote_record(',
+              caught_by: 'a_record_naming_another_domains_sender_is_answered_to_no_one_test'),
+    Fault.new(name: 'a write lock taken on an open without write access',
+              from: "admit({lock, _, _, wrlck, _, _, _, _}, {open, _, Open}, _) -> access(Open, [write, rdwr]);\n",
+              to: '', caught_by: 'a_lock_needs_its_opens_access_test'),
     Fault.new(name: "a keeper that is the owner itself waited on, so its record is never answered",
               from: 'is_pid(Keeper), Keeper =/= Shell ->', to: 'is_pid(Keeper) ->',
               caught_by: 'a_keeper_that_is_the_owner_is_answered_eio_test'),

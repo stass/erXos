@@ -233,13 +233,15 @@ goes to the document of the subsystem its component pointer names.
 
 ## Security residuals
 
-* [High] files, a remote record's reply goes to any pid it names (`erlang/apps/erx_files/src/erx_fs.erl`,
-  `received/2`; `erx_fs_owner:record/4`): the owner sends the reply of `{erx_origin, D, {erx_file, From, Record}}`
-  to `From` checking only that it is a pid, and `erx_file_sender_core:reply/4` matches a reply by the server's
-  domain and its tag alone, so domain 1 can name domain 2's sender as `From` on a read of its own open and have
-  its bytes taken as the reply to domain 2's record on the same entry and generation. Reply only to `D`'s
-  sender, or refuse a `From` not of `D`, with an owner case whose `From` is another domain's
-  ([design-files.md](docs/design-files.md#invariants), F1).
+* [Medium] runtime, `erx_dist:owner/1` reads a pid's creation alone (`otp/erts/emulator/sys/erxos/erx_exports.c`),
+  while ERTS routes a send by the node name alone, so a domain can name as a reply's target a pid with its own
+  id under a third domain's node name: a file owner admits it as the sender's (`erx_fs_owner:record/4`, F1),
+  and each reply then travels on the owner's connection to the third domain, whose funnel drops it as a dead
+  target. No process of the third domain takes it, but the forger loads that lane, can hold up the third
+  domain's own replies, and lands bytes of its choosing in the third domain's lane pages. Fix the class: have
+  `owner/1` answer a name's creation only when it equals that of the connection its node name reaches (the
+  comparison `erts_dist_other_run` makes for links and monitors), or have the funnel admit a payload name with
+  the lane's creation only under the lane's node name; `erx_domain_pid:is_owned/2` checks both today.
 
 * [Medium] What a grantee can make the serving domain spend through the WiFi domain's
   two facets: the lent link's driver (erlang/apps/erx_net/erxos/erx_net_ether.erl) and the

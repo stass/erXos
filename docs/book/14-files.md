@@ -408,7 +408,9 @@ tags each record with one. The record arrives as
 `{erx_origin, D, {erx_file, From, Record}}`. `D`, set by the receiving
 runtime, is the only domain whose grants and opens the record can name,
 so a grant number of another domain answers `eacces` and an open
-number `ebadf`. A record from the owner's own domain is sent bare,
+number `ebadf`. `From`, the sender the replies go to, must be of `D`
+too: a record naming another domain's sender is answered to no one,
+so no domain can have its reply taken as another's. A record from the owner's own domain is sent bare,
 tagged with a reference, and takes no admission row
 ([design-file-requests.md, Crossings](../design-file-requests.md#crossings),
 [Admission](../design-file-requests.md#admission)).

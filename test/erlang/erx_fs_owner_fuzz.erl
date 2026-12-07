@@ -9,7 +9,8 @@
 %% ones of the wrong arity, terms that are no record, a reference tag from a client
 %% domain and a pool entry from the owner's own; ones on a pool entry past the
 %% grammar's bound or still held, ones naming another domain's grant or open, or no
-%% grant; and the shell's events: a connection that takes only some replies and its
+%% grant; ones naming another domain's sender as the one their replies go to; and the
+%% shell's events: a connection that takes only some replies and its
 %% ready notice, the answers of the keeper that holds a read or a write of the pipe,
 %% valid, of another record's shape or arbitrary, its end, a caller's end, a domain's
 %% end and a revoke, each grant taken away given back under a new number. Domain 3
@@ -21,6 +22,8 @@
 %% run rather than when a sequence happens to send it.
 %%
 %% Whatever arrives, the core never raises, and:
+%% * a record whose sender is of another domain than the one it came from is answered to
+%%   no one;
 %% * a reply goes only to a record its domain sent and still awaits, under that record's
 %%   tag, and erx_file_grammar:decode_reply/2 accepts it for that record; a refusal with
 %%   no row is an error;
@@ -130,8 +133,13 @@ step(S) ->
 %% owner's own domain uses. A record on an entry the domain awaits takes another
 %% generation than the awaited one, so a reply under its tag is told from the held
 %% record's.
-remote(#{awaiting := Awaiting} = S) ->
-    Domain = pick(?REMOTE),
+remote(S) ->
+    case rand:uniform(16) of
+        1 -> misdirected(S);
+        _ -> remote(pick(?REMOTE), S)
+    end.
+
+remote(Domain, #{awaiting := Awaiting} = S) ->
     Tag = case rand:uniform(12) of
               1 -> make_ref();
               _ -> fresh(Domain, {pick([work, wait]), rand:uniform(?ERX_FILE_RECORDS + 2) - 1, rand:uniform(3) - 1},
@@ -139,6 +147,21 @@ remote(#{awaiting := Awaiting} = S) ->
           end,
     sent(S, Domain, domain_pid(Domain), random_record(S, Domain, Tag),
          fun(Term, O) -> erx_fs_owner:record(Domain, domain_pid(Domain), Term, O) end).
+
+%% A record from a client domain that names another domain's sender as the one its
+%% replies go to, as a domain whose runtime writes any pid it likes can: nothing goes to
+%% anyone, so its reply cannot be taken as the other domain's on that entry (F1).
+misdirected(#{owner := O, callers := Callers} = S) ->
+    Domain = pick(?REMOTE),
+    %% Another client domain's sender, or a process of the owner's own domain.
+    Other = pick([domain_pid(pick(?REMOTE -- [Domain])), self() | Callers]),
+    Term = random_record(S, Domain, {pick([work, wait]), rand:uniform(?ERX_FILE_RECORDS) - 1, 0}),
+    case try erx_fs_owner:record(Domain, Other, Term, O)
+         catch Class:Reason:Stack -> fail(raised, {Class, Reason, Stack})
+         end of
+        {[], O1} -> S#{owner := O1};
+        {Effects, _} -> fail(reply_to_another_domains_sender, {Domain, Other, Term, Effects})
+    end.
 
 %% A record from a caller of the owner's own domain, its tag now and then one it already
 %% has in flight, and now and then a pool entry, which only another domain uses.

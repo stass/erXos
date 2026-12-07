@@ -1105,8 +1105,12 @@ it arrives as `{erx_origin, D, {erx_file, From, Record}}`, the owner
 takes the envelope off its own shape, and `D`, which the receiving
 runtime set, is the domain whose grants and opens the record may name
 ([design-domains.md](design-domains.md#connections)). The owner
-replies to `From` with `[nosuspend, notify]` ([Trees](#trees)), and
-the reply arrives at the sender as
+takes a record only if `From` is of `D`, the domain its creation
+names (`erx_dist:owner/1`), and answers one whose `From` is of another
+domain to no one, so no reply reaches another domain's sender
+([design-files.md](design-files.md#invariants), F1). It replies to
+`From` with `[nosuspend, notify]` ([Trees](#trees)), and the reply
+arrives at the sender as
 `{erx_origin, D, {erx_file_reply, Tag, Reply}}`, `D` now being the
 owner's domain. The sender takes the envelope off, takes the reply
 only for a record of its own that it sent to `D` under that tag

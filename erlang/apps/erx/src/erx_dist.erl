@@ -339,8 +339,11 @@ host(Node) ->
 %% is busy, after which the sender receives {erx_lane_ready, Node} once, Node being
 %% Dest's, when the queue stops being busy or the connection ends, and may send again:
 %% erlang:send/3's `notify` option, edit 67 of docs/design-runtime.md ("Connections in
-%% ERTS"). That option is ERTS's own and joins nosuspend here once ERTS has it; with
-%% nosuspend alone a refused sender waits for a notice nothing sends.
+%% ERTS"); with nosuspend alone a refused sender would wait for a notice nothing sends.
+%% A send within this domain is never refused, and ERTS answers notify toward this
+%% node badarg, so a local Dest takes nosuspend alone.
 -spec send_notify(pid() | reference(), term()) -> ok | nosuspend.
+send_notify(Dest, Message) when node(Dest) =:= node() ->
+    erlang:send(Dest, Message, [nosuspend]);
 send_notify(Dest, Message) ->
-    erlang:send(Dest, Message, [nosuspend]).
+    erlang:send(Dest, Message, [nosuspend, notify]).

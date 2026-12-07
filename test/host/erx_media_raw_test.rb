@@ -21,6 +21,9 @@ class ErxMediaRawTest < Minitest::Test
   # stand-in supervisor.
   HELPERS = %w[erx_media_volume_tests erx_media_tree_tests erx_media_volume_write_tests erx_fat_alloc_tests].freeze
   TESTS = (MODULES + HELPERS).map { |name| "test/erlang/#{name}.erl" }.freeze
+  # erx_dist:owner/1, a BIF of erXos's runtime, by which the owner's core asks the domain
+  # of a remote record's sender, read on stock's emulator from the pid (its stand-in).
+  STAND_INS = { 'erlang/apps/erx/src/erx_dist.erl' => 'test/erlang/stand_in/erx_dist.erl' }.freeze
   BARRIER = 'erlang/apps/erx_media/src/erx_media_raw_barrier.erl'
   RAW = 'erlang/apps/erx_media/src/erx_media_raw.erl'
   DRIVE = 'erlang/apps/erx_media/src/erx_media_drive.erl'
@@ -81,7 +84,8 @@ class ErxMediaRawTest < Minitest::Test
 
   def eunit(replaced)
     Dir.mktmpdir('erx-media-raw-test') do |work|
-      ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS, replaced: replaced)
+      stand_ins = STAND_INS.transform_values { |path| File.binread(File.join(ROOT, path)) }
+      ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS, replaced: stand_ins.merge(replaced))
       ErlangBuild.capture_eunit('gtimeout', '-k', '10', '600', ENV.fetch('ERX_ERL'), '-noshell', '-pa', work, '-eval',
                                 ErlangBuild.eunit_eval("[#{MODULES.join(', ')}]"),
                                 chdir: work, stdin_data: '')

@@ -86,7 +86,9 @@ counts({Pid, _, _}) ->
 with_sender(Test) ->
     {ok, Sender} = erx_file_sender:start_link(fun erx_dist:owner/1),
     unlink(Sender),
-    try Test() after gen_server:stop(Sender) end.
+    %% The test plays the connection, which takes the sender's records as its domain's.
+    persistent_term:put({erx_dist, Sender}, ?CLIENTS),
+    try Test() after gen_server:stop(Sender), persistent_term:erase({erx_dist, Sender}) end.
 
 %%% Cases.
 

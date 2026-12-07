@@ -25,12 +25,17 @@ require_relative '../lib/erx/fuzz_warm'
 #   run by the target's fixed case, a read of an open only another domain was given;
 # * a record on a held entry admitted: the sequences reuse held entries and the check
 #   reads which record a reply answers;
+# * a record's sender taken from any domain: the sequences now and then name another
+#   domain's sender, and the check reads that nothing answers such a record;
 # * a tree's answer taken unchecked: the sequences reach the keeper of the pipe and the
 #   check holds each reply to its record's shapes.
 module ErxFsOwnerFuzz
   ROOT = File.expand_path('../..', __dir__)
   TARGET = 'erx_fs_owner_fuzz'
   DEADLINE_SECONDS = '300'
+  # erx_dist:owner/1, which the core asks the domain of a record's sender, is a BIF of
+  # erXos's runtime; its stand-in reads the creation a pid carries.
+  STAND_INS = %w[test/erlang/stand_in/erx_dist.erl].freeze
 
   SEEDS = [
     Erx::FuzzSeed::Seed.new(name: 'fs-owner-grant-domain', fault: "a grant looked up by its number alone",
@@ -47,14 +52,17 @@ module ErxFsOwnerFuzz
                             verdict: '{another_domains_name_served,'),
     Erx::FuzzSeed::Seed.new(name: 'fs-owner-work-entry-kept', fault: 'a keeper handed a record on a work entry',
                             from: '{keep, wait, _, _, _} when is_tuple(Tag), element(1, Tag) =:= work ->',
-                            to: '{keep, wait, _, _, _} when false ->', verdict: '{keeper_handed_a_work_entry,')
+                            to: '{keep, wait, _, _, _} when false ->', verdict: '{keeper_handed_a_work_entry,'),
+    Erx::FuzzSeed::Seed.new(name: 'fs-owner-from-domain', fault: "a record's sender taken from any domain",
+                            from: 'Domain -> remote_record(', to: '_ when is_integer(Domain) -> remote_record(',
+                            verdict: '{reply_to_another_domains_sender,')
   ].freeze
 
   module_function
 
   def run(seed:)
     Erx::Generated.ensure(root: ROOT)
-    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT)
+    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT, stand_ins: STAND_INS)
     output = Erx::FuzzSeed.prove(seeds: SEEDS, sources: closure.sources, passes: /^fuzz: \d+ sequences ok$/) do |planted|
       fuzz(closure, planted, seed: seed)
     end

@@ -549,6 +549,8 @@ one_round_trip(_F) ->
     %% The owner is of another domain than the sender, which is of the client's.
     {ok, Sender} = erx_file_sender:start_link(fun(Pid) when Pid =:= Owner -> ?OWNER_DOMAIN; (_) -> ?CLIENT_DOMAIN end),
     unlink(Sender),
+    %% The owner's core takes the sender's records as the client domain's (erx_dist's stand-in).
+    persistent_term:put({erx_dist, Sender}, ?CLIENT_DOMAIN),
     try
         Place = {grant, ?REMOTE_GRANT, [<<"disk0">>, <<"s1.data">>]},
         {ok, Open, _} = remote(Owner, {open, 0, Place, rdwr, [], 0}),

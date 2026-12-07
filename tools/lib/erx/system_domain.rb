@@ -231,8 +231,9 @@ module Erx
     # the full, paused lane, and the stray call writes none: Taken is N exactly. Before the
     # hold, a process in each domain asks net_kernel for nodeup (SdUpW).
     # Edit 67 of docs/design-runtime.md, while the lane is full: notify without nosuspend,
-    # and with it toward this node, are badarg (SdRnb); the shell's send with
-    # [nosuspend, notify] (SdRns) and a plain nosuspend send of another process (SdRnq) are
+    # and with it toward this node, are badarg (SdRnb); the shell's erx_dist:send_notify/2,
+    # the send a file owner replies with (SdRns), and a plain nosuspend send of another
+    # process (SdRnq) are
     # refused, and once the hold ends and the queue drains the shell is told
     # {erx_lane_ready, erts@erxos} exactly once (SdRnr, SdRn2) and the other process
     # nothing (SdRnv).
@@ -262,7 +263,7 @@ module Erx
                          "SdRnb={try erlang:send(SdSink,sd_n,[notify]) catch error:badarg->badarg end," \
                          "try erlang:send(self(),sd_n,[nosuspend,notify]) catch error:badarg->badarg end," \
                          "try erlang:send({sd_none,node()},sd_n,[nosuspend,notify]) catch error:badarg->badarg end}," \
-                         'SdRns=erlang:send(SdSink,sd_n,[nosuspend,notify]),SdRns0=self(),' \
+                         'SdRns=erx_dist:send_notify(SdSink,sd_n),SdRns0=self(),' \
                          'SdRnp=spawn(fun()->SdRns0!{sd_rnq,self(),erlang:send(SdSink,sd_p,[nosuspend])},' \
                          'receive {sd_rnp,SdRnr}->SdRnr!{sd_rnp,self(),receive SdRnm->SdRnm after 0->none end} end end),' \
                          'SdRnq=receive {sd_rnq,SdRnp,SdRnq0}->SdRnq0 after 5000->timeout end,' \

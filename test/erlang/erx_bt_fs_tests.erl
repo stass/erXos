@@ -391,6 +391,7 @@ both_mints_start_before_the_top_returns_and_the_window_ends_it_test() ->
 %% in for the sender: the record's tag.
 system_send({Owner, _No}, Request) ->
     Tag = {work, 0, 0},
+    persistent_term:put({erx_dist, self()}, ?ERX_SYSTEM_DOMAIN_ID),
     Owner ! {erx_origin, ?ERX_SYSTEM_DOMAIN_ID, ?ERX_FILE_MSG_RECORD(self(), erlang:insert_element(2, Request, Tag))},
     Tag.
 

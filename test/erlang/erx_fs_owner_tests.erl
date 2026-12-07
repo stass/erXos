@@ -23,7 +23,10 @@ w(Operation, Entry, Fields) -> list_to_tuple([Operation, {wait, Entry, 0} | Fiel
 %% process other than the test, which erx_fs_owner_test_tree's pipe names its keeper.
 shell() -> spawn(fun() -> ok end).
 
+%% A new core with Grants. The test process stands for domain 1's sender in the cases
+%% that hand the core a record from self() (erx_dist's stand-in, owner/1).
 new(Grants) ->
+    persistent_term:put({erx_dist, self()}, 1),
     {_, Root} = Fs = ?TREE:new(),
     Owner = lists:foldl(fun({No, Domain, Rights, Names}, O) ->
                                 {ok, Ino} = ?TREE:ino(Fs, Names),
@@ -33,9 +36,9 @@ new(Grants) ->
                         end, erx_fs_owner:new(?TREE, shell()), Grants),
     {Fs, Root, Owner}.
 
-%% One record's reply, with every reply of the domain taken.
+%% One record's reply from Domain's sender, with every reply of the domain taken.
 call(Domain, Record, O) ->
-    case erx_fs_owner:record(Domain, self(), Record, O) of
+    case erx_fs_owner:record(Domain, domain_pid(Domain), Record, O) of
         {[{send, Domain, Replies}], O1} ->
             {_, Tag, Reply} = lists:last(Replies),
             Tag = element(2, Record),
@@ -55,6 +58,26 @@ open(Domain, Place, Access, Flags, O) ->
     {N, O1}.
 
 ino({ok, #{qid := {_, _, Ino}}}) -> Ino.
+
+%% A pid of domain D's node, as erx_dist's stand-in reads D from it.
+domain_pid(D) ->
+    binary_to_term(<<131, 88, 119, 9, "d@erxos11", 1:32, 0:32, D:32>>).
+
+%% Design F1: a record's reply goes only to a sender of the domain the record came
+%% from. Domain 1 names domain 2's sender as the one its replies go to, on a record of
+%% its own grant and on a record that does not decode: nothing goes to that sender, no
+%% row is taken, and each is counted refused. Domain 2's own record on the same entry
+%% is answered to its sender.
+a_record_naming_another_domains_sender_is_answered_to_no_one_test() ->
+    {_, _, O0} = new([{11, 1, rw, []}, {21, 2, rw, []}]),
+    Other = domain_pid(2),
+    {Effects, O1} = erx_fs_owner:record(1, Other, r(getattr, [{grant, 11, []}]), O0),
+    ?assertEqual([], Effects),
+    {Malformed, O2} = erx_fs_owner:record(1, Other, nonsense, O1),
+    ?assertEqual([], Malformed),
+    ?assertMatch(#{rows := 0, refused := 2}, erx_fs_owner:info(O2)),
+    ?assertMatch({[{send, 2, [{Other, {work, 0, 0}, {ok, _}}]}], _},
+                 erx_fs_owner:record(2, Other, r(getattr, [{grant, 21, []}]), O2)).
 
 %% Design, Tests: "A record past the owner's limit". The domain's connection
 %% refuses its replies, so its rows stay; one more record on a held entry is
@@ -105,6 +128,21 @@ grants_are_their_domains_test() ->
     {{ok, _, _}, O4} = erx_fs_owner:grant(13, 1, {ok, {element(1, Fs), Sub}}, ro, O3),
     ?assertEqual({error, eacces}, reply(1, r(getattr, [{grant, 12, []}]), O4)),
     ?assertEqual(Sub, ino(reply(1, r(getattr, [{grant, 13, []}]), O4))).
+
+%% A lock needs the access fcntl asks of a descriptor, ebadf without: a write lock one
+%% for writing, which no open through a read-only grant has (F5), and a read lock one for
+%% reading. A lock its open allows reaches the run, where locks are not served yet.
+a_lock_needs_its_opens_access_test() ->
+    {_, _, O0} = new([{12, 1, ro, [<<"sub">>]}, {11, 1, rw, []}]),
+    {Narrow, O1} = open(1, {grant, 12, [<<"s">>]}, read, O0),
+    {Reading, O2} = open(1, {grant, 11, [<<"top">>]}, read, O1),
+    {Writing, O3} = open(1, {grant, 11, [<<"top">>]}, write, O2),
+    Lock = fun(Open, Type) -> reply(1, r(lock, [Open, Type, 0, 0, 42, false]), O3) end,
+    ?assertEqual({error, ebadf}, Lock(Narrow, wrlck)),
+    ?assertEqual({error, enotsup}, Lock(Narrow, rdlck)),
+    ?assertEqual({error, ebadf}, Lock(Reading, wrlck)),
+    ?assertEqual({error, enotsup}, Lock(Writing, wrlck)),
+    ?assertEqual({error, ebadf}, Lock(Writing, rdlck)).
 
 %% Design, Tests: "An owner serves a record in one message", the model half: a
 %% three-name path is one record, one reply and no open; a walk that meets a
