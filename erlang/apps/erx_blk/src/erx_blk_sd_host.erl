@@ -38,7 +38,7 @@ longer ends within blk_answer_ms of its acceptance, never issued, or
 """.
 
 -export([decode/1, ack_mask/0, enable_mask/0, signalling/1, divider/2]).
--export([inhibited/2, dat0_high/1, base_clock/2, timeout_counter/1, timeout_periods/1, version/1]).
+-export([inhibited/2, dat0_high/1, base_clock/2, timeout_counter/1, version/1]).
 -export([spec_version/1]).
 -export([command/1, command_step/2, awaited/1]).
 -export([new/1, step/2, step/3, phase/1, deadline/1, dirty/2, flush_kind/1]).
@@ -292,10 +292,8 @@ counter_above_busy(C, Hz) when C =< ?ERX_HW_SDHCI_CONTROL1_TIMEOUT_MAX ->
         false -> counter_above_busy(C + 1, Hz)
     end.
 
--doc """
-The periods of the timeout clock that data timeout counter value C gives
-before Data Timeout Error, 2^(13 + C) (Host Controller 2.2.16, p.73).
-""".
+%% The periods of the timeout clock that data timeout counter value C gives before Data
+%% Timeout Error, 2^(13 + C) (Host Controller 2.2.16, p.73).
 -spec timeout_periods(0..14) -> pos_integer().
 timeout_periods(C) ->
     1 bsl (?TIMEOUT_PERIODS_EXPONENT + C).

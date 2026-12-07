@@ -23,7 +23,7 @@ class ErxBlkSdTest < Minitest::Test
              test/erlang/erx_blk_sd_host_tests.erl test/erlang/stand_in/erx_device.erl
              test/erlang/erx_blk_sd_issue_tests.erl test/erlang/stand_in/erx_irq_line.erl
              test/erlang/erx_blk_sd_start_tests.erl test/erlang/erx_blk_sd_events_tests.erl
-             test/erlang/erx_blk_sd_read_tests.erl test/erlang/erx_blk_sd_probe_tests.erl].freeze
+             test/erlang/erx_blk_sd_read_tests.erl].freeze
   # init/1 logs through erx_log, whose NIF the host lacks; the read test needs init/1's state.
   LOG = { 'erlang/apps/erx/src/erx_log.erl' => File.read(File.join(ROOT, 'test/fixtures/erx_log_standin.erl')) }.freeze
   CARD = 'erlang/apps/erx_blk/src/erx_blk_sd_card.erl'
@@ -31,7 +31,6 @@ class ErxBlkSdTest < Minitest::Test
   WRITE = 'erlang/apps/erx_blk/src/erx_blk_write.erl'
   REGS = 'erlang/apps/erx_blk/src/erx_blk_sd_regs.erl'
   SD = 'erlang/apps/erx_blk/src/erx_blk_sd.erl'
-  PROBE = 'erlang/apps/erx_blk/src/erx_blk_sd_probe.erl'
 
   # Each fault: the module, the text replaced, its replacement, and the cases that catch it.
   Fault = Data.define(:name, :source, :from, :to, :cases)
@@ -46,28 +45,12 @@ class ErxBlkSdTest < Minitest::Test
     Fault.new(name: 'timeout counter not the smallest', source: HOST,
               from: 'false -> counter_above_busy(C + 1, Hz)', to: 'false -> counter_above_busy(C + 2, Hz)',
               cases: 'erx_blk_sd_host_tests'),
-    # The board probe's deliberate data timeout issued as a write: the controller would
-    # drive the data lines after CMD13.
-    Fault.new(name: 'probe timeout plan writes', source: WRITE,
-              from: '{ok, sd_plan_of(13, Rca bsl 16, r1, {read, ?SD_BLOCK, 1}, none)}',
-              to: '{ok, sd_plan_of(13, Rca bsl 16, r1, {write, ?SD_BLOCK, 1}, none)}',
-              cases: 'erx_blk_sd_issue_tests'),
-    # The counter's law one short: 2^(12 + C) periods in place of 2^(13 + C), which the probe
-    # would read as a timeout clock half the true one.
+    # The counter's law one short: 2^(12 + C) periods in place of 2^(13 + C), which would
+    # halve every counter's interval and pick a counter one too large.
     Fault.new(name: 'timeout periods exponent one short', source: HOST,
               from: '1 bsl (?TIMEOUT_PERIODS_EXPONENT + C).',
               to: '1 bsl (?TIMEOUT_PERIODS_EXPONENT - 1 + C).',
-              cases: 'erx_blk_sd_probe_tests'),
-    # The base clock from the slow divisor alone, which ignores the fast run's share.
-    Fault.new(name: 'base clock without the fast divisor', source: PROBE,
-              from: '(Ds - Df) * 1000000 div (Ts - Tf)', to: 'Ds * 1000000 div (Ts - Tf)',
-              cases: 'erx_blk_sd_probe_tests'),
-    # The board probe's free range: the first entry's end in place of the furthest one's,
-    # which would put the range inside the extended partition.
-    Fault.new(name: 'free range after the first entry', source: PROBE,
-              from: 'after_last(max(Floor, lists:max([Start + Count || {Start, Count} <- Used])), Sectors)',
-              to: 'after_last(max(Floor, hd([Start + Count || {Start, Count} <- Used])), Sectors)',
-              cases: 'erx_blk_sd_probe_tests'),
+              cases: 'erx_blk_sd_host_tests'),
     Fault.new(name: 'CMD8 timeout refused', source: CARD,
               from: "    cmd8_answer(S, timeout);\n", to: "    refuse(S, timeout);\n",
               cases: 'erx_blk_sd_card_tests'),

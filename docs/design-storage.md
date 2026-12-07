@@ -1908,7 +1908,7 @@ the divider gives for 50 MHz from the base clock, times the slow read's
 blocks again at that clock to confirm it, and runs the card at high
 speed, verifying every block as at 25 MHz; times deliberate data
 timeouts, CMD13 issued with Data Present Select set and the direction
-read (`erx_blk_write:sd_probe_timeout_plan/1`), which sends no block,
+read, which sends no block,
 so the controller waits for one and raises Data Timeout Error without
 driving the data lines, at a counter value and at two card clocks, to
 time the clock the counter's interval is reckoned in against the one
@@ -1920,7 +1920,10 @@ the firmware's expander calls and the `dma-ranges` the firmware passes
 are recorded for DMA (the root prints the range it read, [design-device-tree.md](design-device-tree.md#facts-into-records)) and for a driver that would power-cycle
 the card, which this one never does. The probe's results go into the
 board pass's research record, and a result that contradicts this
-section is a change to it before the board pass counts.
+section is a change to it before the board pass counts. The probe is
+a test build's module, never part of the driver or its write path;
+the Pi 4's run is recorded in
+[research-sd-board-probe.md](research-sd-board-probe.md).
 
 #### The Raspberry Pi 5's controller
 
