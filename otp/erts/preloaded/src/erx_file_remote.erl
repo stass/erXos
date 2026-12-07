@@ -611,17 +611,23 @@ file_mode(Mode) -> Mode.
 %% last of the reply's qids, one for each name walked or the place's start for none, as
 %% the grammar holds them.
 described({ok, N, Qids}, Grant, #{directory := false, type_check := true} = Open) ->
+    unless_directory(Grant, N, Qids, fun() -> descriptor(N, Grant, Open) end);
+described({ok, N, _}, Grant, Open) ->
+    descriptor(N, Grant, Open);
+described(Other, _, _) ->
+    Other.
+
+%% Open N, whose reply listed Qids, closed and eisdir when the file it opened, the
+%% last qid, is a directory; else what Opened answers. described/3 and image_opened/2
+%% both refuse a directory so.
+unless_directory(Grant, N, Qids, Opened) ->
     case qid_kind(last(Qids)) of
         directory ->
             _ = one(Grant, {close, ?TAG, N}),
             {error, eisdir};
         _ ->
-            descriptor(N, Grant, Open)
-    end;
-described({ok, N, _}, Grant, Open) ->
-    descriptor(N, Grant, Open);
-described(Other, _, _) ->
-    Other.
+            Opened()
+    end.
 
 descriptor(N, Grant, #{access := Access, append := Append, ahead := Ahead}) ->
     Cells = atomics:new(?CELLS, [{signed, false}]),
@@ -1351,10 +1357,10 @@ reach(Grant, {Kind, Id}, Names, Skipped, Opens) ->
     {Chunk, Rest} = split_at(?ERX_FILE_NAMES_MAX, Names),
     case one(Grant, {open, ?TAG, {Kind, Id, Chunk}, none, [], 0}) of
         {ok, N, Qids} ->
-            case last(Qids) of
+            case qid_kind(last(Qids)) of
                 %% An open with no access opens a last link itself; the path goes on
                 %% through it, so the resolver reads it, as a walk stopped there.
-                {Type, _, _} when Type band ?ERX_P9_QTSYMLINK =/= 0 ->
+                link ->
                     closed(Grant, [N]),
                     Stopped = {walked, place, ?ERX_FILE_NAMES_MAX - 1, link, Qids},
                     {stopped, resumed(Stopped, [Skipped]), Opens};
@@ -1389,15 +1395,8 @@ open_image(Grant, Names) ->
         _ -> Answer
     end.
 
-%% The image's open, as described/3 reads one: a directory, its last qid's kind, is eisdir.
 image_opened(Grant, {ok, N, Qids}) ->
-    case qid_kind(last(Qids)) of
-        directory ->
-            _ = one(Grant, {close, ?TAG, N}),
-            {error, eisdir};
-        _ ->
-            {ok, N}
-    end;
+    unless_directory(Grant, N, Qids, fun() -> {ok, N} end);
 image_opened(_Grant, Answer) ->
     Answer.
 

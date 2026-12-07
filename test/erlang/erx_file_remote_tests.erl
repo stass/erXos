@@ -129,6 +129,15 @@ open_counts(Grant) ->
     Before = counts(Grant),
     ?assertEqual({error, eisdir}, erx_file_remote:open(Grant, {target, []}, [read])),
     ?assertMatch(#{walks := 0, getattrs := 0}, changed(Before, counts(Grant))),
+    ?assertMatch(#{opens := 0}, counts(Grant)),
+    %% The EROFS file mount's open reads its reply the same way: a directory is eisdir,
+    %% its open closed, and a file is its open.
+    ImageBefore = counts(Grant),
+    ?assertEqual({error, eisdir}, erx_file_remote:open_image(Grant, [<<"a">>])),
+    ?assertMatch(#{walks := 1, getattrs := 0}, changed(ImageBefore, counts(Grant))),
+    ?assertMatch(#{opens := 0}, counts(Grant)),
+    {ok, Image} = erx_file_remote:open_image(Grant, [<<"top">>]),
+    ?assertEqual(ok, erx_file_remote:close_image(Grant, Image)),
     ?assertMatch(#{opens := 0}, counts(Grant)).
 
 %% What each count rose by between two counts, opens aside.

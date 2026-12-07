@@ -796,8 +796,16 @@ A file's **identity** is its server's domain, the tree it lies in
 ([Version and attach](#version-and-attach)) and its qid's `Path`, and its
 **version** is the 64-bit `data_version` of `getattr`, which 9P2000.L
 reserves and erXos's servers fill; `Version` in the qid is its low 32
-bits. A server keeps qid paths unique within a tree and never gives a
-path to a second file while its domain lives, and names one tree for
+bits. A server keeps qid paths unique within a tree: it never gives a
+file's path to a second file while the first exists or anything holds
+it, and gives a removed file's path to no other while its domain lives
+wherever the format keeps what that needs. FAT alone does not: it keeps
+no generation, so a directory made in a removed directory's first
+cluster once nothing holds the old one takes its path, as a UNIX file
+system reuses an inode number
+([design-drives.md](design-drives.md#identity) states the trade-off).
+What keys by path while it holds the file, as the lock table does, never
+meets a reused path. The server names one tree for
 every grant whose files' paths it draws from one table, so a file has
 one identity through every grant that reaches it, whatever each
 grant's root; how each format draws them

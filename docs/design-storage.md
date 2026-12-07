@@ -2877,9 +2877,9 @@ inspector, not an enforcement.
 its tree and its qid path, and its version is `getattr`'s
 `data_version`, which the server draws from its domain's one counter
 when it first meets a file and at every change to it
-([design-files.md](design-files.md#identity-and-version)). Every server
-keeps qid paths unique within a tree and never gives a path to a second
-file while its domain lives, and a tree is the numbering, not a grant's
+([design-files.md](design-files.md#identity-and-version)), whose rule
+keeps qid paths unique within a tree, FAT's directories the one reuse,
+and a tree is the numbering, not a grant's
 root: every grant of one volume names the volume's tree, so the data
 volume's `data`, `packages`, `home`, `bt_state` and `ssh_state` grants all
 name `data`

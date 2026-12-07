@@ -8,7 +8,7 @@ The decisions of a domain's sender (docs/design-file-requests.md,
 to an owner of another domain passes here, and each step answers the
 effects that follow and the next state. erx_file_sender is its process.
 
-For each destination domain the core keeps two pools of `size` entries
+For each destination domain the core keeps two pools of `Size` entries
 (`file_records`, 16): work entries, and wait entries for records that wait
 for another party: a lock that asks to wait (erx_file_grammar:pool/1), and
 a read or a write its owner answered `held` on a work entry, which a
