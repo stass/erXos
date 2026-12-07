@@ -468,7 +468,7 @@ class ManifestDomainsTest < Minitest::Test
 
   # The order places every server before its clients and breaks ties by name order.
   def test_the_boot_order_puts_servers_first_and_names_break_ties
-    parsed = Erx::Manifest::Frontend.parse(@source, version: @codec.constant('manifest_version'))
+    parsed = Erx::Manifest::Frontend.parse(@source)
     check = Erx::Manifest::Check.new(parsed, codec: @codec, context: @context, planner: nil)
     none = @codec.constant('mf_none')
     order = check.send(:boot_order, [{}, {}, {}, {}], [[0, 2], [2, 1], [3, none]])
@@ -1125,8 +1125,7 @@ class ManifestDomainsTest < Minitest::Test
     context = Erx::Manifest::Context.new(**ManifestContextFixture.arguments(@codec).merge(platform: @platform),
                                          build_kind: 'release')
     check = lambda do |sb|
-      parsed = Erx::Manifest::Frontend.parse(with_windows(sb: sb).sub('flags development', 'flags none'),
-                                             version: @codec.constant('manifest_version'))
+      parsed = Erx::Manifest::Frontend.parse(with_windows(sb: sb).sub('flags development', 'flags none'))
       release.new(parsed, codec: @codec, context: context, planner: @planner).check
     end
     check.call("  parameter pixels 4096\n")
@@ -1482,8 +1481,7 @@ class ManifestDomainsTest < Minitest::Test
     context = Erx::Manifest::Context.new(**ManifestContextFixture.arguments(@codec).merge(platform: @platform),
                                          build_kind: 'release')
     check = lambda do |grants|
-      parsed = Erx::Manifest::Frontend.parse(with_display(served: data, grants: grants).sub('flags development', 'flags none'),
-                                             version: @codec.constant('manifest_version'))
+      parsed = Erx::Manifest::Frontend.parse(with_display(served: data, grants: grants).sub('flags development', 'flags none'))
       release.new(parsed, codec: @codec, context: context, planner: @planner).check
     end
     check.call([system])
@@ -2141,7 +2139,7 @@ class ManifestDomainsTest < Minitest::Test
     context = Erx::Manifest::Context.new(**ManifestContextFixture.arguments(@codec).merge(platform: @platform),
                                          build_kind: 'release')
     source = (with_login + login_grant('lg', **BLEUART_LOGIN)).sub('flags development', 'flags none')
-    parsed = Erx::Manifest::Frontend.parse(source, version: @codec.constant('manifest_version'))
+    parsed = Erx::Manifest::Frontend.parse(source)
     error = assert_raises(Erx::Manifest::Invalid) { release.new(parsed, codec: @codec, context: context, planner: @planner).check }
     assert_equal 'facet.operations', error.field, error.message
     assert_match(/login grant lg to session template bleuart lists root_line, which only a development build offers/,

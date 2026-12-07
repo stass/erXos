@@ -436,6 +436,29 @@ end
     end
   end
 
+  # The manifest an older build wrote, whose limits rows were 176 bytes, carries the version
+  # the generator derived from those layouts, and the reader refuses it at that version
+  # rather than misread its rows (docs/design-abi.md, 'Numeric assignment and versions').
+  def test_a_manifest_of_older_layouts_is_refused_at_its_version
+    old = File.join(@directory, 'old')
+    FileUtils.mkdir_p(old)
+    FileUtils.cp_r(File.join(ROOT, 'abi'), old)
+    path = File.join(old, 'abi', 'manifest.txt')
+    rows = "layout erx_mf_limits wire_le 8 160\n"
+    text = File.read(path)
+    tail = text.index("  field peer_held_total u64 152\n", text.index(rows))
+    File.write(path, text.insert(tail + "  field peer_held_total u64 152\n".size, "  padding 160 16\n")
+                         .sub(rows, "layout erx_mf_limits wire_le 8 176\n"))
+    version = Erx::ABI::Codec.new(Erx::ABI::Model.validate(Erx::ABI::Sources.read(root: old))).constant('manifest_version')
+    refute_equal @codec.constant('manifest_version'), version
+    at = @codec.schema.types.fetch('erx_manifest').fields.find { |field| field.name.to_s == 'version' }.offset
+    bytes = admitted.dup
+    bytes[at, 2] = [version].pack('v')
+    output, status = read(bytes)
+    assert_equal 1, status.exitstatus, output
+    assert_equal "refused value\n", output
+  end
+
   def test_a_word_list_without_its_last_nul_is_refused_by_the_reader
     bytes = admitted.dup
     last = 'erx_net_erxos'

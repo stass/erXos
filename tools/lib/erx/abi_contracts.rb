@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
 
+require 'digest'
 require_relative 'abi_model'
 
 module Erx
@@ -36,6 +37,48 @@ module Erx
       CALLERS = %w[root any].freeze
       WIRE_MEMBER_LINES = %w[request caller arg].freeze
       module_function
+
+      # The version of a format whose reader reads layouts (docs/design-abi.md, "Numeric
+      # assignment and versions"): the first bits of the SHA-256 of their canonical text,
+      # each layout and every layout its fields hold, by name, with its storage, alignment,
+      # size, padding, fields (name, offset, count, bits, zero mask, numbering) and tail,
+      # and the definition of every type a field holds (type_text). A change to where a
+      # byte lies or to what its value means changes the text, so a format of another
+      # build is refused at its version rather than misread.
+      def layouts_version(layouts, bits:)
+        closure = {}
+        pending = layouts.dup
+        until pending.empty?
+          layout = pending.shift
+          next if closure.key?(layout.name)
+
+          closure[layout.name] = layout
+          pending.concat(layout.fields.map(&:type).grep(Layout))
+          pending << layout.tail.type if layout.tail&.type.is_a?(Layout)
+        end
+        canonical = closure.sort.map do |name, layout|
+          fields = layout.fields.map do |field|
+            "  field #{field.name} #{type_text(field.type)} #{field.offset} #{field.count} #{field.bits.inspect} " \
+              "#{field.zero_mask.inspect} #{field.numbered_by.inspect}\n"
+          end
+          tail = layout.tail ? "  tail #{layout.tail.name} #{layout.tail.type.name} #{layout.tail.count_field} #{layout.tail.maximum}\n" : ''
+          "layout #{name} #{layout.storage} #{layout.alignment} #{layout.size} #{layout.padding.inspect}\n#{fields.join}#{tail}"
+        end.join
+        Digest::SHA256.digest(canonical).unpack1('Q>') >> (64 - bits)
+      end
+
+      # A field type's definition as layouts_version hashes it: a layout by name (its own
+      # text is hashed beside), an integer's size and sign, an enumeration's base, members
+      # and allowed values, a scalar's base and bounds.
+      def type_text(type)
+        case type
+        when Layout then type.name
+        when IntegerType then "#{type.name}(#{type.size},#{type.signed})"
+        when EnumType then "#{type.name}(#{type_text(type.base)},#{type.flags},#{type.members.sort.inspect},#{type.allowed.inspect})"
+        when ScalarType then "#{type.name}(#{type_text(type.base)},#{type.minimum},#{type.maximum},#{type.multiple})"
+        else raise SchemaError, "a versioned layout holds #{type.name}, a type its version does not describe"
+        end
+      end
 
       def reader(declaration, types:, constants:)
         Model.arity(declaration.line, 4)
@@ -141,6 +184,16 @@ module Erx
             line.fail!('constraint is outside field type') unless numbers.all? { |value| value.between?(base.minimum, base.maximum) }
             line.fail!('range is inverted') if keyword == 'range' && numbers[0] > numbers[1]
             rules << { kind: keyword, path: path, values: numbers.freeze, line: line }.freeze
+          when 'version'
+            Model.arity(line, 2)
+            line.fail!('duplicate reader version') if rules.any? { |rule| rule[:version] }
+            path = field_path(words[0], root: root, tables: {}, line: line)
+            line.fail!('version requires an unsigned root scalar') unless path.type.respond_to?(:integer) && !path.field.array? &&
+                                                                         !path.type.integer.signed
+            value = layouts_version([root, *tables.values.map { |table| table.fetch(:type) }], bits: 8 * path.type.integer.size)
+            Model.add_constant(constants, "#{name}_version", value, path.type.integer, line,
+                               description: "the #{name} format's version, derived from its layouts")
+            rules << { kind: 'value', path: path, values: [value].freeze, version: true, line: line }.freeze
           when 'index'
             line.fail!('index requires FIELD TABLE [absent VALUE]') unless [2, 4].include?(words.size) && (words.size == 2 || words[2] == 'absent')
             path = field_path(words[0], root: root, tables: tables, line: line)

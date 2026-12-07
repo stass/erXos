@@ -93,8 +93,13 @@ module Erx
       IDENTIFIER = /\A[a-z0-9][a-z0-9_-]{0,62}\z/.freeze
       module_function
 
-      # The manifest bytes declare, refused unless it is version.
-      def parse(bytes, version:) = read(bytes, version: version)
+      # The version of the manifest source, which its `manifest` line names: the version of
+      # this text grammar, apart from the binary manifest it is packed into, whose version
+      # the ABI generator derives from that format's layouts (manifest_version).
+      SOURCE_VERSION = 1
+
+      # The manifest bytes declare, refused unless their `manifest` line names SOURCE_VERSION.
+      def parse(bytes) = read(bytes, version: SOURCE_VERSION)
 
       # The manifest bytes declare. With version, a header naming another is refused
       # before any record is read; without, the header names it: what a harness edits

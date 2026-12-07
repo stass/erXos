@@ -1,6 +1,5 @@
 # Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
 # SPDX-License-Identifier: BSD-2-Clause
-limit manifest_version u16 1
 limit manifest_magic u32 0x4d585245
 limit manifest_bytes_max u32 16777216
 limit manifest_records_max u32 65536
@@ -687,7 +686,7 @@ layout erx_mf_partial_boot wire_le 8 16
 reader manifest erx_manifest @manifest_bytes_max
   extent root.length
   value root.magic @manifest_magic
-  value root.version @manifest_version
+  version root.version
   value root.header_size 512
   range root.max_domains 0 65536
   range root.max_connections 0 65536

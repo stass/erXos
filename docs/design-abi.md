@@ -1559,7 +1559,21 @@ declarations of `kernel.txt`, without a terminating NUL.
 A versioned record's version is one `limit` constant whose name ends in
 `_version`, such as `pack_version` or `crash_version`; its writer stores
 that constant in the record's `version` field. A `layout` line has no
-version of its own. Each versioned reader accepts its exact supported
+version of its own. A format a `reader` reads may instead have its version derived:
+the reader's `version FIELD` rule names the root field that holds it, and
+the generator defines the constant `READER_version` as the leading bits,
+as wide as the field, of the SHA-256 of the canonical text of every
+layout the reader reads (its root, its tables' rows and every layout
+their fields hold: each one's name, storage, alignment, size, padding,
+fields and tail, and the definition of every type a field holds), and
+checks the field against it as a `value` rule. A change to where a byte
+lies or to what its value means then changes the version, but for the
+chance that the hash's leading bits agree (one in 65,536 for a 16-bit
+field), so a file an older build wrote is refused at its version
+instead of misread. The
+boot manifest's version, `manifest_version`, is derived this way; the
+manifest source's `manifest` line names the version of its own text
+grammar, which is not the binary format's. Each versioned reader accepts its exact supported
 version, with a diagnostic on any other value. An ABI or format change
 replaces the declarations and all consumers together; it adds no
 migration path or reader for an earlier erXos encoding.

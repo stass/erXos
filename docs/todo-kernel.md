@@ -560,9 +560,9 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   naming, and the names differ (`erx_boot_info` uses `boot_version`,
   `erx_image_manifest` uses `image_version`), so nothing refuses a
   versioned layout without its constant or a writer that stores another
-  value. Add a layout member naming the field's constant (`value version
-  @time_page_version`, as `reader ... value root.version
-  @manifest_version` already does), have the generator emit the encoder's
+  value. Give each such record the version its reader derives from its layouts
+  (`version root.version`, as the manifest's reader does) or a member
+  naming the field's constant (`value version @time_page_version`), have the generator emit the encoder's
   store and the decoder's check from it, and refuse a `version` field
   without one ([design-abi.md](design-abi.md#numeric-assignment-and-versions)).
 * [Low] kernel ABI, status codes: `ERX_EDEAD` carries two meanings (a

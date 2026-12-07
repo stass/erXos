@@ -346,7 +346,7 @@ module Erx
       def self.admit(source:, codec:, context:, planner: nil)
         raise Invalid.new('checked context required', field: 'context.input') unless context.is_a?(Context)
         RootStartup.declared(context.platform)
-        parsed = Frontend.parse(source, version: codec.constant('manifest_version'))
+        parsed = Frontend.parse(source)
         checker = Check.new(parsed, codec: codec, context: context, planner: planner)
         normalized, report = checker.check
         bytes = Encoder.new(codec).encode(normalized)
@@ -373,14 +373,14 @@ module Erx
     # they name. A reference of another form names nothing here; the check refuses it
     # (Check#artifact).
     def self.release_names(source:, codec:)
-      records = Frontend.parse(source, version: codec.constant('manifest_version')).records
+      records = Frontend.parse(source).records
       records.values_at('domain', 'session').compact.flatten.filter_map { |record| release_reference(record) }
              .then { |names| records.key?('apps') ? [*names, DomainStartup::APP_TEMPLATE.release] : names }.uniq.sort
     end
 
     # Each domain row's arguments as words, as the row's args field writes them (Check#words).
     def self.domain_args(source:, codec:)
-      records = Frontend.parse(source, version: codec.constant('manifest_version')).records
+      records = Frontend.parse(source).records
       records.fetch('domain', []).map do |record|
         tokens = record.properties.fetch('args', [])
         tokens.size == 1 && tokens.first.quoted ? tokens.first.value.split(' ') : tokens.map(&:value)
