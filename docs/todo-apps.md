@@ -640,3 +640,14 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `/proc/apps/NAME/status`, `/proc/time/status` and `/proc/cpufreq` (`tools/lib/erx/apps.rb`, `kiosk.rb`, `soak.rb`,
   `net_device.rb`, `session_domain.rb`). The Bluetooth tree serves `pair`, `bonds` and `ctl` (`erx_bt_fs_tree.erl`) and
   `erx_bt_records` collects the same bonds as records.
+
+* [Medium] unkernel demo, what erXos owes the app ([design-unkernel.md](design-unkernel.md)): `examples/` holds
+  `dashboard`, `doom` and `echo` and nothing of the unkernel; an app's memory is the `apps` row's one budget (123 MiB
+  on QEMU `virt`, 2880 MiB with `max` 4 on the Raspberry Pi 4) until the `users` pool exists
+  ([plan.md](plan.md#order-of-work-app-model)); every app runs the interpreter image
+  (`DomainStartup::APP_TEMPLATE`, `tools/lib/erx/domain_startup.rb`) and the declaration has no field that chooses a
+  runtime; the manifest check refuses a files service in the `apps` row (`tools/lib/erx/manifest.rb`) until the storage
+  service roots a grant at `tree apps`, so no app holds `/data`; an app's own tree, `erx_svc` and the `serves` field
+  are not built; app sessions take the `session` share's CPU grant (CPU set every CPU of the board, 900 mcpu, so a
+  run of one seat at CPU 0; `config/manifest/development.txt`); every Raspberry Pi 4 image uses 1 GB of RAM
+  (`TOTAL_MEM_MIB`, `tools/lib/erx/boot_partition.rb`).

@@ -1138,3 +1138,8 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   harness and `Erx::FatVolume` are designed and not built; the volume tests, the media tree's tests and the generator
   share `erx_ram_window` (`test/erlang/erx_ram_window.erl`), whose write-cut tests cut after every write count or sample
   one cut in forty; moving the window proxies onto `erx_fault_plan` is an item of [todo-build.md](todo-build.md).
+
+* [Low] FAT, one decoder for the boot sector and the FSInfo sector ([design-newfs-msdos.md](design-newfs-msdos.md)):
+  the boot sector is destructured by hand in `erx_fat_read:boot_sector/1` and in `erx_fat`'s `admit/4`, and the FSInfo
+  sector is read and rewritten by hand in `erx_fat_alloc` (`fsinfo/1`, `fsinfo_writes/3`) and its signatures are written
+  by hand again in `erx_fat_check`'s repair; the directory entry alone has one codec, `erx_fat_entry`.

@@ -175,41 +175,9 @@ The app-domain runs on the Pi are slower than root's session mostly
 because every read of a package is uncached
 ([todo-storage.md](todo-storage.md), the package reads item).
 
-### What erXos does today
+### Replacing the lab trial's edits
 
-* `examples/` holds `dashboard`, `doom` and `echo`; nothing of the
-  unkernel. `tools/erx fetch --example NAME` clones a submodule marked
-  `update = none` and fetches the file, tar and zip downloads its
-  `deps.lock` pins into `build/examples/NAME`
-  (`tools/lib/erx/example_fetch.rb`).
-* An app's memory comes from the `apps` row's one budget: 123 MiB on
-  QEMU `virt` (`config/manifest/qemu-virt-development.txt`, the `apps`
-  row) and 2880 MiB on the Raspberry Pi 4, whose `max` is 4
-  (`config/manifest/raspi4b-development.txt`, the `apps` row). The `users`
-  pool that sizes an app's slice from the machine is designed
-  ([design-app-model.md](design-app-model.md#memory), step 9 of the
-  [order of work](plan.md#order-of-work-app-model)) and not built.
-* Every app runs the interpreter image (`DomainStartup::APP_TEMPLATE`,
-  `tools/lib/erx/domain_startup.rb:24-25`); the declaration has no
-  field that chooses a runtime.
-* The manifest check refuses a files service in the `apps` row until
-  the storage service roots a grant at `tree apps`
-  (`tools/lib/erx/manifest.rb:2125-2126`), so no app holds `/data`.
-* An app's own tree, `erx_svc` and the declaration's `serves` field
-  are designed ([design-app-trees.md](design-app-trees.md)) and not
-  built ([todo-apps.md](todo-apps.md)).
-* App sessions take the `limits session` record's CPU grant, the
-  `session` share, whose CPU set is every CPU of the board and whose
-  rate, 9 ms in every 10 ms (900 mcpu), makes a run of one seat at
-  CPU 0
-  (`config/manifest/development.txt:38-51`, `:148-163`).
-* Every Raspberry Pi 4 image uses 1 GB of RAM (`TOTAL_MEM_MIB`,
-  `tools/lib/erx/boot_partition.rb:111-115`).
-* A package whose license is not permissive enters only a local test
-  image, as `package-local`, which never leaves its builder's host
-  ([design-packaging.md](design-packaging.md#adding-an-app-to-an-image)).
-
-The lab trial's edits are none of this design. Each is replaced:
+None of the lab trial's edits is part of this design. Each is replaced:
 
 | Lab edit | What takes its place |
 | --- | --- |

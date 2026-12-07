@@ -190,7 +190,7 @@ record: FreeBSD's `-k 6` bytes, with `55 AA` at bytes 510 and 511 of
 sectors 2 and 8, the rest of both zero. Sector 2 then satisfies
 FreeBSD's checker, and sector 8 is the copy of sector 2.
 
-### What erXos has today
+### What exists to build on
 
 * The FAT server, `erx_fat` and its modules, mounts FAT16 and FAT32 with
   512-byte sectors. `erx_fat:admission/2` states every rule a boot sector

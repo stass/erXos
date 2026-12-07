@@ -121,7 +121,7 @@ sentence it prints for each finding. What the source shows:
   already clear bit asserts too (`fat.c:93`). Whether FreeBSD's release
   build keeps these assertions is unverified here.
 
-### What erXos does today
+### What exists to build on
 
 * A volume's process mounts it read-only for `dirty`, `hard error`,
   `mirror`, `too large` or `tree`, the last after the ownership check
