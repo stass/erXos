@@ -95,7 +95,7 @@ class ErxNsTest < Minitest::Test
       mounted({mount_layout, Point, Rights, {Facet, Names}, Layout}, _Prim) ->
           maybe
               {ok, Grant} ?= erx_facets:file_grant(Facet, Rights),
-              {ok, Fid} ?= erx_file_remote:open_fid(Grant, Names),
+              {ok, Fid} ?= erx_file_remote:open_image(Grant, Names),
               {ok, Fs} ?= image(Grant, Fid, Layout),
               {ok, {mount, Point, {erofs, Fs}, Rights, {Grant, Fid}}}
           end;
@@ -169,7 +169,7 @@ class ErxNsTest < Minitest::Test
   # One test per client fault, named by its place in CLIENT_FAULTS.
   CLIENT_FAULTS.each_with_index do |fault, index|
     define_method(:"test_client_fault_#{index}_is_caught") do
-      text = ErlangBuild.stand_in_fid
+      text = File.read(File.join(ROOT, ErlangBuild::FILE_REMOTE))
       assert_equal 1, text.scan(fault.from).size, "#{fault.name}: the text to seed not found once"
       output, status = eunit(ErlangBuild::FILE_REMOTE => text.sub(fault.from) { fault.to })
       refute status.success?, "#{fault.name}: the tests passed\n#{output}"
@@ -183,7 +183,7 @@ class ErxNsTest < Minitest::Test
     Dir.mktmpdir('erx-ns-test') do |work|
       ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS,
                                 replaced: { LOG => LOG_STUB, CONNECTIONS => CONNECTIONS_STUB,
-                                            ErlangBuild::FILE_REMOTE => ErlangBuild.stand_in_fid, **seeded }, includes: INCLUDES)
+                                            **seeded }, includes: INCLUDES)
       write_package(work)
       ErlangBuild.capture_eunit({ 'ERX_EROFS_FIXTURES' => FIXTURES, 'ERX_VERITY_CASES' => work }, 'gtimeout', '-k', '10', '120', ENV.fetch('ERX_ERL'),
                                 '-noshell', '-pa', work,

@@ -270,7 +270,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   view but should be refused at the declaration.
 * [Low] `tools/lib/erx/abi_emit_erlang.rb` `enum_members`: an atom enum is emitted only as the list
   `?ERX_<ENUM>_MEMBERS`, with no guard macro and no `-type`, so code that needs a guard or a type copies the
-  members by hand: `files_rights`'s `ro | rw | rx` in `erx_fs_grant.erl`, `erx_prog_handler_core.erl`, `erx_ns.erl`
+  members by hand: `files_rights`'s `ro | rw | rx` in `erx_prog_handler_core.erl`, `erx_ns.erl`
   (`mount_options/3`, `rights()`), `erx.erl` (`facet()`), `erx_file_remote.erl` and `erx_verity.erl`, about a
   dozen copies that refuse a member the ABI gains while the generated list accepts it. Emit
   `?ERX_IS_<ENUM>(X)` and a type per atom enum and convert the copies.

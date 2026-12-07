@@ -13,8 +13,6 @@
  *   A <name>   erx_release_fs_add_name on the list; answers 1 or 0
  *   Q          answers one line for the list:
  *              <count> <names> <passed> <stop> <kind> <file> <listing>
- *   N <value>  erx_fid_of on a 64-bit value in decimal, not hex; answers
- *              <1 or 0> <fid>
  *
  * names is the list's bytes, passed and stop erx_release_fs_walk's answer,
  * kind erx_release_fs_lookup's of the whole list as erx_release_fs_kind_t's
@@ -29,7 +27,6 @@
 #include <string.h>
 
 #include "erx/release_fs.h"
-#include "erx_fid.h"
 
 #define DRIVER_FILES_MAX	256
 #define DRIVER_LINE_MAX		(4 * ERX_PATH_MAX + 64)
@@ -110,8 +107,6 @@ main(int argc, char **argv)
 	static char operand[DRIVER_LINE_MAX];
 	FILE *input;
 	size_t length;
-	uint32_t fid;
-	bool found;
 
 	if (argc != 2 || (input = fopen(argv[1], "r")) == NULL)
 		return (2);
@@ -149,11 +144,6 @@ main(int argc, char **argv)
 			printf("%lu\n", (unsigned long)erx_release_fs_inode(
 			    &(erx_release_fs_t){ .files = files, .count = nfiles },
 			    names.bytes, names.length));
-			break;
-		case 'N':
-			fid = 0;
-			found = erx_fid_of(strtoull(line + 1, NULL, 10), &fid);
-			printf("%d %lu\n", found ? 1 : 0, (unsigned long)fid);
 			break;
 		default:
 			return (2);

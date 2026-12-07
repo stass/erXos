@@ -198,8 +198,7 @@ loader(Prefix) ->
     io:format("loader_missing\t~0tp~n", [erl_prim_loader:get_file(Missing)]).
 
 %% Only the release has erx_ns. A grant's paths reach erx_file_remote, over a grant of
-%% erx_fs_test_tree, and leave with the entry; a grant whose process ended answers eio; fids are drawn
-%% one after another.
+%% erx_fs_test_tree, and leave with the entry; a grant whose process ended answers eio.
 namespace("stock") -> ok;
 namespace("release") ->
     Show = fun(Step, Result) -> io:format("ns ~s\t~0tp~n", [Step, Result]) end,
@@ -237,9 +236,7 @@ namespace("release") ->
     Show("gone", ended(<<"/gone/x">>, 100)),
     Show("unmount gone", erx_ns:unmount(<<"/gone">>)),
     Show("unmount bound", erx_ns:unmount(<<"/b">>)),
-    two_paths(Show),
-    First = prim_file:erx_fid(),
-    Show("fids", {is_integer(First), prim_file:erx_fid() - First}).
+    two_paths(Show).
 
 %% A read-only bind of a writable grant reaches erx_file_remote read-only, with the
 %% grant's tree; a rename or a link reaches it only when both paths lie on one grant's

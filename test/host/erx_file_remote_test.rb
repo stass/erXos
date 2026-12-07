@@ -37,7 +37,8 @@ class ErxFileRemoteTest < Minitest::Test
   PRELOAD_MAKEFILE = File.join(ROOT, 'otp/erts/preloaded/src/Makefile')
   BIF_TAB = File.join(ROOT, 'otp/erts/emulator/beam/bif.tab')
   INCLUDES = %w[otp/lib/kernel/include build/gen/erlang/apps/erx/include].map { |dir| File.join(ROOT, dir) }.freeze
-  SEEDED_FID = "fid() ->\n    _ = lists:usort([]),\n    prim_file:erx_fid().\n"
+  LAST = "last([Only]) -> Only;\n"
+  SEEDED_LAST = "last([Only]) -> _ = lists:usort([]), Only;\n"
   # Prints each call to another module as `Module Function Arity Builtin`.
   XREF = <<~ERLANG.tr("\n", ' ')
     {ok, _} = xref:start(s), ok = xref:set_default(s, [{warnings, false}, {verbose, false}]),
@@ -53,8 +54,8 @@ class ErxFileRemoteTest < Minitest::Test
 
   def test_the_client_calls_only_bifs_and_preloaded_modules
     calls = external_calls('erx_file_remote', File.read(SOURCES.fetch('erx_file_remote')))
-    assert_includes calls.map(&:first), 'prim_file', 'the calls were listed'
-    assert_includes calls.map(&:first), 'erx_9p_grammar', 'the client checks through the grammar'
+    assert_includes calls.map(&:first), 'prim_buffer', 'the calls were listed'
+    assert_includes calls.map(&:first), 'erx_file_grammar', 'the client checks through the grammar'
     assert_empty forbidden(calls), forbidden(calls).map { |call| call.first(3).join(':') }.join("\n")
   end
 
@@ -81,8 +82,8 @@ class ErxFileRemoteTest < Minitest::Test
 
   def test_seeded_call_to_a_module_not_preloaded_is_caught
     source = File.read(SOURCES.fetch('erx_file_remote'))
-    assert_equal 1, source.scan(ErlangBuild::FID).size
-    calls = external_calls('erx_file_remote', source.sub(ErlangBuild::FID, SEEDED_FID))
+    assert_equal 1, source.scan(LAST).size
+    calls = external_calls('erx_file_remote', source.sub(LAST, SEEDED_LAST))
     assert_includes forbidden(calls).map { |call| call.first(3).join(':') }, 'lists:usort:1'
   end
 

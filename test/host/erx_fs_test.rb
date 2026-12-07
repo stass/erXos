@@ -24,7 +24,6 @@ class ErxFsTest < Minitest::Test
     test/erlang/erx_fs_stale_tree.erl
     test/erlang/erx_fs_stream_tree.erl
     test/erlang/erx_fs_tests.erl
-    test/erlang/erx_fs_core_model_tests.erl
     test/erlang/erx_fs_version_tests.erl
     test/erlang/erx_fs_waits_tests.erl
     test/erlang/erx_fs_mint_tests.erl

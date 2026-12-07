@@ -118,7 +118,7 @@ collection counts them (reserve_words/2).
 %% owner's pid, the grant's number, the tree its callback module's root names and the
 %% rights the grant serves (docs/design-files.md, "A grant handle is built by its
 %% starter"), the source erx_ns:mount/3 mounts, whose entry takes the tree from it.
--opaque grant_handle() :: {pid(), GrantNo :: pos_integer(), Tree :: binary(), erx_fs_grant:rights()}.
+-opaque grant_handle() :: {pid(), GrantNo :: pos_integer(), Tree :: binary(), erx_abi_enums:files_rights()}.
 
 %% The grant's tree: {ok, Fs}, a handle to a tree kept elsewhere, the same for the
 %% grant's life; or {own, Tree}, a tree value init made, which only this grant holds.
@@ -232,7 +232,7 @@ collection counts them (reserve_words/2).
 %% root, its served rights and its opens, is the core's (erx_fs_owner).
 -record(row, {client :: erx_fs_owner:domain(),
               subtree :: {atom(), erx_fs_grants:grantee()} | none,
-              rights :: erx_fs_grant:rights(),
+              rights :: erx_abi_enums:files_rights(),
               ends :: port() | pid() | none, heap :: pos_integer(), exports :: module(),
               args = none :: term()}).
 
@@ -285,7 +285,7 @@ start_owner(Module, Base, Options) ->
 Starts an owner of `Module`'s tree from `Args` with one grant, as start_link/4 does
 with no options.
 """.
--spec start_link(module(), term(), erx_fs_grant:rights()) ->
+-spec start_link(module(), term(), erx_abi_enums:files_rights()) ->
           {ok, pid(), grant_handle()} | {error, term()}.
 start_link(Module, Args, Rights) ->
     start_link(Module, Args, Rights, #{}).
@@ -297,7 +297,7 @@ each client starts one so for each grant (docs/design-file-requests.md, "Trees")
 and a tree of the domain's own with one entry needs no more. `Options` also take
 start_owner/3's. A grant refused ends the owner and is the answer.
 """.
--spec start_link(module(), term(), erx_fs_grant:rights(), map()) ->
+-spec start_link(module(), term(), erx_abi_enums:files_rights(), map()) ->
           {ok, pid(), grant_handle()} | {error, term()}.
 start_link(Module, Args, Rights, Options) ->
     proc_lib:start_link(?MODULE, init, [self(), {Module, {ok, Args}, Options, {Rights, Options}}], infinity,
@@ -309,13 +309,13 @@ does, and mounts it at `Point` with the tree and the rights its handle carries
 (erx_ns:mount/3), after removing any entry an earlier instance left there. A
 mount that fails ends the owner and answers its `{error, Reason}`.
 """.
--spec start_mounted(module(), term(), erx_fs_grant:rights(), binary()) ->
+-spec start_mounted(module(), term(), erx_abi_enums:files_rights(), binary()) ->
           {ok, pid()} | {error, term()}.
 start_mounted(Module, Args, Requested, Point) ->
     start_mounted(Module, Args, Requested, Point, #{}).
 
 -doc "Serves and mounts one grant, as start_mounted/4 does, with start_link/4's `Options`.".
--spec start_mounted(module(), term(), erx_fs_grant:rights(), binary(), map()) ->
+-spec start_mounted(module(), term(), erx_abi_enums:files_rights(), binary(), map()) ->
           {ok, pid()} | {error, term()}.
 start_mounted(Module, Args, Requested, Point, Options) ->
     case start_link(Module, Args, Requested, Options) of
@@ -360,7 +360,7 @@ On a tree in hand the root is asked once and checked before the grant takes any
 request, and a root that fails is `{error, root}`. On a pending tree the grant
 holds every request its funnel admits until the outcome roots it.
 """.
--spec grant(pid(), erx_fs_grant:rights(), map()) -> {ok, grant_handle()} | {error, term()}.
+-spec grant(pid(), erx_abi_enums:files_rights(), map()) -> {ok, grant_handle()} | {error, term()}.
 grant(Owner, Rights, Options) ->
     call(Owner, {grant, Rights, Options}).
 
@@ -435,7 +435,7 @@ heap(Words) ->
 
 -doc false.
 -spec init(pid(), {module(), {ok, term()} | {pending, binary()}, map(),
-                   none | {erx_fs_grant:rights(), map()}}) -> no_return().
+                   none | {erx_abi_enums:files_rights(), map()}}) -> no_return().
 init(Parent, {Module, Base, Options, First}) ->
     _ = process_flag(sensitive, maps:get(sensitive, Options, false)),
     {module, Module} = code:ensure_loaded(Module),

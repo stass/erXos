@@ -40,12 +40,11 @@
 
 -export([read_file/1, write_file/2]).
 
-%% erXos: the namespace's table, for erx_ns, the runtime's fid counter, for
-%% erx_file_remote, the entries of a release or image directory an open holds, for a
+%% erXos: the namespace's table, for erx_ns, the entries of a release or image directory an open holds, for a
 %% program's listing, and the walk of each provider, erx_path's walk callback, and the
 %% attributes of the file a walk found, for the resolve of a program's image
 %% (erx_prog_handler_core:resolve_image/3).
--export([erx_table/0, erx_mounts/0, erx_fid/0, erx_tmp_limit/0, erx_open_at/5, erx_dirents/1, erx_call_at/3,
+-export([erx_table/0, erx_mounts/0, erx_tmp_limit/0, erx_open_at/5, erx_dirents/1, erx_call_at/3,
          erx_open_call/2, erx_walk/2, erx_walked_info/2]).
 
 -export([read_link/1, read_link_all/1,
@@ -101,7 +100,7 @@
        ipread_s32bu_p32bu_nif/3, read_file_nif/1,
        get_handle_nif/1, delayed_close_nif/1, altname_nif/1,
        file_desc_to_ref_nif/1,
-       release_walk_nif/1, erx_fid_nif/0, erx_tmp_limit_nif/0, erx_set_cwd_nif/1]).
+       release_walk_nif/1, erx_tmp_limit_nif/0, erx_set_cwd_nif/1]).
 
 -type prim_file_name() :: string() | unicode:unicode_binary().
 -type prim_file_name_error() :: 'error' | 'ignore' | 'warning'.
@@ -1143,11 +1142,6 @@ erx_identity(Encoded) ->
         _ -> none
     end.
 
-%% erXos: one draw of the runtime's fid counter (design-files.md, Version and
-%% attach), for erx_file_remote.
-erx_fid() ->
-    erx_fid_nif().
-
 %% erXos: the cap of the domain's /tmp in bytes, the tmp field of the runtime's startup
 %% limits (design-tmp.md, Starting and mounting), for erx_ns.
 erx_tmp_limit() ->
@@ -1173,8 +1167,6 @@ erx_mounts() ->
 release_walk_nif(_Names) ->
     erlang:nif_error(undef).
 erx_set_cwd_nif(_Path) ->
-    erlang:nif_error(undef).
-erx_fid_nif() ->
     erlang:nif_error(undef).
 erx_tmp_limit_nif() ->
     erlang:nif_error(undef).

@@ -400,14 +400,12 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `minor_collection` and `major_collection`). A legal request mix near `/tmp`'s cap may then kill the grant
   at a collection, and `/tmp` restarts empty. Derive the factor from those checks rather than measure it,
   with a case that drives a full pool at its worst and a full tree through collections.
-* [Medium] files, the per-fid reserve lists a fid's parts by hand (`erx_fs_grant.erl`, `fid_words/2`):
-  the terms and the seven map entries it measures must follow `#grant{}`'s fields by hand; it measures
-  map entries on a map of `Pool` keys where `named` and `held` reach twice that, a closing answer of
-  `closed` where a remove keeps `{error, Posix}`, and a local owner and alias where a grant for another
-  domain holds remote pids and references. No case fills the pool at the worst case it models (distinct
-  nodes, 255-byte names, open handles, one owner per fid, a u64 qid path) and no seeded fault in
-  `fid_words/2` is caught. Measure a grant state built through `add_fid/4`, `place/4` and `opened/3` at N
-  and N+k fids instead, and add that case with its seed.
+* [Medium] files, the per-grant reserve builds a grant's worst case by hand
+  (`erlang/apps/erx_files/src/erx_fs_owner.erl:261`, `grant_words/1`): it measures each term as the core builds
+  it, but chooses the terms itself, a row's `from` among them, a local pid where a record of another domain
+  carries a remote one. No case fills a grant at the worst case it models (`OPENS_MAX` opens on distinct nodes,
+  255-byte names, every row of both pools held) and no seeded fault in `grant_words/1` is caught. Measure an
+  owner state built through `record/4` at N and N+k opens instead, and add that case with its seed.
 * [Medium] files, trees whose nodes outgrow the default (`erx_fs.erl`, `largest_node/0`): a tree without
   `largest_node/0` is counted with a node of a few words, and nothing fails when one is larger;
   `erx_procfs`'s `{dir, Path}` nodes hold a list of inspector ids that grows with depth. Declare procfs's
@@ -497,26 +495,16 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   with a case through `erx_fs:info/1`.
 * [Low] files, a refused pending root (`erx_fs.erl`, `admit/3`): the tree `init` started and the root
   `root` walked stay held until the owner ends (on F2FS a node of the volume); forget the root on refusal.
-* [Medium] files, the lock table (`erlang/apps/erx_files/src/erx_fs_grant.erl`): `erx_fs_locks`, the tree's lock
-  table and the keeper of blocking locks (design-files.md, "Locks", "Waiting requests"), does not exist yet (the grant
-  serves no lock, `erx_fs_grant.erl:591`); when it is built, `erx_fs_grants` supervises it and its grants' supervisor
-  `rest_for_one`, as design-files.md ("Locks") has it.
-* [High] files, waiting requests (`erlang/apps/erx_files/src/erx_fs_grant.erl`, and the trees named below): the
-  grant calls every callback itself and hands a read or a write that answers `{wait, Keeper, Request}` to its keeper,
-  which keeps it in `erx_fs_waits`, and a clunk settles its fid's held requests first behind one table of live
-  aliases, and a grant whose client has ended drains, as design-files.md ("Serving: the `erx_fs` behaviour", "Waiting requests", rules 1, 2
-  and 4 to 6, "Bounds") has it; a program's `/dev/kbd` and `/dev/mouse` reads wait at its draw connection, their
-  keeper, which shares one life with the handler. What is left is the one tree that still waits for an event inside
-  a callback, the Bluetooth line service's `pair` file (`erx_line`, design-bluetooth.md, "The controller's line"),
-  which stops its whole grant, every other request, clunk and flush of it included, until the event comes, as each
-  wait for an event left in a callback does now that callbacks run in the grant. `erx_fs_locks`, the tree's lock
-  table, does not exist yet (the grant serves no lock, `erx_fs_grant.erl:591`); when it is built, `erx_fs_grants`
-  supervises it and its grants' supervisor `rest_for_one`, as design-files.md ("Locks") has it.
-* [Medium] files, the grant's drain (`test/erlang/erx_fs_core_model_tests.erl`, `erx_fs_grant:client_ended/1`):
-  design-files.md ("Verification and testing") has the core's model explore the client's end and names the seeded
-  fault "a grant that ends at its client's end without its fids' clunks", but `?EVENTS` has no client-end event and
-  only `erx_fs_tests:a_grant_whose_client_ended_drains_test` covers the drain. Add a `client_end` event that checks no
-  reply follows it, each fid's clunk runs once and `drained/1` holds after settling, and seed that fault.
+* [Medium] files, the lock table (`erlang/apps/erx_files/src/erx_fs_owner.erl`): `erx_fs_locks`, the tree's lock
+  table and the keeper of blocking locks (design-files.md, "Locks", "Waiting requests"), does not exist yet (an
+  owner answers a lock record `enotsup`, `erx_fs_owner.erl:758`); when it is built, `erx_fs_grants` supervises it
+  and the tree's owner `rest_for_one`, as design-files.md ("Locks") has it.
+* [Medium] files, a domain's end and its opens' clunks (`erx_fs_owner:domain_down/2`,
+  `erlang/apps/erx_files/src/erx_fs_owner.erl:332`; `test/erlang/erx_fs_owner_fuzz.erl`): design-files.md
+  ("Verification and testing") names the seeded fault "a grant that ends at its client's end without its fids'
+  clunks", but the fuzz target checks no clunk, `tools/fuzz/erx_fs_owner.rb` seeds no such fault, and
+  `erx_fs_owner_tests:a_domains_end_ends_its_rows_test` counts the owner's opens, not the tree's clunks. Check that
+  each open's handle is clunked once after its domain's end, and seed that fault.
 * [Medium] files, a lock table's end (design-files.md, "Locks"): `erx_fs_grants` ends every grant of its tree with the
   table, the system domain's own grants included, which are not remounted (the `own/1,2` item below), and the table's
   `max_heap_size` is not derived from a bound on the grants it serves. Name that bound and the heap it gives.
@@ -583,27 +571,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   single 16 MiB `write` to tmpfs succeeds. The same 16 MiB in 1 MiB writes succeeds. Split a large write into
   bounded jobs (or bound the binary a grant holds per request) so a write within the cap never kills the grant, and
   add the one-call 16 MiB write as a regression test.
-* [Medium] `erlang/apps/erx_files/src/erx_fs_grant.erl`: the grant's hold bookkeeping (`held`, `named`, `loose`) has
-  no test of its own: `erx_fs_test_tree` has no `forget`, so a rejected walk reply's holds (`kept_when_rejected/3`), `remove`
-  and an owner's `down/3` with walked fids are seen only end to end, or not at all. Give the test tree `forget`, check in
-  `fid_table_model_test_` that the tree holds exactly the walked nodes the fids name after every step, and consider
-  making the forget an effect `{forget, Node}` the shell performs, so the core sends nothing.
-* [Low] `erlang/apps/erx_files/src/erx_fs_grant.erl:71-72`: `lopen` and `lcreate` answer an `Iounit` of 0, which
-  `erx_file_remote` reads as `ERX_P9_IO_MAX` (`otp/erts/preloaded/src/erx_file_remote.erl:515-518`), where
-  `docs/design-files.md`'s operation table has the server answer 65,536 inside the machine. The two size a client's
-  transfers alike; make the code answer the table's value, or the table say 0, so one statement holds.
-* [Low] `erlang/apps/erx_files/src/erx_fs_grant.erl`: `add_fid` and `end_fid` push effects into the grant's state, which
-  every exported step must drain, and an owner's monitor is `pending` until the shell hands its reference back with
-  `monitored/3`. Thread the effects through the step's return instead, so a step that both makes and ends one
-  owner's fid can never emit `{demonitor, pending}`.
-* [Low] `erlang/apps/erx_files/src/erx_fs_grant.erl`, the pure core: design-files.md ("Serving: the `erx_fs` behaviour") has the core take
-  each callback result and return the callbacks to run as effects, but `call/3`, `unlinked/2`, `forget_loose/1` and
-  `close_fid/3` run callbacks themselves, as the module's own doc says ("The core calls the tree's callback module
-  itself"), so replaying a transition repeats an unlink or a clunk instead of reproducing an effect list, and
-  `test/erlang/erx_fs_core_model_tests.erl` counts clunks in the process dictionary. Make the grant's shell the
-  callbacks' one executor, feeding their results to pure transitions, and correct the module doc; the forget part
-  is the `{forget, Node}` effect the hold bookkeeping item above considers, so one change closes both.
-
 * [Medium] /tmp, `test/integration/prim_file_compare.erl` `tmp_processes/1` (`:1513`):
   `RuntimePrimFileTest#test_tmp_serves_the_domain`, run by `make check-runtime-hosted`, fails on "tmpx old owners
   counted" (`:1463`, at least three processes under the old tree before the kill), in two runs out of two on the
@@ -622,16 +589,12 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   names; the 32 MiB chain stops at 1,024 directories ([watch list](todo-performance.md)); no seeded fault
   counts the tree's part once, so the doubling is unproven; and the cases run in EUnit on stock's emulator,
   not the hosted runtime the design names. The watch-list item measuring `o` the design cites is missing.
-* [Medium] files, the grant's bound defaults are copied (`erx_fs`, `erx_fs_grant`, `erx_ramfs_sup`): `erx_fs`'s
-  `DEFAULT_POOL`, `DEFAULT_IN_FLIGHT` and `DEFAULT_MSIZE` repeat `erx_fs_grant`'s, `erx_ramfs_tests` repeats
-  the pool, and `erx_ramfs_sup:heap_words/1` computes the reserve for `#{}` rather than the options the grant
-  gets. Compute the reserve from the bounds `erx_fs_grant:new/1` resolves, in one place.
-* [Medium] files, a tree of the grant's own has no grant-core test (`erx_fs_grant`, `erx_fs_grant_fuzz`,
-  [design-files.md](design-files.md#serving-the-erx_fs-behaviour)): the fuzz target, the model and
-  `erx_fs_tests` serve only handles; that a rejected reply keeps the own tree's step
-  (`kept_when_rejected/3`) and that a non-pair answer ends the grant are untested, so dropping the kept tree
-  passes every test. Add an own tree to `erx_fs_tests` with both cases, or an own-tree variant to the fuzz
-  target.
+* [Medium] files, a tree of the grant's own has no owner-core test (`erx_fs_owner`, `applied/5` and `checked/2`,
+  `erlang/apps/erx_files/src/erx_fs_owner.erl:1116` and `:1071`; `erx_fs_owner_fuzz`,
+  [design-files.md](design-files.md#serving-the-erx_fs-behaviour)): the fuzz target, `erx_fs_owner_tests` and
+  `erx_fs_tests` serve only handles; that a reply `checked/2` refuses keeps the own tree's next state, and that a
+  non-pair answer counts as crashed and keeps the tree from before the call, are untested. Add an own tree to
+  `erx_fs_owner_tests` with both cases, or an own-tree variant to the fuzz target.
 * [Low] /tmp, `erx_ramfs_sup` under `kernel_safe_sup`
   ([design-tmp.md](design-tmp.md#starting-and-mounting)): a crash of `/tmp`'s grant that recurs
   on every restart, such as one a request reproduces, passes `kernel_safe_sup`'s restart intensity, which
@@ -792,13 +755,13 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   in flight early, and a forged `DOWN` clunk a fid early. Bind both to the sender when erXos's kernel carries a
   sender with each message.
 
-* [Medium] Origins from other machines (edit 16 of design-runtime, `erx_fs_grant.erl`
-  `decode/2` and `of_client/2`, gen_server's `{erx_serve, any}` check): an envelope's
+* [Medium] Origins from other machines (edit 16 of design-runtime, `erx_fs.erl`
+  `received/2` (`:630`) and `erx_fs_owner:record/4`, gen_server's `{erx_serve, any}` check): an envelope's
   `D` is the creation of the distribution entry a message came on, and
   `erx_dist:owner/1` the creation a name carries, neither with its node name. A node
   of another machine connected to an exposed domain chooses its own creation in the
   handshake, so once a network carrier exists it can present a domain's id as `D`
-  and in the names it builds, and an `erx_fs` grant for that domain admits its frames.
+  and in the names it builds, and a tree's owner admits its records to that domain's grants.
   Checking the node name beside the id does not close it, since such a node can build
   names at any node. Settle it before the network carrier lands: give envelopes from
   network entries a `D` no domain id can equal, and add the test that a remote node of
@@ -811,10 +774,10 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   rescans them. A program's kept path call's process drops what arrives between
   its calls (`erx_file_description`), but not during one. Bound what a caller keeps from a server (a deadline, or dropping what
   arrives at the alias that is not its reply) with a test of a flooding server.
-* [Low] erx_fs grant client (`erx_fs_grant:new/1`): a grant whose `client` is the
-  server's own domain id, not `own`, drops every frame, since its own domain's frames
-  arrive bare; nothing refuses that option. Refuse it, or take it as `own`, in
-  `erx_fs:init/2`.
+* [Low] erx_fs grant client (`erx_fs.erl`, `add/3`, `:478`): a grant whose `client` is the
+  server's own domain id, not `own`, answers none of its own domain's records, since they
+  arrive bare and reach only the rows of `own`; nothing refuses that option. Refuse it,
+  or take it as `own`, in `add/3`.
 
 ## Planned features
 

@@ -88,7 +88,7 @@ class ErxProgPathCallsTest < Minitest::Test
       remote = seeded.fetch(ErlangBuild::FILE_REMOTE) { File.read(File.join(ROOT, ErlangBuild::FILE_REMOTE)) }
       description = seeded.fetch(DESCRIPTION) { File.read(File.join(ROOT, DESCRIPTION)) }.gsub('prim_file:', "#{UNDER_TEST}:")
       ErlangBuild.compile(work, applications: %w[erx erx_files], tests: TESTS,
-                                replaced: seeded.merge(ErlangBuild::FILE_REMOTE => ErlangBuild.stand_in_fid(remote),
+                                replaced: seeded.merge(ErlangBuild::FILE_REMOTE => remote,
                                                        DESCRIPTION => description),
                                 includes: %w[otp/lib/kernel/include])
       compile_under_test(work, prim_file)

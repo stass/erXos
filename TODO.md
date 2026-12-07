@@ -132,10 +132,10 @@ goes to the document of the subsystem its component pointer names.
   on one table below the table's size, or charge repeated opens of one node by one
   grant once, and state it in docs/design-drives.md and docs/design-storage.md.
 * [Low] /tmp walk hold (erlang/apps/erx_files/src/erx_ramfs_core.erl, the `walked` set and
-  `forget/2`): every open now holds its node by its own handle, so no record may rely on a
+  `forget/2`): every open holds its node by its own handle, so no record may rely on a
   walk's hold within its step; seed its removal and either find the case it guards or delete
   the walked set and `forget`. A hold also draws a version stamp through `step/2` that it never
-  spends, and test/erlang/erx_fs_core_model_tests.erl acts as a tree without declaring the
+  spends, and test/erlang/erx_fs_owner_test_tree.erl acts as a tree without declaring the
   behaviour, so the build does not check that it has `hold/2`.
 * [Medium] Media volume (erlang/apps/erx_media/src/erx_media_volume.erl, `unnamed/2`): that a removed
   directory a hold names keeps its chain until its last forget, so no cluster a held node had names

@@ -47,10 +47,6 @@
 %% reply sets the offset by the rule of design-files.md's Open files and offsets
 %% (offset_after/4).
 %%
-%% The EROFS file mount's fids (open_fid/2, which erx_ns keeps and erx_verity reads
-%% through exchange/2) still speak 9P2000.L's terms to the grant's process; that part is
-%% at the end of this module.
-%%
 %% This module and the grammars are preloaded and call only BIFs and preloaded modules
 %% (T6 of design-tmp.md), which test/host/erx_file_remote_test.rb checks with xref.
 %%
@@ -75,9 +71,6 @@
          read_handle_info/2, copy/3, sendfile/8, ipread_s32bu_p32bu/3]).
 %% FreeBSD's seek rule, which every open file of erXos's own backends follows.
 -export([seek_to/2]).
-%% The EROFS file mount's 9P2000.L fids, and the exchange erx_ns and erx_verity send
-%% them by; sent/2 for the fuzz target and the tests.
--export([open_fid/2, exchange/2, sent/2, refused/2, walk_reply/2]).
 %% The EROFS file mount's image, an open erx_ns keeps and erx_verity reads.
 -export([open_image/2, image/3, close_image/2]).
 %% Records to a grant's owner and their answers: records/2 for a round; for a record
@@ -90,16 +83,13 @@
 -include("generated/erx_abi.hrl").
 
 -type grant() :: {Owner :: pid(), No :: pos_integer(), Rights :: erx_abi_enums:files_rights()}.
--export_type([grant/0, p9_grant/0, pending/0]).
+-export_type([grant/0, pending/0]).
 %% A record sent and not yet answered: to an owner of the caller's own domain under the
 %% record's tag, which the record as sent carries for its reply's check, or to the
 %% domain's sender under the reference the sender answers by; each with a monitor of
 %% the process it went to.
 -opaque pending() :: {own, Owner :: pid(), Tag :: reference(), Monitor :: reference(), Record :: tuple()}
                    | {sender, Sender :: pid(), Ref :: reference(), Monitor :: reference()}.
-%% The 9P2000.L grant of the EROFS file mount: where it is, its tree's owner and its
-%% number among the owner's rows, with its tree and its rights.
--type p9_grant() :: {{pid(), pos_integer()}, Tree :: binary(), Rights :: erx_abi_enums:files_rights()}.
 %% Where the resolver's last action lies on the grant, as names from the tree's root.
 -type where() :: {target, [binary()]} | {parent, [binary()], Name :: binary()}.
 %% erx_path's reply of a walk: the kind of each name passed, and how it ended.
@@ -112,17 +102,11 @@
 %% How a walk's last name must be for the operation to stand: anything (nofollow), not a
 %% link, which the operation follows (follow), or a directory, a parent's (directory).
 -type mode() :: follow | nofollow | directory.
--record(request_id, {alias :: reference(), request :: tuple(), monitor :: reference()}).
 
 %% A record's tag as this module builds it: the sender sets its own, and a record to an
 %% owner of the own domain takes a reference in its place (put_record/2).
 -define(TAG, {work, 0, 0}).
-%% A 9P reply at a request's alias: bare from a server of this domain, or in one
-%% envelope from a server of another, whatever its domain.
 -define(DOWN(Monitor), {'DOWN', Monitor, process, _, _}).
--define(BARE(Alias, Reply), {erx_9p, Alias, Reply}).
-%% erx-seed: file-remote-envelope-alias
--define(ENVELOPED(Alias, Reply), {erx_origin, _, {erx_9p, Alias, Reply}}).
 
 %% The domain's umask, which a host's kernel would take off stock's modes.
 -define(UMASK, 8#022).
@@ -1320,6 +1304,7 @@ passed([directory | Kinds], Mode) -> passed(Kinds, Mode);
 passed(_, _) -> false.
 
 last_passed(_, nofollow) -> true;
+%% erx-seed: file-remote-passed-link
 last_passed(Kind, follow) -> Kind =/= link;
 last_passed(Kind, directory) -> Kind =:= directory.
 
@@ -1593,269 +1578,10 @@ access(_, Mode) ->
         {_, _} -> read_write
     end.
 
-%% The EROFS file mount's 9P2000.L fids -------------------------------------
-
-%% Opens the regular file at Names below the grant's tree, its last name walked as it
-%% is, for reading as a fid the calling process owns and no OTP descriptor holds: the
-%% EROFS file mount's, which erx_ns's process keeps and erx_verity reads. A walk that
-%% stops answers its error (enoent, enotdir, or eio once the grant has ended), a
-%% directory eisdir, a link eloop.
--spec open_fid(p9_grant(), [binary()]) -> {ok, non_neg_integer()} | {error, posix()}.
-open_fid(Grant, Names) ->
-    case kept(Grant, {Names, nofollow}, fun(Fid) -> {lopen, Fid, 0} end) of
-        {ok, Fid, {Type, _, _}, _} when Type band ?ERX_P9_QTDIR =:= 0 ->
-            {ok, Fid};
-        {ok, Fid, _, _} ->
-            _ = exchange(Grant, [{clunk, Fid}]),
-            {error, eisdir};
-        {error, _} = Error ->
-            Error;
-        {resume, 1, {_, Error}} ->
-            Error
-    end.
-
-%% Reaches a path into a new fid and sends Open on that fid with the walks. The fid is
-%% kept for the caller when the walk passed and Open succeeded, as {ok, Fid, Qid,
-%% Iounit}; otherwise it is clunked with the walk's other fids, and the answer is the
-%% walk's resumption or Open's failure.
-kept(Grant, Path, Open) ->
-    {[{_, Fid, _}] = Reaches, Walks} = reaches([Path]),
-    Others = [New || {walk, _, New, _} <- Walks, New =/= Fid],
-    Replies = exchange(Grant, Walks ++ [Open(Fid) | [{clunk, Other} || Other <- Others]]),
-    {Walked, [Reply | _]} = split_at(length(Walks), Replies),
-    case on_ok(reached(Reaches, Walked), Reply) of
-        {ok, Qid, Iounit} ->
-            {ok, Fid, Qid, Iounit};
-        Failed ->
-            _ = exchange(Grant, [{clunk, Fid}]),
-            Failed
-    end.
-
-%% Each path's walks from NOFID, the grant's root (design-files.md, Version and attach),
-%% at most ?ERX_P9_MAXWELEM names each, each into a new fid. A path of no names still
-%% walks, into a fid on the root, so every request acts on a fid its own walk made.
-reaches(Paths) ->
-    Reaches = [reach(?ERX_P9_NOFID, Names, Mode) || {Names, Mode} <- Paths],
-    {Reaches, [Walk || {Walks, _, _} <- Reaches, Walk <- Walks]}.
-
-reach(From, Names, Mode) ->
-    {Walks, Last} = walks(From, Names),
-    {Walks, Last, Mode}.
-
-walks(From, NameList) when length(NameList) =< ?ERX_P9_MAXWELEM ->
-    New = fid(),
-    {[{walk, From, New, NameList}], New};
-walks(From, NameList) ->
-    {First, Rest} = split_at(?ERX_P9_MAXWELEM, NameList),
-    New = fid(),
-    {More, Last} = walks(New, Rest),
-    {[{walk, From, New, First} | More], Last}.
-
-fid() ->
-    prim_file:erx_fid().
-
-%% ok when every path's walks passed as its mode asks; else {resume, Which, Reply} for
-%% the first path that did not, by its place in Paths.
-reached(Reaches, Walked) ->
-    reached(Reaches, Walked, 1).
-
-reached([], _, _) ->
-    ok;
-reached([{Walks, _, Mode} | Reaches], Walked, Which) ->
-    {Mine, Others} = split_at(length(Walks), Walked),
-    case walk_reply(Walks, Mine) of
-        {Kinds, ok} = Reply ->
-            case passed(Kinds, Mode) of
-                true -> reached(Reaches, Others, Which + 1);
-                false -> {resume, Which, Reply}
-            end;
-        Reply ->
-            {resume, Which, Reply}
-    end.
-
-%% A chain of walks' reply as the resolver reads it, from the grammar's checked reply to
-%% each walk, in order (any replies after them are another request's). The server's
-%% replies are untrusted, and the grammar has already held each to its request's names
-%% (decode_reply/2). A walk that lists fewer qids than names stopped: at a missing name
-%% when its last qid is a directory (enoent), else on a file that is not one (enotdir). A
-%% chunk that ends on a file that is not a directory ends the walk there, since the next
-%% would start from it. A qid after one that is not a directory names a walk past a file,
-%% which no server makes: that reply answers eio, with the kinds of the chunks before it.
--spec walk_reply([tuple()], [term()]) -> reply().
-walk_reply(Walks, Replies) ->
-    walk_reply(Walks, Replies, []).
-
-walk_reply([], _, Kinds) ->
-    {lists:reverse(Kinds, []), ok};
-walk_reply([{walk, _, _, Names} | Walks], [{ok, Qids} | Replies], Kinds) ->
-    case kinds(Qids, Kinds) of
-        past_a_file -> {lists:reverse(Kinds, []), {error, eio}};
-        {walked, Passed} when length(Qids) =:= length(Names) ->
-            chunk_end(whole, Passed, Walks, Replies);
-        {walked, Passed} -> chunk_end(short, Passed, Walks, Replies)
-    end;
-walk_reply([_ | _], [{error, _} = Error | _], Kinds) ->
-    {lists:reverse(Kinds, []), Error}.
-
-%% How a chunk that listed a qid for every name (whole) or fewer (short) leaves the
-%% reading, Passed the kinds so far, last first: the last chunk whole ends ok, a whole
-%% chunk that ends on a directory goes on to the next, and otherwise the walk ends at the
-%% chunk's last qid, enotdir on a file that is not a directory and enoent, the next name
-%% missing, on a directory.
-chunk_end(whole, Passed, [], _) -> {lists:reverse(Passed, []), ok};
-%% erx-seed: file-remote-chunk-memory
-chunk_end(whole, [directory | _] = Passed, Walks, Replies) -> walk_reply(Walks, Replies, Passed);
-chunk_end(_, [Kind | _] = Passed, _, _) when Kind =/= directory -> {lists:reverse(Passed, []), {error, enotdir}};
-chunk_end(_, Passed, _, _) -> {lists:reverse(Passed, []), {error, enoent}}.
-
-%% Each qid's kind onto Kinds, last first, as {walked, Kinds}; past_a_file when a qid
-%% follows one that is not a directory.
-kinds([], Kinds) ->
-    {walked, Kinds};
-kinds([Qid | Qids], Kinds) ->
-    case {qid_kind(Qid), Qids} of
-        {directory, _} -> kinds(Qids, [directory | Kinds]);
-        {Kind, []} -> {walked, [Kind | Kinds]};
-        %% erx-seed: file-remote-past-file
-        {_, [_ | _]} -> past_a_file
-    end.
-
+%% A qid's kind, as the resolver reads a walk.
 qid_kind({Type, _, _}) when Type band ?ERX_P9_QTDIR =/= 0 -> directory;
 qid_kind({Type, _, _}) when Type band ?ERX_P9_QTSYMLINK =/= 0 -> link;
 qid_kind(_) -> other.
-
-%% Every request the client sends passes here or send/2, so what holds here holds for
-%% every operation: a walk that names ".", ".." or an empty name sends nothing and
-%% answers einval, since only the resolver acts on those (design-files.md, Resolving a
-%% path); and a request that writes, through rights other than rw, sends nothing and
-%% answers erofs, as the grant's own funnel would. Nothing else of the protocol is
-%% checked here: the grant's funnel decodes every request against the grammar and
-%% refuses a malformed one einval (design-files.md, Erlang clients). One limit of the
-%% transport, not of the grammar, is: a request whose message passes the frame bound
-%% answers einval (posted/2). If one is refused, nothing is sent; else each request
-%% goes to an alias of its own, all at once, and the replies are answered in order.
--spec exchange(p9_grant(), [tuple()]) -> [term()].
-exchange({At, _, Rights}, Requests) ->
-    case refused(Requests, Rights) of
-        none -> sent(At, Requests);
-        Why -> [{error, Why} || _ <- Requests]
-    end.
-
--spec refused([tuple()], erx_abi_enums:files_rights()) -> none | einval | erofs.
-refused([], _) ->
-    none;
-refused([Request | Requests], Rights) ->
-    case {dot_walk(Request), Rights =/= rw andalso erx_9p_grammar:writes(Request)} of
-        {true, _} -> einval;
-        {false, true} -> erofs;
-        {false, false} -> refused(Requests, Rights)
-    end.
-
-%% Whether Request is a walk, or names an operand by names, naming ".", ".." or an empty
-%% name. It never raises, as writes/1 and operands/1 never do, whatever term a caller
-%% hands the exchange.
-dot_walk({walk, _, _, Names}) -> dot_names(Names);
-dot_walk(Request) -> dot_operands(erx_9p_grammar:operands(Request)).
-
-dot_operands([{_, Names} | Operands]) -> dot_names(Names) orelse dot_operands(Operands);
-dot_operands([_ | Operands]) -> dot_operands(Operands);
-dot_operands([]) -> false.
-
-%% erx-seed: file-remote-dotdot
-dot_names([Name | _]) when Name =:= <<>>; Name =:= <<".">>; Name =:= <<"..">> -> true;
-dot_names([_ | Names]) -> dot_names(Names);
-dot_names(_) -> false.
-
-%% Each reply is held to its request by the grammar; any other term is eio. Once the
-%% grant's process has ended, a request whose reply has not arrived answers eio. The
-%% requests share one monitor of the grant, so a remote grant is monitored once for them.
-sent({Owner, _No} = At, Requests) ->
-    Monitor = erlang:monitor(process, Owner),
-    Answers = case posted(At, [addressed(Monitor, Request) || Request <- Requests]) of
-                  {ok, Ids} -> collect(Ids, live);
-                  {error, einval} -> [{error, einval} || _ <- Requests]
-              end,
-    erlang:demonitor(Monitor, [flush]),
-    Answers.
-
-%% Request at an alias of its own: its id, and the message the grant receives.
-addressed(Monitor, Request) ->
-    Alias = erlang:alias(),
-    {#request_id{alias = Alias, request = Request, monitor = Monitor},
-     {erx_9p, Alias, self(), Request}}.
-
-%% Sends each addressed message, or none when one passes the frame bound, a limit of
-%% the transport rather than a check of the grammar. A grant of another domain is
-%% reached through frames whose payload is the message in external term format, and
-%% the receiving domain drops a payload past its max_frame without a reply
-%% (design-domains.md, Payload size); every domain that serves or holds a files grant
-%% takes at least files_max_frame_min (property 16 of design-system.md), so a message
-%% within it, as the owner receives it, {GrantNo, Message}, and as external_size/1
-%% measures its encoding, passes any grant's max_frame;
-%% the receiver's other limits (max_message_heap, funnel_depth, the facet's
-%% max_request) are not checked here. A grant of
-%% this domain, reached without a frame, has the same bound, so the answer does not
-%% depend on where the grant is served. files_max_frame_min holds a write of the 64 KiB
-%% transfer unit with its encoding (abi/services/files.txt), so a request past it is
-%% one the grant's funnel refuses einval for passing the grammar's bounds; it answers
-%% einval here, before anything is sent, instead of leaving its caller waiting for a
-%% reply that never comes.
-posted({Owner, No}, Addressed) ->
-    case oversized(No, Addressed) of
-        false ->
-            {ok, [begin erlang:send(Owner, {No, Message}), Id end || {Id, Message} <- Addressed]};
-        true ->
-            [erlang:unalias(Alias) || {#request_id{alias = Alias}, _} <- Addressed],
-            {error, einval}
-    end.
-
-oversized(_No, []) -> false;
-oversized(No, [{_, Message} | Addressed]) ->
-    erlang:external_size({No, Message}) > ?ERX_FILES_MAX_FRAME_MIN orelse oversized(No, Addressed).
-
-%% Liveness is live until the grant's monitor fires, and gone after, when each request
-%% left answers with what arrived before the end.
-collect([], _) ->
-    [];
-collect([Id | Ids], live) ->
-    case arrived(Id) of
-        {reply, Reply} -> [settled(Id, Reply) | collect(Ids, live)];
-        down -> [ended(Id) | collect(Ids, gone)]
-    end;
-collect([Id | Ids], gone) ->
-    [ended(Id) | collect(Ids, gone)].
-
-%% Waits for what answers Id: {reply, Reply} at its alias, or down at its grant's end.
-%% Each alias stays active until its reply's shape arrives, so a message of another
-%% shape sent to it cannot end it before the reply; the alias ends when the reply is
-%% taken or the grant is gone. A message of another shape at a live alias is not taken
-%% here and stays in the caller's mailbox (a security residual in TODO.md).
-arrived(#request_id{alias = Alias, monitor = Monitor}) ->
-    receive
-        ?BARE(Alias, Reply) -> {reply, Reply};
-        ?ENVELOPED(Alias, Reply) -> {reply, Reply};
-        ?DOWN(Monitor) -> down
-    end.
-
-%% Id's reply, held to its request; the alias takes nothing more.
-settled(#request_id{alias = Alias, request = Request}, Reply) ->
-    erlang:unalias(Alias),
-    decoded(Request, Reply).
-
-%% Once Id's grant has ended, the reply that arrived before its end, else eio.
-ended(#request_id{alias = Alias, request = Request}) ->
-    erlang:unalias(Alias),
-    receive
-        ?BARE(Alias, Reply) -> decoded(Request, Reply);
-        ?ENVELOPED(Alias, Reply) -> decoded(Request, Reply)
-    after 0 -> {error, eio}
-    end.
-
-decoded(Request, Reply) ->
-    case erx_9p_grammar:decode_reply(Request, Reply) of
-        {ok, Valid} -> Valid;
-        {error, eio} -> {error, eio}
-    end.
 
 is_u64(Value) -> is_integer(Value) andalso Value >= 0 andalso Value =< ?U64_MAX.
 

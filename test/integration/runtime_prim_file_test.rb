@@ -694,15 +694,12 @@ class RuntimePrimFileTest < Minitest::Test
 
   # The driver, a grant over erx_fs_test_tree for erx_file_remote's cases, and the seeded
   # clients.
-  GRANT_SOURCES = %w[erlang/apps/erx_files/src/erx_fs.erl erlang/apps/erx_files/src/erx_fs_grant.erl
+  GRANT_SOURCES = %w[erlang/apps/erx_files/src/erx_fs.erl erlang/apps/erx_files/src/erx_fs_owner.erl
                      erlang/apps/erx_files/src/erx_fs_version.erl
                      test/erlang/erx_fs_test_tree.erl].freeze
   CLIENT = 'otp/erts/preloaded/src/erx_file_remote.erl'
   # Each seeded client: the passage of the client it changes, once, and what it puts there.
   SEEDS = {
-    'walk' => ["    {[{walk, From, New, NameList}], New};\n",
-               "    case From of\n        ?ERX_P9_NOFID -> {[{walk, From, New, NameList}], New};\n" \
-               "        _ -> {[{walk, From, From, NameList}], From}\n    end;\n"],
     'append' => ["        {_, _} when is_integer(At) -> checked_offset(At + Count);\n",
                  "        {_, \#{append := false}} when is_integer(At) -> checked_offset(At + Count);\n" \
                  "        {_, \#{append := true}} -> size_of(File);\n"],
@@ -721,7 +718,6 @@ class RuntimePrimFileTest < Minitest::Test
   TmpSeed = Data.define(:name, :source, :passages, :mode, :caught)
   CORE = 'erlang/apps/erx_files/src/erx_ramfs_core.erl'
   RAMFS = 'erlang/apps/erx_files/src/erx_ramfs.erl'
-  GRANT = 'erlang/apps/erx_files/src/erx_fs_grant.erl'
   TMP_SEEDS = [
 
     TmpSeed.new(name: 'tmp-setattr-node', source: CORE, mode: 'tmp-seeded', caught: ['tmp truncate 0444'],

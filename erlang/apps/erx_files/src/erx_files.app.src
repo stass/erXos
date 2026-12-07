@@ -15,7 +15,6 @@
              erx_fs,
              erx_fs_node,
              erx_fs_grants,
-             erx_fs_grant,
              erx_fs_mint,
              erx_fs_owner,
              erx_fs_version,

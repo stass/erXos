@@ -652,10 +652,13 @@ The core's state lives in the driver process, which also applies every
 effect, so the check and the effect are one step of one process: a
 request that a grant's helper sent before the grant's end, and that
 reaches the driver after the release and after another grant's open,
-finds its handle gone. The tree's `open/3` runs in the grant's own
-process (`erx_fs_grant.erl:685`), so it names the grant by `self()`; the
-driver monitors each holder, so a grant that ends without closing its
-handles still releases. I2C needs no hold: every transfer is whole, the
+finds its handle gone. The tree's `open/3` runs in the tree's owner,
+one process for every grant of the tree (`erx_fs_owner.erl`, `tree/4`),
+so it names the grant by the tree state its `init/1` answered for that
+grant, not by `self()`; the owner clunks every handle of a grant that
+ends (`erx_fs_owner`, "An open outlives the records a keeper holds on
+it"), and the driver monitors the owner, so a grant that ends without
+closing its handles still releases. I2C needs no hold: every transfer is whole, the
 driver serializes them, and holding the bus is holding every device on
 it.
 

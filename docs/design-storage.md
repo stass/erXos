@@ -2414,14 +2414,12 @@ take its frames. The system domain's grant lives as long as the storage
 domain. The grants are temporary children of a supervisor linked to the
 mint, so a grant's end, by its connection or its heap bound, ends nothing
 else, while the volume's end ends the mint and every grant, and the
-domain's restart answers new mint requests over the new volume. Of the
-facet row's limits a grant applies three: `in_flight`, the most requests
-it holds at once (at most `erx_fs_grant`'s 64); `max_request`, the
-largest message size it agrees to at `version`, which it advertises but
-does not check against each frame (at most 9P's 65,560; a row below 9P's
-least, 4,096, is refused with `{error, einval}`); and `max_heap_size`,
-its process's heap bound in words, shared binaries included.
-`reductions` and `period_ns` bind no grant, as they bind no facet yet.
+domain's restart answers new mint requests over the new volume. The
+facet row's quantities, `max_request`, `in_flight`, `reductions`,
+`period_ns` and `max_heap_size`, bind no grant: a grant's records are
+bounded by `file_records`, and its opens and its owner's heap by the
+owner (`erx_fs_owner`, `erx_fs:reserve_words/2`;
+[design-file-requests.md](design-file-requests.md#admission)).
 The grantee's namespace reads its `data` grant at each lookup, so the
 mint keeps no record of what it handed out.
 

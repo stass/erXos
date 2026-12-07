@@ -43,7 +43,7 @@ class ErxCmdMountTest < Minitest::Test
   def eunit(seeded = {})
     Dir.mktmpdir('erx-cmd-mount-test') do |work|
       ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS,
-                                replaced: { ErlangBuild::FILE_REMOTE => ErlangBuild.stand_in_fid, **seeded },
+                                replaced: seeded,
                                 includes: %w[otp/lib/kernel/include])
 
       ErlangBuild.capture_eunit('gtimeout', '-k', '10', '120', ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,

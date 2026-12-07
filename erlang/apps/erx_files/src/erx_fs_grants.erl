@@ -53,7 +53,7 @@ docs/design-file-requests.md, "Admission").
 %% The grantee a tree's subtree/3 roots a grant for: the domain the grant is for, the
 %% name of its principal where the grant's mint named one, and the signer where its
 %% limits carry one, an app's data grant's (erx_fs_mint).
--type grantee() :: #{client := erx_fs_grant:client(), principal => binary(), signer => binary()}.
+-type grantee() :: #{client := erx_fs_owner:domain(), principal => binary(), signer => binary()}.
 %% A tree's subtree rules (erx_storage_data): for a facet row's `tree`, the path a
 %% grant for the grantee roots at, or einval.
 -type rules() :: #{atom() => fun((grantee()) -> {ok, binary() | {make, binary()}} | {error, einval})}.

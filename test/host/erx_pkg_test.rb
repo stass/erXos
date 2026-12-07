@@ -52,7 +52,7 @@ class ErxPkgTest < Minitest::Test
   def test_image_packages_read_through_the_system_grant_once_the_namespace_settles
     Dir.mktmpdir('erx-pkg-system-test') do |work|
       ErlangBuild.compile(work, applications: SYSTEM_APPLICATIONS, tests: SYSTEM_TESTS,
-                                replaced: { ErlangBuild::FILE_REMOTE => ErlangBuild.stand_in_fid }, includes: %w[otp/lib/kernel/include])
+                                includes: %w[otp/lib/kernel/include])
       write_packages(work)
       output, status = ErlangBuild.capture_eunit({ 'ERX_PKG_FILES' => work }, 'gtimeout', '-k', '10', '120', ENV.fetch('ERX_ERL'),
                                                  '-noshell', '-pa', work,

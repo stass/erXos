@@ -137,10 +137,9 @@ int efile_load(ErlNifEnv *env);
  * namespace and is not resolved. */
 posix_errno_t efile_marshal_text(ErlNifEnv *env, ERL_NIF_TERM text, efile_path_t *result);
 
-/** @brief erXos: the release's walk, the runtime's fid counter, /tmp's cap and
- * the store of the working directory (erx_prim_file.c). */
+/** @brief erXos: the release's walk, /tmp's cap and the store
+ * of the working directory (erx_prim_file.c). */
 ERL_NIF_TERM efile_release_walk_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]);
-ERL_NIF_TERM efile_fid_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]);
 ERL_NIF_TERM efile_tmp_limit_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]);
 ERL_NIF_TERM efile_ns_set_cwd_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]);
 

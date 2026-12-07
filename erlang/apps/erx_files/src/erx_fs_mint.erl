@@ -34,7 +34,7 @@ For each mint request in the system domain's envelope (mint_request/3) it adds o
 grant of the service's tree to the tree's owner, a row whose root is pending until the outcome, with the
 facet row's rights and rooted where its tree says (erx_fs_grants), whose client is the
 grantee's domain id, so the grant takes frames only in that domain's envelope and with
-that domain's names (erx_fs_grant, S9). The owner exports itself to the grantee, with
+that domain's names (erx_fs_owner, S9). The owner exports itself to the grantee, with
 `send` alone, before the grant is answered, so no answer names a grant the grantee cannot
 reach; a refused export is the mint's answer, and no grant is left. A grant for another domain than the system
 domain ends with this domain's connection to the grantee (erx_connections:connection/1):

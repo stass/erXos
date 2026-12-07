@@ -453,10 +453,12 @@ A `pread` of a file in `/tmp`, from the caller to the bytes and back:
 3. The handler steps its pure core, which finds the open in its
    `opens` map and sends the request to the open-file description's
    process (`erx_prog_handler_core`, `erx_file_description`).
-4. The description sends `{read, Fid, Offset, Count}` through
-   `erx_file_remote` to `/tmp`'s grant, to a fresh alias with a
-   monitor. The grant decodes it, runs the tree's step and answers
-   (`erx_fs_grant`, `erx_ramfs`, `erx_ramfs_core:step/4`).
+4. The description sends the record `{read, Tag, Open, Offset, Count}`
+   through `erx_file_remote` to `/tmp`'s owner, tagged with a fresh
+   reference, under a monitor (`erx_file_remote:put_record/2`). The
+   owner checks it, runs the tree's step and answers
+   (`erx_fs`, `erx_fs_owner:local_record/3`, `erx_ramfs`,
+   `erx_ramfs_core:step/4`).
 5. The bytes return to the description and to the handler, which
    copies them into the data area's slot through the port and sends
    the reply, a term on the inbound lane (`erx_program:data_write/3`,
@@ -1194,9 +1196,9 @@ package 3b, built once Fiasco has both
 it does today: `fcntl`'s `F_GETLK`, `F_SETLK` and `F_SETLKW`, and so
 `lockf` (`musl/src/misc/lockf.c`), answer `EINVAL`, as every command
 `erx_prog_fd_fcntl` does not serve does (`liberx/program/fd.h`), and
-an owner answers a `lock` or `getlock` record `ENOTSUP`, as a grant
-answers one (`erlang/apps/erx_files/src/erx_fs_grant.erl`,
-`dispatch/3`). Rung 3's cancels are the
+an owner answers a `lock` or `getlock` record `ENOTSUP`
+(`erlang/apps/erx_files/src/erx_fs_owner.erl`, `run/3`'s last
+clause). Rung 3's cancels are the
 sender's, for the records on wait entries of a caller that ended; the
 bridge's, at every `flush` ([The bridge](#the-bridge)); and the draw
 connection's, at a flush of a program's `kbd` or `mouse` read it

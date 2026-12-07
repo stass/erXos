@@ -224,8 +224,9 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   1,000 processes pass the grant's heap limit (estimated); weigh snapshots by size or pack listings into one
   binary. Smaller: a listing's
   `status` file is empty; an open `.unknown` whose listing has since come whole still reads `[unknown]`; statfs
-  says `namelen` 255 while an encoded name reaches 765 bytes; `erx_fs_grant`'s lopen does not clunk a handle whose
-  reply its check rejects, as lcreate does; and `erx_file_remote`'s read of a size-0 file takes a short piece as
+  says `namelen` 255 while an encoded name reaches 765 bytes; `erx_fs_owner`'s `add_open/3`
+  (`erlang/apps/erx_files/src/erx_fs_owner.erl:919`) keeps the open, and its handle, whose reply `checked/2` (`:1071`)
+  then answers `eio`, since `?IS_QID` (`:127`) checks neither a qid's version nor its ranges; and `erx_file_remote`'s read of a size-0 file takes a short piece as
   its end, so an error after the first unit of a piece reads as end of file where stock answers the error.
 * [Medium] kernel reports, `liberx` and `abi/erx_abi.txt` (design-abi's
   [Inspection schema](design-abi.md#inspection-schema)):

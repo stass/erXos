@@ -111,17 +111,6 @@ class ReleaseFsTest < Minitest::Test
     refute_equal NODES.size, inodes(driver).uniq.size, 'an inode without its depth went unnoticed'
   end
 
-  # A fid draw (otp/erts/emulator/nifs/erxos/erx_fid.h) keeps the counter's low 32 bits
-  # and skips NOFID, also past a wrap.
-  def test_a_fid_is_the_low_32_bits_and_never_nofid
-    values = [0, 1, 0xffff_fffe, 0xffff_ffff, 0x1_0000_0000, 0x1_0000_0005, 0x1_ffff_ffff, 0xffff_ffff_ffff_ffff]
-    input = File.join(@directory, 'fids')
-    File.write(input, values.map { |value| "N #{value}\n" }.join)
-    record = @runner.run([@driver, input], name: 'release-fs-fids', deadline: 60)
-    assert_equal ['1 0', '1 1', '1 4294967294', '0 0', '1 0', '1 5', '0 0', '0 0'],
-                 File.readlines(record.fetch('log'), chomp: true)
-  end
-
   # The table is read in one pass: N + 1 reads of the source for N entries, the last
   # the ERX_ERANGE that ends it, whatever the paths' lengths (design-runtime.md, Files).
   def test_the_table_reads_each_entry_once

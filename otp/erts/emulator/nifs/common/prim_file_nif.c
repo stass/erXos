@@ -216,10 +216,9 @@ static ErlNifFunc nif_funcs[] = {
     {"altname_nif", 1, altname_nif, ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"file_desc_to_ref_nif", 1, file_desc_to_ref_nif, ERL_NIF_DIRTY_JOB_IO_BOUND},
 
-    /* erXos: the release's walk, the fid counter, /tmp's cap and the store of the
+    /* erXos: the release's walk, /tmp's cap and the store of the
      * working directory (erx_prim_file.c). */
     {"release_walk_nif", 1, efile_release_walk_nif, ERL_NIF_DIRTY_JOB_IO_BOUND},
-    {"erx_fid_nif", 0, efile_fid_nif},
     {"erx_tmp_limit_nif", 0, efile_tmp_limit_nif},
     {"erx_set_cwd_nif", 1, efile_ns_set_cwd_nif},
 };

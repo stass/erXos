@@ -15,12 +15,10 @@
  * the release and a position, under prim_file_nif.c's per-file state, and no
  * file descriptor exists anywhere in the layer.
  *
- * Two pieces of the runtime's state live here as well. The working directory is
+ * One piece of the runtime's state lives here as well. The working directory is
  * a place, `/` or `/a/b`, which prim_file:set_cwd/1 alone stores, having
  * checked it, and every relative path reads; one reader-writer lock guards its
- * bytes. The fid counter (design-files.md, Version and attach) is one 64-bit
- * atomic, which a draw adds one to and keeps the low 32 bits of, drawing again
- * for NOFID, so no process allocates fids.
+ * bytes.
  *
  * The table of release names is built once, when the NIF loads, and is immutable
  * afterwards, so its readers take no lock. The flags of file_checked guard no data.
@@ -43,7 +41,6 @@
 #include "erx/release.h"
 #include "erx/release_fs.h"
 
-#include "erx_fid.h"
 
 /* As stock reports them: st_mode, with the type's bits; only a program entry runs. */
 #define ERX_FILE_MODE		(S_IFREG | 0444)
@@ -67,7 +64,6 @@ typedef struct erx_efile {
 /* The working directory, NUL-terminated, under cwd_lock. */
 static char		cwd[ERX_PATH_MAX];
 static ErlNifRWLock	*cwd_lock;
-static erts_atomic64_t	fid_counter;
 static erx_release_fs_t	release_fs;
 /*
  * Per file, whether it has passed erx_release_check. Only ever goes from 0 to 1 and
@@ -123,7 +119,6 @@ efile_load(ErlNifEnv *env)
 {
 	(void)env;
 	cwd[0] = '/';
-	erts_atomic64_init_nob(&fid_counter, 0);
 	cwd_lock = enif_rwlock_create("erx_prim_file_cwd");
 	if (cwd_lock == NULL)
 		return (-1);
@@ -198,19 +193,6 @@ efile_release_walk_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 	end = stop == ERX_RELEASE_FS_MISSING ? erx_error(env, "enoent") :
 	    enif_make_atom(env, "ok");
 	return (enif_make_tuple2(env, kinds, end));
-}
-
-/* prim_file:erx_fid_nif(): one draw of the runtime's fid counter. */
-ERL_NIF_TERM
-efile_fid_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
-{
-	uint32_t fid;
-
-	(void)argc;
-	(void)argv;
-	while (!erx_fid_of((uint64_t)erts_atomic64_inc_read_nob(&fid_counter), &fid))
-		continue;
-	return (enif_make_uint(env, fid));
 }
 
 /*

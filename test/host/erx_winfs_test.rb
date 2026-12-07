@@ -26,7 +26,7 @@ class ErxWinfsTest < Minitest::Test
                build/gen/erlang/apps/erx_memdraw/src/erx_theme.erl
                erlang/apps/erx_display/src/erx_splash.erl erlang/apps/erx_memdraw/src/erx_mask.erl
                build/gen/erlang/apps/erx_display/src/erx_splash_mark.erl]
-  FILES = %w[erx_fs erx_fs_owner erx_fs_grant erx_fs_grants erx_fs_node erx_fs_version].map { |name| "erlang/apps/erx_files/src/#{name}.erl" } +
+  FILES = %w[erx_fs erx_fs_owner erx_fs_grants erx_fs_node erx_fs_version].map { |name| "erlang/apps/erx_files/src/#{name}.erl" } +
           ['erlang/apps/erx/src/erx_fs_waits.erl', 'test/erlang/stand_in/erx_dist.erl']
   MODULES = (['erlang/apps/erx_memdraw/src/erx_memdraw.erl', 'erlang/apps/erx_memdraw/src/erx_chan.erl', GRAMMAR,
               'build/gen/otp/erts/preloaded/src/erx_file_grammar.erl'] + DISPLAY + FILES +

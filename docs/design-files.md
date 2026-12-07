@@ -611,11 +611,12 @@ outcome, where a serving start would have refused the grant itself. A grant that
 held answers none of them: each client's request answers `eio` through
 the client's monitor of the grant, as at any server's end
 ([Erlang clients](#erlang-clients-prim_file-and-erx_file_remote)). The
-grant's pure core, `erx_fs_grant`, holds the root as pending or
-admitted and takes a frame through one function in both states,
-returning a hold where a serving grant would run a callback, so the
-pending root is one more state of the core whose orders its tests
-explore ([Verification](#verification-and-testing)).
+tree's owner holds a pending root in its process shell, `erx_fs`,
+which keeps the records that arrive meanwhile and, at the outcome,
+makes each pending grant in its pure core, `erx_fs_owner`, and runs
+the held records in arrival order (`erx_fs:outcome_came/2`), so the
+core itself never sees a pending root
+([Verification](#verification-and-testing)).
 
 Either way the grant then fixes, for its
 life, the root's node, the tree's name, which the start answers with
@@ -3036,12 +3037,13 @@ other client's request can come between its parts:
   holds. A process that passes its heap bound is killed, and its end is
   handled as above, a keeper's by rule 6 and a grant's by rule 7.
 
-  The grant's decisions are its pure core, `erx_fs_grant`, which takes
-  each frame, callback result, keeper's answer and `DOWN` and returns
-  the next state and the effects to perform (answer the client, run a
-  callback, monitor a keeper, send it a request or a flush), so the
-  orders of rules 4 and 5 are properties of one function, which the
-  tests explore exhaustively ([Verification](#verification-and-testing)).
+  The owner's decisions are its pure core, `erx_fs_owner`, which takes
+  each record, keeper's answer and end, caller's end and domain's end
+  and returns the next state and the effects to perform (send the
+  replies, monitor a keeper and send it a request or a flush, watch a
+  caller), so the orders of rules 4 and 5 are properties of one
+  function, which its tests and its fuzz target drive
+  ([Verification](#verification-and-testing)).
   A callback that waits for an event itself, in a `receive` or in a call
   that its callee answers only at an event, is the defect this
   construction replaces; a tree's review checks its `read` and `write`
@@ -3368,8 +3370,9 @@ the grant's funnel refuses `einval` for passing the grammar's bounds,
 and it holds for a grant of the client's own domain too, so the answer
 does not depend on where the grant is served. It does not check the rest
 of a request against the grammar: every request comes from code of the
-client's own domain: a caller of `erx_file_remote:exchange/2`, `erx_ns`
-and `erx_verity` for the EROFS file mount, or `erx_win`, which sends its
+client's own domain: a caller of `erx_file_remote`'s records
+(`records/2`, `put_record/2`), `erx_ns` and `erx_verity` for the EROFS
+file mount (`erx_file_remote:open_image/2`, `image/3`), or `erx_win`, which sends its
 own (`erx_win:exchange/2` and `send/2`), and the
 grant's funnel decodes every frame against the grammar before any
 callback sees it and answers a malformed one `einval`
@@ -4247,23 +4250,18 @@ and the invariants.
   alias, in two envelopes or of another shape is not.
 
 **Exhaustive models.** A grant's fid table under every request, walks
-from `NOFID` among them, and every owner's end, up to depth 6 (F10). The grant's core, `erx_fs_grant`, with
-a model keeper, over every order of requests that wait and that are
-answered at once on two fids with equal handles, a request the keeper
-begins, flushes of waiting and answered requests, a clunk and its flush,
-a walk that reuses a clunked number, the keeper's answers, a second
-answer, the keeper's end and the client's end; its properties are the
-rules of [Flush](#flush) and "Waiting requests": every request answered
-exactly once, a flush after its request, nothing of a fid waiting once
-its clunk has run, a begun request answered only with the keeper's answer
-or `eio`, each fid's `clunk` callback once after its last request, and a
-fid number free only after its clunk's answer. The same model runs from
-a pending root, the outcome `{ok, Args}`, `none`, the client's end and
-the walk owner's end each placed among those requests, with flushes at
-the full window and a frame on a live alias among them: every request
-the funnel admits is answered once, in the order a serving grant would
-have answered it, and nothing runs before the root is admitted
-([design-startup.md](design-startup.md#tests)).
+from `NOFID` among them, and every owner's end, up to depth 6 (F10). The
+owner's core, `erx_fs_owner`, is driven by random sequences instead
+(`erx_fs_owner_fuzz`): records from its own domain and three client
+domains, malformed ones among them, a model keeper's answers and end, a
+connection that takes only some replies, a caller's end, a domain's end
+and a revoke; a reply goes only to a record its domain sent and still
+awaits, a record naming another domain's grant or open is answered an
+error, and a flush goes only to the keeper of a record the core handed
+it and has not settled. A pending root, whose records the owner's shell
+holds, has its own tests (`erx_fs_tests`): the records held run at the
+outcome `{ok, Args}`, in order, each answered once, and none runs before
+it ([design-startup.md](design-startup.md#tests)).
 
 **Requests behind a failed request.** On a grant whose client holds a
 live fid on a file `f` with data, two exchanges are each sent as one:
@@ -4355,8 +4353,8 @@ request function.
   which the program reaches nothing; and a stand-in window server whose
   `root` names its tree `files`, which programs still do not reach.
 * Client errors: an `erx_win:send_read/4` whose count passes the
-  protocol's bound, and an `erx_file_remote:exchange/2` of a malformed
-  `lopen`, each answering the caller `{error, einval}` from the server,
+  protocol's bound, and a record outside the grammar to a tree's owner
+  (`erx_fs_owner:record/4`), each answering the caller `{error, einval}` from the server,
   not raising; an `ok` reply to such a request answered `eio`; `writes/1`
   answering `false` for a term of no operation and for a write-marked
   operation whose marked field is not an integer.
