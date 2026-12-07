@@ -34,7 +34,10 @@ the system makes (an app's own package, a session's `code_objects`) is a
 fixed rule of its own design, which no line can state; every grant is
 minted on one path and kept in one record with one lifecycle; and the
 namespace, the `/svc` tree's visibility and the connection counts are
-read from the relation instead of from tables of names.
+read from the relation instead of from tables of names. The build
+derives the relation from the lines, and judges every refusal of the
+rules, with one Datalog program that Strata, a Datalog engine in Ruby,
+runs inside the manifest check ([The rules](#the-rules), decision D2).
 
 ## Context
 
@@ -296,7 +299,7 @@ The construction is three choices, from which the rest follows.
 
 1. **The verb is the grantee's kind.** `grant` names only the board's
    own parties and the class of people's templates; `offer` names only
-   apps. The reader refuses any other pairing as a syntax error. An app
+   apps. The grant program refuses any other pairing (`wrong_verb`). An app
    therefore holds a line only through `offer`, and an offer is held
    only when the app requests the service and the machine does not deny
    it, so no line can give an app unconditional authority.
@@ -482,8 +485,9 @@ only its package rule, so no line, named or general, can give an app
 another package or a package tree whole, and no grantee but the system
 domain holds one.
 
-The reader checks each role's lines as it reads them: a line a role
-does not take is a syntax error naming the service and the role.
+A line a role does not take is refused (`role_line`), naming the
+service, the role and the line, and so is a home held without `write`
+(`home_rights`) and a second service with `homes` (`two_homes`).
 `own` is not written: the role decides the root.
 
 ### Rights
@@ -599,7 +603,16 @@ table, stay where they are:
 | `login` | `line`, operations and `logins` equal to the holder table's row for the grantee | `login_grant` and [design-login.md](design-login.md#who-holds-it) |
 | `windows` | `windows`, `pixels` and the three flags within their bounds; the pixel areas property 18 sums | `windows_grant` and property 18 |
 
-The relation adds no parameter and drops none.
+The relation adds no parameter and drops none. Parameters are not
+facts of the grant program, because no rule there reads one: the
+reader decodes each against its declaration, its kind and bounds
+together, as `parameter_value` (`manifest.rb:3041`) does today, and
+the checkers above stay in Ruby, since a Strata rule cannot call Ruby
+and a parameter's value has its declaration's kind (an integer, an
+identifier, a set, a device) where a Strata column holds one base
+type. A line's parameters ride
+beside it, keyed by its service and manifest line, and the build joins
+them to the program's rows for that line.
 
 ### Limits
 
@@ -675,87 +688,257 @@ operation, the system domain's in the facets answer.
 
 ## The rules
 
-The rules below are the whole policy, written as Datalog for precision.
-Nothing evaluates them as Datalog: the manifest check's grant module, in
-Ruby, is their one implementation, with a method named after each
-relation and each refusal, and the run time's narrowing of an app's
-grants is the plan `erx_domain_core` already makes (decision D2).
+The rules are one Datalog program, `tools/lib/erx/grants.dl`, in the
+language of Strata (strata-datalog), a stratified Datalog engine in
+Ruby that the tree carries at `tools/strata/` (decision D2). The
+program is the rules' one implementation, and the notation below is
+its language, specified by `tools/strata/LANGUAGE.md`: every relation
+declares named, typed columns, a rule derives rows from rows, and
+`forbid LABEL if BODY` states a constraint the rows must never meet.
+No Ruby method restates a rule. The manifest check's grant module,
+`tools/lib/erx/grants.rb`, does three things around the program: it
+states the facts, it reads the rows the program derives, and it turns
+the program's findings into the check's error.
 
-```prolog
-% Facts from the manifest and the build.
-%   service(S, Server, I).   role(S, parts|homes|packages).   confined(S).
-%   ceiling(S, Xs).          default(I, Xs).                 scoped(I).   % offered_to apps
-%   written(S, Verb, K, Xs, Ps, L).      % a manifest line; Xs = none when it states no rights
-%   user(T).  image_app(A).  app_template(A0).  trusted_template(T).  development.
-%   template(T).                         % every session template, of people and of apps
-% Facts at an app's start, for the app A being started.
-%   app(A).  needs(A, S).  gatt(A, _).  deny(A, S).
-%   package_tree(A, S).                  % the packages service admission authenticated it on
+### The program
 
-member(P, P)        :- party(P).
-member(T, users)    :- user(T).
-member(A, apps)     :- app_template(A).
-member(A, apps)     :- image_app(A).
+```text
+# Closed sets: a fact naming anything else is a Dangling finding.
+relation verb(id: symbol).
+verb(id: :grant).  verb(id: :offer).
+relation party_kind(id: symbol).
+party_kind(id: :system).  party_kind(id: :domain).
+party_kind(id: :session). party_kind(id: :app).
+relation role_kind(id: symbol).
+role_kind(id: :parts).  role_kind(id: :homes).  role_kind(id: :packages).
+relation build_kind(id: symbol).
+build_kind(id: :development).  build_kind(id: :release).
+relation root_kind(id: symbol).
+root_kind(id: :whole).  root_kind(id: :own).
 
-% The lines: those written, and for the homes role `grant users rw` unless a
-% written line names users.
-line(S, V, K, Xs, Ps, L)             :- written(S, V, K, Xs, Ps, L).
-line(S, grant, users, rw, [], homes) :- role(S, homes), not written(S, _, users, _, _, _).
+# A class is every party of one kind: users the people's templates,
+# apps the app template and the image's packages.
+relation class(id: string, kind: party_kind) lone per id.
+class(id: "users", kind: :session).
+class(id: "apps", kind: :app).
 
-% One line per grantee and service: its own, else its class's.
-applies(G, S, L) :- line(S, _, G, _, _, L), party(G).
-applies(G, S, L) :- line(S, _, K, _, _, L), member(G, K), G != K,
-                    not named(G, S).
-named(G, S)      :- line(S, _, G, _, _, _), party(G).
+# The kinds each verb names, and the lines each role takes.
+relation verb_takes(verb: verb, kind: party_kind).
+verb_takes(verb: :grant, kind: :system).
+verb_takes(verb: :grant, kind: :domain).
+verb_takes(verb: :grant, kind: :session).
+verb_takes(verb: :offer, kind: :app).
+relation role_takes(role: role_kind, verb: verb, kind: party_kind).
+role_takes(role: :homes, verb: :grant, kind: :session).
+role_takes(role: :packages, verb: :grant, kind: :system).
+role_takes(role: :parts, verb: v, kind: k) if verb_takes(verb: v, kind: k).
 
-rights(S, L, Xs) :- line(S, _, _, Xs, _, L), Xs != none.
-rights(S, L, Xs) :- line(S, _, _, none, _, L), service(S, _, I),
-                    default(I, D), ceiling(S, C), Xs = D /\ C.
-own_root(S, L)   :- line(S, _, _, _, _, L), role(S, homes).
-own_root(S, L)   :- line(S, offer, _, _, _, L), role(S, parts).
-root(S, L, own)   :- own_root(S, L).
-root(S, L, whole) :- line(S, _, _, _, _, L), not own_root(S, L).
+# Facts from the ABI (abi/services/*.txt).
+relation interface(id: symbol, scoped: 0..1) lone per id.   # scoped: offered_to apps
+relation interface_right(interface: interface, right: symbol).
+relation default_right(interface: interface, right: symbol).
 
-% What the build packs: a grant line held outright, an offer held on request.
-holds(G, S, Xs, R, Ps, L)   :- applies(G, S, L), line(S, grant, _, _, Ps, L),
-                               rights(S, L, Xs), root(S, L, R).
-offered(A, S, Xs, R, Ps, L) :- applies(A, S, L), line(S, offer, _, _, Ps, L),
-                               rights(S, L, Xs), root(S, L, R).
+# Facts from the build and the manifest; each manifest fact carries its line.
+relation build(kind: build_kind) one.
+relation party(id: string, kind: party_kind, line: integer) lone per id.
+relation trusted_template(id: party).          # the system principal's templates
+relation service(id: string, server: party, interface: interface, line: integer)
+  lone per id.
+relation role(service: service, role: role_kind, line: integer) lone per service.
+relation confined(service: service, line: integer) lone per service.
+relation ceiling_right(service: service, right: symbol, line: integer).
+relation mount(service: service, path: string, line: integer) lone per service.
+relation written(service: service, line: integer, verb: verb, who: grantee)
+  lone per (service, who), lone per (service, line).
+relation written_states(service: service, line: integer).   # the line states rights
+relation written_right(service: service, line: integer, right: symbol).
 
-% What an app's session holds, at its start.
-requested(A, S)   :- needs(A, S).
-requested(A, ble) :- gatt(A, _).
-holds(A, S, Xs, R, narrow(S, Ps, A), L) :- offered(A, S, Xs, R, Ps, L),
-                                           requested(A, S), not deny(A, S).
+# Grantees: the parties and the classes.
+relation grantee(id: string, kind: party_kind) lone per id.
+grantee(id: p, kind: k) if party(id: p, kind: k).
+grantee(id: c, kind: k) if class(id: c, kind: k).
+relation member(who: party, of: grantee).
+member(who: p, of: p) if party(id: p).
+member(who: p, of: c) if class(id: c, kind: k), party(id: p, kind: k).
 
-% Fixed rules.
-holds(T, code_objects, all, whole, [], policy) :- template(T).
-holds(A, S, rx, own, [], package)              :- app(A), package_tree(A, S).
+# The lines: those written, and the homes role's `grant users rw`, at the
+# role's own line, unless a written line of the service names users.
+relation line(service: service, line: integer, verb: verb, who: grantee).
+line(service: s, line: l, verb: v, who: g) if written(service: s, line: l, verb: v, who: g).
+line(service: s, line: l, verb: :grant, who: "users") if
+  role(service: s, role: :homes, line: l), not written(service: s, who: "users").
+relation implied(service: service, line: integer).
+implied(service: s, line: l) if line(service: s, line: l), role(service: s, role: :homes, line: l).
+relation stated(service: service, line: integer).
+stated(service: s, line: l) if written_states(service: s, line: l).
+stated(service: s, line: l) if implied(service: s, line: l).
+relation line_right(service: service, line: integer, right: symbol).
+line_right(service: s, line: l, right: x) if written_right(service: s, line: l, right: x).
+line_right(service: s, line: l, right: :read) if implied(service: s, line: l).
+line_right(service: s, line: l, right: :write) if implied(service: s, line: l).
 
-trusted(system).
-trusted(T) :- trusted_template(T), development.   % the system principal's templates
+# Precedence: one line per grantee and service, its own, else its class's.
+relation named(who: party, service: service).
+named(who: g, service: s) if line(service: s, who: g), party(id: g).
+relation applies(who: party, service: service, line: integer).
+applies(who: g, service: s, line: l) if line(service: s, line: l, who: g), party(id: g).
+applies(who: g, service: s, line: l) if
+  line(service: s, line: l, who: c), class(id: c), member(who: g, of: c),
+  not named(who: g, service: s).
 
-% Refusals, each judged on an expanded fact and naming its line L.
-refused(S, L, A, unscoped)       :- offered(A, S, _, whole, _, L), line(S, offer, apps, _, _, L),
-                                    service(S, _, I), not scoped(I).
-refused(S, L, G, untrusted)      :- applies(G, S, L), root(S, L, whole),
-                                    restricted(S), not trusted(G).
-refused(S, L, -, above_ceiling)  :- line(S, _, _, Xs, _, L), Xs != none,
-                                    ceiling(S, C), not subset(Xs, C).
-refused(S, L, -, write_and_exec) :- rights(S, L, Xs), member_of(write, Xs), member_of(exec, Xs),
-                                    not role(S, homes).
-restricted(S)  :- role(S, parts).
-restricted(S)  :- confined(S).
+# Rights: a stated set within the ceiling, else the default within it.
+# The ceiling is the service's `rights`, else the interface's default,
+# else, for homes, every right of the interface.
+relation has_ceiling(service: service).
+has_ceiling(service: s) if ceiling_right(service: s).
+relation ceiling(service: service, right: symbol).
+ceiling(service: s, right: x) if ceiling_right(service: s, right: x).
+ceiling(service: s, right: x) if
+  service(id: s, interface: i), default_right(interface: i, right: x),
+  not has_ceiling(service: s), not role(service: s, role: :homes).
+ceiling(service: s, right: x) if
+  role(service: s, role: :homes), service(id: s, interface: i),
+  interface_right(interface: i, right: x), not has_ceiling(service: s).
+relation rights(service: service, line: integer, right: symbol).
+rights(service: s, line: l, right: x) if line_right(service: s, line: l, right: x).
+rights(service: s, line: l, right: x) if
+  line(service: s, line: l), service(id: s, interface: i),
+  default_right(interface: i, right: x), ceiling(service: s, right: x),
+  not stated(service: s, line: l).
+
+# Roots, as the role says.
+relation own_root(service: service, line: integer).
+own_root(service: s, line: l) if line(service: s, line: l), role(service: s, role: :homes).
+own_root(service: s, line: l) if line(service: s, line: l, verb: :offer), role(service: s, role: :parts).
+relation root(service: service, line: integer, root: root_kind).
+root(service: s, line: l, root: :own) if own_root(service: s, line: l).
+root(service: s, line: l, root: :whole) if line(service: s, line: l), not own_root(service: s, line: l).
+
+# What the build packs: a grant line held outright, an offer held on request.
+# A holding's rights are rights/3 of its line.
+relation holds(who: party, service: service, line: integer, root: root_kind).
+holds(who: g, service: s, line: l, root: r) if
+  applies(who: g, service: s, line: l), line(service: s, line: l, verb: :grant),
+  root(service: s, line: l, root: r).
+relation offered(who: party, service: service, line: integer, root: root_kind).
+offered(who: a, service: s, line: l, root: r) if
+  applies(who: a, service: s, line: l), line(service: s, line: l, verb: :offer),
+  root(service: s, line: l, root: r).
+
+# Trust (decision D6).
+relation trusted(who: party).
+trusted(who: "system") if party(id: "system").
+trusted(who: t) if trusted_template(id: t), build(kind: :development).
+relation restricted(service: service).
+restricted(service: s) if role(service: s, role: :parts).
+restricted(service: s) if confined(service: s).
+
+# Refusals. Each begins with a fact that carries a manifest line.
+forbid wrong_verb if
+  written(service: s, line: l, verb: v, who: g), grantee(id: g, kind: k),
+  not verb_takes(verb: v, kind: k).
+forbid role_line if
+  written(service: s, line: l, verb: v, who: g), role(service: s, role: r),
+  grantee(id: g, kind: k), not role_takes(role: r, verb: v, kind: k).
+forbid home_rights if
+  line(service: s, line: l), role(service: s, role: :homes),
+  not rights(service: s, line: l, right: :write).
+forbid two_homes if
+  role(service: a, role: :homes), role(service: b, role: :homes), a < b.
+forbid unscoped if
+  line(service: s, line: l, verb: :offer, who: "apps"), root(service: s, line: l, root: :whole),
+  service(id: s, interface: i), interface(id: i, scoped: 0).
+forbid untrusted if
+  applies(who: g, service: s, line: l), root(service: s, line: l, root: :whole),
+  restricted(service: s), not trusted(who: g).
+forbid above_ceiling if
+  line_right(service: s, line: l, right: x), not ceiling(service: s, right: x).
+forbid ceiling_outside if
+  ceiling_right(service: s, right: x), service(id: s, interface: i),
+  not interface_right(interface: i, right: x).
+forbid write_and_exec if
+  rights(service: s, line: l, right: :write), rights(service: s, line: l, right: :exec),
+  not role(service: s, role: :homes).
+forbid mount_clash if
+  mount(service: a, path: p), mount(service: b, path: p), a < b.
 ```
 
-The reader refuses the rest as text, so they need no rule: a `grant`
-naming an app or `apps`, or an `offer` naming anything else; a service
-naming one grantee or class twice; `@app.N` with no `app N` row; a line
-its service's role does not take (any offer, or a grant to anyone but
-people's templates or `users`, of a `homes` service; anything but
-`grant system` on a `packages` service); and a `homes` role on two
-services. The program has no recursion, so its only negations are over
-base facts, `named/2` and `own_root/2`, and it is stratified.
+The program has no recursion, so each relation a rule negates (`named`,
+`has_ceiling`, `stated`, `own_root`, `trusted` and facts) is complete
+before that rule runs, and Strata stratifies it; the constraints are
+judged on the finished rows. Two refusals need no constraint, because a
+declaration states them and Strata checks every declaration: a grantee
+written twice on one service is a `Duplicate` finding of `written`'s
+`lone per (service, who)`, and a grantee no record declares (`@app.N`
+with no `app N` row, an unknown domain or template) is a `Dangling`
+finding of `written`'s `who` column.
+
+### The facts
+
+The grant module states, for one board and build:
+
+* from the ABI's interfaces: `interface`, `interface_right` and
+  `default_right`, with `scoped` set for an interface marked `offered_to
+  apps`;
+* from the manifest: a `party` for `system`, each domain, each session
+  template, the app template and each `app` row's package;
+  `trusted_template` for the system principal's templates; for each
+  service row its `service`, `role`, `confined`, `ceiling_right` and
+  `mount` facts, and for each line its `written`, `written_states` and
+  `written_right` facts; and `build` from the build kind.
+
+Strata has no compound value, so a set is rows: a line's rights are one
+`written_right` row for each right, and an alias such as `rw` becomes
+two. Each column holds one base type, so a name from the manifest is a
+string and a name the ABI declares, a right or an interface, a symbol.
+Every fact from the manifest carries the number of its line in the
+manifest source the check reads (`config/manifest`), because Strata
+locates a finding in the program, not in the facts; that line is also
+the key of a grant line within its service. The manifest is ASCII, as
+its reader requires (`abi_source.rb:49`), and Strata takes only UTF-8
+strings, so the module re-tags each name the reader returns as UTF-8,
+which changes no byte.
+
+### Reading the rows
+
+The build packs `holds` and `offered`, each row with the `rights` of its
+line and the parameters the reader decoded for that line, keyed by
+service and line ([Parameters](#parameters)); `applies` gives the
+connection pairs of [What reads the relation](#what-reads-the-relation).
+The build record lists the same rows by grantee.
+
+### Findings
+
+The program's check returns findings, never an exception. The grant
+module turns them into one typed error, `Erx::Manifest::Refused`, an
+`Erx::Error` that carries every finding as its label, its manifest line
+and its message, and prints one finding a line, as
+`config/manifest:LINE: message`. A constraint's message is the
+[Refusals](#refusals-and-error-results) table's text for its label,
+filled from the finding's bindings, and its line is the `line` column
+of the finding's first row: every constraint above begins with a fact
+that carries one. A `Duplicate` or `Dangling` finding is a declaration
+the manifest broke (a grantee written twice, a service given two roles,
+a name no record declares); its rows are manifest facts, so it names
+their lines, with the table's text for `written` and otherwise "LINE
+names VALUE, which the manifest does not declare" or "LINE and LINE
+state one FIELD twice". A `Misfit`, `Missing` or `Failure` finding can
+come only from facts the module stated wrongly, never from a manifest;
+it raises `Erx::Error` with Strata's own printing of the finding, which
+names the program's line.
+
+### The start of an app
+
+Two things happen at an app's start, in the system domain, where no
+Ruby runs, and they are not part of the program. The session's plan in
+`erx_domain_core` holds an offer the build packed for the app when the
+app requests the service (it `needs` it, or declares GATT services for
+`ble`) and the machine does not deny it, and narrows the `ble` line's
+`services` to the app's sealed GATT services. The fixed rules hold as
+their own designs state ([Grantees and classes](#grantees-and-classes)):
+`code_objects` by the domain service's policy, the app's own package by
+admission's place. Neither reads a line beyond the packed offers, so
+the program and the plan state no rule twice.
 
 ## How each requirement follows
 
@@ -768,9 +951,11 @@ base facts, `named/2` and `own_root/2`, and it is stratified.
   holder until a line names one; a new interface is offered to no app
   until its ABI file marks it.
 * **Configuration only narrows (3).** An app takes a line only through
-  `offer`, whose fact holds only with `requested` and without `deny`;
-  `deny` appears only negated, and `needs` and `gatt` only as that
-  further condition. The fixed rules name `code_objects` and the app's
+  `offer` (`wrong_verb`), which the build packs as an offer and the
+  start's plan holds only when the app requests it and is not denied
+  it ([The start of an app](#the-start-of-an-app)); the plan holds a
+  subset of the packed offers, so no request or setting adds one. The
+  fixed rules name `code_objects` and the app's
   own package, which are not services a setting names. Grant and offer
   lines exist only in the boot image's manifest; nothing on a data
   partition can add one.
@@ -822,23 +1007,40 @@ design does not touch; the packed manifest stays generated from
 
 ## Refusals and error results
 
-The manifest check refuses, naming the service row and its line:
+Every refusal of the rules is a constraint of the grant program, or a
+declaration Strata checks, and the manifest check raises it as
+`Erx::Manifest::Refused`, naming the service and the manifest line
+([Findings](#findings)):
+
+| Refusal | Judged by | Message |
+| --- | --- | --- |
+| `wrong_verb` | constraint | "service NAME's LINE: grant names WHO, which is an app; use offer" or "...: offer names WHO, which is not an app; use grant" |
+| a grantee written twice | `written`'s `lone per (service, who)`, a `Duplicate` | "service NAME names WHO twice, at LINE and LINE" |
+| an unknown grantee | `written`'s `who` column, a `Dangling` | "service NAME's LINE names WHO, which no record of the manifest declares" (`@app.N` with no `app N` row among them) |
+| `role_line` | constraint | "service NAME has role ROLE, which takes no `VERB WHO` (LINE)" |
+| `home_rights` | constraint | "service NAME's LINE holds a home without write; a home is held rw or rwx" |
+| `two_homes` | constraint | "services NAME and OTHER both have role homes" |
+| `unscoped` | constraint | "service NAME offers apps its whole tree, but its interface is not offered to apps and the service has no parts for apps" |
+| `untrusted` | constraint | "service NAME's whole tree goes only to the system domain, or in a development build to the system principal's templates, not to WHO (from LINE)" |
+| `above_ceiling` | constraint | "service NAME's LINE states right X beyond the service's rights" |
+| `ceiling_outside` | constraint | "service NAME's rights name X, which its interface I does not declare" |
+| `write_and_exec` | constraint | "service NAME's LINE holds write and exec, which only the homes service's lines may" |
+| `mount_clash` | constraint | "service NAME mounts at PATH, which service OTHER already mounts" |
+
+Each has one sample manifest that breaks only it: the check of the
+sample gives exactly one finding, with that label, at the sample's
+line ([Tests](#tests)).
+
+A line's parameters and quantities are values the reader decodes
+against the interface's declarations, not rules over lines, so the
+reader and the interface checkers refuse them, in Ruby, with the
+check's existing `Erx::Manifest::Invalid`:
 
 | Refusal | Message |
 | --- | --- |
-| verb and grantee | "service NAME: grant names WHO, which is an app; use offer" or "offer names WHO, which is not an app; use grant" (reader) |
-| a grantee written twice | "service NAME names WHO twice, at LINE and LINE" (reader) |
-| unknown image package | "service NAME offers @app.N, but no app row names N" |
-| `unscoped` | "service NAME offers apps its whole tree, but its interface is not offered to apps and the service has no parts for apps" |
-| `untrusted` | "service NAME's whole tree goes only to the system domain, or in a development build to the system principal's templates, not to WHO (from LINE)" |
-| `above_ceiling` | "service NAME's LINE states right X beyond the service's rights" |
-| `write_and_exec` | "service NAME's LINE holds write and exec, which only the homes service's lines may" |
-| a role's lines | "service NAME has role ROLE, which takes no LINE" (reader) |
-| two homes | "services NAME and OTHER both have role homes" (reader) |
-| a parameter | the interface's checker's refusal, as today |
+| a parameter | the reader's refusal of a value outside its declaration, or the interface's checker's, as today |
 | unknown quantity | "service NAME's LINE states QUANTITY, which interface I takes no such quantity" (a tree interface takes none) |
 | restated quantity | as today, for every interface |
-| mount clash | "service NAME mounts at PATH, which service OTHER already mounts" |
 
 At run time nothing new is refused: a mint that fails leaves the
 record `failed` and logged and the namespace entry absent, so an open
@@ -873,7 +1075,7 @@ for a system-domain service, with the invariant that no record is
 
 | Operation | Cost | Least possible |
 | --- | --- | --- |
-| Build: expanding classes and checking | one pass over the lines, each class expanded once | the same |
+| Build: expanding classes and checking | one Strata evaluation of the program per board and build, each class expanded once; in the evaluation, 6.6 ms (`raspi4b`) and 7.8 ms (`qemu-virt`) to state the facts and check them, and 11.3 ms to load the program once (arm64 macOS host, Ruby 4.0.9, strata-datalog `ca3bf784`; `~/erxos-scratch/strata-eval/compare.log`) | the same |
 | A session's start | one mint per held grant, as today; the held set from packed lines with no round trip | the same |
 | A mount | the service's packed mount string, read once per mount | the same |
 | `/app` | one open of the grant's root, then the verified mount as today; no walk | the same |
@@ -899,6 +1101,7 @@ net]` mints exactly four grants (its package, `data` own, `net` and
 | Name tables | 11 hex constants, `erx_ns:place/1`, `packages_place/0` | the service row's `mount`; the server's own tree names; admission's two package trees |
 | Records | one per rowed grant; system-domain trees not re-granted; the server named by domain alone | one per grant, one lifecycle; the server named by its owner |
 | Connection quotas | written by hand, checked against the count | the count is the floor: taken where a record states none, checked where one states more |
+| Where the rules are | Ruby methods and property clauses across `manifest.rb` | one Strata program, `tools/lib/erx/grants.dl`, each refusal a labelled constraint or declaration |
 
 ### Places one new grant touches
 
@@ -945,7 +1148,12 @@ These look like wins and are not:
 
 * An interface declares its rights and their default; a service may
   state a ceiling.
-* The reader ties each verb to its grantee kind and refuses a grantee
+* The grant rules are a Strata program: a second language in the
+  manifest check, read by its specification, `tools/strata/LANGUAGE.md`.
+  The grant module states each line as facts carrying its manifest
+  line, and maps each finding's label to its message; each constraint
+  keeps its one sample.
+* The program ties each verb to its grantee kind and refuses a grantee
   written twice.
 * The build expands two classes and applies the precedence rule, and
   judges `untrusted` on each expanded grantee.
@@ -970,7 +1178,9 @@ property this design restates.
 
 | Test | Passing case | Seeded fault that fails it |
 | --- | --- | --- |
-| `manifest_domains_test`: verbs | `grant apps rw` of `data` and `offer @session.system` of `net` are refused by the reader naming the line | the reader accepting any grantee for either verb: the `grant apps` sample packs |
+| `manifest_grants_test`: samples | a clean base manifest gives no finding; for each constraint and refusing declaration of [Refusals](#refusals-and-error-results), its one sample (the base with one edit) gives exactly one finding, with that label, raised as `Erx::Manifest::Refused` at the edited line | the constraint deleted from the program, or the `lone` clause from `written`: its sample packs; a sample breaking two rules: the count of findings fails |
+| `manifest_grants_test`: lines | the `wrong_verb` sample's error reads `config/manifest:N:` with N the written line, and the homes role's implied line names the `homes` field's line | the error located from the finding's place in the program instead of its row's `line` column: it names `grants.dl` |
+| `manifest_domains_test`: verbs | `grant apps rw` of `data` and `offer @session.system` of `net` are refused `wrong_verb` naming the line | `wrong_verb` deleted from the program: the `grant apps` sample packs |
 | `erx_app_admit_test`: request and deny | an app with no `needs` holds no `data` and no `net`; with `needs [data]` it holds `data` own and not `net`; with `deny="data"` neither; `gatt` alone gives `ble` (AM1's property test over generated offers, needs, `gatt` and denials is kept) | `deny` ignored; `gatt` not implying `ble`; a plan holding every offer |
 | `erx_app_admit_test`: GATT | an app with GATT `[hrs]` offered `ble` `services [hrs, bas]` holds `services [hrs]` | the intersection removed from `granted/4` |
 | `erx_app_admit_test`: empty rights | an app with `needs [net]` holds `net`, whose grant has no operations, with the line's `sockets` | a grant with an empty rights set dropped as holding nothing |
@@ -978,7 +1188,7 @@ property this design restates.
 | `manifest_domains_test`: login holders | `offer @app.bleuart root_line line tty_line logins 1` of `login` accepted; the same to `@app.other` refused by `login_grant` | the holder table keyed by name alone (design-login's own seed, kept) |
 | `manifest_domains_test`: twice | two lines naming `@session.system` on one service refused; `grant users rw` with `grant @session.system rwx` of `home` accepted, and the system template holds `rwx`, every other person `rw` | precedence by line order: the `users` line applies to the system template |
 | `manifest_domains_test`: untrusted | in a development manifest with templates of principals `system` and `alice`, `grant users rw` of `data` refused naming `@session.alice`; with only the system principal's templates, accepted; in a release manifest, refused; `grant @session.system rw` of `data` accepted in a development manifest and refused `untrusted` in a release manifest, as the code refuses it today, while that template's home stays held in both | `untrusted` judged on the written class; `trusted` ignoring the principal; `development` dropped from `trusted` |
-| `manifest_domains_test`: roles | a manifest whose `home` has no line gives every person's template its own home `rw`; `grant @session.alice rwx` of `home` accepted and rooted at alice's home; `grant system rw`, `grant @domain.wifi rw` and `offer apps` of `home`, `offer @app.ntpd rx` and `grant @session.system ro` of `system`, and a second service with `homes`, each refused by the reader naming the role | the role's line check removed: the `offer @app.ntpd rx` sample packs a second, whole-tree grant of `system` beside the package rule's; the implied `users` line dropped: the first sample leaves every person without a home |
+| `manifest_domains_test`: roles | a manifest whose `home` has no line gives every person's template its own home `rw`; `grant @session.alice rwx` of `home` accepted and rooted at alice's home; `grant system rw`, `grant @domain.wifi rw` and `offer apps` of `home`, `offer @app.ntpd rx` and `grant @session.system ro` of `system`, and a second service with `homes`, each refused (`role_line`, or `two_homes` for the last) naming the line | `role_line` deleted from the program: the `offer @app.ntpd rx` sample packs a second, whole-tree grant of `system` beside the package rule's; the implied `users` line dropped: the first sample leaves every person without a home |
 | `manifest_domains_test`: defaults | `grant system` of `login_keys` (`rights ro`) holds `ro`; `grant system rw` of it refused `above_ceiling`; on a `media` service whose ceiling is `rw`, `grant @session.system` holds `rw` | an omitted right taking the interface default without the ceiling: the first sample is refused |
 | `manifest_domains_test`: write and exec | `grant @session.system rwx` of `home` accepted; a service `scratch` with role `parts`, or with no role, granting `@session.system rwx` refused `write_and_exec`, and so is `grant system rwx` of `packages` | the exception keyed to the grantee being a person's template instead of to the `homes` role: the `scratch` sample passes |
 | AM2 and AM3's tests, kept | a file a person wrote runs from a home marked `rwx`, not from `/tmp` or a `noexec` bind of it; a native app's program cannot start or map a file it wrote to `/data` (QEMU) | AM2's seeds: a check that ignores the entry, one that ignores the mode, a lowering that takes either side's bit |
@@ -1005,7 +1215,10 @@ boxes for what it builds and the owning documents wherever their text
 still names a facet row, a derived row or a name constant it removes.
 Each branch passes `make check`, the QEMU suites it touches, and, where
 it changes the packed manifest, the fuzz target of the system
-manifest's reader with its seeds regenerated.
+manifest's reader with its seeds regenerated. From step 3 on, every
+grant rule a step adds is a rule or constraint of the grant program,
+landing with its sample in `manifest_grants_test`; no step adds a grant
+rule in Ruby.
 
 1. **Limits, on `files-p3`.** Once the file-request admission lands with
    its frame, record, open and lock bounds, tree interfaces take no
@@ -1020,31 +1233,42 @@ manifest's reader with its seeds regenerated.
    ceiling; aliases; omitted rights resolved to the default within the
    ceiling before any row's explicit rights are dropped; the files
    entry's two bits, the `homes` role and the write-and-exec rule, so executable homes
-   are kept; `SourceGrants.read_only` goes. Tests: defaults, write and
-   exec, AM2 and AM3's, `abi_schema_test`.
+   are kept; `SourceGrants.read_only` goes. Strata enters the tree at
+   `tools/strata/` with its `ORIGIN.md`, and the grant program and
+   module start with the rights rules and `above_ceiling`,
+   `ceiling_outside`, `write_and_exec` and `home_rights`; until step 4
+   writes lines, the module states each facet row as the line step 4
+   writes for it, and until step 5 a derived row at its service row's
+   line. Tests: defaults, write and exec, AM2 and AM3's,
+   `abi_schema_test`, the samples so far, lines.
 4. **Lines in the service row, parties only.** The `facet` record and
    its `name` label go; `manifest_edit.rb` and the suites' manifest
-   generators write lines; the reader ties verbs to grantee kinds and
-   refuses a grantee named twice. Each board's expanded relation is
-   compared, normalized, with the parent commit's. Tests: the
-   comparison, verbs, twice.
+   generators write lines, and the module states its facts from them;
+   `wrong_verb` and `written`'s two declarations tie verbs to grantee
+   kinds and refuse a grantee named twice or unknown. Each board's
+   `holds` and `offered` rows, normalized, are compared with the parent
+   commit's expanded relation. Tests: the comparison, verbs, twice.
 5. **`users`, precedence, `mount`, named holders.** `HolderDomain`,
    `ServerOf`, `GranteesOf`, `store` and their `WELL_KNOWN` entries go
    (D5), `wifi_etc`'s administrators included; `erx_mf_service` gains
    the mount string in its reserved field; `erx_ns:place/1` and
-   `packages_place/0` go. Tests: roles, untrusted, mounts.
+   `packages_place/0` go. The program gains the `users` class, the
+   precedence rule, `role_line`, `two_homes` and `mount_clash`. Tests:
+   roles, untrusted, mounts.
 6. **Apps**, in three branches:
    * **a. Offers and admission.** `offer`, the `apps` class and the
      image packages' lines; the apps row's `services` and `gatt` and
-     the packed `app_services` go; the session's plan applies request,
-     deny and GATT to offers as it does today. Tests: request and deny,
+     the packed `app_services` go; the program gains `offered` and
+     `unscoped`; the session's plan applies request, deny and GATT to
+     offers as it does today. Tests: request and deny,
      GATT, empty rights, image packages, login holders.
-   * **b. The own package (D3).** The `packages` role; file roots in `erx_f2fs`'s rules and
+   * **b. The own package (D3).** The `packages` role, in the
+     program's `role_takes`; file roots in `erx_f2fs`'s rules and
      `erx_storage_system`; the package rule from admission's place;
      `packages_facet`, `system_facet` and the boot view's check go.
      Tests: a file root, package bytes, package source, the count.
    * **c. Confinement (D6).** `parts`, `confined`, `trusted` per build
-     kind; `files_tree`, the data exception and the hex constants go.
+     kind, and `untrusted`, in the program; `files_tree`, the data exception and the hex constants go.
      Tests: untrusted, own.
 7. **Derived connections.** A limits record's `connections` becomes
    optional, the count its floor and default; the count runs over every
@@ -1100,11 +1324,14 @@ undeclared facet of `tools/lib/erx/facet_names.rb:83-90`.
   build would keep proving that `bt_state`'s holder is the Bluetooth
   domain whatever its name, at the cost of two grantee kinds for four
   development stores, three of which the vault's state slots replace.
-* **Datalog evaluated**, in the build or in the system domain. It makes
-  the policy a checked specification, at the cost of an engine none of
-  the tree has adopted, a boundary with the Ruby check, which keeps its
-  sums and budgets, and a second language; in the system domain, an
-  engine in the trusted base for one intersection and one subtraction.
+* **The rules as notation, implemented by a Ruby grant module.** One
+  language in the manifest check, but the rules are then stated twice,
+  as the design's notation and as Ruby methods, and each refusal is a
+  method with no engine to say it is the only route to its finding.
+* **Datalog in the system domain**, for the start's narrowing too. An
+  engine in the trusted base, and Ruby or a second engine on the
+  target, for one intersection and one subtraction the session's plan
+  already makes.
 
 ## What the code changes
 
@@ -1133,7 +1360,7 @@ parameter check.
 
 ## Decisions
 
-Each was taken as recommended.
+Each is taken.
 
 * **D1. The model and the manifest format: taken.** Grant and offer
   lines in the service row, the verb tied to the grantee's kind, two
@@ -1143,13 +1370,31 @@ Each was taken as recommended.
   service is then stated once, at the service, in place of six forms
   kept in step, and every step of [Order of work](#order-of-work)
   depends on it.
-* **D2. No Datalog now.** The rules above are notation; the Ruby grant
-  module is their one implementation. Reason: an engine would be new to
-  the tree, a second language beside the Ruby check, which keeps its
-  sums and budgets, and in the system domain an engine in the trusted
-  base for one intersection and one subtraction. The question returns
-  with [plan.md](plan.md#beyond-the-plan)'s evaluation of the manifest
-  check, and an engine that evaluation adopts needs approval then.
+* **D2. The rules are a Strata program.** The build evaluates the grant
+  rules with Strata (strata-datalog, MIT), a stratified Datalog engine
+  in Ruby that the tree carries at `tools/strata/` and the manifest
+  check loads with `require`; the program `tools/lib/erx/grants.dl` is
+  the rules' one implementation, and no Ruby method restates a rule.
+  The start's narrowing of an app's offers stays the plan
+  `erx_domain_core` makes in the system domain, where no Ruby runs.
+  Reason: the rules are relations over lines, classes and roles, which
+  Datalog states as they are meant; every refusal becomes a labelled
+  constraint or declaration with one sample that breaks only it, as
+  the spec discipline of CLAUDE.md asks; and the evaluation
+  (`~/erxos-scratch/strata-eval/`: `grants.dl`, `adapter.rb`,
+  `compare.log`) derived both boards' grants, compared as grantee,
+  service, root and rights, as today's check does, apart from D3's
+  intended change, in 6.6 to 7.8 ms a board; it compared no parameters,
+  which stay outside the program. What it
+  costs: a second language in the manifest check, beside the Ruby that
+  keeps the sums, budgets and parameter checkers; and a module that
+  states the facts in the engine's terms. Strata has no compound value,
+  so a line's rights are rows; a column holds one base type, so
+  parameters stay outside the program; a rule cannot call Ruby, so a
+  checker's logic beyond its declared bounds stays in Ruby; a finding
+  is located in the program, so every fact carries its manifest line;
+  and Strata takes only UTF-8 strings, so each name the reader returns
+  is re-tagged.
 * **D3. An app's package grant is rooted at its own package file.** An
   app reads no other app's package and nothing else of the system
   partition. Reason: it narrows authority; it costs a file root in two

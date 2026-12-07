@@ -1733,7 +1733,8 @@ closed, output in a log and a hard deadline, as
 its independent models, invariant-to-code mapping and host exploration of
 the actual pure cores. `make check-tla` is a separate required gate when
 modeled mechanisms change; release validation runs the whole suite uncached.
-The roadmap schedules the models and the CBMC and awklog evaluations.
+The roadmap schedules the models, the CBMC evaluation and the Strata
+form of the rest of the manifest check.
 
 **The full oracle is stock OTP 29.1.2 in an offline Linux container on the
 development host.** On macOS, a local Docker-compatible provider such as
@@ -2002,7 +2003,8 @@ built out of tree, its own build scripts not run unless the row says so.
 | OpenSSH's `ssh` and `ssh-keygen`, the host's own | the development login key and `tools/erx ssh` ([design-ssh.md](design-ssh.md#login-keys)) | OpenSSH's (unverified) | tools | the host's own, not pinned |
 | TLA+ tools | protocol models ([design-verification.md](design-verification.md#model-suite-and-runner)) | MIT | permanent host tool | `deps.lock` |
 | A Docker-compatible engine and the oracle's toolchain images | isolated stock OTP suites ([design-host-oracle.md](design-host-oracle.md)); the offline builds of L4Re and of stock OTP for Linux in the benchmark comparison, whose Erlang guest carries the image's glibc and the libraries OTP loads, run only in QEMU ([design-bench.md](design-bench.md#linuxs-erlang-guest)) | Apache-2.0; OrbStack's vendor license or colima's MIT | development tools | one image per platform (`linux/arm64`, `linux/amd64`) by digest in `deps.lock` |
-| CBMC; awklog | pilots of bounded checking and relational manifest checks ([plan.md](plan.md#verification-work)) | BSD-4-Clause; BSD-2-Clause | host tools if adopted | Homebrew; `deps.lock` |
+| CBMC | pilot of bounded checking ([plan.md](plan.md#verification-work)) | BSD-4-Clause | host tool if adopted | Homebrew; `deps.lock` |
+| strata-datalog (Strata), its `lib/` with `LICENSE` and `LANGUAGE.md` | the stratified Datalog engine that runs the grant rules, `tools/lib/erx/grants.dl`, in the manifest check ([design-grants.md](design-grants.md#the-rules)) | MIT | permanent; a Ruby library of the host tooling, carried in the tree as erXos's code and loaded into the build's own Ruby process by `require`, so it is not an external tool and the rule that external tools run as subprocesses does not apply to it; nothing of it is shipped | `tools/strata/ORIGIN.md`: the repository, the commit and the SHA-256 of what was imported |
 | libvterm; `vttest` | the terminal emulator's oracle and corpus ([design-display.md](design-display.md#the-oracle)) | MIT; MIT-style | test tools | `deps.lock` |
 | musl's `libc-test` | the C library's oracle | MIT | test tool | `deps.lock` |
 | 9front's `libmemdraw` and `libdraw`, unmodified | the display's pixel oracle ([design-display.md](design-display.md#verification-and-testing)) | MIT | test tool | `deps.lock`; 9front's mkfiles never run |

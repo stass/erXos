@@ -417,7 +417,11 @@ tests come first or with the ladder they test:
 [Grants](design-grants.md) owns who may reach which service: one
 relation, written as `grant` and `offer` lines of each service's row,
 one record and one lifecycle per grant, and the namespace, `/svc`
-visibility and connection quotas read from it. Its eight steps follow
+visibility and connection quotas read from it. Its rules are one
+Datalog program, `tools/lib/erx/grants.dl`, which the manifest check
+runs with Strata, carried in the tree at `tools/strata/`; each refusal
+is a constraint of it with one sample that breaks only it, and no step
+adds a grant rule in Ruby. Its eight steps follow
 package 3 of
 [design-file-requests.md](design-file-requests.md#order-of-work), one
 owner for each tree, which removes the per-grant file process, and run
@@ -429,10 +433,10 @@ branch with its tests and seeded faults.
 | --- | --- |
 | 1. Limits | tree interfaces take no quantities; `reductions` and `period_ns` leave the interfaces, the rows and the packed facet record; the `files` exemption from the restatement refusal goes |
 | 2. One lifecycle | a grant record names its server's owner; local mints carry tags; a system-domain tree service's grants return to `idle` when its supervisor ends and are minted again |
-| 3. Rights | interfaces declare rights and their default; the service ceiling and the aliases; the write-and-exec rule that keeps executable homes |
-| 4. Lines in the service row | the `facet` record and its `name` label go; the reader ties each verb to its grantee kind and refuses a grantee named twice; each board's expanded relation equals its parent commit's |
-| 5. Classes and named holders | `users`, precedence and `mount`; `WELL_KNOWN` and the derived grantee kinds go, `wifi_etc`'s administrators named in lines; `erx_ns:place/1` goes |
-| 6. Apps | `offer` and the `apps` class, the apps row's `services` and `gatt` gone; each app's grant rooted at its own package file; `parts`, `confined` and `trusted` per build kind |
+| 3. Rights | Strata imported at `tools/strata/` with its `ORIGIN.md`, and the grant program and module started; interfaces declare rights and their default; the service ceiling and the aliases; `above_ceiling`, `ceiling_outside`, `home_rights` and `write_and_exec`, the last keeping executable homes |
+| 4. Lines in the service row | the `facet` record and its `name` label go; the program's facts come from lines; `wrong_verb` and `written`'s declarations tie each verb to its grantee kind and refuse a grantee named twice or unknown; each board's `holds` and `offered` rows equal its parent commit's expanded relation |
+| 5. Classes and named holders | `users`, precedence and `mount` in the program, with `role_line`, `two_homes` and `mount_clash`; `WELL_KNOWN` and the derived grantee kinds go, `wifi_etc`'s administrators named in lines; `erx_ns:place/1` goes |
+| 6. Apps | `offer`, the `apps` class and `unscoped`, the apps row's `services` and `gatt` gone; each app's grant rooted at its own package file; `parts`, `confined`, `trusted` per build kind and `untrusted` |
 | 7. Derived connections | the connection count over every line is each limits record's floor and default; a stated quota above it stays |
 | 8. Operations are rights | a configured server's facet filters operations as the system domain's does |
 
@@ -4354,7 +4358,7 @@ Phase 2:   (if GF chooses erXos's kernel) M7 --> M2 --> M5's and M9's kernel par
 
 | Item | Why it waits | Decided |
 | --- | --- | --- |
-| An awklog form of the manifest check | it would express the manifest's relational rules (ownership, facet targets, boot order, rescue closure) as Datalog in place of Ruby, if that is simpler; nothing needs it, and awklog needs approval | after Phase 1, with approval of awklog, once M5 gives the manifest its rules for domains |
+| A Strata form of the rest of the manifest check | it would express the manifest's other relational rules (ownership, facet targets, boot order, rescue closure) in the Strata program form the grant rules use ([design-grants.md](design-grants.md#the-rules)), in place of Ruby, if that is simpler; nothing needs it | after Phase 1, once M5 gives the manifest its rules for domains |
 | Ahead-of-time translation of Erlang code | the JIT in each ordinary domain is the design; the roster keeps the triggers | on a trigger of [the options](design-runtime.md#running-erlang-code-the-options) |
 | Landing pads in BeamAsm's generated code | hardening for generated code in ordinary domains | with M11's review, or on a board with branch-target protection |
 | Direct dispatch of lightweight processes across domains, in the style of L4Re's vCPUs | an optimisation the proposal makes optional | only if E-D1 and E-S2 show the funnel's copy and the doorbell dominate |

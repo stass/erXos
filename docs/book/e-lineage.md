@@ -99,7 +99,7 @@ look is erXos's own.
 | Singularity (Hunt and Larus 2007; Aiken and others 2006) | Evidence that protection crossings, not safety checks, dominate the cost of isolation; hence many processes per address space | [Chapter 4](04-history.md#43-the-lineage), [chapter 8](08-kernel-interface.md#81-what-the-kernel-knows-and-what-it-does-not) |
 | Midori (Duffy, blog) | Erlang's supervisors as a whole system's failure model, found outside Erlang | [Chapter 4](04-history.md#43-the-lineage) |
 | Barrelfish (Baumann and others 2009) | Hardware facts as data, and a plan kept apart from the register writes: the checked system manifest and the one ABI file | [Chapter 6](06-construction.md), [chapter 7](07-one-source.md#710-where-logic-languages-fit-and-where-they-do-not) |
-| BOOM (Berkeley) | Systems as rules over state and events; why a logic language is allowed where it simplifies, though erXos uses no Datalog | [Chapter 7](07-one-source.md#710-where-logic-languages-fit-and-where-they-do-not) |
+| BOOM (Berkeley) | Systems as rules over state and events; why a logic language is allowed where it simplifies, as Datalog states the grant rules | [Chapter 7](07-one-source.md#710-where-logic-languages-fit-and-where-they-do-not) |
 | Minsky; Bernhardt | "Make illegal states unrepresentable"; "functional core, imperative shell" | [Chapter 6](06-construction.md#63-functional-core-effects-at-the-edge) |
 
 *Table E.5. Sources in live and language-based systems

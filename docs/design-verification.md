@@ -171,24 +171,26 @@ verification behind existing interfaces and do not change runtime authority.
   describes: each harness states its input ranges,
   layout and scheduling assumptions and loop bounds. A bounded result is reported as bounded, and unsupported C17
   constructs or target differences are explicit gaps.
-* **awklog on manifest relationships.** Ruby parses and validates the
-  manifest and platform placement records, then emits typed facts with
-  source-record identities. awklog checks device ownership, facet targets,
-  boot-order cycles and rescue closure against an independent Ruby oracle
-  over small configurations. Ruby retains checked exact arithmetic for
-  budget and grant sums: awklog has no arithmetic and its numeric values
-  do not represent every 64-bit integer exactly. Full-width identifiers
-  are strings. No decision treats a pid or a facet edge as universal
+* **Strata on the rest of the manifest's relations.** The grant rules
+  are a Strata program the manifest check runs
+  ([design-grants.md](design-grants.md#the-rules)). This evaluation
+  asks the same of the manifest's other relational properties: Ruby
+  parses and validates the manifest and platform placement records,
+  then states typed facts, each carrying its manifest line, and a
+  Strata program checks device ownership, facet targets, boot-order
+  cycles and rescue closure, compared with the Ruby check over small
+  configurations. Ruby keeps checked exact arithmetic for budget and
+  grant sums. No decision treats a pid or a facet edge as universal
   transitive authority: only the particular operation's declared rights
-  and delegation rules justify a path. Unknown records, malformed output
-  or tool failures refuse the build. Runtime capability lookup and service
-  admission remain authoritative for dynamic operations.
+  and delegation rules justify a path. Unknown records and findings the
+  module cannot place refuse the build. Runtime capability lookup and
+  service admission remain authoritative for dynamic operations.
 
-The awklog experiment uses the existing manifest check's inputs and
+The Strata evaluation uses the existing manifest check's inputs and
 diagnostics. It must preserve seeded rejection tests for every manifest
-property. It is adopted only if the relational rules make those checks
-clearer without a second source of policy. Unmodified tools stay outside
-the source tree at pinned versions and hashes and run only as subprocesses.
+property. A property moves into a program only if its rule there is
+clearer than the Ruby, and its Ruby check is deleted when it moves, so
+there is no second source of policy.
 
 ## CBMC harnesses and runner
 
@@ -253,5 +255,6 @@ research record cites the reports it was written from.
 * [CBMC](https://www.cprover.org/cbmc/) and its
   [tutorial](https://diffblue.github.io/cbmc/cprover-manual/md_cbmc-tutorial.html):
   C checks, nondeterministic harnesses and unwinding assertions.
-* [awklog](https://github.com/stass/awklog): finite relations, stratified
-  negation, constraints and numeric limits.
+* [Strata](https://github.com/stass/ruby-strata) (strata-datalog):
+  typed relations, stratified negation, constraints and structured
+  findings, run in the Ruby process that uses it.

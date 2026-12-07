@@ -839,10 +839,11 @@ expects the build to fail with that property's diagnostic.
 
 The check's one normalized input is the Ruby reader's, with the
 platform placement records; budget and grant arithmetic is exact and in
-Ruby. The awklog evaluation of
-[Protocol verification](design-verification.md#focused-tool-evaluations)
-compares a relational form of these rules with the Ruby check without
-changing them. Facet edges grant particular operations, not transitive
+Ruby. The grant rules are a Strata program the check runs
+([design-grants.md](design-grants.md#the-rules)); the Strata evaluation
+of [Protocol verification](design-verification.md#focused-tool-evaluations)
+compares a relational form of the other rules with the Ruby check
+without changing them. Facet edges grant particular operations, not transitive
 authority; runtime admission and capability checks enforce every dynamic
 use.
 

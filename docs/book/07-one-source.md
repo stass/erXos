@@ -6,7 +6,8 @@
 > its build-time check; the declared services and inspection schema.
 > **Designed**: the ABI file declaring every kernel call (it declares
 > one); budgets that refuse a charge at run time; per-domain CPU
-> limits; the ADMA2 descriptor form for the SD controller.
+> limits; the ADMA2 descriptor form for the SD controller; the grant
+> rules as a Strata program.
 
 **Background needed.** [Chapter 6](06-construction.md) for "by
 construction" and chokepoint checks; [chapter 3](03-erlang.md) for
@@ -640,19 +641,24 @@ section 4.5.4](04-history.md#454-declarative-where-it-simplifies)).
 > program terminates. It suits questions about relations: who reaches
 > whom, what depends on what.
 
-erXos uses no Datalog. One rule decides each case: a declarative form
-is chosen when it turns a property into a checked constraint and is
+One rule decides where erXos uses Datalog: a declarative form is
+chosen when it turns a property into a checked constraint and is
 simpler than code. The specs of this chapter need no rules engine,
 because each fact follows from one line.
 
 The manifest is the one place where relations matter: who holds which
-device, which facet points at which server, whether boot order has a
-cycle. The Ruby check of section 7.7 decides them all.
+service, who holds which device, which facet points at which server,
+whether boot order has a cycle. Who holds which service is a Datalog
+program, run in the build by Strata, a Datalog engine written in Ruby:
+the manifest check states each grant line as facts, the program
+derives who holds what, and each way a line can be wrong is a
+constraint, tested with a sample manifest that breaks only it
+([design-grants.md, The rules](../design-grants.md#the-rules)). The
+Ruby check of section 7.7 decides the rest.
 [design-verification.md, Focused tool
 evaluations](../design-verification.md#focused-tool-evaluations)
-records an evaluation of those relations in awklog, a Datalog engine
-written in AWK, with the Ruby check as the answer to compare against.
-It is an evaluation, not part of the system's design.
+records an evaluation of those relations in Strata too, with the Ruby
+check as the answer to compare against.
 
 ## 7.11 Design choices
 
@@ -693,7 +699,7 @@ declarations. The theme holds its colors to contrast rules. The build
 packs only a system manifest that passes every property, each with a
 seeded test; at run time no budget or CPU limit is enforced. Services
 and inspection paths are declared in tables the build holds code to.
-erXos uses no Datalog.
+Datalog states one thing, the rules of who may hold which service.
 
 ## Where to read next
 
@@ -709,7 +715,7 @@ erXos uses no Datalog.
 * [design-device-dma.md](../design-device-dma.md): the DMA check and
   the descriptor forms.
 * [design-verification.md, Focused tool evaluations](../design-verification.md#focused-tool-evaluations):
-  the awklog evaluation.
+  the Strata evaluation.
 * FreeBSD, `sys/kern/syscalls.master`
   (<https://github.com/freebsd/freebsd-src/blob/releng/14.3/sys/kern/syscalls.master>):
   the UNIX precedent for generating system-call tables.
