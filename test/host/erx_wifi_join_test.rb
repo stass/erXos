@@ -67,6 +67,9 @@ class ErxWifiJoinTest < Minitest::Test
              edits: { 'sent := #{rsn := Rsn, rsnxe := Rsnxe}, proof := Proof} = Join,' =>
                         'own := #{rsn := Rsn, rsnxe := Rsnxe}, proof := Proof} = Join,' },
              failure: EXPLORATION),
+    Seed.new(fault: "an association request that drops the station's PMF taken",
+             edits: { '[akms, pairwise, group, mfpc, mfpr]' => '[akms, pairwise, group]' },
+             failure: failed('sent_rsn_names_the_field')),
     Seed.new(fault: 'a handler that opens the port at message 3',
              edits: { 'Installed#{watermark := Counter, ptk := Ptk,' => 'Installed#{state := open, watermark := Counter, ptk := Ptk,' },
              failure: EXPLORATION),

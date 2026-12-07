@@ -79,12 +79,13 @@ joined(Name) ->
     #{akm := Akm, pmf := Pmf} = config(Name),
     Ref = make_ref(),
     Bss = #{bssid => ?AA, ssid => ?SSID, signal => -40, security => open, h2e => true},
-    %% The firmware's association request leaves out the RSNXE the station asked for,
-    %% so message 2 must repeat what was sent, not what was asked.
+    %% The firmware's association request leaves out the RSNXE the station asked for
+    %% and sets the RSN capabilities' PTKSA replay counter, as the Pi 4's does, so
+    %% message 2 must repeat what was sent, not what was asked.
     Own = #{rsn => own_rsn(Akm), rsnxe => case Akm of sae -> <<244, 1, 16#20>>; _ -> none end},
     World = #{akm => Akm, pmf => Pmf, ref => Ref, old => make_ref(), now => 0, join => erx_wifi_join:new(),
               ap => ap_new(Akm, Pmf), up => [], recorded => [], chip => chip_new(), trace => trace_new(),
-              sent => #{rsn => own_rsn(Akm), rsnxe => none}},
+              sent => #{rsn => sent_rsn(Akm), rsnxe => none}},
     Request = #{candidate => #{bss => Bss, akm => Akm, pmf => Pmf}, address => ?SPA, own => Own,
                 scan => #{rsn => ap_rsn(Akm), rsnxe => none}},
     [Joined | _] = step(World, {join, Ref, Request}, genuine),
@@ -516,11 +517,14 @@ suite(Akm) ->
     Suite.
 
 %% The access point's RSN element as its beacon and message 3 carry it, the station's
-%% own, and a weaker one a forged beacon could have shown.
+%% own, the one the firmware's association request carries, with the PTKSA replay
+%% counter's bits 2-3 set, and a weaker one a forged beacon could have shown.
 ap_rsn(none) -> none;
 ap_rsn(Akm) -> rsn(Akm, 16#c0).
 own_rsn(none) -> none;
 own_rsn(Akm) -> rsn(Akm, 16#80).
+sent_rsn(none) -> none;
+sent_rsn(Akm) -> rsn(Akm, 16#8c).
 other_rsn(Akm) -> rsn(Akm, 16#00).
 
 rsn(Akm, Caps) ->
@@ -649,10 +653,33 @@ leave_names_its_802_11_reason_test() ->
     {Keys, []} = erx_wifi_join:step(Psk, {connect_confirm, Ref, {ok, #{rsn => Rsn, rsnxe => none}}}, Ctx),
     ?assertEqual(handshake_timeout, Reason(Keys, {deadline, Ref}, 10_000)).
 
-%% An association request whose RSN element is not the station's ends the join with the
-%% element's first field that differs, in last_end, and a log action carrying both
-%% elements: the RSN element's values in order, `absent` when the request carried none,
-%% `undecodable` when it does not parse, `other` when only bytes nothing reads differ.
+%% The Pi 4's first protected join (~/erxos-history/board/2026-12-07-wifi-field): the
+%% station asked for capabilities 0x0080, MFPC, and the firmware's association request
+%% carried 0x008c, MFPC and a PTKSA replay counter of 3. The security is the station's,
+%% so the join goes on to the 4-way handshake, and message 2 repeats the element the
+%% request carried, which the access point compares with it.
+firmware_replay_counter_bits_join_test() ->
+    Ref = make_ref(),
+    Ctx = #{now => 0, random => crypto:hash(sha256, <<"snonce">>)},
+    Own = binary:decode_hex(<<"30140100000fac040100000fac040100000fac028000">>),
+    Sent = binary:decode_hex(<<"30140100000fac040100000fac040100000fac028c00">>),
+    Request = #{candidate => #{bss => #{bssid => ?AA, ssid => ?SSID}, akm => psk, pmf => capable},
+                address => ?SPA, own => #{rsn => Own, rsnxe => none}, scan => #{rsn => ap_rsn(psk), rsnxe => none}},
+    {Joining, _} = erx_wifi_join:step(erx_wifi_join:new(), {join, Ref, Request}, Ctx),
+    {Keys, Confirmed} = erx_wifi_join:step(Joining, {connect_confirm, Ref, {ok, #{rsn => Sent, rsnxe => none}}}, Ctx),
+    ?assertEqual({keys, []}, {erx_wifi_join:state(Keys), Confirmed}),
+    Ap = ap_new(psk, capable),
+    {Asked, [{keys, Ref, {ptk, Ptk}}]} = erx_wifi_join:step(Keys, {eapol, Ref, message_1(Ap, 1)}, Ctx),
+    #{anonce := ANonce, snonce := SNonce} = Ptk,
+    Answer = {ok, erx_wpa_kdf:ptk(suite(psk), pmk(), ?AA, ?SPA, ANonce, SNonce)},
+    {_, [{chip, {eapol, Ref, Message2}}]} = erx_wifi_join:step(Asked, {key, Ref, Answer}, Ctx),
+    ?assertMatch({ok, #{data := Sent}}, erx_wpa_key:decode(Message2)).
+
+%% An association request whose RSN element asks for other security than the station's
+%% ends the join with the first security field that differs, in last_end, and a log
+%% action carrying both elements: the RSN element's values in order, `absent` when the
+%% request carried none, `undecodable` when it does not parse. Bytes no security field
+%% reads, such as an empty PMKID list, are the firmware's to choose.
 sent_rsn_names_the_field_test() ->
     Ref = make_ref(),
     Ctx = #{now => 0, random => <<0:256>>},
@@ -675,5 +702,11 @@ sent_rsn_names_the_field_test() ->
     {_, NotRequested} = erx_wifi_join:step(Joining, {connect_confirm, Ref, {ok, not_requested}}, Ctx),
     ?assertEqual([{ended, bss, {sent_rsn_differs, absent}}], [E || {ended, _, _} = E <- NotRequested]),
     ?assertEqual(undecodable, Field(<<48, 2, 9, 0>>)),
+    <<Head:7/binary, _GroupType, Middle:5/binary, _PairwiseType, Tail/binary>> = Own,
+    Tkip = erx_abi_enums:value(ieee80211_cipher, tkip),
+    ?assertEqual(group, Field(<<Head/binary, Tkip, Middle/binary, 4, Tail/binary>>)),
+    ?assertEqual(pairwise, Field(<<Head/binary, 4, Middle/binary, Tkip, Tail/binary>>)),
     <<48, Length, Body/binary>> = Own,
-    ?assertEqual(other, Field(<<48, (Length + 2), Body/binary, 0, 0>>)).
+    NoPmkids = <<48, (Length + 2), Body/binary, 0, 0>>,
+    {Keys, []} = erx_wifi_join:step(Joining, {connect_confirm, Ref, {ok, #{rsn => NoPmkids, rsnxe => none}}}, Ctx),
+    ?assertEqual(keys, erx_wifi_join:state(Keys)).

@@ -189,7 +189,7 @@ act({log, {conf_refused, Refusal}}, Station) ->
 %% Both elements in hex, so no byte the firmware answered reaches the log as text. An
 %% RSN element holds no key: at most PMKIDs, which the association request sends in clear.
 act({log, {sent_rsn_differs, Field, Own, Sent}}, Station) ->
-    logger:notice("wifi: the association request's RSN element is not the station's (~s): station ~s, sent ~s",
+    logger:notice("wifi: the association request's RSN element asks for other security than the station's (~s): station ~s, sent ~s",
                   [Field, binary:encode_hex(Own, lowercase), sent_hex(Sent)]),
     Station.
 

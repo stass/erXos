@@ -1788,10 +1788,16 @@ What the cells do:
   the 4-way handshake.
 * **`connect_confirm`** that succeeds opens the port at once for an
   open network and otherwise moves to `keys`, keeping `Sent`, the
-  elements the association request carried; one whose `Sent` holds an
-  RSN element other than the station's own ends the join, since the
-  access point would compare message 2 with it. For an SAE join it is
-  taken only from `sae` with the exchange accepted, and one that
+  elements the association request carried, the one source of the
+  elements message 2 repeats. The firmware builds that request and may
+  change the element it was given (the Pi 4's sets the PTKSA replay
+  counter, bits 2-3 of the RSN capabilities), so the bytes are not
+  compared: one whose RSN element asks for other security than the
+  station's ends the join, that is other AKMs, pairwise, group or
+  group management ciphers, MFPC or MFPR, no element, or one that does
+  not parse. The replay counter bits, which size counters the firmware
+  keeps, are the firmware's. For
+  an SAE join it is taken only from `sae` with the exchange accepted, and one that
   arrives in `joining` ends the join, since no key exists. One that
   fails ends the join.
 * **`auth_request`** starts SAE for an SAE join and ends any other.
@@ -3855,7 +3861,10 @@ code under test ran.
   ends returns to `open` with the keys unchanged; the port open only with every key
   confirmed (WF4); no scan and a pending deadline wherever a handshake
   waits; no PTK or PMK derived by the machine (WF5); message 2's RSN
-  element and RSNXE equal `Sent`'s; genuine messages complete a handshake
+  element and RSNXE equal `Sent`'s, whose capabilities set bits the
+  station's do not; an association request asking for other security
+  than the station's ending the join with the field that differs;
+  genuine messages complete a handshake
   whatever forged message 1s came first, once the access point
   retransmits its message 1; `{transition_disable, SSID}`
   exactly for an accepted message 3 of an SAE join with bit 0 set; every
@@ -3867,7 +3876,8 @@ code under test ran.
   1; group messages taken without the watermark; GTK key id 0 indexed as
   the pairwise slot; group message 1 checked by message 3's rule;
   `eapol` in `open` removed from the table; `rekey`'s `deadline` cell
-  removed; message 2 built from the elements asked for, not `Sent`; the
+  removed; message 2 built from the elements asked for, not `Sent`; an
+  association request without the station's PMF taken; the
   port opened at message 3; the indication reported on a PSK join; SAE
   silence classed `bss`.
 * **The choice**, a property test over generated views (every block's

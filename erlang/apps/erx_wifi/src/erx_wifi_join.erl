@@ -59,10 +59,11 @@ group key handshake", in their order.
 -type install() :: erx_wifi_mlme:install().
 -type action() :: {chip, erx_wifi_mlme:request()} | {keys, reference(), erx_wpa_holder:key_operation()}
                 | {ended, erx_wifi_memory:class(), term()} | {log, sent_rsn()}.
-%% An association request whose RSN element is not the station's: the first field that
-%% differs, the station's element and the request's, for the station's log.
+%% An association request whose RSN element asks for other security than the station's:
+%% the first security field that differs, the station's element and the request's, for
+%% the station's log.
 -type sent_rsn() :: {sent_rsn_differs, sent_field(), binary(), binary() | none}.
--type sent_field() :: akms | pairwise | group | mfpc | mfpr | absent | undecodable | other.
+-type sent_field() :: akms | pairwise | group | mfpc | mfpr | absent | undecodable.
 %% `idle` carries only its counts. A join adds the association's fields: the BSS and
 %% the join's AKM and PMF, the station's elements (`own`), the scan's for the BSS
 %% (`scan`) and the association request's (`sent`); the supplicant's watermark,
@@ -177,30 +178,38 @@ connect_confirm(joining, {connect_confirm, _, {ok, _}}, #{akm := sae} = Join, Ct
     finish(Join, no_exchange, Ctx);
 connect_confirm(sae, {connect_confirm, _, {ok, _}}, #{sae := Sae} = Join, Ctx) when Sae =/= accepted ->
     finish(Join, no_exchange, Ctx);
-connect_confirm(_State, {connect_confirm, _, {ok, #{rsn := Rsn, rsnxe := Rsnxe} = Sent}}, #{own := #{rsn := Rsn}} = Join,
-                #{now := Now}) when Rsnxe =:= none; is_binary(Rsnxe) ->
-    {[], Join#{state := keys, sent := Sent, deadline := Now + ?FIRST_MESSAGE_MS}};
-connect_confirm(_State, {connect_confirm, _, {ok, Sent}}, #{own := #{rsn := Own}} = Join, Ctx) ->
+connect_confirm(_State, {connect_confirm, _, {ok, Sent}}, #{own := #{rsn := Own}} = Join, #{now := Now} = Ctx) ->
     SentRsn = case Sent of #{rsn := Rsn} -> Rsn; not_requested -> none end,
-    Field = differing_field(Own, SentRsn),
-    {Actions, Idle} = finish(Join, {sent_rsn_differs, Field}, Ctx),
-    {[{log, {sent_rsn_differs, Field, Own, SentRsn}} | Actions], Idle}.
+    case security_field(Own, SentRsn) of
+        same ->
+            {[], Join#{state := keys, sent := Sent, deadline := Now + ?FIRST_MESSAGE_MS}};
+        Field ->
+            {Actions, Idle} = finish(Join, {sent_rsn_differs, Field}, Ctx),
+            {[{log, {sent_rsn_differs, Field, Own, SentRsn}} | Actions], Idle}
+    end.
 
-%% The first of the RSN element's values that differs between the station's element and
-%% the one the association request carried: `absent` when it carried none,
-%% `undecodable` when it does not parse, and `other` when only bytes read/1 does not
-%% read differ (the capabilities' other bits, PMKIDs, the group management cipher).
-differing_field(_Own, none) ->
+%% The firmware builds the association request and may change the RSN element it was
+%% given: the Pi 4's sets the capabilities' PTKSA replay counter (bits 2-3, FreeBSD's
+%% RSN_CAP_PTKSA_REPLAY_COUNTER, net80211/ieee80211.h:1897). Message 2 repeats the
+%% request's element whatever its bytes, so the access point's comparison holds by
+%% construction; what is checked here is that the request asks for the security the
+%% station chose: the first of the values that set it, the AKMs, the pairwise and group
+%% ciphers, MFPC and MFPR, that differs from the station's element, `absent` when the
+%% request carried none, `undecodable` when it does not parse, else `same`. The replay
+%% counter bits size counters the firmware keeps. The other capability bits, PMKIDs
+%% and the group management cipher, which read/1 does not read, are not compared
+%% (docs/todo-drivers.md).
+security_field(_Own, none) ->
     absent;
-differing_field(Own, Sent) ->
+security_field(Own, SentRsn) ->
     {ok, #{rsn := Ours}} = erx_wifi_elements:read(Own),
-    case erx_wifi_elements:read(Sent) of
+    case erx_wifi_elements:read(SentRsn) of
         {ok, #{rsn := none}} ->
             absent;
         {ok, #{rsn := Theirs}} ->
             case [Key || Key <- [akms, pairwise, group, mfpc, mfpr], maps:get(Key, Ours) =/= maps:get(Key, Theirs)] of
                 [First | _] -> First;
-                [] -> other
+                [] -> same
             end;
         {error, _} ->
             undecodable
