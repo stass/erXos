@@ -636,6 +636,66 @@ the facet with the web's network front end.
   rule nobody needs. A display login that needs the local class adds it
   with its design.
 
+## Proposal: who comes in remotely
+
+This section is a proposal awaiting a decision. Nothing else in this
+document depends on it, and `root_line` stays as decision 5 below
+records it until the proposal is taken.
+
+A login over the network or a radio starts a session of the principal
+it proves, from that principal's template
+([Operations](#operations)), so what a remote login holds is its
+principal's template, and `id` and `ns` in a remote shell describe that
+session ([design-authority-ux.md](design-authority-ux.md#identity)).
+The proposal adds three rules and one principal.
+
+1. **One login, one session.** No operation hands a front end a line
+   of a session another login started, so ending a login ends
+   everything it held. `root_line`, which lends the console's root
+   session's line to `bleuart`, gives way to `open_login`, which starts
+   a session of the one principal `bleuart`'s row names with no
+   credential. Only a development manifest may grant it: the manifest
+   check refuses it in a release manifest, as it refuses `root_line`
+   now.
+2. **A front end admits named principals.** A `login` row carries
+   `admits`, the principals its front end may log in. The service checks
+   the name against it before it looks at a credential, and answers a
+   name outside it exactly as it answers a name it does not know. Its
+   one consumer is keeping `root` out of front ends; L7 and the
+   `secure` attribute of a console line
+   ([design-live.md](design-live.md#the-console)) already keep the
+   system shell out of them, so the question is whether a root
+   session's other holdings need the same bound at a front end.
+3. **The system principal comes in at a secure line.** The manifest
+   check refuses a release manifest in which a front end admits the
+   system principal; a development manifest may admit it.
+
+The board manifests erXos ships would give remote work a principal of
+its own, `remote`, whose template holds a shell, its home, `/tmp`,
+`inspect` of its own principal, `net`, and the services the board's
+author wants reachable from afar, and not `machine`, `install`, `code`,
+the clock, root's login keys, the raw drives, or the display's,
+Bluetooth's and WiFi's root services
+([design-root-session.md](design-root-session.md#what-roots-session-holds)).
+A principal, not a second template for `root` chosen by route, because
+one name with two meanings would share root's home, which is writable
+and may run files, so the smaller session could leave a file for the
+larger one to run; a principal has a home of its own and needs no new
+concept. Whether `remote` also holds `start`, which installs and runs
+apps ([design-app-model.md](design-app-model.md#who-may-install)), is
+part of the decision: it is administrative authority over apps.
+
+What the proposal would change: this document's holder table and
+operations, [design-ssh.md](design-ssh.md#stages), whose stage 1 gives
+`ssh root@HOST` root's shell,
+[design-bluetooth.md](design-bluetooth.md#the-console), whose console
+reaches root's shell over `root_line`, and
+[design-root-session.md](design-root-session.md). Its tests would be a
+login of a principal outside a row's `admits`, which answers as an
+unknown name and starts nothing, and two sample release manifests the
+check refuses, one admitting the system principal at a front end and
+one granting `open_login`.
+
 ## Risks and open decisions
 
 1. **Decided: no passphrase checker before the vault.** The web login

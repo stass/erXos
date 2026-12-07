@@ -18,7 +18,7 @@
 > stopping a native program with `Ctrl-Z`, the `Ctrl-T` status line,
 > `within` before an Erlang command and its `-f` rights, the surfaces
 > of section 20.2.8 (the long listing's rights, `ns`, `id` and `whoami`,
-> and the note at a refusal), `rc` as a program for `system` and `popen`, toybox, the
+> and the hint at a refusal), `rc` as a program for `system` and `popen`, toybox, the
 > `secure` attribute and password logins at the console, the SSH domain
 > itself with its host key in the vault, the system domain's login
 > facet, evi, the screen editor run as `vi`, and the input-loss event
@@ -333,14 +333,19 @@ right that does not hold.
   command that was handed it read-only, shows no `w`. The built `ls -l`
   prints three triplets and two owner numbers, as FreeBSD's does.
 * `ns` is designed to print what a session or a program holds, one row
-  a line, each with the act that made it: the board's template, an
-  app's request, `mount`, or the command line that started a program.
-  For a program it also prints the `within` line that would start it
-  again with the same holdings.
-* A refusal is designed to name its cause to the person who can act on
-  it. When a command fails because something it was not handed refused
-  it, the shell adds a line that names the holding, for the person who
-  started the command; the command itself sees only its error.
+  a line: each path with the rights a lookup through it would have now
+  and the tree behind it, each service, and for a program the files it
+  was passed open, such as the one a redirection gave it. An entry the
+  person made with `mount` is marked so; everything else came with the
+  session or with the command line that started the program. Another
+  domain's grants are not `ns`'s: they are files under `/proc`, for
+  whoever may inspect that domain.
+* A refusal is designed to tell its kind by its error: a missing name,
+  a holding that does not allow the use, the file's own mode, or a
+  volume nobody can write. When a command started with `within` fails
+  after something it was not handed refused it, the shell adds one line
+  that points the person at `ns`; the command itself sees only its
+  error.
 * `id` and `whoami` are designed to print the session's principal and
   the session. There is no `su`: acting as someone else is logging in
   as them, which starts a second session beside the first.

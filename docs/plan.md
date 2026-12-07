@@ -889,44 +889,46 @@ The design is [design-authority-ux.md](design-authority-ux.md); its work lands i
 
 Each step is one change with its tests. Nothing here blocks release
 0.2, which ships SSH's stage 1 and `bleuart` over `root_line` as its
-scope states. Steps 2 to 4 change only commands of the shell and one
-field of the namespace table; whether 0.2 takes them is
-[open decision 4](design-authority-ux.md#open-decisions) of the design.
+scope states. Steps 2 to 4 change only commands of the shell, the
+image check's execute bit and one mark on a namespace entry; whether
+0.2 takes them is
+[open decision 3](design-authority-ux.md#open-decisions) of the design.
 The rest follows 0.2. A step that waits on an open decision says so.
+Who may log in remotely is a proposal of
+[design-login.md](design-login.md#proposal-who-comes-in-remotely) and
+no step here.
 
 1. **The designs.** The rows of
    [Sections of other designs that change](design-authority-ux.md#sections-of-other-designs-that-change)
    that are not made with the design, each with the step below that
    builds it, and those that wait on an open decision once it is taken,
    with the book's chapters that describe them.
-2. **`id` and `whoami`**, from the session's start record, with the
-   catalog test.
-3. **The long listing.** The rights function, `#file_info.access`
-   through the entry, `ls -l`'s first field and its owner and group
-   fields, AU1's property test on each kind of tree and the listing's
-   counting test. The file's read and write bits wait on open
-   decision 1.
-4. **`ns` of the caller's own session and programs.** An entry's
-   source, stamped by each constructor; `ns`; a facet's entry written
-   by the facet's name, in `mount` too; AU4's and AU5's tests.
+2. **`id` and `whoami`**, from the session's start record, `id -g` as
+   `getgid` answers, with the catalog test.
+3. **The long listing.** The rights function, with `exec` needing the
+   owner's `r` and `x`; the image check reading the owner's `x`;
+   `#file_info.access` through the entry, `ls -l`'s first field and its
+   owner and group fields, AU1's property test on each kind of tree and
+   the listing's counting test. The file's read and write bits wait on
+   open decision 1.
+4. **`ns` of the caller's own session and programs.** The `mount` mark
+   on an entry, set by the `mount` command; the facet's name kept on a
+   resolved entry; `ns` over the resolved tables and a program's open
+   table; a facet's entry written by the facet's name, in `mount` too;
+   AU3's test and the mark's.
 5. **Refusal causes.** The cause table in the ABI's source, generated
    for C and Erlang; `ENOTCAPABLE` at the entry and in the handler;
-   musl's and rc's searches of the path; AU2's tests. Waits on open
-   decision 2.
-6. **Notes.** The handler's refusal record in a program's end, the
-   shell's note at a failed job's end, the funnel's note for an Erlang
-   command, the log record, and AU3's test.
+   musl's and rc's searches of the path; AU2's tests and the test of
+   links crossing entries. Waits on open decision 2.
+6. **The hint.** The refusal count in the file core's caller entry and
+   the handler, carried in a program's end; the shell's hint line at a
+   failed `within` job's end, and its test.
 7. **`within -w`**, with step 11 of the
    [app model's order](#order-of-work-app-model).
-8. **Grant records and `ns -d`.** A grant record's source, the `grants`
-   path in `abi/inspection.txt`, and the program record's namespace
-   that [design-live.md](design-live.md#paths) names, with the scope
-   test and the test that nothing is fabricated.
-9. **Remote logins.** `admits` on the `login` facet's rows,
-   `open_login` in `root_line`'s place, the manifest check's two rules,
-   and the principal for remote work in the shipped manifests, with
-   stage 2 of [design-ssh.md](design-ssh.md#stages). Waits on open
-   decision 3.
+8. **The grants path.** `[domains, Id, grants]` in
+   `abi/inspection.txt`, from the domain service's grant records, and
+   the program record's namespace that
+   [design-live.md](design-live.md#paths) names, with the scope test.
 
 ## Track P: The POSIX-lite personality
 

@@ -2,9 +2,8 @@
 
 This document owns how erXos's authority appears to a person at a
 shell: what the long listing shows, what `chmod` changes, how a program
-is handed access, how to see what a session, a program or an app holds
-and where each holding came from, what a refusal says, who `id` says
-you are, and what a remote login holds. It adds no rule that admits or
+is handed access, how to see what a session or a program holds, what a
+refusal says, and who `id` says you are. It adds no rule that admits or
 refuses anything. Those stay where they are enforced:
 [design-files.md](design-files.md) for namespaces and grants over
 files, [design-app-model.md](design-app-model.md) for the chain from
@@ -15,14 +14,15 @@ logins.
 
 The design is one construction. What a session holds is one table, the
 checks read it, and every surface a person meets is a rendering of the
-same rows, by one function each. A surface therefore cannot disagree
-with what is enforced, and a UNIX surface with no row behind it (a
-file's owner and group, a superuser, a question that asks for
-permission) is absent.
+same rows the checks read, through the same functions. A surface
+therefore cannot disagree with what is enforced, and a UNIX surface
+with no row behind it (a file's owner and group, a superuser, a
+question that asks for permission) is absent.
 
-It covers the shell, files, programs, `/proc`, `/svc`, errors, the
-identity commands and remote logins. The desktop is outside it but for
-[one paragraph](#the-desktops-panel).
+It covers the shell, files, programs, `/proc`, `/svc`, errors and the
+identity commands. The desktop is outside it but for
+[one paragraph](#the-desktops-panel), and who may log in by which route
+is [design-login.md](design-login.md#proposal-who-comes-in-remotely)'s.
 
 ## Context
 
@@ -34,8 +34,9 @@ grant ([design-files.md](design-files.md#resolving-a-path)). It reaches
 a service only through a facet it holds
 ([design-domains.md](design-domains.md#facets)). A program holds the
 part of its session's table that its start names
-([design-files.md](design-files.md#narrowing-for-a-program)). No owner,
-group or superuser takes part in any of these decisions.
+([design-files.md](design-files.md#narrowing-for-a-program)), and the
+files someone passed it open. No owner, group or superuser takes part in
+any of these decisions.
 
 UNIX's surfaces describe another model: three classes of user for each
 file, a superuser, and one mount table for the whole machine. Carried
@@ -46,10 +47,8 @@ over unchanged they fail a person in the places this table lists.
 | the long listing | three triplets, an owner and a group | the caller's entry and the file's one enforced triplet |
 | `chmod`, `chown` | who may do what to the file | a mode cannot tell one holder from another, and no file has an owner |
 | a refused write or start | "Read-only file system" or "Permission denied" | whether the name, the caller's holding, the file or the volume refused, each with a different remedy |
-| "what can this program reach?" | nothing; on UNIX it is whatever its user can | the program's table, fixed at its start |
-| "where did this access come from, and how is it taken away?" | nothing | the act that made the holding |
+| "what can this program reach?" | nothing; on UNIX it is whatever its user can | the program's table, fixed at its start, and the files it was passed |
 | `id`, `su` | a user, its groups, and a way to become root | a principal and a session; a session never gains |
-| a remote login | the same user with the same rights | the template of the principal the front end logs in |
 
 Each row is a failure the survey below names: a control that promises
 what it does not do, a familiar error with an unfamiliar cause, or
@@ -92,6 +91,11 @@ this document and are cited by file and line.
   rights [9][10]. They are frank about the cost: "the single largest
   problem ... is programmability", and `gzip` took 409 lines to
   sandbox, because it reaches for things nobody named [9].
+* **FreeBSD's read-only layers.** A `nullfs` layer mounted read-only
+  answers `EROFS` to a write, a create, a removal or a rename through
+  it, whatever the file system beneath it allows, so "Read-only file
+  system" is already said there of a tree that another path writes
+  (`sys/fs/nullfs/null_vnops.c:421-423`, `541-542`, `606-616`) [16].
 * **Fuchsia** (public documentation only). A capability that cannot be
   routed closes the client's channel, and the log names the capability
   and the component that lacked it [11].
@@ -107,52 +111,61 @@ this document and are cited by file and line.
   everything: two views of authority that disagree [14].
 
 Taken from these: naming a thing is the grant; one command prints what
-is held in the words that built it; a refusal by a capability has its
-own error and names the missing thing; every holding shows how it came
-about and ends the same way. Not taken: prompts of any kind, and a
-second authority system beside the first.
+is held; a refusal by a capability has its own error. Not taken:
+prompts of any kind, a second authority system beside the first, and a
+label on every holding: a person acts on one distinction only, whether
+they made the holding with `mount` or it came with the session or the
+command line.
 
 ### Requirements
 
 Each names who needs it.
 
 * **AUR1.** A surface that shows a right shows the caller's own, and
-  shows it exactly when the use it predicts is admitted. For a person
-  deciding what to try, and for a script's `test -w`.
+  shows it exactly when the permission checks of the use it predicts
+  pass. For a person deciding what to try, and for a script's
+  `test -w`.
 * **AUR2.** A UNIX surface with nothing true to show is absent, or
   prints `-` in a column that stays for the scripts that count columns.
   For a UNIX user, who otherwise acts on a fact that decides nothing.
 * **AUR3.** Handing a program access is naming it on the command line,
   and nothing asks a question. For a person who runs a program with
   less than they hold.
-* **AUR4.** One command prints what a session, a program or an app's
-  session holds, each holding with the act that made it. For a person
-  asking why something is or is not reachable, and for a review of an
-  app.
-* **AUR5.** A refusal's error tells the kind of cause, and whoever can
-  act on it is told which holding refused. For a person who needs the
-  next step, and for a script that reacts to the error.
+* **AUR4.** One command prints what the session it runs in, or a
+  program of that session, holds, as the checks read it: the namespace
+  as a resolution walks it, the services and rights, and a program's
+  open files; an entry a person made with `mount` is marked so. For a
+  person asking why something is or is not reachable.
+* **AUR5.** A refusal's error tells the kind of cause, and a person
+  whose narrowed command was refused for want of a holding is pointed
+  to that command. For a person who needs the next step, and for a
+  script that reacts to the error.
 * **AUR6.** A refusal tells its reader nothing that reader does not
   hold. For every other domain.
-* **AUR7.** Every holding ends by the inverse of the act that made it.
-  For a person taking access away.
+* **AUR7.** A holding a person made at the shell ends by the inverse
+  command, and every other ends with its holder. For a person taking
+  access away.
 * **AUR8.** `id` and `whoami` answer with the principal and the
-  session, and nothing run in a session changes either. For a person,
-  and for a script's `id -u`.
-* **AUR9.** What a remote login holds is stated in one place, and is
-  the system principal's template only where the board says so. For the
-  board's author and for the review of a release manifest.
-* **AUR10.** No surface adds a round trip to the operation it
+  session the shell runs in, whatever line reached it, and nothing run
+  in a session changes either. For a person, and for a script's
+  `id -u`.
+* **AUR9.** No surface adds a round trip to the operation it
   describes. For `ls -l` of a large directory.
 
 Not required, each with what stands in its place:
 
-* a question that asks a person to approve a grant; a refusal and its
-  note stand in its place ([design-app-model.md](design-app-model.md)
+* a question that asks a person to approve a grant; a refusal and `ns`
+  stand in its place ([design-app-model.md](design-app-model.md)
   leaves prompts out of scope);
 * modes that tell users apart; grants do that;
+* a record of which holding refused; the error names the path and its
+  kind of cause, and `ns` lists what was held;
+* listing another domain's holdings from the shell; its grant records
+  are at `/proc/domains/ID/grants` for whoever may inspect it
+  ([Another domain's grants](#another-domains-grants));
 * taking one service from a living session; the session's end takes all
   of them ([design-service-namespace.md](design-service-namespace.md#who-reads-it));
+* taking away an open file; a file already open stays open, as on UNIX;
 * narrowing a command to its arguments without being asked; `within`
   does it when asked;
 * a mark on the screen that a program cannot forge; it belongs to the
@@ -167,51 +180,78 @@ thing its check reads.
 
 | Row | What it is | Where it is kept | What it carries |
 | --- | --- | --- | --- |
-| an **entry** | a path of the session's namespace and the tree behind it | the domain's namespace table ([design-files.md](design-files.md#building-binding-and-mounting)) | the mount point, the provider and its root, two rights (`write` and `exec`; every entry reads), and its source |
-| a **service** | a facet the session holds | the session's facet registry, and the domain service's grant record ([design-domains.md](design-domains.md), "Grant records") | the service's name, the scope or operations the grant allows, and its source |
+| an **entry** | a path of the session's namespace and the tree behind it | the domain's namespace table ([design-files.md](design-files.md#building-binding-and-mounting)) | the mount point, the provider and its root, two rights (`write` and `exec`; every entry reads), and whether `mount` made it |
+| a **service** | a facet the session holds | the session's facet registry, and the domain service's grant record ([design-domains.md](design-domains.md), "Grant records") | the service's name, and the scope or operations the grant allows |
 
-A program's holdings are a table of the same type in its handler,
-built from its session's when it starts, and the rights beyond files
-its record holds: `inspect`, `signal` and `net`
+The table a check reads is not the stored one but its **resolved**
+form, which every path operation computes as it starts: each entry on a
+facet placed on the grant the registry holds for that facet now, with
+the lesser of the rights its mount asked and the facet's, or `ended`
+when the registry holds none; the `/svc` entry expanded into one entry
+for each `svc` facet; and every entry on a facet whose interface follows
+no links marked so (`erx_facets:table/1`,
+`otp/erts/preloaded/src/erx_facets.erl:259-307`). A session's resolved
+table is `prim_file:erx_table/0`'s, which `mount` already prints
+([design-files.md](design-files.md#building-binding-and-mounting),
+"Showing the table").
+
+A program's holdings are three. Its table is a value in its handler,
+built from its starter's when it starts; its resolved form is the
+handler's `walked/1` (`erlang/apps/erx/src/erx_prog_handler.erl:585-590`):
+`erx_facets:program_table/1`, which also leaves out every facet of the
+`windows` interface, joined with the session's export, which places
+the export's `/dev`, `/bin` and `/etc` names in the program's table
+([design-files.md](design-files.md#narrowing-for-a-program), "Where the
+export and a grant meet"). Its rights beyond files, `inspect`, `signal`,
+`net` and the right to start commands, are in its record
 ([design-programs.md](design-programs.md#facets),
-[design-app-model.md](design-app-model.md#narrowing)).
+[design-app-model.md](design-app-model.md#narrowing)). Its **opens**
+are the rows of its handler's open table, each naming an open-file
+description in the session's file core, with the access mode and the
+authority fixed when it was opened
+([design-file-requests.md](design-file-requests.md#descriptions)). A
+file passed to a program reaches it through an open, whatever its table
+holds ([design-files.md](design-files.md#narrowing-for-a-program)), so
+the opens are part of what it holds.
 
-The **source** of a row is the act that made it. The set is closed: a
-row is made only by one of these acts, and ends only by that act's
-inverse.
+**How a row came to be.** A session's rows were made before it ran, by
+its principal's template in the board's manifest or, for an app, by its
+declaration within the board's offer and the machine's settings
+([design-app-model.md](design-app-model.md#what-an-app-holds)), except
+the entries `mount` made in it since. Those carry one mark, which the
+shell's `mount` command (`erx_cmd_mount`) sets through the option list
+of `erx_ns:mount/3` and `erx_ns:bind/3`; a session's start, an app's
+and a service's own mounts, and a program's narrowing leave it unset. A
+program's rows were all made by its start: what follows `within` on its
+command line, or with no `within` its starter's whole table, which is
+the session's or, under a narrowed starter, that starter's narrowed
+one. The mark decides nothing: no check reads it, and nothing selects
+or revokes by it, so a wrong mark changes one word of `ns`'s output and
+nothing held.
 
-| Source | The act | Who acts, and when | The row ends |
-| --- | --- | --- | --- |
-| `template` | a line of the board's manifest for the principal's session template | the board's author, before the session exists | when the session ends |
-| `offer` | an app's request for a service the board offers it and the machine's settings do not deny ([design-app-model.md](design-app-model.md#what-an-app-holds)) | the app's author and the board's, at the app's start | when the app's session ends; a `deny` setting or the app's removal keeps it from the next start |
-| `rule` | a fixed rule of a design: an app's own package, a session's code objects, the export every program of a session holds | the design | with its holder |
-| `mount` | `mount` in the session | a person at the shell | `umount` |
-| `start` | the command line that started a program: what follows `within`, or all that its session holds when the line has no `within` | a person at the shell, or a program that starts another | when the program ends |
-| `granted` | a grant to a running domain ([design-system.md](design-system.md#granting-a-running-domain)) | a service, acting on a person's choice | the facet's exit |
+**How a row ends.** An entry `mount` made ends by `umount`; every other
+row ends with its holder, a session's at the session's end, when each
+facet exits with it ([design-domains.md](design-domains.md),
+"Revocation"), and a program's at the program's end, with its handler.
+Neither reaches an open already made: a file opened before an `umount`
+or before its mode changed stays open with the access it was opened
+with, as on UNIX ([design-tmp.md](design-tmp.md), "Permissions").
 
-The first three exist before their holder runs. The last three are made
-while it runs, each by an act that names what it hands over. No row is
-made by answering a question, and nothing a holder does while it runs
-gives it a row it could not already reach: `mount` only rearranges what
-the session holds (F3 of [design-files.md](design-files.md)).
-
-A row's source is never an argument. Each constructor stamps its own:
-the session plan stamps `template`, `offer` and `rule`; `erx_ns:bind/2,3`
-and `erx_ns:mount/3` stamp `mount`; the handler's narrowing stamps
-`start` on what the command line named and `rule` on the export;
-`erx_domain:grant/4` stamps `granted`. A caller therefore cannot label
-a holding as something it is not.
+No row is made by answering a question, and nothing a holder does while
+it runs gives it a row it could not already reach: `mount` only
+rearranges what the session holds (F3 of
+[design-files.md](design-files.md)).
 
 ### One function for each surface
 
 | Surface | What it renders | Read from |
 | --- | --- | --- |
 | `ls -l`, `access`, `test -r`, `-w` and `-x`, `#file_info.access` | one entry's rights met with one file's mode | [the rights function](#the-rights-function) |
-| `mount` with no argument | the caller's entries | the namespace table |
-| `ns` | every row, with its source | the table, the registry, the handlers, the grant records |
-| a refusal's error and its note | the row that refused, or that no row covers the name | the resolution that refused |
+| `mount` with no argument | the caller's resolved entries | `prim_file:erx_table/0` |
+| `ns` | every row, an entry made by `mount` marked | `prim_file:erx_table/0` and the registry; for a program, the handler's `walked/1`, its record and its open table |
+| a refusal's error | the kind of cause | the resolution that refused |
+| the shell's hint | that a narrowed command was refused for want of a holding | the program's refusal count, with its end |
 | `id`, `whoami` | whose table it is | the session's start record |
-| `umount`, a program's end, a session's end | the inverse of a row's source | the same constructors |
 
 Nothing in the right-hand column is a copy kept for showing. That is
 the whole argument that a surface tells the truth: it has nothing else
@@ -232,7 +272,7 @@ boolean()}` ([design-app-model.md](design-app-model.md#where-execution-is-allowe
 | --- | --- | --- |
 | `read` | the owner's `r` bit | the owner's `r` bit: listing it |
 | `write` | the entry's `write` and the owner's `w` bit | the entry's `write` and the owner's `w` bit: adding and removing names, which also needs `exec` |
-| `exec` | the entry's `exec` and the owner's `x` bit: starting it or mapping it as code | the owner's `x` bit: looking a name up in it |
+| `exec` | the entry's `exec`, the owner's `x` bit and the owner's `r` bit: starting it or mapping it as code | the owner's `x` bit: looking a name up in it |
 
 Each right has the same shape: what the holder's entry allows, met with
 what the file allows. Read is the right every entry carries, so only
@@ -241,8 +281,8 @@ entry, so again only the bit remains.
 
 The function has no rule of its own. It is composed of the checks' own
 predicates, not written beside them: the entry's two bits are the path
-resolver's, by which it refuses, and the mode's three are the one
-permission rule every tree shares (`erx_fs:open_permitted/3` and
+resolver's, by which it refuses, and the mode's are the one permission
+rule every tree shares (`erx_fs:open_permitted/3` and
 `erx_fs:search_permitted/1`; [design-tmp.md](design-tmp.md),
 "Permissions"). Where a predicate has an implementation in each
 language, as the trees' rule has for a tree served by the C file core
@@ -251,17 +291,31 @@ and one served in Erlang
 test runs against each kind of tree, and that test is what holds the
 view to the checks.
 
+**A file's `exec` is what a start's checks require.** A start or a code
+mapping passes the handler's image check, the entry's `rx` and the
+file's `x` bit, and then the filler opens the file with `lopen` for
+reading, on every request
+([design-programs.md](design-programs.md#starting-a-program), the
+filler's step 1), which the tree refuses without the `r` bit. So
+`exec` needs all three, and a file of mode `0100` shows no `x`. The
+bit that counts is the owner's: the image check reads the owner's `x`,
+where it accepts any of the three today, because the listing shows the
+owner's triplet and a file of mode `0011` would otherwise start while
+its listing shows no `x`. `exec` says that the permission checks pass,
+not that the file loads: a file that is neither an executable nor a
+script is still refused with `ENOEXEC`
+([design-app-model.md](design-app-model.md#refusals)). If [open
+decision 1](#open-decisions) goes the other way, no open checks `r`
+and the `r` term leaves `exec` with it.
+
 ## Invariants
 
 | Invariant | Why it holds | What would break it | How it is checked |
 | --- | --- | --- | --- |
-| **AU1.** A surface shows a right exactly when the use it predicts is admitted, at the instant it reads | every such surface calls `allows/3` and nothing else, and `allows/3` is the checks' own predicates; a tree's server reports the mode it enforces | a surface that reads the mode or the entry by itself; a server that refuses what its reported mode allows | a property test of `allows/3` against the operations, over generated rights, modes and types, on each kind of tree; the seeded faults of [Verification and testing](#verification-and-testing) |
+| **AU1.** A surface shows a right exactly when the permission checks of the use it predicts pass, at the instant it reads | every such surface calls `allows/3` and nothing else, and `allows/3` is the checks' own predicates; a tree's server reports the mode it enforces | a surface that reads the mode or the entry by itself; a server that refuses what its reported mode allows; a start check that reads another bit than `allows/3` does | a property test of `allows/3` against the operations, over generated rights, modes and types, on each kind of tree; the seeded faults of [Verification and testing](#verification-and-testing) |
 | **AU2.** A refusal's `errno` names its cause, and each cause has one `errno` | every refusal is first one of a closed set of causes, and one table maps cause to `errno` ([Refusals](#refusals)) | a check that returns an `errno` directly | the cause table's test; a build check that the file core and the handler return a refusal's `errno` only through the table |
-| **AU3.** A refusal's note names only what its reader holds | the note is computed in the namespace of whoever started the refused program, from that table alone; a path that table does not cover is not named | a note computed in the session's whole table for a starter that is itself narrowed | a test with a narrowed starter and a narrower program |
-| **AU4.** Every row has one source, from the closed set, and ends by that source's inverse | each constructor stamps its own source and no interface takes one | a constructor that copies a source from its caller | a test of each constructor; the type has no setter |
-| **AU5.** `ns` prints what is held, not what was asked for | its lines are read from the tables, and a program's `within` line is derived from its table | printing a remembered command line | a round trip: the printed line, run, gives a program whose `ns` prints the same rows |
-| **AU6.** Nothing a session runs changes its principal or widens its own table | a session's principal is set when the domain service starts it, and no call changes it ([design-domains.md](design-domains.md#principals-sessions-and-quotas)); rearranging and narrowing never add authority (F3 of [design-files.md](design-files.md)); configuration only narrows (AM1 of [design-app-model.md](design-app-model.md)); a `granted` row is made by a service, never by its holder | a command that starts a session of another principal from inside one and hands its lines to the caller | the catalog test: no command of UNIX's user switching exists |
-| **AU7.** A login starts a session of its own, of a principal its front end's row admits | the login service checks the name against the row's `admits` before any credential, and no operation hands out a line of another login's session | an operation that lends a line; a check after the credential | the login service's tests; the manifest check's sample for a release manifest |
+| **AU3.** `ns` shows what a resolution walks | it renders the resolved table through the functions path operations call, `prim_file:erx_table/0` and the handler's `walked/1`, and the handler's own open table | rendering the stored table, in which an entry on a lost facet looks reachable and a facet's entry shows the rights its mount asked | a test with a facet granted read-only under an entry that asked `rw`, a facet the registry lost, and a program's `/dev` |
+| **AU4.** Nothing a session runs changes its principal or widens its own table | a session's principal is set when the domain service starts it, and no call changes it ([design-domains.md](design-domains.md#principals-sessions-and-quotas)); rearranging and narrowing never add authority (F3 of [design-files.md](design-files.md)); configuration only narrows (AM1 of [design-app-model.md](design-app-model.md)) | a command that starts a session of another principal from inside one and hands its lines to the caller | the catalog test: no command of UNIX's user switching exists |
 
 ## A file's mode
 
@@ -269,19 +323,25 @@ A file's mode says what the file allows whoever reaches it. It does not
 say who. The server of the file's tree enforces the owner's triplet for
 every holder alike, by the one rule every tree shares: `r` to open a
 file for reading or to list a directory, `w` to open for writing or to
-truncate, `w` and `x` on a directory to add or remove a name in it, `x`
-to look a name up in a directory; a refused check is `EACCES`
-([design-tmp.md](design-tmp.md), "Permissions"). The `x` bit of a file
-is met with the entry's `exec` when the file is started or mapped as
-code (AM2 of [design-app-model.md](design-app-model.md)).
+truncate by path, `w` and `x` on a directory to add or remove a name in
+it, `x` to look a name up in a directory; a refused check is `EACCES`
+([design-tmp.md](design-tmp.md), "Permissions"). The owner's `x` bit
+of a file is met with the entry's `exec` when the file is started or
+mapped as code (AM2 of [design-app-model.md](design-app-model.md)),
+and the start then opens it for reading
+([The rights function](#the-rights-function)).
 
 A mode is not an authority. It cannot tell one holder from another, and
 whoever holds a writable entry over the file may change it, since
 changing a mode needs the entry's `write` and nothing of the mode. It
-is a catch, like the write-protect tab of a card: `chmod a-w notes.txt`
-stops everyone's writes, the writer's own included, until someone who
-may write the tree sets the bit again. What keeps one party out of
-another's files is that it holds no entry over them.
+is a catch, like the write-protect tab of a card: after
+`chmod a-w notes.txt` no holder opens the file for writing or truncates
+it by path, the writer's own shell included, until someone who may
+write the tree sets the bit again. An open made for writing before the
+change keeps writing, as on UNIX: the tree checks the mode at the open
+and not at each write ([design-tmp.md](design-tmp.md), "Permissions").
+What keeps one party out of another's files is that it holds no entry
+over them.
 
 The trees know one user, who is no superuser. A session of `root` is
 refused by a mode as any other session is.
@@ -328,7 +388,8 @@ drwx  2 -  -   512 Nov 26 09:15 src
   through. FreeBSD writes three triplets for three classes of user
   (`bin/ls/print.c:201-240`); erXos has one class, whoever holds the
   entry, so it writes one. A symbolic link shows `l` and the rights of
-  what it reaches.
+  what it reaches, which `read_link_info` already reports
+  ([design-files.md](design-files.md), "File information").
 * **The owner and group fields** print `-`, the mark every command
   prints for a value it does not have (SH3 of
   [design-shell.md](design-shell.md)). No file has an owner or a group
@@ -347,6 +408,10 @@ dr-x  2 -  -   512 Nov 26 09:15 src
 -r-x  1 -  -  9120 Nov 26 09:20 hello
 ```
 
+`hello` keeps its `x`, because an entry `within` makes keeps the
+execute fact of the entry it narrows
+([design-app-model.md](design-app-model.md#narrowing)).
+
 A name that is itself a mount point takes the rights of its own entry,
 not of the entry its directory resolves through
 ([design-files.md](design-files.md), "Listings across mounts").
@@ -357,10 +422,10 @@ both predict `open`. Stock OTP fills `#file_info.access` by calling
 `access(2)` (`otp/erts/emulator/nifs/unix/unix_prim_file.c:755-763`),
 so the field means on erXos what it means on the host.
 
-The listing costs what it cost without the rights: one listing of the
-directory and one `getattr` for each name. The rights come from that
-`getattr`'s mode and from the caller's own table, which is read in the
-caller's domain ([What each operation costs](#what-each-operation-costs)).
+The listing costs what it cost without the rights
+([What each operation costs](#what-each-operation-costs)): the rights
+come from each name's `getattr` and from the caller's own table, which
+is read in the caller's domain.
 
 ## Naming is granting
 
@@ -383,23 +448,24 @@ and each names what it hands over.
   holdings and passes as a descriptor
   ([design-shell.md](design-shell.md#starting-programs)). `within
   /data/in -- sort /data/in/a >/data/out/b` writes `b` through a
-  program that holds nothing under `/data/out`.
+  program that holds nothing under `/data/out` but that one open.
 * **`mount [-r] SOURCE DIR`** places a tree the session holds at
   another point, with the same rights or fewer
   ([design-shell.md](design-shell.md#interfaces)).
 
 Nothing asks. No shell, service or start of a program waits on a
 person's yes or no. A program that lacks a holding gets a refusal, the
-person who started it gets a note that names what was missing
+shell points the person who narrowed it to `ns`
 ([Refusals](#refusals)), and the remedy is to name the thing and run
 the command again.
 
 A program's table is fixed when it starts. It is built once, in the
 program's handler ([design-files.md](design-files.md#narrowing-for-a-program)),
 and nothing adds to it; a `mount` or `umount` in the session changes
-what later starts are given. What reaches a running program afterwards
-reaches it as an open descriptor that someone holding the file passed
-to it, which is again an act that names the thing.
+what later starts are given, and takes nothing from programs already
+running. What reaches a running program afterwards reaches it as an
+open descriptor that someone holding the file passed to it, which is
+again an act that names the thing.
 
 ### The desktop's panel
 
@@ -408,13 +474,12 @@ an app's files are those its declaration asked for within the board's
 offer. The desktop's open and save panel is where that act belongs. It
 runs with the session's holdings, the file a person picks in it is the
 grant, and the mechanism under it is the grant to a running domain
-([design-system.md](design-system.md#granting-a-running-domain)), whose
-source reads `granted` and which ends by its facet's exit. It is not
-designed here.
+([design-system.md](design-system.md#granting-a-running-domain)). It is
+not designed here.
 
 ## Seeing what is held
 
-**`ns [-d DOMAIN] [PID]`** prints what a subject holds, one row a line.
+**`ns [PID]`** prints what a subject holds, one row a line.
 
 * `ns` prints the rows of the session it runs in, or of the command
   domain it runs in when it was itself started `within` something.
@@ -422,104 +487,117 @@ designed here.
   prints it. Any other process of the session is an Erlang process,
   which holds what its domain holds, and `ns` says so and prints the
   session's rows.
-* `ns -d DOMAIN` prints the rows of another domain, named as `domains`
-  prints it, and `ns -d DOMAIN PID` those of one of its programs. Both
-  need an `inspect` facet whose scope covers the domain.
 
 ```text
 % ns
 # alice_1: a session of alice
-/            r-x        template  release
-/home/alice  rwx        template  data_session:/
-/tmp         rw-        template  tmp:/
-/mnt         r--        mount     data_session:/photos
-inspect      principal  template
-net          -          template
+/            r-x        release
+/data        ---        ended:data
+/home/alice  rwx        home:/
+/mnt         r--        home:/photos  mount
+/svc/clock   r--        clock:/
+/tmp         rw-        tmp:/
+inspect      principal  -
+net          -          -
+% within -f net /bin /home/alice/notes -- fetch https://example.org/ >/tmp/page &
 % ns 4131
 # 4131 fetch: a program of alice_1
-# within -f net -w /tmp /home/alice/notes -- fetch
-/home/alice/notes  r--  start  data_session:/notes
-/tmp               rw-  start  tmp:/
-/bin               r-x  rule   release:/bin
-net                -    start
+/bin               r-x  export:bin
+/dev               rw-  export:dev
+/home/alice/notes  r-x  home:/notes
+net                -    -
+file:1             -w-  tmp:/
 ```
 
 A line that starts with `#` is a comment. Every other line is `NAME
-RIGHTS SOURCE [TREE]`:
+RIGHTS TREE [mount]`:
 
-* `NAME` is a path for an entry and a service's or a right's name for
-  anything else; a path starts with `/` and a name never does. A
-  service whose tree is placed in the namespace appears as its entries,
-  and any other by its name;
-* `RIGHTS` is the entry's triplet, in the letters of the long listing;
-  for a service it is the grant's scope where its interface has one
-  (`all` or `principal` for `inspect`) and `-` otherwise;
-* `SOURCE` is one of the six sources;
-* `TREE` is what stands behind an entry: `release` or `erofs` for a
-  local provider; for an entry of a facet, the facet's name, which the
-  session's registry holds, and the root within its tree; for a bare
-  grant, its server's pid and tree. The facet's name is what lets a
-  person connect a path to the service that provides it, and it is the
-  same from boot to boot, which a pid is not.
+* `NAME` is a path for an entry, a service's or a right's name for a
+  service or a right, and for an open its kind and its number in the
+  handler's open table (`file:1`), which is the open's and not the
+  descriptor's: the descriptor numbers are the program's own, in its
+  `liberx` ([design-programs.md](design-programs.md#descriptors-and-files)).
+  A path starts with `/`, a service's name never does, and an open's
+  name holds a `:`, which no service's does;
+* `RIGHTS` is the entry's triplet, in the letters of the long listing,
+  as the resolution computed it, so an entry whose mount asked `rw` on
+  a facet granted read-only reads `r--`, and an `ended` one `---`; for
+  a service it is the grant's scope where its interface has one (`all`
+  or `principal` for `inspect`) and `-` otherwise; for an open, a
+  file's access mode, or for a directory the authority an `openat`
+  from it walks with;
+* `TREE` is what `mount` writes as the entry's source, by the one
+  function both use, except that an entry on a facet's grant is written
+  by the facet's name and its root, which the resolution keeps on the
+  entry it places, and an entry on a lost facet as `ended:` and the
+  facet's name. The facet's name is what lets a person connect a path
+  to the service that provides it, and it is the same from boot to
+  boot, which a pid is not. A program's entries on the session's export
+  read `export:` and the export's tree. An open's tree is the one its
+  description is on; a description keeps no path, so an open names no
+  file. A service has none and prints `-`;
+* `mount` closes the line of an entry `mount` made.
 
-Every name goes through the field escape. One function writes an
-entry's tree and options for `mount` and for `ns`, so `mount` writes a
-facet's entry by the facet's name too. The trees named in the example
-are illustrations of the form.
+Every name goes through the field escape. The trees named in the
+example are illustrations of the form; they show a program started with
+no `/tmp` that writes `/tmp/page` through the open its redirection
+passed it, and `/data`, whose facet the session no longer holds.
 
-**A program's second line is the command that would start it again**
-with the same holdings: `within`, a `-f` for each right, a `-w` for
-each entry that writes, the remaining paths, and the command's name. It
-is derived from the program's table, not remembered from what was
-typed, so it states what the program holds even where the typed line
-named a path twice or through a link. A program started with no
-`within` has the line `# no within: it holds what alice_1 holds`.
+What `ns` does not list: the session's own Erlang processes' open
+files, which are the session's processes' and were opened through the
+table `ns` prints; a program's pipe ends, which reach nothing but their
+pipe and which `/proc/domains/ID/pipes` lists
+([design-pipes.md](design-pipes.md#failure-handling-diagnostics-and-debuggability)).
 
-**Why a session's rows are not commands.** Plan 9's `ns` can print a
-script because every part of a Plan 9 name space was made by `bind` or
-`mount`. A session's `template`, `offer` and `rule` rows were made
-before it ran, and no command a session runs can make one (AU6).
-Printing them as lines that look runnable would promise what does not
-work, so `ns` prints each row with its source, and the source names
-where the row is changed: the board's manifest, the app's declaration
-or the machine's settings, `umount`, or the program's own command line.
+**What differs from Plan 9's `ns`.** erXos keeps the name, because the
+question is Plan 9's: what is this process's world? Plan 9's prints an
+rc script that could recreate the name space, because every part of a
+Plan 9 name space was made by `bind` or `mount` [6]. erXos's prints
+rows that do not run. A session's rows other than those `mount` made
+were made before it ran, and no command a session runs can make one
+(AU4); a program's were made by its start. It also prints what Plan 9's
+has no place for: each entry's rights, the services and rights beyond
+files, and a program's opens. Printing these as lines that look
+runnable would promise what does not work.
 
 **Where the rows come from.**
 
-| Subject | Entries | Services and rights | Read through |
-| --- | --- | --- | --- |
-| the caller's own session or command domain | its namespace table | its facet registry | nothing: both are the domain's own, as `mount` reads the table |
-| a program of the caller's session | the table in the program's handler | the rights in its record | a message to the handler, inside the domain |
-| another domain | the domain service's grant records, each with the path its tree is placed at when the domain starts | the same records | the inspector, within the caller's `inspect` scope |
-| a program of another session | the program's inspection record, which the session's runtime reports | the same record | the inspector |
+| Subject | Entries | Services and rights | Opens | Read through |
+| --- | --- | --- | --- | --- |
+| the caller's own session or command domain | `prim_file:erx_table/0` | its facet registry | none listed | nothing: both are the domain's own, as `mount` reads the table |
+| a program of the caller's session | the handler's `walked/1` | the rights in its record | its handler's open table, each description read in the session's file core | a message to the handler, inside the domain |
 
-Two inspection paths carry the last two rows. The program's record is
-[design-live.md](design-live.md#paths)'s, which holds the program's
-namespace. The grant records get a path of their own, declared in
-`abi/inspection.txt`:
+### Another domain's grants
+
+What another domain was handed is its grant records, which the domain
+service keeps and already reads to decide which service trees an
+`inspect` facet covers
+([design-service-namespace.md](design-service-namespace.md#who-reads-it)).
+They get an inspection path of their own, declared in
+`abi/inspection.txt`, so the inspector and `/proc` show a person what
+that decision reads:
 
 | Path | Kind and attributes | Reporter |
 | --- | --- | --- |
-| `[domains, Id, grants]`, `[domains, Id, grants, Name]` | the grants the domain holds, `Name` the service's: the service, the rights and scope, the root, the path its tree is placed at (left out for a service with no tree), the source, and the state | service, from the domain service's grant records |
+| `[domains, Id, grants]`, `[domains, Id, grants, Name]` | the grants the domain holds, `Name` the service's: the service, the rights and scope, the root, the path its tree is placed at (left out for a service with no tree), and the state | service, from the domain service's grant records |
 
 Its attributes are visible to the domain's own principal and to scope
 `all`, as the domain's other attributes are, so `/proc/domains/ID/grants`
 shows them as files to whoever may read the rest of `/proc/domains/ID`
-([design-live.md](design-live.md#the-inspect-service)). The domain
-service already reads these records to decide which service trees an
-`inspect` facet covers
-([design-service-namespace.md](design-service-namespace.md#who-reads-it));
-the path shows a person what that decision reads.
-
-For another domain `ns` prints what it was handed, which is its
-authority, and not how it has since arranged its own tree with `mount`,
-which adds none (F3 of [design-files.md](design-files.md)).
+([design-live.md](design-live.md#the-inspect-service)), and a miss
+reads `enoent` there. They are the grants and not the domain's whole
+namespace: the entries on providers its own runtime holds (the release,
+an EROFS image, `/tmp`) and what it has since arranged with `mount`,
+which adds no authority (F3 of [design-files.md](design-files.md)), are
+not grants and are not listed. A program of another session is in that
+session's program record ([design-live.md](design-live.md#paths)),
+which holds the program's namespace and the fids its handler holds.
 
 `mount` with no argument is what a FreeBSD user expects, the list of
 mounted trees in FreeBSD's layout
 ([design-shell.md](design-shell.md#interfaces)), and `ls /svc` is the
 list of the services with trees the session holds. `ns` is the one
-place that lists everything with its source.
+place that lists everything a session or its program holds.
 
 ## Refusals
 
@@ -535,17 +613,25 @@ into an `errno`. The numbers and texts are FreeBSD's
 | `volume` | the tree cannot be written by anyone: an immutable image, a medium its server holds read-only | `EROFS`, "Read-only file system" | nothing at the shell |
 | `nobody` | an operation no holder on erXos has: `chown` to another owner, `nice` | `EPERM`, "Operation not permitted" | nothing |
 
-The checks run in a fixed order. First `absent`: a name outside the
-caller's table is `absent` whatever else is true of it, so a caller
-learns nothing about a tree it does not hold (AUR6). Then the caller's
-own row decides, before any request leaves its domain: `volume` where
-the row's provider is a local immutable image, which no holding could
-write (the kinds of provider are a closed set, and the choice is a
-switch over it), and otherwise `holder` where the row lacks the right.
-Last the tree's server decides: `volume` for a medium it holds
-read-only, then `file`. `ENOTCAPABLE` is returned only for something
-the caller already reaches and may read, so it reveals nothing a
-listing would not.
+The order is the resolver's own
+([design-files.md](design-files.md#resolving-a-path)), and this design
+changes none of it: the resolver places the path on an entry, walks it
+and follows its links, which may lead to another entry, as FreeBSD's
+`namei` crosses mounts. A name that lies on no entry of the caller's
+table is `absent` whatever else is true of it, so a caller learns
+nothing about a tree it does not hold (AUR6). The entry the path
+finally lies on then decides, as a read-only mount decides at the last
+name: a link from a read-only entry into a writable one is written
+through, and a link from a writable entry into a read-only one is
+refused. On that entry, `volume` where its provider is a local
+immutable image, which no holding could write (the kinds of provider
+are a closed set, and the choice is a switch over it), and otherwise
+`holder` where it lacks the right. Last the tree's server decides:
+`volume` for a medium it holds read-only, then `file`. Deciding a
+refusal by an entry asks the tree's server nothing beyond the walks and
+link reads the resolution makes anyway, so `ENOTCAPABLE` is returned
+only for a path that lies on an entry the caller holds and may list
+and read, and reveals nothing a lookup would not.
 
 `ENOTCAPABLE` is FreeBSD's error for exactly this: an operation that
 needs more than the capability allows
@@ -562,60 +648,54 @@ path under `/svc` or `/proc` reads `ENOENT`, and an Erlang command that
 needs the service says that this session does not hold it and exits
 with status 1.
 
-### The note
+### The hint
 
-An error tells the kind of cause. The note tells which holding refused,
-and it goes to whoever can act on that: the person who started the
-program, never the program.
+An error tells the kind of cause and the path. Which holding was
+missing, `ns` shows, and the shell says so once, to the person who
+narrowed the command:
 
 ```text
 % within /home/alice/notes -- cp /home/alice/notes/a /home/alice/notes/b
 cp: /home/alice/notes/b: Capabilities insufficient
-rc: cp: no write through /home/alice/notes, which it was started holding read-only
+rc: cp: refused for something within did not hand it; ns lists holdings
 % within /home/alice/notes -- grep -r TODO /home/alice/notes /home/alice/src
 grep: /home/alice/src: No such file or directory
-rc: grep: /home/alice/src is outside what it was started within
+rc: grep: refused for something within did not hand it; ns lists holdings
 % cp hello /tmp; /tmp/hello
 rc: /tmp/hello: Capabilities insufficient
-rc: /tmp does not allow running files, by this session's template
 ```
 
-* **For a program.** The program's handler, which serves its file
-  calls and holds its table, keeps the four most recent distinct
-  refusals of the causes `holder` and `absent`, the last only where no
-  entry of the program's table covers the name, with a count of the
-  rest. The record travels with the program's end, beside its exit
-  status and fault record
-  ([design-programs.md](design-programs.md), "Diagnostics"). When a job
-  the shell started ends in failure, the shell writes a note for each
-  refusal to its own error stream, through the diagnostic funnel and
-  its escape. A program that ends well gets no notes: programs probe
-  for files they do not need.
-* **Only what the starter holds.** The shell computes a note in its own
-  namespace. A refused name that no entry of the shell's table covers
-  is not named (AU3): to the starter too, it is simply absent.
-* **For an Erlang command**, which runs in the session's own runtime,
-  the diagnostic funnel adds the note to a diagnostic whose reason is
-  `enotcapable`, from the same table lookup
-  ([design-shell.md](design-shell.md#text-commands)). An Erlang command
-  started `within` something runs in a command domain and is told about
-  its own rows only; a name outside them is `absent` there and gets no
-  note.
-* **Without a terminal.** Where the starter is not a shell at a
-  terminal, the starter's session writes the same note as a log record
-  when the program ends in failure, through the log's escape. The
-  count of refusals is in the program's inspection record
+* **The count.** A program's record keeps one number, its refusals by
+  its own table: a file call answered `ENOTCAPABLE`, or `ENOENT` for a
+  name no entry of its table covers, and a start, a code mapping or a
+  `socket` refused for a holding. The session's file core counts the
+  first, in the program's image's caller entry, and the port driver
+  hands the count to the handler when it ends that entry at the image's
+  exit record; the handler counts the rest, which it decides itself.
+  The count reaches the shell with the program's end, beside its exit
+  status, and stays in the program's inspection record
   ([design-programs.md](design-programs.md), "Diagnostics").
+* **The hint.** When a job the shell started with `within` ends in
+  failure and a program of it has a nonzero count, the shell writes the
+  one line above to its own error stream, with the program's name
+  through the diagnostic funnel and its escape. A job that ends well
+  gets none, since programs probe for files they do not need, and
+  neither does a failure with no refusal: a `grep` that finds nothing
+  exits 1 and is told nothing about holdings.
+* The shell's own refused start needs no hint: the error is the shell's
+  and names the path.
+* An Erlang command started `within` something runs in a command domain
+  and reports a refusal as it reports any error, with its reason
+  `enotcapable` or `enoent` and the path; the shell adds no hint for it.
 
-The note is never written into the program's own streams. `write`
-delivers a program's bytes unchanged, a program's error stream may
-carry a protocol, and the note names the starter's paths, which the
-program was not given.
+The hint is never written into the program's own streams. `write`
+delivers a program's bytes unchanged, and a program's error stream may
+carry a protocol. It names nothing but the program, so it tells the
+starter nothing the starter does not hold.
 
-A note is a hint, not a trusted path. A program can write a line that
-looks like one to the terminal, as it can on UNIX; a note grants
-nothing, so a forged one only misleads its reader about why a command
-failed.
+A hint is not a trusted path. A program can write a line that looks
+like one to the terminal, as it can on UNIX; a hint grants nothing, so
+a forged one only misleads its reader about why a command failed.
 
 ## Identity
 
@@ -629,12 +709,17 @@ uid=1001(alice) session=alice_1
 
 `id -u` prints the number and `id -un` the name, as FreeBSD's do, and
 `whoami` is `id -un`, as FreeBSD's is (`usr.bin/id/whoami.1:36-42`).
-FreeBSD's default line goes on with `gid=` and `groups=`
-(`usr.bin/id/id.c:305-332`); erXos has no groups, so `id` prints none.
-Any other option, and an operand naming another user, is refused with a
-usage line that gives the forms `id` has here. Both commands read the
-session's start record, which the domain service wrote, and never the
-environment.
+`id -g` and `id -G` print the principal's number too, and `-gn` and
+`-Gn` its name: that is what `getgid` and `getgroups` return to every
+program of the session, and the one group `/etc/group` holds for it
+([design-programs.md](design-programs.md), "Users and files"), so a
+script and a program agree. FreeBSD's default line goes on with `gid=`
+and `groups=` (`usr.bin/id/id.c:305-332`); erXos's leaves them out,
+since a session's one group is its principal, which `uid=` already
+names, and in their place prints the session. Any other option, and an
+operand naming another user, is refused with a usage line that gives
+the forms `id` has here. Both commands read the session's start record,
+which the domain service wrote, and never the environment.
 
 The number is what `getuid` returns and is never 0
 ([design-programs.md](design-programs.md), "Users and files"). A script
@@ -646,12 +731,20 @@ and a root session is refused by an entry or a mode as any other is.
 
 **Becoming someone else is logging in as them.** A session's principal
 is fixed when the session starts, and nothing run inside it changes the
-principal or widens its table (AU6). To act as another
-principal a person logs in as that principal on a line or a front end
-that admits it: the console's menu
-([design-live.md](design-live.md#the-console)), `ssh NAME@HOST`, the
-web's login. The result is a second session, with its own name in `id`
-and its own rows in `ns`, beside the first.
+principal or widens its table (AU4). To act as another principal a
+person logs in as that principal on a line or a front end that admits
+it: the console's menu ([design-live.md](design-live.md#the-console)),
+`ssh NAME@HOST`, the web's login. The result is a second session, with
+its own name in `id` and its own rows in `ns`, beside the first.
+
+**A remote shell.** `id` and `ns` describe the session the shell runs
+in, whatever line reached it: for a login through a front end, the
+session that login started
+([design-login.md](design-login.md#operations)); for the BLE console
+over `root_line`, the console's root session, whose line it borrows
+([design-login.md](design-login.md#risks-and-open-decisions), decision
+5). Who may come in by which route is
+[design-login.md](design-login.md#proposal-who-comes-in-remotely)'s.
 
 So `su`, `sudo`, `login`, `groups` and `newgrp` are not commands, and
 neither are `chown` and `chgrp`. Their names answer `not found`. The
@@ -660,58 +753,8 @@ modules and the image's program list
 ([design-shell.md](design-shell.md#commands)), and those of toybox's
 applets that report or change UNIX's users, groups and logins are not
 on the list. Which applets those are is read from toybox's source when
-it enters the tree. `id` and `whoami`
-are Erlang commands, so toybox's are never built, as for every name
-both have.
-
-## Remote logins
-
-A login over the network or a radio is a login. The front end proves a
-principal to the login service, which starts a session of that
-principal from its template
-([design-login.md](design-login.md#operations)). What a remote login
-holds is therefore its principal's template, and three rules make that
-the whole statement.
-
-1. **One login, one session.** Every login starts a session of its own.
-   No operation hands a front end a line of a session that another
-   login started. So `id` and `ns` in a remote shell describe that
-   login alone, and ending the login ends everything it held.
-2. **A front end admits named principals.** A `login` row of the
-   manifest carries `admits`, the principals its front end may log in
-   ([design-login.md](design-login.md#who-holds-it)). The login service
-   checks the name against it before it looks at a credential, and
-   answers a name outside it exactly as it answers a name it does not
-   know. Who can come in by a route is one line of the manifest; what
-   they then hold is those principals' templates.
-3. **The system principal comes in at a secure line.** The manifest
-   check refuses a release manifest in which a front end admits the
-   system principal. The console's lines marked `secure` are where
-   `root` logs in ([design-live.md](design-live.md#the-console)). A
-   development manifest may admit `root` at a front end.
-
-The board manifests erXos ships give remote work a principal of its
-own, `remote`. Its template holds a shell, its home, `/tmp`, `inspect`
-of its own principal, `net`, and the services the board's author wants
-reachable from afar, each a line of the template that `ns` prints. A
-remote administrator's tasks are those lines. There is no step from a
-remote session to the system principal's, and `ssh root@HOST` fails as
-a login of an unknown name does.
-
-The BLE console is a front end like the others. `bleuart`'s row admits
-one principal and lists `open_login`, which starts a session of that
-principal with no credential. Only a development manifest can grant
-`open_login`: the manifest check refuses it in a release manifest. No
-operation lends a front end a line of the console's own session, which
-rule 1 excludes.
-
-**Why a principal, and not a second template for `root`.** A template
-chosen by route would give the name `root` two meanings, and the two
-kinds of session would share root's home, which is writable and may run
-files: the smaller session could leave a file for the larger one to
-run. A principal has a home of its own, so its template is a real
-bound, and it needs no new concept: a principal, a template and a login
-are what every person already has.
+it enters the tree. `id` and `whoami` are Erlang commands, so toybox's
+are never built, as for every name both have.
 
 ## Concurrency and failure
 
@@ -719,71 +762,66 @@ are what every person already has.
   holder may change the mode, or the session may unmount the entry. The
   use's own check decides, as on UNIX; AU1 is about the instant the
   surface reads. No lock is taken.
-* **`ns` reads each table once.** The caller's table and its registry
-  are read one after the other, not as one cut, so a `mount` between
-  the two reads may be missing from that run. Each line printed was
-  true when read.
-* **`ns -d` never fabricates.** A domain outside the caller's scope and
-  a domain that does not exist give the same answer, `ns: NAME: no such
-  domain`, as a scope miss reads `enoent` in `/proc`. A domain that
-  ends during the query, or a runtime that does not answer for its
-  programs within the inspector's deadline, yields the inspector's
-  status, and `ns` prints it as a comment naming the reporter, with the
-  rows it has; it prints no row it did not read
-  ([design-live.md](design-live.md#inspection-records)).
-* **The refusal record is bounded.** Four refusals and a count, each
-  path within the namespace's path bound, in the handler's memory,
-  whatever the program does. A handler that crashes loses the record
-  and ends the program, as [design-programs.md](design-programs.md)
-  states; the person then sees the program's end without notes.
-* **A background job's notes** are written when its end is reported, in
-  the order of its pipeline.
-* **Ending is whole.** A session's end ends every row it held at once,
-  since each facet exits with it
+* **`ns` reads each table once.** The resolved table, the registry and,
+  for a program, its record and open table are read one after the
+  other, not as one cut, so a `mount` or an open between two reads may
+  be missing from that run. Each line printed was true when read.
+* **A program that ends while `ns PID` reads it** gives the lines read
+  before its handler went, and a comment that the program ended; `ns`
+  prints no row it did not read.
+* **The refusal count is one number**, in the core's caller entry and
+  the handler's record, whatever the program does. A handler that
+  crashes loses it and ends the program, as
+  [design-programs.md](design-programs.md) states; the person then sees
+  the program's end without a hint.
+* **Ending is whole and goes forward.** A session's end ends every row
+  it held at once, since each facet exits with it
   ([design-domains.md](design-domains.md), "Revocation"); a program's
-  end ends its table with its handler. `umount` removes one entry from
-  the session's table and leaves programs already started with what
-  they were started holding.
-* **A login that cannot start** answers as
-  [design-login.md](design-login.md#operations) states, and a name the
-  row does not admit costs the service one comparison and no session.
+  end ends its table and its opens with its handler. `umount` removes
+  one entry from the session's table for later opens and later starts:
+  programs already started keep what they were started holding, and an
+  open made through the entry stays open. `chmod` likewise refuses
+  later opens and leaves earlier ones as they were opened.
 
 ## What each operation costs
 
-Round trips are requests that leave the caller's domain.
+Round trips are requests that leave the caller's domain. A path's
+**resolution** is the walks and link reads the resolver makes for it
+([design-files.md](design-files.md#resolving-a-path)), the same with
+the rights as without them, and a reply of the tree's server comes in
+**pages** of its message bound.
 
 | Operation | Round trips | Against the least possible | Counting test |
 | --- | --- | --- | --- |
-| `ls -l` of a directory of N names | one listing and N `getattr`, the same as without the rights | a listing that returned attributes would need one; that is [design-file-requests.md](design-file-requests.md)'s to change, and the rights would still add none | a counting file server sees one listing and N `getattr` and no other request |
-| the rights of one name | none beyond the `getattr` the caller made: one lookup in the caller's own table for each directory, and one more for a name that is a mount point | none | the same test, with a mount point among the names |
-| `access`, `test -w` | one `getattr`, the walk that answers it | one | the counting server sees one |
-| `ns`, `ns PID` | none | none | no request leaves the domain |
-| `ns -d DOMAIN` | one inspector query | one | the inspect service sees one query |
+| `ls -l` of a directory of N names, K of them links | the directory's resolution; the listing, in as many pages as the server's replies take; N `getattr`; and for each link its target's resolution and `getattr`, which `read_link_info`'s `access` makes without the rights too | the same without the rights, which add none; a listing that returned attributes would save the N `getattr`, which is [design-file-requests.md](design-file-requests.md)'s to change | a counting file server sees, for a directory over two pages of listing with one link, the walks of the resolution, two listing reads, N `getattr` and the link's own, and no other request |
+| the rights of one name | none beyond its `getattr`: one lookup in the caller's own table for each directory, and one more for a name that is a mount point | none | the same test, with a mount point among the names |
+| `access`, `test -w` | the path's resolution and one `getattr` | the same | the counting server sees those and no other |
+| a write refused by `holder` | the path's resolution, and nothing after it: the entry the path lies on decides | the resolution | the counting server sees no `lopen`, `lcreate` or other request after the resolution's walks, for a write through a read-only entry and for one through a link that crosses from a writable entry into it |
+| `ns` | none | none | no request leaves the domain |
+| `ns PID` | none: a message to the handler and reads of the session's file core, inside the domain | none | no request leaves the domain |
+| reading `/proc/domains/ID/grants` | one inspector query for each page of the reply | one a page | the inspect service sees one query for each page, over a domain with grants enough for two |
 | `id`, `whoami` | none | none | no request leaves the domain |
-| a refusal by `holder` | none: it is decided from the caller's row | none | the counting server sees no request for a write through a read-only entry |
-| a note | none: the record travels with the program's end, which the shell already receives | none | the shell makes no inspector query at a job's end |
+| the hint | none: the count travels with the program's end, which the shell already receives | none | the shell makes no inspector query at a job's end |
 
 Nothing is computed twice: the rights are derived when shown and kept
-nowhere, and a program's `within` line is derived when printed.
+nowhere, and the resolved table `ns` prints is the one a resolution
+makes anyway.
 
 ## Refusals and error results
 
 | Refusal | Result |
 | --- | --- |
 | a name no entry covers, a file a tree does not have, a `/svc` or `/proc` path outside the caller's holdings or scope | `ENOENT` |
-| a write, creation, removal, rename, truncation or `chmod` through an entry without `write` | `ENOTCAPABLE`, and a note |
-| a start, or a mapping as code, through an entry without `exec` | `ENOTCAPABLE`, and a note |
-| `socket` by a program without `net`; a start by a program without the right to start any | `ENOTCAPABLE`, and a note |
-| an open, a lookup or a change of names that the file's or the directory's own mode refuses; a start of a file without an `x` bit | `EACCES` |
+| a write, creation, removal, rename, truncation or `chmod` through an entry without `write` | `ENOTCAPABLE` |
+| a start, or a mapping as code, through an entry without `exec` | `ENOTCAPABLE` |
+| `socket` by a program without `net`; a start by a program without the right to start any | `ENOTCAPABLE` |
+| an open, a lookup or a change of names that the file's or the directory's own mode refuses; a start of a file without the owner's `x` or `r` bit | `EACCES` |
 | a write to an immutable image or to a medium its server holds read-only | `EROFS` |
 | `chown` to another owner, `nice` | `EPERM` |
 | `within -w PATH` where the session holds `PATH` read-only | `within: PATH: this session holds it read-only`, status 1, nothing started |
-| `ns -d NAME` for a domain outside the scope, or none | `ns: NAME: no such domain`, status 1 |
 | `ns PID` for a process id the session does not have | `ns: PID: no such process`, status 1 |
-| `ns -d` with no `inspect` facet | `ns: this session does not hold inspect`, status 1 |
-| `id` with an option other than `-u` and `-n`, or with an operand | a usage line that gives `id`, `id -u` and `id -un`, status 1 |
+| `id` with an option other than `-u`, `-g`, `-G` and `-n`, or with an operand | a usage line that gives `id`, `id -u`, `id -g`, `id -G` and their `-n` forms, status 1 |
 | `su`, `sudo`, `login`, `groups`, `newgrp`, `chown`, `chgrp` | the shell's `not found` |
-| a login of a principal the front end's row does not admit | the answer for an unknown name |
 
 ## Departures from FreeBSD and POSIX
 
@@ -792,10 +830,11 @@ Each states what it gains, what it breaks and for whom.
 | Departure | Gains | Breaks, and for whom |
 | --- | --- | --- |
 | `ls -l`'s first field is a type and one triplet, and the owner and group fields print `-` | the listing shows what decides, and nothing that does not | a script that cuts the mode by character position past the fourth, or reads an owner's name, gets a short field or `-`; the difference shows, and no value is wrong |
-| a refusal by a holding is `ENOTCAPABLE`, where FreeBSD answers `EROFS` for a read-only mount (open(2), `open.2:653-658`) and `EACCES` for a `noexec` one (`sys/kern/kern_exec.c:1874-1877`) | the error tells a holding from a file from a volume, which have different remedies; "Read-only file system" is never said of a tree that others are writing | a ported program that falls back to reading only when it sees `EROFS` or `EACCES` fails with "Capabilities insufficient" instead; it asks `access` first or accepts the new error. musl's search of `PATH`, which goes on to the next directory only after `EACCES`, `ENOENT` or `ENOTDIR` (`musl/src/process/execvp.c:39-48`), and rc's own search treat `ENOTCAPABLE` as they treat `EACCES`. Erlang code that matches `{error, erofs}` or `{error, eacces}` sees `{error, enotcapable}` on such a path |
+| a refusal by a holding is `ENOTCAPABLE`, where FreeBSD answers `EROFS` for a read-only mount (open(2), `open.2:653-658`) and `EACCES` for a `noexec` one (`sys/kern/kern_exec.c:1874-1877`) | the error tells a holding from a file from a volume, which have different remedies; "Read-only file system" is never said of a tree that others are writing | a ported program that falls back to reading only when it sees `EROFS` or `EACCES` fails with "Capabilities insufficient" instead; it asks `access` first or accepts the new error. musl's search of `PATH`, which goes on to the next directory only after `EACCES`, `ENOENT` or `ENOTDIR` and stops at any other error (`musl/src/process/execvp.c:39-48`), and rc's own search treat `ENOTCAPABLE` as they treat `EACCES`. Erlang code that matches `{error, erofs}` or `{error, eacces}` sees `{error, enotcapable}` on such a path. It is [open decision 2](#open-decisions) |
 | the group's and the others' mode bits and the owner and group numbers are stored and decide nothing | one authority system | a person who expects `chmod go-rwx` to keep other users out: it does not, and what does is that they hold no entry |
+| a file starts on its owner's `x` bit, not on any of the three | the listing's one triplet predicts a start | a file of mode `0011` or `0001`, which starts on FreeBSD for a user other than its owner and starts today, is refused with `EACCES`; on erXos every holder is the owner, whose `x` FreeBSD also reads |
 | `chown`, `chgrp`, `su`, `sudo`, `login`, `groups` and `newgrp` do not exist as commands | no command that promises a model erXos does not have | a script that calls one stops with `not found` |
-| `id` prints no group, and refuses the options that ask for one | `id` shows erXos's model | a script that reads `gid=` or `groups=` |
+| `id`'s default line has no `gid=` or `groups=` and has `session=` | `id` shows erXos's model; `-g` and `-G` still answer as `getgid` does | a script that parses `gid=` or `groups=` from the default line; one that calls `id -g` gets its number |
 
 Against stock OTP, `#file_info.access` means what `access(2)` answers,
 as on the host, and a mode refuses as the host's does. A host has no
@@ -806,61 +845,59 @@ as any other.
 ## Security
 
 * **The surfaces add no authority.** Reading one's own rows needs
-  nothing one does not hold. Reading another domain's needs an
-  `inspect` facet whose scope covers it, and a miss reads as absence.
-* **`ENOTCAPABLE` is not an oracle.** It is returned only for a name
-  the caller reaches through an entry it holds, where it may list and
-  read already; a name outside its table is `ENOENT` first. A write
-  through a read-only entry is refused before any request is made, so
-  it does not tell whether the name exists.
-* **A note stays inside its reader's holdings** (AU3), and its text,
-  which holds a path a program chose, goes through the sink's one
-  escape.
+  nothing one does not hold. Reading another domain's grant records
+  needs an `inspect` facet whose scope covers it, and a miss reads as
+  absence; enumerating `[domains, Id, grants]` and reading its
+  attributes are both checked against the scope.
+* **`ENOTCAPABLE` is not an oracle.** It is returned only for a path
+  that lies on an entry the caller holds, where it may list and read
+  already; a name outside its table is `ENOENT` first. Deciding it asks
+  the tree's server nothing beyond the resolution, so it tells no more
+  than a lookup does.
+* **The hint names only the program**, through the sink's one escape,
+  so it reveals nothing of the starter's or the program's paths.
+* **The mount mark is a label.** No check reads it and nothing selects
+  a holding or a revocation by it, so it needs no guard: a wrong mark
+  misdescribes, and grants nothing.
 * **A mode is a catch, not a wall.** Nothing in the system relies on a
   mode to keep one party out of another's files; the design says so
   wherever it shows one.
 * **Identity is read from the session's start record**, which the
   domain service wrote, so a program that sets `USER` or `LOGNAME`
   changes nothing `id` prints.
-* **A route's reach is an allow-list.** A front end logs in only the
-  principals its row names, the answer for a name outside the list is
-  the answer for an unknown name, so the list is not readable from
-  outside, and a release manifest that admits the system principal at a
-  front end is refused by the build.
-* **Residual.** A program can imitate a note or `ns`'s output on the
+* **Residual.** A program can imitate the hint or `ns`'s output on the
   terminal. Nothing here promises a mark a program cannot forge.
 
 ## Verification and testing
 
-No new parser of untrusted input is added: `ns` renders records the
-inspector has already validated, through the field escape, and the
-shell's own parser reads the `within` line.
+No new parser of untrusted input is added: `ns` renders the domain's
+own tables and the handler's records, through the field escape, and
+`/proc/domains/ID/grants` is an inspection path whose records the
+inspector already validates.
 
 | Passing case | Seeded fault that must fail it |
 | --- | --- |
-| **The view agrees with the checks** (AU1): for generated entry rights, modes and types, on the `/tmp` tree and on an Erlang tree, `allows/3` says `write` exactly when an open for writing succeeds, `read` exactly when an open for reading succeeds, and `exec` exactly when a start is admitted | `allows/3` ignores the entry's `write`: a mode `0644` behind a read-only entry shows `w` |
+| **The view agrees with the checks** (AU1): for generated entry rights, modes and types, on the `/tmp` tree and on an Erlang tree, `allows/3` says `write` exactly when an open for writing succeeds, `read` exactly when an open for reading succeeds, and `exec` exactly when a start's permission checks pass, which a start of a valid executable shows by starting | `allows/3` ignores the entry's `write`: a mode `0644` behind a read-only entry shows `w`; and, separately, `allows/3` leaves the `r` term out of `exec`: a mode `0100` shows `x` and the start fails at its open |
+| **The owner's execute bit**: a file of mode `0011` behind an `rx` entry shows no `x` and is refused with `EACCES`; one of `0500` starts | the image check reading any of the three bits |
 | **A server reports the mode it enforces**: for each file of the `/proc` and `/svc` trees' fixtures, an open succeeds exactly as the reported mode says | a `status` file reported `0644` that refuses writes |
 | **The long listing**: a golden listing with a file of each right, a directory, a link and a mount point, which shows its own entry's rights; the owner and group fields are `-` | the mount point's name takes its directory's entry |
-| **The listing's count**: N names cost one listing and N `getattr` | an `access` request for each name |
+| **The listing's count**: a directory over two listing pages with a link costs the resolution, two listing reads, N `getattr` and the link's target | an `access` request for each name |
 | **The cause table** (AU2): a write through a read-only entry is `enotcapable`, through an immutable image `erofs`, to a file of mode `0444` `eacces`, to a name outside the table `enoent`, and the last whatever the other three would say | `holder` mapped to `eacces` |
+| **Links crossing entries**: a write through a link on a read-only entry whose target lies on a writable entry succeeds, and one through a link on a writable entry into a read-only one is `enotcapable`, with no request after the resolution's walks | deciding by the entry the path was first placed on |
 | **`execvp` goes on past a directory that does not allow running**, in a test domain, with such a directory first in `PATH` | the `ENOTCAPABLE` case removed from the search |
-| **A note names only what its reader holds** (AU3): a shell narrowed to two trees starts a program narrowed to one, which asks for a file of the second and a file of a third; the note names the second only | the note computed in the session's whole table |
-| **The refusal record is bounded**: a program that is refused a thousand distinct paths leaves four refusals and a count | the bound removed; the test reads the record's size |
-| **Sources** (AU4): a session's planned entries read `template`, an entry made by `mount` reads `mount` and is gone after `umount`, a narrowed program's entries read `start` and its export's `rule` | `bind` copying the source of the entry it narrows |
-| **`ns` round trip** (AU5): for generated narrowings, the printed `within` line, run, gives a program whose `ns` prints the same rows | `-w` left out of the printed line |
-| **`ns -d` and scope**: inside the scope it prints the grant records; outside, the answer is byte for byte that of a domain that does not exist | the scope check removed |
-| **`ns -d` with a silent runtime**: the program rows are replaced by a comment naming the reporter and its status | an empty table printed as if complete |
-| **Identity**: `id` and `whoami` print the start record's principal and session with `USER` set to another name; `id -u` in a root session is not 0; `id -g` is refused | `whoami` reading `USER` |
+| **`ns` shows the resolved table** (AU3): under an entry whose mount asked `rw`, a facet granted read-only prints `r--`; a facet the registry lost prints `---` and `ended:NAME`; a narrowed program's `ns` prints the export's `/dev` and no display's facet | `ns` reading `erx_ns`'s stored table |
+| **`ns PID` lists the opens**: a program started `within` with no entry under `/tmp` and a redirection into `/tmp` prints a `file:` line on `/tmp`'s tree with `-w-` | the open table left out |
+| **The mount mark**: an entry made by `mount` prints `mount` and is gone after `umount`; the session's planned entries and a narrowed program's entries print none | narrowing copying the mark into a program's table |
+| **The hint**: a `within` job refused one write that fails prints the hint once; a `within` `grep` that finds nothing prints none; a job that ends well prints none | the hint printed on every failed `within` job; the core's count not handed to the handler |
+| **Identity**: `id` and `whoami` print the start record's principal and session with `USER` set to another name; `id -u` in a root session is not 0; `id -g` prints what `getgid` returns in a program of the same session | `whoami` reading `USER` |
 | **The catalog**: `id`, `whoami` and `ns` are Erlang commands, and `su`, `sudo`, `login`, `groups`, `newgrp`, `chown` and `chgrp` answer `not found` | toybox's `chown` added to the image's program list |
 | **`within -w`**: a path the session holds for writing is handed for writing; one it holds read-only is refused before the start | the meet with the session's entry skipped |
-| **A front end's `admits`** (AU7): a login of a principal outside the row answers as an unknown name does and starts nothing; a login of one inside it starts a session of its own, with its own name | the check made after the credential, or not made |
-| **The manifest check**: two sample release manifests are refused, one whose only fault is a front end that admits the system principal and one whose only fault is a row that lists `open_login` | each sample is the seed: a check that passes it fails the test |
+| **The grants path's scope**: inside the scope `/proc/domains/ID/grants` lists the grant records; outside, the answer is byte for byte that of a domain that does not exist | the scope check removed from the enumeration |
 
 ## Compatibility and migration
 
 No earlier form is kept beside this one: the long listing has one
-format, a refusal one error for each cause, and a login one way to a
-session.
+format, and a refusal one error for each cause.
 
 ### Sections of other designs that change
 
@@ -878,15 +915,15 @@ which.
 | [design-files.md](design-files.md), "File information" | `access` is the entry's rights met with the file's bits | made |
 | [design-programs.md](design-programs.md), "Users and files" and [toybox](design-programs.md#toybox) | `access` answers by the rights function; the applets of UNIX's users, groups and logins are not built | made |
 | [design-live.md](design-live.md#paths) | the path of a domain's grants | made |
+| [design-login.md](design-login.md#proposal-who-comes-in-remotely) | the proposal for who comes in remotely | made |
 | the book, [chapter 20](book/20-shell.md) and [appendix B](book/b-design-documents.md) | the designed surfaces, and this document in the list | made |
-| [design-shell.md](design-shell.md#starting-programs), [design-app-model.md](design-app-model.md#narrowing) | `within -w`; the note at a job's end | with their steps |
+| [design-app-model.md](design-app-model.md#the-execute-bit), AM2, and [design-programs.md](design-programs.md#starting-a-program), the filler's image check and `access`'s `X_OK` | the owner's `x` bit, not any of the three | with the long listing's step |
+| [design-shell.md](design-shell.md#starting-programs), [design-app-model.md](design-app-model.md#narrowing) | `within -w`; the hint at a failed job's end | with their steps |
 | [design-shell.md](design-shell.md#interfaces), `mount` | a facet's entry is written by the facet's name | with `ns`'s step |
-| [design-files.md](design-files.md), the namespace's types | an entry's `source` | with its step |
-| [design-programs.md](design-programs.md), "Diagnostics" | the refusal record in a program's end | with its step |
-| [design-domains.md](design-domains.md), "Grant records" | a grant record's source | with its step |
+| [design-files.md](design-files.md#building-binding-and-mounting), the namespace's types | an entry's `mount` mark; a resolved entry keeps its facet's name | with `ns`'s step |
+| [design-programs.md](design-programs.md), "Diagnostics", and [design-file-requests.md](design-file-requests.md), the core's callers | the refusal count in a program's end | with the hint's step |
 | [design-app-model.md](design-app-model.md#the-execute-bit) and its decision 13 | every bit of the owner's triplet gates, each met with its entry's right | waits on open decision 1 |
 | [design-files.md](design-files.md) F5 and its error tables, [design-app-model.md](design-app-model.md#refusals), [design-programs.md](design-programs.md) | a refusal by a holding answers `ENOTCAPABLE`, in place of `erofs` for a read-only grant, `EACCES` for an entry without `exec` and for `socket`, and `EPERM` for a start | waits on open decision 2 |
-| [design-login.md](design-login.md#who-holds-it), [design-ssh.md](design-ssh.md#stages), [design-bluetooth.md](design-bluetooth.md#the-console), [design-root-session.md](design-root-session.md) | `admits`, `open_login` in place of `root_line`, the manifest check's rule, and the principal for remote work | waits on open decision 3 |
 | the book, chapters 11, 13, 14 and 19 | each with the row above that it describes | with that row |
 
 ## Alternatives considered
@@ -897,42 +934,51 @@ which.
 | The stored mode in the first field, and a further column for the entry's rights | two answers to one question, for the reader to combine; `allows/3` combines them once |
 | The caller's triplet written three times, or once with `---` for the group and the others, to keep ten characters | the first says others hold what the caller holds, the second that they hold nothing; the listing knows neither |
 | Only the execute bit gates, and the read and write bits are stored and shown nowhere | `chmod a-w` would succeed and change nothing a person can see or feel; every tree would lose a check it makes, and OTP's `file_SUITE` would differ where it expects a mode `0400` to refuse a write. It is [open decision 1](#open-decisions) |
+| Any of the three execute bits starts a file, as today | a file of mode `0011` would start while the listing's one triplet shows no `x`, so the listing would not predict the start |
 | Modes with owners and groups that tell users apart | a second authority beside grants ([design-files.md](design-files.md), "One machine-wide tree with permission bits") |
-| FreeBSD's own errors for an entry's options, `EROFS` for read-only and `EACCES` for one that does not allow running, with only the note to tell the cause | it costs ported programs nothing and is what `mount -r` answers on FreeBSD. But FreeBSD's mount table is the machine's, and an entry is one holder's: "Read-only file system" would be said of a tree another holder is writing, the person's own `mount` would show it writable, and the note reaches only a person at a shell, while an `errno` reaches every program and log. It is [open decision 2](#open-decisions) |
+| **`ENOTCAPABLE` for every refusal by a holding**, `EACCES` for a mode and `EROFS` for a read-only volume, as this document is written (the design review's position) | for: one error for each cause, so a person and a script tell a holding's refusal, which whoever handed it can widen, from a file's, which `chmod` changes, and from a volume's, which nothing at the shell changes; `errno` reaches every program and log, where a hint reaches only a person at a shell. Against: musl's search of `PATH` stops at `ENOTCAPABLE` today (`musl/src/process/execvp.c:40-46`) and rc's search with it, so both change and the continuation needs a test; ported programs' fallbacks on `EROFS` or `EACCES` need adapting; OTP's cases that meet it are documented differences; a generated cause table and a build check hold it. It is [open decision 2](#open-decisions) |
+| **FreeBSD's own errors for an entry's options**, `EROFS` for an entry without `write` and `EACCES` for one without `exec`, with `ENOTCAPABLE` only for `net` and the right to start, which no mount option names (the simplicity review's position) | for: an entry is made by `mount -r` and listed by `mount` in FreeBSD's layout, so FreeBSD's answers are true to that surface; ported programs, musl's and rc's searches and OTP's cases change nothing, and the cause table's ordering of `volume` before `holder` and its build check go, since a test of each refusal catches a wrong `errno`. The objection that "Read-only file system" would be said of a tree another holder is writing holds on FreeBSD too: a read-only `nullfs` layer answers `EROFS` over a tree writable through another path (`sys/fs/nullfs/null_vnops.c:421-423`, `606-616`) [16]. Against: the error no longer tells a refusal by a holding from one by a read-only medium, and the person's own `mount` may show the tree beneath writable elsewhere. It is [open decision 2](#open-decisions) |
 | An `errno` of erXos's own for a missing holding | FreeBSD has one with this meaning, and erXos's numbers are FreeBSD's |
 | `EACCES` or `EPERM` for a name outside the caller's table | it tells the caller that the name exists |
-| The note written into the refused program's error stream | it changes a program's bytes, and tells the program the starter's paths |
+| A source on every row, from a closed set of six (the board's template, an app's offer, a fixed rule, `mount`, a start, a grant to a running domain), stamped by each constructor | a field on two record types and a rule for each constructor, for a distinction a person acts on in one place: whether they made the entry with `mount`, which `umount` undoes; the header names the kind of session, and a program's rows all come from its start |
+| `ns PID` printing the `within` line that would start the program again | the rows under it say the same, and running it again does not give the same holdings once the session's table or the starter's has changed |
+| `ns -d DOMAIN [PID]` for another domain | a second way into `/proc/domains/ID/grants` and the program record, which the inspector and `/proc` already show within the same scope |
+| A note naming the refused holding, kept by the handler for the four latest refusals and printed by the shell, the funnel or the log at a failed job's end | a record, four ways to deliver it and a bound to keep, for what the error already says of a refusal by a holding; the one case no error tells, a name outside a narrowed program's table, is what the hint points at, and `ns` answers it |
+| The hint, or a note, written into the refused program's error stream | it changes a program's bytes |
 | A question at the terminal when a program lacks a holding | prompts are answered unread and ask at the moment the person knows least [2][4] |
 | Narrowing every command to the paths among its arguments | programs reach for files nobody named, as Capsicum's `gzip` shows [9]; a wrong guess is a failure the person did not ask for. `within` narrows when asked |
-| `ns` as a script of commands for a session too, as Plan 9's is | a session's template rows have no command, by AU6; lines that look runnable and are not would mislead |
-| `ns` as one text file in `/proc`, as Plan 9's `/proc/n/ns` | `/proc`'s files are the schema's attributes, and the grant records are there as such; rendering them is the command's job |
-| A second template for `root`, chosen by the route of the login | one name with two meanings, and a shared home through which the smaller session reaches the larger ([Remote logins](#remote-logins)) |
-| `su` or `sudo` over the login service | a session's table would grow from inside, which AU6 rules out; a second login gives the same result with nothing new |
+| `ns` as a script of commands for a session too, as Plan 9's is | a session's template rows have no command, by AU4; lines that look runnable and are not would mislead |
+| `ns` as one text file in `/proc`, as Plan 9's `/proc/n/ns` | `/proc`'s files are the schema's attributes, and the grant records are there as such; rendering a session's own table is the command's job |
+| `su` or `sudo` over the login service | a session's table would grow from inside, which AU4 rules out; a second login gives the same result with nothing new |
 | Taking one service from a living session | no consumer at the shell; a session's holdings stay fixed for its life, which is what lets the inspector read coverage from its records |
 
 ## Risks and decisions
 
 ### Decisions
 
-1. **Surfaces render the holdings table.** No right, source or identity
-   is stored a second time for showing.
+1. **Surfaces render the holdings table as the checks read it.** `ns`
+   and `mount` render the resolved table, and no right or identity is
+   stored a second time for showing.
 2. **The long listing shows one triplet, the caller's, and `-` for the
    owner and the group**, in POSIX's seven fields.
-3. **`chmod` keeps FreeBSD's grammar over the stored mode; `chown` and
-   `chgrp` are not commands**, and the C calls keep their answers.
-4. **Naming is granting, and nothing asks.** `within` gains `-w`.
-5. **`ns` prints rows with their sources**, and for a program the
-   `within` line that would start it again.
-6. **Every row has one source from a closed set of six and ends by its
-   inverse.** Nothing takes one template service from a living session.
-7. **A refusal's note goes to the starter**, at a failed job's end, and
-   never into the program's streams.
+3. **A file starts on its owner's `x` and `r` bits through an entry
+   with `exec`**, which is what the listing's `x` shows.
+4. **`chmod` keeps FreeBSD's grammar over the stored mode; `chown` and
+   `chgrp` are not commands**, and the C calls keep their answers. A
+   mode change, like an `umount`, acts on later opens only.
+5. **Naming is granting, and nothing asks.** `within` gains `-w`.
+6. **`ns` prints the session's or a program's rows, a program's opens
+   among them, and marks an entry `mount` made.** Another domain's
+   grant records are an inspection path, not an option of `ns`. The
+   name is Plan 9's, for the same question, with rows in place of a
+   script.
+7. **A refused narrowed command gets one fixed hint line from the
+   shell**, at a failed job's end, when its refusal count is not zero,
+   and never in the program's streams.
 8. **`id` prints the principal and the session; `whoami` the
-   principal.** `su`, `sudo`, `login`, `groups` and `newgrp` are not
-   commands.
-9. **Remote access is a login of a principal a front end's row admits,
-   in a session of its own.** A narrower remote login is a narrower
-   principal, never a second template of the same one.
+   principal; `id -g` the number `getgid` returns.** `su`, `sudo`,
+   `login`, `groups` and `newgrp` are not commands. In a remote shell
+   both describe the session the shell runs in.
 
 ### Open decisions
 
@@ -964,30 +1010,12 @@ which.
    **Recommended:** `ENOTCAPABLE` throughout. One error for one cause
    is what lets a person and a script tell a holding's refusal from a
    file's and from a volume's.
-3. **What comes in remotely, and as whom.** The rules of
-   [Remote logins](#remote-logins) need three choices: the name of the
-   principal for remote work (`remote` here), the lines of its
-   template in the manifests erXos ships, and whether a development
-   manifest admits `root` over SSH and the BLE console. The choice
-   changes what `ssh root@HOST` and a phone at the BLE console get,
-   which the designs of both give as root's shell. **Recommended:**
-   `remote` holds a shell, its home, `/tmp`, `inspect` of its own
-   principal, `net`, and `start`, with which it installs and runs apps
-   ([design-app-model.md](design-app-model.md#who-may-install)); it
-   does not hold `machine`, which reboots and halts, `install` and
-   `code`, which load code into domains, the clock, root's login keys,
-   the raw drives, or the display's, Bluetooth's and WiFi's root
-   services
-   ([design-root-session.md](design-root-session.md#what-roots-session-holds)).
-   The shipped manifests admit `remote` alone at both front ends, so
-   that `ssh root@HOST` fails on every image erXos publishes; a board's
-   own development manifest may admit `root`.
-4. **Which steps release 0.2 takes.** The steps that change only
+3. **Which steps release 0.2 takes.** The steps that change only
    commands of the shell are small.
    **Recommended:** steps 2 to 4 of the
    [order of work](plan.md#order-of-work-authority-at-the-shell), the
    identity commands, the long listing and `ns` of the caller's own
-   session, and the rest after 0.2.
+   session and programs, and the rest after 0.2.
 
 ## References
 
@@ -1060,3 +1088,7 @@ is given with its SHA-256.
     `765da71f81879a7ddc1d74078aedf7ac43c4aee43d108f2ce6f565572a70e8c2`;
     `sys/kern/kern_exec.c`,
     `ef3a72ae76a0872127f54645d5678f6ef3666f3825fc8dfa6d2b1c69dd326832`.
+16. FreeBSD 15.1.0, `sys/fs/nullfs/null_vnops.c`, from the same
+    release, read for `null_lookup`, `null_setattr` and `null_access`,
+    SHA-256
+    `0acf178d2f3fed566d041478f5f34ddafc0e17b5a9420ee28b573579f359cef0`.
