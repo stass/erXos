@@ -155,7 +155,10 @@ module ErlangBuild
 
   # The -eval argument that runs spec (eunit_spec's text) verbosely and halts 0 when it all
   # passed: the one text every host test's erl run is given, so a test never spells out
-  # the halt itself. Judge its run with capture_eunit. The default log handler is silenced
+  # the halt itself. Judge its run with capture_eunit. Every case runs alone (ALONE). The
+  # text halts 1 at once, printing why, when it raises (a misspelt module, a failed
+  # before), where an -eval that raises would leave the emulator running until the
+  # caller's deadline. The default log handler is silenced
   # (keep_log: true keeps it, for a test that reads what the cases log), so a case's report
   # line, which eunit prints on the line of its name, is not split by a notice the case
   # logs. scale_timeouts stretches every case's timeout, for a run under load; before is
@@ -165,8 +168,35 @@ module ErlangBuild
   def self.eunit_eval(spec, scale_timeouts: nil, keep_log: false, before: '', verbose: true)
     options = [*('verbose' if verbose), *("{scale_timeouts, #{scale_timeouts}}" if scale_timeouts)].join(', ')
     silence = keep_log ? '' : 'logger:set_handler_config(default, level, none), '
-    "#{silence}#{before}halt(case eunit:test(#{spec}, [#{options}]) of ok -> 0; _ -> 1 end)."
+    "try #{silence}#{before}#{ALONE}halt(case eunit:test(Alone(#{spec}), [#{options}]) of ok -> 0; _ -> 1 end) " \
+      'catch RunClass:RunReason:RunStack -> io:format("eunit run failed: ~tp~n", [{RunClass, RunReason, RunStack}]), halt(1) end.'
   end
+
+  # Erlang text binding Alone, the fun eunit_eval gives eunit:test/2 its tests through, so
+  # that every case that has another before or after it runs in a process of its own.
+  # EUnit runs a module's plain cases one after another in one process, so whatever a case
+  # leaves there reaches the next: a late message in its mailbox, a link, trap_exit. EUnit
+  # itself leaves one: it links each case's process to a group leader that catches the
+  # case's output and exits, normal, just after the case ends, so a next case that traps
+  # exits can receive it as an 'EXIT' message. A case run under {spawn, ...} ends with its
+  # process, and nothing it leaves reaches another case.
+  #
+  # A module becomes the group EUnit makes of it, under the same description, with each of
+  # EUnit's own tests for it (eunit_data:get_module_tests/2, which a module run uses) under
+  # {spawn, ...}, so EUnit's report is unchanged; a list's members are each made alone,
+  # and a test in a list that is not a module runs under {spawn, ...} whole. A spec of one
+  # case or one generator runs as given. The cases a generator returns still share the
+  # generator's one process.
+  ALONE = <<~ERLANG.split.join(' ').concat(' ').freeze
+    Alone = fun Alone(Module) when is_atom(Module) ->
+                    {"module '" ++ atom_to_list(Module) ++ "'",
+                     [{spawn, Test} || Test <- eunit_data:get_module_tests(Module, [])]};
+                Alone(Tests) when is_list(Tests) ->
+                    [if is_atom(Test); is_list(Test) -> Alone(Test); true -> {spawn, Test} end || Test <- Tests];
+                Alone(Test) ->
+                    Test
+            end,
+  ERLANG
 
   # eunit_eval's before: text that loads erXos's version of each module, compiled into the
   # run's directory, over stock's, which the boot loaded already (supervisor), so -pa alone

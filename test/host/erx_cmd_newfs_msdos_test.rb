@@ -130,10 +130,10 @@ class ErxCmdNewfsMsdosTest < Minitest::Test
   def eunit(replaced, images:)
     Dir.mktmpdir('erx-newfs-msdos-test') do |work|
       ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS, replaced: replaced)
-      Open3.capture2e({ 'ERX_NEWFS_OUT' => images, 'ERX_FSIMG' => Erx::Fsimg.locate(root: ROOT) },
-                      'gtimeout', '-k', '10', '600', ENV.fetch('ERX_ERL'), '-noshell', '-pa', work, '-eval',
-                      'halt(case eunit:test(erx_cmd_newfs_msdos_tests, [verbose]) of ok -> 0; _ -> 1 end)',
-                      chdir: work, stdin_data: '')
+      ErlangBuild.capture_eunit({ 'ERX_NEWFS_OUT' => images, 'ERX_FSIMG' => Erx::Fsimg.locate(root: ROOT) },
+                                'gtimeout', '-k', '10', '600', ENV.fetch('ERX_ERL'), '-noshell', '-pa', work, '-eval',
+                                ErlangBuild.eunit_eval('erx_cmd_newfs_msdos_tests', keep_log: true),
+                                chdir: work, stdin_data: '')
     end
   end
 end

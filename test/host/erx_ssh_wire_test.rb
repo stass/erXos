@@ -3,7 +3,6 @@
 # frozen_string_literal: true
 
 require 'minitest/autorun'
-require 'open3'
 require 'tmpdir'
 require_relative '../fixtures/erlang_build'
 
@@ -63,9 +62,9 @@ class ErxSshWireTest < Minitest::Test
   def eunit(core_text)
     Dir.mktmpdir('erx-ssh-wire-test') do |work|
       ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS, replaced: { CORE => core_text })
-      Open3.capture2e('gtimeout', '-k', '10', '120', ENV.fetch('ERX_ERL'), '-noshell', '-pa', work, '-eval',
-                      'halt(case eunit:test(erx_ssh_wire_tests, [verbose]) of ok -> 0; _ -> 1 end)',
-                      chdir: work, stdin_data: '')
+      ErlangBuild.capture_eunit('gtimeout', '-k', '10', '120', ENV.fetch('ERX_ERL'), '-noshell', '-pa', work, '-eval',
+                                ErlangBuild.eunit_eval('erx_ssh_wire_tests', keep_log: true),
+                                chdir: work, stdin_data: '')
     end
   end
 end

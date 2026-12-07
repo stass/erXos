@@ -19,7 +19,7 @@ class ErxProgPathCallsTest < Minitest::Test
   PRIM_FILE = 'otp/erts/preloaded/src/prim_file.erl'
   DESCRIPTION = 'erlang/apps/erx/src/erx_file_description.erl'
   UNDER_TEST = 'erx_prim_file_under_test'
-  TESTS = %w[test/erlang/erx_prog_path_calls_tests.erl test/erlang/erx_test_cases.erl].freeze
+  TESTS = %w[test/erlang/erx_prog_path_calls_tests.erl].freeze
   INCLUDES = %w[otp/lib/kernel/src otp/lib/kernel/include build/gen/erlang/apps/erx/include]
              .flat_map { |dir| ['-I', File.join(ROOT, dir)] }.freeze
   # Stock prim_file's own catch expressions, which OTP's preloaded build compiles.
@@ -94,7 +94,7 @@ class ErxProgPathCallsTest < Minitest::Test
       compile_under_test(work, prim_file)
       ErlangBuild.capture_eunit({ 'ERX_EROFS_FIXTURES' => File.join(ROOT, 'test/fixtures/erofs') },
                                 'gtimeout', '-k', '10', RUN_DEADLINE.to_s, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
-                                '-eval', ErlangBuild.eunit_eval('erx_test_cases:alone(erx_prog_path_calls_tests)'), chdir: work, stdin_data: '')
+                                '-eval', ErlangBuild.eunit_eval('erx_prog_path_calls_tests'), chdir: work, stdin_data: '')
     end
   end
 

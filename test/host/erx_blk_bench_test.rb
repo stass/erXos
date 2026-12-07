@@ -3,7 +3,6 @@
 # frozen_string_literal: true
 
 require 'minitest/autorun'
-require 'open3'
 require 'tmpdir'
 require_relative '../fixtures/erlang_build'
 
@@ -42,9 +41,9 @@ class ErxBlkBenchTest < Minitest::Test
   def eunit(replaced: {})
     Dir.mktmpdir('erx-blk-bench-test') do |work|
       ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS, replaced: replaced, defines: ['TEST'])
-      Open3.capture2e('gtimeout', '-k', '10', '60', ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
-                      '-eval', 'halt(case eunit:test([erx_blk_bench_tests], [verbose]) of ok -> 0; _ -> 1 end)',
-                      chdir: work, stdin_data: '')
+      ErlangBuild.capture_eunit('gtimeout', '-k', '10', '60', ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
+                                '-eval', ErlangBuild.eunit_eval('[erx_blk_bench_tests]', keep_log: true),
+                                chdir: work, stdin_data: '')
     end
   end
 end

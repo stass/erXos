@@ -14,7 +14,7 @@ require_relative '../fixtures/erlang_build'
 # which must fail the cases that guard it.
 class ErxCmdTtyTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
-  CASES = %w[test/erlang/erx_cmd_tty_tests.erl test/erlang/erx_test_cases.erl].freeze
+  CASES = %w[test/erlang/erx_cmd_tty_tests.erl].freeze
   DEADLINE = '120'
   SECRET_CASES = %w[a_secret_read_that_returns_test a_secret_read_that_fails_test
                     a_secret_read_killed_test a_secret_read_interrupted_test].freeze
@@ -73,7 +73,7 @@ class ErxCmdTtyTest < Minitest::Test
     Dir.mktmpdir('erx-cmd-tty-test') do |work|
       ErlangBuild.compile(work, applications: %w[erx erx_session erx_shell], tests: CASES, replaced: replaced)
       ErlangBuild.capture_eunit('gtimeout', '-k', '10', DEADLINE, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work, '-eval',
-                                ErlangBuild.eunit_eval('erx_test_cases:alone(erx_cmd_tty_tests)'),
+                                ErlangBuild.eunit_eval('erx_cmd_tty_tests'),
                                 chdir: work, stdin_data: '')
     end
   end
