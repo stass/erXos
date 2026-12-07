@@ -188,10 +188,13 @@ module ErlangBuild
   # module's) has its members made alone, and any other test runs under {spawn, ...}. A
   # list's members are each made alone; a string (a file or directory), a module with an
   # eunit_wrapper_ and a spec of one plain case are given to EUnit as they are.
+  # A generator's cases run outside the generator's process, so a value the generator
+  # and its cases must agree on, such as self() for a provider pid, is bound once in the
+  # generator's body and captured.
   #
   # A run where every case passes reports exactly as a run in one process would. A case
-  # that is cancelled (a timeout, its process killed) now cancels only itself, where it
-  # cancelled every later case, and eunit_tty, cancelling a group without a description,
+  # that is cancelled (a timeout, its process killed) cancels only itself, where in one
+  # process it would cancel every later case, and eunit_tty, cancelling a group without a description,
   # prints "undefined" and indents every later line one step less; no judge reads the
   # indentation.
   ALONE = <<~ERLANG

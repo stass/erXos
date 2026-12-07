@@ -791,18 +791,20 @@ kill_while_a_file_request_waits_test() ->
 %% Narrowing: each path an entry of its own, rooted where the path lies on
 %% the starter's deepest entry holding it, with its rights or read-only.
 narrowing_test_() ->
+    %% The grants' provider, one pid for the table and the expected entries alike.
+    Provider = self(),
     Table = [#{point => [], provider => release, root => [], rights => ro},
-             #{point => [<<"data">>], provider => {grant, self(), <<"t">>}, root => [<<"r">>], rights => rw}],
+             #{point => [<<"data">>], provider => {grant, Provider, <<"t">>}, root => [<<"r">>], rights => rw}],
     Narrow = fun(Within) -> files_of(erx_prog_handler_core:new(?PID, [], (files())#{table := Table, within := Within})) end,
-    [?_assertEqual(?PROGRAM([#{point => [<<"data">>, <<"logs">>], provider => {grant, self(), <<"t">>},
+    [?_assertEqual(?PROGRAM([#{point => [<<"data">>, <<"logs">>], provider => {grant, Provider, <<"t">>},
                                root => [<<"r">>, <<"logs">>], rights => ro}]),
                    Narrow([{<<"/data/logs">>, ro}])),
      ?_assertEqual(?PROGRAM([(lists:last(Table))#{point := [<<"data">>]}]), Narrow([{<<"/data">>, rw}])),
      %% A mount below a narrowed path stays, read-only when that was asked.
-     ?_assertEqual(?PROGRAM([#{point => [<<"data">>], provider => {grant, self(), <<"t">>}, root => [<<"r">>], rights => ro},
-                             #{point => [<<"data">>, <<"logs">>], provider => {grant, self(), <<"l">>}, root => [], rights => ro}]),
+     ?_assertEqual(?PROGRAM([#{point => [<<"data">>], provider => {grant, Provider, <<"t">>}, root => [<<"r">>], rights => ro},
+                             #{point => [<<"data">>, <<"logs">>], provider => {grant, Provider, <<"l">>}, root => [], rights => ro}]),
                    files_of(erx_prog_handler_core:new(?PID, [], (files())#{
-                       table := Table ++ [#{point => [<<"data">>, <<"logs">>], provider => {grant, self(), <<"l">>},
+                       table := Table ++ [#{point => [<<"data">>, <<"logs">>], provider => {grant, Provider, <<"l">>},
                                             root => [], rights => rw}],
                        within := [{<<"/data">>, ro}]}))),
      ?_assertEqual({error, eacces}, Narrow([{<<"/bin">>, rw}])),
@@ -829,7 +831,8 @@ display_facet_entries_pass_the_core_test_() ->
 %% entry at or below one is refused, since the entry would hide the name or
 %% put a mount beneath a file.
 export_names_test_() ->
-    Bind = fun(Point) -> #{point => Point, provider => {grant, self(), <<"t">>}, root => [], rights => rw} end,
+    Provider = self(),
+    Bind = fun(Point) -> #{point => Point, provider => {grant, Provider, <<"t">>}, root => [], rights => rw} end,
     Start = fun(Entries, Within) ->
                     files_of(erx_prog_handler_core:new(?PID, [], (files())#{table := ?TABLE ++ Entries,
                                                                            within := Within}))
@@ -849,7 +852,8 @@ window_test_() ->
     NewOn = fun(Entries, Fds, Display) ->
                     erx_prog_handler_core:new(?PID, Fds, (files())#{table := ?TABLE ++ Entries, window => Display})
             end,
-    Bind = fun(Point) -> #{point => Point, provider => {grant, self(), <<"t">>}, root => [], rights => rw} end,
+    Provider = self(),
+    Bind = fun(Point) -> #{point => Point, provider => {grant, Provider, <<"t">>}, root => [], rights => rw} end,
     Grant = list_to_pid("<0.4242.0>"),
     %% The entry takes its tree and rights from the grant's handle.
     Dev = #{point => [<<"dev">>], provider => {grant, Grant, <<"dev-tree">>}, root => [<<"dev">>], rights => rw},

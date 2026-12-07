@@ -71,6 +71,12 @@ goes to the document of the subsystem its component pointer names.
 
 ## Bugs by subsystem
 
+* [Low] CPU frequency host test, a seeded fault that passes under load
+  (`test/host/erx_cpufreq_test.rb`, seed "the settled controls taken from the request: a set at
+  every reading", caught by `clamp_is_settled_test` in `test/erlang/erx_cpufreq_tests.erl`): the
+  seeded fault passed once in a full host run on a loaded host and was caught on a rerun. The case
+  times its readings with a 100 ms sleep, the likely cause, not yet confirmed; it should wait on an
+  event rather than a time.
 * [Medium] F2FS holds in the core state (erlang/apps/erx_f2fs/src/erx_f2fs_core.erl, `space/1`;
   erx_f2fs_clean.erl, `due/2`): the volume keeps whether the cleaner is due over the core state less
   its holds, which holds only because no space decision reads `#state.holds`, an argument by
