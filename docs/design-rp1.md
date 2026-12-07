@@ -70,24 +70,6 @@ whether RP1's writes through `pcie2` are coherent with the CPUs' caches,
 and the Ethernet address the firmware gives
 ([research-rp1-clocks.md](research-rp1-clocks.md#8-summary-and-open-items)).
 
-## What the code does today
-
-Nothing of RP1 exists. There is no platform record for the Pi 5, no
-`rp1` or `cgem` peripheral, and no manifest row that names a block inside
-a function's BAR. The device NIF writes a function's MSI-X entry 0 and
-masks every other ([design-runtime.md](design-runtime.md#the-device-nif));
-the PCIe design gives each function one message
-([design-pcie.md](design-pcie.md#the-choice)). The network domain's
-media are its own devices' transports and the `ether` interface, through
-which a domain that drives a medium lends it
-([design-wifi.md](design-wifi.md#the-ether-interface-and-wlan0)). The
-xHCI controller process already runs a controller that is not a PCIe
-function: it sends `open` and `master` only when its record names a PCIe
-place ([design-usb.md](design-usb.md#the-controller-process)). The
-Raspberry Pi 4's Ethernet PHY core, `erx_phy_c22`, drives a Broadcom
-PHY, as the Pi 5's is by its tree's `brcm,` properties; the model is
-unverified.
-
 ## The construction: a function and its parts
 
 RP1 is one PCIe function whose BAR 1 holds every peripheral at a fixed

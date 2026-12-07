@@ -1426,65 +1426,6 @@ Each test is paired with the fault that proves the code ran.
   once. Seeded: `erx_svc`'s read callback asking ntpd's loop; the read
   times out ([design-time.md](design-time.md#verification-and-testing)).
 
-## Order of work
-
-Each step lands with its tests and seeded faults above, none waits on a
-later one, and none leaves a command that worked before it broken: a
-path moves in the same step as every reader and writer of it.
-[todo-apps.md](todo-apps.md) ("Service trees at `/svc`") tracks the
-steps.
-
-1. **The interface.** `abi/services/svc.txt` with `svc_rights` and the
-   three limits; the row word `links none` in the services grammar, on
-   `svc` and `media`, and `erx_facets:table/1` marking from the word
-   instead of from the `media` interface.
-2. **The manifest.** The `start` and `machine` service rows name
-   `interface svc`; the manifest check's three refusals (AT8, AT9). The
-   trees stay where `place/1` puts them until step 4.
-3. **The client.** `erx_svc_client` with `read/4`, `command/3` and
-   `open/3`, its refusal of a `File` that leaves the tree, and the
-   chokepoint check of AT6. No command calls it yet.
-4. **The paths, with their callers.** In one step: the `/svc` entry with
-   `{facets, svc}` selecting by interface in every domain, in
-   `erx_ns:mount_facets/1`; `place/1` loses its `start` and `machine`
-   rows; `mount_own/2` places a service of interface `svc` at
-   `/svc/NAME` and keeps its name, and the interface its declaration
-   gives, as the entry's provider, and
-   `erx_starter_fs` and `erx_machine_fs` keep calling it; and every
-   writer of the old paths moves with them: `reboot` and `halt` write
-   the machine's `ctl` through the client, `service` writes the start
-   table's `ctl` through it, and the guide and README name
-   `/svc/start` and `/svc/machine`.
-5. **The inspection path, with its readers.** The start table's paths
-   become `[svc, start]` and `[svc, start, rows, Name]`, shown in the
-   service's directory, by the steps of
-   [design-service-namespace.md](design-service-namespace.md#order-of-work),
-   with every reader of them (`service`, the start service's tests,
-   the find-and-act palette), the guide and README.
-6. **`service`'s names.** `service` drops its blanket
-   `-erx_needs([start])`, resolves names in the order above, the system
-   domain's own mounts among them, shows system and domain names,
-   refuses run verbs for them, takes `purge` as its own verb, and gains
-   `-l`. Before this step, confirm how a tree's facet leads `service` to
-   its serving domain's record at `/proc/domains/ID` (the facet's node and
-   `boot_order`'s names); where nothing does, `status` of a system or
-   domain name shows the service's record alone.
-7. **The domain service.** `erx_domain:grant/4` and a create spec's
-   `facets` refuse an `svc` facet. The app trees (`erx_svc`,
-   `erx_svc_status`, the provider rule with its reserved-name refusal,
-   the grant records) are built by the item of
-   [todo-apps.md](todo-apps.md) against this design, installing app trees
-   with the `svc` interface's number.
-8. **Other designs' trees.** The Bluetooth design places its control
-   tree at `/svc/bluetooth` with `interface svc` and declares no
-   interface of its own, and its controller's line moves from `/line` to
-   `/dev/line` when that code is next touched; the WiFi domain's `wifi`
-   tree is `/svc/wifi`; each service's state moves into its directory
-   by the steps of
-   [design-service-namespace.md](design-service-namespace.md#order-of-work);
-   a drive's `status` and `ctl` move to
-   `/svc/media` only by a design of their own (`TODO.md`).
-
 ## Alternatives considered
 
 * **A root for each subsystem**: `/machine`, `/etc/start`,

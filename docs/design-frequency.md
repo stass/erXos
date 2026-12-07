@@ -262,30 +262,6 @@ states, however this may not always be the case" (8.4.3.3, 8.4.3.3.3).
   declared facet; there is no `sysctl`
   ([design-live.md](design-live.md#system-values-one-tree-many-views)).
 
-### What the code does today
-
-* **The card.** `tools/lib/erx/boot_partition.rb:207-213` writes
-  `arm_freq` and `force_turbo=1` only for a card whose settings hold a
-  clock, and `card_settings` (`:525-527`) gives one to a bench set alone.
-  A normal card's `config.txt` has no line for the ARM clock.
-* **The rows.** `abi/formats/vc_property.txt:73-75` declares two tags,
-  and a row carries two words (`:88`). `config/platforms/raspi4b.json`
-  has those rows and a key `arm_clock_hz`, 1500 MHz, which only the card
-  writer reads (`tools/lib/erx/platform.rb:155`).
-* **The call.** Fiasco's root backend sends a row and returns its answer
-  (`liberx/backend/fiasco/vc_mbox.c:108`). The domain library's two
-  firmware entries drop the answer (`liberx/system/dom_apply.c:1462-1495`),
-  and the device service offers the bridge's notification and `power/2`
-  alone (`erlang/apps/erx_domain/src/erx_devices.erl:58-60`).
-* **Readings and frequency.** The sensor driver is designed and not
-  built, and no module, inspection path or control names a CPU's level.
-* **Idle.** On Fiasco a CPU's record reports no idle time
-  ([design-fiasco.md](design-fiasco.md#reporting-kernel-objects)), and
-  Fiasco's idle thread stops the CPU until its next interrupt and enters
-  no deeper state by default
-  (`fiasco/kernel/src/kern/kernel_thread.cpp:259-276`); whether a
-  platform of the fork replaces that default was not searched for.
-
 ## Requirements
 
 Each names the consumer that needs it. The first ten are the contract of
@@ -1813,50 +1789,6 @@ firmware request at boot and one per change of a bound.
   each idle state adds, against the record's figures. The packages that
   change the scheduler's charge and the idle path come with before and
   after numbers from `tools/erx bench`, as every change to them does.
-
-## Order of work
-
-Each package is the final form of what it builds; none is replaced by a
-later one. The first three are what a mains-powered board needs, run on
-either kernel, and are ready. The fourth is a measurement. The rest are
-built for the first battery-powered board, or for the Pi 4 if the
-measurement shows its clock would rest lower; they need erXos's kernel,
-and each starts by setting its constants from that board's measurements.
-
-1. **The standing floor on the Pi 4.** The tag, `fw_cpu_clock` and the
-   three-word row in the ABI; `cpu_clocks` in the Pi 4's record in place
-   of `arm_clock_hz`, the manifest's two tables and the derived rows;
-   the library's entry and `erx_devices:cpu_clock/2`; `erx_cpufreq` with
-   `resolve/2`, the request, `step/3` with its wait, `verdict/2` and a
-   floor at the sustained level; the keeper with the pacing state; the
-   driver seam and `erx_cpufreq_vc`, whose `read/1` answers
-   `unsupported`; the inspection kind and paths. Probes F1 and F2 come
-   first. Its tests are the generator's, the mailbox core's, the pure
-   core's, the hosted service's without readings, the `virt` and
-   `raspi4b` cells and the board pass's first step. This package removes
-   the slowdown.
-2. **Readings.** With the sensor driver: `read/1` from its snapshot, the
-   check's rows that read one, and `limited`; the board pass's second
-   and fourth steps.
-3. **The control tree.** The `cpufreq` service and facet rows, the tree,
-   the grammar and its fuzz target, and the operator's cap in the
-   keeper's table; the board pass's third step.
-4. **The measurement** of the Pi 4's power and temperature at each
-   level, which decides whether its record gains powers.
-5. **Following.** The record's powers; a CPU's background time,
-   `erx_cpu_watch` and the charge core's cases; `cost/3`, `want/3` and
-   `follow/3`; `load` in the record.
-6. **Idle states.** `idle_states` and `wake_limit_us` in the record,
-   `erx_idle_pick`, the idle thread's use of it, the architecture's
-   entry, the wake limit as a bound, `erx_cpu_wake_limit`, the device
-   service's holder of a device's wake limit, and the CPU record's state
-   times.
-7. **With their first consumers, in any order:** `hold/3` and
-   `release/1` for a process of the system domain, with `cap_for/2`,
-   first for a battery's or a temperature's cap; the `pace` facet, first
-   for the display's frame; background work's rows; an energy
-   allowance's row; placement for the first machine with two clocks; the
-   Pi 5's record; an SCMI or CPPC driver.
 
 ## Alternatives considered
 

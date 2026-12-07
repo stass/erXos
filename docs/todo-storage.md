@@ -1133,3 +1133,8 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 * [Low] storage, the vault's partition at its first boot: the vault decides what a freshly formatted vault
   partition means on a machine whose vault was provisioned before, its TPM state included
   ([design-storage.md](design-storage.md#the-first-boot)).
+
+* [Medium] FAT power-cut harness ([design-crash-states.md](design-crash-states.md), design-storage's FAT section): the
+  harness and `Erx::FatVolume` are designed and not built; the volume tests, the media tree's tests and the generator
+  share `erx_ram_window` (`test/erlang/erx_ram_window.erl`), whose write-cut tests cut after every write count or sample
+  one cut in forty; moving the window proxies onto `erx_fault_plan` is an item of [todo-build.md](todo-build.md).

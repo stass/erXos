@@ -149,59 +149,6 @@ device property that makes a device non-transitional) is unverified
 here; [Verification](#verification) records each from the first run's
 report, and the design does not depend on any of it.
 
-### What the code does today
-
-* **The transport is virtio-mmio alone.** The device NIF finds a split
-  ring's registers in the `virtio_mmio` table by their generated
-  indices (`virtio_registers`,
-  `otp/erts/emulator/nifs/erxos/erx_device.c:1080-1114`) and runs
-  virtio's initialization in one sequence over them
-  (`split_ring_negotiate`, `:2125-2159`), which `erx_device_negotiate`
-  chooses by the record's peripheral (`:2733-2745`).
-* **The NIF maps one window.** `ERX_DEVICE_WINDOWS_MAX` is 1
-  (`erx_device.c:36`); a PCIe function's spec carries a window for
-  each placed BAR and its regions (`erx_device_record.erl`), of which
-  the open maps the first placed BAR's alone and refuses an MSI-X
-  table in any other (`decode_windows`, `decode_msix`,
-  `erx_device_nif.c`).
-* **Clusters already move.** xHCI's operational, runtime and doorbell
-  clusters sit where the controller's registers say, resolved once at
-  open by a pure machine (`erx_device_resolve_begin`, `resolve_layout`,
-  `erx_device.c:444-461`), with the MSI-X table kept apart from every
-  register (`bind_msix`, `:410-435`)
-  ([design-usb.md](design-usb.md#registers-at-offsets-the-controller-reports)).
-* **A PCIe holder's order.** xHCI's driver sends `pci:open` before it
-  opens its record, and on the negotiation's answer `reset`, its reset
-  done and its MSI-X table written, sends `pci:master` and continues
-  (`erlang/apps/erx_usb/src/erx_xhci.erl:175-198`), the order of
-  [design-pcie.md](design-pcie.md#who-programs-what-and-when).
-* **The PCIe parser takes at most one capability of each kind it
-  names** and refuses a second
-  (`erlang/apps/erx_pcie/src/erx_pcie_cfg.erl:352-362`), and of a
-  virtio function every vendor-specific capability of a type
-  `pcie_virtio_cfg` names, read whole, of which the first usable one of
-  each type is its region (`regions`, `:364-377`);
-  it passes over every other id.
-* **The drivers** read and acknowledge virtio-mmio's interrupt status
-  on each delivery (`erx_blk_virtio.erl:167-168`,
-  `erx_virtio_net.erl:196-200`, `erx_virtio_console.erl:132-133`) and
-  identify the transport by its magic, version and device id
-  (`erlang/apps/erx/src/erx_virtio.erl`).
-* **The drivers bring their devices up inside their starts.** The block
-  and network drivers open, identify and negotiate in `init/1` and
-  answer `ignore` on any refusal (`erx_blk_virtio.erl:92-102`,
-  `erlang/apps/erx_net/erxos/erx_virtio_net.erl:107-116`), so no process
-  is left to restart; the console's `init/1` stops
-  (`erx_virtio_console.erl:73-82`). The console's start and its line
-  tree's child id take the record's `path`
-  (`erx_virtio_console.erl:73`, `erx_uart_sup.erl:231`), which a PCIe
-  function's spec does not carry; the block driver's `info` answers
-  `virtio_mmio` whatever its record (`erx_blk_virtio.erl:142`).
-* **One block record per storage domain.** `erx_blk:choose/1` refuses
-  every record when the domain holds more than one
-  (`erlang/apps/erx_blk/src/erx_blk.erl:76-99`), before any driver
-  probes.
-
 ### The consumers
 
 | Consumer | Device | Needs |

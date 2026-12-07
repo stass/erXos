@@ -4908,7 +4908,7 @@ list ([todo-performance.md](todo-performance.md)):
    ([design-header-io.md](design-header-io.md#on-board-pins),
    [design-pinctrl.md](design-pinctrl.md#at-start)). The root's write of
    their functions at boot is the implementation that driver replaces
-   ([design-pinctrl.md](design-pinctrl.md#what-the-code-does-today)). The pin
+   ([design-pinctrl.md](design-pinctrl.md#before-and-after)). The pin
    table `hw/pins/bcm2711.txt` carries the four pins from Table 94. A
    `config.txt` line is no substitute: the firmware leaves GPIO 30 and
    31 inputs whatever the line asks. Whether WiFi's slot sets GPIO 34

@@ -394,6 +394,24 @@ additional tools, not whether existing security properties are enforced.
 The plan does not introduce a general state-machine generator or require
 SPIN, Alloy or a new property-testing dependency.
 
+### Order of work: recovery
+
+The design is [design-recovery.md](design-recovery.md); its work lands in this order.
+
+No ladder lands without its fault tests. The packages that build the
+tests come first or with the ladder they test:
+
+1. `erx_fault_plan` and the stand-ins' five modes; `Erx::Faults` with the
+   kinds already in the tree; the QMP probe.
+2. The relay kinds, with the first stack whose cell needs them
+   (Bluetooth's line, the network's backend).
+3. Each stack's ladder package then carries its layer-1 properties, its
+   layer-2 cases and the QEMU kinds the probe has confirmed, with every
+   seed, and a table in its test module that maps every rung, deadline,
+   attempt limit and admission bound of its ladder to the fault that
+   triggers it, the layer that injects it and the seed that removes it.
+   A row without all three does not land.
+
 ## M0: The tree, the toolchain and the oracle
 
 **Exit.** `make check` passes offline after `make fetch`: OTP 29.1.2,
@@ -1426,6 +1444,193 @@ the refusal of an untrusted signer or a flipped header byte, are exit
 criteria of M11; `purge`
 removing an app's directory is one of M10.
 
+### Order of work: app model
+
+The design is [design-app-model.md](design-app-model.md); its work lands in this order.
+
+Each step is one change with its tests, small enough for one review.
+Installing at run time comes first: without it every change to an app
+is a new image.
+
+1. **Installing at run time**, as
+   [design-packaging.md](design-packaging.md#installing-updating-and-removing)
+   states it and [Track A](#track-a-apps) splits it. The design
+   changes nothing in it.
+2. **Execution, in the designs.** The rows of [Sections of other designs that change](design-app-model.md#sections-of-other-designs-that-change) for design-files.md,
+   design-programs.md's P10, step 4 and "Users and files",
+   design-system.md's code objects, design.md and `files.txt`'s
+   comment, with book chapters 13 and 14.
+3. **Execution, in the code.** The rights type and its lowering, the
+   `exec` parameter and the manifest check's rule, the `home` field,
+   the handler's check for a start and a code `map`, `X_OK` for files
+   and directories, `mount -o`, with AM2's and AM3's tests and seeds.
+4. **Scripts.** `#!` in the handler's resolve step, with FreeBSD's
+   grammar and its fuzz target, the bytes handed to `rc` and `escript`,
+   the sealed description and `/dev/fd/N` in `liberx` for `awk`, the
+   `sealed` form of a run's `Start` for an Erlang command started
+   with the script, `/usr/bin` in the session's export,
+   and the edits of design-shell.md and design-programs.md.
+5. **The SDK's short path.** `erx-cc`, `erx-app pack FILE` for an
+   executable, `tools/erx app run`, and the guide's two pages.
+6. **Denials.** `deny` in `abi/manifest.txt`, judged against the
+   requested services, the reader and the session plan, and the edits
+   of design-apps.md and design-packaging.md.
+7. **Derived sums, with no change of behaviour.** The build computes
+   what the manifests state and the stated values are deleted; facet
+   quantities default. Whether a source row may already omit its
+   quantities is checked first.
+8. **The board's apps as packages.** The `app` row and facet rows
+   granted to `@app.NAME`, with the holder table's edit in
+   design-login.md; `ntpd`, then `bleuart` in a change of its own,
+   each passing the plan-against-plan test before its rows and release
+   script are deleted; clause 2's count at the whole offer.
+9. **The `users` pool.** The two parts at boot, the console lines'
+   walls, slices for every user's domain, the principal's budget and
+   memory quota deleted, `share`, `users_min`, and the edits of
+   design-system.md, design-domains.md, design-live.md and
+   design-packaging.md. Planned against property 12's planner, at the
+   least machine and at a large one, before any code.
+10. **Local memory.** The `memory` setting, judged at the whole wall
+    inside `users`, which needs step 9.
+11. **`within -f net` and `-m`**, with the program's sockets.
+
+### Order of work: app trees
+
+The design is [design-app-trees.md](design-app-trees.md); its work lands in this order.
+
+Each step lands with the tests and seeded faults of [design-app-trees.md](design-app-trees.md), none waits on a
+later one, and none leaves a command that worked before it broken: a
+path moves in the same step as every reader and writer of it.
+[todo-apps.md](todo-apps.md) ("Service trees at `/svc`") tracks the
+steps.
+
+1. **The interface.** `abi/services/svc.txt` with `svc_rights` and the
+   three limits; the row word `links none` in the services grammar, on
+   `svc` and `media`, and `erx_facets:table/1` marking from the word
+   instead of from the `media` interface.
+2. **The manifest.** The `start` and `machine` service rows name
+   `interface svc`; the manifest check's three refusals (AT8, AT9). The
+   trees stay where `place/1` puts them until step 4.
+3. **The client.** `erx_svc_client` with `read/4`, `command/3` and
+   `open/3`, its refusal of a `File` that leaves the tree, and the
+   chokepoint check of AT6. No command calls it yet.
+4. **The paths, with their callers.** In one step: the `/svc` entry with
+   `{facets, svc}` selecting by interface in every domain, in
+   `erx_ns:mount_facets/1`; `place/1` loses its `start` and `machine`
+   rows; `mount_own/2` places a service of interface `svc` at
+   `/svc/NAME` and keeps its name, and the interface its declaration
+   gives, as the entry's provider, and
+   `erx_starter_fs` and `erx_machine_fs` keep calling it; and every
+   writer of the old paths moves with them: `reboot` and `halt` write
+   the machine's `ctl` through the client, `service` writes the start
+   table's `ctl` through it, and the guide and README name
+   `/svc/start` and `/svc/machine`.
+5. **The inspection path, with its readers.** The start table's paths
+   become `[svc, start]` and `[svc, start, rows, Name]`, shown in the
+   service's directory, by the steps of
+   [design-service-namespace.md](#order-of-work-service-namespace),
+   with every reader of them (`service`, the start service's tests,
+   the find-and-act palette), the guide and README.
+6. **`service`'s names.** `service` drops its blanket
+   `-erx_needs([start])`, resolves names in the order [design-service-namespace.md](design-service-namespace.md) gives, the system
+   domain's own mounts among them, shows system and domain names,
+   refuses run verbs for them, takes `purge` as its own verb, and gains
+   `-l`. Before this step, confirm how a tree's facet leads `service` to
+   its serving domain's record at `/proc/domains/ID` (the facet's node and
+   `boot_order`'s names); where nothing does, `status` of a system or
+   domain name shows the service's record alone.
+7. **The domain service.** `erx_domain:grant/4` and a create spec's
+   `facets` refuse an `svc` facet. The app trees (`erx_svc`,
+   `erx_svc_status`, the provider rule with its reserved-name refusal,
+   the grant records) are built by the item of
+   [todo-apps.md](todo-apps.md) against [design-app-trees.md](design-app-trees.md), installing app trees
+   with the `svc` interface's number.
+8. **Other designs' trees.** The Bluetooth design places its control
+   tree at `/svc/bluetooth` with `interface svc` and declares no
+   interface of its own, and its controller's line moves from `/line` to
+   `/dev/line` when that code is next touched; the WiFi domain's `wifi`
+   tree is `/svc/wifi`; each service's state moves into its directory
+   by the steps of
+   [design-service-namespace.md](#order-of-work-service-namespace);
+   a drive's `status` and `ctl` move to
+   `/svc/media` only by a design of their own (`TODO.md`).
+
+### Order of work: service namespace
+
+The design is [design-service-namespace.md](design-service-namespace.md); its work lands in this order.
+
+No step waits on a later one, and a path moves in the same step as
+every reader and writer of it, the harness, the guide and README
+among them. Nothing here blocks release 0.2, and WiFi keeps
+`/proc/wifi` until its step. [todo-apps.md](todo-apps.md) tracks the
+steps.
+
+1. **The schema.** The `files` mark and the generator's rules of the
+   `svc` branch, with `erx_schema:service/1`, `erx_schema:files/1` and
+   the source check of the described names. The schema declares no
+   `svc` path yet, so nothing moves.
+2. **The scope.** `inspect_scope/4` with the grantee's id, the owner
+   `{service, NAME}` in `erx_inspector`, and coverage from the
+   grantee's installed grant records, read at each query.
+3. **The route.** The inspect view carries each service's server; the
+   worker and the agent route a service's path by it. `served_by`
+   stays for the paths that have not moved.
+4. **The directory.** The listing `svc` declared, `erx_procfs`'s two
+   roots, so `/proc` never lists it, and its three rules of
+   [Reading state](design-service-namespace.md#reading-state), the `/svc` entry's expansion by
+   installed name and `mount_own/2`'s placement, with
+   `erx_schema:files/1` the one list of a tree's files.
+5. **The start table.** `apps` becomes `svc start` and `svc start
+   rows`, `files ctl`, the collector `erx_start_records`, and every
+   reader: `service`, `ntpctl`, the find-and-act palette, the harness.
+6. **The CPU clocks.** `cpufreq` becomes `svc cpufreq clocks`.
+7. **Bluetooth.** `bt` becomes `svc bluetooth`, its controller's
+   attributes but the addresses of the class `owner`; the tree's `bonds`
+   file goes, `erx_bt_pair:bonds/0` lists the records, and a template
+   or package that lists them names `inspect` beside `bluetooth`.
+8. **WiFi.** `wifi` becomes `svc wifi`, its known networks, verdicts,
+   `config`, `last_end`, `counts` and `keeper` of the class `owner`. With the last path moved,
+   `served_by`, its checks and the service rows of
+   `scoped_machine_path/1` are deleted.
+9. **`service`.** `status` prints a described service's record, and
+   `-l` lists as [design-app-trees.md](design-app-trees.md#what-the-commands-show)
+   defines it.
+
+### Order of work: unkernel demo
+
+The design is [design-unkernel.md](design-unkernel.md); its work lands in this order.
+
+Each step is one change with its tests. Steps 1 to 4 need nothing of
+erXos and run now.
+
+1. **The fork and its pins.** The repository, the three host changes,
+   `deps.lock` with
+   erlang_wasm 0.17.0, the FreeBSD hot list, the units for the host's
+   runtime, and H3 to H8. If H3 to H8 fail on 0.17.0 and pass on
+   0.16.0, the pin is 0.16.0 until a later release passes.
+2. **The measurement behind [OD2](design-unkernel.md#open-decisions)**: Linux to `UK-42`
+   with units on the host's interpreter and on its BeamAsm build.
+3. **erlang_wasm's runtime option**, offered upstream, and H10; the
+   SDK's `SDK.txt` states the runtime's `system_architecture` and
+   emulator flavours, a line of the SDK table of
+   [design-packaging.md](design-packaging.md#the-sdk).
+4. **`unkernel_app`**, with H1, H2 and H9.
+5. **What erXos owes the app**: `tree apps`, app trees with `service
+   NAME CMD`, the `users` pool and [OD2](design-unkernel.md#open-decisions)'s outcome,
+   each in its own design's order.
+6. **In erXos**: the submodule `examples/unkernel/unkernel` with an
+   `ORIGIN.md` beside it, the example flag of the QEMU gate, the suite
+   and its `EXEMPT` entries; Q1 to Q5.
+7. **The Pi**: [OD6](design-unkernel.md#open-decisions), installing at run time, the
+   checklist.
+
+Outside [design-unkernel.md](design-unkernel.md), for later: Linux's distributions (Alpine, Debian)
+and FreeBSD's multi-user `minimal.uzip`, which need block devices backed
+by files in `/data`, unkernel_beam's `uk_block` holding raw files that
+the app domain's file layer must serve, and FreeBSD's `kwblk` speaking
+the same protocol, all unverified; the guests' network; host directories
+shared over 9p; `exec` over vsock, which needs kwtty in each guest.
+
 ## M6: Immutable code, lasting data
 
 **Goal.** The system's files come from immutable images read through one
@@ -1930,6 +2135,44 @@ own kernel. If it does, M7 replaces Fiasco at parity over the system Fiasco carr
 and M2, the kernel parts of M5 and M9, M8, the criteria 0.2 left to
 erXos's kernel and M11 on erXos's kernel close the downsides track F
 leaves.
+
+### Order of work: startup
+
+The design is [design-startup.md](design-startup.md); its work lands in this order.
+
+Each step lands with its suites passing.
+
+1. **The pending root and the mint's outcome**, before the virtio-pci
+   functions' work lands: the files core (`erx_fs_grant`, `erx_fs`,
+   `erx_fs_grants`, `erx_fs_mint`) and every caller of `erx_fs_mint` in
+   the same commit, the storage domain's three trees, Bluetooth's
+   control tree (`erx_bt_fs` sends its outcome; `mounted/0` goes) and
+   USB's input tree (`start_link/4`), so every intermediate commit
+   boots; the storage domain's holder and window-ask rule; the start
+   table's bound. Tests first.
+2. **The agent report, in one commit** of the runtime (`init`, `kernel`,
+   `erx_connections`, `erx_dist`'s insertion notice), the domain
+   service (`erx_domain_pid`, `erx_domain_srv`, `erx_domain_mints`) and
+   every reader of a domain's state and its connections' state, which
+   learns `reachable`: the ready report stops naming the agent, init
+   stops waiting, and the mint core takes grantees at their agent
+   report. Nothing outside the tree speaks the old protocol, so no step
+   carries both ([design.md](design.md#compatibility)). The
+   `native_domain` suite's lane party, whose domains already log an
+   unanswered ready report ([todo-liberx.md](todo-liberx.md)), learns
+   the agent's report and its answer in the same commit, since an
+   unanswered domain now stops at its boot timeout instead of booting
+   on. The network domain then drives a virtio-pci function with no
+   change of its own; the `pcie` suite's block, network and console
+   cells are the gate.
+3. **The deletions, one domain per commit**, each on its own suite:
+   a driver's registry wait for `pci`, wherever the virtio-pci work
+   carries one, the PCIe domain's `-eval`, the USB domain's, and the
+   Bluetooth domain's, whose commit also moves the store's read and the
+   window process's ask after their starts.
+4. **After 0.2,** the network links' and the SD card's bring-up after
+   their start, each with its domain's silent-device test, as
+   [todo-drivers.md](todo-drivers.md)'s item describes.
 
 ## The first release build, on Fiasco
 
@@ -2955,6 +3198,52 @@ refused at boot, by the root, once its pool cannot hold `root_memory`. Measures,
 bootable file and the device tree, the entry state, the memory map,
 whether `stdout-path` names the mini UART, where the framebuffer lies,
 and the time to the system runtime's first pet.
+
+### Order of work: frequency control
+
+The design is [design-frequency.md](design-frequency.md); its work lands in this order.
+
+Each package is the final form of what it builds; none is replaced by a
+later one. The first three are what a mains-powered board needs, run on
+either kernel, and are ready. The fourth is a measurement. The rest are
+built for the first battery-powered board, or for the Pi 4 if the
+measurement shows its clock would rest lower; they need erXos's kernel,
+and each starts by setting its constants from that board's measurements.
+
+1. **The standing floor on the Pi 4.** The tag, `fw_cpu_clock` and the
+   three-word row in the ABI; `cpu_clocks` in the Pi 4's record in place
+   of `arm_clock_hz`, the manifest's two tables and the derived rows;
+   the library's entry and `erx_devices:cpu_clock/2`; `erx_cpufreq` with
+   `resolve/2`, the request, `step/3` with its wait, `verdict/2` and a
+   floor at the sustained level; the keeper with the pacing state; the
+   driver seam and `erx_cpufreq_vc`, whose `read/1` answers
+   `unsupported`; the inspection kind and paths. Probes F1 and F2 come
+   first. Its tests are the generator's, the mailbox core's, the pure
+   core's, the hosted service's without readings, the `virt` and
+   `raspi4b` cells and the board pass's first step. This package removes
+   the slowdown.
+2. **Readings.** With the sensor driver: `read/1` from its snapshot, the
+   check's rows that read one, and `limited`; the board pass's second
+   and fourth steps.
+3. **The control tree.** The `cpufreq` service and facet rows, the tree,
+   the grammar and its fuzz target, and the operator's cap in the
+   keeper's table; the board pass's third step.
+4. **The measurement** of the Pi 4's power and temperature at each
+   level, which decides whether its record gains powers.
+5. **Following.** The record's powers; a CPU's background time,
+   `erx_cpu_watch` and the charge core's cases; `cost/3`, `want/3` and
+   `follow/3`; `load` in the record.
+6. **Idle states.** `idle_states` and `wake_limit_us` in the record,
+   `erx_idle_pick`, the idle thread's use of it, the architecture's
+   entry, the wake limit as a bound, `erx_cpu_wake_limit`, the device
+   service's holder of a device's wake limit, and the CPU record's state
+   times.
+7. **With their first consumers, in any order:** `hold/3` and
+   `release/1` for a process of the system domain, with `cap_for/2`,
+   first for a battery's or a temperature's cap; the `pace` facet, first
+   for the display's frame; background work's rows; an energy
+   allowance's row; placement for the first machine with two clocks; the
+   Pi 5's record; an SCMI or CPPC driver.
 
 ## 1b-J: The Raspberry Pi 5 on Fiasco
 

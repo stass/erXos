@@ -1167,22 +1167,6 @@ mount's state after it. A pulled Ethernet cable and a Bluetooth peer
 switched off join the same checklist. SD card errors cannot be made by
 hand on the boot medium and stay on layers 1 and 2.
 
-### Order of work
-
-No ladder lands without its fault tests. The packages that build the
-tests come first or with the ladder they test:
-
-1. `erx_fault_plan` and the stand-ins' five modes; `Erx::Faults` with the
-   kinds already in the tree; the QMP probe.
-2. The relay kinds, with the first stack whose cell needs them
-   (Bluetooth's line, the network's backend).
-3. Each stack's ladder package then carries its layer-1 properties, its
-   layer-2 cases and the QEMU kinds the probe has confirmed, with every
-   seed, and a table in its test module that maps every rung, deadline,
-   attempt limit and admission bound of its ladder to the fault that
-   triggers it, the layer that injects it and the seed that removes it.
-   A row without all three does not land.
-
 ## Alternatives considered
 
 * **Replay unacknowledged writes after a driver restart** (MINIX 3's

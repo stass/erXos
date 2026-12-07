@@ -1099,7 +1099,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   the pin controller's page with `erx_fiasco_vm_device_page`, whose mappings last the root's life, so GPFSEL0 to
   GPFSEL5 stay writable in the system domain after boot. That no second writer exists then rests on the root calling
   the setter once and on no stray store in the system domain's runtime. Deleting the root's write with the pin
-  driver's landing closes this ([design-pinctrl.md](design-pinctrl.md#what-the-code-does-today)): the page then has
+  driver's landing closes this ([design-pinctrl.md](design-pinctrl.md#before-and-after)): the page then has
   one mapping, the driver's.
 * [Medium] Fiasco backend, rights per handle (`liberx/backend/fiasco/object.c`, `erx_fiasco_cap_pass_body`): the
   generated admission plans check every call's handles and the rights its row names

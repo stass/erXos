@@ -187,8 +187,8 @@ because every read of a package is uncached
   row) and 2880 MiB on the Raspberry Pi 4, whose `max` is 4
   (`config/manifest/raspi4b-development.txt`, the `apps` row). The `users`
   pool that sizes an app's slice from the machine is designed
-  ([design-app-model.md](design-app-model.md#memory), step 9 of its
-  order of work) and not built.
+  ([design-app-model.md](design-app-model.md#memory), step 9 of the
+  [order of work](plan.md#order-of-work-app-model)) and not built.
 * Every app runs the interpreter image (`DomainStartup::APP_TEMPLATE`,
   `tools/lib/erx/domain_startup.rb:24-25`); the declaration has no
   field that chooses a runtime.
@@ -632,7 +632,7 @@ Flags carry no authority.
 
 | Need | How it is met | Where it is designed | Built |
 | --- | --- | --- | --- |
-| memory beyond 64 MiB | the declaration's `memory`, carved from `users` when the session starts; refused `no_memory` when `users` cannot hold it | [design-app-model.md](design-app-model.md#memory) | no: step 9 of its order of work ([OD4](#open-decisions)) |
+| memory beyond 64 MiB | the declaration's `memory`, carved from `users` when the session starts; refused `no_memory` when `users` cannot hold it | [design-app-model.md](design-app-model.md#memory) | no: step 9 of the [order of work](plan.md#order-of-work-app-model) ([OD4](#open-decisions)) |
 | a place for snapshots | `needs data`: `/data`, the app's own directory, `noexec` | [design-packaging.md](design-packaging.md#where-an-apps-files-lie) | yes |
 | a tree with `status`, `ctl` and files | `serves svc` | [design-app-trees.md](design-app-trees.md) | no ([todo-apps.md](todo-apps.md)) |
 | `service NAME CMD` | writes `CMD ...` to the app's `ctl` | [design-app-trees.md](design-app-trees.md#what-the-commands-show) | no: it lands with the first app whose tree has a `ctl`, which this is |
@@ -906,39 +906,6 @@ gate runs its suite. Of what it stands on, `tree apps`, the app's
 part 3); app trees, the `users` pool, a runtime choice for apps and
 the Pi's full RAM are not in [plan.md](plan.md).
 
-### Order of work
-
-Each step is one change with its tests. Steps 1 to 4 need nothing of
-erXos and run now.
-
-1. **The fork and its pins.** The repository, the three host changes,
-   `deps.lock` with
-   erlang_wasm 0.17.0, the FreeBSD hot list, the units for the host's
-   runtime, and H3 to H8. If H3 to H8 fail on 0.17.0 and pass on
-   0.16.0, the pin is 0.16.0 until a later release passes.
-2. **The measurement behind [OD2](#open-decisions)**: Linux to `UK-42`
-   with units on the host's interpreter and on its BeamAsm build.
-3. **erlang_wasm's runtime option**, offered upstream, and H10; the
-   SDK's `SDK.txt` states the runtime's `system_architecture` and
-   emulator flavours, a line of the SDK table of
-   [design-packaging.md](design-packaging.md#the-sdk).
-4. **`unkernel_app`**, with H1, H2 and H9.
-5. **What erXos owes the app**: `tree apps`, app trees with `service
-   NAME CMD`, the `users` pool and [OD2](#open-decisions)'s outcome,
-   each in its own design's order.
-6. **In erXos**: the submodule `examples/unkernel/unkernel` with an
-   `ORIGIN.md` beside it, the example flag of the QEMU gate, the suite
-   and its `EXEMPT` entries; Q1 to Q5.
-7. **The Pi**: [OD6](#open-decisions), installing at run time, the
-   checklist.
-
-Outside this design, for later: Linux's distributions (Alpine, Debian)
-and FreeBSD's multi-user `minimal.uzip`, which need block devices backed
-by files in `/data`, unkernel_beam's `uk_block` holding raw files that
-the app domain's file layer must serve, and FreeBSD's `kwblk` speaking
-the same protocol, all unverified; the guests' network; host directories
-shared over 9p; `exec` over vsock, which needs kwtty in each guest.
-
 ## Open decisions
 
 * **OD1. The packages' names.** An app runs one session at a time, so
@@ -965,7 +932,7 @@ shared over 9p; `exec` over vsock, which needs kwtty in each guest.
   which needs a guest of more than 9 GB.
 * **OD4. Memory before the `users` pool.** The demo's walls of 2 to
   4 GiB need the pool. Recommended: wait for step 9 of
-  design-app-model.md's order of work; steps 1 to 4 above proceed
+  the [app model's order of work](plan.md#order-of-work-app-model); steps 1 to 4 above proceed
   meanwhile. The alternative, a test machine that grows the `apps`
   row's budget by its added RAM, is mechanism the pool deletes.
 * **OD5. The FreeBSD release.** The fetch needs the FreeBSD kernel and

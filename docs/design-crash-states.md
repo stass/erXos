@@ -148,39 +148,6 @@ documentation was not fetched and its source is off limits, and its
 log format is known only from GPL code. It is
 [Alternatives considered](#alternatives-considered).
 
-### What the code does today
-
-* The volume tests, the media tree's tests and this generator share one
-  RAM window, `erx_ram_window` (`test/erlang/erx_ram_window.erl`): it
-  answers `info`, `read`, `write` and `flush` from a base image held as
-  one binary with the written sectors beside it, answers `eio` to every
-  write after a chosen count, as a stick pulled out mid-batch, and, as
-  the volume tests' read-only proxy, may answer every write `eio` and
-  tell the test of each flush. The volume write tests' removal test
-  cuts after every write count; another samples one cut in forty.
-* `erx_fault_plan` (`test/erlang/erx_fault_plan.erl`, on the
-  `fault-harness` branch) holds design-recovery's fault plans, and the
-  fake stick takes its faults from it; moving the window proxies onto
-  it is a `docs/todo-build.md` item there.
-* The FAT server writes each step's sectors as runs of contiguous
-  sectors, up to the window's `max_sectors` a write, which the generator
-  splits into sectors, and a flush after each step (`erx_fat_plan:apply/4`, called from `erx_media_volume`'s
-  `applied/2`), and ends the volume, by `answered/1` beside `applied/2`, at the
-  first request answered with an error (`answered/1`, beside them);
-  `erx_fat_dir:commit/1` answers the steps (`erx_fat_dir.erl`, module
-  documentation, "Steps").
-* `erx_fat:check/1` is the ownership check a writable mount runs
-  (`erx_fat.erl:42-52`); `erx_fat_check:check/2` is `fsck_fat`'s
-  checker, which [design-fsck-fat.md](design-fsck-fat.md) designs.
-* The window serves `read`, `write` and `flush`, with no write that is
-  durable on its own; it answers one request at a time, in order, and a
-  flush is the whole medium's (`erx_blk_window.erl:13-19`). The
-  virtio-blk driver requires `VIRTIO_BLK_F_FLUSH` and does not reset the
-  device itself, since nothing promises a reset keeps the volatile cache
-  (`erx_blk_virtio.erl:16-33`).
-* design-storage's FAT power-cut harness and `Erx::FatVolume` are
-  designed and not built.
-
 ## Requirements
 
 * **CS1. Every crash state, within a stated bound.** For a recorded

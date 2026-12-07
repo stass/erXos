@@ -1183,54 +1183,6 @@ make code follows from the image; a path never reaches a server the
 domain does not hold; a space never outlives its parent; only
 `erx_exec` copies code into a program and only the loader maps it.
 
-### Order of work
-
-Each step is one change with its tests, small enough for one review.
-Installing at run time comes first: without it every change to an app
-is a new image.
-
-1. **Installing at run time**, as
-   [design-packaging.md](design-packaging.md#installing-updating-and-removing)
-   states it and [plan.md](plan.md#track-a-apps) splits it. This
-   document changes nothing in it.
-2. **Execution, in the designs.** The rows above for design-files.md,
-   design-programs.md's P10, step 4 and "Users and files",
-   design-system.md's code objects, design.md and `files.txt`'s
-   comment, with book chapters 13 and 14.
-3. **Execution, in the code.** The rights type and its lowering, the
-   `exec` parameter and the manifest check's rule, the `home` field,
-   the handler's check for a start and a code `map`, `X_OK` for files
-   and directories, `mount -o`, with AM2's and AM3's tests and seeds.
-4. **Scripts.** `#!` in the handler's resolve step, with FreeBSD's
-   grammar and its fuzz target, the bytes handed to `rc` and `escript`,
-   the sealed description and `/dev/fd/N` in `liberx` for `awk`, the
-   `sealed` form of a run's `Start` for an Erlang command started
-   with the script, `/usr/bin` in the session's export,
-   and the edits of design-shell.md and design-programs.md.
-5. **The SDK's short path.** `erx-cc`, `erx-app pack FILE` for an
-   executable, `tools/erx app run`, and the guide's two pages.
-6. **Denials.** `deny` in `abi/manifest.txt`, judged against the
-   requested services, the reader and the session plan, and the edits
-   of design-apps.md and design-packaging.md.
-7. **Derived sums, with no change of behaviour.** The build computes
-   what the manifests state and the stated values are deleted; facet
-   quantities default. Whether a source row may already omit its
-   quantities is checked first.
-8. **The board's apps as packages.** The `app` row and facet rows
-   granted to `@app.NAME`, with the holder table's edit in
-   design-login.md; `ntpd`, then `bleuart` in a change of its own,
-   each passing the plan-against-plan test before its rows and release
-   script are deleted; clause 2's count at the whole offer.
-9. **The `users` pool.** The two parts at boot, the console lines'
-   walls, slices for every user's domain, the principal's budget and
-   memory quota deleted, `share`, `users_min`, and the edits of
-   design-system.md, design-domains.md, design-live.md and
-   design-packaging.md. Planned against property 12's planner, at the
-   least machine and at a large one, before any code.
-10. **Local memory.** The `memory` setting, judged at the whole wall
-    inside `users`, which needs step 9.
-11. **`within -f net` and `-m`**, with the program's sockets.
-
 ## Alternatives considered
 
 | Alternative | Why not |

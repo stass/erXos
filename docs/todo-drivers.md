@@ -378,7 +378,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
     behaviour, so it moves with the core's next change.
 
   Climbing (`new/1`, `failed/1`, `succeeded/1`, `rung/1`) has no caller yet: its first is the first stack
-  ladder package of design-recovery.md, "Order of work" (the SD driver's core or the BOT engine), which then
+  ladder package of [plan.md](plan.md#order-of-work-recovery) (the SD driver's core or the BOT engine), which then
   holds its count of consecutive failures in a ladder in place of its own.
 * [Low] CPU frequency, the board pass under load ([design-frequency.md](design-frequency.md#verification), the board
   pass's first step): its loaded hash ran with three busy loops in root's session, which runs one scheduler, so it
@@ -1061,7 +1061,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   platform record gains the clock `arm`, with levels 1500 MHz and 2400 MHz, once its port has checked
   `set_clock_rate` on its firmware as probe F1 does on the Pi 4; without it the Pi 5 runs as its firmware leaves it,
   which no boot has measured.
-* [Medium] CPU frequency, following the load ([design-frequency.md](design-frequency.md#order-of-work)): the design's
+* [Medium] CPU frequency, following the load ([design-frequency.md](plan.md#order-of-work-frequency-control)): the design's
   packages 5 and 6, built for the first battery-powered board, or for the Pi 4 if the measurement of its power at each
   level ([todo-performance.md](todo-performance.md)) shows its clock would rest below 1500 MHz. A CPU's background
   time and `erx_cpu_watch` in erXos's kernel with the charge core's cases, and `cost/3`, `want/3` and `follow/3` in
@@ -1069,7 +1069,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   service's holder of a device's wake limit. Each package starts by setting its constants from that board's
   measurements. Until then every clock stands at its sustained level and an idle CPU waits
   for its next interrupt. On Fiasco none of it exists (FD35).
-* [Low] CPU frequency, the parts that wait for a consumer ([design-frequency.md](design-frequency.md#order-of-work)):
+* [Low] CPU frequency, the parts that wait for a consumer ([design-frequency.md](plan.md#order-of-work-frequency-control)):
   the design's package 7, each part with its first consumer: `erx_cpufreq:hold/3` for a process of the system domain
   (a battery's or a temperature's cap, as a level or as a power), the `pace` facet with `erx_pace` (first for the
   display's frame), the rows and runtime priorities that place work below `ERX_URGENCY_BACKGROUND`, a row's energy allowance, and speed and
@@ -1178,3 +1178,32 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 * [Low] erx_blk_window: a request for more sectors than one device request carries (the transport's `max_sectors`)
   is refused with `einval` rather than split, so every client splits its own.
 * [Low] erx_blk_virtio: an interrupt storm costs a scheduler, bounded by the device's rate (Phase 1 residual).
+
+* [Medium] CPU frequency, the standing floor on the Pi 4 ([plan.md](plan.md#order-of-work-frequency-control), package 1;
+  [design-frequency.md](design-frequency.md)): `tools/lib/erx/boot_partition.rb` writes `arm_freq` and `force_turbo=1`
+  only for a bench card, and a normal card's `config.txt` has no line for the ARM clock; `config/platforms/raspi4b.json`
+  holds the rows and `arm_clock_hz` (1500 MHz), which only the card writer reads; the domain library's two firmware
+  entries drop the answer (`liberx/system/dom_apply.c`), and the device service offers the bridge's notification and
+  `power/2` alone (`erx_devices.erl`); no module, inspection path or control names a CPU's level, and the sensor driver
+  is not built. On Fiasco a CPU's record reports no idle time and Fiasco's idle thread enters no deeper state by
+  default (`fiasco/kernel/src/kern/kernel_thread.cpp`); whether a platform of the fork replaces that default has not
+  been searched for.
+* [Medium] pin control, the pin driver ([design-pinctrl.md](design-pinctrl.md#the-pin-driver)): no driver holds the pin
+  controller at run time and `/dev/gpio` ([design-header-io.md](design-header-io.md#devgpio)) is not built; the
+  system domain's root writes the on-board pins at boot (`kernel/core/bcm2711_pins.c`,
+  `liberx/backend/fiasco/bcm2711_pins.c`, `runtime_entry.c` `board_pins`) and keeps its mapping of the page writable
+  for the system domain's life. The pin driver takes that job over, and the root's core, shim, report and manifest
+  table are deleted with it. `hw/dts/raspi4b-uart3.dtso` names a pin group (`pinctrl-0`) that nothing reads; the same
+  pins are rows 4 and 5 of the header map.
+* [Medium] Raspberry Pi 5, RP1 ([design-rp1.md](design-rp1.md)): nothing of RP1 exists: no platform record for the Pi 5,
+  no `rp1` or `cgem` peripheral, no manifest row that names a block inside a function's BAR, and no pin writes; the
+  device NIF writes a function's MSI-X entry 0 and masks every other. That `erx_phy_c22` drives the Pi 5's Broadcom
+  PHY as the Pi 4's is unverified.
+* [Medium] virtio over PCI ([design-virtio-pci.md](design-virtio-pci.md)): the transport is virtio-mmio alone
+  (`split_ring_negotiate`, `erx_device_negotiate` in `otp/erts/emulator/nifs/erxos/erx_device.c`); the NIF maps one
+  window (`ERX_DEVICE_WINDOWS_MAX` is 1) and refuses an MSI-X table in any other BAR; `erx_pcie_cfg.erl` takes at most
+  one capability of each kind it names and refuses a second; the console's start and its line tree's child id take the
+  record's `path`, which a PCIe function's spec does not carry (`erx_virtio_console.erl`, `erx_uart_sup.erl`); the block
+  driver's `info` answers `virtio_mmio` whatever its record (`erx_blk_virtio.erl`); and `erx_blk:choose/1` refuses
+  every record when the domain holds more than one. xHCI's clusters and its `pci:open` then `pci:master` order are
+  built and are the model.

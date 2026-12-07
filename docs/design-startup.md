@@ -93,25 +93,6 @@ boot; under this design the format meets no deadline, which the medium
 boot's QEMU suite checks by formatting under a boot timeout shorter
 than its format ([Tests](#tests)).
 
-## What the code does today
-
-A domain's facets come in the answer to its connection agent's report,
-and `kernel`'s start waits for them, so every application after
-`kernel` starts holding them. The PCIe enumerator, the USB controllers
-and the Bluetooth stack start from `-eval`. A files mint answers at
-once with a pending root ([The pending root](#the-pending-root)). The
-storage domain starts the data volume as its tree's pending owner, then
-its data mints, each of which adds its grants as rows in the volume,
-and then the volume's mount in a process of its own, whose start returns
-before it asks for the data window; the mount mounts the volume,
-formatting it on a first boot, and hands the volume its state, which
-roots every row ([design-f2fs.md](design-f2fs.md#the-layout-and-the-mount)), and the
-`system` and `login_keys` mints ask for their windows in their
-preparers, after their starts. The Bluetooth
-store waits for its grant and reads in its `init/1`
-(`erx_bt_store.erl:206-220`), and the window process asks the store in
-its own (`erx_bt_fs.erl:93-96`).
-
 ## The construction
 
 A domain's start has three moments, each with one owner.
@@ -535,42 +516,6 @@ first; each fails against the tree it replaces.
 | `erx_starter_tests` | with the data grant's mount held, the rows start at their published defaults 10 s after the namespace answer, and the held read's answer then makes the table from the file, stopping a row it disables; with the answer first, a timer that fires after it changes nothing | no bound on the first read: no row starts while the mount is held; the timer not cancelled: the late timer replaces the file's table with the defaults |
 | QEMU `pcie` suite | the block, network and console cells boot with each device a virtio-pci function, `/data` mounted and the network up | the network driver started before the agent report's answer is installed: the bring-up finds no `pci` facet |
 | QEMU first-boot cell, the `medium_boot` suite | under a boot timeout shorter than the format, the medium's writes throttled, a first boot's listing of `/data` in the system domain, sent once the storage domain runs and while it formats, waits for the format and lists the volume | the mint's answer held until the mount: on a held format the operation fails at the mint core's deadline and the listing answers `eio`; the data window asked for in the holder's start: the storage domain is stopped at the boot timeout at every boot and the listing never lists the volume |
-
-## Order of work
-
-Each step lands with its suites passing.
-
-1. **The pending root and the mint's outcome**, before the virtio-pci
-   functions' work lands: the files core (`erx_fs_grant`, `erx_fs`,
-   `erx_fs_grants`, `erx_fs_mint`) and every caller of `erx_fs_mint` in
-   the same commit, the storage domain's three trees, Bluetooth's
-   control tree (`erx_bt_fs` sends its outcome; `mounted/0` goes) and
-   USB's input tree (`start_link/4`), so every intermediate commit
-   boots; the storage domain's holder and window-ask rule; the start
-   table's bound. Tests first.
-2. **The agent report, in one commit** of the runtime (`init`, `kernel`,
-   `erx_connections`, `erx_dist`'s insertion notice), the domain
-   service (`erx_domain_pid`, `erx_domain_srv`, `erx_domain_mints`) and
-   every reader of a domain's state and its connections' state, which
-   learns `reachable`: the ready report stops naming the agent, init
-   stops waiting, and the mint core takes grantees at their agent
-   report. Nothing outside the tree speaks the old protocol, so no step
-   carries both ([design.md](design.md#compatibility)). The
-   `native_domain` suite's lane party, whose domains already log an
-   unanswered ready report ([todo-liberx.md](todo-liberx.md)), learns
-   the agent's report and its answer in the same commit, since an
-   unanswered domain now stops at its boot timeout instead of booting
-   on. The network domain then drives a virtio-pci function with no
-   change of its own; the `pcie` suite's block, network and console
-   cells are the gate.
-3. **The deletions, one domain per commit**, each on its own suite:
-   a driver's registry wait for `pci`, wherever the virtio-pci work
-   carries one, the PCIe domain's `-eval`, the USB domain's, and the
-   Bluetooth domain's, whose commit also moves the store's read and the
-   window process's ask after their starts.
-4. **After 0.2,** the network links' and the SD card's bring-up after
-   their start, each with its domain's silent-device test, as
-   [todo-drivers.md](todo-drivers.md)'s item describes.
 
 ## Alternatives considered
 

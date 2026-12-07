@@ -126,45 +126,6 @@ service is a file tree its owner serves."
   ([design-files.md](design-files.md#narrowing-for-a-program), "Where
   the export and a grant meet"; `erx_prog_handler_core:joined/3`).
 
-### What the code does today
-
-* `abi/inspection.txt` declares the top-level paths `apps` and
-  `apps *name` (the start table and its rows), `time`, `cpufreq` and `cpufreq *name`, `bt` with
-  `connections` and `bonds` below it, and `wifi` with `scan` and
-  `networks` (lines 534-554). `bt` and `wifi` carry `served_by`, the
-  name of the configured domain whose runtime reports them.
-* `erx_inspector:scoped_machine_path/1` lists by hand the machine paths
-  a scoped facet reads: the machine, the CPUs, `[time]`, `[cpufreq]`
-  and its clocks, `[wifi]` and its scan
-  (`erlang/apps/erx/src/erx_inspector.erl`, lines 392-403).
-* `erx_domain_core:inspect_scope/4` answers `all` or `{principal, P,
-  D}`, and the query worker resolves it at each query to P's domains
-  and `{service, NAME}` for each grant record of D in the state
-  `installed`; no path under `svc` is declared yet, so the coverage
-  reaches nothing until the paths move.
-* `erx_inspect_agent:reports/2` lets an agent answer a served path when
-  `erx_schema:served_by/1` gives its own domain's name, and a path
-  `[svc, NAME | _]` when its declaration serves NAME as `svc`; the
-  domain service's inspect view names each `svc` service's server, by
-  which the query worker routes such a path, and no such path is
-  declared yet.
-* `erx_facets:table/1` turns the `/svc` entry into one entry for each
-  facet of interface `svc` the registry holds, at `/svc/NAME`, on the
-  facet's grant (`otp/erts/preloaded/src/erx_facets.erl`, lines
-  351-372).
-* The Bluetooth tree serves `pair`, `bonds` and `ctl`
-  (`erx_bt_fs_tree.erl`, line 56), and `erx_bt_records` collects the
-  same bonds as records.
-* The readers of the records call the inspector, not a file:
-  `ifconfig` reads `[wifi]` and `[wifi, scan]` (`erx_cmd_ifconfig.erl`,
-  lines 197 and 282), `ntpctl` `[apps, ntpd]` and `[time]`
-  (`erx_cmd_ntpctl.erl`, lines 205-206), `service` `[apps]`
-  (`erx_cmd_service.erl`, lines 103-119), and the web client its
-  session's facet. The test harness reads files:
-  `/proc/apps/NAME/status`, `/proc/time/status` and `/proc/cpufreq`
-  (`tools/lib/erx/apps.rb`, `kiosk.rb`, `soak.rb`, `net_device.rb`,
-  `session_domain.rb`).
-
 ## Requirements
 
 * **SN-R1.** A user finds a service's state and its commands in one
@@ -911,45 +872,6 @@ the last two are host tests.
 
 The fuzz targets are the existing ones: `/proc` names, which the view
 at `/svc` reads with the same code, and the inspect query decoder.
-
-## Order of work
-
-No step waits on a later one, and a path moves in the same step as
-every reader and writer of it, the harness, the guide and README
-among them. Nothing here blocks release 0.2, and WiFi keeps
-`/proc/wifi` until its step. [todo-apps.md](todo-apps.md) tracks the
-steps.
-
-1. **The schema.** The `files` mark and the generator's rules of the
-   `svc` branch, with `erx_schema:service/1`, `erx_schema:files/1` and
-   the source check of the described names. The schema declares no
-   `svc` path yet, so nothing moves.
-2. **The scope.** `inspect_scope/4` with the grantee's id, the owner
-   `{service, NAME}` in `erx_inspector`, and coverage from the
-   grantee's installed grant records, read at each query.
-3. **The route.** The inspect view carries each service's server; the
-   worker and the agent route a service's path by it. `served_by`
-   stays for the paths that have not moved.
-4. **The directory.** The listing `svc` declared, `erx_procfs`'s two
-   roots, so `/proc` never lists it, and its three rules of
-   [Reading state](#reading-state), the `/svc` entry's expansion by
-   installed name and `mount_own/2`'s placement, with
-   `erx_schema:files/1` the one list of a tree's files.
-5. **The start table.** `apps` becomes `svc start` and `svc start
-   rows`, `files ctl`, the collector `erx_start_records`, and every
-   reader: `service`, `ntpctl`, the find-and-act palette, the harness.
-6. **The CPU clocks.** `cpufreq` becomes `svc cpufreq clocks`.
-7. **Bluetooth.** `bt` becomes `svc bluetooth`, its controller's
-   attributes but the addresses of the class `owner`; the tree's `bonds`
-   file goes, `erx_bt_pair:bonds/0` lists the records, and a template
-   or package that lists them names `inspect` beside `bluetooth`.
-8. **WiFi.** `wifi` becomes `svc wifi`, its known networks, verdicts,
-   `config`, `last_end`, `counts` and `keeper` of the class `owner`. With the last path moved,
-   `served_by`, its checks and the service rows of
-   `scoped_machine_path/1` are deleted.
-9. **`service`.** `status` prints a described service's record, and
-   `-l` lists as [design-app-trees.md](design-app-trees.md#what-the-commands-show)
-   defines it.
 
 ## Alternatives considered
 

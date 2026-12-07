@@ -142,39 +142,6 @@ card ships a different tree, compiled from Linux 6.18's sources
 (`tools/lib/erx/board_tree.rb`), whose UART0 groups no record read for
 this design states: unverified.
 
-### What the code does today
-
-* **The header map** is built: the platform record's `pins`, the SoC
-  pin table `hw/pins/bcm2711.txt`, and the reader with its refusals
-  (`tools/lib/erx/header_map.rb`). `config.txt`'s `gpio=` lines come
-  from it.
-* **The root writes the on-board pins at boot.** The map's `onboard`
-  rows become the manifest's `onboard_pins` rows. The system domain's
-  root reads GPFSEL0 to GPFSEL5 and GPIO_PUP_PDN_CNTRL_REG0 to REG3,
-  plans new words in a pure C core that has fields for GPIO 28 to 57
-  alone (`kernel/core/bcm2711_pins.c`): each row's function, and its
-  pull unless the row's pull is `keep`, whose pull is never written. It
-  writes the pull words that change, then the function words that
-  change, so a pin takes its pull before its function drives it, reads
-  all ten back and prints one line (`liberx/backend/fiasco/bcm2711_pins.c`,
-  `runtime_entry.c` `board_pins`). It reaches the pull registers, past the
-  `0xb4` bytes the tree states, through the SVD's block of `0xf4`
-  ([design-shared-devices.md](design-shared-devices.md#pages-inside-a-domain)).
-  Its mapping of the page stays writable for the system domain's life.
-* **No driver holds the pin controller at run time.** `/dev/gpio` and
-  its core are designed in
-  [design-header-io.md](design-header-io.md#devgpio) and not built.
-* **No Raspberry Pi 5 code exists.** Its record, `erx_rp1` and its pin
-  writes are designs.
-* `hw/dts/raspi4b-uart3.dtso`, erXos's overlay that enables the host
-  link's UART, also names a pin group (`pinctrl-0`), which nothing
-  reads; the same pins are rows 4 and 5 of the header map.
-
-The root's write is the present implementation of "apply UART0's default
-state". The pin driver takes that job over, and the root's core, shim,
-report and manifest table are deleted with it
-([Before and after](#before-and-after)).
-
 ## The construction
 
 The board's pin table gives every pin one owner, and every owner's pins

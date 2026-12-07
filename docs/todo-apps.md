@@ -6,7 +6,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 ## Major initiatives
 
 * [Medium] services, state beside commands
-  ([design-service-namespace.md](design-service-namespace.md#order-of-work)): a system service's state
+  ([design-service-namespace.md](plan.md#order-of-work-service-namespace)): a system service's state
   is shown in its own directory, `/svc/NAME/status` and the directories beside it, where the code shows
   the start table at `/proc/apps`, the CPU clocks at `/proc/cpufreq`, Bluetooth at `/proc/bt` and WiFi at
   `/proc/wifi`. Not needed for 0.2, and WiFi keeps `/proc/wifi` until its step. In the design's order,
@@ -33,10 +33,10 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   Open with it, both for the release build: which attributes of Bluetooth and WiFi take the class
   `owner` (the design's open decision 1), and whether the device records move beside `/dev`
   ([todo-drivers.md](todo-drivers.md#planned-features)).
-* [Medium] apps, service trees at `/svc` ([design-app-trees.md](design-app-trees.md#order-of-work)): every
+* [Medium] apps, service trees at `/svc` ([design-app-trees.md](plan.md#order-of-work-app-trees)): every
   service's control tree is at `/svc/NAME`, as the start table's and the machine's are, and the code still mounts
   the controller's line at `/line` (`erx_ns:place/1`), and reports the start table at `/proc/apps`. In the
-  design's order of work, each path moving in the same step as its readers and writers: in one step the
+  [design's order of work](plan.md#order-of-work-app-trees), each path moving in the same step as its readers and writers: in one step the
   inspection path `[apps]` moved to `[svc, start]` and its rows to `[svc, start, rows, Name]`, by the item
   above, with every reader (`service`, the find-and-act palette, the tests); `service` without its blanket `-erx_needs([start])`, resolving system
   names first, its own mounts included, refusing run verbs for system and domain names, taking `purge` as its
@@ -225,7 +225,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `tools/erx boot --memory-mib`): QEMU virt's larger test machine gives apps its added RAM through the
   manifest's `apps` row. Delete that path, keeping only the raspi4b model's shrink, once the `users` pool
   sizes app memory from the machine at boot ([design-app-model.md](design-app-model.md#memory), step 9
-  of its order of work).
+  of [its order of work](plan.md#order-of-work-app-model)).
 * [High] [design-apps.md](design-apps.md): the code the design asks for, in the order
   [Track A](plan.md#track-a-apps) builds it. Built: the `start` rows and property 17's structural clauses and
   its planning clause (root's console session and each enabled row's session planned by the domain library beside
@@ -630,3 +630,13 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   a build identifier, read through one interface, with an ELF core reader, a GDB remote protocol client and
   views in the inspection schema, so a program's core file and a stub in a domain are two more targets of
   `tools/erx debug`, not a second debugger.
+
+* [Medium] service namespace, inspection under `/svc` ([plan.md](plan.md#order-of-work-service-namespace);
+  [design-service-namespace.md](design-service-namespace.md)): `abi/inspection.txt` declares no path under `svc`, so
+  the query worker's coverage (`erx_domain_core:inspect_scope/4`) and `erx_inspect_agent:reports/2` reach nothing there;
+  `erx_inspector:scoped_machine_path/1` lists the machine paths a scoped facet reads by hand; the readers of the
+  records call the inspector, not a file (`ifconfig` for `[wifi]` and `[wifi, scan]`, `ntpctl` for `[apps, ntpd]` and
+  `[time]`, `service` for `[apps]`, the web client its session's facet), while the test harness reads
+  `/proc/apps/NAME/status`, `/proc/time/status` and `/proc/cpufreq` (`tools/lib/erx/apps.rb`, `kiosk.rb`, `soak.rb`,
+  `net_device.rb`, `session_domain.rb`). The Bluetooth tree serves `pair`, `bonds` and `ctl` (`erx_bt_fs_tree.erl`) and
+  `erx_bt_records` collects the same bonds as records.

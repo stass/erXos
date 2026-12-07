@@ -393,6 +393,32 @@ document's "residual risks accepted" paragraph.
   19 items (9 Medium, 10 Low).
 * [Build, tooling and tests](docs/todo-build.md#planned-features): the build, the host tools, the test harnesses and the gates.
   11 items (7 Medium, 4 Low).
+* [Medium] bench, the Pi 4's HTTP boot stager (scripts outside the tree, `pi4_http_stage.rb` and `pi4_http_serve.rb`;
+  [design-bench.md](docs/design-bench.md#the-network-boot-the-stager-drives)): the stager reads the signing key with
+  no check but its size and renames `boot.img` and then `boot.sig` into the served directory, so a download between
+  the two renames gets one build's signature and the other's image; the server resolves its directory once, at its
+  start, and serves every regular file in it whose name fits its grammar. `Netboot`'s HTTP form and `tools/erx
+  netboot serve` replace both.
+* [Medium] bench, `blk` on the board (`tools/erx` `bench_blk`, `tools/lib/erx/blk_bench.rb`, `bench_guest.rb`;
+  [design-bench.md](docs/design-bench.md#the-construction-the-image-starts-the-benchmark-and-writes-its-lines-whole)):
+  `bench blk --env` boots only QEMU, prints the lines a person pastes at the board's system Erlang shell and judges a
+  saved log, and a load's answer (the loaded module's MD5) is matched by its shape only (`BEAM_DIGEST`), so a digit
+  lost on a real serial line loads another module, or runs other arguments, and nothing says so. The design's typed
+  set, whose image starts the benchmark and writes its lines whole, replaces it.
+* [Medium] bench, `posix` on the board (`PosixBench`, `BoardWalk`, `BoardRun`;
+  [design-bench.md](docs/design-bench.md#the-construction-the-walk-types-one-line-and-the-run-says-what-it-was-given)):
+  the board run admits only a benchmark with a native bench guest or a Linux counterpart (`tools/erx`, `bench NAME
+  --env`), so a program row has no board run; the design's typed entry, whose walk types one line and checks the
+  `CLOCK` line's arguments, is not built for it.
+* [Low] bench, `BoardRun#ended` (`tools/lib/erx/board_run.rb`): `walk.json` is written only as the walk ends, so a
+  walk killed part way leaves no record and `BoardRecord.import` refuses a typed set's log without it.
+* [Medium] bench, `rate` cells (`rate_cells`, `bench/peer/erx_peer_bench.c`): only `pipe-self` and the three
+  `copy-blocks` shapes have acts, and every other row's cells are reported `unsupported`.
+* [Medium] bench, the `erl` benchmark ([design-bench.md](docs/design-bench.md)): designed and not built; no
+  `bench/erx_erl_bench.erl` exists.
+* [Low] bench, the cycle probe on the Pi 4 (`bench_cycles_probe`, `test/guest/native_bench/cycles.c`;
+  `CONFIG_PERF_CNT_USER` in `config/fiasco/kernel.defconfig`): whether the firmware's levels above the kernel leave
+  the user-mode cycle-counter read untrapped on the board is unverified; one board boot of a bench image settles it.
 
 ## Other category documents
 

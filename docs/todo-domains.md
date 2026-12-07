@@ -906,3 +906,11 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   ([design-system.md](design-system.md#system-services)) once ordinary
   domains boot releases of their own.
 
+* [Medium] startup, authority before apps start ([plan.md](plan.md#order-of-work-startup);
+  [design-startup.md](design-startup.md)): a domain's facets come in the answer to its connection agent's report and
+  `kernel`'s start waits for them, so every application after `kernel` starts holding them; the PCIe enumerator, the USB
+  controllers and the Bluetooth stack start from `-eval`; the storage domain starts the data volume as its tree's pending
+  owner and its mount runs in a process of its own, whose start returns before it asks for the data window, and the
+  `system` and `login_keys` mints ask for their windows in their preparers, after their starts; the Bluetooth store
+  waits for its grant and reads in its `init/1` (`erx_bt_store.erl`), and the window process asks the store in its own
+  (`erx_bt_fs.erl`).
