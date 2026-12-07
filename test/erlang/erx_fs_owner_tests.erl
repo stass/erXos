@@ -374,9 +374,10 @@ work_stays_on_the_entry_it_came_on_test() ->
 %% A keeper that is the owner itself would never answer, as the owner answers no wait
 %% of its own: a read its tree hands to the owner's shell is answered eio at once and
 %% holds no row. erx_fs_owner_test_tree's pipe names the calling process its keeper,
-%% here the test, which is this core's shell.
+%% here the test, which is this core's shell and domain 1's sender (new/1).
 a_keeper_that_is_the_owner_is_answered_eio_test() ->
     Me = self(),
+    persistent_term:put({erx_dist, Me}, 1),
     {Tab, _} = Fs = ?TREE:new(),
     {ok, Root} = ?TREE:ino(Fs, []),
     {{ok, _, _}, O0} = erx_fs_owner:grant(11, 1, {ok, {Tab, Root}}, rw, erx_fs_owner:new(?TREE, Me)),
