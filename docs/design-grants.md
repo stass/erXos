@@ -690,9 +690,11 @@ operation, the system domain's in the facets answer.
 
 The rules are one Datalog program, `tools/lib/erx/grants.dl`, in the
 language of Strata (strata-datalog), a stratified Datalog engine in
-Ruby that the tree carries at `tools/strata/` (decision D2). The
+Ruby, fetched unmodified by `make fetch` at the commit and SHA-256
+`deps.lock` pins, into `build/third_party/ruby-strata-ca3bf78/`
+(decision D2). The
 program is the rules' one implementation, and the notation below is
-its language, specified by `tools/strata/LANGUAGE.md`: every relation
+its language, specified by Strata's `LANGUAGE.md`: every relation
 declares named, typed columns, a rule derives rows from rows, and
 `forbid LABEL if BODY` states a constraint the rows must never meet.
 No Ruby method restates a rule. The manifest check's grant module,
@@ -1149,7 +1151,7 @@ These look like wins and are not:
 * An interface declares its rights and their default; a service may
   state a ceiling.
 * The grant rules are a Strata program: a second language in the
-  manifest check, read by its specification, `tools/strata/LANGUAGE.md`.
+  manifest check, read by its specification, Strata's `LANGUAGE.md`.
   The grant module states each line as facts carrying its manifest
   line, and maps each finding's label to its message; each constraint
   keeps its one sample.
@@ -1233,14 +1235,21 @@ rule in Ruby.
    ceiling; aliases; omitted rights resolved to the default within the
    ceiling before any row's explicit rights are dropped; the files
    entry's two bits, the `homes` role and the write-and-exec rule, so executable homes
-   are kept; `SourceGrants.read_only` goes. Strata enters the tree at
-   `tools/strata/` with its `ORIGIN.md`, and the grant program and
-   module start with the rights rules and `above_ceiling`,
+   are kept; `SourceGrants.read_only` goes. Strata enters `deps.lock`
+   as a pinned commit and SHA-256, and the grant program and module
+   start with the rights rules and `above_ceiling`,
    `ceiling_outside`, `write_and_exec` and `home_rights`; until step 4
    writes lines, the module states each facet row as the line step 4
    writes for it, and until step 5 a derived row at its service row's
    line. Tests: defaults, write and exec, AM2 and AM3's,
-   `abi_schema_test`, the samples so far, lines.
+   `abi_schema_test`, the samples so far, lines. The evaluation left
+   two things for this step to settle when it writes `grants.dl`: its
+   comparison with today's check covered rights and roots, not
+   parameters, so the step's comparison includes them; and its
+   `low_port_*` constraints do not match today's `check_net_ports`
+   (`manifest.rb:3745`), which reads `net_unprivileged_port`, refuses
+   a shared low port per network server and checks `listen`, so they
+   stay out of the program, with that rule in `net_grant`.
 4. **Lines in the service row, parties only.** The `facet` record and
    its `name` label go; `manifest_edit.rb` and the suites' manifest
    generators write lines, and the module states its facts from them;
@@ -1372,8 +1381,8 @@ Each is taken.
   depends on it.
 * **D2. The rules are a Strata program.** The build evaluates the grant
   rules with Strata (strata-datalog, MIT), a stratified Datalog engine
-  in Ruby that the tree carries at `tools/strata/` and the manifest
-  check loads with `require`; the program `tools/lib/erx/grants.dl` is
+  in Ruby that `make fetch` fetches unmodified at a pinned commit and
+  SHA-256 (`deps.lock`) and the manifest check loads with `require`; the program `tools/lib/erx/grants.dl` is
   the rules' one implementation, and no Ruby method restates a rule.
   The start's narrowing of an app's offers stays the plan
   `erx_domain_core` makes in the system domain, where no Ruby runs.
@@ -1384,8 +1393,8 @@ Each is taken.
   (`~/erxos-scratch/strata-eval/`: `grants.dl`, `adapter.rb`,
   `compare.log`) derived both boards' grants, compared as grantee,
   service, root and rights, as today's check does, apart from D3's
-  intended change, in 6.6 to 7.8 ms a board; it compared no parameters,
-  which stay outside the program. What it
+  intended change, in 6.6 to 7.8 ms a board; step 3 of
+  [Order of work](#order-of-work) carries the comparison to parameters. What it
   costs: a second language in the manifest check, beside the Ruby that
   keeps the sums, budgets and parameter checkers; and a module that
   states the facts in the engine's terms. Strata has no compound value,
