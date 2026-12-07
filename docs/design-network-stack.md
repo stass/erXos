@@ -2621,7 +2621,16 @@ at a clock hint 10 ms after each refusal. Only the latest state is told,
 so a device that flaps its link fills nothing. The interface gives its
 `erx_dhcp4` the link's state and each change, which on `up` starts again
 from INIT-REBOOT, as `dhclient` does on a link change (`state_reboot`,
-`sbin/dhclient/dhclient.c:302-309`), and does nothing else: FreeBSD's
+`sbin/dhclient/dhclient.c:302-309`): a broadcast REQUEST for the lease
+it holds, which a NAK or `dhclient`'s `reboot_timeout` of 10 seconds
+without an answer (`sbin/dhclient/clparse.c:80`) ends by dropping the
+lease, where `dhclient` keeps the address until a new lease replaces it.
+So a link that comes up on another network, a WiFi station that joined
+another one among them, holds the old address only while it is asked
+for, and the interface never holds an address the client holds no
+lease for; a link back on the same network whose server stays silent
+for those 10 seconds loses its address until a server answers. The
+interface does nothing else on a link change: FreeBSD's
 IPv6 does nothing on a link event outside its `EXPERIMENTAL` option
 (`nd6_ifnet_link_event`, `nd6_rtr.c:339-351`), and `ether_output` tests
 only the interface's administrative and driver flags, not its link

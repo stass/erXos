@@ -103,6 +103,67 @@ renew_ack_and_nak_test() ->
     {Init, [unconfigure]} = erx_dhcp4_core:step({reply, reply(nak, X2, #{})}, Renewing, T1 + 5),
     ?assertEqual(none, erx_dhcp4_core:xid(Init)).
 
+%% A link that comes back up asks again for the lease it holds (INIT-REBOOT, RFC 2131
+%% sections 3.2 and 4.4.2; `state_reboot`, sbin/dhclient/dhclient.c:618-648): a broadcast
+%% REQUEST from 0.0.0.0 naming the address and no server. On a new network its server's
+%% NAK drops the lease at once; the same network's ACK keeps it without configuring again.
+reboot_test() ->
+    {Bound, _} = bound_core(),
+    T = 600 * 1000,
+    Rebooted = erx_dhcp4_core:reboot(Bound, T),
+    ?assertEqual(T, erx_dhcp4_core:next_deadline(Rebooted)),
+    {Rebooting, [{send, broadcast, ?ANY, #dhcp4{xid = X, ciaddr = ?ANY, options = Options}}]} =
+        erx_dhcp4_core:step(timeout, Rebooted, T),
+    ?assertMatch(#{message_type := request, requested_ip := ?ADDR}, Options),
+    ?assertNot(maps:is_key(server_id, Options)),
+    %% Another network's server refuses the address: the lease goes now, and a DISCOVER
+    %% follows after an exchange's first wait.
+    {Refused, [unconfigure]} = erx_dhcp4_core:step({reply, reply(nak, X, #{})}, Rebooting, T + 5),
+    ?assertEqual(none, erx_dhcp4_core:xid(Refused)),
+    {_, [{send, broadcast, ?ANY, #dhcp4{options = #{message_type := discover}}}]} =
+        erx_dhcp4_core:step(timeout, Refused, erx_dhcp4_core:next_deadline(Refused)),
+    %% The same network's server, any of them, confirms it: bound again, nothing configured.
+    Ack = reply(ack, X, ack_options()),
+    {Again, []} = erx_dhcp4_core:step({reply, Ack#dhcp4{options = (Ack#dhcp4.options)#{server_id => <<10, 0, 2, 3>>}}},
+                                      Rebooting, T + 5),
+    ?assertEqual(T + 1800 * 1000, erx_dhcp4_core:next_deadline(Again)),
+    %% An ACK for another address is not the answer.
+    ?assertEqual({Rebooting, []}, erx_dhcp4_core:step({reply, Ack#dhcp4{yiaddr = <<10, 0, 2, 99>>}}, Rebooting, T + 5)).
+
+%% No answer within dhclient's reboot_timeout of 10 s (sbin/dhclient/clparse.c:80;
+%% `send_request`, dhclient.c:1546-1553): the lease goes and the next send is a DISCOVER.
+%% dhclient keeps the address into INIT; erXos holds an address only with its lease.
+reboot_unanswered_test() ->
+    {Bound, _} = bound_core(),
+    T = 600 * 1000,
+    {First, [{send, _, _, #dhcp4{options = #{message_type := request}}}]} =
+        erx_dhcp4_core:step(timeout, erx_dhcp4_core:reboot(Bound, T), T),
+    Last = lists:last(sends_until(First, T + 10 * 1000)),
+    {Discover, [unconfigure, {send, broadcast, ?ANY, #dhcp4{options = #{message_type := discover}}}]} =
+        erx_dhcp4_core:step(timeout, Last, erx_dhcp4_core:next_deadline(Last)),
+    ?assertNotEqual(none, erx_dhcp4_core:xid(Discover)).
+
+%% The cores after each REQUEST sent at or before Until.
+sends_until(Core, Until) ->
+    case erx_dhcp4_core:next_deadline(Core) of
+        Due when Due =< Until ->
+            {Next, [{send, broadcast, ?ANY, #dhcp4{options = #{message_type := request}}}]} =
+                erx_dhcp4_core:step(timeout, Core, Due),
+            [Core | sends_until(Next, Until)];
+        _ ->
+            [Core]
+    end.
+
+%% A lease that ended while the link was down is not asked for again, and a client with
+%% no lease starts from a DISCOVER.
+reboot_without_lease_test() ->
+    {Bound, _} = bound_core(),
+    End = 100 + 3600 * 1000,
+    {_, [unconfigure, {send, broadcast, ?ANY, #dhcp4{options = #{message_type := discover}}}]} =
+        erx_dhcp4_core:step(timeout, erx_dhcp4_core:reboot(Bound, End), End),
+    {_, [{send, broadcast, ?ANY, #dhcp4{options = #{message_type := discover}}}]} =
+        erx_dhcp4_core:step(timeout, erx_dhcp4_core:reboot(new(), 50), 50).
+
 ignored_replies_test() ->
     {C1, [{send, _, _, #dhcp4{xid = X}}]} = erx_dhcp4_core:step(timeout, new(), 0),
     Offer = reply(offer, X, #{}),

@@ -22,8 +22,8 @@ the caller). An action is
 * `unconfigure`: the lease has ended or the server refused it; the interface drops it and
   goes back to its device's MTU.
 
-The phases are RFC 2131's (figure 5), without INIT-REBOOT, since the client keeps no lease
-across a restart:
+The phases are RFC 2131's (figure 5). INIT-REBOOT asks again for the lease the core holds
+when its link comes back up (reboot/2); the client keeps no lease across a restart:
 
 * `init`: on its deadline, a DISCOVER with a fresh transaction id, then `selecting`.
 * `selecting`: the first acceptable OFFER (an address that can be a host's, and a server
@@ -42,6 +42,19 @@ across a restart:
   left to T2 (renewing) or to the lease's end (rebinding), at least 60 seconds or the time
   left (section 4.4.5); at T2 the REQUEST is broadcast instead, and at the lease's end the
   lease is unconfigured and a DISCOVER starts again.
+* `rebooting`, which reboot/2 enters when the link comes back up with a lease held (RFC
+  2131 sections 3.2 and 4.4.2; `state_reboot`, sbin/dhclient/dhclient.c:618-648): a
+  REQUEST broadcast from 0.0.0.0 for the leased address, naming no server, sent again by
+  the exchange's backoff. An acceptable ACK for that address from any server renews the
+  lease, then `bound`; a NAK unconfigures it and returns to `init`, so a link that came up
+  on another network drops the old address when that network's server refuses it. A
+  deadline past `dhclient`'s `reboot_timeout` of 10 seconds from the first REQUEST
+  (sbin/dhclient/clparse.c:80; `send_request`, dhclient.c:1546-1553), or past the
+  lease's end, unconfigures the lease and starts a DISCOVER. Here `dhclient` keeps the
+  address into INIT until a new lease replaces it; erXos drops it, since an address no
+  server confirmed on this link may belong to another network: the interface holds an
+  address only while the client holds its lease. A link back on the same network whose
+  server stays silent for those 10 seconds loses the address until a server answers.
 
 Retransmissions in `selecting` and `requesting` follow `dhclient`'s timing rather than
 section 4.1's 4 seconds doubling to 64: whole seconds, from an interval of 3 seconds
@@ -110,7 +123,7 @@ never renewed.
 
 -include("erx_dhcp4_wire.hrl").
 
--export([new/4, step/3, next_deadline/1, xid/1, next_interval/3]).
+-export([new/4, reboot/2, step/3, next_deadline/1, xid/1, next_interval/3]).
 
 -export_type([core/0, event/0, action/0, lease/0, route/0]).
 
@@ -118,6 +131,7 @@ never renewed.
 -define(INITIAL_INTERVAL_S, 3).
 -define(BACKOFF_CUTOFF_S, 15).
 -define(REQUEST_SENDS, 5).
+-define(REBOOT_TIMEOUT_MS, 10000).
 -define(RENEW_MIN_MS, 60000).
 -define(LEASE_MIN_S, 60).
 -define(RENEW_MIN_S, 30).
@@ -132,7 +146,7 @@ never renewed.
 %% (RFC 2132); the classless routes come before the routers, as RFC 3442 section 3 asks.
 -define(PARAMS, <<1, 121, 3, 6, 15, 26, 51, 54, 58, 59>>).
 
--type phase() :: init | selecting | requesting | bound | renewing | rebinding.
+-type phase() :: init | selecting | requesting | bound | renewing | rebinding | rebooting.
 
 -doc """
 A route the lease installs on its interface, an erx_net_route row without the interface
@@ -184,6 +198,17 @@ A client for the interface with hardware address `Mac` and device MTU `Mtu`, sta
 new(<<_:48>> = Mac, Mtu, Gen, Now) when is_integer(Mtu), Mtu >= ?MTU_MIN, Mtu =< 16#ffff ->
     #core{mac = Mac, mtu = Mtu, gen = Gen, deadline = Now}.
 
+-doc """
+The client after its link came back up at `Now`: `rebooting` to ask again for the lease it
+holds, at once, or with none a new exchange from `init`, as new/4 starts one.
+""".
+-spec reboot(core(), integer()) -> core().
+reboot(#core{lease = none} = Core, Now) ->
+    Core#core{phase = init, xid = none, sends = 0, offer = none, deadline = Now};
+reboot(Core, Now) ->
+    {Xid, Gen} = draw_xid(Core#core.gen),
+    Core#core{phase = rebooting, xid = Xid, gen = Gen, began = Now, sends = 0, offer = none, deadline = Now}.
+
 -doc "When the client next needs a `timeout`.".
 -spec next_deadline(core()) -> integer() | infinity.
 next_deadline(#core{deadline = Deadline}) -> Deadline.
@@ -226,13 +251,22 @@ expired(#core{phase = bound} = Core, Now) ->
 %% The clauses below are tried in order: the lease's end first, then T2, then a plain
 %% retransmission of renewing or rebinding.
 expired(#core{phase = Phase, times = #times{expiry = Expiry}} = Core, Now)
-  when Phase =:= renewing orelse Phase =:= rebinding, Now >= Expiry ->
-    {Next, Actions} = discover(Core#core{lease = none, times = none}, Now),
-    {Next, [unconfigure | Actions]};
+  when Phase =:= renewing orelse Phase =:= rebinding orelse Phase =:= rebooting, Now >= Expiry ->
+    drop_and_discover(Core, Now);
+expired(#core{phase = rebooting, began = Began} = Core, Now) when Now - Began > ?REBOOT_TIMEOUT_MS ->
+    drop_and_discover(Core, Now);
+expired(#core{phase = rebooting, lease = #{addr := Addr}} = Core, Now) ->
+    Msg = client_message(Core, Now, #{message_type => request, requested_ip => Addr}),
+    retransmit({send, broadcast, ?ANY, Msg}, first_request(Core, Now), Now);
 expired(#core{phase = renewing, times = #times{t2 = T2}} = Core, Now) when Now >= T2 ->
     renew(Core#core{phase = rebinding}, Now);
 expired(#core{phase = Phase} = Core, Now) when Phase =:= renewing; Phase =:= rebinding ->
     renew(Core, Now).
+
+%% The lease unconfigured, then a new exchange.
+drop_and_discover(Core, Now) ->
+    {Next, Actions} = discover(Core#core{lease = none, times = none}, Now),
+    {Next, [unconfigure | Actions]}.
 
 %% A new exchange: a fresh transaction id and the first DISCOVER.
 discover(Core, Now) ->
@@ -315,7 +349,7 @@ reply(offer, #dhcp4{yiaddr = Addr, options = #{server_id := Server}} = Offer,
         false -> {Core, []}
     end;
 reply(ack, Ack, #core{phase = Phase, lease = Old} = Core, _Now)
-  when Phase =:= requesting; Phase =:= renewing; Phase =:= rebinding ->
+  when Phase =:= requesting; Phase =:= renewing; Phase =:= rebinding; Phase =:= rebooting ->
     case answers(Ack, Core) andalso lease(Ack, Core) of
         {ok, Lease, Times} ->
             {Core#core{phase = bound, xid = none, sends = 0, offer = none, lease = Lease,
@@ -330,7 +364,7 @@ reply(nak, #dhcp4{options = Options}, #core{phase = requesting, offer = Offer} =
         _ -> {Core, []}
     end;
 reply(nak, #dhcp4{options = #{server_id := _}}, #core{phase = Phase} = Core, Now)
-  when Phase =:= renewing; Phase =:= rebinding ->
+  when Phase =:= renewing; Phase =:= rebinding; Phase =:= rebooting ->
     restart(Core#core{lease = none, times = none}, Now, [unconfigure]);
 reply(_, _, Core, _Now) ->
     {Core, []}.
@@ -344,14 +378,15 @@ restart(#core{gen = Gen} = Core, Now, Actions) ->
 
 %% Whether an ACK answers the REQUEST outstanding: in requesting, for the offered address
 %% from the server that offered it; when renewing, for the leased address from the lease's
-%% server; when rebinding, which any server may answer, for the leased address.
+%% server; when rebinding or rebooting, which any server may answer, for the leased address.
 answers(#dhcp4{yiaddr = Addr, options = #{server_id := Server}},
         #core{phase = requesting, offer = #dhcp4{yiaddr = Addr, options = #{server_id := Server}}}) ->
     true;
 answers(#dhcp4{yiaddr = Addr, options = #{server_id := Server}},
         #core{phase = renewing, lease = #{addr := Addr, server := Server}}) ->
     true;
-answers(#dhcp4{yiaddr = Addr}, #core{phase = rebinding, lease = #{addr := Addr}}) ->
+answers(#dhcp4{yiaddr = Addr}, #core{phase = Phase, lease = #{addr := Addr}})
+  when Phase =:= rebinding; Phase =:= rebooting ->
     true;
 answers(_, _) ->
     false.

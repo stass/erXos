@@ -404,8 +404,9 @@ the Wi-Fi join and Bluetooth controller code use it. **Built.**
 ### 6.3.4 Variants, not flags
 
 The DHCP core's phase, the step of a lease it is in, is one value of
-`init | selecting | requesting | bound | renewing | rebinding`, not a
-set of booleans such as `have_offer` and `is_bound`. Two booleans have
+`init | selecting | requesting | bound | renewing | rebinding |
+rebooting`, not a set of booleans such as `have_offer` and `is_bound`.
+Two booleans have
 four combinations. If only three are legal, every writer must keep the
 fourth from occurring. A variant has exactly the legal values. The
 style guide makes this the rule: a state is one value of an

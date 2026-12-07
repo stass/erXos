@@ -683,10 +683,6 @@ handing call's socket process exit and its connection's, is not yet looked for. 
 * [Low] network, `erx_net_pipe` (`udp` end): any local user can send from the peer's loopback
   address and port, and strangers spend the `{active, 64}` window; a development host's
   residual.
-* [Low] network, `erx_dhcp4`: a link that comes back up restarts the client from INIT with a
-  fresh core, not INIT-REBOOT as the design's "The driver" says; the interface keeps the old
-  lease until the new `configure` replaces it. INIT-REBOOT within one run needs only the core's
-  last lease, not the stored state the item below waits for.
 * [Low] network, `erx_dhcp4_core`: an ARP probe of the offered address before using it, and a
   DECLINE when another host answers (RFC 2131 4.4.1, RFC 5227), behind a setting of the
   interface's `dhcp` mode, off by default as in `dhclient`. Today the address is announced with a

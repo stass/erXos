@@ -17,10 +17,10 @@ deadline, which the core keeps in milliseconds.
 The client starts with the link down and sends nothing until the interface reports it up,
 as `dhclient` waits for the link before it starts (`sbin/dhclient/dhclient.c:466-480`):
 a DISCOVER sent into a link still negotiating is lost, and the next would wait out a
-retransmission. A link that comes up after it was down starts the client with a fresh
-core, from INIT, as `dhclient` starts again when the link comes up (`dhclient.c:302-309`):
-the core has no INIT-REBOOT yet, so the interface keeps the old lease until the new
-one's `configure` replaces it.
+retransmission. A link that comes up after it was down reboots the core, as `dhclient`
+starts again from INIT-REBOOT when the link comes up (`dhclient.c:302-309`): it asks
+again for the lease it holds, and a link that came up on another network drops the old
+address when that network refuses it or no server confirms it (erx_dhcp4_core:reboot/2).
 
 Each lease configured is one log line, `dhcp: Name bound to Address`, as `dhclient` notes
 each binding (`dhclient.c:921`); the address is written as integers, so no text of a
@@ -36,8 +36,6 @@ server reaches the log.
 
 -record(state, {name :: term(),
                 iface :: pid(),
-                lladdr :: <<_:48>>,
-                mtu :: pos_integer(),
                 core :: erx_dhcp4_core:core(),
                 link = down :: up | down,
                 armed = infinity :: erx_net_clock:armed()}).
@@ -52,8 +50,8 @@ init(Name) ->
     {ok, #{pid := If, lladdr := Lladdr, mtu := Mtu}} = erx_net_tables:interface(Name),
     If ! {dhcp_attach, self()},
     %% The core stands unarmed, answering only xid/1, until the link is reported up,
-    %% which starts a fresh one.
-    {ok, #state{name = Name, iface = If, lladdr = Lladdr, mtu = Mtu, core = fresh(Lladdr, Mtu)}}.
+    %% which reboots it.
+    {ok, #state{name = Name, iface = If, core = fresh(Lladdr, Mtu)}}.
 
 -doc false.
 handle_call(_Request, _From, S) ->
@@ -69,8 +67,8 @@ handle_info({erx_net_if, {reply, #dhcp4{xid = Xid} = Msg}}, #state{core = Core} 
         Xid -> {noreply, arm(step({reply, Msg}, S))};
         _ -> {noreply, S}
     end;
-handle_info({erx_net_if, {link, up}}, #state{link = down, lladdr = Lladdr, mtu = Mtu} = S) ->
-    {noreply, arm(S#state{link = up, core = fresh(Lladdr, Mtu)})};
+handle_info({erx_net_if, {link, up}}, #state{link = down, core = Core} = S) ->
+    {noreply, arm(S#state{link = up, core = erx_dhcp4_core:reboot(Core, now_ms())})};
 handle_info({erx_net_if, {link, State}}, S) ->
     {noreply, S#state{link = State}};
 handle_info({erx_net_clock, hint}, S) ->
