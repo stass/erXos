@@ -2029,7 +2029,7 @@ CARDINALITY BOUND checked_by HELPER`.
 * `served_as` is stated by every interface, so no interface is served
   one way by omission. `tree` marks an interface whose grants are
   `erx_fs` grants of one tree, which the grantee mounts and speaks
-  9P2000.L to (`files`, `media`, `svc`, `windows`, `line` and `input`); `message` one served as a
+  9P2000.L to (`files`, `media`, `media_raw`, `svc`, `windows`, `line` and `input`); `message` one served as a
   message facet. It is the one source of that fact: the generator lists
   the `tree` interfaces for Erlang as `?ERX_TREE_SERVICES`, from which
   the domain service serves the system domain's such services as
@@ -2037,33 +2037,37 @@ CARDINALITY BOUND checked_by HELPER`.
   and the manifest check holds every receiver of such a facet to
   `files_max_frame_min` (property 16 of design-system.md).
   Of those, the interfaces whose parameters name `files_grant` as
-  their checker (`files`, `media` and `svc`) are the ones whose grants a
+  their checker (`files`, `media`, `media_raw` and `svc`) are the ones whose grants a
   namespace mounts with the rights the facet row states; the generator
   lists them for Erlang as `?ERX_FILES_GRANT_SERVICES`, and the manifest
   check tells them by the same checker.
 * `links none` says that no link in a grant of the interface is
   followed; an interface that does not state it has its links followed as the resolver's
   table in [design-files.md](design-files.md#resolving-a-path) says.
-  `media`, a drive's volumes, and `svc`, a service's own tree, state
-  it. The generator lists those interfaces for Erlang as
+  `media`, every drive's volumes, `media_raw`, every drive's sectors,
+  and `svc`, a service's own tree, state it. The generator lists those interfaces for Erlang as
   `?ERX_LINKS_NONE_SERVICES`, from which `erx_facets:table/1` marks
   every entry on a facet of one of them `nofollow` at each resolution,
   naming no interface itself ([design-drives.md](design-drives.md#links-and-rights),
   [design-app-trees.md](design-app-trees.md#links)).
-* `offered_to apps` says that an `offer apps` line may offer apps a
-  grant of the whole tree or service, because the interface's server
-  scopes each grant to its holder. It is the allow-list of the
+* `offered_to apps` says that an `offer apps` line may offer every app
+  a grant of the whole tree or service. It is the allow-list of the
   `unscoped` refusal of
-  [design-grants.md](design-grants.md#the-rules): an interface that
-  does not state it is offered to no app, unless its service has the
-  `parts` role, so a new interface stays out of apps' reach until its
-  file says otherwise. `net`, `windows`, `ble` and `inspect` state it;
-  of the `files` services only one with the `parts` role, the data
-  partition's, whose server roots each offer at the app's own
-  directory, is offered.
+  [design-grants.md](design-grants.md#the-rules): no general offer
+  reaches an interface that does not state it, unless its service has
+  the `parts` role, so a new interface stays out of apps' general reach
+  until its file says otherwise. `net`, `windows`, `ble` and `inspect`
+  state it because their servers scope each grant to its holder, and
+  `media_raw` because every drive's sectors are no app's own and the
+  raw-sectors decision of [design.md](design.md#decisions) lets a board
+  offer them whole; of the `files` services only one with the `parts`
+  role, the data partition's, whose server roots each offer at the
+  app's own directory, is offered. `media`, whose tree holds each
+  drive's `ctl`, does not state it, and `media_offered` refuses every
+  offer of it, named ones too.
 * The interface's rights are a set of names, and their default: `files`
   declares `read`, `write` and `exec`, default `read` and `write`;
-  `svc` and `media` declare `read` and `write`; a message interface's
+  `svc`, `media` and `media_raw` declare `read` and `write`; a message interface's
   rights are its operations, default all of them, and `net`'s are none
   ([design-grants.md](design-grants.md#rights)). A service row's
   `rights` ceiling lies within them, and the reader refuses a default

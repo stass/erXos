@@ -804,17 +804,15 @@ to one drive: an Erlang command holds its domain's grants whole. The
 report escapes every name from the medium, so printing it cannot drive
 the user's terminal. Nothing is written without `-y` or a "y".
 
-**Raw access in a release.** Development board manifests grant root's
-session `media_raw`. In a release build no session template holds it:
-the service is `confined`, so the manifest check refuses a `media_raw`
-line to any grantee but the system domain and, in a development build
-only, the system principal's templates (decision D6 of
-[design-grants.md](design-grants.md#decisions)), since native programs
-inherit the session's namespace unless their starter narrows it, and
-every program root starts would reach every drive's sectors
-([design-drives.md](design-drives.md#raw-sectors)). So a release's
-`fsck` answers `fsck: PATH: no raw sectors in this session`, and
-repairing a stick is a development build's, or another machine's.
+**Who may run it.** Every board manifest with drives grants root's session
+`media_raw`, in every build, and a board grants it to other people's
+sessions, or offers it to apps, as it chooses
+([design-drives.md](design-drives.md#raw-sectors)). Native programs
+inherit the session's namespace unless their starter narrows it, so
+every program such a session starts reaches every drive's sectors, as
+every program a FreeBSD user runs reaches the disks that user may
+open; `fsck` adds nothing to that. A session that holds no grant gets
+`fsck: PATH: no raw sectors in this session`.
 
 ## What is reused and what is new
 

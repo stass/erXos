@@ -5,8 +5,9 @@
 > refusal of a mapping that is writable and executable; the three
 > runtime images; and the escaping of untrusted text. Designed: budgets that refuse, CPU bands, devices behind an IOMMU,
 > the branch-predictor workaround at kernel entry, a safe decode of other domains' messages in the system domain, login
-> with a passphrase, the key vault, and the manifest's grants written
-> as lines of each service's row. Table 11.4 in section 11.13
+> with a passphrase, the key vault, the manifest's grants written
+> as lines of each service's row, and drives' raw sectors held in every
+> build and offered to apps. Table 11.4 in section 11.13
 > lists both in full.
 
 **Background needed.** [Chapter 2](02-microkernels.md) for
@@ -594,6 +595,20 @@ native program reaches `/dev/null` and the export's other devices
 whatever it was narrowed to; the same join at `/etc` is designed and
 not built ([chapter 14](14-files.md)).
 
+A drive's raw sectors show what inheriting the session's grants
+gives a person. The media domain serves them as files of a tree of
+their own, `/media/raw`, and a session holds that tree only where a
+line of its service's row grants it: root's in every build, other
+people's and apps' where the board writes so. Every program a person
+starts holds the session's entries unless its starter narrows them,
+so a program the person copied home opens `/media/raw/disk1/data`
+with no step of its own, and a starter that wants one drive hands
+the program `/media/raw/disk1` alone. Where FreeBSD gives the disk
+nodes to a group and puts people in it, erXos writes that one line;
+the files' own mode bits decide nothing. Root's grant in a
+development build is built; the rest is designed
+([design-drives.md, Raw sectors](../design-drives.md#raw-sectors)).
+
 ## 11.8 A worked example: who may set the clock
 
 A clock set a year ahead rejects every TLS certificate; a clock set
@@ -993,7 +1008,7 @@ gathers what holds today and what is designed.
 | handles | a per-task table; only the creator destroys; a destroyed object's or a closed handle's value answers `ERX_ESTALE`; rights in each entry, set by its creation kind, which a duplicate or a pass only narrows, and the right each call needs checked at every call | the right a pass needs for its items |
 | processes | exports, the funnel and the envelope | a safe decode of other domains' messages in the system domain; `max_request` checked in the funnel |
 | services | facets and their five checks; 64 domain names per principal | admission by CPU share; a generated admission path |
-| files | file grants of `ro`, `rw` or `rx`; narrowing for programs | |
+| files | file grants of `ro`, `rw` or `rx`; narrowing for programs | drives' raw sectors held in every build and offered to apps |
 | the clock | the facet path; the root's setter, a mapping of the time page and a copy into it each check the write right | |
 | memory and CPU | budget records that refuse nothing; a priority per band, apps lowest | budgets as walls; bands as a base and a ceiling; the urgent scheduler |
 | machine code | no single mapping writable and executable; JIT memory only for marked images; a plain object mappable writable and executable at two addresses | Fiasco's own refusal of a writable and executable mapping |

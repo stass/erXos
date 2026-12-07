@@ -604,7 +604,7 @@ violation fails the build with the property, the record and the field:
     Seeded violation: two grants of one network domain listing the same
     port below 1,024.
 16. **Every receiver of `files`, of `inspect` and of `code` takes its frames:** for each facet of an
-    interface `abi/services` declares `served_as tree` (`files`, `media`,
+    interface `abi/services` declares `served_as tree` (`files`, `media`, `media_raw`,
     `windows`, `line` and `input`), compared by number, the
     grantee (the system domain under the machine's system runtime limits, a
     configured domain or a session template) and the service's server

@@ -344,18 +344,20 @@ board's source does not hold and the build record lists:
   checker, and with the quantities its interface declares
   ([design-grants.md](design-grants.md#limits)); the template holds
   no other row, which the boot view checks. An `offer apps` line is
-  refused unless its interface carries `offered_to apps`, whose server
-  scopes each grant to its holder, or its service has the `parts` role,
+  refused unless its interface carries `offered_to apps` or its
+  service has the `parts` role,
   which roots each offer at the app's own part (`unscoped`); the data
   partition's storage service has that role, so an app's `data` grant
   is rooted among the app directories ([Where an app's files
-  lie](#where-an-apps-files-lie)). A service of the media interface is
-  never offered: its grant reaches every drive's volumes and the `ctl`
-  that ejects each drive
+  lie](#where-an-apps-files-lie)). A service of the `media` interface
+  is never offered, generally or by name (`media_offered`): its grant
+  reaches every drive's volumes and the `ctl` that ejects each drive
   ([design-drives.md](design-drives.md#paths),
-  [Commands](design-drives.md#commands)), all of the machine's
-  removable storage rather than anything of the app's own, and it has
-  neither the mark nor parts, so the check refuses its offer. `ble`'s
+  [Commands](design-drives.md#commands)). A board may offer
+  `media_raw`, every drive's sectors, whose interface carries the mark
+  and whose tree holds no `ctl`; an app that requests it and is not
+  denied it reaches every drive's sectors while it runs
+  ([design-drives.md](design-drives.md#raw-sectors)). `ble`'s
   `offer apps` line carries `services`, the GATT services apps may
   handle, so `ble_grant` checks it as it checks every `ble` grant, and
   each app's session holds it narrowed to the services its own package
@@ -511,7 +513,7 @@ the packages are well formed**, beside those of
    lines, checked by the rules of
    [design-grants.md](design-grants.md#the-rules): an `offer apps` line
    is refused unless its interface's ABI file says `offered_to apps`
-   (`net`, `windows`, `ble` and `inspect`) or its service has the
+   (`net`, `windows`, `ble`, `inspect` and `media_raw`) or its service has the
    `parts` role, as the data partition's storage service has, which
    roots each app's grant at its own directory
    ([Where an app's files lie](#where-an-apps-files-lie)); and `ble`'s
@@ -525,7 +527,8 @@ the packages are well formed**, beside those of
    `start` or `machine`, which would show it every device or let it command
    the start table or end the machine
    ([design-system.md](design-system.md#a-sessions-request)), or `media`,
-   whose grant reaches every drive. Property 17 checks the resolved
+   whose grant reaches every drive's `ctl`, which `media_offered` keeps
+   from named offers too. Property 17 checks the resolved
    manifest for `etc` whatever the rows' source, since every writable
    grant of the `etc` tree must belong to the system domain or to a
    template that holds a writable `start`

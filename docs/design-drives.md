@@ -38,7 +38,8 @@ Decisions every reader needs:
   ([How the grant reaches the media domain](#how-the-grant-reaches-the-media-domain)).
 * **One media domain holds every drive.** It holds no device, no window
   of the boot medium and nothing but the drives' grants, and it serves
-  one files service, `media`, which sessions mount at `/media`.
+  two trees: `media`, every drive's volumes, which sessions mount at
+  `/media`, and `media_raw`, every drive's sectors, at `/media/raw`.
 * **Detected, never declared.** The table decides where volumes lie;
   each volume's format is what its own bytes say, by a probe that
   follows FreeBSD's `fstyp`. No manifest row, table type byte or user
@@ -250,10 +251,13 @@ The probe uses it to name a littlefs volume and refuse it.
   drive's grant reaches the media domain through the grant records,
   mints and facets every configured domain's service uses, and its
   window through a process its facet starts.
-* **DR-R8. Authority.** Which domains see the drives is the manifest's
-  `media` facet rows' and nothing else's: a domain granted `media` sees
-  every drive, with its row's rights, and a domain not granted it sees
-  none. No grant narrower than every drive exists.
+* **DR-R8. Authority.** Which domains see the drives, and which reach
+  their sectors, is the lines of the manifest's `media` and `media_raw`
+  service rows and nothing else's: a domain holding `media` sees every
+  drive's volumes, and one holding `media_raw` every drive's sectors,
+  each with its line's rights, the drives present now and those plugged
+  in later alike; a domain holding neither sees none. No grant narrower
+  than every drive exists.
 * **DR-R9. Placing.** A session places the media tree, or any volume of
   it, wherever it likes in its own namespace, and removes it, with the
   shell's `mount` and `umount`, over namespace calls that exist.
@@ -379,8 +383,8 @@ drive.
   `media_list_entries`, 64, and `media_restarts`, 3, in
   `media_restart_window_s`, 60; one statfs type, `media`; the
   argument forms of the shell's `mount` and `umount`; and the modules of
-  `erx_media`; and for raw access the service `media_raw`, its tree at
-  `/media/raw` with the files `data` and `sN.data`, the process
+  `erx_media`; and for raw access the service and interface `media_raw`,
+  its tree at `/media/raw` with the files `data` and `sN.data`, the process
   `erx_media_raw`, and the outcomes `medium raw` and
   `sN_mount none raw` ([Raw sectors](#raw-sectors)).
 * **DR-R8.** A session reaches `/media` only through a `media` facet
@@ -388,12 +392,10 @@ drive.
   board manifest with a media domain grants one `media` facet to the
   system principal's session template, rights `rw`, so root's session
   reads and changes its drives and no other session of that manifest
-  sees them; a development board manifest grants that template
-  `media_raw` too, and a release manifest grants it to no session
-  template: the service is `confined`, so the manifest check refuses a
-  `media_raw` line to any grantee but the system domain and, in a
-  development build only, the system principal's session templates
-  ([Raw sectors](#raw-sectors)). The
+  sees them; every board manifest grants that template `media_raw`
+  too, rights `rw`, in every build, and grants or offers it to whom
+  else the board chooses: other people's templates by `grant` lines,
+  apps by `offer` lines ([Raw sectors](#raw-sectors)). The
   media domain holds the drives because each drive's window row names
   it, and no other row grants `drive`
   ([How the grant reaches the media domain](#how-the-grant-reaches-the-media-domain)).
@@ -790,7 +792,8 @@ media domain.
 
 A drive window, as every window, states no rights: the `drive` role is
 writable, so the media domain may write every drive. Which sessions may
-write a drive is the rights of their `media` facet rows (DR-R8), and
+write a drive is the rights of their `media` and `media_raw` lines
+(DR-R8), and
 whether a volume is written is the writable rule's
 ([The writable rule](#the-writable-rule)). A read-only drive, a medium
 that the media domain itself may not write, has no consumer, so the
@@ -803,8 +806,8 @@ allow-list, as for the domain `pcie` (the check of
 manifest that names the domain must be one the list admits, so a table
 the manifest gains later names it only once its list admits it.
 
-* **The media domain's list:** its drive windows; the one service it
-  serves, `media`, and the service of its durability facet
+* **The media domain's list:** its drive windows; the two services it
+  serves, `media` and `media_raw`, and the service of its durability facet
   ([Finishing a volume](#finishing-a-volume)); its facets of the system
   domain's service `log` ([design-log.md](design-log.md#the-log-facet));
   and its place in the
@@ -845,24 +848,30 @@ The manifest check refuses:
   drive record, and a row naming a block drive's holder that the
   holder's list does not admit;
 * more drives on one USB domain's controllers than `usb_drives_max`;
-* a `media` or `media_raw` service row of an interface other than
-  `media`, whose links a grantee would follow; a facet row of either
-  with rights `rx` is
-  refused as every row's parameters are, since the interface's rights
-  lack `rx`;
+* a `media` service row of an interface other than `media`, and a
+  `media_raw` row of an interface other than `media_raw`: the media
+  domain serves the tree a service's name selects, so a mismatch would
+  serve one tree under the other's contract, each drive's `ctl` under
+  an interface apps may be offered among them, or a tree whose links a
+  grantee would follow; a line of either with rights `rx` is refused as
+  every line's rights are, since neither interface declares `exec`;
 * a `service` row or a `facet` row of the interface `drive`, whose only
   grants are the drive windows, and a `service` row named `drive`, the
   service of every drive window's grant record;
-* an `apps` row whose `services` names a service of the interface
-  `media`, whatever its name: a `media` grant reaches every drive's
-  volumes (DR-R8) and each drive's `ctl` ([Paths](#paths),
-  [Commands](#commands)), so no app takes one, and no app package that
-  declares one is admitted
-  ([design-packaging.md](design-packaging.md#the-apps-row)).
+* an `offer` line, general or naming one app, of a service of the
+  interface `media`, whatever its name (`media_offered` of
+  [design-grants.md](design-grants.md#the-rules)): a `media` grant
+  reaches every drive's volumes (DR-R8) and each drive's `ctl`
+  ([Paths](#paths), [Commands](#commands)), which commands the drive
+  for every session that mounted it, and no app needs either, so no app
+  holds one, and no app package that requests one is admitted
+  ([design-packaging.md](design-packaging.md#the-apps-row)). An app
+  that needs a drive's sectors is offered `media_raw`, whose tree holds
+  no `ctl` ([Raw sectors](#raw-sectors)).
 
 The media domain's row allows it no sub-spaces (`spaces none`), since
-every format runs in its own processes. The row serves the one
-service `media`, and gives the system domain its durability facet ([Finishing a volume](#finishing-a-volume)). The
+every format runs in its own processes. The row serves the two
+services `media` and `media_raw`, and gives the system domain its durability facet ([Finishing a volume](#finishing-a-volume)). The
 release check refuses a release other than the media domain's that names
 `erx_media`, and a media domain's release that names `erx_storage`, the storage domain's
 application, or `erx_blk`, the block driver. FAT's read core, `erx_fat_read`, lies in `erx_fat`,
@@ -1760,8 +1769,12 @@ of its own, served as a tree that speaks 9P2000.L as `files` does, with
 `files`'s quantities and one parameter, its rights, `ro` or `rw`: a
 client's contract with a grant of it differs from a `files` grant's in
 that its links are a stranger's and are never followed. The `media`
-service row of the manifest names that interface, and so does the
-`media_raw` row ([Raw sectors](#raw-sectors)). The one fact that
+service row of the manifest names that interface. The `media_raw` row
+names an interface of its own, `media_raw`, with the same contract and
+rights, `links none` among them, because its tree is another: every
+drive's sectors and no `ctl`, so the ABI's offer mark can admit it to
+apps while `media` stays refused to them
+([Raw sectors](#raw-sectors)). The one fact that
 decides the mark is then the one that keeps a display from programs
 ([design-files.md](design-files.md#narrowing-for-a-program)): every
 facet a domain's registry holds carries its service's interface number,
@@ -1771,7 +1784,7 @@ and from the live grant record of its source for a facet
 `erx_domain:grant/4` installs. `erx_facets:table/1`, and
 `erx_facets:program_table/1` with it, gives every entry whose facet the
 registry holds as one of an interface whose row says `links none`, as
-`media`'s does ([design-abi.md](design-abi.md)), the mark, at each
+`media`'s and `media_raw`'s do ([design-abi.md](design-abi.md)), the mark, at each
 resolution. So the mark follows no name: not the facet's, which
 `grant/4` may choose freely, and not the grant's tree, which its server
 names and which keys identities alone. It is stored in no table and
@@ -1927,25 +1940,58 @@ mounts at `/media/raw`:
   walk of `/media/raw/diskN` asks the drive process for the medium as a
   walk of `/media/diskN` does, so its listing names every volume.
 * **Holding the grant is the authority.** `media_raw` is a service of
-  the `media` interface, so its grants carry the `nofollow` mark, take
-  the rights `ro` or `rw`, and are never offered to apps, as `media`'s
-  are not ([Manifest rows](#manifest-rows)). It is a tree of its own, and a
-  grant reaches the files of one tree
+  an interface of its own, `media_raw`: its grants carry the `nofollow`
+  mark and take the rights `ro` or `rw`, as `media`'s do, and its tree
+  holds sectors and no `ctl` ([Manifest rows](#manifest-rows)). It is a
+  tree of its own, and a grant reaches the files of one tree
   ([design-files.md](design-files.md#version-and-attach)), so no `media`
   grant reaches a sector whatever its rights, and a `media_raw` grant
-  reaches every drive's sectors and nothing else. The allow-list is the
-  lines of the `media_raw` service row, which is `confined`
-  ([design-grants.md](design-grants.md#roots)): every development board
-  manifest grants it, rights `rw`, to root's session template, and the
-  manifest check refuses a line to any grantee but the system domain
-  and, in a development build only, the system principal's session
-  templates, so in a release build no session template holds it
-  (decision D6 of [design-grants.md](design-grants.md#decisions)): a
-  program root starts inherits root's namespace unless its starter
-  narrows it, so a grant to root's template would hand every such
-  program every drive's sectors
-  ([design-fsck-fat.md](design-fsck-fat.md#security)), and a release's
-  system shell gains no raw sectors. The media tree's root lists one empty directory, `raw`,
+  reaches every drive's sectors and nothing else. Who holds it is the
+  lines of its service row, read as every service's are
+  ([design-grants.md](design-grants.md#the-relation-stated-at-the-service)),
+  and nothing else. A board that lets people and apps reach raw sectors
+  writes:
+
+  ```text
+  service media_raw
+    server @domain.media
+    interface media_raw
+    grant @session.system rw
+    offer apps ro
+  ```
+
+  * **People.** Every board manifest with drives grants root's session template,
+    `@session.system`, rights `rw`, in every build, and a board grants
+    other people's templates by name or as `users` where it chooses. A
+    session that holds the grant mounts `/media/raw`, and every program
+    a person runs from it holds what the session holds unless its
+    starter narrows it
+    ([design-shell.md](design-shell.md#starting-programs), P1 of
+    [design-programs.md](design-programs.md#invariants)). So a program
+    the person copied into a home that runs programs opens
+    `/media/raw/disk1/data` as a FreeBSD program opens `/dev/da1`, and
+    `fsck`, `newfs_msdos` and `dd` need nothing of their own.
+  * **Apps.** The interface's ABI file says `offered_to apps`, so a
+    board may offer it to every app, `offer apps ro` or `offer apps rw`,
+    or to one package of the image, `offer @app.N`, as it chooses; no
+    release manifest offers it unless its board says so. An app that
+    requests it in its sealed declaration and is not denied it holds
+    every drive's sectors while it runs. The grant is rooted at the
+    whole tree, not at a part of the app's own, since no drive is any
+    app's: `media_raw` is the one tree an offer to apps gives whole, as
+    the raw-sectors decision of [design.md](design.md#decisions)
+    accepts.
+  * **No mode bits and no group.** A file's read and write bits gate
+    nothing in erXos
+    ([design-app-model.md](design-app-model.md#the-execute-bit)), and a
+    session's `/etc/group` holds its own principal and `nobody`
+    ([design-programs.md](design-programs.md#the-posix-lite-personality),
+    "Users and files"), so the raw files show no `operator` group and
+    no mode that pretends to decide anything. The grant is what a
+    FreeBSD administrator states as a disk node's group and mode and the
+    users put in that group.
+
+  The media tree's root lists one empty directory, `raw`,
   beside the drives, so the mount point exists for a session that holds
   no `media_raw` grant too, as the release slice's `/media` does for one
   that holds no `media` grant.
@@ -2114,8 +2160,12 @@ deleted files' sectors included. Nothing else: it cannot eject, since
 that medium alone through its proxy, under the grant's share, so the
 program reaches no other drive, no memory of the media domain, nothing
 of the transport's domain beyond that medium's sectors, and nothing of
-the boot medium. Through an entry that is not narrowed, the same for
-every drive.
+the boot medium. Through an entry that is not narrowed, and through an
+app's grant, which nothing narrows, the same for every drive, those
+plugged in after the program or the app started among them. A writing
+open ends whatever mount of the drive another session holds, as
+"A writing open takes volumes out of service" states, and the contract under
+[Security](#security) lists what that costs.
 
 ## Where each parser runs
 
@@ -2303,6 +2353,54 @@ every stick, as on a desktop. A program holding a drive's raw sectors
 reaches what [Raw sectors](#raw-sectors) states and no more; a crafted
 medium it reads is its own parser's to survive, in its own process.
 
+**The raw sectors contract.** A board that grants or offers
+`media_raw` accepts what follows, for every holder, a person's program
+and an app alike.
+
+* **The system disk is out of reach by construction.** The media
+  domain holds no device and no window of the boot medium, and only a
+  `drive` window row makes a medium a drive; the manifest check refuses
+  a drive window held by any domain but the media domain, a drive's
+  device held by the system domain, and a `block` device with a drive
+  window and any other window, so the device whose partitions the
+  system boots from is never a drive ([Manifest rows](#manifest-rows)).
+  No line of any service reaches the slots, the vault's partition or
+  the data partition through `/media/raw`, whatever it says.
+* **A holder reaches drives plugged in later.** The grant is the tree
+  of every drive, not a list of the drives present when it was made: a
+  stick inserted while a holder runs is reachable at once. A medium's
+  removal ends its opens, which answer `eio`, and leaves the grant; the
+  next medium in that drive is reachable as the first was.
+* **A raw writing open finishes another session's mounted volume.** It
+  finishes the volumes it covers, flushed, whoever mounted them; their
+  fids answer `eio`, and they return only when the last writer has
+  closed ("A writing open takes volumes out of service"). Nothing the
+  mount had acknowledged is lost, since the finish flushes it first,
+  but the other session's opens of that volume end. This is a
+  documented difference from FreeBSD: its GEOM layer, as geom(4) is
+  summarized, refuses to open a disk for writing while a mounted file
+  system holds it, unless `kern.geom.debugflags` allows it; that
+  behaviour was read through a summarizing fetch and is unverified. It
+  gains a repairer or an imager that works on a stick another session
+  mounted without that session's help, and it breaks that session's
+  open files on the stick, for whoever shares a machine with a raw
+  holder. A reading open ends nothing, and can see a batch half
+  committed.
+* **Crafted media can restart the media domain.** A holder with `rw`
+  writes any bytes, and the media domain reads them at the last close
+  as it reads any stranger's medium. Each parser's failure ends at most
+  that medium's mounts; volumes that together exhaust the media
+  domain's memory end the media domain, whose restart mounts every
+  medium again and loses every mount's unflushed writes (DR-R2,
+  [Time and memory](#time-and-memory)). Through `media_raw` a holder no
+  longer needs a hand on the stick to present one.
+* **Nothing on a data partition widens it.** Grant and offer lines lie
+  only in the boot image's manifest; an app holds an offer only when its
+  sealed declaration requests it, and the machine's settings only deny
+  (AM1 of [design-app-model.md](design-app-model.md#invariants)).
+  No file on a data partition or on a drive names a grantee, a right or
+  a drive.
+
 ## Verification
 
 Each passing case is paired with a seeded fault that must make it fail,
@@ -2331,6 +2429,7 @@ so a pass shows the code under test ran.
 | `erx_erofs:mount_source/2` over `erx_media_blocks` on fsimg images and on the reader's existing cases, which leave `erx_verity`'s `unchecked` mode; an fsimg image with a compression feature bit set refused with `erofs: compressed images are not supported`, and one with a compressed inode answering `enotsup` there | `erx_media_blocks` reading past its volume, which a fixture image at a partition's start shows; the compression bits taken as any other incompatible bit, so the refusal names bits instead of compression |
 | the EROFS calls check: no module but `erx_erofs` and `erx_media_erofs` calls `mount_source/2`; `erx_verity` has no `unchecked` | each with a seeded violation: `erx_ns` calling `mount_source/2`; `unchecked` restored |
 | the manifest check's drive rules and the release check | each rule with a seeded manifest or release that breaks it alone |
+| the raw grant's lines in the manifest check: in a release manifest, `grant @session.system rw`, `offer apps rw` and `offer @app.kiosk ro` of `media_raw` are accepted, the app template holds `media_raw` `rw` of the whole tree and `kiosk` `ro`; `offer @app.kiosk` of `media` is refused `media_offered` and `offer apps` of it `unscoped`; a `media` row of the interface `media_raw` and a `media_raw` row of the interface `media` are each refused | `media_raw`'s source restriction to root's template left in the manifest check, so the release manifest's offers are refused; `media_offered` judged on general lines alone, so the named offer of `media` is accepted; the interface check made of `media_raw`'s row alone, so the `media` row of the interface `media_raw` is accepted |
 | the media tree's renames: a rename between two volumes answers `exdev` with neither volume asked, one inside a volume reaches it | the volume comparison dropped, so the rename reaches the source volume |
 | `mount` and `umount`: `mount /media/disk0/s1 /mnt` reads the volume at `/mnt`, `mount -r` refuses a write through `/mnt` with `erofs` while `/media/disk0/s1` still writes, `umount /mnt` removes the entry, a `/dev` source and `-t` are refused naming the working form, `umount` of a path that is no entry names `eject` | `-r` dropped, so the write through `/mnt` succeeds; `umount` that ejects, so `/media/disk0/s1` ends |
 | raw sectors over the fake window, with sentinel sectors around each volume: a `media_raw` grant lists `data` and `sN.data` under each drive, and a `media` grant of either rights reaches no raw file, nor does a program's entry on it narrowed to `rw`; a read of `s2.data` at 0 answers volume 2's first sector; offsets and counts not multiples of 512, and writes past the end or whose sum overflows, answer `einval`; a 64 KiB read whose last 4 KiB lie past the end answers 60 KiB; a 64 KiB write lands as 16 pieces of 8 sectors on a window whose `info` names 8 and as 2 of 64 on one that names 64, in order; a reading open leaves `s1` mounted; a writing open of `s1.data` finishes `s1` (its last batch on the fake window first), answers `eio` to an old fid, shows `sN_mount none raw` and leaves `s2` served; a writing open on a window whose flush answers `enotsup` is refused `erofs`, no second flush is sent, and `s1` mounts again; while a first writer of `s1.data` holds a write at the fake window, a second writer whose flush fails and one of `data` whose finish of `s2` fails are each refused, and `s1` returns only after the first writer closes and its write is answered; two writers closing in both orders, writers of `data` and `s1.data` together, and readers during writes, after each of which `s1` returns only when the last writer has closed; a write held at the fake window while its writer closes, while its holder ends, and while its grant ends: `s1` returns only after that write is answered and the window flushed; the raw process killed with a writing open and a write held at the fake window, after which the medium shows `idle failed` naming the raw process, the next walk asks the grant again, a request carrying the old reference, queued at the grant or sent after the ask, is refused unissued, the held write is answered before the fresh window's first request, and the medium mounts from the fresh window, its table read again; the raw process killed with only reads outstanding, through a reading open, the same; `eject` with a write queued behind the raw process's finish, which answers `eio` and reaches no window; a writing open of `data` shows `medium raw` and its last close mounts the medium afresh, the table read again; a volume whose boot sector is unreadable has its `sN.data`, a medium whose table is refused has `data` alone, and one whose reading failed has no raw file; `eject` after raw reads alone sends no flush, so a window whose flush answers `enotsup` ejects `ok` | the open answered before the finish, so the volume's last batch lands after the program's first write; the placement skipped for `sN.data`, so a write past the volume's end touches a sentinel; the holder's end not counted as a close, so `s1` never returns; the volume returned at the last close without waiting for unanswered writes, so the held write lands after the new mount's first read; the raw process's finish not closing admission, so the queued write is answered `ok` after the eject's flush; a refused open handing back its volumes itself, so `s1` mounts while the first writer's write is held; the barrier flushing with no write sent, so the `enotsup` refusal ends the medium `idle failed`; the old window proxy kept at the raw process's end, so the next mount's first read reaches the window before the held write's answer; a raw process's end with only reads outstanding taken as orderly, so the medium stays served |
@@ -2376,6 +2475,8 @@ when the names and hashes equal the harness's.
 | a session's `mount /media/disk0/s1 /mnt`, the stick's files read through `/mnt` and their hashes equal, then `umount /mnt`, after which `/mnt` is gone and `/media/disk0/s1` still reads | `mount` binding the drive's directory instead of the volume, so `/mnt` lists `status` and `ctl` |
 | a writing open of `/media/raw/disk0/s1.data` in root's session reads the volume's boot sector, its last bytes `55 AA`, writes it back and closes, and the volume then reads `hello.txt` again within ten seconds (the `usb` suite's `raw_read`, `raw_written` and `raw_remounted` cells) | the hand-back not starting the volume's process again, so the volume stays `none raw` |
 | `dd if=/media/raw/disk0/data of=/tmp/img bs=64k` gives the stick's bytes, its SHA-256 the harness's; a program started with its namespace narrowed to `/media/raw/disk0` writes `disk0/data` and is refused every path of `disk1`; one started with `/media/disk0` alone finds no raw file | the raw files served on the `media` grant, so the program handed `/media/disk0` reaches `data`; the narrowing ignored for `media_raw` entries, so the program reaches `disk1` |
+| in root's session, `cp /bin/dd /root/rawcopy`, then `/root/rawcopy if=/media/raw/disk0/data of=/tmp/s0 bs=512 count=1` gives the stick's sector 0, its SHA-256 the harness's: a program a person copied reaches the sectors the session holds | the program's table built from the session's export alone, not its namespace, so the copied program finds no `/media/raw` |
+| a test package of the suite's manifest that requests `media_raw`, offered `offer apps ro`: it reads `/media/raw/disk0/data`'s first sector, its hash the harness's, and its writing open is refused `erofs`; a second stick added through QMP after the app started is listed under `/media/raw/disk1` and read by the app; a second package that does not request `media_raw` has no `/media/raw/disk0` | the offer's rights dropped from the app's grant, so the writing open succeeds; the raw tree's listing taken from the drives present at the grant's mint, so `disk1` never appears to the app; the request ignored at admission, so the second package lists `disk0` |
 | a second virtio disk of the `drive` role, served by a block driver domain of its own, listed and read | the block service reading the boot layout on a `drive` device |
 | the same virtio disk read again after the media domain is restarted, with nothing detached | the grant answering every ask after the first `no_medium`, so the disk is not mounted again |
 | the same virtio disk read again after its driver is restarted through `/dev`'s `ctl`, with the media domain running | the facet holding the grant it found at its mint, so every later ask answers `failed` and the disk is not mounted again |
@@ -2395,6 +2496,30 @@ disk. It would fit only once the raw file answers the disk ioctls
 FreeBSD tools use (`DIOCGMEDIASIZE`, `DIOCGSECTORSIZE`); a file there
 that answers none of them would wear a disk device's name without
 behaving as one, so the raw tree is `/media/raw`.
+
+**Mode bits and an `operator` group on the raw files.** FreeBSD's
+Handbook has an administrator put users in `operator` and give the
+`da*` nodes to that group. erXos's read and write bits gate nothing
+and it has no groups, so the bits would show a permission that decides nothing, and
+making them decide would put a second authority beside the grants. The
+`media_raw` line is that permission, stated where every other is.
+
+**A drive assigned to one app by a write to its `ctl`.** An app's raw
+view would start empty and a person would hand it one drive until
+unplug. It needs a fourth role, two commands, their `status` lines and
+a table from a medium's window to its grantees, with rules for its
+lifetime, to keep a guarantee, never a drive nobody chose, that the
+requirement does not ask for: a person runs a program with the
+session's drives, and a board that offers raw sectors to an app gives
+it every drive while it runs. A starter that wants one drive for a
+program narrows it to `/media/raw/diskN` with `within`.
+
+**One `media` interface for both trees, with a mark on the
+`media_raw` service.** The offer to apps would need a field of the
+service row and a clause of `unscoped` that reads it, and the refusal of
+offers of the drives' `ctl` would need an exception by service name.
+Two interfaces state the difference where it lies, in what each tree
+holds, and both rules read the interface alone.
 
 **A window per partition, the table read in the USB domain.** The
 storage design's first form: the domain that holds the controller reads

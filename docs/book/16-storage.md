@@ -23,7 +23,7 @@
 > **Designed:** the slot writer, updates with a trial boot and a
 > commit, the reset count, the vault's storage domain, drives that carry an
 > F2FS volume, the block cache that F2FS and the FAT server share,
-> the SD driver's discard, high speed on the SD card, block drivers that reset their devices and
+> the SD driver's discard, high speed on the SD card, raw sectors held in every build and offered to apps, block drivers that reset their devices and
 > restart without ending their domain, and a storage domain that reports ready before its
 > volume mounts, its grants holding requests until it has.
 
@@ -749,9 +749,14 @@ checker finds ([design-fsck-fat.md](../design-fsck-fat.md)).
 It is an ordinary program. The media domain serves each drive's raw
 sectors as files of a second tree, `/media/raw/disk0/data` for the
 medium whole and `/media/raw/disk0/s1.data` for one volume, to the
-sessions a manifest grants that tree, root's among them; the tree is a
-grant of its own, so a program handed a drive's files never reaches its
-sectors. Opening a raw file for writing takes the volumes it covers out
+sessions a manifest grants that tree, root's in every build, and to the
+apps a board offers it. Every program a person runs from such a session
+opens them, one the person copied home among them, as a FreeBSD program
+opens a disk its user may; a holder reaches every drive, one plugged in
+later too, and never the system disk, since the media domain holds no
+window of the boot medium. The tree is a grant of its own, so a program
+handed a drive's files never reaches its sectors, and no app is ever
+offered the drives' `ctl`, which lies in the other tree. Opening a raw file for writing takes the volumes it covers out
 of service, and they return once the last writer has closed and every
 write it sent has been answered and flushed
 ([design-drives.md, Raw sectors](../design-drives.md#raw-sectors)).

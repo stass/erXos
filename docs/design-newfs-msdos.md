@@ -798,8 +798,8 @@ sector again.
 `newfs_msdos` runs as an Erlang command in the session's domain, with
 the session's authority ([design-shell.md](design-shell.md)). It writes
 only the file it is given, and it reaches a drive only through a
-`media_raw` grant, which development manifests give to root's session
-and release builds give to no session template
+`media_raw` grant, which every board manifest with drives gives root's session
+and a board may give other sessions and apps
 ([design-drives.md](design-drives.md#raw-sectors)). The operand is not a
 confinement boundary: a session holding the raw tree reaches every
 drive it lists, and the command adds nothing to that. It reads nothing
