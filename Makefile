@@ -117,9 +117,16 @@ check-fat-interop:
 check-runtime-seam:
 	$(RUBY) tools/erx check-runtime-seam
 
-# Builds the hosted runtime and drives a terminal to `1>`. The dialogue has a budget
-# of 60 s; the build takes minutes. `make check` builds no runtime and runs neither.
+# First the host tests that run only on macOS (HOSTED_ONLY_TESTS of tools/lib/erx/runtime.rb),
+# which a Linux check host leaves out; then builds the hosted runtime and drives a terminal
+# to `1>`. The dialogue has a budget of 60 s; the build takes minutes. `make check` builds
+# no runtime and runs neither.
+check-runtime-hosted: export ERX_ERL = $(CURDIR)/build/oracle/jit/install/bin/erl
+check-runtime-hosted: export ERX_ERLC = $(CURDIR)/build/oracle/jit/install/bin/erlc
 check-runtime-hosted:
+	$(RUBY) test/host/hosted_executor_test.rb
+	$(RUBY) test/host/hosted_function_api_test.rb
+	$(RUBY) test/host/runtime_build_test.rb
 	$(RUBY) tools/erx build runtime --jobs $(JOBS)
 	$(RUBY) test/integration/runtime_event_test.rb
 	$(RUBY) test/integration/runtime_device_test.rb
