@@ -30,6 +30,20 @@ a_bss_is_held_from_its_first_failure_doubling_to_300_s_test() ->
              end || N <- lists:seq(1, 8)],
     ?assertEqual([10, 20, 40, 80, 160, 300, 300, 300], [Until div ?S || Until <- Holds]).
 
+%% A `transient` end, an access point that refused the join for now or did not answer,
+%% holds its BSS 2 s when it is the BSS's first consecutive failure; later ones climb
+%% the ladder a `bss` end climbs, and a `transient` end after a `bss` one is held as
+%% that ladder's second rung.
+a_transient_end_holds_its_bss_briefly_at_first_test() ->
+    M1 = fails(erx_wifi_memory:new(), transient, ?A, [0]),
+    ?assertEqual({bss, 2 * ?S}, erx_wifi_memory:held(M1, {?A, ?SSID}, 0)),
+    ?assertEqual(none, erx_wifi_memory:held(M1, {?A, ?SSID}, 2 * ?S)),
+    ?assertEqual({bss, 2 * ?S + 20 * ?S}, erx_wifi_memory:held(fails(M1, transient, ?A, [2 * ?S]), {?A, ?SSID}, 2 * ?S)),
+    ?assertEqual({bss, 2 * ?S + 20 * ?S}, erx_wifi_memory:held(fails(M1, bss, ?A, [2 * ?S]), {?A, ?SSID}, 2 * ?S)),
+    Bss = fails(erx_wifi_memory:new(), bss, ?A, [0]),
+    ?assertEqual({bss, 10 * ?S + 20 * ?S}, erx_wifi_memory:held(fails(Bss, transient, ?A, [10 * ?S]), {?A, ?SSID}, 10 * ?S)),
+    ?assertEqual(none, erx_wifi_memory:held(M1, {?B, ?SSID}, 0)).
+
 a_none_end_counts_nothing_test() ->
     M = fails(erx_wifi_memory:new(), none, ?A, [0, 1, 2]),
     ?assertEqual(none, erx_wifi_memory:held(M, {?A, ?SSID}, 0)).

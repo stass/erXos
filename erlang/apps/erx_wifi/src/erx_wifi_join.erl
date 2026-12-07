@@ -498,9 +498,16 @@ finish(#{opened := Opened} = Join, Reason, #{now := Now} = Ctx) ->
     Class = if
                 Opened =/= none, Now - Opened < ?ERX_WIFI_SHORT_LINK_MS -> bss;
                 Opened =/= none -> none;
-                true -> case Join of #{proof := tested} -> secret; #{} -> bss end
+                true -> unopened_class(Join, Reason)
             end,
     finish(Join, Class, Reason, Ctx).
+
+%% The class of a join that ended before its port opened: `secret` once the station
+%% sent a value that tests a guess of the secret, `transient` for a connect the access
+%% point refused for now or never answered, `bss` for every other.
+unopened_class(#{proof := tested}, _Reason) -> secret;
+unopened_class(#{}, {connect_failed, Why}) when Why =:= no_answer; Why =:= refused_temporarily -> transient;
+unopened_class(#{}, _Reason) -> bss.
 
 %% Closes the port, disconnects unless the chip reported the link's end, deletes the
 %% installed keys, and returns to idle with the end's class.

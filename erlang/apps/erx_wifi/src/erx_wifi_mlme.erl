@@ -30,7 +30,7 @@ security fields; `/proc` and ifconfig show the rest.
 
 -export([repeatable/1]).
 -export_type([request/0, indication/0, country/0, spec/0, scan_end/0, bss/0, bssid/0, ssid/0, akm/0, pmf/0,
-              elements/0, sent/0, slot/0, install/0, reason/0, join_indication/0]).
+              elements/0, sent/0, slot/0, install/0, reason/0, transient/0, join_indication/0]).
 
 -doc "A BSS's address.".
 -type bssid() :: <<_:48>>.
@@ -77,6 +77,14 @@ The reason the station leaves a BSS with: a name of abi/formats/ieee80211.txt's
 `ieee80211_reason`, which the chip process sends as its number.
 """.
 -type reason() :: unspecified | auth_leave | ie_invalid | handshake_timeout | ie_in_4way_differs.
+-doc """
+Why a join failed in a way the access point may clear by itself soon: it did not
+answer the authentication or association (`no_answer`), or it refused the association
+for now (`refused_temporarily`, 802.11's status 30), as one that still holds a
+protected association with the station does. The station tries such a BSS again
+sooner than after any other failure (docs/design-wifi.md, "Failure memory").
+""".
+-type transient() :: no_answer | refused_temporarily.
 -doc "A request of the station's to the chip process.".
 -type request() :: {start, country()} | {scan, reference(), spec()} | {credit, pos_integer()}
                  | {connect, reference(), bss(), akm(), pmf(), elements()}
@@ -86,15 +94,16 @@ The reason the station leaves a BSS with: a name of abi/formats/ieee80211.txt's
                  | {port, reference(), open | closed}.
 -doc """
 An indication of the chip process's to the station. A refused start carries the
-firmware's status; a failed connect the firmware's status, or `malformed` when the
-firmware's account of the association request failed the chip process's checks; and
+firmware's status; a failed connect its transient cause when it has one, else the
+firmware's status, or `malformed` when the firmware's account of the association
+request failed the chip process's checks; and
 `disconnected` who ended the link, `ap` or `firmware`, and the 802.11 reason its
 event carried, which the station only reports.
 """.
 -type indication() :: started | {start_refused, integer()} | {scan_result, reference(), bss()}
                     | {scan_end, reference(), scan_end()} | join_indication().
 -doc "The indications that concern a join, each under the join's reference.".
--type join_indication() :: {connect_confirm, reference(), {ok, sent()} | {failed, integer() | malformed}}
+-type join_indication() :: {connect_confirm, reference(), {ok, sent()} | {failed, transient() | integer() | malformed}}
                          | {auth_request, reference()} | {auth_frame, reference(), binary()}
                          | {auth_tx, reference(), ok | failed} | {eapol, reference(), binary()}
                          | {set_keys_confirm, reference(), pos_integer(), ok | refused}

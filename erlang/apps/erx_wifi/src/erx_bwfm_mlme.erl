@@ -87,8 +87,11 @@ The join ("One connection, and what tags an event" and "An early EAPOL frame"):
   the BSS are counted as `auth_failed` and `assoc_failed` and never confirm; each is
   logged while the connect is pending with the event's status and reason, the BSS's
   address and the join's channel, so a board run tells a BSS that never answered,
-  status 2 (F22), from another failure. A
-  connect takes at most one confirmation.
+  status 2 (F22), from another failure. The latest such failure of a pending connect
+  names the cause the connect then fails with, in place of the ending event's status
+  ("Failure memory"): `no_answer` for the firmware's timeout, `refused_temporarily`
+  for status `fail` whose reason is 802.11's status 30, an association rejected
+  temporarily, and none for any other. A connect takes at most one confirmation.
 * `deauth`, `deauth_ind`, `disassoc_ind`, and `link` without the link bit, from the
   BSS's address, end the connection: one `{disconnected, Ref, By, Reason}`, By `ap`
   for the two `_ind` events, which the access point's frames raise, else
@@ -157,10 +160,12 @@ and on the bus, so the chip process shows a summary of the core, never the core
                  | {{frame, reference()}, erx_wifi_mlme:bssid(), binary()}.
 
 %% The one connection: the station's reference, the BSS's address and the channel its
-%% join named, whether its join is protected, where its confirmation stands, and the
+%% join named, whether its join is protected, where its confirmation stands, the cause
+%% the BSS's latest failed `auth` or `assoc` names while the connect is pending, and the
 %% newest EAPOL frame from the BSS before the confirmation.
 -record(conn, {ref :: reference(), bssid :: erx_wifi_mlme:bssid(), channel :: pos_integer(), protected :: boolean(),
                phase = pending :: pending | reading | confirmed | failed,
+               cause = none :: none | erx_wifi_mlme:transient(),
                held = none :: none | binary()}).
 
 -record(mlme, {
@@ -294,7 +299,7 @@ step({event, #{address := Bssid} = Event}, _Now, #mlme{conn = #conn{bssid = Bssi
     bss_event(Event, Mlme);
 step({event, #{kind := set_ssid, status := Status}}, _Now, #mlme{conn = #conn{phase = pending}} = Mlme)
   when Status =/= ?ERX_BWFM_EVENT_STATUS_SUCCESS ->
-    connect_failed(Status, Mlme);
+    pending_failed(Status, Mlme);
 step({event, _Event}, _Now, Mlme) ->
     {[], count(unexpected_event, Mlme)};
 step(deadline, _Now, Mlme) ->
@@ -355,11 +360,11 @@ bss_event(#{kind := set_ssid, status := ?ERX_BWFM_EVENT_STATUS_SUCCESS},
 bss_event(#{kind := Kind, status := Status}, #mlme{conn = #conn{phase = pending}} = Mlme)
   when Kind =:= set_ssid;
        Kind =:= link, Status =:= ?ERX_BWFM_EVENT_STATUS_NO_NETWORKS ->
-    connect_failed(Status, Mlme);
+    pending_failed(Status, Mlme);
 bss_event(#{kind := auth, status := Status} = Event, Mlme) when Status =/= ?ERX_BWFM_EVENT_STATUS_SUCCESS ->
-    {failure_log(Event, Mlme), count(auth_failed, Mlme)};
+    {failure_log(Event, Mlme), count(auth_failed, with_cause(Event, Mlme))};
 bss_event(#{kind := assoc, status := Status} = Event, Mlme) when Status =/= ?ERX_BWFM_EVENT_STATUS_SUCCESS ->
-    {failure_log(Event, Mlme), count(assoc_failed, Mlme)};
+    {failure_log(Event, Mlme), count(assoc_failed, with_cause(Event, Mlme))};
 bss_event(#{kind := Kind, reason := Reason, link := Link}, #mlme{conn = #conn{ref = Ref}} = Mlme)
   when Kind =:= deauth; Kind =:= deauth_ind; Kind =:= disassoc_ind; Kind =:= link, not Link ->
     then([{indicate, {disconnected, Ref, by(Kind), Reason}}], forget(Mlme));
@@ -380,6 +385,22 @@ failure_log(#{kind := Kind, status := Status, reason := Reason},
       [Kind, erx_bwfm:address_text(Bssid), Channel, Status, Reason]}];
 failure_log(_Event, _Mlme) ->
     [].
+
+%% The connection with the cause a failed `auth` or `assoc` from its BSS names while its
+%% connect is pending, in place of an earlier one's: the firmware's timeout is a BSS that
+%% did not answer; its `fail` with 802.11's status 30 in the reason, an association
+%% rejected temporarily, is an access point that still holds a protected association
+%% with the station and asks it to come back (wpa_supplicant 2.12, sme.c, lines
+%% 4918-4931). That the reason carries the access point's status code is what the board
+%% shows (F22); no source read says so. Any other failure names no cause.
+with_cause(#{status := Status, reason := Reason}, #mlme{conn = #conn{phase = pending} = Conn} = Mlme) ->
+    Mlme#mlme{conn = Conn#conn{cause = cause(Status, Reason)}};
+with_cause(_Event, Mlme) ->
+    Mlme.
+
+cause(?ERX_BWFM_EVENT_STATUS_TIMEOUT, _Reason) -> no_answer;
+cause(?ERX_BWFM_EVENT_STATUS_FAIL, ?ERX_IEEE80211_STATUS_ASSOC_REJECTED_TEMPORARILY) -> refused_temporarily;
+cause(_Status, _Reason) -> none.
 
 %% Who ended the link: the access point's frames raise the two _ind events.
 by(deauth_ind) -> ap;
@@ -433,6 +454,13 @@ confirm(Result, #mlme{conn = #conn{ref = Ref, held = Held} = Conn} = Mlme) ->
             {Indicated, Next} = eapol(Frame, Confirmed),
             {[{indicate, {connect_confirm, Ref, Result}} | Indicated], Next}
     end.
+
+%% The pending connect failed by the firmware's event with Status: with the cause its
+%% BSS's latest failed `auth` or `assoc` named, or else with the status.
+pending_failed(Status, #mlme{conn = #conn{cause = none}} = Mlme) ->
+    connect_failed(Status, Mlme);
+pending_failed(_Status, #mlme{conn = #conn{cause = Cause}} = Mlme) ->
+    connect_failed(Cause, Mlme).
 
 %% The pending connect failed: its one confirmation, its requests not yet sent
 %% withdrawn and its held frame dropped; the connection stays, for the station's

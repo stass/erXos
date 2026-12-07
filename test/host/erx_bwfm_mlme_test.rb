@@ -103,7 +103,11 @@ class ErxBwfmMlmeTest < Minitest::Test
     Seed.new(fault: 'a refused setting or join taken after an early set_ssid',
              anchor: "  when Phase =:= pending; Phase =:= reading ->\n    connect_failed(Status, Mlme);",
              replacement: "  when Phase =:= pending ->\n    connect_failed(Status, Mlme);",
-             catching_case: 'a_refusal_before_the_confirmation_fails_the_connect_in_every_phase_test')
+             catching_case: 'a_refusal_before_the_confirmation_fails_the_connect_in_every_phase_test'),
+    Seed.new(fault: "an access point's temporary refusal, 802.11 status 30, failing the connect as any refusal",
+             anchor: '?ERX_IEEE80211_STATUS_ASSOC_REJECTED_TEMPORARILY) -> refused_temporarily;',
+             replacement: '?ERX_IEEE80211_STATUS_ASSOC_REJECTED_TEMPORARILY) -> none;',
+             catching_case: 'temporary_failures_name_their_cause_test')
   ].freeze
 
   def test_mlme_cases_pass_under_eunit

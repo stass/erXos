@@ -119,6 +119,30 @@ failures_while_pending_test() ->
     {[{log, _, _}], M3} = next(event(assoc, 2, ?X), M2),
     ?assertEqual([{assoc_failed, 1}, {auth_failed, 1}], erx_wifi_counts:to_list(erx_bwfm_mlme:counts(M3))).
 
+%% A connect the access point refused for now, 802.11 status 30 (assoc rejected
+%% temporarily) in a failed `auth` or `assoc` event's reason, or never answered, the
+%% firmware's timeout, fails with that cause rather than the firmware's status, so the
+%% station tries the BSS again soon (design, "Failure memory"). The connect's latest
+%% such event names the cause; any other failure leaves the firmware's status.
+temporary_failures_name_their_cause_test() ->
+    Failed = fun(Events, Ender) ->
+                     {Ref, M1} = joining(),
+                     Mn = lists:foldl(fun(Event, M) -> element(2, next(Event, M)) end, M1, Events),
+                     [{indicate, {connect_confirm, Ref, Result}}] = effects(next(Ender, Mn)),
+                     Result
+             end,
+    SetSsid = event(set_ssid, 1, ?X),
+    ?assertEqual({failed, refused_temporarily}, Failed([event(auth, 1, ?X, false, 30)], SetSsid)),
+    ?assertEqual({failed, refused_temporarily}, Failed([event(assoc, 1, ?X, false, 30)], event(set_ssid, 1, ?Z))),
+    ?assertEqual({failed, no_answer}, Failed([event(auth, 2, ?X, false, 0)], SetSsid)),
+    ?assertEqual({failed, no_answer},
+                 Failed([event(auth, 2, ?X, false, 0)], event(link, ?ERX_BWFM_EVENT_STATUS_NO_NETWORKS, ?X, false))),
+    ?assertEqual({failed, no_answer}, Failed([event(auth, 1, ?X, false, 30), event(assoc, 2, ?X, false, 0)], SetSsid)),
+    ?assertEqual({failed, 1}, Failed([event(auth, 1, ?X, false, 17)], SetSsid)),
+    ?assertEqual({failed, 1}, Failed([event(auth, 2, ?X, false, 0), event(auth, 1, ?X, false, 17)], SetSsid)),
+    ?assertEqual({failed, 1}, Failed([event(auth, 2, ?Y, false, 0)], SetSsid)),
+    ?assertEqual({failed, 1}, Failed([], SetSsid)).
+
 %% Each `auth` or `assoc` failure from the BSS while the connect is pending is logged
 %% with the event's status and reason, the BSS's address and the join's channel, so a
 %% board run tells a BSS that never answered (status 2, F22) from another failure; once

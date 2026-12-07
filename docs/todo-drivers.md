@@ -972,18 +972,17 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `erx_bwfm_bcdc` refuse, as `flags`, a header that sets a bit neither driver names (the SDPCM channel byte's bits
   6:4, the BCDC control flags' 11:2, the data header's flags 1:0, priority 7:3 and second flags 7:4). W1's board
   run confirms the firmware sets none; a bit it does set gets a named range in `abi/formats/bwfm.txt`.
-* [Low] WiFi, the firmware's `auth` failures on the first joins after some boots, before a later paced retry
-  joins (`~/erxos-history/board/2026-12-07-wifi-wpa2/` boots 1 and 2, `../2026-12-07-wifi-confirm/` boots 2 and
-  3, where the first retry failed too, and the open guest network in `../2026-12-05-wifi-l3-ping/`; none in
-  `../2026-12-07-wifi-field/` or confirm's boot 1). Open and protected joins alike, with a network block or the
-  key holder's entry alone, so neither the PMK nor the RSN settings are the cause; every join after the first
-  successful one of a boot succeeds at once. Confirm's boots 2 and 3 show one `auth_failed` and `connect_failed
-  1` per attempt, the shape design-wifi.md's F22 gives a BSS that does not answer authentication, a hypothesis
-  until the status is seen. Each failure's dmesg line, `erx_bwfm: auth failed from BSSID on channel N: status
-  S, reason R`, settles it: status 2 is that timeout; what a refusing BSS puts in R is unverified; N is the
-  channel the join named, to compare with the BSS's row at `/proc/wifi/scan`. A board run that compares `echo
-  leave > /svc/wifi/ctl` before `reboot` with a plain `reboot` after a protected join shows whether the access
-  point still holding the last boot's association is the cause.
+* [Medium] WiFi and the ordered end (`erlang/apps/erx_domain/src/erx_machine.erl`, design-system.md "Shutting
+  down"): an orderly `reboot` or `halt` does not make the WiFi link leave its network, because the ordered end
+  stops no domain before `erx_machine_end`, so the access point keeps the station's protected association and
+  refuses or ignores the next boot's first join until its SA Query times out
+  (`~/erxos-history/board/2026-12-07-wifi-boot/`: `echo leave > /svc/wifi/ctl` then `reboot` joined at once
+  twice, lease at 23 s; a plain `reboot` failed the first join twice, status 2 and status 1 reason 30, leases at
+  44.5 s and 62 s). A `transient` end's 2 s first hold (design-wifi.md, "Failure memory") shortens the wait
+  but cannot remove it. Waits on a design decision: how the ordered end reaches a domain's stop path (FreeBSD's
+  reboot(8) sends every process SIGTERM and waits up to 5 s before SIGKILL, `reboot.c:478-512` at `975e3605`),
+  after which the chip process sends `BWFM_C_DISASSOC` with reason 3 under a short deadline before the radio goes
+  down.
 * [Low] pin control, the host link's overlay (`hw/dts/raspi4b-uart3.dtso`): remove `pinctrl-names` and `pinctrl-0`,
   which nothing reads and which state rows 4 and 5 of the header map a second time.
 * [Low] pin control, `erx_pins_bcm2711` (`erlang/apps/erx_pins/src/erx_pins_bcm2711.erl`): a pin's field is read

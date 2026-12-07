@@ -82,6 +82,15 @@ class ErxWifiJoinTest < Minitest::Test
     Seed.new(fault: "an event of another join's reference accepted",
              edits: { 'belongs(Event, #{ref := Ref}) -> Ref =/= none andalso element(2, Event) =:= Ref.' =>
                         'belongs(_Event, #{ref := _Ref}) -> true.' },
+             failure: EXPLORATION),
+    Seed.new(fault: 'a connect the access point refused for now or never answered ended as any other',
+             edits: { 'Why =:= no_answer; Why =:= refused_temporarily -> transient;' =>
+                        'Why =:= no_answer; Why =:= refused_temporarily -> bss;' },
+             failure: failed('transient_connect_failures_end_transient')),
+    Seed.new(fault: "a temporary refusal or no answer classed before the secret's test, so a forged one hides a guess",
+             edits: { "unopened_class(\#{proof := tested}, _Reason) -> secret;\n" => '',
+                      'unopened_class(#{}, _Reason) -> bss.' =>
+                        "unopened_class(\#{proof := tested}, _Reason) -> secret;\nunopened_class(\#{}, _Reason) -> bss." },
              failure: EXPLORATION)
   ].freeze
 

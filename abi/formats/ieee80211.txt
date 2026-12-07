@@ -198,7 +198,10 @@ limit wpa_igtk_key_id_max u16 5
 # (ieee802_11_defs.h, line 96), the transaction sequence number, commit or confirm
 # (lines 106-107), and the status codes the station tells apart: success, an
 # anti-clogging token request, an unknown password identifier, and a commit under
-# hash-to-element (lines 134, 199, 231, 233); any other is the peer's refusal.
+# hash-to-element (lines 134, 199, 231, 233); any other is the peer's refusal. One more
+# the station tells apart in a failed join: an association rejected temporarily (line
+# 158), which an access point answers while it still holds a protected association
+# with the station (wpa_supplicant/sme.c, lines 4918-4931).
 # All three are little-endian 16-bit fields, as every field of the body is.
 enum ieee80211_auth_algorithm u16
   value sae 3
@@ -207,6 +210,7 @@ enum sae_transaction u16
   value confirm 2
 enum ieee80211_status u16
   value success 0
+  value assoc_rejected_temporarily 30
   value anti_clogging_token_required 76
   value unknown_password_identifier 123
   value sae_hash_to_element 126
