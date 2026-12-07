@@ -709,7 +709,19 @@ with bit 6 set, caret notation (NUL as `^@`, Ctrl-A as `^A`, US as `^_`; DEL sta
 `^?`), and counts the two columns as one character of the line, so the editor's one step
 over it moves over or erases both. Stock sets bit 5 instead and shows NUL as `^ ` and Ctrl-A as
 `^!`, and counts two characters, so deleting the character leaves its `^`: upstream bugs.
-`test/host/prim_tty_caret_test.rb` and `test/integration/runtime_console_test.rb` pin it.
+`test/host/prim_tty_test.rb` and `test/integration/runtime_console_test.rb` pin it.
+85\. `prim_tty` ends a line that fills whole rows, on an Enter that comes in a request of its
+own, with a carriage return and no line feed: the key that filled the last column already
+left the cursor at the start of the next row (the xn fix's space and backspace, or the
+terminal's own wrap), where the next line starts. Stock writes a line feed too, one row
+past the line, and the redraw of the evaluated line then climbs one row short and leaves
+the line shown twice, an upstream bug. A key typed alone meets it, and so does every line
+at a console that reads a key per ask, as erXos's does; a paste whose Enter arrives with
+the line does not. Output
+`prim_tty` writes for `putc` is unchanged, so a newline it starts with keeps its blank row.
+Only the bytes written for such an Enter differ from stock's, and no request, reply or
+buffer does, so nothing breaks but a byte-for-byte comparison with stock's output.
+`test/host/prim_tty_test.rb` and `test/integration/runtime_console_test.rb` pin it.
 80\. `edlin`'s editing calls take the read's damage and return it,
 `edlin:edit_line(Input, Cont, Damage)`, and `edlin` takes a loss of input as it takes the
 end of input, as an input of its own, `lost`, which `group` passes for an ask answered

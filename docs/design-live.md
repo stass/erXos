@@ -4632,8 +4632,11 @@ faults that must make its tests fail where it has any.
   control character in `{putc, Binary}` among them, into the same bytes,
   except a C0 control character other than tab, newline, return and escape, which stock shows with bit 5
   set (`^ ` for NUL) and erXos in caret notation (`^@`; edit 79 of
-  [design-runtime.md](design-runtime.md#the-edits-outside-syserxos));
-  seeded: a change to its caret rendering.
+  [design-runtime.md](design-runtime.md#the-edits-outside-syserxos)),
+  and an Enter in a request of its own ending a line that fills whole
+  rows, which stock follows with a line feed one row past the line and
+  erXos does not (edit 85); seeded: a change to its caret rendering, and
+  the guard that the line has columns dropped.
 * **The line discipline:** `erx_tty` explored exhaustively over its flags
   and a small alphabet of bytes, and differentially against a host
   pseudo-terminal with the same `termios`, comparing what a reader gets,

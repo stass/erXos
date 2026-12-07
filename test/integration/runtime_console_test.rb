@@ -376,6 +376,24 @@ class RuntimeConsoleTest < Minitest::Test
     end
   end
 
+  # A line whose full stop fills the last column, and its Enter typed apart. Stock writes the
+  # Enter's line feed one row past the line and shows the line twice, an upstream bug
+  # (edit 85), so stock cannot be the comparison.
+  def test_a_line_filling_its_last_column_shows_once_with_its_enter_typed_apart
+    with_erxos do |session|
+      length = 80 - "(#{NODE})1> ".size - 'length("").'.size
+      line = "length(\"#{'a' * length}\")"
+      session.type(line)
+      session.wait_for(/#{Regexp.escape(line)}\z/)
+      # The full stop fills the last column, and the cursor waits at the next row's start.
+      session.type('.')
+      session.wait_for(/#{Regexp.escape(line)}\.\n ?\z/)
+      session.type("\r")
+      session.wait_for(/^#{PROMPT}1> #{Regexp.escape(line)}\.\n#{length}\n#{PROMPT}2> \z/)
+      assert_equal 1, session.screen.to_s.scan(line).size, session.screen.to_s
+    end
+  end
+
   def test_the_shell_stands_on_erx_console_and_no_nif_of_prim_tty
     with_erxos do |session|
       {

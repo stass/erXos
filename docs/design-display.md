@@ -3271,14 +3271,14 @@ below:
 
 * **P, `prim_tty`**, in the mode erXos runs it: `init_ssh/3`, with `xn`
   set and no terminfo (`otp/lib/kernel/src/prim_tty.erl:306-330`,
-  `:1395-1420`). With no terminfo, `io_ansi` falls back to the ANSI
+  `:1423-1448`). With no terminfo, `io_ansi` falls back to the ANSI
   strings of its own table (`otp/lib/stdlib/src/io_ansi.erl:2611-2786`),
   so the line editor writes BS for one column left, LF for one row down,
-  CSI A and CSI C for up and right (`prim_tty.erl:1008-1015`), CSI J to
-  erase below (`:673`, `:741`), CSI H CSI 2 J to clear (`:904`), CSI I for
-  a typed tab (`:1207`), SGR for the expansion's status line (`:630`) and
-  BEL (`:902`), and it relies on the deferred wrap at the last column that
-  termcap calls `xn` (`xnfix`, `:1164-1166`).
+  CSI A and CSI C for up and right (`prim_tty.erl:1050-1057`), CSI J to
+  erase below (`:673`, `:741`), CSI H CSI 2 J to clear (`:901`), CSI I for
+  a typed tab (`:1249`), SGR for the expansion's status line (`:630`) and
+  BEL (`:899`), and it relies on the deferred wrap at the last column that
+  termcap calls `xn` (`xnfix`, `:1207-1209`).
 * **I, `io_ansi`'s functions** on erXos, which are the same fallback
   strings: cursor hiding, saving, the alternate screen, insert and delete
   of characters and lines, scrolling regions and SGR colours. Four of

@@ -7,7 +7,7 @@ EUnit cases of the tree's prim_tty:handle_request/2 on `{putc, Binary}` with con
 characters. Caret notation shows a control character as `^` and the character with bit 6
 set (NUL as `^@`, Ctrl-A as `^A`, US as `^_`) and DEL as `^?`; stock OTP sets bit 5
 instead and shows NUL as `^ ` and Ctrl-A as `^!`, an upstream bug. The cases run against
-the tree's prim_tty (test/host/prim_tty_caret_test.rb loads it over the kernel's); against
+the tree's prim_tty (test/host/prim_tty_test.rb loads it over the kernel's); against
 stock's the control characters other than DEL fail.
 """.
 

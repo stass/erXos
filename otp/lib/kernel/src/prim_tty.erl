@@ -16,7 +16,7 @@
 %% See the License for the specific language governing permissions and
 %% limitations under the License.
 %%
-%% Modified by erXos: no NIF; isprint/1, wcwidth/1 and the terminfo calls are pure, for terminal-less rendering; a control character is shown in caret notation and counts as one character.
+%% Modified by erXos: no NIF; isprint/1, wcwidth/1 and the terminfo calls are pure, for terminal-less rendering; a control character is shown in caret notation and counts as one character; an Enter ending a line that fills whole rows writes no line feed (edit 85).
 %%
 %% %CopyrightEnd%
 %%
@@ -883,7 +883,31 @@ handle_request(State = #state{ unicode = U }, {insert_over, Chars}) ->
             {_, _, _, NewBA} = split(NewLength - OldLength, NewState#state.buffer_after, U),
             {encode(PutBuffer, U), NewState#state{ buffer_after = NewBA }}
     end;
-handle_request(State = #state{cols = W, xn = OrigXn, unicode = U,lines_after = LinesAfter}, {insert, Chars}) ->
+%% erXos (edit 85): the Enter ending a line that fills whole rows goes in as a carriage
+%% return of its own, and whatever the insert carries after it goes in next as stock's.
+handle_request(State, {insert, <<$\n, Rest/binary>>}) ->
+    case at_full_row_end(State) of
+        true ->
+            {Enter, Ended} = insert(State, <<$\r>>),
+            {More, Next} = insert(Ended, Rest),
+            {[Enter, More], Next};
+        false ->
+            insert(State, <<$\n, Rest/binary>>)
+    end;
+handle_request(State, {insert, Chars}) ->
+    insert(State, Chars);
+handle_request(State, beep) ->
+    {<<7>>, State};
+handle_request(State, clear) ->
+    {io_ansi:clear(), State#state{buffer_before = [],
+                                  buffer_after = [],
+                                  lines_before = [],
+                                  lines_after = []}};
+handle_request(State, Req) ->
+    erlang:display({unhandled_request, Req}),
+    {"", State}.
+
+insert(State = #state{cols = W, xn = OrigXn, unicode = U,lines_after = LinesAfter}, Chars) ->
     {InsertBuffer, NewState0} = insert_buf(State#state{ xn = false }, Chars),
     NewState1 = NewState0#state{ xn = OrigXn },
     NewBBCols = cols(NewState1#state.buffer_before, U),
@@ -898,17 +922,21 @@ handle_request(State = #state{cols = W, xn = OrigXn, unicode = U,lines_after = L
             {Delete, _} = handle_request(State, delete_line),
             {Redraw, NewState2} = handle_request(NewState1, redraw_prompt_pre_deleted),
             {[Delete, Redraw,""], NewState2}
-    end;
-handle_request(State, beep) ->
-    {<<7>>, State};
-handle_request(State, clear) ->
-    {io_ansi:clear(), State#state{buffer_before = [],
-                                  buffer_after = [],
-                                  lines_before = [],
-                                  lines_after = []}};
-handle_request(State, Req) ->
-    erlang:display({unhandled_request, Req}),
-    {"", State}.
+    end.
+
+%% erXos (edit 85): whether the cursor is past the end of a line that fills whole rows, at
+%% the start of the next row: the key that filled the last column left it there (the xn
+%% fix, or the terminal's own wrap), so a line feed would move it one row past the line,
+%% and the redraw of the evaluated line would climb one row short and leave the line
+%% shown twice. A line of no columns is at a row's start, not past a full row's end. A
+%% newline that putc writes does not come here, so output keeps its blank rows. Stock
+%% writes "\r\n" in every case.
+at_full_row_end(#state{cols = W, unicode = U, buffer_before = Bef, buffer_after = [],
+                       lines_after = []}) ->
+    Cols = cols(Bef, U),
+    Cols > 0 andalso Cols rem W =:= 0;
+at_full_row_end(_State) ->
+    false.
 
 remove_ansi_sequences(<<27,Bin/binary>>) ->
     Bins = binary:split(Bin, <<27>>, [global]),
