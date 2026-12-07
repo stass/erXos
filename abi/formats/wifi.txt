@@ -68,6 +68,11 @@ limit wifi_ind_credit u32 32
 # The chip process's own latency, the transport and further holder calls are not in it
 # (docs/todo-network.md).
 limit wifi_scan_answer_ms u32 12000
+# How long the chip process's leave as the stack stops may take (docs/design-wifi.md,
+# "Leaving as the stack stops"): from terminate/2's start to the disassociation's reply,
+# every wait and SDIO list of it bounded by that one deadline, half of the 1 s its
+# supervisor gives it to stop.
+limit wifi_leave_ms u32 500
 # How long the station holds a `country` written before the chip has described itself
 # (docs/design-wifi.md, "The country") before it refuses it `etimedout`, erXos's choice:
 # within svc_wait_max, which `ifconfig wlan0 country` waits, less 2 s for the write's

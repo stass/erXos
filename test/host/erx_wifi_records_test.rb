@@ -54,8 +54,10 @@ class ErxWifiRecordsTest < Minitest::Test
              catching_case: 'a_clean_join_has_no_status_line_test'),
     Seed.new(fault: 'the station started after the chip', file: SUP,
              anchor: '[#{id => erx_wifi_station, start => {erx_wifi_station, start_link, [maps:get(station, Options, #{})]}},' \
-                     "\n" '           #{id => erx_bwfm, start => {erx_bwfm, start_link, [maps:get(chip, Options, #{})]}}]',
-             replacement: '[#{id => erx_bwfm, start => {erx_bwfm, start_link, [maps:get(chip, Options, #{})]}},' \
+                     "\n" '           #{id => erx_bwfm, start => {erx_bwfm, start_link, [maps:get(chip, Options, #{})]},' \
+                     "\n" '             shutdown => 2 * ?ERX_WIFI_LEAVE_MS}]',
+             replacement: '[#{id => erx_bwfm, start => {erx_bwfm, start_link, [maps:get(chip, Options, #{})]},' \
+                          ' shutdown => 2 * ?ERX_WIFI_LEAVE_MS},' \
                           "\n" '           #{id => erx_wifi_station, start => {erx_wifi_station, start_link, [maps:get(station, Options, #{})]}}]',
              catching_case: 'the_station_starts_before_the_chip_test'),
     Seed.new(fault: 'the verdict visible to a session', file: INSPECTION,

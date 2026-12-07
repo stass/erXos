@@ -134,7 +134,7 @@ and on the bus, so the chip process shows a summary of the core, never the core
 
 -include("generated/erx_abi.hrl").
 
--export([new/0, next/3, counts/1]).
+-export([new/0, next/3, counts/1, connection/1, leaving/1]).
 
 -export_type([mlme/0, input/0, results/0, effect/0, then/0, reason/0]).
 
@@ -231,6 +231,20 @@ next(Input, Now, Mlme) ->
 -spec counts(mlme()) -> erx_wifi_counts:counts().
 counts(#mlme{counts = Counts}) ->
     Counts.
+
+-doc """
+The reference of the connection the core holds, from its connect until it ends, or
+`none`: what the chip process's leave as the stack stops disconnects
+(docs/design-wifi.md, "Leaving as the stack stops").
+""".
+-spec connection(mlme()) -> reference() | none.
+connection(#mlme{conn = #conn{ref = Ref}}) -> Ref;
+connection(#mlme{conn = none}) -> none.
+
+-doc "Whether the station's own disassociation waits for its reply: asked of the bus or waiting behind its request.".
+-spec leaving(mlme()) -> boolean().
+leaving(#mlme{asked = Asked, waiting = Waiting}) ->
+    Asked =:= disassoc orelse lists:keymember(disassoc, 1, Waiting).
 
 %%% The inputs
 

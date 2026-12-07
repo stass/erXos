@@ -95,13 +95,25 @@ Recovery (docs/design-wifi.md, "Failure handling"; docs/design-recovery.md):
 
 Every end ends erx_wifi_sup and so the WiFi domain, whose restart by the domain
 service, paced by its row's restarts, is granted a new facet and attaches afresh.
+
+Leaving as the stack stops (docs/design-wifi.md, "Leaving as the stack stops"): the
+process traps exits, so its supervisor's stop, `shutdown`, reaches terminate/2, which
+then, while the seam's core holds a connection, hands the core the station's own
+request for it, `{disconnect, Ref, auth_leave}`, and carries out the bus's actions
+itself until the request's reply, or the reply to a disassociation the station asked
+for that is still unanswered, or `wifi_leave_ms` from terminate/2's start. Each
+wait is for what remains of that deadline and each list runs with erx_sdio:run/4,
+which takes it, so neither the firmware, the SDIO host nor the connection to the
+storage domain keeps the process past it. Any other end sends nothing: the bus it
+would send over is what failed. An exit signal from any process but the supervisor
+ends the process with its reason, as it would if the process did not trap exits.
 """.
 -behaviour(gen_server).
 
 -include("generated/erx_abi.hrl").
 
 -export([start_link/1, counts/0, counts/1, address_text/1]).
--export([init/1, handle_continue/2, handle_call/3, handle_cast/2, handle_info/2, format_status/1]).
+-export([init/1, handle_continue/2, handle_call/3, handle_cast/2, handle_info/2, terminate/2, format_status/1]).
 
 -record(state, {
     facet :: fun(() -> {ok, pid()}),   % waits for the wifi_sdio facet in the registry
@@ -121,6 +133,9 @@ service, paced by its row's restarts, is granted a new facet and attaches afresh
     %% the conversation's and the seam's requests and the lending's frames and forgets.
     %% Only hand/2 gives them to the core, once it waits for its next input.
     bus_inputs = [] :: [erx_bwfm_bus:input()],
+    %% The absolute monotonic time in ms that bounds each list on the attachment:
+    %% `infinity` while the process runs, the leave's deadline once its supervisor stops it.
+    deadline = infinity :: infinity | integer(),
     %% wlan0 lent to the network domain: the facet's finder and the lending's core.
     find :: fun(() -> pid() | undefined),
     lend :: erx_bwfm_lend:lend(),
@@ -172,6 +187,8 @@ init(Options) ->
     %% A queued wsec_key request carries key bytes until the chip takes it (docs/design-wifi.md,
     %% "What diagnostics carry"): a crash dump of the domain leaves out its state and no trace reaches it.
     process_flag(sensitive, true),
+    %% The supervisor's stop reaches terminate/2, which leaves the network first.
+    process_flag(trap_exit, true),
     {First, Cap} = maps:get(pace, Options, {?ERX_WIFI_ATTACH_PAUSE_MS, ?ERX_WIFI_ATTACH_PAUSE_MAX_MS}),
     Facet = maps:get(facet, Options, fun() -> erx_facets:await(wifi_sdio, none, infinity) end),
     Files = maps:get(files, Options, fun priv_files/0),
@@ -210,6 +227,13 @@ handle_info(Message, #state{lend = Lend} = State) ->
             end
     end.
 
+%% An exit signal from any process but the supervisor, whose stop gen_server takes to
+%% terminate/2 itself, ends the process with its reason, as the signal would if the
+%% process did not trap exits; `shutdown` so leaves as the supervisor's stop does.
+info({'EXIT', _Pid, normal}, State) ->
+    {noreply, State};
+info({'EXIT', _Pid, Reason}, State) ->
+    {stop, Reason, State};
 info(attach, #state{phase = attaching, attached = none} = State) ->
     attach(State);
 info({timeout, Timer, waited}, #state{phase = {waiting, Boot, Timer}, clock = Clock} = State) ->
@@ -431,10 +455,11 @@ address_text(Mac) ->
 %% The seam's core's answer to Input carried out for a message, then its requests handed
 %% to the bus, which waits for its next input.
 seam(Input, State) ->
-    effects(fun(Running) ->
-                {Requests, Carried} = seam_step(Input, [], Running),
-                hand(Requests, Carried)
-            end, State).
+    effects(fun(Running) -> seam_hand(Input, Running) end, State).
+
+seam_hand(Input, State) ->
+    {Requests, Carried} = seam_step(Input, [], State),
+    hand(Requests, Carried).
 
 %% The seam's core's answer to Input carried out in order after Requests: a control
 %% request kept for the bus, the station's EAPOL frame kept for it behind those, as the
@@ -473,6 +498,69 @@ event(#{kind := escan_result, status := Status, data := Data}) ->
     end;
 event(Event) ->
     {event, Event}.
+
+%%% Leaving as the stack stops
+
+%% The supervisor's stop, `shutdown`, of the running firmware: the leave, under its
+%% deadline, wifi_leave_ms from now on the emulator's monotonic clock, which no test runs
+%% ahead as it may the cores' clock. The station may have ended first, its crash being
+%% what stops the stack, so the leave's indications come back to this process, which
+%% drops them, rather than fail on a station not running. Every other end sends nothing.
+terminate(shutdown, #state{phase = running, talk = none} = State) ->
+    leave(State#state{station = self(), deadline = now_ms() + ?ERX_WIFI_LEAVE_MS});
+terminate(_Why, _State) ->
+    ok.
+
+%% The station's own disconnect for the connection the core holds, if it holds one, then
+%% the wait for the disassociation's reply, the station's own included when it asked for
+%% one that has not been answered yet; its end logged unless the reply came: the end the
+%% bus or the attachment made, `{bus, timeout}` for a list erx_sdio:run/4 cut off at the
+%% deadline among them, or no reply by the deadline. A connect that failed still counts
+%% as a connection: the core holds it until the station's next request.
+leave(#state{mlme = Mlme} = State) ->
+    try awaited(disconnected(erx_bwfm_mlme:connection(Mlme), State)) of
+        answered -> ok;
+        unanswered -> log("the leave had no reply within ~b ms", [?ERX_WIFI_LEAVE_MS])
+    catch
+        throw:{stop, Why} -> log("the leave ended: ~0p", [Why])
+    end.
+
+disconnected(none, State) ->
+    State;
+disconnected(Ref, State) ->
+    seam_hand({request, {disconnect, Ref, auth_leave}}, State).
+
+%% The leave's one wait, while the disassociation waits for its reply and the deadline
+%% has not passed, so no stream of messages stretches it:
+%% * the card's notices, `more` and the control deadlines are handed to the bus;
+%% * the attachment's end ends the leave;
+%% * every other message is dropped, since the process is ending.
+awaited(#state{mlme = Mlme, deadline = Deadline} = State) ->
+    Remaining = Deadline - now_ms(),
+    case erx_bwfm_mlme:leaving(Mlme) of
+        false ->
+            answered;
+        true when Remaining =< 0 ->
+            unanswered;
+        true ->
+            receive
+                Message -> awaited(heard(Message, State))
+            after Remaining ->
+                unanswered
+            end
+    end.
+
+heard(more, State) ->
+    step(notice, State);
+heard({timeout, _Timer, {control, Asked}}, State) ->
+    step({deadline, Asked}, State);
+heard({'DOWN', MRef, process, _Attachment, _Detached}, #state{attached = #{monitor := MRef}}) ->
+    throw({stop, detached});
+heard(Message, #state{attached = #{ref := Ref}} = State) ->
+    case erx_sdio:interrupt(Message, Ref) of
+        true -> step(notice, State);
+        false -> State
+    end.
 
 %%% Keys in the status
 
@@ -580,15 +668,19 @@ stop(Why, State) ->
     log("the firmware's conversation ended: ~0p", [Why]),
     {stop, {shutdown, Why}, State}.
 
-%% One list on the attachment and its answers; a list refused ends the process.
-run(#state{attached = #{ref := Ref, attachment := Attachment}}, Steps) ->
-    case erx_sdio:run(Attachment, Ref, Steps) of
+%% One list on the attachment and its answers, bounded by the state's deadline; a list
+%% refused or past the deadline ends the process.
+run(#state{attached = #{ref := Ref, attachment := Attachment}, deadline = Deadline}, Steps) ->
+    case sdio_run(Attachment, Ref, Steps, Deadline) of
         {ok, Results} when length(Results) =:= length(Steps) -> Results;
         {ok, _Results} -> throw({stop, {bus, malformed}});
         {error, {Index, Why}, _Results} -> throw({stop, {bus, {step, Index, Why}}});
         {error, failed} -> throw({stop, detached});
         {error, Why} -> throw({stop, {bus, Why}})
     end.
+
+sdio_run(Attachment, Ref, Steps, infinity) -> erx_sdio:run(Attachment, Ref, Steps);
+sdio_run(Attachment, Ref, Steps, Deadline) -> erx_sdio:run(Attachment, Ref, Steps, Deadline).
 
 %% The files under the names the domain's row gives `erx_wifi`'s parameters, or `none`
 %% where the row names no firmware.

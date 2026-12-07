@@ -27,12 +27,15 @@ require_relative '../fixtures/erlang_build'
 # kept or forwarded with the port closed, EAPOL routed to the network domain or taken from
 # it, a blocked ethertype carried by wlan0, a link's credit never returned or never spent,
 # frames past the credit taken, a frame and a request overtaking each other, a closed
-# port's frames left at the bus).
+# port's frames left at the bus), and the leave as the stack stops (exits not trapped, its
+# deadline removed, its lists run with run/3 or from the chip process itself, a leave
+# for every end, its indications sent to a station that has ended, the station's own
+# disassociation behind a request not awaited; test/erlang/erx_bwfm_leave_tests.erl).
 class ErxBwfmTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   APPLICATIONS = %w[erx erx_net_client erx_blk erx_wifi].freeze
   TESTS = %w[test/erlang/erx_bwfm_tests.erl test/erlang/erx_bwfm_lend_tests.erl test/erlang/erx_bwfm_bus_tests.erl test/erlang/erx_bwfm_chip_tests.erl
-                 test/erlang/erx_bwfm_seam_tests.erl test/erlang/erx_bwfm_bss_tests.erl
+                 test/erlang/erx_bwfm_seam_tests.erl test/erlang/erx_bwfm_leave_tests.erl test/erlang/erx_bwfm_bss_tests.erl
                  test/erlang/erx_sdio_standin.erl test/erlang/erx_bwfm_fake.erl test/erlang/erx_bwfm_fake_tests.erl
                  test/erlang/erx_fault_plan.erl test/erlang/stand_in/erx_device.erl test/erlang/stand_in/erx_irq_line.erl].freeze
   LOG = { 'erlang/apps/erx/src/erx_log.erl' => File.read(File.join(ROOT, 'test/fixtures/erx_log_standin.erl')) }.freeze
@@ -367,14 +370,39 @@ class ErxBwfmTest < Minitest::Test
               case_name: 'the_chip_process_is_sensitive_test_'),
     Fault.new(name: "the chip process's `more` not sent", source: BWFM,
               from: "effect(more, {Requests, State}) ->\n    self() ! more,", to: "effect(more, {Requests, State}) ->",
-              case_name: 'event_flood_is_read_a_list_at_a_time_and_counted_test_')
+              case_name: 'event_flood_is_read_a_list_at_a_time_and_counted_test_'),
+    Fault.new(name: 'the chip process not trapping exits', source: BWFM,
+              from: "    process_flag(trap_exit, true),\n", to: '',
+              case_name: 'a_supervisors_stop_leaves_the_network_test_'),
+    Fault.new(name: "the leave's deadline removed", source: BWFM,
+              from: '    Remaining = Deadline - now_ms(),', to: '    Remaining = infinity,',
+              case_name: 'a_leave_never_answered_ends_at_its_deadline_test_'),
+    Fault.new(name: "the leave's lists run with run/3", source: BWFM,
+              from: 'sdio_run(Attachment, Ref, Steps, Deadline) -> erx_sdio:run(Attachment, Ref, Steps, Deadline).',
+              to: 'sdio_run(Attachment, Ref, Steps, _Deadline) -> erx_sdio:run(Attachment, Ref, Steps).',
+              case_name: 'a_stalled_proxy_ends_the_leave_at_its_deadline_test_'),
+    Fault.new(name: 'run/4 calling the proxy from its caller with the time left', source: SDIO,
+              from: '    {Runner, Monitor} = spawn_monitor(fun() -> ran(Attachment, Ref, Steps) end),',
+              to: "    Answer = gen_server:call(Attachment, {run, Ref, Steps}, max(0, Deadline - erlang:monotonic_time(millisecond))),\n" \
+                  '    {Runner, Monitor} = spawn_monitor(fun() -> exit({ran, Answer}) end),',
+              case_name: 'the_leaves_lists_leave_from_a_process_of_their_own_test_'),
+    Fault.new(name: 'a leave for every end', source: BWFM,
+              from: 'terminate(shutdown, #state{phase = running, talk = none} = State) ->',
+              to: 'terminate(_Why, #state{phase = running, talk = none} = State) ->',
+              case_name: 'an_end_of_its_own_sends_no_leave_test_'),
+    Fault.new(name: "the leave's indications sent to the station", source: BWFM,
+              from: 'leave(State#state{station = self(), deadline', to: 'leave(State#state{deadline',
+              case_name: 'a_leave_outlives_the_station_test_'),
+    Fault.new(name: "a disassociation waiting behind a request not counted as the leave's", source: MLME,
+              from: '    Asked =:= disassoc orelse lists:keymember(disassoc, 1, Waiting).', to: '    Asked =:= disassoc.',
+              case_name: 'a_leave_the_station_asked_goes_out_test_')
   ].freeze
 
   def test_bring_up_passes_under_eunit
     Dir.mktmpdir('erx-bwfm-test') do |work|
       ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS, replaced: LOG)
       output, status = eunit(work, '[erx_bwfm_tests, erx_bwfm_lend_tests, erx_bwfm_bus_tests, erx_bwfm_fake_tests, ' \
-                                   'erx_bwfm_seam_tests]')
+                                   'erx_bwfm_seam_tests, erx_bwfm_leave_tests]')
       assert ErlangBuild.eunit_passed?(output, status), output
     end
   end

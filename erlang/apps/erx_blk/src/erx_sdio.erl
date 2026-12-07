@@ -9,7 +9,8 @@ as erx_driver_ctl is for driver control.
 
 **The client's side** is attach/1, a gen_server call to the facet the WiFi
 domain holds, which answers the attachment's proxy and the caller's monitor of
-it; run/3, a gen_server call to that proxy; and interrupt/2, which tells the
+it; run/3, a gen_server call to that proxy, and run/4, the same call bounded by a
+deadline; and interrupt/2, which tells the
 host's interrupt notice for an attachment from any other message. A client
 takes a notice whose reference is not its own attachment's as nothing, and the
 'DOWN' of its monitor as its attachment's end.
@@ -38,7 +39,7 @@ commands, for the check and the host's run alike.
 
 -include("generated/erx_abi.hrl").
 
--export([attach/1, run/3, interrupt/2]).
+-export([attach/1, run/3, run/4, interrupt/2]).
 -export([start_mint/0, check/2, commands/2]).
 -export([mint_init/1]).
 -export([init/1, admit/3]).
@@ -124,6 +125,35 @@ run(Attachment, Ref, Steps) when is_pid(Attachment), is_reference(Ref), is_list(
     catch
         exit:{Ended, {gen_server, call, _}} when Ended =/= timeout -> {error, failed}
     end.
+
+-doc """
+run/3 bounded by Deadline, an absolute monotonic time in ms: the call is made from a
+short-lived process of its own, killed once Deadline passes, and the answer is then
+`{error, timeout}`, so neither a send the connection to the storage domain holds back
+nor a command waiting on the card holds the caller past Deadline. A list cut off so may
+still run at the host; the caller sends the attachment nothing itself. A process that
+ends without an answer, as run/3's call past its own bound, answers `{error, failed}`.
+""".
+-spec run(pid(), reference(), [step()], integer()) ->
+          {ok, [byte() | binary() | ok]} | {error, {non_neg_integer(), term()}, list()} | {error, term()}.
+run(Attachment, Ref, Steps, Deadline)
+  when is_pid(Attachment), is_reference(Ref), is_list(Steps), is_integer(Deadline) ->
+    {Runner, Monitor} = spawn_monitor(fun() -> ran(Attachment, Ref, Steps) end),
+    receive
+        {'DOWN', Monitor, process, Runner, {ran, Answer}} -> Answer;
+        {'DOWN', Monitor, process, Runner, _Ended} -> {error, failed}
+    after max(0, Deadline - erlang:monotonic_time(millisecond)) ->
+        exit(Runner, kill),
+        demonitor(Monitor, [flush]),
+        {error, timeout}
+    end.
+
+%% run/4's process: run/3's answer as its exit reason, which only its caller's monitor
+%% sees. A list may carry key material (docs/design-wifi.md, "Security"), so the process
+%% is sensitive, as the chip process is.
+ran(Attachment, Ref, Steps) ->
+    process_flag(sensitive, true),
+    exit({ran, run(Attachment, Ref, Steps)}).
 
 -doc "Whether Message is the host's interrupt notice for the attachment Ref.".
 -spec interrupt(term(), reference()) -> boolean().
