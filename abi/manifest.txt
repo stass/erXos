@@ -132,7 +132,7 @@ flags mf_device_flags u32
 # (docs/todo-system-partition.md, deletions). record_volume is the one window on the
 # whole record partition besides the slot writer's two, read-only, held by the domain
 # that holds the system window, which reads root's login keys through it
-# (docs/design-ssh.md, "Root's login keys on the medium"). drive is a drive's window,
+# (docs/design-ssh.md, "Login keys on the medium"). drive is a drive's window,
 # on a USB controller or a block device, over whatever medium the drive holds, whole,
 # held by the media domain alone (docs/design-drives.md, "Manifest rows").
 enum mf_window_role u32

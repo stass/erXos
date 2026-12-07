@@ -356,7 +356,7 @@ window system
   image none
 # record_volume: the whole record partition, the FAT volume that holds root's
 # authorized_keys, read-only for the storage domain, the system window's holder, which
-# serves the keys it names as login_keys (docs/design-ssh.md, "Root's login keys on the
+# serves the keys it names as login_keys (docs/design-ssh.md, "Login keys on the
 # medium"; docs/design-storage.md, "Removable media: FAT").
 window record_volume
   holder @domain.storage
