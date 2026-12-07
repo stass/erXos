@@ -23,8 +23,9 @@ owner process of that core.
 
 %% A world: the bridge, the stand-in owner's core and its tree, the owner's pid
 %% the bridge names, the host's replies in order, and, for a late owner, the
-%% records and cancels it holds, oldest first.
--record(w, {bridge, owner, fs, pid, late = false, held = [], out = []}).
+%% records and cancels it holds, oldest first, and the operation of every record
+%% the bridge sent, oldest first.
+-record(w, {bridge, owner, fs, pid, late = false, held = [], out = [], sent = []}).
 
 world() -> world(#{}).
 
@@ -60,8 +61,8 @@ step(Event, #w{bridge = B} = W) ->
 effect({host, Bytes}, #w{out = Out} = W) ->
     {ok, Tag, {reply, _, Reply}} = erx_9p:decode(Bytes, ?MSIZE),
     W#w{out = Out ++ [{Tag, Reply}]};
-effect({record, Pid, Ref, Record}, #w{pid = Pid} = W) ->
-    owner(setelement(2, Record, Ref), W);
+effect({record, Pid, Ref, Record}, #w{pid = Pid, sent = Sent} = W) ->
+    owner(setelement(2, Record, Ref), W#w{sent = Sent ++ [element(1, Record)]});
 effect({cancel, Pid, Ref}, #w{pid = Pid} = W) ->
     owner({cancel, Ref}, W);
 effect({monitor, Pid}, #w{pid = Pid} = W) ->
@@ -149,6 +150,24 @@ walks_clones_and_lopen_test() ->
     ?assertEqual(?MSIZE - 24, Iounit),
     ?assertEqual(Opens, opens(W5)),
     ?assertMatch({{ok, <<"top">>}, _}, call(8, {read, 3, 0, 100}, W5)).
+
+%% Design, Counting tests: a walk of three names, a mkdir and a getattr through the
+%% bridge are one record each, and the bridge sends no getattr for a qid: a walk's
+%% qids come from its open's reply, a mkdir's from its own.
+a_walk_a_mkdir_and_a_getattr_are_one_record_each_test() ->
+    {{ok, _}, W} = call(3, {mkdir, 1, <<"x">>, 8#755, 0}, attached()),
+    {{ok, [_]}, W1} = call(4, {walk, 1, 2, [<<"x">>]}, W),
+    {{ok, _}, W2} = call(5, {mkdir, 2, <<"y">>, 8#755, 0}, W1),
+    Counted = fun(Tag, Request, Before) ->
+                      {Reply, After} = call(Tag, Request, Before#w{sent = []}),
+                      {Reply, After#w.sent, After}
+              end,
+    {{ok, [_, _]}, Walked, W3} = Counted(6, {walk, 1, 3, [<<"x">>, <<"y">>]}, W2),
+    {{ok, [_, _, _]}, Walked3, W4} = Counted(7, {walk, 1, 4, [<<"x">>, <<"y">>, <<"z">>]},
+                                             element(3, Counted(8, {mkdir, 3, <<"z">>, 8#755, 0}, W3))),
+    {{ok, _}, Made, W5} = Counted(9, {mkdir, 4, <<"w">>, 8#755, 0}, W4),
+    {{ok, #{}}, Got, _} = Counted(10, {getattr, 4, 16#7ff}, W5),
+    ?assertEqual({[open], [open], [mkdir], [getattr]}, {Walked, Walked3, Made, Got}).
 
 %% Every fid's open is closed at a version, which answers once nothing is in
 %% flight; the version opens a new session.

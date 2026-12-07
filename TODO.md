@@ -137,10 +137,6 @@ goes to the document of the subsystem its component pointer names.
   the walked set and `forget`. A hold also draws a version stamp through `step/2` that it never
   spends, and test/erlang/erx_fs_owner_test_tree.erl acts as a tree without declaring the
   behaviour, so the build does not check that it has `hold/2`.
-* [Medium] Media volume (erlang/apps/erx_media/src/erx_media_volume.erl, `unnamed/2`): that a removed
-  directory a hold names keeps its chain until its last forget, so no cluster a held node had names
-  another node and a listing of it never reads another file's data, has no test and no seeded fault
-  (design-storage.md's verification item on a listing fid kept across an rmdir names one).
 * [Medium] Media volume keeper (erlang/apps/erx_media/src/erx_media_volume.erl, `handle_info` of
   `ERX_FS_WAIT`): the volume runs its kept reads and writes in mailbox order and ignores a flush, so
   an open's end waits for every request queued ahead of the flush, each up to its 40 s window

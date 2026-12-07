@@ -527,6 +527,36 @@ a_removed_file_lives_by_its_fids_test() ->
     ?assertMatch({0, _}, erx_fat_alloc_tests:verify(Medium)),
     ?assertEqual(New, proplists:get_value(<<"slot">>, extracted(Medium))).
 
+%% A directory removed while a hold names it keeps its chain until its last forget:
+%% files written after the removal take other clusters, so a listing of the held
+%% directory reads no other file's data and stays empty, and the forget releases its
+%% chain alone, so the finished volume passes fsimg's verify.
+a_removed_directory_keeps_its_chain_while_held_test() ->
+    Base = image("fat16.img"),
+    Proxy = ram(Base, infinity),
+    Pid = volume(Proxy, Base),
+    {ok, dir, Root} = erx_media_volume:root(Pid),
+    {ok, dir, Held} = erx_media_volume:mkdir(Pid, Root, <<"HELD">>),
+    ok = erx_media_volume:fsync(Pid),
+    ok = erx_media_volume:rmdir(Pid, Root, <<"HELD">>),
+    ok = erx_media_volume:fsync(Pid),
+    Files = [{<<"after", (integer_to_binary(N))/binary>>, pattern(30000, N)} || N <- lists:seq(1, 4)],
+    Made = [begin
+                {ok, file, File} = erx_media_volume:create(Pid, Root, Name),
+                {ok, 30000} = erx_media_volume:write(Pid, File, 0, Bytes),
+                File
+            end || {Name, Bytes} <- Files],
+    ok = erx_media_volume:fsync(Pid),
+    ?assertEqual({ok, []}, entries(Pid, Held)),
+    [?assertEqual({ok, Bytes}, read(Pid, File, 0, 30000)) || {File, {_, Bytes}} <- lists:zip(Made, Files)],
+    ok = erx_media_volume:forget(Pid, Held),
+    ?assertEqual({error, enoent}, erx_media_volume:attr(Pid, Held)),
+    [ok = erx_media_volume:forget(Pid, File) || File <- Made],
+    finish(Pid),
+    {Medium, _, _} = ram_final(Proxy),
+    ?assertMatch({0, _}, erx_fat_alloc_tests:verify(Medium)),
+    [?assertEqual(Bytes, proplists:get_value(Name, extracted(Medium))) || {Name, Bytes} <- Files].
+
 %% One owner serves every grant of the media tree, so the walks of all its grants
 %% hold a node as the one owner process, and a file an open uses is held by the
 %% open's handle until its clunk: one grant's last forget of a removed file leaves
