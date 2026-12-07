@@ -77,13 +77,6 @@ goes to the document of the subsystem its component pointer names.
   seeded fault passed once in a full host run on a loaded host and was caught on a rerun. The case
   times its readings with a 100 ms sleep, the likely cause, not yet confirmed; it should wait on an
   event rather than a time.
-* [Medium] F2FS holds in the core state (erlang/apps/erx_f2fs/src/erx_f2fs_core.erl, `space/1`;
-  erx_f2fs_clean.erl, `due/2`): the volume keeps whether the cleaner is due over the core state less
-  its holds, which holds only because no space decision reads `#state.holds`, an argument by
-  inspection. Moving the holds out of the core into the volume's own state, beside `core`
-  (`hold/4`, `release/4`, `release_grant/2`, `walked/2` and `unheld_orphans/1` taking them as an
-  argument), would make it hold by construction, delete `space/1`, and let the verdict be kept
-  over the core itself.
 * [Medium] erx_blk, the SD board probe (docs/design-storage.md, "The board probe"): the
   probe's code left the driver, and its steps the Pi 4's run did not take
   (docs/research-sd-board-probe.md) and the Pi 5's probe have no home. Their commands and

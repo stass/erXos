@@ -85,7 +85,9 @@ step takes it again until the section is free or the volume is mounted
 again; a block read the window refuses ends the step, which the next
 request asks for again.
 
-A read-write volume keeps the holds of "The interface" in its core state:
+A read-write volume keeps the holds of "The interface" beside its core
+state, never in it, so a request that changes only holds leaves that
+state, and the cleaner's verdict kept over it, as they were:
 a walk's or a make's answer holds the node for the grant that called,
 the process the call came from, until the grant's forget, and an open's
 or a file make's handle holds it until its clunk; both arrive as casts,
@@ -264,9 +266,10 @@ mounted(State, false) ->
 mounted(#{volume := Volume} = State, true) ->
     case stepped(fun(Given) -> erx_f2fs_core:state(Volume, Given) end, State) of
         {ok, Core} ->
-            case reaped(State#{core => Core, verdict => erx_f2fs_clean:no_verdict()}) of
-                {ok, #{stuck := Stuck, core := Reaped} = Freed} when map_size(Stuck) =:= 0 ->
-                    case erx_f2fs_core:unheld_orphans(Reaped) of
+            case reaped(State#{core => Core, holds => erx_f2fs_core:no_holds(),
+                                verdict => erx_f2fs_clean:no_verdict()}) of
+                {ok, #{stuck := Stuck, core := Reaped, holds := Holds} = Freed} when map_size(Stuck) =:= 0 ->
+                    case erx_f2fs_core:unheld_orphans(Reaped, Holds) of
                         [] ->
                             commit(Freed, ordinary);
                         Left ->
@@ -476,18 +479,18 @@ placed({make, _Make}, {ok, Node, _Qid, _Handle}) -> [{Node, walk}, {Node, open}]
 placed({open, Node, _Flags}, {ok, _Handle}) -> [{Node, open}];
 placed(_Request, _Reply) -> [].
 
-%% State with Holds placed for Grant, watched by a monitor; a read-only
+%% State with the holds Placed for Grant, watched by a monitor; a read-only
 %% volume keeps none, as nothing on it loses a name.
 held([], _Grant, State) ->
     State;
-held(Holds, Grant, #{core := Core, monitors := Monitors} = State) ->
-    Held = lists:foldl(fun({Node, Kind}, C) -> erx_f2fs_core:hold(C, Grant, Node, Kind) end, Core, Holds),
+held(Placed, Grant, #{holds := Holds, monitors := Monitors} = State) ->
+    Held = lists:foldl(fun({Node, Kind}, H) -> erx_f2fs_core:hold(H, Grant, Node, Kind) end, Holds, Placed),
     Watched = case Monitors of
                   #{Grant := _} -> Monitors;
                   #{} -> Monitors#{Grant => monitor(process, Grant)}
               end,
-    State#{core := Held, monitors := Watched};
-held(_Holds, _Grant, State) ->
+    State#{holds := Held, monitors := Watched};
+held(_Placed, _Grant, State) ->
     State.
 
 %% What a request reads (erx_f2fs_request:reader/2): a read-write volume's
@@ -558,13 +561,13 @@ drawn() ->
 %% A grant's forget of a node and clunk of a handle's node release their
 %% holds; a stale node holds nothing here, so its release changes nothing.
 -doc false.
-handle_cast({Release, Grant, Node}, #{core := Core} = State)
+handle_cast({Release, Grant, Node}, #{holds := Holds} = State)
   when (Release =:= forget orelse Release =:= clunk), is_pid(Grant) ->
     Kind = case Release of
                forget -> walk;
                clunk -> open
            end,
-    after_release(State#{core := erx_f2fs_core:release(Core, Grant, Node, Kind)});
+    after_release(State#{holds := erx_f2fs_core:release(Holds, Grant, Node, Kind)});
 handle_cast(_Request, State) ->
     {noreply, State}.
 
@@ -589,9 +592,9 @@ handle_info(clean, #{core := _} = State) ->
 handle_info({'DOWN', _Monitor, process, Window, Why}, #{window := Window} = State) ->
     logger:error("f2fs: the window ended (~0p); the volume ends", [Why]),
     {stop, eio, State};
-handle_info({'DOWN', Monitor, process, Grant, _Why}, #{core := Core, monitors := Monitors} = State)
+handle_info({'DOWN', Monitor, process, Grant, _Why}, #{holds := Holds, monitors := Monitors} = State)
   when map_get(Grant, Monitors) =:= Monitor ->
-    after_release(State#{core := erx_f2fs_core:release_grant(Core, Grant),
+    after_release(State#{holds := erx_f2fs_core:release_grant(Holds, Grant),
                          monitors := maps:remove(Grant, Monitors)});
 handle_info(_Message, State) ->
     {noreply, State}.
@@ -632,7 +635,7 @@ tick_taken(State) -> committed(ticked(State)).
 %% ones with its cause, logged,
 %% which no request tries again; one the room rule refuses, enospc, stays
 %% unheld and is tried again after the next request.
-reaped(#{core := Core} = State) ->
+reaped(#{core := Core, holds := Holds} = State) ->
     lists:foldl(fun(Ino, {ok, #{stuck := Stuck} = S}) ->
                         case moved({steps, {reap, Ino}, {reply, ok}}, S) of
                             {ok, #{versions := Versions} = S1} ->
@@ -647,7 +650,7 @@ reaped(#{core := Core} = State) ->
                         end;
                    (_Ino, Ended) ->
                         Ended
-                end, {ok, State}, erx_f2fs_core:unheld_orphans(Core) -- maps:keys(maps:get(stuck, State)));
+                end, {ok, State}, erx_f2fs_core:unheld_orphans(Core, Holds) -- maps:keys(maps:get(stuck, State)));
 reaped(State) ->
     {ok, State}.
 
@@ -712,8 +715,8 @@ frozen(#{core := _} = State) ->
         {ok, #{core := Core, tick := Tick, monitors := Monitors} = Committed} ->
             _ = erlang:cancel_timer(Tick),
             _ = [demonitor(Monitor, [flush]) || Monitor <- maps:values(Monitors)],
-            {ok, (maps:without([core, verdict, tick], Committed))#{volume := erx_f2fs_core:frozen_view(Core),
-                                                         monitors := #{}}};
+            {ok, (maps:without([core, holds, verdict, tick], Committed))#{volume := erx_f2fs_core:frozen_view(Core),
+                                                                monitors := #{}}};
         {error, _} = Failed ->
             Failed
     end.

@@ -68,7 +68,7 @@ due(State) ->
 
 -doc """
 A verdict of due/1 as the volume keeps it between requests: none yet, or
-the verdict over a state's space (erx_f2fs_core:space/1).
+the verdict over a state.
 """.
 -opaque verdict() :: none | {erx_f2fs_core:state(), boolean()}.
 
@@ -78,20 +78,17 @@ no_verdict() -> none.
 
 -doc """
 due/1 over State, and the verdict to keep: Verdict's own when it was
-taken over State's space, so a state that differs from it only in its
-holds reads no free section and plans no checkpoint; else due/1's over
-State's space, taken afresh, which is due/1's over State.
+taken over State, so a request that left the state as it was, as one
+that changes only the holds the volume keeps beside it does, reads no
+free section and plans no checkpoint; else due/1's over State, taken
+afresh.
 """.
 -spec due(erx_f2fs_core:state(), verdict()) -> {boolean(), verdict()}.
-due(State, Verdict) ->
-    Space = erx_f2fs_core:space(State),
-    case Verdict of
-        {Space, Kept} ->
-            {Kept, Verdict};
-        _ ->
-            Due = due(Space),
-            {Due, {Space, Due}}
-    end.
+due(State, {State, Kept} = Verdict) ->
+    {Kept, Verdict};
+due(State, _Verdict) ->
+    Due = due(State),
+    {Due, {State, Due}}.
 
 -doc """
 The next cleaning step over State from Blocks, the metadata cache:

@@ -95,8 +95,8 @@ listing(Volume) ->
 %% backend holds no node between requests, so every walk hold is the request's.
 request(Request, Side) ->
     {_Reply, #{volume := Volume}} = Answer = served(Request, Side),
-    Core = maps:get(core, sys:get_state(Volume, infinity)),
-    lists:foreach(fun(Node) -> ok = erx_f2fs:forget(Node, Volume) end, erx_f2fs_core:walked(Core, self())),
+    Holds = maps:get(holds, sys:get_state(Volume, infinity)),
+    lists:foreach(fun(Node) -> ok = erx_f2fs:forget(Node, Volume) end, erx_f2fs_core:walked(Holds, self())),
     Answer.
 
 served({create, H, Path, Mode}, #{volume := Volume} = Side) ->

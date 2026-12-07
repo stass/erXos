@@ -44,9 +44,10 @@ filling_churning_and_deleting_with_wide_sections_test_() ->
                      end}}
      || S <- [2, 4, 8]].
 
-%% A walk, an open, a read and a getattr change nothing whether the cleaner
-%% is due depends on, only holds, so the volume answers it from the
-%% verdict it kept and counts no free section; and once the cleaner is
+%% A walk, an open, a read and a getattr change only holds, which the
+%% volume keeps beside its core state, so they leave that state as it was,
+%% the volume answers them from the verdict it kept over it and counts no
+%% free section; and once the cleaner is
 %% due, such a request, here a getattr, still asks for a cleaning step.
 %% The file's make holds are released first, so the walk and the open
 %% place new ones.
@@ -58,6 +59,7 @@ a_request_that_changes_only_holds_counts_no_free_section_test() ->
     {ok, Held, _} = erx_f2fs:walk(Root, Name, Volume),
     ok = erx_f2fs:clunk(Made, Volume),
     ok = erx_f2fs:forget(Held, Volume),
+    Before = core(Volume),
     {Node, Counted} = counted({erx_f2fs_core, free_sections, 1},
                               fun() ->
                                       {ok, Walked, _} = erx_f2fs:walk(Root, Name, Volume),
@@ -67,6 +69,7 @@ a_request_that_changes_only_holds_counts_no_free_section_test() ->
                                       Walked
                               end),
     ?assertEqual(0, Counted),
+    ?assert(core(Volume) =:= Before),
     sys:replace_state(Volume, fun(#{core := Core} = S) -> S#{core := until_due(Core)} end),
     {_, Steps} = counted({erx_f2fs_clean, step, 2},
                          fun() ->

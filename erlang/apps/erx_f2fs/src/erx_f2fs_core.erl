@@ -76,11 +76,12 @@ frozen volume reads frozen_view/1, the same volume with nothing to change.
 
 -export([kinds/1, forms/3, written_kind/3, nat/2, inode/3, file_ref/1, ref_nid/1, largest_ref/0, presented/3, slot/4, read/5, symlink/3, lookup/4, readdir/4]).
 -export([state/2, allocate/3, set_slot/5, set_node/5, put_node/3, put_dentries/3, logs/1,
-         free_sections/1, space/1, charge/1, charge_bound/0, room/2, cut_free/3, changed/1, dirty/1, epoch/1, committed/3, view/1, write/6, encode_node/2,
-         change/4, scan/3, pooled/3, free_nids/1, spent/1, max_size/1, hold/4, release/4, release_grant/2, walked/2, unheld_orphans/1]).
+         free_sections/1, charge/1, charge_bound/0, room/2, cut_free/3, changed/1, dirty/1, epoch/1, committed/3, view/1, write/6, encode_node/2,
+         change/4, scan/3, pooled/3, free_nids/1, spent/1, max_size/1, no_holds/0, hold/4, release/4, release_grant/2, walked/2,
+         unheld_orphans/2]).
 -export([closed/1, segment/3, held_node/3, value_slot/2, victim/1, put_victim/2, passed/1, pass_over/2]).
 -export([frozen_view/1]).
--export_type([nat/0, node_ref/0, volume/0, slot/0, dentry/0, failure/0, blocks/0, need/0, state/0, node_value/0,
+-export_type([nat/0, node_ref/0, volume/0, slot/0, dentry/0, failure/0, blocks/0, need/0, state/0, holds/0, node_value/0,
               epoch/0, change/0, attributes/0]).
 
 -include("generated/erx_abi.hrl").
@@ -123,9 +124,7 @@ frozen volume reads frozen_view/1, the same volume with nothing to change.
 %% the pool and no scan adds to it; retired_unscanned holds those at or
 %% past the cursor, a mask of nid offsets per NAT block index, dropped
 %% when the scan reads the block. mounted_version is the version of the
-%% checkpoint the mount read, from which a mount's epochs count. holds
-%% maps {Grant, Node} to {Walked, Opens}, the holds Grant places on node
-%% Node: whether its walks hold it and how many of its opens do. altered
+%% checkpoint the mount read, from which a mount's epochs count. altered
 %% is the ordset of the files whose data, size or entries the step under
 %% way, a write/6 or a change/4, has altered, which put_node/3 and
 %% put_dentries/3 add to as they make a block dirty; a state between steps
@@ -135,7 +134,7 @@ frozen volume reads frozen_view/1, the same volume with nothing to change.
 %% (docs/design-f2fs.md, "The cleaner").
 -record(state, {volume, logs, free, summaries, sit_dirty, nodes, dentries, counts, orphans,
                 allocated, nid_cursor = 0, pool = gb_sets:new(), pending = gb_sets:new(),
-                retired = 0, retired_unscanned = #{}, mounted_version, holds = #{}, altered = [], victim = none, passed = gb_sets:new()}).
+                retired = 0, retired_unscanned = #{}, mounted_version, altered = [], victim = none, passed = gb_sets:new()}).
 
 -doc """
 A node as a caller holds it (docs/design-f2fs.md, "The interface"): an
@@ -996,16 +995,6 @@ logs(#state{logs = Logs}) -> [maps:get(Type, Logs) || Type <- lists:seq(0, ?ERX_
 -doc "The free sections, in order.".
 -spec free_sections(state()) -> [non_neg_integer()].
 free_sections(#state{free = Free}) -> Free.
-
--doc """
-State as the room rule and the cleaner read it (docs/design-f2fs.md,
-"Space and the cleaner"): State without its holds, which no space
-decision reads, so two states that differ only in the holds walks, makes
-and opens place have one space, and a verdict over the one is the
-verdict over the other.
-""".
--spec space(state()) -> state().
-space(State) -> State#state{holds = #{}}.
 
 %%% What the cleaner reads (docs/design-f2fs.md, "The cleaner")
 
@@ -2397,46 +2386,59 @@ max_size(#{}) -> 0.
 addressed_blocks(Slots) -> Slots + lists:sum([span(D) || D <- ?TREE_DEPTHS]).
 
 -doc """
-State with Node held by Grant (docs/design-f2fs.md, "The interface"):
-by its walks, once however often it walks the node, until it forgets it,
-or by one of its opens, until that open's clunk. A held inode is never
-freed, so its nid keeps the generation Node names while any hold lasts.
+The holds grants place on nodes (docs/design-f2fs.md, "The interface"):
+{Grant, Node} maps to {Walked, Opens}, whether Grant's walks hold Node and
+how many of its opens do. The volume keeps them beside its state(), never
+in it, so a request that changes only holds leaves the state as it was,
+and nothing the room rule and the cleaner read can depend on them.
 """.
--spec hold(state(), term(), node_ref(), walk | open) -> state().
-hold(#state{holds = Holds} = State, Grant, Node, Kind) ->
-    {Walked, Opens} = maps:get({Grant, Node}, Holds, {false, 0}),
-    State#state{holds = Holds#{{Grant, Node} => case Kind of
-                                                   walk -> {true, Opens};
-                                                   open -> {Walked, Opens + 1}
-                                               end}}.
+-opaque holds() :: #{{term(), node_ref()} => {boolean(), non_neg_integer()}}.
+
+-doc "The holds of a volume no grant has walked or opened yet.".
+-spec no_holds() -> holds().
+no_holds() -> #{}.
 
 -doc """
-State with the hold of Kind that Grant placed on Node released; a hold it
+Holds with Node held by Grant: by its walks, once however often it walks
+the node, until it forgets it, or by one of its opens, until that open's
+clunk. A held inode is never freed (unheld_orphans/2), so its nid keeps
+the generation Node names while any hold lasts.
+""".
+-spec hold(holds(), term(), node_ref(), walk | open) -> holds().
+hold(Holds, Grant, Node, Kind) ->
+    {Walked, Opens} = maps:get({Grant, Node}, Holds, {false, 0}),
+    Holds#{{Grant, Node} => case Kind of
+                                walk -> {true, Opens};
+                                open -> {Walked, Opens + 1}
+                            end}.
+
+-doc """
+Holds with the hold of Kind that Grant placed on Node released; a hold it
 does not have, a stale node's among them, changes nothing.
 """.
--spec release(state(), term(), node_ref(), walk | open) -> state().
-release(#state{holds = Holds} = State, Grant, Node, Kind) ->
+-spec release(holds(), term(), node_ref(), walk | open) -> holds().
+release(Holds, Grant, Node, Kind) ->
     case {Kind, maps:get({Grant, Node}, Holds, {false, 0})} of
-        {walk, {_, 0}} -> State#state{holds = maps:remove({Grant, Node}, Holds)};
-        {walk, {_, Opens}} -> State#state{holds = Holds#{{Grant, Node} := {false, Opens}}};
-        {open, {false, Opens}} when Opens =< 1 -> State#state{holds = maps:remove({Grant, Node}, Holds)};
-        {open, {Walked, Opens}} -> State#state{holds = Holds#{{Grant, Node} => {Walked, max(Opens - 1, 0)}}}
+        {walk, {_, 0}} -> maps:remove({Grant, Node}, Holds);
+        {walk, {_, Opens}} -> Holds#{{Grant, Node} := {false, Opens}};
+        {open, {false, Opens}} when Opens =< 1 -> maps:remove({Grant, Node}, Holds);
+        {open, {Walked, Opens}} -> Holds#{{Grant, Node} => {Walked, max(Opens - 1, 0)}}
     end.
 
--doc "State with every hold Grant placed released, as at its end.".
--spec release_grant(state(), term()) -> state().
-release_grant(#state{holds = Holds} = State, Grant) ->
-    State#state{holds = maps:filter(fun({G, _Node}, _Held) -> G =/= Grant end, Holds)}.
+-doc "Holds with every hold Grant placed released, as at its end.".
+-spec release_grant(holds(), term()) -> holds().
+release_grant(Holds, Grant) ->
+    maps:filter(fun({G, _Node}, _Held) -> G =/= Grant end, Holds).
 
 -doc "The nodes Grant holds by a walk or a make, each released by Grant's forget.".
--spec walked(state(), term()) -> [node_ref()].
-walked(#state{holds = Holds}, Grant) ->
+-spec walked(holds(), term()) -> [node_ref()].
+walked(Holds, Grant) ->
     [Node || {G, Node} := {true, _Opens} <- Holds, G =:= Grant].
 
--doc "The orphans no grant holds, in the order they became orphans, whose freeing may run.".
--spec unheld_orphans(state()) -> [non_neg_integer()].
-unheld_orphans(#state{orphans = []}) ->
+-doc "The orphans of State no grant holds, in the order they became orphans, whose freeing may run.".
+-spec unheld_orphans(state(), holds()) -> [non_neg_integer()].
+unheld_orphans(#state{orphans = []}, _Holds) ->
     [];
-unheld_orphans(#state{orphans = Orphans, holds = Holds}) ->
+unheld_orphans(#state{orphans = Orphans}, Holds) ->
     Held = #{Nid => true || {_Grant, {Nid, _Generation}} := _Held <- Holds},
     [Ino || Ino <- Orphans, not is_map_key(Ino, Held)].

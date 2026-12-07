@@ -1915,11 +1915,13 @@ The cleaner is steps of the volume process. When free sections fall
 below `need + 6`, the volume runs cleaning steps between requests: after
 each request it asks itself for one step, which runs behind the requests
 already waiting. Whether it is below is kept with the state it was
-asked of less its holds, which no space decision reads, and asked again
-only when that state has changed: by the request itself, or since the
-request before by a cleaning step, a tick's checkpoint or an orphan
-freed at a release. So a request that changes only holds, a read, a
-walk or a `getattr`, plans no checkpoint to answer it; the kept verdict
+asked of, and asked again only when that state has changed: by the
+request itself, or since the request before by a cleaning step, a
+tick's checkpoint or an orphan freed at a release. The holds grants
+place on nodes are the volume's own, kept beside that state and never
+in it, so no space decision can read them, and a request that changes
+only holds, a read, a walk or a `getattr`, leaves the state as it was
+and plans no checkpoint to answer it; the kept verdict
 holds one earlier state of the volume, until the next request. When the rule refuses a request's step, the step waits
 for rounds of foreground cleaning, each a cleaning step while free
 sections are below `need + 6` and a checkpoint of what the epoch holds
@@ -3399,7 +3401,7 @@ for it, where asking afresh plans one each. Its counting test,
 `free_sections/1` over a read, a walk and a `getattr` after a write,
 and checks that once the cleaner is due a `getattr` still asks for a
 cleaning step. It is seeded with a kept verdict reused after its state
-has changed, and with holds left in the state it is kept over.
+has changed, and checks that those requests leave the state as it was.
 
 Each row has a counting test on the host, over a fake window that counts
 requests, with call counts (`erlang:trace_pattern/3` with `call_count`)
