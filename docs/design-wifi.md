@@ -608,6 +608,19 @@ requests, as `erx_driver_ctl` is for driver control. The facet takes
 | `attach` | none | `{ok, #{ref := Ref, attachment := Attachment, monitor := Monitor, functions := 1..7, ocr := Ocr}}`: the card is reset, identified and selected, and the caller is its one client, `Ref` naming this attachment, `Attachment` its proxy in the storage domain, which takes its runs and whose end is the attachment's end, and `Monitor` the caller's monitor of it, which `erx_sdio:attach/1` sets before it returns; `{error, no_card}`; `{error, busy}` while another client is attached; `{error, {device, Detail}}`; `{error, failed}` while no host is registered or when the host ends before it answers, `{error, eperm}` or `{error, badarg}` from the facet; any other answer is `{error, malformed}` |
 | `run` | `{Ref, Steps}`, to `Attachment` | `{ok, Results}`, one result per step; or `{error, {Index, Reason}, Results}`, the steps before `Index` done and their results, nothing after it run; `{error, stale}` when `Ref` is not the living attachment's; `{error, busy}` past the grant's `in_flight` lists unanswered; `{error, failed}` when the attachment ends before it answers |
 
+The client runs a list with `erx_sdio:run/3`, which waits as long as
+the host's commands may take, or with `erx_sdio:run/4`, which also
+takes an absolute deadline in monotonic milliseconds and answers
+`{error, timeout}` once it passes. `run/4` makes the call from a
+short-lived process of its own, waits for that process's answer until
+the deadline and then kills it, so neither a send the connection holds
+back nor a slow command holds the caller past the deadline, as the
+system domain sends each checkpoint of its freeze
+([design-system.md](design-system.md#shutting-down)). A list cut off so
+may still run at the host; only the chip process's leave as the stack
+stops uses `run/4`, and it ends straight after
+([Leaving as the stack stops](#leaving-as-the-stack-stops)).
+
 The steps, each one command on the card but the last two:
 
 | Step | Command | Result |
@@ -1592,7 +1605,8 @@ history commit `2bb906d`). So **the chip process leaves the network
 whenever its supervisor stops it**, sending the request `leave` sends,
 and the machine's ordered end, which asks the WiFi domain to stop
 ([design-system.md](design-system.md#stopping-the-domains)), makes
-every reboot a reboot after a leave.
+every reboot whose leave completes within its deadline a reboot after
+a leave.
 
 The chip process traps exits, and its child specification in
 `erx_wifi_sup` gives it 1 s to stop. Its `terminate/2`, for the reason
@@ -1600,11 +1614,19 @@ The chip process traps exits, and its child specification in
 holds a connection, hands that core the station's own request for it,
 `{disconnect, Ref, auth_leave}`, which becomes `BWFM_C_DISASSOC` with
 reason 3 and the BSS's address ([The seam](#the-seam-to-the-station)),
-and runs the bus core's actions itself, as its loop does, until the
-request's reply or `wifi_leave_ms` (500 ms) from `terminate/2`'s start,
-whichever comes first; then it ends. A request already in flight goes
-first and the deadline counts from the start, so a firmware slow to
-answer costs the leave, never the stop. It sends nothing else: no
+and runs the bus core's actions itself until the request's reply or
+`wifi_leave_ms` (500 ms) from `terminate/2`'s start, whichever comes
+first; then it ends. A request already in flight goes first and the
+deadline counts from the start. **Every wait of the leave is bounded by
+that one absolute deadline**: it waits for an interrupt notice or a
+timer with what remains of it, and runs each step list with
+`erx_sdio:run/4`, which takes the deadline
+([The `sdio` interface](#the-sdio-interface)), where the loop's
+`run/3` waits on the host's command times. So neither a firmware slow
+to answer, a host whose command waits on the card, nor a connection to
+the storage domain that holds back the list's send can keep
+`terminate/2` past 500 ms: each costs the leave, never the stop, and
+the supervisor's 1 s is never what ends it. It sends nothing else: no
 `down` and no key deletion, since the machine's end or the domain's
 restart follows, and the next start loads the firmware afresh. Reason 3
 is 802.11's "sending station is leaving" (`IEEE80211_REASON_AUTH_LEAVE`,
@@ -3224,7 +3246,7 @@ so that there PT, PWE and `rand` are never terms.
 | The SDIO host faults | `erx_sdio_sup`; the client's monitor of its attachment's proxy | EMMC2, `/data` and line 126, on which the host never signalled | restarted at most once per `sdio_host_hold_ms`, for as long as the storage domain runs; the attachment and its proxy end with it, so the chip process ends and the WiFi domain restarts, its `attach` answered `failed` until the next host registers, which it waits out with `erx_ladder`'s pause; a supervisor ended by a defect, a host whose start fails, leaves WiFi down until the storage domain's next start |
 | The storage domain restarts | the attachment's monitor | the network domain | the WiFi domain ends with its attachment, and its restart waits for the storage domain's facet, as at boot |
 | The WiFi domain restarts | the offer's monitor in the network domain | `genet0` and every connection on it; the networks' entries | `wlan0`'s link ends; the new chip process offers again once its firmware runs, and the station joins with an empty memory |
-| The firmware does not answer the leave as the stack stops | `wifi_leave_ms`, 500 ms from `terminate/2`'s start | nothing of the stack, which is stopping | the chip process ends without the answer; the access point keeps its hold and the next join is paced by the failure memory |
+| The firmware does not answer the leave as the stack stops, or the SDIO host or the connection to the storage domain holds back one of its lists | `wifi_leave_ms`, 500 ms from `terminate/2`'s start | nothing of the stack, which is stopping | the chip process ends without the answer, `erx_sdio:run/4` killing the call it made; the access point keeps its hold and the next join is paced by the failure memory |
 | The network domain restarts | the chip process's monitor of the driver | the association | the chip process offers again after `erx_ladder`'s pause until the network domain answers, with a new `Ref`, and sends the new link the port's state, `up` while the association's port is open |
 
 Each failure ends at most the conversation it is part of, and the
@@ -4158,6 +4180,8 @@ implementations. Each runs in hosted mode in well under a second:
 | the parsers ended by an exception during a handshake | the domain restarts and joins again, nothing marked in a report | the report filter left out |
 | joined under WPA2 and under WPA3 with PMF, the stack stopped by its supervisor | the air sees one `BWFM_C_DISASSOC` with reason 3 and the BSS's address before the chip process ends, within 500 ms | a chip process that does not trap exits, so its `terminate/2` never runs |
 | joined, the stack stopped while the fake chip never answers the leave | the chip process ends 500 ms after its `terminate/2` began, before its supervisor's 1 s | the leave's deadline removed, so the supervisor kills the process at 1 s |
+| joined, the stack stopped while a stand-in SDIO proxy takes the leave's list and never answers, and again while the proxy answers each list only after 1 s, as a command waiting on the card would | the chip process ends 500 ms after its `terminate/2` began, before its supervisor's 1 s, and `erx_sdio:run/4` answers `{error, timeout}` | a leave that runs its lists with `run/3`, so the supervisor kills the process at 1 s |
+| joined, the stack stopped while the storage domain's runtime has stopped reading its lane from the WiFi domain, so the leave's send is held back | the chip process ends 500 ms after its `terminate/2` began | a `run/4` that calls the proxy from the caller with the remaining time as the call's timeout, so the held-back send holds the chip process until its supervisor's 1 s |
 | joined, the station ended by an exception | the leave is sent before the domain ends, and the restarted domain joins at its first attempt | a leave sent only for the domain's stop, not for the supervisor's stop after a sibling's failure |
 | joined, the chip process ended by a missing control reply | no leave is sent | a `terminate/2` that leaves for every reason, which then waits on the failed bus |
 

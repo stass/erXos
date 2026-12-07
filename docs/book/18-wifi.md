@@ -403,11 +403,14 @@ new one until it has checked the old one, so the station asks again
 soon, and only once before the ordinary ladder takes over. Leaving
 is the better cure, so the chip process leaves whenever its
 supervisor stops it: its `terminate/2` sends the firmware the
-station's own leave, reason 3, and waits at most half a second for the
-answer. A reboot asks the WiFi domain to stop
+station's own leave, reason 3, and gives the whole leave at most half a
+second: every wait in it, for the firmware's answer, for the SDIO host's
+commands and for the connection to the storage domain, ends at that one
+deadline. A reboot asks the WiFi domain to stop
 ([chapter 24](24-startup.md#2463-the-ordered-end-the-design-adds)),
-so only a power loss, a failure of the chip process itself or a leave
-the firmware does not answer in time leaves the hold behind. On the
+so a reboot whose leave completes in that half second leaves the access
+point free; a power loss, a failure of the chip process itself or a
+leave that does not complete in time leaves the hold behind. On the
 Pi 4, a boot that followed a leave had its address at 23 seconds,
 and two that followed a reboot without one had it at 44 and 62. The leave is
 designed and not built

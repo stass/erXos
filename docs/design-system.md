@@ -195,7 +195,7 @@ then the domain's outer budget.
 | --- | --- | --- | --- |
 | **A1.** Only a space's creator installs capabilities into its table: the system domain into domains, a domain into its sub-spaces; and no capability passes between two domains | `erx_cap_pass` installs into a space only with `CAPS` on it, and `CAPS` on a space comes only with its creation: the creating call puts the space's root capability into the creator's table, and a space's capability passes on with `INSPECT` alone, whoever passes it (K17, K24); the system domain creates every domain and passes no capability with `CAPS` on a domain's space to anyone, so `CAPS` on a space never leaves its creator's table, the system domain's for a domain and a domain's for its sub-spaces; a rendezvous needs a gate both parties hold, and no introduction carries a gate, so no domain holds a gate another domain serves ([design-kernel.md](design-kernel.md#invariants), K17, K24) | a space's capability passed with more than `INSPECT`; a capability with `CAPS` on a domain's space passed to anyone; an introduction that makes a gate between two domains | the domain library's grant table checked by a host test (A7); the kernel's test that a space's capability passed on carries `INSPECT` alone; domain tests that a domain's `erx_cap_pass` into another domain's space fails with `ERX_ERIGHTS`, that `erx_space_create` without `SPACES` fails with `ERX_ERIGHTS`, and that no pass moves a sub-space's capability with more than `INSPECT`; a source check that `erx_dom_connect` creates no gate, with a seeded violation |
 | **A2.** The system domain sees every domain's end | a space's fault gate is an argument of `erx_space_create` and never changes (K28); the kernel posts an exit record for every stop, and for a space whose last thread ends, however it ends, once no thread of it can return to user mode (K18), and a fault record for every fault; the domain library names its one fault gate for every domain it creates | a call that changes a fault gate; an exit record posted while a thread can still run; a space left with no thread and no record; a plan that names another gate | the call table has no such call; a host test that every plan names the library's fault gate; a test that a domain faulting in its first instruction is reported; a test that a domain's threads on every CPU, and threads it creates while stopping, are stopped before its exit record arrives; a native domain whose threads all exit |
-| **A3.** The domain library never waits on a domain | every entry does bounded work under the library's one lock and makes no kernel call that waits; the fault thread, an ERTS thread that the NIF module `erx_domain_lib` starts at load, waits only in its open wait on the fault gate, with a timeout from which it also checks the ending record's deadline; a domain's end is one destroy of its own budget, which waits on no party; a connection's child budgets are destroyed only when the domain service asks, once each party has unmapped the connection's objects or ended, never on a timer while a party lives, and the outer budget only once none of its children remains, so no entry waits for an answer: a survivor that never answers `connection_down` keeps that one connection's child budget, and with it the dead domain's outer budget, and the connection counts against its own `connections` quota until it unmaps or ends | an entry that calls a gate a domain serves; a creation step that waits for a runtime; a destroy that waits for a holder to let go; a connection deleted on a timer while a party still maps it | hostile-domain tests: a domain that never reads its lane from the system domain, never answers `connection_down`, or floods it; a runtime that stops reading its lanes; every library entry timed with the manifest's `max_domains` domains alive |
+| **A3.** The domain library never waits on a domain | every entry does bounded work under the library's one lock and makes no kernel call that waits; the fault thread, an ERTS thread that the NIF module `erx_domain_lib` starts at load, waits only in its open wait on the fault gate, with a timeout from which it also checks the ending record's two deadlines; a domain's end is one destroy of its own budget, which waits on no party; a connection's child budgets are destroyed only when the domain service asks, once each party has unmapped the connection's objects or ended, never on a timer while a party lives, and the outer budget only once none of its children remains, so no entry waits for an answer: a survivor that never answers `connection_down` keeps that one connection's child budget, and with it the dead domain's outer budget, and the connection counts against its own `connections` quota until it unmaps or ends | an entry that calls a gate a domain serves; a creation step that waits for a runtime; a destroy that waits for a holder to let go; a connection deleted on a timer while a party still maps it | hostile-domain tests: a domain that never reads its lane from the system domain, never answers `connection_down`, or floods it; a runtime that stops reading its lanes; every library entry timed with the manifest's `max_domains` domains alive |
 | **A4.** A domain is built whole or not at all | a creation is validated into a plan by a pure function before any effect; step 1 carves the domain's two budgets, each a wall, and every later object of the domain is charged to one of them, so the undo of a failure is destroying both; a domain whose runtime does not report ready is stopped and ended by the domain service, so `erx_domain:create/1` returns an error only once the domain has ended and been retired, when nothing of it is charged but the remains a survivor still maps, which belong to the principal and the survivor, not to the domain; a retire the library refuses, which only a bug of the service or the library causes, is logged and leaves the record charged | an effect before validation; an object of the domain charged to a budget other than its two | an exhaustive host test that injects a failure at every step of a creation and checks that every object is destroyed when the undo returns, and that the principal's budget is back at its baseline once the destroyed records' grace period has passed and the reaper has run, which the test drives, since a destroyed record's cache page stays charged until the reaper frees it ([design-kernel.md](design-kernel.md#budgets)); a QEMU test that injects one at each step through a test-build hook; a domain whose init process never reports ready, after which nothing of it is charged |
 | **A5.** Ending a domain deletes everything only it used at once, and nothing another party still uses goes with it | every domain has an own budget and an outer budget, carved side by side from its principal's; the domain library charges to the own budget only what the domain alone maps or uses, and to the outer budget everything another party maps or reads after the domain is gone: on a child budget of it carved for each connection, the side of that connection the domain reads and the bell it waits on, or for its connection to the system domain both sides and both bells; and on the outer budget directly, its crash area, which no other party maps; the library has no entry that maps one domain's memory into another but `erx_dom_connect`, so an outer budget holds exactly its connections' child budgets and its crash area; only the system domain creates a mapping that crosses domains, and every one is a connection's, charged to the child budget of an outer budget for that connection, so the rule holds by construction; destroying a budget deletes every object charged to it and to the budgets carved from it ([design-kernel.md](design-kernel.md#budgets), K25, K26); the fault thread destroys the own budget at the exit record, through `erx_dom_destroy`; the system domain destroys a connection's child budgets through `erx_dom_disconnect` once each party has let go, and the outer budget through `erx_dom_retire` once the crash area is read when no connection names the domain, or else, as its remains, through the `erx_dom_disconnect` of the last connection that does; the domain holds no capability to its outer budget or to any child of it; the system domain charges nothing of a domain's to its own budget, and maps nothing charged to a domain's own budget | a cross-domain mapping, or memory a device may address, charged to a domain's own budget; a library entry other than `erx_dom_connect` that maps one domain's memory into another; a domain holding its outer budget or a child of it; a second path that destroys a domain's budgets | a source check that the domain library destroys a budget only in `erx_dom_destroy`, `erx_dom_disconnect` and `erx_dom_retire`, and that `erx_dom_connect` is the one entry that creates an object another domain maps, and creates it from a child budget of an outer budget, each with a seeded violation; a host test that drives the library over the hosted kernel interface through random creations, introductions, device gives and ends, and checks after each destroy that no object a living party maps was deleted, and after each retire and disconnect that the principal's budget is back at its baseline less the remains a connection still names, once the reaper has run, less any page a failed IOMMU pinned, which the test never provokes; a test that ends a domain while its peer still writes the side the dead domain read and reads the side it wrote, and finds the peer running until it answers `connection_down`; a test whose peer never answers, after which only that connection's child budget stays, with the dead domain's outer budget it is carved from as the remains, every other child of that outer budget is gone, the connection counts against the peer's `connections`, a configured domain restarts at once, and the principal's budget is back at its baseline once the peer unmaps; a test that creates and ends domains under load, some with sub-spaces nested three deep, and checks that the principal's budget returns to its baseline once the reaper has run |
 | **A6.** No domain outlives the system domain, and a system domain that cannot serve ends the machine | every domain's space is a child of the system domain's space, which the plan names as every domain's parent (K27); the first space has no fault gate, so a fault in it, a stop of it outside an ordered end, or a watchdog deadline missed goes to the kernel's end path, which writes the crash record and ends the machine by `erx.panic`; the watchdog process pets only after every service it lists has answered a liveness call within the period, so a system domain whose runtime runs but whose device service stops answering, even after its supervisor restarted it, misses the deadline too; the domain service is the system release's significant child, so its end, the watchdog's kill of it included, ends the system domain outside an ordered end; no party outside the kernel and the system domain keeps a record of any domain, so there is nothing to reconcile and no protocol that could be wrong | a domain created under another parent; a system-domain fault handled by anything but the kernel's end path; a watchdog pet from anything but the system domain's runtime; a pet that does not wait for the listed services' answers | a host test that every plan names the system domain's space as parent; a QEMU test that kills the system domain under load and finds the machine ended with the crash record on the console and no domain running; a test that stops the pet and sees the machine end at the deadline; a test that deadlocks the device service and sees it killed and restarted with the pets going on, and one that keeps it from answering after each restart and sees the machine end at the deadline; a test that deadlocks the domain service and sees the machine end at its kill; a test that a domain's `erx_watchdog_pet` fails with `ERX_ERIGHTS` |
@@ -314,8 +314,10 @@ manifest holds:
 * **The kept set**, the configured domains the ordered end's preparation
   needs: those serving a durability facet the manifest grants the
   system domain, the vault, and every configured domain one of them
-  follows by the boot order's relation, which the check computes with
-  the boot order ([Stopping the domains](#stopping-the-domains)).
+  follows by the boot order's relation, directly or through others,
+  which the check computes with the boot order and writes as a `kept`
+  mark on each configured-domain row it holds
+  ([Stopping the domains](#stopping-the-domains)).
 * **In a development build only**, the native programs of a partial boot
   ([Boot](#boot)).
 
@@ -330,7 +332,7 @@ root-task entry uses before ERTS starts, and the Erlang module
 records a span names (`erx_manifest:span/4`, from the span's owner row
 and field, in the table the span's rule names). The packer writes every
 descriptor array the boot reads (configured domains, devices, facets,
-boot order, kept set, liveness), so no compiled configuration table repeats them;
+boot order, liveness), so no compiled configuration table repeats them;
 domain records refer to complete named limit records, so no runtime
 default or second table can supply missing configuration; and a unit
 owns its devices' one holder field. A generated host report describes
@@ -351,7 +353,7 @@ content, so both readers have a fuzz target
 | Reader | What it takes from the manifest |
 | --- | --- |
 | the root-task entry, in C | `root_memory`, which it compares with the root budget before anything else; the shares of `system` and `users`; the system principal's budget; the sizes of the domain library's tables; a development build's partial boot |
-| the domain service | the configured domains in the boot order, the kept set, their restart intensities, `required` and rescue marks, facets and introductions; `system_lane`, `system_queue`, `peer_held` and `system_reserve`; the host name; the vault's sealing backend, which it passes to the vault at its creation |
+| the domain service | the configured domains in the boot order, their restart intensities, `required` and rescue marks, facets and introductions; `system_lane`, `system_queue`, `peer_held` and `system_reserve`; the host name; the vault's sealing backend, which it passes to the vault at its creation |
 | the device service | each device's holder, unit and confinement mark, each domain's windows by role and drive, an unconfined device's memory size, and the console's and the host link's paths |
 | the resource policy | the principals' budgets, shares and quotas; the lane size per class; `system_reserve`, which bounds the service grants it sets |
 | the principal service | the principals, and which of them are system-shell principals, which it tells the console with each login it confirms |
@@ -1079,7 +1081,7 @@ reaches when the boot information page carries `ERX_BOOT_ROOT`
    whose thread cannot bind does not load. Being an ERTS thread, it reports
    each end to the domain service with `enif_send`, with no hop through a
    native worker. The fault thread serves records and the ending record's
-   deadline and nothing else; the module enters the library from dirty CPU
+   deadlines and nothing else; the module enters the library from dirty CPU
    schedulers under the library's lock, since no entry of the library
    waits but the firmware request, which runs on a dirty I/O scheduler
    and holds the lock only before and after its wait
@@ -1449,6 +1451,8 @@ the one entry that waits, is a dirty I/O NIF
 | `erx_dom_code_drop(session, number)` | deletes a session's code object, after which every mapping of it faults | `ERX_OK`; `ERX_EINVAL` |
 | `erx_dom_info(id, topic)` | the domain's group or own budget report, from `erx_object_info` on the library's handle, for the inspector's collector ([design-live.md](design-live.md#inspection-records)); any system-domain process may ask, since a report holds counts and masks and none of the domain's data | the report; `ERX_EINVAL` for a domain neither built nor running or another topic; the backend's refusal |
 | `erx_dom_end_begin(how)` | installs the ending record with its absolute deadline ([Shutting down](#shutting-down)) | `ERX_OK`; `ERX_EBUSY` for a second begin; `ERX_ENOTSUP` for a trial when the boot value is `unknown` |
+| `erx_dom_end_stop()` | fixes the stop's **cohort**, every built or running domain whose record has no `kept` mark, and writes the stop's absolute deadline, 3 s on, into the ending record; from that deadline the fault thread stops each domain of the cohort that has neither ended nor been stopped ([Stopping the domains](#stopping-the-domains)) | the cohort's ids; `ERX_EINVAL` without a record; `ERX_EBUSY` for a second call, which changes neither the cohort nor the deadline |
+| `erx_dom_end_unstopped()` | reads which domains of the cohort have not ended, that is, whose exit record the fault thread has not handled | their ids, none when the stop is confirmed; `ERX_EINVAL` before `erx_dom_end_stop` |
 | `erx_dom_end_commit(how)` | ends the machine with `erx_machine_end` | does not return on success; `ERX_EINVAL` without a record, except for an emergency `reset` |
 
 The library reports to the domain service with one kind of message,
@@ -1509,7 +1513,8 @@ caller ever hands the planner a specification or an origin:
 * `erx_dom_plan_configured(view, id, row)` takes a row of the checked
   manifest's configured domains, from its boot order or a restart record,
   and resolves the principal, images, complete limits and flags from that
-  row alone; it sets `ERX_DOM_CONFIGURED`;
+  row alone, the row's `kept` mark among them; it sets
+  `ERX_DOM_CONFIGURED`;
 * `erx_dom_plan_partial(view, id, row)` takes a checked native program
   row of a partial-boot manifest, with the partial boot's system
   principal and the manifest's native limits; it sets
@@ -2184,13 +2189,19 @@ in the machine page and refuses with `ERX_ENOTSUP` when it is `unknown`,
 before anything changes. Before preparation it calls
 `erx_dom_end_begin(how)`. The library validates the requested end and
 installs an **ending record** with that request and an absolute 13 s
-deadline, above the 3 s of the domains' stop and the 2 s and 5 s of the
-two preparation steps, before returning. There is one record: another begin cannot
+deadline, above the 4 s of the domains' stop with its confirmation and
+the 2 s and 5 s of the two preparation steps, before returning. There is one record: another begin cannot
 replace it or extend the deadline. From then until the machine ends, no
-domain is created or restarted, and a domain started before the begin
-that reports ready after it is stopped instead of getting its facets.
-So a prepared service cannot come back writable. The fault thread checks the deadline at every timeout of
-its open wait and calls `erx_machine_end(res, reset)` on expiry, including
+domain is created or restarted, a restart already scheduled included,
+and no ready report publishes a service. A domain of the kept set that
+reports ready after the begin is stopped instead of getting its
+providers' facets, so a prepared service cannot come back writable; any
+other domain's late ready report is dropped with a log line, and the
+domain stays in the stop's cohort, asked to stop like every domain whose
+agent has reported ([Stopping the domains](#stopping-the-domains)). The
+fault thread checks the record's deadlines at every timeout of
+its open wait, whose timeout never passes the next of them. At the
+ending deadline it calls `erx_machine_end(res, reset)`, including
 when the coordinator has stopped answering; it runs no Erlang, so no
 Erlang hang can extend the end. The decision to end is irreversible once
 preparation starts: services are never thawed partway through it. The
@@ -2232,12 +2243,14 @@ does not answer cannot prevent the end, but its failure prevents a trial:
    acknowledgement;
    the coordinator records each service's outcome.
 3. **The coordinator selects the end from the outcomes.** `trial` is
-   selected only when the vault and every storage service acknowledged
-   preparation; the media service's outcome is recorded and logged and
+   selected only when the stop of the domains was confirmed and the vault
+   and every storage service acknowledged preparation; the media service's outcome is recorded and logged and
    selects nothing, since a trial reads no drive
    ([design-drives.md](design-drives.md#finishing-a-volume)). Otherwise a requested trial becomes `reset`, which sets no
    one-shot trial flag and boots the committed slot; the log names the
-   failed preparation and marks durability incomplete. Ordinary `off` and
+   failed step, and marks durability incomplete when the vault or a
+   storage service failed, since an unconfirmed stop alone says nothing
+   of what the freeze made durable. Ordinary `off` and
    `reset` proceed after a failed preparation with that diagnostic, and
    every end during a trial is a reset (K19). The coordinator calls
    `erx_dom_end_commit` with the selected end, either the record's
@@ -2247,10 +2260,12 @@ does not answer cannot prevent the end, but its failure prevents a trial:
    any refusal after preparation is followed by `erx_dom_end_commit(reset)`,
    never by resuming services. The library calls `erx_machine_end`, which
    then does not return
-   ([design-kernel.md](design-kernel.md#console-log-and-panic)). The
-   domains still running are those the preparation needs, whose storage
-   is frozen and whose vault is quiesced, so none is stopped first, and
-   the machine's end stops every thread at once.
+   ([design-kernel.md](design-kernel.md#console-log-and-panic)). After a
+   confirmed stop the domains still running are those the preparation
+   needs, whose storage is frozen and whose vault is quiesced; after an
+   unconfirmed one, a domain whose end is unknown may run too, and the
+   freeze refuses what it writes. None is stopped first: the machine's
+   end stops every thread at once.
 
 Only successful preparation establishes that every acknowledged protocol
 write is in the frozen checkpoint and no later durable mutation or write
@@ -2262,8 +2277,9 @@ forced end after unsuccessful preparation makes no such claim: a normal
 boot uses the file system's ordinary recovery, and completed durability
 operations keep their own guarantees. A trial's read-only mount is
 reached only after successful preparation. The pure end decision takes the
-requested end, the boot value and the complete set of preparation
-outcomes; an outcome still pending is a failure at the deadline.
+requested end, the boot value, the stop's outcome and the complete set
+of preparation outcomes; an outcome still pending is a failure at the
+deadline.
 
 A numeric halt's status chooses no end: `halt(3)` asks for `off` as
 `halt(0)` does. What stops the system domain without the coordinator is
@@ -2308,49 +2324,62 @@ FreeBSD commit `975e3605` ([References](#references)).
 
 **The construction: before the preparation, the ordered end asks every
 domain the preparation does not need to stop, all at once, through
-that domain's own `init:stop/0`, and at 3 s stops whatever has not.**
-The ask is the stop every OTP node already has, so a domain does on its
-way out exactly what its applications' stop does on any node; the
-deadline is one number, so a hung domain costs the end 3 s and no more.
-The rest follows.
+that domain's own `init:stop/0`, and at 3 s the domain library's fault
+thread stops whatever has not.** The ask is the stop every OTP node
+already has, so a domain does on its way out exactly what its
+applications' stop does on any node. The deadline is one number, owned
+by the thread that already owns the ending record's deadline and runs
+no Erlang, so neither a hung domain nor a domain service that loses the
+ask can keep a domain running past it. The rest follows.
 
 **Which domains are asked.** The preparation needs the domains it asks,
 each storage service and the media service for the freeze and the vault
-for the quiesce, and every configured domain one of them depends on, by
-the relation the boot order is built from: a domain whose service its
-facets name, and the PCIe domain for a holder of a `pci` device
-([The manifest](#the-manifest), the boot order). The manifest check
-computes that set, the **kept set**, from the same relation as it
-computes the boot order, and writes it beside the boot order; the
-domain service reads it with the rest of the manifest and computes
-nothing. Every other live domain is asked: every session, app and
-command domain, and every configured domain the preparation does not
-depend on, the WiFi and network domains among them in the default
-manifests. So the WiFi domain leaves its network while the storage
-domain, whose `sdio` service carries that last request, still runs
+for the quiesce, and every configured domain one of them depends on,
+directly or through others, by the relation the boot order is built
+from: a domain whose service its facets name, and the PCIe domain for a
+holder of a `pci` device ([The manifest](#the-manifest), the boot
+order). The manifest check computes that set, the **kept set**, from
+the same relation as it computes the boot order, and marks each
+configured-domain row in it `kept`; the domain library's planner copies
+the mark into the domain's record with the rest of the row, and nothing
+at run time computes it. Every other live domain is in the stop's
+**cohort**, which `erx_dom_end_stop()` fixes in the library when the
+coordinator calls it: every session, app and command
+domain, and every configured domain the preparation does not depend
+on, the WiFi and network domains among them in the default manifests.
+Since no domain is created after the begin, the cohort is closed. So
+the WiFi domain can leave its network while the storage domain, whose
+`sdio` service carries that last request, still runs
 ([design-wifi.md](design-wifi.md#leaving-as-the-stack-stops)), and a
-session's application writes its state to a storage service that has
-not yet frozen. A durability facet the system domain's registry holds
-of a domain outside the kept set, which no default manifest gives it,
-is asked with the rest; the freeze then reports that service as one
+session's application can write its state to a storage service that
+has not yet frozen. A durability facet the system domain's registry
+holds of a domain outside the kept set, which no default manifest gives
+it, is asked with the rest; the freeze then reports that service as one
 that ended before it froze, an unsuccessful freeze as for any service
 that ended.
 
-**The ask.** The coordinator calls the domain service's
-`erx_domain:end_stop/1` with the stop's absolute deadline, 3 s after
-the call. For each domain to ask, the domain service has that domain's
-domain pid send its connection agent `erx_stop`, a record of the
-protocol between the domain service and a runtime
-([design-domains.md](design-domains.md#messages-between-the-domain-service-and-a-runtime)),
-which the agent takes only from its connection to the system domain,
-as it takes the facets answer, and on which it calls `init:stop/0`.
-Nothing new crosses a domain: the system domain already reaches each
-runtime through its agent, and the agent already takes the envelope off
-the domain service's records alone. Each domain pid is a process of its
-own, so a connection that holds back one send holds back only that
-domain's ask. A domain whose agent has not yet reported is still
-booting: it has started no application and holds no facet, so the
-domain service stops it at once with `erx_dom_stop` and sends it no ask.
+**The ask.** The coordinator calls `erx_dom_end_stop()`, which also
+writes the stop's absolute deadline, 3 s on, into the ending record and
+returns the cohort's ids with it, and then hands the ids to the domain service's
+`erx_domain:end_stop/1`. For each domain of the cohort whose agent has
+reported, the domain service has that domain's domain pid send its
+connection agent `erx_stop`, a record of the protocol between the
+domain service and a runtime
+([design-domains.md](design-domains.md#messages-between-the-domain-service-and-a-runtime)).
+The agent acts on the whole message `{erx_origin, System, erx_stop}`
+from its connection to the system domain, `System` being the system
+domain, as it takes the facets answer, and on nothing else: an
+`erx_stop` in another domain's envelope, a bare one and one nested in
+another message are dropped and counted as any stray message is, and
+the agent unwraps nothing for init. On that message it calls its own
+runtime's `init:stop/0`. Nothing new crosses a domain: the system
+domain already reaches each runtime through its agent, and the agent
+already takes the envelope off the domain service's records alone. Each
+domain pid is a process of its own, so a connection that holds back one
+send holds back only that domain's ask. A domain of the cohort whose
+agent has not yet reported is still booting: it has started no
+application and holds no facet, so the domain service stops it at once
+with `erx_dom_stop` and sends it no ask.
 
 **What a runtime does on the ask.** `init:stop/0` is stock OTP's: the
 application controller stops the domain's applications in the reverse
@@ -2362,50 +2391,91 @@ Init's edit 68 then calls `erx_domain_lib:end_commit(off)`, which
 outside the system domain is refused, and the node halts with status 0
 ([design-runtime.md](design-runtime.md#the-edits-outside-syserxos)).
 The domain ends `{halt, 0}` at the fault gate, recorded as any end, and
-the begin's mark keeps it from being restarted. A session's programs
-end with it, as they end with any session's end, without a signal
-([design-programs.md](design-programs.md#compatibility-and-migration),
-P9; open questions). What an application does in its stop is its own
-design's: the WiFi domain's chip process leaves its network, and this
-design asks nothing more of any. A runtime that is not ERTS acts on the
-ask as its own design says, or not at all; the deadline covers both.
+the begin's mark keeps it from being restarted. A second `erx_stop`
+changes nothing: init, once stopping, takes a further stop request and
+does nothing with it (`init.erl`, `shutdown_loop/4`, whose `{stop, _}`
+clause waits on). A session sends its programs `SIGTERM` first, from the
+`erx_session` application's `prep_stop/1`, which OTP calls before it
+stops the session's supervision tree, so every session service a
+program's cleanup uses still runs; the recipients are the rows of the
+session's process table, and the session waits at most 2 s for them to
+end before its applications stop, after which the programs left end
+with the session (P9), as FreeBSD's `SIGKILL` follows its `SIGTERM`
+([design-programs.md](design-programs.md#the-sessions-stop)). What any
+other application does in its stop is its own design's: the WiFi
+domain's chip process leaves its network, and this design asks nothing
+more of any. A runtime that is not ERTS acts on the ask as its own
+design says, or not at all; the deadline covers both.
 
 **All at once.** Every ask goes out at once, as FreeBSD's `SIGTERM`
-reaches every process at once (`init.c:1916`, `reboot.c:480`). No asked
-domain needs another asked domain to outlive it for what its stop does:
-what it writes goes to storage, which the kept set holds, and the WiFi
-domain's leave needs only the storage domain's `sdio`. A stop that does
-need an asked peer, such as a session whose stop closes a connection
-through the network domain, may find that peer already gone, and does
-what it does whenever a peer ends.
+reaches every process at once (`init.c:1916`, `reboot.c:480`), under
+the one deadline. No asked domain needs another asked domain to outlive
+it for what its stop does: what it writes goes to storage, which the
+kept set holds, and the WiFi domain's leave needs only the storage
+domain's `sdio`. A stop that does need an asked peer, such as a
+session whose stop closes a connection through the network domain, may
+find that peer already gone, and does what it does whenever a peer
+ends. Asking in layers, as `rc.shutdown` orders its scripts, would cost
+a deadline per layer, so a hung session would hold back the WiFi
+domain's leave, and a layer relation for sessions that the boot order
+does not have; no consumer of it is known.
 
-**The deadline.** The stop lasts until every asked domain has ended, and
-at most 3 s. This design fixes the 3 s, as it fixes the preparation's
-2 s and 5 s, so the ending record's 13 s is a sum no manifest or domain
-changes; nothing a domain does extends it. Three seconds holds the WiFi
-leave's half second several times over, and a session's applications'
-ordinary stop. FreeBSD waits longer, up to 10 s, because its `sync`
-follows the processes' exits; here the freeze, not the stop, is what
-makes acknowledged writes durable, so a domain that is slow to stop
-risks only what it had not yet written.
+**The deadline.** The stop lasts until every domain of the cohort has
+ended, and at most 3 s. This design fixes the 3 s, as it fixes the
+preparation's 2 s and 5 s, so the ending record's 13 s is a sum no
+manifest or domain changes; nothing a domain does extends it, and a
+second `erx_dom_end_stop()` is refused with `ERX_EBUSY` and leaves the
+deadline as the first call wrote it. Three seconds holds the WiFi
+leave's half second several times over, a session's 2 s for its
+programs, and a session's applications' ordinary stop. FreeBSD waits
+longer, up to 10 s, because its `sync` follows the processes' exits;
+here the freeze, not the stop, is what makes acknowledged writes
+durable, so a domain that is slow to stop risks only what it had not
+yet written.
 
-**Past the deadline.** At the deadline the domain service stops each
-asked domain still running with `erx_dom_stop`, as FreeBSD's `SIGKILL`
-follows its `SIGTERM`, and logs one `error` line for each, `NAME did not
-stop within 3 s`. It answers the coordinator once every asked domain
-has ended, or at the deadline once it has called those stops, with four
-counts: the domains asked, those that ended `{halt, 0}`, those that
-ended otherwise, and those stopped at the deadline. Stopping them before
-the freeze keeps a late writer from racing it. The coordinator logs the
-counts in one `notice` line and runs step 1 whatever they are: a domain
-that does not stop cannot prevent the end, and no count selects the
-end, since a trial needs only the vault's and the storage services'
-acknowledgements. A domain service that has not answered 1 s after the
-deadline leaves one `error` line saying the stop's outcome is unknown,
-and the coordinator goes on; the ending record's deadline bounds what
-follows. On Fiasco, how soon a stopped space's threads stop rests on
-Fiasco's own code ([design-fiasco.md](design-fiasco.md#downsides-against-erxoss-kernel),
-FD20); the ending record's deadline bounds the end either way.
+**Past the deadline.** At the stop's deadline the fault thread, at the
+timeout of its open wait, stops with `erx_dom_stop` each domain of the
+cohort that has neither ended nor been stopped, as FreeBSD's `SIGKILL`
+follows its `SIGTERM`. It needs nothing from the domain service, so a
+domain service that lost or stalled `end_stop` still has every domain
+of the cohort stopped at 3 s. Each such domain ends `stopped`, and the
+domain service, which knows it asked that domain, logs one `error` line
+for it, `NAME did not stop within 3 s`. The domain service answers the
+coordinator once every domain of the cohort has ended, with three
+counts: the domains that ended `{halt, 0}`, those that ended otherwise,
+and those stopped at the deadline. Stopping them before the freeze
+keeps a late writer from racing it.
+
+**Confirming the stop.** The coordinator waits for that answer, or 1 s
+past the stop's deadline, whichever comes first, and then asks the
+library `erx_dom_end_unstopped()`. The library, not the answer, decides:
+a domain has stopped only once the fault thread has handled its exit
+record and destroyed it, which comes only once none of its threads can act (K18). When
+none of the cohort is left, the stop is **confirmed**: the coordinator
+logs the counts in one `notice` line and runs step 1, and the domains
+still running are those of the kept set. When some are left, their end
+is **unknown**, and the coordinator takes the failed path: it logs one
+`error` line naming each, `stop of the domains not confirmed`, and runs
+step 1 without claiming the ordering. The stop's outcome then makes the
+preparation unsuccessful for a trial, which becomes `reset`, and an
+`off` or `reset` proceeds with that diagnostic; the freeze's outcomes
+still say what is durable, since a write that a surviving domain makes
+after the freeze is refused. No count selects the end otherwise. On
+erXos's kernel a stop finishes on a bounded path (K18, K27), so an unknown
+outcome means a fault of the library or the kernel. On Fiasco, an exit
+record arrives when the root's teardown of the space completes, with no
+bound under hostile load
+([design-fiasco.md](design-fiasco.md#downsides-against-erxoss-kernel),
+FD20), so there a stop can stay unknown at 1 s; the ending record's
+deadline bounds the end either way.
+
+**Late ready reports and restarts.** No domain is restarted after the
+begin, so a restart timer that fires later starts nothing, and a domain
+that ends during the stop, however it ends, stays down. A domain of the
+cohort whose ready report arrives after the begin keeps its place in the
+stop: its report publishes no provider and does not stop it, so an incarnation that restarted just before the end and has
+already been asked runs its applications' stop within the same
+deadline as every other.
 
 **Failures while stopping.** A domain that crashes or faults while it
 stops ends as `crash` or `{fault, Kind}`, is recorded as any end, is
@@ -2418,40 +2488,78 @@ then reports it as ended, an unsuccessful preparation as above.
 **Every end the same.** `off`, `reset` and `trial` run the same stop. A
 domain learns nothing of which end follows and needs nothing, since its
 runtime only stops; FreeBSD's init likewise runs one `death` for a
-halt, a power-off and a reboot. `halt` asks for `off`
-([A session's request](#a-sessions-request)), so the three FreeBSD
-commands differ here only in what the machine does last.
+halt, a power-off and a reboot. `halt` asks for `off` and `reboot -q`
+for the same ordered end as `reboot`
+([A session's request](#a-sessions-request)), so the FreeBSD commands
+differ here only in what the machine does last.
 
 **Cost.** The stop sends one ordinary message to each asked domain and
 waits for one exit record from each, which its end costs anyway: no
-round trip waits on a domain but its end. The kept set is computed once,
-by the build. A machine whose domains all stop pays the time its slowest
-domain's applications take to stop; a domain that does not stop costs
-the whole 3 s, once for the end, not once per domain.
+round trip waits on a domain but its end. The library entries are two
+calls under the library's lock, each a walk of the domain table. The
+kept set is computed once, by the build. A machine whose domains all
+stop pays the time its slowest domain's applications take to stop; a
+domain that does not stop costs the whole 3 s, once for the end, not
+once per domain.
 
-**Verification.** Host tests of the manifest check and of the domain
-service with stand-in domains, and the `machine_end` QEMU cells, each
-with its seeded fault:
+**Verification.** Host tests of the manifest check, of the domain
+library over its hosted backend and of the domain service with stand-in
+domains, and the `machine_end` QEMU cells, each with its seeded fault:
 
 * **The kept set**, in the manifest check's tests, over a manifest in
-  which the media service holds a facet of a USB domain and the WiFi
+  which the media service holds a facet of a USB domain, the USB domain
+  holds a `pci` device, so it follows the PCIe domain, and the WiFi
   domain holds the storage domain's `sdio`: the set is the storage
-  domains, the vault's storage domain, the vault, the media service and
-  the USB domain, and neither the WiFi nor the network domain. Seeds: a
-  set without the transitive step, which drops the USB domain; a set
-  that follows the relation the wrong way, which takes in the WiFi
-  domain.
-* **Counting**, over twelve stand-in domains of which four are kept: the
-  stop sends exactly one `erx_stop` to each of the other eight and none
-  to the kept four, calls `erx_dom_stop` on none when all eight end
-  within the deadline, and step 1, the vault's quiesce, follows the
-  domain service's answer. Seeds: an ask sent to every domain, which
-  counts twelve; step 1 started before the answer.
-* **The deadline**: a stand-in agent that drops `erx_stop` is stopped
-  with `erx_dom_stop` at 3 s, one `error` line names it, the answer
-  counts it as stopped at the deadline, and step 1 starts within 3 s
-  and 100 ms of the ask. Seed: the deadline's stop removed, so the
-  stand-in still runs when the freeze starts.
+  domains, the vault's storage domain, the vault, the media service, the
+  USB domain and, two edges below the media service, the PCIe domain,
+  and neither the WiFi nor the network domain. Seeds: a set that keeps
+  only the roots and what they name directly, which drops the PCIe
+  domain; a set that follows the relation the wrong way, which takes in
+  the WiFi domain.
+* **The cohort**, in the library's host tests, over twelve built or
+  running domains of which four carry `kept`: `erx_dom_end_stop()`
+  returns the other eight and writes a deadline 3 s on. Seed: a cohort
+  taken from every domain, which returns twelve.
+* **Counting**, over the same twelve stand-in domains: the stop sends
+  exactly one `erx_stop` to each of the eight and none to the kept four,
+  no domain is stopped when all eight end within the deadline, and step
+  1, the vault's quiesce, follows `erx_dom_end_unstopped()` answering
+  none. Seeds: an ask sent to every domain, which counts twelve; step 1
+  started before the answer.
+* **The deadline, with the ask lost**: the domain service drops
+  `end_stop`, and a domain of the cohort, a stand-in on the hosted
+  backend, keeps writing a counter to a file of a stand-in storage
+  service every 10 ms. Its threads stop within 3 s and 100 ms of the
+  call, the counter grows no further, `erx_dom_end_unstopped()` answers
+  none at 4 s, and step 1 starts then. Seed: the fault thread's stop at
+  the stop's deadline removed, so the counter still grows when the
+  freeze starts.
+* **The deadline, with the ask dropped by the domain**: a stand-in
+  agent that drops `erx_stop` is stopped at 3 s, one `error` line names
+  it and the answer counts it as stopped at the deadline. Seed: an end
+  `stopped` of an asked domain counted among those that ended
+  otherwise, so the answer counts none stopped at the deadline.
+* **A stop that is not confirmed**: a hosted backend that withholds one
+  domain's exit record after its stop. At 4 s the coordinator logs the
+  `error` line naming it, a requested trial becomes `reset`, durability
+  is not marked incomplete, and an `off` stays `off`. Seed: a
+  coordinator that takes the domain service's silence for a confirmed
+  stop, which selects the trial.
+* **A duplicate stop**: a second `erx_dom_end_stop()` 2 s after the
+  first answers `ERX_EBUSY`, and a domain that never stops is stopped 3 s
+  after the first call. Seed: an entry that writes the deadline again,
+  which stops it 3 s after the second. A second `erx_stop` to a stopping
+  stand-in runtime ends it once, `{halt, 0}`, and its applications'
+  stop runs once.
+* **The ask's envelope**, in the connection agent's tests: `{erx_origin,
+  System, erx_stop}` from the system connection calls `init:stop/0`; an
+  `erx_stop` in the envelope of another domain, a bare one from a local
+  process, and `{erx_origin, Other, {erx_origin, System, erx_stop}}`, a
+  system envelope nested inside another domain's, each leave init
+  running and are counted as stray. Seeds: an agent that matches
+  `erx_stop` in any domain's envelope, which stops on the foreign one;
+  an agent that unwraps one envelope and matches again, which stops on
+  the nested one.
 * **A crash while stopping**: a stand-in whose stop crashes ends
   `crash`, is recorded, is not restarted and counts as ended otherwise.
   Seed: a restart decision that ignores the begin's mark, so the domain
@@ -2459,18 +2567,30 @@ with its seeded fault:
 * **A booting domain**: a stand-in whose agent has not reported is
   stopped at once and gets no ask. Seed: an ask sent to it, so the stop
   waits until the deadline.
-* **A domain service that does not answer**: the coordinator logs the
-  unknown outcome and starts step 1 at 4 s. Seed: a coordinator that
-  waits without a deadline, which the ending record's reset then ends
-  instead.
+* **A late ready report**: a stand-in whose agent reported before the
+  begin and whose ready report is held back until after the ask, while
+  a restart timer of another configured domain is pending: the stand-in
+  gets one `erx_stop`, its application's `terminate/2` runs, it ends
+  `{halt, 0}`, no provider of its ready report is published, and the
+  timer starts nothing. Seeds: the ready-report rule of the begin applied
+  to every domain, which stops the stand-in before its `terminate/2`
+  runs; a restart timer that is not checked against the begin's mark.
+* **A domain service that does not answer**: the coordinator asks the
+  library at 4 s and, every domain having been stopped by the fault
+  thread, starts step 1. Seed: a coordinator that waits without a
+  deadline, which the ending record's reset then ends instead.
 * **QEMU**: the `reboot` and `halt` cells boot a session whose
-  application logs a line in its `terminate/2`; the line reaches the
-  console before `erx: end reset` or `erx: end off`, and the stop's
-  `notice` line counts the session as ended `{halt, 0}`. Seed: the stop
-  skipped, so the line never appears.
+  application logs a line in its `terminate/2` and a program that logs
+  a line on `SIGTERM`; both lines reach the console before `erx: end
+  reset` or `erx: end off`, and the stop's `notice` line counts the
+  session as ended `{halt, 0}`. Seeds: the stop skipped, so neither line
+  appears; a `prep_stop/1` that sends no signal, so the program's line
+  is missing.
 
 The WiFi domain's leave has its own tests
-([design-wifi.md](design-wifi.md#verification)).
+([design-wifi.md](design-wifi.md#verification)), and a session's stop
+of its programs its own
+([design-programs.md](design-programs.md#the-sessions-stop)).
 
 #### A session's request
 
@@ -2589,9 +2709,12 @@ needs `-q` because init's stopping of services may take minutes
 domains lasts at most 3 s and its two preparation steps, the vault's
 quiesce and the storage freeze, are the flush; its 13 s deadline already
 bounds an end that a hung domain or service would delay. `-q` is
-accepted and asks for the same ordered end, a documented difference
-from FreeBSD that costs a quick reboot at most those 3 s (open
-questions). A second word that commits without preparation would
+accepted and asks for the same ordered end, the stop of the domains
+included. That is a difference from FreeBSD, documented here and in
+the command's usage text: what it gains is one end for every request,
+so no holder of the grant can deny every domain its stop; what it
+costs is at most those 3 s, to a user who wanted FreeBSD's quick
+reboot. A second word that commits without preparation would
 give any holder of the grant a way to drop the freeze's guarantee for
 every principal's acknowledged writes, to save at most the 7 s of the two
 preparation deadlines, and no consumer needs that. `halt` asks for `off`:
@@ -2719,9 +2842,11 @@ its seeded fault:
   passes the system principal instead of the grantee's, and one that
   gives the system domain's services to every template.
 * **The commands' decision**: `reboot` and `reboot -q` write `reset\n`,
-  `halt` and `halt -p` write `off\n`, an unknown option is a usage
-  error, and only the system domain's shell waits. Seeds: `halt` mapped to `reset`, and a command that waits
-  outside the system domain.
+  the same bytes, `halt` and `halt -p` write `off\n`, an unknown option
+  is a usage error, and only the system domain's shell waits. Seeds:
+  `halt` mapped to `reset`; a command that waits outside the system
+  domain; `-q` written as a second word or refused as a usage error,
+  either of which breaks the documented difference.
 * **The system domain's own mount.** Seed: a start that leaves the own
   grant unmounted.
 * **Fiasco's root check**, in the native task guest, since the Fiasco
@@ -5822,7 +5947,8 @@ reported as unreadable and dropped.
 | The system release fails to boot | the root task's end | the machine | none | the report on the console; the machine ends by `erx.panic` |
 | A configured domain fails to start, or ends repeatedly | the domain service's restart intensity | its objects until destroyed | the domain service restarts it within its intensity; beyond it, a `required` domain ends the machine as a fault would, and any other is held until the oldest counted restart leaves the period | a log line; the inspector shows the domain down or the machine's end |
 | A trial fails: its lease passes, or the system domain ends | the kernel's lease; the kernel | the machine | none | the machine resets and boots the committed slot; the update service records the failed trial |
-| A domain asked to stop during an ordered end does not stop within 3 s, or crashes while stopping | the stop's deadline; the fault gate | nothing of the domain | the domain service stops it with `erx_dom_stop` at the deadline, and restarts nothing | one `error` line naming it, and the stop's counts |
+| A domain asked to stop during an ordered end does not stop within 3 s, or crashes while stopping | the stop's deadline, checked by the fault thread; the fault gate | nothing of the domain | the fault thread stops it with `erx_dom_stop` at the deadline, and nothing restarts it | one `error` line naming it, and the stop's counts |
+| A domain of the stop's cohort has not ended 1 s past the stop's deadline, whether or not the domain service answered | the stop's deadline, checked by the fault thread; the coordinator's 1 s confirmation and `erx_dom_end_unstopped()` | the domain's space, until its stop finishes | none: the stop is unconfirmed, a requested trial becomes `reset`, and `off` or `reset` proceeds | one `error` line naming each domain whose end is unknown |
 | The coordinator or a service fails, or preparation misses its deadline, during an ordered end | the ending record's deadline, checked by the fault thread; the coordinator's outcomes | completed checkpoints and incomplete preparation | a normal reset, never a restart or a thaw | incomplete durability and the failed phase, where logging remains available |
 | A driver process crashes, or a device misbehaves | the driver's supervisor; the driver's own checks of what the device wrote | the device's state, unknown | the supervisor restarts the driver, which resets the device | a log line; a client's request fails or is retried |
 | A register access aborts on the bus, inside the device NIF | the fault gate: the fault ends the domain | the domain's stopped space until its destroy | the domain service restarts the configured domain; its drivers reset their devices | a log line, in a development build naming where the domain's device access trace is shown ([design-runtime.md](design-runtime.md#the-device-access-trace)); the domain's clients see `noconnection` and reconnect |
@@ -6514,38 +6640,6 @@ Open questions, with recommended answers:
   for bounds the view already has as a process acting for a facet.
   Recommended: keep a view as such a process, a name a facet's reply
   hands out; the line's table of 64 bounds the views alive at once.
-* **Does the ordered end ask the domains all at once, or in the reverse
-  of their start order?** ([Stopping the domains](#stopping-the-domains).)
-  (a) All at once, under one 3 s deadline, as FreeBSD's `SIGTERM`
-  reaches every process at once. (b) In layers, the reverse of the boot
-  order's relation with sessions and apps first, each layer asked once
-  the one before has ended or its own deadline passed, as `rc.shutdown`
-  orders its scripts; a session's stop could then close its connections
-  through a network domain that still runs. (b) costs a deadline per
-  layer, so a hung session would hold back the WiFi domain's leave, and
-  a layer relation for sessions, which the boot order does not have. No
-  consumer of (b) is known: what a stop writes goes to the kept set,
-  which outlives every asked domain under (a). Recommended: (a).
-* **What does `reboot -q` ask for?** ([A session's
-  request](#a-sessions-request).) FreeBSD's `-q` skips init's stopping
-  of services (`reboot.c:390-391`). (a) The same ordered end, the stop
-  included, a documented difference. (b) A second word on `ctl` that
-  skips the stop and keeps the preparation. (c) A usage error. The stop
-  lasts at most 3 s, so the reason FreeBSD has `-q`, a shutdown that may
-  take minutes, does not arise, and (b) gives every holder of the grant
-  a way to deny every domain its stop. Recommended: (a), with the
-  difference in `reboot`'s manual page.
-* **Does a session send its programs `SIGTERM` when it is asked to
-  stop?** ([Stopping the domains](#stopping-the-domains).) A FreeBSD
-  program gets `SIGTERM` at every shutdown and may save its state; in
-  erXos a program ends with its session without a signal
-  ([design-programs.md](design-programs.md#compatibility-and-migration),
-  P9). (a) The session's stop sends `SIGTERM` to every program it
-  started and waits for them within the domain's 3 s, as FreeBSD's init
-  does within its 10 s. (b) No signal, as at any session's end.
-  Recommended: (a), designed in design-programs.md with the session's
-  stop, since a program brought from FreeBSD expects it and the session
-  already delivers signals; until then (b) holds.
 
 ## References
 

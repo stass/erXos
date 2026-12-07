@@ -786,7 +786,7 @@ The coordinator first has the domain library install an **ending
 record**: the requested end and a deadline 13 seconds away, past
 which the library's fault thread, which runs no Erlang, resets the
 machine, so no hung service holds it up. No domain is created or
-restarted after that.
+restarted after that, and no late ready report publishes a service.
 
 Next the coordinator stops the domains. A domain that the machine's
 end simply cuts off runs nothing on its way out, and the WiFi domain
@@ -797,21 +797,31 @@ sends every process `SIGTERM` at once, waits, and sends `SIGKILL` to
 whatever is left. erXos does the same with what every OTP node
 already has: the domain service has each domain's connection agent
 call `init:stop/0`, so the domain's applications stop in the reverse
-of their start order, each running its own stop, and at 3 seconds it
-stops every domain that has not ended. The domains asked are all but
-the **kept set**, the domains the next two steps need: the storage
-services, the media service, the vault and whatever they depend on,
-which the manifest check computes beside the boot order. So the WiFi
-domain leaves its network while the storage domain that carries its
-last request still runs, and a session's application saves its state
-to storage that has not yet frozen
+of their start order, each running its own stop. A session first sends
+every program in its process table `SIGTERM` and gives them 2 seconds.
+At 3 seconds the domain library's fault thread, not the domain
+service, stops every domain that has not ended, so a domain service
+that loses the request still cannot leave a domain running. The
+domains asked are all but the **kept set**, the domains the next two
+steps need: the storage services, the media service, the vault and
+whatever they depend on, directly or through others, which the
+manifest check computes beside the boot order. So the WiFi domain can
+leave its network while the storage domain that carries its last
+request still runs, and a session's application can save its state to
+storage that has not yet frozen
 ([design-system.md, Stopping the domains](../design-system.md#stopping-the-domains)).
+The coordinator then asks the library whether every asked domain has
+ended. When one has not, on Fiasco a stop whose teardown has no bound,
+the stop is unconfirmed: the coordinator names the domain in the log
+and goes on, and a requested trial becomes a reset. `reboot -q` takes
+the same path; unlike FreeBSD's, it skips nothing, since the whole stop
+takes at most 3 seconds.
 
 Then the vault stops its sealing backend
 within 2 seconds, and every storage service freezes within 5,
 writing a checkpoint of every write it acknowledged and refusing
-later ones. A requested trial goes ahead only when both succeed,
-and otherwise resets into the committed slot; `off` and `reset` go
+later ones. A requested trial goes ahead only when both succeed and
+the stop was confirmed, and otherwise resets into the committed slot; `off` and `reset` go
 ahead regardless, logging that durability is
 incomplete.
 
@@ -901,7 +911,7 @@ is ever asked for. The trial request is designed and not built.
 | A configured domain fails or hangs at boot | restarted within its intensity, then held until its next start is due | the domain's end lines; the inspector |
 | A system service other than the domain service | restarted alone by its supervisor | a crash report |
 | The domain service, or the system runtime | the machine resets | crash record, `erx: end reset` |
-| A domain does not stop when the ordered end asks (designed) | stopped at 3 seconds; the end goes on | a log line naming the domain |
+| A domain does not stop when the ordered end asks (designed) | stopped at 3 seconds by the domain library; the end goes on, and a trial becomes a reset when its end is not confirmed 1 second later | a log line naming the domain |
 | ERTS stops petting | the root's thread resets the machine | crash record with the watchdog cause |
 | Fiasco or the watchdog thread stops (Pi 4) | the hardware watchdog resets the board | nothing; the board reboots |
 | A hang before the root's watchdog thread | nothing | a hung machine; power cycle |

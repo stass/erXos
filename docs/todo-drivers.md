@@ -979,10 +979,10 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   (`~/erxos-history/board/2026-12-07-wifi-boot/`: `echo leave > /svc/wifi/ctl` then `reboot` joined at once
   twice, lease at 23 s; a plain `reboot` failed the first join twice, status 2 and status 1 reason 30, leases at
   44.5 s and 62 s). A `transient` end's 2 s first hold (design-wifi.md, "Failure memory") shortens the wait
-  but cannot remove it. Waits on a design decision: how the ordered end reaches a domain's stop path (FreeBSD's
-  reboot(8) sends every process SIGTERM and waits up to 5 s before SIGKILL, `reboot.c:478-512` at `975e3605`),
-  after which the chip process sends `BWFM_C_DISASSOC` with reason 3 under a short deadline before the radio goes
-  down.
+  but cannot remove it. Designed, to build: the ordered end asks every domain outside its kept set to stop and
+  the domain library stops the rest at 3 s (design-system.md, "Stopping the domains"), and the chip process sends
+  `BWFM_C_DISASSOC` with reason 3 from its `terminate/2` within `wifi_leave_ms`, its SDIO lists run with
+  `erx_sdio:run/4` (design-wifi.md, "Leaving as the stack stops").
 * [Low] pin control, the host link's overlay (`hw/dts/raspi4b-uart3.dtso`): remove `pinctrl-names` and `pinctrl-0`,
   which nothing reads and which state rows 4 and 5 of the header map a second time.
 * [Low] pin control, `erx_pins_bcm2711` (`erlang/apps/erx_pins/src/erx_pins_bcm2711.erl`): a pin's field is read

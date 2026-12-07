@@ -1628,6 +1628,7 @@ handler that asks keeps serving its program meanwhile (P3):
 | `{await, Tag}` | the shell's job table, once a job's evaluator has ended ([design-shell.md](design-shell.md#job-control)) | answers `{programs_ended, Tag}` once no row carries `Tag`, at once when none does, and otherwise when the `'DOWN'` that removes the last such row arrives |
 | `{kill, Scope, Target, Signal, Sender}` | a program's handler, for a `kill` whose target is neither its program nor one of its children | hands `Signal` from `Sender` to the handler of each row that `Target` names within `Scope`, the requester's `signal` right or, in the second tier, its POSIX session; answers `ok`, or `{error, esrch}` when no row is in scope, pid 1 included |
 | `{probe, Scope, Target}` | a program's handler, for a probe whose target is neither its program nor one of its children | answers as `kill` with the same `Scope` and `Target` would, `ok` or `{error, esrch}`, and hands nothing to any handler |
+| `stop_programs` | `erx_session`'s `prep_stop/1`, when the session's applications stop ([The session's stop](#the-sessions-stop)) | hands `SIGTERM` from 1 to the handler of every row; answers `programs_ended` once no row remains, at once when none does |
 | `{job, Tag, Action}`, `Action` being `pause`, `resume` or `{signal, Signal}` | the shell's job table, through the effects the shell carries out, `Ctrl-C` among them ([design-shell.md](design-shell.md#the-terminal-relays-protocol)) | sends `Action` to the handler of each row with the tag: a program's handler carries it out with the `job` cause ([Job control](#job-control)), and a command's stream relay as [What a program can start](#what-a-program-can-start) says |
 
 A spawn is an effect, so the pure core decides it and the server
@@ -2230,6 +2231,42 @@ the image with `erx_space_stop(ERX_CAP_SELF, status)`; it tears down
 nothing of `liberx`. The image's end closes every kernel capability it
 held, and the handler ends every open at its server, so a thread still
 inside `liberx` when another calls `exit` never meets a freed structure.
+
+### The session's stop
+
+When a session's applications stop, as the machine's ordered end asks
+every session's to ([design-system.md](design-system.md#stopping-the-domains)),
+its programs get `SIGTERM` first, as FreeBSD's init sends it to every
+process at a shutdown (`sbin/init/init.c:1906-1931` at FreeBSD commit
+`975e3605`, [design-system.md](design-system.md#references)).
+`erx_session`'s application callback `prep_stop/1`, which OTP's
+application master calls before it stops the application's supervision
+tree (`otp/lib/kernel/src/application_master.erl`, `loop_it/4` and
+`prep_stop/2`), calls the command server's `stop_programs`. The server
+hands `SIGTERM` from 1, the session, to the handler of every row of its
+process table, as a `kill` over the session's whole scope does, and
+answers `programs_ended` once no row remains, as `{await, Tag}` answers
+for one job ([The command server](#the-command-server)).
+
+The recipients are the process table's rows, so a program that the
+shell, a spawn or a `fork` started, and an Erlang command's stream
+relay, each gets the signal once, and no second list of programs exists
+to fall out of step with the table. A program takes it as any
+`SIGTERM`: its handler runs, or it ends by the signal's default
+disposition ([Signals in liberx](#signals-in-liberx)). Since the
+session's supervision tree has not begun to stop, its pipe server and
+terminal relay still serve it, so it can save its
+state, write to its terminal and close its pipes.
+
+`prep_stop/1` waits for `programs_ended` at most 2 s and then returns,
+and the tree stops. A program still running then ends with its session
+(P9), where FreeBSD's init sends `SIGKILL`. The 2 s lie within the 3 s
+the ordered end gives a domain, leaving the rest to the session's
+applications' own stop; this design fixes them as design-system.md
+fixes the 3 s. A program that blocks or ignores `SIGTERM` costs its
+session those 2 s and no more. When the command server has already
+ended, as when its end is what stops the session, the call fails at
+once and `prep_stop/1` returns: its rows' programs have ended with it.
 
 ### The event executor
 
@@ -3876,6 +3913,7 @@ test:
 | `mmap` with `MAP_SHARED` of a file of `/tmp` or of a server's tree fails with `ENODEV`, whatever its protection, where POSIX maps the file; a shared mapping of a file of the release slice or an EROFS image is made, read-only | every mapping of a file is of its sealed object, so a shared one is made only where that object is the file, and no session process stands between a mapped file and its owner ([design-file-requests.md](design-file-requests.md#mapped-files)) |
 | running or mapping a file that changes twice while its file object is filled fails with `ETXTBSY` | a file object holds one version of a file ([File objects](#file-objects)) |
 | no `SIGHUP` at the end of a session | a program ends with its session (P9) |
+| when the session stops, as at the machine's end, a program gets `SIGTERM` and then 2 s, where FreeBSD's init gives it 10 s before `SIGKILL` | the ordered end gives a domain 3 s in all, so one hung program costs a reboot 2 s ([The session's stop](#the-sessions-stop)) |
 | no `sigaltstack`, no `RUSAGE_CHILDREN` | no stack switching; no usage reports from children |
 | `PROT_EXEC` in `mmap` and `mprotect` fails with `ENOTSUP`, and a shared library with text relocations is refused | only the loader maps code, and code is never writable (P10) |
 | in the first tier, `MAP_SHARED` mappings of files fail with `ENOTSUP` | a mapping of a file is the second tier's |
@@ -4000,6 +4038,15 @@ runs the suites' `fork`, `exec`, `dlopen` and terminal cases.
   in order, no id is given twice, the reservation after 2^31 - 1 is
   `eagain`, a row exists exactly while its handler lives, and a job's rows
   share one group.
+* **The session's stop.** `erx_command_srv` with handlers for a
+  program the shell started, a spawned child, a forked child and a
+  command's stream relay: `stop_programs` hands each exactly one
+  `SIGTERM` from 1 and answers `programs_ended` after the last row's
+  `'DOWN'`; a handler that ignores it holds `prep_stop/1` for 2 s and no
+  longer. Seeds: recipients taken from the shell's job table rather than
+  the process table, which misses the forked child; a `prep_stop/1`
+  without its 2 s bound, which holds the session until the domain's
+  deadline.
 * **Build checks.** The entry macro on every exported function of
   `liberx`'s program layer, with a seeded function without it; the event
   executor's call graph free of kept locks, with a seeded call to

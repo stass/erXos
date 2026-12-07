@@ -2505,9 +2505,11 @@ Further decisions, each with its detail in the document named:
   ([design-system.md](design-system.md#ending-a-domain)).
 * **The ordered end asks domains to stop before it stops them**: every
   domain the preparation does not need is asked, all at once, through
-  its own `init:stop/0`, and stopped at 3 s if it has not ended, so a
-  domain's applications, the WiFi domain's leave among them, run their
-  stop before the storage freeze
+  its own `init:stop/0`, and stopped at 3 s by the domain library's
+  fault thread if it has not ended, so a domain's applications, the
+  WiFi domain's leave and a session's `SIGTERM` to its programs among
+  them, run their stop before the storage freeze; a stop the library
+  cannot confirm is reported and turns a trial into a reset
   ([design-system.md](design-system.md#stopping-the-domains)).
 * **The watchdog's period and deadlines**, by default a 1 s period, a 5 s
   deadline after each pet and a 60 s boot deadline, set by
