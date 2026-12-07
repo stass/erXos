@@ -686,7 +686,9 @@ background on a spare machine; design-build.md and `tools/erx` call
 this tier the milestone gate. It is `make check-oracle`, the
 sanitizer runs, the fuzz budgets of `make check-fuzz`,
 `make check-reproducible`, `make check-cbmc`, `make check-tla`,
-`make check-litmus`, and `make check-qemu`, which boots every suite
+`make check-litmus`, the seeded failures of `make check-native-seeds`
+and `make check-license-seed`, the FAT interoperability test of
+`make check-fat-interop`, and `make check-qemu`, which boots every suite
 fresh, one after another. A failure there is fixed forward with a
 regression test. It does not undo work that passed the landing gate,
 unless it breaks that gate too. Figure 25.3 shows the two tiers.

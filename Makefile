@@ -109,7 +109,8 @@ check-license-seed:
 # FAT tools for minutes, so it runs at the milestone gate, on macOS, and `make check`
 # skips it (Runtime::FAT_INTEROP_RULE).
 check-fat-interop:
-	ERX_FAT_INTEROP=all $(RUBY) -Itools/lib test/host/erx_fat_interop_test.rb
+	ERX_FAT_INTEROP=all ERX_ERL=$(CURDIR)/build/oracle/jit/install/bin/erl \
+	  ERX_ERLC=$(CURDIR)/build/oracle/jit/install/bin/erlc $(RUBY) -Itools/lib test/host/erx_fat_interop_test.rb
 
 # ERTS's imports against sys/erxos/imports.txt, on the built hosted runtime. It
 # fails when the runtime is not built or is older than the tree.

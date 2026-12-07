@@ -207,8 +207,8 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `-no-integrated-as` in Fiasco's `Makeconf` is unknown (unverified), so the integrated assembler's output for
   Fiasco's `.S` files is covered only by the QEMU suites until then.
 * [High] first release build on Fiasco, `abi/manifest.txt`, `liberx/backend/fiasco` and `liberx/system`: the
-  per-domain thread, object and mapping limits are not built. They come back to the domain-limits record
-  (`threads`, `objects`, `mappings`, sized from a measured boot, ~/erxos-history/dom-limits-2026-12-02/)
+  per-domain thread, object and mapping limits are not built. The domain-limits record gains them
+  (`threads`, `objects`, `mappings`, sized from a measured boot, ~/erxos-history/dom-limits-2026-12-02/; their rows and sizing rule are commit 7e96d8904's)
   with their enforcement, never before it, and are carried to the root in `domain_space_create` beside the bands and the
   CPU set it carries ([design-abi.md](design-abi.md#principal-domain-and-limit-records)), so an app's session
   takes them from the app template's `limits session` record as every other limit but its band

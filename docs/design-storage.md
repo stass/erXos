@@ -1920,9 +1920,8 @@ the firmware's expander calls and the `dma-ranges` the firmware passes
 are recorded for DMA (the root prints the range it read, [design-device-tree.md](design-device-tree.md#facts-into-records)) and for a driver that would power-cycle
 the card, which this one never does. The probe's results go into the
 board pass's research record, and a result that contradicts this
-section is a change to it before the board pass counts. The probe is
-a test build's module, never part of the driver or its write path;
-the Pi 4's run is recorded in
+section is a change to it before the board pass counts. The Pi 4's
+run is recorded in
 [research-sd-board-probe.md](research-sd-board-probe.md).
 
 #### The Raspberry Pi 5's controller
