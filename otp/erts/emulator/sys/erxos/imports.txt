@@ -37,7 +37,7 @@ erx_etf_put_integer
 [iso_c]
 abort atoi bcmp bsearch calloc exit free malloc memchr memcmp memcpy memmove memset
 qsort realloc sprintf sscanf strchr strcmp strcpy strerror
-strcspn strlen strncmp strspn strstr strtod strtol
+strcspn strlen strncmp strstr strtod strtol
 
 [stdio]
 fflush flockfile fprintf funlockfile fwrite setvbuf
