@@ -675,12 +675,12 @@ firmware_replay_counter_bits_join_test() ->
     {_, [{chip, {eapol, Ref, Message2}}]} = erx_wifi_join:step(Asked, {key, Ref, Answer}, Ctx),
     ?assertMatch({ok, #{data := Sent}}, erx_wpa_key:decode(Message2)).
 
-%% An association request whose RSN element asks for other security than the station's
-%% ends the join with the first security field that differs, in last_end, and a log
-%% action carrying both elements: the RSN element's values in order, `absent` when the
-%% request carried none, `undecodable` when it does not parse. Bytes no security field
-%% reads, such as an empty PMKID list, are the firmware's to choose.
-sent_rsn_names_the_field_test() ->
+%% The association request's RSN element is allowed to differ from the station's only in
+%% the capabilities' replay counters. Any other difference ends the join, `sent_rsn_differs`
+%% in last_end, with a log action carrying both elements: a security field (PMF, AKM, the
+%% ciphers), a group management cipher such as BIP-GMAC-128, a capability bit such as
+%% Extended Key ID, an empty PMKID list, another element id, no element, and a short one.
+sent_rsn_other_than_the_station_s_ends_the_join_test() ->
     Ref = make_ref(),
     Ctx = #{now => 0, random => <<0:256>>},
     Own = erx_wifi_elements:station_rsn(psk, capable),
@@ -688,25 +688,32 @@ sent_rsn_names_the_field_test() ->
     Request = #{candidate => #{bss => #{bssid => <<1, 2, 3, 4, 5, 6>>, ssid => <<"n">>}, akm => psk, pmf => capable},
                 address => <<2, 0, 0, 0, 0, 1>>, own => Elements, scan => Elements},
     {Joining, _} = erx_wifi_join:step(erx_wifi_join:new(), {join, Ref, Request}, Ctx),
-    Field = fun(Sent) ->
-                    {Idle, Actions} = erx_wifi_join:step(Joining, {connect_confirm, Ref, {ok, #{rsn => Sent, rsnxe => none}}}, Ctx),
+    Confirm = fun(Sent) -> erx_wifi_join:step(Joining, {connect_confirm, Ref, {ok, #{rsn => Sent, rsnxe => none}}}, Ctx) end,
+    Ended = fun(Sent) ->
+                    {Idle, Actions} = Confirm(Sent),
                     ?assertEqual(idle, erx_wifi_join:state(Idle)),
-                    [{ended, bss, {sent_rsn_differs, F}}] = [E || {ended, _, _} = E <- Actions],
-                    ?assertEqual([{log, {sent_rsn_differs, F, Own, Sent}}], [L || {log, _} = L <- Actions]),
-                    F
+                    ?assertEqual([{ended, bss, sent_rsn_differs}], [E || {ended, _, _} = E <- Actions]),
+                    ?assertEqual([{log, {sent_rsn_differs, Own, Sent}}], [L || {log, _} = L <- Actions])
             end,
-    ?assertEqual(mfpc, Field(erx_wifi_elements:station_rsn(psk, none))),
-    ?assertEqual(mfpr, Field(erx_wifi_elements:station_rsn(psk, required))),
-    ?assertEqual(akms, Field(erx_wifi_elements:station_rsn(psk_sha256, capable))),
-    ?assertEqual(absent, Field(none)),
-    {_, NotRequested} = erx_wifi_join:step(Joining, {connect_confirm, Ref, {ok, not_requested}}, Ctx),
-    ?assertEqual([{ended, bss, {sent_rsn_differs, absent}}], [E || {ended, _, _} = E <- NotRequested]),
-    ?assertEqual(undecodable, Field(<<48, 2, 9, 0>>)),
-    <<Head:7/binary, _GroupType, Middle:5/binary, _PairwiseType, Tail/binary>> = Own,
+    <<48, Length, Head:5/binary, _Group, Middle:5/binary, _Pairwise, Suites:6/binary, Caps:16/little>> = Own,
     Tkip = erx_abi_enums:value(ieee80211_cipher, tkip),
-    ?assertEqual(group, Field(<<Head/binary, Tkip, Middle/binary, 4, Tail/binary>>)),
-    ?assertEqual(pairwise, Field(<<Head/binary, 4, Middle/binary, Tkip, Tail/binary>>)),
-    <<48, Length, Body/binary>> = Own,
-    NoPmkids = <<48, (Length + 2), Body/binary, 0, 0>>,
-    {Keys, []} = erx_wifi_join:step(Joining, {connect_confirm, Ref, {ok, #{rsn => NoPmkids, rsnxe => none}}}, Ctx),
+    Ccmp = erx_abi_enums:value(ieee80211_cipher, ccmp),
+    WithCaps = fun(Bits) -> <<48, Length, Head/binary, Ccmp, Middle/binary, Ccmp, Suites/binary, (Caps bor Bits):16/little>> end,
+    Ended(erx_wifi_elements:station_rsn(psk, none)),
+    Ended(erx_wifi_elements:station_rsn(psk, required)),
+    Ended(erx_wifi_elements:station_rsn(psk_sha256, capable)),
+    Ended(<<48, Length, Head/binary, Tkip, Middle/binary, Ccmp, Suites/binary, Caps:16/little>>),
+    Ended(<<48, Length, Head/binary, Ccmp, Middle/binary, Tkip, Suites/binary, Caps:16/little>>),
+    %% Extended Key ID for Individually Addressed Frames, bit 13 (unverified position).
+    Ended(WithCaps(16#2000)),
+    <<48, _, Body/binary>> = Own,
+    %% An empty PMKID list, then BIP-GMAC-128 (00-0f-ac:11) as the group management cipher.
+    Ended(<<48, (Length + 6), Body/binary, 0, 0, 16#00, 16#0f, 16#ac, 11>>),
+    Ended(<<48, (Length + 2), Body/binary, 0, 0>>),
+    Ended(<<221, Length, Body/binary>>),
+    Ended(none),
+    Ended(<<48, 2, 9, 0>>),
+    {_, NotRequested} = erx_wifi_join:step(Joining, {connect_confirm, Ref, {ok, not_requested}}, Ctx),
+    ?assertEqual([{ended, bss, sent_rsn_differs}], [E || {ended, _, _} = E <- NotRequested]),
+    {Keys, []} = Confirm(WithCaps(16#3c)),
     ?assertEqual(keys, erx_wifi_join:state(Keys)).

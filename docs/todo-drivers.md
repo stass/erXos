@@ -972,15 +972,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `erx_bwfm_bcdc` refuse, as `flags`, a header that sets a bit neither driver names (the SDPCM channel byte's bits
   6:4, the BCDC control flags' 11:2, the data header's flags 1:0, priority 7:3 and second flags 7:4). W1's board
   run confirms the firmware sets none; a bit it does set gets a named range in `abi/formats/bwfm.txt`.
-* [Medium] WiFi, what the association request's RSN element may change (`erx_wifi_join`, `connect_confirm`;
-  [design-wifi.md](design-wifi.md#joining)): the join refuses a request whose element differs from the station's
-  in the AKMs, the pairwise or group cipher, MFPC or MFPR, and lets every other byte through. Not compared:
-  the group management cipher, which `erx_wifi_elements:read/1` does not read (a BIP-GMAC-128 the firmware chose
-  would pass; a 256-bit one's IGTK KDE `erx_wpa_key` refuses), and capability bits other than the replay
-  counters, such as Extended Key ID or OCVC (positions unverified), which would leave a link that is up but
-  carries nothing or a handshake that times out, never a weaker key. An allow-list closes it by construction:
-  compare the bytes after clearing only the PTKSA and GTKSA replay counter bits, refusing anything else with
-  the log of both elements.
 * [Low] WiFi, the firmware's `auth` failures on the first protected join after a boot
   (`~/erxos-history/board/2026-12-07-wifi-wpa2/`, boots 1 and 2: `connect_failed 1` with `auth_failed` counts
   before the paced retry; none in `../2026-12-07-wifi-field/`). Cause not investigated; a board rerun with the

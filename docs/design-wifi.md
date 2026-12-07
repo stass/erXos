@@ -1791,12 +1791,13 @@ What the cells do:
   elements the association request carried, the one source of the
   elements message 2 repeats. The firmware builds that request and may
   change the element it was given (the Pi 4's sets the PTKSA replay
-  counter, bits 2-3 of the RSN capabilities), so the bytes are not
-  compared: one whose RSN element asks for other security than the
-  station's ends the join, that is other AKMs, pairwise, group or
-  group management ciphers, MFPC or MFPR, no element, or one that does
-  not parse. The replay counter bits, which size counters the firmware
-  keeps, are the firmware's. For
+  counter, bits 2-3 of the RSN capabilities). What it may change is an
+  allow-list of one entry: the PTKSA and GTKSA replay counters, which
+  size counters the firmware keeps and change no key or cipher. One
+  whose RSN element differs from the station's in any other byte, a
+  cipher, an AKM, MFPC or MFPR, a PMKID, a group management cipher or
+  another capability bit, or that has none, ends the join, and the
+  station logs both elements. For
   an SAE join it is taken only from `sae` with the exchange accepted, and one that
   arrives in `joining` ends the join, since no key exists. One that
   fails ends the join.
@@ -3862,8 +3863,8 @@ code under test ran.
   confirmed (WF4); no scan and a pending deadline wherever a handshake
   waits; no PTK or PMK derived by the machine (WF5); message 2's RSN
   element and RSNXE equal `Sent`'s, whose capabilities set bits the
-  station's do not; an association request asking for other security
-  than the station's ending the join with the field that differs;
+  station's do not; an association request whose element differs from
+  the station's outside the replay counters ending the join;
   genuine messages complete a handshake
   whatever forged message 1s came first, once the access point
   retransmits its message 1; `{transition_disable, SSID}`
@@ -3877,7 +3878,7 @@ code under test ran.
   the pairwise slot; group message 1 checked by message 3's rule;
   `eapol` in `open` removed from the table; `rekey`'s `deadline` cell
   removed; message 2 built from the elements asked for, not `Sent`; an
-  association request without the station's PMF taken; the
+  allowed capability bits widened to Extended Key ID; the
   port opened at message 3; the indication reported on a PSK join; SAE
   silence classed `bss`.
 * **The choice**, a property test over generated views (every block's

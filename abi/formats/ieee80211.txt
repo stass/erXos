@@ -287,6 +287,10 @@ enum ieee80211_cipher u8
   value ccmp 4
 limit ieee80211_rsn_cap_mfpr u16 0x0040
 limit ieee80211_rsn_cap_mfpc u16 0x0080
+# The PTKSA and GTKSA replay counters, two-bit fields of the RSN capabilities (FreeBSD
+# net80211/ieee80211.h:1897-1898).
+limit ieee80211_rsn_cap_ptksa_replay u16 0x000c
+limit ieee80211_rsn_cap_gtksa_replay u16 0x0030
 # The station's own RSN element's body, in the order above with one suite of each kind:
 # the group and pairwise cipher, CCMP-128 alone, as the station's choice admits only that
 # (docs/design-wifi.md, "Choosing a network"), its AKM, and capabilities that carry only

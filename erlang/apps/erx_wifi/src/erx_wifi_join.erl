@@ -43,6 +43,13 @@ group key handshake", in their order.
 -define(FIRST_MESSAGE_MS, 10_000).
 -define(NEXT_MESSAGE_MS, 5_000).
 
+%% The one difference the association request's RSN element may have from the station's:
+%% the capabilities' PTKSA and GTKSA replay counters (bits 2-3 and 4-5, FreeBSD's
+%% RSN_CAP_PTKSA_REPLAY_COUNTER and RSN_CAP_GTKSA_REPLAY_COUNTER,
+%% net80211/ieee80211.h:1897-1898), which size counters the firmware keeps and change no
+%% key or cipher (station_rsn_sent/2).
+-define(FIRMWARE_CAPABILITIES, (?ERX_IEEE80211_RSN_CAP_PTKSA_REPLAY bor ?ERX_IEEE80211_RSN_CAP_GTKSA_REPLAY)).
+
 -type state() :: idle | joining | sae | keys | open | rekey.
 -type kind() :: join | leave | connect_confirm | auth_request | auth_frame | auth_tx | key | eapol
               | set_keys_confirm | disconnected | deadline.
@@ -59,11 +66,9 @@ group key handshake", in their order.
 -type install() :: erx_wifi_mlme:install().
 -type action() :: {chip, erx_wifi_mlme:request()} | {keys, reference(), erx_wpa_holder:key_operation()}
                 | {ended, erx_wifi_memory:class(), term()} | {log, sent_rsn()}.
-%% An association request whose RSN element asks for other security than the station's:
-%% the first security field that differs, the station's element and the request's, for
-%% the station's log.
--type sent_rsn() :: {sent_rsn_differs, sent_field(), binary(), binary() | none}.
--type sent_field() :: akms | pairwise | group | mfpc | mfpr | absent | undecodable.
+%% An association request whose RSN element is not the station's but for the bits the
+%% firmware may set: the station's element and the request's, for the station's log.
+-type sent_rsn() :: {sent_rsn_differs, binary(), binary() | none}.
 %% `idle` carries only its counts. A join adds the association's fields: the BSS and
 %% the join's AKM and PMF, the station's elements (`own`), the scan's for the BSS
 %% (`scan`) and the association request's (`sent`); the supplicant's watermark,
@@ -180,40 +185,33 @@ connect_confirm(sae, {connect_confirm, _, {ok, _}}, #{sae := Sae} = Join, Ctx) w
     finish(Join, no_exchange, Ctx);
 connect_confirm(_State, {connect_confirm, _, {ok, Sent}}, #{own := #{rsn := Own}} = Join, #{now := Now} = Ctx) ->
     SentRsn = case Sent of #{rsn := Rsn} -> Rsn; not_requested -> none end,
-    case security_field(Own, SentRsn) of
-        same ->
+    case station_rsn_sent(Own, SentRsn) of
+        true ->
             {[], Join#{state := keys, sent := Sent, deadline := Now + ?FIRST_MESSAGE_MS}};
-        Field ->
-            {Actions, Idle} = finish(Join, {sent_rsn_differs, Field}, Ctx),
-            {[{log, {sent_rsn_differs, Field, Own, SentRsn}} | Actions], Idle}
+        false ->
+            {Actions, Idle} = finish(Join, sent_rsn_differs, Ctx),
+            {[{log, {sent_rsn_differs, Own, SentRsn}} | Actions], Idle}
     end.
 
-%% The firmware builds the association request and may change the RSN element it was
-%% given: the Pi 4's sets the capabilities' PTKSA replay counter (bits 2-3, FreeBSD's
-%% RSN_CAP_PTKSA_REPLAY_COUNTER, net80211/ieee80211.h:1897). Message 2 repeats the
-%% request's element whatever its bytes, so the access point's comparison holds by
-%% construction; what is checked here is that the request asks for the security the
-%% station chose: the first of the values that set it, the AKMs, the pairwise and group
-%% ciphers, MFPC and MFPR, that differs from the station's element, `absent` when the
-%% request carried none, `undecodable` when it does not parse, else `same`. The replay
-%% counter bits size counters the firmware keeps. The other capability bits, PMKIDs
-%% and the group management cipher, which read/1 does not read, are not compared
-%% (docs/todo-drivers.md).
-security_field(_Own, none) ->
-    absent;
-security_field(Own, SentRsn) ->
-    {ok, #{rsn := Ours}} = erx_wifi_elements:read(Own),
-    case erx_wifi_elements:read(SentRsn) of
-        {ok, #{rsn := none}} ->
-            absent;
-        {ok, #{rsn := Theirs}} ->
-            case [Key || Key <- [akms, pairwise, group, mfpc, mfpr], maps:get(Key, Ours) =/= maps:get(Key, Theirs)] of
-                [First | _] -> First;
-                [] -> same
-            end;
-        {error, _} ->
-            undecodable
-    end.
+%% Whether the association request carried the station's RSN element but for the one
+%% difference the firmware may make. The firmware builds the request and may change the
+%% element it was given: the Pi 4's sets the PTKSA replay counter. Message 2 repeats the
+%% request's element whatever its bytes, so the access point's comparison of the two
+%% holds by construction; what is checked here is that the request asks for the
+%% security the station chose. That is an allow-list: every byte must be the station's,
+%% the capabilities, at their place in erx_ieee80211_rsn_station, included,
+%% except the bits of ?FIRMWARE_CAPABILITIES; any other change, a cipher, an AKM, a
+%% PMKID, a group management cipher or another capability bit, ends the join, and the
+%% log names both elements so a change seen on a board can be weighed and allowed.
+station_rsn_sent(Own, SentRsn) when is_binary(SentRsn), byte_size(SentRsn) =:= byte_size(Own) ->
+    Fields = 2 + ?ERX_IEEE80211_RSN_STATION_OFF_CAPABILITIES,
+    <<Head:Fields/binary, Ours:16/little>> = Own,
+    case SentRsn of
+        <<Head:Fields/binary, Theirs:16/little>> -> (Ours bxor Theirs) band bnot ?FIRMWARE_CAPABILITIES =:= 0;
+        _ -> false
+    end;
+station_rsn_sent(_Own, _SentRsnOrNone) ->
+    false.
 
 %% ---- SAE, through erx_sae ----
 
