@@ -155,10 +155,10 @@ module ErlangBuild
 
   # The -eval argument that runs spec (eunit_spec's text) verbosely and halts 0 when it all
   # passed: the one text every host test's erl run is given, so a test never spells out
-  # the halt itself. Judge its run with capture_eunit. Every case runs alone (ALONE). The
-  # text halts 1 at once, printing why, when it raises (a misspelt module, a failed
-  # before), where an -eval that raises would leave the emulator running until the
-  # caller's deadline. The default log handler is silenced
+  # the halt itself. Judge its run with capture_eunit. EUnit is given the spec through
+  # Alone (ALONE), so each case runs in a process of its own. Anything the text raises (a
+  # misspelt module, a failed before) is printed and halts 1, rather than ending in the
+  # emulator's boot-time crash and its dump. The default log handler is silenced
   # (keep_log: true keeps it, for a test that reads what the cases log), so a case's report
   # line, which eunit prints on the line of its name, is not split by a notice the case
   # logs. scale_timeouts stretches every case's timeout, for a run under load; before is
@@ -168,31 +168,61 @@ module ErlangBuild
   def self.eunit_eval(spec, scale_timeouts: nil, keep_log: false, before: '', verbose: true)
     options = [*('verbose' if verbose), *("{scale_timeouts, #{scale_timeouts}}" if scale_timeouts)].join(', ')
     silence = keep_log ? '' : 'logger:set_handler_config(default, level, none), '
-    "try #{silence}#{before}#{ALONE}halt(case eunit:test(Alone(#{spec}), [#{options}]) of ok -> 0; _ -> 1 end) " \
+    "try #{silence}#{before}#{ALONE}halt(case eunit:test(Alone(#{spec}), [#{options}]) of ok -> 0; _ -> 1 end)\n" \
       'catch RunClass:RunReason:RunStack -> io:format("eunit run failed: ~tp~n", [{RunClass, RunReason, RunStack}]), halt(1) end.'
   end
 
   # Erlang text binding Alone, the fun eunit_eval gives eunit:test/2 its tests through, so
-  # that every case that has another before or after it runs in a process of its own.
-  # EUnit runs a module's plain cases one after another in one process, so whatever a case
+  # that each case runs in a process of its own. EUnit runs a module's cases, and the
+  # cases a generator returns, one after another in one process, so whatever a case
   # leaves there reaches the next: a late message in its mailbox, a link, trap_exit. EUnit
   # itself leaves one: it links each case's process to a group leader that catches the
   # case's output and exits, normal, just after the case ends, so a next case that traps
   # exits can receive it as an 'EXIT' message. A case run under {spawn, ...} ends with its
   # process, and nothing it leaves reaches another case.
   #
-  # A module becomes the group EUnit makes of it, under the same description, with each of
-  # EUnit's own tests for it (eunit_data:get_module_tests/2, which a module run uses) under
-  # {spawn, ...}, so EUnit's report is unchanged; a list's members are each made alone,
-  # and a test in a list that is not a module runs under {spawn, ...} whole. A spec of one
-  # case or one generator runs as given. The cases a generator returns still share the
-  # generator's one process.
-  ALONE = <<~ERLANG.split.join(' ').concat(' ').freeze
+  # A module becomes the group EUnit makes of it (eunit_data:parse/2's description,
+  # "module 'M'", which stock OTP 29.1.2's EUnit prints) of EUnit's own tests for it
+  # (eunit_data:get_module_tests/2, which a module run uses), each made alone by Each: a
+  # generator returns its tests each under {spawn, ...}, a described group (a companion
+  # module's) has its members made alone, and any other test runs under {spawn, ...}. A
+  # list's members are each made alone; a string (a file or directory), a module with an
+  # eunit_wrapper_ and a spec of one plain case are given to EUnit as they are.
+  #
+  # A run where every case passes reports exactly as a run in one process would. A case
+  # that is cancelled (a timeout, its process killed) now cancels only itself, where it
+  # cancelled every later case, and eunit_tty, cancelling a group without a description,
+  # prints "undefined" and indents every later line one step less; no judge reads the
+  # indentation.
+  ALONE = <<~ERLANG
+    Spawned = fun(Tests) when is_list(Tests) -> [{spawn, Test} || Test <- Tests];
+                 (Test) -> Test
+              end,
+    Each = fun Each({generator, Module, Function}) when is_atom(Module), is_atom(Function) ->
+                   {generator, fun() -> Spawned(Module:Function()) end, {Module, Function, 0}};
+               Each({generator, Generator}) when is_function(Generator, 0) ->
+                   {module, Module} = erlang:fun_info(Generator, module),
+                   {name, Function} = erlang:fun_info(Generator, name),
+                   {generator, fun() -> Spawned(Generator()) end, {Module, Function, 0}};
+               Each({Description, Tests}) when is_list(Description), is_list(Tests) ->
+                   {Description, [Each(Test) || Test <- Tests]};
+               Each(Test) ->
+                   {spawn, Test}
+           end,
     Alone = fun Alone(Module) when is_atom(Module) ->
-                    {"module '" ++ atom_to_list(Module) ++ "'",
-                     [{spawn, Test} || Test <- eunit_data:get_module_tests(Module, [])]};
+                    case eunit_data:get_module_tests(Module, []) of
+                        Tests when is_list(Tests) ->
+                            {"module '" ++ atom_to_list(Module) ++ "'", [Each(Test) || Test <- Tests]};
+                        _Wrapped ->
+                            Module
+                    end;
                 Alone(Tests) when is_list(Tests) ->
-                    [if is_atom(Test); is_list(Test) -> Alone(Test); true -> {spawn, Test} end || Test <- Tests];
+                    case io_lib:printable_list(Tests) of
+                        true -> Tests;
+                        false -> [if is_atom(Test); is_list(Test) -> Alone(Test); true -> Each(Test) end || Test <- Tests]
+                    end;
+                Alone(Test) when is_tuple(Test), element(1, Test) =:= generator ->
+                    Each(Test);
                 Alone(Test) ->
                     Test
             end,

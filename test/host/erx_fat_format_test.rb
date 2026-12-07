@@ -82,7 +82,8 @@ class ErxFatFormatTest < Minitest::Test
       assert_equal 1, original.scan(fault.from).size, "#{fault.name}: passage not found once"
       output, status = eunit({ fault.file => original.sub(fault.from) { fault.to } })
       refute status.success?, "#{fault.name}: the tests passed\n#{output}"
-      assert_match(/#{Regexp.escape(fault.caught_by)}.*?\*(?:failed|timed out)\*/m, output, fault.name)
+      assert_match(/#{Regexp.escape(fault.caught_by)}(?:(?!erx_fat_format_tests: ).)*?\*(?:failed|timed out)\*/m,
+                   output, fault.name)
     end
   end
 
