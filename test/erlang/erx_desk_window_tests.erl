@@ -64,7 +64,7 @@ window_test_() ->
     {foreach,
      fun() -> {ok, Sup} = erx_ui_sup:start_link(), unlink(Sup), Sup end,
      fun(Sup) ->
-             exit(whereis(erx_ui_host), kill),
+             stop_host(),
              exit(Sup, shutdown),
              wait_gone(Sup)
      end,
@@ -179,6 +179,14 @@ the_command_opens_a_window_or_says_why_not() ->
 serve() ->
     Test = self(),
     true = register(erx_ui_host, spawn(fun() -> host(Test) end)).
+
+%% Ends the stand-in and waits for its 'DOWN', which is when the name
+%% erx_ui_host is free for the next case's serve/0.
+stop_host() ->
+    case whereis(erx_ui_host) of
+        undefined -> ok;
+        Host -> exit(Host, kill), wait_gone(Host)
+    end.
 
 host(Test) ->
     receive
