@@ -78,10 +78,9 @@ no_verdict() -> none.
 
 -doc """
 due/1 over State, and the verdict to keep: Verdict's own when it was
-taken over State, so a request that left the state as it was, as one
-that changes only the holds the volume keeps beside it does, reads no
-free section and plans no checkpoint; else due/1's over State, taken
-afresh.
+taken over State itself, else due/1's over State, taken afresh. A
+request that leaves the state as it was, as one that changes only
+holds does, so reads no free section and plans no checkpoint.
 """.
 -spec due(erx_f2fs_core:state(), verdict()) -> {boolean(), verdict()}.
 due(State, {State, Kept} = Verdict) ->

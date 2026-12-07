@@ -87,9 +87,9 @@ request asks for again.
 
 A read-write volume keeps the holds of "The interface" beside its core
 state, never in it, so a request that changes only holds leaves that
-state, and the cleaner's verdict kept over it, as they were:
-a walk's or a make's answer holds the node for the grant that called,
-the process the call came from, until the grant's forget, and an open's
+state, and the cleaner's verdict kept over it, as they were. A walk's
+or a make's answer holds the node for the grant that called, the
+process the call came from, until the grant's forget, and an open's
 or a file make's handle holds it until its clunk; both arrive as casts,
 after the grant's earlier calls, and a grant's end, seen by a monitor,
 releases all it held. An inode that loses its last name stays an orphan

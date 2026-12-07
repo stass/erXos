@@ -87,8 +87,8 @@ class ErxF2fsHarnessTest < Minitest::Test
     Seed.new(fault: 'the request funnel forgets no walk',
              source: BACKEND,
              edits: [
-               Edit.new(anchor: 'erx_f2fs_core:walked(Core, self())',
-                        replacement: '[N || N <- erx_f2fs_core:walked(Core, self()), N =:= none]')
+               Edit.new(anchor: 'erx_f2fs_core:walked(Holds, self())',
+                        replacement: '[N || N <- erx_f2fs_core:walked(Holds, self()), N =:= none]')
              ],
              caught_by: 'unlinked_files_make_room_after_a_cut_test_',
              failure: /disagreement.*\{error,\s*enospc\}/m),

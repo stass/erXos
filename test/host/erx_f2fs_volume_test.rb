@@ -132,8 +132,10 @@ class ErxF2fsVolumeTest < Minitest::Test
              replacement: '    [Ino || Ino <- Orphans, Held =:= Held].',
              caught_by: 'an_unlinked_file_stays_readable_until_its_last_hold_goes_test'),
     Seed.new(fault: "the mount leaving the checkpoint's orphans", source: VOLUME,
-             anchor: "            case reaped(State\#{core => Core, verdict => erx_f2fs_clean:no_verdict()}) of\n",
-             replacement: "            case {ok, State\#{core => Core, verdict => erx_f2fs_clean:no_verdict()}} of\n",
+             anchor: "            case reaped(State\#{core => Core, holds => erx_f2fs_core:no_holds(),\n" \
+                     "                                verdict => erx_f2fs_clean:no_verdict()}) of\n",
+             replacement: "            case {ok, State\#{core => Core, holds => erx_f2fs_core:no_holds(),\n" \
+                          "                                verdict => erx_f2fs_clean:no_verdict()}} of\n",
              caught_by: 'an_orphan_checkpointed_between_its_freeing_steps_is_freed_by_the_mount_test_'),
     Seed.new(fault: "a write's last block merged over the medium's bytes past the size", source: REQUEST,
              anchor: '{ok, Bytes} ?= erx_f2fs_core:read(volume(Reader), Inode, From, Length, Blocks),',
