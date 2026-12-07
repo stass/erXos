@@ -321,8 +321,9 @@ erXos names every resource by a path, after Plan 9 (Pike and others
 table from paths to the file servers it was granted, with no
 machine-wide root. A path is therefore the visible face of a
 capability: a domain with no grant for the storage service has no
-`/data`, and no name it can write reaches that server. File servers
-speak 9P2000.L, a version of Plan 9's file protocol 9P. A display
+`/data`, and no name it can write reaches that server. A file
+request is one record to the tree's owner, and Plan 9's file protocol
+9P, in its 9P2000.L version, is spoken only at the machine's edges. A display
 serves each window as a directory of files, and the command shell
 speaks the language of rc, Plan 9's shell
 ([chapter 14](14-files.md),

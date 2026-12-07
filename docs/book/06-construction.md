@@ -102,7 +102,7 @@ three.
 1. **Make the illegal state unrepresentable.** Choose a type in which
    the wrong value cannot be written. A queue that is idle, armed or in
    flight is one value of an enumeration, not three booleans that could
-   all be true at once. A **file grant**, the process at a file server
+   all be true at once. A **file grant**, a row of a tree's owner
    that stands for one client domain's right to one tree, has rights
    `ro`, `rw` or `rx`. No fourth value means "writable and runnable",
    so no code can create one.

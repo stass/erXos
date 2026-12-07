@@ -1297,7 +1297,7 @@ pipe between them. 13.2: the life of `echo piped text | rcio upcase`.
 
 *About 36 pages.* Plan 9's idea, kept whole: each domain sees files
 through its own table of file servers, a path is the visible face of a
-capability, and every server speaks 9P2000.L.
+capability, and every file request is one record to its tree's owner.
 
 **Background needed.** Chapters 1, 2, 10 and 11.
 
@@ -1305,13 +1305,15 @@ capability, and every server speaks 9P2000.L.
 Plan 9 in a page: per-process namespaces and 9P. RAM file systems.
 
 **Status.** Built: per-domain namespaces, file servers in other domains
-reached through file grants and 9P2000.L, the `erx_fs` behaviour, one
-path resolver for every runtime, a program's namespace narrowed from its
+reached through file grants and file records to a tree's one owner, the
+`erx_fs` behaviour, one path resolver for every runtime, a program's namespace narrowed from its
 starter's, stream files whose waiting reads a keeper holds, `/tmp` on a
 RAM file system in Erlang, `/proc` as a read-only view of the inspector,
-the host link's 9P bridge, and the session's export. Designed: entries
+the host link's 9P2000.L bridge, and the session's export. Designed: entries
 on the export in a program's table, mappings of files, a
-`sysctl(3)` reader for programs, and an app's own tree at `/svc/NAME`.
+`sysctl(3)` reader for programs, an app's own tree at `/svc/NAME`, and
+a C file core in every runtime with record lanes, a file gate for
+programs and a serving core.
 
 1. **A path is the face of a capability.** There is no global root: a
    domain's namespace is a private table from paths to grants, and each
@@ -1319,10 +1321,12 @@ on the export in a program's table, mappings of files, a
    server the domain does not hold.
    *Draws on:* [design-files.md, Namespaces](../design-files.md#namespaces),
    [design-files.md, Resolving a path](../design-files.md#resolving-a-path).
-2. **One file protocol.** 9P2000.L between domains, its codec fuzzed;
-   the `erx_fs` behaviour that every Erlang file server implements; Erlang
+2. **One file record.** A record declared once between domains, with 9P2000.L
+   only at the edges and its codec fuzzed; the one owner of each tree
+   and its rows; the `erx_fs` behaviour that every Erlang file server implements; Erlang
    clients through `prim_file` and native clients through `liberx`.
-   *Draws on:* [design-files.md, The file protocol](../design-files.md#the-file-protocol),
+   *Draws on:* [design-file-requests.md, The file record](../design-file-requests.md#the-file-record),
+   [design-file-requests.md, Trees](../design-file-requests.md#trees),
    [design-files.md, Serving: the `erx_fs` behaviour](../design-files.md#serving-the-erx_fs-behaviour).
 3. **Narrowing for a program, and shared mappings.** What a program's
    namespace holds and how its starter narrows it; why a mapping of a
@@ -1348,7 +1352,7 @@ on the export in a program's table, mappings of files, a
    *Draws on:* [design-app-trees.md, What FreeBSD does](../design-app-trees.md#what-freebsd-does).
 
 **Figures.** 14.1: two domains' namespaces over the same file servers,
-showing what each can and cannot reach. 14.2: a 9P2000.L walk, open and
+showing what each can and cannot reach. 14.2: a file open and
 read between domains. 14.3: an app's `/svc/NAME` tree beside `/proc`.
 
 ### Chapter 15. Devices and Drivers

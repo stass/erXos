@@ -535,29 +535,38 @@ mode is a catch that every holder meets alike, not an authority.
 Each domain has a private **namespace**, a table from path prefixes to
 the file servers that serve them
 ([chapter 14](14-files.md)).
-An entry that leads to another domain's server holds the pid of a
-**file grant**: a process at the server that stands for one client
-domain's right to one tree, with a root and rights the server fixed
-when it made the grant
-([design-files.md, Who a grant is for](../design-files.md#who-a-grant-is-for)).
+An entry that leads to another domain's server holds the owner of a
+tree and the number of a **file grant**: a row of the owner's state
+that stands for one client domain's right to one tree, with a root and
+rights the server fixed when it made the grant. The owner is one
+process for the whole tree, and its grants, opens and records are rows,
+not processes
+([chapter 14](14-files.md#1423-the-owner-grants-opens-and-records-as-rows);
+[design-file-requests.md, Trees](../design-file-requests.md#trees)).
 Root's session, for example, mounts `/data` through a read-write grant
-of the storage domain's tree. A grant checks four things before any
-file system code sees a request.
+of the storage domain's tree. The owner checks four things before any
+file system code sees a record.
 
-* **Who asks.** As a facet does, a grant takes a request only in an
-  envelope whose `D` is its client's domain id.
-* **That the request is well formed**, against the grammar and bounds
-  of the file protocol, 9P2000.L.
-* **The root.** A walk only descends: a walk naming `..` is refused,
-  since erXos's clients resolve `..` against their own place, and a
-  fid keeps only its node and the entry it was walked by, never a chain
-  of directories back to the root. A name
-  holding `/` is refused, and the server follows no symbolic link
-  during a walk; the client resolves a link's text through its own
-  namespace. No request reaches above the root.
+* **Who asks.** As a facet does, the owner finds a record's grant only
+  among the rows of the domain named by the envelope's `D`, which the
+  receiving runtime sets. A grant number that another domain learned
+  names no row and answers `eacces`; an open number answers `ebadf`.
+* **That the record is well formed**, against the grammar and bounds
+  of the file record, `erx_file_grammar`, which `abi/protocols/file.txt`
+  generates. A name that is empty, `.`, `..` or holds `/` or a NUL byte
+  is refused with `einval`; so is a record that does not arrive on
+  one of its sender's pool entries.
+* **The root.** A record walks only down from its place, which is a
+  grant's root or an open's node: it never names `..`, since erXos's
+  clients resolve `..` against their own place, and an open keeps only
+  its node, never a chain of directories back to the root. The owner
+  follows no symbolic link during a walk; it stops there, and the client
+  resolves a link's text through its own namespace. No record reaches
+  above the root.
 * **The rights**, one of `ro`, read only; `rw`, read and write; `rx`,
-  read and run. A grant with `ro` or `rx` refuses every writing
-  operation with `erofs`.
+  read and run. A record that the `changes` lines of the file protocol
+  mark as changing something, on a grant with `ro` or `rx`, answers
+  `erofs`.
 
 There is no fourth value meaning "write and run", so no grant carries
 both, and a bug that lets an attacker write a file does not let them
@@ -1055,8 +1064,8 @@ system is for trusted code, as its first line at boot says.
 Each check fails visibly, and the failure reaches only what the check
 guards.
 
-* **A facet or a file grant faults.** The grantee's monitor fires and
-  its pending calls fail; the service and its other clients run on.
+* **A facet faults, or a file server's owner ends.** The grantee's monitor
+  fires and its pending calls fail, a file record with `eio`; the service and its other clients run on.
 * **The funnel refuses a frame.** The frame is dropped, as a message
   to a dead process is, and the sender learns nothing it could probe
   with.
@@ -1082,7 +1091,7 @@ broker could check every message between domains. It would be one
 place to audit, and also one party whose failure, queue or quota
 reaches every pair of domains. erXos puts each check with the party
 that bears its cost: the funnel in the receiving runtime, the facet in
-the service's domain, the grant at the file server.
+the service's domain, the owner at the file server.
 
 **Escaping at the sink against cleaning at the source.** Text could be
 cleaned once, where it enters the system. But "clean" depends on the

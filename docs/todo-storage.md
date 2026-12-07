@@ -411,12 +411,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   shared tree's writes included, so replaying a step repeats an unlink or a clunk instead of reproducing an
   effect list. Make the process shell, `erx_fs`, the callbacks' one executor feeding their results to pure
   transitions, or correct the module doc and design-files.md ("Serving: the `erx_fs` behaviour").
-* [Medium] files, design-files.md describes frames, a grant's funnel and its fid table where a record reaches
-  its tree's owner (`erx_fs_owner`) through its domain's sender and the owner numbers opens: the invariants
-  F1, F4, F5 (`lopen`, `lcreate`, the decoding funnel) and F10 ([design-files.md](design-files.md#invariants)),
-  the "client:" seeds after the first (aliases and envelopes, the codec's and name decoder's checks,
-  `send_read/4`), the "grant:" seeds, and the Performance paragraph "A request inside the domain" past its
-  first sentence (`attach`, root fids, clunks). Restate each for records and opens, with the check that holds it.
 * [Medium] files, trees whose nodes outgrow the default (`erx_fs.erl`, `largest_node/0`): a tree without
   `largest_node/0` is counted with a node of a few words, and nothing fails when one is larger;
   `erx_procfs`'s `{dir, Path}` nodes hold a list of inspector ids that grows with depth. Declare procfs's

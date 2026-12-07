@@ -358,8 +358,8 @@ reads the package through the tree and checks every block against the
 package's own tree, a second time, in its own memory. So a storage
 domain can refuse to hand over a file, but it cannot change what a
 reader accepts. The system domain and the app template each hold a
-read-only **file grant** of the tree, a process of the storage domain
-that serves the tree to that one holder (chapter 11, section
+read-only **file grant** of the tree, a row of the storage domain's
+owner of the tree that serves it to that one holder (chapter 11, section
 [11.7.1](11-security.md#1171-a-namespace-of-grants)); the build
 derives both from the manifest. This is built.
 

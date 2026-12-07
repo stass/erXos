@@ -1122,8 +1122,11 @@ accepted.
 
 **9P on the host link, not a file protocol of its own.** A file facet
 of erXos's own would be a protocol no host tool mounts; 9P2000.L is
-already the machine's file protocol, and any 9P client on the Mac
-mounts it, with its own fids as handles.
+the one protocol any 9P client on the Mac mounts, with its own fids as
+handles. The host link's bridge turns each message into a file record
+and each fid into an open at the tree's owner
+([chapter 14](14-files.md#1421-file-records)), so the machine's own
+file path stays the record and 9P2000.L stays at the edge.
 
 **Code by hash, not by name and version number.** A version number is
 a claim its writer makes; a hash is a fact anyone can check. With

@@ -81,7 +81,7 @@ look is erXos's own.
 
 | Source | What erXos took, or the contrast it draws | Where |
 | --- | --- | --- |
-| Plan 9's namespaces and 9P (Pike and others 1993, 1995) | A private table from paths to file servers per domain, and one file protocol, 9P2000.L | [Chapter 14](14-files.md#141-a-path-is-the-face-of-a-capability) |
+| Plan 9's namespaces and 9P (Pike and others 1993, 1995) | A private table from paths to file servers per domain, and, at the machine's edges, 9P2000.L; inside, one file record | [Chapter 14](14-files.md#141-a-path-is-the-face-of-a-capability) |
 | Plan 9's file conventions | State is a file to read, control a file to write | [Chapter 14](14-files.md#145-state-is-a-file-to-read-control-is-a-file-to-write) |
 | rc, Plan 9's shell (Duff) | The command shell's language | [Chapter 20](20-shell.md#202-rc-in-erlang) |
 | 8½ and rio (Pike 1991), and the draw protocol | Each window a directory of files; the draw protocol, executed in the client; the overlapping window policy | [Chapter 22](22-display.md#221-windows-are-files) |

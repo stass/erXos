@@ -1,25 +1,28 @@
 # Chapter 14. Files, Namespaces and Service Trees
 
-> **Status.** Built: a private namespace for every domain; file
-> servers in other domains reached through file grants and 9P2000.L;
-> the `erx_fs` behaviour; one path resolver for every runtime and
-> every program's handler; a program's namespace narrowed from its
-> starter's; stream files whose waiting reads a keeper holds; `/tmp`
-> on a RAM file system in Erlang; `/proc` as a read-only view of the
-> inspector; the host link's 9P bridge; and the session's export, a
-> file server of `/bin`, `/dev` and `/etc` that every session starts.
-> Designed: walks from a grant's root without an `attach`; every
-> grant's tree named by its server as the numbering of its files,
-> whatever the grant's root; a display's facet kept from programs by
-> its interface at every resolution; a grant whose root is pending
-> until its tree is mounted; the export's `/etc` in a
-> program's table, and the
-> export serving the session's local files; mappings of files;
-> a `sysctl(3)` reader for programs; an app's own tree at
-> `/svc/NAME`; a request that names its file by names and makes no fid;
-> and the path of a file request as one record from its caller's file
-> core to its tree's one owner, with `/tmp`'s tree and the path resolver
-> in C in that core.
+> **Status.** Built: a private namespace for every domain; a file
+> request as one record, declared in `abi/protocols/file.txt`, to
+> the one owner of a tree, whose grants, opens and records are rows
+> of its state, reached across domains through the domain's one
+> sender; the `erx_fs` behaviour; one path resolver for every
+> runtime and every program's handler; a program's namespace
+> narrowed from its starter's; stream files whose waiting reads a
+> keeper holds; `/tmp` on a RAM file system in Erlang, kept in its
+> owner; `/proc` as a read-only view of the inspector; the host
+> link's 9P2000.L bridge, which keeps the host's fids as opens at
+> an owner; and the session's export, a file server of `/bin`,
+> `/dev` and `/etc` that every session starts.
+> Designed: every grant's tree named by its server as the numbering
+> of its files, whatever the grant's root; a display's facet kept
+> from programs by its interface at every resolution; a grant whose
+> root is pending until its tree is mounted; the export's `/etc` in
+> a program's table, and the export serving the session's local
+> files; mappings of files; a `sysctl(3)` reader for programs; an
+> app's own tree at `/svc/NAME`; and the path of a file request from
+> a program as one record to a C file core in every runtime, with
+> record lanes between cores, a file gate for programs, `/tmp`'s
+> tree and the path resolver in C in that core, and a serving core
+> at a server.
 
 **Background needed.** [Chapter 1](01-operating-systems.md) for
 files, paths, descriptors and mounting (section 1.6);
@@ -45,19 +48,25 @@ namespace, a private table from path prefixes to the file servers it
 was given. Where UNIX has one tree for the whole machine
 ([chapter 1](01-operating-systems.md#164-file-systems-and-mounting)),
 erXos has one table per domain.
-An entry that leads to another domain holds the pid of a
-[file grant](11-security.md#1171-a-namespace-of-grants) at that
-domain's server. A pid alone grants nothing
+An entry that leads to another domain holds the owner of a tree, the
+one process that serves it, and the number of a
+[file grant](11-security.md#1171-a-namespace-of-grants) among that
+owner's rows. A pid alone grants nothing
 ([chapter 10](10-domains.md#104-exports-a-pid-is-a-name-not-an-authority)),
-but this one was exported to this domain alone, and pid and export
-together act as a capability: a path is their visible face. Every file server speaks one protocol, 9P2000.L, and an
-Erlang file server is a callback module of one behaviour, `erx_fs`.
+and a grant number alone reaches nothing: the owner looks the number up
+among the grants of the domain a request came from, so a number that
+another domain learned names no row. Owner and number together act as
+a capability, and a path is their visible face. Inside the machine
+every file request is one **record**, a term whose shapes
+`abi/protocols/file.txt` declares, and an Erlang file server is a
+callback module of one behaviour, `erx_fs`. 9P2000.L, the protocol of
+Plan 9, exists only at the machine's edges.
 The same idea serves state and control: `/proc` for what the system
 observes of the machine, and one directory a service, `/svc/NAME`, for
 its state and its commands.
 
 Section 14.1 covers the namespace and path resolution; 14.2 the
-protocol, the grant and the behaviour; 14.3 what a native program
+record, the owner and the behaviour; 14.3 what a native program
 sees; 14.4 `/tmp` from inside; 14.5 state and control as files; and
 14.6 the review every familiar name faces. Failure and the
 alternatives that lost close the chapter.
@@ -66,7 +75,7 @@ alternatives that lost close the chapter.
 
 What makes `/data` exist for root's session and not for the app? An
 entry in its namespace. An entry reaches another domain only through
-a pid that domain's server made for this one
+a grant that domain's server made for this one
 ([design-files.md, Namespaces](../design-files.md#namespaces)).
 
 > **Background: Plan 9 in a page.** Plan 9, the Bell Labs system of the
@@ -95,8 +104,9 @@ entry starts, as plain names (`/data` is the one name `data`). The
 * an EROFS image, the read-only format of
   [chapter 16](16-storage.md#162-read-only-system-images), held in a file and read by the
   domain's own runtime;
-* a file grant at a file server, named by its pid and its tree, which
-  came with the pid from the code that started the grant;
+* a file grant at a tree's owner, named by the owner's pid and the
+  grant's number, which came with them from the code that made the
+  grant;
 * a facet's file grant, named by the facet's name alone: the
   file grant that the domain's **facet registry** (`erx_facets`, the
   table of every facet the domain holds, by name) has under that name,
@@ -105,8 +115,8 @@ entry starts, as plain names (`/data` is the one name `data`). The
 * `ended`, a file grant that has gone, on which every request answers
   `eio`.
 
-In this chapter, "grant" alone always means a file grant: the process
-at a file server that serves one client domain on one tree
+In this chapter, "grant" alone always means a file grant: a row of a
+tree's owner that stands for one client domain's right to one tree
 ([chapter 11](11-security.md#1171-a-namespace-of-grants)). The
 **root** is the place below the provider's tree where the entry
 starts, and the **rights** are one of `ro`, `rw` and `rx`, with no
@@ -121,13 +131,13 @@ the same exports: a per-process table would hide paths without
 protecting anything.
 
 Root's session's table, abridged, has entries of this shape (the
-pids are illustrative):
+pids and numbers are illustrative):
 
 ```text
 /          release            ro
 /data      facet data         rw
-/tmp       grant <0.212.0>    rw   its own erx_ramfs, section 14.4
-/proc      grant <0.215.0>    ro   its own erx_procfs, section 14.5
+/tmp       grant <0.212.0>,1  rw   its own erx_ramfs, section 14.4
+/proc      grant <0.215.0>,1  ro   its own erx_procfs, section 14.5
 ```
 
 Notice that nothing in it names the storage domain. `/data` names a
@@ -172,21 +182,23 @@ entry that crosses a wall ends at a grant made for that domain alone;
 the app has no entry that leads above its grant's root, and neither domain's
 `/tmp` is the other's.*
 
-Even a grant's pid, leaked to the app, is useless to it. The storage
-domain exported that pid to root's session only, so its funnel drops
-any frame the app addresses to it
-([chapter 10](10-domains.md#104-exports-a-pid-is-a-name-not-an-authority)),
-and the grant takes a request only in an origin envelope naming its
-own client's domain
-([chapter 10](10-domains.md#105-the-origin-envelope)).
+Even a grant's number and its owner's pid, leaked to the app, are
+useless to it. A record from another domain reaches the owner in an
+origin envelope whose domain the receiving runtime sets
+([chapter 10](10-domains.md#105-the-origin-envelope)), and the owner
+looks the record's grant up among the rows of that domain alone. A
+number the owner gave to root's session names no row among the app's,
+so the record answers `eacces`; an open's number answers `ebadf` the
+same way
+([design-file-requests.md, Admission](../design-file-requests.md#admission)).
 
 ### 14.1.3 Mounting and binding add no authority
 
 A domain changes its namespace with three calls of `erx_ns`: `mount`,
 `bind` and `unmount`. None can widen what the domain holds.
 
-`mount` takes a pid, which reaches only what the domain was
-introduced to, or the name of one of the domain's own facets. `bind`
+`mount` takes an owner's pid and a grant number, which reach only what
+the domain was introduced to, or the name of one of the domain's own facets. `bind`
 copies an existing entry narrowed to a subtree: `/data/projects` bound
 at `/p` is an entry on the same grant, rooted at `projects`.
 `unmount` removes an entry.
@@ -228,168 +240,213 @@ Three rules follow:
 * `missing/..` answers `enoent` and `file/.` answers `enotdir`, because
   neither `missing` nor `file` was ever walked as a directory.
 
-The server never sees `.`, `..` or a link it must follow. Every walk
-carries only plain names; a server that meets a link stops and hands
-back its text, and the client resolves that text through its own
+The server never sees `.`, `..` or a link it must follow. Every record
+carries only plain names, up to 16 in one step; an owner whose walk
+meets a link stops and answers how far it got, the client reads the
+link's text, and the client resolves that text through its own
 namespace. So a link to `/etc` on the storage domain's disk leads to the
 client's `/etc`, and no server decides whether a link escapes a
 grant's root. The resolver has a fuzz target.
 
-## 14.2 One file protocol
+## 14.2 One file record
 
-Why does every file server, from the SD card's to `/proc`, speak
-9P2000.L? Because one protocol means one grammar to check, one client
-in every runtime and tool, and no translation where the host link
-meets the machine
-([design-files.md, The file protocol](../design-files.md#the-file-protocol)).
+Why does every request for a file, whether the file is on the SD card
+or is `/proc`'s, take one shape? Because one declared record means one
+grammar to check, one client in every runtime and tool, and one owner
+that decides what a request may do before any file system code runs
+([design-file-requests.md, The file record](../design-file-requests.md#the-file-record)).
 
-### 14.2.1 9P2000.L as Erlang terms
+### 14.2.1 File records
 
-Inside the machine, each 9P2000.L message travels as an Erlang term
-whose fields are the message's fields in 9P2000.L's order. A request
-to a grant is
+Inside the machine a file request is a **record**: an Erlang term
+whose first element names the operation. `abi/protocols/file.txt`
+declares them in the protocol `erx_file`: `open`, `close`, `read`,
+`write`, `getattr`, `setattr`, `readdir`, `mkdir`, `unlink`, `rename`,
+`link`, `symlink`, `readlink`, `statfs`, `fsync`, the extended-attribute
+records, `lock`, `getlock`, `remove`, `rename_open` and `cancel`. The
+generated `erx_file_grammar` decodes a record and holds each reply to
+the shapes its record declares, and both come from that one file
+([chapter 7](07-one-source.md)). For example,
+`file:read_file/1` of a file one name below a grant's root begins with
 
 ```erlang
-{erx_9p, Alias, Owner, Request}      % e.g. Request = {walk, ?NOFID, 1, [<<"notes.txt">>]}
+{open, Tag, {grant, 4, [<<"notes.txt">>]}, read, [], 0}   % place, access, flags, mode
 ```
 
-and the reply comes back to `Alias` as `{erx_9p, Alias, Reply}`,
-inside its origin envelope when it crosses a wall.
-`Alias` is a fresh alias for each request
-([chapter 10](10-domains.md#1032-the-checks-in-order)), playing the
-part of 9P's tag, so no reply can be forged or replayed into another
-request's place. `Owner` is the process that is to hold any fid the
-request makes. An error is an OTP posix atom such as `enoent`, never
-a number.
+A record names its **place** as `{grant, No, Names}`, names walked
+from the root of the grant the number names, or `{open, N, Names}`,
+names walked from the node of an open. It walks up to 16 names in one
+step, at the owner. So an operation on a path, a `getattr`, a `setattr`,
+an `unlink`, a `rename`, a `mkdir`, a `statfs`, is one record that
+names its file by its names, and it makes no open: nothing it makes
+outlives it. An `open` record answers the open's number and the qids of
+the names it walked; an open with no access, which only holds its node,
+is the tree's `hold/2` of a node: the bridge makes one for a walked fid,
+the client for a path of more than 16 names, and a `mkdir` that asks to
+`hold` answers one of the directory it made.
 
-The terms already pass the funnel's grammar, so a server needs no
-binary parser. 9P2000.L's bytes exist only at the machine's edges, where a codec turns
-terms into wire messages and back. One edge is built: the host link's
-9P bridge, through which `tools/erx files` reads the machine's files. The codec has a fuzz
-target. Three details matter to a server's author. A grant is already
-attached when the server makes it, so `version` resets nothing, and a
-`walk` from `NOFID`, the number 9P reserves for "no fid", starts at
-the grant's root, so a client inside the machine never sends `attach`.
+A walk that meets a symbolic link stops and answers where it stopped.
+The record has not run, and the client's resolver reads the link and
+goes on ([section 14.1.4](#1414-resolving-a-path)). A name that is
+empty, `.`, `..` or holds `/` or a NUL byte is refused with `einval`.
+An error is an OTP posix atom such as `enoent`, never a number. A
+`write` reply also names the offset the bytes landed at, which an
+append needs.
+
+9P2000.L's bytes exist only at the machine's edges, where a codec
+turns messages into records and back. The host link's **bridge**
+(`erx_hostlink_9p`) is the built edge: through it `tools/erx files`
+reads the machine's files. It keeps the host's fids, and maps each to
+an open that it made at an owner through its domain's sender; a fid
+that was only walked, never opened, is an open with no access
+([design-file-requests.md, The bridge](../design-file-requests.md#the-bridge)).
+The codec has a fuzz target.
+
 In the design a grant that a server's mint makes exists before the
-server has mounted its tree. It admits each request exactly as a
-serving grant does, with the same bounds and the same flush and clunk
-rules, but runs none of them: each waits for the root as a read waits
-for bytes, so a flush cancels it with `eintr`, except a clunk, which has
-begun to end its fid and is waited for as at a serving grant. Once the mount answers,
-the grant checks its root and runs the waiting requests in order
-([design-files.md, Version and attach](../design-files.md#version-and-attach)).
-A file request has no deadline of its own, as a read of a disk has
-none: the block driver's call deadline ends a mount on a silent
-device, and a caller in more of a hurry gives up by ending the process
-that waits, which leaves the mount running for the next caller
+server has mounted its tree, and records on it wait for the root as a
+read waits for bytes. A file request has no deadline of its own, as a
+read of a disk has none: the block driver's call deadline ends a mount
+on a silent device, and a caller in more of a hurry gives up by ending
+the process that waits, which leaves the mount running for the next
+caller
 ([design-startup.md, Waiting at use](../design-startup.md#waiting-at-use)).
-And a `write` reply also names the offset the bytes landed at, which
-an append needs.
 
 ### 14.2.2 A read, end to end
 
 Here is one call, `file:read_file("/data/notes.txt")`, in a process of
-root's session, traced to the bytes. Figure 14.2 shows the messages.
+root's session, traced to the bytes. Figure 14.2 shows the records.
 
 1. `prim_file` hands the path to `erx_path` with the domain's table.
    The longest matching mount point is `/data`, a facet's entry, so the
-   resolver takes the grant the facet registry has under `data`.
-2. `erx_file_remote`, the one client every Erlang caller uses, sends
-   two requests together: a `walk` of `notes.txt` from `NOFID`, the
-   grant's root, to a new fid 1, and an `lopen` of fid 1. Each is
-   a frame on the session's connection to the storage domain,
-   addressed to the grant's pid, each with its own alias.
-3. The storage domain's funnel admits the frames, since its runtime
-   exported the grant to root's session. The grant checks each
-   request's grammar and bounds, client, root and rights, and only
-   then calls its tree's callbacks.
-4. The replies return to their aliases. The caller then asks fid 1's
-   size with `getattr`, reads it in further exchanges, and at close
-   sends `clunk` of fid 1. `read_file` returns `{ok, Bin}`.
+   resolver takes the grant the facet registry has under `data`: an
+   owner's pid, the grant's number and the rights of the entry.
+2. `erx_file_remote`, the one client every Erlang caller uses, sends one
+   `open` record for `notes.txt` from the grant's root, with access
+   `read`. The record goes through the session's **sender**,
+   `erx_file_sender`, which gives it an entry of its pool for the
+   storage domain and sends it to the owner.
+3. The owner receives the record in an origin envelope that names the
+   session's domain. It checks the record's grammar and its pool
+   entry, finds the grant among that domain's rows, and compares the
+   rights, all before any callback of its tree. Then it runs: the
+   tree's `root`, `walk` and `open` callbacks. It answers the open's
+   number, N, and the qid of each name it walked.
+4. The caller sends `getattr` on open N for the file's size, then
+   `read` records on N, up to four at a time, and at the end `close` of
+   N. Each record and each reply goes the same way. `read_file` returns
+   `{ok, Bin}`.
 
 ```mermaid
 sequenceDiagram
   participant C as caller (root's session)
-  participant G as data grant (storage domain)
-  participant T as storage tree
-  C->>G: walk NOFID to 1, notes.txt
-  C->>G: lopen 1, read only
-  G->>T: root, walk, open callbacks
-  T-->>G: node, node, handle
-  G-->>C: qids, then qid and iounit
-  C->>G: getattr 1, size
-  G-->>C: attributes
-  C->>G: read 1, offset 0
-  G-->>C: data
-  C->>G: clunk 1
-  G-->>C: ok
+  participant S as sender (root's session)
+  participant O as owner of the storage tree
+  participant T as tree callbacks
+  C->>S: open, grant 4, notes.txt, read
+  S->>O: the record, in an origin envelope
+  O->>T: root, walk, open
+  T-->>O: node, node, handle
+  O-->>C: open N and the qids
+  C->>O: getattr, open N
+  O-->>C: attributes
+  C->>O: read, open N, offset 0
+  O-->>C: data
+  C->>O: close, open N
+  O-->>C: ok
 ```
 
-*Figure 14.2. A 9P2000.L walk, open and read between domains. The
-client sends the walk and the open together, without waiting for
-either reply; the grant's checks run before any callback of the tree.*
+*Figure 14.2. A file open and read between domains. The owner's checks
+run before any callback of the tree. Every record after the first
+travels as the first does, through the sender, and each reply returns
+through the connection the owner sent it on.*
 
-A **qid** in the replies is the server's identity for a file, and an
-**iounit** is the most bytes one read or write may carry. A longer
-read is several requests, and a client sends together those that lie
-below the file's size, four at a time, so a megabyte takes five round
-trips rather than sixteen; a file of size 0, as a stream is, is read one request at a
-time. A listing is read a unit of 64 KiB at a time, each page as full as
-the count and the grant's page of 149 entries allow, so what a grant holds of
-an answer stays within one request's frame, until an empty page ends it;
-2,048 eight-byte names take fifteen round trips ([design-files.md](../design-files.md#open-files-and-offsets)).
-A client keys a file by the server's domain, the grant's **tree** and the qid's
-path. A tree is the numbering the server draws qid paths from, not
-the place a grant starts: the `data`, `packages` and `home` grants of
-the storage domain all lie in its one volume and name one tree, so
-root's `/data/root/notes` and its home's `/root/notes` are one file to
-every client, and two programs that map it shared through the two paths
-share one copy. Sending the
-walk and the open together saves a round trip across the wall, and
-walking from the grant's root rather than from a fid that an `attach`
-made spares the server an `attach` and a `clunk` on every open.
-If the walk fails, fid 1 was never made, so the `lopen` fails too,
-with `ebadf`, and changes nothing. No other fid can be numbered 1 by
-then: inside the machine a fid is a 64-bit number from one counter
-of the domain's runtime, which refuses rather than wrap, so a domain
-never draws a number twice, and a request sent behind a failed one
-can never land on a fid that some other request made. Every step
-above is built but the walk from `NOFID` and the 64-bit fid, which
-are designed: the built client sends an `attach` for a fid on the
-root first and clunks that fid with the open, and its counter keeps
-the low 32 bits.
+A **qid** in the replies is the server's identity for a file: a type, a
+version and a path. One `read`, `write` or `readdir` record moves at
+most 64 KiB. A longer read is several records, and a client sends
+together those that lie below the file's size, four at a time. A file
+of size 0, as a stream is, is read one record at a time. A listing is
+read a page at a time from an open of the directory until an empty page
+ends it. A client keys a file by the server's domain, the grant's
+**tree** and the qid's path. A tree is the numbering the server draws
+qid paths from, not the place a grant starts: in the design the `data`,
+`packages` and `home` grants of the storage domain all lie in its one
+volume and name one tree, so root's `/data/root/notes` and its home's
+`/root/notes` are one file to every client, and two programs that map
+it shared through the two paths share one copy.
 
-### 14.2.3 The file grant: one client, one tree, one process
+A record walks from the grant's root, so no client sends an `attach`,
+and an operation on a path makes no open to clunk afterwards. If the
+walk of the `open` fails, no open exists: the reply is the error and
+nothing was made. A client of another domain names an open by the
+number its owner gave in that domain's rows, so a number learned by
+another domain, or one that has ended, reaches no row and answers
+`ebadf`.
 
-A file grant, defined in
-[chapter 11](11-security.md#1171-a-namespace-of-grants), is the
-process at a file server that serves one client domain on one tree,
-with a root and rights fixed when it was made. Chapter 11 lists its
-four checks: who asks, form, root and rights. Two more duties belong
-to the file system itself.
+### 14.2.3 The owner: grants, opens and records as rows
 
-The first is fids. Every fid has an **owner**, a process of the client
-domain named by the request that made it. The grant monitors each
-owner ([chapter 3](03-erlang.md#333-monitors)) and, when one ends,
-clunks every fid it still owns. Erlang delivers signals between two
-processes in order, so the `DOWN` arrives after every request the
-owner sent. A process that crashes with files open leaves nothing
-behind, and no client keeps a record of fids to clean up
-([design-files.md, Fid owners](../design-files.md#fid-owners)).
+Each tree has one **owner**, a process that serves every client domain
+of the tree, with the decisions in a pure core, `erx_fs_owner`, that
+returns the effects to perform
+([design-file-requests.md, Trees](../design-file-requests.md#trees)). Its
+state is three tables beside the tree, rows and no processes:
 
-The second is not being a `gen_server`. Whoever holds a grant's pid,
-a process of another domain included, can send it any term. A
-`gen_server` acts on OTP's system messages, so a client could suspend
-it or replace its state with `sys:replace_state/2`. The grant is a
-plain process with one receive. Everything except its monitors'
-`DOWN`s and its keepers' answers goes through the funnel's grammar
-for the protocol and is refused if malformed.
+* **grants.** A grant is a row with a number the owner draws from the
+  runtime's one counter and never reuses, the client domain, the node
+  the grant is rooted at, and its rights, `ro`, `rw` or `rx`. A
+  grant holds at most 4,096 opens; past that an `open` answers `emfile`.
+* **opens.** For each client domain, the opens its records made, by the
+  number the owner gave: the grant they went through, their node, and
+  the handle the tree answered.
+* **records.** For each client domain, the records held from their
+  arrival until the connection has taken the reply, by their pool entry.
+
+A record from another domain goes through that domain's one sender,
+`erx_file_sender`, a permanent child of `kernel_sup` whose end ends the
+runtime. The sender keeps two pools of `file_records` (16) entries for
+each domain it sends to, **work entries** and **wait entries**, and
+tags each record with one. The record arrives as
+`{erx_origin, D, {erx_file, From, Record}}`. `D`, set by the receiving
+runtime, is the only domain whose grants and opens the record can name,
+so a grant number of another domain answers `eacces` and an open
+number `ebadf`. A record from the owner's own domain is sent bare,
+tagged with a reference, and takes no admission row
+([design-file-requests.md, Crossings](../design-file-requests.md#crossings),
+[Admission](../design-file-requests.md#admission)).
+
+The owner checks each record, in this order, before any callback:
+
+1. the grammar, which refuses a malformed record and a bad name with
+   `einval`;
+2. the pool entry the record arrived on;
+3. the grant or open among the sending domain's rows;
+4. the rights: a record that `erx_file_grammar:writes/1` marks as
+   changing something, on a grant that is not `rw`, answers `erofs`.
+   The marks come from the `changes` lines of `abi/protocols/file.txt`.
+
+Only then does the record run, and every reply is held to its record's
+shapes by `erx_file_grammar:decode_reply/2`, so a callback's malformed
+answer reaches the client as `eio`.
+
+An open ends exactly once: by its `close`, by a `remove` through it, by
+the end of its grant, by the end of its opener, or by the end of its
+domain. For the owner's own domain the owner monitors the process that
+made the open; for another domain the sender closes the opens of a
+caller that has ended. An ending open waits for the keepers of records
+held on it, which answer them (`eintr` if nothing had begun), and only
+then is its handle clunked.
+
+Replies go out with `[nosuspend, notify]`, and a row stays until the
+connection takes its reply, so a domain that stops reading holds only
+its own rows. Whoever holds the owner's pid, a process of another
+domain included, can send it any term, so it is a plain `proc_lib`
+process and not a `gen_server`, which would act on OTP's system
+messages.
 
 ### 14.2.4 Serving: the `erx_fs` behaviour
 
 What does it take to write a file server? A callback module of the
-`erx_fs` behaviour. The behaviour owns the protocol, the fids, the
-locks and every check; the module answers questions about its tree
+`erx_fs` behaviour. The behaviour owns the records, the rows, the locks
+and every check; the module answers questions about its tree
 ([design-files.md, Serving: the `erx_fs` behaviour](../design-files.md#serving-the-erx_fs-behaviour)).
 The core of the interface:
 
@@ -407,53 +464,55 @@ The core of the interface:
 %% A tree that writes adds write/4, make/4, setattr/3, unlink/4, rename/5 ...
 ```
 
-Notice two things. The callbacks never see a fid, a client or a
-right: by the time `walk` runs, the grant has already checked all
+Notice two things. The callbacks never see a grant number, a client or
+a right: by the time `walk` runs, the owner has already checked all
 three. And `write` and its kin are optional: a module that leaves them
-out is read-only by construction, since the grant refuses every
-writing operation before it would need them. The refusal list is
-generated from the protocol's operation table in
-`abi/protocols/9p.txt`, each operation marked as reading or writing
-([chapter 7](07-one-source.md)).
+out is read-only by construction, since the owner refuses every
+writing record before it would need them. The refusal list is
+generated from the `changes` lines of `abi/protocols/file.txt`, each
+record marked as reading or changing ([chapter 7](07-one-source.md)).
 
-Each grant runs callbacks one at a time, in arrival order; a tree
-that several grants share keeps its requests atomic itself, as `/tmp`
-does (section 14.4). Besides `/tmp` and `/proc`, the storage domain's
-F2FS server, the device service's `/dev` and the display's window
-trees are `erx_fs` modules
+The owner runs callbacks one at a time, in arrival order, for every
+grant of its tree, so a tree needs no lock of its own against its
+clients. Besides `/tmp` and `/proc`, the storage domain's F2FS server,
+the device service's `/dev` and the display's window trees are
+`erx_fs` modules
 ([chapter 16](16-storage.md#163-data-in-the-storage-domain),
 [chapter 22](22-display.md#2211-a-windows-directory)).
 
 ### 14.2.5 Stream files and keepers
 
-A read of `/dev/kbd` waits for a key that may never come. If the grant
-waited in its callback, the program's other requests on that grant,
-its writes, its clunks, even the flush that would cancel the read,
-would queue behind it.
+A read of `/dev/kbd` waits for a key that may never come. If the owner
+waited in its callback, every other record of the tree, its writes, its
+closes, even the `cancel` that would end the read, would queue behind
+it.
 
 So no callback waits for an event. A read or write that must wait
-answers `{wait, Keeper, Request}`, naming the request's **keeper**: a
+answers `{wait, Keeper, Request}`, naming the record's **keeper**: a
 process of the tree that owns the event, such as the window's keyboard
-queue. The grant monitors the keeper, hands it the request and goes on
-with its client's next frame. When the key arrives, the keeper answers
-the request once, straight to the client's alias. A flush or a clunk
-reaches the keeper through the grant, so it cannot be lost between
-them. A file whose reads wait like this is a **stream file**. Stream
-files and keepers are built; the window's `kbd` and `mouse` reads
-have keepers, tested on the host.
+queue. The owner monitors the keeper, hands it the request and goes on
+with its next record. It hands the request over only if the record came
+on a wait entry of the sender's pools, or from its own domain; a record
+that came on a work entry answers `held`, and the sender sends it again
+on a wait entry, so blocked reads of one domain can never take the
+entries its other records need
+([design-file-requests.md, Waiting](../design-file-requests.md#waiting)).
+When the key arrives, the keeper answers the request once. A `cancel`
+record, or the close of the open the record is held on, reaches the
+keeper through the owner, so neither can be lost between them. A file
+whose reads wait like this is a **stream file**. The window's `kbd` and
+`mouse` reads have keepers, tested on the host.
 
 A drive's volume and raw processes keep a medium's reads and writes
-the same way, so a slow disk delays only the requests on it. What they
+the same way, so a slow disk delays only the records on it. What they
 wait for is their own work on the medium, every step of which has a
 deadline, not an event, so their trees answer `{work, Keeper,
-Request}`: the same keeper and the same flush and clunk, but a request
-from another domain is admitted as a stored file's read is, in one
-round trip ([design-file-requests.md, Admission](../design-file-requests.md#admission)).
-That answer is designed, not built.
+Request}`: the same keeper and the same cancel and close, but the
+record stays on the entry it came on.
 
-The alternative, a helper process per waiting read that a flush
-kills, loses input: the
-helper cannot say whether it took the bytes before it died.
+The alternative, a helper process per waiting read that a `cancel`
+kills, loses input: the helper cannot say whether it took the bytes
+before it died.
 
 ### 14.2.6 Clients
 
@@ -461,30 +520,29 @@ Erlang code reaches files through `prim_file`, ERTS's file layer, as
 it does on any host. `prim_file` resolves the path with `erx_path`. A
 local provider, the release slice or an EROFS image, answers in the
 calling process. A grant goes through `erx_file_remote`, which sends
-the requests and turns the server's error atoms into the answers
+the records and turns the owner's error atoms into the answers
 `prim_file` gives on a UNIX host, so `file:read_file/1` behaves the
 same whatever server holds the file
 ([design-files.md, Erlang clients](../design-files.md#erlang-clients-prim_file-and-erx_file_remote)).
-In the design an operation on a path, a `stat` or a `rename` or an
-`unlink`, is one request that names its file by names from the grant's
-root, and the grant makes no fid for it
-([design-files.md, Operands by names](../design-files.md#operands-by-names)).
+A record to an owner of the caller's own domain goes to the owner bare;
+a record to another domain's owner goes through the sender.
 
-A native program has no grant and speaks no 9P. It sends its `open`,
-`read` and `write` to its handler, and the handler runs the same
+A native program has no grant and sends no record itself. It sends its
+`open`, `read` and `write` to its handler, and the handler runs the same
 resolver over the program's table
 ([chapter 13](13-native-programs.md#1322-the-handler)). The bytes of
 a read or a write move through the program's **data area**, memory the
 session made and mapped into the program, rather than in messages on
 the channel. What such a request costs is in
 [design-file-requests.md](../design-file-requests.md), with the
-design that replaces this path: every file request is one fixed
-record, a program's is sent by one kernel call to a file core in its
-session, and that core answers it for the trees it holds or hands it
-to the tree's one owner, an Erlang process whose grants and opens are
-rows of its own state, with no process and no exchange between. The resolver of this chapter is one
-C function in that design, which Erlang calls too, with the Erlang
-module as its test oracle.
+design that replaces this path: a program's request is one record, sent
+by one kernel call through a file gate to a file core in its session,
+which answers it for the trees it holds or hands it to the tree's
+owner, and records between domains travel core to core over record
+lanes. That core, the gate and the lanes are designed, not built
+([design-file-requests.md, The ladder](../design-file-requests.md#the-ladder)).
+The resolver of this chapter is one C function in that design, which
+Erlang calls too, with the Erlang module as its test oracle.
 
 ## 14.3 Narrowing for a program, and shared mappings
 
@@ -505,9 +563,10 @@ visible, read-only. The handler records one entry, on the session's
 open `/data/projects/a.c`; `/data/notes.txt` answers `ENOENT`, and a
 write anywhere answers `EROFS`. Narrowing is built.
 
-The table is a value, not a fid: each request walks from the grant's
-root, in a process the handler starts for it that owns the fids it walks,
-so nothing needs cleaning up when the program ends.
+The table is a value, not a handle: each request names its file by names
+from the grant's root, and an open it makes belongs to the handler's
+domain, so nothing needs cleaning up when the program ends but the
+opens that the end of its opener closes.
 The program cannot be a confused deputy ([chapter 2](02-microkernels.md#234-the-confused-deputy)), because it holds
 no grant to confuse: every request goes through a handler that acts
 only on the program's own table
@@ -586,18 +645,18 @@ grant at `/tmp`, and
 `prim_file` reaches it through `erx_file_remote`, as it reaches the
 storage domain.
 
-The grant owns the tree. The tree is one Erlang value held by `/tmp`'s
-one grant, the domain's own, as an **own tree**: every callback the
-grant makes is one step of a pure function, `erx_ramfs_core:step/4`,
-on that value, in the grant's own process. Nothing else reads or
+The owner holds the tree. The tree is one Erlang value kept by `/tmp`'s
+owner, the domain's own, as an **own tree**: every callback the
+owner makes is one step of a pure function, `erx_ramfs_core:step/4`,
+on that value, in the owner's own process. Nothing else reads or
 writes the tree, so each request is atomic against every other without
-a lock, a request costs one message to the grant and its reply, and
+a lock, a request costs one message to the owner and its reply, and
 the step function can be tested and fuzzed on its own.
 
 Three choices, after FreeBSD's tmpfs, shape the tree.
 
-* **A walked fid keeps its node.** A node lives while a name names it,
-  an open holds it or a grant's fid names it. A `stat` that races a
+* **An open keeps its node.** A node lives while a name names it or an
+  open holds it, an open with no access included. A `stat` that races a
   rename over its name finds the old file or the new one, never
   `ENOENT`.
 * **Data is pages, and holes are free.** A file's bytes are 4 KiB
@@ -612,13 +671,13 @@ Three choices, after FreeBSD's tmpfs, shape the tree.
   so a legal request is meant to meet the cap, not the bound; that
   the factor is enough near the cap is measured, not proven.
 
-Take `echo hello > /tmp/hi` from root's shell. The client sends
-`lcreate` of `hi`, then `write`, then `clunk` to the domain's own
-`/tmp` grant. The grant checks each and calls `make`, `write` and
-`clunk` on `erx_ramfs`, each one step of the tree it holds. The step
-for `write` checks the cap and puts one chunk in the new node's map.
-Nothing leaves the domain, yet every request passes the same protocol
-and grant that serve other domains.
+Take `echo hello > /tmp/hi` from root's shell. The client sends an
+`open` of `hi` that creates it, then `write`, then `close` to the
+domain's own `/tmp` owner, bare, with no sender. The owner checks each
+and calls `make`, `write` and `clunk` on `erx_ramfs`, each one step of
+the tree it holds. The step for `write` checks the cap and puts one
+chunk in the new node's map. Nothing leaves the domain, yet every
+record passes the same checks that serve other domains.
 
 The shape pays for its simplicity in time: every request is messages
 between Erlang processes, and by the measurements
@@ -722,7 +781,7 @@ The tree is flat
 two fields, name, tab, escaped value, so one parser reads both. A
 write to `ctl` is one command line of at most 4,096 bytes, handed to
 the process the app named. The write succeeds if the app answers `ok`
-and fails with the app's errno otherwise. A 9P write carries no text
+and fails with the app's errno otherwise. A `write` record's reply carries no text
 back, so a refusal's reason goes to the app's log
 ([design-app-trees.md, Commanding: `ctl`](../design-app-trees.md#commanding-ctl)).
 
@@ -793,7 +852,7 @@ expect, or a clear refusal
 **`/proc`.** A UNIX user expects to read live process state with
 `cat` and `grep`, and gets it, with domains, CPUs and the clock
 besides. What it does not do is accept writes. `erx_procfs` has no write
-callback, so its grants refuse every writing operation before the tree
+callback, so its owner refuses every writing record before the tree
 sees it, and no file of `/proc` is a way to change a process. Debugging and
 tracing are separate tools with their own authority
 ([chapter 21](21-live-machine.md#213-tracing)).
@@ -826,32 +885,35 @@ files are designed to follow (section 14.3.1).
 
 What does the user see when a part dies?
 
-* **A file server's domain ends.** Its grants end, and every open
+* **A file server's domain ends.** Its owners and their grants end, and every open
   descriptor on them answers `eio`. A facet's entry finds the new grant
   at the next `open` once the server restarts; an entry mounted by pid
   becomes `ended` until it is unmounted.
-* **A client process ends with files open.** The grant's monitor on
-  each fid's owner fires, after every request the process sent, and the
-  grant clunks its fids. A removed file it held open is freed.
-* **A client domain ends.** Its grants drain: they take no more frames,
-  clunk every fid and end.
-* **`/tmp`'s grant or its lock table crashes.** They are linked under a
-  one-for-all supervisor that restarts them, at most once in five
-  seconds. `/tmp`
+* **A client process ends with files open.** For the owner's own
+  domain the owner's monitor on the process that made each open fires,
+  after every record the process sent, and the owner closes its opens;
+  for another domain the sender closes them. A removed file it held
+  open is freed.
+* **A client domain ends.** The owner learns it from its watch of the
+  connection, and every grant and open of that domain ends.
+* **`/tmp`'s owner crashes.** Its supervisor restarts it, at most once
+  in five seconds. `/tmp`
   comes back empty and is mounted again, files open before answer
   `eio`, and a crash report goes to the log.
 * **`erx_ns`'s process crashes.** The table lives in the persistent
   term, not in the process. A restarted process reads it and monitors
   its grants again.
-* **A request is malformed.** The grant refuses it before any
+* **A request is malformed.** The owner refuses it before any
   callback runs. `/tmp`'s step function answers every request the
   callbacks can build, with an error where it refuses, so nothing a
   client sends crashes the tree.
 
 A domain that floods a server fills its own lane and waits in its own
 runtime ([chapter 10](10-domains.md#1024-when-a-lane-is-full)). A
-tree grant carries no count of its own: the tree's owner bounds each
-client by its `file_records` and the client's own reservations
+tree grant carries no count of its own: a domain holds at most
+`file_records`, 16, records at a time on each of its two pools at the
+tree's owner, within the client's own reservations, and a domain that
+stops reading its replies holds only its own rows there
 ([design-file-requests.md, Admission](../design-file-requests.md#admission),
 [design-grants.md, Limits](../design-grants.md#limits)).
 
@@ -867,17 +929,21 @@ system beside exports and facets, which every service would have to
 check; a namespace built from grants needs no check beyond the
 funnel's.
 
-**A file protocol of erXos's own.** It could add what 9P2000.L lacks:
-a server making a narrowed grant for each program, a terminal saying
-when it is ready to read, and a shared mapping registered with the
-file's server. Each addition would need its own grammar, its own
-client in every tool and a translation wherever the host link and the
-network speak 9P2000.L. Everything it would buy has a home already:
-the handler narrows by walking, a terminal belongs to the program
-protocol, and a mapping is of a sealed object the session fills.
+**9P2000.L inside the machine.** One protocol would then serve the
+machine and the host link alike. But a protocol whose handles cost a
+walk and a clunk around every path call, whose owners cost a monitor
+between domains for each process that holds a fid, and whose terms
+need a grammar checked on both sides, charges every file call for what
+only an outside client needs. The machine's own protocol is the file
+record of section 14.2, declared once in `abi/protocols/file.txt`,
+with 9P2000.L at the bridge and its codec alone, where a host's fids
+become opens with no access
+([design-file-requests.md, Alternatives considered](../design-file-requests.md#alternatives-considered)).
+The record also holds what 9P2000.L lacks: a path operation that names
+its file by names, and a rights check generated from one table.
 
 **A program that speaks the protocol itself.** Each program would hold
-grant pids and send frames. A program would then be a domain, with a
+grant numbers and send records. A program would then be a domain, with a
 lane to every server, and could be a confused deputy. Its handler is
 cheaper and confines it.
 
@@ -888,17 +954,19 @@ not work. Handing the text back to the client settles both.
 ## Summary
 
 Each domain's namespace is its own. An entry that leaves the domain
-holds a file grant's pid or a facet's name, so a path reaches only
+holds a file grant's owner and number or a facet's name, so a path reaches only
 servers the domain was given, and
 mounting or binding never adds authority. One pure resolver,
 `erx_path`, gives every path one meaning on the client's side;
-servers see only plain names and never follow links. Every file server
-speaks 9P2000.L, carried as checked Erlang terms inside the machine and
-as bytes at its edges. A server is an `erx_fs` callback module; its
-grants check client, grammar, root and rights before any callback, tie
-each fid to an owner process, and hand waiting reads to keepers. A
+servers see only plain names and never follow links. Every file request
+is one declared record, checked by a generated grammar inside the
+machine, and 9P2000.L is spoken only as bytes at its edges. A server is
+an `erx_fs` callback module run by the tree's one owner, whose grants,
+opens and records are rows of its state; the owner checks grammar, pool
+entry, grant and rights before any callback, ends each open exactly
+once, and hands waiting reads to keepers. A
 native program reaches files only through its handler, over a table
-narrowed from its starter's. `/tmp`'s tree is one process and one pure
+narrowed from its starter's. `/tmp`'s tree is one owner and one pure
 step function. `/proc` shows what the
 system observes, read-only, and an app's own words and commands belong
 in its tree at `/svc/NAME`, which is designed. Familiar names stay
@@ -906,8 +974,10 @@ only where they behave as a UNIX user expects, or refuse with a clear error.
 
 ## Where to read next
 
-* [design-files.md](../design-files.md): namespaces, the protocol's
-  every operation and bound, the resolver, narrowing, the `erx_fs`
+* [design-file-requests.md](../design-file-requests.md): the file
+  record, the owner and its rows, the sender, admission, waiting and
+  the bridge, with the measurements that shaped them.
+* [design-files.md](../design-files.md): namespaces, the resolver, narrowing, the `erx_fs`
   behaviour and shared mappings, with their invariants and tests.
 * [design-tmp.md](../design-tmp.md): the RAM file system's data model,
   its step function and its verification.

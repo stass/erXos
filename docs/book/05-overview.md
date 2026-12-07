@@ -790,7 +790,8 @@ measurement that justifies it
 **Formats are erXos's own.** The boot image, the kernel interface, the
 host link protocol and the inspector's schema are defined by erXos.
 Where a standard fits, erXos implements it: files travel in 9P2000.L,
-Plan 9's file protocol. A component erXos uses, Fiasco included, sits
+Plan 9's file protocol, at the machine's edges, and in the machine as
+one declared record. A component erXos uses, Fiasco included, sits
 behind one of these interfaces and never shows its own data model
 above it ([design.md, Formats](../design.md#formats)).
 
