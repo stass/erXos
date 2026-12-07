@@ -80,7 +80,11 @@ Effects, in order:
 %% each with the domain of its owner.
 -record(caller, {records = 0 :: non_neg_integer(),
                  opens = #{} :: #{{pid(), non_neg_integer()} => domain()}}).
--record(core, {size :: pos_integer(),
+%% fresh: the peer of a domain with nothing in flight or queued, its pools
+%% all free, built once: a domain's peer is forgotten each time it falls
+%% idle, so one caller's records one at a time would otherwise rebuild it
+%% for each.
+-record(core, {fresh :: #peer{},
                peers = #{} :: #{domain() => #peer{}},
                callers = #{} :: #{pid() => #caller{}},
                %% Each owner with entries in flight: its domain and how many.
@@ -98,7 +102,8 @@ Effects, in order:
 -doc "A sender with no records, whose pools have `Size` entries each.".
 -spec new(pos_integer()) -> core().
 new(Size) ->
-    #core{size = Size}.
+    Pool = #pool{free = lists:seq(0, Size - 1)},
+    #core{fresh = #peer{work = Pool, wait = Pool}}.
 
 -doc """
 Record, a record of erx_file_grammar's table whose tag the core sets, from
@@ -419,10 +424,10 @@ owner_down(Owner, #core{owners = Owners} = Core) ->
 
 %%% State
 
-peer(Domain, #core{peers = Peers, size = Size}) ->
+peer(Domain, #core{peers = Peers, fresh = Fresh}) ->
     case Peers of
         #{Domain := Peer} -> Peer;
-        #{} -> #peer{work = #pool{free = lists:seq(0, Size - 1)}, wait = #pool{free = lists:seq(0, Size - 1)}}
+        #{} -> Fresh
     end.
 
 put_peer(Domain, Peer, #core{peers = Peers} = Core) ->
