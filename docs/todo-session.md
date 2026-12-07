@@ -504,6 +504,20 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Planned features
 
+* [Medium] login, remote logins ([design-login.md](design-login.md#who-comes-in-remotely)): not built.
+  The login facet has `root_line` and no `admits`; no manifest declares a `remote` principal or template; the
+  manifest check refuses nothing for the system principal at a front end, and the published medium's build checks
+  no `login` row. `open_login` in `root_line`'s place, `admits` with its check before every credential, the
+  `remote` principal and template in the board manifests, and the two manifest rules are package 6 of the login
+  design's build order; which of them 0.2's published images take is that design's open decision 6. The
+  medium's login keys become `remote`'s with SSH's stage 2, and the documents that still call them root's follow
+  in the same change: [design-ssh.md](design-ssh.md#roots-login-keys-on-the-medium) (the section's title, H8 and
+  its tests), [design-storage.md](design-storage.md), [design-startup.md](design-startup.md),
+  [design-platforms.md](design-platforms.md), [design-fiasco.md](design-fiasco.md),
+  [design-drives.md](design-drives.md), [design-app-model.md](design-app-model.md) (AM5 and decisions 14, 15
+  and 20, which reserve a wall for root's SSH login), the guide's `security-limits.md`, and the book's chapters
+  16 and 20.
+
 * [Low] native programs' listings (`erx_file_description`, [design-programs.md](design-programs.md),
   "Listing a directory"): an entry's `d_ino` is the `st_ino` a `stat` gives, and that is 0 for a name
   of the empty root that is no mount point, for a mount point whose grant has ended and for one whose

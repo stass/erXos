@@ -399,7 +399,7 @@ call that needs one fails with `no_facet` before it reaches anything.
 A front end reaches a session the same way: the session's **line**, to
 the web domain, the SSH domain or `bleuart`, is a facet the
 session mints for that domain when the system domain names it at a
-login, a host opening or `bleuart`'s `root_line`, lasts no longer
+login, a host opening or `bleuart`'s `open_login`, lasts no longer
 than the login grant or host opening that asked for it, and is the one
 name
 of the session the front end holds but those its replies hand out
@@ -513,8 +513,8 @@ from a name the client supplied
 ## 11.7 File grants: authority over files
 
 In erXos a path is only a way to find a grant, and the grant, not the
-file's owner and mode bits, decides what a domain may do with the
-file.
+file's owner, decides what a domain may do with the file. The file's
+mode is a catch that every holder meets alike, not an authority.
 
 ### 11.7.1 A namespace of grants
 
@@ -550,6 +550,21 @@ both, and a bug that lets an attacker write a file does not let them
 run it. A session runs a program from a file only through an `rx`
 entry, and a namespace refuses an `rx` mount over any grant but an
 `rx` one with `eacces`.
+
+Beneath the grant the file's mode still counts. Every tree enforces the
+owner's read, write and execute bits for every holder alike: `chmod
+a-w` stops every holder writing the file, its writer's own shell
+included, until someone who may write the tree sets the bit again. The
+mode tells no holder from another, so it keeps nobody out of anyone's
+files; what does is holding no entry over them
+([design-authority-ux.md, A file's mode](../design-authority-ux.md#a-files-mode)).
+The errors are FreeBSD's for the mount options an entry's rights
+mirror: `EROFS` through an entry without `write`, as through a
+read-only mount, and `EACCES` through one without `exec`, as through a
+`noexec` one. Capsicum's `ENOTCAPABLE` answers only the rights no mount
+option names, a `socket` without `net` and a start without the right to
+start commands
+([design-authority-ux.md, Refusals](../design-authority-ux.md#refusals)).
 
 ### 11.7.2 Narrowing for a program
 
@@ -734,7 +749,12 @@ are to log in through is built with its one development operation,
 `root_line`, which `bleuart`'s row on the Raspberry Pi 4's
 development manifest holds; its credential operations are declared
 once the vault's checker
-exists. The vault derives for every name alike, under limits of 5
+exists. In the design a remote login comes in as a principal of its
+own, `remote`, which holds no authority over the machine: `bleuart`
+logs its clients in as `remote` through `open_login`, in `root_line`'s
+place, and no image erXos publishes lets `root` in over SSH, the web or
+the radio
+([design-login.md, Who comes in remotely](../design-login.md#who-comes-in-remotely)). The vault derives for every name alike, under limits of 5
 failures per terminal, and at the console's UART and host link 5 per
 name, each less than a minute after the last, and one network
 derivation at a time. No network failure counts against a name, so no

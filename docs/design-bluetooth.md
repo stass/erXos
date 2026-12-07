@@ -46,9 +46,9 @@ Decisions every reader needs:
   declarations, descriptors, subscriptions, MTU and long values. The
   app's handler process answers writes, sets the values reads return,
   and sends notifications and indications, through the `ble` facet.
-* **A phone gets root's shell over Nordic's UART service.** On a
+* **A phone gets a shell of `remote` over Nordic's UART service.** On a
   development build, `bleuart`, an app shaped as `ntpd` is, masters a
-  tty of root's session for the client of Nordic's UART service, as an
+  tty of a session of `remote` for the client of Nordic's UART service, as an
   SSH channel masters one: any client in range gets the command shell,
   with no login and no pairing, and never the console's menu or the
   system shell. `service bleuart enable|disable|start|stop` turns it on
@@ -2344,7 +2344,7 @@ and the rules below follow from that:
 * **No other grantee** holds it: not the system domain (B8), not
   root's session template, the console's, even when the system
   principal has a `start` row and a `domains` quota of 1, since a radio
-  peer reaches root's line only through `bleuart`'s login
+  peer reaches a shell only through `bleuart`'s login
   ([The console](#the-console)), and not any other session template,
   every session of which would hold the same services and contend for
   their handlers.
@@ -2890,10 +2890,12 @@ without saying so: a gap is a `serial_lost` or the stream's end.
 
 ### The console
 
-**`bleuart` gives a phone root's shell.** A BLE client that connects to
-the machine and opens Nordic's UART service gets a tty of root's session
-with the command shell on it, as an SSH client's channel gets one: rc's
-prompt, root's files and commands, and `Ctrl-C` and job control through
+**`bleuart` gives a phone a shell of `remote`.** A BLE client that
+connects to the machine and opens Nordic's UART service gets a tty of a
+session of `remote`, the principal of remote work
+([design-login.md](design-login.md#who-comes-in-remotely)), with the
+command shell on it, as an SSH client's channel gets one: rc's prompt,
+`remote`'s files and commands, and `Ctrl-C` and job control through
 the tty's line discipline. It never gets the console's `Ctrl-G` menu,
 and never the system shell. There is no login, no pairing and no bond.
 The service is `nus` as declared above, with `open` accesses, so every
@@ -2909,13 +2911,10 @@ a session template, its facet rows and a `start` row
 another session, through which an SSH connection's channels master
 ttys ([design-ssh.md](design-ssh.md#sessions-ttys-and-shells),
 [design-system.md](design-system.md#a-sessions-lines)). What `bleuart`
-lacks is the login that hands an SSH connection its line. It takes
-instead the session the console logs `root` in to at boot in a
-development build ([design-live.md](design-live.md#the-console)), whose
-line the host link's `web` facet already hands the web domain with no
-login (`erx_hostlink_web:root_line/2`,
-`erlang/apps/erx_uart/src/erx_hostlink_web.erl`), through the one
-operation of its login grant, `root_line`
+lacks is a credential. It logs in without one through the one
+operation of its login grant, `open_login`, which starts a session of
+the one principal its row admits, `remote`, and answers that session's
+line, in a development build only
 ([design-login.md](design-login.md#operations)):
 
 ```text
@@ -2923,7 +2922,7 @@ operation of its login grant, `root_line`
                                                         |  tty_line: open_tty, then
                                                         |  the tty's messages
                                                         v
-                              root's session, the console's: a tty, its line discipline, rc
+                              remote's session, bleuart's login's: a tty, its line discipline, rc
 ```
 
 * **The app.** The Raspberry Pi 4's development manifest declares it as
@@ -2948,7 +2947,8 @@ operation of its login grant, `root_line`
     service @service.login
     line tty_line
     logins 1
-    operations root_line
+    admits remote
+    operations open_login
   start bleuart
     enable YES
     published_enable NO
@@ -2961,21 +2961,21 @@ operation of its login grant, `root_line`
   intensity ([design-apps.md](design-apps.md#keeping-a-session)). The
   session holds no device, no file grant and no line of its own.
 * **The line.** At its first client's connection `erx_bleuart` calls
-  `root_line()` on its login grant, which answers `{ok, Line}`, the
-  `tty_line` of the console's root session minted for `bleuart`'s
-  domain, or `{error, unavailable}` while the console has no such
-  session. It keeps the line for its life. The line ends with the
-  console's session or with the login facet, and its end ends
-  `erx_bleuart`, so the next session asks for the line of whatever
-  session the console holds then. An `unavailable` leaves no row in the
-  login service, so the process asks again at the next connection; the
-  client it was asked for is sent, once it subscribes to `tx` and so can
-  hear it, the one line `bleuart: root's session is not running` and
-  nothing else.
+  `open_login()` on its login grant, which starts a session of `remote`
+  ending with `erx_bleuart` and answers `{ok, Line}`, that session's
+  `tty_line` minted for `bleuart`'s domain, or `{error, unavailable}`
+  when the start or the mint is refused. It keeps the line for its
+  life, so every connection while it lives gets a tty of the one
+  session. The line ends with that session or with the login facet,
+  and its end ends `erx_bleuart`, whose restart logs in afresh. An
+  `unavailable` leaves no row in the login service, so the process asks
+  again at the next connection; the client it was asked for is sent,
+  once it subscribes to `tx` and so can hear it, the one line
+  `bleuart: no session` and nothing else.
 * **A tty for each connection.** At each `connected`, `erx_bleuart`
   starts the connection's master, `erx_bleuart_channel`, linked, and
   calls `open_tty(Master, shell, <<>>, 0, 0)` through the line: a tty of
-  root's session, 24 rows of 80 columns, with `abi/terminal.txt`'s
+  the `remote` session, 24 rows of 80 columns, with `abi/terminal.txt`'s
   default `TERM` and the command shell on it
   ([design-ssh.md](design-ssh.md#sessions-ttys-and-shells)). A tty's
   messages do not name the tty, so each tty has a master process of its
@@ -3029,12 +3029,12 @@ operation of its login grant, `root_line`
   row raises the limit gives each connected client a tty of its own, as
   SSH gives each channel one, within `tty_line_max_channels`.
 
-**Radio bytes reach root's session as terminal input, never a
+**Radio bytes reach the `remote` session as terminal input, never a
 system-domain parser.** The Bluetooth domain parses the radio and hands
-`bleuart` each write's bytes; `bleuart` passes them to the tty in root's
-session's domain, where the tty's line discipline and the shell read
+`bleuart` each write's bytes; `bleuart` passes them to the tty in the
+`remote` session's domain, where the tty's line discipline and the shell read
 them, as they read an SSH client's keys. The system domain mints the
-line at `root_line` and never carries or parses a byte of the stream
+line at `open_login` and never carries or parses a byte of the stream
 (B8); it holds no `ble` grant, which `ble_grant` refuses. What a program
 writes reaches the phone unchanged, as it reaches the UART (V1 of
 [design-live.md](design-live.md#invariants)): `bleuart` escapes and
@@ -3068,9 +3068,13 @@ set `bleuart_enable` in `/etc/start.conf`, which the next boot applies
   administrator at the board's console turns it on with `service
   bleuart enable` and `service bleuart start`.
 * **A release build offers none**: the manifest check refuses a `login`
-  row listing `root_line` in a release manifest, so no release image can
-  hand anyone the console's root session, whatever its other rows say,
-  and erXos's release manifests carry no `bleuart` rows.
+  row listing `open_login` in a release manifest, so no release image
+  logs anyone in without a credential, whatever its other rows say, and
+  erXos's release manifests carry no `bleuart` rows.
+* **No image lets `root` in over it** where erXos publishes the image:
+  the build of a published medium refuses a `login` row that admits the
+  system principal
+  ([design-login.md](design-login.md#who-comes-in-remotely)).
 
 **Failure.** A crash of `erx_bleuart` hangs its ttys up and ends the
 session, which its row starts again. `erx_bleuart` starts
@@ -3079,8 +3083,8 @@ other: a restart of the Bluetooth domain, its registry's end included,
 ends the facet, so the handler stops ([The client](#the-client)), and
 `erx_bleuart` with it, which hangs every tty up, and the session's
 restart attaches through the facet the new incarnation mints; no shell
-outlives its client's link. The end of the console's root session ends
-the line and so `erx_bleuart`. A boot whose read of `/etc/start.conf`
+outlives its client's link. The end of the `remote` session ends the
+line and so `erx_bleuart`. A boot whose read of `/etc/start.conf`
 fails starts each row at its published default, so `bleuart` does not
 start
 ([design-apps.md](design-apps.md#the-start-table), "A read that cannot
@@ -3089,10 +3093,13 @@ read the file").
 **Security: a development-build limitation, published with the
 development images.** On a development build with `bleuart` on, anyone
 within radio range who connects to the machine's UART service gets a
-root shell in the console's root session, without a passphrase, a
-pairing or any other proof, and can do whatever that session can: read
-and write root's files, run and stop root's programs, start sessions of
-its own through them. The link is not encrypted, so anyone in range can
+shell in a session of `remote`, without a passphrase, a pairing or any
+other proof, and can do whatever that session can: read and write
+`remote`'s files, run and stop its programs, use the network, and,
+where the board gives `remote` `start`, start, stop and install apps,
+which reaches every service the board offers apps
+([design-login.md](design-login.md#who-comes-in-remotely), "What
+`start` reaches"). It reaches nothing of root's session. The link is not encrypted, so anyone in range can
 also read what the client types and what the shell writes. A client can
 hold the machine's one connection, so that no other phone gets the
 shell until it leaves. The system shell stays out of reach: a tty of the
@@ -3113,9 +3120,9 @@ ships it off, and a release build has none.
 | the link's queue (host) | `erx_bt_link_core` holding `bt_write_queue` write commands for a handler ends the link at the next and the registry sends `disconnected` | the command discarded and the link kept |
 | advertising (host) | after `nus`'s attach the registry has sent one `advertising_changed` and `advertised/0` answers `nus`; after its handler's end it answers no service; a service that does not say `advertise` changes neither; `erx_bt_hci_core`, in its exhaustive exploration, writes LE Set Advertising Data with `{advertising_data, D}`'s bytes at its next free command slot while advertising, and two inputs before the slot frees write only the later; a controller process started after `nus`'s attach writes data with `nus` before it enables advertising | the registry's state changed at attach only, which keeps the UUID after the handler's end; the controller's ask at its start dropped (the restarted controller advertises without `nus`) |
 | advertising under a paused controller (host), the registry with a controller process the test suspends with `sys:suspend/1` | a handler calls `advertise` 1,000 times with distinct octets and each call answers `ok`; the suspended process's mailbox then holds exactly one `advertising_changed`; after `sys:resume/1` the next LE Set Advertising Data the core writes carries the last octets, and a further `advertise` sends one more message | the registry sending at every change (the mailbox holds 1,000 messages); the mark cleared when the message is sent rather than at the controller's ask (the mailbox holds 1,000); the state sent in the message rather than fetched (the data written after the resume are the first octets) |
-| `root_line` (host) | the login service answers the console's root session's `tty_line` minted for the grantee with the login facet as opening; with no console session it answers `unavailable` and keeps no row, so a second call is answered | the caller named as the opening, so the line outlives the grant |
-| manifest (host) | the Raspberry Pi 4's development manifest packs; a `login` row listing `root_line` in a release manifest is refused; a `ble` grant to a template with no `start` row, or whose principal's `domains` quota is not 1, is refused; `nus` named by `bleuart` and by the `apps` row's `gatt` is refused | the release rule removed |
-| Bumble (QEMU) | a cell whose manifest runs `bleuart` in the echo's place, since both handle `nus`: a Bumble central's scan shows the UART service; it connects with no pairing, subscribes to `tx`, reads the `% ` prompt, writes `echo hello` and a CR and reads `hello`; `Ctrl-C` interrupts a `top` on the terminal, which nothing else ends; it disconnects; it reconnects and gets a new prompt, and `ps` there lists no more shells than before, so the one it had is gone from root's session; after `service bleuart stop` a scan shows no UART service and after `service bleuart start` it shows it again | the disconnect ignored, so the master lives on with its tty and the old shell is still in root's session (leaving out only the `tty_hangup` proves nothing: the master's end hangs its tty up) |
+| `open_login` (host) | the login service starts a session of `remote` and answers its `tty_line` minted for the grantee with the login facet as opening; with the start refused it answers `unavailable` and keeps no row, so a second call is answered | the caller named as the opening, so the line outlives the grant |
+| manifest (host) | the Raspberry Pi 4's development manifest packs; a `login` row listing `open_login` in a release manifest is refused, and a published medium whose `bleuart` row admits `root` is refused; a `ble` grant to a template with no `start` row, or whose principal's `domains` quota is not 1, is refused; `nus` named by `bleuart` and by the `apps` row's `gatt` is refused | the release rule removed |
+| Bumble (QEMU) | a cell whose manifest runs `bleuart` in the echo's place, since both handle `nus`: a Bumble central's scan shows the UART service; it connects with no pairing, subscribes to `tx`, reads the `% ` prompt, writes `echo hello` and a CR and reads `hello`; `Ctrl-C` interrupts a `top` on the terminal, which nothing else ends; it disconnects; it reconnects and gets a new prompt, and `ps` there lists no more shells than before, so the one it had is gone from the session; after `service bleuart stop` a scan shows no UART service and after `service bleuart start` it shows it again | the disconnect ignored, so the master lives on with its tty and the old shell is still in the session (leaving out only the `tty_hangup` proves nothing: the master's end hangs its tty up) |
 
 The Raspberry Pi 4's checklist repeats the Bumble case with a phone's
 terminal app on the development card, and checks on the published card
@@ -3974,7 +3981,7 @@ a radio peer can do:
 
 | Adversary | Can | Cannot |
 | --- | --- | --- |
-| A radio peer, anyone in range | send any packet the controller forwards; connect while a slot is free and so hold it; read and write `open` characteristics; pair during a `nodisplay` window and so reach `encrypted` characteristics; on a development build with `bleuart` on, use a root shell of the console's root session ([The console](#the-console)) | reach an `encrypted` characteristic without a bond made in a window, or an `authenticated` one without the passkey the window showed; make the system domain parse a radio byte, since no `ble` grant names it and what a client types on `bleuart` reaches root's session's tty, not the system domain; make the Bluetooth domain hold more than its bounds; replace a bond |
+| A radio peer, anyone in range | send any packet the controller forwards; connect while a slot is free and so hold it; read and write `open` characteristics; pair during a `nodisplay` window and so reach `encrypted` characteristics; on a development build with `bleuart` on, use a shell of a `remote` session ([The console](#the-console)) | reach an `encrypted` characteristic without a bond made in a window, or an `authenticated` one without the passkey the window showed; make the system domain parse a radio byte, since no `ble` grant names it and what a client types on `bleuart` reaches root's session's tty, not the system domain; make the Bluetooth domain hold more than its bounds; replace a bond |
 | An app holding a `ble` grant | attach to, set, notify and indicate the services its grant names, and answer the writes handed to it; keep its facet's requests in flight up to the row's `in_flight`; hear the bond id of every bonded link its services reach, and so recognize a bonded phone at each connection and across apps that compare ids; broadcast in the clear the octets its declared payload reserves; with the central role, scan for, connect to and use every device in range that advertises a service its grant uses, within its row's `links` | handle, set or notify a service its grant does not name, which its facet refuses before the registry sees it, an installed app's grant naming only the services admission gave it and no other app; take a service another app or a configured domain holds by installing a package that declares it, which admission refuses; set, notify or receive a phone's bytes on a service once its handler has ended, or leave values or buffered bytes for the service's next owner, since a service's state is its handler's; answer a write handed to another process; reach a link, the store or the controller except through the registry; learn a phone's address, or name a bond no link encrypted with that bond's key showed it; open a pairing window, see a passkey or forget a bond; put octets into the advertising under another service's UUID or company, or past the room its own declaration reserves; connect to a device that does not advertise a service its grant uses, or operate on a connection another process owns |
 | A holder of the control tree, `rw`: an administrator's session, or the app a device's maker gave it | open pairing windows of either mode and so admit a phone to every service at that level; see each passkey and each bond's identity address; forget any bond or all | pair outside a window or faster than the pairing wait, which outlives its windows; replace a bond; read a key; with an `ro` grant, do more than read `bonds` |
 | The controller, its closed firmware | everything a radio peer can; read every LTK erXos gives it; forge what a bonded peer could send | reach anything erXos does not send it: it sees the line, not the machine |
@@ -4335,7 +4342,7 @@ and stops in the reverse order, the controller process first.
 | a configuration write on a bonded link | Unlikely Error (`0x0E`) | the store is `unknown` or its `put` was not `ok` |
 | a configuration write on a link that holds a key | Insufficient Encryption (`0x0F`) | the link is not yet encrypted |
 | a write command past `bt_write_queue` | the link's end, counted | the handler has not answered the commands before it ([What a radio peer can make the domain spend](#what-a-radio-peer-can-make-the-domain-spend)) |
-| `root_line` on `bleuart`'s login grant | `{error, unavailable}`; `bleuart` sends the client one line and opens no tty | the console holds no root session, or the mint failed ([design-login.md](design-login.md#operations)) |
+| `open_login` on `bleuart`'s login grant | `{error, unavailable}`; `bleuart` sends the client one line and opens no tty | the session's start or the line's mint was refused ([design-login.md](design-login.md#operations)) |
 | a message of `bleuart`'s tty that fails `erx_tty_master`'s check | the tty is hung up and its shell ends | the tty's messages of [design-live.md](design-live.md#the-tty) |
 | `service bleuart start` and the other commands | the start table's errnos ([design-apps.md](design-apps.md#how-a-command-is-judged)); `NAME does not exist in the system manifest` where the manifest has no `bleuart` row, as in every release manifest | |
 
@@ -4598,7 +4605,7 @@ an app, so the Mac's steps work on the UART service, and a step reports
 unknown when `blew` times out or cannot use Bluetooth. The list:
 the machine appears in the phone's scanner with its name; nRF-style GATT
 browsers show the declared table; a terminal app for Nordic's UART
-service gets root's shell through `bleuart` ([The console](#the-console),
+service gets a shell of `remote` through `bleuart` ([The console](#the-console),
 [Decisions](#decisions), 7); on the pairing card, the test image that
 serves `bondcheck` ([On QEMU against Bumble](#on-qemu-against-bumble),
 "The bond check"), the Bumble peer on
@@ -4865,10 +4872,12 @@ list ([todo-performance.md](todo-performance.md)):
    `hcsecd` keeps its link keys in `/var/db/hcsecd.keys` (`hcsecd.h:39`),
    which a copied medium yields whole.
 2. **Decided: release builds offer no Bluetooth console.** `bleuart`
-   gives anyone in radio range a root shell, with no login, which only a
+   gives anyone in radio range a shell, with no login, which only a
    development build's bench allows. The manifest check refuses a
-   `login` row listing `root_line` in a release manifest, so no release
-   image can hand anyone the console's root session, and a tty of a
+   `login` row listing `open_login` in a release manifest, so no release
+   image logs anyone in without a credential; the build of a published
+   medium refuses a row that admits `root`, so the shell is `remote`'s
+   on every image erXos publishes; and a tty of a
    session line runs only the command shell in any build, so it never
    carries the system shell ([The console](#the-console)).
 3. **Decided: fresh passkeys, shown through a management channel the
@@ -4957,15 +4966,15 @@ list ([todo-performance.md](todo-performance.md)):
 
 8. **Decided: the Bluetooth console is an app, `bleuart`, shaped as
    `ntpd` is, whose session holds a `ble` grant naming `nus` and a
-   `login` grant whose one operation is `root_line`, and masters ttys of
-   the console's root session through `tty_line`.** Each part is one the
-   system has: the start table turns it on and off with `service`, the
-   `ble` facet carries the client's bytes, and a session line gives it
-   root's ttys as it gives an SSH connection's channels theirs. The
+   `login` grant whose one operation is `open_login`, and masters ttys
+   of the session that login starts through `tty_line`.** Each part is
+   one the system has: the start table turns it on and off with
+   `service`, the `ble` facet carries the client's bytes, and a session
+   line gives it ttys as it gives an SSH connection's channels theirs. The
    other places weighed:
    * **The system domain** is excluded by B8: it would hold a `ble`
      grant and take a phone's bytes from the radio stack's facet.
-   * **The Bluetooth domain** would put root's shell in the domain every
+   * **The Bluetooth domain** would put a shell in the domain every
      radio peer reaches through its parsers, and give the radio stack a
      grant beyond its radio, which this section's rule for that domain
      refuses.
@@ -4990,8 +4999,8 @@ list ([todo-performance.md](todo-performance.md)):
    bonds or the other services. The cost is one session's runtime and a
    lane hop for each write and each notification, which at a typing
    person's rate is not measurable against the link's own interval. How
-   the login grant hands over the line, `root_line`, is
-   [design-login.md](design-login.md#risks-and-open-decisions)'s open
+   the login grant hands over the line, `open_login`, is
+   [design-login.md](design-login.md#risks-and-open-decisions)'s
    decision 5.
 9. **Decided: only Erlang code uses Bluetooth.** The interface is the
    declarations, the `ble` facet with its Erlang client, the control

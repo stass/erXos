@@ -787,8 +787,8 @@ every installed app present, is the packaging design's
     ([design-drives.md](design-drives.md#manifest-rows)), and a line
     joins its holder and the session it is minted from
     ([A session's lines](#a-sessions-lines)): a `login` row's holder and
-    the console's root session for `root_line`, and the `web` service's
-    server and that session for `web_line`. A facet the system domain
+    the sessions its logins start, and the `web` service's
+    server and the console's root session for `web_line`. A facet the system domain
     serves or holds travels on a system connection and joins no pair. A
     template's sessions are counted as its fullest one. Each limits
     record's `connections`, for every domain and template that takes

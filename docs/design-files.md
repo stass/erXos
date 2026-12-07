@@ -325,9 +325,11 @@ of each slot's system partition
                    provider := provider(),
                    root := [name()],       % for a bind: where in the provider
                                            % or grant the entry starts; else []
-                   rights := rights()}.    % the grant enforces them for the
+                   rights := rights(),     % the grant enforces them for the
                                            % domain, the handler for each
                                            % program
+                   mounted => true}.       % made by the shell's mount
+                                           % command: a label no check reads
 
 -type provider() :: release                % the domain's release slice,
                                            % read-only
@@ -381,7 +383,12 @@ the same type, its entries on the providers of its starter's, so a
 program's sub-space holds no namespace at all. The resolver reads only an
 entry's `point` and `root`, and whether the resolution marked it as an
 entry on a facet of a `links none` interface, under which it follows no
-link; the rest is its callers'. The table is a
+link; the rest is its callers'. A resolution that places an entry on
+a facet's grant keeps the facet's name on it, as `facet`, so `mount`
+and `ns` name the tree by its facet; `mounted` is set only through the
+option list of `erx_ns:mount/3` and `bind/3`, by the shell's `mount`
+command, and is kept out of every table a handler narrows for a program
+([design-authority-ux.md](design-authority-ux.md#one-table)). The table is a
 term read in place from the persistent term by every resolution, so a
 domain's file state costs one copy of it, a few KiB for a typical domain
 and bounded by the limits above, and nothing on any server until it
@@ -2126,12 +2133,14 @@ layout (`sbin/mount/mount.c`, `prmount`, FreeBSD 15.1):
 
 ```
 release on / (release, local, read-only)
-<5.120.0>:/data on /data (f2fs)
+data:/ on /data (f2fs)
 ```
 
-The source is `release` or `erofs` for a local provider, the server's
-pid and the grant's tree, `PID:/TREE`, as NFS writes
-`host:/export`, or `ended`; a bind's root follows as a path. The type is
+The source is `release` or `erofs` for a local provider; for a grant,
+the facet's name and its root, `NAME:/TREE`, as NFS writes
+`host:/export`, where the grant is a facet's, and otherwise the
+server's pid and the grant's tree, `PID:/TREE`; or `ended:NAME` for an
+entry on a facet the registry no longer holds; a bind's root follows as a path. The type is
 FreeBSD's `f_fstypename`: a local provider's own, and a grant's from its
 server's statfs at the entry's root (`erx_file_remote:statfs/2`), whose
 `type` is the number the server chose, a member of the `p9_magic` enum of

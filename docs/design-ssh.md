@@ -1,6 +1,6 @@
 # SSH
 
-A person on another machine runs `ssh root@erxos` and gets a shell in a
+A person on another machine runs `ssh remote@erxos` and gets a shell in a
 session of their principal, holding exactly that session's grants, as a
 login at the console gives. OTP's `ssh` daemon serves the protocol in a
 configured domain of its own, the **SSH domain**, which parses what the
@@ -210,7 +210,10 @@ the system domain beyond what a line already is:
 The consequences that would otherwise be special cases fall out:
 `PermitRootLogin no` holds for the system shell by construction, since
 only the console grants the system-shell facet, at a secure line, and an
-SSH connection is never one; a connection's end is a hangup, which ends
+SSH connection is never one; it holds for root's whole session on every
+published image and release, since the SSH domain's `login` row admits
+only the principals it names and no such image's row names the system
+principal ([design-login.md](design-login.md#who-comes-in-remotely)); a connection's end is a hangup, which ends
 its shells and its session; and a session started over SSH is
 inspected, limited and ended as every session is.
 
@@ -561,9 +564,13 @@ anyone who writes the data partition, or anything running in the
 session, add a login. `~/.ssh/known_hosts` and `~/.ssh/config` stay
 ordinary files of the principal, used by clients as on FreeBSD.
 
-**Before the vault** (stages 1 to 3, development builds only), `root`
-is the one principal that logs in, and its login keys are the keys of
-the medium's `authorized_keys` and nothing else. As on Raspberry Pi OS,
+**Before the vault** (stages 1 to 3, development builds only), one
+principal logs in, and its login keys are the keys of the medium's
+`authorized_keys` and nothing else: from stage 2 that principal is
+`remote`, the one erXos's manifests admit at the SSH domain, since no
+published image admits `root` at a front end
+([design-login.md](design-login.md#who-comes-in-remotely)); stage 1's
+daemon, which runs in root's session, logs `root` in with them. As on Raspberry Pi OS,
 whoever prepares the medium writes `authorized_keys` into the root
 directory of the medium's record partition, the FAT volume that holds
 the boot-selection record, before the first boot. The storage domain
@@ -602,11 +609,11 @@ any `ssh` to a UNIX host: a session with a pseudo-terminal is a tty, and a
 program's output to a tty is its own. Text attributed to the guest, such
 as log records and names, keeps going through each sink's escaping
 function, and development builds run trusted code only. The facet
-admits root's keys from the medium for `root` alone. It issues
+admits the medium's keys for `remote` alone. It issues
 cookies, derives each login's session identifier and checks the
 signature with the system domain's Ed25519 verifier as at stage 4, so a
-compromised SSH domain starts root's session only while a client holding
-one of root's keys connects to it. It compares no host key until the
+compromised SSH domain starts a `remote` session only while a client
+holding one of the medium's keys connects to it. It compares no host key until the
 vault holds it: before then the SSH domain holds the key's file, so the
 comparison would add nothing against a compromised SSH domain. That gap
 and the host key's file are a development-build residual recorded in
@@ -725,12 +732,14 @@ not read`, each a refusal the pure functions below decide, and
 ends without a result.
 No byte of the file is shown, so nothing a user wrote reaches a sink.
 When it decides the result, once per incarnation and after the findings,
-the storage domain logs `root: N SSH login keys from the medium`, or
-`root has no SSH login key` when the file is empty or refused. A
+the storage domain logs `remote: N SSH login keys from the medium`, or
+`remote has no SSH login key` when the file is empty or refused. A
 missing, empty or wholly refused file is a boot with no SSH login, since
 no passphrase exists before the vault; the console login is unaffected.
 
-**Who publishes it.** The tree is `login_keys`, of one file, `root`, a
+**Who publishes it.** The tree is `login_keys`, of one file named for
+the principal whose keys the medium carries, `remote` (`root` for stage
+1's import), a
 files service named in `abi/manifest.txt` by `login_keys_service`, as
 `packages` is by `packages_service`. The manifest check makes its
 publisher the reader by the rule it already applies to `system`: a manifest with a `record_volume`
@@ -780,15 +789,16 @@ to skip. Stage 1's import, on a refusal, writes nothing and logs the
 reason.
 
 The lookup is the principal service's ([design-login.md](design-login.md#operations)).
-It reads at each lookup and keeps nothing between lookups: for `root`, the system
-principal, it reads the tree's `root` through the system domain's
+It reads at each lookup and keeps nothing between lookups: for
+`remote`, it reads the tree's `remote` through the system domain's
 `login_keys` grant, in a worker of its own (linked to the process and
 monitored, with a deadline of 30 s, its exit reason the answer), so a
 slow read delays only its own login. It answers `{match, Principal}`
-for a key among root's blobs, `no_match` for one that is not and for
-any other name, with nothing read, and `unavailable` when the read
-fails (`eio`, no grant, or `eagain` past the deadline), when `medium_keys/1`
-refuses the file, or when no system principal is found; `eagain` it
+for a key among `remote`'s blobs, `no_match` for one that is not and
+for any other name, `root` included, with nothing read, and
+`unavailable` when the read fails (`eio`, no grant, or `eagain` past the
+deadline), when `medium_keys/1` refuses the file, or when no `remote`
+principal is found; `eagain` it
 waits out within that deadline ([When it is there](#roots-login-keys-on-the-medium)).
 
 **When it is there.** The reader takes as long as the medium does, and
@@ -1300,8 +1310,10 @@ identifier.
    facet with its cookies, derived session identifiers and its own
    signature check, the `ssh_state` service, `erx_tty_line`
    with its ttys and jobs, the channel and algorithm policies and the
-   limits, in development builds with `root` and its keys from the
-   medium ([Root's login keys on the medium](#roots-login-keys-on-the-medium)).
+   limits, in development builds with `remote` and its keys from the
+   medium ([Root's login keys on the medium](#roots-login-keys-on-the-medium)),
+   and no root login over SSH on a published image
+   ([design-login.md](design-login.md#who-comes-in-remotely)).
    It replaces stage 1's daemon, in the login design's package 5
    ([design-login.md](design-login.md#build-order)): `erx_ssh_dev` with
    its own check of keys, the copy in root's home and its import, root's

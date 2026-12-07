@@ -340,9 +340,13 @@ right that does not hold.
   session or with the command line that started the program. Another
   domain's grants are not `ns`'s: they are files under `/proc`, for
   whoever may inspect that domain.
-* A refusal is designed to tell its kind by its error: a missing name,
-  a holding that does not allow the use, the file's own mode, or a
-  volume nobody can write. When a command started with `within` fails
+* A refusal is designed to answer FreeBSD's error for its cause: a
+  missing name is "No such file or directory"; a write through an entry
+  without write is "Read-only file system" and a start through one
+  without exec "Permission denied", as through FreeBSD's read-only and
+  `noexec` mounts; a file's own mode is "Permission denied"; and a
+  missing right no mount names, the network or starting programs, is
+  Capsicum's "Capabilities insufficient". When a command started with `within` fails
   after something it was not handed refused it, the shell adds one line
   that points the person at `ns`; the command itself sees only its
   error.

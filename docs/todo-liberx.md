@@ -342,11 +342,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 * [Low] liberx program layer, path calls (`prim_file:erx_call_at/3`): a path that ends in the empty root of the
   program's namespace answers `access`, `chmod` and `truncate` (and `stat`) with `EIO`, where FreeBSD answers
   0, `EROFS` and `EISDIR` for its root; the info and set operations have no answer for the top of the namespace.
-* [Medium] design, the owner's read and write bits: design-app-model.md ("The execute bit") says they are
-  recorded and shown and gate nothing, while design-tmp.md ("Permissions") and the trees
-  (`erx_fs:open_permitted/3`, `search_permitted/1`) check them, and a program's `access` answers as the trees
-  do; [design-authority-ux.md](design-authority-ux.md#open-decisions)'s first open decision settles which of
-  the two documents is corrected.
 * [Low] liberx program layer, `liberx/program/fd.c`: `fsync`, `ftruncate` and `fchmod` of the null
   device, and `ftruncate` and `fchmod` of a mem range, answer `ENOSYS` as calls not offered; what FreeBSD
   answers for each (devfs's and the mem device's `VOP_FSYNC`, `VOP_SETATTR` and `fo_truncate`) is

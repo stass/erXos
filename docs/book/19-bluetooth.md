@@ -20,7 +20,7 @@
 > read of the serial service's write-only characteristic refused; an echo
 > through an app and pairing have not run on the board. Built: `bleuart`, root's shell over the serial
 > service, a row of the start table, tested on QEMU `virt` against a Bumble central and run from a Mac
-> and from a Bumble peer on a dongle on the Pi 4. Designed: an installed app's own `ble` grant, the rule that a service's
+> and from a Bumble peer on a dongle on the Pi 4. Designed: `bleuart`'s shell as a session of `remote`, an installed app's own `ble` grant, the rule that a service's
 > state belongs to its handler beyond its owner's check of sets and
 > notifications, and tests against a Bumble peer that pairs. Also designed and not built: the control tree's place at
 > `/svc/bluetooth` and the `btpair` command, without which no
@@ -211,29 +211,33 @@ flowchart LR
 chip. The system domain moves bytes and parses none; every byte from
 the chip is decoded in the Bluetooth domain, which holds no device.*
 
-A development machine also offers root's shell over the serial
-service. `bleuart`, an app with its own session, handles the serial
-service as a client of the `ble` facet and, for each phone that
-connects, masters a tty of the session the console logged `root` in
-to, as an SSH connection's channel masters a tty of its session
+A development machine also offers a shell over the serial service.
+`bleuart`, an app with its own session, handles the serial service as
+a client of the `ble` facet and, for each phone that connects, masters
+a tty of a session of `remote`, the principal remote logins come in as,
+as an SSH connection's channel masters a tty of its session
 ([design-bluetooth.md, The console](../design-bluetooth.md#the-console)).
-It gets that session's line from the login facet without a login, by
-an operation only a development manifest may grant. A phone's terminal
-app gets the command shell, and never the console's `Ctrl-G` menu or
-the system shell. Its bytes reach root's session as terminal input,
+It logs that session in through the login facet with no credential, by
+an operation only a development manifest may grant, and no image erXos
+publishes lets `root` in this way
+([design-login.md, Who comes in remotely](../design-login.md#who-comes-in-remotely)).
+A phone's terminal app gets the command shell, and never the console's
+`Ctrl-G` menu or the system shell. Its bytes reach that session as
+terminal input,
 through the tty's line discipline; the system domain only hands over
 the line and parses none of them. Input the radio stack drops ends the
 phone's link, and input `bleuart` itself has to drop hangs the shell up,
 so a partly lost command line never runs. One phone is
 connected at a time, since the Bluetooth domain's connection limit is
 one, and a disconnect hangs its tty up. There is no login and no
-pairing, so anyone in range gets a root shell, a limitation published
+pairing, so anyone in range gets that shell, a limitation published
 with the development images: `bleuart` is a service in the start
 table, on by default on a builder's own card and off on the published
 one, where `service bleuart enable` turns it on
 ([chapter 23](23-apps.md#2312-what-starts-without-a-person)), and a
-release manifest cannot grant its line. While it is off the machine
-does not advertise the serial service. `bleuart` is built.
+release manifest cannot grant its login. While it is off the machine
+does not advertise the serial service. `bleuart` is built, over a line
+of the console's root session; its login as `remote` is designed.
 
 The build makes a release of the stack, `erx_bt`, for a domain named
 `bt`. The Raspberry Pi 4's development manifest names that domain and

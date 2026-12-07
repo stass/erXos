@@ -808,12 +808,15 @@ as `termios` asks
 
 **`/etc/passwd`.** A program that calls `getpwuid` finds its own
 principal and `nobody`, user 65534, the owner a file shows when its
-server records none. What it must not promise is that modes guard
-files. `chmod` changes only the mode a server records, `chown` fails
-with `EPERM` unless it changes nothing, and grants alone decide what
-a program may reach. So `access` and `test -w` answer from the rights
-of the grant the path resolves through, and predict what `open` does
-([design-programs.md, The POSIX-lite personality](../design-programs.md#the-posix-lite-personality)).
+server records none. What it must not promise is that modes tell
+users apart. `chmod` changes the mode a server records, whose owner's
+triplet every tree enforces for every holder alike, as a catch on the
+file; `chown` fails with `EPERM` unless it changes nothing; and grants
+alone decide which files a program reaches at all. So `access` and
+`test -w` answer from the rights of the grant the path resolves
+through, met with the owner's triplet, and predict what `open` does
+([design-programs.md, The POSIX-lite personality](../design-programs.md#the-posix-lite-personality),
+[design-authority-ux.md, A file's mode](../design-authority-ux.md#a-files-mode)).
 The session's export serves these `/dev` and `/etc` files and is
 built; a program reaches its `/dev` files by path, and its `/etc`
 files are designed to follow (section 14.3.1).
@@ -855,7 +858,8 @@ Each of these lost, for a stated reason
 ([design-files.md, Alternatives considered](../design-files.md#alternatives-considered)).
 
 **One machine-wide tree with permission bits.** Owner and mode bits
-would decide. Authority would then live in a second
+would decide who reaches a file, with three triplets for three classes
+of user. Authority would then live in a second
 system beside exports and facets, which every service would have to
 check; a namespace built from grants needs no check beyond the
 funnel's.

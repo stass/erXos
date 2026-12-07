@@ -2,7 +2,10 @@
 
 Root administers an erXos machine from a shell at a console line: the
 UART, the host link's `console` line, and in a development build an SSH
-login of stage 1. This document says where that shell runs, what it
+login of stage 1. A remote login through a front end comes in as a
+principal of its own, `remote`, and never as `root` on an image erXos
+publishes ([design-login.md](design-login.md#who-comes-in-remotely)).
+This document says where that shell runs, what it
 holds, how stock OTP's calls into other domains (`erpc`, `rpc` and the
 `gen` calls run through them) work from it, what the console line shows
 from boot until root's session has it, and what the line offers when
@@ -421,6 +424,11 @@ From the development manifests' grants to `@session.system`:
 | `net` | the network stack | `ifconfig`, `ping`, `erx_ssh_dev` |
 | `display_root`, `media`, `media_raw`, `bluetooth_root`, `wifi_root` | the display, media, Bluetooth and WiFi services | their commands and apps |
 
+`remote`, the principal remote logins come in as, holds none of these
+but `start`, `inspect` of its own principal and `net`, beside its own
+home ([design-login.md](design-login.md#who-comes-in-remotely), which
+states what `start` reaches).
+
 The system domain keeps what only it holds: the system-shell facet and
 the system shell's records (V6), the driver-control facets
 `storage_ctl` and `network_ctl`, the `pcie` facet, its own `data` and
@@ -436,7 +444,8 @@ by `reboot`, which writes the `machine` tree.
 
 SSH's stage 1 needs no change: its daemon, its ttys and their shells run
 in root's session, so an SSH login of stage 1 gets the same `erpc` reach
-as the UART. Stage 2 gives each login a session domain of its principal
+as the UART. Stage 2 gives each login a session domain of its principal,
+`remote` and not `root` on an image erXos publishes
 ([design-ssh.md](design-ssh.md#sessions-ttys-and-shells)), whose reach
 follows from its own code facet by the same rule, with nothing added.
 

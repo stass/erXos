@@ -887,45 +887,36 @@ user with the numbers before M8 and M10 build on it.
 
 The design is [design-authority-ux.md](design-authority-ux.md); its work lands in this order.
 
-Each step is one change with its tests. Nothing here blocks release
-0.2, which ships SSH's stage 1 and `bleuart` over `root_line` as its
-scope states. Steps 2 to 4 change only commands of the shell, the
-image check's execute bit and one mark on a namespace entry; whether
-0.2 takes them is
-[open decision 3](design-authority-ux.md#open-decisions) of the design.
-The rest follows 0.2. A step that waits on an open decision says so.
-Who may log in remotely is a proposal of
-[design-login.md](design-login.md#proposal-who-comes-in-remotely) and
-no step here.
+Each step is one change with its tests. Steps 1 to 3 land in release
+0.2 (decision 11 of the design): they change only commands of the
+shell, the image check's execute bit and one mark on a namespace entry.
+The rest follows 0.2. Who may log in remotely is
+[design-login.md](design-login.md#who-comes-in-remotely)'s, built by
+that document's build order and not here.
 
-1. **The designs.** The rows of
-   [Sections of other designs that change](design-authority-ux.md#sections-of-other-designs-that-change)
-   that are not made with the design, each with the step below that
-   builds it, and those that wait on an open decision once it is taken,
-   with the book's chapters that describe them.
-2. **`id` and `whoami`**, from the session's start record, `id -g` as
+1. **`id` and `whoami`**, from the session's start record, `id -g` as
    `getgid` answers, with the catalog test.
-3. **The long listing.** The rights function, with `exec` needing the
-   owner's `r` and `x`; the image check reading the owner's `x`;
+2. **The long listing.** The rights function, with the owner's
+   triplet gating for every holder and `exec` needing the owner's `r`
+   and `x`; the image check reading the owner's `x`;
    `#file_info.access` through the entry, `ls -l`'s first field and its
    owner and group fields, AU1's property test on each kind of tree and
-   the listing's counting test. The file's read and write bits wait on
-   open decision 1.
-4. **`ns` of the caller's own session and programs.** The `mount` mark
+   the listing's counting test.
+3. **`ns` of the caller's own session and programs.** The `mount` mark
    on an entry, set by the `mount` command; the facet's name kept on a
    resolved entry; `ns` over the resolved tables and a program's open
    table; a facet's entry written by the facet's name, in `mount` too;
    AU3's test and the mark's.
-5. **Refusal causes.** The cause table in the ABI's source, generated
-   for C and Erlang; `ENOTCAPABLE` at the entry and in the handler;
-   musl's and rc's searches of the path; AU2's tests and the test of
-   links crossing entries. Waits on open decision 2.
-6. **The hint.** The refusal count in the file core's caller entry and
+4. **Rights beyond files.** `ENOTCAPABLE` from the handler for
+   `socket` without `net` and for a start without the right to start
+   commands; the test of each refusal's error (AU2) and the test of
+   links crossing entries.
+5. **The hint.** The refusal count in the file core's caller entry and
    the handler, carried in a program's end; the shell's hint line at a
    failed `within` job's end, and its test.
-7. **`within -w`**, with step 11 of the
+6. **`within -w`**, with step 11 of the
    [app model's order](#order-of-work-app-model).
-8. **The grants path.** `[domains, Id, grants]` in
+7. **The grants path.** `[domains, Id, grants]` in
    `abi/inspection.txt`, from the domain service's grant records, and
    the program record's namespace that
    [design-live.md](design-live.md#paths) names, with the scope test.
@@ -2022,7 +2013,9 @@ MSIs.
   [track B](#track-b-bluetooth)'s demo path, with `bleuart`, root's shell
   over its serial service, on the login facet's `root_line`; SSH's
   stage 1 ([design-ssh.md](design-ssh.md#stages)), `erx_ssh_dev` on
-  port 2222 in root's session; SFTP and `scp`
+  port 2222 in root's session; whether 0.2's published images let
+  `root` in by either route is open decision 6 of
+  [design-login.md](design-login.md#risks-and-open-decisions); SFTP and `scp`
   ([design-ssh.md](design-ssh.md#sftp)) follow 0.2; and M12's boards and storage,
   with erXos's F2FS, M13 in its 0.2 form, in littlefs's place on the
   boards' data and vault partitions, every grant of the data
@@ -2043,7 +2036,9 @@ MSIs.
   on the Pi 4's CYW43455 over the storage and network domains of the
   board, with the key holder's development form; and Doom, the
   `example` of [design.md](design.md#licenses-and-notices), in the
-  published images. Track A's
+  published images; and the first three steps of the
+  [order of work for authority at the shell](#order-of-work-authority-at-the-shell),
+  `id` and `whoami`, the long listing and `ns`. Track A's
   part 3, installing an app at run time, and these parts of Phase 1b
   (toybox's applets and evi of 1b-B, the desktop of 1b-F,
   1b-I's header in its part (e), and the Raspberry
@@ -3708,11 +3703,11 @@ reads the bond check's `bonded` value again without pairing.
   of stages 1 to 3
   ([design-bluetooth.md](design-bluetooth.md#on-qemu-against-bumble)).
   It needs the domains and facets of
-  [1b-A](#m5-a-wall-around-some-processes). `bleuart`, root's shell over
-  the serial service, follows as an app of the start table, on the
-  login facet's `root_line` and the session line `tty_line`
-  ([design-bluetooth.md](design-bluetooth.md#the-console),
-  [design-login.md](design-login.md#build-order), package 7).
+  [1b-A](#m5-a-wall-around-some-processes). `bleuart`, a shell of
+  `remote` over the serial service, follows as an app of the start
+  table, on the login facet's `open_login` and the session line
+  `tty_line` ([design-bluetooth.md](design-bluetooth.md#the-console),
+  [design-login.md](design-login.md#build-order), package 6).
 * **(c) Stage 4 on QEMU `virt`.** The Security Manager as responder,
   the pairing window with its pairing wait, reconnection with bonds and
   Service Changed, and the stage 4 peers, with the pairing path built

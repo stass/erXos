@@ -98,7 +98,7 @@ Read from the design documents and the shipped manifests.
 
 | Task | What it takes |
 | --- | --- |
-| Run a C program you built | A file copied onto the machine never runs: a path command needs an `rx` grant ([design-shell.md](design-shell.md#commands)), a home is `rw`, and invariant F6 of [design-files.md](design-files.md#invariants) has a test that a file a session wrote and then mounted `rx` still fails with `EACCES`. `chmod` changes a mode that gates nothing ([design-programs.md](design-programs.md#the-posix-lite-personality), "Users and files"). The ways in are the boot image's `/bin` or a package |
+| Run a C program you built | A file copied onto the machine never runs: a path command needs an `rx` grant ([design-shell.md](design-shell.md#commands)), a home is `rw`, and invariant F6 of [design-files.md](design-files.md#invariants) has a test that a file a session wrote and then mounted `rx` still fails with `EACCES`. `chmod +x` does not make it run ([design-programs.md](design-programs.md#the-posix-lite-personality), "Users and files"). The ways in are the boot image's `/bin` or a package |
 | Run an Erlang program | No `#!` line is interpreted ([design-shell.md](design-shell.md#commands)) and there is no file form of an Erlang program; code that persists goes into a package or an image |
 | Add a service to a board | `ntpd` is a principal, a session template with a hand-written ERTS argument line, two facet rows with five quantities each and a `start` row, nearly forty lines of `config/manifest/raspi4b-development.txt`, under a comment that reckons by hand what it adds to `root_memory`, `max_domains` and `max_connections` |
 | Give an app more | An app takes only what the `apps` row's `services` offer, so anything beyond is a new image |
@@ -250,7 +250,7 @@ manifest names them.
 | Invariant | Why it holds | What would break it | How it is checked |
 | --- | --- | --- | --- |
 | **AM1.** Configuration only narrows: an app's session holds a service only if the board offers it, the app asks for it and the machine's settings do not deny it | the app's **requested services** are one set, its declaration's `needs` and `ble` when it names `gatt`; the session's plan is that set intersected with the offer, less `deny`; the declaration's grammar names services and one amount of memory; a start row's settings name services only in `deny`; the session's own trees and its `code_objects` facet are not services, and no setting names them | a settings field that names a service to add; a plan that takes the union; a `deny` judged against `needs` alone, so `ble` cannot be denied; a declaration field that carries a parameter | the plan's property test over generated offers, needs, `gatt` and denials; seeded: a plan that ignores `deny`, a denial judged against `needs` alone, and a judgement that reads a `NAME_needs` line |
-| **AM2.** A program starts or maps a file as code only through an entry of its own table that allows execution, and only if the file's mode has an execute bit | an entry's rights never exceed its grant's, bit by bit, and a grant allows execution only where its manifest row is marked; the handler's image check reads the entry the path resolved through and the file's mode before a code object is made or found, for a spawn, an `exec` and a code `map` alike | a resolution that keeps the rights a mount asked; a code object handed over without the check; a cache hit that skips it | a file run from a home, from `/tmp` and from a `noexec` bind of a home; a file without an execute bit; seeded: a check that ignores the entry, one that ignores the mode, and a lowering that takes either side's bit |
+| **AM2.** A program starts or maps a file as code only through an entry of its own table that allows execution, and only if the file's mode has its owner's execute bit | an entry's rights never exceed its grant's, bit by bit, and a grant allows execution only where its manifest row is marked; the handler's image check reads the entry the path resolved through and the file's mode before a code object is made or found, for a spawn, an `exec` and a code `map` alike | a resolution that keeps the rights a mount asked; a code object handed over without the check; a cache hit that skips it | a file run from a home, from `/tmp` and from a `noexec` bind of a home; a file without an execute bit; seeded: a check that ignores the entry, one that ignores the mode, and a lowering that takes either side's bit |
 | **AM3.** A tree is writable and executable at once only where the manifest marks a user's home so, and never for an app | the manifest check admits `exec` on a row that is `ro`, or on the `home` row the build derives for a session template whose `home` field says `exec`; every row of the app template is derived, and of those only `packages` and `system`, both `ro`, are marked | a source row with `rw` and `exec`; an `exec` mark on the app template's `data` row | the manifest check's seeded rows; a QEMU test that a native app's program cannot start or map a file it wrote to `/data` |
 | **AM4.** No file of a data partition gives an app a service, a grant or a user beyond its sealed declaration and the board's offer, or, in a release build, adds a signer | the start table holds a row only for a manifest row or an admitted package (AP3 of [design-apps.md](design-apps.md#invariants)); settings have no adding field (AM1); a package's needs are sealed under a key the boot image trusts | a local line that adds a row; a signer read from the data partition in a release build | the merge's host test of unknown rows and fields; the signer tests of [design-packaging.md](design-packaging.md#invariants) |
 | **AM5.** The board's own domains keep their memory, and each reserved login its own, whatever runs for users | the root budget has two children that are walls: the system's, at the sum the build proves, and `users`, the remainder; at boot, before any app starts, each reserved login (each console line, and root's SSH login where the manifest reserves it) takes a wall from `users` that it holds for the boot, and its logins are carved inside it; every other session, app and command domain is carved from what remains of `users` | a slice carved from the root; a `users` budget that borrows; a console or SSH login carved from `users` directly | a QEMU test that fills `users` with apps, finds every configured domain's budget as the build planned it, and logs in at the console and as root over SSH; seeded: a carve from the root budget, a console login carved from `users`, and an SSH login carved from `users` |
@@ -329,10 +329,14 @@ execution beneath an entry that lacks it is refused with `eacces`.
 
 ### The execute bit
 
-A file runs only if its mode has an execute bit, any of the three,
-since grants and not owners decide access. `chmod +x` sets it and
-`chmod -x` clears it, through the `setattr` a server already takes; a
-server that records no mode reports no execute bit. `access` and
+A file runs only if its mode has the owner's execute bit, and the start
+then opens it for reading, which the owner's read bit allows. A mode is
+one triplet, the owner's, that every tree enforces for every holder
+alike, since grants and not owners decide who reaches a file
+([design-authority-ux.md](design-authority-ux.md#a-files-mode)), so
+the long listing's one triplet predicts a start. `chmod +x` sets the
+bit and `chmod -x` clears it, through the `setattr` a server already
+takes; a server that records no mode reports no execute bit. `access` and
 `faccessat` answer `X_OK` for a file from the entry and the mode
 together, so `test -x` predicts what a start does, and for a directory
 from any entry, as they do now: a directory is searched, not run, so
@@ -340,8 +344,13 @@ from any entry, as they do now: a directory is searched, not run, so
 ([design-programs.md](design-programs.md#the-posix-lite-personality),
 "Users and files").
 
-The read and write bits are recorded and shown and gate nothing: what
-a session reads and writes is what its grants reach
+The read and write bits gate as the execute bit does: every tree
+refuses an open for reading without the owner's `r` and for writing
+without its `w`, for every holder, with `EACCES`
+([design-tmp.md](design-tmp.md), "Permissions"). A mode is a catch on
+the file, not an authority: it tells no holder from another, and
+whoever holds a writable entry over the file may change it. What a
+session reads and writes at all is what its grants reach
 ([design-files.md](design-files.md#alternatives-considered), "One
 machine-wide tree with permission bits"). `chown` fails with `EPERM`
 unless it changes nothing, and no file is set-user-id, since a program
@@ -507,16 +516,22 @@ start frame that carries the bytes to a command domain.
 
 ### Narrowing
 
-`within PATH... -- COMMAND` starts the command holding only the named
-paths, read-only, and nothing else
-([design-shell.md](design-shell.md#starting-programs)). An entry it
-makes keeps the execute fact of the entry it narrows, and `-f` names a
-right beyond files:
+`within [-w PATH]... [PATH...] -- COMMAND` starts the command holding
+only the named paths and nothing else
+([design-shell.md](design-shell.md#starting-programs)): a path is
+handed read-only, and a path after `-w` for writing too, which the
+session must hold for writing or the start is refused before anything
+runs ([design-authority-ux.md](design-authority-ux.md#naming-is-granting)).
+When a narrowed job fails and a program of it was refused for want of
+a holding, the shell says so once and points to `ns`
+([design-authority-ux.md](design-authority-ux.md#the-hint)). An entry
+`within` makes keeps the execute fact of the entry it narrows, and
+`-f` names a right beyond files:
 
 | Right | What it allows |
 | --- | --- |
 | `inspect`, `signal` | as [design-programs.md](design-programs.md#facets) states |
-| `net` | creating a socket: the handler refuses `socket` with `EACCES` for a program without the right |
+| `net` | creating a socket: the handler refuses `socket` with `ENOTCAPABLE` for a program without the right |
 
 A program started without `within` holds its starter's network as it
 holds its starter's files; `within` hands over only what it names, so
@@ -729,7 +744,8 @@ facet ntpd_net
 
 So the board's own apps keep the exact grants their configuration
 needs, `clock.sample` alone, a network bounded to two sockets, a login
-grant of `root_line` alone on `tty_line` with one row, and the
+grant of `open_login` alone on `tty_line` with one row admitting
+`remote`, and the
 integrator writes them in the one form the integrator already writes
 for every domain.
 
@@ -1001,7 +1017,7 @@ file of the data partition widens (AM1, AM4).
 
 | What was tried | Answer |
 | --- | --- |
-| a file through a `noexec` entry, or without an execute bit | `EACCES`, the shell's `permission denied` |
+| a file through a `noexec` entry, or without its owner's execute or read bit | `EACCES`, the shell's `permission denied` |
 | a file that is neither an executable `erx_elf_plan` accepts nor a script | `ENOEXEC` |
 | a `#!` line with no interpreter name or past `interp_line_max`, a script past `script_max`, or an interpreter that is itself a script | `ENOEXEC` |
 | a `#!` interpreter name of `PATH_MAX` bytes or more | `ENAMETOOLONG` |
@@ -1010,7 +1026,7 @@ file of the data partition widens (AM1, AM4).
 | `open` of `/dev/fd/N` for a number that is not open, or of `/dev/fd` itself | `ENOENT` |
 | a script with an Erlang interpreter, or an Erlang command, started by a program of an app's session | `EAGAIN`: the app's principal holds one domain |
 | a mount asking for execution beneath an entry without it | `eacces`, before the table changes |
-| `socket` in a program narrowed without `-f net` | `EACCES`; a socket it already holds works on |
+| `socket` in a program narrowed without `-f net` | `ENOTCAPABLE`; a socket it already holds works on |
 | `within -m` on Fiasco | refused as unsupported |
 | `erx-app pack` of a script | refused by the packer, naming the file: an app is an executable or OTP applications |
 | a package whose needs pass the offer, or whose signer is not trusted | the copy's close fails with admission's or the file check's reason ([design-packaging.md](design-packaging.md#admission)) |
@@ -1191,12 +1207,12 @@ domain does not hold; a space never outlives its parent; only
 | **Three independent bits on every grant, enforced by servers** | A server cannot tell a read for code from another read, so `exec` enforced there would be a promise no server keeps. Two bits, with `exec` checked where code is made, is what the mechanism can honour |
 | **Every tree executable unless mounted `noexec`**, FreeBSD's default | Authority is an allow-list: a tree nobody marked would run files. Marking homes gives the same first experience and leaves `/tmp`, media and app data out |
 | **Interpreters that refuse files of a `noexec` tree**, so that `noexec` covers interpreted input | A rule every interpreter must remember, and the next one forgets; and it would still not cover a session's own code. `noexec` promises what the handler checks, and the ceiling covers the rest |
-| **Read and write mode bits that gate** | A second authority beside grants, checked by every server ([design-files.md](design-files.md#alternatives-considered)). The execute bit gates only what the handler already checks |
+| **Only the execute bit gates**, the read and write bits recorded and checked by no tree | `chmod a-w` would change nothing a person can see; every tree would drop a check it makes, and OTP's `file_SUITE` would differ where it expects a mode `0400` to refuse a write (`otp/lib/kernel/test/file_SUITE.erl:1818-1833`). Gating does not make a mode a second authority: it tells no holder from another ([design-authority-ux.md](design-authority-ux.md#a-files-mode)) |
 | **A service as a file on the machine**, naming a program, a user and services, as an rc.d script does | It is a record on the data partition that names a user and services: whoever rewrites the partition would start code with a person's rights and nobody present (AP3). The package costs one command on the host and brings its own user, its sealed needs and its integrity |
 | **Needs approved by the administrator at install**, in place of the board's offer | The approval would be a record where the storage domain can write it. The offer stays in the image; a development image offers everything safe |
 | **A local setting that adds a service** | The same record. `deny` and `memory` are the two settings that cannot add |
 | **Manifest rows for each of the board's apps** | A second way to be an app, with its own release script and argument line. An `app` row, the facet rows granted to it and a package give one |
-| **Defaults alone for the board's own apps** | `ntpd` needs `clock.sample` alone and a network bounded to two sockets, and `bleuart` a login grant of `root_line` alone on `tty_line` with one row, which the login holder table requires exactly. Facet rows granted to the package keep those choices in the form every facet row has, and no installed app can be such a grantee |
+| **Defaults alone for the board's own apps** | `ntpd` needs `clock.sample` alone and a network bounded to two sockets, and `bleuart` a login grant of `open_login` alone on `tty_line` with one row admitting `remote`, which the login holder table requires exactly. Facet rows granted to the package keep those choices in the form every facet row has, and no installed app can be such a grantee |
 | **Parameters in an app's declaration** | A rule for each parameter in admission and the mint, reachable by any signer. Installed apps take the `apps` row's defaults; the board's own apps take facet rows the integrator writes and the build checks |
 | **Counting each image package at its needs** | A package that storage withholds frees a place an installed app can take at the whole offer, so the count falls short (PK2). Every place at the whole offer has no such case |
 | **Reserving an image package's place by name**, so that its count at its needs holds when it is withheld | It keeps the saving but adds a reservation kept for a name whose header may never be read. The saving is in pixel areas only, and the whole offer is the existing count |
@@ -1258,12 +1274,15 @@ domain does not hold; a space never outlives its parent; only
     release's acceptance names the widening of trust it brings: the
     mark puts the storage domain in the trusted base for the code each
     person runs from a home.
-13. **Only the execute bit gates.** A `chmod` that clears a read or
-    write bit is recorded and gates nothing; `ls -l` shows the mode and
-    the guide says that grants decide. Such a `chmod` is not refused,
-    since `cp -p`, `tar` and `install -m 0444` set such modes as a
-    matter of course. A storage service may refuse a write to a file
-    without a write bit, as a server's own refusal.
+13. **The read, write and execute bits gate, as one triplet that every
+    tree enforces for every holder.** The owner's triplet decides, for
+    whoever reaches the file through an entry: `r` to read, `w` to
+    write, `x`, with `r` and an entry with `exec`, to start; `ls -l`
+    shows the caller's rights, the entry's met with that triplet
+    ([design-authority-ux.md](design-authority-ux.md#the-long-listing)).
+    A `chmod` of any bit is taken, since `cp -p`, `tar` and `install -m
+    0444` set such modes as a matter of course; the group's and the
+    others' bits are recorded and decide nothing.
 14. **Apps and logins share `users`**, with each reserved login's wall
     beside them; there is no separate pool for apps. A large app, or
     many, can keep a login over the web, another person's login, a

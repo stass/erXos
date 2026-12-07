@@ -13,12 +13,13 @@ what a login returns and when a login ends.
 What a front end does with its line is its own design: the SSH domain's
 channels open ttys ([design-ssh.md](design-ssh.md)), the web domain opens
 views ([design-web.md](design-web.md)). The Bluetooth console,
-`bleuart`, an app's session rather than a configured domain, logs no
-one in: in a development build it takes the line of the session the
-console logged `root` in to, through the grant's one operation that
-starts no session, `root_line`, and masters ttys of that session as an
-SSH channel does
-([design-bluetooth.md](design-bluetooth.md#the-console)).
+`bleuart`, an app's session rather than a configured domain, logs in
+the one principal its row admits, `remote`, with no credential, through
+the grant's one operation that checks none, `open_login`, in a
+development build only, and masters ttys of that session as an SSH
+channel does ([design-bluetooth.md](design-bluetooth.md#the-console)).
+Who may come in by which route is
+[Who comes in remotely](#who-comes-in-remotely).
 Login at a display, with its prompt, lock and overlay, is
 [design-display.md](design-display.md#risks-and-decisions)'s decision
 14; a display login that needs a facet takes this one
@@ -99,6 +100,7 @@ the principal service directly ([design-live.md](design-live.md#the-console)).
 | **L6.** What a front end can make the system domain keep or do is bounded and declared | the system domain, whose fault resets the machine |
 | **L7.** No login reaches the system shell | the system shell opens only at a line the manifest marks secure ([design.md](design.md#decisions)) |
 | **L8.** No secret a front end hands the system domain reaches another domain, a report or a dump | every front end's users; a passphrase or a key exchange's input in an exit reason would reach another front end, and in the log every reader of it |
+| **L9.** No front end of a published image or a release logs in the system principal | whoever reaches a published image over the network or the radio; root's session holds the machine's control, code loading, the clock, the raw drives and the radios' root services, and a front end parses hostile input |
 
 ## Design
 
@@ -187,18 +189,19 @@ by a facet row of the manifest naming two parameters:
   the `served_by session` interfaces (`?ERX_LINES`): `tty_line` for a
   front end whose connections master ttys, `web_line` for the web
   domain;
-* `logins`, the grant's bound on owners.
+* `logins`, the grant's bound on owners;
+* `admits`, the principals the front end may log in, at least one.
 
 The row's operation list is the grant's methods, through the facet
 behaviour's operation check: a front end calls only the operations its
 row lists, and any other is refused `eperm` before the callback sees it
 ([design-domains.md](design-domains.md#facets)).
 
-| Front end | `line` | operations | `logins` |
-| --- | --- | --- | --- |
-| the SSH domain ([design-ssh.md](design-ssh.md#the-ssh-domain)) | `tty_line` | `cookie`, `key_ok`, `login_key`, `login_passphrase` | 128, twice the daemon's 64 connections |
-| the web domain ([design-web.md](design-web.md#logging-in-and-the-line)) | `web_line` | `login_passphrase` | 16, the front end's live logins |
-| `bleuart`'s session template ([design-bluetooth.md](design-bluetooth.md#the-console)) | `tty_line` | `root_line` | 1, its one process |
+| Front end | `line` | operations | `logins` | `admits` in erXos's manifests |
+| --- | --- | --- | --- | --- |
+| the SSH domain ([design-ssh.md](design-ssh.md#the-ssh-domain)) | `tty_line` | `cookie`, `key_ok`, `login_key`, `login_passphrase` | 128, twice the daemon's 64 connections | `remote` |
+| the web domain ([design-web.md](design-web.md#logging-in-and-the-line)) | `web_line` | `login_passphrase` | 16, the front end's live logins | `remote` |
+| `bleuart`'s session template ([design-bluetooth.md](design-bluetooth.md#the-console)) | `tty_line` | `open_login` | 1, its one process | `remote`, and no other |
 
 The manifest check holds the facet to that table, as an allow-list keyed
 by the grantee's kind and name, a configured domain for the SSH and web
@@ -207,8 +210,11 @@ domains and the session template of the principal `bleuart` for
 is another grantee: it refuses a `login` row on any other grantee, a
 row whose `line`, operations or `logins` differ from its holder's, a row
 whose `max_request` or `in_flight` differs from the interface's (below),
-more than one row per holder, and, in a release manifest, a row listing
-`root_line`. The Bluetooth domain is not on it: it parses what anyone in
+more than one row per holder, a row listing `open_login` whose `admits`
+names other than one principal, and, in a release manifest, a row
+listing `open_login`. A board's author may add principals to `admits`,
+a person's own among them; the system principal is refused there by the
+rule of [Who comes in remotely](#who-comes-in-remotely). The Bluetooth domain is not on it: it parses what anyone in
 range sends and holds only its radio grants.
 `tty_line` is the session line [design-system.md](design-system.md#a-sessions-lines)
 serves a front end whose connections master the session's ttys,
@@ -227,19 +233,25 @@ the row does not list.
 | Operation | Checks | Answer |
 | --- | --- | --- |
 | `cookie()` | the owner has not logged in and has no login being checked; draws 16 bytes from `erx_bytes:entropy/1` and keeps them as the owner's cookie for the login grace, 120 s, replacing its last | `{ok, Cookie}`, or `{error, unavailable}` when the generator fails or the grant's `logins` are full |
-| `key_ok(User, KeyBlob)` | `User` names an enrolled principal whose login keys hold `KeyBlob`: the facet forwards it straight to the principal service's lookup of keys ([The keys lookup](#the-keys-lookup)), which compares `KeyBlob` whole with each of root's blobs; the login service never sees it | `true` for a match, else `false`, the same for an unknown principal, an unknown key, a failed lookup and a lookup that is not running |
+| `key_ok(User, KeyBlob)` | `User` names an enrolled principal of the row's `admits` whose login keys hold `KeyBlob`: the facet forwards it straight to the principal service's lookup of keys ([The keys lookup](#the-keys-lookup)), which compares `KeyBlob` whole with each of the medium's blobs; the login service never sees it | `true` for a match, else `false`, the same for an unknown principal, an unknown key, a failed lookup and a lookup that is not running |
 | `login_key(User, Exchange, Alg, KeyBlob, Sig, Peer)` | the owner holds an outstanding cookie; the exchange, signed data and signature as [design-ssh.md](design-ssh.md#logging-in) gives them, checked by the verifier against `KeyBlob` as the request arrives; then `KeyBlob` among `User`'s login keys, as the lookup of `key_ok` decides | `{ok, Line}` or `{error, no_match \| unavailable \| badarg}` |
 | `login_passphrase(User, Passphrase, Peer)` | the owner has not logged in and has no login being checked; the passphrase checker of [The passphrase check](#the-passphrase-check), class `network` | `{ok, Line}` or `{error, no_match \| limited \| unavailable \| badarg}` |
-| `root_line()` | the owner has not logged in; the console holds a root session, `erx_console:login_session/0` | `{ok, Line}`, that session's `line` minted for the grantee with the login facet as the opening, as the host link's `web` facet mints root's `web_line` (`erx_hostlink_web:root_line/2`); `{error, unavailable}` when the console holds none or the mint fails, which leaves no row |
+| `open_login()` | the owner has not logged in and has no login being checked; no credential | `{ok, Line}`, a session of the one principal the row admits started and its `line` minted, as for a match; `{error, unavailable}` when the grant's `logins` are full or the start or the mint is refused, which leaves no row |
 
-`root_line` starts no session and checks no credential: it hands the
-grantee a line of the session the console already logged `root` in to,
-which only a development build has, and which only a development
-manifest can grant (above). The line ends with the login facet, so with
-the grantee's session, and with the console's session; each tty opened
-through it ends with its master, as every session tty does. The owner's
-login is kept for the owner's life, so the grant's `logins` of 1 bounds
-what `bleuart` can make the service keep to one owner and one line.
+`open_login` checks no credential: it logs in the one principal its row
+admits, as if a check had matched, and only a development manifest can
+grant it (above). The session it starts is the login's own and ends
+with the owner, as every login's does; each tty opened through its line
+ends with its master, as every session tty does. The owner's login is
+kept for the owner's life, so the grant's `logins` of 1 bounds what
+`bleuart` can make the service keep to one owner, one session and one
+line.
+
+Every credential operation first checks `User` against the row's
+`admits`, before it looks at a credential or reads a key, and answers a
+name outside it as it answers a name it does not know: `no_match` for a
+login, after the checker's time for a wrong passphrase, and `false` for
+a `key_ok`, with nothing read.
 
 On a match the service starts a session of the principal from its
 template (`erx_domain:start_session/2`) with `ends_with` naming the
@@ -299,8 +311,8 @@ owner's outstanding cookie and its grace timer. **Logins** hold an owner's
 login, in one of two states: **pending**, a login whose check, session
 start or line mint is outstanding, in the phase **checking**,
 **starting** or **minting**, holding the request id of that one step, the
-facet's reply address and the session the login started, none for
-`root_line`, which borrows the console's; and **logged in**, which holds
+facet's reply address and the session the login started; and
+**logged in**, which holds
 the session and is final. An owner with a login has no operation but
 `badarg`, so it has at most one login in progress, and a second request
 from it while one is checked takes nothing and starts nothing. A request
@@ -316,18 +328,17 @@ in at most once.
 | none | `cookie()` | cookie | an owner taken, or `unavailable` when the grant's `logins` are full or the generator fails; the owner monitored; the grace armed |
 | cookie | `cookie()` | cookie | the cookie replaced, the grace armed again |
 | none, cookie | `login_passphrase` | pending, checking | an owner taken from none, or `unavailable` when the grant's are full; the checker asked |
-| cookie | `login_key`, its signature verified over an exchange that carries the owner's cookie | pending, checking | the principal service's lookup asked whether root's keys hold `KeyBlob` |
+| cookie | `login_key`, its signature verified over an exchange that carries the owner's cookie | pending, checking | the principal service's lookup asked whether the medium's keys hold `KeyBlob` |
 | cookie | `login_key`, its signature not verified, or verified over an exchange that carries another cookie | cookie | `no_match` |
 | none | `login_key` | none | `no_match` |
-| none | `root_line()`, the console holding a root session | pending, minting | an owner taken, or `unavailable` when the grant's are full; that session's line minted |
-| none | `root_line()`, the console holding none | none | `unavailable` |
+| none | `open_login()` | pending, starting | an owner taken, or `unavailable` when the grant's are full; a session of the row's one admitted principal started |
 | pending, logged in | any operation | unchanged | `badarg` |
 | checking | the check's match, of the passphrase or of the key | starting | the owner's cookie retired; the session started |
 | checking | the check's other answer | none, or cookie when the owner holds one | that answer, `no_match` for a key not found; the login freed |
 | starting | the session started | minting | the line minted |
 | starting | the start refused | none, or cookie | `unavailable`, logged; the login freed |
 | minting | the line minted | logged in | `{ok, Line}` |
-| minting | the mint refused | none, or cookie | the session the login started stopped, and none for a `root_line` login, so the console's session is never stopped; `unavailable`; the login freed |
+| minting | the mint refused | none, or cookie | the session the login started stopped; `unavailable`; the login freed |
 | cookie | the grace's end | none | the cookie freed |
 | any | the owner's end | none | the cookie and the login freed, their request ids forgotten by the core, so late answers are dropped; a pending login answers `unavailable` to the ended caller, so the facet frees the forward's slot in flight |
 | any | an answer whose request id no login holds | unchanged | dropped |
@@ -371,10 +382,11 @@ end logs anyone in by passphrase; no checker is built before the vault
 
 ### The keys lookup
 
-The principal service's lookup of root's login keys is its read of the
-`login_keys` tree ([design-ssh.md](design-ssh.md#roots-login-keys-on-the-medium)),
+The principal service's lookup of the medium's login keys, `remote`'s,
+is its read of the `login_keys` tree
+([design-ssh.md](design-ssh.md#roots-login-keys-on-the-medium)),
 and answers both a key login and a `key_ok`. It reads at each lookup and
-keeps nothing: for `root` it reads the tree's `root` through the system
+keeps nothing: for `remote` it reads the tree's `remote` through the system
 domain's grant, at most 817 bytes, one past 16 blobs, and
 `erx_login:medium_keys/1` turns them into the blobs or a refusal. The
 storage domain decides the file once per incarnation and answers from
@@ -383,12 +395,12 @@ key removed from the medium is refused at the next login. It runs in a
 worker of its own with a deadline of 30 s and waits out `eagain`, asking
 every 100 ms as a request waits at use for what is not there yet
 ([design-startup.md](design-startup.md#waiting-at-use)), so the first key
-login of a boot waits for the medium. It answers a match for `root`'s
+login of a boot waits for the medium. It answers a match for `remote`'s
 blobs, `no_match` for a key that is not among them and for any other
-name with nothing read, and `unavailable` when the read fails (`eio`, no
-grant, `eagain` past the deadline), when `medium_keys/1` refuses the
-file, which is logged by its reason, or when no system principal is
-found. A front end can so drive the storage domain's reads at login
+name, `root` included, with nothing read, and `unavailable` when the
+read fails (`eio`, no grant, `eagain` past the deadline), when
+`medium_keys/1` refuses the file, which is logged by its reason, or when
+no `remote` principal is found. A front end can so drive the storage domain's reads at login
 rate, up to the grant's `in_flight` of 8 at a time.
 
 The login service's check of a key login and the facet's `key_ok` reach
@@ -499,7 +511,7 @@ facet's `in_flight` bound bounds the forwards, which that deadline frees.
 
 | Answer | When |
 | --- | --- |
-| `no_match` | wrong passphrase, key or signature; unknown, app or unenrolled principal; no outstanding cookie for a key login |
+| `no_match` | wrong passphrase, key or signature; unknown, app or unenrolled principal, or one outside the row's `admits`; no outstanding cookie for a key login |
 | `limited` | the checker's per-terminal limit |
 | `unavailable` | no checker, the checker or the lookup of keys failing or not running, the grant's `logins` full, the generator failing, a session start or line mint refused |
 | `badarg` | an argument out of bounds, or an owner with a login in progress or done |
@@ -533,9 +545,9 @@ ran the code it names.
 | --- | --- | --- |
 | core, exhaustive (host) | every owner's state (none, cookie, a check from none, a key check from a cookie, starting, minting, logged in) against every event gives the table of [An owner's states](#an-owners-states) | a pending login that admits a second operation; a key match that keeps the cookie |
 | connection binding (host) | `login_key` from a process other than the cookie's answers `no_match` | the table keyed by the facet's forward instead of the caller |
-| keys lookup (host) | the first lookup waits out the tree's `eagain` and logs in; a key removed from the medium is refused at the next login; `eio`, no grant, `eagain` past the deadline, a refused file and no system principal answer `unavailable`; any name but root answers `no_match` with nothing read | the wait out of `eagain` removed: the first login answers `unavailable`; the answer kept between lookups: the removed key still logs in; a failed read answered `no_match` |
+| keys lookup (host) | the first lookup waits out the tree's `eagain` and logs in; a key removed from the medium is refused at the next login; `eio`, no grant, `eagain` past the deadline, a refused file and no `remote` principal answer `unavailable`; any name but `remote`, `root` included, answers `no_match` with nothing read | the wait out of `eagain` removed: the first login answers `unavailable`; the answer kept between lookups: the removed key still logs in; a failed read answered `no_match` |
 | no lookup (host) | with the lookup not running, a key login answers `unavailable` | a lookup that ended unanswered read as a match |
-| `key_ok` forward (host) | the facet forwards a `key_ok` straight to the lookup, which answers `true` for root's key and `false` for another key, another name and a failed lookup; with the lookup not running the facet answers `false`; an owner that ends while its `key_ok` waits on a lookup that never answers leaves the facet's forward freed by the lookup's deadline | the lookup reading root's keys as holding any key |
+| `key_ok` forward (host) | the facet forwards a `key_ok` straight to the lookup, which answers `true` for `remote`'s key and `false` for another key, another name and a failed lookup; with the lookup not running the facet answers `false`; an owner that ends while its `key_ok` waits on a lookup that never answers leaves the facet's forward freed by the lookup's deadline | the lookup reading the medium's keys as holding any key |
 | forged caller (host) | a call whose `From` names a process of another domain is dropped by the facet; one naming another process of the grantee acts on that process's cookie and login and no other grant's | `erx:call_from/3`'s domain check removed |
 | L3 (QEMU) | killing a front end's logged-in process ends its session domain within 5 s | the start's `ends_with` dropped |
 | start in flight (host) | an owner that ends, and a login service killed, while `start_session` is outstanding each leave no session | the domain service's monitor taken after the domain is made instead of at admission |
@@ -548,8 +560,9 @@ ran the code it names.
 | grant's line (QEMU) | a web grant's login mints `web_line`, the SSH domain's `tty_line` | the line taken from the request |
 | passphrase (QEMU, with a checker) | the right passphrase opens a session; a wrong one and an unknown name answer `no_match`; the sixth failure in 60 s from one terminal answers `limited`, and a failure from another terminal for the same name still derives | the checker's answer ignored, so a wrong passphrase opens a session |
 | bounds and fuzz (host) | `admit/3` refuses each argument one past its bound and returns on every input of the fuzz target | one bound removed |
-| manifest check (host) | a `login` row on another domain, the Bluetooth domain included, with another `line`, another operation list, or another `max_request` or `in_flight` is refused | the allow-list rule removed; the quantities' rule removed |
-| `root_line` (host) | with a console root session it answers that session's `tty_line` minted for the grantee with the login facet as the opening; with none it answers `unavailable` and keeps no login, so the owner's next call is answered; a second call after a success answers `badarg`; a mint that fails answers `unavailable`, frees the login and leaves the console's session running; in a release manifest a row listing `root_line` is refused, and so is a `login` row granted to a configured domain named `bleuart` | the caller named as the opening, so the line outlives the grant; the failed mint taken as a login's, which stops the console's session; the release rule removed; the holder table keyed by name alone, so the domain named `bleuart` packs |
+| manifest check (host) | a `login` row on another domain, the Bluetooth domain included, with another `line`, another operation list, or another `max_request` or `in_flight` is refused; a release manifest whose row admits `root`, and a published medium packed from a development manifest whose row admits it, are refused, and a builder's own development image that admits it packs | the allow-list rule removed; the quantities' rule removed; the system principal's rule checked on release manifests only, so the published medium packs |
+| `admits` (host) | a key login and a passphrase login of a principal outside the row's `admits` answer `no_match` after the wrong passphrase's time, start nothing and ask the checker and the lookup nothing; a `key_ok` for it answers `false` | the name checked after the credential, so the lookup is asked |
+| `open_login` (host) | it starts a session of the row's one admitted principal, ending with the owner, and answers its `tty_line` minted for the grantee with the login facet as the opening; the owner's end ends that session; a start refused answers `unavailable` and keeps no login, so the owner's next call is answered; a second call after a success answers `badarg`; a mint that fails answers `unavailable`, stops the session and frees the login; in a release manifest a row listing `open_login` is refused, and so is a row whose `admits` names two principals, and a `login` row granted to a configured domain named `bleuart` | the caller named as the opening, so the line outlives the grant; the session started without `ends_with`, so it outlives the owner; the release rule removed; the holder table keyed by name alone, so the domain named `bleuart` packs |
 | user name (host) | every system identifier decodes, a digit, a hyphen and 63 bytes included; an uppercase letter, a leading `-` or `_`, a `.`, a space, 64 bytes and a non-binary are `badarg` | the facet checking a name of its own instead of `erx_ident:new/1` |
 | supervision (host) | the domain service's supervisor allows a restart of each permanent child, the login service among them, within one period | the intensity left at OTP's default of 1 |
 
@@ -557,7 +570,7 @@ ran the code it names.
 
 | Interface | Between | Declared in |
 | --- | --- | --- |
-| `login`: `cookie`, `key_ok`, `login_key`, `login_passphrase`, `root_line`; parameters `line` and `logins` | each front end and the system domain | `abi/services/login.txt`, citing this document |
+| `login`: `cookie`, `key_ok`, `login_key`, `login_passphrase`, `open_login`; parameters `line`, `logins` and `admits` | each front end and the system domain | `abi/services/login.txt`, citing this document |
 | `tty_line`: `open_tty`, later `open_job` | a front end and a session | `abi/services/tty_line.txt` ([design-system.md](design-system.md#a-sessions-lines)) |
 | `web_line` | the web domain and a session | `abi/services/web.txt` |
 | `start_session/2`'s `ends_with` | the login service and the domain service | `erx_domain` ([design-domains.md](design-domains.md#principals-sessions-and-quotas)) |
@@ -595,14 +608,20 @@ names; the full gates run once per batch.
 5. **The SSH domain on the facet.** SSH stage 2's switch: `erx_ssh_keys`'
    hooks call the facet from the connection process, the connection
    process holds its line, and `erx_ssh_dev` goes, with its own check of
-   keys, the copy of root's keys in root's home and its import, so
-   root's keys come only from the medium's `login_keys` tree, through
-   the principal service's lookup, read at each key login, until the vault
+   keys, the copy of the medium's keys in root's home and its import,
+   so the medium's keys, `remote`'s from this package on, come only
+   from the `login_keys` tree, through the principal service's lookup,
+   read at each key login, until the vault
    ([design-ssh.md](design-ssh.md#stages)). SSH stage 2's other parts
    are its own packages.
-6. **`root_line`**, with `bleuart`'s row of the holder table and the
-   manifest check's refusal of the operation in a release manifest, in
-   `bleuart`'s package ([design-bluetooth.md](design-bluetooth.md#the-console)).
+6. **`open_login` and `admits`**, in `root_line`'s place: the `admits`
+   parameter and its check before every credential, `open_login` in the
+   core and the service, `bleuart`'s row of the holder table admitting
+   `remote`, the manifest check's refusal of `open_login` in a release
+   manifest and of the system principal in `admits` in a release
+   manifest and a published medium, and the `remote` principal and
+   template in erXos's board manifests
+   ([design-bluetooth.md](design-bluetooth.md#the-console)).
 
 Packages 1 and 3 are independent; 2 needs 1; 4 needs 2; 5 needs
 both 3 and 4; and 6 needs 2 and 3. The web domain's login moves onto
@@ -636,65 +655,78 @@ the facet with the web's network front end.
   rule nobody needs. A display login that needs the local class adds it
   with its design.
 
-## Proposal: who comes in remotely
-
-This section is a proposal awaiting a decision. Nothing else in this
-document depends on it, and `root_line` stays as decision 5 below
-records it until the proposal is taken.
+## Who comes in remotely
 
 A login over the network or a radio starts a session of the principal
 it proves, from that principal's template
 ([Operations](#operations)), so what a remote login holds is its
 principal's template, and `id` and `ns` in a remote shell describe that
 session ([design-authority-ux.md](design-authority-ux.md#identity)).
-The proposal adds three rules and one principal.
+Three rules and one principal decide who comes in.
 
-1. **One login, one session.** No operation hands a front end a line
-   of a session another login started, so ending a login ends
-   everything it held. `root_line`, which lends the console's root
-   session's line to `bleuart`, gives way to `open_login`, which starts
-   a session of the one principal `bleuart`'s row names with no
-   credential. Only a development manifest may grant it: the manifest
-   check refuses it in a release manifest, as it refuses `root_line`
-   now.
+1. **One login, one session.** No operation of `login` hands a front
+   end a line of a session another login started, so ending a login
+   ends everything it held. `bleuart`, which has no credential, logs in
+   through `open_login`, which starts a session of the one principal
+   its row admits ([Operations](#operations)). Only a development
+   manifest may grant it.
 2. **A front end admits named principals.** A `login` row carries
    `admits`, the principals its front end may log in. The service checks
    the name against it before it looks at a credential, and answers a
-   name outside it exactly as it answers a name it does not know. Its
-   one consumer is keeping `root` out of front ends; L7 and the
-   `secure` attribute of a console line
-   ([design-live.md](design-live.md#the-console)) already keep the
-   system shell out of them, so the question is whether a root
-   session's other holdings need the same bound at a front end.
-3. **The system principal comes in at a secure line.** The manifest
-   check refuses a release manifest in which a front end admits the
-   system principal; a development manifest may admit it.
+   name outside it exactly as it answers a name it does not know.
+3. **The system principal comes in at the console.** The manifest check
+   refuses a release manifest in which a `login` row admits the system
+   principal, and the build of a published medium
+   (`ProductionImage::MediumKind.published`) refuses one from any
+   manifest, so no image erXos publishes lets `root` in over SSH, the
+   web or the BLE console (L9). A builder's own development image may
+   admit it. L7 and the `secure` attribute of a console line
+   ([design-live.md](design-live.md#the-console)) keep the system shell
+   out of every front end in every build; this rule keeps out the rest
+   of root's session.
 
-The board manifests erXos ships would give remote work a principal of
-its own, `remote`, whose template holds a shell, its home, `/tmp`,
-`inspect` of its own principal, `net`, and the services the board's
-author wants reachable from afar, and not `machine`, `install`, `code`,
-the clock, root's login keys, the raw drives, or the display's,
-Bluetooth's and WiFi's root services
-([design-root-session.md](design-root-session.md#what-roots-session-holds)).
-A principal, not a second template for `root` chosen by route, because
-one name with two meanings would share root's home, which is writable
-and may run files, so the smaller session could leave a file for the
-larger one to run; a principal has a home of its own and needs no new
-concept. Whether `remote` also holds `start`, which installs and runs
-apps ([design-app-model.md](design-app-model.md#who-may-install)), is
-part of the decision: it is administrative authority over apps.
+**`remote`.** erXos's board manifests give remote work a principal of
+its own, `remote`, and their SSH, web and `bleuart` rows admit it. Its
+template holds the command shell, its home, `/tmp`, `inspect` of its
+own principal, `net`, `start`, and the services the board's author
+wants reachable from afar. It holds none of `machine`, `install`,
+`code`, `root_clock`, `data_session`, `login_keys_session`,
+`media_raw`, `display_root`, `bluetooth_root` or `wifi_root`
+([design-root-session.md](design-root-session.md#what-roots-session-holds)):
+a remote shell cannot reboot the machine, load code into another
+domain, set the clock, read the whole data volume or a raw drive, or
+command the display, the radios or WiFi. A principal, not a second
+template for `root` chosen by route, because one name with two meanings
+would share root's home, which is writable and may run files, so the
+smaller session could leave a file for the larger one to run; a
+principal has a home of its own and needs no new concept. Before the
+vault, `remote`'s login keys are the medium's
+([design-ssh.md](design-ssh.md#roots-login-keys-on-the-medium)).
 
-What the proposal would change: this document's holder table and
-operations, [design-ssh.md](design-ssh.md#stages), whose stage 1 gives
-`ssh root@HOST` root's shell,
-[design-bluetooth.md](design-bluetooth.md#the-console), whose console
-reaches root's shell over `root_line`, and
-[design-root-session.md](design-root-session.md). Its tests would be a
-login of a principal outside a row's `admits`, which answers as an
-unknown name and starts nothing, and two sample release manifests the
-check refuses, one admitting the system principal at a front end and
-one granting `open_login`.
+**What `start` reaches.** `start` is authority over apps, and a board
+that gives it to `remote` gives every remote login that authority:
+
+* it starts, stops, restarts, enables and disables every row of the
+  start table, among them `bleuart` and every installed app, and
+  changes a row's display, restarts and period
+  ([design-apps.md](design-apps.md#interfaces));
+* it writes `/etc/start.conf`, through the `etc` grant that goes with
+  `start` ([design-apps.md](design-apps.md#security));
+* it copies a package into `/apps`, which is admitted only if a key the
+  machine trusts sealed it, in a development build also a key of the
+  medium's `package_keys`
+  ([design-app-model.md](design-app-model.md#who-may-install)).
+
+An app runs in a session of its own principal with what its sealed
+declaration asks of the board's offer, less what the machine's settings
+deny, and that may include services `remote`'s template lacks, such as
+a display or a `ble` grant. So a remote login with `start` reaches,
+through the apps it starts or installs, every service the board offers
+apps. It never reaches what the offer does not hold: the board's own
+configured domains, the system shell, root's session and its facets.
+A board whose author wants remote logins without that reach leaves
+`start` out of `remote`'s template, and `service` at a remote shell
+then finds no start table.
 
 ## Risks and open decisions
 
@@ -723,26 +755,60 @@ one granting `open_login`.
    and when the process had ended before the monitor was taken
    (`noproc`), and treats each alike; where one fails, it says so before
    building on it.
-5. **Decided: how `bleuart` gets root's line without a login.** `tty_line`
+5. **Decided: how `bleuart` logs in without a credential.** `tty_line`
    reaches a grantee only as the reply of a declared facet's operation
    ([design-system.md](design-system.md#a-sessions-lines)), and no
    manifest row grants a line, so `bleuart`, which has no credential,
-   needs one operation that answers a line without one. The ways:
-   * **`root_line` on the login facet** (this document's design): one
-     operation and one row of the holder table, minting the console's
-     root session's line as the host link's `web` facet already mints
-     its `web_line`; refused in a release manifest. Its cost is that the
-     login facet, whose every other answer follows a checked credential,
-     gains one that follows only the manifest's grant, and that the
-     holder table names a session template beside configured domains.
-   * **A facet of its own**, a new interface with that one operation:
-     the same mint and the same release rule, with a second interface
-     and a second callback to keep.
-   * **A daemon in root's console session**, as SSH's first stage runs,
-     holding root's session's `ble` grant: no line and no new operation,
-     but no `start` row, so no `service bleuart`, and a `ble` grant on
-     root's template, which every root session would hold.
+   needs one operation that answers a line without one. It is
+   `open_login` on the login facet, in the place of `root_line`, which
+   lent `bleuart` the line of the console's root session. What changes:
+   * **The session.** `root_line` minted a line of the session the
+     console logged `root` in to; `open_login` starts a session of the
+     one principal the row admits, `remote`, from its template, with
+     `ends_with` naming the owner, as a credential login does. A BLE
+     shell runs as `remote`, in a session of its own that ends with
+     `erx_bleuart`, and no longer as `root` or with the console's
+     session.
+   * **The states.** An `open_login` goes from none to starting, as a
+     check's match does, and the exception that kept a failed mint from
+     stopping the console's session goes: every login's session is its
+     own.
+   * **`unavailable`** means that the grant's `logins` are full or that
+     the start or the mint was refused, by `remote`'s quota or by
+     `users`' memory, and no longer that the console holds no root
+     session.
+   * **The holder table and the checks.** `bleuart`'s row lists
+     `open_login` and admits `remote` alone; the manifest check refuses
+     `open_login` in a release manifest as it refused `root_line`, and a
+     row listing it whose `admits` names more than one principal.
 
-   Decided: `root_line`, the smallest change that keeps `bleuart` an
-   app the start table switches, and the one that puts every handover
-   of a session line to a front end behind one facet and one allow-list.
+   What stays: one operation that answers a line without a credential,
+   a grant only a development manifest may hold, a holder table keyed
+   by kind and name, a `logins` of 1, and a line that ends with the
+   facet. The host link's `web` facet, which mints root's `web_line`
+   for the web domain (`erx_hostlink_web:root_line/2`), is the host
+   link's, a console line's, and not an operation of `login`.
+6. **Release 0.2's published images.** 0.2 ships SSH's stage 1,
+   `erx_ssh_dev` in root's session, and `bleuart` over `root_line` on
+   its published images ([plan.md](plan.md#02-the-first-release-a-development-build)),
+   so as 0.2's scope stands both let `root` in remotely on a published
+   image, which rule 3 of
+   [Who comes in remotely](#who-comes-in-remotely) refuses. The choices:
+   * **(a)** 0.2's published images keep both, each a published known
+     limitation, and the rule binds from SSH's stage 2 and `open_login`
+     in 0.3;
+   * **(b)** 0.2 takes `open_login` and `remote` for `bleuart`, whose
+     facet is built, and keeps SSH's stage 1 as root's on its published
+     images, a published known limitation until stage 2;
+   * **(c)** as (b), and stage 1's daemon also leaves root's session for
+     a session of `remote` that the start table starts, as `bleuart`'s
+     is, with `remote`'s keys from the medium.
+
+   **Recommended:** (b). `open_login` is one operation on a facet that
+   is built, and it removes the route that needs no proof at all, open
+   to anyone in radio range; stage 1 at least needs a key the medium
+   holds. Moving stage 1 off root's session would build a session start
+   for a daemon that stage 2's login facet replaces, work on a stopgap
+   that the working agreement's delivery rules advise against. This
+   decision blocks only the manifests and the scope list of 0.2's
+   published images.

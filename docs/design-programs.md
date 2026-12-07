@@ -1457,7 +1457,7 @@ The filler:
    whatever the cache holds, with `lopen` for reading, after the
    handler's **image check** for `code`: the namespace entry the path
    resolved through must carry `rx`, and the file's mode, read from its
-   server once the entry has passed, must have an execute bit, any of the three
+   server once the entry has passed, must have the owner's execute bit
    ([design-app-model.md](design-app-model.md#the-execute-bit)), so
    `access` with `X_OK` and a start agree. Of authority, the entry's
    rights are the check's one input, since no entry a resolution returns
@@ -1704,7 +1704,7 @@ reserved:
 | --- | --- | --- | --- |
 | 1 | the starter | plans the spawn with `erx_spawn_plan`, a pure function from its descriptor table, its signal dispositions, the calling thread's mask and the spawn's file actions and attributes to a plan: the executable's path, `argv`, `env`, `cwd`, the signal mask, the ignored signals, the file mode creation mask and the descriptors, each named as the end or the open the starter holds. A plan that names a closed descriptor, or one number twice, is rejected | nothing happened; the spawn function returns the error |
 | 2 | the starter | sends `{spawn, Path, Start}` to its handler and waits for the reply, in a closed wait ([Signals in liberx](#signals-in-liberx)) | as the step that fails |
-| 3 | the starter's handler: **validate** | checks the frame against the protocol's grammar and bounds, the requester's right to start commands, its `children` quota and its principal's `programs` quota, and that every end and open the request names is in the requester's table | nothing to undo; `EPERM` without the right, `EAGAIN` at a quota, `EBADF` for an end or open the requester does not hold |
+| 3 | the starter's handler: **validate** | checks the frame against the protocol's grammar and bounds, the requester's right to start commands, its `children` quota and its principal's `programs` quota, and that every end and open the request names is in the requester's table | nothing to undo; `ENOTCAPABLE` without the right, `EAGAIN` at a quota, `EBADF` for an end or open the requester does not hold |
 | 4 | the starter's handler: **resolve** | resolves `Path` through the requester's namespace to an image ([What a program can start](#what-a-program-can-start)); for an executable file, the handler makes its image check and a filler opens it for reading, and the command server makes or finds its code object ([File objects](#file-objects)) | nothing to undo: the start's hold on a code object passes to the program's row at step 5 or ends with its refusal there ([File objects](#file-objects), "Holds and drops"); `ENOENT` for an unknown command, `EACCES` for a file without `rx` or without an execute bit, `ETXTBSY` for a file that keeps changing while it is read, `EAGAIN` when the session already holds `code_objects_max` code objects and `ENOMEM` when its budget cannot cover one more |
 | 5 | the command server, the starter's handler, the program's handler, the pipe server: **reserve** | the starter's handler asks the command server for the program's handler, and the server assigns the next process id, records the program in the starter's job and spawns the handler outside every job ([The command server](#the-command-server)); the starter's handler monitors the new handler and sends it the start, and the handler then makes the program's holder entry in the pipe NIF ([design-pipes.md](design-pipes.md#hand-offs)) and builds the record: it builds the program's table from the requester's, narrowed as the request asks, which asks no server anything, and which resolves no facet of the `windows` interface whenever that facet arrives, and gives the program an open of its own naming the open-file description of each file, directory, terminal and socket open it hands on, which asks no server anything ([design-files.md](design-files.md#narrowing-for-a-program), [Descriptors and files](#descriptors-and-files)), copies the requester's rights beyond files and its right to start commands, and has the pipe server make an end of the same kind for each pipe end the request names, with the starter as the end's holder, each answered as a hand-off the handler owns, its doorbell not yet bound, since the program's group does not exist yet ([design-pipes.md](design-pipes.md#inherited-ends), [Hand-offs](design-pipes.md#hand-offs)) | the handler drops the opens it made, and drops the ends' hand-offs and its hold on the program's holder entry, so the pipe server reads the program's gone, and exits, which drops the command server's row, whose id is never given again, and ends the row's hold on a code object; a refusal of the reservation ends the start's hold; `EAGAIN` once every id is spent, `EMFILE` beyond a pipe's read ends, `EINVAL` for a table with an entry at or below a name the export takes at `/dev` or `/etc` |
 | 6 | the program's handler, through the port driver: **build** | hands the port driver one plan, which it validates whole and then applies. The plan first creates the channel and the data area from the session's own budget, since the session maps both and deletes them only after the program's budget. It then carves the program's budget from the session's pool for programs, with the floor as its guarantee and the cap the spec gives it, creates its group under the programs group, and creates the anchor, with the starter's anchor or the session's space as parent, the session's fault gate and a label of its own, and the image below it under another; the driver allocates both labels and never reuses them. For a program given a window's buffer, it then maps the buffer's pages, read-write, at the buffer place of the image, from the lease the spec names, which the plan takes first, so that its return is the last undo, and keeps it until the anchor is released ([design-display.md](design-display.md#the-pixel-area)). It then maps the image, a program command's slices from the boot image with `erx_image_map`, or the loader `erx_exec` from the boot image for an executable file; installs into the image's table the budget, the group, the channel's two sides and the session's doorbell, the data area, the copies of each pipe end's hand-off, which the plan takes by its number with the lease, and the code object for `erx_exec`, for which it also creates the exec record from the program's budget, writes it and maps it into the image at the ABI's `exec_record_page` ([What a program can start](#what-a-program-can-start), "The loader's bootstrap"); binds the program's doorbell to its group, and each pipe end's doorbell to it with the end's label; and creates the first thread, stopped, with the values of the budget, the group, the channel's two sides and the session's doorbell, then the session's CPU feature words, in its argument registers, with register 7, `program_arg`'s `exec`, 0 for `erx_exec` as for every image | the plan is undone, the anchor stopped and released, which releases the image and the buffer's mapping, the lease returned, the hand-offs let go and the port's hold on the program's holder entry with them, and then step 5's reservations as there; `EAGAIN` for a program nested deeper than the kernel's 64 levels of spaces allow, about 60 generations of programs, `ENOMEM` for the session's budget |
@@ -1754,7 +1754,8 @@ signals have Fiasco forms of their own ([Job control](#job-control),
 Starting a command is a right: a program may start one only when its
 startup message says `spawn => true`, which its record holds only when its
 starter had the right, and its handler refuses every spawn request of a
-program without it with `EPERM`, whatever the program sends. The shell
+program without it with `ENOTCAPABLE`, Capsicum's error for an operation
+the holder's capabilities do not allow, whatever the program sends. The shell
 gives the right with `/bin`, so a program narrowed without `/bin` can start
 nothing ([design-shell.md](design-shell.md#starting-programs)). What a
 started command can do comes only from the capabilities its starter held:
@@ -3760,15 +3761,16 @@ define it.
   (65534), the owner a file shows when its server records none. `open` and
   `mkdir` send the mode they create with, less the `umask`, in 9P2000.L's
   `lcreate` and `mkdir`; `chmod` changes the mode a server records, with
-  `setattr`; `chown` fails with `EPERM` unless it changes
-  nothing; none of them changes what a program may reach, which grants
-  alone decide. So `access` and `faccessat` walk to the file and answer
-  from the rights of the grant the path resolves through: `W_OK` needs
-  `rw`, and `X_OK` needs `rx` for a file and any grant for a directory, so
-  `test -w` and `test -x` predict what `open` and `posix_spawn` do; the
-  file's own mode joins the answer as
-  [design-authority-ux.md](design-authority-ux.md#the-rights-function)
-  states, the one function that also gives the long listing its rights.
+  `setattr`, and every tree enforces the owner's triplet of that mode
+  for every holder alike; `chown` fails with `EPERM` unless it changes
+  nothing. What a program may reach at all, grants alone decide. So
+  `access` and `faccessat` walk to the file and answer by
+  [design-authority-ux.md](design-authority-ux.md#the-rights-function)'s
+  rights function, the entry's rights met with the owner's triplet:
+  `W_OK` needs `rw` and the owner's `w`, and `X_OK` needs `rx` and the
+  owner's `x` and `r` for a file and the owner's `x` for a directory, so
+  `test -w` and `test -x` predict what `open` and `posix_spawn` do, and
+  the long listing shows the same rights.
 * **Time and resources.** `getrusage` of `RUSAGE_SELF` reports the
   program's group's CPU time from its status area as user time, with no
   system time, since the kernel does not split them; `RUSAGE_CHILDREN`
@@ -3883,7 +3885,7 @@ test:
 
 | Failure | Detection | What remains | Who cleans up | What the user sees |
 | --- | --- | --- | --- | --- |
-| A spawn is refused: no right to start commands, an unknown command, a file without `rx`, a quota, a pipe's read ends, the session's budget | the starter's handler, from its own checks, the pipe server's or the port driver's answer | nothing: each step's undo ran ([Starting a program](#starting-a-program)) | the step that failed, and the steps before it in reverse | `posix_spawn` returns `EPERM`, `ENOENT`, `EACCES`, `EAGAIN`, `EMFILE` or `ENOMEM`; the shell prints the reason |
+| A spawn is refused: no right to start commands, an unknown command, a file without `rx`, a quota, a pipe's read ends, the session's budget | the starter's handler, from its own checks, the pipe server's or the port driver's answer | nothing: each step's undo ran ([Starting a program](#starting-a-program)) | the step that failed, and the steps before it in reverse | `posix_spawn` returns `ENOTCAPABLE`, `ENOENT`, `EACCES`, `EAGAIN`, `EMFILE` or `ENOMEM`; the shell prints the reason |
 | A program's startup message is malformed | its decoder, `liberx`'s or the command image's, before the program's own code runs | nothing | the program ends | status 127, before `main` and without a line |
 | A program's `mmap` with access cannot be charged: its cap or its session's pool for programs is full | the kernel, at the commit `liberx` makes after the reserve | nothing: `liberx` releases the reservation it made before it returns | `liberx`, in the failing `mmap` | `mmap` returns `MAP_FAILED` with `ENOMEM`, and `malloc` returns `NULL`; a test that fails a thousand such `mmap` calls finds the program's mapping count and address space where they were |
 | A program's `mprotect` that gives reserved memory access cannot be charged, or meets a hole | the kernel, at the commit the part makes, before anything of that part changes; at the hole | the parts of the range before the refusal, given access and charged, as POSIX allows of a failed `mprotect` | nothing: a part is charged whole or not at all, and the program keeps what it was given | `mprotect` returns -1 with `ENOMEM`, and `malloc` returns `NULL` |
@@ -3911,7 +3913,17 @@ fault record
 stays with the program's record until the shell has printed it, and the
 shell prints it. `liberx` counts the frames it dropped for their grammar,
 and the handler counts the requests it refused and the frames it owes,
-all readable through the inspector.
+all readable through the inspector. A program's **refusal count** is
+the number of its requests refused by its own holdings: a file call an
+entry of its table refused, for `write` or `exec` or for a name no entry
+covers, which the session's file core counts in the image's caller
+entry and the port driver hands the handler when it ends that entry at
+the image's exit record ([design-file-requests.md](design-file-requests.md#the-file-core)),
+and a start, a code mapping or a `socket` the handler refused for a
+holding, which the handler counts itself. It reaches the starter with
+the program's end, beside its exit status, and stays in the program's
+record; the shell reads it for its hint
+([design-authority-ux.md](design-authority-ux.md#the-hint)).
 
 ## Security
 

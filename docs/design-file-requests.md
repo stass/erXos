@@ -710,9 +710,14 @@ there. Every runtime has one, under one lock. It holds:
   runtime's own Erlang. For each image: its open table, its narrowed
   namespace table and working directory, its user and group, where the
   session maps its data area, the state of each of its 16 request
-  slots, and its process's lock mark ([Record locks](#record-locks)).
+  slots, its process's lock mark ([Record locks](#record-locks)), and
+  its refusal count: the calls an entry of its table refused, for
+  `write` or `exec` or for a name no entry covers, which the resolver
+  knows and an `errno` alone does not tell
+  ([design-authority-ux.md](design-authority-ux.md#the-hint)).
   The port driver makes an image's entry with the image's channel and
-  ends it at the image's exit record. The runtime's own Erlang is one
+  ends it at the image's exit record, where it hands the refusal count
+  to the program's handler. The runtime's own Erlang is one
   caller with the domain's table, whose opens are NIF resources of the
   processes that hold them.
 * **descriptions.** One for each open ([Descriptions](#descriptions)).

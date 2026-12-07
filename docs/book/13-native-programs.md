@@ -228,6 +228,11 @@ starter could not reach is not found
 further than the table entry it resolved through: a `chmod` or a
 `truncate` through an entry that takes no write answers `EROFS`, as on
 a read-only mount, and `access` answers from the same entry's rights and the file's mode.
+In the design that answer is the one function that also gives the long
+listing its rights: the entry's rights met with the owner's triplet
+of the mode, which every tree enforces for every holder, so a file
+starts only with its owner's execute and read bits set
+([design-authority-ux.md, The rights function](../design-authority-ux.md#the-rights-function)).
 
 A file call is the request a program makes most, and the way through
 the handler is most of its cost: by the measurements the design
@@ -276,7 +281,8 @@ program `bin/NAME` of the session's release.
 
 In the design, starting a program is a right, which the shell gives by
 handing the program `/bin`. A program without it that asks is refused
-with `EPERM`, and a child can do only what its starter handed it
+with `ENOTCAPABLE`, Capsicum's error for a right the holder lacks, as a
+`socket` without the `net` right is, and a child can do only what its starter handed it
 ([design-programs.md, What a program can start](../design-programs.md#what-a-program-can-start)).
 Capabilities carry authority, never the kind of program, so `xargs
 kill` works exactly when the program holds the right to signal.

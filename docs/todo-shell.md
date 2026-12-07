@@ -882,10 +882,10 @@ to the corpus and follow rc
 * [Medium] shell, authority at the shell ([design-authority-ux.md](design-authority-ux.md)): not built. `ls -l`
   prints three triplets and the owner and group numbers; no `id`, `whoami` or `ns` command exists; a namespace
   entry keeps no mark of `mount`, and a resolved entry drops its facet's name; the image check accepts any execute
-  bit; `abi/inspection.txt` declares no path for a domain's grants or for a session's programs; a write through a
-  read-only grant answers `erofs`, and no count of a program's refusals reaches the shell; `within` has no `-w`.
-  The order is [plan.md](plan.md#order-of-work-authority-at-the-shell)'s, and the design's three
-  [open decisions](design-authority-ux.md#open-decisions) gate the steps that name them.
+  bit; `abi/inspection.txt` declares no path for a domain's grants or for a session's programs; a spawn without
+  the right to start answers `eperm` (`erx_prog_handler_core`), where the design gives `enotcapable`, and no count
+  of a program's refusals reaches the shell; `within` has no `-w`. The order is
+  [plan.md](plan.md#order-of-work-authority-at-the-shell)'s; its first three steps are 0.2's.
 * [Medium] shell, what `within` does not do yet ([design-shell.md](design-shell.md#starting-programs)):
   it narrows a program command to read-only grants of the paths it names and refuses the rest with
   status `not supported`. Three parts wait on pieces not built: `within` before an Erlang command needs

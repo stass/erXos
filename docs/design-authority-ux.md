@@ -22,7 +22,7 @@ question that asks for permission) is absent.
 It covers the shell, files, programs, `/proc`, `/svc`, errors and the
 identity commands. The desktop is outside it but for
 [one paragraph](#the-desktops-panel), and who may log in by which route
-is [design-login.md](design-login.md#proposal-who-comes-in-remotely)'s.
+is [design-login.md](design-login.md#who-comes-in-remotely)'s.
 
 ## Context
 
@@ -111,7 +111,9 @@ this document and are cited by file and line.
   everything: two views of authority that disagree [14].
 
 Taken from these: naming a thing is the grant; one command prints what
-is held; a refusal by a capability has its own error. Not taken:
+is held; a refusal that a mount option explains keeps FreeBSD's error
+for that option, and a refusal by a right no mount option names has
+Capsicum's. Not taken:
 prompts of any kind, a second authority system beside the first, and a
 label on every holding: a person acts on one distinction only, whether
 they made the holding with `mount` or it came with the session or the
@@ -136,10 +138,11 @@ Each names who needs it.
   as a resolution walks it, the services and rights, and a program's
   open files; an entry a person made with `mount` is marked so. For a
   person asking why something is or is not reachable.
-* **AUR5.** A refusal's error tells the kind of cause, and a person
-  whose narrowed command was refused for want of a holding is pointed
-  to that command. For a person who needs the next step, and for a
-  script that reacts to the error.
+* **AUR5.** A refusal's error is the one FreeBSD gives for the same
+  cause, and a person whose narrowed command was refused for want of a
+  holding is pointed to the command that lists holdings. For a person
+  who needs the next step, and for a ported program or script that
+  reacts to the error as it does on FreeBSD.
 * **AUR6.** A refusal tells its reader nothing that reader does not
   hold. For every other domain.
 * **AUR7.** A holding a person made at the shell ends by the inverse
@@ -249,7 +252,7 @@ rearranges what the session holds (F3 of
 | `ls -l`, `access`, `test -r`, `-w` and `-x`, `#file_info.access` | one entry's rights met with one file's mode | [the rights function](#the-rights-function) |
 | `mount` with no argument | the caller's resolved entries | `prim_file:erx_table/0` |
 | `ns` | every row, an entry made by `mount` marked | `prim_file:erx_table/0` and the registry; for a program, the handler's `walked/1`, its record and its open table |
-| a refusal's error | the kind of cause | the resolution that refused |
+| a refusal's error | the error of its cause | the check that refused |
 | the shell's hint | that a narrowed command was refused for want of a holding | the program's refusal count, with its end |
 | `id`, `whoami` | whose table it is | the session's start record |
 
@@ -298,22 +301,20 @@ reading, on every request
 ([design-programs.md](design-programs.md#starting-a-program), the
 filler's step 1), which the tree refuses without the `r` bit. So
 `exec` needs all three, and a file of mode `0100` shows no `x`. The
-bit that counts is the owner's: the image check reads the owner's `x`,
-where it accepts any of the three today, because the listing shows the
-owner's triplet and a file of mode `0011` would otherwise start while
-its listing shows no `x`. `exec` says that the permission checks pass,
-not that the file loads: a file that is neither an executable nor a
-script is still refused with `ENOEXEC`
-([design-app-model.md](design-app-model.md#refusals)). If [open
-decision 1](#open-decisions) goes the other way, no open checks `r`
-and the `r` term leaves `exec` with it.
+bit that counts is the owner's: the image check reads the owner's `x`
+([design-app-model.md](design-app-model.md#the-execute-bit)), because
+the listing shows the owner's triplet and a file of mode `0011` would
+otherwise start while its listing shows no `x`. `exec` says that the
+permission checks pass, not that the file loads: a file that is neither
+an executable nor a script is still refused with `ENOEXEC`
+([design-app-model.md](design-app-model.md#refusals)).
 
 ## Invariants
 
 | Invariant | Why it holds | What would break it | How it is checked |
 | --- | --- | --- | --- |
 | **AU1.** A surface shows a right exactly when the permission checks of the use it predicts pass, at the instant it reads | every such surface calls `allows/3` and nothing else, and `allows/3` is the checks' own predicates; a tree's server reports the mode it enforces | a surface that reads the mode or the entry by itself; a server that refuses what its reported mode allows; a start check that reads another bit than `allows/3` does | a property test of `allows/3` against the operations, over generated rights, modes and types, on each kind of tree; the seeded faults of [Verification and testing](#verification-and-testing) |
-| **AU2.** A refusal's `errno` names its cause, and each cause has one `errno` | every refusal is first one of a closed set of causes, and one table maps cause to `errno` ([Refusals](#refusals)) | a check that returns an `errno` directly | the cause table's test; a build check that the file core and the handler return a refusal's `errno` only through the table |
+| **AU2.** A refusal answers the `errno` of the check that refused it: `EROFS` and `EACCES` for an entry's `write` and `exec`, as FreeBSD's `ro` and `noexec` answer; `EACCES` for a mode; `ENOENT` for a name outside the table; `ENOTCAPABLE` for `net` and the right to start | each check is made in one place, the entry's by the resolver, the mode's by the tree's server, `net` and the right to start by the handler, and each answers its own `errno` ([Refusals](#refusals)) | a check that answers another check's `errno` | a test of each row of [Refusals and error results](#refusals-and-error-results) |
 | **AU3.** `ns` shows what a resolution walks | it renders the resolved table through the functions path operations call, `prim_file:erx_table/0` and the handler's `walked/1`, and the handler's own open table | rendering the stored table, in which an entry on a lost facet looks reachable and a facet's entry shows the rights its mount asked | a test with a facet granted read-only under an entry that asked `rw`, a facet the registry lost, and a program's `/dev` |
 | **AU4.** Nothing a session runs changes its principal or widens its own table | a session's principal is set when the domain service starts it, and no call changes it ([design-domains.md](design-domains.md#principals-sessions-and-quotas)); rearranging and narrowing never add authority (F3 of [design-files.md](design-files.md)); configuration only narrows (AM1 of [design-app-model.md](design-app-model.md)) | a command that starts a session of another principal from inside one and hands its lines to the caller | the catalog test: no command of UNIX's user switching exists |
 
@@ -601,80 +602,99 @@ place that lists everything a session or its program holds.
 
 ## Refusals
 
-Every refusal is first one of five causes, and one table turns a cause
-into an `errno`. The numbers and texts are FreeBSD's
-(`abi/errno.txt`).
+A refusal answers the error of the check that made it, and each check
+answers what FreeBSD answers for the same cause. The numbers and texts
+are FreeBSD's (`abi/errno.txt`).
 
-| Cause | Meaning | `errno` | What changes the answer |
+| Check | What it refuses | `errno` | What changes the answer |
 | --- | --- | --- | --- |
-| `absent` | no entry of the caller's table covers the name, or the tree has no such file | `ENOENT`, "No such file or directory" | naming something held; a starter that hands the path in |
-| `holder` | the caller reaches the thing, and what it holds does not allow this: a write through an entry without `write`, a start or a code mapping through an entry without `exec`, `socket` without `net`, starting a program without the right to start any | `ENOTCAPABLE`, "Capabilities insufficient" | whoever handed the holding hands a wider one |
-| `file` | the file's own mode refuses, or its server refuses for every holder | `EACCES`, "Permission denied" | `chmod` |
-| `volume` | the tree cannot be written by anyone: an immutable image, a medium its server holds read-only | `EROFS`, "Read-only file system" | nothing at the shell |
-| `nobody` | an operation no holder on erXos has: `chown` to another owner, `nice` | `EPERM`, "Operation not permitted" | nothing |
+| the resolver, for a name | no entry of the caller's table covers the name, or the tree has no such file | `ENOENT`, "No such file or directory" | naming something held; a starter that hands the path in |
+| the entry's `write` | a write, creation, removal, rename, truncation or `chmod` through an entry without `write` | `EROFS`, "Read-only file system" | whoever handed the entry hands a writable one; for an entry the person's own `mount -r` made, mounting it again without `-r` |
+| the entry's `exec` | a start, or a mapping as code, through an entry without `exec` | `EACCES`, "Permission denied" | whoever handed the entry hands one with `exec` |
+| the file's mode | an open, a lookup or a change of names that the file's or the directory's mode refuses; a start of a file without the owner's `x` or `r` bit | `EACCES` | `chmod` |
+| the tree's server | a write to a medium its server holds read-only | `EROFS` | nothing at the shell |
+| the handler, for a right beyond files | `socket` by a program without `net`; a start by a program without the right to start commands | `ENOTCAPABLE`, "Capabilities insufficient" | whoever started the program names the right: `-f net`, or `/bin` among `within`'s paths |
+| none: no holder has it | `chown` to another owner, `nice` | `EPERM`, "Operation not permitted" | nothing |
 
-The order is the resolver's own
+**An entry's rights answer as FreeBSD's mount options do.** An entry
+without `write` is what `mount -r` makes and `mount` lists as
+`read-only`, and an entry without `exec` what `mount -o noexec` makes
+and lists as `noexec`
+([design-app-model.md](design-app-model.md#where-execution-is-allowed)).
+FreeBSD answers a write through a read-only mount with `EROFS`
+(`open.2:653-658`) and a start through a `noexec` one with `EACCES`
+(`sys/kern/kern_exec.c:1874-1877`). It says "Read-only file system" of
+a read-only `nullfs` layer too, whatever the tree beneath allows
+through another path (`sys/fs/nullfs/null_vnops.c:421-423`,
+`606-616`) [16], which is what an entry is: a view of a tree that
+another holder may write. So a ported program, musl's and rc's searches
+of `PATH`, which go on past `EACCES`
+(`musl/src/process/execvp.c:39-48`), and OTP's own suites meet the
+errors they meet on FreeBSD. The cost: the error does not tell an
+entry's `-r` from a read-only medium, or an entry's missing `exec` from
+a mode's missing `x`. `mount` shows the entry's options, `ls -l` shows
+the caller's rights on the file, and `ns` shows what was held.
+
+**`ENOTCAPABLE` is for the rights no mount option names.** It is
+FreeBSD's error for an operation that needs more than the capability
+allows (`lib/libsys/intro.2:733-735`), and `net` and the right to start
+are rights of a program's record that no surface of files shows. It is
+in erXos's table, musl's and OTP's already, so `strerror` and
+`file:format_error/1` print its text, and Erlang sees the atom
+`enotcapable`.
+
+**The order is the resolver's own**
 ([design-files.md](design-files.md#resolving-a-path)), and this design
 changes none of it: the resolver places the path on an entry, walks it
 and follows its links, which may lead to another entry, as FreeBSD's
 `namei` crosses mounts. A name that lies on no entry of the caller's
-table is `absent` whatever else is true of it, so a caller learns
+table is `ENOENT` whatever else is true of it, so a caller learns
 nothing about a tree it does not hold (AUR6). The entry the path
 finally lies on then decides, as a read-only mount decides at the last
 name: a link from a read-only entry into a writable one is written
 through, and a link from a writable entry into a read-only one is
-refused. On that entry, `volume` where its provider is a local
-immutable image, which no holding could write (the kinds of provider
-are a closed set, and the choice is a switch over it), and otherwise
-`holder` where it lacks the right. Last the tree's server decides:
-`volume` for a medium it holds read-only, then `file`. Deciding a
-refusal by an entry asks the tree's server nothing beyond the walks and
-link reads the resolution makes anyway, so `ENOTCAPABLE` is returned
-only for a path that lies on an entry the caller holds and may list
-and read, and reveals nothing a lookup would not.
+refused. Last the tree's server decides, by its medium and then by the
+mode. Deciding a refusal by an entry asks the tree's server nothing
+beyond the walks and link reads the resolution makes anyway, so an
+entry's `EROFS` or `EACCES` is returned only for a path that lies on an
+entry the caller holds and may list and read, and reveals nothing a
+lookup would not.
 
-`ENOTCAPABLE` is FreeBSD's error for exactly this: an operation that
-needs more than the capability allows
-(`lib/libsys/intro.2:733-735`). It is in erXos's table, musl's and
-OTP's already, so `strerror` and `file:format_error/1` print its text,
-and Erlang sees the atom `enotcapable`.
-
-The cause table is declared once, beside the numbers, and generated for
-C and Erlang; the file core and the handler return a refusal's `errno`
-only through it.
-
-A service the session does not hold is `absent` in every form it has: a
+A service the session does not hold is `ENOENT` in every form it has: a
 path under `/svc` or `/proc` reads `ENOENT`, and an Erlang command that
 needs the service says that this session does not hold it and exits
 with status 1.
 
 ### The hint
 
-An error tells the kind of cause and the path. Which holding was
-missing, `ns` shows, and the shell says so once, to the person who
-narrowed the command:
+An error tells its cause and the path. Which holding was missing, `ns`
+shows, and the shell says so once, to the person who narrowed the
+command:
 
 ```text
 % within /home/alice/notes -- cp /home/alice/notes/a /home/alice/notes/b
-cp: /home/alice/notes/b: Capabilities insufficient
+cp: /home/alice/notes/b: Read-only file system
 rc: cp: refused for something within did not hand it; ns lists holdings
 % within /home/alice/notes -- grep -r TODO /home/alice/notes /home/alice/src
 grep: /home/alice/src: No such file or directory
 rc: grep: refused for something within did not hand it; ns lists holdings
 % cp hello /tmp; /tmp/hello
-rc: /tmp/hello: Capabilities insufficient
+rc: /tmp/hello: Permission denied
 ```
 
 * **The count.** A program's record keeps one number, its refusals by
-  its own table: a file call answered `ENOTCAPABLE`, or `ENOENT` for a
-  name no entry of its table covers, and a start, a code mapping or a
-  `socket` refused for a holding. The session's file core counts the
-  first, in the program's image's caller entry, and the port driver
-  hands the count to the handler when it ends that entry at the image's
-  exit record; the handler counts the rest, which it decides itself.
-  The count reaches the shell with the program's end, beside its exit
-  status, and stays in the program's inspection record
-  ([design-programs.md](design-programs.md), "Diagnostics").
+  its own holdings: a file call refused by an entry of its table, for
+  `write` or `exec` or for a name no entry covers, and a start, a code
+  mapping or a `socket` refused for a holding. The `errno` alone does
+  not tell an entry's refusal from a mode's or a medium's, so each is
+  counted where the entry decides. The session's file core counts the
+  file calls, in the program's image's caller entry, and the port
+  driver hands the count to the handler when it ends that entry at the
+  image's exit record; the handler counts the rest, which it decides
+  itself. The count reaches the shell with the program's end, beside
+  its exit status, and stays in the program's inspection record
+  ([design-programs.md](design-programs.md#failure-handling-diagnostics-and-debuggability),
+  "Diagnostics").
 * **The hint.** When a job the shell started with `within` ends in
   failure and a program of it has a nonzero count, the shell writes the
   one line above to its own error stream, with the program's name
@@ -686,7 +706,8 @@ rc: /tmp/hello: Capabilities insufficient
   and names the path.
 * An Erlang command started `within` something runs in a command domain
   and reports a refusal as it reports any error, with its reason
-  `enotcapable` or `enoent` and the path; the shell adds no hint for it.
+  (`erofs`, `eacces`, `enotcapable` or `enoent`) and the path; the
+  shell adds no hint for it.
 
 The hint is never written into the program's own streams. `write`
 delivers a program's bytes unchanged, and a program's error stream may
@@ -738,13 +759,14 @@ it: the console's menu ([design-live.md](design-live.md#the-console)),
 its own name in `id` and its own rows in `ns`, beside the first.
 
 **A remote shell.** `id` and `ns` describe the session the shell runs
-in, whatever line reached it: for a login through a front end, the
-session that login started
-([design-login.md](design-login.md#operations)); for the BLE console
-over `root_line`, the console's root session, whose line it borrows
-([design-login.md](design-login.md#risks-and-open-decisions), decision
-5). Who may come in by which route is
-[design-login.md](design-login.md#proposal-who-comes-in-remotely)'s.
+in, whatever line reached it: for a login through a front end, the BLE
+console's among them, the session that login started and no other
+([design-login.md](design-login.md#operations)). Who may come in by
+which route is
+[design-login.md](design-login.md#who-comes-in-remotely)'s: on a
+published image a person comes in over SSH or the BLE console as
+`remote`, whose session holds no authority over the machine, and never
+as `root`.
 
 So `su`, `sudo`, `login`, `groups` and `newgrp` are not commands, and
 neither are `chown` and `chgrp`. Their names answer `not found`. The
@@ -796,7 +818,7 @@ the rights as without them, and a reply of the tree's server comes in
 | `ls -l` of a directory of N names, K of them links | the directory's resolution; the listing, in as many pages as the server's replies take; N `getattr`; and for each link its target's resolution and `getattr`, which `read_link_info`'s `access` makes without the rights too | the same without the rights, which add none; a listing that returned attributes would save the N `getattr`, which is [design-file-requests.md](design-file-requests.md)'s to change | a counting file server sees, for a directory over two pages of listing with one link, the walks of the resolution, two listing reads, N `getattr` and the link's own, and no other request |
 | the rights of one name | none beyond its `getattr`: one lookup in the caller's own table for each directory, and one more for a name that is a mount point | none | the same test, with a mount point among the names |
 | `access`, `test -w` | the path's resolution and one `getattr` | the same | the counting server sees those and no other |
-| a write refused by `holder` | the path's resolution, and nothing after it: the entry the path lies on decides | the resolution | the counting server sees no `lopen`, `lcreate` or other request after the resolution's walks, for a write through a read-only entry and for one through a link that crosses from a writable entry into it |
+| a write refused by an entry | the path's resolution, and nothing after it: the entry the path lies on decides | the resolution | the counting server sees no `lopen`, `lcreate` or other request after the resolution's walks, for a write through a read-only entry and for one through a link that crosses from a writable entry into it |
 | `ns` | none | none | no request leaves the domain |
 | `ns PID` | none: a message to the handler and reads of the session's file core, inside the domain | none | no request leaves the domain |
 | reading `/proc/domains/ID/grants` | one inspector query for each page of the reply | one a page | the inspect service sees one query for each page, over a domain with grants enough for two |
@@ -812,11 +834,11 @@ makes anyway.
 | Refusal | Result |
 | --- | --- |
 | a name no entry covers, a file a tree does not have, a `/svc` or `/proc` path outside the caller's holdings or scope | `ENOENT` |
-| a write, creation, removal, rename, truncation or `chmod` through an entry without `write` | `ENOTCAPABLE` |
-| a start, or a mapping as code, through an entry without `exec` | `ENOTCAPABLE` |
-| `socket` by a program without `net`; a start by a program without the right to start any | `ENOTCAPABLE` |
+| a write, creation, removal, rename, truncation or `chmod` through an entry without `write` | `EROFS` |
+| a write to a medium its server holds read-only | `EROFS` |
+| a start, or a mapping as code, through an entry without `exec` | `EACCES` |
 | an open, a lookup or a change of names that the file's or the directory's own mode refuses; a start of a file without the owner's `x` or `r` bit | `EACCES` |
-| a write to an immutable image or to a medium its server holds read-only | `EROFS` |
+| `socket` by a program without `net`; a start by a program without the right to start commands | `ENOTCAPABLE` |
 | `chown` to another owner, `nice` | `EPERM` |
 | `within -w PATH` where the session holds `PATH` read-only | `within: PATH: this session holds it read-only`, status 1, nothing started |
 | `ns PID` for a process id the session does not have | `ns: PID: no such process`, status 1 |
@@ -830,17 +852,18 @@ Each states what it gains, what it breaks and for whom.
 | Departure | Gains | Breaks, and for whom |
 | --- | --- | --- |
 | `ls -l`'s first field is a type and one triplet, and the owner and group fields print `-` | the listing shows what decides, and nothing that does not | a script that cuts the mode by character position past the fourth, or reads an owner's name, gets a short field or `-`; the difference shows, and no value is wrong |
-| a refusal by a holding is `ENOTCAPABLE`, where FreeBSD answers `EROFS` for a read-only mount (open(2), `open.2:653-658`) and `EACCES` for a `noexec` one (`sys/kern/kern_exec.c:1874-1877`) | the error tells a holding from a file from a volume, which have different remedies; "Read-only file system" is never said of a tree that others are writing | a ported program that falls back to reading only when it sees `EROFS` or `EACCES` fails with "Capabilities insufficient" instead; it asks `access` first or accepts the new error. musl's search of `PATH`, which goes on to the next directory only after `EACCES`, `ENOENT` or `ENOTDIR` and stops at any other error (`musl/src/process/execvp.c:39-48`), and rc's own search treat `ENOTCAPABLE` as they treat `EACCES`. Erlang code that matches `{error, erofs}` or `{error, eacces}` sees `{error, enotcapable}` on such a path. It is [open decision 2](#open-decisions) |
+| `socket` by a program without `net` and a start by a program without the right to start commands answer `ENOTCAPABLE`, Capsicum's error, where FreeBSD outside capability mode has no such refusal | the error says that a right was missing, which `within` hands with `-f net` or `/bin`, and not that a file or a mode refused | a ported program that matches `EACCES` or `EPERM` from `socket` or `posix_spawn` to report a permission problem reports another error; Erlang code sees `{error, enotcapable}` |
 | the group's and the others' mode bits and the owner and group numbers are stored and decide nothing | one authority system | a person who expects `chmod go-rwx` to keep other users out: it does not, and what does is that they hold no entry |
-| a file starts on its owner's `x` bit, not on any of the three | the listing's one triplet predicts a start | a file of mode `0011` or `0001`, which starts on FreeBSD for a user other than its owner and starts today, is refused with `EACCES`; on erXos every holder is the owner, whose `x` FreeBSD also reads |
+| a file starts on its owner's `x` bit, not on any of the three | the listing's one triplet predicts a start | a file of mode `0011` or `0001`, which starts on FreeBSD for a user other than its owner, is refused with `EACCES`; on erXos every holder is the owner, whose `x` FreeBSD also reads |
 | `chown`, `chgrp`, `su`, `sudo`, `login`, `groups` and `newgrp` do not exist as commands | no command that promises a model erXos does not have | a script that calls one stops with `not found` |
 | `id`'s default line has no `gid=` or `groups=` and has `session=` | `id` shows erXos's model; `-g` and `-G` still answer as `getgid` does | a script that parses `gid=` or `groups=` from the default line; one that calls `id -g` gets its number |
 
 Against stock OTP, `#file_info.access` means what `access(2)` answers,
-as on the host, and a mode refuses as the host's does. A host has no
-entries, so stock OTP never answers `enotcapable`; a case of OTP's
-suites that meets it on erXos is a documented difference with a test,
-as any other.
+as on the host, and a mode, a read-only entry and a `noexec` entry
+refuse with the errors the host gives for a mode, a read-only mount and
+a `noexec` mount. A host program has no `net` right to lack, so stock
+OTP never answers `enotcapable`; a case of OTP's suites that meets it
+on erXos is a documented difference with a test, as any other.
 
 ## Security
 
@@ -849,11 +872,11 @@ as any other.
   needs an `inspect` facet whose scope covers it, and a miss reads as
   absence; enumerating `[domains, Id, grants]` and reading its
   attributes are both checked against the scope.
-* **`ENOTCAPABLE` is not an oracle.** It is returned only for a path
-  that lies on an entry the caller holds, where it may list and read
-  already; a name outside its table is `ENOENT` first. Deciding it asks
-  the tree's server nothing beyond the resolution, so it tells no more
-  than a lookup does.
+* **An entry's refusal is not an oracle.** Its `EROFS` or `EACCES`
+  is returned only for a path that lies on an entry the caller holds,
+  where it may list and read already; a name outside its table is
+  `ENOENT` first. Deciding it asks the tree's server nothing beyond the
+  resolution, so it tells no more than a lookup does.
 * **The hint names only the program**, through the sink's one escape,
   so it reveals nothing of the starter's or the program's paths.
 * **The mount mark is a label.** No check reads it and nothing selects
@@ -882,13 +905,12 @@ inspector already validates.
 | **A server reports the mode it enforces**: for each file of the `/proc` and `/svc` trees' fixtures, an open succeeds exactly as the reported mode says | a `status` file reported `0644` that refuses writes |
 | **The long listing**: a golden listing with a file of each right, a directory, a link and a mount point, which shows its own entry's rights; the owner and group fields are `-` | the mount point's name takes its directory's entry |
 | **The listing's count**: a directory over two listing pages with a link costs the resolution, two listing reads, N `getattr` and the link's target | an `access` request for each name |
-| **The cause table** (AU2): a write through a read-only entry is `enotcapable`, through an immutable image `erofs`, to a file of mode `0444` `eacces`, to a name outside the table `enoent`, and the last whatever the other three would say | `holder` mapped to `eacces` |
-| **Links crossing entries**: a write through a link on a read-only entry whose target lies on a writable entry succeeds, and one through a link on a writable entry into a read-only one is `enotcapable`, with no request after the resolution's walks | deciding by the entry the path was first placed on |
-| **`execvp` goes on past a directory that does not allow running**, in a test domain, with such a directory first in `PATH` | the `ENOTCAPABLE` case removed from the search |
+| **Each refusal's error** (AU2): a write through a read-only entry is `erofs`, and so is one to a medium its server holds read-only; a start through an entry without `exec` is `eacces`, and so is a write to a file of mode `0444`; a name outside the table is `enoent` whatever the others would say; `socket` without `net` and a start without the right to start are `enotcapable` | the entry's refusal of a write answered `eacces`; the name outside the table checked after the entry, so it answers `erofs` |
+| **Links crossing entries**: a write through a link on a read-only entry whose target lies on a writable entry succeeds, and one through a link on a writable entry into a read-only one is `erofs`, with no request after the resolution's walks | deciding by the entry the path was first placed on |
 | **`ns` shows the resolved table** (AU3): under an entry whose mount asked `rw`, a facet granted read-only prints `r--`; a facet the registry lost prints `---` and `ended:NAME`; a narrowed program's `ns` prints the export's `/dev` and no display's facet | `ns` reading `erx_ns`'s stored table |
 | **`ns PID` lists the opens**: a program started `within` with no entry under `/tmp` and a redirection into `/tmp` prints a `file:` line on `/tmp`'s tree with `-w-` | the open table left out |
 | **The mount mark**: an entry made by `mount` prints `mount` and is gone after `umount`; the session's planned entries and a narrowed program's entries print none | narrowing copying the mark into a program's table |
-| **The hint**: a `within` job refused one write that fails prints the hint once; a `within` `grep` that finds nothing prints none; a job that ends well prints none | the hint printed on every failed `within` job; the core's count not handed to the handler |
+| **The hint**: a `within` job refused one write by its entry that fails prints the hint once; a `within` job that fails on a file of mode `0444`, which its entry allows, prints none; a `within` `grep` that finds nothing prints none; a job that ends well prints none | the hint printed on every failed `within` job; the count taken from the `errno`, so the mode's `eacces` counts; the core's count not handed to the handler |
 | **Identity**: `id` and `whoami` print the start record's principal and session with `USER` set to another name; `id -u` in a root session is not 0; `id -g` prints what `getgid` returns in a program of the same session | `whoami` reading `USER` |
 | **The catalog**: `id`, `whoami` and `ns` are Erlang commands, and `su`, `sudo`, `login`, `groups`, `newgrp`, `chown` and `chgrp` answer `not found` | toybox's `chown` added to the image's program list |
 | **`within -w`**: a path the session holds for writing is handed for writing; one it holds read-only is refused before the start | the meet with the session's entry skipped |
@@ -897,34 +919,29 @@ inspector already validates.
 ## Compatibility and migration
 
 No earlier form is kept beside this one: the long listing has one
-format, and a refusal one error for each cause.
+format, and each refusal one error.
 
 ### Sections of other designs that change
 
-Rows marked *made* are edited in the change that adds this document.
-The others are edited by the step of
-[plan.md](plan.md#order-of-work-authority-at-the-shell) that builds
-them, and those that wait on an [open decision](#open-decisions) say
-which.
+Each of these states what this document decides, and the book's
+chapters that describe them follow.
 
-| Document, section | Change | State |
-| --- | --- | --- |
-| [design.md](design.md), the document map and the decisions | this document's row; the decision that surfaces render the holdings table | made |
-| [design-shell.md](design-shell.md#commands), the Erlang commands | `id`, `whoami` and `ns` | made |
-| [design-shell.md](design-shell.md#text-commands), `ls` and `chmod` | the long listing's first field and its owner and group fields; what a mode gates is this document's | made |
-| [design-files.md](design-files.md), "File information" | `access` is the entry's rights met with the file's bits | made |
-| [design-programs.md](design-programs.md), "Users and files" and [toybox](design-programs.md#toybox) | `access` answers by the rights function; the applets of UNIX's users, groups and logins are not built | made |
-| [design-live.md](design-live.md#paths) | the path of a domain's grants | made |
-| [design-login.md](design-login.md#proposal-who-comes-in-remotely) | the proposal for who comes in remotely | made |
-| the book, [chapter 20](book/20-shell.md) and [appendix B](book/b-design-documents.md) | the designed surfaces, and this document in the list | made |
-| [design-app-model.md](design-app-model.md#the-execute-bit), AM2, and [design-programs.md](design-programs.md#starting-a-program), the filler's image check and `access`'s `X_OK` | the owner's `x` bit, not any of the three | with the long listing's step |
-| [design-shell.md](design-shell.md#starting-programs), [design-app-model.md](design-app-model.md#narrowing) | `within -w`; the hint at a failed job's end | with their steps |
-| [design-shell.md](design-shell.md#interfaces), `mount` | a facet's entry is written by the facet's name | with `ns`'s step |
-| [design-files.md](design-files.md#building-binding-and-mounting), the namespace's types | an entry's `mount` mark; a resolved entry keeps its facet's name | with `ns`'s step |
-| [design-programs.md](design-programs.md), "Diagnostics", and [design-file-requests.md](design-file-requests.md), the core's callers | the refusal count in a program's end | with the hint's step |
-| [design-app-model.md](design-app-model.md#the-execute-bit) and its decision 13 | every bit of the owner's triplet gates, each met with its entry's right | waits on open decision 1 |
-| [design-files.md](design-files.md) F5 and its error tables, [design-app-model.md](design-app-model.md#refusals), [design-programs.md](design-programs.md) | a refusal by a holding answers `ENOTCAPABLE`, in place of `erofs` for a read-only grant, `EACCES` for an entry without `exec` and for `socket`, and `EPERM` for a start | waits on open decision 2 |
-| the book, chapters 11, 13, 14 and 19 | each with the row above that it describes | with that row |
+| Document, section | What it states |
+| --- | --- |
+| [design.md](design.md), the document map and the decisions | this document's row; the decision that surfaces render the holdings table |
+| [design-shell.md](design-shell.md#commands), the Erlang commands | `id`, `whoami` and `ns` |
+| [design-shell.md](design-shell.md#text-commands), `ls` and `chmod` | the long listing's first field and its owner and group fields; what a mode gates is this document's |
+| [design-shell.md](design-shell.md#starting-programs) | `within -w`; the hint at a failed job's end |
+| [design-shell.md](design-shell.md#interfaces), `mount` | a facet's entry is written by the facet's name |
+| [design-files.md](design-files.md), "File information" | `access` is the entry's rights met with the file's bits |
+| [design-files.md](design-files.md#namespaces), the namespace's types | an entry's `mount` mark; a resolved entry keeps its facet's name |
+| [design-programs.md](design-programs.md), "Users and files" and [toybox](design-programs.md#toybox) | `access` answers by the rights function; the applets of UNIX's users, groups and logins are not built |
+| [design-programs.md](design-programs.md#starting-a-program), the filler's image check; [What a program can start](design-programs.md#what-a-program-can-start); "Diagnostics" | the owner's `x` bit; `ENOTCAPABLE` for a start without the right; the refusal count in a program's end |
+| [design-file-requests.md](design-file-requests.md#the-file-core), the core's callers | the refusal count in an image's caller entry |
+| [design-app-model.md](design-app-model.md#the-execute-bit), AM2, [Narrowing](design-app-model.md#narrowing), [Refusals](design-app-model.md#refusals) and decision 13 | every bit of the owner's triplet gates, each met with its entry's right, and the owner's `x` starts a file; `within -w`; `ENOTCAPABLE` for `socket` without `net` |
+| [design-live.md](design-live.md#paths) | the path of a domain's grants |
+| [design-login.md](design-login.md#who-comes-in-remotely), [design-ssh.md](design-ssh.md#stages), [design-bluetooth.md](design-bluetooth.md#the-console), [design-root-session.md](design-root-session.md#what-roots-session-holds) | who comes in remotely: the `remote` principal, `open_login` in `root_line`'s place, and no root at a front end of a published image |
+| the book, chapters [11](book/11-security.md), [13](book/13-native-programs.md), [14](book/14-files.md), [19](book/19-bluetooth.md) and [20](book/20-shell.md), and [appendix B](book/b-design-documents.md) | each with the rows above that it describes, and this document in the list |
 
 ## Alternatives considered
 
@@ -933,17 +950,16 @@ which.
 | FreeBSD's long listing unchanged, with the guide saying that grants decide | the listing would show three triplets and two owners that decide nothing, which is the control that promises what it does not do [1] |
 | The stored mode in the first field, and a further column for the entry's rights | two answers to one question, for the reader to combine; `allows/3` combines them once |
 | The caller's triplet written three times, or once with `---` for the group and the others, to keep ten characters | the first says others hold what the caller holds, the second that they hold nothing; the listing knows neither |
-| Only the execute bit gates, and the read and write bits are stored and shown nowhere | `chmod a-w` would succeed and change nothing a person can see or feel; every tree would lose a check it makes, and OTP's `file_SUITE` would differ where it expects a mode `0400` to refuse a write. It is [open decision 1](#open-decisions) |
-| Any of the three execute bits starts a file, as today | a file of mode `0011` would start while the listing's one triplet shows no `x`, so the listing would not predict the start |
+| Only the execute bit gates, and the read and write bits are stored and shown nowhere | `chmod a-w` would succeed and change nothing a person can see or feel; every tree would lose a check it makes, and OTP's `file_SUITE` would differ where it expects a mode `0400` to refuse a write (`otp/lib/kernel/test/file_SUITE.erl:1818-1833`) |
+| Any of the three execute bits starts a file | a file of mode `0011` would start while the listing's one triplet shows no `x`, so the listing would not predict the start |
 | Modes with owners and groups that tell users apart | a second authority beside grants ([design-files.md](design-files.md), "One machine-wide tree with permission bits") |
-| **`ENOTCAPABLE` for every refusal by a holding**, `EACCES` for a mode and `EROFS` for a read-only volume, as this document is written (the design review's position) | for: one error for each cause, so a person and a script tell a holding's refusal, which whoever handed it can widen, from a file's, which `chmod` changes, and from a volume's, which nothing at the shell changes; `errno` reaches every program and log, where a hint reaches only a person at a shell. Against: musl's search of `PATH` stops at `ENOTCAPABLE` today (`musl/src/process/execvp.c:40-46`) and rc's search with it, so both change and the continuation needs a test; ported programs' fallbacks on `EROFS` or `EACCES` need adapting; OTP's cases that meet it are documented differences; a generated cause table and a build check hold it. It is [open decision 2](#open-decisions) |
-| **FreeBSD's own errors for an entry's options**, `EROFS` for an entry without `write` and `EACCES` for one without `exec`, with `ENOTCAPABLE` only for `net` and the right to start, which no mount option names (the simplicity review's position) | for: an entry is made by `mount -r` and listed by `mount` in FreeBSD's layout, so FreeBSD's answers are true to that surface; ported programs, musl's and rc's searches and OTP's cases change nothing, and the cause table's ordering of `volume` before `holder` and its build check go, since a test of each refusal catches a wrong `errno`. The objection that "Read-only file system" would be said of a tree another holder is writing holds on FreeBSD too: a read-only `nullfs` layer answers `EROFS` over a tree writable through another path (`sys/fs/nullfs/null_vnops.c:421-423`, `606-616`) [16]. Against: the error no longer tells a refusal by a holding from one by a read-only medium, and the person's own `mount` may show the tree beneath writable elsewhere. It is [open decision 2](#open-decisions) |
+| `ENOTCAPABLE` for every refusal by a holding, an entry's `write` and `exec` included | it tells a holding's refusal from a mode's and a medium's, but at FreeBSD's expense: musl's and rc's searches of `PATH` stop at it (`musl/src/process/execvp.c:39-48`) and would change, ported programs' fallbacks on `EROFS` and `EACCES` would need adapting, OTP's cases would become documented differences, and a cause table with a build check would hold the mapping. An entry is what `mount -r` and `noexec` make and `mount` lists in FreeBSD's layout, and FreeBSD's read-only `nullfs` layer says "Read-only file system" of a tree writable through another path [16], so FreeBSD's errors are true to that surface |
 | An `errno` of erXos's own for a missing holding | FreeBSD has one with this meaning, and erXos's numbers are FreeBSD's |
 | `EACCES` or `EPERM` for a name outside the caller's table | it tells the caller that the name exists |
 | A source on every row, from a closed set of six (the board's template, an app's offer, a fixed rule, `mount`, a start, a grant to a running domain), stamped by each constructor | a field on two record types and a rule for each constructor, for a distinction a person acts on in one place: whether they made the entry with `mount`, which `umount` undoes; the header names the kind of session, and a program's rows all come from its start |
 | `ns PID` printing the `within` line that would start the program again | the rows under it say the same, and running it again does not give the same holdings once the session's table or the starter's has changed |
 | `ns -d DOMAIN [PID]` for another domain | a second way into `/proc/domains/ID/grants` and the program record, which the inspector and `/proc` already show within the same scope |
-| A note naming the refused holding, kept by the handler for the four latest refusals and printed by the shell, the funnel or the log at a failed job's end | a record, four ways to deliver it and a bound to keep, for what the error already says of a refusal by a holding; the one case no error tells, a name outside a narrowed program's table, is what the hint points at, and `ns` answers it |
+| A note naming the refused holding, kept by the handler for the four latest refusals and printed by the shell, the funnel or the log at a failed job's end | a record, four ways to deliver it and a bound to keep, for what the error and `ns` already tell: the error names the path and its cause, the hint says that a holding refused, and `ns` lists what was held |
 | The hint, or a note, written into the refused program's error stream | it changes a program's bytes |
 | A question at the terminal when a program lacks a holding | prompts are answered unread and ask at the moment the person knows least [2][4] |
 | Narrowing every command to the paths among its arguments | programs reach for files nobody named, as Capsicum's `gzip` shows [9]; a wrong guess is a failure the person did not ask for. `within` narrows when asked |
@@ -980,42 +996,36 @@ which.
    `login`, `groups` and `newgrp` are not commands. In a remote shell
    both describe the session the shell runs in.
 
+9. **A file's read, write and execute bits gate, as one triplet that
+   every tree enforces for every holder.** It is what
+   [design-tmp.md](design-tmp.md) ("Permissions") and
+   [design-files.md](design-files.md) ("File information") state, what
+   every tree does (`erx_fs:open_permitted/3`), and what OTP's own suite
+   expects (`otp/lib/kernel/test/file_SUITE.erl:1818-1833`, where a
+   write to a file of mode `0400` must fail with `eacces`); decision 13
+   of [design-app-model.md](design-app-model.md#decisions) says the
+   same, so the rule is one for all three bits and `chmod a-w` does what
+   its name says.
+10. **An entry's refusals answer FreeBSD's errors for the mount options
+    that make them**: `EROFS` for an entry without `write`, which
+    `mount -r` makes, and `EACCES` for one without `exec`, which
+    `noexec` makes. `ENOTCAPABLE` answers only the refusals no mount
+    option names, `socket` without `net` and a start without the right
+    to start commands. Each check answers its own error, and a test of
+    each refusal catches a wrong one.
+11. **Release 0.2 takes the identity commands, the long listing and
+    `ns` of the caller's own session and programs**, the first three
+    steps of the
+    [order of work](plan.md#order-of-work-authority-at-the-shell); the
+    rest follows 0.2.
+12. **Who comes in remotely is
+    [design-login.md](design-login.md#who-comes-in-remotely)'s**: a
+    remote login comes in as a principal of its own, `remote`, and on a
+    published image never as `root`, over SSH or the BLE console.
+
 ### Open decisions
 
-1. **Whether a file's read and write bits gate.** This document is
-   written with them gating, as one triplet that every tree enforces
-   for every holder. That is what [design-tmp.md](design-tmp.md)
-   ("Permissions") and [design-files.md](design-files.md) ("File
-   information") state, what every tree does
-   (`erx_fs:open_permitted/3`), and what OTP's own suite expects
-   (`otp/lib/kernel/test/file_SUITE.erl:1818-1833`, where a write to a
-   file of mode `0400` must fail with `eacces`). It rewords decision 13
-   of [design-app-model.md](design-app-model.md#decisions), which says
-   that only the execute bit gates and allows a storage service its own
-   refusal by a write bit. The other answer keeps decision 13 as
-   written: the trees drop the check, OTP's case becomes a documented
-   difference, and `chmod` refuses or ignores `r` and `w`.
-   **Recommended:** the bits gate. The rule becomes the same for all
-   three bits, the contradiction between the two designs closes with
-   no code changed, and `chmod a-w` does what its name says.
-2. **Whether a refusal by an entry is `ENOTCAPABLE` where FreeBSD's
-   mount options of the same names answer otherwise.** This document
-   is written with `ENOTCAPABLE` for every refusal by a holding, which
-   changes F5's `erofs` and the `EACCES` that
-   [design-app-model.md](design-app-model.md#refusals) gives an entry
-   without `exec`. The other answer keeps `EROFS` and `EACCES` for
-   those two and uses `ENOTCAPABLE` only for the rights beyond files;
-   [Alternatives considered](#alternatives-considered) and
-   [Departures](#departures-from-freebsd-and-posix) state the trade.
-   **Recommended:** `ENOTCAPABLE` throughout. One error for one cause
-   is what lets a person and a script tell a holding's refusal from a
-   file's and from a volume's.
-3. **Which steps release 0.2 takes.** The steps that change only
-   commands of the shell are small.
-   **Recommended:** steps 2 to 4 of the
-   [order of work](plan.md#order-of-work-authority-at-the-shell), the
-   identity commands, the long listing and `ns` of the caller's own
-   session and programs, and the rest after 0.2.
+None.
 
 ## References
 

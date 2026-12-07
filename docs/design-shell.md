@@ -978,7 +978,18 @@ with `ENOENT` ([design-files.md](design-files.md#resolving-a-path));
 naming `/bin` among `within`'s paths keeps the program commands, and `-f`
 names a right the session holds, as in `within -f inspect -- ps` or
 `within -f signal /bin /tmp -- xargs kill`, where `xargs` needs `/bin` to
-start `kill`. What `-f` hands over depends on what runs: a program's
+start `kill`. A path after `-w` is handed for writing too, as in
+`within /src -w /obj -- cc -c -o /obj/a.o /src/a.c`; the session must
+hold it for writing, or `within` refuses the line before anything
+starts and never hands the path read-only in silence
+([design-authority-ux.md](design-authority-ux.md#naming-is-granting)).
+When a job `within` started ends in failure and a program of it has a
+nonzero refusal count, the count of its requests its own holdings
+refused, which arrives with the program's end
+([design-programs.md](design-programs.md#failure-handling-diagnostics-and-debuggability),
+"Diagnostics"), the shell writes one fixed line to its own error
+stream, naming the program and pointing to `ns`, and never into the
+program's streams ([design-authority-ux.md](design-authority-ux.md#the-hint)). What `-f` hands over depends on what runs: a program's
 record holds the right, which its handler checks, and the command domain
 in which the program runs `ps` or `kill` receives a facet the system
 domain makes for that domain, since a facet acts for its grantee alone
@@ -2688,10 +2699,14 @@ and `umount` change the session domain's namespace
 ([design-files.md](design-files.md#building-binding-and-mounting)):
 
 * `mount`, with no argument, prints one line for each entry of the
-  namespace table, `SOURCE on POINT (TYPE, OPTIONS)`, as FreeBSD's does.
+  namespace table, `SOURCE on POINT (TYPE, OPTIONS)`, as FreeBSD's does;
+  an entry on a facet's grant has the facet's name and its root as its
+  SOURCE, the same from boot to boot, by the one function `ns` writes
+  its trees with ([design-authority-ux.md](design-authority-ux.md#seeing-what-is-held)).
 * `mount [-r] SOURCE DIR`, SOURCE a directory the session already
   reaches, such as `/media/disk0/s1`, places that tree at `DIR` too,
-  over `erx_ns:bind/2`, or `bind/3` with `[ro]` for `-r`. `-r` makes a
+  over `erx_ns:bind/3`, with `[ro]` for `-r`, and marks the entry as
+  one `mount` made, which `ns` shows. `-r` makes a
   read-only view: writes through `DIR` answer `erofs`, while what the
   entry reaches stays as its server serves it and other entries may
   still write it, which is weaker than a read-only file system
