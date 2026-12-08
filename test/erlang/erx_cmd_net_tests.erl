@@ -68,11 +68,13 @@ configuration_is_a_usage_error_test() ->
 
 options_and_their_defaults_test() ->
     ?assertMatch({ok, #{count := infinity, interval := 1000, size := 56, timeout := infinity,
-                        host := {10, 0, 2, 2}, name := <<"10.0.2.2">>}},
+                        source := any, host := {10, 0, 2, 2}, name := <<"10.0.2.2">>}},
                  erx_cmd_ping:options([<<"10.0.2.2">>])),
     ?assertMatch({ok, #{count := 3, interval := 250, size := 0, timeout := 5}},
                  erx_cmd_ping:options([<<"-c">>, <<"3">>, <<"-i0.25">>, <<"-s">>, <<"0">>,
-                                       <<"-t">>, <<"5">>, <<"192.168.86.1">>])).
+                                       <<"-t">>, <<"5">>, <<"192.168.86.1">>])),
+    ?assertMatch({ok, #{source := {10, 0, 2, 15}, host := {10, 0, 2, 2}}},
+                 erx_cmd_ping:options([<<"-S">>, <<"10.0.2.15">>, <<"10.0.2.2">>])).
 
 option_diagnostics_are_freebsds_test() ->
     Usage = fun(Args) ->
@@ -87,6 +89,15 @@ option_diagnostics_are_freebsds_test() ->
     %% A value is kept as typed; erx_cmd:diagnostic/2 escapes the line it is in.
     ?assertEqual(<<"invalid count of packets to transmit: `\e[2J'">>, Usage([<<"-c">>, <<"\e[2J">>])),
     ?assertEqual({error, {no_host, <<"example.org">>}}, erx_cmd_ping:options([<<"example.org">>])),
+    %% A source that is not an address is reported as a name -S cannot resolve, before the host.
+    ?assertEqual({error, {no_host, <<"wlan0">>}},
+                 erx_cmd_ping:options([<<"-S">>, <<"wlan0">>, <<"example.org">>])),
+?assertEqual({error, usage}, erx_cmd_ping:options([<<"10.0.2.2">>, <<"-S">>])),
+%% The source is resolved after every flag, and the last -S counts (ping.c:554).
+?assertEqual(<<"invalid count of packets to transmit: `0'">>,
+             Usage([<<"-S">>, <<"wlan0">>, <<"-c">>, <<"0">>])),
+?assertMatch({ok, #{source := {10, 0, 2, 15}}},
+             erx_cmd_ping:options([<<"-S">>, <<"wlan0">>, <<"-S">>, <<"10.0.2.15">>, <<"10.0.2.2">>])),
     ?assertEqual({error, usage}, erx_cmd_ping:options([])),
     ?assertEqual({error, usage}, erx_cmd_ping:options([<<"10.0.2.2">>, <<"10.0.2.3">>])),
     ?assertEqual({error, usage}, erx_cmd_ping:options([<<"-f">>, <<"10.0.2.2">>])).
@@ -141,7 +152,12 @@ small_requests_carry_no_time_test() ->
 no_reply_is_total_loss_test() ->
     R = erx_cmd_ping:sent(2, 0, erx_cmd_ping:sent(1, 0, erx_cmd_ping:sent(0, 0, erx_cmd_ping:new(56)))),
     ?assertEqual(<<"PING 10.0.2.9 (10.0.2.9): 56 data bytes\n">>,
-                 text(erx_cmd_ping:header(#{host => {10, 0, 2, 9}, name => <<"10.0.2.9">>}, 56))),
+                 text(erx_cmd_ping:header(#{host => {10, 0, 2, 9}, name => <<"10.0.2.9">>,
+                                            source => any}, 56))),
+    %% With -S, FreeBSD's header names the source (ping.c:823-826).
+    ?assertEqual(<<"PING 10.0.2.9 (10.0.2.9) from 10.0.2.15: 56 data bytes\n">>,
+                 text(erx_cmd_ping:header(#{host => {10, 0, 2, 9}, name => <<"10.0.2.9">>,
+                                            source => {10, 0, 2, 15}}, 56))),
     ?assertEqual(<<"\n--- 10.0.2.9 ping statistics ---\n"
                    "3 packets transmitted, 0 packets received, 100.0% packet loss\n">>,
                  text(erx_cmd_ping:statistics(#{name => <<"10.0.2.9">>}, R))).
@@ -154,7 +170,7 @@ no_reply_is_total_loss_test() ->
 a_stream_of_replies_does_not_stop_the_count_test_() ->
     {timeout, 30, fun() ->
         Sock = spawn_link(fun flooding_socket/0),
-        Opts = #{count => 2, interval => 10, size => 56, timeout => infinity,
+        Opts = #{count => 2, interval => 10, size => 56, timeout => infinity, source => any,
                  host => {10, 0, 2, 2}, name => <<"10.0.2.2">>},
         Self = self(),
         Pinger = spawn_link(fun() ->

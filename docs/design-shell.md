@@ -941,8 +941,11 @@ lines are
 **`ifconfig [-a] [interface]`** writes an interface in FreeBSD's layout,
 flags, netmask in hex and broadcast included, selects one by name and
 refuses an unknown one; a configuring argument or a bad flag is a usage
-error. **`ping`** takes FreeBSD's options with their diagnostics and
-writes FreeBSD's reply lines and statistics. Its pure core counts a reply
+error. **`ping`** takes FreeBSD's options `-c`, `-i`, `-S`, `-s` and `-t`
+with their diagnostics and writes FreeBSD's reply lines and statistics.
+`-S src_addr` binds its echo socket to an address of the machine, which
+sets the requests' source and, as on FreeBSD, not the interface they
+leave through ([design-network-stack.md](design-network-stack.md#addresses-and-routes)). Its pure core counts a reply
 only for a sequence number it sent and remembers, marks and counts a
 duplicate, and takes each round-trip time from its own send record, never
 from the reply's data, since a reply is data any host on the path can

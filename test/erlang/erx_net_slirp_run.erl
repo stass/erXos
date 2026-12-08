@@ -75,7 +75,7 @@ arp(If) ->
 %% An echo request from an echo socket; slirp's reply comes back to the socket that
 %% holds its identifier.
 ping(_If) ->
-    {ok, Sock} = erx_gen_icmp:open(),
+    {ok, Sock} = erx_gen_icmp:open(any),
     Payload = <<"erx_net ping">>,
     Result = case erx_gen_icmp:send(Sock, {10, 0, 2, 2}, 1, #{data => Payload}) of
                  ok ->

@@ -747,6 +747,16 @@ handing call's socket process exit and its connection's, is not yet looked for. 
 
 ## Security residuals
 
+* [Medium] network stack, bound sources (`erx_net_frame:path/3`, `erx_icmp_sock`,
+  `erx_net_bind`): a source is checked against the machine's addresses only when a socket is
+  bound, as FreeBSD checks it only in `rip_bind` and `in_pcbbind`, so a datagram or echo socket
+  bound to an address the machine later loses (a new DHCP lease, a removed address) keeps
+  sending from it, possibly another host's address, and an echo socket may send it to a
+  broadcast address. Checking a given IPv4 source against the snapshot in `path/3`, as it
+  checks a scoped IPv6 source, would make it hold for every sender and give the echo and
+  datagram binds one definition of the machine's addresses (`erx_net_tables:machine/1` reads
+  every row; `erx_icmp_sock` reads the snapshot's current ones).
+
 * [Medium] network stack, route ranking (`erx_net_route` `best/1`, `erx_dhcp4_core`
   `destination_ok/4`): routes of equal prefix and metric rank by install order, so a DHCP server
   on the interface that bound first can teach a classless route (option 121) for another

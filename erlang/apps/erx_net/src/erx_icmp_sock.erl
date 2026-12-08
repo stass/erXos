@@ -36,7 +36,16 @@ sequence number: that is its owner's part, as it is ping's.
 
 **Sending.** An echo request carries the socket's identifier, the given sequence number
 and data, over the path the current configuration gives (`erx_net_frame:path/3`, `ip/4`)
-with the TTL asked for (`default`, the path's), and goes through erx_net_tx. A full
+with the TTL asked for (`default`, the path's), and goes through erx_net_tx. A socket
+opened with a source (`local`, `ping -S`) is bound to it as FreeBSD's `rip_bind` binds a
+raw socket (`sys/netinet/raw_ip.c:951-962`): an address the machine does not hold at the
+open is refused `eaddrnotavail`, and every request carries that source
+(`raw_ip.c:487`). The source chooses no interface: the path is the destination's route's,
+as `ip_output` looks its route up by destination alone (`ip_output.c:480`). Unlike a bound
+FreeBSD raw socket, which receives only datagrams addressed to its address
+(`raw_ip.c:284-285`), the socket takes echo replies by identifier alone, whatever address
+they came to, which is what ping(8) sees: it binds only its sending socket and receives on
+another, unbound one (`sbin/ping/ping.c:245-247`, `:921`). A full
 transmit path answers `{error, enobufs}`. As FreeBSD's `rip_output` does, a request may go
 to a broadcast address.
 
@@ -70,6 +79,9 @@ erx_net_tables watches it in the grant's place, since the grant's account is not
 -record(state, {owner :: pid(),
                 origin :: erx_net_admit:origin(),
                 ident :: 0..16#ffff,
+                %% What every request asks of its path: a broadcast allowed, and the
+                %% source the socket is bound to, if it is.
+                path_opts :: #{broadcast := true, src => erx_net_addr:addr()},
                 credit :: erx_net_credit:credit(),
                 push_credit = 0 :: non_neg_integer(),
                 queue = queue:new() :: queue:queue(term()),
@@ -78,13 +90,14 @@ erx_net_tables watches it in the grant's place, since the grant's account is not
                 counters = #{} :: #{atom() => pos_integer()}}).
 
 -type options() :: #{owner := pid(), origin := erx_net_admit:origin(), grant := pid(),
-                     limit => pos_integer()}.
+                     local := any | inet:ip4_address(), limit => pos_integer()}.
 
 %% --- API -------------------------------------------------------------------------
 
 -doc """
 Opens an echo socket linked to the calling process, for the socket process `owner`, whose
-messages arrive by `origin`, as a socket of `grant`. Options: `limit`, the replies that may wait (16 when absent).
+messages arrive by `origin`, as a socket of `grant`, bound to the source `local` unless it
+is `any`. Options: `limit`, the replies that may wait (16 when absent).
 """.
 -spec open(options()) -> {ok, pid()} | {error, term()}.
 open(#{owner := Owner} = Opts) when is_pid(Owner) ->
@@ -93,7 +106,16 @@ open(#{owner := Owner} = Opts) when is_pid(Owner) ->
 %% --- gen_server ------------------------------------------------------------------
 
 -doc false.
-init(#{owner := Owner, origin := Origin, grant := Grant} = Opts) ->
+init(#{local := Local} = Opts) ->
+    Config = erx_net_tables:configuration(),
+    case source(Local, Config) of
+        {ok, Src} -> bound(Opts, Src, Config);
+        {error, _} = Error -> Error
+    end.
+
+%% A socket bound to Src, or to none: its identifier taken, its owner watched. The
+%% configuration read for the source check is the one its first request is sent over.
+bound(#{owner := Owner, origin := Origin, grant := Grant} = Opts, Src, Config) ->
     ok = (erx_net_sup:runtime()):serve(?MAX_REQUEST),
     Credit = erx_net_credit:new(maps:get(limit, Opts, ?LIMIT_DEFAULT)),
     {Start, Gen} = erx_net_rand:uniform(?IDENTS, erx_net_rand:new(erx_net_clock:entropy(16))),
@@ -102,7 +124,8 @@ init(#{owner := Owner, origin := Origin, grant := Grant} = Opts) ->
     case bind(Start, ?IDENTS, #{pid => self(), credit => Credit, grant => Grant}) of
         {ok, Ident} ->
             _ = monitor(process, Owner),
-            {ok, #state{owner = Owner, origin = Origin, ident = Ident, credit = Credit, gen = Gen}};
+            {ok, #state{owner = Owner, origin = Origin, ident = Ident, path_opts = path_opts(Src),
+                        credit = Credit, gen = Gen, config = Config}};
         {error, Reason} ->
             {stop, Reason}
     end.
@@ -186,6 +209,21 @@ compact(Data) ->
 
 %% --- Sending ---------------------------------------------------------------------
 
+%% The source the socket is bound to: none for `any`, else an address the machine holds in
+%% the configuration read at the open (rip_bind's ifa_ifwithaddr_check).
+source(any, _Config) ->
+    {ok, none};
+source(Local, {_Gen, Snap}) ->
+    Src = addr(Local),
+    case lists:member(Src, erx_net_frame:addresses(Snap)) of
+        true -> {ok, Src};
+        false -> {error, eaddrnotavail}
+    end.
+
+%% What every request of a socket bound to Src asks of its path.
+path_opts(none) -> #{broadcast => true};
+path_opts(Src) -> #{broadcast => true, src => Src}.
+
 %% The configuration, read again when its generation moved.
 configured(#state{config = Config} = S) ->
     Gen = erx_net_tables:generation(),
@@ -196,10 +234,11 @@ configured(#state{config = Config} = S) ->
 
 %% An echo request whose IPv4 datagram would pass 65535 bytes is refused before it is built,
 %% since erx_icmp4_wire encodes only messages that fit one.
-transmit(Dst, Seq, #{data := Data} = Opts, #state{ident = Ident, gen = Gen0, config = {_, Snap}} = S) ->
+transmit(Dst, Seq, #{data := Data} = Opts, #state{ident = Ident, path_opts = PathOpts, gen = Gen0,
+                                                  config = {_, Snap}} = S) ->
     maybe
         true ?= ?IP_HDR_LEN + ?ICMP_MINLEN + iolist_size(Data) =< ?IP_MAXPACKET orelse {error, emsgsize},
-        {ok, Path} ?= erx_net_frame:path(Dst, (maps:with([ttl], Opts))#{broadcast => true}, Snap),
+        {ok, Path} ?= erx_net_frame:path(Dst, maps:merge(maps:with([ttl], Opts), PathOpts), Snap),
         Request = erx_icmp4_wire:encode(#icmp4{type = ?ICMP_ECHO, code = 0, msg = {echo, Ident, Seq}}, Data),
         {ok, Packets, Gen} ?= erx_net_frame:ip(Path, ?PROTO_ICMP, Request, Gen0),
         {handed(erx_net_tx:send(Path, Packets)), S#state{gen = Gen}}

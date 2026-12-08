@@ -39,12 +39,13 @@ local_admitted() ->
     From = {self(), make_ref()},
     [?assertEqual({ok, Request, From}, erx_net_admit:request({'$gen_call', From, Request}, local))
      || Request <- [{tcp_connect, inet, {192, 0, 2, 1}, 80, [binary], 1000}, {udp_open, inet, any, 0, []},
-                    {icmp_open, inet}, interfaces, resolver, watch_resolver]].
+                    {icmp_open, inet, any}, {icmp_open, inet, {10, 0, 2, 15}}, interfaces, resolver,
+                    watch_resolver]].
 
 grantee_admitted() ->
     From = {pid_of(?GRANTEE), [alias | ref_of(?GRANTEE)]},
-    Message = {erx_origin, ?GRANTEE, {'$gen_call', From, {icmp_open, inet}}},
-    ?assertEqual({ok, {icmp_open, inet}, From}, erx_net_admit:request(Message, ?GRANTEE)).
+    Message = {erx_origin, ?GRANTEE, {'$gen_call', From, {icmp_open, inet, any}}},
+    ?assertEqual({ok, {icmp_open, inet, any}, From}, erx_net_admit:request(Message, ?GRANTEE)).
 
 other_domain_unknown() ->
     From = {pid_of(?OTHER), make_ref()},
@@ -86,6 +87,8 @@ bounds_refused() ->
                     {udp_open, inet, any, 0, Long},
                     {udp_open, inet, {1, 2, 3}, 0, []},
                     {icmp_open, inet6},
+                    {icmp_open, inet},
+                    {icmp_open, inet, {1, 2, 3}},
                     {reserve_buffer, make_ref(), snd, -1},
                     {spawn, erlang, halt}]],
     ?assertMatch({ok, _, From}, erx_net_admit:request({'$gen_call', From, {tcp_connect, inet, Ip, 80,
@@ -156,6 +159,8 @@ grant_test_() ->
       {"a local process's call of a remote grant is left out", fun remote_bare_dropped/0},
       {"the interfaces pass the client's check", fun interfaces_checked/0},
       {"an echo socket is its caller's, and ends with it", fun icmp_open_owned/0},
+      {"an echo socket bound to an address of the machine sends from it; another is refused",
+       fun icmp_open_bound/0},
       {"a listener is its caller's, holds its key, and ends with it", fun tcp_listen_owned/0},
       {"a listen with an option the listener does not take is refused einval",
        fun tcp_listen_option_refused/0},
@@ -180,7 +185,7 @@ remote_other_domain_dropped() ->
 remote_foreign_owner_dropped() ->
     {ok, Grant} = remote_grant(),
     Tag = make_ref(),
-    Grant ! {erx_origin, ?GRANTEE, {'$gen_call', {pid_of(?OTHER), Tag}, {icmp_open, inet}}},
+    Grant ! {erx_origin, ?GRANTEE, {'$gen_call', {pid_of(?OTHER), Tag}, {icmp_open, inet, any}}},
     Grant ! {erx_origin, ?GRANTEE, {'$gen_call', {self(), Tag}, {tcp_connect, inet, {10, 0, 2, 2}, 80, [], infinity}}},
     ?assertEqual(#{unknown => 2, refused => 0}, erx_net_grant:counts(Grant)),
     nothing(Tag).
@@ -208,7 +213,7 @@ interfaces_checked() ->
 
 icmp_open_owned() ->
     Self = self(),
-    Owner = spawn(fun() -> Self ! {opened, gen_server:call(erx_net_grant, {icmp_open, inet})},
+    Owner = spawn(fun() -> Self ! {opened, gen_server:call(erx_net_grant, {icmp_open, inet, any})},
                            receive stop -> ok end
                   end),
     Sock = receive {opened, {ok, S}} -> S after ?WAIT -> error(no_open) end,
@@ -216,6 +221,34 @@ icmp_open_owned() ->
     Ref = monitor(process, Sock),
     Owner ! stop,
     receive {'DOWN', Ref, process, Sock, _} -> ok after ?WAIT -> error(socket_outlived_owner) end.
+
+%% An echo socket bound to a source, as FreeBSD's ping -S binds its raw socket
+%% (sbin/ping/ping.c:554-576, sys/netinet/raw_ip.c:951-962): its requests leave from that
+%% address, here the second of en0's, the one the path would not choose; an address the
+%% machine does not hold is refused eaddrnotavail, and one the grant's addresses limit does
+%% not list eacces, while an unbound echo socket stays allowed under that limit.
+icmp_open_bound() ->
+    routed(),
+    [{en0, Me, Iface}] = ets:lookup(erx_net_ifs, en0),
+    true = ets:insert(erx_net_ifs, {en0, Me, Iface#{driver := self()}}),
+    true = ets:insert(erx_net_addrs, {{Me, <<10, 0, 2, 16>>}, Me, 0,
+                                      #{addr => <<10, 0, 2, 16>>, plen => 24, ifname => en0, flags => [],
+                                        broadcast => <<10, 0, 2, 255>>}}),
+    _ = ets:update_counter(erx_net_gen, gen, 1),
+    ?assertEqual({error, eaddrnotavail}, gen_server:call(erx_net_grant, {icmp_open, inet, {10, 0, 2, 99}})),
+    {ok, Sock} = gen_server:call(erx_net_grant, {icmp_open, inet, {10, 0, 2, 16}}),
+    ?assertEqual(ok, call(Sock, {echo_send, {10, 0, 2, 2}, 7, default, <<"x">>})),
+    Frame = receive {transmit, [F]} -> iolist_to_binary(F) after ?WAIT -> error(no_frame) end,
+    ?assertMatch(<<_:12/binary, 16#0800:16, _:12/binary, 10, 0, 2, 16, 10, 0, 2, 2, _/binary>>, Frame),
+    ok = gen_server:stop(erx_net_grant),
+    {ok, Narrow} = erx_net_grant:start_link(local, #{addresses => [{10, 0, 2, 15}]}),
+    try
+        ?assertEqual({error, eacces}, gen_server:call(Narrow, {icmp_open, inet, {10, 0, 2, 16}})),
+        ?assertMatch({ok, _}, gen_server:call(Narrow, {icmp_open, inet, {10, 0, 2, 15}})),
+        ?assertMatch({ok, _}, gen_server:call(Narrow, {icmp_open, inet, any}))
+    after
+        ok = gen_server:stop(Narrow)
+    end.
 
 %% A listen on port 0 from a socket process of its own: the grant answers the listener,
 %% whose key the bind claimed for the grant with the listener's entry, and whose sockname
@@ -286,7 +319,7 @@ sockets_limit() ->
     ok = gen_server:stop(erx_net_grant),
     routed(),
     Opens = [{tcp_listen, inet, any, 0, []}, {tcp_connect, inet, {10, 0, 2, 2}, 80, [], infinity},
-             {udp_open, inet, any, 0, []}, {icmp_open, inet}],
+             {udp_open, inet, any, 0, []}, {icmp_open, inet, any}],
     lists:foreach(fun(Kind) -> holds_one(Kind, Opens) end, [adopt | Opens]).
 
 holds_one(Kind, Opens) ->

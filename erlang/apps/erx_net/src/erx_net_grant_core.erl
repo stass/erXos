@@ -28,7 +28,7 @@ bind checks the port against them (erx_net_bind:avail/2), so there is one check 
 The grant's other limits and its account are not built.
 """.
 
--export([new/1, room/1, admits/2, open/4, reserve/5, release/3, exited/2, bind_ports/3]).
+-export([new/1, room/1, admits/2, open/4, reserve/5, release/3, exited/2, bind_ports/3, bind_source/2]).
 -export_type([sockets/0, sizes/0]).
 
 %% The design's default `buffers` limit, 16 MiB across the grant's sockets.
@@ -158,6 +158,19 @@ bind_ports(Kind, Local, Limits) when (Kind =:= tcp_listen orelse Kind =:= udp), 
         {true, none} -> {error, eacces};        % a listener the grant may not open
         {true, all} -> {ok, Ports};
         {true, Listen} -> {ok, intersect(Ports, Listen)}
+    end.
+
+-doc """
+Whether the grant whose limits are `Limits` may bind an echo socket to the source `Local`:
+`any`, an unbound socket whose source the path chooses, as for a connect, always; an
+address only when the `addresses` limit lets the grant bind it, as for bind_ports/3.
+""".
+-spec bind_source(inet:ip4_address() | any, map()) -> ok | {error, eacces}.
+bind_source(any, Limits) when is_map(Limits) -> ok;
+bind_source(Local, Limits) when is_map(Limits) ->
+    case address(Local, maps:get(addresses, Limits, all)) of
+        true -> ok;
+        false -> {error, eacces}
     end.
 
 %% The ports the `listen` limit lets a bind of Kind claim: all of `ports`, its own ranges, or

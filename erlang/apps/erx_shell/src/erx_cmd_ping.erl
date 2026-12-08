@@ -3,7 +3,7 @@
 
 -module(erx_cmd_ping).
 -moduledoc """
-`ping [-c count] [-i wait] [-s packetsize] [-t timeout] host`: sends ICMP echo requests
+`ping [-c count] [-i wait] [-S src_addr] [-s packetsize] [-t timeout] host`: sends ICMP echo requests
 to an IPv4 host and writes each reply, then the statistics, as FreeBSD's ping does
 (sbin/ping/ping.c, ping(8)). The host is an address in dotted form; ping resolves
 no names, and one that is not an address is reported as FreeBSD reports a name it
@@ -13,6 +13,15 @@ Flags, as FreeBSD's: `-c` stops after that many requests, `-i` waits that many s
 between requests (1 when absent; a fraction allowed down to 1 ms, as root may), `-s`
 sends that many data bytes (56 when absent, at most 65507, which an IPv4 datagram
 holds), and `-t` ends ping after that many seconds (1 to 3600) however many replies came.
+`-S` sends from that source address, which must be an address of the machine in dotted
+form, as FreeBSD binds its socket to it (ping.c:554-578): the header then names it
+(`PING host (addr) from src_addr: ...`), a source that is not an address is reported as
+the host is, and one the machine does not hold, or the domain's grant does not let it
+bind, is `ping: bind: ...` with status 1. As on FreeBSD, the source chooses no interface:
+the requests leave through the interface of the destination's route, whichever interface
+holds the source (docs/design-network-stack.md, "Addresses and routes"). The last `-S`
+counts, resolved after every flag and before the host, as FreeBSD resolves it, and
+`-S 0.0.0.0` binds nothing, as `rip_bind` skips it, though the header names it.
 A value out of range is FreeBSD's usage diagnostic with status 64. Without `-c` or
 `-t`, ping runs until it is interrupted, which ends it without the statistics.
 
@@ -46,7 +55,7 @@ directly; run/2 owns the socket and the clock.
 
 -behaviour(erx_cmd).
 -erx_command(ping).
--erx_usage("ping [-c count] [-i wait] [-s packetsize] [-t timeout] host").
+-erx_usage("ping [-c count] [-i wait] [-S src_addr] [-s packetsize] [-t timeout] host").
 %% The network stack is a service of the system domain: a session reaches it
 %% only through its net facet.
 -erx_needs([net]).
@@ -68,6 +77,7 @@ directly; run/2 owns the socket and the clock.
 
 -type options() :: #{count := pos_integer() | infinity, interval := pos_integer(),
                      size := 0..?MAXPAYLOAD, timeout := 1..?MAXALARM | infinity,
+                     source := any | inet:ip4_address(),
                      host := inet:ip4_address(), name := binary()}.
 
 -doc """
@@ -95,11 +105,21 @@ fail(Ctx, Text, Status) ->
     erx_cmd:diagnostic(Ctx, [<<"ping: ">>, Text]),
     {error, {reported, Status}}.
 
-%% FreeBSD's ping ends with EX_OSERR when it cannot open its socket.
-ping(Opts, Ctx) ->
-    case erx_gen_icmp:open() of
+%% FreeBSD's ping ends with EX_OSERR when it cannot open its socket, and with status 1 when
+%% it cannot bind it to the -S source (ping.c:576-578). Only the bind refuses an open with
+%% eaddrnotavail (an address the machine does not hold) or eacces (one the domain's grant
+%% does not let it bind). 0.0.0.0 binds nothing, as rip_bind skips it (raw_ip.c:953).
+ping(#{source := Source} = Opts, Ctx) ->
+    Local = case Source of
+                {0, 0, 0, 0} -> any;
+                _ -> Source
+            end,
+    case erx_gen_icmp:open(Local) of
         {ok, Sock} ->
             ping(Sock, Opts, Ctx);
+        {error, Reason} when Local =/= any, (Reason =:= eaddrnotavail orelse Reason =:= eacces) ->
+            erx_cmd:report(Ctx, <<"bind">>, Reason),
+            {error, {reported, <<"1">>}};
         {error, Reason} ->
             erx_cmd:report(Ctx, <<"socket">>, Reason),
             {error, {reported, <<"71">>}}
@@ -201,13 +221,21 @@ range, `{no_host, Name}` for a host that is not an IPv4 address.
 -spec options([binary()]) ->
           {ok, options()} | {error, usage | {usage, iodata()} | {no_host, binary()}}.
 options(Args) ->
-    Defaults = #{count => infinity, interval => 1000, size => ?DEFDATALEN, timeout => infinity},
+    Defaults = #{count => infinity, interval => 1000, size => ?DEFDATALEN, timeout => infinity,
+                 source => any},
     maybe
-        {ok, Flags, [Name]} ?= operands(erx_cmd:getopt(Args, "c:i:s:t:")),
+        {ok, Flags, [Name]} ?= operands(erx_cmd:getopt(Args, "c:i:S:s:t:")),
         {ok, Opts} ?= flags(Flags, Defaults),
+        {ok, Source} ?= source(maps:get(source, Opts)),
         {ok, Host} ?= host(Name),
-        {ok, Opts#{host => Host, name => Name}}
+        {ok, Opts#{source := Source, host => Host, name => Name}}
     end.
+
+%% The source, as FreeBSD resolves it after the flags and before the host (ping.c:554-575):
+%% like the host, only an address in dotted form, anything else a name that cannot be
+%% resolved.
+source(any) -> {ok, any};
+source(Text) -> host(Text).
 
 operands({ok, Flags, [Name]}) -> {ok, Flags, [Name]};
 operands({ok, _, _}) -> {error, usage};
@@ -231,6 +259,9 @@ flag($i, Value) ->
         {ok, Ms} when Ms >= 1, Ms =< 16#7fffffff -> {ok, interval, Ms};
         _ -> invalid(<<"invalid timing interval">>, Value)
     end;
+%% The source as typed, the last -S given, resolved after every flag (source/1).
+flag($S, Value) ->
+    {ok, source, Value};
 flag($s, Value) ->
     case integer(Value) of
         {ok, N} when N >= 0, N =< ?MAXPAYLOAD -> {ok, size, N};
@@ -346,9 +377,11 @@ time(#{timing := false}, _Ms) -> [].
 ms(Ms) -> float_to_binary(float(Ms), [{decimals, 3}]).
 
 -doc "The line ping writes first.".
--spec header(#{host := inet:ip4_address(), name := binary(), atom() => term()}, non_neg_integer()) -> iodata().
-header(#{host := Host, name := Name}, Size) ->
-    [<<"PING ">>, Name, <<" (">>, inet:ntoa(Host), <<"): ">>, integer_to_binary(Size), <<" data bytes\n">>].
+-spec header(#{host := inet:ip4_address(), name := binary(), source := any | inet:ip4_address(),
+                atom() => term()}, non_neg_integer()) -> iodata().
+header(#{host := Host, name := Name, source := Source}, Size) ->
+    [<<"PING ">>, Name, <<" (">>, inet:ntoa(Host), $), [[<<" from ">>, inet:ntoa(Source)] || Source =/= any],
+     <<": ">>, integer_to_binary(Size), <<" data bytes\n">>].
 
 -doc "The statistics ping writes last.".
 -spec statistics(#{name := binary(), atom() => term()}, tally()) -> iodata().

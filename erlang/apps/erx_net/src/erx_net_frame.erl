@@ -528,12 +528,14 @@ link_addr(#{link := ethernet}, <<_:96, Low:32>>) -> <<16#3333:16, Low:32>>.
 %% in6_selectsrc over the outgoing interface for IPv6, and for IPv4 that interface's
 %% address whose prefix holds the next hop, else its first. A given scoped source must be
 %% an address of the outgoing interface, so no link-local source leaves its zone
-%% (ip6_output.c:824-854).
-source(Dst, #{out := Out}, #{src := Src}, #{addrs := Addrs}) ->
+%% (ip6_output.c:824-854), and a given IPv4 loopback source leaves only through the
+%% loopback interface, never on the wire (RFC 1122, ip_output.c:733-739).
+source(Dst, #{out := Out, iface := #{link := Link}}, #{src := Src}, #{addrs := Addrs}) ->
     SameFamily = byte_size(Src) =:= byte_size(Dst),
     InZone = byte_size(Src) =/= 16 orelse not scoped(Src)
         orelse lists:any(fun(#{addr := A, ifname := If}) -> A =:= Src andalso If =:= Out end, Addrs),
-    case SameFamily andalso InZone of
+    OffWire = Link =:= none orelse byte_size(Src) =/= 4 orelse not erx_net_addr:is_loopback(Src),
+    case SameFamily andalso InZone andalso OffWire of
         true -> {ok, Src};
         false -> {error, eaddrnotavail}
     end;

@@ -131,7 +131,7 @@ grant_ok({udp_open, inet, Local, Port, Options}) ->
     (Local =:= any orelse ip4(Local)) andalso within(Port, 0, 16#ffff) andalso short(Options);
 grant_ok({tcp_listen, inet, Local, Port, Options}) ->
     (Local =:= any orelse ip4(Local)) andalso within(Port, 0, 16#ffff) andalso short(Options);
-grant_ok({icmp_open, inet}) -> true;
+grant_ok({icmp_open, inet, Local}) -> Local =:= any orelse ip4(Local);
 grant_ok(interfaces) -> true;
 grant_ok(resolver) -> true;
 grant_ok(watch_resolver) -> true;
@@ -324,7 +324,7 @@ grant_request() ->
         4 -> {tcp_connect, inet, ip(), port(1), options()};
         5 -> {udp_open, inet, pick([any, any, ip(), x]), port(0), options()};
         6 -> {udp_open, inet, pick([any, ip()]), port(0), options()};
-        7 -> pick([{icmp_open, inet}, {icmp_open, inet6}, {icmp_open}, interfaces, resolver, watch_resolver]);
+        7 -> pick([{icmp_open, inet, pick([any, ip(), x])}, {icmp_open, inet}, {icmp_open, inet6}, {icmp_open}, interfaces, resolver, watch_resolver]);
         8 -> pick([{reserve_buffer, make_ref(), pick([snd, rcv, other]), pick([0, 1500, -1, x])},
                    {reserve_buffer, make_ref()}, {release_buffers, make_ref()}, {release_buffers, x}, counts,
                    {counts}, {reserve_buffer}]);

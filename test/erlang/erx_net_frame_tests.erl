@@ -87,6 +87,21 @@ gateway_and_longest_match_test() ->
     ?assertEqual({eth0, v6("fe80::1"), neighbour, v6("2001:db8::5")},
                  via(path(v6("2001:db8:9::1")))).
 
+%% A route is chosen by its destination alone (docs/design-network-stack.md, "Addresses and
+%% routes"; FreeBSD's ip_output.c:480): a sender bound to eth1's address still leaves through
+%% eth0, the default route's interface, with eth1's address as its source.
+a_given_source_does_not_choose_the_interface_test() ->
+    ?assertEqual({eth0, v4("10.0.0.1"), neighbour, v4("10.1.0.5")},
+                 via(path(v4("8.8.8.8"), #{src => v4("10.1.0.5")}))).
+
+%% A loopback source never leaves on the wire (RFC 1122; FreeBSD ip_output.c:733-739): a
+%% sender bound to 127.0.0.1 reaches the stack itself, but nothing through eth0.
+a_loopback_source_stays_off_the_wire_test() ->
+    ?assertEqual({error, eaddrnotavail},
+                 erx_net_frame:path(v4("8.8.8.8"), #{src => v4("127.0.0.1")}, config())),
+    ?assertMatch({lo0, _, _, <<127, 0, 0, 1>>},
+                 via(path(v4("127.0.0.1"), #{src => v4("127.0.0.1")}))).
+
 loopback_for_an_address_of_the_stack_test() ->
     %% The link header on the loopback interface is the zone of the address.
     ?assertEqual({lo0, v4("10.0.0.5"), {fixed, eth0}, v4("10.0.0.5")}, via(path(v4("10.0.0.5")))),

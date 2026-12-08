@@ -2331,7 +2331,10 @@ by destination only (`sys/netinet/ip_output.c:480`, `:519`) and
 `in_pcbladdr` uses that route only to choose an unbound socket's source
 (`sys/netinet/in_pcb.c:1192-1260`); FreeBSD's `ping -S` binds its
 socket to the source address and nothing more (`sbin/ping/ping.c:452`,
-`:554-576`).
+`:554-576`), and erXos's `ping -S` binds its echo socket the same way
+(`{icmp_open, inet, Local}`), refused `eaddrnotavail` for an address the
+machine does not hold, as `rip_bind` refuses it
+(`sys/netinet/raw_ip.c:951-957`).
 
 The network domain's configuration names each interface's mode:
 `static` with addresses, routes and name servers; `dhcp`, for which the
@@ -4689,7 +4692,7 @@ principal's policy:
 | `time_wait` | connections in TIME-WAIT | 4,096 |
 | `ports` | `[{Lo, Hi}]`, inclusive ranges of the local ports the grant may bind explicitly; ports below 1,024 only when listed, as FreeBSD requires privilege for them (`ipport_reservedhigh`, `in_pcb.c:132`). A facet row states it as a set of at most 16 ports, which replaces the default and which the mint takes as one-port ranges; a port below 1,024 is listed by one grant of a network domain alone (property 15 of [design-system.md](design-system.md#the-manifest)) | `[{1024, 65535}]` |
 | `listen` | `true`, `false` or `[{Lo, Hi}]`: whether the grant may listen, and on which of its `ports`; a listener's bind may claim the ports both hold. A facet row states it as a set of at most 16 of its `ports`, taken as one-port ranges, or leaves it out for `true`; no row states `false` | `true` |
-| `addresses` | `all` or `[Addr]`, `Addr` an address tuple such as `{10, 0, 2, 15}`, the local addresses the grant may bind, a listener's or a datagram socket's; when it is a list, a bind to `any` is refused with `{error, eacces}` | `all` |
+| `addresses` | `all` or `[Addr]`, `Addr` an address tuple such as `{10, 0, 2, 15}`, the local addresses the grant may bind, a listener's, a datagram socket's or an echo socket's source; when it is a list, a bind to `any` is refused with `{error, eacces}`, except an echo socket's, which binds nothing and lets the path choose its source, as a connect does (`erx_net_grant_core:bind_source/2`) | `all` |
 | `share` | reductions per period, the facet's share | the policy's |
 | `max_request` | the largest decoded request the grant and its sockets take; the runtime drops a larger one before it is queued | fixed, not a policy's: the schema's largest request, which the generator computes |
 
@@ -5005,7 +5008,7 @@ socket process, so no open request names one (**Opening**, in
 | `inet:peername/1`, `inet:sockname/1`, `inet:port/1` | forwarded | `peername`, `sockname` | socket |
 | `inet:getstat/1,2` of a TCP socket | from the counts it keeps ([Options](#options), **Statistics**) | none | none |
 | `inet:getifaddrs/0`, `inet:gethostname/0`, `ifconfig` | no socket process: the caller calls the grant through `erx_inet:call/1`, which admits the answer ([Untrusted input](#untrusted-input)); `inet:getifaddrs/0` builds its answer from the interfaces' records | `interfaces`, `hostname` | grant |
-| `erx_gen_icmp:open/0`, which `ping` uses | started by the stub, owned by the caller, which calls the grant | `{icmp_open, Family}` | grant |
+| `erx_gen_icmp:open/1`, which `ping` uses | started by the stub, owned by the caller, which calls the grant | `{icmp_open, Family, Local}` | grant |
 
 A socket closes when its owner exits, as a `gen_tcp` socket does: the
 socket process monitors its owner. The pushed messages are stock's:

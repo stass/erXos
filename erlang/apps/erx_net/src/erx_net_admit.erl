@@ -28,7 +28,8 @@ operations, within its bounds:
   timer, 4294967295 ms;
 * `{udp_open, inet, Local, Port, Opts}` and `{tcp_listen, inet, Local, Port, Opts}`: `any`
   or an IPv4 address, a port from 0, at most 64 options;
-* `{icmp_open, inet}`, `interfaces`, `resolver` and `watch_resolver`.
+* `{icmp_open, inet, Local}`: `any` or an IPv4 address;
+* `interfaces`, `resolver` and `watch_resolver`.
 
 The admitted request comes back with its caller, `{ok, Request, From}`, and the caller's
 pid is the owner of what the request opens: no request names an owner of its own. A call
@@ -119,7 +120,7 @@ here with its signatures.
 -type grant_request() :: {tcp_connect, inet, inet:ip4_address(), 1..16#ffff, list(), timeout()}
                        | {udp_open, inet, any | inet:ip4_address(), 0..16#ffff, list()}
                        | {tcp_listen, inet, any | inet:ip4_address(), 0..16#ffff, list()}
-                       | {icmp_open, inet} | interfaces | resolver | watch_resolver
+                       | {icmp_open, inet, any | inet:ip4_address()} | interfaces | resolver | watch_resolver
                        | {adopt, #{snd := pos_integer(), rcv := non_neg_integer()}}
                        | {reserve_buffer, reference(), snd | rcv, non_neg_integer()}
                        | {release_buffers, reference()} | counts.
@@ -176,7 +177,8 @@ grant({udp_open, inet, Local, Port, Opts}) ->
     local_bind(Local, Port, Opts);
 grant({tcp_listen, inet, Local, Port, Opts}) ->
     local_bind(Local, Port, Opts);
-grant({icmp_open, inet}) -> true;
+grant({icmp_open, inet, Local}) ->
+    Local =:= any orelse (is_tuple(Local) andalso ?IS_IP4(Local));
 grant(interfaces) -> true;
 grant(resolver) -> true;
 grant(watch_resolver) -> true;

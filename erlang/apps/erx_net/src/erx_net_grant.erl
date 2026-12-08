@@ -44,8 +44,10 @@ protocol to, its messages arriving by the grantee's origin; `Local` is `any` or 
 address and `Port` 0 for an ephemeral port; the socket binds it explicitly within the
 ports erx_net_grant_core:bind_ports/3 allows (erx_net_bind:bind/2), and an address the
 grant's `addresses` does not list is refused with `eacces`. Options are the socket
-process's own, so a non-empty list is refused with `einval`. `{icmp_open, inet}` starts an
-echo socket (erx_icmp_sock) for the caller likewise.
+process's own, so a non-empty list is refused with `einval`. `{icmp_open, inet, Local}`
+starts an echo socket (erx_icmp_sock) for the caller likewise, bound to the source `Local`
+unless it is `any`: an address the grant's `addresses` does not list is refused with
+`eacces` (erx_net_grant_core:bind_source/2), as for a bind.
 
 **Listen.** `{tcp_listen, inet, Local, Port, Opts}` starts a listener (erx_tcp_listen),
 linked to the grant, for the caller, its socket process: `Local` is `any` or an IPv4
@@ -295,8 +297,14 @@ act({tcp_listen, inet, Local, Port, Opts}, {Owner, _}, #{grantee := Grantee, lim
                     end
             end,
     open_unbuffered(Start, S);
-act({icmp_open, inet}, {Owner, _}, #{grantee := Grantee} = S) ->
-    Start = fun() -> erx_icmp_sock:open(#{owner => Owner, origin => Grantee, grant => self()}) end,
+act({icmp_open, inet, Local}, {Owner, _}, #{grantee := Grantee, limits := Limits} = S) ->
+    Start = fun() ->
+                    maybe
+                        ok ?= erx_net_grant_core:bind_source(Local, Limits),
+                        erx_icmp_sock:open(#{owner => Owner, origin => Grantee, grant => self(),
+                                             local => Local})
+                    end
+            end,
     open_unbuffered(Start, S);
 act(counts, _From, #{unknown := Unknown, refused := Refused} = S) ->
     {reply, #{unknown => Unknown, refused => Refused}, S};

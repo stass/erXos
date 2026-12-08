@@ -72,7 +72,7 @@ fails is dropped and the rest of the answer, its name servers included, is loade
 -type request() :: {tcp_connect, inet, inet:ip4_address(), inet:port_number(), [term()], timeout()}
                  | {udp_open, inet, any | inet:ip4_address(), inet:port_number(), [term()]}
                  | {tcp_listen, inet, any | inet:ip4_address(), inet:port_number(), [term()]}
-                 | {icmp_open, inet}
+                 | {icmp_open, inet, any | inet:ip4_address()}
                  | interfaces
                  | resolver
                  | watch_resolver.
