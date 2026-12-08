@@ -50,7 +50,7 @@ module Erx
                     BackendCore::REFUSED, *NativeRoot::DOMAIN_LIBRARY_GUEST, 'test/guest/native_domain/guest.c'].freeze
     ROOT_FLAGS = ['-DERX_DOM_TEST_HOOKS', NativeRoot::DOMAIN_TEST_RELEASE_FLAG].freeze
     PROGRAM_SOURCES = [*NativeRoot::TASK, 'test/guest/native_domain/program.c'].freeze
-    CASES = %w[library warm halt fault stop lanes space_refused own_budget own_budget_spaces code offline erts logger crypto ssh_key erts_refused crash jit_reload jit_write_rx
+    CASES = %w[library warm halt fault stop lanes space_refused own_budget own_budget_spaces slot_probe slots code offline erts logger crypto ssh_key erts_refused crash jit_reload jit_write_rx
                  jit_run_rw jit_crypto jit_ssh_key connection
                  exports refs origins link_warm link link_area link_undo link_end undo
                  given_undo given given_kept].freeze

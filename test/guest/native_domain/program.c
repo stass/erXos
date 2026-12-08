@@ -11,7 +11,8 @@
  * through a null pointer, "wait" sleeps until its domain is stopped, and
  * CODE_WORD followed by a code object's value in its table checks what the
  * session's copy allows (code_check), "space" asks for a domain's space
- * (space_check), and "own_budget" asks for a sub-space (own_budget_check).
+ * (space_check), "own_budget" asks for a sub-space (own_budget_check), and "slots"
+ * looks for a task, factory, thread or scheduler capability in every slot (slots_check).
  */
 
 #include <stdbool.h>
@@ -23,6 +24,7 @@
 #include "liberx/backend/fiasco/service.h"
 #include "liberx/backend/fiasco/task_start.h"
 #include "test/guest/native_domain/modes.h"
+#include "test/guest/native_domain/slot_probe.h"
 
 /* Whether the release slice, mapped at the boot page's address, begins with RELEASE_TEXT. */
 static bool
@@ -167,6 +169,25 @@ word_is(const char *word, const char *text)
 	return (word[at] == '\0');
 }
 
+/*
+ * No slot of a domain holds a task, factory, thread or scheduler capability
+ * (docs/design-fiasco.md, "Who holds what"): the root places in a task only its
+ * pager gate, its threads' semaphores and its handles' IRQ objects. Every slot
+ * of the object space is asked. HALT_STATUS, else SLOTS_STATUS plus the kind found
+ * plus the slot's number shifted left by SLOTS_SHIFT.
+ */
+static int64_t
+slots_check(void)
+{
+	for (uint64_t slot = 0; slot < ERX_FIASCO_OBJ_SPACE_SLOTS; slot++) {
+		const slot_kind_t kind = slot_kind((l4_cap_idx_t)(slot << L4_CAP_SHIFT));
+
+		if (kind != SLOT_NONE)
+			return (SLOTS_STATUS + kind + (int64_t)(slot << SLOTS_SHIFT));
+	}
+	return (HALT_STATUS);
+}
+
 int64_t
 erx_task_main(const uint64_t args[ERX_FIASCO_START_ARGS])
 {
@@ -186,6 +207,8 @@ erx_task_main(const uint64_t args[ERX_FIASCO_START_ARGS])
 		return (space_check(info));
 	if (word_is(word, "own_budget"))
 		return (own_budget_check(info));
+	if (word_is(word, "slots"))
+		return (slots_check());
 	if (word_is(word, "fault"))
 		*(volatile uint64_t *)(uintptr_t)0 = 1;
 	for (;;)

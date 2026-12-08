@@ -66,6 +66,7 @@
 #include "liberx/backend/fiasco/vm.h"
 #include "test/guest/native_domain/library.h"
 #include "test/guest/native_domain/modes.h"
+#include "test/guest/native_domain/slot_probe.h"
 
 #define PROGRAM		"boot/native-domain"
 #define ERTS		"runtimes/emu"
@@ -2095,6 +2096,30 @@ case_end(const char *name, const erx_dom_spec_t *spec, run_action_t action, erx_
 	say_case(name, passed && erx_fiasco_vm_free_pages() == before && handles_used() == held);
 }
 
+/*
+ * No task capability (docs/design-fiasco.md, "The release's cases"): a domain's probe
+ * of every slot finds no task, factory, thread or scheduler (program.c, slots_check).
+ * The probe is first shown to find each kind where the root holds one, its own base
+ * capabilities, each as its own kind and not as one probed before it, so a probe
+ * that finds nothing finds nothing because nothing is there.
+ */
+static void
+case_slots(uint32_t program)
+{
+	static const l4_cap_idx_t own[SLOT_KINDS_END] = {
+		[SLOT_TASK] = L4_BASE_TASK_CAP,
+		[SLOT_FACTORY] = L4_BASE_FACTORY_CAP,
+		[SLOT_THREAD] = L4_BASE_THREAD_CAP,
+		[SLOT_SCHEDULER] = L4_BASE_SCHEDULER_CAP,
+	};
+	bool probes = true;
+
+	for (slot_kind_t kind = SLOT_THREAD; kind < SLOT_KINDS_END; kind++)
+		probes = probes && slot_kind(own[kind]) == kind;
+	say_case("slot_probe", probes);
+	case_end("slots", request_for("slots", program, 0), RUN_PLAIN, ERX_DOM_END_HALT, HALT_STATUS);
+}
+
 /* Domain id's row of the root's code object table, or NULL. */
 static erx_dom_code_t *
 code_row(uint32_t id)
@@ -2852,6 +2877,7 @@ erx_fiasco_root_main(void)
 	 */
 	case_end("own_budget", request_for("own_budget", program, 0), RUN_PLAIN, ERX_DOM_END_HALT, HALT_STATUS);
 	case_end("own_budget_spaces", spaces_request("own_budget", program), RUN_PLAIN, ERX_DOM_END_HALT, HALT_STATUS);
+	case_slots(program);
 	case_code(program);
 	case_offline(program);
 	case_end("erts", erts_request(erts), RUN_PLAIN, ERX_DOM_END_HALT, 0);

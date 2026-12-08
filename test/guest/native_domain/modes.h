@@ -18,6 +18,9 @@
  * sub-space (plus 2), or the installed budget answering otherwise than its SPACES says (plus 3).
  */
 #define OWN_BUDGET_STATUS	90
+/* "slots": a slot holding a kind of slot_probe.h's slot_kind_t, plus the kind, plus the slot shifted by SLOTS_SHIFT. */
+#define SLOTS_STATUS	100
+#define SLOTS_SHIFT	8
 /* "code:" and the 16 lower-case hex digits of the copy the root writes into the boot page. */
 #define CODE_WORD	"code:"
 #define CODE_DIGITS	16
