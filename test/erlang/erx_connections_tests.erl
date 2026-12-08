@@ -38,7 +38,7 @@ agent_test_() ->
                          {connection, fun connection/1},
                          {area_down, fun area_down/1}, {area_lost, fun area_lost/1},
                          {area_lost_then_down, fun area_lost_then_down/1}, {area_refused, fun area_refused/1},
-                         {malformed_calls, fun malformed_calls/1}]]
+                         {malformed_calls, fun malformed_calls/1}, {stop, fun stop_asked/1}]]
     %% area_collected starts its own agent, with erx_area:map/4 in place of the stand-in fun.
     ++ [{"area_collected", fun area_collected/0}].
 
@@ -50,7 +50,7 @@ with_agent(Case) ->
 
 %% The agent, registered as start/2 registers it, with the stand-in opener, once its
 %% name is taken, so erx_connections:dropped/0 reaches it; the test is its net_kernel
-%% and its domain pid.
+%% and its domain pid, and its init: the stand-in for init:stop/0 tells the test.
 start() ->
     Test = self(),
     start(fun(Command) ->
@@ -68,7 +68,8 @@ start(Open, MapArea) ->
                           process_flag(trap_exit, true),
                           true = register(erx_connections, self()),
                           Test ! {registered, self()},
-                          erx_connections:introduced(Test, ?SYSTEM, Test, Open, MapArea)
+                          erx_connections:introduced(Test, ?SYSTEM, Test, Open, MapArea,
+                                                                     fun() -> Test ! init_stop, ok end)
                   end),
     receive {registered, Agent} -> Agent end.
 
@@ -601,6 +602,23 @@ malformed_calls(Agent) ->
                 {grant, #{}}, become_installer, {close_side, ?PEER, stopped}, nothing],
     [Agent ! {'$gen_call', From, Request} || From <- [not_a_from, {self(), make_ref(), extra}], Request <- Requests],
     ?assertEqual(Dropped + 2 * length(Requests), erx_connections:dropped()),
+    ?assert(is_process_alive(Agent)).
+
+stop_asked(Agent) ->
+    %% The machine's ordered end asks the domain to stop (docs/design-system.md,
+    %% "Stopping the domains"): the agent acts only on the whole {erx_origin, System,
+    %% erx_stop} from the system connection. One in another domain's envelope, a bare
+    %% one from a local process and a system envelope nested in another domain's are
+    %% each dropped and counted, and leave init running; the one from the system domain
+    %% calls init:stop/0, and the agent goes on serving.
+    Agent ! {erx_origin, ?PEER, erx_stop},
+    Agent ! erx_stop,
+    Agent ! {erx_origin, ?PEER, {erx_origin, ?SYSTEM, erx_stop}},
+    ?assertEqual(3, erx_connections:dropped()),
+    ?assertEqual(none, receive init_stop -> init_stop after 0 -> none end),
+    record(Agent, erx_stop),
+    ?assertEqual(3, erx_connections:dropped()),
+    ?assertEqual(init_stop, receive init_stop -> init_stop after 2000 -> timeout end),
     ?assert(is_process_alive(Agent)).
 
 area_down(Agent) ->

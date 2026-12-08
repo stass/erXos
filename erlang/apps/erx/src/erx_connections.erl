@@ -30,7 +30,7 @@
 %% A domain's agent past its system connection's hand-over, and the system domain's agent,
 %% which start/2 runs and the host test (test/erlang/erx_connections_tests.erl) runs with
 %% a stand-in opener.
--export([introduced/5, system_sides/2]).
+-export([introduced/6, system_sides/2]).
 
 %% The lane driver's port_control command that finishes the port (erx_lane_drv.c).
 -define(CONTROL_FINISH, 2).
@@ -191,19 +191,22 @@ serve(Kernel, {PeerId, PeerNode, DomainPid}) ->
         exit:shutdown -> exit(shutdown);
         Class:Reason -> erx_dist:unavailable(system_connection, {Class, Reason})
     end,
-    introduced(Kernel, PeerId, DomainPid, fun lane_open/1, fun erx_area:map/4).
+    introduced(Kernel, PeerId, DomainPid, fun lane_open/1, fun erx_area:map/4, fun init:stop/0).
 
 %% A domain's agent serving the records of the system domain SystemId's domain pid
 %% DomainPid (records/3), with net_kernel Kernel taking each introduced connection's
 %% port, which Open opens from its open command. The domain pid is also where the
 %% domain's mints reply (erx_facet:minted/2), so the agent names it in the persistent
-%% term {erx, domain_pid} before it serves anything.
+%% term {erx, domain_pid} before it serves anything. Stop asks the agent's own runtime to
+%% stop: init:stop/0, but in a host test.
 -spec introduced(pid(), pos_integer(), pid(), fun((string()) -> port()),
-                 fun((non_neg_integer(), pos_integer(), write | read, reference()) -> {ok, term()} | {error, term()})) ->
+                 fun((non_neg_integer(), pos_integer(), write | read, reference()) -> {ok, term()} | {error, term()}),
+                 fun(() -> ok)) ->
           no_return().
-introduced(Kernel, SystemId, DomainPid, Open, MapArea) ->
+introduced(Kernel, SystemId, DomainPid, Open, MapArea, Stop) ->
     persistent_term:put({erx, domain_pid}, DomainPid),
     records(#{kernel => Kernel, system => SystemId, domain_pid => DomainPid, open => Open, map_area => MapArea,
+              stop => Stop,
               app => {waiting, []}, waiters => #{}, reported => false, facets => {waiting, []}}, #{}, 0).
 
 %% An introduced connection's port, on the lane driver.
@@ -443,7 +446,11 @@ hand_over(Kernel, #{port := Port} = Connection) ->
 %% * each introduced port's end, and net_kernel's end;
 %% * a pixel area's unmap, and erx_area:open/1's question for a peer's area;
 %% * in an app's session, the app's record, from the system connection once, and
-%%   erx_app's question for it (app/0).
+%%   erx_app's question for it (app/0);
+%% * in the same envelope alone, erx_stop, the machine's ordered end asking the domain to
+%%   stop, at which the agent calls its runtime's init:stop/0 and goes on serving
+%%   (docs/design-system.md, "Stopping the domains"); a second changes nothing, since
+%%   init, once stopping, does nothing with another stop.
 %% What else arrives is dropped and counted in Dropped, so its queue stays empty
 %% (docs/design-domains.md, "Messages between the domain service and a runtime"). Held is
 %% each introduced connection by the peer's domain id, as {Phase, Port, Monitor, Area}:
@@ -455,7 +462,7 @@ hand_over(Kernel, #{port := Port} = Connection) ->
 %% time, each once the last is answered, so a connection_up names a peer the agent holds
 %% nothing for; one that does not is the system domain's fault and is dropped, its
 %% capabilities left in their slots.
-%% Env is what the agent works with, as introduced/5 gives it, with, as app,
+%% Env is what the agent works with, as introduced/6 gives it, with, as app,
 %% {waiting, Askers} until the app's record comes and {record, App} from then on
 %% (app/0); the system domain sends the record once, so a second is dropped. Its
 %% reported is whether the agent has reported itself, and its facets {waiting, Froms},
@@ -496,6 +503,9 @@ records(#{kernel := Kernel, system := SystemId} = Env, Held, Dropped) ->
                 false ->
                     records(Env, Held, Dropped + 1)
             end;
+        {erx_origin, SystemId, erx_stop} ->
+            ok = (map_get(stop, Env))(),
+            records(Env, Held, Dropped);
         {erx_connection_inserted, SystemId, _Port} when not map_get(reported, Env) ->
             map_get(domain_pid, Env) ! {erx_agent, self()},
             records(Env#{reported := true}, Held, Dropped);
