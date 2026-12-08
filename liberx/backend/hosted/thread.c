@@ -41,10 +41,16 @@
 /* How much of a caller's stack the address sanitizer is told of: it reads only the top. */
 #define ASAN_STACK_SPAN	UINT64_C(65536)
 
+/*
+ * A thread's record goes FREE, CREATED, STARTED, ENDED, FREE. erx_pthread_create_executor's
+ * record goes FREE, STARTED, FREE: the host joins that pthread, never through a clear word.
+ */
 typedef enum thread_state {
 	THREAD_FREE = 0,
 	THREAD_CREATED,
-	THREAD_STARTED
+	THREAD_STARTED,
+	/* Gone, as a deleted thread natively: its handle names no thread, but its index waits for the word's clear. */
+	THREAD_ENDED
 } thread_state_t;
 
 /* The creator writes these under thread_lock; once started, the thread reads its own start record freely. */
@@ -80,6 +86,13 @@ thread_slot(uint64_t thread)
 	return (&threads[thread - HANDLE_BASE]);
 }
 
+/* Whether a record holds a thread a handle can name: created or running, not ended or free. */
+static bool
+thread_exists(const hosted_thread_t *record)
+{
+	return (record->state == THREAD_CREATED || record->state == THREAD_STARTED);
+}
+
 /* save keeps the stack being left's fake frames for its return; NULL ends them, for a stack never returned to. */
 static void
 sanitizer_before_switch(void **save, uint64_t top)
@@ -104,8 +117,9 @@ sanitizer_after_switch(void *saved)
 
 /*
  * On the pthread's own stack again: nothing of the caller's stack is used from here on.
- * The order is native's contract: the word clears while the handle and the slot are
- * still this thread's, so no new thread can be mistaken for it by the word's holder.
+ * The order is native's contract (docs/design-fiasco.md, "Thread exit"): the thread ends
+ * first, so a joiner woken by the word finds its handle naming no thread; the index goes
+ * back last, so no new thread can be mistaken for it by the word's holder.
  */
 static _Noreturn void
 thread_finish(void *arg)
@@ -115,11 +129,12 @@ thread_finish(void *arg)
 	uint64_t word;
 
 	sanitizer_after_switch(self->asan_fake_stack);
-	if (self->release_size != 0 && erx_vm_release(ERX_CAP_SELF, self->release_base, self->release_size) != ERX_OK)
-		erx_hosted_fatal("erx: hosted: a thread's stack would not release\n");
 	(void)pthread_mutex_lock(&thread_lock);
 	word = self->clear_word;
+	self->state = THREAD_ENDED;
 	(void)pthread_mutex_unlock(&thread_lock);
+	if (self->release_size != 0 && erx_vm_release(ERX_CAP_SELF, self->release_base, self->release_size) != ERX_OK)
+		erx_hosted_fatal("erx: hosted: a thread's stack would not release\n");
 	if (word != 0) {
 		atomic_store_explicit((_Atomic uint32_t *)(uintptr_t)word, 0, memory_order_release);
 		(void)erx_umtx_wake(word, 1);
@@ -316,7 +331,7 @@ erx_hosted_thread_map(uint64_t map[2])
 	map[0] = map[1] = 0;
 	(void)pthread_mutex_lock(&thread_lock);
 	for (uint32_t index = 0; index < THREADS_MAX; index++)
-		if (threads[index].state != THREAD_FREE)
+		if (thread_exists(&threads[index]))
 			map[index / 64] |= UINT64_C(1) << (index % 64);
 	(void)pthread_mutex_unlock(&thread_lock);
 }
@@ -336,7 +351,7 @@ erx_thread_set_affinity(uint64_t thread, uint64_t mask)
 
 	(void)pthread_mutex_lock(&thread_lock);
 	slot = thread_slot(thread);
-	exists = slot != NULL && slot->state != THREAD_FREE;
+	exists = slot != NULL && thread_exists(slot);
 	(void)pthread_mutex_unlock(&thread_lock);
 	if (slot == NULL)
 		return (ERX_ESTALE);
@@ -351,7 +366,7 @@ erx_thread_set_clear_word(uint64_t thread, uint64_t word)
 
 	(void)pthread_mutex_lock(&thread_lock);
 	self = thread_slot(thread);
-	if (self != NULL && self->state != THREAD_FREE) {
+	if (self != NULL && thread_exists(self)) {
 		self->clear_word = word;
 		status = ERX_OK;
 	}

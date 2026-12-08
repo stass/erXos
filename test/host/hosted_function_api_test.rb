@@ -73,6 +73,17 @@ class HostedFunctionApiTest < Minitest::Test
     output
   end
 
+  # Writes a copy of file with original replaced and returns { file => copy }, the form
+  # build's replaced: takes. original must occur exactly once, so an edit cannot land on a
+  # later look-alike unnoticed.
+  def edited(file, original, replacement)
+    source = File.read(File.join(ROOT, file))
+    assert_equal 1, source.scan(original).size, "#{file}: the edit's text must occur exactly once"
+    copy = File.join(@directory, File.basename(file))
+    File.write(copy, source.sub(original) { replacement })
+    { file => copy }
+  end
+
   def run_set(binary, env: {}) = Open3.capture2e(env, binary, stdin_data: '')
 
   def assert_clean(log, status)
@@ -93,6 +104,17 @@ class HostedFunctionApiTest < Minitest::Test
     end
   end
 
+  # A joiner returns once its thread's clear word is woken, and join_loop then checks
+  # that the joined handle names no thread while the exiting thread may still hold its
+  # index. A pause right after the wake makes that interleaving near-certain in each of
+  # its rounds, so the case passes only if the thread ended before its word cleared.
+  JOIN_WINDOW = ['liberx/backend/hosted/thread.c', "\t\t(void)erx_umtx_wake(word, 1);\n",
+                 "\t\t(void)erx_umtx_wake(word, 1);\n\t\t(void)usleep(1000);\n"].freeze
+
+  def test_a_joined_handle_names_no_thread_while_its_index_is_held
+    assert_clean(*run_set(build('join-window', replaced: edited(*JOIN_WINDOW))))
+  end
+
   # Seeds whose path runs only when a host page holds several erXos pages (16 KiB on Apple
   # Silicon): there a decommitted page beside a committed one stays mapped and is cleaned.
   HOST_PAGE_SEEDS = ['a decommitted page keeps its bytes'].freeze
@@ -102,11 +124,8 @@ class HostedFunctionApiTest < Minitest::Test
       if HOST_PAGE_SEEDS.include?(name) && Etc.sysconf(Etc::SC_PAGESIZE) <= 4096
         skip "a host page of erXos's own size has no committed sibling, so the seeded path never runs"
       end
-      source = File.read(File.join(ROOT, file))
-      assert_includes source, original, 'the seed no longer applies'
-      seeded = File.join(@directory, File.basename(file))
-      File.write(seeded, source.sub(original) { replacement })
-      binary = build("seed-#{name}", flags: ['-Wno-unused-function', '-Wno-unused-parameter'], replaced: { file => seeded })
+      binary = build("seed-#{name}", flags: ['-Wno-unused-function', '-Wno-unused-parameter'],
+                                       replaced: edited(file, original, replacement))
       log, = run_set(binary)
       refute_includes log.lines.map(&:chomp), "erx: function-api: #{broken} ok", log
     end

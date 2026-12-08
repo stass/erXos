@@ -537,6 +537,12 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Bugs by subsystem
 
+* [Medium] Thread exit, `liberx/backend/fiasco/thread.c` (`erx_fiasco_thread_set_clear_word`, `reaper_reap`):
+  a clear word set between the reaper's delete and its recycle is accepted, because the record stays used until
+  the recycle, and races the reaper's unlocked reads of `clear_word`, so the caller can get `ERX_OK` for a word
+  that is never cleared. No caller does it (musl sets the word before the start). Give the record the hosted
+  backend's ended state (`liberx/backend/hosted/thread.c`, `THREAD_ENDED`), set under the thread lock where the
+  reaper takes the word, and accept a clear word only for a created or started thread.
 * [Low] Admission, `liberx/backend/core/handles.c` (`caller_root`) and `liberx/backend/fiasco/object.c`
   (`erx_fiasco_caller_root`, `object_facts`): whether the caller is the root has two derivations, the core's space
   record 0 and the backend's task index, kept in step only by `object_facts`' refusal when they disagree, which fails
