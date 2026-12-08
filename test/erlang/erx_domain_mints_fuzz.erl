@@ -169,8 +169,9 @@ introduced(#shell{intros = Intros} = Shell) ->
 
 %% A mint's reply: to a request the shell sent, from its server, mostly with a facet the
 %% server owns; or from the wrong domain, with the wrong tag, or with a facet of a
-%% third domain, a forged pid, a tree that is no plain name, the other kind of service's
-%% reply or no {ok, Pid}.
+%% third domain, a forged pid, a tree that is no plain name, a grant number that is no
+%% positive integer, a tree reply with a bare pid, the other kind of service's reply or no
+%% {ok, Pid}.
 minted(#shell{mints = Mints, ids = Ids} = Shell) ->
     {Origin, Tag, Facet, Name} =
         case maps:to_list(Mints) of
@@ -188,7 +189,10 @@ minted(#shell{mints = Mints, ids = Ids} = Shell) ->
     Reply = case rand:uniform(6) of
                 1 -> random_term();
                 2 -> pick([{error, busy}, {ok, self()}, {ok, Facet, extra}, ok, {ok, fun() -> Facet end},
-                           {ok, Facet, <<"../x">>}, {ok, Facet, <<"a/b">>}, {ok, Facet}, {ok, Facet, <<"t">>}]);
+                           {ok, {Facet, 1}, <<"../x">>}, {ok, {Facet, 1}, <<"a/b">>}, {ok, Facet},
+                           {ok, {Facet, 1}, <<"t">>}, {ok, {Facet, 9}, <<"data">>}, {ok, Facet, <<"data">>},
+                           {ok, {Facet, 0}, <<"data">>}, {ok, {Facet, -1}, <<"data">>},
+                           {ok, {Facet, 1.0}, <<"data">>}, {ok, {Facet}, <<"data">>}, {ok, {Facet, 1}}]);
                 _ -> honest_reply(Name, Facet)
             end,
     step({minted, Origin, Tag, Reply}, Shell#shell{mints = maps:remove(Tag, Mints)}).
@@ -269,14 +273,16 @@ act({install, Tag, GranteeId, Name, Interface, Facet}, Event, Core, Shell) ->
     {{_, Name} = Key, {installing, {ServerId, GranteeId}, Tag, Facet}} = pending(Tag, Core),
     {Server, _} = grant_of(Key),
     #{Server := {ServerId, ready, Node, _}} = Shell#shell.rows,
-    %% A tree service's facet carries the plain name its server's reply gave and the rights
-    %% of its row, rw since no facet row of the model states rights; any other's is the pid.
+    %% A tree service's facet carries the grant and the plain name its server's reply gave
+    %% and the rights of its row, rw since no facet row of the model states rights; any
+    %% other's is the pid.
     {Pid, Reply} = case Facet of
-                       {P, Tree, Rights} ->
+                       {{P, No} = Grant, Tree, Rights} ->
+                           (is_integer(No) andalso No > 0) orelse fail(install_of_unnumbered_grant, Tag),
                            (is_tree(Name) andalso erx_9p_grammar:is_name(Tree))
                                orelse fail(install_of_unnamed_tree, Tag),
                            Rights =:= rw orelse fail(install_with_other_rights, Tag),
-                           {P, {ok, P, Tree}};
+                           {P, {ok, Grant, Tree}};
                        P ->
                            is_tree(Name) andalso fail(install_without_tree, Tag),
                            {P, {ok, P}}
@@ -308,9 +314,13 @@ progressed({introduced, Tag, ok}, Before, Actions, _After, _Shell) ->
         [] -> ok
     end;
 progressed({minted, Origin, Tag, Reply}, Before, Actions, _After, #shell{rows = Rows})
-  when is_tuple(Reply), tuple_size(Reply) >= 2, element(1, Reply) =:= ok, is_pid(element(2, Reply)) ->
-    Facet = element(2, Reply),
-    Owned = [Key || {_, Name} = Key := {minting, {S, _}, T} <- Before, T =:= Tag, S =:= Origin,
+  when is_tuple(Reply), tuple_size(Reply) >= 2, element(1, Reply) =:= ok ->
+    %% The facet's pid: bare in a message service's reply, in its grant in a tree's.
+    Facet = case element(2, Reply) of
+                {Pid, _No} -> Pid;
+                Pid -> Pid
+            end,
+    Owned = [Key || is_pid(Facet), {_, Name} = Key := {minting, {S, _}, T} <- Before, T =:= Tag, S =:= Origin,
                     Reply =:= honest_reply(Name, Facet),
                     {S2, ready, Node, _} <- [maps:get(element(1, grant_of(Key)), Rows, none)], S2 =:= S,
                     node(Facet) =:= Node, owner(Facet) =:= S],
@@ -379,11 +389,11 @@ pending(Tag, Core) ->
     end.
 
 %% The reply an honest server sends to a mint of service Name with facet Facet: for a
-%% service served as a tree, the facet with its tree, named after the service; for any
-%% other, the facet alone.
+%% service served as a tree, the grant, the facet and its number, with its tree, named
+%% after the service; for any other, the facet alone.
 honest_reply(Name, Facet) ->
     case is_tree(Name) of
-        true -> {ok, Facet, atom_to_binary(Name)};
+        true -> {ok, {Facet, 1}, atom_to_binary(Name)};
         false -> {ok, Facet}
     end.
 

@@ -113,7 +113,7 @@ pair's grantee, for the operation in installing with its tag. Anything else
 is dropped, as a dropped action logged and counted. A reply that counts
 settles its step: {ok, Facet}, Facet a pid the server's incarnation owns,
 or for a service of an interface abi/services declares served_as tree
-{ok, Facet, Tree}, Tree a plain name, moves to installing; any other reply
+{ok, {Facet, GrantNo}, Tree}, Tree a plain name, moves to installing; any other reply
 fails the operation (admitted/4). Since an operation
 exists only while its pair is current, a reply after either domain's end
 matches nothing. Refused, dropped, superseded and failed actions carry only bounded
