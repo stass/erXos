@@ -463,7 +463,7 @@ class CryptoSaeTest < Minitest::Test
   def clang = ENV.fetch('ERX_CLANG', 'clang')
 
   # OpenSSL's P-256 routines sae.c calls, from the tree's perlasm (Erx::HostP256).
-  def p256_objects = (@p256_objects ||= Erx::HostP256.objects(root: ROOT, directory: @directory, compiler: clang))
+  def p256_objects = (@p256_objects ||= Erx::HostP256.objects(root: ROOT, directory: @directory, compiler: clang, runner: @runner))
 
   # The host's libcrypto, OpenSSL 3 or later; the tree's 3.5.9 is built only for the target.
   def libcrypto_flags(kind)

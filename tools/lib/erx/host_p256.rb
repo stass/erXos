@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
 
-require 'open3'
 require_relative 'error'
 
 module Erx
@@ -36,45 +35,41 @@ module Erx
     module_function
 
     # Assembles the routines for compiler's target into directory and returns the
-    # objects to link, in order; raises Erx::Error naming the step that failed.
-    def objects(root:, directory:, compiler:)
-      family, format = target(compiler)
+    # objects to link, in order. Every step runs through runner (an Erx::Runner), so
+    # it has the caller's deadlines and logs; a failing step raises its CommandError.
+    def objects(root:, directory:, compiler:, runner:)
+      family, format = target(compiler, directory: directory, runner: runner)
       source = File.join(directory, 'ecp_nistz256.S')
       # x86_64-xlate.pl asks CC's assembler which instructions it takes.
-      run({ 'CC' => compiler }, 'perl', File.join(root, 'openssl/crypto/ec/asm', family.script),
-          family.flavours.fetch(format), source)
+      runner.run(['perl', File.join(root, 'openssl/crypto/ec/asm', family.script), family.flavours.fetch(format), source],
+                 name: 'p256-perlasm', deadline: DEADLINE, env: { 'CC' => compiler })
       object = File.join(directory, 'ecp_nistz256.o')
       # perlasm writes no stack note; an ELF linker other than lld would then make
       # the stack executable (OpenSSL's own build passes the same flag).
-      run({}, compiler, '-c', '-fPIC', *('-Wa,--noexecstack' if format == :elf),
-          '-I', File.join(root, 'openssl/crypto'), '-I', File.join(root, 'openssl/include'), source, '-o', object)
-      family.capability ? [object, capability_object(directory, compiler)] : [object]
+      runner.run([compiler, '-c', '-fPIC', *('-Wa,--noexecstack' if format == :elf),
+                  '-I', File.join(root, 'openssl/crypto'), '-I', File.join(root, 'openssl/include'), source, '-o', object],
+                 name: 'p256-assemble', deadline: DEADLINE)
+      family.capability ? [object, capability_object(directory, compiler, runner)] : [object]
     end
 
     # The family and object format of the compiler's default target, from its
     # triple: CPU first, then vendor and system.
-    def target(compiler)
-      triple = run({}, compiler, '-dumpmachine').strip
+    def target(compiler, directory:, runner:)
+      answer = File.join(directory, 'target-triple')
+      runner.run([compiler, '-dumpmachine'], name: 'p256-target', deadline: DEADLINE, stdout: answer)
+      triple = File.read(answer).strip
       cpu = triple.split('-').first
       family = FAMILIES[cpu] or raise Error, "OpenSSL's P-256 routines: no perlasm for host CPU #{cpu}"
       [family, triple.include?('-apple-') ? :macho : :elf]
     end
 
-    def capability_object(directory, compiler)
+    def capability_object(directory, compiler, runner)
       source = File.join(directory, 'ia32cap.c')
       File.write(source, CAPABILITY)
-      File.join(directory, 'ia32cap.o').tap { |object| run({}, compiler, '-c', '-fPIC', source, '-o', object) }
+      File.join(directory, 'ia32cap.o').tap do |object|
+        runner.run([compiler, '-c', '-fPIC', source, '-o', object], name: 'p256-ia32cap', deadline: DEADLINE)
+      end
     end
-
-    # Runs argv under its deadline and returns its output.
-    def run(environment, *argv)
-      output, status = Open3.capture2e(environment, 'gtimeout', '-k', '10', DEADLINE.to_s, *argv, stdin_data: '')
-      raise Error, "OpenSSL's P-256 routines: #{File.basename(argv.first)} failed:\n#{output}" unless status.success?
-
-      output
-    rescue Errno::ENOENT
-      raise Error, "OpenSSL's P-256 routines: gtimeout or #{argv.first} is missing"
-    end
-    private_class_method :target, :capability_object, :run
+    private_class_method :target, :capability_object
   end
 end

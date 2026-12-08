@@ -62,7 +62,9 @@ class CryptoSaeFuzzTest < Minitest::Test
     FileUtils.mkdir_p(corpus)
     @target.seeds.each { |name, bytes| File.binwrite(File.join(corpus, name), bytes) }
     program = File.join(directory, 'fuzz')
-    command = Erx::PackFuzz.compile_command(@target, root: ROOT, compiler: COMPILER, program: program)
+    runner = Erx::Runner.new(owner_root: directory, log_dir: File.join(directory, 'logs'))
+    objects = Erx::PackFuzz.p256_objects(@target, root: ROOT, compiler: COMPILER, program: program, runner: runner)
+    command = Erx::PackFuzz.compile_command(@target, root: ROOT, compiler: COMPILER, program: program, objects: objects)
     assert_includes command, SAE, 'the gate no longer builds the sae.c this test substitutes'
     output, status = Open3.capture2e(*command.map { |argument| argument == SAE ? sae : argument }, stdin_data: '')
     assert status.success?, output

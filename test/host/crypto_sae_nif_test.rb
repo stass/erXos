@@ -8,6 +8,7 @@ require 'open3'
 require 'tmpdir'
 require_relative '../fixtures/erlang_build'
 require_relative '../../tools/lib/erx/host_p256'
+require_relative '../../tools/lib/erx/runner'
 
 # crypto's SAE functions through the Erlang API (docs/design-wifi.md, "OTP's crypto:
 # SAE's arithmetic"): the tree's crypto NIF and crypto.erl, built for stock's emulator
@@ -71,7 +72,8 @@ class CryptoSaeNifTest < Minitest::Test
   def p256_objects(app)
     directory = File.join(app, 'p256')
     FileUtils.mkdir_p(directory)
-    Erx::HostP256.objects(root: ROOT, directory: directory, compiler: ENV.fetch('ERX_CLANG', 'clang'))
+    runner = Erx::Runner.new(owner_root: directory, log_dir: File.join(directory, 'logs'))
+    Erx::HostP256.objects(root: ROOT, directory: directory, compiler: ENV.fetch('ERX_CLANG', 'clang'), runner: runner)
   end
 
   # The object list of the tree's Makefile.in, which stock's configured makefile lacks sae.o in.

@@ -66,10 +66,17 @@ class LeafOutputsTest < Minitest::Test
     Erx.const_set(:ROOT, original)
   end
 
+  # A fake runner's answer to the compiler's triple, which OpenSSL's P-256 step
+  # (Erx::HostP256) reads from the file it names as the command's standard output.
+  def self.answer_triple(options)
+    File.write(options.fetch(:stdout), "aarch64-unknown-linux-gnu\n") if options[:name] == 'p256-target'
+  end
+
   def fake_fuzz_runner(failure: nil)
     actual = @runner
     Object.new.tap do |runner|
       runner.define_singleton_method(:run) do |argv, **options|
+        LeafOutputsTest.answer_triple(options)
         if options.fetch(:name) == 'abi-fuzz-corpus'
           actual.run([RbConfig.ruby, File.join(REPOSITORY, 'test/fuzz/abi_corpus.rb'), argv.last],
                      name: 'write-abi-corpus', deadline: 30)
@@ -132,6 +139,7 @@ class LeafOutputsTest < Minitest::Test
     commands = []
     recorder = Object.new.tap do |runner|
       runner.define_singleton_method(:run) do |argv, **options|
+        LeafOutputsTest.answer_triple(options)
         commands << [options.fetch(:name), argv]
         { 'state' => 'succeeded' }
       end
@@ -139,7 +147,8 @@ class LeafOutputsTest < Minitest::Test
     Erx::PackFuzz.run(root: @root, runner: recorder, runs: 1)
     kinds = Erx::PackFuzz.targets.map(&:kind)
     expected = kinds.map { |kind| "compile-#{kind}-fuzz" } + kinds.map { |kind| "#{kind}-fuzz" }
-    assert_equal expected, commands.map(&:first)
+    # The P-256 steps of crypto_sae's compile (Erx::HostP256) are no kind's own command.
+    assert_equal expected, commands.map(&:first).grep_v(/\Ap256-/)
     lane = commands.to_h.fetch('compile-lane-fuzz')
     assert_includes lane, File.join(@root, 'liberx/erx_lane.c')
     assert_includes lane, File.join(@root, 'tools/fuzz/lane_fuzz.c')

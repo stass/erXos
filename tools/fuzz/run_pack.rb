@@ -141,11 +141,10 @@ module Erx
     def targets = (@targets ||= load_targets(__dir__))
 
     # The command that builds target's fuzz program into program, public so a
-    # target's own test builds it as the gate does. A target building sae.c also
-    # links OpenSSL's P-256 routines, which it assembles first, beside program.
-    def compile_command(target, root:, compiler:, program:) =
-      [*compiler_invocation(target, root: root, compiler: compiler),
-       *p256_objects(target, root: root, compiler: compiler, program: program),
+    # target's own test builds it as the gate does. objects are the extra objects
+    # it links: p256_objects's, for a target building sae.c.
+    def compile_command(target, root:, compiler:, program:, objects: []) =
+      [*compiler_invocation(target, root: root, compiler: compiler), *objects,
        *pkg_config_flags(target, option: '--libs'), '-o', program]
 
     # The same compiler, flags and sources as compile_command, stopping after
@@ -169,17 +168,17 @@ module Erx
     # The -D flags of the macros that target declares.
     def define_flags(target) = target.defines.map { |name| "-D#{name}" }
 
-    # The objects of OpenSSL's P-256 routines (Erx::HostP256) for a target building
-    # crypto's sae.c, which calls them: a host's shared libcrypto need not export them.
-    def p256_objects(target, root:, compiler:, program:)
+    # The objects of OpenSSL's P-256 routines (Erx::HostP256), assembled through
+    # runner beside program, for a target building crypto's sae.c, which calls
+    # them: a host's shared libcrypto need not export them. Public so a target's
+    # own test links what the gate links.
+    def p256_objects(target, root:, compiler:, program:, runner:)
       return [] unless target.sources.include?('otp/lib/crypto/c_src/sae.c')
 
       directory = "#{program}-p256"
       FileUtils.mkdir_p(directory)
-      HostP256.objects(root: root, directory: directory, compiler: compiler)
+      HostP256.objects(root: root, directory: directory, compiler: compiler, runner: runner)
     end
-
-    private_class_method :p256_objects
 
     # pkg-config's --cflags or --libs for target's libraries; none for a target without.
     def pkg_config_flags(target, option:)
@@ -230,7 +229,8 @@ module Erx
     def compile_all(root:, runner:, compiler:, directory:)
       failures = targets.filter_map do |target|
         program = program_path(directory, target)
-        runner.run(compile_command(target, root: root, compiler: compiler, program: program),
+        objects = p256_objects(target, root: root, compiler: compiler, program: program, runner: runner)
+        runner.run(compile_command(target, root: root, compiler: compiler, program: program, objects: objects),
                    name: "compile-#{target.kind}-fuzz", deadline: COMPILE_DEADLINE)
         nil
       rescue Error => error
