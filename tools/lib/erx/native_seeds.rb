@@ -77,11 +77,12 @@ module Erx
                                         suite: :task, cpus: 1, expected: /yield FAILED/),
       'the pets ignored' => seed(Plant[WATCHDOG, "\t\tif (pet != last_pet) {", "\t\tif (false && pet != last_pet) {"],
                                  suite: :watchdog, cpus: 1, expected: /exited before completing its transcript/),
-      # The ack is the holder's own unmask (docs/design-fiasco.md, "Handles"); this one answers
-      # ERX_OK and unmasks nothing. A closed copy's ack, which the unmask's error answers
-      # ERX_ESTALE, is the first case to find it.
-      'the ack removed' => seed(Plant[STUBS, 'l4_is_valid_cap(slot) && !l4_msgtag_has_error(l4_irq_unmask(slot))', 'l4_is_valid_cap(slot)'],
-                                suite: :irq, cpus: 1, expected: /a ring after close reached the object/),
+      # The ack is the holder's own unmask (docs/design-fiasco.md, "Handles"); this one keeps the
+      # closed copy's refusal, which the capability's validity answers in the unmask's place,
+      # and unmasks nothing. The line stays masked after its first delivery, so the next
+      # character's wait is the first case to find the lost wake.
+      'the ack removed' => seed(Plant[STUBS, '!l4_msgtag_has_error(l4_irq_unmask(slot))', 'l4_msgtag_label(l4_task_cap_valid(L4_BASE_TASK_CAP, slot)) > 0'],
+                                suite: :irq, cpus: 1, expected: /a lost wake/),
       'the listed flag ignored' => seed(Plant[PARK, 'if ((park->listed & (UINT64_C(1) << event->object)) == 0) {', '{'],
                                         suite: :irq, cpus: 1, expected: /status page's ready disagrees/),
       'the interlock removed' => seed(Plant[PARK, EPOCHS, ''], suite: :irq, cpus: 1, expected: /a trigger before the park was lost/),
