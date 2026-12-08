@@ -18,7 +18,8 @@ variables and back, in the layouts of abi/formats/bwfm.txt.
   to zero. Of the elements only the RSN element
   goes to the firmware: brcmfmac hands it the association request's other elements
   as vendor elements alone (cfg80211.c:2494, 4908), and a PSK join's station has no
-  other; SAE's RSNXE is W5's.
+  other; SAE's RSNXE is W5's. An SAE join sets `wpa_auth` to WPA3-SAE and `auth` to
+  SAE's algorithm, 3 (brcmu_wifi.h:234; cfg80211.c:2027-2032, 2066-2068).
 * install/2: one `wsec_key` per key, as brcmfmac's add_key builds it
   (cfg80211.c:2898-2973): AES-CCM for every slot; the pairwise key at index 0 with
   the BSS's address, and each group key at its id with no address and the primary
@@ -70,13 +71,13 @@ the key.
 The security variables of a connect to a BSS of AKM, under PMF, with the station's
 Elements, in the order they are set.
 """.
--spec settings(none | psk | psk_sha256, erx_wifi_mlme:pmf(), erx_wifi_mlme:elements()) -> [variable()].
+-spec settings(none | psk | psk_sha256 | sae, erx_wifi_mlme:pmf(), erx_wifi_mlme:elements()) -> [variable()].
 settings(none, none, _Elements) ->
     [{wpaie, <<>>}, {wpa_auth, u32(?ERX_BWFM_WPA_AUTH_DISABLED)}, {wsec, u32(?ERX_BWFM_WSEC_NONE)},
      {auth, u32(?ERX_BWFM_AUTH_OPEN)}, {mfp, u32(?ERX_BWFM_MFP_NONE)}];
 settings(Akm, Pmf, #{rsn := Rsn}) when is_binary(Rsn) ->
     [{wpaie, Rsn}, {wpa_auth, u32(wpa_auth(Akm))}, {wsec, u32(?ERX_BWFM_WSEC_AES)},
-     {auth, u32(?ERX_BWFM_AUTH_OPEN)}, {mfp, u32(mfp(Pmf))}].
+     {auth, u32(auth(Akm))}, {mfp, u32(mfp(Pmf))}].
 
 -doc "The `wsec_key` that installs a key, the pairwise key bound to the BSS's address Bssid.".
 -spec install(erx_wifi_mlme:bssid(), erx_wifi_mlme:install()) -> binary().
@@ -119,7 +120,13 @@ sent(AssocInfo, ReqIes) ->
 u32(Value) -> <<Value:32/little>>.
 
 wpa_auth(psk) -> ?ERX_BWFM_WPA_AUTH_WPA2_PSK;
-wpa_auth(psk_sha256) -> ?ERX_BWFM_WPA_AUTH_WPA2_PSK_SHA256.
+wpa_auth(psk_sha256) -> ?ERX_BWFM_WPA_AUTH_WPA2_PSK_SHA256;
+wpa_auth(sae) -> ?ERX_BWFM_WPA_AUTH_SAE_PSK.
+
+%% The authentication algorithm: open for PSK, SAE's own for SAE, which the firmware
+%% then hands to the host as external authentication (cfg80211.c:2066-2068).
+auth(sae) -> ?ERX_BWFM_AUTH_SAE;
+auth(_Psk) -> ?ERX_BWFM_AUTH_OPEN.
 
 mfp(none) -> ?ERX_BWFM_MFP_NONE;
 mfp(capable) -> ?ERX_BWFM_MFP_CAPABLE;

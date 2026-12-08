@@ -107,7 +107,23 @@ class ErxBwfmMlmeTest < Minitest::Test
     Seed.new(fault: "an access point's temporary refusal, 802.11 status 30, failing the connect as any refusal",
              anchor: '?ERX_IEEE80211_STATUS_ASSOC_REJECTED_TEMPORARILY) -> refused_temporarily;',
              replacement: '?ERX_IEEE80211_STATUS_ASSOC_REJECTED_TEMPORARILY) -> none;',
-             catching_case: 'temporary_failures_name_their_cause_test')
+             catching_case: 'temporary_failures_name_their_cause_test'),
+    Seed.new(fault: "the off-channel dwell's end taken as an acknowledged frame",
+             anchor: '{mgmt_frame_txs, ?ERX_BWFM_EVENT_STATUS_SUCCESS} -> ok;',
+             replacement: '{_AnyTx, ?ERX_BWFM_EVENT_STATUS_SUCCESS} -> ok;',
+             catching_case: 'the_kept_packet_ids_status_is_indicated_once_test'),
+    Seed.new(fault: 'a packet id reused for the next frame',
+             anchor: '    Id = Last rem ?PACKET_ID_MAX + 1,',
+             replacement: '    Id = 1 + 0 * Last,',
+             catching_case: 'an_auth_frame_is_sent_as_mgmt_frame_with_a_fresh_packet_id_test'),
+    Seed.new(fault: "a packet id kept after its transmit status",
+             anchor: '{[{indicate, {auth_tx, Ref, Sent}}], Mlme#mlme{conn = Conn#conn{tx = none}}};',
+             replacement: '{[{indicate, {auth_tx, Ref, Sent}}], Mlme#mlme{conn = Conn}};',
+             catching_case: 'the_kept_packet_ids_status_is_indicated_once_test'),
+    Seed.new(fault: "the peer's frames indicated past the credit",
+             anchor: '#mlme{credit = Credit, conn = #conn{ref = Ref, phase = pending}} = Mlme) when Credit > 0 ->',
+             replacement: '#mlme{credit = Credit, conn = #conn{ref = Ref, phase = pending}} = Mlme) when Credit > -1000 ->',
+             catching_case: 'the_peers_frame_from_the_bss_reaches_the_station_within_the_credit_test')
   ].freeze
 
   def test_mlme_cases_pass_under_eunit

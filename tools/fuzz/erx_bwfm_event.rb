@@ -15,7 +15,8 @@ require_relative '../lib/erx/fuzz_warm'
 # that reads the fields by their byte offsets, compiled from source and run alone on stock's
 # emulator (ERX_ERL and ERX_ERLC, the oracle's), so it needs no hosted build. It runs the
 # module as it is, then a copy that takes a data length past the frame and one that reads
-# the link bit from the flags' high byte, which the target must catch.
+# the link bit from the flags' high byte, or one that takes an external-authentication
+# request's SSID length past 32, which the target must catch.
 # Each seeded fault is planted at its erx-seed marker; the run of the planted copy
 # must fail with the verdict the fault breaks.
 module ErxBwfmEventFuzz
@@ -28,8 +29,11 @@ module ErxBwfmEventFuzz
                             from: 'Length =< byte_size(Rest) orelse throw({drop, event_length}),', to: 'true orelse throw({drop, event_length}),',
                             verdict: 'badarg'),
     Erx::FuzzSeed::Seed.new(name: 'bwfm-event-link-bit', fault: "the link bit read from the flags' high byte",
-                            from: 'link => Flags band ?ERX_BWFM_EVENT_FLAG_LINK =/= 0,', to: 'link => Flags band 16#0100 =/= 0,',
-                            verdict: '{event,')
+                            from: 'link => Flags band ?ERX_BWFM_EVENT_FLAG_LINK =/= 0})', to: 'link => Flags band 16#0100 =/= 0})',
+                            verdict: '{event,'),
+    Erx::FuzzSeed::Seed.new(name: 'bwfm-event-ext-auth-ssid-past-32', fault: 'an SSID length past 32 taken',
+                            from: 'Length =< byte_size(Ssid) orelse throw({drop, event_ext_auth_ssid}),',
+                            to: 'true orelse throw({drop, event_ext_auth_ssid}),', verdict: 'badarg')
   ].freeze
 
   module_function

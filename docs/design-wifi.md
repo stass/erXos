@@ -2347,10 +2347,19 @@ external-authentication request with the peer's address and SSID
 (`cyw/core.c:239-272`). The machine sends its commit and then its
 confirm as authentication frames, which travel through the `mgmt_frame`
 variable, each with a packet id whose transmit-status event the chip
-process awaits (`cyw/core.c:101-196, 326-352`), takes the peer's frames
-from the received-frame event (`cyw/core.c:274-325`), and reports the
+process awaits (`cyw/core.c:101-196, 326-352`): event 189 with status
+success is an acknowledged frame, and any other status, or event 190,
+the off-channel dwell's end, a failed one, as brcmfmac takes them
+(`cyw/core.c:341-348`). The machine takes the peer's frames
+from the received-frame event (`cyw/core.c:274-325`), whose data is a
+receive header and the whole 802.11 frame, of which only the body
+reaches the station, and reports the
 outcome, which the chip process writes to `auth_status`, success 4 or
-failure 3 (`cyw/fwil_types.h:39-59`). The firmware then associates and
+failure 3 (`cyw/fwil_types.h:39-59`). The layouts of the four events'
+data and of both variables are rows of `abi/formats/bwfm.txt`; an
+event whose data is shorter than its structure, or a request whose
+SSID length is past 32, is dropped and counted by `erx_bwfm_event`,
+where brcmfmac cuts the length to 32 (`cyw/core.c:261`). The firmware then associates and
 the 4-way handshake runs with AKM 8's row and the exchange's PMK, which
 the key holder kept.
 

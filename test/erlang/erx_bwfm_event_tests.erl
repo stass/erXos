@@ -13,6 +13,7 @@
 -define(ADDRESS, <<2, 0, 0, 0, 0, 1>>).
 -define(KEYS, [address, data, kind, link, reason, status]).
 -define(REASONS, [event_short, event_ethertype, event_oui, event_subtype, event_length, event_unknown,
+                  event_data_short, event_ext_auth_ssid,
                   bcdc_short, bcdc_flags, bcdc_data_offset, bcdc_interface]).
 
 %% An event frame as the fake chip sends it (erx_bwfm_fake:event_frame/1), from ?ADDRESS,
@@ -115,6 +116,59 @@ flip(Bytes, At) ->
 
 pick(List) ->
     lists:nth(rand:uniform(length(List)), List).
+
+%%% The Cypress events of external authentication, their data built byte by byte,
+%%% little-endian but the receive header, from FreeBSD 15.1.0 brcmfmac's
+%%% cyw/fwil_types.h:39-84, fwil_types.h:718-724 and cyw/core.c:239-352.
+
+-define(PEER, <<2, 0, 0, 0, 0, 16#0a>>).
+
+%% brcmf_auth_req_status_le: flags, the peer, the SSID's length and 32 bytes, a PMKID.
+auth_req(SsidLen, Ssid) ->
+    <<0:16, ?PEER/binary, SsidLen:32/little, Ssid/binary, 0:((32 - byte_size(Ssid)) * 8), 0:128>>.
+
+%% The request's address is the peer its data names, which brcmfmac reads
+%% (cyw/core.c:263), not the event header's; its data is the SSID, cut at its length.
+an_external_authentication_request_names_its_peer_and_ssid_test() ->
+    ?assertEqual({ok, #{kind => ext_auth_req, status => 0, reason => 0, address => ?PEER, link => false,
+                        data => <<"home">>}},
+                 ?E:decode(frame(#{type => 187}, auth_req(4, <<"home">>)))),
+    ?assertMatch({ok, #{data := <<"ho">>}}, ?E:decode(frame(#{type => 187}, auth_req(2, <<"home">>)))),
+    ?assertMatch({ok, #{data := <<0:256>>}}, ?E:decode(frame(#{type => 187}, auth_req(32, <<>>)))).
+
+an_external_authentication_request_short_or_past_32_is_dropped_test() ->
+    Good = auth_req(4, <<"home">>),
+    ?assertEqual({drop, event_data_short}, ?E:decode(frame(#{type => 187}, binary_part(Good, 0, 59)))),
+    [?assertEqual({drop, event_ext_auth_ssid}, ?E:decode(frame(#{type => 187}, auth_req(Len, <<"home">>))))
+     || Len <- [33, 16#100, 16#FFFFFFFF]].
+
+%% The received frame's body follows a 16-byte receive header and the 24-byte 802.11
+%% header; its address is the event's, the frame's source (cyw/core.c:308).
+a_received_authentication_frame_is_its_body_test() ->
+    Body = <<3:16/little, 1:16/little, 0:16/little, "commit">>,
+    Data = <<1:16, 16#d024:16, -40:32, 7:32, 2:32, 16#b0, 0, 0:(22 * 8), Body/binary>>,
+    ?assertEqual({ok, #{kind => ext_auth_frame_rx, status => 0, reason => 0, address => ?ADDRESS, link => false,
+                        data => Body}},
+                 ?E:decode(frame(#{type => 188}, Data))),
+    ?assertMatch({ok, #{data := <<>>}}, ?E:decode(frame(#{type => 188}, <<0:(40 * 8)>>))),
+    ?assertEqual({drop, event_data_short}, ?E:decode(frame(#{type => 188}, <<0:(39 * 8)>>))).
+
+%% Both transmit-status events carry the packet id as their data's first word,
+%% little-endian; 0x01020304 read big-endian would be 0x04030201.
+a_transmit_status_carries_its_packet_id_test() ->
+    [?assertEqual({ok, #{kind => Kind, status => 1, reason => 0, address => ?ADDRESS, link => false,
+                         data => <<4, 3, 2, 1, 9>>, packet_id => 16#01020304}},
+                  ?E:decode(frame(#{type => Type, status => 1}, <<4, 3, 2, 1, 9>>)))
+     || {Type, Kind} <- [{189, mgmt_frame_txs}, {190, mgmt_frame_txs_oc}]],
+    [?assertEqual({drop, event_data_short}, ?E:decode(frame(#{type => Type}, <<1, 0, 0>>))) || Type <- [189, 190]].
+
+%% The extended mask sets the four Cypress events beside the station's, and the plain
+%% mask, which reaches only event 143, sets none of them.
+the_extended_mask_sets_events_187_to_190_test() ->
+    <<1, 3, 25, 0, Mask:25/binary>> = ?E:mask(extended),
+    <<Bits:200/little>> = Mask,
+    ?assertEqual([187, 188, 189, 190], [N || N <- lists:seq(140, 199), Bits band (1 bsl N) =/= 0]),
+    ?assertEqual(18, byte_size(?E:mask(plain))).
 
 %% The escan's layouts (abi/formats/bwfm.txt) against the records the Pi 4's firmware,
 %% 7.45.286, sent and took (docs/design-wifi.md, F19), built byte by byte, little-endian,

@@ -75,8 +75,7 @@ The join ("One connection, and what tags an event" and "An early EAPOL frame"):
   and channel, a 20 MHz chanspec of the control channel, and brcmfmac's dwell times
   for a join given its channel: an open join is six control requests. A refused one
   answers `{connect_confirm, Ref, {failed, Status}}` and withdraws the connect's
-  requests behind it. An AKM settings/3 does not take, SAE's, is counted as
-  `connect_akm` and left to the station's deadline.
+  requests behind it.
 * `set_ssid` with status success from the BSS's address confirms a pending connect:
   an open one `{ok, not_requested}` at once, a protected one `{ok, Sent}` once
   `assoc_info` and `assoc_req_ies` are read and erx_bwfm_rsn:sent/2 takes them. A
@@ -92,6 +91,20 @@ The join ("One connection, and what tags an event" and "An early EAPOL frame"):
   ("Failure memory"): `no_answer` for the firmware's timeout, `refused_temporarily`
   for status `fail` whose reason is 802.11's status 30, an association rejected
   temporarily, and none for any other. A connect takes at most one confirmation.
+* SAE, through the firmware's external authentication ("SAE and protected management
+  frames"; cyw/core.c:101-352): the firmware's `ext_auth_req` naming the BSS while the
+  connect is pending is an `auth_request`; `{auth_frame, Ref, Frame}` for the
+  connection sets `mgmt_frame` to the frame's body for the BSS on the join's channel
+  under a fresh packet id, which the connection keeps, the last frame's alone; the
+  first transmit status of the kept id is an `auth_tx`, `ok` for `mgmt_frame_txs` with
+  status success, `failed` for any other status or for `mgmt_frame_txs_oc`, the
+  off-channel dwell's end, and a refused `mgmt_frame` is `failed` at once; an
+  `ext_auth_frame_rx` from the BSS while the connect is pending is an `auth_frame`,
+  spending a unit of credit, or dropped as `ind_dropped_auth_frame` without one; and
+  `{auth_result, Ref, ok | failed}` sets `auth_status` with success or failure, the
+  BSS's address and the SSID, a refusal counted as `auth_status_refused`. Packet ids
+  are taken in turn from 1 to 2^32 - 1, so an id comes back only after that many
+  later frames.
 * `deauth`, `deauth_ind`, `disassoc_ind`, and `link` without the link bit, from the
   BSS's address, end the connection: one `{disconnected, Ref, By, Reason}`, By `ap`
   for the two `_ind` events, which the access point's frames raise, else
@@ -142,6 +155,7 @@ and on the bus, so the chip process shows a summary of the core, never the core
 %% always ends").
 -define(ABORT_ID, 0).
 -define(SYNC_ID_MAX, 16#ffff).
+-define(PACKET_ID_MAX, 16#ffffffff).
 
 %% A scan in flight: the station's reference, its sync id and its absolute deadline in ms.
 -record(scan, {ref :: reference(), id :: 1..?SYNC_ID_MAX, due :: integer()}).
@@ -152,21 +166,25 @@ and on the bus, so the chip process shows a summary of the core, never the core
 %% station's own disassociation.
 -type purpose() :: country | up | {escan, 1..?SYNC_ID_MAX} | abort
                  | {connect, reference()} | {assoc_info, reference()} | {assoc_req_ies, reference(), binary()}
-                 | {install, reference(), pos_integer(), more | last} | delete | disassoc.
+                 | {install, reference(), pos_integer(), more | last} | delete | disassoc
+                 | {auth_frame, reference(), 1..?PACKET_ID_MAX} | {auth_status, reference()}.
 
 %% A request waiting for the bus: a control request, or an EAPOL frame for an address,
 %% which waits in turn with them and is sent without an answer.
 -type waiting() :: {purpose(), erx_bwfm_bus:kind(), atom(), binary()}
                  | {{frame, reference()}, erx_wifi_mlme:bssid(), binary()}.
 
-%% The one connection: the station's reference, the BSS's address and the channel its
-%% join named, whether its join is protected, where its confirmation stands, the cause
-%% the BSS's latest failed `auth` or `assoc` names while the connect is pending, and the
-%% newest EAPOL frame from the BSS before the confirmation.
--record(conn, {ref :: reference(), bssid :: erx_wifi_mlme:bssid(), channel :: pos_integer(), protected :: boolean(),
+%% The one connection: the station's reference, the BSS's address, SSID and the channel
+%% its join named, whether its join is protected, where its confirmation stands, the
+%% cause the BSS's latest failed `auth` or `assoc` names while the connect is pending,
+%% the newest EAPOL frame from the BSS before the confirmation, and the packet id of the
+%% last authentication frame sent whose transmit status has not come.
+-record(conn, {ref :: reference(), bssid :: erx_wifi_mlme:bssid(), ssid :: binary(), channel :: pos_integer(),
+               protected :: boolean(),
                phase = pending :: pending | reading | confirmed | failed,
                cause = none :: none | erx_wifi_mlme:transient(),
-               held = none :: none | binary()}).
+               held = none :: none | binary(),
+               tx = none :: none | 1..?PACKET_ID_MAX}).
 
 -record(mlme, {
     asked = none :: none | purpose(),                % the request the bus holds
@@ -175,6 +193,7 @@ and on the bus, so the chip process shows a summary of the core, never the core
     conn = none :: none | #conn{},
     installed = [] :: [erx_wifi_mlme:slot()],        % the slots set since the last deletion
     last_id = 0 :: 0..?SYNC_ID_MAX,                  % the sync id taken last
+    last_packet = 0 :: 0..?PACKET_ID_MAX,            % the packet id taken last
     credit = 0 :: 0..?ERX_WIFI_IND_CREDIT,
     counts = erx_wifi_counts:new() :: erx_wifi_counts:counts()
 }).
@@ -276,17 +295,19 @@ step({escan_result, Status, {Id, Records}}, _Now, #mlme{scan = #scan{id = Id}} =
     {Results ++ Ends, Next};
 step({escan_result, _Status, {_OtherId, _Records}}, _Now, Mlme) ->
     {[], count(unexpected_event, Mlme)};
-step({request, {connect, Ref, Bss, Akm, Pmf, Elements}}, _Now, Mlme)
-  when Akm =:= none; Akm =:= psk; Akm =:= psk_sha256 ->
+step({request, {connect, Ref, Bss, Akm, Pmf, Elements}}, _Now, Mlme) ->
     #{bssid := Bssid, ssid := Ssid, channel := Channel} = Bss,
     Settings = [{{connect, Ref}, set, Name, Value} || {Name, Value} <- erx_bwfm_rsn:settings(Akm, Pmf, Elements)],
     Join = {{connect, Ref}, set, join, join(Ssid, Bssid, Channel)},
     {Forgets, #mlme{waiting = Waiting} = Forgot} = forget(Mlme),
-    then(Forgets, send(Forgot#mlme{conn = #conn{ref = Ref, bssid = Bssid, channel = Channel, protected = Akm =/= none},
-                                   waiting = Waiting ++ Settings ++ [Join]}));
-step({request, {connect, _Ref, _Bss, _Akm, _Pmf, _Elements}}, _Now, Mlme) ->
-    {Forgets, Forgot} = forget(Mlme),
-    {Forgets, count(connect_akm, Forgot)};
+    Conn = #conn{ref = Ref, bssid = Bssid, ssid = Ssid, channel = Channel, protected = Akm =/= none},
+    then(Forgets, send(Forgot#mlme{conn = Conn, waiting = Waiting ++ Settings ++ [Join]}));
+step({request, {auth_frame, Ref, Body}}, _Now, #mlme{conn = #conn{ref = Ref} = Conn, last_packet = Last} = Mlme) ->
+    Id = Last rem ?PACKET_ID_MAX + 1,
+    ask({auth_frame, Ref, Id}, set, mgmt_frame, mgmt_frame(Conn, Id, Body),
+        Mlme#mlme{conn = Conn#conn{tx = Id}, last_packet = Id});
+step({request, {auth_result, Ref, Result}}, _Now, #mlme{conn = #conn{ref = Ref} = Conn} = Mlme) ->
+    ask({auth_status, Ref}, set, auth_status, auth_status(Conn, Result), Mlme);
 step({request, {disconnect, Ref, Reason}}, _Now, #mlme{conn = #conn{ref = Ref, bssid = Bssid}} = Mlme) ->
     Value = erx_abi_layout:encode(bwfm_scb_val, #{val => erx_abi_enums:value(ieee80211_reason, Reason), ea => Bssid}),
     {Forgets, Forgot} = forget(Mlme),
@@ -298,7 +319,8 @@ step({request, {delete_keys, _Ref}}, _Now, #mlme{installed = Installed, waiting 
     send(Mlme#mlme{installed = [], waiting = Waiting ++ Deletions});
 step({request, {eapol, Ref, Frame}}, _Now, #mlme{conn = #conn{ref = Ref, bssid = Bssid}, waiting = Waiting} = Mlme) ->
     send(Mlme#mlme{waiting = Waiting ++ [{{frame, Ref}, Bssid, Frame}]});
-step({request, {Kind, _Ref, _}}, _Now, Mlme) when Kind =:= disconnect; Kind =:= eapol ->
+step({request, {Kind, _Ref, _}}, _Now, Mlme)
+  when Kind =:= disconnect; Kind =:= eapol; Kind =:= auth_frame; Kind =:= auth_result ->
     {[], count(stale, Mlme)};
 step({request, {set_keys, _Ref, _Id, _Keys}}, _Now, Mlme) ->
     {[], count(stale, Mlme)};
@@ -309,6 +331,14 @@ step({eapol, Bssid, Frame}, _Now, #mlme{conn = #conn{bssid = Bssid, phase = Phas
     {[], Mlme#mlme{conn = Conn#conn{held = Frame}}};
 step({eapol, _Source, _Frame}, _Now, Mlme) ->
     {[], count(unexpected_eapol, Mlme)};
+%% A transmit status names its frame by the packet id alone (cyw/core.c:337-339).
+step({event, #{kind := Kind, status := Status, packet_id := Id}}, _Now,
+     #mlme{conn = #conn{ref = Ref, tx = Id} = Conn} = Mlme) ->
+    Sent = case {Kind, Status} of
+               {mgmt_frame_txs, ?ERX_BWFM_EVENT_STATUS_SUCCESS} -> ok;
+               _NotAcknowledged -> failed
+           end,
+    {[{indicate, {auth_tx, Ref, Sent}}], Mlme#mlme{conn = Conn#conn{tx = none}}};
 step({event, #{address := Bssid} = Event}, _Now, #mlme{conn = #conn{bssid = Bssid}} = Mlme) ->
     bss_event(Event, Mlme);
 step({event, #{kind := set_ssid, status := Status}}, _Now, #mlme{conn = #conn{phase = pending}} = Mlme)
@@ -375,6 +405,13 @@ bss_event(#{kind := Kind, status := Status}, #mlme{conn = #conn{phase = pending}
   when Kind =:= set_ssid;
        Kind =:= link, Status =:= ?ERX_BWFM_EVENT_STATUS_NO_NETWORKS ->
     pending_failed(Status, Mlme);
+bss_event(#{kind := ext_auth_req}, #mlme{conn = #conn{ref = Ref, phase = pending}} = Mlme) ->
+    {[{indicate, {auth_request, Ref}}], Mlme};
+bss_event(#{kind := ext_auth_frame_rx, data := Body},
+          #mlme{credit = Credit, conn = #conn{ref = Ref, phase = pending}} = Mlme) when Credit > 0 ->
+    {[{indicate, {auth_frame, Ref, Body}}], Mlme#mlme{credit = Credit - 1}};
+bss_event(#{kind := ext_auth_frame_rx}, #mlme{conn = #conn{phase = pending}} = Mlme) ->
+    {[], count(ind_dropped_auth_frame, Mlme)};
 bss_event(#{kind := auth, status := Status} = Event, Mlme) when Status =/= ?ERX_BWFM_EVENT_STATUS_SUCCESS ->
     {failure_log(Event, Mlme), count(auth_failed, with_cause(Event, Mlme))};
 bss_event(#{kind := assoc, status := Status} = Event, Mlme) when Status =/= ?ERX_BWFM_EVENT_STATUS_SUCCESS ->
@@ -451,6 +488,10 @@ join_reply(delete, {error, _Status}, Mlme) ->
     {[], count(delete_refused, Mlme)};
 join_reply(disassoc, {error, _Status}, Mlme) ->
     {[], count(disassoc_refused, Mlme)};
+join_reply({auth_frame, Ref, Id}, {error, _Status}, #mlme{conn = #conn{ref = Ref, tx = Id} = Conn} = Mlme) ->
+    {[{indicate, {auth_tx, Ref, failed}}], Mlme#mlme{conn = Conn#conn{tx = none}}};
+join_reply({auth_status, _Ref}, {error, _Status}, Mlme) ->
+    {[], count(auth_status_refused, Mlme)};
 join_reply(_Purpose, _Answer, Mlme) ->
     {[], Mlme}.
 
@@ -504,6 +545,8 @@ of_connection({assoc_info, Ref}) -> Ref;
 of_connection({assoc_req_ies, Ref, _Info}) -> Ref;
 of_connection({install, Ref, _Id, _More}) -> Ref;
 of_connection({frame, Ref}) -> Ref;
+of_connection({auth_frame, Ref, _Id}) -> Ref;
+of_connection({auth_status, Ref}) -> Ref;
 of_connection(_Purpose) -> none.
 
 %% One `wsec_key` per key of install Id, the last marked so that its answer confirms
@@ -541,6 +584,28 @@ join(Ssid, Bssid, Channel) ->
                             home_time => ?ERX_BWFM_SCAN_COUNT_DEFAULT, bssid => Bssid, chanspec_num => 1,
                             chanspec => #{channel => Channel, sideband => 0, bandwidth => ?ERX_BWFM_CHANSPEC_BW_20,
                                           radio_band => Band}}).
+
+%% The variable mgmt_frame that sends an Authentication frame's Body to the connection's
+%% BSS on its join's channel under packet Id: brcmfmac's parameters for the frame,
+%% version 0 and a dwell of 4000 ms, then the body (cyw/core.c:134-171).
+mgmt_frame(#conn{bssid = Bssid, channel = Channel}, Id, Body) ->
+    Params = erx_abi_layout:encode(bwfm_mf_params,
+                                   #{version => 0, dwell_time => ?ERX_BWFM_MGMT_FRAME_DWELL_MS,
+                                     len => byte_size(Body), frame_control => ?ERX_BWFM_FRAME_CONTROL_AUTH,
+                                     channel => Channel, da => Bssid, bssid => Bssid, packet_id => Id}),
+    <<Params/binary, Body/binary>>.
+
+%% The variable auth_status with the station's verdict on the exchange with the
+%% connection's BSS: success or failure, its address and the SSID, the PMKID zero
+%% (cyw/core.c:197-230).
+auth_status(#conn{bssid = Bssid, ssid = Ssid}, Result) ->
+    Flags = case Result of
+                ok -> ?ERX_BWFM_EXTAUTH_SUCCESS;
+                failed -> ?ERX_BWFM_EXTAUTH_FAIL
+            end,
+    erx_abi_layout:encode(bwfm_auth_req_status,
+                          #{flags => Flags, peer => Bssid, ssid_len => byte_size(Ssid),
+                            ssid => <<Ssid/binary, 0:((32 - byte_size(Ssid)) * 8)>>, pmkid => <<0:128>>}).
 
 %%% The deadline
 

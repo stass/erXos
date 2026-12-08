@@ -316,9 +316,102 @@ a_connections_end_forgets_its_frames_at_the_data_path_test() ->
     ?assertMatch([{forget, Ref}, {request, _, disassoc, _}],
                  effects(next({request, {disconnect, Ref, auth_leave}}, M1))),
     ?assertMatch([{forget, Ref}, {request, _, _, _}],
-                 effects(next({request, {connect, make_ref(), bss(?Y, 6), none, none, none_elements()}}, M1))),
-    ?assertEqual([{forget, Ref}],
-                 effects(next({request, {connect, make_ref(), bss(?Y, 6), sae, none, none_elements()}}, M1))).
+                 effects(next({request, {connect, make_ref(), bss(?Y, 6), none, none, none_elements()}}, M1))).
+
+%%% SAE through the firmware's external authentication (docs/design-wifi.md, "SAE and
+%%% protected management frames"; abi/formats/bwfm.txt): the variables' bytes built by
+%%% hand, little-endian, from FreeBSD 15.1.0 brcmfmac's cyw/fwil_types.h:39-84.
+
+-define(SAE_RSN, <<48, 20, 1, 0, 0, 16#0f, 16#ac, 4, 1, 0, 0, 16#0f, 16#ac, 4, 1, 0, 0, 16#0f, 16#ac, 8, 16#c0, 0>>).
+-define(BODY, <<3:16/little, 1:16/little, 0:16/little, "commit">>).
+
+%% An SAE connect to X on channel 6, its settings sent, awaiting the firmware's request.
+sae_joining() ->
+    Ref = make_ref(),
+    {Requests, M} = settled({request, {connect, Ref, bss(?X, 6), sae, required, #{rsn => ?SAE_RSN, rsnxe => none}}},
+                            granted()),
+    {Ref, Requests, M}.
+
+tx_status(Kind, Status, Id) ->
+    {event, #{kind => Kind, status => Status, reason => 0, address => ?Z, link => false, data => <<Id:32/little>>,
+              packet_id => Id}}.
+
+%% wpa_auth WPA3-SAE and auth 3 (brcmu_wifi.h:234; cfg80211.c:2027-2032, 2066-2068),
+%% AES and mfp required, the RSN element first and `join` last.
+an_sae_connect_sets_sae_and_joins_test() ->
+    {_Ref, Requests, _M} = sae_joining(),
+    ?assertMatch([{set, wpaie, ?SAE_RSN}, {set, wpa_auth, <<16#40000:32/little>>}, {set, wsec, <<4:32/little>>},
+                  {set, auth, <<3:32/little>>}, {set, mfp, <<2:32/little>>}, {set, join, _}], Requests).
+
+the_firmwares_request_from_the_bss_asks_the_station_test() ->
+    {Ref, _, M} = sae_joining(),
+    ?assertEqual([{indicate, {auth_request, Ref}}], effects(next(event(ext_auth_req, ?SUCCESS, ?X), M))),
+    ?assertEqual({[], [{unexpected_event, 1}]}, counted(next(event(ext_auth_req, ?SUCCESS, ?Y), M))),
+    {_, Confirmed} = connected(),
+    ?assertEqual({[], [{unexpected_event, 1}]}, counted(next(event(ext_auth_req, ?SUCCESS, ?X), Confirmed))).
+
+%% The station's frame goes out as mgmt_frame: version 0, 4000 ms, the body's length,
+%% an Authentication frame's control, the join's channel, X as destination and BSS, a
+%% packet id fresh for each frame, then the body (cyw/core.c:134-171).
+an_auth_frame_is_sent_as_mgmt_frame_with_a_fresh_packet_id_test() ->
+    {Ref, _, M} = sae_joining(),
+    Expect = fun(Id) -> <<0:32, 4000:32/little, (byte_size(?BODY)):16/little, 16#b0, 0, 6:16/little,
+                          ?X/binary, ?X/binary, 0:16, Id:32/little, ?BODY/binary>> end,
+    {[{request, set, mgmt_frame, First}], M1} = next({request, {auth_frame, Ref, ?BODY}}, M),
+    ?assertEqual(Expect(1), First),
+    {[], M2} = next(?OK, M1),
+    {[{request, set, mgmt_frame, Second}], _} = next({request, {auth_frame, Ref, ?BODY}}, M2),
+    ?assertEqual(Expect(2), Second),
+    ?assertEqual({[], [{stale, 1}]}, counted(next({request, {auth_frame, make_ref(), ?BODY}}, M))).
+
+%% Event 189 success is an acknowledged frame, any other status or 190 is not
+%% (cyw/core.c:341-348); only the kept packet id's first status is indicated.
+the_kept_packet_ids_status_is_indicated_once_test() ->
+    {Ref, _, M} = sae_joining(),
+    {_, M1} = next({request, {auth_frame, Ref, ?BODY}}, M),
+    {[], Sent} = next(?OK, M1),
+    Status = fun(Event) -> effects(next(Event, Sent)) end,
+    ?assertEqual([{indicate, {auth_tx, Ref, ok}}], Status(tx_status(mgmt_frame_txs, ?SUCCESS, 1))),
+    ?assertEqual([{indicate, {auth_tx, Ref, failed}}], Status(tx_status(mgmt_frame_txs, 1, 1))),
+    ?assertEqual([{indicate, {auth_tx, Ref, failed}}], Status(tx_status(mgmt_frame_txs_oc, ?SUCCESS, 1))),
+    ?assertEqual({[], [{unexpected_event, 1}]}, counted(next(tx_status(mgmt_frame_txs, ?SUCCESS, 2), Sent))),
+    {_, Once} = next(tx_status(mgmt_frame_txs, ?SUCCESS, 1), Sent),
+    ?assertEqual({[], [{unexpected_event, 1}]}, counted(next(tx_status(mgmt_frame_txs_oc, ?SUCCESS, 1), Once))).
+
+a_refused_mgmt_frame_is_a_failed_transmission_test() ->
+    {Ref, _, M} = sae_joining(),
+    {_, M1} = next({request, {auth_frame, Ref, ?BODY}}, M),
+    {Refused, M2} = next({reply, {error, -23}}, M1),
+    ?assertEqual([{indicate, {auth_tx, Ref, failed}}], Refused),
+    ?assertEqual({[], [{unexpected_event, 1}]}, counted(next(tx_status(mgmt_frame_txs, ?SUCCESS, 1), M2))).
+
+%% The peer's frame from the BSS reaches the station within the credit, as an EAPOL frame does.
+the_peers_frame_from_the_bss_reaches_the_station_within_the_credit_test() ->
+    {Ref, _, M} = sae_joining(),
+    Frame = fun(Address) -> {event, #{kind => ext_auth_frame_rx, status => 0, reason => 0, address => Address,
+                                      link => false, data => ?BODY}} end,
+    ?assertEqual([{indicate, {auth_frame, Ref, ?BODY}}], effects(next(Frame(?X), M))),
+    ?assertEqual({[], [{unexpected_event, 1}]}, counted(next(Frame(?Y), M))),
+    Spent = lists:foldl(fun(_, Mi) -> element(2, next(Frame(?X), Mi)) end, M, lists:seq(1, ?ERX_WIFI_IND_CREDIT)),
+    ?assertEqual({[], [{ind_dropped_auth_frame, 1}]}, counted(next(Frame(?X), Spent))).
+
+%% The verdict goes to auth_status: flags 4 or 3, X, the SSID's length and its 32 bytes,
+%% a zero PMKID (cyw/core.c:197-230).
+the_verdict_is_set_in_auth_status_test() ->
+    {Ref, _, M} = sae_joining(),
+    Expect = fun(Flags) -> <<Flags:16/little, ?X/binary, 4:32/little, "home", 0:(28 * 8), 0:128>> end,
+    ?assertEqual([{request, set, auth_status, Expect(4)}], effects(next({request, {auth_result, Ref, ok}}, M))),
+    ?assertEqual([{request, set, auth_status, Expect(3)}], effects(next({request, {auth_result, Ref, failed}}, M))),
+    ?assertEqual({[], [{stale, 1}]}, counted(next({request, {auth_result, make_ref(), ok}}, M))).
+
+%% A verdict still waiting for the bus goes with its connection: after the frame's
+%% answer the station's disassociation is sent, not the verdict.
+the_connections_end_withdraws_its_waiting_verdict_test() ->
+    {Ref, _, M} = sae_joining(),
+    {_, M1} = next({request, {auth_frame, Ref, ?BODY}}, M),
+    {[], M2} = next({request, {auth_result, Ref, ok}}, M1),
+    {_, M3} = next({request, {disconnect, Ref, auth_leave}}, M2),
+    ?assertMatch([{request, _, disassoc, _}], effects(next(?OK, M3))).
 
 %%% Random sequences
 

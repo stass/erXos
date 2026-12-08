@@ -514,6 +514,59 @@ limit bwfm_wsec_aes u32 0x0004
 limit bwfm_mfp_capable u32 1
 limit bwfm_mfp_required u32 2
 
+# SAE through the firmware's external authentication, the form of Cypress-class firmware
+# whose cap names sae_ext (docs/design-wifi.md, "SAE and protected management frames";
+# FreeBSD 15.1.0 brcmfmac, ISC, cyw/core.c and cyw/fwil_types.h). A connect with SAE
+# sets wpa_auth to WPA3-SAE (brcmu_wifi.h:234; cfg80211.c:2027-2032) and auth to 3
+# (cfg80211.c:2066-2068).
+limit bwfm_wpa_auth_sae_psk u32 0x40000
+limit bwfm_auth_sae u32 3
+# The external-authentication request, the data of event 187 (cyw/core.c:239-271), and
+# the host's verdict, the variable auth_status (cyw/core.c:197-230), are one structure:
+# flags, which carry the verdict, success 4 or failure 3, the peer's address, the
+# SSID's length and bytes, and a PMKID the station leaves zero (cyw/fwil_types.h:39-59).
+# brcmfmac cuts an SSID length past 32 to 32 (cyw/core.c:261); erXos drops such a request.
+layout bwfm_auth_req_status wire_le 4 60
+  field flags u16 0
+  field peer u8 2 count 6
+  field ssid_len u32 8
+  field ssid u8 12 count 32
+  field pmkid u8 44 count 16
+limit bwfm_extauth_fail u16 3
+limit bwfm_extauth_success u16 4
+# A received authentication frame, the data of event 188: a 16-byte receive header, its
+# version, chanspec, RSSI, time and rate, big-endian (fwil_types.h:718-724), then the
+# 802.11 frame, whose 24-byte management header brcmfmac passes over to reach the body
+# (cyw/core.c:273-324). The frame's source is the event's address (cyw/core.c:308).
+limit bwfm_rx_mgmt_header_bytes u32 16
+limit bwfm_dot11_mgmt_header_bytes u32 24
+# A frame the host sends, the variable mgmt_frame, set on the primary interface without
+# a bsscfg prefix (fwil.c:263-264): the parameters, then the frame's body, without its
+# 802.11 header. Version 0, brcmfmac's dwell of 4000 ms, the body's length, the frame
+# control of an Authentication frame (type 0, subtype 11), the channel's number (its
+# hw_value, cfg80211.c:191-202), the peer as destination and BSS, and a packet id
+# (cyw/core.c:134-171). The structure carries no packing attribute, so the packet id
+# sits at 28 and the body at 32 (cyw/fwil_types.h:74-84).
+layout bwfm_mf_params wire_le 4 32
+  field version u32 0
+  field dwell_time u32 4
+  field len u16 8
+  field frame_control u16 10
+  field channel u16 12
+  field da u8 14 count 6
+  field bssid u8 20 count 6
+  padding 26 2
+  field packet_id u32 28
+limit bwfm_mgmt_frame_dwell_ms u32 4000
+limit bwfm_frame_control_auth u16 0x00b0
+# A sent frame's transmit status: event 189, whose status is success for an
+# acknowledged frame and anything else for one that was not, or event 190, the
+# off-channel dwell's end, which brcmfmac takes as no acknowledgement; each carries the
+# frame's packet id as its data's first word, in the firmware's byte order
+# (cyw/core.c:326-352).
+layout bwfm_mgmt_tx_status wire_le 4 4
+  field packet_id u32 0
+
 # A key, the value of the variable wsec_key (reg:629-650; brcmfmac fwil_types.h:558-575):
 # its index, its length and bytes, the firmware's algorithm, AES-CCM for the TK, GTK and
 # IGTK alike (brcmfmac cfg80211.c:2958-2966), flags, the receive counter with the flag

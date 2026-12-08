@@ -964,10 +964,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   layouts of `abi/formats/sdio.txt` as the CMD52 and CMD53 arguments and the CCCR's offsets are. Declare them there as `wire_le` layouts with `bits`
   ranges, which `erx_abi_layout` codes as maps ([design-abi.md](design-abi.md#layouts-in-erlang)), and replace the
   macros with the generated codec.
-* [Medium] WiFi, the SAE events ([design-wifi.md](design-wifi.md#the-chip), Settings): `erx_bwfm_event` knows
-  only the station events of its mask and drops events 187 to 190 as `event_unknown`; they join its kinds, as
-  limits of `abi/formats/bwfm.txt` read from brcmfmac `cyw/core.c:17-21`, with the external-authentication consumer
-  in `erx_bwfm_mlme`, before a chip whose `cap` names `sae_ext` can join with SAE.
 * [Low] WiFi, the frame cores' unnamed bits ([design-wifi.md](design-wifi.md#the-chip)): `erx_bwfm_sdpcm` and
   `erx_bwfm_bcdc` refuse, as `flags`, a header that sets a bit neither driver names (the SDPCM channel byte's bits
   6:4, the BCDC control flags' 11:2, the data header's flags 1:0, priority 7:3 and second flags 7:4). W1's board

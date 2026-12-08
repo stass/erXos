@@ -264,6 +264,11 @@ info({delete_keys, _Ref} = Message, #state{phase = running, talk = none} = State
     seam({request, Message}, State);
 info({eapol, _Ref, _Frame} = Message, #state{phase = running, talk = none} = State) ->
     seam({request, Message}, State);
+info({auth_frame, _Ref, _Frame} = Message, #state{phase = running, talk = none} = State) ->
+    seam({request, Message}, State);
+info({auth_result, _Ref, Result} = Message, #state{phase = running, talk = none} = State)
+  when Result =:= ok; Result =:= failed ->
+    seam({request, Message}, State);
 %% The station's port: the gate on data frames, and wlan0's link.
 info({port, _Ref, Port}, #state{phase = running, talk = none} = State) when Port =:= open; Port =:= closed ->
     lend({port, Port}, State);
