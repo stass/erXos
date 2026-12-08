@@ -241,14 +241,10 @@ module Erx
     end
 
     # Every command reads ERX_CLANG and ERX_LLD from the environment, so the ones the
-    # caller left unset are found once here, by the lookup setup uses (HostToolchain).
-    # A command that cannot run without them asks again through host_environment, which
-    # says what is missing; one that does not need them (status, help) runs on.
+    # caller left unset are found once here (HostToolchain.export); a command that cannot
+    # run without them asks again through host_environment.
     def self.export_toolchain(ports_prefix: '/usr/local')
-      runner = Runner.new(owner_root: ROOT, log_dir: File.join(ROOT, 'build/logs'))
-      ENV.update(HostToolchain.new(env: ENV.to_h, runner: runner, ports_prefix: ports_prefix).find)
-    rescue Error, SystemCallError
-      nil
+      HostToolchain.export(root: ROOT, ports_prefix: ports_prefix)
     end
 
     # The clang and lld every build and test gate uses: ERX_CLANG and ERX_LLD,

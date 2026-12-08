@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: BSD-2-Clause
 
 RUBY ?= ruby
+# Runs a test file directly with ERX_CLANG and ERX_LLD found as tools/erx finds them.
+RUBY_TOOLCHAIN = $(RUBY) -r./tools/lib/erx/export_toolchain
 # Empty: HVF when the host offers it, else TCG.
 ACCEL ?=
 JOBS ?= 4
@@ -83,20 +85,20 @@ check-qemu:
 
 # Seeds a failure into a copy of the sources and checks the gate reports it.
 check-qemu-mutant:
-	$(RUBY) test/integration/qemu_gate_mutant_test.rb
+	$(RUBY_TOOLCHAIN) test/integration/qemu_gate_mutant_test.rb
 
 # OpenSSL's libcrypto.a for erxos-aarch64, its import check, and each seeded fault of
 # the two seen to fail (docs/design-crypto.md, Verification). `make check` excuses it.
 check-openssl:
-	$(RUBY) test/integration/libcrypto_build_test.rb
+	$(RUBY_TOOLCHAIN) test/integration/libcrypto_build_test.rb
 
 # Each seeded failure of the threads, watchdog, task and interrupt suites and of the
 # benchmarks' guests, erXos's and Linux's, seen to fail. Needs a built kernel, and for
 # Linux's guests `tools/erx fetch --linux` and the oracle's install export. It runs at
 # the milestone gate.
 check-native-seeds:
-	$(RUBY) test/integration/native_seeds_test.rb
-	$(RUBY) test/integration/linux_guest_seed_test.rb
+	$(RUBY_TOOLCHAIN) test/integration/native_seeds_test.rb
+	$(RUBY_TOOLCHAIN) test/integration/linux_guest_seed_test.rb
 
 # The license allowlist check over QEMU's published medium, which passes with Fiasco's
 # notices in its NOTICES, and its seed, a file recorded under GPL-2.0 added to a QEMU test
@@ -106,7 +108,7 @@ check-native-seeds:
 # header names. It rebuilds build/fiasco and replaces build/production-image/qemu-virt,
 # so run no QEMU gate beside it.
 check-license-seed:
-	$(RUBY) test/integration/license_seed_test.rb
+	$(RUBY_TOOLCHAIN) test/integration/license_seed_test.rb
 
 # The FAT server against every other FAT implementation at hand, every case
 # (test/host/erx_fat_interop_test.rb, which names the tools it needs). It runs macOS's
@@ -130,18 +132,18 @@ check-runtime-hosted: export ERX_ERLC = $(ORACLE_BIN)/erlc
 check-runtime-hosted:
 	$(RUBY) tools/erx check-hosted-tests
 	$(RUBY) tools/erx build runtime --jobs $(JOBS)
-	$(RUBY) test/integration/runtime_event_test.rb
-	$(RUBY) test/integration/runtime_device_test.rb
-	$(RUBY) test/integration/runtime_genet_test.rb
-	$(RUBY) test/integration/runtime_hosted_smoke_test.rb
-	$(RUBY) test/integration/runtime_console_test.rb
-	$(RUBY) test/integration/runtime_prim_file_test.rb
-	$(RUBY) test/integration/runtime_release_test.rb
-	$(RUBY) test/integration/runtime_literal_token_test.rb
-	$(RUBY) test/integration/runtime_eval_receive_test.rb
-	$(RUBY) test/integration/runtime_dirty_io_reductions_test.rb
-	$(RUBY) test/integration/runtime_prepare_loading_test.rb
-	$(RUBY) test/integration/runtime_service_nifs_test.rb
+	$(RUBY_TOOLCHAIN) test/integration/runtime_event_test.rb
+	$(RUBY_TOOLCHAIN) test/integration/runtime_device_test.rb
+	$(RUBY_TOOLCHAIN) test/integration/runtime_genet_test.rb
+	$(RUBY_TOOLCHAIN) test/integration/runtime_hosted_smoke_test.rb
+	$(RUBY_TOOLCHAIN) test/integration/runtime_console_test.rb
+	$(RUBY_TOOLCHAIN) test/integration/runtime_prim_file_test.rb
+	$(RUBY_TOOLCHAIN) test/integration/runtime_release_test.rb
+	$(RUBY_TOOLCHAIN) test/integration/runtime_literal_token_test.rb
+	$(RUBY_TOOLCHAIN) test/integration/runtime_eval_receive_test.rb
+	$(RUBY_TOOLCHAIN) test/integration/runtime_dirty_io_reductions_test.rb
+	$(RUBY_TOOLCHAIN) test/integration/runtime_prepare_loading_test.rb
+	$(RUBY_TOOLCHAIN) test/integration/runtime_service_nifs_test.rb
 	$(RUBY) tools/erx check-runtime-seam
 
 check-conformance:
@@ -152,7 +154,7 @@ check-debug-log:
 
 check-boot-image:
 	$(RUBY) tools/erx check-boot-image
-	$(RUBY) test/integration/domain_image_test.rb
+	$(RUBY_TOOLCHAIN) test/integration/domain_image_test.rb
 
 status:
 	$(RUBY) tools/erx status
@@ -178,9 +180,9 @@ check-litmus:
 # the evaluator's corpus against it needs stock OTP built (make oracle-bootstrap).
 check-rc-oracle:
 	$(RUBY) tools/erx build rc-oracle
-	$(RUBY) test/integration/rc_oracle_test.rb
+	$(RUBY_TOOLCHAIN) test/integration/rc_oracle_test.rb
 	$(ORACLE_ENV) \
-		$(RUBY) test/integration/erx_shell_corpus_test.rb
+		$(RUBY_TOOLCHAIN) test/integration/erx_shell_corpus_test.rb
 
 check-arch-terms:
 	$(RUBY) tools/erx check-arch-terms
@@ -208,10 +210,10 @@ check-oracle:
 # then its log tree's, on both.
 check-oracle-hosted:
 	$(ORACLE_ENV) \
-		$(RUBY) test/integration/oracle_reporter_test.rb
+		$(RUBY_TOOLCHAIN) test/integration/oracle_reporter_test.rb
 	$(ORACLE_ENV) \
-		$(RUBY) test/integration/oracle_ct_oracle_test.rb
-	$(RUBY) test/integration/oracle_log_tree_test.rb
+		$(RUBY_TOOLCHAIN) test/integration/oracle_ct_oracle_test.rb
+	$(RUBY_TOOLCHAIN) test/integration/oracle_log_tree_test.rb
 	$(RUBY) tools/erx oracle hosted
 
 check-oracle-host:

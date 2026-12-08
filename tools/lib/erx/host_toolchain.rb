@@ -47,6 +47,16 @@ module Erx
 
     def self.complete?(tools) = tools.values.all? { |path| tool?(path) }
 
+    # Fills each of ERX_CLANG and ERX_LLD that env (the process's ENV) leaves unset, by the
+    # lookup find makes, and leaves both alone when it finds none: a command that needs them
+    # asks again strictly (resolve) and says what is missing, and one that does not runs on.
+    def self.export(root:, env: ENV, ports_prefix: '/usr/local')
+      runner = Runner.new(owner_root: root, log_dir: File.join(root, 'build/logs'))
+      env.update(new(env: env.to_h, runner: runner, ports_prefix: ports_prefix).find)
+    rescue Error, SystemCallError
+      nil
+    end
+
     # ports_prefix is where FreeBSD's ports install (LOCALBASE).
     def initialize(env:, runner:, ports_prefix: '/usr/local')
       @env = env

@@ -867,8 +867,7 @@ export JAVA=/opt/homebrew/opt/openjdk/bin/java
 export PATH=/opt/homebrew/bin:$PATH
 ```
 
-A variable you set always wins over what is found. Commands run through `tools/erx` and `make`
-find them; a test file you run directly with `ruby` reads only what you exported. For another LLVM installation, set
+A variable you set always wins over what is found. For another LLVM installation, set
 `ERX_CLANG` and `ERX_LLD` to its `clang` and `ld.lld`.
 
 FreeBSD (x86-64, 16-CURRENT) is a host too. Install the same tools from
