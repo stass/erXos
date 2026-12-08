@@ -123,7 +123,15 @@ class ErxBwfmMlmeTest < Minitest::Test
     Seed.new(fault: "the peer's frames indicated past the credit",
              anchor: '#mlme{credit = Credit, conn = #conn{ref = Ref, phase = pending}} = Mlme) when Credit > 0 ->',
              replacement: '#mlme{credit = Credit, conn = #conn{ref = Ref, phase = pending}} = Mlme) when Credit > -1000 ->',
-             catching_case: 'the_peers_frame_from_the_bss_reaches_the_station_within_the_credit_test')
+             catching_case: 'the_peers_frame_from_the_bss_reaches_the_station_within_the_credit_test'),
+    Seed.new(fault: "the firmware's external-authentication request indicated each time it comes",
+             anchor: 'phase = pending, requested = false} = Conn} = Mlme) ->',
+             replacement: 'phase = pending, requested = _} = Conn} = Mlme) ->',
+             catching_case: 'the_firmwares_request_from_the_bss_asks_the_station_test'),
+    Seed.new(fault: 'the verdict withdrawn with its connection',
+             anchor: 'of_connection({auth_frame, Ref, _Id}) -> Ref;',
+             replacement: "of_connection({auth_frame, Ref, _Id}) -> Ref;\nof_connection({auth_status, Ref}) -> Ref;",
+             catching_case: 'the_verdict_goes_before_the_disassociation_test')
   ].freeze
 
   def test_mlme_cases_pass_under_eunit

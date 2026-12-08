@@ -93,7 +93,8 @@ The join ("One connection, and what tags an event" and "An early EAPOL frame"):
   temporarily, and none for any other. A connect takes at most one confirmation.
 * SAE, through the firmware's external authentication ("SAE and protected management
   frames"; cyw/core.c:101-352): the firmware's `ext_auth_req` naming the BSS while the
-  connect is pending is an `auth_request`; `{auth_frame, Ref, Frame}` for the
+  connect is pending is an `auth_request`, once per connection, as every indication but
+  the three repeatable ones answers at most once; `{auth_frame, Ref, Frame}` for the
   connection sets `mgmt_frame` to the frame's body for the BSS on the join's channel
   under a fresh packet id, which the connection keeps, the last frame's alone; the
   first transmit status of the kept id is an `auth_tx`, `ok` for `mgmt_frame_txs` with
@@ -102,7 +103,10 @@ The join ("One connection, and what tags an event" and "An early EAPOL frame"):
   `ext_auth_frame_rx` from the BSS while the connect is pending is an `auth_frame`,
   spending a unit of credit, or dropped as `ind_dropped_auth_frame` without one; and
   `{auth_result, Ref, ok | failed}` sets `auth_status` with success or failure, the
-  BSS's address and the SSID, a refusal counted as `auth_status_refused`. Packet ids
+  BSS's address and the SSID, a refusal counted as `auth_status_refused`. The verdict
+  is not withdrawn when its connection ends, so a failed exchange's verdict reaches the
+  firmware before the station's disassociation, as brcmfmac and wpa_supplicant send
+  it. Packet ids
   are taken in turn from 1 to 2^32 - 1, so an id comes back only after that many
   later frames.
 * `deauth`, `deauth_ind`, `disassoc_ind`, and `link` without the link bit, from the
@@ -177,13 +181,15 @@ and on the bus, so the chip process shows a summary of the core, never the core
 %% The one connection: the station's reference, the BSS's address, SSID and the channel
 %% its join named, whether its join is protected, where its confirmation stands, the
 %% cause the BSS's latest failed `auth` or `assoc` names while the connect is pending,
-%% the newest EAPOL frame from the BSS before the confirmation, and the packet id of the
-%% last authentication frame sent whose transmit status has not come.
+%% the newest EAPOL frame from the BSS before the confirmation, whether the firmware's
+%% external-authentication request was indicated, and the packet id of the last
+%% authentication frame sent whose transmit status has not come.
 -record(conn, {ref :: reference(), bssid :: erx_wifi_mlme:bssid(), ssid :: binary(), channel :: pos_integer(),
                protected :: boolean(),
                phase = pending :: pending | reading | confirmed | failed,
                cause = none :: none | erx_wifi_mlme:transient(),
                held = none :: none | binary(),
+               requested = false :: boolean(),
                tx = none :: none | 1..?PACKET_ID_MAX}).
 
 -record(mlme, {
@@ -405,8 +411,8 @@ bss_event(#{kind := Kind, status := Status}, #mlme{conn = #conn{phase = pending}
   when Kind =:= set_ssid;
        Kind =:= link, Status =:= ?ERX_BWFM_EVENT_STATUS_NO_NETWORKS ->
     pending_failed(Status, Mlme);
-bss_event(#{kind := ext_auth_req}, #mlme{conn = #conn{ref = Ref, phase = pending}} = Mlme) ->
-    {[{indicate, {auth_request, Ref}}], Mlme};
+bss_event(#{kind := ext_auth_req}, #mlme{conn = #conn{ref = Ref, phase = pending, requested = false} = Conn} = Mlme) ->
+    {[{indicate, {auth_request, Ref}}], Mlme#mlme{conn = Conn#conn{requested = true}}};
 bss_event(#{kind := ext_auth_frame_rx, data := Body},
           #mlme{credit = Credit, conn = #conn{ref = Ref, phase = pending}} = Mlme) when Credit > 0 ->
     {[{indicate, {auth_frame, Ref, Body}}], Mlme#mlme{credit = Credit - 1}};
@@ -546,7 +552,6 @@ of_connection({assoc_req_ies, Ref, _Info}) -> Ref;
 of_connection({install, Ref, _Id, _More}) -> Ref;
 of_connection({frame, Ref}) -> Ref;
 of_connection({auth_frame, Ref, _Id}) -> Ref;
-of_connection({auth_status, Ref}) -> Ref;
 of_connection(_Purpose) -> none.
 
 %% One `wsec_key` per key of install Id, the last marked so that its answer confirms

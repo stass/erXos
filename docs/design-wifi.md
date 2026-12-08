@@ -1538,7 +1538,8 @@ grants the chip process `wifi_ind_credit`, 32 of them, when the chip
 process first describes itself,
 and after each step that took any returns as many with `{credit, N}`;
 the chip process spends one per such indication and drops one that
-finds none, counted as `ind_dropped_scan_result`; units returned past the
+finds none, counted as `ind_dropped_scan_result`, `ind_dropped_eapol` or
+`ind_dropped_auth_frame`; units returned past the
 grant are dropped, counted as `over_credit`, so it never holds more
 than `wifi_ind_credit`. Dropping the newest is
 the policy for each because each has a retry of its own: an access
@@ -2358,8 +2359,15 @@ outcome, which the chip process writes to `auth_status`, success 4 or
 failure 3 (`cyw/fwil_types.h:39-59`). The layouts of the four events'
 data and of both variables are rows of `abi/formats/bwfm.txt`; an
 event whose data is shorter than its structure, or a request whose
-SSID length is past 32, is dropped and counted by `erx_bwfm_event`,
-where brcmfmac cuts the length to 32 (`cyw/core.c:261`). The firmware then associates and
+SSID length is past 32, is dropped and counted by `erx_bwfm_event`.
+brcmfmac instead cuts such a length to 32 (`cyw/core.c:261`); erXos
+drops it, since a request that names a malformed SSID names no join the
+station asked for. The external-authentication request is indicated
+once per connection, as every indication that is not repeatable
+answers one request at most once ([Credit](#the-seam-to-the-station)),
+and the verdict is never withdrawn with its connection: like brcmfmac
+and wpa_supplicant, the station's failed verdict reaches the firmware
+before its disassociation. The firmware then associates and
 the 4-way handshake runs with AKM 8's row and the exchange's PMK, which
 the key holder kept.
 
@@ -3532,7 +3540,7 @@ naming this list, when one is against it.
 | **F5.** The bus width and maximum clock the tree gives the slot | settled by the facts record: 4 bits, limited by the controller's base clock (facts 12 to 15) | 4 bits at 25 MHz, which every full-speed SDIO card supports, after identification at 400 kHz; 50 MHz waits for [Performance](#performance) |
 | **F6.** Quirks of Linux's driver for this controller, beyond FreeBSD's and OpenBSD's | settled by the facts record: none beyond them (facts 16 to 23) | [The legacy controller's record](#the-legacy-controllers-record) carries them; the spacing stays 6 us after every non-data write |
 | **F7.** Byte-mode CMD53 limits and delays after function enable | settled by the facts record (facts 24 to 30) | byte mode within 512 bytes and the function's block size, as [The `sdio` interface](#the-sdio-interface) has it; the chip process's waits and their bounds ([The chip](#the-chip), "Waits") |
-| **F8.** Whether the Pi's firmware build offers `sae_ext` and the events 187 to 190, and `mfp`, and whether its external authentication and PMF work | the offer settled by the board: the pinned 7.45.286 build's `cap` names `sae_ext` and `mfp`, and `mfp` is answered; the events 187 to 190 are not shown by `cap`, and the exchange and PMF wait for W5, on the board. Whether `auth` 3 with `wpa_auth` SAE (0x40000) raises event 187 is UNVERIFIED and needs a WPA3 network: against an open BSS the firmware raises `pmkid_cache` (21) and `prune` (23) reason 8 and fails `set_ssid` within 56 ms, with no 187 (`~/erxos-history/pi4/2026-12-05-wifi-w3-probe/` (README and `run1`-`run3`, history commit `6bf17ff`)) | without them SAE networks are not candidates and WPA3 is reported unsupported; another licensed Cypress build is looked for before anything else ([SAE](#sae-and-protected-management-frames)) |
+| **F8.** Whether the Pi's firmware build offers `sae_ext` and the events 187 to 190, and `mfp`, and whether its external authentication and PMF work | the offer settled by the board: the pinned 7.45.286 build's `cap` names `sae_ext` and `mfp`, and `mfp` is answered; the events 187 to 190 are not shown by `cap`, and the exchange and PMF wait for W5, on the board. Whether `auth` 3 with `wpa_auth` SAE (0x40000) raises event 187 is UNVERIFIED and needs a WPA3 network, as is whether the transmit-status events 189 and 190 echo the nonzero packet id the host chose in `mgmt_frame`, since brcmfmac always sends and matches 0 (`cyw/core.c:126, 158, 338`); a firmware that answers another id leaves every frame without its `auth_tx`, and SAE then rests on its own deadlines and retransmissions: against an open BSS the firmware raises `pmkid_cache` (21) and `prune` (23) reason 8 and fails `set_ssid` within 56 ms, with no 187 (`~/erxos-history/pi4/2026-12-05-wifi-w3-probe/` (README and `run1`-`run3`, history commit `6bf17ff`)) | without them SAE networks are not candidates and WPA3 is reported unsupported; another licensed Cypress build is looked for before anything else ([SAE](#sae-and-protected-management-frames)) |
 | **F9.** Whether the firmware sends message 4 before applying a key requested after it | W4 on the board | the chip process keeps the order; if the firmware does not, the station waits for message 4's transmission before installing, a change to the station alone |
 | **F10.** What the firmware does with no country set, which country its CLM blob then applies, and whether `country` set while its interface is down takes effect | the board: with the pinned firmware and CLM blob the variable reads `{"US", 0, "US"}` before any set, a `country` set while the interface is down answers status 0, and the code reads back after `up` as it was set; a get answers the whole 20-byte buffer it was asked with, the value at its start (`~/erxos-history/board/2026-12-04-wifi-w2-probe/` (README and `console-probe-boot.log`, history commit `b62acc0`)); a set while down takes effect: with `JP` set while down the scans heard no BSS on channel 153, where seven had answered under `US`, while those on 36, 100 and 116 stayed (`~/erxos-history/pi4/2026-12-04-wifi-scan/`, `scan-table-US.txt` and `scan-table-JP.txt`, history commit `87b13c0`) | nothing transmits until a country is configured; the order is `country`, then `up`, with no scan or join before the country, and a refused `country` is followed by `down` before `{start_refused, Status}`, so the interface is down again when the station hears it |
 | **F11.** How a wrong PSK shows on this firmware: no message 3 until the deadline, or a deauthentication, and with which reason | W4 on the board, under the test access point's `wpa2-wrong` profile | both end the join in `keys` after message 2, the `secret` class either way ([Joining](#joining)); the reason at `/svc/wifi` is whichever the board shows |

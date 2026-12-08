@@ -264,7 +264,7 @@ info({delete_keys, _Ref} = Message, #state{phase = running, talk = none} = State
     seam({request, Message}, State);
 info({eapol, _Ref, _Frame} = Message, #state{phase = running, talk = none} = State) ->
     seam({request, Message}, State);
-info({auth_frame, _Ref, _Frame} = Message, #state{phase = running, talk = none} = State) ->
+info({auth_frame, _Ref, Frame} = Message, #state{phase = running, talk = none} = State) when is_binary(Frame) ->
     seam({request, Message}, State);
 info({auth_result, _Ref, Result} = Message, #state{phase = running, talk = none} = State)
   when Result =:= ok; Result =:= failed ->

@@ -347,6 +347,8 @@ the_firmwares_request_from_the_bss_asks_the_station_test() ->
     {Ref, _, M} = sae_joining(),
     ?assertEqual([{indicate, {auth_request, Ref}}], effects(next(event(ext_auth_req, ?SUCCESS, ?X), M))),
     ?assertEqual({[], [{unexpected_event, 1}]}, counted(next(event(ext_auth_req, ?SUCCESS, ?Y), M))),
+    {_, Asked} = next(event(ext_auth_req, ?SUCCESS, ?X), M),
+    ?assertEqual({[], [{unexpected_event, 1}]}, counted(next(event(ext_auth_req, ?SUCCESS, ?X), Asked))),
     {_, Confirmed} = connected(),
     ?assertEqual({[], [{unexpected_event, 1}]}, counted(next(event(ext_auth_req, ?SUCCESS, ?X), Confirmed))).
 
@@ -404,14 +406,27 @@ the_verdict_is_set_in_auth_status_test() ->
     ?assertEqual([{request, set, auth_status, Expect(3)}], effects(next({request, {auth_result, Ref, failed}}, M))),
     ?assertEqual({[], [{stale, 1}]}, counted(next({request, {auth_result, make_ref(), ok}}, M))).
 
-%% A verdict still waiting for the bus goes with its connection: after the frame's
-%% answer the station's disassociation is sent, not the verdict.
-the_connections_end_withdraws_its_waiting_verdict_test() ->
+%% The verdict is not withdrawn with its connection: a failed exchange's verdict,
+%% waiting behind a frame, reaches the firmware before the station's disassociation.
+the_verdict_goes_before_the_disassociation_test() ->
     {Ref, _, M} = sae_joining(),
     {_, M1} = next({request, {auth_frame, Ref, ?BODY}}, M),
-    {[], M2} = next({request, {auth_result, Ref, ok}}, M1),
+    {[], M2} = next({request, {auth_result, Ref, failed}}, M1),
     {_, M3} = next({request, {disconnect, Ref, auth_leave}}, M2),
-    ?assertMatch([{request, _, disassoc, _}], effects(next(?OK, M3))).
+    {[{request, set, auth_status, _}], M4} = next(?OK, M3),
+    ?assertMatch([{request, _, disassoc, _}], effects(next(?OK, M4))).
+
+%% A new connect forgets the old one's frame: the old packet id's late status reaches
+%% no connection, and the new connection's first frame takes the next id.
+a_late_status_of_a_replaced_connection_reaches_none_test() ->
+    {Ref, _, M} = sae_joining(),
+    {_, M1} = next({request, {auth_frame, Ref, ?BODY}}, M),
+    {[], M2} = next(?OK, M1),
+    New = make_ref(),
+    {_, M3} = settled({request, {connect, New, bss(?X, 6), sae, required, #{rsn => ?SAE_RSN, rsnxe => none}}}, M2),
+    ?assertEqual({[], [{unexpected_event, 1}]}, counted(next(tx_status(mgmt_frame_txs, ?SUCCESS, 1), M3))),
+    {[{request, set, mgmt_frame, <<_:28/binary, 2:32/little, _/binary>>}], _} =
+        next({request, {auth_frame, New, ?BODY}}, M3).
 
 %%% Random sequences
 

@@ -117,10 +117,10 @@ event(<<Header:?ERX_BWFM_EVENT_FRAME_SIZE/binary, Rest/binary>>) ->
     Subtype =:= ?ERX_BWFM_USER_SUBTYPE_EVENT orelse throw({drop, event_subtype}),
     %% erx-seed: bwfm-event-a-data-length-past-the-frame-taken
     Length =< byte_size(Rest) orelse throw({drop, event_length}),
-    {ok, data(kind(Number), binary_part(Rest, 0, Length),
-              #{status => Status, reason => Reason, address => Address,
-                %% erx-seed: bwfm-event-link-bit
-                link => Flags band ?ERX_BWFM_EVENT_FLAG_LINK =/= 0})};
+    {ok, record(kind(Number), binary_part(Rest, 0, Length),
+                #{status => Status, reason => Reason, address => Address,
+                  %% erx-seed: bwfm-event-link-bit
+                  link => Flags band ?ERX_BWFM_EVENT_FLAG_LINK =/= 0})};
 event(_Short) ->
     throw({drop, event_short}).
 
@@ -139,22 +139,34 @@ kind(?ERX_BWFM_EVENT_MGMT_FRAME_TXS) -> mgmt_frame_txs;
 kind(?ERX_BWFM_EVENT_MGMT_FRAME_TXS_OC) -> mgmt_frame_txs_oc;
 kind(_Number) -> throw({drop, event_unknown}).
 
-%% The record of an event of Kind with Data: the data as it came, but the Cypress
-%% events', which are read in their layouts (cyw/core.c:239-352).
-data(ext_auth_req, <<Request:?ERX_BWFM_AUTH_REQ_STATUS_SIZE/binary, _/binary>>, Record) ->
+%% The record of an event of Kind: its kind and its Data, once the data is at least
+%% the least its kind's structure takes, with the fields read() takes from it.
+record(Kind, Data, Record) ->
+    byte_size(Data) >= least(Kind) orelse throw({drop, event_data_short}),
+    read(Kind, Data, Record#{kind => Kind, data => Data}).
+
+%% The bytes of data each kind's structure takes: the Cypress events' layouts
+%% (cyw/core.c:239-352); every other kind takes its data as it came.
+least(ext_auth_req) -> ?ERX_BWFM_AUTH_REQ_STATUS_SIZE;
+least(ext_auth_frame_rx) -> ?ERX_BWFM_RX_MGMT_HEADER_BYTES + ?ERX_BWFM_DOT11_MGMT_HEADER_BYTES;
+least(mgmt_frame_txs) -> ?ERX_BWFM_MGMT_TX_STATUS_SIZE;
+least(mgmt_frame_txs_oc) -> ?ERX_BWFM_MGMT_TX_STATUS_SIZE;
+least(_Kind) -> 0.
+
+%% The Cypress events' fields: a request's peer as the record's address and its SSID
+%% as the data; a received frame's body past its two headers; a transmit status's
+%% packet id.
+read(ext_auth_req, <<Request:?ERX_BWFM_AUTH_REQ_STATUS_SIZE/binary, _/binary>>, Record) ->
     {ok, #{peer := Peer, ssid_len := Length, ssid := Ssid}} = erx_abi_layout:decode(bwfm_auth_req_status, Request),
     %% erx-seed: bwfm-event-ext-auth-ssid-past-32
     Length =< byte_size(Ssid) orelse throw({drop, event_ext_auth_ssid}),
-    Record#{kind => ext_auth_req, address => Peer, data => binary_part(Ssid, 0, Length)};
-data(ext_auth_frame_rx, <<_:?ERX_BWFM_RX_MGMT_HEADER_BYTES/binary, _:?ERX_BWFM_DOT11_MGMT_HEADER_BYTES/binary,
+    Record#{address => Peer, data => binary_part(Ssid, 0, Length)};
+read(ext_auth_frame_rx, <<_:?ERX_BWFM_RX_MGMT_HEADER_BYTES/binary, _:?ERX_BWFM_DOT11_MGMT_HEADER_BYTES/binary,
                           Body/binary>>, Record) ->
-    Record#{kind => ext_auth_frame_rx, data => Body};
-data(Kind, <<Status:?ERX_BWFM_MGMT_TX_STATUS_SIZE/binary, _/binary>> = Data, Record)
+    Record#{data => Body};
+read(Kind, <<Status:?ERX_BWFM_MGMT_TX_STATUS_SIZE/binary, _/binary>>, Record)
   when Kind =:= mgmt_frame_txs; Kind =:= mgmt_frame_txs_oc ->
     {ok, #{packet_id := Id}} = erx_abi_layout:decode(bwfm_mgmt_tx_status, Status),
-    Record#{kind => Kind, data => Data, packet_id => Id};
-data(Kind, _Short, _Record)
-  when Kind =:= ext_auth_req; Kind =:= ext_auth_frame_rx; Kind =:= mgmt_frame_txs; Kind =:= mgmt_frame_txs_oc ->
-    throw({drop, event_data_short});
-data(Kind, Data, Record) ->
-    Record#{kind => Kind, data => Data}.
+    Record#{packet_id => Id};
+read(_Kind, _Data, Record) ->
+    Record.

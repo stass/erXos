@@ -563,7 +563,9 @@ limit bwfm_frame_control_auth u16 0x00b0
 # acknowledged frame and anything else for one that was not, or event 190, the
 # off-channel dwell's end, which brcmfmac takes as no acknowledgement; each carries the
 # frame's packet id as its data's first word, in the firmware's byte order
-# (cyw/core.c:326-352).
+# (cyw/core.c:326-352). brcmfmac always sends and matches packet id 0 (cyw/core.c:126,
+# 158, 338), so whether the firmware echoes the nonzero id the host chose is UNVERIFIED
+# (docs/design-wifi.md, F8).
 layout bwfm_mgmt_tx_status wire_le 4 4
   field packet_id u32 0
 
