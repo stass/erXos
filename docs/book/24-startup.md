@@ -803,6 +803,11 @@ gives them 2 seconds.
 At 3 seconds the domain library's fault thread, not the domain
 service, stops every domain that has not ended, so a domain service
 that loses the request still cannot leave a domain running. The
+thread sleeps until its earliest deadline, waiting at the same time for
+records at its gate; the call that starts the stop fires the thread's
+**wake**, an IRQ object bound to it, so a thread asleep against the
+13-second deadline takes up the 3-second one at once
+([section 8.5.3](08-kernel-interface.md#853-gates-for-faults-and-exits)). The
 domains asked are all but the **kept set**, the domains the next two
 steps need: the storage services, the media service, the vault and
 whatever they depend on, directly or through others, which the

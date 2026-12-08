@@ -2218,7 +2218,13 @@ meanwhile count once ([design-kernel.md](design-kernel.md#irq-objects),
 the `QUEUED` state; on Fiasco, `Irq_sender::send_local` and `send`,
 [design-fiasco.md](design-fiasco.md#read-in-source-never-run)). So a thread asleep against
 the 13 s deadline, or against none, takes up a 3 s one at once, with no
-traffic at the gate. At the ending deadline it calls `erx_machine_end(res, reset)`, including
+traffic at the gate. On Fiasco, where the root service keeps the gate's
+queue, the backend keeps this one wait: the gate announces each record
+to its thread with a notice, a software IRQ object of the root's bound
+to that thread, so records, the wake and the timeout all end the same
+Fiasco receive, and the wake's trigger reaches the thread with no
+request to the root
+([design-fiasco.md](design-fiasco.md#fault-gates)). At the ending deadline it calls `erx_machine_end(res, reset)`, including
 when the coordinator has stopped answering; it runs no Erlang, so no
 Erlang hang can extend the end. The decision to end is irreversible once
 preparation starts: services are never thawed partway through it. The
@@ -2533,16 +2539,22 @@ domains, and the `machine_end` QEMU cells, each with its seeded fault:
   only the roots and what they name directly, which drops the PCIe
   domain; a set that follows the relation the wrong way, which takes in
   the WiFi domain.
-* **The wake**, in the library's host tests over its hosted backend,
-  with no record at the fault gate after the begin: `erx_dom_end_stop()`
+* **The wake**, in the library's host tests, over a stand-in of
+  `erx_ipc_wait` and `erx_irq_trigger` that keeps one undelivered fire
+  at the bound thread, as both kernels do, since the hosted backend
+  carries no gate and builds no library
+  ([design-fiasco.md](design-fiasco.md#the-hosted-backend)), with no
+  record at the fault gate after the begin: `erx_dom_end_stop()`
   called while the fault thread sleeps against the 13 s deadline stops a
   domain of the cohort that never ends within 3 s and 100 ms; and again
-  with a hook of the hosted backend holding the thread between reading
+  with a hook of the stand-in holding the thread between reading
   the deadlines and entering its wait while the entry runs. Seeds: an
   entry that writes the deadline without firing the wake, which leaves
   the domain running until the ending deadline resets the machine; a
   wake that is a flag read only before the wait, which the held thread
-  misses in the second case.
+  misses in the second case. That Fiasco keeps the fire for a thread
+  whose fault gate is bound to it is the backend's "A shortened
+  deadline" case ([design-fiasco.md](design-fiasco.md#the-backends-cases)).
 * **The cohort**, in the library's host tests, over twelve built or
   running domains of which four carry `kept`: `erx_dom_end_stop()`
   returns the other eight and writes a deadline 3 s on. Seed: a cohort

@@ -13,7 +13,9 @@
 > records; the machine's end on a fault of the root task; budgets as
 > records that end what is charged to them; each task's threads at
 > its band's priority; the system-call fuzz campaign. **Designed:** priority bands as a base and a
-> ceiling, and per-domain CPU sets; signals through vCPU upcalls; DMA
+> ceiling, and per-domain CPU sets; IRQ objects bound to a thread, and a
+> fault gate's notice, which lets one receive take records and doorbells
+> alike; signals through vCPU upcalls; DMA
 > spaces behind an IOMMU.
 
 **Background needed.** [Chapter 1](01-operating-systems.md) for system
@@ -739,11 +741,13 @@ gives its equals a turn, and reaches no thread of a lower priority
 
 ### 8.5.2 Waiting: one semaphore per thread
 
-Every wait a thread makes on erXos ends on one object: its own Fiasco
-semaphore. A semaphore here is a counter that Fiasco keeps; `down`
-blocks while it is zero and takes one, `up` adds one and wakes the
-waiter. Two kinds of wait are built on it, and both run in the caller's
-own task without a request to the root.
+A thread that waits for another thread of its own task sleeps on one
+object: its own Fiasco semaphore. A semaphore here is a counter that
+Fiasco keeps; `down` blocks while it is zero and takes one, `up` adds
+one and wakes the waiter. Two kinds of wait are built on it, and both
+run in the caller's own task without a request to the root. A thread
+that waits for what is bound to it, doorbells and gates, sleeps instead
+in Fiasco's own receive (section 8.5.3).
 
 The first is the **umtx wait**, a wait on a memory address, from which
 musl builds its mutexes and condition variables. A thread that finds a
@@ -797,6 +801,24 @@ hears of every end below it, and nobody else does. A record lives
 inside the root's record of the thread or space it describes, so
 posting it needs no memory, and a fault is reported even when memory
 is short.
+
+The queue is the root service's, so something must tell the waiting
+thread that a record has arrived. In the design each gate comes with a
+**notice**, a software IRQ object that only the root holds, bound to the
+gate's thread. Whenever a record waits for that thread, the root fires
+the notice, and Fiasco keeps a fire the thread has not yet received as
+one pending delivery, however often it comes. The thread waits in
+Fiasco's own receive; when the notice arrives it asks the root for its
+oldest record, and a notice whose record has meanwhile been withdrawn
+costs only a request that finds nothing. Because the notice arrives
+in the same receive as every doorbell bound to the thread, one thread
+can wait for records and for a doorbell at once: the domain library's
+fault thread uses this to be woken at once when the end of the machine
+brings its deadline closer (chapter 24). The thread's semaphore plays
+no part, so the rule of section 8.5.2 keeps exactly its two users.
+As built, a gate's thread sleeps on its semaphore, which the root ups
+when it lists the thread as waiting, and no IRQ object can yet be bound
+to a thread ([design-fiasco.md, Fault gates](../design-fiasco.md#fault-gates)).
 
 ### 8.5.4 How a fault reaches the right handler
 
@@ -1162,7 +1184,8 @@ whose shape the ABI file does not give. A handle is an entry in the
 caller's table in the root: a destroyed object's handles answer
 `ERX_ESTALE`, and so does a handle used after its own close, since
 its value carries the entry's generation; entries record rights, which
-the memory calls, the clock's setter and destroy check. Threads wait on one semaphore each, gates
+the memory calls, the clock's setter and destroy check. Threads wait for each other on one semaphore each
+and for what is bound to them in Fiasco's receive, gates
 carry fault and exit records to each space's creator, and a fault of
 the root task ends the machine. Isolation rests on Fiasco and on the
 root service, and, for a device that masters DMA without an IOMMU, on

@@ -577,14 +577,33 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   bytes and `dom_boot_view.c` checks only its length, where design-system.md has the host an
   identifier of at most 63. Check the host with the identifier rule and bound it at 63.
 * [Medium] domain library NIFs, `otp/erts/emulator/nifs/erxos/erx_domain_lib_nif.c`
-  (`fault_main`): the fault thread waits at the gate with `ERX_WAIT_FOREVER`, while
-  design-system.md A3 has its wait time out to check the ending record's deadline; add the
-  timeout once `erx_dom_end_begin` keeps a deadline. The thread also ends without a
+  (`fault_main`, `fault_thread_start`) and `liberx/system/dom_apply.c` (`erx_dom_lib_take`): the
+  fault thread binds only the gate and waits with `ERX_WAIT_FOREVER`, and the take refuses a
+  message of no words with `ERX_EINVAL`. The target is design-system.md's step 3 of creating
+  the system domain and "How the fault thread keeps the deadlines": the library makes the
+  **wake**, a software IRQ object, beside its gate; the thread binds both to itself before the
+  module's load returns, or the module does not load; each turn it acts under the lock on every
+  passed deadline of the ending record, reads the earliest still ahead and waits in
+  `erx_ipc_wait` until it, without one while none is installed; and the take reports a record,
+  a delivery of the wake and a timeout as three results, each of which starts the next turn.
+  On Fiasco it rests on the backend's notice (the Fiasco backend item under Planned
+  features). The thread also ends without a
   diagnostic on a take refused for any reason but a message that is not a record, after which
   no domain's end is handled; report that to the registered process or the log.
 * [Medium] ordered end, `liberx/system/dom_apply.c` (`erx_dom_lib_end_commit`),
-  `otp/erts/preloaded/src/init.erl` (edit 68) and `erlang/apps/erx_domain/src/erx_machine.erl`:
-  the machine's end is only its last step. design-system.md "Shutting down" also has
+  `include/erx/dom_lib.h` (its comment), `otp/erts/preloaded/src/init.erl` (edit 68) and
+  `erlang/apps/erx_domain/src/erx_machine.erl`:
+  the machine's end is only its last step. The target is the library's four ending entries of
+  design-system.md's table, built as written there and not redesigned:
+  `erx_dom_end_begin(how)` installs the one ending record with the request and an absolute
+  13 s deadline and fires the wake (`ERX_EBUSY` for a second begin, `ERX_ENOTSUP` for a trial
+  when the boot value is `unknown`); `erx_dom_end_stop()` fixes the cohort, every built or
+  running domain without a `kept` mark, writes the stop's absolute deadline 3 s on and fires
+  the wake, after which the fault thread stops each domain of the cohort that has neither
+  ended nor been stopped (`ERX_EINVAL` without a record, `ERX_EBUSY` for a second call);
+  `erx_dom_end_unstopped()` answers the cohort's domains whose exit record the fault thread
+  has not handled (`ERX_EINVAL` before the stop); and `erx_dom_end_commit(how)` refuses with
+  `ERX_EINVAL` without a record, except for an emergency `reset`. design-system.md "Shutting down" also has
   `erx_dom_end_begin` with its ending record and absolute deadline, which the fault thread
   enforces (no domain is created or restarted once the end has begun: the coordinator begins
   the end at the domain service before its freeze, `erx_domain:end_begin/0`, whose core
@@ -805,6 +824,20 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Planned features
 
+* [Medium] Fiasco backend, thread binds and the fault gate's notice
+  ([design-fiasco.md](design-fiasco.md#fault-gates), "A bind to a thread" in
+  [Urgency](design-fiasco.md#urgency)): `erx_fiasco_irq_bind_body`
+  (`liberx/backend/fiasco/irq.c:321-336`) refuses a thread target with `ERX_ENOTSUP`, and a fault
+  gate's thread waits on its semaphore through the listed-waiter protocol (`liberx/backend/core/gate.c`
+  `erx_backend_gate_take`, `_cancel` and `erx_backend_gate_wait`'s absorb; `fault_gate.c` `gate_up`;
+  `service_stubs.c` `erx_ipc_wait`; `body_gate.c` `erx_fiasco_body_gate_cancel`;
+  `abi/erx_abi.txt` `gate_cancel`). Build the thread bind as its row says; the notice, created
+  with the gate, bound and detached with its thread, triggered by a post, by a bind to a queue
+  that holds a record and by a take that leaves one, and deleted with the gate; the notice
+  label beside the message gates' mark; the one wait with its decode by label; and the upcall
+  entry's kept notice. Delete the listed bitmap, the cancel request and the absorb, and rename
+  `gate_wait` to `gate_take`. Its tests are the rows from Fault gates to Counting of design-fiasco.md's
+  backend's cases. The domain library's wake (the fault thread item under Bugs) needs it.
 * [Medium] program layer, `alarm` and `setitimer` ([design-programs.md](design-programs.md#the-posix-lite-personality),
   the alarm in `handover` and `exec`'s capture): designed, not built; no site in `liberx/` implements either, so musl's
   `alarm`, which calls `setitimer` (`musl/src/unistd/alarm.c`), reaches a call the program layer does not serve. `erx_peer_bench`'s own run deadline
