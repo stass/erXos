@@ -9,6 +9,7 @@ require_relative '../../tools/lib/erx/bench_suite'
 require_relative '../../tools/lib/erx/native_console_ring'
 require_relative '../../tools/lib/erx/native_irq'
 require_relative '../../tools/lib/erx/native_kernel_trap'
+require_relative '../../tools/lib/erx/native_seeds'
 require_relative '../../tools/lib/erx/native_semaphore_race'
 require_relative '../../tools/lib/erx/native_syscall_fuzz'
 require_relative '../../tools/lib/erx/native_threads'
@@ -21,9 +22,9 @@ require_relative '../fixtures/generated_tree'
 # run under HVF must say so, naming the case. A seed that makes no difference means its
 # case does not run the code it claims to. The native bench guests' seeded builds
 # (docs/design-bench.md, "Verification") boot here too, each of whose cells must show its
-# fault. Each boots QEMU and those that lose a wake wait out the guest's patience, so
-# `make check` excuses this file (STANDALONE_INTEGRATION_TESTS in tools/erx) and
-# `make check-native-seeds` runs it.
+# fault. The seeds are Erx::NativeSeeds's, whose anchors `make check` checks. Each boots
+# QEMU and those that lose a wake wait out the guest's patience, so `make check` excuses
+# this file (STANDALONE_INTEGRATION_TESTS in tools/erx) and `make check-native-seeds` runs it.
 # Needs ERX_CLANG, ERX_LLD and a built kernel; a missing tool is a failure, not a skip.
 class NativeSeedsTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
@@ -31,77 +32,10 @@ class NativeSeedsTest < Minitest::Test
   # root takes erx_device's C from ERTS's NIF directory, and every program the
   # generated tree's sources and headers.
   COPIED = %w[include kernel liberx test otp/erts/emulator/nifs/erxos build/gen].freeze
-  THREAD = 'liberx/backend/fiasco/thread.c'
-  SERVICE = 'liberx/backend/fiasco/service.c'
-  WATCHDOG = 'liberx/backend/fiasco/watchdog_thread.c'
-  TASK = 'liberx/backend/fiasco/service_task.c'
-  END_PATH = 'liberx/backend/fiasco/end.c'
-  PARK = 'liberx/backend/core/park_table.c'
-  IRQ = 'liberx/backend/fiasco/irq.c'
-  DISPATCHER = 'liberx/backend/fiasco/park.c'
-  IRQ_GUEST = 'test/guest/native_irq/guest.c'
-  ACK_BODY = "\tif (status == ERX_OK && object->made)\n\t\t(void)l4_irq_unmask(irq_cap(object));\n"
-  REAP_CALL = "\tif (erx_fiasco_service_call(ERX_FIASCO_CALL_THREAD_REAP, &request, sizeof(request), &reply) != ERX_OK)\n" \
-              "\t\treaper_refused(\"erx: reaper: the service refused a deletion\\n\");\n"
-  CLEAR = "\tif (record->clear_word != 0) {\n" \
-          "\t\tatomic_store_explicit((_Atomic uint32_t *)(uintptr_t)record->clear_word, 0, memory_order_release);\n" \
-          "\t\t(void)erx_umtx_wake(record->clear_word, 1);\n" \
-          "\t}\n"
   # The seeded fuzz campaign's budget. A gate send that writes past the root's message
   # registers is about one in 2,000 (an even word count of 62, a zero last register, two or
   # more items), and the campaign makes some 800 gate sends a second.
   FUZZ_SECONDS = 120
-  Seed = Data.define(:file, :from, :to, :suite, :cpus, :expected)
-  SEEDS = {
-    # The quantum case's seed (docs/design-bench.md, "Verification"): a thread takes no slice
-    # from its domain's record, so its quantum is Fiasco's 10 ms default. Taking a sub-space
-    # row's own record instead is refused by the chokepoint fiasco-domain-band-opaque.
-    'the domain slice dropped' => Seed.new(file: SERVICE, from: "base, domain.slice_us);\n",
-                                           to: "base, 0);\n", suite: :task, cpus: 1, expected: /quantum FAILED/),
-    'the clear before the deletion' => Seed.new(file: THREAD, from: REAP_CALL + "\tif (record->release_size", to: "#{CLEAR}#{REAP_CALL}\tif (record->release_size",
-                                                suite: :threads, cpus: 4, expected: /join_loop FAILED/),
-    'the clear removed' => Seed.new(file: THREAD, from: CLEAR, to: '', suite: :threads, cpus: 1, expected: /join_loop FAILED/),
-    'the range not released' => Seed.new(file: THREAD, from: "record->release_size = size;\n", to: "record->release_size = 0;\n\t(void)size;\n",
-                                         suite: :threads, cpus: 1, expected: /detached_loop FAILED/),
-    'the mask ignored' => Seed.new(file: SERVICE, from: "\tparam.affinity = l4_sched_cpu_set(0, 0, (l4_umword_t)1 << cpu);\n", to: "\t(void)cpu;\n",
-                                   suite: :threads, cpus: 4, expected: /affinity_each_cpu FAILED/),
-    'the epoch comparison removed' => Seed.new(file: PARK, from: "if (park->group_epoch != event->group_seen || park->slot_epoch[slot] != event->slot_seen)\n\t\t\treturn ((erx_backend_park_result_t){ .action = ERX_BACKEND_PARK_RETURN });\n", to: '',
-                                               suite: :threads, cpus: 1, expected: /park_alone FAILED/),
-    'the trampoline omits the thread pointer' => Seed.new(file: 'liberx/backend/fiasco/arch/aarch64/thread_start.S', from: "\tmsr\ttpidr_el0, x11\n", to: '',
-                                                          suite: :threads, cpus: 1, expected: /tls_and_arg FAILED/),
-    'the failed start deletes nothing' => Seed.new(file: SERVICE, from: "\tif (!service_thread_steps(task, index, ip)) {\n\t\terx_fiasco_thread_delete(task, index);\n", to: "\tif (!service_thread_steps(task, index, ip)) {\n",
-                                                   suite: :threads, cpus: 1, expected: /failed_start FAILED/),
-    'the watchdog never ends the machine' => Seed.new(file: WATCHDOG, from: "\t\tif (step.action == ERX_WATCHDOG_END)\n\t\t\terx_fiasco_end_watchdog(&step.end);\n", to: '',
-                                                      suite: :watchdog, cpus: 1, expected: /UNCAUGHT/),
-    'a missed pet powers off' => Seed.new(file: END_PATH, from: 'machine_end(ERX_FIASCO_END_PET);',
-                                          to: 'machine_end(ERX_FIASCO_END_ASKED_OFF);', suite: :watchdog, cpus: 1, expected: /did not end by a reset/),
-    'the read-write alias mapped read-execute' => Seed.new(file: 'liberx/backend/core/vm_table.c', from: 'addr + done, prot);', to: 'addr + done, ERX_PROT_RX);',
-                                                           suite: :task, cpus: 1, expected: /service FAILED/),
-    'the thread deletion skipped' => Seed.new(file: TASK, from: "\t\t\ttask_delete(erx_fiasco_task_thread_cap(task, index));\n", to: "\t\t\tcontinue;\n",
-                                              suite: :task, cpus: 1, expected: /service FAILED/),
-    # The create path's error exit closes the range table too, so the seed anchors on the teardown's pair.
-    'the memory step skipped' => Seed.new(file: TASK, from: "\terx_fiasco_gate_task_gone(task);\n\terx_fiasco_vm_task_close(task);\n",
-                                          to: "\terx_fiasco_gate_task_gone(task);\n",
-                                          suite: :task, cpus: 1, expected: /service FAILED/),
-    'the pets ignored' => Seed.new(file: WATCHDOG, from: "\t\tif (pet != last_pet) {", to: "\t\tif (false && pet != last_pet) {",
-                                   suite: :watchdog, cpus: 1, expected: /exited before completing its transcript/),
-    'the ack removed' => Seed.new(file: IRQ, from: ACK_BODY, to: '',
-                                  suite: :irq, cpus: 1, expected: /a lost wake/),
-    'the listed flag ignored' => Seed.new(file: PARK, from: 'if ((park->listed & (UINT64_C(1) << event->object)) == 0) {', to: '{',
-                                          suite: :irq, cpus: 1, expected: /status page's ready disagrees/),
-    'the interlock removed' => Seed.new(file: PARK, from: "if (park->group_epoch != event->group_seen || park->slot_epoch[slot] != event->slot_seen)\n\t\t\treturn ((erx_backend_park_result_t){ .action = ERX_BACKEND_PARK_RETURN });\n", to: '',
-                                        suite: :irq, cpus: 1, expected: /a trigger before the park was lost/),
-    'the dispatcher triggers nothing' => Seed.new(file: DISPATCHER, from: "\t\terx_fiasco_group_signal((uint32_t)record);\n", to: "\t\tcontinue;\n",
-                                                  suite: :irq, cpus: 1, expected: /a lost wake/),
-    'the hook before the park removed' => Seed.new(file: IRQ_GUEST, from: "\ttrigger_and_see(irq_soft);\n\tif (erx_park(group, slot,", to: "\tif (erx_park(group, slot,",
-                                                   suite: :irq, cpus: 1, expected: /a trigger before the park was lost/),
-    'a task binds into a group it does not home' => Seed.new(file: IRQ, from: "\tif (!irq_group_allowed(task, group) || (object->group", to: "\tif ((object->group",
-                                                             suite: :irq, cpus: 1, expected: /the holder's status 30 FAILED/),
-    'a bind opens a pending line' => Seed.new(file: IRQ, from: "\tif (object->opened)\n\t\t(void)l4_irq_unmask", to: "\tif (true)\n\t\t(void)l4_irq_unmask",
-                                              suite: :irq, cpus: 1, expected: /a pending line delivered at its bind, before its first ack FAILED/),
-    'a task makes an IRQ object' => Seed.new(file: IRQ, from: "\tif (task != ERX_FIASCO_TASK_ROOT && request->kind != ERX_IRQ_SOFT)\n", to: "\tif (task != ERX_FIASCO_TASK_ROOT && request->kind == ERX_IRQ_MSI)\n",
-                                             suite: :task, cpus: 1, expected: /irq_refused FAILED/)
-  }.freeze
 
   def run_suite(source, seed)
     case seed.suite
@@ -185,23 +119,23 @@ class NativeSeedsTest < Minitest::Test
     end
   end
 
-  # A copy of the tree's sources in directory, with from replaced by to in file.
-  def seed_tree(directory, file, from, to)
+  # A copy of the tree's sources in directory, with the plant's from replaced by its to in its file.
+  def seed_tree(directory, plant)
     COPIED.each do |entry|
       parent = File.join(directory, File.dirname(entry))
       FileUtils.mkdir_p(parent)
       FileUtils.cp_r(File.join(ROOT, entry), parent)
     end
-    path = File.join(directory, file)
+    path = File.join(directory, plant.file)
     text = File.read(path)
-    assert_equal 1, text.scan(from).size, 'the seed no longer applies to exactly one place'
-    File.write(path, text.sub(from) { to })
+    assert_equal 1, text.scan(plant.from).size, 'the seed no longer applies to exactly one place'
+    File.write(path, text.sub(plant.from) { plant.to })
   end
 
-  SEEDS.each do |name, seed|
+  Erx::NativeSeeds::SEEDS.each do |name, seed|
     define_method("test_#{name.tr(' ', '_')}") do
       Dir.mktmpdir('erx-native-seed-') do |directory|
-        seed_tree(directory, seed.file, seed.from, seed.to)
+        seed_tree(directory, seed.plant)
         error = assert_raises(Erx::Error) { run_suite(directory, seed) }
         assert_match seed.expected, error.message
       end
@@ -211,19 +145,12 @@ class NativeSeedsTest < Minitest::Test
   # The system-call fuzz campaign's memory check (docs/design-fiasco.md, "The system-call fuzz
   # campaign"): a write planted in the root's canary during a round, or in the neighbour's,
   # stands for the kernel writing memory outside the fuzz task, and must be the round's
-  # finding, with no task's UTCB finding beside it on the unseeded kernel. One test method per side: test_the_syscall_fuzz_memory_check_catches_a_write_in_the_root
-  # and _neighbour.
-  SYSFUZZ_PLANTS = {
-    'root' => ['test/guest/syscall_fuzz/guest.c', "\troot_kept = sysfuzz_canary_kept(canary, key);\n",
-               "\tcanary[SYSFUZZ_CANARY_WORDS - 1] ^= 1;\n\troot_kept = sysfuzz_canary_kept(canary, key);\n"],
-    'neighbour' => ['test/guest/syscall_fuzz/program.c', "\tstatus = neighbour_calls();\n",
-                    "\tstatus = neighbour_calls();\n\tcanary[0] ^= 1;\n"]
-  }.freeze
-
-  SYSFUZZ_PLANTS.each do |side, (file, from, to)|
+  # finding, with no task's UTCB finding beside it on the unseeded kernel. One test method per
+  # side: test_the_syscall_fuzz_memory_check_catches_a_write_in_the_root and _neighbour.
+  Erx::NativeSeeds::SYSFUZZ_PLANTS.each do |side, plant|
     define_method("test_the_syscall_fuzz_memory_check_catches_a_write_in_the_#{side}") do
       Dir.mktmpdir('erx-native-seed-') do |directory|
-        seed_tree(directory, file, from, to)
+        seed_tree(directory, plant)
         outcome = Erx::NativeSyscallFuzz::Run.new(root: ROOT, source: directory).call(accel: 'hvf', seconds: 2, build: false)
         changed = outcome.findings.grep(/\Around \d+: memory outside the domain changed in the /)
         assert_equal [1, 2], changed.map { |finding| finding[/\d+/].to_i }, outcome.lines.join("\n")

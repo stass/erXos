@@ -25,6 +25,7 @@ require_relative 'ns_writers'
 require_relative 'origin_unwraps'
 require_relative 'attach_fields'
 require_relative 'function_api_coverage'
+require_relative 'native_seeds'
 require_relative 'origin'
 require_relative 'runner'
 require_relative 'source_text'
@@ -192,7 +193,7 @@ module Erx
     # design_rules: the rules whose design links the document check resolves.
     def initialize(root:, runner:, required_imports: IMPORTS, chokepoints: ChokepointRules::ALL,
                    generators: Generated::GENERATORS, submodules: Origin::SUBMODULES,
-                   design_rules: ChokepointRules::ALL)
+                   design_rules: ChokepointRules::ALL, native_seeds: NativeSeeds::PLANTS)
       @root = File.expand_path(root)
       @runner = runner
       @required_imports = required_imports
@@ -200,6 +201,7 @@ module Erx
       @generators = generators
       @submodules = submodules
       @design_rules = design_rules
+      @native_seeds = native_seeds
     end
 
     def run
@@ -239,6 +241,7 @@ module Erx
       check_origin_unwraps(listed)
       check_attach_fields(listed)
       check_function_api_coverage(listed_set)
+      check_native_seeds
       # The chokepoint rules read the same listing, imports included, since
       # the glue lives inside Fiasco's imported tree; an import
       # below kernel/ they read as erXos's own C (chokepoint_upstream?).
@@ -437,6 +440,15 @@ module Erx
     # Every call of the call table has a function-API case or an entry saying where it is tested.
     def check_function_api_coverage(listed)
       violations = FunctionApiCoverage.violations(FunctionApiCoverage.files(@root, listed))
+      raise Error, violations.join("\n") unless violations.empty?
+    end
+
+    # Every native seed plants its fault in exactly one place (NativeSeeds), so a seed the
+    # source has moved away from fails here, not hours later at the milestone gate.
+    def check_native_seeds
+      sources = NativeSeeds.files(@native_seeds).select { |relative| File.file?(File.join(@root, relative)) }
+      violations = NativeSeeds.violations(sources.to_h { |relative| [relative, File.binread(File.join(@root, relative))] },
+                                          plants: @native_seeds)
       raise Error, violations.join("\n") unless violations.empty?
     end
 

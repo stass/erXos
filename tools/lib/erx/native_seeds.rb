@@ -1,0 +1,128 @@
+# Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+# SPDX-License-Identifier: BSD-2-Clause
+# frozen_string_literal: true
+
+module Erx
+  # The native suites' seeded faults (docs/design-fiasco.md, "Verification"), which
+  # test/integration/native_seeds_test.rb plants in a copy of the sources and boots under
+  # QEMU, and the anchor check `make check` runs on them (Checks).
+  #
+  # A plant replaces its from text, which must occur exactly once in its file, by its to
+  # text. A plant whose from text the source no longer holds plants nothing, so its QEMU
+  # run, hours later at the milestone gate, proves nothing about its case; the anchor
+  # check refuses such a plant at the landing gate instead, without QEMU.
+  module NativeSeeds
+    Plant = Data.define(:file, :from, :to)
+    # A plant whose suite's run, on cpus CPUs under HVF, must fail naming expected.
+    Seed = Data.define(:plant, :suite, :cpus, :expected)
+
+    THREAD = 'liberx/backend/fiasco/thread.c'
+    SERVICE = 'liberx/backend/fiasco/service.c'
+    STUBS = 'liberx/backend/fiasco/service_stubs.c'
+    WATCHDOG = 'liberx/backend/fiasco/watchdog_thread.c'
+    TASK = 'liberx/backend/fiasco/service_task.c'
+    END_PATH = 'liberx/backend/fiasco/end.c'
+    PARK = 'liberx/backend/core/park_table.c'
+    IRQ = 'liberx/backend/fiasco/irq.c'
+    DISPATCHER = 'liberx/backend/fiasco/park.c'
+    IRQ_GUEST = 'test/guest/native_irq/guest.c'
+    REAP_CALL = "\tif (erx_fiasco_service_call(ERX_FIASCO_CALL_THREAD_REAP, &request, sizeof(request), &reply) != ERX_OK)\n" \
+                "\t\treaper_refused(\"erx: reaper: the service refused a deletion\\n\");\n"
+    CLEAR = "\tif (record->clear_word != 0) {\n" \
+            "\t\tatomic_store_explicit((_Atomic uint32_t *)(uintptr_t)record->clear_word, 0, memory_order_release);\n" \
+            "\t\t(void)erx_umtx_wake(record->clear_word, 1);\n" \
+            "\t}\n"
+    EPOCHS = "if (park->group_epoch != event->group_seen || park->slot_epoch[slot] != event->slot_seen)\n" \
+             "\t\t\treturn ((erx_backend_park_result_t){ .action = ERX_BACKEND_PARK_RETURN });\n"
+
+    def self.seed(file, from, to, suite:, cpus:, expected:)
+      Seed.new(plant: Plant.new(file: file, from: from, to: to), suite: suite, cpus: cpus, expected: expected)
+    end
+
+    SEEDS = {
+      # The quantum case's seed (docs/design-bench.md, "Verification"): a thread takes no slice
+      # from its domain's record, so its quantum is Fiasco's 10 ms default. Taking a sub-space
+      # row's own record instead is refused by the chokepoint fiasco-domain-band-opaque.
+      'the domain slice dropped' => seed(SERVICE, "base, domain.slice_us);\n", "base, 0);\n",
+                                         suite: :task, cpus: 1, expected: /quantum FAILED/),
+      'the clear before the deletion' => seed(THREAD, "#{REAP_CALL}\tif (record->release_size", "#{CLEAR}#{REAP_CALL}\tif (record->release_size",
+                                              suite: :threads, cpus: 4, expected: /join_loop FAILED/),
+      'the clear removed' => seed(THREAD, CLEAR, '', suite: :threads, cpus: 1, expected: /join_loop FAILED/),
+      'the range not released' => seed(THREAD, "record->release_size = size;\n", "record->release_size = 0;\n\t(void)size;\n",
+                                       suite: :threads, cpus: 1, expected: /detached_loop FAILED/),
+      'the mask ignored' => seed(SERVICE, "\tparam.affinity = l4_sched_cpu_set(0, 0, (l4_umword_t)1 << cpu);\n", "\t(void)cpu;\n",
+                                 suite: :threads, cpus: 4, expected: /affinity_each_cpu FAILED/),
+      'the epoch comparison removed' => seed(PARK, EPOCHS, '', suite: :threads, cpus: 1, expected: /park_alone FAILED/),
+      'the trampoline omits the thread pointer' => seed('liberx/backend/fiasco/arch/aarch64/thread_start.S', "\tmsr\ttpidr_el0, x11\n", '',
+                                                        suite: :threads, cpus: 1, expected: /tls_and_arg FAILED/),
+      'the failed start deletes nothing' => seed(SERVICE, "\tif (!service_thread_steps(task, index, ip)) {\n\t\terx_fiasco_thread_delete(task, index);\n",
+                                                 "\tif (!service_thread_steps(task, index, ip)) {\n",
+                                                 suite: :threads, cpus: 1, expected: /failed_start FAILED/),
+      'the watchdog never ends the machine' => seed(WATCHDOG, "\t\tif (step.action == ERX_WATCHDOG_END)\n\t\t\terx_fiasco_end_watchdog(&step.end);\n", '',
+                                                    suite: :watchdog, cpus: 1, expected: /UNCAUGHT/),
+      'a missed pet powers off' => seed(END_PATH, 'machine_end(ERX_FIASCO_END_PET, end->cause);', 'machine_end(ERX_FIASCO_END_ASKED_OFF, end->cause);',
+                                        suite: :watchdog, cpus: 1, expected: /did not end by a reset/),
+      'the read-write alias mapped read-execute' => seed('liberx/backend/core/vm_table.c', 'addr + done, prot) != 0', 'addr + done, ERX_PROT_RX) != 0',
+                                                         suite: :task, cpus: 1, expected: /service FAILED/),
+      # The first half of the teardown's step 1: the task's threads, which the second half's
+      # deletion of their semaphores and gate would otherwise find still running.
+      'the thread deletion skipped' => seed(TASK, "\t\t\tcaps[count++] = erx_fiasco_task_thread_cap(task, index);\n\terx_fiasco_caps_delete(caps, count);\n",
+                                            "\t\t\tcontinue;\n\terx_fiasco_caps_delete(caps, count);\n",
+                                            suite: :task, cpus: 1, expected: /service FAILED/),
+      # The create path's error exit closes the range table too, so the seed anchors on the
+      # teardown's step 3, after the task object's deletion: the table's record pages stay
+      # out of the pool.
+      'the memory step skipped' => seed(TASK, "\ttask_delete(erx_fiasco_task_cap(task));\n\terx_fiasco_vm_task_close(task);\n",
+                                        "\ttask_delete(erx_fiasco_task_cap(task));\n",
+                                        suite: :task, cpus: 1, expected: /service FAILED/),
+      'the pets ignored' => seed(WATCHDOG, "\t\tif (pet != last_pet) {", "\t\tif (false && pet != last_pet) {",
+                                 suite: :watchdog, cpus: 1, expected: /exited before completing its transcript/),
+      # The ack is the holder's own unmask (docs/design-fiasco.md, "Handles"); this one answers
+      # ERX_OK and unmasks nothing.
+      'the ack removed' => seed(STUBS, 'l4_is_valid_cap(slot) && !l4_msgtag_has_error(l4_irq_unmask(slot))', 'l4_is_valid_cap(slot)',
+                                suite: :irq, cpus: 1, expected: /a lost wake/),
+      'the listed flag ignored' => seed(PARK, 'if ((park->listed & (UINT64_C(1) << event->object)) == 0) {', '{',
+                                        suite: :irq, cpus: 1, expected: /status page's ready disagrees/),
+      'the interlock removed' => seed(PARK, EPOCHS, '', suite: :irq, cpus: 1, expected: /a trigger before the park was lost/),
+      'the dispatcher triggers nothing' => seed(DISPATCHER, "\t\terx_fiasco_group_signal((uint32_t)record);\n", "\t\tcontinue;\n",
+                                                suite: :irq, cpus: 1, expected: /a lost wake/),
+      'the hook before the park removed' => seed(IRQ_GUEST, "\ttrigger_and_see(irq_soft);\n\tif (erx_park(group, slot,", "\tif (erx_park(group, slot,",
+                                                 suite: :irq, cpus: 1, expected: /a trigger before the park was lost/),
+      'a task binds into a group it does not home' => seed(IRQ, "\tif (!irq_group_allowed(task, group) || (object->group", "\tif ((object->group",
+                                                           suite: :irq, cpus: 1, expected: /the holder's status 32 FAILED/),
+      # The make unmasks the line it binds, so a level line pending at the bind delivers
+      # before the holder's first ack.
+      'a bind opens a pending line' => seed(IRQ, "\tobject->made = true;\n\treturn (ERX_OK);\n",
+                                            "\tobject->made = true;\n\t(void)l4_irq_unmask(irq_cap(object));\n\treturn (ERX_OK);\n",
+                                            suite: :irq, cpus: 1, expected: /a pending line delivered at its bind, before its first ack FAILED/),
+      'a task makes an IRQ object' => seed(IRQ, "\tif (!erx_fiasco_caller_root(caller) && request->kind != ERX_IRQ_SOFT)\n",
+                                           "\tif (!erx_fiasco_caller_root(caller) && request->kind == ERX_IRQ_MSI)\n",
+                                           suite: :task, cpus: 1, expected: /irq_refused FAILED/)
+    }.freeze
+
+    # The system-call fuzz campaign's memory check's plants (docs/design-fiasco.md, "The
+    # system-call fuzz campaign"), one per side: a write in the root's canary, and in the neighbour's.
+    SYSFUZZ_PLANTS = {
+      'root' => Plant.new(file: 'test/guest/syscall_fuzz/guest.c', from: "\troot_kept = sysfuzz_canary_kept(canary, key);\n",
+                          to: "\tcanary[SYSFUZZ_CANARY_WORDS - 1] ^= 1;\n\troot_kept = sysfuzz_canary_kept(canary, key);\n"),
+      'neighbour' => Plant.new(file: 'test/guest/syscall_fuzz/program.c', from: "\tstatus = neighbour_calls();\n",
+                               to: "\tstatus = neighbour_calls();\n\tcanary[0] ^= 1;\n")
+    }.freeze
+
+    # Every plant by the name its test method takes.
+    PLANTS = SEEDS.transform_values(&:plant).merge(SYSFUZZ_PLANTS.transform_keys { |side| "the syscall fuzz write in the #{side}" }).freeze
+
+    module_function
+
+    def files(plants = PLANTS) = plants.values.map(&:file).uniq
+
+    # One line for each of plants whose from text its file, in files (a map from root-relative
+    # path to contents), does not hold exactly once; a file missing from files holds it no times.
+    def violations(files, plants: PLANTS)
+      plants.filter_map do |name, plant|
+        count = files.fetch(plant.file, '').scan(plant.from).size
+        "native seed #{name}: #{plant.file} holds its from text #{count} times, not once" unless count == 1
+      end
+    end
+  end
+end

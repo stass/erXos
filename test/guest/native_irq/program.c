@@ -88,20 +88,29 @@ run_check(void)
 }
 
 /*
- * The root's group, held with ATTACH alone, is no bind's target, and the root's own
- * object, held with TRIGGER alone, is neither moved nor unbound: admission refuses each
- * with ERX_ERIGHTS, since a bind takes the group's SIGNAL and the object's BIND, before
- * the body's group check.
+ * The root's group is no bind's target of the holder's, which does not home it: a copy
+ * held with ATTACH alone is refused by admission with ERX_ERIGHTS, since a bind takes the
+ * group's SIGNAL, and the handle itself, which holds SIGNAL, by the body's group check
+ * with ERX_ETYPE (irq_group_allowed). The root's own object, held with TRIGGER alone, is
+ * neither moved nor unbound: admission refuses each with ERX_ERIGHTS, as a bind takes the
+ * object's BIND. The line is unbound throughout, so no move's refusal stands in for the
+ * group check's.
  */
 static int64_t
 foreign_groups_refused(void)
 {
-	if (erx_irq_bind(handles[HOLDER_LINE], handles[HOLDER_ROOT_GROUP], HOLDER_LABEL) != ERX_ERIGHTS)
+	uint64_t attach_only;
+
+	if (erx_cap_dup(handles[HOLDER_ROOT_GROUP], ERX_HR_ATTACH, &attach_only) != ERX_OK)
 		return (30);
-	if (erx_irq_bind(handles[HOLDER_ROOT_SOFT], ERX_CAP_SELF, HOLDER_LABEL) != ERX_ERIGHTS)
+	if (erx_irq_bind(handles[HOLDER_LINE], attach_only, HOLDER_LABEL) != ERX_ERIGHTS)
 		return (31);
-	if (erx_irq_bind(handles[HOLDER_ROOT_SOFT], ERX_CAP_NULL, 0) != ERX_ERIGHTS)
+	if (erx_irq_bind(handles[HOLDER_LINE], handles[HOLDER_ROOT_GROUP], HOLDER_LABEL) != ERX_ETYPE)
 		return (32);
+	if (erx_irq_bind(handles[HOLDER_ROOT_SOFT], ERX_CAP_SELF, HOLDER_LABEL) != ERX_ERIGHTS)
+		return (33);
+	if (erx_irq_bind(handles[HOLDER_ROOT_SOFT], ERX_CAP_NULL, 0) != ERX_ERIGHTS)
+		return (34);
 	return (0);
 }
 
