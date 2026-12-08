@@ -3,8 +3,8 @@
 Repository: `~/projects/strata-track`, the work tracker's generic core, a
 local repository of the project's own with no public remote yet.
 
-Revision: b139e3760213ae2187caaa0528586316ba1e77be ("An adapter's exit,
-stack overflow or own Track::Error ends no run")
+Revision: 51c0a85202a70b86c86b643a120581c1a1ac25bd ("Only the show callback's own
+error passes the adapter's guard")
 
 The work tracker's core, vendored as erXos's own code: the rules
 (`track.dl`), the command (`exe/track`) and its library (`lib/`), the
@@ -16,7 +16,7 @@ is `tools/lib/erx/track_adapter.rb`, outside this directory. Nothing of
 it is shipped. The import is the committed files of the revision above,
 made with `git archive` of `exe`, `lib`, `track.dl`, `SKILL.md` and
 `LICENSE`; the archive's SHA-256, as a tar file of those five paths, is
-`4003f093d6c7fbae02fb8ecb585fdee9a1e9bff578633f0ee752a336885d6165`, the
+`16757f08e7bb4142124553363b5f16fbfcfe0673d85ccc8f842ef71d6d029ece`, the
 `archive_sha256` below. Each file sits at the same path under
 `tools/track/`; the inventory below records its SHA-256 and license.
 
@@ -38,8 +38,8 @@ this file updated, in one commit of its own.
 {
   "version": 1,
   "repository": "~/projects/strata-track",
-  "revision": "b139e3760213ae2187caaa0528586316ba1e77be",
-  "archive_sha256": "4003f093d6c7fbae02fb8ecb585fdee9a1e9bff578633f0ee752a336885d6165",
+  "revision": "51c0a85202a70b86c86b643a120581c1a1ac25bd",
+  "archive_sha256": "16757f08e7bb4142124553363b5f16fbfcfe0673d85ccc8f842ef71d6d029ece",
   "exclusions": [],
   "removed": [],
   "files": {
@@ -79,7 +79,7 @@ this file updated, in one commit of its own.
       "license": "BSD-2-Clause",
       "evidence": "file SPDX",
       "reviewed": false,
-      "sha256": "ff3e020eb5be2a256bf8189eed8cf7c1bd08367e9049c292387f10200f91a3a5",
+      "sha256": "ccd40e8dcda6079cc8d6907760e17a8fa75d6aa0206bf722464df98d4ce8b6d3",
       "kind": "file",
       "non_ascii_lines": []
     },

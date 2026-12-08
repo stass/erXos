@@ -301,7 +301,9 @@ keywords" among its opening rules; in short:
   `docs/plan.md:LINE`.
 
 It refuses, naming the lines: a tracked milestone with a top-level
-criterion that has no keyword; a keyword that appears twice. A milestone
+criterion that has no keyword; a keyword that appears twice; a keyword
+item that is no criterion of an exit-criteria list, so none is dropped
+unseen. A milestone
 with no keyword on any criterion is simply not tracked. A host test
 reads the checked-in plan.md through the adapter in `make check`, so an
 edit that breaks a keyword fails the landing gate rather than the next
@@ -310,8 +312,9 @@ tick.
 A gate hold's name is the gate's log directory, an absolute path that
 the session gives the gate script and records in the hold, so no
 directory is written into the adapter. `verdict` reads `gate.out` there,
-without following a symbolic link and at most 1 MiB of it. The gate
-script writes `commit: passed SHA` as its first line, the commit it
+the gate script's summary, refusing it when the file itself is a
+symbolic link or not a regular file and reading at most 1 MiB of it.
+The gate script writes `commit: passed SHA` as its first line, the commit it
 tests after its rebase; one line per finished step, `NAME: passed LOG` or
 `NAME: FAILED LOG`; and `gate: passed` as its last line, after every
 step, `make check` and every QEMU suite included. The verdict is:
@@ -848,7 +851,7 @@ message is one line.
 
 | Operation | Work | Least it could take |
 | --- | --- | --- |
-| a tick | four git subprocesses whatever the store holds (`git config` for the `track.` settings, `git cat-file` of the adapter's file, `git for-each-ref`, `git worktree list`); one read of `facts.dl`; one adapter `verdict` per gate hold; one build and check of the program | the same: each fact comes from one source, read once |
+| a tick | four git subprocesses whatever the store holds (`git config` for the `track.` settings, `git cat-file` of the file the adapter reads, `docs/plan.md` for erXos, `git for-each-ref`, `git worktree list`); one read of `facts.dl`; one adapter `verdict` per gate hold; one build and check of the program | the same: each fact comes from one source, read once |
 | a write | `git config` and `git worktree list` for the store's place, and `git cat-file` when a row's `text` is filled; one read of `facts.dl`, one write and rename; one check | the same |
 
 On the development host, an Apple Silicon Mac with git 2.50.1 and 465
@@ -958,8 +961,9 @@ on a temporary repository and store.
 | the plan reader gives keyworded list items as criteria with their milestone, a `###` section's criteria to its `##` milestone, the text after the keyword and its line | count lines from 0 |
 | a tracked milestone with an item lacking a keyword is refused, naming the line | read an item without a keyword as untracked |
 | a keyword used twice is refused, naming both lines | keep the last of the two |
+| a keyword line that opens no criterion, as after a line that ends the list, is refused, naming it | drop the check, so the criterion is silently left out |
 | the checked-in plan.md reads without refusal | (the two cases above) |
-| the gate reader gives `failed`, `passed` with its commit, `running` for a summary whose `check: passed` line is followed by QEMU suites still running, and `missing` | accept `check: passed` as a pass |
+| the gate reader gives `failed`, `passed` with its commit, `running` for a summary whose steps passed but that has no final verdict yet, or whose commit line is not its first, and `missing` | accept `check: passed` as a pass |
 
 ## Decisions
 

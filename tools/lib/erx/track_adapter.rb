@@ -27,46 +27,60 @@ module TrackAdapter
   # A step that failed, the final verdict included.
   FAILED = /\A\S+: FAILED(?: |\z)/
 
+
   module_function
 
   def trunk = 'master'
 
+  # [keyword, milestone, location, text] for each keyworded criterion.
+  # Refuses, in one line naming every line at fault: a criterion without a
+  # keyword in a milestone that has keywords, a keyword used twice, and a
+  # keyword line that opens no criterion (one the reader did not see as an
+  # item of an exit-criteria list, which would otherwise drop silently).
   def criteria(show)
     plan = PlanReader.new(show.call(PLAN))
-    items = plan.items
-    tracked = items.select(&:keyword).map(&:milestone).uniq
-    problems = items.reject(&:keyword).select { tracked.include?(_1.milestone) }.map do |item|
-      "#{PLAN}:#{item.number}: a criterion of #{item.milestone} has no keyword"
-    end
-    problems += plan.keywords.select { _2.size > 1 }.map do |keyword, numbers|
-      "keyword #{keyword} is used twice: #{numbers.map { "#{PLAN}:#{_1}" }.join(', ')}"
-    end
+    keyed = plan.items.select(&:keyword)
+    tracked = keyed.map(&:milestone).uniq
+    unkeyed = plan.items.reject(&:keyword).select { tracked.include?(_1.milestone) }
+    strays = plan.keywords.values.flatten - keyed.map(&:number)
+    problems = unkeyed.map { "#{PLAN}:#{_1.number}: a criterion of #{_1.milestone} has no keyword" } +
+               plan.keywords.select { _2.size > 1 }.map do |keyword, numbers|
+                 "keyword #{keyword} is used twice: #{numbers.map { "#{PLAN}:#{_1}" }.join(', ')}"
+               end +
+               strays.map { "#{PLAN}:#{_1}: a keyword outside an exit-criteria list" }
     raise Erx::Error, problems.join('; ') unless problems.empty?
 
-    items.select(&:keyword).map { [_1.keyword, _1.milestone, "#{PLAN}:#{_1.number}", _1.text] }
+    keyed.map { [_1.keyword, _1.milestone, "#{PLAN}:#{_1.number}", _1.text] }
   end
 
   # [state, commit]: :failed when a step failed, :passed when the summary
   # opens with its one commit line and closes with "gate: passed",
-  # :running for any other summary, and :missing without one. A pass is
-  # for the commit named, so a summary without exactly one well-formed
-  # commit line never passes.
+  # :running for any other summary, and :missing without one.
   def verdict(gate)
     raise Erx::Error, "gate #{gate}: a gate is named by its log directory's absolute path" unless gate.start_with?('/')
 
     lines = summary(File.join(gate, SUMMARY))
     return [:missing, ''] unless lines
 
-    commit = lines.count { _1.start_with?('commit:') } == 1 ? lines.first.to_s[COMMIT, 1].to_s : ''
+    commit = gated_commit(lines)
     return [:failed, commit] if lines.any? { FAILED.match?(_1) }
     return [:passed, commit] if !commit.empty? && lines.last == 'gate: passed'
 
     [:running, commit]
   end
 
-  # The summary's non-blank lines, from at most SUMMARY_BYTES of it, read
-  # without following a symbolic link or waiting on a pipe; nil when there
-  # is none.
+  # The commit a summary certifies: its first line's, when that is its one
+  # commit line and well formed; "" otherwise, so such a summary never
+  # passes.
+  def gated_commit(lines)
+    return '' unless lines.count { _1.start_with?('commit:') } == 1
+
+    lines.first[COMMIT, 1] || ''
+  end
+
+  # The summary's non-blank lines, from at most SUMMARY_BYTES of it; nil
+  # when there is none. The file itself must not be a symbolic link, and a
+  # pipe is refused rather than waited on.
   def summary(path)
     File.open(path, File::RDONLY | File::NOFOLLOW | File::NONBLOCK) do |file|
       raise Erx::Error, "#{path} is not a regular file" unless file.stat.file?
@@ -81,35 +95,34 @@ module TrackAdapter
   rescue Errno::ELOOP
     raise Erx::Error, "#{path} is a symbolic link"
   end
+  private_class_method :gated_commit, :summary
 
   # Reads the exit-criteria lists of plan.md. A milestone is a "##"
   # section, its id the heading up to the first colon; a "###" section
   # belongs to the "##" above it. An exit-criteria list is the list that
-  # follows a paragraph opening with a bold "Exit criteria" lead-in, and
-  # each of its top-level items is a criterion: its first line, the
-  # keyword with its text, and the lines indented under it. Fenced blocks
-  # are skipped whole.
+  # follows a paragraph opening with a bold "Exit criteria" lead-in; each
+  # of its top-level items is a criterion, its text the first line after
+  # the keyword and the lines indented under it. Fenced blocks are skipped
+  # whole.
   class PlanReader
     # A top-level list item that opens with its keyword.
     KEYWORD_ITEM = /\A\* \*\*([a-z][a-z0-9-]*)\.\*\*(?: (.*))?\z/
     LEAD_IN = /\A\*\*Exit criteria\b/
     FENCE = /\A(?:```|~~~)/
+    INDENTED = /\A[ \t]/
 
     Item = Data.define(:milestone, :number, :keyword, :text)
 
     # items: every criterion, keyed or not; keywords: each keyword and the
-    # lines its items open on, wherever they are in the plan.
+    # lines it opens an item on, wherever they are in the plan.
     attr_reader :items, :keywords
 
     def initialize(text)
       @items = []
+      @keywords = Hash.new { |hash, key| hash[key] = [] }
       @milestone = nil
       @state = :prose
-      @keywords = Hash.new { |hash, key| hash[key] = [] }
-      self.class.lines(text).each do |number, line|
-        @keywords[Regexp.last_match(1)] << number if KEYWORD_ITEM.match(line)
-        read(number, line)
-      end
+      self.class.lines(text).each { |number, line| read(number, line) }
       @items.freeze
       @keywords.default_proc = nil
       @keywords.freeze
@@ -125,41 +138,46 @@ module TrackAdapter
       end
     end
 
+    # The state after a line, and what the line does to the items: :open
+    # a new one, :extend the last, or nil. The states are :prose, :lead_in
+    # (in the lead-in's paragraph), :awaiting (after it, before its list)
+    # and :list.
+    def self.transition(state, line, in_milestone:)
+      blank = line.strip.empty?
+      case state
+      in :lead_in | :awaiting | :list if line.start_with?('* ') then [:list, :open]
+      in :list if !blank && INDENTED.match?(line) then [:list, :extend]
+      in :list | :awaiting if blank then [state, nil]
+      in :lead_in if blank then [:awaiting, nil]
+      in :lead_in then [:lead_in, nil]
+      else [in_milestone && LEAD_IN.match?(line) ? :lead_in : :prose, nil]
+      end
+    end
+
     private
 
+    # One line: a heading starts a section; any other line moves the state
+    # machine and opens or extends an item as it says.
     def read(number, line)
-      case line
-      in /\A## (.*)\z/ then (@milestone = Regexp.last_match(1).split(':', 2).first.strip) && (@state = :prose)
-      in /\A###+ / then @state = :prose
-      else @state = next_state(number, line)
+      keyword, rest = KEYWORD_ITEM.match(line)&.captures
+      @keywords[keyword] << number if keyword
+      if (heading = line[/\A## (.*)\z/, 1])
+        @milestone = heading.split(':', 2).first.to_s.strip
+        @state = :prose
+      elsif line.start_with?('###')
+        @state = :prose
+      else
+        @state, action = self.class.transition(@state, line, in_milestone: !@milestone.nil?)
+        case action
+        in :open
+          @items << Item.new(milestone: @milestone, number: number, keyword: keyword,
+                             text: keyword ? rest.to_s.strip : line.delete_prefix('* ').strip)
+        in :extend
+          last = @items.pop
+          @items << last.with(text: "#{last.text} #{line.strip}".strip)
+        in nil
+        end
       end
-    end
-
-    # The state after the line: :prose, :lead_in (in the lead-in's
-    # paragraph), :awaiting (after it, before its list) or :list.
-    def next_state(number, line)
-      blank = line.strip.empty?
-      case @state
-      in :lead_in | :awaiting | :list if line.start_with?('* ') then start(number, line)
-      in :list if !blank && line.start_with?(' ') then continue(line)
-      in :list | :awaiting if blank then @state
-      in :lead_in if blank then :awaiting
-      in :lead_in then :lead_in
-      else @milestone && LEAD_IN.match?(line) ? :lead_in : :prose
-      end
-    end
-
-    def start(number, line)
-      keyword, text = KEYWORD_ITEM.match(line)&.captures
-      @items << Item.new(milestone: @milestone, number: number, keyword: keyword,
-                         text: keyword ? text.to_s.strip : line.delete_prefix('* ').strip)
-      :list
-    end
-
-    def continue(line)
-      last = @items.pop
-      @items << last.with(text: "#{last.text} #{line.strip}".strip)
-      :list
     end
   end
 end

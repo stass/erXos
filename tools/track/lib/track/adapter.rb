@@ -50,7 +50,14 @@ module Track
     # The criteria, each with the digest of its text. show.call(path) gives
     # a file's text on the trunk.
     def criteria(show)
-      rows = call(:criteria, show) { [] }
+      raised = []
+      relay = lambda do |file|
+        show.call(file)
+      rescue Track::Error => e
+        raised << e
+        raise
+      end
+      rows = call(:criteria, relay, passing: raised) { [] }
       refuse("criteria returned #{rows.class}, not an Array") unless rows.is_a?(Array)
       criteria = rows.map do |row|
         refuse("a criterion is not [id, milestone, location, text]") unless row.is_a?(Array) && row.size == 4
@@ -68,13 +75,15 @@ module Track
     # adapter's reason as the note when it gave none. A failure to give
     # one is the gate's alone; it never refuses the run.
     def verdict(gate)
-      result = call(:verdict, gate, core: false) { return [:unknown, "", ""] }
+      return [:unknown, "", ""] unless @adapter.respond_to?(:verdict)
 
-      case result
-      in [Symbol => state, String => commit] if STATES.include?(state)
-        [state, string(commit, "commit"), ""]
-      else
-        refuse("verdict(#{gate.inspect}) returned #{result.inspect[0, 80]}, not [STATE, COMMIT]")
+      guard do
+        case (result = @adapter.verdict(gate))
+        in [Symbol => state, String => commit] if STATES.include?(state)
+          [state, string(commit, "commit"), ""]
+        else
+          refuse("verdict(#{gate.inspect}) returned #{result.inspect[0, 80]}, not [STATE, COMMIT]")
+        end
       end
     rescue Failure => e
       [:unknown, "", e.reason.slice(0, NOTE_CHARS)]
@@ -90,21 +99,24 @@ module Track
       found
     end
 
-    def call(name, *args, core: true)
+    def call(name, *args, passing: [])
       return yield unless @adapter.respond_to?(name)
 
-      guard(core:) { @adapter.public_send(name, *args) }
+      guard(passing) { @adapter.public_send(name, *args) }
     end
 
     # The adapter's own failures become a Refusal naming it: what it
-    # raises, an exit it calls and a stack it overflows. The core's (a git
-    # command the show callback ran) pass through as they are; a call
-    # given no callback, as verdict is, passes nothing through, so a
-    # Track::Error the adapter raises itself is its own failure there.
-    def guard(core: true)
+    # raises, an exit it calls and a stack it overflows. Only two errors
+    # pass through as they are: a Refusal already naming the adapter, and
+    # an error in passing, the very one the core's show callback raised
+    # (a git command that failed), so a Track::Error the adapter raises
+    # itself is always its own failure.
+    def guard(passing = [])
       yield
+    rescue Failure
+      raise
     rescue Track::Error => e
-      raise if core
+      raise if passing.any? { e.equal?(_1) }
 
       refuse(first_line(e))
     rescue SystemExit => e
@@ -118,7 +130,7 @@ module Track
     def first_line(error)
       text = begin
         error.message.to_s
-      rescue StandardError
+      rescue StandardError, SystemStackError
         error.class.name.to_s
       end
       text.dup.force_encoding(Encoding::UTF_8).scrub.lines.first.to_s.chomp

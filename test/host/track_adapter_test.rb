@@ -22,7 +22,7 @@ class TrackAdapterTest < Minitest::Test
 
   def criteria(text) = @adapter.criteria(->(path) { path == 'docs/plan.md' ? text : raise("no #{path}") })
 
-  def refusal(text) = assert_raises(StandardError) { criteria(text) }.message
+  def refusal(text) = assert_raises(Erx::Error) { criteria(text) }.message
 
   # Fault: count lines from 0.
   def test_keyworded_items_are_criteria_of_their_milestone
@@ -84,7 +84,17 @@ class TrackAdapterTest < Minitest::Test
     assert_match(%r{keyword alpha is used twice: docs/plan\.md:5, docs/plan\.md:11}, refusal(plan))
   end
 
-  # Faults: the two above.
+  # Fault: drop the stray check, so a criterion the reader did not see as
+  # an item (here, after an unindented continuation line ends the list)
+  # is silently left out.
+  def test_a_keyword_outside_a_list_is_refused
+    plan = "## 0.2: A\n\n**Exit criteria.**\n\n* **alpha.** One,\nlazily continued.\n* **beta.** Two.\n"
+    assert_match(%r{docs/plan\.md:7: a keyword outside an exit-criteria list}, refusal(plan))
+    tabbed = "## 0.2: A\n\n**Exit criteria.**\n\n* **alpha.** One,\n\tcontinued.\n* **beta.** Two.\n"
+    assert_equal(['One, continued.', 'Two.'], criteria(tabbed).map(&:last))
+  end
+
+  # Faults: the three above.
   def test_the_checked_in_plan_reads
     rows = criteria(File.read(PLAN))
     release = rows.select { |_id, milestone, _at, _text| milestone == '0.2' }
@@ -114,15 +124,16 @@ class TrackAdapterTest < Minitest::Test
       assert_equal [:running, ''], verdict.("check: passed c.log\ngate: passed\n")
       assert_equal [:running, ''], verdict.("commit: #{SHA}\ngate: passed\n")
       assert_equal [:running, ''], verdict.("commit: passed #{SHA}\ncommit: passed #{'b' * 40}\ngate: passed\n")
+      assert_equal [:running, ''], verdict.("check: passed c.log\ncommit: passed #{SHA}\ngate: passed\n")
     end
   end
 
   def test_a_gate_is_named_by_its_absolute_log_directory
-    assert_raises(StandardError) { @adapter.verdict('gates/one') }
+    assert_raises(Erx::Error) { @adapter.verdict('gates/one') }
     Dir.mktmpdir do |gate|
       File.write(File.join(gate, 'elsewhere'), "commit: passed #{SHA}\ngate: passed\n")
       File.symlink(File.join(gate, 'elsewhere'), File.join(gate, 'gate.out'))
-      assert_raises(StandardError) { @adapter.verdict(gate) }
+      assert_raises(Erx::Error) { @adapter.verdict(gate) }
     end
   end
 end
