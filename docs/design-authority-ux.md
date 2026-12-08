@@ -869,8 +869,13 @@ are from the line the console wrote before handing it over.
 in an `rc` script among them, runs in the program's command domain
 ([design-programs.md](design-programs.md#what-a-program-can-start), "An
 Erlang command"), whose name comes from the principal's pool and is not
-the session's. What `id` prints there is
-[open decision 1](#open-decisions).
+the session's. There `id` reads the uid from its run's start, which
+every startup message carries, and the principal's name from its node
+name, and prints no `session=`: a command domain is not a session, so
+`id` names no session there, and no word is added to a command
+domain's plan for it. A script's `id` therefore omits the session
+that the same command typed at the shell prints; every other field
+is the same.
 
 So `su`, `sudo`, `login`, `groups` and `newgrp` are not commands, and
 neither are `chown` and `chgrp`. Their names answer `not found`. The
@@ -1140,31 +1145,6 @@ chapters that describe them follow.
     request more than its attributes do.
 14. **`id` and `whoami` refuse outside a session**, the rescue shell
     among such places, and print no number there.
-
-### Open decisions
-
-1. **What `id` prints in a command domain.** A command domain's name
-   comes from its principal's pool, so its node name gives the
-   principal's name but not the session's, and its plan writes no
-   `principal` word ([In a command domain](#identity)). The choices:
-   * **(a)** the domain library writes the asking session's
-     `principal` word and a `session` word, the session's name, into
-     the command domain's environment, as it writes a session's own
-     words, and writes the `session` word into a session's too, from
-     the name the domain service chose; `id` reads the two words in
-     either kind of domain and parses no node name. One word more in
-     each plan, and one reader.
-   * **(b)** `id` in a command domain reads `uid` from its run's
-     start, which every startup message carries, and the principal's
-     name from its node name, and prints no `session=`. No new word,
-     but `id`'s line then depends on where it runs, and a script's
-     `id` differs from the same command typed at the shell.
-
-   Recommendation: (a). It is the one construction under which `id`
-   reads the same two facts in every domain that runs a session's
-   commands, and the system domain, which has neither word, refuses
-   by the same rule. Only `id` and `whoami` in a command domain wait
-   on it.
 
 ## References
 
