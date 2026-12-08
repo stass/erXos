@@ -366,16 +366,23 @@ module Erx
           rule: "only liberx's fiasco backend includes an l4sys header",
           design: "#{KERNEL}#chokepoint-checks",
           scope: ERXOS_C_OUTSIDE_FIASCO_BACKEND,
-          pattern: %r{[<"]l4/|l4sys|l4re}i,
+          pattern: %r{[<"]l4/[\w/.]*|l4sys|l4re}i,
           # The host's stand-ins for the few Fiasco names the backend's handoff code uses, which
           # let fiasco_end_test build that code; they declare those names and call nothing.
           # The system-call fuzz campaign's program and the task probe's raw request speak Fiasco's IPC
           # themselves, since what they test is the root service's decoder against requests no
           # liberx call makes (test/guest/syscall_fuzz); they run in a domain's task, not in the root's.
+          # The slot probe of the native domain guest asks a capability slot what it holds with raw
+          # IPC, since what it tests is that a domain holds no task, thread, factory or scheduler
+          # capability, which no liberx call can ask (docs/design-fiasco.md, "The release's cases");
+          # it names exactly the headers, symbols and protocols below and runs in the root's guest
+          # and in the domain's program.
           sites: [Chokepoints::Site.new(glob: 'test/fixtures/l4_stub/**/*'),
                   Chokepoints::Site.new(glob: 'test/guest/syscall_fuzz/program.c'),
                   Chokepoints::Site.new(glob: 'test/guest/syscall_fuzz/ops.h'),
-                  Chokepoints::Site.new(glob: 'test/guest/native_task/program.c')],
+                  Chokepoints::Site.new(glob: 'test/guest/native_task/program.c'),
+                  Chokepoints::Site.new(glob: 'test/guest/native_domain/slot_probe.h',
+                                        permits: %r{\A<l4/sys/(?:consts|err|ipc|types|utcb)\.h\z})],
           seed: { 'liberx/seeded.c' => "#include <l4/sys/ipc.h>\n", 'kernel/core/seeded.c' => "#include <l4/re/env.h>\n" }
         ),
         # Names the backend's headers outside it, so a plain include of a
@@ -447,7 +454,13 @@ module Erx
           # let fiasco_end_test build that code; they declare those names and call nothing.
           sites: [Chokepoints::Site.new(glob: 'test/fixtures/l4_stub/**/*'),
                   Chokepoints::Site.new(glob: 'test/guest/syscall_fuzz/program.c'),
-                  Chokepoints::Site.new(glob: 'test/guest/native_task/program.c')],
+                  Chokepoints::Site.new(glob: 'test/guest/native_task/program.c'),
+                  # The slot probe (see fiasco-headers-in-backend) and the two places that hold a
+                  # slot's capability index for it.
+                  Chokepoints::Site.new(glob: 'test/guest/native_domain/slot_probe.h',
+                                        permits: /\Al4_(?:cap_idx_t|umword_t|utcb(?:_t|_mr_u|_br_u)?|msgtag(?:_t|_label)?|ipc_call|ipc_error)\z/),
+                  Chokepoints::Site.new(glob: 'test/guest/native_domain/guest.c', permits: /\Al4_cap_idx_t\z/),
+                  Chokepoints::Site.new(glob: 'test/guest/native_domain/program.c', permits: /\Al4_cap_idx_t\z/)],
           seed: { 'kernel/core/seeded.c' => "void f(void) { l4_ipc_call(0, 0, 0, 0); }\n",
                   'liberx/seeded.c' => "void f(void) { l4re_env(); }\n" }
         ),
@@ -604,7 +617,10 @@ module Erx
           pattern: /\bl4_(?:task_map|factory_create|task_add_ku_mem|map_(?:obj_)?control)\w*|\bl4sigma0_map_iomem\b|\bL4_(?:TASK_MAP_OP|TASK_ADD_KU_MEM_OP|PROTO_FACTORY|PROTO_TASK|ITEM_MAP)\b|\bL4_MAP_ITEM_\w+/,
           sites: [Chokepoints::Site.new(glob: 'liberx/backend/fiasco/charge.c'),
                   Chokepoints::Site.new(glob: 'test/guest/native_task/program.c',
-                                        permits: /\A(?:l4_map_obj_control|L4_MAP_ITEM_MAP)\z/)],
+                                        permits: /\A(?:l4_map_obj_control|L4_MAP_ITEM_MAP)\z/),
+                  # The slot probe's refused requests, whose protocol labels it sends.
+                  Chokepoints::Site.new(glob: 'test/guest/native_domain/slot_probe.h',
+                                        permits: /\AL4_PROTO_(?:TASK|FACTORY)\z/)],
           seed: { 'liberx/backend/fiasco/service.c' => "int f(void) { return l4_error(l4_task_map(t, L4_BASE_TASK_CAP, p, c)); }\n",
                   'liberx/backend/fiasco/irq.c' => "int f(void) { return l4_error(l4_factory_create_irq(L4_BASE_FACTORY_CAP, c)); }\n",
                   'liberx/backend/fiasco/vm.c' => "int f(void) { return l4_error(l4_task_add_ku_mem(L4_BASE_TASK_CAP, &a)); }\n",
