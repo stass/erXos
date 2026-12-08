@@ -150,6 +150,24 @@ class CryptoSaeTest < Minitest::Test
     assert_equal scalar32((LOCAL_RAND.to_i(16) + LOCAL_MASK.to_i(16)) % M::R), scalar
   end
 
+  # wpa_supplicant 2.12.1's recorded hash-to-element joins (test/wifi/oracle,
+  # docs/design-wifi.md, "Differential against independent implementations"): PT
+  # from its two hashed values and PWE from PT and the two addresses, as it logged
+  # them. test/erlang/erx_wifi_oracle_tests.erl plays the rest of each join.
+  def test_pt_and_pwe_agree_with_wpa_supplicant_s_recordings
+    recorded = Dir.glob(File.join(ROOT, 'test/wifi/oracle/*.txt')).filter_map do |path|
+      facts = File.readlines(path, chomp: true).to_h { |line| [line[/\A(.*) /, 1], line[/(\S+)\z/, 1]] }
+      facts if facts.key?('expect pt')
+    end
+    refute_empty recorded
+    recorded.each do |facts|
+      assert_equal "ok 04#{facts.fetch('expect pt')}", ask("pt #{facts.fetch('expect u1')} #{facts.fetch('expect u2')}")
+      _, pwe, = ask("commit 04#{facts['expect pt']} #{val(facts.fetch('param ap'), facts.fetch('param sta'))} " \
+                    "#{LOCAL_RAND} #{LOCAL_MASK}").split
+      assert_equal "04#{facts.fetch('expect pwe')}", pwe
+    end
+  end
+
   # The vector's PWE is recovered from its element and mask; with it as PT and
   # val 1 the commit is the vector's, and the key against the peer's commit
   # gives its KCK and PMK.

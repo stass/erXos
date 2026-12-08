@@ -13,7 +13,7 @@
 %% sae_pt/3, sae_commit/5 and sae_key/5 ("OTP's crypto: SAE's arithmetic").
 -module(erx_sae_peer).
 
--export([hashed_values/3, pt/2, val/2, pwe/3, commit/5, key/6, kck_pmk/4, scalar_inverse/1, point/1, encode/1,
+-export([hashed_values/3, pt/2, val/2, pwe/3, commit/5, key/6, keyseed/2, kck_pmk/4, scalar_inverse/1, point/1, encode/1,
          add/2, mul/2, neg/1, curve/0]).
 -export([holder_new/2, holder/2, holder_pmk/1]).
 -export([ap_new/1, ap_commit/1, ap_confirm/2, ap_token_request/1, ap_take/2, ap_pmk/1, ap_confirms/1]).
@@ -143,11 +143,15 @@ key(Pwe, Rand, OwnScalar, PeerScalar, PeerElement, Rejected) ->
         {Kx, _} -> kck_pmk(<<Kx:256>>, OwnScalar, PeerScalar, Rejected)
     end.
 
+%% keyseed, HMAC-SHA256 over K's x-coordinate under the salt.
+keyseed(K, Rejected) ->
+    Salt = case Rejected of <<>> -> <<0:256>>; _ -> Rejected end,
+    crypto:mac(hmac, sha256, Salt, K).
+
 %% The KDF from K's x-coordinate, 32 bytes, to the KCK and the PMK.
 kck_pmk(K, OwnScalar, PeerScalar, Rejected) ->
     #{r := R} = curve(),
-    Salt = case Rejected of <<>> -> <<0:256>>; _ -> Rejected end,
-    Keyseed = crypto:mac(hmac, sha256, Salt, K),
+    Keyseed = keyseed(K, Rejected),
     Val = (OwnScalar + PeerScalar) rem R,
     <<Kck:32/binary, Pmk:32/binary>> = erx_wpa_kdf:kdf_sha256(Keyseed, <<"SAE KCK and PMK">>, <<Val:256>>, 512),
     {Kck, Pmk}.

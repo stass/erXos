@@ -621,15 +621,20 @@ rebuilds a core with one planted fault, such as an admission that
 drops SAE for an access point the memory holds, and requires the test
 named for that fault to fail.
 
-Two further tests are designed. One compares erXos's handshake and
+`test/host/erx_wifi_oracle_test.rb` compares erXos's handshake and
 SAE messages byte for byte with recorded exchanges of hostapd and
 wpa_supplicant 2.12.1 (Alpine builds over `mac80211_hwsim`) for a
-known passphrase: the whole WPA2 path from an injected station nonce,
-SAE's PT, PWE, keys and both confirm frames, a repeated message 3
-that installs the key once, group rekeys and the Transition Disable
-indication. The recordings do not hold SAE's random values, so erXos's
-own SAE commit is not compared and the test marks it pending. The
-other uses recordings of wpa_supplicant joining a real WPA2/WPA3
+known passphrase, each cut into a fixture by a checked-in script: the
+whole WPA2 path from an injected station nonce, SAE's PT and PWE,
+keys and both confirm frames, a repeated message 3 that installs the
+key once, group rekeys and the Transition Disable indication. The
+recordings do not hold SAE's random values, so erXos's own SAE commit
+is not compared and the test marks it pending. Until the key holder
+derives SAE's keys, the keyseed, KCK and PMK are held to the tests'
+own SAE model; the Transition Disable indication, which the join does
+not yet report, and the station's shorter RSN element in SAE's
+message 2 show as known differences. A second test is designed. It
+uses recordings of wpa_supplicant joining a real WPA2/WPA3
 access point whose passphrase is private, where no key can be reproduced, and checks what
 needs none: the order of frames, the station's RSN and RSNXE elements
 and the public fields of its first messages. The recordings show the

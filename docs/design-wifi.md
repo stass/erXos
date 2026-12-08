@@ -4180,13 +4180,19 @@ there ([Decisions](#decisions), 4).
 
 * **The fixture** is one ASCII file per run, `test/wifi/oracle/NAME.txt`,
   one fact per line, `KEY VALUE...`, hex lowercase without spaces, in the
-  order the facts happened. A checked-in Ruby script cuts it from the
-  recording's logs and captures; it is never edited by hand. It is
-  committed because its input lives outside the tree and does not depend
-  on erXos's spec. Lines:
+  order the facts happened. `test/wifi/oracle/generate.rb` cuts it from
+  the station's `-dd -K` logs, which hold every fact in order: both
+  sides' EAPOL PDUs as the state machine saw and sent them, both sides'
+  SAE frames, the nonce, the derived keys and the installs; the captures
+  are not read. It is never edited by hand, and
+  `test/host/erx_wifi_oracle_test.rb` regenerates it and requires the same
+  bytes where the recording is at hand. It is committed because its input
+  lives outside the tree and does not depend on erXos's spec. Lines:
   * `param NAME VALUE`: `ssid`, `passphrase`, `ap` and `sta` addresses,
-    `akm` (`psk` or `sae`), `pmf`, and for SAE `sae_pwe` (`h2e` or
-    `hnp`) and `group` 19;
+    `akm` (`psk` or `sae`), `pmf` (0, 1 or 2, as the station's RSN
+    capabilities give it), the station's `rsn` and `rsnxe` and the access
+    point's `ap_rsn` and `ap_rsnxe` (`none` when absent), and for SAE
+    `sae_pwe` (`h2e` or `hnp`) and `group` 19;
   * `join N`: a join of the run;
   * `inject snonce HEX`: the station nonce erXos is given through its
     entropy seam, from `WPA: Renewed SNonce`;
@@ -4196,11 +4202,13 @@ there ([Decisions](#decisions), 4).
     its algorithm number; `DIR` is `ap>sta` or `sta>ap`. erXos is fed
     the frames of the other side and must produce each of its own side
     exactly;
-  * `expect NAME HEX`: a derived value, one per line: `pmk`, `ptk.kck`,
-    `ptk.kek`, `ptk.tk`, `gtk IDX`, and for SAE `pt`, `pwe`, `k`,
-    `keyseed`, `kck`, `pmkid`;
-  * `expect install KIND COUNT` and `expect indication NAME VALUE COUNT`:
-    how often a key is installed and an indication reported over the run;
+  * `expect NAME HEX`: a derived value, one per line, a value logged twice
+    written once: `pmk`, `ptk.kck`, `ptk.kek`, `ptk.tk`, `gtk IDX`,
+    `igtk IDX`, and for SAE `u1` and `u2` (H2E's two hashed values of 48
+    bytes), `pt`, `pwe`, `k`, `keyseed`, `kck`, `pmkid`;
+  * `expect install KIND COUNT` (`ptk`, `gtk IDX`, `igtk IDX`) and
+    `expect indication NAME VALUE COUNT`: how often a key is installed
+    and an indication reported over the run;
   * `pending NAME REASON`: a comparison the recording cannot support;
     the test reports it as pending, never as passed.
 
@@ -4211,12 +4219,18 @@ there ([Decisions](#decisions), 4).
   * *the whole WPA2 path*, from the injected SNonce: PMK from the
     passphrase and SSID, PTK (KCK, KEK, TK), message 2 with its MIC and
     RSN element, message 4, and the GTK unwrapped from message 3;
-  * *for SAE*, from the password and the two addresses, PT (H2E: the
-    SSWU steps) and PWE (both methods: every pwd-seed and pwd-value per
-    counter); then from the peer's and the recorded own commit
-    scalar and element, `k`, keyseed, KCK and PMK; both confirm frames,
+  * *for SAE*, from the password and the two addresses, H2E's hashed
+    values, PT and PWE, PT and PWE also through `crypto`'s NIF
+    (`test/host/crypto_sae_test.rb`); then from the recorded `k` and the
+    two commits' scalars, keyseed, KCK and PMK; both confirm frames,
     from KCK, the send-confirm counter and the four commit values; then
-    message 2 and message 4 of the 4-way handshake from that PMK;
+    message 2 and message 4 of the 4-way handshake from that PMK. The
+    station offers hash-to-element only (W5), so the `hnp` run is not
+    played and compares only keyseed, KCK and PMK. Until the key
+    holder's SAE half derives them, the hashed values, keyseed, KCK and
+    PMK are held to `test/erlang/erx_sae_peer.erl`, the tests' SAE model,
+    and reported as such. No erXos code uses the PMKID, which is not
+    compared;
   * *the repeated message 3*: erXos answers each copy with a message 4
     that echoes its replay counter, and installs the TK once;
   * *the group rekeys*: each group handshake's message 2 and the new
@@ -4244,10 +4258,19 @@ there ([Decisions](#decisions), 4).
   the fixture holds the station's side only (one install, one message 4
   per message 3).
 
-Seeded: one byte of the access point's nonce changed; one byte of
-message 2's MIC; one PWE counter off by one; a second TK install on the
-repeated message 3; a group rekey installing its GTK twice; the
-Transition Disable KDE dropped.
+The test prints each comparison as passed, held to the model, pending (the
+fixture's `pending` lines), a known difference with where it is recorded,
+or failed; a known count that no longer differs fails it. SAE's own commit
+frame is compared only in its header, since its scalar and element are the
+recording's. The known
+differences are the station's RSN element in SAE's message 2, which
+differs from wpa_supplicant's only as
+"The RSN element difference" below states and so in
+the MIC, the Transition Disable indication while the join reports none,
+and hunting-and-pecking. Seeded: one byte of the access point's nonce
+changed; the KCK and KEK swapped; a second TK install on the repeated
+message 3; a group rekey installing its GTK twice. The Transition
+Disable KDE dropped is seeded once the join reports the indication.
 
 The test below does not replace this one: this one alone holds message
 2's MIC, message 4 and SAE's confirm to an independent implementation

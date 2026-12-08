@@ -942,9 +942,12 @@ handing call's socket process exit and its connection's, is not yet looked for. 
     codec refuses it);
   - `erx_wpa_key:key_data/1` reads the Transition Disable KDE, but `erx_wifi_join` reports no
     `{transition_disable, SSID}` from it yet ("The 4-way handshake"), and Verification's
-    property and seed for it wait with it. The KDE's OUI (0x506f9a), type (0x20) and bit 0
-    in `abi/formats/ieee80211.txt` are unverified: check them against `wpa_common.h:155,
-    468-471` or a hostapd message 3;
+    property and seed for it wait with it, and the hostapd differential test
+    (`test/erlang/erx_wifi_oracle_tests.erl`) reports the indication as a known difference
+    until then. The KDE's OUI (0x506f9a), type (0x20) and bit 0 in
+    `abi/formats/ieee80211.txt` match the KDE `dd 05 50 6f 9a 20 01` wpa_supplicant 2.12.1 logged
+    from hostapd 2.12.1's message 3 (the hwsim recording's `sae-transition-disable` run);
+    the test checks them once the join reports the indication;
   - the station keeps no marks of a disabled transition, since `erx_wifi_join` reports none
     (above), and never sends the holder `mark`: `erx_wifi_keys` has no `mark` request, and
     the choice reads the marks as none, so only the holder's names make an SSID SAE-only;
@@ -967,7 +970,8 @@ handing call's socket process exit and its connection's, is not yet looked for. 
     whose only secret is SAE's `akm_unsupported`, and `set`, which takes no SAE values,
     keeps an entry's SAE secret; SAE returns to the order with this half, and with it
     `erx_wifi_station_test.rb`'s seeds of SAE admitted by any secret and of SAE dropped
-    for a held BSS) and
+    for a held BSS; `erx_wifi_oracle_tests.erl` then holds the hashed values, keyseed,
+    KCK and PMK to it, not to `erx_sae_peer`) and
     `wlankey`'s hashed
     values (`erx_wpa_secret`). `crypto`'s `sae_pt/3`, `sae_commit/5`
     and `sae_key/5` ("OTP's `crypto`: SAE's arithmetic"), which the holder calls, are built
