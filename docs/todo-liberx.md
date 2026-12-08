@@ -194,6 +194,25 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Bugs by subsystem
 
+* [High] the machine's ordered end, the storage domain's freeze (`config/manifest/qemu-virt-development.txt`,
+  `config/manifest/raspi4b-development.txt`; docs/design-system.md, "Stopping the domains"): neither
+  shipped manifest grants the system domain a durability facet of the storage domain, so the stop's
+  freeze step never freezes the storage service of the `data` partition. The storage domain is in the
+  kept set, since it holds the `data` window, so it runs through the stop, but the freeze does not
+  reach it.
+* [Medium] the domain service, the ordered end's stop (`erx_domain_srv`, `erx_domain_core:end_stop/3`):
+  a stop the service made before the begin for a stop request, a lost system side, its domain pid's
+  end or a bond's end leaves the domain's life `reachable` or `ready` (only the boot timeout marks it
+  `stopping`), so if its exit record has not arrived by `end_stop` the stop asks it, counts its end
+  `stopped` as a deadline stop and logs `NAME did not stop within 3 s`. The fix is by construction:
+  the core decides every stop and records it in the same step, the service performing only the stops
+  the core emits, so `stop/2` has no caller the core did not answer (today `may_stop/2` guards the
+  five own-reason call sites, and the end_stop, create and late agent-report paths call `stop/2`
+  directly). The same step would mark a domain the stop stops at once, so its later agent report or
+  boot timeout does not stop it a second time.
+* [Low] the domain service, a ready report after the begin (`erx_domain_srv`, `ready_once_ending/2`):
+  the domain stays `reachable` with its boot timer armed, so the timer later logs "did not report
+  ready in time" for a domain that did.
 * [Medium] the domain library, a plan refusal's text (`otp/erts/emulator/nifs/erxos/erx_domain_lib_nif.c`,
   `refusal_error`): no test checks the `{error, {einval, Text}}` the four creating NIFs answer, nor the
   configured-domain log line that prints it; the host plan test and the `native_domain` guest's `offline`

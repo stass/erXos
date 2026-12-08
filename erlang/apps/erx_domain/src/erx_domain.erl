@@ -47,7 +47,7 @@ or stopped.
 -export([create/1, start_session/2, start_session_request/2, start_row/2, start_app/2, info/1, introduce/2, line/4,
          line_request/4, stop/2, id/1, node/1, pid/1]).
 -export([system_principal/0, system_principal_request/0, system_namespace/0, grant_deadline/0, server_settled/1,
-         await_grant/2, system_granted/1, end_begin/0, release_held/0]).
+         await_grant/2, system_granted/1, end_begin/0, end_stop/1, release_held/0]).
 -export([inspect_view/1, system_report/0]).
 -export_type([domain/0, spec/0, start/0]).
 
@@ -323,6 +323,22 @@ deadline.
 -spec end_begin() -> gen_server:request_id().
 end_begin() ->
     gen_server:send_request(erx_domain_srv, end_begin).
+
+-doc """
+Asks the domain service to stop Cohort, the ids the domain library's
+erx_dom_end_stop fixed (docs/design-system.md, "Stopping the domains"): it asks
+each domain whose agent has reported to stop through its own init:stop/0 and
+stops each other one at once. Answered `{ok, Counts}` once every domain of
+the cohort has ended, Counts holding those that halted with status 0, those the
+library stopped at the stop's deadline after their ask, and those that ended
+otherwise; `{error, not_begun}` before end_begin/0, and `{error, busy}` for a
+second stop. The ordered end's coordinator alone
+asks, after erx_dom_end_stop; the request is sent, not waited on, so the
+caller takes the answer by its own deadline.
+""".
+-spec end_stop([pos_integer()]) -> gen_server:request_id().
+end_stop(Cohort) when is_list(Cohort) ->
+    gen_server:send_request(erx_domain_srv, {end_stop, Cohort}).
 
 -doc """
 Releases the configured rows the device service holds at boot, which the

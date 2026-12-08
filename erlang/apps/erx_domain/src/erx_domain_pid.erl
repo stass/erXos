@@ -83,6 +83,10 @@ suspended either: one the lane cannot take is dropped, and the service's
 deadline for the installation fails it. The agent's acknowledgement,
 {erx_facets_installed, Tag}, is an answer the pid passes on.
 
+The ordered end's ask, {Ref, stop} (docs/design-system.md, "Stopping the
+domains"), the pid sends its agent as erx_stop, an ordinary message, at which
+the agent calls its runtime's init:stop/0.
+
 A mint request, {Ref, mint, Mint, Request}, the pid sends Mint, a process of
 its own domain, never suspended, so the request's sender is the domain pid,
 which the domain already holds; a send from the service would export the
@@ -142,6 +146,12 @@ loop(#{service := Service, id := Id, ref := Ref} = State) ->
             loop(State);
         {Ref, install, Tag, Name, Interface, Facet} when is_pid(map_get(agent, State)) ->
             _ = erlang:send(map_get(agent, State), {erx_facets_install, Tag, Name, Interface, Facet}, [nosuspend]),
+            loop(State);
+        {Ref, stop} when is_pid(map_get(agent, State)) ->
+            %% The ordered end's ask, an ordinary message: a lane that holds it back
+            %% holds back only this pid, and the library stops the domain at the stop's
+            %% deadline either way.
+            map_get(agent, State) ! erx_stop,
             loop(State);
         {Ref, mint, Mint, Request} when is_pid(Mint), node(Mint) =:= map_get(node, State) ->
             %% Never suspended behind the domain's lane: a request that does not go

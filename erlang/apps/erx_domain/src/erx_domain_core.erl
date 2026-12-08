@@ -38,12 +38,12 @@ goes from building to nothing, freeing its name. A transition from any other
 state is a bug of the caller and fails with a badmatch.
 """.
 
--export([new/1, host/1, end_begin/1, admit/4, built/5, running/2, reachable/2, ready/3, stopping/2, failed/2, ended/5,
+-export([new/1, host/1, end_begin/1, end_stop/3, stop_ended/3, may_stop/2, admit/4, built/5, running/2, reachable/2, ready/3, stopping/2, failed/2, ended/5,
          restart/6, held_start/4, held/1, intensity/4, fetch/2, find_pid/2, deaths/2, domains/1, info/1, fault_where/2, session_prefix/3,
          session_name/3, session_reserved/1, names_quota/0, system_user/0, app_session/4]).
 -export([inspect_scope/4, inspect_view/2, system_report/3]).
 -export_type([state/0, domain/0, origin/0, info/0, slogan/0, inspect_scope/0, inspect_entry/0, system_report/0,
-              app_session/0, template_row/0, session_row/0, intensity/0, reached/0, restart/0]).
+              app_session/0, template_row/0, session_row/0, intensity/0, reached/0, restart/0, counts/0]).
 
 -include("generated/erx_abi.hrl").
 
@@ -116,6 +116,16 @@ state is a bug of the caller and fails with a badmatch.
 -type template_row() :: {atom(), non_neg_integer() | system, map()}.
 %% A crash's slogan as the domain wrote it, untrusted text, or why its crash area could not be read.
 -type slogan() :: binary() | {unreadable, atom() | {status, integer()}}.
+%% The ordered end's stop: none before the begin; from the begin (end_begin/1) to the
+%% stop, begun with each domain that ended since, by its end's info, a set no
+%% admission grows; and from the stop (end_stop/3), the stop itself.
+-type stop() :: none | {begun, #{pos_integer() => info()}} | stopping().
+%% The stop: each domain of the cohort still awaited, by what the stop did to it
+%% (ask_or_stop/1), the ends counted so far, and the coordinator's call to answer.
+-type stopping() :: #{awaited := #{pos_integer() => ask | stop | await}, counts := counts(), from := gen_server:from()}.
+%% The stop's ends: the domains that halted with status 0, those an ask did not stop
+%% before the library stopped them at the stop's deadline, and those that ended otherwise.
+-type counts() :: #{halted := non_neg_integer(), deadline := non_neg_integer(), otherwise := non_neg_integer()}.
 -opaque state() :: #{host := binary(), next_id := pos_integer(),
                      names := #{binary() => binding()},
                      bound := #{pos_integer() => non_neg_integer()},
@@ -123,13 +133,14 @@ state is a bug of the caller and fails with a badmatch.
                      deaths := #{pos_integer() => [death()]},
                      restarts := #{non_neg_integer() => [restart()]},
                      held := #{non_neg_integer() => hold()},
-                     ending := boolean()}.
+                     ending := boolean(),
+                     stop := stop()}.
 
 -doc "The state of a boot whose machine is named Host, an identifier.".
 -spec new(binary()) -> state().
 new(Host) when is_binary(Host) ->
     #{host => Host, next_id => ?ERX_SYSTEM_DOMAIN_ID + 1, names => #{}, bound => #{}, domains => #{},
-      deaths => #{}, restarts => #{}, held => #{}, ending => false}.
+      deaths => #{}, restarts => #{}, held => #{}, ending => false, stop => none}.
 
 -spec host(state()) -> binary().
 host(#{host := Host}) -> Host.
@@ -139,13 +150,104 @@ The state once the machine's end has begun (docs/design-system.md, "Shutting
 down"): from then until the machine ends no domain is created or restarted,
 so a service the end prepared cannot come back writable. admit/4 refuses
 every domain with ending, restart/6 answers every row ending, a domain
-admitted before and reporting after is stopping, not ready (ready/3), and
-the holds go, so each hold's timer is stale. Nothing undoes it: an end, once
-begun, is not taken back.
+admitted before whose agent reports after is stopping, not reachable
+(reachable/2), a ready report after it makes no domain ready (ready/3), the
+service stops no domain whose agent has reported (may_stop/2), each end is
+kept for the stop (end_stop/3), and the holds go, so each hold's timer is
+stale. Nothing undoes it: an end, once begun, is not taken back.
 """.
 -spec end_begin(state()) -> state().
+end_begin(#{stop := none} = State) ->
+    State#{ending := true, held := #{}, stop := {begun, #{}}};
 end_begin(State) ->
     State#{ending := true, held := #{}}.
+
+-doc """
+The stop of the machine's ordered end (docs/design-system.md, "Stopping the
+domains") over Cohort, the ids the domain library's erx_dom_end_stop fixed,
+which the coordinator's call From asked for: what to do to each domain of it
+(ask_or_stop/1), and done with the counts for From once no domain of it is left
+to await, or waiting. An id no longer in the table ended since the begin and is
+counted at once by the end the begin kept. A stop before the begin is refused
+with not_begun, and a second stop with busy; neither changes anything.
+""".
+-spec end_stop([pos_integer()], gen_server:from(), state()) ->
+          {[{ask | stop, domain()}], waiting | {done, gen_server:from(), counts()}, state()}
+          | {error, not_begun | busy}.
+end_stop(Cohort, From, #{domains := Domains, stop := {begun, Ends}} = State) ->
+    {Live, Gone} = lists:partition(fun(Id) -> is_map_key(Id, Domains) end, lists:usort(Cohort)),
+    Awaited = #{Id => ask_or_stop(map_get(Id, Domains)) || Id <- Live},
+    Counts = lists:foldl(fun(Id, Sum) -> count({gone, map_get(Id, Ends)}, Sum) end,
+                         #{halted => 0, deadline => 0, otherwise => 0}, [Id || Id <- Gone, is_map_key(Id, Ends)]),
+    Actions = [{How, map_get(Id, Domains)} || Id := How <- maps:iterator(Awaited, ordered), How =/= await],
+    stopped_answer(Actions, State#{stop := #{awaited => Awaited, counts => Counts, from => From}});
+end_stop(_Cohort, _From, #{stop := none}) ->
+    {error, not_begun};
+end_stop(_Cohort, _From, #{}) ->
+    {error, busy}.
+
+%% What the stop does to a domain of its cohort: it asks one whose agent has reported,
+%% whose domain pid sends that agent erx_stop; it only awaits one already stopping; and
+%% it stops any other at once, one still booting, which has started no application and
+%% holds no facet, or one with no system connection, which has no agent to ask.
+ask_or_stop(Domain) ->
+    case {reported(Domain), Domain} of
+        {true, _} -> ask;
+        {false, #{state := stopping}} -> await;
+        {false, #{}} -> stop
+    end.
+
+-doc """
+Whether the domain service may stop domain Id for a reason of its own: its boot
+timeout, a request to stop it, the loss of its system connection or of its
+domain pid, or the end of a process its session is bound to (docs/design-system.md,
+"Who stops a domain during the end"). Always before the machine's end has begun;
+after it, only while the domain's agent has not reported, since an asked
+domain's end stopped is then the library's stop at the stop's deadline alone and
+a stop for another reason would cut its applications' stop short.
+""".
+-spec may_stop(pos_integer(), state()) -> boolean().
+may_stop(Id, #{ending := true, domains := Domains}) ->
+    not (is_map_key(Id, Domains) andalso reported(map_get(Id, Domains)));
+may_stop(_Id, #{}) ->
+    true.
+
+%% Whether a domain's connection agent has reported: reachable or ready, with a system
+%% connection, since a domain with none is made reachable and ready at its start.
+reported(#{state := Life, connection := Connection}) ->
+    (Life =:= reachable orelse Life =:= ready) andalso Connection =/= 0;
+reported(#{}) ->
+    false.
+
+-doc """
+Domain Id ended with Info (ended/5): its count in the stop, deadline for a domain
+asked and then stopped, which only the library's stop at the stop's deadline
+does (may_stop/2), and the stop's answer as end_stop/3 gives it; none for a
+domain the stop does not await, or with no stop.
+""".
+-spec stop_ended(pos_integer(), info(), state()) ->
+          {halted | deadline | otherwise, waiting | {done, gen_server:from(), counts()}, state()} | none.
+stop_ended(Id, Info, #{stop := #{awaited := Awaited, counts := Counts} = Stop} = State) when is_map_key(Id, Awaited) ->
+    How = map_get(Id, Awaited),
+    Kind = tally({How, Info}),
+    {[], Answer, Next} = stopped_answer([], State#{stop := Stop#{awaited := maps:remove(Id, Awaited),
+                                                                 counts := count({How, Info}, Counts)}}),
+    {Kind, Answer, Next};
+stop_ended(_Id, _Info, #{}) ->
+    none.
+
+count(End, Counts) ->
+    maps:update_with(tally(End), fun(N) -> N + 1 end, Counts).
+
+tally({_How, {halt, 0}}) -> halted;
+tally({ask, stopped}) -> deadline;
+tally({_How, _Info}) -> otherwise.
+
+stopped_answer(Actions, #{stop := #{awaited := Awaited, counts := Counts, from := From}} = State)
+  when map_size(Awaited) =:= 0 ->
+    {Actions, {done, From, Counts}, State};
+stopped_answer(Actions, State) ->
+    {Actions, waiting, State}.
 
 -doc """
 Admits a domain named Name for Principal: spends the next id, binds the name
@@ -345,18 +447,21 @@ reachable(Id, State) ->
 Domain Id's init reported ready, naming Inspect as its inspection agent, which
 the domain's pid kept only when the domain owns it, or none: ready, and the
 domain's providers serve. Once the machine's end has begun the report is
-answered ending and the domain is stopping instead, as at its agent report.
+answered ending and changes nothing: the domain, whose agent has reported, stays
+reachable, publishes no provider and is not stopped, so the end's stop asks it
+and its applications' stop runs (docs/design-system.md, "Who stops a domain
+during the end").
 """.
 -spec ready(pos_integer(), pid() | none, state()) -> {ready | ending, state()}.
-ready(Id, _Inspect, #{ending := true} = State) ->
-    {ending, stopping(Id, State)};
+ready(_Id, _Inspect, #{ending := true} = State) ->
+    {ending, State};
 ready(Id, Inspect, State) ->
     {ready, update(Id, reachable, #{state => ready, inspect => Inspect}, State)}.
 
 -doc """
 Domain Id is being stopped before its init reported ready, running or reachable:
-its boot timeout passed, or a report came once the machine's end had begun
-(reachable/2, ready/3).
+its boot timeout passed, or its agent reported once the machine's end had begun
+(reachable/2).
 """.
 -spec stopping(pos_integer(), state()) -> state().
 stopping(Id, #{domains := Domains} = State) ->
@@ -384,7 +489,7 @@ is none.
 """.
 -spec ended(pos_integer(), {atom(), integer()}, slogan() | none, integer(), state()) ->
           {info(), domain(), state()} | none.
-ended(Id, End, Slogan, Now, #{domains := Domains, deaths := Deaths} = State) ->
+ended(Id, End, Slogan, Now, #{domains := Domains, deaths := Deaths, stop := Stop} = State) ->
     case Domains of
         #{Id := #{state := Life, principal := Principal, name := Name} = Domain}
           when Life =:= built; Life =:= running; Life =:= reachable; Life =:= ready; Life =:= stopping ->
@@ -392,11 +497,17 @@ ended(Id, End, Slogan, Now, #{domains := Domains, deaths := Deaths} = State) ->
             Death = death(#{id => Id, name => Name, info => Info, at => Now}, Slogan),
             Kept = lists:sublist([Death | maps:get(Principal, Deaths, [])], ?DEATHS_KEPT),
             Next = State#{domains := maps:remove(Id, Domains),
-                          deaths := Deaths#{Principal => Kept}},
+                          deaths := Deaths#{Principal => Kept},
+                          stop := kept_end(Id, Info, Stop)},
             {Info, Domain, free_name(Domain, Next)};
         #{} ->
             none
     end.
+
+%% The stop with domain Id's end Info kept, between the begin and the stop, for
+%% end_stop/3 to count; the deaths keep only the last ?DEATHS_KEPT per principal.
+kept_end(Id, Info, {begun, Ends}) -> {begun, Ends#{Id => Info}};
+kept_end(_Id, _Info, Stop) -> Stop.
 
 -doc """
 When configured row Row starts again after one of its domains ended in life

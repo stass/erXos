@@ -523,6 +523,21 @@ handle_call({inspect_view, Scope}, _From, #{core := Core, configured := Configur
 %% from now on (erx_domain_core:end_begin/1).
 handle_call(end_begin, _From, #{core := Core} = State) ->
     {reply, ok, State#{core := erx_domain_core:end_begin(Core)}};
+%% The ordered end's stop of the cohort the library fixed (erx_domain:end_stop/1): each
+%% domain whose agent reported is asked through its domain pid, each other one not yet
+%% stopping is stopped at once, and the counts answer the coordinator's From once every
+%% domain of the cohort has ended (stop_ended/4).
+handle_call({end_stop, Cohort}, From, #{core := Core} = State) ->
+    case erx_domain_core:end_stop(Cohort, From, Core) of
+        {error, _} = Refused ->
+            {reply, Refused, State};
+        {Actions, Answer, Next} ->
+            lists:foreach(fun({ask, #{pid := Pid, ref := Ref}}) -> Pid ! {Ref, stop};
+                             ({stop, #{id := Id}}) -> _ = stop(Id, State)
+                          end, Actions),
+            stop_answered(Answer),
+            {noreply, State#{core := Next}}
+    end;
 %% The system domain's grants of one interface, as the manifest states them (erx_domain:system_granted/1).
 handle_call({system_granted, Interface}, _From, #{mints := Mints} = State) ->
     {reply, erx_domain_mints:granted_of(system, Interface, Mints), State};
@@ -708,7 +723,7 @@ bond_ended(Monitor, #{bonds := Bonds} = State) ->
 stop_bonded(Id, #{core := Core, waiting := Waiting} = State) ->
     case erx_domain_core:fetch(Id, Core) of
         {ok, #{state := Life}} when ?IS_LIVE(Life) ->
-            case {stop(Id, State), Waiting} of
+            case {own_stop(Id, {quiet, "lost a process its start is bound to"}, State), Waiting} of
                 {ok, #{Id := #{refusal := none} = Waiter}} ->
                     State#{waiting := Waiting#{Id := Waiter#{refusal := {error, ended}}}};
                 {refused, #{Id := #{from := From}}} ->
@@ -803,18 +818,21 @@ handle_info({timeout, _Timer, {boot_timeout, Id}}, #{core := Core} = State) ->
     %% (ready/5), and its create is answered timeout once the stop's end arrives.
     case erx_domain_core:fetch(Id, Core) of
         {ok, #{state := Life}} when ?IS_UNREADY(Life) ->
-            logger:notice("erx_domain: domain ~b did not report ready in time; stopping it", [Id]),
-            stop(Id, State),
-            %% A configured row stopping is no longer starting, so a session waiting for
-            %% its grant is answered now, even if the library refused the stop and no
-            %% end will come.
-            {noreply, answer_in_place(State#{core := erx_domain_core:stopping(Id, Core)})};
+            case own_stop(Id, {notice, "did not report ready in time"}, State) of
+                left_running ->
+                    {noreply, State};
+                _ ->
+                    %% A configured row stopping is no longer starting, so a session
+                    %% waiting for its grant is answered now, even if the library refused
+                    %% the stop and no end will come.
+                    {noreply, answer_in_place(State#{core := erx_domain_core:stopping(Id, Core)})}
+            end;
         _ ->
             {noreply, State}
     end;
 handle_info({stop_request, Ref, Id}, #{core := Core} = State) ->
     case erx_domain_core:fetch(Id, Core) of
-        {ok, #{ref := Ref, state := Life}} when ?IS_LIVE(Life) -> stop(Id, State);
+        {ok, #{ref := Ref, state := Life}} when ?IS_LIVE(Life) -> own_stop(Id, {quiet, "was asked to stop"}, State);
         _ -> ok
     end,
     {noreply, State};
@@ -827,9 +845,7 @@ handle_info({system_side_ended, Id, Reason}, #{core := Core} = State) ->
     %% finds no record.
     case erx_domain_core:fetch(Id, Core) of
         {ok, #{state := Life}} when ?IS_LIVE(Life) ->
-            logger:notice("erx_domain: domain ~b's system side ended, ~s; stopping the domain",
-                          [Id, erx_report:reason_name(Reason)]),
-            stop(Id, State);
+            own_stop(Id, {notice, io_lib:format("lost its system side, ~s", [erx_report:reason_name(Reason)])}, State);
         _ ->
             ok
     end,
@@ -837,7 +853,7 @@ handle_info({system_side_ended, Id, Reason}, #{core := Core} = State) ->
 handle_info({'EXIT', Pid, _Reason}, #{core := Core} = State) when Core =/= undefined ->
     %% A domain pid that died first, by a kill or a fault of its own, stops its domain.
     case erx_domain_core:find_pid(Pid, Core) of
-        {ok, #{id := Id, state := Life}} when ?IS_LIVE(Life) -> stop(Id, State);
+        {ok, #{id := Id, state := Life}} when ?IS_LIVE(Life) -> own_stop(Id, {quiet, "lost its domain pid"}, State);
         _ -> ok
     end,
     {noreply, pid_ended(Pid, State)};
@@ -1316,13 +1332,14 @@ held(all, View, _Mints) ->
 %% passed on before the pid's own end, reported too, and its create answers ok; a session's
 %% start answers its end's error (settle/2). A report for a domain that is ready
 %% already, or that ended stopping for its boot timeout, changes nothing. Once the
-%% machine's end has begun, the report stops the domain instead (stop_unready/2).
+%% machine's end has begun, the report publishes nothing and stops nothing
+%% (ready_once_ending/2).
 ready(Id, Ref, Provides, Inspect, #{core := Core, waiting := Waiting} = State) ->
     case {erx_domain_core:fetch(Id, Core), Waiting} of
         {{ok, #{ref := Ref, state := reachable} = Domain}, _} ->
             case erx_domain_core:ready(Id, Inspect, Core) of
                 {ready, Ready} -> serve(Id, Domain, Provides, State#{core := Ready});
-                {ending, Stopping} -> stop_unready(Id, State#{core := Stopping})
+                {ending, Same} -> ready_once_ending(Id, State#{core := Same})
             end;
         {_, #{Id := #{ref := Ref, ended := {Life, _Info}}}} when ?IS_UNREADY(Life) ->
             answer_ready(Id, State);
@@ -1340,12 +1357,28 @@ serve(Id, #{origin := Origin, node := Node} = Domain, Provides, State) ->
         request -> Answered
     end.
 
-%% Domain Id reported once the machine's end had begun and is stopping instead
-%% (erx_domain_core:reachable/2, ready/3), so it serves nothing the end would lose: a
-%% domain stopped at its agent report gets no facet, grant or connection, and the mint
-%% core never hears of it. Its create answers ending once it has ended (settle/2), or
-%% now if the library refuses the stop and no end will come; a session waiting for its
-%% row's grant is answered, as at a boot timeout.
+%% Domain Id's init reported ready once the machine's end had begun: the report makes
+%% it neither ready nor stopping (erx_domain_core:ready/3), so it publishes no provider,
+%% the mint core never hears of the report, and the end's stop asks it as a domain whose
+%% agent has reported (docs/design-system.md, "Who stops a domain during the end"). Its
+%% create, if any, answers ending now, since a domain of the kept set does not end
+%% before the machine does.
+ready_once_ending(Id, #{waiting := Waiting} = State) ->
+    logger:notice("erx_domain: domain ~b reported ready once the machine's end had begun; it serves nothing", [Id]),
+    case Waiting of
+        #{Id := #{from := From}} ->
+            gen_server:reply(From, {error, ending}),
+            State#{waiting := maps:remove(Id, Waiting)};
+        #{} ->
+            State
+    end.
+
+%% Domain Id's agent reported once the machine's end had begun and it is stopping
+%% instead (erx_domain_core:reachable/2), so it serves nothing the end would lose: it
+%% gets no facet, grant or connection, and the mint core never hears of it. Its create
+%% answers ending once it has ended (settle/2), or now if the library refuses the stop
+%% and no end will come; a session waiting for its row's grant is answered, as at a
+%% boot timeout.
 stop_unready(Id, #{waiting := Waiting} = State) ->
     logger:notice("erx_domain: domain ~b reported once the machine's end had begun; stopping it", [Id]),
     Answered = case {stop(Id, State), Waiting} of
@@ -1901,6 +1934,24 @@ unwire({erx_connection_unmapped, Peer}) -> {connection_unmapped, Peer};
 unwire({erx_connection_lost, Peer, Reason}) -> {connection_lost, Peer, Reason};
 unwire(Answer) -> Answer.
 
+%% A stop the service makes for a reason of its own (a boot timeout, a stop request, a
+%% lost system connection or domain pid, a bond's end), which the core allows or refuses
+%% (erx_domain_core:may_stop/2): as stop/2, or left_running for a domain whose agent reported
+%% once the machine's end has begun, which the end's stop alone stops. Why is what
+%% happened, a phrase after "domain N", and whether a stop it allows is logged
+%% (notice) or not (quiet); a stop it refuses is always logged.
+own_stop(Id, {Logged, Why}, #{core := Core} = State) ->
+    case erx_domain_core:may_stop(Id, Core) of
+        true when Logged =:= notice ->
+            logger:notice("erx_domain: domain ~b ~ts; stopping it", [Id, Why]),
+            stop(Id, State);
+        true ->
+            stop(Id, State);
+        false ->
+            logger:notice("erx_domain: domain ~b ~ts; the machine's end stops it", [Id, Why]),
+            left_running
+    end.
+
 %% Asks the library to stop domain Id, whose end then arrives as domain_ended: ok, or
 %% refused, logged, when no end will come.
 stop(Id, #{lib := Lib}) ->
@@ -1923,7 +1974,8 @@ ended(Id, End, Where, #{lib := Lib, core := Core, links := Links} = State) ->
     case erx_domain_core:ended(Id, End, slogan(Lib, Id, End), erlang:system_time(second), Core) of
         none ->
             State;
-        {Info, #{pid := Pid, ref := Ref, connection := Connection, origin := Origin, state := Life}, Ended} ->
+        {Info, #{pid := Pid, ref := Ref, connection := Connection, origin := Origin, state := Life} = Domain, Core1} ->
+            Ended = stop_ended(Domain, Info, Core1),
             close_side(Id, Connection, {domain_down, Id, Info}, State),
             disconnect(Lib, Connection),
             Pid ! {Ref, domain_down, Info},
@@ -1932,6 +1984,29 @@ ended(Id, End, Where, #{lib := Lib, core := Core, links := Links} = State) ->
             _ = retire(Lib, Id),
             release(restart(Origin, Id, Life, Info, Where, waiter_ended(Id, Life, Info, Told)))
     end.
+
+%% Domain ended with Info, in Core, the core after its end: the core with its end counted
+%% when the ordered end's stop awaited it (erx_domain_core:stop_ended/3). An asked domain
+%% the library stopped at the stop's deadline gets one error line, and the last end
+%% answers the coordinator with the counts.
+stop_ended(#{id := Id, name := Name}, Info, Core) ->
+    case erx_domain_core:stop_ended(Id, Info, Core) of
+        none ->
+            Core;
+        {Kind, Answer, Next} ->
+            case Kind of
+                deadline -> logger:error("~ts did not stop within 3 s", [erx_ident:to_binary(Name)]);
+                _ -> ok
+            end,
+            stop_answered(Answer),
+            Next
+    end.
+
+%% The stop's answer to the coordinator's call, once every domain of its cohort has ended.
+stop_answered(waiting) ->
+    ok;
+stop_answered({done, From, Counts}) ->
+    gen_server:reply(From, {ok, Counts}).
 
 %% A crash's slogan, from its crash area, which goes at the retire after it.
 slogan(Lib, Id, {crash, _}) ->

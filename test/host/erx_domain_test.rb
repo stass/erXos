@@ -483,9 +483,17 @@ class ErxDomainTest < Minitest::Test
               caught_by: 'a_report_once_ending_ends_the_domain_test_'),
     Fault.new(name: 'a ready report taken once the end has begun',
               file: File.join(APPLICATION, 'erx_domain_core.erl'),
-              from: 'ready(Id, _Inspect, #{ending := true} = State) ->',
-              to: 'ready(Id, _Inspect, #{ending := never} = State) ->',
+              from: 'ready(_Id, _Inspect, #{ending := true} = State) ->',
+              to: 'ready(_Id, _Inspect, #{ending := never} = State) ->',
               caught_by: 'a_report_once_ending_stops_the_domain_test'),
+    # Who stops a domain during the end (docs/design-system.md, "Stopping the domains"):
+    # a boot timeout that stops a domain whose agent reported once the end has begun
+    # cuts its applications' stop short and is counted as the library's deadline stop.
+    Fault.new(name: 'a boot timeout that stops an asked domain',
+              file: File.join(APPLICATION, 'erx_domain_core.erl'),
+              from: '    not (is_map_key(Id, Domains) andalso reported(map_get(Id, Domains)));',
+              to: '    is_map_key(Id, Domains) orelse true;',
+              caught_by: 'end_stop_test_'),
     # Only a session the service says serves a name provides its tree
     # (docs/design-app-trees.md, "Providing"): a core that takes any session's svc mint,
     # or one that takes a name the manifest gives an svc service, makes a provider the

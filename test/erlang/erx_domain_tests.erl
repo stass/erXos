@@ -251,10 +251,13 @@ ending_test() ->
     [?assertEqual({error, ending}, erx_domain_core:admit(erx_ident:new(<<"media">>), 1, Origin, Ending))
      || Origin <- [{configured, 0}, request, {session, 1}]].
 
-%% A domain admitted before the machine's end began, still waiting for its agent or ready
-%% report when the end begins, is not made reachable or ready by a later report: it is
-%% stopping, as at its boot timeout, so it never gets its facets and the end loses
-%% nothing it took.
+%% A domain admitted before the machine's end began and still waiting for its agent
+%% report when the end begins is not made reachable by a later report: it is stopping,
+%% as at its boot timeout, so it never gets its facets and the end loses nothing it
+%% took. One whose agent reported before the begin stays reachable at a later ready
+%% report, which makes it neither ready nor stopping: the end's stop asks it, and
+%% nothing the domain service decides stops it (docs/design-system.md, "Who stops a
+%% domain during the end").
 a_report_once_ending_stops_the_domain_test() ->
     {ok, #{id := Id}, Core1} = erx_domain_core:admit(erx_ident:new(<<"media">>), 1, {configured, 0},
                                                      erx_domain_core:new(<<"erxos">>)),
@@ -265,8 +268,90 @@ a_report_once_ending_stops_the_domain_test() ->
     ?assertMatch({ready, _}, erx_domain_core:ready(Id, none, Reachable)),
     {ending, Stopped} = erx_domain_core:reachable(Id, erx_domain_core:end_begin(Running)),
     ?assertMatch({ok, #{state := stopping}}, erx_domain_core:fetch(Id, Stopped)),
-    {ending, Stopping} = erx_domain_core:ready(Id, none, erx_domain_core:end_begin(Reachable)),
-    ?assertMatch({ok, #{state := stopping}}, erx_domain_core:fetch(Id, Stopping)).
+    {ending, Kept} = erx_domain_core:ready(Id, none, erx_domain_core:end_begin(Reachable)),
+    ?assertMatch({ok, #{state := reachable}}, erx_domain_core:fetch(Id, Kept)),
+    ?assertNot(erx_domain_core:may_stop(Id, Kept)).
+
+%% Who stops a domain during the end (docs/design-system.md): before the begin the
+%% domain service may stop any domain for its own reasons, a boot timeout, a stop
+%% request or a lost system connection; after it, none whose agent has reported, so an
+%% asked domain's end stopped is the library's stop at the stop's deadline alone. A
+%% domain with no system connection has no agent to report or to ask.
+may_stop_test() ->
+    Lives = [built, running, reachable, ready, stopping, unconnected],
+    {Ids, Core} = domains_in(Lives, erx_domain_core:new(<<"erxos">>)),
+    ?assertEqual([true, true, true, true, true, true], [erx_domain_core:may_stop(Id, Core) || Id <- Ids]),
+    Ending = erx_domain_core:end_begin(Core),
+    ?assertEqual([true, true, false, false, true, true], [erx_domain_core:may_stop(Id, Ending) || Id <- Ids]).
+
+%% The ordered end's stop (docs/design-system.md, "Stopping the domains") over a cohort
+%% of a ready and a reachable domain, which it asks; a running and a built one, still
+%% booting, and one with no system connection, which has no agent to ask, which it
+%% stops at once; one already stopping, which it only awaits; and one that halted
+%% after the begin, counted at once though sixteen deaths of its principal followed
+%% it. A domain outside the cohort is not counted. The answer, to the coordinator's
+%% From, comes with the last end: the two that halted with status 0, the asked one the
+%% library stopped at the deadline, and the four that ended otherwise. A stop before
+%% the begin is refused not_begun, and a second stop busy.
+end_stop_test() ->
+    Lives = [ready, reachable, running, built, stopping, unconnected, gone, outside],
+    {Ids, Core} = domains_in(Lives, erx_domain_core:new(<<"erxos">>)),
+    [Ready, Reachable, Running, Built, Stopping, Unconnected, Gone, Outside] = Ids,
+    {Crowd, Crowded} = domains_in([list_to_atom("crowd" ++ integer_to_list(N)) || N <- lists:seq(1, 16)], Core),
+    Begun = lists:foldl(fun(Id, C) -> stop_end(Id, {halt, 0}, none, none, C) end,
+                        erx_domain_core:end_begin(Crowded), [Gone | Crowd]),
+    Cohort = Ids -- [Outside],
+    From = {self(), make_ref()},
+    ?assertEqual({error, not_begun}, erx_domain_core:end_stop(Cohort, From, Core)),
+    {Actions, waiting, Stop} = erx_domain_core:end_stop(Cohort, From, Begun),
+    ?assertEqual([{ask, Ready}, {ask, Reachable}, {stop, Running}, {stop, Built}, {stop, Unconnected}],
+                 [{How, Id} || {How, #{id := Id}} <- Actions]),
+    ?assertEqual({error, busy}, erx_domain_core:end_stop(Cohort, From, Stop)),
+    Ends = [{Outside, {halt, 0}, none}, {Ready, {halt, 0}, halted}, {Reachable, {stopped, 0}, deadline},
+            {Running, {stopped, 0}, otherwise}, {Built, {stopped, 0}, otherwise},
+            {Unconnected, {stopped, 0}, otherwise}],
+    Last = lists:foldl(fun({Id, End, Kind}, C) -> stop_end(Id, End, Kind, waiting, C) end, Stop, Ends),
+    stop_end(Stopping, {crash, 0}, otherwise, {done, From, #{halted => 2, deadline => 1, otherwise => 4}}, Last).
+
+%% Domain Id ends with End: its count in the stop is Kind, none for a domain the stop
+%% does not await, and the stop's answer is Answer.
+stop_end(Id, End, Kind, Answer, Core) ->
+    {Info, _Domain, Ended} = erx_domain_core:ended(Id, End, none, 0, Core),
+    case erx_domain_core:stop_ended(Id, Info, Ended) of
+        none ->
+            ?assertEqual(none, Kind),
+            Ended;
+        {Counted, Answered, Next} ->
+            ?assertEqual({Kind, Answer}, {Counted, Answered}),
+            Next
+    end.
+
+%% A domain of principal 1 admitted to Core and brought to each life of Lives, in
+%% order, and their ids: unconnected is one with no system connection, reachable and
+%% ready at once as the domain service makes it, and any other name one that is ready.
+domains_in(Lives, Core) ->
+    lists:foldl(fun(Life, {Ids, C}) -> {Id, Next} = domain_in(Life, C), {Ids ++ [Id], Next} end, {[], Core}, Lives).
+
+domain_in(Life, Core) ->
+    Name = erx_ident:new(atom_to_binary(Life)),
+    {ok, #{id := Id}, Admitted} = erx_domain_core:admit(Name, 1, request, Core),
+    Connection = case Life of unconnected -> 0; _ -> 7 end,
+    Built = erx_domain_core:built(Id, #{connection => Connection, ctl_slots => 0, reader => 4096}, self(), make_ref(),
+                                  Admitted),
+    Next = case Life of
+               built -> Built;
+               running -> erx_domain_core:running(Id, Built);
+               stopping -> erx_domain_core:stopping(Id, erx_domain_core:running(Id, Built));
+               _ -> to_ready(Life, Id, erx_domain_core:running(Id, Built))
+           end,
+    {Id, Next}.
+
+to_ready(reachable, Id, Running) ->
+    {reachable, Reachable} = erx_domain_core:reachable(Id, Running),
+    Reachable;
+to_ready(_ReadyOrOutside, Id, Running) ->
+    {ready, Ready} = erx_domain_core:ready(Id, none, to_ready(reachable, Id, Running)),
+    Ready.
 
 %% A held start is counted from when it starts, however late its timer is delivered:
 %% held to 110 and started at 120, two restarts a period are those at 120 and 121.
@@ -599,6 +684,86 @@ facets_received(Pid) ->
         {trace, Pid, 'receive', {_, facets, _, _} = Facets} -> [Facets | facets_received(Pid)];
         {trace, Pid, 'receive', _} -> facets_received(Pid)
     after 200 -> []
+    end.
+
+%% The ordered end's stop through the domain service (docs/design-system.md, "Stopping
+%% the domains"), over three domains created before the begin: calm, whose agent and
+%% init reported; unready, whose agent reported and whose init never does, its boot
+%% timeout falling into the stop; and silent, still booting. The stop asks calm and
+%% unready, each through its domain pid's erx_stop, and stops silent at once. Unready's
+%% boot timeout logs its line and stops nothing, since its agent has reported; it then
+%% halts and is counted so. Calm ends stopped, as the library's stop at the stop's
+%% deadline ends it, and one error line names it. The answer counts one of each. A
+%% stop before the begin is refused not_begun and a second stop busy.
+end_stop_test_() ->
+    {setup,
+     fun() ->
+             persistent_term:put({erx_domain_fake_lib, boot}, #{domains => []}),
+             ok = erx_domain_fake_lib:start_ns(),
+             Log = erx_domain_fake_lib:start_log(),
+             {ok, Service} = erx_domain_srv:start_link(#{lib => erx_domain_fake_lib, agent => erx_domain_fake_lib,
+                                                          exports => erx_domain_fake_lib,
+                                                          principals => ?PRINCIPALS}),
+             unlink(Service),
+             {Log, Service}
+     end,
+     fun(Started) ->
+             stop_service(Started),
+             persistent_term:erase({erx_domain_fake_lib, boot})
+     end,
+     {timeout, 30, fun() ->
+                           ok = logger:add_handler(?MODULE, ?MODULE, #{config => #{listener => self()}}),
+                           try end_stop() after logger:remove_handler(?MODULE) end
+                   end}}.
+
+end_stop() ->
+    Self = self(),
+    ?assertEqual({reply, {error, not_begun}}, gen_server:receive_response(erx_domain:end_stop([]), 1000)),
+    {ok, {erx_domain, Calm, _, CalmPid}} = erx_domain:create(#{boot => <<"base">>, name => <<"calm">>, memory => 4096}),
+    [{create, _}, {open_side, Calm, _, _}, {export, Calm, _}, {start, Calm}] = [next_call() || _ <- lists:seq(1, 4)],
+    spawn_link(fun() -> Self ! {created, erx_domain:create(#{boot => <<"base">>, name => <<"unready">>, memory => 4096,
+                                                             boot_timeout => 1500})} end),
+    {create, #{id := Unready, domain_pid := UnreadyPid}} = next_call(),
+    [{open_side, Unready, _, _}, {export, Unready, _}, {start, Unready}] = [next_call() || _ <- lists:seq(1, 3)],
+    spawn_link(fun() -> Self ! {created, erx_domain:create(#{boot => <<"base">>, name => <<"silent">>, memory => 4096,
+                                                             boot_timeout => infinity})} end),
+    {create, #{id := Silent}} = next_call(),
+    [{open_side, Silent, _, _}, {export, Silent, _}, {start, Silent}] = [next_call() || _ <- lists:seq(1, 3)],
+    _ = [erlang:trace(Pid, true, ['receive', {tracer, Self}]) || Pid <- [CalmPid, UnreadyPid]],
+    ?assertEqual({reply, ok}, gen_server:receive_response(erx_domain:end_begin(), 1000)),
+    Stop = erx_domain:end_stop([Calm, Unready, Silent]),
+    ?assertEqual({reply, {error, busy}}, gen_server:receive_response(erx_domain:end_stop([Calm]), 1000)),
+    ?assertEqual([{stop, Silent}, {close_side, Silent, {domain_down, Silent, stopped}}, {disconnect, Silent * 10},
+                  {retire, Silent}], [next_call() || _ <- lists:seq(1, 4)]),
+    ?assertEqual(lists:sort([CalmPid, UnreadyPid]), lists:sort(asked(2))),
+    ?assertMatch({logged, notice, _}, logged("domain " ++ integer_to_list(Unready) ++ " did not report ready in time")),
+    ?assertEqual(timeout, next_call()),
+    erx_domain_srv ! {domain_ended, Unready, {halt, 0}, #{}},
+    erx_domain_srv ! {domain_ended, Calm, {stopped, 0}, #{}},
+    ?assertEqual({reply, {ok, #{halted => 1, deadline => 1, otherwise => 1}}}, gen_server:receive_response(Stop, 5000)),
+    Errors = [Line || {logged, error, Line} <- heard()],
+    ?assertEqual(["calm did not stop within 3 s"], [Line || Line <- Errors, string:find(Line, "did not stop") =/= nomatch]).
+
+%% The domain pids that took the ask, {Ref, stop}, which each sends its agent as erx_stop
+%% (erx_domain_pid), N of them, as their traces show.
+asked(0) ->
+    [];
+asked(N) ->
+    receive
+        {trace, Pid, 'receive', {_Ref, stop}} ->
+            [Pid | asked(N - 1)]
+    after 5000 -> []
+    end.
+
+%% The first log line heard that starts with Prefix, past the lines before it, or none.
+logged(Prefix) ->
+    receive
+        {logged, _, Line} = Heard ->
+            case string:find(Line, "erx_domain: " ++ Prefix) of
+                Line -> Heard;
+                _ -> logged(Prefix)
+            end
+    after 5000 -> none
     end.
 
 hung_row_held() ->
