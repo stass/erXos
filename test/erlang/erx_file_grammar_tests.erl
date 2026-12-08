@@ -248,6 +248,21 @@ attr_test() ->
     ?assertEqual({error, eio}, ?G:decode_reply(Getattr, {ok, (maps:remove(qid, Attr))#{ino => 0}})),
     ?assertEqual({error, eio}, ?G:decode_reply(Getattr, {ok, Attr#{extra => 0}})).
 
+%% A u64 field, a getattr reply's size, takes exactly the integers 0 to 2^64 - 1: the
+%% edges, the edge of the emulator's small integers, each power of two near them, and
+%% random integers of every width up to 70 bits, of either sign; and no other term.
+u64_test() ->
+    Attr = maps:from_list([{Key, 0} || Key <- [valid, mode, uid, gid, nlink, rdev, size,
+                                                 blksize, blocks, gen, data_version]]
+                          ++ [{qid, ?QID}]
+                          ++ [{Key, {0, 0}} || Key <- [atime, mtime, ctime, btime]]),
+    Takes = fun(Size) -> ?G:decode_reply({getattr, ?WORK, ?AT}, {ok, Attr#{size => Size}}) =/= {error, eio} end,
+    Edges = [(1 bsl Bits) + Delta || Bits <- [0, 7, 8, 31, 32, 59, 60, 63, 64, 65, 128], Delta <- [-1, 0, 1]],
+    Random = [rand:uniform(1 bsl Bits) - 1 || Bits <- lists:seq(1, 70), _ <- lists:seq(1, 20)],
+    [?assertEqual({Value, Value >= 0 andalso Value =< 16#ffffffffffffffff}, {Value, Takes(Value)})
+     || Magnitude <- [0 | Edges ++ Random], Value <- [Magnitude, -Magnitude]],
+    [?assertNot(Takes(Term)) || Term <- [1.0, -0.0, a, <<0>>, [0], {0}]].
+
 %% A readdir reply's entries, packed as 9P2000.L packs them (24 bytes and the name's),
 %% take at most the record's count.
 readdir_reply_test() ->

@@ -49,6 +49,19 @@ class ErxFileGrammarTest < Minitest::Test
     assert_match(/dotdot_test/, output)
   end
 
+  # Seeded faults: u64's check one bit short, which refuses 2^63 to 2^64 - 1, or one bit
+  # long, which takes 2^64.
+  def test_a_u64_check_of_the_wrong_width_fails_the_cases
+    source = File.binread(File.join(ROOT, Erx::Generated::OUTPUT, GENERATED))
+    %w[63 65].each do |bits|
+      seeded = source.sub("andalso Value bsr 64 =:= 0.\n", "andalso Value bsr #{bits} =:= 0.\n")
+      refute_equal source, seeded, "the seed must change is_u64/1's width to #{bits}"
+      output, status = eunit(seeded)
+      refute status.success?, output
+      assert_match(/u64_test/, output)
+    end
+  end
+
   def test_malformed_record_declarations_are_refused
     {
       "  record odd\n    field name name" => /first field is of kind open or place/,

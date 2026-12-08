@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require_relative 'abi_model'
+require_relative 'abi_protocol'
 require_relative 'abi_emit_erlang'
 
 module Erx
@@ -15,7 +16,6 @@ module Erx
     # called, so a preloaded module may use it. The model is closed (abi_records.rb), so this file
     # only renders.
     class RecordGrammarEmitter
-      BASE_MAX = { 'u8' => 0xff, 'u16' => 0xffff, 'u32' => 0xffff_ffff, 'u64' => 0xffff_ffff_ffff_ffff }.freeze
       # Each refusal of Protocols::REFUSALS: a test of the whole text, or a byte
       # pattern binary:match/2 searches for. fetch raises on a refusal added
       # there and not here, so none is dropped silently.
@@ -255,9 +255,12 @@ module Erx
       end
 
       def kind_checks
-        bases = BASE_MAX.keys.select { |base| uses_base?(base) }
-                        .map { |base| "is_#{base}(Value) ->\n    is_integer(Value) andalso Value >= 0 andalso Value =< 16##{BASE_MAX.fetch(base).to_s(16)}." }
-        "%% The field kinds of the table.\n" + (bases + @kinds.map { |name, kind| kind_body(name, kind) }).join("\n\n")
+        # A check by shift keeps a small integer's check inline in the JIT, where a
+        # comparison with u64's maximum, a bignum, calls the emulator's general compare.
+        bases = Protocols::INTEGER_BITS.select { |base, _| uses_base?(base) }
+                                       .map { |base, bits| "is_#{base}(Value) ->\n    is_integer(Value) andalso Value bsr #{bits} =:= 0." }
+        "%% The field kinds of the table. A uN is an integer with no bit set at or above bit N,\n" \
+          "%% so shifting it right by N leaves 0; a negative one leaves -1.\n" + (bases + @kinds.map { |name, kind| kind_body(name, kind) }).join("\n\n")
       end
 
       # is_u32 checks every tag's generation; the others where a kind names them.
