@@ -324,7 +324,7 @@
       "id": "9front",
       "kind": "tar",
       "version": "2859ae04e800737307470538a942ab8f8261253b",
-      "url": "https://git.9front.org/plan9front/9front/2859ae04e800737307470538a942ab8f8261253b/snap.tar.gz",
+      "url": "https://github.com/stass/9front/releases/download/erxos-2859ae04/9front-2859ae04e800.tar.gz",
       "sha256": "009be2e16e283c05ab74ad4c0871c73a23efe216ce5f8263c936230264aca0a5",
       "directory": "9front",
       "members": "lib/legal sys/include sys/src/libmemdraw sys/src/libdraw",

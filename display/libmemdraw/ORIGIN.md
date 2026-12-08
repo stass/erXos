@@ -8,7 +8,11 @@ only fonts and programs not imported here).
 
 * Repository: https://git.9front.org/plan9front/9front
 * Commit: 2859ae04e800737307470538a942ab8f8261253b
-* Archive: https://git.9front.org/plan9front/9front/2859ae04e800737307470538a942ab8f8261253b/snap.tar.gz,
+* Archive: the snapshot git.9front.org serves for that commit
+  (https://git.9front.org/plan9front/9front/2859ae04e800737307470538a942ab8f8261253b/snap.tar.gz),
+  kept byte for byte as a release asset of the mirror
+  https://github.com/stass/9front, whose `front` branch holds 9front's history up to
+  this commit, because git.9front.org builds its snapshots on request;
   SHA-256 009be2e16e283c05ab74ad4c0871c73a23efe216ce5f8263c936230264aca0a5
   (deps.lock id `9front`, fetched by `ruby tools/erx fetch --source 9front`)
 
