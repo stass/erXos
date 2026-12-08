@@ -1,8 +1,7 @@
 # Source origin
 
-Repository: `~/projects/ruby-strata`, the local clone of Strata
-(`strata-datalog` on rubygems.org), whose `origin` remote is
-`git@github.com:stass/ruby-strata.git`
+Repository: https://github.com/stass/ruby-strata (`strata-datalog` on
+rubygems.org)
 
 Revision: ca3bf784e630d5e6e94245d15c4730175d3c1c2b (master, "Describe the
 limit options in plain words in strata --help")
@@ -47,7 +46,7 @@ file, and erXos owns it.
 ```json
 {
   "version": 1,
-  "repository": "~/projects/ruby-strata",
+  "repository": "https://github.com/stass/ruby-strata",
   "revision": "ca3bf784e630d5e6e94245d15c4730175d3c1c2b",
   "archive_sha256": "13f5060c695c9ddde02fa19bfe9f989dc54fd339a229b5e12f922207eee0a8de",
   "exclusions": [],
