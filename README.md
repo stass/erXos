@@ -289,7 +289,8 @@ Eshell V17.1.1 (type help(). for help)
   and the [first pass](docs/research-rpi4-board-pass.md) record what was
   tried. The board's Ethernet is board-verified: the kiosk's live quotes
   and SSH login run over it. `tools/erx netboot` stages the board's boot
-  files for a TFTP network boot from a Mac, for development. The kiosk's
+  files, or any signed boot set by `--set DIR`, for a TFTP network boot
+  from a Mac, for development. The kiosk's
   dashboard runs full screen at 1920x1080. The CPU clock service holds
   the board at 1500 MHz, its sustained level, so it keeps full speed
   past the first minute; `/proc/cpufreq/arm/status` shows its state.
@@ -353,7 +354,10 @@ Eshell V17.1.1 (type help(). for help)
   boot of the system it measured, every boot is one side of a comparison,
   the cycle probe reads the cycle counter per tick on every boot, and a cell
   timed in batches keeps its total and shows its mean. The comparison is
-  QEMU only.
+  QEMU only; seL4 on the Microkit SDK 2.4.0 joins its kernel rows as a
+  peer under TCG, and has a guest for the Pi 4 board.
+* `tools/track` is the work tracker, a Strata program over open work
+  (`tools/strata` is the Datalog engine); nothing of it ships.
 * The book, `docs/book`, renders to HTML with diagrams drawn in the manual's
   style: `ruby tools/build_book.rb`. The website serves xterm.js itself.
 * In every domain but the system domain, `erx_report` filters OTP's crash
@@ -375,13 +379,15 @@ Eshell V17.1.1 (type help(). for help)
 * The console's shell is rc, written in Erlang, with job control. Its
   commands (`ls`, `cat`, `grep`, `ps`, `top`, `mount`, `dmesg`, `uname`,
   `ping`, `host` and others) are Erlang commands that follow FreeBSD's
-  output, and pipes carry text.
+  output, and pipes carry text. `ping -S` binds its echo socket to a
+  source address; `id` and `whoami` print the session's identity.
 * The start table runs services; `service` enables, starts and stops
   them with FreeBSD's verbs and messages, and its `enable` also starts
   the row, which FreeBSD's does not.
 * Root's session can end the machine: `reboot` resets it and `halt`
   powers it off, at root's console session and at the system domain's
-  shell.
+  shell. A reboot first asks the domains outside the kept set to stop,
+  and stops one that does not answer at a deadline.
 * A command can ask the terminal's size and stop its own job; the console
   passes a change of its line's size to the foreground jobs that asked
   for it.
@@ -468,7 +474,10 @@ Eshell V17.1.1 (type help(). for help)
   a `clunk`. On the same host, accelerator and compiler, with the same
   bench (median of the posix program's `stat` cell, one boot each), `stat`
   falls from 42.1 us to 36.8 us on `/tmp` and from 160.6 us to 130.0 us on
-  `/data`. `open` and `close` are unchanged.
+  `/data`. `open` and `close` are unchanged. A remote file call keeps one monitor of
+  its owner until the owner ends, so on `/data` `stat` and `read` take
+  14 to 20 percent less (one guest CPU, Homebrew clang 23.1.3, landing
+  profile, interleaved boots) and `/tmp` is unchanged.
 * An F2FS codec reads a volume's superblock and checkpoint pack, its node
   and segment tables, journals, inodes and directory entries, and a mount
   core picks the superblock copy and checkpoint pack and decides the mount
@@ -568,7 +577,10 @@ Eshell V17.1.1 (type help(). for help)
   ARP, but pings to the guest network's gateway get no answer, most likely
   because the access point blocks the gateway from guests; traffic beyond
   it is not shown. WPA2 and WPA3 have host tests over a stand-in chip and
-  are not tried on the board.
+  are not tried on the board. The driver reads the chip's WPA3-SAE
+  external-authentication events, SAE computes in constant time and wipes
+  its secrets, and the handshake is played against recordings of
+  wpa_supplicant and hostapd 2.12.1.
 
 **Display and input**
 
