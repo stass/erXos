@@ -6,10 +6,10 @@ tracked (CLAUDE.md, Dependencies). License: MIT (LICENSE, 9front's
 `lib/legal/NOTICE` and `lib/legal/mit`; the notice's exceptions cover
 only fonts and programs not imported here).
 
-* Repository: https://github.com/9front/9front (mirror of git.9front.org)
+* Repository: https://git.9front.org/plan9front/9front
 * Commit: 2859ae04e800737307470538a942ab8f8261253b
-* Archive: https://github.com/9front/9front/archive/2859ae04e800737307470538a942ab8f8261253b.tar.gz,
-  SHA-256 f370f3008b10d3e26a96d30d9a2920c421b5f1e7b644d50e20b6f5bd730ce9f7
+* Archive: https://git.9front.org/plan9front/9front/2859ae04e800737307470538a942ab8f8261253b/snap.tar.gz,
+  SHA-256 009be2e16e283c05ab74ad4c0871c73a23efe216ce5f8263c936230264aca0a5
   (deps.lock id `9front`, fetched by `ruby tools/erx fetch --source 9front`)
 
 Imported files and the SHA-256 of each as imported, before erXos's edits:
@@ -107,9 +107,9 @@ Third-party notices remain in their original files.
 ```json
 {
   "version": 1,
-  "repository": "https://github.com/9front/9front",
+  "repository": "https://git.9front.org/plan9front/9front",
   "revision": "2859ae04e800737307470538a942ab8f8261253b",
-  "archive_sha256": "f370f3008b10d3e26a96d30d9a2920c421b5f1e7b644d50e20b6f5bd730ce9f7",
+  "archive_sha256": "009be2e16e283c05ab74ad4c0871c73a23efe216ce5f8263c936230264aca0a5",
   "exclusions": [],
   "removed": [],
   "files": {
