@@ -64,22 +64,24 @@ module Erx
       'the read-write alias mapped read-execute' => seed(Plant['liberx/backend/core/vm_table.c', 'addr + done, prot) != 0', 'addr + done, ERX_PROT_RX) != 0'],
                                                          suite: :task, cpus: 1, expected: /service FAILED/),
       # The first half of the teardown's step 1: the task's threads, which the second half's
-      # deletion of their semaphores and gate would otherwise find still running.
+      # deletion of their semaphores and gate would otherwise find still running. The first case
+      # that ends a task, "yield", finds the leak.
       'the thread deletion skipped' => seed(Plant[TASK, "\t\t\tcaps[count++] = erx_fiasco_task_thread_cap(task, index);\n\terx_fiasco_caps_delete(caps, count);\n",
                                             "\t\t\tcontinue;\n\terx_fiasco_caps_delete(caps, count);\n"],
-                                            suite: :task, cpus: 1, expected: /service FAILED/),
+                                            suite: :task, cpus: 1, expected: /yield FAILED/),
       # The create path's error exit closes the range table too, so the seed anchors on the
       # teardown's step 3, after the task object's deletion: the table's record pages stay
       # out of the pool.
       'the memory step skipped' => seed(Plant[TASK, "\ttask_delete(erx_fiasco_task_cap(task));\n\terx_fiasco_vm_task_close(task);\n",
                                         "\ttask_delete(erx_fiasco_task_cap(task));\n"],
-                                        suite: :task, cpus: 1, expected: /service FAILED/),
+                                        suite: :task, cpus: 1, expected: /yield FAILED/),
       'the pets ignored' => seed(Plant[WATCHDOG, "\t\tif (pet != last_pet) {", "\t\tif (false && pet != last_pet) {"],
                                  suite: :watchdog, cpus: 1, expected: /exited before completing its transcript/),
       # The ack is the holder's own unmask (docs/design-fiasco.md, "Handles"); this one answers
-      # ERX_OK and unmasks nothing.
+      # ERX_OK and unmasks nothing. A closed copy's ack, which the unmask's error answers
+      # ERX_ESTALE, is the first case to find it.
       'the ack removed' => seed(Plant[STUBS, 'l4_is_valid_cap(slot) && !l4_msgtag_has_error(l4_irq_unmask(slot))', 'l4_is_valid_cap(slot)'],
-                                suite: :irq, cpus: 1, expected: /a lost wake/),
+                                suite: :irq, cpus: 1, expected: /a ring after close reached the object/),
       'the listed flag ignored' => seed(Plant[PARK, 'if ((park->listed & (UINT64_C(1) << event->object)) == 0) {', '{'],
                                         suite: :irq, cpus: 1, expected: /status page's ready disagrees/),
       'the interlock removed' => seed(Plant[PARK, EPOCHS, ''], suite: :irq, cpus: 1, expected: /a trigger before the park was lost/),

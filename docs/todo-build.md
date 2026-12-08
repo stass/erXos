@@ -1511,6 +1511,7 @@ design does not have, to be deleted so no side-by-side table can show it under s
 * [Low] example gate test, `test/host/example_fetch_test.rb:125`: it refuses the Doom fetch text anywhere in the
   Makefile, so a comment trips it, yet accepts a gate recipe that builds the published medium
   (`tools/erx pack --published`), which builds Doom. Narrow it to recipe lines and add `--published`.
+* [Medium] image build, `tools/lib/erx/boot_image.rb` (`BootImage#tools`), `tools/lib/erx/pack_tools.rb`: every process that builds a boot image compiles the pack helpers into the one directory `build/boot-image-tools` of its worktree and then re-verifies them against the inputs it captured. Two processes in one worktree (two QEMU suites, or a suite beside a test) overwrite each other's helper binaries in place, so one fails with "checked build input changed after capture". Two worktrees never share the directory, as the path is under each worktree's own `build/`. Run each process's helpers from a directory of its own (pid and random suffix, as the QEMU cells do), and remove it when the process ends; `app_pack.rb`, `production_image.rb` and `release.rb` build the same way. Until then the suites run one at a time per worktree.
 
 ## Security residuals
 
