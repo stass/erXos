@@ -16,7 +16,7 @@
 #define HOLDER_LINE	0u	/* the UART receive line's IRQ object */
 #define HOLDER_WINDOW	1u	/* a physical object over the UART's registers */
 #define HOLDER_RUN	2u	/* a contiguous run, its first word the DMA address the root got for it */
-#define HOLDER_ROOT_GROUP	3u	/* the root's own group, which the holder does not home, with SIGNAL */
+#define HOLDER_ROOT_GROUP	3u	/* the root's own group, which the holder does not home, with SIGNAL and DUP */
 #define HOLDER_ROOT_SOFT	4u	/* a software object the root bound to its own group */
 #define HOLDER_INSPECT	5u	/* a software object passed with neither ERX_HR_TRIGGER nor ERX_HR_ACK */
 #define HOLDER_HANDLES	6u

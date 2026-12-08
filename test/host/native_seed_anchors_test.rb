@@ -10,28 +10,26 @@ require_relative '../../tools/lib/erx/native_seeds'
 # name, without QEMU.
 class NativeSeedAnchorsTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
-  S = Erx::NativeSeeds
-
-  def tree = S.files.to_h { |path| [path, File.binread(File.join(ROOT, path))] }
+  def tree = Erx::NativeSeeds.files.to_h { |path| [path, File.binread(File.join(ROOT, path))] }
 
   def test_the_tree_passes
-    assert_empty S.violations(tree)
+    assert_empty Erx::NativeSeeds.violations(tree)
   end
 
   # The seed: a source edit that moves away from a seed's from text, as the ack's move out of
   # irq.c left 'the ack removed' planting nothing.
   def test_a_stale_seed_fails_by_name
-    plant = S::SEEDS.fetch('a missed pet powers off').plant
+    plant = Erx::NativeSeeds::SEEDS.fetch('a missed pet powers off').plant
     files = tree
     files[plant.file] = files.fetch(plant.file).sub(plant.from, 'machine_end(ERX_FIASCO_END_PET, 0);')
-    assert_equal ["native seed a missed pet powers off: #{plant.file} holds its from text 0 times, not once"], S.violations(files)
+    assert_equal ["native seed a missed pet powers off: #{plant.file} holds its from text 0 times, not once"], Erx::NativeSeeds.violations(files)
   end
 
   def test_a_seed_whose_text_occurs_twice_fails
-    plant = S::SYSFUZZ_PLANTS.fetch('neighbour')
+    plant = Erx::NativeSeeds::SYSFUZZ_PLANTS.fetch('neighbour')
     files = tree
     files[plant.file] = files.fetch(plant.file) + plant.from
-    assert_equal ["native seed the syscall fuzz write in the neighbour: #{plant.file} holds its from text 2 times, not once"],
-                 S.violations(files)
+    assert_equal ["native seed the syscall fuzz memory check catches a write in the neighbour: #{plant.file} holds its from text 2 times, not once"],
+                 Erx::NativeSeeds.violations(files)
   end
 end

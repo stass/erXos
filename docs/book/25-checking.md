@@ -277,7 +277,10 @@ always failed would pass the test.*
 watchdog, task and interrupt suites, and for the benchmarks' guests:
 each seeded build of the native bench image and of Linux's guests
 must fail the cell its fault breaks. The bench suite's landing
-matrix boots only the unseeded images. `make check-license-seed`
+matrix boots only the unseeded images. A seed that no longer finds
+the text it replaces would plant nothing and prove nothing, so
+`make check` refuses any seed whose text its file does not hold
+exactly once, long before the seeds' own run. `make check-license-seed`
 packs QEMU's published medium, whose whole closure must
 pass the license allowlist check, and then a QEMU test medium with
 one program recorded under GPL-2.0 added, which the pack must refuse. Both

@@ -119,7 +119,8 @@ class NativeSeedsTest < Minitest::Test
     end
   end
 
-  # A copy of the tree's sources in directory, with the plant's from replaced by its to in its file.
+  # A copy of the tree's sources in directory, with the plant's from replaced by its to in its
+  # file; `make check` has checked that the file holds the from text exactly once.
   def seed_tree(directory, plant)
     COPIED.each do |entry|
       parent = File.join(directory, File.dirname(entry))
@@ -127,9 +128,7 @@ class NativeSeedsTest < Minitest::Test
       FileUtils.cp_r(File.join(ROOT, entry), parent)
     end
     path = File.join(directory, plant.file)
-    text = File.read(path)
-    assert_equal 1, text.scan(plant.from).size, 'the seed no longer applies to exactly one place'
-    File.write(path, text.sub(plant.from) { plant.to })
+    File.write(path, File.read(path).sub(plant.from) { plant.to })
   end
 
   Erx::NativeSeeds::SEEDS.each do |name, seed|

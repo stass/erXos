@@ -191,6 +191,7 @@ module Erx
     # submodules: the git submodules (Origin::SUBMODULES), each with an ORIGIN.md
     # beside it; any other nested repository is refused.
     # design_rules: the rules whose design links the document check resolves.
+    # native_seeds: the plants whose anchors check_native_seeds counts (NativeSeeds::PLANTS).
     def initialize(root:, runner:, required_imports: IMPORTS, chokepoints: ChokepointRules::ALL,
                    generators: Generated::GENERATORS, submodules: Origin::SUBMODULES,
                    design_rules: ChokepointRules::ALL, native_seeds: NativeSeeds::PLANTS)
