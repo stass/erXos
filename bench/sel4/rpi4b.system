@@ -2,8 +2,9 @@
 <!--
   seL4 Microkit's guest on the Raspberry Pi 4 (docs/design-bench.md, "seL4
   Microkit on the board"): as virt.system, with the console the mini UART's
-  page and the power-management watchdog, through which the client resets the
-  board after its done line. Both addresses are config/platforms/raspi4b.json's:
+  page and the power-management watchdog, which the client arms as it starts
+  and rearms to reset the board after its done line. Both addresses are
+  config/platforms/raspi4b.json's:
   /soc/serial@7e215040 at 0xfe215040 and /soc/watchdog@7e100000 at 0xfe100000.
 -->
 <system>

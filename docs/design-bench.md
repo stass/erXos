@@ -2755,12 +2755,16 @@ is imported as a record of that environment. Three things differ.
   board's tree keeps every CPU, since the SDK's kernel reads none.
 * The client writes its lines to the mini UART, the board's console,
   which `rpi4b.system` maps from the platform record's address.
-* The SDK's kernel has no debugger to type a reboot into, so after
-  `sel4bench: done` the client waits for the mini UART to go idle and
-  arms the power-management watchdog for a full reset, as
-  `hw/svd/pm_wdt` states it; the run types nothing and waits for
-  erXos's banner from the way back. A board that does not reset by the
-  return deadline is reported as not returned.
+* The SDK's kernel has no debugger to type a reboot into, so the
+  client arms the power-management watchdog for a full reset, as
+  `hw/svd/pm_wdt` states it, as it starts, with 10 s, well past the
+  run, so a client that faults or hangs still resets the board; erXos's
+  banner then comes before the done line and ends the run, which types
+  nothing into erXos. After `sel4bench: done` the client waits for the
+  mini UART to go idle and rearms the watchdog to reset at once; the
+  run types nothing and waits for erXos's banner from the way back. A
+  board that does not reset by the return deadline is reported as not
+  returned.
 
 The kernel is the SDK's 1 GiB build, so it uses the first GiB of the
 4 GB board; the rows it measures do not depend on memory size. Its

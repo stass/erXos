@@ -111,6 +111,20 @@ module Erx
     # reads the registers it wrote through the generated xHCI header, as GENET's harness does
     # for its engines; it is a host test and reaches no device.
     XHCI_HARNESS = Chokepoints::Site.new(glob: 'test/fixtures/erx_device_xhci_harness.c')
+    # seL4 Microkit's bench client, which runs bare on seL4 in erXos's place, its own system
+    # file mapping the console and the watchdog it drives (docs/design-bench.md, "seL4
+    # Microkit's guest"); no erXos image holds it, so no shim of erXos's is there to use. It
+    # includes the PL011's, the mini UART's and the power-management watchdog's headers and
+    # names those devices' generated symbols alone, each by its exact name.
+    SEL4_CLIENT = 'bench/sel4/client.c'
+    SEL4_DEVICES = PERIPHERALS.select { |device| %w[pl011 mini_uart pm_wdt].include?(device.name.downcase) }.freeze
+    SEL4_INCLUDE_PATHS = SEL4_DEVICES.map { |device| Hardware.device_header_path(device).delete_prefix('include/') }
+    SEL4_SYMBOLS = SEL4_DEVICES.flat_map { |device| Hardware.generated_symbols(device) }
+    SEL4_HEADERS = Chokepoints::Site.new(
+      glob: SEL4_CLIENT,
+      permits: %r{\A#{INCLUDE}[<"](?:#{Regexp.union(SEL4_INCLUDE_PATHS).source})[>"]\z}i
+    )
+    SEL4_ACCESSORS = Chokepoints::Site.new(glob: SEL4_CLIENT, permits: /\A(?:#{Regexp.union(SEL4_SYMBOLS).source})\z/)
     # The prefix of every name Hardware.owned_symbols makes, so no list can fall behind the SVD files.
     OWNED_REGISTER = /\bERX_DEVICE_OWNED_\w+/
 
@@ -171,21 +185,21 @@ module Erx
         # import check, and a header and a call are all a bypass of erx_device needs.
         Chokepoints::Forbidden.new(
           name: 'device-peripheral-headers',
-          rule: "only the kernel platform layer, the header probe and #{ROOT_BOARD_TEXT} include a generated peripheral header",
+          rule: "only the kernel platform layer, the header probe, seL4's bench client and #{ROOT_BOARD_TEXT} include a generated peripheral header",
           design: DEVICE_DESIGN,
           scope: DEVICE_SCOPE,
           pattern: PERIPHERAL_INCLUDE,
-          sites: [PLATFORM_LAYER, PROBE_HEADERS, *ROOT_BOARD, XHCI_HARNESS],
+          sites: [PLATFORM_LAYER, PROBE_HEADERS, SEL4_HEADERS, *ROOT_BOARD, XHCI_HARNESS],
           seed: { 'otp/erts/emulator/beam/seeded.c' => "#include <erx/hw/pl011.h>\n" }
         ),
         Chokepoints::Forbidden.new(
           name: 'device-peripheral-accessors',
-          rule: "only the generated peripheral headers, the kernel platform layer, the header probe and #{ROOT_BOARD_TEXT} name their accessors, the cores only their field functions",
+          rule: "only the generated peripheral headers, the kernel platform layer, the header probe, seL4's bench client and #{ROOT_BOARD_TEXT} name their accessors, the cores only their field functions",
           design: DEVICE_DESIGN,
           scope: DEVICE_SCOPE,
           pattern: /\b(?:#{PERIPHERAL_SYMBOLS.map { |symbol| Regexp.escape(symbol) }.join('|')})\b/,
           sites: PERIPHERAL_HEADERS.map { |header| Chokepoints::Site.new(glob: header) } +
-                 [PLATFORM_LAYER, PROBE_ACCESSORS, *ROOT_BOARD, XHCI_HARNESS],
+                 [PLATFORM_LAYER, PROBE_ACCESSORS, SEL4_ACCESSORS, *ROOT_BOARD, XHCI_HARNESS],
           seed: { 'otp/erts/emulator/nifs/erxos/seeded.c' => "void f(erx_mmio_t d) { erx_pl011_dr_write(d, 65); }\n",
                   # The watchdog's core may name its setters, never a register access.
                   'kernel/core/pm_wdt.c' => "void f(erx_mmio_t d) { erx_pm_wdt_rstc_write(d, 0); }\n",

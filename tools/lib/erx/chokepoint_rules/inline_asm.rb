@@ -30,8 +30,8 @@ module Erx
                 "system-register reads, the barrier, counter and cache-maintenance helpers of liberx's " \
                 'backends and the DMA architecture layer, ' \
                 "musl's cancellation-point labels, erx_net's checksum fence, and the test programs and " \
-                "fixtures that plant instructions, the raspi4b suite's firmware stand-in, the header probe " \
-                "and the peer bench's counter reads",
+                "fixtures that plant instructions, the raspi4b suite's firmware stand-in, the header probe, " \
+                "the peer bench's counter reads and seL4's bench client",
           design: "#{KERNEL}#chokepoint-checks",
           scope: INLINE_ASM_SCOPE,
           pattern: ASM_KEYWORD,
@@ -60,6 +60,10 @@ module Erx
             # systems it is compared with; it is built there from its source alone, where no
             # generated read exists, and no erXos image holds it.
             Chokepoints::Site.new(glob: 'bench/peer/erx_peer_bench.c'),
+            # cycles, cycles_start and reset_board's wait: seL4 Microkit's bench client reads and
+            # starts the cycle counter and waits for the watchdog's reset. It runs bare on seL4 in
+            # erXos's place, where no generated read exists, and no erXos image holds it.
+            Chokepoints::Site.new(glob: 'bench/sel4/client.c'),
             # rewrite_helper's instruction barrier after another thread rewrote its code.
             Chokepoints::Site.new(glob: 'test/guest/native_task/program.c'),
             # The stack proof's host fixtures, which plant the instructions its extractor must

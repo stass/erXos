@@ -20,11 +20,14 @@
  * runs WARMUP calls untimed first.
  *
  * The SDK's kernel has no reboot of its own, so on the Raspberry Pi 4, whose
- * system file maps the power-management watchdog, the client resets the
- * board once the done line is out, and the board boots its way back.
+ * system file maps the power-management watchdog, the client arms it as it
+ * starts, with a deadline well past the run, so a client that faults or
+ * hangs still resets the board; once the done line is out it rearms it to
+ * reset at once, and the board boots its way back.
  * Registers are reached only through the accessors the build generates from
  * hw/svd (pl011, mini_uart and pm_wdt).
  */
+#include <stdbool.h>
 #include <stdint.h>
 
 #include <microkit.h>
@@ -44,9 +47,12 @@
  */
 #define	MINI_UART_OFFSET	0x40
 /*
- * The watchdog's count before it resets the board, in its units of 1/65536 s
- * (hw/svd/pm_wdt): about 150 us.
+ * The watchdog's counts before it resets the board, in its units of 1/65536 s
+ * (hw/svd/pm_wdt), whose 20-bit field holds at most about 16 s: 10 s for the
+ * run, whose 22,000 calls and three lines take well under a second, and about
+ * 150 us once the done line is out.
  */
+#define	RUN_TICKS		(10 * 65536)
 #define	RESET_TICKS		10
 
 /*
@@ -88,19 +94,38 @@ put_char(char c)
 }
 
 /*
- * Waits for the mini UART to send its last byte, then arms the watchdog for a
- * full reset, as hw/svd/pm_wdt states it: WDOG's time, then RSTC with its
- * other bits written back as read. A board whose system file maps no
- * watchdog (QEMU virt, where QEMU's -no-reboot ends the run) does nothing.
+ * Arms the watchdog to reset the board fully after ticks, as hw/svd/pm_wdt
+ * states it: WDOG's time, then RSTC with its other bits written back as read;
+ * arming it again restarts the count. Returns whether it armed. A board whose
+ * system file maps no watchdog (QEMU virt, where QEMU's -no-reboot or the
+ * run's deadline ends the run) arms nothing.
  */
-static void
-reset_board(void)
+static bool
+arm_watchdog(uint32_t ticks)
 {
 	erx_mmio_t pm = device(pm_base, 0, ERX_PM_WDT_BLOCK_SIZE);
 	uint32_t word, rstc;
 
-	if (pm_base == 0)
-		return;
+	return (pm_base != 0 &&
+	    erx_pm_wdt_wdog_time_set(0, ticks, &word) &&
+	    erx_pm_wdt_wdog_passwd_set(word, ERX_PM_WDT_WDOG_PASSWD_KEY, &word) &&
+	    erx_pm_wdt_wdog_write(pm, word) &&
+	    erx_pm_wdt_rstc_read(pm, &rstc) &&
+	    erx_pm_wdt_rstc_wrcfg_set(rstc, ERX_PM_WDT_RSTC_WRCFG_FULL_RESET,
+	    &rstc) &&
+	    erx_pm_wdt_rstc_passwd_set(rstc, ERX_PM_WDT_RSTC_PASSWD_KEY, &rstc) &&
+	    erx_pm_wdt_rstc_write(pm, rstc));
+}
+
+/*
+ * Waits for the mini UART to send its last byte, then rearms the watchdog to
+ * reset the board at once and waits for the reset.
+ */
+static void
+reset_board(void)
+{
+	uint32_t word;
+
 	if (mini_uart_base != 0) {
 		erx_mmio_t uart = device(mini_uart_base, MINI_UART_OFFSET,
 		    ERX_MINI_UART_BLOCK_SIZE);
@@ -109,13 +134,7 @@ reset_board(void)
 		    erx_mini_uart_lsr_tx_idle_get(word) == 0)
 			;
 	}
-	if (!erx_pm_wdt_wdog_time_set(0, RESET_TICKS, &word) ||
-	    !erx_pm_wdt_wdog_passwd_set(word, ERX_PM_WDT_WDOG_PASSWD_KEY, &word) ||
-	    !erx_pm_wdt_wdog_write(pm, word) ||
-	    !erx_pm_wdt_rstc_read(pm, &rstc) ||
-	    !erx_pm_wdt_rstc_wrcfg_set(rstc, ERX_PM_WDT_RSTC_WRCFG_FULL_RESET, &rstc) ||
-	    !erx_pm_wdt_rstc_passwd_set(rstc, ERX_PM_WDT_RSTC_PASSWD_KEY, &rstc) ||
-	    !erx_pm_wdt_rstc_write(pm, rstc))
+	if (!arm_watchdog(RESET_TICKS))
 		return;
 	for (;;)
 		__asm__ volatile("wfi");
@@ -211,6 +230,7 @@ timed(const char *row, void (*loop)(int))
 void
 init(void)
 {
+	(void)arm_watchdog(RUN_TICKS);
 	cycles_start();
 	timed("yield", yield_loop);
 	timed("ppcall", ppcall_loop);

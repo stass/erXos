@@ -97,7 +97,7 @@ module Erx
     # A line Fiasco prints for each CPU it starts: the boot CPU's identification
     # registers, or a further CPU that has the boot CPU's.
     STARTED_CPU = /\ACPU(?<cpu>\d{1,4})(?:: ID_PFR| booted \(same IDs as CPU)/n
-    NOT_RETURNED = 'the board did not come back from L4Re by the deadline: reset it by hand (a power cycle); ' \
+    NOT_RETURNED = 'the board did not come back to erXos by the deadline: reset it by hand (a power cycle); ' \
                    'the link names the found target again, so it comes back on it'
 
     # The run's state: its phase (:running to the done line, :returning to the banner), the
@@ -124,13 +124,15 @@ module Erx
     # The next state after event (a BoardWalk event whose lines carry classify's value)
     # and the action it asks for: :reboot when the debugger's reboot is to be typed, else
     # nil. The run's deadline types the reboot too, since the debugger may still answer
-    # when ipcbench has not finished. erXos's banner before the done line means the queue's
-    # entry did not boot L4Re: the run ends there, typing nothing into erXos. Pure.
+    # when ipcbench has not finished. erXos's banner before the done line means the board
+    # came back to erXos without the guest finishing: the queue's entry did not boot it, or
+    # the guest stopped and the board reset (seL4's client arms the watchdog as it starts).
+    # The run ends there, typing nothing into erXos. Pure.
     def step(state, event)
       case [state.phase, event]
       in [_, BoardWalk::Stop] then [state.with(ending: event.ending), nil]
       in [:running, BoardWalk::Line] if event.kept == :done then [returning(state, event.at, done: true), :reboot]
-      in [:running, BoardWalk::Line] if event.kept == :banner then [state.with(ending: 'no_l4re'), nil]
+      in [:running, BoardWalk::Line] if event.kept == :banner then [state.with(ending: 'banner_first'), nil]
       in [:running, _] if event.at >= state.deadline then [returning(state, event.at, done: false), :reboot]
       in [:returning, BoardWalk::Line] if event.kept == :banner then [state.with(ending: 'returned'), nil]
       in [:returning, _] if event.at >= state.deadline then [state.with(ending: 'not_returned'), nil]
@@ -139,6 +141,21 @@ module Erx
     end
 
     def returning(state, at, done:) = state.with(phase: :returning, deadline: at + RETURN_SECONDS, done: done)
+
+    # What the run says of its ended state for guest. Pure.
+    def said(state, guest:)
+      line = "done line (#{guest.done.fetch(:name)})"
+      seen = state.done ? "the #{line}" : "no #{line} by the deadline"
+      by_hand = guest.return_keys.empty? ? 'a power cycle' : "its kernel debugger's reboot (ESC then ^) or a power cycle"
+      case state.ending
+      when 'returned' then "#{seen}; erXos's banner came from the way back"
+      when 'not_returned' then "#{seen}; #{NOT_RETURNED}"
+      when 'banner_first'
+        "no #{line}; erXos's banner came before it: #{guest.system} did not boot from the queue's entry, " \
+          'or stopped and the board reset; nothing was typed'
+      else "#{seen}; the run ended: #{state.ending}; if the board is still in #{guest.system}, #{by_hand} resets it"
+      end
+    end
 
     # The lines of L4Re's run: the log's up to its first done line, which the run's log
     # runs past to erXos's return boot and its own CPUs; all of them when none is done.
@@ -291,7 +308,7 @@ module Erx
         ensure
           console.close
         end
-        say("bench: #{said(state)}")
+        say("bench: #{L4ReBoard.said(state, guest: @guest)}")
         Ran.new(directory: directory, log: log, done: state.done, ending: state.ending)
       end
 
@@ -333,16 +350,6 @@ module Erx
         @guest.return_keys.each_with_index.all? do |key, index|
           @pause.call(TYPE_PAUSE_SECONDS) if index.positive?
           console.type(key)
-        end
-      end
-
-      def said(state)
-        done = state.done ? "the done line (#{@guest.done.fetch(:name)})" : "no done line (#{@guest.done.fetch(:name)}) by the deadline"
-        case state.ending
-        when 'returned' then "#{done}; erXos's banner came from the way back"
-        when 'not_returned' then "#{done}; #{NOT_RETURNED}"
-        when 'no_l4re' then "#{done}; erXos's banner came before L4Re ran: the queue's entry did not boot, and nothing was typed"
-        else "#{done}; the run ended: #{state.ending}; if the board is in L4Re, ESC then ^ on its console reboots it, or a power cycle"
         end
       end
 

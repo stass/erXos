@@ -39,6 +39,25 @@ class ChokepointsDeviceTest < Minitest::Test
     end
   end
 
+  # seL4's bench client, bare on seL4 with no shim of erXos's under it, names the console
+  # UARTs' and the watchdog's headers and accessors, and no other peripheral's.
+  def test_the_sel4_bench_client_reaches_its_three_peripherals_alone
+    rules = [rule('device-peripheral-accessors'), rule('device-peripheral-headers')]
+    client = 'bench/sel4/client.c'
+    allowed = <<~C
+      #include "erx/hw/mini_uart.h"
+      #include "erx/hw/pl011.h"
+      #include "erx/hw/pm_wdt.h"
+      x = erx_pl011_dr_write(u, 65) + erx_mini_uart_io_write(m, 65) + ERX_PM_WDT_BLOCK_SIZE;
+      y = erx_pm_wdt_rstc_write(p, 0) + erx_pm_wdt_rstc_wrcfg_set(v, ERX_PM_WDT_RSTC_WRCFG_FULL_RESET, &v);
+    C
+    assert_empty evaluate(rules, { client => allowed })
+    ['#include "erx/hw/bcm2711_gpio.h"', 'erx_bcm2711_gpio_gpset0_write(g, 1);', 'long x = ERX_CPRMAN_PWMCTL_SRC_GND;']
+      .each { |text| refute_empty evaluate(rules, { client => "#{text}\n" }), text }
+    ['#include "erx/hw/pl011.h"', 'erx_pl011_dr_write(u, 65);']
+      .each { |text| refute_empty evaluate(rules, { 'bench/sel4/server.c' => "#{text}\n" }), text }
+  end
+
   # A peripheral header is named by its path below include/, in any case, so a header of the
   # same file name elsewhere is not one.
   def test_only_the_generated_header_path_is_a_peripheral_include

@@ -47,7 +47,19 @@ class L4ReBoardTest < Minitest::Test
 
   def test_erxos_banner_before_benchmarks_done_ends_the_run_typing_nothing
     state, action = Board.step(Board.start(at: 0), line('erx: boot image build 0123456789abcdef index ' + ('a' * 64) + ' x', 40))
-    assert_equal ['no_l4re', false, nil], [state.ending, state.done, action]
+    assert_equal ['banner_first', false, nil], [state.ending, state.done, action]
+  end
+
+  # seL4's client arms the watchdog as it starts, so a client that faults resets the board
+  # and erXos's banner comes before the done line, well inside the run's deadline: the report
+  # names the guest's system and claims no deadline and no failed boot as fact.
+  def test_a_banner_before_the_done_line_is_reported_for_the_guest_it_ran
+    state, = Board.step(Board.start(at: 0, guest: Board::SEL4), line('erx: boot image build 0123456789abcdef index ' + ('a' * 64) + ' x', 12))
+    said = Board.said(state, guest: Board::SEL4)
+    assert_match(/no done line \(sel4bench-done\); erXos's banner came before it/, said)
+    assert_match(/sel4-microkit/, said)
+    refute_match(/L4Re|by the deadline/, said)
+    refute_match(/L4Re/, Board.said(state.with(ending: 'not_returned'), guest: Board::SEL4))
   end
 
   def test_a_closed_console_ends_the_run_where_it_is
