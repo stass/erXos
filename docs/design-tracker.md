@@ -5,17 +5,17 @@ open work there is, what each piece waits on, which exit criterion of
 [plan.md](plan.md) it serves, which ideas about it were tried and how
 each came out, and which question waits on the user. A small rules file
 derives the views from those facts, and `tools/track` prints them. It
-reads only files of the tree; it knows nothing of git, worktrees, gates,
-branches or agents.
+reads only regular files of the tree; it knows nothing of git,
+worktrees, gates, branches or agents.
 
 What it answers, from any checkout:
 
 * what blocks a milestone: the open items that serve its exit criteria,
   and every open item they wait on;
-* which exit criteria no open item serves and no test has met;
+* which exit criteria no open item serves;
 * what waits on the user, with the question;
-* what can be worked on now: open, not deferred, waiting on nothing and
-  asking nothing;
+* what can be worked on now: open, waiting on nothing and asking
+  nothing;
 * for an issue under investigation, every idea about it, its verdict and
   the evidence, and whether the issue has run out of ideas.
 
@@ -30,17 +30,16 @@ closed ones too").
 
 ## The construction
 
-The facts are the tracker. A change that adds, closes, defers or
-re-plans work edits the facts in the same commit as the work, so landing
-the commit is the update and git history is the journal. Nothing else
-stores tracker state, so nothing can disagree with it, and the views are
-as current as the checkout they are read from.
+The facts are the tracker. A change that adds, closes or re-plans work
+edits the facts in the same commit as the work, so landing the commit is
+the update and git history is the journal. Nothing else stores tracker
+state, so nothing can disagree with it, and the views are as current as
+the checkout they are read from.
 
 What changes from minute to minute (which agent holds which branch,
 which gate is running, which branch waits to land) is not a fact about
 the project. It stays out of the tree: kept in the tree it would churn
-commits and be stale on every branch but one. The session keeps it
-itself.
+commits and be stale on every branch but one.
 
 So the tracker is the facts, one rules file and a module of erXos's
 own host tooling. It has no store outside the tree, no write command,
@@ -57,14 +56,14 @@ file: Strata, which the tree carries, is the only thing it builds on.
   out of each other's files, and one block per item keeps a conflict,
   when there is one, to a hunk. The file an item sits in means nothing
   to the rules: ids are unique across all files.
-* `tools/lib/erx/track.dl`: the rules, beside `grants.dl`.
+* `tools/lib/erx/track.dl`: the rules.
 * `tools/lib/erx/track.rb`: the module that reads plan.md's criteria,
   builds the Strata database, checks it and prints the views.
 * `tools/track`: the command, a few lines that call the module.
 
-The facts are erXos-authored sources and ASCII-only, under the same
-`make check` rule as the rest (whether `SourceText` already counts
-`.dl` files as sources is unverified; the implementation makes it so).
+The facts and the rules are erXos-authored sources and ASCII-only:
+`.dl` is one of `SourceText`'s suffixes, so `make check`'s ASCII rule
+covers them as it covers the rest.
 
 An item, with everything about it in one block (Strata's blocks, R21 of
 [LANGUAGE.md](../tools/strata/LANGUAGE.md): an inner fact takes the
@@ -88,7 +87,8 @@ item(id: :wifi_rejoin, title: "Wi-Fi rejoins on the first try after a reboot", s
 ```
 
 Evidence names a run by its record in the history repository, never by
-pasting the data.
+pasting the data. It is text for a reader: nothing opens, follows or
+interprets it.
 
 ## The relations
 
@@ -103,38 +103,35 @@ relation verdict(name: symbol).
 verdict(name: :untested). verdict(name: :confirmed). verdict(name: :refuted).
 verdict(name: :inconclusive). verdict(name: :implemented).
 
-# Derived from plan.md by the module, never written by hand.
+# Stated by the module from plan.md, as statements of the program.
 relation criterion(id: string, milestone: string) lone per id.
 
 # Stated in docs/track/*.dl.
 relation item(id: symbol, title: string, severity: severity) lone per id.
 relation closed(item: item, as: closing, note: string) lone per item.
-relation deferred(item: item, to: string) lone per item.
 relation needs(item: item, on: item).
 relation serves(item: item, criterion: criterion).
 relation asks(item: item, question: string) lone per item.
 relation idea(item: item, name: symbol, claim: string, verdict: verdict,
               evidence: string) lone per (item, name).
-relation met(criterion: criterion, by: string) lone per criterion.
 ```
 
 Most of the checks the tracker needs are these declarations, which
 Strata enforces without a rule:
 
-* an id stated twice, in one file or two, is a `Duplicate` (`lone per
-  id`);
-* a `needs`, `serves`, `idea`, `closed`, `asks` or `met` that names an
-  unknown item or criterion keyword is `Dangling`, because those columns
-  are typed by the `item` and `criterion` domains;
+* one id given to two different items, in one file or two, is a
+  `Duplicate` (`lone per id`); the same row stated twice is a
+  `Restated` (R22);
+* a `needs`, `serves`, `idea`, `closed` or `asks` that names an unknown
+  item or criterion keyword is `Dangling`, because those columns are
+  typed by the `item` and `criterion` domains;
 * a severity, closing or verdict outside its set is `Dangling`;
-* an item closed twice, deferred twice or asking two questions, or two
+* an item closed two ways or asking two questions, or two different
   ideas of one item with one name, is a `Duplicate`.
 
 `closed` keeps a finished item with how it ended: `done` with the
 commit or test that did it, `dropped` with why, `superseded` with the id
-of what replaced it. `deferred` keeps an open item out of the ready view
-until a milestone or a condition, named in words. Every other state is
-derived:
+of what replaced it. Every other state is derived:
 
 ```
 relation open(item: item).
@@ -146,7 +143,7 @@ relation blocked(item: item).
 blocked(item:) if waits(item:).
 
 relation ready(item: item).
-ready(item:) if open(item:), not blocked(item:), not deferred(item:), not asks(item:).
+ready(item:) if open(item:), not blocked(item:), not asks(item:).
 
 relation on_user(item: item, question: string).
 on_user(item:, question:) if open(item:), asks(item:, question:).
@@ -156,11 +153,11 @@ relation holds_up(item: item, milestone: string).
 holds_up(item:, milestone:) if open(item:), serves(item:, criterion: c), criterion(id: c, milestone:).
 holds_up(item: on, milestone:) if holds_up(item:, milestone:), waits(item:, on:).
 
-# Criteria no open item serves and no test has met.
+# Criteria no open item serves.
 relation served(criterion: criterion).
 served(criterion:) if serves(item:, criterion:), open(item:).
-relation unplanned(criterion: criterion, milestone: string).
-unplanned(criterion: id, milestone:) if criterion(id:, milestone:), not served(criterion: id), not met(criterion: id).
+relation unserved(criterion: criterion, milestone: string).
+unserved(criterion: id, milestone:) if criterion(id:, milestone:), not served(criterion: id).
 
 # An open item out of ideas: it has ideas, and none is untested, confirmed or implemented.
 relation hopeful(item: item).
@@ -188,6 +185,10 @@ it the item would turn ready as if what it needed had been done. The
 commit that drops or replaces an item therefore re-points or closes what
 needed it, or fails `make check`. A dependency on a `done` item is met.
 
+Work to be left for later is not a state of its own: it serves a later
+milestone's criterion, needs the item it waits for, or asks the user
+when to start, and the views follow from that.
+
 Ids are Strata names, `[a-z][a-z0-9_]*`. A closed item keeps its id, so
 an id is never reused.
 
@@ -196,18 +197,36 @@ an id is never reused.
 [plan.md](plan.md) is the one source of the criteria. Its rule "Exit
 criteria have keywords" gives each criterion of a tracked milestone a
 keyword, unique in the document, that survives edits to the criterion's
-words. The module reads them into `criterion` rows: in the list that
-follows a `**Exit criteria.**` lead-in, a top-level item that opens
-`* **keyword.**` is a criterion, and its milestone is the text before
-the colon of the `## ` heading above it (`## 0.2: The first release, a
-development build` gives `0.2`). The reader is one pass over the lines
-with one flag and validates nothing: a keyword it skips is unknown, so a
-`serves` naming it is `Dangling`, and a keyword stated twice is a
-`Duplicate`. Keywords keep plan.md's hyphens (`first-boot`), which is
-why the column is a string.
+words. A milestone is a `## ` heading, named by the text before its
+colon (`## 0.2: The first release, a development build` gives `0.2`).
+Its exit-criteria list starts at the first line that opens `* ` after a
+line that opens `**Exit criteria.**`, and ends before the first later
+line that is not blank, does not open `* ` and is not indented, a
+heading or a paragraph. Each line of the list that opens `* ` is a
+criterion.
 
-A criterion is met when a test shows it: `met(criterion: "doom", by:
-"...")` names that test. Criteria are never copied into a `.dl` file.
+The module reads every such list in one pass. A list in which no
+criterion opens with a keyword in bold with a full stop (`* **wifi.**`)
+is untracked and gives nothing. In any other list every criterion must
+open so, with a keyword of plan.md's form (a lower-case letter, then
+lower-case letters, digits and hyphens), and each gives a `criterion`
+row with its milestone; a criterion of such a list without one is
+refused, `docs/plan.md:N: an exit criterion without a keyword in a list
+that has them`. So a criterion that loses its keyword fails the check
+instead of dropping silently out of the unserved view, and a keyword
+stated twice is a `Duplicate`. Keywords keep plan.md's hyphens
+(`first-boot`), which is why the column is a string.
+
+The rows enter as statements of the program (`Strata.program`'s
+`statements:`), beside the rules, not as a facts source, so a facts
+file that states a `criterion` is refused by R23: no facts file can
+invent a criterion that would satisfy a `serves`. Criteria are never
+copied into a `.dl` file.
+
+Whether a criterion is met is not a fact the tracker states: a
+hand-written claim would outlive a change to the criterion's words. The
+unserved view lists criteria with no open item, met or not, and the
+criterion's own tests say which.
 
 ## The command
 
@@ -215,29 +234,56 @@ A criterion is met when a test shows it: `met(criterion: "doom", by:
 
 * `tools/track` checks the facts and prints the views: on the user
   (each item with its question), ready, what holds up each milestone,
-  unplanned criteria, and out of ideas. One line per item, `id severity
+  unserved criteria, and out of ideas. One line per item, `id severity
   title`, sorted by severity and then id.
 * `tools/track ID` prints one item: its title, severity, whether it is
-  open, deferred or closed and how, the criteria it serves, what it
-  needs with each one's state, what needs it, its question, and its
-  ideas with verdict and evidence.
+  open or closed and how, the criteria it serves, what it needs with
+  each one's state, what needs it, its question, and its ideas with
+  verdict and evidence.
 
 Both run the check first and print no view when it has a finding: a
 view of facts that break a rule would answer wrongly. Any other question
 is answered by reading or grepping the facts.
 
-There is no write command. An item is added, closed, deferred or
-re-planned by an ordinary edit, by hand or by an agent, in the commit
-that does the work; the check at the landing gate catches a bad edit.
+Every line the command prints, findings and refusals included, passes
+through the host tool's line escape (`Erx::LineEscape.escape`,
+[line_escape.rb](../tools/lib/erx/line_escape.rb)) as its last step. A
+title, question or evidence string may hold a line feed, tab or
+carriage return (R8), and the escape writes each as a token, so no
+field can forge a line or rewrite what the terminal shows.
+
+There is no write command. An item is added, closed or re-planned by an
+ordinary edit, by hand or by an agent, in the commit that does the
+work; the check at the landing gate catches a bad edit.
+
+## Reading the tree
+
+The module reads only regular files inside the tree and follows no
+link: `docs/plan.md`, each entry of `docs/track/` whose name ends in
+`.dl`, and `tools/lib/erx/track.dl`. Before a file is read, each
+component of its path below the root is checked with `lstat`: none may
+be a symbolic link, and the file itself must be a regular file, or the
+module refuses it, `track: PATH is not a regular file of the tree`.
+Strata's own reader opens a path with `File.open`, which follows links,
+so the check runs before Strata is handed the path. A link or a special
+file in `docs/track/` is refused, not skipped.
 
 ## Concurrency and failure
 
 There is no shared state and no lock: each checkout reads its own
 files. Two branches that add items in the same area touch different
 lines. Two that each add the same id pass alone and fail together, as a
-`Duplicate`, on the rebased tip's landing gate, where the second is
-renamed. A branch's closing of an item shows on master when the branch
-lands, which is when it is true there.
+`Duplicate` (or a `Restated` when the rows are identical), on the
+rebased tip's landing gate, where the second is renamed. A branch's
+closing of an item shows on master when the branch lands, which is when
+it is true there.
+
+The module has one failure path: a plan-reading or file refusal raises
+`Erx::Error`, and every `Strata::Error` (a source error, a parse or
+program error, `LimitError` past a parsing or evaluation limit) is
+caught once at the module's entry and raised as `Erx::Error` with
+Strata's one-line message. Findings are not errors: `check` returns
+them, and the command prints them.
 
 ## Relation to TODO.md
 
@@ -261,25 +307,25 @@ decision below.
 the architecture-terms and Fiasco-downsides checks: it reads plan.md's
 criteria and every `docs/track/*.dl`, builds the database with
 `tools/lib/erx/track.dl`, and fails on any finding, printing each as
-Strata does (`file:line:column: message`, escaped). `tools/track` calls
-the same function before any view, so there is one check.
+Strata does (`file:line:column: message`). `tools/track` calls the same
+function before any view, so there is one check.
 
 Cost: one Ruby step inside `erx check` that reads each facts file and
 plan.md once and evaluates one Strata program over a few hundred rows,
-with no subprocess, no git and no network. It is unmeasured; Strata
-loaded the grant program in 11.3 ms on the development host
-([design-grants.md](design-grants.md)), so the step is expected to be
-far below the landing gate's other costs.
+with no subprocess, no git and no network. It is unmeasured; a program
+of this size is expected to evaluate in milliseconds, far below the
+landing gate's other costs.
 
 ## Refusals and errors
 
 | Condition | Result |
 |---|---|
-| a facts file does not parse, or states a relation a facts file may not state | the Strata error, `file:line:column: message`; exit status 1, no view |
-| a finding: duplicate id, dangling item or criterion, value outside a closed set, `needs_cycle`, `needs_gone` | every finding printed; exit status 1, no view |
-| `tools/track ID` with no such item | `track: no item ID`; exit status 1 |
+| a facts file does not parse, states a relation a facts file may not state, or passes a Strata limit | the Strata error, `file:line:column: message`; exit status 1, no view |
+| a path read is a link, has a link among its components, or is not a regular file | `track: PATH is not a regular file of the tree`; exit status 1 |
+| a criterion without a keyword in a list that has them | `docs/plan.md:N: an exit criterion without a keyword in a list that has them`; exit status 1 |
+| a finding: duplicate id, dangling item or criterion, value outside a closed set, restated row, `needs_cycle`, `needs_gone` | every finding printed; exit status 1, no view |
+| `tools/track ID` with no such item | `track: no item ID`, ID escaped; exit status 1 |
 | more than one argument | the usage line; exit status 1 |
-| `docs/plan.md` unreadable | `track: cannot read docs/plan.md`; exit status 1 |
 
 ## Tests
 
@@ -291,13 +337,17 @@ fail.
 
 | Case | Passes when | Seeded fault that must fail it |
 |---|---|---|
-| plan reader | the `0.2` list's keywords become rows with milestone `0.2`, and a lower-case bold list item outside an exit-criteria list does not | the lead-in flag dropped, so the stray item becomes a criterion |
+| plan reader | the `0.2` list's keywords become rows with milestone `0.2`; a lower-case bold list item outside an exit-criteria list, and an untracked list, give none | the lead-in flag dropped, so the stray item becomes a criterion |
+| all or none | a keyed list with one criterion that lost its keyword is refused at that line | the refusal removed, so the criterion drops out silently |
+| criterion owned by the plan | a facts file that states `criterion` is refused | the rows given as a facts source |
 | unknown criterion | `serves(criterion: "wfi")` gives one `Dangling` at its line | `serves.criterion` declared `string` |
-| duplicate id | one id in two area files gives one `Duplicate` | the glob reads one file only |
+| duplicate id | one id with two titles in two area files gives one `Duplicate` | the glob reads one file only |
 | cycle | `a` needs `b` needs `a` gives `needs_cycle` | the recursive `after` rule deleted |
 | needs gone | an open item needing a dropped one gives `needs_gone`; needing a done one gives nothing | `gone` loses its `dropped` rule |
-| views | of a ready, a blocked, a deferred and an asking item only the first is ready; an item that a criterion's item waits on holds up the milestone | the recursive `holds_up` rule deleted |
+| views | of a ready, a blocked and an asking item only the first is ready; an item that a criterion's item waits on holds up the milestone | the recursive `holds_up` rule deleted |
 | out of ideas | an item with refuted and inconclusive ideas is listed; one with an untested idea is not | `hopeful` loses its `untested` rule |
+| links | a `docs/track` entry that is a link to a file outside the root is refused | the `lstat` check skipped |
+| escaping | a title holding a line feed prints as one line with the feed as a token | the escape dropped |
 | refusal | with a finding, the command prints it, prints no view and exits 1 | the views printed before the check |
 
 The tree's own facts are checked by `make check` itself.
@@ -312,16 +362,9 @@ The tree's own facts are checked by `make check` itself.
    dependency or a criterion; the tracker earns its place on the work
    that does. CLAUDE.md's description of TODO.md, the user's to edit,
    would gain a clause naming `docs/track`.
-2. **The landing gate for a facts-only commit.** Recording a verdict or
-   a question is a commit, and under the landing gate it costs a full
-   `make check`, though a commit that changes only `docs/track/*.dl` can
-   affect nothing but the tracker's check. Recommendation: such a commit
-   lands on `tools/track`'s exit status alone. This relaxes a CLAUDE.md
-   rule, so it is the user's.
-3. **The CLAUDE.md line.** Recommended wording: "The session reads
-   `tools/track` at each tick. A commit that adds, closes, defers or
-   re-plans work edits `docs/track` in the same commit, and a brief
-   names the item its work serves."
+2. **The CLAUDE.md line**, a proposal for the user, who edits CLAUDE.md.
+   Proposed wording: "A commit that adds, closes or re-plans work that
+   the tracker holds edits `docs/track` in the same commit."
 
 ## Related documents
 
