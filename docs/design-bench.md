@@ -2794,6 +2794,16 @@ them runs on the host, and the board's SD card is not written. The clock is held
 system, whatever its own frequency driver does; no system's governor is
 relied on.
 
+**The board's table.** `tools/erx bench table NAME` prints the board's
+side-by-side tables of NAME from the history alone: for each system the
+board runs, its newest board record that holds a cell of NAME, each
+system in its own form, as an import prints them
+(`BenchSideBySide.board_tables`). It names each run first, so the
+subjects stand beside the numbers, and a system with no such record
+shows `no run`. It reads records only, boots nothing and writes
+nothing; it is the table a research record of the board's comparison
+is made from.
+
 ### The board's ARM clock
 
 Every system benchmarked on the board runs at one known ARM clock, held

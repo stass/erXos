@@ -238,23 +238,9 @@ module Erx
     # The board's side-by-side table of benchmark: record beside erXos's newest board
     # record of it under history, as lines for the terminal (escaped at its sink).
     def table(benchmark, record, history:, guest: L4RE)
-      runs = [newest_erxos(benchmark.name, history: history), record].compact
-                                                                     .map { |each| BenchSideBySide::Run.new(round: 0, record: each) }
+      erxos = BenchSideBySide.newest_runs(benchmark.name, history: history, environments: [BoardRun::ENVIRONMENT])
+      runs = [*erxos, BenchSideBySide::Run.new(round: 0, record: record)]
       BenchSideBySide.render(BenchSideBySide.board_tables(benchmark, runs, systems: ['erxos', guest.system]))
-    end
-
-    # erXos's newest board record of benchmark name under history, or nil.
-    def newest_erxos(name, history:)
-      directory = File.join(history, 'bench', BoardRun::ENVIRONMENT)
-      return nil unless File.directory?(directory)
-
-      Dir.children(directory).sort.reverse_each do |run|
-        next unless File.file?(File.join(directory, run, BenchRecord::MANIFEST))
-
-        record = BenchRecord.read(File.join(directory, run))
-        return record if record.boots.any? { |boot| boot.cells.any? { |cell| cell.benchmark == name } }
-      end
-      nil
     end
 
     # L4Re's board run: effects around step. www is the served link; shell asks the board
