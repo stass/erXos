@@ -2368,8 +2368,10 @@ checks the generation on every output pass
 ([What owners publish](#what-owners-publish), [Framing](#framing)).
 
 A route is chosen by its destination alone. Among the rows of the
-longest matching prefix, the lowest metric wins, and among equal
-metrics the row installed first: each route row carries the moment its
+longest matching prefix, a subnet route, a row without a gateway, ranks
+first, so a link's own traffic stays on it; then the route root added
+([Routes root adds](#routes-root-adds)); then the lowest metric wins,
+and among equal metrics the row installed first: each route row carries the moment its
 interface first published a route of that prefix, kept while the
 interface keeps one, through renewals and a link that goes down and
 comes up again, and a restarted interface process installs its routes afresh, after
@@ -2505,27 +2507,42 @@ was run on a FreeBSD host.
 holds its gateway on its link, kept in that interface's core in a list
 of its own, `manual`, beside the routes it learnt (from its
 configuration, its lease or router advertisements), and published with
-the interface's other rows with the source `manual`. Every change of
-the interface's addresses passes one function of the core, which keeps
-of `manual` exactly the routes whose gateway the new addresses' subnets
-still hold. Everything else follows from those two facts:
+the interface's other rows with the source `manual`, under a key of
+its prefix and length alone, so the table holds at most one manual
+route of a prefix whichever interface wrote it. One function of the
+core, the admission of a manual route, decides whether the interface's
+addresses can carry it: its gateway on one of their subnets and not one
+of the addresses, and its destination allowed by the rule a leased
+route passes (**One route per prefix**, below). `add` asks it
+of the new route, and every change of the interface's addresses asks it
+again of each route in `manual` against the new addresses and keeps
+exactly the routes it admits. Everything else follows from those facts:
 
 * **A renewal never removes it.** A lease replaces the learnt list
   (`configure/4` in `erx_net_if_core`), and nothing that replaces the
   learnt list touches `manual`. A renewal that keeps the address keeps
   the subnet, so the address function keeps every manual route; one that
   changes the options but not the subnet keeps them too.
-* **It goes with its subnet, and only then.** When the address goes
-  (DHCP's NAK, the lease's end, the reboot's 10 s timeout) or moves to a
-  subnet that does not hold the gateway, the same step that changes the
-  address drops the route, so no sender ever sees the route without its
-  subnet. This is FreeBSD's rule: deleting an address runs
+* **It goes when the addresses can no longer carry it, and only then.**
+  When the address goes (DHCP's NAK, the lease's end, the reboot's 10 s
+  timeout), moves to a subnet that does not hold the gateway, becomes
+  the gateway itself, or takes a mask whose subnet is the route's own
+  prefix (`192.168.9.2/24` widened to `/16` under a manual
+  `192.168.0.0/16 via 192.168.9.1`), the admission refuses the route and
+  the same step that changes the address drops it, in the one
+  publication that moves the configuration generation once. A sender
+  that read the rows while the step wrote them may build one path from
+  the new addresses and the old route, and rebuilds at its next read,
+  since the generation has moved, as for every configuration change
+  ([What owners publish](#what-owners-publish)). This is FreeBSD's rule: deleting an address runs
   `in_ifadown(ifa, 1)`, which deletes every route through that address,
   static ones included (`sys/netinet/in.c:711-780`,
   `sys/netinet/in_rmx.c:139-181`, whose exemption for `RTF_STATIC` at
   `:163-164` holds only when `del` is 0). The interface logs one line
   for each route it drops, `route: dropped 1.1.1.1/32 via 192.168.9.1
-  on wlan0: gateway off-link`, since the traffic's way changes. A route
+  on wlan0: gateway off-link`, with the admission's reason (`gateway
+  off-link`, `gateway is a local address`, `prefix is the subnet's`),
+  since the traffic's way changes. A route
   is never kept dormant to come back with its subnet: another network
   using the same addresses would quietly receive the traffic.
 * **A link that goes down keeps it.** A link drop changes no address,
@@ -2572,22 +2589,29 @@ another. The choice is made on the published rows and checked again by
 the chosen interface in its step against its own addresses, which
 decide.
 
-**One route per prefix.** `erx_net_route` keys a row by prefix, length
-and interface, with no gateway. An `add` of a prefix and length that any
-interface already routes is refused with `eexist`, FreeBSD's "route
-already in table" (route.c:1134-1135, `sys/net/route/route_ctl.c:861-862`).
-FreeBSD 15 instead appends a second path when multipath is on, its
-default (route_ctl.c:837-859, route.8:405-409); erXos has no multipath,
-and the refusal keeps a manual route from being ranked silently behind
-an older one. So root moves the default with `route delete default`
-and `route add default 192.168.9.1`. A lease that later brings a route
-of the same key on the same interface leaves the manual route in place
-and its own row unpublished, the one precedence rule of the interface's
-publish; a lease on another interface ranks behind the manual route by
-the install order of [Addresses and routes](#addresses-and-routes). A
-manual route passes the rule a leased route passes: no destination
-inside 0.0.0.0/8 other than the default, 127.0.0.0/8 or 224.0.0.0/3,
-and not the subnet's own prefix, one function for both.
+**One route per prefix.** A learnt row of `erx_net_routes` is keyed by
+interface, prefix and length; a manual row by prefix and length alone,
+and the interface writes a new one only if no row holds that key (ETS's
+`insert_new`, the same claim `erx_net_bind` makes for a port), so the
+claim and the publication are one write. An `add` of a prefix and
+length that a manual route already holds, on any interface, is refused
+with `eexist`, FreeBSD's "route already in table" (route.c:1134-1135,
+`sys/net/route/route_ctl.c:861-862`), and so is one that is an
+interface's subnet, which the manual route would rank behind. A prefix
+that only learnt routes hold is accepted: the manual route ranks ahead
+of them on every interface ([Addresses and routes](#addresses-and-routes)),
+and they stay published and unused while it lasts. So on a machine
+whose `genet0` and `wlan0` both hold a default route from DHCP, `route
+add default 192.168.9.1` moves the default to `wlan0` at once, and
+`route delete default` then deletes that manual route and gives the
+default back to the leases. FreeBSD 15 appends a second path to a
+prefix when multipath is on, its default (route_ctl.c:837-859,
+route.8:405-409), and refuses the add with `EEXIST` when it is off;
+erXos has no multipath, and ranking the manual route first is what
+keeps it from being ranked silently behind an older one. A manual
+route passes the rule a leased route passes: no destination inside
+0.0.0.0/8 other than the default, 127.0.0.0/8 or 224.0.0.0/3, and not
+its interface's subnet's own prefix, one function for both.
 
 `delete` removes the row of exactly that prefix and length, never a
 longer match: with a gateway, the row with that gateway; without one,
@@ -2596,11 +2620,15 @@ as a manual one, as on FreeBSD, where `dhclient-script` adds its routes
 with route(8) too (`dhclient-script:142-195`); a deleted learnt route
 comes back when its interface is configured again, since configuring
 replaces that list. The subnet route of the interface's own address
-follows the address and is refused with `ebusy`, as FreeBSD refuses
-to delete a route its kernel pinned for an address
-(`EADDRINUSE`, route_ctl.c:1003, :1035), with route(8)'s "entry in
-use" (route.c:1121-1122). Each interface keeps at most 64 manual
-routes; the 65th `add` is refused with `enospc`. The table is a small
+follows the address and is refused with `ebusy`, which `route` prints
+as route(8)'s "entry in use" (route.c:1121-1122). FreeBSD refuses to
+delete a route its kernel pinned for an address with `EADDRINUSE`
+(route_ctl.c:1003, :1034-1035), which route(8) prints as "gateway uses
+the same route" (route.c:1127-1132), a message written for a recursion
+that erXos cannot make; answering `ebusy` is a difference listed
+below. Each interface keeps at most 64 manual routes; the 65th `add`
+is refused with `enospc`, and the network domain's log names the
+interface. The table is a small
 one on a host, and each change costs every sender a rebuild, so 64 is
 room for a host's hand-made table and a bound on what one command loop
 can make the stack rebuild.
@@ -2675,18 +2703,25 @@ operation, `erx_net:interfaces/0`, the one read path for an interface's
 state ([The grant](#the-grant)), whose answer carries each interface's
 routes with their gateway, metric and `source` (`static`, `dhcp`, `ra`
 or `manual`). Any holder of `net` may read it, as any FreeBSD user may
-dump the table (`sys/netlink/route/rt.c:111-113`). When the stack's
+dump the table: netlink's `RTM_GETROUTE` handler is registered with no
+privilege, where `RTM_DELROUTE` and `RTM_NEWROUTE` require
+`PRIV_NET_ROUTE` (`sys/netlink/route/rt.c:1119-1140`). When the stack's
 routes become inspection records (the inspection item of
 [todo-network.md](todo-network.md)), `netstat` and `ifconfig` move to
 them together.
 
 **Concurrency and failure.** A command is one step of one interface,
-so two sessions adding the same route get one `ok` and one `eexist`,
-and an `add` racing an address change either finds the gateway on-link
-and is pruned with the address, or is refused. The choice of interface
-on the published rows can be stale; the interface's own check in its
-step decides, and a route of the same prefix added at that moment on
-another interface by a lease ranks by install order. An interface that
+and a manual row's key is its prefix alone, claimed by `insert_new`,
+so two sessions adding the same prefix get one `ok` and one `eexist`
+whether their gateways lead to one interface or to two. An `add`
+racing an address change of its interface either is admitted and
+then judged again with the new addresses, or is refused. The choice
+of interface, and the refusal of another interface's subnet prefix,
+are made on the published rows and can be stale; the interface's own
+admission in its step decides the first, and the ranking settles the
+second, since a subnet route published at that moment ranks ahead of
+the manual route of its prefix. A lease's route of the same prefix
+added at that moment ranks behind the manual route. An interface that
 ends during the command answers `enetunreach`: its rows end with it, so
 the effect is known. The tree answers by `erx_svc_client`'s rules
 ([design-app-trees.md](design-app-trees.md#reading-with-a-deadline)):
@@ -2704,10 +2739,10 @@ reason and status 1.
 | no `network` tree in the session (a user's session, an app, or the network domain restarting, which `erx_svc_client` cannot tell apart) | `not_serving` | `route: /svc/network/ctl: not served in this session`, 1; FreeBSD's "must be root" (route.c:849) would be untrue while the domain restarts |
 | gateway on no interface's subnet, or reached only through a gateway route | `enetunreach` | `...: Network is unreachable`, 1 |
 | gateway an address of the stack | `einval` | `...: Invalid argument`, 1; FreeBSD makes an interface route of it, which erXos does not offer |
-| prefix already routed | `eexist` | `...: route already in table`, 1 |
+| prefix already held by a manual route, or an interface's subnet | `eexist` | `...: route already in table`, 1 |
 | `delete` of a route not in the table | `esrch` | `...: not in table`, 1 (route.c:1118-1119) |
 | `delete` of an address's own subnet route | `ebusy` | `...: entry in use`, 1 |
-| 64 manual routes on the interface | `enospc` | `...: too many manual routes on wlan0`, 1 |
+| 64 manual routes on the interface | `enospc` | `...: No space left on device`, 1, route(8)'s `strerror` for an errno it does not name (route.c:1137-1138); the write's answer is the errno alone ([design-app-trees.md](design-app-trees.md#commanding-ctl)), so the interface is named only in the network domain's log |
 | a destination the shared rule forbids | `einval` | `...: Invalid argument`, 1 |
 | answer lost | `unknown` | `...: outcome unknown`, 1, never retried |
 | malformed line (only a hand-written `echo` sends one) | `einval` | `route` never writes one |
@@ -2726,9 +2761,13 @@ Linux's numbers, 3 and 101; every other answer is already in it.
 **Differences from FreeBSD.** Each keeps the familiar command honest
 and costs a FreeBSD user only an option erXos does not have:
 
-* one table and no multipath: a second route of a prefix is refused
-  rather than appended; who it breaks: a script that adds a second
-  default to load-share;
+* one table and no multipath: a manual route of a prefix the leases
+  hold ranks ahead of them rather than sharing the traffic, and a
+  second manual route of a prefix is refused rather than appended;
+  who it breaks: a script that adds a second default to load-share;
+* deleting an address's own subnet route answers `ebusy`, "entry in
+  use", where FreeBSD answers `EADDRINUSE`, "gateway uses the same
+  route"; it breaks a script that tests for that message;
 * a confirmed DHCP reboot keeps manual routes, where FreeBSD loses them;
   it breaks nothing;
 * `route get` prints `route to`, `destination`, `mask`, `gateway`,
@@ -2743,8 +2782,9 @@ and costs a FreeBSD user only an option erXos does not have:
 
 **Cost.** The least an `add` or `delete` takes is one round trip from
 root's session to the network domain. Through the tree it takes the
-four of every `ctl` command, walk, open, write and clunk
-(`erx_svc_client:command/3`), paid at the rate a person types and
+three of every `ctl` command, the open, whose record carries its walk,
+the write and the close (`erx_svc_client:command/3`;
+[design-file-requests.md](design-file-requests.md)), paid at the rate a person types and
 saving a second command path. In the network domain it takes one
 snapshot read, one call to one interface, one validation and one
 publication (one batch of rows, one generation bump), and then every
@@ -2759,16 +2799,29 @@ ran:
 
 * host tests of the interface core: a manual route survives an
   unchanged renewal and a renewal with new options in the same subnet,
-  and is dropped with a log line when the lease ends and when the
-  address moves to a subnet without its gateway; seeded, a `configure`
-  that rebuilds `manual` with the learnt list, and an address function
-  without the prune, each fail;
+  and is dropped with its log line when the lease ends, when the
+  address moves to a subnet without its gateway, when the address
+  becomes the gateway, and when `192.168.9.2/24` widens to `/16` under
+  `192.168.0.0/16 via 192.168.9.1`; seeded, a `configure` that rebuilds
+  `manual` with the learnt list, an address change that skips the
+  admission, and an admission that checks only the gateway's subnet,
+  each fail;
 * an `add` with an off-link gateway, with a gateway reached only
-  through a gateway route, of a routed prefix and past 64 routes is
-  refused and changes nothing; seeded, removing the on-link check or
-  the any-interface prefix check fails;
-* a lease's route of a manual route's key is not published; seeded,
-  publishing the learnt list after `manual` fails;
+  through a gateway route, of a prefix a manual route holds, of
+  another interface's subnet prefix and past 64 routes is refused and
+  changes nothing; seeded, removing the on-link check or the subnet
+  prefix check fails;
+* an `add` through `wlan0` whose step runs after `genet0`'s step wrote
+  a manual route of the same prefix, which the rows `wlan0` was chosen
+  from did not yet show, is refused with `eexist` and leaves one manual
+  row; seeded, a manual key that includes the interface fails;
+* ranking: with `genet0` and `wlan0` each holding a leased default,
+  `route add default 192.168.9.1` makes `route get` answer `wlan0`, and
+  `route delete default` gives it back to the first lease; a lease's
+  route of a manual route's prefix, on the same interface or another,
+  ranks behind it; a subnet route ranks ahead of a manual route of its
+  prefix; seeded, a ranking without the manual tier, and one without
+  the subnet tier, each fail;
 * a property test: over random tables and destinations, `route get`'s
   interface and gateway are those `path/3` chooses; seeded, a grant
   that answers from `erx_net_route:lookup/2` fails on a stack address;
@@ -2776,7 +2829,7 @@ ran:
   generation bump, and `route get` one grant call and no interface
   call; seeded, a publish per row and an answer built through
   `erx_net:interfaces/0` each fail. A host test counts the file client's
-  round trips for `route add` at 4; seeded, a stat before the open
+  round trips for `route add` at 3; seeded, a stat before the open
   fails it;
 * an `unknown` answer is reported and written once; seeded, a retry
   on `eio` fails;

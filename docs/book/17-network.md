@@ -780,10 +780,16 @@ default route, a host beyond the WiFi access point is reached over
 `/svc/network/ctl`, a tree the network domain serves and the manifest
 grants to root's sessions alone. The route becomes a row of the
 interface whose subnet holds the gateway, kept apart from the routes
-its lease brings, so a DHCP renewal never removes it; the interface
-drops it in the same step in which its address leaves that subnet, and
-it ends with the interface's process, as FreeBSD drops it with the
-address and flushes it when the interface goes. `route get` asks the
+its lease brings, so a DHCP renewal never removes it. The table holds
+at most one such route of a prefix, its key the prefix alone, and it
+ranks ahead of the routes leases bring and behind a subnet route of
+the same prefix, so `route add default 192.168.9.1` moves the default even when
+both interfaces hold one from DHCP. One function decides whether the
+interface's addresses can carry the route; the interface asks it again
+whenever its addresses change and drops the route in that step if they
+no longer can, and the route ends with the interface's process, as
+FreeBSD drops it with the address and flushes it when the interface
+goes. `route get` asks the
 `net` facet, which answers with the function a socket's packets take
 their way from, so the answer and the traffic cannot disagree, and
 `netstat -rn` lists the routes every interface reports

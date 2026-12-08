@@ -2579,8 +2579,19 @@ metadata ([design-generation.md](design-generation.md#configuration-and-command-
 streams and capabilities: its grants and its facets, each by its name,
 from which `erx_cmd:facet(Ctx, Name)` returns the facet or
 `{error, no_facet}`. A module declares the facets it needs with
-`-erx_needs(Names)`, which the shell checks before it runs the command,
-and a heap larger than the default with `-erx_heap(MiB)`
+`-erx_needs(Names)`, which the shell checks before it runs the command.
+A tree of interface `svc` that only some of its operations write
+through `erx_svc_client` it declares with `-erx_needs_some(Names)`
+instead: the shell checks no such name before the command runs, and
+the operation that reaches the tree reports its absence itself, as
+`erx_svc_client`'s `not_serving`. So `route` declares `net` with
+`-erx_needs` and `network` with `-erx_needs_some`, and `route get`
+runs in a session without `network`, while `route add` there prints
+`not served in this session`. The command-needs check counts either
+declaration as declaring the facet, and refuses a name in
+`-erx_needs_some` that is not a service of interface `svc`, since only
+`erx_svc_client` reports a missing tree truthfully. A module declares
+a heap larger than the default with `-erx_heap(MiB)`
 ([Pipelines](#pipelines)). A module declares with `-erx_needs_apps(Apps)`
 the library applications it calls that a release may leave out: those
 its application lists in `optional_applications`, other than a
@@ -2623,7 +2634,7 @@ UART in a development build, and not in the system shell. A command
 that names a module of a service, or a path under the point where its
 tree mounts, declares that service's facet, `ifconfig`, `ping` and
 `host`, `route` and `netstat` the network stack's `net`, `route` also
-the `network` tree, and `reboot` the `machine`, and no
+the `network` tree for `add` and `delete` alone (`-erx_needs_some`, above), and `reboot` the `machine`, and no
 other module of the command shell's application names one, which a
 build check proves (SH1), so in a session without the facet, the
 system shell among them, the command fails with `ifconfig: no_facet`
