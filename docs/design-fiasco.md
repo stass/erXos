@@ -5527,7 +5527,13 @@ ran the code it claims to:
 
 ### The release's cases
 
-Each test below names the seeded failure that proves it ran:
+Each test below names the seeded failure that proves it ran. The first release build runs every
+row. 0.2, a development build, runs the rows that cover what it carries; it leaves to the first
+release build DMA confinement, trial, release entropy, release licenses, writable or executable,
+the urgent-scheduler rows (pinned schedulers, urgent scheduler, line behind urgent work, a block,
+an MSI to the urgent scheduler, urgent roster) and the Raspberry Pi 4's interrupt measurement
+below, besides the rows of the walls, the limits, the pause and the full fuzz campaign
+([plan](plan.md)).
 
 | Test | Passes when | Seeded failure it must catch |
 | --- | --- | --- |

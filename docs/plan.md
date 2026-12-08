@@ -2261,10 +2261,19 @@ MSIs.
   [design-storage.md](design-storage.md#verification-and-testing) pass
   and catch their seeded faults.
 * Each test of [design-fiasco.md](design-fiasco.md#verification) that
-  covers what 0.2 carries passes and catches its seeded failure; the
-  cases of the walls, the limits, the pause, the release configuration,
-  the system-call fuzz campaign's full budget and the hostile suites are
-  the first release build's.
+  covers what 0.2 carries passes and catches its seeded failure. The
+  urgency family on the bands (urgent thread, urgency ceiling, line to a
+  thread, thread-bound doorbell, urgency kept across a move, donated
+  call, blocking lock) is 0.2's. These are the first release build's:
+  the cases of the walls, the limits, the pause, the release
+  configuration, the system-call fuzz campaign's full budget and the
+  hostile suites; the rows DMA confinement, trial, release entropy (its
+  boot refusal), release licenses and writable or executable (at
+  Fiasco's map, whose kernel patch 0.2 does not carry); and the
+  urgent-scheduler family (pinned schedulers, urgent scheduler, line
+  behind urgent work, a block, an MSI to the urgent scheduler, urgent
+  roster) with the Raspberry Pi 4's interrupt measurement, which depend
+  on ERTS's urgent scheduler.
 * Every function-API case expects the answer its row of
   [The call table](design-fiasco.md#the-call-table) gives on Fiasco, and
   each case that is specific to Fiasco cites its row in a comment, which
@@ -2455,7 +2464,11 @@ neighbour answering. The release notes carry the downsides table.
 * A reused card written from the published image with Raspberry Pi
   Imager gives `/data` the rest of the card on its first boot.
 * Each test of [design-fiasco.md](design-fiasco.md#verification) passes
-  and catches its seeded failure.
+  and catches its seeded failure, those rows included that 0.2's
+  criterion leaves to this release: DMA confinement, trial, release
+  entropy, release licenses, writable or executable at Fiasco's map,
+  the urgent-scheduler family and the Raspberry Pi 4's interrupt
+  measurement.
 * The system-call fuzz campaign runs its full budget with no open
   finding.
 * The hostile suites' Fiasco set runs, and the cases Fiasco cannot
