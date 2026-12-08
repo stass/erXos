@@ -24,7 +24,10 @@ require_relative '../system_domain'
 # and by a malformed frame, each with noconnection at both ends and its objects deleted
 # before the pair is introduced again; then it kills the domain service and sees the
 # runtime end with its slogan and the
-# machine end by itself. A second test image then boots per cell (SystemDomain::Regrant):
+# machine end by itself. The same image boots again per cell for a reboot
+# (SystemDomain::Reboot): peer is made to ignore its stop, erx_machine is asked to reboot,
+# and erts's end and, within the 4 s wait, the stop's line naming peer alone come before
+# the machine ends. A second test image then boots per cell (SystemDomain::Regrant):
 # erts, the echo server, and peer, its grantee, each restart once, and each restart makes
 # the grants anew, for peer and the system domain, bound to the new incarnation; root's
 # session, root_1, which the console logs in at boot, is granted echo through the

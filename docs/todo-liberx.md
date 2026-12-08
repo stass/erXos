@@ -627,7 +627,11 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   and the coordinator's accepted request then repeat the record. `end_begin` and `end_stop` are not
   limited to the registered process, as the NIF module's other changing entries are: any process of the
   system domain can install the record, after which no domain is created or restarted and, until the
-  fault thread keeps the 13 s deadline, nothing ends the machine. No planner test checks that a
+  fault thread keeps the 13 s deadline, nothing ends the machine. The one-funnel fix moves both calls
+  into the domain service, the registered process: its begin takes the end and installs the record,
+  its stop fixes the cohort itself, and the two NIFs refuse any other caller, as the others do; it
+  changes the domain service's two requests, the coordinator and "Stopping the domains", and also
+  settles the begin's order and its dropped result above. No planner test checks that a
   configured row's kept mark reaches its record (`dom_boot_view.c`, `dom_core.c`). The vault's quiesce and the storage services' freeze
   (`erx_storage` serves no durability facet, though `erx_f2fs_volume` answers a freeze; step 2 asks every
   durability facet the system domain holds, the media domain's alone so far). `init:stop/0`,
@@ -635,9 +639,12 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   coordinator's entry: they log no line, stop no domain, a request after them is not answered `busy`,
   and the entry takes no `trial`. `erx_domain_lib:end_commit/1` commits with no begin for any process of
   the system domain. The coordinator's log line goes to `erx_syslog` as an ordinary record, which the
-  application stop may outrun, so it can be lost before the end. No QEMU suite yet reboots with
-  domains running and checks each ran its stop (`native_machine_stop` and `system_domain` end the
-  machine by a fault).
+  application stop may outrun, so it can be lost before the end.
+  The system_domain suite's reboot boot (`tools/lib/erx/system_domain_reboot.rb`) checks the
+  coordinator's stop with one domain ignoring it, and that the kept storage domain is not stopped;
+  it expects the line "not confirmed" for that domain, which becomes a confirmed stop with the domain
+  counted at the deadline once the fault thread keeps the stop's deadline. No suite checks a reboot in
+  which every domain stops.
 * [Medium] domain library NIFs, `erlang/apps/erx` and `test/guest/native_domain`: no test
   reaches the module's paths with a library present: a real create's decoding refusals (an
   unknown key, a u32 overflow, strings beyond the boot page), the lock, the fault thread's

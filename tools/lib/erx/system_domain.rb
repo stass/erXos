@@ -97,6 +97,7 @@ module Erx
     # manifest's.
     CONFIGURED_ID = MediumBoot::CONFIGURED_ID
     DOMAINS = { 'erts' => CONFIGURED_ID, 'peer' => CONFIGURED_ID + 2 }.freeze
+    NETWORK_ID = CONFIGURED_ID + 1
     STORAGE_ID = CONFIGURED_ID + 3
     MANIFEST_NODES = %w[network@erxos storage@erxos].freeze
     SYSTEM_NODE = 'system@erxos'
@@ -851,8 +852,9 @@ module Erx
         @regrant_manifest = Regrant.manifest(source)
       end
 
-      # Packs the two test images once, on SystemDomain.machine, then boots each at each CPU count:
-      # the service-kill boot, then the re-grant boot (Regrant).
+      # Packs the two test images once, on SystemDomain.machine, then boots them at each CPU count:
+      # the service-kill boot, the reboot boot (Reboot) of the same image, then the re-grant
+      # boot (Regrant).
       def call(cpus:, jobs: 4, build: true, placement: QemuCells::HERE)
         fiasco = Fiasco.new(root: @root, runner: @runner, compiler: @compiler)
         fiasco.build(jobs: jobs) if build
@@ -861,6 +863,7 @@ module Erx
         domain = MediumBoot.domain_in(service_kill_image.archive, codec: ABI::Codec.new(ABI::Generator.plan(root: @root).schema))
         placement.each(accels: [QemuCells::LOCAL_ACCELERATOR], cpus: cpus) do |accel, count, remote|
           service_kill(accel, count, remote, service_kill_image, domain)
+          reboot(accel, count, remote, service_kill_image)
           ["#{accel}-#{count}cpu", regrant(accel, count, remote, regrant_image)]
         end
       end
@@ -885,6 +888,17 @@ module Erx
         'passed'
       end
 
+      def reboot(accel, count, remote, built)
+        points = ProductionImage::Run.checkpoints(built, root: @root, watchdog: MediumBoot::Run::WATCHDOG, cpus: count,
+                                                         manifest_source: @manifest, memory_mib: @machine.memory_mib,
+                                                         test_image: true)
+        report = Qemu.new(root: @root, runner: @runner, program: @qemu)
+                     .run(platform: @machine.platform, accel: accel, cpus: count, remote: remote, image: built.single,
+                          memory_mib: @machine.memory_mib, machine_end: true, checkpoints: Reboot.checkpoints(points))
+        Reboot.judge(File.binread(File.expand_path(report.fetch('serial_log'), @root)))
+        'passed'
+      end
+
       def service_kill(accel, count, remote, built, domain)
         points = ProductionImage::Run.checkpoints(built, root: @root, watchdog: MediumBoot::Run::WATCHDOG, cpus: count,
                                                          manifest_source: @manifest, memory_mib: @machine.memory_mib,
@@ -900,4 +914,5 @@ module Erx
   end
 end
 
+require_relative 'system_domain_reboot'
 require_relative 'system_domain_regrant'
