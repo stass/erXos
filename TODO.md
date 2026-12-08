@@ -72,13 +72,6 @@ goes to the document of the subsystem its component pointer names.
 
 ## Bugs by subsystem
 
-* [High] Fetch, the 9front pin (deps.lock, id `9front`): its URL,
-  `https://github.com/9front/9front/archive/2859ae04...tar.gz`, answers 404, and so does
-  `https://github.com/9front/9front` itself, so `make fetch` on a clean clone stops at
-  `9front: curl failed` and the getting-started steps cannot be followed without another
-  checkout's `build/downloads`. The pin needs a live official source for the same commit and
-  SHA-256 (libmemdraw and libdraw come from it).
-
 * [Low] CPU frequency host test, a seeded fault that passes under load
   (`test/host/erx_cpufreq_test.rb`, seed "the settled controls taken from the request: a set at
   every reading", caught by `clamp_is_settled_test` in `test/erlang/erx_cpufreq_tests.erl`): the
