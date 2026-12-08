@@ -332,8 +332,9 @@ shell and for `erx:` functions that run commands:
    are never built; the screen editor `vi`, which behaves like FreeBSD's
    nvi in its basics ([design-vi.md](design-vi.md)), so toybox's `vi` is
    never built either; the network utilities `ifconfig [-a] [interface]`,
-   `ping` and `host`, which follow FreeBSD's ifconfig(8), ping(8) and
-   host(1) over erXos's own stack, and `ntpctl`, after OpenBSD's
+   `ping`, `host`, `route` and `netstat -r`, which follow FreeBSD's
+   ifconfig(8), ping(8), host(1), route(8) and netstat(1) over erXos's own
+   stack, and `ntpctl`, after OpenBSD's
    ntpctl(8), reading interfaces through
    `erx_net:interfaces/0`, echo replies through `erx_icmp_sock` and
    names through `inet_res`
@@ -1011,6 +1012,18 @@ only for a sequence number it sent and remembers, marks and counts a
 duplicate, and takes each round-trip time from its own send record, never
 from the reply's data, since a reply is data any host on the path can
 forge.
+
+**`route add|delete|get`** and **`netstat -r`** follow FreeBSD's route(8)
+and netstat(1) for IPv4: `route add [-host|-net] DEST[/LEN] GATEWAY` and
+`route delete` write one canonical line to `/svc/network/ctl`, which only
+root's sessions hold, `route get DEST` (and its other name `route show`)
+asks the `net` grant which way the stack itself would send to `DEST`, and
+`netstat -rn` lists every interface's routes from the `interfaces`
+answer. Their grammar, lines, refusals, exit statuses and differences
+from FreeBSD are
+[design-network-stack.md](design-network-stack.md#routes-root-adds)'s;
+an answer lost on the way is reported as an unknown outcome and never
+written again.
 
 **`host name [server]`** looks a name or an address up in the DNS, as
 FreeBSD's `host` does, through `inet_res` and the domain's name servers
@@ -2609,7 +2622,8 @@ the network utilities run in a session that holds it, root's at the
 UART in a development build, and not in the system shell. A command
 that names a module of a service, or a path under the point where its
 tree mounts, declares that service's facet, `ifconfig`, `ping` and
-`host` the network stack's `net` and `reboot` the `machine`, and no
+`host`, `route` and `netstat` the network stack's `net`, `route` also
+the `network` tree, and `reboot` the `machine`, and no
 other module of the command shell's application names one, which a
 build check proves (SH1), so in a session without the facet, the
 system shell among them, the command fails with `ifconfig: no_facet`

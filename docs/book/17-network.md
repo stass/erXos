@@ -13,7 +13,8 @@
 > (checksums computed in the copy, and sending many segments as one
 > unit); a leaner per-segment step; a faster host test transport;
 > sockets for native programs; generated admission code; enabling `ntpd` from
-> `/etc/start.conf`; WiFi as a network interface.
+> `/etc/start.conf`; WiFi as a network interface; routes root adds
+> with `route`, and `netstat -r`.
 
 **Background needed.** [Chapter 1](01-operating-systems.md) (drivers,
 DMA), [chapter 3](03-erlang.md) (processes, supervisors, binaries,
@@ -770,7 +771,26 @@ so an off-path attacker must guess both the ID and the source port.
 The QEMU suite checks that `host` resolves a name, answers NXDOMAIN
 (DNS's "no such name") for a missing one and maps an address back.
 
-### 17.6.6 Native programs
+### 17.6.6 Routes root adds
+
+A route is chosen by its destination alone, so when `genet0` holds the
+default route, a host beyond the WiFi access point is reached over
+`wlan0` only by a route root adds, as on FreeBSD: `route add -host
+1.1.1.1 192.168.9.1`. The command writes one line to
+`/svc/network/ctl`, a tree the network domain serves and the manifest
+grants to root's sessions alone. The route becomes a row of the
+interface whose subnet holds the gateway, kept apart from the routes
+its lease brings, so a DHCP renewal never removes it; the interface
+drops it in the same step in which its address leaves that subnet, and
+it ends with the interface's process, as FreeBSD drops it with the
+address and flushes it when the interface goes. `route get` asks the
+`net` facet, which answers with the function a socket's packets take
+their way from, so the answer and the traffic cannot disagree, and
+`netstat -rn` lists the routes every interface reports
+([design-network-stack.md, Routes root adds](../design-network-stack.md#routes-root-adds)).
+This is designed and not built.
+
+### 17.6.7 Native programs
 
 A native program's socket descriptor names an open-file description,
 a process of the program's session

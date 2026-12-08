@@ -182,7 +182,7 @@ directory, where the files of NAME's tree are placed beside it.
  the trees services serve (interface svc)
    start, cpufreq, wifi: ctl                 /svc/NAME/ctl
    bluetooth: ctl, pair                      /svc/bluetooth/ctl, /svc/bluetooth/pair
-   machine: ctl                              /svc/machine/ctl
+   machine, network: ctl                     /svc/machine/ctl, /svc/network/ctl
    an app: status, ctl, its own files        /svc/APP/...
 ```
 

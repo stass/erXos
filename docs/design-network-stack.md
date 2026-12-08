@@ -2356,7 +2356,8 @@ IPv4-mapped addresses.
 
 An interface process owns its addresses and the routes learnt on it,
 from its static configuration, router advertisements or its DHCP client,
-and publishes them as rows of the address and route tables, each row
+and the routes root adds with `route`
+([Routes root adds](#routes-root-adds)), and publishes them as rows of the address and route tables, each row
 keyed by the interface. `erx_net_addr` translates the address checks of
 `in.c` and `in6.c` (local, broadcast, scope). `erx_net_route` looks up
 the longest matching prefix over the published rows, a small table on a
@@ -2478,6 +2479,314 @@ of the interface process, not a socket, so it needs no exception in
   so a server steers only the traffic RFC 3442 gives it. An ACK counts
   only for the address and server it answers, and a renewal that
   changes nothing configures nothing again.
+
+### Routes root adds
+
+**What it is for.** A route is chosen by its destination alone, so a
+machine whose `genet0` bound first sends everything beyond its subnets
+through `genet0`, and a host beyond the WiFi access point is reachable
+over `wlan0` only by a route root adds: `route add -host 1.1.1.1
+192.168.9.1`, after which `ping 1.1.1.1` leaves through `wlan0`. That is
+0.2's WiFi criterion, and it is FreeBSD's way: route(8) adds a static
+route (`sbin/route/route.c:845-852`, every route it adds is marked
+`RTF_STATIC`, route.8:307), and only the superuser may change the table
+(route.c:848-849, route.8:396-403). `route get` (FreeBSD's `route show`
+is the same command, route.8:113-121, route.c:268-269) names the route a
+destination takes, and `netstat -rn` lists the table. The FreeBSD
+sources cited here are release 15.1.0 at commit `95719d8a`:
+`sbin/route` and `sbin/dhclient` in
+`~/erxos-ref/sources/freebsd-15.1.0-routing`, the kernel's routing
+files, ifconfig and the rc scripts in
+`~/erxos-ref/sources/freebsd-15.1.0-routing-kernel`, each with its
+SHA-256 in that directory's `SHA256SUMS`; none of the behaviour below
+was run on a FreeBSD host.
+
+**The construction.** A route root adds is a row of the interface that
+holds its gateway on its link, kept in that interface's core in a list
+of its own, `manual`, beside the routes it learnt (from its
+configuration, its lease or router advertisements), and published with
+the interface's other rows with the source `manual`. Every change of
+the interface's addresses passes one function of the core, which keeps
+of `manual` exactly the routes whose gateway the new addresses' subnets
+still hold. Everything else follows from those two facts:
+
+* **A renewal never removes it.** A lease replaces the learnt list
+  (`configure/4` in `erx_net_if_core`), and nothing that replaces the
+  learnt list touches `manual`. A renewal that keeps the address keeps
+  the subnet, so the address function keeps every manual route; one that
+  changes the options but not the subnet keeps them too.
+* **It goes with its subnet, and only then.** When the address goes
+  (DHCP's NAK, the lease's end, the reboot's 10 s timeout) or moves to a
+  subnet that does not hold the gateway, the same step that changes the
+  address drops the route, so no sender ever sees the route without its
+  subnet. This is FreeBSD's rule: deleting an address runs
+  `in_ifadown(ifa, 1)`, which deletes every route through that address,
+  static ones included (`sys/netinet/in.c:711-780`,
+  `sys/netinet/in_rmx.c:139-181`, whose exemption for `RTF_STATIC` at
+  `:163-164` holds only when `del` is 0). The interface logs one line
+  for each route it drops, `route: dropped 1.1.1.1/32 via 192.168.9.1
+  on wlan0: gateway off-link`, since the traffic's way changes. A route
+  is never kept dormant to come back with its subnet: another network
+  using the same addresses would quietly receive the traffic.
+* **A link that goes down keeps it.** A link drop changes no address,
+  so the route stays and its traffic waits on ARP, as FreeBSD keeps
+  routes on a link change (`sys/net/if.c:2132-2178`) and as this
+  interface keeps its learnt routes ([Addresses and
+  routes](#addresses-and-routes)). At link up DHCP's reboot either
+  confirms the lease, which keeps the address and the route, or
+  unconfigures after 10 s, which drops it. FreeBSD loses the route on
+  a confirmed reboot as well, since `dhclient-script` re-adds the same
+  address and both ifconfig and the kernel delete it first
+  (`dhclient-script:342-347`, `sbin/ifconfig/ifconfig.c:1232-1235`,
+  `sys/netinet/in.c:540-558`); keeping it is a documented difference
+  that loses nothing.
+* **An interface that restarts loses it.** Rows end with the process
+  that wrote them (`erx_net_tables`), so a restarted interface process,
+  or `wlan0`'s when the WiFi domain that lends it ends, starts from its
+  configuration or a fresh lease without the manual routes, and the
+  network domain's own restart loses them all. This matches FreeBSD's
+  flush of every route through an interface that detaches
+  (`sys/net/if.c:1117`, `:1233`; `sys/net/route.c:337-359`). Root adds
+  the route again; making routes outlive their interface is the
+  persistent configuration of [todo-network.md](todo-network.md),
+  FreeBSD's `static_routes` (`libexec/rc/rc.d/routing:140-199`), not a
+  replay of what root typed.
+* **A sender uses it at once.** Publishing bumps the configuration
+  generation, so every sender rebuilds its path at its next output pass
+  ([What owners publish](#what-owners-publish)); an open connection
+  moves to the new route and keeps its source address.
+
+The owner is the interface, not root's session, the tree's server or a
+process of its own: the route outlives the `route` command and the
+session, as FreeBSD's outlives route(8); the tree holds no state
+([design-app-trees.md](design-app-trees.md)); and only the interface
+sees its own address change in the step that makes it.
+
+**Which interface.** The network domain chooses the interface as
+FreeBSD's `ifa_ifwithnet` does (`sys/net/route.c:269-318`): the one
+whose subnet route, a row without a gateway, is the longest match for
+the gateway. A gateway that only a gateway route reaches is refused, as
+FreeBSD refuses one reachable only through the default route
+(`sys/net/route.c:304-310`), since erXos resolves no next hop through
+another. The choice is made on the published rows and checked again by
+the chosen interface in its step against its own addresses, which
+decide.
+
+**One route per prefix.** `erx_net_route` keys a row by prefix, length
+and interface, with no gateway. An `add` of a prefix and length that any
+interface already routes is refused with `eexist`, FreeBSD's "route
+already in table" (route.c:1134-1135, `sys/net/route/route_ctl.c:861-862`).
+FreeBSD 15 instead appends a second path when multipath is on, its
+default (route_ctl.c:837-859, route.8:405-409); erXos has no multipath,
+and the refusal keeps a manual route from being ranked silently behind
+an older one. So root moves the default with `route delete default`
+and `route add default 192.168.9.1`. A lease that later brings a route
+of the same key on the same interface leaves the manual route in place
+and its own row unpublished, the one precedence rule of the interface's
+publish; a lease on another interface ranks behind the manual route by
+the install order of [Addresses and routes](#addresses-and-routes). A
+manual route passes the rule a leased route passes: no destination
+inside 0.0.0.0/8 other than the default, 127.0.0.0/8 or 224.0.0.0/3,
+and not the subnet's own prefix, one function for both.
+
+`delete` removes the row of exactly that prefix and length, never a
+longer match: with a gateway, the row with that gateway; without one,
+the row the lookup ranks first. Root may delete a learnt route as well
+as a manual one, as on FreeBSD, where `dhclient-script` adds its routes
+with route(8) too (`dhclient-script:142-195`); a deleted learnt route
+comes back when its interface is configured again, since configuring
+replaces that list. The subnet route of the interface's own address
+follows the address and is refused with `ebusy`, as FreeBSD refuses
+to delete a route its kernel pinned for an address
+(`EADDRINUSE`, route_ctl.c:1003, :1035), with route(8)'s "entry in
+use" (route.c:1121-1122). Each interface keeps at most 64 manual
+routes; the 65th `add` is refused with `enospc`. The table is a small
+one on a host, and each change costs every sender a rebuild, so 64 is
+room for a host's hand-made table and a bound on what one command loop
+can make the stack rebuild.
+
+**The control path.** The network domain serves `network`, an `erx_fs`
+tree of the interface `svc` with one file, `ctl`, as the WiFi domain
+serves `wifi` ([design-wifi.md](design-wifi.md#control-and-inspection)).
+Its mint is named before the domain's ready report and lives under
+`erlang/apps/erx_net/erxos`, so `erx_net/src` stays free of erXos
+(N12). Two manifest rows declare it in every manifest with a network
+domain: `service network`, server `@domain.network`, interface `svc`,
+and the facet `network_root`, named `network`, granted to
+`@session.system`, root's session template (the console, SSH and the
+web client's terminal), with `rights rw`. The facet row is the
+authority: no app can ask for a manifest service of interface `svc`,
+the system domain holds none
+([design-app-trees.md](design-app-trees.md)), and a user's session
+template holds no row, so only root's sessions change routes. The
+schema does not describe `network`, since it reports no records, so
+its whole tree is placed at `/svc/network`, as `machine`'s is
+([design-service-namespace.md](design-service-namespace.md#the-directory-svcname)).
+
+The tree is `/svc/network`, not `/svc/net`. A facet's name is the
+service's name under `/svc`, and the socket service's facet in root's
+session is already named `net`, the name every app declares as `needs
+net`; the manifest check refuses two facets of one grantee with one
+name (`tools/lib/erx/manifest.rb`, "two facets of one grantee share a
+name"). Renaming the socket service's row alone would not free the
+name, since its facet would still be `net`. `routing`, FreeBSD's rc
+service, would promise `service routing start` and `static`, which
+this tree does not do.
+
+A write is one command of at most `svc_ctl_max` bytes, one line, its
+trailing newline optional
+([design-app-trees.md](design-app-trees.md#commanding-ctl)), in the
+canonical form `route` writes:
+
+| Command | Does |
+| --- | --- |
+| `add A.B.C.D/LEN GATEWAY` | adds a manual route to the interface whose subnet holds `GATEWAY` |
+| `delete A.B.C.D/LEN` | deletes the route of that prefix that the lookup ranks first |
+| `delete A.B.C.D/LEN GATEWAY` | deletes the route of that prefix through `GATEWAY` |
+
+Addresses are four-part dotted IPv4 in decimal, `LEN` 0 to 32 with no
+bit set past it, and the default is `0.0.0.0/0`. The tree's write
+calls `erx_net:add_route/3` or `erx_net:delete_route/2,3`, the portable
+API, which picks the interface and calls it; the write answers when the
+interface's step has published, or refused and changed nothing. The
+grammar is untrusted input and has a fuzz target, landing with it.
+
+**`route get`.** `route get DEST` is the operation `{route, Dst}` of
+the `net` grant, declared in `abi/services/net.txt` with the others,
+admitted by `erx_net_admit` and checked on its answer by
+`erx_sock_admit`. It is a read on the grant, not an inspection record:
+an inspection path names state the system keeps, and this answer is
+computed from a key the caller supplies, as `interfaces` and `resolver`
+are answered by the grant. The grant reads the configuration snapshot
+(`erx_net_tables:configuration/0`) every sender builds its path from
+and asks `erx_net_frame:way/4`, the function `path/3` calls to choose
+the interface and next hop, exported for both; so the answer is the
+way a socket's packet would take, an address of the stack's own going
+to the loopback interface, as FreeBSD answers `lo0` for one
+(`sys/net/route/route_ifaddrs.c:156`). It answers `{ok, #{prefix, plen,
+gateway, ifname, source}}` or `{error, enetunreach}`, calls no
+interface process, and stops before socket permissions, source choice
+and neighbour resolution, so it names the selection, not a promise of
+delivery. Any holder of `net` may ask, as any FreeBSD user may send
+`RTM_GET` (`sys/net/rtsock.c:698-706`).
+
+**`netstat -rn`.** The listing reads the grant's `interfaces`
+operation, `erx_net:interfaces/0`, the one read path for an interface's
+state ([The grant](#the-grant)), whose answer carries each interface's
+routes with their gateway, metric and `source` (`static`, `dhcp`, `ra`
+or `manual`). Any holder of `net` may read it, as any FreeBSD user may
+dump the table (`sys/netlink/route/rt.c:111-113`). When the stack's
+routes become inspection records (the inspection item of
+[todo-network.md](todo-network.md)), `netstat` and `ifconfig` move to
+them together.
+
+**Concurrency and failure.** A command is one step of one interface,
+so two sessions adding the same route get one `ok` and one `eexist`,
+and an `add` racing an address change either finds the gateway on-link
+and is pruned with the address, or is refused. The choice of interface
+on the published rows can be stale; the interface's own check in its
+step decides, and a route of the same prefix added at that moment on
+another interface by a lease ranks by install order. An interface that
+ends during the command answers `enetunreach`: its rows end with it, so
+the effect is known. The tree answers by `erx_svc_client`'s rules
+([design-app-trees.md](design-app-trees.md#reading-with-a-deadline)):
+a write whose answer is lost (the 2 s deadline `route` gives it passes, or the
+network domain ends mid-write) is `unknown`, which `route` reports and
+never writes again; `route get` and `netstat -rn` show what happened.
+
+**Refusals.** `route` prints FreeBSD's lines and exits as route(8) does
+(route.c:1081-1145): the line `add host 1.1.1.1: gateway 192.168.9.1`
+and status 0 on success, and on a refusal that line followed by the
+reason and status 1.
+
+| Case | `ctl` answer | `route` prints, exits |
+| --- | --- | --- |
+| no `network` tree in the session (a user's session, an app, or the network domain restarting, which `erx_svc_client` cannot tell apart) | `not_serving` | `route: /svc/network/ctl: not served in this session`, 1; FreeBSD's "must be root" (route.c:849) would be untrue while the domain restarts |
+| gateway on no interface's subnet, or reached only through a gateway route | `enetunreach` | `...: Network is unreachable`, 1 |
+| gateway an address of the stack | `einval` | `...: Invalid argument`, 1; FreeBSD makes an interface route of it, which erXos does not offer |
+| prefix already routed | `eexist` | `...: route already in table`, 1 |
+| `delete` of a route not in the table | `esrch` | `...: not in table`, 1 (route.c:1118-1119) |
+| `delete` of an address's own subnet route | `ebusy` | `...: entry in use`, 1 |
+| 64 manual routes on the interface | `enospc` | `...: too many manual routes on wlan0`, 1 |
+| a destination the shared rule forbids | `einval` | `...: Invalid argument`, 1 |
+| answer lost | `unknown` | `...: outcome unknown`, 1, never retried |
+| malformed line (only a hand-written `echo` sends one) | `einval` | `route` never writes one |
+| a name, not an address, or classful shorthand such as `10.1` | not written | `route: bad address: 10.1`, 68 (`EX_NOHOST`, route.c:1339, :1373); `route` resolves no names and takes only four-part addresses, where FreeBSD's `inet_aton` reads `10.1` as `10.0.0.1` |
+| `change`, `flush`, `monitor`, `-fib`, `-ifp`, `-iface`, `-interface`, `-inet6`, metric and flag modifiers, `-netmask` | not written | `route: -iface: not supported`, 64 (`EX_USAGE`) |
+| `route get` of a destination no route reaches | `{error, enetunreach}` | `route: route has not been found`, 255, FreeBSD's `exit(-1)` (route.c:1065-1069, :1610-1621) |
+
+A destination without `/LEN` is a host, as route(8) makes an address
+`getaddr` reads whole a host route (route.c:1007-1010, :1362-1363);
+`-net` requires `/LEN`, since FreeBSD's classful guess is refused rather
+than reproduced. The destination is stored masked, as FreeBSD's table
+masks it (route_ctl.c:949). `esrch` and `enetunreach` join the file
+protocol's error table ([design-files.md](design-files.md#errors)) with
+Linux's numbers, 3 and 101; every other answer is already in it.
+
+**Differences from FreeBSD.** Each keeps the familiar command honest
+and costs a FreeBSD user only an option erXos does not have:
+
+* one table and no multipath: a second route of a prefix is refused
+  rather than appended; who it breaks: a script that adds a second
+  default to load-share;
+* a confirmed DHCP reboot keeps manual routes, where FreeBSD loses them;
+  it breaks nothing;
+* `route get` prints `route to`, `destination`, `mask`, `gateway`,
+  `interface` and `flags` (route.c:1799-1839) and leaves out `fib` and
+  the metrics line, which erXos does not keep; printing zeros would
+  invent values;
+* `netstat -rn` prints an on-link route's gateway as `link#wlan0`, since
+  erXos interfaces have no index; FreeBSD prints `link#2`. Its flags are
+  `U`, `G`, `H` and `S` for `static` and `manual` routes; FreeBSD would
+  print `S` on `dhclient`'s routes too;
+* IPv4 only; an IPv6 route is refused with `-inet6: not supported`.
+
+**Cost.** The least an `add` or `delete` takes is one round trip from
+root's session to the network domain. Through the tree it takes the
+four of every `ctl` command, walk, open, write and clunk
+(`erx_svc_client:command/3`), paid at the rate a person types and
+saving a second command path. In the network domain it takes one
+snapshot read, one call to one interface, one validation and one
+publication (one batch of rows, one generation bump), and then every
+active sender rebuilds its path once at its next output pass, the
+cost of any configuration change. `route get` takes one round trip,
+one snapshot read and one `way/4`, and no interface call. `netstat -rn`
+takes one round trip and one status call per interface, as `ifconfig`
+does. None does a device read or write or sends a packet.
+
+**Tests.** Each passing case has a seeded fault that proves the code
+ran:
+
+* host tests of the interface core: a manual route survives an
+  unchanged renewal and a renewal with new options in the same subnet,
+  and is dropped with a log line when the lease ends and when the
+  address moves to a subnet without its gateway; seeded, a `configure`
+  that rebuilds `manual` with the learnt list, and an address function
+  without the prune, each fail;
+* an `add` with an off-link gateway, with a gateway reached only
+  through a gateway route, of a routed prefix and past 64 routes is
+  refused and changes nothing; seeded, removing the on-link check or
+  the any-interface prefix check fails;
+* a lease's route of a manual route's key is not published; seeded,
+  publishing the learnt list after `manual` fails;
+* a property test: over random tables and destinations, `route get`'s
+  interface and gateway are those `path/3` chooses; seeded, a grant
+  that answers from `erx_net_route:lookup/2` fails on a stack address;
+* counting tests: one `ctl` write makes one interface call and one
+  generation bump, and `route get` one grant call and no interface
+  call; seeded, a publish per row and an answer built through
+  `erx_net:interfaces/0` each fail. A host test counts the file client's
+  round trips for `route add` at 4; seeded, a stat before the open
+  fails it;
+* an `unknown` answer is reported and written once; seeded, a retry
+  on `eio` fails;
+* the `ctl` grammar's fuzz target, with a seed per command and per
+  refusal;
+* the QEMU network suite adds a host route through 10.0.2.2, shows it
+  with `route get` and `netstat -rn` (flag `S`), deletes it, and shows
+  a user's session refused with the table unchanged; on the Raspberry
+  Pi 4, the WiFi run adds `-host 1.1.1.1 192.168.9.1` while `genet0`
+  holds the default and pings 1.1.1.1 over `wlan0`.
 
 ### UDP
 
