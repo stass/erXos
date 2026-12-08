@@ -6,33 +6,30 @@ require 'set'
 require_relative 'error'
 
 module Erx
-  # Every call of the call table (docs/design-fiasco.md, "The call table") that liberx
-  # declares has a function-API case or an entry naming where it is tested, so a call the
-  # table gives an answer to is never left untested by oversight (docs/plan.md, 0.2's
-  # criterion on the function-API cases).
+  # Every call of the call table (docs/design-fiasco.md, "The call table") has a
+  # function-API case or an entry naming where it is tested, so a call the table gives an
+  # answer to is never left untested by oversight (docs/plan.md, 0.2's criterion on the
+  # function-API cases).
   #
-  # The calls are the backticked erx_ names of the table's first column, the table being
-  # the one source of which calls the backends offer. A name written `_rest` continues the
-  # last name written in full: `erx_vm_reserve`, `_commit` is erx_vm_commit. A name
-  # ending in * stands for every call it begins. A call that neither a header under
-  # include/ or liberx/ nor a call of ABI (from which the build generates the rest) declares
-  # has no function to call, so its row needs no case.
+  # The calls are the backticked erx_ names of the first column of the section's first
+  # table, the table being the one source of which calls the backends offer. A name written
+  # `_rest` replaces the last word of the last name written in full: `erx_vm_reserve`,
+  # `_commit` is erx_vm_commit. A name ending in * stands for every call it begins.
   #
   # A case calls a name when one of the suite's case files (CASE_FILES) calls it outside
   # comments. ELSEWHERE, beside the cases, lists the calls tested elsewhere as lines of
-  # `erx_name path`: the path is a project file that names the call, a test that drives it
-  # or the TODO file whose item records that nothing does. An entry for a call a case
-  # calls, for a name the table lacks, or whose path does not name the call is refused,
-  # so the list cannot go stale. Like the other text rules it reads names, so it catches
-  # a slip, not a call made through a pointer.
+  # `erx_name path`: a C file that calls it, or another file that names it as a word, a
+  # test that drives it or the TODO file whose item records that nothing can yet. An entry
+  # for a call a case calls, for a name the table lacks, or whose path does not call or
+  # name the call is refused, so an entry cannot outlive what it points at. Like the other
+  # text rules it reads names, so it catches a slip, not a call made through a pointer or
+  # named in a string.
   module FunctionApiCoverage
     TABLE = 'docs/design-fiasco.md'
     TABLE_HEADING = '## The call table'
     SUITE = 'test/guest/function_api'
     CASE_FILES = "#{SUITE}/*cases.c".freeze
     ELSEWHERE = "#{SUITE}/covered_elsewhere.txt".freeze
-    HEADERS = %w[include/**/*.h liberx/**/*.h].freeze
-    ABI = 'abi/erx_abi.txt'
     NAME = /`((?:erx)?_[a-z0-9_]+\*?)(?:\([^`]*\))?`/
     Violation = Data.define(:where, :rule) do
       def to_s = "function-API coverage: #{where}: #{rule}"
@@ -40,33 +37,32 @@ module Erx
 
     module_function
 
-    # The violations of a tree whose files are a map of path => text: the table, the case
-    # files, ELSEWHERE, ABI and the headers, as the paths above select them, and the files
-    # ELSEWHERE's entries name.
-    def violations(files)
-      calls = table_calls(files.fetch(TABLE))
-      called = names_called(files.select { |path, _| File.fnmatch?(CASE_FILES, path) }.values)
-      declared = names_called(files.select { |path, _| header?(path) }.values) +
-                 files.fetch(ABI).scan(/^call ([a-z0-9_]+) /).flatten.map { |name| "erx_#{name}" }
-      entries = elsewhere(files.fetch(ELSEWHERE, ''))
-      [*missing(calls, called, declared, entries), *stale(calls, called, entries, files)]
+    # The files violations reads, as a map of path => bytes: the table, the case files,
+    # ELSEWHERE and the listed files its entries name. listed is the project's set of paths.
+    def files(root, listed)
+      read = ->(path) { File.binread(File.join(root, path)) }
+      own = listed.select { |path| [TABLE, ELSEWHERE].include?(path) || case_file?(path) }
+      named = listed.include?(ELSEWHERE) ? elsewhere(read.call(ELSEWHERE)).values.select { |path| listed.include?(path) } : []
+      (own + named).uniq.to_h { |path| [path, read.call(path)] }
     end
 
-    # The files violations reads, among the project's listed paths.
-    def covers?(path) = [TABLE, ELSEWHERE, ABI].include?(path) || File.fnmatch?(CASE_FILES, path) || header?(path)
+    def violations(files)
+      table = files.fetch(TABLE) { raise Error, "function-API coverage: #{TABLE} is missing" }
+      calls = table_calls(table)
+      called = names_called(files.select { |path, _| case_file?(path) }.values)
+      entries = elsewhere(files.fetch(ELSEWHERE, ''.b))
+      [*missing(calls, called, entries), *stale(calls, called, entries, files)]
+    end
 
-    # The paths ELSEWHERE's entries name, which violations reads beside the files above.
-    def entry_paths(text) = elsewhere(text).values
-
-    def header?(path) = HEADERS.any? { |glob| File.fnmatch?(glob, path, File::FNM_PATHNAME) }
+    def case_file?(path) = File.fnmatch?(CASE_FILES, path, File::FNM_PATHNAME)
 
     # The table's calls, in order, each once.
     def table_calls(text)
-      section = text.split(/^(?=## )/).find { |part| part.start_with?("#{TABLE_HEADING}\n") }
+      section = text.b.split(/^(?=## )/).find { |part| part.start_with?("#{TABLE_HEADING}\n") }
       raise Error, "#{TABLE} has no section #{TABLE_HEADING.delete_prefix('## ').inspect}" if section.nil?
 
-      rows = section.lines.grep(/\A\| /).drop(2)
-      rows.flat_map { |row| row_calls(row.split(' | ', 2).first) }.uniq
+      rows = section.lines.drop_while { |line| !line.start_with?('| ') }.take_while { |line| line.start_with?('| ') }
+      rows.drop(2).flat_map { |row| row_calls(row.split(' | ', 2).first) }.uniq
     end
 
     def row_calls(cell)
@@ -83,11 +79,11 @@ module Erx
       texts.flat_map { |text| uncommented(text).scan(/\b(erx_[a-z0-9_]+)\s*\(/) }.flatten.to_set
     end
 
-    def uncommented(text) = text.gsub(%r{/\*.*?\*/}m, ' ').gsub(%r{//[^\n]*}, '')
+    def uncommented(text) = text.b.gsub(%r{/\*.*?\*/}m, ' ').gsub(%r{//[^\n]*}, '')
 
     # name => path, from ELSEWHERE's lines; a blank line and a # comment carry nothing.
     def elsewhere(text)
-      text.each_line.with_index(1).each_with_object({}) do |(line, number), entries|
+      text.b.each_line.with_index(1).each_with_object({}) do |(line, number), entries|
         next if line.strip.empty? || line.start_with?('#')
 
         name, path, extra = line.split
@@ -102,11 +98,18 @@ module Erx
       call.end_with?('*') ? names.any? { |name| name.start_with?(call.chomp('*')) } : names.include?(call)
     end
 
-    def missing(calls, called, declared, entries)
-      calls.filter_map do |call|
-        next if !matches?(call, declared) || matches?(call, called) || entries.key?(call)
+    # Whether the file at path calls name, for C, or names it as a word, for anything else.
+    def points_at?(name, path, text)
+      return matches?(name, names_called([text])) if path.end_with?('.c', '.h')
 
-        Violation.new(where: call, rule: "liberx declares it, but no case calls it and #{ELSEWHERE} does not list it")
+      text.b.match?(/(?<![A-Za-z0-9_])#{Regexp.escape(name.chomp('*'))}#{name.end_with?('*') ? '' : '(?![A-Za-z0-9_])'}/)
+    end
+
+    def missing(calls, called, entries)
+      calls.filter_map do |call|
+        next if matches?(call, called) || entries.key?(call)
+
+        Violation.new(where: call, rule: "no case calls it and #{ELSEWHERE} does not list it")
       end
     end
 
@@ -115,7 +118,7 @@ module Erx
         rule = if !calls.include?(name) then "#{TABLE}'s call table has no such call"
                elsif matches?(name, called) then 'a case calls it, so the entry is not needed'
                elsif !files.key?(path) then "#{path} is not a project file"
-               elsif !files.fetch(path).include?(name.chomp('*')) then "#{path} does not name it"
+               elsif !points_at?(name, path, files.fetch(path)) then "#{path} does not #{path.end_with?('.c', '.h') ? 'call' : 'name'} it"
                end
         rule && Violation.new(where: "#{ELSEWHERE}: #{name}", rule: rule)
       end

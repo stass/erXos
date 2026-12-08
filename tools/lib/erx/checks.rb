@@ -435,10 +435,7 @@ module Erx
 
     # Every call of the call table has a function-API case or an entry saying where it is tested.
     def check_function_api_coverage(listed)
-      elsewhere = File.join(@root, FunctionApiCoverage::ELSEWHERE)
-      named = listed.include?(FunctionApiCoverage::ELSEWHERE) ? FunctionApiCoverage.entry_paths(File.read(elsewhere)) : []
-      paths = listed.select { |relative| FunctionApiCoverage.covers?(relative) } + named.select { |path| listed.include?(path) }
-      violations = FunctionApiCoverage.violations(paths.uniq.to_h { |relative| [relative, File.binread(File.join(@root, relative))] })
+      violations = FunctionApiCoverage.violations(FunctionApiCoverage.files(@root, listed))
       raise Error, violations.join("\n") unless violations.empty?
     end
 

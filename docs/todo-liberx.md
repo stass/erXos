@@ -837,9 +837,17 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   (`liberx/backend/core/refused.c`), so its row's levels on the caller's own thread and its
   `ERX_EINVAL` above `ERX_URGENCY_MAX` hold nowhere; the function-API suite checks only the
   refusal of another thread. Those cases land with the stage.
-* [Low] liberx, `erx_space_pause` and `_resume`: the call table's space row names them for job
-  control and `fork`'s copy ([design-programs.md](design-programs.md)), but no header declares
-  either, so no program can call them and no case can check them.
+* [Low] liberx, the call table's calls no header declares
+  ([The call table](design-fiasco.md#the-call-table)): `erx_space_pause` and `erx_space_resume`
+  (job control and `fork`'s copy, [design-programs.md](design-programs.md)), `erx_cpu_watch` and
+  `erx_cpu_wake_limit` (CPU frequency control), `erx_vcpu_control` and `erx_vcpu_resume` (signals in
+  programs), `erx_firmware_request` (the backend offers the root's `erx_firmware_request_row`), and
+  the ENOTSUP row's `erx_mem_own`, `erx_mem_dirty`, `erx_dma_*`, `erx_resource_carve`,
+  `erx_space_quiesce`, `erx_space_clear_caps` and `erx_space_copy`. No program can call them, so no
+  function-API case checks their rows (`test/guest/function_api/covered_elsewhere.txt`). Each gets
+  its function as its consumer lands, the ENOTSUP row's as a refusal in
+  `liberx/backend/core/refused.c` with its case in `case_unsupported_refused`, or the table names
+  what liberx offers.
 
 * [Medium] Fiasco backend, thread binds and the fault gate's notice
   ([design-fiasco.md](design-fiasco.md#fault-gates), "A bind to a thread" in
