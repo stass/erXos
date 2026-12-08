@@ -101,7 +101,8 @@ end
     web = ->(root:, runner:) { commands << [['web-build', root], { name: 'web', runner: runner }] }
     yield runner_class: Factory.new(recording_runner(commands, fail_name: fail_name)),
           checks_class: Factory.new(PassingChecks.new), arch_terms: RecordingCheck.new(commands, 'arch-terms'),
-          fiasco_downsides: RecordingCheck.new(commands, 'fiasco-downsides'), runtime: runtime,
+          fiasco_downsides: RecordingCheck.new(commands, 'fiasco-downsides'), track: RecordingCheck.new(commands, 'track'),
+          runtime: runtime,
           rc_oracle: rc_oracle, web: web, dialyzer: RecordingDialyzer.new(commands)
   end
 
@@ -158,6 +159,7 @@ def test_check_runs_the_document_checks
   ran = commands.map { |_argv, options| options[:name] }
   assert_includes ran, 'arch-terms'
   assert_includes ran, 'fiasco-downsides'
+  assert_includes ran, 'track'
   assert_equal ['dialyzer', Erx::ROOT, '/verified/erlc'], commands.find { |_argv, options| options[:name] == 'dialyzer' }.first
   assert_operator ran.index('dialyzer'), :<, ran.index { |name| name.start_with?('host-tests') }
 end

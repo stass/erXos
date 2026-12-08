@@ -1,0 +1,15 @@
+#!/usr/bin/env ruby
+# Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+# SPDX-License-Identifier: BSD-2-Clause
+# frozen_string_literal: true
+
+# The work tracker (docs/design-tracker.md), read-only:
+#
+#   tools/track       checks docs/track/*.dl and prints the views
+#   tools/track ID    checks them and prints one item
+#
+# A finding or refusal prints instead of any view and exits 1.
+
+require_relative 'lib/erx/track'
+
+exit Erx::Track.main(ARGV, root: File.expand_path('..', __dir__), out: $stdout, err: $stderr)

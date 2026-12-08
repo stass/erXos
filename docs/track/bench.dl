@@ -1,0 +1,5 @@
+# Work of docs/design-bench.md (docs/design-tracker.md).
+
+item(id: :redox_peer, title: "Redox as a QEMU peer of the program rows", severity: :low) {
+  asks(question: "Add Redox as a peer system of the program benchmarks' rows on QEMU?").
+}

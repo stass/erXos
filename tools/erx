@@ -38,6 +38,7 @@ begin
   require_relative 'lib/erx/hardware'
   require_relative 'lib/erx/arch_terms'
   require_relative 'lib/erx/fiasco_downsides'
+  require_relative 'lib/erx/track'
   require_relative 'lib/erx/sysreg'
   require_relative 'lib/erx/oracle_container'
   require_relative 'lib/erx/oracle_hosted'
@@ -181,7 +182,7 @@ module Erx
     end
 
     def self.check(input_arguments, runner_class: Runner, checks_class: Checks, arch_terms: ArchTerms,
-                   fiasco_downsides: FiascoDownsides, dialyzer: Dialyzer,
+                   fiasco_downsides: FiascoDownsides, track: Track, dialyzer: Dialyzer,
                    runtime: method(:with_test_runtime), rc_oracle: method(:ensure_rc_oracle), web: WebBuild.method(:build),
                    platform: RUBY_PLATFORM, env: ENV)
       arguments = input_arguments.dup
@@ -192,6 +193,7 @@ module Erx
       checks_class.new(root: ROOT, runner: runner).run
       arch_terms.check(root: ROOT)
       fiasco_downsides.check(root: ROOT)
+      track.check(root: ROOT)
       web.call(root: ROOT, runner: runner)
       rc_oracle.call(runner: runner)
       left_out = []

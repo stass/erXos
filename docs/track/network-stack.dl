@@ -1,0 +1,20 @@
+# Work of docs/design-network-stack.md (docs/design-tracker.md): the
+# route design's open points. Adding routes itself is the routing item
+# of docs/todo-network.md.
+
+item(id: :route_needs_some, title: "routes: a -erx_needs_some attribute", severity: :medium) {
+  asks(question: "Add the -erx_needs_some attribute the route design proposes?").
+}
+
+item(id: :route_manual_first, title: "routes: manual routes over leased ones", severity: :medium) {
+  asks(question: "Does a route root adds by hand win over one a DHCP lease installs for the same destination?").
+}
+
+item(id: :route_netadmin, title: "routes: deleting the netadmin facet", severity: :medium) {
+  asks(question: "Delete netadmin, with route control taking its place?").
+}
+
+item(id: :route_errors, title: "routes: esrch and enetunreach in the design's error table", severity: :low) {
+  asks(question: "Add esrch and enetunreach (both already in abi/errno.txt) to the network "
+                 "stack design's error table, as the route operations' answers?").
+}

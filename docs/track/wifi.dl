@@ -1,0 +1,14 @@
+# Work of docs/design-wifi.md (docs/design-tracker.md).
+
+item(id: :wifi_ping_shown, title: "how the wifi criterion's ping is shown on open networks", severity: :high) {
+  serves(criterion: "wifi").
+  asks(question: "The test AP drops ICMP echo to itself on its open networks (SD-test-open, "
+                 "SD-test-5G-open; WPA2 SD-test answers): which host does the criterion's ping "
+                 "reach over wlan0, and how (ping -S exists; a host route needs route add)?").
+}
+
+item(id: :hostap_testing_build, title: "hostap differential test: the SAE commit is held only to Annex J.10's vectors", severity: :low) {
+  asks(question: "Carry a hostap build with CONFIG_TESTING_OPTIONS, whose sae_commit_override "
+                 "sets the whole commit, so the differential test compares the SAE commit too "
+                 "(design-wifi.md, the hostapd differential test's gap)?").
+}

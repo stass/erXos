@@ -728,8 +728,8 @@ handing call's socket process exit and its connection's, is not yet looked for. 
   into the network domain that no design names yet (a `ctl` file of the stack's tree, or an
   operation of the grant, root only): design it, then `route add`, `delete` and `-n get`. `ping -S`
   (FreeBSD's `ping.c:452`, `:554-576`) sets only the source, and FreeBSD's `bind` refuses an address
-  the host does not hold; erXos's echo socket has no bound source yet, which needs one in its protocol (`erx_icmp_sock`,
-  `erx_gen_icmp`). Reading the table itself is the inspection item above.
+  the host does not hold, as erXos's `ping -S` does.
+  Reading the table itself is the inspection item above.
 * [Low] WiFi, frame counts (`/proc/wifi`, `erx_bwfm`, the bus and the lender): none counts frames sent
   or received, only drops, and the firmware's own counters are not read, so that a frame reached the
   air can only be inferred from the path it shares with the ARP and DHCP frames that the access point

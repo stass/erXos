@@ -94,9 +94,10 @@ interprets it.
 
 ```
 # Closed sets: a value outside them is a Dangling finding.
-relation severity(name: symbol).
-severity(name: :critical). severity(name: :high).
-severity(name: :medium).   severity(name: :low).
+# A severity's rank orders the views, most severe first.
+relation severity(name: symbol, rank: 1..4) lone per name.
+severity(name: :critical, rank: 1). severity(name: :high, rank: 2).
+severity(name: :medium, rank: 3).   severity(name: :low, rank: 4).
 relation closing(name: symbol).
 closing(name: :done). closing(name: :dropped). closing(name: :superseded).
 relation verdict(name: symbol).
@@ -199,11 +200,11 @@ criteria have keywords" gives each criterion of a tracked milestone a
 keyword, unique in the document, that survives edits to the criterion's
 words. A milestone is a `## ` heading, named by the text before its
 colon (`## 0.2: The first release, a development build` gives `0.2`).
-Its exit-criteria list starts at the first line that opens `* ` after a
-line that opens `**Exit criteria.**`, and ends before the first later
-line that is not blank, does not open `* ` and is not indented, a
-heading or a paragraph. Each line of the list that opens `* ` is a
-criterion.
+Its exit-criteria list is the list that follows a line opening
+`**Exit criteria.**` with only blank lines between, as plan.md's rule
+says, and ends before the first later line that is not blank, does not
+open `* ` and is not indented by a space or a tab: a heading or a
+paragraph. Each line of the list that opens `* ` is a criterion.
 
 The module reads every such list in one pass. A list in which no
 criterion opens with a keyword in bold with a full stop (`* **wifi.**`)
@@ -212,7 +213,7 @@ open so, with a keyword of plan.md's form (a lower-case letter, then
 lower-case letters, digits and hyphens), and each gives a `criterion`
 row with its milestone; a criterion of such a list without one is
 refused, `docs/plan.md:N: an exit criterion without a keyword in a list
-that has them`. So a criterion that loses its keyword fails the check
+that has them`, and so is a tracked list under no `## ` heading. So a criterion that loses its keyword fails the check
 instead of dropping silently out of the unserved view, and a keyword
 stated twice is a `Duplicate`. Keywords keep plan.md's hyphens
 (`first-boot`), which is why the column is a string.
@@ -235,7 +236,7 @@ criterion's own tests say which.
 * `tools/track` checks the facts and prints the views: on the user
   (each item with its question), ready, what holds up each milestone,
   unserved criteria, and out of ideas. One line per item, `id severity
-  title`, sorted by severity and then id.
+  title`, sorted by severity's rank and then id.
 * `tools/track ID` prints one item: its title, severity, whether it is
   open or closed and how, the criteria it serves, what it needs with
   each one's state, what needs it, its question, and its ideas with
@@ -282,8 +283,11 @@ The module has one failure path: a plan-reading or file refusal raises
 `Erx::Error`, and every `Strata::Error` (a source error, a parse or
 program error, `LimitError` past a parsing or evaluation limit) is
 caught once at the module's entry and raised as `Erx::Error` with
-Strata's one-line message. Findings are not errors: `check` returns
-them, and the command prints them.
+Strata's one-line message. The check's findings leave the same way, one
+line each, so `erx check` fails on them and the command prints them. A
+file name or an argument is escaped where it enters a message, so no
+line of a message can be forged by one; plan.md that is not valid UTF-8
+is refused.
 
 ## Relation to TODO.md
 
@@ -325,15 +329,17 @@ landing gate's other costs.
 | a criterion without a keyword in a list that has them | `docs/plan.md:N: an exit criterion without a keyword in a list that has them`; exit status 1 |
 | a finding: duplicate id, dangling item or criterion, value outside a closed set, restated row, `needs_cycle`, `needs_gone` | every finding printed; exit status 1, no view |
 | `tools/track ID` with no such item | `track: no item ID`, ID escaped; exit status 1 |
-| more than one argument | the usage line; exit status 1 |
+| more than one argument, or an option | the usage line; exit status 2 |
 
 ## Tests
 
 `test/host/track_test.rb` calls `Erx::Track.check(root:)` and the
 command's printing on fixture roots it writes (a short `docs/plan.md`
 and a few `docs/track/*.dl`), so the file glob and the plan reader run as
-they do on the tree. Each case has a seeded fault that must make it
-fail.
+they do on the tree. Each case names a seeded fault that must make it
+fail. The test plants the faults in the rules itself, each by deleting
+one rule from a copy of `track.dl`; the faults in the module were
+planted by hand when the test was written.
 
 | Case | Passes when | Seeded fault that must fail it |
 |---|---|---|

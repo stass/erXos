@@ -356,8 +356,9 @@ Eshell V17.1.1 (type help(). for help)
   timed in batches keeps its total and shows its mean. The comparison is
   QEMU only; seL4 on the Microkit SDK 2.4.0 joins its kernel rows as a
   peer under TCG, and has a guest for the Pi 4 board.
-* `tools/track` is the work tracker, a Strata program over open work
-  (`tools/strata` is the Datalog engine); nothing of it ships.
+* `tools/track` prints the work tracker's views: Datalog facts in
+  `docs/track/*.dl` about open work, checked by `make check` with Strata
+  (`tools/strata`, the Datalog engine); nothing of it ships.
 * The book, `docs/book`, renders to HTML with diagrams drawn in the manual's
   style: `ruby tools/build_book.rb`. The website serves xterm.js itself.
 * In every domain but the system domain, `erx_report` filters OTP's crash

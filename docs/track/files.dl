@@ -1,0 +1,6 @@
+# Work of docs/design-files.md (docs/design-tracker.md).
+
+item(id: :remote_reply_check, title: "the remote file path's reply check", severity: :medium) {
+  asks(question: "Drop the remote file path's check that a remote record's reply goes only to a "
+                 "sender of the record's domain, which has a seeded fault of its own, or keep it?").
+}

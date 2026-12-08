@@ -1,0 +1,12 @@
+# Work of docs/design-fiasco.md (docs/design-tracker.md).
+
+item(id: :fd15_ceiling_wording, title: "FD15's CPU-ceiling downside wording", severity: :medium) {
+  asks(question: "Accept the proposed rewording of FD15's CPU-ceiling downside row?").
+}
+
+item(id: :fd31_doorbell_bound, title: "a doorbell flood: measured or bounded", severity: :medium) {
+  asks(question: "FD31 says a doorbell ringer's deliveries are measured and reported, not "
+                 "bounded, while the CPU-ceiling release case requires the work to finish "
+                 "within ten times its unloaded time: keep FD31 and relax the case, or bound "
+                 "the flood?").
+}

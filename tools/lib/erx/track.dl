@@ -1,0 +1,76 @@
+# Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+# SPDX-License-Identifier: BSD-2-Clause
+
+# The work tracker's rules (docs/design-tracker.md). The facts are
+# docs/track/*.dl; the criterion rows are plan.md's exit-criteria
+# keywords, which Erx::Track states as statements of this program, so no
+# facts file can state one.
+
+# Closed sets: a value outside them is a Dangling finding.
+# A severity's rank orders the views, most severe first.
+relation severity(name: symbol, rank: 1..4) lone per name.
+severity(name: :critical, rank: 1). severity(name: :high, rank: 2).
+severity(name: :medium, rank: 3).   severity(name: :low, rank: 4).
+relation closing(name: symbol).
+closing(name: :done). closing(name: :dropped). closing(name: :superseded).
+relation verdict(name: symbol).
+verdict(name: :untested). verdict(name: :confirmed). verdict(name: :refuted).
+verdict(name: :inconclusive). verdict(name: :implemented).
+
+# Stated by Erx::Track from plan.md.
+relation criterion(id: string, milestone: string) lone per id.
+
+# Stated in docs/track/*.dl.
+relation item(id: symbol, title: string, severity: severity) lone per id.
+relation closed(item: item, as: closing, note: string) lone per item.
+relation needs(item: item, on: item).
+relation serves(item: item, criterion: criterion).
+relation asks(item: item, question: string) lone per item.
+relation idea(item: item, name: symbol, claim: string, verdict: verdict,
+              evidence: string) lone per (item, name).
+
+relation open(item: item).
+open(item: id) if item(id:), not closed(item: id).
+
+relation waits(item: item, on: item).
+waits(item:, on:) if open(item:), needs(item:, on:), open(item: on).
+relation blocked(item: item).
+blocked(item:) if waits(item:).
+
+relation ready(item: item).
+ready(item:) if open(item:), not blocked(item:), not asks(item:).
+
+relation on_user(item: item, question: string).
+on_user(item:, question:) if open(item:), asks(item:, question:).
+
+# What holds a milestone up: open items serving its criteria, and what they wait on.
+relation holds_up(item: item, milestone: string).
+holds_up(item:, milestone:) if open(item:), serves(item:, criterion: c), criterion(id: c, milestone:).
+holds_up(item: on, milestone:) if holds_up(item:, milestone:), waits(item:, on:).
+
+# Criteria no open item serves.
+relation served(criterion: criterion).
+served(criterion:) if serves(item:, criterion:), open(item:).
+relation unserved(criterion: criterion, milestone: string).
+unserved(criterion: id, milestone:) if criterion(id:, milestone:), not served(criterion: id).
+
+# An open item out of ideas: it has ideas, and none is untested, confirmed or implemented.
+relation hopeful(item: item).
+hopeful(item:) if idea(item:, verdict: :untested).
+hopeful(item:) if idea(item:, verdict: :confirmed).
+hopeful(item:) if idea(item:, verdict: :implemented).
+relation out_of_ideas(item: item).
+out_of_ideas(item:) if open(item:), idea(item:), not hopeful(item:).
+
+# Work that could never become ready: an item that waits on itself.
+relation after(item: item, on: item).
+after(item:, on:) if needs(item:, on:).
+after(item:, on:) if after(item:, on: mid), needs(item: mid, on:).
+forbid needs_cycle if after(item: x, on: x).
+
+# An open item waiting on dropped or superseded work, which would
+# otherwise turn ready as if what it needed had been done.
+relation gone(item: item).
+gone(item:) if closed(item:, as: :dropped).
+gone(item:) if closed(item:, as: :superseded).
+forbid needs_gone if open(item:), needs(item:, on:), gone(item: on).
