@@ -9,6 +9,7 @@ require 'tmpdir'
 require_relative 'error'
 require_relative 'bounded_file'
 require_relative 'dependencies'
+require_relative 'file_lock'
 require_relative 'json_input'
 require_relative 'output_directory'
 require_relative 'runner'
@@ -62,6 +63,19 @@ module Erx
     def inputs(root:, program: File.join(root, PROGRAM_SOURCE))
       { 'source' => source_record(root: root), 'recipe' => Digest::SHA256.file(__FILE__).hexdigest,
         'program' => Digest::SHA256.file(program).hexdigest }
+    end
+
+    # The tree's erx-raster, built first (Build) when it is missing or stale,
+    # under its own lock (FileLock), so two callers do not build it at once.
+    # Every caller that runs erx-raster comes here: a fresh tree has none.
+    def ensure(root:, runner:)
+      OutputDirectory.prepare(root: root, path: File.join(root, File.dirname(OUTPUT)))
+      FileLock.hold(File.join(root, "#{OUTPUT}.lock"), what: "erx-raster #{File.join(root, OUTPUT)}",
+                                                       busy: :wait_silently) do
+        locate(root: root)
+      rescue MissingBuild, StaleBuild
+        Build.new(root: root, runner: runner).call
+      end
     end
 
     # The built erx-raster beneath output_root, refused when it is missing or

@@ -192,12 +192,7 @@ module Erx
       OutputDirectory.prepare(root: root, path: File.join(root, File.dirname(OUTPUT)))
       FileLock.hold(File.join(root, "#{OUTPUT}.lock"), what: "the glyph output #{File.join(root, OUTPUT)}",
                                                        busy: :wait_silently) do
-        program = begin
-          Raster.locate(root: root)
-        rescue Raster::MissingBuild, Raster::StaleBuild
-          Raster::Build.new(root: root, runner: runner).call
-        end
-        write(root: root, program: program, runner: runner)
+        write(root: root, program: Raster.ensure(root: root, runner: runner), runner: runner)
       end
     end
 
