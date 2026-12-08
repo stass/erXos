@@ -1876,7 +1876,7 @@ class ManifestCheckTest < Minitest::Test
     refused(Erx::Manifest::Invalid, 'service.name', source, message: /a system window holds one service named system/)
   end
 
-  # Root's login keys on the medium (docs/design-ssh.md, "Who publishes it"): the
+  # Login keys on the medium (docs/design-ssh.md, "Who publishes it"): the
   # record_volume window, the login_keys service its holder serves and the system
   # domain's read-only grant of it, as a board with SSH holds them. The cases add them
   # to the development manifest taken without its own, root's session's grant included

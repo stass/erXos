@@ -2,7 +2,7 @@
 %% SPDX-License-Identifier: BSD-2-Clause
 
 %% The decoder of root's authorized_keys, erx_boot_keys (docs/design-ssh.md,
-%% "Root's login keys on the medium" and "Verification"): the lines it takes, skips
+%% "Login keys on the medium" and "Verification"): the lines it takes, skips
 %% and ignores, each bound at its edge, and the findings it gives. This module writes
 %% its own key lines, base64 over a blob it builds (RFC 4251, section 5), so a decoding
 %% is checked against an encoder that shares no code with the decoder.

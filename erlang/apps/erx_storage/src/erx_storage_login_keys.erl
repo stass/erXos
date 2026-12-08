@@ -3,7 +3,7 @@
 
 -module(erx_storage_login_keys).
 -moduledoc """
-The `login_keys` tree (docs/design-ssh.md, "Root's login keys on the medium";
+The `login_keys` tree (docs/design-ssh.md, "Login keys on the medium";
 docs/design-storage.md, "The record volume's one reader"): root's login keys
 read from the record volume's `authorized_keys`, served read-only as the file
 `root`, of 51-byte key blobs one after the other.

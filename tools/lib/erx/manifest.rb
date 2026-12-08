@@ -4562,7 +4562,7 @@ module Erx
         end
       end
 
-      # Root's login keys on the medium (docs/design-ssh.md, "Who publishes it"): the
+      # Login keys on the medium (docs/design-ssh.md, "Who publishes it"): the
       # record_volume window lies on the system window's block device, so the domain that
       # reads the record partition is the one whose block driver serves it. That there is
       # at most one, held by the system window's holder, is the boot view's to judge.

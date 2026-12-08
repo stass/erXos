@@ -28,7 +28,7 @@ the node and the storage domain:
   `login_keys_service` by its mint, whose mount only starts the tree's holder,
   which reads the volume in a reader of its own, so neither this supervisor's
   start nor the mint waits for the medium (erx_storage_login_keys:start_mint/0;
-  docs/design-ssh.md, "Root's login keys on the medium"). A boot whose block
+  docs/design-ssh.md, "Login keys on the medium"). A boot whose block
   service names no `record_volume` window has no tree, and every grant of it
   ends; a restart reads the medium again when `root` is next asked for.
 

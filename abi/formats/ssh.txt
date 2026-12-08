@@ -17,8 +17,8 @@ bytes ssh_ed25519_name 11 value 7373682d65643235353139
 limit ssh_ed25519_key_size u32 32
 
 # erXos's: the most keys root's authorized_keys names, and so the most key blobs the
-# login_keys tree serves and a reader of that tree takes (docs/design-ssh.md, "Root's
-# login keys on the medium").
+# login_keys tree serves and a reader of that tree takes (docs/design-ssh.md, "Login
+# keys on the medium").
 limit ssh_authorized_keys_max u32 16
 
 # The signature blob: the name above and a signature of this size (RFC 8709, section 6).

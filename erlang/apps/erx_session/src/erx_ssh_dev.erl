@@ -36,7 +36,7 @@ name, where OTP's `ssh_file` would read a second file beside the development
 one for every user name, and it offers public keys as the only method, with
 at most MAX_AUTH_TRIES failed attempts a connection, FreeBSD's `MaxAuthTries`.
 
-**The import** (docs/design-ssh.md, "Root's login keys on the medium") is
+**The import** (docs/design-ssh.md, "Login keys on the medium") is
 the first boot's: the user writes `authorized_keys` on the medium's FAT
 volume, as on Raspberry Pi OS, and the storage domain serves its keys as the
 `login_keys` tree, one file `root` of 51-byte key blobs, read-only. import/2
