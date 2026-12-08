@@ -1,0 +1,219 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 Stanislav Sedov <stas@deglitch.com>
+#
+# The work tracker's rules: the one implementation of every view and
+# refusal (erXos docs/design-tracker.md, "The rules"). Times are integers
+# YYYYMMDDHHMM in UTC over the interval 200001010000..299912312359. The
+# store relations are the editable ones the world readers in
+# lib/track/world.rb do not state.
+
+relation holder(kind: symbol).
+holder(kind: :agent).
+holder(kind: :gate).
+holder(kind: :user).
+
+relation gate_state(name: symbol).
+gate_state(name: :passed).
+gate_state(name: :failed).
+gate_state(name: :running).
+gate_state(name: :missing).
+gate_state(name: :unknown).
+
+# Every state: which items it fits, and what it makes of a dependency on
+# the item. Only a state whose dependency waits leaves the item pending.
+relation kind(name: symbol, fits: symbol, dependency: symbol).
+kind(name: :deferred,     fits: :any,  dependency: :waits).
+kind(name: :done,         fits: :work, dependency: :met).
+kind(name: :dropped,      fits: :any,  dependency: :broken).
+kind(name: :superseded,   fits: :any,  dependency: :broken).
+kind(name: :confirmed,    fits: :idea, dependency: :met).
+kind(name: :implemented,  fits: :idea, dependency: :met).
+kind(name: :refuted,      fits: :idea, dependency: :broken).
+kind(name: :inconclusive, fits: :idea, dependency: :broken).
+
+# The store.
+relation item(id: symbol, title: string) lone per id.
+relation under(item: item, of: item) lone per item.
+relation test(item: item, by: string) lone per item.
+relation needs(item: item, on: item).
+relation held(item: item, by: holder, name: string, since: 200001010000..299912312359) lone per item.
+relation branch(item: item, name: string) lone per item.
+relation complete(item: item).
+relation state(item: item, is: kind, by: string, at: 200001010000..299912312359) lone per item.
+relation replaced(item: item, by: item) lone per item.
+relation serves(item: item, criterion: string, text: string).
+relation met(criterion: string, by: string, text: string) lone per criterion.
+relation promised(item: item).
+relation due(item: promised, at: 200001010000..299912312359) lone per item.
+relation current(milestone: string).
+
+# The world.
+relation milestone(id: string).
+relation criterion(id: string, milestone: string, at: string, text: string).
+relation ref(name: string, tip: string, ahead: integer).
+relation worktree(path: string, branch: string).
+relation verdict(gate: string, state: gate_state, commit: string).
+relation clock(now: 200001010000..299912312359, stale_before: 200001010000..299912312359).
+
+# What an item is, and whether it still stands.
+relation nature(item: item, is: symbol).
+nature(item: i, is: :idea) if test(item: i).
+nature(item: i, is: :work) if item(id: i), not test(item: i).
+
+relation closed(item: item).
+closed(item: i) if state(item: i, is: k), kind(name: k, dependency: d), d != :waits.
+
+relation pending(item: item).
+pending(item: i) if item(id: i), not closed(item: i).
+
+relation parked(item: item).
+parked(item: i) if state(item: i, is: :deferred).
+parked(item: i) if under(item: i, of: w), parked(item: w).
+
+relation active(item: item).
+active(item: i) if item(id: i), not state(item: i), not parked(item: i).
+
+relation within(item: item, of: item).
+within(item: i, of: w) if under(item: i, of: w).
+within(item: i, of: w) if under(item: i, of: v), within(item: v, of: w).
+
+# An item waits on a pending item it needs, on what the item it belongs
+# to waits on, and on every pending item under one it waits on.
+relation waits(item: item, on: item).
+waits(item: i, on: j) if needs(item: i, on: j), pending(item: j).
+waits(item: i, on: j) if under(item: i, of: w), waits(item: w, on: j).
+waits(item: i, on: j) if waits(item: i, on: w), under(item: j, of: w), pending(item: j).
+waits(item: i, on: j) if waits(item: i, on: k), waits(item: k, on: j).
+
+relation broken(item: item, on: item, as: kind).
+broken(item: i, on: j, as: k) if
+  active(item: i), needs(item: i, on: j), state(item: j, is: k),
+  kind(name: k, dependency: :broken).
+
+relation blocked(item: item).
+blocked(item: i) if active(item: i), waits(item: i).
+blocked(item: i) if broken(item: i).
+
+# What blocks an item first: what it waits on that can move now.
+relation has_pending(item: item).
+has_pending(item: w) if under(item: i, of: w), pending(item: i).
+
+relation waits_first(item: item, on: item).
+waits_first(item: i, on: j) if
+  waits(item: i, on: j), not blocked(item: j), not has_pending(item: j).
+
+# Nobody has it, nothing stands in its way, nothing under it is pending.
+relation idle(item: item).
+idle(item: i) if
+  active(item: i), not held(item: i), not blocked(item: i), not has_pending(item: i).
+
+relation to_gate(item: item, branch: string).
+to_gate(item: i, branch: b) if
+  idle(item: i), complete(item: i), branch(item: i, name: b),
+  ref(name: b, ahead: a), a > 0.
+
+relation landed(item: item, branch: string).
+landed(item: i, branch: b) if
+  active(item: i), complete(item: i), branch(item: i, name: b), ref(name: b, ahead: 0).
+
+relation gone(item: item, branch: string).
+gone(item: i, branch: b) if active(item: i), branch(item: i, name: b), not ref(name: b).
+
+# Ready is the rest, so no idle item can fall between the views.
+relation ready(item: item).
+ready(item: i) if
+  idle(item: i), not to_gate(item: i), not landed(item: i), not gone(item: i).
+
+relation untested(item: item).
+untested(item: i) if ready(item: i), test(item: i).
+
+# An issue needs new ideas when it has ideas and every one has failed.
+relation failed(item: item).
+failed(item: i) if state(item: i, is: k), kind(name: k, dependency: :broken).
+
+relation hopeful(item: item).
+hopeful(item: w) if under(item: i, of: w), test(item: i), not failed(item: i).
+
+relation has_idea(item: item).
+has_idea(item: w) if under(item: i, of: w), test(item: i).
+
+relation needs_ideas(item: item).
+needs_ideas(item: w) if pending(item: w), has_idea(item: w), not hopeful(item: w).
+
+# One line of status for every item.
+relation status(item: item, is: symbol, note: string).
+status(item: i, is: k, note: e) if state(item: i, is: k, by: e).
+status(item: i, is: k, note: n) if held(item: i, by: k, name: n).
+status(item: i, is: :parked, note: "") if parked(item: i), not state(item: i).
+status(item: i, is: :waits, note: "") if blocked(item: i), not held(item: i).
+status(item: i, is: :untested, note: t) if untested(item: i), test(item: i, by: t).
+status(item: i, is: :open, note: "") if
+  active(item: i), not held(item: i), not blocked(item: i), not untested(item: i).
+
+# Gates: a pass counts only for the commit the branch is at now.
+relation gating(item: item, gate: string, is: symbol).
+gating(item: i, gate: g, is: s) if
+  held(item: i, by: :gate, name: g), verdict(gate: g, state: s), s != :passed.
+gating(item: i, gate: g, is: :passed) if
+  held(item: i, by: :gate, name: g), verdict(gate: g, state: :passed, commit: c),
+  branch(item: i, name: b), ref(name: b, tip: c).
+gating(item: i, gate: g, is: :outdated) if
+  held(item: i, by: :gate, name: g), verdict(gate: g, state: :passed, commit: c),
+  branch(item: i, name: b), not ref(name: b, tip: c).
+
+relation on_user(item: item, question: item).
+on_user(item: i, question: d) if
+  active(item: i), waits(item: i, on: d), held(item: d, by: :user).
+
+# Criteria: a row covers a criterion only while its text is unchanged.
+relation covered(criterion: string).
+covered(criterion: c) if
+  serves(item: i, criterion: c, text: x), pending(item: i), criterion(id: c, text: x).
+covered(criterion: c) if met(criterion: c, text: x), criterion(id: c, text: x).
+
+relation unheld(criterion: string, milestone: string, at: string).
+unheld(criterion: c, milestone: m, at: a) if
+  current(milestone: m), criterion(id: c, milestone: m, at: a), not covered(criterion: c).
+
+relation changed(criterion: string).
+changed(criterion: c) if
+  serves(item: i, criterion: c, text: x), pending(item: i), criterion(id: c, text: y), x != y.
+changed(criterion: c) if met(criterion: c, text: x), criterion(id: c, text: y), x != y.
+
+relation overdue(item: item).
+overdue(item: i) if
+  promised(item: i), pending(item: i), due(item: i, at: d), clock(now: n), d < n.
+
+relation stale(item: item).
+stale(item: i) if
+  held(item: i, by: k, since: s), k != :user, clock(stale_before: b), s < b.
+
+relation named(branch: string).
+named(branch: b) if branch(item: i, name: b), pending(item: i).
+
+relation stray(path: string, branch: string).
+stray(path: p, branch: b) if worktree(path: p, branch: b), not named(branch: b).
+
+relation unknown(name: string, of: symbol).
+unknown(name: c, of: :criterion) if
+  serves(item: i, criterion: c), pending(item: i), not criterion(id: c).
+unknown(name: c, of: :criterion) if met(criterion: c), not criterion(id: c).
+unknown(name: m, of: :milestone) if current(milestone: m), not milestone(id: m).
+
+# Refusals.
+forbid waits_on_itself if waits(item: i, on: i).
+forbid under_itself if within(item: i, of: i).
+forbid long_title if item(id: i, title: t), length(t) > 120.
+forbid idea_without_issue if test(item: i), not under(item: i).
+forbid state_misfits if
+  state(item: i, is: k), kind(name: k, fits: f), f != :any, not nature(item: i, is: f).
+forbid held_not_active if held(item: i), not active(item: i).
+forbid complete_while_agent_holds if complete(item: i), held(item: i, by: :agent).
+forbid gate_without_branch if held(item: i, by: :gate), not branch(item: i).
+forbid branch_shared if
+  branch(item: i, name: b), branch(item: j, name: b), i != j,
+  pending(item: i), pending(item: j).
+forbid superseded_without_successor if
+  state(item: i, is: :superseded), not replaced(item: i).
+forbid pending_under_closed if
+  under(item: i, of: w), closed(item: w), pending(item: i).
