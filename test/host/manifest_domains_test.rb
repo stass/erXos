@@ -458,12 +458,12 @@ class ManifestDomainsTest < Minitest::Test
   def test_facets_that_lead_back_are_refused
     source = @source + service('a', '@domain.alpha') + service('b', '@domain.beta') +
              facet('ab', '@domain.alpha', '@service.b') + facet('ba', '@domain.beta', '@service.a')
-    refused(Erx::Manifest::Invalid, 'facet.service', source, message: /a configured domain's facets lead back to it/)
+    refused(Erx::Manifest::Invalid, 'domain', source, message: /a configured domain's facets, windows or pci devices lead back to it/)
   end
 
   def test_a_domain_holding_a_facet_of_its_own_service_is_refused
     source = @source + service('a', '@domain.alpha') + facet('aa', '@domain.alpha', '@service.a')
-    refused(Erx::Manifest::Invalid, 'facet.service', source, message: /a configured domain's facets lead back to it/)
+    refused(Erx::Manifest::Invalid, 'domain', source, message: /a configured domain's facets, windows or pci devices lead back to it/)
   end
 
   # The order places every server before its clients and breaks ties by name order.
@@ -475,6 +475,26 @@ class ManifestDomainsTest < Minitest::Test
     assert_equal [1, 2, 0, 3], order.map { |row| row.fetch('domain') }
   end
 
+  # The kept set (docs/design-system.md, "Stopping the domains"), over each default
+  # manifest as the build assembles it, admitted with the stand-in planner: the rows
+  # the check marks kept are the storage domain, which holds the data window; the media
+  # domain, which holds the drive window disk0; the USB domain, which holds that
+  # window's device; and the PCIe domain, which raises the USB domain's pci function.
+  # On the Raspberry Pi 4 the WiFi domain holds the storage domain's wifi_sdio and the
+  # display domain the USB domain's usb_input, which keeps neither.
+  def test_the_kept_set_of_each_default_manifest
+    root = File.expand_path('../..', __dir__)
+    kept = %w[qemu-virt raspi4b].to_h do |board|
+      platform = Erx::Platform.load(root: root, name: board)
+      context = Erx::Manifest::Context.new(**ManifestContextFixture.arguments(@codec).merge(platform: platform.record))
+      check = Erx::Manifest::Check.new(Erx::Manifest::Frontend.parse(platform.manifest_source(root)), codec: @codec,
+                                       context: context, planner: ManifestContextFixture.accepting_planner)
+      domains = check.check.first.fetch('tables').fetch('domains')
+      [board, domains.reject { |row| row.fetch('marks').zero? }.map { |row| row.fetch('name') }.sort]
+    end
+    assert_equal({ 'qemu-virt' => %w[media pcie storage usb], 'raspi4b' => %w[media pcie storage usb] }, kept)
+  end
+  
   # Property 11: a rescue domain takes facets only of the system domain and of other
   # rescue domains.
   def test_a_rescue_domain_on_a_domain_rescue_does_not_start_is_refused

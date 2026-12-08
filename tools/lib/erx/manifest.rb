@@ -900,10 +900,6 @@ module Erx
         @packages = check_packages
         rows['packages'] = @packages.map { |package| package_row(package) }
         rows['displays'] = normalize_displays(services.map(&:first), rows, facet_values)
-        edges = boot_edges(rows['facets'], rows['services'])
-        rows['boot_order'] = boot_order(rows['domains'], edges)
-        check_rescue(rows['domains'], edges)
-        check_facets_supported(rows)
         rows['images'], rows['extents'] = normalize_images(rows.fetch('devices'))
         rows['system_image'] = system_image_rows
         rows['windows'] = normalize_windows(rows)
@@ -911,6 +907,14 @@ module Erx
         check_window_services(rows)
         check_drive_domains(rows)
         check_durability_grantees(rows)
+        # The boot order follows facets, windows and pci devices, so it comes once each
+        # has had its own check, whose refusal says more than a loop does.
+        edges = boot_edges(rows['facets'], rows['services'])
+        follows = edges + pci_edges(rows) + window_edges(rows)
+        rows['boot_order'] = boot_order(rows['domains'], follows)
+        rows['domains'] = mark_kept(rows, follows)
+        check_rescue(rows['domains'], edges)
+        check_facets_supported(rows)
         check_state_servers(rows)
         check_bluetooth_domains(rows)
         check_connections(rows)
@@ -4066,14 +4070,68 @@ module Erx
 
       # Property 10: every server before its clients, ties broken by name order, which
       # the domains' indices follow. A domain is ready once every configured domain
-      # its facets name is placed; none ready means the facets lead back to one.
+      # it follows is placed; none ready means its facets, windows or pci devices lead
+      # back to one.
       def boot_order(domains, edges)
         servers = edges.group_by(&:first).transform_values { |pairs| pairs.map(&:last) - [@codec.constant('mf_none')] }
         domains.each_index.each_with_object([]) do |_step, placed|
           ready = (domains.each_index.to_a - placed).find { |domain| (servers.fetch(domain, []) - placed).empty? }
-          invalid('a configured domain\'s facets lead back to it', 'facet.service') unless ready
+          invalid('a configured domain\'s facets, windows or pci devices lead back to it', 'domain') unless ready
           placed << ready
         end.map { |domain| { 'domain' => domain } }
+      end
+
+      # The boot order's second edge (docs/design-system.md, "The manifest"): a configured
+      # domain whose units hold a pci device follows the domain pcie, which raises its
+      # function (docs/design-pcie.md, "The catalogue and gives").
+      def pci_edges(rows)
+        pcie = @indices.fetch('domain')['pcie']
+        return [] unless pcie
+
+        pci = @codec.member('mf_selector', 'pci')
+        rows.fetch('units')
+            .select { |unit| unit_devices(rows.fetch('devices'), unit).any? { |device| device.fetch('selector') == pci } }
+            .map { |unit| [unit.fetch('holder'), pcie] }
+            .reject { |holder, _| holder == pcie || holder == @codec.constant('mf_none') }
+            .uniq
+      end
+
+      # The boot order's third edge (docs/design-system.md, "The manifest"): a window's
+      # holder follows the holder of the unit holding the window's device, since a drive
+      # window is a grant that holder serves and any other window crossing a domain is
+      # served by that holder's block driver.
+      def window_edges(rows)
+        none = @codec.constant('mf_none')
+        rows.fetch('windows')
+            .map { |window| [window.fetch('holder'), device_holder(rows, window.fetch('device'))] }
+            .reject { |holder, server| holder == server || holder == none }
+            .uniq
+      end
+
+      # The configured domains, each with its marks: kept for a domain of the kept set
+      # (docs/design-system.md, "Stopping the domains"), the domains the ordered end's
+      # preparation needs. Its roots are the domains that keep written bytes on a medium,
+      # each configured holder of a window of a role abi/manifest.txt marks configured
+      # and writable, which the freeze asks, and the vault, the secret domain, which the
+      # quiesce asks; the set is every domain a root follows by Follows, the boot order's
+      # [client, server] relation, directly or through others.
+      def mark_kept(rows, follows)
+        domains = rows.fetch('domains')
+        writers = rows.fetch('windows').select { |window| keeps_bytes?(window.fetch('role')) }.map { |window| window.fetch('holder') }
+        vault = domains.each_index.select { |index| domains.fetch(index).fetch('kind') == @codec.member('mf_kind', 'secret') }
+        kept = followed((writers + vault).uniq - [@codec.constant('mf_none')], follows)
+        mark = @codec.member('mf_domain_marks', 'kept')
+        domains.each_with_index.map { |row, index| row.merge('marks' => kept.include?(index) ? mark : 0) }
+      end
+
+      def keeps_bytes?(role) = %w[configured writable].all? { |mark| @codec.attribute?('mf_window_role', role, mark) }
+
+      # Roots and every domain they follow by Follows, directly or through others: the
+      # smallest set holding Roots and each server of a client it holds.
+      def followed(roots, follows)
+        servers = follows.group_by(&:first).transform_values { |pairs| pairs.map(&:last) - [@codec.constant('mf_none')] }
+        grown = (roots + roots.flat_map { |domain| servers.fetch(domain, []) }).uniq
+        grown.size == roots.uniq.size ? grown : followed(grown, follows)
       end
 
       # Property 11: a domain the rescue configuration starts takes facets only of

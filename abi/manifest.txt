@@ -71,6 +71,11 @@ enum mf_kind u32
 flags mf_domain_flags u32
   bit required 0
   bit rescue 1
+# What the manifest check derives about a configured domain, never its source: kept, a
+# domain of the kept set, which the machine's ordered end keeps running until the others
+# have stopped (docs/design-system.md, "Stopping the domains").
+flags mf_domain_marks u32
+  bit kept 0
 flags mf_start_flags u32
   bit enabled 0
   bit published_enabled 1
@@ -453,7 +458,7 @@ layout erx_mf_domain wire_le 8 64
   field limits u32 32
   field restarts u32 36
   field restart_period_s u32 40
-  padding 44 4
+  field marks mf_domain_marks 44
   field args erx_mf_str 48
   field env erx_mf_str 56
 layout erx_mf_session wire_le 8 40
