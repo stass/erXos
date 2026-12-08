@@ -2261,13 +2261,12 @@ MSIs.
   [design-storage.md](design-storage.md#verification-and-testing) pass
   and catch their seeded faults.
 * **fiasco-tests.** Each test of [design-fiasco.md](design-fiasco.md#verification) that
-  covers what 0.2 carries passes and catches its seeded failure. The
-  urgency family on the bands (urgent thread, urgency ceiling, line to a
-  thread, thread-bound doorbell, urgency kept across a move, donated
-  call, blocking lock) is 0.2's. These are the first release build's:
-  the cases of the walls, the limits, the pause, the release
-  configuration, the system-call fuzz campaign's full budget and the
-  hostile suites; the rows DMA confinement, trial, release entropy (its
+  covers what 0.2 carries passes and catches its seeded failure. These are
+  the first release build's: the cases of the walls, the limits, the pause,
+  the release configuration, the system-call fuzz campaign's full budget
+  and the hostile suites; the urgency family on the bands (urgent thread,
+  urgency ceiling, line to a thread, thread-bound doorbell, urgency kept
+  across a move, donated call, blocking lock); the rows DMA confinement, trial, release entropy (its
   boot refusal), release licenses and writable or executable (at
   Fiasco's map, whose kernel patch 0.2 does not carry); and the
   urgent-scheduler family (pinned schedulers, urgent scheduler, line
@@ -2467,8 +2466,8 @@ neighbour answering. The release notes carry the downsides table.
   and catches its seeded failure, those rows included that 0.2's
   criterion leaves to this release: DMA confinement, trial, release
   entropy, release licenses, writable or executable at Fiasco's map,
-  the urgent-scheduler family and the Raspberry Pi 4's interrupt
-  measurement.
+  the urgency family on the bands, the urgent-scheduler family and the
+  Raspberry Pi 4's interrupt measurement.
 * The system-call fuzz campaign runs its full budget with no open
   finding.
 * The hostile suites' Fiasco set runs, and the cases Fiasco cannot
