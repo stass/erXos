@@ -1398,7 +1398,8 @@ A fire while the thread runs, or blocks in a umtx wait or a request, stays queue
 wait. A wait whose deadline is zero takes a delivery already queued and otherwise returns at once,
 since Fiasco's receive takes a queued sender before it looks at the timeout
 (`Thread::do_ipc_receive`, `thread-ipc.cpp:764-772`, `:805-813`), so a thread that is busy can take what has
-arrived without blocking. Nothing stands between Fiasco and the thread: no dispatcher, no ready
+arrived without blocking. A fire from another CPU has arrived only once that thread's CPU has run Fiasco's request
+for it, which the firing does not wait for ([Fault gates](#fault-gates)). Nothing stands between Fiasco and the thread: no dispatcher, no ready
 list and no semaphore.
 
 What a line delivers depends on its trigger, for a thread as for a group. A level-triggered line
@@ -3745,23 +3746,46 @@ faults again can run its own pool out and lose its own records, and only that ta
   `Receiver::sender_ok`, `receiver.cpp:594-612`), keeps further triggers before that receipt as the same one notice
   (`Irq_sender::queue`, `irq.cpp:984-991`), and makes a trigger after the receipt a new one (`Irq_sender::finish_send`,
   `irq.cpp:751-755`). So a take that follows a receipt finds every record posted before it, and a record posted
-  after it has its own notice; the take's own trigger covers the records two coalesced posts leave behind.
+  after it has its own notice; the take's own trigger covers the records two coalesced posts leave behind. Fiasco
+  also keeps a notice queued at a thread across its unbind and moves it to the next thread bound
+  (`Irq_sender::finish_replace_irq_thread`, `irq.cpp:472-481`, `:534-575`; `Irq_sender::reject_send`, `:798-874`),
+  so the bind's trigger is needed for one case alone: the old thread received the notice and lost the gate, to a
+  rebind or to its deletion, before its take. The order of a post's append and trigger is not load-bearing, since the
+  service runs one body at a time (`service_main`, `liberx/backend/fiasco/service.c:286-310`) and no take falls
+  between them.
 * **`erx_ipc_wait(wait_by)`.** Every thread waits the same way: one local receive, `erx_fiasco_wait` with the deadline
   ([Message gates](#message-gates), "The wait and the reply"), whatever is bound to the thread. By the label it took:
   * **the notice label:** the stub asks the service, with `gate_take`, for the oldest record of any gate bound to the
     calling thread. With one, the service copies it into the caller's public UTCB and removes it, and the stub returns
     its space's label and the tag of a message from the kernel, an `erx_fault_t`'s words and no items. With none, since
-    the record was withdrawn or an earlier take had it, the stub receives again;
+    the record was withdrawn or an earlier take had it, the stub reads the clock: before the deadline it receives
+    again, and at or after it the wait returns `ERX_ETIMEDOUT`;
   * **an entry of the label page:** the label stored there, a message of no words ([Urgency](#urgency), "A bind to a
     thread");
   * **a message gate's label:** the binder's label and the call's words ([Message gates](#message-gates)).
 
   A timeout returns `ERX_ETIMEDOUT`. The deadline is absolute, and each receive takes its timeout from it afresh, as
-  [Deadlines](#deadlines) states, with receives of timeout zero where that section has downs that do not block; so a
-  notice that finds no record never extends a wait, and the wait is never early. Fiasco takes a queued notice before it
-  looks at the timeout (`thread-ipc.cpp:764-772`, `:805-813`), so a wait whose deadline is zero, or already past, still
-  takes a record its gates hold. A thread no gate or object is bound to receives nothing and waits until its
-  deadline, and one a later bind names takes the gate's records then, by the bind's notice.
+  [Deadlines](#deadlines) states, with receives of timeout zero where that section has downs that do not block; so the
+  wait is never early. Recomputing the timeout alone would not end it: Fiasco takes a queued sender before it looks at
+  the timeout, a zero timeout included (`thread-ipc.cpp:764-772`, `:805-813`), and a notice is queued again by every
+  post, bind or take that triggers it after a receipt, while nothing bounds how often a withdrawal or a rebind leaves
+  one with no record behind it. The clock read after every empty take is what ends a wait whose deadline has passed,
+  so empty notices make a wait late by at most the one receive and one take in progress at its deadline, beyond what
+  [Deadlines](#deadlines) allows. A delivery still queued at the thread when such a wait ends, a doorbell's or
+  another notice, stays queued and goes to the thread's next wait, so the timeout loses nothing: it is a timeout
+  reported while a delivery waits, as any timeout that races a delivery is.
+
+  A wait whose deadline is zero, or already past, makes one receive of timeout zero and takes the first delivery
+  queued at the thread by then. A trigger made on another CPU is not queued yet when `l4_irq_trigger` returns: Fiasco
+  hands it to the thread's CPU as a request it does not wait for (`Irq_sender::send`, `irq.cpp:1002-1008`;
+  `Context::drq` with `Drq::No_wait`, `context.cpp:1631-1675`) and queues it at the thread when that CPU runs the
+  request (`Irq_sender::handle_remote_hit`, `irq.cpp:941-973`). So such a wait that races a post on another CPU may
+  return `ERX_ETIMEDOUT` with the record held at the gate, and the thread's next wait takes it. That is all the backend
+  promises a wait that does not block, and no caller needs more: ERTS's gate worker waits forever, and the domain
+  library's fault thread starts its next turn on a timeout. A take at every timeout would give the stronger promise,
+  every record the gate held when the wait began, at one request for every timeout. A thread no gate or object is
+  bound to receives nothing and waits until its deadline, and one a later bind names takes the gate's records then,
+  by the bind's notice.
 * **A notice is a hint.** It says that a gate bound to the thread may hold a record, never which; the record comes from
   the queue, through the service. A notice whose record has gone costs one take that finds nothing, and so would a
   delivery of the notice label from anywhere else, which only the root could send.
@@ -3787,7 +3811,8 @@ faults again can run its own pool out and lose its own records, and only that ta
   `l4re-core/l4re/util/include/object_registry:133`, IRQ objects at `:144-165`).
 * **Cost.** A record for a sleeping thread costs the post's trigger, one receive and one take, the one round trip to the
   service the record's words need; a record already queued when the thread waits, a receive that does not block and the
-  take; a timeout, no request at all. Records posted together cost one take each, and each take that leaves one behind a
+  take; a timeout, no request at all, or the one take that finds nothing when an empty notice is what the wait
+  received last before its deadline. Records posted together cost one take each, and each take that leaves one behind a
   trigger in the service, so `n` of them cost `n` takes and at most `n - 1` triggers beyond the posts'.
 * **Withdrawal.** A space's deletion withdraws its queued records, which on Fiasco happens at `erx_fiasco_task_join`,
   at the release of its space record (its last handle's close, or its creator's destroy or end), at the deletion of a
@@ -5461,14 +5486,15 @@ ran the code it claims to:
 | **Passing**, `native_space`: copies and moves within the mask less `DESTROY`, `ERX_ELIMIT` past room, a gate's handle `ERX_ENOTSUP` | none of its own: the holder's map fails if a copy does not raise the count |
 | **A session's install**, `native_space`: a parent binds into its child's group before the child runs, installs a budget, a group, both channel sides and a doorbell, and starts it with the values in `program_arg`'s registers; the child is refused a bind into a group it neither created nor is home of, and the parent a pass into its own space | the creator's bind refused; a bind into any group allowed; a pass into the caller's own space allowed; the trampoline loading fewer than eight registers |
 | **Fault gates**, `native_space` and `fiasco_gate_test.rb`: a fault record, then the exit record; a wait with nothing posted times out, not before its deadline | the record posted before the deletions; a post that triggers nothing: the wait times out with the record queued |
-| **The notice's rule**, `fiasco_gate_test.rb`, exhaustive over posts, binds, rebinds, unbinds, withdrawals, takes, receives, timeouts, a thread's deletion and a gate's destroy, for two gates and two threads, with the kernel modelled as one pending delivery per notice that coalesces, stays while unbound and moves at a rebind; and under TSan with real threads: no state in which a thread sleeps in its receive while a gate bound to it holds a record and no notice is queued at it, and no wait returns a notice to its caller | a post that triggers nothing; a bind that triggers nothing: records queued before the bind never reach the new thread; a take that leaves a record without triggering: the second of two coalesced posts is lost; a notice returned as a delivery: a message of no words reaches the caller; the deletion that keeps the binding |
-| **A trigger before the receive**, `native_space` with a test-hook image: the gate's thread is held after an empty take and before its receive while a child faults and the post completes; released, its wait returns the record within 1 ms | the post's trigger moved before its append, with the hook holding the service between them: the thread's take finds nothing and its wait sleeps to its deadline with the record queued |
+| **The notice's rule**, `fiasco_gate_test.rb`, exhaustive over posts, binds, rebinds, unbinds, withdrawals, takes, receives, timeouts, a thread's deletion and a gate's destroy, for two gates and two threads, with the kernel modelled as one pending delivery per notice that coalesces, stays while unbound, moves at a rebind and, triggered from another CPU, is in flight until that CPU queues it, and with waits whose deadline has passed; and under TSan with real threads: no state in which a thread sleeps in its receive while a gate bound to it holds a record and no notice is queued or in flight at it, a record left by a wait that timed out while its notice was in flight reaches the thread's next wait, and no wait returns a notice to its caller | a post that triggers nothing; a bind that triggers nothing: a record whose notice the old thread received before the rebind never reaches the new thread; a take that leaves a record without triggering: the second of two coalesced posts is lost; a notice returned as a delivery: a message of no words reaches the caller; the deletion that keeps the binding |
+| **A trigger before the receive**, `native_space` with a test-hook image: the gate's thread is held after an empty take and before its receive while a child faults and the post completes; released, its wait returns the record within 1 ms | the post's trigger dropped while the hook holds the thread, as a wake that reached only a thread already in its receive would drop it: the released wait sleeps to its deadline with the record queued |
 | **Coalesced posts**, `native_space`: two children fault while the gate's thread is held outside its wait; two waits return both records, the second without blocking | the take's trigger removed: the second wait times out with the second record queued |
-| **A shortened deadline**, `native_space` with a test-hook image: a thread bound to a fault gate and to a doorbell of its own task waits against a deadline 13 s away; another thread of the task fires the doorbell, and the wait returns the doorbell's label within 1 ms; again with the hook holding the thread before its receive while the doorbell fires; then, with the hook triggering the gate's notice every 10 ms and no record posted, a wait against a deadline 50 ms away returns `ERX_ETIMEDOUT` no earlier than 50 ms and no later than [Deadlines](#deadlines) allows | a stub that takes every delivery as a notice: the doorbell's fire becomes an empty take and the wait sleeps to 13 s; the first receive's relative timeout reused after an empty take: the 50 ms wait returns about 10 ms late for each notice |
-| **Withdrawal and ends**, `native_space` and `function_api`: a record posted and withdrawn before its thread waits leaves a wait that times out at its deadline with no record; a gate destroyed with a notice queued leaves its thread's wait to time out; a gate whose thread exits with records queued gives them, in order, to the next thread bound; 1,000 creates and destroys of a gate leave its budget's charge where it started | an empty take answered as a record: the wait returns stale words; a bind that triggers nothing: the next thread's wait times out; a destroy that keeps the notice: the budget's charge grows by one notice a round |
+| **A shortened deadline**, `native_space` with a test-hook image: a thread bound to a fault gate and to a doorbell of its own task waits against a deadline 13 s away; another thread of the task fires the doorbell, and the wait returns the doorbell's label within 1 ms; again with the hook holding the thread before its receive while the doorbell fires; then, with the hook triggering the gate's notice every 10 ms for the first 30 ms and no record posted, a wait against a deadline 50 ms away returns `ERX_ETIMEDOUT` no earlier than 50 ms and no later than [Deadlines](#deadlines) allows | a stub that takes every delivery as a notice: the doorbell's fire becomes an empty take and the wait sleeps to 13 s; the first receive's relative timeout reused after an empty take: the 50 ms wait returns at about 80 ms, 50 ms after the last notice |
+| **Empty notices**, `native_space` with a test-hook image whose service triggers the notice again at every take that finds nothing, so one is always queued at the thread, and no record posted: a wait against a deadline 50 ms away returns `ERX_ETIMEDOUT` no earlier than 50 ms and no later than [Deadlines](#deadlines) allows plus one receive and one take; a doorbell fired during it is returned by that wait or by the thread's next one | the clock read after an empty take removed: the wait never returns, and the test's own deadline ends it |
+| **Withdrawal and ends**, `native_space` and `function_api`: a record posted and withdrawn before its thread waits leaves a wait that times out at its deadline with no record; a gate destroyed with a notice queued leaves its thread's wait to time out; with a test-hook image holding the gate's thread after it receives its notice and before its take, a rebind of the gate to a second thread leaves the first thread's take empty and the second thread's wait returns the record, and the first thread's exit there instead gives the gate's two queued records, in order, to the next thread bound; 1,000 creates and destroys of a gate leave its budget's charge where it started | an empty take answered as a record: the wait returns stale words; a bind that triggers nothing: the second thread's wait, and the next thread's, time out with the records queued; a destroy that keeps the notice: the budget's charge grows by one notice a round |
 | **The semaphore untouched**, `native_space`: a gate's thread blocked in a timed umtx wait while its child faults; the umtx wait returns `ERX_ETIMEDOUT` at its deadline and not before, and the thread's next `erx_ipc_wait` returns the record | a post that also ups the thread's semaphore, the relay that would make the semaphore the gate's: the umtx wait returns early |
 | **A notice at an upcall**, `native_signal`: a thread armed for upcalls, running its own code with events enabled when its gate's notice arrives, runs no signal handler, and its next wait returns the record | the upcall entry handing the notice to the program: a handler runs with the notice label and the wait sleeps to its deadline |
-| **Counting**, a host test of the wait loop over fake effects: one take for a record that finds the thread asleep, none for a timeout, and `n` takes and at most `n - 1` triggers beyond the posts' for `n` records posted together | a take before every receive: one take for each timeout and each doorbell's delivery |
+| **Counting**, a host test of the wait loop over fake effects: one take for a record that finds the thread asleep, none for a timeout, one for a wait whose deadline passes behind an empty notice, and `n` takes and at most `n - 1` triggers beyond the posts' for `n` records posted together | a take before every receive: one take for each timeout and each doorbell's delivery |
 | **Doorbells between tasks**, `native_space`: a bind before the task's first thread; a cross-task thread `ERX_ENOTSUP`; an object left unbound at its home's exit | the deferred bind dropped; the home check removed; the detach at task exit removed |
 | **A budget's destroy**, `function_api` and `native_space`: one destroy ends everything charged to a budget and its carved budgets | the walk skipping carved budgets |
 | **Code objects**, `native_space`: a paged object maps nowhere unsealed, refuses a supply and a writable map once sealed; `ERX_MEM_CODE` from a task `ERX_ERIGHTS` | the sealed flag not read at the map |
@@ -5684,7 +5710,8 @@ Apple cores an HVF guest runs on are unverified.
 * A fire of an IRQ object bound to a thread that is not in an open wait stays queued at the thread and is received at its next
   `l4_ipc_wait`, one delivery a wait, a wait with a zero deadline included: `Irq_sender::send_local` and `send`,
   `irq.cpp:925-1009`; `Ipc_sender::send_msg`, `ipc_sender.cpp:183-188`; `Thread::do_ipc_receive`, `thread-ipc.cpp:764-772`,
-  `:805-813`. A thread in a semaphore down or in a closed receive, a request's or `l4_ipc_sleep`'s, takes none:
+  `:805-813`; a fire from another CPU is queued there by a request to the thread's CPU that the firing does not wait for,
+  `irq.cpp:1002-1008`, `:941-973`, `context.cpp:1631-1675`. A thread in a semaphore down or in a closed receive, a request's or `l4_ipc_sleep`'s, takes none:
   `semaphore.cpp:175-176`, `receiver.cpp:594-612`, `thread_object.cpp:68-76`.
 * A fault gate's notice ([Fault gates](#fault-gates)): a software IRQ object is edge-triggered, `irq.cpp:673-675`;
   triggers before a receipt are one delivery and one after it a new one, `irq.cpp:984-991`, `:751-755`; a trigger while

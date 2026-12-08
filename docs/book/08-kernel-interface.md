@@ -810,7 +810,10 @@ the notice, and Fiasco keeps a fire the thread has not yet received as
 one pending delivery, however often it comes. The thread waits in
 Fiasco's own receive; when the notice arrives it asks the root for its
 oldest record, and a notice whose record has meanwhile been withdrawn
-costs only a request that finds nothing. Because the notice arrives
+costs only a request that finds nothing. Since Fiasco hands over a
+queued delivery even to a receive whose time is up, the thread checks
+the clock after such a request, so a run of empty notices cannot keep
+a wait past its deadline. Because the notice arrives
 in the same receive as every doorbell bound to the thread, one thread
 can wait for records and for a doorbell at once: the domain library's
 fault thread uses this to be woken at once when the end of the machine
