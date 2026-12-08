@@ -53,6 +53,17 @@ Ground rules:
   keeps every earlier test passing; TCG runs only the deterministic-mode
   transcript and a boot smoke test. Exit criteria are tests, never
   inspection.
+* **Exit criteria have keywords.** A milestone whose work is tracked
+  gives each of its exit criteria a keyword, so the
+  [work tracker](design-tracker.md#erxoss-adapter) can name it across
+  edits: its `**Exit criteria.**` lead-in is followed by a list, and
+  each item of the list opens with its keyword in bold with a full stop,
+  `* **wifi.** 1b-I's part (f), Wi-Fi, passes its tests`. A keyword is a
+  lower-case letter followed by lower-case letters, digits and hyphens,
+  and no two criteria of this document share one. A milestone gives
+  keywords to all its criteria or to none. A criterion keeps its keyword
+  while its words change; a criterion split in two gives each part a new
+  one.
 * **Two backends pass one test set.** Every `liberx` function lands with
   tests of its contract that the hosted and the Fiasco backends both
   pass, refusals included; track K's conformance suite, written from the
