@@ -1146,7 +1146,13 @@ owners until each grant ends. The sender's state is the domain's half
 of a count the owners keep the other half of, and the recovery that
 already exists for state no restart can rebuild is the domain's end,
 after which every owner drops the domain's rows and opens
-([Trees](#trees)).
+([Trees](#trees)). So a caller holds no monitor of the sender for a
+record it hands it (`erx_file_remote:put_record/2`): the sender's end
+ends the caller with the runtime, and a monitor would only add a
+monitor and a demonitor to every record that crosses. At an orderly
+stop of the runtime `kernel_sup` ends the sender before the children
+started ahead of it; a record one of them sends then waits for that
+child's own shutdown, whose answer would have been `EIO`.
 
 **A caller's cancel at the sender.** A caller that no longer wants a
 record's answer, the bridge at a `flush` and the draw connection at a

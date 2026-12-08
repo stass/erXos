@@ -31,8 +31,9 @@
 %% to its record by the generated grammar, erx_file_grammar:decode_reply/2, on this
 %% side: here for the own domain's, which its owner checked too, and by the sender for
 %% another's. A reply of any other shape answers
-%% eio and raises nothing in the caller, which may be the code server. An owner's end,
-%% or the sender's, answers eio.
+%% eio and raises nothing in the caller, which may be the code server. An owner's end
+%% answers eio; the sender's ends the caller with the runtime, so the caller holds no
+%% monitor of it.
 %%
 %% The answers are stock prim_file's on a UNIX host whose path resolution is FreeBSD's,
 %% by design-files.md's error steps, and the results have the shapes prim_file's NIF
@@ -86,10 +87,11 @@
 -export_type([grant/0, pending/0]).
 %% A record sent and not yet answered: to an owner of the caller's own domain under the
 %% record's tag, which the record as sent carries for its reply's check, or to the
-%% domain's sender under the reference the sender answers by; each with a monitor of
-%% the process it went to.
+%% domain's sender under the reference the sender answers by. A record to an owner
+%% holds a monitor of it; one to the sender holds none, since the sender's end ends
+%% the runtime (docs/design-file-requests.md, "The sender does not restart").
 -opaque pending() :: {own, Owner :: pid(), Tag :: reference(), Monitor :: reference(), Record :: tuple()}
-                   | {sender, Sender :: pid(), Ref :: reference(), Monitor :: reference()}.
+                   | {sender, Sender :: pid(), Ref :: reference()}.
 %% Where the resolver's last action lies on the grant, as names from the tree's root.
 -type where() :: {target, [binary()]} | {parent, [binary()], Name :: binary()}.
 %% erx_path's reply of a walk: the kind of each name passed, and how it ended.
@@ -1448,7 +1450,7 @@ records({Owner, _, Rights}, Records) ->
 
 %% A record to Owner, a grant's owner: to an owner of the caller's own domain it goes bare, its tag a reference made
 %% here, under a monitor of the owner; to an owner of another domain it goes to the
-%% domain's sender, under a monitor of the sender, which answers it under a reference.
+%% domain's sender, which answers it under a reference.
 %% eio when the domain runs no sender.
 -spec put_record(pid(), tuple()) -> {ok, pending()} | {error, eio}.
 put_record(Owner, Record) ->
@@ -1465,25 +1467,23 @@ put_record(Owner, Record) ->
                     {error, eio};
                 Sender ->
                     Ref = make_ref(),
-                    Monitor = erlang:monitor(process, Sender),
                     %% erx_file_sender:send/2's message, which a preloaded module sends itself.
                     Sender ! ?ERX_FILE_MSG_SEND(self(), Ref, Owner, Record),
-                    {ok, {sender, Sender, Ref, Monitor}}
+                    {ok, {sender, Sender, Ref}}
             end
     end.
 
 %% Waits for what answers a record put_record/2 sent: its reply, or eio at its owner's
-%% or its sender's end.
+%% end.
 -spec taken({ok, pending()} | {error, eio}) -> term().
 taken({ok, {own, _, Tag, Monitor, _} = Pending}) ->
     receive
         ?ERX_FILE_MSG_REPLY(Tag, _) = Message -> answer(Message, Pending);
         ?DOWN(Monitor) = Message -> answer(Message, Pending)
     end;
-taken({ok, {sender, _, Ref, Monitor} = Pending}) ->
+taken({ok, {sender, _, Ref} = Pending}) ->
     receive
-        ?ERX_FILE_MSG_ANSWER(Ref, _) = Message -> answer(Message, Pending);
-        ?DOWN(Monitor) = Message -> answer(Message, Pending)
+        ?ERX_FILE_MSG_ANSWER(Ref, _) = Message -> answer(Message, Pending)
     end;
 taken({error, _} = Refused) ->
     Refused.
@@ -1493,7 +1493,7 @@ answer(Message, Pending) ->
     Answer.
 
 %% What a message the caller received is to Pending: {answer, Answer} for its reply or
-%% its owner's or sender's end, else none. An owner of the own domain's reply is held to
+%% its owner's end, else none. An owner of the own domain's reply is held to
 %% its record here (checked/2); the sender has held a reply from another domain to its
 %% record already. A record answered is spent.
 -spec answered(term(), pending()) -> {answer, term()} | none.
@@ -1507,15 +1507,10 @@ answered(Message, {own, _, Tag, Monitor, Record}) ->
         _ ->
             none
     end;
-answered(Message, {sender, _, Ref, Monitor}) ->
+answered(Message, {sender, _, Ref}) ->
     case Message of
-        ?ERX_FILE_MSG_ANSWER(Ref, Answer) ->
-            erlang:demonitor(Monitor, [flush]),
-            {answer, Answer};
-        ?DOWN(Monitor) ->
-            {answer, {error, eio}};
-        _ ->
-            none
+        ?ERX_FILE_MSG_ANSWER(Ref, Answer) -> {answer, Answer};
+        _ -> none
     end.
 
 %% Cancels the record Pending names (docs/design-file-requests.md, "Admission"): its
@@ -1524,7 +1519,7 @@ answered(Message, {sender, _, Ref, Monitor}) ->
 cancel({own, Owner, Tag, _, _}) ->
     Owner ! ?ERX_FILE_MSG_RECORD(self(), {cancel, Tag}),
     ok;
-cancel({sender, Sender, Ref, _}) ->
+cancel({sender, Sender, Ref}) ->
     Sender ! ?ERX_FILE_MSG_CANCEL(self(), Ref),
     ok.
 

@@ -102,6 +102,43 @@ read_file_info_is_one_record_each_way_test() ->
                         ?assertMatch(#{records := 1, replies := 1}, counts(Grant))
                 end).
 
+%% Design, "The sender does not restart": the sender's end ends the runtime, so a
+%% caller of another domain's file watches nothing for its record, while a caller of an
+%% owner of its own domain watches that owner. The count is of the monitor and demonitor
+%% calls the caller makes in one read_file_info/3.
+a_record_through_the_sender_takes_no_monitor_test() ->
+    with_sender(fun() ->
+                        ?assertEqual(#{monitor => 1, demonitor => 1}, monitor_calls(owner(own))),
+                        ?assertEqual(#{}, monitor_calls(owner(remote)))
+                end).
+
+monitor_calls(Grant) ->
+    Test = self(),
+    Caller = spawn(fun() ->
+                           receive go -> ok end,
+                           Test ! {info, self(), erx_file_remote:read_file_info(Grant, {target, [<<"top">>]}, true)}
+                   end),
+    Patterns = [{erlang, Name, '_'} || Name <- [monitor, demonitor]],
+    _ = [erlang:trace_pattern(Pattern, true, [global]) || Pattern <- Patterns],
+    try
+        1 = erlang:trace(Caller, true, [call]),
+        Caller ! go,
+        receive {info, Caller, Info} -> ?assertMatch(#file_info{type = regular}, Info)
+        after 5000 -> exit(Caller, kill), error(no_answer)
+        end,
+        Delivered = erlang:trace_delivered(Caller),
+        receive {trace_delivered, Caller, Delivered} -> ok end,
+        traced_calls(Caller, #{})
+    after
+        _ = [erlang:trace_pattern(Pattern, false, [global]) || Pattern <- Patterns]
+    end.
+
+traced_calls(Caller, Counts) ->
+    receive
+        {trace, Caller, call, {erlang, Name, _}} -> traced_calls(Caller, maps:update_with(Name, fun(N) -> N + 1 end, 1, Counts))
+    after 0 -> Counts
+    end.
+
 %% An owner of the caller's own domain is reached bare, with no sender running, and
 %% the same call is one record each way.
 an_own_domain_owner_is_reached_bare_test() ->

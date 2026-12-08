@@ -259,9 +259,8 @@ send_read(#{tree := {Owner, _, _}, opens := Opens}, File, Offset, Count) when Fi
 -doc """
 `{reply, Answer}` when `Message`, a message the caller received, answers
 the request `Id`: the display's reply, `{error, eio}` for one outside the
-file protocol, or `{error, eio}` once the display's owner, or the domain's
-sender, has ended. `no_reply` for any other message. An answered id is
-spent.
+file protocol, or `{error, eio}` once the display's owner has ended.
+`no_reply` for any other message. An answered id is spent.
 """.
 -spec reply(term(), request()) -> {reply, {ok, binary()} | {error, atom()}} | no_reply.
 reply(Message, Id) ->

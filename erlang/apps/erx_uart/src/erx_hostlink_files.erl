@@ -22,7 +22,7 @@ core's file records and cancels as every Erlang caller does, by
 owner's domain (docs/design-file-requests.md, "Crossings"), and tells
 each record's answer from its other messages by `answered/2`, which
 holds an own-domain owner's reply to its record and answers `eio` at the
-owner's or the sender's end; the core takes it as the reply to the
+owner's end; the core takes it as the reply to the
 reference it sent the record under. Anything else the bridge receives is
 dropped. The sender's end ends the bridge, whose opens at other domains
 it closed. The core still watches each owner of its own domain for the

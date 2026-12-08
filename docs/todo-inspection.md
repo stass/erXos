@@ -518,12 +518,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   closure ([plan.md](plan.md#m11-security-closure)), where a release build may prefer ending the machine with
   a crash record.
 
-* [Medium] live, host-link files bridge (`erlang/apps/erx_uart/src/erx_hostlink_files.erl`, `init/2`): the
-  bridge watches only the sender that runs when it starts, while `erx_file_remote:put_record/2` looks the
-  sender up for every record, so a sender started later, or a record's own `DOWN` taken before the
-  tagged `sender_down`, sends a request on a fid whose open at another domain the old sender's end
-  closed through a new sender. Make it hold by construction: the bridge's records go only through the
-  sender it watches, or any end of a sender route ends the bridge.
 * [Medium] live, host-link files bridge (`erx_hostlink_files`, `#shell.pending`): the shell keeps the
   record handles beside the core's slots and a cancel takes its handle by `map_get/2`, so a core effect
   that drifts out of step ends the bridge. Have the core carry the handle (a `{sent, Ref, Handle}` event)
