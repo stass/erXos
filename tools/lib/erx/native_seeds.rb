@@ -90,7 +90,7 @@ module Erx
                                                 suite: :irq, cpus: 1, expected: /a lost wake/),
       'the hook before the park removed' => seed(Plant[IRQ_GUEST, "\ttrigger_and_see(irq_soft);\n\tif (erx_park(group, slot,", "\tif (erx_park(group, slot,"],
                                                  suite: :irq, cpus: 1, expected: /a trigger before the park was lost/),
-      'a task binds into a group it does not home' => seed(Plant[IRQ, "\tif (!irq_group_allowed(task, group) || (object->group", "\tif ((object->group"],
+      'a task binds into a group it does not home' => seed(Plant[IRQ, "\tif (!irq_group_allowed(task, to.group))\n\t\treturn (ERX_ETYPE);\n", ''],
                                                            suite: :irq, cpus: 1, expected: /the holder's status 32 FAILED/),
       # The make unmasks the line it binds, so a level line pending at the bind delivers
       # before the holder's first ack.

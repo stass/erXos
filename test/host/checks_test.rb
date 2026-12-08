@@ -41,11 +41,12 @@ class ChecksTest < Minitest::Test
   # The fixture checkouts hold no generator inputs, so by default their
   # generated tree is computed by no generator and holds no file. They hold
   # no design document either, so no rule's design link is resolved, and no native
-  # seed's source, so they are checked against no seed.
+  # seed's source, so they are checked against no seed. Nor do they hold the call
+  # table, so no function-API coverage is checked.
   def checks(imports: [], root: @root, generators: [], submodules: [])
     Erx::Checks.new(root: root, runner: @runner, required_imports: imports,
                     chokepoints: Erx::ChokepointRules::ACTIVE, generators: generators, submodules: submodules,
-                    design_rules: [], native_seeds: {})
+                    design_rules: [], native_seeds: {}, function_api_coverage: false)
   end
 
   # The source check runs the chokepoint rules over the git listing, so an

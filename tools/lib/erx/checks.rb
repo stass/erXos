@@ -195,9 +195,12 @@ module Erx
     # beside it; any other nested repository is refused.
     # design_rules: the rules whose design links the document check resolves.
     # native_seeds: the plants whose anchors check_native_seeds counts (SEED_PLANTS).
+    # function_api_coverage: whether the tree's call table is checked against the
+    # function-API cases (FunctionApiCoverage).
     def initialize(root:, runner:, required_imports: IMPORTS, chokepoints: ChokepointRules::ALL,
                    generators: Generated::GENERATORS, submodules: Origin::SUBMODULES,
-                   design_rules: ChokepointRules::ALL, native_seeds: SEED_PLANTS)
+                   design_rules: ChokepointRules::ALL, native_seeds: SEED_PLANTS,
+                   function_api_coverage: true)
       @root = File.expand_path(root)
       @runner = runner
       @required_imports = required_imports
@@ -206,6 +209,7 @@ module Erx
       @submodules = submodules
       @design_rules = design_rules
       @native_seeds = native_seeds
+      @function_api_coverage = function_api_coverage
     end
 
     def run
@@ -244,7 +248,7 @@ module Erx
       check_ns_writers(listed)
       check_origin_unwraps(listed)
       check_attach_fields(listed)
-      check_function_api_coverage(listed_set)
+      check_function_api_coverage(listed_set) if @function_api_coverage
       check_native_seeds
       # The chokepoint rules read the same listing, imports included, since
       # the glue lives inside Fiasco's imported tree; an import
