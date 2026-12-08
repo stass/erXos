@@ -130,7 +130,9 @@ module Erx
       raise Error, "netboot: the build record's source is neither an object nor null" unless
         record['source'].nil? || record['source'].is_a?(Hash)
 
-      BootSet.new(directory: File.join(medium, BootPartition::PARTITION), digests: digests, source: record['source'] || {})
+      directory = File.join(medium, BootPartition::PARTITION)
+      check_directories(directory, digests)
+      BootSet.new(directory: directory, digests: digests, source: record['source'] || {})
     end
 
     # The found target of the link at root (Found).
@@ -237,11 +239,21 @@ module Erx
       raise Error, "netboot: no build record #{path}; pack the board's card first (tools/erx pack --medium --platform NAME) " \
                    'or lay out the set again' unless File.file?(path)
 
-      record = JsonInput.parse(BoundedFile.read(path, maximum: BootPartition::RECORD_BYTES),
-                               max_bytes: BootPartition::RECORD_BYTES, label: path)
-      raise Error, "netboot: #{path} is no build record: it holds no JSON object" unless record.is_a?(Hash)
+      JsonInput.parse(BoundedFile.read(path, maximum: BootPartition::RECORD_BYTES),
+                      max_bytes: BootPartition::RECORD_BYTES, label: path)
+    end
 
-      record
+    # Refuses a set whose boot/, or its overlays/ when the record lists a file there, is a
+    # symbolic link or no directory: the copy opens each file without following a link only
+    # at its last name, so a linked directory would read files from outside the set.
+    def check_directories(directory, digests)
+      overlays = digests.keys.any? { |name| name.start_with?('overlays/') }
+      [directory, *(overlays ? [File.join(directory, 'overlays')] : [])].each do |path|
+        raise Error, "netboot: #{path} is not a directory of the set; build it again" unless
+          File.lstat(path).directory?
+      rescue Errno::ENOENT
+        raise Error, "netboot: #{path}, which the build record lists files in, is missing; build it again"
+      end
     end
 
     # Refuses a link that is something other than a symbolic link; a link or nothing at all
@@ -275,24 +287,25 @@ module Erx
             IO.copy_stream(input, output, BootPartition::MAX_FILE + 1)
           end
         end
-        raise Error, "netboot: #{BootPartition::PARTITION}/#{name} differs from the build record; pack the card again" unless
+        raise Error, "netboot: #{BootPartition::PARTITION}/#{name} differs from the build record; build it again" unless
           Digest::SHA256.file(target).hexdigest == sha256
       end
     end
 
     # Opens from's file name for the block, refusing one that is missing, a symbolic link
-    # or no regular file. Only the open's errors are read as the file's; the block's pass.
+    # or no regular file; the open does not block, so a FIFO is refused, not waited on.
+    # Only the open's errors are read as the file's; the block's pass.
     def open_listed(from, name)
       place = "#{BootPartition::PARTITION}/#{name}"
       input = begin
-        NoFollow.open(File.join(from, name), File::RDONLY)
+        NoFollow.open(File.join(from, name), File::RDONLY | File::NONBLOCK)
       rescue Errno::ENOENT
-        raise Error, "netboot: #{place}, which the build record lists, is missing; pack the card again"
+        raise Error, "netboot: #{place}, which the build record lists, is missing; build it again"
       rescue NoFollow::Link
-        raise Error, "netboot: #{place} is a symbolic link, not the file the card build wrote; pack the card again"
+        raise Error, "netboot: #{place} is a symbolic link, not the file the build wrote; build it again"
       end
       begin
-        raise Error, "netboot: #{place} is not a regular file; pack the card again" unless input.stat.file?
+        raise Error, "netboot: #{place} is not a regular file; build it again" unless input.stat.file?
 
         yield input
       ensure
@@ -345,7 +358,7 @@ module Erx
       FileUtils.rm_f(temporary) if temporary && File.symlink?(temporary)
     end
 
-    private_class_method :read_record, :check_link, :staged_path, :stale_siblings, :staged, :copy_sets, :copy_found,
+    private_class_method :read_record, :check_directories, :check_link, :staged_path, :stale_siblings, :staged, :copy_sets, :copy_found,
                          :copy, :open_listed, :swap
   end
 end

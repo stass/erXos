@@ -409,16 +409,19 @@ module Erx
     # layout's (NAME) is refused, so a reader that places the files by these names stays
     # inside the directory it places them in.
     def listed_files(receipt)
-      files = receipt.fetch('components').filter_map do |component|
+      receipt => Hash
+      receipt.fetch('components') => Array => components
+      files = components.filter_map do |component|
+        component => Hash
         component.fetch_values('path', 'sha256') => [String => path, String => sha256]
         [path.delete_prefix("#{PARTITION}/"), sha256] if path.start_with?("#{PARTITION}/")
       end.to_h
       odd = files.keys.reject { |name| NAME.match?(name) }
-      raise Error, "the card's build record lists #{odd.first.dump}, which is no file name of the boot partition" unless odd.empty?
+      raise Error, "the build record lists #{odd.first.dump}, which is no file name of the boot partition" unless odd.empty?
 
       files
     rescue KeyError, NoMatchingPatternError
-      raise Error, "the card's build record holds no list of the boot partition's files"
+      raise Error, "the build record holds no list of the boot partition's files"
     end
 
     # The build record of a layout: the erXos commit the card is of, in full, and whether

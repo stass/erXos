@@ -1912,7 +1912,10 @@ on the board.
   bootloader's RAM disk limit, 180 MB (`pi4_http_stage.rb:24`, from the
   firmware's `boot_ramdisk` documentation, unverified here). `boot.sig`
   is the image's SHA-256, a `ts:` line and the signature, the format
-  `rpi-eeprom-digest` writes.
+  `rpi-eeprom-digest` writes. The signature gives integrity, not
+  secrecy: the boot server hands `boot.img` to anyone on the boot
+  network, and the queue's copies are readable by the Mac's other
+  users, so a set holds no secret it must keep from either.
 * **A queue** is a fresh sibling of the served link holding each distinct
   set's files once, under `sets/`, and its entries, numbered from 1. A
   stage is a queue of one entry, of the board's packed card or, with

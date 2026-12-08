@@ -820,7 +820,7 @@ module Erx
       tftp = nil
       http = nil
       key = nil
-      set = nil
+      set_directory = nil
       platform_name = nil
       bondcheck = false
       OptionParser.new do |flags|
@@ -829,19 +829,19 @@ module Erx
         flags.on('--http DIR') { |value| http = value }
         flags.on('--key FILE') { |value| key = value }
         flags.on('--platform NAME') { |value| platform_name = value }
-        flags.on('--set SET') { |value| set = value }
+        flags.on('--set SET') { |value| set_directory = value }
       end.parse!(arguments)
       no_arguments(arguments)
       raise Error, 'netboot: --http stages for the HTTP form, which takes its signing key by --key FILE' if http && !key
       raise Error, 'netboot: --key signs for the HTTP form, which --tftp does not serve' if tftp && key
-      raise Error, 'netboot: --set stages for the HTTP form, which takes its signing key by --key FILE' if set && !key
+      raise Error, 'netboot: --set stages for the HTTP form, which takes its signing key by --key FILE' if set_directory && !key
       raise Error, 'netboot: --set names the boot set itself, so it takes no --platform or --bondcheck' if
-        set && (platform_name || bondcheck)
+        set_directory && (platform_name || bondcheck)
 
       root = http || Netboot::DEFAULT_HTTP_ROOT
-      if set
-        return netboot_http(medium: set, record: BootPartition::SET_RECORD, root: root, key: key,
-                            files: "the boot files of #{set}")
+      if set_directory
+        return netboot_http(medium: set_directory, record: BootPartition::SET_RECORD, root: root, key: key,
+                            label: "the boot set #{set_directory}")
       end
 
       name = platform_name || Netboot::PLATFORM
@@ -850,7 +850,7 @@ module Erx
         BootPartition.boot_partition_medium?(platform)
 
       medium = File.join(ROOT, bondcheck ? ProductionImage.pairing_directory(platform) : ProductionImage.packed_directory(platform))
-      return netboot_http(medium: medium, record: BootPartition::RECORD, root: root, key: key, files: "#{name}'s boot files") if key
+      return netboot_http(medium: medium, record: BootPartition::RECORD, root: root, key: key, label: "#{name}'s boot files") if key
 
       staged = Netboot.stage(medium: medium, root: tftp || Netboot::DEFAULT_ROOT)
       tree = case staged.dirty
@@ -869,12 +869,12 @@ module Erx
     end
 
     # Stages medium's boot set, whose build record is record, for the HTTP form at root;
-    # files names the set in what it prints.
-    def self.netboot_http(medium:, record:, root:, key:, files:)
+    # label names the set in what it prints.
+    def self.netboot_http(medium:, record:, root:, key:, label:)
       require_relative 'lib/erx/fsimg'
       staged = Netboot.stage_http(medium: medium, record: record, root: root, key: key, fsimg: Fsimg.locate(root: ROOT),
                                   runner: Runner.new(owner_root: ROOT, log_dir: File.join(ROOT, 'build/logs')))
-      Terminal.puts("netboot: #{staged.root} serves #{files} of commit #{staged.commit || 'unknown'} " \
+      Terminal.puts("netboot: #{staged.root} serves #{label} of commit #{staged.commit || 'unknown'} " \
                     "as one signed entry, #{BootPartition::KERNEL} SHA-256 #{staged.kernel}")
       Terminal.puts("netboot: serve it with: tools/erx netboot serve --http #{Netboot.shell_line([staged.root])}")
       0
@@ -959,7 +959,7 @@ module Erx
     end
 
     def self.help(_arguments)
-      Terminal.puts('usage: tools/erx boot [--accel tcg|hvf] [--cpus N] [--jobs N] [--hostlink] [--without-web] [--medium PATH [--print]] | build fiasco | build release-kernel | build runtime | build rc-oracle | build glyphs | build fsimg | build herd7 | build lvgl | build web | build l4re --docker-context NAME [--jobs N] [--platform virt|raspi4b] | build sel4 [--platform virt|raspi4b] | fetch --sel4 | qemu | oracle build|run|probe|install | oracle hosted [--suites LIST] | oracle qemu [--suites LIST] | bench WORKLOAD | bench NAME --systems LIST [--kernel-words LIST] | bench g3 --accel tcg|hvf | bench g5 --accel tcg|hvf | bench boot --accel tcg|hvf [--runs N] [--image PATH] | bench bytes --accel hvf [--image PATH] | bench web --accel hvf | bench NAME --env pi4-4gb-erxos --console DEVICE|tcp:HOST:PORT --ssh DEST [--ssh-identity FILE] --key FILE [--http DIR] [--runs N] [--set DIR... | --kernel-words LIST] | bench import NAME --env pi4-4gb-erxos --queue FILE LOG | bench NAME --env pi4-4gb-l4re --console DEVICE|tcp:HOST:PORT --ssh DEST --key FILE [--http DIR] | bench import NAME --env pi4-4gb-l4re --subject FILE LOG | bench net-freebsd --host H [--runs N] [--only LIST] [--require-fast-path] | conformance | check-boot-image | check-debug-log | check-qemu [--suite NAME] [--fresh] [--one-at-a-time] [--remote DEST] [--busy-load LOAD] | fetch | generate | check | check-reproducible [--platform NAME] | check-runtime-seam | check-hosted-tests | check-fuzz | check-sanitizers | check-stack-proof | check-oracle | check-libc-test ACCEL CPUS | check-tla | check-cbmc [--filter TEXT] | probe-faults [--directory DIR] | probe-faults --fetch [--cache DIR] | check-litmus | sysreg refresh [--verify] [--root PATH] | gates | pack [--medium | --published] [--platform NAME] [--app DIR|FILE]... [--enable NAME]... [--signer FILE]... | pack --bondcheck --platform raspi4b | pack --probe header --platform raspi4b | sdk export DIR | load (--socket PATH [--build HEX] | --ssh DEST) (--system | --domain D) FILE... | watch (--socket PATH [--build HEX] | --ssh DEST) (--system | --domain D) [--interval S] DIR | debug [-n] FILE [COMMAND [ARGUMENT...] | -] | files --socket PATH --listen SOCK [--build HEX] [--once] | netboot [--tftp DIR] [--platform NAME] [--bondcheck] | web --socket PATH [--build HEX] [--port N] | status | setup [--bootstrap] [--jobs N] | ssh [--port N] [COMMAND ...] | soak judge RUN [--console FILE] | soak qemu [--length SECONDS] [--run NAME] [--no-build] [--leak] | soak board --address A --identity KEY --receipt RECEIPT --card SHA256 [--length SECONDS] [--run NAME]')
+      Terminal.puts('usage: tools/erx boot [--accel tcg|hvf] [--cpus N] [--jobs N] [--hostlink] [--without-web] [--medium PATH [--print]] | build fiasco | build release-kernel | build runtime | build rc-oracle | build glyphs | build fsimg | build herd7 | build lvgl | build web | build l4re --docker-context NAME [--jobs N] [--platform virt|raspi4b] | build sel4 [--platform virt|raspi4b] | fetch --sel4 | qemu | oracle build|run|probe|install | oracle hosted [--suites LIST] | oracle qemu [--suites LIST] | bench WORKLOAD | bench NAME --systems LIST [--kernel-words LIST] | bench g3 --accel tcg|hvf | bench g5 --accel tcg|hvf | bench boot --accel tcg|hvf [--runs N] [--image PATH] | bench bytes --accel hvf [--image PATH] | bench web --accel hvf | bench NAME --env pi4-4gb-erxos --console DEVICE|tcp:HOST:PORT --ssh DEST [--ssh-identity FILE] --key FILE [--http DIR] [--runs N] [--set DIR... | --kernel-words LIST] | bench import NAME --env pi4-4gb-erxos --queue FILE LOG | bench NAME --env pi4-4gb-l4re --console DEVICE|tcp:HOST:PORT --ssh DEST --key FILE [--http DIR] | bench import NAME --env pi4-4gb-l4re --subject FILE LOG | bench net-freebsd --host H [--runs N] [--only LIST] [--require-fast-path] | conformance | check-boot-image | check-debug-log | check-qemu [--suite NAME] [--fresh] [--one-at-a-time] [--remote DEST] [--busy-load LOAD] | fetch | generate | check | check-reproducible [--platform NAME] | check-runtime-seam | check-hosted-tests | check-fuzz | check-sanitizers | check-stack-proof | check-oracle | check-libc-test ACCEL CPUS | check-tla | check-cbmc [--filter TEXT] | probe-faults [--directory DIR] | probe-faults --fetch [--cache DIR] | check-litmus | sysreg refresh [--verify] [--root PATH] | gates | pack [--medium | --published] [--platform NAME] [--app DIR|FILE]... [--enable NAME]... [--signer FILE]... | pack --bondcheck --platform raspi4b | pack --probe header --platform raspi4b | sdk export DIR | load (--socket PATH [--build HEX] | --ssh DEST) (--system | --domain D) FILE... | watch (--socket PATH [--build HEX] | --ssh DEST) (--system | --domain D) [--interval S] DIR | debug [-n] FILE [COMMAND [ARGUMENT...] | -] | files --socket PATH --listen SOCK [--build HEX] [--once] | netboot [--tftp DIR] [--platform NAME] [--bondcheck] | netboot --key FILE [--http DIR] [--platform NAME | --set DIR] | netboot serve [--http DIR] [--bind ADDR] [--port N] [--prefix NAME] | web --socket PATH [--build HEX] [--port N] | status | setup [--bootstrap] [--jobs N] | ssh [--port N] [COMMAND ...] | soak judge RUN [--console FILE] | soak qemu [--length SECONDS] [--run NAME] [--no-build] [--leak] | soak board --address A --identity KEY --receipt RECEIPT --card SHA256 [--length SECONDS] [--run NAME]')
       0
     end
 

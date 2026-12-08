@@ -96,21 +96,37 @@ class NetbootHttpTest < Minitest::Test
     refute_includes output, 'PRIVATE KEY'
   end
 
-  # A set with no build record, or a record that is no object, is refused with a plain
-  # error, and nothing is staged.
+  # A set with no build record, or a record of the wrong shape, is refused with a plain
+  # error before the key is opened, and nothing is staged.
   def test_a_set_whose_record_is_missing_or_malformed_is_refused
     set = foreign_set('linux')
     record = File.join(set, 'boot.receipt.json')
-    { nil => /netboot: no build record .*boot\.receipt\.json/, '[]' => /netboot: .*boot\.receipt\.json is no build record/,
-      '{}' => /holds no list of the boot partition's files/ }.each do |body, pattern|
+    good = JSON.parse(File.read(record))
+    no_list = /the build record holds no list of the boot partition's files/
+    { nil => /netboot: no build record .*boot\.receipt\.json/, '[]' => no_list,
+      '{}' => no_list, '{"components":"x"}' => no_list, '{"components":null}' => no_list,
+      '{"components":{"a":1}}' => no_list, '{"components":[1]}' => no_list,
+      JSON.generate(good.merge('source' => 5)) => /the build record's source is neither an object nor null/,
+      JSON.generate(good.merge('components' => good['components'].reject { |c| c['path'] == 'boot/kernel8.img' })) =>
+        /the build record lists no kernel8\.img/ }.each do |body, pattern|
       body ? File.write(record, body) : FileUtils.rm_f(record)
-      output, status = netboot_set(set)
-      refute status.success?, output
-      assert_match pattern, output
-      refute_match(/\.rb:\d+:in /, output, 'the refusal is a plain error, not a backtrace')
-      refute File.exist?(@root), 'nothing is staged'
-      assert_empty Dir.children(@scratch).grep(/\Ahttp\./), 'no queue is left'
+      assert_set_refused set, pattern
     end
+  end
+
+  # A set's files are read only from the set: a boot/ that links elsewhere, and a FIFO in
+  # place of a file, are refused, not followed or waited on.
+  def test_a_set_with_a_linked_directory_or_a_fifo_is_refused
+    set = foreign_set('linux')
+    boot = File.join(set, 'boot')
+    File.rename(boot, File.join(@scratch, 'elsewhere'))
+    File.symlink(File.join(@scratch, 'elsewhere'), boot)
+    assert_set_refused set, /set-linux\/boot is not a directory of the set/
+    File.unlink(boot)
+    File.rename(File.join(@scratch, 'elsewhere'), boot)
+    File.unlink(File.join(boot, 'config.txt'))
+    File.mkfifo(File.join(boot, 'config.txt'))
+    assert_set_refused set, %r{boot/config\.txt is not a regular file}
   end
 
   def test_the_key_is_taken_only_as_the_users_own_private_file
@@ -143,19 +159,24 @@ class NetbootHttpTest < Minitest::Test
     directory = File.join(@scratch, "medium-#{tag}")
     return directory if File.directory?(directory)
 
-    listed = files(tag).merge(cmdline ? { 'cmdline.txt' => cmdline } : {})
-    listed.each do |name, bytes|
+    listed = write_boot(directory, files(tag).merge(cmdline ? { 'cmdline.txt' => cmdline } : {}))
+    image = File.join(directory, 'sdcard.img')
+    File.write(image, "card #{tag}")
+    receipt = Erx::BootPartition.receipt({ 'source' => { 'commit' => 'c' * 40, 'dirty' => false } }, image: image,
+                                         files: listed, pieces: {})
+    File.write(File.join(directory, 'sdcard.img.receipt.json'), JSON.generate(receipt))
+    directory
+  end
+
+  # Writes each of files, name to bytes, under directory's boot/, and returns each name's
+  # SHA-256.
+  def write_boot(directory, files)
+    files.each do |name, bytes|
       path = File.join(directory, 'boot', name)
       FileUtils.mkdir_p(File.dirname(path))
       File.binwrite(path, bytes)
     end
-    image = File.join(directory, 'sdcard.img')
-    File.write(image, "card #{tag}")
-    receipt = Erx::BootPartition.receipt({ 'source' => { 'commit' => 'c' * 40, 'dirty' => false } }, image: image,
-                                         files: listed.transform_values { |bytes| Digest::SHA256.hexdigest(bytes) },
-                                         pieces: {})
-    File.write(File.join(directory, 'sdcard.img.receipt.json'), JSON.generate(receipt))
-    directory
+    files.transform_values { |bytes| Digest::SHA256.hexdigest(bytes) }
   end
 
   def set(tag, cmdline: nil) = Erx::Netboot.boot_set(medium(tag, cmdline: cmdline))
@@ -164,14 +185,8 @@ class NetbootHttpTest < Minitest::Test
   # it, recording no erXos source, as a set built from another system's files does.
   def foreign_set(tag)
     directory = File.join(@scratch, "set-#{tag}")
-    listed = files(tag).merge('cmdline.txt' => 'console=ttyS0 -- ref')
-    listed.each do |name, bytes|
-      path = File.join(directory, 'boot', name)
-      FileUtils.mkdir_p(File.dirname(path))
-      File.binwrite(path, bytes)
-    end
-    receipt = Erx::BootPartition.receipt({ 'source' => nil }, image: nil, pieces: {},
-                                         files: listed.transform_values { |bytes| Digest::SHA256.hexdigest(bytes) })
+    listed = write_boot(directory, files(tag).merge('cmdline.txt' => 'console=ttyS0 -- ref'))
+    receipt = Erx::BootPartition.receipt({ 'source' => nil }, image: nil, files: listed, pieces: {})
     File.write(File.join(directory, 'boot.receipt.json'), JSON.generate(receipt))
     directory
   end
@@ -207,6 +222,17 @@ class NetbootHttpTest < Minitest::Test
   def digests(directory)
     Dir.glob('**/*', base: directory).reject { |name| File.directory?(File.join(directory, name)) }
        .to_h { |name| [name, Digest::SHA256.file(File.join(directory, name)).hexdigest] }
+  end
+
+  # tools/erx netboot refuses the set at directory with a message matching pattern, as a
+  # plain error, and leaves no link and no queue.
+  def assert_set_refused(directory, pattern)
+    output, status = netboot_set(directory)
+    refute status.success?, output
+    assert_match pattern, output
+    refute_match(/\.rb:\d+:in /, output, 'the refusal is a plain error, not a backtrace')
+    refute File.exist?(@root), 'nothing is staged'
+    assert_empty Dir.children(@scratch).grep(/\Ahttp\.\h{16}\z/), 'no queue is left'
   end
 
   def assert_refused(pattern, key: @key)
