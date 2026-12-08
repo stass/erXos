@@ -2222,9 +2222,9 @@ MSIs.
 
 **Exit criteria.**
 
-* Every test of Phase 1, of Phase 1b and track A, less the parts that follow 0.2,
+* **all-tests.** Every test of Phase 1, of Phase 1b and track A, less the parts that follow 0.2,
   and of each milestone 0.2 takes, passes.
-* M13's exit criteria on QEMU hold in its 0.2 form, without the cases
+* **m13.** M13's exit criteria on QEMU hold in its 0.2 form, without the cases
   of `fsync` records, and its installation has its tests on the Pi 4;
   M13's exit criteria with M12 are the first release build's. In 0.2
   a volume whose walk finds
@@ -2236,7 +2236,7 @@ MSIs.
   [design-f2fs.md](design-f2fs.md)) and erXos's `fsync` records are stage
   17, which follows 0.2. A home grant reaches only
   its user's home; a home rooted at the volume's root fails that test.
-* 1b-I's part (f), Wi-Fi, passes its tests: the join machine's
+* **wifi.** 1b-I's part (f), Wi-Fi, passes its tests: the join machine's
   exhaustive exploration, the supplicant's vectors, the differential
   against recorded exchanges, the scenarios against the scripted air
   and the network stack's suites over the fake chip pass and catch
@@ -2247,20 +2247,20 @@ MSIs.
   joined where the firmware's `cap` names `sae_ext`, and is otherwise
   refused with `no_sae_ext` at `/proc`, never joined without SAE
   ([design-wifi.md](design-wifi.md#sae-and-protected-management-frames)).
-* Doom starts from `rc` in each published image: on QEMU `virt` the
+* **doom.** Doom starts from `rc` in each published image: on QEMU `virt` the
   title shows and a key from the virtio keyboard reaches it, and on the
   Pi 4 it runs its demo loop, as in 0.1's. Each image's
   NOTICES carries Doom's license texts and its source is offered with
   the image.
-* SSH's stage 1 passes the tests of 1b-G and 1b-I's part (c) on QEMU
+* **ssh.** SSH's stage 1 passes the tests of 1b-G and 1b-I's part (c) on QEMU
   and over the Pi 4's Ethernet: the host's OpenSSH client reaches `rc`
   on port 2222 through `erx_ssh_dev`. `bleuart` reaches `rc` through the login
   facet's `root_line`.
-* A card written from the published image formats `/data` with
+* **first-boot.** A card written from the published image formats `/data` with
   erXos's F2FS on its first boot, and the first boot's tests of
   [design-storage.md](design-storage.md#verification-and-testing) pass
   and catch their seeded faults.
-* Each test of [design-fiasco.md](design-fiasco.md#verification) that
+* **fiasco-tests.** Each test of [design-fiasco.md](design-fiasco.md#verification) that
   covers what 0.2 carries passes and catches its seeded failure. The
   urgency family on the bands (urgent thread, urgency ceiling, line to a
   thread, thread-bound doorbell, urgency kept across a move, donated
@@ -2274,28 +2274,28 @@ MSIs.
   behind urgent work, a block, an MSI to the urgent scheduler, urgent
   roster) with the Raspberry Pi 4's interrupt measurement, which depend
   on ERTS's urgent scheduler.
-* Every function-API case expects the answer its row of
+* **function-api.** Every function-API case expects the answer its row of
   [The call table](design-fiasco.md#the-call-table) gives on Fiasco, and
   each case that is specific to Fiasco cites its row in a comment, which
   review checks. The build check that a Fiasco-specific case cites a row,
   and that every row is cited by a case, comes with Phase 2 and gate GF,
   when the set runs on erXos's kernel.
-* The license allowlist check of
+* **licenses.** The license allowlist check of
   [design.md](design.md#licenses-and-notices) passes over each published
   image's whole closure and fails on its seed, a file recorded under
   GPL-2.0 added to the QEMU medium.
-* `make check-fuzz` runs every target's budget clean, the set-time
+* **fuzz.** `make check-fuzz` runs every target's budget clean, the set-time
   command's and the login-key reader's among them.
-* `make check-reproducible` passes on the published QEMU medium and
+* **reproducible.** `make check-reproducible` passes on the published QEMU medium and
   Pi card, and their build records name 0.2's commit with no changes in
   the tree, which the website's build checks.
-* The soak of [design-platforms.md](design-platforms.md#the-soak)
+* **soak.** The soak of [design-platforms.md](design-platforms.md#the-soak)
   passes under the QEMU harness, as its design states it. The soak on
   the 4 GB Raspberry Pi 4 from the published card is 0.3's.
-* By hand, the getting-started steps for QEMU and for the Pi, run as
+* **getting-started.** By hand, the getting-started steps for QEMU and for the Pi, run as
   written on a clean clone and with the published images, reach the
   console, the kiosk and SSH.
-* The cross-OS benchmark comparison on the 4 GB Raspberry Pi 4 is run
+* **bench.** The cross-OS benchmark comparison on the 4 GB Raspberry Pi 4 is run
   and published as a research record: the program rows against Linux
   and L4Re for the kernel rows, and against the other systems
   [design-bench.md](design-bench.md) names, together with high-level
@@ -2304,15 +2304,15 @@ MSIs.
   says where erXos is slower than each system and by how much. The
   record states each number's host, accelerator, versions, flags,
   workload and baseline, as [design-bench.md](design-bench.md) does.
-* The measurements of
+* **measurements.** The measurements of
   [design-fiasco.md](design-fiasco.md#measurements) are recorded,
   the doorbell from ring to wake before and after among them, except
   the null request with and without the branch-predictor patch, which
   is the first release build's, and the urgent scheduler's receipts,
   which come with urgency.
-* The downsides table is in the release notes and the user
+* **downsides.** The downsides table is in the release notes and the user
   documentation.
-* The security residuals a user of 0.2 is exposed to are published in
+* **security-limits.** The security residuals a user of 0.2 is exposed to are published in
   plain language, as 0.1's are: the release notes' known limitations
   link [Security limits of 0.2](guide/security-limits.md), the one
   list, each item pointing to its design section or its `TODO.md` item.

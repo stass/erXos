@@ -267,9 +267,15 @@ one.
 | `verdict(gate)` | `[state, commit]` for the gate a `gate` hold names: `state` is `:passed`, `:failed`, `:running` or `:missing`, and `commit` the commit the gate tested, or `""` before it is known | `[:unknown, ""]` |
 
 The adapter is plain Ruby: it depends on neither the core nor Strata, so
-its tests run in the project's own test suite. Any error it raises is
-reported by `track` as a refusal naming the adapter, with the error's
-message. The core turns each criterion's text into a digest, the first 16
+its tests run in the project's own test suite. A failure in loading it,
+in `trunk` or in `criteria` (an error it raises, an `exit` it calls, a
+stack it overflows, a value out of shape) is reported by `track` as a
+refusal naming the adapter, with the first line of the error's message.
+The same failure in `verdict` is that gate's alone: its verdict is
+`unknown`, and the tick shows it on its own line, `gate NAME: unknown
+(no verdict: REASON)`, the reason the message's first line cut to 200
+characters, while the rest of the tick is as usual, so no gate hides
+the others and none is shown with a verdict it was not given. The core turns each criterion's text into a digest, the first 16
 hexadecimal digits of the SHA-256 of the text with every run of
 whitespace made one space, so rewrapping a criterion changes nothing and
 changing a word changes its digest.
@@ -301,14 +307,18 @@ reads the checked-in plan.md through the adapter in `make check`, so an
 edit that breaks a keyword fails the landing gate rather than the next
 tick.
 
-`verdict` reads `gate.out` in the gate's log directory. The gate script
-writes `commit: SHA` as its first line, the commit it tests after its
-rebase; one line per finished step, `NAME: passed LOG` or
+A gate hold's name is the gate's log directory, an absolute path that
+the session gives the gate script and records in the hold, so no
+directory is written into the adapter. `verdict` reads `gate.out` there,
+without following a symbolic link and at most 1 MiB of it. The gate
+script writes `commit: passed SHA` as its first line, the commit it
+tests after its rebase; one line per finished step, `NAME: passed LOG` or
 `NAME: FAILED LOG`; and `gate: passed` as its last line, after every
 step, `make check` and every QEMU suite included. The verdict is:
 
 * `failed` when any step failed;
-* `passed` when the `gate: passed` line is there;
+* `passed` when the `gate: passed` line closes a summary that opens
+  with its one commit line;
 * `running` when the file exists and neither holds;
 * `missing` when there is no `gate.out`.
 
@@ -642,7 +652,7 @@ For the two examples, a tick reads:
 
 ```
 Issues
-  file_calls       open                          File calls take 50 to 200 times Linux's
+  file_calls       open, needs ideas             File calls take 50 to 200 times Linux's
     fc_legs        agent fc-legs-1               Split a file call into measured legs
     fc_data_stat   refuted: package 3, 134.8 to 129.8 us
                                                  The /data stat is most of a file call's 80 us
@@ -825,7 +835,8 @@ message is one line.
 | the store lies within a worktree of the repository | 1: `tracker store PATH is inside worktree WORKTREE` |
 | `facts.dl` or `lock` is a link or not a regular file | 1: the file and what it is |
 | `facts.dl` does not parse | 1: Strata's error, naming the file and line |
-| the adapter fails to load or raises | 1: `adapter PATH: MESSAGE` |
+| the adapter fails to load, or `trunk` or `criteria` raises, calls `exit` or returns out of shape | 1: `adapter PATH: MESSAGE` |
+| `verdict` raises, calls `exit` or returns out of shape | 0: that gate is `unknown`, shown as `gate NAME: unknown (no verdict: REASON)`; the rest of the tick as usual |
 | a write breaks a declaration or a constraint | 1: each finding (R53), naming the rows at fault; nothing written |
 | an edit adds a row already stated, or a drop matches nothing | 1: what the edit named; nothing written |
 | a `serves` or `met` names a criterion the adapter does not give | 1: the criterion; nothing written |
@@ -837,8 +848,8 @@ message is one line.
 
 | Operation | Work | Least it could take |
 | --- | --- | --- |
-| a tick | three git subprocesses whatever the store holds (`git show` of the adapter's files, `git for-each-ref`, `git worktree list`); one read of `facts.dl`; one adapter `verdict` per gate hold; one build and check of the program | the same: each fact comes from one source, read once |
-| a write | `git worktree list` for the store's place, and `git show` when a row's `text` is filled; one read of `facts.dl`, one write and rename; one check | the same |
+| a tick | four git subprocesses whatever the store holds (`git config` for the `track.` settings, `git cat-file` of the adapter's file, `git for-each-ref`, `git worktree list`); one read of `facts.dl`; one adapter `verdict` per gate hold; one build and check of the program | the same: each fact comes from one source, read once |
+| a write | `git config` and `git worktree list` for the store's place, and `git cat-file` when a row's `text` is filled; one read of `facts.dl`, one write and rename; one check | the same |
 
 On the development host, an Apple Silicon Mac with git 2.50.1 and 465
 local branches, `git for-each-ref` with `ahead-behind` took 55 ms and
@@ -936,8 +947,9 @@ on a temporary repository and store.
 | values: a date alone is 23:59 UTC; `since` defaults to the clock | read a date alone as 00:00 |
 | a write waits while the test holds the store's lock, and proceeds when it is released | write without taking the lock |
 | a write that fails while writing `facts.dl.new` leaves `facts.dl` byte-identical | write `facts.dl` in place |
-| a tick runs three subprocesses with one item and branch, and with fifty | read each item's branch with its own git call |
+| a tick runs four subprocesses with one item and branch, and with fifty | read each item's branch with its own git call |
 | a title holding a right-to-left override prints escaped | print titles raw |
+| a `verdict` that raises, returns out of shape, calls `exit`, overflows its stack or raises the core's own error makes that gate `unknown` with its reason, escaped, and the tick still prints with status 0; the same failure in `trunk` is a refusal naming the adapter | let a raising verdict refuse the tick, or pass the adapter's own core error through |
 
 ### erXos's adapter
 
