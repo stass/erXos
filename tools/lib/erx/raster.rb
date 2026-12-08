@@ -67,7 +67,8 @@ module Erx
 
     # The tree's erx-raster, built first (Build) when it is missing or stale,
     # under its own lock (FileLock), so two callers do not build it at once.
-    # Every caller that runs erx-raster comes here: a fresh tree has none.
+    # It is the one way to the program (locate is private), since a fresh
+    # tree has none.
     def ensure(root:, runner:)
       OutputDirectory.prepare(root: root, path: File.join(root, File.dirname(OUTPUT)))
       FileLock.hold(File.join(root, "#{OUTPUT}.lock"), what: "erx-raster #{File.join(root, OUTPUT)}",
@@ -103,6 +104,7 @@ module Erx
 
       Program.new(path: binary)
     end
+    private_class_method :locate
 
     # The bytes erx-raster wrote for COUNT glyphs, read as a Result. The
     # program is erXos's own, so this reads its layout (erx_raster.c's header

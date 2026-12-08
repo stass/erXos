@@ -607,7 +607,10 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   built the archive and hand them to `ProductionImage.toolkit_parts` with the program.
 * [Low] glyph step (`Glyphs.ensure`, `display/lvgl/Makefile`): the output's lock covers the write, not the
   make that compiles the fonts after it, so a writer that changes `build/glyphs` while another build compiles
-  from it can leave an object newer than its new source; hold the lock shared around the make.
+  from it can leave an object newer than its new source; hold the lock shared around the make. The same
+  holds for erx-raster (`Raster.ensure`): its lock covers finding or building the program, not running it, so
+  a rebuild after an input changes can replace it under a caller that already has it, which then fails to
+  start it; hold that lock shared while it runs.
 * [Low] `erx-lvgl` (`display/lvgl/erx_lvgl.c`, `CHECK_MARK`, `LIST_ARROW`): the checkbox mark U+2713 and the
   drop-down arrow U+2193 must lie in the theme's range and in its font, which nothing checks and no test
   draws; a missing one shows LVGL's placeholder box.

@@ -8,7 +8,6 @@ require 'digest'
 require 'fileutils'
 require 'optparse'
 require 'timeout'
-require 'tmpdir'
 require_relative '../lib/erx/gpos'
 require_relative '../lib/erx/glyphs'
 require_relative '../lib/erx/runner'
@@ -17,7 +16,7 @@ require_relative '../../test/fixtures/gpos_tables'
 # The glyph step's kerning reader (Erx::Gpos.pairs) over mutated GPOS and GDEF
 # tables (docs/design-desktop-programs.md, "Kerning, on the host"). The seeds
 # are the theme's Inter fonts' tables as erx-raster reports them, which is
-# built first when it is missing (Raster.ensure), and the tables
+# built first when it is missing or stale (Raster.ensure), and the tables
 # test/fixtures/gpos_tables.rb builds. Each round changes, inserts and removes
 # bytes, cuts the tables short and writes offsets and counts near and past
 # their ends, and passes up to 64 glyph indices, some past any font's glyph
@@ -53,13 +52,11 @@ module Erx
     def font_seeds(root:)
       theme = ABI::Theme.read(root: root)
       ascii = (0x20..0x7e).map { |point| format('U+%04X', point) }
-      Dir.mktmpdir('erx-gpos-fuzz-') do |work|
-        runner = Runner.new(owner_root: work, log_dir: File.join(work, 'logs'))
-        program = Raster.ensure(root: root, runner: runner)
-        theme.roles.values.map { |role| Glyphs.font_file(theme, role) }.uniq.map do |font|
-          result = program.rasterise(font: File.join(root, font), size: 13, glyphs: ascii, runner: runner)
-          Seed.new(gpos: result.gpos, gdef: result.gdef, glyphs: result.glyphs.compact.map(&:index))
-        end
+      runner = Runner.new(owner_root: root, log_dir: File.join(root, 'build/logs'))
+      program = Raster.ensure(root: root, runner: runner)
+      theme.roles.values.map { |role| Glyphs.font_file(theme, role) }.uniq.map do |font|
+        result = program.rasterise(font: File.join(root, font), size: 13, glyphs: ascii, runner: runner)
+        Seed.new(gpos: result.gpos, gdef: result.gdef, glyphs: result.glyphs.compact.map(&:index))
       end
     end
 

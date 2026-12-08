@@ -153,7 +153,7 @@ TESTS = %w[test/erlang/erx_lvgl_screen.erl].freeze
     theme = Erx::ABI::Theme.read(root: ROOT)
     role = theme.roles.fetch('heading')
     letters = 6
-    h = Erx::Raster.locate(root: ROOT)
+    h = Erx::Raster.ensure(root: ROOT, runner: runner)
                    .rasterise(font: File.join(ROOT, Erx::Glyphs.font_file(theme, role)), size: role.size,
                               glyphs: ['U+0048'], runner: runner).glyphs.first
     inked = h.rows.flat_map { |row| row.bytes.each_index.select { |column| row.getbyte(column) >= 128 } }
