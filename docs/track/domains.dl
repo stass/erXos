@@ -1720,3 +1720,14 @@ item(id: :startup_authority_before_apps_start, title: "startup, authority before
   see(target: "docs/design-startup.md").
   tag(name: :planned_feature).
 }
+
+item(id: :svc_name_clash_manifest_app_tree, title: "facet registry: a manifest service and an app tree of the same name both list as `/svc/NAME`", severity: :low) {
+  body(text: """
+    `otp/erts/preloaded/src/erx_facets.erl`, `svc/1` and `entries/4`: the atom `data` and an app tree's
+    `{svc, <<"data">>}` both list as `/svc/data`, and the lookup's `lists:keyfind` takes the manifest's atom,
+    which sorts first, without a word. Unverified whether the system domain already refuses an app name equal
+    to a manifest service's; if it does not, refuse the clash where the name is admitted, or key the registry's
+    `/svc` entries by their text so a clash cannot be held. Found by review of the connection agent's fuzz target.
+    """).
+  tag(name: :bug).
+}

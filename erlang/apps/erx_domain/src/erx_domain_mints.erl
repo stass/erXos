@@ -911,6 +911,7 @@ admitted(Reply, ServerId, Key, State) ->
         false -> admitted_message(Reply, ServerId, State)
     end.
 
+%% erx-seed: domain-mints-grant-number
 admitted_tree({ok, {Pid, No} = Grant, Tree}, ServerId, Key, State) when is_pid(Pid), is_integer(No), No > 0 ->
     %% erx-seed: domain-mints-tree-name
     case is_owned_by(Pid, ServerId, State) andalso erx_9p_grammar:is_name(Tree) of

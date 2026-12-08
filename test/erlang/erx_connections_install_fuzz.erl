@@ -6,9 +6,10 @@
 %% installations {erx_facets_install, Tag, Name, Interface, Facet} in the system connection's
 %% envelope, in another domain's envelope and bare, with tags, names, interfaces and facets
 %% of every shape (no integer, no atom, no pid, another domain's pid, an interface that is no
-%% positive integer, a facet of a tree without its tree or whose tree is no plain name,
-%% a bare pid under an interface served as a tree and a facet of a tree under one served as
-%% messages),
+%% positive integer, a facet of a tree without its tree or whose tree is no plain name, a
+%% tree's grant without its number or whose number is no positive integer, a bare pid under
+%% an interface served as a tree and a facet of a tree under one served as messages, an app
+%% tree's {svc, Name} whose name is no plain name),
 %% tuples of the wrong size,
 %% the facets answer in another domain's envelope, and arbitrary terms. The test process
 %% plays the agent's kernel and its domain pid, as erx_connections_tests does.

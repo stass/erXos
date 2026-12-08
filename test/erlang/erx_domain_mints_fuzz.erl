@@ -12,8 +12,9 @@
 %% * reply: mint replies and installation acknowledgements with the right and wrong
 %%   tags (finished, never issued, not integers), from the server, the grantee and a
 %%   third domain, naming facets the server owns, facets of a third domain and forged
-%%   pids, trees that are no plain name, the reply shape of the other kind of service,
-%%   or no {ok, Pid} at all; interleaved with ends, restarts and deadlines.
+%%   pids, trees that are no plain name, grant numbers that are no positive integer, a
+%%   tree's reply without its grant, the reply shape of the other kind of service, or no
+%%   {ok, Pid} at all; interleaved with ends, restarts and deadlines.
 %% A shell here performs the core's actions as erx_domain_srv does: it arms and disarms
 %% deadlines, answers an installation in the system domain at once, and feeds back
 %% introductions, replies and deadlines later, in any order.
@@ -288,7 +289,8 @@ act({install, Tag, GranteeId, Name, Interface, Facet}, Event, Core, Shell) ->
                            {P, {ok, P}}
                    end,
     Event =:= {minted, ServerId, Tag, Reply} orelse fail(install_without_reply, Tag),
-    (node(Pid) =:= Node andalso owner(Pid) =:= ServerId) orelse fail(install_of_foreign_facet, Tag),
+    (is_pid(Pid) andalso node(Pid) =:= Node andalso owner(Pid) =:= ServerId)
+        orelse fail(install_of_foreign_facet, Tag),
     Interface =:= map_get({Server, Name}, ?INTERFACES) orelse fail(install_of_another_interface, Tag),
     case GranteeId of
         %% erx_domain_srv installs in the system domain's own registry and feeds the
@@ -315,15 +317,11 @@ progressed({introduced, Tag, ok}, Before, Actions, _After, _Shell) ->
     end;
 progressed({minted, Origin, Tag, Reply}, Before, Actions, _After, #shell{rows = Rows})
   when is_tuple(Reply), tuple_size(Reply) >= 2, element(1, Reply) =:= ok ->
-    %% The facet's pid: bare in a message service's reply, in its grant in a tree's.
-    Facet = case element(2, Reply) of
-                {Pid, _No} -> Pid;
-                Pid -> Pid
-            end,
-    Owned = [Key || is_pid(Facet), {_, Name} = Key := {minting, {S, _}, T} <- Before, T =:= Tag, S =:= Origin,
-                    Reply =:= honest_reply(Name, Facet),
+    Pid = reply_pid(element(2, Reply)),
+    Owned = [Key || is_pid(Pid), {_, Name} = Key := {minting, {S, _}, T} <- Before, T =:= Tag, S =:= Origin,
+                    Reply =:= honest_reply(Name, Pid),
                     {S2, ready, Node, _} <- [maps:get(element(1, grant_of(Key)), Rows, none)], S2 =:= S,
-                    node(Facet) =:= Node, owner(Facet) =:= S],
+                    node(Pid) =:= Node, owner(Pid) =:= S],
     case Owned of
         [_] -> lists:keymember(install, 1, Actions) orelse fail(honest_reply_refused, Tag);
         [] -> ok
@@ -335,6 +333,12 @@ progressed({installed, Origin, Tag}, Before, _Actions, After, _Shell) ->
     end;
 progressed(_Event, _Before, _Actions, _After, _Shell) ->
     ok.
+
+%% The pid a mint reply's second element names, the facet of a message service or the
+%% owner in a tree's grant; whatever else a reply holds there, which no honest reply
+%% does, is returned as it is, and progressed/5 asks nothing of it.
+reply_pid({Pid, _No}) -> Pid;
+reply_pid(Pid) -> Pid.
 
 %% After a step: each grant carries the oracle's pair, and the armed deadlines are
 %% exactly the pending operations'.
@@ -389,8 +393,8 @@ pending(Tag, Core) ->
     end.
 
 %% The reply an honest server sends to a mint of service Name with facet Facet: for a
-%% service served as a tree, the grant, the facet and its number, with its tree, named
-%% after the service; for any other, the facet alone.
+%% service served as a tree, the grant {Facet, 1} and its tree, named after the service;
+%% for any other, the facet alone.
 honest_reply(Name, Facet) ->
     case is_tree(Name) of
         true -> {ok, {Facet, 1}, atom_to_binary(Name)};
