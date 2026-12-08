@@ -1982,10 +1982,11 @@ module Erx
       0
     end
 
-    # tools/erx bench table NAME (docs/design-bench.md, "The board's table" under "Other systems on the same Raspberry Pi 4"): the board's
-    # side-by-side tables of NAME from each board system's newest record of it under the
-    # history, each run named first so its subject is shown beside its numbers. It reads
-    # records only: it boots nothing and writes nothing.
+    # tools/erx bench table NAME (docs/design-bench.md, "Other systems on the same Raspberry
+    # Pi 4", "The board's table"): the board's side-by-side tables of NAME from each board
+    # system's newest record of it under the history, each run named first so its subject
+    # is shown beside its numbers. It reads records only: it boots nothing and writes
+    # nothing.
     def self.bench_table(arguments)
       require_relative 'lib/erx/board_run'
       require_relative 'lib/erx/l4re_board'

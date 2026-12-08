@@ -100,30 +100,37 @@ class BenchSideBySideTest < Minitest::Test
     assert_equal [3 / 2r, nil], linux.entries.map(&:ratio)
   end
 
-# The board table of recorded runs (docs/design-bench.md, "The record"): each system's
-# newest run that holds a cell of the benchmark, a newer run of another benchmark and a
-# directory without a manifest passed over, and a system with no run left without one,
-# so its column says so rather than showing an older or another system's number.
-def test_the_newest_run_of_each_system_is_the_one_the_board_table_reads
-  Dir.mktmpdir do |history|
-    board = ->(system, cells) { boot(system, system == "erxos" ? 4 : 1, cells, clock: (ERXOS_CLOCK if system == "erxos"), kind: "pi4", details: {}) }
-    made = {
-      "pi4-4gb-erxos/20261201T000000Z-old" => board.("erxos", [histogram("same", "counter", 24)]),
-      "pi4-4gb-erxos/20261202T000000Z-new" => board.("erxos", [histogram("same", "counter", 48)]),
-      "pi4-4gb-erxos/20261203T000000Z-other" => board.("erxos", [histogram("same", "counter", 96)].map { |cell| cell.with(benchmark: "wake") }),
-      "pi4-4gb-l4re/20261201T000000Z-only" => board.("l4re", [mean("same")])
-    }
-    made.each_key { |run| FileUtils.mkdir_p(File.join(history, "bench", run)) && File.write(File.join(history, "bench", run, Record::MANIFEST), "{}") }
-    FileUtils.mkdir_p(File.join(history, "bench", "pi4-4gb-erxos", "20261204T000000Z-scratch"))
-    read = ->(run) { made.fetch(run.delete_prefix(File.join(history, "bench", ""))).record }
-    environments = %w[pi4-4gb-erxos pi4-4gb-l4re pi4-4gb-linux]
-    runs = Tables.newest_runs("probe", history: history, environments: environments, read: read)
-    assert_equal [[0, 0], %w[erxos l4re]], [runs.map(&:round), runs.map { |run| run.record.environment.system }]
-    same, = Tables.board_tables(BENCHMARK, runs, systems: %w[erxos l4re linux]).first.rows
-    assert_equal [ns(2000)], column(same, "erxos").entries.map { |entry| entry.values.fetch("p50") }
-    assert_includes Tables.render(Tables.board_tables(BENCHMARK, runs, systems: %w[erxos l4re linux])), "    no run"
+  # The board table of recorded runs (docs/design-bench.md, "The board's table"): each
+  # system's newest run that holds a cell of the benchmark, a newer run of another
+  # benchmark and a directory without a manifest passed over, and a system with no run
+  # left without one, so its column says so rather than showing an older number.
+  def test_the_newest_run_of_each_system_is_the_one_the_board_table_reads
+    Dir.mktmpdir do |history|
+      board = lambda do |system, cells|
+        boot(system, system == 'erxos' ? 4 : 1, cells, clock: (ERXOS_CLOCK if system == 'erxos'), kind: 'pi4', details: {})
+      end
+      wake = histogram('same', 'counter', 96).with(benchmark: 'wake')
+      made = {
+        'pi4-4gb-erxos/20261201T000000Z-old' => board.call('erxos', [histogram('same', 'counter', 24)]),
+        'pi4-4gb-erxos/20261202T000000Z-new' => board.call('erxos', [histogram('same', 'counter', 48)]),
+        'pi4-4gb-erxos/20261203T000000Z-other' => board.call('erxos', [wake]),
+        'pi4-4gb-l4re/20261201T000000Z-only' => board.call('l4re', [mean('same')])
+      }
+      made.each_key do |run|
+        FileUtils.mkdir_p(File.join(history, 'bench', run))
+        File.write(File.join(history, 'bench', run, Record::MANIFEST), '{}')
+      end
+      FileUtils.mkdir_p(File.join(history, 'bench', 'pi4-4gb-erxos', '20261204T000000Z-scratch'))
+      read = ->(run) { made.fetch(run.delete_prefix(File.join(history, 'bench', ''))).record }
+      runs = Tables.newest_runs('probe', history: history, environments: %w[pi4-4gb-erxos pi4-4gb-l4re pi4-4gb-linux],
+                                         read: read)
+      assert_equal [[0, 0], %w[erxos l4re]], [runs.map(&:round), runs.map { |run| run.record.environment.system }]
+      tables = Tables.board_tables(BENCHMARK, runs, systems: %w[erxos l4re linux])
+      same, = tables.first.rows
+      assert_equal [ns(2000)], column(same, 'erxos').entries.map { |entry| entry.values.fetch('p50') }
+      assert_includes Tables.render(tables), '    no run'
+    end
   end
-end
 
   # On the board each system boots in its own form, erXos on four CPUs and L4Re on one,
   # so the board table sets every run beside each cell and names no CPU form.

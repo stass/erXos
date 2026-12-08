@@ -12,7 +12,9 @@ operation = Erx::BenchSuite::Operation
 cell = Erx::BenchSuite::LandingCell
 Erx::BenchSuite.declare_benchmark(
   operations: [
-    operation.new(name: 'share-equal', profile: 'sustained', result: 'every thread runs in each window')
+    operation.new(name: 'share-equal', profile: 'sustained', result: 'every thread runs in each window',
+                  counterparts: { 'linux' => 'the same spinners of one process pinned to the same CPU, ' \
+                                                'under the default policy at the default priority' })
   ],
   landing: {
     'native' => [

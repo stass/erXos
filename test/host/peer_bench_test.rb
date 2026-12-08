@@ -46,6 +46,19 @@ class PeerBenchTest < Minitest::Test
     end
   end
 
+  # The kernel table's declarations name a Linux counterpart for exactly the operations
+  # the file measures (docs/design-bench.md, "Counterparts"), so the side-by-side table
+  # shows every Linux cell a run measured, and prints none only where Linux has no act.
+  def test_the_declarations_name_a_counterpart_for_each_measured_operation
+    %w[nullcall wake vm sched].each do |name|
+      operations = Erx::BenchSuite.benchmark(name).operations
+      imported(name)[:cells].group_by(&:operation).each do |operation, cells|
+        measured = cells.any? { |cell| cell.status == 'measured' }
+        assert_equal measured, operations.fetch(operation).counterparts.key?('linux'), "#{name}.#{operation}"
+      end
+    end
+  end
+
   def test_a_native_set_run_calibrates_cpu_0_against_the_last
     pairs = imported('wake')[:clock].fetch('pairs')
     assert_equal [[0, CPUS.fetch('wake') - 1]], pairs.map { |pair| pair.fetch('cpus') }
