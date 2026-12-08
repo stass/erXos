@@ -1327,7 +1327,7 @@ Each states its part of the design by citing this one.
 | [design-abi.md](design-abi.md) | interfaces declaring rights and their default; tree interfaces taking no quantities; `offered_to apps` as the allow-list of every offer, on `net`, `windows`, `ble`, `inspect`, `media_raw`, `clock` and `login` (D8) |
 | [design-files.md](design-files.md) | a grant's root as the whole tree, the grantee's own part as its service's role says, or, for a package, one file; mounts from the service row |
 | [design-service-namespace.md](design-service-namespace.md#who-reads-it) | coverage read from the one record, as it states |
-| [design-bluetooth.md](design-bluetooth.md), [design-ssh.md](design-ssh.md), [design-wifi.md](design-wifi.md) | each store's holder, and `wifi_etc`'s administrators, as lines (D5); `login_keys` `ro` and `confined`, to the system domain and, in development builds only, the system principal's templates ([design-ssh.md](design-ssh.md#roots-login-keys-on-the-medium), "Who publishes it"; D6) |
+| [design-bluetooth.md](design-bluetooth.md), [design-ssh.md](design-ssh.md), [design-wifi.md](design-wifi.md) | each store's holder, and `wifi_etc`'s administrators, as lines (D5); `login_keys` `ro` and `confined`, to the system domain and, in development builds only, the system principal's templates ([design-ssh.md](design-ssh.md#login-keys-on-the-medium), "Who publishes it"; D6) |
 | [design-drives.md](design-drives.md#raw-sectors) | `media_raw` an interface of its own, held by its lines in every build and offered to apps as a board chooses; `media` offered to no app, its interface carrying no mark (D8) |
 | the book's chapters 11, 14, 16 to 19 and 23 | the manifest's grants as one relation |
 
