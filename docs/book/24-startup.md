@@ -809,9 +809,15 @@ records at its gate; the call that starts the stop fires the thread's
 13-second deadline takes up the 3-second one at once
 ([section 8.5.3](08-kernel-interface.md#853-gates-for-faults-and-exits)). The
 domains asked are all but the **kept set**, the domains the next two
-steps need: the storage services, the media service, the vault and
-whatever they depend on, directly or through others, which the
-manifest check computes beside the boot order. So the WiFi domain can
+steps need: those holding a writable window on a medium, the storage
+services and the media service, the vault, and whatever they depend
+on, directly or through others: a service they hold, the driver's
+domain behind a window they hold, the PCIe domain behind a PCIe device.
+The manifest check computes it beside the boot order, from the same
+relation; on both boards it is the storage, media, USB and PCIe
+domains. From the start of the end, the domain service stops only a
+domain still booting, so a domain asked to stop is stopped by the
+deadline alone. So the WiFi domain can
 leave its network while the storage domain that carries its last
 request still runs, and a session's application can save its state to
 storage that has not yet frozen

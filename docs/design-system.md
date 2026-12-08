@@ -307,17 +307,18 @@ manifest holds:
   session template today; principals added at run time are the
   packaging design's ([design-apps.md](design-apps.md#packaging)).
 * **The boot order**, the configured domains in an order in which every
-  domain follows every configured domain whose service its facets name,
-  and every row holding a `pci` device follows the PCIe domain
-  ([design-pcie.md](design-pcie.md#the-catalogue-and-gives)), which the
-  check computes, breaking ties by stable name order.
+  domain follows every configured domain that serves it: one whose
+  service its facets name, the holder of the unit whose device a window
+  it holds lies on, and, for a row holding a `pci` device, the PCIe
+  domain ([design-pcie.md](design-pcie.md#the-catalogue-and-gives)),
+  which the check computes, breaking ties by stable name order.
 * **The kept set**, the configured domains the ordered end's preparation
-  needs: those serving a durability facet the manifest grants the
-  system domain, the vault, and every configured domain one of them
-  follows by the boot order's relation, directly or through others,
-  which the check computes with the boot order and writes as a `kept`
-  mark on each configured-domain row it holds
-  ([Stopping the domains](#stopping-the-domains)).
+  needs: those holding a window of a role `abi/manifest.txt` marks
+  `configured` and `writable` (`data`, `vault` and `drive`), the vault,
+  and every configured domain one of them follows by the boot order's
+  relation, directly or through others, which the check computes with
+  the boot order and writes as a `kept` mark on each configured-domain
+  row it holds ([Stopping the domains](#stopping-the-domains)).
 * **In a development build only**, the native programs of a partial boot
   ([Boot](#boot)).
 
@@ -501,9 +502,10 @@ violation fails the build with the property, the record and the field:
    development and release builds are admitted alike.
    The packer sets the boot image's `ERX_PACK_UNCONFINED_DMA` exactly
    when the manifest gives an unconfined device.
-10. **The domains have a boot order:** no configured domain's facets lead
-    back to it, so the check can order every server before its clients,
-    and it writes that order.
+10. **The domains have a boot order:** no configured domain follows
+    itself, through its facets, its windows and its `pci` devices, by
+    the boot order's relation, so the check can order every server
+    before its clients, and it writes that order.
 11. **The rescue configuration stands alone:** every facet of a domain
     the rescue configuration starts names the system release or another
     domain it starts, and it starts no domain that holds a network device.
@@ -2194,12 +2196,13 @@ deadline, above the 4 s of the domains' stop with its confirmation and
 the 2 s and 5 s of the two preparation steps, before returning. There is one record: another begin cannot
 replace it or extend the deadline. From then until the machine ends, no
 domain is created or restarted, a restart already scheduled included,
-and no ready report publishes a service. A domain of the kept set that
-reports ready after the begin is stopped instead of getting its
-providers' facets, so a prepared service cannot come back writable; any
-other domain's late ready report is dropped with a log line, and the
-domain stays in the stop's cohort, asked to stop like every domain whose
-agent has reported ([Stopping the domains](#stopping-the-domains)).
+and no ready report publishes a service. An agent report after the
+begin stops its domain, which is still booting and holds nothing; a
+ready report after the begin publishes no provider, stops nothing and
+is logged, so no service that reports after the begin comes back
+writable, and its domain runs on until the stop asks it or, kept, until
+the machine ends ([Stopping the domains](#stopping-the-domains), who
+stops a domain during the end).
 
 **How the fault thread keeps the deadlines.** Each turn of its loop,
 under the library's lock, the fault thread first acts on every deadline
@@ -2355,29 +2358,68 @@ by the thread that already owns the ending record's deadline and runs
 no Erlang, so neither a hung domain nor a domain service that loses the
 ask can keep a domain running past it. The rest follows.
 
-**Which domains are asked.** The preparation needs the domains it asks,
-each storage service and the media service for the freeze and the vault
-for the quiesce, and every configured domain one of them depends on,
-directly or through others, by the relation the boot order is built
-from: a domain whose service its facets name, and the PCIe domain for a
-holder of a `pci` device ([The manifest](#the-manifest), the boot
-order). The manifest check computes that set, the **kept set**, from
-the same relation as it computes the boot order, and marks each
+**Which domains are asked.** The preparation needs the domains it asks
+and every configured domain one of them depends on. The **roots** are
+the domains that keep written bytes on a medium, which the freeze asks,
+and the vault, which the quiesce asks. The manifest already states which
+domains keep written bytes: a domain reaches a medium only through a
+window ([design-storage.md](design-storage.md#invariants), PW1), and the
+roles `abi/manifest.txt` marks both `configured` and `writable`, `data`,
+`vault` and `drive`, are exactly the windows of the data partition's
+storage service, the vault's storage service and the media service, the
+three services a durability facet freezes
+([design-storage.md](design-storage.md#interfaces)). So a root is a
+configured domain that holds such a window, or the configured domain of
+kind `secret`, the vault. A read-only window, `system`, `record_volume`
+or `verified_image`, makes no root: the preparation reads nothing.
+
+A domain **follows** another, by the one relation the boot order is
+built from ([The manifest](#the-manifest), the boot order), when
+
+* its facets name a service the other serves;
+* it holds a window on a device of a unit the other holds: a `drive`
+  window is a grant the device's holder serves ([Facets a configured
+  domain serves](#facets-a-configured-domain-serves), "A drive window as
+  a grant"), and any other window that crosses a domain is served by
+  that holder's block driver
+  ([design-storage.md](design-storage.md#data-model)); or
+* its units hold a `pci` device and the other is the PCIe domain, which
+  raises the function
+  ([design-pcie.md](design-pcie.md#the-catalogue-and-gives)).
+
+The manifest check computes the **kept set**, the roots and every
+configured domain a root follows, directly or through others, from the
+same relation as it computes the boot order, and marks each
 configured-domain row in it `kept`; the domain library's planner copies
 the mark into the domain's record with the rest of the row, and nothing
-at run time computes it. Every other live domain is in the stop's
-**cohort**, which `erx_dom_end_stop()` fixes in the library when the
-coordinator calls it: every session, app and command
-domain, and every configured domain the preparation does not depend
-on, the WiFi and network domains among them in the default manifests.
-Since no domain is created after the begin, the cohort is closed. So
-the WiFi domain can leave its network while the storage domain, whose
-`sdio` service carries that last request, still runs
+at run time computes it. In both default manifests the set is the
+storage domain, which holds the `data` window on its own card or disk;
+the media domain, which holds the drive window `disk0`; the USB domain,
+which holds that window's device, the xHCI controller; and the PCIe
+domain, since the USB domain holds a `pci` device. The display, network
+and web domains on QEMU `virt`, and the display, network, Bluetooth and
+WiFi domains on the Raspberry Pi 4, are asked.
+
+The roots are read from the windows rather than from the durability
+facet rows because a window is what makes a domain keep bytes, while
+its durability facet is only how the system domain reaches it. A
+manifest whose storage domain served no durability facet would still
+send the sessions' last writes and the WiFi domain's leave to that
+domain, so it must stay up through the stop whether or not the freeze
+can reach it; what the freeze then reports is step 2's.
+
+Every other live domain is in the stop's **cohort**, which
+`erx_dom_end_stop()` fixes in the library when the coordinator calls
+it: every session, app and command domain, and every configured domain
+the preparation does not depend on. Since no domain is created after the
+begin, the cohort is closed. So the WiFi domain can leave its network
+while the storage domain, whose `sdio` service carries that last
+request, still runs
 ([design-wifi.md](design-wifi.md#leaving-as-the-stack-stops)), and a
 session's application can write its state to a storage service that
-has not yet frozen. A durability facet the system domain's registry
-holds of a domain outside the kept set, which no default manifest gives
-it, is asked with the rest; the freeze then reports that service as one
+has not yet frozen. A durability facet the system domain holds of a
+domain outside the kept set, which neither default manifest gives it,
+is asked with the rest; the freeze then reports that service as one
 that ended before it froze, an unsuccessful freeze as for any service
 that ended.
 
@@ -2492,13 +2534,35 @@ bound under hostile load
 FD20), so there a stop can stay unknown at 1 s; the ending record's
 deadline bounds the end either way.
 
-**Late ready reports and restarts.** No domain is restarted after the
-begin, so a restart timer that fires later starts nothing, and a domain
-that ends during the stop, however it ends, stays down. A domain of the
-cohort whose ready report arrives after the begin keeps its place in the
-stop: its report publishes no provider and does not stop it, so an incarnation that restarted just before the end and has
-already been asked runs its applications' stop within the same
-deadline as every other.
+**Who stops a domain during the end.** From the begin, the domain
+service stops a domain for its own reasons only while that domain's
+agent has not reported: a domain still booting has started no
+application and holds no facet, so stopping it loses nothing. Its
+agent report after the begin is answered `ending` and stops it, as its
+boot timeout does, and the stop stops it at once if it is still booting
+then. A domain whose agent has reported is stopped by nothing the
+domain service decides. Its boot timeout, a request to stop it and the
+loss of its system connection each leave it running, with a log line,
+and its ready report publishes no provider and stops nothing. The stop
+asks it if it is of the cohort, and the library stops it at the
+deadline if it has not ended; a kept domain runs until the machine
+ends. The domain service's pure core, `erx_domain_core`, owns the rule:
+every stop the service makes for its own reasons asks the core first,
+and once the end has begun the core refuses a domain whose agent has
+reported. So an asked domain's end `stopped` has one cause, the
+library's stop at the deadline, and the answer's count of the domains
+stopped at the deadline, with the `error` line naming each, says what
+happened. Telling the causes apart after the fact instead would need a
+cause in each exit record for the sake of one log count, and would
+still let a boot timeout cut an asked domain's applications' stop
+short.
+
+**Restarts.** No domain is restarted after the begin, so a restart
+timer that fires later starts nothing, and a domain that ends during
+the stop, however it ends, stays down. An incarnation that restarted
+just before the end and has already been asked runs its applications'
+stop within the same deadline as every other, whenever its ready report
+comes.
 
 **Failures while stopping.** A domain that crashes or faults while it
 stops ends as `crash` or `{fault, Kind}`, is recorded as any end, is
@@ -2529,16 +2593,26 @@ once per domain.
 library over its hosted backend and of the domain service with stand-in
 domains, and the `machine_end` QEMU cells, each with its seeded fault:
 
-* **The kept set**, in the manifest check's tests, over a manifest in
-  which the media service holds a facet of a USB domain, the USB domain
-  holds a `pci` device, so it follows the PCIe domain, and the WiFi
-  domain holds the storage domain's `sdio`: the set is the storage
-  domains, the vault's storage domain, the vault, the media service, the
-  USB domain and, two edges below the media service, the PCIe domain,
-  and neither the WiFi nor the network domain. Seeds: a set that keeps
-  only the roots and what they name directly, which drops the PCIe
-  domain; a set that follows the relation the wrong way, which takes in
-  the WiFi domain.
+* **The kept set**, in the manifest check's tests, over each default
+  manifest as the build assembles it, the common part followed by the
+  board's (`Erx::Platform#manifest_source`), admitted with the stand-in
+  planner the check's other tests use, reading the `kept` mark of every
+  configured-domain row the check writes: on `qemu-virt` the marked rows
+  are exactly the media, PCIe, storage and USB domains, and none of the
+  display, network and web domains; on `raspi4b` exactly the same four,
+  and none of the Bluetooth, display, network and WiFi domains, though
+  the WiFi domain holds the storage domain's `wifi_sdio` and the display
+  domain the USB domain's `usb_input`. Seeds: a relation without the
+  window edge, which drops the USB and PCIe domains on both boards; the
+  roots taken from the durability facets the manifest grants the system
+  domain in place of the writable windows, which drops the storage
+  domain on both; a set that keeps only the roots and what they follow
+  directly, which drops the PCIe domain, two edges below the media
+  domain; a relation followed the wrong way, which drops the USB and
+  PCIe domains on both boards and takes in the Bluetooth and WiFi
+  domains on the Pi. Neither default
+  manifest configures the vault, so a manifest that does adds its
+  expected set, the vault and its storage domain among it, to this test.
 * **The wake**, in the library's host tests, over a stand-in of
   `erx_ipc_wait` and `erx_irq_trigger` that keeps one undelivered fire
   at the bound thread, as both kernels do, since the hosted backend
@@ -2611,9 +2685,17 @@ domains, and the `machine_end` QEMU cells, each with its seeded fault:
   a restart timer of another configured domain is pending: the stand-in
   gets one `erx_stop`, its application's `terminate/2` runs, it ends
   `{halt, 0}`, no provider of its ready report is published, and the
-  timer starts nothing. Seeds: the ready-report rule of the begin applied
-  to every domain, which stops the stand-in before its `terminate/2`
-  runs; a restart timer that is not checked against the begin's mark.
+  timer starts nothing. Seeds: a ready report after the begin that stops
+  its domain, as an agent report does, which stops the stand-in before
+  its `terminate/2` runs and counts it stopped at the deadline; a
+  restart timer that is not checked against the begin's mark.
+* **A boot timeout during the stop**: a stand-in whose agent reported
+  before the begin and whose init never reports ready, its boot timeout
+  falling 1 s into the stop: it is asked, the timeout stops nothing and
+  logs its line, the stand-in ends `{halt, 0}` and is counted so, and no
+  `error` line names it. Seed: a boot timeout that stops a domain whose
+  agent has reported once the end has begun, which counts the stand-in
+  as stopped at the deadline and logs `NAME did not stop within 3 s`.
 * **A domain service that does not answer**: the coordinator asks the
   library at 4 s and, every domain having been stopped by the fault
   thread, starts step 1. Seed: a coordinator that waits without a
