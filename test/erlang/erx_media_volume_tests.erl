@@ -489,6 +489,7 @@ the_ordered_end_freezes_the_media_before_the_stop_test() ->
     Durability = durability_facet(fun() -> erx_media_drive:freeze(fun() -> [Drive] end) end),
     Self = self(),
     {ok, Machine} = erx_machine:start_link(#{stop => fun(End) -> Self ! {stopped, End}, ok end,
+                                             domains => fun(_End) -> {{ok, #{halted => 1, deadline => 0, otherwise => 0}}, []} end,
                                              held => fun() -> #{durability => Durability} end}),
     unlink(Machine),
     try

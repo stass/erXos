@@ -1347,3 +1347,114 @@ erx_dom_unit_undo(const erx_dom_unit_plan_t *plan, uint32_t applied,
 {
 	return (erx_dom_steps_undo(plan->steps, plan->nsteps, applied, undo));
 }
+
+/*
+ * The ordered end (docs/design-system.md, "Shutting down" and "Stopping the
+ * domains"). The record is written only here, so its deadlines are fixed
+ * once: a second begin or stop is refused and leaves them as they were.
+ */
+
+/* The clock's now plus ns, saturating: a deadline past the clock's end is never reached. */
+static uint64_t
+life_after(uint64_t now, uint64_t ns)
+{
+	uint64_t at;
+
+	return (life_add(now, ns, &at) ? at : UINT64_MAX);
+}
+
+erx_status_t
+erx_dom_end_begin(erx_dom_view_t *view, uint32_t how, uint64_t now)
+{
+	if (how != ERX_END_OFF && how != ERX_END_RESET)
+		return (ERX_EINVAL);
+	if (view->ending.how != 0)
+		return (ERX_EBUSY);
+	view->ending = (erx_dom_ending_t){ .how = how,
+	    .end_by = life_after(now, ERX_DOM_ENDING_NS) };
+	return (ERX_OK);
+}
+
+/* A domain of the stop's cohort: built or running, and not kept for the preparation. */
+static bool
+life_in_cohort(const erx_dom_t *dom)
+{
+	return (life_alive(dom) && !dom->kept);
+}
+
+erx_status_t
+erx_dom_end_stop(erx_dom_view_t *view, uint64_t now, uint32_t *ids,
+    uint32_t max, uint32_t *count)
+{
+	uint32_t n = 0;
+
+	if (view->ending.how == 0)
+		return (ERX_EINVAL);
+	if (view->ending.stop_by != 0)
+		return (ERX_EBUSY);
+	for (uint32_t slot = 0; slot < view->max_domains; slot++)
+		n += life_in_cohort(&view->domains[slot]) ? 1 : 0;
+	if (n > max)
+		return (ERX_ELIMIT);
+	n = 0;
+	for (uint32_t slot = 0; slot < view->max_domains; slot++) {
+		erx_dom_t *const dom = &view->domains[slot];
+
+		dom->cohort = life_in_cohort(dom) ? ERX_DOM_COHORT_IN : ERX_DOM_COHORT_NONE;
+		if (dom->cohort != ERX_DOM_COHORT_NONE)
+			ids[n++] = dom->id;
+	}
+	view->ending.stop_by = life_after(now, ERX_DOM_STOP_NS);
+	*count = n;
+	return (ERX_OK);
+}
+
+erx_status_t
+erx_dom_end_unstopped(const erx_dom_view_t *view, uint32_t *ids, uint32_t max,
+    uint32_t *count)
+{
+	uint32_t n = 0;
+
+	if (view->ending.stop_by == 0)
+		return (ERX_EINVAL);
+	for (uint32_t slot = 0; slot < view->max_domains && n < max; slot++) {
+		const erx_dom_t *const dom = &view->domains[slot];
+
+		if (dom->cohort != ERX_DOM_COHORT_NONE && life_alive(dom))
+			ids[n++] = dom->id;
+	}
+	*count = n;
+	return (ERX_OK);
+}
+
+erx_dom_due_t
+erx_dom_end_due(erx_dom_view_t *view, uint64_t now,
+    erx_dom_action_t *action, uint64_t *wait_by)
+{
+	const erx_dom_ending_t *const ending = &view->ending;
+
+	*wait_by = UINT64_MAX;
+	if (ending->how == 0)
+		return (ERX_DOM_DUE_WAIT);
+	if (now >= ending->end_by)
+		return (ERX_DOM_DUE_END);
+	*wait_by = ending->end_by;
+	if (ending->stop_by == 0)
+		return (ERX_DOM_DUE_WAIT);
+	if (now < ending->stop_by) {
+		*wait_by = ending->stop_by;
+		return (ERX_DOM_DUE_WAIT);
+	}
+	for (uint32_t slot = 0; slot < view->max_domains; slot++) {
+		erx_dom_t *const dom = &view->domains[slot];
+
+		if (dom->cohort != ERX_DOM_COHORT_IN || !life_alive(dom) ||
+		    dom->stop.kind != ERX_DOM_END_NONE)
+			continue;
+		dom->cohort = ERX_DOM_COHORT_OVERDUE;
+		/* A living record's id is valid and 0 is no kernel status, so the plan is a STOP. */
+		(void)erx_dom_plan_stop(view, dom->id, 0, action);
+		return (ERX_DOM_DUE_STOP);
+	}
+	return (ERX_DOM_DUE_WAIT);
+}

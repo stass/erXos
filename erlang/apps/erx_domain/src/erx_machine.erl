@@ -13,8 +13,9 @@ which the system shell's `reboot` and `halt` ask (erx_machine_fs).
 The coordinator takes requests one at a time. The first one it accepts is
 the machine's end: it writes the one log line, at `critical`, `rebooted
 by P` for `reset` or `powered off by P` for `off`, where P is the
-user's name, answers `ok`, begins the end at the domain service, runs the
-ordered end's freeze and asks init to stop. Every later request, whatever its
+user's name, answers `ok`, begins the end at the domain service, stops the
+domains the preparation does not need, runs the ordered end's freeze and
+asks init to stop. Every later request, whatever its
 source, is answered `busy` and logs nothing.
 
 **The begin** tells the domain service that the end has begun
@@ -22,10 +23,24 @@ source, is answered `busy` and logs nothing.
 machine ends it creates and restarts no domain (erx_domain_core:end_begin/1),
 so a service the freeze finished cannot come back writable, as a media domain
 restarted after the freeze would mount its volumes again. The domain service
-keeps that mark, as the domain library's ending record of erx_dom_end_begin
-would (TODO.md, the ordered end), and the coordinator waits for its answer at
+keeps that mark beside the domain library's ending record, which refuses
+every creation in the library, and the coordinator waits for its answer at
 most 1 s; a domain service that does not answer prevents no end, and the
 coordinator logs that a domain may still be restarted.
+
+**The stop of the domains** (docs/design-system.md, "Stopping the domains")
+comes before the freeze, so what a session, the WiFi domain or the network
+domain does on its way out is done, the WiFi domain's leave of its network
+among it, and what they write is in the freeze. The coordinator installs the
+domain library's ending record (erx_domain_lib:end_begin/1), has the library
+fix the stop's cohort (erx_domain_lib:end_stop/0), every domain outside the
+manifest's kept set, and hands it to the domain service
+(erx_domain:end_stop/1), which asks each domain to stop through its own
+init:stop/0. It waits for the service's counts at most 4 s, the stop's 3 s
+deadline and 1 s more, and then asks the library which of the cohort it has
+not seen end (erx_domain_lib:end_unstopped/0): none confirms the stop and
+logs the counts at `notice`; any left logs one `error` line naming them.
+Either way the end goes on, so no domain holds it past that wait.
 
 **The freeze** is step 2 of "Shutting down": the coordinator asks every
 durability facet the system domain holds (erx:caps/1), each a service that
@@ -41,23 +56,26 @@ answer leaves one line saying the grants are unknown. No outcome selects anythin
 the end goes on whatever each service answered, as a service that does not
 answer cannot prevent it.
 
-The decisions are pure, decide/3 and outcome/2; the log lines, the answer,
-the checkpoints and init's stop are the effects, and a test hands
-start_link/1 stand-ins for the stop, the begin, the facets the freeze asks and the
-grants.
+The decisions are pure, decide/3, stopped/2 and outcome/2; the log lines, the
+answer, the stop of the domains, the checkpoints and init's stop are the
+effects, and a test hands start_link/1 stand-ins for the stop, the begin, the
+stop of the domains, the facets the freeze asks and the grants.
 """.
 -behaviour(gen_server).
 
 -include("generated/erx_abi.hrl").
 
 -export([start_link/0, start_link/1, request/2]).
--export([decide/3, outcome/2]).
+-export([decide/3, stopped/2, outcome/2]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 -export_type(['end'/0, principal/0]).
 
 %% How long the freeze waits for every durability facet's answer (docs/design-system.md,
 %% "Shutting down", step 2).
 -define(FREEZE_TIMEOUT, 5000).
+%% How long the coordinator waits for the domain service's counts of the stop: the
+%% stop's 3 s deadline and 1 s more (docs/design-system.md, "Confirming the stop").
+-define(STOP_TIMEOUT, 4000).
 %% How long the begin waits for the domain service's answer, before the freeze.
 -define(BEGIN_TIMEOUT, 1000).
 
@@ -67,6 +85,13 @@ grants.
 -type principal() :: binary().
 -doc "The request the coordinator accepted, or none yet.".
 -type ending() :: none | {'end'(), binary()}.
+-doc """
+What the stop of the domains came to: the domain service's answer, its
+counts, or `unknown` for none by the deadline, and the ids the library has
+not seen end, or `unknown` when it did not answer; or the library's refusal
+of the stop.
+""".
+-type stop_outcome() :: {term(), [pos_integer()] | unknown} | {refused, term()}.
 -doc """
 What a freezing checkpoint came to, as gen_server:receive_response/2 gives it: an
 answer, no answer by the deadline, or the facet's end first; or not_installed for a
@@ -83,12 +108,14 @@ start_link() ->
 As start_link/0, with a test's stand-ins: for init's stop under `stop`, a fun
 of the accepted end; for the begin under `end_begin`, a fun answering `ok`, or
 `unknown` for no answer, as the domain service's answer to
-erx_domain:end_begin/0 comes to; for the facets the freeze asks under `held`, a fun
+erx_domain:end_begin/0 comes to; for the stop of the domains under `domains`, a fun of the accepted end
+answering a stop_outcome(); for the facets the freeze asks under `held`, a fun
 answering them by name, as erx:caps/1 does; and for the names the manifest
 grants under `granted`, a fun of the freeze's deadline answering them, or
 `unknown` for no answer, as erx_domain:system_granted/1 does.
 """.
 -spec start_link(#{stop => fun(('end'()) -> ok), end_begin => fun(() -> ok | unknown),
+                   domains => fun(('end'()) -> stop_outcome()),
                    held => fun(() -> #{atom() => pid()}),
                    granted => fun((integer()) -> [atom()] | unknown)}) ->
           {ok, pid()}.
@@ -120,6 +147,24 @@ verb(reset) -> <<"rebooted">>;
 verb(off) -> <<"powered off">>.
 
 -doc """
+The log line for the stop of the domains that came to Answer, the domain
+service's, and Unstopped, the library's: `notice` with the counts once the
+library has seen every domain of the cohort end, and `error` naming each one
+it has not, or the library's refusal.
+""".
+-spec stopped(term(), [pos_integer()] | unknown) -> {notice | error, iodata()}.
+stopped(_Answer, unknown) ->
+    {error, <<"stop of the domains not confirmed: the library did not answer">>};
+stopped({ok, #{halted := Halted, deadline := Deadline, otherwise := Otherwise}}, []) ->
+    {notice, io_lib:format("the domains stopped: ~b halted, ~b at the deadline, ~b otherwise",
+                           [Halted, Deadline, Otherwise])};
+stopped(_Answer, []) ->
+    {notice, <<"the domains stopped; the domain service gave no counts">>};
+stopped(_Answer, Unstopped) ->
+    {error, ["stop of the domains not confirmed: ",
+             lists:join(<<", ">>, [integer_to_binary(Id) || Id <- Unstopped])]}.
+
+-doc """
 The log line for the freezing checkpoint of the facet Name that came to
 Response: `{notice, Line}` for `ok` and `{error, Line}` otherwise. Only an
 atom of the answer or of the facet's end reaches the line; any other term,
@@ -145,6 +190,7 @@ outcome(Name, not_installed) ->
 init(Args) ->
     {ok, #{ending => none, stop => maps:get(stop, Args, fun stop/1),
            end_begin => maps:get(end_begin, Args, fun end_begin/0),
+           domains => maps:get(domains, Args, fun stop_domains/1),
            durability => #{held => maps:get(held, Args, fun held/0),
                            granted => maps:get(granted, Args, fun granted/1)}}}.
 
@@ -154,17 +200,19 @@ init(Args) ->
 %% domain service's own records, so no text a session wrote reaches the log.
 -doc false.
 handle_call({request, End, Principal}, From,
-            #{ending := Ending, stop := Stop, end_begin := Begin, durability := Durability} = State) ->
+            #{ending := Ending, stop := Stop, end_begin := Begin, domains := Domains,
+              durability := Durability} = State) ->
     case decide(Ending, End, Principal) of
         busy ->
             {reply, busy, State};
         {accept, Accepted, Line} ->
             logger:critical("~ts", [Line]),
             gen_server:reply(From, ok),
-            %% The begin comes first, so no domain the freeze finished starts again; the
-            %% stop runs whatever the begin and the freeze came to, an exception included.
+            %% The begin comes first, so no domain the freeze finished starts again; then
+            %% the stop of the domains, so what they write is in the freeze; init's stop
+            %% runs whatever the others came to, an exception included.
             try
-                try began(Begin()) after freeze(Durability) end
+                try began(Begin()), log(stop_line(Domains(End))) after freeze(Durability) end
             after
                 ok = Stop(End)
             end,
@@ -187,6 +235,34 @@ began(ok) ->
     ok;
 began(unknown) ->
     logger:error("~ts", [<<"the domain service did not answer the end's begin within 1 s">>]).
+
+stop_line({refused, Reason}) ->
+    {error, io_lib:format("the stop of the domains did not run: ~0p", [Reason])};
+stop_line({Answer, Unstopped}) ->
+    stopped(Answer, Unstopped).
+
+%% The stop of the domains: the library's record and cohort, the domain service's ask of
+%% each, its counts by ?STOP_TIMEOUT, then what the library has not seen end. A refusal
+%% of the begin is a second begin, by an end the coordinator did not take, so the stop
+%% still runs under the record it installed.
+stop_domains(End) ->
+    _ = erx_domain_lib:end_begin(End),
+    case erx_domain_lib:end_stop() of
+        {ok, Cohort} ->
+            Answer = case gen_server:receive_response(erx_domain:end_stop(Cohort), ?STOP_TIMEOUT) of
+                         {reply, Reply} -> Reply;
+                         _NoAnswer -> unknown
+                     end,
+            {Answer, unstopped()};
+        {error, Reason} ->
+            {refused, Reason}
+    end.
+
+unstopped() ->
+    case erx_domain_lib:end_unstopped() of
+        {ok, Ids} -> Ids;
+        {error, _Refused} -> unknown
+    end.
 
 %% Step 2: every held facet's freezing checkpoint asked at once, each by a process of its
 %% own; then the facets the manifest grants read against the same deadline, a query that

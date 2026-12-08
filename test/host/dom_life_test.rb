@@ -399,6 +399,14 @@ DEVICES = {
     expected.each { |name, want| assert_equal want.to_s, results.fetch(name), name }
   end
 
+  # The ordered end's record: the begin, the cohort and its deadline stop, and
+  # what is left unstopped (docs/design-system.md, "Stopping the domains").
+  def test_the_ordered_end_fixes_its_cohort_and_stops_each_once_at_the_deadline
+    lines = run_driver(driver, 'ending', check: false)
+    assert_empty lines.grep(/\AFAIL/)
+    assert_equal 'ending failures=0', lines.last
+  end
+
   def compiler = ENV.fetch('ERX_CLANG', 'clang')
 
   def build_driver(life, name:, core: File.join(@root, CORE))

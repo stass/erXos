@@ -1008,7 +1008,7 @@ boot_configured(erx_dom_view_t *view, const erx_manifest_view_t *manifest, erx_d
 		    .release = domain.release, .release_files = domain.release_files, .runtime = domain.runtime,
 		    .memory = profile.memory, .outer = profile.outer, .grant = profile.grant,
 		    .spaces = profile.spaces, .lane = profile.lane, .connections = profile.connections,
-		    .band = profile.band };
+		    .band = profile.band, .kept = (domain.marks & ERX_MF_DOMAIN_MARKS_KEPT) != 0 };
 		if (!boot_limits(manifest, domain.limits, &row->runtime_limits))
 			return ("manifest: a configured domain names no limits record");
 		if (domain.name.length == 0 || domain.name.length > ERX_DOM_NAME_MAX)

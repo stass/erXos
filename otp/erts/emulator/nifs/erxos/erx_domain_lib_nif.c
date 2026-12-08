@@ -684,6 +684,66 @@ end_commit_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 }
 
 /*
+ * The ordered end's record (docs/design-system.md, "Stopping the domains"):
+ * end_begin(How) installs it, ok or {error, R}; end_stop() fixes the stop's
+ * cohort and end_unstopped() reads what of it the fault thread has not yet
+ * seen end, each {ok, Ids} or {error, R}. Ids are the domains' ids in record
+ * order, at most the view's records.
+ */
+static ERL_NIF_TERM
+end_begin_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
+{
+	unsigned int how;
+	erx_status_t status;
+
+	if (argc != 1 || !enif_get_uint(env, argv[0], &how))
+		return (enif_make_badarg(env));
+	if (lib == NULL)
+		return (status_error(env, ERX_ENOTSUP));
+	enif_mutex_lock(lib_lock);
+	status = erx_dom_lib_end_begin(lib, how);
+	enif_mutex_unlock(lib_lock);
+	return (status == ERX_OK ? atom(env, "ok") : status_error(env, status));
+}
+
+static ERL_NIF_TERM
+end_ids(ErlNifEnv *env, bool stop)
+{
+	uint32_t *ids, count = 0;
+	ERL_NIF_TERM list;
+	erx_status_t status;
+
+	if (lib == NULL)
+		return (status_error(env, ERX_ENOTSUP));
+	ids = enif_alloc(sizeof(*ids) * ((size_t)lib->view.max_domains + 1));
+	if (ids == NULL)
+		return (status_error(env, ERX_ENOMEM));
+	enif_mutex_lock(lib_lock);
+	status = stop ? erx_dom_lib_end_stop(lib, ids, lib->view.max_domains, &count) :
+	    erx_dom_lib_end_unstopped(lib, ids, lib->view.max_domains, &count);
+	enif_mutex_unlock(lib_lock);
+	list = enif_make_list(env, 0);
+	for (uint32_t at = count; at > 0; at--)
+		list = enif_make_list_cell(env, enif_make_uint(env, ids[at - 1]), list);
+	enif_free(ids);
+	return (status == ERX_OK ? enif_make_tuple2(env, atom(env, "ok"), list) : status_error(env, status));
+}
+
+static ERL_NIF_TERM
+end_stop_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
+{
+	(void)argv;
+	return (argc != 0 ? enif_make_badarg(env) : end_ids(env, true));
+}
+
+static ERL_NIF_TERM
+end_unstopped_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
+{
+	(void)argv;
+	return (argc != 0 ? enif_make_badarg(env) : end_ids(env, false));
+}
+
+/*
  * The manifest's session templates (property 14 of docs/design-system.md):
  * {ok, Templates} in principal order, one per principal, each
  * #{template, principal}, template its index among them. The app template,
@@ -1661,6 +1721,9 @@ static ErlNifFunc nif_funcs[] = {
 	{ "templates_nif", 0, templates_nif, ERL_NIF_DIRTY_JOB_CPU_BOUND },
 	{ "apps_nif", 0, apps_nif, 0 },
 	{ "end_commit_nif", 1, end_commit_nif, ERL_NIF_DIRTY_JOB_CPU_BOUND },
+	{ "end_begin_nif", 1, end_begin_nif, ERL_NIF_DIRTY_JOB_CPU_BOUND },
+	{ "end_stop_nif", 0, end_stop_nif, ERL_NIF_DIRTY_JOB_CPU_BOUND },
+	{ "end_unstopped_nif", 0, end_unstopped_nif, ERL_NIF_DIRTY_JOB_CPU_BOUND },
 	{ "devices_nif", 0, devices_nif, ERL_NIF_DIRTY_JOB_CPU_BOUND },
 	{ "configured_create_nif", 3, configured_create_nif, ERL_NIF_DIRTY_JOB_CPU_BOUND },
 	{ "session_create_nif", 5, session_create_nif, ERL_NIF_DIRTY_JOB_CPU_BOUND },

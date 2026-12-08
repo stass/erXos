@@ -968,17 +968,12 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `erx_bwfm_bcdc` refuse, as `flags`, a header that sets a bit neither driver names (the SDPCM channel byte's bits
   6:4, the BCDC control flags' 11:2, the data header's flags 1:0, priority 7:3 and second flags 7:4). W1's board
   run confirms the firmware sets none; a bit it does set gets a named range in `abi/formats/bwfm.txt`.
-* [Medium] WiFi and the ordered end (`erlang/apps/erx_domain/src/erx_machine.erl`, design-system.md "Shutting
-  down"): an orderly `reboot` or `halt` does not make the WiFi link leave its network, because the ordered end
-  stops no domain before `erx_machine_end`, so the access point keeps the station's protected association and
-  refuses or ignores the next boot's first join until its SA Query times out
-  (`~/erxos-history/board/2026-12-07-wifi-boot/`: `echo leave > /svc/wifi/ctl` then `reboot` joined at once
-  twice, lease at 23 s; a plain `reboot` failed the first join twice, status 2 and status 1 reason 30, leases at
-  44.5 s and 62 s). A `transient` end's 2 s first hold (design-wifi.md, "Failure memory") shortens the wait
-  but cannot remove it. Designed, to build: the ordered end asks every domain outside its kept set to stop and
-  the domain library stops the rest at 3 s (design-system.md, "Stopping the domains"), and the chip process sends
-  `BWFM_C_DISASSOC` with reason 3 from its `terminate/2` within `wifi_leave_ms`, its SDIO lists run with
-  `erx_sdio:run/4` (design-wifi.md, "Leaving as the stack stops").
+* [Medium] WiFi and the ordered end (`erlang/apps/erx_domain/src/erx_machine.erl`, design-system.md "Stopping
+  the domains"): an orderly `reboot` or `halt` asks the WiFi domain to stop before the freeze, and its chip
+  process sends `BWFM_C_DISASSOC` with reason 3 from `terminate/2`, but the Pi 4 rejoin row (the next boot's
+  first join after a plain `reboot`, which failed twice in `~/erxos-history/board/2026-12-07-wifi-boot/`)
+  has not been run again on the board, and the library's 3 s deadline stop is not built
+  (docs/todo-liberx.md, ordered end).
 * [Low] pin control, the host link's overlay (`hw/dts/raspi4b-uart3.dtso`): remove `pinctrl-names` and `pinctrl-0`,
   which nothing reads and which state rows 4 and 5 of the header map a second time.
 * [Low] pin control, `erx_pins_bcm2711` (`erlang/apps/erx_pins/src/erx_pins_bcm2711.erl`): a pin's field is read

@@ -610,38 +610,34 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   diagnostic on a take refused for any reason but a message that is not a record, after which
   no domain's end is handled; report that to the registered process or the log.
 * [Medium] ordered end, `liberx/system/dom_apply.c` (`erx_dom_lib_end_commit`),
-  `include/erx/dom_lib.h` (its comment), `otp/erts/preloaded/src/init.erl` (edit 68) and
-  `erlang/apps/erx_domain/src/erx_machine.erl`:
-  the machine's end is only its last step. The target is the library's four ending entries of
-  design-system.md's table, built as written there and not redesigned:
-  `erx_dom_end_begin(how)` installs the one ending record with the request and an absolute
-  13 s deadline and fires the wake (`ERX_EBUSY` for a second begin, `ERX_ENOTSUP` for a trial
-  when the boot value is `unknown`); `erx_dom_end_stop()` fixes the cohort, every built or
-  running domain without a `kept` mark, writes the stop's absolute deadline 3 s on and fires
-  the wake, after which the fault thread stops each domain of the cohort that has neither
-  ended nor been stopped (`ERX_EINVAL` without a record, `ERX_EBUSY` for a second call);
-  `erx_dom_end_unstopped()` answers the cohort's domains whose exit record the fault thread
-  has not handled (`ERX_EINVAL` before the stop); and `erx_dom_end_commit(how)` refuses with
-  `ERX_EINVAL` without a record, except for an emergency `reset`. design-system.md "Shutting down" also has
-  `erx_dom_end_begin` with its ending record and absolute deadline, which the fault thread
-  enforces (no domain is created or restarted once the end has begun: the coordinator begins
-  the end at the domain service before its freeze, `erx_domain:end_begin/0`, whose core
-  refuses every admission and restart from then on, `erx_domain_core:end_begin/1`, a mark the
-  library's ending record replaces once it exists); the vault's quiesce and
-  the storage services' freeze (`erx_storage` serves no durability facet, though `erx_f2fs_volume` answers a freeze; the coordinator's step 2
-  asks every durability facet the system domain holds, the media domain's alone so far, and logs
-  each outcome), with a trial chosen from their outcomes. The coordinator's one entry,
-  `erx_machine:request/2`, takes `reboot` and `halt` from the system shell and from a
-  session's `/svc/machine/ctl`, writes the one log line and answers a second request `busy`, but
-  it keeps the accepted request in its own state in place of the ending record and then asks
-  `init:reboot/0` or `init:stop/0`, which run stock OTP's application stop before
-  `erx_dom_lib_end_commit`. `init:stop/0`, `init:reboot/0`, a numeric `erlang:halt/0,1` and
-  the update service's `trial` do not go through the entry: they log no line, a request after
-  them is not answered `busy`, and the entry takes no `trial`. Meanwhile
-  `erx_domain_lib:end_commit/1` commits with no begin for any process of the system domain;
-  once the record exists the library refuses a commit without one. The coordinator's log line
-  goes to `erx_syslog` as an ordinary record, which the application stop may outrun, so it can
-  be lost before the end.
+  `otp/erts/emulator/nifs/erxos/erx_domain_lib_nif.c` (`fault_main`), `otp/erts/preloaded/src/init.erl`
+  (edit 68) and `erlang/apps/erx_domain/src/erx_machine.erl`: the ending record, its cohort and
+  `erx_dom_end_unstopped` are built (`erx_dom_end_begin`, `erx_dom_end_stop`, `erx_dom_end_due` in
+  `liberx/system/dom_life.c`), and the coordinator begins the record, has the domain service ask the
+  cohort to stop, waits at most 4 s and logs whether the stop was confirmed before the freeze. Still to
+  build, as design-system.md's table and "How the fault thread keeps the deadlines" write them: the
+  library's wake beside its gate and the fault thread's turn that acts on `erx_dom_end_due` (a STOP of
+  each of the cohort still running at the stop's 3 s deadline, `erx_machine_end(reset)` at the 13 s
+  ending deadline), so today a domain that ignores the ask runs on until init's stop ends the machine,
+  and a late writer can race the freeze; `ERX_ENOTSUP` for a trial when the boot value is `unknown`;
+  `erx_dom_end_commit(how)`'s refusal without a record, except an emergency `reset`; and the
+  coordinator's choice of the end from the outcomes. The coordinator installs the library's record
+  only after its log line, its answer and the domain service's begin, and drops the begin's result,
+  where the design has the begin's `ERX_EBUSY` be the answer `busy`; the domain service's own begin mark
+  and the coordinator's accepted request then repeat the record. `end_begin` and `end_stop` are not
+  limited to the registered process, as the NIF module's other changing entries are: any process of the
+  system domain can install the record, after which no domain is created or restarted and, until the
+  fault thread keeps the 13 s deadline, nothing ends the machine. No planner test checks that a
+  configured row's kept mark reaches its record (`dom_boot_view.c`, `dom_core.c`). The vault's quiesce and the storage services' freeze
+  (`erx_storage` serves no durability facet, though `erx_f2fs_volume` answers a freeze; step 2 asks every
+  durability facet the system domain holds, the media domain's alone so far). `init:stop/0`,
+  `init:reboot/0`, a numeric `erlang:halt/0,1` and the update service's `trial` do not go through the
+  coordinator's entry: they log no line, stop no domain, a request after them is not answered `busy`,
+  and the entry takes no `trial`. `erx_domain_lib:end_commit/1` commits with no begin for any process of
+  the system domain. The coordinator's log line goes to `erx_syslog` as an ordinary record, which the
+  application stop may outrun, so it can be lost before the end. No QEMU suite yet reboots with
+  domains running and checks each ran its stop (`native_machine_stop` and `system_domain` end the
+  machine by a fault).
 * [Medium] domain library NIFs, `erlang/apps/erx` and `test/guest/native_domain`: no test
   reaches the module's paths with a library present: a real create's decoding refusals (an
   unknown key, a u32 overflow, strings beyond the boot page), the lock, the fault thread's

@@ -66,6 +66,7 @@ decide_test() ->
 coordinator_test() ->
     Self = self(),
     {ok, Pid} = erx_machine:start_link(#{stop => fun(End) -> Self ! {stopped, End}, ok end, held => fun() -> #{} end,
+                                         domains => fun(_End) -> {{ok, #{halted => 1, deadline => 0, otherwise => 0}}, []} end,
                                          granted => fun(_Deadline) -> [] end}),
     try
         ?assertEqual(ok, erx_machine:request(reset, <<"clock">>)),
@@ -77,6 +78,19 @@ coordinator_test() ->
         unlink(Pid),
         exit(Pid, kill)
     end.
+
+%% The stop of the domains' log line: the counts once the library saw the whole cohort
+%% end, whatever the domain service answered; each domain it did not see end, named.
+stopped_test() ->
+    Line = fun(Answer, Left) -> {Level, Text} = erx_machine:stopped(Answer, Left), {Level, iolist_to_binary(Text)} end,
+    ?assertEqual({notice, <<"the domains stopped: 2 halted, 1 at the deadline, 0 otherwise">>},
+                 Line({ok, #{halted => 2, deadline => 1, otherwise => 0}}, [])),
+    ?assertEqual({notice, <<"the domains stopped; the domain service gave no counts">>}, Line(unknown, [])),
+    ?assertEqual({error, <<"stop of the domains not confirmed: 12">>},
+                 Line({ok, #{halted => 0, deadline => 1, otherwise => 0}}, [12])),
+    ?assertEqual({error, <<"stop of the domains not confirmed: 3, 4">>}, Line(unknown, [3, 4])),
+    ?assertEqual({error, <<"stop of the domains not confirmed: the library did not answer">>},
+                 Line({ok, #{halted => 1, deadline => 0, otherwise => 0}}, unknown)).
 
 %% The freeze's log line for each outcome of a facet's freezing checkpoint: only ok is a
 %% notice; an error, any other answer, no answer and an end first are each an error, and
@@ -104,6 +118,7 @@ freeze_prevents_no_end_test_() ->
         Answers = answers(),
         Facets = #{a_silent => Silent, b_dead => Dead, c_answers => Answers},
         {ok, Pid} = erx_machine:start_link(#{stop => fun(End) -> Self ! {stopped, End}, ok end,
+                                             domains => fun(_End) -> {{ok, #{halted => 1, deadline => 0, otherwise => 0}}, []} end,
                                              held => fun() -> Facets end}),
         try
             Started = erlang:monotonic_time(millisecond),
@@ -131,6 +146,7 @@ freeze_reports_every_granted_facet_and_sends_from_its_own_processes_test_() ->
         Answers = answers(),
         ok = logger:add_handler(?MODULE, ?MODULE, #{config => Self}),
         {ok, Pid} = erx_machine:start_link(#{stop => fun(End) -> Self ! {stopped, End}, ok end,
+                                             domains => fun(_End) -> {{ok, #{halted => 1, deadline => 0, otherwise => 0}}, []} end,
                                              end_begin => fun() -> ok end,
                                              held => fun() -> #{a_answers => Answers} end,
                                              granted => fun(_Deadline) -> [a_answers, b_absent] end}),
@@ -139,7 +155,8 @@ freeze_reports_every_granted_facet_and_sends_from_its_own_processes_test_() ->
             ?assertEqual(ok, erx_machine:request(off, <<"root">>)),
             ?assertEqual({stopped, off}, receive {stopped, _} = E -> E after 10000 -> none end),
             Queue = drained(),
-            ?assertEqual([{notice, <<"a_answers froze">>}, {error, <<"b_absent did not freeze: not installed">>}],
+            ?assertEqual([{notice, <<"the domains stopped: 1 halted, 0 at the deadline, 0 otherwise">>},
+                          {notice, <<"a_answers froze">>}, {error, <<"b_absent did not freeze: not installed">>}],
                          [{Level, Line} || {logged, Level, Line} <- Queue, Level =/= critical]),
             ?assertEqual([], [Message || {trace, Sender, send, Message, To} <- Queue, Sender =:= Pid, To =:= Answers])
         after
@@ -161,6 +178,7 @@ end_begins_before_the_freeze_test_() ->
         Begin = fun(Answer) -> fun() -> Self ! began, Answer end end,
         Start = fun(Answer) ->
                         erx_machine:start_link(#{stop => fun(End) -> Self ! {stopped, End}, ok end,
+                                                 domains => fun(End) -> Self ! {domains, End}, {unknown, [7, 9]} end,
                                                  held => fun() -> #{a_answers => Answers} end,
                                                  granted => fun(_Deadline) -> [a_answers] end,
                                                  end_begin => Begin(Answer)})
@@ -169,8 +187,11 @@ end_begins_before_the_freeze_test_() ->
         try
             ?assertEqual(ok, erx_machine:request(off, <<"root">>)),
             ?assertEqual({stopped, off}, receive {stopped, _} = E -> E after 10000 -> none end),
-            ?assertEqual([began, {answers, {checkpoint, #{freeze => true}}}],
-                         [M || M <- drained(), M =:= began orelse element(1, M) =:= answers])
+            Drained = drained(),
+            ?assertEqual([began, {domains, off}, {answers, {checkpoint, #{freeze => true}}}],
+                         [M || M <- Drained, M =:= began orelse element(1, M) =:= domains orelse
+                                                 element(1, M) =:= answers]),
+            ?assert(lists:member({logged, error, <<"stop of the domains not confirmed: 7, 9">>}, Drained))
         after
             unlink(Pid),
             Down = monitor(process, Pid),

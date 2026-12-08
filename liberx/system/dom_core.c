@@ -1307,7 +1307,7 @@ dom_plan_in(const erx_dom_spec_t *spec, const erx_dom_view_t *view,
 	const erx_dom_principal_t *principal;
 	erx_status_t status;
 
-	if (view->ending)
+	if (view->ending.how != 0)
 		return (ERX_EBUSY);
 	if (spec->version != ERX_DOM_SPEC_VERSION ||
 	    spec->id <= ERX_SYSTEM_DOMAIN_ID || spec->id > ERX_DOM_ID_MAX ||
@@ -1454,6 +1454,10 @@ erx_dom_plan_record(erx_dom_view_t *view, const erx_dom_plan_t *plan)
 	dom->origin = spec->origin;
 	dom->state = ERX_DOM_BUILT;
 	dom->flags = spec->flags;
+	/* The plan checked a configured origin's row. */
+	dom->kept = spec->origin.kind == ERX_DOM_CONFIGURED &&
+	    view->configured[spec->origin.record].kept;
+	dom->cohort = ERX_DOM_COHORT_NONE;
 	dom->system_connection = plan->connection;
 	dom->connections = spec->connections;
 	dom->grant = spec->grant;

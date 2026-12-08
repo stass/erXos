@@ -159,6 +159,18 @@ typedef struct erx_dom_end {
 	int64_t			status;	/* HALT: the status; FAULT: the fault kind */
 } erx_dom_end_t;
 
+/*
+ * A record's part in the ordered end's stop: NONE outside its cohort; IN
+ * once erx_dom_end_stop fixed it in the cohort; OVERDUE once the fault
+ * thread has acted on the stop's deadline for it (erx_dom_end_due), so it
+ * acts once whatever the stop's outcome.
+ */
+typedef enum erx_dom_cohort {
+	ERX_DOM_COHORT_NONE,
+	ERX_DOM_COHORT_IN,
+	ERX_DOM_COHORT_OVERDUE
+} erx_dom_cohort_t;
+
 /* One domain record (docs/design-system.md, "The domain library's records"). */
 typedef struct erx_dom {
 	uint32_t	id;		/* the domain id; 0 for a free record */
@@ -193,6 +205,9 @@ typedef struct erx_dom {
 					 * from, the kernel's own; zero for any
 					 * other stop */
 	erx_dom_end_t	end;		/* classified end, once ERX_DOM_ENDED */
+	bool		kept;		/* its configured row's kept mark: the ordered
+					 * end's preparation needs it running */
+	erx_dom_cohort_t cohort;	/* its part in the ordered end's stop */
 	erx_fault_t	record;		/* the record that ended it */
 } erx_dom_t;
 
@@ -616,6 +631,7 @@ typedef struct erx_dom_configured {
 	erx_runtime_limits_t runtime_limits;
 	uint32_t	lane, connections;
 	erx_band_t	band;		/* its limits record's */
+	bool		kept;		/* the manifest check's kept mark */
 	/* What the domain service reads of the row (erx_domain_lib:configured/0). */
 	const char	*name;		/* an identifier in the manifest's strings, */
 	uint32_t	name_len;	/* which outlive the view; <= ERX_DOM_NAME_MAX */
@@ -772,6 +788,25 @@ typedef struct erx_dom_cpu_clock {
 	uint32_t	 first_row;
 } erx_dom_cpu_clock_t;
 
+/*
+ * The ordered end's ending record (docs/design-system.md, "Shutting down"
+ * and "Stopping the domains"): none while how is 0. Each deadline is
+ * absolute, on erx_clock_ns's clock; the fault thread acts on each once it
+ * has passed (erx_dom_end_due).
+ */
+typedef struct erx_dom_ending {
+	uint32_t	how;		/* the requested end, ERX_END_OFF or
+					 * ERX_END_RESET; 0 for no record */
+	uint64_t	end_by;		/* the machine ends at it: the begin's
+					 * clock plus ERX_DOM_ENDING_NS */
+	uint64_t	stop_by;	/* the cohort's stop ends at it: the stop's
+					 * clock plus ERX_DOM_STOP_NS; 0 before the stop */
+} erx_dom_ending_t;
+
+/* The ending record's 13 s and the stop's 3 s, fixed by the design. */
+#define ERX_DOM_ENDING_NS	(UINT64_C(13) * 1000000000u)
+#define ERX_DOM_STOP_NS		(UINT64_C(3) * 1000000000u)
+
 typedef struct erx_dom_view {
 	erx_dom_t		*domains;	/* max_domains records */
 	uint32_t		 max_domains;
@@ -832,7 +867,7 @@ typedef struct erx_dom_view {
 						 * every plan */
 	uint64_t		 system_space;	/* object id of the system domain's
 						 * space, as records name it */
-	bool			 ending;	/* the ending record is installed */
+	erx_dom_ending_t	 ending;	/* the ordered end's one record */
 } erx_dom_view_t;
 
 /*
@@ -1636,6 +1671,55 @@ void		erx_dom_record_step(const erx_dom_view_t *, uint64_t label,
  */
 erx_status_t	erx_dom_plan_stop(const erx_dom_view_t *, uint32_t id,
 		    int64_t status, erx_dom_action_t *action);
+
+/*
+ * The ordered end's entries (docs/design-system.md, the domain library's
+ * table and "Stopping the domains"), each at now on erx_clock_ns's clock.
+ *
+ * erx_dom_end_begin installs the one ending record with how, ERX_END_OFF or
+ * ERX_END_RESET, and its deadline ERX_DOM_ENDING_NS on: ERX_OK, ERX_EINVAL
+ * for any other how, ERX_EBUSY for a second begin, which changes nothing.
+ *
+ * erx_dom_end_stop fixes the stop's cohort, every built or running domain
+ * without a kept mark, writes its deadline ERX_DOM_STOP_NS on, and writes
+ * the cohort's ids, at most max, in record order, to ids with their count:
+ * ERX_OK; ERX_EINVAL with no record; ERX_EBUSY for a second stop, which
+ * changes neither the cohort nor the deadline; ERX_ELIMIT, changing
+ * nothing, when the cohort holds more than max.
+ *
+ * erx_dom_end_unstopped writes the ids of the cohort's domains whose exit
+ * the library has not yet handled, at most max, with their count: ERX_OK,
+ * or ERX_EINVAL before the stop. A domain has stopped once its record is
+ * ended or retired; a retired record's slot holds no cohort mark.
+ */
+erx_status_t	erx_dom_end_begin(erx_dom_view_t *, uint32_t how, uint64_t now)
+		    ERX_WARN_UNUSED_RESULT;
+erx_status_t	erx_dom_end_stop(erx_dom_view_t *, uint64_t now, uint32_t *ids,
+		    uint32_t max, uint32_t *count) ERX_WARN_UNUSED_RESULT;
+erx_status_t	erx_dom_end_unstopped(const erx_dom_view_t *, uint32_t *ids,
+		    uint32_t max, uint32_t *count) ERX_WARN_UNUSED_RESULT;
+
+/* What the fault thread does at a turn for the ending record (erx_dom_end_due). */
+typedef enum erx_dom_due {
+	ERX_DOM_DUE_WAIT,	/* nothing has passed: wait until *wait_by */
+	ERX_DOM_DUE_STOP,	/* the stop's deadline has passed: carry out *action,
+				 * a STOP of one of the cohort, then ask again */
+	ERX_DOM_DUE_END	/* the ending deadline has passed: erx_machine_end
+				 * with ERX_END_RESET */
+} erx_dom_due_t;
+
+/*
+ * The fault thread's step for the ending record at now, taken under the
+ * library's lock at each turn before its wait. Once the ending deadline
+ * has passed: END. Once the stop's has: the first domain of the cohort
+ * that has neither ended nor been stopped and is not yet OVERDUE is marked
+ * OVERDUE, and the answer is STOP with *action erx_dom_plan_stop's for it
+ * with status 0; a refused stop is not retried, so the domain stays
+ * unstopped (erx_dom_end_unstopped). Otherwise WAIT, with *wait_by
+ * the earliest deadline still ahead, or UINT64_MAX (ERX_WAIT_FOREVER) with no deadline ahead.
+ */
+erx_dom_due_t	erx_dom_end_due(erx_dom_view_t *, uint64_t now,
+		    erx_dom_action_t *action, uint64_t *wait_by);
 
 /*
  * Plans the give of unit row `unit`, every catalogue entry of it, to the

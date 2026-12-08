@@ -1014,6 +1014,24 @@ erx_dom_lib_stop(erx_dom_lib_t *lib, uint32_t id, int64_t status)
 	return (lib_stop(lib, &action));
 }
 
+erx_status_t
+erx_dom_lib_end_begin(erx_dom_lib_t *lib, uint32_t how)
+{
+	return (erx_dom_end_begin(&lib->view, how, erx_clock_ns()));
+}
+
+erx_status_t
+erx_dom_lib_end_stop(erx_dom_lib_t *lib, uint32_t *ids, uint32_t max, uint32_t *count)
+{
+	return (erx_dom_end_stop(&lib->view, erx_clock_ns(), ids, max, count));
+}
+
+erx_status_t
+erx_dom_lib_end_unstopped(const erx_dom_lib_t *lib, uint32_t *ids, uint32_t max, uint32_t *count)
+{
+	return (erx_dom_end_unstopped(&lib->view, ids, max, count));
+}
+
 /* Off or reset alone: a trial and a panic are no end the library commits. */
 erx_status_t
 erx_dom_lib_end_commit(erx_dom_lib_t *lib, uint32_t how)

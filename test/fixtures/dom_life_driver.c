@@ -1313,6 +1313,88 @@ passes(void)
 	return (failures == 0 ? 0 : 1);
 }
 
+/* One judged fact of the ordered end: a FAIL line names a fact that does not hold. */
+static void
+ending_expect(bool holds, const char *what)
+{
+	if (!holds) {
+		printf("FAIL ending %s\n", what);
+		failures++;
+	}
+}
+
+/*
+ * The ordered end's record over the reset view, with 5 kept: the cohort is
+ * 6 alone, since 7 has ended, 8 is still building and 5 is kept
+ * (docs/design-system.md, "Stopping the domains").
+ */
+static void
+ending_cases(void)
+{
+	const uint64_t begun = 100, asked = 1000;
+	erx_dom_action_t action;
+	uint64_t wait_by;
+	uint32_t ids[NDOMAINS], count = 99;
+
+	reset_view();
+	domains[0].kept = true;
+	ending_expect(erx_dom_end_due(&view, 0, &action, &wait_by) == ERX_DOM_DUE_WAIT &&
+	    wait_by == UINT64_MAX, "no record waits for nothing");
+	ending_expect(erx_dom_end_begin(&view, 0, begun) == ERX_EINVAL &&
+	    erx_dom_end_begin(&view, ERX_END_RESET + 1, begun) == ERX_EINVAL, "an unknown end is refused");
+	ending_expect(erx_dom_end_stop(&view, asked, ids, NDOMAINS, &count) == ERX_EINVAL &&
+	    count == 99, "a stop without a record is refused");
+	ending_expect(erx_dom_end_unstopped(&view, ids, NDOMAINS, &count) == ERX_EINVAL,
+	    "unstopped before the stop is refused");
+	ending_expect(erx_dom_end_begin(&view, ERX_END_OFF, begun) == ERX_OK &&
+	    view.ending.end_by == begun + ERX_DOM_ENDING_NS, "the begin writes 13 s on");
+	ending_expect(erx_dom_end_begin(&view, ERX_END_RESET, asked) == ERX_EBUSY &&
+	    view.ending.how == ERX_END_OFF && view.ending.end_by == begun + ERX_DOM_ENDING_NS,
+	    "a second begin changes nothing");
+	ending_expect(erx_dom_end_due(&view, begun, &action, &wait_by) == ERX_DOM_DUE_WAIT &&
+	    wait_by == begun + ERX_DOM_ENDING_NS, "the begin alone waits for the ending deadline");
+	ending_expect(erx_dom_end_stop(&view, asked, ids, 0, &count) == ERX_ELIMIT &&
+	    view.ending.stop_by == 0 && domains[1].cohort == ERX_DOM_COHORT_NONE,
+	    "a cohort past max changes nothing");
+	ending_expect(erx_dom_end_stop(&view, asked, ids, NDOMAINS, &count) == ERX_OK &&
+	    count == 1 && ids[0] == 6 && view.ending.stop_by == asked + ERX_DOM_STOP_NS,
+	    "the cohort is the built or running domains not kept, with 3 s on");
+	ending_expect(domains[0].cohort == ERX_DOM_COHORT_NONE && domains[1].cohort == ERX_DOM_COHORT_IN &&
+	    domains[2].cohort == ERX_DOM_COHORT_NONE && domains[3].cohort == ERX_DOM_COHORT_NONE,
+	    "only the cohort is marked");
+	ending_expect(erx_dom_end_stop(&view, asked + 5, ids, NDOMAINS, &count) == ERX_EBUSY &&
+	    view.ending.stop_by == asked + ERX_DOM_STOP_NS, "a second stop keeps the first deadline");
+	ending_expect(erx_dom_end_unstopped(&view, ids, NDOMAINS, &count) == ERX_OK &&
+	    count == 1 && ids[0] == 6, "the asked domain is unstopped until it ends");
+	ending_expect(erx_dom_end_due(&view, asked, &action, &wait_by) == ERX_DOM_DUE_WAIT &&
+	    wait_by == asked + ERX_DOM_STOP_NS, "the stop waits for its own deadline first");
+	ending_expect(erx_dom_end_due(&view, asked + ERX_DOM_STOP_NS, &action, &wait_by) == ERX_DOM_DUE_STOP &&
+	    action.kind == ERX_DOM_ACT_STOP && action.slot == 1 && action.status == 0 &&
+	    action.end.kind == ERX_DOM_END_STOPPED && domains[1].cohort == ERX_DOM_COHORT_OVERDUE,
+	    "at the stop's deadline the domain still running is stopped");
+	ending_expect(erx_dom_end_due(&view, asked + ERX_DOM_STOP_NS, &action, &wait_by) == ERX_DOM_DUE_WAIT &&
+	    wait_by == begun + ERX_DOM_ENDING_NS, "a domain is stopped at the deadline once, even if its stop failed");
+	ending_expect(erx_dom_end_unstopped(&view, ids, NDOMAINS, &count) == ERX_OK && count == 1,
+	    "a stopped domain stays unstopped until its exit is handled");
+	domains[1].state = ERX_DOM_ENDED;
+	ending_expect(erx_dom_end_unstopped(&view, ids, NDOMAINS, &count) == ERX_OK && count == 0,
+	    "an ended domain has stopped");
+	ending_expect(erx_dom_end_due(&view, begun + ERX_DOM_ENDING_NS, &action, &wait_by) == ERX_DOM_DUE_END,
+	    "at the ending deadline the machine ends");
+
+	/* A domain the domain service already stopped is not stopped again. */
+	reset_view();
+	domains[1].stop = (erx_dom_end_t){ ERX_DOM_END_STOPPED, 0 };
+	ending_expect(erx_dom_end_begin(&view, ERX_END_RESET, UINT64_MAX - 1) == ERX_OK &&
+	    view.ending.end_by == UINT64_MAX, "a deadline past the clock's end is never reached");
+	ending_expect(erx_dom_end_stop(&view, 0, ids, NDOMAINS, &count) == ERX_OK && count == 2 &&
+	    ids[0] == 5 && ids[1] == 6, "without a kept mark every living domain is in the cohort");
+	ending_expect(erx_dom_end_due(&view, ERX_DOM_STOP_NS, &action, &wait_by) == ERX_DOM_DUE_STOP &&
+	    action.slot == 0 && erx_dom_end_due(&view, ERX_DOM_STOP_NS, &action, &wait_by) == ERX_DOM_DUE_WAIT &&
+	    domains[1].cohort == ERX_DOM_COHORT_IN, "a domain already being stopped is left to its stop");
+	printf("ending failures=%lu\n", failures);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -1327,6 +1409,10 @@ main(int argc, char **argv)
 		end_cases();
 		device_cases();
 		pci_cases();
+		return (failures == 0 ? 0 : 1);
+	}
+	if (argc == 2 && strcmp(argv[1], "ending") == 0) {
+		ending_cases();
 		return (failures == 0 ? 0 : 1);
 	}
 	if (argc == 2 && strcmp(argv[1], "seeded") == 0) {

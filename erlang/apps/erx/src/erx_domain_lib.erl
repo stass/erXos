@@ -45,12 +45,12 @@ notification or a power line's phase, whose caller is the device service.
 
 -export([register/0, create/1, start/1, stop/2, retire/1, crash/1, info/2, connect/6, disconnect/1,
          configured/0, configured/3, templates/0, apps/0, devices/0, session/5, app_session/8, code_object/2,
-         code_drop/2, end_commit/1, pci_report/2, pci_bridges/0, pci_mode/2, pci_answered/1,
+         code_drop/2, end_commit/1, end_begin/1, end_stop/0, end_unstopped/0, pci_report/2, pci_bridges/0, pci_mode/2, pci_answered/1,
          firmware/2, cpu_clocks/0]).
 -nifs([register_nif/0, create_nif/1, start_nif/1, stop_nif/2, retire_nif/1, crash_nif/1, info_nif/3, connect_nif/6,
        disconnect_nif/1, configured_nif/0, configured_create_nif/3, templates_nif/0, apps_nif/0, devices_nif/0,
        session_create_nif/5, app_session_create_nif/8, code_object_nif/2, code_drop_nif/2,
-       end_commit_nif/1, pci_report_nif/2, pci_bridges_nif/0, pci_mode_nif/2, pci_answered_nif/1,
+       end_commit_nif/1, end_begin_nif/1, end_stop_nif/0, end_unstopped_nif/0, pci_report_nif/2, pci_bridges_nif/0, pci_mode_nif/2, pci_answered_nif/1,
        bridge_firmware_nif/1, power_nif/2, cpu_clock_nif/2, cpu_clocks_nif/0]).
 -on_load(on_load/0).
 
@@ -343,6 +343,38 @@ end_commit(reset) ->
     end_commit_nif(?ERX_END_RESET).
 
 -doc """
+Installs the ordered end's one record for the end asked, off or reset
+(docs/design-system.md, "Shutting down"): `ok`, `{error, ebusy}` for a
+second begin, which changes nothing, or `{error, enotsup}` with no library.
+From then on the library creates no domain.
+""".
+-spec end_begin(off | reset) -> ok | error().
+end_begin(off) ->
+    end_begin_nif(?ERX_END_OFF);
+end_begin(reset) ->
+    end_begin_nif(?ERX_END_RESET).
+
+-doc """
+Fixes the ordered end's stop (docs/design-system.md, "Stopping the
+domains"): its cohort, every built or running domain the preparation does
+not keep, and its deadline 3 s on. `{ok, Ids}`, the cohort's ids, to hand to
+erx_domain:end_stop/1; `{error, einval}` before end_begin/1 and `{error,
+ebusy}` for a second stop.
+""".
+-spec end_stop() -> {ok, [pos_integer()]} | error().
+end_stop() ->
+    end_stop_nif().
+
+-doc """
+The ids of the stop's cohort whose end the library has not yet handled,
+`{ok, Ids}`, so `{ok, []}` confirms the stop; `{error, einval}` before
+end_stop/0.
+""".
+-spec end_unstopped() -> {ok, [pos_integer()]} | error().
+end_unstopped() ->
+    end_unstopped_nif().
+
+-doc """
 The device catalogue, in the manifest's device order, with each device's holder.
 """.
 -spec devices() -> {ok, [device()]} | error().
@@ -594,6 +626,15 @@ app_session_create_nif(_Id, _Entry, _Memory, _Runtime, _Serves, _Name, _Display,
     erlang:nif_error(undef).
 
 end_commit_nif(_How) ->
+    erlang:nif_error(undef).
+
+end_begin_nif(_How) ->
+    erlang:nif_error(undef).
+
+end_stop_nif() ->
+    erlang:nif_error(undef).
+
+end_unstopped_nif() ->
     erlang:nif_error(undef).
 
 pci_report_nif(_Bridge, _Records) ->

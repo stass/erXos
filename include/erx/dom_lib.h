@@ -248,10 +248,22 @@ erx_status_t	erx_dom_lib_connect(erx_dom_lib_t *, uint32_t a, uint32_t b,
  * (docs/design-system.md, "Shutting down"): ends the machine as how says,
  * ERX_END_OFF or ERX_END_RESET, with erx_machine_end, and returns only its
  * refusal. It changes no domain of the view, since the end stops every thread
- * at once. Its erx_dom_end_begin, ending record and deadline are not built
- * (docs/todo-liberx.md), so it is committed with no record.
+ * at once. It does not yet refuse a commit with no ending record
+ * (docs/todo-liberx.md).
  */
 erx_status_t	erx_dom_lib_end_commit(erx_dom_lib_t *, uint32_t how) ERX_WARN_UNUSED_RESULT;
+
+/*
+ * erx_dom_end_begin and erx_dom_end_stop (erx/dom.h) at the clock's now, and
+ * erx_dom_end_unstopped, under the caller's lock. The fault thread's wake and its acts on the
+ * record's deadlines are not built (docs/todo-liberx.md), so a domain
+ * past the stop's deadline runs until the machine's end.
+ */
+erx_status_t	erx_dom_lib_end_begin(erx_dom_lib_t *, uint32_t how) ERX_WARN_UNUSED_RESULT;
+erx_status_t	erx_dom_lib_end_stop(erx_dom_lib_t *, uint32_t *ids, uint32_t max,
+		    uint32_t *count) ERX_WARN_UNUSED_RESULT;
+erx_status_t	erx_dom_lib_end_unstopped(const erx_dom_lib_t *, uint32_t *ids, uint32_t max,
+		    uint32_t *count) ERX_WARN_UNUSED_RESULT;
 
 /*
  * A session's code objects (docs/design-system.md, "Code objects for a
