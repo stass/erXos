@@ -72,6 +72,21 @@ goes to the document of the subsystem its component pointer names.
 
 ## Bugs by subsystem
 
+* [High] Fetch, the 9front pin (deps.lock, id `9front`): its URL,
+  `https://github.com/9front/9front/archive/2859ae04...tar.gz`, answers 404, and so does
+  `https://github.com/9front/9front` itself, so `make fetch` on a clean clone stops at
+  `9front: curl failed` and the getting-started steps cannot be followed without another
+  checkout's `build/downloads`. The pin needs a live official source for the same commit and
+  SHA-256 (libmemdraw and libdraw come from it).
+* [Low] LLVM lookup (tools/lib/erx/fiasco.rb, tools/erx): `tools/erx setup` falls back to
+  Homebrew's `opt/llvm/bin/clang` and `bin/ld.lld` when `ERX_CLANG` and `ERX_LLD` are unset,
+  but `make pack` stops with `set ERX_CLANG to an installed LLVM clang`. One lookup, used by
+  every command, would make the two agree.
+* [Low] `ps` in `rc` (erlang/apps/erx_shell/src/erx_cmd_ps.erl): the COMMAND column of the
+  console's group process prints its whole start term, a map of internal funs
+  (`{group,{erx_shell,server,[{erx_shell_runner,#{... #Fun<erx_console.5...>}}]}}`), on one
+  line far wider than the terminal; it should print a short name as for the other processes.
+
 * [Low] CPU frequency host test, a seeded fault that passes under load
   (`test/host/erx_cpufreq_test.rb`, seed "the settled controls taken from the request: a set at
   every reading", caught by `clamp_is_settled_test` in `test/erlang/erx_cpufreq_tests.erl`): the

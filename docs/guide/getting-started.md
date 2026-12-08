@@ -9,7 +9,7 @@ you trust, and read the
 [Security limits](security-limits.md) before you put either on a network.
 
 The console is the machine's serial line. The kiosk is the dashboard app,
-a clock with a quotes panel, which the published images start at boot and
+a clock beside a panel of market prices, which the published images start at boot and
 show on the display. SSH reaches `rc`, the command shell, on port 2222,
 not 22.
 
@@ -21,10 +21,17 @@ source, so the first run takes a long time.
 1. **Install the tools.** [Host setup](../../README.md#host-setup) lists
    them: Ruby, GNU make, GNU sed, GNU timeout (`gtimeout`), Perl, LLVM
    (clang, lld and the LLVM binary tools), Autoconf, Automake, Libtool,
-   QEMU 11.1, Node.js, pnpm, xz and a JVM, all through Homebrew. When
-   Homebrew's LLVM is installed at its usual place, `tools/erx setup` finds
-   `clang` and `ld.lld` itself; otherwise it stops and says to set
-   `ERX_CLANG` and `ERX_LLD` as Host setup shows.
+   QEMU 11.1, Node.js, pnpm, xz and a JVM, all through Homebrew. Then
+   export `ERX_CLANG` and `ERX_LLD` in the shell you build from, as Host
+   setup shows; for Homebrew on Apple Silicon:
+
+   ```sh
+   export ERX_CLANG=/opt/homebrew/opt/llvm/bin/clang
+   export ERX_LLD=/opt/homebrew/bin/ld.lld
+   ```
+
+   `tools/erx setup` finds Homebrew's LLVM without them, but `make pack`
+   does not: it stops with `set ERX_CLANG to an installed LLVM clang`.
 
 2. **Clone.**
 
@@ -67,7 +74,8 @@ source, so the first run takes a long time.
 6. **Add your SSH key.** The medium carries no login key, so without this
    step no SSH login works. On macOS, attach the image, copy your public
    key (one `ssh-ed25519` line) onto its first FAT volume, labelled
-   `ERXOS`, and detach it, with `diskN` the device `hdiutil` prints:
+   `ERXOS`, and detach it, with `diskN` the whole disk `hdiutil` prints on
+   its first line (`/dev/diskN`, without an `sN` suffix):
 
    ```sh
    hdiutil attach -imagekey diskimage-class=CRawDiskImage build/production-image/qemu-virt/medium.img
@@ -75,6 +83,7 @@ source, so the first run takes a long time.
    diskutil eject /dev/diskN
    ```
 
+   `hdiutil` warns that `attach` is deprecated; the warning is harmless.
    Do this before the first boot. The medium is booted from a copy, which
    `tools/erx boot` makes again whenever the medium changes, so a change
    later starts the guest from a fresh `/data` and a new SSH host key.
