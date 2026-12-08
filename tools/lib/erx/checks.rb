@@ -66,6 +66,7 @@ module Erx
       test/oracle/common_test
       test/shell/rc/plan9port
       tools/book/beautiful-mermaid
+      tools/strata
     ].freeze
     LISTING_BYTES = 64 * 1024 * 1024
     LISTING_DEADLINE = 120
