@@ -17,6 +17,7 @@ begin
   require_relative 'lib/erx/release'
   require_relative 'lib/erx/output_directory'
   require_relative 'lib/erx/dependencies'
+  require_relative 'lib/erx/host_toolchain'
   require_relative 'lib/erx/setup'
   require_relative 'lib/erx/web_build'
   require_relative 'lib/erx/tla'
@@ -239,17 +240,28 @@ module Erx
       0
     end
 
+    # Every command reads ERX_CLANG and ERX_LLD from the environment, so the ones the
+    # caller left unset are found once here, by the lookup setup uses (HostToolchain).
+    # A command that cannot run without them asks again through host_environment, which
+    # says what is missing; one that does not need them (status, help) runs on.
+    def self.export_toolchain(ports_prefix: '/usr/local')
+      runner = Runner.new(owner_root: ROOT, log_dir: File.join(ROOT, 'build/logs'))
+      ENV.update(HostToolchain.new(env: ENV.to_h, runner: runner, ports_prefix: ports_prefix).find)
+    rescue Error, SystemCallError
+      nil
+    end
+
     # The clang and lld every build and test gate uses: ERX_CLANG and ERX_LLD,
     # an LLVM installation whose resource headers the reviewed LLVM profile
-    # admits. An arbitrary compiler selected by PATH cannot stand in for it.
-    def self.host_environment(runner:)
-      compiler = ENV['ERX_CLANG']
-      raise Error, 'set ERX_CLANG to an installed LLVM clang; see README.md' if !compiler || compiler.empty?
-      compiler = File.realpath(compiler)
+    # admits, as the caller set them or HostToolchain finds them. An arbitrary
+    # compiler selected by PATH cannot stand in for it.
+    def self.host_environment(runner:, ports_prefix: '/usr/local')
+      chosen = HostToolchain.new(env: ENV.to_h, runner: runner, ports_prefix: ports_prefix).resolve
+      compiler = File.realpath(chosen.fetch('ERX_CLANG'))
       raise Error, 'ERX_CLANG is not an executable compiler' unless File.file?(compiler) && File.executable?(compiler)
       # ERX_LLD as an absolute path, so every later step runs the same lld whatever
       # directory it starts in.
-      linker = HostPath.find_linker(ENV.fetch('ERX_LLD', 'ld.lld'), compiler: compiler, path: ENV.fetch('PATH', ''))
+      linker = HostPath.find_linker(chosen.fetch('ERX_LLD'), compiler: compiler, path: ENV.fetch('PATH', ''))
       raise Error, 'ERX_LLD names no executable linker' unless linker
 
       resource = runner.run([compiler, '-print-resource-dir'], name: 'check-clang-resource', deadline: 30)
@@ -2228,4 +2240,7 @@ module Erx
   end
 end
 
-exit(Erx::CLI.run(ARGV)) if $PROGRAM_NAME == __FILE__
+if $PROGRAM_NAME == __FILE__
+  Erx::CLI.export_toolchain
+  exit(Erx::CLI.run(ARGV))
+end

@@ -254,6 +254,23 @@ ps_cuts_at_the_terminal_width_test() ->
     Text = iolist_to_binary(erx_cmd_ps:table([pid, command], [row(1, #{command => binary:copy(<<"x">>, 100)})], 20)),
     ?assertEqual([<<"    PID COMMAND">>, <<"<0.1.0> xxxxxxxxxxxx">>], binary:split(Text, <<"\n">>, [global, trim])).
 
+%% A process's label may be any term (proc_lib:set_label/1), as the console's group
+%% process's is a start term holding funs. Only an atom or a binary names a process;
+%% another label leaves the name to the function the process started in, so a row stays
+%% short.
+ps_names_a_term_label_by_its_start_test() ->
+    Label = {group, {erx_shell, server, [#{run => fun() -> ok end, text => binary:copy(<<"x">>, 200)}]}},
+    Me = self(),
+    Pid = proc_lib:spawn_link(fun() -> proc_lib:set_label(Label), Me ! labelled, receive stop -> ok end end),
+    receive labelled -> ok after 5000 -> error(no_label) end,
+    try
+        {_, Out, _} = run_line(<<"ps -o comm">>, <<"/">>),
+        [?assertEqual(nomatch, binary:match(Out, Bad)) || Bad <- [<<"#Fun">>, <<"{group">>, <<"xxxx">>]],
+        ?assertNotEqual(nomatch, binary:match(Out, <<"erx_shell_text_tests:">>))
+    after
+        Pid ! stop
+    end.
+
 %% Names go through the field escape at a terminal and in a pipe alike.
 ps_escapes_names_test() ->
     Name = <<27, "]8;;x", 7, "\ta\n", 16#E2, 16#80, 16#AE>>,

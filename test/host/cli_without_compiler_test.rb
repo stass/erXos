@@ -8,7 +8,7 @@ require 'rbconfig'
 
 # tools/erx loads on a host that names no LLVM toolchain: a command that compiles
 # nothing, such as netboot's help, needs no working compiler, so loading the tool
-# must not reach code that looks for one (a test fixture that sets the sanitizer
+# must not reach code that looks for one when the entry is not running (a test fixture that sets the sanitizer
 # environment did, by being loaded). ERX_CLANG names no file, so the test does not
 # depend on which clang the host's PATH finds.
 class CliWithoutCompilerTest < Minitest::Test

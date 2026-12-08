@@ -853,18 +853,23 @@ included, uses clang as a cross compiler (`--target`) and its sanitizers with
 `llvm-symbolizer`, links with lld and reads the input list lld prints under `--trace` for the
 image's source record, and admits into an image only the LLVM resource
 headers that `config/provenance/llvm.json` lists, each by its own LLVM
-license line. For Homebrew at
-`/opt/homebrew` (Apple Silicon; Intel Macs use `/usr/local`, which
-`brew --prefix` prints):
+license line.
+
+Every command takes the compiler from `ERX_CLANG` and the linker from `ERX_LLD`
+(`tools/lib/erx/host_toolchain.rb`). A variable you leave unset is found: Homebrew's
+`opt/llvm/bin/clang` and `bin/ld.lld` under `HOMEBREW_PREFIX`, or under what `brew --prefix`
+prints when that is unset (`/opt/homebrew` on Apple Silicon, `/usr/local` on Intel Macs); the
+newest FreeBSD port `/usr/local/llvmNN`; or, off macOS, `clang` and `ld.lld` on `PATH`.
+Set them only for another installation. The other variables:
 
 ```sh
-export ERX_CLANG=/opt/homebrew/opt/llvm/bin/clang
-export ERX_LLD=/opt/homebrew/bin/ld.lld
 export JAVA=/opt/homebrew/opt/openjdk/bin/java
 export PATH=/opt/homebrew/bin:$PATH
 ```
 
-For another installation, adjust the paths.
+A variable you set always wins over what is found. Commands run through `tools/erx` and `make`
+find them; a test file you run directly with `ruby` reads only what you exported. For another LLVM installation, set
+`ERX_CLANG` and `ERX_LLD` to its `clang` and `ld.lld`.
 
 FreeBSD (x86-64, 16-CURRENT) is a host too. Install the same tools from
 packages: `llvm23`, `gmake`, `coreutils` (for `gtimeout`), `gawk`,
@@ -874,15 +879,8 @@ and Docker for what needs them as above. Fiasco and L4Re build there
 with the system's own `cp`, `find` and `sed`. The base
 system's `dtc` serves. Run the
 top-level targets with GNU make (`gmake check`), and point the build at
-the port's LLVM:
-
-```sh
-export ERX_CLANG=/usr/local/llvm23/bin/clang
-export ERX_LLD=/usr/local/llvm23/bin/ld.lld
-```
-
-`make setup` finds the newest `/usr/local/llvmNN` by itself when these
-are unset. The hosted runtime builds only on macOS, so on FreeBSD setup
+the port's LLVM, which every command finds in the newest `/usr/local/llvmNN` when
+`ERX_CLANG` and `ERX_LLD` are unset. The hosted runtime builds only on macOS, so on FreeBSD setup
 leaves it out, `make check` names the test files that test only it
 (`Runtime::HOSTED_ONLY_TESTS`) as not run on this host, and the other
 tests that need it skip, saying so.
@@ -930,10 +928,8 @@ workflow does. Setup does not fetch
 the first, only `make check-tla` uses the second, only
 `make check-litmus` builds from the third, and the native oracle does
 not use the fourth. If `ERX_CLANG` or `ERX_LLD`
-is unset, the builds use Homebrew's `opt/llvm/bin/clang` and
-`bin/ld.lld` under `HOMEBREW_PREFIX`, or under `brew --prefix` when that
-is unset, and setup stops with a diagnostic when they are not there;
-export them yourself for later commands.
+is unset, setup and every later command find them as Host setup describes, and a command
+that cannot build without them stops with a diagnostic when they are not there.
 
 ## Fetch, bootstrap and check
 

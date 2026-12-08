@@ -51,17 +51,17 @@ On a Mac, Homebrew installs all of them. The build insists on LLVM,
 not Apple's clang or GCC, for its own code and for Fiasco and L4Re. It uses clang as a cross
 compiler (`--target`), links with lld and reads the input list lld
 prints under `--trace` to learn which files went into each image, and admits into an image only
-the LLVM headers `config/provenance/llvm.json` lists. You point the
-build at the compiler with environment variables:
+the LLVM headers `config/provenance/llvm.json` lists. Every command takes the
+compiler from `ERX_CLANG` and the linker from `ERX_LLD`, and finds Homebrew's, or on FreeBSD the
+newest port's, for a variable you leave unset. For another installation, set both. The
+other variables:
 
 ```sh
-export ERX_CLANG=/opt/homebrew/opt/llvm/bin/clang
-export ERX_LLD=/opt/homebrew/bin/ld.lld
 export JAVA=/opt/homebrew/opt/openjdk/bin/java
 export PATH=/opt/homebrew/bin:$PATH
 ```
 
-The paths are Homebrew's on Apple Silicon; an Intel Mac uses
+Homebrew's prefix is `/opt/homebrew` on Apple Silicon; an Intel Mac uses
 `/usr/local`, which `brew --prefix` prints. The tree is tested with
 LLVM 23.1 and the build does not check the version, so a compiler that
 is too old fails with its own errors. Published images are built with
@@ -72,7 +72,7 @@ On FreeBSD the same tools come from packages (`llvm23`, `gmake`,
 `coreutils` for `gtimeout`, `ruby` with its minitest and REXML gems
 and the rest), and you run the
 top-level targets with GNU make: `gmake check`. `make setup` finds the
-newest `/usr/local/llvmNN` by itself when `ERX_CLANG` and `ERX_LLD` are
+newest `/usr/local/llvmNN` when `ERX_CLANG` and `ERX_LLD` are
 unset. Hosted mode (section C.7) builds only on macOS, so on FreeBSD
 `make check` names the tests that need it as not run on this host.
 

@@ -21,17 +21,9 @@ source, so the first run takes a long time.
 1. **Install the tools.** [Host setup](../../README.md#host-setup) lists
    them: Ruby, GNU make, GNU sed, GNU timeout (`gtimeout`), Perl, LLVM
    (clang, lld and the LLVM binary tools), Autoconf, Automake, Libtool,
-   QEMU 11.1, Node.js, pnpm, xz and a JVM, all through Homebrew. Then
-   export `ERX_CLANG` and `ERX_LLD` in the shell you build from, as Host
-   setup shows; for Homebrew on Apple Silicon:
-
-   ```sh
-   export ERX_CLANG=/opt/homebrew/opt/llvm/bin/clang
-   export ERX_LLD=/opt/homebrew/bin/ld.lld
-   ```
-
-   `tools/erx setup` finds Homebrew's LLVM without them, but `make pack`
-   does not: it stops with `set ERX_CLANG to an installed LLVM clang`.
+   QEMU 11.1, Node.js, pnpm, xz and a JVM, all through Homebrew. The build
+   finds Homebrew's LLVM by itself; [Host setup](../../README.md#host-setup)
+   says how to name another one.
 
 2. **Clone.**
 

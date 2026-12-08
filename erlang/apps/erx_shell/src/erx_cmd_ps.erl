@@ -23,9 +23,10 @@ process that ended while it was read, and those the runtime does not
 measure at all, its CPU time and `%CPU`, and its terminal, which the
 session does not name yet. No column shows a number for a value it does
 not have, and every row keeps its columns. A process's name is its
-registered name, else its proc_lib label, else the function it started
-in, written through the field escape (erx_text:escape_field/1), as
-FreeBSD writes names through strvis(3), so each row is one line.
+registered name, else its proc_lib label when that is an atom or a binary,
+else the function it started in, written through the field escape
+(erx_text:escape_field/1), as FreeBSD writes names through strvis(3), so each row
+is one line.
 
 Rows come by pid. `-r` orders by `%CPU` and `-m` by `RSS`, largest
 first; rows with equal values, or with none, keep the pid order, those
@@ -113,7 +114,7 @@ name(Pid, _None) ->
         undefined -> initial_call(Pid);
         Label when is_binary(Label) -> Label;
         Label when is_atom(Label) -> atom_to_binary(Label);
-        Label -> unicode:characters_to_binary(io_lib:format("~0tp", [Label]))
+        _Term -> initial_call(Pid)
     end.
 
 %% The function a process started in, as c:i/0 names it: proc_lib's own

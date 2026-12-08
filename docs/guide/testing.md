@@ -28,8 +28,6 @@ sanitizers").
 ## `make check`
 
 ```sh
-export ERX_CLANG=/opt/homebrew/opt/llvm/bin/clang
-export ERX_LLD=/opt/homebrew/bin/ld.lld
 make check
 ```
 

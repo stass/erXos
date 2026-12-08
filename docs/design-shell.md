@@ -638,7 +638,7 @@ kinds of process:
 | `time` (`TIME`) | `-`: the runtime keeps no CPU time per process | its group's CPU time as `getrusage` reports it, as `M:SS.hh` (`bin/ps/print.c:500-520`) |
 | `pcpu` (`%CPU`) | `-`, for the same reason | its CPU time over the time since it started, as a percentage to one decimal |
 | `rss` (`RSS`) | its memory as `process_info/2` reports it, in KiB, rounded up | its sub-space's charges, in KiB |
-| `comm` (`COMMAND`) | its registered name, else its `proc_lib` label, else the function it started in, as the `Ctrl-T` line names it | its name |
+| `comm` (`COMMAND`) | its registered name, else its `proc_lib` label when that is an atom or a binary, else the function it started in, as the `Ctrl-T` line names it | its name |
 | `command` (`COMMAND`) | as `comm` | its arguments, joined by spaces |
 
 The terminal's name is abbreviated as FreeBSD abbreviates it

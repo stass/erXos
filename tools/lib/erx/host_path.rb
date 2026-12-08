@@ -6,7 +6,7 @@ module Erx
   # Finding a host program on a PATH string for a build to run. Only the
   # absolute entries count: a relative or empty entry would name another
   # directory once a build changes into its own, so it is passed over, as
-  # Setup#path_toolchain does.
+  # HostToolchain does.
   module HostPath
     module_function
 

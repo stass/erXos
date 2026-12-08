@@ -5,6 +5,7 @@
 require 'rbconfig'
 require_relative 'error'
 require_relative 'host_os'
+require_relative 'host_toolchain'
 require_relative 'runner'
 require_relative 'dependencies'
 require_relative 'dev_key'
@@ -93,31 +94,6 @@ module Erx
       steps.reject { |step| present.fetch(step.name, false) }
     end
 
-    # Where Homebrew installs the LLVM tools under prefix: /opt/homebrew on
-    # Apple Silicon, /usr/local on Intel macOS. clang comes from the
-    # keg-only llvm formula, ld.lld from lld, which Homebrew links.
-    def self.toolchain_defaults(prefix)
-      { 'ERX_CLANG' => File.join(prefix, 'opt/llvm/bin/clang'), 'ERX_LLD' => File.join(prefix, 'bin/ld.lld') }
-    end
-
-    TOOLCHAIN_VARIABLES = toolchain_defaults('').keys.freeze
-
-    # FreeBSD's ports install each LLVM release as prefix/llvmNN; the newest
-    # one with both clang and ld.lld, or nil when there is none.
-    def self.ports_toolchain(prefix)
-      return nil unless File.directory?(prefix)
-
-      ports = Dir.children(prefix).select { |name| /\Allvm[0-9]+\z/.match?(name) }
-      ports.sort_by { |name| -Integer(name.delete_prefix('llvm'), 10) }
-           .map { |name| toolchain_files(File.join(prefix, name, 'bin')) }
-           .find { |tools| tools.values.all? { |path| tool?(path) } }
-    end
-
-    def self.toolchain_files(bin) = { 'ERX_CLANG' => File.join(bin, 'clang'), 'ERX_LLD' => File.join(bin, 'ld.lld') }
-    # Whether path is an executable file, not a directory or something absent.
-    def self.tool?(path) = File.file?(path) && File.executable?(path)
-    private_class_method :toolchain_files
-
     # The named steps of steps, in their order; a name steps lacks is refused.
     def self.subset(steps, names:)
       missing = names - steps.map(&:name)
@@ -148,7 +124,7 @@ module Erx
       # Only the builds need a compiler, so a plan of sources alone runs
       # without one; a plan with a build stops here, before anything runs,
       # when the compiler cannot be found.
-      toolchain = steps.any? { |step| step.kind == :command } ? toolchain_env : {}
+      toolchain = steps.any? { |step| step.kind == :command } ? host_toolchain.find : {}
       steps.each { |step| perform(step, toolchain) }
       steps.map(&:name)
     end
@@ -250,57 +226,6 @@ module Erx
       @dependencies.fetch(cache: @cache, source_ids: [id])
     end
 
-    # The LLVM tools the native builds need, for each of ERX_CLANG and ERX_LLD
-    # the caller left unset, from the first of these installations that has
-    # both: Homebrew's, under the prefix HOMEBREW_PREFIX or `brew --prefix`
-    # names; the newest FreeBSD port under the ports prefix
-    # (ports_toolchain); or, off macOS, clang and ld.lld on PATH. macOS's own
-    # clang is Apple's, which will not do (README.md). A tool that cannot be
-    # found this way is an error here, before any step runs.
-    def toolchain_env
-      unset = TOOLCHAIN_VARIABLES.select { |name| @env.fetch(name, '').empty? }
-      return {} if unset.empty?
-
-      prefix = homebrew_prefix
-      candidates = [prefix && self.class.toolchain_defaults(prefix), self.class.ports_toolchain(@ports_prefix),
-                    (path_toolchain unless HostOs::MACOS)]
-      found = candidates.compact.find { |tools| tools.slice(*unset).values.all? { |path| self.class.tool?(path) } }
-      return found.slice(*unset) if found
-
-      homebrew = prefix ? "not installed at #{self.class.toolchain_defaults(prefix).values.join(', ')}" :
-                          'no Homebrew prefix in HOMEBREW_PREFIX or from `brew --prefix`'
-      raise Error, "set #{unset.join(' and ')} to the installed LLVM clang and ld.lld (see README.md): " \
-                   "#{homebrew}; no FreeBSD llvm port under #{@ports_prefix}#{HostOs::MACOS ? '' : '; none on PATH'}"
-    end
-
-    # clang and ld.lld from the first absolute directory of PATH that has both, so the two
-    # come from one installation; nil when none does. A relative entry would name another
-    # directory once a build changes into its own, so it is passed over.
-    def path_toolchain
-      @env.fetch('PATH', '').split(File::PATH_SEPARATOR).select { |directory| File.absolute_path?(directory) }
-          .map { |directory| self.class.send(:toolchain_files, directory) }
-          .find { |tools| tools.values.all? { |path| self.class.tool?(path) } }
-    end
-
-    # HOMEBREW_PREFIX when set, else what `brew --prefix` prints; nil when
-    # brew is not installed or fails. Either answer must be one existing
-    # directory's absolute path, or it is an error naming where it came from.
-    def homebrew_prefix
-      named = @env.fetch('HOMEBREW_PREFIX', '')
-      return checked_prefix(named, source: 'HOMEBREW_PREFIX') unless named.empty?
-
-      begin
-        result = @runner.run(%w[brew --prefix], name: 'setup-brew-prefix', deadline: 60)
-      rescue CommandError
-        return nil
-      end
-      checked_prefix(File.read(result.fetch('log'), 4096).to_s.chomp, source: '`brew --prefix`')
-    end
-
-    def checked_prefix(prefix, source:)
-      return prefix if prefix.match?(%r{\A/[^[:cntrl:]]*\z}) && File.directory?(prefix)
-
-      raise Error, "#{source} does not name a Homebrew prefix directory; see #{File.join(@root, 'build/logs')}"
-    end
+    def host_toolchain = HostToolchain.new(env: @env, runner: @runner, ports_prefix: @ports_prefix)
   end
 end
