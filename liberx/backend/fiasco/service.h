@@ -260,10 +260,12 @@ int	erx_irq_create(uint64_t budget, uint64_t resource, uint32_t kind, uint64_t s
  * another group, ERX_ENOTSUP. A group's 65th object is ERX_ELIMIT. A group of ERX_CAP_NULL
  * unbinds it. A task other than the root names only the group it is the home of or a
  * group it created, as the target and as the group a bound object is in, and any other
- * is ERX_ETYPE. The object needs BIND and the group SIGNAL, else ERX_ERIGHTS; a
- * thread, the wire's other target, is ERX_ENOTSUP here.
+ * is ERX_ETYPE. The object needs BIND and the group SIGNAL, else ERX_ERIGHTS. The target may
+ * instead be a thread of the caller's own task (CONFIGURE), whose erx_ipc_wait then returns
+ * the label; the thread and the task's home group share the task's 64 entries, and the
+ * thread's reaping or its task's stop unbinds the object.
  */
-int	erx_irq_bind(uint64_t irq, uint64_t group, uint64_t label) ERX_WARN_UNUSED_RESULT;
+int	erx_irq_bind(uint64_t irq, uint64_t target, uint64_t label) ERX_WARN_UNUSED_RESULT;
 /*
  * From any task holding the object. On a bound object, the first ack after the bind lets a line deliver, and each later
  * one lets it deliver again after a delivery; an ack on an unbound object opens nothing, so a driver binds before its

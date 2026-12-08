@@ -75,6 +75,9 @@ erx_fiasco_group_admit(uint32_t caller, uint32_t task, const erx_fiasco_arg_grou
 	} else if (erx_fiasco_task(task)->group != 0) {
 		/* A homeless group would be the task's second home group. */
 		return (ERX_ENOTSUP);
+	} else if (!erx_fiasco_irq_group_fits(index, task)) {
+		/* Its objects would share the task's label page with the task's thread binds. */
+		return (ERX_ELIMIT);
 	}
 	*record = index;
 	return (ERX_OK);

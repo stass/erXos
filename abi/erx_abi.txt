@@ -1303,7 +1303,7 @@ layout erx_fiasco_irq_create_request wire_le 8 32
   field budget cap 24
 
 # erx_irq_bind to its target, a group (ERX_CAP_SELF for the caller's home
-# group) or a thread, which this backend refuses with ERX_ENOTSUP; the unbind
+# group) or a thread of the caller's own task; the unbind
 # is irq_unbind's erx_fiasco_irq_request.
 layout erx_fiasco_irq_bind_request wire_le 8 32
   field caller u64 0

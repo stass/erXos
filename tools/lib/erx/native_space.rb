@@ -26,13 +26,15 @@ module Erx
     ROOT_SOURCES = [*NativeRoot::RUNTIME, *NativeRoot::VM, *NativeRoot::SERVICE, *NativeRoot::LAUNCH,
                     BackendCore::REFUSED, 'test/guest/native_space/guest.c'].freeze
     PROGRAM_SOURCES = [*NativeRoot::TASK, 'test/guest/native_space/program.c'].freeze
-    CASES = %w[program_found writer_released between_tasks bounds revoke gate_refusals gate_queue
-               created space_refusals released stop_steps first_thread first_thread_entry budget_calls budget_destroy groups passing time clock
+    CASES = %w[program_found writer_released between_tasks bounds revoke gate_refusals gate_queue gate_notice
+               created space_refusals released stop_steps first_thread first_thread_entry budget_calls budget_destroy groups thread_binds passing time clock
                rights_shrink carve budget_held doorbells made slices copy code_objects supply_bounds child_objects call_rights
                child_offset image_shared].freeze
     # The image's domains/sample/ release, as test/guest/native_space/modes.h describes it.
     RELEASE_FILES = { 'domains/sample/alpha' => "alpha file\n",
                       "domains/sample/#{'long-name/' * 60}end" => "long file\n" }.freeze
+    # The test hooks the cases read: the slot pool's free pairs (service.h).
+    HOOKS = ['-DERX_FIASCO_TEST_HOOKS'].freeze
     CASE_LINE = /\Aerx: space: (?<name>[a-z_]+) (?<result>ok|FAILED)/n
 
     module_function
@@ -82,8 +84,8 @@ module Erx
       def image(fiasco)
         native = NativeRoot.new(root: @root, source: @root, runner: @runner, compiler: @compiler, linker: @linker, platform: @platform,
                                 fiasco: fiasco)
-        program = native.build_task(name: 'native-space', sources: PROGRAM_SOURCES, directory: File.join(@build, 'program'), flags: [])
-        root_task = native.build(name: 'space-root', sources: ROOT_SOURCES, directory: File.join(@build, 'root'), flags: [])
+        program = native.build_task(name: 'native-space', sources: PROGRAM_SOURCES, directory: File.join(@build, 'program'), flags: HOOKS)
+        root_task = native.build(name: 'space-root', sources: ROOT_SOURCES, directory: File.join(@build, 'root'), flags: HOOKS)
         BootImage.new(root: @root, runner: @runner, compiler: @compiler, linker: @linker)
                  .build(directory: File.join(@build, 'image'), stand_in_root: root_task,
                         programs: { PROGRAM_PATH => program }, files: release_files(File.join(@build, 'release')),

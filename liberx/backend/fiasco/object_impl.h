@@ -101,6 +101,9 @@ int	erx_fiasco_object_root_make(erx_create_kind_t kind, erx_fiasco_object_fill_t
 uint64_t	erx_fiasco_arg_budget_charged(const erx_fiasco_arg_budget_t *budget);
 int	erx_fiasco_arg_thread_own(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_thread_t *thread,
 	    uint32_t *index) ERX_WARN_UNUSED_RESULT;
+/* The same for an argument of several types that admission found to be a thread. */
+int	erx_fiasco_arg_object_thread_own(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_object_t *object,
+	    uint32_t *index) ERX_WARN_UNUSED_RESULT;
 
 /* The record at index, or NULL past the table; and one past the last index, for budget.c's sweeps. */
 const erx_backend_object_t	*erx_fiasco_object_at(uint32_t index);

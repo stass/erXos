@@ -157,7 +157,7 @@ void	erx_group_trigger(void);
  */
 int	erx_irq_create(uint64_t budget, uint64_t resource, uint32_t kind, uint64_t selector,
 	    uint64_t *irq, erx_msi_message_t *message) ERX_WARN_UNUSED_RESULT;
-int	erx_irq_bind(uint64_t irq, uint64_t group, uint64_t label) ERX_WARN_UNUSED_RESULT;
+int	erx_irq_bind(uint64_t irq, uint64_t target, uint64_t label) ERX_WARN_UNUSED_RESULT;
 int	erx_irq_trigger(uint64_t irq) ERX_WARN_UNUSED_RESULT;
 int	erx_irq_ack(uint64_t irq) ERX_WARN_UNUSED_RESULT;
 /*

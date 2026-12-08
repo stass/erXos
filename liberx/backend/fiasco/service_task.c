@@ -35,6 +35,7 @@
 #include "liberx/backend/fiasco/budget.h"
 #include "liberx/backend/fiasco/fault_gate.h"
 #include "liberx/backend/fiasco/fault_gate_impl.h"
+#include "liberx/backend/fiasco/group_impl.h"
 #include "liberx/backend/fiasco/object.h"
 #include "liberx/backend/fiasco/object_impl.h"
 #include "liberx/backend/fiasco/root_layout.h"
@@ -748,7 +749,8 @@ task_delete(uint64_t cap)
  * calls as erx_fiasco_caps_delete needs, so a stop waits for a grace period per batch, not
  * per object. Deleting a thread leaves its slots empty and its IPC gone, so a thread blocked
  * on the gate is no request any more. Deleting what a failed create never made is a no-op to
- * the kernel. A group goes with its home, whose threads are gone.
+ * the kernel. A group goes with its home, whose threads are gone. Every IRQ object bound to
+ * one of its threads is detached before any of them goes.
  */
 static void
 task_unrun(uint32_t task)
@@ -757,6 +759,7 @@ task_unrun(uint32_t task)
 	uint64_t caps[ERX_FIASCO_TASK_THREADS + 1];
 	size_t count = 0;
 
+	erx_fiasco_irq_task_gone(task);
 	for (uint32_t index = ERX_FIASCO_TASK_THREADS; index-- > 0;)
 		if (row->threads[index] != ERX_FIASCO_TASK_THREAD_ABSENT)
 			caps[count++] = erx_fiasco_task_thread_cap(task, index);

@@ -784,6 +784,7 @@ erx_fiasco_thread_delete(uint32_t task, uint32_t index)
 
 	row->threads[index] = ERX_FIASCO_TASK_THREAD_ABSENT;
 	row->affinity[index] = 0;
+	erx_fiasco_irq_thread_gone(task, index);
 	erx_fiasco_gate_thread_gone(task, index);
 	if (task == ERX_FIASCO_TASK_ROOT)
 		erx_fiasco_trace_set_mask(index, 0);

@@ -21,7 +21,9 @@
 /*
  * Before a thread's kernel objects: the record of the admitted group a thread created in
  * task joins, or ERX_FIASCO_GROUP_NONE for an absent one (ERX_CAP_NULL). A group homed
- * in another task, or a homeless one while task is another group's home, is ERX_ENOTSUP.
+ * in another task, or a homeless one while task is another group's home, is ERX_ENOTSUP;
+ * a homeless one whose bound objects and task's thread binds do not fit one label page
+ * together is ERX_ELIMIT, so the join that makes its binds never runs out of entries.
  * caller is the calling task, whose home group ERX_CAP_SELF names.
  */
 int	erx_fiasco_group_admit(uint32_t caller, uint32_t task, const erx_fiasco_arg_group_t *group, uint32_t *record);
@@ -54,9 +56,21 @@ int	erx_fiasco_irq_place(uint32_t task, uint32_t record, uint64_t handle, uint32
 void	erx_fiasco_irq_unplace(uint32_t task, uint32_t entry);
 /* What an IRQ record's end gives back: its bind goes, then its kernel object. */
 void	erx_fiasco_irq_free(uint32_t record);
+/*
+ * Whether the objects bound into the homeless group record and those bound to threads of
+ * task fit task's label page together, as the group's join needs.
+ */
+bool	erx_fiasco_irq_group_fits(uint32_t record, uint32_t task);
 /* Makes every waiting bind to the group record once its home and the home's dispatcher both exist. */
 void	erx_fiasco_irq_group_ready(uint32_t record);
 /* A group's end: every bind to it goes, so its objects stay, unbound. */
 void	erx_fiasco_irq_group_end(uint32_t record);
+/*
+ * Before a thread's kernel object goes, at its reaping, and at the first step of its task's
+ * stop: every bind to the thread, or to any thread of the task, goes, so its objects stay,
+ * unbound, and no object bound to the thread keeps its kernel object referenced.
+ */
+void	erx_fiasco_irq_thread_gone(uint32_t task, uint32_t index);
+void	erx_fiasco_irq_task_gone(uint32_t task);
 
 #endif /* ERX_FIASCO_GROUP_IMPL_H */

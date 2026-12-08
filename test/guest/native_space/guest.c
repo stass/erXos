@@ -63,6 +63,12 @@ handle_close(uint64_t handle)
 #define REVOKE_LABEL	UINT64_C(0x5e0000000000a000)
 #define REVOKE_STATUS	77
 #define QUEUE_LABEL	UINT64_C(0x5e0000000000b000)
+/* The thread binds' labels, and the notice case's spaces' labels and its gate's creates and destroys. */
+#define BIND_LABEL	UINT64_C(0xb1d0000000000001)
+#define NOTICE_LABEL	UINT64_C(0x5e00000000010000)
+#define NOTICE_ROUNDS	1000u
+/* A futex word no one wakes, which the notice case's umtx wait blocks on. */
+static _Atomic uint32_t notice_never_woken;
 #define RELEASE_LABEL	UINT64_C(0x5e0000000000c000)
 #define BUDGET_LABEL	UINT64_C(0x5e0000000000d000)
 #define HELD_LABEL	UINT64_C(0x5e0000000000e000)
@@ -442,6 +448,126 @@ case_gate_queue(void)
 	passed = passed && handle_close(other) == ERX_ESTALE && handle_close(gate) == ERX_OK &&
 	    erx_fiasco_vm_free_pages() == before;
 	say_case("gate_queue", passed);
+}
+
+/*
+ * True, once a stop's later steps have had SETTLE_NS to run: a stop's exit record is
+ * posted when the task's memory is back, after the stop call returns.
+ */
+static bool
+settled(void)
+{
+	root_sleep(SETTLE_NS);
+	return (true);
+}
+
+/* A delivery of no words, a doorbell's, under want before the deadline. */
+static bool
+bell_wait(uint64_t deadline, uint64_t want)
+{
+	uint64_t label;
+
+	return (erx_ipc_wait(deadline, &tag, &label) == ERX_OK && erx_msgtag_raw_words_get(tag.raw) == 0 && label == want);
+}
+
+/* A umtx wait on a word no one wakes ends ns from now, not before. */
+static bool
+umtx_quiet(uint64_t ns)
+{
+	const uint64_t deadline = erx_fiasco_clock_ns() + ns;
+
+	return (erx_umtx_wait((uint64_t)(uintptr_t)&notice_never_woken, 0, deadline) == ERX_ETIMEDOUT &&
+	    erx_fiasco_clock_ns() >= deadline);
+}
+
+/* A wait that ends at its deadline, not before, with nothing delivered. */
+static bool
+nothing_until(uint64_t deadline)
+{
+	uint64_t label;
+
+	return (erx_ipc_wait(deadline, &tag, &label) == ERX_ETIMEDOUT && erx_fiasco_clock_ns() >= deadline);
+}
+
+/*
+ * IRQ objects bound to the calling thread, beside a fault gate bound to it and an object bound
+ * into the root's home group, whose entry of the label page they share (docs/design-fiasco.md,
+ * "Urgency", "A bind to a thread"): each fire ends the thread's one wait with its own label and
+ * no words, an empty gate adding nothing; a bind to the thread again changes the label, one to
+ * the root's home group is refused while the object is bound, and the unbind ends its
+ * deliveries. Each delivery holds the object until its holder acks it, as for a group. It
+ * runs after groups, whose first create gave the root the home group ERX_CAP_SELF names.
+ */
+static void
+case_thread_binds(void)
+{
+	uint64_t irq = ERX_CAP_NULL, other = ERX_CAP_NULL, homed = ERX_CAP_NULL, gate = ERX_CAP_NULL;
+	bool passed = erx_irq_create(ERX_CAP_SELF, 0, ERX_IRQ_SOFT, 0, &homed, NULL) == ERX_OK &&
+	    erx_irq_bind(homed, ERX_CAP_SELF, BIND_LABEL + 3) == ERX_OK &&
+	    erx_irq_create(ERX_CAP_SELF, 0, ERX_IRQ_SOFT, 0, &irq, NULL) == ERX_OK &&
+	    erx_irq_create(ERX_CAP_SELF, 0, ERX_IRQ_SOFT, 0, &other, NULL) == ERX_OK &&
+	    erx_gate_create(ERX_CAP_SELF, &gate) == ERX_OK && erx_gate_bind(gate, ERX_CAP_SELF_THREAD, 0) == ERX_OK;
+
+	passed = say_step("thread_binds", "bind", passed && erx_irq_bind(irq, ERX_CAP_SELF_THREAD, BIND_LABEL) == ERX_OK &&
+	    erx_irq_bind(other, ERX_CAP_SELF_THREAD, BIND_LABEL + 1) == ERX_OK);
+	passed = say_step("thread_binds", "fires", passed && erx_irq_trigger(other) == ERX_OK &&
+	    bell_wait(erx_fiasco_clock_ns() + WAIT_NS, BIND_LABEL + 1) && erx_irq_trigger(irq) == ERX_OK &&
+	    bell_wait(erx_fiasco_clock_ns() + WAIT_NS, BIND_LABEL));
+	passed = say_step("thread_binds", "move", passed && erx_irq_bind(irq, ERX_CAP_SELF_THREAD, BIND_LABEL + 2) == ERX_OK &&
+	    erx_irq_bind(irq, ERX_CAP_SELF, BIND_LABEL) == ERX_ENOTSUP && erx_irq_ack(irq) == ERX_OK && erx_irq_trigger(irq) == ERX_OK &&
+	    bell_wait(erx_fiasco_clock_ns() + WAIT_NS, BIND_LABEL + 2));
+	passed = say_step("thread_binds", "unbind", passed && erx_irq_bind(irq, ERX_CAP_NULL, 0) == ERX_OK &&
+	    erx_irq_ack(irq) == ERX_OK && erx_irq_trigger(irq) == ERX_OK && nothing_until(erx_fiasco_clock_ns() + SHORT_NS));
+	passed = handle_close(irq) == ERX_OK && handle_close(other) == ERX_OK && handle_close(homed) == ERX_OK &&
+	    handle_close(gate) == ERX_OK && passed;
+	say_case("thread_binds", passed);
+}
+
+/*
+ * A fault gate's notice (docs/design-fiasco.md, "Fault gates"; the backend's table, "Coalesced
+ * posts", "Withdrawal and ends", "The semaphore untouched"). Two exits posted while the gate's
+ * thread is outside its wait leave one notice, and two waits return both records, the second
+ * on the notice the first's take triggers, which a short deadline gives the time to arrive
+ * from the service's CPU. A record withdrawn before the wait, by its space's join,
+ * and a gate destroyed with its notice queued, leave waits that time out at their deadlines. A
+ * umtx wait ends at its deadline and not before though a record and its notice wait, and the
+ * next wait returns the record. Creates and destroys of a gate give back every pair of the slot
+ * pool its notice took.
+ */
+static void
+case_gate_notice(void)
+{
+	uint32_t pairs;
+	uint32_t rounds = 0;
+	uint64_t gate = ERX_CAP_NULL, first, second, label;
+	erx_fault_t record;
+	int64_t status;
+	bool passed = erx_gate_create(ERX_CAP_SELF, &gate) == ERX_OK && erx_gate_bind(gate, ERX_CAP_SELF_THREAD, 0) == ERX_OK &&
+	    task_make_gated(&first, gate, NOTICE_LABEL) && task_make_gated(&second, gate, NOTICE_LABEL + 1);
+
+	passed = say_step("gate_notice", "coalesced", passed && erx_space_stop(first, 1) == ERX_OK &&
+	    erx_space_stop(second, 2) == ERX_OK && settled() && record_wait(erx_fiasco_clock_ns() + WAIT_NS, &record, &label) &&
+	    exit_record_is(&record, NOTICE_LABEL, label, 1) && record_wait(erx_fiasco_clock_ns() + SHORT_NS, &record, &label) &&
+	    exit_record_is(&record, NOTICE_LABEL + 1, label, 2) && erx_fiasco_task_join(first, &status) == ERX_OK &&
+	    erx_fiasco_task_join(second, &status) == ERX_OK);
+	passed = say_step("gate_notice", "withdrawn", passed && task_make_gated(&first, gate, NOTICE_LABEL) &&
+	    erx_space_stop(first, 3) == ERX_OK && erx_fiasco_task_join(first, &status) == ERX_OK &&
+	    nothing_until(erx_fiasco_clock_ns() + SHORT_NS));
+	passed = say_step("gate_notice", "semaphore", passed && task_make_gated(&first, gate, NOTICE_LABEL) &&
+	    erx_space_stop(first, 4) == ERX_OK && settled() && umtx_quiet(SHORT_NS) &&
+	    record_wait(erx_fiasco_clock_ns() + SHORT_NS, &record, &label) &&
+	    exit_record_is(&record, NOTICE_LABEL, label, 4) && erx_fiasco_task_join(first, &status) == ERX_OK);
+	passed = say_step("gate_notice", "destroyed", passed && task_make_gated(&first, gate, NOTICE_LABEL) &&
+	    erx_space_stop(first, 5) == ERX_OK && settled() && erx_object_destroy(gate) == ERX_OK &&
+	    nothing_until(erx_fiasco_clock_ns() + SHORT_NS) && erx_fiasco_task_join(first, &status) == ERX_OK);
+	passed = handle_close(gate) == ERX_ESTALE && passed;
+	/* Apart from the steps above, so a failure there leaves this count its own. */
+	pairs = erx_fiasco_test_pool_free();
+	for (uint32_t round = 0; round < NOTICE_ROUNDS; round++)
+		rounds += erx_gate_create(ERX_CAP_SELF, &gate) == ERX_OK && erx_object_destroy(gate) == ERX_OK &&
+		    handle_close(gate) == ERX_ESTALE;
+	passed = say_step("gate_notice", "pairs", rounds == NOTICE_ROUNDS && erx_fiasco_test_pool_free() == pairs) && passed;
+	say_case("gate_notice", passed);
 }
 
 /*
@@ -1697,6 +1823,7 @@ erx_fiasco_root_main(void)
 	case_revoke();
 	case_gate_refusals();
 	case_gate_queue();
+	case_gate_notice();
 	case_created();
 	case_space_refusals();
 	case_released();
@@ -1706,6 +1833,7 @@ erx_fiasco_root_main(void)
 	case_budget_calls();
 	case_budget_destroy();
 	case_groups();
+	case_thread_binds();
 	case_passing();
 	case_time();
 	case_clock();

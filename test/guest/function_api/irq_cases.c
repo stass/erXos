@@ -70,17 +70,20 @@ case_irq_ack_unbound(void)
 }
 
 /*
- * On Fiasco an object reaches a task only through its dispatcher, so a thread is no
- * bind's target: ERX_ENOTSUP, though the calling thread is admitted as one
- * (docs/design-fiasco.md, "Admission"); a group then takes the object.
+ * A thread of the caller's own task is a bind's target (docs/design-fiasco.md, "Urgency",
+ * "A bind to a thread"): the fire ends the thread's wait with the label; bound, the object
+ * does not move to a group; unbound, a group takes it.
  */
 static bool
 case_irq_thread_target(void)
 {
-	uint64_t irq;
+	uint64_t irq, label;
+	erx_msgtag_t tag;
 
 	return (erx_irq_create(ERX_CAP_SELF, 0, ERX_IRQ_SOFT, 0, &irq, NULL) == ERX_OK &&
-	    erx_irq_bind(irq, ERX_CAP_SELF_THREAD, LABEL_A) == ERX_ENOTSUP &&
+	    erx_irq_bind(irq, ERX_CAP_SELF_THREAD, LABEL_A) == ERX_OK && erx_irq_trigger(irq) == ERX_OK &&
+	    erx_ipc_wait(erx_clock_ns() + UINT64_C(10000000000), &tag, &label) == ERX_OK && label == LABEL_A &&
+	    erx_irq_bind(irq, function_api_group(), LABEL_A) == ERX_ENOTSUP && erx_irq_bind(irq, ERX_CAP_NULL, 0) == ERX_OK &&
 	    erx_irq_bind(irq, function_api_group(), LABEL_A) == ERX_OK && erx_irq_bind(irq, ERX_CAP_NULL, 0) == ERX_OK);
 }
 

@@ -32,7 +32,7 @@ module Erx
     FIASCO_PRIVATE_OWNERS = {
       'liberx/backend/fiasco/budget_impl.h' => %w[budget.c object.c],
       'liberx/backend/fiasco/fault_gate_impl.h' => %w[fault_gate.c object.c service.c service_task.c],
-      'liberx/backend/fiasco/group_impl.h' => %w[group.c irq.c object.c service.c],
+      'liberx/backend/fiasco/group_impl.h' => %w[group.c irq.c object.c service.c service_task.c],
       'liberx/backend/fiasco/object_impl.h' => %w[budget.c fault_gate.c group.c irq.c object.c service.c service_task.c
                                                   slice.c time_page.c vm.c],
       'liberx/backend/fiasco/slice_impl.h' => %w[service_task.c slice.c],

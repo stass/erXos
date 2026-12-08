@@ -589,7 +589,10 @@ its index names the slot, so a slot from the pool would add a recorded index and
 remove no bound. The direct stubs are not affected either way, since they invoke the holder's IRQ
 slot, the base plus the entry's index in the holder's own space, never the root's slot for the
 object. Any other object the root comes to hold a capability to takes whole pairs from the pool,
-recorded in its own record, and joins the pool's sharing.
+recorded in its own record, and joins the pool's sharing. A fault gate's notice is such an object:
+it takes one pair of the threads' share, its IRQ object in the first slot, and its gate counts against
+its domain's object limit, which clause 9 shares out with the threads' share, so a domain's gates
+take no pair another domain's threads were promised ([Fault gates](#fault-gates)).
 
 **Taking and freeing.** A take scans for the lowest free pair, as the object records are taken
 ([The one lookup](#handles), `handles.c`). Only the service takes and frees pairs, in the bodies
@@ -1389,7 +1392,10 @@ of the caller's own task, as the kernel interface binds one to a worker
 gives the object a free entry of the task's label page, stores the label there and runs
 `l4_rcv_ep_bind_thread(irq, thread, entry)`, as it does for a group with the dispatcher
 ([Interrupts and readiness](#interrupts-and-readiness)); the 64 entries are the task's, shared by
-its group's objects and its threads'. The thread takes its deliveries with `erx_ipc_wait(deadline)`,
+its group's objects and its threads'. A homeless group joins a task, at the task's first thread
+created in it, only if its bound objects and the task's thread binds fit the 64 together, and that
+`erx_thread_create` is `ERX_ELIMIT` otherwise, so the join's binds, which move an object whose
+entry a thread bind holds to a free one, never run out of entries. The thread takes its deliveries with `erx_ipc_wait(deadline)`,
 which is `l4_ipc_wait` with the deadline and returns the label of the entry Fiasco's label names;
 the same wait takes the records of a fault gate bound to the thread, which its notice announces
 ([Fault gates](#fault-gates)).
@@ -2736,7 +2742,9 @@ callers rely on to clean up: **an object goes with its budget.**
   The record is an object record in the creator's handle table, and its home is the home task's row, so a task is
   the home of one group at most. `erx_group_create` makes one, from any task, under any budget its caller holds or under its own, with no
   home; the root's first also starts the root's dispatcher in it, which makes it the root's own group. The first
-  `erx_thread_create` in the group fixes the home to the thread's task, and a thread of another task is
+  `erx_thread_create` in the group fixes the home to the thread's task, unless the group's bound objects and the
+  task's thread binds would overfill the task's label page, `ERX_ELIMIT` ([Urgency](#urgency), "A bind to a thread"),
+  and a thread of another task is
   `ERX_ENOTSUP` after that, the refusal of a call this backend does not carry, since erXos's kernel runs a
   group's threads in any space. In every caller the first thread created in a group belongs to the task the group was
   made for: the domain library's first worker of a domain, a session's first thread of a program, the root's
@@ -3787,8 +3795,9 @@ faults again can run its own pool out and lose its own records, and only that ta
   bound to receives nothing and waits until its deadline, and one a later bind names takes the gate's records then,
   by the bind's notice.
 * **A notice is a hint.** It says that a gate bound to the thread may hold a record, never which; the record comes from
-  the queue, through the service. A notice whose record has gone costs one take that finds nothing, and so would a
-  delivery of the notice label from anywhere else, which only the root could send.
+  the queue, through the service. A notice whose record has gone costs one take that finds nothing, and so does a
+  delivery of the notice label from anywhere else, which any thread of the same task can send as well as the root:
+  harmless, since the take answers from the queue alone.
 * **Outside a wait.** Fiasco hands a thread a queued delivery only in an open receive, or at an upcall to a thread armed
   for [vCPU upcalls](#vcpu-upcalls-on-fiasco) while it runs its own code with events enabled (`receiver.cpp:662-691`).
   The backend's upcall entry keeps a notice in the thread's own record instead of entering the program, and resumes the

@@ -60,6 +60,7 @@ static int	object_make(uint32_t, erx_ktype_t, uint64_t, uint32_t, erx_fiasco_obj
 	    uint32_t *);
 static int	object_pass_item(const erx_fiasco_caller_t *, uint32_t, erx_msg_item_t *);
 static int	object_pass_type(erx_ktype_t);
+static int	object_thread_own(const erx_fiasco_caller_t *, const erx_backend_admitted_t *, uint32_t *);
 static bool	object_space_own(const erx_fiasco_arg_space_t *);
 static void	object_later(uint32_t);
 static void	object_release(uint32_t);
@@ -185,14 +186,27 @@ erx_fiasco_arg_budget_charged(const erx_fiasco_arg_budget_t *budget)
 int
 erx_fiasco_arg_thread_own(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_thread_t *thread, uint32_t *index)
 {
-	switch (thread->admitted.named) {
+	return (object_thread_own(caller, &thread->admitted, index));
+}
+
+int
+erx_fiasco_arg_object_thread_own(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_object_t *object,
+    uint32_t *index)
+{
+	return (object_thread_own(caller, &object->admitted, index));
+}
+
+static int
+object_thread_own(const erx_fiasco_caller_t *caller, const erx_backend_admitted_t *admitted, uint32_t *index)
+{
+	switch (admitted->named) {
 	case ERX_BACKEND_NAMED_CALLING_THREAD:
 		/* The decoder bounds the caller's thread word, but only the task's row says a thread is there. */
 		*index = caller->thread;
 		return (erx_fiasco_task(caller->task)->threads[*index] != ERX_FIASCO_TASK_THREAD_ABSENT ? ERX_OK : ERX_EINVAL);
 	case ERX_BACKEND_NAMED_OWN_THREAD:
 		/* Admission found the index's thread live. */
-		*index = thread->admitted.index;
+		*index = admitted->index;
 		return (ERX_OK);
 	case ERX_BACKEND_NAMED_RECORD:
 		/* A thread's entry names the first thread of a space its holder created, never the holder's own. */
