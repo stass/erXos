@@ -4,11 +4,12 @@
 
 module Strata
   # A place in a source: its file name ("(text)" for a source given as
-  # text), a line and column counted from 1 (LANGUAGE.md R3), and the
-  # source's position in statement order (R22), which tells apart sources
-  # of one name when findings are sorted (R52). to_s writes the file name
-  # printable (R53), so a message quoting a location is ASCII there
-  # whatever bytes or encoding the name came in.
+  # text, unless it is named), a line and column counted from 1
+  # (LANGUAGE.md R3), and the source's position in statement order (R22),
+  # which tells apart sources of one name when findings are sorted (R52).
+  # file is the name as given; to_s writes it printable (R53), so a
+  # message quoting a location is ASCII there whatever bytes or encoding
+  # the name came in.
   Location = Data.define(:file, :line, :column, :source) do
     def initialize(file:, line:, column:, source: 0) = super
     def to_s = "#{Strata.printable(file.to_s)}:#{line}:#{column}"
@@ -45,8 +46,9 @@ module Strata
   class ProgramError < Error; end
   # A Ruby value the interface cannot take: not a Strata value (R56, R58),
   # a row's column missing or unknown (R56), anything but a row of its
-  # program given to an edit (docs/design.md section 5.6), or a limit
-  # that is not a positive Integer (R60). value is that value, or the
+  # program given to an edit (docs/design.md section 5.6), a limit
+  # that is not a positive Integer (R60), or a source name that is not a
+  # String or a list of Strings as long as the texts (R51). value is that value, or the
   # column's name.
   class ValueError < Error
     attr_reader :value

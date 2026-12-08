@@ -33,7 +33,7 @@ module Strata
     def with(**) = raise(Error, "a program is built from its sources, never copied with members changed")
 
     # The database of this program and its facts sources (R2, R23).
-    def database(files: [], text: []) = Database.build(self, files:, text:)
+    def database(files: [], text: [], name: Source::TEXT_NAME) = Database.build(self, files:, text:, name:)
 
     # Whether a rule derives rows of the relation of this name (R24).
     def derived?(name) = rules.any? { _1.statement.head.relation == name }

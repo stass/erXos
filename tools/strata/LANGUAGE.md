@@ -89,9 +89,36 @@ a line feed, a tab and a carriage return; a backslash followed by
 anything else raises `ParseError`, and so do a raw line feed inside the
 quotes and a literal with no closing quote. A raw control character other
 than tab and carriage return (U+0001 to U+001F, U+007F) inside the
-quotes raises `ParseError`; every other character stands for itself. String literals separated only by whitespace and comments are
-one string, their texts joined, so prose can span lines. A string value,
-after joining, is at most 65,536 bytes in UTF-8; a longer literal raises
+quotes raises `ParseError`; every other character stands for itself.
+
+A *text block* is a string literal over several lines, written raw: it
+has no escapes, and `\`, `"` and `#` in it stand for themselves. It opens
+with `"""`, which only spaces and tabs may follow on its line. The first
+line after that one to hold `"""` is its closing line: its first `"""`
+closes the block, only spaces and tabs, the block's *indentation*, may
+come before it, and tokens may follow it. The lines between are the
+body. The line feed that ends a line, and a carriage return just before
+it if there is one, are not part of the line. A body line of only
+spaces and tabs stands for an empty line; every other body line must
+begin with exactly the indentation, compared character by character, so
+a tab never matches spaces, and stands for the rest of the line. The
+value is those lines joined by line feeds: the line feeds after the
+opening `"""` and before the closing line are not in it, so an empty
+line before the closing line ends the value with a line feed. A `"""`
+that starts a literal always opens a text block, so `"""x"` is not `""`
+joined with `"x"`. Each of these raises `ParseError` located at a
+character of the source (R3): text after the opening `"""` on its line,
+at its first character; other text before the closing line's first
+`"""`, at that `"""`, so no body holds three quotes in a row; a body
+line that does not begin with the indentation, at its first character
+that differs; and a control character in a body line other than tab and
+carriage return, as in quotes, at that character. A text block with no
+closing line raises `ParseError` at its opening `"""`.
+
+String literals, text blocks among them, separated only by whitespace
+and comments are one string, their texts joined, so prose can span
+lines. A string value, after indentation is removed and literals are
+joined, is at most 65,536 bytes in UTF-8; a longer literal raises
 `LimitError`.
 
 **R9. Punctuation and statements.** The other tokens are `(` `)` `{` `}`
@@ -556,11 +583,16 @@ keyword. A statement's location is its relation name for a fact, an
 inner fact and a rule head, the keyword for a declaration and a
 constraint. A row added by an edit is located at the file and line of
 the Ruby call that added it, column 0; a source given as text, not as a
-file, has the file name `(text)`, and statements given as Syntax nodes
-(`statements:`) are located in the text they print to, one source named
+file, has the file name `(text)` or the `name:` given with it (a String
+for every text given, or a list of Strings, one for each text; any other
+`name:`, or a list of another length, raises `ValueError`; `name:` names
+texts only, never files; a query is always `(query)`), and statements
+given as Syntax nodes (`statements:`) are located in the text they print to, one source named
 `(statements)` after every other. A `ParseError` carries the location of
 the first token that does not fit, a `ProgramError` that of the
-statement at fault.
+statement at fault. `Error#file`, `Location#file` and `#sources` give a
+name as it was given, bytes unchanged; only messages and `to_s` are
+printable (R53).
 
 **R52. Finding order.** `findings` is sorted by location (source in the
 statement order of R22, then line, then column; rows added by edits come
@@ -614,7 +646,9 @@ its interval, is accepted and becomes a finding (R20).
 **R58. Queries.** `model.query(text, **bindings)` takes a body (R24) as
 text, parses and checks it like a constraint body (variables may occur
 once, R27) and returns its answers. The text is a source of its own
-named `(query)` (R1, R51), holding the body and nothing after it. A
+named `(query)` (R1, R51), holding the body and nothing after it; the
+call takes no `name:`, because a keyword binds the variable of its
+name and a query variable may be called `name`. A
 keyword binds the variable of its name to the given Ruby value, which
 must be a Strata value (`ValueError` otherwise) of the variable's base
 type (`ProgramError` otherwise); a keyword that names no variable of the
@@ -711,7 +745,7 @@ none.
 | `SourceError` | building a program, database or query: a source not UTF-8, holding NUL, or too long | R1, R58 |
 | `ParseError` | building a program, database or query: text outside the grammar | R2 to R9, R19, R21, R25, R32, R41, R46 |
 | `ProgramError` | building a program, database or query: an ill-formed program | R12 to R15, R19, R21, R23 to R30, R38, R42, R45, R46, R47, R58 |
-| `ValueError` | building a row, binding a query keyword or printing a statement's constant: not a Strata value; `Strata.dump` given anything but a row | R56, R58, R61 |
+| `ValueError` | building a row, binding a query keyword or printing a statement's constant: not a Strata value; `Strata.dump` given anything but a row; a source `name:` that is not a String or a list of Strings as long as the texts | R51, R56, R58, R61 |
 | `RowError` | an edit that changes nothing or names a relation it may not; `fetch` finding no row or several | R55, R57 |
 | `Rejected` | `check!` on a database with findings | R54 |
 | `LimitError` | building (R8, R59), checking or querying (R60) past a limit | R8, R59, R60 |
@@ -777,10 +811,12 @@ so the owner can check each one.
    the start of a statement.
 8. A decimal literal with a leading zero is refused (R6), since Ruby
    reads `017` as octal; a negating `-` must touch its literal.
-9. A string literal may not hold a raw line feed or a raw control
-   character other than tab and carriage return, the escapes are exactly
-   `\" \\ \n \t \r` (R8), the five the tables use, and a string from Ruby
-   holds the string values of R10 (R56). So no string value holds NUL
+9. A quoted string literal may not hold a raw line feed or a raw control
+   character other than tab and carriage return, and its escapes are
+   exactly `\" \\ \n \t \r` (R8), the five the tables use; a text block
+   holds raw line feeds but refuses the same control characters and has
+   no escapes; and a string from Ruby holds the string values of R10
+   (R56). So no string value holds NUL
    or a C0 control such as ESC, and `Strata.dump` always writes text
    that parses back. Non-ASCII characters, C1 controls included, are
    values; a report escapes them (R53), `Strata.dump` writes them as
@@ -837,8 +873,9 @@ so the owner can check each one.
 23. A query's failing bindings give no answer rather than raising (R58);
     a query has no report to put a `Failure` in.
 24. A row added by an edit is located at its Ruby call's file and line,
-    column 0, a source given as text is named `(text)` and statements
-    given as nodes `(statements)` (R51).
+    column 0, a source given as text is named `(text)`, or
+    by its `name:` when one is given, and statements given as nodes
+    `(statements)` (R51).
 25. A declaration holds at most 256 columns (R59). A row class is
     `Data.define` over the column names, which Ruby takes as arguments,
     and on the Ruby 3.2 floor 200,000 of them overflow the VM stack; 256

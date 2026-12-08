@@ -36,11 +36,11 @@ module Strata
 
   # Turns a source into tokens on demand, keeping a short lookahead, so a
   # large source never exists as a token list. The scanner works on
-  # bytes; the line advances only across trivia, the one token part that
-  # holds line feeds, and a column is counted in characters from where
-  # the last count stopped, so locating every token costs time linear in
-  # the source. A token is told by its first byte, so each one costs one
-  # anchored scan.
+  # bytes; the line advances only across trivia and text blocks, the
+  # token parts that hold line feeds, and a column is counted in
+  # characters from where the last count stopped, so locating every token
+  # costs time linear in the source. A token is told by its first byte,
+  # so each one costs one anchored scan.
   class Lexer
     NAME = /[a-z][a-z0-9_]*/
     # A numeral and whatever letters, digits and underscores touch it, so
@@ -68,6 +68,17 @@ module Strata
     SYMBOL = /:[a-z][a-z0-9_]*/
     COLON = /:/
     QUOTE = /"/
+    # A text block's delimiter, the indentation before a closing one, one
+    # source line up to its line feed, a line of spaces and tabs only, and
+    # the first character that is neither (R8).
+    TRIPLE_QUOTE = /"""/
+    CLOSING_INDENT = /[ \t]*(?=""")/
+    LINE = /[^\n]*/
+    BLANK_LINE = /\A[ \t]*\z/
+    NOT_BLANK = /[^ \t]/
+    # The control characters no string value holds (R10), refused as raw
+    # text in a text block.
+    CONTROL = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/
     # The bytes that start a name or column, a numeral and a string; and
     # the punctuation one byte long that begins no longer punctuation, so
     # its byte alone is the token.
@@ -108,6 +119,7 @@ module Strata
     # Where the scanner is, and where the token being scanned starts.
     def location = Location.new(file: @source.name, line: @line, column: count_column(@scanner.pos), source: @source.order)
     def token_at = Location.new(file: @source.name, line: @token_line, column: @token_column, source: @source.order)
+    def place(line, column) = Location.new(file: @source.name, line:, column:, source: @source.order)
 
     def token(kind, value, base: nil) =
       Token.new(kind:, value:, base:, source: @source, line: @token_line, column: @token_column)
@@ -125,11 +137,17 @@ module Strata
     def skip_trivia
       @scanner.skip(BLANKS)
       while @scanner.skip(FEED)
-        @line += 1
-        @counted = @scanner.pos
-        @chars = 0
+        next_line
         @scanner.skip(BLANKS)
       end
+    end
+
+    # Moves the line count to the line the scanner has just reached, past
+    # a line feed.
+    def next_line
+      @line += 1
+      @counted = @scanner.pos
+      @chars = 0
     end
 
     # Marks the scanner's position as where the token being scanned
@@ -181,19 +199,17 @@ module Strata
       [value, base]
     end
 
-    # The text of a string literal, from its opening quote, and of those
-    # joined to it across whitespace and comments (R8). A fault raises
-    # ParseError; a string too long records a LimitError at the token's
-    # start.
+    # The text of a string literal, quoted or a text block, from its
+    # opening quote, and of those joined to it across whitespace and
+    # comments (R8). A fault raises ParseError; a string too long records
+    # a LimitError at the token's start.
     def string
-      @scanner.skip(QUOTE)
       text = +""
       loop do
-        string_body(text)
+        @scanner.check(TRIPLE_QUOTE) ? text_block(text) : quoted(text)
         break unless @scanner.check(JOINED)
 
         skip_trivia
-        @scanner.skip(QUOTE)
       end
       if text.bytesize > STRING_LIMIT
         @limit_error ||= LimitError.new("string is longer than #{STRING_LIMIT} bytes", at: token_at)
@@ -201,9 +217,11 @@ module Strata
       text.freeze
     end
 
-    # The rest of one literal up to its closing quote, appended to text.
-    # Text past the limit is dropped, so the value stays bounded.
-    def string_body(text)
+    # One quoted literal, from its opening quote to its closing one,
+    # appended to text. Text past the limit is dropped, so the value stays
+    # bounded.
+    def quoted(text)
+      @scanner.skip(QUOTE)
       loop do
         part = @scanner.scan(STRING_TEXT) || @scanner.scan(ESCAPE)&.then { UNESCAPE.fetch(_1) }
         if part
@@ -213,6 +231,63 @@ module Strata
         else raise ParseError.new(string_fault, at: location)
         end
       end
+    end
+
+    # One text block, from its opening """ to just past its closing one,
+    # appended to text: its body lines, each without the closing line's
+    # indentation, joined by line feeds (R8). Lines are read as the line
+    # count reaches them, and checked once the closing line has said what
+    # each must begin with.
+    def text_block(text)
+      opening = location
+      @scanner.skip(TRIPLE_QUOTE)
+      rest_start = @scanner.pos
+      if (junk = @scanner.scan(LINE).delete_suffix("\r").index(NOT_BLANK))
+        # Only spaces and tabs come before junk, so its character index is
+        # its byte offset.
+        raise ParseError.new('text after the opening """ of a text block', at: place(@line, count_column(rest_start + junk)))
+      end
+      lines = []
+      lines << body_line until (indentation = find_closing(opening))
+      @scanner.skip(TRIPLE_QUOTE)
+      body = lines.map { |line, line_number| unindent(line, indentation:, line_number:) }
+      text << body.join("\n") if text.bytesize <= STRING_LIMIT
+    end
+
+    # Moves to the next line of a text block, whose opening """ is at
+    # opening, and gives its indentation if it closes the block, nil if it
+    # is a body line.
+    def find_closing(opening)
+      raise ParseError.new('text block has no closing """', at: opening) unless @scanner.skip(FEED)
+
+      next_line
+      @scanner.scan(CLOSING_INDENT)
+    end
+
+    # The line the scanner is at, as a body line, and its line number. A
+    # """ in it does not close the block, since text comes before it.
+    def body_line
+      line = @scanner.scan(LINE).delete_suffix("\r")
+      if (stray = line.index(TRIPLE_QUOTE))
+        raise ParseError.new('""" inside a text block', at: place(@line, stray + 1))
+      end
+      [line, @line]
+    end
+
+    # A body line without the indentation it must begin with; a line of
+    # spaces and tabs only is empty. A fault is located on source line
+    # line_number at its character.
+    def unindent(line, indentation:, line_number:)
+      if (fault = line.index(CONTROL))
+        raise ParseError.new("control character in a text block", at: place(line_number, fault + 1))
+      end
+      return "" if line.match?(BLANK_LINE)
+      return line[indentation.size..] if line.start_with?(indentation)
+
+      # The indentation is ASCII, so the first byte that differs is also
+      # the first character that does.
+      differs = (0...indentation.bytesize).find { line.getbyte(_1) != indentation.getbyte(_1) }
+      raise ParseError.new("text block line does not begin with the closing line's indentation", at: place(line_number, differs + 1))
     end
 
     def string_fault

@@ -3,8 +3,8 @@
 Repository: https://github.com/stass/ruby-strata (`strata-datalog` on
 rubygems.org)
 
-Revision: ca3bf784e630d5e6e94245d15c4730175d3c1c2b (master, "Describe the
-limit options in plain words in strata --help")
+Revision: d8d9953d707bd1466d87eac0f42c84333fa26ca2 (master, "Add text blocks: raw
+multi-line string literals between `"""` lines")
 
 Strata, a stratified Datalog engine that runs in the Ruby process that
 uses it, imported as erXos's code. It is the engine the grant rules,
@@ -14,7 +14,7 @@ loads it with `require`, and nothing of it is shipped. The import is the
 committed files of the revision above, made with `git archive` of `lib`,
 `LICENSE` and `LANGUAGE.md`; the archive's SHA-256, as a tar file of those
 three paths, is
-`13f5060c695c9ddde02fa19bfe9f989dc54fd339a229b5e12f922207eee0a8de`, the
+`face474b7c3f1cba03ec9aeec601cf15948eaad3c53543a4a4b87ba1cf050695`, the
 `archive_sha256` below. Each file sits at the same path under
 `tools/strata/`; the inventory below records its SHA-256 and license.
 
@@ -47,8 +47,8 @@ file, and erXos owns it.
 {
   "version": 1,
   "repository": "https://github.com/stass/ruby-strata",
-  "revision": "ca3bf784e630d5e6e94245d15c4730175d3c1c2b",
-  "archive_sha256": "13f5060c695c9ddde02fa19bfe9f989dc54fd339a229b5e12f922207eee0a8de",
+  "revision": "d8d9953d707bd1466d87eac0f42c84333fa26ca2",
+  "archive_sha256": "face474b7c3f1cba03ec9aeec601cf15948eaad3c53543a4a4b87ba1cf050695",
   "exclusions": [],
   "removed": [],
   "files": {
@@ -56,7 +56,7 @@ file, and erXos owns it.
       "license": "MIT",
       "evidence": "reviewed LICENSE and the source headers: the library is under the MIT License, copyright (c) 2026 Stanislav Sedov, and each source file's SPDX line says so",
       "reviewed": true,
-      "sha256": "916485877639f2976407b853e5944c4483b4cfa29d128faeb48a6242323a9193",
+      "sha256": "ecc58f2dccfbaab396171dbe0ca7736ae0627ed137d4deee8bb0b0dbc4ec9a87",
       "kind": "file",
       "non_ascii_lines": []
     },
@@ -72,7 +72,7 @@ file, and erXos owns it.
       "license": "MIT",
       "evidence": "file SPDX",
       "reviewed": false,
-      "sha256": "7c2f2b3ac4eb5d31b3f0053048d8c8073a6b2357d9b27df0804a8f0d9bdad428",
+      "sha256": "364c07425d9ccb70196157bddda413a10895622e6d92fcce435e91922c3b8a09",
       "kind": "file",
       "non_ascii_lines": []
     },
@@ -104,7 +104,7 @@ file, and erXos owns it.
       "license": "MIT",
       "evidence": "file SPDX",
       "reviewed": false,
-      "sha256": "d40d5e7acba3ee7253168949ef14dbf2c7c69c57bd8dd2ca2443c46f21ecef46",
+      "sha256": "e8b8e8c46b5fa002db871d4736a6c620e3298c6c60bff541fcbcea948567b920",
       "kind": "file",
       "non_ascii_lines": []
     },
@@ -120,7 +120,7 @@ file, and erXos owns it.
       "license": "MIT",
       "evidence": "file SPDX",
       "reviewed": false,
-      "sha256": "2497facd37a412635514c5024c720db9c0489406436254bf999f6d34a3f78e63",
+      "sha256": "3637ef2c83ccc16255f9b5ba7f7a2cca7ea2625761bf1722d7e47494ecd1204b",
       "kind": "file",
       "non_ascii_lines": []
     },
@@ -136,7 +136,7 @@ file, and erXos owns it.
       "license": "MIT",
       "evidence": "file SPDX",
       "reviewed": false,
-      "sha256": "e41416d03691dfee42ccf130ae41f37a2f517416d013381cfb6e8ad20ea80688",
+      "sha256": "9aee46929e1b585fa20dbe9f288d96a613c3ae16fb1310c5789985d999c95979",
       "kind": "file",
       "non_ascii_lines": []
     },
@@ -152,7 +152,7 @@ file, and erXos owns it.
       "license": "MIT",
       "evidence": "file SPDX",
       "reviewed": false,
-      "sha256": "ab7f31823f6eddc3161dc1f257e1370fcb0003f18e093c585f75e712964dba53",
+      "sha256": "89887066d79f565957238a23a72ec7a5ad1ec4d0f5151caf0ab5b81862a7c80c",
       "kind": "file",
       "non_ascii_lines": []
     },
@@ -184,7 +184,7 @@ file, and erXos owns it.
       "license": "MIT",
       "evidence": "file SPDX",
       "reviewed": false,
-      "sha256": "aa02fb2ad14cf4c98c90806983a40dd548a4e6c0a62e982fc73ac69281de72cc",
+      "sha256": "1995d6754da0386e14a06fee9e5104719dce710b3b469edfc77006a6e87bac5b",
       "kind": "file",
       "non_ascii_lines": []
     },
@@ -208,7 +208,7 @@ file, and erXos owns it.
       "license": "MIT",
       "evidence": "file SPDX",
       "reviewed": false,
-      "sha256": "809f12cc228abb90c4cfff2f9d8ccd9b5d20f8c7e85882a34f5d5a99b3564629",
+      "sha256": "3e4ef04e6e6ff73e5b4b7b251124befd55b8056f4ae5129beb9423b0a67fe3f5",
       "kind": "file",
       "non_ascii_lines": []
     },
@@ -240,7 +240,7 @@ file, and erXos owns it.
       "license": "MIT",
       "evidence": "file SPDX",
       "reviewed": false,
-      "sha256": "8af8a0423ad3ac0dc2baf2ea72fc9164f0bc7da41966b44265ad2cdedf164f51",
+      "sha256": "151bae490ce2b09994b72ed0354a4afeec520a884886922d76a844acc5952dcf",
       "kind": "file",
       "non_ascii_lines": []
     },

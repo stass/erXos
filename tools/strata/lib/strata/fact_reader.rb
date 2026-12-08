@@ -26,7 +26,7 @@ module Strata
   # changes both.
   #
   # It is a Lexer for its literals, trivia and locations, so both read
-  # those by the same code, on the Lexer's terms: skip_trivia is the one
+  # those by the same code, on the Lexer's terms: next_line is the one
   # way across a line feed, the scanner only moves forward, and
   # start_token marks a literal's start before integer or string reads
   # it.

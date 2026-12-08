@@ -37,8 +37,8 @@ module Strata
     # disk, then text. Like a program, it is built stage by stage (R46):
     # every source is read, then parsed as facts (R2), then its rows are
     # checked against the declarations and R23.
-    def self.build(program, files: [], text: [])
-      sources = Source.numbered([*files.map { Source.from_file(_1) }, *Array(text).map { Source.from_text(_1) }],
+    def self.build(program, files: [], text: [], name: Source::TEXT_NAME)
+      sources = Source.numbered([*files.map { Source.from_file(_1) }, *Source.from_texts(text, name:)],
                                 first: program.sources.size)
       statings = FactReader.read(sources) || Facts.of(Parser.parse(sources, role: :facts))
       rows = Facts.new(program.relations).call(statings)

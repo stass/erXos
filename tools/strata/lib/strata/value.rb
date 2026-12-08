@@ -12,7 +12,7 @@ module Strata
   # holding no control character but tab, line feed and carriage return.
   module Value
     NAME = /\A#{Lexer::NAME}\z/
-    CONTROL = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/
+    CONTROL = Lexer::CONTROL
     ENCODINGS = [Encoding::UTF_8, Encoding::US_ASCII].freeze
     private_constant :NAME, :CONTROL, :ENCODINGS
 

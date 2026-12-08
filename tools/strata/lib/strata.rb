@@ -25,23 +25,25 @@ module Strata
   module_function
 
   # The Program of the given rules sources: files, read from disk, then
-  # text, one String or a list of them, each named "(text)", then
+  # text, one String or a list of them, each named "(text)" or by name:
+  # (a String for all of them, or a list of names, one for each), then
   # statements, Syntax nodes built in Ruby or by Strata.parse, printed as
   # one source named "(statements)" (docs/design.md section 5.7).
   # Building stops at the first error, of the first stage that has one
   # (R46): every source is read and the statements printed, then every
   # source is parsed to its end and the statements checked against their
   # text, then the program is checked.
-  def program(files: [], text: [], statements: [])
+  def program(files: [], text: [], name: Source::TEXT_NAME, statements: [])
     statements = Array(statements)
-    read = [*files.map { Source.from_file(_1) }, *Array(text).map { Source.from_text(_1) }]
+    read = [*files.map { Source.from_file(_1) }, *Source.from_texts(text, name:)]
     sources = Source.numbered([*read, *Statements.source(statements)])
     Program.build(Statements.parse(sources, statements), sources: sources.map(&:name))
   end
 
   # The Database of a program and its facts sources: files, then text, as
-  # for a program (R2, R23).
-  def database(program, files: [], text: []) = Database.build(program, files:, text:)
+  # for a program, named by name: the same way (R2, R23).
+  def database(program, files: [], text: [], name: Source::TEXT_NAME) =
+    Database.build(program, files:, text:, name:)
 
   # The statements of one source text, in the role given (R2): :rules or
   # :facts; or the one Syntax::Query of a query's text (R58), for :query;
