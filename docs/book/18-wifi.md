@@ -621,11 +621,16 @@ rebuilds a core with one planted fault, such as an admission that
 drops SAE for an access point the memory holds, and requires the test
 named for that fault to fail.
 
-Two further tests are designed and not yet run. One compares erXos's
-handshake and SAE messages byte for byte with a recorded wpa_supplicant
-and hostapd exchange of a known passphrase. The other uses recordings
-of wpa_supplicant joining a real WPA2/WPA3 access point whose
-passphrase is private, where no key can be reproduced, and checks what
+Two further tests are designed. One compares erXos's handshake and
+SAE messages byte for byte with recorded exchanges of hostapd and
+wpa_supplicant 2.12.1 (Alpine builds over `mac80211_hwsim`) for a
+known passphrase: the whole WPA2 path from an injected station nonce,
+SAE's PT, PWE, keys and both confirm frames, a repeated message 3
+that installs the key once, group rekeys and the Transition Disable
+indication. The recordings do not hold SAE's random values, so erXos's
+own SAE commit is not compared and the test marks it pending. The
+other uses recordings of wpa_supplicant joining a real WPA2/WPA3
+access point whose passphrase is private, where no key can be reproduced, and checks what
 needs none: the order of frames, the station's RSN and RSNXE elements
 and the public fields of its first messages. The recordings show the
 access point's first handshake message arriving before the association

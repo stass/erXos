@@ -3977,8 +3977,8 @@ code under test ran.
   J.10's vectors (`common_module_tests.c:254-259, 400-497`), the two
   hashed values computed by `erx_wpa_secret` and PT by the holder; a full
   exchange between two instances with holder cores of their own, with
-  and without a Rejected Groups list; a recorded hostapd exchange with
-  the holder's random values injected; a scalar of 1 from the entropy
+  and without a Rejected Groups list; a recorded hostapd exchange (the differential
+  test below, whose SAE commit is pending); a scalar of 1 from the entropy
   seam replaced by a valid pair; an off-curve peer element answered
   `bad_element`, dropped and counted while the exchange goes on; a
   Rejected Groups list naming group 19 ends the exchange as `bss`.
@@ -4168,25 +4168,90 @@ code under test ran.
   check against 2 removed; y's sign taken by a branch; the stack
   cleared for 16 bytes only; one vector register left uncleared.
 
-**Differential against independent implementations.** wpa_supplicant
-2.12 and hostapd 2.12, run unmodified, give recordings with a known
-passphrase: with the recorded nonce and SAE scalars injected through the
-entropy seams, erXos's message 2 and message 4 and SAE's commit and
-confirm are byte for byte the oracle's and the derived keys equal. The
-recordings include a retransmitted message 3, a group rekey and a
-Transition Disable KDE, through which each recorded key is installed
-once and the indication reported once. The WPA2 recordings come from
-the FreeBSD x86-64 test host over `wtap(4)` (that `wtap` carries hostapd
-on FreeBSD 15.1 is *unverified*); the SAE ones cannot, since hostapd's
-BSD driver sends and receives no management frame
-(`driver_bsd.c:1752-1790`), so they come from the Linux test access
-point ([Decisions](#decisions), 4), as do the WPA2 ones if `wtap` does
-not serve. Seeded: one byte of the access point's nonce changed.
+**Differential against independent implementations.** hostapd 2.12.1
+and wpa_supplicant 2.12.1, Alpine edge's builds run unmodified over
+`mac80211_hwsim` in a QEMU guest, give recordings with a known
+passphrase (`~/erxos-history/wifi/2026-12-08-hwsim-reference/`: its
+`README.md` gives the versions, its `sha256.txt` the files). The
+recordings are of the Linux access point and station; FreeBSD's
+`wtap(4)` is not used, since hostapd's BSD driver sends and receives no
+management frame (`driver_bsd.c:1752-1790`) and SAE could not run
+there ([Decisions](#decisions), 4).
 
-The hostapd test above still needs its recordings: none is made yet, so
-it is designed and not run. It alone holds message 2's MIC, message 4 and
-SAE's confirm to an independent implementation byte for byte, and the
-test below does not replace it.
+* **The fixture** is one ASCII file per run, `test/wifi/oracle/NAME.txt`,
+  one fact per line, `KEY VALUE...`, hex lowercase without spaces, in the
+  order the facts happened. A checked-in Ruby script cuts it from the
+  recording's logs and captures; it is never edited by hand. It is
+  committed because its input lives outside the tree and does not depend
+  on erXos's spec. Lines:
+  * `param NAME VALUE`: `ssid`, `passphrase`, `ap` and `sta` addresses,
+    `akm` (`psk` or `sae`), `pmf`, and for SAE `sae_pwe` (`h2e` or
+    `hnp`) and `group` 19;
+  * `join N`: a join of the run;
+  * `inject snonce HEX`: the station nonce erXos is given through its
+    entropy seam, from `WPA: Renewed SNonce`;
+  * `frame N DIR eapol HEX`: an EAPOL PDU from the 802.1X version byte
+    (what the supplicant's state machine sees, encrypted or not on the
+    air), and `frame N DIR auth HEX`: an authentication frame's body from
+    its algorithm number; `DIR` is `ap>sta` or `sta>ap`. erXos is fed
+    the frames of the other side and must produce each of its own side
+    exactly;
+  * `expect NAME HEX`: a derived value, one per line: `pmk`, `ptk.kck`,
+    `ptk.kek`, `ptk.tk`, `gtk IDX`, and for SAE `pt`, `pwe`, `k`,
+    `keyseed`, `kck`, `pmkid`;
+  * `expect install KIND COUNT` and `expect indication NAME VALUE COUNT`:
+    how often a key is installed and an indication reported over the run;
+  * `pending NAME REASON`: a comparison the recording cannot support;
+    the test reports it as pending, never as passed.
+
+  Group-handshake frames and repeated message 4s are CCMP-protected on
+  the air, so their `frame` lines carry the plaintext EAPOL-Key bodies
+  from the two programs' `-dd -K` logs.
+* **Compared byte for byte:**
+  * *the whole WPA2 path*, from the injected SNonce: PMK from the
+    passphrase and SSID, PTK (KCK, KEK, TK), message 2 with its MIC and
+    RSN element, message 4, and the GTK unwrapped from message 3;
+  * *for SAE*, from the password and the two addresses, PT (H2E: the
+    SSWU steps) and PWE (both methods: every pwd-seed and pwd-value per
+    counter); then from the peer's and the recorded own commit
+    scalar and element, `k`, keyseed, KCK and PMK; both confirm frames,
+    from KCK, the send-confirm counter and the four commit values; then
+    message 2 and message 4 of the 4-way handshake from that PMK;
+  * *the repeated message 3*: erXos answers each copy with a message 4
+    that echoes its replay counter, and installs the TK once;
+  * *the group rekeys*: each group handshake's message 2 and the new
+    GTK, installed once per rekey, with the key index alternating;
+  * *the Transition Disable indication*: the KDE `dd 05 50 6f 9a 20 01`
+    in message 3 is reported once, as `transition_disable 01`.
+* **The gap.** 2.12.1 never logs SAE's `rand` or `mask`, and the stock
+  builds have no testing hooks to set them, so erXos's own SAE commit
+  (`scalar = (rand + mask) mod r`, `element = -mask * PWE`) cannot be
+  compared byte for byte. The SAE fixtures carry `pending sae_commit
+  rand and mask not logged` and the commit is held only to Annex J.10's
+  vectors, as in the crypto edit's tests above. Closing it needs a hostap
+  build with `CONFIG_TESTING_OPTIONS`, whose `sae_commit_override` sets
+  the whole commit; whether to carry one is the project owner's decision
+  and this test does not promise it.
+* **How the retransmitted message 3 was made.** The stock builds lack
+  `RESEND_M3` and `ext_eapol_frame_io`. The station runs with
+  `driver_param control_port=0`, so its EAPOL frames leave through an
+  `AF_PACKET` socket and the netdev queue, and a `tc` filter on its
+  egress redirects the first message 4 to `lo` (a plain drop fails the
+  send and the station deauthenticates). hostapd then sends message 3
+  three times. Because the station has installed the TK by then, its
+  later message 4s go out CCMP-protected and the access point, which has
+  no PTK yet, drops them: the AP side of that run never completes, and
+  the fixture holds the station's side only (one install, one message 4
+  per message 3).
+
+Seeded: one byte of the access point's nonce changed; one byte of
+message 2's MIC; one PWE counter off by one; a second TK install on the
+repeated message 3; a group rekey installing its GTK twice; the
+Transition Disable KDE dropped.
+
+The test below does not replace this one: this one alone holds message
+2's MIC, message 4 and SAE's confirm to an independent implementation
+byte for byte.
 
 **Real access point: order and element contents.** A second test, apart
 from the one above, takes recordings of an unmodified wpa_supplicant
