@@ -576,7 +576,7 @@ MUTATION(m_quota_full, principal.domains = principal.domains_max)
 MUTATION(m_table_full, for (int i = 0; i < NDOMAINS; i++) domains[i].id = 100 + i)
 MUTATION(m_connections_full, for (int i = 0; i < NCONNECTIONS; i++) connections[i].number = i + 1)
 MUTATION(m_principal_memory, principal.carved = principal.memory - 4 * MIB)
-MUTATION(m_ending, view.ending = true)
+MUTATION(m_ending, view.ending.how = ERX_END_RESET)
 /* a configured grant must fit system as well as leave its reserve */
 MUTATION(m_configured_outside, configured.grant.cpuset = 0x30)
 MUTATION(m_configured_ceiling, view.system_grant.ceiling.raw = 20)
