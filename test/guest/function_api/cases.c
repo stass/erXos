@@ -585,14 +585,17 @@ case_bad_handle_refused(void)
 	    erx_thread_create(ERX_CAP_SELF, UINT64_C(1) << 40, 0, ERX_THREAD_CLASS_WORKER, &thread) == ERX_ESTALE);
 }
 
-/* The calls this table refuses, whatever they are handed. */
+/*
+ * The calls the call table refuses whatever they are handed: its ENOTSUP row's, and
+ * erx_irq_route, which no row names. erx_thread_set_urgency's row refuses a thread other
+ * than the caller's own, as 0 is.
+ */
 static bool
 case_unsupported_refused(void)
 {
 	return (erx_thread_stop(0) == ERX_ENOTSUP && erx_thread_read(0) == ERX_ENOTSUP &&
 	    erx_thread_write(0) == ERX_ENOTSUP && erx_thread_set_urgency(0, 1) == ERX_ENOTSUP &&
-	    erx_irq_route(0, 0) == ERX_ENOTSUP && erx_ipc_call(0, 0, 0, 0) == ERX_ENOTSUP &&
-	    erx_ipc_send(0, 0, 0) == ERX_ENOTSUP && erx_ipc_reply(0) == ERX_ENOTSUP && erx_ipc_reply_wait(0, 0) == ERX_ENOTSUP);
+	    erx_irq_route(0, 0) == ERX_ENOTSUP && erx_ipc_send(0, 0, 0) == ERX_ENOTSUP && erx_ipc_reply(0) == ERX_ENOTSUP);
 }
 
 /*

@@ -824,6 +824,23 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Planned features
 
+* [Medium] Fiasco backend, message gates ([design-fiasco.md](design-fiasco.md#message-gates),
+  the gate row of [The call table](design-fiasco.md#the-call-table)): `erx_ipc_call` and
+  `erx_ipc_reply_wait` answer `ERX_ENOTSUP` on both backends whatever they are handed
+  (`liberx/backend/core/refused.c`), against their row's message-gate bodies, which
+  [design-file-requests.md](design-file-requests.md#order-of-work) builds. No function-API case
+  calls either (`test/guest/function_api/covered_elsewhere.txt`); the row's cases land with
+  them: a call and its reply carrying words, a tag naming an item `ERX_EINVAL`, a call through a
+  fault gate `ERX_ENOTSUP`.
+* [Low] Fiasco backend, `erx_thread_set_urgency` ([Urgency](design-fiasco.md#urgency), stage 3,
+  which [plan.md](plan.md) schedules after 0.2): refused whatever it is handed
+  (`liberx/backend/core/refused.c`), so its row's levels on the caller's own thread and its
+  `ERX_EINVAL` above `ERX_URGENCY_MAX` hold nowhere; the function-API suite checks only the
+  refusal of another thread. Those cases land with the stage.
+* [Low] liberx, `erx_space_pause` and `_resume`: the call table's space row names them for job
+  control and `fork`'s copy ([design-programs.md](design-programs.md)), but no header declares
+  either, so no program can call them and no case can check them.
+
 * [Medium] Fiasco backend, thread binds and the fault gate's notice
   ([design-fiasco.md](design-fiasco.md#fault-gates), "A bind to a thread" in
   [Urgency](design-fiasco.md#urgency)): `erx_fiasco_irq_bind_body`

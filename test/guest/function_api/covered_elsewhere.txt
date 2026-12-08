@@ -1,0 +1,21 @@
+# The calls of docs/design-fiasco.md's call table that no function-API case calls, one a
+# line as `erx_name path`: the test that drives the call, or the TODO file whose item says
+# that nothing can yet. The build check FunctionApiCoverage (tools/lib/erx/
+# function_api_coverage.rb) requires an entry for each such call, refuses one for a call a
+# case calls, and requires the path to name the call.
+erx_backend_trace_read test/fixtures/trace_ring_driver.c
+erx_budget_watch test/guest/native_space/guest.c
+erx_debug_log test/guest/debug_log_probe/probe.c
+erx_gate_bind test/guest/native_space/guest.c
+erx_ipc_call docs/todo-liberx.md
+erx_ipc_reply_wait docs/todo-liberx.md
+erx_ipc_wait test/guest/native_space/guest.c
+erx_log_read test/fixtures/log_hosted_probe.c
+erx_log_take test/fixtures/log_hosted_probe.c
+erx_mem_copy test/guest/native_space/guest.c
+erx_pthread_create_executor test/fixtures/hosted_executor_driver.c
+erx_release_entry test/guest/native_space/guest.c
+erx_space_stop test/guest/native_space/guest.c
+erx_trace_read tools/lib/erx/production_image.rb
+erx_watchdog_pet test/guest/native_watchdog/guest.c
+erx_yield test/guest/native_task/program.c

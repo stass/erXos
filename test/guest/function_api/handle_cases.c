@@ -410,7 +410,11 @@ rights_irq_bind(void)
 	return (passed);
 }
 
-/* budget_create's parent: budget (CARVE). A budget the refused call made wrongly is closed. */
+/*
+ * budget_create's parent: budget (CARVE). A budget the refused call made wrongly is closed.
+ * Then the budget row's resize from the root: the one wall grows within the root's. The
+ * backend makes none of its refusals (docs/todo-fiasco.md, "budgets are not walls").
+ */
 static bool
 rights_carve(void)
 {
@@ -424,7 +428,8 @@ rights_carve(void)
 	before = table_state();
 	passed = lacking != 0 &&
 	    rights_refused("budget_create", before, erx_budget_create(lacking, ERX_BUDGET_ELASTIC, 1, 2, &refused)) &&
-	    erx_budget_create(budget, ERX_BUDGET_ELASTIC, 1, 2, &carved) == ERX_OK;
+	    erx_budget_create(budget, ERX_BUDGET_ELASTIC, 1, 2, &carved) == ERX_OK &&
+	    rights_step("resize", erx_budget_resize(budget, 8, 8) == ERX_OK);
 	rights_close(refused, carved);
 	rights_close(lacking, budget);
 	return (passed);

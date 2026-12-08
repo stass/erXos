@@ -24,6 +24,7 @@ require_relative 'service_names'
 require_relative 'ns_writers'
 require_relative 'origin_unwraps'
 require_relative 'attach_fields'
+require_relative 'function_api_coverage'
 require_relative 'origin'
 require_relative 'runner'
 require_relative 'source_text'
@@ -236,6 +237,7 @@ module Erx
       check_ns_writers(listed)
       check_origin_unwraps(listed)
       check_attach_fields(listed)
+      check_function_api_coverage(listed_set)
       # The chokepoint rules read the same listing, imports included, since
       # the glue lives inside Fiasco's imported tree; an import
       # below kernel/ they read as erXos's own C (chokepoint_upstream?).
@@ -428,6 +430,15 @@ module Erx
     def check_attach_fields(listed)
       sources = listed.select { |relative| AttachFields.covers?(relative) && File.file?(File.join(@root, relative)) }
       violations = AttachFields.violations(sources.to_h { |relative| [relative, File.binread(File.join(@root, relative))] })
+      raise Error, violations.join("\n") unless violations.empty?
+    end
+
+    # Every call of the call table has a function-API case or an entry saying where it is tested.
+    def check_function_api_coverage(listed)
+      elsewhere = File.join(@root, FunctionApiCoverage::ELSEWHERE)
+      named = listed.include?(FunctionApiCoverage::ELSEWHERE) ? FunctionApiCoverage.entry_paths(File.read(elsewhere)) : []
+      paths = listed.select { |relative| FunctionApiCoverage.covers?(relative) } + named.select { |path| listed.include?(path) }
+      violations = FunctionApiCoverage.violations(paths.uniq.to_h { |relative| [relative, File.binread(File.join(@root, relative))] })
       raise Error, violations.join("\n") unless violations.empty?
     end
 
