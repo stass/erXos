@@ -103,6 +103,17 @@ module Erx
         designs.sort.filter_map { |label, target| design_violation(label, target, tree) }
     end
 
+    # targets: [label, path, anchor or nil] of links held as data whose path
+    # is relative to the root and taken as written, such as the work
+    # tracker's see facts (docs/design-tracker.md); documents and listed as
+    # for violations.
+    def target_violations(targets, documents:, listed:)
+      tree = Tree.new(documents, listed)
+      targets.sort_by { |label, path, anchor| [label, path, anchor.to_s] }.filter_map do |label, path, anchor|
+        target_violation(label, path:, shown: path, anchor:, tree:)
+      end
+    end
+
     # The anchor a heading's text gets, before any repeat suffix.
     def anchor(text) = text.downcase(:ascii).gsub(PUNCTUATION, '').tr(' ', '-')
 
@@ -198,11 +209,16 @@ module Erx
 
     def design_violation(label, target, tree)
       doc, anchor = target.split('#', 2)
-      resolved = tree.resolve(doc, from: nil)
+      target_violation(label, path: tree.resolve(doc, from: nil), shown: doc, anchor:, tree:)
+    end
+
+    # A link held as data: path names a listed file and an anchor one of its
+    # headings' anchors; shown is the path as its source wrote it.
+    def target_violation(label, path:, shown:, anchor:, tree:)
       detail = if anchor
-                 anchor_problem(tree, resolved, doc, anchor)
-               elsif !tree.file?(resolved)
-                 "names #{doc}, which is not a file of the tree"
+                 anchor_problem(tree, path, shown, anchor)
+               elsif !tree.file?(path)
+                 "names #{shown}, which is not a file of the tree"
                end
       Violation.new(path: label, line: nil, detail: detail) if detail
     end
@@ -258,7 +274,7 @@ module Erx
 
     def matches(text, pattern) = text.to_enum(:scan, pattern).map { Regexp.last_match }
 
-    private_class_method :blocks, :starts_block?, :one_line_block?, :file_violations, :design_violation, :link_problems, :anchored_problems,
-                         :named_problems, :anchor_problem, :matches
+    private_class_method :blocks, :starts_block?, :one_line_block?, :file_violations, :design_violation, :target_violation, :anchored_problems,
+                         :link_problems, :named_problems, :anchor_problem, :matches
   end
 end

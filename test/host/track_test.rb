@@ -203,6 +203,88 @@ class TrackTest < Minitest::Test
     assert_equal "track: no item x<U+0009>y\n", err
   end
 
+  # A see target is a repo-relative path to a regular file of the tree,
+  # with an anchor only into a Markdown document, checked by DocLinks.
+  # Seeded fault, planted by hand: the targets never handed to DocLinks.
+  DOC = "# Storage\n\n## The metadata cache\n\nText.\n"
+  # Interpolated where an anchor follows, so check-sources reads no link here.
+  STORE = "docs/design-storage.md"
+
+  def test_a_see_path_must_be_a_regular_file_of_the_tree
+    write('docs/design-storage.md', DOC)
+    model = Erx::Track.check(root: root_with({ 'a.dl' => item(:a, "  see(target: \"docs/design-storage.md\").\n") }))
+    assert_equal ['docs/design-storage.md'], model.rows(:see).map(&:target)
+    outside = Dir.mktmpdir('outside')
+    File.write(File.join(outside, 'x.md'), DOC)
+    File.symlink(File.join(outside, 'x.md'), File.join(@root, 'docs/linked.md'))
+    File.symlink(outside, File.join(@root, 'docs/out'))
+    # Missing, a bare name of a docs/ file, a link out, a path out, a path
+    # through a linked directory, a directory, and a name of another case.
+    ['docs/gone.md', 'design-storage.md', 'docs/linked.md', "../#{File.basename(outside)}/x.md", 'docs/out/x.md',
+     'docs', 'DOCS/design-storage.md'].each do |target|
+      FileUtils.rm_rf(File.join(@root, 'docs/track'))
+      assert_equal "document links: track item a: names #{target}, which is not a file of the tree",
+                   refusal({ 'a.dl' => item(:a, "  see(target: \"#{target}\").\n") }), target
+    end
+  ensure
+    FileUtils.remove_entry(outside) if outside
+  end
+
+  # A target not of the form path[#anchor] is refused before any file is
+  # looked at: empty, only an anchor, absolute, or holding a line feed that
+  # would forge a line of the diagnostics.
+  def test_a_see_target_must_be_a_path_and_an_anchor
+    ['', '#x', '/etc/passwd', "docs/a.md\\ndocument links: forged", 'a b.md'].each do |target|
+      FileUtils.rm_rf(File.join(@root, 'docs/track'))
+      message = refusal({ 'a.dl' => item(:a, "  see(target: \"#{target}\").\n") })
+      assert_match(/\Atrack: item a sees .*, which is no path\[#anchor\]\z/, message, target)
+    end
+  end
+
+  # Seeded fault, planted by hand: the anchor cut off before the check.
+  def test_a_see_anchor_must_name_a_heading
+    write('docs/design-storage.md', DOC)
+    write('tools/notes.txt', "## The metadata cache\n")
+    good = item(:a, "  see(target: \"#{STORE}#the-metadata-cache\").\n")
+    assert_equal 1, Erx::Track.check(root: root_with({ 'a.dl' => good })).rows(:see).size
+    FileUtils.rm_rf(File.join(@root, 'docs/track'))
+    assert_equal "document links: track item a: links to #{STORE}#the-metadata-cash, which is no heading's anchor",
+                 refusal({ 'a.dl' => item(:a, "  see(target: \"#{STORE}#the-metadata-cash\").\n") })
+    FileUtils.rm_rf(File.join(@root, 'docs/track'))
+    assert_equal 'document links: track item a: links to tools/notes.txt#the-metadata-cache, ' \
+                 'and tools/notes.txt is not a document of the tree',
+                 refusal({ 'a.dl' => item(:a, "  see(target: \"tools/notes.txt#the-metadata-cache\").\n") })
+  end
+
+  # A body is a text block: raw, its closing line's indentation removed.
+  BODY = <<~DL
+    item(id: :a, title: "a", severity: :low) {
+      body(text: """
+        The `make_ref` hack saves "15-17 us" per call; see C:\\erx.
+
+        * a list item
+        """).
+    }
+  DL
+
+  def test_a_text_block_body_round_trips
+    text = "The `make_ref` hack saves \"15-17 us\" per call; see C:\\erx.\n\n* a list item"
+    model = Erx::Track.check(root: root_with({ 'a.dl' => BODY }))
+    assert_equal [text], model.rows(:body).map(&:text)
+    FileUtils.rm_rf(File.join(@root, 'docs/track'))
+    again = Erx::Track.check(root: root_with({ 'a.dl' => item(:a) + Strata.dump(model.rows(:body)) }))
+    assert_equal [text], again.rows(:body).map(&:text)
+  end
+
+  # Seeded fault, planted by hand: the body printed as one line, so its
+  # line feeds become tokens and its lines run together.
+  def test_body_lines_are_escaped_one_by_one
+    body = "item(id: :a, title: \"a\", severity: :low) {\n  body(text: \"\"\"\n    one\ttab\r\n\n    two \u202e\n    \"\"\").\n}\n"
+    status, out, = run_command(['a'], { 'a.dl' => body })
+    assert_equal 0, status
+    assert_equal ['a low a', 'state: open', '  one<U+0009>tab', '', '  two <U+202E>'], out.lines(chomp: true)
+  end
+
   def test_a_finding_prints_no_view
     status, out, err = run_command([], { 'a.dl' => item(:a, "  needs(on: :a).\n") })
     assert_equal [1, ''], [status, out]

@@ -169,7 +169,7 @@ gives the question the document settles.
 | [design-host-oracle.md](../design-host-oracle.md) | Stock OTP as the test oracle, in an isolated Linux container |
 | [design-verification.md](../design-verification.md) | Pure protocol cores, TLA+ models and the evidence that ties a model to its code |
 | [design-bench.md](../design-bench.md) | The benchmarks: the record, the one clock, the comparison rule, the three hard limits and the other systems on the same board |
-| [design-tracker.md](../design-tracker.md) | The work tracker: Datalog facts in the tree that state open work, what it waits on, the exit criteria it serves, the ideas tried on it and the questions to the user |
+| [design-tracker.md](../design-tracker.md) | The work tracker: Datalog facts in the tree that state open work, what it waits on, the exit criteria it serves, the ideas tried on it, the questions to the user, and each item's prose and the documents it points to |
 
 *Table B.1. The design documents, grouped by subject, drawn from
 [design.md, Document map](../design.md#document-map).*

@@ -111,7 +111,7 @@ evidence, not design contracts.
 | [design-verification.md](design-verification.md) | pure protocol cores, TLA+ models and model-to-code evidence |
 | [design-crash-states.md](design-crash-states.md) | crash-state enumeration for file systems: recorded block traces, the device model, every image a crash can leave, and the oracle that checks each |
 | [design-bench.md](design-bench.md) | the benchmarks: the record, the one clock, the comparison rule, the three hard limits, the other systems on the same board |
-| [design-tracker.md](design-tracker.md) | the work tracker: Datalog facts in `docs/track/` that state open work, what it waits on, the plan's exit criteria it serves, the ideas about it with their verdicts and the questions to the user, checked by `make check` and read through `tools/track` |
+| [design-tracker.md](design-tracker.md) | the work tracker: Datalog facts in `docs/track/` that state open work, what it waits on, the plan's exit criteria it serves, the ideas about it with their verdicts, the questions to the user, and each item's prose and the documents it points to, checked by `make check` and read through `tools/track` |
 | [plan.md](plan.md) | milestones, exit criteria and decision gates |
 | [style.md](style.md) | code style |
 | [todo-simplification.md](todo-simplification.md) | unadopted alternatives and their evidence |

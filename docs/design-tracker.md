@@ -72,6 +72,11 @@ head's id as its first column):
 ```
 # docs/track/files.dl
 item(id: :file_call_cost, title: "file calls cost 50-200x Linux's", severity: :high) {
+  body(text: """
+    A remote file call costs 50 to 200 times Linux's. Markdown goes here
+    as written: `prim_file`, "quoted" words and a \ need no escape.
+    """).
+  see(target: "docs/design-files.md#performance").
   idea(name: :h6, claim: "sent/2's monitor and demonitor each wake the storage domain",
        verdict: :confirmed, evidence: "crossing-legs 2026-12-07: the make_ref hack saves 15-17 us per remote call").
   idea(name: :h5, claim: "the Pi is ~12x HVF because session and storage run the emu interpreter",
@@ -89,6 +94,32 @@ item(id: :wifi_rejoin, title: "Wi-Fi rejoins on the first try after a reboot", s
 Evidence names a run by its record in the history repository, never by
 pasting the data. It is text for a reader: nothing opens, follows or
 interprets it.
+
+An item's prose, the paragraph or few that a TODO.md bullet carries, is
+its `body`: Markdown in a Strata text block (R8), written raw between
+`"""` lines, so quotes, backticks and backslashes need no escape and the
+item reads almost as the bullet it replaces. The closing `"""` line's
+indentation is removed from every line, so the block's indentation
+inside the item does not turn the Markdown into a code block. A body,
+like the other strings of the facts files, is read by `erx
+check-sources`' document-link check as any erXos source is: an anchored
+path, `docs/x.md#anchor`, or a citation by name in it must reach a
+section.
+
+The documents an item points to are its `see` facts instead, one per
+target, so the check can follow them: a path relative to the root of
+the tree, `docs/design-files.md`, with an optional anchor,
+`docs/design-files.md#performance`: names of letters, digits, `_`, `.`
+and `-` separated by slashes, then `#` and the anchor, or the target is
+refused before any file is looked at. The path is taken as written,
+never looked up in `docs/` as a bare name is in a comment; it must name
+a regular file of the tree, each component spelled exactly as its
+directory spells it, so a file system that ignores case gives the answer
+one that does not; and an anchor is allowed only into a Markdown file
+and must be one of its headings' anchors. A renamed file or section
+therefore fails `make check` until the `see` follows it. The tree is the
+files of the checkout, not git's listing: a `see` of a file not yet
+added passes in that checkout, and fails in a clean one.
 
 ## The relations
 
@@ -113,6 +144,9 @@ relation closed(item: item, as: closing, note: string) lone per item.
 relation needs(item: item, on: item).
 relation serves(item: item, criterion: criterion).
 relation asks(item: item, question: string) lone per item.
+# An item's prose, a Markdown text block, and the documents it points to.
+relation body(item: item, text: string) lone per item.
+relation see(item: item, target: string).
 relation idea(item: item, name: symbol, claim: string, verdict: verdict,
               evidence: string) lone per (item, name).
 ```
@@ -123,12 +157,15 @@ Strata enforces without a rule:
 * one id given to two different items, in one file or two, is a
   `Duplicate` (`lone per id`); the same row stated twice is a
   `Restated` (R22);
-* a `needs`, `serves`, `idea`, `closed` or `asks` that names an unknown
-  item or criterion keyword is `Dangling`, because those columns are
-  typed by the `item` and `criterion` domains;
+* a `needs`, `serves`, `idea`, `closed`, `asks`, `body` or `see` that
+  names an unknown item or criterion keyword is `Dangling`, because
+  those columns are typed by the `item` and `criterion` domains;
 * a severity, closing or verdict outside its set is `Dangling`;
-* an item closed two ways or asking two questions, or two different
-  ideas of one item with one name, is a `Duplicate`.
+* an item closed two ways, asking two questions or with two bodies, or
+  two different ideas of one item with one name, is a `Duplicate`.
+
+A `see` target is not a value of a closed set, so no declaration checks
+it; the module checks it after the rules (below).
 
 `closed` keeps a finished item with how it ended: `done` with the
 commit or test that did it, `dropped` with why, `superseded` with the id
@@ -238,9 +275,9 @@ criterion's own tests say which.
   unserved criteria, and out of ideas. One line per item, `id severity
   title`, sorted by severity's rank and then id.
 * `tools/track ID` prints one item: its title, severity, whether it is
-  open or closed and how, the criteria it serves, what it needs with
-  each one's state, what needs it, its question, and its ideas with
-  verdict and evidence.
+  open or closed and how, its body, indented two spaces, the targets it
+  sees, the criteria it serves, what it needs with each one's state,
+  what needs it, its question, and its ideas with verdict and evidence.
 
 Both run the check first and print no view when it has a finding: a
 view of facts that break a rule would answer wrongly. Any other question
@@ -251,7 +288,11 @@ through the host tool's line escape (`Erx::LineEscape.escape`,
 [line_escape.rb](../tools/lib/erx/line_escape.rb)) as its last step. A
 title, question or evidence string may hold a line feed, tab or
 carriage return (R8), and the escape writes each as a token, so no
-field can forge a line or rewrite what the terminal shows.
+field can forge a line or rewrite what the terminal shows. A body is
+the one field printed over several lines: it is split at its line
+feeds first, and each line is escaped on its own, so a body's lines
+stay lines and anything else in them, a tab or carriage return
+included, is a token.
 
 There is no write command. An item is added, closed or re-planned by an
 ordinary edit, by hand or by an agent, in the commit that does the
@@ -261,10 +302,14 @@ work; the check at the landing gate catches a bad edit.
 
 The module reads only regular files inside the tree and follows no
 link: `docs/plan.md`, each entry of `docs/track/` whose name ends in
-`.dl`, and `tools/lib/erx/track.dl`. Before a file is read, each
-component of its path below the root is checked with `lstat`: none may
-be a symbolic link, and the file itself must be a regular file, or the
-module refuses it, `track: PATH is not a regular file of the tree`.
+`.dl`, `tools/lib/erx/track.dl`, and each Markdown file a `see` target
+names. Before a file is read, its path is checked: each component must
+be an entry of its directory spelled exactly so, which no empty, `.` or
+`..` component is, so the path stays below the root, and each is
+checked with `lstat`: none may be a symbolic link, and the file itself
+must be a regular file, or the module refuses it, `track: PATH is not a
+regular file of the tree`. A `see` path that fails the check is instead
+reported by the document-link checker (below).
 Strata's own reader opens a path with `File.open`, which follows links,
 so the check runs before Strata is handed the path. A link or a special
 file in `docs/track/` is refused, not skipped.
@@ -298,8 +343,8 @@ Everything else, a bug or a planned feature that is simply open, with a
 severity and a description, stays in [TODO.md](../TODO.md) and its
 category documents. When a TODO.md item gains such a fact, it moves: the
 commit deletes its bullet and adds its `.dl` block with the same
-severity. Prose that does not fit a title stays in the design or
-category document of the item's area.
+severity. Prose that does not fit a title is the item's body, and the
+links it held are its `see` facts.
 
 This narrows TODO.md from "the index of open work outside the roadmap"
 to that index less the work the tracker holds; it is the first open
@@ -311,11 +356,20 @@ decision below.
 the architecture-terms and Fiasco-downsides checks: it reads plan.md's
 criteria and every `docs/track/*.dl`, builds the database with
 `tools/lib/erx/track.dl`, and fails on any finding, printing each as
-Strata does (`file:line:column: message`). `tools/track` calls the same
-function before any view, so there is one check.
+Strata does (`file:line:column: message`). When the rules hold, it
+checks every `see` target with the document-link checker that `erx
+check-sources` runs on the tree's documents (`Erx::DocLinks`,
+[doc_links.rb](../tools/lib/erx/doc_links.rb)), as a link held as data:
+the same section rule and the same anchors, from one implementation.
+The module hands it the targets, each path that passes the path check
+above as the listing, and those of them that are Markdown files with
+their text; a path that fails is left out, so the checker reports it as
+no file of the tree. `tools/track` calls the same function before any
+view, so there is one check.
 
 Cost: one Ruby step inside `erx check` that reads each facts file and
-plan.md once and evaluates one Strata program over a few hundred rows,
+plan.md once, and each Markdown file a `see` names once however many
+items name it, and evaluates one Strata program over a few hundred rows,
 with no subprocess, no git and no network. It is unmeasured; a program
 of this size is expected to evaluate in milliseconds, far below the
 landing gate's other costs.
@@ -328,6 +382,9 @@ landing gate's other costs.
 | a path read is a link, has a link among its components, or is not a regular file | `track: PATH is not a regular file of the tree`; exit status 1 |
 | a criterion without a keyword in a list that has them | `docs/plan.md:N: an exit criterion without a keyword in a list that has them`; exit status 1 |
 | a finding: duplicate id, dangling item or criterion, value outside a closed set, restated row, `needs_cycle`, `needs_gone` | every finding printed; exit status 1, no view |
+| a `see` target that is not a path with an optional anchor (empty, absolute, holding a space or a control character) | `track: item ID sees TARGET, which is no path[#anchor]`, TARGET escaped; exit status 1, no view |
+| a `see` path that is no regular file of the tree, or leaves it | `document links: track item ID: names PATH, which is not a file of the tree`; exit status 1, no view |
+| a `see` anchor into a file that is not Markdown, or that names no heading | `document links: track item ID: links to PATH#ANCHOR, and PATH is not a document of the tree`, or `..., which is no heading's anchor`; exit status 1, no view |
 | `tools/track ID` with no such item | `track: no item ID`, ID escaped; exit status 1 |
 | more than one argument, or an option | the usage line; exit status 2 |
 
@@ -355,6 +412,11 @@ planted by hand when the test was written.
 | links | a `docs/track` entry that is a link to a file outside the root is refused | the `lstat` check skipped |
 | escaping | a title holding a line feed prints as one line with the feed as a token | the escape dropped |
 | refusal | with a finding, the command prints it, prints no view and exits 1 | the views printed before the check |
+| see form | an empty target, an anchor alone, an absolute path, one holding a line feed and one holding a space are each refused, the line feed as a token | (none: the form is one expression) |
+| see path | a `see` of a regular file passes; a missing file, a bare name of a file in `docs/`, a link to a file outside the root, a `..` path to one, a path through a linked directory, a directory and a name in another case are each refused | the targets never handed to the checker; the exact-name check dropped |
+| see anchor | a `see` anchor naming a heading passes; one naming none, and one into a file that is not Markdown, are refused | the anchor cut off before the check |
+| body | a text-block body holding quotes, backticks, a backslash and a blank line reads back as written, and again after `Strata.dump` | (none: the text block is Strata's, tested upstream) |
+| body escaping | a body's lines print as lines, each indented, with a tab and a bidirectional override as tokens | the body printed as one line |
 
 The tree's own facts are checked by `make check` itself.
 
@@ -363,11 +425,13 @@ The tree's own facts are checked by `make check` itself.
 1. **TODO.md's role.** The tracker holds only work with a criterion, a
    dependency, ideas or a question, and such items move out of TODO.md
    (above); the alternative is to move all of TODO.md into `.dl` files.
-   Recommendation: the split. TODO.md's bullets carry prose, links and
-   context that Datalog strings carry badly, and few of them need a
-   dependency or a criterion; the tracker earns its place on the work
-   that does. CLAUDE.md's description of TODO.md, the user's to edit,
-   would gain a clause naming `docs/track`.
+   A bullet's prose moves into a body and its links into `see` facts
+   intact, so the move loses nothing a bullet carries. The split keeps
+   each simple open item in one line of Markdown; the whole move gives
+   every piece of open work one home, one check and one set of views.
+   Recommendation: the whole move, in a commit of its own, now that
+   prose and links no longer argue for the split. Either way CLAUDE.md's description of TODO.md, the user's to edit,
+   gains a clause naming `docs/track`.
 2. **The CLAUDE.md line**, a proposal for the user, who edits CLAUDE.md.
    Proposed wording: "A commit that adds, closes or re-plans work that
    the tracker holds edits `docs/track` in the same commit."

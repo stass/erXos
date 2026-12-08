@@ -26,6 +26,9 @@ relation closed(item: item, as: closing, note: string) lone per item.
 relation needs(item: item, on: item).
 relation serves(item: item, criterion: criterion).
 relation asks(item: item, question: string) lone per item.
+# An item's prose, a Markdown text block, and the documents it points to.
+relation body(item: item, text: string) lone per item.
+relation see(item: item, target: string).
 relation idea(item: item, name: symbol, claim: string, verdict: verdict,
               evidence: string) lone per (item, name).
 

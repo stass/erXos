@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
 
+require_relative 'doc_links'
 require_relative 'error'
 require_relative 'line_escape'
 require_relative '../../strata/lib/strata'
@@ -28,14 +29,24 @@ module Erx
     KEYWORD = /\A\* \*\*([a-z][a-z0-9-]*)\.\*\*/
     LEAD_IN = '**Exit criteria.**'
 
+    # A see target: names, one or more, separated by slashes, then an
+    # optional anchor.
+    SEE = %r{\A(?<path>[\w.-]+(?:/[\w.-]+)*)(?:#(?<anchor>[\w-]+))?\z}
+
     Criterion = Data.define(:id, :milestone, :line)
 
     module_function
 
-    # The model of the tree's facts when they hold, else Erx::Error.
+    # The model of the tree's facts when they hold, else Erx::Error: the
+    # findings of the rules, or, when the rules hold, the see targets that
+    # reach no file or section.
     def check(root:)
       program = Strata.program(files: [file(root, RULES)], statements: criteria(read(root, PLAN)).map { statement(_1) })
-      Strata.database(program, files: facts(root)).check!
+      model = Strata.database(program, files: facts(root)).check!
+      links = see_violations(root, model)
+      raise Error, links.join("\n") unless links.empty?
+
+      model
     rescue Strata::Rejected => e
       raise Error, e.findings.join("\n")
     rescue Strata::Error => e
@@ -116,6 +127,23 @@ module Erx
     end
     private_class_method :statement
 
+    # Each see target, parsed once by SEE (one that is not of its form is
+    # refused here), then checked by the document-link checker as a link
+    # held as data: the path a regular file of the tree, the anchor one of
+    # its Markdown headings' anchors. A path that is no regular file is left
+    # out of the listing, so the checker reports it.
+    def see_violations(root, model)
+      targets = model.rows(:see).map do |see|
+        form = SEE.match(see.target) or raise Error, "track: item #{see.item} sees #{LineEscape.escape(see.target)}, " \
+                                                     'which is no path[#anchor]'
+        ["track item #{see.item}", form[:path], form[:anchor]]
+      end
+      listed = targets.map { _1[1] }.uniq.select { regular?(root, _1) }
+      documents = listed.select { DocLinks.document?(_1) }.to_h { [_1, read(root, _1)] }
+      DocLinks.target_violations(targets, documents:, listed:)
+    end
+    private_class_method :see_violations
+
     def facts(root)
       directory = file(root, FACTS, directory: true)
       Dir.children(directory).select { _1.end_with?('.dl') }.sort.map { file(root, "#{FACTS}/#{_1}") }
@@ -124,30 +152,41 @@ module Erx
 
     def read(root, relative)
       text = File.read(file(root, relative), encoding: Encoding::UTF_8)
-      raise Error, "#{relative}: not valid UTF-8" unless text.valid_encoding?
+      raise Error, "#{LineEscape.escape(relative)}: not valid UTF-8" unless text.valid_encoding?
 
       text
     end
     private_class_method :read
 
-    # The path of a regular file (or directory) of the tree, once lstat
-    # shows each component below the root to be a directory and the last a
-    # regular file. lstat reports a link as a link, so a link is refused
-    # where Strata's reader, which opens a path with File.open, would
-    # follow it.
+    # The path of a regular file (or directory) of the tree, else Erx::Error.
     def file(root, relative, directory: false)
-      parts = relative.split('/')
-      parts.each_index do |index|
-        stat = File.lstat(File.join(root, *parts[0..index]))
-        last = index == parts.size - 1
-        kind = last && !directory ? stat.file? : stat.directory?
-        raise Error, not_a_file(relative) unless kind
-      end
+      raise Error, not_a_file(relative) unless regular?(root, relative, directory:)
+
       File.join(root, relative)
-    rescue SystemCallError
-      raise Error, not_a_file(relative)
     end
     private_class_method :file
+
+    # Whether a relative path names a regular file (or directory) of the
+    # tree: each component is an entry of its parent spelled exactly so,
+    # which no empty, "." or ".." component is, so the path stays below the
+    # root and a file system that ignores case answers as one that does not;
+    # and lstat shows each to be a directory and the last a regular file.
+    # lstat reports a link as a link, so a link is refused where Strata's
+    # reader, which opens a path with File.open, would follow it.
+    def regular?(root, relative, directory: false)
+      parts = relative.split('/', -1)
+      return false if parts.empty?
+
+      parts.each_index.all? do |index|
+        next false unless Dir.children(File.join(root, *parts[0...index])).include?(parts[index])
+
+        stat = File.lstat(File.join(root, *parts[0..index]))
+        index == parts.size - 1 && !directory ? stat.file? : stat.directory?
+      end
+    rescue SystemCallError
+      false
+    end
+    private_class_method :regular?
 
     def not_a_file(relative) = "track: #{LineEscape.escape(relative)} is not a regular file of the tree"
     private_class_method :not_a_file
@@ -185,6 +224,8 @@ module Erx
       [
         "#{found.id} #{found.severity} #{found.title}",
         "state: #{state(model, id)}",
+        *model.rows(:body, item: id).flat_map { |body| body.text.split("\n").map { _1.empty? ? '' : "  #{_1}" } },
+        *model.rows(:see, item: id).map { "see: #{_1.target}" },
         *model.rows(:serves, item: id).map { "serves: #{_1.criterion}" },
         *model.rows(:needs, item: id).map { "needs: #{_1.on} (#{state(model, _1.on)})" },
         *model.rows(:needs, on: id).map { "needed by: #{_1.item}" },
