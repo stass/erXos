@@ -73,6 +73,7 @@
              erx_file_sender_core,
              erx_fs_waits,
              erx_hold,
+             erx_identity,
              erx_input_codec,
              erx_inspect_agent,
              erx_inspect_facet,

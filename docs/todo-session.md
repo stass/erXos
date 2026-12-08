@@ -73,11 +73,11 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `/bin` and `/etc` (`abi/protocols/9p.txt`, `p9_magic`, one type per kind of tree), its files show
   uid 0 where the design's owner of a file its server records none for is `nobody`
   (docs/design-programs.md, "Users and files"; `erx_fs_node:attr/3`), and `/etc/passwd` shows size 0.
-* [Medium] session, `erx_session_sup:export_args/3`: the login name `/etc/passwd` shows is read back
-  from the session's node name, the prefix before `_N`, so the format erx_domain_core:session_name/3
-  makes is known in two modules, and a change to it gives a wrong name or a session that fails to
-  start. Have one function, beside erx_build:system_facts/0, give a principal's session prefix to both,
-  once it is settled that a session may read the system manifest.
+* [Medium] session, `erx_identity:of_start/2`: the login name `/etc/passwd`, `id` and `whoami` show
+  is read back from the session's node name, the prefix before `_N`, so the format
+  erx_domain_core:session_name/3 makes is known in two modules, and a change to it gives a wrong name
+  or a session that fails to start. Have one function, beside erx_build:system_facts/0, give a
+  principal's session prefix to both, once it is settled that a session may read the system manifest.
 * [Low] session, `erx_session_sup`: the export's two grants each build the fixed tree, so `/dev`
   and `/etc` reached through the `rx` grant, and `/bin` through the `rw` one, have other qid paths
   than through the grant a handler walks them on. No reader sees both while the handler reaches

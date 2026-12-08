@@ -25,10 +25,8 @@ meets them. A crash restarts a grant, which then serves new files.
 """.
 -behaviour(supervisor).
 
--include("generated/erx_abi.hrl").
-
 -export([start_link/0, init/1]).
--export([export_args/4, home/0, line/1]).
+-export([export_args/3, home/0, line/1]).
 
 -spec start_link() -> supervisor:startlink_ret().
 start_link() ->
@@ -47,8 +45,8 @@ init([]) ->
                  type => worker,
                  modules => [erx_command_srv, erx_command_core]},
     {Table, _Problems} = erx_shell_namespace:from_applications([erx_shell]),
-    Args = export_args(os:getenv(binary_to_list(?ERX_PRINCIPAL_KEY_BYTES)), node(),
-                       erx_shell_namespace:commands(Table), erx_shell_namespace:release_programs("/bin")),
+    {ok, Identity} = erx_identity:session(),
+    Args = export_args(Identity, erx_shell_namespace:commands(Table), erx_shell_namespace:release_programs("/bin")),
     Exports = [#{id => {erx_session_export, Rights},
                  start => {erx_session_export, start_shared, [Args, Rights]},
                  restart => permanent,
@@ -79,34 +77,23 @@ line(Console) when is_pid(Console) ->
 
 -doc """
 What the session's export starts from (erx_session_export:args/0): its
-principal's number, Number, the value of the session's `principal` variable,
-which the domain library sets when it plans the session; its login name, the
-prefix of the session's node name Node, which the domain service makes as the
-principal's session prefix, an underscore and a number
-(erx_domain_core:session_prefix/3 and session_name/3), so `root` for the system
-principal and the manifest's name for any other; and the names `/bin` lists,
-its Erlang commands, Commands, and the release's programs, Programs.
+principal's number and login name, from the session's identity, Identity
+(erx_identity:session/0); and the names `/bin` lists, its Erlang commands,
+Commands, and the release's programs, Programs.
 """.
--spec export_args(string(), node(), [binary()], [binary()]) -> erx_session_export:args().
-export_args(Number, Node, Commands, Programs) ->
-    #{principal => #{name => user_name(Node), number => list_to_integer(Number)}, commands => Commands,
-      programs => Programs}.
-
-%% The login name of the session whose node is Node: the prefix of its node name.
-user_name(Node) ->
-    [Name, _Host] = string:split(atom_to_binary(Node), <<"@">>),
-    [Prefix, _N] = string:split(Name, <<"_">>, trailing),
-    Prefix.
+-spec export_args(erx_identity:identity(), [binary()], [binary()]) -> erx_session_export:args().
+export_args(#{name := Name, number := Number}, Commands, Programs) ->
+    #{principal => #{name => Name, number => Number}, commands => Commands, programs => Programs}.
 
 -doc """
 The session's home (docs/design-files.md, "A user's home"): where its user's home
-is mounted, from the user's login name (export_args/3), with the mount's options,
-when the manifest grants the session `home` (erx:granted/0); `none` when it does
-not, as for an app's session.
+is mounted, from the user's login name (erx_identity:login/1), with the mount's
+options, when the manifest grants the session `home` (erx:granted/0); `none` when
+it does not, as for an app's session.
 """.
 -spec home() -> {ok, {binary(), [erx_ns:option()]}} | none.
 home() ->
     case lists:member(home, erx:granted()) of
-        true -> {ok, _} = erx_ns:home_place(user_name(node()));
+        true -> {ok, _} = erx_ns:home_place(erx_identity:login(node()));
         false -> none
     end.

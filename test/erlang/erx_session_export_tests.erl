@@ -6,7 +6,7 @@
 %% real erx_fs grants of each of the session's rights, for a made-up principal and
 %% command list, with a stand-in for the kernel's generator that reports to the test;
 %% erx_shell_namespace:commands/1, which names what /bin lists; and
-%% erx_session_sup:export_args/4, what the session starts the export from.
+%% erx_session_sup:export_args/3, what the session starts the export from.
 %% test/host/erx_session_export_test.rb runs them on stock's emulator.
 -module(erx_session_export_tests).
 
@@ -407,10 +407,12 @@ the_rx_grant_lists_bin_and_refuses_writes_test() ->
 %% ---------------------------------------------------------------------------
 
 export_args_take_the_number_and_the_node_names_prefix_test() ->
+    {ok, Root} = erx_identity:of_start("1", 'root_1@erxos'),
     ?assertEqual(#{principal => #{name => <<"root">>, number => 1}, commands => ?COMMANDS, programs => [<<"rc">>]},
-                 erx_session_sup:export_args("1", 'root_1@erxos', ?COMMANDS, [<<"rc">>])),
+                 erx_session_sup:export_args(Root, ?COMMANDS, [<<"rc">>])),
+    {ok, AB} = erx_identity:of_start("1002", 'a_b_12@erxos'),
     ?assertMatch(#{principal := #{name := <<"a_b">>, number := 1002}},
-                 erx_session_sup:export_args("1002", 'a_b_12@erxos', ?COMMANDS, [])).
+                 erx_session_sup:export_args(AB, ?COMMANDS, [])).
 
 %% A program's own /dev (docs/design-files.md, "A program's window"), over the
 %% stand-ins of test/erlang/stand_in for the window and the draw connection: the
