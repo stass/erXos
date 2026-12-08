@@ -83,6 +83,18 @@ goes to the document of the subsystem its component pointer names.
   (docs/research-sd-board-probe.md) and the Pi 5's probe have no home. Their commands and
   writes must go through erx_blk_write's plan builders and the one write path; where the
   probe's code lives and what turns it on is a design question.
+* [Low] docs/design-files.md, "Open files and offsets", the write row of its request table,
+  the POSIX mapping's write and its Verification's `At` = `unknown` case, and the comments
+  of otp/erts/preloaded/src/erx_file_remote.erl that cite the rule: they still have a
+  client apply the rule for `At` = `unknown` (a getattr after an append's write), from
+  9P2000.L inside the machine. File records carry `At` as a number
+  (abi/protocols/file.txt, `record write`), erx_file_remote refuses a reply without one as
+  eio (the 'unknown at' case of test/integration/runtime_prim_file_test.rb), and an
+  outside server reaches clients only behind a bridge that owns its tree
+  (docs/design-file-requests.md, "Serving an outside 9P2000.L server"). The two passages
+  should give the rule to that bridge, which answers each write record's `At` by it, and
+  that paragraph of design-file-requests.md should say so, the getattr's race with
+  another client's append included.
 * [Medium] prim_file's rename of a top (otp/erts/preloaded/src/prim_file.erl, `erx_rename`):
   a rename whose source or destination is the top of a mount or a bind answers `ebusy`,
   the source's before its destination is resolved. docs/design-files.md, "Errors.",

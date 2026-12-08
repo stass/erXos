@@ -10,6 +10,7 @@
 -export([main/1]).
 
 -include_lib("kernel/include/file.hrl").
+-include("generated/erx_abi.hrl").
 
 %% How long the case waits for a helper process before it fails; well under the harness's
 %% own deadline, so a helper that died on a failed call fails the case with its name.
@@ -208,8 +209,8 @@ namespace("release") ->
     Show("mount", erx_ns:mount(test_handle([]), <<"/tmp">>, [rw])),
     Show("info", info(prim_file:read_file_info(<<"/tmp/a">>))),
     Show("read", prim_file:read_file(<<"/tmp/a">>)),
-    Show("again", erx_ns:mount({self(), <<"tmp">>, rw}, <<"/tmp/">>, [])),
-    Show("bad tree", erx_ns:mount({self(), <<"a/b">>, rw}, <<"/x">>, [])),
+    Show("again", erx_ns:mount(test_handle([]), <<"/tmp/">>, [])),
+    Show("bad tree", erx_ns:mount({self(), 1, <<"a/b">>, rw}, <<"/x">>, [])),
     Show("bind", erx_ns:bind(<<"/tmp/a">>, <<"/b">>, [ro])),
     Show("bound", info(prim_file:read_file_info(<<"/b/f">>))),
     %% A listing holds each mount point directly below its directory once, a point
@@ -230,7 +231,7 @@ namespace("release") ->
     Show("after", prim_file:read_file_info(<<"/tmp/a">>)),
     Show("root", erx_ns:unmount(<<"/">>)),
     {Gone, Ref} = spawn_monitor(fun() -> receive stop -> ok end end),
-    Show("mount gone", erx_ns:mount({Gone, <<"t">>, rw}, <<"/gone">>, [])),
+    Show("mount gone", erx_ns:mount({Gone, 1, <<"t">>, rw}, <<"/gone">>, [])),
     Gone ! stop,
     receive {'DOWN', Ref, process, Gone, _} -> ok after ?HELPER_WAIT -> helper_silent(gone_exit) end,
     Show("gone", ended(<<"/gone/x">>, 100)),
@@ -279,9 +280,9 @@ two_paths(Show) ->
     [ok = erx_ns:unmount(Point) || Point <- [<<"/x">>, <<"/ro">>, <<"/u">>, <<"/tmp">>]],
     ok.
 
-%% The operation's answer and the call that reached erx_file_remote, its pid left out.
-%% The operation runs in a process of its own, traced by this one: ERTS sends a
-%% process no trace message of its own calls.
+%% The operation's answer and the call that reached erx_file_remote, its grant shown as
+%% the tree the namespace mounted it with. The operation runs in a process of its own,
+%% traced by this one: ERTS sends a process no trace message of its own calls.
 reached(Operation) ->
     Parent = self(),
     {Runner, Monitor} = spawn_monitor(fun() -> receive go -> Parent ! {self(), Operation()} end end),
@@ -294,11 +295,16 @@ reached(Operation) ->
     Delivered = erlang:trace_delivered(Runner),
     receive {trace_delivered, Runner, Delivered} -> ok end,
     receive
-        {trace, Runner, call, {erx_file_remote, Function, [{Pid, Tree, Rights} | Rest]}}
+        {trace, Runner, call, {erx_file_remote, Function, [{Pid, No, Rights} | Rest]}}
           when is_pid(Pid) ->
-            {Result, Function, Tree, Rights, Rest}
+            {Result, Function, mounted_tree({Pid, No}), Rights, Rest}
     after 0 -> {Result, none}
     end.
+
+%% The tree of the grant at Address, {Owner, No}, as the namespace's table holds it.
+mounted_tree(Address) ->
+    [Tree | _] = [Tree || #{provider := {grant, At, Tree}} <- persistent_term:get(erx_ns), At =:= Address],
+    Tree.
 
 %% The NIF learns of a process's end on its own monitor, so it may answer a moment later.
 ended(Path, 0) -> prim_file:read_file_info(Path);
@@ -366,13 +372,6 @@ loop(Count, Fun) ->
     Fun(),
     loop(Count - 1, Fun).
 
-%% A grant of erx_fs_test_tree, which test/integration/runtime_prim_file_test.rb compiles
-%% into test/ebin with erx_fs: / holds a/ (with b/ and f), the link l -> "a" and f.
-test_grant() ->
-    {ok, Grant, _} = erx_fs:start_link(erx_fs_test_tree, [], rw),
-    unlink(Grant),
-    Grant.
-
 %% The handle of a grant of erx_fs_test_tree with Args, as its start answered it, which
 %% carries the tree the tree's root names: test, or the name Args give it.
 test_handle(Args) ->
@@ -387,8 +386,7 @@ test_handle(Args) ->
 %% hostile server sends. Each line is `remote <case>`; the Ruby test names the answers.
 remote("stock") -> ok;
 remote("release") ->
-    Grant = test_grant(),
-    ok = erx_ns:mount({Grant, <<"test">>, rw}, <<"/t">>, [rw]),
+    Grant = mounted(<<"/t">>, []),
     ok = erx_ns:bind(<<"/t">>, <<"/r">>, [ro]),
     Show = fun(Case, Result) -> io:format("remote ~s\t~0tp~n", [Case, Result]) end,
     Info = fun(Path) -> info(prim_file:read_file_info(Path)) end,
@@ -480,8 +478,7 @@ remote("release") ->
 %% answers enotdir, a link before the "/" is followed, and make_dir and del_dir act as
 %% they do without it.
 slashes(Show) ->
-    Grant = test_grant(),
-    ok = erx_ns:mount({Grant, <<"test">>, rw}, <<"/s">>, [rw]),
+    Grant = mounted(<<"/s">>, []),
     Info = fun(Path) -> info(prim_file:read_file_info(Path)) end,
     Show("slash info file", Info(<<"/s/f/">>)),
     Show("slash info dir", Info(<<"/s/a/">>)),
@@ -520,8 +517,7 @@ slashes(Show) ->
 %% of the entry it reaches; 40 links are followed and the 41st answers eloop; operations
 %% that do not follow a last link act on the link.
 links(Show) ->
-    Grant = test_grant(),
-    ok = erx_ns:mount({Grant, <<"test">>, rw}, <<"/s">>, [rw]),
+    Grant = mounted(<<"/s">>, []),
     ok = erx_ns:bind(<<"/s/a">>, <<"/ba">>, []),
     ok = erx_ns:bind(<<"/s">>, <<"/sr">>, [ro]),
     Info = fun(Path) -> info(prim_file:read_file_info(Path)) end,
@@ -610,18 +606,23 @@ same_device(One, Other) ->
 sorted({ok, Names}) -> {ok, lists:sort(Names)};
 sorted(Other) -> Other.
 
-%% A hostile server's answer to a request whose node is named by names
-%% (design-files.md, Operands by names), as a grant answers one: Walk's reply for each
-%% named operand's names, then Reply's for the request. The client names every path of
-%% at most 16 names so, and walks nothing first; any other request gets Reply's answer.
-%% The inverse of erx_file_remote:by_names/2, which reads such an answer.
-answer_by_names(Walk, Reply) ->
-    fun(Request) ->
-            case [Names || {_, Names} <- erx_9p_grammar:operands(Request)] of
-                [] -> Reply(Request);
-                Named -> {walked, [Walk(Names) || Names <- Named], Reply(Request)}
-            end
-    end.
+%% A tree's owner that answers each file record by Reply(Record), as an owner of the
+%% caller's own domain answers one (design-file-requests.md, The file record and
+%% Crossings): the record arrives as ?ERX_FILE_MSG_RECORD(From, Record), tagged in its
+%% second field, and the reply goes back to From under that tag. It mounts as grant 1.
+owner(Reply) ->
+    spawn(fun Loop() ->
+                  receive
+                      ?ERX_FILE_MSG_RECORD(From, Record) ->
+                          From ! ?ERX_FILE_MSG_REPLY(element(2, Record), Reply(Record)),
+                          Loop()
+                  end
+          end).
+
+%% A walk that met a link at the place's first name, as an owner answers a record that
+%% follows it, with the link's qid.
+met_link(_Record) ->
+    {walked, place, 0, link, [{2, 0, 2}]}.
 
 %% A link `victim` in w/.../w/n below /t, 16 w deep, and a delete of it by the path
 %% w/.../w/missing/n/.../n/victim, 16 n deep, whose directory is 33 names long: the
@@ -651,65 +652,59 @@ listed(Path, Names) ->
 %% A server's replies are untrusted: whatever it answers, the caller gets an error and
 %% goes on.
 hostile(Show) ->
-    Server = fun(Reply) ->
-                     spawn(fun Loop() ->
-                                   receive
-                                       {erx_9p, Alias, _, Request} ->
-                                           Alias ! {erx_9p, Alias, Reply(Request)},
-                                           Loop()
-                                   end
-                           end)
-             end,
+    Mount = fun(Owner) -> ok = erx_ns:mount({Owner, 1, <<"h">>, rw}, <<"/h">>, [rw]) end,
     %% Valid answers for everything but the case's fault: a getattr of a regular file, so
     %% a client that took the fault would answer {ok, ...}, not eio, as the control does;
-    %% and one of a link, which the link cases follow or refuse.
+    %% and a walk that met a link, which the link cases follow. Each owner is ended with
+    %% its case.
     AsFile = fun(_) -> {ok, attr(8#100644, 0)} end,
     AsLink = fun(_) -> {ok, link_attr()} end,
-    Files = fun(Names) -> {ok, [{0, 0, 2} || _ <- Names]} end,
-    Links = fun(Names) -> {ok, [{2, 0, 2} || _ <- Names]} end,
-    Cases = [{"control", answer_by_names(Files, AsFile)},
+    Met = fun(Qids) -> fun(_) -> {walked, place, 0, link, Qids} end end,
+    Cases = [{"control", AsFile},
              {"junk", fun(_) -> junk end},
-             {"bad qid", answer_by_names(fun(_) -> {ok, [{0, 0, -1}]} end, AsFile)},
-             {"improper qids", answer_by_names(fun(_) -> {ok, [{0, 0, 2} | x]} end, AsFile)},
-             {"long walk", answer_by_names(fun(_) -> {ok, lists:duplicate(20, {16#80, 0, 2})} end, AsFile)},
-             {"attr", answer_by_names(Files, fun(_) -> {ok, (attr(8#100644, 0))#{mode := -1}} end)},
-             {"endless links", answer_by_names(Links, fun({readlink, _}) -> {ok, <<"x">>};
-                                                        (Request) -> AsLink(Request) end)},
-             {"link attr", answer_by_names(Files, AsLink)},
-             {"bad link", answer_by_names(Links, fun({readlink, _}) -> {ok, <<"a", 0, "b">>};
-                                                   (Request) -> AsLink(Request) end)}],
-    [begin
-         ok = erx_ns:mount({Server(Reply), <<"h">>, rw}, <<"/h">>, [rw]),
-         Show("hostile " ++ Name, info(prim_file:read_file_info(<<"/h/x">>))),
-         ok = erx_ns:unmount(<<"/h">>)
-     end || {Name, Reply} <- Cases],
-    Escaping = Server(fun({walk, _, _, Names}) -> {ok, [{16#80, 0, 2} || _ <- Names]};
-                         ({lopen, _, _}) -> {ok, {16#80, 0, 2}, 0};
-                         ({readdir, _, 0, _}) -> {ok, [{{0, 0, 3}, 1, 0, <<"../../x">>}]};
-                         ({readdir, _, _, _}) -> {ok, []};
-                         (_) -> ok end),
-    LinkAttr = Server(answer_by_names(Files, AsLink)),
-    ok = erx_ns:mount({LinkAttr, <<"h">>, rw}, <<"/h">>, [rw]),
-    Show("hostile link attr info", info(prim_file:read_link_info(<<"/h/x">>))),
-    ok = erx_ns:unmount(<<"/h">>),
-    ok = erx_ns:mount({Escaping, <<"h">>, rw}, <<"/h">>, [rw]),
-    Show("hostile listing", prim_file:list_dir(<<"/h/d">>)),
-    ok = erx_ns:unmount(<<"/h">>),
-    Dying = spawn(fun() -> receive {erx_9p, _, _, _} -> exit(gone) end end),
-    ok = erx_ns:mount({Dying, <<"h">>, rw}, <<"/h">>, [rw]),
+             {"bad qid", Met([{0, 0, -1}])},
+             {"improper qids", Met([{0, 0, 2} | x])},
+             {"long walk", Met(lists:duplicate(20, {16#80, 0, 2}))},
+             {"attr", fun(_) -> {ok, (attr(8#100644, 0))#{mode := -1}} end},
+             {"endless links", fun({readlink, _, _}) -> {ok, <<"x">>};
+                                  (Record) -> met_link(Record) end},
+             {"bad link", fun({readlink, _, _}) -> {ok, <<"a", 0, "b">>};
+                             (Record) -> met_link(Record) end}],
+    Run = fun(Name, Reply, Call) ->
+                  Owner = owner(Reply),
+                  Mount(Owner),
+                  Show("hostile " ++ Name, Call()),
+                  ok = erx_ns:unmount(<<"/h">>),
+                  exit(Owner, kill)
+          end,
+    [Run(Name, Reply, fun() -> info(prim_file:read_file_info(<<"/h/x">>)) end) || {Name, Reply} <- Cases],
+    %% A last link's own attributes, which an operation that does not follow it reads.
+    Run("link attr info", AsLink, fun() -> info(prim_file:read_link_info(<<"/h/x">>)) end),
+    %% A listing's entry named with a "/", which would reach above the directory, and its
+    %% control, the same owner naming a plain entry.
+    Listing = fun(Entry) ->
+                      fun({getattr, _, _}) -> {ok, attr(8#40755, 0)};
+                         ({open, _, _, _, _, _}) -> {ok, 1, [{16#80, 0, 2}]};
+                         ({readdir, _, _, 0, _}) -> {ok, [{3, 1, 0, Entry}]};
+                         ({readdir, _, _, _, _}) -> {ok, []};
+                         (_) -> ok
+                      end
+              end,
+    Run("listing control", Listing(<<"x">>), fun() -> prim_file:list_dir(<<"/h/d">>) end),
+    Run("listing", Listing(<<"../../x">>), fun() -> prim_file:list_dir(<<"/h/d">>) end),
+    Mount(spawn(fun() -> receive ?ERX_FILE_MSG_RECORD(_, _) -> exit(gone) end end)),
     Show("hostile dies", prim_file:make_dir(<<"/h/x">>)),
     ok = erx_ns:unmount(<<"/h">>).
 
-%% A getattr reply that calls a file a link which the walk did not find as one.
+%% The attributes of a link, as a getattr that does not follow a last link answers them.
 link_attr() ->
     attr(8#120644, 0).
 
 %% A getattr reply of every field, for a node of Mode and Size.
 attr(Mode, Size) ->
     #{valid => 16#7ff, qid => {0, 0, 2}, mode => Mode, uid => 0, gid => 0, nlink => 1, rdev => 0,
-      size => Size, blksize => 4096, blocks => 0, atime_sec => 0, atime_nsec => 0,
-      mtime_sec => 0, mtime_nsec => 0, ctime_sec => 0, ctime_nsec => 0, btime_sec => 0,
-      btime_nsec => 0, gen => 0, data_version => 0}.
+      size => Size, blksize => 4096, blocks => 0, atime => {0, 0}, mtime => {0, 0},
+      ctime => {0, 0}, btime => {0, 0}, gen => 0, data_version => 0}.
 
 %% Open files on a grant (design-files.md, Erlang clients, and Open files and offsets),
 %% through file's descriptors, on the grant at /t, its read-only bind at /r and fresh
@@ -798,7 +793,9 @@ io_server(Path) ->
     Answer = file:read(Device, 4),
     {Answer, file:close(Device)}.
 
-%% A grant of erx_fs_test_tree with Args, mounted at Point.
+%% A grant of erx_fs_test_tree with Args, mounted at Point; its owner's pid. The tree,
+%% which test/integration/runtime_prim_file_test.rb compiles into test/ebin with erx_fs,
+%% holds a/ (with b/ and f), the link l -> "a" and f at its root.
 mounted(Point, Args) ->
     {ok, Grant, Handle} = erx_fs:start_link(erx_fs_test_tree, Args, rw),
     unlink(Grant),
@@ -867,31 +864,30 @@ tree_calls(Callback) ->
             0
     end.
 
-%% A server outside erXos answers no At: through a fid without append, the offset moves
-%% to where the write was sent plus its count; through an append fid, to the file's size
-%% from a getattr after the reply.
+%% A write record's reply names where its bytes landed, At, a number
+%% (abi/protocols/file.txt): an owner that answers At = unknown, as 9P2000.L's Rwrite
+%% leaves it from a server outside erXos (design-files.md, Open files and offsets), has
+%% its reply refused as any malformed reply is, eio through an open with append and
+%% without it alike, and the offset stays where it was; a client that took the reply
+%% would raise on the append's offset, shown as a raise (the fuzz target of
+%% tools/fuzz/erx_file_remote.rb seeds that reply check). Such a server reaches the
+%% machine's clients only behind a bridge that owns its tree and answers At itself
+%% (design-file-requests.md, "Serving an outside 9P2000.L server").
 unknown_at(Show) ->
-    Server = spawn(fun Loop() ->
-                           receive
-                               {erx_9p, Alias, _, Request} ->
-                                   Alias ! {erx_9p, Alias, foreign(Request)},
-                                   Loop()
-                           end
-                   end),
-    ok = erx_ns:mount({Server, <<"u">>, rw}, <<"/u">>, [rw]),
+    Server = owner(fun foreign/1),
+    ok = erx_ns:mount({Server, 1, <<"u">>, rw}, <<"/u">>, [rw]),
+    Write = fun(Fd, Bytes) -> raised(fun() -> file:write(Fd, Bytes) end) end,
     {ok, Plain} = file:open(<<"/u/x">>, [raw, binary, write]),
-    PlainAt = {file:write(Plain, <<"abc">>), file:write(Plain, <<"de">>), file:position(Plain, cur)},
+    PlainAt = {Write(Plain, <<"abc">>), Write(Plain, <<"de">>), file:position(Plain, cur)},
     {ok, Append} = file:open(<<"/u/x">>, [raw, binary, append]),
-    AppendAt = {file:write(Append, <<"abc">>), file:position(Append, cur)},
+    AppendAt = {Write(Append, <<"abc">>), file:position(Append, cur)},
     _ = [file:close(Fd) || Fd <- [Plain, Append]],
     Show("unknown at", {PlainAt, AppendAt}),
     ok = erx_ns:unmount(<<"/u">>),
     exit(Server, kill).
 
-foreign({attach, _, _, _, _, _}) -> {ok, {16#80, 0, 1}};
-foreign({walk, _, _, Names}) -> {ok, [{16#80, 0, 2} || _ <- Names]};
-foreign({lcreate, _, _, _, _, _}) -> {ok, {0, 0, 3}, 0};
-foreign({write, _, _, Data}) -> {ok, byte_size(Data), unknown};
+foreign({open, _, _, _, _, _}) -> {ok, 1, [{0, 0, 3}]};
+foreign({write, _, _, _, Data}) -> {ok, byte_size(Data), unknown};
 foreign({getattr, _, _}) -> {ok, attr(8#100644, 100)};
 foreign(_) -> ok.
 
@@ -907,16 +903,14 @@ grant_gone(Show) ->
     ok = erx_ns:unmount(<<"/d">>).
 
 %% A client with one seeded fault, loaded over the preloaded one, and the case that must
-%% catch it: an append's offset from a getattr's size, which finds the other
-%% appender's byte; an offset left where it was on an error; an append's unknown At read
-%% as a fid's without append.
+%% catch it (Erx::PrimFileSeeds::OFFSET_SEEDS): an append's offset from a getattr's
+%% size, which finds the other appender's byte; an offset left where it was on an error.
 seeded(Seed) ->
     load_seeded_client(Seed),
     Show = fun(Case, Result) -> io:format("seeded ~s\t~0tp~n", [Case, Result]) end,
     case Seed of
         "append" -> appends(Show);
-        "cap" -> past_the_cap(Show);
-        "unknown" -> unknown_at(Show)
+        "cap" -> past_the_cap(Show)
     end.
 
 %% "none" is the unseeded run. A seed of another module has no client beam but is on the
@@ -1520,17 +1514,25 @@ tmp_held(Show) ->
     exit(Killed, kill),
     Show("held after owner killed", tmp_wait_free(Free, 100)).
 
-%% /tmp's grant, which holds the tree, as the namespace mounts it; none while /tmp is
-%% not mounted.
-tmp_grant() ->
-    case [Pid || #{point := [<<"tmp">>], provider := {grant, Pid, _}} <- persistent_term:get(erx_ns)] of
-        [Pid] -> Pid;
+%% /tmp's grant, which holds the tree, as the namespace mounts it: its owner's address,
+%% {Pid, No}; none while /tmp is not mounted.
+tmp_address() ->
+    case [Address || #{point := [<<"tmp">>], provider := {grant, Address, _}} <- persistent_term:get(erx_ns)] of
+        [Address] -> Address;
         [] -> none
+    end.
+
+%% The process that owns /tmp's grant, or none.
+tmp_grant() ->
+    case tmp_address() of
+        {Pid, _No} -> Pid;
+        none -> none
     end.
 
 %% /tmp's free blocks, as the grant's statfs answers them.
 tmp_free() ->
-    {ok, #{bfree := Free}} = erx_file_remote:statfs({tmp_grant(), <<"tmp">>, rw}, {target, []}),
+    {Pid, No} = tmp_address(),
+    {ok, #{bfree := Free}} = erx_file_remote:statfs({Pid, No, rw}, {target, []}),
     Free.
 
 tmp_wait_free(_Free, 0) ->

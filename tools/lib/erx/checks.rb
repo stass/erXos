@@ -26,6 +26,7 @@ require_relative 'origin_unwraps'
 require_relative 'attach_fields'
 require_relative 'function_api_coverage'
 require_relative 'native_seeds'
+require_relative 'prim_file_seeds'
 require_relative 'origin'
 require_relative 'runner'
 require_relative 'source_text'
@@ -69,6 +70,8 @@ module Erx
       tools/book/beautiful-mermaid
       tools/strata
     ].freeze
+    # Every seeded fault's plant by name: the native suites' and the prim_file test's.
+    SEED_PLANTS = NativeSeeds::PLANTS.merge(PrimFileSeeds::PLANTS).freeze
     LISTING_BYTES = 64 * 1024 * 1024
     LISTING_DEADLINE = 120
     LISTED_NAME = /\A[^\x00-\x1f\x7f]+\z/
@@ -191,10 +194,10 @@ module Erx
     # submodules: the git submodules (Origin::SUBMODULES), each with an ORIGIN.md
     # beside it; any other nested repository is refused.
     # design_rules: the rules whose design links the document check resolves.
-    # native_seeds: the plants whose anchors check_native_seeds counts (NativeSeeds::PLANTS).
+    # native_seeds: the plants whose anchors check_native_seeds counts (SEED_PLANTS).
     def initialize(root:, runner:, required_imports: IMPORTS, chokepoints: ChokepointRules::ALL,
                    generators: Generated::GENERATORS, submodules: Origin::SUBMODULES,
-                   design_rules: ChokepointRules::ALL, native_seeds: NativeSeeds::PLANTS)
+                   design_rules: ChokepointRules::ALL, native_seeds: SEED_PLANTS)
       @root = File.expand_path(root)
       @runner = runner
       @required_imports = required_imports
@@ -444,8 +447,8 @@ module Erx
       raise Error, violations.join("\n") unless violations.empty?
     end
 
-    # Every native seed plants its fault in exactly one place (NativeSeeds), so a seed the
-    # source has moved away from fails here, not hours later at the milestone gate.
+    # Every seeded fault plants itself in exactly one place (NativeSeeds, PrimFileSeeds), so a
+    # seed the source has moved away from fails here, not later in the run that plants it.
     def check_native_seeds
       sources = NativeSeeds.files(@native_seeds).select { |relative| File.file?(File.join(@root, relative)) }
       violations = NativeSeeds.violations(sources.to_h { |relative| [relative, File.binread(File.join(@root, relative))] },

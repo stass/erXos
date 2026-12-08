@@ -18,6 +18,7 @@ require_relative '../../tools/lib/erx/runtime'
 require_relative '../../tools/lib/erx/runtime_seam'
 require_relative '../../tools/lib/erx/generated'
 require_relative '../../tools/lib/erx/oracle_hosted'
+require_relative '../../tools/lib/erx/prim_file_seeds'
 
 # The release file system against stock's prim_file (design-runtime.md, Files and
 # Verification). One set of prim_file calls runs twice over the same files: on the
@@ -378,7 +379,7 @@ class RuntimePrimFileTest < Minitest::Test
       'ns list via link' => '{ok,["b","f","z"]}',
       'ns unmount' => 'ok',
       'ns after' => '{error,enoent}', 'ns root' => '{error,ebusy}', 'ns mount gone' => 'ok',
-      'ns gone' => '{error,eio}', 'ns unmount gone' => 'ok', 'ns unmount bound' => 'ok', 'ns fids' => '{true,1}',
+      'ns gone' => '{error,eio}', 'ns unmount gone' => 'ok', 'ns unmount bound' => 'ok',
       'ns ro bind' => '{{error,enoent},read_file_info,<<"test">>,ro,[{target,[<<"a">>,<<"c">>]},true]}',
       'ns rw mount' => '{ok,make_dir,<<"test">>,rw,[{parent,[],<<"c">>}]}',
       'ns rename one' => '{{error,enoent},walk,<<"test">>,rw,[[<<"x">>]]}',
@@ -479,13 +480,14 @@ class RuntimePrimFileTest < Minitest::Test
     'hostile junk' => '{error,eio}', 'hostile bad qid' => '{error,eio}', 'hostile improper qids' => '{error,eio}',
     'hostile long walk' => '{error,eio}', 'hostile attr' => '{error,eio}', 'hostile dies' => '{error,eio}', 'hostile listing' => '{error,eio}',
     'hostile endless links' => '{error,eloop}', 'hostile bad link' => '{error,eio}',
-    'hostile link attr' => '{error,eio}', 'hostile link attr info' => "{ok,symlink,none,#{0o120644}}"
+    'hostile listing control' => '{ok,["x"]}', 'hostile link attr info' => "{ok,symlink,none,#{0o120644}}"
   }.freeze
 
   # erx_file_remote's open files (design-files.md, Erlang clients, and Open files and
   # offsets), through file's descriptors: stock's answers for each mode and refusal, the
-  # offset rule, a write past a cap, writes split into requests of 64 KiB, a server that
-  # names no At, a grant that ended, and a call from a process that did not open the file.
+  # offset rule, a write past a cap, writes split into requests of 64 KiB, an owner whose
+  # write reply names no At, refused, a grant that ended, and a call from a process that did
+  # not open the file.
   OPEN_FILES = {
     'open write' => '{ok,{ok,5}}', 'read through a write fd' => '{error,ebadf}',
     'close' => '{ok,{error,einval},{error,einval}}', 'read file' => '{ok,<<"hello">>}',
@@ -509,7 +511,7 @@ class RuntimePrimFileTest < Minitest::Test
     'ro truncate' => '{{error,einval},{error,ebadf}}', 'ro unchanged' => '{ok,<<"x">>}', 'io server' => '{{ok,"x"},ok}',
     'appends' => '{[{97,1000},{98,1000}],2000}',
     'past the cap' => '{{error,enospc},{ok,65536},{error,enospc},65536}', 'split' => '{ok,3,true}',
-    'unknown at' => '{{ok,ok,{ok,5}},{ok,{ok,100}}}',
+    'unknown at' => '{{{error,eio},{error,eio},{ok,0}},{{error,eio},{ok,0}}}',
     'grant gone' => '{{error,eio},{error,eio},{error,eio},{error,eio}}'
   }.freeze
 
@@ -522,15 +524,14 @@ class RuntimePrimFileTest < Minitest::Test
     assert_empty wrong, wrong.join("\n")
   end
 
-  # Seeded: a client that sets an append's offset from a getattr's size, which the
-  # appends case catches as a byte of the other appender's before the offset; one that
-  # leaves the offset where it was on an error, which the write past the cap catches; one
-  # that reads an append's unknown At as a plain fid's, which the fake server catches.
+  # Each of Erx::PrimFileSeeds::OFFSET_SEEDS changes the line of the one case it is run
+  # with.
   def test_seeded_offset_faults_are_caught
-    { 'append' => 'appends', 'cap' => 'past the cap', 'unknown' => 'unknown at' }.each do |seed, step|
-      seeded, lines = seeded_run(seed)
+    Erx::PrimFileSeeds::OFFSET_SEEDS.each do |seed|
+      step = seed.caught.fetch(0)
+      seeded, lines = seeded_run(seed.name)
       got = seeded.fetch("seeded #{step}", 'missing')
-      refute_includes ['missing', OPEN_FILES.fetch(step)], got, "#{seed}: #{lines.last(20).join("\n")}"
+      refute_includes ['missing', OPEN_FILES.fetch(step)], got, "#{seed.name}: #{lines.last(20).join("\n")}"
     end
   end
 
@@ -690,54 +691,12 @@ class RuntimePrimFileTest < Minitest::Test
   GRANT_SOURCES = %w[erlang/apps/erx_files/src/erx_fs.erl erlang/apps/erx_files/src/erx_fs_owner.erl
                      erlang/apps/erx_files/src/erx_fs_version.erl
                      test/erlang/erx_fs_test_tree.erl].freeze
-  CLIENT = 'otp/erts/preloaded/src/erx_file_remote.erl'
-  # Each seeded client: the passage of the client it changes, once, and what it puts there.
-  SEEDS = {
-    'append' => ["        {_, _} when is_integer(At) -> checked_offset(At + Count);\n",
-                 "        {_, \#{append := false}} when is_integer(At) -> checked_offset(At + Count);\n" \
-                 "        {_, \#{append := true}} -> size_of(File);\n"],
-    'cap' => ["                    Moved(Next),\n", ''],
-    'unknown' => ["        {unknown, \#{append := false}} -> checked_offset(Sent + Count);\n",
-                  "        {unknown, _} -> checked_offset(Sent + Count);\n"]
-  }.freeze
-
-  # Seeded faults of design-tmp.md's Verification for /tmp. Each replaces passages of one
-  # module; `mode` is the run it is loaded into: `tmp-seeded` runs the /tmp transcript and
-  # `caught` lists the lines that must then differ from the unseeded run's, `tmp-held` runs
-  # only the steps that check what an open file holds (for a leak that would fill /tmp before
-  # the whole transcript got there, whatever /tmp's cap), `cold` runs the
-  # code-from-/tmp case and `caught` names what that run shows. A client seed is loaded
-  # after boot (the client is preloaded); any other module is put first on the code path.
-  TmpSeed = Data.define(:name, :source, :passages, :mode, :caught)
-  CORE = 'erlang/apps/erx_files/src/erx_ramfs_core.erl'
-  RAMFS = 'erlang/apps/erx_files/src/erx_ramfs.erl'
-  TMP_SEEDS = [
-
-    TmpSeed.new(name: 'tmp-setattr-node', source: CORE, mode: 'tmp-seeded', caught: ['tmp truncate 0444'],
-                passages: [["        {Ino, Access, _} = Handle,\n        {ok, Ino, N, {open, Access}}\n",
-                            "        {Ino, _Access, _} = Handle,\n        {ok, Ino, N, node}\n"]]),
-    TmpSeed.new(name: 'tmp-clunk-keeps-charge', source: CORE, mode: 'tmp-held',
-                caught: ['tmpx held after close'],
-                passages: [["            {done, ok, charged(-freed_charge(Ino, N1, Tree), release(Ino, N1, Tree))};\n",
-                            "            {done, ok, release(Ino, N1, Tree)};\n"]]),
-    TmpSeed.new(name: 'tmp-inode-counter-in-state', source: RAMFS, mode: 'tmp-seeded',
-                caught: ['tmpx inode above'],
-                passages: [["        {ok, Stamp} -> erx_ramfs_core:step(Request, Stamp, time_ns(), Tree);\n",
-                            "        {ok, _} ->\n            Next = case get(counter) of undefined -> 1000000; C -> C + 1 end,\n" \
-                            "            put(counter, Next),\n            erx_ramfs_core:step(Request, Next, time_ns(), Tree);\n"]]),
-    TmpSeed.new(name: 'cold-unpreloaded-client-call', source: CLIENT, mode: 'cold', caught: ['halted'],
-                passages: [["read_file(Grant, Where) ->\n", "read_file(Grant, Where) ->\n    _ = base64:encode(<<>>),\n"],
-                           ["list_dir(Grant, {target, Names}) ->\n",
-                            "list_dir(Grant, {target, Names}) ->\n    _ = base64:encode(<<>>),\n"],
-                           ["read_file_info(Grant, {target, Names}, Follow) ->\n",
-                            "read_file_info(Grant, {target, Names}, Follow) ->\n    _ = base64:encode(<<>>),\n"]])
-  ].freeze
 
   public
 
   # Each caught line must differ from the unseeded run's, which is the one design-tmp.md
   # and stock agree on, so the named line is what shows the fault.
-  TMP_SEEDS.select { |seed| %w[tmp-seeded tmp-held].include?(seed.mode) }.each do |seed|
+  Erx::PrimFileSeeds::TMP_SEEDS.select { |seed| %w[tmp-seeded tmp-held].include?(seed.mode) }.each do |seed|
     define_method(:"test_seeded_#{seed.name.tr('-', '_')}_is_caught") do
       transcript = table(seeded_tmp_run(seed))
       refute_empty transcript.keys.grep(/\Atmpx? /), "/tmp lines were printed under #{seed.name}"
@@ -792,37 +751,28 @@ class RuntimePrimFileTest < Minitest::Test
   end
 
   def compile_driver(tree)
-    client = File.read(File.join(ROOT, CLIENT))
     includes = %w[otp/lib/kernel/include build/gen/erlang/apps/erx/include erlang/apps/erx/include].map { |dir| File.join(ROOT, dir) }
     erlc(GRANT_SOURCES.map { |source| File.join(ROOT, source) }, "#{tree}/test/ebin", includes)
-    SEEDS.each do |name, (passage, fault)|
-      assert_equal 1, client.scan(passage).size, "the #{name} seed's passage is in the client once"
-      seeded = File.join(tree, 'test/seeded', name)
-      FileUtils.mkdir_p(seeded)
-      File.write(File.join(seeded, 'erx_file_remote.erl'), client.sub(passage, fault))
-      erlc([File.join(seeded, 'erx_file_remote.erl')], seeded, includes)
-      File.delete(File.join(seeded, 'erx_file_remote.erl'))
-    end
-    TMP_SEEDS.each { |seed| compile_tmp_seed(tree, seed, includes) }
+    Erx::PrimFileSeeds::SEEDS.each { |seed| compile_seed(tree, seed, includes) }
     cold = File.join(tree, 'test/cold')
     FileUtils.mkdir_p(cold)
     File.write(File.join(cold, 'tmp_cold.erl'), "-module(tmp_cold).\n-export([f/0]).\nf() -> cold.\n")
     erlc([File.join(cold, 'tmp_cold.erl')], cold, [])
     File.delete(File.join(cold, 'tmp_cold.erl'))
     source = File.expand_path('prim_file_compare.erl', __dir__)
-    expression = "{ok,_}=compile:file(\"#{source}\",[{outdir,\"#{tree}/test/ebin\"},{i,\"#{OUTPUT.root}/lib\"}]),halt()."
+    expression = "{ok,_}=compile:file(\"#{source}\",[{outdir,\"#{tree}/test/ebin\"},{i,\"#{OUTPUT.root}/lib\"}," \
+                 "{i,\"#{File.join(ROOT, 'build/gen/erlang/apps/erx/include')}\"}]),halt()."
     output, status = Open3.capture2e(Erx::Oracle::CLEAN_ERLANG_ENV, 'gtimeout', '-k', '10', RUN_SECONDS.to_s,
                                      Erx::Oracle.new(root: ROOT).erl_path(Erx::Runtime::HOST_OTP_FLAVOUR),
                                      '-noshell', '-eval', expression, stdin_data: '')
     assert status.success?, output
   end
 
-  def compile_tmp_seed(tree, seed, includes)
+  # The seed's source with its plants applied, compiled into test/seeded/NAME, where the
+  # driver loads it from. Each plant's anchor occurs once, which `make check` checks.
+  def compile_seed(tree, seed, includes)
     original = File.read(File.join(ROOT, seed.source))
-    text = seed.passages.reduce(original) do |source, (passage, fault)|
-      assert_equal 1, source.scan(passage).size, "the #{seed.name} seed's passage is in #{seed.source} once"
-      source.sub(passage) { fault }
-    end
+    text = seed.plants.reduce(original) { |source, plant| source.sub(plant.from) { plant.to } }
     directory = File.join(tree, 'test/seeded', seed.name)
     FileUtils.mkdir_p(directory)
     path = File.join(directory, File.basename(seed.source))
