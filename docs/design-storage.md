@@ -3072,6 +3072,12 @@ Each requirement follows from that:
 * **It trims wherever no caller reads it by address.** After each F2FS
   step answers, after each written run the window answered and after
   each FAT read, the cache evicts until its charge is within its share.
+  A trim leaves each class within its share or empty, and the step
+  segment empty; only a change to a segment's counters undoes that (an
+  entry entering, leaving or changing segment, or a form decoded onto a
+  held entry), so a trim after none, as after a step that only met
+  cached forms (a `getattr` of a cached inode), would evict nothing and
+  makes one ETS read to know it.
   A step reads the blocks it was given by address until it answers
   ([design-f2fs.md](design-f2fs.md#one-process-owns-a-volume)), so it
   is never trimmed under; the FAT server's callers and the plans' writers
@@ -3218,6 +3224,10 @@ must fail it:
   entry and one move in its segment's order each, counted by call counts
   on the `ets` functions the module uses. Seeded with a hit that reads
   the entry again to move it.
+* A trim's cost after no change: 1,000 steps that each hit a protected
+  entry and trim make one more ETS read each and nothing else, and a trim
+  after an admission still evicts to the share. Seeded with a counter
+  change the next trim does not see.
 * A table made by one process and read by another fails with `badarg`.
   Seeded with the table made `public`.
 

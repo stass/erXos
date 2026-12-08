@@ -67,7 +67,8 @@ with it.
 -type segment() :: {class(), probation | protected} | step.
 %% An order key: the segment and when the entry last moved there. The
 %% order table also holds a counter row for each segment, keyed
-%% {counter, Segment}, and the mark of the last trim, keyed mark; a
+%% {counter, Segment}, and the mark row, keyed mark: the last trim's
+%% tick and whether a counter changed since; a
 %% segment's entries follow its first key, {Segment, 0}, and nothing else
 %% does, since keys compare by their segment first.
 -type place() :: {segment(), pos_integer()}.
@@ -76,6 +77,9 @@ with it.
 %% A segment's counter row: {Key, Bytes of its blocks, Weight of its entries}.
 -define(COUNTER_BYTES, 2).
 -define(COUNTER_WEIGHT, 3).
+%% The mark row: {mark, Tick of the last trim, Changed since it}.
+-define(MARK_TICK, 2).
+-define(MARK_CHANGED, 3).
 %% Both tables are reachable only by the process that made them.
 -define(ACCESS, private).
 
@@ -87,7 +91,7 @@ process.
 -spec new(#{kinds := kinds(), shares := #{metadata := non_neg_integer(), data := non_neg_integer()}}) -> cache().
 new(#{kinds := Kinds, shares := #{metadata := _, data := _} = Shares}) ->
     Order = ets:new(erx_blk_cache_order, [ordered_set, ?ACCESS]),
-    ets:insert(Order, [{mark, 0} | [{{counter, Segment}, 0, 0} || Segment <- ?SEGMENTS]]),
+    ets:insert(Order, [{mark, 0, false} | [{{counter, Segment}, 0, 0} || Segment <- ?SEGMENTS]]),
     #cache{entries = ets:new(erx_blk_cache_entries, [set, ?ACCESS, {keypos, #entry.address}]),
            order = Order, kinds = Kinds, shares = Shares}.
 
@@ -180,15 +184,23 @@ discarded(#cache{entries = Entries} = Cache, First, Count) ->
 Removes every entry a decoder refused, then, for each class, evicts its
 probation's least recently used entries, and its protected's once its
 probation is empty, until the class is within its share or holds
-nothing.
+nothing. A trim leaves each class so and the step segment empty, and
+only a change to a segment's counters undoes that, so a trim when
+none changed since the last would evict nothing and makes only the
+one read that shows it.
 """.
 -spec trim(cache()) -> ok.
 trim(#cache{order = Order} = Cache) ->
-    drop_segment(Cache, step),
-    evict(Cache, data),
-    evict(Cache, metadata),
-    ets:insert(Order, {mark, erlang:unique_integer([monotonic, positive])}),
-    ok.
+    case ets:lookup_element(Order, mark, ?MARK_CHANGED) of
+        false ->
+            ok;
+        true ->
+            drop_segment(Cache, step),
+            evict(Cache, data),
+            evict(Cache, metadata),
+            ets:insert(Order, {mark, erlang:unique_integer([monotonic, positive]), false}),
+            ok
+    end.
 
 -doc """
 The charge in bytes: the blocks' bytes and both tables' memory as ETS
@@ -259,7 +271,7 @@ table_growth(Table, Before) ->
 %% used entries while protected passes its part of the class's share;
 %% within protected, to its most recent end; a step entry stays.
 touch(#cache{order = Order} = Cache, #entry{place = {{Class, probation}, Tick}} = Entry) ->
-    case Tick > ets:lookup_element(Order, mark, 2) of
+    case Tick > ets:lookup_element(Order, mark, ?MARK_TICK) of
         true -> ok;
         false -> move(Cache, Entry, {Class, protected}), demote(Cache, Class)
     end;
@@ -271,6 +283,8 @@ touch(_Cache, #entry{place = {step, _}}) ->
 move(#cache{entries = Entries, order = Order} = Cache,
      #entry{address = Address, bytes = Bytes, place = {From, _} = Old, weight = Weight}, To) ->
     New = place(To),
+    %% A move within a segment swaps an order row for one of the same
+    %% shape, so the tables' memory, and with it the charge, stays put.
     ets:delete(Order, Old),
     ets:insert(Order, {New, Address}),
     ets:update_element(Entries, Address, {#entry.place, New}),
@@ -340,8 +354,11 @@ remove(#cache{entries = Entries, order = Order} = Cache, Address) ->
             ok
     end.
 
+%% Every change to a segment's counters is made here, so the mark row
+%% records it for the next trim/1.
 count(#cache{order = Order}, Segment, Bytes, Weight) ->
     ets:update_counter(Order, {counter, Segment}, [{?COUNTER_BYTES, Bytes}, {?COUNTER_WEIGHT, Weight}]),
+    ets:update_element(Order, mark, {?MARK_CHANGED, true}),
     ok.
 
 -spec place(segment()) -> place().

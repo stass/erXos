@@ -4,8 +4,8 @@
 %% EUnit cases of erx_blk_cache, the metadata cache (docs/design-storage.md, "The metadata
 %% cache"): a model run against a fake medium, the charge against ETS's own report, a walk
 %% that passes through probation, a stream of data held to its share apart from the
-%% metadata, a data share of 0 kept for one step, the cost of a hit in
-%% ETS calls, and the tables' privacy. Each has the seeded fault of
+%% metadata, a data share of 0 kept for one step, the cost of a hit and of a trim
+%% after no change in ETS calls, and the tables' privacy. Each has the seeded fault of
 %% test/host/erx_blk_cache_test.rb that must fail it.
 -module(erx_blk_cache_tests).
 
@@ -216,6 +216,42 @@ hit_cost_test() ->
     [erlang:trace_pattern(MFA, false, [call_count]) || MFA <- Counted],
     ?assertEqual([{lookup, 1000}, {lookup_element, 0}, {insert, 1000}, {delete, 1000},
                   {update_element, 1000}], Counts).
+
+%% 1,000 steps that each hit a protected entry and then trim: the hits change no counter,
+%% so each trim makes one ETS read and nothing else, while a trim after a change still
+%% evicts to the share.
+unchanged_trim_cost_test() ->
+    Cache = new(4),
+    erx_blk_cache:admit(Cache, {1, meta}, block(1, 0)),
+    erx_blk_cache:trim(Cache),
+    {ok, _} = erx_blk_cache:form(Cache, 1, meta),
+    erx_blk_cache:trim(Cache),
+    Counted = [{ets, lookup, 2}, {ets, lookup_element, 3}, {ets, insert, 2}, {ets, delete, 2},
+               {ets, update_element, 3}, {ets, update_counter, 3}, {ets, next, 2}, {ets, info, 2},
+               {ets, take, 2}],
+    [erlang:trace_pattern(MFA, true, [call_count]) || MFA <- Counted],
+    [begin {ok, {tag, 1}} = erx_blk_cache:form(Cache, 1, meta), erx_blk_cache:trim(Cache) end
+     || _ <- lists:seq(1, 1000)],
+    Counts = [{F, element(2, erlang:trace_info(MFA, call_count))} || {_, F, _} = MFA <- Counted],
+    [erlang:trace_pattern(MFA, false, [call_count]) || MFA <- Counted],
+    ?assertEqual([{lookup, 1000}, {lookup_element, 1000}, {insert, 1000}, {delete, 1000},
+                  {update_element, 1000}, {update_counter, 0}, {next, 0}, {info, 0}, {take, 0}],
+                 Counts),
+    [erx_blk_cache:admit(Cache, {A, meta}, block(A, 0)) || A <- lists:seq(2, 5)],
+    erx_blk_cache:trim(Cache),
+    ?assert(erx_blk_cache:charge(Cache) =< 4 * ?BLOCK).
+
+%% A form decoded onto held entries changes no segment but grows the charge, and the next
+%% trim evicts to the share.
+reweigh_is_seen_by_the_next_trim_test() ->
+    Cache = new(4),
+    [erx_blk_cache:admit(Cache, {A, meta}, block(A, 0)) || A <- lists:seq(1, 2)],
+    erx_blk_cache:trim(Cache),
+    ?assertEqual(2, length(erx_blk_cache:entries(Cache))),
+    [{ok, _} = erx_blk_cache:form(Cache, A, big) || A <- lists:seq(1, 2)],
+    ?assert(erx_blk_cache:charge(Cache) > 4 * ?BLOCK),
+    erx_blk_cache:trim(Cache),
+    ?assert(erx_blk_cache:charge(Cache) =< 4 * ?BLOCK).
 
 %%% Privacy
 

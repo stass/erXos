@@ -62,6 +62,10 @@ class ErxBlkCacheTest < Minitest::Test
              replacement: "touch(Cache, #entry{place = {{_, protected} = Protected, _}} = Entry) ->\n    " \
                           "ets:lookup(Cache#cache.entries, Entry#entry.address),\n    move(",
              failure: /hit_cost_test[^\n]*failed/),
+    Seed.new(fault: 'a counter change the next trim does not see',
+             anchor: "    ets:update_element(Order, mark, {?MARK_CHANGED, true}),\n",
+             replacement: '',
+             failure: /unchanged_trim_cost_test[^\n]*failed/),
     Seed.new(fault: 'the tables made public',
              anchor: '-define(ACCESS, private).',
              replacement: '-define(ACCESS, public).',
