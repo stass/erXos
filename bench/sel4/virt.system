@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  seL4 Microkit's guest on QEMU virt (docs/design-bench.md, "seL4 Microkit's
+  guest"): the client times its loops and writes its lines to the PL011 it
+  maps; the server is passive and answers the client's protected procedure
+  calls on channel 0.
+-->
+<system>
+    <memory_region name="uart" size="0x1000" phys_addr="0x9000000" />
+
+    <protection_domain name="server" priority="100" passive="true">
+        <program_image path="server.elf" />
+    </protection_domain>
+
+    <protection_domain name="client" priority="99">
+        <program_image path="client.elf" />
+        <map mr="uart" vaddr="0x2000000" perms="rw" cached="false" setvar_vaddr="uart_base" />
+    </protection_domain>
+
+    <channel>
+        <end pd="server" id="0" />
+        <end pd="client" id="0" pp="true" />
+    </channel>
+</system>

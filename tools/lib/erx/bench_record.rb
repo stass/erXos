@@ -31,7 +31,7 @@ module Erx
     # The profiles whose samples are windows, each worker's counts in each, which WINDOW lines
     # carry, and what each window counts (docs/design-bench.md, "A sustained cell", "The construction: a rate cell").
     WINDOWED = { 'sustained' => %w[iterations longest lost waited].freeze, 'rate' => %w[iterations].freeze }.freeze
-    SYSTEMS = %w[erxos l4re linux genode-hw].freeze
+    SYSTEMS = %w[erxos l4re linux genode-hw sel4-microkit].freeze
     # A benchmark, operation, load cell or placement name, as a declaration gives it.
     NAME = /\A[a-z][a-z0-9-]{0,31}\z/
     # A host's hardware model (sysctl hw.model on macOS): no path separator, no space.

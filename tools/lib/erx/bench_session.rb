@@ -21,7 +21,7 @@ module Erx
   # goes on with the next. A session gives no verdict: its runs are set side by side.
   module BenchSession
     # The systems that boot in QEMU.
-    SYSTEMS = %w[erxos l4re linux genode-hw].freeze
+    SYSTEMS = %w[erxos l4re linux genode-hw sel4-microkit].freeze
     # The rounds a session boots: one, the landing form's.
     ROUNDS = 1
     # The accelerators a session may run under, the first that boots every system chosen.

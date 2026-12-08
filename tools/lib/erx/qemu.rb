@@ -37,13 +37,13 @@ module Erx
     # options; card_bus is the SD bus a card plugs into, nil on a board that takes none;
     # ram_end is the end of a model's own RAM, which -m does not set, nil on a machine whose
     # RAM the plan gives.
-    Machine = Data.define(:base, :tcg_options, :deterministic_options, :loads, :globals, :card_bus, :ram_end) do
-      def initialize(base:, tcg_options:, deterministic_options:, loads: nil, globals: [], card_bus: nil, ram_end: nil)
+    Machine = Data.define(:base, :tcg_options, :deterministic_options, :loads, :globals, :card_bus, :ram_end, :gic_version) do
+      def initialize(base:, tcg_options:, deterministic_options:, loads: nil, globals: [], card_bus: nil, ram_end: nil, gic_version: nil)
         super
       end
     end
     MACHINES = {
-      'qemu-virt' => Machine.new(base: 'virt-11.1,gic-version=3', tcg_options: %w[msi=gicv2m],
+      'qemu-virt' => Machine.new(base: 'virt-11.1', gic_version: 3, tcg_options: %w[msi=gicv2m],
                                  deterministic_options: %w[dtb-randomness=off]),
       # The Raspberry Pi 4's model: BL31 at 0, its link address; the bootable file at
       # 0x200000, where the Pi firmware loads a 64-bit kernel and bootstrap is linked; the
@@ -442,7 +442,7 @@ module Erx
     def argv(platform:, accel:, image:, serial:, cpus: 1, memory_mib: memory_of(platform),
              program: 'qemu-system-aarch64', initrd: nil, serial_input: nil, command_line: nil, dtb: nil,
              disks: [], hostlink: nil, nic: nil, stub: nil, firmware: nil, display: nil, pcie: nil, line: nil,
-             virtualization: false, bios: nil, manifest: nil)
+             virtualization: false, gic_version: nil, bios: nil, manifest: nil)
       raise Error, 'accelerator must be tcg or hvf' unless %w[tcg hvf].include?(accel)
       raise Error, 'virtualization is true or false' unless [true, false].include?(virtualization)
       raise Error, "a plan's manifest is the image's manifest text, or none" unless manifest.nil? || manifest.is_a?(String)
@@ -451,6 +451,7 @@ module Erx
       if board.loads
         raise Error, "#{board.base} takes no PCIe functions" if pcie
         raise Error, "#{board.base} is not entered at the hypervisor's level" if virtualization
+        raise Error, "#{board.base} has no choice of interrupt controller" if gic_version
         raise Error, "#{board.base} boots no UEFI firmware" if bios
 
         return loaded_argv(board, accel: accel, image: image, serial: serial, serial_input: serial_input, cpus: cpus, program: program,
@@ -492,7 +493,8 @@ module Erx
         raise Error, 'invalid QEMU path' unless value.is_a?(String) && !value.empty? && !value.include?("\0")
       end
 
-      machine = machine_line(platform, accel: accel, deterministic: deterministic, virtualization: virtualization)
+      raise Error, "a GIC version is 2 or 3, not #{gic_version}" unless gic_version.nil? || [2, 3].include?(gic_version)
+      machine = machine_line(platform, accel: accel, deterministic: deterministic, virtualization: virtualization, gic_version: gic_version)
       # `-monitor none` turns off only QEMU's default monitor; CONSOLE's
       # `mon:stdio` brings its own, multiplexed onto the serial line.
       [program, '-machine', machine, '-accel', accel,
@@ -510,10 +512,12 @@ module Erx
 
     # The -machine value for platform's board under accel, in deterministic mode or not,
     # and with the guest entered at the hypervisor's level (QEMU's virtualization=on) for a
-    # guest that needs it (GenodeBuild::MACHINE).
-    def machine_line(platform, accel:, deterministic:, virtualization: false)
+    # guest that needs it (GenodeBuild::MACHINE), and with the board's GIC version unless
+    # a guest built for another names it (Sel4Bench: the SDK's kernel drives only a GICv2).
+    def machine_line(platform, accel:, deterministic:, virtualization: false, gic_version: nil)
       machine = machine_of(platform)
-      [machine.base, *(accel == 'tcg' ? machine.tcg_options : []), *(deterministic ? machine.deterministic_options : []),
+      gic = gic_version || machine.gic_version
+      [machine.base, *(gic ? ["gic-version=#{gic}"] : []), *(accel == 'tcg' ? machine.tcg_options : []), *(deterministic ? machine.deterministic_options : []),
        *(virtualization ? ['virtualization=on'] : [])].join(',')
     end
 
@@ -1043,7 +1047,7 @@ module Erx
     # during the boot raises QemuRemote::Unreachable.
     def run(platform:, accel:, image:, cpus: 1, memory_mib: QemuPlan.memory_of(platform), checkpoints: nil, initrd: nil, machine_end: false, directory: nil, command_line: nil,
             dtb: nil, disks: [], link: nil, link_seconds: 0, hostlink: nil, nic: nil, remote: nil, stub: nil, firmware: nil, display: nil,
-            pcie: nil, line: nil, virtualization: false, bios: nil, manifest: nil)
+            pcie: nil, line: nil, virtualization: false, gic_version: nil, bios: nil, manifest: nil)
       # Every input of this run by its parameter's name, from this class's own signature,
       # read before the body reassigns any.
       inputs = Qemu.instance_method(:run).parameters.to_h { |_, name| [name, binding.local_variable_get(name)] }
@@ -1070,7 +1074,7 @@ module Erx
                                                  directory: directory)
       remote_boot = remote_run&.boot
       plan = { platform: platform, accel: accel, cpus: cpus, memory_mib: memory_mib, program: remote_boot ? remote.program : @program,
-               command_line: command_line, virtualization: virtualization, manifest: manifest }
+               command_line: command_line, virtualization: virtualization, gic_version: gic_version, manifest: manifest }
       argv = if remote_boot
                QemuPlan.argv(**plan, image: remote_boot.path('image'), serial: remote_boot.serial, serial_input: remote_boot.keyboard,
                                      initrd: initrd && remote_boot.path('initrd'), dtb: dtb && remote_boot.path('dtb'), hostlink: hostlink)
@@ -1159,7 +1163,7 @@ module Erx
     DETERMINED_INPUTS = {
       platform: :any, accel: :any, image: :any, cpus: :any, memory_mib: :any, checkpoints: :any, initrd: :any,
       machine_end: :any, directory: :any, command_line: :any, dtb: :any, link_seconds: :any, remote: :any, stub: :any,
-      virtualization: :any, manifest: :any,
+      virtualization: :any, gic_version: :any, manifest: :any,
       hostlink: [QemuPlan::NO_HOSTLINK]
     }.freeze
 

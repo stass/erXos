@@ -622,7 +622,7 @@ written by hand, and carries no host name:
 | the host | `host-<model>` | stock OTP natively | side by side with `qemu-hvf` |
 
 Every environment that boots a guest names the system the guest runs,
-one of `erxos`, `l4re`, `linux`, and `genode-hw`,
+one of `erxos`, `l4re`, `linux`, `genode-hw` and `sel4-microkit`,
 `genode-sel4` and `genode-foc`, Genode on each of its kernels
 ([Genode's guest](#genodes-guest)). The system is part of where
 a run happened, not of what ran, so two systems' records never have equal
@@ -2232,6 +2232,7 @@ the guest was built from:
 | `linux` | the kernel's pin (`deps.lock` id, version, SHA-256) and its command line, the initramfs's SHA-256, `erx_peer_bench`'s SHA-256, the compiler's version and complete flags, the C library's pin; for an Erlang boot, also the exported OTP tree's SHA-256, the OTP version and flavour the guest reported, the toolchain image's digest, and each packed library's SHA-256 |
 | `genode-hw`, `genode-sel4`, `genode-foc` | Genode's release and its SHA-256, the tool chain's version and SHA-256, the kernel and board the build named, the SHA-256 of everything the build staged from erXos (its script, the component's target, flags, sources and run script), which a boot refuses when the tree stages anything else, the resolved run configuration's SHA-256, the boot image's SHA-256 |
 | `l4re` | each L4Re repository's pinned commit, the resolved Fiasco configuration's SHA-256 and its difference from erXos's, the compiler's version and flags, the toolchain image's digest, `bootstrap.elf`'s SHA-256 |
+| `sel4-microkit` | the Microkit SDK's version, URL and SHA-256, its board and configuration, the SHA-256 of each input the build read from `bench/sel4` (which a boot refuses when the tree holds other bytes), the compiler's version, and the SHA-256 of the loader image and of the ELF that wraps it |
 
 Each boot's serial log is kept in its run directory as every boot's is;
 Linux's holds the kernel's own report of its version, CPU features and
@@ -2667,6 +2668,74 @@ is recorded, never corrected:
   `xdomain-pingpong` on Linux is TCP over loopback. Recommendation: no
   such row; TCP over loopback is what a stock node uses and what E-D1's
   baseline names.
+
+### seL4 Microkit's guest
+
+seL4 is the third microkernel of the kernel rows, on the null call and
+the cross-space round trip. Its QEMU rows run under TCG and stand only
+beside other TCG runs, never beside L4Re's HVF rows. It runs through
+the seL4 Microkit, whose SDK ships a prebuilt seL4 for each board and
+configuration, `libmicrokit`, and the `microkit` tool that packs a
+system of protection domains into one loader image. The guest runs the
+kernel table's `nullcall` rows and nothing of the program table: a
+Microkit system has no C library and no processes to start.
+
+**Build.** `tools/erx fetch --sel4` fetches the one pin of
+`bench/sel4/deps.lock`, the SDK's release archive for macOS on AArch64,
+by its SHA-256, and unpacks only the `microkit` tool and the one board
+configuration the build uses, through the checks of every pinned tar
+source, into `build/sel4-sources` (`Sel4Fetch`). `tools/erx build sel4`
+(`Sel4Build`) compiles
+`bench/sel4/client.c` and `server.c` with `ERX_CLANG` against the SDK's
+headers and `libmicrokit` for `qemu_virt_aarch64` in the `benchmark`
+configuration, links each with `ERX_LLD`, and runs the SDK's `microkit`
+tool, a native arm64 binary of the pinned archive, on
+`bench/sel4/virt.system`. `ld.lld` wraps the raw `loader.img` unchanged
+as an ELF at its link address, 0x70000000, so the shared QEMU plan's
+`-kernel` loads it there. No container is needed. The build record
+(`build/sel4-virt/record.json`) is the subject row above.
+
+**The system.** Two protection domains: `client` at priority 99, which
+times the loops, and `server` at priority 100, passive, which answers
+each protected procedure call with the label and length it was called
+with. The SDK's `benchmark` kernel prints nothing and lets user mode
+read and enable the cycle counter, so the client enables the cycle counter, counting at the hypervisor's
+level too, where the kernel runs,
+writes its lines straight to the PL011 it maps, and prints
+`sel4bench: ROW CALLS calls TOTAL cycles` for each row, then
+`sel4bench: done`. Each loop runs 1,000 untimed calls, then 10,000
+timed ones.
+
+| erXos operation | seL4 Microkit | What differs |
+| --- | --- | --- |
+| `nullcall.kernel` | `seL4_Yield` with no other thread at the client's priority | a stand-in: seL4 has no null system call; under the SDK's MCS kernel, a yield gives up the rest of the timeslice (libsel4's `syscalls_mcs.h`) |
+| `nullcall.root-cross-space` | `microkit_ppcall` with an empty message to the passive server: seL4's Call, answered by ReplyRecv | one round trip with an address-space switch each way, as L4Re's `ipcclient` and `ipcserver` |
+| `nullcall.root-same-space` | none | `unsupported`: a Microkit protection domain is one thread in one address space, so no IPC stays in one space; it would take raw seL4 to run two threads in one |
+
+Each cell is a mean in cycles (`count`, `total`, `mean`), as L4Re's are;
+`other-cpu` cells are `unsupported`, since the
+guest runs on one CPU. `Sel4Bench.import` reads the client's lines
+through one anchored, bounded pattern: an unreadable line rejects the
+rows and is refused escaped, a missing row is `not_run`, and a result
+that is not 10,000 calls with a positive total is `rejected`.
+
+**Boot.** Under TCG only, on one CPU, at the hypervisor's level
+(`virtualization=on`), with 2 GiB of RAM, the size the SDK's kernel is
+built for, and the older of the two interrupt controllers QEMU's `virt`
+models, the only one that kernel drives: the plan's interrupt-controller
+version names it in place of the newer one every other
+boot of `virt` has. HVF boots neither the SDK's loader, whose
+interrupt-controller setup makes a store QEMU's HVF backend cannot emulate, nor its
+kernel built below the hypervisor's level, which refuses the 8-bit ASIDs HVF's CPU reports, so a
+session that lists `sel4-microkit` runs wholly under TCG. A TCG cycle
+is QEMU's model of the cycle counter, not a CPU's: the guest's TCG rows
+stand only beside other TCG rows.
+The boot ends at `sel4bench: done`, since the system does not power
+off.
+
+seL4's kernel in the SDK is GPL-2.0 and the Microkit BSD-2-Clause: the
+SDK is a test tool, run but never redistributed, and nothing of it is
+read into erXos's code.
 
 ## Other systems on the same Raspberry Pi 4
 

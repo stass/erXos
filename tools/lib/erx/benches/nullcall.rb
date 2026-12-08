@@ -22,17 +22,23 @@ Erx::BenchSuite.declare_benchmark(
                   counterparts: { 'l4re' => 'ipcbench: two threads of one task; a blocking call with an empty message ' \
                                           'to a responder already waiting in reply-and-wait',
                                  'linux' => 'two threads of one process: an 8-byte request and an 8-byte reply over a ' \
-                                            'pair of pipes, each read blocking' }),
+                                            'pair of pipes, each read blocking',
+                                 'sel4-microkit' => 'none: a Microkit protection domain is one thread in one address space, ' \
+                                                    'so the cell is unsupported' }),
     operation.new(name: 'root-cross-space', profile: 'fast', result: refused,
                   counterparts: { 'l4re' => 'ipcclient and ipcserver: a blocking call with an empty message ' \
                                           'between two tasks, the responder waiting in reply-and-wait',
                                  'linux' => 'two processes: an 8-byte request and an 8-byte reply over a pair of ' \
-                                            'pipes, each read blocking' }),
+                                            'pipes, each read blocking',
+                                 'sel4-microkit' => 'microkit_ppcall with an empty message to a passive protection domain ' \
+                                                    'in its own address space: seL4 Call answered by ReplyRecv' }),
     operation.new(name: 'kernel', profile: 'fast',
                   result: "an IPC call to the empty slot 0 answers Fiasco's L4_IPC_ENOT_EXISTENT",
                   counterparts: { 'l4re' => "syscallbench: an IPC call to the caller's own thread capability " \
                                           'whose thread-control operation returns early',
-                                 'linux' => 'getppid' })
+                                 'linux' => 'getppid',
+                                 'sel4-microkit' => 'seL4_Yield with no other thread at its priority, a stand-in: seL4 has ' \
+                                                    'no null system call' })
   ],
   landing: {
     'native' => [
