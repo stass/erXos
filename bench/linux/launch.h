@@ -25,11 +25,16 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
 
+#include <net/if.h>
+
+#include <sys/ioctl.h>
 #include <sys/reboot.h>
+#include <sys/socket.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 
@@ -38,6 +43,28 @@
 #ifndef ERX_INIT_DEADLINE_S
 #error "the build passes the deadline its guest's builder derives"
 #endif
+
+/*
+ * Brings lo up, as both guests' programs talk over the loopback (the posix benchmark's
+ * tcp rows, the Erlang guest's nodes); the kernel gives it 127.0.0.1 (unverified).
+ * Answers whether it is up.
+ */
+static bool
+loopback_up(void)
+{
+	struct ifreq request = { 0 };
+	bool up;
+	int s;
+
+	if ((s = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0)) < 0)
+		return (false);
+	strlcpy(request.ifr_name, "lo", sizeof(request.ifr_name));
+	up = ioctl(s, SIOCGIFFLAGS, &request) == 0;
+	request.ifr_flags |= IFF_UP;
+	up = up && ioctl(s, SIOCSIFFLAGS, &request) == 0;
+	close(s);
+	return (up);
+}
 
 /* The handler that makes SIGCHLD a signal process 1 keeps pending; sigtimedwait takes it. */
 static void

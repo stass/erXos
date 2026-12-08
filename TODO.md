@@ -506,8 +506,8 @@ document's "residual risks accepted" paragraph.
   `CLOCK` line's arguments, is not built for it.
 * [Low] bench, `BoardRun#ended` (`tools/lib/erx/board_run.rb`): `walk.json` is written only as the walk ends, so a
   walk killed part way leaves no record and `BoardRecord.import` refuses a typed set's log without it.
-* [Medium] bench, `rate` cells (`rate_cells`, `bench/peer/erx_peer_bench.c`): only `pipe-self` and the three
-  `copy-blocks` shapes have acts, and every other row's cells are reported `unsupported`.
+* [Medium] bench, `rate` cells (`rate_cells`, `bench/peer/erx_peer_bench.c`): `exec-loop` and `shell-script` have
+  no acts, and their cells are reported `unsupported`.
 * [Medium] bench, the `erl` benchmark ([design-bench.md](docs/design-bench.md)): designed and not built; no
   `bench/erx_erl_bench.erl` exists.
 * [Low] bench, the cycle probe on the Pi 4 (`bench_cycles_probe`, `test/guest/native_bench/cycles.c`;

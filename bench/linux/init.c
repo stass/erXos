@@ -5,10 +5,11 @@
 
 /*
  * init: process 1 of Linux's guest in the comparison under HVF (docs/design-bench.md,
- * "Linux's guest"). It mounts /proc, which erx_peer_bench's wake handshake reads, runs
- * /erx_peer_bench with the arguments the kernel hands it from after "--" on its command
- * line, and waits for the program under a deadline of its own, ERX_INIT_DEADLINE_S, at
- * which it kills it: a backstop, since the build sets it after the program's own alarm.
+ * "Linux's guest"). It brings the loopback interface up for the tcp rows, mounts /proc,
+ * which erx_peer_bench's wake handshake reads, runs /erx_peer_bench with the arguments
+ * the kernel hands it from after "--" on its command line, and waits for the program
+ * under a deadline of its own, ERX_INIT_DEADLINE_S, at which it kills it: a backstop,
+ * since the build sets it after the program's own alarm.
  * However the program ends, by its exit, a signal or that kill, init says how unless it
  * exited with 0 and powers the machine off (launch.h).
  *
@@ -23,7 +24,7 @@
  * entry, as erXos's bench boots do.
  */
 
-#define _XOPEN_SOURCE 700
+#define _DEFAULT_SOURCE
 
 #include <string.h>
 
@@ -142,6 +143,8 @@ main(int argc ERX_UNUSED, char **argv)
 #endif
 	bool late = false;
 
+	if (!loopback_up())
+		printf("erx: init: the loopback interface did not come up: %s\n", strerror(errno));
 	if (mount("proc", "/proc", "proc", 0, NULL) == 0)
 		late = run(argv);
 	else

@@ -3145,8 +3145,9 @@ systems; the table sets them beside each other.
 
 What runs on erXos is derived, not declared. Before its timed loop each
 cell makes its calls once, untimed; a call that answers `ENOSYS` or
-`ENOTSUP` makes the cell `unsupported` with that call and its `errno`
-named as the reason (`unsupported: stat answered ENOSYS`), the
+`ENOTSUP`, or a socket call that answers `EAFNOSUPPORT` (a system
+without that address family), makes the cell `unsupported` with that
+call and its `errno` named as the reason (`unsupported: stat answered ENOSYS`), the
 status the record already has for an operation the environment lacks.
 A `getpid` that answers a value which is not a process ID, a positive
 integer, makes the cell `failed` with the answer named
@@ -3156,7 +3157,7 @@ fails with any other `errno`, in the probe or in the timed loop, makes
 the cell `failed` with the call, the number and its `strerror` text
 named (`failed: pipe failed with errno 24 (No file descriptors
 available)`), and a `poll` that reports anything but `POLLIN` names
-its `revents` (`failed: poll's revents answered 16`). A cell says
+its `revents` (`failed: the revents of poll answered 16`). A cell says
 `wrong result` where every call its main thread made succeeded and the
 result was wrong, or where its peer thread saw a turn out of order or
 failed a call of its own, which only the main thread's record names.
@@ -3318,7 +3319,7 @@ spawn runs.
 | `pipe-stream` | A writes 64 MiB to B in 64 KiB writes, B reads it all and answers one byte; A's interval, same CPU and across CPUs; B's count and a checksum of the bytes equal A's | expensive | as `pipe-rtt`; the ring holds 64 KiB ([design-programs.md](design-programs.md#the-posix-lite-personality)) | the `thread` form, yes: `pipe2` runs, and a program's `pthread_create` is unverified, settled by the cell's probe; the `process` form waits on `posix_spawn`'s request | same act | kernel rows only; none |
 | `socketpair-rtt` | as `pipe-rtt` with n = 1 over `socketpair(AF_UNIX, SOCK_STREAM, 0)` | fast | a socketpair end is the read end of one pipe and the write end of another, made by the pipe server, in the second tier ([design-programs.md](design-programs.md#passing-descriptors)); `socketpair` answers `ENOSYS` (`program_task.c:328-331`) | waits on the second tier's socketpair and on `posix_spawn`'s request | nearest counterpart: two pipes on erXos, a UNIX-domain socket on Linux | kernel rows only; none |
 | `tcp-rtt`, `udp-rtt` | 64 bytes and back over `127.0.0.1`, one connected TCP socket or one UDP socket a side; every reply equals its request | fast | a socket is an open of the handler's table naming a socket's open-file description, the socket's owner at the network service, whose loopback interface is Erlang (`erx_net_loop`) ([design-network-stack.md](design-network-stack.md#the-interface-towards-posix-programs)); `socket` answers `ENOSYS` (`program_task.c:328-331`) | waits on programs' sockets and on `posix_spawn`'s request | same act | kernel rows only; none |
-| `tcp-stream` | 64 MiB over one loopback TCP connection in 64 KiB writes, the reader answering one byte at the end; A's interval; the reader's count and checksum equal | expensive | as `tcp-rtt` | waits as `tcp-rtt` | same act | kernel rows only; none |
+| `tcp-stream` | 64 MiB over one loopback TCP connection in 64 KiB writes, A connecting to a listener of its own and handing the accepted end to B, a child it starts as its standard input and output; B answers one byte at the end of each stream, 1 when the stream's count and checksum are the ones A's stream has, which B computes itself; A's interval, from its first write to that byte; the byte is 1 | expensive | as `tcp-rtt` | waits as `tcp-rtt` | same act | kernel rows only; none |
 
 The other UNIX forms of IPC get no row. A named UNIX-domain socket, POSIX
 shared memory objects (`shm_open`), POSIX message queues and System V's

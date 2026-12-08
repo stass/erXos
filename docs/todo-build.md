@@ -256,9 +256,9 @@ design does not have, to be deleted so no side-by-side table can show it under s
   one guest (`linux_guest.rb`, `l4re_bench.rb`, `bench_landing.rb`, `bench_g3.rb`, `bench_g5.rb`).
 * [Medium] benchmarks, the common OS benchmarks' operations ([design-bench.md](design-bench.md#the-common-os-benchmarks-operations)):
   the `rate` benchmark (`tools/lib/erx/benches/rate.rb`, `rate_cells` in `bench/peer/erx_peer_bench.c`)
-  runs `pipe-self` and the three `copy-blocks` shapes at one copy and at N; its other rows' acts,
-  `pipe-rtt`'s process form, `spawn-wait`, `exec-loop` with the program's `exec-loop` mode, and
-  `shell-script`, are not written, and the program reports each of their cells `unsupported` ("erx_peer_bench
+  runs `pipe-self`, `pipe-rtt` (each copy with its own peer in the program's `echo` mode), `spawn-wait`
+  and the three `copy-blocks` shapes at one copy and at N; its other rows' acts, `exec-loop` with the
+  program's `exec-loop` mode, and `shell-script`, are not written, and the program reports each of their cells `unsupported` ("erx_peer_bench
   has no act for this row"). Also not built: `-DERX_PEER_NO_FORK` and `-DERX_PEER_NO_EXECVE` from the
   `llvm-nm` listing of the `libc.a` each static build links (no row calls `fork` or `execve` until
   `exec-loop` and `fork-wait` do); the shell script, its input and expected output from the generator,
@@ -268,10 +268,11 @@ design does not have, to be deleted so no side-by-side table can show it under s
   score, where higher is faster; the full form's ten 2,000 ms windows (the cells declare `window-ms` 1,000
   and every guest is built with the landing profiles only); the `erl-rate` benchmark (`erl_rate.rb`) and
   the Erlang module (`bench/erx_erl_bench.erl`), with `erl` and `erl-rate` at root's session's Erlang
-  shell; and the other suites' rows
+  shell; the `posix` table's rows not yet declared in `posix.rb` (`visit`, `socketpair-rtt`, `tcp-rtt`,
+  `udp-rtt`, and the `process` forms of `pipe-rtt`, `poll-rtt` and `pipe-stream`; `tcp-stream` runs, its
+  peer a child in the program's `sink` mode); and the other suites' rows
   ([design-bench.md](design-bench.md#the-other-suites-operations)). `rate_cells` repeats `rate.rb`'s
-  parameters, as `posix_cells` repeats `posix.rb`'s (the item below). On erXos `posix_spawn` answers
-  `ENOSYS` (`liberx/program/spawn.h`), so every N-copy cell is `unsupported` there.
+  parameters, as `posix_cells` repeats `posix.rb`'s (the item below).
 * [Low] benchmarks, FreeBSD as a compared system ([design-bench.md](design-bench.md#the-common-benchmarks-rows)):
   a design of its own once the common benchmarks' rows run on Linux, in QEMU under HVF first and on the
   Raspberry Pi 4 only if FreeBSD's support for the board holds: its boot on QEMU's `virt`, the program's
@@ -281,6 +282,15 @@ design does not have, to be deleted so no side-by-side table can show it under s
   counts, the 16 MiB files, the pipe and poll peers) are written in both, and a change to one shows only as a
   cell the boot asks and the program never prints, or the reverse. A header generated from the declarations
   into the build tree, as `PeerBench.flags` passes the profiles' sizes, should make `posix.rb` the one source.
+* [Medium] benchmarks, a cell's reason and the record's grammar (`failed_reason` in `bench/peer/erx_peer_bench.c`,
+  `BenchRecord::REASON` in `tools/lib/erx/bench_record.rb`): the program builds a failed cell's reason from the C
+  library's `strerror` text, which may pass 80 characters or hold a character the grammar refuses (a `/`), and the
+  record is then refused whole. Naming the `errno` symbol instead of its text, through one funnel every reason
+  passes, would make the grammar hold by construction.
+* [Low] benchmarks, `tcp-stream` on erXos (`tcp_pair`, `bench/peer/erx_peer_bench.c`): A connects and then
+  accepts in one thread, which needs the stack to finish the handshake into the listener's queue before `accept`;
+  true of Linux, unverified for erXos's loopback until programs have sockets. The sink's exit status is not
+  checked (`tcp_stream_end` has no result), where `rate_rtt_end` checks its peer's.
 * [Medium] benchmarks, the `posix` program's checks (`bench/peer/erx_peer_bench.c`, from the review of its first
   slice): `page_blank` reads only a page's first and last 8 bytes where the row says every page reads zero, and
   `page_zero` already scans the whole page (a recycled page with old data elsewhere passes as `measured`); the

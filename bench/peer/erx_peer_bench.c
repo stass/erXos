@@ -77,6 +77,9 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <arpa/inet.h>
+#include <netinet/in.h>
+
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -158,7 +161,7 @@ _Static_assert(PIECE_BYTES > sizeof(MORE) - 1 && PIECE_BYTES <= LINE_BYTES,
 #define NO_COUNTERPART	"no counterpart named in the design"
 #define ONE_CPU		"the machine has one CPU"
 #define UNPINNED	"threads are not pinned on this system"
-#define WAKE_UNREADABLE	"B's blocked state is not readable on this system"
+#define WAKE_UNREADABLE	"the blocked state of B is not readable on this system"
 #define WRONG_RESULT	"wrong result"
 #define MOST_SAMPLES_2(a, b)	((a) > (b) ? (a) : (b))
 #define MOST_SAMPLES	\
@@ -672,19 +675,21 @@ failed_reason(void)
 }
 
 /*
- * A run its probe ended: unsupported where the last refusal was ENOSYS or ENOTSUP, naming
- * the call; else failed, for failed_reason's reason.
+ * A run its probe ended: unsupported where the last refusal was ENOSYS, ENOTSUP or
+ * EAFNOSUPPORT, which only socket calls answer (a system without that address family),
+ * naming the call; else failed, for failed_reason's reason.
  */
 static peer_run_t
 probe_refused(void)
 {
 	static char reason[80];
 	const bool lacking = refusal.call != NULL && !refusal.invalid &&
-	    (refusal.error == ENOSYS || refusal.error == ENOTSUP);
+	    (refusal.error == ENOSYS || refusal.error == ENOTSUP || refusal.error == EAFNOSUPPORT);
 
 	if (!lacking)
 		return ((peer_run_t){ .batch = 1, .taken = 0, .status = "failed", .reason = failed_reason() });
-	snprintf(reason, sizeof(reason), "%s answered %s", refusal.call, refusal.error == ENOSYS ? "ENOSYS" : "ENOTSUP");
+	snprintf(reason, sizeof(reason), "%s answered %s", refusal.call,
+	    refusal.error == ENOSYS ? "ENOSYS" : refusal.error == ENOTSUP ? "ENOTSUP" : "EAFNOSUPPORT");
 	return ((peer_run_t){ .batch = 1, .taken = 0, .status = "unsupported", .reason = reason });
 }
 
@@ -840,7 +845,7 @@ poll_in(int fd)
 	const int answer = poll(&ready, 1, -1);
 
 	if (answer == 1 && (ready.revents & POLLIN) == 0) {
-		(void)answer_invalid("poll's revents", ready.revents);
+		(void)answer_invalid("the revents of poll", ready.revents);
 		return (0);
 	}
 	return (answer);
@@ -2114,22 +2119,64 @@ stream_add(uint64_t sum, const uint8_t *next)
 	return (((sum << 1) | (sum >> 63)) + words);
 }
 
+/* The checksum of a whole stream of bytes as A writes it: the pattern in parts, each led by its number. */
+static uint64_t
+stream_expected(uint64_t bytes)
+{
+	static uint8_t part_made[PART_BYTES];
+	uint64_t sum = 0;
+
+	memcpy(part_made, pattern, PART_BYTES);
+	for (uint64_t number = 0; number < bytes / PART_BYTES; number++) {
+		memcpy(part_made, &number, sizeof(number));
+		sum = stream_add(sum, part_made);
+	}
+	return (sum);
+}
+
+/* Reads one stream of bytes from fd in parts; whether it all arrived, and its checksum in *sum. */
+static bool
+stream_take(int fd, uint64_t bytes, uint64_t *sum)
+{
+	*sum = 0;
+	for (uint64_t got = 0; got < bytes; got += PART_BYTES) {
+		if (!read_full(fd, stream.in, PART_BYTES))
+			return (false);
+		*sum = stream_add(*sum, stream.in);
+	}
+	return (true);
+}
+
+/* A's side of one stream of bytes: every part, the pattern led by its number, written to fd in order. */
+static bool
+stream_send(int fd, uint64_t bytes)
+{
+	memcpy(stream.out, pattern, PART_BYTES);
+	for (uint64_t number = 0; number < bytes / PART_BYTES; number++) {
+#if defined(ERX_PEER_SEED_SWAPPED_PARTS)
+		/* The seeded fault: parts 0 and 1 change places, which only the checksum's order shows. */
+		const uint64_t sent = number < 2 ? number ^ 1u : number;
+#else
+		const uint64_t sent = number;
+#endif
+
+		memcpy(stream.out, &sent, sizeof(sent));
+		if (!write_full(fd, stream.out, PART_BYTES))
+			return (false);
+	}
+	return (true);
+}
+
 /* B: reads each stream to its end, keeps its count and checksum, and answers one byte. */
 static void
 stream_reader(uint64_t index)
 {
 	const uint8_t answer = 1;
+	uint64_t sum;
 
 	(void)index;
-	for (;;) {
-		uint64_t got = 0, sum = 0;
-
-		for (; got < posix.bytes; got += PART_BYTES) {
-			if (!read_full(echo_in, stream.in, PART_BYTES))
-				return;
-			sum = stream_add(sum, stream.in);
-		}
-		atomic_store(&stream.got, got);
+	while (stream_take(echo_in, posix.bytes, &sum)) {
+		atomic_store(&stream.got, posix.bytes);
 		atomic_store(&stream.got_sum, sum);
 		if (!write_full(echo_out, &answer, sizeof(answer)))
 			return;
@@ -2139,12 +2186,7 @@ stream_reader(uint64_t index)
 static bool
 stream_begin(void)
 {
-	stream.sum = 0;
-	memcpy(stream.out, pattern, PART_BYTES);
-	for (uint64_t number = 0; number < posix.bytes / PART_BYTES; number++) {
-		memcpy(stream.out, &number, sizeof(number));
-		stream.sum = stream_add(stream.sum, stream.out);
-	}
+	stream.sum = stream_expected(posix.bytes);
 	atomic_store(&stream.got, 0);
 	atomic_store(&stream.got_sum, 0);
 	return (pipes_peer(stream_reader));
@@ -2157,13 +2199,8 @@ stream_one(uint64_t at)
 	uint8_t answer;
 
 	(void)at;
-	for (uint64_t number = 0; number < posix.bytes / PART_BYTES; number++) {
-		memcpy(stream.out, &number, sizeof(number));
-		if (!write_full(trip_out, stream.out, PART_BYTES))
-			return (false);
-	}
-	return (read_full(trip_in, &answer, sizeof(answer)) && answer == 1 && atomic_load(&stream.got) == posix.bytes &&
-	    atomic_load(&stream.got_sum) == stream.sum);
+	return (stream_send(trip_out, posix.bytes) && read_full(trip_in, &answer, sizeof(answer)) && answer == 1 &&
+	    atomic_load(&stream.got) == posix.bytes && atomic_load(&stream.got_sum) == stream.sum);
 }
 
 /* Threads and time. */
@@ -2699,6 +2736,58 @@ child_ring(const char *arg)
 	return (0);
 }
 
+static void pattern_fill(void);
+
+/* A child's byte count argument, 1 to most; 0 for any other text. */
+static uint64_t
+child_bytes(const char *arg, uint64_t most)
+{
+	char *end;
+	unsigned long long bytes;
+
+	if (arg[0] < '1' || arg[0] > '9')
+		return (0);
+	errno = 0;
+	bytes = strtoull(arg, &end, 10);
+	return (errno == 0 && *end == '\0' && bytes <= most ? (uint64_t)bytes : 0);
+}
+
+/* rate's pipe-rtt peer, given the message's size: echoes each message from its standard input to its output until the input ends. */
+static int
+child_echo(const char *arg)
+{
+	const uint64_t bytes = child_bytes(arg, TRIP_BYTES_MAX);
+
+	if (bytes == 0)
+		return (2);
+	echo(0, 1, (size_t)bytes);
+	return (0);
+}
+
+/*
+ * tcp-stream's B, given a stream's length in whole parts: reads streams from its standard
+ * input and answers each on its output with one byte, 1 where the stream's checksum is
+ * the one A's stream has, 0 where it is not; it exits 0 when its input ends.
+ */
+static int
+child_sink(const char *arg)
+{
+	const uint64_t bytes = child_bytes(arg, UINT64_MAX - PART_BYTES);
+	uint64_t want, sum;
+
+	if (bytes == 0 || bytes % PART_BYTES != 0)
+		return (2);
+	pattern_fill();
+	want = stream_expected(bytes);
+	while (stream_take(0, bytes, &sum)) {
+		const uint8_t answer = sum == want;
+
+		if (!write_full(1, &answer, sizeof(answer)))
+			return (1);
+	}
+	return (0);
+}
+
 /* A child's run, argv[1] being CHILD: its mode and its one argument; 2 for any other. */
 static int
 child_run(int argc, char **argv)
@@ -2709,6 +2798,10 @@ child_run(int argc, char **argv)
 		return (EXIT_SELF);
 	if (argc == 4 && strcmp(argv[2], "ring") == 0)
 		return (child_ring(argv[3]));
+	if (argc == 4 && strcmp(argv[2], "echo") == 0)
+		return (child_echo(argv[3]));
+	if (argc == 4 && strcmp(argv[2], "sink") == 0)
+		return (child_sink(argv[3]));
 	return (2);
 }
 
@@ -2789,6 +2882,75 @@ spawn_wait_self(uint64_t at)
 
 	(void)at;
 	return (self_spawn(&pid, "exit", NULL, -1, -1) && reaped(pid, EXIT_SELF));
+}
+
+/*
+ * tcp-stream: one loopback TCP connection, A's end in posix.fd and B's the standard input
+ * and output of a child in sink mode, which checks each stream against the checksum it
+ * computes itself and answers one byte, 1 where the stream arrived whole and in order.
+ */
+
+/*
+ * A connected pair of TCP sockets over 127.0.0.1: *near connected through a listener on
+ * a port the system chooses, *far the connection the listener accepted, both closed on
+ * exec; the listener is closed again. A refusal is kept for the probe.
+ */
+static bool
+tcp_pair(int *near, int *far)
+{
+	struct sockaddr_in at = { .sin_family = AF_INET, .sin_port = 0 };
+	socklen_t length = sizeof(at);
+	const int listener = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+	bool right;
+
+	at.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	*near = *far = -1;
+	if (!posix_ok("socket", listener))
+		return (false);
+	right = posix_ok("bind", bind(listener, (struct sockaddr *)&at, sizeof(at))) &&
+	    posix_ok("listen", listen(listener, 1)) &&
+	    posix_ok("getsockname", getsockname(listener, (struct sockaddr *)&at, &length)) &&
+	    posix_ok("socket", *near = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0)) &&
+	    posix_ok("connect", connect(*near, (struct sockaddr *)&at, sizeof(at))) &&
+	    posix_ok("accept", *far = accept(listener, NULL, NULL)) &&
+	    posix_ok("fcntl", fcntl(*far, F_SETFD, FD_CLOEXEC));
+	close(listener);
+	return (right);
+}
+
+static bool
+tcp_stream_begin(void)
+{
+	char bytes[24];
+	int far;
+	bool right;
+
+	posix.pid = -1;
+	snprintf(bytes, sizeof(bytes), "%llu", (unsigned long long)posix.bytes);
+	right = tcp_pair(&posix.fd, &far) && self_spawn(&posix.pid, "sink", bytes, far, far);
+	descriptor_drop(&far);
+	return (right);
+}
+
+/* Closes A's end, which ends B's input, and reaps B, which exits 0 at the end of its input. */
+static void
+tcp_stream_end(void)
+{
+	descriptor_drop(&posix.fd);
+	if (posix.pid > 0)
+		(void)reaped(posix.pid, 0);
+	posix.pid = -1;
+}
+
+/* A: the stream in parts over the connection, then B's one byte, 1 for a stream whole and in order. */
+static bool
+tcp_stream_one(uint64_t at)
+{
+	uint8_t answer;
+
+	(void)at;
+	return (stream_send(posix.fd, posix.bytes) && read_full(posix.fd, &answer, sizeof(answer)) &&
+	    (answer == 1 || answer_invalid("the stream reader", answer)));
 }
 
 /* The directory rows' fresh directory and the names of its files. */
@@ -3162,6 +3324,8 @@ static const posix_cell_t posix_cells[] = {
 	  .begin = ring_begin, .end = ring_end },
 	{ "ctx-ring", "same-cpu", PARAMS(PROCESSES(8), BYTES(16384)), .op = { nothing, ring_round, nothing }, .peer = true,
 	  .begin = ring_begin, .end = ring_end },
+	{ "tcp-stream", "same-cpu", PARAMS(BYTES(STREAM_BYTES)), .expensive = true, .op = { nothing, tcp_stream_one, nothing },
+	  .peer = true, .begin = tcp_stream_begin, .end = tcp_stream_end },
 };
 
 /*
@@ -3329,7 +3493,8 @@ static struct {
 	uint64_t bytes;		/* copy-blocks' file length */
 	uint64_t buffer;	/* copy-blocks' transfer */
 	uint64_t transfers;	/* copy-blocks' transfers per sweep */
-	int fds[2];		/* pipe-self's pipe, or copy-blocks' files A and B */
+	int fds[2];		/* pipe-self's pipe, copy-blocks' files A and B, or pipe-rtt's ends to and from its peer */
+	pid_t peer;		/* pipe-rtt's peer, a child in echo mode, or -1 */
 	char paths[2][48];	/* copy-blocks' files */
 	uint8_t data[RATE_BUFFER_MAX];
 } rate;
@@ -3342,7 +3507,7 @@ static bool
 rate_self_begin(uint32_t copy)
 {
 	(void)copy;
-	return (pipe(rate.fds) == 0);
+	return (posix_ok("pipe", pipe(rate.fds)));
 }
 
 /* Writes 512 bytes, the pass number in the first 8, and reads them back equal. */
@@ -3399,13 +3564,13 @@ rate_blocks_begin(uint32_t copy)
 	rate.fds[0] = rate.fds[1] = -1;
 	snprintf(rate.paths[0], sizeof(rate.paths[0]), RATE_FILE, copy, 'a');
 	snprintf(rate.paths[1], sizeof(rate.paths[1]), RATE_FILE, copy, 'b');
-	rate.fds[0] = open(rate.paths[0], O_RDWR | O_CREAT | O_TRUNC, 0600);
-	rate.fds[1] = open(rate.paths[1], O_RDWR | O_CREAT | O_TRUNC, 0600);
-	for (uint64_t at = 0; made && rate.fds[0] >= 0 && at < rate.bytes; at += rate.buffer) {
+	made = posix_ok("open", rate.fds[0] = open(rate.paths[0], O_RDWR | O_CREAT | O_TRUNC, 0600)) &&
+	    posix_ok("open", rate.fds[1] = open(rate.paths[1], O_RDWR | O_CREAT | O_TRUNC, 0600));
+	for (uint64_t at = 0; made && at < rate.bytes; at += rate.buffer) {
 		rate_words(rate.data, at, rate.buffer);
-		made = pwrite(rate.fds[0], rate.data, rate.buffer, (off_t)at) == (ssize_t)rate.buffer;
+		made = posix_full("pwrite", pwrite(rate.fds[0], rate.data, rate.buffer, (off_t)at), rate.buffer);
 	}
-	if (!made || rate.fds[0] < 0 || rate.fds[1] < 0) {
+	if (!made) {
 		(void)rate_blocks_end(0);
 		return (false);
 	}
@@ -3442,7 +3607,71 @@ rate_blocks_end(uint64_t passes)
 	return (held);
 }
 
+/*
+ * pipe-rtt: the copy's own peer, the program started in echo mode with pipe 1 as its
+ * standard input and pipe 2 as its output; a pass is posix's round_trip of an 8-byte
+ * message carrying its sequence number, out through pipe 1 and back through pipe 2.
+ */
+static bool rate_rtt_end(uint64_t passes);
+
+static bool
+rate_rtt_begin(uint32_t copy)
+{
+	int there[2] = { -1, -1 }, back[2] = { -1, -1 };
+	char bytes[24];
+	bool started;
+
+	(void)copy;
+	rate.peer = -1;
+	snprintf(bytes, sizeof(bytes), "%zu", sizeof(uint64_t));
+	started = posix_ok("pipe2", pipe2(there, O_CLOEXEC)) && posix_ok("pipe2", pipe2(back, O_CLOEXEC)) &&
+	    self_spawn(&rate.peer, "echo", bytes, there[0], back[1]);
+	descriptor_drop(&there[0]);
+	descriptor_drop(&back[1]);
+	rate.fds[0] = trip_out = there[1];
+	rate.fds[1] = trip_in = back[0];
+	trip_bytes = sizeof(uint64_t);
+	trip_sequence = 0;
+	trip_polled = false;
+	if (!started)
+		(void)rate_rtt_end(0);
+	return (started);
+}
+
+/* Closes pipe 1, which ends the peer's input, and reaps the peer, which exits 0. */
+static bool
+rate_rtt_end(uint64_t passes)
+{
+	bool held = true;
+
+	(void)passes;
+	descriptor_drop(&rate.fds[0]);
+	if (rate.peer > 0)
+		held = reaped(rate.peer, 0);
+	rate.peer = -1;
+	descriptor_drop(&rate.fds[1]);
+	trip_out = trip_in = -1;
+	return (held);
+}
+
+/* spawn-wait: the program started exiting EXIT_SELF and reaped; the set-up's one untimed start is the cell's probe. */
+static bool
+rate_spawn_begin(uint32_t copy)
+{
+	(void)copy;
+	return (spawn_wait_self(0));
+}
+
+static bool
+rate_spawn_end(uint64_t passes)
+{
+	(void)passes;
+	return (true);
+}
+
 #define RATE_ACT(name, n, ms)	{ name, n, 0, 0, 0, ms, NULL, NULL, NULL }
+#define RATE_RTT(n)		{ "pipe-rtt", n, 0, 0, 0, 1000, rate_rtt_begin, round_trip, rate_rtt_end }
+#define RATE_SPAWN(n)		{ "spawn-wait", n, 0, 0, 0, 1000, rate_spawn_begin, spawn_wait_self, rate_spawn_end }
 #define RATE_SELF(n)		{ "pipe-self", n, 0, 0, 0, 1000, rate_self_begin, rate_self_act, rate_self_end }
 #define RATE_BLOCKS(n, buf, blk)	\
 	{ "copy-blocks", n, buf, blk, 0, 1000, rate_blocks_begin, rate_blocks_act, rate_blocks_end }
@@ -3450,8 +3679,8 @@ rate_blocks_end(uint64_t passes)
 /* rate's cells, as the declaration (tools/lib/erx/benches/rate.rb) gives them. */
 static const rate_cell_t rate_cells[] = {
 	RATE_SELF(1), RATE_SELF(0),
-	RATE_ACT("pipe-rtt", 1, 1000), RATE_ACT("pipe-rtt", 0, 1000),
-	RATE_ACT("spawn-wait", 1, 1000), RATE_ACT("spawn-wait", 0, 1000),
+	RATE_RTT(1), RATE_RTT(0),
+	RATE_SPAWN(1), RATE_SPAWN(0),
 	RATE_ACT("exec-loop", 1, 1000), RATE_ACT("exec-loop", 0, 1000),
 	RATE_BLOCKS(1, 256, 500), RATE_BLOCKS(1, 1024, 2000), RATE_BLOCKS(1, 4096, 8000),
 	RATE_BLOCKS(0, 256, 500), RATE_BLOCKS(0, 1024, 2000), RATE_BLOCKS(0, 4096, 8000),
@@ -3628,9 +3857,10 @@ rate_reap(pid_t pid, uint32_t copy)
 }
 
 /*
- * One cell: start copies 1 to N-1, the first start its probe; copy 0's own set-up; every
- * ready byte; the start, written to every copy; copy 0's plan; every report and every
- * copy's end; then the WINDOW lines, window by window and copy by copy, and the BENCH line.
+ * One cell: start copies 1 to N-1, the first start its probe; copy 0's own set-up, a
+ * probe too; every ready byte; the start, written to every copy; copy 0's plan; every
+ * report and every copy's end; then the WINDOW lines, window by window and copy by copy,
+ * and the BENCH line.
  */
 static void
 rate_cell_run(size_t index)
@@ -3663,10 +3893,16 @@ rate_cell_run(size_t index)
 			break;
 		}
 	}
-	if (why == NULL && !cell->begin(0))
-		status = "failed", why = "copy 0's set-up failed";
-	else if (why == NULL)
+	/* Copy 0's set-up is a probe too: a call the system lacks makes the cell unsupported, naming it. */
+	refusal.call = NULL;
+	if (why == NULL && !cell->begin(0)) {
+		const peer_run_t refused = probe_refused();
+
+		status = refused.status;
+		why = refused.reason;
+	} else if (why == NULL) {
 		begun = true;
+	}
 	for (uint32_t copy = 1; why == NULL && copy < copies; copy++)
 		if (!read_full(started[copy].from, &ready, 1)) {
 			snprintf(reason, sizeof(reason), "copy %u ended before it was ready", copy);
@@ -3682,7 +3918,7 @@ rate_cell_run(size_t index)
 		rate_plan_run(cell, start, &reports[0]);
 		for (uint32_t copy = 1; copy < copies; copy++)
 			if (!read_full(started[copy].from, &reports[copy], sizeof(reports[copy])) && why == NULL) {
-				snprintf(reason, sizeof(reason), "copy %u's windows did not reach copy 0", copy);
+				snprintf(reason, sizeof(reason), "the windows of copy %u did not reach copy 0", copy);
 				status = "failed", why = reason;
 			}
 	}

@@ -28,9 +28,7 @@
 #include <string.h>
 
 #include <arpa/inet.h>
-#include <net/if.h>
 #include <netinet/in.h>
-#include <sys/ioctl.h>
 #include <sys/mount.h>
 #include <sys/socket.h>
 
@@ -60,24 +58,6 @@
 static char *environment[] = {
 	"ROOTDIR=" ERX_INIT_ROOTDIR, "BINDIR=" ERX_INIT_BINDIR, "EMU=beam", "PROGNAME=erl", NULL
 };
-
-/* Brings lo up; the kernel gives it 127.0.0.1 (unverified). Answers whether it is up. */
-static bool
-loopback_up(void)
-{
-	struct ifreq request = { 0 };
-	bool up;
-	int s;
-
-	if ((s = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0)) < 0)
-		return (false);
-	strlcpy(request.ifr_name, "lo", sizeof(request.ifr_name));
-	up = ioctl(s, SIOCGIFFLAGS, &request) == 0;
-	request.ifr_flags |= IFF_UP;
-	up = up && ioctl(s, SIOCSIFFLAGS, &request) == 0;
-	close(s);
-	return (up);
-}
 
 /* Answers whether epmd accepts a connection on the loopback. */
 static bool

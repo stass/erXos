@@ -86,9 +86,10 @@ class LinuxGuestSeedTest < Minitest::Test
 
   # Each seed of the posix program and the operation whose cells it must fail: a close
   # skipped in a hundred, a munmap that does nothing, a peer flipping a byte in a hundred
-  # replies, and a 0.5 ms sleep for the 1 ms asked; each fails the operation's same-CPU cells.
+  # replies, a 0.5 ms sleep for the 1 ms asked, and a stream whose first two parts change
+  # places; each fails the operation's same-CPU cells.
   POSIX_SEEDS = { 'LEAKED_CLOSE' => 'open', 'NOOP_MUNMAP' => 'munmap', 'FLIPPED_REPLY' => 'pipe-rtt',
-                  'SHORT_SLEEP' => 'nanosleep' }.freeze
+                  'SHORT_SLEEP' => 'nanosleep', 'SWAPPED_PARTS' => 'tcp-stream' }.freeze
 
   # One test method per seed, named for it: test_the_seeded_leaked_close_fails_its_cells
   # and so on.

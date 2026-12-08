@@ -11,8 +11,8 @@ require_relative '../bench_suite'
 # its own services. Each operation says whether erXos and Linux do the same work for the
 # call (same act) or what differs (nearest counterpart), and the program table prints
 # it. These are the rows the design marks as running on erXos, the thread forms of the
-# pipe rows, and stat, whose first untimed call shows the probe answering unsupported
-# where erXos has no call yet.
+# pipe rows, and stat and tcp-stream, whose first untimed calls show the probe answering
+# unsupported where erXos has no call yet (tcp-stream's socket, the iperf-shaped stream).
 # The command set pipeline and untar run, and spawn-wait's true: toybox's applets on every
 # system, so the same code is compared (docs/design-bench.md, "Whole workloads").
 commands = 'toybox'
@@ -64,6 +64,10 @@ Erx::BenchSuite.declare_benchmark(
     operation.new(name: 'pipe-stream', profile: 'expensive', act: same,
                   counterparts: on.call('the same stream through a pipe of its kernel', 'the same stream through a pipe of its C library'),
                   result: "64 MiB in 64 KiB writes; B's count and checksum equal A's"),
+    operation.new(name: 'tcp-stream', profile: 'expensive', act: same,
+                  counterparts: on.call('the same stream over a loopback TCP connection of its kernel',
+                                        "the same stream over its C library's loopback TCP, unverified until its guest runs"),
+                  result: "64 MiB in 64 KiB writes; B, a child, answers 1 when the stream's checksum is A's"),
     operation.new(name: 'mutex-handoff', profile: 'fast', handshake: true, act: same,
                   counterparts: on.call("musl's mutex over its kernel's futex", "its C library's pthread mutex"),
                   result: 'B always gets the mutex A unlocks'),
@@ -148,6 +152,7 @@ Erx::BenchSuite.declare_benchmark(
         cell.new(operation: 'ctx-ring', load: 'idle', placement: 'same-cpu',
                  parameters: { 'processes' => processes, 'bytes' => bytes })
       end,
+      cell.new(operation: 'tcp-stream', load: 'idle', placement: 'same-cpu', parameters: { 'bytes' => 67_108_864 }),
       *%w[pipeline untar].map do |name|
         cell.new(operation: name, load: 'idle', placement: 'same-cpu', parameters: { 'commands' => commands })
       end
