@@ -803,6 +803,13 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Security residuals
 
+* [High] blocks release. `liberx/backend/fiasco/fault_gate.c`, a gate's notice: each notice takes a pair of the
+  threads' share of the root's slot pool (`erx_fiasco_task_pool_pair_take`), and no domain's gates count against
+  any per-domain limit, so a domain that creates and keeps many gates takes the pairs every other domain's
+  `erx_thread_create` needs, which then fails with `ERX_ENOMEM` until the gates go. The fix is clause 9's
+  per-domain object limit (`docs/todo-fiasco.md`), deferred from 0.2, which counts each gate against its
+  domain's limit as design-fiasco.md's slot pool section states; until then a development build runs only
+  trusted code.
 * [Medium] `liberx/system/dom_boot_view.c`, `boot_devices`, `config/platforms/qemu-virt.json`: a give windows a
   device's whole register page, and the library checks a page's sharing only among the platform record's device
   rows, so a device the machine has on that page but the record does not list is reachable through the holder's
@@ -882,13 +889,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   exit parts of "Withdrawal and ends", each with its seeded fault; `native_space` builds
   with `ERX_FIASCO_TEST_HOOKS`, so the hooks go beside the stub's receive and take
   (`service_stubs.c`) and the service's take (`fault_gate.c`). "A notice at an upcall"
-    waits for vCPU upcalls, which the backend does not arm yet. Security residual: each
-  notice takes a pair of the threads' share of the root's slot pool
-  (`erx_fiasco_task_pool_pair_take`), and no domain's gates are counted against its object
-  limit, so one domain's gate creates can take pairs another domain's threads were
-  promised; the slot pool section counts each gate against its domain's object limit,
-  which lands with clause 9's limits (`docs/todo-fiasco.md`), deferred from 0.2. Also
-  open: a test that a homeless group joining a task with thread binds moves a clashing
+    waits for vCPU upcalls, which the backend does not arm yet. Also open: a test that a homeless group joining a task with thread binds moves a clashing
   entry and that a thread's reaping and its task's stop unbind what was bound to it,
   which need a task of `program.c` that binds to its own thread; and FD31's refusal of a
   doorbell bind to a thread at its band's ceiling (design-fiasco.md, "What
@@ -896,7 +897,10 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   band's base until then. A task may reap its own dispatcher (`erx_fiasco_thread_reap_body`),
   which leaves its group's made objects bound to the deleted thread and `row->dispatcher`
   naming a free index: clear the dispatcher there and return the group's objects to
-  waiting, or refuse that reap.
+  waiting, or refuse that reap. A group's ready list keeps entries, not binds, so an entry marked ready
+  for an object that is then unbound and whose entry another object of the group takes reports the newer
+  object's label at the next `erx_group_take_ready`: one spurious readiness, which the reader's check of its
+  sink absorbs; a generation in the group's word, as a thread bind has, would remove it.
 * [Medium] program layer, `alarm` and `setitimer` ([design-programs.md](design-programs.md#the-posix-lite-personality),
   the alarm in `handover` and `exec`'s capture): designed, not built; no site in `liberx/` implements either, so musl's
   `alarm`, which calls `setitimer` (`musl/src/unistd/alarm.c`), reaches a call the program layer does not serve. `erx_peer_bench`'s own run deadline

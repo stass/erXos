@@ -723,13 +723,9 @@ typedef struct stub_wait {
 
 /*
  * Each receive takes its timeout from the deadline afresh, and a timeout the clock has
- * not yet reached is nothing, so the wait never ends early. A delivery of an entry of
- * the label page returns the label stored there; any other label, which only a thread of
- * the task itself or the root could send, is nothing.
+ * not yet reached is nothing, so the wait never ends early. The gate core reads Fiasco's
+ * label against the label page (erx_backend_gate_delivery).
  */
-_Static_assert(ERX_FIASCO_NOTICE_LABEL >= ERX_BACKEND_PARK_OBJECTS_MAX,
-    "the notice label is no entry of the label page");
-
 static erx_backend_gate_got_t
 stub_wait_receive(void *context, uint64_t deadline)
 {
@@ -749,12 +745,7 @@ stub_wait_receive(void *context, uint64_t deadline)
 		return (ERX_BACKEND_GATE_GOT_TIMEOUT);
 	if (error != 0)
 		return (ERX_BACKEND_GATE_GOT_NOTHING);
-	if (label == ERX_FIASCO_NOTICE_LABEL)
-		return (ERX_BACKEND_GATE_GOT_NOTICE);
-	if (label >= ERX_BACKEND_PARK_OBJECTS_MAX)
-		return (ERX_BACKEND_GATE_GOT_NOTHING);
-	*wait->label = atomic_load_explicit(&erx_fiasco_labels()[label], memory_order_acquire);
-	return (ERX_BACKEND_GATE_GOT_DELIVERY);
+	return (erx_backend_gate_delivery(erx_fiasco_labels(), label, wait->label));
 }
 
 static bool

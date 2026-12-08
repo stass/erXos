@@ -12,6 +12,7 @@
 #include "erx/abi.h"
 #include "erx/cdefs.h"
 #include "liberx/backend/core/grow_table.h"
+#include "liberx/backend/core/park_table.h"
 
 /*
  * Fault gates' core (docs/design-fiasco.md, "Fault gates"), which the Fiasco backend
@@ -150,5 +151,35 @@ typedef struct erx_backend_gate_wait_effects {
  */
 int	erx_backend_gate_wait(const erx_backend_gate_wait_effects_t *, void *context, uint64_t deadline,
 	    erx_backend_gate_got_t *got) ERX_WARN_UNUSED_RESULT;
+
+/*
+ * A task's label page (docs/design-fiasco.md, "A bind to a thread"), which the root's
+ * binds write and the task's receives read: entry n's label at index n and, while the
+ * entry is bound to a thread, that bind's generation at ERX_BACKEND_GATE_GENERATIONS + n.
+ * A generation names one bind to a thread: the root counts them from 1 and never gives
+ * one twice, and Fiasco's label word for the bind carries it beside the entry, so a
+ * delivery received for a bind that has since gone, its entry bound again before the
+ * thread read the page, is nothing rather than the next bind's.
+ */
+#define ERX_BACKEND_GATE_GENERATIONS	ERX_BACKEND_PARK_OBJECTS_MAX
+/* The words a label page holds. */
+#define ERX_BACKEND_GATE_PAGE_WORDS	(2u * ERX_BACKEND_PARK_OBJECTS_MAX)
+/* Below this a generation's word fits Fiasco's label. */
+#define ERX_BACKEND_GATE_GENERATION_END	(UINT64_C(1) << 57)
+
+/* Stores the entry's label: a group's bind, a move of a bind's label, an unbind's 0. */
+void	erx_backend_gate_label_set(_Atomic uint64_t *page, uint32_t entry, uint64_t label);
+/*
+ * Stores a bind of the entry to a thread, under generation (from 1, below
+ * ERX_BACKEND_GATE_GENERATION_END) and label, and gives the word Fiasco's label carries
+ * for its deliveries.
+ */
+uint64_t	erx_backend_gate_label_bind(_Atomic uint64_t *page, uint32_t entry, uint64_t generation, uint64_t label);
+/*
+ * What a thread's receive of Fiasco's label word took: a notice; a delivery, with its
+ * bind's label in *label, while the entry holds the word's generation; or nothing, for a
+ * word of a bind that has gone, of a group's entry, or of no entry.
+ */
+erx_backend_gate_got_t	erx_backend_gate_delivery(const _Atomic uint64_t *page, uint64_t word, uint64_t *label);
 
 #endif /* ERX_BACKEND_GATE_H */

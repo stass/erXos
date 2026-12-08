@@ -19,6 +19,7 @@
 
 #include <stdatomic.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "erx/abi.h"
@@ -489,6 +490,43 @@ nothing_until(uint64_t deadline)
 	return (erx_ipc_wait(deadline, &tag, &label) == ERX_ETIMEDOUT && erx_fiasco_clock_ns() >= deadline);
 }
 
+/* Closes every handle made, each on its own so one refusal leaves the others' closes, naming each refused. */
+static bool
+closed_all(const char *name, const uint64_t *handles, size_t count)
+{
+	bool ok = true;
+
+	for (size_t at = 0; at < count; at++)
+		if (handles[at] != ERX_CAP_NULL)
+			ok = say_step(name, "close", handle_close(handles[at]) == ERX_OK) && ok;
+	return (ok);
+}
+
+/*
+ * A thread an IRQ object is bound to is no dispatcher (docs/design-fiasco.md, "Urgency",
+ * "A bind to a thread"), whose deliveries are its group's readiness alone: the root, which
+ * names no dispatcher before its first group, binds an object to its own thread, and naming
+ * that thread its dispatcher is ERX_ETYPE; the object's fire still ends the thread's own
+ * wait. It runs before groups.
+ */
+static void
+case_dispatcher_bound(void)
+{
+	const erx_fiasco_dispatcher_request_t request = { .caller = erx_fiasco_thread_self()->index,
+	    .thread.raw = erx_fiasco_thread_handle(erx_fiasco_thread_self()->index) };
+	erx_fiasco_reply_t reply;
+	uint64_t irq = ERX_CAP_NULL;
+	bool passed = say_step("dispatcher_bound", "bind", erx_irq_create(ERX_CAP_SELF, 0, ERX_IRQ_SOFT, 0, &irq, NULL) == ERX_OK &&
+	    erx_irq_bind(irq, ERX_CAP_SELF_THREAD, BIND_LABEL) == ERX_OK);
+
+	passed = say_step("dispatcher_bound", "refused", passed &&
+	    erx_fiasco_service_call(ERX_FIASCO_CALL_DISPATCHER_SET, &request, sizeof(request), &reply) == ERX_ETYPE);
+	passed = say_step("dispatcher_bound", "delivered", passed && erx_irq_trigger(irq) == ERX_OK &&
+	    bell_wait(erx_fiasco_clock_ns() + WAIT_NS, BIND_LABEL));
+	passed = closed_all("dispatcher_bound", &irq, 1) && passed;
+	say_case("dispatcher_bound", passed);
+}
+
 /*
  * IRQ objects bound to the calling thread, beside a fault gate bound to it and an object bound
  * into the root's home group, whose entry of the label page they share (docs/design-fiasco.md,
@@ -518,9 +556,25 @@ case_thread_binds(void)
 	    bell_wait(erx_fiasco_clock_ns() + WAIT_NS, BIND_LABEL + 2));
 	passed = say_step("thread_binds", "unbind", passed && erx_irq_bind(irq, ERX_CAP_NULL, 0) == ERX_OK &&
 	    erx_irq_ack(irq) == ERX_OK && erx_irq_trigger(irq) == ERX_OK && nothing_until(erx_fiasco_clock_ns() + SHORT_NS));
-	passed = handle_close(irq) == ERX_OK && handle_close(other) == ERX_OK && handle_close(homed) == ERX_OK &&
-	    handle_close(gate) == ERX_OK && passed;
+	passed = closed_all("thread_binds", (const uint64_t[]){ irq, other, homed, gate }, 4) && passed;
 	say_case("thread_binds", passed);
+}
+
+/*
+ * One gate's create, destroy and close, each named where it fails. The close runs
+ * whatever the destroy answered: a destroyed gate's handle is stale, and one whose
+ * destroy was refused still closes, so no round leaves a handle behind.
+ */
+static bool
+gate_churn(void)
+{
+	uint64_t gate;
+	bool destroyed;
+
+	if (!say_step("gate_notice", "create", erx_gate_create(ERX_CAP_SELF, &gate) == ERX_OK))
+		return (false);
+	destroyed = say_step("gate_notice", "destroy", erx_object_destroy(gate) == ERX_OK);
+	return (say_step("gate_notice", "close", handle_close(gate) == (destroyed ? ERX_ESTALE : ERX_OK)) && destroyed);
 }
 
 /*
@@ -538,7 +592,7 @@ static void
 case_gate_notice(void)
 {
 	uint32_t pairs;
-	uint32_t rounds = 0;
+	bool churned = true;
 	uint64_t gate = ERX_CAP_NULL, first, second, label;
 	erx_fault_t record;
 	int64_t status;
@@ -563,10 +617,9 @@ case_gate_notice(void)
 	passed = handle_close(gate) == ERX_ESTALE && passed;
 	/* Apart from the steps above, so a failure there leaves this count its own. */
 	pairs = erx_fiasco_test_pool_free();
-	for (uint32_t round = 0; round < NOTICE_ROUNDS; round++)
-		rounds += erx_gate_create(ERX_CAP_SELF, &gate) == ERX_OK && erx_object_destroy(gate) == ERX_OK &&
-		    handle_close(gate) == ERX_ESTALE;
-	passed = say_step("gate_notice", "pairs", rounds == NOTICE_ROUNDS && erx_fiasco_test_pool_free() == pairs) && passed;
+	for (uint32_t round = 0; round < NOTICE_ROUNDS && churned; round++)
+		churned = gate_churn();
+	passed = say_step("gate_notice", "pairs", churned && erx_fiasco_test_pool_free() == pairs) && passed;
 	say_case("gate_notice", passed);
 }
 
@@ -1832,6 +1885,7 @@ erx_fiasco_root_main(void)
 	case_first_thread_entry();
 	case_budget_calls();
 	case_budget_destroy();
+	case_dispatcher_bound();
 	case_groups();
 	case_thread_binds();
 	case_passing();

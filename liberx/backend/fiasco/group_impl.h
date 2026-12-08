@@ -72,5 +72,7 @@ void	erx_fiasco_irq_group_end(uint32_t record);
  */
 void	erx_fiasco_irq_thread_gone(uint32_t task, uint32_t index);
 void	erx_fiasco_irq_task_gone(uint32_t task);
+/* Whether an IRQ object is bound to the thread, which no dispatcher may be (group.c). */
+bool	erx_fiasco_irq_thread_bound(uint32_t task, uint32_t index);
 
 #endif /* ERX_FIASCO_GROUP_IMPL_H */

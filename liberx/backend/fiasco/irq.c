@@ -50,6 +50,7 @@
 #include <l4/sys/rcv_endpoint.h>
 #include <l4/sys/task.h>
 
+#include "liberx/backend/core/gate.h"
 #include "liberx/backend/core/handles.h"
 #include "liberx/backend/core/park_table.h"
 #include "liberx/backend/core/vm_table.h"
@@ -67,31 +68,47 @@
 #include "liberx/backend/fiasco/vm.h"
 #include "liberx/backend/fiasco/vm_impl.h"
 
-/* What a slot's group holds while the object is bound to none. */
-#define IRQ_UNBOUND	0u
+/* An index that names no group or task, for irq_entries_used. */
+#define IRQ_NONE	UINT32_MAX
 /*
  * The MSI frame's doorbell, the register a function writes the line's interrupt id to,
  * at this offset from the frame's base (docs/design-platforms.md, "MSI frames").
  */
 #define IRQ_MSI_DOORBELL	UINT64_C(0x40)
 
-/*
- * One kernel object, what it fires from, and its bind: into a group, or to a thread, or
- * neither (both IRQ_UNBOUND), never both.
- */
+/* Where a bound object's deliveries go. */
+typedef enum irq_to {
+	IRQ_TO_NONE = 0,	/* unbound */
+	IRQ_TO_GROUP,		/* a group's: its home's dispatcher, once the group has a home with one */
+	IRQ_TO_THREAD		/* one worker thread's, of the task that bound it, made at once */
+} irq_to_t;
+
+/* An object's receiver: the tag says which of the fields it names. */
+typedef struct irq_bind {
+	irq_to_t	to;
+	union {
+		uint32_t	group;		/* IRQ_TO_GROUP: the group record's index */
+		struct {
+			uint32_t task;		/* IRQ_TO_THREAD: the thread's task */
+			uint32_t index;		/* and its index there */
+		} thread;
+	};
+} irq_bind_t;
+
+/* One kernel object, what it fires from, and its bind. */
 typedef struct irq_object {
 	uint32_t	record;	/* the object record's index plus one, 0 for a free slot */
 	uint32_t	kind;	/* ERX_IRQ_SOFT, ERX_IRQ_LINE or ERX_IRQ_MSI */
 	uint32_t	line;	/* a line's or an MSI's interrupt id, 0 for a software object */
-	uint32_t	group;	/* the group record's index plus one, or IRQ_UNBOUND */
-	uint32_t	task;	/* bound to a thread: its task's index plus one, else IRQ_UNBOUND */
-	uint32_t	thread;	/* that thread's index in its task */
+	irq_bind_t	bind;
 	uint32_t	entry;	/* its entry of the label page, while bound */
 	bool		made;	/* bound to its receiver, not waiting for a group's home */
 	uint64_t	label;	/* the caller's, which the home's label page holds once made */
 } irq_object_t;
 
 static irq_object_t irq_objects[ERX_FIASCO_IRQS_MAX];
+/* The last generation a bind to a thread took (erx_backend_gate_label_bind), 0 before the first. */
+static uint64_t irq_generation;
 
 static void	irq_unbind(irq_object_t *);
 
@@ -127,33 +144,69 @@ irq_admitted(const erx_fiasco_arg_irq_t *irq)
 	return (irq_of(*erx_fiasco_arg_irq_record(irq)));
 }
 
-/*
- * Stores label as the entry's on the home task's label page, through the window, with
- * release order; ERX_EINVAL when the task has given up the page.
- */
+/* The home task's label page, through the window; NULL when the task has given it up. */
+static _Atomic uint64_t *
+irq_label_page(uint32_t home)
+{
+	const uintptr_t window = erx_fiasco_vm_task_window(home, (uint64_t)(uintptr_t)erx_fiasco_labels());
+
+	_Static_assert(ERX_BACKEND_GATE_PAGE_WORDS * sizeof(uint64_t) <= ERX_PAGE_SIZE, "a label page is one page");
+	return (window == 0 ? NULL : (_Atomic uint64_t *)window);
+}
+
+/* Stores label as the entry's on the home task's label page; ERX_EINVAL when the task has given up the page. */
 static int
 irq_label_store(uint32_t home, uint32_t entry, uint64_t label)
 {
-	const uint64_t addr = (uint64_t)(uintptr_t)&erx_fiasco_labels()[entry];
-	const uintptr_t window = erx_fiasco_vm_task_window(home, addr & ~ERX_BACKEND_VM_PAGE_MASK);
+	_Atomic uint64_t *const page = irq_label_page(home);
 
-	if (window == 0)
+	if (page == NULL)
 		return (ERX_EINVAL);
-	atomic_store_explicit((_Atomic uint64_t *)(window + (uintptr_t)(addr & ERX_BACKEND_VM_PAGE_MASK)), label,
-	    memory_order_release);
+	erx_backend_gate_label_set(page, entry, label);
 	return (ERX_OK);
 }
 
 static bool
 irq_bound(const irq_object_t *object)
 {
-	return (object->group != IRQ_UNBOUND || object->task != IRQ_UNBOUND);
+	return (object->bind.to != IRQ_TO_NONE);
+}
+
+static bool
+irq_to_group(const irq_object_t *object, uint32_t group)
+{
+	return (object->bind.to == IRQ_TO_GROUP && object->bind.group == group);
+}
+
+static bool
+irq_to_task(const irq_object_t *object, uint32_t task)
+{
+	return (object->bind.to == IRQ_TO_THREAD && object->bind.thread.task == task);
+}
+
+static bool
+irq_to_thread(const irq_object_t *object, uint32_t task, uint32_t index)
+{
+	return (irq_to_task(object, task) && object->bind.thread.index == index);
+}
+
+/* Whether two binds name the same receiver. */
+static bool
+irq_same(const irq_bind_t *a, const irq_bind_t *b)
+{
+	switch (a->to) {
+	case IRQ_TO_GROUP:
+		return (b->to == IRQ_TO_GROUP && a->group == b->group);
+	case IRQ_TO_THREAD:
+		return (b->to == IRQ_TO_THREAD && a->thread.task == b->thread.task && a->thread.index == b->thread.index);
+	default:
+		return (b->to == IRQ_TO_NONE);
+	}
 }
 
 /*
  * The entries of a label page that objects other than except hold: those bound into
- * group and those bound to a thread of task, each a record's or a task's index plus
- * one, or IRQ_UNBOUND for none.
+ * group and those bound to a thread of task, either IRQ_NONE for none.
  */
 static uint64_t
 irq_entries_used(uint32_t group, uint32_t task, const irq_object_t *except)
@@ -162,8 +215,8 @@ irq_entries_used(uint32_t group, uint32_t task, const irq_object_t *except)
 
 	_Static_assert(ERX_BACKEND_PARK_OBJECTS_MAX == 64, "a label page's entries fill one word");
 	for (const irq_object_t *object = irq_objects; object < irq_objects + ERX_FIASCO_IRQS_MAX; object++)
-		if (object != except && ((group != IRQ_UNBOUND && object->group == group) ||
-		    (task != IRQ_UNBOUND && object->task == task)))
+		if (object != except && ((group != IRQ_NONE && irq_to_group(object, group)) ||
+		    (task != IRQ_NONE && irq_to_task(object, task))))
 			used |= UINT64_C(1) << object->entry;
 	return (used);
 }
@@ -178,39 +231,56 @@ irq_free_entry(uint64_t used)
 /*
  * The task whose label page holds a bound object's entry, and the thread of it Fiasco
  * delivers to: a thread bind's own, or the dispatcher of a group's home; false while a
- * group has no home with a dispatcher.
+ * group has no home with a dispatcher, and for an unbound object.
  */
 static bool
 irq_receiver(const irq_object_t *object, uint32_t *home, uint32_t *thread)
 {
-	if (object->task != IRQ_UNBOUND) {
-		*home = object->task - 1;
-		*thread = object->thread;
+	switch (object->bind.to) {
+	case IRQ_TO_THREAD:
+		*home = object->bind.thread.task;
+		*thread = object->bind.thread.index;
 		return (true);
-	}
-	if (!erx_fiasco_task_group_home(object->group - 1, home) || erx_fiasco_task(*home)->dispatcher == 0)
+	case IRQ_TO_GROUP:
+		if (!erx_fiasco_task_group_home(object->bind.group, home) || erx_fiasco_task(*home)->dispatcher == 0)
+			return (false);
+		*thread = erx_fiasco_task(*home)->dispatcher - 1;
+		return (true);
+	default:
 		return (false);
-	*thread = erx_fiasco_task(*home)->dispatcher - 1;
-	return (true);
+	}
 }
 
 /*
  * Tries to make a waiting bind: once it has a receiver, stores the label and binds the
- * object to the receiver at its entry, setting made; a line stays masked until the
- * holder's ack. Before then the bind keeps waiting, made stays false, and the result is
- * ERX_OK; a refusal of the label page or of the kernel's bind is ERX_EINVAL.
+ * object to the receiver, setting made; a line stays masked until the holder's ack. A
+ * group's bind is the entry alone as Fiasco's label, which the dispatcher posts; a
+ * thread's takes the next generation, whose word Fiasco's label carries, so the thread's
+ * receive tells this bind's deliveries from an earlier bind's of the same entry
+ * (erx_backend_gate_delivery). Before then the bind keeps waiting, made stays false, and
+ * the result is ERX_OK; a refusal of the label page or of the kernel's bind is ERX_EINVAL.
  */
 static int
 irq_try_make(irq_object_t *object)
 {
+	_Atomic uint64_t *page;
 	uint32_t home, thread;
+	uint64_t word = object->entry;
 
 	if (!irq_receiver(object, &home, &thread))
 		return (ERX_OK);
-	if (irq_label_store(home, object->entry, object->label) != ERX_OK)
+	page = irq_label_page(home);
+	if (page == NULL)
 		return (ERX_EINVAL);
-	if (l4_error(l4_rcv_ep_bind_thread(irq_cap(object), (l4_cap_idx_t)erx_fiasco_task_thread_cap(home, thread),
-	    object->entry)) < 0)
+	if (object->bind.to == IRQ_TO_THREAD) {
+		/* At one bind a microsecond the generations last thousands of years. */
+		if (irq_generation + 1 >= ERX_BACKEND_GATE_GENERATION_END)
+			return (ERX_EINVAL);
+		word = erx_backend_gate_label_bind(page, object->entry, ++irq_generation, object->label);
+	} else {
+		erx_backend_gate_label_set(page, object->entry, object->label);
+	}
+	if (l4_error(l4_rcv_ep_bind_thread(irq_cap(object), (l4_cap_idx_t)erx_fiasco_task_thread_cap(home, thread), word)) < 0)
 		return (ERX_EINVAL);
 	object->made = true;
 	return (ERX_OK);
@@ -225,19 +295,18 @@ irq_try_make(irq_object_t *object)
 static void
 irq_entry_settle(irq_object_t *object, uint32_t home)
 {
-	const uint64_t used = irq_entries_used(object->group, home + 1, object);
+	const uint64_t used = irq_entries_used(object->bind.group, home, object);
 
 	if ((used & (UINT64_C(1) << object->entry)) != 0)
 		object->entry = irq_free_entry(used);
 }
 
 /*
- * Binds an unbound object into group record or to thread of task (an index plus one
- * each, the other IRQ_UNBOUND) under label, at the lowest entry used leaves free, and
- * makes the bind if it can; a failed make leaves the object unbound.
+ * Binds an unbound object to the receiver to names under label, at the lowest entry used
+ * leaves free, and makes the bind if it can; a failed make leaves the object unbound.
  */
 static int
-irq_bind_new(irq_object_t *object, uint32_t group, uint32_t task, uint32_t thread, uint64_t label, uint64_t used)
+irq_bind_new(irq_object_t *object, irq_bind_t to, uint64_t label, uint64_t used)
 {
 	const uint32_t entry = irq_free_entry(used);
 	int status;
@@ -245,9 +314,7 @@ irq_bind_new(irq_object_t *object, uint32_t group, uint32_t task, uint32_t threa
 	if (entry == ERX_BACKEND_PARK_OBJECTS_MAX)
 		return (ERX_ELIMIT);
 	/* A new bind starts unacknowledged: an unbind left the line masked, as a create did. */
-	object->group = group;
-	object->task = task;
-	object->thread = thread;
+	object->bind = to;
 	object->entry = entry;
 	object->label = label;
 	status = irq_try_make(object);
@@ -274,8 +341,9 @@ irq_relabel(irq_object_t *object, uint64_t label)
 
 /*
  * The bind goes: Fiasco masks a line it detaches, and owes a software object's later
- * fire to the next bind. The entry's label is cleared first, so a delivery still
- * listed under it reports 0, which names no sink.
+ * fire to the next bind. The entry's label is cleared first, so a group's delivery still
+ * listed under it reports 0, which names no sink; a thread's receive of a word already
+ * taken is told apart by its generation.
  */
 static void
 irq_unbind(irq_object_t *object)
@@ -287,8 +355,7 @@ irq_unbind(irq_object_t *object)
 			(void)irq_label_store(home, object->entry, 0);
 		(void)l4_irq_detach(irq_cap(object));
 	}
-	object->group = IRQ_UNBOUND;
-	object->task = IRQ_UNBOUND;
+	object->bind = (irq_bind_t){ .to = IRQ_TO_NONE };
 	object->made = false;
 }
 
@@ -431,15 +498,23 @@ irq_group_allowed(uint32_t task, uint32_t group)
 static bool
 irq_receiver_allowed(uint32_t task, const irq_object_t *object)
 {
-	if (object->task != IRQ_UNBOUND)
-		return (task == ERX_FIASCO_TASK_ROOT || object->task == task + 1);
-	return (irq_group_allowed(task, object->group - 1));
+	switch (object->bind.to) {
+	case IRQ_TO_THREAD:
+		return (task == ERX_FIASCO_TASK_ROOT || object->bind.thread.task == task);
+	case IRQ_TO_GROUP:
+		return (irq_group_allowed(task, object->bind.group));
+	default:
+		return (true);
+	}
 }
 
 /*
  * The target is a group, ERX_CAP_SELF's home group among them as admission resolved it,
- * or a thread of the caller's own task. A bound object moves only to the receiver it
- * has, which changes its label; any other target is ERX_ENOTSUP until it is unbound.
+ * or a worker thread of the caller's own task other than its dispatcher, whose create
+ * the task row recorded (an executor's wait is its group's ready list, and the
+ * dispatcher's deliveries are its group's readiness, so neither is a receiver). A bound
+ * object moves only to the receiver it has, which changes its label; any other target
+ * is ERX_ENOTSUP until it is unbound.
  */
 int
 erx_fiasco_irq_bind_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_irq_t *irq,
@@ -447,7 +522,9 @@ erx_fiasco_irq_bind_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg
 {
 	irq_object_t *const object = irq_admitted(irq);
 	const uint32_t task = caller->task;
-	uint32_t group, thread, home;
+	const erx_fiasco_task_t *const row = erx_fiasco_task(task);
+	irq_bind_t to;
+	uint32_t thread, home;
 	int status;
 
 	if (irq_bound(object) && !irq_receiver_allowed(task, object))
@@ -456,21 +533,20 @@ erx_fiasco_irq_bind_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg
 		status = erx_fiasco_arg_object_thread_own(caller, target, &thread);
 		if (status != ERX_OK)
 			return (status);
-		/* The dispatcher's deliveries are its group's readiness, never a thread's own. */
-		if (erx_fiasco_task(task)->dispatcher == thread + 1)
+		if (row->dispatcher == thread + 1 || erx_fiasco_task_thread_executor(row, thread))
 			return (ERX_ETYPE);
+		to = (irq_bind_t){ .to = IRQ_TO_THREAD, .thread = { .task = task, .index = thread } };
 		if (irq_bound(object))
-			return (object->task == task + 1 && object->thread == thread ? irq_relabel(object, label) : ERX_ENOTSUP);
-		return (irq_bind_new(object, IRQ_UNBOUND, task + 1, thread, label,
-		    irq_entries_used(erx_fiasco_task(task)->group, task + 1, NULL)));
+			return (irq_same(&object->bind, &to) ? irq_relabel(object, label) : ERX_ENOTSUP);
+		return (irq_bind_new(object, to, label, irq_entries_used(row->group == 0 ? IRQ_NONE : row->group - 1, task, NULL)));
 	}
-	group = erx_fiasco_group_named(task, erx_fiasco_arg_object_record(target));
-	if (!irq_group_allowed(task, group))
+	to = (irq_bind_t){ .to = IRQ_TO_GROUP, .group = erx_fiasco_group_named(task, erx_fiasco_arg_object_record(target)) };
+	if (!irq_group_allowed(task, to.group))
 		return (ERX_ETYPE);
 	if (irq_bound(object))
-		return (object->group == group + 1 ? irq_relabel(object, label) : ERX_ENOTSUP);
-	return (irq_bind_new(object, group + 1, IRQ_UNBOUND, 0, label,
-	    irq_entries_used(group + 1, erx_fiasco_task_group_home(group, &home) ? home + 1 : IRQ_UNBOUND, NULL)));
+		return (irq_same(&object->bind, &to) ? irq_relabel(object, label) : ERX_ENOTSUP);
+	return (irq_bind_new(object, to, label,
+	    irq_entries_used(to.group, erx_fiasco_task_group_home(to.group, &home) ? home : IRQ_NONE, NULL)));
 }
 
 int
@@ -520,8 +596,8 @@ erx_fiasco_irq_free(uint32_t record)
 bool
 erx_fiasco_irq_group_fits(uint32_t record, uint32_t task)
 {
-	return ((uint32_t)__builtin_popcountll(irq_entries_used(record + 1, IRQ_UNBOUND, NULL)) +
-	    (uint32_t)__builtin_popcountll(irq_entries_used(IRQ_UNBOUND, task + 1, NULL)) <= ERX_BACKEND_PARK_OBJECTS_MAX);
+	return ((uint32_t)__builtin_popcountll(irq_entries_used(record, IRQ_NONE, NULL)) +
+	    (uint32_t)__builtin_popcountll(irq_entries_used(IRQ_NONE, task, NULL)) <= ERX_BACKEND_PARK_OBJECTS_MAX);
 }
 
 /*
@@ -535,7 +611,7 @@ erx_fiasco_irq_group_ready(uint32_t record)
 	const bool homed = erx_fiasco_task_group_home(record, &home);
 
 	for (irq_object_t *object = irq_objects; object < irq_objects + ERX_FIASCO_IRQS_MAX; object++) {
-		if (object->group != record + 1 || object->made)
+		if (!irq_to_group(object, record) || object->made)
 			continue;
 		if (homed)
 			irq_entry_settle(object, home);
@@ -547,24 +623,33 @@ erx_fiasco_irq_group_ready(uint32_t record)
 void
 erx_fiasco_irq_group_end(uint32_t record)
 {
-	for (uint32_t slot = 0; slot < ERX_FIASCO_IRQS_MAX; slot++)
-		if (irq_objects[slot].group == record + 1)
-			irq_unbind(&irq_objects[slot]);
+	for (irq_object_t *object = irq_objects; object < irq_objects + ERX_FIASCO_IRQS_MAX; object++)
+		if (irq_to_group(object, record))
+			irq_unbind(object);
 }
 
 void
 erx_fiasco_irq_thread_gone(uint32_t task, uint32_t index)
 {
 	for (irq_object_t *object = irq_objects; object < irq_objects + ERX_FIASCO_IRQS_MAX; object++)
-		if (object->task == task + 1 && object->thread == index)
+		if (irq_to_thread(object, task, index))
 			irq_unbind(object);
+}
+
+bool
+erx_fiasco_irq_thread_bound(uint32_t task, uint32_t index)
+{
+	for (const irq_object_t *object = irq_objects; object < irq_objects + ERX_FIASCO_IRQS_MAX; object++)
+		if (irq_to_thread(object, task, index))
+			return (true);
+	return (false);
 }
 
 void
 erx_fiasco_irq_task_gone(uint32_t task)
 {
 	for (irq_object_t *object = irq_objects; object < irq_objects + ERX_FIASCO_IRQS_MAX; object++)
-		if (object->task == task + 1)
+		if (irq_to_task(object, task))
 			irq_unbind(object);
 }
 

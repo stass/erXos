@@ -38,7 +38,9 @@ class FiascoGateTest < Minitest::Test
     'clock read after an empty take removed' => ["\t\tif (effects->clock_ns(context) >= deadline)\n\t\t\treturn (ERX_ETIMEDOUT);\n", '',
                                                 'protocol', 'never ends'],
     'take before every receive' => ["\tfor (;;) {\n\t\tswitch", "\tfor (;;) {\n\t\tif (effects->take(context, &status)) {\n\t\t\t*got = ERX_BACKEND_GATE_GOT_NOTICE;\n\t\t\treturn (ERX_OK);\n\t\t}\n\t\tswitch",
-                                    'protocol', 'counting']
+                                    'protocol', 'counting'],
+    'delivery ignores the generation' => ["\tif (atomic_load_explicit(&page[ERX_BACKEND_GATE_GENERATIONS + entry], memory_order_relaxed) != generation)\n\t\treturn (ERX_BACKEND_GATE_GOT_NOTHING);\n",
+                                          '', 'delivery', 'misattributed']
   }.freeze
 
   def setup
@@ -65,7 +67,7 @@ class FiascoGateTest < Minitest::Test
 
   def test_every_mode_agrees
     driver = build(real_cores, name: 'driver')
-    %w[exhaustive protocol race].each do |mode|
+    %w[exhaustive protocol race delivery].each do |mode|
       log, status = Open3.capture2e(driver, mode, stdin_data: '')
       assert status.success?, "#{mode}: #{log}"
       assert_match(/\A#{mode}: [1-9]/, log)

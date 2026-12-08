@@ -109,6 +109,8 @@ typedef struct erx_fiasco_task {
 	uint8_t			 threads[ERX_FIASCO_TASK_THREADS];
 	uint64_t		 affinity[ERX_FIASCO_TASK_THREADS];	/* as last set, 0 for none */
 	uint8_t			 seat[ERX_FIASCO_TASK_THREADS];	/* erx_seat of the slot its create named, in its domain's run */
+	/* A bit for each thread its create made an executor, the class the task's own record keeps only for itself. */
+	uint64_t		 executors[ERX_FIASCO_TASK_THREAD_MAP_WORDS];
 	/* Thread n's pair, its thread and its semaphore, from its create's take until its deletion; none in the root's row. */
 	erx_slot_pair_t		 thread_pairs[ERX_FIASCO_TASK_THREADS];
 	erx_log_rate_t		 log_rate;	/* what its erx_debug_log lines have cost, zero at its start */
@@ -125,6 +127,12 @@ typedef struct erx_fiasco_task {
  * the row of an index the caller knows to have one, a live task's or a decoded space's.
  */
 erx_fiasco_task_t	*erx_fiasco_task(uint32_t task);
+/* Whether the row's thread index is an executor, as its create said (erx_fiasco_thread_create_body). */
+static inline bool
+erx_fiasco_task_thread_executor(const erx_fiasco_task_t *row, uint32_t index)
+{
+	return (((row->executors[index / 64] >> (index % 64)) & 1) != 0);
+}
 /*
  * The live task whose row names the group record as its home, by a scan of the rows:
  * the row is the home's one record, so an ended task is no group's home.

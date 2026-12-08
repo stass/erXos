@@ -535,7 +535,8 @@ erx_fiasco_task_write_body(const erx_fiasco_caller_t *caller, const erx_fiasco_t
  * space takes one first thread from its creator, ever, the caller holding the space's
  * handle: a second create there is ERX_ENOTSUP. The thread joins the group the request
  * names, whose home its task becomes (group.c). The creator's entry to a first thread is
- * charged to the admitted budget.
+ * charged to the admitted budget. The row keeps whether the thread is an executor, the
+ * class an IRQ bind asks about (irq.c), since the task's own record is the task's to write.
  */
 int
 erx_fiasco_thread_create_body(const erx_fiasco_caller_t *calling, const erx_fiasco_thread_create_view_t *request,
@@ -551,6 +552,8 @@ erx_fiasco_thread_create_body(const erx_fiasco_caller_t *calling, const erx_fias
 	uint32_t index, group, task = caller;
 	int status;
 
+	if (request->thread_class != ERX_THREAD_CLASS_WORKER && request->thread_class != ERX_THREAD_CLASS_EXECUTOR)
+		return (ERX_EINVAL);
 	if (erx_fiasco_arg_space_record(space) != NULL) {
 		status = erx_fiasco_task_space_live(calling, space, &task);
 		if (status != ERX_OK)
@@ -604,6 +607,8 @@ erx_fiasco_thread_create_body(const erx_fiasco_caller_t *calling, const erx_fias
 	start = (uint64_t *)(void *)&record->start;
 	for (size_t word = 0; word < sizeof(record->start) / sizeof(uint64_t); word++)
 		start[word] = atomic_load_explicit(&from->utcb.mr[word], memory_order_relaxed);
+	row->executors[index / 64] = (row->executors[index / 64] & ~(UINT64_C(1) << (index % 64))) |
+	    (uint64_t)(request->thread_class == ERX_THREAD_CLASS_EXECUTOR) << (index % 64);
 	row->threads[index] = ERX_FIASCO_TASK_THREAD_CREATED;
 	erx_fiasco_group_join(task, group);
 	reply->second = erx_fiasco_thread_semaphore_cap(index);

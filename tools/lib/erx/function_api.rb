@@ -30,7 +30,7 @@ module Erx
       entropy_read entropy_add entropy_refusals entropy_take mem_device_refusals
     ].freeze
     # The IRQ row: Fiasco's, and what holds only hosted (irq_cases.c).
-    IRQ_CASES = %w[irq_refusals irq_ack_unbound irq_thread_target irq_wakes_parked irq_objects_run_out].freeze
+    IRQ_CASES = %w[irq_refusals irq_ack_unbound irq_thread_target irq_executor_target irq_wakes_parked irq_objects_run_out].freeze
     HOSTED_IRQ_CASES = %w[irq_refusals irq_ack_unbound irq_line_refused irq_ready_once irq_wakes_parked irq_objects_run_out].freeze
     # The devices' row: what takes a device natively, then the handle cases, whose calls only
     # native has; and hosted, that there is no device.
