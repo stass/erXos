@@ -41,7 +41,7 @@ commands, for the check and the host's run alike.
 
 -export([attach/1, run/3, run/4, interrupt/2]).
 -export([start_mint/0, check/2, commands/2]).
--export([mint_init/1]).
+-export([mint_init/1, ran/3]).
 -export([init/1, admit/3]).
 
 -export_type([step/0, card/0, refusal/0]).
@@ -138,7 +138,7 @@ ends without an answer, as run/3's call past its own bound, answers `{error, fai
           {ok, [byte() | binary() | ok]} | {error, {non_neg_integer(), term()}, list()} | {error, term()}.
 run(Attachment, Ref, Steps, Deadline)
   when is_pid(Attachment), is_reference(Ref), is_list(Steps), is_integer(Deadline) ->
-    {Runner, Monitor} = spawn_monitor(fun() -> ran(Attachment, Ref, Steps) end),
+    {Runner, Monitor} = spawn_monitor(?MODULE, ran, [Attachment, Ref, Steps]),
     receive
         {'DOWN', Monitor, process, Runner, {ran, Answer}} -> Answer;
         {'DOWN', Monitor, process, Runner, _Ended} -> {error, failed}
@@ -151,6 +151,8 @@ run(Attachment, Ref, Steps, Deadline)
 %% run/4's process: run/3's answer as its exit reason, which only its caller's monitor
 %% sees. A list may carry key material (docs/design-wifi.md, "Security"), so the process
 %% is sensitive, as the chip process is.
+-doc false.
+-spec ran(pid(), reference(), [step()]) -> no_return().
 ran(Attachment, Ref, Steps) ->
     process_flag(sensitive, true),
     exit({ran, run(Attachment, Ref, Steps)}).

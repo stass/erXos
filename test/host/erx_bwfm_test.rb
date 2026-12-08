@@ -382,7 +382,7 @@ class ErxBwfmTest < Minitest::Test
               to: 'sdio_run(Attachment, Ref, Steps, _Deadline) -> erx_sdio:run(Attachment, Ref, Steps).',
               case_name: 'a_stalled_proxy_ends_the_leave_at_its_deadline_test_'),
     Fault.new(name: 'run/4 calling the proxy from its caller with the time left', source: SDIO,
-              from: '    {Runner, Monitor} = spawn_monitor(fun() -> ran(Attachment, Ref, Steps) end),',
+              from: '    {Runner, Monitor} = spawn_monitor(?MODULE, ran, [Attachment, Ref, Steps]),',
               to: "    Answer = gen_server:call(Attachment, {run, Ref, Steps}, max(0, Deadline - erlang:monotonic_time(millisecond))),\n" \
                   '    {Runner, Monitor} = spawn_monitor(fun() -> exit({ran, Answer}) end),',
               case_name: 'the_leaves_lists_leave_from_a_process_of_their_own_test_'),
