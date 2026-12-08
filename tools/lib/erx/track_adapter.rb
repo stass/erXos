@@ -92,7 +92,9 @@ module TrackAdapter
     end
   rescue Errno::ENOENT
     nil
-  rescue Errno::ELOOP
+  # O_NOFOLLOW on a symbolic link fails with ELOOP on Linux and macOS and with
+  # EMLINK on FreeBSD (open(2)).
+  rescue Errno::ELOOP, Errno::EMLINK
     raise Erx::Error, "#{path} is a symbolic link"
   end
   private_class_method :gated_commit, :summary
