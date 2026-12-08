@@ -3166,20 +3166,28 @@ branches once below it, doubling when its two inputs are the same
 finite point (`ecp_nistz256-armv8.pl`, `.Ladd_double`): the ladder's
 two points always differ by the base, PT's sum meets the case only when
 the two images are equal, and K's sum only for a peer element equal to
-the peer's scalar times PWE: a peer that sends that for a guessed
-password learns whether the guess was right, one guess per exchange, as
-the exchange's confirm tells it anyway. `sae.c` calls no BIGNUM or
+the peer's scalar times PWE, a timing difference that depends on a
+password guess (the first residual of [Security](#security)).
+`sae.c` calls no BIGNUM or
 `EC_POINT` routine and no allocator, so it leaves no copy of a secret in
 freed memory: every value it derives lives on the stack, in the frames
-of the step, its helpers and OpenSSL's routines, and each step clears
-the stack below it, well past the deepest of those frames, once it
-returns. The host test holds these properties: `sae.c`'s object file
-calls only the listed routines; built with the compiler's edge-coverage
-hooks, it takes the same edges in the same order for requests that
+of the step, its helpers and OpenSSL's routines, and in registers. Each
+public function runs its step as a call the compiler may not inline, so
+the step's frame is gone when it returns and the public function's own
+holds nothing of it; the step clears its working struct, the public
+function then clears the stack below it, well past the deepest of the
+step's frames, and on return the compiler clears every register a
+callee may leave changed but the one the status returns in (clang's
+and GCC's `zero_call_used_regs`). The host test holds these
+properties: `sae.c`'s object file calls only the listed routines;
+built with the compiler's edge-coverage hooks, it takes the same edges in the same order for requests that
 differ only in secret values, a check at the compiler's intermediate
 level that does not see a select the back end turns into a branch, nor
-OpenSSL's assembly; and no secret a step derived is found on the stack
-below its caller after it returns.
+OpenSSL's assembly; and, built at the test's and the target's
+optimization levels, a step leaves no register non-zero and no 8-byte
+piece of a secret it read or derived on the stack below its caller,
+both recorded by an assembly probe the moment the step returns, before
+any other code runs.
 The method's assembly is built for AArch64 and x86-64, the
 architectures erXos and its development hosts run; a libcrypto without
 it cannot link `sae.c`.
@@ -3514,6 +3522,19 @@ sound as the firmware that runs them.
 
 **Residuals,** each recorded in [TODO.md](../TODO.md):
 
+* **SAE's key sum branches on a password guess.** OpenSSL's P-256 point
+  addition doubles instead when its two inputs are the same finite
+  point (`ecp_nistz256-armv8.pl`, `.Ladd_double`), a branch that takes
+  different time. `sae_key/5` adds the peer's element to the peer's
+  scalar times PWE, so a peer that sends as its element its scalar
+  times a guessed password's PWE makes the sum take the branch exactly
+  when the guess is right, and can tell from the time. It learns
+  nothing more than the protocol tells it: the other side sends its
+  confirm once it has the peer's commit, and a peer that knows the
+  guessed PWE checks that confirm offline, one guess per exchange
+  either way. Low: it is the one place `sae.c`'s arithmetic is not
+  constant-time, and an addition with no exceptional case, a complete
+  formula over the field routines `sae.c` already calls, closes it.
 * **The development key holder contains and seals nothing.** Before the
   release placement, the holder is a process of the WiFi domain and
   the PMKs and PTs sit unsealed in its `keys` file on the data
@@ -4141,9 +4162,11 @@ code under test ran.
   out-of-range scalars and wrong-length hashed values, with no argument
   in its stack trace; the same edges of `sae.c` for requests that differ
   only in secret values, no call outside the P-256 routines, and no
-  secret left on the stack below the caller.
+  secret left on the stack below the caller nor in a register, at
+  the test's and the target's optimization levels.
   Seeded: the curve check skipped; the element not negated; the scalar's
-  check against 2 removed; y's sign taken by a branch.
+  check against 2 removed; y's sign taken by a branch; the stack
+  cleared for 16 bytes only; one vector register left uncleared.
 
 **Differential against independent implementations.** wpa_supplicant
 2.12 and hostapd 2.12, run unmodified, give recordings with a known

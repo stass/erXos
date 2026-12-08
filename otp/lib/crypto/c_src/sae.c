@@ -27,13 +27,18 @@
  * The ladder's two points always differ by the base, so it never meets that
  * case; PT's sum meets it only when the two images are equal, and K's sum
  * only for a peer element equal to the peer's scalar times PWE: a peer that
- * sends that for a guessed password learns whether the guess was right,
- * one guess per exchange, as the exchange's confirm tells it anyway.
+ * sends that for a guessed password can tell from the time whether the
+ * guess was right, as the confirm the other side sends tells it anyway (a
+ * residual of docs/design-wifi.md, "Security").
  *
  * Every value a step derives lives on the stack, in the frames of the step,
- * its helpers and OpenSSL's routines, since nothing here allocates; each
- * public step clears the stack below it once the step returns
- * (sae_wipe_stack). The outputs are written only once the step succeeded.
+ * its helpers and OpenSSL's routines, since nothing here allocates, and in
+ * registers. Each public function calls its step, never inlined, so the
+ * step's frame is gone when it returns and the public function's own holds
+ * nothing of it; the step clears its working struct, the public function
+ * the stack below it (sae_wipe_stack), and the compiler the registers
+ * (SAE_LEAVES_NO_REGISTER). The outputs are written only once the step
+ * succeeded.
  */
 
 #include "sae.h"
@@ -487,7 +492,7 @@ sae_reduce(const unsigned char in[SAE_HASHED_BYTES], const sae_curve_t *c)
 	return (out);
 }
 
-static sae_status_t
+static __attribute__((noinline)) sae_status_t
 sae_pt_step(sae_bytes_t u1, sae_bytes_t u2, unsigned char pt[SAE_POINT_BYTES])
 {
 	sae_curve_t c = sae_curve();
@@ -510,10 +515,11 @@ sae_pt_step(sae_bytes_t u1, sae_bytes_t u2, unsigned char pt[SAE_POINT_BYTES])
 	status = sae_zero_mask(w.sum.z.v) ? SAE_BADARG : SAE_OK;
 	if (status == SAE_OK)
 		sae_write_point(&w.sum, pt, &c);
+	OPENSSL_cleanse(&w, sizeof(w));
 	return (status);
 }
 
-static sae_status_t
+static __attribute__((noinline)) sae_status_t
 sae_commit_step(sae_bytes_t pt, sae_bytes_t val, sae_bytes_t rand, sae_bytes_t mask,
     unsigned char pwe[SAE_POINT_BYTES], unsigned char scalar[SAE_SCALAR_BYTES],
     unsigned char element[SAE_POINT_BYTES])
@@ -549,16 +555,17 @@ sae_commit_step(sae_bytes_t pt, sae_bytes_t val, sae_bytes_t rand, sae_bytes_t m
 		sae_num_bytes(&w.sum, scalar);
 		sae_write_point(&w.element, element, &c);
 	}
+	OPENSSL_cleanse(&w, sizeof(w));
 	return (status);
 }
 
-static sae_status_t
+static __attribute__((noinline)) sae_status_t
 sae_key_step(sae_bytes_t pwe, sae_bytes_t rand, sae_bytes_t peer_scalar, sae_bytes_t peer_element,
     unsigned char k[SAE_SCALAR_BYTES])
 {
 	sae_curve_t c = sae_curve();
 	struct {
-		sae_num_t	rand, scalar, x;
+		sae_num_t	rand, scalar;
 		sae_point_t	pwe, element, scaled, sum, k;
 		unsigned char	point[SAE_POINT_BYTES];
 	} w;
@@ -582,6 +589,7 @@ sae_key_step(sae_bytes_t pwe, sae_bytes_t rand, sae_bytes_t peer_scalar, sae_byt
 		sae_write_point(&w.k, w.point, &c);
 		memcpy(k, w.point + 1, SAE_SCALAR_BYTES);
 	}
+	OPENSSL_cleanse(&w, sizeof(w));
 	return (status);
 }
 
@@ -589,8 +597,9 @@ sae_key_step(sae_bytes_t pwe, sae_bytes_t rand, sae_bytes_t peer_scalar, sae_byt
  * Clears SAE_STACK_WIPE bytes of the stack below its caller, where a step's
  * frame, its helpers' and OpenSSL's routines' lay: every value a step derives
  * lives there and nowhere else, as the step allocates nothing. The size is
- * well above the deepest chain, under 2 KiB, which the host test checks by
- * looking for a step's secrets below the caller after it returns.
+ * well above the deepest chain, under 2 KiB in the target's -O2 build
+ * (sae_key_step's, through sae_scale and OpenSSL's point addition); the
+ * host test looks for a step's secrets below the caller after it returns.
  */
 #define SAE_STACK_WIPE	8192
 
@@ -602,7 +611,20 @@ sae_wipe_stack(void)
 	OPENSSL_cleanse(area, sizeof(area));
 }
 
-sae_status_t
+/*
+ * A public function leaves no value of its step in a register: on return the
+ * compiler clears every register a callee may leave changed, but the one its
+ * result returns in (clang's and GCC's zero_call_used_regs). The step's
+ * values pass through those registers, K's copy out through two vector
+ * registers, and neither the step nor OPENSSL_cleanse clears them. A
+ * register the convention has the callee preserve holds its caller's value
+ * again once the step returned; of AArch64's v8-v15, whose lower halves are
+ * the preserved part, a callee that used one restores it with a load of the
+ * lower half, which clears the upper.
+ */
+#define SAE_LEAVES_NO_REGISTER	__attribute__((zero_call_used_regs("all")))
+
+SAE_LEAVES_NO_REGISTER sae_status_t
 sae_pt(sae_bytes_t u1, sae_bytes_t u2, unsigned char pt[SAE_POINT_BYTES])
 {
 	sae_status_t status = sae_pt_step(u1, u2, pt);
@@ -611,7 +633,7 @@ sae_pt(sae_bytes_t u1, sae_bytes_t u2, unsigned char pt[SAE_POINT_BYTES])
 	return (status);
 }
 
-sae_status_t
+SAE_LEAVES_NO_REGISTER sae_status_t
 sae_commit(sae_bytes_t pt, sae_bytes_t val, sae_bytes_t rand, sae_bytes_t mask,
     unsigned char pwe[SAE_POINT_BYTES], unsigned char scalar[SAE_SCALAR_BYTES],
     unsigned char element[SAE_POINT_BYTES])
@@ -622,7 +644,7 @@ sae_commit(sae_bytes_t pt, sae_bytes_t val, sae_bytes_t rand, sae_bytes_t mask,
 	return (status);
 }
 
-sae_status_t
+SAE_LEAVES_NO_REGISTER sae_status_t
 sae_key(sae_bytes_t pwe, sae_bytes_t rand, sae_bytes_t peer_scalar, sae_bytes_t peer_element,
     unsigned char k[SAE_SCALAR_BYTES])
 {

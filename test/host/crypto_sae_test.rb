@@ -19,14 +19,18 @@ require_relative '../../tools/lib/erx/runner'
 # allowed routines (nm); sae.c built with the compiler's edge-coverage hooks
 # takes the same edges for requests that differ only in secrets, a check at the
 # compiler's intermediate level that does not see a select the back end turns
-# into a branch, nor OpenSSL's assembly; and no secret is left on the stack
-# below the caller. Seeded faults: the curve check skipped, the element not
-# negated, the scalar's check against 2 removed, and y's sign taken by a
-# branch must each fail.
+# into a branch, nor OpenSSL's assembly; and no secret is left in a register
+# or on the stack below the caller, at the test's and the target's
+# optimization levels. Seeded faults: the curve check skipped, the element not
+# negated, the scalar's check against 2 removed, y's sign taken by a branch,
+# the stack cleared for 16 bytes only and one vector register left uncleared
+# must each fail.
 class CryptoSaeTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   SAE = 'otp/lib/crypto/c_src/sae.c'
   DRIVER = 'test/fixtures/sae_driver.c'
+  PROBE = 'test/fixtures/sae_probe.S'
+  PROBE_LAYOUT = 'test/fixtures/sae_probe.h'
 
   # P-256 on Ruby integers, points as [x, y] and nil for infinity.
   module Model
@@ -223,7 +227,7 @@ class CryptoSaeTest < Minitest::Test
 
   def test_sae_c_calls_only_constant_time_routines_and_allocates_nothing
     object = File.join(@directory, 'sae.o')
-    @runner.run([clang, *COMPILE_FLAGS, *libcrypto_flags(:cflags), '-c', File.join(ROOT, SAE), '-o', object],
+    @runner.run([clang, *COMPILE_FLAGS, OPTIMIZATIONS.last, *libcrypto_flags(:cflags), '-c', File.join(ROOT, SAE), '-o', object],
                 name: 'compile-sae', deadline: 120)
     record = @runner.run(['nm', '-u', object], name: 'nm-sae', deadline: 60)
     called = File.readlines(record.fetch('log'), chomp: true).map { _1.split.last.delete_prefix(SYMBOL_PREFIX) }
@@ -246,36 +250,54 @@ class CryptoSaeTest < Minitest::Test
   # transcription of the map would, must show in the map's edges.
   def test_a_branch_on_a_secret_changes_the_trace
     branch = "\tif (flip)\n\t\tecp_nistz256_neg(w.y.v, w.y.v);\n\tw.out.y = w.y;\n"
-    mutant = mutate("\tecp_nistz256_neg(w.neg_y.v, w.y.v);\n\tsae_select(flip, &w.out.y, &w.neg_y, &w.y, sizeof(w.out.y));\n",
-                    branch, 'branch')
+    select = "\tecp_nistz256_neg(w.neg_y.v, w.y.v);\n\tsae_select(flip, &w.out.y, &w.neg_y, &w.y, sizeof(w.out.y));\n"
+    mutant = mutate({ select => branch }, 'branch')
     answers = ask_all(secret_groups.fetch(:pt), program: build(mutant, name: 'mutant-branch', trace: true), trace: true)
     assert_equal ask_all(secret_groups.fetch(:pt)), answers.map { _1.sub(/ trace .*/, '') }
     refute_equal 1, answers.map { _1[/trace .*/] }.uniq.size
   end
 
-  # No secret a step derived is left on the stack below its caller once it
-  # returns: neither rand nor mask as limbs, nor PT's, PWE's or K's coordinates,
-  # plain or in Montgomery form. Under a sanitizer the frames move, so it runs
-  # only on a plain build.
-  def test_no_secret_is_left_on_the_stack
+  # No step leaves a secret behind once it returns, at the test's and the
+  # target's optimization levels: every register a callee may change but the
+  # one the status returns in is zero, and no 8-byte piece of a secret the step
+  # read or derived is on the stack below its caller, as limbs, in Montgomery
+  # form or as encoded bytes. The driver's probe records both the moment the
+  # step returns (test/fixtures/sae_probe.S). Under a sanitizer the frames
+  # move, so it runs only on a plain build.
+  def test_no_secret_is_left_on_the_stack_or_in_a_register
     skip 'the frames move under a sanitizer' unless ENV.fetch('ERX_SANITIZERS', '').empty?
 
-    pt = M.sswu(7)
-    pwe = M.mul(1000, pt)
-    rand = 0x1234567 * 2**200 + 99
-    mask = 0x7654321 * 2**190 + 77
-    peer = M.mul(5, pwe)
-    k = M.mul(rand, M.add(M.mul(9, pwe), peer))
-    requests = ["pt #{hashed(3)} #{hashed(4)}",
-                "commit #{M.encode(pt)} #{scalar32(1000)} #{scalar32(rand)} #{scalar32(mask)}",
-                "key #{M.encode(pwe)} #{scalar32(rand)} #{scalar32(9)} #{M.encode(peer)}"]
-    secrets = [[*M.sswu(3), *M.add(M.sswu(3), M.sswu(4))], [rand, mask, *pwe], [rand, *k]]
-    dump = File.join(@directory, 'stack.bin')
-    ask_all(requests, dump: dump)
-    File.binread(dump).bytes.each_slice(16_384).zip(secrets).each_with_index do |(area, values), index|
-      text = area.pack('C*')
-      left = values.flat_map { [_1, _1 * 2**256 % M::P] }.select { text.include?(little_endian(_1)) }
-      assert_empty left, "request #{index} left a secret on the stack"
+    OPTIMIZATIONS.each do |level|
+      program = build(File.join(ROOT, SAE), name: "sae#{level.downcase}", optimize: level)
+      assert_empty residue(program), "built #{level}"
+    end
+  end
+
+  # The residue check's seeded faults, built at the target's level, each of which
+  # the check must report: the stack cleared for 16 bytes only; a step inlined
+  # into its public function, whose frame the wipe does not reach, with its
+  # working struct uncleared (either alone is covered by the other); and the
+  # registers left as the step left them.
+  ResidueSeed = Data.define(:edits, :finding)
+  RESIDUE_SEEDS = [
+    ResidueSeed.new(edits: { "#define SAE_STACK_WIPE\t8192\n" => "#define SAE_STACK_WIPE\t16\n" },
+                    finding: /request \d left .* on the stack/),
+    ResidueSeed.new(edits: { "static __attribute__((noinline)) sae_status_t\nsae_key_step(" =>
+                               "static sae_status_t\nsae_key_step(",
+                             "\t\tmemcpy(k, w.point + 1, SAE_SCALAR_BYTES);\n\t}\n\tOPENSSL_cleanse(&w, sizeof(w));\n" =>
+                               "\t\tmemcpy(k, w.point + 1, SAE_SCALAR_BYTES);\n\t}\n" },
+                    finding: /request 2 left .* on the stack/),
+    ResidueSeed.new(edits: { "SAE_LEAVES_NO_REGISTER sae_status_t\nsae_key(" => "sae_status_t\nsae_key(" },
+                    finding: /request 2 left a register non-zero/)
+  ].freeze
+
+  def test_a_secret_left_behind_is_found
+    skip 'the frames move under a sanitizer' unless ENV.fetch('ERX_SANITIZERS', '').empty?
+
+    RESIDUE_SEEDS.each_with_index do |seed, index|
+      mutant = build(mutate(seed.edits, "residue-#{index}"), name: "mutant-residue-#{index}",
+                                                                                 optimize: OPTIMIZATIONS.last)
+      assert residue(mutant).any? { seed.finding.match?(_1) }, "residue seed #{index} survived"
     end
   end
 
@@ -295,12 +317,73 @@ class CryptoSaeTest < Minitest::Test
     expected = ask_all(requests)
     assert_equal ['badarg', "ok #{pt} #{scalar32(5)} #{M.encode(M.neg(M.mul(3, M.sswu(7))))}", 'retry'], expected
     seeds.each_with_index do |(original, replacement), index|
-      mutant = build(mutate(original, replacement, index), name: "mutant-#{index}")
+      mutant = build(mutate({ original => replacement }, index), name: "mutant-#{index}")
       refute_equal expected[index], ask_all([requests[index]], program: mutant).first, "seed #{index} survived"
     end
   end
 
   private
+
+  # What the steps left behind for requests whose secrets look random, so a
+  # piece of one is found only where the secret went: one finding per request
+  # for a register left non-zero, and one per secret found on the stack.
+  def residue(program)
+    pt, commit, key = residue_cases
+    dump = File.join(@directory, 'probe.bin')
+    answers = ask_all([pt, commit, key].map(&:request), program: program, dump: dump)
+    assert_equal [pt, commit, key].map(&:answer), answers, 'the residue requests answer as the model does'
+    registers = 8 * probe_constant('PROBE_REGISTER_WORDS')
+    records = File.binread(dump).bytes.each_slice(registers + probe_constant('PROBE_STACK_BYTES'))
+    records.zip([pt, commit, key]).each_with_index.flat_map do |(record, step), index|
+      stack = record.drop(registers).pack('C*')
+      [*("request #{index} left a register non-zero" if record.take(registers).any?(&:positive?)),
+       *step.secrets.select { |_, value| secret_pieces(value).any? { stack.include?(_1) } }
+                    .map { |name, _| "request #{index} left #{name} on the stack" }]
+    end
+  end
+
+  # A request, the answer the model gives it, and the secrets the step reads or derives for it.
+  ResidueCase = Data.define(:request, :answer, :secrets)
+
+  def residue_cases
+    u1, u2 = %w[u1 u2].map { OpenSSL::Digest.digest('SHA384', _1).unpack1('H*').to_i(16) }
+    q1 = M.sswu(u1 % M::P)
+    q2 = M.sswu(u2 % M::P)
+    pt = M.add(q1, q2)
+    val, rand, mask, key_rand, scalar, other = %w[val rand mask key-rand peer-scalar peer-element].map { random_scalar(_1) }
+    pwe = M.mul(val, pt)
+    element = M.mul(other, pwe)
+    scaled = M.mul(scalar, pwe)
+    sum = M.add(scaled, element)
+    k = M.mul(key_rand, sum)
+    [ResidueCase.new(request: "pt #{hashed(u1)} #{hashed(u2)}", answer: "ok #{M.encode(pt)}",
+                     secrets: { 'u1' => u1 % M::P, 'u2' => u2 % M::P, **coordinates('Q1', q1), **coordinates('Q2', q2),
+                                **coordinates('PT', pt) }),
+     ResidueCase.new(request: "commit #{M.encode(pt)} #{scalar32(val)} #{scalar32(rand)} #{scalar32(mask)}",
+                     answer: "ok #{M.encode(pwe)} #{scalar32((rand + mask) % M::R)} #{M.encode(M.neg(M.mul(mask, pwe)))}",
+                     secrets: { **coordinates('PT', pt), 'rand' => rand, 'mask' => mask, **coordinates('PWE', pwe) }),
+     ResidueCase.new(request: "key #{M.encode(pwe)} #{scalar32(key_rand)} #{scalar32(scalar)} #{M.encode(element)}",
+                     answer: "ok #{scalar32(k[0])}",
+                     secrets: { **coordinates('PWE', pwe), 'rand' => key_rand, **coordinates('scalar x PWE', scaled),
+                                **coordinates('the sum', sum), **coordinates('K', k) })]
+  end
+
+  def coordinates(name, (x, y)) = { "#{name}.x" => x, "#{name}.y" => y }
+
+  def random_scalar(label) = OpenSSL::Digest.digest('SHA256', label).unpack1('H*').to_i(16) % M::R
+
+  # Each 8-byte piece of a value below 2^256 as sae.c and OpenSSL hold it: its
+  # limbs, plain and in Montgomery form (a coordinate's; harmless for a scalar),
+  # and its big-endian encoding.
+  def secret_pieces(value)
+    [little_endian(value), little_endian(value * 2**256 % M::P), little_endian(value).reverse]
+      .flat_map { _1.b.scan(/.{8}/m) }
+  end
+
+  # A constant of the probe's layout, which test/fixtures/sae_probe.h defines for the probe and the driver.
+  def probe_constant(name)
+    Integer(File.read(File.join(ROOT, PROBE_LAYOUT))[/^#define #{name}\s+(\d+)$/, 1])
+  end
 
   # Requests of each step that differ in their secrets and answer alike; each
   # group mixes the cases a path that depends on a value would tell apart.
@@ -335,22 +418,24 @@ class CryptoSaeTest < Minitest::Test
     lines
   end
 
-  COMPILE_FLAGS = %w[-std=c17 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -pedantic -O1 -g
+  COMPILE_FLAGS = %w[-std=c17 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -pedantic -g
                      -DOPENSSL_API_COMPAT=30000 -DOPENSSL_NO_DEPRECATED].freeze
+  # The test's own level, then the target's (otp/xcomp/erl-xcomp-aarch64-unknown-erxos.conf).
+  OPTIMIZATIONS = %w[-O1 -O2].freeze
   # The prefix the host's object files give a C name.
   SYMBOL_PREFIX = RUBY_PLATFORM.include?('darwin') ? '_' : ''
 
-  # The driver over sae (sae.c or a mutant of it); with trace, sae alone is built with
-  # the coverage hooks the driver's -t reads.
-  def build(sae, name:, trace: false)
+  # The driver and its probe over sae (sae.c or a mutant of it); with trace, sae alone is
+  # built with the coverage hooks the driver's -t reads.
+  def build(sae, name:, trace: false, optimize: OPTIMIZATIONS.first)
     sanitizers = ENV.fetch('ERX_SANITIZERS', '').split(',').reject(&:empty?)
     sanitize = sanitizers.empty? ? [] : ["-fsanitize=#{sanitizers.join(',')}", '-fno-omit-frame-pointer']
-    flags = [*COMPILE_FLAGS, *sanitize, '-I', File.join(ROOT, 'otp/lib/crypto/c_src'), *libcrypto_flags(:cflags)]
+    flags = [*COMPILE_FLAGS, optimize, *sanitize, '-I', File.join(ROOT, 'otp/lib/crypto/c_src'), *libcrypto_flags(:cflags)]
     object = File.join(@directory, "#{name}.o")
     program = File.join(@directory, name)
     @runner.run([clang, *flags, *('-fsanitize-coverage=trace-pc-guard' if trace), '-c', sae, '-o', object],
                 name: "compile-#{name}", deadline: 120)
-    @runner.run([clang, *flags, object, File.join(ROOT, DRIVER), *libcrypto_flags(:libs), '-o', program],
+    @runner.run([clang, *flags, object, File.join(ROOT, DRIVER), File.join(ROOT, PROBE), *libcrypto_flags(:libs), '-o', program],
                 name: "build-#{name}", deadline: 120)
     program
   end
@@ -376,11 +461,14 @@ class CryptoSaeTest < Minitest::Test
     [square, (y & 1) != (u & 1)]
   end
 
-  def mutate(original, replacement, index)
-    text = File.read(File.join(ROOT, SAE))
-    raise "seed #{index} must edit exactly one place" unless text.scan(original).size == 1
+  # A copy of sae.c with each original replaced, each of which must occur once.
+  def mutate(edits, index)
+    text = edits.reduce(File.read(File.join(ROOT, SAE))) do |source, (original, replacement)|
+      raise "seed #{index} must edit exactly one place" unless source.scan(original).size == 1
 
-    File.join(@directory, "mutant-#{index}.c").tap { File.write(_1, text.sub(original) { replacement }) }
+      source.sub(original) { replacement }
+    end
+    File.join(@directory, "mutant-#{index}.c").tap { File.write(_1, text) }
   end
 
   def hmac(key, data) = OpenSSL::HMAC.digest('SHA256', key, data)

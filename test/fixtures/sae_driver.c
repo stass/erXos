@@ -23,9 +23,12 @@
  * -fsanitize-coverage=trace-pc-guard, so a test can see whether two requests
  * took the same path.
  *
- * With -d DUMP, each answer is followed by DUMP_BYTES of the stack below
- * answer()'s frame, where the step just ran, appended to the file DUMP, so a
- * test can look there for what the step left behind.
+ * Each step is called through sae_probe (sae_probe.S), which records what the
+ * step left in the registers a callee may change and on the stack below its
+ * caller the moment it returns, before any other code runs. With -d DUMP,
+ * that record, PROBE_REGISTER_WORDS words of registers and PROBE_STACK_BYTES
+ * of stack (sae_probe.h), is appended to the file DUMP after each answer, so
+ * a test can look there for what the step left behind.
  */
 
 #include <stdint.h>
@@ -34,15 +37,24 @@
 #include <string.h>
 
 #include "sae.h"
+#include "sae_probe.h"
 
 #define LINE_MAX_BYTES	1024
 #define ARGS_MAX	4
-#define DUMP_BYTES	16384
 
 static const char *const status_names[] = {
 	[SAE_OK] = "ok", [SAE_BADARG] = "badarg", [SAE_RETRY] = "retry",
 	[SAE_INFINITY] = "infinity",
 };
+
+typedef sae_status_t pt_fn(sae_bytes_t, sae_bytes_t, unsigned char *);
+typedef sae_status_t commit_fn(sae_bytes_t, sae_bytes_t, sae_bytes_t, sae_bytes_t, unsigned char *,
+    unsigned char *, unsigned char *);
+typedef sae_status_t key_fn(sae_bytes_t, sae_bytes_t, sae_bytes_t, sae_bytes_t, unsigned char *);
+
+/* Calls sae_probe_area[PROBE_TARGET] with its own arguments, through any of the types above. */
+void	sae_probe(void);
+uint64_t sae_probe_area[PROBE_WORDS];
 
 /* The edges sae.c took since the last answer, and an FNV-1a hash of their numbers. */
 static uint64_t trace_edges, trace_hash;
@@ -109,16 +121,6 @@ print_hex(const unsigned char *data, size_t size)
 		printf("%02x", data[i]);
 }
 
-/* Appends the stack below the caller's frame, as the last step left it, to dump. */
-static __attribute__((noinline)) void
-dump_stack(FILE *dump)
-{
-	volatile unsigned char area[DUMP_BYTES];
-
-	for (size_t i = 0; i < sizeof(area); i++)
-		fputc(area[i], dump);
-}
-
 static void
 answer(const char *line, int trace, FILE *dump)
 {
@@ -139,14 +141,18 @@ answer(const char *line, int trace, FILE *dump)
 		args[i - 1] = decode(words[i]);
 	trace_edges = 0;
 	trace_hash = UINT64_C(0xcbf29ce484222325);
-	if (strcmp(words[0], "pt") == 0 && count == 3)
-		status = sae_pt(args[0], args[1], point1);
-	else if (strcmp(words[0], "commit") == 0 && count == 5)
-		status = sae_commit(args[0], args[1], args[2], args[3], point1, scalar, point2);
-	else if (strcmp(words[0], "key") == 0 && count == 5)
-		status = sae_key(args[0], args[1], args[2], args[3], scalar);
-	else
+	if (strcmp(words[0], "pt") == 0 && count == 3) {
+		sae_probe_area[PROBE_TARGET] = (uintptr_t)sae_pt;
+		status = ((pt_fn *)sae_probe)(args[0], args[1], point1);
+	} else if (strcmp(words[0], "commit") == 0 && count == 5) {
+		sae_probe_area[PROBE_TARGET] = (uintptr_t)sae_commit;
+		status = ((commit_fn *)sae_probe)(args[0], args[1], args[2], args[3], point1, scalar, point2);
+	} else if (strcmp(words[0], "key") == 0 && count == 5) {
+		sae_probe_area[PROBE_TARGET] = (uintptr_t)sae_key;
+		status = ((key_fn *)sae_probe)(args[0], args[1], args[2], args[3], scalar);
+	} else {
 		stop("unknown request");
+	}
 	printf("%s", status_names[status]);
 	if (status == SAE_OK && words[0][0] == 'p') {
 		print_hex(point1, sizeof(point1));
@@ -161,8 +167,9 @@ answer(const char *line, int trace, FILE *dump)
 		printf(" trace %llu %016llx", (unsigned long long)trace_edges,
 		    (unsigned long long)trace_hash);
 	putchar('\n');
-	if (dump != NULL)
-		dump_stack(dump);
+	if (dump != NULL && fwrite(&sae_probe_area[PROBE_REGISTERS], sizeof(uint64_t),
+	    PROBE_WORDS - PROBE_REGISTERS, dump) != PROBE_WORDS - PROBE_REGISTERS)
+		stop("cannot write the dump");
 	for (int i = 1; i < count; i++)
 		free((void *)args[i - 1].data);
 }

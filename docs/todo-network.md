@@ -798,6 +798,13 @@ handing call's socket process exit and its connection's, is not yet looked for. 
   ([design-wifi.md](design-wifi.md#decisions), 1), and the
   release manifest check refuses a `wifi` row without `wpa_key` or with
   `wpa_admin`.
+* [Low] crypto, SAE's key sum branches on a password guess (`otp/lib/crypto/c_src/sae.c`,
+  `sae_key_step`): OpenSSL's P-256 point addition doubles, in different time, when its inputs
+  are the same point, so a peer that sends its scalar times a guessed password's PWE as its
+  element learns from the time whether the guess was right: one guess per exchange, no more than
+  the other side's confirm tells it ([design-wifi.md](design-wifi.md#security)), but the one
+  place SAE's arithmetic is not constant-time. Add K's sum with a complete formula over the
+  field routines `sae.c` already calls.
 * [Low] crypto, SAE's NIFs run on a normal scheduler (`otp/lib/crypto/c_src/crypto.c`);
   measure `sae_pt/3` and `sae_key/5` on the Raspberry Pi 4 and flag them
   `ERL_NIF_DIRTY_JOB_CPU_BOUND` if a call passes 1 ms.
