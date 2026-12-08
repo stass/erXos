@@ -86,8 +86,9 @@ module Erx
     # The newest recorded run of benchmark name in each of environments under history, the
     # runs a board table reads (docs/design-bench.md, "The record"): an environment's run
     # directories newest first, since a run's name begins with its UTC time, and the first
-    # whose record holds a cell of name, as a Run of round 0. An environment with no such
-    # run gives none, so its system's column says it has no run. A directory without a
+    # whose record holds a cell of name, each of its boots a Run whose round is the boot's
+    # place in it, since a walk with --runs records a set's boots in one record. An
+    # environment with no such run gives none, so its system's column says it has no run. A directory without a
     # manifest is scratch and passed over; a record read refuses is refused here too.
     def newest_runs(name, history:, environments:, read: BenchRecord.method(:read))
       environments.filter_map do |environment|
@@ -99,8 +100,8 @@ module Erx
            .select { |run| File.file?(File.join(run, BenchRecord::MANIFEST)) }
            .map(&read)
            .find { |record| record.boots.any? { |boot| boot.cells.any? { |cell| cell.benchmark == name } } }
-           &.then { |record| Run.new(round: 0, record: record) }
-      end
+           &.then { |record| record.boots.each_with_index.map { |boot, round| Run.new(round: round, record: record.with(boots: [boot])) } }
+      end.flatten
     end
 
     # The tables of benchmark's landing boots among boots, with a column for each of

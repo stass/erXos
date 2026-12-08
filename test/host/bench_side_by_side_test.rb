@@ -114,7 +114,9 @@ class BenchSideBySideTest < Minitest::Test
         'pi4-4gb-erxos/20261201T000000Z-old' => board.call('erxos', [histogram('same', 'counter', 24)]),
         'pi4-4gb-erxos/20261202T000000Z-new' => board.call('erxos', [histogram('same', 'counter', 48)]),
         'pi4-4gb-erxos/20261203T000000Z-other' => board.call('erxos', [wake]),
-        'pi4-4gb-l4re/20261201T000000Z-only' => board.call('l4re', [mean('same')])
+        'pi4-4gb-l4re/20261201T000000Z-only' => board.call('l4re', [mean('same')]).then do |run|
+          run.with(record: run.record.with(boots: [1, 2].map { |position| run.record.boot.with(position: position) }))
+        end
       }
       made.each_key do |run|
         FileUtils.mkdir_p(File.join(history, 'bench', run))
@@ -124,9 +126,10 @@ class BenchSideBySideTest < Minitest::Test
       read = ->(run) { made.fetch(run.delete_prefix(File.join(history, 'bench', ''))).record }
       runs = Tables.newest_runs('probe', history: history, environments: %w[pi4-4gb-erxos pi4-4gb-l4re pi4-4gb-linux],
                                          read: read)
-      assert_equal [[0, 0], %w[erxos l4re]], [runs.map(&:round), runs.map { |run| run.record.environment.system }]
+      assert_equal [[0, 0, 1], %w[erxos l4re l4re]], [runs.map(&:round), runs.map { |run| run.record.environment.system }]
       tables = Tables.board_tables(BENCHMARK, runs, systems: %w[erxos l4re linux])
       same, = tables.first.rows
+      assert_equal 2, column(same, 'l4re').entries.size
       assert_equal [ns(2000)], column(same, 'erxos').entries.map { |entry| entry.values.fetch('p50') }
       assert_includes Tables.render(tables), '    no run'
     end

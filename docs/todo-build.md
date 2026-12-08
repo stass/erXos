@@ -24,13 +24,21 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   is slower than the guest at the same four operations under HVF.
 * [High] benchmarks, the record and the comparison (`tools/lib/erx/bench*.rb`,
   [design-bench.md](design-bench.md#the-construction)): `Erx::BenchRecord` with its one writer and
-  `Erx::BenchCompare` with its band and verdicts exist; still to build are the side-by-side table, FD32's
-  predicate, the existing runners moved into declarations in `tools/lib/erx/benches/` and the chain of name tests
+  `Erx::BenchCompare` with its band and verdicts and the side-by-side tables (`tools/erx bench table NAME` for the
+  board's) exist; still to build are FD32's predicate, the index under the program table, the existing runners moved into declarations in `tools/lib/erx/benches/` and the chain of name tests
   in `tools/erx` deleted; and
   the three fixes of [Fixing the existing tools](design-bench.md#fixing-the-existing-tools) (`g3`'s TCG ratio,
   `otp-switch`'s observed switches, every runner's output under `build/bench`), with the guide's table in
   `docs/guide/tracing.md` brought to match. Tests: the remaining tool rows of design-bench.md's Verification,
   each with its seed. Open review point of the first slice: `slower` and `faster` are not yet held to a paired run.
+* [Medium] benchmarks, the side-by-side table's rendering (`tools/lib/erx/bench_side_by_side.rb`): a sustained
+  cell (`sched.share-equal`) prints its status and no statistic, not its longest gap or shares; a run that lacks
+  a declared cell prints `no run` for it, as for a system with no run at all, where `not reported by its run`
+  would be true; and `tools/erx bench table` reads each system's newest record even when it is a dirty run
+  whose cells are `rejected` or `not_run`, which [research-bench-02.md](research-bench-02.md) works around by
+  naming its runs. Also: `newest_runs` trusts a run directory's name for its order rather than refusing one that is
+  not its record's name; `bench table` keeps the board's systems as two parallel lists (environments and system
+  names) that one board-systems table should give; `vm.commit-touch`, the act both systems share, is not declared.
 * [High] benchmarks, `wake` ([design-bench.md](design-bench.md#1-wake-how-late-a-waiting-thread-runs)): the
   guest library of `test/guest/bench/` and the native bench guest `test/guest/native_bench/` with its runner
   `tools/lib/erx/native_bench.rb` exist: its root times `park-deadline`, the two wake handshakes and
