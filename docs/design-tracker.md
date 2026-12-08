@@ -457,14 +457,6 @@ planted by hand when the test was written.
 
 The tree's own facts are checked by `make check` itself.
 
-## Open decisions
-
-1. **CLAUDE.md's description of open work**, a proposal for the user,
-   who edits CLAUDE.md. Its "TODO.md structure" rules and every
-   mention of `TODO.md` and `docs/todo-*.md` name `docs/track` instead,
-   and it gains the line: "A commit that adds, closes or re-plans work
-   edits `docs/track` in the same commit."
-
 ## Related documents
 
 * [plan.md](plan.md): the exit criteria and their keywords.

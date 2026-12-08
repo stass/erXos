@@ -108,7 +108,7 @@ These shape every design and change; the rules below apply them.
 * **If you discover a bug, discrepancy, or something unexpected, fix it**
   whether or not it relates to the task at hand. Fix it if it is
   straightforward or required to make progress; otherwise document it in
-  `TODO.md`.
+  `docs/track`.
 * **Delegate with context, not checklists.** When handing work to an agent,
   give it the goal, the context and my constraints quoted verbatim; mark
   everything else as guidance and invite it to argue for a better approach.
@@ -132,7 +132,7 @@ These shape every design and change; the rules below apply them.
   `development build: trusted code only`. Every other rule here applies to
   them as written, with one exception: a development build may boot a
   platform whose DMA handover evidence is not yet recorded; the gap is a
-  security residual in `TODO.md` that blocks release. The closure has two
+  security residual in `docs/track` that blocks release. The closure has two
   forms: 0.2's on Fiasco and M11's on erXos's own kernel, or on Fiasco if
   gate GF chooses it. Fiasco is hardened as
   [docs/design-fiasco.md](docs/design-fiasco.md) lists (its release build,
@@ -249,7 +249,7 @@ Third-party components are allowed when they pay for themselves.
 * **Stopgaps.** To reach a working system, any third-party component may be
   used regardless of license or code quality. It stays until the roadmap
   replaces it. It is marked `stopgap` in the dependency table and has a
-  `TODO.md` item to replace it. A stopgap under any license other than a
+  `docs/track` item to replace it. A stopgap under any license other than a
   permissive one (LGPL included) blocks any distribution outside the
   project, in source or binary form, until it is replaced. The one
   exception is the images the website offers (the browser demo and the
@@ -579,10 +579,10 @@ scripts live in `~/erxos-scratch/tools/`.
   stand-in that can stop answering, and every rung, deadline and retry
   limit has a test that injects its fault, with a seeded fault that
   removes it.
-* **The common path first; the long tail goes to `TODO.md`.** Build what the
+* **The common path first; the long tail goes to `docs/track`.** Build what the
   milestone needs for the cases that occur in it. Rare failure modes, in-place
   recovery machinery and protection against hostile peer domains beyond the
-  rules written here are recorded in `TODO.md` (as residuals in Phase 1), not
+  rules written here are recorded in `docs/track` (as residuals in Phase 1), not
   designed now. Where a failure needs handling, prefer the recovery that
   already exists, such as restarting the component, over new machinery.
   * Deferring never relaxes what makes a gap safe to leave open:
@@ -804,7 +804,7 @@ scripts live in `~/erxos-scratch/tools/`.
     does can panic the kernel: a malformed request fails with an error, and
     a fault ends only the faulting domain. The one exception, a device error
     the hardware reports too late to attribute, is a security residual in
-    `TODO.md`. On Fiasco, that nothing a domain does panics the kernel
+    `docs/track`. On Fiasco, that nothing a domain does panics the kernel
     rests only on Fiasco's own code and on what erXos's system-call fuzz
     campaign checks (FD24), a weaker commitment that I accepted; that
     nothing a device does panics it, and that a fault ends only the
@@ -1102,7 +1102,7 @@ within about 20 percent of the length, write plain code.
 * **Suspected costs go on the watch list.** When a design, review or
   change leaves a cost unmeasured that could matter (a slow path, a
   portable fallback, a contended lock, a copy), add it to
-  [docs/todo-performance.md](docs/todo-performance.md) with the
+  [docs/track/performance.dl](docs/track/performance.dl) with the
   measurement that settles it, and remove the item once a recorded
   number does.
 * **Host builds of kernel and library code.** Code that does not touch
@@ -1118,7 +1118,7 @@ within about 20 percent of the length, write plain code.
     is not available on macOS; leaks are caught on Linux.)
   * Allocations may return NULL, so failure handling is exercised.
   * Treat any ASan report as a HIGH finding and fix the root cause. A report
-    inside a stopgap is recorded in `TODO.md` and, if reachable from a
+    inside a stopgap is recorded in `docs/track` and, if reachable from a
     malformed input, added to the test corpus.
   * It runs at the milestone gate. Run it before landing a change to an
     allocator or to a C parser of untrusted input.
@@ -1158,7 +1158,7 @@ within about 20 percent of the length, write plain code.
     and removed across the system; a line-count delta alone does not establish
     simplification.
   - Address every CRITICAL and HIGH finding before committing. Note MEDIUM
-    findings in `TODO.md` or the commit message if not fixed.
+    findings in `docs/track` or the commit message if not fixed.
 * **External review.** Designs and complex code changes also get an external
   review once the internal reviews pass:
   - A design's external review is the `gpt-6-astra` review of the design
@@ -1198,7 +1198,8 @@ within about 20 percent of the length, write plain code.
   * [docs/plan.md](docs/plan.md) is the staged roadmap, with exit criteria and
     decision gates.
   * [docs/style.md](docs/style.md) is the code style guide.
-  * [TODO.md](TODO.md) is the index of open work outside the roadmap.
+  * [docs/track](docs/track) is the open work outside the roadmap, as tracker
+    facts that `tools/track` prints.
   * [docs/guide/](docs/guide/README.md) is the guide: how to build, write,
     boot, use and develop erXos.
   * [docs/book/](docs/book/README.md) is the book, *The Design and
@@ -1217,7 +1218,7 @@ within about 20 percent of the length, write plain code.
   reference it from `docs/design.md` before implementation.
 * **Design docs describe the target design, in the present tense.**
   * Edit them when the design changes, not to record what shipped, what was
-    deferred, or which parts are not built yet. That belongs in `TODO.md`, and
+    deferred, or which parts are not built yet. That belongs in `docs/track`, and
     scheduling belongs in `docs/plan.md`.
   * A design doc is never trimmed to match a partial implementation. A
     stopgap is described as the current implementation behind an interface
@@ -1229,19 +1230,20 @@ within about 20 percent of the length, write plain code.
   is recorded, with its rationale, in `docs/design.md`. Any other decision
   lives in the design doc it shapes. When a decision changes, edit it in place;
   git holds the history.
-* **`TODO.md` structure.** It is split into categories: major initiatives,
-  stopgap replacements, bugs by subsystem, security residuals, planned
-  features.
-  * Each item has a `[Severity]` tag (Critical / High / Medium / Low) and a
-    component pointer.
-  * Small items live inline as one- to few-line bullets.
-  * Larger initiatives fan out to category docs in `docs/todo-*.md` and are
-    referenced from `TODO.md` by a one-paragraph summary. Each category doc
-    follows the same rule recursively: small items inline, anything beyond
-    about a page splits into its own file linked from the category doc.
-  * When an item is closed, delete it. Git history is the record of completed
-    work.
-* **`TODO.md` holds only work worth doing.** Do not add an item for something
-  not worth fixing, or for behaviour a design doc already states as a contract
-  or limitation. A limitation users should know about belongs in the
-  user-facing docs, not in `TODO.md`.
+* **Open work is tracker items.** Each is an `item` in the
+  `docs/track/*.dl` file of its area
+  ([design-tracker.md](docs/design-tracker.md)), with a severity
+  (critical, high, medium, low), a short title, its prose as a `body` and
+  the documents it points to as `see` facts, and a `tag` fact naming its
+  kind where it has one: `major_initiative`, `stopgap_replacement`,
+  `bug`, `security_residual` or `planned_feature`.
+  * A longer write-up lives in the design document it concerns, or a
+    document of its own, which the item sees.
+  * A commit that adds, closes or re-plans work edits `docs/track` in the
+    same commit; `tools/track` checks and prints it.
+  * A finished item gets a `closed` fact (done, dropped or superseded) and
+    is never deleted.
+* **`docs/track` holds only work worth doing.** Do not add an item for
+  something not worth fixing, or for behaviour a design doc already states
+  as a contract or limitation. A limitation users should know about belongs
+  in the user-facing docs, not in `docs/track`.
