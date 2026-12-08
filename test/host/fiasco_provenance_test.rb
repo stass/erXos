@@ -264,8 +264,50 @@ class FiascoProvenanceTest < Minitest::Test
         auditor = Erx::FiascoProvenance.new(root: root, runner: nil, kind: kind)
         kernel = %w[fiasco fiasco.inputs].map { |name| File.join(root, 'build/fiasco', directory, name) }
         assert_equal({ 'kernel' => kernel }.merge(users).merge(own), auditor.executable_links, kind)
-        assert_equal Erx::BuildKind.development?(kind), auditor.instance_variable_get(:@plan).image, kind
+        assert_equal Erx::BuildKind.development?(kind), !auditor.instance_variable_get(:@plan).image.nil?, kind
       end
+    end
+  end
+
+  # A development pack for a board with a bootstrap of its own audits the
+  # development kernel and the users with that board's bootstrap, built in its
+  # own tree. It does not replay QEMU's image, which the build's own audit
+  # pins, and its generated files are read unpinned, as a release's are.
+  def test_a_boards_development_audit_reads_its_own_bootstrap
+    Dir.mktmpdir do |temporary|
+      root = File.realpath(temporary)
+      auditor = Erx::FiascoProvenance.new(root: root, runner: nil, kind: Erx::BuildKind::DEVELOPMENT, board: 'raspi4b')
+      board = 'build/fiasco/users-raspi4b/pkg/bootstrap/server/src/OBJ-arm64_armv8a-nofpu-plain/bootstrap.elf'
+      links = auditor.executable_links
+      assert_equal File.join(root, 'build/fiasco/kernel/fiasco'), links.fetch('kernel').first
+      assert_equal File.join(root, board), links.fetch('bootstrap-raspi4b').first
+      plan = auditor.instance_variable_get(:@plan)
+      assert_equal Erx::FiascoProvenance::Replay.new(executable: 'bootstrap-raspi4b', path: board.delete_prefix('build/fiasco/').sub(/\.elf\z/, '.raw')),
+                   plan.image
+      refute plan.pinned
+      assert_raises(Erx::Error) { Erx::FiascoProvenance.new(root: root, runner: nil, kind: Erx::BuildKind::DEVELOPMENT, board: 'virt') }
+    end
+  end
+
+  # The seeded fault a board's audit exists for: a source under the LGPL in the
+  # closure of the board's own bootstrap, which only that audit reads. The
+  # development pack's audit refuses it by name and records nothing.
+  def test_a_boards_audit_refuses_a_non_permissive_source_in_its_bootstraps_closure
+    Dir.mktmpdir do |temporary|
+      root = File.realpath(temporary)
+      header = 'build/fiasco/inputs/fiasco/bootstrap/fixture/include/lgpl.h'
+      sources = [{ 'path' => header, 'license' => 'LGPL-2.1-only', 'status' => 'release', 'source' => header,
+                   'original_source' => 'fiasco/bootstrap/fixture/include/lgpl.h' },
+                 { 'path' => 'kip.cpp', 'license' => 'MIT' }]
+      auditor = Erx::FiascoProvenance.new(root: root, runner: nil, kind: Erx::BuildKind::DEVELOPMENT, board: 'raspi4b')
+      auditor.define_singleton_method(:capture_construction) {}
+      read = auditor.executable_links.keys
+      auditor.define_singleton_method(:audit) do
+        { 'state' => 'complete', 'unresolved' => [], 'sources' => read.include?('bootstrap-raspi4b') ? sources : sources.drop(1) }
+      end
+      error = assert_raises(Erx::Error) { auditor.certify }
+      assert_includes error.message, "#{header} (LGPL-2.1-only)"
+      assert_empty Dir.glob(File.join(root, 'build/**/*'))
     end
   end
 

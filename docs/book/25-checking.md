@@ -281,8 +281,10 @@ matrix boots only the unseeded images. A seed that no longer finds
 the text it replaces would plant nothing and prove nothing, so
 `make check` refuses any seed whose text its file does not hold
 exactly once, long before the seeds' own run. `make check-license-seed`
-packs QEMU's published medium, whose whole closure must
-pass the license allowlist check, and then a QEMU test medium with
+packs QEMU's published medium and the Raspberry Pi 4's card, whose
+whole closures must pass the license allowlist check, and whose first
+stages, the card's own `bootstrap` included, the kernel's link audit
+must pass, and then a QEMU test medium with
 one program recorded under GPL-2.0 added, which the pack must refuse. Both
 run at the milestone gate. All of these seeds are **Built**.
 

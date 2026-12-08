@@ -12,8 +12,9 @@ require_relative '../../tools/lib/erx/production_image'
 require_relative '../../tools/lib/erx/release'
 require_relative '../../tools/lib/erx/runner'
 
-# The license allowlist check of docs/design.md ("Licenses and notices") over QEMU's
-# published medium (MediumKind.published), and its seed. The published medium packs:
+# The license allowlist check of docs/design.md ("Licenses and notices") over each
+# published image, QEMU's published medium (MediumKind.published) and the Raspberry Pi
+# 4's card, and its seed. The published medium packs:
 # its whole closure passes the check, the boot image's link closure among it, which
 # the development kernel's link audit holds to the release's rule that every source
 # the kernel, bootstrap and sigma0 compile or link is permissive (docs/design-fiasco.md,
@@ -21,16 +22,18 @@ require_relative '../../tools/lib/erx/runner'
 # Fiasco parts. The seed is a file recorded under GPL-2.0, one test program of a QEMU
 # test medium (MediumKind.test) whose header declares GPL-2.0-only: the pack refuses
 # the medium, naming the file and its license. A published medium carries no test
-# code, so the seed goes to the test medium. The release kernel's own gate is
-# `tools/erx build release-kernel`, not this test.
+# code, so the seed goes to the test medium. The card packs too: its closure passes,
+# its boot partition's files among it, and so does the link audit of the board's own
+# bootstrap (Fiasco#build_board_bootstrap), its first stage. The release kernel's own
+# gate is `tools/erx build release-kernel`, not this test.
 #
 # The seed's file is written into the build tree, never checked in, so no file in the
 # tree is recorded under GPL-2.0. Each test packs a whole medium, rebuilding
-# build/fiasco and replacing build/production-image/qemu-virt, so `make check` excuses
+# build/fiasco and replacing build/production-image/PLATFORM, so `make check` excuses
 # this file (STANDALONE_INTEGRATION_TESTS in tools/erx), `make check-license-seed`
 # runs it, and no QEMU gate runs beside it. Needs ERX_CLANG, ERX_LLD and the Doom
 # example fetched (`tools/erx fetch --example doom`); a missing one is a failure, not
-# a skip.
+# a skip, as is a Pi 4 firmware file not fetched.
 class LicenseSeedTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   SEED_DIRECTORY = File.join(ROOT, 'build/license-seed')
@@ -60,6 +63,17 @@ class LicenseSeedTest < Minitest::Test
     parts = stanzas.flat_map(&:parts).uniq
     BOOT_PARTS.each { |part| assert_includes parts, part.b }
     parts.each { |part| assert_includes documents, "fiasco/#{part}/LICENSE.spdx".b }
+  end
+
+  # A pack of the card that returns has judged its whole closure; its first stage is
+  # the board's own bootstrap, which is on disk only once its link audit has passed.
+  def test_the_published_pi_card_passes_with_its_bootstrap_audited
+    platform = Erx::Platform.load(root: ROOT, name: 'raspi4b')
+    built, _card = Erx::ProductionImage.pack_platform(root: ROOT, runner: @runner, compiler: @compiler, linker: @linker,
+                                                      platform: platform, medium: Erx::ProductionImage::MediumKind.published)
+    fiasco = Erx::Fiasco.new(root: ROOT, runner: @runner, compiler: @compiler)
+    assert_equal fiasco.first_stage_path(platform), built.first_stage
+    assert_equal fiasco.board_image_path('raspi4b'), built.first_stage
   end
 
   def test_a_qemu_medium_with_a_file_recorded_under_gpl_added_is_refused

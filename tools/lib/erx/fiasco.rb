@@ -177,12 +177,21 @@ module Erx
     # and boot cores as the main one, in users-NAME, and copied out as
     # images/bootstrap-NAME.raw. The kernel and sigma0 stay the main build's, which
     # must have run.
+    #
+    # The image is copied out only once the board's link audit (FiascoProvenance's
+    # plan for the board) finds every source the bootstrap links permissive, as the
+    # main build's audit finds its own: an earlier image goes first, so a pack never
+    # reads a first stage the audit has not passed.
     def build_board_bootstrap(name, jobs: 4)
       raise Error, "platform #{name} has no bootstrap build of its own" unless BOARD_BOOTSTRAPS.key?(name)
       raise Error, 'jobs must be between 1 and 64' unless jobs.is_a?(Integer) && jobs.between?(1, 64)
 
+      output = board_image_path(name)
       with_tree_lock do
-        build_image(users: build_board_users(name, jobs: jobs), output: board_image_path(name))
+        FileUtils.rm_f(output)
+        users = build_board_users(name, jobs: jobs)
+        provenance_auditor(kind: BuildKind::DEVELOPMENT, board: name).certify
+        build_image(users: users, output: output)
       end
     end
 
@@ -379,10 +388,11 @@ module Erx
 
     def record_provenance = provenance_auditor(kind: BuildKind::DEVELOPMENT).certify
 
-    # The link audit of the kernel of build kind kind, over this build's toolchain.
-    def provenance_auditor(kind:)
+    # The link audit of the kernel of build kind kind, over this build's toolchain,
+    # with board's own bootstrap when board names one.
+    def provenance_auditor(kind:, board: nil)
       require_relative 'fiasco_provenance'
-      FiascoProvenance.new(root: @root, runner: @runner, kind: kind,
+      FiascoProvenance.new(root: @root, runner: @runner, kind: kind, board: board,
                            external: FiascoProvenance.llvm_registry(root: @root, compiler: @compiler, runner: @runner),
                            toolchain: toolchain)
     end

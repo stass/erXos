@@ -50,28 +50,47 @@ module Erx
     # How the audit of one build kind runs. kernel is the kernel directory it
     # reads (Fiasco.kernel_directory); every kind also reads the users' executables
     # (USER_EXECUTABLES), their staged sources and archive record, so a release's
-    # gate covers every executable its boot image carries. image is whether it also
-    # reads the image the development build packed. pinned is
+    # gate covers every executable its boot image carries. image is the flat image
+    # the audit replays from the executable it was made from (Replay), or nil. pinned is
     # whether the audit compares the generated files, and the host tools and
     # configuration that made them, with the generation profile's hashes. Those
     # bytes come from the host's tools, so a difference is recorded in the
     # report (host_generated) rather than refused. check is what the audit
     # must establish (certify) once its closure passes the license gate
     # (check_permissive), which every kernel build must pass, since a development
-    # kernel's closure is all permissive too: :receipt, the development build's
-    # receipt for its image, or :permissive, a release kernel's pass record.
-    # boards are the boards whose own bootstrap (Fiasco::BOARD_BOOTSTRAPS) the audit
-    # also reads: a release's gate reads every one, which build_release_kernel builds
-    # first; a development build makes them only when an image for the board is packed.
+    # kernel's closure is all permissive too. boards are the boards whose own
+    # bootstrap (Fiasco::BOARD_BOOTSTRAPS) the audit also reads. The three plans:
+    #
+    # - a development build's: the kernel, the users and QEMU's image, pinned, and
+    #   check :receipt, the build's receipt for that image;
+    # - a release's gate: its own kernel, the users and every board's bootstrap,
+    #   which build_release_kernel builds first, unpinned, and check :permissive, a
+    #   release kernel's pass record;
+    # - a board's, in a development pack for that board (Fiasco#build_board_bootstrap):
+    #   the development kernel, the users and the board's bootstrap with its flat
+    #   image, unpinned, since the development section pins the main build's files
+    #   only, and check :unrecorded, a refusal or nothing, since the main build's
+    #   receipt records the kernel and the users and a refused bootstrap is removed.
     Plan = Data.define(:kind, :kernel, :image, :pinned, :check, :boards)
+    # A flat image, under build/fiasco, and the executable whose bytes it must equal
+    # once objcopy makes a flat image of them (audit_image).
+    Replay = Data.define(:executable, :path)
 
-    def self.plan(root:, kind:)
+    def self.plan(root:, kind:, board: nil)
       require_relative 'fiasco'
       kernel = Fiasco.kernel_directory(root: root, kind: kind)
-      if BuildKind.development?(kind)
-        Plan.new(kind: kind, kernel: kernel, image: true, pinned: true, check: :receipt, boards: [])
+      if board
+        raise Error, "platform #{board} has no bootstrap build of its own" unless Fiasco::BOARD_BOOTSTRAPS.key?(board)
+        raise Error, "a board's own bootstrap audit runs only in a development build" unless BuildKind.development?(kind)
+
+        image = Replay.new(executable: "bootstrap-#{board}",
+                           path: File.join(Fiasco.board_users(board), Fiasco::BOOTSTRAP_OBJECTS, 'bootstrap.raw'))
+        Plan.new(kind: kind, kernel: kernel, image: image, pinned: false, check: :unrecorded, boards: [board])
+      elsif BuildKind.development?(kind)
+        Plan.new(kind: kind, kernel: kernel, image: Replay.new(executable: 'bootstrap', path: 'images/bootstrap.raw'),
+                 pinned: true, check: :receipt, boards: [])
       else
-        Plan.new(kind: kind, kernel: kernel, image: false, pinned: false, check: :permissive,
+        Plan.new(kind: kind, kernel: kernel, image: nil, pinned: false, check: :permissive,
                  boards: Fiasco::BOARD_BOOTSTRAPS.keys)
       end
     end
@@ -122,10 +141,10 @@ module Erx
     # unless archive_program names another.
     # kind is the build kind (BuildKind) whose kernel the audit reads; its
     # Plan says how.
-    def initialize(root:, runner:, kind:, external: [], archive_program: nil, toolchain: nil)
+    def initialize(root:, runner:, kind:, board: nil, external: [], archive_program: nil, toolchain: nil)
       @root = File.realpath(root)
       @build = File.join(@root, 'build/fiasco')
-      @plan = self.class.plan(root: @root, kind: BuildKind.fetch(kind))
+      @plan = self.class.plan(root: @root, kind: BuildKind.fetch(kind), board: board)
       @kernel = @plan.kernel
       @runner = runner
       @toolchain = toolchain
@@ -240,8 +259,8 @@ module Erx
 
     # Audits the build, refuses it unless its closure passes check_permissive, and
     # records what its plan's check establishes: a development build's receipt
-    # (record_receipt), or a release kernel's pass record (certify_release).
-    # Returns the record's path.
+    # (record_receipt), or a release kernel's pass record (certify_release); a
+    # board's own audit records nothing. Returns the record's path, or nil.
     def certify
       case @plan.check
       in :receipt
@@ -251,6 +270,10 @@ module Erx
         record_receipt(report)
       in :permissive
         certify_release
+      in :unrecorded
+        capture_construction
+        check_permissive(audit)
+        nil
       end
     end
 
@@ -409,15 +432,18 @@ module Erx
       end
     end
 
+    # Replays the plan's flat image (Replay) from the audited bytes of its executable
+    # and refuses an image that differs, so the image is what the audit judged.
     def audit_image(executables)
       require_relative 'fiasco'
-      final = File.join(@build, 'images/bootstrap.raw')
+      replay = @plan.image
+      final = File.join(@build, replay.path)
       original = read(final)
       inputs = executables.to_h { |item| [item.fetch('name'), item.fetch('artifact')] }
       Dir.mktmpdir('.image-audit-', @build) do |directory|
         linked = File.join(directory, 'bootstrap.elf')
         replayed = File.join(directory, 'bootstrap.raw')
-        File.binwrite(linked, read(File.join(@root, inputs.fetch('bootstrap').fetch('path'))))
+        File.binwrite(linked, read(File.join(@root, inputs.fetch(replay.executable).fetch('path'))))
         @runner.run([@image_objcopy || toolchain.program('objcopy'), '-O', 'binary', linked, replayed],
                     name: 'fiasco-image-proof', deadline: 30, env: command_environment)
         unless BoundedFile.read(replayed, maximum: PackProvenance::MAX_METADATA) == original

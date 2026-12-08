@@ -34,7 +34,7 @@ class FiascoTest < Minitest::Test
       def certify = nil
     end
 
-    def provenance_auditor(kind:) = AcceptingAudit.new
+    def provenance_auditor(kind:, board: nil) = AcceptingAudit.new
 
     # The cores' archive has its own tests (core_archive_test.rb); here it
     # is a fixed result whose paths the kernel make must receive.
@@ -75,7 +75,7 @@ class FiascoTest < Minitest::Test
         name = argv[2].end_with?('/kernel') ? 'globalconfig.out' : '.kconfig'
         FileUtils.copy_file(config.delete_prefix('DEFCONFIG='), File.join(directory, name))
       end
-      if options.fetch(:name) == 'fiasco-users-build'
+      if options.fetch(:name).match?(/\Afiasco-users(?:-[a-z0-9]+)?-build\z/)
         users = argv.fetch(argv.index('-C') + 1)
         generated = File.join(users, 'module-data')
         source = File.join(File.dirname(users), 'source/Makefile')
@@ -230,13 +230,34 @@ class FiascoTest < Minitest::Test
     refusing = Object.new
     refusing.define_singleton_method(:certify) { raise Erx::Error, 'the kernel links sources a release may not carry' }
     original = @fiasco.method(:provenance_auditor)
-    @fiasco.define_singleton_method(:provenance_auditor) do |kind:|
-      Erx::BuildKind.development?(kind) ? original.call(kind: kind) : refusing
+    @fiasco.define_singleton_method(:provenance_auditor) do |kind:, board: nil|
+      Erx::BuildKind.development?(kind) ? original.call(kind: kind, board: board) : refusing
     end
     assert_raises(Erx::Error) { @fiasco.build_release_kernel(jobs: 2) }
     refute File.exist?(File.join(directory, 'fiasco'))
     refute File.exist?(record)
   end
+
+# A development pack for a board with a bootstrap of its own audits that
+# bootstrap's links as the release's gate does, by the development kernel's
+# audit read with the board's tree: a bootstrap the audit refuses fails the
+# build and is not left where a pack reads its first stage.
+def test_a_boards_bootstrap_is_audited_and_a_refused_one_removed
+  audited = []
+  @fiasco.build
+  @fiasco.define_singleton_method(:provenance_auditor) do |kind:, board: nil|
+    audited << [kind, board]
+    FixtureBuild::AcceptingAudit.new
+  end
+  image = @fiasco.build_board_bootstrap('raspi4b', jobs: 2)
+  assert_equal [[Erx::BuildKind::DEVELOPMENT, 'raspi4b']], audited
+  assert File.file?(image)
+  refusing = Object.new
+  refusing.define_singleton_method(:certify) { raise Erx::Error, 'the kernel links sources that are not permissive' }
+  @fiasco.define_singleton_method(:provenance_auditor) { |kind:, board: nil| refusing }
+  assert_raises(Erx::Error) { @fiasco.build_board_bootstrap('raspi4b', jobs: 2) }
+  refute File.exist?(image)
+end
 
   # Seeded fault: a defconfig that turns the debugger on, which no build may
   # have, stops the build before any make of the release kernel.

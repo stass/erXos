@@ -1997,7 +1997,11 @@ build, the rule the image check applies. It accepts a permissive license anywher
 beyond it ([License](#the-releases-fiasco-build)). The fork's kernel sources hold no file under
 another license: the debugger's `jdb_object.cpp` (GPL-2.0-only) is excluded at import with the
 debugger, and the closed table has no row for a kernel source, so a development kernel that
-links one fails its build as a release kernel does. A source the audit cannot attribute fails
+links one fails its build as a release kernel does. A development pack for a board with a
+`bootstrap` of its own runs the same audit over that `bootstrap`, with the development kernel
+and the users' `bootstrap` and `sigma0`, and replays the board's flat image from the audited
+`bootstrap` before it copies that first stage out (`Fiasco#build_board_bootstrap`), so no image
+of the board carries a first stage the audit refused. A source the audit cannot attribute fails
 the build too, and a file without a license passes only as configuration or as one made from
 attributed sources. The audit rests on the
 release build's own compile records, the import records' licenses and the profile's account of

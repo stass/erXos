@@ -498,10 +498,13 @@ design does not have, to be deleted so no side-by-side table can show it under s
   device-path step, so a wrong `ram_first` or PL011 clock in a Raspberry Pi record is never checked against
   the board's tree. 1b-I's stage (a) writes `config.txt`'s `init_uart_clock` from the record; check the Pi's
   record against its device tree (nodes under `/soc`, the firmware's clocks) there.
-* [Medium] tooling, `tools/lib/erx/fiasco_provenance.rb` (`image_objects`, `MAPS`): the provenance audit
-  covers the main build's bootstrap only and skips `build/fiasco/users-*`, so the Raspberry Pi 4's bootstrap
-  (`Fiasco#build_board_bootstrap`) and the 16550 and BCM2835 UART drivers it links have no build record. Make the
-  audit take a users directory and run it once per bootstrap build, its object lookup scoped to that directory.
+* [Medium] tooling, the Raspberry Pi 4's build record (`ProductionImage#catalog`, `Fiasco#build_board_bootstrap`):
+  every pack of the card runs the link audit over the board's own bootstrap and refuses it unless its closure is
+  permissive, but records nothing, and the card's build record catalogs QEMU's `images/bootstrap.raw` and the main
+  build's receipt, not `images/bootstrap-raspi4b.raw`, the first stage the card boots. Record the board's audit
+  beside its image and catalog that image and record in the card's build record. The audit also re-reads the
+  development kernel and the users, and rewrites their construction captures, on every pack of the card; once
+  its record exists, make it read the board's bootstrap alone and join the build memo.
 * [Low] tooling, the Raspberry Pi 4's medium (`BootPartition.boot_partition_medium?`, `Fiasco::BOARD_BOOTSTRAPS`,
   `BoardTree::BOARDS`, `QemuPlan::MACHINES`): a board's facts sit in three tables keyed by platform name, and the
   medium is chosen by membership of one of them, so a board added to the others but not to
