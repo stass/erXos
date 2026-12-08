@@ -1000,7 +1000,8 @@ within about 20 percent of the length, write plain code.
     branch merges, and in the background on a spare host:
     `check-oracle`, `check-asan`, `check-ubsan`, `check-tsan`, the
     `check-fuzz` budgets, `check-reproducible`, `check-cbmc`,
-    `check-tla`, `check-litmus` and the full QEMU suite.
+    `check-tla`, `check-litmus`, `check-fat-interop`,
+    `check-native-seeds`, `check-license-seed` and the full QEMU suite.
   * A milestone-gate failure is fixed forward with a regression test. It
     holds nothing that already landed unless it also breaks the landing
     gate.
