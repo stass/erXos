@@ -337,7 +337,7 @@ module Erx
       end
 
       def said(state)
-        done = state.done ? 'Benchmarks done.' : 'no Benchmarks done. by the deadline'
+        done = state.done ? "the done line (#{@guest.done.fetch(:name)})" : "no done line (#{@guest.done.fetch(:name)}) by the deadline"
         case state.ending
         when 'returned' then "#{done}; erXos's banner came from the way back"
         when 'not_returned' then "#{done}; #{NOT_RETURNED}"
