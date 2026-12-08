@@ -3575,7 +3575,7 @@ naming this list, when one is against it.
 | **F9.** Whether the firmware sends message 4 before applying a key requested after it | W4 on the board | the chip process keeps the order; if the firmware does not, the station waits for message 4's transmission before installing, a change to the station alone |
 | **F10.** What the firmware does with no country set, which country its CLM blob then applies, and whether `country` set while its interface is down takes effect | the board: with the pinned firmware and CLM blob the variable reads `{"US", 0, "US"}` before any set, a `country` set while the interface is down answers status 0, and the code reads back after `up` as it was set; a get answers the whole 20-byte buffer it was asked with, the value at its start (`~/erxos-history/board/2026-12-04-wifi-w2-probe/` (README and `console-probe-boot.log`, history commit `b62acc0`)); a set while down takes effect: with `JP` set while down the scans heard no BSS on channel 153, where seven had answered under `US`, while those on 36, 100 and 116 stayed (`~/erxos-history/pi4/2026-12-04-wifi-scan/`, `scan-table-US.txt` and `scan-table-JP.txt`, history commit `87b13c0`) | nothing transmits until a country is configured; the order is `country`, then `up`, with no scan or join before the country, and a refused `country` is followed by `down` before `{start_refused, Status}`, so the interface is down again when the station hears it |
 | **F11.** How a wrong PSK shows on this firmware: no message 3 until the deadline, or a deauthentication, and with which reason | W4 on the board, under the test access point's `wpa2-wrong` profile | both end the join in `keys` after message 2, the `secret` class either way ([Joining](#joining)); the reason at `/svc/wifi` is whichever the board shows |
-| **F12.** Whether a message 1 can reach the host before the event that confirms the association | UNVERIFIED: needs WPA2 (W4 on the board); iwd and Fuchsia each keep one early EAPOL frame for this order (iwd fact 41; `state/mod.rs:124-126`) | nothing turns on it: a protected join's reads of `assoc_info` and `assoc_req_ies` before the confirmation let a message 1 arrive first whatever the firmware's order, so the chip process holds the newest early frame and sends it right after the confirmation ([The seam](#the-seam-to-the-station), "An early EAPOL frame"); the board records the order and the access point's interval between retransmissions of message 1 |
+| **F12.** Whether a message 1 can reach the host before the event that confirms the association | Seen under Linux's driver on this firmware: message 1 reached wpa_supplicant 10 to 85 ms before the association event in all six PSK and H2E joins of the 2026-12-08 recordings (`~/erxos-history/pi4/2026-12-08-wifi-reference/`, `sequences.txt`), and iwd and Fuchsia each keep one early EAPOL frame for this order (iwd fact 41; `state/mod.rs:124-126`). UNVERIFIED on erXos's own path: needs WPA2 (W4 on the board) | nothing turns on it: a protected join's reads of `assoc_info` and `assoc_req_ies` before the confirmation let a message 1 arrive first whatever the firmware's order, so the chip process holds the newest early frame and sends it right after the confirmation ([The seam](#the-seam-to-the-station), "An early EAPOL frame"); the board records the order and the access point's interval between retransmissions of message 1 |
 | **F13.** Whether the firmware scans while associated | settled by the board: an escan while associated with an open network is answered status 0, its partial events (status 8) carry results and its end event (status 0) the sync id, as when unassociated (`~/erxos-history/pi4/2026-12-05-wifi-w3-probe/` (README and `run1`-`run3`, history commit `6bf17ff`)) | a scan runs while the port is open; if the firmware refuses one, `scan` fails with `ebusy` there as it does during a join |
 | **F14.** Whether the firmware puts an RSNXE in its association request, given one in the association request's element list or of its own | W5 on the board, from `connect_confirm`'s `Sent` under the `wpa3` profile; brcmfmac hands the firmware the RSN element through `wpaie` and only vendor-specific elements through that list (`cfg80211.c:2491-2495, 4908`) | message 2 repeats `Sent`, so the station agrees with the access point either way; if the firmware sends none, an SAE join's association request carries no RSNXE, and whether the access point then accepts hash-to-element is part of W5's probe |
 | **F15.** Whether the legacy controller's card-detect input shows the soldered-on chip | not in the tree: the slot is non-removable with no card-detect line (fact 8), and Linux drives the controller with its card detection marked broken (fact 19) | nothing depends on it: the attach sets the card-detect test bits before bus power, as EMMC2's start does ([design-storage.md](design-storage.md#the-sd-host-controller), step 3), so the controller keeps bus power, which it clears when it sees no card (SD Host Controller 4.20, 2.2.12, p.63), whichever way the input reads; on the board the attach brings the card up so, the input itself unread (`~/erxos-scratch/logs-w0/step6f/console.log`:336) |
@@ -4182,6 +4182,125 @@ BSD driver sends and receives no management frame
 (`driver_bsd.c:1752-1790`), so they come from the Linux test access
 point ([Decisions](#decisions), 4), as do the WPA2 ones if `wtap` does
 not serve. Seeded: one byte of the access point's nonce changed.
+
+The hostapd test above still needs its recordings: none is made yet, so
+it is designed and not run. It alone holds message 2's MIC, message 4 and
+SAE's confirm to an independent implementation byte for byte, and the
+test below does not replace it.
+
+**Real access point: order and element contents.** A second test, apart
+from the one above, takes recordings of an unmodified wpa_supplicant
+2.11 joining a real WPA2/WPA3 access point (a mixed network) on the Pi
+4, under Linux's brcmfmac and the same Cypress firmware erXos loads
+(`~/erxos-history/pi4/2026-12-08-wifi-reference/`: its `README.md` gives
+the versions, its `SHA256SUMS` the files). The access point's passphrase
+is private, so no key, MIC or SAE confirm of the recording can be
+reproduced past message 2 and the station's SAE confirm. The test checks
+what needs no key: the order of frames and the contents of the station's
+elements and of the public fields of its frames.
+
+* **The fixture** is a small text table per join, cut from the
+  recording's redacted logs by a Ruby tool, never the raw log, in
+  `test/fixtures/wifi-real-ap/`: `wpa2` (one WPA-PSK join) and `sae-h2e`
+  (one SAE join with `sae_pwe=2`). A header gives the BSSID, the
+  station's address, the channel, the access point's RSN element and
+  RSNXE as the supplicant read them, and the station's RSN element and
+  RSNXE as the supplicant sent them (`station_rsne`, `station_rsnxe`).
+  Then one row per event in recorded order: time in milliseconds from
+  the connect request, direction (`ap` or `sta`), kind and the kind's
+  public fields. Kinds: `connect`; `external_auth`; `sae_commit` and
+  `sae_confirm` (transaction, status; a commit also its group, and the
+  access point's its scalar and element, which are on the air);
+  `assoc_event`; `eapol_key` (message 1 to 4, descriptor type, key
+  information, key length, replay counter, key data length, and nonce
+  and MIC each only as `present` or `zero`). The access point's frames
+  are these `ap` rows, and the scripted air replays them. The times keep
+  the recorded order and are never compared as times.
+* **The mapping from Linux's events to erXos's indications** is a claim
+  the test rests on:
+
+  | wpa_supplicant's log | erXos |
+  | --- | --- |
+  | `NL80211_CMD_CONNECT` | `{connect, Ref, Bss, AKM, PMF, Elements}` |
+  | `NL80211_CMD_EXTERNAL_AUTH`, action 0 | `{auth_request, Ref}` |
+  | `send_mlme`, an Authentication frame | `{auth_frame, Ref, Frame}` request |
+  | an RX frame event, an Authentication frame | `{auth_frame, Ref, Frame}` indication |
+  | `External auth status: 0` | `{auth_result, Ref, ok}` |
+  | the association (connect) event | `{connect_confirm, Ref, {ok, Sent}}` |
+  | `WPA: RX EAPOL-Key`, `WPA: TX EAPOL-Key` | `{eapol, Ref, Frame}`, indication and request |
+
+  The evidence is the recording: this firmware reports external
+  authentication and leaves SAE and the 4-way handshake to the host
+  under Linux (`got/iw-phy.txt` lists neither `SAE_OFFLOAD` nor
+  `4WAY_HANDSHAKE_STA_PSK`; `got/*.log` shows the host sending the
+  Authentication and EAPOL frames), as the chip's own events and
+  requests do for erXos ([The seam](#the-seam-to-the-station)). The
+  claim does not cover time: the order is the order of arrival at
+  wpa_supplicant, after Linux's queueing, and wpa_supplicant itself holds
+  an early message 1 and replays it after the association event. It is
+  *unverified* on erXos's own path until W4's board run records the same
+  order there.
+* **What it compares.** The test runs the whole station (join machine,
+  supplicant and SAE core) against the fake chip and the scripted air,
+  the air playing the fixture's `ap` rows, and requires:
+  * the RSN element and RSNXE in `connect` equal to the fixture's
+    station elements byte for byte, except for the difference below,
+    and message 2's key data carrying the `Sent` elements byte for byte;
+  * message 2's public fields equal to the recording's: descriptor type,
+    key information (0x010a for WPA-PSK, descriptor version 2; version 0
+    for SAE), replay counter equal to message 1's, nonce and MIC `present`;
+  * the SAE commit's group, 19, and status, 126 (hash-to-element), and
+    the confirm's transaction and status 0. The station never sends status
+    0, hunting-and-pecking, which is out of scope: the recording of
+    `sae_pwe=0` shows what wpa_supplicant sends then, and is not
+    replayed;
+  * frame order: for SAE, `auth_request`, the station's commit, the
+    access point's, the confirms, `auth_result`, `connect_confirm`, then
+    messages 1 to 4; for WPA-PSK, `connect_confirm`, then messages 1 to 4.
+    The recording's message 1 precedes the `assoc_event` row in all six
+    PSK and H2E joins; the air plays it first, and the station answers it
+    once, after the confirmation (F12).
+* **Where it stops.** Past message 2 and the station's confirm the
+  scripted air supplies the frames (above): the access point's confirm,
+  message 3 with a valid MIC and wrapped key data, and the group key,
+  built by the test's authenticator from a test passphrase. The
+  recording gives that part its order and message 3's public fields
+  (key information 0x13ca for WPA-PSK, 0x13c8 for SAE), which the
+  authenticator's frames are checked against, not bytes of the recording.
+* **A fixture holds only public fields**, and a check proves it: a Ruby
+  tool reads the lab's private passphrase file, named by its argument,
+  forms the passphrase, its hex, and its PBKDF2 PMK in hex plain, with
+  spaces and with colons, searches every file of the fixture directory
+  for each, and prints only how many files it checked and how many
+  matched, never a form or a line. Without the file it reports a skip,
+  and exits non-zero when told the file is required, so a skip is not
+  read as a pass. Seeded: the check, run on a throwaway passphrase and
+  fixture (never the private file), must report a fixture that holds
+  that passphrase's PMK in one row; and the test's own seeds are the SAE
+  commit's status changed to 0, the RSNXE left out of an SAE `connect`,
+  a message 1 answered before the confirmation, and one byte of the
+  station's RSN element changed.
+
+**The RSN element difference.** The station sends the 20 bytes of
+`erx_ieee80211_rsn_station` (`abi/formats/ieee80211.txt:303`): version,
+one CCMP-128 group suite, one CCMP-128 pairwise suite, one AKM and the
+capabilities, nothing after. wpa_supplicant 2.11 sends 26 bytes, the same
+suites and AKM, then capabilities 0x008c (WPA-PSK, PMF capable) where
+the station's are 0x0080, a PMKID count of 0 and BIP-CMAC-128 as the
+group management cipher suite. The capabilities differ in the PTKSA
+replay-counter field (bits 2 and 3: one counter against sixteen), which
+the design already lets the firmware change in message 3's element
+([The 4-way handshake](#the-4-way-handshake)). The design cites no clause
+of IEEE 802.11-2020 for the RSN element's optional trailing fields, so
+whether the shorter form is correct there is *unverified*, and this
+design keeps it as a **documented difference**: it gains six bytes and
+no field the station does not use, and it risks an access point that
+reads an absent group management cipher suite as something other than
+the default when PMF is on, which the board's PMF joins (F14's run) show.
+Reading the clause settles it first. The fixture holds both forms; the
+test requires the station's to differ from wpa_supplicant's only in the
+PTKSA bits, the PMKID count and the group management cipher suite, so any
+other difference fails it.
 
 **The fake chip and its air.** An Erlang process that plays the card
 behind the `sdio` interface (CCCR, backplane, firmware read-back, SDPCM,

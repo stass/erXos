@@ -621,6 +621,18 @@ rebuilds a core with one planted fault, such as an admission that
 drops SAE for an access point the memory holds, and requires the test
 named for that fault to fail.
 
+Two further tests are designed and not yet run. One compares erXos's
+handshake and SAE messages byte for byte with a recorded wpa_supplicant
+and hostapd exchange of a known passphrase. The other uses recordings
+of wpa_supplicant joining a real WPA2/WPA3 access point whose
+passphrase is private, where no key can be reproduced, and checks what
+needs none: the order of frames, the station's RSN and RSNXE elements
+and the public fields of its first messages. The recordings show the
+access point's first handshake message arriving before the association
+event, which the station is built to tolerate; erXos's own board run
+has not yet seen it. The station's RSN element is also shorter than
+wpa_supplicant's, a difference the design records.
+
 No host test can tell how the chip and board behave. The design
 lists such facts
 ([design-wifi.md, Facts this design does not
