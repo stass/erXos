@@ -675,7 +675,9 @@ Three choices, after FreeBSD's tmpfs, shape the tree.
   words bounds, and its kill ends the service for every client at once.
   So a client at its declared limits can still pass a budget not sized
   from them and end the serving domain; for `/tmp` that domain is the
-  client itself.
+  client itself. Only an owner whose one grant is another domain's,
+  such as a window tree, runs instead under a heap bound, four times
+  its grant's figure: its kill ends that one client's grant.
 
 Take `echo hello > /tmp/hi` from root's shell. The client sends an
 `open` of `hi` that creates it, then `write`, then `close` to the

@@ -77,15 +77,24 @@ starts from (grant/3's `args`); and a failure of any of its callbacks ends
 the owner, since the tree may have done what its state before the call does
 not record.
 
-The owner runs under no heap bound of its own. What one grant may make it hold
-is bounded by the grant's counts, `OPENS_MAX` opens and `file_records` rows on
-each pool (erx_fs_owner), and what the owner holds in all by its domain's budget
-(docs/design-files.md, "Bounds"); a client at its declared limits can still
+What one grant may make the owner hold is bounded by the grant's counts,
+`OPENS_MAX` opens and `file_records` rows on each pool (erx_fs_owner). The
+owner decides its heap bound itself when it starts, by whether it has exactly
+one client (docs/design-files.md, "Bounds"). An owner of one grant for another
+domain (start_link/4 with an integer `client`; it takes no grant/3) has one
+client and runs under a `max_heap_size` of grant_heap/0 words, so its kill ends
+that client's grant alone; its mailbox, kept off the heap (spawn_options/0), is
+outside that bound. Every other owner is shared, its kill the outage of
+every client it serves, the programs of its own domain included, and runs
+under no heap bound: an owner of rows (start_owner/3) and an owner of a grant
+for its own domain (start_link/3, start_mounted/4,5). Its grants' counts and
+its domain's budget contain it, and a client at its declared limits can still
 pass that budget and end the serving domain (TODO.md, the serving domain's
 memory).
 """.
 
 -export([start_owner/3, start_link/3, start_link/4, start_mounted/4, start_mounted/5, grant/3, revoke/2, info/1,
+         grant_heap/0,
          outcome/2]).
 -export([init/2, loop/1, format_status/1]).
 -export([handle_tree/1, handle_number/1, subtree/4]).
@@ -245,6 +254,11 @@ memory).
                 lone :: boolean(),
                 shared = false :: boolean()}).
 
+%% The heap bound's allowance over a grant's figure, and the handle the figure is taken
+%% for, a few words (grant_heap/0).
+-define(HEAP_ALLOWANCE, 4).
+-define(LARGEST_HANDLE, {16#ffffffffffffffff, rdwr, false}).
+
 %% The bare messages of the owner's own domain: a change of its rows, answered to Ref,
 %% and its tree's outcome. Every message of another domain arrives in its envelope.
 -define(CONTROL(Ref, Request), {erx_fs_control, Ref, Request}).
@@ -278,7 +292,9 @@ Starts an owner of `Module`'s tree from `Args` that serves one grant, added as
 grant/3 adds one with `Options`, and ends with it: a tree that wants a process for
 each client starts one so for each grant (docs/design-file-requests.md, "Trees"),
 and a tree of the domain's own with one entry needs no more. `Options` also take
-start_owner/3's. A grant refused ends the owner and is the answer.
+start_owner/3's. A grant refused ends the owner and is the answer. An owner whose
+grant is for another domain has that one client and runs under its heap bound
+(grant_heap/0); every owner started so takes no grant/3.
 """.
 -spec start_link(module(), term(), erx_abi_enums:files_rights(), map()) ->
           {ok, pid(), grant_handle()} | {error, term()}.
@@ -338,7 +354,8 @@ rights it serves, `ro` for `rw` on a tree that writes nothing. `Options`:
 
 On a tree in hand the root is asked once and checked before the grant takes any
 request, and a root that fails is `{error, root}`. On a pending tree the grant
-holds every request its funnel admits until the outcome roots it.
+holds every request its funnel admits until the outcome roots it. An owner that
+start_link/3,4 started serves its one grant alone and answers `{error, lone}`.
 """.
 -spec grant(pid(), erx_abi_enums:files_rights(), map()) -> {ok, grant_handle()} | {error, term()}.
 grant(Owner, Rights, Options) ->
@@ -387,12 +404,32 @@ outcome(Owner, Outcome) when Outcome =:= none; tuple_size(Outcome) =:= 2, elemen
 spawn_options() ->
     [{async_dist, false}, {message_queue_data, off_heap}].
 
+-doc """
+The heap bound, in words, of an owner with one client (moduledoc):
+`HEAP_ALLOWANCE` times what its one grant may make it hold at the core's bounds,
+on the heap and in its replies off it (erx_fs_owner:grant_words/1), for a handle
+of a few words. ERTS counts the heap and the binaries it refers to in one total
+and decides the kill on a collection's projected size, which no fixed multiple
+of the live words bounds; a multiple of the whole figure leaves the heap that
+multiple of its own figure even with every reply held at its full frame. It
+holds a grant at its full counts (erx_fs_tests,
+`a_full_grant_of_one_client_lives_under_its_bound_test`). A tree whose handles
+hold more than a few words, as a window directory's listing does (erx_winfs),
+spends the allowance on them. The mailbox, kept off the heap, is outside the
+bound (moduledoc). A kill past it ends that one client's grant.
+""".
+-spec grant_heap() -> pos_integer().
+grant_heap() ->
+    {Heap, OffHeap} = erx_fs_owner:grant_words(?LARGEST_HANDLE),
+    ?HEAP_ALLOWANCE * (Heap + OffHeap).
+
 -doc false.
 -spec init(pid(), {module(), {ok, term()} | {pending, binary()}, map(),
                    none | {erx_abi_enums:files_rights(), map()}}) -> no_return().
 init(Parent, {Module, Base, Options, First}) ->
     _ = process_flag(sensitive, maps:get(sensitive, Options, false)),
     {module, Module} = code:ensure_loaded(Module),
+    ok = heap_bound(First),
     Owner = #owner{module = Module, base = Base, core = erx_fs_owner:new(Module, self()), lone = First =/= none,
                    shared = maps:get(shared, Options, false)},
     case First of
@@ -408,6 +445,14 @@ init(Parent, {Module, Base, Options, First}) ->
                     proc_lib:init_ack(Parent, Refused)
             end
     end.
+
+%% The owner's heap bound, decided once as it starts (moduledoc): grant_heap/0's words
+%% on an owner of one grant for another domain, its one client, and none on any other.
+heap_bound({_Rights, #{client := Client}}) when is_integer(Client) ->
+    _ = process_flag(max_heap_size, #{size => grant_heap(), kill => true, include_shared_binaries => true}),
+    ok;
+heap_bound(_First) ->
+    ok.
 
 %% A callback module's tree from its arguments, {ok, Fs}: Fs is init's answer, a handle
 %% to the tree or the tree itself, or on an owner of a shared tree the grant's own
@@ -625,6 +670,9 @@ handle({erx_origin, Domain, ?ERX_FILE_MSG_RECORD(From, Record)}, #owner{core = C
 handle(?ERX_FILE_MSG_RECORD(Caller, Record), #owner{core = Core} = Owner) ->
     perform(erx_fs_owner:local_record(Caller, Record, Core), Owner).
 
+%% An owner of one grant takes no other, so one with one client keeps it (heap_bound/1).
+control({grant, _Rights, _Options}, #owner{lone = true} = Owner) ->
+    {{error, lone}, Owner};
 control({grant, Rights, Options}, Owner) when is_map(Options) ->
     add(Rights, Options, Owner);
 control({revoke, No}, #owner{rows = Rows, core = Core} = Owner) when is_map_key(No, Rows) ->

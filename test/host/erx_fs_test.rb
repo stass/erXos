@@ -110,6 +110,17 @@ class ErxFsTest < Minitest::Test
               from: "    Grant1 = Grant#grant{opens = Count + 1},\n",
               to: "    put({seeded, N}, lists:duplicate(32, N)),\n    Grant1 = Grant#grant{opens = Count + 1},\n",
               caught_by: 'a_full_grant_holds_within_its_figure_test'),
+    # docs/design-files.md, "Bounds": an owner of one client under no heap bound, whose
+    # client can then grow it past its domain's budget; and one that takes a second
+    # grant, whose kill would end that grant's client too.
+    Fault.new(name: 'an owner of one client under no heap bound', file: SERVER,
+              from: '#{size => grant_heap(), kill => true,',
+              to: '#{size => 0, kill => true,',
+              caught_by: 'an_owner_of_one_client_past_its_bound_ends_alone_test'),
+    Fault.new(name: 'an owner of one grant that takes another', file: SERVER,
+              from: "control({grant, _Rights, _Options}, #owner{lone = true} = Owner) ->\n    {{error, lone}, Owner};\n",
+              to: '',
+              caught_by: 'a_full_grant_of_one_client_lives_under_its_bound_test'),
     Fault.new(name: "a pending tree that holds its own domain's records past file_records", file: SERVER,
               from: "  when Own >= ?ERX_FILE_RECORDS ->",
               to: "  when Own >= 2 * ?ERX_FILE_RECORDS ->",

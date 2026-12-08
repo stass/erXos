@@ -235,11 +235,16 @@ goes to the document of the subsystem its component pointer names.
   OTP 28; `otp/erts/emulator/beam/erl_gc.c`, `minor_collection` and `major_collection`), and the kill would
   end the service for every client. Containment is the grants' counts (4,096 opens, `file_records` rows on
   each pool) and the domain's budget, a wall: passing the budget ends the serving domain alone, its clients
-  see `eio`, /tmp restarts empty and /data loses what was not yet durable. Every `erx_fs` owner runs so,
-  not only /tmp's and the F2FS volume's: in the system domain `/dev` (`erx_devfs`), `/svc` (`erx_svc`) and
-  `/svc/machine` (`erx_machine_fs`), where a session at its declared limits adds up to one grant's figure for
-  each grant it holds and passing the budget ends the system domain, which resets the machine; and the
-  display domain's window trees, the UART domain's line and the session export, each ending its own domain. Closing it takes all of:
+  see `eio`, /tmp restarts empty and /data loses what was not yet durable. Only an owner with exactly one
+  client, one grant for another domain (`erx_fs:start_link/4` with an integer `client`), runs under a heap
+  bound, `erx_fs:grant_heap/0` words, whose kill ends that client's grant alone: the display domain's window
+  trees (`erx_winfs`) and the system domain's `/svc/machine` grants to sessions (`erx_machine_fs`). Every
+  shared owner runs unbounded: in the system domain `/dev` (`erx_devfs`, its own mount and its grants),
+  `/svc` (`erx_svc`), `/svc/start` (`erx_starter_fs`), `/svc/machine`'s own grant (`erx_machine_fs`) and each
+  console line (`erx_line_fs`, under `erx_line`), where passing the budget resets the machine; in the storage
+  domain the F2FS volume (`erx_f2fs_volume`); a files mint's tree (`erx_fs_mint`); and in each domain that
+  runs them its `/tmp` (`erx_ramfs_sup`), `/proc` (`erx_procfs`)
+  and the session export (`erx_session_export`). Closing it takes all of:
   * an allocation allowance enforced in ERTS at allocation, collection workspace included, which reclaims
     garbage within the allowance before it refuses, so a client's spending is bounded where it is made and
     not by every request path's arithmetic;

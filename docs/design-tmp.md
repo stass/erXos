@@ -526,7 +526,10 @@ adds nothing that grows with depth, so no sequence of legal walks grows
 the grant's state past its part. Containment is those counts and the
 domain's budget, a wall, and not a heap bound: a `max_heap_size` that
 kills on a collection's projected size would end `/tmp` for every
-process of the domain at an ordinary collection, so the grant has none.
+process of the domain at an ordinary collection, so the grant has none,
+as no owner whose clients are its own domain's programs has
+([design-files.md](design-files.md#bounds)): only an owner whose one
+client is another domain runs under a heap bound.
 A client at its declared limits, a cap full and a full set of opens, can
 therefore pass a budget not sized from them and end the serving domain
 ([Failure handling](#failure-handling)); for `/tmp` that domain is the

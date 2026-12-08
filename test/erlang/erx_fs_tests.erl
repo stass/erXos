@@ -395,6 +395,66 @@ live_words(Process) ->
     {garbage_collection_info, Info} = process_info(Process, garbage_collection_info),
     proplists:get_value(heap_size, Info) + proplists:get_value(old_heap_size, Info).
 
+%% An owner of one client (docs/design-files.md, "Bounds") ------------------
+
+%% An owner of Module's tree from Args whose one grant is for domain D, unlinked, and
+%% the grant's number.
+lone_grant(Module, Args, D) ->
+    {ok, Owner, {Owner, No, _Tree, rw}} = erx_fs:start_link(Module, Args, rw, #{client => D, ends_with => none}),
+    unlink(Owner),
+    {Owner, No}.
+
+%% An owner whose one grant is for another domain has that one client: it runs under
+%% erx_fs:grant_heap/0's words and takes no second grant. Its grant at its full counts,
+%% every open taken and the next refused emfile, and a record held on each work entry
+%% by a connection that refuses its replies, lives under that bound through full
+%% sweeps. Replies held off the heap at their full frames take at most the off-heap
+%% part of the figure, which the bound counts four times over (erx_fs:grant_heap/0).
+a_full_grant_of_one_client_lives_under_its_bound_test() ->
+    {Owner, No} = lone_grant(erx_fs_test_tree, [], ?CLIENT),
+    Bound = erx_fs:grant_heap(),
+    ?assertMatch({max_heap_size, #{size := Bound, kill := true, include_shared_binaries := true}},
+                 process_info(Owner, max_heap_size)),
+    ?assertEqual({error, lone}, erx_fs:grant(Owner, rw, #{client => ?THIRD, ends_with => none})),
+    trace_replies(Owner),
+    Open = fun(N) -> asked(Owner, ?CLIENT, N rem ?ERX_FILE_RECORDS, {open, {grant, No, [<<"f">>]}, read, [], 0}) end,
+    Opens = [Open(N) || N <- lists:seq(1, erx_fs_owner:opens_max())],
+    ?assertEqual([], [Answer || Answer <- Opens, element(1, Answer) =/= ok]),
+    ?assertEqual({error, emfile}, Open(0)),
+    ok = erx_dist:refuse(?CLIENT, true),
+    try
+        _ = [ask(Owner, ?CLIENT, Entry, {getattr, {grant, No, []}}) || Entry <- lists:seq(0, ?ERX_FILE_RECORDS - 1)],
+        ?assertMatch(#{records := ?ERX_FILE_RECORDS}, erx_fs:info(Owner)),
+        [true = erlang:garbage_collect(Owner) || _ <- lists:seq(1, 4)],
+        ?assert(is_process_alive(Owner))
+    after
+        erx_dist:refuse(?CLIENT, false),
+        exit(Owner, kill)
+    end.
+
+%% Its kill past that bound ends that one client's grant alone: erx_ramfs holds a
+%% file's bytes in its owner, so a file past erx_fs:grant_heap/0's words twice over
+%% ends its owner killed, while another client's owner under the same bound serves on.
+%% The client's records then answer eio from its domain's sender
+%% (erx_file_sender_tests, an_owners_end_test).
+an_owner_of_one_client_past_its_bound_ends_alone_test() ->
+    ok = erx_fs_version:init(),
+    Block = 65536,
+    Bytes = 2 * erx_fs:grant_heap() * erlang:system_info(wordsize),
+    {Past, No} = lone_grant(erx_ramfs, 2 * Bytes, ?CLIENT),
+    {Other, OtherNo} = lone_grant(erx_ramfs, Block, ?THIRD),
+    Watch = monitor(process, Past),
+    [trace_replies(Owner) || Owner <- [Past, Other]],
+    {ok, Big, _} = asked(Past, ?CLIENT, 0, {open, {grant, No, [<<"big">>]}, rdwr, [create], 8#644}),
+    Data = binary:copy(<<7>>, Block),
+    Blocks = lists:seq(0, Bytes div Block),
+    Write = fun(N) -> replied(Past, ask(Past, ?CLIENT, N rem ?ERX_FILE_RECORDS, {write, Big, N * Block, Data}), 500) end,
+    Written = lists:takewhile(fun(N) -> Write(N) =/= none end, Blocks),
+    ?assert(length(Written) < length(Blocks)),
+    ?assertEqual(killed, receive {'DOWN', Watch, process, Past, Reason} -> Reason after 2000 -> none end),
+    ?assertMatch({ok, _}, asked(Other, ?THIRD, 0, {getattr, {grant, OtherNo, []}})),
+    exit(Other, kill).
+
 %% The pending root (docs/design-startup.md, "The pending root") -----------
 
 %% A grant of the test tree whose root is pending, with Options, unlinked.
