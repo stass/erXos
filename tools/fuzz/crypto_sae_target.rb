@@ -6,7 +6,8 @@
 # them: a step, then each argument as a length byte and its bytes. The seeds are RFC
 # 9380 J.1.1's hashed values, Annex J.10's hash-to-element PWE, rand, mask and peer
 # commit (test/erlang/crypto_sae_tests.erl), and the same with an argument empty, zero, cut short,
-# compressed or moved off the curve. Built over the host's libcrypto.
+# compressed or moved off the curve. Built over the host's libcrypto and the tree's
+# P-256 routines (Erx::HostP256).
 sae_input = ->(step, *arguments) { [step, *arguments.flat_map { |hex| [hex.size / 2, *[hex].pack('H*').bytes] }].pack('C*') }
 u0 = ('00' * 16) + 'ad5342c66a6dd0ff080df1da0ea1c04b96e0330dd89406465eeba11582515009'
 u1 = ('00' * 16) + '8c0f1d43204bd6f6ea70ae8013070a1518b43873bcd850aafa0a9e220e2eea5a'

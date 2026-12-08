@@ -7,6 +7,7 @@ require 'minitest/autorun'
 require 'open3'
 require 'tmpdir'
 require_relative '../fixtures/erlang_build'
+require_relative '../../tools/lib/erx/host_p256'
 
 # crypto's SAE functions through the Erlang API (docs/design-wifi.md, "OTP's crypto:
 # SAE's arithmetic"): the tree's crypto NIF and crypto.erl, built for stock's emulator
@@ -57,7 +58,7 @@ class CryptoSaeNifTest < Minitest::Test
     FileUtils.mkdir_p(app)
     FileUtils.cp_r([File.join(CRYPTO, 'c_src'), File.join(CRYPTO, 'vsn.mk')], app)
     replaced.each { |path, text| File.write(File.join(app, path), text) }
-    execute('gmake', '-f', configured_makefile, 'opt', "ERL_TOP=#{stock_source}", "CRYPTO_OBJS=#{objects(app)}",
+    execute('gmake', '-f', configured_makefile, 'opt', "ERL_TOP=#{stock_source}", "CRYPTO_OBJS=#{[objects(app), *p256_objects(app)].join(' ')}",
         chdir: File.join(app, 'c_src'))
     ebin = File.join(app, 'ebin')
     FileUtils.mkdir_p(ebin)
@@ -66,6 +67,14 @@ class CryptoSaeNifTest < Minitest::Test
   end
 
   # The object list of the tree's Makefile.in, which stock's configured makefile lacks sae.o in.
+  # OpenSSL's P-256 routines sae.c calls, from the tree's perlasm (Erx::HostP256): the
+  # host's shared libcrypto, which the configured makefile links, need not export them.
+  def p256_objects(app)
+    directory = File.join(app, 'p256')
+    FileUtils.mkdir_p(directory)
+    Erx::HostP256.objects(root: ROOT, directory: directory, compiler: ENV.fetch('ERX_CLANG', 'clang'))
+  end
+
   def objects(app)
     text = File.read(File.join(app, 'c_src', 'Makefile.in'))
     list = text[/^CRYPTO_OBJS = ((?:[^\n]*\\\n)*[^\n]*)$/, 1] or raise 'no CRYPTO_OBJS in crypto Makefile.in'

@@ -7,9 +7,11 @@ require 'minitest/autorun'
 require 'openssl'
 require 'tmpdir'
 require_relative '../../tools/lib/erx/runner'
+require_relative '../../tools/lib/erx/host_p256'
 
 # Judges crypto's SAE arithmetic, otp/lib/crypto/c_src/sae.c, built for the
-# host over its libcrypto with test/fixtures/sae_driver.c (docs/design-wifi.md,
+# host over its libcrypto and the tree's P-256 routines (Erx::HostP256) with
+# test/fixtures/sae_driver.c (docs/design-wifi.md,
 # "OTP's crypto: SAE's arithmetic", and Verification's crypto bullet). The
 # map is held to RFC 9380's P-256 vectors (J.1.1: u[0], u[1] and P = Q0 + Q1)
 # and the steps to the hash-to-element and key vectors test/erlang/erx_sae_tests.erl
@@ -453,12 +455,15 @@ class CryptoSaeTest < Minitest::Test
     program = File.join(@directory, name)
     @runner.run([clang, *flags, *('-fsanitize-coverage=trace-pc-guard' if trace), '-c', sae, '-o', object],
                 name: "compile-#{name}", deadline: 120)
-    @runner.run([clang, *flags, object, File.join(ROOT, DRIVER), File.join(ROOT, PROBE), *libcrypto_flags(:libs), '-o', program],
+    @runner.run([clang, *flags, object, File.join(ROOT, DRIVER), File.join(ROOT, PROBE), *p256_objects, *libcrypto_flags(:libs), '-o', program],
                 name: "build-#{name}", deadline: 120)
     program
   end
 
   def clang = ENV.fetch('ERX_CLANG', 'clang')
+
+  # OpenSSL's P-256 routines sae.c calls, from the tree's perlasm (Erx::HostP256).
+  def p256_objects = (@p256_objects ||= Erx::HostP256.objects(root: ROOT, directory: @directory, compiler: clang))
 
   # The host's libcrypto, OpenSSL 3 or later; the tree's 3.5.9 is built only for the target.
   def libcrypto_flags(kind)

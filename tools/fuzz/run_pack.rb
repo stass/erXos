@@ -9,6 +9,7 @@ require 'tmpdir'
 require_relative '../lib/erx/declaration_files'
 require_relative '../lib/erx/runner'
 require_relative '../lib/erx/generated'
+require_relative '../lib/erx/host_p256'
 require_relative '../lib/erx/output_directory'
 
 module Erx
@@ -140,9 +141,12 @@ module Erx
     def targets = (@targets ||= load_targets(__dir__))
 
     # The command that builds target's fuzz program into program, public so a
-    # target's own test builds it as the gate does.
+    # target's own test builds it as the gate does. A target linking libcrypto
+    # also links OpenSSL's P-256 routines, which it assembles first, beside program.
     def compile_command(target, root:, compiler:, program:) =
-      [*compiler_invocation(target, root: root, compiler: compiler), *pkg_config_flags(target, option: '--libs'), '-o', program]
+      [*compiler_invocation(target, root: root, compiler: compiler),
+       *p256_objects(target, root: root, compiler: compiler, program: program),
+       *pkg_config_flags(target, option: '--libs'), '-o', program]
 
     # The same compiler, flags and sources as compile_command, stopping after
     # the compiler's checks, short of linking: the landing gate's proof that
@@ -164,6 +168,18 @@ module Erx
 
     # The -D flags of the macros that target declares.
     def define_flags(target) = target.defines.map { |name| "-D#{name}" }
+
+    # The objects of OpenSSL's P-256 routines (Erx::HostP256) for a target linking
+    # libcrypto: sae.c calls them, and a host's shared libcrypto need not export them.
+    def p256_objects(target, root:, compiler:, program:)
+      return [] unless target.libraries.include?('libcrypto')
+
+      directory = "#{program}-p256"
+      FileUtils.mkdir_p(directory)
+      HostP256.objects(root: root, directory: directory, compiler: compiler)
+    end
+
+    private_class_method :p256_objects
 
     # pkg-config's --cflags or --libs for target's libraries; none for a target without.
     def pkg_config_flags(target, option:)
