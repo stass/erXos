@@ -91,7 +91,7 @@ goes to the document of the subsystem its component pointer names.
   (abi/protocols/file.txt, `record write`), erx_file_remote refuses a reply without one as
   eio (the 'unknown at' case of test/integration/runtime_prim_file_test.rb), and an
   outside server reaches clients only behind a bridge that owns its tree
-  (docs/design-file-requests.md, "Serving an outside 9P2000.L server"). The two passages
+  (docs/design-file-requests.md, "Serving an outside 9P2000.L server to erXos's clients"). The two passages
   should give the rule to that bridge, which answers each write record's `At` by it, and
   that paragraph of design-file-requests.md should say so, the getattr's race with
   another client's append included.

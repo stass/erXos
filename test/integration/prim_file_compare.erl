@@ -872,7 +872,7 @@ tree_calls(Callback) ->
 %% would raise on the append's offset, shown as a raise (the fuzz target of
 %% tools/fuzz/erx_file_remote.rb seeds that reply check). Such a server reaches the
 %% machine's clients only behind a bridge that owns its tree and answers At itself
-%% (design-file-requests.md, "Serving an outside 9P2000.L server").
+%% (design-file-requests.md, "Serving an outside 9P2000.L server to erXos's clients").
 unknown_at(Show) ->
     Server = owner(fun foreign/1),
     ok = erx_ns:mount({Server, 1, <<"u">>, rw}, <<"/u">>, [rw]),
