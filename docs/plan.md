@@ -55,7 +55,7 @@ Ground rules:
   inspection.
 * **Exit criteria have keywords.** A milestone whose work is tracked
   gives each of its exit criteria a keyword, so the
-  [work tracker](design-tracker.md#erxoss-adapter) can name it across
+  [work tracker](design-tracker.md#exit-criteria) can name it across
   edits: its `**Exit criteria.**` lead-in is followed by a list, and
   each item of the list opens with its keyword in bold with a full stop,
   `* **wifi.** 1b-I's part (f), Wi-Fi, passes its tests`. A keyword is a
