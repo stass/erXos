@@ -8,7 +8,7 @@
       "url": "https://github.com/seL4/microkit/releases/download/2.4.0/microkit-sdk-2.4.0-macos-aarch64.tar.gz",
       "sha256": "37b710257ac1f6e2a511d8acb7adb4d0953e3b8ac2f4c5ab3b021f81b1ecc094",
       "directory": "microkit-sdk-2.4.0",
-      "members": "bin/microkit board/qemu_virt_aarch64/benchmark",
+      "members": "bin/microkit board/qemu_virt_aarch64/benchmark board/rpi4b_1gb/benchmark",
       "license": "BSD-2-Clause (the Microkit, its tool and libmicrokit), GPL-2.0-only (the seL4 kernel it carries), as the SDK's LICENSE.md states",
       "status": "permanent"
     }

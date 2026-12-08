@@ -43,6 +43,13 @@ class QemuTest < Minitest::Test
     entered = Erx::QemuPlan.argv(platform: PLATFORM, accel: 'tcg', image: 'image', serial: 'serial', virtualization: true)
     assert_includes entered, 'virt-11.1,gic-version=3,msi=gicv2m,virtualization=on'
     refute(tcg.any? { |word| word.include?('virtualization') })
+    # A guest built for another GIC names its version (Sel4Bench); a version virt does not
+    # have, or a choice on a board with one fixed GIC, is refused.
+    gicv2 = Erx::QemuPlan.argv(platform: PLATFORM, accel: 'tcg', image: 'image', serial: 'serial', virtualization: true, gic_version: 2)
+    assert_includes gicv2, 'virt-11.1,gic-version=2,msi=gicv2m,virtualization=on'
+    assert_raises(Erx::Error) { Erx::QemuPlan.argv(platform: PLATFORM, accel: 'tcg', image: 'image', serial: 'serial', gic_version: 4) }
+    pi = Erx::Platform.load(root: File.expand_path('../..', __dir__), name: 'raspi4b')
+    assert_raises(Erx::Error) { Erx::QemuPlan.argv(platform: pi, accel: 'tcg', image: 'image', serial: 'serial', gic_version: 2) }
   end
 
   # The Raspberry Pi 4's model boots as its firmware would (docs/design-platforms.md,

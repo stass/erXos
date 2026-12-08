@@ -940,7 +940,7 @@ module Erx
     end
 
     def self.help(_arguments)
-      Terminal.puts('usage: tools/erx boot [--accel tcg|hvf] [--cpus N] [--jobs N] [--hostlink] [--without-web] [--medium PATH [--print]] | build fiasco | build release-kernel | build runtime | build rc-oracle | build glyphs | build fsimg | build herd7 | build lvgl | build web | build l4re --docker-context NAME [--jobs N] | build sel4 | fetch --sel4 | qemu | oracle build|run|probe|install | oracle hosted [--suites LIST] | oracle qemu [--suites LIST] | bench WORKLOAD | bench NAME --systems LIST [--kernel-words LIST] | bench g3 --accel tcg|hvf | bench g5 --accel tcg|hvf | bench boot --accel tcg|hvf [--runs N] [--image PATH] | bench bytes --accel hvf [--image PATH] | bench web --accel hvf | bench NAME --env pi4-4gb-erxos --console DEVICE|tcp:HOST:PORT --ssh DEST [--ssh-identity FILE] --key FILE [--http DIR] [--runs N] [--set DIR... | --kernel-words LIST] | bench import NAME --env pi4-4gb-erxos --queue FILE LOG | bench NAME --env pi4-4gb-l4re --console DEVICE|tcp:HOST:PORT --ssh DEST --key FILE [--http DIR] | bench import NAME --env pi4-4gb-l4re --subject FILE LOG | bench net-freebsd --host H [--runs N] [--only LIST] [--require-fast-path] | conformance | check-boot-image | check-debug-log | check-qemu [--suite NAME] [--fresh] [--one-at-a-time] [--remote DEST] [--busy-load LOAD] | fetch | generate | check | check-reproducible [--platform NAME] | check-runtime-seam | check-hosted-tests | check-fuzz | check-sanitizers | check-stack-proof | check-oracle | check-libc-test ACCEL CPUS | check-tla | check-cbmc [--filter TEXT] | probe-faults [--directory DIR] | probe-faults --fetch [--cache DIR] | check-litmus | sysreg refresh [--verify] [--root PATH] | gates | pack [--medium | --published] [--platform NAME] [--app DIR|FILE]... [--enable NAME]... [--signer FILE]... | pack --bondcheck --platform raspi4b | pack --probe header --platform raspi4b | sdk export DIR | load (--socket PATH [--build HEX] | --ssh DEST) (--system | --domain D) FILE... | watch (--socket PATH [--build HEX] | --ssh DEST) (--system | --domain D) [--interval S] DIR | debug [-n] FILE [COMMAND [ARGUMENT...] | -] | files --socket PATH --listen SOCK [--build HEX] [--once] | netboot [--tftp DIR] [--platform NAME] [--bondcheck] | web --socket PATH [--build HEX] [--port N] | status | setup [--bootstrap] [--jobs N] | ssh [--port N] [COMMAND ...] | soak judge RUN [--console FILE] | soak qemu [--length SECONDS] [--run NAME] [--no-build] [--leak] | soak board --address A --identity KEY --receipt RECEIPT --card SHA256 [--length SECONDS] [--run NAME]')
+      Terminal.puts('usage: tools/erx boot [--accel tcg|hvf] [--cpus N] [--jobs N] [--hostlink] [--without-web] [--medium PATH [--print]] | build fiasco | build release-kernel | build runtime | build rc-oracle | build glyphs | build fsimg | build herd7 | build lvgl | build web | build l4re --docker-context NAME [--jobs N] [--platform virt|raspi4b] | build sel4 [--platform virt|raspi4b] | fetch --sel4 | qemu | oracle build|run|probe|install | oracle hosted [--suites LIST] | oracle qemu [--suites LIST] | bench WORKLOAD | bench NAME --systems LIST [--kernel-words LIST] | bench g3 --accel tcg|hvf | bench g5 --accel tcg|hvf | bench boot --accel tcg|hvf [--runs N] [--image PATH] | bench bytes --accel hvf [--image PATH] | bench web --accel hvf | bench NAME --env pi4-4gb-erxos --console DEVICE|tcp:HOST:PORT --ssh DEST [--ssh-identity FILE] --key FILE [--http DIR] [--runs N] [--set DIR... | --kernel-words LIST] | bench import NAME --env pi4-4gb-erxos --queue FILE LOG | bench NAME --env pi4-4gb-l4re --console DEVICE|tcp:HOST:PORT --ssh DEST --key FILE [--http DIR] | bench import NAME --env pi4-4gb-l4re --subject FILE LOG | bench net-freebsd --host H [--runs N] [--only LIST] [--require-fast-path] | conformance | check-boot-image | check-debug-log | check-qemu [--suite NAME] [--fresh] [--one-at-a-time] [--remote DEST] [--busy-load LOAD] | fetch | generate | check | check-reproducible [--platform NAME] | check-runtime-seam | check-hosted-tests | check-fuzz | check-sanitizers | check-stack-proof | check-oracle | check-libc-test ACCEL CPUS | check-tla | check-cbmc [--filter TEXT] | probe-faults [--directory DIR] | probe-faults --fetch [--cache DIR] | check-litmus | sysreg refresh [--verify] [--root PATH] | gates | pack [--medium | --published] [--platform NAME] [--app DIR|FILE]... [--enable NAME]... [--signer FILE]... | pack --bondcheck --platform raspi4b | pack --probe header --platform raspi4b | sdk export DIR | load (--socket PATH [--build HEX] | --ssh DEST) (--system | --domain D) FILE... | watch (--socket PATH [--build HEX] | --ssh DEST) (--system | --domain D) [--interval S] DIR | debug [-n] FILE [COMMAND [ARGUMENT...] | -] | files --socket PATH --listen SOCK [--build HEX] [--once] | netboot [--tftp DIR] [--platform NAME] [--bondcheck] | web --socket PATH [--build HEX] [--port N] | status | setup [--bootstrap] [--jobs N] | ssh [--port N] [COMMAND ...] | soak judge RUN [--console FILE] | soak qemu [--length SECONDS] [--run NAME] [--no-build] [--leak] | soak board --address A --identity KEY --receipt RECEIPT --card SHA256 [--length SECONDS] [--run NAME]')
       0
     end
 
@@ -1079,16 +1079,16 @@ module Erx
       end
       jobs = 4
       docker_context = nil
-      l4re_platform = nil
+      guest_platform = nil
       parser = OptionParser.new do |options|
         options.on('--jobs N', Integer, 'Parallel inherited build jobs') { |value| jobs = value }
         options.on('--docker-context NAME', "Docker context of a guest's container build (build l4re and genode only)") { |value| docker_context = value }
-        options.on('--platform NAME', %w[virt raspi4b], "L4Re's guest's board: virt, the default, or raspi4b (build l4re only)") { |value| l4re_platform = value }
+        options.on('--platform NAME', %w[virt raspi4b], "A guest's board: virt, the default, or raspi4b (build l4re and sel4 only)") { |value| guest_platform = value }
       end
       parser.parse!(arguments)
       raise OptionParser::InvalidArgument, 'unexpected arguments' unless arguments.empty?
       raise OptionParser::InvalidArgument, "build #{component} needs --docker-context NAME" if %w[l4re genode].include?(component) != !docker_context.nil?
-      raise OptionParser::InvalidArgument, '--platform applies only to build l4re' if l4re_platform && component != 'l4re'
+      raise OptionParser::InvalidArgument, '--platform applies only to build l4re and build sel4' if guest_platform && !%w[l4re sel4].include?(component)
       path = case component
              when 'runtime' then build_runtime(jobs)
              when 'jit-runtime' then build_jit_runtime(jobs)
@@ -1100,9 +1100,9 @@ module Erx
              when 'openssl' then build_openssl(jobs)
              when 'release-kernel' then Fiasco.new(root: ROOT).build_release_kernel(jobs: jobs)
              when 'web' then WebBuild.build(root: ROOT, runner: Runner.new(owner_root: ROOT, log_dir: File.join(ROOT, 'build/logs')))
-             when 'l4re' then build_l4re(jobs, docker_context, l4re_platform || 'virt')
+             when 'l4re' then build_l4re(jobs, docker_context, guest_platform || 'virt')
              when 'genode' then build_genode(jobs, docker_context)
-             when 'sel4' then build_sel4
+             when 'sel4' then build_sel4(guest_platform || 'virt')
              else Fiasco.new(root: ROOT).build(jobs: jobs)
              end
       Terminal.puts("built #{path}")
@@ -1112,11 +1112,13 @@ module Erx
     # L4Re's guest (L4ReBuild): built in the oracle's arm64 image on the Docker context for
     # platform, leaving its bootable file and build record in build/l4re (QEMU virt) or
     # build/l4re-raspi4b (the Raspberry Pi 4).
-    # seL4 Microkit's guest (Sel4Build), built on the host with the admitted LLVM.
-    def self.build_sel4
+    # seL4 Microkit's guest (Sel4Build) for platform's board, built on the host with the
+    # admitted LLVM, into build/sel4-virt or build/sel4-raspi4b.
+    def self.build_sel4(platform)
       runner = Runner.new(owner_root: ROOT, log_dir: File.join(ROOT, 'build/logs'))
       environment = host_environment(runner: runner)
-      Sel4Build.build(root: ROOT, runner: runner, compiler: environment.fetch('ERX_CLANG'), linker: environment.fetch('ERX_LLD'))
+      Sel4Build.build(root: ROOT, runner: runner, compiler: environment.fetch('ERX_CLANG'), linker: environment.fetch('ERX_LLD'),
+                      platform: platform)
     end
 
     def self.build_l4re(jobs, context, platform)
@@ -1765,8 +1767,9 @@ module Erx
     # this run builds ("The kernel's trace rings"), so it is refused with --set or for Linux.
     def self.bench_board(name, arguments)
       require_relative 'lib/erx/l4re_board'
-      return bench_board_l4re(name, arguments) if arguments.each_cons(2).include?(['--env', L4ReBoard::ENVIRONMENT]) ||
-                                                 arguments.include?("--env=#{L4ReBoard::ENVIRONMENT}")
+      guest = L4ReBoard::GUESTS.find { |environment, _| arguments.each_cons(2).include?(['--env', environment]) ||
+                                                        arguments.include?("--env=#{environment}") }&.last
+      return bench_board_l4re(name, arguments, guest) if guest
 
       require_relative 'lib/erx/bench_suite'
       require_relative 'lib/erx/board_run'
@@ -1881,7 +1884,8 @@ module Erx
     # bench set, netbooted, its run walked to the board's return, and its log imported and
     # set beside erXos's newest board record of NAME. Exit status 0 only when Benchmarks
     # done. came and the board came back.
-    def self.bench_board_l4re(name, arguments)
+    # seL4 Microkit's guest runs the same way under --env pi4-4gb-sel4-microkit (L4ReBoard::SEL4).
+    def self.bench_board_l4re(name, arguments, guest)
       require_relative 'lib/erx/fsimg'
       options = { http: Netboot::DEFAULT_HTTP_ROOT }
       OptionParser.new do |flags|
@@ -1893,10 +1897,10 @@ module Erx
       end.parse!(arguments)
       no_arguments(arguments)
       benchmark = BenchSuite.benchmark(name)
-      raise Error, "bench #{name} has no cell with an l4re counterpart" if L4ReBoard.asked(benchmark).empty?
+      raise Error, "bench #{name} has no cell with a #{guest.system} counterpart" if L4ReBoard.asked(benchmark, guest: guest).empty?
 
       missing = %i[console ssh key].reject { |option| options[option] }
-      raise Error, "bench --env #{L4ReBoard::ENVIRONMENT} needs #{missing.map { |option| "--#{option}" }.join(', ')}" unless missing.empty?
+      raise Error, "bench --env #{guest.environment} needs #{missing.map { |option| "--#{option}" }.join(', ')}" unless missing.empty?
 
       history = BenchRecord.history
       BenchRecord::Destination.new(history: history, erxos_root: ROOT)
@@ -1904,28 +1908,28 @@ module Erx
       runner = Runner.new(owner_root: ROOT, log_dir: File.join(ROOT, 'build/logs'))
       revision = SourceRevision.read(root: ROOT, runner: runner) || raise(Error, "bench: #{ROOT} is not a git checkout")
       set = L4ReBoard.lay_out(root: ROOT, runner: runner, platform: Platform.load(root: ROOT, name: Netboot::PLATFORM),
-                              compiler: ENV.fetch('ERX_CLANG', ''), linker: ENV.fetch('ERX_LLD', ''))
+                              compiler: ENV.fetch('ERX_CLANG', ''), linker: ENV.fetch('ERX_LLD', ''), guest: guest)
       clock = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
       fsimg = Fsimg.locate(root: ROOT)
       ran = L4ReBoard::Run.new(
         root: ROOT, www: options[:http], shell: BoardRun::Ssh.new(options[:ssh], identity: options[:ssh_identity]),
         prepare: ->(**queue) { Netboot.prepare(**queue, runner: runner, fsimg: fsimg) },
         console: ->(log:, classify:) { BoardConsole.open(options[:console], log: log, clock: clock, classify: classify) },
-        clock: clock, out: Terminal.method(:puts)
+        clock: clock, out: Terminal.method(:puts), guest: guest
       ).call(set: set, key: options[:key])
       if ran.done
-        bench_l4re_record(benchmark, subject: L4ReBench::Build.new(directory: File.join(ROOT, L4ReBoard::BUILD),
-                                                                   bootable: L4ReBoard::BOOTABLE).record_path,
-                                     log: ran.log, history: history, revision: revision)
+        bench_l4re_record(benchmark, subject: guest.build.call(ROOT).record_path, log: ran.log, history: history,
+                                     revision: revision, guest: guest)
       end
       ran.done && ran.ending == 'returned' ? 0 : 1
     end
 
     # Writes L4Re's board record of benchmark and prints the board's side-by-side table.
-    def self.bench_l4re_record(benchmark, subject:, log:, history:, revision:)
-      run, record = L4ReBoard.import(benchmark.name, subject: subject, log: log, root: ROOT, history: history, revision: revision)
+    def self.bench_l4re_record(benchmark, subject:, log:, history:, revision:, guest: L4ReBoard::L4RE)
+      run, record = L4ReBoard.import(benchmark.name, subject: subject, log: log, root: ROOT, history: history, revision: revision,
+                                                     guest: guest)
       Terminal.puts("bench: recorded #{run}")
-      L4ReBoard.table(benchmark, record, history: history).each { |line| Terminal.puts(LineEscape.escape(line)) }
+      L4ReBoard.table(benchmark, record, history: history, guest: guest).each { |line| Terminal.puts(LineEscape.escape(line)) }
     end
 
     # tools/erx bench import NAME --env pi4-4gb-erxos --queue FILE LOG

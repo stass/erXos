@@ -25,6 +25,8 @@ require_relative 'native_bench'
 require_relative 'netboot'
 require_relative 'netboot_entry'
 require_relative 'output_directory'
+require_relative 'sel4_bench'
+require_relative 'sel4_build'
 
 module Erx
   # L4Re on the Raspberry Pi 4 (docs/design-bench.md, "L4Re on the board"). The board
@@ -37,24 +39,60 @@ module Erx
   # L4Re's importer (Ipcbench), and set beside erXos's newest board record of the
   # benchmark.
   #
+  # seL4 Microkit's guest runs the same way as a Guest of its own (SEL4,
+  # docs/design-bench.md, "seL4 Microkit on the board"): its loader image laid out at the
+  # address it is linked for, its client's lines read by its own importer (Sel4Bench), and
+  # no keys typed after its done line, since the client resets the board itself.
+  #
   # Every byte of the board's is untrusted: lines are only classified, and what the run
   # shows of them goes through LineEscape.
   module L4ReBoard
-    ENVIRONMENT = BenchRecord::Environment.new(kind: 'pi4', model: nil, cpus: 1, system: 'l4re', details: {}).name
+    # A system the board run boots in erXos's place: its name, the build it boots (a
+    # Build of root answering built?, record, record_path and bootable), its done
+    # checkpoint (a pattern and its seconds), the keys typed after the done line or its
+    # deadline to bring the board back, the address its bootable is loaded at (nil:
+    # erXos's), whether the board's tree keeps one CPU, and its importer of console lines
+    # (lines, benchmark:, cells:) answering cells and refusals.
+    Guest = Data.define(:system, :build, :done, :return_keys, :load_address, :boot_cpu_only, :importer) do
+      def environment = BenchRecord::Environment.new(kind: 'pi4', model: nil, cpus: 1, system: system, details: {}).name
+    end
+    # L4Re's bootable, as Build#bootable names it for both guests.
+    L4ReBootable = Data.define(:build) do
+      def built? = build.built?
+      def record = build.record
+      def record_path = build.record_path
+      def bootable = build.bootstrap
+    end
+    Sel4Bootable = Data.define(:build) do
+      def built? = build.built? && File.file?(bootable)
+      def record = build.record
+      def record_path = build.record_path
+      def bootable = build.loader
+    end
+    DEBUGGER_REBOOT_KEYS = ["\e", '^', "\r"].freeze
     # The board build's output (L4ReBuild::TARGETS).
     BUILD = 'build/l4re-raspi4b'
     BOOTABLE = 'bootstrap.raw'
-    SETS = File.join(NativeBench::BoardSets::DIRECTORY, 'l4re')
     LOG = 'console.log'
-    # From the reboot request to `Benchmarks done.`.
-    DONE_SECONDS = L4ReBench::DONE.fetch(:seconds)
+    L4RE = Guest.new(
+      system: 'l4re', build: ->(root) { L4ReBootable.new(build: L4ReBench::Build.new(directory: File.join(root, BUILD), bootable: BOOTABLE)) },
+      done: L4ReBench::DONE, return_keys: DEBUGGER_REBOOT_KEYS, load_address: nil, boot_cpu_only: true,
+      importer: Ipcbench.method(:import)
+    )
+    SEL4 = Guest.new(
+      system: Sel4Bench::SYSTEM,
+      build: ->(root) { Sel4Bootable.new(build: Sel4Bench::Build.new(directory: File.join(root, Erx::Sel4Build.board('raspi4b').output))) },
+      done: Sel4Bench::DONE, return_keys: [], load_address: Erx::Sel4Build.board('raspi4b').load_address, boot_cpu_only: false,
+      importer: Sel4Bench.method(:import)
+    )
+    GUESTS = [L4RE, SEL4].to_h { |guest| [guest.environment, guest] }.freeze
+    ENVIRONMENT = L4RE.environment
     # From the debugger's reboot to erXos's banner.
     RETURN_SECONDS = BoardRun::BOOT_SECONDS
     # Fiasco's kernel debugger's reboot, key by key: ESC enters the debugger from the
     # console, ^ asks for the reboot, and Return confirms it (the debugger answers ^ with
     # `Return reboots, "k" enters L4 kernel debugger...`). The pause before each key after
     # the first lets the debugger take the one before.
-    DEBUGGER_REBOOT = ["\e", '^', "\r"].freeze
     TYPE_PAUSE_SECONDS = 1
     # A line Fiasco prints for each CPU it starts: the boot CPU's identification
     # registers, or a further CPU that has the boot CPU's.
@@ -75,13 +113,13 @@ module Erx
     module_function
 
     # What the run keeps of a console line: :done, :banner (erXos's), or nil.
-    def classify(text, _stop)
-      if L4ReBench::DONE.fetch(:pattern).match?(text) then :done
+    def classify(text, _stop, guest: L4RE)
+      if guest.done.fetch(:pattern).match?(text) then :done
       elsif BoardLog::BANNER.match?(text) then :banner
       end
     end
 
-    def start(at:) = State.new(phase: :running, deadline: at + DONE_SECONDS, done: false, ending: nil)
+    def start(at:, guest: L4RE) = State.new(phase: :running, deadline: at + guest.done.fetch(:seconds), done: false, ending: nil)
 
     # The next state after event (a BoardWalk event whose lines carry classify's value)
     # and the action it asks for: :reboot when the debugger's reboot is to be typed, else
@@ -104,8 +142,8 @@ module Erx
 
     # The lines of L4Re's run: the log's up to its first done line, which the run's log
     # runs past to erXos's return boot and its own CPUs; all of them when none is done.
-    def run_lines(lines)
-      done = lines.index { |line| L4ReBench::DONE.fetch(:pattern).match?(line) }
+    def run_lines(lines, guest: L4RE)
+      done = lines.index { |line| guest.done.fetch(:pattern).match?(line) }
       done ? lines.first(done + 1) : lines
     end
 
@@ -114,20 +152,20 @@ module Erx
 
     # The cells of benchmark L4Re's board run asks: the landing cells with an l4re
     # counterpart, as a session asks them.
-    def asked(benchmark) = BenchSuite::BOOTS.keys.flat_map { |boot| BenchSession.cells(benchmark, boot, 'l4re') }
+    def asked(benchmark, guest: L4RE) = BenchSuite::BOOTS.keys.flat_map { |boot| BenchSession.cells(benchmark, boot, guest.system) }
 
     # Lays bootstrap.raw out as a bench set whose tree keeps one CPU, in a fresh
     # directory under build/bench-board/l4re; answers its boot set (Netboot::BootSet).
-    def lay_out(root:, runner:, platform:, compiler:, linker:)
-      build = L4ReBench::Build.new(directory: File.join(root, BUILD), bootable: BOOTABLE)
-      raise Error, "bench: L4Re's board run needs #{build.bootstrap} and its build record: tools/erx build l4re --platform raspi4b" unless
-        build.built?
+    def lay_out(root:, runner:, platform:, compiler:, linker:, guest: L4RE)
+      build = guest.build.call(root)
+      raise Error, "bench: #{guest.system}'s board run needs #{build.bootable} and its build record: tools/erx build " \
+                   "#{guest == L4RE ? 'l4re' : 'sel4'} --platform raspi4b" unless build.built?
 
       build.record
-      directory = OutputDirectory.fresh(root: root, path: File.join(root, SETS))
+      directory = OutputDirectory.fresh(root: root, path: File.join(root, NativeBench::BoardSets::DIRECTORY, guest.system))
       set = BootPartition.lay_out_set(root: root, runner: runner, platform: platform, build_kind: BuildKind::DEVELOPMENT,
-                                      bootable: build.bootstrap, directory: directory, compiler: compiler, linker: linker,
-                                      boot_cpu_only: true)
+                                      bootable: build.bootable, directory: directory, compiler: compiler, linker: linker,
+                                      boot_cpu_only: guest.boot_cpu_only, load_address: guest.load_address)
       Netboot.boot_set(File.dirname(set.files), record: BootPartition::SET_RECORD)
     end
 
@@ -138,18 +176,18 @@ module Erx
     # keep; a log without it is refused.
     # revision is the harness's (SourceRevision::Revision). A log in which Fiasco started
     # more than one CPU is refused: ipcbench's threads have a known placement only on one.
-    def import(name, subject:, log:, root:, history:, revision:)
+    def import(name, subject:, log:, root:, history:, revision:, guest: L4RE)
       benchmark = BenchSuite.benchmark(name)
       bytes = BoundedFile.read(log, maximum: BenchRecord::LOG_BYTES)
-      lines = run_lines(bytes.split(/\r?\n/n))
+      lines = run_lines(bytes.split(/\r?\n/n), guest: guest)
       cpus = started_cpus(lines)
       raise Error, "bench import: #{log} shows Fiasco starting CPUs #{cpus.join(', ')}; only a one-CPU boot is imported" if
         cpus.size > 1
 
-      answer = Ipcbench.import(lines, benchmark: name, cells: asked(benchmark))
+      answer = guest.importer.call(lines, benchmark: name, cells: asked(benchmark, guest: guest))
       card, card_sha256 = set_card(log)
       record = BenchRecord::Record.new(
-        environment: BenchRecord::Environment.new(kind: 'pi4', model: nil, cpus: 1, system: 'l4re',
+        environment: BenchRecord::Environment.new(kind: 'pi4', model: nil, cpus: 1, system: guest.system,
                                                   details: { CardSettings::MEMORY_KEY => card.memory_mib }.compact),
         subject: BenchRecord::Subject.new(revision: revision.commit, dirty: revision.dirty, details: subject_record(subject)),
         run: BenchRecord::Run.new(date: File.mtime(log).utc, started_by: 'manual', load: nil, host_cpus: nil, reused_from: nil,
@@ -182,10 +220,10 @@ module Erx
 
     # The board's side-by-side table of benchmark: record beside erXos's newest board
     # record of it under history, as lines for the terminal (escaped at its sink).
-    def table(benchmark, record, history:)
+    def table(benchmark, record, history:, guest: L4RE)
       runs = [newest_erxos(benchmark.name, history: history), record].compact
                                                                      .map { |each| BenchSideBySide::Run.new(round: 0, record: each) }
-      BenchSideBySide.render(BenchSideBySide.board_tables(benchmark, runs, systems: %w[erxos l4re]))
+      BenchSideBySide.render(BenchSideBySide.board_tables(benchmark, runs, systems: ['erxos', guest.system]))
     end
 
     # erXos's newest board record of benchmark name under history, or nil.
@@ -208,7 +246,8 @@ module Erx
     # classifier (BoardConsole.open); clock gives monotonic seconds; pause sleeps; out
     # takes the run's lines.
     class Run
-      def initialize(root:, www:, shell:, prepare:, console:, clock:, out:, pause: Kernel.method(:sleep))
+      def initialize(root:, www:, shell:, prepare:, console:, clock:, out:, pause: Kernel.method(:sleep), guest: L4RE)
+        @guest = guest
         @root = File.expand_path(root)
         @link = File.expand_path(www)
         @shell = shell
@@ -241,13 +280,13 @@ module Erx
         log = File.join(directory, LOG)
         # The set's build record goes beside the log, where the import reads what its card set.
         record = File.join(File.dirname(set.directory), BootPartition::SET_RECORD)
-        raise Error, "bench: L4Re's set #{set.directory} has no build record beside it" unless File.file?(record)
+        raise Error, "bench: #{@guest.system}'s set #{set.directory} has no build record beside it" unless File.file?(record)
 
         FileUtils.cp(record, directory)
-        console = @console.call(log: log, classify: L4ReBoard.method(:classify))
+        console = @console.call(log: log, classify: ->(text, stop) { L4ReBoard.classify(text, stop, guest: @guest) })
         begin
           Netboot.point(root: @link, target: queue)
-          say("bench: #{LineEscape.escape(@link)} serves L4Re's queue; the log is #{log}")
+          say("bench: #{LineEscape.escape(@link)} serves #{@guest.system}'s queue; the log is #{log}")
           state = walk(console)
         ensure
           console.close
@@ -260,7 +299,7 @@ module Erx
       # ends. A console that cannot be written ends the run as closed: neither reboot could
       # be asked through it.
       def walk(console)
-        state = L4ReBoard.start(at: @clock.call)
+        state = L4ReBoard.start(at: @clock.call, guest: @guest)
         state = closed(state) unless ask_reboot(console)
         until state.ended?
           console.read(state.deadline).each do |event|
@@ -285,11 +324,13 @@ module Erx
         typed
       end
 
-      # Types the kernel debugger's reboot (DEBUGGER_REBOOT), stopping at the first key
+      # Types the guest's return keys (Guest#return_keys), stopping at the first key
       # that cannot be written; whether every key was.
       def debugger_reboot(console)
+        return true if @guest.return_keys.empty?
+
         say("bench: typing the kernel debugger's reboot (ESC, ^, Return)")
-        DEBUGGER_REBOOT.each_with_index.all? do |key, index|
+        @guest.return_keys.each_with_index.all? do |key, index|
           @pause.call(TYPE_PAUSE_SECONDS) if index.positive?
           console.type(key)
         end
@@ -317,7 +358,7 @@ module Erx
 
       def run_directory
         parent = OutputDirectory.prepare(root: @root, path: NativeBench::BoardSets::DIRECTORY)
-        directory = File.join(parent, "l4re-walk-#{Time.now.utc.strftime('%Y%m%dT%H%M%SZ')}-#{SecureRandom.hex(2)}")
+        directory = File.join(parent, "#{@guest.system}-walk-#{Time.now.utc.strftime('%Y%m%dT%H%M%SZ')}-#{SecureRandom.hex(2)}")
         Dir.mkdir(directory, 0o755)
         directory
       end

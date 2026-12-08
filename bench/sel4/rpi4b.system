@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  seL4 Microkit's guest on the Raspberry Pi 4 (docs/design-bench.md, "seL4
+  Microkit on the board"): as virt.system, with the console the mini UART's
+  page and the power-management watchdog, through which the client resets the
+  board after its done line. Both addresses are config/platforms/raspi4b.json's:
+  /soc/serial@7e215040 at 0xfe215040 and /soc/watchdog@7e100000 at 0xfe100000.
+-->
+<system>
+    <memory_region name="uart" size="0x1000" phys_addr="0xfe215000" />
+    <memory_region name="pm" size="0x1000" phys_addr="0xfe100000" />
+
+    <protection_domain name="server" priority="100" passive="true">
+        <program_image path="server.elf" />
+    </protection_domain>
+
+    <protection_domain name="client" priority="99">
+        <program_image path="client.elf" />
+        <map mr="uart" vaddr="0x2000000" perms="rw" cached="false" setvar_vaddr="mini_uart_base" />
+        <map mr="pm" vaddr="0x2001000" perms="rw" cached="false" setvar_vaddr="pm_base" />
+    </protection_domain>
+
+    <channel>
+        <end pd="server" id="0" />
+        <end pd="client" id="0" pp="true" />
+    </channel>
+</system>

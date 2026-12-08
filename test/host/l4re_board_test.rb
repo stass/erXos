@@ -39,9 +39,9 @@ class L4ReBoardTest < Minitest::Test
   end
 
   def test_the_run_deadline_still_types_the_reboot_and_no_banner_by_the_return_deadline_is_no_return
-    state, action = Board.step(Board.start(at: 0), Walk::Quiet.new(at: Board::DONE_SECONDS))
+    state, action = Board.step(Board.start(at: 0), Walk::Quiet.new(at: Board::L4RE.done.fetch(:seconds)))
     assert_equal [:returning, false, :reboot], [state.phase, state.done, action]
-    state, action = Board.step(state, Walk::Quiet.new(at: Board::DONE_SECONDS + Board::RETURN_SECONDS))
+    state, action = Board.step(state, Walk::Quiet.new(at: Board::L4RE.done.fetch(:seconds) + Board::RETURN_SECONDS))
     assert_equal ['not_returned', nil], [state.ending, action]
   end
 

@@ -43,10 +43,12 @@ module Erx
     # line, kept escaped for the refusal that names it.
     Line = Data.define(:kind, :row, :calls, :total, :text)
 
-    # What the build left in directory: image.elf and record.json, which names the image
-    # and the tree's inputs by their SHA-256.
+    # What the build left in directory: image.elf (QEMU's), loader.img (the raw image a
+    # board's firmware loads) and record.json, which names the image and the tree's inputs
+    # by their SHA-256.
     Build = Data.define(:directory) do
       def image = File.join(directory, 'image.elf')
+      def loader = File.join(directory, 'loader.img')
       def record_path = File.join(directory, 'record.json')
       def built? = File.file?(image) && File.file?(record_path)
 
@@ -128,7 +130,7 @@ module Erx
     class Guest
       def initialize(root:, qemu:, platform:)
         @root = File.expand_path(root)
-        @build = Build.new(directory: File.join(@root, Sel4Build::OUTPUT))
+        @build = Build.new(directory: File.join(@root, Sel4Build.board('virt').output))
         @qemu = qemu
         @platform = platform
       end

@@ -14,7 +14,7 @@
 
     <protection_domain name="client" priority="99">
         <program_image path="client.elf" />
-        <map mr="uart" vaddr="0x2000000" perms="rw" cached="false" setvar_vaddr="uart_base" />
+        <map mr="uart" vaddr="0x2000000" perms="rw" cached="false" setvar_vaddr="pl011_base" />
     </protection_domain>
 
     <channel>

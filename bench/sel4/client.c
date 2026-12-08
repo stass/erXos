@@ -5,8 +5,9 @@
  * The timing client of seL4 Microkit's guest (docs/design-bench.md, "seL4
  * Microkit's guest"). It times two loops in CPU cycles on PMCCNTR_EL0, which
  * the SDK's benchmark kernel lets user mode read and enable, and writes one
- * line per loop straight to the PL011 it maps, since that kernel prints
- * nothing:
+ * line per loop straight to the console UART its system file maps, since
+ * that kernel prints nothing: QEMU virt's PL011 or the Raspberry Pi 4's mini
+ * UART:
  *
  *	sel4bench: yield CALLS calls TOTAL cycles
  *	sel4bench: ppcall CALLS calls TOTAL cycles
@@ -17,32 +18,107 @@
  * round trip of microkit_ppcall with an empty message to the passive server
  * in its own address space (seL4's Call answered by ReplyRecv). Each loop
  * runs WARMUP calls untimed first.
+ *
+ * The SDK's kernel has no reboot of its own, so on the Raspberry Pi 4, whose
+ * system file maps the power-management watchdog, the client resets the
+ * board once the done line is out, and the board boots its way back.
+ * Registers are reached only through the accessors the build generates from
+ * hw/svd (pl011, mini_uart and pm_wdt).
  */
 #include <stdint.h>
 
 #include <microkit.h>
 
+#include "erx/hw/mini_uart.h"
+#include "erx/hw/pl011.h"
+#include "erx/hw/pm_wdt.h"
+
 #define	SERVER_CHANNEL	0
 #define	CALLS		10000
 #define	WARMUP		1000
 
-/* PL011 registers, from Arm's PL011 TRM (DDI 0183): data and flags. */
-#define	UART_DR		0x00
-#define	UART_FR		0x18
-#define	UART_FR_TXFF	(1u << 5)
+/*
+ * The mini UART's registers start 0x40 into the page its system file maps:
+ * config/platforms/raspi4b.json places the console, /soc/serial@7e215040, at
+ * 0xfe215040.
+ */
+#define	MINI_UART_OFFSET	0x40
+/*
+ * The watchdog's count before it resets the board, in its units of 1/65536 s
+ * (hw/svd/pm_wdt): about 150 us.
+ */
+#define	RESET_TICKS		10
 
-/* Set by the Microkit tool from the system file's setvar_vaddr. */
-uintptr_t uart_base;
+/*
+ * Set by the Microkit tool from the system file's setvar_vaddr; a region the
+ * board's system file does not map leaves its variable 0.
+ */
+uintptr_t pl011_base;
+uintptr_t mini_uart_base;
+uintptr_t pm_base;
+
+static erx_mmio_t
+device(uintptr_t base, size_t offset, size_t length)
+{
+	return ((erx_mmio_t){ .base = (volatile uint8_t *)(base + offset),
+	    .length = length });
+}
 
 static void
 put_char(char c)
 {
-	volatile uint32_t *dr = (volatile uint32_t *)(uart_base + UART_DR);
-	volatile uint32_t *fr = (volatile uint32_t *)(uart_base + UART_FR);
+	uint32_t word;
 
-	while ((*fr & UART_FR_TXFF) != 0)
-		;
-	*dr = (uint32_t)(unsigned char)c;
+	if (pl011_base != 0) {
+		erx_mmio_t uart = device(pl011_base, 0, ERX_PL011_BLOCK_SIZE);
+
+		while (erx_pl011_fr_read(uart, &word) &&
+		    erx_pl011_fr_txff_get(word) != 0)
+			;
+		(void)erx_pl011_dr_write(uart, (uint32_t)(unsigned char)c);
+	} else if (mini_uart_base != 0) {
+		erx_mmio_t uart = device(mini_uart_base, MINI_UART_OFFSET,
+		    ERX_MINI_UART_BLOCK_SIZE);
+
+		while (erx_mini_uart_lsr_read(uart, &word) &&
+		    erx_mini_uart_lsr_tx_empty_get(word) == 0)
+			;
+		(void)erx_mini_uart_io_write(uart, (uint32_t)(unsigned char)c);
+	}
+}
+
+/*
+ * Waits for the mini UART to send its last byte, then arms the watchdog for a
+ * full reset, as hw/svd/pm_wdt states it: WDOG's time, then RSTC with its
+ * other bits written back as read. A board whose system file maps no
+ * watchdog (QEMU virt, where QEMU's -no-reboot ends the run) does nothing.
+ */
+static void
+reset_board(void)
+{
+	erx_mmio_t pm = device(pm_base, 0, ERX_PM_WDT_BLOCK_SIZE);
+	uint32_t word, rstc;
+
+	if (pm_base == 0)
+		return;
+	if (mini_uart_base != 0) {
+		erx_mmio_t uart = device(mini_uart_base, MINI_UART_OFFSET,
+		    ERX_MINI_UART_BLOCK_SIZE);
+
+		while (erx_mini_uart_lsr_read(uart, &word) &&
+		    erx_mini_uart_lsr_tx_idle_get(word) == 0)
+			;
+	}
+	if (!erx_pm_wdt_wdog_time_set(0, RESET_TICKS, &word) ||
+	    !erx_pm_wdt_wdog_passwd_set(word, ERX_PM_WDT_WDOG_PASSWD_KEY, &word) ||
+	    !erx_pm_wdt_wdog_write(pm, word) ||
+	    !erx_pm_wdt_rstc_read(pm, &rstc) ||
+	    !erx_pm_wdt_rstc_wrcfg_set(rstc, ERX_PM_WDT_RSTC_WRCFG_FULL_RESET, &rstc) ||
+	    !erx_pm_wdt_rstc_passwd_set(rstc, ERX_PM_WDT_RSTC_PASSWD_KEY, &rstc) ||
+	    !erx_pm_wdt_rstc_write(pm, rstc))
+		return;
+	for (;;)
+		__asm__ volatile("wfi");
 }
 
 static void
@@ -139,6 +215,7 @@ init(void)
 	timed("yield", yield_loop);
 	timed("ppcall", ppcall_loop);
 	put_string("sel4bench: done\n");
+	reset_board();
 }
 
 void

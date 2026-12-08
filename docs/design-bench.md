@@ -2687,13 +2687,16 @@ configuration the build uses, through the checks of every pinned tar
 source, into `build/sel4-sources` (`Sel4Fetch`). `tools/erx build sel4`
 (`Sel4Build`) compiles
 `bench/sel4/client.c` and `server.c` with `ERX_CLANG` against the SDK's
-headers and `libmicrokit` for `qemu_virt_aarch64` in the `benchmark`
-configuration, links each with `ERX_LLD`, and runs the SDK's `microkit`
+headers, the hardware generator's register accessors for `pl011`,
+`mini_uart` and `pm_wdt`, and `libmicrokit` for one board in the
+`benchmark` configuration (`qemu_virt_aarch64`, or `rpi4b_1gb` with
+`--platform raspi4b`, the SDK's only Raspberry Pi 4 board), links each with `ERX_LLD`, and runs the SDK's `microkit`
 tool, a native arm64 binary of the pinned archive, on
-`bench/sel4/virt.system`. `ld.lld` wraps the raw `loader.img` unchanged
-as an ELF at its link address, 0x70000000, so the shared QEMU plan's
+the board's system file, `bench/sel4/virt.system` or `rpi4b.system`. `ld.lld` wraps the raw `loader.img` unchanged
+as an ELF at its link address, 0x70000000 for `virt`, so the shared QEMU plan's
 `-kernel` loads it there. No container is needed. The build record
-(`build/sel4-virt/record.json`) is the subject row above.
+(`build/sel4-virt/record.json`, or `build/sel4-raspi4b`) is the subject
+row above.
 
 **The system.** Two protection domains: `client` at priority 99, which
 times the loops, and `server` at priority 100, passive, which answers
@@ -2736,6 +2739,33 @@ off.
 seL4's kernel in the SDK is GPL-2.0 and the Microkit BSD-2-Clause: the
 SDK is a test tool, run but never redistributed, and nothing of it is
 read into erXos's code.
+
+### seL4 Microkit on the board
+
+`tools/erx bench NAME --env pi4-4gb-sel4-microkit` runs the guest on the
+Raspberry Pi 4 as [L4Re on the board](#l4re-on-the-board) runs L4Re, by
+the same run (`L4ReBoard`, with the guest `L4ReBoard::SEL4`), and its log
+is imported as a record of that environment. Three things differ.
+
+* The set carries the raw `loader.img` of `build/sel4-raspi4b`, and its
+  `config.txt` loads it at 0x10000000, where the SDK links the board's
+  loader, in place of erXos's `kernel_address`
+  (`BootPartition.lay_out_set`'s `load_address`); BL31 enters it there,
+  from the firmware's stub header, at the hypervisor's level. The
+  board's tree keeps every CPU, since the SDK's kernel reads none.
+* The client writes its lines to the mini UART, the board's console,
+  which `rpi4b.system` maps from the platform record's address.
+* The SDK's kernel has no debugger to type a reboot into, so after
+  `sel4bench: done` the client waits for the mini UART to go idle and
+  arms the power-management watchdog for a full reset, as
+  `hw/svd/pm_wdt` states it; the run types nothing and waits for
+  erXos's banner from the way back. A board that does not reset by the
+  return deadline is reported as not returned.
+
+The kernel is the SDK's 1 GiB build, so it uses the first GiB of the
+4 GB board; the rows it measures do not depend on memory size. Its
+cycles are the board's CPU cycles at the set's held ARM clock, so its
+rows stand beside erXos's and L4Re's board rows of the same clock.
 
 ## Other systems on the same Raspberry Pi 4
 

@@ -70,11 +70,15 @@ module Erx
     # write and write_set write it (config_txt) from the card settings each derives
     # (card_settings), so a bench set's config.txt and its build record state one card.
     # initramfs is the firmware's initramfs line a set adds after the board's own lines
-    # (Initramfs), or nil; a plan adds no other setting.
-    ConfigPlan = Data.define(:platform, :overlays, :build_kind, :initramfs) do
+    # (Initramfs), or nil; a plan adds no other setting. load_address is where the firmware
+    # loads a bootable not linked where erXos's is (config_txt), or nil.
+    ConfigPlan = Data.define(:platform, :overlays, :build_kind, :initramfs, :load_address) do
+      def initialize(load_address: nil, **rest) = super
+
       # config.txt with card's settings.
       def text(card)
-        BootPartition.config_txt(platform, overlays: overlays, build_kind: build_kind, card: card) + (initramfs&.line || '')
+        BootPartition.config_txt(platform, overlays: overlays, build_kind: build_kind, card: card, load_address: load_address) +
+          (initramfs&.line || '')
       end
     end
     # The firmware's initramfs line: it loads file, a name of the layout, at address.
@@ -135,7 +139,10 @@ module Erx
 
     # config.txt for platform and build_kind (development or release), setting by setting:
     # * arm_64bit, kernel, kernel_address, armstub: a 64-bit kernel8.img, loaded where the
-    #   model's loader puts it and bootstrap is linked, entered through BL31.
+    #   model's loader puts it and bootstrap is linked, entered through BL31; a bench set of
+    #   another system's bootable linked elsewhere gives its own load_address (seL4
+    #   Microkit's loader, linked at 0x10000000), which the firmware passes BL31 as the
+    #   kernel's entry.
     # * device_tree_address: the device tree, loaded where the model's loader puts it, on a
     #   page (Raspberry Pi's configuration documentation, "Other DT commands available in
     #   config.txt"; left out, "the firmware will choose a suitable place"). The board
@@ -167,7 +174,7 @@ module Erx
     #   so an overlay's device gets its pins from these lines alone. The on-board rows give
     #   no line: the firmware leaves GPIO 30 and 31 inputs whatever a line asks, so the root
     #   sets every on-board row at boot (docs/design-header-io.md, "On-board pins").
-    def config_txt(platform, overlays:, build_kind:, card:)
+    def config_txt(platform, overlays:, build_kind:, card:, load_address: nil)
       table = platform.pins
       raise Error, "#{platform.record_path}: the boot partition needs the record's pins" if table.nil?
 
@@ -175,7 +182,7 @@ module Erx
         # erXos boot partition for #{platform.name}, written by tools/lib/erx/boot_partition.rb.
         arm_64bit=1
         kernel=#{KERNEL}
-        kernel_address=0x#{QemuPlan::MACHINES.fetch(platform.name).loads.image.to_s(16)}
+        kernel_address=0x#{(load_address || QemuPlan::MACHINES.fetch(platform.name).loads.image).to_s(16)}
         device_tree_address=0x#{QemuPlan::MACHINES.fetch(platform.name).loads.dtb.to_s(16)}
         armstub=#{ARMSTUB}
         #{arm_clock_lines(card)}#{setting_lines(table, build_kind)}init_uart_clock=#{pl011_clock(platform)}
@@ -287,10 +294,11 @@ module Erx
     # The layout as a map from each file's name in the partition to its source path,
     # or to its Text for config.txt and cmdline.txt; firmware maps each firmware file's name to its path.
     # Pure.
-    def plan(platform:, build_kind:, bootable:, bl31:, bl31_license:, tree:, firmware:, kernel_words: [])
+    def plan(platform:, build_kind:, bootable:, bl31:, bl31_license:, tree:, firmware:, kernel_words: [], load_address: nil)
       board = BoardTree.board(platform)
       own = { KERNEL => bootable, ARMSTUB => bl31, ARMSTUB_LICENSE => bl31_license,
-              CONFIG => ConfigPlan.new(platform: platform, overlays: tree.overlays.keys, build_kind: build_kind, initramfs: nil),
+              CONFIG => ConfigPlan.new(platform: platform, overlays: tree.overlays.keys, build_kind: build_kind, initramfs: nil,
+                         load_address: load_address),
               **command_line_entry(platform, build_kind, words: kernel_words),
               board.file => tree.board, BoardTree.source_file(board) => tree.source,
               BoardTree::LICENSE_FILE => tree.license,
@@ -529,11 +537,13 @@ module Erx
     # as lay_out does, without the card: a bench set (write_set). With boot_cpu_only, the
     # board's tree keeps only the boot CPU (BoardTree.boot_cpu_only), and the record says so.
     # kernel_words go on the set's line (command_line_entry), whose cmdline.txt the record lists.
+    # load_address is where config.txt has the firmware load bootable (config_txt).
     def lay_out_set(root:, runner:, platform:, build_kind:, bootable:, directory:, compiler:, linker:,
-                    revision: SourceRevision.read(root: root, runner: runner), boot_cpu_only: false, kernel_words: [])
+                    revision: SourceRevision.read(root: root, runner: runner), boot_cpu_only: false, kernel_words: [],
+                    load_address: nil)
       plan, record = layout(root: root, runner: runner, platform: platform, build_kind: build_kind, bootable: bootable,
                             compiler: compiler, linker: linker, revision: revision, bootable_record: nil,
-                            boot_cpu_only: boot_cpu_only, kernel_words: kernel_words)
+                            boot_cpu_only: boot_cpu_only, kernel_words: kernel_words, load_address: load_address)
       # A set has no card, so its record names no card's tool.
       record = record.merge('inputs' => record.fetch('inputs').except('card'))
       record = record.merge('board_tree_cpus' => 'boot CPU only') if boot_cpu_only
@@ -605,10 +615,10 @@ module Erx
     # board's tree built, the firmware as deps.lock pins it, verified against its pinned
     # hashes.
     def layout(root:, runner:, platform:, build_kind:, bootable:, compiler:, linker:, revision:, bootable_record:,
-               boot_cpu_only: false, kernel_words: [])
+               boot_cpu_only: false, kernel_words: [], load_address: nil)
       dependencies = Dependencies.new(root: root, runner: runner)
       pinned = FIRMWARE.map { |id| dependencies.archive_for(id) }
-      plan = plan(platform: platform, build_kind: build_kind, bootable: bootable, kernel_words: kernel_words,
+      plan = plan(platform: platform, build_kind: build_kind, bootable: bootable, kernel_words: kernel_words, load_address: load_address,
                   firmware: pinned.to_h { |source, archive| [source.fetch('filename'), archive] },
                   bl31_license: Bl31.license(root: root, runner: runner),
                   bl31: Bl31.ensure(root: root, runner: runner, compiler: compiler, linker: linker),
