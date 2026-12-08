@@ -50,7 +50,7 @@ typedef enum erx_fiasco_thread_state {
 #define ERX_FIASCO_THREAD_TABLE_BYTES	((uint64_t)ERX_FIASCO_TASK_THREADS * ERX_FIASCO_THREAD_RECORD_BYTES)
 #define ERX_FIASCO_TASK_AREA_BYTES	(ERX_FIASCO_THREAD_TABLE_BYTES + ERX_PAGE_SIZE)
 
-/* The label page: entry n's label at index n, read by the home task with acquire order. */
+/* The label page, whose layout and reads the gate core owns (erx_backend_gate_label_store). */
 _Atomic uint64_t *erx_fiasco_labels(void);
 
 /* One thread's record. */

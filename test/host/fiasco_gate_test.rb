@@ -39,8 +39,11 @@ class FiascoGateTest < Minitest::Test
                                                 'protocol', 'never ends'],
     'take before every receive' => ["\tfor (;;) {\n\t\tswitch", "\tfor (;;) {\n\t\tif (effects->take(context, &status)) {\n\t\t\t*got = ERX_BACKEND_GATE_GOT_NOTICE;\n\t\t\treturn (ERX_OK);\n\t\t}\n\t\tswitch",
                                     'protocol', 'counting'],
-    'delivery ignores the generation' => ["\tif (atomic_load_explicit(&page[ERX_BACKEND_GATE_GENERATIONS + entry], memory_order_relaxed) != generation)\n\t\treturn (ERX_BACKEND_GATE_GOT_NOTHING);\n",
-                                          '', 'delivery', 'misattributed']
+    'delivery ignores the generation' => ["\tif (atomic_load_explicit(&page[ERX_BACKEND_GATE_GENERATION_BASE + entry], memory_order_relaxed) != generation)\n\t\treturn (ERX_BACKEND_GATE_GOT_NOTHING);\n",
+                                          '', 'delivery', 'a gone bind'],
+    'a group bind keeps the old generation' => ["\tatomic_store_explicit(&page[ERX_BACKEND_GATE_GENERATION_BASE + entry], generation, memory_order_relaxed);\n",
+                                                "\tif (generation != 0)\n\t\tatomic_store_explicit(&page[ERX_BACKEND_GATE_GENERATION_BASE + entry], generation, memory_order_relaxed);\n",
+                                                'delivery', 'a gone bind']
   }.freeze
 
   def setup

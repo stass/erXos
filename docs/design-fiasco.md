@@ -1393,8 +1393,9 @@ gives the object a free entry of the task's label page, stores the label there a
 `l4_rcv_ep_bind_thread(irq, thread, word)`, as it does for a group with the dispatcher
 ([Interrupts and readiness](#interrupts-and-readiness)); the thread is a worker, whose create the root
 recorded, since an executor's wait is its group's ready list. A group's word is its entry; a thread's
-bind takes a generation, a count of the root's binds to threads that never repeats, which it stores
-beside the entry's label before the label, and its word carries both, so a delivery the thread
+bind takes a generation, a count of the task's thread binds that never repeats in the task's life,
+which the root stores beside the entry's label before the label, as every label store stores one (0 for
+a group's bind and an unbind), and its word carries both, so a delivery the thread
 received for a bind that has gone, its entry bound again before the thread read the page, reads a
 newer generation and is nothing rather than the newer bind's; the 64 entries are the task's, shared by
 its group's objects and its threads'. A homeless group joins a task, at the task's first thread

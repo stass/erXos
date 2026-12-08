@@ -31,9 +31,9 @@
  *               record taken for RACE_PATIENCE_NS, judged from the last take.
  *   delivery    A thread's receive read against its label page: a bind's word gives its
  *               label, a notice is a notice, and a word received for a bind that has
- *               since gone, its entry bound again to another thread, gives nothing,
- *               never the new bind's label, at every point the reader may stop
- *               between its receive and its read.
+ *               since gone, its entry bound again to another thread or into a group,
+ *               gives nothing, never the newer bind's label, when the reader stops
+ *               between its receive and its read across either rebind.
  *
  * Prints what it covered and exits 0, or names the first disagreement and exits 1.
  */
@@ -776,6 +776,7 @@ run_race(void)
 
 #define DELIVERY_FIRST	UINT64_C(0x1abe1)
 #define DELIVERY_SECOND	UINT64_C(0x2abe1)
+#define DELIVERY_GROUP	UINT64_C(0x3abe1)
 
 /* One receive's reading of word against the page: what it took and the label it gave. */
 static void
@@ -799,20 +800,24 @@ static void
 run_delivery(void)
 {
 	_Atomic uint64_t page[ERX_BACKEND_GATE_PAGE_WORDS] = { 0 };
-	const uint64_t first = erx_backend_gate_label_bind(page, 3, 1, DELIVERY_FIRST);
+	const uint64_t first = erx_backend_gate_label_store(page, 3, 1, DELIVERY_FIRST);
 	uint64_t second;
 
 	delivery_expect(page, first, ERX_BACKEND_GATE_GOT_DELIVERY, DELIVERY_FIRST, "delivery: a bind's own word");
 	delivery_expect(page, ERX_FIASCO_NOTICE_LABEL, ERX_BACKEND_GATE_GOT_NOTICE, 0, "delivery: the notice");
 	delivery_expect(page, ERX_BACKEND_PARK_OBJECTS_MAX + 1, ERX_BACKEND_GATE_GOT_NOTHING, 0, "delivery: a stray word");
 	delivery_expect(page, 3, ERX_BACKEND_GATE_GOT_NOTHING, 0, "delivery: a group entry's word at a thread");
-	erx_backend_gate_label_set(page, 3, 0);
-	delivery_expect(page, first, ERX_BACKEND_GATE_GOT_DELIVERY, 0, "delivery: an unbound entry's label");
-	second = erx_backend_gate_label_bind(page, 3, 2, DELIVERY_SECOND);
+	(void)erx_backend_gate_label_store(page, 3, 0, 0);
+	delivery_expect(page, first, ERX_BACKEND_GATE_GOT_NOTHING, 0, "delivery: a gone bind's word, after its unbind");
+	second = erx_backend_gate_label_store(page, 3, 2, DELIVERY_SECOND);
 	delivery_expect(page, first, ERX_BACKEND_GATE_GOT_NOTHING, 0,
 	    "delivery: misattributed, a gone bind's word read the next bind's label");
 	delivery_expect(page, second, ERX_BACKEND_GATE_GOT_DELIVERY, DELIVERY_SECOND, "delivery: the next bind's word");
-	printf("delivery: %u reads\n", 7u);
+	(void)erx_backend_gate_label_store(page, 3, 0, 0);
+	(void)erx_backend_gate_label_store(page, 3, 0, DELIVERY_GROUP);
+	delivery_expect(page, second, ERX_BACKEND_GATE_GOT_NOTHING, 0,
+	    "delivery: misattributed, a gone thread bind's word read a group bind's label");
+	printf("delivery: %u reads\n", 8u);
 }
 
 int

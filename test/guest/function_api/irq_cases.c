@@ -142,19 +142,23 @@ irq_executor_helper(uint64_t irq)
 /*
  * An executor is no bind's target (docs/design-fiasco.md, the IRQ row): its wait is its
  * group's ready list, which a thread's deliveries never reach. Its own bind to itself is
- * ERX_ETYPE, and the object stays unbound, so a group then takes it.
+ * ERX_ETYPE, and the object stays unbound, so a group then takes it; the object goes,
+ * whatever the steps answered.
  */
 static bool
 case_irq_executor_target(void)
 {
 	uint64_t irq;
+	bool ok;
 
 	atomic_store(&function_api_done, 0);
 	atomic_store(&helper_ok, (uint32_t)ERX_OK);
-	return (erx_irq_create(ERX_CAP_SELF, 0, ERX_IRQ_SOFT, 0, &irq, NULL) == ERX_OK &&
-	    function_api_spawn_executor(irq_executor_helper, irq) == ERX_OK && function_api_wait_for(&function_api_done, 1) &&
+	if (erx_irq_create(ERX_CAP_SELF, 0, ERX_IRQ_SOFT, 0, &irq, NULL) != ERX_OK)
+		return (false);
+	ok = function_api_spawn_executor(irq_executor_helper, irq) == ERX_OK && function_api_wait_for(&function_api_done, 1) &&
 	    atomic_load(&helper_ok) == (uint32_t)ERX_ETYPE && erx_irq_bind(irq, function_api_group(), LABEL_A) == ERX_OK &&
-	    erx_irq_bind(irq, ERX_CAP_NULL, 0) == ERX_OK);
+	    erx_irq_bind(irq, ERX_CAP_NULL, 0) == ERX_OK;
+	return (erx_cap_close((erx_cap_t){ .raw = irq }) == ERX_OK && ok);
 }
 
 /* An executor's loop on the readiness interface: each round's trigger wakes it, and its label says why. */

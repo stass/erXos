@@ -193,28 +193,16 @@ gate_unlink(erx_backend_gate_entry_t *entry)
 	entry->gate = NULL;
 }
 
-/*
- * A word's parts: the entry in its low bits, then a bit that is set only in the notice's
- * word, then the bind's generation, which is 0 for a group's entry (park.c's dispatcher
- * receives those, and they carry the entry alone) and never for a thread's.
- */
-#define GATE_WORD_STRIDE	(2u * ERX_BACKEND_PARK_OBJECTS_MAX)
-_Static_assert(ERX_FIASCO_NOTICE_LABEL >= ERX_BACKEND_PARK_OBJECTS_MAX && ERX_FIASCO_NOTICE_LABEL < GATE_WORD_STRIDE,
-	  "the notice's word is no bind's: no entry, and no generation");
-
-void
-erx_backend_gate_label_set(_Atomic uint64_t *page, uint32_t entry, uint64_t label)
-{
-	atomic_store_explicit(&page[entry], label, memory_order_release);
-}
+_Static_assert(ERX_FIASCO_NOTICE_LABEL >= ERX_BACKEND_PARK_OBJECTS_MAX && ERX_FIASCO_NOTICE_LABEL < ERX_BACKEND_GATE_WORD_STRIDE,
+    "the notice's word is no bind's: no entry, and no generation");
 
 /* The generation before the label, so a reader that sees this label sees this generation too. */
 uint64_t
-erx_backend_gate_label_bind(_Atomic uint64_t *page, uint32_t entry, uint64_t generation, uint64_t label)
+erx_backend_gate_label_store(_Atomic uint64_t *page, uint32_t entry, uint64_t generation, uint64_t label)
 {
-	atomic_store_explicit(&page[ERX_BACKEND_GATE_GENERATIONS + entry], generation, memory_order_relaxed);
-	erx_backend_gate_label_set(page, entry, label);
-	return (entry + generation * GATE_WORD_STRIDE);
+	atomic_store_explicit(&page[ERX_BACKEND_GATE_GENERATION_BASE + entry], generation, memory_order_relaxed);
+	atomic_store_explicit(&page[entry], label, memory_order_release);
+	return (entry + generation * ERX_BACKEND_GATE_WORD_STRIDE);
 }
 
 /*
@@ -225,7 +213,7 @@ erx_backend_gate_label_bind(_Atomic uint64_t *page, uint32_t entry, uint64_t gen
 erx_backend_gate_got_t
 erx_backend_gate_delivery(const _Atomic uint64_t *page, uint64_t word, uint64_t *label)
 {
-	const uint64_t entry = word % GATE_WORD_STRIDE, generation = word / GATE_WORD_STRIDE;
+	const uint64_t entry = word % ERX_BACKEND_GATE_WORD_STRIDE, generation = word / ERX_BACKEND_GATE_WORD_STRIDE;
 	uint64_t stored;
 
 	if (word == ERX_FIASCO_NOTICE_LABEL)
@@ -233,7 +221,7 @@ erx_backend_gate_delivery(const _Atomic uint64_t *page, uint64_t word, uint64_t 
 	if (entry >= ERX_BACKEND_PARK_OBJECTS_MAX || generation == 0)
 		return (ERX_BACKEND_GATE_GOT_NOTHING);
 	stored = atomic_load_explicit(&page[entry], memory_order_acquire);
-	if (atomic_load_explicit(&page[ERX_BACKEND_GATE_GENERATIONS + entry], memory_order_relaxed) != generation)
+	if (atomic_load_explicit(&page[ERX_BACKEND_GATE_GENERATION_BASE + entry], memory_order_relaxed) != generation)
 		return (ERX_BACKEND_GATE_GOT_NOTHING);
 	*label = stored;
 	return (ERX_BACKEND_GATE_GOT_DELIVERY);

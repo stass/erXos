@@ -103,12 +103,11 @@ typedef struct irq_object {
 	irq_bind_t	bind;
 	uint32_t	entry;	/* its entry of the label page, while bound */
 	bool		made;	/* bound to its receiver, not waiting for a group's home */
+	uint64_t	generation;	/* a made thread bind's (erx_backend_gate_label_store), else 0 */
 	uint64_t	label;	/* the caller's, which the home's label page holds once made */
 } irq_object_t;
 
 static irq_object_t irq_objects[ERX_FIASCO_IRQS_MAX];
-/* The last generation a bind to a thread took (erx_backend_gate_label_bind), 0 before the first. */
-static uint64_t irq_generation;
 
 static void	irq_unbind(irq_object_t *);
 
@@ -154,16 +153,27 @@ irq_label_page(uint32_t home)
 	return (window == 0 ? NULL : (_Atomic uint64_t *)window);
 }
 
-/* Stores label as the entry's on the home task's label page; ERX_EINVAL when the task has given up the page. */
+/*
+ * Stores the object's label and generation as its entry's on the home task's label page,
+ * and the word Fiasco's label carries for it in *word; ERX_EINVAL when the task has given
+ * up the page.
+ */
 static int
-irq_label_store(uint32_t home, uint32_t entry, uint64_t label)
+irq_label_store(uint32_t home, const irq_object_t *object, uint64_t *word)
 {
 	_Atomic uint64_t *const page = irq_label_page(home);
 
 	if (page == NULL)
 		return (ERX_EINVAL);
-	erx_backend_gate_label_set(page, entry, label);
+	*word = erx_backend_gate_label_store(page, object->entry, object->generation, object->label);
 	return (ERX_OK);
+}
+
+/* The group a task's row names as its home, or IRQ_NONE. */
+static uint32_t
+irq_home_group(const erx_fiasco_task_t *row)
+{
+	return (row->group == 0 ? IRQ_NONE : row->group - 1);
 }
 
 static bool
@@ -254,32 +264,32 @@ irq_receiver(const irq_object_t *object, uint32_t *home, uint32_t *thread)
 /*
  * Tries to make a waiting bind: once it has a receiver, stores the label and binds the
  * object to the receiver, setting made; a line stays masked until the holder's ack. A
- * group's bind is the entry alone as Fiasco's label, which the dispatcher posts; a
- * thread's takes the next generation, whose word Fiasco's label carries, so the thread's
- * receive tells this bind's deliveries from an earlier bind's of the same entry
- * (erx_backend_gate_delivery). Before then the bind keeps waiting, made stays false, and
- * the result is ERX_OK; a refusal of the label page or of the kernel's bind is ERX_EINVAL.
+ * group's bind is generation 0, its word the entry alone, which the dispatcher posts; a
+ * thread's takes its task's next generation, whose word Fiasco's label carries, so the
+ * thread's receive tells this bind's deliveries from an earlier bind's of the same entry
+ * (erx_backend_gate_delivery). The count is the task's, so a delivery shows nothing of
+ * another task's binds. Before then the bind keeps waiting, made stays false, and the
+ * result is ERX_OK; a refusal of the label page or of the kernel's bind is ERX_EINVAL.
  */
 static int
 irq_try_make(irq_object_t *object)
 {
-	_Atomic uint64_t *page;
 	uint32_t home, thread;
-	uint64_t word = object->entry;
+	uint64_t word;
 
 	if (!irq_receiver(object, &home, &thread))
 		return (ERX_OK);
-	page = irq_label_page(home);
-	if (page == NULL)
-		return (ERX_EINVAL);
+	object->generation = 0;
 	if (object->bind.to == IRQ_TO_THREAD) {
-		/* At one bind a microsecond the generations last thousands of years. */
-		if (irq_generation + 1 >= ERX_BACKEND_GATE_GENERATION_END)
+		erx_fiasco_task_t *const row = erx_fiasco_task(home);
+
+		/* At one bind a microsecond a task's generations last over four thousand years. */
+		if (row->thread_binds + 1 >= ERX_BACKEND_GATE_GENERATION_END)
 			return (ERX_EINVAL);
-		word = erx_backend_gate_label_bind(page, object->entry, ++irq_generation, object->label);
-	} else {
-		erx_backend_gate_label_set(page, object->entry, object->label);
+		object->generation = ++row->thread_binds;
 	}
+	if (irq_label_store(home, object, &word) != ERX_OK)
+		return (ERX_EINVAL);
 	if (l4_error(l4_rcv_ep_bind_thread(irq_cap(object), (l4_cap_idx_t)erx_fiasco_task_thread_cap(home, thread), word)) < 0)
 		return (ERX_EINVAL);
 	object->made = true;
@@ -293,9 +303,9 @@ irq_try_make(irq_object_t *object)
  * or none. The join's admission left the home room for every object (erx_fiasco_group_admit).
  */
 static void
-irq_entry_settle(irq_object_t *object, uint32_t home)
+irq_entry_settle(irq_object_t *object, uint32_t group, uint32_t home)
 {
-	const uint64_t used = irq_entries_used(object->bind.group, home, object);
+	const uint64_t used = irq_entries_used(group, home, object);
 
 	if ((used & (UINT64_C(1) << object->entry)) != 0)
 		object->entry = irq_free_entry(used);
@@ -327,32 +337,35 @@ irq_bind_new(irq_object_t *object, irq_bind_t to, uint64_t label, uint64_t used)
 static int
 irq_relabel(irq_object_t *object, uint64_t label)
 {
+	const uint64_t was = object->label;
 	uint32_t home, thread;
-	int status;
+	uint64_t word;
 
-	if (object->made && irq_receiver(object, &home, &thread)) {
-		status = irq_label_store(home, object->entry, label);
-		if (status != ERX_OK)
-			return (status);
-	}
 	object->label = label;
+	if (object->made && irq_receiver(object, &home, &thread) && irq_label_store(home, object, &word) != ERX_OK) {
+		object->label = was;
+		return (ERX_EINVAL);
+	}
 	return (ERX_OK);
 }
 
 /*
  * The bind goes: Fiasco masks a line it detaches, and owes a software object's later
- * fire to the next bind. The entry's label is cleared first, so a group's delivery still
- * listed under it reports 0, which names no sink; a thread's receive of a word already
- * taken is told apart by its generation.
+ * fire to the next bind. The entry's label is cleared first, generation 0 with label 0,
+ * so a group's delivery still listed under it reports 0, which names no sink, and a
+ * thread's receive of a word already taken reads another generation and is nothing.
  */
 static void
 irq_unbind(irq_object_t *object)
 {
 	uint32_t home, thread;
+	uint64_t word;
 
 	if (object->made) {
+		object->generation = 0;
+		object->label = 0;
 		if (irq_receiver(object, &home, &thread))
-			(void)irq_label_store(home, object->entry, 0);
+			(void)irq_label_store(home, object, &word);
 		(void)l4_irq_detach(irq_cap(object));
 	}
 	object->bind = (irq_bind_t){ .to = IRQ_TO_NONE };
@@ -538,7 +551,7 @@ erx_fiasco_irq_bind_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg
 		to = (irq_bind_t){ .to = IRQ_TO_THREAD, .thread = { .task = task, .index = thread } };
 		if (irq_bound(object))
 			return (irq_same(&object->bind, &to) ? irq_relabel(object, label) : ERX_ENOTSUP);
-		return (irq_bind_new(object, to, label, irq_entries_used(row->group == 0 ? IRQ_NONE : row->group - 1, task, NULL)));
+		return (irq_bind_new(object, to, label, irq_entries_used(irq_home_group(row), task, NULL)));
 	}
 	to = (irq_bind_t){ .to = IRQ_TO_GROUP, .group = erx_fiasco_group_named(task, erx_fiasco_arg_object_record(target)) };
 	if (!irq_group_allowed(task, to.group))
@@ -614,7 +627,7 @@ erx_fiasco_irq_group_ready(uint32_t record)
 		if (!irq_to_group(object, record) || object->made)
 			continue;
 		if (homed)
-			irq_entry_settle(object, home);
+			irq_entry_settle(object, record, home);
 		if (irq_try_make(object) != ERX_OK)
 			irq_unbind(object);
 	}

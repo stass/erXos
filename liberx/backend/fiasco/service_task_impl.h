@@ -111,6 +111,8 @@ typedef struct erx_fiasco_task {
 	uint8_t			 seat[ERX_FIASCO_TASK_THREADS];	/* erx_seat of the slot its create named, in its domain's run */
 	/* A bit for each thread its create made an executor, the class the task's own record keeps only for itself. */
 	uint64_t		 executors[ERX_FIASCO_TASK_THREAD_MAP_WORDS];
+	/* The generations its thread binds have taken (irq.c), 0 before the first. */
+	uint64_t		 thread_binds;
 	/* Thread n's pair, its thread and its semaphore, from its create's take until its deletion; none in the root's row. */
 	erx_slot_pair_t		 thread_pairs[ERX_FIASCO_TASK_THREADS];
 	erx_log_rate_t		 log_rate;	/* what its erx_debug_log lines have cost, zero at its start */
@@ -132,6 +134,15 @@ static inline bool
 erx_fiasco_task_thread_executor(const erx_fiasco_task_t *row, uint32_t index)
 {
 	return (((row->executors[index / 64] >> (index % 64)) & 1) != 0);
+}
+
+/* Records whether its create makes the row's thread index an executor. */
+static inline void
+erx_fiasco_task_thread_executor_set(erx_fiasco_task_t *row, uint32_t index, bool executor)
+{
+	const uint64_t bit = UINT64_C(1) << (index % 64);
+
+	row->executors[index / 64] = executor ? row->executors[index / 64] | bit : row->executors[index / 64] & ~bit;
 }
 /*
  * The live task whose row names the group record as its home, by a scan of the rows:

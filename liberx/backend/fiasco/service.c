@@ -607,8 +607,7 @@ erx_fiasco_thread_create_body(const erx_fiasco_caller_t *calling, const erx_fias
 	start = (uint64_t *)(void *)&record->start;
 	for (size_t word = 0; word < sizeof(record->start) / sizeof(uint64_t); word++)
 		start[word] = atomic_load_explicit(&from->utcb.mr[word], memory_order_relaxed);
-	row->executors[index / 64] = (row->executors[index / 64] & ~(UINT64_C(1) << (index % 64))) |
-	    (uint64_t)(request->thread_class == ERX_THREAD_CLASS_EXECUTOR) << (index % 64);
+	erx_fiasco_task_thread_executor_set(row, index, request->thread_class == ERX_THREAD_CLASS_EXECUTOR);
 	row->threads[index] = ERX_FIASCO_TASK_THREAD_CREATED;
 	erx_fiasco_group_join(task, group);
 	reply->second = erx_fiasco_thread_semaphore_cap(index);
