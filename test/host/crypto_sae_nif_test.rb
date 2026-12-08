@@ -66,7 +66,6 @@ class CryptoSaeNifTest < Minitest::Test
     ebin
   end
 
-  # The object list of the tree's Makefile.in, which stock's configured makefile lacks sae.o in.
   # OpenSSL's P-256 routines sae.c calls, from the tree's perlasm (Erx::HostP256): the
   # host's shared libcrypto, which the configured makefile links, need not export them.
   def p256_objects(app)
@@ -75,6 +74,7 @@ class CryptoSaeNifTest < Minitest::Test
     Erx::HostP256.objects(root: ROOT, directory: directory, compiler: ENV.fetch('ERX_CLANG', 'clang'))
   end
 
+  # The object list of the tree's Makefile.in, which stock's configured makefile lacks sae.o in.
   def objects(app)
     text = File.read(File.join(app, 'c_src', 'Makefile.in'))
     list = text[/^CRYPTO_OBJS = ((?:[^\n]*\\\n)*[^\n]*)$/, 1] or raise 'no CRYPTO_OBJS in crypto Makefile.in'
