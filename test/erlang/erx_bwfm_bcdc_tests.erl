@@ -78,6 +78,9 @@ data_header_and_offset_test() ->
     ?assertEqual({ok, <<>>}, ?B:data(<<16#20, 0, 0, 1, "abcd">>)),
     ?assertEqual({drop, bcdc_data_offset}, ?B:data(<<16#20, 0, 0, 2, "abcdefg">>)),
     ?assertEqual({drop, bcdc_short}, ?B:data(<<16#20, 0, 0>>)),
+    %% Another interface's frame, from fuzz_bwfm_bcdc's seed 1: only wlan0, interface 0, is made.
+    ?assertEqual({drop, bcdc_interface}, ?B:data(<<36, 0, 8, 0, 187, 227, 138, 80>>)),
+    ?assertEqual({drop, bcdc_interface}, ?B:data(<<16#20, 0, 1, 0, "frame">>)),
     [?assertEqual({drop, bcdc_flags}, ?B:data(Header)) || Header <- [<<1, 0, 0, 0>>, <<2, 0, 0, 0>>, <<0, 8, 0, 0>>,
                                                                  <<0, 0, 16#10, 0>>]].
 

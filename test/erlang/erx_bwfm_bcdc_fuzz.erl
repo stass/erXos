@@ -84,6 +84,10 @@ data_reference(Bytes) when byte_size(Bytes) < 4 -> {drop, bcdc_short};
 data_reference(<<Flags, Priority, Flags2, _/binary>>) when Flags band 3 =/= 0; Priority band 16#F8 =/= 0;
                                                             Flags2 band 16#F0 =/= 0 ->
     {drop, bcdc_flags};
+%% The interface is the low 4 bits of the second flags; the chip process makes only wlan0,
+%% interface 0, and brcmfmac too drops a frame of an interface it has not made
+%% (FreeBSD 15.1.0 brcmfmac bcdc.c:57-58, 299-303).
+data_reference(<<_:2/binary, Flags2, _/binary>>) when Flags2 band 16#0F =/= 0 -> {drop, bcdc_interface};
 data_reference(<<_:3/binary, Words, Rest/binary>>) when Words * 4 > byte_size(Rest) -> {drop, bcdc_data_offset};
 data_reference(<<_:3/binary, Words, _:Words/binary-unit:32, Frame/binary>>) -> {ok, Frame}.
 
