@@ -13,7 +13,6 @@ erx_firmware_request docs/todo-liberx.md
 erx_gate_bind test/guest/native_space/guest.c
 erx_ipc_call docs/todo-liberx.md
 erx_ipc_reply_wait docs/todo-liberx.md
-erx_ipc_wait test/guest/native_space/guest.c
 erx_log_read test/fixtures/log_hosted_probe.c
 erx_log_take test/fixtures/log_hosted_probe.c
 erx_mem_copy test/guest/native_space/guest.c
