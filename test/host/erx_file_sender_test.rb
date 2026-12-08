@@ -32,7 +32,7 @@ class ErxFileSenderTest < Minitest::Test
     # lock comes on an entry whose row the owner still holds, and is answered eagain.
     Fault.new(name: 'an entry freed at its cancel', file: CORE,
               from: '            emit({send, Owner, {cancel, element(2, Record)}}, put_peer(Domain, Peer1, Core))',
-              to: '            {_, Core1} = free(Domain, wait, Entry, owner_done(Owner, put_peer(Domain, Peer1, Core))), ' \
+              to: '            {_, Core1} = free(Domain, wait, Entry, put_peer(Domain, Peer1, Core)), ' \
                   'emit({send, Owner, {cancel, element(2, Record)}}, Core1)',
               caught_by: 'one_count_of_work_entries_test'),
     # An owner's end that keeps its entries: their callers are never answered, and a
@@ -50,7 +50,8 @@ class ErxFileSenderTest < Minitest::Test
               caught_by: 'a_held_read_holds_up_nothing_test'),
     # A cancelled record answered held sent again: its caller's flush never ends.
     Fault.new(name: 'a cancelled held record sent again', file: CORE,
-              from: "held_again(Domain, #entry{cancelled = true} = E, Core) ->\n    deliver(Domain, E, {error, eintr}, Core);\n",
+              from: "take_reply(Domain, #entry{cancelled = true} = E, {ok, held}, Core) ->\n" \
+                    "    answered(Domain, [{E, {error, eintr}}], Core);\n",
               to: '',
               caught_by: 'a_cancel_finds_a_held_read_where_it_is_test'),
     # A cancel that reaches only locks: a held read is never flushed.
@@ -58,6 +59,18 @@ class ErxFileSenderTest < Minitest::Test
               from: '                                  [Entry || Entry := E <- Wait#pool.held, Mine(E)])',
               to: '                                  [Entry || Entry := #entry{record = {lock, _, _, _, _, _, _, _}} = E <- Wait#pool.held, Mine(E)])',
               caught_by: 'a_cancel_finds_a_held_read_where_it_is_test'),
+    # A monitor of the owner with every record: each record at an owner crosses the domains
+    # with a monitor signal of its own (docs/design-file-requests.md#crossings).
+    Fault.new(name: 'a monitor of the owner with every record', file: CORE,
+              from: '        #{Owner := _} -> Core;',
+              to: '        #{Owner := _} -> emit({monitor, owner, Owner}, Core);',
+              caught_by: 'a_read_is_one_message_each_way_test'),
+    # An answered record settled before the queued records go: the close of an open made for a
+    # caller that has ended takes the freed entry ahead of the record queued for it.
+    Fault.new(name: 'a close ahead of a queued record', file: CORE,
+              from: '    lists:foldl(fun({E, Answer}, C) -> settle(Domain, E, Answer, C) end, refill(Domain, Replied), Answered).',
+              to: '    refill(Domain, lists:foldl(fun({E, Answer}, C) -> settle(Domain, E, Answer, C) end, Replied, Answered)).',
+              caught_by: 'a_close_for_an_ended_caller_passes_no_queued_record_test'),
     # A record for an owner of the sender's own domain, whose reply no envelope brings.
     Fault.new(name: "a record for the sender's own domain sent", file: SENDER,
               from: '    case DomainOf(self()) of', to: '    case none of',

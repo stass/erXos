@@ -114,7 +114,7 @@ handle_info(?ERX_FILE_MSG_CANCEL(Caller, Ref), State) ->
 handle_info({erx_origin, Domain, ?ERX_FILE_MSG_REPLY(Tag, Reply)}, State) ->
     {noreply, step(fun(Core) -> erx_file_sender_core:reply(Domain, Tag, Reply, Core) end, State)};
 handle_info({'DOWN', Monitor, process, Pid, _}, #state{monitors = Monitors} = State) ->
-    case [Role || {Role, P} := M <- Monitors, P =:= Pid, M =:= Monitor] of
+    case [Role || Role <- [caller, owner], maps:get({Role, Pid}, Monitors, none) =:= Monitor] of
         [Role] ->
             {noreply, step(fun(Core) -> erx_file_sender_core:down(Role, Pid, Core) end,
                            State#state{monitors = maps:remove({Role, Pid}, Monitors)})};

@@ -22,8 +22,11 @@ holding no work entry. So the domain's records at that domain never pass
 the pools, whichever callers made them and whichever owners take them.
 
 An entry is freed only at its reply, or with every entry at its owner when
-the owner ends (a monitor of the owner, which also ends with its domain's
-connection), and then answers `{error, eio}`. At a `held` reply the record
+the owner ends, and then answers `{error, eio}`. The core learns of that
+end by one monitor of the owner, asked for with the first record sent
+there and kept until the owner ends, which also ends with its domain's
+connection; so a record at an owner already monitored crosses the domains
+alone, and its reply alone comes back. At a `held` reply the record
 is sent again on a wait entry, unless its caller has ended or cancelled it.
 A `cancel` takes no entry and frees none: it goes only for a record on a
 wait entry, once, on its own tag. Generations come from one counter for
@@ -32,22 +35,22 @@ core forgets.
 
 For each caller the core keeps how many of its records are queued or in
 flight and the opens it holds at other domains: an `open`'s reply, or a
-`mkdir`'s with `hold`, adds
-one, the caller's `close` takes it away. It asks for a monitor of a caller
-while the caller has either, and of an owner while an entry is in flight
-at it. At a caller's end its records lose their destination, each of its
-records on a wait entry is cancelled, none answered `held` is sent again, and each of its opens is closed; an open whose
-reply finds its caller gone is closed too. A reply whose tag names no
-entry in flight of that domain is dropped and counted.
+`mkdir`'s with `hold`, adds one, the caller's `close` takes it away. It
+asks for a monitor of a caller while the caller has either. At a caller's
+end its records lose their destination, each of its records on a wait
+entry is cancelled, none answered `held` is sent again, and each of its
+opens is closed; an open whose reply finds its caller gone is closed too.
+A reply whose tag names no entry in flight of that domain is dropped and
+counted.
 
-Effects, in order:
+Effects, in order; a step answers its callers before it sends anything:
 * `{send, Owner, Record}`: the tagged record, or a `cancel`, to its owner.
 * `{reply, Caller, Ref, Reply}`: the reply to the record the caller sent
   under `Ref`, held to its record by erx_file_grammar:decode_reply/2.
 * `{monitor, Role, Pid}` and `{demonitor, Role, Pid}`: begin or end the
   one monitor of Pid as a caller or as an owner, the Role. A process's
   end in a role, reported by down/3, ends that monitor, so no demonitor
-  follows it.
+  follows it; an owner's monitor ends only so.
 """.
 
 -export([new/1, submit/6, cancel/3, reply/4, down/3, info/1]).
@@ -88,8 +91,9 @@ Effects, in order:
 -record(core, {fresh :: #peer{},
                peers = #{} :: #{domain() => #peer{}},
                callers = #{} :: #{pid() => #caller{}},
-               %% Each owner with entries in flight: its domain and how many.
-               owners = #{} :: #{pid() => {domain(), pos_integer()}},
+               %% Each owner a record was sent to that has not ended, monitored,
+               %% and its domain.
+               owners = #{} :: #{pid() => domain()},
                %% The generation of the next record sent.
                generation = 0 :: non_neg_integer(),
                dropped = 0 :: non_neg_integer(),
@@ -140,8 +144,7 @@ cancel(Caller, Ref, #core{peers = Peers} = Core) ->
                       Peer1 = Peer#peer{work = Work#pool{held = maps:map(fun(_, E) -> Mark(E) end, Work#pool.held)},
                                         queue = queue:from_list(lists:map(Mark, Queued)),
                                         held = queue:from_list(Kept)},
-                      C1 = lists:foldl(fun(E, Acc) -> deliver(Domain, E, {error, eintr}, Acc) end,
-                                       put_peer(Domain, Peer1, C), Unsent ++ Gone),
+                      C1 = answered(Domain, [{E, {error, eintr}} || E <- Unsent ++ Gone], put_peer(Domain, Peer1, C)),
                       lists:foldl(fun(Entry, Acc) -> cancelled(Domain, Entry, Acc) end, C1,
                                   [Entry || Entry := E <- Wait#pool.held, Mine(E)])
               end, Core, Peers),
@@ -155,20 +158,14 @@ the freed entry, and passes the reply, held to its record, to the
 caller, or closes again an open made for a caller that has ended. A
 `held` reply sends the record again on a wait entry instead, or answers
 its caller `{error, eintr}` if it cancelled the record, or drops it if
-the caller has ended.
+the caller has ended. The caller's answer comes before every other effect.
 """.
 -spec reply(domain(), term(), term(), core()) -> {[effect()], core()}.
 reply(Domain, Tag, Reply, #core{peers = Peers, dropped = Dropped} = Core) ->
     case in_flight(Tag, Peers, Domain) of
         {ok, Pool, Entry} ->
-            {#entry{owner = Owner, record = Record} = E, Core1} = free(Domain, Pool, Entry, Core),
-            Core2 = refill(Domain, Core1),
-            case erx_file_grammar:decode_reply(Record, Reply) of
-                %% Sent again before the owner's count drops, so its monitor stays.
-                {ok, held} -> finish(owner_done(Owner, held_again(Domain, E, Core2)));
-                {ok, Valid} -> finish(deliver(Domain, E, Valid, owner_done(Owner, Core2)));
-                {error, eio} = Invalid -> finish(deliver(Domain, E, Invalid, owner_done(Owner, Core2)))
-            end;
+            {#entry{record = Record} = E, Core1} = free(Domain, Pool, Entry, Core),
+            finish(take_reply(Domain, E, erx_file_grammar:decode_reply(Record, Reply), Core1));
         none ->
             finish(Core#core{dropped = Dropped + 1})
     end.
@@ -198,14 +195,20 @@ info(#core{peers = Peers, callers = Callers, owners = Owners, dropped = Dropped}
       queued => lists:sum([queue:len(Queue) + queue:len(Held) || _ := #peer{queue = Queue, held = Held} <- Peers]),
       callers => map_size(Callers), owners => map_size(Owners), dropped => Dropped}.
 
-%% A record its owner answered held: sent again on a wait entry, or answered
-%% eintr if its caller cancelled it, or dropped once its caller has ended.
-held_again(_, #entry{to = none}, Core) ->
-    Core;
-held_again(Domain, #entry{cancelled = true} = E, Core) ->
-    deliver(Domain, E, {error, eintr}, Core);
-held_again(Domain, E, Core) ->
-    admit(E#entry{held = true}, Domain, Core).
+%% A freed entry's decoded reply. A record its owner answered held is
+%% dropped once its caller has ended, answered eintr if its caller
+%% cancelled it, or else sent again on a wait entry, behind the queued
+%% records the freed entry lets go.
+take_reply(Domain, #entry{to = none}, {ok, held}, Core) ->
+    refill(Domain, Core);
+take_reply(Domain, #entry{cancelled = true} = E, {ok, held}, Core) ->
+    answered(Domain, [{E, {error, eintr}}], Core);
+take_reply(Domain, E, {ok, held}, Core) ->
+    admit(E#entry{held = true}, Domain, refill(Domain, Core));
+take_reply(Domain, E, {ok, Valid}, Core) ->
+    answered(Domain, [{E, Valid}], Core);
+take_reply(Domain, E, {error, eio} = Invalid, Core) ->
+    answered(Domain, [{E, Invalid}], Core).
 
 %%% Admission
 
@@ -248,7 +251,7 @@ send(PoolName, #entry{owner = Owner, record = Record} = Item, Domain, Peer,
     Pool1 = Pool#pool{held = Held#{Entry => Item#entry{record = Tagged}}, free = Free},
     Core1 = put_peer(Domain, put_pool(PoolName, Pool1, Peer),
                      Core#core{generation = (Generation + 1) band ?GENERATION_MAX}),
-    owner_busy(Owner, Domain, emit({send, Owner, Tagged}, Core1)).
+    watch(Owner, Domain, emit({send, Owner, Tagged}, Core1)).
 
 %% Sends the queued records of each queue, oldest first, while each finds
 %% an entry, then forgets a domain with nothing in flight or queued; the one
@@ -305,13 +308,26 @@ free(Domain, PoolName, Entry, #core{peers = Peers} = Core) ->
     Pool1 = Pool#pool{held = maps:remove(Entry, Held), free = [Entry | Free]},
     {E, put_peer(Domain, put_pool(PoolName, Pool1, Peer), Core)}.
 
-%% A freed entry's answer: to its caller, whose open it may add, or, for an
-%% open made for a caller that has ended, a close of that open.
-deliver(Domain, #entry{to = {Caller, Ref}, owner = Owner, record = Record}, Answer, Core) ->
-    Core1 = emit({reply, Caller, Ref, Answer}, Core),
+%% The one way a step answers records that have left their pools, each
+%% with its answer: every live caller's answer first, then the queued
+%% records that the freed entries let go, then what each answered record
+%% leaves (settle/4). An open made for a caller that has ended is so closed
+%% behind the queued records, never ahead of them.
+answered(Domain, Answered, Core) ->
+    Replied = lists:foldl(fun({E, Answer}, C) -> reply_to_caller(E, Answer, C) end, Core, Answered),
+    lists:foldl(fun({E, Answer}, C) -> settle(Domain, E, Answer, C) end, refill(Domain, Replied), Answered).
+
+reply_to_caller(#entry{to = {Caller, Ref}}, Answer, Core) ->
+    emit({reply, Caller, Ref, Answer}, Core);
+reply_to_caller(#entry{to = none}, _, Core) ->
+    Core.
+
+%% What an answered entry leaves: its caller's count and opens, or the close
+%% of an open made for a caller that has ended.
+settle(Domain, #entry{to = {Caller, _}, owner = Owner, record = Record}, Answer, Core) ->
     caller(Caller, fun(#caller{records = N} = C) -> opened(Domain, Owner, Record, Answer, C#caller{records = N - 1}) end,
-           Core1);
-deliver(Domain, #entry{to = none, owner = Owner, record = Record}, Answer, Core) ->
+           Core);
+settle(Domain, #entry{to = none, owner = Owner, record = Record}, Answer, Core) ->
     case made_open(Record, Answer) of
         {ok, Open} -> admit(#entry{owner = Owner, record = {close, none, Open}, to = none}, Domain, Core);
         none -> Core
@@ -400,25 +416,22 @@ cancelled(Domain, Entry, #core{peers = Peers} = Core) ->
 
 %%% Owners
 
-owner_busy(Owner, Domain, #core{owners = Owners} = Core) ->
+%% The monitor of an owner a record is sent to, asked for once and kept
+%% until the owner ends: an owner is a tree's, which lives as long as the
+%% tree, so the monitors held are one for each live tree the domain uses.
+watch(Owner, Domain, #core{owners = Owners} = Core) ->
     case Owners of
-        #{Owner := {Domain, N}} -> Core#core{owners = Owners#{Owner := {Domain, N + 1}}};
-        #{} -> emit({monitor, owner, Owner}, Core#core{owners = Owners#{Owner => {Domain, 1}}})
+        #{Owner := _} -> Core;
+        #{} -> emit({monitor, owner, Owner}, Core#core{owners = Owners#{Owner => Domain}})
     end.
 
-owner_done(Owner, #core{owners = Owners} = Core) ->
-    case map_get(Owner, Owners) of
-        {_, 1} -> emit({demonitor, owner, Owner}, Core#core{owners = maps:remove(Owner, Owners)});
-        {Domain, N} -> Core#core{owners = Owners#{Owner := {Domain, N - 1}}}
-    end.
-
-%% An owner's end: every entry in flight at it is freed, queued records
-%% take the freed entries, and each freed record answers eio. The opens
+%% An owner's end: every entry in flight at it is freed and answers eio,
+%% and then queued records take the freed entries. The opens
 %% callers hold there stay until each caller closes them or ends, and that
 %% close answers eio as a record for an ended owner does.
 owner_down(Owner, #core{owners = Owners} = Core) ->
     case Owners of
-        #{Owner := {Domain, _}} ->
+        #{Owner := Domain} ->
             #peer{work = Work, wait = Wait, held = HeldQueue} = Peer = peer(Domain, Core),
             Keys = [{Name, Entry} || {Name, #pool{held = Held}} <- [{work, Work}, {wait, Wait}],
                                      Entry := #entry{owner = O} <- Held, O =:= Owner],
@@ -426,7 +439,7 @@ owner_down(Owner, #core{owners = Owners} = Core) ->
             {Unsent, Kept} = lists:partition(fun(#entry{owner = O}) -> O =:= Owner end, queue:to_list(HeldQueue)),
             Core0 = put_peer(Domain, Peer#peer{held = queue:from_list(Kept)}, Core#core{owners = maps:remove(Owner, Owners)}),
             {Freed, Core1} = lists:mapfoldl(fun({Name, Entry}, C) -> free(Domain, Name, Entry, C) end, Core0, Keys),
-            lists:foldl(fun(E, C) -> deliver(Domain, E, {error, eio}, C) end, refill(Domain, Core1), Freed ++ Unsent);
+            answered(Domain, [{E, {error, eio}} || E <- Freed ++ Unsent], Core1);
         #{} ->
             Core
     end.

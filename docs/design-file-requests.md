@@ -1252,8 +1252,21 @@ other domain, and no handler, bridge or caller sends to the
 connection, so a handler goes on with its program's calls on `/tmp`,
 its signals and its exit. Nothing is refused, so nothing is sent again
 and the records keep their order. The sender learns of an owner's end
-by one monitor of the owner, made with its first record there, which
-the flag keeps from suspending too. The hop through the sender costs a
+by one monitor of the owner, made with its first record there and kept
+until the owner ends, which the flag keeps from suspending too; so a
+record at an owner already monitored crosses alone, and its reply comes
+back alone, with no monitor signal in the caller's wait. The monitors
+held are one for each live owner pid the domain's records have named:
+with the namespace's grants, one for each live tree the domain has sent
+to, as an owner is a tree's and lives as long as the tree. Each counts
+256 bytes of the owner's runtime's `peer_held` for the connection, 4 MiB,
+or 64 KiB, room for 256 links and monitors, where the owner is the
+system domain's ([design-domains.md](design-domains.md#the-peer)). Past
+it, that runtime answers the monitor with a `DOWN` at once, after the
+record it follows has reached the owner, and the sender answers that
+owner's records `eio` as at its end: such a record may have run, and the
+owner keeps its row and any open it made until its grant or the
+client's connection ends. The hop through the sender costs a
 message each way inside the domain, 1.6 us each by the lean path's
 stamps ([The ladder](#the-ladder)), on records that cost 39 to 72 us
 at rung 3; record lanes remove the sender with the hop.
@@ -2304,7 +2317,7 @@ the programs suite on QEMU; the others run on the host.
 | a 4 KiB `write` into new pages of a file in `/tmp` | the core's reserve empty | the program's kernel calls; steps; `short` answers; page fetches | 1; 2; 1; 1 |
 | an `unlink` of the last name of a closed 64 KiB file in `/tmp` | the reserve full | steps; pages returned to the domain, after the step | 1; 16 |
 | `stat` of a path of three names on another domain's tree whose names and attributes its owner filled | | records each way through the lanes; Erlang messages in either domain; opens made; rows left after the reply | 1 and 1; 0; 0; 0 |
-| the same at rung 3, on a stand-in owner | | messages each way between the domains; messages each way inside the client domain, through its sender; the owner's messages to any other process; opens made; the owner's rows after the reply | 1 and 1; 1 and 1; 0; 0; 0 |
+| the same at rung 3, on a stand-in owner | after a first record at that owner | frames each way between the domains, monitor signals among them; messages each way inside the client domain, through its sender; the owner's messages to any other process; opens made; the owner's rows after the reply | 1 and 1; 1 and 1; 0; 0; 0 |
 | a `mkdir` with `hold`, as the window system's client makes a window | a grant's owner over a stand-in tree, then the same grant with its opens spent | records handed to the owner for the directory and its open; opens made; directories made once the opens are spent | 1; 1; 0 |
 | a `write` of 4 KiB on another domain's file, then a `read` of it from a second client | | records handed to the owner; change reports in the owner's reply; the second client's answer | 1; 1; the bytes written |
 | `open`, a 4 KiB `read` and `close` on the same | | messages each way for each, the deferred `close` among them; copies of the read's bytes on both sides; the owner's rows and opens after the `close`'s reply | 1 and 1 each; 4: the cached block goes into the reply uncopied, then into the connection's lane, out of it, into the data slot, into the caller's buffer; 0 and 0 |

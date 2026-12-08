@@ -103,13 +103,13 @@ goes to the document of the subsystem its component pointer names.
   'ns rename mount top' and 'ns rename bind top' of
   test/integration/runtime_prim_file_test.rb and the root case of
   test/integration/prim_file_compare.erl change with it.
-* [Medium] File sender (erlang/apps/erx/src/erx_file_sender_core.erl, `held_again`, `admit`,
-  `owner_done`): a record answered `held` that finds no free wait entry is queued in its
-  peer's held queue without counting toward its owner, so when that was the owner's last
-  record the sender stops monitoring it; if the owner then ends, the queued record is not
-  answered `eio` until a wait entry frees or its caller cancels or ends. Counting queued
-  held records in the owner's busy count, with a case where the domain's wait entries are
-  all taken and the owner ends, closes it.
+* [Low] File sender (erlang/apps/erx/src/erx_file_sender_core.erl, `owner_down`): an owner
+  whose runtime refuses the sender's monitor past `peer_held` (`DOWN` with `system_limit`) is
+  taken as ended after its first record there has reached it, so that record and any in
+  flight are answered `eio` though they may have run, and the owner keeps their rows and any
+  open made, which a later record on the same entry meets as `eagain`. Handing the `DOWN`
+  reason to the core, which keeps the entries in flight on `system_limit` and asks for the
+  monitor again with the next record there, is one way to close it.
 * [Medium] A shared tree takes its messages by exclusion (erlang/apps/erx_files/src/erx_fs.erl,
   `received/2`, `tree_message/2`): every bare message the owner does not recognise reaches the
   tree's handle_info/2, so a new owner message or a tree monitor colliding with the owner's

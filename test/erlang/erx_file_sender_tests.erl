@@ -8,8 +8,9 @@
 %% two: no owner meets a second record on an entry it holds, every record
 %% of a live caller is answered once, a cancel goes only for a waiting lock,
 %% the sender monitors exactly the callers with records or opens and the
-%% owners with records in flight, and once every caller has ended and every
-%% owner has answered, nothing is held and every open made is closed once.
+%% live owners it has sent records to, and once every caller has ended and
+%% every owner has answered, nothing is held and every open made is closed
+%% once.
 %% The process, erx_file_sender, is run against stand-in owners for the
 %% Tests rows. test/host/erx_file_sender_test.rb runs these with seeded
 %% faults.
@@ -191,8 +192,8 @@ effect({demonitor, Role, Pid}, {#world{monitors = Monitors} = W, Downs}) ->
     {W#world{monitors = maps:remove({Role, Pid}, Monitors)}, Downs}.
 
 %% After every step: the core holds what the owners hold, and monitors
-%% exactly the live callers with records or opens and the live owners with
-%% records in flight.
+%% exactly the live callers with records or opens and the live owners it
+%% has sent a record to.
 check(#world{core = Core, rows = Rows, held = Held, sent = Sent, answers = Answers, holds = Holds,
              monitors = Monitors, ended = Ended} = W) ->
     #{held := InFlight} = ?CORE:info(Core),
@@ -201,7 +202,7 @@ check(#world{core = Core, rows = Rows, held = Held, sent = Sent, answers = Answe
                     maps:get(C, Holds, []) =/= []
                         orelse lists:any(fun({Ref, {C1, _}}) -> C1 =:= C andalso not is_map_key(Ref, Answers) end,
                                          maps:to_list(Sent))],
-    Owners = [O || O := Records <- Held, map_size(Records) > 0],
+    Owners = maps:keys(Held),
     ?assertEqual(lists:sort([{caller, C} || C <- Callers] ++ [{owner, O} || O <- Owners]),
                  lists:sort(maps:keys(Monitors))),
     W.
@@ -216,7 +217,8 @@ drain(W) ->
     W2 = answer_all(lists:foldl(fun(C, Acc) -> step({'end', C}, Acc) end, W1,
                                 [C || C <- ?CALLERS, not is_map_key(C, Ended)])),
     ?assertEqual(#{}, W2#world.opens),
-    ?assertMatch(#{held := 0, queued := 0, callers := 0, owners := 0}, ?CORE:info(W2#world.core)),
+    ?assertMatch(#{held := 0, queued := 0, callers := 0}, ?CORE:info(W2#world.core)),
+    ?assertEqual(map_size(W2#world.held), maps:get(owners, ?CORE:info(W2#world.core))),
     W2.
 
 answer_all(W) ->
@@ -270,7 +272,7 @@ pools_test() ->
     {[], Core3} = ?CORE:submit(c1, r3, d1, o1, record(read), Core2),
     ?assertMatch(#{held := 2, queued := 1}, ?CORE:info(Core3)),
     %% The answer to the work entry sends the queued read on it, in a new generation.
-    {[{send, o1, {read, {work, 0, 2}, _, _, _}}, {reply, c1, r2, ok}], Core4} =
+    {[{reply, c1, r2, ok}, {send, o1, {read, {work, 0, 2}, _, _, _}}], Core4} =
         ?CORE:reply(d1, {work, 0, 1}, ok, Core3),
     %% A cancel goes for the waiting lock alone, once, and frees nothing.
     {[], Core4a} = ?CORE:cancel(c1, r3, Core4),
@@ -297,17 +299,43 @@ queued_records_go_in_order_test() ->
     %% The wait entry frees first: the head of the queue, a read, still waits.
     {[{reply, c1, r0, ok}], Core4} = ?CORE:reply(d1, {wait, 0, 0}, ok, Core3),
     ?assertMatch(#{queued := 3}, ?CORE:info(Core4)),
-    {[{send, o1, {read, Tag2, _, 2, _}}, {send, o1, {lock, {wait, 0, _}, _, _, _, _, _, true}}, _ | _], Core5} =
+    {[{reply, c1, r1, {ok, <<>>}}, {send, o1, {read, Tag2, _, 2, _}}, {send, o1, {lock, {wait, 0, _}, _, _, _, _, _, true}},
+      {demonitor, caller, c1}], Core5} =
         ?CORE:reply(d1, {work, 0, 1}, {ok, <<>>}, Core4),
     ?assertMatch({work, 0, _}, Tag2),
-    {[{send, o1, {read, _, _, 4, _}} | _], _} = ?CORE:reply(d1, Tag2, {ok, <<>>}, Core5).
+    {[{reply, c2, r2, {ok, <<>>}}, {send, o1, {read, _, _, 4, _}}], _} = ?CORE:reply(d1, Tag2, {ok, <<>>}, Core5).
 
-%% A reply that breaks its record's grammar answers eio and frees its entry.
+%% A reply that breaks its record's grammar answers eio and frees its entry;
+%% the owner's monitor stays.
 a_malformed_reply_answers_eio_test() ->
     {_, Core} = ?CORE:submit(c1, r1, d1, o1, record(read), ?CORE:new(1)),
-    {[{demonitor, owner, o1}, {reply, c1, r1, {error, eio}}, {demonitor, caller, c1}], Core1} =
+    {[{reply, c1, r1, {error, eio}}, {demonitor, caller, c1}], Core1} =
         ?CORE:reply(d1, {work, 0, 0}, {ok, binary:copy(<<0>>, 9)}, Core),
-    ?assertMatch(#{held := 0, callers := 0, owners := 0}, ?CORE:info(Core1)).
+    ?assertMatch(#{held := 0, callers := 0, owners := 1}, ?CORE:info(Core1)).
+
+%% A record its owner answered held, waiting for a wait entry another
+%% owner's record takes: the owner's monitor stays, and the owner's end
+%% answers the record eio.
+a_held_record_waiting_for_a_wait_entry_ends_with_its_owner_test() ->
+    {_, Core1} = ?CORE:submit(c1, r1, d1, o2, record(stream), ?CORE:new(1)),
+    {[{send, o2, {read, {wait, 0, 1}, _, _, _}}], Core2} = ?CORE:reply(d1, {work, 0, 0}, held, Core1),
+    {[{send, o1, {read, {work, 0, 2}, _, _, _}}, {monitor, owner, o1}], Core3} =
+        ?CORE:submit(c1, r2, d1, o1, record(stream), Core2),
+    {[], Core4} = ?CORE:reply(d1, {work, 0, 2}, held, Core3),
+    ?assertMatch(#{queued := 1, owners := 2}, ?CORE:info(Core4)),
+    {[{reply, c1, r2, {error, eio}}], Core5} = ?CORE:down(owner, o1, Core4),
+    ?assertMatch(#{queued := 0, owners := 1}, ?CORE:info(Core5)).
+
+%% An open answered after its caller ended is closed behind the record that
+%% was queued for the entry the open's answer frees, never ahead of it.
+a_close_for_an_ended_caller_passes_no_queued_record_test() ->
+    {_, Core1} = ?CORE:submit(c1, r1, d1, o1, record(open), ?CORE:new(1)),
+    {[{monitor, caller, c2}], Core2} = ?CORE:submit(c2, r2, d1, o1, {read, none, 1, 2, 8}, Core1),
+    {_, Core3} = ?CORE:down(caller, c1, Core2),
+    {[{send, o1, {read, {work, 0, 1}, 1, 2, 8}}], Core4} = ?CORE:reply(d1, {work, 0, 0}, {ok, 5, [{0, 0, 5}]}, Core3),
+    ?assertMatch(#{held := 1, queued := 1}, ?CORE:info(Core4)),
+    {[{reply, c2, r2, {ok, <<>>}}, {send, o1, {close, {work, 0, 2}, 5}}, {demonitor, caller, c2}], _} =
+        ?CORE:reply(d1, {work, 0, 1}, {ok, <<>>}, Core4).
 
 %%% The process against stand-in owners
 
@@ -368,7 +396,8 @@ an_owners_end_test() ->
               ?assertEqual(lists:duplicate(?RECORDS, {error, eio}), [R || {_, R} <- replies(A)]),
               answer_until(Second, fun() -> length(replies(A)) =:= ?RECORDS + 1 end),
               ?assertMatch({_, {ok, <<>>}}, lists:last(replies(A))),
-              until(fun() -> maps:get(owners, erx_file_sender:info()) =:= 0 end)
+              %% The first owner's monitor ended with it; the second's stays.
+              until(fun() -> maps:get(owners, erx_file_sender:info()) =:= 1 end)
       end).
 
 %% a_record_outlives_its_caller_test (host, the Erlang process's half): a
@@ -386,7 +415,7 @@ a_record_outlives_its_caller_test() ->
               answer_until(Owner, fun() -> maps:get(closes, owner_state(Owner)) =:= 1 end),
               answer_until(Owner, fun() -> maps:get(held, erx_file_sender:info()) =:= 0 end),
               ?assertMatch(#{opens := #{}, held := 0, eagain := 0}, owner_state(Owner)),
-              ?assertMatch(#{held := 0, queued := 0, callers := 0, owners := 0}, erx_file_sender:info())
+              ?assertMatch(#{held := 0, queued := 0, callers := 0, owners := 1}, erx_file_sender:info())
       end).
 
 %% A mkdir with hold makes an open as an open does: one answered after its
@@ -420,7 +449,7 @@ an_open_held_by_an_ended_caller_test() ->
               [answer_until(O, fun() -> maps:get(opens, owner_state(O)) =/= #{} end) || O <- Owners],
               until(fun() -> length(replies(A)) =:= 2 end),
               until(fun() -> maps:get(held, erx_file_sender:info()) =:= 0 end),
-              ?assertMatch(#{callers := 1, owners := 0}, erx_file_sender:info()),
+              ?assertMatch(#{callers := 1, owners := 2}, erx_file_sender:info()),
               stop(A),
               [answer_until(O, fun() -> maps:get(closes, owner_state(O)) =:= 1 end) || O <- Owners],
               [?assertMatch(#{opens := #{}}, owner_state(O)) || O <- Owners]
@@ -446,18 +475,31 @@ no_stopped_server_holds_the_sender_test() ->
               exit(Stopped, kill)
       end).
 
-%% The counting row of an Erlang caller's read at rung 3 on a stand-in owner:
-%% one message each way through the sender, and one each way to the owner.
+%% The counting row of an Erlang caller's read at rung 3 on a stand-in owner,
+%% after the first record at that owner: one message each way through the
+%% sender, and one frame each way between the domains, monitor signals
+%% counted, so the sender's monitor of the owner outlives the read.
 a_read_is_one_message_each_way_test() ->
     with_sender(
       fun(Domains) ->
               Owner = stand_in(Domains, 2),
               Sender = whereis(erx_file_sender),
-              erlang:trace(Sender, true, ['receive', send]),
-              Ref = erx_file_sender:send(Owner, record(read)),
-              answer_until(Owner, fun() -> maps:get(received, owner_state(Owner)) =:= 1 end),
-              receive ?ERX_FILE_MSG_ANSWER(Ref, {ok, <<>>}) -> ok after ?DEADLINE -> error(no_reply) end,
-              erlang:trace(Sender, false, ['receive', send]),
+              Read = fun(N) ->
+                             Ref = erx_file_sender:send(Owner, record(read)),
+                             answer_until(Owner, fun() -> #{received := R, order := O} = owner_state(Owner),
+                                                          {R, O} =:= {N, []} end),
+                             receive ?ERX_FILE_MSG_ANSWER(Ref, {ok, <<>>}) -> Ref after ?DEADLINE -> error(no_reply) end
+                     end,
+              _ = Read(1),
+              %% The monitors the sender holds, by reference, and the ones it
+              %% makes while traced, from each monitor call's return.
+              Held = #{M => Pid || {_, Pid} := M <- element(4, sys:get_state(Sender))},
+              Calls = [{erlang, monitor, 2}, {erlang, demonitor, 2}],
+              [erlang:trace_pattern(MFA, [{'_', [], [{return_trace}]}], [global]) || MFA <- Calls],
+              erlang:trace(Sender, true, ['receive', send, call]),
+              Ref = Read(2),
+              erlang:trace(Sender, false, ['receive', send, call]),
+              [erlang:trace_pattern(MFA, false, [global]) || MFA <- Calls],
               Trace = erlang:trace_delivered(Sender),
               receive {trace_delivered, Sender, Trace} -> ok end,
               Events = trace_events(Sender),
@@ -465,8 +507,33 @@ a_read_is_one_message_each_way_test() ->
                             {send, ?ERX_FILE_MSG_RECORD(Sender, _), Owner},
                             {'receive', {erx_origin, 2, ?ERX_FILE_MSG_REPLY(_, _)}},
                             {send, ?ERX_FILE_MSG_ANSWER(Ref, _), _}],
-                           Events),
-              ?assertMatch(#{received := 1}, owner_state(Owner))
+                           [E || E <- Events, element(1, E) =/= call, element(1, E) =/= return_from]),
+              %% Between the domains: the record out, the reply in, and no
+              %% monitor or demonitor of the owner. The sender's own calls
+              %% for its caller stay inside the domain.
+              Out = [E || {send, _, To} = E <- Events, To =:= Owner]
+                  ++ [E || {_, Pid} = E <- monitor_calls(Events, Held), Pid =:= Owner],
+              In = [E || {'receive', {erx_origin, _, _}} = E <- Events],
+              ?assertEqual({1, 1}, {length(Out), length(In)}),
+              ?assertMatch(#{received := 2}, owner_state(Owner))
+      end).
+
+%% An owner that ends with a record in flight, after an earlier record there
+%% was answered: the monitor the first record made still reports the end,
+%% and the second record answers eio.
+an_owner_that_ends_mid_call_fails_the_call_test() ->
+    with_sender(
+      fun(Domains) ->
+              Owner = stand_in(Domains, 2),
+              A = caller(),
+              run(A, fun() -> erx_file_sender:send(Owner, record(read)) end),
+              answer_until(Owner, fun() -> length(replies(A)) =:= 1 end),
+              run(A, fun() -> erx_file_sender:send(Owner, record(read)) end),
+              until(fun() -> maps:get(held, owner_state(Owner)) =:= 1 end),
+              stop(Owner),
+              until(fun() -> length(replies(A)) =:= 2 end),
+              ?assertMatch([{_, {ok, <<>>}}, {_, {error, eio}}], replies(A)),
+              ?assertMatch(#{held := 0, owners := 0}, erx_file_sender:info())
       end).
 
 %% A process that is both a caller and an owner, monitored in each role,
@@ -482,7 +549,7 @@ a_caller_that_is_also_an_owner_test() ->
               receive ?ERX_FILE_MSG_ANSWER(Ref, {ok, <<"1">>}) -> ok after ?DEADLINE -> error(no_reply) end,
               Cancel = erx_file_sender:send(self(), {cancel, none}),
               receive ?ERX_FILE_MSG_ANSWER(Cancel, {error, einval}) -> ok after ?DEADLINE -> error(no_refusal) end,
-              ?assertMatch(#{held := 0, queued := 0, callers := 0, owners := 0}, erx_file_sender:info())
+              ?assertMatch(#{held := 0, queued := 0, callers := 0, owners := 1}, erx_file_sender:info())
       end).
 
 %% An owner of the sender's own domain is reached directly, never through
@@ -513,10 +580,23 @@ a_stray_reply_is_counted_test() ->
 trace_events(Sender) ->
     receive
         {trace, Sender, 'receive', Message} -> [{'receive', Message} | trace_events(Sender)];
-        {trace, Sender, send, Message, To} -> [{send, Message, To} | trace_events(Sender)]
+        {trace, Sender, send, Message, To} -> [{send, Message, To} | trace_events(Sender)];
+        {trace, Sender, call, {M, F, Args}} -> [{call, M, F, Args} | trace_events(Sender)];
+        {trace, Sender, return_from, _, Value} -> [{return_from, Value} | trace_events(Sender)]
     after 0 ->
         []
     end.
+
+%% Each monitor and demonitor in traced Events, with the process it names:
+%% a demonitor names its monitor by reference, Known or made in Events.
+monitor_calls([{call, erlang, monitor, [process, Pid]}, {return_from, Ref} | Events], Known) ->
+    [{monitor, Pid} | monitor_calls(Events, Known#{Ref => Pid})];
+monitor_calls([{call, erlang, demonitor, [Ref, _]} | Events], Known) ->
+    [{demonitor, map_get(Ref, Known)} | monitor_calls(Events, Known)];
+monitor_calls([_ | Events], Known) ->
+    monitor_calls(Events, Known);
+monitor_calls([], _) ->
+    [].
 
 %%% Helpers
 
@@ -659,7 +739,7 @@ a_held_read_holds_up_nothing_test() ->
     {[{send, o1, {read, {work, 2, G}, ?STREAM, 16, 8}}], Core4} = ?CORE:submit(c1, {r, 16}, d1, o1, Stream(16), Core3),
     {[], Core5} = ?CORE:reply(d1, {work, 2, G}, held, Core4),
     ?assertMatch(#{held := 18, queued := 1}, ?CORE:info(Core5)),
-    {[{send, o1, {read, {wait, 0, _}, ?STREAM, 16, 8}}, {reply, c1, {r, 0}, {ok, <<"x">>}}], Core6} =
+    {[{reply, c1, {r, 0}, {ok, <<"x">>}}, {send, o1, {read, {wait, 0, _}, ?STREAM, 16, 8}}], Core6} =
         ?CORE:reply(d1, {wait, 0, 1}, {ok, <<"x">>}, Core5),
     ?assertMatch(#{held := 18, queued := 0}, ?CORE:info(Core6)).
 
@@ -678,7 +758,7 @@ a_cancel_finds_a_held_read_where_it_is_test() ->
     {[{send, o1, {read, {work, 0, 2}, _, _, _}}], C4} = ?CORE:submit(c1, b, d1, o1, Stream(2), C3),
     {[], C5} = ?CORE:cancel(c1, b, C4),
     {[{reply, c1, b, {error, eintr}}], C6} = ?CORE:reply(d1, {work, 0, 2}, held, C5),
-    {[_, {reply, c1, a, {error, eintr}} | _], C7} = ?CORE:reply(d1, {wait, 0, 1}, {error, eintr}, C6),
+    {[{reply, c1, a, {error, eintr}} | _], C7} = ?CORE:reply(d1, {wait, 0, 1}, {error, eintr}, C6),
     ?assertMatch(#{held := 0, queued := 0}, ?CORE:info(C7)),
     {_, C8} = ?CORE:submit(c1, d, d1, o1, Stream(4), ?CORE:new(1)),
     {_, C9} = ?CORE:reply(d1, {work, 0, 0}, held, C8),
