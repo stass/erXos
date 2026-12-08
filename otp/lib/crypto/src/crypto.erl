@@ -4796,6 +4796,12 @@ hash_equals(A, B) ->
 
 hash_equals_nif(_A, _B) -> ?nif_stub.
 
+%% Every argument of SAE's functions but the curve may be a secret, and an
+%% exception raised in a NIF carries the NIF's arguments in its stack trace, so
+%% each SAE call's exception is raised again here with none: its trace names
+%% the function by its arity alone.
+-define(sae_call(Call), try Call catch error:SaeCallReason -> erlang:error(SaeCallReason, none) end).
+
 -doc """
 SAE's password element for hash-to-element: PT, the sum of the simplified SWU
 images (RFC 9380, 6.6.2) of `U1` and `U2`, each a 48-byte hashed value reduced
@@ -4803,7 +4809,7 @@ modulo the curve's prime.
 
 A point is SEC1's uncompressed form, `<<4, X:32/binary, Y:32/binary>>`. Raises
 `badarg` for a curve other than `secp256r1`, a hashed value of another length,
-or two hashed values whose images cancel.
+or two hashed values whose images cancel. No exception carries an argument.
 """.
 -doc(#{group => <<"Utility Functions">>}).
 -spec sae_pt(Curve, U1, U2) -> PT
@@ -4812,7 +4818,7 @@ or two hashed values whose images cancel.
                U2 :: binary(),
                PT :: binary().
 sae_pt(Curve, U1, U2) ->
-    ?nif_call(sae_pt_nif(Curve, U1, U2)).
+    ?sae_call(sae_pt_nif(Curve, U1, U2)).
 
 -doc """
 SAE's commit: `PWE = Val x PT`, the scalar `(Rand + Mask) mod r` and the
@@ -4823,7 +4829,7 @@ are any 32 bytes, and the answer is `retry`, with nothing computed past the
 check, when either is outside 2 to `r - 1` or the scalar is below 2. Raises
 `badarg` for a curve other than `secp256r1`, a `PT` that is not a point of the
 curve in uncompressed form, a `Val` of another length or out of range, or a
-`Rand` or `Mask` of another length.
+`Rand` or `Mask` of another length. No exception carries an argument.
 """.
 -doc(#{group => <<"Utility Functions">>}).
 -spec sae_commit(Curve, PT, Val, Rand, Mask) -> {PWE, Scalar, Element} | retry
@@ -4836,7 +4842,7 @@ curve in uncompressed form, a `Val` of another length or out of range, or a
                Scalar :: binary(),
                Element :: binary().
 sae_commit(Curve, PT, Val, Rand, Mask) ->
-    ?nif_call(sae_commit_nif(Curve, PT, Val, Rand, Mask)).
+    ?sae_call(sae_commit_nif(Curve, PT, Val, Rand, Mask)).
 
 -doc """
 SAE's shared secret: the x-coordinate of
@@ -4846,7 +4852,7 @@ SAE's shared secret: the x-coordinate of
 `Rand` and `PeerScalar` are 32 bytes big-endian, from 2 to the group's order
 less one. Raises `badarg` for a curve other than `secp256r1`, a scalar of
 another length or out of range, or a point that is not of the curve in
-uncompressed form.
+uncompressed form. No exception carries an argument.
 """.
 -doc(#{group => <<"Utility Functions">>}).
 -spec sae_key(Curve, PWE, Rand, PeerScalar, PeerElement) -> K | infinity
@@ -4857,7 +4863,7 @@ uncompressed form.
                PeerElement :: binary(),
                K :: binary().
 sae_key(Curve, PWE, Rand, PeerScalar, PeerElement) ->
-    ?nif_call(sae_key_nif(Curve, PWE, Rand, PeerScalar, PeerElement)).
+    ?sae_call(sae_key_nif(Curve, PWE, Rand, PeerScalar, PeerElement)).
 
 sae_pt_nif(_Curve, _U1, _U2) -> ?nif_stub.
 sae_commit_nif(_Curve, _PT, _Val, _Rand, _Mask) -> ?nif_stub.

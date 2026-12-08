@@ -432,9 +432,8 @@ ask for them; the system release never does.
 * **`crypto`** takes one edit: `sae_pt/3`, `sae_commit/5` and
   `sae_key/5` on `secp256r1`, each a whole secret-dependent step of
   WiFi's SAE, so no secret of the exchange becomes an Erlang integer,
-  over OpenSSL's `EC_POINT_mul`, `EC_POINT_add` and BIGNUM with every
-  point decoded and checked by `EC_POINT_oct2point`; their additions and
-  field arithmetic are not yet constant-time, a residual WiFi records
+  constant-time over the field and point routines of OpenSSL's P-256
+  method, whose assembly the tree's OpenSSL holds
   ([design-wifi.md](design-wifi.md#otps-crypto-saes-arithmetic)).
   Its NIF is built as `crypto.a` against
   `openssl/`'s `libcrypto.a` and linked into the interpreter and BeamAsm

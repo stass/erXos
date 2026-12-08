@@ -2402,7 +2402,7 @@ scalar exceeds 1 (`dragonfly.c:185-218`, called from
 `sae_derive_commit`, `sae.c:1344-1362`); like it, the holder gives up
 at the hundredth draw, which only a broken generator reaches, and
 answers `unavailable`. Whether the peer's element lies on the curve is
-decided once, by `EC_POINT_oct2point` inside `sae_key/5`; `erx_sae`
+decided once, by `sae_key/5`'s curve check; `erx_sae`
 takes the holder's `bad_element` as the same drop as a failed parse,
 counted as `bad_element`, and the exchange goes on to the peer's
 genuine commit.
@@ -2416,8 +2416,8 @@ returns keying to committed, as it was before that commit. While
 keying, any other commit is dropped, counted as `sae_unexpected`, so
 the station confirms only over the commit whose KCK it asked for, whatever order the events arrive in; a
 refusal still ends the exchange, and nothing is sent again, since the
-peer's commit answered the station's. How far the three functions are constant-time is a
-residual of [Security](#security). A network that offers SAE without
+peer's commit answered the station's. The three functions are constant-time
+([OTP's `crypto`](#otps-crypto-saes-arithmetic)). A network that offers SAE without
 hash-to-element in its RSNXE (bit 5, `ieee802_11_defs.h:632`) is not an
 SAE candidate: hunting-and-pecking derives its element per exchange, in
 answer to the peer, and is out of scope.
@@ -3140,30 +3140,52 @@ A point is SEC1's uncompressed form, `<<4, X:32/binary, Y:32/binary>>`;
 a scalar is 32 bytes big-endian, from 2 to the group's order less one,
 except `Val`, from 1, as its derivation from the two addresses gives;
 `sae_commit`'s `Rand` and `Mask` are any 32 bytes.
-Every point enters through `EC_POINT_oct2point`, which refuses one off
-the curve (`c_src/ec.c:739` uses it already), so no operation runs on an
-invalid point; a point not of that form, a scalar out of range, a hashed
-value of another length, two hashed values whose images cancel, the
-point at infinity as an argument and any curve but `secp256r1` raise
-`badarg`. Every intermediate value lives in the NIF's OpenSSL objects
-and is cleared before the call returns, except the copies OpenSSL's
-multiplication makes of its scalar and the point's multiples, which it
-frees unwiped (`ecp_nistz256.c:769-770`), a residual of
-[Security](#security). The
-multiplications are `EC_POINT_mul` with one point and its scalar, which
-OpenSSL 3.5.9 in the tree computes by the P-256 method's windowed
-multiplication, constant-time for a scalar below the order
-(`ecp_nistz256.c:605-642`), which the range check ensures, or, under a
-generic method, by its Montgomery ladder for a scalar times a variable
-point (`openssl/crypto/ec/ec_mult.c:485-494`). The point additions, the
-negation, the scalar sum and the SWU map's field arithmetic use
-OpenSSL's general `EC_POINT_add` and BIGNUM routines, which are not
-constant-time: the P-256 method's addition is the generic
-`ossl_ec_GFp_simple_add` (`ecp_nistz256.c:1591`), whose arithmetic and
-branches depend on the coordinates (`ecp_smpl.c:702-721`). That is a
-residual of [Security](#security), whose fix is inside these three
-functions and changes nothing above them. Groups 20 and 21 add their
-curves to `Curve` when SAE needs them. Nothing else of `crypto` changes,
+A point is refused unless both coordinates are below the prime and
+satisfy the curve's equation, so no operation runs on an invalid point;
+a point not of that form, a scalar out of range, a hashed value of
+another length, two hashed values whose images cancel, and any curve but
+`secp256r1` raise `badarg`. A NIF's exception carries the NIF's
+arguments in its stack trace, and every argument but the curve may be a
+secret, so each function raises its NIF's exception again with no
+arguments: its trace names the function by its arity alone.
+
+The arithmetic is constant-time by construction. `sae.c` computes over
+the field and point routines of OpenSSL's P-256 method, which the
+tree's OpenSSL writes in assembly for each architecture that has the
+method and declares in no header (`ecp_nistz256.c:85-130, 250-256`):
+Montgomery multiplication, squaring, addition, subtraction and negation
+modulo the prime, and Jacobian point addition and doubling, each taking
+the same instructions and touching the same memory whatever the values.
+On them it builds inversion, the square test and the square root as
+exponentiations by public exponents, the SWU map with masked selects for
+its three choices, a Montgomery ladder over all 256 bits of a scalar,
+and the scalar sum and range checks on limbs. No code of `sae.c`
+branches on a value or indexes memory by one; each step branches once,
+on its answer, which the caller sees anyway. The point addition
+branches once below it, doubling when its two inputs are the same
+finite point (`ecp_nistz256-armv8.pl`, `.Ladd_double`): the ladder's
+two points always differ by the base, PT's sum meets the case only when
+the two images are equal, and K's sum only for a peer element equal to
+the peer's scalar times PWE: a peer that sends that for a guessed
+password learns whether the guess was right, one guess per exchange, as
+the exchange's confirm tells it anyway. `sae.c` calls no BIGNUM or
+`EC_POINT` routine and no allocator, so it leaves no copy of a secret in
+freed memory: every value it derives lives on the stack, in the frames
+of the step, its helpers and OpenSSL's routines, and each step clears
+the stack below it, well past the deepest of those frames, once it
+returns. The host test holds these properties: `sae.c`'s object file
+calls only the listed routines; built with the compiler's edge-coverage
+hooks, it takes the same edges in the same order for requests that
+differ only in secret values, a check at the compiler's intermediate
+level that does not see a select the back end turns into a branch, nor
+OpenSSL's assembly; and no secret a step derived is found on the stack
+below its caller after it returns.
+The method's assembly is built for AArch64 and x86-64, the
+architectures erXos and its development hosts run; a libcrypto without
+it cannot link `sae.c`.
+Groups 20 and 21 add their
+curves to `Curve`, over constant-time routines of their own, when SAE
+needs them. Nothing else of `crypto` changes,
 and nothing in the network domain calls it.
 
 Only the key holder's arithmetic calls the three functions
@@ -3492,18 +3514,6 @@ sound as the firmware that runs them.
 
 **Residuals,** each recorded in [TODO.md](../TODO.md):
 
-* **SAE is not constant-time throughout.** The three functions of
-  [OTP's `crypto`](#otps-crypto-saes-arithmetic) keep every secret out of
-  Erlang integers and multiply in constant time, but their point
-  additions, negation, scalar sum and the SWU map's field arithmetic use
-  OpenSSL's general `EC_POINT_add` and BIGNUM routines, whose time and
-  branches depend on the values (`ecp_smpl.c:702-721`). PT's map runs
-  once, when a secret is given, never in answer to a frame; the per
-  exchange steps run in answer to the peer, which can time them over the
-  air through the station's requests. The fix is inside the three
-  functions: the P-256 method's own field and point routines, which the
-  tree's OpenSSL holds (`ecp_nistz256.c:110, 250-252`) and does not
-  export. It blocks release.
 * **The development key holder contains and seals nothing.** Before the
   release placement, the holder is a process of the WiFi domain and
   the PMKs and PTs sit unsealed in its `keys` file on the data
@@ -4128,9 +4138,12 @@ code under test ran.
   two parties' `sae_key/5` agree on K; the scalar equals
   `(Rand + Mask) mod r` computed independently; `retry` for a scalar of 0
   or 1 and for `Rand` 1 or `r`; `badarg` for off-curve points,
-  out-of-range scalars and wrong-length hashed values. Seeded: the
-  oct2point check skipped; the element not negated; the scalar's check
-  against 2 removed.
+  out-of-range scalars and wrong-length hashed values, with no argument
+  in its stack trace; the same edges of `sae.c` for requests that differ
+  only in secret values, no call outside the P-256 routines, and no
+  secret left on the stack below the caller.
+  Seeded: the curve check skipped; the element not negated; the scalar's
+  check against 2 removed; y's sign taken by a branch.
 
 **Differential against independent implementations.** wpa_supplicant
 2.12 and hostapd 2.12, run unmodified, give recordings with a known
@@ -4815,8 +4828,8 @@ were checked against it; brcmfmac's `fweh.h` was fetched again from
 FreeBSD's commit above, its SHA-256 matching the table, for the event
 numbers and the flags' link bit.
 
-**In the tree:** OpenSSL 3.5.9's `crypto/ec/ec_mult.c` and
-`crypto/ec/ecp_nistz256.c`, and OTP 29.1.2's `lib/crypto`, each recorded
+**In the tree:** OpenSSL 3.5.9's `crypto/ec/ec_curve.c`,
+`crypto/ec/ecp_nistz256.c` and `crypto/ec/asm/ecp_nistz256-armv8.pl`, and OTP 29.1.2's `lib/crypto`, each recorded
 in its `ORIGIN.md`; the facts records
 [research-sdhci-bcm2711.md](research-sdhci-bcm2711.md) and
 [research-wifi-pi4.md](research-wifi-pi4.md), the second written from

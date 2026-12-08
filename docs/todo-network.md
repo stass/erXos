@@ -798,33 +798,14 @@ handing call's socket process exit and its connection's, is not yet looked for. 
   ([design-wifi.md](design-wifi.md#decisions), 1), and the
   release manifest check refuses a `wifi` row without `wpa_key` or with
   `wpa_admin`.
-* [Medium] WiFi, SAE not constant-time throughout
-  ([design-wifi.md](design-wifi.md#security)): `crypto:sae_pt/3`,
-  `sae_commit/5` and `sae_key/5` multiply in constant time, but their
-  point additions, negation, scalar sum and SWU map use OpenSSL's general
-  `EC_POINT_add` and BIGNUM routines, whose time and branches depend on
-  the values (`openssl/crypto/ec/ecp_smpl.c:702-721`), as do the range
-  checks on `rand` (`BN_cmp`, `otp/lib/crypto/c_src/sae.c`); the per-exchange
-  steps answer the peer, who can time them over the air. It blocks
-  release. The fix is inside the three functions, over the P-256
-  method's own field and point routines (`ecp_nistz256.c:110, 250-252`).
-* [Medium] WiFi, SAE's secrets left in freed memory
-  ([design-wifi.md](design-wifi.md#otps-crypto-saes-arithmetic)): OpenSSL's P-256
-  multiplication frees its copy of the scalar and its table of the point's multiples with
-  `OPENSSL_free`, unwiped (`openssl/crypto/ec/ecp_nistz256.c:769-770`), and the generic
-  ladder frees its copy of the point with `EC_POINT_free` (`ec_mult.c:412`), so `rand`,
-  `mask` and PWE material outlive `sae_commit/5` and `sae_key/5` in the holder's heap.
-  The fix is in the tree's OpenSSL: `OPENSSL_clear_free` and `EC_POINT_clear_free` there,
-  checked by a target build. It blocks release.
-* [Medium] WiFi, `crypto:sae_key/5`'s `badarg` on the peer's scalar or element carries
-  PWE and `rand` in its stack trace's NIF frame (`otp/lib/crypto/c_src/ec.c`): the holder
-  catches `error:badarg` without binding the stack trace, with a test that plants the leak.
 * [Low] crypto, SAE's NIFs run on a normal scheduler (`otp/lib/crypto/c_src/crypto.c`);
   measure `sae_pt/3` and `sae_key/5` on the Raspberry Pi 4 and flag them
   `ERL_NIF_DIRTY_JOB_CPU_BOUND` if a call passes 1 ms.
 * [Low] crypto, `sae.o` is built whatever the libcrypto, while `ec.c` keeps a `HAVE_EC`
-  fallback; against a libcrypto without EC `sae.c` fails to compile
-  (`otp/lib/crypto/c_src/Makefile.in`). Guard `sae.c` by `OPENSSL_NO_EC` or drop the stubs.
+  fallback; against a libcrypto without EC, or without the P-256 method's assembly whose
+  routines `sae.c` calls, `sae.c` fails to compile or link
+  (`otp/lib/crypto/c_src/Makefile.in`). Guard `sae.c` by `OPENSSL_NO_EC` and
+  `ECP_NISTZ256_ASM`, or drop the stubs.
 * [Low] WiFi, `test/host/crypto_sae_nif_test.rb` overrides stock's configured makefile's
   `CRYPTO_OBJS`, which leaves out `crypto_callback.o` for an oracle configured with a static
   libcrypto, and reads the object list from the tree's `Makefile.in` by pattern; configure
@@ -832,7 +813,9 @@ handing call's socket process exit and its connection's, is not yet looked for. 
   (`test/erlang/crypto_sae_tests.erl`) do not name the failing case; one labelled generator
   case each would.
 * [Low] WiFi, `test/host/crypto_sae_test.rb` and the `crypto_sae` fuzz target link the
-  host's libcrypto (any OpenSSL 3 or later, found by `pkg-config`), and
+  host's libcrypto (any OpenSSL 3 or later, found by `pkg-config`, that exports the P-256
+  method's routines, as Homebrew's dylib does and a Linux distribution's versioned
+  `libcrypto.so` does not), and
   `crypto_sae_nif_test.rb` the one stock OTP was configured with, not the tree's 3.5.9,
   which is built only for the target; building `openssl/` for the host, as
   `Erx::Libcrypto` does for the target, would test the code that ships.

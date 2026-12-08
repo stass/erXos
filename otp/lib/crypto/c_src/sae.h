@@ -10,10 +10,11 @@
  * take byte strings out.
  *
  * A point is SEC1's uncompressed form, 0x04 then X and Y of 32 bytes each;
- * a scalar is 32 bytes big-endian. Every point is decoded by
- * EC_POINT_oct2point, which refuses one off the curve, and every
- * value a step makes is cleared before it returns. A step writes its outputs
- * only when it answers SAE_OK, and leaves OpenSSL's error queue to its caller.
+ * a scalar is 32 bytes big-endian. A point whose coordinates are not below
+ * p or do not satisfy the curve's equation is refused. Each step takes the
+ * same time and the same path whatever the values of its arguments, given
+ * their sizes and its answer, and clears every value it makes before it
+ * returns; it writes its outputs only when it answers SAE_OK.
  */
 
 #ifndef SAE_H
@@ -29,8 +30,7 @@ typedef enum {
 	SAE_OK,
 	SAE_BADARG,	/* a malformed or out-of-range argument */
 	SAE_RETRY,	/* sae_commit: rand, mask or their sum outside 2 to r - 1 */
-	SAE_INFINITY,	/* sae_key: the shared point is the point at infinity */
-	SAE_FAILED	/* OpenSSL failed, as when it cannot allocate */
+	SAE_INFINITY	/* sae_key: the shared point is the point at infinity */
 } sae_status_t;
 
 /* An argument: size bytes at data, checked against the size it must have. */

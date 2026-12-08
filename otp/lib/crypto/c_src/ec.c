@@ -992,26 +992,20 @@ static int sae_nif_args(ErlNifEnv* env, int argc, const ERL_NIF_TERM argv[], sae
     return 1;
 }
 
-/*
- * The term for sae.c's answer, ok when it is SAE_OK. OpenSSL's error queue,
- * which a refused point leaves an entry in, is emptied on every answer.
- */
+/* The term for sae.c's answer, ok when it is SAE_OK. */
 static ERL_NIF_TERM sae_nif_result(ErlNifEnv* env, sae_status_t status, ERL_NIF_TERM ok)
 {
-    ERR_clear_error();
     switch (status) {
     case SAE_OK:
         return ok;
-    case SAE_BADARG:
-        return enif_make_badarg(env);
     case SAE_RETRY:
         return enif_make_atom(env, "retry");
     case SAE_INFINITY:
         return enif_make_atom(env, "infinity");
-    case SAE_FAILED:
+    case SAE_BADARG:
         break;
     }
-    return EXCP_ERROR(env, "SAE arithmetic failed");
+    return enif_make_badarg(env);
 }
 
 ERL_NIF_TERM sae_pt_nif(ErlNifEnv* env, int argc, const ERL_NIF_TERM argv[])

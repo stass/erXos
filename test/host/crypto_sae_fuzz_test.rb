@@ -21,10 +21,11 @@ class CryptoSaeFuzzTest < Minitest::Test
   COMPILER = ENV.fetch('ERX_CLANG', 'clang')
   Seed = Data.define(:fault, :anchor, :replacement, :failure)
   SEEDS = [
-    Seed.new(fault: 'the size check on a point removed', anchor: 'in.size != SAE_POINT_BYTES || ', replacement: '',
-             failure: /ERROR: AddressSanitizer/),
-    Seed.new(fault: 'the range check on a scalar cut to a loose upper bound', anchor: '!sae_in_range(c, out, low)',
-             replacement: 'BN_cmp(out, c->r) >= low', failure: /deadly signal/)
+    Seed.new(fault: "the size check on the peer's element removed",
+             anchor: " ||\n\t    peer_scalar.size != SAE_SCALAR_BYTES || peer_element.size != SAE_POINT_BYTES)",
+             replacement: " ||\n\t    peer_scalar.size != SAE_SCALAR_BYTES)", failure: /ERROR: AddressSanitizer/),
+    Seed.new(fault: 'the range check on a scalar losing its floor', anchor: ' & ~sae_less_mask(out, &floor)',
+             replacement: ' & ~(sae_less_mask(out, &floor) & 0)', failure: /deadly signal/)
   ].freeze
 
   def setup

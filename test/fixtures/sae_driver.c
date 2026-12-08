@@ -14,10 +14,21 @@
  *   commit PT VAL RAND MASK           -> ok PWE SCALAR ELEMENT
  *   key PWE RAND PEER_SCALAR PEER_ELEMENT -> ok K
  *
- * or, for any of them, the status's name: badarg, retry, infinity or
- * failed. A malformed request stops the driver.
+ * or, for any of them, the status's name: badarg, retry or infinity. A
+ * malformed request stops the driver.
+ *
+ * With -t, each answer ends in "trace EDGES HASH": how many edges of sae.c's
+ * control flow the request took and a hash of their sequence, counted by the
+ * coverage hooks below when sae.c is built with
+ * -fsanitize-coverage=trace-pc-guard, so a test can see whether two requests
+ * took the same path.
+ *
+ * With -d DUMP, each answer is followed by DUMP_BYTES of the stack below
+ * answer()'s frame, where the step just ran, appended to the file DUMP, so a
+ * test can look there for what the step left behind.
  */
 
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,11 +37,34 @@
 
 #define LINE_MAX_BYTES	1024
 #define ARGS_MAX	4
+#define DUMP_BYTES	16384
 
 static const char *const status_names[] = {
 	[SAE_OK] = "ok", [SAE_BADARG] = "badarg", [SAE_RETRY] = "retry",
-	[SAE_INFINITY] = "infinity", [SAE_FAILED] = "failed",
+	[SAE_INFINITY] = "infinity",
 };
+
+/* The edges sae.c took since the last answer, and an FNV-1a hash of their numbers. */
+static uint64_t trace_edges, trace_hash;
+
+/* Numbers each of sae.c's edges, once. */
+void
+__sanitizer_cov_trace_pc_guard_init(uint32_t *start, uint32_t *stop)
+{
+	static uint32_t next;
+
+	for (uint32_t *guard = start; guard < stop; guard++)
+		if (*guard == 0)
+			*guard = ++next;
+}
+
+/* Called on each edge sae.c takes. */
+void
+__sanitizer_cov_trace_pc_guard(uint32_t *guard)
+{
+	trace_edges++;
+	trace_hash = (trace_hash ^ *guard) * UINT64_C(0x100000001b3);
+}
 
 _Noreturn static void
 stop(const char *why)
@@ -75,8 +109,18 @@ print_hex(const unsigned char *data, size_t size)
 		printf("%02x", data[i]);
 }
 
+/* Appends the stack below the caller's frame, as the last step left it, to dump. */
+static __attribute__((noinline)) void
+dump_stack(FILE *dump)
+{
+	volatile unsigned char area[DUMP_BYTES];
+
+	for (size_t i = 0; i < sizeof(area); i++)
+		fputc(area[i], dump);
+}
+
 static void
-answer(const char *line)
+answer(const char *line, int trace, FILE *dump)
 {
 	char copy[LINE_MAX_BYTES], *words[1 + ARGS_MAX], *rest = copy;
 	sae_bytes_t args[ARGS_MAX];
@@ -93,6 +137,8 @@ answer(const char *line)
 		stop("too many words");
 	for (int i = 1; i < count; i++)
 		args[i - 1] = decode(words[i]);
+	trace_edges = 0;
+	trace_hash = UINT64_C(0xcbf29ce484222325);
 	if (strcmp(words[0], "pt") == 0 && count == 3)
 		status = sae_pt(args[0], args[1], point1);
 	else if (strcmp(words[0], "commit") == 0 && count == 5)
@@ -111,7 +157,12 @@ answer(const char *line)
 	} else if (status == SAE_OK) {
 		print_hex(scalar, sizeof(scalar));
 	}
+	if (trace)
+		printf(" trace %llu %016llx", (unsigned long long)trace_edges,
+		    (unsigned long long)trace_hash);
 	putchar('\n');
+	if (dump != NULL)
+		dump_stack(dump);
 	for (int i = 1; i < count; i++)
 		free((void *)args[i - 1].data);
 }
@@ -121,13 +172,19 @@ main(int argc, char **argv)
 {
 	char line[LINE_MAX_BYTES];
 	FILE *in;
+	int trace = argc == 3 && strcmp(argv[1], "-t") == 0;
+	FILE *dump = NULL;
 
-	if (argc != 2 || (in = fopen(argv[1], "r")) == NULL)
-		stop("usage: sae_driver REQUESTS");
+	if (argc == 4 && strcmp(argv[1], "-d") == 0 && (dump = fopen(argv[2], "wb")) == NULL)
+		stop("cannot open the dump");
+	if (argc != 2 + trace + 2 * (dump != NULL) || (in = fopen(argv[argc - 1], "r")) == NULL)
+		stop("usage: sae_driver [-t | -d DUMP] REQUESTS");
 	while (fgets(line, sizeof(line), in) != NULL) {
 		line[strcspn(line, "\n")] = '\0';
-		answer(line);
+		answer(line, trace, dump);
 	}
 	fclose(in);
+	if (dump != NULL)
+		fclose(dump);
 	return (0);
 }

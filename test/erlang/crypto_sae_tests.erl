@@ -168,3 +168,32 @@ badarg_key_test() ->
                                  {?C, Pwe, Rand, <<1:256>>, Element}, {?C, Pwe, Rand, <<R:256>>, Element},
                                  {?C, Pwe, Rand, <<5:248>>, Element}, {?C, Pwe, Rand, Scalar, <<4, X:256, (Y + 1):256>>},
                                  {?C, Pwe, Rand, Scalar, <<X:256, Y:256>>}, {?C, <<4, 0:512>>, Rand, Scalar, Element}]].
+
+%% ---- no argument in an exception ----
+
+%% Every argument but the curve may be a secret (the hashed values, PT, PWE, Rand and
+%% Mask), so no exception of the three functions carries one: its stack trace names
+%% each function by its arity alone. The peer's element off the curve is the case the
+%% key holder meets.
+no_argument_in_an_exception_test() ->
+    {Pt, Val} = pt_and_val(),
+    {Pwe, Scalar, _} = crypto:sae_commit(?C, Pt, Val, <<7:256>>, <<11:256>>),
+    <<4, X:256, Y:256>> = Pt,
+    OffCurve = <<4, X:256, (Y bxor 1):256>>,
+    Rand = <<5:256>>,
+    Mask = <<6:256>>,
+    U = hashed(5),
+    Calls = [{[U], fun() -> crypto:sae_pt(secp384r1, U, U) end},
+             {[Pt, Rand, Mask], fun() -> crypto:sae_commit(?C, Pt, <<0:256>>, Rand, Mask) end},
+             {[Pwe, Rand], fun() -> crypto:sae_key(?C, Pwe, Rand, Scalar, OffCurve) end}],
+    [?assertEqual([], [Secret || Secret <- Secrets, carries(badarg_stack(Call), Secret)])
+     || {Secrets, Call} <- Calls].
+
+badarg_stack(Call) ->
+    try Call() of
+        Answer -> error({no_exception, Answer})
+    catch
+        error:badarg:Stack -> Stack
+    end.
+
+carries(Term, Secret) -> binary:match(term_to_binary(Term), Secret) =/= nomatch.

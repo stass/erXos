@@ -201,7 +201,7 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	switch (step) {
 	case FUZZ_PT:
 		status = sae_pt(args[0], args[1], point);
-		fuzz_check(status == SAE_OK || status == SAE_BADARG || status == SAE_FAILED);
+		fuzz_check(status == SAE_OK || status == SAE_BADARG);
 		fuzz_check(sized || status == SAE_BADARG);
 		fuzz_check(status == SAE_OK ? fuzz_is_point(point) : fuzz_untouched(point, sizeof(point)));
 		break;
@@ -222,7 +222,7 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 		status = sae_key((sae_bytes_t){ point, sizeof(point) }, args[2], (sae_bytes_t){ scalar, sizeof(scalar) },
 		    (sae_bytes_t){ element, sizeof(element) }, k);
 		/* The group's order is prime, so rand x (rand x PWE) is never infinity. */
-		fuzz_check(status == SAE_FAILED || (status == SAE_OK && fuzz_is_own_key(k, point, args[2].data)));
+		fuzz_check(status == SAE_OK && fuzz_is_own_key(k, point, args[2].data));
 		break;
 	case FUZZ_KEY:
 		status = sae_key(args[0], args[1], args[2], args[3], k);

@@ -15,8 +15,14 @@ require_relative '../../tools/lib/erx/runner'
 # and the steps to the hash-to-element and key vectors test/erlang/erx_sae_tests.erl
 # carries (IEEE 802.11-2020 Annex J.10, through wpa_supplicant's tests), then
 # compared with a model of P-256 on Ruby integers written from RFC 9380 6.6.2
-# and 8.2. Seeded faults: the oct2point check skipped, the element not
-# negated, and the scalar's check against 2 removed must each fail.
+# and 8.2. Its constant-time structure is held three ways: sae.o calls only the
+# allowed routines (nm); sae.c built with the compiler's edge-coverage hooks
+# takes the same edges for requests that differ only in secrets, a check at the
+# compiler's intermediate level that does not see a select the back end turns
+# into a branch, nor OpenSSL's assembly; and no secret is left on the stack
+# below the caller. Seeded faults: the curve check skipped, the element not
+# negated, the scalar's check against 2 removed, and y's sign taken by a
+# branch must each fail.
 class CryptoSaeTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   SAE = 'otp/lib/crypto/c_src/sae.c'
@@ -205,16 +211,83 @@ class CryptoSaeTest < Minitest::Test
     assert_equal 'infinity', ask("key #{M.encode(pwe)} #{scalar32(3)} #{scalar32(5)} #{element}")
   end
 
+  # What sae.c may call: the P-256 method's field and point routines, which take the
+  # same time and the same path for every value (docs/design-wifi.md, "OTP's crypto:
+  # SAE's arithmetic"), OPENSSL_cleanse and the compiler's own helpers. No BIGNUM or
+  # EC_POINT routine, whose time depends on the values, and no allocator, whose blocks
+  # would keep a copy of a secret once freed.
+  ALLOWED_CALLS = %w[ecp_nistz256_to_mont ecp_nistz256_from_mont ecp_nistz256_mul_mont
+                     ecp_nistz256_sqr_mont ecp_nistz256_add ecp_nistz256_sub ecp_nistz256_neg
+                     ecp_nistz256_point_add ecp_nistz256_point_double
+                     OPENSSL_cleanse memcpy memset __stack_chk_fail __stack_chk_guard].freeze
+
+  def test_sae_c_calls_only_constant_time_routines_and_allocates_nothing
+    object = File.join(@directory, 'sae.o')
+    @runner.run([clang, *COMPILE_FLAGS, *libcrypto_flags(:cflags), '-c', File.join(ROOT, SAE), '-o', object],
+                name: 'compile-sae', deadline: 120)
+    record = @runner.run(['nm', '-u', object], name: 'nm-sae', deadline: 60)
+    called = File.readlines(record.fetch('log'), chomp: true).map { _1.split.last.delete_prefix(SYMBOL_PREFIX) }
+    assert_empty called - ALLOWED_CALLS
+  end
+
+  # sae.c's own control flow is the same for every secret: requests that differ in
+  # their secret values and answer alike take the same edges of sae.c in the same
+  # order, as the driver's coverage hooks count them.
+  def test_no_edge_of_sae_c_depends_on_a_secret
+    traced = build(File.join(ROOT, SAE), name: 'sae-traced', trace: true)
+    secret_groups.each do |step, requests|
+      answers = ask_all(requests, program: traced, trace: true)
+      assert_equal 1, answers.map { _1.split.first }.uniq.size, "#{step}: the requests must answer alike"
+      assert_equal 1, answers.map { _1[/trace .*/] }.uniq.size, "#{step}: the edges depend on a secret"
+    end
+  end
+
+  # The trace's seeded fault: y's sign taken by a branch, as a direct
+  # transcription of the map would, must show in the map's edges.
+  def test_a_branch_on_a_secret_changes_the_trace
+    branch = "\tif (flip)\n\t\tecp_nistz256_neg(w.y.v, w.y.v);\n\tw.out.y = w.y;\n"
+    mutant = mutate("\tecp_nistz256_neg(w.neg_y.v, w.y.v);\n\tsae_select(flip, &w.out.y, &w.neg_y, &w.y, sizeof(w.out.y));\n",
+                    branch, 'branch')
+    answers = ask_all(secret_groups.fetch(:pt), program: build(mutant, name: 'mutant-branch', trace: true), trace: true)
+    assert_equal ask_all(secret_groups.fetch(:pt)), answers.map { _1.sub(/ trace .*/, '') }
+    refute_equal 1, answers.map { _1[/trace .*/] }.uniq.size
+  end
+
+  # No secret a step derived is left on the stack below its caller once it
+  # returns: neither rand nor mask as limbs, nor PT's, PWE's or K's coordinates,
+  # plain or in Montgomery form. Under a sanitizer the frames move, so it runs
+  # only on a plain build.
+  def test_no_secret_is_left_on_the_stack
+    skip 'the frames move under a sanitizer' unless ENV.fetch('ERX_SANITIZERS', '').empty?
+
+    pt = M.sswu(7)
+    pwe = M.mul(1000, pt)
+    rand = 0x1234567 * 2**200 + 99
+    mask = 0x7654321 * 2**190 + 77
+    peer = M.mul(5, pwe)
+    k = M.mul(rand, M.add(M.mul(9, pwe), peer))
+    requests = ["pt #{hashed(3)} #{hashed(4)}",
+                "commit #{M.encode(pt)} #{scalar32(1000)} #{scalar32(rand)} #{scalar32(mask)}",
+                "key #{M.encode(pwe)} #{scalar32(rand)} #{scalar32(9)} #{M.encode(peer)}"]
+    secrets = [[*M.sswu(3), *M.add(M.sswu(3), M.sswu(4))], [rand, mask, *pwe], [rand, *k]]
+    dump = File.join(@directory, 'stack.bin')
+    ask_all(requests, dump: dump)
+    File.binread(dump).bytes.each_slice(16_384).zip(secrets).each_with_index do |(area, values), index|
+      text = area.pack('C*')
+      left = values.flat_map { [_1, _1 * 2**256 % M::P] }.select { text.include?(little_endian(_1)) }
+      assert_empty left, "request #{index} left a secret on the stack"
+    end
+  end
+
   # Each seeded fault, planted in a copy of sae.c, changes an answer above.
   def test_seeded_faults_fail
     pt = M.encode(M.sswu(7))
     x, y = M.decode(pt)
     off_curve = format('04%064x%064x', x, (y + 1) % M::P)
     seeds = {
-      "\tif (EC_POINT_oct2point(c->group, out, in.data, in.size, c->bn) != 1)\n\t\treturn (SAE_BADARG);\n" =>
-        "\t(void)EC_POINT_oct2point(c->group, out, in.data, in.size, c->bn);\n",
-      ' || !EC_POINT_invert(c.group, el, c.bn))' => ')',
-      ' || !sae_in_range(&c, s, 2)) {' => ') {'
+      "\tok &= sae_zero_mask(w.g.v);\n" => '',
+      "\t\tecp_nistz256_neg(w.element.y.v, w.element.y.v);\n" => '',
+      "\tin_range &= ~sae_less_mask(&w.sum, &two);\n" => "\t(void)two;\n"
     }
     requests = ["key #{pt} #{scalar32(2)} #{scalar32(2)} #{off_curve}",
                 "commit #{pt} #{scalar32(1)} #{scalar32(2)} #{scalar32(3)}",
@@ -229,34 +302,78 @@ class CryptoSaeTest < Minitest::Test
 
   private
 
+  # Requests of each step that differ in their secrets and answer alike; each
+  # group mixes the cases a path that depends on a value would tell apart.
+  def secret_groups
+    us = [0, 1, 2, 3, 5, 7, 11, 13, M::P - 1, M::P + 3, 2**383 + 9]
+    assert_equal 4, us.map { |u| sswu_branches(u % M::P) }.uniq.size, 'the map values miss a branch'
+    pt = M.encode(M.sswu(7))
+    other = M.encode(M.sswu(11))
+    {
+      pt: us.each_cons(2).map { |u1, u2| "pt #{hashed(u1)} #{hashed(u2)}" },
+      commit: [[pt, 1, 2, 3], [other, M::R - 1, M::R - 2, M::R - 3], [pt, 5, M::R - 4, 7], [other, 2**255, 2**200, 3]]
+        .map { |p, v, r, m| "commit #{p} #{scalar32(v)} #{scalar32(r)} #{scalar32(m)}" },
+      retry: [[0, 5], [1, 5], [M::R, 5], [2**256 - 1, 5], [5, 0], [5, M::R], [M::R - 2, 2], [M::R - 2, 3]]
+        .map { |r, m| "commit #{pt} #{scalar32(1)} #{scalar32(r)} #{scalar32(m)}" },
+      key: [[pt, 2, 2, other], [other, M::R - 1, 3, pt], [pt, 2**255, M::R - 1, other],
+            [M.encode(M.neg(M.decode(pt))), 9, 9, other]].map { |w, r, s, e| "key #{w} #{scalar32(r)} #{scalar32(s)} #{e}" }
+    }
+  end
+
   def hashed(value) = format('%096x', value)
+  def little_endian(value) = [format('%064x', value)].pack('H*').reverse
   def scalar32(value) = format('%064x', value)
 
   def ask(request) = ask_all([request]).first
 
-  def ask_all(requests, program: @program)
+  def ask_all(requests, program: @program, trace: false, dump: nil)
     input = File.join(@directory, 'requests.txt')
     File.write(input, requests.map { "#{_1}\n" }.join)
-    record = @runner.run([program, input], name: 'sae-driver', deadline: 120)
+    record = @runner.run([program, *('-t' if trace), *(['-d', dump] if dump), input], name: 'sae-driver', deadline: 120)
     lines = File.readlines(record.fetch('log'), chomp: true)
     assert_equal requests.size, lines.size
     lines
   end
 
-  def build(sae, name:)
-    # The host's libcrypto, OpenSSL 3 or later; the tree's 3.5.9 is built only for the target.
+  COMPILE_FLAGS = %w[-std=c17 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -pedantic -O1 -g
+                     -DOPENSSL_API_COMPAT=30000 -DOPENSSL_NO_DEPRECATED].freeze
+  # The prefix the host's object files give a C name.
+  SYMBOL_PREFIX = RUBY_PLATFORM.include?('darwin') ? '_' : ''
+
+  # The driver over sae (sae.c or a mutant of it); with trace, sae alone is built with
+  # the coverage hooks the driver's -t reads.
+  def build(sae, name:, trace: false)
+    sanitizers = ENV.fetch('ERX_SANITIZERS', '').split(',').reject(&:empty?)
+    sanitize = sanitizers.empty? ? [] : ["-fsanitize=#{sanitizers.join(',')}", '-fno-omit-frame-pointer']
+    flags = [*COMPILE_FLAGS, *sanitize, '-I', File.join(ROOT, 'otp/lib/crypto/c_src'), *libcrypto_flags(:cflags)]
+    object = File.join(@directory, "#{name}.o")
+    program = File.join(@directory, name)
+    @runner.run([clang, *flags, *('-fsanitize-coverage=trace-pc-guard' if trace), '-c', sae, '-o', object],
+                name: "compile-#{name}", deadline: 120)
+    @runner.run([clang, *flags, object, File.join(ROOT, DRIVER), *libcrypto_flags(:libs), '-o', program],
+                name: "build-#{name}", deadline: 120)
+    program
+  end
+
+  def clang = ENV.fetch('ERX_CLANG', 'clang')
+
+  # The host's libcrypto, OpenSSL 3 or later; the tree's 3.5.9 is built only for the target.
+  def libcrypto_flags(kind)
     version = IO.popen(%w[pkg-config --modversion libcrypto], &:read).strip
     raise "the host test needs OpenSSL 3 or later through pkg-config, not '#{version}'" unless version.to_i >= 3
 
-    flags = IO.popen(%w[pkg-config --cflags --libs libcrypto], &:read).split
-    sanitizers = ENV.fetch('ERX_SANITIZERS', '').split(',').reject(&:empty?)
-    sanitize = sanitizers.empty? ? [] : ["-fsanitize=#{sanitizers.join(',')}", '-fno-omit-frame-pointer']
-    program = File.join(@directory, name)
-    @runner.run([ENV.fetch('ERX_CLANG', 'clang'), '-std=c17', '-D_DEFAULT_SOURCE', '-Wall', '-Wextra', '-Werror',
-                 '-pedantic', '-O1', '-g', '-DOPENSSL_API_COMPAT=30000', '-DOPENSSL_NO_DEPRECATED', *sanitize,
-                 '-I', File.join(ROOT, 'otp/lib/crypto/c_src'), sae, File.join(ROOT, DRIVER), *flags, '-o', program],
-                name: "build-#{name}", deadline: 120)
-    program
+    IO.popen(['pkg-config', "--#{kind}", 'libcrypto'], &:read).split
+  end
+
+  # Which branches the map takes for u below p: whether g(x1) is a square, and
+  # whether y is negated to take u's parity.
+  def sswu_branches(u)
+    t1 = M::Z * u * u % M::P
+    m = (t1 * t1 + t1) % M::P
+    x1 = m.zero? ? M::B * M.inv(M::Z * M::A % M::P) % M::P : (M::P - M::B) * M.inv(M::A) * (1 + M.inv(m)) % M::P
+    square = M.rhs(x1).pow((M::P - 1) / 2, M::P) <= 1
+    y = M.rhs(square ? x1 : t1 * x1 % M::P).pow((M::P + 1) / 4, M::P)
+    [square, (y & 1) != (u & 1)]
   end
 
   def mutate(original, replacement, index)
