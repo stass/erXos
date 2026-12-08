@@ -14,25 +14,27 @@
 #include "liberx/backend/core/grow_table.h"
 
 /*
- * Fault gates' core (docs/design-fiasco.md, "Fault gates"), which both backends run.
- * A gate is a queue of records, each an erx_fault with its space's label, and the
+ * Fault gates' core (docs/design-fiasco.md, "Fault gates"), which the Fiasco backend
+ * runs. A gate is a queue of records, each an erx_fault with its space's label, and the
  * one thread bound to it. It carries records and nothing else.
  *
  * Every queue entry lives in the record it stands for, which the caller owns: a
  * fault's in its space's fault entries, an exit's in its space's row. So posting
  * allocates nothing, and an entry is queued at one gate at most. Each gate keeps
- * its entries oldest first, and a thread's wait takes the oldest record of every
+ * its entries oldest first, and a thread's take gets the oldest record of every
  * gate bound to it, by the order of posting.
  *
- * A thread is listed as waiting while it waits, which is what lets a post wake it.
- * A thread taken off the list by a post or a bind is owed exactly one up of its
- * semaphore, and only such a thread is, which is the umtx
- * table's invariant: a semaphore holds 0 whenever its thread enters a wait.
+ * Each gate has a notice, a kernel object that says "a record waits" to the bound
+ * thread, which keeps one undelivered notice and coalesces further triggers into it.
+ * One rule makes every wake: whenever a gate holds a record and is bound to a thread,
+ * a notice is queued at that thread, or the thread has received one and not yet
+ * taken. The steps below keep it by naming the gate whose notice the caller triggers
+ * after the step: every post, a bind that leaves a record for its thread, and a take
+ * that leaves one for its thread. The core keeps no list of waiters and owes no up.
  *
  * It reads no clock and calls no kernel, so the host's tests run this same code.
  * The service-side steps run under the caller's serialisation (the Fiasco
- * service's one thread), and each returns the thread whose semaphore the
- * caller ups, or ERX_BACKEND_GATE_NO_THREAD; erx_backend_gate_wait is the waiting thread's side of the protocol.
+ * service's one thread); erx_backend_gate_wait is the waiting thread's side.
  */
 
 typedef struct erx_backend_gate erx_backend_gate_t;
@@ -54,20 +56,17 @@ struct erx_backend_gate {
 	erx_backend_gate_entry_t  *head;	/* the oldest record */
 	erx_backend_gate_entry_t  *tail;
 	uint64_t		   thread;	/* the bound thread, or ERX_BACKEND_GATE_NO_THREAD */
+	uint32_t		   index;	/* its creator's, as erx_backend_gate_open took it */
 	bool			   live;
 };
 
-/*
- * Every gate, by the index its creator gave it; the threads listed as waiting, one
- * bit each by id; and the order of the next post.
- */
+/* Every gate, by the index its creator gave it, and the order of the next post. */
 typedef struct erx_backend_gates {
 	erx_backend_grow_table_t table;		/* erx_backend_gate_t */
-	erx_backend_grow_table_t listed;	/* uint64_t words */
 	uint64_t		 posted;
 } erx_backend_gates_t;
 
-/* No gate and no thread listed; the tables' pages come from source. */
+/* No gate; the table's pages come from source. */
 void	erx_backend_gates_init(erx_backend_gates_t *, const erx_backend_grow_pages_t *source);
 
 /* An unbound gate at index, with an empty queue. ERX_ENOMEM when the table cannot grow to it. */
@@ -84,66 +83,72 @@ void	erx_backend_gate_close(erx_backend_gates_t *, uint32_t index);
 
 /*
  * Binds the gate to thread, replacing the thread bound before, or unbinds it for
- * ERX_BACKEND_GATE_NO_THREAD. A listed thread that the bind gives a record to wait for is taken off the
- * list and returned, to be upped.
+ * ERX_BACKEND_GATE_NO_THREAD. The gate itself when its queue holds a record for the
+ * new thread, whose notice the caller triggers; else NULL.
  */
-uint64_t	erx_backend_gate_bind(erx_backend_gates_t *, erx_backend_gate_t *, uint64_t thread);
+erx_backend_gate_t *erx_backend_gate_bind(erx_backend_gate_t *, uint64_t thread);
 
 /*
- * Queues the entry at the gate, first withdrawing it if it is queued, with this record and label, as the newest.
- * Its bound thread, when listed, is taken off the list and returned, to be upped.
+ * Queues the entry at the gate, first withdrawing it if it is queued, with this record
+ * and label, as the newest. Returns the gate, since every post triggers its notice,
+ * after the append.
  */
-uint64_t	erx_backend_gate_post(erx_backend_gates_t *, erx_backend_gate_t *,
-	    erx_backend_gate_entry_t *, const erx_fault_t *record, uint64_t label);
+erx_backend_gate_t *erx_backend_gate_post(erx_backend_gates_t *, erx_backend_gate_t *, erx_backend_gate_entry_t *,
+	    const erx_fault_t *record, uint64_t label);
 
 /*
- * A wait's request: takes the oldest record of every gate bound to thread into
- * *record and *label, unqueuing its entry, and returns ERX_OK with *taken true.
- * With none, lists thread as waiting, *taken false. A thread no gate is bound to is
- * listed too, and waits for a bind or its deadline. ERX_ENOMEM when the list cannot
- * grow to the thread's id, which changes nothing.
+ * A take: the oldest record of every gate bound to thread, into *record and *label,
+ * its entry unqueued, and true; false with none. A gate bound to thread that still
+ * holds a record after the take is returned in *again, whose notice the caller
+ * triggers, so the records two coalesced posts left behind are not stranded; else
+ * *again is NULL.
  */
-int	erx_backend_gate_take(erx_backend_gates_t *, uint64_t thread, bool *taken, erx_fault_t *record,
-	    uint64_t *label) ERX_WARN_UNUSED_RESULT;
-
-/*
- * A timed-out wait's request: takes thread off the list. False when a post or a
- * bind took it off already, so its up is on the way.
- */
-bool	erx_backend_gate_cancel(erx_backend_gates_t *, uint64_t thread);
+bool	erx_backend_gate_take(erx_backend_gates_t *, uint64_t thread, erx_fault_t *record, uint64_t *label,
+	    erx_backend_gate_t **again);
 
 /* Unqueues an entry, wherever it is queued; an unqueued one stays as it is. */
 void	erx_backend_gate_withdraw(erx_backend_gate_entry_t *);
 
 /*
- * A thread's deletion: every gate bound to it is left unbound with its queue kept,
- * and it is listed no more; no up is owed to a thread that is gone.
+ * A thread's deletion: every gate bound to it is left unbound with its queue kept.
+ * The caller detaches those gates' notices first, which it finds as the gates whose
+ * thread is this one.
  */
 void	erx_backend_gate_thread_gone(erx_backend_gates_t *, uint64_t thread);
 
-/* Gives every page of both tables back, leaving no gate and no thread listed. */
+/* Gives every page of the table back, leaving no gate. */
 void	erx_backend_gates_clear(erx_backend_gates_t *);
 
+/* What a thread's receive took. */
+typedef enum erx_backend_gate_got {
+	ERX_BACKEND_GATE_GOT_NOTICE,	/* a gate's notice: a record may wait */
+	ERX_BACKEND_GATE_GOT_DELIVERY,	/* anything else bound to the thread, for the caller */
+	ERX_BACKEND_GATE_GOT_NOTHING,	/* no delivery for the caller: an IPC error, a stray label, a timeout short of the deadline */
+	ERX_BACKEND_GATE_GOT_TIMEOUT,	/* the deadline, which the receive never reports early */
+} erx_backend_gate_got_t;
+
 /*
- * The waiting thread's side, over its own effects. take asks for the oldest record:
- * true with it in hand, false once listed, or a refusal in *status. down blocks
- * until the thread's up or the deadline, false at the deadline and never before it.
- * cancel is erx_backend_gate_cancel's request, and absorb blocks for an up already
- * on its way.
+ * The waiting thread's side, over its own effects. receive blocks in the thread's
+ * one receive until a delivery or the absolute deadline, taking its timeout from the
+ * deadline afresh. take asks for the oldest record of the gates bound to the thread:
+ * true with it in hand, false for none or a refusal in *status. clock_ns reads the
+ * clock the deadline is on.
  */
 typedef struct erx_backend_gate_wait_effects {
-	bool	(*take)(void *context, int *status);
-	bool	(*down)(void *context, uint64_t deadline);
-	bool	(*cancel)(void *context);
-	void	(*absorb)(void *context);
+	erx_backend_gate_got_t	(*receive)(void *context, uint64_t deadline);
+	bool			(*take)(void *context, int *status);
+	uint64_t		(*clock_ns)(void *context);
 } erx_backend_gate_wait_effects_t;
 
 /*
- * ERX_OK with a record taken, ERX_ETIMEDOUT at the deadline, or take's refusal. A
- * thread a post took off the list as its deadline passed absorbs that post's up
- * before it times out, so its semaphore is back at 0; the record stays queued for
- * its next wait.
+ * Waits for a record or another delivery until the deadline: ERX_OK with *got
+ * ERX_BACKEND_GATE_GOT_NOTICE for a record taken, or ERX_BACKEND_GATE_GOT_DELIVERY for
+ * a delivery the receive left with the caller; ERX_ETIMEDOUT at the deadline; or a
+ * take's refusal. A notice is never returned: a notice whose record has gone costs
+ * one take that finds nothing, and the clock read after it ends a wait whose deadline
+ * has passed, however many empty notices keep arriving.
  */
-int	erx_backend_gate_wait(const erx_backend_gate_wait_effects_t *, void *context, uint64_t deadline);
+int	erx_backend_gate_wait(const erx_backend_gate_wait_effects_t *, void *context, uint64_t deadline,
+	    erx_backend_gate_got_t *got) ERX_WARN_UNUSED_RESULT;
 
 #endif /* ERX_BACKEND_GATE_H */

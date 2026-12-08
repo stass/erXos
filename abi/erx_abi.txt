@@ -833,6 +833,10 @@ limit fiasco_obj_space_slots u32 65536
 limit fiasco_root_handles u32 16384
 limit fiasco_irqs_max u32 256
 limit fiasco_task_rows u32 1024
+# The Fiasco label a fault gate's notice is bound with: past the 64 entries of a
+# task's label page, so erx_ipc_wait tells a gate's notice from the delivery of
+# an object bound to the same thread (docs/design-fiasco.md, "Fault gates").
+limit fiasco_notice_label u32 64
 # The two facts the layout starts from below its object space: Fiasco's base
 # capabilities, the slots up to L4_BASE_CAPS_LAST's, a count root_layout.h
 # fails to build unless Fiasco's header agrees with; and a task's threads, the
@@ -1001,8 +1005,8 @@ wire fiasco_call u32
     caller any
     arg gate cap gate serve
     arg thread cap thread configure or null
-  value gate_wait 31
-    request erx_fiasco_gate_wait_request
+  value gate_take 31
+    request erx_fiasco_gate_take_request
     caller any
   value irq_create 32
     request erx_fiasco_irq_create_request
@@ -1021,9 +1025,6 @@ wire fiasco_call u32
     request erx_fiasco_irq_request
     caller any
     arg irq cap irq bind
-  value gate_cancel 38
-    request erx_fiasco_gate_wait_request
-    caller any
   value budget_create 39
     request erx_fiasco_budget_create_request
     caller any
@@ -1522,11 +1523,10 @@ layout erx_fiasco_gate_bind_request wire_le 8 32
   field thread cap 16
   field label u64 24
 
-# erx_ipc_wait's two requests, gate_wait and gate_cancel, name only the
-# caller. A wait's reply says in its first word whether a record was taken,
-# with its label in the second and its words in the caller's public UTCB; a
-# cancel's, whether the caller was still listed.
-layout erx_fiasco_gate_wait_request wire_le 8 8
+# erx_ipc_wait's request, gate_take, names only the caller. Its reply says in
+# its first word whether a record was taken, with its label in the second and
+# its words in the caller's public UTCB.
+layout erx_fiasco_gate_take_request wire_le 8 8
   field caller u64 0
 
 layout erx_fiasco_reply wire_le 8 40

@@ -4,20 +4,31 @@
  */
 
 /*
- * Host checks of the fault gates' core, liberx/backend/core/gate.c.
+ * Host checks of the fault gates' core, liberx/backend/core/gate.c, and of the
+ * notice rule it keeps (docs/design-fiasco.md, "Fault gates").
  *
- *   exhaustive  Every sequence of binds, posts, takes, cancels, withdrawals, closes
- *               and thread deletions over two gates, two threads and three entries,
- *               against a model of plain arrays: each step's woken thread, each
- *               taken record and the whole state after every step.
- *   protocol    The wait protocol with one thread and fake effects: a record at
- *               once, a post during the wait, a plain timeout, and a post as the
- *               deadline passes, whose up the wait must absorb.
- *   race        Real threads under a real lock: a poster against a waiter whose
- *               deadlines race the posts. A semaphore holding an up when its thread
- *               enters a wait is a stale count. Lost means no record taken for
- *               RACE_PATIENCE_NS, judged from the last take rather than over the whole
- *               run, whose length a loaded host stretches.
+ *   exhaustive  Every sequence of posts (each trigger made on this CPU or on another),
+ *               arrivals of a trigger from another CPU, binds, rebinds and unbinds,
+ *               receives, takes, withdrawals, gate destroys and thread deletions over
+ *               two gates, two threads and three entries. The core runs against a
+ *               model of plain arrays, and the kernel is modelled as one pending
+ *               delivery per notice that coalesces further triggers, stays while its
+ *               gate is unbound, moves at a rebind, is lost with a deleted thread and,
+ *               from another CPU, is in flight until that CPU queues it. A wait that
+ *               times out changes none of this, so it is no step of its own. After
+ *               every step: each taken record, the whole queue state, and the rule:
+ *               no thread would sleep in its receive while a gate bound to it holds a
+ *               record and no notice is queued or in flight at it.
+ *   protocol    The wait loop over fake effects, counting takes and triggers: one take
+ *               for a record that finds the thread asleep, none for a timeout or a
+ *               doorbell's delivery, one for a wait whose deadline passes behind an
+ *               empty notice, an end to a wait behind endless empty notices, no
+ *               notice returned to the caller, the oldest record of two gates taken
+ *               first, and n takes and at most n - 1
+ *               triggers beyond the posts' for n records posted together.
+ *   race        Real threads under a real lock: a poster against a waiter whose short
+ *               deadlines race the posts, over a notice that coalesces. Lost means no
+ *               record taken for RACE_PATIENCE_NS, judged from the last take.
  *
  * Prints what it covered and exits 0, or names the first disagreement and exits 1.
  */
@@ -39,8 +50,10 @@
 #define ENTRIES		3
 #define DEPTH		5
 #define RACE_ROUNDS	20000u
+#define RACE_ENTRIES	4
 #define RACE_PATIENCE_NS (UINT64_C(20) * 1000000000)
 #define PAGE_BYTES	4096u
+#define NONE		(-1)
 
 static _Noreturn void
 fail(const char *what)
@@ -66,26 +79,50 @@ page_give(uintptr_t page)
 
 static const erx_backend_grow_pages_t pages = { .take = page_take, .give = page_give };
 
+/* The model's thread n is the core's id n + 1, so id 0 is none. */
+static uint64_t
+thread_id(int thread)
+{
+	return (thread == NONE ? ERX_BACKEND_GATE_NO_THREAD : (uint64_t)thread + 1);
+}
+
 /* exhaustive */
 
-enum { OP_BIND, OP_POST, OP_TAKE, OP_CANCEL, OP_WITHDRAW, OP_CLOSE, OP_GONE };
+enum { OP_POST, OP_POST_REMOTE, OP_ARRIVE, OP_BIND, OP_RECEIVE, OP_TAKE, OP_WITHDRAW, OP_CLOSE, OP_GONE };
 
 typedef struct op {
 	int	kind;
 	int	gate;
-	int	thread;		/* -1 for NULL in a bind */
+	int	thread;		/* NONE for an unbind */
 	int	entry;
 } op_t;
 
+/*
+ * The kernel's side of one notice: where its one pending delivery is. queued_at names
+ * the thread it is queued at; pending is one kept while the gate is unbound; flight,
+ * one triggered on another CPU, which lands at the thread bound when that CPU queues it.
+ */
+typedef struct notice {
+	int	queued_at;	/* NONE, or a thread */
+	bool	pending;
+	bool	flight;
+} notice_t;
+
 typedef struct model {
-	int	bound[GATES];		/* -1 for none */
-	int	queue[GATES][ENTRIES];	/* entry numbers, oldest first */
-	int	length[GATES];
-	int	gate_of[ENTRIES];	/* -1 when unqueued */
-	uint64_t order[ENTRIES];
-	bool	listed[THREADS];
-	uint64_t posted;
+	int		bound[GATES];		/* NONE for none */
+	int		queue[GATES][ENTRIES];	/* entry numbers, oldest first */
+	int		length[GATES];
+	int		gate_of[ENTRIES];	/* NONE when unqueued */
+	uint64_t	order[ENTRIES];
+	uint64_t	posted;
+	notice_t	notice[GATES];
+	bool		holding[THREADS];	/* received a notice, its take still to come */
 } model_t;
+
+typedef struct world {
+	erx_backend_gates_t	 gates;
+	erx_backend_gate_entry_t entries[ENTRIES];
+} world_t;
 
 static op_t ops[64];
 static int op_count;
@@ -94,21 +131,80 @@ static uint64_t sequences;
 static void
 ops_build(void)
 {
-	for (int gate = 0; gate < GATES; gate++)
-		for (int thread = -1; thread < THREADS; thread++)
-			ops[op_count++] = (op_t){ .kind = OP_BIND, .gate = gate, .thread = thread };
-	for (int gate = 0; gate < GATES; gate++)
-		for (int entry = 0; entry < ENTRIES; entry++)
+	for (int gate = 0; gate < GATES; gate++) {
+		for (int entry = 0; entry < ENTRIES; entry++) {
 			ops[op_count++] = (op_t){ .kind = OP_POST, .gate = gate, .entry = entry };
+			ops[op_count++] = (op_t){ .kind = OP_POST_REMOTE, .gate = gate, .entry = entry };
+		}
+		ops[op_count++] = (op_t){ .kind = OP_ARRIVE, .gate = gate };
+		for (int thread = NONE; thread < THREADS; thread++)
+			ops[op_count++] = (op_t){ .kind = OP_BIND, .gate = gate, .thread = thread };
+		ops[op_count++] = (op_t){ .kind = OP_CLOSE, .gate = gate };
+	}
 	for (int thread = 0; thread < THREADS; thread++) {
+		for (int gate = 0; gate < GATES; gate++)
+			ops[op_count++] = (op_t){ .kind = OP_RECEIVE, .gate = gate, .thread = thread };
 		ops[op_count++] = (op_t){ .kind = OP_TAKE, .thread = thread };
-		ops[op_count++] = (op_t){ .kind = OP_CANCEL, .thread = thread };
 		ops[op_count++] = (op_t){ .kind = OP_GONE, .thread = thread };
 	}
 	for (int entry = 0; entry < ENTRIES; entry++)
 		ops[op_count++] = (op_t){ .kind = OP_WITHDRAW, .entry = entry };
-	for (int gate = 0; gate < GATES; gate++)
-		ops[op_count++] = (op_t){ .kind = OP_CLOSE, .gate = gate };
+}
+
+/* Whether the op can happen in this state: an arrival needs a flight, a receive its delivery queued, a take a receipt. */
+static bool
+op_possible(const model_t *model, const op_t *op)
+{
+	switch (op->kind) {
+	case OP_ARRIVE:
+		return (model->notice[op->gate].flight);
+	case OP_RECEIVE:
+		return (!model->holding[op->thread] && model->notice[op->gate].queued_at == op->thread);
+	case OP_TAKE:
+		return (model->holding[op->thread]);
+	default:
+		return (true);
+	}
+}
+
+/* A delivery lands: queued at the bound thread, or kept while the gate is unbound. */
+static void
+notice_land(model_t *model, int gate)
+{
+	notice_t *const notice = &model->notice[gate];
+
+	if (model->bound[gate] == NONE)
+		notice->pending = true;
+	else
+		notice->queued_at = model->bound[gate];
+}
+
+/* l4_irq_trigger: coalesced into a delivery the notice already has. */
+static void
+notice_trigger(model_t *model, int gate, bool remote)
+{
+	notice_t *const notice = &model->notice[gate];
+
+	if (notice->queued_at != NONE || notice->pending || notice->flight)
+		return;
+	if (remote && model->bound[gate] != NONE)
+		notice->flight = true;
+	else
+		notice_land(model, gate);
+}
+
+/* A bind or unbind moves a queued delivery with the gate, and a bind delivers a kept one. */
+static void
+notice_bind(model_t *model, int gate, int thread)
+{
+	notice_t *const notice = &model->notice[gate];
+	const bool had = notice->queued_at != NONE || notice->pending;
+
+	notice->queued_at = NONE;
+	notice->pending = false;
+	model->bound[gate] = thread;
+	if (had)
+		notice_land(model, gate);
 }
 
 static void
@@ -122,39 +218,34 @@ model_unqueue(model_t *model, int entry)
 	memmove(&model->queue[gate][at], &model->queue[gate][at + 1],
 	    (size_t)(model->length[gate] - at - 1) * sizeof(int));
 	model->length[gate]--;
-	model->gate_of[entry] = -1;
+	model->gate_of[entry] = NONE;
 }
 
-/* The model's wake: the bound thread, if listed and the gate holds a record. */
 static int
-model_wake(model_t *model, int gate)
+gate_number(const erx_backend_gate_t *gate)
 {
-	const int thread = model->bound[gate];
-
-	if (thread < 0 || !model->listed[thread] || model->length[gate] == 0)
-		return (-1);
-	model->listed[thread] = false;
-	return (thread);
+	return (gate == NULL ? NONE : (int)gate->index);
 }
 
-typedef struct world {
-	erx_backend_gates_t gates;
-	erx_backend_gate_entry_t entries[ENTRIES];
-} world_t;
-
-/* The model's thread n is the core's id n + 1, so id 0 is none. */
-static int
-thread_number(uint64_t thread)
+/*
+ * The rule: every thread that a gate holding a record is bound to has received a
+ * notice it has not yet taken for, or has one queued, or one in flight to it.
+ */
+static void
+rule_check(const model_t *model)
 {
-	return ((int)thread - 1);
-}
+	for (int gate = 0; gate < GATES; gate++) {
+		const int thread = model->bound[gate];
+		bool covered = false;
 
-static bool
-listed(const world_t *world, int thread)
-{
-	const uint64_t *const word = erx_backend_grow_table_at(&world->gates.listed, 0);
-
-	return (word != NULL && (*word >> (thread + 1) & 1) != 0);
+		if (thread == NONE || model->length[gate] == 0 || model->holding[thread])
+			continue;
+		for (int other = 0; other < GATES; other++)
+			covered = covered || model->notice[other].queued_at == thread ||
+			    (model->notice[other].flight && model->bound[other] == thread);
+		if (!covered)
+			fail("lost wake: a thread sleeps while a gate bound to it holds a record");
+	}
 }
 
 static void
@@ -164,136 +255,153 @@ state_check(const world_t *world, const model_t *model)
 		const erx_backend_gate_t *const real = erx_backend_gate_at(&world->gates, (uint32_t)gate);
 		const erx_backend_gate_entry_t *entry = real->head;
 
-		if (thread_number(real->thread) != model->bound[gate])
-			fail("a gate's binding");
+		if (real->thread != thread_id(model->bound[gate]))
+			fail("binding");
 		for (int at = 0; at < model->length[gate]; at++, entry = entry->next)
 			if (entry != &world->entries[model->queue[gate][at]])
-				fail("a gate's queue, oldest first");
+				fail("queued: a gate's queue");
 		if (entry != NULL)
-			fail("a gate's queue holds more than it was given");
+			fail("queued: a gate's queue is longer");
 	}
-	for (int entry = 0; entry < ENTRIES; entry++) {
-		const erx_backend_gate_t *const gate = world->entries[entry].gate;
+	for (int entry = 0; entry < ENTRIES; entry++)
+		if (gate_number(world->entries[entry].gate) != model->gate_of[entry])
+			fail("queued: an entry's gate");
+	rule_check(model);
+}
 
-		if ((gate == NULL ? -1 : (int)(gate - erx_backend_gate_at(&world->gates, 0))) != model->gate_of[entry])
-			fail("an entry queued where no queue holds it");
+static void
+step_take(world_t *world, model_t *model, int thread)
+{
+	erx_backend_gate_t *again;
+	erx_fault_t record;
+	uint64_t label;
+	int oldest = NONE;
+	bool taken;
+
+	for (int gate = 0; gate < GATES; gate++)
+		if (model->bound[gate] == thread && model->length[gate] > 0 &&
+		    (oldest == NONE || model->order[model->queue[gate][0]] < model->order[oldest]))
+			oldest = model->queue[gate][0];
+	taken = erx_backend_gate_take(&world->gates, thread_id(thread), &record, &label, &again);
+	if (taken != (oldest != NONE))
+		fail("a take: found or not");
+	if (taken) {
+		if (record.addr != (uint64_t)oldest || record.pc != model->order[oldest] || label != 100 + (uint64_t)oldest)
+			fail("a take: not the oldest record of the thread's gates");
+		model_unqueue(model, oldest);
 	}
-	for (int thread = 0; thread < THREADS; thread++)
-		if (listed(world, thread) != model->listed[thread])
-			fail("a thread's listing");
+	model->holding[thread] = false;
+	if (again != NULL)
+		notice_trigger(model, gate_number(again), false);
 }
 
 static void
 step(world_t *world, model_t *model, const op_t *op)
 {
-	const uint64_t thread = (uint64_t)(op->thread + 1);
-	erx_fault_t record = { 0 };
-	uint64_t label = 0;
-	int expected;
-
 	switch (op->kind) {
-	case OP_BIND:
-		model->bound[op->gate] = op->thread;
-		expected = model_wake(model, op->gate);
-		if (thread_number(erx_backend_gate_bind(&world->gates,
-		    erx_backend_gate_at(&world->gates, (uint32_t)op->gate), thread)) != expected)
-			fail("lost wake: a bind's");
-		break;
-	case OP_POST: {
+	case OP_POST:
+	case OP_POST_REMOTE: {
 		const erx_fault_t posted = { .kind = ERX_FAULT_MEMORY, .addr = (uint64_t)op->entry, .pc = model->posted };
 
-		/* An entry is posted only while unqueued, as its record's owner ensures. */
-		if (model->gate_of[op->entry] >= 0)
-			break;
+		const erx_backend_gate_t *const again = erx_backend_gate_post(&world->gates,
+		    erx_backend_gate_at(&world->gates, (uint32_t)op->gate), &world->entries[op->entry], &posted,
+		    100 + (uint64_t)op->entry);
+
+		if (model->gate_of[op->entry] != NONE)
+			model_unqueue(model, op->entry);
 		model->queue[op->gate][model->length[op->gate]++] = op->entry;
 		model->gate_of[op->entry] = op->gate;
 		model->order[op->entry] = model->posted++;
-		expected = model_wake(model, op->gate);
-		if (thread_number(erx_backend_gate_post(&world->gates, erx_backend_gate_at(&world->gates,
-		    (uint32_t)op->gate), &world->entries[op->entry], &posted, 100 + (uint64_t)op->entry)) != expected)
-			fail("lost wake: a post's");
+		if (again != NULL)
+			notice_trigger(model, gate_number(again), op->kind == OP_POST_REMOTE);
 		break;
 	}
-	case OP_TAKE: {
-		int oldest = -1;
-		bool taken;
+	case OP_ARRIVE:
+		model->notice[op->gate].flight = false;
+		notice_land(model, op->gate);
+		break;
+	case OP_BIND: {
+		erx_backend_gate_t *const again = erx_backend_gate_bind(erx_backend_gate_at(&world->gates,
+		    (uint32_t)op->gate), thread_id(op->thread));
 
-		for (int gate = 0; gate < GATES; gate++)
-			if (model->bound[gate] == op->thread && model->length[gate] > 0 &&
-			    (oldest < 0 || model->order[model->queue[gate][0]] < model->order[oldest]))
-				oldest = model->queue[gate][0];
-		if (oldest >= 0)
-			model_unqueue(model, oldest);
-		else
-			model->listed[op->thread] = true;
-		if (erx_backend_gate_take(&world->gates, thread, &taken, &record, &label) != ERX_OK)
-			fail("a take refused");
-		if (oldest < 0 ? taken : !taken || world->entries[oldest].gate != NULL || record.addr != (uint64_t)oldest ||
-		    record.pc != model->order[oldest] || label != 100 + (uint64_t)oldest)
-			fail("a take: the oldest record of the thread's gates");
+		notice_bind(model, op->gate, op->thread);
+		if (again != NULL)
+			notice_trigger(model, gate_number(again), false);
 		break;
 	}
-	case OP_CANCEL:
-		if (erx_backend_gate_cancel(&world->gates, thread) != model->listed[op->thread])
-			fail("a cancel's answer");
-		model->listed[op->thread] = false;
+	case OP_RECEIVE:
+		model->notice[op->gate].queued_at = NONE;
+		model->holding[op->thread] = true;
+		break;
+	case OP_TAKE:
+		step_take(world, model, op->thread);
 		break;
 	case OP_WITHDRAW:
-		if (model->gate_of[op->entry] >= 0)
-			model_unqueue(model, op->entry);
 		erx_backend_gate_withdraw(&world->entries[op->entry]);
+		if (model->gate_of[op->entry] != NONE)
+			model_unqueue(model, op->entry);
 		break;
 	case OP_CLOSE:
-		/* A close and the same index opened again, as a new object's record takes it. */
-		while (model->length[op->gate] > 0)
-			model_unqueue(model, model->queue[op->gate][0]);
-		model->bound[op->gate] = -1;
 		erx_backend_gate_close(&world->gates, (uint32_t)op->gate);
 		if (erx_backend_gate_at(&world->gates, (uint32_t)op->gate) != NULL)
-			fail("a close: the gate still lives");
+			fail("a closed gate is still live");
 		if (erx_backend_gate_open(&world->gates, (uint32_t)op->gate) != ERX_OK)
 			fail("a gate's reopening");
+		while (model->length[op->gate] > 0)
+			model_unqueue(model, model->queue[op->gate][0]);
+		model->bound[op->gate] = NONE;
+		model->notice[op->gate] = (notice_t){ .queued_at = NONE };
 		break;
 	case OP_GONE:
-		for (int gate = 0; gate < GATES; gate++)
-			if (model->bound[gate] == op->thread)
-				model->bound[gate] = -1;
-		model->listed[op->thread] = false;
-		erx_backend_gate_thread_gone(&world->gates, thread);
+		/* Its gates' notices are detached, and what was queued at it goes with it. */
+		erx_backend_gate_thread_gone(&world->gates, thread_id(op->thread));
+		for (int gate = 0; gate < GATES; gate++) {
+			if (model->notice[gate].queued_at == op->thread)
+				model->notice[gate].queued_at = NONE;
+			if (model->bound[gate] == op->thread) {
+				model->bound[gate] = NONE;
+				model->notice[gate].flight = false;
+			}
+		}
+		model->holding[op->thread] = false;
 		break;
-	default:
-		fail("no such step");
 	}
 	state_check(world, model);
 }
 
 static void
-replay(const int *sequence, int count)
+world_open(world_t *world, model_t *model)
 {
-	world_t world = { 0 };
-	model_t model = { 0 };
-
-	erx_backend_gates_init(&world.gates, &pages);
+	*world = (world_t){ 0 };
+	*model = (model_t){ 0 };
+	erx_backend_gates_init(&world->gates, &pages);
 	for (int gate = 0; gate < GATES; gate++) {
-		if (erx_backend_gate_open(&world.gates, (uint32_t)gate) != ERX_OK)
+		if (erx_backend_gate_open(&world->gates, (uint32_t)gate) != ERX_OK)
 			fail("a gate's opening");
-		model.bound[gate] = -1;
+		model->bound[gate] = NONE;
+		model->notice[gate] = (notice_t){ .queued_at = NONE };
 	}
 	for (int entry = 0; entry < ENTRIES; entry++)
-		model.gate_of[entry] = -1;
+		model->gate_of[entry] = NONE;
+}
+
+/* Replays the prefix into a fresh world, which holds pointers and so is never copied, then extends it by every op its state allows. */
+static void
+walk(int *sequence, int count)
+{
+	world_t world;
+	model_t model;
+
+	world_open(&world, &model);
 	for (int at = 0; at < count; at++)
 		step(&world, &model, &ops[sequence[at]]);
 	erx_backend_gates_clear(&world.gates);
 	sequences++;
-}
-
-static void
-walk(int *sequence, int count)
-{
-	replay(sequence, count);
 	if (count == DEPTH)
 		return;
 	for (int op = 0; op < op_count; op++) {
+		if (!op_possible(&model, &ops[op]))
+			continue;
 		sequence[count] = op;
 		walk(sequence, count + 1);
 	}
@@ -311,310 +419,351 @@ run_exhaustive(void)
 
 /* protocol */
 
-typedef enum scenario {
-	SCENARIO_AT_ONCE,	/* a record is queued before the wait */
-	SCENARIO_DURING,	/* a post during the down */
-	SCENARIO_TIMEOUT,	/* nothing comes */
-	SCENARIO_AT_DEADLINE	/* a post as the deadline passes, before the cancel */
-} scenario_t;
-
+/*
+ * One thread over the real core and a scripted kernel: script lists what each receive
+ * returns, past its end a notice. A notice comes from the one notice the fake keeps,
+ * coalesced as the model above keeps it, and a receive with none queued times out.
+ */
 typedef struct fake {
-	erx_backend_gates_t gates;
-	erx_backend_gate_entry_t entry;
-	scenario_t scenario;
-	int semaphore;
-	int downs;
+	erx_backend_gates_t		 gates;
+	erx_backend_gate_entry_t	 entries[ENTRIES];
+	const erx_backend_gate_got_t	*script;
+	int				 script_length;
+	int				 received;
+	bool				 queued;
+	bool				 endless;	/* every take that finds nothing triggers again */
+	uint64_t			 clock;		/* each read advances it by one */
+	unsigned			 takes;
+	unsigned			 triggers;
 } fake_t;
 
 static void
-fake_post(fake_t *fake)
+fake_trigger(fake_t *fake)
 {
-	const erx_fault_t record = { .kind = ERX_FAULT_EXIT };
+	fake->triggers++;
+	fake->queued = true;
+}
 
-	if (erx_backend_gate_post(&fake->gates, erx_backend_gate_at(&fake->gates, 0), &fake->entry, &record, 1) != 0)
-		fake->semaphore++;
+static erx_backend_gate_got_t
+fake_receive(void *context, uint64_t deadline)
+{
+	fake_t *const fake = context;
+	erx_backend_gate_got_t got = ERX_BACKEND_GATE_GOT_NOTICE;
+
+	(void)deadline;
+	if (fake->received < fake->script_length)
+		got = fake->script[fake->received];
+	if (++fake->received > 1000)
+		fail("never ends: the wait keeps receiving past its deadline");
+	if (got != ERX_BACKEND_GATE_GOT_NOTICE)
+		return (got);
+	if (!fake->queued)
+		return (ERX_BACKEND_GATE_GOT_TIMEOUT);
+	fake->queued = false;
+	return (ERX_BACKEND_GATE_GOT_NOTICE);
 }
 
 static bool
 fake_take(void *context, int *status)
 {
 	fake_t *const fake = context;
+	erx_backend_gate_t *again;
 	erx_fault_t record;
 	uint64_t label;
-	bool taken = false;
+	bool taken;
 
-	*status = erx_backend_gate_take(&fake->gates, 1, &taken, &record, &label);
+	fake->takes++;
+	*status = ERX_OK;
+	taken = erx_backend_gate_take(&fake->gates, 1, &record, &label, &again);
+	if (again != NULL || (!taken && fake->endless))
+		fake_trigger(fake);
 	return (taken);
 }
 
-static bool
-fake_down(void *context, uint64_t deadline)
+static uint64_t
+fake_clock(void *context)
 {
 	fake_t *const fake = context;
 
-	(void)deadline;
-	if (fake->downs++ > 0)
-		fail("a second down: the wait went round again");
-	if (fake->scenario == SCENARIO_DURING)
-		fake_post(fake);
-	if (fake->semaphore > 0) {
-		fake->semaphore--;
-		return (true);
-	}
-	if (fake->scenario == SCENARIO_AT_DEADLINE)
-		fake_post(fake);
-	return (false);
+	return (++fake->clock);
 }
 
-static bool
-fake_cancel(void *context)
-{
-	fake_t *const fake = context;
+static const erx_backend_gate_wait_effects_t fake_effects = { .receive = fake_receive, .take = fake_take,
+    .clock_ns = fake_clock };
 
-	return (erx_backend_gate_cancel(&fake->gates, 1));
+static void
+fake_open(fake_t *fake, const erx_backend_gate_got_t *script, int length)
+{
+	*fake = (fake_t){ .script = script, .script_length = length };
+	erx_backend_gates_init(&fake->gates, &pages);
+	if (erx_backend_gate_open(&fake->gates, 0) != ERX_OK)
+		fail("a gate's opening");
+	(void)erx_backend_gate_bind(erx_backend_gate_at(&fake->gates, 0), 1);
 }
 
 static void
-fake_absorb(void *context)
+fake_post(fake_t *fake, int entry)
 {
-	fake_t *const fake = context;
+	const erx_fault_t record = { .kind = ERX_FAULT_MEMORY, .addr = (uint64_t)entry };
 
-	if (fake->semaphore == 0)
-		fail("an absorb with no up on its way");
-	fake->semaphore--;
+	if (erx_backend_gate_post(&fake->gates, erx_backend_gate_at(&fake->gates, 0), &fake->entries[entry], &record, 1) != NULL)
+		fake_trigger(fake);
 }
 
-static const erx_backend_gate_wait_effects_t fake_effects = { .take = fake_take, .down = fake_down,
-    .cancel = fake_cancel, .absorb = fake_absorb };
+static void
+expect_wait(fake_t *fake, uint64_t deadline, int status, erx_backend_gate_got_t got, const char *what)
+{
+	erx_backend_gate_got_t returned = ERX_BACKEND_GATE_GOT_NOTHING;
+
+	if (erx_backend_gate_wait(&fake_effects, fake, deadline, &returned) != status ||
+	    (status == ERX_OK && returned != got))
+		fail(what);
+}
 
 static void
 run_protocol(void)
 {
-	static const int expected[] = { ERX_OK, ERX_OK, ERX_ETIMEDOUT, ERX_ETIMEDOUT };
+	static const erx_backend_gate_got_t timeout[] = { ERX_BACKEND_GATE_GOT_TIMEOUT };
+	static const erx_backend_gate_got_t delivery[] = { ERX_BACKEND_GATE_GOT_DELIVERY };
+	fake_t fake;
+	unsigned cases = 0;
 
-	for (int scenario = SCENARIO_AT_ONCE; scenario <= SCENARIO_AT_DEADLINE; scenario++) {
-		fake_t fake = { .scenario = (scenario_t)scenario };
-		erx_backend_gate_t *gate;
+	/* A record that finds the thread asleep: one take, and the record, not the notice, returned. */
+	fake_open(&fake, NULL, 0);
+	fake_post(&fake, 0);
+	expect_wait(&fake, UINT64_MAX, ERX_OK, ERX_BACKEND_GATE_GOT_NOTICE, "a record: no record returned");
+	if (fake.takes != 1)
+		fail("counting: a record takes other than one take");
+	erx_backend_gates_clear(&fake.gates);
+	cases++;
 
-		erx_backend_gates_init(&fake.gates, &pages);
-		if (erx_backend_gate_open(&fake.gates, 0) != ERX_OK)
-			fail("a gate's opening");
-		gate = erx_backend_gate_at(&fake.gates, 0);
-		(void)erx_backend_gate_bind(&fake.gates, gate, 1);
-		if (scenario == SCENARIO_AT_ONCE)
-			fake_post(&fake);
-		if (erx_backend_gate_wait(&fake_effects, &fake, 1) != expected[scenario])
-			fail("a wait's result");
-		if (fake.semaphore != 0)
-			fail("stale count: the wait left an up behind");
-		if (erx_backend_gate_cancel(&fake.gates, 1))
-			fail("a wait returned with its thread listed");
-		/* A record a timed-out wait left queued is the next wait's. */
-		if (scenario == SCENARIO_AT_DEADLINE && gate->head != &fake.entry)
-			fail("the record that came at the deadline is kept");
-		erx_backend_gates_clear(&fake.gates);
-	}
-	printf("protocol: 4 scenarios\n");
+	/* A timeout and a doorbell's delivery: no take. */
+	fake_open(&fake, timeout, 1);
+	expect_wait(&fake, 10, ERX_ETIMEDOUT, ERX_BACKEND_GATE_GOT_NOTHING, "a timeout: no timeout");
+	if (fake.takes != 0)
+		fail("counting: a take for a timeout");
+	erx_backend_gates_clear(&fake.gates);
+	fake_open(&fake, delivery, 1);
+	expect_wait(&fake, 10, ERX_OK, ERX_BACKEND_GATE_GOT_DELIVERY, "a delivery: not returned");
+	if (fake.takes != 0)
+		fail("counting: a take for a delivery");
+	erx_backend_gates_clear(&fake.gates);
+	cases += 2;
+
+	/* A notice whose record was withdrawn, received as the deadline passes: one take, then the timeout. */
+	fake_open(&fake, NULL, 0);
+	fake_post(&fake, 0);
+	erx_backend_gate_withdraw(&fake.entries[0]);
+	fake.clock = 10;
+	expect_wait(&fake, 10, ERX_ETIMEDOUT, ERX_BACKEND_GATE_GOT_NOTHING, "an empty notice: no timeout");
+	if (fake.takes != 1)
+		fail("counting: an empty notice takes other than one take");
+	erx_backend_gates_clear(&fake.gates);
+	cases++;
+
+	/* Endless empty notices: the clock read after each empty take ends the wait, not before its deadline. */
+	fake_open(&fake, NULL, 0);
+	fake.endless = true;
+	fake_trigger(&fake);
+	expect_wait(&fake, 50, ERX_ETIMEDOUT, ERX_BACKEND_GATE_GOT_NOTHING, "empty notices: a notice returned");
+	if (fake.clock < 50)
+		fail("empty notices: the wait ended before its deadline");
+	erx_backend_gates_clear(&fake.gates);
+	cases++;
+
+	/* n records posted together: n takes, and at most n - 1 triggers beyond the posts'. */
+	fake_open(&fake, NULL, 0);
+	for (int entry = 0; entry < ENTRIES; entry++)
+		fake_post(&fake, entry);
+	for (int entry = 0; entry < ENTRIES; entry++)
+		expect_wait(&fake, UINT64_MAX, ERX_OK, ERX_BACKEND_GATE_GOT_NOTICE, "coalesced posts: a record lost");
+	if (fake.takes != ENTRIES || fake.triggers > 2u * ENTRIES - 1u)
+		fail("counting: coalesced posts take more takes or triggers than their count");
+	erx_backend_gates_clear(&fake.gates);
+	cases++;
+
+/* Two gates bound to the thread: a take gets the oldest record of both, whatever the gate. */
+fake_open(&fake, NULL, 0);
+if (erx_backend_gate_open(&fake.gates, 1) != ERX_OK)
+	fail("a gate's opening");
+(void)erx_backend_gate_bind(erx_backend_gate_at(&fake.gates, 1), 1);
+{
+	const erx_fault_t first = { .kind = ERX_FAULT_MEMORY, .addr = 1 }, second = { .kind = ERX_FAULT_MEMORY };
+	erx_backend_gate_t *again;
+	erx_fault_t record;
+	uint64_t label;
+
+	(void)erx_backend_gate_post(&fake.gates, erx_backend_gate_at(&fake.gates, 1), &fake.entries[1], &first, 1);
+	(void)erx_backend_gate_post(&fake.gates, erx_backend_gate_at(&fake.gates, 0), &fake.entries[0], &second, 0);
+	if (!erx_backend_gate_take(&fake.gates, 1, &record, &label, &again) || record.addr != 1 || again == NULL)
+		fail("a take: not the oldest record of the thread's gates");
+}
+erx_backend_gates_clear(&fake.gates);
+cases++;
+
+printf("protocol: %u cases\n", cases);
 }
 
 /* race */
 
-typedef struct real_semaphore {
-	pthread_mutex_t	mutex;
-	pthread_cond_t	cond;
-	uint32_t	count;
-} real_semaphore_t;
-
-static pthread_mutex_t real_service = PTHREAD_MUTEX_INITIALIZER;
 static erx_backend_gates_t real_gates;
-static erx_backend_gate_entry_t real_entry;
-static real_semaphore_t real_semaphore = { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, 0 };
-static _Atomic uint64_t real_posted, real_taken, real_timeouts;
-static _Atomic uint32_t real_stop;
+static erx_backend_gate_entry_t real_entries[RACE_ENTRIES];
+static pthread_mutex_t real_service = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t real_kernel = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t real_delivered = PTHREAD_COND_INITIALIZER;
+static bool real_queued;
+static _Atomic uint64_t real_last_take_ns;
+static _Atomic int real_done;
+static uint64_t real_timeouts;
 
-/* For the waits' deadlines: pthread_cond_timedwait on macOS reads the wall clock. */
 static uint64_t
 now_ns(void)
 {
 	struct timespec now;
 
-	clock_gettime(CLOCK_REALTIME, &now);
-	return ((uint64_t)now.tv_sec * 1000000000 + (uint64_t)now.tv_nsec);
-}
-
-/* For the watch's patience, which a step of the wall clock must not cut short. */
-static uint64_t
-monotonic_ns(void)
-{
-	struct timespec now;
-
 	clock_gettime(CLOCK_MONOTONIC, &now);
-	return ((uint64_t)now.tv_sec * 1000000000 + (uint64_t)now.tv_nsec);
+	return ((uint64_t)now.tv_sec * 1000000000u + (uint64_t)now.tv_nsec);
 }
 
+/* The notice: one delivery, coalesced, which the waiter's receive takes. */
 static void
-real_up(void)
+real_trigger(void)
 {
-	pthread_mutex_lock(&real_semaphore.mutex);
-	real_semaphore.count++;
-	pthread_cond_signal(&real_semaphore.cond);
-	pthread_mutex_unlock(&real_semaphore.mutex);
+	pthread_mutex_lock(&real_kernel);
+	real_queued = true;
+	pthread_cond_signal(&real_delivered);
+	pthread_mutex_unlock(&real_kernel);
+}
+
+static erx_backend_gate_got_t
+real_receive(void *context, uint64_t deadline)
+{
+	erx_backend_gate_got_t got = ERX_BACKEND_GATE_GOT_TIMEOUT;
+	uint64_t now;
+
+	(void)context;
+	pthread_mutex_lock(&real_kernel);
+	while (!real_queued && (now = now_ns()) < deadline) {
+		struct timespec until;
+		const uint64_t left = deadline - now;
+
+		clock_gettime(CLOCK_REALTIME, &until);
+		until.tv_sec += (time_t)(left / 1000000000u);
+		until.tv_nsec += (long)(left % 1000000000u);
+		if (until.tv_nsec >= 1000000000L) {
+			until.tv_sec++;
+			until.tv_nsec -= 1000000000L;
+		}
+		(void)pthread_cond_timedwait(&real_delivered, &real_kernel, &until);
+	}
+	if (real_queued) {
+		real_queued = false;
+		got = ERX_BACKEND_GATE_GOT_NOTICE;
+	}
+	pthread_mutex_unlock(&real_kernel);
+	return (got);
 }
 
 static bool
 real_take(void *context, int *status)
 {
+	erx_backend_gate_t *again;
 	erx_fault_t record;
 	uint64_t label;
-	bool taken = false;
+	bool taken;
 
-	(void)context;
+	*status = ERX_OK;
 	pthread_mutex_lock(&real_service);
-	*status = erx_backend_gate_take(&real_gates, 1, &taken, &record, &label);
+	taken = erx_backend_gate_take(&real_gates, 1, &record, &label, &again);
 	pthread_mutex_unlock(&real_service);
+	if (again != NULL)
+		real_trigger();
 	if (taken)
-		real_taken++;
+		*(uint64_t *)context = record.pc;
 	return (taken);
 }
 
-static bool
-real_down(void *context, uint64_t deadline)
-{
-	struct timespec until = { .tv_sec = (time_t)(deadline / 1000000000), .tv_nsec = (long)(deadline % 1000000000) };
-	bool got = true;
-
-	(void)context;
-	pthread_mutex_lock(&real_semaphore.mutex);
-	while (real_semaphore.count == 0 && got)
-		got = pthread_cond_timedwait(&real_semaphore.cond, &real_semaphore.mutex, &until) == 0;
-	if (real_semaphore.count > 0) {
-		real_semaphore.count--;
-		got = true;
-	}
-	pthread_mutex_unlock(&real_semaphore.mutex);
-	return (got);
-}
-
-static bool
-real_cancel(void *context)
-{
-	bool listed;
-
-	(void)context;
-	pthread_mutex_lock(&real_service);
-	listed = erx_backend_gate_cancel(&real_gates, 1);
-	pthread_mutex_unlock(&real_service);
-	return (listed);
-}
-
-static void
-real_absorb(void *context)
+static uint64_t
+real_clock(void *context)
 {
 	(void)context;
-	pthread_mutex_lock(&real_semaphore.mutex);
-	while (real_semaphore.count == 0)
-		pthread_cond_wait(&real_semaphore.cond, &real_semaphore.mutex);
-	real_semaphore.count--;
-	pthread_mutex_unlock(&real_semaphore.mutex);
+	return (now_ns());
 }
 
-static const erx_backend_gate_wait_effects_t real_effects = { .take = real_take, .down = real_down,
-    .cancel = real_cancel, .absorb = real_absorb };
+static const erx_backend_gate_wait_effects_t real_effects = { .receive = real_receive, .take = real_take,
+    .clock_ns = real_clock };
 
-/* Waits with deadlines from nothing to a few microseconds, so timeouts race the posts. */
 static void *
-real_waiter(void *argument)
+real_waiter(void *unused)
 {
-	uint64_t round = 0;
+	uint64_t expected = 0, round = 0;
 
-	(void)argument;
-	while (!real_stop) {
-		pthread_mutex_lock(&real_semaphore.mutex);
-		if (real_semaphore.count != 0) {
-			pthread_mutex_unlock(&real_semaphore.mutex);
-			fail("stale count: an up waits as the thread enters a wait");
-		}
-		pthread_mutex_unlock(&real_semaphore.mutex);
-		if (erx_backend_gate_wait(&real_effects, NULL, now_ns() + round++ % 8 * 1000) == ERX_ETIMEDOUT)
+	(void)unused;
+	while (expected < RACE_ROUNDS) {
+		erx_backend_gate_got_t got = ERX_BACKEND_GATE_GOT_NOTHING;
+		uint64_t taken = 0;
+		const int status = erx_backend_gate_wait(&real_effects, &taken, now_ns() + round++ % 8 * 1000, &got);
+
+		if (status == ERX_ETIMEDOUT) {
 			real_timeouts++;
+			continue;
+		}
+		if (status != ERX_OK || got != ERX_BACKEND_GATE_GOT_NOTICE || taken != expected)
+			fail("race: a record out of order");
+		expected++;
+		real_last_take_ns = now_ns();
 	}
+	real_done = 1;
 	return (NULL);
 }
 
-/*
- * Posts the one entry each time the waiter has taken it. While the entry is still
- * queued it yields: on a loaded host, a poster spinning on the service lock takes
- * the CPU the waiter needs to take the entry.
- */
+/* Posts each round on an entry whose last record was taken, so no post withdraws one. */
 static void *
-real_poster(void *argument)
+real_poster(void *unused)
 {
-	const erx_fault_t record = { .kind = ERX_FAULT_MEMORY };
+	(void)unused;
+	for (uint64_t round = 0; round < RACE_ROUNDS; round++) {
+		erx_backend_gate_entry_t *const entry = &real_entries[round % RACE_ENTRIES];
+		const erx_fault_t record = { .kind = ERX_FAULT_MEMORY, .pc = round };
+		bool posted;
 
-	(void)argument;
-	while (real_posted < RACE_ROUNDS) {
-		uint64_t woken = 0;
-		bool posted = false;
-
-		pthread_mutex_lock(&real_service);
-		if (real_entry.gate == NULL) {
-			woken = erx_backend_gate_post(&real_gates, erx_backend_gate_at(&real_gates, 0), &real_entry, &record, 0);
-			posted = true;
+		for (;;) {
+			pthread_mutex_lock(&real_service);
+			if (entry->gate == NULL)
+				break;
+			pthread_mutex_unlock(&real_service);
+			sched_yield();
 		}
+		posted = erx_backend_gate_post(&real_gates, erx_backend_gate_at(&real_gates, 0), entry, &record, 0) != NULL;
 		pthread_mutex_unlock(&real_service);
 		if (posted)
-			real_posted++;
-		if (woken != 0)
-			real_up();
-		if (!posted)
-			(void)sched_yield();
+			real_trigger();
 	}
 	return (NULL);
-}
-
-/*
- * Waits for the last record to be taken, checking every millisecond. Progress is the
- * judge: the run fails only when no record has been taken for RACE_PATIENCE_NS.
- */
-static void
-real_watch(void)
-{
-	const struct timespec tick = { .tv_sec = 0, .tv_nsec = 1000000 };
-	uint64_t seen = 0, since = monotonic_ns();
-
-	while (real_taken < RACE_ROUNDS) {
-		const uint64_t taken = real_taken, now = monotonic_ns();
-
-		if (taken != seen) {
-			seen = taken;
-			since = now;
-		} else if (now - since > RACE_PATIENCE_NS) {
-			char what[128];
-
-			/* A lost record leaves one more posted than taken; equal counts mean the poster stalled. */
-			(void)snprintf(what, sizeof(what), "lost: no record taken in %llu s (%llu posted, %llu taken)",
-			    (unsigned long long)(RACE_PATIENCE_NS / 1000000000), (unsigned long long)real_posted,
-			    (unsigned long long)taken);
-			fail(what);
-		}
-		(void)nanosleep(&tick, NULL);
-	}
 }
 
 static void
 run_race(void)
 {
+	const struct timespec tick = { .tv_nsec = 10000000 };
 	pthread_t waiter, poster;
 
 	erx_backend_gates_init(&real_gates, &pages);
 	if (erx_backend_gate_open(&real_gates, 0) != ERX_OK)
 		fail("a gate's opening");
-	(void)erx_backend_gate_bind(&real_gates, erx_backend_gate_at(&real_gates, 0), 1);
+	(void)erx_backend_gate_bind(erx_backend_gate_at(&real_gates, 0), 1);
+	real_last_take_ns = now_ns();
 	pthread_create(&waiter, NULL, real_waiter, NULL);
 	pthread_create(&poster, NULL, real_poster, NULL);
-	real_watch();
+	while (!real_done) {
+		/* The last take first: read after the clock, it may be later than the reading. */
+		const uint64_t last = real_last_take_ns;
+
+		if (now_ns() - last > RACE_PATIENCE_NS)
+			fail("race: lost wake, no record taken");
+		(void)nanosleep(&tick, NULL);
+	}
 	pthread_join(poster, NULL);
-	real_stop = 1;
 	pthread_join(waiter, NULL);
 	erx_backend_gates_clear(&real_gates);
 	printf("race: %u records, %llu timeouts\n", RACE_ROUNDS, (unsigned long long)real_timeouts);

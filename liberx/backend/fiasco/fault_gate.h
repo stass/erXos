@@ -34,7 +34,7 @@
 const char	*erx_fiasco_gate_init(void);
 
 /*
- * The effects of erx_gate_create, erx_gate_bind and erx_ipc_wait's two requests, for the
+ * The effects of erx_gate_create, erx_gate_bind and erx_ipc_wait's request, for the
  * caller and the arguments admission gave.
  */
 int	erx_fiasco_gate_create_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_budget_t *budget,
@@ -42,8 +42,7 @@ int	erx_fiasco_gate_create_body(const erx_fiasco_caller_t *caller, const erx_fia
 	    ERX_WARN_UNUSED_RESULT;
 int	erx_fiasco_gate_bind_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_gate_t *gate,
 	    const erx_fiasco_arg_thread_t *thread) ERX_WARN_UNUSED_RESULT;
-int	erx_fiasco_gate_wait_body(const erx_fiasco_caller_t *caller, uint64_t *taken, uint64_t *label)
+int	erx_fiasco_gate_take_body(const erx_fiasco_caller_t *caller, uint64_t *taken, uint64_t *label)
 	    ERX_WARN_UNUSED_RESULT;
-int	erx_fiasco_gate_cancel_body(const erx_fiasco_caller_t *caller, uint64_t *listed) ERX_WARN_UNUSED_RESULT;
 
 #endif /* ERX_FIASCO_FAULT_GATE_H */

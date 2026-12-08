@@ -868,20 +868,24 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `liberx/backend/core/refused.c` with its case in `case_unsupported_refused`, or the table names
   what liberx offers.
 
-* [Medium] Fiasco backend, thread binds and the fault gate's notice
+* [Medium] Fiasco backend, thread binds and the fault gate's notice's QEMU cases
   ([design-fiasco.md](design-fiasco.md#fault-gates), "A bind to a thread" in
-  [Urgency](design-fiasco.md#urgency)): `erx_fiasco_irq_bind_body`
-  (`liberx/backend/fiasco/irq.c:321-336`) refuses a thread target with `ERX_ENOTSUP`, and a fault
-  gate's thread waits on its semaphore through the listed-waiter protocol (`liberx/backend/core/gate.c`
-  `erx_backend_gate_take`, `_cancel` and `erx_backend_gate_wait`'s absorb; `fault_gate.c` `gate_up`;
-  `service_stubs.c` `erx_ipc_wait`; `body_gate.c` `erx_fiasco_body_gate_cancel`;
-  `abi/erx_abi.txt` `gate_cancel`). Build the thread bind as its row says; the notice, created
-  with the gate, bound and detached with its thread, triggered by a post, by a bind to a queue
-  that holds a record and by a take that leaves one, and deleted with the gate; the notice
-  label beside the message gates' mark; the one wait with its decode by label; and the upcall
-  entry's kept notice. Delete the listed bitmap, the cancel request and the absorb, and rename
-  `gate_wait` to `gate_take`. Its tests are the rows from Fault gates to Counting of design-fiasco.md's
-  backend's cases. The domain library's wake (the fault thread item under Bugs) needs it.
+  [Urgency](design-fiasco.md#urgency)): the notice and the one wait are built
+  (`liberx/backend/core/gate.c`, `liberx/backend/fiasco/fault_gate.c`, `service_stubs.c`
+  `erx_ipc_wait`) with the host rows "The notice's rule" and "Counting"
+  (`test/host/fiasco_gate_test.rb`). Still open: `erx_fiasco_irq_bind_body`
+  (`liberx/backend/fiasco/irq.c`) refuses a thread target with `ERX_ENOTSUP`, so no doorbell
+  reaches a thread's wait and the wait's label-page decode has no caller yet; build the thread
+  bind as its row says, its entry taken from the task's 64 shared with its home group, detached
+  at the thread's reaping and at the task's stop. Then the `native_space` cases of the backend's
+  table that need it or a test-hook image: "A trigger before the receive", "Coalesced posts",
+  "A shortened deadline", "Empty notices", "Withdrawal and ends" and "The semaphore untouched",
+  each with its seeded fault. "A notice at an upcall" waits for vCPU upcalls, which the backend
+  does not arm yet. The domain library's wake (the fault thread item under Bugs) needs the
+  thread bind. Each notice takes a pair of the threads' share of the root's slot pool
+  (`erx_fiasco_task_pool_pair_take`), a share the slot pool section sizes for threads alone and
+  clause 9's thread limits will count: give notices a counted run of their own, one slot each, or
+  count each gate against its domain's limit, and say which in design-fiasco.md's slot pool section.
 * [Medium] program layer, `alarm` and `setitimer` ([design-programs.md](design-programs.md#the-posix-lite-personality),
   the alarm in `handover` and `exec`'s capture): designed, not built; no site in `liberx/` implements either, so musl's
   `alarm`, which calls `setitimer` (`musl/src/unistd/alarm.c`), reaches a call the program layer does not serve. `erx_peer_bench`'s own run deadline

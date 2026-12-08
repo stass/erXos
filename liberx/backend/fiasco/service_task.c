@@ -301,6 +301,24 @@ erx_fiasco_task_thread_pair_free(uint32_t task, uint32_t index)
 		pair_free(&thread_pairs, &erx_fiasco_task(task)->thread_pairs[index]);
 }
 
+bool
+erx_fiasco_task_pool_pair_take(erx_slot_pair_t *pair)
+{
+	return (erx_slot_pool_take(&thread_pairs, pair));
+}
+
+void
+erx_fiasco_task_pool_pair_free(erx_slot_pair_t *pair)
+{
+	pair_free(&thread_pairs, pair);
+}
+
+uint64_t
+erx_fiasco_task_pool_pair_cap(erx_slot_pair_t pair)
+{
+	return (pair_cap(pair, PAIR_FIRST));
+}
+
 /* The first thread's capability is the one the kernel gave it. */
 uint64_t
 erx_fiasco_task_thread_cap(uint32_t task, uint32_t index)

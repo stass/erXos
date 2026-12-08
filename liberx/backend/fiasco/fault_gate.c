@@ -5,7 +5,7 @@
 
 /*
  * Fault gates on the service: each space's gate part, the bodies of erx_gate_create,
- * erx_gate_bind and erx_ipc_wait's two requests, and the posting of faults and exits.
+ * erx_gate_bind and erx_ipc_wait's request, and the posting of faults and exits.
  * See fault_gate.h.
  */
 
@@ -14,12 +14,16 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include <l4/sys/semaphore.h>
+#include <l4/sys/irq.h>
+#include <l4/sys/rcv_endpoint.h>
+#include <l4/sys/task.h>
 
 #include "erx/abi.h"
 #include "liberx/backend/core/gate.h"
 #include "liberx/backend/core/grow_table.h"
 #include "liberx/backend/core/handles.h"
+#include "liberx/backend/core/slot_pool.h"
+#include "liberx/backend/fiasco/charge.h"
 #include "liberx/backend/fiasco/fault_gate.h"
 #include "liberx/backend/fiasco/fault_gate_impl.h"
 #include "liberx/backend/fiasco/generated/wire.h"
@@ -50,20 +54,23 @@ typedef struct gate_space {
 
 static gate_space_t	*gate_space(uint32_t);
 static uint64_t	gate_thread_id(uint32_t, uint32_t);
-static void	gate_thread_name(uint64_t, uint32_t *, uint32_t *);
-static void	gate_up(uint64_t);
+static void	gate_trigger(const erx_backend_gate_t *);
+static uint64_t	gate_notice_cap(uint32_t);
 static erx_backend_gate_t *gate_of(const gate_space_t *);
 static int	gate_fill(uint32_t, const void *);
 
 static erx_backend_gates_t gates;
 /* Each space's gate part, by its task's index. */
 static erx_backend_grow_table_t gate_spaces;
+/* Each gate's notice, by the gate's index: the pool pair whose first slot holds its IRQ object. */
+static erx_backend_grow_table_t gate_notices;
 
 const char *
 erx_fiasco_gate_init(void)
 {
 	erx_backend_gates_init(&gates, &erx_fiasco_vm_records);
 	erx_backend_grow_table_init(&gate_spaces, sizeof(gate_space_t), &erx_fiasco_vm_records);
+	erx_backend_grow_table_init(&gate_notices, sizeof(erx_slot_pair_t), &erx_fiasco_vm_records);
 	if (erx_fiasco_gate_space_open(ERX_FIASCO_TASK_ROOT, GATE_NONE, 0) != ERX_OK)
 		return ("gates: the pool cannot hold the root's space");
 	return (NULL);
@@ -104,10 +111,20 @@ erx_fiasco_gate_thread_room(uint32_t task, uint32_t index)
 	return (erx_backend_grow_table_room(&gate_space(task)->faults, index + 1));
 }
 
+/* Its gates' notices are detached, which drops their references to the thread's kernel object. */
 void
 erx_fiasco_gate_thread_gone(uint32_t task, uint32_t index)
 {
-	erx_backend_gate_thread_gone(&gates, gate_thread_id(task, index));
+	const uint64_t id = gate_thread_id(task, index);
+	const uint32_t capacity = erx_backend_grow_table_capacity(&gates.table);
+
+	for (uint32_t gate = 0; gate < capacity; gate++) {
+		const erx_backend_gate_t *const bound = erx_backend_gate_at(&gates, gate);
+
+		if (bound != NULL && bound->thread == id)
+			(void)l4_irq_detach((l4_cap_idx_t)gate_notice_cap(gate));
+	}
+	erx_backend_gate_thread_gone(&gates, id);
 }
 
 void
@@ -135,7 +152,7 @@ erx_fiasco_gate_exit(uint32_t task, uint32_t stopper, int64_t status)
 		space->dropped++;
 		return;
 	}
-	gate_up(erx_backend_gate_post(&gates, gate, &space->exit, &record, space->label));
+	gate_trigger(erx_backend_gate_post(&gates, gate, &space->exit, &record, space->label));
 }
 
 void
@@ -179,7 +196,7 @@ erx_fiasco_gate_fault(uint32_t task, const erx_fault_t *fault)
 	if (gate == NULL || entry == NULL)
 		space->dropped++;
 	else
-		gate_up(erx_backend_gate_post(&gates, gate, entry, &record, space->label));
+		gate_trigger(erx_backend_gate_post(&gates, gate, entry, &record, space->label));
 	return (true);
 }
 
@@ -187,8 +204,13 @@ void
 erx_fiasco_gate_free(uint32_t index)
 {
 	const uint32_t spaces = erx_backend_grow_table_capacity(&gate_spaces);
+	erx_slot_pair_t *const notice = erx_backend_grow_table_at(&gate_notices, index);
+	const uint64_t cap = gate_notice_cap(index);
 
 	erx_backend_gate_close(&gates, index);
+	/* Fiasco's delete of the object detaches it and withdraws a notice still queued at its thread. */
+	erx_fiasco_caps_delete(&cap, 1);
+	erx_fiasco_task_pool_pair_free(notice);
 	for (uint32_t task = 0; task < spaces; task++) {
 		gate_space_t *const space = gate_space(task);
 
@@ -212,52 +234,47 @@ int
 erx_fiasco_gate_bind_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_gate_t *gate,
     const erx_fiasco_arg_thread_t *thread)
 {
-	uint32_t index;
+	erx_backend_gate_t *const bound = erx_backend_gate_at(&gates, *erx_fiasco_arg_gate_record(gate));
+	const l4_cap_idx_t notice = (l4_cap_idx_t)gate_notice_cap(bound->index);
 	uint64_t id = ERX_BACKEND_GATE_NO_THREAD;
+	uint32_t index;
 
-	if (!erx_fiasco_arg_absent(thread)) {
+	if (erx_fiasco_arg_absent(thread)) {
+		(void)l4_irq_detach(notice);
+	} else {
 		const int status = erx_fiasco_arg_thread_own(caller, thread, &index);
 
 		if (status != ERX_OK)
 			return (status);
+		if (l4_error(l4_rcv_ep_bind_thread(notice, (l4_cap_idx_t)erx_fiasco_task_thread_cap(caller->task, index),
+		    ERX_FIASCO_NOTICE_LABEL)) < 0)
+			return (ERX_EINVAL);
 		id = gate_thread_id(caller->task, index);
 	}
-	gate_up(erx_backend_gate_bind(&gates, erx_backend_gate_at(&gates, *erx_fiasco_arg_gate_record(gate)), id));
+	gate_trigger(erx_backend_gate_bind(bound, id));
 	return (ERX_OK);
 }
 
 /* The record's words go to the caller's public UTCB through the window, whose reply orders them. */
 int
-erx_fiasco_gate_wait_body(const erx_fiasco_caller_t *caller, uint64_t *taken, uint64_t *label)
+erx_fiasco_gate_take_body(const erx_fiasco_caller_t *caller, uint64_t *taken, uint64_t *label)
 {
 	const uint32_t task = caller->task;
 	erx_fiasco_thread_record_t *const thread = erx_fiasco_task_record(task, caller->thread);
 	uint64_t words[sizeof(erx_fault_t) / sizeof(uint64_t)];
+	erx_backend_gate_t *again;
 	erx_fault_t record;
-	bool took;
-	int status;
 
 	_Static_assert(sizeof(words) <= sizeof(thread->utcb.mr), "a record fits the message registers");
 	if (thread == NULL || erx_fiasco_task(task)->threads[caller->thread] == ERX_FIASCO_TASK_THREAD_ABSENT)
 		return (ERX_EINVAL);
-	status = erx_backend_gate_take(&gates, gate_thread_id(task, caller->thread), &took, &record, label);
-	if (status != ERX_OK)
-		return (status);
-	*taken = took;
-	if (took) {
+	*taken = erx_backend_gate_take(&gates, gate_thread_id(task, caller->thread), &record, label, &again);
+	gate_trigger(again);
+	if (*taken != 0) {
 		__builtin_memcpy(words, &record, sizeof(words));
 		for (size_t word = 0; word < sizeof(words) / sizeof(words[0]); word++)
 			atomic_store_explicit(&thread->utcb.mr[word], words[word], memory_order_relaxed);
 	}
-	return (ERX_OK);
-}
-
-int
-erx_fiasco_gate_cancel_body(const erx_fiasco_caller_t *caller, uint64_t *listed)
-{
-	if (erx_fiasco_task(caller->task)->threads[caller->thread] == ERX_FIASCO_TASK_THREAD_ABSENT)
-		return (ERX_EINVAL);
-	*listed = erx_backend_gate_cancel(&gates, gate_thread_id(caller->task, caller->thread));
 	return (ERX_OK);
 }
 
@@ -274,24 +291,18 @@ gate_thread_id(uint32_t task, uint32_t index)
 	return ((uint64_t)task * ERX_FIASCO_TASK_THREADS + index + 1);
 }
 
-/* gate_thread_id's inverse, for an id it gave. */
+/* A step of the core named this gate's notice: l4_irq_trigger, which never waits. */
 static void
-gate_thread_name(uint64_t thread, uint32_t *task, uint32_t *index)
+gate_trigger(const erx_backend_gate_t *gate)
 {
-	*task = (uint32_t)((thread - 1) / ERX_FIASCO_TASK_THREADS);
-	*index = (uint32_t)((thread - 1) % ERX_FIASCO_TASK_THREADS);
+	if (gate != NULL)
+		(void)l4_irq_trigger((l4_cap_idx_t)gate_notice_cap(gate->index));
 }
 
-/* The up a post or a bind owes a thread it took off the list. */
-static void
-gate_up(uint64_t thread)
+static uint64_t
+gate_notice_cap(uint32_t index)
 {
-	uint32_t task, index;
-
-	if (thread == ERX_BACKEND_GATE_NO_THREAD)
-		return;
-	gate_thread_name(thread, &task, &index);
-	(void)l4_semaphore_up(erx_fiasco_task_semaphore_cap(task, index));
+	return (erx_fiasco_task_pool_pair_cap(*(const erx_slot_pair_t *)erx_backend_grow_table_at(&gate_notices, index)));
 }
 
 static erx_backend_gate_t *
@@ -302,9 +313,32 @@ gate_of(const gate_space_t *space)
 	return (erx_backend_gate_at(&gates, space->fault_gate - 1));
 }
 
+/*
+ * The gate and its notice, or neither: the notice is part of the gate, made from the
+ * root's factory into a pool slot no handle names, so only the service binds, triggers
+ * or detaches it.
+ */
 static int
 gate_fill(uint32_t index, const void *request)
 {
+	erx_slot_pair_t *notice;
+
 	(void)request;
-	return (erx_backend_gate_open(&gates, index));
+	if (erx_backend_grow_table_room(&gate_notices, index + 1) != ERX_OK)
+		return (ERX_ENOMEM);
+	notice = erx_backend_grow_table_at(&gate_notices, index);
+	if (!erx_fiasco_task_pool_pair_take(notice))
+		return (ERX_ENOMEM);
+	if (erx_fiasco_charge_irq(erx_fiasco_task_pool_pair_cap(*notice)) != ERX_OK) {
+		erx_fiasco_task_pool_pair_free(notice);
+		return (ERX_ENOMEM);
+	}
+	if (erx_backend_gate_open(&gates, index) != ERX_OK) {
+		const uint64_t cap = erx_fiasco_task_pool_pair_cap(*notice);
+
+		erx_fiasco_caps_delete(&cap, 1);
+		erx_fiasco_task_pool_pair_free(notice);
+		return (ERX_ENOMEM);
+	}
+	return (ERX_OK);
 }

@@ -770,7 +770,7 @@ module Erx
                   end],
           seed: { 'liberx/backend/fiasco/service_task.c' => "void f(void) { (void)erx_fiasco_task_write_body(0, 0); }\n",
                   'liberx/backend/fiasco/runtime_entry.c' =>
-                    "void f(void) { (void)erx_fiasco_gate_wait_body(0, 0, 0); }\n",
+                    "void f(void) { (void)erx_fiasco_gate_take_body(0, 0, 0); }\n",
                   'liberx/backend/fiasco/budget.h' =>
                     "static inline int f(void) { return (erx_fiasco_task_stop_body(0, 0, 0)); }\n" }
         ),

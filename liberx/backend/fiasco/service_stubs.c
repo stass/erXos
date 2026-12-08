@@ -27,9 +27,13 @@
 #include "liberx/backend/core/entropy_read.h"
 #include "liberx/backend/core/gate.h"
 #include "liberx/backend/core/handles.h"
+#include "liberx/backend/core/park_table.h"
+#include "liberx/backend/fiasco/log.h"
+#include "liberx/backend/fiasco/receive.h"
 #include "liberx/backend/fiasco/root_layout.h"
 #include "liberx/backend/fiasco/service.h"
 #include "liberx/backend/fiasco/thread.h"
+#include "liberx/backend/fiasco/time_table.h"
 #include "liberx/backend/fiasco/vm.h"
 #include "liberx/generated/calls.h"
 
@@ -707,57 +711,85 @@ erx_gate_bind(uint64_t gate, uint64_t thread, uint64_t label)
 	return (erx_fiasco_service_call(ERX_FIASCO_CALL_GATE_BIND, &request, sizeof(request), &reply));
 }
 
-/* erx_ipc_wait's effects: its two requests and the calling thread's semaphore. */
-static bool
-stub_gate_take(void *context, int *status)
+/*
+ * erx_ipc_wait's effects (docs/design-fiasco.md, "Fault gates"): the thread's one receive,
+ * whose Fiasco label tells a gate's notice from an object bound to the thread; the take,
+ * which asks the service for the oldest record of the gates bound to it; and the clock.
+ */
+typedef struct stub_wait {
+	uint64_t	*label;		/* the caller's: a record's space label, or a delivery's */
+} stub_wait_t;
+
+/*
+ * Each receive takes its timeout from the deadline afresh, and a timeout the clock has
+ * not yet reached is nothing, so the wait never ends early. A delivery of an entry of
+ * the label page returns the label stored there; any other label, which only a thread of
+ * the task itself or the root could send, is nothing.
+ */
+_Static_assert(ERX_FIASCO_NOTICE_LABEL >= ERX_BACKEND_PARK_OBJECTS_MAX,
+    "the notice label is no entry of the label page");
+
+static erx_backend_gate_got_t
+stub_wait_receive(void *context, uint64_t deadline)
 {
-	const erx_fiasco_gate_wait_request_t request = { .caller = erx_fiasco_thread_self()->index };
+	stub_wait_t *const wait = context;
+	l4_utcb_t *const utcb = l4_utcb();
+	l4_timeout_t timeout = L4_IPC_NEVER;
+	l4_umword_t label = 0;
+	l4_msgtag_t tag;
+	l4_umword_t error;
+
+	if (deadline != ERX_WAIT_FOREVER)
+		timeout = l4_timeout(L4_IPC_TIMEOUT_NEVER,
+		    l4_timeout_from_us(erx_fiasco_time_wait_us(erx_fiasco_clock_ns(), deadline, L4_TIMEOUT_US_MAX)));
+	tag = erx_fiasco_wait(utcb, ERX_FIASCO_WAIT_ANY, L4_INVALID_CAP, l4_msgtag(0, 0, 0, 0), &label, timeout);
+	error = l4_ipc_error(tag, utcb);
+	if (error == L4_IPC_RETIMEOUT && erx_fiasco_clock_ns() >= deadline)
+		return (ERX_BACKEND_GATE_GOT_TIMEOUT);
+	if (error != 0)
+		return (ERX_BACKEND_GATE_GOT_NOTHING);
+	if (label == ERX_FIASCO_NOTICE_LABEL)
+		return (ERX_BACKEND_GATE_GOT_NOTICE);
+	if (label >= ERX_BACKEND_PARK_OBJECTS_MAX)
+		return (ERX_BACKEND_GATE_GOT_NOTHING);
+	*wait->label = atomic_load_explicit(&erx_fiasco_labels()[label], memory_order_acquire);
+	return (ERX_BACKEND_GATE_GOT_DELIVERY);
+}
+
+static bool
+stub_wait_take(void *context, int *status)
+{
+	stub_wait_t *const wait = context;
+	const erx_fiasco_gate_take_request_t request = { .caller = erx_fiasco_thread_self()->index };
 	erx_fiasco_reply_t reply;
 
-	*status = erx_fiasco_service_call(ERX_FIASCO_CALL_GATE_WAIT, &request, sizeof(request), &reply);
+	*status = erx_fiasco_service_call(ERX_FIASCO_CALL_GATE_TAKE, &request, sizeof(request), &reply);
 	if (*status != ERX_OK || reply.first == 0)
 		return (false);
-	*(uint64_t *)context = reply.second;
+	*wait->label = reply.second;
 	return (true);
 }
 
-static bool
-stub_gate_down(void *context, uint64_t deadline)
+static uint64_t
+stub_wait_clock(void *context)
 {
 	(void)context;
-	return (erx_fiasco_semaphore_down(erx_fiasco_thread_self()->semaphore, deadline));
+	return (erx_fiasco_clock_ns());
 }
 
-static bool
-stub_gate_cancel(void *context)
-{
-	const erx_fiasco_gate_wait_request_t request = { .caller = erx_fiasco_thread_self()->index };
-	erx_fiasco_reply_t reply;
+static const erx_backend_gate_wait_effects_t stub_wait_effects = { .receive = stub_wait_receive,
+    .take = stub_wait_take, .clock_ns = stub_wait_clock };
 
-	(void)context;
-	/* A refused cancel cannot happen for a listed caller; reading it as taken off owes an up that may never come. */
-	return (erx_fiasco_service_call(ERX_FIASCO_CALL_GATE_CANCEL, &request, sizeof(request), &reply) != ERX_OK ||
-	    reply.first != 0);
-}
-
-static void
-stub_gate_absorb(void *context)
-{
-	(void)context;
-	(void)erx_fiasco_semaphore_down(erx_fiasco_thread_self()->semaphore, ERX_WAIT_FOREVER);
-}
-
-static const erx_backend_gate_wait_effects_t stub_gate_effects = { .take = stub_gate_take, .down = stub_gate_down,
-    .cancel = stub_gate_cancel, .absorb = stub_gate_absorb };
-
+/* A record is a message of an erx_fault_t's words, from the kernel; any other delivery, of none. */
 int
 erx_ipc_wait(uint64_t wait_by, erx_msgtag_t *tag, uint64_t *label)
 {
-	const int status = erx_backend_gate_wait(&stub_gate_effects, label, wait_by);
+	stub_wait_t wait = { .label = label };
+	erx_backend_gate_got_t got;
+	const int status = erx_backend_gate_wait(&stub_wait_effects, &wait, wait_by, &got);
 
-	/* A gate carries fault and exit records alone, each a message of an erx_fault_t's words. */
 	tag->raw = 0;
-	if (status == ERX_OK)
+	if (status == ERX_OK && got == ERX_BACKEND_GATE_GOT_NOTICE)
 		(void)erx_msgtag_raw_words_set(&tag->raw, sizeof(erx_fault_t) / sizeof(uint64_t));
 	return (status);
 }

@@ -21,15 +21,24 @@ class FiascoGateTest < Minitest::Test
 
   # name => [original, replacement, mode, the driver's diagnostic]; each edits one place in gate.c.
   MUTANTS = {
-    'owed down removed' => ["\t\tif (!effects->cancel(context))\n\t\t\teffects->absorb(context);\n",
-                            "\t\t(void)effects->cancel(context);\n", 'protocol', 'stale count'],
-    'post wakes nobody' => ["\tgate->tail = entry;\n\treturn (gate_wake(gates, gate));\n", "\tgate->tail = entry;\n\treturn (ERX_BACKEND_GATE_NO_THREAD);\n",
-                            'exhaustive', 'lost wake'],
-    'take ignores the binding' => ['gate->thread == thread && gate->head != NULL', 'gate->head != NULL', 'exhaustive', 'a take'],
-    'take keeps the newest' => ['gate->head->order < oldest->order', 'gate->head->order > oldest->order', 'exhaustive', 'a take'],
+    'post triggers nothing' => ["\tgate->tail = entry;\n\treturn (gate);\n", "\tgate->tail = entry;\n\treturn (NULL);\n",
+                                'exhaustive', 'lost wake'],
+    'bind triggers nothing' => ["return (thread != ERX_BACKEND_GATE_NO_THREAD && gate->head != NULL ? gate : NULL);",
+                                'return (NULL);', 'exhaustive', 'lost wake'],
+    'take leaves a record without triggering' => ["\t\t\t*again = gate;\n", "\t\t\t(void)gate;\n", 'exhaustive', 'lost wake'],
+    'take ignores the binding' => ["gate->thread == thread && gate->head != NULL &&\n\t\t    (oldest",
+                                   "gate->head != NULL &&\n\t\t    (oldest", 'exhaustive', 'a take'],
+    'take keeps the newest' => ['gate->head->order < oldest->order', 'gate->head->order > oldest->order', 'protocol', 'a take'],
     'close keeps the queue' => ["\twhile (gate->head != NULL)\n\t\tgate_unlink(gate->head);\n", '', 'exhaustive', 'queued'],
     'deletion keeps the binding' => ["\t\tif (gate != NULL && gate->thread == thread)\n\t\t\tgate->thread = ERX_BACKEND_GATE_NO_THREAD;\n",
-                                     "\t\t(void)gate;\n", 'exhaustive', 'binding']
+                                     "\t\t(void)gate;\n\t\t(void)thread;\n", 'exhaustive', 'binding'],
+    'notice returned as a delivery' => ["\t\tcase ERX_BACKEND_GATE_GOT_NOTICE:\n",
+                                        "\t\tcase ERX_BACKEND_GATE_GOT_NOTICE:\n\t\t\t*got = ERX_BACKEND_GATE_GOT_DELIVERY;\n\t\t\treturn (ERX_OK);\n",
+                                        'protocol', 'no record returned'],
+    'clock read after an empty take removed' => ["\t\tif (effects->clock_ns(context) >= deadline)\n\t\t\treturn (ERX_ETIMEDOUT);\n", '',
+                                                'protocol', 'never ends'],
+    'take before every receive' => ["\tfor (;;) {\n\t\tswitch", "\tfor (;;) {\n\t\tif (effects->take(context, &status)) {\n\t\t\t*got = ERX_BACKEND_GATE_GOT_NOTICE;\n\t\t\treturn (ERX_OK);\n\t\t}\n\t\tswitch",
+                                    'protocol', 'counting']
   }.freeze
 
   def setup

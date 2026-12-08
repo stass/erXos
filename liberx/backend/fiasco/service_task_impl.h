@@ -154,6 +154,15 @@ const char	*erx_fiasco_task_table_init(const erx_grant_effective_t *system);
 int		erx_fiasco_task_thread_pair_take(uint32_t task, uint32_t index) ERX_WARN_UNUSED_RESULT;
 void		erx_fiasco_task_thread_pair_free(uint32_t task, uint32_t index);
 
+/*
+ * A pair of the threads' share of the slot pool for an object of the root's own that no
+ * handle names, a fault gate's notice: the take, false with nothing taken when no pair is
+ * free; the free, once Fiasco has deleted what its first slot held; and that slot.
+ */
+bool		erx_fiasco_task_pool_pair_take(erx_slot_pair_t *pair) ERX_WARN_UNUSED_RESULT;
+void		erx_fiasco_task_pool_pair_free(erx_slot_pair_t *pair);
+uint64_t	erx_fiasco_task_pool_pair_cap(erx_slot_pair_t pair);
+
 /* A task's capabilities in the root. */
 uint64_t	erx_fiasco_task_thread_cap(uint32_t task, uint32_t index);
 uint64_t	erx_fiasco_task_semaphore_cap(uint32_t task, uint32_t index);
