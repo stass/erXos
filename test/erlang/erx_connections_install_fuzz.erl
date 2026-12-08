@@ -17,10 +17,12 @@
 %% * the registry, the persistent term {erx, facets}, holds the count of the installations
 %%   and exactly the installations a
 %%   model took: those in the system connection's envelope with an integer tag, a name
-%%   (an atom, or a drive's {drive, N}, N a non-negative integer), a positive integer
-%%   interface and a facet of the shape the interface takes: under one abi/services
-%%   serves as a tree (?ERX_TREE_SERVICES), {Pid, Tree, Rights} with Tree a plain name
-%%   and Rights ro, rw or rx, and under any other a pid, each replacing an older
+%%   (an atom, a drive's {drive, N}, N a non-negative integer, or an app tree's
+%%   {svc, Name}, Name a plain name), a positive integer interface and a facet of the
+%%   shape the interface takes: under one abi/services serves as a tree
+%%   (?ERX_TREE_SERVICES), {{Pid, No}, Tree, Rights}, its grant's owner and positive
+%%   number, with Tree a plain name and Rights ro, rw or rx, and under any other a pid,
+%%   each replacing an older
 %%   {Interface, Facet} of its name;
 %% * each such installation, and nothing else, is acknowledged to the domain pid with
 %%   its tag, in order;
@@ -84,15 +86,16 @@ message(Agent, {Model, Dropped, Tally}) ->
     end.
 
 %% The model: what the agent may install.
-%% A name is an atom or a drive's {drive, N}, N a non-negative integer.
+%% A name is an atom, a drive's {drive, N}, N a non-negative integer, or an app tree's
+%% {svc, Name}, Name a plain name.
 accepted({erx_origin, ?SYSTEM, {erx_facets_install, Tag, Name, Interface, Facet}})
   when is_integer(Tag), is_integer(Interface), Interface > 0, is_pid(Facet) ->
     case lists:member(Interface, ?ERX_TREE_SERVICES) of
         false -> named(Tag, Name, {Interface, Facet});
         true -> no
     end;
-accepted({erx_origin, ?SYSTEM, {erx_facets_install, Tag, Name, Interface, {Pid, Tree, Rights} = Facet}})
-  when is_integer(Tag), is_integer(Interface), Interface > 0, is_pid(Pid),
+accepted({erx_origin, ?SYSTEM, {erx_facets_install, Tag, Name, Interface, {{Pid, No}, Tree, Rights} = Facet}})
+  when is_integer(Tag), is_integer(Interface), Interface > 0, is_pid(Pid), is_integer(No), No > 0,
        (Rights =:= ro orelse Rights =:= rw orelse Rights =:= rx) ->
     case lists:member(Interface, ?ERX_TREE_SERVICES) andalso lists:member(Tree, plain_trees()) of
         true -> named(Tag, Name, {Interface, Facet});
@@ -103,6 +106,11 @@ accepted(_Message) ->
 
 named(Tag, Name, Facet) when is_atom(Name) -> {yes, Tag, Name, Facet};
 named(Tag, {drive, N} = Name, Facet) when is_integer(N), N >= 0 -> {yes, Tag, Name, Facet};
+named(Tag, {svc, Tree} = Name, Facet) ->
+    case lists:member(Tree, plain_trees()) of
+        true -> {yes, Tag, Name, Facet};
+        false -> no
+    end;
 named(_Tag, _Name, _Facet) -> no.
 
 nothing_else() ->
@@ -128,11 +136,15 @@ random_message() ->
 
 tag() -> pick([1, 2, 7, 1 bsl 70, -3, 0, 1.0, tag, <<1>>, make_ref()]).
 name() -> pick([data, echo, log, data, '', <<"data">>, 1, {data}, "data", {drive, 0}, {drive, 7}, {drive, -1},
-                 {drive, x}, {drive, 1.0}, {disk, 0}, {drive, 0, 1}]).
+                 {drive, x}, {drive, 1.0}, {disk, 0}, {drive, 0, 1}, {svc, tree()}, {svc, tree()},
+                 {svc, <<"data">>, 1}]).
 interface() -> pick([5, 3, 8, 23, 1, 5, 3, 0, -1, 1.0, files, <<5>>, {5}, 1 bsl 70]).
 facet() -> pick([pid(5), pid(5), pid(99), self(), data, fun() -> ok end, make_ref(), {pid(5)}, [pid(5)],
-                  {pid(5), tree(), rx}, {pid(5), tree(), rw}, {pid(99), tree(), ro}, {pid(5), tree(), rwx},
-                  {data, tree(), rw}, {pid(5), rw}, {pid(5), ro, x}, {pid(5), tree(), ro, x}]).
+                  {grant(), tree(), rx}, {grant(), tree(), rw}, {{pid(99), 2}, tree(), ro}, {grant(), tree(), rwx},
+                  {pid(5), tree(), rw}, {{data, 1}, tree(), rw}, {{pid(5), 0}, tree(), ro},
+                  {{pid(5), -1}, tree(), ro}, {{pid(5), 1.0}, tree(), ro}, {{pid(5)}, tree(), ro},
+                  {grant(), rw}, {grant(), ro, x}, {grant(), tree(), ro, x}]).
+grant() -> {pid(5), pick([1, 7, 1 bsl 70])}.
 tree() -> pick(plain_trees() ++ other_trees()).
 
 %% Trees a mint's reply may name, plain names of the 9P grammar, and trees it may not:
