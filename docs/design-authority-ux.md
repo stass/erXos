@@ -266,30 +266,35 @@ to read.
 -type allowed() :: #{read := boolean(), write := boolean(), exec := boolean()}.
 
 -spec erx_file_remote:allows(Entry :: rights(), Mode :: non_neg_integer() | undefined,
-                             Type :: file | directory) -> allowed().
+                             Type :: regular | directory | device | other) -> allowed().
 ```
 
 `rights()` is an entry's rights, `#{write := boolean(), exec :=
 boolean()}` ([design-app-model.md](design-app-model.md#where-execution-is-allowed)).
 `Mode` is the mode the file's server reports, and `undefined` when it
-reports none. The function lives in `erx_file_remote`, beside
+reports none. `Type` is the `type` of the attributes of the file the
+path finally reaches ([design-files.md](design-files.md), "File
+information"), so a link arrives as its target's type and `symlink`
+never reaches the function. A device, a FIFO or any other file that is
+neither regular nor a directory is `device` or `other`: it has the
+`read` and `write` of a file and no `exec`. The function lives in `erx_file_remote`, beside
 `executable/1`, the mode's half of `exec`, which is whether the owner's
 `x` bit, `8#100`, is set; the module is preloaded, so `prim_file` and a
 session's program handler both call it.
 
 | Right | For a file | For a directory |
 | --- | --- | --- |
-| `read` | the owner's `r` bit | the owner's `r` bit: listing it |
+| `read` | the owner's `r` bit, for a device or other file too | the owner's `r` bit: listing it |
 | `write` | the entry's `write` and the owner's `w` bit | the entry's `write` and the owner's `w` bit: adding and removing names, which also needs `exec` |
-| `exec` | the entry's `exec`, the owner's `x` bit and the owner's `r` bit: starting it or mapping it as code | the owner's `x` bit: looking a name up in it |
+| `exec` | for a regular file, the entry's `exec`, the owner's `x` bit and the owner's `r` bit: starting it or mapping it as code; false for a device or other file, whatever its mode | the owner's `x` bit: looking a name up in it |
 
 Each right has the same shape: what the holder's entry allows, met with
 what the file allows. Read is the right every entry carries, so only
 the file's bit remains; searching a directory needs no right of the
 entry, so again only the bit remains. A tree whose server reports no
 mode has no bits to check: through it `read` and a directory's `exec`
-hold, `write` is the entry's, and a file's `exec` is false, since a
-start needs an execute bit the server never gave.
+hold, `write` is the entry's, and a regular file's `exec` is false, since
+a start needs an execute bit the server never gave.
 
 The function has no rule of its own. It is composed of the checks' own
 predicates, not written beside them: the entry's two bits are the path
@@ -309,9 +314,13 @@ with `lopen` for reading, on every request
 ([design-programs.md](design-programs.md#starting-a-program), the
 filler's step 1), which the tree refuses without the `r` bit. So
 `exec` needs the entry's `exec`, the owner's `x` and the owner's `r`,
-and the image check asks `allows/3`'s `exec` of a regular file and
-nothing else; anything that is not a regular file is `EACCES`, as
-FreeBSD answers a start of a directory. A file of mode `0100` is then
+and the image check asks `allows/3`'s `exec` of the file the path
+finally reaches and nothing else: the resolve follows a link, as
+FreeBSD's does ([design-programs.md](design-programs.md#what-a-program-can-start)),
+so a link to a regular file starts as that file does, through the entry
+the target lies on. A directory, a device or any other file that is
+not regular has no `exec`, so its start is `EACCES`, as FreeBSD answers
+a start of a directory. A file of mode `0100` is then
 refused by the image check rather than at the filler's open, with the
 same `EACCES`, and the listing's `x` and a start's check are one
 predicate, not two that a test must keep together. The bit that
@@ -370,8 +379,10 @@ more, beside `erx_table/0`:
 
 It answers `read_link_info`'s record, with POSIX times, and the whole
 value whose `read` and `write` that record's `access` already carries.
-`read_link_info/1,2` is this function less the map, so the two cannot
-disagree. `ls -l` calls it for each name in place of
+`read_link_info/1,2` is this function less the map, keeping its time
+conversion and its `time` option as OTP has them (`local` datetimes
+unless the option says `universal` or `posix`), so a nonlink's result
+still equals `read_file_info`'s and the two cannot disagree. `ls -l` calls it for each name in place of
 `file:read_link_info/2`.
 
 **An open file** has no path and so no entry. `file:read_file_info/2`
@@ -924,7 +935,7 @@ the rights as without them, and a reply of the tree's server comes in
 
 | Operation | Round trips | Against the least possible | Counting test |
 | --- | --- | --- | --- |
-| `ls -l` of a directory of N names, K of them links | the directory's resolution; the listing, in as many pages as the server's replies take; for each name the walk and `getattr` of its own resolution, which `erx_link_info/1` sends as `read_link_info` does; and for each link its target's resolution and `getattr`, which `read_link_info`'s `access` makes without the rights too | the same without the rights, which add none; a listing that returned attributes would save the N `getattr`, which is [design-file-requests.md](design-file-requests.md)'s to change | a counting file server sees, for a directory over two pages of listing with one link, the walks of the resolution, two listing reads, N `getattr` and the link's own, and no other request |
+| `ls -l` of a directory of N names, K of them links | the directory's resolution, with its `lopen`; the listing, in as many pages as the server's replies take and then the empty page that answers its end ([design-files.md](design-files.md#open-files-and-offsets)); the `clunk` of the directory; for each name the walk and `getattr` of its own resolution, which `erx_link_info/1` sends as `read_link_info` does; and for each link its target's resolution and `getattr`, which `read_link_info`'s `access` makes without the rights too | the same without the rights, which add none; a listing that returned attributes would save the N `getattr`, which is [design-file-requests.md](design-file-requests.md)'s to change | a counting file server sees, for a directory over two pages of listing with one link, the walks of the resolution and the `lopen`, three `readdir` (two pages and the empty one), the `clunk`, N `getattr` and the link's own, and no other request; the same listing taken once with `file:read_link_info/2` and once with `erx_link_info/1` shows the same requests, so the rights add none |
 | the rights of one name | none beyond the resolution and `getattr` its attributes take: the entry is the one that resolution lay on, found by the lookup in the caller's own table every resolution makes, inside the caller's domain | none | the same test, with a mount point among the names and a link whose target lies on another entry |
 | `access`, `test -w` | the path's resolution and one `getattr` | the same | the counting server sees those and no other |
 | a write refused by an entry | the path's resolution, and nothing after it: the entry the path lies on decides | the resolution | the counting server sees no `lopen`, `lcreate` or other request after the resolution's walks, for a write through a read-only entry and for one through a link that crosses from a writable entry into it |
@@ -1016,10 +1027,10 @@ inspector already validates.
 | Passing case | Seeded fault that must fail it |
 | --- | --- |
 | **The view agrees with the checks** (AU1): for generated entry rights, modes and types, on the `/tmp` tree and on an Erlang tree, `erx_link_info/1`'s value and `read_file_info`'s `access` say `write` exactly when an open for writing succeeds, `read` exactly when an open for reading succeeds, and `exec` exactly when a start passes its permission checks, which a start of a valid executable shows by starting | `allows/3` ignores the entry's `write`: a mode `0644` behind a read-only entry shows `w`; separately, `prim_file` passes the provider's `access` through for a path: the same file's `read_file_info` shows `read_write`; and separately, `allows/3` leaves the `r` term out of `exec`: a mode `0100` shows `x` and the start fails at its open |
-| **The owner's execute bit**: a file of mode `0011` behind an `rx` entry shows no `x` and is refused with `EACCES`; one of `0500` starts; a directory behind an `rx` entry is refused with `EACCES` | `executable/1` reading any of the three bits (`8#111`); the image check asking `executable/1` in place of `allows/3`'s `exec`, so a mode `0100` passes it |
+| **The owner's execute bit**: a file of mode `0011` behind an `rx` entry shows no `x` and is refused with `EACCES`; one of `0500` starts; a directory, and a device or FIFO of mode `0500`, behind an `rx` entry show no `x` and are refused with `EACCES`; a link to a file of mode `0500` shows `x` and starts | `executable/1` reading any of the three bits (`8#111`); the image check asking `executable/1` in place of `allows/3`'s `exec`, so a mode `0100` passes it; `allows/3` given every nondirectory as a regular file, so the special inode shows `x`; a start that refuses every link |
 | **A server reports the mode it enforces**: for each file of the `/proc` and `/svc` trees' fixtures, an open succeeds exactly as the reported mode says | a `status` file reported `0644` that refuses writes |
 | **The long listing**: a golden listing with a file of each right, a directory, a mount point, which shows its own entry's rights, and a link on a writable entry whose target, of mode `0644`, lies on a read-only one, which shows `lr--`; the owner and group fields are `-` | the rights taken once for the directory and given to every name: the mount point's name and the link take the directory's entry |
-| **The listing's count**: a directory over two listing pages with a link costs the resolution, two listing reads, N `getattr` and the link's target | an `access` request for each name |
+| **The listing's count**: a directory over two listing pages with a link costs the resolution and `lopen`, three `readdir`, the `clunk`, N `getattr` and the link's target, the same requests with `read_link_info` as with `erx_link_info/1` | an `access` request for each name |
 | **Each refusal's error** (AU2): a write through a read-only entry is `erofs`, and so is one to a medium its server holds read-only; a start through an entry without `exec` is `eacces`, and so is a write to a file of mode `0444`; a name outside the table is `enoent` whatever the others would say; `socket` without `net` and a start without the right to start are `enotcapable` | the entry's refusal of a write answered `eacces`; the name outside the table checked after the entry, so it answers `erofs` |
 | **Links crossing entries**: a write through a link on a read-only entry whose target lies on a writable entry succeeds, and one through a link on a writable entry into a read-only one is `erofs`, with no request after the resolution's walks | deciding by the entry the path was first placed on |
 | **`ns` shows the resolved table** (AU3): under an entry whose mount asked `rw`, a facet granted read-only prints `r--`; a facet the registry lost prints `---` and `ended:NAME`; a narrowed program's `ns` prints the export's `/dev` and no display's facet | `ns` reading `erx_ns`'s stored table |

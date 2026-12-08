@@ -1766,9 +1766,12 @@ started command can do comes only from the capabilities its starter held:
 its namespace, its rights beyond files and its descriptors (P2).
 
 `posix_spawn` names the executable by path, which the handler resolves
-through the program's namespace: a path that names nothing fails with
-`ENOENT`, and one that names a file no `rx` grant reaches fails with
-`EACCES`. `posix_spawnp` searches `PATH`, `/bin` by default, with `access`
+through the program's namespace and follows through its symbolic links,
+as FreeBSD's does, each link read through the table the program's
+handler holds, so a link to a regular file starts as that file does and
+the image check is of the file it leads to: a path that names nothing
+fails with `ENOENT`, and one that names a file no `rx` grant reaches
+fails with `EACCES`. `posix_spawnp` searches `PATH`, `/bin` by default, with `access`
 and `X_OK` through the namespace, as POSIX says, so `which`,
 `test -x /bin/grep` and `env grep` behave as on UNIX. The handler turns
 the path into one of four images:

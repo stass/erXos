@@ -329,7 +329,8 @@ right that does not hold.
 * The long listing, `ls -l`, is designed to show one triplet for each
   file: the caller's own rights, through the namespace entry by which
   it reaches the file. Where UNIX prints an owner and a group it prints
-  `-`, since an erXos file has neither. The same directory, listed by a
+  `-`, since an erXos file has neither. Only a regular file shows `x`,
+  as only a regular file can be started. The same directory, listed by a
   command that was handed it read-only, shows no `w`. Each name's
   rights come from the same lookup that fetches its size and times, so
   the rights cost the listing nothing. The built `ls -l`
