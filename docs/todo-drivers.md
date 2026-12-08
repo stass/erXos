@@ -331,6 +331,17 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Bugs by subsystem
 
+* [Medium] Wi-Fi join, Pi 4 (`erx_bwfm_mlme.erl`, the join ladder of
+  [design-wifi.md](design-wifi.md)): about one first join in four times out with `status 2,
+  reason 0` (the firmware's own auth timeout), after a leave-then-reboot and after a plain
+  reboot alike, so the access point holding the old station is not the cause. Each case joined
+  on a later attempt, but erXos holds the BSS 2 s and then 20 s before retrying (lease at 25 s,
+  once at 92 s, against 22 s for a clean first join), where wpa_supplicant rescans after
+  100/500 ms and retries the same BSS (`wpa_supplicant.c:8448-8479`, `events.c:1674-1694`).
+  Open: whether a quicker first retry belongs in the design's ladder, and the cause of the
+  timeouts, which an over-the-air capture or a build without the Bluetooth domain would narrow.
+  Records: erxos-history `pi4/2026-12-08-wifi-rejoin/` (README, diagnosis.md, experiment.md).
+
 * [Low] PCIe device service, one `pcie` call at a time (`erlang/apps/erx_domain/src/erx_devices_pci.erl`,
   `erlang/apps/erx/src/erx_pci.erl`): the PCIe domain's `pcie` grant admits one call in flight, so a holder's
   `open`, `master` or `reset` waits behind every call queued before it, each up to its 2 s deadline, and one
