@@ -29,7 +29,7 @@ module Erx
       park_trigger_in_window park_ping park_timeout_races_wake many_threads machine_end_refused
       entropy_read entropy_add entropy_refusals entropy_take mem_device_refusals
     ].freeze
-    # The IRQ row: Fiasco's, and what holds only hosted (irq_cases.c).
+    # The IRQ row: Fiasco's, and what holds only hosted (irq_cases.c, irq_fiasco_cases.c).
     IRQ_CASES = %w[irq_refusals irq_ack_unbound irq_thread_target irq_executor_target irq_wakes_parked irq_objects_run_out].freeze
     HOSTED_IRQ_CASES = %w[irq_refusals irq_ack_unbound irq_line_refused irq_ready_once irq_wakes_parked irq_objects_run_out].freeze
     # The devices' row: what takes a device natively, then the handle cases, whose calls only
@@ -41,7 +41,7 @@ module Erx
     GUEST = HostedSources::GUEST
     HOSTED_SOURCES = HostedSources::ALL
     NATIVE_SOURCES = [*NativeRoot::RUNTIME, *NativeRoot::VM, *NativeRoot::SERVICE, BackendCore::REFUSED,
-                      'liberx/backend/fiasco/api_names.c', 'build/gen/liberx/generated/abi_reader.c', "#{GUEST}/cases.c", "#{GUEST}/guest.c", "#{GUEST}/irq_cases.c", "#{GUEST}/device_cases.c",
+                      'liberx/backend/fiasco/api_names.c', 'build/gen/liberx/generated/abi_reader.c', "#{GUEST}/cases.c", "#{GUEST}/guest.c", "#{GUEST}/irq_cases.c", "#{GUEST}/irq_fiasco_cases.c", "#{GUEST}/device_cases.c",
                       "#{GUEST}/handle_cases.c"].freeze
     # Each case's patience in the guest is 60 seconds: a stall fails its own line.
     CASE_SECONDS = 90

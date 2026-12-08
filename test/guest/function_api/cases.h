@@ -40,7 +40,13 @@ int	function_api_spawn_executor(void (*entry)(uint64_t), uint64_t arg);
 void	function_api_bump_done(void);
 extern _Atomic uint32_t function_api_done;
 
-/* The two lists irq_cases.c explains: each backend's harness passes its own to function_api_run. */
+/* The IRQ cases both lists hold, from irq_cases.c. */
+bool	function_api_case_irq_refusals(void);
+bool	function_api_case_irq_ack_unbound(void);
+bool	function_api_case_irq_wakes_parked(void);
+bool	function_api_case_irq_objects_run_out(void);
+
+/* The two lists irq_fiasco_cases.c and irq_cases.c hold: each backend's harness passes its own to function_api_run. */
 extern const function_api_case_t function_api_irq_cases[];
 extern const size_t function_api_irq_case_count;
 extern const function_api_case_t function_api_hosted_irq_cases[];
