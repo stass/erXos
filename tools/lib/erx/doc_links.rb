@@ -24,9 +24,7 @@ module Erx
   #   `[text](<path>.md), "Name"` and `<path>.md#anchor, "Name"`), in any file;
   #   the name may wrap across comment lines, and must name a heading or a
   #   lead-in of the document. Names compare as anchors, so case and
-  #   punctuation do not matter. TODO.md and docs/todo-*.md are cited by an
-  #   item's words rather than a section, so a name cited from them is not
-  #   read.
+  #   punctuation do not matter.
   #
   # Outside a Markdown link, a path that names a directory is relative to the
   # root, and a bare name is the citing Markdown file's sibling, or else a
@@ -47,7 +45,6 @@ module Erx
     DOCS = 'docs'
     # Point-in-time reports, which cite sections as they stood when written.
     RESEARCH = 'docs/research-*.md'
-    ITEM_LISTS = %w[TODO.md docs/todo-*.md].freeze
     # A line break inside a paragraph or a comment, with the next line's
     # comment marker.
     CONTINUATION = %r{\n[ \t]*(?:\*|//|#+|%+)?[ \t]*}
@@ -250,7 +247,6 @@ module Erx
     def named_problems(text, tree, from:)
       matches(text, NAMED).filter_map do |match|
         doc = tree.resolve(match[:doc], from: from)
-        next if ITEM_LISTS.any? { |list| File.fnmatch?(list, doc, File::FNM_PATHNAME) }
 
         name = match[:name].gsub(CONTINUATION, ' ').split.join(' ')
         sections = tree.sections(doc)

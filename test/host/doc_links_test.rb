@@ -120,8 +120,4 @@ class DocLinksTest < Minitest::Test
     assert_equal [['chokepoint rule seeded', nil]], found({}, designs: { 'chokepoint rule seeded' => "#{DOC}#gone" })
   end
 
-  # A TODO item is cited by its words, which are not read.
-  def test_a_todo_item_s_name_is_not_read
-    assert_empty found({ 'TODO.md' => "# TODO\n", 'tools/seeded.rb' => "# (TODO.md, \"an item\")\n" })
-  end
 end

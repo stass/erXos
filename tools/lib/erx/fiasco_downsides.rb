@@ -8,7 +8,7 @@ require_relative 'bounded_file'
 require_relative 'book/html'
 
 module Erx
-  # Every `FDn` that CLAUDE.md, TODO.md or a document under docs/ cites names a row of
+  # Every `FDn` that CLAUDE.md, a document under docs/ or a docs/track/*.dl item cites names a row of
   # the downsides table in docs/design-fiasco.md, and no row number is used twice.
   # The rows are the lines `| FDn |` of that document's downsides section alone.
   #
@@ -179,7 +179,7 @@ module Erx
 
     def check(root:)
       root = File.expand_path(root)
-      paths = %w[CLAUDE.md TODO.md] + Dir.glob('docs/*.md', base: root).sort
+      paths = %w[CLAUDE.md] + Dir.glob(%w[docs/*.md docs/track/*.dl], base: root).sort
       documents = paths.to_h { |path| [path, read(File.join(root, path))] }
       table_text = documents.fetch(TABLE_DOCUMENT) { raise Error, "#{TABLE_DOCUMENT} is missing" }
       guide_text = read_document(root, GUIDE_DOCUMENT)

@@ -1,9 +1,10 @@
 # The work tracker
 
-The work tracker is a set of Datalog facts in the tree that say what
-open work there is, what each piece waits on, which exit criterion of
-[plan.md](plan.md) it serves, which ideas about it were tried and how
-each came out, and which question waits on the user. A small rules file
+The work tracker is a set of Datalog facts in the tree that hold all
+open work outside the roadmap of [plan.md](plan.md) and say what each
+piece waits on, which exit criterion of plan.md it serves, which
+ideas about it were tried and how each came out, and which question
+waits on the user. A small rules file
 derives the views from those facts, and `tools/track` prints them. It
 reads only regular files of the tree; it knows nothing of git,
 worktrees, gates, branches or agents.
@@ -48,14 +49,20 @@ file: Strata, which the tree carries, is the only thing it builds on.
 
 ## Where the facts live
 
-* `docs/track/*.dl`: the facts, one file per area, named after the
-  design document the work concerns (`wifi.dl` for
-  [design-wifi.md](design-wifi.md), `files.dl` for
-  [design-files.md](design-files.md)), and `release.dl` for work that
-  belongs to no one design. One file per area keeps parallel branches
-  out of each other's files, and one block per item keeps a conflict,
-  when there is one, to a hunk. The file an item sits in means nothing
-  to the rules: ids are unique across all files.
+* `docs/track/*.dl`: the facts, one file per area: a design document
+  the work concerns (`wifi.dl` for [design-wifi.md](design-wifi.md),
+  `files.dl` for [design-files.md](design-files.md)), a subsystem
+  (`runtime.dl`, `build.dl`, `usb.dl`), a watch list (`performance.dl`,
+  the suspected costs to measure; `simplification.dl`, the proposals to
+  evaluate), and `release.dl` for work that belongs to no one area. One
+  file per area keeps parallel branches out of each other's files, and
+  one block per item keeps a conflict, when there is one, to a hunk.
+  Inside a file, comments group the items by kind (major initiatives,
+  stopgap replacements, bugs by subsystem, security residuals, planned
+  features), so a security residual stays visibly one; and a file's
+  leading comment states what its area holds and, for a watch list, its
+  rules. The file an item sits in, and the comment above it, mean
+  nothing to the rules: ids are unique across all files.
 * `tools/lib/erx/track.dl`: the rules.
 * `tools/lib/erx/track.rb`: the module that reads plan.md's criteria,
   builds the Strata database, checks it and prints the views.
@@ -95,10 +102,9 @@ Evidence names a run by its record in the history repository, never by
 pasting the data. It is text for a reader: nothing opens, follows or
 interprets it.
 
-An item's prose, the paragraph or few that a TODO.md bullet carries, is
-its `body`: Markdown in a Strata text block (R8), written raw between
-`"""` lines, so quotes, backticks and backslashes need no escape and the
-item reads almost as the bullet it replaces. The closing `"""` line's
+An item's prose, a paragraph or a few, is its `body`: Markdown in a
+Strata text block (R8), written raw between `"""` lines, so quotes,
+backticks and backslashes need no escape. The closing `"""` line's
 indentation is removed from every line, so the block's indentation
 inside the item does not turn the Markdown into a code block. A body,
 like the other strings of the facts files, is read by `erx
@@ -334,21 +340,17 @@ file name or an argument is escaped where it enters a message, so no
 line of a message can be forged by one; plan.md that is not valid UTF-8
 is refused.
 
-## Relation to TODO.md
+## All open work
 
-Every piece of open work lives in exactly one place. The tracker holds
-an item when it needs a fact only the tracker can state: it serves an
-exit criterion, waits on another item, carries ideas, or asks the user.
-Everything else, a bug or a planned feature that is simply open, with a
-severity and a description, stays in [TODO.md](../TODO.md) and its
-category documents. When a TODO.md item gains such a fact, it moves: the
-commit deletes its bullet and adds its `.dl` block with the same
-severity. Prose that does not fit a title is the item's body, and the
-links it held are its `see` facts.
-
-This narrows TODO.md from "the index of open work outside the roadmap"
-to that index less the work the tracker holds; it is the first open
-decision below.
+Every piece of open work outside the roadmap is an item, whether or not
+it has a criterion, a dependency, ideas or a question: a bug or a
+planned feature that is simply open is an item with a severity, a title
+and a body. So every piece of open work has one home, one check and one
+set of views, and there is no index to keep in step with it: the list of
+open work is what `tools/track` prints, and a grep of `docs/track`
+finds an item by its words. A write-up longer than an item's body, the
+design of a fix or a measurement plan, belongs in the design document
+it concerns or a document of its own, and the item `see`s it.
 
 ## The check
 
@@ -369,10 +371,12 @@ view, so there is one check.
 
 Cost: one Ruby step inside `erx check` that reads each facts file and
 plan.md once, and each Markdown file a `see` names once however many
-items name it, and evaluates one Strata program over a few hundred rows,
-with no subprocess, no git and no network. It is unmeasured; a program
-of this size is expected to evaluate in milliseconds, far below the
-landing gate's other costs.
+items name it, and evaluates one Strata program over a few thousand
+items, with no subprocess, no git and no network. `tools/track` over
+2,749 items, their bodies and 1,093 `see` facts runs in 0.9 s on an
+Apple silicon Mac with the files in the page cache (Ruby 4.0.9,
+the whole command, 3.2 s cold), far below the landing gate's other
+costs.
 
 ## Refusals and errors
 
@@ -422,24 +426,15 @@ The tree's own facts are checked by `make check` itself.
 
 ## Open decisions
 
-1. **TODO.md's role.** The tracker holds only work with a criterion, a
-   dependency, ideas or a question, and such items move out of TODO.md
-   (above); the alternative is to move all of TODO.md into `.dl` files.
-   A bullet's prose moves into a body and its links into `see` facts
-   intact, so the move loses nothing a bullet carries. The split keeps
-   each simple open item in one line of Markdown; the whole move gives
-   every piece of open work one home, one check and one set of views.
-   Recommendation: the whole move, in a commit of its own, now that
-   prose and links no longer argue for the split. Either way CLAUDE.md's description of TODO.md, the user's to edit,
-   gains a clause naming `docs/track`.
-2. **The CLAUDE.md line**, a proposal for the user, who edits CLAUDE.md.
-   Proposed wording: "A commit that adds, closes or re-plans work that
-   the tracker holds edits `docs/track` in the same commit."
+1. **CLAUDE.md's description of open work**, a proposal for the user,
+   who edits CLAUDE.md. Its "TODO.md structure" rules and every
+   mention of `TODO.md` and `docs/todo-*.md` name `docs/track` instead,
+   and it gains the line: "A commit that adds, closes or re-plans work
+   edits `docs/track` in the same commit."
 
 ## Related documents
 
 * [plan.md](plan.md): the exit criteria and their keywords.
-* [TODO.md](../TODO.md): open work the tracker does not hold.
 * [LANGUAGE.md](../tools/strata/LANGUAGE.md): Strata's facts, blocks,
   declarations and findings.
 * [design-grants.md](design-grants.md): the other Strata program of the
