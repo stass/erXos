@@ -212,6 +212,15 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   bound holds at the bus alone. Cap `{frame, _}` entries with the same limit, and
   count the bus's forgotten connection frames under a reason of their own rather
   than the core's `stale`.
+* [Low] WiFi data header (`erx_bwfm_bcdc:data/1`, `bwfm_bcdc_data`'s `version`
+  bits): a data or event frame whose BCDC version is not `bwfm_bcdc_version` (2) is
+  accepted and passed on, where brcmfmac drops it as a non-BCDC packet (FreeBSD
+  15.1.0 brcmfmac `bcdc.c:304-309`, ISC). The offset stays bounds-checked, so it fails
+  only as a wrong frame handed up. Refuse it as `bcdc_version` (decoder, both fuzz
+  references, the `wifi_count_reason` atoms) once design-wifi.md's F29 confirms the
+  pinned firmware writes version 2 on received frames; a check before that could drop
+  every frame on the board. Reproducer: `<<16#10, 0, 0, 0, "frame">>` answers
+  `{ok, <<"frame">>}`.
 * [Low] WiFi design text (docs/design-wifi.md, the holder's facet and error tables,
   the `wifi networks` row): `{error, eio}` for `set` and `forget`, and the `.partial`
   networks listing while the holder's names are unavailable, appear only in the
