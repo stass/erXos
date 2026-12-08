@@ -10,7 +10,9 @@ and which exit criteria of the current milestone nobody has taken.
 
 It has three parts. A **generic core**, which knows nothing of erXos: a
 Strata program, a command, `track`, and a store format, usable in any
-git project with Ruby and Strata alone. A **project adapter**, a small
+git project with Ruby and Strata alone. It is developed in a repository
+of its own, `~/projects/strata-track`, and erXos carries it at
+`tools/track/`, as it carries Strata. A **project adapter**, a small
 Ruby file through which a project tells the core where its exit criteria
 and gate verdicts come from; erXos's is the first. And a **Claude Code
 skill**, `SKILL.md`, that teaches any session the workflow.
@@ -177,9 +179,10 @@ history of an item's states is the store's commit history.
 
 | What | Where | Who changes it |
 | --- | --- | --- |
-| The core: `track.dl`, the command `track`, its tests, `SKILL.md` | outside erXos ([Open decisions](#open-decisions)) | that repository's commits |
-| Strata, the engine | a dependency of the core | as the core pins it |
-| erXos's adapter | `tools/lib/erx/track_adapter.rb`, tests in `test/host/track_adapter_test.rb` | ordinary branches, gated as host tooling |
+| The core: `track.dl`, the command `track` (`tools/track/exe/track`), `lib/`, `SKILL.md` and `LICENSE` | `tools/track/`, imported from the core's repository, `~/projects/strata-track`, with `tools/track/ORIGIN.md` | commits of the core's repository only; the tree takes them by re-importing ([The core's source](#the-cores-source)) |
+| The core's tests | the core's repository only; the import does not carry them | that repository's commits |
+| Strata, the engine | `tools/strata/`, as [design-grants.md](design-grants.md#the-rules) carries it; the core loads it with `require` | as design-grants.md states |
+| erXos's adapter | `tools/lib/erx/track_adapter.rb` beside the core, outside the imported directory; tests in `test/host/track_adapter_test.rb` | ordinary branches, gated as host tooling |
 | Milestones and exit criteria | [plan.md](plan.md), read from `master` | the roadmap's own edits |
 | Gate summaries | each gate's log directory | the session's gate script |
 | Decisions, open work outside the roadmap, suspected costs | the design documents, [TODO.md](../TODO.md), [todo-performance.md](todo-performance.md), cited by an item's title or evidence, never read | as today |
@@ -195,7 +198,9 @@ git config track.adapter tools/lib/erx/track_adapter.rb
 
 `track.store` is an absolute path and is required. `track.adapter` is
 relative to the main worktree, and the adapter is loaded from there, so
-every writer in every worktree runs one copy of it; without it, the core
+every writer in every worktree runs one copy of it, and the same holds
+for the command: sessions and agents run the main worktree's
+`tools/track/exe/track`; without it, the core
 works on manual items only. The store's place is personal (it names a
 developer's history repository), which is why it is configuration and
 not a file in the tree.
@@ -220,6 +225,34 @@ within any worktree of the repository, the main one included, as
 `facts.dl` and `lock` without following a symbolic link and refuses
 either if it is not a regular file. So no configuration, mistaken or
 not, makes it write into a tree.
+
+### The core's source
+
+The core is a project of its own, under BSD-2-Clause like the
+project's other own repositories, so other projects can reuse it the
+way erXos reuses Strata. erXos carries it in the tree at `tools/track/`,
+as it carries Strata at `tools/strata/`. That is an accepted exception to
+"Tools and test oracles stay out of the tree": the core is a tool erXos
+edits through its own repository, so it is vendored, not fetched at a
+pinned commit. The directory holds
+`exe/`, `lib/`, `track.dl`, `SKILL.md` and `LICENSE` of one commit of
+the core's repository, and an `ORIGIN.md` beside them that records the
+repository, the commit and the SHA-256 of the archive that was imported.
+The core's tests stay in its repository.
+
+There is one source. A change to the core is made in the core's
+repository, with its tests, and committed there; erXos then takes it by
+re-importing: `git archive` of that commit, the new SHA-256, the
+directory replaced whole and `ORIGIN.md` updated, in one commit of its
+own. Nobody edits a file under `tools/track/` in place, since the next
+re-import would erase the edit. The adapter is erXos's and is edited in
+the tree, which is why it sits outside `tools/track/`.
+
+The core finds Strata through `require`, so erXos's copy at
+`tools/strata/lib` is the engine it runs on; the core's own repository
+names the Strata commit its tests were run against. `SKILL.md` is linked
+into `~/.claude/skills/track` from `tools/track/` or from the core's
+repository, whichever the developer prefers.
 
 ## The adapter
 
@@ -844,7 +877,7 @@ must be.
 
 ## The skill
 
-`SKILL.md`, in the core's repository, teaches a Claude Code session the
+`SKILL.md`, in the core's repository and in `tools/track/`, teaches a Claude Code session the
 workflow in any project; it is written after this design lands. It
 covers:
 
@@ -862,7 +895,8 @@ covers:
 
 ## Tests
 
-The core's tests live in its repository; erXos's adapter's tests are
+The core's tests live in its repository and run there before a commit is
+imported; erXos's adapter's tests are
 `test/host/track_adapter_test.rb`, run by `make check`. Each case names
 the seeded fault that must make it fail, so a passing case proves the
 code under test ran. The rules' cases build a database from facts given
@@ -928,8 +962,9 @@ on a temporary repository and store.
   lands, this line is added to the Collaboration section of CLAUDE.md:
   "Every promise, question to the user, agent, gate, branch and
   hypothesis is an item of the work tracker (`docs/design-tracker.md`);
-  the session reads `track` at every tick, and each agent's brief names
-  the item it holds and the edits it makes before it hands back."
+  the session reads `tools/track/exe/track` at every tick, and each
+  agent's brief names the item it holds and the edits it makes before it
+  hands back."
 * **D3. The store is committed with the history repository's records.**
   Its files are committed whenever `~/erxos-history` is; there is no
   commit for each write.
@@ -937,21 +972,18 @@ on a temporary repository and store.
   time; the default views show open work; a dependency on a met item is
   met, one on a failed item is broken and shown, and one on an item that
   does not exist is refused; reopening deletes the state.
+* **D5. The core is vendored.** The generic core is developed in its
+  own repository, `~/projects/strata-track`, and erXos carries it at
+  `tools/track/` with an `ORIGIN.md`, as it carries Strata; a change is
+  made in that repository and re-imported ([The core's
+  source](#the-cores-source)). Fetching it at a pinned commit, as for
+  a tool used unmodified, would leave erXos no copy to edit through its
+  own repository's flow; vendoring keeps one source and one copy in the
+  tree.
 
 ## Open decisions
 
-1. **Where the generic core lives.** The options are a repository of its
-   own; an application inside ruby-strata; or `~/.claude/skills/track/`
-   with the code beside `SKILL.md`. Recommendation: a repository of its
-   own, holding `track.dl`, the command, its tests and `SKILL.md`, with
-   Strata as its pinned dependency, and the skill installed by linking
-   its directory into `~/.claude/skills/`. ruby-strata would then carry
-   an application with its own users and release cadence, and a skill
-   directory has no history, tests or pin. erXos does not vendor the
-   core: it is a development tool used unmodified, so by "Tools and test
-   oracles stay out of the tree" it is fetched at a pinned commit and
-   SHA-256 like the other tools, and recorded in the dependency table as
-   such; only erXos's adapter is in the tree.
+None.
 
 ## Related documents
 
