@@ -17,7 +17,7 @@ its end ends the session. A domain that runs no session has none, and
 there handler/1 and reserve/1 answer `{error, enotsup}`, programs/0 and
 read/2 answer `[]` and kill/2 and probe/2 `{error, esrch}`, since such a
 domain starts no program; await/1 and job/2 there send nothing, so an
-await is never answered.
+await is never answered; stop_programs/1 there answers `ok` at once.
 
 The server answers from its table alone and waits on nothing, a spawn
 included, so a handler that asks keeps serving its program meanwhile.
@@ -26,7 +26,8 @@ session, and a program reaches it only through its handler.
 """.
 -behaviour(gen_server).
 
--export([start_link/0, handler/2, reserve/1, programs/0, await/1, job/2, kill/4, probe/2, read/2]).
+-export([start_link/0, handler/2, reserve/1, programs/0, await/1, job/2, kill/4, probe/2, read/2,
+         stop_programs/1]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
 -doc "Starts the session's command server, registered as erx_command_srv.".
@@ -91,6 +92,23 @@ kill(Scope, Target, Signal, Sender) ->
 -spec probe(erx_command_core:scope(), pos_integer()) -> ok | {error, esrch}.
 probe(Scope, Target) ->
     call({probe, Scope, Target}, {error, esrch}).
+
+-doc """
+The session's stop (docs/design-programs.md, "The session's stop"):
+hands `SIGTERM` from 1 to the speaker of every row, refuses every later
+handler/2 and reserve/1 with `{error, eagain}`, and waits at most
+`Timeout` milliseconds for the last row to go: `ok` once none remains,
+or at once where no server runs, since its rows' programs have ended
+with it; `timeout` when one still runs at `Timeout`, whose late answer
+is dropped.
+""".
+-spec stop_programs(timeout()) -> ok | timeout.
+stop_programs(Timeout) ->
+    case gen_server:receive_response(gen_server:send_request(?MODULE, stop_programs), Timeout) of
+        {reply, programs_ended} -> ok;
+        {error, {_Gone, _}} -> ok;
+        timeout -> timeout
+    end.
 
 -doc """
 The process table as `ps` and `/proc` read it, in the caller: each row,

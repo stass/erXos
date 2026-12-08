@@ -5,7 +5,12 @@
 -moduledoc "The session application: the session's /data, /apps and /svc and its supervisor (erx_session_sup).".
 -behaviour(application).
 
--export([start/2, stop/1]).
+-export([start/2, prep_stop/1, stop/1]).
+
+%% How long the session's stop waits for its programs to end after their
+%% SIGTERM, within the 3 s the machine's ordered end gives a domain
+%% (docs/design-programs.md, "The session's stop").
+-define(PROGRAMS_STOP_MS, 2000).
 
 %% Each facet the session's template is granted or the session holds, once, that has a
 %% place in the namespace (erx_ns:mount_facets/1), mounted before the application
@@ -36,6 +41,13 @@ start(_Type, _Args) ->
 %% (docs/design-files.md, "A user's home"); nothing for a session without one.
 mount_home(none) -> ok;
 mount_home({ok, {Point, Options}}) -> erx_ns:mount({facet, home}, Point, Options).
+
+%% Before the supervision tree stops, while its pipe server and terminal
+%% relay still serve them, every program of the session gets SIGTERM and
+%% at most 2 s to end; one still running then ends with the session.
+prep_stop(State) ->
+    _ = erx_command_srv:stop_programs(?PROGRAMS_STOP_MS),
+    State.
 
 stop(_State) ->
     ok.

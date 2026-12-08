@@ -14,11 +14,12 @@ require_relative '../fixtures/erlang_build'
 # case named beside it.
 class ErxCommandSrvTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
-  APPLICATIONS = %w[erx].freeze
+  APPLICATIONS = %w[erx erx_session].freeze
   TESTS = %w[test/erlang/erx_command_core_tests.erl test/erlang/erx_command_srv_tests.erl].freeze
   SUITES = %w[erx_command_core_tests erx_command_srv_tests].freeze
   CORE = 'erlang/apps/erx/src/erx_command_core.erl'
   HANDLER = 'erlang/apps/erx/src/erx_prog_handler.erl'
+  SESSION = 'erlang/apps/erx_session/src/erx_session_app.erl'
 
   def test_the_command_server_assigns_ids_and_keeps_the_table
     text, ok = run_eunit({})
@@ -48,7 +49,19 @@ class ErxCommandSrvTest < Minitest::Test
     'a handler that waits on after its starter ended before the start' =>
       Mutant.new(file: HANDLER, original: "        {'DOWN', Watch, process, Starter, _} ->\n            ok\n    end.",
                  replacement: "        {'DOWN', Watch, process, Starter, _} ->\n            receive never -> ok end\n    end.",
-                 caught_by: 'a_handler_ends_with_its_starter_before_the_start')
+                 caught_by: 'a_handler_ends_with_its_starter_before_the_start'),
+    'a session stop that signals only the rows the shell started' =>
+      Mutant.new(file: CORE, original: '|| #{handler := H} <- rows(T)],',
+                 replacement: '|| #{handler := H, ppid := 1} <- rows(T)],',
+                 caught_by: 'stop_programs_signals_every_row_once'),
+    'a core that still admits after stop_programs' =>
+      Mutant.new(file: CORE, original: 'reserve(#table{stop = {stopping, _}}, _Starter) ->',
+                 replacement: 'reserve(#table{stop = {stopping, _}}, _Starter) when false ->',
+                 caught_by: 'exploration_test_'),
+    'a prep_stop without its 2 s bound' =>
+      Mutant.new(file: SESSION, original: 'erx_command_srv:stop_programs(?PROGRAMS_STOP_MS)',
+                 replacement: 'erx_command_srv:stop_programs(infinity)',
+                 caught_by: 'prep_stop_waits_for_an_ignored_sigterm_2_s')
   }.freeze
 
   def test_seeded_faults_are_caught

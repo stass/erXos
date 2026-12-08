@@ -10,8 +10,12 @@ is never given again; a reservation's row lasts while its caller lives;
 an await is answered when the last row of its tag goes, or at once; a
 job's action and a kill reach the rows' speakers; read/2 gives each
 row's values as its speaker answers, and `missing` for one that ends or
-does not answer in time; and where no server runs, handler/1 is
-`enotsup` and programs/0 `[]`.
+does not answer in time; the session's stop (docs/design-programs.md,
+"The session's stop") hands each row's speaker one SIGTERM from 1,
+refuses every later handler and reserve call with eagain and answers
+once the last row goes, and erx_session_app:prep_stop/1 waits for that
+at most 2 s; and where no server runs, handler/1 is `enotsup`,
+programs/0 `[]` and prep_stop/1 returns at once.
 """.
 
 -include_lib("eunit/include/eunit.hrl").
@@ -26,7 +30,9 @@ srv_test_() ->
       fun await_answers_when_the_last_row_goes/1,
       fun job_and_kill_reach_the_speakers/1,
       fun read_gives_missing_for_a_silent_or_ended_speaker/1,
-      fun a_programs_handler_starts_its_child/1]}.
+      fun a_programs_handler_starts_its_child/1,
+      fun stop_programs_signals_every_row_once/1,
+      fun prep_stop_waits_for_an_ignored_sigterm_2_s/1]}.
 
 setup() ->
     {ok, Srv} = erx_command_srv:start_link(),
@@ -172,9 +178,69 @@ read_gives_missing_for_a_silent_or_ended_speaker(_) ->
                     #{pid := 3, state := missing, command := missing}], Rows),
      ?_assertNot(lists:any(fun(Row) -> maps:is_key(extra, Row) end, Rows))].
 
+%% The session's stop over the four kinds of row: a program the shell
+%% started, its spawned and its forked child, and a command's stream relay.
+%% Each speaker hears exactly one SIGTERM from 1; a spawn, a fork and a
+%% relay's reservation after it are eagain; and prep_stop/1 returns once
+%% the last row goes, not before.
+stop_programs_signals_every_row_once(_) ->
+    {Shell, {ok, 2, _}} = speaker(fun() -> erx_command_srv:reserve({process, job_a}) end),
+    {Spawned, {ok, 3, _}} = speaker(fun() -> erx_command_srv:reserve({program, 2}) end),
+    {Forked, {ok, 4, _}} = speaker(fun() -> erx_command_srv:reserve({program, 2}) end),
+    {Relay, {ok, 5, _}} = speaker(fun() -> erx_command_srv:reserve({process, job_b}) end),
+    Speakers = [Shell, Spawned, Forked, Relay],
+    Stopper = prep_stop(),
+    Heard = [heard(S) || S <- Speakers],
+    Refused = [erx_command_srv:handler({process, job_c}, make_ref()),
+               erx_command_srv:handler({program, 2}, make_ref()),
+               erx_command_srv:reserve({process, job_c})],
+    %% A handler a refusal wrongly granted would wait on this process.
+    [exit(H, kill) || {ok, H, _} <- Refused, is_pid(H)],
+    [stop(S) || S <- [Shell, Spawned, Forked]],
+    Early = prep_stopped(Stopper, 100),
+    stop(Relay),
+    Last = prep_stopped(Stopper, 1500),
+    %% A speaker's 'DOWN' follows everything it forwarded, so this is all.
+    More = [M || S <- Speakers, M <- [receive {heard, S, M0} -> M0 after 0 -> none end], M =/= none],
+    [?_assertEqual(lists:duplicate(4, {erx_signal, sigterm, 1}), Heard),
+     ?_assertEqual(lists:duplicate(3, {error, eagain}), Refused),
+     ?_assertEqual([], gone()),
+     ?_assertEqual(waiting, Early),
+     ?_assertMatch({returned, Elapsed} when Elapsed < 1900, Last),
+     ?_assertEqual([], More)].
+
+%% A program that ignores its SIGTERM holds prep_stop/1 for its 2 s, and no
+%% longer; its row is left for the session's end.
+prep_stop_waits_for_an_ignored_sigterm_2_s(_) ->
+    {Ignoring, {ok, 2, _}} = speaker(fun() -> erx_command_srv:reserve({process, job_a}) end),
+    Stopper = prep_stop(),
+    Heard = heard(Ignoring),
+    Returned = prep_stopped(Stopper, 3000),
+    exit(Stopper, kill),
+    Left = erx_command_srv:programs(),
+    stop(Ignoring),
+    [?_assertEqual({erx_signal, sigterm, 1}, Heard),
+     ?_assertMatch({returned, Elapsed} when Elapsed >= 2000, Returned),
+     ?_assertMatch({returned, Elapsed} when Elapsed < 2500, Returned),
+     ?_assertMatch([#{pid := 2}], Left)].
+
+%% erx_session_app:prep_stop/1 in a process of its own, which tells the
+%% test how long it took.
+prep_stop() ->
+    Self = self(),
+    spawn(fun() ->
+                  Start = erlang:monotonic_time(millisecond),
+                  state = erx_session_app:prep_stop(state),
+                  Self ! {prep_stopped, self(), erlang:monotonic_time(millisecond) - Start}
+          end).
+
+prep_stopped(Stopper, Timeout) ->
+    receive {prep_stopped, Stopper, Elapsed} -> {returned, Elapsed} after Timeout -> waiting end.
+
 no_server_test() ->
     ?assertEqual({error, enotsup}, erx_command_srv:handler({process, job_a}, make_ref())),
     ?assertEqual([], erx_command_srv:programs()),
+    ?assertEqual(state, erx_session_app:prep_stop(state)),
     ?assertEqual({error, einval}, erx_prog_handler:start(#{image => <<"bin/x">>, pid => 5})),
     ?assertEqual({error, enotsup}, erx_prog_handler:start(#{image => <<"bin/x">>})).
 

@@ -7,12 +7,18 @@ erx_command_core, the command server's process table, explored
 exhaustively: every sequence of up to ?DEPTH events from an empty table,
 over two jobs' session process starters, a program starter for each row
 and one for a pid the table does not name, a reservation, the end of each
-row's speaker, an await of a job and a job's action. After each event the
+row's speaker, an await of a job, a job's action and the session's
+stop_programs, so every interleaving of the stop with the handler and
+reserve calls of a program that forks in a loop. After each event the
 exploration checks that ids are given from 2 in order, so none twice;
 that a row exists exactly while its speaker lives; that a row's parent
 and job follow its starter and a job's rows share one group, its first
-row's; and that an awaiter is answered exactly once no row carries its
-tag. Beside it: the reservation after 2^31 - 1 is eagain, and kill and
+row's; that an awaiter is answered exactly once no row carries its
+tag; and, for the stop (docs/design-programs.md, "The session's
+stop"), that each row made before it gets exactly one SIGTERM from 1,
+that each handler and reserve call after it is answered eagain and
+makes no row, and that programs_ended answers it once no row remains.
+Beside it: the reservation after 2^31 - 1 is eagain, and kill and
 probe reach a row only within their scope.
 """.
 
@@ -27,6 +33,10 @@ probe reach a row only within their scope.
             speakers = #{} :: #{pid() => [pos_integer()]},
             %% Each awaiter not yet answered, with its tag.
             awaiting = [] :: [{atom(), pid()}],
+            %% Whether stop_programs has been called, and each of its calls
+            %% not yet answered programs_ended.
+            stopped = false :: boolean(),
+            stoppers = [] :: [term()],
             fresh = 100 :: pos_integer()}).
 
 exploration_test_() ->
@@ -45,11 +55,19 @@ events(T) ->
     Pids = [Pid || #{pid := Pid} <- erx_command_core:rows(T)],
     Speakers = lists:usort([H || #{handler := H} <- erx_command_core:rows(T)]),
     [{handler, {process, a}}, {handler, {process, b}}, {handler, {program, 99}},
-     {reserve, {process, b}}, {await, a}, {await, b}, {job, a}]
+     {reserve, {process, b}}, {await, a}, {await, b}, {job, a}, stop]
     ++ [{reserve, {process, a}, S} || S <- Speakers]
     ++ [{handler, {program, P}} || P <- Pids]
     ++ [{down, S} || S <- Speakers].
 
+%% After stop_programs every handler and reserve call is refused and
+%% changes nothing.
+apply_event({handler, Starter}, T, #m{stopped = true} = M) ->
+    refused(T, {handler, Starter, make_ref()}, M);
+apply_event({reserve, Starter}, T, #m{stopped = true} = M) ->
+    refused(T, {reserve, Starter}, M);
+apply_event({reserve, Starter, _Caller}, T, #m{stopped = true} = M) ->
+    refused(T, {reserve, Starter}, M);
 apply_event({handler, Starter}, T, #m{fresh = N} = M) ->
     Key = make_ref(),
     case erx_command_core:step(T, {call, from, self(), {handler, Starter, Key}}) of
@@ -70,13 +88,37 @@ apply_event({reserve, Starter}, T, #m{fresh = N} = M) ->
     reserved(Starter, fake_pid(N), T, M#m{fresh = N + 1});
 apply_event({reserve, Starter, Caller}, T, M) ->
     reserved(Starter, Caller, T, M);
-apply_event({down, S}, T, #m{speakers = Speakers, awaiting = Awaiting} = M) ->
+apply_event({down, S}, T, #m{speakers = Speakers, awaiting = Awaiting, stoppers = Stoppers} = M) ->
     {T1, Actions} = erx_command_core:step(T, {down, S}),
     M1 = M#m{speakers = maps:remove(S, Speakers)},
-    %% Exactly the awaiters of the tags no row carries any more are answered.
+    %% Exactly the awaiters of the tags no row carries any more are
+    %% answered, and the stop's callers once no row remains.
     {Due, Still} = lists:partition(fun({Tag, _}) -> not carries(T1, Tag) end, Awaiting),
-    ?assertEqual(lists:sort([{send, A, {programs_ended, Tag}} || {Tag, A} <- Due]), lists:sort(Actions)),
-    {T1, M1#m{awaiting = Still}};
+    {Stopped, Waiting} = case erx_command_core:rows(T1) of
+                             [] -> {Stoppers, []};
+                             _ -> {[], Stoppers}
+                         end,
+    ?assertEqual(lists:sort([{send, A, {programs_ended, Tag}} || {Tag, A} <- Due]
+                            ++ [{reply, F, programs_ended} || F <- Stopped]),
+                 lists:sort(Actions)),
+    {T1, M1#m{awaiting = Still, stoppers = Waiting}};
+%% The first stop hands each row's speaker one SIGTERM from 1, a later one
+%% none; each is answered at once when no row remains.
+apply_event(stop, T, #m{fresh = N, stopped = Stopped, stoppers = Stoppers} = M) ->
+    From = {stop, N},
+    {T1, Actions} = erx_command_core:step(T, {call, From, self(), stop_programs}),
+    Rows = erx_command_core:rows(T),
+    Signals = case Stopped of
+                  false -> [{send, H, {erx_signal, sigterm, 1}} || #{handler := H} <- Rows];
+                  true -> []
+              end,
+    {Answer, Waiting} = case Rows of
+                            [] -> {[{reply, From, programs_ended}], Stoppers};
+                            _ -> {[], [From | Stoppers]}
+                        end,
+    ?assertEqual(lists:sort(Signals ++ Answer), lists:sort(Actions)),
+    ?assertEqual(Rows, erx_command_core:rows(T1)),
+    {T1, M#m{fresh = N + 1, stopped = true, stoppers = Waiting}};
 apply_event({await, Tag}, T, #m{fresh = N, awaiting = Awaiting} = M) ->
     A = fake_pid(N),
     {T1, Actions} = erx_command_core:step(T, {await, Tag, A}),
@@ -90,6 +132,12 @@ apply_event({job, Tag}, T, M) ->
     ?assertEqual(lists:sort([{send, H, {erx_job, pause}} || #{job := J, handler := H} <- erx_command_core:rows(T), J =:= Tag]),
                  lists:sort(Actions)),
     {T1, M}.
+
+%% A call after stop_programs: answered eagain, with no row made.
+refused(T, Call, M) ->
+    ?assertEqual({T, [{reply, from, {error, eagain}}]},
+                 erx_command_core:step(T, {call, from, self(), Call})),
+    {T, M}.
 
 %% A reservation by Caller, a fresh speaker or one that already speaks
 %% for a row.
