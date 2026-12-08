@@ -95,7 +95,7 @@ probe(Scope, Target) ->
 
 -doc """
 The session's stop (docs/design-programs.md, "The session's stop"):
-hands `SIGTERM` from 1 to the speaker of every row, refuses every later
+hands `SIGTERM` from 1 once to each speaker of a row, refuses every later
 handler/2 and reserve/1 with `{error, eagain}`, and waits at most
 `Timeout` milliseconds for the last row to go: `ok` once none remains,
 or at once where no server runs, since its rows' programs have ended

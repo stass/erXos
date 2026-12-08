@@ -43,12 +43,13 @@ Events:
 * `{job, Tag, Action}`, sent on to the handler of each row of `Tag`.
 
 `stop_programs`, the session's stop (docs/design-programs.md, "The
-session's stop"), hands `SIGTERM` from 1 to the speaker of every row
+session's stop"), hands `SIGTERM` from 1 once to each speaker of a row
 and is answered `programs_ended` once no row remains. From then on the
 table admits no row: every `handler` and `reserve` call is answered
-`{error, eagain}`. Calls are stepped one at a time, so every row was
-made before the stop and has had its `SIGTERM`, and no later row can
-start unsignalled or renew the wait. A second `stop_programs` hands
+`{error, eagain}`. The server steps its calls one at a time and steps
+a handler's `spawned` before it takes its next message, so every row
+was made before the stop and has had its `SIGTERM`, and no later row
+can start unsignalled or renew the wait. A second `stop_programs` hands
 nothing and waits with the first.
 
 Actions: `{spawn_handler, From, Init}`, `{monitor, Speaker}`,
@@ -88,7 +89,7 @@ Actions: `{spawn_handler, From, Init}`, `{monitor, Speaker}`,
               | programs
               | {kill, scope(), id(), Signal :: atom(), Sender :: id()}
               | {probe, scope(), id()}
-| stop_programs.
+              | stop_programs.
 -type event() :: {call, From :: term(), Caller :: pid(), call()}
                | {spawned, From :: term(), init(), Handler :: pid()}
                | {down, Speaker :: pid()}
@@ -176,11 +177,12 @@ call(T, From, _Caller, {probe, Scope, Target}) ->
         _ -> {T, [{reply, From, ok}]}
     end;
 call(#table{stop = running} = T, From, _Caller, stop_programs) ->
-    Sends = [{send, H, {erx_signal, sigterm, 1}} || #{handler := H} <- rows(T)],
-    {T1, Answer} = stop_ended(T#table{stop = {stopping, [From]}}),
+    Speakers = lists:usort([H || #{handler := H} <- rows(T)]),
+    Sends = [{send, H, {erx_signal, sigterm, 1}} || H <- Speakers],
+    {T1, Answer} = answer_stoppers(T#table{stop = {stopping, [From]}}),
     {T1, Sends ++ Answer};
 call(#table{stop = {stopping, Waiting}} = T, From, _Caller, stop_programs) ->
-    stop_ended(T#table{stop = {stopping, [From | Waiting]}});
+    answer_stoppers(T#table{stop = {stopping, [From | Waiting]}});
 call(T, From, _Caller, _Unknown) ->
     {T, [{reply, From, {error, einval}}]}.
 
@@ -241,9 +243,9 @@ named(#table{rows = Rows}, Scope, Target) ->
 
 %% The answer to every waiting stop_programs call, in arrival order, once
 %% no row remains; nothing while one does or before the stop.
-stop_ended(#table{rows = Rows, stop = {stopping, Waiting}} = T) when map_size(Rows) =:= 0 ->
+answer_stoppers(#table{rows = Rows, stop = {stopping, Waiting}} = T) when map_size(Rows) =:= 0 ->
     {T#table{stop = {stopping, []}}, [{reply, F, programs_ended} || F <- lists:reverse(Waiting)]};
-stop_ended(T) ->
+answer_stoppers(T) ->
     {T, []}.
 
 %% After rows are dropped: the answer to each awaiter of a tag no row
@@ -253,5 +255,5 @@ ended(#table{awaits = Awaits} = T) ->
     Ended = maps:filter(fun(Tag, _) -> not carried(T, Tag) end, Awaits),
     Answers = [{send, A, {programs_ended, Tag}}
                || Tag := Awaiters <- maps:iterator(Ended, ordered), A <- lists:reverse(Awaiters)],
-    {T1, Stopped} = stop_ended(T#table{awaits = maps:without(maps:keys(Ended), Awaits)}),
+    {T1, Stopped} = answer_stoppers(T#table{awaits = maps:without(maps:keys(Ended), Awaits)}),
     {T1, Answers ++ Stopped}.

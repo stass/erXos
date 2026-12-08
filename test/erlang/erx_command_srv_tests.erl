@@ -179,35 +179,55 @@ read_gives_missing_for_a_silent_or_ended_speaker(_) ->
      ?_assertNot(lists:any(fun(Row) -> maps:is_key(extra, Row) end, Rows))].
 
 %% The session's stop over the four kinds of row: a program the shell
-%% started, its spawned and its forked child, and a command's stream relay.
-%% Each speaker hears exactly one SIGTERM from 1; a spawn, a fork and a
-%% relay's reservation after it are eagain; and prep_stop/1 returns once
-%% the last row goes, not before.
+%% started, stood in for by a forwarding speaker; its spawned and its
+%% forked child, each a handler the server spawned, as a program's spawn
+%% and fork both make one (erx_prog_handler), whose messages a trace
+%% shows; and a command's stream relay. Each hears exactly one SIGTERM
+%% from 1; a spawn, a fork and a relay's reservation after it are eagain;
+%% and prep_stop/1 returns once the last row goes, not before.
 stop_programs_signals_every_row_once(_) ->
     {Shell, {ok, 2, _}} = speaker(fun() -> erx_command_srv:reserve({process, job_a}) end),
-    {Spawned, {ok, 3, _}} = speaker(fun() -> erx_command_srv:reserve({program, 2}) end),
-    {Forked, {ok, 4, _}} = speaker(fun() -> erx_command_srv:reserve({program, 2}) end),
+    {ok, Spawned, 3} = erx_command_srv:handler({program, 2}, make_ref()),
+    {ok, Forked, 4} = erx_command_srv:handler({program, 2}, make_ref()),
     {Relay, {ok, 5, _}} = speaker(fun() -> erx_command_srv:reserve({process, job_b}) end),
-    Speakers = [Shell, Spawned, Forked, Relay],
+    [1 = erlang:trace(H, true, ['receive']) || H <- [Spawned, Forked]],
     Stopper = prep_stop(),
-    Heard = [heard(S) || S <- Speakers],
+    Heard = [heard(Shell), signal_traced(Spawned, 2000), signal_traced(Forked, 2000), heard(Relay)],
+    {Late, LateAnswer} = speaker(fun() -> erx_command_srv:reserve({process, job_c}) end),
     Refused = [erx_command_srv:handler({process, job_c}, make_ref()),
                erx_command_srv:handler({program, 2}, make_ref()),
-               erx_command_srv:reserve({process, job_c})],
+               LateAnswer],
     %% A handler a refusal wrongly granted would wait on this process.
-    [exit(H, kill) || {ok, H, _} <- Refused, is_pid(H)],
-    [stop(S) || S <- [Shell, Spawned, Forked]],
+    [ended(H) || {ok, H, _} <- Refused, is_pid(H)],
+    stop(Late),
+    stop(Shell),
+    ended(Spawned),
+    ended(Forked),
     Early = prep_stopped(Stopper, 100),
     stop(Relay),
     Last = prep_stopped(Stopper, 1500),
-    %% A speaker's 'DOWN' follows everything it forwarded, so this is all.
-    More = [M || S <- Speakers, M <- [receive {heard, S, M0} -> M0 after 0 -> none end], M =/= none],
+    %% An ended speaker's 'DOWN' follows everything it forwarded, and
+    %% trace_delivered everything traced, so this is all.
+    More = [M || S <- [Shell, Relay], M <- [receive {heard, S, M0} -> M0 after 0 -> none end], M =/= none]
+           ++ [M || H <- [Spawned, Forked], M <- [signal_traced(H, 0)], M =/= timeout],
     [?_assertEqual(lists:duplicate(4, {erx_signal, sigterm, 1}), Heard),
      ?_assertEqual(lists:duplicate(3, {error, eagain}), Refused),
      ?_assertEqual([], gone()),
      ?_assertEqual(waiting, Early),
      ?_assertMatch({returned, Elapsed} when Elapsed < 1900, Last),
      ?_assertEqual([], More)].
+
+%% The first signal H was traced receiving within Timeout milliseconds.
+signal_traced(H, Timeout) ->
+    receive {trace, H, 'receive', {erx_signal, _, _} = Signal} -> Signal after Timeout -> timeout end.
+
+%% H killed, once its end and every trace message of it have arrived.
+ended(H) ->
+    Ref = monitor(process, H),
+    exit(H, kill),
+    receive {'DOWN', Ref, process, H, _} -> ok end,
+    Delivered = erlang:trace_delivered(H),
+    receive {trace_delivered, H, Delivered} -> ok end.
 
 %% A program that ignores its SIGTERM holds prep_stop/1 for its 2 s, and no
 %% longer; its row is left for the session's end.

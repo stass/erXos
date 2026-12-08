@@ -15,7 +15,8 @@ that a row exists exactly while its speaker lives; that a row's parent
 and job follow its starter and a job's rows share one group, its first
 row's; that an awaiter is answered exactly once no row carries its
 tag; and, for the stop (docs/design-programs.md, "The session's
-stop"), that each row made before it gets exactly one SIGTERM from 1,
+stop"), that each speaker of a row made before it gets exactly one
+SIGTERM from 1,
 that each handler and reserve call after it is answered eagain and
 makes no row, and that programs_ended answers it once no row remains.
 Beside it: the reservation after 2^31 - 1 is eagain, and kill and
@@ -102,14 +103,14 @@ apply_event({down, S}, T, #m{speakers = Speakers, awaiting = Awaiting, stoppers 
                             ++ [{reply, F, programs_ended} || F <- Stopped]),
                  lists:sort(Actions)),
     {T1, M1#m{awaiting = Still, stoppers = Waiting}};
-%% The first stop hands each row's speaker one SIGTERM from 1, a later one
+%% The first stop hands each speaker of a row one SIGTERM from 1, a later one
 %% none; each is answered at once when no row remains.
 apply_event(stop, T, #m{fresh = N, stopped = Stopped, stoppers = Stoppers} = M) ->
     From = {stop, N},
     {T1, Actions} = erx_command_core:step(T, {call, From, self(), stop_programs}),
     Rows = erx_command_core:rows(T),
     Signals = case Stopped of
-                  false -> [{send, H, {erx_signal, sigterm, 1}} || #{handler := H} <- Rows];
+                  false -> [{send, H, {erx_signal, sigterm, 1}} || H <- lists:usort([H0 || #{handler := H0} <- Rows])];
                   true -> []
               end,
     {Answer, Waiting} = case Rows of
@@ -117,6 +118,8 @@ apply_event(stop, T, #m{fresh = N, stopped = Stopped, stoppers = Stoppers} = M) 
                             _ -> {[], [From | Stoppers]}
                         end,
     ?assertEqual(lists:sort(Signals ++ Answer), lists:sort(Actions)),
+    %% One SIGTERM per speaker, however many rows it speaks for.
+    ?assertEqual(length(Signals), length(lists:usort(Signals))),
     ?assertEqual(Rows, erx_command_core:rows(T1)),
     {T1, M#m{fresh = N + 1, stopped = true, stoppers = Waiting}};
 apply_event({await, Tag}, T, #m{fresh = N, awaiting = Awaiting} = M) ->

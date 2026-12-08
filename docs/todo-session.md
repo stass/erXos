@@ -41,8 +41,9 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `program-start` chokepoint keeps every Erlang source but the handler from naming `erx_program`, but the
   suite's driver cases type `erx_program:start/1` at a shell, which no build check reads.
 * [Low] session, `erx_command_srv`: a row drops at any `{'DOWN', _, process, Speaker, _}` the server takes,
-  so a session process that sends one forged drops a live row (its job's await answered early, a kill of it
-  `esrch`; the id is still never given again); keeping each row's monitor reference and matching it would
+  so a session process that sends one forged drops a live row (its job's await or the session's stop
+  answered early, so `prep_stop/1` returns while its program runs; a kill of it `esrch`; the id is still never
+  given again); keeping each row's monitor reference and matching it would
   count only real ends. A signal that reaches a handler before its start is carried out once the program
   runs, but `{erx_job, pause}` and `{erx_read, _, _}` are dropped with the handler's other unknown messages,
   so a job paused in that window runs its program (the `erx_prog_handler` item below).

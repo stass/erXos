@@ -51,8 +51,8 @@ class ErxCommandSrvTest < Minitest::Test
                  replacement: "        {'DOWN', Watch, process, Starter, _} ->\n            receive never -> ok end\n    end.",
                  caught_by: 'a_handler_ends_with_its_starter_before_the_start'),
     'a session stop that signals only the rows the shell started' =>
-      Mutant.new(file: CORE, original: '|| #{handler := H} <- rows(T)],',
-                 replacement: '|| #{handler := H, ppid := 1} <- rows(T)],',
+      Mutant.new(file: CORE, original: 'lists:usort([H || #{handler := H} <- rows(T)]),',
+                 replacement: 'lists:usort([H || #{handler := H, ppid := 1} <- rows(T)]),',
                  caught_by: 'stop_programs_signals_every_row_once'),
     'a core that still admits after stop_programs' =>
       Mutant.new(file: CORE, original: 'reserve(#table{stop = {stopping, _}}, _Starter) ->',
