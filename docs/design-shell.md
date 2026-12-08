@@ -798,7 +798,8 @@ count, owner, group, size, modification time and name, the time as
 FreeBSD formats it, with the hour and minute for a time within six
 months of now and the year otherwise. The triplet is the caller's own
 rights, the entry the name resolves through met with the file's mode,
-and the owner and group fields print `-`, since no file has either
+which `prim_file:erx_link_info/1` answers with the name's other
+attributes from one resolution, and the owner and group fields print `-`, since no file has either
 ([design-authority-ux.md](design-authority-ux.md#the-long-listing)). A
 value the file server does not report prints `-` in its column too, so
 every line keeps its columns. A name is written through the line

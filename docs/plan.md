@@ -1016,20 +1016,33 @@ user with the numbers before M8 and M10 build on it.
 The design is [design-authority-ux.md](design-authority-ux.md); its work lands in this order.
 
 Each step is one change with its tests. Steps 1 to 3 land in release
-0.2 (decision 11 of the design): they change only commands of the
-shell, the image check's execute bit and one mark on a namespace entry.
+0.2 (decision 11 of the design): they change commands of the shell,
+the startup message's `uid`, `prim_file`'s path to a file's attributes,
+the image check's execute bit and one mark on a namespace entry.
 The rest follows 0.2. Who may log in remotely is
 [design-login.md](design-login.md#who-comes-in-remotely)'s, built by
 that document's build order and not here.
 
 1. **`id` and `whoami`**, from the session's start record, `id -g` as
-   `getgid` answers, with the catalog test.
+   `getgid` answers, with the catalog test. The startup message gains
+   `uid`, which the handler fills from the session's `principal` word
+   and `liberx` returns from `getuid` and its relatives, so the test
+   that `id -g` agrees with a program's `getgid` can run; both commands
+   refuse in a domain without the word, the rescue shell among them.
+   `id` in a command domain waits on open decision 1 of the design.
 2. **The long listing.** The rights function, with the owner's
    triplet gating for every holder and `exec` needing the owner's `r`
-   and `x`; the image check reading the owner's `x`;
-   `#file_info.access` through the entry, `ls -l`'s first field and its
-   owner and group fields, AU1's property test on each kind of tree and
-   the listing's counting test.
+   and `x`; `executable/1` reading the owner's `x` and the image check
+   asking the rights function's `exec`; `prim_file` meeting each path's
+   entry with its mode where the resolution ends, so
+   `#file_info.access` goes through the entry, and
+   `prim_file:erx_link_info/1`; `ls -l`'s first field and its owner and
+   group fields, AU1's property test on each kind of tree and the
+   listing's counting test. The rights function reads an entry's rights
+   as its two facts, `write` and `exec`; where entries still carry one
+   of `ro`, `rw` and `rx`, until step 3 of the
+   [grants work](#order-of-work-grants) gives them
+   the two bits, those read as neither, `write` alone and `exec` alone.
 3. **`ns` of the caller's own session and programs.** The `mount` mark
    on an entry, set by the `mount` command; the facet's name kept on a
    resolved entry; `ns` over the resolved tables and a program's open

@@ -330,7 +330,9 @@ right that does not hold.
   file: the caller's own rights, through the namespace entry by which
   it reaches the file. Where UNIX prints an owner and a group it prints
   `-`, since an erXos file has neither. The same directory, listed by a
-  command that was handed it read-only, shows no `w`. The built `ls -l`
+  command that was handed it read-only, shows no `w`. Each name's
+  rights come from the same lookup that fetches its size and times, so
+  the rights cost the listing nothing. The built `ls -l`
   prints three triplets and two owner numbers, as FreeBSD's does.
 * `ns` is designed to print what a session or a program holds, one row
   a line: each path with the rights a lookup through it would have now
@@ -351,8 +353,11 @@ right that does not hold.
   that points the person at `ns`; the command itself sees only its
   error.
 * `id` and `whoami` are designed to print the session's principal and
-  the session. There is no `su`: acting as someone else is logging in
-  as them, which starts a second session beside the first.
+  the session, read from what the system fixed when it started the
+  session, the same number a program's `getuid` returns. The system
+  domain's rescue shell is no session, and there both say so and
+  print no number. There is no `su`: acting as someone else is logging
+  in as them, which starts a second session beside the first.
 
 ## 20.3 UNIX tools over live Erlang state
 
