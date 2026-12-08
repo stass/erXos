@@ -2008,9 +2008,14 @@ the board and goes on, since the board is a development system that
 takes ssh and the console's `reboot`; only a board that restarts on
 neither, within the boot deadline, ends the walk and asks for a reset by
 hand. A run's lines reach the console through the session's terminal,
-in the writes the program makes; whether the console can put a log line
-between two writes of one `BENCH` line is unverified, and a line broken
-so fails its checksum and is refused, costing its cell, never a number.
+in the writes the program makes, and the console can put a log line
+between two writes of one line, as a UNIX serial console does
+([design-live.md](design-live.md#the-console), "Log lines and program
+output"). The program writes each piece of a line with its newline in
+one write, so a log line lands inside one only where the tty splits a
+write for room, as it always splits a piece longer than its 4,096 bytes
+of room; a line broken so fails its checksum and is refused, costing its
+cell, never a number.
 The host's own death during a typed walk leaves no `walk.json`, and
 that walk is not imported. An ssh that hangs meets its own deadline,
 which ends the console's wait on it as its exit would.

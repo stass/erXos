@@ -220,12 +220,23 @@ peer_name_line(const char *form)
 		peer_fail("a line was not written");
 }
 
-/* Writes prefix and n bytes of text as one line. */
+/*
+ * Writes prefix and n bytes of text as one line, given to stdio whole with its newline,
+ * which erXos's musl writes in one write: a console can put another writer's line
+ * between two writes of a program's line (docs/design-live.md, "Log lines and program
+ * output"). prefix and text fill at most PIECE_BYTES, as peer_print_line cuts.
+ */
 static void
 peer_print_piece(const char *prefix, const char *text, size_t n)
 {
-	if (fputs(prefix, stdout) == EOF || fwrite(text, 1, n, stdout) != n || putchar('\n') == EOF ||
-	    fflush(stdout) != 0)
+	static char piece[PIECE_BYTES + 1];
+	const size_t head = strlen(prefix);
+	const size_t size = head + n + 1;
+
+	memcpy(piece, prefix, head);
+	memcpy(piece + head, text, n);
+	piece[head + n] = '\n';
+	if (fwrite(piece, 1, size, stdout) != size || fflush(stdout) != 0)
 		peer_fail("a line was not written");
 }
 
