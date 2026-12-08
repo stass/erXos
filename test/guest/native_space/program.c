@@ -173,10 +173,29 @@ mode_first(uint64_t argument)
 	return (argument >> SLOT_SHIFT == FIRST_TAG ? FIRST_STATUS : 50);
 }
 
-/* Maps the object whose handle the root passed into this task, finds the root's pattern read-only, and releases the range. */
+/*
+ * Maps the object whose handle the root passed into this task without WRITE, finds the
+ * root's pattern read-only, and releases the range. First it asks for the object
+ * read-write by the raw request, which the root refuses with ERX_ERIGHTS (the
+ * "writable peer side" case of docs/design-fiasco.md). A mapping the root made
+ * anyway, the one writable mapping of the object this task could hold, is written
+ * through and the task ends with 53, which fails the root's case (guest.c,
+ * case_passing).
+ */
 static int64_t
 mode_holder(uint64_t mem)
 {
+	const int writable = erx_vm_map(ERX_CAP_SELF, SHARED_ADDR, SHARED_PAGES * PAGE, mem, 0, ERX_PROT_RW);
+
+	if (writable == ERX_OK) {
+		for (uint64_t page = 0; page < SHARED_PAGES; page++)
+			atomic_store_explicit((_Atomic uint64_t *)(uintptr_t)(SHARED_ADDR + page * PAGE), 0,
+			    memory_order_release);
+		(void)erx_vm_release(ERX_CAP_SELF, SHARED_ADDR, SHARED_PAGES * PAGE);
+		return (53);
+	}
+	if (writable != ERX_ERIGHTS)
+		return (54);
 	if (erx_vm_map(ERX_CAP_SELF, SHARED_ADDR, SHARED_PAGES * PAGE, mem, 0, ERX_PROT_R) != ERX_OK)
 		return (50);
 	for (uint64_t page = 0; page < SHARED_PAGES; page++)
