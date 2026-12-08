@@ -259,8 +259,8 @@ degrades service, or leaks only what the link already carried.
 
 ## Not listed
 
-Every security residual in [`TODO.md`](../../TODO.md#security-residuals)
-is either on this page or in one of these classes, which a user of 0.2
+Every open security residual, as `tools/track --tag security_residual`
+lists them, is either on this page or in one of these classes, which a user of 0.2
 does not meet:
 
 * **They need a hostile program or a hostile peer domain.** 0.2 runs
@@ -291,5 +291,5 @@ does not meet:
   next boot: a bug that costs availability, not a way in, tracked in
   [the domain residuals](../todo-domains.md#security-residuals).
 
-The residuals are recorded in the
-[security residuals index](../../TODO.md#security-residuals).
+`tools/track --tag security_residual` lists the open residuals, one
+line each; `tools/track ID` prints one with its prose and links.

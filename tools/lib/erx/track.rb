@@ -22,7 +22,7 @@ module Erx
     RULES = 'tools/lib/erx/track.dl'
     PLAN = 'docs/plan.md'
     FACTS = 'docs/track'
-    USAGE = 'usage: tools/track [ID]'
+    USAGE = 'usage: tools/track [ID | --tag NAME]'
     # A plan.md line that opens a criterion, and the bold keyword it may
     # open with: plan.md's rule "Exit criteria have keywords".
     CRITERION = /\A\* /
@@ -53,16 +53,18 @@ module Erx
       raise Error, e.message
     end
 
-    # The command: prints the views, or one item's, and returns the exit
-    # status, 2 for a usage error. Every line printed passes through the
-    # line escape.
+    # The command: prints the views, one item's, or the open items with one
+    # tag, and returns the exit status, 2 for a usage error. Every line
+    # printed passes through the line escape.
     def main(arguments, root:, out:, err:)
-      # No item id begins with a hyphen, so such an argument is an option, and none is offered.
-      return usage(err) if arguments.size > 1 || arguments.any? { _1.start_with?('-') }
-
-      model = check(root:)
-      lines = arguments.empty? ? views(model) : item(model, arguments.first)
-      lines.each { out.puts(LineEscape.escape(_1)) }
+      # No item id begins with a hyphen, so such an argument is an option, and --tag is the one offered.
+      view = case arguments
+             in [] then ->(model) { views(model) }
+             in ['--tag', name] then ->(model) { tagged(model, name) }
+             in [name] unless name.start_with?('-') then ->(model) { item(model, name) }
+             else return usage(err)
+             end
+      view.call(check(root:)).each { out.puts(LineEscape.escape(_1)) }
       0
     rescue Error => e
       e.message.each_line(chomp: true) { err.puts(LineEscape.escape(_1)) }
@@ -191,25 +193,42 @@ module Erx
     def not_a_file(relative) = "track: #{LineEscape.escape(relative)} is not a regular file of the tree"
     private_class_method :not_a_file
 
-    # The views, each a heading and one line per item, items by severity
-    # rank and then id.
+    # The views, each a heading and one line per item.
     def views(model)
-      items = model.rows(:item).to_h { [_1.id, _1] }
-      rank = model.rows(:severity).to_h { [_1.name, _1.rank] }
-      sorted = ->(ids) { ids.uniq.sort_by { [rank.fetch(items.fetch(_1).severity), _1] } }
-      listed = ->(ids) { sorted.call(ids).map { item_line(items.fetch(_1)) } }
       questions = model.rows(:on_user).to_h { [_1.item, _1.question] }
       [
-        'on the user:', *sorted.call(questions.keys).flat_map { [item_line(items.fetch(_1)), "    #{questions.fetch(_1)}"] },
-        'ready:', *listed.call(model.rows(:ready).map(&:item)),
+        'on the user:', *sorted(model, questions.keys).flat_map { [item_line(_1), "    #{questions.fetch(_1.id)}"] },
+        'ready:', *item_lines(model, model.rows(:ready).map(&:item)),
         *model.rows(:holds_up).group_by(&:milestone).sort.flat_map do |milestone, rows|
-          ["holds up #{milestone}:", *listed.call(rows.map(&:item))]
+          ["holds up #{milestone}:", *item_lines(model, rows.map(&:item))]
         end,
         'unserved criteria:', *model.rows(:unserved).map { "  #{_1.criterion} #{_1.milestone}" },
-        'out of ideas:', *listed.call(model.rows(:out_of_ideas).map(&:item))
+        'out of ideas:', *item_lines(model, model.rows(:out_of_ideas).map(&:item))
       ]
     end
     private_class_method :views
+
+    # The open items with one tag, under the tag as a heading. The name is
+    # matched as text, as an item's is, so a name outside the closed set is
+    # simply no tag.
+    def tagged(model, name)
+      tag = model.rows(:tag_name).find { _1.name.to_s == name }
+      raise Error, "track: no tag #{LineEscape.escape(name)}" unless tag
+
+      ["#{tag.name}:", *item_lines(model, model.rows(:open_tagged, tag: tag.name).map(&:item))]
+    end
+    private_class_method :tagged
+
+    # The items of some ids, by severity rank and then id.
+    def sorted(model, ids)
+      items = model.rows(:item).to_h { [_1.id, _1] }
+      rank = model.rows(:severity).to_h { [_1.name, _1.rank] }
+      ids.uniq.map { items.fetch(_1) }.sort_by { [rank.fetch(_1.severity), _1.id] }
+    end
+    private_class_method :sorted
+
+    def item_lines(model, ids) = sorted(model, ids).map { item_line(_1) }
+    private_class_method :item_lines
 
     def item_line(item) = "  #{item.id} #{item.severity} #{item.title}"
     private_class_method :item_line
@@ -225,6 +244,7 @@ module Erx
         "#{found.id} #{found.severity} #{found.title}",
         "state: #{state(model, id)}",
         *model.rows(:body, item: id).flat_map { |body| body.text.split("\n").map { _1.empty? ? '' : "  #{_1}" } },
+        *model.rows(:tag, item: id).map { "tag: #{_1.name}" },
         *model.rows(:see, item: id).map { "see: #{_1.target}" },
         *model.rows(:serves, item: id).map { "serves: #{_1.criterion}" },
         *model.rows(:needs, item: id).map { "needs: #{_1.on} (#{state(model, _1.on)})" },

@@ -5,8 +5,9 @@
 
 # The work tracker (docs/design-tracker.md), read-only:
 #
-#   tools/track       checks docs/track/*.dl and prints the views
-#   tools/track ID    checks them and prints one item
+#   tools/track             checks docs/track/*.dl and prints the views
+#   tools/track ID          checks them and prints one item
+#   tools/track --tag NAME  checks them and prints the open items tagged NAME
 #
 # A finding or refusal prints instead of any view and exits 1.
 

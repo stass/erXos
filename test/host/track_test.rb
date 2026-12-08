@@ -135,7 +135,10 @@ class TrackTest < Minitest::Test
     /^holds_up\(item: on, milestone:\) if .*\n/ =>
       [{ 'a.dl' => "item(id: :a, title: \"a\", severity: :low) {\n  serves(criterion: \"wifi\").\n  needs(on: :b).\n}\n" \
                    "item(id: :b, title: \"b\", severity: :low).\n" },
-       :holds_up, [:a]]
+       :holds_up, [:a]],
+    /open\(item:\), (?=tag\(item:, name: tag\))/ =>
+      [{ 'a.dl' => "item(id: :a, title: \"a\", severity: :low) {\n  tag(name: :bug).\n  closed(as: :done, note: \"c\").\n}\n" },
+       :open_tagged, [:a]]
   }.freeze
 
   def test_seeded_faults_in_the_rules
@@ -163,6 +166,32 @@ class TrackTest < Minitest::Test
     assert_equal [:ready_one], model.rows(:ready).map(&:item)
     assert_equal %i[base blocked], model.rows(:holds_up, milestone: '0.2').map(&:item).sort
     assert_equal ['doom'], model.rows(:unserved).map(&:criterion)
+  end
+
+  # A tag outside the closed set is refused. Seeded fault: the tag columns
+  # typed symbol, so a misspelled tag passes.
+  def test_an_unknown_tag_is_dangling
+    facts = { 'a.dl' => item(:a, "  tag(name: :securty_residual).\n") }
+    assert_match(/name is not in its domain/, refusal(facts))
+    rules = File.read(RULES).gsub(': tag_name)', ': symbol)')
+    refute_equal File.read(RULES), rules
+    Erx::Track.check(root: root_with(facts, rules:))
+  end
+
+  # The tag view lists the open items with the tag only, by severity and
+  # then id, for docs/guide/security-limits.md to be checked against; an
+  # item prints its tags.
+  def test_tag_view
+    facts = { 'a.dl' => item(:open_one, "  tag(name: :security_residual).\n", severity: :high) +
+                        item(:plain) + item(:bug_one, "  tag(name: :bug).\n") +
+                        item(:low_b, "  tag(name: :security_residual).\n", severity: :low) +
+                        item(:low_a, "  tag(name: :security_residual).\n", severity: :low) +
+                        item(:fixed, "  tag(name: :security_residual).\n  closed(as: :done, note: \"c\").\n") }
+    assert_equal [0, "security_residual:\n  open_one high open_one\n  low_a low low_a\n  low_b low low_b\n", ''],
+                 run_command(%w[--tag security_residual], facts)
+    assert_equal [0, "planned_feature:\n", ''], run_command(%w[--tag planned_feature], facts)
+    assert_equal [1, '', "track: no tag secret\n"], run_command(%w[--tag secret], facts)
+    assert_equal "open_one high open_one\nstate: open\ntag: security_residual\n", run_command(['open_one'], facts)[1]
   end
 
   def test_out_of_ideas
@@ -285,11 +314,16 @@ class TrackTest < Minitest::Test
     assert_equal ['a low a', 'state: open', '  one<U+0009>tab', '', '  two <U+202E>'], out.lines(chomp: true)
   end
 
+  # An argument that is not UTF-8 is no item, escaped, not a crash.
+  def test_an_argument_that_is_not_utf8_is_no_item
+    assert_equal [1, '', "track: no item <0xFF>\n"], run_command(["\xff"], {})
+  end
+
   def test_a_finding_prints_no_view
     status, out, err = run_command([], { 'a.dl' => item(:a, "  needs(on: :a).\n") })
     assert_equal [1, ''], [status, out]
     assert_match(/needs_cycle/, err)
-    assert_equal [2, '', "usage: tools/track [ID]\n"], run_command(%w[a b], {})
-    assert_equal [2, '', "usage: tools/track [ID]\n"], run_command(%w[--help], {})
+    usage = [2, '', "usage: tools/track [ID | --tag NAME]\n"]
+    [%w[a b], %w[--help], %w[--tag], %w[--tag a b], %w[-x y], ["-\xff"]].each { assert_equal usage, run_command(_1, {}) }
   end
 end

@@ -2315,8 +2315,9 @@ MSIs.
   plain language, as 0.1's are: the release notes' known limitations
   link [Security limits of 0.2](guide/security-limits.md), the one
   list, each item pointing to its design section or its `TODO.md` item.
-  Every `TODO.md` security residual that a user of a development build
-  meets without running hostile code is on it, and the page says which it
+  Every open security residual, as `tools/track --tag
+  security_residual` lists them, that a user of a development build meets
+  without running hostile code is on it, and the page says which it
   leaves out and why. SSH's stage 1 downside is on it: SSH's network-facing
   code runs in root's own session with root's authority, and root's
   session holds a read-only grant of the card's login keys, until the SSH

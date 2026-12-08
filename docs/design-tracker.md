@@ -17,6 +17,10 @@ What it answers, from any checkout:
 * what waits on the user, with the question;
 * what can be worked on now: open, waiting on nothing and asking
   nothing;
+* the open items of each kind (major initiatives, stopgap replacements,
+  bugs, security residuals, planned features), the security residuals
+  among them being what a release's list of security limits is checked
+  against;
 * for an issue under investigation, every idea about it, its verdict and
   the evidence, and whether the issue has run out of ideas.
 
@@ -57,11 +61,12 @@ file: Strata, which the tree carries, is the only thing it builds on.
   evaluate), and `release.dl` for work that belongs to no one area. One
   file per area keeps parallel branches out of each other's files, and
   one block per item keeps a conflict, when there is one, to a hunk.
-  Inside a file, comments group the items by kind (major initiatives,
-  stopgap replacements, bugs by subsystem, security residuals, planned
-  features), so a security residual stays visibly one; and a file's
+  An item states its kind as a tag (`tag(name: :bug)`), which
+  `tools/track --tag` lists, and no comment groups the kinds. A watch
+  list is an area, not a kind: its file says what its items are, and
+  they carry a kind's tag only when they are one. A file's
   leading comment states what its area holds and, for a watch list, its
-  rules. The file an item sits in, and the comment above it, mean
+  rules. The file an item sits in, and any comment in it, mean
   nothing to the rules: ids are unique across all files.
 * `tools/lib/erx/track.dl`: the rules.
 * `tools/lib/erx/track.rb`: the module that reads plan.md's criteria,
@@ -140,6 +145,16 @@ closing(name: :done). closing(name: :dropped). closing(name: :superseded).
 relation verdict(name: symbol).
 verdict(name: :untested). verdict(name: :confirmed). verdict(name: :refuted).
 verdict(name: :inconclusive). verdict(name: :implemented).
+# The tags an item may carry, the kinds of open work: major initiatives,
+# stopgap replacements, bugs, security residuals and planned features.
+# An item carries any number of them, none included: a bug may also be a
+# security residual. A security residual is a weakness a release fixes or
+# publishes as a downside; it stays open while the weakness exists,
+# published or not, and is closed only when fixed or dropped.
+relation tag_name(name: symbol).
+tag_name(name: :major_initiative). tag_name(name: :stopgap_replacement).
+tag_name(name: :bug).              tag_name(name: :security_residual).
+tag_name(name: :planned_feature).
 
 # Stated by the module from plan.md, as statements of the program.
 relation criterion(id: string, milestone: string) lone per id.
@@ -153,6 +168,7 @@ relation asks(item: item, question: string) lone per item.
 # An item's prose, a Markdown text block, and the documents it points to.
 relation body(item: item, text: string) lone per item.
 relation see(item: item, target: string).
+relation tag(item: item, name: tag_name).
 relation idea(item: item, name: symbol, claim: string, verdict: verdict,
               evidence: string) lone per (item, name).
 ```
@@ -163,10 +179,10 @@ Strata enforces without a rule:
 * one id given to two different items, in one file or two, is a
   `Duplicate` (`lone per id`); the same row stated twice is a
   `Restated` (R22);
-* a `needs`, `serves`, `idea`, `closed`, `asks`, `body` or `see` that
+* a `needs`, `serves`, `idea`, `closed`, `asks`, `body`, `see` or `tag` that
   names an unknown item or criterion keyword is `Dangling`, because
   those columns are typed by the `item` and `criterion` domains;
-* a severity, closing or verdict outside its set is `Dangling`;
+* a severity, closing, verdict or tag outside its set is `Dangling`, so a misspelled tag is refused;
 * an item closed two ways, asking two questions or with two bodies, or
   two different ideas of one item with one name, is a `Duplicate`.
 
@@ -191,6 +207,11 @@ ready(item:) if open(item:), not blocked(item:), not asks(item:).
 
 relation on_user(item: item, question: string).
 on_user(item:, question:) if open(item:), asks(item:, question:).
+
+# The open items with each tag: with security_residual, what a release's
+# list of security limits answers for (docs/guide/security-limits.md).
+relation open_tagged(item: item, tag: tag_name).
+open_tagged(item:, tag:) if open(item:), tag(item:, name: tag).
 
 # What holds a milestone up: open items serving its criteria, and what they wait on.
 relation holds_up(item: item, milestone: string).
@@ -274,18 +295,20 @@ criterion's own tests say which.
 
 ## The command
 
-`tools/track` is read-only and has two forms.
+`tools/track` is read-only and has three forms.
 
 * `tools/track` checks the facts and prints the views: on the user
   (each item with its question), ready, what holds up each milestone,
   unserved criteria, and out of ideas. One line per item, `id severity
   title`, sorted by severity's rank and then id.
+* `tools/track --tag NAME` prints the open items with the tag NAME,
+  under the tag as a heading, one line per item as the views do.
 * `tools/track ID` prints one item: its title, severity, whether it is
-  open or closed and how, its body, indented two spaces, the targets it
+  open or closed and how, its body, indented two spaces, its tags, the targets it
   sees, the criteria it serves, what it needs with each one's state,
   what needs it, its question, and its ideas with verdict and evidence.
 
-Both run the check first and print no view when it has a finding: a
+Every form runs the check first and prints no view when it has a finding: a
 view of facts that break a rule would answer wrongly. Any other question
 is answered by reading or grepping the facts.
 
@@ -352,6 +375,13 @@ finds an item by its words. A write-up longer than an item's body, the
 design of a fix or a measurement plan, belongs in the design document
 it concerns or a document of its own, and the item `see`s it.
 
+A security residual (CLAUDE.md, "Development builds" and "The common
+path first") is an item tagged `security_residual`. `tools/track --tag
+security_residual` is their one list: a release's security-limits page
+([security-limits.md](guide/security-limits.md)) names every open one,
+or the class it leaves out, and a release's review checks the page
+against that list.
+
 ## The check
 
 `make check`'s `erx check` runs `Erx::Track.check(root:)`, as it runs
@@ -390,7 +420,8 @@ costs.
 | a `see` path that is no regular file of the tree, or leaves it | `document links: track item ID: names PATH, which is not a file of the tree`; exit status 1, no view |
 | a `see` anchor into a file that is not Markdown, or that names no heading | `document links: track item ID: links to PATH#ANCHOR, and PATH is not a document of the tree`, or `..., which is no heading's anchor`; exit status 1, no view |
 | `tools/track ID` with no such item | `track: no item ID`, ID escaped; exit status 1 |
-| more than one argument, or an option | the usage line; exit status 2 |
+| `tools/track --tag NAME` with no such tag | `track: no tag NAME`, NAME escaped; exit status 1 |
+| more than one argument other than `--tag NAME`, or another option | the usage line; exit status 2 |
 
 ## Tests
 
@@ -412,6 +443,8 @@ planted by hand when the test was written.
 | cycle | `a` needs `b` needs `a` gives `needs_cycle` | the recursive `after` rule deleted |
 | needs gone | an open item needing a dropped one gives `needs_gone`; needing a done one gives nothing | `gone` loses its `dropped` rule |
 | views | of a ready, a blocked and an asking item only the first is ready; an item that a criterion's item waits on holds up the milestone | the recursive `holds_up` rule deleted |
+| unknown tag | `tag(name: :securty_residual)` is refused as not in its domain | the tag columns typed `symbol` |
+| tag view | of an open `security_residual`, a closed one, an untagged item and a `bug`, `--tag security_residual` lists only the first; an unknown tag is refused | the `open(item:)` condition deleted from the `open_tagged` rule; the view reading `tag` instead of `open_tagged` |
 | out of ideas | an item with refuted and inconclusive ideas is listed; one with an untested idea is not | `hopeful` loses its `untested` rule |
 | links | a `docs/track` entry that is a link to a file outside the root is refused | the `lstat` check skipped |
 | escaping | a title holding a line feed prints as one line with the feed as a token | the escape dropped |

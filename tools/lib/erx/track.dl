@@ -16,6 +16,16 @@ closing(name: :done). closing(name: :dropped). closing(name: :superseded).
 relation verdict(name: symbol).
 verdict(name: :untested). verdict(name: :confirmed). verdict(name: :refuted).
 verdict(name: :inconclusive). verdict(name: :implemented).
+# The tags an item may carry, the kinds of open work: major initiatives,
+# stopgap replacements, bugs, security residuals and planned features.
+# An item carries any number of them, none included: a bug may also be a
+# security residual. A security residual is a weakness a release fixes or
+# publishes as a downside; it stays open while the weakness exists,
+# published or not, and is closed only when fixed or dropped.
+relation tag_name(name: symbol).
+tag_name(name: :major_initiative). tag_name(name: :stopgap_replacement).
+tag_name(name: :bug).              tag_name(name: :security_residual).
+tag_name(name: :planned_feature).
 
 # Stated by Erx::Track from plan.md.
 relation criterion(id: string, milestone: string) lone per id.
@@ -29,6 +39,7 @@ relation asks(item: item, question: string) lone per item.
 # An item's prose, a Markdown text block, and the documents it points to.
 relation body(item: item, text: string) lone per item.
 relation see(item: item, target: string).
+relation tag(item: item, name: tag_name).
 relation idea(item: item, name: symbol, claim: string, verdict: verdict,
               evidence: string) lone per (item, name).
 
@@ -45,6 +56,11 @@ ready(item:) if open(item:), not blocked(item:), not asks(item:).
 
 relation on_user(item: item, question: string).
 on_user(item:, question:) if open(item:), asks(item:, question:).
+
+# The open items with each tag: with security_residual, what a release's
+# list of security limits answers for (docs/guide/security-limits.md).
+relation open_tagged(item: item, tag: tag_name).
+open_tagged(item:, tag:) if open(item:), tag(item:, name: tag).
 
 # What holds a milestone up: open items serving its criteria, and what they wait on.
 relation holds_up(item: item, milestone: string).
