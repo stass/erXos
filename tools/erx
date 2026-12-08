@@ -806,6 +806,11 @@ module Erx
     # form"): stages the same boot files as a queue of one signed entry at DIR, a link,
     # signed with the RSA-2048 key FILE, which never leaves it. tools/erx netboot serve
     # serves DIR.
+    #
+    # tools/erx netboot --key FILE [--http DIR] --set SET: the HTTP form for any boot set
+    # BootPartition.write_set laid out at SET, its boot/ and boot.receipt.json, such as a
+    # reference image of another system: staged, checked and signed as a card's boot files
+    # are.
     def self.netboot_command(arguments)
       require 'etc'
       require_relative 'lib/erx/netboot'
@@ -815,25 +820,37 @@ module Erx
       tftp = nil
       http = nil
       key = nil
-      name = Netboot::PLATFORM
+      set = nil
+      platform_name = nil
       bondcheck = false
       OptionParser.new do |flags|
         flags.on('--bondcheck') { bondcheck = true }
         flags.on('--tftp DIR') { |value| tftp = value }
         flags.on('--http DIR') { |value| http = value }
         flags.on('--key FILE') { |value| key = value }
-        flags.on('--platform NAME') { |value| name = value }
+        flags.on('--platform NAME') { |value| platform_name = value }
+        flags.on('--set SET') { |value| set = value }
       end.parse!(arguments)
       no_arguments(arguments)
       raise Error, 'netboot: --http stages for the HTTP form, which takes its signing key by --key FILE' if http && !key
       raise Error, 'netboot: --key signs for the HTTP form, which --tftp does not serve' if tftp && key
+      raise Error, 'netboot: --set stages for the HTTP form, which takes its signing key by --key FILE' if set && !key
+      raise Error, 'netboot: --set names the boot set itself, so it takes no --platform or --bondcheck' if
+        set && (platform_name || bondcheck)
 
+      root = http || Netboot::DEFAULT_HTTP_ROOT
+      if set
+        return netboot_http(medium: set, record: BootPartition::SET_RECORD, root: root, key: key,
+                            files: "the boot files of #{set}")
+      end
+
+      name = platform_name || Netboot::PLATFORM
       platform = Platform.load(root: ROOT, name: name)
       raise Error, "netboot: #{name}'s firmware boots from no boot partition, so it has no network boot root" unless
         BootPartition.boot_partition_medium?(platform)
 
       medium = File.join(ROOT, bondcheck ? ProductionImage.pairing_directory(platform) : ProductionImage.packed_directory(platform))
-      return netboot_http(medium: medium, root: http || Netboot::DEFAULT_HTTP_ROOT, key: key, name: name) if key
+      return netboot_http(medium: medium, record: BootPartition::RECORD, root: root, key: key, files: "#{name}'s boot files") if key
 
       staged = Netboot.stage(medium: medium, root: tftp || Netboot::DEFAULT_ROOT)
       tree = case staged.dirty
@@ -851,11 +868,13 @@ module Erx
       0
     end
 
-    def self.netboot_http(medium:, root:, key:, name:)
+    # Stages medium's boot set, whose build record is record, for the HTTP form at root;
+    # files names the set in what it prints.
+    def self.netboot_http(medium:, record:, root:, key:, files:)
       require_relative 'lib/erx/fsimg'
-      staged = Netboot.stage_http(medium: medium, root: root, key: key, fsimg: Fsimg.locate(root: ROOT),
+      staged = Netboot.stage_http(medium: medium, record: record, root: root, key: key, fsimg: Fsimg.locate(root: ROOT),
                                   runner: Runner.new(owner_root: ROOT, log_dir: File.join(ROOT, 'build/logs')))
-      Terminal.puts("netboot: #{staged.root} serves #{name}'s boot files of commit #{staged.commit || 'unknown'} " \
+      Terminal.puts("netboot: #{staged.root} serves #{files} of commit #{staged.commit || 'unknown'} " \
                     "as one signed entry, #{BootPartition::KERNEL} SHA-256 #{staged.kernel}")
       Terminal.puts("netboot: serve it with: tools/erx netboot serve --http #{Netboot.shell_line([staged.root])}")
       0

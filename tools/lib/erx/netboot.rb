@@ -99,9 +99,10 @@ module Erx
 
     # Stages medium's boot set for the HTTP form at root, a link this module made or a path
     # that does not exist yet: a queue of one entry signed with the key at key, the link
-    # pointed at it, and every stale sibling removed. runner runs fsimg (Runner).
-    def stage_http(medium:, root:, key:, runner:, fsimg:)
-      set = boot_set(medium)
+    # pointed at it, and every stale sibling removed. record names medium's build record,
+    # as boot_set takes it. runner runs fsimg (Runner).
+    def stage_http(medium:, root:, key:, runner:, fsimg:, record: BootPartition::RECORD)
+      set = boot_set(medium, record: record)
       link = File.expand_path(root)
       queue = locked(link) do
         made = prepare(root: link, sets: [set], names: [SecureRandom.hex(16)], key: key, runner: runner, fsimg: fsimg)
@@ -118,12 +119,16 @@ module Erx
       staged(link, queue, set)
     end
 
-    # The boot set of medium, the production image's directory or a bench set's: its boot/
-    # and the files its build record, named record, lists, which must include kernel8.img.
+    # The boot set of medium, the production image's directory or a set's that
+    # BootPartition.write_set laid out: its boot/ and the files its build record, named
+    # record, lists, which must include kernel8.img. The record's source is an object or
+    # null, null for a set built from no erXos tree.
     def boot_set(medium, record: BootPartition::RECORD)
       record = read_record(File.join(medium, record))
       digests = BootPartition.listed_files(record)
       raise Error, "netboot: the build record lists no #{BootPartition::KERNEL}" unless digests.key?(BootPartition::KERNEL)
+      raise Error, "netboot: the build record's source is neither an object nor null" unless
+        record['source'].nil? || record['source'].is_a?(Hash)
 
       BootSet.new(directory: File.join(medium, BootPartition::PARTITION), digests: digests, source: record['source'] || {})
     end
@@ -229,11 +234,14 @@ module Erx
     def shell_line(words) = words.map { |word| PLAIN_WORD.match?(word) ? word : Shellwords.escape(word) }.join(' ')
 
     def read_record(path)
-      raise Error, "netboot: no build record #{path}; pack the board's card first (tools/erx pack --medium --platform NAME)" unless
-        File.file?(path)
+      raise Error, "netboot: no build record #{path}; pack the board's card first (tools/erx pack --medium --platform NAME) " \
+                   'or lay out the set again' unless File.file?(path)
 
-      JsonInput.parse(BoundedFile.read(path, maximum: BootPartition::RECORD_BYTES),
-                      max_bytes: BootPartition::RECORD_BYTES, label: path)
+      record = JsonInput.parse(BoundedFile.read(path, maximum: BootPartition::RECORD_BYTES),
+                               max_bytes: BootPartition::RECORD_BYTES, label: path)
+      raise Error, "netboot: #{path} is no build record: it holds no JSON object" unless record.is_a?(Hash)
+
+      record
     end
 
     # Refuses a link that is something other than a symbolic link; a link or nothing at all

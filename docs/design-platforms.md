@@ -1915,7 +1915,11 @@ on the board.
   `rpi-eeprom-digest` writes.
 * **A queue** is a fresh sibling of the served link holding each distinct
   set's files once, under `sets/`, and its entries, numbered from 1. A
-  stage is a queue of one entry; a benchmark run's queue is its bench
+  stage is a queue of one entry, of the board's packed card or, with
+  `--set DIR`, of any set `BootPartition.write_set` laid out at `DIR`
+  (its `boot/` and `boot.receipt.json`), such as a reference image of
+  another system, so every signed boot goes through this one signing
+  path; a benchmark run's queue is its bench
   boots and, last, the pair the board was found with
   ([design-bench.md](design-bench.md#running-on-the-raspberry-pi-4)).
 * **`point`** renames the served link to a queue, as the TFTP form

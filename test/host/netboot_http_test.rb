@@ -5,6 +5,7 @@ require 'digest'
 require 'json'
 require 'open3'
 require 'openssl'
+require 'rbconfig'
 require 'tmpdir'
 require_relative '../../tools/lib/erx/fsimg'
 require_relative '../../tools/lib/erx/netboot'
@@ -81,6 +82,37 @@ class NetbootHttpTest < Minitest::Test
     assert_match(/cmdline.txt holds a line break/, error.message)
   end
 
+  # A boot set laid out by BootPartition.write_set, such as a Linux reference image,
+  # stages by the same command as a board's card, given its directory.
+  def test_netboot_stages_a_set_given_its_directory
+    output, status = netboot_set(foreign_set('linux'))
+    assert status.success?, output
+    entry = File.join(@root, '1')
+    assert_equal %w[1 sets], Dir.children(@root).sort
+    assert_equal files('linux').merge('cmdline.txt' => "console=ttyS0 -- ref erx.arg=-erx_bench_boot erx.arg=#{boot_name(entry)}"),
+                 image_files(File.join(entry, 'boot.img'), files('linux').keys + ['cmdline.txt'])
+    assert_signed entry
+    assert_includes output, Digest::SHA256.hexdigest(files('linux').fetch('kernel8.img'))
+    refute_includes output, 'PRIVATE KEY'
+  end
+
+  # A set with no build record, or a record that is no object, is refused with a plain
+  # error, and nothing is staged.
+  def test_a_set_whose_record_is_missing_or_malformed_is_refused
+    set = foreign_set('linux')
+    record = File.join(set, 'boot.receipt.json')
+    { nil => /netboot: no build record .*boot\.receipt\.json/, '[]' => /netboot: .*boot\.receipt\.json is no build record/,
+      '{}' => /holds no list of the boot partition's files/ }.each do |body, pattern|
+      body ? File.write(record, body) : FileUtils.rm_f(record)
+      output, status = netboot_set(set)
+      refute status.success?, output
+      assert_match pattern, output
+      refute_match(/\.rb:\d+:in /, output, 'the refusal is a plain error, not a backtrace')
+      refute File.exist?(@root), 'nothing is staged'
+      assert_empty Dir.children(@scratch).grep(/\Ahttp\./), 'no queue is left'
+    end
+  end
+
   def test_the_key_is_taken_only_as_the_users_own_private_file
     File.chmod(0o640, @key)
     assert_refused(/grants permission to group or others/)
@@ -127,6 +159,31 @@ class NetbootHttpTest < Minitest::Test
   end
 
   def set(tag, cmdline: nil) = Erx::Netboot.boot_set(medium(tag, cmdline: cmdline))
+
+  # A boot set as BootPartition.write_set lays it out, boot/ and its build record beside
+  # it, recording no erXos source, as a set built from another system's files does.
+  def foreign_set(tag)
+    directory = File.join(@scratch, "set-#{tag}")
+    listed = files(tag).merge('cmdline.txt' => 'console=ttyS0 -- ref')
+    listed.each do |name, bytes|
+      path = File.join(directory, 'boot', name)
+      FileUtils.mkdir_p(File.dirname(path))
+      File.binwrite(path, bytes)
+    end
+    receipt = Erx::BootPartition.receipt({ 'source' => nil }, image: nil, pieces: {},
+                                         files: listed.transform_values { |bytes| Digest::SHA256.hexdigest(bytes) })
+    File.write(File.join(directory, 'boot.receipt.json'), JSON.generate(receipt))
+    directory
+  end
+
+  # tools/erx netboot's HTTP form staging the set at directory, its output and status.
+  def netboot_set(directory)
+    Open3.capture2e(RbConfig.ruby, File.join(ROOT, 'tools/erx'), 'netboot', '--key', @key, '--http', @root,
+                    '--set', directory, chdir: ROOT, stdin_data: '')
+  end
+
+  # The boot name entry's image carries, the last word of its cmdline.txt.
+  def boot_name(entry) = image_files(File.join(entry, 'boot.img'), ['cmdline.txt']).fetch('cmdline.txt')[/\h{32}\z/]
 
   # Each of names as fsimg extracts it from image.
   def image_files(image, names)

@@ -463,6 +463,17 @@ it must be a file you own with no permission for group or others
 `--port` and `--prefix`, the EEPROM's `HTTP_PATH`, name others), and
 logs each request; Ctrl-C stops it. It keeps serving every later stage.
 
+Another boot set, such as a Linux reference image laid out by
+`BootPartition.write_set` as a `boot/` directory and its
+`boot.receipt.json`, is staged the same way, given its directory:
+
+```sh
+tools/erx netboot --key ~/keys/private.pem --set DIR
+```
+
+Its record is checked as a card's is, and a set with no record, or one
+that lists no `kernel8.img`, is refused.
+
 ## When something fails
 
 * **Nothing on the console, green LED on.** The bootloader is too old:
