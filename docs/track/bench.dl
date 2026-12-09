@@ -35,16 +35,22 @@ SHA-256 in its subject) measured all three: stream-in, 256 MiB from the Mac, med
 against `ssh://root@192.168.2.2:2222` and it types `reboot` on the console instead. A
 fresh worktree's board walk also needs `tools/erx pack
 --medium --platform raspi4b` first, since the walk's own build does not make
-bootstrap-raspi4b.raw. Linux's side has no wire counterpart on the board yet
-(LinuxBoard.runs? is false for wire): LinuxBoard boots only Linux's C guest
-(LinuxGuest::BOOTS, native and posix), and Linux's Erlang guest (LinuxErlangGuest) is
-QEMU's alone, its /init loading virtio-mmio and disk modules from Alpine's modloop for
-/dev/vda. The board form design-bench.md gives it ("Workloads: real work and the wire")
-is not built: an initramfs for the vendor kernel with the card's data partition at /data,
-`ip=dhcp` on the kernel's line (whether the vendor kernel has it, and F2FS, the design
-leaves unverified), `inets` and `compiler` in the exported tree, a wire workload in
-LinuxErlangGuest::WORKLOADS that starts erx_wire_bench and prints the READY line, and the
-walk starting its peer for a Linux entry. Review leftovers: WireChild.stop keeps its own
+bootstrap-raspi4b.raw. Linux's side runs on the board in the board form of Linux's Erlang guest (LinuxBoard,
+LinuxErlangGuest build(board: true), erlang_init.c with ERX_INIT_BOARD): the vendor
+kernel builds in ip=dhcp, F2FS, the GENET, its PHY and the card's driver (read from the
+pinned kernel8.img), eth0 takes 192.168.2.2 from the Mac's DHCP, and the walk starts the
+Mac client at the untyped entry's READY line. Its first wire walk (record
+20261209T234512Z-0a9460bf5c18-31d7d920b881, client `exited 0`) measured all three:
+stream-in median 2.284 s of 20 for 256 MiB (112.1 MiB/s), stream-out 2.282 s (112.2
+MiB/s), httpd windows 11538, 11442 and 11497 answers a second (score 11492), against
+erXos's 23.8 and 23.2 MiB/s and about 650 a second. Linux's erl walk did not run: its
+/init said `expected the guests' term and the scheduler count, got 1 arguments` and
+printed no naming line, so the kernel line (about 1,000 bytes of the client's term, the
+firmware's own words and the boot name) reached /init cut short; the wire line, about
+700 bytes, arrived whole. Where the cut falls (the firmware's cmdline.txt or the
+kernel's limit) is unverified. The fix is the board form's term in the initramfs, a file
+/init reads, with the line keeping only the boot name, and a layout check on the line's
+length. Review leftovers: WireChild.stop keeps its own
 TERM, wait and KILL sequence beside ProcessGroup.terminate, which one terminate with a
 grace and the status returned would serve; each typed set carries one
 benchmark's plan, where the design has one set serve all; SystemBench::RUN_MODULES restates
