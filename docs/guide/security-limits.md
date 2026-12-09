@@ -81,6 +81,19 @@ or read on it.
   or can undo the pause or the resume, so the console stops reading
   until output next polls the UART
   ([TODO item](../track)).
+* **The boot's random seeds may stay in memory after they are taken.**
+  The seeds that the host key and other secrets are drawn from are taken
+  at boot and then erased, but not at once. The root service erases its
+  stack copy only after it has started its service thread. The boot
+  loader zeroes the firmware tree's seeds, and writes the zeroes out to
+  memory only when its data cache is on; with the cache off, a copy held
+  in a cache line may outlive the start of the boot, which is unverified.
+  So anything that can read that memory in that window may read the
+  seeds. In the test harness, a test root that takes no seeds keeps its
+  copy, and a boot from a dumped tree may replay a seed stored on disk,
+  which would give two boots one seed and so predictable keys; that is
+  unverified
+  ([TODO item](../track/fiasco.dl)).
 * **The console logs root in with no login**, and the host link's web
   front end hands root's console line to a browser
   ([design-live.md](../design-live.md#the-console)). Whoever reaches the
@@ -136,6 +149,31 @@ or read on it.
   sources does not certify strong entropy
   ([design-ssh.md](../design-ssh.md#host-keys);
   [TODO item](../track/session.dl)).
+* **0.2 has no reset count and no rescue configuration.** The design
+  counts the machine's consecutive unordered ends, such as a fault of the
+  system domain, and boots a rescue configuration once the count is past
+  three: the console, a login, the storage and device domains, and no
+  user domain and no network domain. Both wait for M12, so a 0.2 machine
+  that faults at every boot stays in that loop. The design clears the
+  count at any successful login on any line, a web login included, and
+  when the first session that a start row keeps reports ready. That keeps
+  a machine that boots well, a kiosk switched off at its power for
+  example, out of rescue, but a login can succeed before the fault
+  strikes, and the ready report can come before the session's
+  applications have done any work. So a machine whose fault lets the
+  network come up, or comes a little after every boot, can clear its own
+  count each time, or be kept out of rescue by anyone who logs in over the
+  web, and it stays on the network in its broken state instead of in
+  rescue. In a development build the console logs `root` in early in
+  every boot, so rescue would catch only a fault before that login. The
+  rescue texts also promise more than a default release build gives: no
+  principal may open the system shell there, so "the operator can inspect
+  the crash record" holds only when the manifest names a system-shell
+  principal
+  ([design-system.md](../design-system.md#boot);
+  [design-apps.md](../design-apps.md#keeping-a-session);
+  [system domain item](../track/domains.dl);
+  [apps item](../track/apps.dl)).
 * **A flood of unauthenticated SSH connections can refuse others.** It
   fills the 64 connection slots for 120 seconds at a time. It refuses; it
   lets no one in ([TODO item](../track/session.dl)).
@@ -160,6 +198,33 @@ or read on it.
   and it shows signer `unchecked`
   ([TODO item](../track/apps.dl);
   [design-packaging.md](../design-packaging.md#the-package)).
+* **Removing an app does not remove its data, and no command does yet.**
+  Removing a package keeps its app's directory on purpose, so that
+  installing it again finds its data where it was, and `service NAME
+  purge` is meant to remove the data as well. It removes nothing until
+  the storage service offers `remove_app`. The data of an app you removed
+  stays on the data partition, and so in every copy of the card, until
+  root's session deletes the app's directory under `/data/apps`
+  ([design-packaging.md](../design-packaging.md#invariants), PK4;
+  [TODO item](../track/apps.dl)).
+* **An ordinary crash can write another domain's bytes into the system
+  log.** The system domain does not filter the reports of its own
+  processes, so the supervisor's report of a child that ended quotes
+  the child's exit reason as it is, and a crash report can include the
+  mailbox of a process marked sensitive. A process of the system domain
+  that holds another domain's bytes keeps them out of its reports only
+  through its own `format_status/1`. Other events pass whole too, among
+  them events a legacy `error_logger` call raises. The log is stored on
+  `/data` ([TODO item](../track/inspection.dl)).
+* **One heavy client, or one failure, can end the storage or file
+  service.** A client within its declared limits can end a shared file
+  owner's domain, because the owner runs under no heap bound, and then
+  its other clients see errors, `/tmp` restarts empty and `/data` loses
+  the writes that were not yet durable. Any end of the volume process or
+  of the block driver's device ends the whole storage domain, every
+  partition's driver with it, and six in ten minutes hold it down
+  ([files TODO item](../track/release.dl);
+  [storage TODO item](../track/storage.dl)).
 * **A crash dump of the storage domain can hold file contents.** When
   the volume fails, the domain halts and its crash dump goes to its crash
   area. No process of the domain is marked sensitive, so the dump can
@@ -202,11 +267,43 @@ or read on it.
   session, so the passphrase itself never enters the domain
   ([design-wifi.md](../design-wifi.md#decisions);
   [TODO item](../track/network-stack.dl)).
+* **With `sys:log` on, the chip process's debug log holds the network's
+  keys.** The Wi-Fi chip process keeps the keys of each `set_keys`
+  request in the clear while it loads them into the chip, and its crash
+  report and the formatted part of `sys:get_status` show none of them.
+  But once an operator turns on `sys:log` for that process,
+  `sys:get_status` also returns OTP's own debug options unformatted, and
+  that log holds the recent `set_keys` requests and states, key buffers
+  included, and `sys:log(Process, print)` writes them to the terminal.
+  The `sys` calls work only from inside the Wi-Fi domain
+  ([design-wifi.md](../design-wifi.md#security);
+  [TODO item](../track/network-stack.dl)). Leave `sys:log` off for that
+  process.
 * **WPA3's arithmetic is not constant-time throughout.** A peer in radio
   range who can time the machine's answers over the air could learn
   something about a WPA3-SAE exchange
   ([design-wifi.md](../design-wifi.md#security);
   [TODO item](../track/network-stack.dl)).
+* **WPA3's arithmetic runs on a normal scheduler.** The crypto library's
+  `sae_pt/3` and `sae_key/5` run as ordinary native calls, not on a
+  dirty scheduler, so a call that runs long holds its scheduler and
+  delays the other processes of the Wi-Fi domain's runtime on it. How
+  long they take on the Raspberry Pi 4 is not measured, and the plan is
+  to move them to the dirty CPU schedulers if a call passes 1 ms
+  ([TODO item](../track/network-stack.dl)).
+
+## The network stack
+
+* **A datagram or echo socket keeps sending from an address the machine
+  lost.** As in FreeBSD, the source address of a raw or datagram socket is
+  checked against the machine's addresses once, when the socket is bound.
+  A socket bound to an address that
+  the machine later loses, as with a new DHCP lease or a removed address,
+  keeps sending from it, and that address may by then belong to another
+  host. An echo socket may also send it to a broadcast address. The
+  exposure is to the network, which sees packets with a wrong source,
+  and to the other host, whose address is used
+  ([TODO item](../track/network-stack.dl)).
 
 ## The console and your terminal
 
@@ -230,6 +327,17 @@ or read on it.
   come from the console log, and the SSH session forwards nothing
   ([TODO item](../track)).
 
+## Pipes
+
+* **A pipe can return records in the wrong order.** The reader merges the
+  records of a pipe's writers by clock readings. On a board whose
+  nanosecond clock comes from a slower counter, two readings can be
+  equal, and the merge then reads the lower write end first, so a record
+  written after another's publication can be read before it. The reader
+  gets a wrong order as a right one
+  ([design-pipes.md](../design-pipes.md#reading-and-merging);
+  [TODO item](../track/shell.dl)).
+
 ## Time
 
 * **Network time is not authenticated.** The NTP server `ntpd` uses, or
@@ -248,8 +356,21 @@ These need no hostile program, only a peer on the same link. Each is
 recorded in its subsystem's security residuals
 ([network](../track/network-stack.dl),
 [Bluetooth](../track/bluetooth.dl)) and refuses or
-degrades service, or leaks only what the link already carried.
+degrades service, or leaks only what the link already carried, except
+the first, which redirects traffic.
 
+* **A DHCP server on your network can steer your traffic to another
+  network.**
+  On a machine with two network interfaces, a DHCP server on the one that
+  came up first can teach a classless route (option 121) for the other
+  interface's own subnet. Routes of equal prefix and metric rank by the
+  order they were installed, so the taught route wins over the other
+  interface's own connected route, and that LAN's traffic goes to the
+  server's router, which can read or change it. An IPv6 router
+  advertisement may do the same; whether it can has not been checked.
+  Ranking an interface's own route ahead of the routes a lease or
+  advertisement taught would close this
+  ([TODO item](../track/network-stack.dl)).
 * A device on your local network can fill the machine's neighbour table
   and its IPv6 prefix list until reboot, send blind acknowledgements that
   the TCP stack does not rate-limit, and send a forged "packet too big"
