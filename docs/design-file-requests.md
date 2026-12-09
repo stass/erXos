@@ -1704,12 +1704,18 @@ the one home of an open file's state, for a file of any tree:
 The authority is fixed at the open and is not the access mode. An
 `fchmod`, an `ftruncate`, a change of times or of an extended
 attribute through a description needs `rw` in its authority, whatever
-mode it was opened with, and answers `EROFS` otherwise. An `openat`
-from a directory's description walks plain names below its place with
-its authority, so a directory handed to a program whose own table is
-narrower reaches what it reached for the program that opened it and
-nothing above it
-([design-files.md](design-files.md#narrowing-for-a-program)). A `dup`
+mode it was opened with, and answers `EROFS` otherwise. A path from a
+directory's description, `openat`'s descriptor, starts at that
+directory and resolves over the own table of the program that names
+it, never over the table the directory was opened through. A directory
+handed to a program whose table is narrower therefore reaches only
+what the receiver's table reaches. Resolving over the opener's table
+would make a passed descriptor a second source of authority beside the
+receiver's table: a starter, or any program that hands a descriptor
+on, could widen what the receiver reaches past the grants its table
+names, and the table would no longer be the one place that says what a
+program can reach
+([design-files.md](design-files.md#narrowing-for-a-program), F9). A `dup`
 costs no request. A spawn, a fork and a passed descriptor add a share
 to the same description, so one offset serves them all and the
 authority travels with it.
@@ -2670,7 +2676,7 @@ waiting one land with package 3b ([Order of work](#order-of-work)).
 | One offset at an owner (host, a stand-in owner that answers in any order) | the same two threads on a file of another owner; every byte is read once | a read that takes no turn: a byte is read twice |
 | A shared open (programs suite) | a child started with an inherited descriptor reads from where its parent stopped; `{ a; b; } > f` holds both outputs | the share made as a copy of the description: the child reads from 0 |
 | A description keeps its authority (programs suite) | `fchmod` through a descriptor opened read-only succeeds through an `rw` bind and answers `EROFS` through an `ro` bind of the same file, also after a child inherits it | the check made against the access mode |
-| A directory handed to a narrower program (programs suite) | a child whose table does not reach `/tmp/a` opens `b` with `openat` from an inherited descriptor of `/tmp/a`, and cannot reach `/tmp/c` from it | the walk made over the child's own table: `b` is not found; or `..` walked: `c` is read |
+| A directory handed to a narrower program (programs suite) | a child whose table does not reach `/tmp/a` holds an inherited descriptor of `/tmp/a`, and `openat` of `b` from it is `ENOENT`; a child whose table reaches `/tmp/a` opens `b` from the same descriptor | the path resolved over the opener's table: the first child reads `b` |
 | Unlink while open (host, programs suite, on `/tmp` and on `/data`) | reads go on after the unlink; the space is freed at the last close | the node freed at the unlink: a use after free, or `ESTALE` |
 | A hold belongs to its open (host, property, one owner over F2FS's volume and the FAT volume on stand-in devices and over `erx_ramfs`) | two grants of two domains open one file, one with an access mode and one with none, and it is unlinked; random sequences of records through either grant, walks of other files among them, closes, a repeated `clunk` of an ended handle, and either grant taken back, leave the file readable through the other grant's open until that open ends, and freed at its end | holds kept by the calling process: once the first grant is taken back, or once a walk through it is forgotten at its step's end, the second grant's read answers `ESTALE` on F2FS and `ENOENT` on FAT |
 | A close while a record waits (host, exhaustive over the orders of a waiting read, a close by another thread and the reply) | the open's number is free at once; the read completes with its bytes; the owner's open is closed once, after it | the description freed at the close: a use after free; or the open closed before the reply: `EBADF` |

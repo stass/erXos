@@ -41,8 +41,9 @@
 #   after where the path starts, a path_base: cwd, the program's working
 #   directory, or {dir, Open}, a directory open of the program's table,
 #   openat's dirfd. The handler resolves a relative path from that
-#   directory's place over the program's own table (the current handler;
-#   docs/track/files.dl, programs_dir_open_resolves_by_name), and answers ebadf
+#   directory's place over the requesting program's own table, never the
+#   table the directory was opened through (docs/design-file-requests.md),
+#   and answers ebadf
 #   for an open the table does not hold and enotdir for one that is no
 #   directory; an absolute path starts from / whatever its base.
 # * A path call names its paths as an open does. mkdir's mode is a

@@ -599,7 +599,12 @@ resolves it over the program's own table
 ([chapter 13](13-native-programs.md#1322-the-handler)). That table is narrowed from its
 starter's: each entry on the same server, rooted at or below the
 starter's, with rights no wider
-([design-files.md, Invariants](../design-files.md#invariants)). Every
+([design-files.md, Invariants](../design-files.md#invariants)). A
+directory descriptor the program inherits or is passed is no way
+around the table: a path from it resolves over the receiver's own
+table, not the table it was opened through, so handing a program a
+descriptor never widens what it reaches
+([design-file-requests.md](../design-file-requests.md)). Every
 session also runs a file server of its own, its export
 (`erx_session_export`), with a fixed tree of `/bin`, `/dev` and
 `/etc`, as two file grants of its own domain: an `rx` grant for `/bin`

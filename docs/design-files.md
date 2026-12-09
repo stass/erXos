@@ -1418,8 +1418,10 @@ server, every walk carries only plain names (F2), and an entry's top, a
 bind's root, a narrowed program's mount and `/` need no rule of their
 own. A relative path starts at the place of the working directory, or, for
 a program's path request that names a directory it holds open
-(`openat`'s descriptor), from that directory's description: plain
-names below its place, with the authority it was opened with
+(`openat`'s descriptor), from that directory, over the requesting
+program's own table and never the table the directory was opened
+through, so a directory passed to another program never widens what
+that program reaches
 ([design-file-requests.md](design-file-requests.md),
       [design-programs.md](design-programs.md#descriptors-and-files)).
 

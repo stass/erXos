@@ -8,20 +8,53 @@ item(id: :remote_reply_check, title: "the remote file path's reply check", sever
 item(id: :programs_dir_open_resolves_by_name, title: "programs, a path from a directory open resolves by name from its place", severity: :medium) {
   body(text: """
     programs, a path request from a directory open (`{dir, Open}`, `erx_prog_handler_core`):
-    the handler resolves it by name from the place the directory's open reached, over the
-    requesting program's own table, where [design-file-requests.md](design-file-requests.md)
-    walks plain names from the description's own node with its authority. Retracing the place
-    by name means a directory renamed after the open is not followed, as the working
-    directory's is not, and one replaced by a link to elsewhere in the program's table is: a
-    writer racing a program's `rm -r` or `find -delete` can steer its later unlinks into
-    another directory the program can write. No authority is gained, since every name resolves
-    over the program's own table, but data can be lost. The same retracing lets `..` and an
-    absolute link climb above the directory's place within that table, and a directory a
-    starter hands on reaches only what the child's table reaches. The designed walk from the
-    description's node ([design-files.md](design-files.md#the-file-protocol), `file.txt`'s
-    open) closes all three behind the same request shape.
+    the handler retraces the place the directory's open reached by name, over the requesting
+    program's own table, where [design-file-requests.md](design-file-requests.md) starts the
+    walk at the directory's own node. A directory renamed after the open is therefore not
+    followed, as the working directory's is not, and one replaced by a link to elsewhere in
+    the program's table is: a writer racing a program's `rm -r` or `find -delete` can steer its
+    later unlinks into another directory the program can write. No authority is gained, since
+    every name resolves over the program's own table, but data can be lost. The user accepted
+    this race as a residual. The fix is the designed node walk: the handler walks plain names
+    from the node the directory's open holds, still over the program's own table
+    ([design-files.md](design-files.md#the-file-protocol), `file.txt`'s open), behind the same
+    request shape.
     """).
   see(target: "docs/design-file-requests.md").
   see(target: "docs/design-programs.md#descriptors-and-files").
   tag(name: :security_residual).
+}
+
+item(id: :liberx_path_put_one_owner, title: "liberx, every path call's caller releases its directory reference", severity: :low) {
+  body(text: """
+    `liberx/program/file.c`: `path_request` lets go of a path call's directory reference after
+    the reply, but `erx_prog_file_openat`, both bases of `erx_prog_file_renameat`,
+    `erx_prog_file_readlinkat` and `chdir_at` call `path_put` themselves. Each is correct, error
+    paths included, but a new caller that forgets the put leaks the handler's open until the
+    program exits, and one that puts early lets a close free the number before the handler
+    resolves from it. One send function that owns every release, taking the request and its
+    path arguments together, makes both impossible to write.
+    """).
+  see(target: "docs/design-programs.md#descriptors-and-files").
+}
+
+item(id: :prog_file_driver_enotdir_by_flag, title: "the program file test stand-in decides ENOTDIR from O_DIRECTORY", severity: :low) {
+  body(text: """
+    `test/fixtures/prog_file_driver.c`'s `serve_base` answers ENOTDIR for a directory open made
+    without `O_DIRECTORY`, where the handler decides by what the open reached. So the C tests
+    cannot show a directory opened without `O_DIRECTORY` and then used as a dirfd. Record the
+    kind the open reached in the stand-in's `opens[]` and answer from it.
+    """).
+  see(target: "docs/design-programs.md#descriptors-and-files").
+}
+
+item(id: :open_reached_kind_three_spellings, title: "what an open reached is spelled three ways", severity: :low) {
+  body(text: """
+    The kind an open reached is `directory | regular` in `erx_file_remote:opened_type/1`, the
+    descriptor's `type` field and prim_file's `erx_reached`; `directory | link | other` in
+    `qid_kind/1`; and `file | {dir, Place}` in `erx_kind/2` and the program handler's `kind()`.
+    One type per concept: at least one translation goes if `erx_kind` takes the qid's kind
+    directly.
+    """).
+  see(target: "docs/style.md#readability-standard").
 }

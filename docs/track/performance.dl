@@ -2269,3 +2269,15 @@ item(id: :fat_listing_pages_each_reach_along, title: "A FAT listing's pages each
     """).
   see(target: "docs/design-storage.md#removable-media-fat").
 }
+
+item(id: :release_directory_open_twice, title: "prim_file, a read-only directory open on the release opens twice", severity: :low) {
+  body(text: """
+    **prim_file, a read-only directory open on the release opens twice.** In `erx_open_at`'s
+    `Local` fun, a program's open of a release directory without `O_DIRECTORY` first fails with
+    eisdir and then opens again with `directory`: two NIF opens where one would do. Count the
+    NIF opens of an `opendir` of a release directory in a host test of `erx_open_at`, and time
+    toybox's `find` over the release in the programs suite. Fix: ask for the file's type once
+    and open as it says, or open as a directory first when the open only reads.
+    """).
+  see(target: "docs/design-programs.md#descriptors-and-files").
+}
