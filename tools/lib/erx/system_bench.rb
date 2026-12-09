@@ -226,25 +226,26 @@ module Erx
         File.write(plan, SystemBench.plan_source(name))
         sources = [*[STARTER, *SystemBench.declared(name).guests].map { |module_name| File.join(@root, 'bench', "#{module_name}.erl") }, plan]
         codec = ABI::Codec.new(ABI::Generator.plan(root: @root).schema)
-        added = entries(code, sources, codec, release: ReleaseFiles::SYSTEM.prefix)
+        added = entries(code, sources, codec, system: true)
         ProductionImage.new(root: @root, runner: @runner, compiler: @compiler, linker: @linker, machine: @machine, fiasco: fiasco)
                        .build_test_image(directory: ProductionImage.clear_directory(root: @root, path: File.join(build, 'image')),
                                          added: added)
       end
 
-      # Each of sources compiled into code, as a file under GUEST_PATH in release, the
-      # prefix of the release that holds it (ErlBench.placed), with a compiled receipt.
-      def entries(code, sources, codec, release:)
-        entries = sources.map { |source| entry(compile(code, source), source, codec, release: release) }
+      # Each of sources compiled into code, as a file under GUEST_PATH in the system
+      # release when system, else the domain release (ReleaseFiles.test_file), with a
+      # compiled receipt.
+      def entries(code, sources, codec, system:)
+        entries = sources.map { |source| entry(compile(code, source), source, codec, system: system) }
         ProductionImage::Added.new(entries: entries.map(&:first), inputs: entries.flat_map(&:last), imports: {})
       end
 
-      def entry(beam, source, codec, release:)
+      def entry(beam, source, codec, system:)
         receipt = "#{beam.delete_suffix('.beam')}.receipt.json"
         File.write(receipt, JSON.pretty_generate('version' => 1, 'kind' => 'compiled', 'artifact' => reference(beam),
                                                  'sources' => [reference(source)]))
         name = File.basename(beam, '.beam')
-        [{ **ErlBench.placed(release: release, guest_path: GUEST_PATH, name: "#{name}.beam", codec: codec),
+        [{ **ReleaseFiles.test_file("#{GUEST_PATH}/#{name}.beam", system: system, codec: codec),
            'kind' => codec.member('entry_kind', 'file'), 'id' => "system-bench-#{name.tr('_', '-')}", 'artifact' => beam,
            'receipt' => receipt }, [beam, source, receipt]]
       end
@@ -293,21 +294,21 @@ module Erx
 
       # The image's added entries, all under GUEST_PATH: STARTER compiled into code in the
       # system release, whose domain runs it, and for an Erlang run its guests, its plan
-      # and its inputs in the domain release, root's session's /, where the walk types the
+      # and its inputs in the domain release, root's session's / (and every
+      # other domain's of the test image), where the walk types the
       # run's line and the session template's -pa GUEST_PATH (PosixBench.manifest) puts
       # them in its node's code path.
       def added_entries(code, name)
         codec = ABI::Codec.new(ABI::Generator.plan(root: @root).schema)
-        starter = entries(code, [File.join(@root, 'bench', "#{STARTER}.erl")], codec, release: ReleaseFiles::SYSTEM.prefix)
+        starter = entries(code, [File.join(@root, 'bench', "#{STARTER}.erl")], codec, system: true)
         owner = ERLANG[name]
         return starter unless owner
 
         plan = File.join(code, "#{PLAN}.erl")
         File.write(plan, SystemBench.typed_plan_source(name))
-        session = ReleaseFiles::DOMAIN_PREFIX
         beams = entries(code, [*owner::MODULES.map { |module_name| File.join(@root, 'bench', "#{module_name}.erl") }, plan], codec,
-                        release: session)
-        inputs = ErlBench.added_inputs(root: @root, directory: code, inputs: owner.inputs(@root), release: session,
+                        system: false)
+        inputs = ErlBench.added_inputs(root: @root, directory: code, inputs: owner.inputs(@root), system: false,
                                        guest_path: GUEST_PATH, sources: owner::INPUT_SOURCES, id: "typed-bench-#{name}")
         added = [starter, beams, inputs]
         ProductionImage::Added.new(entries: added.flat_map(&:entries), inputs: added.flat_map(&:inputs), imports: {})

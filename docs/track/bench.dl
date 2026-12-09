@@ -14,16 +14,20 @@ the network grant (erx_inet:getifaddrs/0), and the typed set's manifest gives ro
 session's args -pa /test/bench. The first board run (erXos, 2026-12-09, record
 20261209T215035Z-0c308b2d7830-4233ceb1172c) typed erl and the run line, and root's
 session's node answered `undefined function erx_wire_bench:main/1`, so no READY line came,
-no client started and every cell timed out. Open: why the node still cannot load the
-module (whether the session template's args reach root_1's node, read with
-init:get_argument(pa) at its shell, and whether its namespace shows /test/bench); then a
-run whose cells are measured. A fresh worktree's board walk also needs `tools/erx pack
+no client started and every cell timed out. A QEMU boot of the typed set showed why: the
+-pa reached root_1's node, but the guests lay in the system release, and root's
+session's / is the domain release; the typed set now puts an Erlang run's guests, plan
+and inputs in the domain release (ReleaseFiles.test_file). Open: a run whose cells are
+measured. A fresh worktree's board walk also needs `tools/erx pack
 --medium --platform raspi4b` first, since the walk's own build does not make
 bootstrap-raspi4b.raw. Linux's side has no wire counterpart on the board yet
 (LinuxBoard.runs? is false for wire). Review leftovers: each typed set carries one
 benchmark's plan, where the design has one set serve all; SystemBench::RUN_MODULES restates
 each owner's run module; a host aliased in ssh's configuration is not followed by the
-destination rule; inet:getifaddrs/0's dispatch to the grant has no test on the host.
+destination rule; inet:getifaddrs/0's dispatch to the grant has no test on the host. ReleaseFiles.test_file,
+ReleaseFiles#file_entry, ProductionImage#made_entry and program_entry, BlockDevice and
+OracleQemu each derive an entry's path and system mark; one placement value on
+ReleaseFiles would serve them all.
 """).
   see(target: "docs/design-bench.md#workloads-real-work-and-the-wire").
   tag(name: :planned_feature).

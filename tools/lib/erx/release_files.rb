@@ -323,6 +323,15 @@ module Erx
     # for each of boots, so a domain boots only its own script's applications while the
     # archive stores what the scripts share once. Each of boots is one domain_boot made,
     # and two of one name are refused.
+    # The archive path and flags of a test file at path (absolute, as the release's
+    # domains read it) in the system release when system, else in the domain release:
+    # the system mark only in the system release, as Release#system gives every other
+    # file of theirs (file_entry).
+    def self.test_file(path, system:, codec:)
+      { 'path' => "#{system ? SYSTEM.prefix : DOMAIN_PREFIX}#{path.delete_prefix('/')}",
+        'flags' => system ? codec.member('entry_flags', 'system') : 0 }
+    end
+
     def self.domain(boots)
       raise Error, 'a domain release has a boot script' if boots.empty?
       raise Error, 'a domain boot script is one ReleaseFiles.domain_boot made' unless

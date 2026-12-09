@@ -1779,7 +1779,9 @@ Each requirement follows:
   same edit appends `-pa /test/bench` to the arguments of root's
   session's template (`session system`), which puts them in its node's
   code path; the system release's `/test/bench` is not in that
-  session's namespace. The development card image carries none of these,
+  session's namespace. Every other domain of the test image sees the domain
+  release's `/test/bench` too, read-only and outside its code path;
+  loading a guest grants nothing beyond the loader's own capabilities. The development card image carries none of these,
   and is no test image, so it cannot print the boot's name. One set serves
   all five benchmarks; each walk takes one of them. The grown manifest
   passes the manifest's check and the domain library's plan on the
