@@ -131,7 +131,7 @@ unavailable() -> unavailable.
 %% A file's entries; throws {keys_file, Rule} at the first rule the bytes break. The
 %% layout's own sizes bound every read, the header's count bounds the entries, and the
 %% file must be exactly the header and those entries. An entry's lengths are checked
-%% before its bytes are taken; then the entries must be the ones encode/1 writes back
+%% before its bytes are taken; then the entries must be the ones keys_file/1 writes back
 %% to the same bytes, so a flag, a padding byte or an absent secret has one form.
 decode(<<Header:?ERX_WPA_KEYS_HEADER_SIZE/binary, Body/binary>> = Bytes) ->
     #{magic := Magic, count := Count} = erx_abi_packed:decode(wpa_keys_header, Header),
@@ -142,7 +142,7 @@ decode(<<Header:?ERX_WPA_KEYS_HEADER_SIZE/binary, Body/binary>> = Bytes) ->
              || <<Record:?ERX_WPA_KEYS_ENTRY_SIZE/binary>> <= Body],
     Entries = maps:from_list(Pairs),
     require(map_size(Entries) =:= Count, duplicate),
-    require(encode(#{entries => Entries}) =:= Bytes, form),
+    require(keys_file(Entries) =:= Bytes, form),
     Entries;
 decode(_Bytes) ->
     throw({keys_file, short}).
@@ -175,7 +175,13 @@ The `keys` file of a holder's entries, in SSID order. A mark is written whatever
 state, `pending` ones included, since writing it is what keeps it.
 """.
 -spec encode(state()) -> binary().
-encode(#{entries := Entries}) ->
+encode(#{entries := Entries}) -> keys_file(Entries).
+
+%% The file's bytes depend on the entries alone; the SAE exchange (rand, PWE, a PMK in
+%% flight) is never written. decode/1 also uses this to check that a file is in its one
+%% canonical form.
+-spec keys_file(#{ssid() => entry()}) -> binary().
+keys_file(Entries) ->
     Header = erx_abi_packed:encode(wpa_keys_header, #{magic => ?ERX_WPA_KEYS_MAGIC, count => map_size(Entries)}),
     iolist_to_binary([Header | [record(Ssid, Entry) || {Ssid, Entry} <- lists:sort(maps:to_list(Entries))]]).
 
