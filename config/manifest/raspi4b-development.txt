@@ -762,11 +762,6 @@ facet wpa_admin
   grantee @session.system
   service @service.wpa_admin
   operations none
-  max_request 1024
-  in_flight 1
-  reductions 100000
-  period_ns 1000000000
-  max_heap_size 8192
 facet line
   grantee @domain.bt
   service @service.line
