@@ -746,6 +746,11 @@ erx_open_at(Path, Flags, Mode, Table, Cwd) ->
                  false -> ?ERX_FOLLOW
              end,
     case erx_run_at((erx_resolver(Table, Cwd))(Path, Op, Follow), erx_mode(Follow), Ops) of
+        {{parent, _, _, _, _}, {ok, File, directory}} ->
+            %% A create met an existing directory, which its server opened: open(2)
+            %% with O_CREAT answers eisdir, as FreeBSD's vn_open_cred does.
+            _ = close(File),
+            {error, eisdir};
         {Action, {ok, File, Type}} ->
             {Place, _} = Below = erx_below(Action, Table),
             {ok, File, erx_kind(Type, Place), Below};
@@ -766,10 +771,11 @@ erx_remote_reached({ok, Fd}) -> {ok, Fd, erx_file_remote:opened_type(Fd)};
 erx_remote_reached(Answer) -> Answer.
 
 %% The place of the directory an open reached and the mount points its listing shows
-%% after its provider's entries.
+%% after its provider's entries. A create's parent action opens no directory (an open
+%% at one answers eisdir, above), so its file has no place; a top never opens.
 erx_below({target, _, _, _} = Action, Table) -> {erx_path:target_place(Action), erx_path:listing(Action, [], Table)};
 erx_below({empty_root, Place} = Action, Table) -> {Place, erx_path:listing(Action, [], Table)};
-erx_below(_, _) -> {[], []}.
+erx_below({parent, _, _, _, _}, _Table) -> {[], []}.
 
 erx_named({ok, #file_descriptor{data = Data} = Fd}, Names) -> {ok, Fd#file_descriptor{data = Data#{names => Names}}};
 erx_named(Error, _Names) -> Error.

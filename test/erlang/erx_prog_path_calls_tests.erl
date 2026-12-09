@@ -557,3 +557,12 @@ rename_resolves_each_path_from_its_own_place_test() ->
                         ?assertEqual(3, size_at(<<"/data/d/g">>, T)),
                         ?assertEqual({error, enoent}, at({stat, <<"/data/f">>, follow}, T))
                 end).
+
+%% An lcreate that meets an existing directory is eisdir, as open(2) with O_CREAT
+%% answers one (FreeBSD's vn_open_cred): a create never opens a directory, so no
+%% directory open is left without the place its relative paths start from.
+a_create_never_opens_a_directory_test() ->
+    with_tables(fun(T) ->
+                        ?assertEqual({error, eisdir}, ?PRIM:erx_open_at(<<"/data/d">>, 0, 8#644, T, [])),
+                        ?assertEqual({error, eisdir}, ?PRIM:erx_open_at(<<"/ro/d">>, 0, 8#644, T, []))
+                end).
