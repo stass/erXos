@@ -261,6 +261,20 @@ module Erx
 
     def write_note(step, key, value) = write_record("#{entry_path(step, key)}.json", key, value)
 
+    # Removes every stored record (store, write_note) and keeps the in-place ones
+    # (in_place), each a step directory holding its current.json. A stored step's outputs
+    # go into a directory each build clears, so after this the next build runs each such
+    # step again instead of copying what an earlier build made; a build that compares two
+    # builds (ProductionImage#check_reproducible) then compares two runs of every compile,
+    # not a run and its copy, while what it builds once for both (Fiasco) stays.
+    def forget_stored
+      return unless Dir.exist?(@directory)
+
+      Dir.children(@directory).map { File.join(@directory, it) }
+         .reject { File.exist?(File.join(it, 'current.json')) }
+         .each { FileUtils.rm_rf(it) }
+    end
+
     private
 
     # Where step keeps what it holds under key; a key is checked before it names a file.

@@ -593,9 +593,9 @@ special mode writes the same console transcript every time.
 > machine that built it.
 
 **Reproducible images.** `make check-reproducible` builds the
-production boot image and its medium twice from clean, for the media
-the website publishes, QEMU's disk image and the Raspberry Pi 4's SD
-card image with their kiosk and the Doom example, and requires the
+production boot image and its medium twice from clean, for the
+published media, QEMU's disk image and the Raspberry Pi 4's SD card
+image with their kiosk and the Doom example, and requires the
 results to be identical byte for byte. Both builds pack one build of
 the kernel, so the check covers erXos's own code and packing, not a
 second build of Fiasco

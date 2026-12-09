@@ -12,6 +12,7 @@ require_relative 'boot_partition'
 require_relative 'build_facts'
 require_relative 'build_inputs'
 require_relative 'build_kind'
+require_relative 'build_memo'
 require_relative 'build_path'
 require_relative 'compiler_rt'
 require_relative 'crash_frame'
@@ -826,7 +827,9 @@ module Erx
 
     # The same inputs give byte-identical images: two whole builds of the runtime, each
     # from a clean runtime directory and packed into a clean directory of its own name
-    # with its medium, compared part by part by SHA-256, read as a stream. A board whose
+    # with its medium, compared part by part by SHA-256, read as a stream. Each build
+    # starts with no stored build record (BuildMemo#forget_stored), so every native
+    # compile runs in both rather than the second copying the first's objects. A board whose
     # medium is a boot partition (BootPartition) builds BL31 afresh for each image too, and
     # its board tree is built for each; the card's image holds every file of the partition,
     # so its digest covers them. A path under those directories that reached an output
@@ -851,6 +854,7 @@ module Erx
       compared = generated_stamp
       (first, first_medium), (second, second_medium) = %w[first second].map do |name|
         @runtime.clean
+        BuildMemo.new(root: @root).forget_stored
         Bl31.clean(root: @root) if BootPartition.boot_partition_medium?(@machine.platform)
         build_medium(directory: File.join(directory, name), kind: MediumKind.published)
       end

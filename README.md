@@ -820,8 +820,9 @@ for what counts as evidence.
   the production boot image and its medium, both packing one build of the
   kernel, must be byte-identical, for the published media: QEMU's disk
   image and the Raspberry Pi 4's SD card image, each with the kiosk and
-  the Doom example (`tools/erx fetch --example doom` first), with BL31
-  built for each. In deterministic mode (`make check-qemu`, under TCG), two
+  the Doom example (`tools/erx fetch --example doom` first), every native
+  compile run in both builds, and for the card BL31 built for each. In
+  deterministic mode (`make check-qemu`, under TCG), two
   boots of the same image must write the same transcript.
 * **Target suites** (`make check-qemu`). QEMU suites boot guests and check
   the running system: threads, memory, interrupts, crash records and the

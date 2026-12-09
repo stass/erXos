@@ -143,6 +143,27 @@ class BuildMemoTest < Minitest::Test
     refute @memo.restore('step', key: Erx::BuildMemo.key('source' => 'two'), outputs: [output])
   end
 
+  # What check-reproducible relies on: after forget_stored, the next build runs every step
+  # whose outputs it stores (a compile, and what a compile last read) instead of copying
+  # an earlier build's, while a step kept in place (Fiasco's) still stands.
+  def test_forget_stored_runs_stored_steps_again_and_keeps_in_place_ones
+    object = File.join(@root, 'image/x.o')
+    kept = File.join(@root, 'kernel/k')
+    key = Erx::BuildMemo.key('source' => 'one')
+    FileUtils.mkdir_p([File.dirname(object), File.dirname(kept)])
+    File.write(object, 'object')
+    @memo.store('compile', key: key, outputs: [object])
+    @memo.write_note('compile-inputs', key, ['x.c'])
+    @memo.in_place('kernel', key: key, outputs: [kept]) { File.write(kept, 'kernel') }
+
+    @memo.forget_stored
+
+    FileUtils.rm_rf(File.dirname(object))
+    refute @memo.restore('compile', key: key, outputs: [object])
+    assert_nil @memo.find_note('compile-inputs', key)
+    refute @memo.in_place('kernel', key: key, outputs: [kept]) { flunk 'the in-place record was forgotten' }
+  end
+
   def test_a_record_of_another_shape_is_refused
     FileUtils.mkdir_p(File.join(@root, 'build/memo/step'))
     File.write(File.join(@root, 'build/memo/step/current.json'), '{"version":0}')
