@@ -28,7 +28,7 @@ in the socket protocol, `{erx_net, Sender, Body}`: it sends requests and credit,
 takes the socket's replies and pushes through erx_sock_admit:push/4, which leaves out
 (`unknown`, dropped and counted) what is not its socket's from the socket's domain.
 What to send, present and answer is decided by erx_gen_tcp_core's pure step; this
-module performs its actions in order and arms its one timer, a waiting recv's deadline.
+module performs its actions in order and arms its timers, a waiting recv's deadline and each timed send's.
 It monitors its owner, whose exit closes the socket, and its socket, whose exit without
 a last push is `econnaborted`. It traps exits, since a listener and an accepted
 connection link to it so that its end ends them; the exit of its socket is left to the
@@ -374,6 +374,8 @@ event(info, {'EXIT', _, _}, _State, D) ->
     {keep_state, count(unknown, D)};
 event({timeout, recv}, expired, open, D) ->
     step(recv_timeout, D);
+event({timeout, {send, From}}, expired, _State, D) ->
+    step({send_timeout, From}, D);
 event(info, Msg, State, #data{origin = Origin, sock = Sock} = D) ->
     case erx_sock_admit:push(kind(State), Origin, Sock, Msg) of
         unknown -> {keep_state, count(unknown, D)};
@@ -469,6 +471,10 @@ perform([{recv_timer, cancel} | Rest], D, Timers) ->
     perform(Rest, D, [{{timeout, recv}, cancel} | Timers]);
 perform([{recv_timer, Ms} | Rest], D, Timers) ->
     perform(Rest, D, [{{timeout, recv}, Ms, expired} | Timers]);
+perform([{send_timer, From, cancel} | Rest], D, Timers) ->
+    perform(Rest, D, [{{timeout, {send, From}}, cancel} | Timers]);
+perform([{send_timer, From, Ms} | Rest], D, Timers) ->
+    perform(Rest, D, [{{timeout, {send, From}}, Ms, expired} | Timers]);
 perform([{hand_over, From, SockProc, Conn, Own} | Rest], D, Timers) ->
     gen_statem:reply(From, hand_over(SockProc, Conn, Own)),
     perform(Rest, D, Timers);

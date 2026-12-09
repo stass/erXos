@@ -43,7 +43,7 @@ class ErxNetSlirpTest < Minitest::Test
                                              qemu_port.to_s, stack_port.to_s, echo_port.to_s, tcp_port.to_s,
                                              closed_tcp_port.to_s, stdin_data: '')
             assert status.success?, output
-            %w[lease arp ping udp tcp_passive tcp_active tcp_refused tcp_whole_buffer tcp_short_tail].each do |step|
+            %w[lease arp ping udp tcp_passive tcp_active tcp_refused tcp_whole_buffer tcp_short_tail tcp_listen_wired].each do |step|
               assert_match(/^#{step} ok$/, output)
             end
             puts output.scan(/^tcp_\w+_ms .*$/)

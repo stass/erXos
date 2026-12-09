@@ -28,7 +28,8 @@ main([QemuPort, StackPort, EchoPort, TcpPort, ClosedPort]) ->
              {tcp_active, fun(_) -> tcp_active(list_to_integer(TcpPort)) end},
              {tcp_refused, fun(_) -> tcp_refused(list_to_integer(ClosedPort)) end},
              {tcp_whole_buffer, fun(_) -> tcp_whole_buffer(list_to_integer(TcpPort)) end},
-             {tcp_short_tail, fun(_) -> tcp_short_tail(list_to_integer(TcpPort)) end}],
+             {tcp_short_tail, fun(_) -> tcp_short_tail(list_to_integer(TcpPort)) end},
+             {tcp_listen_wired, fun(_) -> tcp_listen_wired() end}],
     {ok, #{pid := If}} = erx_net_tables:interface(en0),
     Results = [{Name, Step(If)} || {Name, Step} <- Steps],
     [io:format("~s ~p~n", [Name, Result]) || {Name, Result} <- Results],
@@ -194,6 +195,18 @@ short_tail(Stack, Port) ->
     After = size_of(gen_tcp:recv(S, 0, ?WAIT_MS)),
     ok = gen_tcp:close(S),
     {Reads, After}.
+
+%% The wire bench's listener (bench/erx_wire_bench.erl): bound to the address getifaddrs
+%% gives the interface, with its backlog, reuseaddr and a send deadline that closes.
+tcp_listen_wired() ->
+    {ok, Interfaces} = erx_inet:getifaddrs(),
+    [Addr] = [A || {addr, A} <- proplists:get_value("en0", Interfaces, []), tuple_size(A) =:= 4],
+    Opts = [binary, {active, false}, {ip, Addr}, {reuseaddr, true}, {backlog, 1}, {nodelay, true},
+            {send_timeout, 10000}, {send_timeout_close, true}],
+    case erx_gen_tcp:listen(0, Opts) of
+        {ok, Listen} -> gen_tcp:close(Listen);
+        Error -> Error
+    end.
 
 connect(erx, Port) ->
     erx_gen_tcp:connect({10, 0, 2, 2}, Port, [binary, {active, false}], ?WAIT_MS);

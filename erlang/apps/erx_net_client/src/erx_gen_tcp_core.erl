@@ -6,8 +6,8 @@
 The decisions of a TCP socket process (docs/design-network-stack.md, "The socket
 process", "Message sizes", "Requests in flight"): a pure step, `step(Event, Core) ->
 {Core, [Action]}`, over what the socket process holds for its owner. erx_gen_tcp is the
-effect shell around it: it performs the actions in order and turns messages and its one
-timer into events. The core reads no clock and sends nothing.
+effect shell around it: it performs the actions in order and turns messages and its
+timers into events. The core reads no clock and sends nothing.
 
 **Requests.** Every call that needs the connection becomes `{request, N, Request}`, `N`
 the core's count of its requests, so a reply names the request it answers and replies
@@ -17,6 +17,14 @@ arrival order, until a reply frees a place. A `send` is cut into pieces of at mo
 answered after the last piece's reply, or with the first error. A `send` waits for the
 `send` before it, and a passive `recv` for the `recv` before it. `close` goes out at
 once, is answered `ok`, and ends the socket process.
+
+**A send's deadline.** Under a `send_timeout` a send's timer starts when it is taken
+(design-network-stack.md, "What a waiting send meets"). When it passes, the send is
+answered `{error, {timeout, Rest}}`, `Rest` the bytes it has not issued, and the next
+send goes; under `send_timeout_close` it is answered `{error, timeout}` and the socket
+closes behind the bytes already sent. A piece in flight when the deadline passes counts
+as sent, and the next send waits for its reply, since the connection takes one send at a
+time. `getstat` counts the whole send when it is taken, as stock's inet driver does.
 
 **Credit.** The connection pushes only within the bytes the core has granted. The core
 keeps what it holds plus the credit outstanding at its target: the `buffer` option, the
@@ -109,9 +117,17 @@ within the credit it granted; release/1 presents what was held to the new owner.
 %% The longest timer the runtime arms, so a recv's timeout never crashes the socket process.
 -define(MAX_TIMEOUT, 4294967295).
 
--doc "The options the socket process keeps: how it presents data to its owner.".
+-doc """
+The options the socket process keeps: how it presents data to its owner, and how long a
+send waits and what its deadline does.
+""".
 -type own() :: #{mode := binary | list, active := active(), packet := packet(),
-                 packet_size := non_neg_integer(), buffer := pos_integer()}.
+                 packet_size := non_neg_integer(), buffer := pos_integer(),
+                 send_timeout := timeout(), send_timeout_close := boolean()}.
+
+%% What a send's deadline does, fixed when the send is taken: none, answer the rest, or
+%% answer `timeout` and close.
+-type deadline() :: none | rest | close.
 
 -type packet() :: raw | erx_net_packet:type().
 
@@ -126,18 +142,20 @@ within the credit it granted; release/1 presents what was held to the new owner.
 
 -doc """
 An event: a caller's call; a push from the connection as erx_sock_admit admitted it, or
-the check that refused it; the waiting recv's deadline; the connection's exit; the
-owner's exit.
+the check that refused it; the waiting recv's deadline; a send's deadline, named by its
+caller; the connection's exit; the owner's exit.
 """.
 -type event() :: {call, from(), term()}
                | {push, {ok, erx_sock_admit:push()} | {refused, erx_sock_admit:check()}}
                | recv_timeout
+               | {send_timeout, from()}
                | socket_down
                | owner_down.
 
 -doc """
 An action, performed in order: a request or a grant of credit to the socket, a reply to
-a caller, a message to the owner, the recv timer armed (milliseconds) or cancelled, a
+a caller, a message to the owner, the recv timer or a send's timer, named by its caller,
+armed (milliseconds) or cancelled, a
 protocol break counted, an accepted connection handed to the socket process started for
 it and its caller answered, a socket process started for an accept ended, the end of the
 socket process.
@@ -147,13 +165,16 @@ socket process.
                 | {reply, from(), term()}
                 | {tell, tuple()}
                 | {recv_timer, non_neg_integer() | cancel}
+                | {send_timer, from(), non_neg_integer() | cancel}
                 | {count, erx_sock_admit:check()}
                 | {hand_over, from(), pid(), pid(), own()}
                 | {discard, pid()}
                 | {stop, normal}.
 
 %% What a request in flight answers: its caller, and what the core does with its result.
--type tag() :: {send, from()} | {shutdown, from()} | {setopts, from()}
+%% `dropped_send` is a piece in flight of a send its deadline answered: its reply answers
+%% no one and frees the send slot (`sending = dropped`).
+-type tag() :: {send, from()} | dropped_send | {shutdown, from()} | {setopts, from()}
              | {getopts, from(), [{atom(), term()}]} | {sockname, from()} | {peername, from()}
              | {accept, from(), pid()}.
 
@@ -169,6 +190,8 @@ socket process.
                packet :: packet(),
                packet_size :: non_neg_integer(),
                buffer :: pos_integer(),
+               send_timeout :: timeout(),
+               send_timeout_close :: boolean(),
                held = [] :: [[binary()]],            % pushes' pieces and a take's leftover:
                                                      % lists newest first, each oldest first
                held_bytes = 0 :: non_neg_integer(),
@@ -178,8 +201,8 @@ socket process.
                next = 0 :: non_neg_integer(),        % the next request's N
                in_flight = #{} :: #{non_neg_integer() => tag()},
                waiting :: queue:queue({request(), tag()}),
-               sending = none :: none | {from(), [binary()]},
-               sends :: queue:queue({from(), binary()}),
+               sending = none :: none | dropped | {from(), [binary()], deadline()}, % the pieces not yet issued
+               sends :: queue:queue({from(), binary(), deadline()}),
                recv = none :: none | {from(), non_neg_integer()},
                recvs :: queue:queue({from(), non_neg_integer(), timeout()}),
                ended = none :: none | eof | {error, atom()},  % the end the owner has not been shown
@@ -230,7 +253,8 @@ release(C) ->
 -doc "As options/2 over stock's defaults: a list, active socket with no packet framing.".
 -spec options([term()]) -> {ok, own(), [{nodelay, boolean()}]} | {error, einval}.
 options(Opts) ->
-    options(Opts, #{mode => list, active => true, packet => raw, packet_size => 0, buffer => ?TARGET}).
+    options(Opts, #{mode => list, active => true, packet => raw, packet_size => 0, buffer => ?TARGET,
+                    send_timeout => infinity, send_timeout_close => false}).
 
 -doc """
 Splits `gen_tcp`'s options `Opts` into the socket process's own, applied over `Own`,
@@ -269,6 +293,8 @@ option({packet, P}, Own) when P =:= 1; P =:= 2; P =:= 4; P =:= line -> keep(pack
 option({packet_size, N}, Own) when is_integer(N), N >= 0, N =< ?MAX_PACKET_SIZE -> keep(packet_size, N, Own);
 %% stock keeps a buffer of at least one byte; the socket process holds at most 64 MiB.
 option({buffer, N}, Own) when is_integer(N) -> keep(buffer, min(max(N, 1), ?MAX_RECV), Own);
+option({send_timeout, T}, Own) when ?IS_TIMEOUT(T) -> keep(send_timeout, T, Own);
+option({send_timeout_close, B}, Own) when is_boolean(B) -> keep(send_timeout_close, B, Own);
 option(inet, Own) -> {own, Own};
 %% `{header, 0}`, no list header, is stock's default and changes no delivery; ssl sets it
 %% (tls_socket:internal_inet_values/1), on a datagram socket too. A header of N bytes is not
@@ -351,6 +377,8 @@ step(recv_timeout, #core{recv = {From, _}} = C) ->
     next_recv(C#core{recv = none}, [{reply, From, {error, timeout}}]);
 step(recv_timeout, C) ->
     {C, []};
+step({send_timeout, From}, C) ->
+    send_timeout(From, C);
 step(socket_down, #core{state = closed} = C) ->
     {C, []};
 step(socket_down, C) ->
@@ -366,7 +394,9 @@ step(owner_down, C) ->
 call({send, Data}, From, #core{sent = Sent} = C) when is_binary(Data) ->
     %% Counted when taken, its header included, as stock's driver counts a send.
     Framed = framed(Data, C),
-    send(From, Framed, C#core{sent = counted(byte_size(Framed), Sent)});
+    {Deadline, Timer} = send_deadline(From, C),
+    {C1, Acts} = send(From, Framed, Deadline, C#core{sent = counted(byte_size(Framed), Sent)}),
+    {C1, Timer ++ Acts};
 call({recv, _, _}, From, #core{active = Active} = C) when Active =/= false ->
     {C, [{reply, From, {error, einval}}]};
 call({recv, Length, _}, From, #core{packet = Packet} = C) when Packet =/= raw, Length =/= 0 ->
@@ -406,27 +436,87 @@ call(peername, From, C) ->
 call(_Call, From, C) ->
     {C, [{reply, From, {error, einval}}]}.
 
-send(From, Framed, #core{sending = none} = C) ->
-    start_send(From, Framed, C, []);
-send(From, Framed, #core{sends = Q} = C) ->
-    {C#core{sends = queue:in({From, Framed}, Q)}, []}.
+send(From, Framed, Deadline, #core{sending = none} = C) ->
+    start_send(From, Framed, Deadline, C, []);
+send(From, Framed, Deadline, #core{sends = Q} = C) ->
+    {C#core{sends = queue:in({From, Framed, Deadline}, Q)}, []}.
 
-own(#core{mode = Mode, active = Active, packet = Packet, packet_size = Size, buffer = Buffer}) ->
-    #{mode => Mode, active => Active, packet => Packet, packet_size => Size, buffer => Buffer}.
+%% A send's deadline starts when it is taken, from the options in force then, which also
+%% fix what it does (gen_tcp_socket:send/2 reads them once).
+send_deadline(_From, #core{send_timeout = infinity}) ->
+    {none, []};
+send_deadline(From, #core{send_timeout = Ms, send_timeout_close = Close}) ->
+    {case Close of true -> close; false -> rest end, [{send_timer, From, Ms}]}.
+
+%% A send's answer, its timer cancelled when it had one.
+send_answered(From, Deadline, Result) ->
+    [{reply, From, Result} | [{send_timer, From, cancel} || Deadline =/= none]].
+
+%% A send's deadline passed: it is answered `timeout` and the socket closes, or answered
+%% with the bytes it has not issued. A send still queued has issued none and the send in
+%% progress waits on; the send in progress gives way to the next send unless a piece of
+%% it is still in flight. A deadline of a send already answered is late and changes
+%% nothing.
+send_timeout(From, #core{sending = {From, Rest, Deadline}} = C) when Deadline =/= none ->
+    {Unsent, C1} = withdrawn(From, Rest, C),
+    Reply = [{reply, From, timed_out(Deadline, Unsent)}],
+    case {Deadline, C1} of
+        {close, _} -> close_out(C1, Reply);
+        {rest, #core{sending = none}} -> next_send(C1, Reply);
+        {rest, #core{sending = dropped}} -> {C1, Reply}
+    end;
+send_timeout(From, #core{sends = Q} = C) ->
+    case lists:keytake(From, 1, queue:to_list(Q)) of
+        {value, {From, Data, Deadline}, Others} when Deadline =/= none ->
+            C1 = C#core{sends = queue:from_list(Others)},
+            Reply = [{reply, From, timed_out(Deadline, [Data])}],
+            case Deadline of
+                close -> close_out(C1, Reply);
+                rest -> {C1, Reply}
+            end;
+        _ ->
+            {C, []}
+    end.
+
+%% The send in progress taken off the connection's way. Its one outstanding piece either
+%% waits for a place, never goes, and joins the bytes not issued, freeing the send slot;
+%% or is in flight and went, so its reply answers no one and it holds the send slot
+%% (`dropped`) until that reply comes, since the connection takes one send at a time.
+withdrawn(From, Rest, #core{waiting = Waiting, in_flight = InFlight} = C) ->
+    Tag = {send, From},
+    case lists:keyfind(Tag, 2, queue:to_list(Waiting)) of
+        {{send, Piece}, Tag} = Entry ->
+            {[Piece | Rest], C#core{sending = none, waiting = queue:delete(Entry, Waiting)}};
+        false ->
+            [N] = [N || N := T <- InFlight, T =:= Tag],
+            {Rest, C#core{sending = dropped, in_flight = InFlight#{N := dropped_send}}}
+    end.
+
+timed_out(close, _Unsent) -> {error, timeout};
+timed_out(rest, Unsent) -> {error, {timeout, iolist_to_binary(Unsent)}}.
+
+own(#core{mode = Mode, active = Active, packet = Packet, packet_size = Size, buffer = Buffer,
+          send_timeout = SendTimeout, send_timeout_close = SendTimeoutClose}) ->
+    #{mode => Mode, active => Active, packet => Packet, packet_size => Size, buffer => Buffer,
+      send_timeout => SendTimeout, send_timeout_close => SendTimeoutClose}.
 
 %% A core with nothing held, queued or waiting, presenting as Own says; built whole, so
 %% no field is ever undefined against its declared type.
-fresh(Sock, #{mode := Mode, active := Active, packet := Packet, packet_size := Size, buffer := Buffer}) ->
+fresh(Sock, #{mode := Mode, active := Active, packet := Packet, packet_size := Size, buffer := Buffer,
+              send_timeout := SendTimeout, send_timeout_close := SendTimeoutClose}) ->
     #core{sock = Sock, mode = Mode, active = Active, packet = Packet, packet_size = Size, buffer = Buffer,
+          send_timeout = SendTimeout, send_timeout_close = SendTimeoutClose,
           waiting = queue:new(), sends = queue:new(), recvs = queue:new()}.
 
-set_own(#{mode := Mode, active := Active, packet := Packet, packet_size := Size, buffer := Buffer}, C) ->
+set_own(#{mode := Mode, active := Active, packet := Packet, packet_size := Size, buffer := Buffer,
+          send_timeout := SendTimeout, send_timeout_close := SendTimeoutClose}, C) ->
     %% A packet in progress is framed again only under new framing options.
     Wait = case C of
                #core{packet = Packet, packet_size = Size, buffer = Buffer, wait = Kept} -> Kept;
                _ -> none
            end,
-    C#core{mode = Mode, active = Active, packet = Packet, packet_size = Size, buffer = Buffer, wait = Wait}.
+    C#core{mode = Mode, active = Active, packet = Packet, packet_size = Size, buffer = Buffer, wait = Wait,
+           send_timeout = SendTimeout, send_timeout_close = SendTimeoutClose}.
 
 %% The values of the named options Known holds, in the order asked, as stock shows them:
 %% no packet framing is `{packet, 0}`.
@@ -542,15 +632,16 @@ drain_one(Request, Tag, #core{in_flight = InFlight} = C, Acts) ->
     {N, C1} = number(C),
     drain(C1#core{in_flight = InFlight#{N => Tag}}, Acts ++ [{request, N, Request}]).
 
-start_send(From, <<>>, C, Acts) ->
-    next_send(C, Acts ++ [{reply, From, ok}]);
-start_send(From, Data, C, Acts) ->
+start_send(From, <<>>, Deadline, C, Acts) ->
+    next_send(C, Acts ++ send_answered(From, Deadline, ok));
+start_send(From, Data, Deadline, C, Acts) ->
     [Piece | Rest] = cut(Data),
-    issue({send, Piece}, {send, From}, C#core{sending = {From, Rest}}, Acts).
+    issue({send, Piece}, {send, From}, C#core{sending = {From, Rest, Deadline}}, Acts).
 
 next_send(#core{sends = Q} = C, Acts) ->
     case queue:out(Q) of
-        {{value, {From, Data}}, Rest} -> start_send(From, Data, C#core{sends = Rest, sending = none}, Acts);
+        {{value, {From, Data, Deadline}}, Rest} ->
+            start_send(From, Data, Deadline, C#core{sends = Rest, sending = none}, Acts);
         {empty, _} -> {C#core{sending = none}, Acts}
     end.
 
@@ -575,16 +666,19 @@ replied(N, Result, #core{in_flight = InFlight} = C) ->
 
 %% What a reply is checked as: an accept's connection must be a pid of its listener's node.
 kind({accept, _From, _SockProc}, #core{listener_node = Node}) -> {accept, Node};
+kind(dropped_send, _C) -> send;
 kind(Tag, _C) -> element(1, Tag).
 
 caller({getopts, From, _Local}) -> From;
 caller({accept, From, _SockProc}) -> From;
 caller({_Kind, From}) -> From.
 
-answered({send, From}, ok, #core{sending = {From, [Piece | Rest]}} = C) ->
-    issue({send, Piece}, {send, From}, C#core{sending = {From, Rest}}, []);
-answered({send, From}, Result, C) ->
-    next_send(C, [{reply, From, Result}]);
+answered({send, From}, ok, #core{sending = {From, [Piece | Rest], Deadline}} = C) ->
+    issue({send, Piece}, {send, From}, C#core{sending = {From, Rest, Deadline}}, []);
+answered({send, From}, Result, #core{sending = {From, _, Deadline}} = C) ->
+    next_send(C, send_answered(From, Deadline, Result));
+answered(dropped_send, _Result, C) ->
+    next_send(C, []);
 answered({accept, From, SockProc}, {ok, Conn}, C) ->
     {C, [{hand_over, From, SockProc, Conn, own(C)}]};
 answered({accept, From, SockProc}, {error, Reason}, C) ->
@@ -886,16 +980,16 @@ close_out(#core{state = closed} = C, Acts) ->
 close_out(#core{in_flight = InFlight, waiting = Waiting, sending = Sending, sends = Sends,
                 recv = Recv, recvs = Recvs} = C, Acts) ->
     {N, C1} = number(C),
-    Callers = [caller(Tag) || Tag <- maps:values(InFlight)]
+    Callers = [caller(Tag) || Tag <- maps:values(InFlight), Tag =/= dropped_send]
         ++ [caller(Tag) || {_, Tag} <- queue:to_list(Waiting)]
-        ++ [From || {From, _} <- [Sending]]
-        ++ [From || {From, _} <- queue:to_list(Sends)]
+        ++ [From || {From, _, _} <- [Sending]]
+        ++ [From || {From, _, _} <- queue:to_list(Sends)]
         ++ [From || {From, _} <- [Recv]]
         ++ [From || {From, _, _} <- queue:to_list(Recvs)],
     Closed = [{reply, From, {error, closed}} || From <- lists:uniq(Callers)],
     Discards = [{discard, SockProc} || {accept, _, SockProc} <- maps:values(InFlight)
                                                               ++ [Tag || {_, Tag} <- queue:to_list(Waiting)]],
-    Timer = [{recv_timer, cancel} || Recv =/= none],
+    Timer = [{recv_timer, cancel} || Recv =/= none] ++ [{send_timer, From, cancel} || {From, _, D} <- [Sending | queue:to_list(Sends)], D =/= none],
     {C1#core{state = closed, in_flight = #{}, waiting = queue:new(), sending = none,
              sends = queue:new(), recv = none, recvs = queue:new()},
      Acts ++ [{request, N, close} | Closed] ++ Discards ++ Timer}.
