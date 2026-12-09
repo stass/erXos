@@ -12,6 +12,16 @@
       "status": "permanent"
     },
     {
+      "id": "alpine-modloop-virt",
+      "kind": "file",
+      "version": "3.24.4",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.24/releases/aarch64/netboot-3.24.4/modloop-virt",
+      "sha256": "a726889467d1d4fefa4ba1ed710f28b9db1fbd019ca3eba2d4c6c65b33536343",
+      "filename": "modloop-virt",
+      "license": "GPL-2.0-only",
+      "status": "permanent"
+    },
+    {
       "id": "alpine-musl-dev",
       "kind": "tar",
       "version": "1.2.6-r3",

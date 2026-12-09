@@ -854,6 +854,8 @@ Apple Silicon macOS is the primary host. You need:
 * xz (XZ Utils), which compresses the Raspberry Pi 4 card (`make pack PLATFORM=raspi4b`,
   the raspi4b QEMU suite and the website);
 * a Homebrew JVM;
+* 7-Zip (Homebrew's `p7zip`), which reads the kernel modules of Linux's Erlang
+  guest's data disk out of Alpine's modloop for the `erl` benchmark's Linux rows;
 * Docker, a local engine or context, for the full stock OTP suites only.
   The [host oracle design](docs/design-host-oracle.md) describes its
   pinned Linux image and its isolation.

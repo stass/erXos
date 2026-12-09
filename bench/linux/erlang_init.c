@@ -7,11 +7,16 @@
  * erlang_init: process 1 of Linux's Erlang guest (docs/design-bench.md, "Linux's Erlang
  * guest"), which sets stock OTP's two nodes beside erXos's xdomain cells. It mounts /proc
  * and /sys, brings the loopback interface up, starts epmd on the loopback and waits until
- * it accepts a connection, then starts the echo node and the client node, each by
+ * it accepts a connection, then starts the echo node (see below) and the client node, each by
  * executing erlexec with the environment the erl script would give it, since the guest has
  * no shell. It waits for the client under its deadline, ERX_INIT_DEADLINE_S, says how the
  * client ended unless it exited with 0, prints the end line the host waits for and powers
- * the machine off (launch.h).
+ * the machine off (launch.h). A boot with a data disk (ERX_INIT_MODULES, the erl boot's)
+ * first loads the kernel modules the disk needs, in the order the build lists them, mounts
+ * devtmpfs at /dev and the disk, /dev/vda, at /data with F2FS; when any step fails it says
+ * so and leaves no /data, so the rows that need one report it absent rather than run on
+ * the initramfs. Only a boot that carries the echo node's module (ERX_INIT_ECHO, the
+ * xdomain boot's) starts the echo node.
  *
  * The console carries only the client's lines and init's own: epmd's and the echo node's
  * output go to /dev/null. The client's one argument, the benchmark's guest modules and
@@ -31,6 +36,8 @@
 #include <netinet/in.h>
 #include <sys/mount.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
 
 #include "launch.h"
 
@@ -43,6 +50,8 @@
 #define EPMD_PORT	4369
 #define EPMD_POLL_NS	10000000L
 #define EPMD_WAIT_S	10
+#define DISK		"/dev/vda"
+#define DISK_WAIT_S	10
 #define EXEC_FAILED	127
 #define EVAL_MAX	1024
 #define SCHEDULERS_MAX	3
@@ -58,6 +67,50 @@
 static char *environment[] = {
 	"ROOTDIR=" ERX_INIT_ROOTDIR, "BINDIR=" ERX_INIT_BINDIR, "EMU=beam", "PROGNAME=erl", NULL
 };
+
+#ifdef ERX_INIT_MODULES
+static const char *const modules[] = { ERX_INIT_MODULES };
+
+/*
+ * Loads the data disk's modules, mounts devtmpfs and waits for the disk, then mounts it at
+ * /data; on a failure, says which step failed and leaves no /data.
+ */
+static void
+mount_data(void)
+{
+	const struct timespec poll = { .tv_nsec = EPMD_POLL_NS };
+	const int64_t deadline = monotonic_s() + DISK_WAIT_S;
+	struct stat disk;
+
+	for (size_t i = 0; i < sizeof(modules) / sizeof(modules[0]); i++) {
+		const int fd = open(modules[i], O_RDONLY | O_CLOEXEC);
+
+		if (fd < 0 || syscall(SYS_finit_module, fd, "", 0) != 0) {
+			printf("erx: init: the module %s did not load: %s\n", modules[i], strerror(errno));
+			if (fd >= 0)
+				close(fd);
+			return;
+		}
+		close(fd);
+	}
+	if (mount("devtmpfs", "/dev", "devtmpfs", 0, NULL) != 0) {
+		printf("erx: init: /dev did not mount: %s\n", strerror(errno));
+		return;
+	}
+	while (stat(DISK, &disk) != 0) {
+		if (monotonic_s() >= deadline) {
+			printf("erx: init: %s did not appear\n", DISK);
+			return;
+		}
+		nanosleep(&poll, NULL);
+	}
+	if (mkdir("/data", 0755) != 0 || mount(DISK, "/data", "f2fs", 0, NULL) != 0) {
+		printf("erx: init: %s did not mount at /data: %s\n", DISK, strerror(errno));
+		rmdir("/data");
+		return;
+	}
+}
+#endif
 
 /* Answers whether epmd accepts a connection on the loopback. */
 static bool
@@ -132,7 +185,7 @@ epmd_ready(pid_t epmd)
 	"-eval", eval, NULL }
 
 /*
- * Starts epmd, the echo node and the client with guests, the nodes with count schedulers
+ * Starts epmd, the echo node where the boot has one, and the client with guests, the nodes with count schedulers
  * each; answers the client's pid.
  */
 static pid_t
@@ -140,7 +193,9 @@ start(char *guests, const char *count, const sigset_t *before)
 {
 	static char eval[EVAL_MAX], schedulers[2 * SCHEDULERS_MAX + 2];
 	char *const epmd[] = { ERX_INIT_BINDIR "/epmd", "-address", "127.0.0.1", NULL };
+#ifdef ERX_INIT_ECHO
 	char *const echo[] = NODE("bench_echo", ECHO_COOKIE, "erx_xdomain_bench:serve(erx_xdomain_echo)");
+#endif
 	char *const client[] = NODE(CLIENT, COOKIE, eval);
 	const int length = snprintf(eval, sizeof(eval), "erx_bench_hist:main(%s)", guests);
 	const size_t digits = strspn(count, "0123456789");
@@ -163,10 +218,12 @@ start(char *guests, const char *count, const sigset_t *before)
 		printf("erx: init: epmd did not answer\n");
 		return (-1);
 	}
+#ifdef ERX_INIT_ECHO
 	if (spawn(echo, true, before) < 0) {
 		printf("erx: init: the echo node could not be started\n");
 		return (-1);
 	}
+#endif
 	return (spawn(client, false, before));
 }
 
@@ -182,6 +239,9 @@ run(char *guests, const char *count)
 		printf("erx: init: SIGCHLD could not be caught\n");
 		return;
 	}
+#ifdef ERX_INIT_MODULES
+	mount_data();
+#endif
 	if ((client = start(guests, count, &before)) < 0)
 		return;
 	report(CLIENT, await(client, CLIENT, &chld, deadline));

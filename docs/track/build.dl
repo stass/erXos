@@ -526,18 +526,25 @@ body(text: """
   the `erl` and `erl-start` benchmarks run in QEMU under HVF at one CPU in comparison sessions
   (`tools/erx bench erl --systems erxos,linux`): `Erx::ErlBench` boots a test image with the inputs under
   `/test/erl` and `bin/erx_bench_start.boot` packed in its domain release, on a fresh medium, and runs every
-  cell in the system domain; Linux's Erlang guest runs them in its `erl` boot. Not built: the counting test
-  of `kv-fsync`'s sync path in the block device suite (a `/data` step of ten `dets` inserts each with
-  `dets:sync/1`, with the harness reading `query-blockstats`' `flush_operations` of the data disk over QMP
-  before and after it, which needs a QMP socket on that suite's boots and a handshake so the first read
-  precedes the step); a data disk for Linux's guest in QEMU, whose `kv-fsync` is `unsupported: no data
-  directory`; the board form (root's session's typed run, the start set, Linux's `/data`). From the review:
-  Linux's `erl` boot still starts the xdomain echo node, whose module it does not carry, so that node ends
-  at its `-eval` (make the echo node part of `LinuxErlangGuest::Workload`); the sizes of one warm-up and
-  twenty samples live in `ErlBench::WORKLOAD`, not in the declarations; `ErlBench::Run` and `Guest` repeat
-  `XdomainBench`'s, which belong in `TypedBench`; `LinuxErlangGuest.asked` and `guests` branch on the boot
-  instead of reading `Workload`; the Linux client's `-eval` for `erl` is about 940 of its 1,024 bytes; the
-  `.rel`'s seeded fault of the design's tests applies to Linux only, since erXos's start script is packed.
+  cell in the system domain; Linux's Erlang guest runs them in its `erl` boot, with a data disk of erXos's F2FS
+  format that Linux's F2FS mounts at `/data`. Not built: the counting test of `kv-fsync`'s sync path in the
+  block device suite (a `/data` step of ten `dets` inserts each with `dets:sync/1`, with the harness reading
+  `query-blockstats`' `flush_operations` of the data disk over QMP before and after it). It needs four parts
+  the suite does not have: a QMP socket on a plan with only virtio-mmio disks (`QemuPlan` takes one only from
+  a `Display` or a `Pcie`); a `Qmp` command for `query-blockstats` with a bounded reader of its reply, under the
+  QMP reader's fuzz target; a host-to-guest handshake in `BlockDevice`'s boot, so the first read precedes the
+  step (the suite only reads checkpoints from the console); and the guest's `/data` step with its seeded fault
+  (`dets:sync/1` taken out). The board form remains (root's session's typed run, the start set, Linux's
+  `/data` on the card). From the review: the sizes of one warm-up and twenty samples live in
+  `ErlBench::WORKLOAD`, not in the declarations; `ErlBench::Run` and `Guest` repeat `XdomainBench`'s, which
+  belong in `TypedBench`; the Linux client's `-eval` for `erl` is about 940 of its 1,024 bytes, and the kernel
+  command line that carries it bounds it too; the `.rel`'s seeded fault of the design's tests applies to Linux
+  only, since erXos's start script is packed. From the data disk's review: the modloop sits in
+  `bench/linux/deps.lock`, so every Linux row refuses until `tools/erx fetch --linux` fetches it, though only
+  the `erl` boot reads it (a lock of its own, as the fault probe's); the fault probe and this guest load
+  Alpine's modules two ways (its lock's members loaded in passes, and 7-Zip with `modules.dep` order here),
+  which want one; and nothing boots a seeded `/init` whose mount fails to show `kv-fsync` answering
+  `unsupported: no data directory`.
   """).
   see(target: "docs/design-bench.md#workloads-real-work-and-the-wire").
   tag(name: :major_initiative).

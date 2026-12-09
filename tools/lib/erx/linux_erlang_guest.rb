@@ -8,6 +8,8 @@ require 'tmpdir'
 require_relative 'bench_measurement'
 require_relative 'bench_record'
 require_relative 'bench_system'
+require_relative 'data_volume'
+require_relative 'medium_image'
 require_relative 'error'
 require_relative 'etf'
 require_relative 'json_input'
@@ -31,7 +33,7 @@ module Erx
   # Erlang guest"): stock OTP 29.1.2, as the Linux oracle builds it and its install export
   # brings it out (docs/design-host-oracle.md, "The install export"), on the kernel of
   # Linux's guest, with an initramfs whose /init (bench/linux/erlang_init.c) starts epmd,
-  # an echo node and a client node that times the xdomain cells. The bench modules are
+  # the echo node where the boot has one, and a client node that times the boot's cells. The bench modules are
   # the ones erXos's image runs, compiled by the stock oracle's erlc on the host.
   #
   # The export is the output of a container's workload, so it is read only after
@@ -67,14 +69,43 @@ module Erx
     DEADLINE_SECONDS = 120
     # What each boot the guest runs needs beyond the xdomain boot's: its bench modules, the
     # export's applications the code path must add, the generator's inputs under INPUTS,
-    # and /init's deadline. The erl boot's client compiles with compiler and makes the start
-    # boot script with sasl's systools.
-    Workload = Data.define(:modules, :applications, :inputs, :deadline)
+    # /init's deadline, whether the boot has a data disk at /data, and its bench's own cells
+    # (asked, of a benchmark, on ERTS's monotonic clock) and the client's argument for them
+    # (guests, of the cells and the export's ERTS directory). The erl boot's client
+    # compiles with compiler and makes the start boot script with sasl's systools.
+    Workload = Data.define(:modules, :applications, :inputs, :deadline, :data, :asked, :guests) do
+      # The echo node evaluates erx_xdomain_bench:serve/1, so only a boot that carries it starts one.
+      def echo? = modules.include?('erx_xdomain_bench')
+    end
     INPUTS = 'bench/erl'
     WORKLOADS = {
-      XdomainBench::BOOT => Workload.new(modules: XdomainBench::MODULES, applications: [], inputs: false, deadline: DEADLINE_SECONDS),
-      ErlBench::BOOT => Workload.new(modules: ErlBench::MODULES, applications: %w[compiler sasl], inputs: true, deadline: 2400)
+      XdomainBench::BOOT => Workload.new(modules: XdomainBench::MODULES, applications: [], inputs: false,
+                                         deadline: DEADLINE_SECONDS, data: false,
+                                         asked: ->(benchmark) { XdomainBench.asked([benchmark]).with(clock: 'monotonic') },
+                                         guests: ->(asked, _bindir) { XdomainBench.guests(asked, echo: ECHO) }),
+      ErlBench::BOOT => Workload.new(modules: ErlBench::MODULES, applications: %w[compiler sasl], inputs: true,
+                                     deadline: 2400, data: true,
+                                     asked: ->(benchmark) { ErlBench.asked(benchmark, clock: 'monotonic') },
+                                     guests: lambda { |asked, bindir|
+                                       ErlBench.guests(asked, { tmp: '/tmp', data: '/data',
+                                                                **ErlBench::INPUTS.transform_values { |name| "/#{INPUTS}/#{name}" },
+                                                                erl: "#{bindir}/erlexec" })
+                                     })
     }.freeze
+    # The data disk (docs/design-bench.md, "Workloads: real work and the wire"): one raw
+    # virtio disk, F2FS over the whole of it as erXos's format makes it (DataVolume.f2fs),
+    # which Linux's own F2FS mounts read-write at /data, as the board form mounts the card's
+    # data partition. The kernel builds its virtio-mmio transport, the disk's driver and
+    # F2FS as modules, which /init loads from MODULE_DIRECTORY, each after the modules
+    # modules.dep says it needs, from the lock's modloop of the same release as its kernel.
+    DATA_MODULES = %w[virtio_mmio virtio_blk f2fs].freeze
+    # A module's path in modules.dep: below kernel/, plain names, no . or .. parts.
+    MODULE_PATH = %r{\Akernel(?:/[A-Za-z0-9_-]{1,64}){1,8}\.ko\z}n
+    MODULE_DIRECTORY = 'lib/modules'
+    MODLOOP = 'alpine-modloop-virt'
+    KERNEL_CONFIG = 'alpine-kernel-config'
+    DATA_DISK_SECTORS = 128 * 2048
+    DATA_DISK_FORMAT = { version: 0x2468ace1, uuid: "\x5a".b * 16, time: 1_700_000_000 }.freeze
     # The identity line the client prints first (erx_bench_hist:main/1).
     IDENTITY = /\AERX_ORACLE /n
     SEEN = /\AERX_ORACLE ([0-9][0-9.]{0,15}) ([a-z]{1,8})\z/n
@@ -153,7 +184,7 @@ module Erx
     # the kernel and ERTS need. Execute bits are derived, not recorded: /init, the five
     # programs of the export's ERTS directory, and the interpreter they name, which the
     # kernel executes with them, get them.
-    def entries(files:, init:, beams:, inputs: {})
+    def entries(files:, init:, beams:, inputs: {}, modules: {})
       programs = files.select { |path, _| program?(path) }
       interpreters = programs.filter_map { |_, data| interpreter(data)&.delete_prefix('/') }.uniq
       members = files.map { |path, data| [guest_path(path), data] }
@@ -167,6 +198,7 @@ module Erx
       end
       entries += beams.map { |name, data| NewcArchive::Entry.file("#{BEAMS}/#{name}.beam", data, mode: 0o644) }
       entries += inputs.map { |name, data| NewcArchive::Entry.file("#{INPUTS}/#{name}", data, mode: 0o644) }
+      entries += modules.map { |name, data| NewcArchive::Entry.file("#{MODULE_DIRECTORY}/#{name}", data, mode: 0o644) }
       entries += [NewcArchive::Entry.file('init', init, mode: 0o755), NewcArchive::Entry.file('etc/hosts', HOSTS.b, mode: 0o644),
                   NewcArchive::Entry.character('dev/console', major: 5, minor: 1),
                   NewcArchive::Entry.character('dev/null', major: 1, minor: 3), NewcArchive::Entry.directory('proc'),
@@ -192,21 +224,11 @@ module Erx
       seen ? "the guest's OTP is #{seen[1]} #{seen[2]}, not #{VERSION} #{FLAVOUR}" : 'the guest\'s ERX_ORACLE line is malformed'
     end
 
-    # The client's one argument: benchmark's guest module and its arguments, its echo on
-    # the peer node.
-    def guests(asked, boot:, bindir:)
-      return XdomainBench.guests(asked, echo: ECHO) if boot == XdomainBench::BOOT
+    # The client's one argument: the boot's guest modules and their arguments for asked.
+    def guests(asked, boot:, bindir:) = WORKLOADS.fetch(boot).guests.call(asked, bindir)
 
-      ErlBench.guests(asked, { tmp: '/tmp', data: '/data', **ErlBench::INPUTS.transform_values { |name| "/#{INPUTS}/#{name}" },
-                               erl: "#{bindir}/erlexec" })
-    end
-
-    # What the boot asks: the xdomain boot's cells, on ERTS's monotonic clock.
-    def asked(benchmark, boot:)
-      return ErlBench.asked(benchmark, clock: 'monotonic') if boot == ErlBench::BOOT
-
-      XdomainBench.asked([benchmark]).with(clock: 'monotonic')
-    end
+    # What the boot asks of benchmark: its bench's cells, on ERTS's monotonic clock.
+    def asked(benchmark, boot:) = WORKLOADS.fetch(boot).asked.call(benchmark)
 
     # The ERTS schedulers both nodes run at cpus CPUs (erl's +S), one per CPU,
     # passed so the record states what ran.
@@ -229,9 +251,8 @@ module Erx
 
       dependencies = LinuxGuest.lock(root: root, runner: runner)
       workload = WORKLOADS.fetch(boot)
-      flags = ["-DERX_INIT_DEADLINE_S=#{workload.deadline}u", %(-DERX_INIT_ROOTDIR="/#{PREFIX}/#{ROOTDIR}"),
-               %(-DERX_INIT_BINDIR="#{bindir(export.inventory)}"), %(-DERX_INIT_BEAMS="/#{BEAMS}"),
-               %(-DERX_INIT_BOOT="#{BOOT_NAME}"), *seeded]
+      modules = workload.data ? kernel_modules(runner: runner, dependencies: dependencies, directory: directory) : {}
+      flags = [*init_flags(workload, bindir: bindir(export.inventory), modules: modules.keys), *seeded]
       init = LinuxGuest.compile(root: root, usr: dependencies.fetched_tree(LinuxGuest::MUSL_DEV), output: directory,
                                 runner: runner, source: INIT, flags: flags)
       beams = compile_beams(root: root, runner: runner, output: directory, modules: workload.modules)
@@ -240,10 +261,95 @@ module Erx
       files = loaded.map { |file| [file.fetch('path'), member(export.directory, file)] }
       initrd = File.join(directory, 'initramfs.cpio')
       File.binwrite(initrd, NewcArchive.write(entries(files: files, init: File.binread(init), beams: beams,
-                                                              inputs: workload.inputs ? ErlBench.inputs(root) : {})))
+                                                              inputs: workload.inputs ? ErlBench.inputs(root) : {},
+                                                              modules: modules.transform_keys { |path| File.basename(path) })))
       { kernel: dependencies.fetched_file(LinuxGuest::KERNEL), initrd: initrd, bindir: bindir(export.inventory), deadline: workload.deadline,
+        data: workload.data ? data_volume(root: root, runner: runner, directory: directory) : nil,
         subject: subject(dependencies: dependencies, export: export, packed: loaded, initrd: initrd, init: init,
-                         beams: beams) }
+                         beams: beams, modules: modules) }
+    end
+
+    # /init's compile-time configuration for workload: its deadline, where the export's
+    # ERTS, its boot and the bench modules lie, whether it starts the echo node, and the
+    # kernel modules it loads, in order, before mounting the data disk (modules, paths as
+    # modules.dep names them; none for a boot without one).
+    def init_flags(workload, bindir:, modules:)
+      loaded = modules.map { |path| %("/#{MODULE_DIRECTORY}/#{File.basename(path)}") }
+      ["-DERX_INIT_DEADLINE_S=#{workload.deadline}u", %(-DERX_INIT_ROOTDIR="/#{PREFIX}/#{ROOTDIR}"),
+       %(-DERX_INIT_BINDIR="#{bindir}"), %(-DERX_INIT_BEAMS="/#{BEAMS}"), %(-DERX_INIT_BOOT="#{BOOT_NAME}"),
+       *(workload.echo? ? ['-DERX_INIT_ECHO'] : []), *(loaded.empty? ? [] : ["-DERX_INIT_MODULES=#{loaded.join(',')}"])]
+    end
+
+    # The modules to load for wanted, by name, in an order where each follows the modules
+    # it depends on, as paths below the release's module directory, from the text of its
+    # modules.dep ("path: dependency ...", each dependency's own line naming its own).
+    def module_order(dependencies, wanted:)
+      refuse = ->(why) { raise Error, "linux's Erlang guest: modules.dep #{why}" }
+      table = dependencies.each_line.to_h do |line|
+        path, *needs = line.chomp.split(/:?\s+|:\z/)
+        [path, needs].flatten.each { |name| refuse.call('names a malformed module path') unless MODULE_PATH.match?(name) }
+        [path, needs]
+      end
+      by_name = table.keys.group_by { |path| File.basename(path, '.ko') }
+      visit = lambda do |path, order, through|
+        refuse.call("lists no #{path}") unless table.key?(path)
+        refuse.call("has a cycle through #{path}") if through.include?(path)
+        return order if order.include?(path)
+
+        table.fetch(path).reduce(order) { |done, need| visit.call(need, done, [*through, path]) } + [path]
+      end
+      order = wanted.reduce([]) do |done, name|
+        found = by_name.fetch(name) { refuse.call("lists no #{name}.ko") }
+        refuse.call("lists #{name}.ko more than once") unless found.one?
+        visit.call(found.first, done, [])
+      end
+      names = order.map { |path| File.basename(path) }
+      refuse.call('needs two modules of one name') unless names.uniq.size == names.size
+      order
+    end
+
+    # Whether 7-Zip's 7z, which reads the modloop, is on the PATH.
+    def seven_zip? = ENV.fetch('PATH', '').split(File::PATH_SEPARATOR).any? { |dir| File.executable?(File.join(dir, '7z')) }
+
+    # The data disk's modules, path below the release's module directory to bytes, in
+    # load order, extracted by 7-Zip from the lock's modloop, a squashfs image of the
+    # kernel's release's modules (named after the lock's kernel config).
+    def kernel_modules(runner:, dependencies:, directory:)
+      release = File.basename(dependencies.fetched_file(KERNEL_CONFIG)).delete_prefix('config-')
+      output = File.join(directory, 'modloop')
+      extract = lambda do |paths|
+        runner.run(['7z', 'x', '-y', "-o#{output}", dependencies.fetched_file(MODLOOP), *paths.map { |path| "modules/#{release}/#{path}" }],
+                   name: 'linux-erlang-modules', deadline: 120)
+        paths.to_h do |path|
+          file = File.join(output, 'modules', release, path)
+          raise Error, "linux's Erlang guest: the modloop holds no plain file #{path}" unless File.lstat(file).file?
+
+          [path, File.binread(file)]
+        rescue Errno::ENOENT
+          raise Error, "linux's Erlang guest: the modloop holds no #{path}"
+        end
+      end
+      order = module_order(extract.call(['modules.dep']).fetch('modules.dep'), wanted: DATA_MODULES)
+      extract.call(order)
+    end
+
+    # The data disk's F2FS volume, DATA_DISK_SECTORS formatted as erXos formats it, its
+    # format's work in directory; written afresh for each boot (write_data_disk).
+    def data_volume(root:, runner:, directory:)
+      work = File.join(directory, 'data-format').tap { |path| Dir.mkdir(path) }
+      DataVolume.f2fs(root: root, runner: runner, directory: work, start: 0, sectors: DATA_DISK_SECTORS, **DATA_DISK_FORMAT)
+    end
+
+    # Writes volume as a raw disk image at path, which must not exist yet.
+    def write_data_disk(volume, path)
+      File.open(path, File::WRONLY | File::CREAT | File::EXCL | File::BINARY) do |image|
+        volume.pieces.each { |sector, bytes| image.pwrite(bytes, sector * MediumImage::SECTOR_BYTES) }
+        image.truncate(DATA_DISK_SECTORS * MediumImage::SECTOR_BYTES)
+      end
+      path
+    rescue StandardError
+      FileUtils.rm_f(path)
+      raise
     end
 
     # The export's members the two nodes load: the five programs of the ERTS directory,
@@ -323,8 +429,9 @@ module Erx
 
     # What a record says the guest ran: the pinned kernel and its command line, the
     # initramfs, its size and /init, the OTP tree packed as its members' paths and hashes,
-    # the image that built it, each library and each beam.
-    def subject(dependencies:, export:, packed:, initrd:, init:, beams:)
+    # the image that built it, each library and each beam, and the kernel modules a boot
+    # with a data disk loads.
+    def subject(dependencies:, export:, packed:, initrd:, init:, beams:, modules:)
       tree, libraries = packed.partition { |file| file.fetch('path').start_with?('install/') }
       { 'kernel' => dependencies.sources.find { |source| source.fetch('id') == LinuxGuest::KERNEL }.slice('id', 'version', 'sha256'),
         'command_line' => LinuxGuest::COMMAND_LINE, 'initramfs_sha256' => Digest::SHA256.file(initrd).hexdigest,
@@ -334,7 +441,8 @@ module Erx
         'otp_tree_sha256' => Digest::SHA256.hexdigest(JSON.generate(tree.map { |file| file.slice('path', 'sha256') })),
         'toolchain_image' => export.result.dig('image', 'manifest_sha256'),
         'libraries' => libraries.to_h { |file| [file.fetch('path'), file.fetch('sha256')] },
-        'beams' => beams.transform_values { |data| Digest::SHA256.hexdigest(data) } }
+        'beams' => beams.transform_values { |data| Digest::SHA256.hexdigest(data) },
+        **(modules.empty? ? {} : { 'kernel_modules' => modules.transform_values { |data| Digest::SHA256.hexdigest(data) } }) }
     end
 
     # The bench modules compiled by the stock oracle's erlc, as stock OTP loads them.
@@ -348,17 +456,23 @@ module Erx
       modules.to_h { |name| [name, File.binread(File.join(directory, "#{name}.beam"))] }
     end
 
-    # One boot of the guest at cpus CPUs for asked, its serial log in directory.
+    # One boot of the guest at cpus CPUs for asked, its serial log in directory. A boot
+    # with a data disk gets a fresh one, written beside the build and removed after it.
     def boot(root:, runner:, built:, guests:, cpus:, accel:, directory:)
+      volume = built[:data]
+      disk = volume && write_data_disk(volume, File.join(File.dirname(built.fetch(:initrd)), "data-#{File.basename(directory)}.img"))
       checkpoints = [{ name: 'oracle-identity', pattern: IDENTITY, seconds: 60 },
                      { name: 'bench-done', pattern: /\Aerx: bench: done/n,
                        seconds: built.fetch(:deadline) + NativeBench::DEADLINE_MARGIN_SECONDS }]
       Qemu.new(root: root, runner: runner).run(
         platform: Platform.development(root), accel: accel, cpus: cpus, memory_mib: NativeBench::MEMORY_MIB,
         image: built.fetch(:kernel), initrd: built.fetch(:initrd), hostlink: QemuPlan::NO_HOSTLINK,
+        disks: disk ? [QemuPlan::Disk.new(path: disk)] : [],
         command_line: command_line(guests, cpus: cpus), checkpoints: checkpoints, machine_end: true,
         directory: directory
       )
+    ensure
+      FileUtils.rm_f(disk) if disk
     end
     private_class_method :ancestors, :subject, :compile_beams, :boot_script, :text
 
@@ -384,7 +498,8 @@ module Erx
       def refusal
         LinuxGuest::Guest.new(root: @root, runner: @runner).refusal ||
           (export ? nil : "linux's Erlang guest needs the oracle's install export: " \
-                                                              "run `#{INSTALL_COMMAND}`")
+                                                              "run `#{INSTALL_COMMAND}`") ||
+          (WORKLOADS.fetch(@boot).data && !LinuxErlangGuest.seven_zip? ? "linux's Erlang guest's #{@boot} boot needs 7-Zip's 7z: `brew install p7zip`" : nil)
       end
 
       def call(benchmark, cells:, cpus:, accel:)

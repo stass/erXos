@@ -193,4 +193,39 @@ class LinuxErlangGuestTest < Minitest::Test
     assert_includes guests, "rel=>atom_to_binary('/bench/erl/erx_bench_start.rel')"
     refute_match(/[\s"]/, guests)
   end
+
+  # Only the xdomain boot carries the echo node's module, so only its /init starts the node.
+  def test_only_the_xdomain_boot_starts_the_echo_node
+    flags = ->(boot) { Erx::LinuxErlangGuest.init_flags(Erx::LinuxErlangGuest::WORKLOADS.fetch(boot), bindir: '/otp/bin', modules: []) }
+    assert_includes flags.call('xdomain'), '-DERX_INIT_ECHO'
+    refute_includes flags.call('erl'), '-DERX_INIT_ECHO'
+  end
+
+  # The erl boot loads the data disk's modules, each after the ones it depends on, and mounts
+  # the disk at /data; the xdomain boot has no disk.
+  DEPENDENCIES = <<~DEP
+    kernel/fs/f2fs/f2fs.ko: kernel/lib/lz4/lz4hc_compress.ko kernel/lib/lz4/lz4_compress.ko
+    kernel/lib/lz4/lz4hc_compress.ko:
+    kernel/lib/lz4/lz4_compress.ko:
+    kernel/drivers/virtio/virtio_mmio.ko:
+    kernel/drivers/block/virtio_blk.ko:
+    kernel/fs/ext4/ext4.ko: kernel/fs/jbd2/jbd2.ko
+  DEP
+
+  def test_the_erl_boot_loads_its_disks_modules_in_dependency_order_and_mounts_data
+    order = Erx::LinuxErlangGuest.module_order(DEPENDENCIES, wanted: Erx::LinuxErlangGuest::DATA_MODULES)
+    assert_equal %w[kernel/drivers/virtio/virtio_mmio.ko kernel/drivers/block/virtio_blk.ko kernel/lib/lz4/lz4hc_compress.ko
+                    kernel/lib/lz4/lz4_compress.ko kernel/fs/f2fs/f2fs.ko], order
+    erl = Erx::LinuxErlangGuest.init_flags(Erx::LinuxErlangGuest::WORKLOADS.fetch('erl'), bindir: '/otp/bin', modules: order)
+    assert_includes erl, '-DERX_INIT_MODULES="/lib/modules/virtio_mmio.ko","/lib/modules/virtio_blk.ko",' \
+                         '"/lib/modules/lz4hc_compress.ko","/lib/modules/lz4_compress.ko","/lib/modules/f2fs.ko"'
+    xdomain = Erx::LinuxErlangGuest.init_flags(Erx::LinuxErlangGuest::WORKLOADS.fetch('xdomain'), bindir: '/otp/bin', modules: [])
+    assert_empty xdomain.grep(/ERX_INIT_MODULES/)
+    error = assert_raises(Erx::Error) { Erx::LinuxErlangGuest.module_order("kernel/fs/f2fs/f2fs.ko: kernel/lib/lz4/lz4_compress.ko\n", wanted: %w[f2fs]) }
+    assert_match(/lz4_compress/, error.message)
+    ["kernel/../../etc/passwd.ko:\n", "kernel/a\"b.ko:\n", "kernel/a/f2fs.ko: kernel/b/f2fs.ko\nkernel/b/f2fs.ko: kernel/a/f2fs.ko\n",
+     "kernel/a/f2fs.ko:\nkernel/b/f2fs.ko:\n"].each do |dependencies|
+      assert_raises(Erx::Error) { Erx::LinuxErlangGuest.module_order(dependencies, wanted: %w[f2fs]) }
+    end
+  end
 end

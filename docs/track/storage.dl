@@ -2110,3 +2110,16 @@ item(id: :fat_one_decoder_for_boot_sector_fsinfo, title: "FAT, one decoder for t
   see(target: "docs/design-newfs-msdos.md").
   tag(name: :planned_feature).
 }
+
+item(id: :f2fs_linux_says_invalid_crc_offset_on_erxos_volume, title: "F2FS, Linux prints `invalid crc_offset: 0` mounting erXos's volume", severity: :low) {
+  body(text: """
+    F2FS, Linux 6.18.60 (Alpine's `virt` kernel of Linux's Erlang guest, `bench/linux/deps.lock`) prints
+    `F2FS-fs (vda): invalid crc_offset: 0` when it mounts a whole-disk volume `erx_f2fs_format:plan/2` made
+    (`LinuxErlangGuest.data_volume`), then mounts it read-write at checkpoint version 2468ace1. Which structure's
+    `crc_offset` it checks, and whether it then falls back to the other superblock copy, is unverified; the F2FS
+    oracle guest's `fsck.f2fs` and mount records of a fresh volume settle it, and the format's field is set or the
+    line explained in `abi/formats/f2fs.txt`.
+    """).
+  see(target: "docs/design-f2fs.md").
+  tag(name: :bug).
+}

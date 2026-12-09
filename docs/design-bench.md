@@ -2416,9 +2416,11 @@ the file, refuses the build; a program that names none is static. Process 1 moun
 `/sys`, brings the loopback interface up, starts `epmd -address
 127.0.0.1` as its own child and waits until it accepts a connection or
 ends,
-then starts two nodes by executing `erlexec` directly with the
+then starts the nodes by executing `erlexec` directly with the
 environment the `erl` script would give it (`ROOTDIR`, `BINDIR`, `EMU`,
-`PROGNAME`) and nothing else, since the guest has no shell; epmd's and
+`PROGNAME`) and nothing else, since the guest has no shell: the echo
+node in the boots whose bench carries its module (`xdomain`'s,
+`LinuxErlangGuest::Workload`), and the client in every boot; epmd's and
 the echo node's output go to `/dev/null`, so the console carries only the
 client's lines and `/init`'s. It waits for the client under its deadline
 (`LinuxErlangGuest::DEADLINE_SECONDS`), says how the client ended unless
@@ -4140,8 +4142,20 @@ benchmark does: the system domain runs `erl`'s rows there as well as
 `erl-start`'s, since in QEMU root's session has no data partition of its
 own. Linux's is its Erlang guest's `erl` boot, whose initramfs adds the
 inputs under `/bench/erl` and the `compiler` and `sasl` applications'
-code, and whose client names `erlexec` as the stock node's `erl`; it has
-no data disk, so its `kv-fsync` is `unsupported: no data directory`.
+code, and whose client names `erlexec` as the stock node's `erl`. Its
+data disk is one raw virtio disk of 128 MiB, written afresh for each
+boot with an F2FS volume over the whole disk as erXos's format makes it
+(`erx_f2fs_format:plan/2`, run on the host as `Erx::DataVolume` runs it),
+which Linux's own F2FS mounts read-write at `/data`, as the board form
+mounts the card's data partition. The kernel builds the virtio-mmio
+transport, the disk's driver and F2FS as modules, so the initramfs
+carries them, from the modloop of the kernel's own Alpine release
+(pinned in `bench/linux/deps.lock`, the five modules read out of its
+squashfs by 7-Zip on the host), and `/init` loads them in `modules.dep`'s
+order, mounts `devtmpfs` at `/dev` and mounts `/dev/vda` at `/data`. A
+step that fails is said on the console and leaves no `/data`, so
+`kv-fsync` is `unsupported: no data directory` rather than measured on
+the initramfs, which syncs nothing.
 
 On Linux the C rows run in [Linux's guest](#linuxs-guest), booted as
 [Linux on the same board](#linux-on-the-same-board) boots it, and the
