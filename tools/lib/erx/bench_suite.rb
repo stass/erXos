@@ -86,7 +86,10 @@ module Erx
     # The fs boot's cells time the data file system through `file` in the system domain; it
     # runs on demand only (tools/erx bench fs, Erx::FsBench), on QEMU's virt. The lockhold
     # boot's cells time an ERTS domain's contended locks beside a neighbour domain; it runs
-    # on demand only (tools/erx bench lockhold, Erx::LockholdBench), on QEMU's virt.
+    # on demand only (tools/erx bench lockhold, Erx::LockholdBench), on QEMU's virt. The erl
+    # boot's cells time whole Erlang jobs and starting Erlang, the erl and erl-start
+    # benchmarks (docs/design-bench.md, "Workloads: real work and the wire"); they run in
+    # comparison sessions only, at one CPU in QEMU (Erx::ErlBench, LinuxErlangGuest).
     Boot = Data.define(:kind, :cpus, :layer) do
       def gate = !kind.nil?
     end
@@ -96,7 +99,8 @@ module Erx
       'posix' => Boot.new(kind: nil, cpus: 4, layer: 'program'),
       'blk' => Boot.new(kind: nil, cpus: 1, layer: 'driver'),
       'fs' => Boot.new(kind: nil, cpus: 1, layer: 'file system'),
-      'lockhold' => Boot.new(kind: nil, cpus: 4, layer: 'Erlang')
+      'lockhold' => Boot.new(kind: nil, cpus: 4, layer: 'Erlang'),
+      'erl' => Boot.new(kind: nil, cpus: 1, layer: 'Erlang')
     }.freeze
 
     # A benchmark: its operations by name and its landing cells per boot, each naming a
@@ -132,13 +136,16 @@ module Erx
 
     module_function
 
-    # Each file under benches/ calls this exactly once.
+    # Each file under benches/ calls this exactly once. The file is named after its benchmark,
+    # an underscore for each hyphen of the name (benches/erl_start.rb declares erl-start),
+    # since a declaration file's name is lower case, digits and underscores.
     def declare_benchmark(operations:, landing:)
       BENCHMARK_FILES.declare([operations, landing])
     end
 
     def benchmarks
-      @benchmarks ||= BENCHMARK_FILES.load_all(File.join(__dir__, 'benches')).to_h do |name, (operations, landing)|
+      @benchmarks ||= BENCHMARK_FILES.load_all(File.join(__dir__, 'benches')).to_h do |file, (operations, landing)|
+        name = file.tr('_', '-')
         [name, Benchmark.new(name: name, operations: operations.to_h { |operation| [operation.name, operation] },
                              landing: landing)]
       end.freeze

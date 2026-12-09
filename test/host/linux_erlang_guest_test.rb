@@ -127,6 +127,10 @@ class LinuxErlangGuestTest < Minitest::Test
     start = boot(['$ROOT/lib/kernel-11.0.4/ebin', '$ROOT/lib/stdlib-8.1.1/ebin'])
     packed = Erx::LinuxErlangGuest.packed(inventory(kept + left), boot: start).map { |file| file.fetch('path') }
     assert_equal kept.sort, packed.sort
+    compiler = ["#{root}/lib/compiler-9.0.2/ebin/compile.beam", "#{root}/lib/sasl-4.3/ebin/systools.beam"]
+    with = Erx::LinuxErlangGuest.packed(inventory(kept + left + compiler + ["#{root}/lib/compiler-9.0.2/src/compile.erl"]),
+                                        boot: start, applications: %w[compiler sasl]).map { |file| file.fetch('path') }
+    assert_equal (kept + compiler).sort, with.sort
   end
 
   # A boot the export lacks, or one that names what the tree cannot hold, refuses the build.
@@ -174,9 +178,19 @@ class LinuxErlangGuestTest < Minitest::Test
   # spaces and treats double quotes as its own.
   def test_the_clients_argument_is_one_command_line_word
     benchmark = Erx::BenchSuite.benchmark('xdomain')
-    guests = Erx::LinuxErlangGuest.guests(Erx::LinuxErlangGuest.asked(benchmark))
+    asked = Erx::LinuxErlangGuest.asked(benchmark, boot: 'xdomain')
+    guests = Erx::LinuxErlangGuest.guests(asked, boot: 'xdomain', bindir: '/otp/bin')
     assert_match(/\A\[\{erx_xdomain_bench,.*echo=>\{erx_xdomain_echo,'bench_echo@127\.0\.0\.1'\}/, guests)
     refute_match(/[\s"]/, guests)
-    assert_equal 'monotonic', Erx::LinuxErlangGuest.asked(benchmark).clock
+    assert_equal 'monotonic', asked.clock
+  end
+
+  # The erl boot's client names erlexec as the stock node's erl and the inputs under bench/erl.
+  def test_the_erl_boots_argument_names_erlexec_and_the_inputs
+    asked = Erx::LinuxErlangGuest.asked(Erx::BenchSuite.benchmark('erl-start'), boot: 'erl')
+    guests = Erx::LinuxErlangGuest.guests(asked, boot: 'erl', bindir: '/otp/bin')
+    assert_includes guests, "erl=>atom_to_binary('/otp/bin/erlexec')"
+    assert_includes guests, "rel=>atom_to_binary('/bench/erl/erx_bench_start.rel')"
+    refute_match(/[\s"]/, guests)
   end
 end

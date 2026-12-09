@@ -2043,6 +2043,8 @@ module Erx
                 LinuxGuest::Guest.new(root: ROOT, runner: runner, boot: 'posix'),
                 PosixBench::Guest.new(root: ROOT, runner: runner, kernel_words: words),
                 LinuxErlangGuest::Guest.new(root: ROOT, runner: runner),
+                LinuxErlangGuest::Guest.new(root: ROOT, runner: runner, boot: ErlBench::BOOT),
+                ErlBench::Guest.new(run: ErlBench::Run.new(root: ROOT, runner: runner, kernel_words: words)),
                 GenodeBench::Guest.new(root: ROOT, runner: runner),
                 Sel4Bench::Guest.new(root: ROOT, qemu: Qemu.new(root: ROOT, runner: runner), platform: Platform.development(ROOT))]
       write = ->(record, logs) { BenchRecord.write(record, history: history, erxos_root: ROOT, logs: logs) }

@@ -166,8 +166,11 @@ act(<<"compile">>, _Parameters, Directory, #{archive := Archive} = Arguments) ->
         ok = beams(Out, length(Modules)),
         Ticks
     end;
-act(<<"node">>, #{schedulers := Schedulers}, _Directory, #{spec := Spec}) ->
-    domain(Spec, Schedulers);
+%% On erXos the domain's grant sets its schedulers, one per CPU of its set, and a
+%% specification that raises S ends the start (docs/design-runtime.md), so the harness
+%% gives a grant of as many CPUs as the cell's schedulers and the spec names no -S.
+act(<<"node">>, _Parameters, _Directory, #{spec := Spec}) ->
+    domain(Spec);
 act(<<"node">>, #{schedulers := Schedulers}, Directory, #{rel := Rel} = Arguments) ->
     node(boot(Rel, Directory), Schedulers, Arguments).
 
@@ -260,12 +263,11 @@ boot(Rel, Directory) ->
 %% A domain booted to the end of the boot script Spec names, which on erXos is one of the
 %% boot image's domain release (erx_domain:create/1), as a fun from the sample's number to
 %% its ticks; the sample ends, untimed, once the stopped domain's pid is down.
-domain(Spec, Schedulers) ->
+domain(Spec) ->
     fun(N) ->
         Id = iolist_to_binary(["erx-bench-start-", integer_to_binary(N)]),
         Start = erlang:monotonic_time(),
-        Args = <<"+S", 0, (integer_to_binary(Schedulers))/binary, 0, (maps:get(args, Spec, <<>>))/binary>>,
-        Domain = case erx_domain:create(Spec#{name => Id, args => Args, boot_timeout => ?NODE_MS}) of
+        Domain = case erx_domain:create(Spec#{name => Id, boot_timeout => ?NODE_MS}) of
                      {ok, Made} -> Made;
                      Refused -> throw({failed, erx_bench_hist:reason("erx_domain:create answered", Refused)})
                  end,
