@@ -435,6 +435,24 @@ item(id: :musl_reaches_seam_as_which_src_misc, title: "musl, `musl/src/misc/unam
   tag(name: :stopgap_replacement).
 }
 
+item(id: :musl_first_tier_links_fork_and_exec, title: "musl, the first tier links `fork` and the `exec` family, which answer `ENOSYS`", severity: :medium) {
+  body(text: """
+    musl, `musl/src/process/`: erXos's `libc.a` (`build/runtime/native/sysroot/lib/libc.a`) defines `fork`,
+    `_Fork`, `vfork` and every `exec*` function (`execl`, `execle`, `execlp`, `execv`, `execve`, `execvp`,
+    `execvpe`, `fexecve`). They are musl's generic sources, with erXos's `vfork` stub
+    (`musl/src/process/erxos/vfork.c`), and each call fails at run time with `ENOSYS`: `SYS_clone` and
+    `SYS_execve` reach the seam's default case (`musl/src/internal/erxos/syscall.c`). The first tier
+    leaves them out so that a program calling them fails to link
+    ([design-programs.md](design-programs.md#the-posix-lite-personality)), and the bench's C library probe
+    relies on that ([design-bench.md](design-bench.md), "Calls a C library may lack"): with the symbols
+    present, its `llvm-nm` listing gives erXos neither `-DERX_PEER_NO_FORK` nor `-DERX_PEER_NO_EXECVE`, so
+    `fork-wait`, `fork-exec` and `exec-loop` would fail with `ENOSYS` instead of reporting `unsupported`, and
+    the design's test of the C library's answer cannot pass. Leave the `fork` and `exec` families out of
+    the first tier's build; ERTS and erXos's own C call none of them.
+    """).
+  tag(name: :bug).
+}
+
 item(id: :musl_flags_characters_include_sys, title: "musl, `musl/include/sys/ttydefaults.h`: the `TTYDEF_*` flags and the `C*` characters...", severity: :low) {
   body(text: """
     musl, `musl/include/sys/ttydefaults.h`: the `TTYDEF_*` flags and the `C*` characters are FreeBSD's
