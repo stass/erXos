@@ -1848,9 +1848,10 @@ item(id: :network_name_resolution_starts_resolver, title: "network, name resolut
 item(id: :network_edit_54_rest, title: "network, edit 54's rest", severity: :medium) {
   body(text: """
     network, edit 54's rest (`otp/lib/kernel/src/inet.erl`,
-    [design-runtime.md](design-runtime.md)): `inet:getifaddrs/0` and `inet:gethostname/0` take the
-    `inet` backend's path, which `inet_backend/0` maps `erx` to, and answer from ERTS's own calls rather than
-    ask the domain's network grant. Add the grant operations and the `erx` clauses, with tests on the host.
+    [design-runtime.md](design-runtime.md)): `inet:gethostname/0` takes the `inet` backend's
+    path, which `inet_backend/0` maps `erx` to, and answers from ERTS's own call rather than
+    ask the domain's network grant (`inet:getifaddrs/0` asks it, through erx_inet:getifaddrs/0).
+    Add the grant operation and the `erx` clause, with tests on the host.
     """).
   see(target: "docs/design-runtime.md").
   tag(name: :planned_feature).

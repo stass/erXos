@@ -54,7 +54,7 @@ fails is dropped and the rest of the answer, its name servers included, is loade
 
 -behaviour(gen_server).
 
--export([call/1, open/1, expose/1, start_link/0, resolver_config/1, load/1]).
+-export([call/1, open/1, expose/1, start_link/0, resolver_config/1, load/1, getifaddrs/0, ifaddrs/1]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
 -export_type([request/0, resolver/0]).
@@ -88,6 +88,56 @@ call(Request) ->
         {ok, Grant, _Origin} -> ask(Grant, Request);
         {error, _} = Error -> Error
     end.
+
+-doc """
+inet:getifaddrs/0 on erXos (docs/design-runtime.md, edit 54): the grant's `interfaces`
+answer, checked as call/1 checks every answer, in the shape stock's getifaddrs/0 gives
+(ifaddrs/1); a domain without a grant answers `{error, eacces}`.
+""".
+-spec getifaddrs() -> {ok, [{string(), [{atom(), term()}]}]} | {error, term()}.
+getifaddrs() ->
+    case call(interfaces) of
+        {ok, Interfaces} -> {ok, ifaddrs(Interfaces)};
+        {error, _} = Error -> Error
+    end.
+
+-doc """
+The interfaces the grant's `interfaces` operation answers, as stock's getifaddrs/0 lists
+them: each by its name as a string, its flags first, then each address with its netmask
+and, where the record has one, its broadcast address, and an Ethernet interface's
+link-layer address last. An interface is `up` once the stack holds it, `running` while
+its link is up, and the loopback interface, the one without a link-layer address, is
+`loopback` where every other is `broadcast` and `multicast`, as FreeBSD's ifconfig
+flags them.
+""".
+-spec ifaddrs([map()]) -> [{string(), [{atom(), term()}]}].
+ifaddrs(Interfaces) ->
+    [{binary_to_list(Name), [{flags, if_flags(If)} | [Opt || Addr <- Addrs, Opt <- addr_opts(Addr)]] ++ hwaddr(Lladdr)}
+     || #{name := Name, lladdr := Lladdr, addrs := Addrs} = If <- Interfaces].
+
+if_flags(#{lladdr := Lladdr, link := Link}) ->
+    Kind = case Lladdr of
+               none -> [loopback];
+               _ -> [broadcast]
+           end,
+    Running = [running || Link =:= up],
+    Multicast = [multicast || Lladdr =/= none],
+    [up | Kind] ++ Running ++ Multicast.
+
+addr_opts(#{addr := Addr, plen := Plen} = Entry) ->
+    [{addr, Addr}, {netmask, netmask(tuple_size(Addr), Plen)}] ++
+        [{broadaddr, Broadcast} || #{broadcast := Broadcast} <- [Entry]].
+
+%% The prefix length's mask, as an address tuple of the address's size: four bytes for
+%% IPv4, eight 16-bit words for IPv6.
+netmask(4, Plen) -> mask(32, 8, Plen);
+netmask(8, Plen) -> mask(128, 16, Plen).
+
+mask(Bits, Width, Plen) ->
+    list_to_tuple([Part || <<Part:Width>> <= <<(bnot ((1 bsl (Bits - Plen)) - 1)):Bits>>]).
+
+hwaddr(none) -> [];
+hwaddr(Lladdr) -> [{hwaddr, binary_to_list(Lladdr)}].
 
 -doc """
 Opens a socket as call/1 does, and answers with the socket's pid the origin its grant

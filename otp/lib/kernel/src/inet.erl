@@ -1963,8 +1963,13 @@ the type of the [`Ifopts`](`t:getifaddrs_ifopts/0`) value.
                    Ifopts :: getifaddrs_ifopts()}]}
               | {'error', posix()}.
 
+%% erXos: the `erx` backend asks the domain's network grant (erx_inet:getifaddrs/0,
+%% docs/design-runtime.md, edit 54); every other backend answers from ERTS as stock does.
 getifaddrs() ->
-    do_getifaddrs(inet_backend(), []).
+    case persistent_term:get({kernel, inet_backend}, ?DEFAULT_KERNEL_INET_BACKEND) of
+        erx -> erx_inet:getifaddrs();
+        _ -> do_getifaddrs(inet_backend(), [])
+    end.
 
 
 %% --------------------------------------------------------------------------
