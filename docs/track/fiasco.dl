@@ -179,7 +179,8 @@ item(id: :fiasco_backend_vcpu_signals_are_designed, title: "Fiasco backend, `lib
     [vCPU upcalls on Fiasco](design-fiasco.md#vcpu-upcalls-on-fiasco) states, for Track P
     ([plan.md](plan.md)). The function-API case `irq_thread_target` (`test/guest/function_api/irq_cases.c`)
     pins today's `ERX_ENOTSUP` for a bind to the caller's own thread, which the call table's IRQ row admits,
-    and changes with the build.
+    and changes with the build. The `native_signal` suite of [Verification](design-fiasco.md#verification) waits
+    for it.
     """).
   see(target: "docs/design-fiasco.md#vcpu-upcalls-on-fiasco").
   see(target: "docs/plan.md").
@@ -2607,4 +2608,24 @@ item(id: :n_0_2_on_fiasco_kernel_core_crash_c, title: "0.2 on Fiasco, `kernel/co
     (a generated `NAME_wire_load`), or the ring reader should return the wire form.
     """).
   tag(name: :planned_feature).
+}
+
+item(id: :fiasco_backend_lock_is_not_the_designs, title: "Fiasco backend, `liberx/backend/fiasco/lock.h`: the backend lock is a spinlock whose failed attempt yields", severity: :high) {
+  body(text: """
+    Fiasco backend, `liberx/backend/fiasco/lock.h`: the backend lock is a spinlock whose failed attempt
+    yields, not the word and Fiasco semaphore of [Locks](design-fiasco.md#locks). Fiasco's yield puts the thread
+    only behind the ready threads of its own priority (`fiasco/kernel/src/kern/thread-ipc.cpp:452-460`,
+    `:824-853`), so a waiter at a band's ceiling that preempted a holder at its base on the same CPU spins and the
+    holder never runs to its unlock; the root's locks are shared by the system domain's threads at both
+    priorities ("Locks and priorities"). Read in source, not run. Building the design's lock needs its
+    semaphores' slots, which the slot table of
+    [Capabilities in Fiasco's object space](design-fiasco.md#capabilities-in-fiascos-object-space) does not name:
+    a task's three in its own object space beside the per-thread runs, the root's slots for them in the slot
+    pool's task share, and the root's own, all derived by `fiasco_root_tables` (`tools/lib/erx/abi_model.rb`).
+    The `native_lock` suite of [Verification](design-fiasco.md#verification), whose checks and seeds read that
+    semaphore, waits for it.
+    """).
+  see(target: "docs/design-fiasco.md#locks").
+  see(target: "docs/design-fiasco.md#verification").
+  tag(name: :bug).
 }
