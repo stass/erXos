@@ -575,8 +575,12 @@ through the cache, as bytes. An unlink, a truncate or the cleaner's
 moves then need no rule of their own, since they change the medium only
 by writes. A block enters on probation and is protected only once a later
 step uses it again, so a long walk or a `find` passes through without pushing
-out the directories in use. The table is private to the process, so it
-ends with the mount and never meets another medium, and it holds clean
+out the directories in use. A protected block likewise moves to the
+recent end of its order only at its first hit since the cache last
+trimmed after a change, so a block hit at every call, such as the NAT
+block every `fstat` reads, moves once and then stays while the calls
+change nothing in the cache. The table is private to the process, so it ends with
+the mount and never meets another medium, and it holds clean
 blocks only: what is dirty stays where the checkpoint's crash argument
 already covers it.
 

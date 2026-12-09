@@ -25,9 +25,14 @@ next request reads the block again.
 
 Each class is held in two least-recently-used segments: probation,
 which every block enters, and protected. A hit in probation moves the
-block to its class's protected, unless it entered since the last trim:
-a step run again from the start meets its own blocks again, and that is
-no reuse. Protected holds at most three quarters of its class's share,
+block to its class's protected, and one in protected to protected's most
+recent end, unless the block entered or moved since the last trim: a
+step run again from the start meets its own blocks again, and that is
+no reuse, and a move within protected costs an order row, so a hit
+that changes nothing writes nothing. So protected is ordered by first
+hit since the trim, and a block hit again and again while no trim
+follows a change moves once.
+Protected holds at most three quarters of its class's share,
 its least recently used entries going back to probation's most recent
 end when a promotion passes that, and trim/1 evicts probation's least
 recently used entry first. So a walk or a stream that meets many blocks
@@ -70,8 +75,10 @@ with it.
 -type segment() :: {class(), probation | protected} | step.
 %% An order key: the segment and when the entry last moved there. The
 %% order table also holds a counter row for each segment, keyed
-%% {counter, Segment}, and the mark row, keyed mark: the last trim's
-%% tick and whether a counter changed since; a
+%% {counter, Segment}, and the mark row, keyed mark: the tick of the
+%% last trim, and whether a counter changed since. A trim after no
+%% change writes no mark, so the last trim is the last that followed a
+%% change; a
 %% segment's entries follow its first key, {Segment, 0}, and nothing else
 %% does, since keys compare by their segment first.
 -type place() :: {segment(), tick()}.
@@ -83,7 +90,7 @@ with it.
 %% A segment's counter row: {Key, Bytes of its blocks, Weight of its entries}.
 -define(COUNTER_BYTES, 2).
 -define(COUNTER_WEIGHT, 3).
-%% The mark row: {mark, Tick of the last trim, Changed since it}.
+%% The mark row: {mark, Tick of the last trim that followed a change, Changed since it}.
 -define(MARK_TICK, 2).
 -define(MARK_CHANGED, 3).
 %% Both tables are reachable only by the process that made them.
@@ -117,9 +124,8 @@ give_away(#cache{entries = Entries, order = Order}, Process) ->
 The form of kind Kind of the block at Address: {ok, Form}, or {error,
 Failure} when its decoder refused the bytes, made from the bytes held
 when the entry has no form of that kind yet; miss when the cache holds
-no bytes there. A hit in protected moves the entry to protected's most
-recent end, and one in probation from a later step than the read moves
-it to protected.
+no bytes there. The entry's first hit since the last trim moves it: from
+probation to protected, and within protected to its most recent end.
 """.
 -spec form(cache(), non_neg_integer(), kind()) -> form() | miss.
 form(#cache{entries = Entries} = Cache, Address, Kind) ->
@@ -193,7 +199,8 @@ probation is empty, until the class is within its share or holds
 nothing. A trim leaves each class so and the step segment empty, and
 only a change to a segment's counters undoes that, so a trim when
 none changed since the last would evict nothing and makes only the
-one read that shows it.
+one read that shows it; it leaves the mark, so what entered or moved
+since the last such trim still counts as having done so.
 """.
 -spec trim(cache()) -> ok.
 trim(#cache{order = Order} = Cache) ->
@@ -273,19 +280,26 @@ reweigh(#cache{entries = Entries} = Cache, #entry{address = Address, segment = S
 table_growth(Table, Before) ->
     (ets:info(Table, memory) - Before) * erlang:system_info(wordsize).
 
-%% A hit's move: from probation to its class's protected unless the entry
-%% entered since the last trim, then demoting protected's least recently
-%% used entries while protected passes its part of the class's share;
-%% within protected, to its most recent end; a step entry stays.
-touch(#cache{order = Order} = Cache, #entry{segment = {Class, probation}, tick = Tick} = Entry) ->
+%% A hit's move. An entry that entered or moved since the last trim stays
+%% where it is, so probation is ordered by entry and protected by first
+%% hit since the trim; a step entry stays too.
+touch(_Cache, #entry{segment = step}) ->
+    ok;
+touch(#cache{order = Order} = Cache, #entry{tick = Tick} = Entry) ->
     case Tick > ets:lookup_element(Order, mark, ?MARK_TICK) of
         true -> ok;
-        false -> move(Cache, Entry, {Class, protected}), demote(Cache, Class)
-    end;
-touch(Cache, #entry{segment = {_, protected} = Protected} = Entry) ->
-    move(Cache, Entry, Protected);
-touch(_Cache, #entry{segment = step}) ->
-    ok.
+        false -> reuse(Cache, Entry)
+    end.
+
+%% The move of an entry's first hit since the last trim: from probation to
+%% its class's protected, then demoting protected's least recently used
+%% entries while protected passes its part of the class's share; within
+%% protected, to its most recent end.
+reuse(Cache, #entry{segment = {Class, probation}} = Entry) ->
+    move(Cache, Entry, {Class, protected}),
+    demote(Cache, Class);
+reuse(Cache, #entry{segment = {_, protected} = Protected} = Entry) ->
+    move(Cache, Entry, Protected).
 
 move(#cache{entries = Entries, order = Order} = Cache,
      #entry{address = Address, bytes = Bytes, segment = From, tick = OldTick, weight = Weight}, To) ->

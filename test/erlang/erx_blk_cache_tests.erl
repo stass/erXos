@@ -4,8 +4,9 @@
 %% EUnit cases of erx_blk_cache, the metadata cache (docs/design-storage.md, "The metadata
 %% cache"): a model run against a fake medium, the charge against ETS's own report, a walk
 %% that passes through probation, a stream of data held to its share apart from the
-%% metadata, a data share of 0 kept for one step, the cost of a hit and of a trim
-%% after no change in ETS calls, a hit that copies no entry, and the tables' privacy.
+%% metadata, a data share of 0 kept for one step, protected ordered by first hit since
+%% the trim, the cost of a hit and of a trim after no change in ETS calls, a hit that
+%% copies no entry, and the tables' privacy.
 %% Each has the seeded fault of test/host/erx_blk_cache_test.rb that must fail it.
 -module(erx_blk_cache_tests).
 
@@ -200,34 +201,41 @@ admitted_block_keeps_no_run_alive_test() ->
 
 %%% A hit's cost
 
-%% 1,000 hits on a protected entry make one lookup of the entry and one move in the order
-%% each, counted by call counts on the ets functions the module calls.
+%% 1,000 hits on a protected entry after a trim make one lookup of the entry and one read
+%% of the mark each, and one move in the order, the first hit's: a hit on an entry moved
+%% since the last trim makes no move. Counted by call counts on the ets functions the
+%% module calls.
 hit_cost_test() ->
     Cache = new(16),
     erx_blk_cache:admit(Cache, {1, meta}, block(1, 0)),
     erx_blk_cache:trim(Cache),
-    %% A use in a later step than the read promotes it.
+    %% A use in a later step than the read promotes it, and the trim after that ends
+    %% the step.
     {ok, _} = erx_blk_cache:form(Cache, 1, meta),
+    erx_blk_cache:trim(Cache),
     Counted = [{ets, lookup, 2}, {ets, lookup_element, 3}, {ets, insert, 2}, {ets, delete, 2},
                {ets, update_element, 3}],
     [erlang:trace_pattern(MFA, true, [call_count]) || MFA <- Counted],
     [{ok, {tag, 1}} = erx_blk_cache:form(Cache, 1, meta) || _ <- lists:seq(1, 1000)],
     Counts = [{F, element(2, erlang:trace_info(MFA, call_count))} || {_, F, _} = MFA <- Counted],
     [erlang:trace_pattern(MFA, false, [call_count]) || MFA <- Counted],
-    ?assertEqual([{lookup, 1000}, {lookup_element, 0}, {insert, 1000}, {delete, 1000},
-                  {update_element, 1000}], Counts).
+    ?assertEqual([{lookup, 1000}, {lookup_element, 1000}, {insert, 1}, {delete, 1},
+                  {update_element, 1}], Counts).
 
-%% 1,000 hits on a protected entry whose form is far larger than its block make one ETS
-%% allocation each, the order row of the move: the entry is updated in place, never
-%% copied into a new allocation of the table, which would make 2,000. The bound leaves room
-%% for another process's few allocations in ETS during the hits.
+%% The first hits after a trim on 1,000 protected entries whose forms are far larger than
+%% their blocks make one ETS allocation each, the order row of the move: the entry is
+%% updated in place, never copied into a new allocation of the table, which would make
+%% 2,000. The bound leaves room for another process's few allocations in ETS during the
+%% hits.
 hit_copies_no_entry_test() ->
-    Cache = new(64),
-    erx_blk_cache:admit(Cache, {1, big}, block(1, 0)),
+    Cache = new(8192),
+    Addresses = lists:seq(1, 1000),
+    [erx_blk_cache:admit(Cache, {A, big}, block(1, 0)) || A <- Addresses],
     erx_blk_cache:trim(Cache),
-    {ok, _} = erx_blk_cache:form(Cache, 1, big),
+    [{ok, _} = erx_blk_cache:form(Cache, A, big) || A <- Addresses],
+    erx_blk_cache:trim(Cache),
     Before = ets_allocations(),
-    [{ok, [1 | _]} = erx_blk_cache:form(Cache, 1, big) || _ <- lists:seq(1, 1000)],
+    [{ok, [1 | _]} = erx_blk_cache:form(Cache, A, big) || A <- Addresses],
     Allocations = ets_allocations() - Before,
     ?assert(Allocations >= 1000 andalso Allocations < 1100, Allocations).
 
@@ -239,8 +247,8 @@ ets_allocations() ->
                   Call =:= ets_alloc orelse Call =:= ets_realloc]).
 
 %% 1,000 steps that each hit a protected entry and then trim: the hits change no counter,
-%% so each trim makes one ETS read and nothing else, while a trim after a change still
-%% evicts to the share.
+%% so each trim makes one ETS read and nothing else, the mark stays, and only the first
+%% hit moves the entry; a trim after a change still evicts to the share.
 unchanged_trim_cost_test() ->
     Cache = new(4),
     erx_blk_cache:admit(Cache, {1, meta}, block(1, 0)),
@@ -255,12 +263,30 @@ unchanged_trim_cost_test() ->
      || _ <- lists:seq(1, 1000)],
     Counts = [{F, element(2, erlang:trace_info(MFA, call_count))} || {_, F, _} = MFA <- Counted],
     [erlang:trace_pattern(MFA, false, [call_count]) || MFA <- Counted],
-    ?assertEqual([{lookup, 1000}, {lookup_element, 1000}, {insert, 1000}, {delete, 1000},
-                  {update_element, 1000}, {update_counter, 0}, {next, 0}, {info, 0}, {take, 0}],
+    ?assertEqual([{lookup, 1000}, {lookup_element, 2000}, {insert, 1}, {delete, 1},
+                  {update_element, 1}, {update_counter, 0}, {next, 0}, {info, 0}, {take, 0}],
                  Counts),
     [erx_blk_cache:admit(Cache, {A, meta}, block(A, 0)) || A <- lists:seq(2, 5)],
     erx_blk_cache:trim(Cache),
     ?assert(erx_blk_cache:charge(Cache) =< 4 * ?BLOCK).
+
+%% Protected is ordered by first hit since the trim: of two protected blocks hit in one
+%% step, A, then B, then A again, A is the one a promotion past three quarters of the
+%% share sends back to probation, and a walk then evicts it. Each big entry weighs about
+%% 20 KiB and the empty tables about 4.3 KiB, so two entries fit protected's 54 KiB and
+%% three do not, and all three with a walk block fit the 72 KiB share; the reads of the
+%% second and third steps, all from the cache, confirm it.
+protected_is_ordered_by_first_hit_test() ->
+    Cache = new(18),
+    Medium = maps:from_list([{A, block(A, 0)} || A <- lists:seq(1, 7)]),
+    [read(Cache, Medium, A, big) || A <- [1, 2, 3]],
+    erx_blk_cache:trim(Cache),
+    [{_, 0}, {_, 0}] = [read(Cache, Medium, A, big) || A <- [1, 2]],
+    erx_blk_cache:trim(Cache),
+    [{_, 0}, {_, 0}, {_, 0}, {_, 0}] = [read(Cache, Medium, A, big) || A <- [1, 2, 1, 3]],
+    erx_blk_cache:trim(Cache),
+    [begin read(Cache, Medium, A, meta), erx_blk_cache:trim(Cache) end || A <- lists:seq(4, 7)],
+    ?assertEqual([1, 0], [element(2, read(Cache, Medium, A, big)) || A <- [1, 2]]).
 
 %% A form decoded onto held entries changes no segment but grows the charge, and the next
 %% trim evicts to the share.

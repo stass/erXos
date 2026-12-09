@@ -38,8 +38,8 @@ class ErxBlkCacheTest < Minitest::Test
              replacement: '            Form = decode(Cache, Kind, Bytes),',
              failure: /admitted_block_keeps_no_run_alive_test[^\n]*failed/),
     Seed.new(fault: 'a single least-recently-used order',
-             anchor: '        false -> move(Cache, Entry, {Class, protected}), demote(Cache, Class)',
-             replacement: '        false -> move(Cache, Entry, {Class, probation}), demote(Cache, Class)',
+             anchor: "    move(Cache, Entry, {Class, protected}),\n    demote(Cache, Class);",
+             replacement: "    move(Cache, Entry, {Class, probation}),\n    demote(Cache, Class);",
              failure: /walk_passes_through_probation_test[^\n]*failed/),
     Seed.new(fault: "protected held to three quarters of the share in block bytes alone",
              anchor: '{counter, {Class, protected}}, ?COUNTER_WEIGHT) > maps:get(Class, Shares)',
@@ -58,10 +58,15 @@ class ErxBlkCacheTest < Minitest::Test
              replacement: "    case entry_segment(Cache, Kind) of {data, _} -> ok; S -> enter(Cache, Address, own(Bytes), S, \#{}) end.",
              failure: /data_block_is_kept_and_replaced_by_a_write_test[^\n]*failed/),
     Seed.new(fault: 'a hit that reads the entry again to move it',
-             anchor: "touch(Cache, #entry{segment = {_, protected} = Protected} = Entry) ->\n    move(",
-             replacement: "touch(Cache, #entry{segment = {_, protected} = Protected} = Entry) ->\n    " \
+             anchor: "reuse(Cache, #entry{segment = {_, protected} = Protected} = Entry) ->\n    move(",
+             replacement: "reuse(Cache, #entry{segment = {_, protected} = Protected} = Entry) ->\n    " \
                           "ets:lookup(Cache#cache.entries, Entry#entry.address),\n    move(",
              failure: /hit_cost_test[^\n]*failed/),
+    Seed.new(fault: 'a hit in protected that moves an entry moved since the last trim',
+             anchor: "touch(_Cache, #entry{segment = step}) ->\n    ok;\n",
+             replacement: "touch(_Cache, #entry{segment = step}) ->\n    ok;\n" \
+                          "touch(Cache, #entry{segment = {_, protected}} = Entry) ->\n    reuse(Cache, Entry);\n",
+             failure: [/hit_cost_test[^\n]*failed/, /protected_is_ordered_by_first_hit_test[^\n]*failed/]),
     Seed.new(fault: 'a move within a segment that writes the boxed segment again',
              anchor: '            ets:update_element(Entries, Address, {#entry.tick, Tick});',
              replacement: '            ets:update_element(Entries, Address, [{#entry.segment, To}, {#entry.tick, Tick}]);',
@@ -69,6 +74,11 @@ class ErxBlkCacheTest < Minitest::Test
     Seed.new(fault: 'a counter change the next trim does not see',
              anchor: "    ets:update_element(Order, mark, {?MARK_CHANGED, true}),\n",
              replacement: '',
+             failure: /unchanged_trim_cost_test[^\n]*failed/),
+    Seed.new(fault: 'a trim after no change that writes the mark',
+             anchor: "        false ->\n            ok;\n        true ->\n            drop_segment(",
+             replacement: "        false ->\n            ets:insert(Order, {mark, tick(), false}),\n            ok;\n" \
+                          "        true ->\n            drop_segment(",
              failure: /unchanged_trim_cost_test[^\n]*failed/),
     Seed.new(fault: 'the tables made public',
              anchor: '-define(ACCESS, private).',
@@ -87,7 +97,7 @@ class ErxBlkCacheTest < Minitest::Test
       assert_equal 1, text.scan(seed.anchor).size, "the seed no longer applies: #{seed.fault}"
       output, status = eunit({ CACHE => text.sub(seed.anchor, seed.replacement) })
       refute status.success?, "#{seed.fault} passed:\n#{output}"
-      assert_match seed.failure, output, seed.fault
+      Array(seed.failure).each { |failure| assert_match failure, output, seed.fault }
     end
   end
 

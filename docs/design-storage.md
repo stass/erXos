@@ -3050,7 +3050,16 @@ Each requirement follows from that:
   ([research-fs-caching.md](research-fs-caching.md#openbsd)). A block
   enters probation; a hit there from a later step than the one that
   read it moves it to protected, since a step run again from the start
-  meets its own blocks again and that is no reuse; protected's least
+  meets its own blocks again and that is no reuse. By the same rule a
+  hit in protected moves the block to protected's most recent end only
+  if it has not moved since the last trim, since a move costs an order
+  row and a hit that changes nothing should write nothing; so protected
+  is ordered by first hit since the trim, not last hit. A trim after no
+  change leaves the mark of the last trim where it was (below), so a
+  block hit again and again in steps that change nothing, as a NAT
+  block is by every `fstat` of a cached file, moves once and then
+  stays, and protected's order is as old as the last trim that followed
+  a change. Protected's least
   recently used entry goes back to probation when protected is full, and
   probation's least recently used leaves. So a walk that meets many
   blocks once, a `find` over a tree or a backup, passes through
@@ -3077,7 +3086,8 @@ Each requirement follows from that:
   entry entering, leaving or changing segment, or a form decoded onto a
   held entry), so a trim after none, as after a step that only met
   cached forms (a `getattr` of a cached inode), would evict nothing and
-  makes one ETS read to know it.
+  makes one ETS read to know it; it is no trim, and leaves the mark that
+  says which entries entered or moved since the last one.
   A step reads the blocks it was given by address until it answers
   ([design-f2fs.md](design-f2fs.md#one-process-owns-a-volume)), so it
   is never trimmed under; the FAT server's callers and the plans' writers
@@ -3189,9 +3199,11 @@ than one least-recently-used order somewhere to resist scans: 2Q in
 OpenBSD, CLOCK-Pro and per-class shares in NetBSD, generations in
 `erx_verity` ([Reading EROFS images](#reading-erofs-images)).
 
-**What it costs and saves.** A hit costs one ETS lookup, the copy of
-the form's terms out of the table, and a move in its segment's order,
-against a decode, a checksum or a window round trip. A hit within
+**What it costs and saves.** A hit costs one ETS lookup of the entry,
+one read of the trim's mark and the copy of the form's terms out of the
+table, against a decode, a checksum or a window round trip; the
+entry's first hit since the last trim that followed a change also
+moves it in its segment's order. A move within
 protected writes only the entry's recency tick, an immediate integer
 that ETS replaces in place, and one new order row: never a new copy of
 the entry, whose forms may be far larger than its block; only a move
@@ -3225,19 +3237,28 @@ must fail it:
   least-recently-used order.
 * A data block a step read is gone after the step's trim, and a hit on
   it in the next step is a miss. Seeded with data kept as metadata.
-* A hit's own cost: 1,000 hits on cached forms make one ETS read of the
-  entry and one move in its segment's order each, counted by call counts
-  on the `ets` functions the module uses. Seeded with a hit that reads
-  the entry again to move it.
-* A hit copies no entry: 1,000 hits on a protected entry whose form is
-  far larger than its block make one ETS allocation each, the order row
-  of the move, counted by the calls of ETS's allocator, against two with
-  the copy. Seeded with a
+* A hit's own cost: 1,000 hits on a protected entry after a trim make
+  one ETS read of the entry and one of the trim's mark each, and one
+  move in its segment's order, the first hit's, counted by call counts
+  on the `ets` functions the module uses. Seeded with a hit in protected
+  that moves an entry already moved since the last trim, and with a hit
+  that reads the entry again to move it.
+* Protected is ordered by first hit since the trim: of two protected
+  blocks hit in one step in the order A, B, A, a promotion past
+  protected's part of the share sends A back to probation, and a walk
+  then evicts A and leaves B. Seeded with the same hit in protected that
+  moves an entry already moved.
+* A hit copies no entry: the first hits after a trim on 1,000 protected
+  entries whose forms are far larger than their blocks make one ETS
+  allocation each, the order row of the move, counted by the calls of
+  ETS's allocator, against two with the copy. Seeded with a
   move within a segment that writes the entry's segment again.
 * A trim's cost after no change: 1,000 steps that each hit a protected
-  entry and trim make one more ETS read each and nothing else, and a trim
-  after an admission still evicts to the share. Seeded with a counter
-  change the next trim does not see.
+  entry and trim make two ETS reads each, the hit's and the trim's of the
+  mark, beyond the entry's, and one move in all, and a trim after an
+  admission still evicts to the share. Seeded with a counter change the
+  next trim does not see, and with a trim after no change that writes
+  the mark.
 * A table made by one process and read by another fails with `badarg`.
   Seeded with the table made `public`.
 
