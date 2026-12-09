@@ -11,6 +11,7 @@ require_relative 'bounded_file'
 require_relative 'dependencies'
 require_relative 'json_input'
 require_relative 'output_directory'
+require_relative 'process_group'
 require_relative 'runner'
 
 module Erx
@@ -248,14 +249,14 @@ module Erx
         waited = Process.waitpid2(pid, Process::WNOHANG)
         return waited.last if waited
 
-        kill_group(pid)
+        ProcessGroup.signal('KILL', pid)
         Process.waitpid2(pid)
         pid = nil
         nil
       ensure
         outputs&.each_value { |file| file.close unless file.closed? }
         if pid
-          kill_group(pid)
+          ProcessGroup.signal('KILL', pid)
           reap(pid)
         end
       end
@@ -264,13 +265,6 @@ module Erx
       def reap(pid)
         Process.waitpid(pid)
       rescue Errno::ECHILD
-        nil
-      end
-
-      # macOS reports a group whose members have all exited as EPERM.
-      def kill_group(pid)
-        Process.kill('KILL', -pid)
-      rescue Errno::ESRCH, Errno::EPERM
         nil
       end
 

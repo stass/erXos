@@ -15,6 +15,7 @@ require_relative '../../tools/lib/erx/wire_child'
 # client and no child of it, whether the client ends at SIGTERM or holds out for SIGKILL.
 class WireChildTest < Minitest::Test
   LINK = { local: '192.168.7.2', netmask: '255.255.255.0' }.freeze
+  WAIT_SECONDS = 15
 
   def test_the_destination_rule
     assert Erx::WireChild.allowed?('192.168.7.40', **LINK)
@@ -62,7 +63,7 @@ class WireChildTest < Minitest::Test
   def test_a_client_that_ended_on_its_own_is_its_exit
     Dir.mktmpdir('erx-wire-child-test') do |dir|
       started = Erx::WireChild.start([RbConfig.ruby, '-e', 'exit!(3)'], log: File.join(dir, 'log'))
-      sleep 0.05 until zombie?(started.pid)
+      wait_until('the client to exit') { zombie?(started.pid) }
       assert_equal 'exited 3', Erx::WireChild.stop(started)
     end
   end
@@ -73,17 +74,20 @@ class WireChildTest < Minitest::Test
     Dir.mktmpdir('erx-wire-child-test') do |dir|
       script = File.join(dir, 'client.rb')
       File.write(script, <<~RUBY)
-        child = Process.spawn(RbConfig.ruby, '-e', "trap('TERM', 'IGNORE'); sleep 300")
-        File.write(File.join(__dir__, 'child'), child.to_s)
+        # The child writes its pid once it ignores SIGTERM, and the client ends after that.
+        ready = File.join(__dir__, 'child')
+        Process.spawn(RbConfig.ruby, '-e', "trap('TERM', 'IGNORE'); File.write(ARGV[0], Process.pid.to_s); sleep 3600", ready)
+        sleep 0.01 until File.size?(ready)
         exit!(0)
       RUBY
       started = Erx::WireChild.start([RbConfig.ruby, script], log: File.join(dir, 'log'))
       child_file = File.join(dir, 'child')
-      sleep 0.05 until File.size?(child_file) && zombie?(started.pid)
+      wait_until('the client to start its child and exit') { File.size?(child_file) && zombie?(started.pid) }
       child = Integer(File.read(child_file))
       assert_equal 'exited 0', Erx::WireChild.stop(started)
-      sleep 0.05 while alive?(child) && !zombie?(child)
-      refute alive?(child) && !zombie?(child), "the ended client's child outlived its group's stop"
+      wait_until("the ended client's child to end with its group's stop") { gone?(child) }
+    ensure
+      kill_left(child)
     end
   end
 
@@ -96,19 +100,20 @@ class WireChildTest < Minitest::Test
       script = File.join(dir, 'client.rb')
       File.write(script, <<~RUBY)
         trap('TERM', 'IGNORE') if #{trap_term}
-        child = Process.spawn('sleep', '300')
+        child = Process.spawn('sleep', '3600')
         File.write(File.join(__dir__, 'child'), child.to_s)
-        sleep 300
+        sleep 3600
       RUBY
       started = Erx::WireChild.start([RbConfig.ruby, script], log: File.join(dir, 'log'))
       child_file = File.join(dir, 'child')
-      sleep 0.05 until File.size?(child_file)
+      wait_until('the client to start its child') { File.size?(child_file) }
       child = Integer(File.read(child_file))
       ended = Erx::WireChild.stop(started)
       refute alive?(started.pid), 'the client outlived its stop'
-      sleep 0.05 while alive?(child) && !zombie?(child)
-      refute alive?(child) && !zombie?(child), "the client's child outlived its group's stop"
+      wait_until("the client's child to end with its group's stop") { gone?(child) }
       ended
+    ensure
+      kill_left(child)
     end
   end
 
@@ -121,5 +126,24 @@ class WireChildTest < Minitest::Test
 
   # A grandchild killed with the group is reaped by init, not by this process; until then
   # it may linger as a zombie, which holds no connection.
-  def zombie?(pid) = `ps -o stat= -p #{Integer(pid)}`.start_with?('Z')
+  def zombie?(pid) = IO.popen(['ps', '-o', 'stat=', '-p', Integer(pid).to_s], &:read).start_with?('Z')
+  
+  def gone?(pid) = !alive?(pid) || zombie?(pid)
+  
+  # A wait the test fails at after WAIT_SECONDS, so a group the stop left alive fails
+  # the test instead of outliving it: each stand-in sleeps far longer than this.
+  def wait_until(what)
+    stop_at = Process.clock_gettime(Process::CLOCK_MONOTONIC) + WAIT_SECONDS
+    until yield
+      flunk("timed out waiting for #{what}") if Process.clock_gettime(Process::CLOCK_MONOTONIC) > stop_at
+      sleep 0.05
+    end
+  end
+  
+  # A stand-in's child a failed test left behind.
+  def kill_left(pid)
+    Process.kill('KILL', pid) if pid
+  rescue Errno::ESRCH, Errno::EPERM
+    nil
+  end
 end
