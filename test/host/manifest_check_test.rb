@@ -2042,8 +2042,8 @@ class ManifestCheckTest < Minitest::Test
   # The wifi_etc rows of the session template granted the WiFi domain's wifi tree in the Pi
   # manifest source, which holds that tree read-only, as granted_rows gives them.
   def read_only_wifi_root_rows(source)
-    # root's grant of the wifi tree (wifi_root) is the facet the line facet follows.
-    rw_root = "operations none\n  parameter rights rw\nfacet line"
+    # root's grant of the wifi tree (wifi_root) is the one facet of @service.wifi.
+    rw_root = "service @service.wifi\n  operations none\n  parameter rights rw\n"
     assert_includes source, rw_root
     view = @codec.open('manifest', admit(source.sub(rw_root, rw_root.sub('rights rw', 'rights ro')), pi_context).bytes)
     root = granted_rows(view).find { |row| row[2] == 'wifi' && row[3] == [@codec.member('svc_rights', 'ro')] }

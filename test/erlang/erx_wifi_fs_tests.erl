@@ -242,10 +242,11 @@ the_stations_end_ends_the_file_service_test() ->
     ?assertMatch({'DOWN', Monitor, _, _, _}, receive {'DOWN', Monitor, _, _, _} = Down -> Down after 1000 -> none end),
     stop(S).
 
-%% The top supervisor starts only the mint, which names itself before the stack starts.
-the_top_starts_the_mint_alone_test() ->
+%% The top supervisor starts only the two mints, the wpa_admin facet's and the tree's,
+%% which name themselves before the stack starts.
+the_top_starts_the_mints_alone_test() ->
     {ok, {_Flags, Children}} = erx_wifi_top:init([]),
-    ?assertEqual([erx_wifi_tree_mint], [Id || #{id := Id} <- Children]).
+    ?assertEqual([erx_wpa_admin_facet, erx_wifi_tree_mint], [Id || #{id := Id} <- Children]).
 
 %% Grants ----------------------------------------------------------------
 

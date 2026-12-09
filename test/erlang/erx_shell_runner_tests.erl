@@ -407,8 +407,9 @@ session_commands_without_facets_test() ->
 %% the commands that need `net`, ntpctl among them since a command's needs are
 %% its every form's (docs/design-time.md, "The command"), and btpair, which needs the
 %% Bluetooth control tree, `bluetooth`, granted to a session template, not to the system
-%% domain (docs/design-bluetooth.md, "Who is granted it"); no command needs any other
-%% facet it lacks.
+%% domain (docs/design-bluetooth.md, "Who is granted it"), and wlankey, which needs the key
+%% holder's administrator facet, `wpa_admin`, granted to root's session template alone
+%% (docs/design-wifi.md, "Credentials"); no command needs any other facet it lacks.
 system_facets_refuse_only_the_network_and_bluetooth_commands_test() ->
     Dir = filename:dirname(code:which(erx_cmd)),
     Modules = [list_to_atom(filename:basename(File, ".beam")) || File <- filelib:wildcard("erx_cmd_*.beam", Dir)],
@@ -419,7 +420,7 @@ system_facets_refuse_only_the_network_and_bluetooth_commands_test() ->
     Missing = [{Name, Need} || {erlang, #{name := Name, needs := Needs}} <- maps:values(Table),
                                Need <- Needs, not is_map_key(Need, System)],
     ?assertEqual([{<<"btpair">>, bluetooth}, {<<"host">>, net}, {<<"ifconfig">>, net}, {<<"ntpctl">>, net},
-                  {<<"ping">>, net}],
+                  {<<"ping">>, net}, {<<"wlankey">>, wpa_admin}],
                  lists:usort(Missing)).
 
 drain(Acc) ->
