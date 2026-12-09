@@ -263,6 +263,12 @@ module ProgProfileFrames
                     bytes: frame(tuple(atom('erx_prog'), small(1), small(0),
                                        tuple(atom('pipe'), list([atom('cloexec'), atom('nonblock')])))),
                     verdict: 'accept'),
+           # Each path_base, a directory open's and the working directory's.
+           Seed.new(name: 'request-renameat', frame: 'request',
+                    bytes: frame(tuple(atom('erx_prog'), small(1), small(3),
+                                       tuple(atom('file'), atom('renameat'), tuple(atom('dir'), int(65_535)),
+                                             binary('a'), atom('cwd'), binary('/data/b')))),
+                    verdict: 'accept'),
            Seed.new(name: 'reply-pipe-ok', frame: 'reply',
                     bytes: frame(tuple(atom('erx_prog'), small(1), small(2), tuple(atom('ok'), *pipe_ends.reverse))),
                     verdict: 'accept', busy: '2:pipe'),

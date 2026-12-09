@@ -1,6 +1,7 @@
 // Workarounds for horrible build environment idiosyncrasies.
 //
-// Modified by erXos: a build for erXos (-D__erxos__) takes the Linux case below.
+// Modified by erXos: a build for erXos (-D__erxos__) takes the Linux case below,
+// and its O_PATH is 0, as on macOS.
 
 // Instead of polluting the code with strange #ifdefs to work around bugs
 // in specific compiler, library, or OS versions, localize all that here
@@ -275,6 +276,13 @@ static inline void endutxent(void) {;}
 #ifndef SCHED_RESET_ON_FORK
 #define SCHED_RESET_ON_FORK (1<<30)
 #endif
+#endif
+// erXos: a program has no open without access (liberx refuses O_PATH with
+// EINVAL), so, as on macOS, an O_PATH open is a plain read-only one; an
+// unreadable directory then answers EACCES.
+#if defined(__erxos__)
+#undef O_PATH
+#define O_PATH 0
 #endif
 
 // Glibc won't give you linux-kernel constants unless you say "no, a BUD lite"

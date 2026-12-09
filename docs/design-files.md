@@ -1416,7 +1416,11 @@ namespace path, so at an entry's top removing the last name gives the
 parent of the entry's mount point. `.` and `..` therefore never reach a
 server, every walk carries only plain names (F2), and an entry's top, a
 bind's root, a narrowed program's mount and `/` need no rule of their
-own.
+own. A relative path starts at the place of the working directory, or, for
+a program's path request that names a directory it holds open
+(`openat`'s descriptor), at the place that directory's open reached,
+kept with its description
+([design-programs.md](design-programs.md#descriptors-and-files)).
 
 **One implementation.** In an image resolution has one implementation:
 a C17 pure function of the runtime's file core, with the contract this

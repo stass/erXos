@@ -443,6 +443,15 @@ read_path(erx_profile_text_t t)
 		abort();
 }
 
+/* A path request's path and where it starts: cwd, or a directory open. */
+static void
+read_based_path(const erx_prog_path_base_t *base, erx_profile_text_t t)
+{
+	if (base->which != ERX_PROG_PATH_BASE_CWD && base->which != ERX_PROG_PATH_BASE_DIR)
+		abort();
+	read_path(t);
+}
+
 /* A read's or a write's count and data slot. */
 static void
 read_io(uint32_t count, uint8_t slot)
@@ -558,37 +567,43 @@ read_request(const erx_prog_request_t *r)
 	case ERX_PROG_REQUEST_FILE_FSYNC:
 		return;
 	case ERX_PROG_REQUEST_FILE_MKDIR:
-		read_path(r->u.file_mkdir.file_path);
+		read_based_path(&r->u.file_mkdir.path_base, r->u.file_mkdir.file_path);
 		read_mode(r->u.file_mkdir.file_mode);
 		return;
 	case ERX_PROG_REQUEST_FILE_UNLINKAT:
-		read_path(r->u.file_unlinkat.file_path);
+		read_based_path(&r->u.file_unlinkat.path_base, r->u.file_unlinkat.file_path);
 		if (r->u.file_unlinkat.unlink_flags != 0 && r->u.file_unlinkat.unlink_flags != 0x200)
 			abort();
 		return;
 	case ERX_PROG_REQUEST_FILE_RENAMEAT:
-		read_path(r->u.file_renameat.file_path_1);
-		read_path(r->u.file_renameat.file_path_2);
+		read_based_path(&r->u.file_renameat.path_base_1, r->u.file_renameat.file_path_1);
+		read_based_path(&r->u.file_renameat.path_base_2, r->u.file_renameat.file_path_2);
 		return;
 	case ERX_PROG_REQUEST_FILE_STAT:
-		read_path(r->u.file_stat.file_path);
+		read_based_path(&r->u.file_stat.path_base, r->u.file_stat.file_path);
 		if (r->u.file_stat.link > ERX_PROG_LINK_NOFOLLOW)
 			abort();
 		return;
 	case ERX_PROG_REQUEST_FILE_ACCESS:
-		read_path(r->u.file_access.file_path);
+		read_based_path(&r->u.file_access.path_base, r->u.file_access.file_path);
 		if (r->u.file_access.access_mode > 7 || r->u.file_access.link > ERX_PROG_LINK_NOFOLLOW)
 			abort();
 		return;
 	case ERX_PROG_REQUEST_FILE_CHMOD:
-		read_path(r->u.file_chmod.file_path);
+		read_based_path(&r->u.file_chmod.path_base, r->u.file_chmod.file_path);
 		read_mode(r->u.file_chmod.file_mode);
 		if (r->u.file_chmod.link > ERX_PROG_LINK_NOFOLLOW)
 			abort();
 		return;
 	case ERX_PROG_REQUEST_FILE_TRUNCATE:
-		read_path(r->u.file_truncate.file_path);
+		read_based_path(&r->u.file_truncate.path_base, r->u.file_truncate.file_path);
 		read_offset(r->u.file_truncate.file_offset);
+		return;
+	case ERX_PROG_REQUEST_FILE_READLINK:
+		read_based_path(&r->u.file_readlink.path_base, r->u.file_readlink.file_path);
+		return;
+	case ERX_PROG_REQUEST_LOCAL_CHDIR:
+		read_based_path(&r->u.local_chdir.path_base, r->u.local_chdir.file_path);
 		return;
 	case ERX_PROG_REQUEST_FILE_FTRUNCATE:
 		read_offset(r->u.file_ftruncate.file_offset);
@@ -605,10 +620,10 @@ read_request(const erx_prog_request_t *r)
 			abort();
 		return;
 	case ERX_PROG_REQUEST_FILE_LOPEN:
-		read_path(r->u.file_lopen.file_path);
+		read_based_path(&r->u.file_lopen.path_base, r->u.file_lopen.file_path);
 		return;
 	case ERX_PROG_REQUEST_FILE_LCREATE:
-		read_path(r->u.file_lcreate.file_path);
+		read_based_path(&r->u.file_lcreate.path_base, r->u.file_lcreate.file_path);
 		if (r->u.file_lcreate.file_mode > 07777)
 			abort();
 		return;

@@ -50,8 +50,20 @@ class ProgFileTest < Minitest::Test
   VECTOR_CASE = 'readv and writev of a file are one request for each slot of the vector'
 
   DIRFD_CASE = 'a relative path from a directory open names that open, and readlink copies at most its buffer'
+  DIRFD_CLOSE_CASE = 'a directory open a path call names outlives a close until the reply'
 
   CASES = {
+    # Another thread closes the directory once the request is sent: the call's own
+    # reference keeps the open, which is clunked only after the reply, so no new
+    # open can take its number before the handler resolves from it.
+    DIRFD_CLOSE_CASE => [
+      ['open cwd /d rdonly|creat 0700', '0'],
+      ['open cwd /d rdonly|directory 0', '1'],
+      ['closing 1', 'ok'],
+      ['mkdir 1 g 0777', '0'],
+      ['fchdir 1', E[:EBADF].to_s],
+      ['log', 'lcreate:/d:0:0700 lopen:/d:0x10000 close:0 at:1 mkdir:g:0755 clunk:1']
+    ],
     DIRFD_CASE => [
       ['slots 1', 'ok'],
       ['open cwd /d rdonly|creat 0700', '0'],
@@ -362,6 +374,9 @@ class ProgFileTest < Minitest::Test
        "erx_etf_put_integer(&w, mode & ~(mode_t)erx_prog_self()->umask & 07777);\n\tput_link"],
     'a relative path from a directory open sent from the working directory' =>
       [DIRFD_CASE, FILE_C, "\tif (path[0] == '/' || dirfd == AT_FDCWD)\n", "\tif (path != NULL)\n"],
+    'a path call lets go of its directory before the reply' =>
+      [DIRFD_CLOSE_CASE, FILE_C, "\tconst int status = request(which, w, value, reply);\n\n\tpath_put(p);\n",
+       "\tconst int status = (path_put(p), request(which, w, value, reply));\n\n"],
     'a negative truncate length is sent' =>
       ['access, chmod, truncate and the open calls refuse before a request', FILE_C,
        "\tif (length < 0)\n\t\treturn (-EINVAL);\n\tif ((status = path_take(AT_FDCWD", "\tif ((status = path_take(AT_FDCWD"],

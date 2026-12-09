@@ -231,6 +231,7 @@ static int fail_next;		/* the errno the next request answers, or 0 */
 static uint32_t lie_next;	/* bytes the next read answers past its count */
 static uint32_t slow;		/* microseconds a read waits after it fills its slot */
 static int probe = -1;		/* the descriptor the next open's request tries, or -1 */
+static int closing = -1;	/* the descriptor closed once the next request is sent, or -1 */
 
 static void
 log_line(const char *line)
@@ -730,6 +731,19 @@ erx_prog_channel_request(uint16_t request, const uint8_t *value, size_t len, erx
 	if (!erx_etf_writer_done(&w, &head) || len < 1 || head + len - 1 > sizeof(frame))
 		fail("a request too large for the stand-in");
 	memcpy(frame + head, value + 1, len - 1);
+	/*
+	 * Another thread's close of a descriptor the request names, after the
+	 * request is sent and before it is answered: a close that drops the
+	 * last reference clunks the open through this channel here.
+	 */
+	if (closing >= 0) {
+		const int fd = closing;
+		char line[32];
+
+		closing = -1;
+		snprintf(line, sizeof(line), "close:%d", erx_prog_fd_close(fd));
+		log_line(line);
+	}
 	pthread_mutex_lock(&handler_lock);
 	if (erx_prog_scratch_bytes(head + len - 1) > sizeof(scratch) ||
 	    !erx_prog_check_request(frame, head + len - 1, scratch, sizeof(scratch), &slot, &q, &refusal)) {
@@ -1146,6 +1160,9 @@ main(int argc, char **argv)
 			printf("ok\n");
 		} else if (strcmp(word, "probe") == 0 && sscanf(line, "%*s %d", &fd) == 1) {
 			probe = fd;
+			printf("ok\n");
+		} else if (strcmp(word, "closing") == 0 && sscanf(line, "%*s %d", &fd) == 1) {
+			closing = fd;
 			printf("ok\n");
 		} else if (strcmp(word, "slow") == 0 && sscanf(line, "%*s %llu", &a) == 1) {
 			slow = (uint32_t)a;

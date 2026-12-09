@@ -22,7 +22,8 @@
 -define(REQUESTS, [kill, probe, pipe, file_lopen, file_lcreate, file_read, file_write, file_pread, file_pwrite,
                    file_getattr, file_clunk, local_seek, file_mkdir, file_unlinkat, file_renameat,
                    file_stat, file_access, file_chmod, file_truncate, file_fsync, file_ftruncate,
-                   file_fchmod, spawn, waited, file_readdir]).
+                   file_fchmod, file_readlink, local_chdir, spawn, waited,
+                   file_readdir]).
 -define(DEPTH, 3).
 -define(PATH_MAX, 4096).
 
@@ -113,18 +114,20 @@ mutated_reply_round(Slot, Busy) ->
 %% A request of each case, the file cases at their bounds.
 requests() ->
     [{kill, 2, sigint}, {probe, 2}, {pipe, []}, {pipe, [cloexec, nonblock]},
-     {file, lopen, <<"/etc/doom.wad">>, 0}, {file, lcreate, <<"out">>, 16#241, 8#644},
+     {file, lopen, cwd, <<"/etc/doom.wad">>, 0}, {file, lcreate, {dir, 16#ffff}, <<"out">>, 16#241, 8#644},
      {file, read, 3, 65536, 15}, {file, write, 0, 1, 0}, {file, clunk, 16#ffff},
      {file, pread, 3, 16#7fffffffffffffff, 65536, 15}, {file, pwrite, 0, 0, 1, 0},
      {local, seek, 1, -16#8000000000000000, bof}, {local, seek, 1, 16#7fffffffffffffff, eof},
      {local, seek, 1, -1, cur}, {file, getattr, 16#ffff},
-     {file, mkdir, <<"d">>, 8#7777}, {file, unlinkat, <<"/data/f">>, 0}, {file, unlinkat, <<"d">>, 16#200},
-     {file, renameat, <<"a">>, binary:copy(<<"b">>, ?PATH_MAX)}, {file, stat, <<"/">>, follow},
-     {file, stat, <<"l">>, nofollow}, {file, access, <<"f">>, 0, follow},
-     {file, access, binary:copy(<<"a">>, ?PATH_MAX), 7, nofollow}, {file, chmod, <<"f">>, 8#7777, nofollow},
-     {file, chmod, <<"/">>, 0, follow}, {file, truncate, <<"f">>, 16#7fffffffffffffff},
-     {file, truncate, <<"f">>, 0}, {file, fsync, 16#ffff}, {file, ftruncate, 0, 16#7fffffffffffffff},
-     {file, fchmod, 3, 8#7777},
+     {file, mkdir, cwd, <<"d">>, 8#7777}, {file, unlinkat, cwd, <<"/data/f">>, 0}, {file, unlinkat, {dir, 3}, <<"d">>, 16#200},
+     {file, renameat, {dir, 0}, <<"a">>, cwd, binary:copy(<<"b">>, ?PATH_MAX)}, {file, stat, cwd, <<"/">>, follow},
+     {file, stat, {dir, 3}, <<"l">>, nofollow}, {file, access, cwd, <<"f">>, 0, follow},
+     {file, access, cwd, binary:copy(<<"a">>, ?PATH_MAX), 7, nofollow}, {file, chmod, cwd, <<"f">>, 8#7777, nofollow},
+     {file, chmod, cwd, <<"/">>, 0, follow}, {file, truncate, cwd, <<"f">>, 16#7fffffffffffffff},
+     {file, truncate, {dir, 3}, <<"f">>, 0}, {file, fsync, 16#ffff}, {file, ftruncate, 0, 16#7fffffffffffffff},
+     {file, fchmod, 3, 8#7777}, {file, readlink, cwd, <<"l">>},
+     {file, readlink, {dir, 16#ffff}, binary:copy(<<"l">>, ?PATH_MAX)},
+     {local, chdir, cwd, <<"/">>}, {local, chdir, {dir, 3}, <<"..">>},
      {spawn, <<"/bin/cat">>, spawn_start()},
      {spawn, binary:copy(<<"c">>, ?PATH_MAX), (spawn_start())#{argv => [], env => [], fds => []}},
      {waited, 2, 1}, {waited, 16#7fffffff, 16#ffffffff},
@@ -153,6 +156,8 @@ replies() ->
      {file_stat, {ok, #{mode => 8#40755}}}, {file_stat, {error, enoent}}, {file_access, ok},
      {file_access, {error, eacces}}, {file_chmod, {error, erofs}}, {file_truncate, {error, eisdir}},
      {file_fsync, ok}, {file_ftruncate, {error, einval}}, {file_fchmod, ok},
+     {file_readlink, {ok, <<"/a/b">>}}, {file_readlink, {error, einval}},
+     {local_chdir, {ok, <<"/data">>}}, {local_chdir, {error, enotdir}},
      {spawn, {ok, 2}}, {spawn, {ok, 16#7fffffff}}, {spawn, {error, eperm}}, {spawn, {error, eagain}},
      {waited, ok}, {file_readdir, {ok, 0}}, {file_readdir, {ok, 65536}},
      {file_readdir, {error, eoverflow}},
@@ -307,6 +312,6 @@ random_atom() ->
           pipe_server_lost, erlang, ok, undefined, error, kill, probe, cloexec, nonblock, esrch, eperm, emfile,
           enotsup, eopnotsupp, lopen, lcreate, clunk, file_read, eio, pread, pwrite, local, seek, bof, cur,
           eof, eoverflow, getattr, mode, nlink, uid, gid, size, atime, mtime, ctime,
-          atime_nsec, mtime_nsec, ctime_nsec]).
+          atime_nsec, mtime_nsec, ctime_nsec, readlink, chdir]).
 
 pick(List) -> lists:nth(rand:uniform(length(List)), List).

@@ -241,7 +241,8 @@ a thread of another space, which is the least it needs. In the design
 a file request is a fixed record, not a term, and the handler serves
 none. A file core, C inside the session's runtime, holds each
 program's opens and its table, resolves its paths over that table and
-nothing else, and is reached by one kernel IPC call from the calling
+nothing else, each from where the request says it starts, the working
+directory or a directory the program holds open, as `openat` names one, and is reached by one kernel IPC call from the calling
 thread through its image's file gate. For a file of a tree the core
 holds, as `/tmp` is, the core answers in that call. Every other tree
 has one owner, an Erlang process in the session or in another domain;

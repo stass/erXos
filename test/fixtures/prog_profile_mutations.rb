@@ -68,7 +68,7 @@ module ProgProfileMutations
     ['reply', :ok, '3:probe'], ['reply', t(:error, :esrch), '3:probe'],
     ['reply', t(:ok, *BASE.fetch(:fds).values_at(4, 3).map { |fd| fd.items.last }), '3:pipe'],
     ['reply', t(:error, :emfile), '3:pipe'],
-    ['request', t(:file, :lopen, '/w', 0)], ['request', t(:file, :lcreate, 'f', 0x241, 0o644)],
+    ['request', t(:file, :lopen, :cwd, '/w', 0)], ['request', t(:file, :lcreate, t(:dir, 7), 'f', 0x241, 0o644)],
     ['request', t(:file, :read, 3, 65_536, 15)], ['request', t(:file, :write, 0, 1, 0)],
     ['request', t(:file, :clunk, 7)],
     ['reply', t(:ok, 7), '3:file_lopen'], ['reply', t(:ok, 9), '3:file_lcreate'],
@@ -85,13 +85,16 @@ module ProgProfileMutations
     ['reply', t(:ok, { mode: 0o100644, nlink: 0xffff_ffff, uid: 0, gid: 0xffff_ffff, size: (2**63) - 1,
                        atime: -(2**63), atime_nsec: 999_999_999, mtime: (2**63) - 1, mtime_nsec: 0,
                        ctime: 0, ctime_nsec: 1, ino: (2**64) - 1, dev: 0, rdev: 1 }), '3:file_getattr'],
-    ['request', t(:file, :mkdir, 'd', 0o755)], ['request', t(:file, :unlinkat, 'd', 0x200)],
-    ['request', t(:file, :access, 'd', 6, :follow)], ['request', t(:file, :chmod, 'd', 0o644, :nofollow)],
-    ['request', t(:file, :truncate, 'd', 3)], ['request', t(:file, :fsync, 0)],
+    ['request', t(:file, :mkdir, :cwd, 'd', 0o755)], ['request', t(:file, :unlinkat, t(:dir, 7), 'd', 0x200)],
+    ['request', t(:file, :access, :cwd, 'd', 6, :follow)], ['request', t(:file, :chmod, :cwd, 'd', 0o644, :nofollow)],
+    ['request', t(:file, :truncate, :cwd, 'd', 3)], ['request', t(:file, :fsync, 0)],
     ['request', t(:file, :ftruncate, 0, 7)], ['request', t(:file, :fchmod, 0, 0o600)],
-    ['request', t(:file, :renameat, 'a', 'b')], ['request', t(:file, :stat, 'l', :nofollow)],
+    ['request', t(:file, :renameat, t(:dir, 7), 'a', :cwd, 'b')], ['request', t(:file, :stat, :cwd, 'l', :nofollow)],
     ['reply', :ok, '3:file_mkdir'], ['reply', t(:error, :enotempty), '3:file_unlinkat'],
     ['reply', t(:ok, { mode: 0o40755 }), '3:file_stat'],
+    ['request', t(:file, :readlink, t(:dir, 7), 'l')], ['request', t(:local, :chdir, t(:dir, 7), '..')],
+    ['reply', t(:ok, '/a/b'), '3:file_readlink'], ['reply', t(:error, :einval), '3:file_readlink'],
+    ['reply', t(:ok, '/a'), '3:local_chdir'], ['reply', t(:error, :enotdir), '3:local_chdir'],
     ['request', t(:spawn, '/bin/cat', { argv: %w[cat -n], env: ['HOME=/'], cwd: '/home/u', sigmask: %i[sigint],
                                         sigignore: %i[sigpipe], umask: 0o22,
                                         fds: [t(0, t(:pipe, t(2, 3))), t(1, t(:dup, 0)), t(2, t(:open, 7)),
@@ -227,6 +230,8 @@ module ProgProfileMutations
         atoms = c.fetch(:atoms).map(&:to_sym)
         value.items.size == atoms.size + c.fetch(:fields).size && value.items.first(atoms.size) == atoms
       end
+      raise ArgumentError, "#{@frame} base: no case of its union takes #{value.inspect}" unless item
+
       item.fetch(:fields).each_with_index.map do |k, i|
         at = item.fetch(:atoms).size + i
         [k, value.items[at], path + [at]]

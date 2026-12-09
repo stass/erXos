@@ -4,3 +4,24 @@ item(id: :remote_reply_check, title: "the remote file path's reply check", sever
   asks(question: "Drop the remote file path's check that a remote record's reply goes only to a "
                  "sender of the record's domain, which has a seeded fault of its own, or keep it?").
 }
+
+item(id: :programs_dir_open_resolves_by_name, title: "programs, a path from a directory open resolves by name from its place", severity: :medium) {
+  body(text: """
+    programs, a path request from a directory open (`{dir, Open}`, `erx_prog_handler_core`):
+    the handler resolves it by name from the place the directory's open reached, over the
+    requesting program's own table, where [design-file-requests.md](design-file-requests.md)
+    walks plain names from the description's own node with its authority. Retracing the place
+    by name means a directory renamed after the open is not followed, as the working
+    directory's is not, and one replaced by a link to elsewhere in the program's table is: a
+    writer racing a program's `rm -r` or `find -delete` can steer its later unlinks into
+    another directory the program can write. No authority is gained, since every name resolves
+    over the program's own table, but data can be lost. The same retracing lets `..` and an
+    absolute link climb above the directory's place within that table, and a directory a
+    starter hands on reaches only what the child's table reaches. The designed walk from the
+    description's node ([design-files.md](design-files.md#the-file-protocol), `file.txt`'s
+    open) closes all three behind the same request shape.
+    """).
+  see(target: "docs/design-file-requests.md").
+  see(target: "docs/design-programs.md#descriptors-and-files").
+  tag(name: :security_residual).
+}
