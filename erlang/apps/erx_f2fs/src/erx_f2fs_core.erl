@@ -2666,7 +2666,7 @@ collected(#{ino := Ino, marks := Marks} = Node, {Collected, State}, Blocks) ->
         true ->
             {Created, Made} = case Node of
                                   #{value := {inode, Inode}} when Marks band ?ERX_F2FS_NODE_MARK_DENTRY =/= 0 ->
-                                      {true, created(State, Ino, Inode, Blocks)};
+                                      {true, replay_created(State, Ino, Inode, Blocks)};
                                   #{} ->
                                       {false, State}
                               end,
@@ -2680,7 +2680,7 @@ collected(#{ino := Ino, marks := Marks} = Node, {Collected, State}, Blocks) ->
 %% block, as Linux makes it ([R 54]): its fields with no size, no link
 %% but its one name, no data or node and no xattr node, and its nid out
 %% of the free nid pool, so no node the second pass makes takes it.
-created(#state{pool = Pool} = State, Ino, #{addresses := Addresses} = Inode, Blocks) ->
+replay_created(#state{pool = Pool} = State, Ino, #{addresses := Addresses} = Inode, Blocks) ->
     require(maps:get(block_addr, nat_entry(State, Ino, Blocks)) =:= ?ERX_F2FS_NULL_ADDR, {replay, created}),
     Made = Inode#{i_size := 0, i_blocks := 0, i_links := 1, i_xattr_nid := 0,
                   addresses := binary:copy(<<?ERX_F2FS_NULL_ADDR:32/little>>, byte_size(Addresses) div 4),
