@@ -4,8 +4,10 @@
 
 require 'digest'
 require 'tmpdir'
+require_relative 'bench_corpus'
 require_relative 'bench_measurement'
 require_relative 'bench_system'
+require_relative 'bench_toybox'
 require_relative 'compiler_rt'
 require_relative 'error'
 require_relative 'native_bench'
@@ -64,13 +66,26 @@ module Erx
     end
 
     # The initramfs: /init, the program it runs, and the directories and console the
-    # kernel and both need; /tmp holds a posix run's files.
-    def initramfs(init:, peer:)
+    # kernel and both need; /tmp holds a posix run's files. /bench holds the bench's
+    # toybox where given, and the corpus the posix workloads read (BenchCorpus).
+    def initramfs(init:, peer:, toybox: nil)
       NewcArchive.write([NewcArchive::Entry.directory('dev'), NewcArchive::Entry.directory('dev/shm'),
                          NewcArchive::Entry.character('dev/console', major: 5, minor: 1),
+                         NewcArchive::Entry.character('dev/null', major: 1, minor: 3),
                          NewcArchive::Entry.directory('proc'), NewcArchive::Entry.directory('tmp'),
                          NewcArchive::Entry.file('init', init, mode: 0o755),
-                         NewcArchive::Entry.file('erx_peer_bench', peer, mode: 0o755)])
+                         NewcArchive::Entry.file('erx_peer_bench', peer, mode: 0o755),
+                         *bench_entries(toybox)])
+    end
+
+    # /bench: the corpus's tree and archive, read-only, and the toybox program where given.
+    def bench_entries(toybox)
+      entries = BenchCorpus.tree
+      [NewcArchive::Entry.directory('bench'), NewcArchive::Entry.directory('bench/tree'),
+       *entries.map { |entry| File.dirname(entry.path) }.uniq.map { |dir| NewcArchive::Entry.directory("bench/tree/#{dir}") },
+       *entries.map { |entry| NewcArchive::Entry.file("bench/tree/#{entry.path}", entry.bytes, mode: 0o444) },
+       NewcArchive::Entry.file('bench/tree.tar', BenchCorpus.archive(entries), mode: 0o444),
+       *(toybox ? [NewcArchive::Entry.file(BenchToybox::PATH.delete_prefix('/'), toybox, mode: 0o555)] : [])]
     end
 
     # Builds the guest's initramfs in a directory of its own under build/linux-guest, so
@@ -87,16 +102,22 @@ module Erx
       usr = dependencies.fetched_tree(MUSL_DEV)
       peer_flags = [*PeerBench.flags(accel: accel, benchmark: benchmark), *seeded]
       peer = compile(root: root, usr: usr, output: output, runner: runner, source: PEER, flags: peer_flags)
+      tree = BenchToybox.generate(root: root, runner: runner, directory: File.join(output, 'toybox-generated'))
+      box = program(root: root, usr: usr, output: output, runner: runner, name: 'toybox', base: tree.root,
+                    sources: tree.sources, flags: [*BenchToybox::FLAGS, '-I', tree.root],
+                    link_flags: ['--gc-sections'])
       init = compile(root: root, usr: usr, output: output, runner: runner, source: INIT,
                      flags: ["-DERX_INIT_DEADLINE_S=#{deadline_seconds(accel, benchmark: benchmark)}u",
                              *(board ? ['-DERX_INIT_BOARD'] : [])])
       initrd = File.join(output, 'initramfs.cpio')
-      File.binwrite(initrd, initramfs(init: File.binread(init), peer: File.binread(peer)))
+      File.binwrite(initrd, initramfs(init: File.binread(init), peer: File.binread(peer),
+                                      toybox: File.binread(box)))
       kernel = dependencies.fetched_file(KERNEL)
       { kernel: kernel, initrd: initrd,
         subject: { 'kernel' => pin_of(dependencies, KERNEL), 'c_library' => pin_of(dependencies, MUSL_DEV),
                    'command_line' => COMMAND_LINE, 'initramfs_sha256' => Digest::SHA256.file(initrd).hexdigest,
                    'peer_sha256' => Digest::SHA256.file(peer).hexdigest,
+                   'toybox_sha256' => Digest::SHA256.file(box).hexdigest,
                    'init_sha256' => Digest::SHA256.file(init).hexdigest,
                    'compiler' => PeerBench.compiler_version(runner, compiler),
                    'peer_flags' => c_flags('MUSL_DEV', peer_flags).join(' ') } }
@@ -142,20 +163,29 @@ module Erx
     # compiler-rt builtins archive, whose binary128 helpers musl's long double printf
     # reaches. Answers the program's path in output, named as source is.
     def compile(root:, usr:, output:, runner:, source:, flags:)
+      program(root: root, usr: usr, output: output, runner: runner, name: File.basename(source, '.c'), base: root,
+              sources: [source], flags: [*flags, '-I', root])
+    end
+
+    # The program name in output, of sources (paths relative to base), each compiled with
+    # flags and linked as compile's one source is.
+    def program(root:, usr:, output:, runner:, name:, base:, sources:, flags:, link_flags: [])
       clang = compiler
       lld = ENV.fetch('ERX_LLD') { raise Error, 'linux guest: set ERX_LLD to ld.lld' }
       resource = File.join(File.binread(runner.run([clang, '-print-resource-dir'], name: 'linux-guest-resource-dir',
                                                                                    deadline: 30).fetch('log')).strip, 'include')
-      name = File.basename(source, '.c')
-      object = File.join(output, "#{name}.o")
-      program = File.join(output, name)
-      runner.run([clang, *c_flags(usr, flags), '-isystem', resource, '-I', root, '-c', File.join(root, source),
-                  '-o', object], name: "linux-guest-cc-#{name}", deadline: 300)
+      objects = sources.each_with_index.map do |source, index|
+        object = File.join(output, "#{name}-#{index}.o")
+        runner.run([clang, *c_flags(usr, flags), '-isystem', resource, '-c', File.join(base, source), '-o', object],
+                   name: "linux-guest-cc-#{name}-#{index}", deadline: 300)
+        object
+      end
+      executable = File.join(output, name)
       lib = File.join(usr, 'lib')
-      runner.run([lld, '-static', '-o', program, *%w[crt1.o crti.o].map { |crt| File.join(lib, crt) }, object,
-                  File.join(lib, 'libc.a'), CompilerRt.archive(root: root, runner: runner, compiler: clang),
+      runner.run([lld, '-static', *link_flags, '-o', executable, *%w[crt1.o crti.o].map { |crt| File.join(lib, crt) },
+                  *objects, File.join(lib, 'libc.a'), CompilerRt.archive(root: root, runner: runner, compiler: clang),
                   File.join(lib, 'crtn.o')], name: "linux-guest-ld-#{name}", deadline: 120)
-      program
+      executable
     end
 
     def compiler = ENV.fetch('ERX_CLANG') { raise Error, 'linux guest: set ERX_CLANG to the LLVM clang' }

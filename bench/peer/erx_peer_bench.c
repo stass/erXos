@@ -685,6 +685,9 @@ failed_reason(void)
 	return (reason);
 }
 
+/* A probe whose spawn of the bench toybox answered ENOENT: the system has none. */
+#define NO_TOYBOX	"no bench toybox"
+
 /*
  * A run its probe ended: unsupported where the last refusal was ENOSYS, ENOTSUP or
  * EAFNOSUPPORT, which only socket calls answer (a system without that address family),
@@ -697,6 +700,8 @@ probe_refused(void)
 	const bool lacking = refusal.call != NULL && !refusal.invalid &&
 	    (refusal.error == ENOSYS || refusal.error == ENOTSUP || refusal.error == EAFNOSUPPORT);
 
+	if (refusal.call != NULL && strcmp(refusal.call, NO_TOYBOX) == 0 && refusal.error == ENOENT)
+		return ((peer_run_t){ .batch = 1, .taken = 0, .status = "unsupported", .reason = NO_TOYBOX });
 	if (!lacking)
 		return ((peer_run_t){ .batch = 1, .taken = 0, .status = "failed", .reason = failed_reason() });
 	snprintf(reason, sizeof(reason), "%s answered %s", refusal.call,
@@ -2576,12 +2581,12 @@ cycle_check(void)
  * the probe as pthread's are, so on a system whose posix_spawn answers ENOSYS every cell
  * that spawns is unsupported.
  *
- * The workloads run toybox's applets from ERX_PEER_TOYBOX, the directory the system's
- * image puts them in, over the corpus tools/lib/erx/bench_corpus.rb generates: a tree of
- * ERX_PEER_CORPUS_DIRS directories of ERX_PEER_CORPUS_FILES files each, of which
- * ERX_PEER_CORPUS_MATCHES hold ERX_PEER_CORPUS_KEY, and its archive. A build without
- * ERX_PEER_TOYBOX, an image that has no applets, reports every cell that runs one
- * unsupported, naming what is missing.
+ * The workloads run the bench's toybox, the one multicall program at ERX_PEER_TOYBOX
+ * (tools/lib/erx/bench_toybox.rb), started with the applet as its first argument, over
+ * the corpus tools/lib/erx/bench_corpus.rb generates: a tree of ERX_PEER_CORPUS_DIRS
+ * directories of ERX_PEER_CORPUS_FILES files each, of which ERX_PEER_CORPUS_MATCHES hold
+ * ERX_PEER_CORPUS_KEY, and its archive. A system whose image holds no toybox there
+ * answers the probe's spawn with ENOENT, and every cell that runs it is unsupported.
  */
 
 #if !defined(ERX_PEER_SELF)
@@ -2595,7 +2600,6 @@ cycle_check(void)
 #define DIR_FILES	1000u
 #define DIR_NAME_BYTES	40u
 #define TWO_PROCESSES	"a cell stamped by two processes runs in the one-CPU form only"
-#define NO_TOYBOX	"no toybox applets in this system image"
 #define CORPUS_TREE	"/bench/tree"
 #define CORPUS_ARCHIVE	"/bench/tree.tar"
 #define UNTAR_DIR	"/tmp/erx_peer_bench.untar"
@@ -2625,7 +2629,7 @@ static char dir_names[DIR_FILES][DIR_NAME_BYTES];
  * is posix_spawn's refusal.
  */
 static bool
-spawned(pid_t *pid, const char *path, char *const argv[], int in, int out)
+spawned_with_error(pid_t *pid, const char *path, char *const argv[], int in, int out, int err)
 {
 	posix_spawn_file_actions_t actions;
 	posix_spawnattr_t attributes;
@@ -2649,11 +2653,20 @@ spawned(pid_t *pid, const char *path, char *const argv[], int in, int out)
 		error = posix_spawn_file_actions_adddup2(&actions, in, 0);
 	if (error == 0 && out >= 0)
 		error = posix_spawn_file_actions_adddup2(&actions, out, 1);
+	if (error == 0 && err >= 0)
+		error = posix_spawn_file_actions_adddup2(&actions, err, 2);
 	if (error == 0)
 		error = posix_spawn(pid, path, &actions, &attributes, argv, environ);
 	posix_spawnattr_destroy(&attributes);
 	posix_spawn_file_actions_destroy(&actions);
 	return (pthread_ok("posix_spawn", error));
+}
+
+/* spawned_with_error, the child's standard error the program's own. */
+static bool
+spawned(pid_t *pid, const char *path, char *const argv[], int in, int out)
+{
+	return (spawned_with_error(pid, path, argv, in, out, -1));
 }
 
 /* Starts the program as a child in mode, given arg where it is not NULL, its standard input in and output out. */
@@ -3095,25 +3108,39 @@ ring_round(uint64_t at)
 	    (back == token || answer_invalid("the ring token", (long)back)));
 }
 
-#if defined(ERX_PEER_TOYBOX)
-#if !defined(ERX_PEER_CORPUS_DIRS) || !defined(ERX_PEER_CORPUS_FILES) || !defined(ERX_PEER_CORPUS_MATCHES) || \
-    !defined(ERX_PEER_CORPUS_KEY)
-#error "a build with toybox's applets passes the corpus's shape (PeerBench.flags)"
+#if !defined(ERX_PEER_TOYBOX) || !defined(ERX_PEER_CORPUS_DIRS) || !defined(ERX_PEER_CORPUS_FILES) || \
+    !defined(ERX_PEER_CORPUS_MATCHES) || !defined(ERX_PEER_CORPUS_KEY)
+#error "the build passes the bench toybox's path and the corpus's shape (PeerBench.flags)"
 #endif
 
-/* The corpus's key as a string; the build passes it as a bare word, which every build system keeps. */
+/* The corpus's key and the toybox's path as strings; the build passes each as a bare word, which every build system keeps. */
 #define CORPUS_STRING_(word)	#word
 #define CORPUS_STRING(word)	CORPUS_STRING_(word)
 #define CORPUS_KEY	CORPUS_STRING(ERX_PEER_CORPUS_KEY)
+#define TOYBOX		CORPUS_STRING(ERX_PEER_TOYBOX)
+#define STDERR_BYTES	512u
 
-/* Starts toybox's applet argv[0], its standard input in and output out where each is not -1. */
+/*
+ * Starts the bench's toybox with argv, the applet first, its standard input in, output
+ * out and error err where each is not -1. A spawn answering ENOENT is kept as the
+ * toybox's absence, which the probe reports unsupported.
+ */
 static bool
-applet_spawn(pid_t *pid, char *const argv[], int in, int out)
+applet_spawn(pid_t *pid, char *const argv[], int in, int out, int err)
 {
-	char path[PATH_BYTES];
+	char *args[8] = { (char *)"toybox" };
+	size_t n = 1;
 
-	snprintf(path, sizeof(path), "%s/%s", ERX_PEER_TOYBOX, argv[0]);
-	return (spawned(pid, path, argv, in, out));
+	while (argv[n - 1] != NULL && n < sizeof(args) / sizeof(args[0]) - 1) {
+		args[n] = argv[n - 1];
+		n++;
+	}
+	args[n] = NULL;
+	if (spawned_with_error(pid, TOYBOX, args, in, out, err))
+		return (true);
+	if (refusal.error == ENOENT)
+		refusal.call = NO_TOYBOX;
+	return (false);
 }
 
 /* spawn-wait of toybox's true, which exits 0. */
@@ -3124,58 +3151,101 @@ spawn_wait_true(uint64_t at)
 	pid_t pid = -1;
 
 	(void)at;
-	return (applet_spawn(&pid, argv, -1, -1) && reaped(pid, 0));
+	return (applet_spawn(&pid, argv, -1, -1, -1) && reaped(pid, 0));
 }
 
 /*
- * pipeline's interval: find's names to xargs grep -l, and those to wc -l, from the first
- * spawn to the last waitpid; the count wc prints is the corpus's. xargs exits 123 where
- * one of its greps matched nothing, which a batch of names may.
+ * Reads the count pipe to its end into text and the stages' shared error pipe to its
+ * end, polling both so a stage that fills its error pipe never stalls the pipeline;
+ * how many error bytes came in *errors.
+ */
+static bool
+pipeline_drain(int count, int error, char *text, size_t size, size_t *errors)
+{
+	struct pollfd fds[2] = { { .fd = count, .events = POLLIN }, { .fd = error, .events = POLLIN } };
+	char sink[STDERR_BYTES];
+	size_t got = 0;
+	bool right = true;
+
+	*errors = 0;
+	while (right && (fds[0].fd >= 0 || fds[1].fd >= 0)) {
+		if (poll(fds, 2, -1) < 0) {
+			right = errno == EINTR || posix_ok("poll", -1);
+			continue;
+		}
+		for (int at = 0; at < 2; at++) {
+			char *into = at == 0 ? text + got : sink;
+			const size_t room = at == 0 ? size - 1 - got : sizeof(sink);
+			ssize_t n;
+
+			if (fds[at].fd < 0 || fds[at].revents == 0)
+				continue;
+			n = read(fds[at].fd, into, room);
+			if (n < 0 && errno != EINTR)
+				right = posix_ok("read", -1);
+			else if (n == 0 || (at == 0 && room == 0))
+				fds[at].fd = -1;
+			else if (n > 0 && at == 0)
+				got += (size_t)n;
+			else if (n > 0)
+				*errors += (size_t)n;
+		}
+	}
+	text[got] = '\0';
+	return (right);
+}
+
+/*
+ * pipeline's interval: toybox find's names to toybox xargs running toybox grep -l, and
+ * those to toybox wc -l, from the first spawn to the last waitpid; the count wc prints
+ * is the corpus's. Every stage's standard error is one pipe the program drains, which
+ * must stay empty: xargs exits 123 where one of its greps exited 1 to 125, which grep
+ * does for a batch of names none of which matched, as batches that differ between
+ * systems may, and also for an error, which grep reports on its standard error.
  */
 static bool
 pipeline_once(uint64_t at)
 {
 	char *const find[] = { (char *)"find", (char *)CORPUS_TREE, (char *)"-type", (char *)"f", NULL };
-	char *const xargs[] = { (char *)"xargs", (char *)"grep", (char *)"-l", (char *)CORPUS_KEY, NULL };
+	char *const xargs[] = { (char *)"xargs", (char *)TOYBOX, (char *)"grep", (char *)"-l", (char *)CORPUS_KEY, NULL };
 	char *const wc[] = { (char *)"wc", (char *)"-l", NULL };
-	int names[2] = { -1, -1 }, found[2] = { -1, -1 }, count[2] = { -1, -1 };
+	int names[2] = { -1, -1 }, found[2] = { -1, -1 }, count[2] = { -1, -1 }, error[2] = { -1, -1 };
 	pid_t pids[3] = { -1, -1, -1 };
 	char text[COUNT_BYTES];
-	size_t got = 0;
+	size_t errors = 0;
 	int xargs_status = 0;
 	char *end;
 	long counted;
 	bool right;
 
 	(void)at;
+	text[0] = '\0';
 	right = posix_ok("pipe2", pipe2(names, O_CLOEXEC)) && posix_ok("pipe2", pipe2(found, O_CLOEXEC)) &&
-	    posix_ok("pipe2", pipe2(count, O_CLOEXEC)) && applet_spawn(&pids[0], find, -1, names[1]) &&
-	    applet_spawn(&pids[1], xargs, names[0], found[1]) && applet_spawn(&pids[2], wc, found[0], count[1]);
+	    posix_ok("pipe2", pipe2(count, O_CLOEXEC)) && posix_ok("pipe2", pipe2(error, O_CLOEXEC)) &&
+	    applet_spawn(&pids[0], find, -1, names[1], error[1]) &&
+	    applet_spawn(&pids[1], xargs, names[0], found[1], error[1]) &&
+	    applet_spawn(&pids[2], wc, found[0], count[1], error[1]);
 	descriptor_drop(&names[0]);
 	descriptor_drop(&names[1]);
 	descriptor_drop(&found[0]);
 	descriptor_drop(&found[1]);
 	descriptor_drop(&count[1]);
-	while (right && got < sizeof(text) - 1) {
-		const ssize_t n = read(count[0], text + got, sizeof(text) - 1 - got);
-
-		if (n == 0)
-			break;
-		if (n < 0 && errno != EINTR)
-			right = posix_ok("read", -1);
-		got += n > 0 ? (size_t)n : 0;
-	}
+	descriptor_drop(&error[1]);
+	if (right)
+		right = pipeline_drain(count[0], error[0], text, sizeof(text), &errors);
 	descriptor_drop(&count[0]);
-	text[got] = '\0';
+	descriptor_drop(&error[0]);
 	if (pids[0] > 0)
 		right = reaped(pids[0], 0) && right;
 	if (pids[1] > 0)
 		right = reaped_status(pids[1], &xargs_status) &&
-	    (xargs_status == 0 || xargs_status == 123 || answer_invalid("xargs exit status", xargs_status)) && right;
+		    (xargs_status == 0 || xargs_status == 123 || answer_invalid("xargs exit status", xargs_status)) && right;
 	if (pids[2] > 0)
 		right = reaped(pids[2], 0) && right;
 	if (!right)
 		return (false);
+	if (errors != 0)
+		return (answer_invalid("the stages' standard error bytes", (long)errors));
 	counted = strtol(text, &end, 10);
 	return ((end != text && strcmp(end, "\n") == 0 && counted == ERX_PEER_CORPUS_MATCHES) ||
 	    answer_invalid("wc count", counted));
@@ -3204,7 +3274,7 @@ applet_run(char *const argv[])
 {
 	pid_t pid = -1;
 
-	return (applet_spawn(&pid, argv, -1, -1) && reaped(pid, 0));
+	return (applet_spawn(&pid, argv, -1, -1, -1) && reaped(pid, 0));
 }
 
 /* untar's fresh directory, made untimed before each extraction. */
@@ -3230,6 +3300,7 @@ static bool
 untar_undo(uint64_t at)
 {
 	char *const rm[] = { (char *)"rm", (char *)"-r", (char *)UNTAR_DIR, NULL };
+	static char which[PATH_BYTES];
 	char from[PATH_BYTES], to[PATH_BYTES];
 	size_t want = 0, got = 0;
 	bool right = true;
@@ -3239,9 +3310,10 @@ untar_undo(uint64_t at)
 		for (unsigned file = 0; file < ERX_PEER_CORPUS_FILES && right; file++) {
 			snprintf(from, sizeof(from), "%s/d%02u/f%02u", CORPUS_TREE, dir, file);
 			snprintf(to, sizeof(to), "%s/d%02u/f%02u", UNTAR_DIR, dir, file);
-			right = file_whole(from, part, &want) && file_whole(to, part_back, &got) &&
-			    ((want == got && memcmp(part, part_back, want) == 0) ||
-			    answer_invalid("an extracted file", (long)got));
+			snprintf(which, sizeof(which), "extracted d%02u/f%02u", dir, file);
+			right = file_whole(from, part, &want) &&
+			    ((file_whole(to, part_back, &got) && want == got && memcmp(part, part_back, want) == 0) ||
+			    answer_invalid(which, (long)got));
 		}
 	return (applet_run(rm) && right);
 }
@@ -3254,7 +3326,6 @@ untar_end(void)
 
 	(void)applet_run(rm);
 }
-#endif
 
 /* The cells, in tools/lib/erx/benches/posix.rb's order; mutex-handoff, spawn-main and the applets' are posix_run's. */
 
@@ -3379,16 +3450,10 @@ posix_cell_run(const posix_cell_t *spec)
 
 /*
  * The cells that run toybox's applets, the command set the workloads compare (the cells'
- * "commands" parameter): run as the table's are where the build names the applets'
- * directory, and otherwise unsupported, naming what is missing.
+ * "commands" parameter), run as the table's are; the probe finds a system without it.
  */
-#if defined(ERX_PEER_TOYBOX)
 #define APPLET_OP(prepare, act, undo)	{ prepare, act, undo }
 #define APPLET_END(end)	end
-#else
-#define APPLET_OP(prepare, act, undo)	{ nothing, nothing, nothing }
-#define APPLET_END(end)	NULL
-#endif
 #define COMMANDS	{ .name = "commands", .text = "toybox" }
 
 static const posix_cell_t applet_cells[] = {
@@ -3402,20 +3467,8 @@ static const posix_cell_t applet_cells[] = {
 static void
 applet_cells_run(void)
 {
-	for (size_t at = 0; at < sizeof(applet_cells) / sizeof(applet_cells[0]); at++) {
-#if defined(ERX_PEER_TOYBOX)
+	for (size_t at = 0; at < sizeof(applet_cells) / sizeof(applet_cells[0]); at++)
 		posix_cell_run(&applet_cells[at]);
-#else
-		erx_bench_cell_t cell = peer_cell(applet_cells[at].operation, applet_cells[at].placement);
-
-		cell.params = applet_cells[at].params;
-		cell.nparams = applet_cells[at].nparams;
-		cell.raw = samples;
-		cell.status = "unsupported";
-		cell.reason = NO_TOYBOX;
-		peer_print(cell, samples, 0);
-#endif
-	}
 }
 
 /* The pattern every file and stream is made of. */

@@ -1,0 +1,64 @@
+{
+  "repository": "https://github.com/landley/toybox",
+  "revision": "0.8.15",
+  "default_license": "0BSD",
+  "default_evidence": "reviewed LICENSE, the zero-clause BSD grant of Rob Landley that covers the release, and the source headers, which name no other license except where a rule below records the file's own grant",
+  "rules": [
+    {
+      "files": {
+        "toys/other/mix.c": "e98e95d8036f180ec611236f979dca277140a290d23a00fe198e9ade42bb5039"
+      },
+      "license": "LicenseRef-public-domain",
+      "evidence": "reviewed the file's header: copyright 2014 Brad Conroy, dedicated to the Public Domain"
+    },
+    {
+      "files": {
+        "toys/pending/xzcat.c": "d8a8aadfee15fc4b3db394581f5c8730a427260aead667fb7783dfe71fe214fd"
+      },
+      "license": "LicenseRef-public-domain",
+      "evidence": "reviewed the file's header: this file has been put into the public domain"
+    },
+    {
+      "files": {
+        "LICENSE": "948039f91e7e23916019047a035c69214447323c5fc272aefc0fd21e505bf41d"
+      },
+      "license": "0BSD",
+      "evidence": "reviewed LICENSE: the zero-clause BSD license, copyright (C) 2006, 2019 Rob Landley"
+    },
+    {
+      "files": {
+        "README": "ac3e710c10b13599698674c1e440963418ef9bfc14a0a6a02ef1fe50727e15d6"
+      },
+      "license": "0BSD",
+      "evidence": "reviewed README: its legal words are the title of a talk it links to; it carries no notice of its own and the release grant of LICENSE covers it"
+    },
+    {
+      "files": {
+        "toys/other/modinfo.c": "e0d45d01430f39f2f71f9d07ed7a5a4ef48b4856fd0f11f9536cf9442ec32212"
+      },
+      "license": "0BSD",
+      "evidence": "reviewed the file: copyright 2012 Andre Renaud, no other notice; \"license\" is a module field name it prints"
+    },
+    {
+      "files": {
+        "toys/pending/git.c": "8bf8284de93dd93cf6070d492ea88604e7c6250ae81843d98130614b9f8c0b0c"
+      },
+      "license": "0BSD",
+      "evidence": "reviewed the file: copyright 2022 Moritz C. Weber under the release grant; a comment cites an algorithm provided to the public domain"
+    }
+  ],
+  "exclusions": [
+    {
+      "path": "kconfig",
+      "reason": "Linux's kconfig and menuconfig, under GPL-2.0; erXos never reads or builds them: the build configures toybox with scripts/kconfig.c, toybox's own 0BSD reader (docs/design-programs.md, toybox)"
+    },
+    {
+      "path": "www",
+      "reason": "toybox's web site and its documentation, which no build reads"
+    },
+    {
+      "path": "mkroot",
+      "reason": "toybox's root file system builder, which downloads and builds a Linux system; erXos builds its images itself"
+    }
+  ]
+}

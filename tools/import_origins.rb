@@ -17,8 +17,8 @@ module Erx
   # (Attribution.for_file).
   module ImportOrigins
     MAX_PROFILE_BYTES = 1024 * 1024
-    COMPONENTS = %w[otp musl openssl].freeze
-    CHECKED_IN_PROFILES = %w[otp openssl].freeze
+    COMPONENTS = %w[otp musl openssl toybox].freeze
+    CHECKED_IN_PROFILES = %w[otp openssl toybox].freeze
     # What the ASN.1 compiler writes into an application's src for each module its
     # specifications make: the Erlang, its header (for a module that declares a
     # record) and the type database.
@@ -367,7 +367,7 @@ end
 if $PROGRAM_NAME == __FILE__
   options = { root: File.expand_path('..', __dir__) }
   parser = OptionParser.new do |arguments|
-    arguments.banner = 'usage: ruby tools/import_origins.rb --component otp|musl|openssl [--root DIRECTORY]'
+    arguments.banner = 'usage: ruby tools/import_origins.rb --component otp|musl|openssl|toybox [--root DIRECTORY]'
     arguments.on('--component NAME', Erx::ImportOrigins::COMPONENTS) { |value| options[:component] = value }
     arguments.on('--root DIRECTORY') { |value| options[:root] = value }
   end

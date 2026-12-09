@@ -496,14 +496,23 @@ item(id: :bench_statistic_is_trusted_tenth_lives, title: "bench: \"a statistic i
 item(id: :benchmark_process_workload_rows_posix, title: "The `posix` benchmark's process and workload rows", severity: :medium) {
   body(text: """
     The `posix` benchmark's process and workload rows (docs/design-bench.md,
-    "Processes", "Whole workloads"; `bench/peer/erx_peer_bench.c`): the cells are built, but
-    toybox is not in the tree (docs/design.md's tree lists `toybox/`), so no image holds its
-    applets and `spawn-wait` of `true`, `pipeline` and `untar` are `unsupported` everywhere.
-    Still to build: toybox's import; Linux's initramfs and erXos's `posix` image gaining the
-    applets and `BenchCorpus`'s tree and archive at `/bench`, each image builder passing
-    `ERX_PEER_TOYBOX` and the corpus paths so one source states what the image holds; the seeded
-    `spawn-main` fault of the design's test table; and one Genode build, whose C library's
-    `posix_spawn`, `waitpid`, `opendir` and `mkdir` the file now uses, unverified.
+    "Processes", "Whole workloads"; `bench/peer/erx_peer_bench.c`): toybox 0.8.15 is imported
+    with its process helpers over `posix_spawnp`, and the bench's toybox
+    (`tools/lib/erx/bench_toybox.rb`) and `BenchCorpus`'s tree and archive are in Linux's
+    initramfs at `/bench`, so `pipeline` and `untar` run there. Still to build: the bench's
+    toybox for erXos's programs and erXos's `posix` image gaining it and the corpus at
+    `/bench` (`Programs.test_image` compiles every source with `NativeRoot::FLAGS`, whose
+    `-Werror -pedantic -mgeneral-regs-only` toybox does not build under, so a program of
+    inherited C needs its own flags there; toybox's `lib/portability.h` knows no system that
+    is neither Linux nor a BSD nor macOS); the design's seeded faults for `pipeline`,
+    `untar` and the unsupported probe (an `xargs` stage dropped, `grep` of a missing file,
+    the archive's last member dropped, the probe dropped); the seeded `spawn-main` fault;
+    and one Genode build, whose C library's `posix_spawn`, `waitpid`, `opendir` and `mkdir`
+    the file uses, unverified, and which must now pass `ERX_PEER_TOYBOX`. Review notes:
+    toybox's `xspawn` exits the calling applet when a spawn fails, so `find -exec` of a
+    missing command stops the walk where a forked child used to exit 127 alone; and the
+    probe infers absence from `posix_spawn` answering `ENOENT`, which a `stat` of the
+    toybox in the cells' `begin` would state by construction.
     """).
   tag(name: :planned_feature).
 }

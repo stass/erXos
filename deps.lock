@@ -32,6 +32,16 @@
       "status": "permanent"
     },
     {
+      "id": "toybox",
+      "kind": "tar",
+      "version": "0.8.15",
+      "url": "https://landley.net/toybox/downloads/toybox-0.8.15.tar.gz",
+      "sha256": "44e2bab43dfe2c171743297631ce558c6d9ed38b87a66fd751cef617574b375e",
+      "directory": "toybox-0.8.15",
+      "license": "0BSD",
+      "status": "permanent"
+    },
+    {
       "id": "text-template",
       "kind": "tar",
       "version": "1.56",
