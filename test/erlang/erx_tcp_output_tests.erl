@@ -623,11 +623,12 @@ autoscale_refused_leaves_the_buffer_test() ->
     {_, Actions} = erx_tcp:step({user, {rcvd, 0}}, T1, ctx(64)),
     ?assertEqual([], [A || {reserve_buffer, _, _} = A <- Actions]).
 
-autoscale_granted_takes_the_waiting_writer_test() ->
-    T = (autosizing(16000, 16000, 65535, 20000))#tcb{send_waiter = {{self(), w}, binary:copy(<<"y">>, 10000)}},
-    {T1, _} = erx_tcp:step({buffer, snd, 24192}, T, ctx(64)),
-    ?assertEqual({24192, 24192}, {T1#tcb.snd_hiwat, erx_tcp_sndbuf:size(T1#tcb.sndbuf)}),
-    ?assertMatch({_, <<_:1808/binary>>}, T1#tcb.send_waiter).
+autoscale_granted_raises_the_high_watermark_test() ->
+    %% The growth is granted as the grant rule decides: room under half the buffer waits
+    %% for acknowledgements.
+    T = autosizing(16000, 16000, 65535, 20000),
+    {T1, A1} = erx_tcp:step({buffer, snd, 24192}, T, ctx(64)),
+    ?assertEqual({24192, 16000, []}, {T1#tcb.snd_hiwat, erx_tcp_sndbuf:size(T1#tcb.sndbuf), [G || {grant, G} <- A1]}).
 
 %% Growth only grows: every size asked is above the buffer and at most sb_max_adj, so the
 %% buffer never falls below what it holds.

@@ -87,10 +87,8 @@ translates the FreeBSD code for it, then runs output, as `tcp_do_segment` ends b
   when it was dropped after receiving a SYN (`tcp_drop`, sys/netinet/tcp_subr.c), so that output is the
   RST; its owner is told how it ended, every waiting caller is answered with the error, and
   the last action is `finish`;
-* otherwise a waiting `send` first moves the rest of its bytes into the buffer whenever its
-  free space reaches the low watermark (`sowriteable`), and is answered once they are all in,
-  or with EPIPE once the send side has closed; then output runs, sending what moved in, and
-  a `connect` caller is answered once the connection is established.
+* otherwise output runs, a `connect` caller is answered once the connection is
+  established, and the send credit is granted by its rule (`grant/1`).
 
 Because those answers follow from the state after every step, no stage has to remember to
 give them. The event modules are erx_tcp_input (segments, with erx_tcp_timewait for those
@@ -183,6 +181,8 @@ segment (`tcp_dropwithreset`), which the interface sends only within its RST rat
                 | {notify, eof | closed | {error, atom()} | {ready, [atom()]}}
                 | {reply, erx_tcp_user:reply_to(), term()}
                 | {reserve_buffer, snd | rcv, Bytes :: non_neg_integer()}
+                | {grant, Bytes :: pos_integer()}
+                | {count, send_credit}
                 | {reset, outgoing()}
                 | charge_rst
                 | {reinject, segment()}
@@ -229,23 +229,20 @@ settle(#tcb{ended = true} = Tcb0, Actions, Ctx) ->
                          none -> {closed, [{notify, closed}]};
                          Error -> {Error, [{notify, {error, Error}}, {notify, closed}]}
                      end,
-    Waiters = [W || W <- [Tcb#tcb.connect_waiter], W =/= none]
-        ++ [From || {From, _} <- [Tcb#tcb.send_waiter]],
-    {Tcb#tcb{connect_waiter = none, send_waiter = none, deadlines = #deadlines{},
+    Waiters = [W || W <- [Tcb#tcb.connect_waiter], W =/= none],
+    {Tcb#tcb{connect_waiter = none, deadlines = #deadlines{},
              send_timer = none},
      Actions ++ transmit(Out) ++ [{reply, W, {error, Reason}} || W <- Waiters] ++ Told ++ [finish]};
-%% A waiting writer moves into the room the event made before output runs, so its bytes
-%% leave in this step: an ACK that frees the room may be the last event for a while, as when
-%% one batch carries every ACK of what was in flight. Autosizing looks at the send buffer as
-%% output finds it, before its segments, as tcp_sndbuf_autoscale runs inside tcp_output
-%% before `send:`; the growth it asks for is the step's last action, and the grant's answer
-%% is a step of its own.
+%% Autosizing looks at the send buffer as output finds it, before its segments, as
+%% tcp_sndbuf_autoscale runs inside tcp_output before `send:`; the growth it asks for is the
+%% step's last action, and the grant's answer is a step of its own. The grant follows
+%% output, which decides what is acknowledged and in flight.
 settle(Tcb0, Actions, Ctx) ->
-    {Tcb1, Sent} = answer_send(Tcb0),
-    {Tcb2, Grow} = erx_tcp_output:sndbuf_autoscale(Tcb1, Ctx),
-    {Tcb3, Out} = erx_tcp_output:output(Tcb2, Ctx),
-    {Tcb, Connected} = answer_connect(Tcb3),
-    {Tcb, Actions ++ transmit(Out) ++ Connected ++ Sent ++ Grow}.
+    {Tcb1, Grow} = erx_tcp_output:sndbuf_autoscale(Tcb0, Ctx),
+    {Tcb2, Out} = erx_tcp_output:output(Tcb1, Ctx),
+    {Tcb3, Connected} = answer_connect(Tcb2),
+    {Tcb, Granted} = grant(Tcb3),
+    {Tcb, Actions ++ transmit(Out) ++ Connected ++ Granted ++ Grow}.
 
 transmit([]) -> [];
 transmit(Segments) -> [{transmit, Segments}].
@@ -257,20 +254,23 @@ answer_connect(#tcb{connect_waiter = From} = Tcb) ->
         false -> {Tcb, []}
     end.
 
-answer_send(#tcb{send_waiter = none} = Tcb) ->
-    {Tcb, []};
-%% sosend checks SBS_CANTSENDMORE again after its sbwait: no byte follows the FIN.
-answer_send(#tcb{send_waiter = {From, _}, snd_closed = true} = Tcb) ->
-    {Tcb#tcb{send_waiter = none}, [{reply, From, {error, epipe}}]};
-answer_send(#tcb{send_waiter = {From, Rest}, sndbuf = Buf, snd_hiwat = Hiwat,
-                  snd_lowat = Lowat} = Tcb) ->
-    Space = max(0, Hiwat - erx_tcp_sndbuf:size(Buf)),
-    %% sowriteable: a writer wakes when the free space reaches the low watermark, held to
-    %% the buffer's size, or when what it still has to write fits.
-    case Space >= min(min(Lowat, Hiwat), byte_size(Rest)) andalso Space > 0 of
-        false -> {Tcb, []};
-        true -> erx_tcp_user:fill(From, Rest, Tcb)
-    end.
+%% The send credit's grant rule (docs/design-network-stack.md, "Send credit"): the
+%% shortfall, the high watermark less the bytes held and the credit outstanding, is
+%% granted when it reaches half the high watermark, or whatever it is when no credit is
+%% outstanding and no awaited acknowledgement will free room: every byte sent is
+%% acknowledged, or the peer offers a zero window. The high watermark never falls, so
+%% what is held and granted always fits the buffer the grant reserved. Nothing is
+%% granted once the write side is shut, since the socket process sends nothing after it.
+grant(#tcb{snd_closed = false, snd_hiwat = Hiwat, sndbuf = Buf, snd_credit = Credit,
+           snd_una = Una, snd_max = Max, snd_wnd = Wnd} = Tcb) ->
+    Short = Hiwat - erx_tcp_sndbuf:size(Buf) - Credit,
+    Idle = Credit =:= 0 andalso (Una =:= Max orelse Wnd =:= 0),
+    case Short > 0 andalso (Short >= Hiwat div 2 orelse Idle) of
+        true -> {Tcb#tcb{snd_credit = Credit + Short}, [{grant, Short}]};
+        false -> {Tcb, []}
+    end;
+grant(Tcb) ->
+    {Tcb, []}.
 
 -doc """
 Takes `Bytes` that left the receive buffer off the control block and returns

@@ -247,7 +247,9 @@ the peer's congestion control sees loss and slows down. Across a lane
 ([chapter 10](10-domains.md#1021-a-lane)) the socket process gives
 the connection a credit in bytes by message, so what a program does
 not read waits in the network domain's receive buffer, never in a
-mailbox.
+mailbox; the connection gives the socket process send credit the same
+way, so what a program writes waits in its own socket process until
+the send buffer has room.
 
 ### 17.2.4 Packets become checked records once; sequence numbers are integers
 
@@ -415,12 +417,23 @@ nothing on the wire, since a bad frame is dropped either way
 
 ### 17.3.4 Transmitting, and checksums in the copy
 
-The send path mirrors the receive path. `gen_tcp:send/2` calls the
-socket process, which sends the data over the lane in pieces of at
-most 64 KiB, one at a time, each after the connection's reply to the
-one before; the caller is answered after the last reply
-(`erlang/apps/erx_net_client/src/erx_gen_tcp_core.erl`). The
-connection appends each piece to its send buffer and runs output. All
+The send path mirrors the receive path, with the credit turned round.
+After each step the connection grants its socket process **send
+credit**, room in its send buffer, once half the buffer is free, or
+whatever is free once everything sent is acknowledged or the peer's
+window is shut (`grant/1` in `erlang/apps/erx_net/src/erx_tcp.erl`).
+`gen_tcp:send/2` calls the socket process, which sends the data over
+the lane in pieces of at most 64 KiB, cut also where its credit ends,
+each with no reply, and answers the caller once the last byte is sent
+(`erlang/apps/erx_net_client/src/erx_gen_tcp_core.erl`). The bytes
+are then in the socket's send buffer, as FreeBSD's `send` returns once
+`sosend` has queued them, and a send that outlives its `send_timeout`
+hands back exactly the bytes that never left, since no piece waits
+for an answer
+([design-network-stack.md, The socket process](../design-network-stack.md#the-socket-process)).
+A piece past the credit breaks the protocol, and the connection
+aborts. The connection appends each piece to its send buffer and runs
+output. All
 frames of one step go to the driver in one message, each as a header
 binary and payload sub-binaries, and the device NIF lays each in a
 DMA buffer: the one per-byte copy of the transmit path.

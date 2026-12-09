@@ -52,7 +52,8 @@ pushes its kind's socket makes:
   the socket process knows which request `N` was; a listener pushes nothing else;
 * `tcp`: `{data, Pieces}`, a proper list of 1 to 64 binaries of 1 to 65,536 bytes in all,
   counted without walking past the 64th element, so a long list costs no more; `eof`;
-  and `{error, Reason}` with `Reason` one of the end reasons;
+  `{error, Reason}` with `Reason` one of the end reasons; and `{credit, Bytes}`, send
+  credit of 1 byte to 2 MiB, more than the largest send buffer;
 * `udp`: `{datagram, Ip, Port, Data}`, an IPv4 address tuple, a port and a binary of at
   most 65,527 bytes;
 * `icmp`: `{echo, Ip, Ttl, Seq, Data}`, an echo reply: an IPv4 address tuple, a TTL from
@@ -63,8 +64,7 @@ A push of any other shape is refused (`push`), and the socket process aborts the
 **Replies.** result/2 checks a reply to a request of the socket protocol against its
 kind's reply type, its errors from that kind's closed list:
 
-* `send`: `ok`, or `epipe`, `ebusy`, `enotconn`, `badarg` or an end reason;
-  `shutdown`: `ok`, or `enotconn`, `badarg` or an end reason; `setopts`: `ok`;
+* `shutdown`: `ok`, or `enotconn`, `badarg` or an end reason; `setopts`: `ok`;
   `getopts`: `{ok, [{nodelay, Boolean}]}`; `sockname` and `peername`: `{ok, {Ip, Port}}`
   with an IPv4 address;
 * `udp_send`: `ok`, or a refusal of the datagram's path or of the driver
@@ -99,7 +99,8 @@ pid of the grant's node, or an accepted connection not of its listener's; `inter
 `resolver`, a resolver answer the resolver check refuses; `origin`, a change message
 without the grant's envelope or from another grant; `push`, a socket's push of none of
 the protocol's shapes. The socket process adds its own checks of a push: `reply`, a
-reply to no request in flight; `credit`, data past the credit outstanding; `order`, data
+reply to no request in flight; `credit`, data past the credit outstanding or send credit
+past 2 MiB outstanding; `order`, data
 or `eof` after `eof`.
 """.
 -type check() :: operation | shape | socket | interface | reason | resolver | origin | push | reply | credit | order.
@@ -108,11 +109,12 @@ or `eof` after `eof`.
 -type kind() :: tcp | tcp_listen | udp | icmp.
 
 -doc "What a request was, for result/2: the reply type its result is checked against.".
--type result_kind() :: send | shutdown | setopts | getopts | sockname | peername | udp_send | udp_connect
+-type result_kind() :: shutdown | setopts | getopts | sockname | peername | udp_send | udp_connect
                      | echo_send | close | {accept, node()}.
 
 -doc "A socket's push, as push/4 admits it.".
 -type push() :: {reply, non_neg_integer(), term()} | {data, [binary(), ...]} | eof
+              | {credit, pos_integer()}
               | {error, end_reason()}
               | {datagram, inet:ip4_address(), inet:port_number(), binary()}
               | {echo, inet:ip4_address(), 0..255, 0..16#ffff, binary()}.
@@ -145,9 +147,9 @@ or `eof` after `eof`.
 %% erx_icmp4, erx_icmp6).
 -define(END_REASONS, [closed, econnreset, econnaborted, econnrefused, etimedout, ehostunreach, enetunreach, enoprotoopt,
                       epipe, timeout]).
-%% A connection's refusals of a send and a shutdown (erx_tcp_user), the socket protocol's
-%% `badarg`, and the end that answers a send still waiting.
--define(SEND_REASONS, [epipe, ebusy, enotconn, badarg | ?END_REASONS]).
+%% The most send credit a connection may hold out, past the largest send buffer FreeBSD's
+%% sbreserve allows (sb_max_adj, about 1.78 MiB).
+-define(MAX_SEND_CREDIT, 2097152).
 -define(SHUTDOWN_REASONS, [enotconn, badarg | ?END_REASONS]).
 %% A listener's answers to an accept: a connection that ended before it was handed out,
 %% the deadline, and the socket protocol's `badarg`.
@@ -200,6 +202,9 @@ body(tcp, {data, Pieces}) ->
         error -> {refused, push}
     end;
 body(tcp, eof) -> {ok, eof};
+%% erx-seed: net-sock-credit-bound
+body(tcp, {credit, Bytes}) when is_integer(Bytes), Bytes > 0, Bytes =< ?MAX_SEND_CREDIT ->
+    {ok, {credit, Bytes}};
 body(tcp, {error, Reason}) ->
     case lists:member(Reason, ?END_REASONS) of
         true -> {ok, {error, Reason}};
@@ -233,7 +238,7 @@ result({accept, Node}, {ok, Conn}) when is_pid(Conn), node(Conn) =:= Node ->
     {ok, {ok, Conn}};
 result({accept, _Node}, {ok, _}) ->
     {refused, socket};
-result(Kind, ok) when Kind =:= send; Kind =:= shutdown; Kind =:= setopts; Kind =:= udp_send;
+result(Kind, ok) when Kind =:= shutdown; Kind =:= setopts; Kind =:= udp_send;
                       Kind =:= udp_connect; Kind =:= echo_send; Kind =:= close ->
     {ok, ok};
 result(getopts, {ok, []}) ->
@@ -253,7 +258,6 @@ result(_Kind, _Result) ->
     {refused, shape}.
 
 %% The closed list of errors each kind of request may be answered with.
-reasons(send) -> ?SEND_REASONS;
 reasons(shutdown) -> ?SHUTDOWN_REASONS;
 reasons(Kind) when Kind =:= udp_send; Kind =:= echo_send -> ?DATAGRAM_REASONS;
 reasons({accept, _}) -> ?ACCEPT_REASONS;

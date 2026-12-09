@@ -113,17 +113,18 @@ calling `tcp_output`.
 
 -include("erx_tcp.hrl").
 
--export([new/1, accepted/3, request/3, rcvd/2, drop/2, close/1, usrclosed/2, fill/3]).
+-export([new/1, accepted/3, request/3, rcvd/2, drop/2, close/1, usrclosed/2]).
 
 -export_type([request/0, reply_to/0, init/0, listener_init/0]).
 
 -doc """
-A request: `connect` (`tcp_connect`), `send` (`tcp_usr_send`), `rcvd` (`Bytes` left the
+A request: `connect` (`tcp_connect`), `send` (`tcp_usr_send`, a piece within the send
+credit), `rcvd` (`Bytes` left the
 receive buffer, read by the owner or held by a waiting recv, `tcp_usr_rcvd`), `shutdown`
 (`tcp_usr_shutdown`), `close` (`tcp_usr_close`) and `abort` (`tcp_usr_abort`).
 """.
 -type request() :: {connect, reply_to()}
-                 | {send, reply_to(), binary()}
+                 | {send, binary()}
                  | {rcvd, Bytes :: non_neg_integer()}
                  | {shutdown, reply_to(), read | write | read_write}
                  | close
@@ -153,7 +154,6 @@ generator split for the connection, the time and the socket options the step rea
                   loss := module(),
                   snd_hiwat := non_neg_integer(),
                   rcv_hiwat := non_neg_integer(),
-                  snd_lowat => non_neg_integer(),
                   gen := erx_net_rand:gen(),
                   now := integer(),
                   nodelay => boolean(),
@@ -175,7 +175,6 @@ What accepted/3 makes a control block from besides the handshake: init()'s keys 
                            loss := module(),
                            snd_hiwat := pos_integer(),
                            rcv_hiwat := non_neg_integer(),
-                           snd_lowat => non_neg_integer(),
                            gen := erx_net_rand:gen(),
                            nodelay => boolean(),
                            linger => off | non_neg_integer(),
@@ -194,8 +193,6 @@ What accepted/3 makes a control block from besides the handshake: init()'s keys 
 -define(TCPTV_KEEP_IDLE, (120 * 60 * 1000)).
 -define(TCPTV_KEEPINTVL, 75000).
 -define(TCPTV_KEEPCNT, 8).
-%% so_snd.sb_lowat's default for a stream socket (MCLBYTES, uipc_socket.c: soreserve).
--define(SND_LOWAT, 2048).
 
 -doc """
 A new control block in CLOSED (`tcp_newtcpcb`): the default MSS of the family, timestamps,
@@ -225,7 +222,6 @@ new(#{family := Family, local := Local, remote := Remote, iss := Iss, ts_offset 
          loss = Loss, loss_state = Loss:init(#{sack => false}),
          sendlog = erx_tcp_sendlog:new(Iss),
          sndbuf = erx_tcp_sndbuf:new(), snd_hiwat = SndHiwat,
-         snd_lowat = min(maps:get(snd_lowat, Init, ?SND_LOWAT), SndHiwat),
          rcv_hiwat = RcvHiwat,
          reass = erx_tcp_reass:new(), rcv_sack = erx_tcp_sack:new(),
          rcvtime = Now,
@@ -313,8 +309,8 @@ request({connect, From}, #tcb{state = closed} = Tcb, Ctx) ->
     {(connect(Tcb, Ctx))#tcb{connect_waiter = From}, []};
 request({connect, From}, Tcb, _) ->
     {Tcb, [{reply, From, {error, already_connected(Tcb)}}]};
-request({send, From, Data}, Tcb, _) when is_binary(Data) ->
-    send(From, Data, Tcb);
+request({send, Data}, Tcb, _) when is_binary(Data) ->
+    send(Data, Tcb);
 request({rcvd, Bytes}, Tcb, _) when is_integer(Bytes), Bytes >= 0 ->
     {rcvd(Bytes, Tcb), []};
 request({shutdown, From, How}, Tcb, Ctx) when How =:= read; How =:= write; How =:= read_write ->
@@ -343,34 +339,17 @@ already_connected(_) -> eisconn.
 connect(#tcb{deadlines = Deadlines, keep_init = KeepInit} = Tcb, #tcp_ctx{now = Now}) ->
     Tcb#tcb{state = syn_sent, deadlines = Deadlines#deadlines{keep = Now + ms(KeepInit)}}.
 
-%% tcp_usr_send for a stream without out-of-band data, with sosend's admission: EPIPE after
-%% shutdown, ENOTCONN before the connection is established. The buffer takes what fits
-%% under its high watermark; the caller waits with the rest (erx_tcp's settling moves it in
-%% as space opens) and is answered once all of it is in. One send waits at a time: the
-%% connection process holds later ones until it is answered, so another is refused.
-send(From, _, #tcb{snd_closed = true} = Tcb) ->
-    {Tcb, [{reply, From, {error, epipe}}]};
-send(From, _, #tcb{send_waiter = {_, _}} = Tcb) ->
-    {Tcb, [{reply, From, {error, ebusy}}]};
-send(From, Data, #tcb{state = State} = Tcb) ->
-    case erx_tcp:have_established(State) of
-        false -> {Tcb, [{reply, From, {error, enotconn}}]};
-        true -> fill(From, Data, Tcb)
-    end.
-
--doc """
-Moves as much of `Data` into the send buffer as its high watermark leaves room for, and
-answers `From` once all of it is in; otherwise `From` waits with the rest.
-""".
--spec fill(gen_server:from(), binary(), #tcb{}) -> {#tcb{}, [erx_tcp:action()]}.
-fill(From, Data, #tcb{sndbuf = Buf, snd_hiwat = Hiwat} = Tcb) ->
-    Take = min(byte_size(Data), max(0, Hiwat - erx_tcp_sndbuf:size(Buf))),
-    <<Part:Take/binary, Rest/binary>> = Data,
-    Tcb1 = Tcb#tcb{sndbuf = erx_tcp_sndbuf:append(Buf, Part)},
-    case Rest of
-        <<>> -> {Tcb1#tcb{send_waiter = none}, [{reply, From, ok}]};
-        _ -> {Tcb1#tcb{send_waiter = {From, Rest}}, []}
-    end.
+%% tcp_usr_send for a stream without out-of-band data, which never waits: the socket
+%% process sends only within the credit the step granted and never after it shut the
+%% write side, as sosend hands tcp_usr_send only what sbspace has room for and nothing
+%% after SBS_CANTSENDMORE (docs/design-network-stack.md, "Send credit"). A piece past the
+%% credit, or after the shutdown, breaks the protocol: the break is counted and the
+%% connection aborts, with a RST once it has received a SYN.
+send(Data, #tcb{snd_closed = false, snd_credit = Credit, sndbuf = Buf} = Tcb)
+  when byte_size(Data) =< Credit ->
+    {Tcb#tcb{snd_credit = Credit - byte_size(Data), sndbuf = erx_tcp_sndbuf:append(Buf, Data)}, []};
+send(_Data, Tcb) ->
+    {drop(Tcb, econnaborted), [{count, send_credit}]}.
 
 %% tcp_usr_shutdown: SHUT_RD flushes the receive side (sorflush), SHUT_WR and SHUT_RDWR
 %% also close the send side and take tcp_usrclosed's transition. A connection that is

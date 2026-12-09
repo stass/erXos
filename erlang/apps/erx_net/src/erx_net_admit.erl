@@ -47,10 +47,11 @@ socket, `icmp` for an echo socket, names the requests it takes. `Msg` must be
 `{erx_net, SockProc, Body}` from that very socket process; anything else, an envelope of
 another domain included, is `unknown`, for the socket to drop and count, and no reply goes
 to a party that is not its socket process. `Body` must be `{credit, Bytes}` with `Bytes`
-from 1 to 64 MiB, or
+from 1 to 64 MiB, for a `tcp` socket `{send, Piece}` with `Piece` a binary of 1 to 64 KiB,
+a piece within the send credit that is never answered, or
 `{call, N, Request}` with `N` a request count and `Request` one of its kind's requests:
 
-* `tcp`: `{send, Piece}` (a binary of at most 64 KiB), `{shutdown, How}`, `close`,
+* `tcp`: `{shutdown, How}`, `close`,
   `{setopts, [{nodelay, Boolean}]}`, `{getopts, [nodelay]}`, `sockname` or `peername`;
 * `tcp_listen`: `{accept, SockProc, Timeout}`, with `SockProc` a pid of the grantee's
   domain (of this node when the grantee is `local`) and `Timeout` as for `tcp_connect`;
@@ -133,8 +134,9 @@ socket.
 
 -doc "A socket protocol request, as request/4 admits it.".
 -type request() :: {credit, pos_integer()}
+                 | {send, binary()}
                  | {call, non_neg_integer(),
-                    {send, binary()} | {shutdown, read | write | read_write} | close
+                    {shutdown, read | write | read_write} | close
                     | {setopts, [{nodelay, boolean()}]} | {getopts, [nodelay]} | sockname | peername
                     | {send_to, inet:ip4_address(), inet:port_number(), binary()}
                     | {connect, inet:ip4_address(), 1..16#ffff}
@@ -295,6 +297,8 @@ request(_Kind, _Origin, _SockProc, _Message) ->
 
 body(_Kind, _Origin, {credit, Bytes}) when is_integer(Bytes), Bytes > 0, Bytes =< ?MAX_CREDIT ->
     {ok, {credit, Bytes}};
+body(tcp, _Origin, {send, Piece}) when is_binary(Piece), byte_size(Piece) > 0, byte_size(Piece) =< ?PIECE ->
+    {ok, {send, Piece}};
 body(Kind, Origin, {call, N, Request}) when is_integer(N), N >= 0 ->
     case call(Kind, Request) andalso of_grantee(Request, Origin) of
         true -> {ok, {call, N, Request}};
@@ -311,7 +315,6 @@ of_grantee({accept, SockProc, _}, local) -> node(SockProc) =:= node();
 of_grantee({accept, SockProc, _}, Grantee) -> domain(SockProc) =:= Grantee;
 of_grantee(_Request, _Origin) -> true.
 
-call(tcp, {send, Piece}) -> is_binary(Piece) andalso byte_size(Piece) =< ?PIECE;
 call(tcp, {shutdown, How}) -> How =:= read orelse How =:= write orelse How =:= read_write;
 call(Kind, {setopts, []}) when Kind =:= tcp; Kind =:= tcp_listen -> true;
 call(Kind, {setopts, [{nodelay, B}]}) when Kind =:= tcp; Kind =:= tcp_listen -> is_boolean(B);

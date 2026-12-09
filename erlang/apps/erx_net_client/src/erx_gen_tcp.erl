@@ -24,7 +24,7 @@ or the listener. In `opening` it asks the grant through erx_inet:open/1, which c
 the answer, and takes the socket and the grant's origin exactly as it takes an accepted
 connection (**Accepting**). From then on, in `open` for a connection and `listening`
 for a listener, it talks to its socket only
-in the socket protocol, `{erx_net, Sender, Body}`: it sends requests and credit, and
+in the socket protocol, `{erx_net, Sender, Body}`: it sends requests, pieces and credit, and
 takes the socket's replies and pushes through erx_sock_admit:push/4, which leaves out
 (`unknown`, dropped and counted) what is not its socket's from the socket's domain.
 What to send, present and answer is decided by erx_gen_tcp_core's pure step; this
@@ -457,6 +457,9 @@ perform([{stop, Reason}], D, _Timers) ->
     {stop, Reason, D};
 perform([{request, N, Request} | Rest], #data{sock = Sock} = D, Timers) ->
     Sock ! {erx_net, self(), {call, N, Request}},
+    perform(Rest, D, Timers);
+perform([{send, Piece} | Rest], #data{sock = Sock} = D, Timers) ->
+    Sock ! {erx_net, self(), {send, Piece}},
     perform(Rest, D, Timers);
 perform([{credit, Bytes} | Rest], #data{sock = Sock} = D, Timers) ->
     Sock ! {erx_net, self(), {credit, Bytes}},

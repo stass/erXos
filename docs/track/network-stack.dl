@@ -1951,4 +1951,31 @@ item(id: :network_tcp_send_credit_not_built, title: "network, TCP send credit is
     """).
   see(target: "docs/design-network-stack.md#the-socket-process").
   tag(name: :bug).
+  closed(as: :done, note: "send credit as design-network-stack.md states it: erx_tcp:grant/1, erx_gen_tcp_core:pump/2; no piece is ever in flight, so Rest is exactly the bytes not sent; test/host/erx_tcp_send_credit_test.rb").
+}
+
+item(id: :network_tcp_send_credit_review_mediums, title: "network, TCP send credit: credit pushed in SYN-SENT, and verification thinner than the design's", severity: :medium) {
+  body(text: """
+    network, send credit (design-network-stack.md, "Send credit"; review of its landing).
+    An active open's connection has its socket process as owner from `init`, so
+    `erx_tcp_conn:grant_credit/1` pushes the first `{credit, Bytes}` in SYN-SENT, where the
+    design says a fresh connection pushes nothing before its first receive credit. It
+    works because the socket process is blocked in the open's `gen_server:call` and takes
+    the push only once `open`; an `opening` state that ever handled info would drop the
+    grant and leave every send waiting until the connection ends. The fix by construction:
+    an active open starts as `{bound, SockProc}`, as an accepted connection does. The
+    verification is also thinner than the design's: the grant rule is checked by four
+    hand cases, not over every state up to 8 bytes; erx_tcp_send_credit_tests grants
+    credit arbitrarily, with no socket model applying the rule, so "no send waits while
+    the rule owes credit" is not explored; erx_tcp_explore checks no
+    `size(sndbuf) + snd_credit =< snd_hiwat` or progress invariant; and two of the
+    design's seeded faults are planted. Lesser: the `send_credit` count dies with the
+    connection it ends (only the client's `econnaborted` shows the break);
+    `{buffer, snd, Bytes}` sets `snd_hiwat` outright, so "the high watermark never falls"
+    holds by its two writers, not by construction; an end after `eof` reaches the send in
+    progress as `closed`, and the first send after an end is answered `closed`, not the
+    reason the design keeps for it.
+    """).
+  see(target: "docs/design-network-stack.md#the-socket-process").
+  tag(name: :bug).
 }

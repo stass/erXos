@@ -1149,7 +1149,7 @@ holds is not counted, a residual ([Residuals](#residuals)).
 | Path | Local messages | Lane crossings | Copies in the network domain |
 | --- | --- | --- | --- |
 | receive, TCP segment | driver to interface (per batch), interface to connection (per batch); in the owner's domain, socket process to owner (per delivery) | one per push of up to a piece, and one credit message per half of the socket process's target, in every active mode | one, `erx_device:complete/3`, which also sums the frame |
-| transmit, TCP segment | in the owner's domain, caller to socket process and back (per `send` call); connection to driver (per step) | one per piece of a `send`, each sent after the reply to the one before, and one send credit message per half of the send buffer acknowledged | one, `post_frame/4`, which cuts runs and finishes checksums as it copies, one call and one doorbell per burst within the device call's bounds |
+| transmit, TCP segment | in the owner's domain, caller to socket process and back (per `send` call); connection to driver (per step) | one per piece of a `send`, never answered, sent within the send credit, and one send credit message per half of the send buffer acknowledged | one, `post_frame/4`, which cuts runs and finishes checksums as it copies, one call and one doorbell per burst within the device call's bounds |
 | receive, UDP datagram | driver to interface, interface to socket; in the owner's domain, socket process to owner | one per datagram, and one credit message per half of the socket process's target | one |
 | ARP, neighbour discovery, ICMP echo, SYN | driver to interface; replies interface to driver | none | one each way |
 
@@ -5564,10 +5564,12 @@ layer, and send credit is `sbspace` carried across the lane. So:
   reservation at the grant covers, and no `send` waits in the network
   domain;
 * bytes past the send credit, or after the socket process has sent the
-  connection `shutdown` of its write side or `close`, break the protocol:
-  the connection counts the break, aborts with a RST and pushes
+  connection `shutdown` of its write side, break the protocol: the
+  connection counts the break, aborts with a RST and pushes
   `{error, econnaborted}`; only a socket process that breaks the protocol
-  meets it;
+  meets it. A piece after `close` finds a connection with no owner and is
+  dropped and counted `unknown`, as is every message of a party that is
+  not its socket process;
 * a grant that would take the credit outstanding past 2 MiB, more than the
   largest send buffer `sbreserve` allows (`sb_max_adj`, about 1.78 MiB),
   breaks the protocol the other way, and the socket process aborts the
@@ -5604,10 +5606,20 @@ What a waiting `send` meets follows OTP's socket backend,
   `{error, econnreset}` under `show_econnreset`, and the socket then
   closes (`gen_tcp_socket.erl:932-933`, `:2739-2792`); stock's inet
   driver answers `{error, closed}` and closes too (`tcp_send_error`). No
-  byte follows the `shutdown`, so none breaks the protocol.
-* **`close/1`.** Every waiting send is answered `{error, closed}`, its
-  rest dropped, and the socket process stops; bytes already sent reach
-  the send buffer before the FIN.
+  byte follows the `shutdown`, so none breaks the protocol. The
+  `shutdown` itself is answered `ok`. Stock's `shutdown/2` calls
+  `socket:shutdown/2` on the socket at once (`gen_tcp_socket.erl:665-666`)
+  rather than queueing behind the send, and the send meets the shut side
+  only afterwards, as FreeBSD's `sosend` checks `SBS_CANTSENDMORE` again
+  each time it wakes from waiting for room (`uipc_socket.c:2407-2413`).
+  And the write side is shut as the caller asked: the `close` that
+  follows sends the connection's FIN behind the bytes already sent. With
+  no send waiting, the `shutdown` goes to the connection and is answered
+  with its result.
+* **`close/1`.** Every call the socket process holds, a waiting send or
+  recv, a request in flight or an accept, is answered `{error, closed}`,
+  a send's rest dropped, and the socket process stops; bytes already sent
+  reach the send buffer before the FIN.
 * **The end.** One send is shown the end's reason, curated as
   `gen_tcp_socket` curates it (`curated_error_reason`,
   `gen_tcp_socket.erl:2777-2792`): a reset, an abort or a broken pipe as

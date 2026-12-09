@@ -200,6 +200,7 @@ taken(Origin, Sock, {erx_origin, Origin, {erx_net, Sock, Body}}) when Origin =/=
 taken(_Origin, _Sock, _Message) -> unknown.
 
 body_ok(_Kind, _Origin, {credit, Bytes}) -> within(Bytes, 1, 67108864);
+body_ok(tcp, _Origin, {send, Piece}) -> is_binary(Piece) andalso within(byte_size(Piece), 1, 65536);
 body_ok(Kind, Origin, {call, N, Request}) ->
     is_integer(N) andalso N >= 0 andalso call_ok(Kind, Request) andalso acceptor_ok(Request, Origin);
 body_ok(_Kind, _Origin, _) -> false.
@@ -210,7 +211,6 @@ acceptor_ok({accept, Acceptor, _}, local) -> node(Acceptor) =:= node();
 acceptor_ok({accept, Acceptor, _}, Grantee) -> creation(Acceptor) =:= Grantee;
 acceptor_ok(_Request, _Origin) -> true.
 
-call_ok(tcp, {send, Piece}) -> is_binary(Piece) andalso byte_size(Piece) =< 65536;
 call_ok(tcp, {shutdown, How}) -> lists:member(How, [read, write, read_write]);
 call_ok(Kind, {setopts, Options}) when Kind =:= tcp; Kind =:= tcp_listen -> lists:member(Options, [[], [{nodelay, true}], [{nodelay, false}]]);
 call_ok(tcp, {getopts, Options}) -> lists:member(Options, [[], [nodelay]]);
@@ -232,6 +232,7 @@ socket_body() ->
     case rand:uniform(10) of
         1 -> {credit, pick([1, 64, 67108864, 67108865, 0, -1, 1 bsl 70, 1.0, x])};
         2 -> {credit, rand:uniform(1000)};
+        3 -> {send, piece()};
         10 -> garbage();
         _ -> {call, pick([0, 1, 1 bsl 40, -1, x, 1.5]), socket_call()}
     end.
@@ -426,14 +427,13 @@ end_reasons() ->
     [closed, econnreset, econnaborted, econnrefused, etimedout, ehostunreach, enetunreach, enoprotoopt, epipe, timeout].
 
 %% What each kind of socket request may be answered with, besides its `ok`.
-kind_reasons(send) -> [epipe, ebusy, enotconn, badarg | end_reasons()];
 kind_reasons(shutdown) -> [enotconn, badarg | end_reasons()];
 kind_reasons(Kind) when Kind =:= udp_send; Kind =:= echo_send ->
     [edestaddrreq, emsgsize, enobufs, enetunreach, ehostunreach, eaddrnotavail, eacces, einval, badarg];
 kind_reasons({accept, _}) -> [econnaborted, timeout, badarg];
 kind_reasons(_) -> [badarg].
 
-result_kinds() -> [send, shutdown, setopts, getopts, sockname, peername, udp_send, udp_connect, echo_send, close,
+result_kinds() -> [shutdown, setopts, getopts, sockname, peername, udp_send, udp_connect, echo_send, close,
                     {accept, node()}].
 
 %% Every reason of any list above, and some of none.
@@ -703,6 +703,11 @@ push_verdict(tcp, {data, Pieces} = Body) ->
         false -> {refused, push}
     end;
 push_verdict(tcp, eof) -> {ok, eof};
+push_verdict(tcp, {credit, Bytes} = Body) ->
+    case is_integer(Bytes) andalso within(Bytes, 1, 2097152) of
+        true -> {ok, Body};
+        false -> {refused, push}
+    end;
 push_verdict(tcp, {error, Reason} = Body) ->
     case lists:member(Reason, end_reasons()) of
         true -> {ok, Body};
@@ -720,7 +725,7 @@ pieces_ok(Pieces) ->
         andalso within(lists:sum([byte_size(Piece) || Piece <- Pieces]), 1, 65536).
 
 push_body() ->
-    case rand:uniform(12) of
+    case rand:uniform(13) of
         1 -> {reply, pick([0, 1, 1 bsl 40, -1, x, 1.5]), garbage()};
         2 -> {reply, rand:uniform(100), result_value()};
         3 -> {reply, rand:uniform(100), ok};
@@ -730,6 +735,7 @@ push_body() ->
         7 -> {datagram, address(), port(), datagram()};
         8 -> {echo, address(), pick([0, 64, 255, 256, -1, x]), port(), datagram()};
         9 -> pick([{datagram, {10, 0, 2, 3}, 53}, {echo, {10, 0, 2, 3}, 64, 1}]);
+        10 -> {credit, pick([0, 1, 2097152, 2097153, 1 bsl 40, -1, 1.0, x])};
         _ -> {data, pieces()}
     end.
 
@@ -762,7 +768,7 @@ pieces() ->
 %% --- result/2 --------------------------------------------------------------------
 
 result() ->
-    Kind = pick(result_kinds()),
+    Kind = pick([{accept, node()} | result_kinds()]),  % an accept twice as often: its node check is the rarest
     Result = result_value(),
     judge(result, fun() -> erx_sock_admit:result(Kind, Result) end, expected_result(Kind, Result), {Kind, Result}).
 
@@ -773,7 +779,7 @@ result_value() ->
                    {ok, [{nodelay, true}, {nodelay, true}]}, {ok, [nodelay]}, {ok, x}]);
         3 -> {ok, {pick([gen_ip4(), gen_ip4(), {10, 0, 2, 3}]), port(0)}};
         4 -> {ok, {gen_ip6(), 80}};
-        5 -> {ok, pick([self(), self(), pid(other_node(), 5), sock, make_ref()])};
+        5 -> {ok, pick([self(), self(), pid(other_node(), 5), pid(other_node(), 5), sock, make_ref()])};
         6 -> {error, pick([econnaborted, timeout])};
         7 -> {error, timeout};
         8 -> {error, reason()};
@@ -792,7 +798,7 @@ expected_result(Kind, Result) ->
     end.
 
 result_ok(Kind, ok) ->
-    lists:member(Kind, [send, shutdown, setopts, udp_send, udp_connect, echo_send, close]);
+    lists:member(Kind, [shutdown, setopts, udp_send, udp_connect, echo_send, close]);
 result_ok(getopts, {ok, []}) ->
     true;
 result_ok(getopts, {ok, [{nodelay, Boolean}]}) ->

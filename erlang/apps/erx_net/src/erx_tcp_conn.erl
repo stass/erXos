@@ -54,11 +54,14 @@ only party it talks to after the connect. It takes the socket process's messages
 `{erx_net, SockProc, Body}`, bare when its grantee is `local` or in the envelope of the
 grantee's domain, through erx_net_admit:request/3; any other message is dropped and
 counted (`unknown`), so no reply goes to a party of another domain. Each `{call, N,
-Request}` is answered `{erx_net, self(), {reply, N, Result}}`, at once or, for `send` and
-`shutdown`, when the step answers. At most 64 are in flight, and only one `send`: past
-either, or under an `N` already in flight, the request is answered `{error, badarg}`,
-which only a socket process that breaks the protocol meets. `{credit, Bytes}` adds to the
-bytes the connection may push, up to 64 MiB. It pushes `{data, Pieces}`, each at most a
+Request}` is answered `{erx_net, self(), {reply, N, Result}}`, at once or, for
+`shutdown`, when the step answers. At most 64 are in flight: past that, or under an `N`
+already in flight, the request is answered `{error, badarg}`, which only a socket process
+that breaks the protocol meets. `{send, Piece}` is never answered: it brings bytes within
+the send credit the step granted, which the connection pushes as `{credit, Bytes}` once
+its socket process is its owner, and a piece past that credit aborts the connection
+(docs/design-network-stack.md, "Send credit"). `{credit, Bytes}` from the socket process
+adds to the bytes the connection may push, up to 64 MiB. It pushes `{data, Pieces}`, each at most a
 piece, 64 KiB, of at most 64 of the receive queue's binaries; then `eof` once every byte
 before the peer's FIN is pushed, and `{error, Reason}` as its last push when it ends with
 the socket process still its owner.
@@ -68,9 +71,9 @@ step keeps the bytes it delivered counted until they are pushed (`rcv_buffered`)
 receive queue holds at most the receive buffer, whatever the peer sends or the socket
 process grants. A payload smaller than a quarter of its frame is copied out as it is
 queued, so tiny segments do not keep their frames alive. The send buffer holds at most its
-high watermark and one piece beyond it, the piece whose reply waits for room. What a client
+high watermark, since a piece arrives only within the credit granted. What a client
 domain can make the connection hold in requests is 64 requests of the protocol's bounded
-shapes, one of them a piece.
+shapes, and in pieces its send credit.
 
 **Raises.** A step over segments or a report that raises is counted as `raised` and the
 connection keeps its state from before it, so segments that trip a bug cost only the
@@ -173,7 +176,8 @@ pid and sender credit, under which a refused connection hands back its RST.
                 token :: reference(),                % names this connection to the grant
                 buffers = held :: held | released,   % released in TIME-WAIT once the owner closed
                 push_credit = 0 :: non_neg_integer(), % bytes the socket process granted
-                pending = #{} :: #{non_neg_integer() => send | shutdown}, % requests in flight
+                pending = #{} :: #{non_neg_integer() => shutdown}, % requests in flight
+                send_grant = 0 :: non_neg_integer(), % send credit the step granted, not yet pushed
                 rcvq = [] :: [binary()],             % newest first
                 rcv_bytes = 0 :: non_neg_integer(),
                 eof = false :: boolean(),            % the peer's FIN
@@ -435,19 +439,16 @@ handle_info(Msg, #state{origin = Origin, owner = Owner} = S) ->
 
 %% --- The socket protocol -----------------------------------------------------------
 
-%% A request of the socket process, admitted by erx_net_admit. `send` and `shutdown` are
-%% answered when the step answers them, under `{call, N}`; the rest at once.
+%% A request of the socket process, admitted by erx_net_admit. A piece is never answered;
+%% `shutdown` is answered when the step answers it, under `{call, N}`; the rest at once.
 request({credit, Bytes}, #state{push_credit = Credit} = S) ->
     settle(S#state{push_credit = min(Credit + Bytes, ?MAX_PUSH_CREDIT)});
 request({call, N, _}, #state{pending = Pending} = S)
   when is_map_key(N, Pending); map_size(Pending) >= ?MAX_IN_FLIGHT ->
     %% Refused without touching Pending: an N already in flight keeps its entry.
     {noreply, push({reply, N, {error, badarg}}, S)};
-request({call, N, {send, Piece}}, #state{pending = Pending} = S) ->
-    case lists:member(send, maps:values(Pending)) of
-        true -> {noreply, push({reply, N, {error, badarg}}, S)};
-        false -> settle(step({user, {send, {call, N}, Piece}}, S#state{pending = Pending#{N => send}}))
-    end;
+request({send, Piece}, S) ->
+    settle(step({user, {send, Piece}}, S));
 request({call, N, {shutdown, How}}, #state{pending = Pending} = S) ->
     settle(step({user, {shutdown, {call, N}, How}}, S#state{pending = Pending#{N => shutdown}}));
 request({call, _N, close}, S) ->
@@ -608,6 +609,10 @@ perform({reset, Segment}, #state{path = #{next_hop := NextHop, src := Src} = Pat
         {error, Reason} ->
             count(Reason, S)
     end;
+perform({grant, Bytes}, #state{send_grant = Owed} = S) ->
+    S#state{send_grant = Owed + Bytes};
+perform({count, Reason}, S) ->
+    count(Reason, S);
 perform(charge_rst, #state{path = Path} = S) ->
     sent(erx_net_tx:hand(Path, charge_rst), if_full, S);
 perform({reinject, _Segment}, S) ->
@@ -662,7 +667,7 @@ owner_closed(#state{owner_ref = Ref} = S) ->
 %% left the buffer is what it counted before the pushes less what it counts after, so no way
 %% of pushing can give the step more or less than it took.
 settle(S0) ->
-    S1 = hand_over(S0),
+    S1 = hand_over(grant_credit(S0)),
     case S0#state.rcv_bytes - S1#state.rcv_bytes of
         0 ->
             S = release_buffers(tell_end(S1)),
@@ -686,6 +691,17 @@ rcvd(Released, #state{tcb = Tcb0} = S) ->
         {quiet, Tcb} -> S#state{tcb = Tcb};
         step -> step({user, {rcvd, Released}}, S)
     end.
+
+%% The send credit the step granted, pushed once the socket process is the owner, before
+%% the bytes and the end; dropped once there is none.
+grant_credit(#state{send_grant = 0} = S) ->
+    S;
+grant_credit(#state{owner = none} = S) ->
+    S#state{send_grant = 0};
+grant_credit(#state{owner = Owner, send_grant = Owed} = S) when is_pid(Owner) ->
+    push({credit, Owed}, S#state{send_grant = 0});
+grant_credit(S) ->
+    S.
 
 %% The receive queue pushed in pieces while the socket process's credit lasts; dropped
 %% whole once there is no socket process.

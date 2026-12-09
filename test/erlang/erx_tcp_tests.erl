@@ -16,12 +16,15 @@
 
 ctx(Now) -> #tcp_ctx{now = Now, credit = 64, mtu = 1500, loopback = false}.
 
+%% A new control block whose socket process already holds the whole send buffer's credit,
+%% so no step here grants more (the grant rule's cases are erx_tcp_send_credit_tests').
 new() ->
-    erx_tcp_user:new(#{family => inet, local => {<<10, 0, 0, 1>>, 4000},
-                       remote => {<<10, 0, 0, 2>>, 80}, iss => 1000, ts_offset => 7,
-                       cc => erx_tcp_cc_newreno, loss => erx_tcp_loss_dupack,
-                       snd_hiwat => 100, rcv_hiwat => 65536,
-                       gen => erx_net_rand:new(<<0:128>>), now => ?T0}).
+    Tcb = erx_tcp_user:new(#{family => inet, local => {<<10, 0, 0, 1>>, 4000},
+                             remote => {<<10, 0, 0, 2>>, 80}, iss => 1000, ts_offset => 7,
+                             cc => erx_tcp_cc_newreno, loss => erx_tcp_loss_dupack,
+                             snd_hiwat => 100, rcv_hiwat => 65536,
+                             gen => erx_net_rand:new(<<0:128>>), now => ?T0}),
+    Tcb#tcb{snd_credit = 100}.
 
 %% A connection in State with its handshake done at T0.
 in(State) ->
@@ -110,10 +113,9 @@ linger_zero_drops_with_rst_test() ->
     ?assertEqual([{notify, closed}, finish], after_rst(Actions)).
 
 abort_test() ->
-    {T, Actions} = step({user, abort}, (in(established))#tcb{send_waiter = {?FROM, <<"x">>}}, ?T0),
-    ?assertEqual([{reply, ?FROM, {error, econnaborted}}, {notify, {error, econnaborted}},
-                  {notify, closed}, finish], after_rst(Actions)),
-    ?assertEqual({none, infinity}, {T#tcb.send_waiter, erx_tcp:next_deadline(T)}).
+    {T, Actions} = step({user, abort}, in(established), ?T0),
+    ?assertEqual([{notify, {error, econnaborted}}, {notify, closed}, finish], after_rst(Actions)),
+    ?assertEqual(infinity, erx_tcp:next_deadline(T)).
 
 drop_reports_the_soft_error_on_timeout_test() ->
     T = erx_tcp_user:drop((in(established))#tcb{soft_error = ehostunreach}, etimedout),
@@ -124,64 +126,19 @@ drop_reports_the_soft_error_on_timeout_test() ->
 %% --- tcp_usr_send, tcp_usr_rcvd, tcp_usr_shutdown ---
 
 send_test() ->
-    {_, NotYet} = step({user, {send, ?FROM, <<"x">>}}, (new())#tcb{state = syn_sent}, ?T0),
-    ?assertMatch([{reply, _, {error, enotconn}}, {transmit, _}], NotYet),
-    {T1, Now} = step({user, {send, ?FROM, binary:copy(<<"a">>, 100)}}, in(established), ?T0),
-    ?assertEqual([{reply, ?FROM, ok}], Now),
-    %% The buffer is at its high watermark (100): the caller waits with its bytes, nothing
-    %% past the watermark is buffered, and a second send is refused.
-    {T2, Later} = step({user, {send, ?FROM, <<"bc">>}}, T1, ?T0),
-    ?assertEqual({[], {?FROM, <<"bc">>}, 100},
-                 {Later, T2#tcb.send_waiter, erx_tcp_sndbuf:size(T2#tcb.sndbuf)}),
-    ?assertEqual([{reply, other, {error, ebusy}}],
-                 element(2, step({user, {send, other, <<"d">>}}, T2, ?T0))),
-    %% One byte acknowledged: not enough free space to wake the writer for its two bytes.
-    {T3, []} = step({user, {rcvd, 0}}, T2#tcb{sndbuf = erx_tcp_sndbuf:drop(T2#tcb.sndbuf, 1)}, ?T0),
-    ?assertMatch({_, <<"bc">>}, T3#tcb.send_waiter),
-    {T4, Answered} = step({user, {rcvd, 0}}, T3#tcb{sndbuf = erx_tcp_sndbuf:drop(T3#tcb.sndbuf, 50)}, ?T0),
-    ?assertEqual({[{reply, ?FROM, ok}], none, 51},
-                 {Answered, T4#tcb.send_waiter, erx_tcp_sndbuf:size(T4#tcb.sndbuf)}).
-
-%% An ACK that empties the send buffer moves the waiting writer's bytes in, and the same step
-%% sends them: nothing else may follow to send them, since one batch can carry every ACK of
-%% what was in flight (the tap transport reads a burst's ACKs in one call). The buffer keeps
-%% its size, autosizing off, so the writer waits.
-an_ack_that_frees_room_sends_the_waiting_writers_bytes_test() ->
-    Open = (in(established))#tcb{snd_wnd = 65535, max_sndwnd = 65535, snd_autosize = false},
-    T0 = Open#tcb{ccv = (Open#tcb.ccv)#ccv{cwnd = 65535}},
-    {T1, First} = step({user, {send, ?FROM, binary:copy(<<"a">>, 100)}}, T0, ?T0),
-    ?assertEqual({[1001], 100}, {seqs(First), payload_bytes(First)}),
-    {T2, []} = step({user, {send, ?FROM, binary:copy(<<"b">>, 100)}}, T1, ?T0),
-    Ack = {#tcp{sport = 80, dport = 4000, seq = 5001, ack = 1101, flags = ?TH_ACK, win = 65535,
-                urp = 0, opts = #tcp_opts{}}, <<>>, 0, unicast},
-    {T3, Second} = step({segments, [Ack]}, T2, ?T0 + ?S(1)),
-    ?assertEqual({[1101], 100, true, none},
-                 {seqs(Second), payload_bytes(Second), lists:member({reply, ?FROM, ok}, Second),
-                  T3#tcb.send_waiter}).
-
-%% A writer still waiting when the send side closes is answered EPIPE, as sosend answers
-%% after its sbwait, and none of its bytes enter the buffer behind the FIN. The buffer keeps
-%% its size, autosizing off, so the writer waits.
-a_writer_waiting_when_the_send_side_closes_gets_epipe_test() ->
-    Open = (in(established))#tcb{snd_wnd = 65535, max_sndwnd = 65535, snd_autosize = false},
-    T0 = Open#tcb{ccv = (Open#tcb.ccv)#ccv{cwnd = 65535}},
-    {T1, _} = step({user, {send, ?FROM, binary:copy(<<"a">>, 100)}}, T0, ?T0),
-    {T2, []} = step({user, {send, ?FROM, binary:copy(<<"b">>, 100)}}, T1, ?T0),
-    {T3, Closed} = step({user, {shutdown, other, write}}, T2, ?T0),
-    ?assertEqual({true, none, 100},
-                 {lists:member({reply, ?FROM, {error, epipe}}, Closed), T3#tcb.send_waiter,
-                  erx_tcp_sndbuf:size(T3#tcb.sndbuf)}).
-
-seqs(Actions) -> [Seq || {transmit, Segs} <- Actions, {#tcp{seq = Seq}, _, _} <- Segs].
-
-payload_bytes(Actions) ->
-    lists:sum([iolist_size(P) || {transmit, Segs} <- Actions, {_, _, P} <- Segs]).
+    %% A piece within the credit goes into the send buffer and spends its credit.
+    {T, Actions} = step({user, {send, <<"abc">>}}, in(established), ?T0),
+    ?assertEqual({97, 3, []}, {T#tcb.snd_credit, erx_tcp_sndbuf:size(T#tcb.sndbuf), Actions}).
 
 send_after_shutdown_test() ->
     {T, [{reply, _, ok}, {transmit, _}]} = step({user, {shutdown, ?FROM, write}}, in(close_wait), ?T0),
     ?assertEqual(last_ack, T#tcb.state),
-    ?assertEqual([{reply, ?FROM, {error, epipe}}],
-                 element(2, step({user, {send, ?FROM, <<"x">>}}, T, ?T0))).
+    %% The socket process sends nothing after the shutdown: a piece then breaks the
+    %% protocol, is counted, and aborts the connection with a RST.
+    {_, Actions} = step({user, {send, <<"x">>}}, T#tcb{snd_credit = 1}, ?T0),
+    ?assert(lists:member({count, send_credit}, Actions)),
+    ?assert(ended(Actions)),
+    ?assertMatch([_], [S || {transmit, [{#tcp{flags = F}, _, _} = S]} <- Actions, F band ?TH_RST =/= 0]).
 
 shutdown_read_flushes_the_receive_side_test() ->
     {T, [{reply, _, ok}]} =
@@ -362,8 +319,8 @@ sndbuf_test() ->
 %% --- regressions from review ---
 
 a_new_block_survives_events_before_connect_test() ->
-    {T, Actions} = step({user, {send, ?FROM, <<"x">>}}, new(), ?T0),
-    ?assertEqual([{reply, ?FROM, {error, enotconn}}], Actions),
+    {T, Actions} = step({user, {rcvd, 0}}, new(), ?T0),
+    ?assertEqual([], Actions),
     ?assertEqual({[], []}, {element(2, step({buffer, snd, 50}, T, ?T0)),
                             element(2, step({expired, ?T0}, T, ?T0))}).
 

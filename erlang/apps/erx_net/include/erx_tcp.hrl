@@ -103,7 +103,6 @@
     %% SB_AUTOSIZE on so_snd: output may grow the send buffer (erx_tcp_output:
     %% sndbuf_autoscale/2) until a reservation is refused.
     snd_autosize = true :: boolean(),
-    snd_lowat :: non_neg_integer(),             % so_snd.sb_lowat: free space that wakes a writer
     rcv_hiwat :: non_neg_integer(),             % so_rcv.sb_hiwat
     rcv_buffered = 0 :: non_neg_integer(),      % sbavail(&so->so_rcv)
     snd_closed = false :: boolean(),            % SBS_CANTSENDMORE
@@ -148,10 +147,11 @@
     soft_error = none :: none | atom(),
     reset_peer = false :: boolean(),
 
-    %% The callers waiting on the connection: `connect` until it is established or ends;
-    %% one `send` with the bytes that did not fit yet, until they are all in the buffer.
+    %% The caller waiting on the connection: `connect` until it is established or ends.
     connect_waiter = none :: none | erx_tcp_user:reply_to(),
-    send_waiter = none :: none | {erx_tcp_user:reply_to(), Rest :: binary()},
+    %% The send credit outstanding: granted to the socket process and not yet spent by a
+    %% piece that arrived (docs/design-network-stack.md, "Send credit").
+    snd_credit = 0 :: non_neg_integer(),
 
     %% The per-connection challenge-ACK limit (tcp_challenge_ack_check): the end of the
     %% current one-second window (t_challenge_ack_end) and the challenge ACKs sent in it,

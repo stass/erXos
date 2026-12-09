@@ -12,19 +12,27 @@ timers into events. The core reads no clock and sends nothing.
 **Requests.** Every call that needs the connection becomes `{request, N, Request}`, `N`
 the core's count of its requests, so a reply names the request it answers and replies
 come in any order. At most 64 requests are in flight; a request past that waits, in
-arrival order, until a reply frees a place. A `send` is cut into pieces of at most
-64 KiB, sent one at a time, each after the reply to the one before; its caller is
-answered after the last piece's reply, or with the first error. A `send` waits for the
+arrival order, until a reply frees a place. A `send` goes as `{send, Piece}`, never
+answered, within the send credit the connection granted (docs/design-network-stack.md,
+"Send credit"): in pieces of at most 64 KiB cut also where the credit ends, the rest
+waiting for the next grant, and its caller answered once its last byte is sent, so no
+piece is ever in flight and a send told `ok` is in the socket's send buffer. A grant
+that takes the credit outstanding past 2 MiB aborts the socket. A `send` waits for the
 `send` before it, and a passive `recv` for the `recv` before it. `close` goes out at
-once, is answered `ok`, and ends the socket process.
+once, answers every call the core holds `{error, closed}`, is answered `ok`, and ends
+the socket process.
 
 **A send's deadline.** Under a `send_timeout` a send's timer starts when it is taken
 (design-network-stack.md, "The socket process"). When it passes, the send is
-answered `{error, {timeout, Rest}}`, `Rest` the bytes it has not issued, and the next
-send goes; under `send_timeout_close` it is answered `{error, timeout}` and the socket
-closes behind the bytes already sent. A piece in flight when the deadline passes counts
-as sent, and the next send waits for its reply, since the connection takes one send at a
-time. `getstat` counts the whole send when it is taken, as stock's inet driver does.
+answered `{error, {timeout, Rest}}`, `Rest` exactly the bytes it has not sent, and the
+next send goes; under `send_timeout_close` it is answered `{error, timeout}` and the
+socket closes behind the bytes already sent. `shutdown(S, write)` and
+`shutdown(S, read_write)` answer a waiting send `{error, closed}` and close the socket,
+the shutdown's caller answered `ok` since the close's FIN follows; a send after them is
+answered the same, and no byte follows them. When the connection ends with an error,
+the send in progress is shown the reason, a reset, an abort or a broken pipe as
+`closed`, as gen_tcp_socket curates it without `show_econnreset`. `getstat` counts the
+whole send when it is taken, as stock's inet driver does.
 
 **Credit.** The connection pushes only within the bytes the core has granted. The core
 keeps what it holds plus the credit outstanding at its target: the `buffer` option, the
@@ -110,6 +118,9 @@ within the credit it granted; release/1 presents what was held to the new owner.
 %% stock's TCP_MAX_PACKET_SIZE (inet_drv.c): the longest recv, the largest `buffer`, the
 %% longest packet, and the most credit outstanding.
 -define(MAX_RECV, 67108864).
+%% The most send credit outstanding: more than the largest send buffer FreeBSD's sbreserve
+%% allows (sb_max_adj, about 1.78 MiB).
+-define(MAX_SEND_CREDIT, 2097152).
 %% The largest `packet_size` stock keeps.
 -define(MAX_PACKET_SIZE, 16#ffffffff).
 -define(IS_TIMEOUT(T), (T =:= infinity orelse (is_integer(T) andalso T >= 0 andalso T =< ?MAX_TIMEOUT))).
@@ -134,7 +145,7 @@ send waits and what its deadline does.
 -type active() :: boolean() | once | integer().
 
 -doc "A request to the connection (the socket protocol's `{call, N, Request}`).".
--type request() :: {send, binary()} | {shutdown, read | write | read_write} | close
+-type request() :: {shutdown, read | write | read_write} | close
                  | {setopts, [{nodelay, boolean()}]} | {getopts, [nodelay]} | sockname | peername
                  | {accept, pid(), timeout()}.
 
@@ -153,7 +164,7 @@ caller; the connection's exit; the owner's exit.
                | owner_down.
 
 -doc """
-An action, performed in order: a request or a grant of credit to the socket, a reply to
+An action, performed in order: a request, a piece or a grant of credit to the socket, a reply to
 a caller, a message to the owner, the recv timer or a send's timer, named by its caller,
 armed (milliseconds) or cancelled, a
 protocol break counted, an accepted connection handed to the socket process started for
@@ -161,6 +172,7 @@ it and its caller answered, a socket process started for an accept ended, the en
 socket process.
 """.
 -type action() :: {request, non_neg_integer(), request()}
+                | {send, binary()}
                 | {credit, pos_integer()}
                 | {reply, from(), term()}
                 | {tell, tuple()}
@@ -172,9 +184,7 @@ socket process.
                 | {stop, normal}.
 
 %% What a request in flight answers: its caller, and what the core does with its result.
-%% `dropped_send` is a piece in flight of a send its deadline answered: its reply answers
-%% no one and frees the send slot (`sending = dropped`).
--type tag() :: {send, from()} | dropped_send | {shutdown, from()} | {setopts, from()}
+-type tag() :: {shutdown, from()} | {setopts, from()}
              | {getopts, from(), [{atom(), term()}]} | {sockname, from()} | {peername, from()}
              | {accept, from(), pid()}.
 
@@ -201,7 +211,9 @@ socket process.
                next = 0 :: non_neg_integer(),        % the next request's N
                in_flight = #{} :: #{non_neg_integer() => tag()},
                waiting :: queue:queue({request(), tag()}),
-               sending = none :: none | dropped | {from(), [binary()], deadline()}, % the pieces not yet issued
+               sending = none :: none | {from(), binary(), deadline()}, % the bytes not yet sent
+               send_credit = 0 :: non_neg_integer(),  % send credit granted, not yet spent
+               write_shut = false :: boolean(),       % shutdown(S, write) or read_write made
                sends :: queue:queue({from(), binary(), deadline()}),
                recv = none :: none | {from(), non_neg_integer()},
                recvs :: queue:queue({from(), non_neg_integer(), timeout()}),
@@ -353,8 +365,10 @@ local([Opt | Opts], Local, Rest) -> local(Opts, Local, [Opt | Rest]).
 step({call, From, close}, #core{state = closed} = C) ->
     {C, [{reply, From, ok}, {stop, normal}]};
 step({call, From, close}, C) ->
-    {N, C1} = number(C),
-    {C1, [{request, N, close}, {reply, From, ok}, {stop, normal}]};
+    %% Every call held is answered as a closed socket answers it; bytes already sent reach
+    %% the send buffer before the FIN.
+    {C1, Acts} = close_out(C, []),
+    {C1, Acts ++ [{reply, From, ok}, {stop, normal}]};
 step({call, From, {getstat, Names}}, C) when is_list(Names) ->
     {C, [{reply, From, stats(Names, C)}]};
 step({call, From, Call}, #core{state = open} = C) ->
@@ -407,8 +421,14 @@ call({recv, Length, Timeout}, From, #core{recv = none} = C) when ?IS_RECV(Length
     start_recv(From, Length, Timeout, C, []);
 call({recv, Length, Timeout}, From, #core{recvs = Q} = C) when ?IS_RECV(Length, Timeout) ->
     {C#core{recvs = queue:in({From, Length, Timeout}, Q)}, []};
-call({shutdown, How}, From, C) when How =:= read; How =:= write; How =:= read_write ->
-    issue({shutdown, How}, {shutdown, From}, C, []);
+call({shutdown, read}, From, C) ->
+    issue({shutdown, read}, {shutdown, From}, C, []);
+call({shutdown, How}, From, #core{sending = none} = C) when How =:= write; How =:= read_write ->
+    issue({shutdown, How}, {shutdown, From}, C#core{write_shut = true}, []);
+call({shutdown, How}, From, C) when How =:= write; How =:= read_write ->
+    %% A send waits: it meets the shut write side as EPIPE, answered `closed`, and the
+    %% socket closes (gen_tcp_socket.erl:932-933, :2739-2792).
+    close_out(C, [{reply, From, ok}]);
 call({setopts, Opts}, From, C) ->
     %% The socket process's own options take effect at once; the caller is answered when
     %% the connection has taken the rest.
@@ -436,10 +456,12 @@ call(peername, From, C) ->
 call(_Call, From, C) ->
     {C, [{reply, From, {error, einval}}]}.
 
-send(From, Framed, Deadline, #core{sending = none} = C) ->
-    start_send(From, Framed, Deadline, C, []);
+%% After the write side's shutdown no byte goes: the send meets EPIPE, answered `closed`,
+%% and the socket closes.
+send(From, _Framed, _Deadline, #core{write_shut = true} = C) ->
+    close_out(C, [{reply, From, {error, closed}}]);
 send(From, Framed, Deadline, #core{sends = Q} = C) ->
-    {C#core{sends = queue:in({From, Framed, Deadline}, Q)}, []}.
+    pump(C#core{sends = queue:in({From, Framed, Deadline}, Q)}, []).
 
 %% A send's deadline starts when it is taken, from the options in force then, which also
 %% fix what it does (gen_tcp_socket:send/2 reads them once).
@@ -453,23 +475,22 @@ send_answered(From, Deadline, Result) ->
     [{reply, From, Result} | [{send_timer, From, cancel} || Deadline =/= none]].
 
 %% A send's deadline passed: it is answered `timeout` and the socket closes, or answered
-%% with the bytes it has not issued. A send still queued has issued none and the send in
-%% progress waits on; the send in progress gives way to the next send unless a piece of
-%% it is still in flight. A deadline of a send already answered is late and changes
+%% with the bytes it has not sent. A send still queued has sent none and the send in
+%% progress goes on; the send in progress gives way to the next send at once, since no
+%% piece waits for a reply. A deadline of a send already answered is late and changes
 %% nothing.
 send_timeout(From, #core{sending = {From, Rest, Deadline}} = C) when Deadline =/= none ->
-    {Unsent, C1} = withdrawn(From, Rest, C),
-    Reply = [{reply, From, timed_out(Deadline, Unsent)}],
-    case {Deadline, C1} of
-        {close, _} -> close_out(C1, Reply);
-        {rest, #core{sending = none}} -> next_send(C1, Reply);
-        {rest, #core{sending = dropped}} -> {C1, Reply}
+    C1 = C#core{sending = none},
+    Reply = [{reply, From, timed_out(Deadline, Rest)}],
+    case Deadline of
+        close -> close_out(C1, Reply);
+        rest -> pump(C1, Reply)
     end;
 send_timeout(From, #core{sends = Q} = C) ->
     case lists:keytake(From, 1, queue:to_list(Q)) of
         {value, {From, Data, Deadline}, Others} when Deadline =/= none ->
             C1 = C#core{sends = queue:from_list(Others)},
-            Reply = [{reply, From, timed_out(Deadline, [Data])}],
+            Reply = [{reply, From, timed_out(Deadline, Data)}],
             case Deadline of
                 close -> close_out(C1, Reply);
                 rest -> {C1, Reply}
@@ -478,22 +499,8 @@ send_timeout(From, #core{sends = Q} = C) ->
             {C, []}
     end.
 
-%% The send in progress taken off the connection's way. Its one outstanding piece either
-%% waits for a place, never goes, and joins the bytes not issued, freeing the send slot;
-%% or is in flight and went, so its reply answers no one and it holds the send slot
-%% (`dropped`) until that reply comes, since the connection takes one send at a time.
-withdrawn(From, Rest, #core{waiting = Waiting, in_flight = InFlight} = C) ->
-    Tag = {send, From},
-    case lists:keyfind(Tag, 2, queue:to_list(Waiting)) of
-        {{send, Piece}, Tag} = Entry ->
-            {[Piece | Rest], C#core{sending = none, waiting = queue:delete(Entry, Waiting)}};
-        false ->
-            [N] = [N || N := T <- InFlight, T =:= Tag],
-            {Rest, C#core{sending = dropped, in_flight = InFlight#{N := dropped_send}}}
-    end.
-
 timed_out(close, _Unsent) -> {error, timeout};
-timed_out(rest, Unsent) -> {error, {timeout, iolist_to_binary(Unsent)}}.
+timed_out(rest, Unsent) -> {error, {timeout, Unsent}}.
 
 own(#core{mode = Mode, active = Active, packet = Packet, packet_size = Size, buffer = Buffer,
           send_timeout = SendTimeout, send_timeout_close = SendTimeoutClose}) ->
@@ -632,22 +639,27 @@ drain_one(Request, Tag, #core{in_flight = InFlight} = C, Acts) ->
     {N, C1} = number(C),
     drain(C1#core{in_flight = InFlight#{N => Tag}}, Acts ++ [{request, N, Request}]).
 
-start_send(From, <<>>, Deadline, C, Acts) ->
-    next_send(C, Acts ++ send_answered(From, Deadline, ok));
-start_send(From, Data, Deadline, C, Acts) ->
-    [Piece | Rest] = cut(Data),
-    issue({send, Piece}, {send, From}, C#core{sending = {From, Rest, Deadline}}, Acts).
-
-next_send(#core{sends = Q} = C, Acts) ->
+%% The send in progress goes in pieces within the send credit, cut also where the credit
+%% ends; once its last byte is sent its caller is answered and the next send starts. A
+%% send whose bytes the credit does not cover waits with the rest for the next grant.
+pump(#core{sending = none, sends = Q} = C, Acts) ->
     case queue:out(Q) of
-        {{value, {From, Data, Deadline}}, Rest} ->
-            start_send(From, Data, Deadline, C#core{sends = Rest, sending = none}, Acts);
-        {empty, _} -> {C#core{sending = none}, Acts}
-    end.
+        {{value, Send}, Rest} -> pump(C#core{sending = Send, sends = Rest}, Acts);
+        {empty, _} -> {C, Acts}
+    end;
+pump(#core{sending = {From, <<>>, Deadline}} = C, Acts) ->
+    pump(C#core{sending = none}, Acts ++ send_answered(From, Deadline, ok));
+pump(#core{sending = {From, Rest, Deadline}, send_credit = Credit} = C, Acts) when Credit > 0 ->
+    Len = min(min(?PIECE, Credit), byte_size(Rest)),
+    <<Piece:Len/binary, Left/binary>> = Rest,
+    pump(C#core{sending = {From, Left, Deadline}, send_credit = Credit - Len}, Acts ++ [{send, Piece}]);
+pump(C, Acts) ->
+    {C, Acts}.
 
-%% Data cut into pieces of at most ?PIECE bytes, each a sub-binary of Data.
-cut(Data) when byte_size(Data) =< ?PIECE -> [Data];
-cut(<<Piece:?PIECE/binary, Rest/binary>>) -> [Piece | cut(Rest)].
+%% A reset, an abort or a broken pipe is shown as `closed`, as gen_tcp_socket's
+%% curated_error_reason shows them without show_econnreset; any other end as it is.
+curated(Reason) when Reason =:= econnreset; Reason =:= econnaborted; Reason =:= epipe -> closed;
+curated(Reason) -> Reason.
 
 %% A reply to request N, checked against its request's reply type.
 replied(N, Result, #core{in_flight = InFlight} = C) ->
@@ -666,19 +678,12 @@ replied(N, Result, #core{in_flight = InFlight} = C) ->
 
 %% What a reply is checked as: an accept's connection must be a pid of its listener's node.
 kind({accept, _From, _SockProc}, #core{listener_node = Node}) -> {accept, Node};
-kind(dropped_send, _C) -> send;
 kind(Tag, _C) -> element(1, Tag).
 
 caller({getopts, From, _Local}) -> From;
 caller({accept, From, _SockProc}) -> From;
 caller({_Kind, From}) -> From.
 
-answered({send, From}, ok, #core{sending = {From, [Piece | Rest], Deadline}} = C) ->
-    issue({send, Piece}, {send, From}, C#core{sending = {From, Rest, Deadline}}, []);
-answered({send, From}, Result, #core{sending = {From, _, Deadline}} = C) ->
-    next_send(C, send_answered(From, Deadline, Result));
-answered(dropped_send, _Result, C) ->
-    next_send(C, []);
 answered({accept, From, SockProc}, {ok, Conn}, C) ->
     {C, [{hand_over, From, SockProc, Conn, own(C)}]};
 answered({accept, From, SockProc}, {error, Reason}, C) ->
@@ -703,6 +708,10 @@ push({data, Pieces}, #core{outstanding = Out, held = Held, held_bytes = Bytes, w
         _ ->
             abort(credit, C)
     end;
+push({credit, Bytes}, #core{send_credit = Credit} = C) when Credit + Bytes =< ?MAX_SEND_CREDIT ->
+    pump(C#core{send_credit = Credit + Bytes}, []);
+push({credit, _}, C) ->
+    abort(credit, C);
 push(eof, #core{ended = none} = C) ->
     ended(eof, C, []);
 push(eof, C) ->
@@ -745,6 +754,10 @@ abort(Check, C) ->
 %% is whole, so a later end means only that the connection is gone.
 ended(_End, #core{state = listening} = C, Acts) ->
     close_out(C, Acts);
+ended({error, Reason} = End, #core{ended = none, sending = {From, _, Deadline}} = C, Acts) ->
+    %% The send in progress is shown the end, curated as gen_tcp_socket curates it.
+    settle(C#core{ended = End, sending = none},
+           Acts ++ send_answered(From, Deadline, {error, curated(Reason)}));
 ended(End, #core{ended = none} = C, Acts) ->
     settle(C#core{ended = End}, Acts);
 ended(_End, C, Acts) ->
@@ -980,7 +993,7 @@ close_out(#core{state = closed} = C, Acts) ->
 close_out(#core{in_flight = InFlight, waiting = Waiting, sending = Sending, sends = Sends,
                 recv = Recv, recvs = Recvs} = C, Acts) ->
     {N, C1} = number(C),
-    Callers = [caller(Tag) || Tag <- maps:values(InFlight), Tag =/= dropped_send]
+    Callers = [caller(Tag) || Tag <- maps:values(InFlight)]
         ++ [caller(Tag) || {_, Tag} <- queue:to_list(Waiting)]
         ++ [From || {From, _, _} <- [Sending]]
         ++ [From || {From, _, _} <- queue:to_list(Sends)]

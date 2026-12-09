@@ -14,7 +14,8 @@
 #          erx_net_admit:request/4, with the bound of a UDP send_to's data dropped;
 #          erx_net_admit:mint/2, with the refusal of the system domain as a grantee dropped;
 #   sock   erx_sock_admit:answer/3, with the interface name's bound of 15 bytes dropped;
-#          erx_sock_admit:push/4, with the bound of a pushed datagram's data dropped.
+#          erx_sock_admit:push/4, with the bound of a pushed datagram's data dropped;
+#          erx_sock_admit:push/4, with the 2 MiB bound of a send credit push dropped.
 
 require 'open3'
 require 'optparse'
@@ -49,6 +50,8 @@ module ErxNetAdmitFuzz
                from: 'byte_size(Name) =< ?IFNAMSIZ, ', to: '', verdict: 'answer_admitted_bad'),
       Seed.new(name: 'net-sock-push-bound', fault: 'a datagram push check without the datagram bound',
                from: ', byte_size(Data) =< ?MAX_UDP', to: '', verdict: 'push_admitted_bad'),
+      Seed.new(name: 'net-sock-credit-bound', fault: 'a send credit push check without the 2 MiB bound',
+               from: ', Bytes =< ?MAX_SEND_CREDIT', to: '', verdict: 'push_admitted_bad'),
       Seed.new(name: 'net-sock-accept-node',
                fault: 'an accept check that does not compare the node of the connection',
                from: '{accept, Node}, {ok, Conn}) when is_pid(Conn), node(Conn) =:= Node',

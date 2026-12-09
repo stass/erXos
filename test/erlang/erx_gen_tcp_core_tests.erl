@@ -38,10 +38,14 @@ data(Bytes, Core) -> step({push, {ok, {data, [binary:copy(<<"d">>, Bytes)]}}}, C
 
 requests(Actions) -> [{N, R} || {request, N, R} <- Actions].
 
+credit(Bytes, Core) -> step({push, {ok, {credit, Bytes}}}, Core).
+
+sends(Actions) -> [Piece || {send, Piece} <- Actions].
+
 core_test_() ->
-    [{"a send goes in pieces, one at a time, in order", fun send_in_pieces/0},
+    [{"a send goes in pieces within the send credit", fun send_in_pieces/0},
      {"a second send waits for the first", fun second_send_waits/0},
-     {"a send's first error answers it and the next send goes", fun send_error/0},
+     {"the end answers the send in progress, curated, and closes the rest", fun send_error/0},
      {"at most 64 requests are in flight", fun in_flight_bound/0},
      {"credit is granted again at half the target", fun credit_at_half_target/0},
      {"a waiting recv longer than the target is granted at once", fun recv_raises_target/0},
@@ -80,34 +84,33 @@ getstat_counts() ->
                   {send_oct, 8}, {send_cnt, 2}, {send_max, 5}, {send_avg, 4}], Stats(C4)).
 
 send_in_pieces() ->
-    C0 = new(#{}),
+    {C0, []} = credit(2 * ?PIECE + 5, new(#{})),
     Data = binary:copy(<<"s">>, 2 * ?PIECE + 10),
     {C1, A1} = call(f1, {send, Data}, C0),
-    ?assertEqual([{0, {send, binary:part(Data, 0, ?PIECE)}}], requests(A1)),
-    {C2, A2} = reply(0, ok, C1),
-    ?assertEqual([{1, {send, binary:part(Data, ?PIECE, ?PIECE)}}], requests(A2)),
-    {C3, A3} = reply(1, ok, C2),
-    ?assertEqual([{2, {send, binary:part(Data, 2 * ?PIECE, 10)}}], requests(A3)),
-    {_, A4} = reply(2, ok, C3),
-    ?assertEqual([{reply, f1, ok}], A4).
+    %% Pieces of at most 64 KiB, cut also where the credit ends; the rest waits for credit.
+    ?assertEqual([{send, binary:part(Data, 0, ?PIECE)}, {send, binary:part(Data, ?PIECE, ?PIECE)},
+                  {send, binary:part(Data, 2 * ?PIECE, 5)}], A1),
+    {_, A2} = credit(5, C1),
+    ?assertEqual([{send, binary:part(Data, 2 * ?PIECE + 5, 5)}, {reply, f1, ok}], A2).
 
 second_send_waits() ->
-    C0 = new(#{}),
-    {C1, _} = call(f1, {send, <<"one">>}, C0),
+    {C1, []} = call(f1, {send, <<"one">>}, new(#{})),
     {C2, A2} = call(f2, {send, <<"two">>}, C1),
     ?assertEqual([], A2),
     %% Other calls are not held behind a waiting send.
     {C3, A3} = call(f3, peername, C2),
-    ?assertEqual([{1, peername}], requests(A3)),
-    {_, A4} = reply(0, ok, C3),
-    ?assertEqual([{reply, f1, ok}, {request, 2, {send, <<"two">>}}], A4).
+    ?assertEqual([{0, peername}], requests(A3)),
+    {_, A4} = credit(6, C3),
+    ?assertEqual([{send, <<"one">>}, {reply, f1, ok}, {send, <<"two">>}, {reply, f2, ok}], A4).
 
 send_error() ->
-    C0 = new(#{}),
-    {C1, _} = call(f1, {send, binary:copy(<<"e">>, ?PIECE + 1)}, C0),
+    {C1, _} = call(f1, {send, <<"one">>}, new(#{})),
     {C2, _} = call(f2, {send, <<"next">>}, C1),
-    {_, A} = reply(0, {error, epipe}, C2),
-    ?assertEqual([{reply, f1, {error, epipe}}, {request, 1, {send, <<"next">>}}], A).
+    {_, A} = step({push, {ok, {error, etimedout}}}, C2),
+    ?assertEqual([{reply, f1, {error, etimedout}}, {request, 0, close}, {reply, f2, {error, closed}}], A),
+    %% A reset is shown as closed, as gen_tcp_socket shows it without show_econnreset.
+    {_, R} = step({push, {ok, {error, econnreset}}}, C2),
+    ?assertMatch([{reply, f1, {error, closed}} | _], R).
 
 in_flight_bound() ->
     C0 = new(#{}),
@@ -174,7 +177,7 @@ recv_timeout_keeps() ->
 eof_active() ->
     {C1, _} = call(f1, {send, <<"x">>}, new(#{active => true})),
     {_, A} = step({push, {ok, eof}}, C1),
-    ?assertMatch([{tell, {tcp_closed, _}}, {request, 1, close}, {reply, f1, {error, closed}}], A).
+    ?assertMatch([{tell, {tcp_closed, _}}, {request, 0, close}, {reply, f1, {error, closed}}], A).
 
 socket_down() ->
     {C1, _} = call(f1, {recv, 10, infinity}, new(#{})),
@@ -201,11 +204,11 @@ eof_passive() ->
     {C2, A2} = step({push, {ok, eof}}, C1),
     ?assertEqual([], A2),
     {C3, A3} = call(f1, {send, <<"x">>}, C2),
-    ?assertEqual([{0, {send, <<"x">>}}], requests(A3)),
+    ?assertEqual([], A3),
     {C4, A4} = call(f2, {recv, 0, infinity}, C3),
     ?assertMatch([{reply, f2, {ok, <<_:3/binary>>}} | _], A4),
     {C5, A5} = call(f3, {recv, 0, infinity}, C4),
-    ?assertMatch([{reply, f3, {error, closed}}, {recv_timer, cancel}, {request, 1, close},
+    ?assertMatch([{reply, f3, {error, closed}}, {recv_timer, cancel}, {request, 0, close},
                   {reply, f1, {error, closed}}], A5),
     ?assertEqual({error, enotconn}, element(3, hd(element(2, call(f4, {recv, 0, 0}, C5))))),
     ?assertEqual({error, closed}, element(3, hd(element(2, call(f5, {send, <<"y">>}, C5))))).
@@ -290,13 +293,17 @@ push_test_() ->
      {"an ICMP parameter problem's enoprotoopt ends a socket and answers a request",
       [?_assertEqual({ok, {error, enoprotoopt}},
                      erx_sock_admit:push(tcp, local, Sock, {erx_net, Sock, {error, enoprotoopt}})),
-       ?_assertEqual({ok, {error, enoprotoopt}}, erx_sock_admit:result(send, {error, enoprotoopt}))]},
+       ?_assertEqual({ok, {error, enoprotoopt}}, erx_sock_admit:result(shutdown, {error, enoprotoopt}))]},
+     {"send credit of 1 byte to 2 MiB is admitted, and no more",
+      [?_assertEqual({ok, {credit, 2097152}}, erx_sock_admit:push(tcp, local, Sock, {erx_net, Sock, {credit, 2097152}})),
+       ?_assertEqual({refused, push}, erx_sock_admit:push(tcp, local, Sock, {erx_net, Sock, {credit, 2097153}})),
+       ?_assertEqual({refused, push}, erx_sock_admit:push(tcp, local, Sock, {erx_net, Sock, {credit, 0}}))]},
      {"an end reason off the list is refused",
       ?_assertEqual({refused, push}, erx_sock_admit:push(tcp, local, Sock, {erx_net, Sock, {error, made_up}}))},
      {"a reply's result is checked against its request",
-      [?_assertEqual({ok, ok}, erx_sock_admit:result(send, ok)),
+      [?_assertEqual({ok, ok}, erx_sock_admit:result(shutdown, ok)),
        ?_assertEqual({refused, shape}, erx_sock_admit:result(peername, ok)),
-       ?_assertEqual({refused, reason}, erx_sock_admit:result(send, {error, made_up})),
+       ?_assertEqual({refused, reason}, erx_sock_admit:result(shutdown, {error, made_up})),
        ?_assertEqual({refused, shape}, erx_sock_admit:result(getopts, {ok, [{active, true}]}))]}].
 
 %% --- The connection's check of a request ----------------------------------------------
@@ -674,14 +681,15 @@ packet_recv_length() ->
     ?assertEqual([{reply, f1, {error, einval}}], element(2, call(f1, {recv, 3, infinity}, C1))).
 
 packet_send_header() ->
-    {C1, _} = setopts(f0, [{packet, 2}], new(#{})),
-    ?assertEqual([{0, {send, <<0, 3, "hey">>}}], requests(element(2, call(f1, {send, <<"hey">>}, C1)))),
-    {C2, _} = setopts(f0, [{packet, 1}], new(#{})),
+    Sent = fun(Packet, Data) ->
+                   {C1, _} = setopts(f0, [{packet, Packet}], new(#{})),
+                   {C2, []} = credit(1000, C1),
+                   sends(element(2, call(f1, {send, Data}, C2)))
+           end,
+    ?assertEqual([<<0, 3, "hey">>], Sent(2, <<"hey">>)),
     %% stock writes the length's low bits, whatever the length (gen_tcp_socket's ?header).
-    ?assertMatch([{0, {send, <<44, _:300/binary>>}}],
-                 requests(element(2, call(f1, {send, binary:copy(<<"x">>, 300)}, C2)))),
-    {C3, _} = setopts(f0, [{packet, line}], new(#{})),
-    ?assertEqual([{0, {send, <<"hey">>}}], requests(element(2, call(f1, {send, <<"hey">>}, C3)))).
+    ?assertMatch([<<44, _:300/binary>>], Sent(1, binary:copy(<<"x">>, 300))),
+    ?assertEqual([<<"hey">>], Sent(line, <<"hey">>)).
 
 packet_option_values() ->
     Own = fun(Opts) -> {ok, O, []} = erx_gen_tcp_core:options(Opts), maps:with([buffer, packet_size, packet], O) end,
@@ -752,37 +760,32 @@ send_timeout_options_test() ->
 
 send_deadline_test_() ->
     [{"a timed send arms its deadline and an answered one cancels it", fun send_deadline_armed/0},
-     {"a deadline that passes answers the rest, and the late reply is dropped", fun send_deadline_rest/0},
+     {"a deadline that passes answers exactly the bytes not sent", fun send_deadline_rest/0},
      {"a waiting send's deadline counts from its own call", fun send_deadline_waiting/0},
-     {"a piece still waiting for a place is part of the rest", fun send_deadline_unissued/0},
+     {"a send with no credit is all rest, its header included", fun send_deadline_unissued/0},
      {"under send_timeout_close the send is timeout and the socket closes", fun send_deadline_close/0},
      {"a deadline of a send already answered changes nothing", fun send_deadline_stale/0}].
 
 send_deadline_armed() ->
-    C0 = new(#{send_timeout => 1000}),
-    {C1, A1} = call(f1, {send, <<"one">>}, C0),
-    ?assertEqual([{send_timer, f1, 1000}, {request, 0, {send, <<"one">>}}], A1),
-    {_, A2} = reply(0, ok, C1),
-    ?assertEqual([{reply, f1, ok}, {send_timer, f1, cancel}], A2),
+    {C0, []} = credit(3, new(#{send_timeout => 1000})),
+    {_, A1} = call(f1, {send, <<"one">>}, C0),
+    ?assertEqual([{send_timer, f1, 1000}, {send, <<"one">>}, {reply, f1, ok}, {send_timer, f1, cancel}], A1),
     %% No deadline, no timer.
-    {_, A3} = call(f1, {send, <<"one">>}, new(#{})),
-    ?assertEqual([{request, 0, {send, <<"one">>}}], A3).
+    {_, A2} = call(f1, {send, <<"one">>}, element(1, credit(3, new(#{})))),
+    ?assertEqual([{send, <<"one">>}, {reply, f1, ok}], A2).
 
 send_deadline_rest() ->
     C0 = new(#{send_timeout => 1000}),
     Data = binary:copy(<<"s">>, 2 * ?PIECE + 10),
-    {C1, _} = call(f1, {send, Data}, C0),
-    {C2, _} = reply(0, ok, C1),
-    {C3, A3} = step({send_timeout, f1}, C2),
-    %% The piece in flight went; the one after it did not.
-    ?assertEqual([{reply, f1, {error, {timeout, binary:part(Data, 2 * ?PIECE, 10)}}}], A3),
-    %% The connection takes one send at a time: the next waits for the dropped piece.
-    {C4, A4} = call(f2, {send, <<"next">>}, C3),
-    ?assertEqual([{send_timer, f2, 1000}], A4),
-    {C5, A5} = reply(1, ok, C4),
-    ?assertEqual([{request, 2, {send, <<"next">>}}], A5),
-    {_, A6} = reply(2, ok, C5),
-    ?assertEqual([{reply, f2, ok}, {send_timer, f2, cancel}], A6).
+    {C1, _} = call(f1, {send, Data}, element(1, credit(?PIECE + 5, C0))),
+    {C2, A2} = step({send_timeout, f1}, C1),
+    %% Exactly the bytes not sent: no piece is ever in flight.
+    ?assertEqual([{reply, f1, {error, {timeout, binary:part(Data, ?PIECE + 5, ?PIECE + 5)}}}], A2),
+    %% The next send goes as soon as credit comes.
+    {C3, A3} = call(f2, {send, <<"next">>}, C2),
+    ?assertEqual([{send_timer, f2, 1000}], A3),
+    {_, A4} = credit(4, C3),
+    ?assertEqual([{send, <<"next">>}, {reply, f2, ok}, {send_timer, f2, cancel}], A4).
 
 send_deadline_waiting() ->
     {C1, _} = call(f1, {send, <<"one">>}, new(#{send_timeout => 1000})),
@@ -790,31 +793,26 @@ send_deadline_waiting() ->
     ?assertEqual([{send_timer, f2, 1000}], A2),
     {C3, A3} = step({send_timeout, f2}, C2),
     ?assertEqual([{reply, f2, {error, {timeout, <<"two">>}}}], A3),
-    {_, A4} = reply(0, ok, C3),
-    ?assertEqual([{reply, f1, ok}, {send_timer, f1, cancel}], A4).
+    {_, A4} = credit(3, C3),
+    ?assertEqual([{send, <<"one">>}, {reply, f1, ok}, {send_timer, f1, cancel}], A4).
 
 %% With 64 requests in flight the send's first piece waits for a place: it never went, so
 %% the rest is the whole send, its header included, and it never goes.
 send_deadline_unissued() ->
-    C0 = new(#{send_timeout => 1000, packet => 2}),
-    {C1, _} = lists:foldl(fun(I, {C, _}) -> call({f, I}, sockname, C) end, {C0, []}, lists:seq(1, 64)),
-    {C2, A2} = call(f1, {send, <<"two">>}, C1),
-    ?assertEqual([{send_timer, f1, 1000}], A2),
-    {C3, A3} = step({send_timeout, f1}, C2),
-    ?assertEqual([{reply, f1, {error, {timeout, <<0, 3, "two">>}}}], A3),
-    {_, A4} = reply(0, {ok, {{10, 0, 2, 15}, 4000}}, C3),
-    ?assertEqual([], requests(A4)).
+    {C1, A1} = call(f1, {send, <<"two">>}, new(#{send_timeout => 1000, packet => 2})),
+    ?assertEqual([{send_timer, f1, 1000}], A1),
+    {_, A2} = step({send_timeout, f1}, C1),
+    ?assertEqual([{reply, f1, {error, {timeout, <<0, 3, "two">>}}}], A2).
 
 send_deadline_close() ->
     C0 = new(#{send_timeout => 1000, send_timeout_close => true}),
-    {C1, _} = call(f1, {send, binary:copy(<<"s">>, ?PIECE + 1)}, C0),
+    {C1, _} = call(f1, {send, binary:copy(<<"s">>, ?PIECE + 1)}, element(1, credit(10, C0))),
     {C2, _} = call(f2, {send, <<"two">>}, C1),
     {C3, A3} = step({send_timeout, f1}, C2),
-    ?assertEqual([{reply, f1, {error, timeout}}, {request, 1, close}, {reply, f2, {error, closed}},
+    ?assertEqual([{reply, f1, {error, timeout}}, {request, 0, close}, {reply, f2, {error, closed}},
                   {send_timer, f2, cancel}], A3),
     ?assertEqual({error, closed}, element(3, hd(element(2, call(f3, {send, <<"x">>}, C3))))).
 
 send_deadline_stale() ->
-    {C1, _} = call(f1, {send, <<"one">>}, new(#{send_timeout => 1000})),
-    {C2, _} = reply(0, ok, C1),
-    ?assertEqual({C2, []}, step({send_timeout, f1}, C2)).
+    {C1, _} = call(f1, {send, <<"one">>}, element(1, credit(3, new(#{send_timeout => 1000})))),
+    ?assertEqual({C1, []}, step({send_timeout, f1}, C1)).

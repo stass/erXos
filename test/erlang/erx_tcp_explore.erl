@@ -13,8 +13,8 @@ alphabet:
   edge, beyond) and, with ACK, each acknowledgement class (below `snd_una - max_sndwnd`,
   old, at `snd_una`, in flight, at `snd_max`, beyond); a class with no value in the
   current state (in flight with nothing in flight) is left out;
-* the owner's requests: send, recv (`rcvd` of what is buffered), close, shutdown of the
-  write side and abort;
+* the owner's requests: send (a piece within the send credit, as a socket process sends
+  it), recv (`rcvd` of what is buffered), close, shutdown of the write side and abort;
 * the expiry of the connection's earliest deadline, which moves the clock to it.
 
 The exploration is breadth-first. Every event of the alphabet is applied in every state
@@ -77,7 +77,8 @@ also crosses the wire's wrap.
 -define(PEER_TS, 100).
 -define(WRAP_TS, (16#100000000 - 2)).
 %% A data segment of the alphabet carries two bytes; the peer offers a window of four, both
-%% buffers hold eight and a send hands over three, so the windows close within a few events.
+%% buffers hold eight and a send hands over three, or what the send credit leaves, so the
+%% windows close within a few events.
 -define(DATA, 2).
 -define(PEER_WIN, 4).
 -define(HIWAT, 8).
@@ -417,11 +418,19 @@ acks(#tcb{snd_una = Una, snd_max = SndMax, max_sndwnd = MaxSndWnd}) ->
 payload(nodata, _, _) -> <<>>;
 payload(data, Seq, Flags) -> stream(Seq + syn_len(Flags), ?DATA).
 
-requests(#tcb{rcv_buffered = Buffered}, Conn) ->
-    [{send, {user, {send, from(), maps:get(send, Conn, ?SEND)}}}]
+requests(#tcb{rcv_buffered = Buffered} = Tcb, Conn) ->
+    [{send, {user, {send, Piece}}} || Piece <- piece(Tcb, maps:get(send, Conn, ?SEND))]
         ++ [{recv, {user, {rcvd, Buffered}}} || Buffered > 0]
         ++ [{close, {user, close}}, {shutdown, {user, {shutdown, from(), write}}},
             {abort, {user, abort}}].
+
+%% The piece a socket process sends: as much of the send as the credit covers, and nothing
+%% once the credit is spent or the write side is shut (docs/design-network-stack.md,
+%% "Send credit").
+piece(#tcb{snd_closed = false, snd_credit = Credit}, Send) when Credit > 0 ->
+    [binary:part(Send, 0, min(Credit, byte_size(Send)))];
+piece(_Tcb, _Send) ->
+    [].
 
 expirations(Tcb) ->
     case erx_tcp:next_deadline(Tcb) of
@@ -1212,7 +1221,7 @@ new(Iss, Conn) ->
 
 ctx(Now) -> #tcp_ctx{now = Now, credit = 64, mtu = 1500, loopback = false}.
 
-%% The caller of a connect, send or shutdown; the step only hands it back in replies.
+%% The caller of a connect or shutdown; the step only hands it back in replies.
 from() -> {self(), explore}.
 
 delivered(Actions) -> iolist_to_binary([Bytes || {deliver, Bytes} <- Actions]).
