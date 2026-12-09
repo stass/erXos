@@ -50,6 +50,7 @@
 #include "liberx/backend/api.h"
 #include "liberx/program/channel.h"
 #include "liberx/program/inbound.h"
+#include "liberx/program/wait.h"
 #include "liberx/program/wake.h"
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -420,6 +421,14 @@ erx_prog_channel_frame(size_t len, void *scratch, size_t scratch_len,
 
 	(void)pthread_mutex_lock(&lock);
 	read = erx_prog_inbound_read(&slots, spare, len, scratch, scratch_len, got);
+	/*
+	 * A spawn's child enters the child table under the lock its requester reads the
+	 * reply under, so a spawner that waits for it at once never finds it missing; and
+	 * in channel order, before any report about it (wait.h).
+	 */
+	if (read && got->frame == ERX_PROG_FRAME_REPLY && got->u.reply.request == ERX_PROG_REQUEST_SPAWN &&
+	    got->u.reply.u.spawn.which == ERX_PROG_SPAWN_REPLY_OK)
+		read = erx_prog_child_started(got->u.reply.u.spawn.u.ok.process_id);
 	if (read && got->frame == ERX_PROG_FRAME_REPLY) {
 		uint8_t *const kept = spare;
 

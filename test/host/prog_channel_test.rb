@@ -42,8 +42,8 @@ class ProgChannelTest < Minitest::Test
   }.freeze
   COMPILER = ENV.fetch('ERX_CLANG', 'clang')
   CASES = %w[whole first wait cut waiters two large defer executor step kill probe local slots keep childwait
-             reap].freeze
-  THREADED = %w[wait cut waiters two large defer executor kill probe slots keep childwait].freeze
+             reap spawned].freeze
+  THREADED = %w[wait cut waiters two large defer executor kill probe slots keep childwait spawned].freeze
 
   # A seeded fault, the case that catches it, and the edit that plants it.
   MUTANTS = {
@@ -69,6 +69,8 @@ class ProgChannelTest < Minitest::Test
       [CHANNEL, 'kill', "read = erx_prog_inbound_read(&slots,", "slots.busy[0] = slots.busy[1] = ERX_PROG_REQUEST_KILL;\n\tread = erx_prog_inbound_read(&slots,"],
     'a reply frame is overwritten while its requester holds it' =>
       [CHANNEL, 'keep', "\t\tspare = slot_frame[got->slot];\n\t\tslot_frame[got->slot] = kept;\n", "\t\t(void)kept;\n"],
+    "a spawn's reply reaches its spawner before its child enters the table" =>
+      [CHANNEL, 'spawned', "\t\tread = erx_prog_child_started(got->u.reply.u.spawn.u.ok.process_id);\n", "\t\tread = true;\n"],
     'a wait does not sleep while its child runs' =>
       [WAIT, 'childwait', "ERX_PROG_WAIT_SLEEP &&\n\t    !nohang", "ERX_PROG_WAIT_SLEEP &&\n\t    nohang"],
     'a reap goes before the last one is answered' =>

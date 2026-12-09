@@ -31,9 +31,10 @@
 #include "erx/prog_profile.h"
 
 /*
- * The executor's: the spawn's {ok, Pid}, read in channel order, makes pid a
- * child.  False when the table is full, which a handler within
- * prog_children_max never makes.
+ * The channel's frame read, the executor's: the spawn's {ok, Pid}, read in
+ * channel order, makes pid a child before the reply reaches its spawner.
+ * False when the table is full, which a handler within prog_children_max
+ * never makes.
  */
 bool	erx_prog_child_started(uint32_t pid);
 

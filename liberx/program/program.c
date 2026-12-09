@@ -191,9 +191,10 @@ message_close(void)
 }
 
 /*
- * A later frame is whole: reads it through the channel, which puts a reply in its slot,
- * and applies a report: a child's exit to the child table (wait.h), a signal by its
- * disposition (signal.h), and the rest to the ends they name (pipe.h). A frame the
+ * A later frame is whole: reads it through the channel, which puts a reply in its slot
+ * (a spawn's {ok, Pid} only once the child is in the child table), and applies a
+ * report: a child's exit to the child table (wait.h), a signal by its disposition
+ * (signal.h), and the rest to the ends they name (pipe.h). A frame the
  * profile or the child table refuses stops the program.
  */
 static void
@@ -202,10 +203,6 @@ later_apply(void)
 	erx_prog_to_program_t got;
 
 	if (!erx_prog_channel_frame(record_len, later_scratch, later_scratch_len, &got))
-		stop(ERX_PROG_STATUS_REFUSED);
-	/* A child enters the table in channel order, before any report about it (step 9). */
-	if (got.frame == ERX_PROG_FRAME_REPLY && got.u.reply.request == ERX_PROG_REQUEST_SPAWN &&
-	    got.u.reply.u.spawn.which == ERX_PROG_SPAWN_REPLY_OK && !erx_prog_child_started(got.u.reply.u.spawn.u.ok.process_id))
 		stop(ERX_PROG_STATUS_REFUSED);
 	if (got.frame != ERX_PROG_FRAME_REPORT)
 		return;

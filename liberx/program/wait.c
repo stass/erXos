@@ -5,8 +5,9 @@
 
 /*
  * The effects around the child table (wait.h): its lock, the waits that
- * sleep on it, and the {waited} sends.  Workers add started children and
- * take ended ones; only the executor records ends and touches reaping
+ * sleep on it, and the {waited} sends.  The executor adds started
+ * children as it reads their spawn's reply (channel.h), and workers take
+ * ended ones; only the executor records ends and touches reaping
  * entries, so the entry of the reap in flight stays where it was until
  * its reply.
  */

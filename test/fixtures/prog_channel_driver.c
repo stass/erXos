@@ -64,6 +64,9 @@
  *   reap	with SIGCHLD ignored, ended children are no wait's, and the
  *		executor sends their {waited} on its own slot, one at a
  *		time, each after the last one's reply
+ *   spawned	a spawn's {ok, Pid} reaches its requester with the child
+ *		already in the table: a wait made as soon as the request
+ *		returns sees the child run, never ECHILD
  * The driver plays the executor too, handing replies to
  * erx_prog_channel_frame.  Every case ends within its deadline: alarm stops
  * a driver whose send never returns.
@@ -1129,6 +1132,82 @@ case_reap(void)
 		fail("a reaped child stayed, or a reap went twice");
 }
 
+/* A spawn made on a thread of its own, which waits for its child, WNOHANG, as soon as it returns. */
+typedef struct spawner {
+	pthread_t	thread;
+	erx_prog_reply_t reply;
+	_Atomic int	result;
+	_Atomic long	waited;
+} spawner_t;
+
+static void
+spawn_reply_copy(const erx_prog_reply_t *reply, void *arg)
+{
+	((spawner_t *)arg)->reply = *reply;
+}
+
+static void *
+spawner_main(void *arg)
+{
+	spawner_t *const s = arg;
+	static const uint8_t value[] = { 131, 119, 1, 'x' };	/* any value: the driver reads no request */
+	int status;
+
+	atomic_store(&s->result, erx_prog_channel_request(ERX_PROG_REQUEST_SPAWN, value, sizeof(value),
+	    spawn_reply_copy, s));
+	if (atomic_load(&s->result) == ERX_OK && s->reply.u.spawn.which == ERX_PROG_SPAWN_REPLY_OK)
+		atomic_store(&s->waited, erx_prog_wait4((pid_t)s->reply.u.spawn.u.ok.process_id, &status, WNOHANG, NULL));
+	return (NULL);
+}
+
+/* Hands the executor {erx_prog, 1, Slot, {ok, Pid}}, a spawn's reply; whether it took the frame. */
+static bool
+spawn_reply_give(uint8_t slot, uint32_t pid)
+{
+	static unsigned char scratch[4096];
+	unsigned char frame[64];
+	erx_prog_to_program_t got;
+	erx_etf_writer_t writer;
+	size_t len;
+
+	erx_etf_writer_init(&writer, frame, sizeof(frame));
+	erx_etf_put_tuple(&writer, 4);
+	erx_etf_put_atom(&writer, "erx_prog", strlen("erx_prog"));
+	erx_etf_put_integer(&writer, 1);
+	erx_etf_put_integer(&writer, slot);
+	erx_etf_put_tuple(&writer, 2);
+	erx_etf_put_atom(&writer, "ok", 2);
+	erx_etf_put_integer(&writer, pid);
+	if (!erx_etf_writer_done(&writer, &len) || erx_prog_scratch_bytes(len) > sizeof(scratch))
+		fail("a reply the driver cannot build");
+	memcpy(erx_prog_channel_buffer(), frame, len);
+	return (erx_prog_channel_frame(len, scratch, sizeof(scratch), &got));
+}
+
+static void
+case_spawned(void)
+{
+	static unsigned char buf[ERX_PROGRAM_LANE];
+	spawner_t s = { .waited = 1 };
+	uint32_t len;
+	uint8_t slot = 0;
+
+	if (pthread_create(&s.thread, NULL, spawner_main, &s) != 0)
+		fail("pthread_create");
+	while (!record_read(buf, sizeof(buf), sizeof(buf), &len))
+		pause_briefly();
+	while (slot < ERX_PROFILE_SLOTS && !spawn_reply_give(slot, 9))
+		slot++;
+	if (slot == ERX_PROFILE_SLOTS)
+		fail("no slot took the spawn's reply");
+	pthread_join(s.thread, NULL);
+	if (atomic_load(&s.result) != ERX_OK)
+		fail("the spawn's request failed");
+	if (atomic_load(&s.waited) != 0)
+		fail("a wait made as soon as the spawn returned did not see its child run");
+	exit_give(9, 1, 0);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -1141,6 +1220,7 @@ main(int argc, char **argv)
 		{ "executor", case_executor }, { "step", case_step }, { "kill", case_kill },
 		{ "probe", case_probe }, { "local", case_local }, { "slots", case_slots },
 		{ "keep", case_keep }, { "childwait", case_childwait }, { "reap", case_reap },
+		{ "spawned", case_spawned },
 	};
 	const uint64_t bytes = erx_lane_side_bytes(ERX_PROGRAM_LANE);
 

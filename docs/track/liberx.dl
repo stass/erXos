@@ -2001,3 +2001,41 @@ item(id: :abi_medium_txt_medium_layout_sizes, title: "abi/medium.txt: the medium
     """).
   tag(name: :planned_feature).
 }
+
+item(id: :spawn_reply_order_test_and_reply_effects, title: "liberx: the spawned case does not catch a child registered after the reply is published", severity: :medium) {
+  body(text: """
+    A spawn's child enters the child table inside `erx_prog_channel_frame`
+    (`liberx/program/channel.c`), under the lock the spawner reads its reply under, so a
+    `waitpid` made as soon as `posix_spawn` returns never answers `ECHILD`. The host case
+    `spawned` (`test/fixtures/prog_channel_driver.c`) fails when nothing registers the
+    child, but passes a mutant that registers it after the channel lock is released:
+    a test copy of `erx_prog_child_started` that sleeps and checks a flag the spawner sets
+    on return would catch that ordering, with that mutant among the seeded faults. Beside
+    it: the table-full path leaves the slot answered and unwoken before the program stops
+    (split `erx_prog_inbound_read` into check and commit, or say so in `channel.h`);
+    `channel.c` names one request's effect by hand, where one function for every reply's
+    effect in channel order would hold a future `fork` reply too, and the lock order
+    (channel, then the child table's leaf lock) is written nowhere;
+    `docs/design-programs.md` ("The event executor", the wait paragraph) does not state
+    that a spawn's child is in the table before `posix_spawn` returns;
+    `test/fixtures/exec_release_stubs.c` keeps a stub of `erx_prog_child_started` that
+    `program.c` no longer calls; and, unverified, a `pipe_server_lost` report applied
+    between a pipe reply's wake and `pipe_made`'s install (`liberx/program/pipe.c`) would
+    miss the new ends.
+    """).
+  see(target: "liberx/program/channel.c").
+  see(target: "test/fixtures/prog_channel_driver.c").
+  tag(name: :bug).
+}
+
+item(id: :toybox_untar_cost, title: "The posix untar row takes about a hundred times Linux's time", severity: :medium) {
+  body(text: """
+    On erXos (QEMU HVF, 1 CPU) toybox's `tar xf` of the bench corpus's archive (50
+    directories of 20 files) into `/tmp` has a median of 1305 ms, where Linux's takes
+    12.12 ms. Unmeasured: how the time splits between the file requests' round trips
+    (each create, write, close, `lchown`, `chmod` and `utimensat` is a request to the
+    session's `/tmp` owner), the archive's reads from `/bench`, and `tar`'s spawn. Split
+    it into legs before choosing a fix (CLAUDE.md, "Diagnose before you prescribe").
+    """).
+  see(target: "bench/peer/erx_peer_bench.c").
+}

@@ -150,10 +150,12 @@ uint8_t *erx_prog_channel_buffer(void);
  * The executor's read of a whole frame after the startup message, the
  * first len bytes of erx_prog_channel_buffer's buffer, with scratch_len
  * bytes of scratch (erx_prog_inbound_read): a reply goes into its slot,
- * which keeps the buffer, and wakes its requester; a report goes into *got
- * for the executor to apply before it copies the next frame.  False when
- * the profile refuses the frame, a reply on a slot that awaits none among
- * them.
+ * which keeps the buffer, and wakes its requester, a spawn's {ok, Pid}
+ * with its child already in the child table (wait.h); a report goes into
+ * *got for the executor to apply before it copies the next frame.  False
+ * when the profile refuses the frame, a reply on a slot that awaits none
+ * among them, or for a child the full child table refuses, which a session
+ * that keeps the protocol never starts; the executor then stops the program.
  */
 bool	erx_prog_channel_frame(size_t len, void *scratch, size_t scratch_len,
 	    erx_prog_to_program_t *got);

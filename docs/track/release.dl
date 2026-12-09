@@ -503,7 +503,8 @@ item(id: :benchmark_process_workload_rows_posix, title: "The `posix` benchmark's
     inherited C by `NativeRoot#inherited_archive`, with `BenchCorpus`'s tree and archive at
     `/bench`; each cell checks for the toybox with `stat` before it runs, and the rows'
     seeded faults are in `test/integration/linux_guest_seed_test.rb`. On erXos (QEMU HVF,
-    1 CPU) `spawn-wait` of toybox's `true` is measured. A native program's `chdir` and
+    1 CPU) `spawn-wait` of toybox's `true`, `pipeline` and `untar` are measured; `untar`
+    takes about a hundred times Linux's time (the `untar` cost item of docs/track/liberx.dl). A native program's `chdir` and
     `getcwd` are the program protocol's `{local, chdir, Path}` (design-programs.md), which
     `untar`'s `tar -C` needs; `pipeline`'s stages write their error pipe to the bench's
     standard error, so a failing `xargs` shows why. On erXos toybox `xargs` goes on when
