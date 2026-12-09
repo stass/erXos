@@ -3,3 +3,19 @@
 item(id: :redox_peer, title: "Redox as a QEMU peer of the program rows", severity: :low) {
   asks(question: "Add Redox as a peer system of the program benchmarks' rows on QEMU?").
 }
+
+item(id: :wire_rows_on_the_board, title: "wire rows: the board run's harness and the walk's wiring", severity: :medium) {
+  body(text: """
+The wire rows' server (bench/erx_wire_bench.erl), its counting httpd module, the Mac
+client (tools/erx bench wire-peer) and the walk's child and destination rule
+(Erx::WireChild) are built and tested on the host. What runs them on the board is
+not: erx_wire_bench:main/1 and the typed Erlang board run it shares with erx_erl_bench
+(SystemBench's typed erl, the image's inputs, the arguments the declaration gives),
+the wire declaration (benches/wire.rb), BoardLog's READY line, BoardWalk's acts that
+start the client at the ready line and stop its group at the boot's end, the boot's
+fact of the client's end and wrk's SHA-256 in the run's subject, and the refusals of
+`bench wire` off the board and without wrk.
+""").
+  see(target: "docs/design-bench.md#workloads-real-work-and-the-wire").
+  tag(name: :planned_feature).
+}

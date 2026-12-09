@@ -1,0 +1,91 @@
+# Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+# SPDX-License-Identifier: BSD-2-Clause
+# frozen_string_literal: true
+
+require 'ipaddr'
+require 'socket'
+require_relative 'error'
+
+module Erx
+  # The walk's half of the wire rows (docs/design-bench.md, "Where they run, and how the
+  # Mac joins a boot", "What reaches the wire run"): the destination rule, which lets the
+  # Mac client start only against an address on the Mac's own link to the board, and the
+  # client as a child of the walk in a process group of its own, with wrk as its child in
+  # the same group, so stopping the group at the boot's end leaves no stream, connection
+  # or wrk behind.
+  module WireChild
+    STOP_SECONDS = 10
+    POLL_SECONDS = 0.1
+    # A started client: its pid, which is also its group's id.
+    Started = Data.define(:pid)
+
+    module_function
+
+    # nil when the walk may start the client against address, else the boot's reason. The
+    # link is derived, never declared: the local address a UDP socket connected to the
+    # walk's ssh host takes, and that address's netmask.
+    def refusal(address, ssh_host:)
+      local = local_address(ssh_host)
+      netmask = netmask_of(local) or return 'address off the link'
+      allowed?(address, local: local, netmask: netmask) ? nil : 'address off the link'
+    rescue SystemCallError, SocketError
+      'address off the link'
+    end
+
+    # Whether address lies in local's subnet and is neither local itself nor the subnet's
+    # network or broadcast address.
+    def allowed?(address, local:, netmask:)
+      ip = IPAddr.new(address)
+      subnet = IPAddr.new(local).mask(netmask)
+      ip.ipv4? && subnet.include?(ip) && ![IPAddr.new(local), subnet, subnet | ~IPAddr.new(netmask)].include?(ip)
+    rescue IPAddr::Error
+      false
+    end
+
+    # The client started as argv's child in a group of its own, standard input closed and
+    # its output, wrk's included, in log.
+    # argv has a program and its arguments, so Process.spawn never hands it to a shell.
+    def start(argv, log:)
+      raise Error, 'wire child: an argument vector has a program and its arguments' unless argv.size > 1
+
+      Started.new(pid: Process.spawn(*argv, pgroup: true, in: :close, out: log, err: log))
+    end
+
+    # The group sent SIGTERM, SIGKILL STOP_SECONDS later, and the client reaped: the
+    # client's end, `exited N` or `stopped`.
+    def stop(started)
+      signal_group('TERM', started.pid)
+      status = reaped(started.pid, Process.clock_gettime(Process::CLOCK_MONOTONIC) + STOP_SECONDS)
+      signal_group('KILL', started.pid)
+      status ||= Process.wait2(started.pid).last
+      status.exited? ? "exited #{status.exitstatus}" : 'stopped'
+    end
+
+    def reaped(pid, until_at)
+      loop do
+        _, status = Process.wait2(pid, Process::WNOHANG)
+        return status if status
+        return nil if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= until_at
+
+        sleep(POLL_SECONDS)
+      end
+    end
+
+    # A group whose members have all gone takes no signal.
+    def signal_group(signal, pgid)
+      Process.kill(signal, -pgid)
+    rescue Errno::ESRCH
+      nil
+    end
+
+    def local_address(host)
+      UDPSocket.open { |socket| socket.connect(host, 22).then { socket.local_address.ip_address } }
+    end
+
+    def netmask_of(local)
+      Socket.getifaddrs.find { |ifaddr| ifaddr.addr&.ipv4? && ifaddr.addr.ip_address == local }&.netmask&.ip_address
+    end
+
+    private_class_method :reaped, :signal_group, :local_address, :netmask_of
+  end
+end

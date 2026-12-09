@@ -2150,10 +2150,6 @@ module Erx
       report.fetch('complete') ? 0 : 1
     end
 
-    # tools/erx bench lockhold [--cpus N]: W6, an ERTS domain's contended locks alone and
-    # beside a neighbour domain on the same CPUs (LockholdBench), one boot of QEMU's virt
-    # under HVF at N CPUs, 4 by default, with the benchmarks' kernel words. The exit status
-    # is nonzero unless every cell was measured or unsupported.
     # The wire rows' Mac client against a board whose wire run is waiting
     # (docs/design-bench.md, "Where they run, and how the Mac joins a boot"): the walk
     # starts it as a child, and a developer may run it by hand.
@@ -2165,6 +2161,10 @@ module Erx
       WirePeer.new(arguments.first).call
     end
 
+    # tools/erx bench lockhold [--cpus N]: W6, an ERTS domain's contended locks alone and
+    # beside a neighbour domain on the same CPUs (LockholdBench), one boot of QEMU's virt
+    # under HVF at N CPUs, 4 by default, with the benchmarks' kernel words. The exit status
+    # is nonzero unless every cell was measured or unsupported.
     def self.bench_lockhold(arguments)
       options = { cpus: BenchSuite::BOOTS.fetch(LockholdBench::BOOT).cpus }
       OptionParser.new do |flags|

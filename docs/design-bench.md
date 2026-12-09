@@ -4191,6 +4191,16 @@ next, until the board writes `E` or its own deadline passes:
 | `H` and one byte, D seconds | closes, runs `wrk -t 4 -c 64 -d Ds http://ADDR:PORT/body`, D at most 120, then connects again |
 | `E` | exits 0 |
 
+The board's two ports are `Erx::WirePeer`'s `STREAM_PORT` and
+`HTTP_PORT`, 8780 and 8781, which the harness hands the run; the ready
+line is `READY {"address":"A.B.C.D"}` with the line writer's checksum;
+the stream pattern is the generator's 64 KiB block
+(`Erx::BenchCorpus.stream_block`) repeated to its length, so each side
+holds one block, not the pattern; `O`'s answer is the count in eight
+bytes and the CRC-32 in four, big-endian; and D is the plan's span,
+warm-up and windows, rounded up to a second, plus 3 s, so the load
+outlasts the plan's end.
+
 So the board's run is the one place the plan lives: it decides which
 act comes next and how long the load lasts, and it ends itself when its
 plan is done, closing its listeners and printing its `done` line. The
@@ -4241,7 +4251,9 @@ only listeners any benchmark opens, so this is its boundary:
   time and reads at most the pattern's length from an `I` connection,
   failing the act on a byte more; a connection on which no byte moves
   for 10 s fails its act, and a sample whose connection does not come
-  within 30 s of the last act's end is `timed_out`, the warm-up acts
+  within 30 s of the last act's end is `failed` (`failed: no connection
+  within 30 s`; a guest reports no `timed_out`, which the host alone
+  decides), the warm-up acts
   included. `httpd` runs with `max_clients` 64, `keep_alive_timeout`
   5 s and its header and body sizes set to the least a `GET` of `/body`
   needs, not left to `inets`' defaults.
@@ -4279,7 +4291,7 @@ the boot records `peer: not started, address off the link`.
 * **Every wait is bounded on both sides.** On the board, each act's
   connection and each act's progress have the bounds above, and the
   whole run has the typed run's deadline, as every typed run does; a
-  sample past a bound makes its cell `timed_out` or `failed` and the run
+  sample past a bound makes its cell `failed` and the run
   moves to the next cell, so a gone Mac costs at most 30 s a cell and
   the run still prints its `done` line. On the Mac, the client's
   connects and reads have the same bounds, wrk runs at most D seconds,
@@ -4314,7 +4326,7 @@ the boot records `peer: not started, address off the link`.
   stream-in count 268369920, expected 268435456`, `failed: httpd made
   12 answers other than 200`); a load that stopped before the plan's
   end is `partial` (`partial: load ended in window 7`); a gone Mac makes
-  the remaining cells `timed_out`.
+  the remaining cells `failed: no connection within 30 s`.
 * The release's figures print `partial, N of 3 boots` for a system with
   fewer than three boots of a cell, never a figure from fewer.
 

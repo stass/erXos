@@ -103,21 +103,25 @@ wired(#{interface := Name}) ->
     end;
 wired(_Arguments) -> none.
 
-%% Every cell's outcome once both listeners are open and the READY line is out; the
-%% listeners close whatever the cells did. A listener that cannot open fails every cell.
+%% Every cell's outcome once both listeners are open and the READY line is out; each
+%% listener closes once opened, whatever follows it. A stream port that cannot open
+%% fails every cell.
 served(Declared, {Address, _} = Link, Arguments) ->
     try
         Inputs = inputs(Arguments),
         Listen = ok(gen_tcp:listen(maps:get(stream_port, Arguments), listen_options(Address)),
                     "the stream port did not open"),
-        Http = httpd_started(Link, Inputs, Arguments),
         try
-            ok = io:put_chars([erx_bench_hist:ready_line(#{address => list_to_binary(inet:ntoa(Address))}), $\n]),
-            Outcomes = [outcome(Cell, Listen, Link, Http, Inputs, Arguments) || Cell <- Declared],
-            ended(Listen, Link),
-            Outcomes
+            Http = httpd_started(Link, Inputs, Arguments),
+            try
+                ok = io:put_chars([erx_bench_hist:ready_line(#{address => list_to_binary(inet:ntoa(Address))}), $\n]),
+                Outcomes = [outcome(Cell, Listen, Link, Http, Inputs, Arguments) || Cell <- Declared],
+                ended(Listen, Link),
+                Outcomes
+            after
+                httpd_stopped(Http)
+            end
         after
-            httpd_stopped(Http),
             gen_tcp:close(Listen)
         end
     catch
@@ -251,17 +255,24 @@ httpd_started({Address, Mask}, #{body := Body}, #{http_port := Port, tmp := Tmp}
         {module, httpd} ->
             Root = binary_to_list(<<Tmp/binary, "/erx-bench-wire">>),
             _ = file:del_dir_r(Root),
-            ok = ok(file:make_dir(Root), "httpd's root was not made"),
-            _ = ets:new(?TABLE, [named_table, public, {write_concurrency, true}, {read_concurrency, true}]),
-            true = ets:insert(?TABLE, [{link, Address, Mask}, {body, body(Body)}]),
-            _ = application:ensure_all_started(inets),
-            Config = [{port, Port}, {bind_address, Address}, {ipfamily, inet}, {server_name, "erx-bench"},
-                      {server_root, Root}, {document_root, Root}, {modules, [?MODULE]} | ?HTTPD_BOUNDS],
-            case inets:start(httpd, Config) of
-                {ok, Pid} -> #{pid => Pid, root => Root, body => Body};
-                Refused -> #{failed => erx_bench_hist:reason("httpd did not start", Refused), root => Root}
+            case file:make_dir(Root) of
+                ok -> httpd_served(Root, {Address, Mask}, Body, Port);
+                Refused -> #{failed => erx_bench_hist:reason("httpd's root was not made", Refused)}
             end;
         _ -> #{unsupported => <<"inets not in the code path">>}
+    end.
+
+%% The answers' table, which a run cut off mid-cell may have left behind, made afresh.
+httpd_served(Root, {Address, Mask}, Body, Port) ->
+    _ = ets:info(?TABLE) =/= undefined andalso ets:delete(?TABLE),
+    _ = ets:new(?TABLE, [named_table, public, {write_concurrency, true}, {read_concurrency, true}]),
+    true = ets:insert(?TABLE, [{link, Address, Mask}, {body, body(Body)}]),
+    _ = application:ensure_all_started(inets),
+    Config = [{port, Port}, {bind_address, Address}, {ipfamily, inet}, {server_name, "erx-bench"},
+              {server_root, Root}, {document_root, Root}, {modules, [?MODULE]} | ?HTTPD_BOUNDS],
+    case inets:start(httpd, Config) of
+        {ok, Pid} -> #{pid => Pid, root => Root, body => Body};
+        Refused -> #{failed => erx_bench_hist:reason("httpd did not start", Refused), root => Root}
     end.
 
 body({ok, Body}) -> Body;
@@ -284,6 +295,7 @@ loaded(#{pid := _}, Listen, Link, #{windows := Windows, window_ms := WindowMs}) 
     Seconds =< ?LOAD_MAX_S orelse throw({failed, <<"the load would last over 120 s">>}),
     Socket = connected(Listen, Link),
     ok = try sent(gen_tcp:send(Socket, <<"H", Seconds>>)) after gen_tcp:close(Socket) end,
+    [true = ets:delete(?TABLE, Key) || Key <- [start, ended, other | [{window, K} || K <- lists:seq(0, Windows - 1)]]],
     true = ets:insert(?TABLE, {plan, ticks(?WARMUP_MS), ticks(WindowMs), Windows}),
     Start = started(erlang:monotonic_time() + ticks(?ACCEPT_MS)),
     End = Start + ticks(?WARMUP_MS + Windows * WindowMs),

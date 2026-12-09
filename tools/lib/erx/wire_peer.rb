@@ -25,7 +25,8 @@ module Erx
   # So a board that misbehaves can make it write the pattern, read at most the pattern
   # and load the board's own address on the HTTP port for at most 120 s at a time, and
   # nothing else. Every wait is bounded: a connect within 30 s of the last act's end, a
-  # read or write that moves no byte for 10 s, wrk past D and a margin; each fails the
+  # read or write that moves no byte for 10 s, an act byte that does not come within
+  # ACT_SECONDS, wrk past D and a margin; each fails the
   # client with an Erx::Error. wrk is a child started with an argument vector, its
   # output the client's, and is stopped with the client's process group when the walk
   # stops it.
@@ -35,6 +36,9 @@ module Erx
     LOAD_MAX_SECONDS = 120
     CONNECT_SECONDS = 30
     IDLE_SECONDS = 10
+    # The longest the board may take to write the next act's byte: a load that ended
+    # early leaves the board waiting out its plan, at most 120 s, before it accepts again.
+    ACT_SECONDS = LOAD_MAX_SECONDS + CONNECT_SECONDS
     WRK_MARGIN_SECONDS = 10
     RETRY_SECONDS = 0.2
     WRK = %w[-t 4 -c 64].freeze
@@ -61,7 +65,7 @@ module Erx
       loop do
         socket = connected
         begin
-          act = read_exactly(socket, 1)
+          act = read_exactly(socket, 1, idle: ACT_SECONDS)
           return 0 if act == 'E'
 
           load_seconds = act_done(act, socket)
@@ -70,6 +74,8 @@ module Erx
         end
         load(load_seconds) if load_seconds
       end
+    rescue SystemCallError, IOError => e
+      raise Error, "wire-peer: the connection to the board failed: #{e.class}"
     end
 
     private
@@ -101,7 +107,8 @@ module Erx
     def sent(socket)
       @blocks.times { write_all(socket, @block) }
       socket.close_write
-      read_exactly(socket, 0)
+      raise Error, 'wire-peer: the board sent bytes on an I connection' if read_some(socket, 1)
+
       nil
     end
 
@@ -109,7 +116,7 @@ module Erx
       limit = @blocks * @block.bytesize
       count = 0
       crc = 0
-      while (data = read_some(socket))
+      while (data = read_some(socket, [limit - count + 1, 65_536].min))
         count += data.bytesize
         raise Error, 'wire-peer: the board sent more than the pattern' if count > limit
 
@@ -149,24 +156,23 @@ module Erx
       nil
     end
 
-    # Exactly count bytes, or with count 0 everything to the stream's end, discarded.
-    def read_exactly(socket, count)
+    # Exactly count bytes, each piece within idle seconds.
+    def read_exactly(socket, count, idle: IDLE_SECONDS)
       data = +''.b
-      while count.zero? || data.bytesize < count
-        piece = read_some(socket, count.zero? ? 65_536 : count - data.bytesize)
-        return data if piece.nil? && count.zero?
+      while data.bytesize < count
+        piece = read_some(socket, count - data.bytesize, idle: idle)
         raise Error, 'wire-peer: the board closed the connection early' if piece.nil?
 
-        data << piece unless count.zero?
+        data << piece
       end
       data
     end
 
-    # The next bytes, or nil at the stream's end; no byte for IDLE_SECONDS fails.
-    def read_some(socket, most = 65_536)
-      raise Error, "wire-peer: no byte moved for #{IDLE_SECONDS} s" unless socket.wait_readable(IDLE_SECONDS)
+    # The next bytes, at most most, or nil at the stream's end; no byte for idle seconds fails.
+    def read_some(socket, most = 65_536, idle: IDLE_SECONDS)
+      raise Error, "wire-peer: no byte moved for #{idle} s" unless socket.wait_readable(idle)
 
-      socket.read_nonblock(most, exception: false).then { |data| data == :wait_readable ? read_some(socket, most) : data }
+      socket.read_nonblock(most, exception: false).then { |data| data == :wait_readable ? read_some(socket, most, idle: idle) : data }
     rescue Errno::ECONNRESET
       nil
     end
