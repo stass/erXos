@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
 
+require 'fileutils'
 require 'minitest/autorun'
 require 'open3'
 require 'tmpdir'
@@ -200,6 +201,30 @@ class LibcTestTest < Minitest::Test
     assert_equal('needs files: fopen, unlink', Erx::LibcTest.cause(%w[printf fopen unlink fork]))
     assert_equal('needs processes: fork', Erx::LibcTest.cause(%w[printf fork]))
     assert_nil(Erx::LibcTest.cause(%w[printf malloc t_printf]))
+  end
+
+  # The first tier's libc.a has no fork (docs/design-programs.md), so a test that calls it
+  # does not link: its object's calls still say why it is not run, ahead of the link's failure.
+  def test_a_test_needing_processes_is_not_run_though_it_does_not_link
+    Dir.mktmpdir do |root|
+      tests = File.join(root, 'build/libc-test/tests/functional')
+      FileUtils.mkdir_p(tests)
+      File.write(File.join(tests, 'vfork.o'), '')
+      File.write(File.join(tests, 'vfork.elf.err'), "ld.lld: error: undefined symbol: vfork\n")
+      listing = File.join(root, 'nm.log')
+      File.write(listing, "\n#{File.join(tests, 'vfork.o')}:\n                 U t_printf\n                 U vfork\n")
+      runner = Object.new
+      runner.define_singleton_method(:run) { |_argv, **| { 'log' => listing } }
+      run = Erx::LibcTest::Run.new(root: root, runner: runner, compiler: '/llvm/bin/clang', platform: nil)
+      plan = run.send(:judge, ['functional/vfork'])
+      assert_empty(plan.runnable)
+      assert_equal([[:not_run, 'needs processes: vfork']], plan.results.map { |result| [result.state, result.detail] })
+
+      # Seeded fault: a link that also misses what the first tier keeps is a failure, not a cause.
+      File.write(File.join(tests, 'vfork.elf.err'), "ld.lld: error: undefined symbol: vfork\nld.lld: error: undefined symbol: tmpfile\n")
+      plan = run.send(:judge, ['functional/vfork'])
+      assert_equal([:failed], plan.results.map(&:state))
+    end
   end
 
   def test_memfill_and_statvfs_are_needs

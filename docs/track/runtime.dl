@@ -451,6 +451,7 @@ item(id: :musl_first_tier_links_fork_and_exec, title: "musl, the first tier link
     the first tier's build; ERTS and erXos's own C call none of them.
     """).
   tag(name: :bug).
+  closed(as: :done, note: "musl/ORIGIN.md lists the sources as removed; test/host/musl_first_tier_test.rb").
 }
 
 item(id: :musl_flags_characters_include_sys, title: "musl, `musl/include/sys/ttydefaults.h`: the `TTYDEF_*` flags and the `C*` characters...", severity: :low) {
@@ -3350,4 +3351,16 @@ item(id: :runtime_console_handoff_compares_request, title: "runtime, the console
     page-aligned UART only; test containment instead.
     """).
   tag(name: :planned_feature).
+}
+
+item(id: :musl_archive_keeps_removed_sources_objects, title: "musl, `musl/Makefile`: `lib/libc.a` keeps the object of a source the tree no longer has", severity: :low) {
+  body(text: """
+    musl, `musl/Makefile` (`lib/libc.a: $(AOBJS)`, run by `Erx::Musl#build`): the archive is rebuilt only
+    when one of its objects is newer, so after a source is removed (as `musl/ORIGIN.md`'s `removed` list
+    does for `fork` and the `exec` family) an existing build tree's `libc.a` still holds the old object until
+    `build/runtime/native/musl/lib/libc.a` is deleted by hand; `test/host/musl_first_tier_test.rb` then
+    fails on that tree. Make the archive depend on its object list too (a list file rewritten only when
+    `$(AOBJS)` changes), so a removed source rebuilds it.
+    """).
+  tag(name: :bug).
 }

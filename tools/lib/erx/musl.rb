@@ -24,6 +24,10 @@ module Erx
     # What names a sysroot's header tree (merge_headers), before its digest.
     HEADERS_PREFIX = 'include-'
     # Where merge_headers copies a tree before naming it, outside HEADERS_PREFIX's names.
+    # What the first tier leaves out, so that a program calling it fails to link
+    # (docs/design-programs.md, "The POSIX-lite personality"); musl/ORIGIN.md lists the
+    # sources removed for it.
+    FIRST_TIER_ABSENT = %w[_Fork execl execle execlp execv execve execvp execvpe fexecve fork vfork].freeze
     HEADERS_STAGING = 'include.new'
 
     # The CPU's sources under source that trap to a kernel with no replacement under

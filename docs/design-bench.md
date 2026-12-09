@@ -3762,8 +3762,8 @@ same question. Under either define the code of the rows that call the
 function is not compiled, and each such cell's probe answers
 `unsupported: fork absent from the C library` (or `execve`). Without
 it the calls are ordinary references, which pull `fork` and `execve`
-out of Linux's `libc.a` (musl defines both,
-`musl/src/process/fork.c`, `execve.c`) as they do the program's other
+out of Linux's `libc.a` (upstream musl defines both,
+in `src/process/fork.c` and `execve.c`) as they do the program's other
 calls. The define says only that something is absent, so a build that
 does not ask, such as Genode's, built by Genode's own make, compiles the
 calls, and a C library without them fails that link with the name of

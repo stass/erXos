@@ -728,8 +728,7 @@ case_auxv(void)
 static int
 case_refusals(void)
 {
-	errno = 0;
-	if (getpid() != 1 || getuid() != 0 || fork() != -1 || errno != ENOSYS)
+	if (getpid() != 1 || getuid() != 0)
 		return (0);
 	errno = 0;
 	if (fopen("/none", "r") != NULL || errno != ENOSYS)

@@ -713,7 +713,7 @@ through another path (`sys/fs/nullfs/null_vnops.c:421-423`,
 `606-616`) [16], which is what an entry is: a view of a tree that
 another holder may write. So a ported program, musl's and rc's searches
 of `PATH`, which go on past `EACCES`
-(`musl/src/process/execvp.c:39-48`), and OTP's own suites meet the
+(`musl/src/process/erxos/posix_spawnp.c:53-58`), and OTP's own suites meet the
 errors they meet on FreeBSD. The cost: the error does not tell an
 entry's `-r` from a read-only medium, or an entry's missing `exec` from
 a mode's missing `x`. `mount` shows the entry's options, `ls -l` shows
@@ -1079,7 +1079,7 @@ chapters that describe them follow.
 | Only the execute bit gates, and the read and write bits are stored and shown nowhere | `chmod a-w` would succeed and change nothing a person can see or feel; every tree would lose a check it makes, and OTP's `file_SUITE` would differ where it expects a mode `0400` to refuse a write (`otp/lib/kernel/test/file_SUITE.erl:1818-1833`) |
 | Any of the three execute bits starts a file | a file of mode `0011` would start while the listing's one triplet shows no `x`, so the listing would not predict the start |
 | Modes with owners and groups that tell users apart | a second authority beside grants ([design-files.md](design-files.md), "One machine-wide tree with permission bits") |
-| `ENOTCAPABLE` for every refusal by a holding, an entry's `write` and `exec` included | it tells a holding's refusal from a mode's and a medium's, but at FreeBSD's expense: musl's and rc's searches of `PATH` stop at it (`musl/src/process/execvp.c:39-48`) and would change, ported programs' fallbacks on `EROFS` and `EACCES` would need adapting, OTP's cases would become documented differences, and a cause table with a build check would hold the mapping. An entry is what `mount -r` and `noexec` make and `mount` lists in FreeBSD's layout, and FreeBSD's read-only `nullfs` layer says "Read-only file system" of a tree writable through another path [16], so FreeBSD's errors are true to that surface |
+| `ENOTCAPABLE` for every refusal by a holding, an entry's `write` and `exec` included | it tells a holding's refusal from a mode's and a medium's, but at FreeBSD's expense: musl's and rc's searches of `PATH` stop at it (`musl/src/process/erxos/posix_spawnp.c:53-58`) and would change, ported programs' fallbacks on `EROFS` and `EACCES` would need adapting, OTP's cases would become documented differences, and a cause table with a build check would hold the mapping. An entry is what `mount -r` and `noexec` make and `mount` lists in FreeBSD's layout, and FreeBSD's read-only `nullfs` layer says "Read-only file system" of a tree writable through another path [16], so FreeBSD's errors are true to that surface |
 | An `errno` of erXos's own for a missing holding | FreeBSD has one with this meaning, and erXos's numbers are FreeBSD's |
 | `EACCES` or `EPERM` for a name outside the caller's table | it tells the caller that the name exists |
 | A source on every row, from a closed set of six (the board's template, an app's offer, a fixed rule, `mount`, a start, a grant to a running domain), stamped by each constructor | a field on two record types and a rule for each constructor, for a distinction a person acts on in one place: whether they made the entry with `mount`, which `umount` undoes; the header names the kind of session, and a program's rows all come from its start |

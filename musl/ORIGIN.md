@@ -32,6 +32,50 @@ Third-party notices remain in their original files.
     {
       "path": "src/signal/sigrtmin.c",
       "reason": "SIGRTMIN is a constant of the bits/signum.h generated from abi/signals.txt"
+    },
+    {
+      "path": "src/process/_Fork.c",
+      "reason": "the first tier has no fork and no exec family, so a program calling them fails to link (docs/design-programs.md, \"The POSIX-lite personality\")"
+    },
+    {
+      "path": "src/process/aarch64/vfork.s",
+      "reason": "the first tier has no fork and no exec family, so a program calling them fails to link (docs/design-programs.md, \"The POSIX-lite personality\")"
+    },
+    {
+      "path": "src/process/execl.c",
+      "reason": "the first tier has no fork and no exec family, so a program calling them fails to link (docs/design-programs.md, \"The POSIX-lite personality\")"
+    },
+    {
+      "path": "src/process/execle.c",
+      "reason": "the first tier has no fork and no exec family, so a program calling them fails to link (docs/design-programs.md, \"The POSIX-lite personality\")"
+    },
+    {
+      "path": "src/process/execlp.c",
+      "reason": "the first tier has no fork and no exec family, so a program calling them fails to link (docs/design-programs.md, \"The POSIX-lite personality\")"
+    },
+    {
+      "path": "src/process/execv.c",
+      "reason": "the first tier has no fork and no exec family, so a program calling them fails to link (docs/design-programs.md, \"The POSIX-lite personality\")"
+    },
+    {
+      "path": "src/process/execve.c",
+      "reason": "the first tier has no fork and no exec family, so a program calling them fails to link (docs/design-programs.md, \"The POSIX-lite personality\")"
+    },
+    {
+      "path": "src/process/execvp.c",
+      "reason": "the first tier has no fork and no exec family, so a program calling them fails to link (docs/design-programs.md, \"The POSIX-lite personality\")"
+    },
+    {
+      "path": "src/process/fexecve.c",
+      "reason": "the first tier has no fork and no exec family, so a program calling them fails to link (docs/design-programs.md, \"The POSIX-lite personality\")"
+    },
+    {
+      "path": "src/process/fork.c",
+      "reason": "the first tier has no fork and no exec family, so a program calling them fails to link (docs/design-programs.md, \"The POSIX-lite personality\")"
+    },
+    {
+      "path": "src/process/vfork.c",
+      "reason": "the first tier has no fork and no exec family, so a program calling them fails to link (docs/design-programs.md, \"The POSIX-lite personality\")"
     }
   ],
   "files": {

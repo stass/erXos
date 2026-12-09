@@ -43,8 +43,8 @@ module Erx
     # A hung root costs this, at most. The test under way is then unknown, and the rest are not run.
     BOOT_LIMIT = 3600
     # What a test's own object calls that Phase 1 cannot give it: the first cause listed names
-    # why it is not run. Phase 1's musl refuses these with ENOSYS, so each result would say
-    # only that a later milestone has not come.
+    # why it is not run. Phase 1's musl refuses these with ENOSYS, or leaves them out
+    # (Musl::FIRST_TIER_ABSENT), so each result would say only that a later milestone has not come.
     NEEDS = {
       'files' => %w[open open64 openat creat fopen fopen64 freopen tmpfile tmpfile64 tmpnam tempnam mkstemp mkostemp mkdtemp
                     mkstemps stat stat64 lstat fstat fstatat fstat64 unlink unlinkat remove rename mkdir rmdir opendir fdopendir
@@ -356,14 +356,25 @@ module Erx
         Plan.new(runnable: runnable.map(&:first), results: settled.map(&:last))
       end
 
-      # A test's result already, or nil if it is to run.
+      # A test's result already, or nil if it is to run. A test that does not link fails,
+      # unless the link missed only what the first tier leaves out (Musl::FIRST_TIER_ABSENT)
+      # and its object's calls say why it cannot run.
       def verdict(name, object, symbols)
+        why = object && LibcTest.cause(symbols.fetch(object, []))
         unless object && File.file?(File.join(@build, 'tests', "#{name}.elf"))
+          missing = link_missing(name)
+          return Result.new(name: name, state: :not_run, detail: why) if why && !missing.empty? && (missing - Musl::FIRST_TIER_ABSENT).empty?
+
           return Result.new(name: name, state: :failed, detail: "does not build: #{first_error(name)}")
         end
 
-        why = LibcTest.cause(symbols.fetch(object, []))
         why && Result.new(name: name, state: :not_run, detail: why)
+      end
+
+      # The symbols the linker named undefined in the test's link.
+      def link_missing(name)
+        log = File.join(@build, 'tests', "#{name}.elf.err")
+        File.file?(log) ? File.binread(log).scan(/undefined symbol: ([A-Za-z0-9_.]+)/n).flatten.uniq : []
       end
 
       def undefined_symbols(objects)

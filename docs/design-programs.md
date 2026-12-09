@@ -3194,7 +3194,7 @@ eagerly: the first version copies every committed page of the parent's
 private memory into fresh pages of the child, so each private page is
 still mapped exactly once (K5), and copy-on-write is an optimisation it
 does without. `liberx`'s `fork` takes the place of musl's and keeps its
-shape (`src/process/fork.c`): the `pthread_atfork` prepare handlers first,
+shape (upstream musl's `src/process/fork.c`): the `pthread_atfork` prepare handlers first,
 then the library's own locks around the copy with application signals
 deferred, then the parent's or the child's handlers once the locks are
 released and signals restored.

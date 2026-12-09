@@ -501,8 +501,7 @@ item(id: :benchmarks_common_os_benchmarks, title: "benchmarks, the common OS ben
     program's `exec-loop` mode, and `shell-script`, are not written, and the program reports each of their cells `unsupported` ("erx_peer_bench
     has no act for this row"). Also not built: `-DERX_PEER_NO_FORK` and `-DERX_PEER_NO_EXECVE` from the
     `llvm-nm` listing of the `libc.a` each static build links (no row calls `fork` or `execve` until
-    `exec-loop` and `fork-wait` do; erXos's `libc.a` defines both while `musl_first_tier_links_fork_and_exec`
-    in runtime.dl is open, so the listing finds neither absent); the shell script, its input and expected output from the generator,
+    `exec-loop` and `fork-wait` do); the shell script, its input and expected output from the generator,
     and toybox's `sort`, `sed` and `sh` in Linux's initramfs; every `posix` cell removing its own files (the
     `copy-blocks` rate cells remove theirs); each rate operation's `shape`, the UnixBench test it is shaped
     on, and the index in `Erx::BenchSideBySide` derived from it; the comparison's mirrored verdict for a
