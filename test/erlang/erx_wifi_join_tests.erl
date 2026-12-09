@@ -105,12 +105,13 @@ enabled(#{join := Join, ap := Ap, up := Up, recorded := Recorded, chip := Chip, 
         ++ [E || Up =/= [], E <- [deliver_up, drop_up]],
     Chip0 = [{confirm, Id} || Id <- outstanding(Chip)] ++ [{refuse, Id} || Id <- lists:sublist(outstanding(Chip), 1)],
     Deadline = [E || erx_wifi_join:deadline(Join) =/= none, E <- [deadline, early_deadline]],
+    Temporary = [{connect_fail, refused_temporarily}, {connect_fail, no_answer}],
     case State of
         idle -> Stale;
-        joining -> [connect_ok, connect_fail, connect_fail_transient, auth_request, ap_msg1, wrong_confirm
-                    | Deadline ++ Ends ++ Stale];
-        sae -> [{peer, commit}, {peer, confirm}, {peer, fail}, {peer, reflected}, auth_tx, connect_ok,
-                connect_fail_transient | Deadline ++ Ends];
+        joining -> [connect_ok, connect_fail, auth_request, ap_msg1, wrong_confirm
+                    | Temporary ++ Deadline ++ Ends ++ Stale];
+        sae -> [{peer, commit}, {peer, confirm}, {peer, fail}, {peer, reflected}, auth_tx, connect_ok
+                | Temporary ++ Deadline ++ Ends];
         _ when Akm =:= none -> [ap_msg1, later_disconnected | Ends ++ Stale];
         open -> Air ++ Chip0 ++ [later_disconnected | Ends ++ Stale];
         _ -> Air ++ Chip0 ++ Deadline ++ Ends
@@ -131,8 +132,10 @@ play(World, Events) ->
 
 prepare(connect_ok, #{ref := Ref, sent := Sent} = W) -> {{connect_confirm, Ref, {ok, Sent}}, W, genuine};
 prepare(connect_fail, #{ref := Ref} = W) -> {{connect_confirm, Ref, {failed, 1}}, W, genuine};
-prepare(connect_fail_transient, #{ref := Ref} = W) ->
+prepare({connect_fail, refused_temporarily}, #{ref := Ref} = W) ->
     {{connect_confirm, Ref, {failed, refused_temporarily}}, cause(transient, W), genuine};
+prepare({connect_fail, no_answer}, #{ref := Ref} = W) ->
+    {{connect_confirm, Ref, {failed, no_answer}}, cause(no_answer, W), genuine};
 prepare(auth_request, #{ref := Ref} = W) -> {{auth_request, Ref}, W, genuine};
 prepare({peer, Name}, #{ref := Ref} = W) -> {{auth_frame, Ref, sae_frame(Name)}, W, genuine};
 prepare(auth_tx, #{ref := Ref} = W) -> {{auth_tx, Ref, ok}, W, genuine};
@@ -335,11 +338,11 @@ effect(_Other, _Event, W) ->
 expected_class(#{cause := Cause}, _Now) when Cause =:= leave; Cause =:= unavailable -> none;
 expected_class(#{opened := Opened}, Now) when Opened =/= none ->
     case Now - Opened < ?ERX_WIFI_SHORT_LINK_MS of true -> bss; false -> none end;
-expected_class(#{sae_accepted := true, cause := transient}, _Now) -> transient;
+expected_class(#{sae_accepted := true, cause := Cause}, _Now) when Cause =:= transient; Cause =:= no_answer -> Cause;
 expected_class(#{sae_accepted := true}, _Now) -> bss;
 expected_class(#{sae_tested := true}, _Now) -> secret;
 expected_class(#{message_2 := Sent, proved := false}, _Now) when Sent > 0 -> secret;
-expected_class(#{cause := transient}, _Now) -> transient;
+expected_class(#{cause := Cause}, _Now) when Cause =:= transient; Cause =:= no_answer -> Cause;
 expected_class(#{}, _Now) -> bss.
 
 trace_new() ->
@@ -723,10 +726,10 @@ sent_rsn_other_than_the_station_s_ends_the_join_test() ->
     {Keys, []} = Confirm(WithCaps(16#3c)),
     ?assertEqual(keys, erx_wifi_join:state(Keys)).
 
-%% A connect that failed because the access point refused it for now or never answered
-%% ends `transient`, the class whose first hold is short (design, "How a join ends");
-%% every other failed connect ends `bss`.
-transient_connect_failures_end_transient_test() ->
+%% A connect that failed because the access point never answered ends `no_answer`, and
+%% one it refused for now ends `transient`, the two classes whose first holds are short
+%% (design, "How a join ends"); every other failed connect ends `bss`.
+temporary_connect_failures_end_their_own_classes_test() ->
     Ended = fun(Why) ->
                     Ref = make_ref(),
                     Ctx = #{now => 0, random => <<0:256>>},
@@ -740,6 +743,6 @@ transient_connect_failures_end_transient_test() ->
                     [E || {ended, _, _} = E <- Actions]
             end,
     ?assertEqual([{ended, transient, {connect_failed, refused_temporarily}}], Ended(refused_temporarily)),
-    ?assertEqual([{ended, transient, {connect_failed, no_answer}}], Ended(no_answer)),
+    ?assertEqual([{ended, no_answer, {connect_failed, no_answer}}], Ended(no_answer)),
     ?assertEqual([{ended, bss, {connect_failed, 1}}], Ended(1)),
     ?assertEqual([{ended, bss, {connect_failed, malformed}}], Ended(malformed)).

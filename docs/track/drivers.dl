@@ -627,8 +627,8 @@ item(id: :wi_fi_join_pi_4, title: "Wi-Fi join, Pi 4: about one attempt in three 
     0-6 and experiment.md's ten boots) 6 of 16 first attempts and 3 of 9 retries failed, a retry
     30 s after the firmware's load among them. First joins out of an association failed more often
     (5 of 10) than clean starts (1 of 6), but a clean start failed too (experiment a2). erXos handles
-    each failure as designed (cause `no_answer`, class `transient`, the BSS held 2 s, then 20 s and
-    40 s by the failure memory; `erx_bwfm_mlme_connect_tests`, `erx_wifi_join_tests` and
+    each failure as designed (cause and class `no_answer`, the BSS held 2 s up to three times in a
+    row, then 10 s and 20 s by the failure memory; `erx_bwfm_mlme_connect_tests`, `erx_wifi_join_tests` and
     `erx_wifi_memory_tests` pin it), and every case joined on a later attempt, experiment b4 only
     after 92 s. The Linux reference on the same board and access point
     (`pi4/2026-12-08-wifi-reference/`) joined 8 of 8, about a 3% chance at the measured 9 in 25,
@@ -682,6 +682,7 @@ item(id: :wifi_no_answer_pace, title: "Wi-Fi: a join that times out waits 2 s, t
                  "it 2 s each before the ladder from 10 s, or keep the ladder as designed (2 s once, then 20 s, 40 s)?").
   see(target: "docs/design-wifi.md#failure-memory").
   tag(name: :planned_feature).
+  closed(as: :done, note: "own class: erx_wifi_join ends a connect no access point answered `no_answer`; erx_wifi_memory holds a BSS record's run, its first three failures while each was `no_answer`, 2 s each with no rung, and the ladder then climbs from 10 s; another class ends the run for the record's life, so an impostor buys at most three early attempts per record and the `{secret, SSID}` bound is unchanged (erx_wifi_memory_tests, erx_wifi_join_tests, design-wifi.md's Failure memory)").
 }
 
 item(id: :pcie_device_service_one_call_at_time, title: "PCIe device service, one `pcie` call at a time", severity: :low) {

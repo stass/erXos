@@ -383,8 +383,9 @@ class the failure memory learns. It is `secret` when the station sent
 something a password guess can be tested against offline and the
 peer never proved it knows the password: for WPA2, message 2 sent and
 no valid message 3; for SAE, the station's confirm sent and no valid
-confirm back. It is `transient` when the access point did not answer
-the join, or refused it for now with 802.11's status 30; `bss` for
+confirm back. It is `no_answer` when the access point did not answer
+the join, `transient` when it refused it for now with 802.11's
+status 30; `bss` for
 other failures before the port opened, or a port that closed within
 10 s; and `none` for a deliberate `leave` or a long-lived link that
 ended.
@@ -394,14 +395,20 @@ ended.
 The **failure memory** maps an access point or an SSID to a count and
 a time
 ([design-wifi.md, Failure memory](../design-wifi.md#failure-memory)).
-A join that ends `bss`, `transient` or `secret` holds that access point for 10 s,
+A join that ends `bss`, `no_answer`, `transient` or `secret` holds that access point for 10 s,
 doubling with each consecutive failure up to 300 s, so a broken
-access point does not block the rest of its network. A first
-failure that ended `transient` holds it only 2 s: a station that
-restarted without leaving finds an access point
-that still holds its protected association and refuses or ignores the
-new one until it has checked the old one, so the station asks again
-soon, and only once before the ordinary ladder takes over. Leaving
+access point does not block the rest of its network. Two classes of end
+hold it only 2 s: a station that restarted without leaving finds an
+access point that still holds its protected association and refuses
+or ignores the new one until it has checked the old one, so the
+station asks again soon. A first failure that ended `transient`, a
+refusal, is held 2 s once before the ordinary ladder takes over. The
+first three failures of an access point that each ended `no_answer`,
+silence, are held 2 s each and the ladder then starts from 10 s, so
+an access point that misses one join in a few is tried again at
+once; a failure of another kind ends that run, so an impostor buys
+at most three early attempts, and none of them a password guess more:
+a join that let one be tested ends `secret`, whatever ended it. Leaving
 is the better cure, so the chip process leaves whenever its
 supervisor stops it: its `terminate/2` sends the firmware the
 station's own leave, reason 3, and gives the whole leave at most half a

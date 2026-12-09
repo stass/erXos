@@ -12,13 +12,17 @@ when a later choice compares it with a later time.
 
 Two kinds of record, one rule each:
 
-* `{bss, BSSID}`, counted by every join of the BSS that ended `bss`, `transient` or
-  `secret`: held from the first failure, 10 s doubling to 300 s, and forgotten an
-  hour after its hold ended. A `transient` end that is the BSS's first counted
-  failure is held 2 s instead: an access point that refused the join for now or did
-  not answer, as one that still holds the station's protected association from
-  before a restart does; every later failure takes the ladder's rung for its count.
-  At most 32 are kept; of the others, the one whose hold ends first goes.
+* `{bss, BSSID}`, counted by every join of the BSS that ended `bss`, `no_answer`,
+  `transient` or `secret`: held from the first failure, 10 s doubling to 300 s, and
+  forgotten an hour after its hold ended. Two classes of end, an access point that
+  asks for a moment as one that still holds the station's protected association
+  from before a restart does, are held 2 s instead. A `no_answer` end, one that did
+  not answer, is held 2 s while it is one of the record's first three failures and
+  every failure before it was `no_answer` too: the record's run, which takes no
+  rung, so the ladder starts from 10 s after it. A `transient` end, a refusal for
+  now, is held 2 s when it is the record's first failure, and takes the first rung.
+  Every other failure takes the ladder's rung for its count less the run. At most
+  32 are kept; of the others, the one whose hold ends first goes.
 * `{secret, SSID}`, counted by every join of the SSID that ended `secret`: held
   from the third consecutive one, 300 s doubling to an hour. A record exists only
   for an SSID that has a secret, since only such a join ends `secret`, and the
@@ -33,7 +37,8 @@ the memory, so no failure moves a join to a weaker AKM.
 -export_type([memory/0, class/0]).
 
 -define(BSS_FIRST, 10_000).
--define(BSS_TRANSIENT, 2_000).
+-define(BSS_BRIEF, 2_000).
+-define(BSS_BRIEF_RUN, 3).
 -define(BSS_CAP, 300_000).
 -define(BSS_FORGET, 3_600_000).
 -define(BSS_RECORDS, 32).
@@ -47,9 +52,13 @@ the memory, so no failure moves a join to a weaker AKM.
 -type bssid() :: erx_wifi_mlme:bssid().
 -type ssid() :: erx_wifi_mlme:ssid().
 %% How a join ended, as erx_wifi_join classes it: all the memory reads.
--type class() :: secret | bss | transient | none.
--type hold() :: #{count := pos_integer(), until := integer()}.
--opaque memory() :: #{{bss, bssid()} | {secret, ssid()} => hold()}.
+-type class() :: secret | bss | no_answer | transient | none.
+%% A BSS's consecutive failures, of every class, and its run: how many of the first,
+%% at most three, were `no_answer` with none of another class before them, each held
+%% briefly.
+-type bss_record() :: #{count := pos_integer(), run := 0..?BSS_BRIEF_RUN, until := integer()}.
+-type secret_record() :: #{count := pos_integer(), until := integer()}.
+-opaque memory() :: #{{bss, bssid()} => bss_record(), {secret, ssid()} => secret_record()}.
 
 -doc "The empty memory, as at the station's start, `reconfigure` and `ssid`.".
 -spec new() -> memory().
@@ -62,7 +71,7 @@ counts nothing.
 -spec fail(memory(), {class(), bssid(), ssid()}, integer()) -> memory().
 fail(Memory, {none, _, _}, _Now) ->
     Memory;
-fail(Memory, {Class, Bssid, _}, Now) when Class =:= bss; Class =:= transient ->
+fail(Memory, {Class, Bssid, _}, Now) when Class =:= bss; Class =:= no_answer; Class =:= transient ->
     count_bss(Memory, Bssid, Class, Now);
 fail(Memory, {secret, Bssid, Ssid}, Now) ->
     count_secret(count_bss(Memory, Bssid, secret, Now), Ssid, Now).
@@ -128,13 +137,21 @@ count_bss(Memory, Bssid, Class, Now) ->
     Key = {bss, Bssid},
     Live = maps:filter(fun(Other, #{until := Until}) -> is_secret(Other) orelse Until + ?BSS_FORGET > Now end,
                        Memory),
-    Count = count(Live, Key) + 1,
+    #{count := Before, run := Run0} = maps:get(Key, Live, #{count => 0, run => 0}),
+    Count = Before + 1,
+    Run = case Class =:= no_answer andalso Run0 =:= Before andalso Before < ?BSS_BRIEF_RUN of
+              true -> Run0 + 1;
+              false -> Run0
+          end,
     Bounded = bounded(Live, Key),
-    Bounded#{Key => #{count => Count, until => Now + bss_hold(Class, Count)}}.
+    Bounded#{Key => #{count => Count, run => Run, until => Now + bss_hold(Class, Count, Run)}}.
 
-%% The hold of a BSS's Count-th consecutive failure, which ended in Class.
-bss_hold(transient, 1) -> ?BSS_TRANSIENT;
-bss_hold(_Class, Count) -> hold(?BSS_FIRST, ?BSS_CAP, Count - 1).
+%% The hold of a BSS's Count-th consecutive failure, which ended in Class, Run of
+%% the record's failures having been its run. A `no_answer` end that made the run
+%% as long as the count is one of the run's.
+bss_hold(no_answer, Count, Count) -> ?BSS_BRIEF;
+bss_hold(transient, 1, _Run) -> ?BSS_BRIEF;
+bss_hold(_Class, Count, Run) -> hold(?BSS_FIRST, ?BSS_CAP, Count - Run - 1).
 
 count_secret(Memory, Ssid, Now) ->
     Count = count(Memory, {secret, Ssid}) + 1,

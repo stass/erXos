@@ -2,7 +2,8 @@
 %% SPDX-License-Identifier: BSD-2-Clause
 
 %% erx_wifi_memory (docs/design-wifi.md, "Failure memory"): a BSS's hold from its
-%% first failure, 10 s doubling to 300 s; a secret's from the third consecutive
+%% first failure, 10 s doubling to 300 s, and the brief holds of an access point that
+%% asks for a moment; a secret's from the third consecutive
 %% `secret` end, 300 s doubling to an hour; what forgets each; the bound of 32 BSS
 %% records; all compared with the time each call is given, in milliseconds.
 -module(erx_wifi_memory_tests).
@@ -30,7 +31,7 @@ a_bss_is_held_from_its_first_failure_doubling_to_300_s_test() ->
              end || N <- lists:seq(1, 8)],
     ?assertEqual([10, 20, 40, 80, 160, 300, 300, 300], [Until div ?S || Until <- Holds]).
 
-%% A `transient` end, an access point that refused the join for now or did not answer,
+%% A `transient` end, an access point that refused the join for now,
 %% holds its BSS 2 s when it is the BSS's first consecutive failure; later ones climb
 %% the ladder a `bss` end climbs, and a `transient` end after a `bss` one is held as
 %% that ladder's second rung.
@@ -114,3 +115,57 @@ a_held_secret_reads_until_the_later_of_its_two_holds_test() ->
     ?assertEqual({secret_failed, 330 * ?S}, erx_wifi_memory:held(Later, {?A, ?SSID}, 250 * ?S)),
     ?assertEqual({secret_failed, 300 * ?S}, erx_wifi_memory:held(Later, {?B, ?SSID}, 250 * ?S)),
     ?assertEqual({bss, 330 * ?S}, erx_wifi_memory:held(Later, {?A, ?SSID}, 300 * ?S)).
+
+%% A `no_answer` end, an access point that did not answer the join: the first three
+%% of a BSS's record, while every failure of the record is one, hold it 2 s each and
+%% take no rung, so the fourth holds it 10 s and the ladder climbs from there.
+a_no_answer_run_holds_its_bss_briefly_three_times_then_climbs_from_10_s_test() ->
+    Holds = [begin
+                 M = fails(erx_wifi_memory:new(), no_answer, ?A, lists:duplicate(N, 0)),
+                 {bss, Until} = erx_wifi_memory:held(M, {?A, ?SSID}, 0),
+                 Until
+             end || N <- lists:seq(1, 7)],
+    ?assertEqual([2, 2, 2, 10, 20, 40, 80], [Until div ?S || Until <- Holds]),
+    ?assertEqual(none, erx_wifi_memory:held(fails(erx_wifi_memory:new(), no_answer, ?A, [0]), {?B, ?SSID}, 0)).
+
+%% A `refused_temporarily` end keeps the `transient` ladder: 2 s at the record's first
+%% failure, then the rung for its count, 20 s, 40 s.
+a_transient_run_keeps_its_ladder_test() ->
+    Holds = [begin
+                 M = fails(erx_wifi_memory:new(), transient, ?A, lists:duplicate(N, 0)),
+                 {bss, Until} = erx_wifi_memory:held(M, {?A, ?SSID}, 0),
+                 Until
+             end || N <- lists:seq(1, 4)],
+    ?assertEqual([2, 20, 40, 80], [Until div ?S || Until <- Holds]).
+
+%% Another class ends the run for the record's life: the brief holds it gave stay off
+%% the ladder, and a later `no_answer` end takes a rung. A port that stayed open
+%% forgets the record, so a new run begins.
+a_no_answer_run_ends_at_another_class_or_an_open_port_test() ->
+    Hold = fun(Ends) ->
+                   M = lists:foldl(fun(Class, Acc) -> erx_wifi_memory:fail(Acc, {Class, ?A, ?SSID}, 0) end,
+                                   erx_wifi_memory:new(), Ends),
+                   {bss, Until} = erx_wifi_memory:held(M, {?A, ?SSID}, 0),
+                   Until div ?S
+           end,
+    ?assertEqual(10, Hold([no_answer, bss])),
+    ?assertEqual(20, Hold([no_answer, bss, no_answer])),
+    ?assertEqual(40, Hold([no_answer, bss, no_answer, no_answer])),
+    ?assertEqual(10, Hold([no_answer, no_answer, no_answer, bss])),
+    ?assertEqual(10, Hold([no_answer, no_answer, transient])),
+    ?assertEqual(20, Hold([no_answer, transient, no_answer])),
+    ?assertEqual(10, Hold([no_answer, no_answer, secret])),
+    ?assertEqual(20, Hold([bss, no_answer])),
+    ?assertEqual(20, Hold([transient, no_answer])),
+    Run = fails(erx_wifi_memory:new(), no_answer, ?A, [0, 0, 0]),
+    Ok = erx_wifi_memory:ok(Run, {?A, ?SSID}),
+    ?assertEqual({bss, 2 * ?S}, erx_wifi_memory:held(fails(Ok, no_answer, ?A, [0]), {?A, ?SSID}, 0)).
+
+%% `no_answer` ends count nothing against the SSID's secret: its hold still comes at
+%% the third consecutive `secret` end, as many as the impostor's guesses it bounds.
+no_answer_ends_leave_the_secret_record_alone_test() ->
+    Twice = fails(fails(erx_wifi_memory:new(), secret, ?A, [0, 0]), no_answer, ?A, [0, 0, 0, 0]),
+    ?assertEqual(none, erx_wifi_memory:held(Twice, {?B, ?SSID}, 0)),
+    ?assertEqual(#{?SSID => 0}, erx_wifi_memory:secret_holds(Twice)),
+    Third = fails(Twice, secret, ?A, [0]),
+    ?assertEqual({secret_failed, 300 * ?S}, erx_wifi_memory:held(Third, {?B, ?SSID}, 0)).

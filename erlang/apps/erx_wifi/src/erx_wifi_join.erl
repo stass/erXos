@@ -503,10 +503,11 @@ finish(#{opened := Opened} = Join, Reason, #{now := Now} = Ctx) ->
     finish(Join, Class, Reason, Ctx).
 
 %% The class of a join that ended before its port opened: `secret` once the station
-%% sent a value that tests a guess of the secret, `transient` for a connect the access
-%% point refused for now or never answered, `bss` for every other.
+%% sent a value that tests a guess of the secret, `no_answer` for a connect the access
+%% point never answered, `transient` for one it refused for now, `bss` for every other.
 unopened_class(#{proof := tested}, _Reason) -> secret;
-unopened_class(#{}, {connect_failed, Why}) when Why =:= no_answer; Why =:= refused_temporarily -> transient;
+unopened_class(#{}, {connect_failed, no_answer}) -> no_answer;
+unopened_class(#{}, {connect_failed, refused_temporarily}) -> transient;
 unopened_class(#{}, _Reason) -> bss.
 
 %% Closes the port, disconnects unless the chip reported the link's end, deletes the

@@ -187,7 +187,7 @@ and on the bus, so the chip process shows a summary of the core, never the core
 -record(conn, {ref :: reference(), bssid :: erx_wifi_mlme:bssid(), ssid :: binary(), channel :: pos_integer(),
                protected :: boolean(),
                phase = pending :: pending | reading | confirmed | failed,
-               cause = none :: none | erx_wifi_mlme:transient(),
+               cause = none :: none | erx_wifi_mlme:temporary(),
                held = none :: none | binary(),
                requested = false :: boolean(),
                tx = none :: none | 1..?PACKET_ID_MAX}).

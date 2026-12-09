@@ -30,7 +30,7 @@ security fields; `/proc` and ifconfig show the rest.
 
 -export([repeatable/1]).
 -export_type([request/0, indication/0, country/0, spec/0, scan_end/0, bss/0, bssid/0, ssid/0, akm/0, pmf/0,
-              elements/0, sent/0, slot/0, install/0, reason/0, transient/0, join_indication/0]).
+              elements/0, sent/0, slot/0, install/0, reason/0, temporary/0, join_indication/0]).
 
 -doc "A BSS's address.".
 -type bssid() :: <<_:48>>.
@@ -84,7 +84,7 @@ for now (`refused_temporarily`, 802.11's status 30), as one that still holds a
 protected association with the station does. The station tries such a BSS again
 sooner than after any other failure (docs/design-wifi.md, "Failure memory").
 """.
--type transient() :: no_answer | refused_temporarily.
+-type temporary() :: no_answer | refused_temporarily.
 -doc "A request of the station's to the chip process.".
 -type request() :: {start, country()} | {scan, reference(), spec()} | {credit, pos_integer()}
                  | {connect, reference(), bss(), akm(), pmf(), elements()}
@@ -103,7 +103,7 @@ event carried, which the station only reports.
 -type indication() :: started | {start_refused, integer()} | {scan_result, reference(), bss()}
                     | {scan_end, reference(), scan_end()} | join_indication().
 -doc "The indications that concern a join, each under the join's reference.".
--type join_indication() :: {connect_confirm, reference(), {ok, sent()} | {failed, transient() | integer() | malformed}}
+-type join_indication() :: {connect_confirm, reference(), {ok, sent()} | {failed, temporary() | integer() | malformed}}
                          | {auth_request, reference()} | {auth_frame, reference(), binary()}
                          | {auth_tx, reference(), ok | failed} | {eapol, reference(), binary()}
                          | {set_keys_confirm, reference(), pos_integer(), ok | refused}

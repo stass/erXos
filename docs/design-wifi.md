@@ -1949,7 +1949,8 @@ watermark, and returns to `idle` with one action for the lifecycle,
 | Class | When |
 | --- | --- |
 | `secret` | the station sent a value against which a guess of the secret can be tested offline, and the join ended before the peer proved that it knows the secret: for PSK and PSK-SHA256, message 2 was sent and no message 3 verified, wpa_supplicant's test for a likely wrong key (`events.c:5092-5114`); for SAE, the station's confirm was sent and no peer confirm verified, whether the peer's confirm failed, the peer answered with a failure status, the exchange's deadline passed or the link ended. Also an SAE commit the peer answers with status 123, an unknown password identifier (`ieee802_11_defs.h:231`) |
-| `transient` | a connect that failed `no_answer` or `refused_temporarily` ([The seam](#the-seam-to-the-station)): an access point that did not answer, or that refused the association for now, as one that still holds a protected association with the station from before the station restarted does: it answers status 30 until its SA Query of the old association times out, and wpa_supplicant waits out the comeback time it gives rather than count a failure (`sme.c:4918-4931`) |
+| `no_answer` | a connect that failed `no_answer` ([The seam](#the-seam-to-the-station)): an access point that did not answer the authentication or association, as one that still holds a protected association with the station from before the station restarted may, until its SA Query of the old association times out, and as the Pi 4's firmware reports for some joins |
+| `transient` | a connect that failed `refused_temporarily`: an access point that refused the association for now, as one that still holds a protected association with the station does: it answers status 30 until its SA Query of the old association times out, and wpa_supplicant waits out the comeback time it gives rather than count a failure (`sme.c:4918-4931`) |
 | `bss` | every other end before the port opened, and a port that closed within `wifi_short_link` (10 s) of opening, as an access point that steers a station to another band does |
 | `none` | `leave`; an end the key holder's `unavailable` caused; a port that closed later than `wifi_short_link` |
 
@@ -1969,7 +1970,7 @@ firmware, a deadline or a deauthentication, is F11 of
 
 | Key | Counted by | Held | Forgotten |
 | --- | --- | --- | --- |
-| `{bss, BSSID}` | a join of that BSS ended `bss`, `transient` or `secret` | from the first: 10 s, doubling with each consecutive failure to 300 s; a first failure that ended `transient` 2 s | when the BSS's port has stayed open `wifi_short_link`; an hour after its hold ended; at `reconfigure` and `ssid` |
+| `{bss, BSSID}` | a join of that BSS ended `bss`, `no_answer`, `transient` or `secret` | from the first: 10 s, doubling with each consecutive failure to 300 s; the record's run, its first three failures while each ended `no_answer`, 2 s each and no rung, so the ladder starts from 10 s after it; a first failure that ended `transient` 2 s | when the BSS's port has stayed open `wifi_short_link`; an hour after its hold ended; at `reconfigure` and `ssid` |
 | `{secret, SSID}` | a join of that SSID ended `secret` | from the third consecutive one: 300 s, doubling to an hour | when a port of the SSID has stayed open `wifi_short_link`; at `names`, `reconfigure` and `ssid` |
 
 A held BSS, and every BSS of an SSID whose secret is held, is not a
@@ -2011,15 +2012,25 @@ What the memory is for:
   stack stops](#leaving-as-the-stack-stops)), finds an access point that still holds its protected
   association: under PMF it refuses the new association for now,
   802.11's status 30, or does not answer, until its SA Query of the old
-  association times out. The ladder's first rung for that cause, a
-  `transient` end, is 2 s rather than 10 s, erXos's value to tune on
-  the board. The station does not read the comeback time the refusal
-  carries: whether the firmware hands it over, in the association
-  response's elements (event 88), is unverified (F22). Every later
-  failure of the BSS takes the ladder's rung for its count, so an access
-  point that keeps refusing is paced as any other, and what an impostor
-  sends buys one early attempt for each BSS record, which a record's
-  forgetting or eviction ("at most 32") gives back.
+  association times out. A refusal, a `transient` end, is held 2 s
+  rather than 10 s when it is the record's first failure, and takes
+  the ladder's first rung. The station does not read the comeback time
+  the refusal carries: whether the firmware hands it over, in the
+  association response's elements (event 88), is unverified (F22).
+  Silence, a `no_answer` end, is held 2 s up to three times while the
+  record has failed in no other way, the record's run, and the run
+  takes no rung: an access point that does not answer once in a few
+  attempts, as the Pi 4's firmware reports, is tried again at once;
+  2 s and three are erXos's values, to tune on the board. Every other failure
+  of the BSS takes the ladder's rung for its count less the run, so
+  the fourth silence holds it 10 s and an access point that keeps
+  refusing or keeping silent is paced as any other. A failure of
+  another class ends the run for the record's life, so what an
+  impostor sends buys at most three early attempts for each BSS
+  record, which a record's forgetting or eviction ("at most 32") gives
+  back. None of them widens the guesses: a join that sent a value
+  testing one ends `secret` whatever ended it, and the
+  `{secret, SSID}` record, which no other class touches, bounds them.
 
 The security level is no input of the memory and the memory none of
 `admit/4`, so no failure, forged or real, moves a join to a weaker AKM.
