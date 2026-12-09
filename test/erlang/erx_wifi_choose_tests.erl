@@ -63,6 +63,22 @@ usable(#{key_mgmt := Allowed}, Keys, #{akms := Offered}, H2e, Pmf, #{sae_ext := 
                 _ -> maps:get(psk, Keys) andalso not maps:get(sae_only, Keys)
             end].
 
+%% Where SAE's own secret is held and SAE is allowed and offered on a BSS whose ciphers
+%% and PMF row pass, but SAE cannot be used, the refusal is what SAE lacks, the first of
+%% `no_sae_ext`, `no_h2e` and the PMF refusal, even on a BSS that also offers PSK, for
+%% which no secret is held: a passphrase would not bring SAE; none elsewhere.
+sae_refusal(#{key_mgmt := Allowed}, #{sae := true}, #{akms := Offered}, H2e, Pmf, #{sae_ext := SaeExt, mfp := Mfp},
+            true) when Pmf =/= refused ->
+    Lacks = [Reason || {Reason, false} <- [{no_sae_ext, SaeExt}, {no_h2e, H2e},
+                                             {case Mfp of true -> pmf_required; false -> pmf_unavailable end,
+                                              Pmf =/= none}]],
+    case lists:member(sae, Allowed) andalso lists:member(sae, Offered) of
+        true -> hd(Lacks ++ [none]);
+        false -> none
+    end;
+sae_refusal(_Block, _Keys, _Rsn, _H2e, _Pmf, _Chip, _Ciphers) ->
+    none.
+
 admission_keeps_every_property_over_every_combination_test_() ->
     {timeout, 120, fun() ->
         Cases = [{B, K, bss(<<"home">>, <<0:48>>, 0, Sec, H), C}
@@ -93,7 +109,10 @@ check_admission({Block, Keys, #{security := Security, h2e := H2e} = Bss, Chip} =
                      end,
             case Usable of
                 [] ->
-                    ?assertMatch({refused, _}, Admission, Case);
+                    ?assertMatch({refused, _}, Admission, Case),
+                    sae_refusal(Block, Keys, Rsn, H2e, Pmf, Chip, Ciphers) =:= none
+                        orelse ?assertEqual({refused, sae_refusal(Block, Keys, Rsn, H2e, Pmf, Chip, Ciphers)},
+                                            Admission, Case);
                 _ ->
                     %% SAE when it is usable, PSK-SHA256 before PSK: no downgrade.
                     Best = hd([A || A <- [sae, psk_sha256, psk], lists:member(A, Usable)]),

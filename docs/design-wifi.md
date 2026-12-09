@@ -1766,7 +1766,12 @@ SAE secret for SAE, and, for SAE, only with `sae_ext` in `cap`,
 hash-to-element in the RSNXE and PMF not `none`; and for an SSID that
 is SAE-only, never PSK or PSK-SHA256. Of those the station takes SAE,
 then PSK-SHA256, then PSK, the order of wpa_supplicant's selection
-(`wpa_supplicant.c:2140-2169`); none left refuses the BSS. With the
+(`wpa_supplicant.c:2140-2169`); none left refuses the BSS, with the
+refusal of the rule that removed the last AKM, but where SAE's own
+secret is listed and SAE fell to `no_sae_ext`, `no_h2e` or the PMF
+rule, with that rule's refusal, not `no_secret`: on an access point
+that also offers PSK, a passphrase would not bring SAE, so the refusal
+names what SAE lacks. With the
 names `unavailable` no secret is listed, so every protected BSS is
 refused `keys_unavailable`, but for the BSS of a join: its join's own
 secret, the one its AKM uses, stands for its SSID's entry, so the

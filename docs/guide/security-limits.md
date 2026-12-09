@@ -279,6 +279,10 @@ or read on it.
   ([design-wifi.md](../design-wifi.md#security);
   [TODO item](../track/network-stack.dl)). Leave `sys:log` off for that
   process.
+* **No limit on SAE password guesses through the key holder.** A
+  compromised Wi-Fi domain can test guesses of a network's SAE password
+  through the key holder's `sae_commit` and `sae_key` without a rate
+  limit ([design-wifi.md](../design-wifi.md#credentials)).
 * **WPA3's arithmetic is not constant-time throughout.** A peer in radio
   range who can time the machine's answers over the air could learn
   something about a WPA3-SAE exchange

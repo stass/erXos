@@ -175,9 +175,11 @@ block a protected BSS alone. A protected BSS is refused, in this order, when the
 names are unavailable, by the design's PMF table, and when it does not offer
 CCMP-128 as its pairwise and group cipher. Then the AKM: the station takes SAE,
 then PSK-SHA256, then PSK, of those that pass every rule below; when none passes,
-the refusal is that of the rule that removed the last one. The rules run in this
-order, so `no_secret`, for which a front end offers a passphrase, is reported
-only where a secret would make the BSS joinable:
+the refusal is that of the rule that removed the last one, but where SAE's own
+secret is listed and SAE fell to `no_sae_ext`, `no_h2e` or the PMF rule, that
+rule's: a passphrase would not bring SAE, even where the BSS also offers PSK. The
+rules run in this order, so `no_secret`, for which a front end offers a passphrase,
+is reported only where a secret would make the BSS joinable:
 
 1. `akm_unsupported`: the block allows the AKM and the BSS offers it;
 2. `sae_only`: not PSK or PSK-SHA256 for an SSID that is SAE-only;
@@ -223,15 +225,31 @@ admitted(#{key_mgmt := Allowed, ieee80211w := W}, Keys, #{security := {rsn, Rsn}
              {no_h2e, fun(Akm) -> Akm =/= sae orelse H2e end},
              {NoPmf, fun(Akm) -> Akm =/= sae orelse Pmf =/= none end},
              {no_secret, fun(Akm) -> own_secret(Akm, Keys) end}],
-    [Akm | _] = lists:foldl(fun keep/2, [Akm || Akm <- ?PREFERRED, lists:member(Akm, Allowed)], Rules),
-    {ok, Akm, Pmf}.
-
-%% The AKMs that pass one rule; the rule's refusal when none does.
-keep({Reason, Passes}, Akms) ->
-    case lists:filter(Passes, Akms) of
-        [] -> refuse(Reason);
-        Kept -> Kept
+    Candidates = [Akm || Akm <- ?PREFERRED, lists:member(Akm, Allowed)],
+    case lists:foldl(fun keep/2, {Candidates, []}, Rules) of
+        {[Akm | _], _Removed} -> {ok, Akm, Pmf};
+        {[], Removed} -> refuse(refusal(Removed, Keys))
     end.
+
+%% The AKMs that pass one rule, and each one removed with the rule that removed it,
+%% last first; once none is left the rules remove nothing more.
+keep({_Reason, _Passes}, {[], Removed}) ->
+    {[], Removed};
+keep({Reason, Passes}, {Akms, Removed}) ->
+    {Kept, Dropped} = lists:partition(Passes, Akms),
+    {Kept, lists:reverse([{Akm, Reason} || Akm <- Dropped], Removed)}.
+
+%% The refusal once no AKM is left: the last rule's, but `no_secret` gives way to what
+%% SAE lacks where SAE's own secret is listed.
+refusal([{_Akm, no_secret} | _] = Removed, Keys) ->
+    case [Reason || {sae, Reason} <- Removed, sae_lacks(Reason), own_secret(sae, Keys)] of
+        [Lacks] -> Lacks;
+        [] -> no_secret
+    end;
+refusal([{_Akm, Reason} | _], _Keys) ->
+    Reason.
+
+sae_lacks(Reason) -> lists:member(Reason, [no_sae_ext, no_h2e, pmf_required, pmf_unavailable]).
 
 own_secret(sae, #{sae := Sae}) -> Sae;
 own_secret(_Psk, #{psk := Psk}) -> Psk.
