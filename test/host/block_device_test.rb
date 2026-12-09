@@ -164,6 +164,73 @@ class BlockDeviceTest < Minitest::Test
                                         expected: Device.read_expected_lines))
   end
 
+  # A first boot's serial: the storage domain's log records of each step, then the
+  # test module's lines.
+  def first_boot_log(steps, size:)
+    logged = steps.map { |step| record(step, seq: 5) }.join
+    "#{logged}#{good_log(["blk: data size #{size} MiB", 'blk: data synced absent', *Device.write_expected_lines])}"
+  end
+
+  GROWN = 'erx_blk_service: data partition set to 64946 MiB, the medium\'s grown end'
+  FORMATTED = 'notice: storage: data partition fresh; formatting f2fs, 64946 MiB'
+  MOUNTED = 'notice: storage: data partition mounted, f2fs, 64946 MiB'
+
+  # The larger disk's first boot logs the growth, the format and the mount, each at the
+  # grown size, and statfs gives more than half of it; a boot that did not grow, logged
+  # no format, or whose statfs gave the packed size, differs.
+  def test_a_first_boot_on_the_larger_disk_logs_its_steps_at_the_grown_size
+    mib = Device.grown_mib(Device::GROWN_BYTES)
+    assert_equal 64_946, mib
+    steps = %i[grown formatted mounted]
+    log = first_boot_log([GROWN, FORMATTED, MOUNTED], size: 60_000)
+    assert_nil Device.line_difference(log, expected: Device.fresh_expected_lines)
+    assert_nil Device.fresh_difference(log, steps: steps, mib: mib)
+    assert_match(/logged formatted 64946 MiB, mounted 64946 MiB, not grown/,
+                 Device.fresh_difference(first_boot_log([FORMATTED, MOUNTED], size: 60_000), steps: steps, mib: mib))
+    packed = first_boot_log([GROWN.sub('64946', '128'), FORMATTED.sub('64946', '128'), MOUNTED.sub('64946', '128')], size: 120)
+    assert_match(/logged grown 128 MiB/, Device.fresh_difference(packed, steps: steps, mib: mib))
+    assert_match(/statfs of \/data gave 120 MiB/,
+                 Device.fresh_difference(first_boot_log([GROWN, FORMATTED, MOUNTED], size: 120), steps: steps, mib: mib))
+    assert_equal({ mounted: [64_946] }, Device.logged_steps(record(MOUNTED)))
+    twice = first_boot_log([GROWN, FORMATTED, MOUNTED, MOUNTED], size: 60_000)
+    assert_match(/mounted 64946 MiB, mounted 64946 MiB, not/, Device.fresh_difference(twice, steps: steps, mib: mib))
+  end
+
+  # An earlier volume's file seen on a first boot is a difference of the module's lines.
+  def test_an_earlier_file_on_a_first_boot_is_a_difference
+    log = good_log(['blk: data size 100 MiB', 'blk: data synced present', *Device.write_expected_lines])
+    assert_match(/line 2: expected "blk: data synced absent"/, Device.line_difference(log, expected: Device.fresh_expected_lines))
+  end
+
+  # The recovery boot logs the warning line and the mount; under its option the word
+  # precedes the module's arguments.
+  def test_the_recovery_boot_logs_the_warning_and_the_mount
+    warning = 'warning: storage: data partition does not mount (eintegrity); erx.data=format: formatting it, 129 MiB, ' \
+              'its files are lost'
+    log = first_boot_log([warning, MOUNTED.sub('64946', '129')], size: 100)
+    assert_nil Device.fresh_difference(log, steps: %i[recovered mounted], mib: 129)
+    assert_match(/logged mounted 129 MiB, not recovered 129 MiB/,
+                 Device.fresh_difference(first_boot_log([MOUNTED.sub('64946', '129')], size: 100), steps: %i[recovered mounted], mib: 129))
+    assert_equal 'erx.data=format erx.arg=-pa erx.arg=/test/blk erx.arg=-run erx.arg=erx_blk_check erx.arg=data_fresh',
+                 Device.command_line('hvf', arguments: Device::FRESH_ARGUMENTS, words: [Device::DATA_FORMAT_WORD])
+  end
+
+  # Writing the image again replaces the disk's start, holes included, and keeps every
+  # byte past the image's end.
+  def test_writing_the_image_again_keeps_the_bytes_past_it
+    Dir.mktmpdir do |directory|
+      image = File.join(directory, 'image')
+      disk = File.join(directory, 'disk')
+      File.binwrite(image, "new#{"\0" * ((3 << 20) - 3)}")
+      File.binwrite(disk, 'o' * (4 << 20))
+      Device.write_again(image: image, disk: disk)
+      bytes = File.binread(disk)
+      assert_equal 4 << 20, bytes.bytesize
+      assert_equal File.binread(image), bytes.byteslice(0, 3 << 20)
+      assert_equal 'o' * (1 << 20), bytes.byteslice(3 << 20, 1 << 20)
+    end
+  end
+
   def test_a_first_boot_that_did_not_sync_is_a_difference
     log = good_log(['blk: data unsynced written', 'blk: data synced failed', 'blk: done'])
     assert_match(/line 2: .*got "blk: data synced failed"/, Device.line_difference(log, expected: Device.write_expected_lines))

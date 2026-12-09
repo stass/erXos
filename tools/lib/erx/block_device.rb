@@ -133,6 +133,33 @@ module Erx
   # A step that fails prints "failed" in its line. Killing QEMU loses what the guest has
   # not yet handed the device, not what the device completed into the host's page cache
   # (docs/track, the block service's flush).
+  #
+  # The first boot on a larger disk (docs/design-storage.md, "Verification and testing"):
+  # the packed medium, its data partition the layout's minimum, at the start of a sparse
+  # file of GROWN_BYTES. Its first boot starts the module's `data_fresh`, which prints
+  #
+  #   blk: data size N MiB          statfs of /data's grant gave N MiB, which must be
+  #                                 more than half of the grown partition and no more
+  #                                 than all of it
+  #   blk: data synced absent       /data/synced is not there
+  #
+  # ("data size failed: R", "data synced present" and "data synced failed: R" are the
+  # lines that fail), and then the first power-cut boot's lines. The serial line must show
+  # each step a first boot logs exactly once, each naming the grown partition's size: the
+  # block service's growth, the mount step's format and its mount (STEP_LINES); a second
+  # line of a step is a storage domain that ended and started again. The harness then writes the packed
+  # medium over the disk's start again, as writing the published image to a reused card
+  # does, so the bytes past the image are the earlier installation's volume, with the file
+  # it synced, and boots it again: the same lines and steps, /data/synced absent though
+  # the earlier volume's blocks past the image may still hold its data. A third boot on that medium starts `data_read`, reads
+  # the file the second wrote back, and logs the mount alone.
+  #
+  # The recovery (driver_domains.rb's corrupt volume, which BlockDevice::Run#boot_corrupt_and_recover
+  # runs): after the boot whose storage domain ends on the corrupt volume, the same medium
+  # boots with DATA_FORMAT_WORD on the kernel command line and starts `data_fresh`; its
+  # lines are as above, its serial line shows the recovery option's warning line and the
+  # mount, each naming the data partition's size, and the vault's partition holds the same
+  # bytes as before the medium's first boot.
   module BlockDevice
     SECTORS = 16
     TRANSPORT_VERSION = 2
@@ -167,6 +194,26 @@ module Erx
     MEDIUM_NAME = 'medium.img'
     WRITE_ARGUMENTS = ['-pa', GUEST_PATH, '-run', GUEST_MODULE, 'data_write'].freeze
     READ_ARGUMENTS = ['-pa', GUEST_PATH, '-run', GUEST_MODULE, 'data_read'].freeze
+    FRESH_ARGUMENTS = ['-pa', GUEST_PATH, '-run', GUEST_MODULE, 'data_fresh'].freeze
+    # The larger disk's length, and the seconds a boot on it has, its first boot's format of
+    # the grown partition included.
+    GROWN_BYTES = 64 << 30
+    GROWN_SECONDS = 300
+    # The kernel command line word of the recovery option (docs/design-storage.md, "The
+    # recovery option").
+    DATA_FORMAT_WORD = 'erx.data=format'
+    # The data_fresh line of /data's size.
+    SIZE_LINE = /\Ablk: data size (?<mib>\d+) MiB\z/n
+    # The lines the storage steps log, by step, each naming the data partition's size in
+    # MiB (docs/design-storage.md, "The first boot" and "The recovery option").
+    STEP_LINES = {
+      grown: /erx_blk_service: data partition set to (?<mib>\d+) MiB, the medium's grown end/n,
+      formatted: /storage: data partition fresh; formatting f2fs, (?<mib>\d+) MiB/n,
+      recovered: /storage: data partition does not mount \(eintegrity\); erx\.data=format: formatting it, (?<mib>\d+) MiB, its files are lost/n,
+      mounted: /storage: data partition mounted, f2fs, (?<mib>\d+) MiB/n
+    }.freeze
+    # The bytes write_again and partition_digest read at a time.
+    CHUNK_BYTES = 1 << 20
     # The length of each power-cut file: more than two 4 KiB blocks, so the synced file's
     # data spans several blocks.
     DATA_BYTES = 10_000
@@ -241,6 +288,72 @@ module Erx
              .to_h { |index| [index, index == data.last ? BlockImage::GUEST_TAG : BlockImage::HOST_TAG] }
     end
 
+    # The lines of a good boot of data_fresh: /data's size, any, and no earlier file, then
+    # the first power-cut boot's.
+    def fresh_expected_lines = [SIZE_LINE, 'blk: data synced absent', *write_expected_lines]
+
+    # Whole MiB of sectors.
+    def mib_of(sectors) = sectors * MediumImage::SECTOR_BYTES >> 20
+
+    # The data partition's length in MiB once a first boot has grown it on a medium of bytes:
+    # from its start to the grown end, the medium's end rounded down to the erase unit
+    # (docs/design-storage.md, "The boot medium's table"; the cap at 2^32 sectors lies past
+    # GROWN_BYTES).
+    def grown_mib(bytes)
+      erase = MediumImage.constant('erase_sectors')
+      mib_of((bytes / MediumImage::SECTOR_BYTES / erase * erase) - MediumImage.constant('data_start'))
+    end
+
+    # The steps the serial bytes logged, by step, each with the sizes its lines named, in order.
+    def logged_steps(bytes)
+      STEP_LINES.to_h { |step, pattern| [step, bytes.b.scan(pattern).map { |(mib)| mib.to_i }] }
+                .reject { |_step, sizes| sizes.empty? }
+    end
+
+    # How a data_fresh boot's serial bytes differ from a boot that logged each of steps
+    # (STEP_LINES' names) once and no other, each naming a partition of mib MiB, and whose
+    # statfs of /data gave more than half of it and no more, or nil. A step logged twice is a
+    # storage domain that ended and started again.
+    def steps_difference(bytes, steps:, mib:)
+      logged = logged_steps(bytes)
+      return if logged == steps.to_h { |step| [step, [mib]] }
+
+      "the storage steps logged #{steps_text(logged)}, not #{steps.map { |step| "#{step} #{mib} MiB" }.join(', ')}"
+    end
+
+    def fresh_difference(bytes, steps:, mib:)
+      size = guest_lines(bytes).filter_map { |line| line[SIZE_LINE, :mib]&.to_i }.first
+      steps_difference(bytes, steps: steps, mib: mib) ||
+        ("statfs of /data gave #{size || 'no'} MiB, not more than half of its #{mib} MiB partition" unless size && size > mib / 2 && size <= mib)
+    end
+
+    def steps_text(logged)
+      return 'none' if logged.empty?
+
+      logged.flat_map { |step, sizes| sizes.map { |size| "#{step} #{size} MiB" } }.join(', ')
+    end
+
+    # Writes the medium at image over the start of disk, as writing a published image to a
+    # reused card does: disk's first bytes become image's, its holes zeros, and every byte
+    # past image's end stays as it was. A chunk that already matches is not written, so a
+    # sparse disk stays sparse.
+    def write_again(image:, disk:)
+      raise Error, 'the disk is shorter than the image' if File.size(disk) < File.size(image)
+
+      File.open(image, File::RDONLY | File::NOFOLLOW) do |input|
+        File.open(disk, File::RDWR | File::NOFOLLOW) do |output|
+          input.binmode
+          output.binmode
+          (0...input.size).step(CHUNK_BYTES) do |at|
+            bytes = input.pread(CHUNK_BYTES, at)
+            output.pwrite(bytes, at) unless output.pread(bytes.bytesize, at) == bytes
+          end
+        end
+      end
+    rescue SystemCallError, IOError => error
+      raise Error, "cannot write the image again: #{error.message}"
+    end
+
     # The bytes of the data volume's two superblock copies, its first two 4096-byte blocks
     # (abi/formats/f2fs.txt).
     VOLUME_PAIR_BYTES = 2 * 4096
@@ -256,14 +369,14 @@ module Erx
       end
     end
 
-    # The SHA-256 digest of the medium's data partition.
-    def data_digest(path)
-      offset = MediumImage.constant('data_start') * MediumImage::SECTOR_BYTES
+    # The SHA-256 digest of the suite medium's partition of role (MediumImage.windows).
+    def partition_digest(path, role)
+      window = MediumImage.windows.find { |candidate| candidate.role == role }
       File.open(path, File::RDONLY | File::NOFOLLOW) do |medium|
         medium.binmode
         digest = Digest::SHA256.new
-        (0...(MediumImage::SUITE_DATA_SECTORS * MediumImage::SECTOR_BYTES)).step(1 << 20) do |at|
-          digest << medium.pread(1 << 20, offset + at)
+        (0...(window.sectors * MediumImage::SECTOR_BYTES)).step(CHUNK_BYTES) do |at|
+          digest << medium.pread(CHUNK_BYTES, (window.start * MediumImage::SECTOR_BYTES) + at)
         end
         digest.hexdigest
       end
@@ -341,10 +454,10 @@ module Erx
          seconds: seconds }.freeze].freeze
     end
 
-    # The kernel command line of a boot under accel: the harness's words for it, then
-    # one erx.arg word for each argument that starts the test module.
-    def command_line(accel, arguments: GUEST_ARGUMENTS)
-      [ProductionImage::Run::COMMAND_LINES[accel], *arguments.map { |argument| "erx.arg=#{argument}" }].compact.join(' ')
+    # The kernel command line of a boot under accel: the harness's words for it, words,
+    # then one erx.arg word for each argument that starts the test module.
+    def command_line(accel, arguments: GUEST_ARGUMENTS, words: [])
+      [ProductionImage::Run::COMMAND_LINES[accel], *words, *arguments.map { |argument| "erx.arg=#{argument}" }].compact.join(' ')
     end
 
     class Run
@@ -363,7 +476,8 @@ module Erx
       # (the driver test runs one CPU); any disagreement raises.
       def call(accels:, jobs: 4, build: true)
         image = test_image_for(accels: accels, jobs: jobs, build: build)
-        accels.to_h { |accel| ["#{accel}-1cpu", run_one(accel, image) && run_medium(accel, image) && run_power_cut(accel, image)] }
+        accels.to_h { |accel| ["#{accel}-1cpu", run_one(accel, image) && run_medium(accel, image) && run_power_cut(accel, image) &&
+                                              run_grown(accel, image)] }
       end
 
       # What the runs saw that passes either way: the unsynced file's outcome.
@@ -389,21 +503,28 @@ module Erx
         boot(accel, image, directory: directory, disk: disk, arguments: arguments, expected: expected, seconds: seconds) { nil }
       end
 
-      # The corrupt volume (driver_domains.rb): a fresh medium whose /data a first boot
-      # fills (data_write), whose volume's metadata the host then corrupts
-      # (BlockDevice.corrupt_volume), and a boot on it that runs arguments. The data
-      # partition must hold the same bytes after that boot as before it: a mount never
-      # writes to a volume it could not mount. Each boot keeps its serial log in a
-      # directory of its own beside the medium.
-      def boot_corrupt_medium(accel, image, arguments:, expected:, seconds:)
+      # The corrupt volume (driver_domains.rb) and its recovery: a fresh medium whose /data a
+      # first boot fills (data_write), whose volume's metadata the host then corrupts
+      # (BlockDevice.corrupt_volume), a boot on it that runs arguments, and a boot under the
+      # recovery option (header). The data partition must hold the same bytes after the
+      # corrupt boot as before it: a mount never writes to a volume it could not mount. The
+      # recovery boot formats it and mounts /data, and the vault's partition is as the medium
+      # was written. Each boot keeps its serial log in a directory of its own beside the medium.
+      def boot_corrupt_and_recover(accel, image, arguments:, expected:, seconds:)
         directory = run_directory(accel)
         disk = fresh_medium(directory)
+        vault = BlockDevice.partition_digest(disk, :vault)
         boot(accel, image, directory: File.join(directory, 'fill'), disk: disk, arguments: WRITE_ARGUMENTS,
                            expected: BlockDevice.write_expected_lines) { nil }
         BlockDevice.corrupt_volume(disk)
-        before = BlockDevice.data_digest(disk)
+        before = BlockDevice.partition_digest(disk, :data)
         boot(accel, image, directory: File.join(directory, 'corrupt'), disk: disk, arguments: arguments, expected: expected,
-                           seconds: seconds) { BlockDevice.data_digest(disk) == before ? nil : 'the corrupt volume changed' }
+                           seconds: seconds) { BlockDevice.partition_digest(disk, :data) == before ? nil : 'the corrupt volume changed' }
+        boot(accel, image, directory: File.join(directory, 'recover'), disk: disk, arguments: FRESH_ARGUMENTS,
+                           expected: BlockDevice.fresh_expected_lines, words: [DATA_FORMAT_WORD]) do |serial|
+          BlockDevice.fresh_difference(serial, steps: %i[recovered mounted], mib: BlockDevice.mib_of(MediumImage::SUITE_DATA_SECTORS)) ||
+            (BlockDevice.partition_digest(disk, :vault) == vault ? nil : 'the recovery changed the vault partition')
+        end
       end
 
       private
@@ -439,6 +560,37 @@ module Erx
         'passed'
       end
 
+      # The first boot on a larger disk (header): an installation on the packed medium at the
+      # start of GROWN_BYTES, the packed medium written over it again, a reinstallation on the
+      # earlier one's bytes and a later boot that reads its file back. Each boot keeps its
+      # serial log in a directory of its own beside the medium; a run that passes deletes the
+      # two media, whose apparent size is the disk's.
+      def run_grown(accel, image)
+        directory = run_directory(accel)
+        disk = packed_medium(directory)
+        File.truncate(disk, GROWN_BYTES)
+        mib = BlockDevice.grown_mib(GROWN_BYTES)
+        first_boot = ->(serial) { BlockDevice.fresh_difference(serial, steps: %i[grown formatted mounted], mib: mib) }
+        boot(accel, image, directory: File.join(directory, 'install'), disk: disk, arguments: FRESH_ARGUMENTS,
+                           expected: BlockDevice.fresh_expected_lines, seconds: GROWN_SECONDS, &first_boot)
+        again = packed_medium(OutputDirectory.prepare(root: @root, path: File.join(directory, 'image')))
+        BlockDevice.write_again(image: again, disk: disk)
+        boot(accel, image, directory: File.join(directory, 'reinstall'), disk: disk, arguments: FRESH_ARGUMENTS,
+                           expected: BlockDevice.fresh_expected_lines, seconds: GROWN_SECONDS, &first_boot)
+        boot(accel, image, directory: File.join(directory, 'later'), disk: disk, arguments: READ_ARGUMENTS,
+                           expected: BlockDevice.read_expected_lines, seconds: GROWN_SECONDS) do |serial|
+          BlockDevice.steps_difference(serial, steps: %i[mounted], mib: mib)
+        end
+        File.delete(disk, again)
+        'passed'
+      end
+
+      # The packed medium, as the published image holds it, in directory: the table with the
+      # layout's minimum data partition, the fresh sector and the stamps, and nothing else.
+      def packed_medium(directory)
+        MediumImage.create(directory: directory, name: MEDIUM_NAME, pieces: {}, data_sectors: MediumImage::PACKED_DATA_SECTORS)
+      end
+
       # A medium laid out by the ABI file, as the packer leaves it, in directory: the
       # host's pattern in each window's first and last sector but the first of the vault's
       # and the data window's, which keep the partition stamp, so the first boot formats
@@ -455,20 +607,21 @@ module Erx
                                 mode: 0o700)
       end
 
-      # One boot with disk attached, judged by its lines and then by the block that
-      # reads the disk back.
-      def boot(accel, image, directory:, disk:, arguments:, expected:, seconds: GUEST_SECONDS)
+      # One boot with disk attached and words on its kernel command line, judged by its lines
+      # and then by the block, which is handed the serial bytes and may read the disk back.
+      def boot(accel, image, directory:, disk:, arguments:, expected:, seconds: GUEST_SECONDS, words: [])
         serial = File.join(directory, 'serial.log')
         begin
           Qemu.new(root: @root, runner: @runner).run(platform: @machine.platform, accel: accel, image: image, memory_mib: @machine.memory_mib, directory: directory,
                                                      checkpoints: BlockDevice.checkpoints(memory_mib: @machine.memory_mib, seconds: seconds), disks: [QemuPlan::Disk.new(path: disk)],
-                                                     command_line: BlockDevice.command_line(accel, arguments: arguments))
+                                                     command_line: BlockDevice.command_line(accel, arguments: arguments, words: words))
         rescue TranscriptTimeout => error
           # A driver that fails stops printing before "blk: done": say which step.
           raise Error, "block device on #{accel}: #{error.message}; " \
                        "#{BlockDevice.line_difference(read_serial(serial), expected: expected)}"
         end
-        problem = BlockDevice.line_difference(read_serial(serial), expected: expected) || yield
+        bytes = read_serial(serial)
+        problem = BlockDevice.line_difference(bytes, expected: expected) || yield(bytes)
         raise Error, "block device on #{accel}: #{problem}" if problem
 
         'passed'

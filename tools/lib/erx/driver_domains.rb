@@ -78,6 +78,11 @@ module Erx
   # incarnation that runs erx_storage, which has mounted /data, prints "blk: storage
   # domain mounted /data after N ends" instead.
   #
+  # The recovery follows on the same medium (docs/design-storage.md, "The recovery
+  # option"): a boot with erx.data=format on the kernel command line starts the module's
+  # `data_fresh`. block_device.rb's header defines what that boot must print and log, and
+  # what the medium must then hold.
+  #
   # The network domain holds the unit `net` and runs the network stack, which serves root's
   # session its grant, `net`, and the system domain its driver-control facet, `network_ctl`
   # (docs/design-system.md, "The network domain"). Its cells boot the development image with
@@ -344,7 +349,7 @@ module Erx
                                 @block.boot_fresh_medium(accel, image, arguments: KILL_ARGUMENTS,
                                                                        expected: DriverDomains.kill_expected_lines,
                                                                        seconds: RESTART_SECONDS) &&
-                                @block.boot_corrupt_medium(accel, image, arguments: CORRUPT_ARGUMENTS,
+                                @block.boot_corrupt_and_recover(accel, image, arguments: CORRUPT_ARGUMENTS,
                                                                          expected: DriverDomains.corrupt_expected_lines,
                                                                          seconds: CORRUPT_SECONDS) &&
                                 boot_network(accel, development)]

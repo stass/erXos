@@ -4814,14 +4814,18 @@ paired with the seeded fault it must catch.
   `erx_media_probe:format/3` as a volume of 16 sectors, answer `unknown`
   with no `also`; the mount of the stamp is the test above. Seed: the stamp with `littlefs` written at byte
   8, which the probe names `littlefs`.
-* *A QEMU first boot on a larger disk*: the packed medium on a sparse
-  64 GiB disk whose sectors past the image hold old bytes, a mountable
-  F2FS volume with a file in the data partition among them, boots, logs
-  the growth and both formats, and a `statfs` of `/data` shows the grown
-  size and not the old file; a file written then is there on the second
-  boot, which logs neither step. Seeds: the growth disabled, which leaves
-  `statfs` at the packed size; the mount tried first on a fresh window,
-  which shows the old file.
+* *A QEMU first boot on a larger disk*: the packed medium at the start
+  of a sparse 64 GiB disk boots, logs the growth and both formats, and a
+  `statfs` of `/data` shows the grown size; the image is then written
+  over the disk's start again, as onto a reused card, so the sectors
+  past it hold old bytes, that installation's volume with the file it
+  synced among them, and the next boot logs the same steps and shows the
+  grown size and not the old file; a file written then is there on the
+  third boot, which logs neither step. Seed: the growth disabled, which
+  leaves `statfs` at the packed size. A mount tried first on a fresh
+  window is the mount step's host test's seed above: on a medium the
+  packer wrote, the stamp over the old volume's superblocks refuses that
+  mount, so the format follows and no boot here can see it.
 * *A QEMU recovery*: a medium whose flags are clear and whose data
   volume is damaged ends the storage domain with `eintegrity` and leaves
   the medium unchanged; the same medium booted with `erx.data=format`

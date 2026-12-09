@@ -38,6 +38,11 @@
 %% size and MD5 digest, which the harness compares with its own, and what is left of the
 %% unsynced one, which nothing promises.
 %%
+%% data_fresh/0 is a first boot's, on a medium whose data partition the boot formats: it
+%% waits for /data, reports its size as its grant's statfs gives it, in MiB, whether /data/synced is
+%% there, which an earlier volume's file would be, and then writes both power-cut files as
+%% data_write does, so a later boot's data_read reads them back.
+%%
 %% data_restart/0 is the driver domains suite's: it writes and closes /data/restarted at the
 %% storage domain's node, kills that node's volume process, sees the node go down, which is
 %% the storage domain ending, waits for the domain's next incarnation to run erx_storage, and
@@ -67,10 +72,10 @@
 
 -module(erx_blk_check).
 
--export([main/0, medium/0, data_write/0, data_read/0, data_restart/0, data_corrupt/0, blk_kill/0]).
+-export([main/0, medium/0, data_write/0, data_read/0, data_fresh/0, data_restart/0, data_corrupt/0, blk_kill/0]).
 %% Run at the storage domain's node by step/1.
 -export([run/1, main_here/0, read_again_here/0, medium_here/0, data_write_here/0,
-         data_read_here/0, restart_write_here/0, restart_kill_here/0, restart_read_here/0,
+         data_read_here/0, data_fresh_here/0, restart_write_here/0, restart_kill_here/0, restart_read_here/0,
          blk_kill_here/1, blk_read_here/2]).
 
 -define(ROLES, [record, boot_a, boot_b, vault, data]).
@@ -134,6 +139,9 @@ data_write() -> report(at_storage(data_write_here)).
 
 -spec data_read() -> ok.
 data_read() -> report(at_storage(data_read_here)).
+
+-spec data_fresh() -> ok.
+data_fresh() -> report(at_storage(data_fresh_here)).
 
 %% Prints Lines, then "blk: done".
 report(Lines) ->
@@ -337,7 +345,7 @@ wait_storage(Tries) ->
     end.
 
 %% At the storage domain's node: Step's lines, in order.
--spec run(main_here | read_again_here | medium_here | data_write_here | data_read_here
+-spec run(main_here | read_again_here | medium_here | data_write_here | data_read_here | data_fresh_here
           | restart_write_here | restart_kill_here | restart_read_here
           | {blk_kill_here | blk_read_here, [term()]}) -> [binary()].
 run(Step) ->
@@ -441,8 +449,8 @@ data_read_here() ->
     case file:read_file(?SYNCED) of
         {ok, Synced} ->
             line("data synced ~b bytes md5 ~s", [byte_size(Synced), binary:encode_hex(erlang:md5(Synced), lowercase)]);
-        _Failed ->
-            line("data synced failed", []),
+        {error, Reason} ->
+            line("data synced failed: ~0p", [Reason]),
             timer:sleep(?LOG_DRAIN_MS)
     end,
     case file:read_file(?UNSYNCED) of
@@ -455,6 +463,35 @@ data_read_here() ->
         _Other ->
             line("data unsynced failed", []),
             timer:sleep(?LOG_DRAIN_MS)
+    end.
+
+-spec data_fresh_here() -> ok.
+data_fresh_here() ->
+    case data_statfs(?STORAGE_WAIT_MS div ?POLL_MS) of
+        {ok, #{blocks := Blocks, bsize := Size}} -> line("data size ~b MiB", [Blocks * Size div (1 bsl 20)]);
+        Failed -> line("data size failed: ~0p", [Failed])
+    end,
+    case file:read_file_info(?SYNCED) of
+        {error, enoent} -> line("data synced absent", []);
+        {ok, _} -> line("data synced present", []);
+        {error, Reason} -> line("data synced failed: ~0p", [Reason])
+    end,
+    data_write_here().
+
+%% The statfs answer of /data's grant, as `mount` asks it: the one entry of this
+%% node's namespace at /data, through erx_file_remote. The storage domain runs
+%% erx_storage before its mount step has mounted /data, a first boot's format first,
+%% so the entry is waited for, polling every POLL_MS.
+data_statfs(Tries) ->
+    case [Entry || #{point := Point} = Entry <- prim_file:erx_table(),
+                   iolist_to_binary([[$/, Name] || Name <- Point]) =:= <<"/data">>] of
+        [#{provider := {grant, {Owner, No}, _Tree}, rights := Rights, root := Root}] ->
+            erx_file_remote:statfs({Owner, No, Rights}, {target, Root});
+        [] when Tries > 0 ->
+            timer:sleep(?POLL_MS),
+            data_statfs(Tries - 1);
+        Entries ->
+            {error, {entries, length(Entries)}}
     end.
 
 data_content(Seed) ->
