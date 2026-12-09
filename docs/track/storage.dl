@@ -2122,4 +2122,5 @@ item(id: :f2fs_linux_says_invalid_crc_offset_on_erxos_volume, title: "F2FS, Linu
     """).
   see(target: "docs/design-f2fs.md").
   tag(name: :bug).
+  closed(as: :done, note: "the line was the checkpoint's: the format zeroed pack 2's header, whose checksum_offset 0 lies outside 192 to 4092 [R 14]; erx_f2fs_format writes pack 2 as the same pack at version 0, as mkfs.f2fs writes a valid pack 2 [T 28] (erx_f2fs_format_tests:pack_2_is_a_valid_pack_at_version_0_test), and a Linux QEMU erl boot mounts without the line").
 }

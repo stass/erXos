@@ -70,6 +70,23 @@ a_fresh_volume_mounts_read_write_with_an_empty_root_test() ->
                  erx_f2fs_cached:answered(Volume, fun(Given) -> erx_f2fs_core:lookup(Volume, Root, <<"absent">>, Given) end,
                                           written_only(Blocks), ?ROUNDS)).
 
+%% Pack 2 is a whole pack at version 0, as mkfs.f2fs writes one ([T 28]):
+%% its header and its copy pass the checksum checks and carry one version, so a
+%% mount finds both packs valid and takes pack 1, the later. A zeroed
+%% header names its checksum at offset 0, which Linux's mount reports as
+%% "invalid crc_offset: 0".
+pack_2_is_a_valid_pack_at_version_0_test() ->
+    #{sectors := Sectors} = Geometry = data(),
+    #{cp_blkaddr := Pack1} = superblock(Geometry),
+    {ok, Plan} = erx_f2fs_format:plan(Geometry, options()),
+    Blocks = written(Plan),
+    Pack2 = Pack1 + ?SEGMENT_SECTORS div 8,
+    {ok, #{checkpoint_ver := 0, cp_pack_total_block_count := Total}} =
+        erx_f2fs_codec:checkpoint(maps:get(Pack2, Blocks)),
+    ?assertMatch({ok, #{checkpoint_ver := 0}},
+                 erx_f2fs_codec:checkpoint_copy(maps:get(Pack2 + Total - 1, Blocks))),
+    ?assertMatch({ok, #{pack := Pack1}}, mount(Sectors div 8, Blocks)).
+
 %% The data partition's segment 0 is 2 MiB in, at 592 MiB.
 the_data_partitions_segment0_is_at_592_mib_test() ->
     ?assertMatch(#{segment0_blkaddr := 512}, superblock(data())).
@@ -183,8 +200,8 @@ valid(#{start := Start, sectors := Sectors} = Geometry) ->
 %% sizing mirrors raspi4b.json's SD dma_memory and erx_blk_service's own_domain
 %% windows. It writes
 %% each block the layout needs written once, but the two superblock blocks
-%% twice, the stamp and then a copy; the checkpoint's pack 1 and pack 2's
-%% header; the SIT's and the NAT's first copies whole; the root's three blocks
+%% twice, the stamp and then a copy; the checkpoint's pack 1 and pack 2,
+%% whole; the SIT's and the NAT's first copies whole; the root's three blocks
 %% and nothing else of the main area; nothing of the SSA or the tables' second
 %% copies; contiguous blocks in one request; and one flush a phase. At 128
 %% blocks a request that is 247 requests: the superblock 3 (the stamp pair,
@@ -199,7 +216,7 @@ the_formats_cost_test_() ->
              Requests = [Run || {write, _, _} = Run <- Journal],
              Written = lists:append([lists:seq(First, First + Count - 1) || {write, First, Count} <- Requests]),
              Regions = maps:groups_from_list(fun(Address) -> region(Super, Address) end, Written),
-             ?assertEqual(#{superblock => 4, checkpoint => 9, sit => 1024, nat => 29696, main => 3},
+             ?assertEqual(#{superblock => 4, checkpoint => 16, sit => 1024, nat => 29696, main => 3},
                           maps:map(fun(_, Addresses) -> length(Addresses) end, Regions)),
              ?assertEqual(247, length(Requests)),
              ?assertEqual(4, length([flush || flush <- Journal]))

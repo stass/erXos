@@ -2297,7 +2297,8 @@ clean room's facts too.
   first copy of every other SIT and NAT block, zeros; the warm node log's
   next block, the walk's first, zeros ([T 25]); pack 1 an unmount
   checkpoint with `CRC_RECOVERY`, normal summaries and empty journals, and
-  pack 2's header zeros, which fails its CRC. The version is an
+  pack 2 the same pack at version 0, as `mkfs.f2fs` writes it ([T 28]),
+  so both packs pass the checksum checks and a mount takes pack 1. The version is an
   odd 31-bit number the caller passes, random at a first boot and
   fixed for a test; the UUID and the times likewise.
 * **Order.** Phase 1 writes the partition stamp, `medium_partition_stamp`
@@ -2350,7 +2351,7 @@ clean room's facts too.
   written, and the walk ends at the zeroed warm node block.
 * **Cost.** The format reads nothing and writes each block above once,
   but the two superblock blocks twice, the stamp and then a copy: the
-  checkpoint's pack 1 and pack 2's header, the SIT's and the NAT's first
+  checkpoint's two packs, the SIT's and the NAT's first
   copies whole, and the root's inode, the zeroed block after it and its
   dentry block. It writes nothing of the SSA, of the tables' second
   copies or of the rest of the main area, sends contiguous blocks as one
@@ -2361,7 +2362,7 @@ clean room's facts too.
   as a node in use ([T 73]), so an entry an earlier volume left would
   read as a node;
   `mkfs.f2fs` zeroes the same copy ([T 20]). On the Pi 4's data
-  partition of a 64 GB card, 60316 MiB, that is 30,736 blocks, 120 MiB,
+  partition of a 64 GB card, 60316 MiB, that is 30,743 blocks, 120 MiB,
   of which the NAT's copy is 29,696 and the SIT's 1,024, in 247
   requests of at most the SD host's 512 KiB, its limit on the Pi 4's
   1 MiB of DMA memory ([design-storage.md](design-storage.md#data-model)),

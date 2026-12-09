@@ -33,7 +33,8 @@ block 0 with nids 1 and 2 at address 1 and the root ([T 26], [T 73]); the
 SIT's first copy with the logs' types and the two valid blocks, every
 other block of both tables' first copies zeros, and their second copies
 unselected; pack 1 an unmount checkpoint with normal summaries and empty
-journals, and pack 2's header zeros, which no mount reads as a pack.
+journals, and pack 2 the same pack at version 0, as mkfs.f2fs writes it
+([T 28]), so both packs pass the checksum checks and a mount takes pack 1.
 
 The phases: the partition stamp of abi/medium.txt over the superblock
 copies first, so no copy an earlier volume left survives; then every other
@@ -115,7 +116,7 @@ plan(Geometry, Options) ->
         Stamp = binary:copy(?ERX_MEDIUM_PARTITION_STAMP_BYTES, ?BLOCK_SIZE div ?ERX_MEDIUM_PARTITION_STAMP_SIZE),
         SuperBlock = erx_f2fs_codec:encode_superblock(Super),
         {ok, [[{0, Stamp}, {1, Stamp}],
-              lists:keysort(1, tables(Layout, Super, Zero) ++ checkpoint(Layout, Super, Version, Zero)
+              lists:keysort(1, tables(Layout, Super, Zero) ++ checkpoint(Layout, Super, Version)
                                ++ root(Layout, Super, Version, Time, Zero)),
               [{1, SuperBlock}],
               [{0, SuperBlock}]]}
@@ -233,9 +234,11 @@ sit_entry(Type) ->
       mtime => 0}.
 
 %% Pack 1, its header, its payload, three data and three node summaries
-%% and the header's copy, and pack 2's header, zeros.
+%% and the header's copy; and pack 2, the same pack at version 0, as
+%% mkfs.f2fs writes it ([T 28]), so both packs pass the checksum checks and a
+%% mount takes pack 1, the later.
 checkpoint(#{main := Main, sit := Sit, nat := Nat, overprovision := Overprovision},
-           #{cp_blkaddr := Pack1} = Super, Version, Zero) ->
+           #{cp_blkaddr := Pack1} = Super, Version) ->
     Logs = fun(First) -> [log_segment(Type) || Type <- lists:seq(First, First + 2)]
                              ++ lists:duplicate(5, ?UNUSED_LOG) end,
     %% The warm logs have written one block each, the others none.
@@ -246,25 +249,27 @@ checkpoint(#{main := Main, sit := Sit, nat := Nat, overprovision := Overprovisio
             summary([], ?NODE_SUMMARY), summary(Summaries, ?NODE_SUMMARY),
             summary([], ?NODE_SUMMARY)],
     Fields = erx_abi_packed:decode(erx_f2fs_checkpoint, <<0:(?ERX_F2FS_CHECKPOINT_SIZE * 8)>>),
-    Blocks = erx_f2fs_codec:encode_pack(
-                     Super, Fields#{checkpoint_ver => Version,
-                                    user_block_count => (Main - Overprovision) * ?BLOCKS_PER_SEG,
-                                    valid_block_count => 2,
-                                    rsvd_segment_count => ?RESERVED_SECTIONS,
-                                    overprov_segment_count => Overprovision,
-                                    free_segment_count => Main - ?LOG_TYPES,
-                                    cur_node_segno => Logs(?ERX_F2FS_LOG_HOT_NODE),
-                                    cur_node_blkoff => Offsets,
-                                    cur_data_segno => Logs(0),
-                                    cur_data_blkoff => Offsets,
-                                    ckpt_flags => ?ERX_F2FS_CP_UMOUNT bor ?ERX_F2FS_CP_CRC_RECOVERY,
-                                    valid_node_count => 1, valid_inode_count => 1,
-                                    next_free_nid => ?ERX_F2FS_ROOT_INO + 1,
-                                    checksum_offset => ?BLOCK_SIZE - 4,
-                                    sit_version_bitmap => zero_bitmap(Sit),
-                                    nat_version_bitmap => zero_bitmap(Nat)},
-                     [], Pack),
-    lists:enumerate(Pack1, Blocks) ++ [{Pack1 + ?BLOCKS_PER_SEG, Zero}].
+    Header = Fields#{user_block_count => (Main - Overprovision) * ?BLOCKS_PER_SEG,
+                     valid_block_count => 2,
+                     rsvd_segment_count => ?RESERVED_SECTIONS,
+                     overprov_segment_count => Overprovision,
+                     free_segment_count => Main - ?LOG_TYPES,
+                     cur_node_segno => Logs(?ERX_F2FS_LOG_HOT_NODE),
+                     cur_node_blkoff => Offsets,
+                     cur_data_segno => Logs(0),
+                     cur_data_blkoff => Offsets,
+                     ckpt_flags => ?ERX_F2FS_CP_UMOUNT bor ?ERX_F2FS_CP_CRC_RECOVERY,
+                     valid_node_count => 1, valid_inode_count => 1,
+                     next_free_nid => ?ERX_F2FS_ROOT_INO + 1,
+                     checksum_offset => ?BLOCK_SIZE - 4,
+                     sit_version_bitmap => zero_bitmap(Sit),
+                     nat_version_bitmap => zero_bitmap(Nat)},
+    Placed = fun(Start, PackVersion) ->
+                     Blocks = erx_f2fs_codec:encode_pack(
+                                Super, Header#{checkpoint_ver => PackVersion}, [], Pack),
+                     lists:enumerate(Start, Blocks)
+             end,
+    Placed(Pack1, Version) ++ Placed(Pack1 + ?BLOCKS_PER_SEG, 0).
 
 summary(Entries, Type) ->
     Free = #{nid => 0, version => 0, ofs_in_node => 0},
