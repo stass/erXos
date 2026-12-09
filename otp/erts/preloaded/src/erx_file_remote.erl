@@ -615,9 +615,9 @@ file_mode(Mode) -> Mode.
 %% last of the reply's qids, one for each name walked or the place's start for none, as
 %% the grammar holds them.
 described({ok, N, Qids}, Grant, #{directory := false, type_check := true} = Open) ->
-    unless_directory(Grant, N, Qids, fun() -> descriptor(N, Grant, Open) end);
+    unless_directory(Grant, N, Qids, fun() -> descriptor(N, Grant, Open, qid_kind(last(Qids))) end);
 described({ok, N, Qids}, Grant, Open) ->
-    descriptor(N, Grant, Open#{type => qid_kind(last(Qids))});
+    descriptor(N, Grant, Open, qid_kind(last(Qids)));
 described(Other, _, _) ->
     Other.
 
@@ -633,13 +633,14 @@ unless_directory(Grant, N, Qids, Opened) ->
             Opened()
     end.
 
-descriptor(N, Grant, #{access := Access, append := Append, ahead := Ahead} = Open) ->
+%% Type is what the open reached, as qid_kind/1 names it; opened_type/1 reads it.
+descriptor(N, Grant, #{access := Access, append := Append, ahead := Ahead}, Type) ->
     Cells = atomics:new(?CELLS, [{signed, false}]),
     {ok, #file_descriptor{module = ?MODULE,
                           data = #{grant => Grant, open => N, owner => self(), cells => Cells,
                                    access => Access, append => Append, unit => ?UNIT,
                                    ahead => Ahead, buffer => prim_buffer:new(),
-                                   type => maps:get(type, Open, regular)}}}.
+                                   type => Type}}}.
 
 %% What a native program's open reached, as the last qid of its open's reply named it
 %% (described/3): directory, or regular for anything else.
