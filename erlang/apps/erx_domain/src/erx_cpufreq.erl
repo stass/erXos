@@ -42,6 +42,9 @@ set at a time on each channel.
 * **Readings.** A driver that has a new reading of a clock sends
   `{cpufreq_reading, Name}`; the service reads it with the driver's
   read/1 and acts on erx_cpufreq_core:verdict/2.
+* **Time.** The service reads the time and arms its one timer through
+  the time it is started on: the monotonic clock in ms, or the hosted
+  tests' model clock, which stands still until a case moves it on.
 * **The record.** clocks/1 answers every clock's state, the attributes of
   docs/design-frequency.md's "The inspection record", values the service
   decided and the platform's values or statuses as it gave them, for
@@ -55,7 +58,7 @@ names; nothing a platform wrote as text is printed.
 
 -export([child_specs/1, start_link/0, start_link/1, clocks/1]).
 -export([init/1, handle_continue/2, handle_call/3, handle_cast/2, handle_info/2]).
--export_type([clock/0, description/0, reading/0, clock_state/0]).
+-export_type([clock/0, description/0, reading/0, clock_state/0, time_source/0]).
 
 -include_lib("kernel/include/logger.hrl").
 -include("generated/erx_abi.hrl").
@@ -89,6 +92,12 @@ acknowledging it.
 
 -type bound() :: {floor | cap, erx_cpufreq_core:level(), service}.
 -type time() :: integer().
+-doc """
+The time the service runs on: `now`, the time in ms, and `tick_at`, which
+arms a timer that sends the calling process `{timeout, Ref, tick}` at a
+time on that clock and returns Ref.
+""".
+-type time_source() :: #{now := fun(() -> time()), tick_at := fun((time()) -> reference())}.
 
 %% The record's attributes other than the name, the CPUs and the count of sets, each
 %% unknown until the clock is described.
@@ -104,7 +113,7 @@ supervisor down, since a keeper started again would hand a restarted service
 an empty table, with no cap that was held in it. The service is permanent,
 and a restarted one takes the table the keeper kept.
 """.
--spec child_specs(#{driver := module(), clocks => [map()]}) -> [supervisor:child_spec()].
+-spec child_specs(#{driver := module(), clocks => [map()], time => time_source()}) -> [supervisor:child_spec()].
 child_specs(Args) ->
     [#{id => erx_cpufreq_keeper, start => {erx_cpufreq_keeper, start_link, []},
        restart => temporary, significant => true, shutdown => 5000, type => worker,
@@ -119,9 +128,10 @@ start_link() ->
 
 -doc """
 Starts the service with Args' driver, on Args' clocks where it names them
-(the hosted tests' model), else on the manifest's.
+(the hosted tests' model), else on the manifest's, and on Args' time where
+it names one (the hosted tests' model clock), else on the monotonic clock.
 """.
--spec start_link(#{driver := module(), clocks => [map()]}) -> {ok, pid()} | {error, term()}.
+-spec start_link(#{driver := module(), clocks => [map()], time => time_source()}) -> {ok, pid()} | {error, term()}.
 start_link(Args) ->
     gen_server:start_link({local, ?MODULE}, ?MODULE, Args, []).
 
@@ -140,7 +150,8 @@ init(#{driver := Driver} = Args) ->
            end,
     Handles = [Row#{index => Index} || {Index, Row} <- lists:enumerate(0, Rows)],
     Clocks = #{Name => fresh(Handle) || #{name := Name} = Handle <- Handles},
-    {ok, #{driver => Driver, table => Table, order => [Name || #{name := Name} <- Handles],
+    Time = maps:get(time, Args, #{now => fun now_ms/0, tick_at => fun tick_at/1}),
+    {ok, #{driver => Driver, time => Time, table => Table, order => [Name || #{name := Name} <- Handles],
            clocks => Clocks, phase => {describing, #{}}, channels => #{}, flights => #{}, timer => none},
      {continue, describe}}.
 
@@ -228,7 +239,7 @@ requested(Name, #{clocks := Clocks} = State) ->
 %%% A channel's step and its effects.
 
 step(Key, Event, State) ->
-    Now = now_ms(),
+    Now = now(State),
     #{channels := Channels, table := Table} = State,
     {Channel, Ended, Set} = erx_cpufreq_core:step(Event, Now, maps:get(Key, Channels)),
     true = ets:insert(Table, {{pacing, Key}, erx_cpufreq_core:pacing(Channel)}),
@@ -236,17 +247,17 @@ step(Key, Event, State) ->
     armed(Stepped).
 
 ticked(#{channels := Channels} = State) ->
-    Now = now_ms(),
+    Now = now(State),
     Due = [Key || Key := Channel <- Channels, erx_cpufreq_core:next_deadline(Channel) =< Now],
     armed(lists:foldl(fun(Key, Acc) -> step(Key, tick, Acc) end, State, Due)).
 
 %% One timer, at the earliest time a channel owes a step; none while none does.
-armed(#{channels := Channels, timer := Timer} = State) ->
+armed(#{channels := Channels, timer := Timer, time := #{tick_at := TickAt}} = State) ->
     _ = Timer =:= none orelse erlang:cancel_timer(Timer),
     case [Deadline || _Key := Channel <- Channels,
                       Deadline <- [erx_cpufreq_core:next_deadline(Channel)], Deadline =/= infinity] of
         [] -> State#{timer := none};
-        Deadlines -> State#{timer := erlang:start_timer(max(0, lists:min(Deadlines) - now_ms()), self(), tick)}
+        Deadlines -> State#{timer := TickAt(lists:min(Deadlines))}
     end.
 
 %% The channel's set handed to the driver; its reference is the channel's flight.
@@ -304,7 +315,7 @@ checked(Name, #{driver := Driver, clocks := Clocks, channels := Channels} = Stat
     #{handle := Handle, description := #{chooser := Chooser}, settled := Settled,
       settles_at := SettlesAt} = Clock = maps:get(Name, Clocks),
     Key = channel(Clock),
-    Check = (erx_cpufreq_core:check(Name, now_ms(), maps:get(Key, Channels)))#{
+    Check = (erx_cpufreq_core:check(Name, now(State), maps:get(Key, Channels)))#{
               settled => Settled, settles_at => SettlesAt, chooser => Chooser},
     Reading = Driver:read(Handle),
     case erx_cpufreq_core:verdict(Check, Reading) of
@@ -339,5 +350,11 @@ shown(running, #{handle := #{name := Name, cpus := Cpus} = Handle, description :
 listed({list, Levels}) -> Levels;
 listed({range, Lowest, Highest}) -> [Lowest, Highest].
 
+now(#{time := #{now := Now}}) -> Now().
+
 -spec now_ms() -> time().
 now_ms() -> erlang:monotonic_time(millisecond).
+
+%% The monotonic clock's timer: an absolute one, so a time already past fires at once.
+-spec tick_at(time()) -> reference().
+tick_at(At) -> erlang:start_timer(At, self(), tick, [{abs, true}]).

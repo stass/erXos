@@ -1653,7 +1653,12 @@ divide by).
 every call and can acknowledge with or without an applied range, clamp,
 delay a transition, refuse, fail, or never answer, as
 [design-recovery.md](design-recovery.md#fault-injection-and-tests)
-requires of every stack's stand-in:
+requires of every stack's stand-in. The service reads the time and arms
+its one timer through the time it is started on, the monotonic clock
+outside the tests; the hosted tests start it on a model clock that stands
+still until a case moves it on, delivering each answer and tick that falls
+due in time order. So every wait and deadline below is exact, and a loaded
+host changes nothing a case sees:
 
 | Case | Seeded fault |
 | --- | --- |
