@@ -6,7 +6,9 @@
 /*
  * launch.h: what process 1 of each of Linux's guests (docs/design-bench.md, "Linux's
  * guest" and "Linux's Erlang guest") does the same way: waiting for the program the
- * guest exists for under a deadline, saying how it ended, and powering the machine off.
+ * guest exists for under a deadline, saying how it ended, and powering the machine off;
+ * and, built for the Raspberry Pi 4 (ERX_INIT_BOARD, docs/design-bench.md, "Linux on
+ * the same board"), taking the boot's name off the arguments and restarting the board.
  * Private to bench/linux/init.c and bench/linux/erlang_init.c, each of which includes it
  * once.
  *
@@ -39,6 +41,11 @@
 #include <sys/wait.h>
 
 #include "include/erx/cdefs.h"
+
+#ifdef ERX_INIT_BOARD
+#define FLAG_WORD	"erx.arg=-erx_bench_boot"
+#define BOOT_WORD	"erx.arg="
+#endif
 
 #ifndef ERX_INIT_DEADLINE_S
 #error "the build passes the deadline its guest's builder derives"
@@ -162,5 +169,55 @@ power_off(void)
 	reboot(RB_POWER_OFF);
 	printf("erx: init: the power-off was refused\n");
 }
+
+/*
+ * Whether status is the end of a program a deadline stopped: the program's own alarm at
+ * its run deadline, or init's kill at ERX_INIT_DEADLINE_S.
+ */
+static bool
+timed_out(int status)
+{
+	return (WIFSIGNALED(status) &&
+	    (WTERMSIG(status) == SIGALRM || WTERMSIG(status) == SIGKILL));
+}
+
+#ifdef ERX_INIT_BOARD
+/*
+ * The boot name of the last two of the *argc words of argv when they are the netboot
+ * entry's "erx.arg=-erx_bench_boot erx.arg=NAME", both taken off argv and *argc; NULL
+ * when there are none.
+ */
+static const char *
+boot_name(int *argc, char **argv)
+{
+	const size_t word = sizeof(BOOT_WORD) - 1;
+	char *last;
+
+	if (*argc < 3)
+		return (NULL);
+	last = argv[*argc - 1];
+	if (strcmp(argv[*argc - 2], FLAG_WORD) != 0 || strncmp(last, BOOT_WORD, word) != 0)
+		return (NULL);
+	*argc -= 2;
+	argv[*argc] = NULL;
+	return (last + word);
+}
+
+/*
+ * Restarts the board once what init printed has left the console, so the end line is
+ * not cut off by the restart. Answers only when the restart is refused; process 1 then
+ * returns, and the kernel's panic=-1 restarts the board.
+ */
+static void
+restart(void)
+{
+	fflush(stdout);
+	tcdrain(STDOUT_FILENO);
+	sync();
+	reboot(RB_AUTOBOOT);
+	printf("erx: init: the restart was refused\n");
+	fflush(stdout);
+}
+#endif
 
 #endif /* !ERX_BENCH_LINUX_LAUNCH_H */

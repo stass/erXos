@@ -15,6 +15,7 @@ require_relative 'bounded_file'
 require_relative 'error'
 require_relative 'json_input'
 require_relative 'kernel_words'
+require_relative 'linux_erlang_guest'
 require_relative 'line_escape'
 require_relative 'native_bench'
 require_relative 'netboot_entry'
@@ -149,11 +150,13 @@ module Erx
     end
 
     # What a set's boots ask of benchmark, the one function the live walk's record and the
-    # import share: a Linux set asks erx_peer_bench's counterparts, a benchmark SystemBench
+    # import share: a Linux set asks erx_peer_bench's counterparts, or of an Erlang run
+    # what the board form of its Erlang guest runs, a benchmark SystemBench
     # declares asks what its system set's plan runs, a typed benchmark's erXos set asks
     # of each entry its run's cells and words with the entry's name (BoardLog::Typed), and
     # every other erXos set asks the native bench image's cells with its calibration pair.
     def asked(benchmark, linux:)
+      return LinuxErlangGuest.board_asked(benchmark) if linux && LinuxErlangGuest.board_boot(benchmark)
       return PeerBench.asked(benchmark, cpus: CPUS, clock: 'counter') if linux
       if SystemBench.typed?(benchmark)
         return BoardLog::Typed.new(asked: ->(name) { SystemBench.typed_asked(benchmark, cpus: CPUS, boot_name: name) })

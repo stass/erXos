@@ -209,6 +209,10 @@ class BoardRecordTest < Minitest::Test
     erxos = Erx::BoardRecord.set(set_directory('erxos', kernel: '11' * 32), benchmark: 'wake')
     assert_equal 'pi4-4gb-erxos', erxos.environment.name
     assert_equal Erx::NativeBench.asked(Erx::BenchSuite.benchmark('wake'), cpus: 4), erxos.asked
+    # Linux's Erlang runs ask its Erlang guest's cells, on the clock stock OTP reads.
+    wire = Erx::BoardRecord.set(set_directory('linux', kernel: '11' * 32, linux: LINUX), benchmark: 'wire')
+    assert_equal Erx::LinuxErlangGuest.board_asked('wire'), wire.asked
+    assert_equal 'monotonic', wire.asked.clock
   end
 
   def test_an_import_of_a_queue_of_another_environment_is_refused

@@ -11,12 +11,20 @@
  * executing erlexec with the environment the erl script would give it, since the guest has
  * no shell. It waits for the client under its deadline, ERX_INIT_DEADLINE_S, says how the
  * client ended unless it exited with 0, prints the end line the host waits for and powers
- * the machine off (launch.h). A boot with a data disk (ERX_INIT_MODULES, the erl boot's)
- * first loads the kernel modules the disk needs, in the order the build lists them, mounts
- * devtmpfs at /dev and the disk, /dev/vda, at /data with F2FS; when any step fails it says
- * so and leaves no /data, so the rows that need one report it absent rather than run on
- * the initramfs. Only a boot that carries the echo node's module (ERX_INIT_ECHO, the
+ * the machine off (launch.h). A boot with a data disk (ERX_INIT_DISK, the erl boot's)
+ * first loads the kernel modules the disk needs (ERX_INIT_MODULES), in the order the build
+ * lists them, mounts devtmpfs at /dev and the disk at /data with F2FS; when any step
+ * fails it says so and leaves no /data, so the rows that need one report it absent
+ * rather than run on the initramfs. Only a boot that carries the echo node's module (ERX_INIT_ECHO, the
  * xdomain boot's) starts the echo node.
+ *
+ * Built with ERX_INIT_BOARD, it is process 1 of Linux's Erlang runs on the Raspberry
+ * Pi 4 (docs/design-bench.md, "Workloads: real work and the wire"), as init.c is of
+ * its C runs: it takes the netboot entry's boot name off its arguments, prints the
+ * naming line before the run and its end line after, and restarts the board. The
+ * kernel has configured the wired interface by DHCP (ip=dhcp) before init runs, and the
+ * erl boot's disk is the card's data partition, whose driver the vendor's kernel
+ * builds in with F2FS, so it loads no module.
  *
  * The console carries only the client's lines and init's own: epmd's and the echo node's
  * output go to /dev/null. The client's one argument, the benchmark's guest modules and
@@ -50,7 +58,6 @@
 #define EPMD_PORT	4369
 #define EPMD_POLL_NS	10000000L
 #define EPMD_WAIT_S	10
-#define DISK		"/dev/vda"
 #define DISK_WAIT_S	10
 #define EXEC_FAILED	127
 #define EVAL_MAX	1024
@@ -68,11 +75,13 @@ static char *environment[] = {
 	"ROOTDIR=" ERX_INIT_ROOTDIR, "BINDIR=" ERX_INIT_BINDIR, "EMU=beam", "PROGNAME=erl", NULL
 };
 
+#ifdef ERX_INIT_DISK
 #ifdef ERX_INIT_MODULES
 static const char *const modules[] = { ERX_INIT_MODULES };
+#endif
 
 /*
- * Loads the data disk's modules, mounts devtmpfs and waits for the disk, then mounts it at
+ * Loads the data disk's modules, if any, mounts devtmpfs and waits for the disk, then mounts it at
  * /data; on a failure, says which step failed and leaves no /data.
  */
 static void
@@ -82,6 +91,7 @@ mount_data(void)
 	const int64_t deadline = monotonic_s() + DISK_WAIT_S;
 	struct stat disk;
 
+#ifdef ERX_INIT_MODULES
 	for (size_t i = 0; i < sizeof(modules) / sizeof(modules[0]); i++) {
 		const int fd = open(modules[i], O_RDONLY | O_CLOEXEC);
 
@@ -93,19 +103,20 @@ mount_data(void)
 		}
 		close(fd);
 	}
+#endif
 	if (mount("devtmpfs", "/dev", "devtmpfs", 0, NULL) != 0) {
 		printf("erx: init: /dev did not mount: %s\n", strerror(errno));
 		return;
 	}
-	while (stat(DISK, &disk) != 0) {
+	while (stat(ERX_INIT_DISK, &disk) != 0) {
 		if (monotonic_s() >= deadline) {
-			printf("erx: init: %s did not appear\n", DISK);
+			printf("erx: init: %s did not appear\n", ERX_INIT_DISK);
 			return;
 		}
 		nanosleep(&poll, NULL);
 	}
-	if (mkdir("/data", 0755) != 0 || mount(DISK, "/data", "f2fs", 0, NULL) != 0) {
-		printf("erx: init: %s did not mount at /data: %s\n", DISK, strerror(errno));
+	if (mkdir("/data", 0755) != 0 || mount(ERX_INIT_DISK, "/data", "f2fs", 0, NULL) != 0) {
+		printf("erx: init: %s did not mount at /data: %s\n", ERX_INIT_DISK, strerror(errno));
 		rmdir("/data");
 		return;
 	}
@@ -227,29 +238,43 @@ start(char *guests, const char *count, const sigset_t *before)
 	return (spawn(client, false, before));
 }
 
-/* Starts the nodes and waits for the client under the deadline; reports its end. */
-static void
+/*
+ * Starts the nodes and waits for the client under the deadline; reports its end. Answers
+ * whether the deadline ended it.
+ */
+static bool
 run(char *guests, const char *count)
 {
 	const int64_t deadline = monotonic_s() + ERX_INIT_DEADLINE_S;
 	sigset_t chld, before;
 	pid_t client;
+	int status;
 
 	if (!catch_children(&chld, &before)) {
 		printf("erx: init: SIGCHLD could not be caught\n");
-		return;
+		return (false);
 	}
-#ifdef ERX_INIT_MODULES
+#ifdef ERX_INIT_DISK
 	mount_data();
 #endif
 	if ((client = start(guests, count, &before)) < 0)
-		return;
-	report(CLIENT, await(client, CLIENT, &chld, deadline));
+		return (false);
+	status = await(client, CLIENT, &chld, deadline);
+	report(CLIENT, status);
+	return (timed_out(status));
 }
 
 int
 main(int argc, char **argv)
 {
+#ifdef ERX_INIT_BOARD
+	const char *name = boot_name(&argc, argv);
+
+	if (name != NULL)
+		printf("erx: bench: boot %s\n", name);
+#endif
+	bool late = false;
+
 	if (argc != 3)
 		printf("erx: init: expected the guests' term and the scheduler count, got %d arguments\n", argc - 1);
 	else if (mount("proc", "/proc", "proc", 0, NULL) != 0 || mount("sysfs", "/sys", "sysfs", 0, NULL) != 0)
@@ -257,8 +282,16 @@ main(int argc, char **argv)
 	else if (!loopback_up())
 		printf("erx: init: the loopback interface did not come up: %s\n", strerror(errno));
 	else
-		run(argv[1], argv[2]);
+		late = run(argv[1], argv[2]);
 	printf("erx: bench: done\n");
+#ifdef ERX_INIT_BOARD
+	/* The end line's deadline form marks the cells the run did not report timed out. */
+	if (name != NULL)
+		printf("erx: bench: boot %s %s\n", name, late ? "deadline" : "done");
+	restart();
+#else
+	(void)late;
 	power_off();
+#endif
 	return (1);
 }

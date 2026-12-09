@@ -25,8 +25,10 @@ require_relative 'qemu'
 require_relative 'qemu_gate'
 require_relative 'runner'
 require_relative 'side_lock'
+require_relative 'system_bench'
 require_relative 'xdomain_bench'
 require_relative 'erl_bench'
+require_relative 'wire_bench'
 
 module Erx
   # Linux's Erlang guest in the comparison under HVF (docs/design-bench.md, "Linux's
@@ -68,30 +70,47 @@ module Erx
     # /init's deadline for the client: two nodes' start and the cells' samples, with room.
     DEADLINE_SECONDS = 120
     # What each boot the guest runs needs beyond the xdomain boot's: its bench modules, the
-    # export's applications the code path must add, the generator's inputs under INPUTS,
-    # /init's deadline, whether the boot has a data disk at /data, and its bench's own cells
-    # (asked, of a benchmark, on ERTS's monotonic clock) and the client's argument for them
-    # (guests, of the cells and the export's ERTS directory). The erl boot's client
-    # compiles with compiler and makes the start boot script with sasl's systools.
+    # export's applications the code path must add, the bench whose generator's inputs
+    # (inputs(root)) lie under INPUTS, or nil, /init's deadline, whether the boot has a
+    # data disk at /data, and its bench's own cells (asked, of a benchmark, on ERTS's
+    # monotonic clock) and the client's argument for them (guests, of the cells and the
+    # export's ERTS directory). The erl boot's client compiles with compiler and makes the
+    # start boot script with sasl's systools; the wire boot's serves HTTP with inets'
+    # httpd, and runs only on the board, the one place with a wired link to the Mac.
     Workload = Data.define(:modules, :applications, :inputs, :deadline, :data, :asked, :guests) do
       # The echo node evaluates erx_xdomain_bench:serve/1, so only a boot that carries it starts one.
       def echo? = modules.include?('erx_xdomain_bench')
     end
     INPUTS = 'bench/erl'
+    # Linux's name for the board's wired interface, the GENET's, which the vendor's kernel
+    # configures by DHCP before /init runs.
+    INTERFACE = 'eth0'
     WORKLOADS = {
-      XdomainBench::BOOT => Workload.new(modules: XdomainBench::MODULES, applications: [], inputs: false,
+      XdomainBench::BOOT => Workload.new(modules: XdomainBench::MODULES, applications: [], inputs: nil,
                                          deadline: DEADLINE_SECONDS, data: false,
                                          asked: ->(benchmark) { XdomainBench.asked([benchmark]).with(clock: 'monotonic') },
                                          guests: ->(asked, _bindir) { XdomainBench.guests(asked, echo: ECHO) }),
-      ErlBench::BOOT => Workload.new(modules: ErlBench::MODULES, applications: %w[compiler sasl], inputs: true,
-                                     deadline: 2400, data: true,
+      ErlBench::BOOT => Workload.new(modules: ErlBench::MODULES, applications: %w[compiler sasl], inputs: ErlBench,
+                                     deadline: ErlBench::RUN_SECONDS, data: true,
                                      asked: ->(benchmark) { ErlBench.asked(benchmark, clock: 'monotonic') },
                                      guests: lambda { |asked, bindir|
                                        ErlBench.guests(asked, { tmp: '/tmp', data: '/data',
                                                                 **ErlBench::INPUTS.transform_values { |name| "/#{INPUTS}/#{name}" },
                                                                 erl: "#{bindir}/erlexec" })
-                                     })
+                                     }),
+      WireBench::BOOT => Workload.new(modules: WireBench::MODULES, applications: %w[inets], inputs: WireBench,
+                                      deadline: WireBench::RUN_SECONDS, data: false,
+                                      asked: ->(benchmark) { WireBench.asked(benchmark, clock: 'monotonic') },
+                                      guests: lambda { |asked, _bindir|
+                                        WireBench.board_guests(asked, guest_path: "/#{INPUTS}", interface: INTERFACE)
+                                      })
     }.freeze
+    # The data disk of the QEMU form, and of the board form the card's data partition: the
+    # medium layout's fourth logical partition (docs/design-storage.md, "The boot medium's
+    # table"), which Linux numbers 8 since it numbers an MBR's logical partitions from 5,
+    # on the card the vendor's tree names mmc0.
+    DISK = '/dev/vda'
+    BOARD_DISK = '/dev/mmcblk0p8'
     # The data disk (docs/design-bench.md, "Workloads: real work and the wire"): one raw
     # virtio disk, F2FS over the whole of it as erXos's format makes it (DataVolume.f2fs),
     # which Linux's own F2FS mounts read-write at /data, as the board form mounts the card's
@@ -236,23 +255,39 @@ module Erx
 
     # The kernel's command line: init's two arguments, the client's term and the nodes'
     # scheduler count.
-    def command_line(guests, cpus:)
+    def command_line(guests, cpus:) = "#{LinuxGuest::COMMAND_LINE} #{arguments(guests, cpus: cpus)}"
+
+    # What the kernel hands init from its command line: "--", the client's term and the
+    # nodes' scheduler count, each one word.
+    def arguments(guests, cpus:)
       raise Error, "linux's Erlang guest: the client's term holds a space or a double quote" if guests.match?(/[\s"]/)
 
-      "#{LinuxGuest::COMMAND_LINE} -- #{guests} #{cpus}"
+      "-- #{guests} #{cpus}"
+    end
+
+    # The boot of the board form that runs benchmark name, or nil: erXos's typed Erlang
+    # runs on the board (SystemBench::ERLANG), each its bench's boot.
+    def board_boot(name) = SystemBench::ERLANG[name]&.const_get(:BOOT)
+
+    # What the board form's boot of benchmark name asks.
+    def board_asked(name)
+      boot = board_boot(name) or raise Error, "linux's Erlang guest runs no #{name} on the board"
+      asked(BenchSuite.benchmark(name), boot: boot)
     end
 
     # Builds the initramfs in directory from what the two nodes load of export (packed);
     # the rest of the tree, and the export's logs and evidence, stay out. seeded are
     # /init's seeded fault's flags. Answers the kernel, the initramfs and the subject facts
-    # a record keeps.
-    def build(root:, runner:, export:, directory:, boot: XdomainBench::BOOT, seeded: [])
+    # a record keeps. board builds the board form (LinuxBoard), whose kernel, the vendor's,
+    # builds in what the data disk needs, so no module is packed and no disk written.
+    def build(root:, runner:, export:, directory:, boot: XdomainBench::BOOT, seeded: [], board: false)
       raise Error, "linux's Erlang guest needs the oracle's install export: run `#{INSTALL_COMMAND}`" if export.nil?
 
       dependencies = LinuxGuest.lock(root: root, runner: runner)
       workload = WORKLOADS.fetch(boot)
-      modules = workload.data ? kernel_modules(runner: runner, dependencies: dependencies, directory: directory) : {}
-      flags = [*init_flags(workload, bindir: bindir(export.inventory), modules: modules.keys), *seeded]
+      disk = workload.data && !board
+      modules = disk ? kernel_modules(runner: runner, dependencies: dependencies, directory: directory) : {}
+      flags = [*init_flags(workload, bindir: bindir(export.inventory), modules: modules.keys, board: board), *seeded]
       init = LinuxGuest.compile(root: root, usr: dependencies.fetched_tree(LinuxGuest::MUSL_DEV), output: directory,
                                 runner: runner, source: INIT, flags: flags)
       beams = compile_beams(root: root, runner: runner, output: directory, modules: workload.modules)
@@ -261,23 +296,26 @@ module Erx
       files = loaded.map { |file| [file.fetch('path'), member(export.directory, file)] }
       initrd = File.join(directory, 'initramfs.cpio')
       File.binwrite(initrd, NewcArchive.write(entries(files: files, init: File.binread(init), beams: beams,
-                                                              inputs: workload.inputs ? ErlBench.inputs(root) : {},
+                                                              inputs: workload.inputs&.inputs(root) || {},
                                                               modules: modules.transform_keys { |path| File.basename(path) })))
       { kernel: dependencies.fetched_file(LinuxGuest::KERNEL), initrd: initrd, bindir: bindir(export.inventory), deadline: workload.deadline,
-        data: workload.data ? data_volume(root: root, runner: runner, directory: directory) : nil,
+        data: disk ? data_volume(root: root, runner: runner, directory: directory) : nil,
         subject: subject(dependencies: dependencies, export: export, packed: loaded, initrd: initrd, init: init,
                          beams: beams, modules: modules) }
     end
 
     # /init's compile-time configuration for workload: its deadline, where the export's
-    # ERTS, its boot and the bench modules lie, whether it starts the echo node, and the
-    # kernel modules it loads, in order, before mounting the data disk (modules, paths as
-    # modules.dep names them; none for a boot without one).
-    def init_flags(workload, bindir:, modules:)
+    # ERTS, its boot and the bench modules lie, whether it starts the echo node, the data
+    # disk it mounts at /data, if any, and the kernel modules it loads, in order, before
+    # mounting it (modules, paths as modules.dep names them; none for a boot without one,
+    # and none on the board); board builds it for the board (ERX_INIT_BOARD).
+    def init_flags(workload, bindir:, modules:, board: false)
       loaded = modules.map { |path| %("/#{MODULE_DIRECTORY}/#{File.basename(path)}") }
       ["-DERX_INIT_DEADLINE_S=#{workload.deadline}u", %(-DERX_INIT_ROOTDIR="/#{PREFIX}/#{ROOTDIR}"),
        %(-DERX_INIT_BINDIR="#{bindir}"), %(-DERX_INIT_BEAMS="/#{BEAMS}"), %(-DERX_INIT_BOOT="#{BOOT_NAME}"),
-       *(workload.echo? ? ['-DERX_INIT_ECHO'] : []), *(loaded.empty? ? [] : ["-DERX_INIT_MODULES=#{loaded.join(',')}"])]
+       *(workload.echo? ? ['-DERX_INIT_ECHO'] : []), *(board ? ['-DERX_INIT_BOARD'] : []),
+       *(workload.data ? [%(-DERX_INIT_DISK="#{board ? BOARD_DISK : DISK}")] : []),
+       *(loaded.empty? ? [] : ["-DERX_INIT_MODULES=#{loaded.join(',')}"])]
     end
 
     # The modules to load for wanted, by name, in an order where each follows the modules

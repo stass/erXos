@@ -5,6 +5,7 @@
 require 'minitest/autorun'
 require 'tmpdir'
 require_relative '../../tools/lib/erx/linux_board'
+require_relative '../../tools/lib/erx/linux_erlang_guest'
 require_relative '../../tools/lib/erx/platform'
 require_relative '../../tools/lib/erx/runner'
 
@@ -19,7 +20,7 @@ class LinuxBoardTest < Minitest::Test
   FIRMWARE = { 'start4.elf' => '/f/start4.elf', 'fixup4.dat' => '/f/fixup4.dat' }.freeze
 
   def plan(firmware: FIRMWARE)
-    Erx::LinuxBoard.plan(platform: PI, name: 'posix', linux: LINUX, initramfs: '/b/initramfs.cpio',
+    Erx::LinuxBoard.plan(platform: PI, command_line: Erx::LinuxBoard.command_line('posix'), linux: LINUX, initramfs: '/b/initramfs.cpio',
                          bl31: '/b/bl31.bin', bl31_license: '/b/license.rst', firmware: firmware)
   end
 
@@ -47,7 +48,18 @@ class LinuxBoardTest < Minitest::Test
     assert Erx::LinuxBoard.runs?('posix')
     assert Erx::LinuxBoard.runs?('wake')
     refute Erx::LinuxBoard.runs?('xdomain')
+    # The Erlang runs erXos types on the board run in Linux's Erlang guest.
+    assert Erx::LinuxBoard.runs?('erl')
+    assert Erx::LinuxBoard.runs?('wire')
   end
+
+# An Erlang run's line also asks the kernel for the wired address by DHCP, and hands
+# /init the client's term and the nodes' scheduler count.
+def test_an_erlang_runs_line_asks_for_the_wired_address_and_carries_the_clients_term
+  assert_equal 'console=ttyS0,115200 quiet cpufreq.default_governor=performance panic=-1 maxcpus=4 ip=dhcp -- [x] 4',
+               Erx::LinuxBoard.command_line('wire', guests: '[x]')
+  assert_raises(Erx::Error) { Erx::LinuxBoard.command_line('wire', guests: '[a b]') }
+end
 
   def test_firmware_that_would_replace_a_file_of_the_set_is_refused
     error = assert_raises(Erx::Error) { plan(firmware: FIRMWARE.merge('config.txt' => '/f/config.txt')) }
@@ -71,6 +83,17 @@ class LinuxBoardTest < Minitest::Test
         Dir.mkdir(output)
         program = Erx::LinuxGuest.compile(root: ROOT, usr: usr, output: output, runner: runner, source: Erx::LinuxGuest::INIT,
                                           flags: ['-DERX_INIT_DEADLINE_S=60u', *mode, '-Werror'])
+        assert File.size(program).positive?
+      end
+      # The Erlang guest's /init of each boot, for the board and for QEMU: the board's erl
+      # boot mounts the card's data partition and loads no module, QEMU's loads one.
+      %w[xdomain erl wire].product([true, false]).each do |boot, board|
+        output = File.join(directory, "erlang-#{boot}-#{board}")
+        Dir.mkdir(output)
+        flags = Erx::LinuxErlangGuest.init_flags(Erx::LinuxErlangGuest::WORKLOADS.fetch(boot), bindir: '/otp/bin',
+                                                                                             modules: board ? [] : ['kernel/a.ko'], board: board)
+        program = Erx::LinuxGuest.compile(root: ROOT, usr: usr, output: output, runner: runner, source: Erx::LinuxErlangGuest::INIT,
+                                          flags: [*flags, '-Werror'])
         assert File.size(program).positive?
       end
     end

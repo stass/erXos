@@ -203,9 +203,12 @@ module Erx
     end
 
     # A run's READY line naming address: the Mac client starts once, against it, while
-    # the typed entry's run is under way; a broken line starts none.
+    # the entry's run is under way, a typed entry's once its run has begun and an untyped
+    # one's (Linux's, whose /init starts the run) from its first naming line; a broken line
+    # starts none.
     def ready(plan, state, address)
-      return state unless plan.peer && address && state.phase == :running && state.wait == :done && !state.peered
+      return state unless plan.peer && address && state.phase == :running && !state.peered
+      return state if plan.typed?(state.position) && state.wait != :done
 
       state.with(act: act(state, :peer, address), peered: true)
     end

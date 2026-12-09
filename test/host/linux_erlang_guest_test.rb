@@ -219,13 +219,65 @@ class LinuxErlangGuestTest < Minitest::Test
     erl = Erx::LinuxErlangGuest.init_flags(Erx::LinuxErlangGuest::WORKLOADS.fetch('erl'), bindir: '/otp/bin', modules: order)
     assert_includes erl, '-DERX_INIT_MODULES="/lib/modules/virtio_mmio.ko","/lib/modules/virtio_blk.ko",' \
                          '"/lib/modules/lz4hc_compress.ko","/lib/modules/lz4_compress.ko","/lib/modules/f2fs.ko"'
+    assert_includes erl, '-DERX_INIT_DISK="/dev/vda"'
     xdomain = Erx::LinuxErlangGuest.init_flags(Erx::LinuxErlangGuest::WORKLOADS.fetch('xdomain'), bindir: '/otp/bin', modules: [])
-    assert_empty xdomain.grep(/ERX_INIT_MODULES/)
+    assert_empty xdomain.grep(/ERX_INIT_(MODULES|DISK)/)
     error = assert_raises(Erx::Error) { Erx::LinuxErlangGuest.module_order("kernel/fs/f2fs/f2fs.ko: kernel/lib/lz4/lz4_compress.ko\n", wanted: %w[f2fs]) }
     assert_match(/lz4_compress/, error.message)
     ["kernel/../../etc/passwd.ko:\n", "kernel/a\"b.ko:\n", "kernel/a/f2fs.ko: kernel/b/f2fs.ko\nkernel/b/f2fs.ko: kernel/a/f2fs.ko\n",
      "kernel/a/f2fs.ko:\nkernel/b/f2fs.ko:\n"].each do |dependencies|
       assert_raises(Erx::Error) { Erx::LinuxErlangGuest.module_order(dependencies, wanted: %w[f2fs]) }
+    end
+  end
+end
+
+# The guest's board form (docs/design-bench.md, "Workloads: real work and the wire"): the
+# Erlang runs erXos types on the board, Linux's /init built for the board, the card's data
+# partition in the erl boot alone, and the wire boot's server on Linux's wired interface.
+class LinuxErlangGuestBoardTest < Minitest::Test
+  Guest = Erx::LinuxErlangGuest
+
+  def flags(boot, board:) = Guest.init_flags(Guest::WORKLOADS.fetch(boot), bindir: '/otp/bin', modules: [], board: board)
+
+  def test_the_board_form_runs_erxoss_typed_erlang_runs_on_the_monotonic_clock
+    assert_equal({ 'erl' => 'erl', 'wire' => 'wire' }, %w[erl wire xdomain posix].to_h { |name| [name, Guest.board_boot(name)] }.compact)
+    asked = Guest.board_asked('wire')
+    assert_equal ['monotonic', %w[stream-in stream-out httpd]], [asked.clock, asked.benchmarks.fetch(0).cells.map(&:operation)]
+    assert_equal 'monotonic', Guest.board_asked('erl').clock
+  end
+
+  # The vendor's kernel builds the card's driver and F2FS in, so the board's erl boot loads
+  # no module and mounts the card's data partition, the medium's fourth logical, which
+  # Linux numbers 8; its wire boot mounts nothing.
+  def test_the_boards_init_mounts_the_cards_data_partition_in_the_erl_boot_alone
+    erl = flags('erl', board: true)
+    assert_includes erl, '-DERX_INIT_BOARD'
+    assert_includes erl, '-DERX_INIT_DISK="/dev/mmcblk0p8"'
+    assert_empty erl.grep(/ERX_INIT_MODULES/)
+    wire = flags('wire', board: true)
+    assert_includes wire, '-DERX_INIT_BOARD'
+    assert_empty wire.grep(/ERX_INIT_(DISK|MODULES|ECHO)/)
+    assert_empty flags('erl', board: false).grep(/ERX_INIT_BOARD/)
+  end
+
+  # The wire boot's server binds Linux's wired interface, finds its inputs under bench/erl
+  # and runs with inets on the nodes' code path.
+  def test_the_wire_boots_argument_names_linuxs_interface_and_the_inputs
+    guests = Guest.guests(Guest.board_asked('wire'), boot: 'wire', bindir: '/otp/bin')
+    assert_includes guests, "interface=>atom_to_list('eth0')"
+    assert_includes guests, "block=>atom_to_binary('/bench/erl/wire.block')"
+    assert_includes guests, "body=>atom_to_binary('/bench/erl/wire.body')"
+    refute_match(/[\s"]/, guests)
+    assert_includes Guest::WORKLOADS.fetch('wire').applications, 'inets'
+    assert_equal Erx::WireBench.inputs.keys, Guest::WORKLOADS.fetch('wire').inputs.inputs(nil).keys
+  end
+
+  # The client's -eval holds erx_bench_hist:main/1 around the term, within /init's EVAL_MAX.
+  def test_each_board_boots_term_fits_the_clients_eval
+    eval_max = File.read(File.expand_path('../../bench/linux/erlang_init.c', __dir__))[/#define EVAL_MAX\s+(\d+)/, 1].to_i
+    %w[erl wire].each do |name|
+      term = Guest.guests(Guest.board_asked(name), boot: Guest.board_boot(name), bindir: '/install/lib/erlang/erts-17.1.2/bin')
+      assert_operator "erx_bench_hist:main(#{term})".bytesize, :<, eval_max, name
     end
   end
 end

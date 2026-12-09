@@ -67,8 +67,9 @@ module Erx
     # The guest list the image's plan gives the run, as Erlang text: one erx_wire_bench
     # guest for every cell, since one run opens the listeners and prints the READY line
     # once, with the streams' sizes, httpd's windows, the two ports, root's session's /tmp,
-    # the inputs under guest_path and their expected values, and the wired interface.
-    def board_guests(asked, guest_path:)
+    # the inputs under guest_path and their expected values, and the wired interface,
+    # erXos's unless the system names its own.
+    def board_guests(asked, guest_path:, interface: INTERFACE)
       wanted = asked.benchmarks.fetch(0)
       stream = wanted.profiles.fetch('stream-in')
       httpd = wanted.cells.find { |cell| cell.operation == 'httpd' } or raise Error, 'wire bench: the run asks no httpd cell'
@@ -80,7 +81,7 @@ module Erx
                                                block: "#{guest_path}/#{INPUTS.fetch(:block)}", pattern_bytes: BenchCorpus::STREAM_BYTES,
                                                pattern_crc: BenchCorpus.stream_crc(block), body: "#{guest_path}/#{INPUTS.fetch(:body)}",
                                                body_md5: Digest::MD5.hexdigest(body),
-                                               interface: ErlBench::Text.new(text: "atom_to_list('#{INTERFACE}')"))
+                                               interface: ErlBench::Text.new(text: "atom_to_list('#{interface}')"))
       "[#{guest}]"
     end
   end

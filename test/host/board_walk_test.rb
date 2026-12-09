@@ -230,6 +230,18 @@ class BoardWalkTest < Minitest::Test
     assert_equal 'ended_unseen', states.last.outcomes[0]
   end
 
+  # Linux's Erlang guest on the board types nothing: its /init runs the wire server and
+  # names the boot itself. Its READY line starts the Mac client once, while the entry runs,
+  # and one after the entry's end starts none.
+  def test_an_untyped_entrys_ready_line_starts_its_client_once_while_it_runs
+    linux = plan([A, B], identities: [nil, nil]).with(peer: true)
+    ready = Erx::BenchMeasurement.sealed(%(READY {"address":"192.0.2.5"}))
+    texts = ["erx: bench: boot #{A}", ready, ready, "erx: bench: boot #{A} done", ready]
+    states = typed_states(texts.each.with_index(1).map { |text, at| line(text, at: at) }, plan: linux)
+    assert_equal [[:peer, '192.0.2.5']], acts(states)
+    assert_equal ['ended', nil], states.last.outcomes
+  end
+
   # The reboot's failure asks the console's reboot only while no banner has come since
   # the request, and once.
   def test_a_reboot_failure_types_the_consoles_reboot_only_before_the_next_banner

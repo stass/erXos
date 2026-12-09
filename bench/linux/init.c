@@ -34,8 +34,6 @@
 
 #define PEER		"/erx_peer_bench"
 #define EXEC_FAILED	127
-#define FLAG_WORD	"erx.arg=-erx_bench_boot"
-#define BOOT_WORD	"erx.arg="
 
 /*
  * The child's side: it starts the program with the signal mask init was given, before,
@@ -52,17 +50,6 @@ start(char **argv, const sigset_t *before)
 	printf("erx: init: %s did not run: %s\n", PEER, strerror(errno));
 	fflush(stdout);
 	_exit(EXEC_FAILED);
-}
-
-/*
- * Whether status is the end of a program a deadline stopped: the program's own alarm at
- * its run deadline, or init's kill at ERX_INIT_DEADLINE_S.
- */
-static bool
-timed_out(int status)
-{
-	return (WIFSIGNALED(status) &&
-	    (WTERMSIG(status) == SIGALRM || WTERMSIG(status) == SIGKILL));
 }
 
 /*
@@ -94,49 +81,11 @@ run(char **argv)
 	return (timed_out(status));
 }
 
-#ifdef ERX_INIT_BOARD
-/*
- * The boot name of the last two of the argc words of argv when they are the netboot
- * entry's "erx.arg=-erx_bench_boot erx.arg=NAME", both taken off argv; NULL when there
- * are none.
- */
-static const char *
-boot_name(int argc, char **argv)
-{
-	const size_t word = sizeof(BOOT_WORD) - 1;
-	char *last;
-
-	if (argc < 3)
-		return (NULL);
-	last = argv[argc - 1];
-	if (strcmp(argv[argc - 2], FLAG_WORD) != 0 || strncmp(last, BOOT_WORD, word) != 0)
-		return (NULL);
-	argv[argc - 2] = NULL;
-	return (last + word);
-}
-
-/*
- * Restarts the board once what init printed has left the console, so the end line is
- * not cut off by the restart. Answers only when the restart is refused; process 1 then
- * returns, and the kernel's panic=-1 restarts the board.
- */
-static void
-restart(void)
-{
-	fflush(stdout);
-	tcdrain(STDOUT_FILENO);
-	sync();
-	reboot(RB_AUTOBOOT);
-	printf("erx: init: the restart was refused\n");
-	fflush(stdout);
-}
-#endif
-
 int
 main(int argc ERX_UNUSED, char **argv)
 {
 #ifdef ERX_INIT_BOARD
-	const char *name = boot_name(argc, argv);
+	const char *name = boot_name(&argc, argv);
 
 	if (name != NULL)
 		printf("erx: bench: boot %s\n", name);
