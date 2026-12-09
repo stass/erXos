@@ -172,7 +172,8 @@ class ErxProgramGrantsTest < Minitest::Test
   end
 
   # Every sample of kind: one for each case of a union inside it, and a list holding
-  # every sample of its element. Each integer is a number no other integer has.
+  # every sample of its element. Each integer is a number no other integer has, and a
+  # text is "/", which every text kind holds.
   def variants(name)
     # A named number, a signal or an errno, by its first protocol name.
     return [@protocol.fetch(:named).fetch(name).first.first.to_sym] if @protocol.fetch(:named).key?(name)
@@ -180,6 +181,7 @@ class ErxProgramGrantsTest < Minitest::Test
     kind = @kinds.fetch(name)
     case kind[:form]
     when 'integer' then [number(kind)]
+    when 'text' then ['/']
     when 'union' then kind[:cases].flat_map { |c| case_terms(c) }
     when 'tuple' then combinations(kind[:elements]).map { |items| Tuple.new(items: items) }
     when 'list' then [List.new(items: variants(kind[:element]))]
@@ -203,6 +205,7 @@ class ErxProgramGrantsTest < Minitest::Test
   def render(term)
     case term
     when Integer, Symbol then term.to_s
+    when String then "<<#{term.inspect}>>"
     when Tuple then "{#{term.items.map { |item| render(item) }.join(',')}}"
     when List then "[#{term.items.map { |item| render(item) }.join(',')}]"
     when Hash then "\#{#{term.map { |key, value| "#{key} => #{render(value)}" }.join(',')}}"

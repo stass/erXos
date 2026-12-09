@@ -42,7 +42,8 @@
  * ERX_ARCH_START_ARGS argument registers its first thread starts with, by
  * program_arg index (exec's is 0 unless erx_exec loaded the program), and, once
  * main is called, the startup message's process ids, signal state, file
- * mode creation mask, working directory and data area.  rings counts the
+ * mode creation mask and data area; its working directory is the file
+ * client's (file.h).  rings counts the
  * deliveries the executor took that carried the channel's fixed label,
  * ERX_PROG_CHANNEL_LABEL; strays counts those that carried neither it nor
  * a pipe end's label.
@@ -56,7 +57,6 @@ typedef struct erx_prog_self {
 	uint16_t		 umask;
 	erx_prog_sigset_t	 sigmask;
 	erx_prog_sigset_t	 sigignore;
-	const char		*cwd;
 	void			*data_area;
 	size_t			 data_bytes;
 	_Atomic uint64_t	 rings;

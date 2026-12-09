@@ -40,6 +40,7 @@
 #include "liberx/exec/release.h"
 #include "liberx/program/channel.h"
 #include "liberx/program/fd.h"
+#include "liberx/program/file.h"
 #include "liberx/program/inbound.h"
 #include "liberx/program/pages.h"
 #include "liberx/program/pipe.h"
@@ -390,7 +391,7 @@ main_run(void)
 	self.sigmask = plan.sigmask;
 	self.sigignore = plan.sigignore;
 	erx_prog_sig_start(&self.sigignore);
-	self.cwd = plan.cwd;
+	erx_prog_file_cwd_set(plan.cwd, plan.cwd_len);
 	self.data_area = data;
 	self.data_bytes = data_bytes;
 	environ = envp;

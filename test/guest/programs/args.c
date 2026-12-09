@@ -123,6 +123,7 @@ main(int argc, char **argv, char **envp)
 {
 	extern char **environ;
 	const erx_prog_self_t *const self = erx_prog_self();
+	char cwd[64];
 
 	if (argc != 3)
 		return (1);
@@ -130,7 +131,7 @@ main(int argc, char **argv, char **envp)
 		return (2);
 	if (!same(envp, want_env, 2) || environ != envp)
 		return (3);
-	if (self->cwd == NULL || strcmp(self->cwd, "/home/u") != 0)
+	if (getcwd(cwd, sizeof(cwd)) == NULL || strcmp(cwd, "/home/u") != 0)
 		return (4);
 	if (self->pid != 5 || self->ppid != 1 || self->pgid != 5 || self->spawn)
 		return (5);

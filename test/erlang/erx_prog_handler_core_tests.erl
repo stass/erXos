@@ -745,6 +745,28 @@ path_calls_are_relayed_then_answered_test_() ->
      ?_assertEqual({error, eoverflow}, Done(Stat, {ok, #file_info{links = 1 bsl 32}})),
      ?_assertEqual({error, enoent}, Done(Stat, {error, enoent}))].
 
+%% A chdir is resolved as a path call from the working directory; the place it reached
+%% is its reply and the working directory every later path call starts from, while an
+%% error, or a place erx_path:cwd/1 would not read, leaves the directory where it was.
+chdir_moves_the_working_directory_test_() ->
+    Ask = fun(C, Request) -> erx_prog_handler_core:step(C, ?ASK(3, Request)) end,
+    Done = fun(C, Result) -> erx_prog_handler_core:step(C, {file_done, 3, Result}) end,
+    Relayed = fun(Call, Cwd) -> [{path_call, 3, Call, ?PROGRAM(?TABLE), Cwd}] end,
+    {Chdir, ChdirSent} = Ask(running(), {local, chdir, <<"d">>}),
+    {Moved, MovedOut} = Done(Chdir, {cwd, <<"/data/d">>}),
+    {_, StatSent} = Ask(Moved, {file, stat, <<"f">>, follow}),
+    {Failed, FailedOut} = Done(Chdir, {error, enotdir}),
+    {_, StayedSent} = Ask(Failed, {file, stat, <<"f">>, follow}),
+    {Odd, OddOut} = Done(Chdir, {cwd, <<"/data/d/">>}),
+    {_, OddSent} = Ask(Odd, {file, stat, <<"f">>, follow}),
+    [?_assertEqual(Relayed({chdir, <<"d">>}, [<<"data">>]), ChdirSent),
+     ?_assertEqual({ok, <<"/data/d">>}, answer({Moved, MovedOut})),
+     ?_assertEqual(Relayed({stat, <<"f">>, follow}, [<<"data">>, <<"d">>]), StatSent),
+     ?_assertEqual({error, enotdir}, answer({Failed, FailedOut})),
+     ?_assertEqual(Relayed({stat, <<"f">>, follow}, [<<"data">>]), StayedSent),
+     ?_assertEqual({error, einval}, answer({Odd, OddOut})),
+     ?_assertEqual(Relayed({stat, <<"f">>, follow}, [<<"data">>]), OddSent)].
+
 %% An fsync, an ftruncate or an fchmod goes to the open's description, which
 %% answers ok or an errno, and its answer is the reply.
 open_calls_are_relayed_to_the_description_test_() ->

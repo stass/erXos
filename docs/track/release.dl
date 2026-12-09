@@ -503,12 +503,16 @@ item(id: :benchmark_process_workload_rows_posix, title: "The `posix` benchmark's
     inherited C by `NativeRoot#inherited_archive`, with `BenchCorpus`'s tree and archive at
     `/bench`; each cell checks for the toybox with `stat` before it runs, and the rows'
     seeded faults are in `test/integration/linux_guest_seed_test.rb`. On erXos (QEMU HVF,
-    1 CPU) `spawn-wait` of toybox's `true` is measured, but both rows fail: `untar`'s
-    `tar -C` gets `ENOSYS` from `chdir`, which erXos's programs lack (a spawn's
-    `addchdir` is offered, so the row could start `tar` in the directory instead, on
-    every system), and `pipeline`'s `xargs` exits 1, unverified why; its child's
-    standard input is an `addopen` of `/dev/null` (`toybox/lib/xwrap.c:273`), which a
-    session's program may not reach. Still to build: those two, the seeded `spawn-main`
+    1 CPU) `spawn-wait` of toybox's `true` is measured. A native program's `chdir` and
+    `getcwd` are the program protocol's `{local, chdir, Path}` (design-programs.md), which
+    `untar`'s `tar -C` needs; `pipeline`'s stages write their error pipe to the bench's
+    standard error, so a failing `xargs` shows why. On erXos both rows still fail, each for a
+    cause other than `chdir` or `/dev/null`: toybox `xargs` installs `SIGUSR1` and `SIGUSR2`
+    handlers for `-P` (`toys/posix/xargs.c:141-142`), which `liberx` refuses with `EINVAL`
+    (`liberx/program/signal.c`: no handlers without upcalls), so it exits 1 with `xsignal 30`;
+    toybox `find /bench/tree` reports `Is a directory`, unverified why; and `untar`'s `tar`,
+    past its `chdir`, reports `bad symlink` for every entry from `dirflush`'s `xabspath`
+    (`toys/posix/tar.c:542`), unverified why. Still to build: those three, the seeded `spawn-main`
     fault; and one Genode build, whose C library's `posix_spawn`, `waitpid`, `opendir` and
     `mkdir` the file uses, unverified, and whose image holds no toybox at `/bench/toybox`,
     so its cells report `unsupported`. Review note: toybox's `xspawn` exits the calling

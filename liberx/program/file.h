@@ -180,6 +180,23 @@ int	erx_prog_file_fchmodat(int dirfd, const char *path, mode_t mode, int flags);
 int	erx_prog_file_truncate(const char *path, off_t length);
 
 /*
+ * The working directory (docs/design-files.md, "Native clients").  chdir
+ * sends {local, chdir, Path}, which the handler resolves as set_cwd does,
+ * following a last link, and answers with the place it reached; that place
+ * becomes the copy liberx keeps, which getcwd answers and a spawn plans a
+ * child's directory from (spawn.c).  The handler's place alone is where
+ * paths resolve from.  chdir answers 0 or a negative errno; getcwd copies
+ * the place into buf and answers its length with the NUL, as Linux's
+ * getcwd system call does for musl, or -ERANGE when size cannot hold it.
+ * erx_prog_file_cwd_set replaces the copy with len bytes of text, a place
+ * the startup message or a chdir's reply gave, which the protocol bounds
+ * by prog_path_max.
+ */
+int	erx_prog_file_chdir(const char *path);
+long	erx_prog_file_getcwd(char *buf, size_t size);
+void	erx_prog_file_cwd_set(const char *text, size_t len);
+
+/*
  * fsync, ftruncate and fchmod of a file: {file, fsync, Open}, {file,
  * ftruncate, Open, Length} and {file, fchmod, Open, Mode}.  ftruncate of an
  * open that does not write is EINVAL, sending nothing, as kern_ftruncate

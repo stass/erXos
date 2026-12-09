@@ -244,6 +244,26 @@ dot_dot_stops_at_the_programs_root_test() ->
                         ?assertEqual({error, enoent}, at({mkdir, <<"/data/../../secret/m">>, 8#755}, Bare))
                 end).
 
+%% chdir(2) as FreeBSD's kern_chdir answers it, over the program's table: a directory,
+%% named from / or from the working directory and through ".." held at the program's
+%% root, answers the place it reached as text, which getcwd then answers, a directory of
+%% the empty root included; a file, and a
+%% link followed to one, are enotdir, and a missing name enoent.
+chdir_answers_the_place_it_reached_test() ->
+    with_tables(fun(T) ->
+                        Bare = tl(T),
+                        [?assertEqual({Path, Answer}, {Path, ?PRIM:erx_call_at({chdir, Path}, Bare, Cwd)})
+                         || {Path, Cwd, Answer} <- [{<<"/data">>, [], {cwd, <<"/data">>}},
+                                                    {<<"/">>, [], {cwd, <<"/">>}},
+                                                    {<<"..">>, [<<"data">>], {cwd, <<"/">>}},
+                                                    {<<"d">>, [<<"data">>], {cwd, <<"/data/d">>}},
+                                                    {<<"/data/d/../e/.">>, [], {cwd, <<"/data/e">>}},
+                                                    {<<"../../../secret">>, [<<"data">>], {error, enoent}},
+                                                    {<<"/data/f">>, [], {error, enotdir}},
+                                                    {<<"l">>, [<<"data">>], {error, enotdir}},
+                                                    {<<"/data/missing">>, [], {error, enoent}}]]
+                end).
+
 %% An absolute link's text resolves over the program's table: /data/l leads to the
 %% program's /data/f, never to the runtime's.
 absolute_link_resolves_over_the_programs_table_test() ->

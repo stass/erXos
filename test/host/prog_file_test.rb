@@ -39,10 +39,12 @@ class ProgFileTest < Minitest::Test
   TSAN = ['-fsanitize=thread'].freeze
   COMPILER = ENV.fetch('ERX_CLANG', 'clang')
   # The driver's errors are the host's own numbers; the stand-in answers in them too.
-  E = %i[ENOENT EIO EBADF EACCES EEXIST ENOTDIR EINVAL EMFILE EFAULT ENAMETOOLONG ENOSYS EBUSY EOVERFLOW ENOTEMPTY]
+  E = %i[ENOENT EIO EBADF EACCES EEXIST ENOTDIR EINVAL EMFILE EFAULT ENAMETOOLONG ENOSYS EBUSY EOVERFLOW ENOTEMPTY
+         ERANGE]
       .to_h { |name| [name, -Errno.const_get(name)::Errno] }.freeze
 
   PATH_CASE = 'path calls send one request each, naming their paths as an open does'
+  CHDIR_CASE = 'chdir sends its path and keeps the place the handler answered, which getcwd answers'
   SETATTR_CASE = 'access, chmod, truncate and an open\'s fsync, ftruncate and fchmod'
   FLAGS_CASE = 'O_DIRECTORY and O_NOFOLLOW as 9P2000.L values, whatever O_CREAT, and O_NONBLOCK as nothing'
   VECTOR_CASE = 'readv and writev of a file are one request for each slot of the vector'
@@ -110,6 +112,20 @@ class ProgFileTest < Minitest::Test
       ['unlink cwd /d removedir', E[:ENOTEMPTY].to_s],
       ['log', 'mkdir:/d:0755 mkdir:/e:01755 unlinkat:/d:0x200 unlinkat:f:0 renameat:a:/b stat:/f:follow ' \
               'lcreate:/f:0x1:0600 stat:/f:nofollow getattr:0 stat:.:follow unlinkat:/d:0x200']
+    ],
+    CHDIR_CASE => [
+      ['getcwd 256', '2 /'],
+      ['chdir /d', '0'],
+      ['getcwd 256', '5 /r/d'],
+      ['getcwd 5', '5 /r/d'],
+      ['getcwd 4', E[:ERANGE].to_s],
+      ['chdir sub', '0'],
+      ['getcwd 256', '7 /r/sub'],
+      ["fail #{-E[:ENOTDIR]}", 'ok'],
+      ['chdir /f', E[:ENOTDIR].to_s],
+      ['getcwd 256', '7 /r/sub'],
+      ['chdir %', E[:ENOENT].to_s],
+      ['log', 'chdir:/d chdir:sub chdir:/f']
     ],
     SETATTR_CASE => [
       ['slots 1', 'ok'],

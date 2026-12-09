@@ -326,6 +326,12 @@ erx_fiasco_libc_fd(long n, const long args[6], long *result)
 	case SYS_truncate:
 		*result = erx_prog_file_truncate((const char *)args[0], (off_t)args[1]);
 		return (true);
+	case SYS_chdir:
+		*result = erx_prog_file_chdir((const char *)args[0]);
+		return (true);
+	case SYS_getcwd:	/* musl's getcwd takes the length with the NUL, as Linux's call answers it */
+		*result = erx_prog_file_getcwd((char *)args[0], (size_t)args[1]);
+		return (true);
 	case SYS_faccessat:	/* musl's access and faccessat without flags pass none (src/unistd/faccessat.c) */
 		*result = erx_prog_file_faccessat(fd, (const char *)args[1], (int)args[2], 0);
 		return (true);

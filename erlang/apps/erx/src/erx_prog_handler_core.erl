@@ -316,10 +316,10 @@ session code and the program's own driver.
                  | {copied, file_read | file_pread | file_readdir, non_neg_integer()}
                  | {count, file_write | file_pwrite, pos_integer()}.
 -type path_call() :: file_mkdir | file_unlinkat | file_renameat | file_stat | file_access | file_chmod
-                   | file_truncate.
+                   | file_truncate | local_chdir.
 -define(PATH_CALL(Case), (Case =:= file_mkdir orelse Case =:= file_unlinkat orelse Case =:= file_renameat
                          orelse Case =:= file_stat orelse Case =:= file_access orelse Case =:= file_chmod
-                         orelse Case =:= file_truncate)).
+                         orelse Case =:= file_truncate orelse Case =:= local_chdir)).
 %% A call on an open that its description answers ok or with an error.
 -type open_call() :: file_fsync | file_ftruncate | file_fchmod.
 -define(OPEN_CALL(Case), (Case =:= file_fsync orelse Case =:= file_ftruncate orelse Case =:= file_fchmod)).
@@ -1034,6 +1034,8 @@ from_program(C, {erx_prog, _, Slot, {file, pwrite, Open, Offset, Count, Data}}) 
             fun(Desc) -> {{count, file_pwrite, Count}, {pwrite, Desc, Slot, Data, Offset, Count}} end);
 from_program(C, {erx_prog, _, Slot, {local, seek, Open, Offset, Whence}}) ->
     on_open(C, Slot, local_seek, Open, fun(Desc) -> {local_seek, {seek, Desc, Slot, Offset, Whence}} end);
+from_program(C, {erx_prog, _, Slot, {local, chdir, Path}}) ->
+    path_call(C, Slot, local_chdir, {chdir, Path});
 from_program(C, {erx_prog, _, Slot, {file, mkdir, Path, Mode}}) ->
     path_call(C, Slot, file_mkdir, {mkdir, Path, Mode});
 from_program(C, {erx_prog, _, Slot, {file, unlinkat, Path, Flags}}) ->
@@ -1224,7 +1226,8 @@ lowest_free(N, _Opens) -> N.
 %% past off_t, which the protocol cannot carry, is eio, and a getattr's
 %% attribute past its field is eoverflow, as FreeBSD's freebsd11_stat
 %% answers an nlink past its old nlink_t: the protocol's grammar holds each
-%% field's bound.
+%% field's bound. A chdir's place becomes the working directory only where
+%% erx_path:cwd/1 reads it as one, as set_cwd stores it, else einval.
 done(C, Slot, {copy, Case, Count, Data}, {ok, Bytes}) when byte_size(Bytes) =< Count ->
     relay(C, Slot, {copied, Case, byte_size(Bytes)}, {copy_in, Slot, Data, Bytes});
 done(C, Slot, {copy, Case, _, _}, {ok, _TooMany}) ->
@@ -1239,7 +1242,13 @@ done(C, Slot, local_seek, {ok, _Past}) ->
     file_reply(C, local_seek, Slot, {error, eio});
 done(C, Slot, Case, {ok, #file_info{} = Info}) when Case =:= file_getattr; Case =:= file_stat ->
     checked_reply(C, Case, Slot, {ok, stat(Info)}, {error, eoverflow});
-done(C, Slot, Case, ok) when Case =:= file_clunk; ?PATH_CALL(Case), Case =/= file_stat; ?OPEN_CALL(Case) ->
+done(C, Slot, local_chdir, {cwd, Text}) ->
+    case erx_path:cwd(Text) of
+        {ok, Place} -> file_reply(C#core{cwd = Place}, local_chdir, Slot, {ok, Text});
+        error -> file_reply(C, local_chdir, Slot, {error, einval})
+    end;
+done(C, Slot, Case, ok) when Case =:= file_clunk; ?PATH_CALL(Case), Case =/= file_stat, Case =/= local_chdir;
+                            ?OPEN_CALL(Case) ->
     file_reply(C, Case, Slot, ok);
 done(C, Slot, Waiting, {error, Errno}) ->
     file_reply(C, case_of(Waiting), Slot, {error, Errno}).

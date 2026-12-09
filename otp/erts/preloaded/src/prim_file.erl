@@ -784,7 +784,8 @@ erx_release_dirent(Names, Name) ->
 %% #file_info{} with posix times, its last link followed or not. access answers from
 %% the file's entry and its mode (erx_access/3); chmod, its mode already within
 %% ALLPERMS (liberx masks it as setfmode does, and the grammar bounds it), and truncate
-%% set an attribute (erx_set_at/5).
+%% set an attribute (erx_set_at/5). chdir resolves as set_cwd/1 does and answers
+%% {cwd, Text}, the place it reached, as erx_cwd/1 gives it.
 erx_call_at({mkdir, Path, Mode}, Table, Cwd) ->
     erx_at(Path, create, #{follow => false, willbedir => true},
            #{release => fun make_dir_nif/1,
@@ -813,6 +814,8 @@ erx_call_at({access, Path, Amode, Link}, Table, Cwd) ->
     end;
 erx_call_at({chmod, Path, Mode, Link}, Table, Cwd) ->
     erx_set_at(Path, Link, {mode, Mode}, Table, Cwd);
+erx_call_at({chdir, Path}, Table, Cwd) ->
+    erx_cwd((erx_resolver(Table, Cwd))(Path, lookup, ?ERX_FOLLOW));
 erx_call_at({truncate, Path, Size}, Table, Cwd) ->
     erx_set_at(Path, follow, {size, Size}, Table, Cwd);
 erx_call_at({stat, Path, Link}, Table, Cwd) ->
@@ -1095,7 +1098,9 @@ erx_link_text(_Entry, _Names) ->
 
 %% The working directory set_cwd/1 would store, as {cwd, Text}: the place its target
 %% reached (erx_path:target_place/1), once the release's walk, the image's or
-%% erx_file_remote:set_cwd/2 has found a directory there.
+%% erx_file_remote:set_cwd/2 has found a directory there, or a directory of the empty
+%% root, which holds only the names leading to mount points (design-files.md, "cd
+%% /data works").
 erx_cwd({target, _, Names, _} = Action) ->
     Found = case erx_where(Action) of
                 {release, _} -> erx_cwd_on_release(release_walk_nif(Names));
@@ -1108,6 +1113,8 @@ erx_cwd({target, _, Names, _} = Action) ->
         {resume, 1, Reply} -> erx_cwd(erx_resume(Action, Reply));
         Error -> Error
     end;
+erx_cwd({empty_root, Place}) ->
+    {cwd, erx_text(Place)};
 erx_cwd({error, _} = Error) ->
     Error;
 erx_cwd(_Elsewhere) ->

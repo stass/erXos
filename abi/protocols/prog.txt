@@ -367,6 +367,11 @@ protocol erx_prog
   union done_reply
     case ok
     case error errno
+  # chdir's reply: the place the resolution reached, the working directory
+  # every later path starts from, or its error.
+  union cwd_reply
+    case ok cwd
+    case error errno
   # kill's Signal is a signal's name, never 0: kill(pid, 0), which only
   # checks that kill would reach the target, is the request probe.
   union request
@@ -439,6 +444,10 @@ protocol erx_prog
     # open's description (docs/design-programs.md, "The program protocol").
     case local =seek open seek_offset whence
     reply seek_reply
+    # chdir: the handler resolves Path as set_cwd does and keeps the place
+    # it reached as the program's working directory.
+    case local =chdir file_path
+    reply cwd_reply
   union notice
     case closed pipe_id end_id
     case drained pipe_id end_id wend

@@ -3177,7 +3177,8 @@ spawn_wait_true(uint64_t at)
 /*
  * Reads the count pipe to its end into text and the stages' shared error pipe to its
  * end, polling both so a stage that fills its error pipe never stalls the pipeline;
- * how many error bytes came in *errors.
+ * how many error bytes came in *errors, each passed on to this program's standard error,
+ * so a row that fails on them shows what the stage said.
  */
 static bool
 pipeline_drain(int count, int error, char *text, size_t size, size_t *errors)
@@ -3207,8 +3208,10 @@ pipeline_drain(int count, int error, char *text, size_t size, size_t *errors)
 				fds[at].fd = -1;
 			else if (n > 0 && at == 0)
 				got += (size_t)n;
-			else if (n > 0)
+			else if (n > 0) {
 				*errors += (size_t)n;
+				(void)write(STDERR_FILENO, sink, (size_t)n);
+			}
 		}
 	}
 	text[got] = '\0';

@@ -15,6 +15,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <pthread.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -53,6 +54,19 @@
 #define OPEN_MAPPED	(O_WRONLY | O_RDWR | O_CREAT | O_EXCL | O_TRUNC | O_APPEND | O_SYNC | O_DSYNC | \
 			 O_DIRECTORY | O_NOFOLLOW)
 #define OPEN_IGNORED	(O_CLOEXEC | O_NOCTTY | O_NONBLOCK | LARGEFILE)
+
+/*
+ * The working directory as the handler last answered it, NUL-terminated:
+ * the startup message's, then each chdir's reply, "/" until the start sets
+ * it.  The handler keeps the place every path resolves from; this copy is
+ * what getcwd answers and what a spawn plans a child's from, guarded by
+ * cwd_lock.  chdir_lock holds one chdir at a time from its request to its
+ * reply, so the handler takes chdirs in the order their replies set the
+ * copy and the copy is always the handler's place; getcwd never waits on it.
+ */
+static pthread_mutex_t chdir_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t cwd_lock = PTHREAD_MUTEX_INITIALIZER;
+static char cwd[ERX_PROG_PATH_MAX + 1] = "/";
 
 /* A file request's value: {file, lcreate, Path, Flags, Mode} with the longest path, and its framing. */
 /* A request's value: its paths, a renameat's two at most, and the rest of the term. */
@@ -782,6 +796,63 @@ erx_prog_file_truncate(const char *path, off_t length)
 	if ((status = request(ERX_PROG_REQUEST_FILE_TRUNCATE, &w, value, &reply)) != 0)
 		return (status);
 	return (done(&reply.u.file_truncate));
+}
+
+/* A chdir's answer, taken while its frame is alive: 0 once the place is the copy, or the negative errno. */
+static void
+cwd_reply(const erx_prog_reply_t *reply, void *arg)
+{
+	const erx_prog_cwd_reply_t *answer = &reply->u.local_chdir;
+
+	if (answer->which == ERX_PROG_CWD_REPLY_ERROR) {
+		*(int *)arg = -answer->u.error.errnum;
+		return;
+	}
+	erx_prog_file_cwd_set((const char *)answer->u.ok.cwd.bytes, answer->u.ok.cwd.len);
+	*(int *)arg = 0;
+}
+
+int
+erx_prog_file_chdir(const char *path)
+{
+	uint8_t value[VALUE_MAX];
+	erx_etf_writer_t w;
+	size_t len;
+	int status;
+
+	if ((status = path_check(AT_FDCWD, path, &len)) != 0)
+		return (status);
+	value_start(&w, value, 3, "local", "chdir");
+	erx_etf_put_binary(&w, path, len);
+	if (!erx_etf_writer_done(&w, &len))
+		return (-EIO);
+	pthread_mutex_lock(&chdir_lock);
+	if (erx_prog_channel_request(ERX_PROG_REQUEST_LOCAL_CHDIR, value, len, cwd_reply, &status) != ERX_OK)
+		status = -EIO;
+	pthread_mutex_unlock(&chdir_lock);
+	return (status);
+}
+
+long
+erx_prog_file_getcwd(char *buf, size_t size)
+{
+	size_t len;
+
+	pthread_mutex_lock(&cwd_lock);
+	len = strlen(cwd);
+	if (len < size)
+		memcpy(buf, cwd, len + 1);
+	pthread_mutex_unlock(&cwd_lock);
+	return (len < size ? (long)len + 1 : -ERANGE);
+}
+
+void
+erx_prog_file_cwd_set(const char *text, size_t len)
+{
+	pthread_mutex_lock(&cwd_lock);
+	memcpy(cwd, text, len);
+	cwd[len] = '\0';
+	pthread_mutex_unlock(&cwd_lock);
 }
 
 int

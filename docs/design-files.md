@@ -3792,7 +3792,10 @@ program's table of at most 1,024 descriptors, in which a file is one kind
 of object beside pipe ends and sockets, and descriptors 0, 1 and 2 are the
 standard streams
 ([design-programs.md](design-programs.md#descriptors-and-files)); it keeps
-no namespace, no working directory, no grant and no fid. An open file is
+no namespace, no grant and no fid, and of the working directory only a
+copy of the place its handler last answered, which `getcwd` answers and
+a spawn plans its child's directory from, while every path resolves
+from the handler's own. An open file is
 known to the program by a **file number** its handler gave it at `open`,
 naming an open-file description, and several descriptors may name one
 file number, so `dup` and `dup2` cost no request. The handler keeps, for
@@ -3867,8 +3870,9 @@ program's end releases all of them ([Locks](#locks));
 `getxattr`, `setxattr` and `listxattr` are `xattrwalk` and `xattrcreate`
 with a read or a write on the new fid; `chdir` moves the working directory
 the handler keeps, which it resolves and checks as `set_cwd` does,
-storing the place it reached, and `getcwd` asks for that place, the
-directory's own path, as FreeBSD's `getcwd` answers it; `posix_spawn` asks the handler, which opens the
+storing the place it reached, and answers that place, the directory's
+own path, which `liberx` keeps for `getcwd` to answer as FreeBSD's
+`getcwd` answers it; `posix_spawn` asks the handler, which opens the
 executable through the program's `exec` mount and starts the child
 ([design-programs.md](design-programs.md#what-a-program-can-start));
 `getdents` pages directories with `readdir`, and `telldir` and `seekdir`

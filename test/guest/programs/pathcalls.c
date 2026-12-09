@@ -20,7 +20,11 @@
  * file with no execute bit, EINVAL for an access mode or a flag past those
  * defined, ENOENT for a missing name, EINVAL for a negative length, EISDIR
  * for truncate of a directory and EINVAL for ftruncate through an open that
- * does not write, while fsync and fchmod of such an open succeed.  It
+ * does not write, while fsync and fchmod of such an open succeed.  Steps
+ * 31 to 34 check chdir and getcwd as kern_chdir and kern___getcwd answer
+ * them: getcwd answers the directory chdir reached, a relative path then
+ * resolves from it, ".." leads back, a file is ENOTDIR, a missing name
+ * ENOENT and a buffer too short ERANGE.  It
  * removes all it made and ends with 0, or with the number of the first step
  * that does not agree.
  */
@@ -28,6 +32,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -36,6 +41,7 @@ static int made_file(const char *);
 static int dot_of(char *, size_t, const char *);
 static int mode_is(const struct stat *, mode_t);
 static int attribute_steps(const char *, const char *, const char *);
+static int cwd_steps(const char *, const char *, const char *);
 int main(int, char **);
 
 /* Each path below the directory argv[1] names, by its name's index. */
@@ -119,6 +125,32 @@ attribute_steps(const char *file, const char *dir, const char *missing)
 	return (0);
 }
 
+/*
+ * Steps 31 to 34 from top, a directory holding the directory e and the file
+ * file, and missing, a name that does not exist: 0 when each agrees, or the
+ * number of the first that does not.  It ends back at /.
+ */
+static int
+cwd_steps(const char *top, const char *file, const char *missing)
+{
+	char cwd[300], want[300];
+	struct stat st;
+
+	if (chdir(top) != 0 || getcwd(cwd, sizeof(cwd)) == NULL || strcmp(cwd, top) != 0)
+		return (31);
+	if (stat("g", &st) != 0 || !S_ISREG(st.st_mode) || chdir("e") != 0 ||
+	    snprintf(want, sizeof(want), "%s/e", top) >= (int)sizeof(want) ||
+	    getcwd(cwd, sizeof(cwd)) == NULL || strcmp(cwd, want) != 0)
+		return (32);
+	if (chdir("..") != 0 || getcwd(cwd, sizeof(cwd)) == NULL || strcmp(cwd, top) != 0 ||
+	    !failed_with(getcwd(cwd, strlen(top)) == NULL ? -1 : 0, ERANGE))
+		return (33);
+	if (!failed_with(chdir(file), ENOTDIR) || !failed_with(chdir(missing), ENOENT) ||
+	    getcwd(cwd, sizeof(cwd)) == NULL || strcmp(cwd, top) != 0 || chdir("/") != 0)
+		return (34);
+	return (0);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -151,6 +183,8 @@ main(int argc, char **argv)
 	if (mkdir(paths[DIR_E], 0755) != 0 || mkdir(paths[DIR_FULL], 0755) != 0 || !made_file(paths[FILE_X]))
 		return (10);
 	if ((step = attribute_steps(paths[FILE_G], paths[DIR_E], paths[FILE_F])) != 0)
+		return (step);
+	if ((step = cwd_steps(paths[TOP], paths[FILE_G], paths[FILE_F])) != 0)
 		return (step);
 	if (!failed_with(rename(paths[DIR_E], paths[DIR_FULL]), ENOTEMPTY))
 		return (22);

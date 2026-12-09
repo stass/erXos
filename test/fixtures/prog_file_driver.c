@@ -477,6 +477,31 @@ serve_stat(const erx_prog_request_t *q, erx_prog_getattr_reply_t *r)
 }
 
 /* The handler's answer to request q, into *reply. */
+/*
+ * A chdir: logged, then answered with fail_next, or with the place the
+ * stand-in reached, "/r" before an absolute path and "/r/" before a
+ * relative one, so a getcwd shows the handler's answer and not the path.
+ */
+static void
+serve_chdir(const erx_prog_request_t *q, erx_prog_cwd_reply_t *r)
+{
+	static char reached[ERX_PROG_PATH_MAX + 8];
+	const erx_profile_text_t *path = &q->u.local_chdir.file_path;
+	char line[ERX_PROG_PATH_MAX + 64];
+	int n;
+
+	snprintf(line, sizeof(line), "chdir:%.*s", (int)path->len, (const char *)path->bytes);
+	log_line(line);
+	if (fail_next != 0) {
+		*r = (erx_prog_cwd_reply_t){ .which = ERX_PROG_CWD_REPLY_ERROR, .u.error.errnum = fail_next };
+		return;
+	}
+	n = snprintf(reached, sizeof(reached), "/r%s%.*s", path->bytes[0] == (uint8_t)0x2f ? "" : "/",
+	    (int)path->len, (const char *)path->bytes);
+	*r = (erx_prog_cwd_reply_t){ .which = ERX_PROG_CWD_REPLY_OK,
+	    .u.ok.cwd = { .bytes = (const uint8_t *)reached, .len = (size_t)n } };
+}
+
 static void
 serve(const erx_prog_request_t *q, erx_prog_reply_t *reply)
 {
@@ -603,6 +628,9 @@ serve(const erx_prog_request_t *q, erx_prog_reply_t *reply)
 		snprintf(line, sizeof(line), "fchmod:%u:%#o", q->u.file_fchmod.open, q->u.file_fchmod.file_mode);
 		log_line(line);
 		reply->u.file_fchmod = done_of(fail_next);
+		break;
+	case ERX_PROG_REQUEST_LOCAL_CHDIR:
+		serve_chdir(q, &reply->u.local_chdir);
 		break;
 	case ERX_PROG_REQUEST_FILE_CLUNK:
 		open_find(q->u.file_clunk.open)->file = NULL;
@@ -1016,6 +1044,17 @@ main(int argc, char **argv)
 			printf("%d\n", erx_prog_file_fchmodat(dirfd_of(word), path_of(arg, sizeof(arg)), (mode_t)a, at_flags(arg2)));
 		} else if (strcmp(word, "truncate") == 0 && sscanf(line, "%*s %s %lld", arg, &off) == 2) {
 			printf("%d\n", erx_prog_file_truncate(path_of(arg, sizeof(arg)), (off_t)off));
+		} else if (strcmp(word, "chdir") == 0 && sscanf(line, "%*s %s", arg) == 1) {
+			printf("%d\n", erx_prog_file_chdir(path_of(arg, sizeof(arg))));
+		} else if (strcmp(word, "getcwd") == 0 && sscanf(line, "%*s %llu", &a) == 1) {
+			/* getcwd SIZE: its answer, the length with the NUL, then the text when it is one. */
+			char cwd[ERX_PROG_PATH_MAX + 1];
+			const long got = erx_prog_file_getcwd(cwd, (size_t)a);
+
+			if (got > 0)
+				printf("%ld %s\n", got, cwd);
+			else
+				printf("%ld\n", got);
 		} else if (strcmp(word, "fsync") == 0 && sscanf(line, "%*s %d", &fd) == 1) {
 			printf("%d\n", erx_prog_fd_fsync(fd));
 		} else if (strcmp(word, "ftruncate") == 0 && sscanf(line, "%*s %d %lld", &fd, &off) == 2) {

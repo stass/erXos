@@ -33,6 +33,7 @@ typedef struct spawn_work {
 	erx_spawn_plan_t	plan;
 	erx_spawn_opens_t	opens;
 	uint8_t			value[ERX_PROG_REQUEST_VALUE_MAX];
+	char			cwd[ERX_PROG_PATH_MAX + 1];	/* the starter's, as getcwd answers it */
 } spawn_work_t;
 
 static erx_prog_sigset_t
@@ -106,8 +107,9 @@ erx_prog_spawn(pid_t *pid, const erx_spawn_request_t *req)
 	if (work == NULL)
 		return (ENOMEM);
 	erx_prog_fd_snapshot(work->table);
+	(void)erx_prog_file_getcwd(work->cwd, sizeof(work->cwd));
 	starter = (erx_spawn_starter_t){ .table = work->table, .ignored = ignored_signals(),
-	    .umask = self->umask, .cwd = self->cwd };
+	    .umask = self->umask, .cwd = work->cwd };
 	error = erx_spawn_plan(req, &starter, &work->plan);
 	if (error == 0)
 		error = send_spawn(req, &starter, work, pid);

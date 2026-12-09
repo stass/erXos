@@ -1250,7 +1250,7 @@ do_snapshot(void)
 const erx_prog_self_t *
 erx_prog_self(void)
 {
-	static const erx_prog_self_t self = { .umask = 022, .cwd = "/" };
+	static const erx_prog_self_t self = { .umask = 022 };
 
 	return (&self);
 }

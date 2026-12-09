@@ -61,7 +61,7 @@ every open it held, and the last open's end closes the file.
                    | {renameat, binary(), binary()} | {stat, binary(), follow | nofollow}
                    | {access, binary(), 0..7, follow | nofollow}
                    | {chmod, binary(), 0..8#7777, follow | nofollow}
-                   | {truncate, binary(), non_neg_integer()}.
+                   | {truncate, binary(), non_neg_integer()} | {chdir, binary()}.
 -type open_call() :: fsync | {ftruncate, non_neg_integer()} | {fchmod, 0..8#7777}.
 
 -include("generated/erx_abi.hrl").
