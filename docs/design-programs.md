@@ -775,7 +775,9 @@ with no run long enough for the window's buffer.
 neither a window nor a buffer, every program `rc` starts among them,
 gets a window when it asks for one by drawing: when the program's table
 resolves an open of `/dev/draw` to the session's shared `/dev`, which
-holds no `draw`, the handler first gives the program a window as for
+holds no `draw`, or to a facet the session mounts at exactly `/dev`,
+such as root's device catalogue, the handler first gives the program a
+window as for
 `window => Display`, on the display the program's `display` variable
 names or else on the session's only display
 ([design-display.md](design-display.md#choosing-a-display)), and then
@@ -784,13 +786,23 @@ one in its table from then on. Nothing else changes: the window, the
 connection and the tree are those above, held by the handler and ending
 with it. The shared `/dev` is the export's `dev`, which is no entry of
 the table: the open meets it when no entry stands at `/dev` or below it
-on the way to `draw`. An entry at `/dev`, whatever its provider, takes
-`draw` as it takes every name the export does not serve
-([design-files.md](design-files.md#narrowing-for-a-program)): a grant
-the session mounts there, or a windowed parent's own `/dev`, whose
-`draw` a child shares by path
+on the way to `draw`. A facet the session mounts at exactly `/dev`
+serves no window, so it gives `draw` up to this rule: the program's
+`/dev` tree takes that entry's place, as at a window start
+([design-files.md](design-files.md#a-programs-window), step 4), and
+from then on the program no longer reaches the facet's device
+directories through `/dev`. Every other entry at `/dev` takes `draw` as
+it takes every name the export does not serve
+([design-files.md](design-files.md#narrowing-for-a-program)), and the
+open goes to that entry and opens no window: a windowed parent's own
+`/dev`, whose `draw` a child shares by path
 ([design-files.md](design-files.md#a-programs-window), "A program's
-children"). The open goes to that entry and opens no window. Before
+children"), a grant mounted there by its handle, or the release slice
+narrowed to `/dev`. A windowed program's child whose namespace keeps
+`/dev` therefore shares its parent's window, since its `/dev` is its
+parent's window tree, never a facet; one spawned narrowed away from
+`/dev` has no entry on the way to `draw` and asks for a window of its
+own, as any such program does. Before
 the window opens, the program's `/dev` is the shared one, so an
 open of `/dev/ctl`, `/dev/kbd` or another window name answers `ENOENT`,
 as for any program without a window, and opens no window: only `draw`
@@ -805,9 +817,12 @@ nothing, so the program runs on and a later open tries again: `ENODEV`
 for a session with no `windows` grant on the display or with no
 `display` and no only display, and the table's refusals of a window
 start: `EINVAL` for a table with no room for the window's `/dev` entry or
-with an entry at or below one of the window's `/dev` names. A table
-whose entry at exactly `/dev` cannot write, which refuses a window start
-with `EACCES`, never meets this refusal, since that entry takes the open.
+with an entry at or below one of the window's `/dev` names, and
+`EACCES` for a table whose facet entry at exactly `/dev` is not `rw`, as
+its starter gave or narrowed it, as a window start refuses it: rights
+only shrink, so the window's `/dev` takes the place only of an entry
+its starter let it write. Any other entry at `/dev` that is not `rw`
+never meets this refusal, since that entry takes the open.
 Once the handler has begun opening the
 window, any failure ends the handler, and the program with it, as a
 failed window start ends what the start reserved: the window, its
@@ -1349,7 +1364,8 @@ for its grant's domain alone
 `/dev/urandom`, the last from the kernel's entropy generator, and
 `/dev/tty`, in every program's namespace that holds the export's `/dev`.
 Where the session also mounts a grant at `/dev` or `/etc`, these names
-stay the export's and every other name there reaches the grant
+stay the export's and every other name there reaches the grant (a
+program's first open of `/dev/draw` aside, [The handler](#the-handler))
 ([design-files.md](design-files.md#narrowing-for-a-program), "Where
 the export and a grant meet"). These, `/bin`, `/etc/passwd` and `/etc/group` form one tree of the
 export, apart from the tree of each of the session's local providers,

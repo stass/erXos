@@ -185,14 +185,20 @@ driver's pass, which stops the program, so `emfile` comes only from
 **A window at the first open of `/dev/draw`** (docs/design-programs.md,
 "The handler"). A program started with neither a window nor a buffer gets
 a window when it opens `/dev/draw` and its table resolves that open to the
-shared `/dev`, which holds no `draw`: the open's path, read from the
-working directory, is `/dev/draw` with no `..`, and no entry of the table
-stands at `/dev` or below it on the way to `draw`. An entry at `/dev`,
-whatever its provider (a grant the session mounts there, or a windowed
-parent's own `/dev`), takes the open, as it takes every name the export
-does not serve. A table a window start would refuse (refusal/2: `EINVAL`
-for an entry at or below one of the window's names, or no room for its
-`/dev` entry) refuses the open and keeps nothing. Otherwise the action
+shared `/dev`, which holds no `draw`. The open's path, read from the
+working directory, is `/dev/draw` with no `..`, and on the way to `draw`
+the table holds either no entry at or below `/dev`, or a facet at exactly
+`/dev`, such as root's device catalogue. A facet serves no window, and
+the window's `/dev` replaces it.
+
+Any other entry at `/dev` takes the open, as it takes every name the
+export does not serve: a windowed parent's own `/dev`, a grant mounted by
+its handle, the release slice.
+
+A table a window start would refuse refuses the open and keeps nothing
+(refusal/2): `EINVAL` for an entry at or below one of the window's names
+or no room for its `/dev` entry, and `EACCES` for a facet entry at `/dev`
+that is not `rw`. Otherwise the action
 `{first_window, Named}`, `Named` the program's `display` variable or
 `none`, has the effect side choose the display (display/2) and open the
 window as for `window => Display`. Its
@@ -748,8 +754,9 @@ there, each of the export's devices is an entry of its own at
 `/dev/NAME`, which the resolver, taking the longest mount point, reaches
 before that entry, and a listing of `/dev` shows them beside the entry's
 names, each once
-(erx_path:listing/3). `draw` is none of those names, so a grant at `/dev`
-takes a first open of `/dev/draw` (shared_dev/1). A program whose own
+(erx_path:listing/3). `draw` is none of those names: a facet at `/dev`
+gives a first open of `/dev/draw` up to the program's window, and any
+other entry there takes it (shared_dev/1). A program whose own
 `/dev` stands at `/dev`, `own`, joins nothing: its tree serves the
 export's names itself.
 """.
@@ -1140,19 +1147,24 @@ first_draw(#core{first = {first, Named}, table = Table, cwd = Cwd}, Path, Flags)
 first_draw(_C, _Path, _Flags) ->
     no.
 
-%% Whether the table resolves /dev/draw to the session's shared /dev, the
-%% export's `dev`, which holds no `draw`. The export's `dev` is no entry of the
-%% table: it answers its own names at /dev over whatever the table holds there
-%% (docs/design-files.md, "Where the export and a grant meet"), and an entry at
-%% /dev, whatever its provider, takes `draw` as it takes every name the export
-%% does not serve: a grant the session mounts there, or a windowed parent's own
-%% /dev, whose `draw` a child shares by path ("A program's children"). So the
-%% open meets the shared /dev exactly when no entry holds that place, or the
-%% one that does lies above /dev.
+%% Whether the table lets an open of /dev/draw open the program's window
+%% (first_draw/3 checks the rest): it resolves the open to the session's shared /dev, the export's `dev`, which holds no `draw`,
+%% or to a facet the session mounts at exactly /dev, such as root's device
+%% catalogue, which serves no window (docs/design-programs.md, "The handler").
+%% The export's `dev` is no entry of the table: it answers its own names at
+%% /dev over whatever the table holds there (docs/design-files.md, "Where the
+%% export and a grant meet"). Every other entry at /dev takes `draw` as it
+%% takes every name the export does not serve: above all a windowed parent's
+%% own /dev, a grant window_dev/2 made, whose `draw` a child shares by path
+%% ("A program's children"), so a child that keeps /dev never opens a second
+%% window. The window's /dev replaces the facet, as it replaces every entry
+%% at exactly /dev (window_dev/2).
 shared_dev(Table) ->
     case deepest_entry(Table, [<<"dev">>, <<"draw">>]) of
         none -> true;
-        #{point := Point} -> Point =:= []
+        #{point := []} -> true;
+        #{point := [<<"dev">>], provider := {facet, _}} -> true;
+        #{} -> false
     end.
 
 %% The place Path names from Cwd, read lexically: each empty or `.` name

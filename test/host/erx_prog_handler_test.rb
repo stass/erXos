@@ -255,9 +255,12 @@ class ErxProgHandlerTest < Minitest::Test
       Mutant.new(file: HANDLER, original: "Caller, Slot, Call, walked(Program), Cwd),\n    H#h{path_caller = none}.",
                  replacement: "Caller, Slot, Call, walked(Program), Cwd),\n    H#h{path_caller = Caller}.",
                  caught_by: 'a_path_call_behind_a_held_one_takes_a_process_of_its_own'),
-    'a first draw that takes an entry at /dev for the shared /dev, which opens a window on its grant' =>
-      Mutant.new(file: CORE, original: '#{point := Point} -> Point =:= []',
-                 replacement: '#{point := Point} -> length(Point) =< 1', caught_by: 'first_window_test_'),
+    # Any entry at /dev, a windowed parent's own /dev among them, giving draw up: a
+    # windowed program's child would open a second window.
+    'a first draw that takes any entry at /dev for the shared /dev, which opens a window on its grant' =>
+      Mutant.new(file: CORE, original: '#{point := [<<"dev">>], provider := {facet, _}} -> true;',
+                 replacement: '#{point := [<<"dev">>]} -> true;',
+                 caught_by: 'a_windowed_programs_child_shares_its_window_test'),
     'a check that refuses only an entry exactly at an export name' =>
       Mutant.new(file: CORE, original: 'lists:any(fun(Name) -> lists:prefix(Name, Point) end, Names)',
                  replacement: 'lists:member(Point, Names)', caught_by: 'export_names_test_'),

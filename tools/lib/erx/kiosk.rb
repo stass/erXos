@@ -56,7 +56,7 @@ module Erx
   # (test/guest/programs/frontfill.c), to the domain release, under the development
   # manifest, whose display_root row grants root's session the display with front. Once
   # the dashboard is shown as in the first cell, the harness types FRONT_START at the
-  # console's rc, which starts it narrowed to /bin and /tmp: the program opens
+  # console's rc, which starts it bare: the program opens
   # /dev/draw, so its handler opens it a window on root's front grant, which the
   # single policy shows over the dashboard, and it fills the window with a new color
   # every frame. Two screenshots FRONT_GAP_SECONDS apart must each differ
@@ -143,10 +143,10 @@ module Erx
     # console's echo of the kill, which rc runs as the line ends.
     FRONT_PROGRAM = 'frontfill'
     FRONT_SOURCE = 'test/guest/programs/frontfill.c'
-    # Started within /bin and /tmp, so its namespace has no entry at or above /dev and its
-    # first open of /dev/draw opens it a window (design-programs.md, the first open of
-    # /dev/draw); root's session holds the device tree at /dev, which would take it.
-    FRONT_START = "within /bin /tmp -- #{FRONT_PROGRAM} &\r".freeze
+    # Typed bare: root's session mounts the device catalogue at /dev, a facet, which
+    # gives the program's first open of /dev/draw up to a window of its own
+    # (design-programs.md, the first open of /dev/draw).
+    FRONT_START = "#{FRONT_PROGRAM} &\r".freeze
     FRONT_DRAWING = /frontfill: drawing\r?\n/n
     FRONT_KILL = "kill %1\r"
     FRONT_KILLED = /kill %1\r*\n/n

@@ -2343,8 +2343,10 @@ neither. A listing of `/dev` gives the grant's names and then the
 export's that the grant lacks, each once, as for any mount point below
 a directory ([Resolving a path](#resolving-a-path), "Listings across
 mounts"), so every name a listing shows is the file a walk of it
-reaches. `draw` is none of the export's names, so a grant at `/dev`
-takes a program's first open of `/dev/draw`
+reaches. `draw` is none of the export's names: a facet the session
+mounts at exactly `/dev` gives a program's first open of `/dev/draw` up
+to the window it opens, and any other entry there, a windowed parent's
+own `/dev` among them, takes that open
 ([design-programs.md](design-programs.md#the-handler)). A
 writable file of the grant never replaces one of the export's names: a
 grant's own `passwd` or `null` is neither listed nor reached, and an
@@ -2623,7 +2625,12 @@ A grant the session mounts at exactly `/dev`, such as an administrator's
 device tree, is one of the entries step 4 replaces: it caps the window
 as any entry there does, and a program with a window reaches the
 window's tree at `/dev`, not that grant ([Where the export and a grant
-meet](#narrowing-for-a-program)).
+meet](#narrowing-for-a-program)). The same holds for a program without a
+window whose first open of `/dev/draw` opens one: a facet the session
+mounts at `/dev`, root's device catalogue among them, is replaced by
+the window's tree, so after that open the program no longer reaches the
+catalogue's device directories through `/dev`
+([design-programs.md](design-programs.md#the-handler)).
 
 A table at `ERX_NS_MOUNTS_MAX` entries with none at `/dev` cannot take
 the entry, and the start is refused with `EINVAL` before the window is

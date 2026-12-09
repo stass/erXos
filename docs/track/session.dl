@@ -216,7 +216,8 @@ item(id: :session_property_test_design_files_md, title: "session, `erx_prog_hand
     the handler tests check one late installation, one replacement, one other name and a bind, and each
     of the handler's two resolutions on one table.
     The start-time checks (`refusal/2`, `shared_dev/1`) still count display entries the program never
-    sees, which can refuse a start with `einval` or send the first `/dev/draw` to a dropped entry.
+    sees, which can refuse a start with `einval` or, for a display facet bound below `/dev` on the way
+    to `draw`, send the first `/dev/draw` to a dropped entry (a facet at exactly `/dev` gives it up).
     """).
   tag(name: :bug).
 }

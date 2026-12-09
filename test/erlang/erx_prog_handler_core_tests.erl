@@ -923,9 +923,10 @@ first_window_test_() ->
     ParentDev = #{point => [<<"dev">>], provider => {grant, {self(), 1}, <<"export">>}, root => [<<"dev">>], rights => rw},
     %% The release slice narrowed to /dev read-only.
     ReleaseDev = #{point => [<<"dev">>], provider => release, root => [<<"dev">>], rights => ro},
-    %% A grant of another provider mounted at /dev, the device service's tree as an
-    %% administrator's session mounts it, takes every name the export does not serve.
-    DeviceDev = #{point => [<<"dev">>], provider => {grant, {self(), 1}, <<"dev">>}, root => [], rights => rw},
+    %% The device catalogue as root's session mounts it, a facet at /dev.
+    DeviceDev = #{point => [<<"dev">>], provider => {facet, dev}, root => [], rights => rw},
+    {Catalogued, [{first_window, none}]} = erx_prog_handler_core:step(OnDev(DeviceDev), Draw),
+    {_, CatalogueOpened} = erx_prog_handler_core:step(Catalogued, {first_window, {ok, {self(), 1, <<"dev-tree">>, rw}}}),
     [?_assertEqual([{first_window, none}], Asked),
      %% The window's /dev stands at /dev, and the open goes there.
      ?_assertEqual([{open, 7, <<"/dev/draw">>, 2, none, ?WINDOWED(?TABLE ++ [Dev]), [<<"data">>]}], Opened),
@@ -954,10 +955,12 @@ first_window_test_() ->
      ?_assertMatch([{open, 8, <<"/dev/draw">>, _, _, _, _}], Relayed(Buffered, <<"/dev/draw">>)),
      %% The display variable is handed on.
      ?_assertEqual([{first_window, <<"hdmi">>}], Relayed(run(Named, [{holder, ok}, started]), <<"/dev/draw">>)),
-     %% An entry at /dev takes /dev/draw, whatever its provider and rights, so
-     %% the open goes to that entry's draw and opens no window.
-     ?_assertEqual([{open, 8, <<"/dev/draw">>, 0, none, ?PROGRAM(?TABLE ++ [DeviceDev]), [<<"data">>]}],
-                   Relayed(OnDev(DeviceDev), <<"/dev/draw">>)),
+     %% A facet the session mounts at /dev gives /dev/draw up to the window: the
+     %% window's /dev takes its place, and a read-only one refuses the open.
+     ?_assertEqual([{open, 7, <<"/dev/draw">>, 2, none, ?WINDOWED(?TABLE ++ [Dev]), [<<"data">>]}], CatalogueOpened),
+     ?_assertEqual([?ANSWER(8, {error, eacces})], Relayed(OnDev(DeviceDev#{rights := ro}), <<"/dev/draw">>)),
+     %% Any other entry at /dev takes /dev/draw, whatever its rights, so the open
+     %% goes to that entry's draw and opens no window.
      ?_assertEqual([{open, 8, <<"/dev/draw">>, 0, none, ?PROGRAM(?TABLE ++ [ParentDev]), [<<"data">>]}],
                    Relayed(OnDev(ParentDev), <<"/dev/draw">>)),
      ?_assertEqual([{open, 8, <<"/dev/draw">>, 0, none, ?PROGRAM(?TABLE ++ [ParentDev#{rights := ro}]), [<<"data">>]}],
@@ -1054,6 +1057,23 @@ a_grant_at_dev_caps_a_window_test_() ->
     Own = #{point => [<<"dev">>], provider => {grant, {self(), 1}, <<"export">>}, root => [<<"dev">>], rights => rw},
     [?_assertEqual({error, eacces}, New(DeviceDev#{rights := ro})),
      ?_assertEqual(?WINDOWED(?TABLE ++ [Own]), Table)].
+
+%% A windowed program's child shares its parent's window (docs/design-files.md,
+%% "A program's children"): it starts on the parent's table, whose /dev is the
+%% window's own tree, and its open of /dev/draw goes there and opens no window
+%% of its own, even started from root's session, whose /dev is a facet.
+a_windowed_programs_child_shares_its_window_test() ->
+    DeviceDev = #{point => [<<"dev">>], provider => {facet, dev}, root => [], rights => rw},
+    {ok, Parent0, [holder]} =
+        erx_prog_handler_core:new(?PID, [], (files())#{table := ?TABLE ++ [DeviceDev], window => display, spawn => true}),
+    Parent = run(Parent0, [{holder, ok}, {windowed, {self(), 1, <<"export">>, rw}}, started]),
+    {C1, [reserve_child]} = resolved(Parent, {program, <<"cat">>}),
+    {_, [{start_child, _, _, #{table := Table}}]} =
+        erx_prog_handler_core:step(C1, {child_reserved, {ok, handler(1), ?CHILD, make_ref()}}),
+    {ok, Child0, [holder]} = erx_prog_handler_core:new(?CHILD, [], (files())#{table := Table}),
+    Child = run(Child0, [{holder, ok}, started]),
+    ?assertEqual([{open, 7, <<"/dev/draw">>, 2, none, ?PROGRAM(Table), [<<"data">>]}],
+                 element(2, erx_prog_handler_core:step(Child, ?ASK(7, {file, lopen, <<"/dev/draw">>, 2})))).
 
 display_test_() ->
     [?_assertEqual({ok, display}, erx_prog_handler_core:display(none, [display])),
