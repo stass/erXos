@@ -2124,3 +2124,22 @@ item(id: :f2fs_linux_says_invalid_crc_offset_on_erxos_volume, title: "F2FS, Linu
   tag(name: :bug).
   closed(as: :done, note: "the line was the checkpoint's: the format zeroed pack 2's header, whose checksum_offset 0 lies outside 192 to 4092 [R 14]; erx_f2fs_format writes pack 2 as the same pack at version 0, as mkfs.f2fs writes a valid pack 2 [T 28] (erx_f2fs_format_tests:pack_2_is_a_valid_pack_at_version_0_test), and a Linux QEMU erl boot mounts without the line").
 }
+
+item(id: :storage_f2fs_fsync_name_removed, title: "storage, F2FS fsync: a name removed from a file of several links", severity: :medium) {
+  body(text: """
+    storage, F2FS fsync ([design-f2fs.md](design-f2fs.md#fsync)): the first condition for a record is "the
+    file has one link and has not been renamed or linked since the checkpoint". A file the checkpoint holds
+    under two names, one of them unlinked or renamed over since, meets it with one link, but the committed
+    tree still holds both names, and its record carries no dentry mark, so a replay keeps both names beside
+    an inode of one link: the unlink is lost, though the answered `fsync` promised every name the file has,
+    and a later unlink of either name frees the inode while the other still names it, a name that
+    resolves to an unrelated file once the nid is reused.
+    `erx_f2fs_core:fsync_facts/3` keeps the fact as `names_changed`, set by a link, a rename and every
+    removal of a name, so `erx_f2fs_plan:fsync_route/1` answers checkpoint
+    (`erx_f2fs_plan_tests:each_fact_is_kept_where_its_change_is_made_test_`). The design's text names only
+    renames and links; it should say "none of whose names was linked, moved or removed since the
+    checkpoint", with its "The volume state" list of the epoch's facts to match.
+    """).
+  see(target: "docs/design-f2fs.md#fsync").
+  tag(name: :bug).
+}

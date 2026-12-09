@@ -44,9 +44,13 @@ does.
 
 A failure is {Structure, Rule}, a NAT block's read failing its decoder,
 or {space, no_free_section} when a log cannot take a section.
+
+fsync_route/1 is the decision between a record and a checkpoint for an
+fsync (docs/design-f2fs.md, "fsync"), a pure function of the facts
+erx_f2fs_core:fsync_facts/3 reads from the epoch.
 """.
 
--export([checkpoint/3, need/1]).
+-export([checkpoint/3, need/1, fsync_route/1]).
 -export_type([plan/0, kind/0]).
 
 -include("generated/erx_abi.hrl").
@@ -97,6 +101,53 @@ placed({error, enospc}) -> {error, enospc}.
 
 taken(Free, {ok, Left}) -> Free - Left;
 taken(Free, {error, enospc}) -> Free + 1.
+
+-doc """
+Whether an fsync whose file and epoch Facts describe writes a record or
+waits for a checkpoint (docs/design-f2fs.md, "fsync"). A record when all
+of these hold, else a checkpoint, which is always a correct answer:
+
+* the file is a regular file of one link, none of whose names was
+  linked, moved or removed since the checkpoint, so its committed entry,
+  or the one replay makes from its i_name and i_pino, is its only name;
+* when it was created since the checkpoint, its parent was not, and the
+  committed tree held no entry of its name in that parent, so replaying
+  the record's dentry mark removes no name;
+* no node of it was freed since the checkpoint, since a chain can replace
+  a dnode but not remove one;
+* the blocks valid at the checkpoint and those allocated in the epoch
+  number at most user_block_count ([R 41]);
+* the epoch's charge, with the record's, stays within
+  erx_f2fs_core:charge_bound/0, so the mount checkpoint after a cut fits
+  ("The room rule").
+""".
+-spec fsync_route(erx_f2fs_core:fsync_facts()) -> record | checkpoint.
+fsync_route(#{regular := Regular, links := Links, names_changed := NamesChanged, freed := Freed,
+              created := Created, record_nodes := Nodes, blocks := Blocks, user_blocks := User,
+              charge := Charge}) ->
+    Record = Regular andalso Links =:= 1 andalso not NamesChanged andalso replays_no_name_away(Created)
+        andalso not Freed andalso Blocks =< User
+        andalso Charge + record_charge(Nodes, Created) =< erx_f2fs_core:charge_bound(),
+    case Record of
+        true -> record;
+        false -> checkpoint
+    end.
+
+replays_no_name_away(none) -> true;
+replays_no_name_away(#{parent_created := ParentCreated, name_held := NameHeld}) ->
+    not ParentCreated andalso not NameHeld.
+
+%% The record's share of the charge ("The room rule"): three blocks for
+%% each of its node blocks, the node and the two indirect nodes a new path
+%% can need at the mount checkpoint after a cut, and eight for its dentry
+%% mark, which a file created since the checkpoint carries: the parent's
+%% dentry blocks, nodes and inode when its directory grows a level, and the
+%% entry and inode of a name it replaces.
+record_charge(Nodes, Created) ->
+    3 * Nodes + case Created of
+                    none -> 0;
+                    #{} -> 8
+                end.
 
 -doc """
 The checkpoint of State of Kind from Blocks, the metadata cache: {ok,

@@ -20,7 +20,9 @@ moving and freeing nodes, and a dirty dentry block goes to the warm data
 log. A write stays within the space the volume offers, and the room
 rule bounds the epoch by the matching blocks the walk passes. An unmount
 checkpoint sets UMOUNT and carries the node logs' summaries, which an
-ordinary one does not.
+ordinary one does not. The fsync decision takes a record exactly when
+every fact of the file and the epoch admits one, and the volume keeps
+each fact where the change that makes it is made.
 """.
 
 -include_lib("eunit/include/eunit.hrl").
@@ -946,3 +948,142 @@ scanned_write(Partition, Medium, Ino) ->
     Answer = erx_f2fs_cached:pooled(erx_f2fs_cached:cache(Mounted), Claimed, Write, Read, ?ROUNDS),
     erase(read),
     Answer.
+
+%%% The fsync decision (docs/design-f2fs.md, "fsync")
+
+%% The facts of a regular file of one link that nothing since the
+%% checkpoint keeps from a record.
+recordable() ->
+    #{regular => true, links => 1, names_changed => false, freed => false, created => none,
+      record_nodes => 1, blocks => 100, user_blocks => 100, charge => erx_f2fs_core:charge_bound() - 3}.
+
+a_one_link_regular_file_takes_a_record_test() ->
+    New = #{parent_created => false, name_held => false},
+    ?assertEqual(record, erx_f2fs_plan:fsync_route(recordable())),
+    ?assertEqual(record, erx_f2fs_plan:fsync_route((recordable())#{created := New, charge := 0})).
+
+each_route_the_design_sends_to_a_checkpoint_takes_one_test_() ->
+    Bound = erx_f2fs_core:charge_bound(),
+    New = #{parent_created => false, name_held => false},
+    Routes = [{"a directory, a symlink or another kind", #{regular => false}},
+              {"a file of two links", #{links => 2}},
+              {"a file of no link", #{links => 0}},
+              {"a name linked, moved or removed", #{names_changed => true}},
+              {"created in a directory created since", #{created => New#{parent_created := true}, charge => 0}},
+              {"created under a name the committed tree holds", #{created => New#{name_held := true}, charge => 0}},
+              {"a node freed", #{freed => true}},
+              {"more blocks than user_block_count", #{blocks => 101}},
+              {"the record's nodes past the charge bound", #{record_nodes => 2}},
+              {"the dentry mark past the charge bound", #{created => New, charge => Bound - 10}}],
+    [{Name, ?_assertEqual(checkpoint, erx_f2fs_plan:fsync_route(maps:merge(recordable(), Facts)))}
+     || {Name, Facts} <- Routes].
+
+%% Over every combination of the epoch's facts, a record exactly when
+%% each holds its one value that admits it.
+the_decision_over_every_combination_of_the_facts_test() ->
+    Bound = erx_f2fs_core:charge_bound(),
+    Created = [none | [#{parent_created => P, name_held => H} || P <- [false, true], H <- [false, true]]],
+    Combinations = [#{regular => R, links => L, names_changed => N, freed => F, created => C,
+                      record_nodes => 1, blocks => B, user_blocks => 100, charge => Charge}
+                    || R <- [true, false], L <- [0, 1, 2], N <- [false, true], F <- [false, true], C <- Created,
+                       B <- [100, 101], Charge <- [0, Bound - 3]],
+    Admits = fun(#{regular := R, links := L, names_changed := N, freed := F, created := C, blocks := B,
+                   charge := Charge}) ->
+                     Mark = case C of none -> 0; #{} -> 8 end,
+                     R andalso L =:= 1 andalso not N andalso not F andalso B =< 100 andalso
+                         lists:member(C, [none, #{parent_created => false, name_held => false}]) andalso
+                         Charge + 3 + Mark =< Bound
+             end,
+    ?assertEqual([], [Facts || Facts <- Combinations,
+                               (erx_f2fs_plan:fsync_route(Facts) =:= record) =/= Admits(Facts)]),
+    ?assert(lists:any(Admits, Combinations)).
+
+%% A fresh volume mounted read-write: its state, a cache and its medium.
+world() ->
+    {_Partition, Medium} = Fresh = fresh(),
+    {ok, Mounted} = mount(Fresh),
+    {state(Mounted, Medium), erx_f2fs_cached:cache(Mounted), Medium}.
+
+%% Change's answer, and the world with it made.
+change({State, Cache, Medium}, Change) ->
+    {{ok, {Answer, _Altered, Changed}}, _} =
+        erx_f2fs_cached:pooled(Cache, State, fun(S, B) -> erx_f2fs_core:change(S, Change, 0, B) end, Medium, ?ROUNDS),
+    {Answer, {Changed, Cache, Medium}}.
+
+%% The world with each of Changes made in order.
+changed(World, Changes) ->
+    lists:foldl(fun(Change, W) -> element(2, change(W, Change)) end, World, Changes).
+
+%% The inode a create of Name in Dir makes, of Kind, and the world after it.
+made(World, Dir, Name, Kind) ->
+    {{made, Ino, _Inode}, Made} = change(World, {create, Dir, Name, Kind, 8#644}),
+    {Ino, Made}.
+
+%% The world once a checkpoint commits it, over a fresh cache of the
+%% medium the checkpoint wrote.
+committed({State, _Cache, Medium}) ->
+    {Plan, Committed} = checkpoint(State, Medium),
+    {Committed, erx_f2fs_cached:cache(Committed), written(Medium, Plan)}.
+
+%% The facts an fsync of Ino decides on in World, and its route.
+route({State, Cache, Medium}, Ino) ->
+    {ok, Facts} = erx_f2fs_cached:over(Cache, fun(B) -> erx_f2fs_core:fsync_facts(State, Ino, B) end,
+                                       Medium, ?ROUNDS),
+    {Facts, erx_f2fs_plan:fsync_route(Facts)}.
+
+a_new_file_and_a_committed_one_of_one_link_take_a_record_test() ->
+    {F, Made} = made(world(), ?ERX_F2FS_ROOT_INO, <<"f">>, regular),
+    ?assertMatch({#{created := #{parent_created := false, name_held := false}, record_nodes := 1}, record},
+                 route(Made, F)),
+    ?assertMatch({#{created := none, names_changed := false, freed := false}, record}, route(committed(Made), F)).
+
+%% Each change that keeps a file from a record is a fact the volume keeps
+%% where the change is made, and the checkpoint empties.
+each_fact_is_kept_where_its_change_is_made_test_() ->
+    Root = ?ERX_F2FS_ROOT_INO,
+    {timeout, 120,
+     fun() ->
+             {F, Made} = made(world(), Root, <<"f">>, regular),
+             Committed = committed(Made),
+             Linked = changed(Made, [{link, Root, <<"g">>, F}]),
+             ?assertMatch({#{links := 2, names_changed := true}, checkpoint}, route(Linked, F)),
+             ?assertMatch({#{links := 1, names_changed := true}, checkpoint},
+                          route(changed(Linked, [{unlink, Root, <<"g">>}]), F)),
+             ?assertMatch({#{names_changed := true}, checkpoint},
+                          route(changed(Committed, [{rename, Root, <<"f">>, Root, <<"h">>}]), F)),
+             %% A committed second name removed leaves one link, but the
+             %% committed tree still holds both names.
+             TwoNames = committed(changed(Made, [{link, Root, <<"g">>, F}])),
+             ?assertMatch({#{links := 1, names_changed := true}, checkpoint},
+                          route(changed(TwoNames, [{unlink, Root, <<"g">>}]), F)),
+             ?assertMatch({#{created := none, names_changed := false}, checkpoint}, route(TwoNames, F)),
+             {D, WithDir} = made(world(), Root, <<"d">>, directory),
+             {InDir, InNewDir} = made(WithDir, D, <<"f">>, regular),
+             ?assertMatch({#{created := #{parent_created := true}}, checkpoint}, route(InNewDir, InDir)),
+             ?assertMatch({#{regular := false}, checkpoint}, route(InNewDir, D)),
+             {Again, Reused} = made(changed(Committed, [{unlink, Root, <<"f">>}]), Root, <<"f">>, regular),
+             ?assertMatch({#{created := #{name_held := true}}, checkpoint}, route(Reused, Again)),
+             {Twice, Uncommitted} = made(changed(Made, [{unlink, Root, <<"f">>}]), Root, <<"f">>, regular),
+             ?assertMatch({#{created := #{name_held := false}}, record}, route(Uncommitted, Twice)),
+             {Moved, RenamedAway} = made(changed(Committed, [{rename, Root, <<"f">>, Root, <<"h">>}]),
+                                         Root, <<"f">>, regular),
+             ?assertMatch({#{created := #{name_held := true}}, checkpoint}, route(RenamedAway, Moved))
+     end}.
+
+a_freed_node_keeps_its_file_from_a_record_test() ->
+    {F, {State, Cache, Medium} = Made} = made(world(), ?ERX_F2FS_ROOT_INO, <<"f">>, regular),
+    {ok, #{addresses := Array}} = erx_f2fs_cached:over(Cache, fun(B) -> erx_f2fs_core:inode(erx_f2fs_core:view(State), F, B) end,
+                                                        Medium, ?ROUNDS),
+    Dirty = setelement(1, Made, written_block(Cache, State, F, byte_size(Array) div 4, Medium)),
+    %% Its record writes its dirty direct node beside its inode block.
+    ?assertMatch({#{record_nodes := 2}, record}, route(Dirty, F)),
+    Written = committed(Dirty),
+    ?assertMatch({#{freed := false, record_nodes := 1}, record}, route(Written, F)),
+    ?assertMatch({#{freed := true}, checkpoint}, route(pruned(Written, F), F)).
+
+%% The world with file Ino's blocks freed from block 0 on, a step at a time.
+pruned(World, Ino) ->
+    case change(World, {prune, Ino, 0}) of
+        {done, Pruned} -> Pruned;
+        {more, Pruned} -> pruned(Pruned, Ino)
+    end.

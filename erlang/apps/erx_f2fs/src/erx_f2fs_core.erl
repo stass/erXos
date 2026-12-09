@@ -76,13 +76,13 @@ frozen volume reads frozen_view/1, the same volume with nothing to change.
 
 -export([kinds/1, forms/3, written_kind/3, nat/2, inode/3, file_ref/1, ref_nid/1, presented/3, slot/4, read/5, symlink/3, lookup/4, readdir/4]).
 -export([state/2, allocate/3, set_slot/5, set_node/5, put_node/3, put_dentries/3, logs/1,
-         free_sections/1, charge/1, charge_bound/0, room/2, cut_free/3, changed/1, dirty/1, epoch/1, committed/3, view/1, write/6, encode_node/2,
+         free_sections/1, charge/1, charge_bound/0, fsync_facts/3, room/2, cut_free/3, changed/1, dirty/1, epoch/1, committed/3, view/1, write/6, encode_node/2,
          change/4, scan/3, pooled/3, free_nids/1, spent/1, max_size/1, no_holds/0, hold/4, release/4, release_grant/2, walked/2,
          unheld_orphans/2]).
 -export([closed/1, segment/3, held_node/3, value_slot/2, victim/1, put_victim/2, passed/1, pass_over/2]).
 -export([frozen_view/1]).
 -export_type([nat/0, node_ref/0, volume/0, slot/0, dentry/0, failure/0, blocks/0, need/0, state/0, holds/0, node_value/0,
-              epoch/0, change/0, attributes/0]).
+              epoch/0, change/0, attributes/0, fsync_facts/0]).
 
 -include("generated/erx_abi.hrl").
 
@@ -114,6 +114,21 @@ frozen volume reads frozen_view/1, the same volume with nothing to change.
 %% "The volume state").
 -define(NAT_RUN, 32).
 
+%% The epoch's facts (docs/design-f2fs.md, "The volume state" and "fsync"),
+%% what happened since the checkpoint that decides whether an fsync can be
+%% a record. files holds per inode the facts of its file: created, with
+%% the directory it was made in and whether the committed tree held an
+%% entry of its name there; names_changed, when a name of it was linked,
+%% moved or removed, its creation aside; and freed, when a node of it was
+%% freed. added holds the names {Dir, Name} the epoch put in a directory
+%% that still stand, and vacated the committed names it removed, so a name
+%% removed from a directory was committed exactly when added does not
+%% hold it. chain is the record's share of the epoch's charge, the blocks
+%% the mount checkpoint after a cut writes for the records the epoch wrote
+%% ("The room rule").
+-record(facts, {files = #{}, added = sets:new([{version, 2}]), vacated = sets:new([{version, 2}]),
+                chain = 0}).
+
 %% The free nid pool (docs/design-f2fs.md, "The volume state"): nid_cursor
 %% is the first nid of the NAT block the scan reads next, pool the free
 %% nids below it, a gb_set, and pending the nids freed since the
@@ -131,10 +146,12 @@ frozen volume reads frozen_view/1, the same volume with nothing to change.
 %% holds none. victim is the victim in progress, the section erx_f2fs_clean
 %% is emptying, or none, and passed the sections it passes over, each one
 %% a cleaning step failed on, until the section joins the free set
-%% (docs/design-f2fs.md, "The cleaner").
+%% (docs/design-f2fs.md, "The cleaner"). facts are the epoch's facts,
+%% which committed/3 empties.
 -record(state, {volume, logs, free, summaries, sit_dirty, nodes, dentries, counts, orphans,
                 allocated, nid_cursor = 0, pool = gb_sets:new(), pending = gb_sets:new(),
-                retired = 0, retired_unscanned = #{}, mounted_version, altered = [], victim = none, passed = gb_sets:new()}).
+                retired = 0, retired_unscanned = #{}, mounted_version, altered = [], victim = none, passed = gb_sets:new(),
+                facts = #facts{}}).
 
 -doc """
 A node as a caller holds it (docs/design-f2fs.md, "The interface"): an
@@ -1119,12 +1136,61 @@ pass_over(#state{victim = Victim, passed = Passed} = State, Section) ->
 
 -doc """
 The epoch's charge (docs/design-f2fs.md, "The room rule"): the blocks the
-next checkpoint writes into the logs, its dirty nodes and dentry blocks.
-The volume writes no fsync records, so the charge has no record's part.
+next checkpoint writes into the logs, its dirty nodes and dentry blocks,
+and the chain, the blocks the mount checkpoint after a cut writes for
+the records the epoch wrote.
 """.
--spec charge(state()) -> #{nodes := non_neg_integer(), dentry_blocks := non_neg_integer()}.
-charge(#state{nodes = Nodes, dentries = Dentries}) ->
-    #{nodes => map_size(Nodes), dentry_blocks => map_size(Dentries)}.
+-spec charge(state()) -> #{nodes := non_neg_integer(), dentry_blocks := non_neg_integer(),
+                           chain := non_neg_integer()}.
+charge(#state{nodes = Nodes, dentries = Dentries, facts = #facts{chain = Chain}}) ->
+    #{nodes => map_size(Nodes), dentry_blocks => map_size(Dentries), chain => Chain}.
+
+%% The epoch's charge in blocks, its parts summed.
+charged(State) ->
+    #{nodes := Nodes, dentry_blocks := Dentries, chain := Chain} = charge(State),
+    Nodes + Dentries + Chain.
+
+-doc """
+What an fsync of a file decides on (docs/design-f2fs.md, "fsync"):
+whether it is a regular file, its links, whether a name of it was
+linked, moved or removed since the checkpoint, whether a node of it was
+freed since, and, when it was created since, whether its parent
+directory was too and whether the committed tree held an entry of its
+name in that parent; the node blocks its record writes, its dirty direct
+nodes and its inode block; the blocks valid at the checkpoint and those
+allocated in the epoch, and user_block_count; and the epoch's charge.
+""".
+-type fsync_facts() :: #{regular := boolean(), links := non_neg_integer(),
+                         names_changed := boolean(), freed := boolean(),
+                         created := none | #{parent_created := boolean(), name_held := boolean()},
+                         record_nodes := pos_integer(), blocks := non_neg_integer(),
+                         user_blocks := non_neg_integer(), charge := non_neg_integer()}.
+
+-doc """
+The facts an fsync of inode Ino decides on, from State
+(erx_f2fs_plan:fsync_route/1); the inode read through Blocks when the
+epoch does not hold it dirty.
+""".
+-spec fsync_facts(state(), non_neg_integer(), blocks()) -> result(fsync_facts()).
+fsync_facts(#state{volume = #{checkpoint := #{valid_block_count := Valid, user_block_count := User}},
+                   nodes = Nodes, allocated = Allocated, facts = #facts{files = Files}} = State,
+            Ino, Blocks) ->
+    run(fun() ->
+                #{i_mode := Mode, i_links := Links} = ok(inode(view(State), Ino, Blocks)),
+                File = maps:get(Ino, Files, #{}),
+                Created = case File of
+                              #{created := {Parent, Held}} ->
+                                  #{parent_created => is_map_key(created, maps:get(Parent, Files, #{})),
+                                    name_held => Held};
+                              #{} ->
+                                  none
+                          end,
+                Direct = [Nid || Nid := {direct, _Addresses, #{ino := Of}} <- Nodes, Of =:= Ino],
+                #{regular => Mode band ?ERX_F2FS_MODE_TYPE_MASK =:= ?ERX_F2FS_MODE_REG, links => Links,
+                  names_changed => is_map_key(names_changed, File), freed => is_map_key(freed, File),
+                  created => Created, record_nodes => length(Direct) + 1, blocks => Valid + Allocated,
+                  user_blocks => User, charge => charged(State)}
+        end).
 
 -doc """
 The blocks the epoch's charge stays within, one segment's, the least a
@@ -1143,8 +1209,7 @@ step, an unlink and the freeing of an orphan or a truncate included.
 """.
 -spec room(state(), step | cleaning) -> boolean().
 room(#state{free = Free} = State, Kind) ->
-    #{nodes := Nodes, dentry_blocks := Dentries} = charge(State),
-    Nodes + Dentries =< charge_bound() andalso
+    charged(State) =< charge_bound() andalso
         length(Free) >= erx_f2fs_plan:need(State) + margin(Kind).
 
 margin(step) -> ?CLEANING_SECTIONS;
@@ -1286,7 +1351,8 @@ set_node(State, Nid, Ino, Address, Blocks) ->
                 #{block_addr := Old, version := Version} = Entry = epoch_nat_entry(State, Nid, Blocks),
                 Delta = weight(Address) - weight(Old),
                 {Bumped, State0} = case Delta of
-                                       -1 -> {(Version + 1) band 16#ff, freed_nid(State, Nid, Ino, Blocks)};
+                                       -1 -> {(Version + 1) band 16#ff,
+                                              noted(freed_nid(State, Nid, Ino, Blocks), Ino, freed)};
                                        _ -> {Version, State}
                                    end,
                 #state{volume = #{nat := Nat} = Volume} = State1 =
@@ -1580,7 +1646,7 @@ committed(#state{volume = #{superblock := #{main_blkaddr := Main, segs_per_sec :
                    not lists:member(Sec, LogSections), empty_section(Sit, S, Sec)],
     State#state{volume = Volume#{checkpoint := Header, pack => Pack, nat := #{}},
                 free = Free, summaries = maps:with(LogSegments, Summaries),
-                sit_dirty = [], nodes = #{}, dentries = #{}, allocated = 0,
+                sit_dirty = [], nodes = #{}, dentries = #{}, allocated = 0, facts = #facts{},
                 pool = gb_sets:union(Pool, gb_sets:filter(fun(Nid) -> Nid < Cursor end, Pending)),
                 pending = gb_sets:new(),
                 victim = case lists:member(Victim, Free) of
@@ -1663,14 +1729,14 @@ made(State0, {create, Dir, Name, Kind, Mode}, Time, Blocks) ->
              end,
     State5 = inserted(State4, Dir, Name, Nid, erx_f2fs_codec:file_type(maps:get(i_mode, inode_of(State4, Nid))),
                       Time, Blocks),
-    {{made, Nid, inode_of(State5, Nid)}, State5};
+    {{made, Nid, inode_of(State5, Nid)}, created(State5, Nid, Dir, Name)};
 made(State0, {link, Dir, Name, Ino}, Time, Blocks) ->
     %% The name's file type is the inode's i_mode's, as the request checked
     %% it, never an entry's.
     State1 = directory_to_change(State0, Dir, Blocks),
     State2 = linked(dirty_inode(State1, Ino, Blocks), Ino, 1),
     Type = erx_f2fs_codec:file_type(maps:get(i_mode, inode_of(State2, Ino))),
-    State3 = inserted(State2, Dir, Name, Ino, Type, Time, Blocks),
+    State3 = noted(inserted(State2, Dir, Name, Ino, Type, Time, Blocks), Ino, names_changed),
     {ok, changed_inode(State3, Ino, fun(Linked) -> stamped(Linked, [ctime], Time) end)};
 made(State0, {unlink, Dir, Name}, Time, Blocks) ->
     State1 = directory_to_change(State0, Dir, Blocks),
@@ -1689,7 +1755,7 @@ made(State0, {rename, Dir, Name, NewDir, NewName}, Time, Blocks) ->
                  #{ino := Old} = Target ->
                      unnamed(removed(State2, NewDir, Target, Time, Blocks), NewDir, Old, Time, Blocks)
              end,
-    State4 = inserted(State3, NewDir, NewName, Ino, Type, Time, Blocks),
+    State4 = noted(inserted(State3, NewDir, NewName, Ino, Type, Time, Blocks), Ino, names_changed),
     State5 = case Type =:= ?ERX_F2FS_FT_DIR andalso Dir =/= NewDir of
                  true ->
                      Parent = fun(Area) -> repointed(Area, 1, NewDir) end,
@@ -1872,7 +1938,7 @@ inserted(State, Dir, Name, Ino, Type, Time, Blocks) ->
                                  entries => lists:sort(fun(#{slot := A}, #{slot := B}) -> A =< B end,
                                                        [Entry | Entries])}
                        end, Blocks),
-    changed_inode(Placed, Dir, fun(#{i_size := Size, i_current_depth := Depth} = D) ->
+    changed_inode(added(Placed, Dir, Name), Dir, fun(#{i_size := Size, i_current_depth := Depth} = D) ->
                                        stamped(D#{i_size := max(Size, (Block + 1) * ?BLOCK_SIZE),
                                                   i_current_depth := max(Depth, Level + 1)},
                                                [mtime, ctime], Time)
@@ -1932,7 +1998,33 @@ removed(State, Dir, #{position := Position, name := Name}, Time, Blocks) ->
                                 #{bitmap => bits(Bitmap, Slot, erx_f2fs_codec:name_slots(byte_size(Name)), 0),
                                   entries => [E || #{slot := S} = E <- Entries, S =/= Slot]}
                         end, Blocks),
-    changed_inode(Cleared, Dir, fun(D) -> stamped(D, [mtime, ctime], Time) end).
+    changed_inode(vacated(Cleared, Dir, Name), Dir, fun(D) -> stamped(D, [mtime, ctime], Time) end).
+
+%% State with name Name of directory Dir among the names the epoch added.
+added(#state{facts = #facts{added = Added} = Facts} = State, Dir, Name) ->
+    State#state{facts = Facts#facts{added = sets:add_element({Dir, Name}, Added)}}.
+
+%% State with name Name of directory Dir removed: out of the names the
+%% epoch added when it added it, else a committed name the epoch vacated,
+%% kept as a copy, since a name read from a dentry block is a part of the
+%% block's binary, which would stay in memory as long as the name.
+vacated(#state{facts = #facts{added = Added, vacated = Vacated} = Facts} = State, Dir, Name) ->
+    Key = {Dir, Name},
+    State#state{facts = case sets:is_element(Key, Added) of
+                            true -> Facts#facts{added = sets:del_element(Key, Added)};
+                            false -> Facts#facts{vacated = sets:add_element({Dir, binary:copy(Name)}, Vacated)}
+                        end}.
+
+%% State with inode Ino's file created in the epoch as Name in directory
+%% Dir, and whether the committed tree held an entry of Name there.
+created(#state{facts = #facts{files = Files, vacated = Vacated} = Facts} = State, Ino, Dir, Name) ->
+    File = maps:get(Ino, Files, #{}),
+    State#state{facts = Facts#facts{files = Files#{Ino => File#{created => {Dir, sets:is_element({Dir, Name}, Vacated)}}}}}.
+
+%% State with Fact, names_changed or freed, holding of inode Ino's file.
+noted(#state{facts = #facts{files = Files} = Facts} = State, Ino, Fact) ->
+    File = maps:get(Ino, Files, #{}),
+    State#state{facts = Facts#facts{files = Files#{Ino => File#{Fact => true}}}}.
 
 %% The dentry area of file block Block of directory Dir as State holds it:
 %% its slots, empty for a hole or a block at or past the directory's end.
@@ -2183,7 +2275,7 @@ spent(#state{}) ->
 %% steps once no grant holds it (docs/design-f2fs.md, "The interface"). A
 %% named inode of no link is a crafted one, and fails its check.
 unnamed(State0, Dir, Ino, Time, Blocks) ->
-    State = dirty_inode(State0, Ino, Blocks),
+    State = noted(dirty_inode(State0, Ino, Blocks), Ino, names_changed),
     case inode_of(State, Ino) of
         #{i_mode := Mode} = Inode when Mode band ?ERX_F2FS_MODE_TYPE_MASK =:= ?ERX_F2FS_MODE_DIR ->
             linked(orphaned(State, Ino, Inode, Time), Dir, -1);

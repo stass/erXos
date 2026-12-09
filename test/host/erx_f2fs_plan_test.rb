@@ -124,7 +124,15 @@ class ErxF2fsPlanTest < Minitest::Test
     Seed.new(fault: "a retired nid below the scan's cursor left pending for the commit", file: CORE,
              anchor: "retired(#state{nid_cursor = Cursor, retired = Count} = State, Ino) when Ino < Cursor ->\n    State#state{retired = Count + 1};",
              replacement: "retired(#state{nid_cursor = Cursor, retired = Count, pending = Pending} = State, Ino) when Ino < Cursor ->\n    State#state{retired = Count + 1, pending = gb_sets:add(Ino, Pending)};",
-             case_name: 'a_freed_generation_the_last_epoch_gives_retires_its_nid_test')
+             case_name: 'a_freed_generation_the_last_epoch_gives_retires_its_nid_test'),
+    Seed.new(fault: 'a file of several links takes a record', file: PLAN,
+             anchor: '    Record = Regular andalso Links =:= 1 andalso',
+             replacement: '    Record = Regular andalso Links >= 1 andalso',
+             case_name: 'each_route_the_design_sends_to_a_checkpoint_takes_one_test_'),
+    Seed.new(fault: 'the record decision\'s rename fact ignored', file: CORE,
+             anchor: '    State4 = noted(inserted(State3, NewDir, NewName, Ino, Type, Time, Blocks), Ino, names_changed),',
+             replacement: '    State4 = inserted(State3, NewDir, NewName, Ino, Type, Time, Blocks),',
+             case_name: 'each_fact_is_kept_where_its_change_is_made_test_')
   ].freeze
 
   def test_eunit_cases_pass
