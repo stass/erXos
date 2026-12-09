@@ -104,15 +104,15 @@ request() ->
         2 -> {wpa_key, {mark, Ssid}};
         N when N =< 4 -> {wpa_key, {ptk, #{ssid => Ssid, akm => oneof([psk, psk_sha256, sae]), aa => bytes(6),
                                             spa => bytes(6), anonce => bytes(32), snonce => bytes(32)}}};
-        N when N =< 7 -> {wpa_admin, {set, #{ssid => Ssid, pmk => bytes(32)}}};
+        N when N =< 7 -> {wpa_admin, {set, #{ssid => Ssid, pmk => bytes(32), sae => none}}};
         8 -> {wpa_admin, {forget, Ssid}};
         _ -> misshapen(Ssid)
     end.
 
 misshapen(Ssid) ->
-    oneof([{wpa_admin, {set, #{ssid => Ssid, pmk => bytes(oneof([0, 31, 33, 64]))}}},
-           {wpa_admin, {set, #{ssid => oneof([<<>>, bytes(33)]), pmk => bytes(32)}}},
-           {wpa_key, {set, #{ssid => Ssid, pmk => bytes(32)}}},
+    oneof([{wpa_admin, {set, #{ssid => Ssid, pmk => bytes(oneof([0, 31, 33, 64])), sae => none}}},
+           {wpa_admin, {set, #{ssid => oneof([<<>>, bytes(33)]), pmk => bytes(32), sae => none}}},
+           {wpa_key, {set, #{ssid => Ssid, pmk => bytes(32), sae => none}}},
            {wpa_key, {forget, Ssid}},
            {wpa_admin, names},
            {wpa_admin, {mark, Ssid}},
@@ -123,10 +123,10 @@ misshapen(Ssid) ->
            bytes(rand:uniform(40)),
            {wpa_key, {sae_commit, Ssid}},
            %% A bitstring of a field's byte size, and a map with a key too many.
-           {wpa_admin, {set, #{ssid => Ssid, pmk => <<(bytes(31))/binary, 0:7>>}}},
+           {wpa_admin, {set, #{ssid => Ssid, pmk => <<(bytes(31))/binary, 0:7>>, sae => none}}},
            {wpa_key, {ptk, #{ssid => Ssid, akm => psk, aa => <<(bytes(5))/binary, 0:7>>, spa => bytes(6),
                               anonce => bytes(32), snonce => <<(bytes(31))/binary, 0:1>>}}},
-           {wpa_admin, {set, #{ssid => Ssid, pmk => bytes(32), id => none}}}]).
+           {wpa_admin, {set, #{ssid => Ssid, pmk => bytes(32), sae => none, id => none}}}]).
 
 ssid() -> <<"n", (integer_to_binary(rand:uniform(?SSIDS)))/binary>>.
 

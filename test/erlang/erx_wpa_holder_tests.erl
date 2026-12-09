@@ -37,7 +37,7 @@ empty() ->
     {ok, State} = erx_wpa_holder:loaded(absent),
     State.
 
-set(N) -> {wpa_admin, {set, #{ssid => ssid(N), pmk => pmk(N)}}}.
+set(N) -> {wpa_admin, {set, #{ssid => ssid(N), pmk => pmk(N), sae => none}}}.
 ptk(N, Akm) -> {wpa_key, {ptk, #{ssid => ssid(N), akm => Akm, aa => ?AA, spa => ?SPA, anonce => ?ANONCE,
                                   snonce => ?SNONCE}}}.
 names(State) -> {ok, Names} = answer({wpa_key, names}, State), Names.
@@ -57,7 +57,7 @@ full_at_16_test() ->
     ?assertEqual(?ERX_WIFI_NETWORKS_MAX, length(names(State))),
     ?assertEqual({reply, {error, full}, State}, erx_wpa_holder:request(set(17), State)),
     %% A set of an SSID it holds replaces the entry, full or not.
-    ?assertMatch({publish, _, _}, erx_wpa_holder:request({wpa_admin, {set, #{ssid => ssid(1), pmk => pmk(9)}}},
+    ?assertMatch({publish, _, _}, erx_wpa_holder:request({wpa_admin, {set, #{ssid => ssid(1), pmk => pmk(9), sae => none}}},
                                                          State)).
 
 each_misshapen_request_is_refused_test() ->
@@ -66,21 +66,21 @@ each_misshapen_request_is_refused_test() ->
                   {wpa_key, {ptk, maps:put(Field, Value, #{ssid => ssid(1), akm => psk, aa => ?AA, spa => ?SPA,
                                                             anonce => ?ANONCE, snonce => ?SNONCE})}}
           end,
-    Refused = [{wpa_admin, {set, #{ssid => <<>>, pmk => pmk(1)}}},
-               {wpa_admin, {set, #{ssid => binary:copy(<<"a">>, 33), pmk => pmk(1)}}},
-               {wpa_admin, {set, #{ssid => ssid(1), pmk => <<0:248>>}}},
-               {wpa_admin, {set, #{ssid => ssid(1), pmk => <<0:264>>}}},
+    Refused = [{wpa_admin, {set, #{ssid => <<>>, pmk => pmk(1), sae => none}}},
+               {wpa_admin, {set, #{ssid => binary:copy(<<"a">>, 33), pmk => pmk(1), sae => none}}},
+               {wpa_admin, {set, #{ssid => ssid(1), pmk => <<0:248>>, sae => none}}},
+               {wpa_admin, {set, #{ssid => ssid(1), pmk => <<0:264>>, sae => none}}},
                {wpa_admin, {set, #{ssid => ssid(1)}}},
                {wpa_admin, {forget, <<>>}},
                {wpa_key, {mark, binary:copy(<<"a">>, 33)}},
                Ptk(aa, <<1:40>>), Ptk(spa, <<1:56>>), Ptk(anonce, <<1:248>>), Ptk(snonce, <<1:264>>),
                Ptk(akm, ft_psk), Ptk(ssid, <<>>),
                %% A bitstring of the right byte size, and a map with a key too many.
-               {wpa_admin, {set, #{ssid => ssid(1), pmk => <<0:255>>}}},
+               {wpa_admin, {set, #{ssid => ssid(1), pmk => <<0:255>>, sae => none}}},
                Ptk(aa, <<0:47>>), Ptk(snonce, <<0:255>>), Ptk(extra, 1),
-               {wpa_admin, {set, #{ssid => ssid(1), pmk => pmk(1), extra => 1}}},
+               {wpa_admin, {set, #{ssid => ssid(1), pmk => pmk(1), sae => none, extra => 1}}},
                %% Each facet takes only its own operations.
-               {wpa_key, {set, #{ssid => ssid(2), pmk => pmk(2)}}},
+               {wpa_key, {set, #{ssid => ssid(2), pmk => pmk(2), sae => none}}},
                {wpa_key, {forget, ssid(1)}},
                {wpa_admin, names}, {wpa_admin, {mark, ssid(1)}}, {wpa_admin, element(2, ptk(1, psk))},
                names, {names}, {wpa_key, names, extra}, garbage],
@@ -104,7 +104,7 @@ the_mark_is_kept_once_written_and_pending_until_then_test() ->
 
 set_keeps_the_mark_and_forget_drops_it_test() ->
     Marked = state({wpa_key, {mark, ssid(1)}}, with([1])),
-    Replaced = state({wpa_admin, {set, #{ssid => ssid(1), pmk => pmk(5)}}}, Marked),
+    Replaced = state({wpa_admin, {set, #{ssid => ssid(1), pmk => pmk(5), sae => none}}}, Marked),
     ?assertMatch([#{mark := kept}], names(Replaced)),
     ?assertEqual({error, sae_only}, answer(ptk(1, psk), Replaced)),
     Forgotten = state({wpa_admin, {forget, ssid(1)}}, Replaced),
@@ -129,7 +129,7 @@ a_change_renamed_but_not_synced_is_taken_and_answered_eio_test() ->
     {publish, Bytes, _} = erx_wpa_holder:request(set(3), Forgot),
     {ok, Read} = erx_wpa_holder:loaded(Bytes),
     ?assertEqual([ssid(2), ssid(3)], [Ssid || #{ssid := Ssid} <- names(Read)]),
-    {reply, {error, eio}, Replaced} = step({wpa_admin, {set, #{ssid => ssid(2), pmk => pmk(9)}}}, Forgot, Unsynced),
+    {reply, {error, eio}, Replaced} = step({wpa_admin, {set, #{ssid => ssid(2), pmk => pmk(9), sae => none}}}, Forgot, Unsynced),
     ?assertEqual({ok, erx_wpa_arith:ptk(psk, pmk(9), ?AA, ?SPA, ?ANONCE, ?SNONCE)}, answer(ptk(2, psk), Replaced)),
     ?assertMatch({reply, {ok, [#{mark := pending}]}, _}, step({wpa_key, {mark, ssid(2)}}, Replaced, Unsynced)).
 
@@ -238,7 +238,7 @@ a_change_survives_a_restart(#{path := Path}) ->
     {ok, Mode} = file:read_file_info(Path),
     [?_assertMatch({ok, [#{ssid := <<"net1">>, psk := true, mark := kept}]}, Names),
      ?_assertEqual(8#600, element(8, Mode) band 8#777),
-     ?_assertEqual({error, badarg}, call({wpa_key, {set, #{ssid => ssid(2), pmk => pmk(2)}}}))].
+     ?_assertEqual({error, badarg}, call({wpa_key, {set, #{ssid => ssid(2), pmk => pmk(2), sae => none}}}))].
 
 a_file_that_does_not_decode_makes_it_unavailable(#{path := Path, handler := Handler}) ->
     Bytes = <<(erx_wpa_holder:encode(with([1])))/binary, 0>>,
@@ -296,12 +296,147 @@ log(#{msg := Msg, meta := Meta} = Event, #{config := #{to := To}}) ->
 call({wpa_key, Operation}) -> erx_wifi_keys_dev:request(Operation);
 call({wpa_admin, Operation}) -> erx_wifi_keys_dev:admin(Operation).
 
-%% A `set`, which carries a PMK alone, keeps the entry's SAE secret and its identifier,
-%% in memory and in the file, so giving a network's PSK never loses its SAE secret.
-a_set_keeps_the_entrys_sae_secret_test() ->
+%% A `set` replaces both of an entry's secrets and keeps its mark: a PMK alone leaves it
+%% no SAE secret, in memory and in the file.
+a_set_replaces_both_secrets_and_keeps_the_mark_test() ->
     {ok, Read} = erx_wpa_holder:loaded(<<(header(1))/binary, (sae_entry(<<"a">>, <<"id">>))/binary>>),
-    Set = state({wpa_admin, {set, #{ssid => <<"a">>, pmk => pmk(1)}}}, Read),
-    Expected = [#{ssid => <<"a">>, psk => true, sae => true, identifier => <<"id">>, mark => kept}],
+    Set = state({wpa_admin, {set, #{ssid => <<"a">>, pmk => pmk(1), sae => none}}}, Read),
+    Expected = [#{ssid => <<"a">>, psk => true, sae => false, identifier => none, mark => kept}],
     ?assertEqual(Expected, names(Set)),
     {ok, Reread} = erx_wpa_holder:loaded(erx_wpa_holder:encode(Set)),
     ?assertEqual(Expected, names(Reread)).
+
+%%% SAE's secret half, over the tree's crypto (test/fixtures/sae_crypto.rb), against the
+%%% tests' model, erx_sae_peer, as the access point.
+
+-define(PASSWORD, <<"mekmitasdigoat">>).
+%% r, the order of P-256's group.
+-define(R, binary:decode_unsigned(element(4, crypto:ec_curve(secp256r1)))).
+
+%% The SAE secret of `set`: the hashed values of SSID N's password, with an identifier.
+sae(N, Id) ->
+    {ok, {U1, U2}} = erx_wpa_secret:sae(?PASSWORD, ssid(N), Id),
+    #{u1 => U1, u2 => U2, identifier => Id}.
+sae_set(N, Pmk) -> {wpa_admin, {set, #{ssid => ssid(N), pmk => Pmk, sae => sae(N, none)}}}.
+model_pt(N) -> {ok, {U1, U2}} = erx_wpa_secret:sae(?PASSWORD, ssid(N), none), erx_sae_peer:pt(U1, U2).
+
+commit(N) -> {wpa_key, {sae_commit, #{ssid => ssid(N), spa => ?SPA, aa => ?AA}}}.
+key(N, Scalar, Element, Rejected) ->
+    {wpa_key, {sae_key, #{ssid => ssid(N), scalar => Scalar, element => Element, rejected => Rejected}}}.
+
+%% An entropy seam that answers the given draws in turn, then nothing.
+draws(Draws) ->
+    Self = self(),
+    Ref = make_ref(),
+    [Self ! {Ref, Draw} || Draw <- Draws],
+    fun(64) -> receive {Ref, Draw} -> Draw after 0 -> <<>> end end.
+draw(Rand, Mask) -> <<Rand:256, Mask:256>>.
+
+with_draws(Request, Draws, State) ->
+    case erx_wpa_holder:request(Request, draws(Draws), State) of
+        {publish, _Bytes, Pending} -> erx_wpa_holder:published(ok, Pending);
+        Reply -> Reply
+    end.
+
+%% The access point's commit, from its own pair, and its KCK and PMK over the station's.
+ap(N, StaScalar, StaElement, Rejected) ->
+    {Pwe, Scalar, Element} = erx_sae_peer:commit(model_pt(N), ?AA, ?SPA, <<5:256>>, <<7:256>>),
+    {Kck, Pmk} = erx_sae_peer:key(Pwe, <<5:256>>, Scalar, binary:decode_unsigned(StaScalar),
+                                  erx_sae_peer:point(StaElement), Rejected),
+    #{scalar => <<Scalar:256>>, element => erx_sae_peer:encode(Element), kck => Kck, pmk => Pmk}.
+
+%% A full exchange with the model's access point, with and without a Rejected Groups
+%% list: the commit is the model's for the same draw, both sides agree on the KCK and
+%% the PMK, and SAE's PTK is from that PMK.
+an_sae_exchange_agrees_with_the_access_point_test_() ->
+    [fun() -> exchange(Rejected) end || Rejected <- [<<>>, <<20:16/little, 21:16/little>>]].
+
+exchange(Rejected) ->
+    Set = state(sae_set(1, none), empty()),
+    ?assertEqual([#{ssid => ssid(1), psk => false, sae => true, identifier => none, mark => none}], names(Set)),
+    {reply, {ok, Scalar, Element}, Committed} = with_draws(commit(1), [draw(11, 13)], Set),
+    {_Pwe, ModelScalar, ModelElement} = erx_sae_peer:commit(model_pt(1), ?SPA, ?AA, <<11:256>>, <<13:256>>),
+    ?assertEqual({<<ModelScalar:256>>, erx_sae_peer:encode(ModelElement)}, {Scalar, Element}),
+    ?assertEqual({error, no_pmk}, answer(ptk(1, sae), Committed)),
+    #{scalar := ApScalar, element := ApElement, kck := Kck, pmk := Pmk} = ap(1, Scalar, Element, Rejected),
+    {reply, {ok, Kck}, Keyed} = step(key(1, ApScalar, ApElement, Rejected), Committed),
+    ?assertEqual({ok, erx_wpa_kdf:ptk(?ERX_IEEE80211_AKM_SAE, Pmk, ?AA, ?SPA, ?ANONCE, ?SNONCE)},
+                 answer(ptk(1, sae), Keyed)),
+    ?assertEqual({error, no_commit}, answer(key(1, ApScalar, ApElement, Rejected), Keyed)),
+    ?assertEqual({error, no_pmk}, answer(ptk(2, sae), state(sae_set(2, none), Keyed))),
+    %% A set of the SSID's secrets ends its exchange, whatever it carries.
+    ?assertEqual({error, no_pmk}, answer(ptk(1, sae), state(sae_set(1, pmk(1)), Keyed))),
+    %% A new commit replaces the exchange, and the forgotten network keeps none.
+    ?assertEqual({error, no_pmk}, answer(ptk(1, sae), element(3, with_draws(commit(1), [draw(3, 4)], Keyed)))),
+    ?assertEqual({error, no_pmk}, answer(ptk(1, sae), state({wpa_admin, {forget, ssid(1)}}, Keyed))).
+
+%% A draw whose scalar is 1, or whose `rand` or `mask` is out of range, is drawn again;
+%% at the hundredth the holder answers `unavailable` and changes nothing.
+a_bad_draw_is_drawn_again_up_to_the_hundredth_test() ->
+    Set = state(sae_set(1, none), empty()),
+    {_Pwe, ModelScalar, _} = erx_sae_peer:commit(model_pt(1), ?SPA, ?AA, <<11:256>>, <<13:256>>),
+    ?assertMatch({reply, {ok, <<ModelScalar:256>>, _}, _},
+                 with_draws(commit(1), [draw(2, ?R - 1), draw(1, 5), draw(5, ?R), draw(11, 13)], Set)),
+    ?assertEqual({reply, {error, unavailable}, Set}, with_draws(commit(1), lists:duplicate(100, draw(0, 0)), Set)),
+    ?assertEqual({reply, {error, unavailable}, Set}, with_draws(commit(1), [], Set)).
+
+%% The peer's element off the curve, or one that puts K at infinity, is `bad_element`
+%% and changes nothing: the exchange goes on to the peer's genuine commit.
+a_bad_element_changes_nothing_test() ->
+    Set = state(sae_set(1, none), empty()),
+    {reply, {ok, Scalar, Element}, Committed} = with_draws(commit(1), [draw(11, 13)], Set),
+    #{scalar := ApScalar, element := ApElement, kck := Kck} = ap(1, Scalar, Element, <<>>),
+    <<X:256, Y:256>> = ApElement,
+    OffCurve = <<X:256, (Y bxor 1):256>>,
+    %% K is rand times (s x PWE + E): an element of -(s x PWE) puts it at infinity.
+    Pwe = erx_sae_peer:pwe(model_pt(1), ?SPA, ?AA),
+    Cancel = erx_sae_peer:encode(erx_sae_peer:neg(erx_sae_peer:mul(binary:decode_unsigned(ApScalar), Pwe))),
+    [?assertEqual({reply, {error, bad_element}, Committed}, step(key(1, ApScalar, Bad, <<>>), Committed))
+     || Bad <- [OffCurve, Cancel, <<0:512>>]],
+    [?assertEqual({reply, {error, bad_element}, Committed}, step(key(1, <<S:256>>, ApElement, <<>>), Committed))
+     || S <- [0, 1, ?R, ?R + 1]],
+    ?assertMatch({reply, {ok, Kck}, _}, step(key(1, ApScalar, ApElement, <<>>), Committed)).
+
+%% A commit needs the SSID's SAE secret; a key needs that SSID's commit.
+sae_needs_its_secret_and_its_commit_test() ->
+    State = state(sae_set(2, none), with([1])),
+    ?assertEqual({error, no_secret}, element(2, with_draws(commit(1), [draw(11, 13)], State))),
+    ?assertEqual({error, no_secret}, element(2, with_draws(commit(3), [draw(11, 13)], State))),
+    ?assertEqual({error, no_commit}, answer(key(2, <<9:256>>, <<0:512>>, <<>>), State)),
+    {reply, {ok, _, _}, Committed} = with_draws(commit(2), [draw(11, 13)], State),
+    ?assertEqual({error, no_commit}, answer(key(1, <<9:256>>, <<0:512>>, <<>>), Committed)),
+    ?assertEqual({error, no_pmk}, answer(ptk(2, sae), Committed)).
+
+%% `set` with an SAE secret keeps PT and the identifier, in memory and in the file, and
+%% a PMK beside it; a set of the wrong shape is refused.
+a_set_keeps_pt_and_its_identifier_test() ->
+    Set = state({wpa_admin, {set, #{ssid => ssid(1), pmk => pmk(1), sae => sae(1, <<"id">>)}}}, empty()),
+    Expected = [#{ssid => ssid(1), psk => true, sae => true, identifier => <<"id">>, mark => none}],
+    ?assertEqual(Expected, names(Set)),
+    {ok, Reread} = erx_wpa_holder:loaded(erx_wpa_holder:encode(Set)),
+    ?assertEqual(Expected, names(Reread)),
+    ?assertMatch({reply, {ok, _, _}, _}, with_draws(commit(1), [draw(11, 13)], Reread)),
+    #{u1 := U1, u2 := U2} = sae(1, none),
+    Refused = [{set, #{ssid => ssid(1), pmk => none, sae => none}},
+               {set, #{ssid => ssid(1), pmk => none, sae => #{u1 => U1, u2 => binary:part(U2, 0, 47), identifier => none}}},
+               {set, #{ssid => ssid(1), pmk => none, sae => #{u1 => U1, u2 => U2, identifier => <<>>}}},
+               {set, #{ssid => ssid(1), pmk => none, sae => #{u1 => U1, u2 => U2,
+                                                             identifier => binary:copy(<<"i">>, 65)}}},
+               {set, #{ssid => ssid(1), pmk => none, sae => #{u1 => U1, u2 => U2}}}],
+    [?assertEqual({reply, {error, badarg}, Set}, erx_wpa_holder:request({wpa_admin, R}, Set)) || R <- Refused].
+
+%% The SAE operations' fixed shapes: an address, a scalar or an element of another
+%% length, an odd or overlong Rejected Groups list, or another facet's request.
+each_misshapen_sae_request_is_refused_test() ->
+    {reply, {ok, _, _}, State} = with_draws(commit(1), [draw(11, 13)], state(sae_set(1, none), empty())),
+    Key = fun(Field, Value) ->
+                  {wpa_key, {sae_key, maps:put(Field, Value, #{ssid => ssid(1), scalar => <<9:256>>,
+                                                                element => <<0:512>>, rejected => <<>>})}}
+          end,
+    Refused = [{wpa_key, {sae_commit, #{ssid => ssid(1), spa => <<1:40>>, aa => ?AA}}},
+               {wpa_key, {sae_commit, #{ssid => ssid(1), spa => ?SPA, aa => ?AA, extra => 1}}},
+               {wpa_key, {sae_commit, #{ssid => <<>>, spa => ?SPA, aa => ?AA}}},
+               {wpa_admin, {sae_commit, #{ssid => ssid(1), spa => ?SPA, aa => ?AA}}},
+               Key(scalar, <<9:248>>), Key(element, <<0:504>>), Key(rejected, <<19:8>>),
+               Key(rejected, binary:copy(<<19, 0>>, 128)), Key(extra, 1)],
+    [?assertEqual({reply, {error, badarg}, State}, erx_wpa_holder:request(Request, State)) || Request <- Refused].

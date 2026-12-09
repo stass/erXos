@@ -472,8 +472,9 @@ more than 16 networks, keeps the configuration it had and shows the
 refused line at `/svc/wifi`. The file lies in a tree of its own that
 the WiFi domain may only read and root's session edits as
 `/etc/wifi/wpa_supplicant.conf`. The
-request module and the configuration reader are built; the holder,
-`wlankey` and the facets are designed and not built.
+request module, the configuration reader and the holder's core, its SAE
+operations included, are built; `wlankey` and the facets are designed
+and not built.
 
 ### 18.3.2 The four-way handshake, and each key installed once
 
@@ -578,7 +579,7 @@ such operation. The design adds three functions to it, `sae_pt/3`,
 returning binaries, so no secret ever becomes an Erlang integer
 ([design-wifi.md, OTP's `crypto`: SAE's
 arithmetic](../design-wifi.md#otps-crypto-saes-arithmetic)). They are
-designed and not built.
+built, and the key holder's SAE operations call them.
 
 Two rules close downgrades. A block that allows both WPA2 and WPA3
 lets an impostor advertising WPA2 alone collect a handshake to guess
@@ -712,7 +713,7 @@ machine's edges are one table, read by the dispatch and the
 exhaustive test alike. Each key is installed once, because a request
 carries only keys that differ from their slot's. Passwords stay with a key holder that
 answers SAE's secret steps. The cores are built and tested on the
-host; the driver, the holder and the medium are designed.
+host, the holder's among them; the driver and the medium are designed.
 
 ## Where to read next
 

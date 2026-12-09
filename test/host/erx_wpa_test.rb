@@ -16,7 +16,7 @@ class ErxWpaTest < Minitest::Test
   KEY = 'erlang/apps/erx_wifi/src/erx_wpa_key.erl'
   PACKED = 'build/gen/erlang/apps/erx/src/generated/erx_abi_packed.erl'
   TESTS = %w[test/erlang/erx_wpa_kdf_tests.erl test/erlang/erx_wpa_key_tests.erl
-              test/erlang/erx_wpa_secret_tests.erl].freeze
+              test/erlang/erx_wpa_secret_tests.erl test/erlang/erx_sae_peer.erl].freeze
   ROOT = File.expand_path('../..', __dir__)
 
   Seed = Data.define(:fault, :path, :anchor, :replacement, :failure)

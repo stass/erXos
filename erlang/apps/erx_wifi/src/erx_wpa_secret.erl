@@ -5,25 +5,31 @@
 
 -moduledoc """
 `wlankey`'s derivation (docs/design-wifi.md, "Credentials"): the PMK a network's
-passphrase gives, computed in the administrator's session that typed it, so the
-passphrase never leaves that session and the key holder receives the PMK alone.
+passphrase gives, and SAE's two hashed values of its password, computed in the
+administrator's session that typed it, so the passphrase and the password never
+leave that session and the key holder receives the PMK and the hashed values alone.
 
 What was typed is either a passphrase of wpa_passphrase_min to wpa_passphrase_max
 printable ASCII characters, whose PMK is PBKDF2-HMAC-SHA1 salted with the SSID over
 wpa_psk_iterations rounds, wpa_pmk_size bytes (IEEE 802.11-2020, J.4.1), or exactly
-twice wpa_pmk_size hexadecimal digits, a raw PSK, which is the PMK itself. This
+twice wpa_pmk_size hexadecimal digits, a raw PSK, which is the PMK itself. SAE's
+password, the passphrase or a password of its own of 1 to sae_password_max bytes,
+gives two values of sae_hashed_value_size bytes by HKDF over HMAC-SHA256: pwd-seed is
+HKDF-Extract salted with the SSID over the password and its identifier, and each value
+HKDF-Expand of it under its label (sae.c, sae_derive_pt_ecc, lines 874-1052), from
+which the holder makes PT. This
 module is the only caller of `crypto:pbkdf2_hmac/5` (chokepoint
 `wpa-passphrase-in-the-secret`).
 
-The function is pure and total: a refusal is an atom that names the rule, never a
+The functions are pure and total: a refusal is an atom that names the rule, never a
 crash, and a failure of crypto's call, whose stack trace would carry its arguments,
-is caught unbound and answered `derivation`, so neither the passphrase nor the PMK
+is caught unbound and answered `derivation`, so no secret
 reaches an error term, a stack trace or a crash report from here.
 """.
 
 -include("generated/erx_abi.hrl").
 
--export([pmk/2]).
+-export([pmk/2, sae/3]).
 
 -define(HEX_DIGITS, (2 * ?ERX_WPA_PMK_SIZE)).
 
@@ -46,6 +52,38 @@ pmk(Secret, Ssid) when is_binary(Secret), is_binary(Ssid) ->
     end;
 pmk(_Secret, _Ssid) ->
     {error, passphrase}.
+
+-doc """
+SAE's two hashed values of Password, with its identifier Id or none, for the network
+Ssid: `{ok, {U1, U2}}`; `{error, password}` when the password is not 1 to
+sae_password_max bytes; `{error, identifier}` when the identifier is not 1 to
+sae_password_identifier_max bytes; `{error, ssid}` as pmk/2 refuses one; `{error,
+derivation}` when crypto fails.
+""".
+-spec sae(binary(), binary(), binary() | none) ->
+          {ok, {<<_:384>>, <<_:384>>}} | {error, password | identifier | ssid | derivation}.
+sae(Password, _Ssid, _Id)
+  when not is_binary(Password); byte_size(Password) < 1; byte_size(Password) > ?ERX_SAE_PASSWORD_MAX ->
+    {error, password};
+sae(_Password, _Ssid, Id)
+  when Id =/= none, not is_binary(Id) orelse byte_size(Id) < 1 orelse byte_size(Id) > ?ERX_SAE_PASSWORD_IDENTIFIER_MAX ->
+    {error, identifier};
+sae(_Password, Ssid, _Id) when not is_binary(Ssid); byte_size(Ssid) < 1; byte_size(Ssid) > ?ERX_IEEE80211_SSID_MAX ->
+    {error, ssid};
+sae(Password, Ssid, Id) ->
+    try
+        Seed = crypto:mac(hmac, sha256, Ssid, [Password, case Id of none -> <<>>; _ -> Id end]),
+        {ok, {expanded(Seed, <<"SAE Hash to Element u1 P1">>), expanded(Seed, <<"SAE Hash to Element u2 P2">>)}}
+    catch
+        _:_ -> {error, derivation}
+    end.
+
+%% HKDF-Expand of Prk under Info to sae_hashed_value_size bytes, two blocks of SHA-256.
+expanded(Prk, Info) ->
+    T1 = crypto:mac(hmac, sha256, Prk, [Info, 1]),
+    T2 = crypto:mac(hmac, sha256, Prk, [T1, Info, 2]),
+    <<Value:?ERX_SAE_HASHED_VALUE_SIZE/binary, _/binary>> = <<T1/binary, T2/binary>>,
+    Value.
 
 %% The PBKDF2 of a passphrase. The exception is dropped and its stack trace, whose
 %% frame names the call's arguments, is never bound.

@@ -26,14 +26,22 @@ place whose durability is unknown, `{error, {unsynced, _}}`, leaves the new file
 change takes effect, as the file has it, and is answered `eio`, its outcome unknown,
 with its marks still `pending`, so no later write puts back what it replaced.
 
-What leaves is what the protocol gives: `ptk` answers the PTK's keys and `names` each
+Beside the entries the core keeps one SAE exchange ("Credentials"): `sae_commit` makes
+the station's commit from the entry's PT and a draw of `rand` and `mask`, drawing again
+where the arithmetic answers `retry`, up to a hundred draws; `sae_key` takes the peer's
+commit to the KCK and keeps the PMK the exchange agreed, from which SAE's `ptk`
+derives. The draws come from the entropy request/3 is given, so a test gives the
+values a recording used.
+
+What leaves is what the protocol gives: `sae_commit` answers the scalar and element
+the commit sends on the air, `sae_key` the KCK, `ptk` the PTK's keys and `names` each
 entry's SSID, which secrets it has, its identifier and its mark, never a key. Nothing
 here logs, and no error term carries a request or an entry: a refusal is an atom.
 """.
 
 -include("generated/erx_abi.hrl").
 
--export([loaded/1, unavailable/0, request/2, published/2, encode/1]).
+-export([loaded/1, unavailable/0, request/2, request/3, published/2, encode/1]).
 -export_type([state/0, pending/0, request/0, key_operation/0, admin_operation/0, answer/0, step/0, name/0,
               refusal/0]).
 
@@ -43,7 +51,12 @@ here logs, and no error term carries a request or an entry: a refusal is an atom
 %% SAE's secret: PT, SEC1's uncompressed point, and its password identifier.
 -type sae() :: #{pt := binary(), identifier := none | binary()}.
 -type entry() :: #{pmk := none | pmk(), sae := none | sae(), mark := mark()}.
--opaque state() :: unavailable | #{entries := #{ssid() => entry()}}.
+%% The one SAE exchange ("Credentials"): an SSID's commit, its `rand`, PWE and the
+%% station's own scalar, until its key; then the PMK that exchange agreed.
+-type exchange() :: none
+                  | {committed, ssid(), #{rand := <<_:256>>, pwe := <<_:520>>, scalar := <<_:256>>}}
+                  | {agreed, ssid(), pmk()}.
+-opaque state() :: unavailable | #{entries := #{ssid() => entry()}, exchange := exchange()}.
 %% A publication's two outcomes: the answer and state once written, and once not.
 -opaque pending() :: #{written := {answer(), state()}, unsynced := {answer(), state()},
                        refused := {answer(), state()}}.
@@ -58,15 +71,17 @@ here logs, and no error term carries a request or an entry: a refusal is an atom
                                      rejected := binary()}}
                        | {ptk, #{ssid := ssid(), akm := akm(), aa := <<_:48>>, spa := <<_:48>>,
                                  anonce := <<_:256>>, snonce := <<_:256>>}}.
--type admin_operation() :: {set, #{ssid := ssid(), pmk := pmk()}} | {forget, ssid()}.
+%% `set`'s SAE secret: the password's two hashed values, of which the holder makes PT,
+%% and its identifier.
+-type sae_secret() :: none | #{u1 := <<_:384>>, u2 := <<_:384>>, identifier := none | binary()}.
+-type admin_operation() :: {set, #{ssid := ssid(), pmk := none | pmk(), sae := sae_secret()}} | {forget, ssid()}.
 -type request() :: {wpa_key, key_operation()} | {wpa_admin, admin_operation()}.
 %% An entry as `names` shows it: never a key.
 -type name() :: #{ssid := ssid(), psk := boolean(), sae := boolean(), identifier := none | binary(),
                   mark := mark()}.
 %% Every operation may answer `unavailable`. `sae_commit` answers the station's scalar
 %% and element, `sae_key` the exchange's KCK and `ptk` the PTK's three keys, each else
-%% why there is none ("Credentials"). This core holds no SAE exchange and refuses
-%% `sae_commit` and `sae_key` as `badarg` (docs/track/network-stack.dl, SAE's secret half).
+%% why there is none ("Credentials").
 -type answer() :: ok | {ok, [name()]} | {ok, erx_wpa_kdf:ptk()} | {ok, <<_:256>>, <<_:512>>} | {ok, <<_:256>>}
                 | {error, unavailable | full | no_entry | no_secret | sae_only | no_pmk | no_commit
                           | bad_element | badarg | eio}.
@@ -77,11 +92,17 @@ here logs, and no error term carries a request or an entry: a refusal is an atom
 
 -define(ADDRESS, 6).
 %% PT's size: SEC1's uncompressed point, its tag byte and two coordinates.
--define(PT_SIZE, (1 + 2 * ?ERX_SAE_SCALAR_SIZE)).
+-define(PT_SIZE, ?ERX_SAE_PT_SIZE).
+%% The draws of `rand` and `mask` one commit makes before it gives up, as
+%% dragonfly_generate_scalar does (dragonfly.c, lines 185-218): only a broken
+%% generator reaches the last.
+-define(DRAWS_MAX, 100).
+-define(DRAW_SIZE, (2 * ?ERX_SAE_SCALAR_SIZE)).
 -define(SSID(S), (is_binary(S) andalso byte_size(S) >= 1 andalso byte_size(S) =< ?ERX_IEEE80211_SSID_MAX)).
 %% A field of fixed size: a binary of exactly N bytes, never a bitstring of N bytes and
 %% some bits, which byte_size/1 alone would admit.
 -define(BYTES(B, N), (is_binary(B) andalso byte_size(B) =:= N)).
+-define(SCALAR(B), ?BYTES(B, ?ERX_SAE_SCALAR_SIZE)).
 
 %%% The file
 
@@ -92,10 +113,10 @@ become `unavailable`.
 """.
 -spec loaded(binary() | absent) -> {ok, state()} | {error, refusal()}.
 loaded(absent) ->
-    {ok, #{entries => #{}}};
+    {ok, #{entries => #{}, exchange => none}};
 loaded(Bytes) ->
     try decode(Bytes) of
-        Entries -> {ok, #{entries => Entries}}
+        Entries -> {ok, #{entries => Entries, exchange => none}}
     catch
         throw:{keys_file, Rule} -> {error, Rule}
     end.
@@ -189,43 +210,57 @@ The step a request takes: an answer and the next state, or a publication of the 
 whose outcome published/2 takes.
 """.
 -spec request(term(), state()) -> step().
-request(_Request, unavailable) ->
+request(Request, State) ->
+    request(Request, fun crypto:strong_rand_bytes/1, State).
+
+-doc """
+The step a request takes, as request/2's, with each SAE commit's draws of `rand` and
+`mask` taken from Entropy, which answers the number of random bytes asked for: the
+seam through which a test gives the core the values a recording used.
+""".
+-spec request(term(), fun((pos_integer()) -> binary()), state()) -> step().
+request(_Request, _Entropy, unavailable) ->
     {reply, {error, unavailable}, unavailable};
-request({wpa_key, names}, State) ->
+request({wpa_key, names}, _Entropy, State) ->
     {reply, {ok, names(State)}, State};
-request({wpa_key, {mark, Ssid}}, #{entries := Entries} = State) when ?SSID(Ssid) ->
+request({wpa_key, {mark, Ssid}}, _Entropy, #{entries := Entries} = State) when ?SSID(Ssid) ->
     case Entries of
         #{Ssid := Entry} ->
             publish_if_pending(State#{entries := Entries#{Ssid := marked(Entry)}});
         #{} ->
             {reply, {error, no_entry}, State}
     end;
+request({wpa_key, {sae_commit, #{ssid := Ssid, spa := Spa, aa := Aa} = Request}}, Entropy, State)
+  when map_size(Request) =:= 3, ?SSID(Ssid), ?BYTES(Spa, ?ADDRESS), ?BYTES(Aa, ?ADDRESS) ->
+    sae_commit(Ssid, Spa, Aa, Entropy, State);
+request({wpa_key, {sae_key, #{ssid := Ssid, scalar := Scalar, element := Element, rejected := Rejected} = Request}},
+        _Entropy, State)
+  when map_size(Request) =:= 4, ?SSID(Ssid), ?SCALAR(Scalar), ?BYTES(Element, 2 * ?ERX_SAE_SCALAR_SIZE),
+       is_binary(Rejected), byte_size(Rejected) rem 2 =:= 0, byte_size(Rejected) =< ?ERX_SAE_REJECTED_GROUPS_MAX ->
+    sae_key(Ssid, Scalar, Element, Rejected, State);
 request({wpa_key, {ptk, #{ssid := Ssid, akm := Akm, aa := Aa, spa := Spa, anonce := ANonce, snonce := SNonce}
                           = Request}},
-        State)
+        _Entropy, State)
   when map_size(Request) =:= 6, ?SSID(Ssid), (Akm =:= psk orelse Akm =:= psk_sha256 orelse Akm =:= sae),
        ?BYTES(Aa, ?ADDRESS), ?BYTES(Spa, ?ADDRESS),
        ?BYTES(ANonce, ?ERX_WPA_NONCE_SIZE), ?BYTES(SNonce, ?ERX_WPA_NONCE_SIZE) ->
     {reply, ptk(Ssid, Akm, Aa, Spa, ANonce, SNonce, State), State};
-request({wpa_admin, {set, #{ssid := Ssid, pmk := Pmk} = Request}}, #{entries := Entries} = State)
-  when map_size(Request) =:= 2, ?SSID(Ssid), ?BYTES(Pmk, ?ERX_WPA_PMK_SIZE) ->
-    case Entries of
-        #{Ssid := Entry} ->
-            set(Ssid, Entry#{pmk := Pmk}, State);
-        #{} when map_size(Entries) >= ?ERX_WIFI_NETWORKS_MAX ->
-            {reply, {error, full}, State};
-        #{} ->
-            set(Ssid, #{pmk => Pmk, sae => none, mark => none}, State)
+request({wpa_admin, {set, #{ssid := Ssid, pmk := Pmk, sae := Sae} = Request}}, _Entropy, State)
+  when map_size(Request) =:= 3, ?SSID(Ssid), (Pmk =:= none orelse ?BYTES(Pmk, ?ERX_WPA_PMK_SIZE)),
+       (Pmk =/= none orelse Sae =/= none) ->
+    case sae_secret(Sae) of
+        {ok, Secret} -> set(Ssid, Pmk, Secret, State);
+        badarg -> {reply, {error, badarg}, State}
     end;
-request({wpa_admin, {forget, Ssid}}, #{entries := Entries} = State) when ?SSID(Ssid) ->
+request({wpa_admin, {forget, Ssid}}, _Entropy, #{entries := Entries, exchange := Exchange} = State) when ?SSID(Ssid) ->
     case Entries of
         #{Ssid := _} ->
-            Forgotten = State#{entries := maps:remove(Ssid, Entries)},
+            Forgotten = State#{entries := maps:remove(Ssid, Entries), exchange := without(Ssid, Exchange)},
             publish(Forgotten, ok, {error, eio}, {{error, unavailable}, State});
         #{} ->
             {reply, ok, State}
     end;
-request(_Request, State) ->
+request(_Request, _Entropy, State) ->
     {reply, {error, badarg}, State}.
 
 -doc """
@@ -251,12 +286,35 @@ publish_if_pending(#{entries := Entries} = Marked) ->
 marked(#{mark := none} = Entry) -> Entry#{mark := pending};
 marked(Entry) -> Entry.
 
-%% Entry kept under Ssid. A `set` replaces the PMK and keeps the entry's mark, since a
-%% `set` never clears a mark, and its SAE secret, since it carries no SAE values to
-%% replace it with (docs/track/network-stack.dl, SAE's secret half), so giving a PSK never
-%% loses an SAE secret.
-set(Ssid, Entry, #{entries := Entries} = State) ->
-    Set = State#{entries := Entries#{Ssid => Entry}},
+%% `set`'s SAE secret as the entry keeps it: PT of the two hashed values, with the
+%% identifier; `badarg` for a value of the wrong shape, or two whose images cancel.
+sae_secret(none) ->
+    {ok, none};
+sae_secret(#{u1 := U1, u2 := U2, identifier := Id} = Sae)
+  when map_size(Sae) =:= 3, ?BYTES(U1, ?ERX_SAE_HASHED_VALUE_SIZE), ?BYTES(U2, ?ERX_SAE_HASHED_VALUE_SIZE),
+       (Id =:= none orelse (is_binary(Id) andalso byte_size(Id) >= 1
+                            andalso byte_size(Id) =< ?ERX_SAE_PASSWORD_IDENTIFIER_MAX)) ->
+    case erx_wpa_arith:pt(U1, U2) of
+        {ok, Pt} -> {ok, #{pt => Pt, identifier => Id}};
+        badarg -> badarg
+    end;
+sae_secret(_Sae) ->
+    badarg.
+
+%% The entry of Ssid with the given secrets, which replace both of an existing entry's;
+%% its mark is kept, since a `set` never clears a mark.
+set(Ssid, Pmk, Sae, #{entries := Entries} = State) ->
+    case Entries of
+        #{Ssid := Entry} ->
+            stored(Ssid, Entry#{pmk := Pmk, sae := Sae}, State);
+        #{} when map_size(Entries) >= ?ERX_WIFI_NETWORKS_MAX ->
+            {reply, {error, full}, State};
+        #{} ->
+            stored(Ssid, #{pmk => Pmk, sae => Sae, mark => none}, State)
+    end.
+
+stored(Ssid, Entry, #{entries := Entries, exchange := Exchange} = State) ->
+    Set = State#{entries := Entries#{Ssid => Entry}, exchange := without(Ssid, Exchange)},
     publish(Set, ok, {error, eio}, {{error, unavailable}, State}).
 
 %% The file of State, to be answered Answer with the marks kept once written, Unsynced
@@ -271,10 +329,66 @@ kept(#{entries := Entries} = State) ->
                                   (_Ssid, Entry) -> Entry#{mark := kept}
                                end, Entries)}.
 
-%% SAE's PTK is from the PMK its exchange agreed, which the holder's SAE half keeps;
-%% without one there is none. PSK's is from the entry's PMK, refused on a marked entry.
-ptk(_Ssid, sae, _Aa, _Spa, _ANonce, _SNonce, _State) ->
-    {error, no_pmk};
+%% The exchange without what it holds for Ssid: a network whose secrets are replaced
+%% or forgotten keeps no exchange made from the old ones.
+without(Ssid, {_Step, Ssid, _Values}) -> none;
+without(_Ssid, Exchange) -> Exchange.
+
+%%% SAE's secret half
+
+%% The station's commit for Ssid, from the entry's PT and the first draw of `rand` and
+%% `mask` the arithmetic takes; it replaces the exchange, and answers the scalar and
+%% the element. `unavailable` at the last draw, changing nothing.
+sae_commit(Ssid, Spa, Aa, Entropy, #{entries := Entries} = State) ->
+    case Entries of
+        #{Ssid := #{sae := #{pt := Pt}}} -> draw_commit(Ssid, Pt, Spa, Aa, Entropy, ?DRAWS_MAX, State);
+        #{} -> {reply, {error, no_secret}, State}
+    end.
+
+draw_commit(_Ssid, _Pt, _Spa, _Aa, _Entropy, 0, State) ->
+    {reply, {error, unavailable}, State};
+draw_commit(Ssid, Pt, Spa, Aa, Entropy, Draws, State) ->
+    case drawn(Entropy) of
+        {Rand, Mask} ->
+            case erx_wpa_arith:commit(Pt, Spa, Aa, Rand, Mask) of
+                {Pwe, Scalar, Element} ->
+                    Exchange = {committed, Ssid, #{rand => Rand, pwe => Pwe, scalar => Scalar}},
+                    {reply, {ok, Scalar, Element}, State#{exchange := Exchange}};
+                retry ->
+                    draw_commit(Ssid, Pt, Spa, Aa, Entropy, Draws - 1, State);
+                badarg ->
+                    {reply, {error, unavailable}, State}
+            end;
+        short ->
+            {reply, {error, unavailable}, State}
+    end.
+
+%% One draw of `rand` and `mask` from Entropy, or `short` when it answers otherwise.
+drawn(Entropy) ->
+    case Entropy(?DRAW_SIZE) of
+        <<Rand:?ERX_SAE_SCALAR_SIZE/binary, Mask:?ERX_SAE_SCALAR_SIZE/binary>> -> {Rand, Mask};
+        _ -> short
+    end.
+
+%% The KCK of the exchange over the peer's commit: the exchange then keeps the PMK it
+%% agreed in place of its values. `bad_element` changes nothing, and `no_commit` answers
+%% a key for an SSID whose commit is not the one in progress.
+sae_key(Ssid, PeerScalar, PeerElement, Rejected,
+        #{exchange := {committed, Ssid, #{rand := Rand, pwe := Pwe, scalar := Own}}} = State) ->
+    case erx_wpa_arith:keys(Pwe, Rand, Own, PeerScalar, PeerElement, Rejected) of
+        {ok, Kck, Pmk} -> {reply, {ok, Kck}, State#{exchange := {agreed, Ssid, Pmk}}};
+        bad_element -> {reply, {error, bad_element}, State}
+    end;
+sae_key(_Ssid, _PeerScalar, _PeerElement, _Rejected, State) ->
+    {reply, {error, no_commit}, State}.
+
+%% SAE's PTK is from the PMK its exchange agreed; without one there is none. PSK's is
+%% from the entry's PMK, refused on a marked entry.
+ptk(Ssid, sae, Aa, Spa, ANonce, SNonce, #{exchange := Exchange}) ->
+    case Exchange of
+        {agreed, Ssid, Pmk} -> {ok, erx_wpa_arith:ptk(sae, Pmk, Aa, Spa, ANonce, SNonce)};
+        _ -> {error, no_pmk}
+    end;
 ptk(Ssid, Akm, Aa, Spa, ANonce, SNonce, #{entries := Entries}) ->
     case Entries of
         #{Ssid := #{mark := Mark}} when Mark =/= none -> {error, sae_only};

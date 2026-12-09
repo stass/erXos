@@ -247,13 +247,17 @@ enum ieee80211_eid_ext u8
 # 2410-2411). A password identifier is at most 64 bytes (docs/design-wifi.md,
 # "Credentials"). A Rejected Groups list is what follows the extension id in one
 # extension element: its length byte, at most 255, less that id, so at most 254 bytes,
-# 127 groups.
+# 127 groups. An SAE password is 1 to 128 bytes, and each of its two hashed values, from
+# which PT is made, is 48 bytes, the length of hash-to-element on P-256 (docs/design-wifi.md,
+# "Credentials").
 limit sae_group u16 19
 limit sae_scalar_size u32 32
 limit sae_pt_size u32 65
 limit sae_kck_size u32 32
 limit sae_send_confirm_max u16 0xffff
 limit sae_password_identifier_max u32 64
+limit sae_password_max u32 128
+limit sae_hashed_value_size u32 48
 limit sae_rejected_groups_max u32 254
 
 # The capability field's bits (FreeBSD release/15.1.0 sys/net80211/ieee80211.h, lines

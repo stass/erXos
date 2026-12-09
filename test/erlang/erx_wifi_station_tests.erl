@@ -193,7 +193,7 @@ keys_file(Ssid, Pmk) ->
     Dir = filename:join(Work, "wifi_keys_" ++ integer_to_list(erlang:unique_integer([positive]))),
     ok = file:make_dir(Dir),
     {ok, Empty} = erx_wpa_holder:loaded(absent),
-    {publish, Bytes, _Pending} = erx_wpa_holder:request({wpa_admin, {set, #{ssid => Ssid, pmk => Pmk}}}, Empty),
+    {publish, Bytes, _Pending} = erx_wpa_holder:request({wpa_admin, {set, #{ssid => Ssid, pmk => Pmk, sae => none}}}, Empty),
     Path = filename:join(Dir, "keys"),
     ok = file:write_file(Path, Bytes),
     {Dir, Path}.

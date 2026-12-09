@@ -1766,10 +1766,7 @@ SAE secret for SAE, and, for SAE, only with `sae_ext` in `cap`,
 hash-to-element in the RSNXE and PMF not `none`; and for an SSID that
 is SAE-only, never PSK or PSK-SHA256. Of those the station takes SAE,
 then PSK-SHA256, then PSK, the order of wpa_supplicant's selection
-(`wpa_supplicant.c:2140-2169`); none left refuses the BSS. While the key holder answers no SAE
-operation, the station's order leaves SAE out, and an SSID whose only
-secret is SAE's is refused `akm_unsupported`; SAE returns to the
-order with the holder's SAE. With the
+(`wpa_supplicant.c:2140-2169`); none left refuses the BSS. With the
 names `unavailable` no secret is listed, so every protected BSS is
 refused `keys_unavailable`, but for the BSS of a join: its join's own
 secret, the one its AKM uses, stands for its SSID's entry, so the
@@ -2379,7 +2376,7 @@ is typed:
 | Step | In the join machine, by `erx_sae` | In the key holder |
 | --- | --- | --- |
 | PT, from the SSID, the password and an optional identifier | | once, when the secret is given: `wlankey` makes two hashed values by HKDF over HMAC-SHA256 in the administrator's session ([Credentials](#credentials)), and the holder's `set` makes PT of them with `sae_pt/3`, which reduces each modulo the prime, maps it by the simplified SWU map and adds the two points (`sae_derive_pt_ecc`, `sae.c:874-1052`; `sswu`, `:635-832`), and keeps it with the entry |
-| the commit | asks with the SSID and both addresses; builds the frame from the scalar and element, with status 126, hash-to-element (`ieee802_11_defs.h:233`), and the password identifier when the name has one | the value from both addresses; `rand` and `mask`, 32 random bytes each; `sae_commit/5`, which returns PWE, that value times PT (`sae_derive_pwe_from_pt_ecc`, `:1158`), the scalar `(rand + mask) mod r` and the element, the negation of `mask x PWE` (`:1298-1384`); keeps `rand`, PWE and its own scalar and element as the SSID's exchange, and answers the scalar and element |
+| the commit | asks with the SSID and both addresses; builds the frame from the scalar and element, with status 126, hash-to-element (`ieee802_11_defs.h:233`), and the password identifier when the name has one | the value from both addresses; `rand` and `mask`, 32 random bytes each; `sae_commit/5`, which returns PWE, that value times PT (`sae_derive_pwe_from_pt_ecc`, `:1158`), the scalar `(rand + mask) mod r` and the element, the negation of `mask x PWE` (`:1298-1384`); keeps `rand`, PWE and its own scalar as the SSID's exchange, and answers the scalar and element |
 | the peer's commit | parsed and checked (`sae_parse_commit`, `:2203-2313`): group 19, a scalar from 2 to `r - 1`, an element of two coordinates below the prime, and neither equal to the station's own; a Rejected Groups element (`ieee802_11_defs.h:531`; `sae_parse_rejected_groups`, `:2141-2172`) of an even length of at most 254 bytes, which ends the exchange, class `bss`, when it names group 19, the station's only group, as wpa_supplicant ends one whose list names a group it has enabled (`sme.c:2674-2706, 2970-2974`); an anti-clogging token request (status 76) sends the commit again with the token (`ieee802_11_defs.h:199`; `:1846`) | |
 | the keys | asks with the peer's scalar and element and the peer's Rejected Groups list, empty when its commit carried none; takes the KCK | `sae_key/5`: K's x-coordinate, `rand x (peer scalar x PWE + peer element)`, or `infinity`; KCK and PMK by the KDF over HMAC-SHA256 (`sae_derive_keys`, `:1539-1680`), its keyseed salted, under hash-to-element, with the two parties' Rejected Groups lists in the order of their addresses, or with zeros when both are empty (`:1579-1610`); the station's own list is always empty, since it offers group 19 alone and moves to no other, so the salt is the peer's list or zeros; answers the KCK, keeps the PMK in place of the exchange's values, and answers `bad_element` for a point off the curve or a K at infinity, changing nothing |
 | the confirms | built and checked with HMAC-SHA256 under the KCK, compared with `crypto:hash_equals/2` (`sae_cn_confirm`, `:2314-2375`; `sae_check_confirm`, `:2439` onward) | |
@@ -2584,9 +2581,9 @@ gives or removes a secret, root's by the default manifests, as only
 root edits FreeBSD's `/etc/wpa_supplicant.conf`.
 
 **One exchange.** Beside the entries the holder keeps one SAE exchange:
-the SSID, and either `rand`, PWE and its own scalar and element from
+the SSID, and either `rand`, PWE and its own scalar from
 the last `sae_commit`, or, after `sae_key`, the PMK that exchange
-agreed. A new `sae_commit` replaces it. `ptk` for SAE derives from that
+agreed. A new `sae_commit` replaces it, and a `set` or `forget` of its SSID ends it. `ptk` for SAE derives from that
 PMK; `ptk` for PSK and PSK-SHA256 from the entry's. So the conversation
 of one join is factotum's with 9front's supplicant, the addresses and
 nonces in and the PTK out (`wpa.c:474-520`), extended by SAE's two
@@ -4226,10 +4223,12 @@ there ([Decisions](#decisions), 4).
     from KCK, the send-confirm counter and the four commit values; then
     message 2 and message 4 of the 4-way handshake from that PMK. The
     station offers hash-to-element only (W5), so the `hnp` run is not
-    played and compares only keyseed, KCK and PMK. Until the key
-    holder's SAE half derives them, the hashed values, keyseed, KCK and
-    PMK are held to `test/erlang/erx_sae_peer.erl`, the tests' SAE model,
-    and reported as such. No erXos code uses the PMKID, which is not
+    played and compares only keyseed, KCK and PMK. The hashed values
+    are `erx_wpa_secret`'s and the KCK and PMK the holder's KDF in
+    `erx_wpa_arith`; PT and PWE, which the host's OTP cannot compute
+    without the NIF, and keyseed, which no answer carries, are held to
+    `test/erlang/erx_sae_peer.erl`, the tests' SAE model, and reported
+    as such. No erXos code uses the PMKID, which is not
     compared;
   * *the repeated message 3*: erXos answers each copy with a message 4
     that echoes its replay counter, and installs the TK once;

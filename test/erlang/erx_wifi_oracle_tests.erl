@@ -8,14 +8,15 @@
 %% machine, erx_wifi_join, with the access point's frames fed in and the recorded
 %% SNonce injected through the step's random bytes; every frame the machine sends must
 %% equal the station's recorded one byte for byte, and every key it derives or installs
-%% the recorded one. The key holder's answers are computed here: a PSK's PMK by
-%% erx_wpa_secret and every PTK by erx_wpa_kdf, the code the holder runs.
+%% the recorded one. The key holder's answers are computed here by the code `wlankey`
+%% and the holder run: a PSK's PMK and SAE's hashed values by erx_wpa_secret, every PTK
+%% by erx_wpa_kdf, and SAE's KCK and PMK from the recorded K by erx_wpa_arith.
 %%
 %% Each comparison prints one line, `oracle RUN STATUS NAME`, where STATUS is
 %%   pass     erXos's code gives the recorded value;
-%%   model    test/erlang/erx_sae_peer.erl, the tests' SAE model, gives it, because no
-%%            erXos code derives it yet: the key holder's SAE half is not built
-%%            (docs/track/network-stack.dl, "SAE's secret half");
+%%   model    test/erlang/erx_sae_peer.erl, the tests' SAE model, gives it, because
+%%            erXos's code for it runs only over crypto's SAE NIF, which the host's
+%%            OTP lacks: PT, PWE and keyseed;
 %%   pending  the fixture's own `pending` line: the recording cannot support it;
 %%   known    a documented difference, with where it is recorded (known/0);
 %%   fail     anything else.
@@ -248,10 +249,11 @@ holder({ptk, #{akm := Akm, aa := Aa, spa := Spa, anonce := ANonce, snonce := SNo
 holder({sae_commit, #{ssid := Ssid, spa := Sta, aa := Ap}},
        #{facts := Facts, params := #{ssid := Ssid, passphrase := Password, sta := Sta, ap := Ap}} = World) ->
     {{OwnScalar, OwnElement}, _} = commits(Facts),
-    {U1, U2} = erx_sae_peer:hashed_values(Ssid, Password, <<>>),
+    {ok, {U1, U2}} = erx_wpa_secret:sae(Password, Ssid, none),
     Pt = erx_sae_peer:pt(U1, U2),
-    Model = [{u1, U1}, {u2, U2}, {pt, erx_sae_peer:encode(Pt)}, {pwe, erx_sae_peer:encode(erx_sae_peer:pwe(Pt, Sta, Ap))}],
-    {{ok, OwnScalar, OwnElement}, lists:foldl(fun check/2, World, [model(Name, Value, Facts) || {Name, Value} <- Model])};
+    Model = [{pt, erx_sae_peer:encode(Pt)}, {pwe, erx_sae_peer:encode(erx_sae_peer:pwe(Pt, Sta, Ap))}],
+    Checks = [check_value(u1, U1, Facts), check_value(u2, U2, Facts) | [model(Name, Value, Facts) || {Name, Value} <- Model]],
+    {{ok, OwnScalar, OwnElement}, lists:foldl(fun check/2, World, Checks)};
 holder({sae_key, #{scalar := PeerScalar, element := PeerElement, rejected := Rejected}}, #{facts := Facts} = World) ->
     {{OwnScalar, _}, _} = commits(Facts),
     {Kck, Pmk, Checks} = sae_keys(Facts, OwnScalar, {PeerScalar, PeerElement}, Rejected),
@@ -265,14 +267,14 @@ pmk(#{params := #{passphrase := Passphrase, ssid := Ssid}} = World) ->
 
 ptk_list(#{kck := Kck, kek := Kek, tk := Tk}) -> [{'ptk.kck', Kck}, {'ptk.kek', Kek}, {'ptk.tk', Tk}].
 
-%% keyseed, KCK and PMK from the recorded K, which needs the station's own rand to
-%% recompute, and the two commits' scalars: by the model. The PMKID has no consumer in
-%% erXos, which keeps no PMK cache.
-sae_keys(Facts, <<OwnScalar:256>>, {<<PeerScalar:256>>, _PeerElement}, Rejected) ->
+%% KCK and PMK from the recorded K, which needs the station's own rand to recompute,
+%% and the two commits' scalars, by the holder's KDF; keyseed, which no answer carries,
+%% by the model. The PMKID has no consumer in erXos, which keeps no PMK cache.
+sae_keys(Facts, OwnScalar, {PeerScalar, _PeerElement}, Rejected) ->
     {expect, k, K} = lists:keyfind(k, 2, Facts),
-    {Kck, Pmk} = erx_sae_peer:kck_pmk(K, OwnScalar, PeerScalar, Rejected),
-    Checks = [model(Name, Value, Facts)
-              || {Name, Value} <- [{keyseed, erx_sae_peer:keyseed(K, Rejected)}, {kck, Kck}, {pmk, Pmk}]],
+    {ok, Kck, Pmk} = erx_wpa_arith:kck_pmk(K, OwnScalar, PeerScalar, Rejected),
+    Checks = [model(keyseed, erx_sae_peer:keyseed(K, Rejected), Facts),
+              check_value(kck, Kck, Facts), check_value(pmk, Pmk, Facts)],
     {Kck, Pmk, Checks}.
 
 %% The own and the peer's commit, each its scalar and element, from the first SAE
