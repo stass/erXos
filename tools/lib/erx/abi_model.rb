@@ -199,6 +199,10 @@ module Erx
       UINT64_MAX = (1 << 64) - 1
       MAX_LAYOUT_SIZE = 16 * 1024 * 1024
       MAX_TYPE_DEPTH = 64
+      # What a Fiasco task's pairs of the root slot pool hold beside its locks' semaphores:
+      # its gate, its task object and the semaphore its end ups (docs/design-fiasco.md,
+      # "Handles", "What takes pairs").
+      FIASCO_TASK_OBJECTS = 3
       # A layout's storage: wire_le, read in place by C on the wire and by
       # Erlang at its offsets; shared, memory two parties use at once;
       # native, one party's own; and packed, whose fields sit at any byte
@@ -1504,25 +1508,30 @@ module Erx
       # and "Table sizes"), derived here once so that liberx/backend/fiasco and the
       # manifest check's property 19 read the same figures: the page index's labels, which
       # a page address's low bits hold, one for each byte of a page; the slot pool's first
-      # slot, past Fiasco's base capabilities, a task's two per-thread runs, the root's
-      # window of one IRQ slot for each of its handles, its own slots and one slot for each
-      # IRQ object; the pool's pairs, every slot from there to the object space's end two a
-      # pair, an odd last slot unused; and its two shares, two pairs for each task row, held
-      # back whole, and the rest the threads', one pair each.
+      # slot, past Fiasco's base capabilities, a task's two per-thread runs and its locks'
+      # semaphores, the root's window of one IRQ slot for each of its handles, its own slots
+      # and one slot for each IRQ object; the pool's pairs, every slot from there to the
+      # object space's end two a pair, an odd last slot unused; a task's pairs, which hold
+      # its FIASCO_TASK_OBJECTS and its locks' semaphores two a pair, a count
+      # liberx/backend/fiasco/service_task.c fails to build unless its task_slot_t
+      # names as many slots; and the pool's two shares, a task's pairs for each task
+      # row, held back whole, and the rest the threads', one pair each.
       def fiasco_root_tables(constants, line)
         fact = ->(name) { constants.fetch(name).value }
-        pool_slot = fact['fiasco_base_caps'] + (2 * fact['fiasco_task_threads']) + fact['fiasco_root_handles'] +
-                    fact['fiasco_root_slots'] + fact['fiasco_irqs_max']
+        pool_slot = fact['fiasco_base_caps'] + (2 * fact['fiasco_task_threads']) + fact['fiasco_task_locks'] +
+                    fact['fiasco_root_handles'] + fact['fiasco_root_slots'] + fact['fiasco_irqs_max']
         line.fail!("the root's fixed slots fill Fiasco's object space") unless pool_slot < fact['fiasco_obj_space_slots']
         pool_pairs = (fact['fiasco_obj_space_slots'] - pool_slot) / 2
-        task_pairs = 2 * fact['fiasco_task_rows']
-        line.fail!('the root slot pool does not hold two pairs for every task row and a pair beside') unless
+        pairs_a_task = (FIASCO_TASK_OBJECTS + fact['fiasco_task_locks'] + 1) / 2
+        task_pairs = pairs_a_task * fact['fiasco_task_rows']
+        line.fail!("the root slot pool does not hold a task's pairs for every task row and a pair beside") unless
           pool_pairs > task_pairs
         {
           'fiasco_page_labels' => [fact['page_size'], "the page index's labels, one for each byte of a page"],
+          'fiasco_task_pairs' => [pairs_a_task, "a task's pairs of the root slot pool"],
           'fiasco_pool_slot' => [pool_slot, "the root slot pool's first slot"],
           'fiasco_pool_pairs' => [pool_pairs, "the root slot pool's pairs"],
-          'fiasco_pool_task_pairs' => [task_pairs, "the root slot pool's task rows' pairs, two a row"],
+          'fiasco_pool_task_pairs' => [task_pairs, "the root slot pool's task rows' pairs"],
           'fiasco_pool_thread_pairs' => [pool_pairs - task_pairs, "the root slot pool's threads' pairs, one a thread"]
         }.each do |name, (value, description)|
           add_constant(constants, name, value, BASE_TYPES.fetch('u32'), line, description: description)

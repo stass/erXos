@@ -199,7 +199,8 @@ static const char trace_refused[] = "trace: the kernel refused its trace rings' 
 
 /*
  * The root's thread table: its pages, its native UTCB slots, and the first thread's
- * semaphore; then the root's trace ring, and the window onto the kernel's.
+ * semaphore; its locks' semaphores, before a second thread can contend for one; then the
+ * root's trace ring, and the window onto the kernel's.
  */
 static const char *
 service_thread_table_init(void)
@@ -216,6 +217,12 @@ service_thread_table_init(void)
 		return ("threads: the kernel refused the UTCB area");
 	if (erx_fiasco_charge_semaphore(erx_fiasco_thread_semaphore_cap(0)) != ERX_OK)
 		return ("threads: the kernel refused the first thread's semaphore");
+	for (uint32_t lock = 0; lock < ERX_FIASCO_TASK_LOCKS; lock++)
+		if (erx_fiasco_charge_semaphore(erx_fiasco_task_lock_cap(ERX_FIASCO_TASK_ROOT, lock)) != ERX_OK)
+			return ("threads: the kernel refused a task lock's semaphore");
+	if (erx_fiasco_charge_semaphore(erx_fiasco_root_slot_cap(ERX_FIASCO_SLOT_TRACE_LOCK)) != ERX_OK ||
+	    erx_fiasco_charge_semaphore(erx_fiasco_root_slot_cap(ERX_FIASCO_SLOT_MAILBOX_LOCK)) != ERX_OK)
+		return ("threads: the kernel refused a root lock's semaphore");
 	erx_fiasco_thread_first_init();
 	erx_trace_ring_touch();
 	if (!erx_fiasco_trace_window_map())

@@ -34,7 +34,6 @@
 #include "liberx/backend/api.h"
 #include "erx/core/boot_args.h"
 #include "liberx/backend/fiasco/console.h"
-#include "liberx/backend/fiasco/lock.h"
 #include "liberx/backend/fiasco/log.h"
 #include "liberx/backend/fiasco/root_layout.h"
 #include "liberx/backend/fiasco/root_open.h"
@@ -82,15 +81,34 @@ static uint64_t deadline_ns;
 /*
  * Every line of the root goes out whole under this lock, so no line lands inside another,
  * a BENCH or CLOCK line and its naming line go out together, and the end's line, whose
- * writer keeps the lock, is the last.
+ * writer keeps the lock, is the last. A umtx mutex: 0 free, 1 held, 2 held with a thread
+ * that may wait on the word.
  */
-static erx_fiasco_lock_t console_lock;
+static _Atomic uint32_t console_lock;
 static erx_bench_token_t token;
 static erx_bench_round_t rounds[ROUNDS];
 static erx_bench_reads_t pairs[READ_PAIRS];
 static char line[LINE_BYTES];
 /* The cycle probe's answer, which the CLOCK line carries: 0 for unknown. */
 static uint64_t cycles_per_tick_milli;
+
+static void
+console_take(void)
+{
+	uint32_t seen = 0;
+
+	if (atomic_compare_exchange_strong_explicit(&console_lock, &seen, 1, memory_order_acquire, memory_order_relaxed))
+		return;
+	while (atomic_exchange_explicit(&console_lock, 2, memory_order_acquire) != 0)
+		(void)erx_umtx_wait((uint64_t)(uintptr_t)&console_lock, 2, ERX_WAIT_FOREVER);
+}
+
+static void
+console_give(void)
+{
+	if (atomic_exchange_explicit(&console_lock, 0, memory_order_release) == 2)
+		(void)erx_umtx_wake((uint64_t)(uintptr_t)&console_lock, 1);
+}
 
 static size_t
 length_of(const char *text)
@@ -105,9 +123,9 @@ length_of(const char *text)
 void
 bench_say(const char *text)
 {
-	erx_fiasco_lock(&console_lock);
+	console_take();
 	erx_fiasco_console_write(text, length_of(text));
-	erx_fiasco_unlock(&console_lock);
+	console_give();
 }
 
 /*
@@ -120,7 +138,7 @@ end_with(const char *text, size_t length)
 {
 	if (atomic_exchange_explicit(&bench_ending, 1, memory_order_acq_rel) != 0)
 		erx_fiasco_sleep_forever();
-	erx_fiasco_lock(&console_lock);
+	console_take();
 	erx_fiasco_console_write(text, length);
 	erx_fiasco_end(BENCH_END, NULL);
 }
@@ -167,9 +185,9 @@ write_name(void)
 static void
 say_name(void)
 {
-	erx_fiasco_lock(&console_lock);
+	console_take();
 	write_name();
-	erx_fiasco_unlock(&console_lock);
+	console_give();
 }
 
 /* The boot's end with its naming line's form, done or deadline, as its last line. */
@@ -269,10 +287,10 @@ print_line(size_t length)
 	if (length == 0 || length >= sizeof(line) - 1)
 		bench_fail("erx: bench: a line did not fit FAILED\n");
 	line[length] = '\n';
-	erx_fiasco_lock(&console_lock);
+	console_take();
 	erx_fiasco_console_write(line, length + 1);
 	write_name();
-	erx_fiasco_unlock(&console_lock);
+	console_give();
 }
 
 void

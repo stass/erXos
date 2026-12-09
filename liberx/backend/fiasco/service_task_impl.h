@@ -74,13 +74,15 @@ typedef struct erx_fiasco_task_tree {
 
 /*
  * A task's pairs of the root's slot pool (docs/design-fiasco.md, "Handles"), taken with
- * its row and freed at its row's deletion, after the last object in them: its gate and
- * its task object in the first, the semaphore its end ups in the second, whose other
- * slot is unused. Kept from its create until its deletion, as its place in the tree is.
+ * its row and freed at its row's deletion, after the last object in them: the objects
+ * pair, its gate and its task object; the semaphores pair, the semaphore its end ups and
+ * its thread lock's; and the locks pair, its umtx and park locks' semaphores
+ * (service_task.c, task_slot_t, names each slot). ERX_FIASCO_TASK_PAIRS, which the ABI's
+ * generator derives from fiasco_task_locks, is how many. Kept from its create until its
+ * deletion, as its place in the tree is.
  */
 typedef struct erx_fiasco_task_pairs {
-	erx_slot_pair_t	objects;
-	erx_slot_pair_t	ended;
+	erx_slot_pair_t	pair[ERX_FIASCO_TASK_PAIRS];
 } erx_fiasco_task_pairs_t;
 
 /*
@@ -186,6 +188,8 @@ uint64_t	erx_fiasco_task_pool_pair_cap(erx_slot_pair_t pair);
 uint64_t	erx_fiasco_task_thread_cap(uint32_t task, uint32_t index);
 uint64_t	erx_fiasco_task_semaphore_cap(uint32_t task, uint32_t index);
 uint64_t	erx_fiasco_task_gate_cap(uint32_t task);
+/* The root's capability to the semaphore of task's lock, an erx_fiasco_task_lock_t. */
+uint64_t	erx_fiasco_task_lock_cap(uint32_t task, uint32_t lock);
 
 /*
  * Deletes the kernel objects that the root's capabilities caps[0..count) name, in as few

@@ -393,7 +393,7 @@ case_utcb_area_congruent(void)
 
 /*
  * Whether a launched task's threads came up within LIVE_WAITS: the slot pool is down to live
- * free pairs, the task's two and one for each of its threads taken.
+ * free pairs, the task's own and one for each of its threads taken.
  */
 static bool
 task_live(uint32_t live)
@@ -405,7 +405,7 @@ task_live(uint32_t live)
 
 /*
  * The root stops a task that has not stopped itself, with the root's own status, once its
- * threads are live: the task's two pairs of the slot pool and one for each thread are
+ * threads are live: the task's ERX_FIASCO_TASK_PAIRS pairs of the slot pool and one for each thread are
  * taken, and all of them are free again after the join.
  */
 static void
@@ -413,7 +413,7 @@ case_root_stops(void)
 {
 	const uint64_t before = erx_fiasco_vm_free_pages();
 	const uint32_t pairs = erx_fiasco_test_pool_free();
-	const uint32_t live = pairs - 2 - (TASK_OWN_THREADS + WAIT_THREADS);
+	const uint32_t live = pairs - ERX_FIASCO_TASK_PAIRS - (TASK_OWN_THREADS + WAIT_THREADS);
 	uint64_t space;
 	int64_t status = 0;
 	const bool launched = erx_fiasco_launch(program_entry, 0, MODE_WAIT, &space) == ERX_OK;

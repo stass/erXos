@@ -548,11 +548,13 @@ with the Fiasco rights [Rights](#rights) names, and places nothing otherwise. No
 capability by another path, so an entry whose rights hold neither leaves its holder's slot empty
 whichever call made it. The IRQ slot is one constant base, the same in every task, plus the entry's
 index. The base is the first slot past the per-thread runs the root keeps in its own space, its
-semaphores and its threads; a task uses only the first of those runs. The stub of `erx_irq_trigger`
+semaphores and its threads, and past the task's three lock semaphores, at fixed slots in every
+object space ([Locks](#locks)); a task uses only the first of the runs. The stub of `erx_irq_trigger`
 and `erx_irq_ack` computes the slot from the value's number alone and invokes it, so a ring or an
 acknowledgement makes no request to the root. In the root, the window of IRQ slots starts at the
 same base, and the root's other slots lie past the end of its window: its service gate and
-thread, the watchdog's slot, its slot for each IRQ object, and the slot pool. A message gate's
+thread, the watchdog's slot, the semaphores of its trace and mailbox locks, its slot for each IRQ
+object, and the slot pool. A message gate's
 capability takes the same slot of its entry, since an entry names one object
 ([Message gates](#message-gates)). Every other kind of object is the entry alone, with no
 capability in the holder.
@@ -562,26 +564,29 @@ space. **The root's layout is one plan: fixed slots, then a pool.** The root hol
 Fiasco's delete right to every object it creates ([Who holds what](#who-holds-what)), so every
 thread, semaphore, gate and task of every domain has a slot in the root's object space, which holds
 65,536. The plan lays out, from the backend's constants alone: Fiasco's base capabilities; the
-per-thread runs, the same in every task, which in the root hold its own threads and semaphores; the
-root's window of 16,384 IRQ slots, the root's handle limit, a declared figure, since what the system
-domain holds at once is its policy's and no table determines it; the service gate and thread and
-the watchdog's slot; one slot for each IRQ object the machine admits (`ERX_FIASCO_IRQS_MAX`, 256);
+per-thread runs, the same in every task, which in the root hold its own threads and semaphores; a
+task's three lock semaphores, the same in every task; the root's window of 16,384 IRQ slots, the root's handle limit, a declared figure, since what the system
+domain holds at once is its policy's and no table determines it; the service gate and thread, the
+watchdog's slot and its two root locks' semaphores; one slot for each IRQ object the machine admits (`ERX_FIASCO_IRQS_MAX`, 256);
 and the **slot pool**, every slot left to the end of the object space, in pairs. Under the figures
-of this section the pool starts at slot 16,911 and holds 24,312 pairs, its odd last
-slot unused. The pool's size is derived, never written down, so no part of the plan can overlap
+of this section the pool starts at slot 16,916 and holds 24,310 pairs; a layout that left an odd
+last slot would leave it unused. The pool's size is derived, never written down, so no part of the plan can overlap
 another. The root's table opens with its limit, and a handle past it is `ERX_ELIMIT`, as in any task.
 
 **What takes pairs.** A thread of a task other than the root takes one pair, for its thread and its
 semaphore, and the task's row records the pair's index beside the thread's state, so one free pair
 is everything a new thread needs and a thread's end returns exactly what it took.
-A task other than the root takes two pairs, for its gate and its task object in the first and the
-semaphore its end ups in the second, the fourth slot unused, and its row records both indices. The
+A task other than the root takes three pairs, named by what they hold: its objects pair, its gate
+and its task object; its semaphores pair, the semaphore its end ups and its thread lock's; and its
+locks pair, its umtx and park locks' semaphores ([Locks](#locks)). Its row records the three
+indices. How many is derived: a task's three objects and `fiasco_task_locks` semaphores, two a
+pair (`fiasco_task_pairs`), and `service_task.c` fails to build unless its slots fill as many. The
 pool's one unit is the pair, so a count of free pairs is also a count of what can be placed: a
 take never fails for want of adjacent slots while enough are free, which is what lets the manifest
 check share the pool out by counting. A record names a pair by its index plus one, so the zero of
 a cleared record names no pair and reaches no slot, and a stale use is Fiasco's refusal; the
-numbers fit 16 bits, because the pool holds fewer than 65,535 pairs, and a static assertion says so: the row gains 128 thread pair indices and two task pair
-indices, 260 bytes, and stays under half a page, so the task table keeps its two rows a page. The
+numbers fit 16 bits, because the pool holds fewer than 65,535 pairs, and a static assertion says so: the row gains 128 thread pair indices and three task pair
+indices, 262 bytes, and stays under half a page, so the task table keeps its two rows a page. The
 root's own threads keep their fixed runs, because the root's index 0 is the thread the kernel gave
 it and the root's stubs reach its own thread capabilities by index. IRQ objects keep their fixed
 slots too: `irq.c`'s table of 256 objects is already the record of each and bounds their number, and
@@ -599,20 +604,20 @@ take no pair another domain's threads were promised ([Fault gates](#fault-gates)
 that create and delete what they hold, and a body runs to its end before the next receive, so the
 pool needs no lock, as the task table needs none ([Locks](#locks)). A thread's create takes its
 pair before any Fiasco call, so a pool with no free pair is `ERX_ENOMEM` with nothing created, and
-its own undo frees the pair. A space's create takes its two pairs with its row, before it makes
+its own undo frees the pair. A space's create takes its three pairs with its row, before it makes
 any object, and frees them on the same undo. A thread's pair is freed by the deletion of the
 thread, in the reaper's request or in step 1 of its task's teardown ([Task exit](#task-exit)),
-after Fiasco has deleted both its thread and its semaphore. A task's two pairs are freed when its
+after Fiasco has deleted both its thread and its semaphore. A task's three pairs are freed when its
 row is deleted, after the deletion of the last object in them. A refused deletion ends the machine
 ([Who holds what](#who-holds-what)), so no pair is ever free while Fiasco still holds an object in
 it, and a take never meets an occupied slot.
 
 **The pool is shared out.** The task table holds at most 1,024 rows, and the plan derives that
 figure from the row's size and the table's one directory page ([Table sizes](#table-sizes)), so
-the pool's spaces never need more than 2,048 pairs, and a static assertion fails the build when
-the pool holds fewer than two pairs for every row the task table can hold. Those 2,048 pairs are
+the pool's spaces never need more than 3,072 pairs, and the ABI's generator fails the build when
+the pool holds fewer than a task's pairs for every row the task table can hold. Those 3,072 pairs are
 held back whole: they are the pool's first, a run of their own, from which only a space's create
-takes. The remaining 22,264 pairs are the threads' run, and a domain's share of them is its thread
+takes. The remaining 21,238 pairs are the threads' run, and a domain's share of them is its thread
 limit. Both the threads' share
 and the task table are machine-wide tables that the manifest check shares out among domains
 ([Table sizes](#table-sizes)), so a configured domain within its limits never meets the pool's
@@ -665,7 +670,7 @@ fault that test must catch:
   the root's request count moves; the close leaving the holder's slot mapped, under which a ring
   after close reaches the object; the placement function placing unconditionally, under which the
   inspection-only holder rings the object; and the root's window declared so large that the pool
-  holds fewer than two pairs for every task row, under which the static assertion fails.
+  holds fewer than a task's pairs for every task row, under which the ABI's generator fails the build.
 * Rights through create, carve, duplicate and pass, in `object.c` and the core's one copy of an
   entry (`handles.c`): the creation kind's set, the intersection of the source entry's rights with
   the mask and the rights a body reads from its admitted arguments: a map asks them for `READ`,
@@ -729,7 +734,7 @@ fault that test must catch:
     [design-abi.md](design-abi.md#verification)'s invalid-schema tests.
 * The slot pool: its take and free, built for the host in `liberx/backend/core`, and the root's
   uses of it, in `service.c` and `service_task.c`: the pair a thread's create takes and its reap and
-  its task's teardown free, the two pairs a space's create takes and its row's deletion frees, and
+  its task's teardown free, the three pairs a space's create takes and its row's deletion frees, and
   each create's undo. A host test takes pairs until the pool is exhausted, expecting distinct pairs
   lowest first and then a refusal, frees one and expects it taken next, and frees the last pair and
   expects it taken again. Seeded faults: a take that does not mark its pair, under which two takes
@@ -740,7 +745,7 @@ fault that test must catch:
   suite expects through the test hooks the pool's free count back where it started and every free
   pair's slots empty. Seeded faults: the reap not freeing the thread's pair,
   under which a create in the loop answers `ERX_ENOMEM`; and a row's deletion not freeing the task's
-  pairs, under which the free count ends two pairs a space short. The manifest check's clause 9
+  pairs, under which the free count ends three pairs a space short. The manifest check's clause 9
   case refuses a manifest whose thread limits pass the threads' share of the pool; seeded fault: the
   clause leaving the pool out, under which that manifest passes.
 
@@ -1793,8 +1798,9 @@ kind and the holder's rights on every request. So a handle to an object that has
 used after its own close and a forged value each answer `ERX_ESTALE`, as on erXos's kernel. Thread
 handles are the exception that [Thread creation](#thread-creation) describes.
 
-Each thread of a task has a pair of the root's slots, for itself and its semaphore, and each task two
-pairs, for its gate, its space and the semaphore its end ups, all from the root's slot pool
+Each thread of a task has a pair of the root's slots, for itself and its semaphore, and each task three
+pairs, for its gate, its space, the semaphore its end ups and its three locks' semaphores, all from the
+root's slot pool
 ([Handles](#handles)). Of these, the task itself holds its gate and its
 semaphores, at the rights [Who holds what](#who-holds-what) gives them. It also holds the IRQ
 objects its handles name, at their IRQ slots, with `L4_CAP_FPAGE_RO` alone. The root maps each of
@@ -1804,7 +1810,8 @@ these into the task with `l4_task_map`:
 | --- | --- | --- |
 | `L4_BASE_PAGER_CAP` | the task's gate | `_pager` and `_exc_handler` of its threads, resolved in the thread's own task at the fault (`thread-ipc.cpp:254,1021`), and every request |
 | the first slot after `L4_BASE_CAPS_LAST`, plus the thread's index | the thread's semaphore | umtx, park, reaper |
-| the IRQ base ([Handles](#handles)) plus an entry's index | the IRQ object that entry names, while the entry is open | `erx_irq_trigger`, `erx_irq_ack` |
+| the first slot past both per-thread runs, plus the lock's place: thread, umtx, park | the semaphore of the task's lock | its waiters ([Locks](#locks)) |
+| the IRQ base ([Handles](#handles)), the first slot past the locks, plus an entry's index | the IRQ object that entry names, while the entry is open | `erx_irq_trigger`, `erx_irq_ack` |
 
 The time page, status pages and boot information page are mappings, not capabilities.
 
@@ -1848,7 +1855,9 @@ committed to a down:
 Every up matches one addition that found the lock held, so the semaphore never holds more credits
 than there are threads between their addition and their down, and a credit waits only for the
 thread that is on its way to take it. Each unlock makes at most one holder, which is mutual
-exclusion, and no credit outlives the waiter it was made for, so a waiter never loops: its one
+exclusion, and no credit outlives the waiter it was made for, so a waiter never loops. That holds while no
+thread is deleted between its addition and its handover, which no `liberx` path does: a task's
+threads leave only by their own exit, and a task's end deletes every thread at once: its one
 down either blocks or takes the credit made for it. Fiasco's semaphore makes this exact. An up with
 a thread queued hands it that thread and stores no credit, and otherwise stores one
 (`Semaphore::count_up`, `semaphore.cpp:48-67`); its queue is ordered by priority
@@ -1864,8 +1873,12 @@ The lock is handed over rather than taken: between the unlock and the woken wait
 instruction the lock is held by a thread that is not yet running, and a thread that arrives then
 waits behind it. That costs a held lock the waiter's wake, which preempts its equals on its CPU,
 and buys a lock that no waiter spins on. The root makes a lock's semaphore with what the lock
-belongs to, a task's three with the task, at fixed slots of its object space and charged to it as
-its threads' semaphores are, and the root's own at its start.
+belongs to, a task's three with the task, at the fixed slots right after both per-thread runs of its
+object space ([Capabilities in Fiasco's object space](#capabilities-in-fiascos-object-space)), held
+by the root in the task's pairs and charged as its threads' semaphores are; and the root's own at its
+start: its three task locks' at the same fixed slots, and the trace and mailbox locks' at slots of
+their own past its service gate ([Handles](#handles)). How many locks a task has is the ABI's
+`fiasco_task_locks`, which `lock.h` fails to build unless its enum of task locks names as many.
 
 No lock is held across a Fiasco call or a request, and no thread holds two. A wake or
 `l4_semaphore_up` of another object follows the unlock.
@@ -1874,7 +1887,7 @@ No lock is held across a Fiasco call or a request, and no thread holds two. A wa
 | --- | --- | --- |
 | thread lock | one per task | the records' free states, the reaper's list |
 | umtx lock | one per task | the umtx table |
-| park lock | one per group | a group's epochs, parked list, ready list |
+| park lock | one per task, for its one home group | the group's epochs, parked list, ready list |
 | trace lock | root | the trace ring's writes; its reader takes none ([The trace ring](#the-trace-ring)) |
 | mailbox lock | root | the mailbox core's state, for one step of a firmware request or of the trial request, never across a sleep ([The firmware request](#the-firmware-request)) |
 
@@ -2797,7 +2810,7 @@ since the service keeps no pointer across a receive. A table that cannot grow is
 | a domain's threads, objects and mappings | its row's limits, its sub-spaces' included; past them `ERX_ELIMIT` ([Memory and budgets](#memory-and-budgets)) |
 | tasks and memory objects together | 4,096, the page index's labels, shared out among domains by their object limits at admission, the configured domains' shares reserved so that no session takes what a configured domain's restart needs, which the manifest check proves ([design-packaging.md](design-packaging.md#the-builds-check), property 19's clause 9) |
 | tasks | 1,024, the task table's two rows a page in its one directory page, derived from the row's size; a space is an object, so the table is shared out among domains by their object limits at admission, the configured domains' shares reserved, which the manifest check proves ([design-packaging.md](design-packaging.md#the-builds-check), property 19's clause 9) |
-| the root's slot pool | 24,312 pairs, what Fiasco's object space leaves past the root's fixed slots ([Handles](#handles)): two pairs for each task row, held back whole, and the remaining 22,264 for threads, one pair each, shared out among domains by their thread limits at admission, the configured domains' shares reserved, which the manifest check proves (clause 9); past it `ERX_ENOMEM` |
+| the root's slot pool | 24,310 pairs, what Fiasco's object space leaves past the root's fixed slots ([Handles](#handles)): three pairs for each task row, held back whole, and the remaining 21,238 for threads, one pair each, shared out among domains by their thread limits at admission, the configured domains' shares reserved, which the manifest check proves (clause 9); past it `ERX_ENOMEM` |
 | any one table | 512 pages, its one directory page; a task's runs 131,072 |
 | everything else | the pool |
 
@@ -2938,8 +2951,10 @@ the same way. The holder is not raised to the waiter's priority, so a waiter at 
 ahead of a holder at the base: other urgent work, which it would wait for anyway, a slice of each base-level thread
 ahead of the holder on its CPU, and every base-level thread that wakes there before the holder's turn, since a wake
 goes in front ([Urgency](#urgency)); that wait has no bound but that CPU's base-level load. Fiasco's priority-inheritance mutex
-(`pi_mutex.cpp`) would end that wait, and is not used: its fast path names the owner by a thread capability, which
-no task holds (`pi_mutex.cpp:695-696`; [Who holds what](#who-holds-what)). The watchdog, at 255, takes no lock.
+(`pi_mutex.cpp`) would end that wait, and is not used: it is one more kernel object for every lock, and a lock that
+never takes its user-mode fast path, whose owner a contended waiter looks up by a thread capability no task holds
+(`pi_mutex.cpp:695-696`; [Who holds what](#who-holds-what)), is a kernel call on every take, even uncontended, since
+`Pi_mutex::sys_lock`'s uncontended branch takes ownership for the calling thread itself (`pi_mutex.cpp:944-961`). The watchdog, at 255, takes no lock.
 
 ### Thread creation
 
@@ -5926,10 +5941,11 @@ Decided, and applied above:
 * **Where the figures clause 9 reads have one source**: `abi/erx_abi.txt`, and the ABI's generator,
   which derives every figure that follows from its facts for the backend and the manifest check
   alike. The facts are the object space's slots, the root's window, the IRQ objects, Fiasco's base
-  capabilities, a task's threads and the root's own slots (`fiasco_obj_space_slots`,
-  `fiasco_root_handles`, `fiasco_irqs_max`, `fiasco_base_caps`, `fiasco_task_threads` and
-  `fiasco_root_slots`), and the task table's rows (`fiasco_task_rows`). From them the generator
-  derives the slot pool's first slot, its pairs and its two shares (`fiasco_pool_slot`,
+  capabilities, a task's threads, its locks and the root's own slots (`fiasco_obj_space_slots`,
+  `fiasco_root_handles`, `fiasco_irqs_max`, `fiasco_base_caps`, `fiasco_task_threads`,
+  `fiasco_task_locks` and `fiasco_root_slots`), and the task table's rows (`fiasco_task_rows`). From
+  them the generator derives a task's pairs (`fiasco_task_pairs`), the slot pool's first slot, its
+  pairs and its two shares (`fiasco_pool_slot`,
   `fiasco_pool_pairs`, `fiasco_pool_task_pairs`, `fiasco_pool_thread_pairs`) and the page index's
   labels, one for each byte of a page (`fiasco_page_labels`). `root_layout.h` names the root's
   slots and fails to build unless they end at `fiasco_pool_slot`, and `service_task.c` fails to

@@ -842,17 +842,23 @@ limit fiasco_notice_label u32 64
 # fails to build unless Fiasco's header agrees with; and a task's threads, the
 # size of its thread table and of each of the two per-thread runs of slots
 # every task's object space opens with, and at most liberx's thread handle
-# limit.
+# limit. Then a task's locks, the semaphores of its thread, umtx and park
+# locks, at fixed slots right after both runs in every object space, the
+# root's included (docs/design-fiasco.md, "Locks"), a count
+# liberx/backend/fiasco/lock.h fails to build unless its enum of task locks
+# names as many.
 limit fiasco_base_caps u32 12
 limit fiasco_task_threads u32 128
+limit fiasco_task_locks u32 3
 # The root's own slots between its window and the IRQ objects' slots: its
-# service gate, its service thread and the watchdog's, a count root_layout.h
-# fails to build unless its plan names as many. From these facts the generator
+# service gate, its service thread, the watchdog's, and the semaphores of its
+# trace and mailbox locks, a count root_layout.h fails to build unless its
+# plan names as many. From these facts the generator
 # derives the slot pool's first slot, its pairs and their two shares, the task
 # rows' and the threads' (tools/lib/erx/abi_model.rb, fiasco_root_tables), and
 # the page index's labels, so the backend and the manifest check's property
 # 19 read one figure of each (docs/design-packaging.md, "The build's check").
-limit fiasco_root_slots u32 3
+limit fiasco_root_slots u32 5
 
 # What this backend's own reserved values carry (docs/design-fiasco.md,
 # "Handles"). ERX_CAP_SELF as a budget is the budget the caller's space is

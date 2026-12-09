@@ -310,7 +310,7 @@ shared rings make no request
 
 A domain holds little of Fiasco's. The root creates every Fiasco
 object from its own factory and keeps the capability to it in its own
-capability table. Into each task it places two kinds of capability and
+capability table. Into each task it places three kinds of capability and
 nothing else:
 
 * the task's **request gate**, an IPC gate bound to the root service.
@@ -319,7 +319,16 @@ nothing else:
   task's requests and its threads' faults (`task_objects_make` in
   `liberx/backend/fiasco/service_task.c`);
 * one **semaphore** per thread, the object the thread sleeps on when it
-  waits (`service_thread_create` in `service.c`).
+  waits (`service_thread_create` in `service.c`);
+* one semaphore for each of the task's three **locks**, the thread, umtx
+  and park locks that guard the backend's own tables in the task, at
+  fixed slots just past the per-thread ones (`task_locks_make` in
+  `service_task.c`). A lock is a word that counts its holder and its
+  waiters, and a thread that finds it held sleeps on the lock's
+  semaphore until the unlock hands the lock over, so a waiter at a
+  higher priority than the holder gives the holder its CPU rather than
+  spinning in its way (`liberx/backend/fiasco/lock.h`;
+  [design-fiasco.md, Locks](../design-fiasco.md#locks)).
 
 Everything else a domain uses (its memory objects, IRQ objects,
 budgets, groups, the spaces it created) it names by a handle that only
@@ -640,7 +649,7 @@ Interrupt objects and doorbells are the one kind a holder invokes
 itself, and that part is built. Each create, duplicate and pass of one
 ends in one placement function (`erx_fiasco_irq_place` in `irq.c`),
 which maps the object into the holder's own Fiasco slot fixed by the
-entry's index, one base past the per-thread slots plus the index, with
+entry's index, one base past the per-thread and lock slots plus the index, with
 Fiasco's read right alone, so the holder rings and acknowledges but
 never binds. An entry whose rights hold neither trigger nor ack gets
 no capability. A close empties the slot, and a destroy deletes the

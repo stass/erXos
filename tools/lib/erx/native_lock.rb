@@ -11,18 +11,15 @@ require_relative 'qemu_cells'
 require_relative 'runner'
 
 module Erx
-  # A backend lock wanted at a band's ceiling while a thread at its base holds it on the
-  # same CPU (docs/design-fiasco.md, "Locks", "Locks and priorities"): test/guest/native_lock
-  # runs as the root and reports the case on one line, then ends the machine. The backend's
-  # lock (liberx/backend/fiasco/lock.h) is a spinlock whose waiter yields, and Fiasco's yield
-  # gives the CPU only to a thread of the yielder's own priority, so the case fails until the
-  # lock is the design's word and semaphore (docs/todo-fiasco.md). It is therefore in no
-  # QEMU suite: `make check-native-seeds` expects its failure (test/integration/native_seeds_test.rb),
-  # so the fixed lock fails that test until the case moves into a suite.
+  # The backend lock (liberx/backend/fiasco/lock.h) under the root's threads (docs/design-fiasco.md,
+  # "Locks", "Locks and priorities", and the verification rows "blocking lock" and "A backend lock
+  # across CPUs"): test/guest/native_lock runs as the root, reports each case on one line, then
+  # ends the machine. `make check-native-seeds` boots it once unseeded and once for each of its
+  # seeds (test/integration/native_seeds_test.rb, Erx::NativeSeeds).
   module NativeLock
     MEMORY_MIB = 512
     SOURCES = [*NativeRoot::RUNTIME, *NativeRoot::VM, *NativeRoot::SERVICE, 'test/guest/native_lock/guest.c'].freeze
-    CASES = %w[ceiling_over_base].freeze
+    CASES = %w[ceiling_over_base across_cpus cancelled_down].freeze
     # Past the guest's own patience of 60 seconds, so a stall reports its stage.
     CASE_SECONDS = 120
 
@@ -41,9 +38,11 @@ module Erx
     end
 
     class Run
-      def initialize(root:, runner: Runner.new(owner_root: root, log_dir: File.join(root, 'build/logs')),
+      # source is the tree the C comes from, which a test may seed with a fault.
+      def initialize(root:, source: root, runner: Runner.new(owner_root: root, log_dir: File.join(root, 'build/logs')),
                      compiler: ENV.fetch('ERX_CLANG', ''), linker: ENV.fetch('ERX_LLD', ''), platform: Platform.development(root))
         @root = File.expand_path(root)
+        @source = File.expand_path(source)
         @platform = platform
         @runner = runner
         @compiler = compiler
@@ -51,8 +50,8 @@ module Erx
         @build = File.join(@root, 'build/native-lock')
       end
 
-      # Boots the image under each accelerator at each CPU count; every thread of the
-      # case runs on CPU 0, so one CPU is enough. A failed case raises.
+      # Boots the image under each accelerator at each CPU count. across_cpus puts its second
+      # counter on CPU 1 where there is one, and every other thread runs on CPU 0. A failed case raises.
       def call(accels:, cpus: [1], jobs: 4, build: true, placement: QemuCells::HERE)
         fiasco = Fiasco.new(root: @root, runner: @runner, compiler: @compiler)
         fiasco.build(jobs: jobs) if build
@@ -67,7 +66,7 @@ module Erx
       private
 
       def image(fiasco)
-        root_task = NativeRoot.new(root: @root, source: @root, runner: @runner, compiler: @compiler, linker: @linker, platform: @platform,
+        root_task = NativeRoot.new(root: @root, source: @source, runner: @runner, compiler: @compiler, linker: @linker, platform: @platform,
                                    fiasco: fiasco)
                               .build(name: 'lock-root', sources: SOURCES, directory: File.join(@build, 'root'),
                                      flags: ['-DERX_FIASCO_TEST_HOOKS'])

@@ -28,6 +28,7 @@
 #include "erx/pack.h"
 #include "liberx/backend/fiasco/cache.h"
 #include "liberx/backend/fiasco/charge.h"
+#include "liberx/backend/fiasco/lock.h"
 #include "liberx/backend/fiasco/root_mem.h"
 #include "liberx/backend/fiasco/service.h"
 #include "liberx/backend/core/device_check.h"
@@ -59,6 +60,20 @@ typedef enum pair_slot {
 	PAIR_SECOND = 1
 } pair_slot_t;
 
+/*
+ * The slots of a task's pairs, two a pair in this order: its objects pair, its
+ * semaphores pair and its locks pair (service_task_impl.h, erx_fiasco_task_pairs_t).
+ */
+typedef enum task_slot {
+	TASK_SLOT_GATE,
+	TASK_SLOT_TASK,
+	TASK_SLOT_ENDED,
+	TASK_SLOT_LOCKS,	/* plus the lock's erx_fiasco_task_lock_t */
+	TASK_SLOTS = TASK_SLOT_LOCKS + ERX_FIASCO_TASK_LOCKS
+} task_slot_t;
+_Static_assert((TASK_SLOTS + 1) / 2 == ERX_FIASCO_TASK_PAIRS,
+    "a task's pairs, which the ABI's generator counts (abi_model.rb, FIASCO_TASK_OBJECTS), hold its slots");
+
 /* What erx_space_create hands the fill of its space record. */
 typedef struct task_create {
 	const erx_fiasco_space_create_view_t *request;
@@ -76,7 +91,9 @@ typedef struct task_create {
 
 static uint64_t	pair_cap(erx_slot_pair_t, pair_slot_t);
 static bool	task_pairs_take(erx_fiasco_task_pairs_t *);
+static void	task_pairs_free(erx_fiasco_task_pairs_t *);
 static void	pair_free(erx_slot_pool_t *, erx_slot_pair_t *);
+static uint64_t	task_slot_cap(uint32_t, task_slot_t);
 static uint64_t	task_ended_cap(uint32_t);
 static bool	task_tables_open(uint32_t, const task_create_t *);
 static uint32_t	*task_space_of(uint32_t);
@@ -274,17 +291,33 @@ pair_free(erx_slot_pool_t *share, erx_slot_pair_t *pair)
 	}
 }
 
-/* Both of a new task's pairs, or neither. */
+/* All of a new task's pairs, or none. */
 static bool
 task_pairs_take(erx_fiasco_task_pairs_t *pairs)
 {
-	if (!erx_slot_pool_take(&task_pairs, &pairs->objects))
-		return (false);
-	if (!erx_slot_pool_take(&task_pairs, &pairs->ended)) {
-		pair_free(&task_pairs, &pairs->objects);
-		return (false);
+	for (uint32_t taken = 0; taken < ERX_FIASCO_TASK_PAIRS; taken++) {
+		if (!erx_slot_pool_take(&task_pairs, &pairs->pair[taken])) {
+			while (taken-- > 0)
+				pair_free(&task_pairs, &pairs->pair[taken]);
+			return (false);
+		}
 	}
 	return (true);
+}
+
+/* Once the last object in them is deleted. */
+static void
+task_pairs_free(erx_fiasco_task_pairs_t *pairs)
+{
+	for (uint32_t pair = 0; pair < ERX_FIASCO_TASK_PAIRS; pair++)
+		pair_free(&task_pairs, &pairs->pair[pair]);
+}
+
+/* The root's slot of one of a task's objects other than the root. */
+static uint64_t
+task_slot_cap(uint32_t task, task_slot_t slot)
+{
+	return (pair_cap(erx_fiasco_task(task)->pairs.pair[slot / 2], (pair_slot_t)(slot % 2)));
 }
 
 int
@@ -340,8 +373,14 @@ erx_fiasco_task_semaphore_cap(uint32_t task, uint32_t index)
 uint64_t
 erx_fiasco_task_gate_cap(uint32_t task)
 {
-	return (task != ERX_FIASCO_TASK_ROOT ? pair_cap(erx_fiasco_task(task)->pairs.objects, PAIR_FIRST) :
-	    erx_fiasco_service_gate());
+	return (task != ERX_FIASCO_TASK_ROOT ? task_slot_cap(task, TASK_SLOT_GATE) : erx_fiasco_service_gate());
+}
+
+uint64_t
+erx_fiasco_task_lock_cap(uint32_t task, uint32_t lock)
+{
+	return (task != ERX_FIASCO_TASK_ROOT ? task_slot_cap(task, (task_slot_t)(TASK_SLOT_LOCKS + lock)) :
+	    ERX_FIASCO_TASK_LOCK_CAP(lock));
 }
 
 void
@@ -365,13 +404,13 @@ erx_fiasco_task_gate_slot(uint32_t task)
 uint64_t
 erx_fiasco_task_cap(uint32_t task)
 {
-	return (task != ERX_FIASCO_TASK_ROOT ? pair_cap(erx_fiasco_task(task)->pairs.objects, PAIR_SECOND) : L4_BASE_TASK_CAP);
+	return (task != ERX_FIASCO_TASK_ROOT ? task_slot_cap(task, TASK_SLOT_TASK) : L4_BASE_TASK_CAP);
 }
 
 static uint64_t
 task_ended_cap(uint32_t task)
 {
-	return (pair_cap(erx_fiasco_task(task)->pairs.ended, PAIR_FIRST));
+	return (task_slot_cap(task, TASK_SLOT_ENDED));
 }
 
 void *
@@ -389,10 +428,22 @@ task_failed(l4_msgtag_t tag)
 	return (l4_error(tag) < 0);
 }
 
+/* Each of the task's locks' semaphores, mapped at its fixed slot in the task. */
+static bool
+task_locks_make(uint32_t task)
+{
+	for (uint32_t lock = 0; lock < ERX_FIASCO_TASK_LOCKS; lock++)
+		if (erx_fiasco_charge_semaphore(erx_fiasco_task_lock_cap(task, lock)) != ERX_OK ||
+		    erx_fiasco_charge_place_lock(task, lock) != ERX_OK)
+			return (false);
+	return (true);
+}
+
 /*
  * Everything a task has before its first thread: its space, with the thread table's
- * UTCB area, its ended semaphore, its gate mapped where its threads call, its
- * committed thread table and the time page. False at the first step that fails, with what ran still there.
+ * UTCB area, its ended semaphore, its locks' semaphores, its gate mapped where its threads
+ * call, its committed thread table and the time page. False at the first step that fails,
+ * with what ran still there.
  */
 static bool
 task_objects_make(uint32_t task)
@@ -402,7 +453,7 @@ task_objects_make(uint32_t task)
 	uint64_t reserved;
 
 	if (erx_fiasco_charge_task(erx_fiasco_task_cap(task), area) != ERX_OK ||
-	    erx_fiasco_charge_semaphore(task_ended_cap(task)) != ERX_OK ||
+	    erx_fiasco_charge_semaphore(task_ended_cap(task)) != ERX_OK || !task_locks_make(task) ||
 	    erx_fiasco_charge_gate(erx_fiasco_task_gate_cap(task), erx_fiasco_service_thread(),
 	    task << ERX_FIASCO_WIRE_LABEL_SHIFT) != ERX_OK ||
 	    erx_fiasco_charge_place_pager(task) != ERX_OK)
@@ -506,8 +557,7 @@ task_fill_space(uint32_t record, const void *argument)
 	if (!task_pairs_take(&pairs))
 		return (ERX_ENOMEM);
 	if (!task_tables_open(task, create)) {
-		pair_free(&task_pairs, &pairs.ended);
-		pair_free(&task_pairs, &pairs.objects);
+		task_pairs_free(&pairs);
 		return (ERX_ENOMEM);
 	}
 
@@ -521,8 +571,7 @@ task_fill_space(uint32_t record, const void *argument)
 		task_unmake(task);
 		erx_fiasco_gate_space_close(task);
 		task_delete(task_ended_cap(task));
-		pair_free(&task_pairs, &erx_fiasco_task(task)->pairs.ended);
-		pair_free(&task_pairs, &erx_fiasco_task(task)->pairs.objects);
+		task_pairs_free(&erx_fiasco_task(task)->pairs);
 		*erx_fiasco_task(task) = (erx_fiasco_task_t){ .state = ERX_FIASCO_TASK_ABSENT };
 		return (ERX_ENOMEM);
 	}
@@ -756,7 +805,7 @@ static void
 task_unrun(uint32_t task)
 {
 	const erx_fiasco_task_t *const row = erx_fiasco_task(task);
-	uint64_t caps[ERX_FIASCO_TASK_THREADS + 1];
+	uint64_t caps[ERX_FIASCO_TASK_THREADS + 1 + ERX_FIASCO_TASK_LOCKS];
 	size_t count = 0;
 
 	erx_fiasco_irq_task_gone(task);
@@ -768,6 +817,8 @@ task_unrun(uint32_t task)
 	for (uint32_t index = ERX_FIASCO_TASK_THREADS; index-- > 0;)
 		if (row->threads[index] != ERX_FIASCO_TASK_THREAD_ABSENT)
 			caps[count++] = erx_fiasco_task_semaphore_cap(task, index);
+	for (uint32_t lock = 0; lock < ERX_FIASCO_TASK_LOCKS; lock++)
+		caps[count++] = erx_fiasco_task_lock_cap(task, lock);
 	caps[count++] = erx_fiasco_task_gate_cap(task);
 	erx_fiasco_caps_delete(caps, count);
 	for (uint32_t index = 0; index < ERX_FIASCO_TASK_THREADS; index++)
@@ -966,8 +1017,7 @@ task_remove(uint32_t task)
 	erx_fiasco_gate_space_close(task);
 	task_delete(task_ended_cap(task));
 	/* The ended semaphore was the last object in the task's pairs. */
-	pair_free(&task_pairs, &row->pairs.ended);
-	pair_free(&task_pairs, &row->pairs.objects);
+	task_pairs_free(&row->pairs);
 	*row = (erx_fiasco_task_t){ .state = ERX_FIASCO_TASK_ABSENT };
 	/* Each cleared first, so the record's end finds no space or thread left to release. */
 	if (record != 0) {

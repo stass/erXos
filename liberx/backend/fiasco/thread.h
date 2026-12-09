@@ -94,6 +94,8 @@ bool		erx_fiasco_semaphore_down(uint64_t semaphore, uint64_t deadline);
 /* A semaphore's up, and an IPC receive wait of the given length with nothing to receive. */
 void		erx_fiasco_test_semaphore_up(uint64_t);
 void		erx_fiasco_test_ipc_sleep_us(uint64_t);
+/* Cancels the kernel call root thread index is blocked in, as the root's pause does. */
+void		erx_fiasco_test_thread_cancel(uint32_t index);
 #endif
 
 /* The first thread's kernel-given UTCB: its area holds the service's and the watchdog's too. */

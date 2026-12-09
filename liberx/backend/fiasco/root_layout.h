@@ -25,7 +25,8 @@
  * The facts the plan starts from are the ABI's (abi/erx_abi.txt): ERX_FIASCO_BASE_CAPS, the
  * slots of Fiasco's base capabilities, which Fiasco's header fixes and the assertion below
  * checks; ERX_FIASCO_TASK_THREADS, a task's threads, each with a slot in each of the two
- * per-thread runs; ERX_FIASCO_OBJ_SPACE_SLOTS,
+ * per-thread runs; ERX_FIASCO_TASK_LOCKS, a task's locks, whose semaphores follow both runs
+ * in every task's object space, the root's included (lock.h); ERX_FIASCO_OBJ_SPACE_SLOTS,
  * the slots of Fiasco's object space under config/fiasco/kernel.defconfig, a two-level
  * table of 512 directory entries of 128 slots each, whose slot ERX_FIASCO_OBJ_SPACE_SLOTS
  * is the first a lookup refuses (docs/design-fiasco.md, "Handles"); ERX_FIASCO_ROOT_HANDLES,
@@ -39,11 +40,17 @@
 _Static_assert(ERX_FIASCO_BASE_CAPS == (L4_BASE_CAPS_LAST >> L4_CAP_SHIFT) + 1u,
     "the ABI's fiasco_base_caps holds Fiasco's base capabilities and no more");
 /*
- * The IRQ slot of a handle table's entry 0, the same in every task: the first slot past
- * the per-thread runs, the semaphores and then the threads. Entry i's is the base plus i,
- * which erx_fiasco_irq_slot_cap gives.
+ * The slot of a task's first lock's semaphore, the same in every task: the first slot past
+ * the per-thread runs, the semaphores and then the threads. Lock i's is the base plus i,
+ * which ERX_FIASCO_TASK_LOCK_CAP gives as a constant, so a lock's initializer names it.
  */
-#define ERX_FIASCO_IRQ_SLOT_BASE	(ERX_FIASCO_SLOT_FIRST + 2u * ERX_FIASCO_TASK_THREADS)
+#define ERX_FIASCO_TASK_LOCK_SLOT_BASE	(ERX_FIASCO_SLOT_FIRST + 2u * ERX_FIASCO_TASK_THREADS)
+#define ERX_FIASCO_TASK_LOCK_CAP(lock)	((uint64_t)(ERX_FIASCO_TASK_LOCK_SLOT_BASE + (lock)) << L4_CAP_SHIFT)
+/*
+ * The IRQ slot of a handle table's entry 0, the same in every task: the first slot past
+ * the task's locks. Entry i's is the base plus i, which erx_fiasco_irq_slot_cap gives.
+ */
+#define ERX_FIASCO_IRQ_SLOT_BASE	(ERX_FIASCO_TASK_LOCK_SLOT_BASE + ERX_FIASCO_TASK_LOCKS)
 /*
  * The most cap_limit erx_space_create takes: it counts ERX_CAP_NULL, which has no slot,
  * so the last entry's IRQ slot is the object space's last.
@@ -52,17 +59,22 @@ _Static_assert(ERX_FIASCO_BASE_CAPS == (L4_BASE_CAPS_LAST >> L4_CAP_SHIFT) + 1u,
 
 /*
  * The root's layout past both per-thread runs, as erx_fiasco_root_slot_cap numbers its
- * slots: its numbering continues the thread capabilities', so the first is the IRQ slot
- * base. The root's window of IRQ slots, one for each entry of its handle table, then its
- * service gate and thread, the watchdog's slot, one slot for each IRQ object of the
- * machine's, which irq.c keeps, and the slot pool, which service_task.c takes pairs of.
- * One list, so that no two users can pick the same slot.
+ * slots: its numbering continues the thread capabilities', so the first is the slot of
+ * its first task lock's semaphore. Its task locks' semaphores, as in every task; its
+ * window of IRQ slots, one for each entry of its handle table, which starts at the IRQ
+ * slot base; then its service gate and thread, the watchdog's slot, the semaphores of its
+ * trace and mailbox locks, one slot for each IRQ object of the machine's, which irq.c
+ * keeps, and the slot pool, which service_task.c takes pairs of. One list, so that no two
+ * users can pick the same slot.
  */
 enum {
-	ERX_FIASCO_SLOT_ROOT_WINDOW = ERX_FIASCO_TASK_THREADS,
+	ERX_FIASCO_SLOT_TASK_LOCKS = ERX_FIASCO_TASK_THREADS,
+	ERX_FIASCO_SLOT_ROOT_WINDOW = ERX_FIASCO_SLOT_TASK_LOCKS + ERX_FIASCO_TASK_LOCKS,
 	ERX_FIASCO_SLOT_SERVICE_GATE = ERX_FIASCO_SLOT_ROOT_WINDOW + ERX_FIASCO_ROOT_HANDLES,
 	ERX_FIASCO_SLOT_SERVICE_THREAD,
 	ERX_FIASCO_SLOT_WATCHDOG,
+	ERX_FIASCO_SLOT_TRACE_LOCK,
+	ERX_FIASCO_SLOT_MAILBOX_LOCK,
 	ERX_FIASCO_SLOT_IRQS,
 	ERX_FIASCO_SLOT_POOL = ERX_FIASCO_SLOT_IRQS + ERX_FIASCO_IRQS_MAX
 };
@@ -72,7 +84,7 @@ enum {
  * the root's own slots, by the ABI's generator (tools/lib/erx/abi_model.rb,
  * fiasco_root_tables), which the manifest check reads too: ERX_FIASCO_POOL_SLOT, its first
  * slot; ERX_FIASCO_POOL_PAIRS, every slot from there to the end of the object space, two a
- * pair, an odd last slot unused; ERX_FIASCO_POOL_TASK_PAIRS, two pairs for each row the task
+ * pair, an odd last slot unused; ERX_FIASCO_POOL_TASK_PAIRS, a task's pairs for each row the task
  * table can hold, held back whole, the first of the pool's pairs; and
  * ERX_FIASCO_POOL_THREAD_PAIRS, the rest, the threads', one pair each. The plan above must
  * end where the generator's pool begins, which it does when it names ERX_FIASCO_ROOT_SLOTS
@@ -88,6 +100,12 @@ _Static_assert(ERX_FIASCO_CAP_LIMIT_MAX >= ERX_PROGRAM_CAP_LIMIT,
     "a program's image table, made with erx_space_cap_limit_max, holds at least program_cap_limit");
 
 uint64_t	erx_fiasco_root_slot_cap(uint32_t);
+/* The capability of the root's slot slot, as a constant, for a root lock's initializer. */
+#define ERX_FIASCO_ROOT_SLOT_CAP(slot)	((uint64_t)(ERX_FIASCO_SLOT_FIRST + ERX_FIASCO_TASK_THREADS + (slot)) << L4_CAP_SHIFT)
+_Static_assert(ERX_FIASCO_ROOT_SLOT_CAP(ERX_FIASCO_SLOT_TASK_LOCKS) == ERX_FIASCO_TASK_LOCK_CAP(0),
+    "the root's numbering of its slots continues the thread capabilities' into its task locks");
+_Static_assert(ERX_FIASCO_ROOT_SLOT_CAP(ERX_FIASCO_SLOT_ROOT_WINDOW) == (uint64_t)ERX_FIASCO_IRQ_SLOT_BASE << L4_CAP_SHIFT,
+    "the root's window starts at the IRQ slot base");
 /*
  * The IRQ slot of a handle table's entry, in every task's object space alike: the
  * capability the root places there for an IRQ entry is what the holder triggers and acks.

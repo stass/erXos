@@ -40,6 +40,8 @@ int	erx_fiasco_charge_iomem(uint64_t base, uint64_t size, uint64_t window) ERX_W
 int	erx_fiasco_charge_place_pager(uint32_t task) ERX_WARN_UNUSED_RESULT;
 /* The semaphore of task's thread index, in that thread's semaphore slot. */
 int	erx_fiasco_charge_place_semaphore(uint32_t task, uint32_t index) ERX_WARN_UNUSED_RESULT;
+/* The semaphore of task's lock, an erx_fiasco_task_lock_t, in that lock's slot of the task. */
+int	erx_fiasco_charge_place_lock(uint32_t task, uint32_t lock) ERX_WARN_UNUSED_RESULT;
 /* The root's IRQ object irq, read-only, in the IRQ slot of task's handle entry entry. */
 int	erx_fiasco_charge_place_irq(uint32_t task, uint32_t irq, uint32_t entry) ERX_WARN_UNUSED_RESULT;
 /* Makes a task at cap, with its first kernel-user area. */

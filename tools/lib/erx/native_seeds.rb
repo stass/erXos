@@ -26,6 +26,8 @@ module Erx
     IRQ = 'liberx/backend/fiasco/irq.c'
     DISPATCHER = 'liberx/backend/fiasco/park.c'
     IRQ_GUEST = 'test/guest/native_irq/guest.c'
+    LOCK = 'liberx/backend/fiasco/lock.h'
+    LOCK_DOWN = "\t(void)erx_fiasco_semaphore_down(lock->semaphore, ERX_FIASCO_UMTX_FOREVER);\n"
     REAP_CALL = "\tif (erx_fiasco_service_call(ERX_FIASCO_CALL_THREAD_REAP, &request, sizeof(request), &reply) != ERX_OK)\n" \
                 "\t\treaper_refused(\"erx: reaper: the service refused a deletion\\n\");\n"
     CLEAR = "\tif (record->clear_word != 0) {\n" \
@@ -99,7 +101,19 @@ module Erx
                                             suite: :irq, cpus: 1, expected: /a pending line delivered at its bind, before its first ack FAILED/),
       'a task makes an IRQ object' => seed(Plant[IRQ, "\tif (!erx_fiasco_caller_root(caller) && request->kind != ERX_IRQ_SOFT)\n",
                                            "\tif (!erx_fiasco_caller_root(caller) && request->kind == ERX_IRQ_MSI)\n"],
-                                           suite: :task, cpus: 1, expected: /irq_refused FAILED/)
+                                           suite: :task, cpus: 1, expected: /irq_refused FAILED/),
+      # The lock's seeds (docs/design-fiasco.md, "Verification", the rows "blocking lock" and
+      # "A backend lock across CPUs"). A waiter that spins on the word in place of its down never
+      # lets a base-level holder on its CPU run again, so the watcher's window ends.
+      'a lock waiter spinning' => seed(Plant[LOCK, LOCK_DOWN, "\twhile (atomic_load_explicit(&lock->count, memory_order_acquire) != 1)\n\t\tcontinue;\n"],
+                                       suite: :lock, cpus: 1, expected: /ceiling_over_base FAILED/),
+      # An unlock that ups whatever the word was leaves a credit after an uncontended cycle.
+      'a lock up left unmatched' => seed(Plant[LOCK, "memory_order_release) != 1)\n", "memory_order_release) >= 1)\n"],
+                                         suite: :lock, cpus: 1, expected: /ceiling_over_base FAILED/),
+      # A waiter whose cancelled down is not retried goes on without the lock.
+      'a cancelled lock down not retried' => seed(Plant[LOCK, LOCK_DOWN,
+                                                        "\t(void)l4_semaphore_down((l4_cap_idx_t)lock->semaphore, L4_IPC_NEVER);\n"],
+                                                  suite: :lock, cpus: 1, expected: /cancelled_down FAILED/)
     }.freeze
 
     # The system-call fuzz campaign's memory check's plants (docs/design-fiasco.md, "The

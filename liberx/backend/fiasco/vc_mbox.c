@@ -42,7 +42,7 @@ _Static_assert(ERX_VC_BUFFER_WORDS * sizeof(uint32_t) <= sizeof(vc_mbox_buffer),
  * of the core at a time and never across a sleep or a register access.
  */
 static erx_vc_mailbox_t vc_mbox_state;
-static erx_fiasco_lock_t vc_mbox_lock;
+static erx_fiasco_lock_t vc_mbox_lock = ERX_FIASCO_LOCK_INIT(ERX_FIASCO_ROOT_SLOT_CAP(ERX_FIASCO_SLOT_MAILBOX_LOCK));
 
 
 bool

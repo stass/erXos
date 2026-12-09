@@ -122,6 +122,12 @@ erx_fiasco_charge_place_semaphore(uint32_t task, uint32_t index)
 }
 
 int
+erx_fiasco_charge_place_lock(uint32_t task, uint32_t lock)
+{
+	return (place(task, erx_fiasco_task_lock_cap(task, lock), L4_CAP_FPAGE_RWS, ERX_FIASCO_TASK_LOCK_CAP(lock)));
+}
+
+int
 erx_fiasco_charge_place_irq(uint32_t task, uint32_t irq, uint32_t entry)
 {
 	return (place(task, erx_fiasco_irq_object_cap(irq), L4_CAP_FPAGE_RO, erx_fiasco_irq_slot_cap(entry)));

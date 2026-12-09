@@ -31,7 +31,7 @@ static l4_cap_idx_t umtx_semaphore(const erx_fiasco_umtx_node_t *);
 static const erx_fiasco_umtx_effects_t umtx_effects = { .lock = umtx_lock, .unlock = umtx_unlock,
     .down = umtx_down, .absorb = umtx_absorb, .up = umtx_up };
 static erx_fiasco_umtx_table_t umtx_table;
-static erx_fiasco_lock_t umtx_table_lock;
+static erx_fiasco_lock_t umtx_table_lock = ERX_FIASCO_TASK_LOCK_INIT(ERX_FIASCO_LOCK_UMTX);
 
 #ifdef ERX_FIASCO_TEST_HOOKS
 /* The threads suite's counts of how its races came out. */

@@ -82,7 +82,7 @@ static _Noreturn void reaper_refused(const char *);
 static _Noreturn void thread_exit_to_reaper(erx_fiasco_thread_record_t *);
 
 /* The thread lock: one per task, around the claim and the reaper's list. */
-static erx_fiasco_lock_t thread_lock;
+static erx_fiasco_lock_t thread_lock = ERX_FIASCO_TASK_LOCK_INIT(ERX_FIASCO_LOCK_THREAD);
 /* The records exited and not reaped yet, oldest first. */
 static erx_fiasco_thread_record_t *reap_head, *reap_tail;
 /* The reaper's record: exits up its semaphore. Written once, before any thread exits. */
@@ -141,7 +141,7 @@ erx_fiasco_thread_cap(uint32_t index)
 uint64_t
 erx_fiasco_root_slot_cap(uint32_t slot)
 {
-	return (erx_fiasco_thread_cap(slot));
+	return (ERX_FIASCO_ROOT_SLOT_CAP(slot));
 }
 
 uint64_t
@@ -367,6 +367,19 @@ void
 erx_fiasco_test_semaphore_up(uint64_t semaphore)
 {
 	(void)l4_semaphore_up((l4_cap_idx_t)semaphore);
+}
+
+/*
+ * Ends the kernel call root thread index is blocked in with Fiasco's cancel status, as the
+ * root's pause does (docs/design-fiasco.md, "Threads, bands and stops"): ex_regs with
+ * Exr_cancel (fiasco/kernel/src/kern/thread.cpp:81) and the thread's pc and sp unchanged.
+ */
+void
+erx_fiasco_test_thread_cancel(uint32_t index)
+{
+	enum { EXR_CANCEL = 0x10000 };
+
+	(void)l4_thread_ex_regs((l4_cap_idx_t)erx_fiasco_thread_cap(index), ~(l4_addr_t)0, ~(l4_addr_t)0, EXR_CANCEL);
 }
 
 void

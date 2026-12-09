@@ -31,7 +31,7 @@
 #include "liberx/backend/fiasco/vm.h"
 #include "erx/core/trace_window.h"
 
-static erx_fiasco_lock_t trace_lock;
+static erx_fiasco_lock_t trace_lock = ERX_FIASCO_LOCK_INIT(ERX_FIASCO_ROOT_SLOT_CAP(ERX_FIASCO_SLOT_TRACE_LOCK));
 
 _Static_assert(ERX_FIASCO_TRACE_WINDOW + (UINT64_C(1) << ERX_FIASCO_TRACE_WINDOW_ORDER) <= ERX_FIASCO_KIP_WINDOW,
     "the trace window ends below the kernel information page's");

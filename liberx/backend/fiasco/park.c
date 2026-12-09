@@ -46,7 +46,7 @@ static const erx_backend_park_effects_t park_effects = { .lock = park_lock, .unl
     .down = park_down, .absorb = park_absorb, .up = park_up, .trace = park_trace };
 static _Alignas(ERX_PAGE_SIZE) erx_group_stat_t park_status;
 static erx_backend_park_group_t park_group = { .status = &park_status };
-static erx_fiasco_lock_t park_group_lock;
+static erx_fiasco_lock_t park_group_lock = ERX_FIASCO_TASK_LOCK_INIT(ERX_FIASCO_LOCK_PARK);
 /* Which thread index runs in each slot, written by the claim before the thread starts. */
 static _Atomic uint32_t park_slot_index[ERX_GROUP_EXECUTORS_MAX];
 static _Alignas(16) uint8_t dispatcher_stack[DISPATCHER_STACK_BYTES];

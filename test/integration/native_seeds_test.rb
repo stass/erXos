@@ -44,6 +44,7 @@ class NativeSeedsTest < Minitest::Test
     when :task then Erx::NativeTask::Run.new(root: ROOT, source: source).call(accels: %w[hvf], cpus: [seed.cpus], build: false)
     when :watchdog then Erx::NativeWatchdog::Run.new(root: ROOT, source: source).call(accels: %w[hvf], cpus: [seed.cpus], build: false)
     when :irq then Erx::NativeIrq::Run.new(root: ROOT, source: source).call(accels: %w[hvf], cpus: [seed.cpus], build: false)
+    when :lock then Erx::NativeLock::Run.new(root: ROOT, source: source).call(accels: %w[hvf], cpus: [seed.cpus], build: false)
     end
   end
 
@@ -56,15 +57,12 @@ class NativeSeedsTest < Minitest::Test
     assert_equal %w[hvf-4cpu], ran.keys
   end
 
-  # Not a seed but a known failure (docs/todo-fiasco.md): the backend's lock yields to a
-  # holder only at the waiter's own level, so a waiter at the ceiling stays out of a lock
-  # held at the base on its CPU. When the lock is fixed this fails, and the case moves
-  # into a QEMU suite.
-  def test_a_ceiling_waiter_over_a_base_holder
-    error = assert_raises(Erx::Error) do
-      Erx::NativeLock::Run.new(root: ROOT).call(accels: %w[hvf], cpus: [1], build: false)
-    end
-    assert_match(/ceiling_over_base FAILED/, error.message)
+  # The lock's cases unseeded, the run its seeds are checked against: a waiter at the
+  # ceiling takes a lock held at the base on its CPU, the counter the lock guards across
+  # CPUs is exact, a cancelled down waits on, and no unlock leaves a credit behind.
+  def test_the_backend_lock_cases_pass
+    ran = Erx::NativeLock::Run.new(root: ROOT).call(accels: %w[hvf], cpus: [1], build: false)
+    assert_equal %w[hvf-1cpu], ran.keys
   end
 
   # A seed of the kernel's own: the kill of a thread that never started stays pending

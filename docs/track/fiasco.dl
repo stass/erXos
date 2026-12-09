@@ -2628,7 +2628,31 @@ item(id: :fiasco_backend_lock_is_not_the_designs, title: "Fiasco backend, `liber
     The `native_lock` suite of [Verification](design-fiasco.md#verification), whose checks and seeds read that
     semaphore, waits for it.
     """).
+  closed(as: :done, note: "fiasco lock: a counting word and a semaphore, at fixed slots (the backend lock is the design's Locks, native_lock passes on 1 and 4 CPUs)").
   see(target: "docs/design-fiasco.md#locks").
+  see(target: "docs/design-fiasco.md#verification").
+  tag(name: :bug).
+}
+
+item(id: :system_call_fuzz_campaign_reaches_lock_semaphores, title: "System-call fuzz campaign, `test/guest/syscall_fuzz/program.c` (`range_any`): its operations reach the fuzz task's own lock semaphores", severity: :medium) {
+  body(text: """
+    System-call fuzz campaign, `test/guest/syscall_fuzz/program.c` (`range_any`): its operations reach the
+    fuzz task's own lock semaphores, slots 268-270, and a stray up or down there (a trigger through the IRQ protocol,
+    or a down with S) breaks that task's thread, umtx or park lock: two holders, or a waiter that never wakes. The
+    campaign could then record its own task's corruption or hang as a kernel finding. It harms only the fuzz task.
+    Take the lock slots out of the surfaces that can reach them, and say in the campaign's design that disturbing
+    its own locks is expected self-harm.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :fiasco_backend_native_lock_in_no_landing_gate_suite, title: "Fiasco backend, `test/guest/native_lock`: the lock's cases are in no QEMU suite of the landing gate", severity: :low) {
+  body(text: """
+    Fiasco backend, `test/guest/native_lock` (`tools/lib/erx/native_lock.rb`): the lock's cases are in no QEMU
+    suite of the landing gate, though [Verification](design-fiasco.md#verification) lists `native_lock` as one on four
+    CPUs; only `make check-native-seeds` boots them, unseeded and with their three seeds, on one CPU. A
+    `tools/lib/erx/qemu_suites/native_lock.rb` like `native_space.rb`'s would put them in the gate.
+    """).
   see(target: "docs/design-fiasco.md#verification").
   tag(name: :bug).
 }
